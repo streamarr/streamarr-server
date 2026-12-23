@@ -2,7 +2,6 @@ package com.streamarr.server.services.streaming.remote;
 
 import static com.streamarr.server.fixtures.HlsStreamingServiceFixture.hlsStreamingServiceBuilder;
 import static com.streamarr.server.fixtures.PlaybackProbeServiceFixture.playbackProbeServiceBuilder;
-import static com.streamarr.server.fixtures.Registrations.reg;
 import static com.streamarr.server.fixtures.RemoteWorkerFixtures.SOURCE_NAMESPACE_ID;
 import static com.streamarr.server.fixtures.RemoteWorkerFixtures.WORKER_ID;
 import static com.streamarr.server.fixtures.RemoteWorkerFixtures.plaintextChannelBuilder;
@@ -60,6 +59,7 @@ class CopyWorkerSlotsIT {
 
   private static final Path SOURCE_ROOT = Path.of("/media");
 
+  private final FakeRuntimeStreamSessionRegistry registry = new FakeRuntimeStreamSessionRegistry();
   private final FakeMediaFileRepository mediaFiles = new FakeMediaFileRepository();
   private final FakeMediaFileContainerInfoRepository probeResults =
       new FakeMediaFileContainerInfoRepository();
@@ -88,7 +88,6 @@ class CopyWorkerSlotsIT {
     var properties =
         StreamingProperties.builder().targetSegmentDuration(Duration.ofSeconds(6)).build();
     var transcodeExecutor = new RemoteTranscodeExecutor(sessions, SOURCE_NAMESPACE_ID, SOURCE_ROOT);
-    var registry = new FakeRuntimeStreamSessionRegistry();
     var rig =
         StreamingRigFixture.streamingRigBuilder()
             .transcodeExecutor(transcodeExecutor)
@@ -159,7 +158,7 @@ class CopyWorkerSlotsIT {
         .allSatisfy(job ->
             assertThat(
                     sessions.isRunning(
-                        reg(fromProto(job.getStreamSessionId())),
+                        registry.registrationOf(fromProto(job.getStreamSessionId())),
                         job.getVariant().getVariantLabel()))
                 .isTrue());
     assertThat(rejectionOf(secondEncode))

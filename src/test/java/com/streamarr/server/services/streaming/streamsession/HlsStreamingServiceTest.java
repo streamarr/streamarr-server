@@ -15,7 +15,6 @@ import static com.streamarr.server.fixtures.ClientCapabilityDeclarationFixture.h
 import static com.streamarr.server.fixtures.HlsStreamingServiceFixture.hlsStreamingServiceBuilder;
 import static com.streamarr.server.fixtures.PlaybackLanguagePreferencesFixture.noLanguagePreferences;
 import static com.streamarr.server.fixtures.PlaybackProbeServiceFixture.playbackProbeServiceBuilder;
-import static com.streamarr.server.fixtures.Registrations.reg;
 import static com.streamarr.server.fixtures.StreamSessionFixture.createStreamSessionCommand;
 import static com.streamarr.server.fixtures.StreamSessionFixture.createStreamSessionCommandBuilder;
 import static com.streamarr.server.fixtures.StreamSessionFixture.defaultLadderSessionBuilder;
@@ -4104,7 +4103,8 @@ class HlsStreamingServiceTest {
     var oldId = initial.currentFormatAttempt().streamSessionId();
 
     playback.onVideoCopyOutputMismatch(
-        new VideoCopyOutputMismatchEvent(reg(oldId), UUID.randomUUID(), "default"));
+        new VideoCopyOutputMismatchEvent(
+            runtimeRegistry.registrationOf(oldId), UUID.randomUUID(), "default"));
 
     var recovered =
         playback
@@ -5674,7 +5674,7 @@ class HlsStreamingServiceTest {
       throws Exception {
     var failed = failTheAudioSwitchWhileASegmentRequestWaits();
 
-    failed.playback().onTerminalTranscodeFailure(invalidSpecificationOf(failed.switchedId()));
+    failed.playback().onTerminalTranscodeFailure(invalidSpecificationOf(failed.switched()));
 
     assertThat(failed.ended()).isInstanceOf(SegmentDelivery.Unrecoverable.class);
     assertThatTheEarlierAudioTrackPlaysWithTheFailureNamed(
@@ -5703,7 +5703,7 @@ class HlsStreamingServiceTest {
                     .reason(PlaybackFormatFailure.DECODE_ERROR)
                     .build())
             .orElseThrow();
-    playback.onTerminalTranscodeFailure(invalidSpecificationOf(failed.switchedId()));
+    playback.onTerminalTranscodeFailure(invalidSpecificationOf(failed.switched()));
 
     assertThat(read.currentFormatAttempt().streamSessionId()).isEqualTo(failed.switchedId());
     assertThatTheEarlierAudioTrackPlaysWithTheFailureNamed(failed, reported);
@@ -5741,6 +5741,7 @@ class HlsStreamingServiceTest {
                         .build()))
             .currentFormatAttempt()
             .streamSessionId();
+    var switched = runtimeRegistry.registrationOf(switchedId);
     var variant = StreamSession.defaultVariant();
     var looks = transcodeExecutor.livenessChecks(switchedId, variant);
     var held =
@@ -5756,7 +5757,7 @@ class HlsStreamingServiceTest {
                 .playbackSessionId(directPlay.playbackSessionId())
                 .identity(command.identity())
                 .build())
-        .switchedId(switchedId)
+        .switched(switched)
         .ended(held.get(2, TimeUnit.SECONDS))
         .build();
   }
@@ -5765,8 +5766,13 @@ class HlsStreamingServiceTest {
   private record FailedAudioSwitch(
       PlaybackSessionService playback,
       PlaybackSessionRequest status,
-      UUID switchedId,
-      SegmentDelivery ended) {}
+      StreamSessionRegistration switched,
+      SegmentDelivery ended) {
+
+    UUID switchedId() {
+      return switched.streamSessionId();
+    }
+  }
 
   private static void assertThatTheEarlierAudioTrackPlaysWithTheFailureNamed(
       FailedAudioSwitch failed, PlaybackSessionSnapshot snapshot) {
@@ -5780,9 +5786,10 @@ class HlsStreamingServiceTest {
             });
   }
 
-  private static TerminalTranscodeFailureEvent invalidSpecificationOf(UUID streamSessionId) {
+  private static TerminalTranscodeFailureEvent invalidSpecificationOf(
+      StreamSessionRegistration registration) {
     return TerminalTranscodeFailureEvent.builder()
-        .registration(reg(streamSessionId))
+        .registration(registration)
         .jobAttemptId(UUID.randomUUID())
         .variantLabel(StreamSession.defaultVariant())
         .failure(TranscodeFailure.INVALID_SPECIFICATION)
@@ -8003,7 +8010,7 @@ class HlsStreamingServiceTest {
 
     assertThat(accessSession(session)).isEmpty();
     assertThat(segmentStore.segmentExists(session.getRegistration(), "segment0.m4s")).isFalse();
-    assertThat(transcodeExecutor.terminalFailure(reg(sessionId))).isEmpty();
+    assertThat(transcodeExecutor.terminalFailure(session.getRegistration())).isEmpty();
   }
 
   @Test
@@ -8038,7 +8045,7 @@ class HlsStreamingServiceTest {
       String cause, EndOfAnIdleSession ending) {
     var session = createSession(seedMediaFile().getId(), UUID.randomUUID(), defaultOptions());
     var sessionId = session.getSessionId();
-    segmentStore.addSegment(reg(sessionId), "segment0.m4s", "data".getBytes());
+    segmentStore.addSegment(session.getRegistration(), "segment0.m4s", "data".getBytes());
     var failure = new IllegalStateException("The playback session failed to close");
 
     assertThatThrownBy(() ->
@@ -8051,7 +8058,7 @@ class HlsStreamingServiceTest {
         .isSameAs(failure);
 
     assertThat(accessSession(session)).isEmpty();
-    assertThat(segmentStore.segmentExists(reg(sessionId), "segment0.m4s")).isFalse();
+    assertThat(segmentStore.segmentExists(session.getRegistration(), "segment0.m4s")).isFalse();
   }
 
   static Stream<Arguments> endsOfAnIdleSession() {
@@ -8686,11 +8693,11 @@ class HlsStreamingServiceTest {
   }
 
   private void assertStartupRolledBack(FailingStartupTranscodeExecutor executor) {
-    var sessionId = executor.getAttemptedRequests().getFirst().sessionId();
-    assertThat(runtimeRegistry.findById(sessionId)).isEmpty();
+    var attempted = executor.getAttemptedRequests().getFirst().registration();
+    assertThat(runtimeRegistry.findById(attempted.streamSessionId())).isEmpty();
     assertThat(executor.getRunningCount()).isZero();
-    assertThat(segmentStore.segmentExists(reg(sessionId), "startup.m4s")).isFalse();
-    assertThat(executor.terminalFailure(reg(sessionId))).isEmpty();
+    assertThat(segmentStore.segmentExists(attempted, "startup.m4s")).isFalse();
+    assertThat(executor.terminalFailure(attempted)).isEmpty();
   }
 
   @Test
@@ -9337,7 +9344,6 @@ class HlsStreamingServiceTest {
   void shouldKeepALeftVariantOnAWorkerWithoutPqWhenTheClientAcceptsAv1OnlyInPq() {
     var left = keepALeftVariantOnAnSdrAv1WorkerWhileTheOnlyPqWorkerIsBusy();
     var switching = left.session;
-    var switchingId = switching.getSessionId();
     probeResults.setDefaultProbe(hdr10HevcProbe());
 
     var outcome =
@@ -9345,7 +9351,7 @@ class HlsStreamingServiceTest {
 
     assertThat(rejectionOf(outcome))
         .isInstanceOf(CreateStreamSessionRejection.TranscodeCapacityUnavailable.class);
-    assertThat(transcodeExecutor.isRunning(reg(switchingId), "480p")).isTrue();
+    assertThat(transcodeExecutor.isRunning(switching.getRegistration(), "480p")).isTrue();
     assertThat(switching.getVariantHandles()).containsOnlyKeys("480p", "1080p");
   }
 
@@ -9358,7 +9364,6 @@ class HlsStreamingServiceTest {
   void shouldKeepALeftVariantOnAWorkerWithoutPqWhenAPqEncodeContinuesInSoftware() {
     var left = keepALeftVariantOnAnSdrAv1WorkerWhileTheOnlyPqWorkerIsBusy();
     var switching = left.session;
-    var switchingId = switching.getSessionId();
     giveTheAv1WorkersSoftwareEncodersAndThePqWorkerOneThatWritesPq();
     probeResults.setDefaultProbe(hdr10HevcProbe());
 
@@ -9374,7 +9379,7 @@ class HlsStreamingServiceTest {
 
     assertThat(rejectionOf(outcome))
         .isInstanceOf(CreateStreamSessionRejection.TranscodeCapacityUnavailable.class);
-    assertThat(transcodeExecutor.isRunning(reg(switchingId), "480p")).isTrue();
+    assertThat(transcodeExecutor.isRunning(switching.getRegistration(), "480p")).isTrue();
     assertThat(switching.getVariantHandles()).containsOnlyKeys("480p", "1080p");
   }
 
@@ -9388,7 +9393,6 @@ class HlsStreamingServiceTest {
   void
       shouldContinueA10BitSdrEncodeIn8BitSdrOnAWorkerWithout10BitsWhenAStoppedLeftVariantFreesIt() {
     var left = keepALeftVariantOnAnSdrAv1WorkerWhileTheOnlyPqWorkerIsBusy();
-    var switchingId = left.session.getSessionId();
     giveTheAv1WorkersSoftwareEncodersAndThePqWorkerOneThatWritesPq();
     probeResults.setDefaultProbe(
         hevcMain10Probe(
@@ -9412,7 +9416,7 @@ class HlsStreamingServiceTest {
             transcodeExecutor.runningExecutionTarget(
                 started.registration(), started.variantLabel()))
         .contains(AV1_WORKER);
-    assertThat(transcodeExecutor.isRunning(reg(switchingId), "480p")).isFalse();
+    assertThat(transcodeExecutor.isRunning(left.session.getRegistration(), "480p")).isFalse();
   }
 
   // The AV1 worker's software encoder writes 8-bit SDR alone, and the busy PQ worker's writes PQ.
@@ -9480,7 +9484,6 @@ class HlsStreamingServiceTest {
   void
       shouldEncode8BitSdrWithTheSoftwareEncoderOnAFreedWorkerWhenItsHardwareEncoderFailedEarlier() {
     var left = keepALeftVariantOnAnSdrAv1WorkerWhileTheOnlyPqWorkerIsBusy();
-    var switchingId = left.session.getSessionId();
     transcodeExecutor.setTargetEncoders(
         AV1_WORKER,
         List.of(
@@ -9510,7 +9513,7 @@ class HlsStreamingServiceTest {
             transcodeExecutor.runningExecutionTarget(
                 started.registration(), started.variantLabel()))
         .contains(AV1_WORKER);
-    assertThat(transcodeExecutor.isRunning(reg(switchingId), "480p")).isFalse();
+    assertThat(transcodeExecutor.isRunning(left.session.getRegistration(), "480p")).isFalse();
   }
 
   // A worker runs a software encode only on a software encoder of its codec family (ADR 0044). The
@@ -9707,7 +9710,6 @@ class HlsStreamingServiceTest {
     probeResults.setDefaultProbe(probe.framerate(OptionalDouble.of(23.976)).build());
     transcodeExecutor.setEncodeSlots(Map.of("h264", 2));
     var switching = createSession(seedMediaFile().getId(), UUID.randomUUID(), defaultOptions());
-    var switchingId = switching.getSessionId();
     switchTo1080p(switching);
     assertThat(transcodeExecutor.encoders(FREE_NOW).codecFamilies()).isEmpty();
     probeResults.setDefaultProbe(probe.framerate(OptionalDouble.empty()).build());
@@ -9719,7 +9721,7 @@ class HlsStreamingServiceTest {
 
     assertThat(rejectionOf(outcome))
         .isInstanceOf(CreateStreamSessionRejection.TranscodeCapacityUnavailable.class);
-    assertThat(transcodeExecutor.isRunning(reg(switchingId), "480p")).isTrue();
+    assertThat(transcodeExecutor.isRunning(switching.getRegistration(), "480p")).isTrue();
     assertThat(switching.getVariantHandles()).containsOnlyKeys("480p", "1080p");
   }
 
@@ -9881,7 +9883,7 @@ class HlsStreamingServiceTest {
   // that request finds no segment. The switch finishes after the test.
   private HeldSwitch switchTo1080p(StreamSession session) {
     var sessionId = session.getSessionId();
-    upload(sessionId, "480p", "480p/segment0.m4s");
+    upload(session, "480p", "480p/segment0.m4s");
     assertThat(coordinator.deliver(sessionId, "480p", "480p/segment0.m4s"))
         .isInstanceOf(SegmentDelivery.Ready.class);
     var switching = new HeldSwitch(session);
@@ -9926,7 +9928,7 @@ class HlsStreamingServiceTest {
 
     private void finish() {
       try {
-        upload(session.getSessionId(), "1080p", "1080p/segment1.m4s");
+        upload(session, "1080p", "1080p/segment1.m4s");
       } finally {
         release.countDown();
       }
@@ -9947,9 +9949,9 @@ class HlsStreamingServiceTest {
   }
 
   // Stores the segment, then wakes the requests held on its variant, as a worker's upload does.
-  private void upload(UUID sessionId, String variantLabel, String segmentName) {
-    segmentStore.addSegment(reg(sessionId), segmentName, new byte[] {1});
-    transcodeExecutor.heldSegmentRequests().wakeVariant(sessionId, variantLabel);
+  private void upload(StreamSession session, String variantLabel, String segmentName) {
+    segmentStore.addSegment(session.getRegistration(), segmentName, new byte[] {1});
+    transcodeExecutor.heldSegmentRequests().wakeVariant(session.getSessionId(), variantLabel);
   }
 
   // Fails once, saving a stream session whose first job attempt the worker accepted and whose

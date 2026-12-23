@@ -5,7 +5,6 @@ import static com.streamarr.server.fixtures.ClientCapabilityDeclarationFixture.a
 import static com.streamarr.server.fixtures.ClientCapabilityDeclarationFixture.defaultDeclarationBuilder;
 import static com.streamarr.server.fixtures.HlsStreamingServiceFixture.hlsStreamingServiceBuilder;
 import static com.streamarr.server.fixtures.PlaybackProbeServiceFixture.playbackProbeServiceBuilder;
-import static com.streamarr.server.fixtures.Registrations.reg;
 import static com.streamarr.server.fixtures.StreamSessionFixture.createStreamSessionCommand;
 import static com.streamarr.server.fixtures.StreamSessionFixture.createStreamSessionCommandBuilder;
 import static com.streamarr.server.fixtures.StreamSessionFixture.playbackRequest;
@@ -549,7 +548,6 @@ class HlsStreamingSmokeTest {
                 createStreamSessionCommandBuilder(file.getId(), UUID.randomUUID())
                     .startPosition(Optional.of(startPosition))
                     .build()));
-    var sessionId = session.getSessionId();
     var extinfDurations =
         playlistService
             .generateMediaPlaylist(session, StreamSession.defaultVariant(), "smoke-token")
@@ -568,11 +566,12 @@ class HlsStreamingSmokeTest {
         .untilAsserted(() -> {
           assertThat(
                   segmentStore.segmentExists(
-                      reg(sessionId), SegmentNames.mediaSegmentName(expectedFirstSegment)))
+                      session.getRegistration(),
+                      SegmentNames.mediaSegmentName(expectedFirstSegment)))
               .isTrue();
           assertThat(workerFixture.worker().processRunning(handle.attemptId())).isFalse();
         });
-    assertThat(segmentStore.segmentExists(reg(sessionId), "segment0.m4s")).isFalse();
+    assertThat(segmentStore.segmentExists(session.getRegistration(), "segment0.m4s")).isFalse();
   }
 
   // The segment that a player starts in: the first whose summed EXTINF durations pass the position.
@@ -601,7 +600,7 @@ class HlsStreamingSmokeTest {
 
     await()
         .atMost(Duration.ofSeconds(30))
-        .until(() -> segmentStore.segmentExists(reg(sessionId), "segment0.m4s"));
+        .until(() -> segmentStore.segmentExists(session.getRegistration(), "segment0.m4s"));
 
     var handle = session.getHandle().orElseThrow();
     assertThat(handle.status()).isEqualTo(TranscodeStatus.ACTIVE);
@@ -626,7 +625,7 @@ class HlsStreamingSmokeTest {
 
     await()
         .atMost(Duration.ofSeconds(30))
-        .until(() -> segmentStore.segmentExists(reg(sessionId), "segment0.m4s"));
+        .until(() -> segmentStore.segmentExists(session.getRegistration(), "segment0.m4s"));
 
     streamingService.destroySession(sessionId);
 

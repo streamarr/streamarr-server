@@ -2,7 +2,6 @@ package com.streamarr.server.services.streaming.remote;
 
 import static com.streamarr.server.fixtures.HlsStreamingServiceFixture.hlsStreamingServiceBuilder;
 import static com.streamarr.server.fixtures.PlaybackProbeServiceFixture.playbackProbeServiceBuilder;
-import static com.streamarr.server.fixtures.Registrations.reg;
 import static com.streamarr.server.fixtures.RemoteWorkerFixtures.SOURCE_NAMESPACE_ID;
 import static com.streamarr.server.fixtures.RemoteWorkerFixtures.WORKER_ID;
 import static com.streamarr.server.fixtures.RemoteWorkerFixtures.plaintextChannelBuilder;
@@ -179,7 +178,8 @@ class LateUploadAfterStreamSessionEndIT {
     assertThat(statusOf(lateUpload)).isEqualTo(Status.Code.PERMISSION_DENIED);
     assertThat(StreamSessionFolders.in(segmentFolder)).isEmpty();
     worker.uploadMediaSegment(job, 0).get(LIMIT.toSeconds(), TimeUnit.SECONDS);
-    assertThat(segmentStore.segmentExists(reg(sessionId), storedName(job))).isTrue();
+    assertThat(segmentStore.segmentExists(registry.registrationOf(sessionId), storedName(job)))
+        .isTrue();
   }
 
   @Test
@@ -213,8 +213,9 @@ class LateUploadAfterStreamSessionEndIT {
     worker.close();
     await()
         .atMost(LIMIT)
-        .until(
-            () -> !transcodeExecutor.isRunning(reg(sessionId), job.getVariant().getVariantLabel()));
+        .until(() ->
+            !transcodeExecutor.isRunning(
+                registry.registrationOf(sessionId), job.getVariant().getVariantLabel()));
     return upload;
   }
 

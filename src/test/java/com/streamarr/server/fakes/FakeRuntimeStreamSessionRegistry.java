@@ -2,6 +2,7 @@ package com.streamarr.server.fakes;
 
 import com.streamarr.server.domain.streaming.PlaybackState;
 import com.streamarr.server.domain.streaming.StreamSession;
+import com.streamarr.server.domain.streaming.StreamSessionRegistration;
 import com.streamarr.server.services.streaming.RuntimeStreamSessionRegistry;
 import java.time.Instant;
 import java.util.Collection;
@@ -26,6 +27,11 @@ public class FakeRuntimeStreamSessionRegistry implements RuntimeStreamSessionReg
   /** Runs once when the next conditional removal has removed, before its caller learns of it. */
   public void afterNextConditionalRemoval(Runnable callback) {
     afterNextConditionalRemoval = callback;
+  }
+
+  /** The registration of the running stream session, for a test that knows only its identifier. */
+  public StreamSessionRegistration registrationOf(UUID sessionId) {
+    return findById(sessionId).orElseThrow().getRegistration();
   }
 
   @Override

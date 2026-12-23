@@ -2,7 +2,6 @@ package com.streamarr.server.services.streaming.remote;
 
 import static com.streamarr.server.fixtures.HlsStreamingServiceFixture.hlsStreamingServiceBuilder;
 import static com.streamarr.server.fixtures.PlaybackProbeServiceFixture.playbackProbeServiceBuilder;
-import static com.streamarr.server.fixtures.Registrations.reg;
 import static com.streamarr.server.fixtures.RemoteWorkerFixtures.SOURCE_NAMESPACE_ID;
 import static com.streamarr.server.fixtures.RemoteWorkerFixtures.WORKER_ID;
 import static com.streamarr.server.fixtures.RemoteWorkerFixtures.plaintextChannelBuilder;
@@ -63,6 +62,7 @@ class OnDemandVariantsIT {
   private static final Path SOURCE_ROOT = Path.of("/media");
   private static final byte[] SEGMENT_BYTES = {1};
 
+  private final FakeRuntimeStreamSessionRegistry registry = new FakeRuntimeStreamSessionRegistry();
   private final FakeSegmentStore segmentStore = new FakeSegmentStore();
   private final SimpleMeterRegistry meterRegistry = new SimpleMeterRegistry();
   private final MutexFactory<UUID> sessionMutex = new MutexFactory<>();
@@ -94,7 +94,6 @@ class OnDemandVariantsIT {
     var properties =
         StreamingProperties.builder().targetSegmentDuration(Duration.ofSeconds(6)).build();
     var transcodeExecutor = new RemoteTranscodeExecutor(sessions, SOURCE_NAMESPACE_ID, SOURCE_ROOT);
-    var registry = new FakeRuntimeStreamSessionRegistry();
     var rig =
         StreamingRigFixture.streamingRigBuilder()
             .transcodeExecutor(transcodeExecutor)
@@ -172,7 +171,7 @@ class OnDemandVariantsIT {
     assertThat(storeAndAwait(switchUpInit)).isInstanceOf(SegmentDelivery.Ready.class);
     var switchUpSegment = request(sessionId, "1080p", "1080p/segment1.m4s");
     awaitHeldRequests(1);
-    assertThat(sessions.isRunning(reg(sessionId), "480p")).isTrue();
+    assertThat(sessions.isRunning(registry.registrationOf(sessionId), "480p")).isTrue();
     assertThat(storeAndAwait(switchUpSegment)).isInstanceOf(SegmentDelivery.Ready.class);
     worker.awaitRunningJobs(Map.of("1080p", 1));
 
@@ -180,8 +179,9 @@ class OnDemandVariantsIT {
     worker.awaitRunningJobs(Map.of("1080p", 100));
     assertThat(storeAndAwait(seek)).isInstanceOf(SegmentDelivery.Ready.class);
     assertThat(List.of("480p", "720p", "360p"))
-        .noneMatch(variantLabel -> sessions.isRunning(reg(sessionId), variantLabel));
-    assertThat(sessions.isRunning(reg(sessionId), "1080p")).isTrue();
+        .noneMatch(
+            variantLabel -> sessions.isRunning(registry.registrationOf(sessionId), variantLabel));
+    assertThat(sessions.isRunning(registry.registrationOf(sessionId), "1080p")).isTrue();
   }
 
   @Test
@@ -200,7 +200,7 @@ class OnDemandVariantsIT {
 
     worker.awaitRunningJobs(Map.of("1080p", 1));
     assertThat(storeAndAwait(switchUp)).isInstanceOf(SegmentDelivery.Ready.class);
-    assertThat(sessions.isRunning(reg(sessionId), "480p")).isFalse();
+    assertThat(sessions.isRunning(registry.registrationOf(sessionId), "480p")).isFalse();
   }
 
   @Test
@@ -222,9 +222,9 @@ class OnDemandVariantsIT {
 
     var admittedId = startedSession().getSessionId();
 
-    assertThat(sessions.isRunning(reg(switchingId), "480p")).isFalse();
-    assertThat(sessions.isRunning(reg(admittedId), "480p")).isTrue();
-    assertThat(sessions.isRunning(reg(otherId), "480p")).isTrue();
+    assertThat(sessions.isRunning(registry.registrationOf(switchingId), "480p")).isFalse();
+    assertThat(sessions.isRunning(registry.registrationOf(admittedId), "480p")).isTrue();
+    assertThat(sessions.isRunning(registry.registrationOf(otherId), "480p")).isTrue();
     assertThat(storeAndAwait(switchUp)).isInstanceOf(SegmentDelivery.Ready.class);
   }
 
@@ -255,7 +255,7 @@ class OnDemandVariantsIT {
 
     assertThat(rejectionOf(outcome))
         .isInstanceOf(CreateStreamSessionRejection.TranscodeCapacityUnavailable.class);
-    assertThat(sessions.isRunning(reg(switchingId), "480p")).isTrue();
+    assertThat(sessions.isRunning(registry.registrationOf(switchingId), "480p")).isTrue();
     assertThat(storeAndAwait(switchUp)).isInstanceOf(SegmentDelivery.Ready.class);
   }
 
@@ -301,7 +301,8 @@ class OnDemandVariantsIT {
   // started or stopped the job attempts that the request needs. The test then wakes the requests
   // held on the segment's variant, as a stored upload does.
   private SegmentDelivery storeAndAwait(PendingRequest pending) throws Exception {
-    segmentStore.addSegment(reg(pending.sessionId()), pending.segmentName(), SEGMENT_BYTES);
+    segmentStore.addSegment(
+        registry.registrationOf(pending.sessionId()), pending.segmentName(), SEGMENT_BYTES);
     sessions.heldSegmentRequests().wakeVariant(pending.sessionId(), pending.variantLabel());
     return pending.delivery().get(5, TimeUnit.SECONDS);
   }
