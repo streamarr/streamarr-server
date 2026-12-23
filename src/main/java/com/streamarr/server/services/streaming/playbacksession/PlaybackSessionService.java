@@ -203,13 +203,21 @@ public class PlaybackSessionService implements AutoCloseable {
               .streamingService(streamingService)
               .streamOwners(streamOwners)
               .build();
-      if (sessions.putIfAbsent(playback.id(), playback) != null) {
-        return Optional.empty();
-      }
-
-      streamOwners.add(first.registration(), playback);
-      return Optional.of(playback);
+      return hold(playback, first.registration());
     }
+  }
+
+  // The owner entry comes first, because a close removes it. After a close between the two steps,
+  // an entry added later would stay for good.
+  private Optional<PlaybackSession> hold(
+      PlaybackSession playback, StreamSessionRegistration registration) {
+    streamOwners.add(registration, playback);
+    if (sessions.putIfAbsent(playback.id(), playback) != null) {
+      streamOwners.remove(registration, playback);
+      return Optional.empty();
+    }
+
+    return Optional.of(playback);
   }
 
   /**
@@ -268,9 +276,7 @@ public class PlaybackSessionService implements AutoCloseable {
               .streamingService(streamingService)
               .streamOwners(streamOwners)
               .build();
-      sessions.put(playback.id(), playback);
-      streamOwners.add(playing.getRegistration(), playback);
-      return Optional.of(playback);
+      return hold(playback, playing.getRegistration());
     }
   }
 
