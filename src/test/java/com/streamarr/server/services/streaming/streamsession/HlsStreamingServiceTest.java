@@ -4104,7 +4104,7 @@ class HlsStreamingServiceTest {
     var oldId = initial.currentFormatAttempt().streamSessionId();
 
     playback.onVideoCopyOutputMismatch(
-        new VideoCopyOutputMismatchEvent(oldId, UUID.randomUUID(), "default"));
+        new VideoCopyOutputMismatchEvent(reg(oldId), UUID.randomUUID(), "default"));
 
     var recovered =
         playback
@@ -5782,7 +5782,7 @@ class HlsStreamingServiceTest {
 
   private static TerminalTranscodeFailureEvent invalidSpecificationOf(UUID streamSessionId) {
     return TerminalTranscodeFailureEvent.builder()
-        .streamSessionId(streamSessionId)
+        .registration(reg(streamSessionId))
         .jobAttemptId(UUID.randomUUID())
         .variantLabel(StreamSession.defaultVariant())
         .failure(TranscodeFailure.INVALID_SPECIFICATION)
@@ -9969,7 +9969,7 @@ class HlsStreamingServiceTest {
       segmentStore.addSegment(session.getSessionId(), "segment0.m4s", new byte[] {1});
       seekPriority.mediaSegmentPublished(
           MediaSegmentPublishedEvent.builder()
-              .streamSessionId(session.getSessionId())
+              .registration(session.getRegistration())
               .jobAttemptId(session.getHandle().orElseThrow().attemptId())
               .variantLabel(StreamSession.defaultVariant())
               .segmentIndex(0)

@@ -213,7 +213,7 @@ class SegmentDeliveryCoordinatorTest {
     new ShortCopyListener(lifecycle, new CapturingEventPublisher())
         .onJobAttemptCompleted(
             JobAttemptCompletedEvent.builder()
-                .streamSessionId(copy.getSessionId())
+                .registration(copy.getRegistration())
                 .jobAttemptId(copy.getHandle().orElseThrow().attemptId())
                 .variantLabel(StreamSession.defaultVariant())
                 .build());

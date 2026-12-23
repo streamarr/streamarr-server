@@ -1,6 +1,7 @@
 package com.streamarr.server.services.streaming.playbacksession;
 
 import static com.streamarr.server.fixtures.PlaybackLanguagePreferencesFixture.noLanguagePreferenceBuilder;
+import static com.streamarr.server.fixtures.Registrations.reg;
 import static com.streamarr.server.fixtures.StreamSessionFixture.defaultPlaybackAuthorityBuilder;
 import static com.streamarr.server.fixtures.StreamSessionFixture.defaultProbeBuilder;
 import static com.streamarr.server.fixtures.StreamSessionFixture.identityFor;
@@ -1146,7 +1147,7 @@ class ForcedImageSubtitleTest {
   private void storeFirstSegment(PlaybackSessionSnapshot french) {
     playback.onMediaSegmentStored(
         new MediaSegmentStoredEvent(
-            french.currentFormatAttempt().streamSessionId(), "segment0.m4s"));
+            reg(french.currentFormatAttempt().streamSessionId()), "segment0.m4s"));
   }
 
   private PlaybackSessionSnapshot startingPaddedFrench() {
@@ -1861,7 +1862,7 @@ class ForcedImageSubtitleTest {
   private void failTheCopyOf(PlaybackSessionSnapshot snapshot) {
     playback.onVideoCopyOutputMismatch(
         new VideoCopyOutputMismatchEvent(
-            snapshot.currentFormatAttempt().streamSessionId(), UUID.randomUUID(), "default"));
+            reg(snapshot.currentFormatAttempt().streamSessionId()), UUID.randomUUID(), "default"));
   }
 
   private PlaybackSessionSnapshot pickingTheFrenchRenditionAfterTheCopyFoundTheEnd(
@@ -1880,7 +1881,7 @@ class ForcedImageSubtitleTest {
   private void failTheSpecificationOf(PlaybackSessionSnapshot snapshot) {
     playback.onTerminalTranscodeFailure(
         TerminalTranscodeFailureEvent.builder()
-            .streamSessionId(snapshot.currentFormatAttempt().streamSessionId())
+            .registration(reg(snapshot.currentFormatAttempt().streamSessionId()))
             .jobAttemptId(UUID.randomUUID())
             .variantLabel("default")
             .failure(TranscodeFailure.INVALID_SPECIFICATION)

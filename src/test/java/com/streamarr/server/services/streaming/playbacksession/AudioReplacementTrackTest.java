@@ -5,6 +5,7 @@ import static com.streamarr.server.fixtures.PlaybackSessionFixture.playbackReque
 import static com.streamarr.server.fixtures.PlaybackSessionFixture.playbackServiceBuilder;
 import static com.streamarr.server.fixtures.PlaybackSessionFixture.startPlaybackBuilder;
 import static com.streamarr.server.fixtures.ProbeFixture.audioStreamBuilder;
+import static com.streamarr.server.fixtures.Registrations.reg;
 import static com.streamarr.server.fixtures.StreamSessionFixture.defaultProbeBuilder;
 import static com.streamarr.server.fixtures.StreamSessionFixture.directPlaySessionBuilder;
 import static com.streamarr.server.fixtures.StreamSessionFixture.fullTranscodeDecision;
@@ -1099,13 +1100,13 @@ class AudioReplacementTrackTest {
 
   private void storeTheFirstMediaSegmentOf(PlaybackSessionSnapshot snapshot) {
     playback.onMediaSegmentStored(
-        new MediaSegmentStoredEvent(streamIdOf(snapshot), "segment0.m4s"));
+        new MediaSegmentStoredEvent(reg(streamIdOf(snapshot)), "segment0.m4s"));
   }
 
   private void failTheSpecificationOf(PlaybackSessionSnapshot snapshot) {
     playback.onTerminalTranscodeFailure(
         TerminalTranscodeFailureEvent.builder()
-            .streamSessionId(streamIdOf(snapshot))
+            .registration(reg(streamIdOf(snapshot)))
             .jobAttemptId(UUID.randomUUID())
             .variantLabel("default")
             .failure(TranscodeFailure.INVALID_SPECIFICATION)
@@ -1124,7 +1125,7 @@ class AudioReplacementTrackTest {
 
   private void failTheCopyOf(PlaybackSessionSnapshot snapshot) {
     playback.onVideoCopyOutputMismatch(
-        new VideoCopyOutputMismatchEvent(streamIdOf(snapshot), UUID.randomUUID(), "default"));
+        new VideoCopyOutputMismatchEvent(reg(streamIdOf(snapshot)), UUID.randomUUID(), "default"));
   }
 
   private PlaybackSessionSnapshot current(PlaybackSessionSnapshot snapshot) {

@@ -178,7 +178,7 @@ class HlsStreamingServiceIT extends AbstractIntegrationTest {
     FAKE_SEGMENT_STORE.addSegment(session.getSessionId(), storedSegmentName, new byte[] {1});
     var countedBefore = unservedSegmentsOfEndedSessions();
     eventPublisher.publishEvent(
-        new MediaSegmentStoredEvent(session.getSessionId(), storedSegmentName));
+        new MediaSegmentStoredEvent(session.getRegistration(), storedSegmentName));
 
     streamingService.destroySession(session.getSessionId());
 

@@ -166,7 +166,7 @@ class HardwareEncoderFailureRegistryTest {
     assertThat(events.getEventsOfType(HardwareEncoderFailedEvent.class))
         .containsExactly(
             HardwareEncoderFailedEvent.builder()
-                .streamSessionId(fromProto(job.getStreamSessionId()))
+                .registration(reg(fromProto(job.getStreamSessionId())))
                 .jobAttemptId(fromProto(job.getJobAttemptId()))
                 .variantLabel("720p")
                 .build());
@@ -447,7 +447,7 @@ class HardwareEncoderFailureRegistryTest {
     assertThat(events.getEventsOfType(HardwareEncoderFailedEvent.class))
         .containsExactly(
             HardwareEncoderFailedEvent.builder()
-                .streamSessionId(streamSessionId)
+                .registration(reg(streamSessionId))
                 .jobAttemptId(fromProto(job.getJobAttemptId()))
                 .variantLabel("720p")
                 .build());

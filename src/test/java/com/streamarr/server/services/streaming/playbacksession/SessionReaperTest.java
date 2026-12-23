@@ -149,7 +149,7 @@ class SessionReaperTest {
     var retained = acceptedPlayback(playback.start(unrelated));
     var childId = initial.currentFormatAttempt().streamSessionId();
     playback.onVideoCopyOutputMismatch(
-        new VideoCopyOutputMismatchEvent(childId, UUID.randomUUID(), "default"));
+        new VideoCopyOutputMismatchEvent(reg(childId), UUID.randomUUID(), "default"));
     streamingService.destroySession(childId);
     assertThat(
             playback
@@ -183,7 +183,7 @@ class SessionReaperTest {
         .setLastAccessedAt(clock.instant().minus(Duration.ofHours(25)));
     streamingService.afterNextSnapshot(() ->
         playback.onVideoCopyOutputMismatch(
-            new VideoCopyOutputMismatchEvent(oldChildId, UUID.randomUUID(), "default")));
+            new VideoCopyOutputMismatchEvent(reg(oldChildId), UUID.randomUUID(), "default")));
 
     reaperBuilder().build().reapSessions();
 
@@ -212,7 +212,7 @@ class SessionReaperTest {
         .setLastAccessedAt(clock.instant().minus(Duration.ofHours(25)));
     streamingService.beforeNextDestroy(() ->
         playback.onVideoCopyOutputMismatch(
-            new VideoCopyOutputMismatchEvent(childId, UUID.randomUUID(), "default")));
+            new VideoCopyOutputMismatchEvent(reg(childId), UUID.randomUUID(), "default")));
 
     reaper.reapSessions();
     work.forEach(Runnable::run);

@@ -2695,7 +2695,7 @@ class LiveWorkerConnectionRegistryTest {
     assertThat(events.getEventsOfType(MediaSegmentPublishedEvent.class))
         .containsExactly(
             MediaSegmentPublishedEvent.builder()
-                .streamSessionId(fromProto(job.getStreamSessionId()))
+                .registration(reg(fromProto(job.getStreamSessionId())))
                 .jobAttemptId(fromProto(job.getJobAttemptId()))
                 .variantLabel(job.getVariant().getVariantLabel())
                 .segmentIndex(7)

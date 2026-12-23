@@ -1,5 +1,6 @@
 package com.streamarr.server.services.streaming.events;
 
+import com.streamarr.server.domain.streaming.StreamSessionRegistration;
 import com.streamarr.server.domain.streaming.TranscodeFailure;
 import java.util.UUID;
 import lombok.Builder;
@@ -12,7 +13,11 @@ import lombok.NonNull;
  */
 @Builder
 public record TerminalTranscodeFailureEvent(
-    @NonNull UUID streamSessionId,
+    @NonNull StreamSessionRegistration registration,
     @NonNull UUID jobAttemptId,
     @NonNull String variantLabel,
-    @NonNull TranscodeFailure failure) {}
+    @NonNull TranscodeFailure failure) {
+  public UUID streamSessionId() {
+    return registration.streamSessionId();
+  }
+}

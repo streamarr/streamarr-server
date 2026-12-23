@@ -364,7 +364,7 @@ class AudioRenditionUploadTest {
   private static AudioRenditionSegmentStoredEvent storedEvent(
       VariantJob job, int streamIndex, String segmentName) {
     return AudioRenditionSegmentStoredEvent.builder()
-        .streamSessionId(fromProto(job.getStreamSessionId()))
+        .registration(reg(fromProto(job.getStreamSessionId())))
         .jobAttemptId(fromProto(job.getJobAttemptId()))
         .startSequenceNumber(job.getExecution().getStartSequenceNumber())
         .streamIndex(streamIndex)

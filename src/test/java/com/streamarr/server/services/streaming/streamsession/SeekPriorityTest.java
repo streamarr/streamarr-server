@@ -1,5 +1,6 @@
 package com.streamarr.server.services.streaming.streamsession;
 
+import static com.streamarr.server.fixtures.Registrations.reg;
 import static com.streamarr.server.fixtures.SeekPriorityFixture.seekPriorityBuilder;
 import static com.streamarr.server.fixtures.StreamSessionFixture.defaultSessionBuilder;
 import static com.streamarr.server.fixtures.StreamSessionFixture.mintHandle;
@@ -107,7 +108,7 @@ class SeekPriorityTest {
     segmentStore.addSegment(sessionId, "segment10.m4s", new byte[] {1});
     seekPriority.mediaSegmentPublished(
         MediaSegmentPublishedEvent.builder()
-            .streamSessionId(sessionId)
+            .registration(reg(sessionId))
             .jobAttemptId(handle.attemptId())
             .variantLabel(StreamSession.defaultVariant())
             .segmentIndex(10)

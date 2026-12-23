@@ -3046,7 +3046,7 @@ class StreamingResolverTest {
     STUB_SERVICE.duringNextCreate(command ->
         playbackSessions.onTerminalTranscodeFailure(
             TerminalTranscodeFailureEvent.builder()
-                .streamSessionId(command.streamSessionId())
+                .registration(reg(command.streamSessionId()))
                 .jobAttemptId(UUID.randomUUID())
                 .variantLabel("default")
                 .failure(TranscodeFailure.INVALID_SPECIFICATION)
@@ -3296,7 +3296,7 @@ class StreamingResolverTest {
     var created = createdPlayback(startPlayback(VideoQuality.AUTO));
     playbackSessions.onTerminalTranscodeFailure(
         TerminalTranscodeFailureEvent.builder()
-            .streamSessionId(UUID.fromString(created.streamSessionId()))
+            .registration(reg(UUID.fromString(created.streamSessionId())))
             .jobAttemptId(UUID.randomUUID())
             .variantLabel("default")
             .failure(failure)
@@ -3881,7 +3881,7 @@ class StreamingResolverTest {
 
     playbackSessions.onTerminalTranscodeFailure(
         TerminalTranscodeFailureEvent.builder()
-            .streamSessionId(UUID.fromString(streamId))
+            .registration(reg(UUID.fromString(streamId)))
             .jobAttemptId(UUID.randomUUID())
             .variantLabel("default")
             .failure(failure)
@@ -4206,7 +4206,7 @@ class StreamingResolverTest {
 
   private static TerminalTranscodeFailureEvent invalidSpecificationOf(String streamSessionId) {
     return TerminalTranscodeFailureEvent.builder()
-        .streamSessionId(UUID.fromString(streamSessionId))
+        .registration(reg(UUID.fromString(streamSessionId)))
         .jobAttemptId(UUID.randomUUID())
         .variantLabel("default")
         .failure(TranscodeFailure.INVALID_SPECIFICATION)
@@ -4830,7 +4830,7 @@ class StreamingResolverTest {
           var childId =
               UUID.fromString(parameters.getClaims().getClaim(TokenClaims.STREAM_SESSION_ID));
           playbackSessions.onVideoCopyOutputMismatch(
-              new VideoCopyOutputMismatchEvent(childId, UUID.randomUUID(), "default"));
+              new VideoCopyOutputMismatchEvent(reg(childId), UUID.randomUUID(), "default"));
           throw new JwtEncodingException("Token signing unavailable");
         };
 

@@ -2,6 +2,7 @@ package com.streamarr.server.graphql.subscriptions;
 
 import static com.streamarr.server.fixtures.PlaybackSessionDetailsFixture.hlsStreamSessionDetailsBuilder;
 import static com.streamarr.server.fixtures.PlaybackSessionDetailsFixture.playbackSessionDetailsBuilder;
+import static com.streamarr.server.fixtures.Registrations.reg;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.awaitility.Awaitility.await;
 
@@ -484,7 +485,7 @@ class NatsPlaybackSessionsIT extends AbstractIntegrationTest {
   private void fail(UUID streamSessionId) {
     events.publishEvent(
         TerminalTranscodeFailureEvent.builder()
-            .streamSessionId(streamSessionId)
+            .registration(reg(streamSessionId))
             .jobAttemptId(UUID.randomUUID())
             .variantLabel("default")
             .failure(TranscodeFailure.INVALID_SPECIFICATION)

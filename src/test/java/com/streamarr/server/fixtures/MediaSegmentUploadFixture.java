@@ -28,7 +28,7 @@ public final class MediaSegmentUploadFixture {
 
     return Optional.of(
         MediaSegmentPublishedEvent.builder()
-            .streamSessionId(session.getSessionId())
+            .registration(session.getRegistration())
             .jobAttemptId(attempt.get().attemptId())
             .variantLabel(variantLabel)
             .segmentIndex(index.getAsInt())

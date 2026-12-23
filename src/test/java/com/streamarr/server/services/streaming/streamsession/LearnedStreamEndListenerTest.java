@@ -469,7 +469,7 @@ class LearnedStreamEndListenerTest {
   private static JobAttemptCompletedEvent completion(
       StreamSession session, List<SourceStreamEnd> streamEnds) {
     return JobAttemptCompletedEvent.builder()
-        .streamSessionId(session.getSessionId())
+        .registration(session.getRegistration())
         .jobAttemptId(UUID.randomUUID())
         .variantLabel(StreamSession.defaultVariant())
         .streamEnds(streamEnds)
