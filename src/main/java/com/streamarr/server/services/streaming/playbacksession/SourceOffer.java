@@ -8,7 +8,8 @@ import lombok.NonNull;
 
 /**
  * What the source lets the viewer choose. Every format attempt plays the same source to the same
- * declaration, so the first stream session that starts fixes it for the whole playback session.
+ * declaration, so the first format attempt's stream session fixes it, even when a recovery replaced
+ * that one.
  */
 record SourceOffer(
     @NonNull List<VideoQuality> choices, @NonNull List<ImageSubtitleTrack> imageSubtitleTracks) {

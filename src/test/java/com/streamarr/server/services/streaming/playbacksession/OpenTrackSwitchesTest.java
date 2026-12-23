@@ -167,8 +167,8 @@ class OpenTrackSwitchesTest {
   }
 
   @Test
-  @DisplayName("Should refuse a second switch beside the current stream session")
-  void shouldRefuseASecondSwitchBesideTheCurrentStreamSession() {
+  @DisplayName("Should refuse a second switch when one starts beside the current stream session")
+  void shouldRefuseASecondSwitchWhenOneStartsBesideTheCurrentStreamSession() {
     var oneBeside = switches.opening(besideTheReplaced(), onTheReplaced);
     var another = besideTheReplaced();
 
