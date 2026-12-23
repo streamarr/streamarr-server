@@ -26,4 +26,8 @@ record PlannedStreamSession(
     SPENDS_A_FORMAT_ATTEMPT,
     SPENDS_NO_FORMAT_ATTEMPT
   }
+
+  boolean spendsAFormatAttempt() {
+    return budgetUse == BudgetUse.SPENDS_A_FORMAT_ATTEMPT;
+  }
 }
