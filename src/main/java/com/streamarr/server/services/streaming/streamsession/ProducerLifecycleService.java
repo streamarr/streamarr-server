@@ -714,6 +714,13 @@ public class ProducerLifecycleService {
     return retire(sessionId, () -> runtimeRegistry.removeById(sessionId));
   }
 
+  /** {@link #removeSession}, but only of this start: a later one with its identifier stays. */
+  Optional<StreamSession> removeSession(@NonNull StreamSessionRegistration registration) {
+    var id = registration.streamSessionId();
+    return retire(
+        id, () -> runtimeRegistry.find(registration).flatMap(_ -> runtimeRegistry.removeById(id)));
+  }
+
   /** {@link #removeSession}, but only when no request reached the session since the cutoff. */
   Optional<StreamSession> removeSessionIfLastAccessedBefore(UUID sessionId, Instant cutoff) {
     return retire(sessionId, () -> runtimeRegistry.removeIfLastAccessedBefore(sessionId, cutoff));

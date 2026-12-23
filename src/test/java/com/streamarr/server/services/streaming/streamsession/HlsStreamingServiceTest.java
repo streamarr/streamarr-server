@@ -8554,6 +8554,42 @@ class HlsStreamingServiceTest {
   }
 
   @Test
+  @DisplayName(
+      "Should keep the restarted stream session when the start before it ends before its first"
+          + " dispatch")
+  void shouldKeepTheRestartedStreamSessionWhenTheStartBeforeItEndsBeforeItsFirstDispatch() {
+    var restarted = new AtomicReference<StreamSession>();
+    var endingRegistry =
+        new FakeRuntimeStreamSessionRegistry() {
+          @Override
+          public boolean register(StreamSession session) {
+            var registered = super.register(session);
+            var restart = anotherStartOf(session);
+            if (restarted.compareAndSet(null, restart)) {
+              service.destroySession(session.getSessionId());
+              service.startAgain(restart);
+            }
+
+            return registered;
+          }
+        };
+    service = serviceWith(transcodeExecutor, endingRegistry);
+    var command =
+        createStreamSessionCommand(seedMediaFile().getId(), UUID.randomUUID(), defaultOptions());
+
+    assertThatThrownBy(() -> service.createSession(command))
+        .isInstanceOf(SessionNotFoundException.class);
+
+    assertThat(service.getAllSessions()).containsExactly(restarted.get());
+  }
+
+  private static StreamSession anotherStartOf(StreamSession session) {
+    return defaultSessionBuilder()
+        .registration(StreamSessionRegistration.forStartOf(session.getSessionId()))
+        .build();
+  }
+
+  @Test
   @DisplayName("Should retain the started producer when the registry returns detached sessions")
   void shouldRetainTheStartedProducerWhenTheRegistryReturnsDetachedSessions() {
     var detachedRegistry = detachedRegistry();
