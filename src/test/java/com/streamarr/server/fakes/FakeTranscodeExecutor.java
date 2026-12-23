@@ -40,6 +40,7 @@ import java.util.function.Function;
 import java.util.function.Predicate;
 import java.util.stream.Collectors;
 import java.util.stream.Stream;
+import lombok.NonNull;
 
 public class FakeTranscodeExecutor implements TranscodeExecutor {
 
@@ -49,7 +50,8 @@ public class FakeTranscodeExecutor implements TranscodeExecutor {
   private record ProcessKey(UUID sessionId, String variantLabel) {}
 
   // As a worker session does, the executor tells the starts of one stream session apart.
-  private record RunningJob(StreamSessionRegistration registration, UUID attemptId) {}
+  private record RunningJob(
+      @NonNull StreamSessionRegistration registration, @NonNull UUID attemptId) {}
 
   private record RefusedStart(UUID sessionId, ExecutionTargetId target) {}
 

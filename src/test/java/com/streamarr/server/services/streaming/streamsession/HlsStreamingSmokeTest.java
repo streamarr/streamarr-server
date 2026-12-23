@@ -710,7 +710,6 @@ class HlsStreamingSmokeTest {
     assertThat(audio.defaultTrackStreamIndex()).isEqualTo(1);
     assertThat(audio.renditions()).hasSize(2);
     var second = audio.renditions().getLast().streamIndex();
-    var sessionId = session.getSessionId();
     var initialization = requestAudio(session, second, "init.mp4");
     assertThat(requestAudio(session, second, "segment0.m4s")).isNotEmpty();
     Files.delete(limit);
