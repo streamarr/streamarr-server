@@ -12,7 +12,7 @@ record RecoveryRequest(
     @NonNull LeftVariantReclaim reclaim) {
   // Discovery can publish another switch before this request decides whether to reclaim.
   Optional<SegmentRequest> latest() {
-    return switches.latest(segment.registration());
+    return switches.latest();
   }
 
   // Any held media request for the requested variant may recover it. An audio rendition

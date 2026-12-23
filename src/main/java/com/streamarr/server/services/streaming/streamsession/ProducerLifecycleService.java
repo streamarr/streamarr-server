@@ -25,6 +25,8 @@ import com.streamarr.server.services.streaming.segment.SegmentNames;
 import java.time.Clock;
 import java.time.Duration;
 import java.time.Instant;
+import java.util.List;
+import java.util.Map;
 import java.util.Optional;
 import java.util.OptionalInt;
 import java.util.UUID;
@@ -63,8 +65,6 @@ public class ProducerLifecycleService {
   // playback still finds a stream session by its identifier (ADR 0129).
   private final ConcurrentHashMap<UUID, StreamSessionRegistration> registrationByHeldIdentifier =
       new ConcurrentHashMap<>();
-
-  private final VariantSwitches switches = new VariantSwitches();
 
   @Builder
   private ProducerLifecycleService(
@@ -111,7 +111,7 @@ public class ProducerLifecycleService {
                     .find(registration)
                     .map(_ ->
                         sessions.computeIfAbsent(
-                            registration, _ -> new SessionVariants(dispatch, clock, switches)))));
+                            registration, _ -> new SessionVariants(dispatch, clock)))));
   }
 
   private void runWithSessionVariants(
@@ -122,6 +122,32 @@ public class ProducerLifecycleService {
           action.accept(lookup);
           return null;
         });
+  }
+
+  // Also for readers without the lock, which ask for the last requested variant until the delivery
+  // cleanup has run. The record therefore stays until then.
+  private Optional<VariantSwitches> switchesOf(StreamSessionRegistration registration) {
+    return Optional.ofNullable(sessions.get(registration)).map(SessionVariants::switches);
+  }
+
+  private Optional<VariantSwitchState> selection(StreamSessionRegistration registration) {
+    return switchesOf(registration).flatMap(VariantSwitches::selection);
+  }
+
+  private boolean isNewest(SegmentRequest request) {
+    return switchesOf(request.registration())
+        .filter(switches -> switches.newest(request))
+        .isPresent();
+  }
+
+  private boolean noSwitchPending(SegmentRequest delivered) {
+    return switchesOf(delivered.registration())
+        .filter(switches -> switches.noSwitchPending(delivered))
+        .isPresent();
+  }
+
+  private void dropCandidate(StreamSessionRegistration registration) {
+    switchesOf(registration).ifPresent(VariantSwitches::dropCandidate);
   }
 
   /**
@@ -337,7 +363,6 @@ public class ProducerLifecycleService {
 
   private void forget(StreamSessionRegistration registration) {
     sessions.remove(registration);
-    switches.forget(registration);
     registrationByHeldIdentifier.remove(registration.streamSessionId(), registration);
   }
 
@@ -405,7 +430,7 @@ public class ProducerLifecycleService {
               return doPrepareRequestedVariant(request, lookup);
             });
     var shortage = prepared.shortage();
-    if (shortage.isEmpty() || !switches.newest(prepared.request())) {
+    if (shortage.isEmpty() || !isNewest(prepared.request())) {
       return prepared.request();
     }
 
@@ -428,7 +453,7 @@ public class ProducerLifecycleService {
         .ifPresent(index -> requestMedia(request, index, lookup));
 
     var refused = tryStartVariantOnDemand(request, lookup);
-    if (refused.isEmpty() || !switches.newest(request)) {
+    if (refused.isEmpty() || !isNewest(request)) {
       return new PreparedRequest(request, Optional.empty());
     }
 
@@ -452,8 +477,7 @@ public class ProducerLifecycleService {
   // The producing variant that a switch away from it may stop before a worker refuses the start.
   private Optional<PlayedVariant> playedVariant(SegmentRequest request) {
     var registration = request.registration();
-    return switches
-        .selection(registration)
+    return selection(registration)
         .flatMap(VariantSwitchState::playingLabel)
         .filter(label -> !label.equals(request.variantLabel()))
         .flatMap(label ->
@@ -493,7 +517,7 @@ public class ProducerLifecycleService {
       return;
     }
 
-    if (switches.requested(request)) {
+    if (owner.get().switches().requested(request)) {
       eventPublisher.publishEvent(new RequestedVariantChangedEvent(found.get().registration()));
     }
 
@@ -518,7 +542,7 @@ public class ProducerLifecycleService {
   }
 
   private void retryOnDemandStart(SegmentRequest request, SessionVariantsLookup lookup) {
-    if (switches.newest(request)) {
+    if (isNewest(request)) {
       tryStartVariantOnDemand(request, lookup);
     }
   }
@@ -610,7 +634,7 @@ public class ProducerLifecycleService {
       return false;
     }
 
-    for (var other : switches.candidates()) {
+    for (var other : candidates()) {
       if (!other.streamSessionId().equals(search.streamSessionId())
           && tryStopLeftVariant(other, search)) {
         return true;
@@ -618,6 +642,13 @@ public class ProducerLifecycleService {
     }
 
     return false;
+  }
+
+  private List<StreamSessionRegistration> candidates() {
+    return sessions.entrySet().stream()
+        .filter(session -> session.getValue().switches().candidate())
+        .map(Map.Entry::getKey)
+        .toList();
   }
 
   private boolean tryStopLeftVariant(StreamSessionRegistration registration, RoomSearch search) {
@@ -637,7 +668,7 @@ public class ProducerLifecycleService {
     var session = runtimeRegistry.find(registration);
     var owner = sessions.get(registration);
     if (session.isEmpty() || owner == null) {
-      switches.dropCandidate(registration);
+      dropCandidate(registration);
       return false;
     }
 
@@ -668,8 +699,7 @@ public class ProducerLifecycleService {
   public boolean isRequestedVariant(
       @NonNull StreamSessionRegistration registration, @NonNull String variantLabel) {
     var requested =
-        switches
-            .selection(registration)
+        selection(registration)
             .map(state -> state.requestedLabel().equals(variantLabel))
             .orElse(true);
     return requested && !anotherStartHoldsTheIdentifierOf(registration);
@@ -686,8 +716,7 @@ public class ProducerLifecycleService {
    * 0089). A delivery from a left variant or an earlier switch to the same variant changes nothing.
    */
   public void completeVariantSwitch(SegmentRequest delivered) {
-    if (SegmentNames.indexOf(delivered.segmentName()).isEmpty()
-        || switches.noSwitchPending(delivered)) {
+    if (SegmentNames.indexOf(delivered.segmentName()).isEmpty() || noSwitchPending(delivered)) {
       return;
     }
 
@@ -719,7 +748,7 @@ public class ProducerLifecycleService {
 
     var registration = session.getRegistration();
     dispatch.getExecutor().stop(registration);
-    switches.dropCandidate(registration);
+    dropCandidate(registration);
     session.suspendActiveVariants();
     runtimeRegistry.save(session);
     session
@@ -750,7 +779,6 @@ public class ProducerLifecycleService {
     return retire(sessionId, () -> runtimeRegistry.removeIfLastAccessedBefore(sessionId, cutoff));
   }
 
-  // Keep the last published selection visible to readers until delivery cleanup.
   private Optional<StreamSession> retire(UUID id, Supplier<Optional<StreamSession>> removal) {
     return withSessionLock(
         id,
@@ -759,8 +787,7 @@ public class ProducerLifecycleService {
           removed
               .map(StreamSession::getRegistration)
               .ifPresent(registration -> {
-                sessions.remove(registration);
-                switches.dropCandidate(registration);
+                dropCandidate(registration);
                 registrationByHeldIdentifier.put(id, registration);
               });
           return removed;
@@ -839,8 +866,7 @@ public class ProducerLifecycleService {
   }
 
   private String requestedVariant(StreamSession session) {
-    return switches
-        .selection(session.getRegistration())
+    return selection(session.getRegistration())
         .map(VariantSwitchState::requestedLabel)
         .orElseGet(() -> VariantMedia.firstListed(session));
   }

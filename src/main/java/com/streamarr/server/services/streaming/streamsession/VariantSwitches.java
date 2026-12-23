@@ -1,75 +1,69 @@
 package com.streamarr.server.services.streaming.streamsession;
 
-import com.streamarr.server.domain.streaming.StreamSessionRegistration;
 import com.streamarr.server.services.streaming.SegmentRequest;
-import java.util.List;
 import java.util.Optional;
-import java.util.Set;
-import java.util.concurrent.ConcurrentHashMap;
+import java.util.concurrent.atomic.AtomicReference;
 
-/** Publishes immutable switch states for readers outside the session mutex. */
+/**
+ * The variant switches of one start of a stream session. They change under the stream session's
+ * lock, and a reader without the lock gets the last change.
+ */
 final class VariantSwitches {
-  private final ConcurrentHashMap<StreamSessionRegistration, VariantSwitchState> states =
-      new ConcurrentHashMap<>();
-  private final Set<StreamSessionRegistration> keepingLeft = ConcurrentHashMap.newKeySet();
+  private final AtomicReference<VariantSwitchState> state = new AtomicReference<>();
+  private volatile boolean keepingLeft;
 
-  Optional<VariantSwitchState> selection(StreamSessionRegistration registration) {
-    return Optional.ofNullable(states.get(registration));
+  Optional<VariantSwitchState> selection() {
+    return Optional.ofNullable(state.get());
   }
 
   boolean newest(SegmentRequest request) {
-    return selection(request.registration())
-        .filter(state -> state.latestRequest().arrival() == request.arrival())
+    return selection()
+        .filter(current -> current.latestRequest().arrival() == request.arrival())
         .isPresent();
   }
 
   boolean noSwitchPending(SegmentRequest delivered) {
-    return selection(delivered.registration())
+    return selection()
             .flatMap(VariantSwitchState::playingLabel)
             .filter(delivered.variantLabel()::equals)
             .isPresent()
-        && !keepingLeft.contains(delivered.registration());
+        && !keepingLeft;
   }
 
-  List<StreamSessionRegistration> candidates() {
-    return List.copyOf(keepingLeft);
+  /** Whether the start is a candidate for giving up its left variant to another stream session. */
+  boolean candidate() {
+    return keepingLeft;
   }
 
-  void dropCandidate(StreamSessionRegistration registration) {
-    keepingLeft.remove(registration);
+  void keepCandidate() {
+    keepingLeft = true;
   }
 
-  void forget(StreamSessionRegistration registration) {
-    states.remove(registration);
-    dropCandidate(registration);
+  void dropCandidate() {
+    keepingLeft = false;
   }
 
   boolean requested(SegmentRequest request) {
     var next =
-        selection(request.registration())
-            .map(state -> state.requested(request))
+        selection()
+            .map(current -> current.requested(request))
             .orElseGet(() -> VariantSwitchState.firstRequest(request));
-    states.put(request.registration(), next);
+    state.set(next);
     return next.startsSwitch();
   }
 
-  Optional<SegmentRequest> latest(StreamSessionRegistration registration) {
-    return selection(registration).map(VariantSwitchState::latestRequest);
+  Optional<SegmentRequest> latest() {
+    return selection().map(VariantSwitchState::latestRequest);
   }
 
   boolean delivered(SegmentRequest request) {
-    var registration = request.registration();
-    var switched = selection(registration).flatMap(state -> state.delivered(request));
+    var switched = selection().flatMap(current -> current.delivered(request));
     if (switched.isEmpty()) {
       return false;
     }
 
-    states.put(registration, switched.get());
-    dropCandidate(registration);
+    state.set(switched.get());
+    dropCandidate();
     return true;
-  }
-
-  void keepCandidate(StreamSessionRegistration registration) {
-    keepingLeft.add(registration);
   }
 }
