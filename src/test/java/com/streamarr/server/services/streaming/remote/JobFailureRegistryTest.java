@@ -151,7 +151,7 @@ class JobFailureRegistryTest {
         var executor = Executors.newVirtualThreadPerTaskExecutor()) {
       var reporting = executor.submit(() -> fail(job, JOB_ATTEMPT_FAILURE_COPY_CAP_REACHED));
       assertThat(wake.await(Duration.ofSeconds(5))).isTrue();
-      assertThat(sessions.refusedCopyStart(fromProto(job.getJobAttemptId())))
+      assertThat(sessions.refusedCopyStart(reg(session), fromProto(job.getJobAttemptId())))
           .contains(worker.executionTarget());
       reporting.get(5, TimeUnit.SECONDS);
     }
@@ -178,13 +178,17 @@ class JobFailureRegistryTest {
     REFUSED_COPY(streamCopyDecision(), JOB_ATTEMPT_FAILURE_COPY_CAP_REACHED) {
       @Override
       boolean isRecorded(WorkerSessions sessions, VariantJob job) {
-        return sessions.refusedCopyStart(fromProto(job.getJobAttemptId())).isPresent();
+        return sessions
+            .refusedCopyStart(streamSessionOf(job), fromProto(job.getJobAttemptId()))
+            .isPresent();
       }
     },
     REFUSED_ENCODE(HARDWARE_ENCODE, JOB_ATTEMPT_FAILURE_ENCODE_CAP_REACHED) {
       @Override
       boolean isRecorded(WorkerSessions sessions, VariantJob job) {
-        return sessions.takeRefusedEncodeStart(fromProto(job.getJobAttemptId())).isPresent();
+        return sessions
+            .takeRefusedEncodeStart(streamSessionOf(job), fromProto(job.getJobAttemptId()))
+            .isPresent();
       }
     };
 
@@ -249,7 +253,7 @@ class JobFailureRegistryTest {
     fail(reporting, taken, JOB_ATTEMPT_FAILURE_ENCODE_CAP_REACHED);
     jobs.forEach((failure, job) -> fail(reporting, job, failure.report));
 
-    assertThat(sessions.takeRefusedEncodeStart(fromProto(taken.getJobAttemptId())))
+    assertThat(sessions.takeRefusedEncodeStart(reg(session), fromProto(taken.getJobAttemptId())))
         .contains(reporting.executionTarget());
 
     assertThat(RecordedFailure.values())

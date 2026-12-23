@@ -3398,7 +3398,9 @@ class SegmentDeliveryCoordinatorTest {
 
   private StreamSession startedRefusedCopy(ExecutionTargetId target, UUID sessionId) {
     var session = started(defaultSessionBuilder().registration(reg(sessionId)).build());
-    assertThat(transcodeExecutor.refusedCopyStart(session.getHandle().orElseThrow().attemptId()))
+    assertThat(
+            transcodeExecutor.refusedCopyStart(
+                session.getRegistration(), session.getHandle().orElseThrow().attemptId()))
         .contains(target);
     return session;
   }

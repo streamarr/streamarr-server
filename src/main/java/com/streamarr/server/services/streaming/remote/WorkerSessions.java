@@ -312,14 +312,16 @@ public final class WorkerSessions
     return jobs.hasHardwareEncoderFailed(registration, variantLabel);
   }
 
-  public synchronized Optional<ExecutionTargetId> refusedCopyStart(UUID jobAttemptId) {
+  public synchronized Optional<ExecutionTargetId> refusedCopyStart(
+      @NonNull StreamSessionRegistration registration, UUID jobAttemptId) {
     requireStarted();
-    return jobs.refusedCopyStart(jobAttemptId);
+    return jobs.refusedCopyStart(registration, jobAttemptId);
   }
 
-  public synchronized Optional<ExecutionTargetId> takeRefusedEncodeStart(UUID jobAttemptId) {
+  public synchronized Optional<ExecutionTargetId> takeRefusedEncodeStart(
+      @NonNull StreamSessionRegistration registration, UUID jobAttemptId) {
     requireStarted();
-    return jobs.takeRefusedEncodeStart(jobAttemptId);
+    return jobs.takeRefusedEncodeStart(registration, jobAttemptId);
   }
 
   public synchronized boolean hasConnectedWorker(UUID sourceNamespaceId) {

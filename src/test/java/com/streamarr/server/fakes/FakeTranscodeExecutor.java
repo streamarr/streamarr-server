@@ -297,8 +297,11 @@ public class FakeTranscodeExecutor implements TranscodeExecutor {
   }
 
   @Override
-  public Optional<ExecutionTargetId> refusedCopyStart(UUID jobAttemptId) {
-    return Optional.ofNullable(refusedCopyStarts.get(jobAttemptId)).map(RefusedStart::target);
+  public Optional<ExecutionTargetId> refusedCopyStart(
+      StreamSessionRegistration registration, UUID jobAttemptId) {
+    return Optional.ofNullable(refusedCopyStarts.get(jobAttemptId))
+        .filter(refused -> refused.registration().equals(registration))
+        .map(RefusedStart::target);
   }
 
   /**
@@ -311,8 +314,12 @@ public class FakeTranscodeExecutor implements TranscodeExecutor {
   }
 
   @Override
-  public Optional<ExecutionTargetId> takeRefusedEncodeStart(UUID jobAttemptId) {
-    return Optional.ofNullable(refusedEncodeStarts.remove(jobAttemptId)).map(RefusedStart::target);
+  public Optional<ExecutionTargetId> takeRefusedEncodeStart(
+      StreamSessionRegistration registration, UUID jobAttemptId) {
+    return Optional.ofNullable(refusedEncodeStarts.get(jobAttemptId))
+        .filter(refused -> refused.registration().equals(registration))
+        .filter(refused -> refusedEncodeStarts.remove(jobAttemptId, refused))
+        .map(RefusedStart::target);
   }
 
   /**

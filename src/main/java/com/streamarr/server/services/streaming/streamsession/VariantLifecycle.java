@@ -412,7 +412,8 @@ abstract sealed class VariantLifecycle permits CopyVariantLifecycle, EncodeVaria
 
     // A worker that runs its maximum number of encodes refused the job attempt as full (ADR 0089).
     delivery.observeRefusal(
-        handle.attemptId(), executor().takeRefusedEncodeStart(handle.attemptId()));
+        handle.attemptId(),
+        executor().takeRefusedEncodeStart(media.registration(), handle.attemptId()));
     delivery.fullTargets().stream().filter(eligible::contains).forEach(pending.fullTargets()::add);
     var target =
         retryTarget

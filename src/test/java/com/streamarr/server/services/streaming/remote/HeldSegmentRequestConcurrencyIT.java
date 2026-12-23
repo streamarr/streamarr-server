@@ -652,13 +652,15 @@ class HeldSegmentRequestConcurrencyIT {
     }
 
     @Override
-    public Optional<ExecutionTargetId> refusedCopyStart(UUID jobAttemptId) {
-      return delegate.refusedCopyStart(jobAttemptId);
+    public Optional<ExecutionTargetId> refusedCopyStart(
+        StreamSessionRegistration registration, UUID jobAttemptId) {
+      return delegate.refusedCopyStart(registration, jobAttemptId);
     }
 
     @Override
-    public Optional<ExecutionTargetId> takeRefusedEncodeStart(UUID jobAttemptId) {
-      return delegate.takeRefusedEncodeStart(jobAttemptId);
+    public Optional<ExecutionTargetId> takeRefusedEncodeStart(
+        StreamSessionRegistration registration, UUID jobAttemptId) {
+      return delegate.takeRefusedEncodeStart(registration, jobAttemptId);
     }
 
     @Override

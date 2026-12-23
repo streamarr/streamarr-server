@@ -229,12 +229,19 @@ final class JobAttempts {
     return hardwareEncoderFailures.getOrDefault(registration, Set.of()).contains(variantLabel);
   }
 
-  Optional<ExecutionTargetId> refusedCopyStart(UUID jobAttemptId) {
-    return Optional.ofNullable(refusedCopyStarts.get(jobAttemptId)).map(RefusedStart::target);
+  Optional<ExecutionTargetId> refusedCopyStart(
+      StreamSessionRegistration registration, UUID jobAttemptId) {
+    return Optional.ofNullable(refusedCopyStarts.get(jobAttemptId))
+        .filter(refusal -> refusal.registration().equals(registration))
+        .map(RefusedStart::target);
   }
 
-  Optional<ExecutionTargetId> takeRefusedEncodeStart(UUID jobAttemptId) {
-    return Optional.ofNullable(refusedEncodeStarts.remove(jobAttemptId)).map(RefusedStart::target);
+  Optional<ExecutionTargetId> takeRefusedEncodeStart(
+      StreamSessionRegistration registration, UUID jobAttemptId) {
+    return Optional.ofNullable(refusedEncodeStarts.get(jobAttemptId))
+        .filter(refusal -> refusal.registration().equals(registration))
+        .filter(refusal -> refusedEncodeStarts.remove(jobAttemptId, refusal))
+        .map(RefusedStart::target);
   }
 
   private record RefusedStart(

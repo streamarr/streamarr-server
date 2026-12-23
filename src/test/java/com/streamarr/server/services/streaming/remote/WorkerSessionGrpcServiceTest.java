@@ -893,7 +893,7 @@ class WorkerSessionGrpcServiceTest {
 
     started.session().onNext(failureReport(attemptId, JOB_ATTEMPT_FAILURE_COPY_CAP_REACHED));
 
-    assertThat(started.sessions().refusedCopyStart(fromProto(attemptId)))
+    assertThat(started.refusedCopyStart())
         .contains(new ExecutionTargetId(started.workerSessionId().toString()));
   }
 
@@ -906,7 +906,7 @@ class WorkerSessionGrpcServiceTest {
     started.session().onNext(failureReport(attemptId, JOB_ATTEMPT_FAILURE_STARTUP_FAILED));
 
     assertThat(started.isRunning()).isFalse();
-    assertThat(started.sessions().refusedCopyStart(fromProto(attemptId))).isEmpty();
+    assertThat(started.refusedCopyStart()).isEmpty();
   }
 
   @Test
@@ -918,7 +918,7 @@ class WorkerSessionGrpcServiceTest {
     started.session().onNext(failureReport(attemptId, JOB_ATTEMPT_FAILURE_COPY_CAP_REACHED));
 
     assertThat(started.isRunning()).isFalse();
-    assertThat(started.sessions().refusedCopyStart(fromProto(attemptId))).isEmpty();
+    assertThat(started.refusedCopyStart()).isEmpty();
   }
 
   @Test
@@ -930,7 +930,7 @@ class WorkerSessionGrpcServiceTest {
     started.session().onNext(failureReport(attemptId, JOB_ATTEMPT_FAILURE_TRANSCODE_FAILED));
 
     assertThat(started.isRunning()).isFalse();
-    assertThat(started.sessions().refusedCopyStart(fromProto(attemptId))).isEmpty();
+    assertThat(started.refusedCopyStart()).isEmpty();
   }
 
   @Test
@@ -955,7 +955,7 @@ class WorkerSessionGrpcServiceTest {
     assertThat(started.isRunning()).isFalse();
     assertThat(started.sessions().terminalFailure(reg(fromProto(job.getStreamSessionId()))))
         .isEmpty();
-    assertThat(started.sessions().refusedCopyStart(fromProto(job.getJobAttemptId()))).isEmpty();
+    assertThat(started.refusedCopyStart()).isEmpty();
   }
 
   @Test
@@ -964,11 +964,11 @@ class WorkerSessionGrpcServiceTest {
     var started = startedJob(streamCopyDecision());
     var attemptId = started.job().getJobAttemptId();
     started.session().onNext(failureReport(attemptId, JOB_ATTEMPT_FAILURE_COPY_CAP_REACHED));
-    assertThat(started.sessions().refusedCopyStart(fromProto(attemptId))).isPresent();
+    assertThat(started.refusedCopyStart()).isPresent();
 
     started.sessions().destroyStreamSession(reg(fromProto(started.job().getStreamSessionId())));
 
-    assertThat(started.sessions().refusedCopyStart(fromProto(attemptId))).isEmpty();
+    assertThat(started.refusedCopyStart()).isEmpty();
   }
 
   @Test
@@ -978,20 +978,17 @@ class WorkerSessionGrpcServiceTest {
   void shouldNameTheWorkerThatRefusedAnEncodeOnceWhenTheWorkerReportsItRunsItsMaximumEncodes()
       throws Exception {
     var started = startedEncode(new SimpleMeterRegistry());
-    var attemptId = fromProto(started.job().getJobAttemptId());
+    var attemptId = started.job().getJobAttemptId();
 
-    started
-        .session()
-        .onNext(
-            failureReport(started.job().getJobAttemptId(), JOB_ATTEMPT_FAILURE_ENCODE_CAP_REACHED));
+    started.session().onNext(failureReport(attemptId, JOB_ATTEMPT_FAILURE_ENCODE_CAP_REACHED));
 
     assertThat(started.isRunning()).isFalse();
     assertThat(
             started.sessions().terminalFailure(reg(fromProto(started.job().getStreamSessionId()))))
         .isEmpty();
-    assertThat(started.sessions().takeRefusedEncodeStart(attemptId))
+    assertThat(started.takeRefusedEncodeStart())
         .contains(new ExecutionTargetId(started.workerSessionId().toString()));
-    assertThat(started.sessions().takeRefusedEncodeStart(attemptId)).isEmpty();
+    assertThat(started.takeRefusedEncodeStart()).isEmpty();
   }
 
   @Test
@@ -1004,7 +1001,7 @@ class WorkerSessionGrpcServiceTest {
 
     started.sessions().destroyStreamSession(reg(fromProto(started.job().getStreamSessionId())));
 
-    assertThat(started.sessions().takeRefusedEncodeStart(fromProto(attemptId))).isEmpty();
+    assertThat(started.takeRefusedEncodeStart()).isEmpty();
   }
 
   @Test
@@ -1892,6 +1889,16 @@ class WorkerSessionGrpcServiceTest {
     private boolean isRunning() {
       return sessions.isRunning(
           reg(fromProto(job.getStreamSessionId())), job.getVariant().getVariantLabel());
+    }
+
+    private Optional<ExecutionTargetId> refusedCopyStart() {
+      return sessions.refusedCopyStart(
+          reg(fromProto(job.getStreamSessionId())), fromProto(job.getJobAttemptId()));
+    }
+
+    private Optional<ExecutionTargetId> takeRefusedEncodeStart() {
+      return sessions.takeRefusedEncodeStart(
+          reg(fromProto(job.getStreamSessionId())), fromProto(job.getJobAttemptId()));
     }
 
     private void uploadInitializationSegment(StreamObserver<UploadSegmentResponse> response)

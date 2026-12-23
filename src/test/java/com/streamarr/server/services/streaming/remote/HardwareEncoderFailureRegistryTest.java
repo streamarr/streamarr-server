@@ -483,7 +483,9 @@ class HardwareEncoderFailureRegistryTest {
     assertThat(refusing).isCompleted();
     refusing.join().await(BOUND);
     assertThat(sessions.hasHardwareEncoderFailed(reg(streamSessionId), "720p")).isTrue();
-    assertThat(sessions.takeRefusedEncodeStart(fromProto(refused.getJobAttemptId())))
+    assertThat(
+            sessions.takeRefusedEncodeStart(
+                reg(streamSessionId), fromProto(refused.getJobAttemptId())))
         .contains(full.executionTarget());
   }
 
