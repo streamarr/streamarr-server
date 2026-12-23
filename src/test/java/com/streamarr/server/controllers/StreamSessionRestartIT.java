@@ -3,6 +3,7 @@ package com.streamarr.server.controllers;
 import static com.streamarr.server.support.PostgresLockTestSupport.backendPid;
 import static com.streamarr.server.support.PostgresLockTestSupport.cancelOnceBlocked;
 import static com.streamarr.server.support.PostgresLockTestSupport.waitersBehind;
+import static com.streamarr.server.support.TestFixtureWork.runAsTestFixtureActor;
 import static java.net.http.HttpResponse.BodyHandlers.ofByteArray;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.awaitility.Awaitility.await;
@@ -54,6 +55,7 @@ import com.streamarr.server.services.streaming.StreamingService;
 import com.streamarr.server.services.streaming.SubtitleRenditionSource;
 import com.streamarr.server.services.streaming.TranscodeExecutor;
 import com.streamarr.server.services.streaming.delivery.HeldSegmentRequests;
+import com.streamarr.server.services.streaming.events.HardwareEncoderFailedEvent;
 import com.streamarr.server.services.streaming.events.TerminalTranscodeFailureEvent;
 import com.streamarr.server.services.streaming.playbacksession.PlaybackSessionService;
 import com.streamarr.server.services.streaming.playbacksession.SessionReaper;
@@ -792,13 +794,7 @@ class StreamSessionRestartIT extends AbstractIntegrationTest {
     var segment = firstSegmentOf(playing, 0);
     stop(playing);
     var jobsBefore = FAKE_EXECUTOR.getStartedRequests().size();
-    var answer = client.sendAsync(HttpRequest.newBuilder(segment).GET().build(), ofByteArray());
-    FAKE_EXECUTOR.awaitStartedRequestCount(jobsBefore + 1);
-    var job = FAKE_EXECUTOR.getStartedRequests().getLast();
-    segmentStore.storeSegment(job.registration(), storedName(job, 0), SEGMENT_BYTES);
-    heldSegmentRequests.wakeVariant(playing.streamSessionId(), job.variantLabel());
-    assertThat(answer.get(ANSWER_TIMEOUT.toSeconds(), TimeUnit.SECONDS).statusCode())
-        .isEqualTo(200);
+    var job = restartWith(segment);
     var stopsBefore = FAKE_EXECUTOR.stopCount(playing.streamSessionId());
 
     failTerminally(job);
@@ -809,6 +805,38 @@ class StreamSessionRestartIT extends AbstractIntegrationTest {
     assertThat(FAKE_EXECUTOR.getStartedRequests()).hasSize(jobsBefore + 1);
     assertThat(playbackSessionService.holds(playing.playbackSessionId())).isTrue();
     assertThat(streamingService.findSession(playing.streamSessionId())).isEmpty();
+  }
+
+  // A failure that reached the failed playback session would close it while live authority refuses
+  // it, and the next request would start the same failing job again.
+  @Test
+  @DisplayName(
+      "Should answer 404 without a new job when a hardware encoder failure from before the restart"
+          + " arrives while the failed stream session is cleaned up")
+  void shouldAnswer404WhenAnEarlierHardwareEncoderFailureArrivesDuringTheCleanupOfTheRestart()
+      throws Exception {
+    var playing = play(VideoQuality.AUTO);
+    var beforeTheRestart = registrationOf(playing);
+    var segment = firstSegmentOf(playing, 0);
+    stop(playing);
+    var jobsBefore = FAKE_EXECUTOR.getStartedRequests().size();
+    var job = restartWith(segment);
+    var lateFailure =
+        HardwareEncoderFailedEvent.builder()
+            .registration(beforeTheRestart)
+            .jobAttemptId(UUID.randomUUID())
+            .variantLabel(job.variantLabel())
+            .build();
+    FAKE_EXECUTOR.duringNextDestruction(
+        () -> whileLiveAuthorityRefuses(() -> eventPublisher.publishEvent(lateFailure)));
+    var stopsBefore = FAKE_EXECUTOR.stopCount(playing.streamSessionId());
+
+    failTerminally(job);
+    FAKE_EXECUTOR.awaitStopCount(playing.streamSessionId(), stopsBefore + 1);
+
+    assertThat(playbackSessionService.holds(playing.playbackSessionId())).isTrue();
+    assertThat(get(segment).statusCode()).isEqualTo(404);
+    assertThat(FAKE_EXECUTOR.getStartedRequests()).hasSize(jobsBefore + 1);
   }
 
   // No tombstone keeps a stopped stream session from starting again; the reaper ends it.
@@ -900,6 +928,32 @@ class StreamSessionRestartIT extends AbstractIntegrationTest {
         answer.read(streamSession + ".__typename"),
         URI.create(
             "http://localhost:%d%s".formatted(port, answer.read(streamSession + ".streamUrl"))));
+  }
+
+  // Starts the stream session again with a request for its first segment, and serves the segment.
+  private TranscodeRequest restartWith(URI firstSegment) throws Exception {
+    var jobsBefore = FAKE_EXECUTOR.getStartedRequests().size();
+    var answer =
+        client.sendAsync(HttpRequest.newBuilder(firstSegment).GET().build(), ofByteArray());
+    FAKE_EXECUTOR.awaitStartedRequestCount(jobsBefore + 1);
+    var job = FAKE_EXECUTOR.getStartedRequests().getLast();
+    segmentStore.storeSegment(job.registration(), storedName(job, 0), SEGMENT_BYTES);
+    heldSegmentRequests.wakeVariant(job.sessionId(), job.variantLabel());
+    assertThat(answer.get(ANSWER_TIMEOUT.toSeconds(), TimeUnit.SECONDS).statusCode())
+        .isEqualTo(200);
+    return job;
+  }
+
+  // The auth session is live again afterwards, so a later 404 has another cause.
+  private void whileLiveAuthorityRefuses(Runnable step) {
+    runAsTestFixtureActor(() ->
+        authSessionRepository.revoke(
+            identity.session().getId(), SessionRevocationReason.LOGOUT, Instant.now()));
+    try {
+      step.run();
+    } finally {
+      runAsTestFixtureActor(() -> authSessionRepository.saveAndFlush(identity.session()));
+    }
   }
 
   // A worker's report of a terminal failure, as the worker session receives it.

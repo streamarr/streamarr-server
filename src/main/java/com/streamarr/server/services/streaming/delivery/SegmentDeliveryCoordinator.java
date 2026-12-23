@@ -220,7 +220,7 @@ public class SegmentDeliveryCoordinator implements SessionDeliveryCleanup {
   // the new format attempt once its segment request ends as unrecoverable. A held request for a
   // variant that the player has left just ends (ADR 0044).
   private SegmentDelivery continueInSoftware(SegmentRequest request) {
-    if (!producerLifecycle.isRequestedVariant(request.sessionId(), request.variantLabel())) {
+    if (!producerLifecycle.isRequestedVariant(request.registration(), request.variantLabel())) {
       return unrecoverableDelivery(request);
     }
 

@@ -2332,12 +2332,12 @@ class SegmentDeliveryCoordinatorTest {
   void shouldForgetTheRequestedVariantWhenASwitchCompletesAfterDestroy() {
     var sessionId = ladderSessionPlayingFirstListedVariant(3).getSessionId();
     var switched = lifecycle.prepareRequestedVariant(reg(sessionId), "1080p", "1080p/segment3.m4s");
-    assertThat(lifecycle.isRequestedVariant(sessionId, "480p")).isFalse();
+    assertThat(lifecycle.isRequestedVariant(reg(sessionId), "480p")).isFalse();
 
     destroy(sessionId);
     lifecycle.completeVariantSwitch(switched);
 
-    assertThat(lifecycle.isRequestedVariant(sessionId, "480p")).isTrue();
+    assertThat(lifecycle.isRequestedVariant(reg(sessionId), "480p")).isTrue();
     assertThat(runtimeRegistry.findById(sessionId)).isEmpty();
   }
 
