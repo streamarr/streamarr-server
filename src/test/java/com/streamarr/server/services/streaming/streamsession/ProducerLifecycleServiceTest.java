@@ -1392,8 +1392,10 @@ class ProducerLifecycleServiceTest {
     }
 
     beforeLookup.add(() -> {
-      assertThat(lifecycle.removeSession(id)).isPresent();
-      lifecycle.stopForDestroy(reg(id));
+      assertThat(lifecycle.removeSession(id))
+          .map(StreamSession::getRegistration)
+          .contains(session.getRegistration());
+      lifecycle.stopForDestroy(session.getRegistration());
       lifecycle.forgetRecovery(id);
     });
 
@@ -1620,8 +1622,10 @@ class ProducerLifecycleServiceTest {
     var earlier = lifecycle.prepareRequestedVariant(id, "480p", "480p/segment0.m4s");
     recover(earlier);
     var attempt = first.getVariantHandle("480p").orElseThrow().attemptId();
-    assertThat(lifecycle.removeSession(id)).isPresent();
-    lifecycle.stopForDestroy(reg(id));
+    assertThat(lifecycle.removeSession(id))
+        .map(StreamSession::getRegistration)
+        .contains(first.getRegistration());
+    lifecycle.stopForDestroy(first.getRegistration());
     lifecycle.forgetRecovery(id);
     clock.advance(Duration.ofMinutes(1));
     var next = defaultLadderSessionBuilder().sessionId(id).build();

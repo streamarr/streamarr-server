@@ -7396,7 +7396,9 @@ class HlsStreamingServiceTest {
     var first = accepted(service.createSession(command));
     var id = command.streamSessionId();
     if (earlier == EarlierStreamSession.AWAITING_CLEANUP) {
-      assertThat(producerLifecycle.removeSession(id)).isPresent();
+      assertThat(producerLifecycle.removeSession(id))
+          .map(StreamSession::getRegistration)
+          .contains(first.getRegistration());
     }
 
     var started = transcodeExecutor.getStartedRequests().size();
@@ -7426,7 +7428,9 @@ class HlsStreamingServiceTest {
     var id = first.getSessionId();
     runtimeRegistry.save(first);
     if (earlier == EarlierStreamSession.AWAITING_CLEANUP) {
-      assertThat(producerLifecycle.removeSession(id)).isPresent();
+      assertThat(producerLifecycle.removeSession(id))
+          .map(StreamSession::getRegistration)
+          .contains(first.getRegistration());
     }
 
     var started =

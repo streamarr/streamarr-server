@@ -80,7 +80,9 @@ class ProducerLifecyclePositioningRaceTest {
           executor.submit(() -> raceGate.blockAtLock(() -> recover(session, "segment100.m4s")));
       try {
         raceGate.awaitBlocked();
-        assertThat(lifecycle.removeSession(session.getSessionId())).isPresent();
+        assertThat(lifecycle.removeSession(session.getSessionId()))
+            .map(StreamSession::getRegistration)
+            .contains(session.getRegistration());
       } finally {
         raceGate.release();
       }
@@ -178,7 +180,9 @@ class ProducerLifecyclePositioningRaceTest {
           executor.submit(() -> raceGate.blockAtLock(() -> recover(session, "segment5.m4s")));
       try {
         raceGate.awaitBlocked();
-        assertThat(lifecycle.removeSession(session.getSessionId())).isPresent();
+        assertThat(lifecycle.removeSession(session.getSessionId()))
+            .map(StreamSession::getRegistration)
+            .contains(session.getRegistration());
       } finally {
         raceGate.release();
       }
