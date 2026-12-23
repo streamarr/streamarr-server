@@ -1,5 +1,6 @@
 package com.streamarr.server.services.streaming.playbacksession;
 
+import com.streamarr.server.domain.streaming.ImageSubtitleTrack;
 import com.streamarr.server.domain.streaming.MediaProbe;
 import com.streamarr.server.domain.streaming.StreamSessionFacts;
 import com.streamarr.server.domain.streaming.StreamSessionRegistration;
@@ -40,6 +41,13 @@ record TrackSwitching(
   record NeedsAStreamSession(@NonNull ChosenTrack track) implements Answer {}
 
   Answer to(@NonNull TrackSwitchRequest request) {
+    // The declaration decides which image track a stream session burns in, so a playback session
+    // started again answers a switch only for a source without one (ADR 0119).
+    if (origin.startedAgain()
+        && !ImageSubtitleTrack.allOf(playing.streamSession().mediaProbe()).isEmpty()) {
+      return needsAnotherPlaybackSession();
+    }
+
     return switch (request) {
       case TrackSwitchRequest.Audio audio -> to(audio);
       case TrackSwitchRequest.Subtitle subtitle -> to(subtitle);
@@ -72,11 +80,9 @@ record TrackSwitching(
         : new NeedsAStreamSession(request.track());
   }
 
-  /**
-   * A playback session that a stream request started again decides no stream session for the
-   * switch, so the client starts a new playback session (ADR 0119).
-   */
-  static Refused needsAnotherPlaybackSession() {
+  // A playback session that a stream request started again decides no stream session for the
+  // switch, so the client starts a new playback session (ADR 0119).
+  private static Refused needsAnotherPlaybackSession() {
     return new Refused(new TrackSwitchError.PlaybackSessionClosed());
   }
 

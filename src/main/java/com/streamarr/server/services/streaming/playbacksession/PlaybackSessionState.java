@@ -843,21 +843,12 @@ record PlaybackSessionState(
       return Transition.quiet(this);
     }
 
-    return switch (answerTo(request, playing)) {
+    return switch (trackSwitchingFrom(playing).to(request)) {
       case TrackSwitching.Refused(var failure) -> refusingAtOnce(id, failure);
       case TrackSwitching.PlaysAlready(var media) -> playingOn(media);
       case TrackSwitching.LooksUp(var audio, var query) -> Transition.lookingUp(this, audio, query);
       case TrackSwitching.NeedsAStreamSession(var track) -> starting(id, track, request.next());
     };
-  }
-
-  // The declaration decides which image track a stream session burns in, so a playback session
-  // started again answers a switch only for a source without one (ADR 0119).
-  private TrackSwitching.Answer answerTo(
-      TrackSwitchRequest request, CurrentFormatAttempt.Ready playing) {
-    return origin.startedAgain() && !offer.imageSubtitleTracks().isEmpty()
-        ? TrackSwitching.needsAnotherPlaybackSession()
-        : trackSwitchingFrom(playing).to(request);
   }
 
   private TrackSwitching trackSwitchingFrom(CurrentFormatAttempt.Ready playing) {
