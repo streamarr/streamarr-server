@@ -755,7 +755,7 @@ class HardwareEncoderFailureRangeTest {
 
   private Optional<ExecutionTargetId> workerOfTheStartedEncode() {
     var started = workers.getStartedRequests().getLast();
-    return workers.runningExecutionTarget(started.sessionId(), started.variantLabel());
+    return workers.runningExecutionTarget(started.registration(), started.variantLabel());
   }
 
   private static StreamSession sessionOf(PlaybackSessionSnapshot snapshot) {

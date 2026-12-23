@@ -392,7 +392,9 @@ class RemoteRecoveryIT {
     await()
         .atMost(10, TimeUnit.SECONDS)
         .until(() ->
-            !configuration.executor().isRunning(streamSessionId, StreamSession.defaultVariant()));
+            !configuration
+                .executor()
+                .isRunning(reg(streamSessionId), StreamSession.defaultVariant()));
     assertThat(configuration.segmentStore().segmentExists(streamSessionId, "segment1.m4s"))
         .as("the initial attempt ended without delivering segment 1")
         .isFalse();

@@ -1526,7 +1526,7 @@ class WorkerSessionServerIT {
           await()
               .atMost(5, TimeUnit.SECONDS)
               .until(() ->
-                  !executor.isRunning(session.getSessionId(), StreamSession.defaultVariant()));
+                  !executor.isRunning(session.getRegistration(), StreamSession.defaultVariant()));
 
           var recovery =
               lifecycle
@@ -1661,7 +1661,8 @@ class WorkerSessionServerIT {
     }
 
     private RunningJob running() throws InterruptedException {
-      var target = executor.runningExecutionTarget(session.getSessionId(), VARIANT).orElseThrow();
+      var target =
+          executor.runningExecutionTarget(session.getRegistration(), VARIANT).orElseThrow();
       var worker =
           workers.stream().filter(each -> each.target().equals(target)).findFirst().orElseThrow();
       var job = worker.nextJobs(1).getFirst();

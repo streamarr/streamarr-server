@@ -1,5 +1,6 @@
 package com.streamarr.server.services.streaming.delivery;
 
+import static com.streamarr.server.fixtures.Registrations.reg;
 import static com.streamarr.server.fixtures.SeekPriorityFixture.seekPriorityBuilder;
 import static com.streamarr.server.fixtures.SegmentRequestFixture.earliestArrivingSegmentRequestBuilder;
 import static com.streamarr.server.fixtures.StreamSessionFixture.defaultSessionBuilder;
@@ -204,7 +205,7 @@ class SegmentRecoveryConcurrencyTest {
                             .build())
                     .result())
             .isEqualTo(RecoveryResult.WAITING);
-        assertThat(executor.isRunning(sessionId, StreamSession.defaultVariant())).isTrue();
+        assertThat(executor.isRunning(reg(sessionId), StreamSession.defaultVariant())).isTrue();
         store.addSegment(sessionId, "segment50.m4s", new byte[] {0x47});
         assertThat(
                 rig.coordinator()
@@ -300,7 +301,7 @@ class SegmentRecoveryConcurrencyTest {
     }
 
     assertThat(session.getHandle().orElseThrow().status()).isEqualTo(TranscodeStatus.ACTIVE);
-    assertThat(race.executor.isRunning(sessionId, StreamSession.defaultVariant())).isTrue();
+    assertThat(race.executor.isRunning(reg(sessionId), StreamSession.defaultVariant())).isTrue();
     assertThat(race.executor.getStartedTargets()).containsExactly(ExecutionTargetId.LOCAL);
     assertThat(race.executor.getStoppedVariants()).hasSize(stalled ? 1 : 0);
   }

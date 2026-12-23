@@ -3,6 +3,7 @@ package com.streamarr.server.services.streaming.delivery;
 import static com.streamarr.server.fixtures.MediaSegmentUploadFixture.publishedByRunningJobAttempt;
 import static com.streamarr.server.fixtures.PlaybackSessionFixture.playbackServiceBuilder;
 import static com.streamarr.server.fixtures.ProbeFixture.keyframesAt;
+import static com.streamarr.server.fixtures.Registrations.reg;
 import static com.streamarr.server.fixtures.ServerSettingsFixture.defaultServerSettings;
 import static com.streamarr.server.fixtures.StoredSegments.bytes;
 import static com.streamarr.server.fixtures.StreamSessionFixture.copySessionBuilder;
@@ -237,14 +238,14 @@ class HeldSegmentRequestIdleTimeTest {
       clock.advance(Duration.ofMillis(1_931));
       reaper.reapSessions();
 
-      assertThat(worker.isRunning(sessionId(), ONLY_VARIANT)).isTrue();
+      assertThat(worker.isRunning(reg(sessionId()), ONLY_VARIANT)).isTrue();
     }
   }
 
   private void restartTheStreamSession() {
     var restarted = encodeSessionBuilder().sessionId(sessionId()).build();
     registry.removeById(sessionId());
-    worker.destroySession(sessionId());
+    worker.destroySession(reg(sessionId()));
     coordinator.forgetSession(sessionId());
     register(restarted);
   }

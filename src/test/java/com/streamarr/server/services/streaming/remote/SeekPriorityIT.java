@@ -2,6 +2,7 @@ package com.streamarr.server.services.streaming.remote;
 
 import static com.streamarr.server.fixtures.HlsStreamingServiceFixture.hlsStreamingServiceBuilder;
 import static com.streamarr.server.fixtures.PlaybackProbeServiceFixture.playbackProbeServiceBuilder;
+import static com.streamarr.server.fixtures.Registrations.reg;
 import static com.streamarr.server.fixtures.RemoteWorkerFixtures.SOURCE_NAMESPACE_ID;
 import static com.streamarr.server.fixtures.RemoteWorkerFixtures.WORKER_ID;
 import static com.streamarr.server.fixtures.RemoteWorkerFixtures.plaintextChannelBuilder;
@@ -516,7 +517,7 @@ class SeekPriorityIT {
     departing.close();
     await()
         .atMost(REQUEST_LIMIT)
-        .until(() -> !transcodeExecutor.isRunning(replaced.sessionId(), "480p"));
+        .until(() -> !transcodeExecutor.isRunning(reg(replaced.sessionId()), "480p"));
     assertThat(storeAndAwait(seek(remaining, replaced, 10)))
         .isInstanceOf(SegmentDelivery.Ready.class);
     segmentStore.releasePublication();
@@ -932,7 +933,7 @@ class SeekPriorityIT {
   // the segment to that job attempt.
   private void storeAsUpload(UUID sessionId, String variantLabel, int index) {
     storedSegments.addSegment(sessionId, segmentName(variantLabel, index), SEGMENT_BYTES);
-    var target = transcodeExecutor.runningExecutionTarget(sessionId, variantLabel);
+    var target = transcodeExecutor.runningExecutionTarget(reg(sessionId), variantLabel);
     registry
         .findById(sessionId)
         .flatMap(session -> session.getVariantHandle(variantLabel))

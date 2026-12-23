@@ -570,7 +570,8 @@ class HlsCopySeekSmokeTest {
     await()
         .atMost(Duration.ofSeconds(10))
         .until(() ->
-            !transcodeExecutor.isRunning(session.getSessionId(), StreamSession.defaultVariant()));
+            !transcodeExecutor.isRunning(
+                session.getRegistration(), StreamSession.defaultVariant()));
     var sessionFolder = StreamSessionFolders.onlyIn(segmentFolder);
     for (var index = firstMissingIndex; index < segmentCount; index++) {
       Files.deleteIfExists(sessionFolder.resolve(SegmentNames.mediaSegmentName(index)));

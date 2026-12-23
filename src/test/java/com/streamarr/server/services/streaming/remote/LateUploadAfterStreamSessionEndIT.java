@@ -2,6 +2,7 @@ package com.streamarr.server.services.streaming.remote;
 
 import static com.streamarr.server.fixtures.HlsStreamingServiceFixture.hlsStreamingServiceBuilder;
 import static com.streamarr.server.fixtures.PlaybackProbeServiceFixture.playbackProbeServiceBuilder;
+import static com.streamarr.server.fixtures.Registrations.reg;
 import static com.streamarr.server.fixtures.RemoteWorkerFixtures.SOURCE_NAMESPACE_ID;
 import static com.streamarr.server.fixtures.RemoteWorkerFixtures.WORKER_ID;
 import static com.streamarr.server.fixtures.RemoteWorkerFixtures.plaintextChannelBuilder;
@@ -212,7 +213,8 @@ class LateUploadAfterStreamSessionEndIT {
     worker.close();
     await()
         .atMost(LIMIT)
-        .until(() -> !transcodeExecutor.isRunning(sessionId, job.getVariant().getVariantLabel()));
+        .until(
+            () -> !transcodeExecutor.isRunning(reg(sessionId), job.getVariant().getVariantLabel()));
     return upload;
   }
 
