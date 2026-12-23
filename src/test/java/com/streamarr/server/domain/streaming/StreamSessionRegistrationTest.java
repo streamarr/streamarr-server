@@ -17,8 +17,10 @@ class StreamSessionRegistrationTest {
   void shouldNameNoOtherStreamSessionWhenANewStreamSessionStarts() {
     var registration = StreamSessionRegistration.forNewStreamSession();
 
-    assertThat(registration.streamSessionId())
-        .isNotEqualTo(StreamSessionRegistration.forNewStreamSession().streamSessionId());
+    var other = StreamSessionRegistration.forNewStreamSession();
+
+    assertThat(registration.streamSessionId()).isNotEqualTo(other.streamSessionId());
+    assertThat(registration.id()).isNotEqualTo(other.id());
   }
 
   @Test
