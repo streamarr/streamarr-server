@@ -740,12 +740,12 @@ public class StreamController {
             .identity(identityBoundTo(sessionId))
             .deliveries(deliveries)
             .build();
-    if (!startIfMissing(request)) {
+    if (!ensureStreamSessionPresent(request)) {
       return Optional.empty();
     }
 
     var access = streamingService.accessSession(request);
-    if (access instanceof StreamSessionAccess.Missing && startIfMissing(request)) {
+    if (access instanceof StreamSessionAccess.Missing && ensureStreamSessionPresent(request)) {
       access = streamingService.accessSession(request);
     }
 
@@ -762,9 +762,9 @@ public class StreamController {
     return identity;
   }
 
-  private boolean startIfMissing(PlaybackRequest request) {
+  private boolean ensureStreamSessionPresent(PlaybackRequest request) {
     var sessionId = request.streamSessionId();
-    return missingStreamSessions.startIfMissing(
+    return missingStreamSessions.ensureStreamSessionPresent(
         sessionId, () -> requestUrl(sessionId), request.identity());
   }
 

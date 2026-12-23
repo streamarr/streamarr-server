@@ -67,7 +67,7 @@ public class StreamSessionRestarts implements MissingStreamSessions {
    * StreamSessionStartsLaterException} before a worker session opens or if it waits at shutdown.
    */
   @Override
-  public boolean startIfMissing(
+  public boolean ensureStreamSessionPresent(
       @NonNull UUID streamSessionId,
       @NonNull Supplier<StreamRequestUrl> url,
       @NonNull AuthenticatedIdentity identity) {

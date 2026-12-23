@@ -179,7 +179,8 @@ class StreamSessionRestartsTest {
             signedDecisions.signedDecisionsOf(missing),
             Optional.of(missing.getPlaybackSessionId().toString()));
     return BoundedTask.start(() ->
-        restarts.startIfMissing(missing.getSessionId(), () -> url, playbackIdentityFor(missing)));
+        restarts.ensureStreamSessionPresent(
+            missing.getSessionId(), () -> url, playbackIdentityFor(missing)));
   }
 
   private void holdAuthorityCheck() {
