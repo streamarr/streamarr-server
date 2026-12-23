@@ -71,11 +71,12 @@ public class PlaybackSessionService implements AutoCloseable {
   private final Clock clock;
   private final ApplicationEventPublisher eventPublisher;
   private final ConcurrentHashMap<UUID, PlaybackSession> sessions = new ConcurrentHashMap<>();
-  private final StreamSessionOwners streamOwners = new StreamSessionOwners();
+  private final StreamSessionOwners streamOwners;
   private final Object startLock = new Object();
   private boolean closed;
 
   @Builder
+  @SuppressWarnings("java:S107") // The builder names each argument at the call site.
   PlaybackSessionService(
       @NonNull StreamingService streamingService,
       StreamUrlLimit streamUrlLimit,
@@ -83,6 +84,7 @@ public class PlaybackSessionService implements AutoCloseable {
       Executor executor,
       int maximumFormatAttempts,
       Clock clock,
+      StreamSessionOwners streamOwners,
       @NonNull ApplicationEventPublisher eventPublisher) {
     this.eventPublisher = eventPublisher;
     this.recoveryPolicy = new FormatRecoveryPolicy(maximumFormatAttempts);
@@ -91,6 +93,7 @@ public class PlaybackSessionService implements AutoCloseable {
     this.streamUrlLimit = streamUrlLimit == null ? _ -> true : streamUrlLimit;
     this.authorityGate = authorityGate;
     this.clock = clock == null ? Clock.systemUTC() : clock;
+    this.streamOwners = streamOwners == null ? new StreamSessionOwners() : streamOwners;
     if (executor == null) {
       var owned = Executors.newVirtualThreadPerTaskExecutor();
       this.executor = owned;

@@ -14,6 +14,7 @@ import com.streamarr.server.domain.streaming.AudioRendition;
 import com.streamarr.server.domain.streaming.PlaybackAuthority;
 import com.streamarr.server.domain.streaming.SessionAudioDelivery;
 import com.streamarr.server.domain.streaming.StreamSession;
+import com.streamarr.server.domain.streaming.StreamSessionRegistration;
 import com.streamarr.server.fakes.CapturingEventPublisher;
 import com.streamarr.server.fakes.FakeCreatingStreamingService;
 import com.streamarr.server.services.events.watchprogress.StreamSessionTimelineReportedEvent;
@@ -39,8 +40,9 @@ class PlaybackSessionStartConcurrencyTest {
 
   private final CapturingEventPublisher events = new CapturingEventPublisher();
   private final FakeCreatingStreamingService streams = new FakeCreatingStreamingService();
+  private final PausingOwners owners = new PausingOwners();
   private final PlaybackSessionService service =
-      playbackServiceBuilder(streams).eventPublisher(events).build();
+      playbackServiceBuilder(streams).eventPublisher(events).streamOwners(owners).build();
   private final CountDownLatch workersAsked = new CountDownLatch(1);
   private final CountDownLatch workersAnswer = new CountDownLatch(1);
 
@@ -74,41 +76,42 @@ class PlaybackSessionStartConcurrencyTest {
     }
   }
 
-  // The map of playback sessions grows when it is three quarters full, and the start that fills it
-  // is slow after others can see it. A client stop hits that moment most often.
+  // An owner entry that comes after a close stays for good. So a client must not be able to stop
+  // the playback session before the service adds the entry.
   @Test
   @DisplayName(
-      "Should announce nothing for an ended stream session when a client stop closed its playback"
-          + " session while it started")
-  void shouldAnnounceNothingForAnEndedStreamSessionWhenAClientStopClosedItWhileItStarted()
-      throws Exception {
-    var authority = defaultPlaybackAuthorityBuilder().build();
-    var held = 0;
-    for (var growsAt = 192; growsAt <= 6144; growsAt *= 2) {
-      for (; held < growsAt - 1; held++) {
-        service.startAgain(startAgainOf(authority));
-      }
+      "Should announce nothing for an ended stream session when a client stop came just before the"
+          + " service knew its playback session")
+  void shouldAnnounceNothingForAnEndedStreamSessionWhenAClientStopCameJustBeforeItsOwnerWasKnown() {
+    var start = startAgainOf(defaultPlaybackAuthorityBuilder().build());
+    var stop = new PlaybackSessionRequest(start.playbackSessionId(), start.identity());
+    owners.beforeNextEntry(() -> service.close(stop));
 
-      var stopped = startAgainOf(authority);
-      try (var stopping = BoundedTask.start(() -> stopOnceHeld(stopped))) {
-        service.startAgain(stopped);
-        stopping.await(BOUND);
-      }
+    service.startAgain(start);
+    service.close(stop);
+    events.clear();
+    service.onStreamSessionTimelineReported(
+        new StreamSessionTimelineReportedEvent(start.streamSession().getRegistration()));
 
-      events.clear();
-      service.onStreamSessionTimelineReported(
-          new StreamSessionTimelineReportedEvent(stopped.streamSession().getRegistration()));
-
-      assertThat(events.getEventsOfType(PlaybackSessionChangedEvent.class)).isEmpty();
-    }
+    assertThat(streams.getAllSessions()).isEmpty();
+    assertThat(events.getEventsOfType(PlaybackSessionChangedEvent.class)).isEmpty();
   }
 
-  private void stopOnceHeld(StartPlaybackSessionAgainCommand start) {
-    while (!service.holds(start.playbackSessionId())) {
-      Thread.onSpinWait();
+  private static final class PausingOwners extends StreamSessionOwners {
+
+    private Runnable beforeNextEntry = () -> {};
+
+    private void beforeNextEntry(Runnable callback) {
+      beforeNextEntry = callback;
     }
 
-    service.close(new PlaybackSessionRequest(start.playbackSessionId(), start.identity()));
+    @Override
+    void add(StreamSessionRegistration registration, PlaybackSession owner) {
+      var callback = beforeNextEntry;
+      beforeNextEntry = () -> {};
+      callback.run();
+      super.add(registration, owner);
+    }
   }
 
   private static StartPlaybackSessionAgainCommand startAgainOf(PlaybackAuthority authority) {
