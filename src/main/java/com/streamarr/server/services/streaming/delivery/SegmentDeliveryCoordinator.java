@@ -40,7 +40,7 @@ public class SegmentDeliveryCoordinator implements SessionDeliveryCleanup {
   @NonNull private final PassedOverAudioSegments passedOverAudioSegments;
   @NonNull private final NanoClock nanoClock;
 
-  private final ConcurrentHashMap<UUID, FetchedAudioTrack> fetchedAudioTracks =
+  private final ConcurrentHashMap<StreamSessionRegistration, FetchedAudioTrack> fetchedAudioTracks =
       new ConcurrentHashMap<>();
 
   /**
@@ -154,7 +154,7 @@ public class SegmentDeliveryCoordinator implements SessionDeliveryCleanup {
 
     var streamIndex = request.audioRenditionStreamIndex().orElseThrow();
     if (!passedOverAudioSegments.passedOver(
-        request.sessionId(), streamIndex, segmentIndex.getAsInt())) {
+        request.registration(), streamIndex, segmentIndex.getAsInt())) {
       return Optional.empty();
     }
 
@@ -244,8 +244,8 @@ public class SegmentDeliveryCoordinator implements SessionDeliveryCleanup {
   @Override
   public void forgetSession(@NonNull StreamSessionRegistration registration) {
     var sessionId = registration.streamSessionId();
-    fetchedAudioTracks.remove(sessionId);
-    passedOverAudioSegments.forgetSession(sessionId);
+    fetchedAudioTracks.remove(registration);
+    passedOverAudioSegments.forgetSession(registration);
     producerLifecycle.forgetRecovery(registration);
     heldRequests.wakeSession(sessionId);
   }
@@ -405,9 +405,9 @@ public class SegmentDeliveryCoordinator implements SessionDeliveryCleanup {
       }
 
       var fetched =
-          fetchedAudioTracks.compute(sessionId, (_, tracked) -> trackedWhileLive(tracked));
+          fetchedAudioTracks.compute(registration, (_, tracked) -> trackedWhileLive(tracked));
       if (fetched != null) {
-        fetched.updateTo(sessionId, streamIndex);
+        fetched.updateTo(registration, streamIndex);
       }
     }
 
@@ -433,13 +433,13 @@ public class SegmentDeliveryCoordinator implements SessionDeliveryCleanup {
 
     private OptionalInt lastStreamIndex = OptionalInt.empty();
 
-    synchronized void updateTo(UUID sessionId, int streamIndex) {
+    synchronized void updateTo(StreamSessionRegistration registration, int streamIndex) {
       if (lastStreamIndex.isPresent() && lastStreamIndex.getAsInt() == streamIndex) {
         return;
       }
 
       lastStreamIndex = OptionalInt.of(streamIndex);
-      eventPublisher.publishEvent(new FetchedAudioTrackChangedEvent(sessionId, streamIndex));
+      eventPublisher.publishEvent(new FetchedAudioTrackChangedEvent(registration, streamIndex));
     }
   }
 }

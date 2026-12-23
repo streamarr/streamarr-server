@@ -5,6 +5,7 @@ import static com.streamarr.server.fixtures.PlaybackSessionFixture.playbackReque
 import static com.streamarr.server.fixtures.PlaybackSessionFixture.playbackServiceBuilder;
 import static com.streamarr.server.fixtures.PlaybackSessionFixture.startPlaybackBuilder;
 import static com.streamarr.server.fixtures.ProbeFixture.audioStreamBuilder;
+import static com.streamarr.server.fixtures.Registrations.reg;
 import static com.streamarr.server.fixtures.StreamSessionFixture.defaultProbeBuilder;
 import static com.streamarr.server.fixtures.StreamSessionFixture.remuxDecisionBuilder;
 import static org.assertj.core.api.Assertions.assertThat;
@@ -249,7 +250,7 @@ class FetchedAudioTrackDetailsTest {
     events.clear();
 
     service.onFetchedAudioTrackChanged(
-        new FetchedAudioTrackChangedEvent(UUID.randomUUID(), FRENCH_AC3));
+        new FetchedAudioTrackChangedEvent(reg(UUID.randomUUID()), FRENCH_AC3));
 
     assertThat(audioOf(playback)).isEqualTo(beforeAnyFetch);
     assertThat(events.getEventsOfType(PlaybackSessionChangedEvent.class)).isEmpty();
@@ -364,7 +365,7 @@ class FetchedAudioTrackDetailsTest {
   private static FetchedAudioTrackChangedEvent fetched(
       PlaybackSessionSnapshot playback, int streamIndex) {
     return new FetchedAudioTrackChangedEvent(
-        playback.currentFormatAttempt().streamSessionId(), streamIndex);
+        reg(playback.currentFormatAttempt().streamSessionId()), streamIndex);
   }
 
   private PlaybackDecision.TrackDelivery<AudioFormat> audioOf(PlaybackSessionSnapshot playback) {
