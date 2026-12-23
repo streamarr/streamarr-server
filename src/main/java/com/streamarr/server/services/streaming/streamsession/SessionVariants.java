@@ -130,17 +130,12 @@ final class SessionVariants {
 
     var media = requested.sibling(left.get());
     var attempt = media.handle().orElseThrow();
-    if (!dispatch.getExecutor().isRunning(requested.registration(), requested.label())
-        || dispatch
-            .getExecutor()
-            .runningExecutionTarget(media.registration(), media.label())
-            .isEmpty()
-        || !freesTakenSlots(media, shortage)) {
+    if (!freesTakenSlots(media, shortage)) {
       return false;
     }
 
     try {
-      if (!lifecycle(media).stop(media, attempt.attemptId())) {
+      if (!lifecycle(media).stopLeft(media, attempt.attemptId(), requested.label())) {
         return false;
       }
     } catch (IllegalStateException | TranscodeException e) {

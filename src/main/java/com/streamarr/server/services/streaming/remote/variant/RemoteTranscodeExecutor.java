@@ -9,6 +9,7 @@ import com.streamarr.server.domain.streaming.TranscodeHandle;
 import com.streamarr.server.domain.streaming.TranscodeRequest;
 import com.streamarr.server.domain.streaming.TranscodeStatus;
 import com.streamarr.server.exceptions.TranscodeException;
+import com.streamarr.server.services.streaming.LeftVariantStop;
 import com.streamarr.server.services.streaming.TargetedStart;
 import com.streamarr.server.services.streaming.TranscodeExecutor;
 import com.streamarr.server.services.streaming.VariantRequirements;
@@ -78,6 +79,11 @@ public final class RemoteTranscodeExecutor implements TranscodeExecutor {
   public void stopVariant(
       @NonNull StreamSessionRegistration registration, String variantLabel, UUID attemptId) {
     sessions.stopVariant(registration, variantLabel, attemptId);
+  }
+
+  @Override
+  public boolean stopLeftVariant(@NonNull LeftVariantStop stop) {
+    return sessions.stopLeftVariant(stop);
   }
 
   @Override

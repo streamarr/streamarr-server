@@ -20,6 +20,7 @@ import java.util.Optional;
 import java.util.Set;
 import java.util.UUID;
 import java.util.concurrent.ConcurrentHashMap;
+import java.util.function.BooleanSupplier;
 import java.util.function.Supplier;
 import java.util.stream.Stream;
 import lombok.NonNull;
@@ -123,7 +124,11 @@ final class JobAttempts {
   }
 
   boolean tryStop(ActiveJobAttempt attempt) {
-    if (!attempt.stop()) {
+    return tryStopIf(attempt, () -> true);
+  }
+
+  boolean tryStopIf(ActiveJobAttempt attempt, BooleanSupplier condition) {
+    if (!attempt.stopIf(condition)) {
       return false;
     }
 

@@ -18,10 +18,16 @@ public class FakeRuntimeStreamSessionRegistry implements RuntimeStreamSessionReg
   private final Map<UUID, StreamSession> sessions = new ConcurrentHashMap<>();
   private Runnable beforeNextRemoval = () -> {};
   private Runnable afterNextConditionalRemoval = () -> {};
+  private final Map<UUID, Runnable> beforeNextLookup = new ConcurrentHashMap<>();
 
   /** Runs once just before the next removal decides, as a request that arrives then would. */
   public void beforeNextRemoval(Runnable callback) {
     beforeNextRemoval = callback;
+  }
+
+  /** Runs once on the thread that next looks the stream session up, before it gets its answer. */
+  public void beforeNextLookupOf(UUID sessionId, Runnable callback) {
+    beforeNextLookup.put(sessionId, callback);
   }
 
   /** Runs once when the next conditional removal has removed, before its caller learns of it. */
@@ -64,6 +70,7 @@ public class FakeRuntimeStreamSessionRegistry implements RuntimeStreamSessionReg
 
   @Override
   public Optional<StreamSession> findById(UUID sessionId) {
+    Optional.ofNullable(beforeNextLookup.remove(sessionId)).ifPresent(Runnable::run);
     return Optional.ofNullable(sessions.get(sessionId));
   }
 

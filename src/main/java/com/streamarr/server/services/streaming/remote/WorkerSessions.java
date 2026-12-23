@@ -7,6 +7,7 @@ import com.streamarr.server.domain.streaming.TranscodeFailure;
 import com.streamarr.server.domain.streaming.WorkerVerifiedEncoder;
 import com.streamarr.server.exceptions.NoFreeJobSlotException;
 import com.streamarr.server.services.streaming.ContainedFailureMetrics;
+import com.streamarr.server.services.streaming.LeftVariantStop;
 import com.streamarr.server.services.streaming.SegmentStore;
 import com.streamarr.server.services.streaming.WorkerVerifiedCodecFamilies;
 import com.streamarr.server.services.streaming.decision.WorkerVideoCopySupport;
@@ -246,6 +247,11 @@ public final class WorkerSessions
       @NonNull StreamSessionRegistration registration, String variantLabel, UUID attemptId) {
     requireStarted();
     return control.stopVariant(registration, variantLabel, attemptId);
+  }
+
+  public synchronized boolean stopLeftVariant(@NonNull LeftVariantStop stop) {
+    requireStarted();
+    return control.stopLeftVariant(stop);
   }
 
   // Not under this monitor: a stop can hold it while it waits for a segment publication, which

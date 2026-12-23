@@ -12,6 +12,7 @@ import com.streamarr.server.domain.streaming.TranscodeStatus;
 import com.streamarr.server.domain.streaming.WorkerVerifiedEncoder;
 import com.streamarr.server.exceptions.NoFreeJobSlotException;
 import com.streamarr.server.exceptions.TranscodeException;
+import com.streamarr.server.services.streaming.LeftVariantStop;
 import com.streamarr.server.services.streaming.StartRefusal;
 import com.streamarr.server.services.streaming.TargetedStart;
 import com.streamarr.server.services.streaming.TranscodeExecutor;
@@ -353,6 +354,16 @@ public class FakeTranscodeExecutor implements TranscodeExecutor {
 
     end(key);
     stoppedVariants.add(sessionId + "/" + variantLabel);
+  }
+
+  @Override
+  public boolean stopLeftVariant(LeftVariantStop stop) {
+    var sessionId = stop.registration().streamSessionId();
+    if (running.containsKey(new ProcessKey(sessionId, stop.requestedLabel()))) {
+      stopVariant(stop.registration(), stop.leftLabel(), stop.attemptId());
+    }
+
+    return !running.containsKey(new ProcessKey(sessionId, stop.leftLabel()));
   }
 
   /** Records each yield, in the order the executor received them. */

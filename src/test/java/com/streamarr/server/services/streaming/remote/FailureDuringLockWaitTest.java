@@ -1,0 +1,193 @@
+package com.streamarr.server.services.streaming.remote;
+
+import static com.streamarr.server.fixtures.RemoteWorkerFixtures.SOURCE_NAMESPACE_ID;
+import static com.streamarr.server.fixtures.RemoteWorkerFixtures.softwareEncoder;
+import static com.streamarr.server.fixtures.StreamSessionFixture.defaultLadderSessionBuilder;
+import static com.streamarr.server.services.streaming.remote.LiveWorkerConnectionRegistryFixture.registered;
+import static com.streamarr.server.services.streaming.remote.LiveWorkerConnectionRegistryFixture.registration;
+import static com.streamarr.server.services.streaming.remote.LiveWorkerConnectionRegistryFixture.variantJob;
+import static com.streamarr.server.services.streaming.remote.protocol.ProtoUuid.fromProto;
+import static com.streamarr.server.services.streaming.remote.protocol.ProtoUuid.toProto;
+import static com.streamarr.transcode.v1.VideoCodecFamily.VIDEO_CODEC_FAMILY_H264;
+import static org.assertj.core.api.Assertions.assertThat;
+import static org.awaitility.Awaitility.await;
+
+import com.streamarr.server.domain.streaming.StreamSession;
+import com.streamarr.server.fakes.CapturingEventPublisher;
+import com.streamarr.server.fakes.FakeRuntimeStreamSessionRegistry;
+import com.streamarr.server.fakes.FakeSegmentStore;
+import com.streamarr.server.fixtures.StreamingRigFixture;
+import com.streamarr.server.properties.StreamingProperties;
+import com.streamarr.server.services.streaming.LeftVariantStop;
+import com.streamarr.server.services.streaming.remote.PausingSegmentStore.PublicationPause;
+import com.streamarr.server.services.streaming.remote.variant.RemoteTranscodeExecutor;
+import com.streamarr.server.support.BoundedTask;
+import com.streamarr.transcode.v1.EstablishWorkerSessionResponse;
+import com.streamarr.transcode.v1.JobAttemptFailed;
+import com.streamarr.transcode.v1.JobAttemptFailure;
+import com.streamarr.transcode.v1.VariantJob;
+import com.streamarr.transcode.v1.VariantSpec;
+import com.streamarr.transcode.v1.WorkerRegistration;
+import java.nio.file.Path;
+import java.time.Duration;
+import java.util.Optional;
+import java.util.UUID;
+import java.util.concurrent.atomic.AtomicReference;
+import org.junit.jupiter.api.DisplayName;
+import org.junit.jupiter.api.Tag;
+import org.junit.jupiter.api.Test;
+
+// A question about a job attempt takes no lock, and the stop or the start that follows it can wait
+// for another stream session's dispatch. A worker's report does not wait, so it can come between.
+@Tag("UnitTest")
+@DisplayName("Failure During A Lock Wait Tests")
+class FailureDuringLockWaitTest {
+
+  // Well inside the five seconds for which the other dispatch waits.
+  private static final Duration BOUND = Duration.ofSeconds(2);
+
+  private final CapturingEventPublisher events = new CapturingEventPublisher();
+  private final PausingSegmentStore store = new PausingSegmentStore(new FakeSegmentStore());
+  private final InProcessListener listener =
+      InProcessListener.serving(InProcessListener.defaultSessions().segmentStore(store));
+  private final WorkerSessions workerSessions = listener.sessions();
+  private final FakeRuntimeStreamSessionRegistry streamSessions =
+      new FakeRuntimeStreamSessionRegistry();
+  private final StreamingRigFixture.StreamingRig rig =
+      StreamingRigFixture.streamingRigBuilder()
+          .transcodeExecutor(
+              new RemoteTranscodeExecutor(workerSessions, SOURCE_NAMESPACE_ID, Path.of("/media")))
+          .segmentStore(new FakeSegmentStore())
+          .properties(StreamingProperties.builder().build())
+          .runtimeRegistry(streamSessions)
+          .heldRequests(workerSessions.heldSegmentRequests())
+          .eventPublisher(events)
+          .build();
+
+  // The two variants take both job slots, so the new viewer's start looks for a left variant.
+  @Test
+  @DisplayName(
+      "Should keep another stream session's left variant when its requested variant fails while"
+          + " the stop waits for a dispatch")
+  void shouldKeepTheLeftVariantWhenTheRequestedVariantFailsWhileTheStopWaitsForADispatch()
+      throws Exception {
+    var worker = ReportingWorker.connect(listener, softwareWorkerWithTwoSlots());
+    var switching = switchingFrom480pTo1080p();
+    var newcomer = registeredLadderSession();
+    var otherDispatch = new AtomicReference<GatedDispatch>();
+    streamSessions.beforeNextLookupOf(
+        switching.getSessionId(), () -> otherDispatch.set(GatedDispatch.sending(listener)));
+
+    try (var start = BoundedTask.start(() -> rig.lifecycle().startFirstListedVariant(newcomer))) {
+      await()
+          .atMost(BOUND)
+          .until(() -> start.isBlockedEntering(WorkerSessions.class, "stopLeftVariant"));
+      reportFailed(
+          worker,
+          attemptOf(switching, "1080p"),
+          JobAttemptFailure.JOB_ATTEMPT_FAILURE_STARTUP_FAILED);
+      otherDispatch.get().release();
+      start.await(BOUND);
+    }
+
+    assertThat(worker.commands()).noneMatch(EstablishWorkerSessionResponse::hasStopVariant);
+    assertThat(workerSessions.isRunning(switching.getRegistration(), "480p")).isTrue();
+    assertThat(workerSessions.isRunning(newcomer.getRegistration(), "480p")).isTrue();
+  }
+
+  @Test
+  @DisplayName(
+      "Should not stop the left variant when the requested variant fails while the stop waits for"
+          + " the left variant's segment publication")
+  void shouldNotStopTheLeftVariantWhenTheRequestedVariantFailsWhileTheStopWaitsForAPublication()
+      throws Exception {
+    var worker = ReportingWorker.connect(listener, registration(UUID.randomUUID(), 2));
+    var left = started(variantJob());
+    var requested = started(variantOf(left, "1080p"));
+    store.pauseNextPublication(PublicationPause.BEFORE_THE_SEGMENT_IS_READABLE);
+
+    try (var upload =
+        BoundedTask.start(() -> worker.upload(worker.segmentOf(left.job(), "segment0.m4s")))) {
+      store.awaitPausedPublication();
+      try (var stop = BoundedTask.start(() -> workerSessions.stopLeftVariant(stopOf(left)))) {
+        await().atMost(BOUND).until(stop::isBlockedOnAMonitor);
+        reportFailed(
+            worker,
+            fromProto(requested.job().getJobAttemptId()),
+            JobAttemptFailure.JOB_ATTEMPT_FAILURE_STARTUP_FAILED);
+        store.releasePublication();
+
+        assertThat(stop.await(BOUND)).isFalse();
+      }
+
+      upload.await(BOUND);
+    } finally {
+      store.releasePublication();
+    }
+
+    assertThat(worker.commands()).noneMatch(EstablishWorkerSessionResponse::hasStopVariant);
+    assertThat(workerSessions.isRunning(left.registration(), "720p")).isTrue();
+  }
+
+  private StreamSessionJob started(VariantJob job) {
+    var dispatched = registered(job);
+    assertThat(workerSessions.dispatch(dispatched, Optional.empty())).isPresent();
+    return dispatched;
+  }
+
+  private static VariantJob variantOf(StreamSessionJob other, String variantLabel) {
+    return variantJob().toBuilder()
+        .setStreamSessionId(other.job().getStreamSessionId())
+        .setVariant(VariantSpec.newBuilder().setVariantLabel(variantLabel))
+        .build();
+  }
+
+  private static LeftVariantStop stopOf(StreamSessionJob left) {
+    return LeftVariantStop.builder()
+        .registration(left.registration())
+        .leftLabel("720p")
+        .attemptId(fromProto(left.job().getJobAttemptId()))
+        .requestedLabel("1080p")
+        .build();
+  }
+
+  // The player received a segment of 480p and then asked for 1080p, so 480p is the left variant.
+  private StreamSession switchingFrom480pTo1080p() {
+    var session = registeredLadderSession();
+    var sessionId = session.getSessionId();
+    var lifecycle = rig.lifecycle();
+    lifecycle.startFirstListedVariant(session);
+    var played = lifecycle.prepareRequestedVariant(sessionId, "480p", "480p/segment0.m4s");
+    lifecycle.completeVariantSwitch(played);
+    lifecycle.prepareRequestedVariant(sessionId, "1080p", "1080p/segment1.m4s");
+    assertThat(workerSessions.isRunning(session.getRegistration(), "480p")).isTrue();
+    assertThat(workerSessions.isRunning(session.getRegistration(), "1080p")).isTrue();
+    return session;
+  }
+
+  private StreamSession registeredLadderSession() {
+    var session = defaultLadderSessionBuilder().build();
+    streamSessions.save(session);
+    return session;
+  }
+
+  private static UUID attemptOf(StreamSession session, String variantLabel) {
+    return session.getVariantHandle(variantLabel).orElseThrow().attemptId();
+  }
+
+  private static void reportFailed(
+      ReportingWorker worker, UUID jobAttemptId, JobAttemptFailure failure) {
+    worker.reportFailed(
+        JobAttemptFailed.newBuilder()
+            .setJobAttemptId(toProto(jobAttemptId))
+            .setFailure(failure)
+            .build());
+  }
+
+  private static WorkerRegistration softwareWorkerWithTwoSlots() {
+    return registration(UUID.randomUUID(), softwareEncoder(VIDEO_CODEC_FAMILY_H264, "libx264"))
+        .toBuilder()
+        .setAvailableSlots(2)
+        .build();
+  }
+}
