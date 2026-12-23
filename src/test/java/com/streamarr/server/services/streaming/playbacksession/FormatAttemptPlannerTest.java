@@ -641,10 +641,11 @@ class FormatAttemptPlannerTest {
         .playing(ORIGINAL)
         .encodeChoice(AUTO_STARTED_WITH_ENCODE)
         .softwareContinuation(Optional.empty())
-        .viewerChoices(
-            new ViewerChoices(
-                OptionalInt.of(3), new SubtitleTrackChoice.Off(), Optional.of(Duration.ZERO)))
-        .knownMediaEnds(new KnownMediaEnds(Optional.of(CHOSEN_END), Optional.of(FOUND_END)))
+        .chosenMedia(
+            new ChosenMedia(
+                new ViewerChoices(
+                    OptionalInt.of(3), new SubtitleTrackChoice.Off(), Optional.of(Duration.ZERO)),
+                new KnownMediaEnds(Optional.of(CHOSEN_END), Optional.of(FOUND_END))))
         .formatFailureHistory(FormatFailureHistory.none());
   }
 

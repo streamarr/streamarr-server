@@ -40,7 +40,8 @@ final class FormatAttemptPlanner {
   static CreateStreamSessionCommand commandFor(
       PlannedStreamSession planned, FormatAttemptBasis basis) {
     var command = basis.command();
-    var viewerChoices = basis.viewerChoices();
+    var viewerChoices = basis.chosenMedia().choices();
+    var ends = basis.chosenMedia().ends();
     var history = basis.formatFailureHistory();
     return CreateStreamSessionCommand.builder()
         .registration(planned.registration())
@@ -57,8 +58,8 @@ final class FormatAttemptPlanner {
         .excludedHardwareEncodeCodecFamilies(history.excludedHardwareEncodeCodecFamilies())
         .streamsEndingEarly(history.streamsEndingEarly())
         .startPosition(viewerChoices.startPosition())
-        .fixedMediaEnd(basis.knownMediaEnds().chosenEnd())
-        .foundMediaEnd(basis.knownMediaEnds().foundEnd())
+        .fixedMediaEnd(ends.chosenEnd())
+        .foundMediaEnd(ends.foundEnd())
         .audioTrackPosition(viewerChoices.audioTrackPosition())
         .chosenRendition(viewerChoices.chosenRendition())
         .subtitleTrackChoice(viewerChoices.subtitleTrackChoice())
@@ -71,17 +72,8 @@ final class FormatAttemptPlanner {
    */
   static CreateStreamSessionCommand commandForATrackSwitchBeside(
       PlannedStreamSession planned, FormatAttemptBasis basis, ChosenTrack track) {
-    var switched =
-        switch (track) {
-          case ChosenTrack.Audio(var trackPosition, var position, _) ->
-              basis.toBuilder()
-                  .viewerChoices(basis.viewerChoices().withAudioTrack(trackPosition, position))
-                  .knownMediaEnds(basis.knownMediaEnds().forAnotherAudioTrack());
-          case ChosenTrack.Subtitle(var choice, var position) ->
-              basis.toBuilder()
-                  .viewerChoices(basis.viewerChoices().withSubtitleTrack(choice, position));
-        };
-    return commandFor(planned, switched.build());
+    var switched = basis.chosenMedia().choosing(track);
+    return commandFor(planned, basis.toBuilder().chosenMedia(switched).build());
   }
 
   /** The encode that the recovery policy chose after a failed format attempt. */

@@ -2,8 +2,6 @@ package com.streamarr.server.services.streaming.playbacksession;
 
 import static java.util.stream.Collectors.toUnmodifiableSet;
 
-import com.streamarr.server.domain.streaming.AudioMode;
-import com.streamarr.server.domain.streaming.AudioRendition;
 import com.streamarr.server.domain.streaming.DecisionReason;
 import com.streamarr.server.domain.streaming.EncodeFormat;
 import com.streamarr.server.domain.streaming.MediaProbe;
@@ -50,10 +48,7 @@ record PlaybackSessionState(
     @NonNull FormatRecoveryPolicy recoveryPolicy,
     @NonNull Status status,
     @NonNull CurrentFormatAttempt current,
-    // The tracks that every later format attempt plays, and the start position where it starts
-    // until playback moves from it.
-    @NonNull ViewerChoices viewerChoices,
-    @NonNull KnownMediaEnds knownMediaEnds,
+    @NonNull ChosenMedia chosenMedia,
     @NonNull SourceOffer offer,
     @NonNull FormatFailureHistory formatFailureHistory,
     @NonNull FormatAttemptDecisions decisions,
@@ -123,7 +118,7 @@ record PlaybackSessionState(
     return beforeAnyEvent(origin, recoveryPolicy)
         .status(Status.SHOWS_ACTIVITY)
         .current(CurrentFormatAttempt.Pending.of(first, Optional.empty()))
-        .viewerChoices(viewerChoices)
+        .chosenMedia(ChosenMedia.startingOn(viewerChoices))
         .build();
   }
 
@@ -141,9 +136,10 @@ record PlaybackSessionState(
     return beforeAnyEvent(origin, recoveryPolicy)
         .status(Status.WAITS_FOR_ITS_STREAM_SESSION)
         .current(CurrentFormatAttempt.Ready.playing(playing, planned))
-        .viewerChoices(
-            ViewerChoices.startingOn(
-                new SubtitleTrackChoice.LanguagePreferences(), playing.startPosition()))
+        .chosenMedia(
+            ChosenMedia.startingOn(
+                ViewerChoices.startingOn(
+                    new SubtitleTrackChoice.LanguagePreferences(), playing.startPosition())))
         .offer(
             SourceOffer.of(List.of(VideoQuality.ORIGINAL, VideoQuality.AUTO), playing.mediaProbe()))
         .build()
@@ -156,7 +152,6 @@ record PlaybackSessionState(
     return builder()
         .origin(origin)
         .recoveryPolicy(recoveryPolicy)
-        .knownMediaEnds(KnownMediaEnds.none())
         .offer(SourceOffer.unknown())
         .formatFailureHistory(FormatFailureHistory.none())
         .decisions(FormatAttemptDecisions.ofTheFirstFormatAttempt())
@@ -212,13 +207,9 @@ record PlaybackSessionState(
     };
   }
 
-  // Once the player reports that playback moved from the start position in any format attempt, the
-  // client seeks the replacement itself, so the replacement starts at the beginning of the media.
   private PlaybackSessionState knowing(Optional<ShortCopy> shortCopy, boolean playbackMoved) {
     var known = knowing(shortCopy);
-    return playbackMoved && viewerChoices.startPosition().isPresent()
-        ? known.withViewerChoices(viewerChoices.withoutStartPosition())
-        : known;
+    return playbackMoved ? known.withChosenMedia(chosenMedia.withoutStartPosition()) : known;
   }
 
   private PlaybackSessionState knowing(Optional<ShortCopy> shortCopy) {
@@ -463,9 +454,10 @@ record PlaybackSessionState(
   // earlier choice. No message takes back a switch that answered, so that one keeps its track.
   private PlaybackSessionState keepingWhatItServes(StreamSessionFacts started) {
     return trackSwitches
-        .waitingForATrackThatIsNotIn(origin.mediaPlayedBy(started), viewerChoices)
+        .waitingForATrackThatIsNotIn(origin.mediaPlayedBy(started), chosenMedia.choices())
         .map(trackSwitch ->
-            withTheEarlierTrackOf(trackSwitch).withTrackSwitch(trackSwitch.withoutItsTrack()))
+            withChosenMedia(chosenMedia.withTheEarlierTrackOf(trackSwitch))
+                .withTrackSwitch(trackSwitch.withoutItsTrack()))
         .orElse(this);
   }
 
@@ -599,50 +591,24 @@ record PlaybackSessionState(
     return adopted.followedBy(adopted.namedByItsRange(ready, start));
   }
 
+  // A switch remembers the delivery that its stream session actually started, for a return to the
+  // earlier track before its first segment.
   private PlaybackSessionState withReadyAttempt(
       StreamSessionFacts adopted, Optional<DecisionReason> cause) {
-    return toBuilder()
-        .readyAttempts(Stream.concat(readyAttempts.stream(), Stream.of(adopted)).toList())
-        .decisions(decisions.adding(adopted, cause))
-        .knownMediaEnds(knownMediaEnds.withTheChosenEndOf(adopted))
-        .build()
-        .keepingTheAdmittedRenditionOf(adopted);
-  }
-
-  // A replacement can pad its default with an encode different from the original rendition.
-  // Remember the delivery it actually started, including for rollback before its first segment.
-  private PlaybackSessionState keepingTheAdmittedRenditionOf(StreamSessionFacts adopted) {
-    var encoded = encodedDefaultRenditionOf(adopted);
-    if (encoded.isEmpty() || !playsTheChosenAudio(adopted)) {
-      return this;
-    }
-
+    var admitted = chosenMedia.admittedBy(adopted);
     var switches =
         trackSwitches
             .startingOn(adopted.registration())
-            .filter(change -> viewerChoices.chooses(change.track()))
-            .map(change -> trackSwitches.replacing(change.withAdmittedRendition(encoded)))
+            .filter(change -> chosenMedia.choices().chooses(change.track()))
+            .map(change -> change.withAdmittedRendition(admitted.choices().chosenRendition()))
+            .map(trackSwitches::replacing)
             .orElse(trackSwitches);
     return toBuilder()
+        .readyAttempts(Stream.concat(readyAttempts.stream(), Stream.of(adopted)).toList())
+        .decisions(decisions.adding(adopted, cause))
+        .chosenMedia(admitted)
         .trackSwitches(switches)
-        .viewerChoices(viewerChoices.toBuilder().chosenRendition(encoded).build())
-        .knownMediaEnds(knownMediaEnds.forTheEncodedRendition(adopted))
         .build();
-  }
-
-  private static Optional<AudioRendition> encodedDefaultRenditionOf(StreamSessionFacts adopted) {
-    return adopted
-        .audioRenditions()
-        .map(group ->
-            new AudioRendition(group.defaultTrackStreamIndex(), group.defaultTrackDecision()))
-        .filter(rendition -> rendition.decision().mode() == AudioMode.TRANSCODE);
-  }
-
-  // Recovery keeps the end of a failed stream session only for the audio track that it played.
-  private boolean playsTheChosenAudio(StreamSessionFacts streamSession) {
-    var chosenAudio = viewerChoices.audioTrackPosition();
-    return chosenAudio.isEmpty()
-        || chosenAudio.equals(streamSession.mediaProbe().sessionAudioTrackPosition());
   }
 
   // A failed switch names no format change (ADR 0106), so the format attempt after it takes back
@@ -752,8 +718,7 @@ record PlaybackSessionState(
       StreamSessionRegistration failedRegistration, Optional<StreamSessionFacts> failed) {
     return failed
         .filter(_ -> roleOf(failedRegistration) instanceof CurrentFormatAttempt)
-        .filter(this::playsTheChosenAudio)
-        .map(session -> withKnownMediaEnds(knownMediaEnds.orTheChosenEndOf(session)))
+        .map(session -> withChosenMedia(chosenMedia.keepingTheEndOf(session)))
         .orElse(this);
   }
 
@@ -1022,7 +987,8 @@ record PlaybackSessionState(
             .hdrNotKeptNeverPlayed(waitsAfterHdrNotKeptThatNeverPlayed())
             .build();
     return withTrackSwitches(
-            trackSwitches.recovered(current.registration(), recovery.registration(), viewerChoices))
+            trackSwitches.recovered(
+                current.registration(), recovery.registration(), chosenMedia.choices()))
         .awaiting(next);
   }
 
@@ -1038,7 +1004,7 @@ record PlaybackSessionState(
       OpenTrackSwitch ended, StreamSessionRegistration next) {
     var track = ended.track();
     var earlier =
-        withTheEarlierTrackOf(ended)
+        withChosenMedia(chosenMedia.withTheEarlierTrackOf(ended))
             .withDecisions(decisions.unplayedSince(ended.earlierDecisionCount()))
             .startingLaterFormatAttemptsAt(track.position());
     var planned = FormatAttemptPlanner.planTheReturnToTheEarlierTrack(next, earlier.basis(), track);
@@ -1080,10 +1046,11 @@ record PlaybackSessionState(
 
   private Transition afterTheRequest(TrackSwitchRequest.Audio request) {
     var id = request.id();
+    var subtitle = chosenMedia.choices().subtitleTrackChoice();
     var need =
         origin
             .mediaPlayedBy(playing().orElseThrow())
-            .needOf(request.selection(), request.position(), viewerChoices.subtitleTrackChoice());
+            .needOf(request.selection(), request.position(), subtitle);
     return switch (need) {
       case AudioTrackNeed.Refused(var failure) -> refusingAtOnce(id, failure);
       case AudioTrackNeed.Nothing() -> Transition.quiet(this);
@@ -1100,8 +1067,8 @@ record PlaybackSessionState(
   private Transition afterTheRequest(TrackSwitchRequest.Subtitle request) {
     var choice = request.track().choice();
     var media = origin.mediaPlayedBy(playing().orElseThrow());
-    if (media.shows(choice, viewerChoices.audioTrackPosition())) {
-      return Transition.quiet(withViewerChoices(viewerChoices.withSubtitleTrack(choice)));
+    if (media.shows(choice, chosenMedia.choices().audioTrackPosition())) {
+      return Transition.quiet(withChosenMedia(chosenMedia.choosing(choice)));
     }
 
     if (origin.startedAgain()) {
@@ -1129,11 +1096,11 @@ record PlaybackSessionState(
   }
 
   private Transition choosingTheRendition(AudioTrackNeed.AnotherRendition rendition) {
-    var chosen = choosing(rendition);
-    var before = viewerChoices.audioTrackPosition();
-    return chosen.viewerChoices.audioTrackPosition().equals(before)
-        ? Transition.quiet(chosen)
-        : Transition.announcing(chosen);
+    var chosen = chosenMedia.choosing(rendition, playing().orElseThrow());
+    var before = chosenMedia.choices().audioTrackPosition();
+    return chosen.choices().audioTrackPosition().equals(before)
+        ? Transition.quiet(withChosenMedia(chosen))
+        : Transition.announcing(withChosenMedia(chosen));
   }
 
   // An encode ends before its replacement starts, also when the switch returned to the earlier
@@ -1147,12 +1114,11 @@ record PlaybackSessionState(
 
   // The source has nothing left to play of the track at the viewer's position.
   private boolean endedAtOrBefore(ChosenTrack.Audio track) {
+    var ends = knowingTheEndThatTheCopyFound().chosenMedia.ends();
     return sourceOfAnHlsReplacementFor(track)
         .filter(source ->
             track.position().compareTo(source.mediaEnd()) >= 0
-                || knowingTheEndThatTheCopyFound()
-                    .knownMediaEnds
-                    .sourceEndedAtOrBefore(track.position()))
+                || ends.sourceEndedAtOrBefore(track.position()))
         .isPresent();
   }
 
@@ -1202,41 +1168,10 @@ record PlaybackSessionState(
   // A copy can find where every source stream ended while it plays (ADR 0107).
   private PlaybackSessionState knowingTheEndThatTheCopyFound() {
     if (current instanceof CurrentFormatAttempt.Ready playing) {
-      return withKnownMediaEnds(knownMediaEnds.withTheEndFoundBy(playing.shortCopy()));
+      return withChosenMedia(chosenMedia.withTheEndFoundBy(playing.shortCopy()));
     }
 
     return this;
-  }
-
-  // The player plays another audio rendition. A confirmed encode keeps padding the playlist even if
-  // the next worker multiplexes the audio.
-  private PlaybackSessionState choosing(AudioTrackNeed.AnotherRendition rendition) {
-    var playing = playing().orElseThrow();
-    var trackPosition = rendition.track().trackPosition();
-    var chosen = viewerChoices.withAudioTrack(trackPosition);
-    var encoded =
-        renditionToKeep(rendition, playing)
-            .filter(kept -> kept.decision().mode() == AudioMode.TRANSCODE);
-    if (encoded.isEmpty()) {
-      return withViewerChoices(chosen)
-          .withKnownMediaEnds(knownMediaEnds.forTheRenditionAudioTrack(playing, trackPosition));
-    }
-
-    return withViewerChoices(chosen.toBuilder().chosenRendition(encoded).build())
-        .withKnownMediaEnds(knownMediaEnds.forTheEncodedRendition(playing));
-  }
-
-  // Confirming the same rendition by position keeps its admitted delivery too.
-  private Optional<AudioRendition> renditionToKeep(
-      AudioTrackNeed.AnotherRendition rendition, StreamSessionFacts playing) {
-    var selected = viewerChoices.audioTrackPosition();
-    var previous =
-        selected.isPresent() ? selected : playing.mediaProbe().sessionAudioTrackPosition();
-    if (!previous.equals(OptionalInt.of(rendition.track().trackPosition()))) {
-      return rendition.named();
-    }
-
-    return rendition.named().or(viewerChoices::chosenRendition);
   }
 
   // A worker with one transcode slot refuses an encode beside another, so an encode ends before its
@@ -1263,8 +1198,8 @@ record PlaybackSessionState(
     return OpenTrackSwitch.builder()
         .id(id)
         .track(track)
-        .earlierChoices(viewerChoices)
-        .earlierEnds(knownMediaEnds)
+        .earlierChoices(chosenMedia.choices())
+        .earlierEnds(chosenMedia.ends())
         .earlierFormatChange(current.choice().formatChange())
         .earlierDecisionCount(decisions.inOrder().size())
         .replaced(current.registration());
@@ -1287,27 +1222,17 @@ record PlaybackSessionState(
         .withTrackSwitches(trackSwitches.opening(trackSwitch, current));
   }
 
-  // Every later format attempt plays the track from the viewer's position.
   private PlaybackSessionState choosing(ChosenTrack track) {
-    var chosen =
-        switch (track) {
-          case ChosenTrack.Audio(var trackPosition, var position, _) ->
-              withViewerChoices(viewerChoices.withAudioTrack(trackPosition, position))
-                  .withKnownMediaEnds(knownMediaEnds.forAnotherAudioTrack());
-          case ChosenTrack.Subtitle(var choice, var position) ->
-              withViewerChoices(viewerChoices.withSubtitleTrack(choice, position));
-        };
-    return chosen.forgettingWhatEarlierFormatAttemptsReported();
+    return playingLater(chosenMedia.choosing(track));
   }
 
   private PlaybackSessionState startingLaterFormatAttemptsAt(Duration position) {
-    return withViewerChoices(viewerChoices.startingAt(position))
-        .forgettingWhatEarlierFormatAttemptsReported();
+    return playingLater(chosenMedia.startingAt(position));
   }
 
   // The viewer is at the start position, whatever the earlier format attempts reported.
-  private PlaybackSessionState forgettingWhatEarlierFormatAttemptsReported() {
-    return withReadyAttempts(List.of());
+  private PlaybackSessionState playingLater(ChosenMedia media) {
+    return withChosenMedia(media).withReadyAttempts(List.of());
   }
 
   // A worker failure takes precedence over an ended audio track, a missing subtitle track or a
@@ -1322,7 +1247,7 @@ record PlaybackSessionState(
     var track = beside.trackSwitch().track();
     if (track instanceof ChosenTrack.Audio(_, var position, _)
         && !(stage.replacedOutput() instanceof FailedFormatAttempt.DirectPlay())
-        && (started.isFinishedResume() || knownMediaEnds.sourceEndedAtOrBefore(position))) {
+        && (started.isFinishedResume() || chosenMedia.ends().sourceEndedAtOrBefore(position))) {
       return Optional.of(new TrackSwitchError.AudioTrackEnded());
     }
 
@@ -1373,7 +1298,7 @@ record PlaybackSessionState(
 
   /** The audio track that the viewer chose while a format attempt is ready to play it. */
   OptionalInt chosenAudio() {
-    return playing().isPresent() ? viewerChoices.audioTrackPosition() : OptionalInt.empty();
+    return playing().isPresent() ? chosenMedia.choices().audioTrackPosition() : OptionalInt.empty();
   }
 
   /**
@@ -1463,19 +1388,6 @@ record PlaybackSessionState(
     return Optional.empty();
   }
 
-  /**
-   * A failed switch puts back only the track that it switched, and only while the viewer still
-   * chooses that track.
-   */
-  private PlaybackSessionState withTheEarlierTrackOf(OpenTrackSwitch trackSwitch) {
-    return trackSwitch
-        .earlierChoicesInPlaceOf(viewerChoices)
-        .map(earlier ->
-            withViewerChoices(earlier)
-                .withKnownMediaEnds(trackSwitch.earlierEndsInPlaceOf(knownMediaEnds)))
-        .orElse(this);
-  }
-
   // What the next format attempt starts from.
   FormatAttemptBasis basis() {
     return FormatAttemptBasis.builder()
@@ -1483,8 +1395,7 @@ record PlaybackSessionState(
         .playing(current.choice())
         .encodeChoice(current.encodeChoice())
         .softwareContinuation(current.softwareContinuation())
-        .viewerChoices(viewerChoices)
-        .knownMediaEnds(knownMediaEnds)
+        .chosenMedia(chosenMedia)
         .formatFailureHistory(formatFailureHistory)
         .build();
   }
