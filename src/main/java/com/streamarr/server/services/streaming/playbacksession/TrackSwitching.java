@@ -132,7 +132,7 @@ record TrackSwitching(
             .chosenMedia(knownMedia())
             .formatFailureHistory(formatFailureHistory)
             .build();
-    var planned = FormatAttemptPlanner.planATrackSwitchBeside(next, basis, track);
+    var planned = FormatAttemptPlanner.planForATrackSwitch(next, basis, track);
     return FormatAttemptPlanner.commandForATrackSwitchBeside(planned, basis, track);
   }
 
@@ -154,9 +154,10 @@ record TrackSwitching(
       return Optional.of(new TrackSwitchError.StreamSessionFailed());
     }
 
+    var replaced = StreamSessionOutput.of(playing.streamSession());
     var track = beside.trackSwitch().track();
     if (track instanceof ChosenTrack.Audio(_, var position, _)
-        && !(stage.replacedOutput() instanceof FailedFormatAttempt.DirectPlay())
+        && !(replaced instanceof FailedFormatAttempt.DirectPlay())
         && (started.isFinishedResume() || knownMedia().ends().sourceEndedAtOrBefore(position))) {
       return Optional.of(new TrackSwitchError.AudioTrackEnded());
     }
@@ -165,7 +166,9 @@ record TrackSwitching(
       return Optional.of(new TrackSwitchError.TrackNotServed());
     }
 
-    if (stage.repeatsTheFailedOutput(StreamSessionOutput.of(started))) {
+    // The failure that the switch held back fails it too only when it plays the same output: the
+    // same delivery or kind of copy.
+    if (stage.heldBackFailure().isPresent() && StreamSessionOutput.of(started).equals(replaced)) {
       return Optional.of(new TrackSwitchError.StreamSessionFailed());
     }
 

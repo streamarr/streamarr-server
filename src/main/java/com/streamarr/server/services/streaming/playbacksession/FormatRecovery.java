@@ -159,22 +159,11 @@ record FormatRecovery(@NonNull FormatRecoveryPolicy policy, @NonNull FormatFailu
     var spent = history.formatAttemptsSpent();
     return switch (policy.after(current.choice(), failed, spent)) {
       case NextFormatAttempt.Fail(var reason) -> new PlaybackEnds(this, reason);
-      case NextFormatAttempt.Encode encode ->
+      case NextFormatAttempt.Another another ->
           another(
               current,
-              FormatAttemptPlanner.planAnEncodeAfterAFailure(next, encode),
-              failed.causeOfTheNext());
-      case NextFormatAttempt.CopyOrEncode copyOrEncode ->
-          another(
-              current,
-              FormatAttemptPlanner.planACopyOrEncodeAfterAFailure(next, copyOrEncode),
-              failed.causeOfTheNext());
-      case NextFormatAttempt.CopyWithDolbyVisionStrippedOrEncode stripped ->
-          another(
-              current,
-              FormatAttemptPlanner.planACopyWithDolbyVisionStrippedOrEncodeAfterAFailure(
-                  next, stripped),
-              DecisionReason.DOLBY_VISION_COPY_FAILED);
+              FormatAttemptPlanner.planAfterAFailure(next, another),
+              another.causeAfter(failed));
     };
   }
 

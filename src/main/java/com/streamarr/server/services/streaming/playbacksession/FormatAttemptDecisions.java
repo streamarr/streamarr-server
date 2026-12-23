@@ -7,7 +7,6 @@ import com.streamarr.server.services.streaming.PlaybackDecision;
 import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
-import java.util.stream.IntStream;
 import java.util.stream.Stream;
 import lombok.NonNull;
 
@@ -17,7 +16,10 @@ import lombok.NonNull;
  * format-failure history does not count against the budget.
  */
 record FormatAttemptDecisions(
-    int started, @NonNull List<PlaybackDecision> inOrder, @NonNull UnplayedDecisions unplayed) {
+    int started,
+    @NonNull List<PlaybackDecision> inOrder,
+    // One of them played PQ or HLG. A switch that failed as it started takes back what it added.
+    boolean hdrPlayed) {
 
   FormatAttemptDecisions {
     inOrder = List.copyOf(inOrder);
@@ -33,30 +35,28 @@ record FormatAttemptDecisions(
 
       earlier = decision.formatAttempt();
     }
-
-    var held = inOrder.size();
-    if (unplayed.positions().stream().anyMatch(position -> position >= held)) {
-      throw new IllegalArgumentException("Only a held decision can be unplayed");
-    }
   }
 
   static FormatAttemptDecisions ofTheFirstFormatAttempt() {
-    return new FormatAttemptDecisions(1, List.of(), UnplayedDecisions.none());
+    return new FormatAttemptDecisions(1, List.of(), false);
   }
 
   FormatAttemptDecisions startingAnother() {
-    return new FormatAttemptDecisions(started + 1, inOrder, unplayed);
+    return new FormatAttemptDecisions(started + 1, inOrder, hdrPlayed);
   }
 
   /** The last format attempt never started, so the next one takes its number. */
   FormatAttemptDecisions givingOneBack() {
-    return new FormatAttemptDecisions(started - 1, inOrder, unplayed);
+    return new FormatAttemptDecisions(started - 1, inOrder, hdrPlayed);
   }
 
   FormatAttemptDecisions adding(
       @NonNull StreamSessionFacts session, @NonNull Optional<DecisionReason> cause) {
     var decision = PlaybackDecision.of(started, session, cause);
-    return holding(Stream.concat(inOrder.stream(), Stream.of(decision)).toList());
+    return new FormatAttemptDecisions(
+        started,
+        Stream.concat(inOrder.stream(), Stream.of(decision)).toList(),
+        hdrPlayed || decision.video().output().videoRange() != VideoRange.SDR);
   }
 
   Optional<PlaybackDecision> of(@NonNull UUID streamSessionId) {
@@ -67,11 +67,13 @@ record FormatAttemptDecisions(
 
   /** Puts {@code changed} in place of the decision of the same stream session. */
   FormatAttemptDecisions replacing(@NonNull PlaybackDecision changed) {
-    return holding(
+    return new FormatAttemptDecisions(
+        started,
         inOrder.stream()
             .map(decision ->
                 decision.streamSessionId().equals(changed.streamSessionId()) ? changed : decision)
-            .toList());
+            .toList(),
+        hdrPlayed);
   }
 
   /**
@@ -86,17 +88,12 @@ record FormatAttemptDecisions(
         .orElse(this);
   }
 
-  /** The stream sessions that a failed switch started since {@code first} never played. */
-  FormatAttemptDecisions unplayedSince(int first) {
-    return new FormatAttemptDecisions(
-        started, inOrder, unplayed.withThoseSince(first, inOrder.size()));
-  }
-
-  boolean anEarlierFormatAttemptPlayedHdr() {
-    return IntStream.range(0, inOrder.size() - 1)
-        .filter(position -> !unplayed.contains(position))
-        .anyMatch(
-            position -> inOrder.get(position).video().output().videoRange() != VideoRange.SDR);
+  /**
+   * A switch that opened on {@code earlier} failed as it started. What its stream sessions decided
+   * stays in order, but never played (ADR 0106).
+   */
+  FormatAttemptDecisions returningTo(@NonNull FormatAttemptDecisions earlier) {
+    return new FormatAttemptDecisions(started, inOrder, earlier.hdrPlayed);
   }
 
   /**
@@ -114,10 +111,6 @@ record FormatAttemptDecisions(
       return false;
     }
 
-    return viewerChoseHdr || anEarlierFormatAttemptPlayedHdr();
-  }
-
-  private FormatAttemptDecisions holding(List<PlaybackDecision> held) {
-    return new FormatAttemptDecisions(started, held, unplayed);
+    return viewerChoseHdr || hdrPlayed;
   }
 }

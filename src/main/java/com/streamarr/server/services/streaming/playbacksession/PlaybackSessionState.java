@@ -513,7 +513,7 @@ record PlaybackSessionState(
       return recovered;
     }
 
-    return recovered.withTrackSwitch(trackSwitch.gaveWayToTheRecovery());
+    return recovered.withTrackSwitches(recovered.trackSwitches.without(trackSwitch.id()));
   }
 
   private PlaybackSessionState givingUp(OpenTrackSwitch trackSwitch, TrackSwitchError failure) {
@@ -814,9 +814,9 @@ record PlaybackSessionState(
     var track = ended.track();
     var earlier =
         withChosenMedia(chosenMedia.withTheEarlierTrackOf(ended))
-            .withDecisions(decisions.unplayedSince(ended.earlierDecisionCount()))
+            .withDecisions(decisions.returningTo(ended.earlierDecisions()))
             .startingLaterFormatAttemptsAt(track.position());
-    var planned = FormatAttemptPlanner.planTheReturnToTheEarlierTrack(next, earlier.basis(), track);
+    var planned = FormatAttemptPlanner.planForATrackSwitch(next, earlier.basis(), track);
     var start =
         CurrentFormatAttempt.Pending.of(planned, Optional.empty()).toBuilder()
             .hdrNotKeptNeverPlayed(namedHdrNotKeptSinceItOpened(ended))
@@ -909,8 +909,8 @@ record PlaybackSessionState(
 
     return before.startingBeside(
         opened
-            .planned(FormatAttemptPlanner.planATrackSwitchBeside(next, before.basis(), track))
-            .stage(OpenTrackSwitch.StartingBeside.of(output))
+            .planned(FormatAttemptPlanner.planForATrackSwitch(next, before.basis(), track))
+            .stage(OpenTrackSwitch.StartingBeside.starting())
             .build());
   }
 
@@ -923,7 +923,7 @@ record PlaybackSessionState(
         .earlierChoices(chosenMedia.choices())
         .earlierEnds(chosenMedia.ends())
         .earlierFormatChange(current.choice().formatChange())
-        .earlierDecisionCount(decisions.inOrder().size())
+        .earlierDecisions(decisions)
         .replaced(current.registration());
   }
 
@@ -931,7 +931,7 @@ record PlaybackSessionState(
       OpenTrackSwitch.OpenTrackSwitchBuilder opened,
       ChosenTrack track,
       StreamSessionRegistration next) {
-    var planned = FormatAttemptPlanner.planATrackSwitchAfterTheEncode(next, basis(), track);
+    var planned = FormatAttemptPlanner.planForATrackSwitch(next, basis(), track);
     var waiting = awaiting(CurrentFormatAttempt.Pending.of(planned, Optional.empty()));
     var trackSwitch = opened.planned(planned).stage(new OpenTrackSwitch.Starting()).build();
     return waiting.withTrackSwitches(waiting.trackSwitches.opening(trackSwitch, waiting.current));

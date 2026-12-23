@@ -18,7 +18,7 @@ record OpenTrackSwitch(
     @NonNull ViewerChoices earlierChoices,
     @NonNull KnownMediaEnds earlierEnds,
     @NonNull Optional<PlaybackFormatChange> earlierFormatChange,
-    int earlierDecisionCount,
+    @NonNull FormatAttemptDecisions earlierDecisions,
     @NonNull StreamSessionRegistration replaced,
     @NonNull PlannedStreamSession planned,
     @NonNull Stage stage,
@@ -35,16 +35,14 @@ record OpenTrackSwitch(
    */
   @Builder(toBuilder = true)
   record StartingBeside(
-      @NonNull FailedFormatAttempt.StreamSessionOutput replacedOutput,
       @NonNull Optional<StreamSessionFailure> heldBackFailure,
       @NonNull StreamSessionStatus streamSessionStatus,
       // Its stream session's encode continues in software once the switch completes (ADR 0100).
       boolean hardwareEncoderFailed)
       implements Stage {
 
-    static StartingBeside of(@NonNull FailedFormatAttempt.StreamSessionOutput replacedOutput) {
+    static StartingBeside starting() {
       return builder()
-          .replacedOutput(replacedOutput)
           .heldBackFailure(Optional.empty())
           .streamSessionStatus(StreamSessionStatus.STARTING)
           .build();
@@ -52,14 +50,6 @@ record OpenTrackSwitch(
 
     boolean failed() {
       return streamSessionStatus == StreamSessionStatus.FAILED;
-    }
-
-    /**
-     * A failure of the replaced stream session that the switch held back fails the switch too only
-     * when it plays the same output: the same delivery, kind of copy, or encode.
-     */
-    boolean repeatsTheFailedOutput(@NonNull FailedFormatAttempt.StreamSessionOutput started) {
-      return heldBackFailure.isPresent() && started.equals(replacedOutput);
     }
 
     // A later failure of the replaced stream session changes nothing, as it does without a switch.
@@ -119,11 +109,6 @@ record OpenTrackSwitch(
   /** It ended beside the replaced stream session without completing, and that one plays on. */
   record Abandoned(@NonNull TrackSwitchError failure) implements Stage {}
 
-  /**
-   * It ended without completing, and the recovery from the failure it held back plays its track.
-   */
-  record GaveWayToTheRecovery() implements Stage {}
-
   OpenTrackSwitch in(Stage next) {
     return toBuilder().stage(next).build();
   }
@@ -160,7 +145,7 @@ record OpenTrackSwitch(
   boolean waitsOnWhatPlays() {
     return switch (stage) {
       case Starting _, Started _ -> !answered;
-      case StartingBeside _, Returned _, Refused _, Abandoned _, GaveWayToTheRecovery _ -> false;
+      case StartingBeside _, Returned _, Refused _, Abandoned _ -> false;
     };
   }
 
@@ -200,7 +185,7 @@ record OpenTrackSwitch(
     return switch (stage) {
       case StartingBeside beside -> in(beside.afterItsFirstMediaSegment());
       case Starting _ -> in(new Started());
-      case Started _, Returned _, Refused _, Abandoned _, GaveWayToTheRecovery _ -> this;
+      case Started _, Returned _, Refused _, Abandoned _ -> this;
     };
   }
 
@@ -234,14 +219,7 @@ record OpenTrackSwitch(
       case Refused(var rejection, var returning)
           when returning.filter(failed::equals).isPresent() ->
           in(new Refused(rejection, Optional.of(recovery)));
-      case StartingBeside _,
-          Starting _,
-          Started _,
-          Returned _,
-          Refused _,
-          Abandoned _,
-          GaveWayToTheRecovery _ ->
-          this;
+      case StartingBeside _, Starting _, Started _, Returned _, Refused _, Abandoned _ -> this;
     };
   }
 
@@ -270,16 +248,11 @@ record OpenTrackSwitch(
     return in(new Abandoned(failure));
   }
 
-  OpenTrackSwitch gaveWayToTheRecovery() {
-    return in(new GaveWayToTheRecovery());
-  }
-
   Optional<StreamSessionRegistration> returnRegistration() {
     return switch (stage) {
       case Returned(var returnRegistration) -> Optional.of(returnRegistration);
       case Refused(var _, var returnRegistration) -> returnRegistration;
-      case StartingBeside _, Starting _, Started _, Abandoned _, GaveWayToTheRecovery _ ->
-          Optional.empty();
+      case StartingBeside _, Starting _, Started _, Abandoned _ -> Optional.empty();
     };
   }
 
@@ -295,7 +268,7 @@ record OpenTrackSwitch(
       case StartingBeside _ -> true;
       case Starting _ -> plans(current.registration());
       case Returned _, Refused _ -> namesItsReturnDuring(current);
-      case Started _, Abandoned _, GaveWayToTheRecovery _ -> false;
+      case Started _, Abandoned _ -> false;
     };
   }
 
@@ -308,7 +281,7 @@ record OpenTrackSwitch(
       case Abandoned(var failure) -> failureOfPlayback(ended).or(() -> Optional.of(failure));
       case Starting _, Started _ when trackMissing ->
           ended.or(() -> Optional.of(new TrackSwitchError.TrackNotServed()));
-      case StartingBeside _, Starting _, Started _, GaveWayToTheRecovery _ -> ended;
+      case StartingBeside _, Starting _, Started _ -> ended;
     };
   }
 

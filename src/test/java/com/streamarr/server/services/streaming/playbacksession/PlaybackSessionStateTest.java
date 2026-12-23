@@ -214,6 +214,38 @@ class PlaybackSessionStateTest {
     assertThat(refused.step()).isEqualTo(Transition.stoppingQuietly(refused.state(), NEXT).step());
   }
 
+  // The switch held back the failure of the copy that played, so its own refusal lets that recover.
+  @Test
+  @DisplayName(
+      "Should answer a refused switch as playback does when a recovery plays the switch's track")
+  void shouldAnswerARefusedSwitchAsPlaybackDoesWhenARecoveryPlaysTheSwitchsTrack() {
+    var request = aSwitchToEnglishSubtitles();
+    var id = request.request().id();
+    var recovering =
+        playing()
+            .after(request)
+            .state()
+            .after(aFailedCopyOn(PLAYING, aNewStreamSession()))
+            .state()
+            .after(aRefusalOf(NEXT, LATER))
+            .state();
+    var recovered = recovering.after(startOf(anEncode(LATER))).state();
+    var invalid = new PlaybackSessionFailure.InvalidSpecification();
+    var failure = new StreamSessionFailure.TranscodeFailedTerminally(LATER, invalid);
+
+    var failed = recovered.after(aReportOf(failure, anEncode(LATER), aNewStreamSession())).state();
+    var closed = recovered.after(new PlaybackSessionEvent.Closed()).state();
+
+    assertThat(recovered.current())
+        .isInstanceOf(CurrentFormatAttempt.Ready.class)
+        .extracting(CurrentFormatAttempt::registration)
+        .isEqualTo(LATER);
+    assertThat(recovering.failureOf(id)).isEmpty();
+    assertThat(recovered.failureOf(id)).isEmpty();
+    assertThat(failed.failureOf(id)).contains(new TrackSwitchError.PlaybackSessionFailed(invalid));
+    assertThat(closed.failureOf(id)).contains(new TrackSwitchError.PlaybackSessionClosed());
+  }
+
   @Test
   @DisplayName("Should change nothing when the client reports a start beside what plays")
   void shouldChangeNothingWhenTheClientReportsAStartBesideWhatPlays() {
@@ -911,12 +943,6 @@ class PlaybackSessionStateTest {
   }
 
   private static OpenTrackSwitches aSwitchBeside(StreamSessionRegistration replaced) {
-    var beside =
-        OpenTrackSwitch.StartingBeside.builder()
-            .replacedOutput(new FailedFormatAttempt.Copy())
-            .heldBackFailure(Optional.empty())
-            .streamSessionStatus(OpenTrackSwitch.StreamSessionStatus.STARTING)
-            .build();
     var trackSwitch =
         OpenTrackSwitch.builder()
             .id(TrackSwitchId.random())
@@ -926,9 +952,10 @@ class PlaybackSessionStateTest {
                     new SubtitleTrackChoice.LanguagePreferences(), Optional.empty()))
             .earlierEnds(KnownMediaEnds.none())
             .earlierFormatChange(Optional.empty())
+            .earlierDecisions(FormatAttemptDecisions.ofTheFirstFormatAttempt())
             .replaced(replaced)
             .planned(planned(NEXT))
-            .stage(beside)
+            .stage(OpenTrackSwitch.StartingBeside.starting())
             .build();
     return OpenTrackSwitches.none().opening(trackSwitch, pendingOn(replaced));
   }
