@@ -159,7 +159,7 @@ class StreamSessionRestartsTest {
 
         letItEnd(starting);
 
-        assertThat(waiting.await(BOUND)).isEqualTo(false);
+        assertThat(waiting.await(BOUND)).isFalse();
       }
     }
   }
@@ -172,7 +172,7 @@ class StreamSessionRestartsTest {
     await().atMost(BOUND).until(request::isAwaitingALatchWithoutDeadline);
   }
 
-  private BoundedTask<?> request(StreamSession missing) {
+  private BoundedTask<Boolean> request(StreamSession missing) {
     var url =
         new StreamRequestUrl(
             missing.getSessionId(),
