@@ -1228,6 +1228,44 @@ class SubtitleTrackSwitchTest {
         .isEqualTo(new SubtitleTrackSwitchRejection.SubtitleTrackNotExtracted());
   }
 
+  @Test
+  @DisplayName(
+      "Should continue in software on the earlier subtitle choice when a replacement without the"
+          + " chosen track lost its hardware encoder before it became current")
+  void shouldContinueOnTheEarlierChoiceWhenAReplacementWithoutTheTrackLostItsEncoderAtItsStart() {
+    var encoding = startEncodingAfterAFailedCopy();
+    storeExtraction(ENGLISH, FRENCH);
+    whileTheNextStreamSessionStarts = () -> storeExtraction(ENGLISH);
+    streams.whileNextSessionStarts(
+        () -> failTheHardwareEncoderOf(creations.getLast().registration()));
+
+    var outcome = switchTo(encoding, OptionalInt.of(1));
+
+    assertThat(rejectionOf(outcome))
+        .isEqualTo(new SubtitleTrackSwitchRejection.SubtitleTrackNotExtracted());
+    assertThat(creations.getLast().softwareContinuation().map(SoftwareContinuation::codecFamily))
+        .contains("h264");
+    assertThat(creations.getLast().subtitleTrackChoice())
+        .isEqualTo(new SubtitleTrackChoice.LanguagePreferences());
+  }
+
+  @Test
+  @DisplayName(
+      "Should refuse the switch as closed when the playback session ends after a replacement"
+          + " without the chosen track became current and before the switch answers")
+  void shouldRefuseTheSwitchAsClosedWhenPlaybackEndsAfterAReplacementWithoutTheTrackStarted() {
+    var encoding = startEncodingAfterAFailedCopy();
+    storeExtraction(ENGLISH, FRENCH);
+    whileTheNextStreamSessionStarts = () -> storeExtraction(ENGLISH);
+    onceTheLastStreamSessionIsReady =
+        Optional.of(() -> playback.close(playbackRequest(encoding, command)));
+
+    var outcome = switchTo(encoding, OptionalInt.of(1));
+
+    assertThat(rejectionOf(outcome))
+        .isEqualTo(new SubtitleTrackSwitchRejection.PlaybackSessionClosed());
+  }
+
   // The viewer turns subtitles off once the new stream session is current, before the switch finds
   // that it lacks the chosen track.
   @Test
