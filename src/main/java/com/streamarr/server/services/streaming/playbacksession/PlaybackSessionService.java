@@ -511,7 +511,7 @@ public class PlaybackSessionService implements AutoCloseable {
     var replacement = playback.formatAttemptOf(id);
     changed(playback);
     startFormatAttempt(replacement);
-    return playback.answerAfterTheEncode(id);
+    return playback.answerOf(id);
   }
 
   private Outcome<PlaybackSessionSnapshot, ReplacementFailure> startReplacement(

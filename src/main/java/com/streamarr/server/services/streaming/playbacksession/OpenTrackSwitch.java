@@ -22,6 +22,8 @@ record OpenTrackSwitch(
     @NonNull StreamSessionRegistration replaced,
     @NonNull PlannedStreamSession planned,
     @NonNull Stage stage,
+    // Its stream session started without the track, although it plays.
+    boolean trackMissing,
     boolean answered) {
 
   /** Where the switch is. Each stage holds only what the switch has there. */
@@ -132,6 +134,10 @@ record OpenTrackSwitch(
           toBuilder().track(new ChosenTrack.Audio(trackPosition, position, encoded)).build();
       case ChosenTrack.Subtitle(_, _) -> this;
     };
+  }
+
+  OpenTrackSwitch withoutItsTrack() {
+    return toBuilder().trackMissing(true).build();
   }
 
   OpenTrackSwitch answeredByItsCall() {

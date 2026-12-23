@@ -998,7 +998,6 @@ class PlaybackSessionTransitionsTest {
     private Optional<TrackSwitchId> switchAfterTheEncode = Optional.empty();
     private Optional<StreamSessionRegistration> switchStream = Optional.empty();
     private Optional<TrackSwitchId> switchToAnswer = Optional.empty();
-    private boolean switchReplacesAnEncode;
     private Optional<Set<StreamSessionRegistration>> closedWith = Optional.empty();
     private Optional<CreateStreamSessionCommand> lastCommand = Optional.empty();
     private final Map<VideoFormatConstraint, VideoFormatConstraint> constraintByWidest =
@@ -1080,7 +1079,7 @@ class PlaybackSessionTransitionsTest {
         case TrackSwitch.StartsAfter(var id) -> {
           expected.secondSwitchStarts();
           startAtOnce(session.formatAttemptOf(id));
-          assertTheSecondSwitchTook(session.answerAfterTheEncode(id));
+          assertTheSecondSwitchTook(session.answerOf(id));
           session.answered(id);
         }
       }
@@ -1138,7 +1137,6 @@ class PlaybackSessionTransitionsTest {
       name(work.retired());
       var next = work.next().orElseThrow();
       plan(next);
-      switchReplacesAnEncode = true;
       switchStream = Optional.of(next.registration());
       switchWhileTheEncodeEnds = Optional.of(id);
       if (!order.contains(Event.ENCODE_ENDED)) {
@@ -1274,13 +1272,9 @@ class PlaybackSessionTransitionsTest {
               .whyTheSwitchFails()
               .<Outcome<PlaybackSessionSnapshot, ReplacementFailure>>map(Outcome::rejected)
               .orElseGet(() -> Outcome.accepted(session.snapshot().orElseThrow()));
-      assertThat(answerOf(id)).as(described("the answer")).isEqualTo(answer);
+      assertThat(session.answerOf(id)).as(described("the answer")).isEqualTo(answer);
       session.answered(id);
       switchToAnswer = Optional.empty();
-    }
-
-    private Outcome<PlaybackSessionSnapshot, ReplacementFailure> answerOf(TrackSwitchId id) {
-      return switchReplacesAnEncode ? session.answerAfterTheEncode(id) : session.answerOf(id);
     }
 
     private void end(EndedReplacement ended) {

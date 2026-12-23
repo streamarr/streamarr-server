@@ -363,19 +363,6 @@ class PlaybackSession {
     });
   }
 
-  /** The answer of switch {@code id} after its encode ended and its stream session started. */
-  Outcome<PlaybackSessionSnapshot, ReplacementFailure> answerAfterTheEncode(TrackSwitchId id) {
-    return locked(() -> {
-      var trackSwitch = state.trackSwitches().find(id).orElseThrow();
-      if (state.playsWithoutTheTrackOf(trackSwitch)) {
-        state = state.withTheEarlierTrackOf(trackSwitch);
-        return Outcome.rejected(new ReplacementFailure.TrackNotServed());
-      }
-
-      return answerUnless(state.failureOf(trackSwitch));
-    });
-  }
-
   // The answer and the snapshot that it carries come from one critical section, so a return to
   // the earlier choice cannot fall between them (ADR 0106).
   Outcome<PlaybackSessionSnapshot, ReplacementFailure> answerOf(TrackSwitchId id) {
