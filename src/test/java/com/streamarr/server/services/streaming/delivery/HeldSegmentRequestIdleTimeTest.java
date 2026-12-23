@@ -475,7 +475,7 @@ class HeldSegmentRequestIdleTimeTest {
             .properties(properties)
             .runtimeRegistry(registry)
             .clock(clock)
-            .seekPriorityClock(clock)
+            .jobAttemptPauserClock(clock)
             .nanoClock(waited)
             .heldRequests(worker.heldSegmentRequests())
             .build();

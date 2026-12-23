@@ -43,7 +43,7 @@ import lombok.extern.slf4j.Slf4j;
  * request waits on yields.
  */
 @Slf4j
-public class SeekPriority {
+public class JobAttemptPauser {
 
   // Clients report their timeline every 10 s of playback; a report older than three intervals is
   // too sparse to place the viewer.
@@ -69,7 +69,7 @@ public class SeekPriority {
   private final Map<ExecutionTargetId, Set<UUID>> yielding = new HashMap<>();
 
   @Builder
-  private SeekPriority(
+  private JobAttemptPauser(
       @NonNull TranscodeExecutor transcodeExecutor,
       @NonNull RuntimeStreamSessionRegistry runtimeRegistry,
       @NonNull HeldRequestQuery heldRequests,

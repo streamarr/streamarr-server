@@ -265,7 +265,7 @@ class StreamSessionServiceTest {
   private StreamSessionService service;
   private SegmentDeliveryCoordinator coordinator;
   private ProducerLifecycleService producerLifecycle;
-  private SeekPriority seekPriority;
+  private JobAttemptPauser jobAttemptPauser;
   private SimpleMeterRegistry meters;
   private PlaybackLanguagePreferences languagePreferences = noLanguagePreferences();
   private MutexFactory<StreamSessionRegistration> sessionMutex = new MutexFactory<>();
@@ -4032,7 +4032,7 @@ class StreamSessionServiceTest {
             .build();
     coordinator = rig.coordinator();
     producerLifecycle = rig.lifecycle();
-    seekPriority = rig.seekPriority();
+    jobAttemptPauser = rig.jobAttemptPauser();
     return streamSessionServiceBuilder()
         .mediaFileRepository(mediaFileRepository)
         .transcodeExecutor(executor)
@@ -8818,7 +8818,8 @@ class StreamSessionServiceTest {
     var failed = registry.failed;
     // Rollback deleted the segment; storing it again leaves only the credit to decide.
     segmentStore.addSegment(failed.getRegistration(), "segment0.m4s", new byte[] {1});
-    assertThat(seekPriority.runningJobAttemptHasStored(failed, StreamSession.defaultVariant(), 0))
+    assertThat(
+            jobAttemptPauser.runningJobAttemptHasStored(failed, StreamSession.defaultVariant(), 0))
         .isFalse();
     var again =
         commandBuilder
@@ -10173,7 +10174,7 @@ class StreamSessionServiceTest {
 
       failed = session;
       segmentStore.addSegment(session.getRegistration(), "segment0.m4s", new byte[] {1});
-      seekPriority.mediaSegmentPublished(
+      jobAttemptPauser.mediaSegmentPublished(
           MediaSegmentPublishedEvent.builder()
               .registration(session.getRegistration())
               .jobAttemptId(session.getHandle().orElseThrow().attemptId())

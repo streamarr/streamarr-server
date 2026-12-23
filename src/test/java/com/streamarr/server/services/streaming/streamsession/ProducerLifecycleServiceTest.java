@@ -156,7 +156,7 @@ class ProducerLifecycleServiceTest {
                     .sessionTimeout(Duration.ofSeconds(60))
                     .build())
             .clock(clock)
-            .seekPriorityClock(clock)
+            .jobAttemptPauserClock(clock)
             .runtimeRegistry(runtimeRegistry)
             .eventPublisher(events)
             .build();
@@ -1143,8 +1143,8 @@ class ProducerLifecycleServiceTest {
 
   @Test
   @DisplayName(
-      "Should keep a newer request's position when an older request relocates the variant, so"
-          + " seek priority credits no media the viewer passed")
+      "Should keep a newer request's position when an older request relocates the variant, so the"
+          + " pauser credits no media the viewer passed")
   void shouldKeepANewerRequestsPositionWhenAnOlderRequestRelocatesTheVariant() {
     var steady = startedSession();
     publishDefaultSegments(steady, 1, 9);

@@ -1,6 +1,6 @@
 package com.streamarr.server.services.streaming.streamsession;
 
-import static com.streamarr.server.fixtures.SeekPriorityFixture.seekPriorityBuilder;
+import static com.streamarr.server.fixtures.JobAttemptPauserFixture.jobAttemptPauserBuilder;
 import static com.streamarr.server.fixtures.StreamSessionFixture.defaultSessionBuilder;
 import static com.streamarr.server.fixtures.StreamSessionFixture.defaultVariantBuilder;
 import static org.assertj.core.api.Assertions.assertThat;
@@ -97,8 +97,8 @@ class ProducerLifecycleDestroyRaceTest {
                 .build())
         .runtimeRegistry(runtimeRegistry)
         .sessionMutex(sessionMutex)
-        .seekPriority(
-            seekPriorityBuilder()
+        .jobAttemptPauser(
+            jobAttemptPauserBuilder()
                 .transcodeExecutor(transcodeExecutor)
                 .runtimeRegistry(runtimeRegistry)
                 .properties(StreamingProperties.builder().build())

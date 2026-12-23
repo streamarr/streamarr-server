@@ -21,8 +21,8 @@ import java.util.function.IntPredicate;
 
 /**
  * What decides the pauses that one start of a stream session asks for or gets: its pending seeks,
- * the segments that its player requested and what its job attempts stored. Seek priority's monitor
- * guards it.
+ * the segments that its player requested and what its job attempts stored. The monitor of {@link
+ * JobAttemptPauser} guards it.
  */
 final class PauseEvidence {
 

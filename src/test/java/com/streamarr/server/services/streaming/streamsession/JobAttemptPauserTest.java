@@ -1,6 +1,6 @@
 package com.streamarr.server.services.streaming.streamsession;
 
-import static com.streamarr.server.fixtures.SeekPriorityFixture.seekPriorityBuilder;
+import static com.streamarr.server.fixtures.JobAttemptPauserFixture.jobAttemptPauserBuilder;
 import static com.streamarr.server.fixtures.StreamSessionFixture.defaultSessionBuilder;
 import static com.streamarr.server.fixtures.StreamSessionFixture.mintHandle;
 import static org.assertj.core.api.Assertions.assertThat;
@@ -36,8 +36,8 @@ import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
 
 @Tag("UnitTest")
-@DisplayName("Seek Priority Tests")
-class SeekPriorityTest {
+@DisplayName("Job Attempt Pauser Tests")
+class JobAttemptPauserTest {
 
   private static final Duration BOUND = Duration.ofSeconds(2);
 
@@ -46,8 +46,8 @@ class SeekPriorityTest {
   private final SendingExecutor transcodeExecutor = new SendingExecutor();
   private final FakeRuntimeStreamSessionRegistry runtimeRegistry =
       new FakeRuntimeStreamSessionRegistry();
-  private final SeekPriority seekPriority =
-      seekPriorityBuilder()
+  private final JobAttemptPauser jobAttemptPauser =
+      jobAttemptPauserBuilder()
           .transcodeExecutor(transcodeExecutor)
           .runtimeRegistry(runtimeRegistry)
           .properties(StreamingProperties.builder().build())
@@ -65,7 +65,7 @@ class SeekPriorityTest {
     runtimeRegistry.save(seeking);
     var other = defaultSessionBuilder().build();
     runtimeRegistry.save(other);
-    seekPriority.seekStarted(
+    jobAttemptPauser.seekStarted(
         SegmentRequest.builder()
             .registration(seeking.getRegistration())
             .variantLabel(StreamSession.defaultVariant())
@@ -84,11 +84,12 @@ class SeekPriorityTest {
 
     try (var change =
         BoundedTask.start(
-            () -> seekPriority.variantChanged(seeking, StreamSession.defaultVariant()))) {
+            () -> jobAttemptPauser.variantChanged(seeking, StreamSession.defaultVariant()))) {
       assertThat(lookupWaits.await(BOUND.toMillis(), TimeUnit.MILLISECONDS)).isTrue();
 
       try (var request =
-          BoundedTask.start(() -> seekPriority.mediaSegmentRequested(other.getRegistration(), 3))) {
+          BoundedTask.start(
+              () -> jobAttemptPauser.mediaSegmentRequested(other.getRegistration(), 3))) {
 
         assertThatCode(() -> request.await(BOUND)).doesNotThrowAnyException();
         lookupMayAnswer.countDown();
@@ -112,36 +113,36 @@ class SeekPriorityTest {
     session.setHandle(handle);
     runtimeRegistry.save(session);
     publishFromAnotherAttempt(session, 9, 9);
-    seekPriority.jobAttemptStarted(session, StreamSession.defaultVariant(), handle);
+    jobAttemptPauser.jobAttemptStarted(session, StreamSession.defaultVariant(), handle);
     publish(session, 10, 10);
 
     var storedSegmentBeforeItsFirst =
-        seekPriority.runningJobAttemptHasStored(session, StreamSession.defaultVariant(), 9);
+        jobAttemptPauser.runningJobAttemptHasStored(session, StreamSession.defaultVariant(), 9);
     var storedItsFirstSegment =
-        seekPriority.runningJobAttemptHasStored(session, StreamSession.defaultVariant(), 10);
+        jobAttemptPauser.runningJobAttemptHasStored(session, StreamSession.defaultVariant(), 10);
 
     assertThat(storedSegmentBeforeItsFirst).isFalse();
     assertThat(storedItsFirstSegment).isTrue();
   }
 
-  // A job attempt replaces another in two steps: seek priority learns of it, then the stream
+  // A job attempt replaces another in two steps: the pauser learns of it, then the stream
   // session names it. Between the steps the session still names the job attempt at segment 0,
   // which has stored nothing. Segment 10 is a segment of an earlier job attempt.
   @Test
   @DisplayName(
-      "Should say that the running job attempt stored no media segment when seek priority knows"
-          + " only the job attempt that replaces it")
+      "Should say that the running job attempt stored no media segment when the pauser knows only"
+          + " the job attempt that replaces it")
   void
-      shouldSayThatTheRunningJobAttemptStoredNoMediaSegmentWhenSeekPriorityKnowsOnlyTheJobAttemptThatReplacesIt() {
+      shouldSayThatTheRunningJobAttemptStoredNoMediaSegmentWhenThePauserKnowsOnlyTheJobAttemptThatReplacesIt() {
     var session = defaultSessionBuilder().build();
     session.setHandle(TranscodeHandle.remoteDispatch(UUID.randomUUID(), TranscodeStatus.ACTIVE, 0));
     runtimeRegistry.save(session);
     publishFromAnotherAttempt(session, 10, 10);
     var replacement = TranscodeHandle.remoteDispatch(UUID.randomUUID(), TranscodeStatus.ACTIVE, 20);
-    seekPriority.jobAttemptStarted(session, StreamSession.defaultVariant(), replacement);
+    jobAttemptPauser.jobAttemptStarted(session, StreamSession.defaultVariant(), replacement);
 
     var storedSegment =
-        seekPriority.runningJobAttemptHasStored(session, StreamSession.defaultVariant(), 10);
+        jobAttemptPauser.runningJobAttemptHasStored(session, StreamSession.defaultVariant(), 10);
 
     assertThat(storedSegment).isFalse();
   }
@@ -155,10 +156,10 @@ class SeekPriorityTest {
     var variantLabel = StreamSession.defaultVariant();
 
     assertThatNullPointerException()
-        .isThrownBy(() -> seekPriority.runningJobAttemptHasStored(null, variantLabel, 0))
+        .isThrownBy(() -> jobAttemptPauser.runningJobAttemptHasStored(null, variantLabel, 0))
         .withMessageContaining("session");
     assertThatNullPointerException()
-        .isThrownBy(() -> seekPriority.runningJobAttemptHasStored(session, null, 0))
+        .isThrownBy(() -> jobAttemptPauser.runningJobAttemptHasStored(session, null, 0))
         .withMessageContaining("variantLabel");
   }
 
@@ -169,9 +170,9 @@ class SeekPriorityTest {
   void shouldNameAJobAttemptWhoseFirstUploadsArriveBeforeItsStartIsNotedWhenASeekNeedsItsCpu() {
     var steady = playingFrom(20);
     var attemptId = steady.getHandle().orElseThrow().attemptId();
-    seekPriority.mediaSegmentRequested(steady.getRegistration(), 20);
+    jobAttemptPauser.mediaSegmentRequested(steady.getRegistration(), 20);
     publish(steady, 20, 21);
-    seekPriority.jobAttemptStarted(
+    jobAttemptPauser.jobAttemptStarted(
         steady, StreamSession.defaultVariant(), steady.getHandle().orElseThrow());
     publish(steady, 22, 30);
 
@@ -190,9 +191,9 @@ class SeekPriorityTest {
     var steady = playingAheadOfItsViewer();
     var passing = playingFrom(20);
     publishFromAnotherAttempt(passing, 31, 31);
-    seekPriority.jobAttemptStarted(
+    jobAttemptPauser.jobAttemptStarted(
         passing, StreamSession.defaultVariant(), passing.getHandle().orElseThrow());
-    seekPriority.mediaSegmentRequested(passing.getRegistration(), 20);
+    jobAttemptPauser.mediaSegmentRequested(passing.getRegistration(), 20);
     publish(passing, 20, 36);
     publishFromAnotherAttempt(passing, 60, 60);
 
@@ -210,7 +211,7 @@ class SeekPriorityTest {
     var steady = playingAheadOfItsViewer();
     var seeking = seek();
 
-    seekPriority.forgetSession(seeking.getRegistration());
+    jobAttemptPauser.forgetSession(seeking.getRegistration());
 
     assertThat(transcodeExecutor.yields())
         .extracting(FakeTranscodeExecutor.Yield::jobAttemptIds)
@@ -266,7 +267,7 @@ class SeekPriorityTest {
       assertThat(sending.await(BOUND.toMillis(), TimeUnit.MILLISECONDS)).isTrue();
       try (var request =
           BoundedTask.start(
-              () -> seekPriority.mediaSegmentRequested(steady.getRegistration(), 1))) {
+              () -> jobAttemptPauser.mediaSegmentRequested(steady.getRegistration(), 1))) {
         await().atMost(BOUND).until(request::isBlockedOnAMonitor);
         time.add(Duration.ofSeconds(3));
         sent.countDown();
@@ -294,7 +295,7 @@ class SeekPriorityTest {
     var restarted = restartedFrom(ended, 100);
     startSeekOf(restarted);
 
-    seekPriority.forgetSession(ended.getRegistration());
+    jobAttemptPauser.forgetSession(ended.getRegistration());
 
     assertThat(yieldedJobAttempts()).containsExactly(Set.of(attemptOf(steady)));
   }
@@ -309,7 +310,7 @@ class SeekPriorityTest {
     var restarted = restartedFrom(ended, 100);
     startSeekOf(restarted);
 
-    seekPriority.variantChanged(ended, StreamSession.defaultVariant());
+    jobAttemptPauser.variantChanged(ended, StreamSession.defaultVariant());
 
     assertThat(yieldedJobAttempts()).containsExactly(Set.of(attemptOf(steady)));
   }
@@ -324,7 +325,7 @@ class SeekPriorityTest {
     var restarted = restartedFrom(ended, 0);
     storeAheadOfItsViewer(restarted, 9);
 
-    seekPriority.mediaSegmentRequested(ended.getRegistration(), 9);
+    jobAttemptPauser.mediaSegmentRequested(ended.getRegistration(), 9);
     seek();
 
     assertThat(yieldedJobAttempts()).containsExactly(Set.of(attemptOf(restarted)));
@@ -341,7 +342,7 @@ class SeekPriorityTest {
     var restarted = restartedFrom(ended, 0);
     storeAheadOfItsViewer(restarted, 11);
 
-    seekPriority.forgetSession(ended.getRegistration());
+    jobAttemptPauser.forgetSession(ended.getRegistration());
 
     assertThat(transcodeExecutor.holdBacks())
         .extracting(held -> held.releaseAfterByJobAttempt().keySet())
@@ -382,8 +383,8 @@ class SeekPriorityTest {
 
   private void storeAheadOfItsViewer(StreamSession session, int lastSegment) {
     var handle = session.getHandle().orElseThrow();
-    seekPriority.jobAttemptStarted(session, StreamSession.defaultVariant(), handle);
-    seekPriority.mediaSegmentRequested(session.getRegistration(), 0);
+    jobAttemptPauser.jobAttemptStarted(session, StreamSession.defaultVariant(), handle);
+    jobAttemptPauser.mediaSegmentRequested(session.getRegistration(), 0);
     publish(session, 0, lastSegment);
   }
 
@@ -394,8 +395,8 @@ class SeekPriorityTest {
   }
 
   private void startSeekOf(StreamSession seeking) {
-    seekPriority.seekStarted(requestOf(seeking, "segment100.m4s"));
-    seekPriority.variantChanged(seeking, StreamSession.defaultVariant());
+    jobAttemptPauser.seekStarted(requestOf(seeking, "segment100.m4s"));
+    jobAttemptPauser.variantChanged(seeking, StreamSession.defaultVariant());
   }
 
   private static SegmentRequest requestOf(StreamSession session, String segmentName) {
@@ -450,7 +451,7 @@ class SeekPriorityTest {
       int firstSegment,
       int lastSegment) {
     for (var index = firstSegment; index <= lastSegment; index++) {
-      seekPriority.mediaSegmentPublished(upload.segmentIndex(index).build());
+      jobAttemptPauser.mediaSegmentPublished(upload.segmentIndex(index).build());
     }
   }
 

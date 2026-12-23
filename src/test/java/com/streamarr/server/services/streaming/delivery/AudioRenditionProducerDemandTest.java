@@ -661,7 +661,7 @@ class AudioRenditionProducerDemandTest {
     return task;
   }
 
-  // The request tells seek priority that it waits before it awaits its next wake.
+  // The request tells the pauser that it waits before it awaits its next wake.
   private BoundedTask<SegmentDelivery> waiting(Callable<SegmentDelivery> request) {
     var task = inFlight(request);
     await()

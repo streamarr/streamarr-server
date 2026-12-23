@@ -1,7 +1,7 @@
 package com.streamarr.server.services.streaming.streamsession;
 
+import static com.streamarr.server.fixtures.JobAttemptPauserFixture.jobAttemptPauserBuilder;
 import static com.streamarr.server.fixtures.MediaSegmentUploadFixture.publishedByRunningJobAttempt;
-import static com.streamarr.server.fixtures.SeekPriorityFixture.seekPriorityBuilder;
 import static com.streamarr.server.fixtures.SegmentRequestFixture.earliestArrivingSegmentRequestBuilder;
 import static com.streamarr.server.fixtures.StreamSessionFixture.defaultSessionBuilder;
 import static com.streamarr.server.fixtures.StreamSessionFixture.mintHandle;
@@ -45,8 +45,8 @@ class ProducerLifecyclePositioningRaceTest {
     segmentStore = new FakeSegmentStore();
     runtimeRegistry = new FakeRuntimeStreamSessionRegistry();
     raceGate = new PositioningRaceGate();
-    var seekPriority =
-        seekPriorityBuilder()
+    var jobAttemptPauser =
+        jobAttemptPauserBuilder()
             .transcodeExecutor(transcodeExecutor)
             .runtimeRegistry(runtimeRegistry)
             .properties(StreamingProperties.builder().build())
@@ -64,9 +64,9 @@ class ProducerLifecyclePositioningRaceTest {
                     .build())
             .runtimeRegistry(runtimeRegistry)
             .sessionMutex(raceGate.mutexFactory())
-            .seekPriority(seekPriority)
+            .jobAttemptPauser(jobAttemptPauser)
             .build();
-    publications = new MediaSegmentPublicationListener(seekPriority);
+    publications = new MediaSegmentPublicationListener(jobAttemptPauser);
   }
 
   @Test

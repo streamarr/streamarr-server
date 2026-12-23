@@ -1,7 +1,7 @@
 package com.streamarr.server.services.streaming.delivery;
 
+import static com.streamarr.server.fixtures.JobAttemptPauserFixture.jobAttemptPauserBuilder;
 import static com.streamarr.server.fixtures.Registrations.reg;
-import static com.streamarr.server.fixtures.SeekPriorityFixture.seekPriorityBuilder;
 import static com.streamarr.server.fixtures.SegmentRequestFixture.earliestArrivingSegmentRequestBuilder;
 import static com.streamarr.server.fixtures.StreamSessionFixture.defaultSessionBuilder;
 import static org.assertj.core.api.Assertions.assertThat;
@@ -238,8 +238,8 @@ class SegmentRecoveryConcurrencyTest {
             .sessionMutex(race.mutexFactory())
             .unservedSegments(UnservedSegmentsFixture.unservedSegments())
             .clock(clock)
-            .seekPriority(
-                seekPriorityBuilder()
+            .jobAttemptPauser(
+                jobAttemptPauserBuilder()
                     .transcodeExecutor(race.executor)
                     .runtimeRegistry(registry)
                     .properties(properties)

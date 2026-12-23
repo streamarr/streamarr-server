@@ -125,7 +125,7 @@ class HoldBackIT {
             .runtimeRegistry(registry)
             .heldRequests(sessions.heldSegmentRequests())
             .clock(clock)
-            .seekPriorityClock(clock)
+            .jobAttemptPauserClock(clock)
             .build();
     lifecycle = rig.lifecycle();
     coordinator = rig.coordinator();
@@ -616,7 +616,7 @@ class HoldBackIT {
     return delivery;
   }
 
-  // A publication reaches seek priority as the application's event does, except the first one of a
+  // A publication reaches the pauser as the application's event does, except the first one of a
   // segment that the test delays.
   private void forwardPublication(Object event) {
     if (!(event instanceof MediaSegmentPublishedEvent published)) {

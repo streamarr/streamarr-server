@@ -75,8 +75,8 @@ import org.junit.jupiter.api.Test;
  * seek's first segment is pending (ADR 0044, seek priority).
  */
 @Tag("IntegrationTest")
-@DisplayName("Seek Priority Integration Tests")
-class SeekPriorityIT {
+@DisplayName("Job Attempt Pauser Integration Tests")
+class JobAttemptPauserIT {
 
   private static final ExecutionTargetId DEPARTED_WORKER = new ExecutionTargetId("departed-worker");
   private static final Path SOURCE_ROOT = Path.of("/media");
@@ -138,7 +138,7 @@ class SeekPriorityIT {
             .properties(properties)
             .runtimeRegistry(registry)
             .heldRequests(sessions.heldSegmentRequests())
-            .seekPriorityClock(clock)
+            .jobAttemptPauserClock(clock)
             .build();
     coordinator = rig.coordinator();
     publications = rig.mediaSegmentPublications();
@@ -1050,7 +1050,7 @@ class SeekPriorityIT {
             .build());
   }
 
-  // A real upload's publication reaches seek priority as the application's event does.
+  // A real upload's publication reaches the pauser as the application's event does.
   private void forwardPublication(Object event) {
     if (event instanceof MediaSegmentPublishedEvent published) {
       publications.onMediaSegmentPublished(published);
