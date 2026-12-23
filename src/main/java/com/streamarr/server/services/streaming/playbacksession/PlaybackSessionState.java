@@ -18,6 +18,7 @@ import com.streamarr.server.services.streaming.SubtitleTrackChoice;
 import com.streamarr.server.services.streaming.decision.QualityLadderService;
 import com.streamarr.server.services.streaming.decision.ViewerLimits;
 import com.streamarr.server.services.streaming.playbacksession.FailedFormatAttempt.StreamSessionOutput;
+import com.streamarr.server.services.streaming.playbacksession.NextStep.Announcement;
 import java.time.Duration;
 import java.util.HashMap;
 import java.util.HashSet;
@@ -154,6 +155,39 @@ record PlaybackSessionState(
         .readyAttempts(List.of())
         .streamSessions(Set.of(origin.firstStreamSession()))
         .retired(Map.of());
+  }
+
+  /** The state after {@code event}, and what the service does next. */
+  Transition after(@NonNull PlaybackSessionEvent event) {
+    return switch (event) {
+      case PlaybackSessionEvent.FirstMediaSegmentStored(var registration) ->
+          Transition.quiet(with(trackSwitches.afterTheFirstMediaSegmentOf(registration, current)));
+      case PlaybackSessionEvent.AudioTrackFetched(var registration, var streamIndex) ->
+          showingTheFetchedAudioTrack(registration, streamIndex);
+      case PlaybackSessionEvent.ShortCopyEndedNormally(var registration) ->
+          playsToNormalEnd(registration) ? Transition.announcing(this) : Transition.quiet(this);
+      case PlaybackSessionEvent.StartedAgain() -> showingItsActivity();
+      case PlaybackSessionEvent.Closed() -> closing();
+    };
+  }
+
+  // A client stop that came before the stream session was registered found nothing to end.
+  private Transition showingItsActivity() {
+    if (isClosed()) {
+      return Transition.stoppingQuietly(this, origin.firstStreamSession());
+    }
+
+    return Transition.announcing(toBuilder().status(Status.SHOWS_ACTIVITY).build());
+  }
+
+  private Transition closing() {
+    if (isClosed()) {
+      return Transition.quiet(this);
+    }
+
+    return new Transition(
+        toBuilder().status(Status.CLOSED).build(),
+        new NextStep.StopStreamSessions(streamSessions, Announcement.BEFORE_THE_STOPS));
   }
 
   boolean isClosed() {
@@ -529,8 +563,7 @@ record PlaybackSessionState(
     return current instanceof CurrentFormatAttempt.Ready playing && playing.endedNormally();
   }
 
-  /** Whether playback of the current stream session {@code registration} ended normally. */
-  boolean playsToNormalEnd(@NonNull StreamSessionRegistration registration) {
+  private boolean playsToNormalEnd(StreamSessionRegistration registration) {
     return isCurrentAttempt(registration) && endedNormally();
   }
 
@@ -1204,14 +1237,12 @@ record PlaybackSessionState(
             .build());
   }
 
-  /**
-   * The client fetched the audio rendition at {@code streamIndex} of {@code registration}, which
-   * its decision shows from now on. Fetching the same track twice changes nothing more.
-   */
-  PlaybackSessionState showingTheFetchedAudioTrack(
-      @NonNull StreamSessionRegistration registration, int streamIndex) {
+  // The decision of the stream session shows the fetched track from now on. Fetching the same track
+  // twice changes nothing more.
+  private Transition showingTheFetchedAudioTrack(
+      StreamSessionRegistration registration, int streamIndex) {
     if (isClosed()) {
-      return this;
+      return Transition.quiet(this);
     }
 
     var decision = decisions.of(registration.streamSessionId());
@@ -1220,8 +1251,10 @@ record PlaybackSessionState(
         .findFirst()
         .flatMap(
             session -> decision.flatMap(shown -> shown.withFetchedAudioTrack(session, streamIndex)))
-        .map(fetched -> with(decisions.replacing(fetched)))
-        .orElse(this);
+        .map(decisions::replacing)
+        .filter(shown -> !shown.equals(decisions))
+        .map(shown -> Transition.announcing(with(shown)))
+        .orElseGet(() -> Transition.quiet(this));
   }
 
   /** Why {@code trackSwitch} failed, or empty when what plays now is its answer. */

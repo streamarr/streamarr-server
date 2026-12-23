@@ -33,7 +33,6 @@ import com.streamarr.server.fakes.FakeStreamingService;
 import com.streamarr.server.services.mutation.Outcome;
 import com.streamarr.server.services.streaming.CreateStreamSessionCommand;
 import com.streamarr.server.services.streaming.CreateStreamSessionRejection;
-import com.streamarr.server.services.streaming.StreamingService;
 import com.streamarr.server.services.streaming.SubtitleTrackChoice;
 import com.streamarr.server.services.streaming.decision.SoftwareContinuation;
 import java.time.Clock;
@@ -74,6 +73,7 @@ class PlaybackSessionTransitionsTest {
       new PlaybackSession.Settled(true, Optional.empty());
   private static final PlaybackSession.Settled NOT_ADOPTED =
       new PlaybackSession.Settled(false, Optional.empty());
+  private static final NextStep NOTHING = new NextStep.DoNothing();
   private static final Duration VIEWER_POSITION = Duration.ofSeconds(95);
   private static final int ENGLISH_AUDIO = 0;
   private static final int FRENCH_AUDIO = 1;
@@ -131,7 +131,7 @@ class PlaybackSessionTransitionsTest {
       StreamSessionRegistration.forNewStreamSession();
   private final PlannedStreamSession first =
       FormatAttemptPlanner.planTheFirstFormatAttempt(firstRegistration, VideoQuality.AUTO);
-  private final PlaybackSession playback = startOn(first, owners);
+  private final PlaybackSession playback = startOn(first, owners, new FakeStreamingService());
 
   @BeforeEach
   void registerTheFirstStreamSession() {
@@ -355,17 +355,23 @@ class PlaybackSessionTransitionsTest {
     playback.streamSessionStarted(directPlayOf(firstRegistration));
     var beside = streamSessionBeside(switchTo(FRENCH_AUDIO));
 
-    var toEnd = playback.close();
+    var step = playback.apply(new PlaybackSessionEvent.Closed());
 
-    assertThat(toEnd).containsExactlyInAnyOrder(firstRegistration, beside);
+    assertThat(step)
+        .isEqualTo(
+            new NextStep.StopStreamSessions(
+                Set.of(firstRegistration, beside), NextStep.Announcement.BEFORE_THE_STOPS));
     assertThat(owners.ownerOf(firstRegistration)).isEmpty();
     assertThat(owners.ownerOf(beside)).isEmpty();
-    assertThat(playback.close()).isEmpty();
+    assertThat(playback.apply(new PlaybackSessionEvent.Closed())).isEqualTo(NOTHING);
     assertThat(playback.isOpen()).isFalse();
     assertThat(playback.snapshot()).isEmpty();
     assertThat(playback.activity()).isEmpty();
     assertThat(reportAFormatErrorIn(firstRegistration)).isEmpty();
-    assertThat(playback.fetchedAudioTrackChanged(firstRegistration, FRENCH_STREAM)).isFalse();
+    assertThat(
+            playback.apply(
+                new PlaybackSessionEvent.AudioTrackFetched(firstRegistration, FRENCH_STREAM)))
+        .isEqualTo(NOTHING);
   }
 
   // The service ends that stream session itself when the switch gives up.
@@ -378,21 +384,26 @@ class PlaybackSessionTransitionsTest {
     var trackSwitch = switchTo(FRENCH_AUDIO);
     playback.replacementFailed(trackSwitch, new ReplacementFailure.StreamSessionFailed());
 
-    var toEnd = playback.close();
+    var toEnd = stoppedBy(playback.apply(new PlaybackSessionEvent.Closed()));
 
     assertThat(toEnd).containsExactly(firstRegistration);
   }
 
   @Test
   @DisplayName(
-      "Should stay closed when its stream session starts again after the playback session closed")
-  void shouldStayClosedWhenItsStreamSessionStartsAgainAfterThePlaybackSessionClosed() {
+      "Should stay closed and end its stream session when that starts again after the playback"
+          + " session closed")
+  void shouldStayClosedAndEndItsStreamSessionWhenThatStartsAgainAfterThePlaybackSessionClosed() {
     var playing = directPlayOf(StreamSessionRegistration.forNewStreamSession());
     var startedAgain = startedAgainOn(playing);
-    assertThat(startedAgain.close()).containsExactly(playing.getRegistration());
+    startedAgain.apply(new PlaybackSessionEvent.Closed());
 
-    startedAgain.streamSessionStartedAgain();
+    var step = startedAgain.apply(new PlaybackSessionEvent.StartedAgain());
 
+    assertThat(step)
+        .isEqualTo(
+            new NextStep.StopStreamSessions(
+                Set.of(playing.getRegistration()), NextStep.Announcement.NONE));
     assertThat(startedAgain.isOpen()).isFalse();
     assertThat(startedAgain.observedState()).isEmpty();
     assertThat(startedAgain.activity()).isEmpty();
@@ -414,7 +425,7 @@ class PlaybackSessionTransitionsTest {
     var outcome = playback.closeInOneStepWith(firstRegistration, Optional::empty);
 
     assertThat(outcome.removed()).isEmpty();
-    assertThat(outcome.streamsToEnd()).isEmpty();
+    assertThat(outcome.nextStep()).isEqualTo(NOTHING);
     assertThat(playback.isOpen()).isTrue();
   }
 
@@ -435,10 +446,10 @@ class PlaybackSessionTransitionsTest {
   @Test
   @DisplayName("Should close only while the playback session plays one of the closed media files")
   void shouldCloseOnlyWhileThePlaybackSessionPlaysOneOfTheClosedMediaFiles() {
-    assertThat(playback.closeIfItPlaysOneOf(Set.of(UUID.randomUUID()))).isEmpty();
+    assertThat(playback.closeIfItPlaysOneOf(Set.of(UUID.randomUUID()))).isEqualTo(NOTHING);
     assertThat(playback.isOpen()).isTrue();
 
-    assertThat(playback.closeIfItPlaysOneOf(Set.of(START.mediaFileId())))
+    assertThat(stoppedBy(playback.closeIfItPlaysOneOf(Set.of(START.mediaFileId()))))
         .containsExactly(firstRegistration);
     assertThat(playback.isOpen()).isFalse();
   }
@@ -446,10 +457,11 @@ class PlaybackSessionTransitionsTest {
   @Test
   @DisplayName("Should close only once nothing accessed the playback session within the retention")
   void shouldCloseOnlyOnceNothingAccessedThePlaybackSessionWithinTheRetention() {
-    assertThat(playback.closeIfInactive(STARTED_AT.plus(RETENTION), RETENTION)).isEmpty();
+    assertThat(playback.closeIfInactive(STARTED_AT.plus(RETENTION), RETENTION)).isEqualTo(NOTHING);
     assertThat(playback.isOpen()).isTrue();
 
-    assertThat(playback.closeIfInactive(STARTED_AT.plus(RETENTION).plusSeconds(1), RETENTION))
+    var later = STARTED_AT.plus(RETENTION).plusSeconds(1);
+    assertThat(stoppedBy(playback.closeIfInactive(later, RETENTION)))
         .containsExactly(firstRegistration);
     assertThat(playback.isOpen()).isFalse();
   }
@@ -459,10 +471,12 @@ class PlaybackSessionTransitionsTest {
   void shouldChangeNoDecisionWhenTheClientFetchesAudioOfAnUnknownStream() {
     playback.streamSessionStarted(directPlayOf(firstRegistration));
 
-    assertThat(
-            playback.fetchedAudioTrackChanged(
-                StreamSessionRegistration.forNewStreamSession(), FRENCH_STREAM))
-        .isFalse();
+    var step =
+        playback.apply(
+            new PlaybackSessionEvent.AudioTrackFetched(
+                StreamSessionRegistration.forNewStreamSession(), FRENCH_STREAM));
+
+    assertThat(step).isEqualTo(NOTHING);
   }
 
   @ParameterizedTest(name = "{0}")
@@ -793,12 +807,8 @@ class PlaybackSessionTransitionsTest {
     assertThat(after.decisions().subList(0, earlier.size())).as(moment).isEqualTo(earlier);
   }
 
-  private static PlaybackSession startOn(PlannedStreamSession first, StreamSessionOwners owners) {
-    return startOn(first, owners, new FakeStreamingService());
-  }
-
   private static PlaybackSession startOn(
-      PlannedStreamSession first, StreamSessionOwners owners, StreamingService streamingService) {
+      PlannedStreamSession first, StreamSessionOwners owners, FakeStreamingService streams) {
     return PlaybackSession.builder()
         .command(START)
         .requestedChoice(VideoQuality.AUTO)
@@ -808,7 +818,7 @@ class PlaybackSessionTransitionsTest {
         .first(first)
         .clock(Clock.fixed(STARTED_AT, ZoneOffset.UTC))
         .recoveryPolicy(new FormatRecoveryPolicy(3))
-        .streamingService(streamingService)
+        .streamingService(streams)
         .streamOwners(owners)
         .build();
   }
@@ -840,7 +850,14 @@ class PlaybackSessionTransitionsTest {
   }
 
   private Set<StreamSessionRegistration> streamsToEndAfter(StreamSessionRegistration ended) {
-    return playback.closeInOneStepWith(ended, () -> Optional.of(copyOf(ended))).streamsToEnd();
+    return stoppedBy(
+        playback.closeInOneStepWith(ended, () -> Optional.of(copyOf(ended))).nextStep());
+  }
+
+  private static Set<StreamSessionRegistration> stoppedBy(NextStep step) {
+    return step instanceof NextStep.StopStreamSessions(var registrations, _)
+        ? registrations
+        : Set.of();
   }
 
   private static StreamSession copyOf(StreamSessionRegistration registration) {
@@ -1095,7 +1112,7 @@ class PlaybackSessionTransitionsTest {
         case FIRST_SEGMENT ->
             switchStream.ifPresent(id -> {
               expected.switchStoresItsFirstSegment();
-              session.firstMediaSegmentStored(id);
+              session.apply(new PlaybackSessionEvent.FirstMediaSegmentStored(id));
             });
         case SECOND_REQUEST -> requestASecondSwitch();
         case CLOSE -> close();
@@ -1479,7 +1496,7 @@ class PlaybackSessionTransitionsTest {
 
     private void close() {
       expected.closes();
-      var toEnd = session.close();
+      var toEnd = stoppedBy(session.apply(new PlaybackSessionEvent.Closed()));
       if (closedWith.isPresent()) {
         assertThat(toEnd).as(described("a second close")).isEmpty();
         return;

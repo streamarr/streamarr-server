@@ -10,7 +10,6 @@ import com.streamarr.server.services.mutation.Outcome;
 import com.streamarr.server.services.streaming.CreateStreamSessionCommand;
 import com.streamarr.server.services.streaming.CreateStreamSessionRejection;
 import com.streamarr.server.services.streaming.StreamingService;
-import com.streamarr.server.services.streaming.playbacksession.PlaybackSessionState.Status;
 import java.time.Clock;
 import java.time.Duration;
 import java.time.Instant;
@@ -112,16 +111,15 @@ class PlaybackSession {
     return origin.startedAgain();
   }
 
-  /**
-   * Shows the activity of a playback session started again once its stream session started. One
-   * that closed meanwhile stays closed.
-   */
-  void streamSessionStartedAgain() {
-    runLocked(() -> {
-      if (state.status() == Status.WAITS_FOR_ITS_STREAM_SESSION) {
-        state = state.toBuilder().status(Status.SHOWS_ACTIVITY).build();
-      }
-    });
+  /** Changes the playback session as {@code event} says, and names what the service does next. */
+  NextStep apply(@NonNull PlaybackSessionEvent event) {
+    return locked(() -> applyNow(event));
+  }
+
+  private NextStep applyNow(PlaybackSessionEvent event) {
+    var transition = state.after(event);
+    state = transition.state();
+    return transition.step();
   }
 
   /**
@@ -334,14 +332,6 @@ class PlaybackSession {
     state = state.with(state.trackSwitches().answered(id, state.current()));
   }
 
-  /** A switch whose stream session stored its first media segment keeps its track (ADR 0106). */
-  void firstMediaSegmentStored(StreamSessionRegistration registration) {
-    runLocked(() ->
-        state =
-            state.with(
-                state.trackSwitches().afterTheFirstMediaSegmentOf(registration, state.current())));
-  }
-
   /** The command that starts the stream session of switch {@code id} beside the current one. */
   CreateStreamSessionCommand commandBeside(TrackSwitchId id) {
     return locked(() -> {
@@ -427,33 +417,12 @@ class PlaybackSession {
     return state.isClosed();
   }
 
-  boolean playsToNormalEnd(StreamSessionRegistration registration) {
-    return locked(() -> state.playsToNormalEnd(registration));
-  }
-
   /**
    * What the current format attempt plays, or empty once the playback session closed or while a
    * stream request starts it again.
    */
   Optional<PlaybackSessionActivity> activity() {
     return locked(() -> state.activity(shown()));
-  }
-
-  /**
-   * The client fetched the audio rendition at {@code streamIndex} of {@code registration}. True
-   * when the decision of that stream session changed to show it.
-   */
-  boolean fetchedAudioTrackChanged(StreamSessionRegistration registration, int streamIndex) {
-    return locked(() -> {
-      var before = state.decisions();
-      state = state.showingTheFetchedAudioTrack(registration, streamIndex);
-      return !state.decisions().equals(before);
-    });
-  }
-
-  /** Closes the playback session and names every stream session to end, or none once it closed. */
-  Set<StreamSessionRegistration> close() {
-    return locked(this::closeNow);
   }
 
   /**
@@ -466,62 +435,49 @@ class PlaybackSession {
     return locked(() -> {
       var removed = removal.get();
       if (removed.isEmpty() || !state.current().registration().equals(ending)) {
-        return new RemovalOutcome(removed, Set.of());
+        return new RemovalOutcome(removed, new NextStep.DoNothing());
       }
 
-      return new RemovalOutcome(removed, closeNow());
+      return new RemovalOutcome(removed, applyNow(new PlaybackSessionEvent.Closed()));
     });
   }
 
-  /** {@code streamsToEnd} names every stream session of the closed playback session. */
-  record RemovalOutcome(
-      Optional<StreamSession> removed, Set<StreamSessionRegistration> streamsToEnd) {}
+  record RemovalOutcome(Optional<StreamSession> removed, NextStep nextStep) {}
 
   /**
    * Closes the playback session when it started {@code started}, also after a later format attempt
    * replaced it. The playback session of a later start of the same stream session stays open.
    */
-  Set<StreamSessionRegistration> closeIfItStarted(StreamSessionRegistration started) {
+  NextStep closeIfItStarted(StreamSessionRegistration started) {
     return locked(() -> {
       if (!state.streamSessions().contains(started)) {
-        return Set.of();
+        return new NextStep.DoNothing();
       }
 
-      return closeNow();
+      return applyNow(new PlaybackSessionEvent.Closed());
     });
   }
 
   /** Closes the playback session while it plays one of {@code mediaFileIds}. */
-  Set<StreamSessionRegistration> closeIfItPlaysOneOf(Set<UUID> mediaFileIds) {
-    return locked(() -> {
-      if (!mediaFileIds.contains(origin.mediaFileId())) {
-        return Set.of();
-      }
+  NextStep closeIfItPlaysOneOf(Set<UUID> mediaFileIds) {
+    if (!mediaFileIds.contains(origin.mediaFileId())) {
+      return new NextStep.DoNothing();
+    }
 
-      return closeNow();
-    });
+    return apply(new PlaybackSessionEvent.Closed());
   }
 
   /**
    * Closes the playback session when nothing accessed it within {@code retention} of {@code now}.
    */
-  Set<StreamSessionRegistration> closeIfInactive(Instant now, Duration retention) {
+  NextStep closeIfInactive(Instant now, Duration retention) {
     return locked(() -> {
       if (!lastActivity().plus(retention).isBefore(now)) {
-        return Set.of();
+        return new NextStep.DoNothing();
       }
 
-      return closeNow();
+      return applyNow(new PlaybackSessionEvent.Closed());
     });
-  }
-
-  private Set<StreamSessionRegistration> closeNow() {
-    if (isClosed()) {
-      return Set.of();
-    }
-
-    state = state.toBuilder().status(Status.CLOSED).build();
-    return state.streamSessions();
   }
 
   private Instant lastActivity() {
