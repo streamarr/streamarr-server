@@ -1294,7 +1294,10 @@ class ProducerLifecycleServiceTest {
         lifecycle.prepareRequestedVariant(
             ended.getRegistration(), StreamSession.defaultVariant(), "segment100.m4s");
     end(ended);
-    var restarted = defaultSessionBuilder().sessionId(ended.getSessionId()).build();
+    var restarted =
+        defaultSessionBuilder()
+            .registration(StreamSessionRegistration.forStartOf(ended.getSessionId()))
+            .build();
     lifecycle.register(restarted);
     lifecycle.startFirstListedVariant(restarted);
     recover(
@@ -1318,7 +1321,10 @@ class ProducerLifecycleServiceTest {
     var lateUpload = published(ended, ended.getHandle().orElseThrow().attemptId(), 5);
     end(ended);
     publications.onMediaSegmentPublished(lateUpload);
-    var restarted = defaultSessionBuilder().sessionId(sessionId).build();
+    var restarted =
+        defaultSessionBuilder()
+            .registration(StreamSessionRegistration.forStartOf(sessionId))
+            .build();
     lifecycle.register(restarted);
     lifecycle.startFirstListedVariant(restarted);
     publishDefaultSegments(restarted, 1, 9);
@@ -1342,7 +1348,10 @@ class ProducerLifecycleServiceTest {
     var sessionId = ended.getSessionId();
     var lateUpload = published(ended, ended.getHandle().orElseThrow().attemptId(), 5);
     end(ended);
-    var restarted = defaultSessionBuilder().sessionId(sessionId).build();
+    var restarted =
+        defaultSessionBuilder()
+            .registration(StreamSessionRegistration.forStartOf(sessionId))
+            .build();
     lifecycle.register(restarted);
     publications.onMediaSegmentPublished(lateUpload);
     lifecycle.startFirstListedVariant(restarted);
@@ -1405,7 +1414,10 @@ class ProducerLifecycleServiceTest {
   // The viewer is at segment 0. Segments 1 to 11 hold 66 s, and a hold ends when 30 s are left.
   private StreamSession restartedAheadOfItsViewer(StreamSession session) {
     end(session);
-    var restarted = defaultSessionBuilder().sessionId(session.getSessionId()).build();
+    var restarted =
+        defaultSessionBuilder()
+            .registration(StreamSessionRegistration.forStartOf(session.getSessionId()))
+            .build();
     lifecycle.register(restarted);
     lifecycle.startFirstListedVariant(restarted);
     lifecycle.prepareRequestedVariant(
@@ -1884,7 +1896,10 @@ class ProducerLifecycleServiceTest {
     lifecycle.stopForDestroy(first.getRegistration());
     lifecycle.forgetRecovery(first.getRegistration());
     clock.advance(Duration.ofMinutes(1));
-    var next = defaultLadderSessionBuilder().sessionId(id).build();
+    var next =
+        defaultLadderSessionBuilder()
+            .registration(StreamSessionRegistration.forStartOf(id))
+            .build();
     lifecycle.register(next);
     lifecycle.startFirstListedVariant(next);
     return new ReusedStreamId(next, earlier, attempt);

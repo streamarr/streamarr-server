@@ -12,6 +12,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 
 import com.streamarr.server.domain.streaming.PlaybackAuthority;
 import com.streamarr.server.domain.streaming.StreamSession;
+import com.streamarr.server.domain.streaming.StreamSessionRegistration;
 import com.streamarr.server.fakes.FakeMediaFileContainerInfoRepository;
 import com.streamarr.server.fakes.FakeMediaFileRepository;
 import com.streamarr.server.fakes.FakePlaybackAuthorityGate;
@@ -164,7 +165,10 @@ class SessionReaperRetentionTest {
     play(expired);
     clock.advance(RETENTION.plusMinutes(1));
     readThePlaybackSession();
-    var startedAgain = ownedSession(defaultSessionBuilder().sessionId(expired.getSessionId()));
+    var startedAgain =
+        ownedSession(
+            defaultSessionBuilder()
+                .registration(StreamSessionRegistration.forStartOf(expired.getSessionId())));
     afterNextCleanup = () -> play(startedAgain);
 
     reaper.reapSessions();
@@ -181,7 +185,10 @@ class SessionReaperRetentionTest {
     var expired = ownedSession(defaultSessionBuilder());
     play(expired);
     clock.advance(RETENTION.plusMinutes(1));
-    var startedAgain = ownedSession(defaultSessionBuilder().sessionId(expired.getSessionId()));
+    var startedAgain =
+        ownedSession(
+            defaultSessionBuilder()
+                .registration(StreamSessionRegistration.forStartOf(expired.getSessionId())));
     var clientStopped = new CountDownLatch(1);
     var requestHoldsThePlaybackSession = new CountDownLatch(1);
     var sweepEnded = new CountDownLatch(1);
@@ -217,7 +224,10 @@ class SessionReaperRetentionTest {
     var expired = ownedSession(defaultSessionBuilder());
     play(expired);
     clock.advance(RETENTION.plusMinutes(1));
-    var startedAgain = ownedSession(defaultSessionBuilder().sessionId(expired.getSessionId()));
+    var startedAgain =
+        ownedSession(
+            defaultSessionBuilder()
+                .registration(StreamSessionRegistration.forStartOf(expired.getSessionId())));
     mutexes.beforeThisThreadsNextLock(() -> {
       reaper.reapSessions();
       play(startedAgain);
@@ -237,8 +247,14 @@ class SessionReaperRetentionTest {
     var expired = ownedSession(defaultSessionBuilder());
     play(expired);
     clock.advance(RETENTION.plusMinutes(1));
-    var refused = ownedSession(defaultSessionBuilder().sessionId(expired.getSessionId()));
-    var retried = ownedSession(defaultSessionBuilder().sessionId(expired.getSessionId()));
+    var refused =
+        ownedSession(
+            defaultSessionBuilder()
+                .registration(StreamSessionRegistration.forStartOf(expired.getSessionId())));
+    var retried =
+        ownedSession(
+            defaultSessionBuilder()
+                .registration(StreamSessionRegistration.forStartOf(expired.getSessionId())));
     var restartRefused = new CountDownLatch(1);
     var stopClosedThePlaybackSession = new CountDownLatch(1);
     var requestRetried = new CountDownLatch(1);

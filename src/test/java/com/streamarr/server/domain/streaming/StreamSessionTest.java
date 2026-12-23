@@ -57,18 +57,6 @@ class StreamSessionTest {
   }
 
   @Test
-  @DisplayName("Should belong to a new registration when a stream session starts again")
-  void shouldBelongToANewRegistrationWhenAStreamSessionStartsAgain() {
-    var sessionId = UUID.randomUUID();
-    var first = defaultSessionBuilder().sessionId(sessionId).build();
-
-    var restarted = defaultSessionBuilder().sessionId(sessionId).build();
-
-    assertThat(restarted.getSessionId()).isEqualTo(sessionId);
-    assertThat(restarted.getRegistration()).isNotEqualTo(first.getRegistration());
-  }
-
-  @Test
   @DisplayName("Should keep the registration when a stream session is built for it")
   void shouldKeepTheRegistrationWhenAStreamSessionIsBuiltForIt() {
     var registration = StreamSessionRegistration.forStartOf(UUID.randomUUID());
@@ -80,23 +68,11 @@ class StreamSessionTest {
   }
 
   @Test
-  @DisplayName("Should drop an earlier registration when the builder gets another identifier")
-  void shouldDropAnEarlierRegistrationWhenTheBuilderGetsAnotherIdentifier() {
-    var earlier = StreamSessionRegistration.forStartOf(UUID.randomUUID());
-    var sessionId = UUID.randomUUID();
-
-    var session = defaultSessionBuilder().registration(earlier).sessionId(sessionId).build();
-
-    assertThat(session.getSessionId()).isEqualTo(sessionId);
-    assertThat(session.getRegistration().id()).isNotEqualTo(earlier.id());
-  }
-
-  @Test
   @DisplayName("Should reject construction when the playback session id is missing")
   void shouldRejectConstructionWhenThePlaybackSessionIdIsMissing() {
     var builder =
         StreamSession.builder()
-            .sessionId(UUID.randomUUID())
+            .registration(StreamSessionRegistration.forNewStreamSession())
             .mediaFileId(UUID.randomUUID())
             .authority(defaultPlaybackAuthorityBuilder().build())
             .sourcePath(Path.of("/media/movie.mkv"));
@@ -113,7 +89,7 @@ class StreamSessionTest {
         StreamSession.builder()
             .playbackSessionId(UUID.randomUUID())
             .authority(defaultPlaybackAuthorityBuilder().build())
-            .sessionId(UUID.randomUUID());
+            .registration(StreamSessionRegistration.forNewStreamSession());
 
     assertThatThrownBy(builder::build)
         .isInstanceOf(NullPointerException.class)
@@ -126,7 +102,7 @@ class StreamSessionTest {
     var builder =
         StreamSession.builder()
             .playbackSessionId(UUID.randomUUID())
-            .sessionId(UUID.randomUUID())
+            .registration(StreamSessionRegistration.forNewStreamSession())
             .mediaFileId(UUID.randomUUID())
             .authority(defaultPlaybackAuthorityBuilder().build());
 

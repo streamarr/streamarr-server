@@ -37,6 +37,7 @@ import com.streamarr.server.domain.streaming.StreamInfo;
 import com.streamarr.server.domain.streaming.StreamMeasurementSource;
 import com.streamarr.server.domain.streaming.StreamMeasurements;
 import com.streamarr.server.domain.streaming.StreamSession;
+import com.streamarr.server.domain.streaming.StreamSessionRegistration;
 import com.streamarr.server.domain.streaming.StreamingOptions;
 import com.streamarr.server.domain.streaming.SubtitleDecision;
 import com.streamarr.server.domain.streaming.TranscodeDecision;
@@ -139,7 +140,7 @@ class HlsPlaylistServiceTest {
     var session =
         StreamSession.builder()
             .playbackSessionId(UUID.randomUUID())
-            .sessionId(UUID.randomUUID())
+            .registration(StreamSessionRegistration.forNewStreamSession())
             .mediaFileId(UUID.randomUUID())
             .authority(StreamSessionFixture.playbackAuthorityFor(UUID.randomUUID()))
             .sourcePath(Path.of("/media/test.mkv"))
@@ -174,7 +175,7 @@ class HlsPlaylistServiceTest {
     var session =
         StreamSession.builder()
             .playbackSessionId(UUID.randomUUID())
-            .sessionId(UUID.randomUUID())
+            .registration(StreamSessionRegistration.forNewStreamSession())
             .mediaFileId(UUID.randomUUID())
             .authority(StreamSessionFixture.playbackAuthorityFor(UUID.randomUUID()))
             .sourcePath(Path.of("/media/test.mkv"))
@@ -231,7 +232,7 @@ class HlsPlaylistServiceTest {
     var session =
         StreamSession.builder()
             .playbackSessionId(UUID.randomUUID())
-            .sessionId(UUID.randomUUID())
+            .registration(StreamSessionRegistration.forNewStreamSession())
             .mediaFileId(UUID.randomUUID())
             .authority(StreamSessionFixture.playbackAuthorityFor(UUID.randomUUID()))
             .sourcePath(Path.of("/media/test.mkv"))
@@ -1547,7 +1548,7 @@ class HlsPlaylistServiceTest {
       var session =
           StreamSession.builder()
               .playbackSessionId(UUID.randomUUID())
-              .sessionId(UUID.randomUUID())
+              .registration(StreamSessionRegistration.forNewStreamSession())
               .mediaFileId(UUID.randomUUID())
               .authority(StreamSessionFixture.playbackAuthorityFor(UUID.randomUUID()))
               .sourcePath(Path.of("/media/test.mkv"))

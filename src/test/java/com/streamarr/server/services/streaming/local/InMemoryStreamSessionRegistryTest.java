@@ -5,6 +5,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 
 import com.streamarr.server.domain.streaming.PlaybackState;
 import com.streamarr.server.domain.streaming.StreamSession;
+import com.streamarr.server.domain.streaming.StreamSessionRegistration;
 import com.streamarr.server.fixtures.StreamSessionFixture;
 import com.streamarr.server.services.streaming.StreamSessionAccess;
 import java.time.Duration;
@@ -184,7 +185,9 @@ class InMemoryStreamSessionRegistryTest {
 
   private static StreamSession anotherStartOf(StreamSession session) {
     var restarted =
-        StreamSessionFixture.defaultSessionBuilder().sessionId(session.getSessionId()).build();
+        StreamSessionFixture.defaultSessionBuilder()
+            .registration(StreamSessionRegistration.forStartOf(session.getSessionId()))
+            .build();
     restarted.setLastAccessedAt(CUTOFF.minusSeconds(1));
     return restarted;
   }
