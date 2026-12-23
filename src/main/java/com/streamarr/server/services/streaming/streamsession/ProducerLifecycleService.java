@@ -629,7 +629,7 @@ public class ProducerLifecycleService {
 
   private List<StreamSessionRegistration> candidates() {
     return sessions.entrySet().stream()
-        .filter(session -> session.getValue().switches().candidate())
+        .filter(session -> session.getValue().switches().isKeepingLeftVariant())
         .map(Map.Entry::getKey)
         .toList();
   }

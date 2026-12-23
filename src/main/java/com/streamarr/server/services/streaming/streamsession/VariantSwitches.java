@@ -31,7 +31,7 @@ final class VariantSwitches {
   }
 
   /** Whether the start is a candidate for giving up its left variant to another stream session. */
-  boolean candidate() {
+  boolean isKeepingLeftVariant() {
     return keepingLeft;
   }
 
