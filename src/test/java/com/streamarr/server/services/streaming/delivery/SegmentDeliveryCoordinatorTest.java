@@ -1962,7 +1962,7 @@ class SegmentDeliveryCoordinatorTest {
     var sessionId = session.getSessionId();
     var held = heldDelivery(sessionId, "480p", "480p/segment1.m4s");
 
-    transcodeExecutor.failHardwareEncoder(sessionId, "480p");
+    transcodeExecutor.failHardwareEncoder(reg(sessionId), "480p");
 
     assertThat(held.get(2, TimeUnit.SECONDS)).isInstanceOf(SegmentDelivery.Unrecoverable.class);
     assertThat(transcodeExecutor.getStartedRequests())
@@ -1984,7 +1984,7 @@ class SegmentDeliveryCoordinatorTest {
     transcodeExecutor.awaitStartedRequestCount(2);
     upload(sessionId, "720p/segment1.m4s", new byte[] {1});
     assertThat(switched.get(2, TimeUnit.SECONDS)).isInstanceOf(SegmentDelivery.Ready.class);
-    transcodeExecutor.failHardwareEncoder(sessionId, "480p");
+    transcodeExecutor.failHardwareEncoder(reg(sessionId), "480p");
 
     var returned = deliverAsync(sessionId, "480p", "480p/segment2.m4s");
 
@@ -2007,7 +2007,7 @@ class SegmentDeliveryCoordinatorTest {
     var held = heldDelivery(sessionId, "480p", "480p/segment1.m4s");
     lifecycle.prepareRequestedVariant(reg(sessionId), "720p", "720p/segment1.m4s");
 
-    transcodeExecutor.failHardwareEncoder(sessionId, "480p");
+    transcodeExecutor.failHardwareEncoder(reg(sessionId), "480p");
 
     assertThat(held.get(2, TimeUnit.SECONDS)).isInstanceOf(SegmentDelivery.Unrecoverable.class);
     assertThat(events.getEventsOfType(RequestedVariantHardwareEncoderFailedEvent.class)).isEmpty();

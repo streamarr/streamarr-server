@@ -58,7 +58,7 @@ public class FakeTranscodeExecutor implements TranscodeExecutor {
     }
   }
 
-  private record RefusedStart(UUID sessionId, ExecutionTargetId target) {}
+  private record RefusedStart(StreamSessionRegistration registration, ExecutionTargetId target) {}
 
   private final Map<RunningVariant, UUID> running = new ConcurrentHashMap<>();
   private final Map<RunningVariant, ExecutionTargetId> runningTargets = new ConcurrentHashMap<>();
@@ -66,8 +66,9 @@ public class FakeTranscodeExecutor implements TranscodeExecutor {
   private final Set<RunningVariant> runningCopies = ConcurrentHashMap.newKeySet();
   private final Set<ProcessKey> started = ConcurrentHashMap.newKeySet();
   private final Map<UUID, Integer> stopCounts = new ConcurrentHashMap<>();
-  private final Map<UUID, TranscodeFailure> terminalFailures = new ConcurrentHashMap<>();
-  private final Set<ProcessKey> hardwareEncoderFailures = ConcurrentHashMap.newKeySet();
+  private final Map<StreamSessionRegistration, TranscodeFailure> terminalFailures =
+      new ConcurrentHashMap<>();
+  private final Set<RunningVariant> hardwareEncoderFailures = ConcurrentHashMap.newKeySet();
   private final Set<UUID> failingOnStop = ConcurrentHashMap.newKeySet();
   private final List<TranscodeRequest> startedRequests =
       Collections.synchronizedList(new ArrayList<>());
@@ -251,8 +252,7 @@ public class FakeTranscodeExecutor implements TranscodeExecutor {
 
   private TranscodeHandle refuseStart(
       TranscodeRequest request, ExecutionTargetId target, Map<UUID, RefusedStart> refusals) {
-    refusals.put(
-        request.attemptId(), new RefusedStart(request.registration().streamSessionId(), target));
+    refusals.put(request.attemptId(), new RefusedStart(request.registration(), target));
     heldRequests.wakeVariant(request.registration(), request.variantLabel());
     signalObservation();
     return new TranscodeHandle(
@@ -337,14 +337,13 @@ public class FakeTranscodeExecutor implements TranscodeExecutor {
   @Override
   public void destroySession(StreamSessionRegistration registration) {
     Optional.ofNullable(duringNextDestruction.getAndSet(null)).ifPresent(Runnable::run);
-    var sessionId = registration.streamSessionId();
     try {
       stop(registration);
     } finally {
-      terminalFailures.remove(sessionId);
-      hardwareEncoderFailures.removeIf(key -> key.sessionId().equals(sessionId));
-      refusedCopyStarts.values().removeIf(refusal -> refusal.sessionId().equals(sessionId));
-      refusedEncodeStarts.values().removeIf(refusal -> refusal.sessionId().equals(sessionId));
+      terminalFailures.remove(registration);
+      hardwareEncoderFailures.removeIf(failed -> failed.registration().equals(registration));
+      refusedCopyStarts.values().removeIf(refused -> refused.registration().equals(registration));
+      refusedEncodeStarts.values().removeIf(refused -> refused.registration().equals(registration));
     }
   }
 
@@ -602,7 +601,7 @@ public class FakeTranscodeExecutor implements TranscodeExecutor {
   @Override
   public Optional<TranscodeFailure> terminalFailure(StreamSessionRegistration registration) {
     Optional.ofNullable(beforeNextTerminalFailureRead.getAndSet(null)).ifPresent(Runnable::run);
-    return Optional.ofNullable(terminalFailures.get(registration.streamSessionId()));
+    return Optional.ofNullable(terminalFailures.get(registration));
   }
 
   /** Runs once just before recovery next reads a terminal failure, as a worker's report would. */
@@ -610,22 +609,22 @@ public class FakeTranscodeExecutor implements TranscodeExecutor {
     beforeNextTerminalFailureRead.set(callback);
   }
 
-  public void failTerminally(UUID sessionId, TranscodeFailure failure) {
-    terminalFailures.put(sessionId, failure);
-    endAll(sessionId);
+  public void failTerminally(StreamSessionRegistration registration, TranscodeFailure failure) {
+    terminalFailures.put(registration, failure);
+    endEach(variant -> variant.registration().equals(registration));
   }
 
   @Override
   public boolean hasHardwareEncoderFailed(
       StreamSessionRegistration registration, String variantLabel) {
-    return hardwareEncoderFailures.contains(
-        new ProcessKey(registration.streamSessionId(), variantLabel));
+    return hardwareEncoderFailures.contains(new RunningVariant(registration, variantLabel));
   }
 
   /** Ends the variant's job attempt as a worker whose hardware encoder failed does. */
-  public void failHardwareEncoder(UUID sessionId, String variantLabel) {
-    hardwareEncoderFailures.add(new ProcessKey(sessionId, variantLabel));
-    endAll(sessionId, variantLabel);
+  public void failHardwareEncoder(StreamSessionRegistration registration, String variantLabel) {
+    var failed = new RunningVariant(registration, variantLabel);
+    hardwareEncoderFailures.add(failed);
+    endEach(failed::equals);
   }
 
   @Override

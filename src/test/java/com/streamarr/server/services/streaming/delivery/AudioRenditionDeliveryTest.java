@@ -643,7 +643,7 @@ class AudioRenditionDeliveryTest {
     var sessionId = startedRenditionsSession();
     startedByItsInitializationSegment(sessionId, OTHER_VARIANT);
     uploadVideo(sessionId, OTHER_VARIANT, 0);
-    transcodeExecutor.failHardwareEncoder(sessionId, OTHER_VARIANT);
+    transcodeExecutor.failHardwareEncoder(reg(sessionId), OTHER_VARIANT);
     segmentStore.holdReads(Set.of("audio/2/segment1.m4s"));
     var audio = audioAsync(sessionId, OTHER_TRACK, "segment1.m4s");
     segmentStore.awaitHeldReaders(1);
