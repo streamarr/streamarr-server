@@ -1160,6 +1160,7 @@ class SubtitleTrackSwitchTest {
           + " choice cannot start again after the replacement was refused")
   void shouldEndPlaybackAndRefuseTheSwitchWithThatFailureWhenTheEarlierChoiceIsRefusedToo() {
     var encoding = startEncodingAfterAFailedCopy();
+    laterFormatAttempts = new ArrayDeque<Runnable>()::add;
     storeExtraction(ENGLISH);
     var noCapacity = new CreateStreamSessionRejection.TranscodeCapacityUnavailable();
     streams.rejectNextCreation(noCapacity);
@@ -1472,6 +1473,7 @@ class SubtitleTrackSwitchTest {
           + " encoding stream session fails and the earlier choice cannot start either")
   void shouldEndPlaybackWithTheEarlierChoicesFailureWhenItCannotStartAfterTheReplacementFails() {
     var encoding = startEncodingAfterAFailedCopy();
+    laterFormatAttempts = new ArrayDeque<Runnable>()::add;
     storeExtraction(ENGLISH);
     var noCapacity = new CreateStreamSessionRejection.TranscodeCapacityUnavailable();
     whileTheNextStreamSessionStarts =
