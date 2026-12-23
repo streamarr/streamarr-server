@@ -35,6 +35,7 @@ import com.streamarr.server.domain.streaming.KeyframePositionSource;
 import com.streamarr.server.domain.streaming.KeyframePositions;
 import com.streamarr.server.domain.streaming.KeyframesUnavailableReason;
 import com.streamarr.server.domain.streaming.MediaProbe;
+import com.streamarr.server.domain.streaming.PlaybackState;
 import com.streamarr.server.domain.streaming.QualityVariant;
 import com.streamarr.server.domain.streaming.SessionAudioDelivery;
 import com.streamarr.server.domain.streaming.SourceEndedEarly;
@@ -1214,6 +1215,32 @@ class ProducerLifecycleServiceTest {
     publishDefaultSegments(relocated, 20, 31);
     lifecycle.segmentRequestEnded(older);
     publishDefaultSegments(relocated, 32, 32);
+    var seeking = startedSession();
+
+    recoverAt(seeking.getSessionId(), StreamSession.defaultVariant(), "segment100.m4s");
+
+    assertThat(transcodeExecutor.yields().getLast().jobAttemptIds())
+        .containsExactly(steady.getHandle().orElseThrow().attemptId());
+  }
+
+  // The player was at 300 s, segment 50, and seeks back to segment 10. The report has the system's
+  // time, so the server's clock goes on from there.
+  @Test
+  @DisplayName(
+      "Should name the job attempt of a player that seeks back when its last timeline report is from"
+          + " before that seek")
+  void shouldNameTheJobAttemptOfAPlayerThatSeeksBackWhenItsLastReportIsFromBeforeThatSeek() {
+    var steady = startedSession();
+    recoverAt(steady.getSessionId(), StreamSession.defaultVariant(), "segment50.m4s");
+    steady.updatePlaybackState(300, PlaybackState.PAUSED);
+    var reportedAt = steady.getLatestTimelineReport().orElseThrow().reportedAt();
+    clock.advance(Duration.between(clock.instant(), reportedAt.plusSeconds(1)));
+    var seekBack =
+        lifecycle.prepareRequestedVariant(
+            steady.getRegistration(), StreamSession.defaultVariant(), "segment10.m4s");
+    recover(seekBack);
+    publishDefaultSegments(steady, 10, 19);
+    lifecycle.segmentRequestEnded(seekBack);
     var seeking = startedSession();
 
     recoverAt(seeking.getSessionId(), StreamSession.defaultVariant(), "segment100.m4s");

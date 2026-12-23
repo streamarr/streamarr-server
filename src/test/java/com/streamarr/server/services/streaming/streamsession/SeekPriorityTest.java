@@ -10,7 +10,6 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.awaitility.Awaitility.await;
 
 import com.streamarr.server.domain.streaming.ExecutionTargetId;
-import com.streamarr.server.domain.streaming.PlaybackState;
 import com.streamarr.server.domain.streaming.StreamSession;
 import com.streamarr.server.domain.streaming.TranscodeHandle;
 import com.streamarr.server.domain.streaming.TranscodeRequest;
@@ -194,30 +193,6 @@ class SeekPriorityTest {
     seekPriority.mediaSegmentRequested(passing.getSessionId(), 20);
     publish(passing, 20, 36);
     publishFromAnotherAttempt(passing, 60, 60);
-
-    seek();
-
-    assertThat(transcodeExecutor.yields().getLast().jobAttemptIds())
-        .containsExactly(steady.getHandle().orElseThrow().attemptId());
-  }
-
-  // The player was at 300 s, segment 50, and seeks back to segment 10.
-  @Test
-  @DisplayName(
-      "Should name the job attempt of a player that seeks back when its last timeline report is from"
-          + " before that seek")
-  void shouldNameTheJobAttemptOfAPlayerThatSeeksBackWhenItsLastReportIsFromBeforeThatSeek() {
-    var steady = playingFrom(50);
-    seekPriority.mediaSegmentRequested(steady.getSessionId(), 50);
-    steady.updatePlaybackState(300, PlaybackState.PAUSED);
-    var seekBack = requestOf(steady, "segment10.m4s");
-    seekPriority.mediaSegmentRequested(steady.getSessionId(), 10);
-    seekPriority.seekStarted(seekBack);
-    steady.setHandle(startedFrom(steady, 10));
-    seekPriority.jobAttemptStarted(
-        steady, StreamSession.defaultVariant(), steady.getHandle().orElseThrow());
-    publish(steady, 10, 19);
-    seekPriority.segmentRequestEnded(seekBack);
 
     seek();
 
