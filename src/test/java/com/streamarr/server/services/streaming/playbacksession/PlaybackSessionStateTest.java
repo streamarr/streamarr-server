@@ -174,7 +174,7 @@ class PlaybackSessionStateTest {
     var ended =
         switching()
             .after(
-                new PlaybackSessionEvent.StreamSessionsFound(
+                new PlaybackSessionEvent.StreamSessionFindings(
                     Optional.of(EVERY_SOURCE_STREAM_ENDED), false))
             .state();
 
@@ -447,7 +447,7 @@ class PlaybackSessionStateTest {
     var ended =
         playing()
             .after(
-                new PlaybackSessionEvent.StreamSessionsFound(
+                new PlaybackSessionEvent.StreamSessionFindings(
                     Optional.of(EVERY_SOURCE_STREAM_ENDED), false))
             .state();
 
@@ -492,7 +492,7 @@ class PlaybackSessionStateTest {
     var playing = starting().after(startOf(aCopyOf(ENGLISH_AND_SHORT_FRENCH))).state();
     var first = lookUpIn(playing.after(asking(REQUEST_FOR_FRENCH)));
     var knowingAnEnd =
-        playing.after(new PlaybackSessionEvent.StreamSessionsFound(Optional.of(LATE_END), false));
+        playing.after(new PlaybackSessionEvent.StreamSessionFindings(Optional.of(LATE_END), false));
 
     var second =
         lookUpIn(
@@ -537,7 +537,7 @@ class PlaybackSessionStateTest {
     var playing = starting().after(startOf(aCopyOf(ENGLISH_AND_SHORT_FRENCH))).state();
     var earlier = lookUpIn(playing.after(asking(REQUEST_FOR_FRENCH))).query();
     var knowingAnEnd =
-        playing.after(new PlaybackSessionEvent.StreamSessionsFound(Optional.of(LATE_END), false));
+        playing.after(new PlaybackSessionEvent.StreamSessionFindings(Optional.of(LATE_END), false));
     var answered =
         REQUEST_FOR_FRENCH.with(endedAtTheViewer(earlier)).with(endedAtTheViewer(earlier));
 
@@ -635,7 +635,8 @@ class PlaybackSessionStateTest {
   @DisplayName("Should stay the same state when its stream sessions found nothing new")
   void shouldStayTheSameStateWhenItsStreamSessionsFoundNothingNew() {
     var findings =
-        new PlaybackSessionEvent.StreamSessionsFound(Optional.of(EVERY_SOURCE_STREAM_ENDED), true);
+        new PlaybackSessionEvent.StreamSessionFindings(
+            Optional.of(EVERY_SOURCE_STREAM_ENDED), true);
     var knowing = playing().after(findings).state();
 
     assertThat(knowing.after(findings).state()).isSameAs(knowing);

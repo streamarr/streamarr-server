@@ -167,7 +167,7 @@ record PlaybackSessionState(
       // A client stop that came before the stream session was registered found nothing to end.
       case PlaybackSessionEvent.StartedAgain() when isClosed() ->
           Transition.stoppingQuietly(this, origin.firstStreamSession());
-      case PlaybackSessionEvent.StreamSessionsFound(var shortCopy, var playbackMoved) ->
+      case PlaybackSessionEvent.StreamSessionFindings(var shortCopy, var playbackMoved) ->
           Transition.quiet(knowing(shortCopy, playbackMoved));
       case StreamSessionStarted started -> afterTheStart(started);
       case StreamSessionNotStarted notStarted -> afterNoStart(notStarted);

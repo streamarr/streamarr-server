@@ -142,7 +142,7 @@ class PlaybackSession {
     var before = state;
     try {
       applyNow(
-          new PlaybackSessionEvent.StreamSessionsFound(
+          new PlaybackSessionEvent.StreamSessionFindings(
               whereTheCurrentCopyRanShort(), hasPlaybackMovedFromTheStartPosition()));
       return action.get();
     } finally {

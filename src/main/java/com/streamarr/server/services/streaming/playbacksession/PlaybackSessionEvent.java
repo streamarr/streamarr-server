@@ -18,7 +18,7 @@ sealed interface PlaybackSessionEvent {
    * What the live stream sessions found as they played: where the current copy ran short, and
    * whether playback moved from the start position. It comes before every other event.
    */
-  record StreamSessionsFound(@NonNull Optional<ShortCopy> shortCopy, boolean playbackMoved)
+  record StreamSessionFindings(@NonNull Optional<ShortCopy> shortCopy, boolean playbackMoved)
       implements PlaybackSessionEvent {}
 
   /**
