@@ -22,6 +22,7 @@ import com.streamarr.server.fakes.FakeRuntimeStreamSessionRegistry;
 import com.streamarr.server.fakes.FakeSegmentStore;
 import com.streamarr.server.fakes.FakeTranscodeExecutor;
 import com.streamarr.server.fakes.MutableClock;
+import com.streamarr.server.fakes.PausingMutexFactory;
 import com.streamarr.server.fixtures.StreamingRigFixture;
 import com.streamarr.server.properties.StreamingProperties;
 import com.streamarr.server.services.streaming.ContainedFailureMetrics;
@@ -30,6 +31,7 @@ import com.streamarr.server.services.streaming.decision.TranscodeDecisionService
 import com.streamarr.server.services.streaming.delivery.SegmentDeliveryCoordinator;
 import com.streamarr.server.services.streaming.streamsession.HlsStreamingService;
 import com.streamarr.server.support.BoundedTask;
+import com.streamarr.server.support.HangingCleanup;
 import io.micrometer.core.instrument.simple.SimpleMeterRegistry;
 import java.time.Duration;
 import java.util.ArrayList;
@@ -44,6 +46,7 @@ import lombok.RequiredArgsConstructor;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Tag;
+import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.EnumSource;
 
@@ -61,6 +64,7 @@ class PlaybackSessionClosesBeforeCleanupTest {
   private final SimpleMeterRegistry meters = new SimpleMeterRegistry();
   private final FakeRuntimeStreamSessionRegistry registry = new FakeRuntimeStreamSessionRegistry();
   private final HangingSegmentStore segments = new HangingSegmentStore();
+  private final PausingMutexFactory mutexes = new PausingMutexFactory();
   private final PlaybackAuthority authority = defaultPlaybackAuthorityBuilder().build();
   private final UUID playbackSessionId = UUID.randomUUID();
   private final FakeTranscodeExecutor executor = new FakeTranscodeExecutor();
@@ -84,6 +88,7 @@ class PlaybackSessionClosesBeforeCleanupTest {
             .segmentStore(segments)
             .properties(properties)
             .runtimeRegistry(registry)
+            .sessionMutex(mutexes)
             .build();
     coordinator = rig.coordinator();
     streams =
@@ -200,6 +205,29 @@ class PlaybackSessionClosesBeforeCleanupTest {
 
     assertThat(found).containsExactly(false);
     assertThat(refused).containsExactly(false);
+  }
+
+  @Test
+  @DisplayName(
+      "Should answer a restart when the client stops playback right after the stream session"
+          + " registered and the stop of its job attempt hangs")
+  void shouldAnswerARestartWhenTheClientStopsPlaybackAfterTheRegistrationAndTheStopHangs()
+      throws Exception {
+    var restarted = ownedSession(StreamSessionRegistration.forNewStreamSession());
+    segments.release();
+
+    try (var stop = new HangingCleanup(executor::duringNextDestruction);
+        var restart =
+            BoundedTask.start(() -> {
+              mutexes.afterThisThreadsNextUnlock(
+                  () -> stop.begin(() -> End.CLIENT_STOP.of(this, restarted)));
+              play(restarted);
+            })) {
+      restart.await(Duration.ofSeconds(2));
+      assertThat(streams.getAllSessions()).isEmpty();
+      assertThat(playback.holds(playbackSessionId)).isFalse();
+      stop.finish();
+    }
   }
 
   // No later sweep finds the stream session, so nothing else would free its worker slot.

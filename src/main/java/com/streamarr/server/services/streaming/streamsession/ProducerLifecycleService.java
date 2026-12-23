@@ -42,9 +42,9 @@ import lombok.NonNull;
 import org.springframework.context.ApplicationEventPublisher;
 
 /**
- * Owns every producer mutation of a stream session, serialized on one mutex for each start, startup
- * included, since the session is published before its producers start. A thread holds at most one
- * of these mutexes: it releases its own before taking a free one to stop a left variant.
+ * Owns every producer mutation of a stream session. One mutex for each start serializes them, its
+ * startup included, until the start leaves the registry. A thread holds at most one of these
+ * mutexes: it releases its own before taking a free one to stop a left variant.
  */
 public class ProducerLifecycleService {
 
@@ -159,11 +159,6 @@ public class ProducerLifecycleService {
    */
   public Recovery recoverResolved(@NonNull SegmentRequest request) {
     var registration = request.registration();
-    // The stop of an ended session's job attempts holds the lock and can hang.
-    if (runtimeRegistry.find(registration).isEmpty()) {
-      return new Recovery(RecoveryResult.SESSION_GONE, request);
-    }
-
     var first =
         withSessionVariants(
             registration,
@@ -774,21 +769,18 @@ public class ProducerLifecycleService {
   }
 
   /**
-   * Stops every producer of a session already removed from the registry. Taking the mutex closes
-   * the window where a concurrent replace could start a producer for a destroyed session.
+   * Stops every producer of a start that {@link #removeSession} took out of the registry. The
+   * removal held the mutex, and under it no later action starts a producer of a start that is gone.
+   * This takes no mutex, because a stop can hang and nobody may wait for it.
    */
-  public void stopForDestroy(@NonNull StreamSessionRegistration registration) {
-    withSessionLock(
-        registration,
-        () -> {
-          try {
-            dispatch.getExecutor().destroySession(registration);
-          } finally {
-            // Seek state belongs to the stopped attempts. Delivery cleanup can outlive this
-            // registration.
-            seekPriority.forgetSession(registration);
-          }
-        });
+  void stopForDestroy(@NonNull StreamSessionRegistration registration) {
+    try {
+      dispatch.getExecutor().destroySession(registration);
+    } finally {
+      // Seek state belongs to the stopped attempts. Delivery cleanup can outlive this
+      // registration.
+      seekPriority.forgetSession(registration);
+    }
   }
 
   /**

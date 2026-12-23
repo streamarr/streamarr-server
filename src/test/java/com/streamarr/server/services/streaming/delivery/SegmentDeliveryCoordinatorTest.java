@@ -33,6 +33,7 @@ import com.streamarr.server.fakes.FakeRuntimeStreamSessionRegistry;
 import com.streamarr.server.fakes.FakeSegmentStore;
 import com.streamarr.server.fakes.FakeTranscodeExecutor;
 import com.streamarr.server.fakes.MutableClock;
+import com.streamarr.server.fakes.PausingMutexFactory;
 import com.streamarr.server.fixtures.ProbeFixture;
 import com.streamarr.server.fixtures.StoredSegments;
 import com.streamarr.server.fixtures.StreamingRigFixture;
@@ -46,12 +47,14 @@ import com.streamarr.server.services.streaming.VariantRequirements;
 import com.streamarr.server.services.streaming.events.JobAttemptCompletedEvent;
 import com.streamarr.server.services.streaming.events.RequestedVariantHardwareEncoderFailedEvent;
 import com.streamarr.server.services.streaming.segment.SegmentNames;
+import com.streamarr.server.services.streaming.streamsession.EndedStarts;
 import com.streamarr.server.services.streaming.streamsession.HlsStreamingService;
 import com.streamarr.server.services.streaming.streamsession.MediaSegmentPublicationListener;
 import com.streamarr.server.services.streaming.streamsession.ProducerLifecycleService;
 import com.streamarr.server.services.streaming.streamsession.RecoveryResult;
 import com.streamarr.server.services.streaming.streamsession.ShortCopyListener;
 import com.streamarr.server.support.BoundedTask;
+import com.streamarr.server.support.HangingCleanup;
 import io.micrometer.core.instrument.simple.SimpleMeterRegistry;
 import java.io.IOException;
 import java.io.UncheckedIOException;
@@ -499,6 +502,68 @@ class SegmentDeliveryCoordinatorTest {
       mayGoOn.countDown();
       ending.await(Duration.ofSeconds(5));
     }
+  }
+
+  // A request takes the lock of its start to choose its variant, to look at its job attempt, and to
+  // read how long it may wait.
+  @ParameterizedTest(name = "after {0} locks")
+  @ValueSource(ints = {0, 1, 2})
+  @DisplayName(
+      "Should end a request when its stream session ends between two of its locks and the stop of"
+          + " the job attempt hangs")
+  void shouldEndARequestWhenItsStreamSessionEndsBetweenTwoOfItsLocksAndTheStopHangs(
+      int earlierLocks) throws Exception {
+    var mutexes = new PausingMutexFactory();
+    rebuildRig(mutexes);
+    var session = startedSession();
+
+    try (var end = new HangingCleanup(transcodeExecutor::duringNextDestruction);
+        var request =
+            BoundedTask.start(() -> {
+              beforeThisThreadsLock(
+                  mutexes, earlierLocks, () -> end.begin(() -> destroy(session.getSessionId())));
+              return coordinator.deliver(
+                  session.getRegistration(), StreamSession.defaultVariant(), "segment1.m4s");
+            })) {
+      assertThat(request.await(Duration.ofSeconds(2)))
+          .isEqualTo(new SegmentDelivery.SessionEnded());
+      end.finish();
+    }
+  }
+
+  // The player already has the segment's bytes when the request takes its second lock.
+  @Test
+  @DisplayName(
+      "Should deliver the segment that completes a variant switch when its stream session has ended"
+          + " and the stop of the job attempt hangs")
+  void shouldDeliverTheSegmentThatCompletesASwitchWhenItsStreamSessionEndedAndTheStopHangs()
+      throws Exception {
+    var mutexes = new PausingMutexFactory();
+    rebuildRig(mutexes);
+    var session = startedLadderSession();
+    var registration = session.getRegistration();
+    segmentStore.addSegment(registration, "480p/segment0.m4s", new byte[] {0});
+    segmentStore.addSegment(registration, "1080p/segment1.m4s", new byte[] {1});
+    StoredSegments.bytes(coordinator.deliver(registration, "480p", "480p/segment0.m4s"));
+
+    try (var end = new HangingCleanup(transcodeExecutor::duringNextDestruction);
+        var request =
+            BoundedTask.start(() -> {
+              beforeThisThreadsLock(
+                  mutexes, 1, () -> end.begin(() -> destroy(session.getSessionId())));
+              return coordinator.deliver(registration, "1080p", "1080p/segment1.m4s");
+            })) {
+      assertThat(StoredSegments.bytes(request.await(Duration.ofSeconds(2)))).containsExactly(1);
+      end.finish();
+    }
+  }
+
+  private static void beforeThisThreadsLock(
+      PausingMutexFactory mutexes, int earlierLocks, Runnable action) {
+    mutexes.beforeThisThreadsNextLock(
+        earlierLocks == 0
+            ? action
+            : () -> beforeThisThreadsLock(mutexes, earlierLocks - 1, action));
   }
 
   private static void awaitTheRelease(CountDownLatch mayGoOn) {
@@ -3306,7 +3371,7 @@ class SegmentDeliveryCoordinatorTest {
       try (var removal =
           BoundedTask.start(() -> lifecycle.removeSession(refused.getRegistration()))) {
         assertThat(removal.await(Duration.ofSeconds(2))).containsSame(refused);
-        lifecycle.stopForDestroy(refused.getRegistration());
+        EndedStarts.stopJobAttemptsOf(refused, lifecycle);
         coordinator.forgetSession(reg(id));
       } finally {
         holding.releaseHeldStop();

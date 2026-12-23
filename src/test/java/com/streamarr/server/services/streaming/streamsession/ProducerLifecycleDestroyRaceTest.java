@@ -62,7 +62,7 @@ class ProducerLifecycleDestroyRaceTest {
 
       var destroy =
           executor.submit(
-              () -> raceGate.runDestroy(() -> lifecycle.stopForDestroy(session.getRegistration())));
+              () -> raceGate.runDestroy(() -> end(lifecycle, session.getRegistration())));
       raceGate.awaitDestroyReady();
 
       transcodeExecutor.releaseStart();
@@ -73,6 +73,12 @@ class ProducerLifecycleDestroyRaceTest {
     assertThat(transcodeExecutor.isRunning(session.getRegistration(), "1080p"))
         .as("a destroyed session must not retain an orphaned producer")
         .isFalse();
+  }
+
+  private static void end(
+      ProducerLifecycleService lifecycle, StreamSessionRegistration registration) {
+    lifecycle.removeSession(registration);
+    lifecycle.stopForDestroy(registration);
   }
 
   private static ProducerLifecycleService lifecycleWith(

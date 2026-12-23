@@ -23,6 +23,7 @@ import com.streamarr.server.fixtures.StoredSegments;
 import com.streamarr.server.fixtures.StreamingRigFixture;
 import com.streamarr.server.properties.StreamingProperties;
 import com.streamarr.server.services.streaming.segment.SegmentNames;
+import com.streamarr.server.services.streaming.streamsession.EndedStarts;
 import com.streamarr.server.services.streaming.streamsession.HlsStreamingService;
 import com.streamarr.server.services.streaming.streamsession.MediaSegmentPublicationListener;
 import com.streamarr.server.services.streaming.streamsession.ProducerLifecycleService;
@@ -483,7 +484,7 @@ class SegmentRequestAfterARestartTest {
 
   private void cleanUp(StreamSession ended) {
     coordinator.wakeHeldRequests(ended.getRegistration());
-    lifecycle.stopForDestroy(ended.getRegistration());
+    EndedStarts.stopJobAttemptsOf(ended, lifecycle);
     coordinator.forgetSession(ended.getRegistration());
   }
 

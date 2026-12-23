@@ -75,6 +75,7 @@ import com.streamarr.server.services.streaming.events.RequestedVariantChangedEve
 import com.streamarr.server.services.streaming.playlist.HlsPlaylistService;
 import com.streamarr.server.services.streaming.segment.SegmentNames;
 import com.streamarr.server.support.BoundedTask;
+import com.streamarr.server.support.HangingCleanup;
 import io.micrometer.core.instrument.Clock;
 import io.micrometer.core.instrument.simple.SimpleConfig;
 import io.micrometer.core.instrument.simple.SimpleMeterRegistry;
@@ -93,10 +94,12 @@ import java.util.concurrent.Executors;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicReference;
 import java.util.concurrent.locks.ReentrantLock;
+import java.util.function.BiConsumer;
 import java.util.function.Consumer;
 import java.util.stream.Collectors;
 import java.util.stream.LongStream;
 import java.util.stream.Stream;
+import lombok.RequiredArgsConstructor;
 import org.assertj.core.api.SoftAssertions;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
@@ -3188,10 +3191,65 @@ class ProducerLifecycleServiceTest {
     assertThat(transcodeExecutor.getStartedTargets()).containsExactly(ExecutionTargetId.LOCAL);
   }
 
+  // Each action finds under the lock that the start is gone, so the stop does not hold that lock.
+  @ParameterizedTest(name = "{0}")
+  @EnumSource(LateAction.class)
+  @DisplayName(
+      "Should start no job attempt and wait for nothing when an action reaches an ended start whose"
+          + " stop hangs")
+  void shouldStartNoJobAttemptWhenAnActionReachesAnEndedStartWhoseStopHangs(LateAction late)
+      throws Exception {
+    var ended = switchingLadderSession(lifecycle);
+    var startedBefore = transcodeExecutor.getStartedRequests().size();
+
+    try (var cleanup =
+        HangingCleanup.of(transcodeExecutor::duringNextDestruction, () -> end(ended))) {
+      BoundedTask.runWithin(Duration.ofSeconds(2), () -> late.action.accept(lifecycle, ended));
+      cleanup.finish();
+    }
+
+    assertThat(transcodeExecutor.getStartedRequests()).hasSize(startedBefore);
+    assertThat(transcodeExecutor.getRunningCount()).isZero();
+    assertThat(runtimeRegistry.findAll()).isEmpty();
+  }
+
+  @RequiredArgsConstructor
+  private enum LateAction {
+    START_OF_THE_FIRST_VARIANT((lifecycle, ended) ->
+        assertThatThrownBy(() -> lifecycle.startFirstListedVariant(ended))
+            .isInstanceOf(SessionNotFoundException.class)),
+    VIDEO_REQUEST((lifecycle, ended) ->
+        lifecycle.prepareRequestedVariant(ended.getRegistration(), "720p", "720p/segment0.m4s")),
+    AUDIO_REQUEST((lifecycle, ended) ->
+        lifecycle.prepareAudioRenditionRequest(ended.getRegistration(), 1, "segment0.m4s")),
+    RECOVERY((lifecycle, ended) ->
+        lifecycle.recoverResolved(
+            earliestArrivingSegmentRequestBuilder()
+                .registration(ended.getRegistration())
+                .variantLabel("1080p")
+                .segmentName("1080p/segment100.m4s")
+                .build())),
+    PROGRESS((lifecycle, ended) ->
+        lifecycle.restartStallClock(
+            ended.getRegistration(),
+            "1080p",
+            ended.getVariantHandle("1080p").orElseThrow().attemptId())),
+    COMPLETION((lifecycle, ended) ->
+        lifecycle.settleCompletedJobAttempt(completionEndingEarly(ended, "1080p", 40))),
+    SUSPENSION((lifecycle, ended) ->
+        lifecycle.suspendIfLastAccessedBefore(ended.getRegistration(), Instant.MAX)),
+    ROOM_FOR_ANOTHER_STREAM_SESSION((lifecycle, ended) ->
+        lifecycle.stopLeftVariantOfAnotherStreamSession(
+            UUID.randomUUID(), ended.getTranscodeDecision()));
+
+    private final BiConsumer<ProducerLifecycleService, StreamSession> action;
+  }
+
   @Test
-  @DisplayName("Should stop every producer under the session mutex when destroying")
-  void shouldStopEveryProducerUnderTheSessionMutexWhenDestroying() {
+  @DisplayName("Should stop every producer when the ended start has left the registry")
+  void shouldStopEveryProducerWhenTheEndedStartHasLeftTheRegistry() {
     var session = startedSession();
+    lifecycle.removeSession(session.getRegistration());
 
     lifecycle.stopForDestroy(session.getRegistration());
 
