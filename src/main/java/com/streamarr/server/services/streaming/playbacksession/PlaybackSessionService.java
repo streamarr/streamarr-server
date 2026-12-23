@@ -37,7 +37,6 @@ import java.time.Duration;
 import java.time.Instant;
 import java.util.Collection;
 import java.util.HashMap;
-import java.util.HashSet;
 import java.util.List;
 import java.util.Optional;
 import java.util.OptionalInt;
@@ -139,7 +138,7 @@ public class PlaybackSessionService implements AutoCloseable {
           yield Outcome.rejected(new StartPlaybackSessionRejection.SubtitleTrackNotExtracted());
         }
         case Outcome.Accepted(var session) -> {
-          settle(playback, session);
+          carryOut(playback, started(playback, session));
           yield Outcome.accepted(
               playback.snapshot().orElseThrow(PlaybackSessionClosedException::new));
         }
@@ -503,97 +502,35 @@ public class PlaybackSessionService implements AutoCloseable {
   // own stream session failure (ADR 0106).
   private Outcome<PlaybackSessionSnapshot, ReplacementFailure> startAfterTheEncode(
       PlaybackSession playback, TrackSwitchId id) {
-    var replacement = playback.formatAttemptOf(id);
+    var encode = playback.encodeReplacedBy(id);
     changed(playback);
-    startFormatAttempt(replacement);
+    replace(playback, encode);
     return playback.answerOf(id);
   }
 
   private Outcome<PlaybackSessionSnapshot, ReplacementFailure> startReplacement(
       PlaybackSession playback, TrackSwitchId id) {
-    var outcome =
-        abandoningTheReplacementIfItThrows(playback, id, () -> createReplacement(playback, id));
-    return switch (outcome) {
-      case Outcome.Accepted(var session) -> completeReplacement(playback, id, session);
-      case Outcome.Rejected(var failures) -> {
-        abandonReplacement(playback, id, failures.getFirst());
-        yield playback.answerOf(id);
-      }
-    };
+    carryOut(playback, startBeside(playback, playback.commandBeside(id)));
+    return playback.answerOf(id);
   }
 
-  // A transcode that cannot start fails the replacement alone, so the switch's outcome names it.
-  private Outcome<StreamSession, ReplacementFailure> createReplacement(
-      PlaybackSession playback, TrackSwitchId id) {
+  // A transcode that cannot start fails the switch alone, so the switch's answer names it. No call
+  // reads the answer of a switch whose start threw anything else.
+  private NextStep startBeside(PlaybackSession playback, CreateStreamSessionCommand command) {
     try {
-      return createStreamSession(playback.commandBeside(id))
-          .fold(
-              Outcome::accepted,
-              rejections ->
-                  Outcome.rejected(
-                      new ReplacementFailure.StreamSessionRefused(rejections.getFirst())));
+      return resultOf(playback, command);
     } catch (TranscodeException failure) {
       log.warn(
           "The stream session of a track switch failed to start for playback session {}",
           playback.id(),
           failure);
-      return Outcome.rejected(new ReplacementFailure.StreamSessionFailed());
-    }
-  }
-
-  // No call reads the answer of a switch whose start threw.
-  private <T> T abandoningTheReplacementIfItThrows(
-      PlaybackSession playback, TrackSwitchId id, Supplier<T> start) {
-    try {
-      return start.get();
+      return playback.apply(
+          notStarted(command.registration(), new PlaybackSessionEvent.NotStarted.FailedToStart()));
     } catch (RuntimeException failure) {
-      try {
-        abandonReplacement(playback, id, new ReplacementFailure.StreamSessionFailed());
-      } catch (RuntimeException cleanupFailure) {
-        suppress(failure, cleanupFailure);
-      }
-
+      var ended =
+          notStarted(command.registration(), new PlaybackSessionEvent.NotStarted.ServerFailed());
+      cleaningUpAfter(failure, () -> carryOut(playback, playback.apply(ended)));
       throw failure;
-    }
-  }
-
-  // The replaced stream session ends after the replacement became current, so the replacement
-  // can fail and return to the earlier choice before the switch answers.
-  private Outcome<PlaybackSessionSnapshot, ReplacementFailure> completeReplacement(
-      PlaybackSession playback, TrackSwitchId id, StreamSession session) {
-    switch (playback.replacementStarted(id, session)) {
-      case EndedReplacement.Completed(var replaced, var continuation) -> {
-        // Adoption is final even when retirement fails. A continuation announces its own change.
-        try {
-          streamingService.destroySession(replaced);
-        } finally {
-          continuation.ifPresentOrElse(this::scheduleAfterChange, () -> changed(playback));
-        }
-      }
-      case EndedReplacement.Abandoned(var registration, var recovery) ->
-          destroyThenStartTheRecovery(registration, recovery);
-    }
-
-    return playback.answerOf(id);
-  }
-
-  // The recovery that the replacement held back is reserved as the replacement is taken. Another
-  // switch that arrives while its stream session is destroyed then finds a format attempt that
-  // starts, and changes nothing.
-  private void abandonReplacement(
-      PlaybackSession playback, TrackSwitchId id, ReplacementFailure failure) {
-    var abandoned = playback.replacementFailed(id, failure);
-    destroyThenStartTheRecovery(abandoned.registration(), abandoned.recovery());
-  }
-
-  // The replacement's stream session can hold the transcode slot that the recovery needs, so it
-  // goes first. The recovery is reserved already, so it starts even when that cleanup throws.
-  private void destroyThenStartTheRecovery(
-      StreamSessionRegistration registration, Optional<FormatAttemptReservation> recovery) {
-    try {
-      streamingService.destroySession(registration);
-    } finally {
-      recovery.ifPresent(this::scheduleAfterChange);
     }
   }
 
@@ -848,149 +785,92 @@ public class PlaybackSessionService implements AutoCloseable {
         new StreamSessionFailure.RequestedVariantHardwareEncoderFailed(event.registration()));
   }
 
-  // The reservation changed the current format attempt, so listeners hear of it before the next
-  // format attempt starts.
-  private void scheduleAfterChange(FormatAttemptReservation work) {
-    changed(work.playback());
-    schedule(work);
-  }
-
-  private void schedule(FormatAttemptReservation work) {
-    try {
-      executor.execute(() -> startFormatAttempt(work));
-    } catch (RejectedExecutionException failure) {
-      failFormatAttempt(work, failure, true);
+  private void retire(PlaybackSession playback, NextStep.Retirement retirement) {
+    switch (retirement.place()) {
+      case IN_THE_CALL -> replace(playback, retirement);
+      case ON_THE_EXECUTOR -> replaceOnTheExecutor(playback, retirement);
     }
   }
 
-  private void startFormatAttempt(FormatAttemptReservation work) {
-    var playback = work.playback();
-    var switchStreamSession = switchStreamSessionOf(work);
+  private void replaceOnTheExecutor(PlaybackSession playback, NextStep.Retirement retirement) {
+    try {
+      executor.execute(() -> replace(playback, retirement));
+    } catch (RejectedExecutionException failure) {
+      var step = endingTheSuccessorAfter(failure, playback, retirement);
+      cleaningUpAfter(failure, () -> carryOut(playback, step));
+      cleaningUpAfter(failure, () -> streamingService.destroySession(retirement.retired()));
+      log.warn("Format attempt failed for playback session {}", playback.id(), failure);
+    }
+  }
+
+  private void replace(PlaybackSession playback, NextStep.Retirement retirement) {
     try {
       if (!allowsRecovery(playback)) {
         return;
       }
 
-      streamingService.destroySession(work.retired());
-      var next = work.next().flatMap(playback::commandFor);
-      if (next.isEmpty()) {
-        return;
-      }
-
-      switch (createStreamSession(next.get())) {
-        case Outcome.Accepted(var session) -> settle(playback, session);
-        case Outcome.Rejected(var rejections) -> {
-          refused(work, switchStreamSession, rejections.getFirst());
-          streamingService.destroySession(next.get().registration());
-        }
-      }
+      streamingService.destroySession(retirement.retired());
+      retirement
+          .successor()
+          .flatMap(playback::commandFor)
+          .ifPresent(command -> carryOut(playback, resultOf(playback, command)));
     } catch (RuntimeException failure) {
-      if (failure instanceof TranscodeException startFailure
-          && recoveredFromAFailedStart(work, switchStreamSession, startFailure)) {
-        return;
-      }
-
-      failFormatAttempt(work, failure, false);
+      var step = endingTheSuccessorAfter(failure, playback, retirement);
+      cleaningUpAfter(failure, () -> carryOut(playback, step));
+      logTheFailedStart(playback, step, failure);
     }
   }
 
-  // A switch's stream session returns to the earlier choices (ADR 0106), and a software encode of
-  // PQ, HLG or 10-bit SDR fails as when the streaming service refuses it (ADR 0100).
-  private boolean recoveredFromAFailedStart(
-      FormatAttemptReservation work,
-      Optional<StreamSessionRegistration> switchStreamSession,
-      TranscodeException failure) {
-    var playback = work.playback();
-    if (returnedToTheEarlierChoice(playback, switchStreamSession)) {
-      return true;
-    }
-
-    var afterTheFailedEncode = work.next().flatMap(playback::softwareContinuationFailedToStart);
-    if (afterTheFailedEncode.isEmpty()) {
-      return false;
-    }
-
-    log.warn("A software encode failed to start for playback session {}", playback.id(), failure);
-    scheduleAfterChange(afterTheFailedEncode.get());
-    return true;
-  }
-
-  // The stream session of a switch whose encode ended, or of a switch's software continuation, that
-  // fails to start returns the earlier choices (ADR 0106).
-  private static Optional<StreamSessionRegistration> switchStreamSessionOf(
-      FormatAttemptReservation work) {
-    if (work.trackSwitch().isPresent()) {
-      return work.next();
-    }
-
-    return work.next().filter(work.playback()::startsATrackSwitch);
-  }
-
-  // The refusal of a switch's stream session after its encode ended belongs to that switch.
-  private void refused(
-      FormatAttemptReservation work,
-      Optional<StreamSessionRegistration> switchStreamSession,
-      CreateStreamSessionRejection rejection) {
-    var playback = work.playback();
-    if (work.trackSwitch().isPresent()) {
-      playback.trackSwitchRefused(work.trackSwitch().get(), rejection).ifPresent(this::startReturn);
+  // The answer of a switch names its failed start. Only a software encode has another successor.
+  private static void logTheFailedStart(
+      PlaybackSession playback, NextStep step, RuntimeException failure) {
+    var next =
+        step instanceof NextStep.StopStreamSessions stops
+            ? stops.retirement()
+            : Optional.<NextStep.Retirement>empty();
+    if (next.isEmpty()) {
+      log.warn("Format attempt failed for playback session {}", playback.id(), failure);
       return;
     }
 
-    if (returnedToTheEarlierChoice(playback, switchStreamSession)) {
-      return;
-    }
-
-    var refusedRegistration = work.next().orElseThrow();
-    var afterTheFailedEncode = playback.softwareContinuationRefused(refusedRegistration, rejection);
-    if (afterTheFailedEncode.isPresent()) {
-      scheduleAfterChange(afterTheFailedEncode.get());
-      return;
-    }
-
-    if (playback.streamSessionRefused(refusedRegistration, rejection)) {
-      changed(playback);
+    if (next.get().place() == NextStep.Place.ON_THE_EXECUTOR) {
+      log.warn("A software encode failed to start for playback session {}", playback.id(), failure);
     }
   }
 
-  private boolean returnedToTheEarlierChoice(
-      PlaybackSession playback, Optional<StreamSessionRegistration> switchStreamSession) {
-    var returned = switchStreamSession.flatMap(playback::trackSwitchFailedToStart);
-    returned.ifPresent(this::startReturn);
-    return returned.isPresent();
+  private NextStep endingTheSuccessorAfter(
+      RuntimeException failure, PlaybackSession playback, NextStep.Retirement retirement) {
+    var cause =
+        failure instanceof TranscodeException
+            ? new PlaybackSessionEvent.NotStarted.FailedToStart()
+            : new PlaybackSessionEvent.NotStarted.ServerFailed();
+    return retirement
+        .successor()
+        .map(successor -> playback.apply(notStarted(successor, cause)))
+        .orElseGet(NextStep.DoNothing::new);
   }
 
-  // The earlier choice has its own pending id. Its creation can block the switch's answer.
-  private void startReturn(FormatAttemptReservation earlier) {
-    changed(earlier.playback());
-    startFormatAttempt(earlier);
+  // Creates the stream session, and tells the playback session how that went.
+  private NextStep resultOf(PlaybackSession playback, CreateStreamSessionCommand command) {
+    return switch (createStreamSession(command)) {
+      case Outcome.Accepted(var session) -> started(playback, session);
+      case Outcome.Rejected(var rejections) ->
+          playback.apply(
+              notStarted(
+                  command.registration(),
+                  new PlaybackSessionEvent.NotStarted.Refused(rejections.getFirst())));
+    };
   }
 
-  private void failFormatAttempt(
-      FormatAttemptReservation work, RuntimeException failure, boolean retireOld) {
-    var children = new HashSet<StreamSessionRegistration>();
-    work.next()
-        .ifPresent(next -> {
-          failedToStart(work.playback(), next);
-          children.add(next);
-        });
-    if (retireOld) {
-      children.add(work.retired());
-    }
-
-    try {
-      streamingService.destroySessions(children);
-    } catch (RuntimeException cleanupFailure) {
-      suppress(failure, cleanupFailure);
-    }
-
-    log.warn("Format attempt failed for playback session {}", work.playback().id(), failure);
+  private NextStep started(PlaybackSession playback, StreamSession session) {
+    var registration = session.getRegistration();
+    return playback.started(session, () -> streamingService.findSession(registration).isPresent());
   }
 
-  private void failedToStart(PlaybackSession playback, StreamSessionRegistration registration) {
-    if (playback.streamSessionFailedToStart(registration)) {
-      changed(playback);
-    }
+  private static PlaybackSessionEvent notStarted(
+      StreamSessionRegistration registration, PlaybackSessionEvent.NotStarted cause) {
+    return new PlaybackSessionEvent.StreamSessionNotStarted(
+        registration, cause, aNewStreamSession());
   }
 
   private boolean allowsRecovery(PlaybackSession playback) {
@@ -1018,8 +898,13 @@ public class PlaybackSessionService implements AutoCloseable {
   }
 
   private void discardAfterFailure(PlaybackSession playback, RuntimeException failure) {
+    cleaningUpAfter(failure, () -> discard(playback));
+  }
+
+  // The caller hears of the failure that made the cleanup necessary, whatever the cleanup throws.
+  private static void cleaningUpAfter(RuntimeException failure, Runnable cleanup) {
     try {
-      discard(playback);
+      cleanup.run();
     } catch (RuntimeException cleanupFailure) {
       suppress(failure, cleanupFailure);
     }
@@ -1085,17 +970,6 @@ public class PlaybackSessionService implements AutoCloseable {
     }
   }
 
-  private void settle(PlaybackSession playback, StreamSession session) {
-    var settled = playback.streamSessionStarted(session);
-    if (!settled.adopted()) {
-      settled.continuation().ifPresent(this::startReturn);
-      streamingService.destroySession(session.getRegistration());
-      return;
-    }
-
-    settled.continuation().ifPresentOrElse(this::scheduleAfterChange, () -> changed(playback));
-  }
-
   private void tellTheOwnerOf(StreamSessionRegistration registration, PlaybackSessionEvent event) {
     streamOwners
         .ownerOf(registration)
@@ -1115,25 +989,32 @@ public class PlaybackSessionService implements AutoCloseable {
 
   // Nothing succeeds a stream session when its change could not be announced.
   private void stop(PlaybackSession playback, NextStep.StopStreamSessions step) {
-    try {
-      if (step.announcement() == NextStep.Announcement.BEFORE_THE_STOPS) {
-        changed(playback);
+    Runnable stops = () -> streamingService.destroySessions(step.registrations());
+    Runnable announcement = () -> changed(playback);
+    Runnable retirement = () -> step.retirement().ifPresent(retiring -> retire(playback, retiring));
+    switch (step.announcement()) {
+      case NONE -> runBoth(stops, retirement);
+      case BEFORE_THE_STOPS -> {
+        runBoth(announcement, stops);
+        retirement.run();
       }
-    } finally {
-      streamingService.destroySessions(step.registrations());
+      case AFTER_THE_STOPS ->
+          runBoth(
+              stops,
+              () -> {
+                announcement.run();
+                retirement.run();
+              });
     }
-
-    step.retirement().ifPresent(retirement -> schedule(playback, retirement));
   }
 
-  private void schedule(PlaybackSession playback, NextStep.Retirement retirement) {
-    schedule(
-        FormatAttemptReservation.builder()
-            .playback(playback)
-            .retired(retirement.retired())
-            .next(retirement.successor())
-            .trackSwitch(Optional.empty())
-            .build());
+  // The second one runs also when the first one failed.
+  private static void runBoth(Runnable first, Runnable second) {
+    try {
+      first.run();
+    } finally {
+      second.run();
+    }
   }
 
   private static StreamSessionRegistration aNewStreamSession() {

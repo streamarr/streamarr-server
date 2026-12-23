@@ -1,6 +1,8 @@
 package com.streamarr.server.services.streaming.playbacksession;
 
+import com.streamarr.server.domain.streaming.StreamSessionFacts;
 import com.streamarr.server.domain.streaming.StreamSessionRegistration;
+import com.streamarr.server.services.streaming.CreateStreamSessionRejection;
 import java.util.UUID;
 import lombok.NonNull;
 
@@ -9,6 +11,34 @@ import lombok.NonNull;
  * next} registration.
  */
 sealed interface PlaybackSessionEvent {
+
+  /**
+   * The streaming service started {@code streamSession}. It is no longer {@code stillRegistered}
+   * once a sweep ended it, which only a switch beside what plays has to ask.
+   */
+  record StreamSessionStarted(
+      @NonNull StreamSessionFacts streamSession,
+      boolean stillRegistered,
+      @NonNull StreamSessionRegistration next)
+      implements PlaybackSessionEvent {}
+
+  record StreamSessionNotStarted(
+      @NonNull StreamSessionRegistration registration,
+      @NonNull NotStarted cause,
+      @NonNull StreamSessionRegistration next)
+      implements PlaybackSessionEvent {}
+
+  sealed interface NotStarted {
+
+    /** The streaming service refused it. */
+    record Refused(@NonNull CreateStreamSessionRejection rejection) implements NotStarted {}
+
+    /** Its transcode cannot start. */
+    record FailedToStart() implements NotStarted {}
+
+    /** The server itself failed, so no other format attempt follows. */
+    record ServerFailed() implements NotStarted {}
+  }
 
   /**
    * The client reported that its player could not play the format of {@code streamSessionId}. A

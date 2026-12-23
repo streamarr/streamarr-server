@@ -55,6 +55,15 @@ record OpenTrackSwitches(@NonNull List<OpenTrackSwitch> switches) {
             && !played.includes(trackSwitch.track()));
   }
 
+  /**
+   * The switch that waits for {@code registration} in place of its ended encode, also once a
+   * failure returned the earlier track. A software continuation of its stream session is not that.
+   */
+  Optional<OpenTrackSwitch> waitingFor(StreamSessionRegistration registration) {
+    return first(trackSwitch ->
+        trackSwitch.plans(registration) && !trackSwitch.planned().continuesInSoftware());
+  }
+
   /** The track of the switch whose return plays now (ADR 0106). */
   Optional<SwitchedTrack> trackSwitchFailure(CurrentFormatAttempt current) {
     return first(trackSwitch -> trackSwitch.namesItsReturnDuring(current))

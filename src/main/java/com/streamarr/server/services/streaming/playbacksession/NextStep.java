@@ -28,11 +28,21 @@ sealed interface NextStep {
    */
   record Retirement(
       @NonNull StreamSessionRegistration retired,
-      @NonNull Optional<StreamSessionRegistration> successor) {}
+      @NonNull Optional<StreamSessionRegistration> successor,
+      @NonNull Place place) {}
+
+  enum Place {
+    /** The call that waits for a switch's answer goes on with what the switch started. */
+    IN_THE_CALL,
+    /** No call waits for it. */
+    ON_THE_EXECUTOR
+  }
 
   enum Announcement {
     NONE,
     /** A stop can hang, so subscribers hear of the change first. */
-    BEFORE_THE_STOPS
+    BEFORE_THE_STOPS,
+    /** Another stream session plays on. */
+    AFTER_THE_STOPS
   }
 }
