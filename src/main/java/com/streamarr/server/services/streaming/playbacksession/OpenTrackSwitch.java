@@ -299,6 +299,36 @@ record OpenTrackSwitch(
     };
   }
 
+  /** Why it failed, or empty when {@code current} is its answer. See {@link OpenTrackSwitches}. */
+  Optional<TrackSwitchError> failureIn(
+      CurrentFormatAttempt current, Optional<TrackSwitchError> ended) {
+    return switch (stage) {
+      case Returned(var earlier) -> Optional.of(failureAfterReturningTo(earlier, current));
+      case Refused(var rejection, _) -> failureOfPlayback(ended).or(() -> Optional.of(rejection));
+      case Abandoned(var failure) -> failureOfPlayback(ended).or(() -> Optional.of(failure));
+      case Starting _, Started _ when trackMissing ->
+          ended.or(() -> Optional.of(new TrackSwitchError.TrackNotServed()));
+      case StartingBeside _, Starting _, Started _, GaveWayToTheRecovery _ -> ended;
+    };
+  }
+
+  // A switch whose replacement failed to start still fails. It carries playback's failure only
+  // when the earlier choice that its own return started failed too and ended playback.
+  private static TrackSwitchError failureAfterReturningTo(
+      StreamSessionRegistration earlier, CurrentFormatAttempt current) {
+    if (current instanceof CurrentFormatAttempt.Failed(var failed, var reason, _)
+        && failed.equals(earlier)) {
+      return new TrackSwitchError.PlaybackSessionFailed(reason);
+    }
+
+    return new TrackSwitchError.StreamSessionFailed();
+  }
+
+  // A close leaves the switch the reason that it had.
+  private static Optional<TrackSwitchError> failureOfPlayback(Optional<TrackSwitchError> ended) {
+    return ended.filter(TrackSwitchError.PlaybackSessionFailed.class::isInstance);
+  }
+
   SwitchedTrack switchedTrack() {
     return switch (track) {
       case ChosenTrack.Audio _ -> SwitchedTrack.AUDIO;

@@ -1149,41 +1149,7 @@ record PlaybackSessionState(
 
   /** Why switch {@code id} failed, or empty when what plays now is its answer. */
   Optional<TrackSwitchError> failureOf(@NonNull TrackSwitchId id) {
-    var refused = Optional.ofNullable(trackSwitches.refusedAtOnce().get(id));
-    if (refused.isPresent()) {
-      return refused;
-    }
-
-    return trackSwitches.find(id).map(this::failureOf).orElseGet(this::whatEndedPlayback);
-  }
-
-  private Optional<TrackSwitchError> failureOf(OpenTrackSwitch trackSwitch) {
-    return switch (trackSwitch.stage()) {
-      case OpenTrackSwitch.Returned(var returnRegistration) ->
-          Optional.of(failureAfterReturningTo(returnRegistration));
-      case OpenTrackSwitch.Refused(var rejection, var _) ->
-          failureThatEndedPlayback().or(() -> Optional.of(rejection));
-      case OpenTrackSwitch.Abandoned(var failure) ->
-          failureThatEndedPlayback().or(() -> Optional.of(failure));
-      case OpenTrackSwitch.Starting _, OpenTrackSwitch.Started _ when trackSwitch.trackMissing() ->
-          whatEndedPlayback().or(() -> Optional.of(new TrackSwitchError.TrackNotServed()));
-      case OpenTrackSwitch.StartingBeside _,
-          OpenTrackSwitch.Starting _,
-          OpenTrackSwitch.Started _,
-          OpenTrackSwitch.GaveWayToTheRecovery _ ->
-          whatEndedPlayback();
-    };
-  }
-
-  // A switch whose replacement failed to start still fails. It carries playback's failure only
-  // when the earlier choice that its own return started failed too and ended playback.
-  private TrackSwitchError failureAfterReturningTo(StreamSessionRegistration earlier) {
-    if (current instanceof CurrentFormatAttempt.Failed(var failedRegistration, var reason, var _)
-        && failedRegistration.equals(earlier)) {
-      return new TrackSwitchError.PlaybackSessionFailed(reason);
-    }
-
-    return new TrackSwitchError.StreamSessionFailed();
+    return trackSwitches.failureOf(id, current, whatEndedPlayback());
   }
 
   private Optional<TrackSwitchError> whatEndedPlayback() {
@@ -1191,11 +1157,7 @@ record PlaybackSessionState(
       return Optional.of(new TrackSwitchError.PlaybackSessionClosed());
     }
 
-    return failureThatEndedPlayback();
-  }
-
-  private Optional<TrackSwitchError> failureThatEndedPlayback() {
-    if (!isClosed() && current instanceof CurrentFormatAttempt.Failed(var _, var reason, var _)) {
+    if (current instanceof CurrentFormatAttempt.Failed(_, var reason, _)) {
       return Optional.of(new TrackSwitchError.PlaybackSessionFailed(reason));
     }
 
