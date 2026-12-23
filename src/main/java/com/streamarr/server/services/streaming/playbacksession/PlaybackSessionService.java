@@ -248,7 +248,7 @@ public class PlaybackSessionService implements AutoCloseable {
   // came first still ends the stream session, so only that close frees this ID.
   private void forgetQuietly(PlaybackSession playback) {
     if (playback.apply(new PlaybackSessionEvent.Closed()) instanceof NextStep.EndStreamSessions) {
-      sessions.remove(playback.id(), playback);
+      remove(playback);
     }
   }
 
@@ -621,6 +621,7 @@ public class PlaybackSessionService implements AutoCloseable {
       }
 
       try {
+        remove(playback);
         announceTheEndOf(playback);
       } catch (RuntimeException failure) {
         log.warn(
@@ -920,12 +921,17 @@ public class PlaybackSessionService implements AutoCloseable {
 
     attemptEach(
         List.<Runnable>of(
-            () -> announceTheEndOf(playback), () -> streamingService.destroySessions(streamsToEnd)),
+            () -> remove(playback),
+            () -> announceTheEndOf(playback),
+            () -> streamingService.destroySessions(streamsToEnd)),
         Runnable::run);
   }
 
-  private void announceTheEndOf(PlaybackSession playback) {
+  private void remove(PlaybackSession playback) {
     sessions.remove(playback.id(), playback);
+  }
+
+  private void announceTheEndOf(PlaybackSession playback) {
     changed(playback);
   }
 
