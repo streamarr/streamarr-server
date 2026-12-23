@@ -717,8 +717,8 @@ class PlaybackSessionStateTest {
     return state.after(aReportOf(failure, playing, LATER)).state().commandFor(LATER).orElseThrow();
   }
 
-  private static NextStep.LookUpWhereTheCopiedAudioEnds lookUpIn(Transition transition) {
-    if (transition.step() instanceof NextStep.LookUpWhereTheCopiedAudioEnds lookUp) {
+  private static NextStep.LookUpCopiedAudioEnd lookUpIn(Transition transition) {
+    if (transition.step() instanceof NextStep.LookUpCopiedAudioEnd lookUp) {
       return lookUp;
     }
 

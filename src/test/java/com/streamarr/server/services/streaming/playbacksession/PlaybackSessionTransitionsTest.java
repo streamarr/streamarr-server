@@ -1207,7 +1207,7 @@ class PlaybackSessionTransitionsTest {
       switch (announced(session.request(request))) {
         case NextStep.DoNothing(), NextStep.AnnounceChange() ->
             assertThatNothingStarted(request, "the request");
-        case NextStep.LookUpWhereTheCopiedAudioEnds(var asking, var query) ->
+        case NextStep.LookUpCopiedAudioEnd(var asking, var query) ->
             lookUp(asking.with(new CopiedAudioEnd(query, Optional.empty())));
         case NextStep.StartStreamSession(var beside) -> openBeside(request.id(), beside);
         case NextStep.StopStreamSessions(_, _, var encode) ->
@@ -1244,7 +1244,7 @@ class PlaybackSessionTransitionsTest {
       switch (announced(session.request(request))) {
         case NextStep.DoNothing(), NextStep.AnnounceChange() ->
             assertThatNothingStarted(request, "the second request");
-        case NextStep.LookUpWhereTheCopiedAudioEnds _ ->
+        case NextStep.LookUpCopiedAudioEnd _ ->
             throw new AssertionError(described("the source gives English no end"));
         case NextStep.StartStreamSession(var beside) -> {
           expected.secondSwitchStarts();
@@ -1463,7 +1463,7 @@ class PlaybackSessionTransitionsTest {
         case NextStep.DoNothing(), NextStep.AnnounceChange() -> {
           // No stream session starts or ends.
         }
-        case NextStep.LookUpWhereTheCopiedAudioEnds _, NextStep.StartStreamSession _ ->
+        case NextStep.LookUpCopiedAudioEnd _, NextStep.StartStreamSession _ ->
             throw new AssertionError(described("only a request leads to " + step));
         case NextStep.StopStreamSessions(var registrations, _, var retirement) -> {
           registrations.forEach(this::name);
@@ -1489,9 +1489,7 @@ class PlaybackSessionTransitionsTest {
         case NextStep.AnnounceChange() -> true;
         case NextStep.StopStreamSessions(_, var announcement, _) ->
             announcement != Announcement.NONE;
-        case NextStep.DoNothing(),
-            NextStep.LookUpWhereTheCopiedAudioEnds _,
-            NextStep.StartStreamSession _ ->
+        case NextStep.DoNothing(), NextStep.LookUpCopiedAudioEnd _, NextStep.StartStreamSession _ ->
             false;
       };
     }

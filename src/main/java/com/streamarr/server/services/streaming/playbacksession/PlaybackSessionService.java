@@ -981,7 +981,7 @@ public class PlaybackSessionService implements AutoCloseable {
         // Nothing changed that a subscriber or a stream session must hear of.
       }
       case NextStep.AnnounceChange() -> changed(playback);
-      case NextStep.LookUpWhereTheCopiedAudioEnds(var request, var query) ->
+      case NextStep.LookUpCopiedAudioEnd(var request, var query) ->
           carryOut(playback, playback.request(request.with(query.askedOf(streamingService))));
       case NextStep.StartStreamSession(var registration) -> startBeside(playback, registration);
       case NextStep.StopStreamSessions stop -> stop(playback, stop, stops);

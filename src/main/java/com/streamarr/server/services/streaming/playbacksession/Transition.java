@@ -29,7 +29,7 @@ record Transition(
 
   static Transition lookingUp(
       PlaybackSessionState state, TrackSwitchRequest.Audio request, CopiedAudioEndQuery query) {
-    return to(state, new NextStep.LookUpWhereTheCopiedAudioEnds(request, query));
+    return to(state, new NextStep.LookUpCopiedAudioEnd(request, query));
   }
 
   static Transition startingBeside(
