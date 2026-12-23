@@ -23,9 +23,9 @@ sealed interface StreamSessionRole
   }
 
   /**
-   * No failure of it changes anything. Its start can still bring the source's qualities. When it
-   * cannot start, that still answers the switch that waits. One that was replaced before it started
-   * or after its normal end (ADR 0107) is unknown too, and so is a given-up switch's.
+   * No failure of it changes anything. Its start can still bring the source's qualities. Its
+   * refusal, or its failed start beside what plays, still answers its switch. One replaced before
+   * its start or after its normal end (ADR 0107) is unknown, and so is a given-up switch's.
    */
   record Unknown() implements StreamSessionRole {}
 }
