@@ -160,6 +160,7 @@ import com.streamarr.server.services.streaming.CreateStreamSessionRejection;
 import com.streamarr.server.services.streaming.PlaybackLanguagePreferences;
 import com.streamarr.server.services.streaming.PlaybackRequest;
 import com.streamarr.server.services.streaming.RuntimeStreamSessionRegistry;
+import com.streamarr.server.services.streaming.StreamSessionAccess;
 import com.streamarr.server.services.streaming.VariantRequirements;
 import com.streamarr.server.services.streaming.WorkerVerifiedCodecFamilies;
 import com.streamarr.server.services.streaming.decision.QualityLadderService;
@@ -5876,7 +5877,7 @@ class HlsStreamingServiceTest {
   }
 
   private Optional<StreamSession> accessSession(StreamSession session) {
-    return service.accessSession(playbackRequest(session));
+    return service.accessSession(playbackRequest(session)).granted();
   }
 
   private static PlaybackRequest requestFor(StreamSession session, StreamDelivery delivery) {
@@ -5885,16 +5886,6 @@ class HlsStreamingServiceTest {
         .identity(identityFor(session.getAuthority()))
         .delivery(delivery)
         .build();
-  }
-
-  private Optional<StreamSession> accessMissingSession(UUID streamSessionId) {
-    var authority = defaultPlaybackAuthorityBuilder().build();
-    return service.accessSession(
-        PlaybackRequest.builder()
-            .streamSessionId(streamSessionId)
-            .identity(identityFor(authority))
-            .delivery(StreamDelivery.HLS)
-            .build());
   }
 
   @Test
@@ -6582,44 +6573,19 @@ class HlsStreamingServiceTest {
   }
 
   @Test
-  @DisplayName(
-      "Should answer nothing and count no request when the stream session starts again after its"
-          + " look-up")
-  void shouldAnswerNothingAndCountNoRequestWhenTheStreamSessionStartsAgainAfterItsLookUp() {
-    var ended = createSession(seedMediaFile().getId(), UUID.randomUUID(), defaultOptions());
-    var restarted =
-        defaultSessionBuilder()
-            .registration(StreamSessionRegistration.forStartOf(ended.getSessionId()))
-            .authority(ended.getAuthority())
-            .build();
-    restarted.setLastAccessedAt(Instant.EPOCH);
-    runtimeRegistry.afterNextLookUp(() -> {
-      service.destroySession(ended.getSessionId());
-      service.startAgain(restarted);
-    });
+  @DisplayName("Should answer that the stream session ended when none has the identifier")
+  void shouldAnswerThatTheStreamSessionEndedWhenNoneHasTheIdentifier() {
     authorityGate.failWith(new IllegalStateException("Authority must not be checked"));
 
-    assertThat(accessSession(ended)).isEmpty();
+    var access = service.accessSession(playbackRequest(defaultSessionBuilder().build()));
 
-    assertThat(runtimeRegistry.findById(ended.getSessionId())).containsSame(restarted);
-    assertThat(restarted.getLastAccessedAt()).isEqualTo(Instant.EPOCH);
+    assertThat(access).isEqualTo(new StreamSessionAccess.Ended());
   }
 
   @Test
-  @DisplayName("Should return empty when session does not exist")
-  void shouldReturnEmptyWhenSessionDoesNotExist() {
-    authorityGate.failWith(new IllegalStateException("Authority must not be checked"));
-
-    var result = accessMissingSession(UUID.randomUUID());
-
-    assertThat(result).isEmpty();
-  }
-
-  @Test
-  @DisplayName("Should return empty when playback authority does not own runtime session")
-  void shouldReturnEmptyWhenPlaybackAuthorityDoesNotOwnRuntimeSession() {
-    var file = seedMediaFile();
-    var session = createSession(file.getId(), UUID.randomUUID(), defaultOptions());
+  @DisplayName("Should refuse a request without counting it when another Profile sends it")
+  void shouldRefuseARequestWithoutCountingItWhenAnotherProfileSendsIt() {
+    var session = createSession(seedMediaFile().getId(), UUID.randomUUID(), defaultOptions());
     var lastAccessedAt = session.getLastAccessedAt();
     var otherAuthority = defaultPlaybackAuthorityBuilder().build();
     var request =
@@ -6629,22 +6595,21 @@ class HlsStreamingServiceTest {
             .delivery(StreamDelivery.HLS)
             .build();
 
-    var result = service.accessSession(request);
+    var access = service.accessSession(request);
 
-    assertThat(result).isEmpty();
+    assertThat(access).isEqualTo(new StreamSessionAccess.Refused());
     assertThat(session.getLastAccessedAt()).isEqualTo(lastAccessedAt);
   }
 
   @Test
-  @DisplayName("Should return empty when live playback authority is denied")
-  void shouldReturnEmptyWhenLivePlaybackAuthorityIsDenied() {
-    var file = seedMediaFile();
-    var session = createSession(file.getId(), UUID.randomUUID(), defaultOptions());
+  @DisplayName("Should refuse a request when live playback authority is denied")
+  void shouldRefuseARequestWhenLivePlaybackAuthorityIsDenied() {
+    var session = createSession(seedMediaFile().getId(), UUID.randomUUID(), defaultOptions());
     authorityGate.deny();
 
-    var result = accessSession(session);
+    var access = service.accessSession(playbackRequest(session));
 
-    assertThat(result).isEmpty();
+    assertThat(access).isEqualTo(new StreamSessionAccess.Refused());
   }
 
   @Test
@@ -6721,9 +6686,9 @@ class HlsStreamingServiceTest {
     session.setLastAccessedAt(lastAccessedAt);
     runtimeRegistry.save(session);
 
-    var result = service.accessSession(requestFor(session, StreamDelivery.HLS));
+    var access = service.accessSession(requestFor(session, StreamDelivery.HLS));
 
-    assertThat(result).isEmpty();
+    assertThat(access).isEqualTo(new StreamSessionAccess.Refused());
     assertThat(session.getLastAccessedAt()).isEqualTo(lastAccessedAt);
   }
 
@@ -6733,9 +6698,26 @@ class HlsStreamingServiceTest {
     var file = seedMediaFile();
     var session = createSession(file.getId(), UUID.randomUUID(), defaultOptions());
 
-    var result = service.accessSession(requestFor(session, StreamDelivery.DIRECT_PLAY));
+    var access = service.accessSession(requestFor(session, StreamDelivery.DIRECT_PLAY));
 
-    assertThat(result).isEmpty();
+    assertThat(access).isEqualTo(new StreamSessionAccess.Refused());
+  }
+
+  @ParameterizedTest
+  @EnumSource(StreamDelivery.class)
+  @DisplayName("Should grant a request for either delivery when the stream session has one of them")
+  void shouldGrantARequestForEitherDeliveryWhenTheStreamSessionHasOneOfThem(
+      StreamDelivery delivery) {
+    var session = defaultSessionBuilder().delivery(delivery).build();
+    runtimeRegistry.save(session);
+    var request =
+        PlaybackRequest.builder()
+            .streamSessionId(session.getSessionId())
+            .identity(identityFor(session.getAuthority()))
+            .deliveries(Set.of(StreamDelivery.values()))
+            .build();
+
+    assertThat(service.accessSession(request)).isEqualTo(new StreamSessionAccess.Granted(session));
   }
 
   @Test
@@ -6746,9 +6728,9 @@ class HlsStreamingServiceTest {
     session.setLastAccessedAt(lastAccessedAt);
     runtimeRegistry.save(session);
 
-    var result = service.accessSession(requestFor(session, StreamDelivery.DIRECT_PLAY));
+    var access = service.accessSession(requestFor(session, StreamDelivery.DIRECT_PLAY));
 
-    assertThat(result).contains(session);
+    assertThat(access).isEqualTo(new StreamSessionAccess.Granted(session));
     assertThat(session.getLastAccessedAt()).isAfter(lastAccessedAt);
   }
 
@@ -8582,7 +8564,7 @@ class HlsStreamingServiceTest {
     var command = createStreamSessionCommand(seedMediaFile().getId(), UUID.randomUUID(), options);
 
     var created = accepted(service.createSession(command));
-    var stored = service.accessSession(playbackRequest(created)).orElseThrow();
+    var stored = accessSession(created).orElseThrow();
 
     assertThat(stored.getRegistration()).isEqualTo(created.getRegistration());
     assertThat(stored.getHandle()).isPresent();

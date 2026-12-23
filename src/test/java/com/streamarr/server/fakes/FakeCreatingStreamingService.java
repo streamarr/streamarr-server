@@ -13,6 +13,7 @@ import com.streamarr.server.services.mutation.Outcome;
 import com.streamarr.server.services.streaming.CreateStreamSessionCommand;
 import com.streamarr.server.services.streaming.CreateStreamSessionRejection;
 import com.streamarr.server.services.streaming.PlaybackRequest;
+import com.streamarr.server.services.streaming.StreamSessionAccess;
 import com.streamarr.server.services.streaming.StreamingService;
 import java.time.Instant;
 import java.util.Collection;
@@ -159,7 +160,7 @@ public final class FakeCreatingStreamingService implements StreamingService {
   }
 
   @Override
-  public Optional<StreamSession> accessSession(PlaybackRequest request) {
+  public StreamSessionAccess accessSession(PlaybackRequest request) {
     return streams.accessSession(request);
   }
 

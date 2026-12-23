@@ -6,6 +6,7 @@ import com.streamarr.server.services.mutation.Outcome;
 import com.streamarr.server.services.streaming.CreateStreamSessionCommand;
 import com.streamarr.server.services.streaming.CreateStreamSessionRejection;
 import com.streamarr.server.services.streaming.PlaybackRequest;
+import com.streamarr.server.services.streaming.StreamSessionAccess;
 import com.streamarr.server.services.streaming.StreamingService;
 import java.time.Instant;
 import java.util.Collection;
@@ -16,7 +17,6 @@ import java.util.Set;
 import java.util.UUID;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.CopyOnWriteArrayList;
-import java.util.concurrent.atomic.AtomicInteger;
 import java.util.function.Consumer;
 import java.util.function.Supplier;
 import lombok.NonNull;
@@ -31,7 +31,6 @@ public final class FakeStreamingService implements StreamingService {
   private RuntimeException startAgainFailure;
   private Runnable whileStartingAgain = () -> {};
   private Runnable beforeNextAccess = () -> {};
-  private final AtomicInteger accesses = new AtomicInteger();
 
   public FakeStreamingService() {
     this(new FakeRuntimeStreamSessionRegistry());
@@ -74,10 +73,6 @@ public final class FakeStreamingService implements StreamingService {
     beforeNextAccess = callback;
   }
 
-  public int accessCount() {
-    return accesses.get();
-  }
-
   public List<UUID> getDestroyedIds() {
     return List.copyOf(destroyedIds);
   }
@@ -89,8 +84,7 @@ public final class FakeStreamingService implements StreamingService {
   }
 
   @Override
-  public Optional<StreamSession> accessSession(PlaybackRequest request) {
-    accesses.incrementAndGet();
+  public StreamSessionAccess accessSession(PlaybackRequest request) {
     var callback = beforeNextAccess;
     beforeNextAccess = () -> {};
     callback.run();
@@ -99,9 +93,10 @@ public final class FakeStreamingService implements StreamingService {
       throw failure;
     }
 
-    return registry
-        .findById(request.streamSessionId())
-        .filter(session -> session.getDelivery() == request.delivery());
+    return registry.access(
+        request.streamSessionId(),
+        session -> request.deliveries().contains(session.getDelivery()),
+        Instant.now());
   }
 
   @Override

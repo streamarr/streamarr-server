@@ -240,7 +240,7 @@ class SessionReaperTest {
 
     reaper.reapSessions();
 
-    assertThat(streamingService.accessSession(playbackRequest(session))).isPresent();
+    assertThat(streamingService.accessSession(playbackRequest(session)).granted()).isPresent();
   }
 
   @Test
@@ -251,7 +251,7 @@ class SessionReaperTest {
 
     reaper.reapSessions();
 
-    assertThat(streamingService.accessSession(playbackRequest(session))).isEmpty();
+    assertThat(streamingService.accessSession(playbackRequest(session)).granted()).isEmpty();
   }
 
   @Test
@@ -312,7 +312,7 @@ class SessionReaperTest {
 
     reaper.reapSessions();
 
-    assertThat(streamingService.accessSession(playbackRequest(session))).isEmpty();
+    assertThat(streamingService.accessSession(playbackRequest(session)).granted()).isEmpty();
   }
 
   @Test
@@ -341,12 +341,12 @@ class SessionReaperTest {
 
     reaper.reapSessions();
 
-    assertThat(streamingService.accessSession(playbackRequest(session))).isPresent();
+    assertThat(streamingService.accessSession(playbackRequest(session)).granted()).isPresent();
 
     clock.advance(Duration.ofMinutes(61));
     reaper.reapSessions();
 
-    assertThat(streamingService.accessSession(playbackRequest(session))).isEmpty();
+    assertThat(streamingService.accessSession(playbackRequest(session)).granted()).isEmpty();
   }
 
   @Test
@@ -362,7 +362,7 @@ class SessionReaperTest {
     reaper.reapSessions();
 
     assertThat(idle.getHandle().orElseThrow().status()).isEqualTo(TranscodeStatus.SUSPENDED);
-    assertThat(streamingService.accessSession(playbackRequest(old))).isPresent();
+    assertThat(streamingService.accessSession(playbackRequest(old)).granted()).isPresent();
     assertThat(
             meters
                 .counter("streamarr.streaming.contained_failures", "operation", "retention_read")
@@ -380,7 +380,7 @@ class SessionReaperTest {
     reaper.reapSessions();
 
     assertThat(session.getHandle().orElseThrow().status()).isEqualTo(TranscodeStatus.SUSPENDED);
-    assertThat(streamingService.accessSession(playbackRequest(session))).isPresent();
+    assertThat(streamingService.accessSession(playbackRequest(session)).granted()).isPresent();
   }
 
   @Test
@@ -393,7 +393,7 @@ class SessionReaperTest {
     reaper.reapSessions();
 
     assertThat(session.getHandle().orElseThrow().status()).isEqualTo(TranscodeStatus.FAILED);
-    assertThat(streamingService.accessSession(playbackRequest(session))).isPresent();
+    assertThat(streamingService.accessSession(playbackRequest(session)).granted()).isPresent();
   }
 
   @Test
@@ -415,7 +415,7 @@ class SessionReaperTest {
 
     reaper.reapSessions();
 
-    assertThat(streamingService.accessSession(playbackRequest(session))).isPresent();
+    assertThat(streamingService.accessSession(playbackRequest(session)).granted()).isPresent();
   }
 
   @Test
@@ -489,7 +489,7 @@ class SessionReaperTest {
 
     assertThatNoException().isThrownBy(reaper::reapSessions);
 
-    assertThat(streamingService.accessSession(playbackRequest(expired))).isEmpty();
+    assertThat(streamingService.accessSession(playbackRequest(expired)).granted()).isEmpty();
   }
 
   @Test

@@ -629,7 +629,7 @@ class HlsStreamingSmokeTest {
 
     streamingService.destroySession(sessionId);
 
-    assertThat(streamingService.accessSession(playbackRequest(session))).isEmpty();
+    assertThat(streamingService.accessSession(playbackRequest(session)).granted()).isEmpty();
   }
 
   @Test

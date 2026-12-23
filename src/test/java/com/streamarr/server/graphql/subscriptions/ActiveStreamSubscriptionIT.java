@@ -34,6 +34,7 @@ import com.streamarr.server.services.streaming.CreateStreamSessionRejection;
 import com.streamarr.server.services.streaming.PlaybackRequest;
 import com.streamarr.server.services.streaming.RuntimeStreamSessionRegistry;
 import com.streamarr.server.services.streaming.SegmentStore;
+import com.streamarr.server.services.streaming.StreamSessionAccess;
 import com.streamarr.server.services.streaming.StreamingService;
 import com.streamarr.server.services.streaming.events.MediaSegmentStoredEvent;
 import com.streamarr.server.services.streaming.segment.SegmentNames;
@@ -50,7 +51,6 @@ import java.util.ArrayList;
 import java.util.Collection;
 import java.util.List;
 import java.util.Locale;
-import java.util.Optional;
 import java.util.Set;
 import java.util.UUID;
 import java.util.function.Consumer;
@@ -194,8 +194,8 @@ class ActiveStreamSubscriptionIT extends AbstractIntegrationTest {
     }
 
     @Override
-    public Optional<StreamSession> accessSession(PlaybackRequest request) {
-      return registry.findById(request.streamSessionId());
+    public StreamSessionAccess accessSession(PlaybackRequest request) {
+      return registry.access(request.streamSessionId(), _ -> true, Instant.now());
     }
 
     @Override

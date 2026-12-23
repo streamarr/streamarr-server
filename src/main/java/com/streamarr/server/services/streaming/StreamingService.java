@@ -33,11 +33,11 @@ public interface StreamingService {
   boolean startAgain(StreamSession session);
 
   /**
-   * Empty when the stream session is missing, ends before the request counts as an access of it, or
-   * live playback authority denies it. Throws {@link AuthorizationUnavailableException} when no
-   * authority decision could be made.
+   * Refused when the stream session has another delivery or Profile, or when live playback
+   * authority denies it. Throws {@link AuthorizationUnavailableException} when no authority
+   * decision could be made.
    */
-  Optional<StreamSession> accessSession(PlaybackRequest request);
+  StreamSessionAccess accessSession(PlaybackRequest request);
 
   /** The stream session stored under this ID, even while its createSession runs. */
   default Optional<StreamSession> findSession(UUID sessionId) {

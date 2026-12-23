@@ -5,11 +5,10 @@ import static org.assertj.core.api.Assertions.assertThat;
 import com.streamarr.server.domain.streaming.PlaybackState;
 import com.streamarr.server.domain.streaming.StreamSession;
 import com.streamarr.server.fixtures.StreamSessionFixture;
+import com.streamarr.server.services.streaming.StreamSessionAccess;
 import java.time.Duration;
 import java.time.Instant;
-import java.util.Optional;
 import java.util.UUID;
-import java.util.concurrent.atomic.AtomicReference;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Nested;
@@ -77,15 +76,36 @@ class InMemoryStreamSessionRegistryTest {
   }
 
   @Test
-  @DisplayName("Should keep the later access when an earlier one is recorded after it")
-  void shouldKeepTheLaterAccessWhenAnEarlierOneIsRecordedAfterIt() {
+  @DisplayName("Should count an access when the stream session admits the request")
+  void shouldCountAnAccessWhenTheStreamSessionAdmitsTheRequest() {
     var session = StreamSessionFixture.buildActiveSession();
-    session.setLastAccessedAt(CUTOFF);
+    session.setLastAccessedAt(CUTOFF.minusSeconds(60));
     registry.save(session);
 
-    registry.touch(session.getRegistration(), CUTOFF.minusMillis(1));
+    var access = registry.access(session.getSessionId(), session::equals, CUTOFF);
 
+    assertThat(access).isEqualTo(new StreamSessionAccess.Granted(session));
     assertThat(session.getLastAccessedAt()).isEqualTo(CUTOFF);
+  }
+
+  @Test
+  @DisplayName("Should count no access when the stream session does not admit the request")
+  void shouldCountNoAccessWhenTheStreamSessionDoesNotAdmitTheRequest() {
+    var session = StreamSessionFixture.buildActiveSession();
+    session.setLastAccessedAt(CUTOFF.minusSeconds(60));
+    registry.save(session);
+
+    var access = registry.access(session.getSessionId(), _ -> false, CUTOFF);
+
+    assertThat(access).isEqualTo(new StreamSessionAccess.Refused());
+    assertThat(session.getLastAccessedAt()).isEqualTo(CUTOFF.minusSeconds(60));
+  }
+
+  @Test
+  @DisplayName("Should answer that the stream session ended when an access finds none")
+  void shouldAnswerThatTheStreamSessionEndedWhenAnAccessFindsNone() {
+    assertThat(registry.access(UUID.randomUUID(), _ -> true, CUTOFF))
+        .isEqualTo(new StreamSessionAccess.Ended());
   }
 
   @Test
@@ -161,21 +181,6 @@ class InMemoryStreamSessionRegistryTest {
     assertThat(registry.findById(registered.getSessionId())).containsSame(registered);
   }
 
-  @Test
-  @DisplayName("Should register one start when another start arrives after a look-up")
-  void shouldRegisterOneStartWhenAnotherStartArrivesAfterALookUp() {
-    var first = StreamSessionFixture.buildActiveSession();
-    var second = anotherStartOf(first);
-    var contended = new RegistryWithAStartAfterTheNextLookUp(second);
-
-    var firstRegistered = contended.register(first);
-    var secondRegistered = contended.registerTheOtherStart();
-
-    assertThat(firstRegistered).isNotEqualTo(secondRegistered);
-    assertThat(contended.findById(first.getSessionId()))
-        .containsSame(firstRegistered ? first : second);
-  }
-
   private static StreamSession anotherStartOf(StreamSession session) {
     var restarted =
         StreamSessionFixture.defaultSessionBuilder().sessionId(session.getSessionId()).build();
@@ -209,10 +214,12 @@ class InMemoryStreamSessionRegistryTest {
     @Test
     @DisplayName("Should count an access only when it names the current registration")
     void shouldCountAnAccessOnlyWhenItNamesTheCurrentRegistration() {
-      assertThat(registry.touch(ended.getRegistration(), CUTOFF.plusSeconds(1))).isFalse();
+      registry.touch(ended.getRegistration(), CUTOFF.plusSeconds(1));
+
       assertThat(restarted.getLastAccessedAt()).isEqualTo(CUTOFF.minusSeconds(1));
 
-      assertThat(registry.touch(restarted.getRegistration(), CUTOFF.plusSeconds(2))).isTrue();
+      registry.touch(restarted.getRegistration(), CUTOFF.plusSeconds(2));
+
       assertThat(restarted.getLastAccessedAt()).isEqualTo(CUTOFF.plusSeconds(2));
     }
 
@@ -221,34 +228,9 @@ class InMemoryStreamSessionRegistryTest {
     void shouldKeepTheLaterAccessWhenAnEarlierOneOfItsRegistrationComesAfter() {
       registry.touch(restarted.getRegistration(), CUTOFF.plusSeconds(2));
 
-      assertThat(registry.touch(restarted.getRegistration(), CUTOFF.plusSeconds(1))).isTrue();
+      registry.touch(restarted.getRegistration(), CUTOFF.plusSeconds(1));
 
       assertThat(restarted.getLastAccessedAt()).isEqualTo(CUTOFF.plusSeconds(2));
-    }
-  }
-
-  // The other start registers between a look-up and what its caller does with the answer.
-  private static final class RegistryWithAStartAfterTheNextLookUp
-      extends InMemoryStreamSessionRegistry {
-
-    private final AtomicReference<StreamSession> otherStart;
-    private boolean otherStartRegistered;
-
-    private RegistryWithAStartAfterTheNextLookUp(StreamSession otherStart) {
-      this.otherStart = new AtomicReference<>(otherStart);
-    }
-
-    @Override
-    public Optional<StreamSession> findById(UUID sessionId) {
-      var found = super.findById(sessionId);
-      registerTheOtherStart();
-      return found;
-    }
-
-    private boolean registerTheOtherStart() {
-      Optional.ofNullable(otherStart.getAndSet(null))
-          .ifPresent(start -> otherStartRegistered = register(start));
-      return otherStartRegistered;
     }
   }
 }

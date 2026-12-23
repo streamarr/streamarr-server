@@ -4,14 +4,15 @@ import com.streamarr.server.domain.streaming.PlaybackState;
 import com.streamarr.server.domain.streaming.StreamSession;
 import com.streamarr.server.domain.streaming.StreamSessionRegistration;
 import com.streamarr.server.services.streaming.RuntimeStreamSessionRegistry;
+import com.streamarr.server.services.streaming.StreamSessionAccess;
 import java.time.Instant;
 import java.util.Collection;
 import java.util.Collections;
 import java.util.Optional;
 import java.util.UUID;
 import java.util.concurrent.ConcurrentHashMap;
-import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicReference;
+import java.util.function.Predicate;
 import lombok.NonNull;
 
 public class InMemoryStreamSessionRegistry implements RuntimeStreamSessionRegistry {
@@ -29,20 +30,37 @@ public class InMemoryStreamSessionRegistry implements RuntimeStreamSessionRegist
   }
 
   @Override
-  public boolean touch(
-      @NonNull StreamSessionRegistration registration, @NonNull Instant accessedAt) {
-    var touched = new AtomicBoolean();
+  public StreamSessionAccess access(
+      @NonNull UUID sessionId,
+      @NonNull Predicate<StreamSession> admitsRequest,
+      @NonNull Instant accessedAt) {
+    var access = new AtomicReference<StreamSessionAccess>(new StreamSessionAccess.Ended());
+    sessions.computeIfPresent(
+        sessionId,
+        (_, session) -> {
+          if (!admitsRequest.test(session)) {
+            access.set(new StreamSessionAccess.Refused());
+            return session;
+          }
+
+          moveLastAccessForward(session, accessedAt);
+          access.set(new StreamSessionAccess.Granted(session));
+          return session;
+        });
+    return access.get();
+  }
+
+  @Override
+  public void touch(@NonNull StreamSessionRegistration registration, @NonNull Instant accessedAt) {
     sessions.computeIfPresent(
         registration.streamSessionId(),
         (_, session) -> {
           if (session.getRegistration().equals(registration)) {
             moveLastAccessForward(session, accessedAt);
-            touched.set(true);
           }
 
           return session;
         });
-    return touched.get();
   }
 
   private static void moveLastAccessForward(StreamSession session, Instant accessedAt) {

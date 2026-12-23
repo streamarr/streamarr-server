@@ -88,7 +88,6 @@ import java.util.Set;
 import java.util.UUID;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.CopyOnWriteArrayList;
-import java.util.concurrent.atomic.AtomicInteger;
 import java.util.concurrent.atomic.AtomicReference;
 import java.util.regex.Pattern;
 import java.util.stream.Collectors;
@@ -162,7 +161,6 @@ class StreamControllerTest {
   private volatile boolean restartsLater;
   // Starts nothing, as for signed decisions that do not verify, unless a test sets it.
   private Runnable restart = () -> {};
-  private final AtomicInteger restarts = new AtomicInteger();
   private final MissingStreamSessions missingStreamSessions =
       (streamSessionId, _, _) -> {
         if (restartsLater) {
@@ -170,11 +168,10 @@ class StreamControllerTest {
         }
 
         if (streamingService.findSession(streamSessionId).isEmpty()) {
-          restarts.incrementAndGet();
           restart.run();
         }
 
-        return streamingService.findSession(streamSessionId).map(StreamSession::getRegistration);
+        return streamingService.findSession(streamSessionId).isPresent();
       };
   private StreamingRig rig;
 
@@ -212,16 +209,14 @@ class StreamControllerTest {
             directPlaySources(),
             directPlayMetrics,
             subtitleSegments(),
-            new SubtitleLayerFiles(streamingService, layerFileStore),
+            new SubtitleLayerFiles(layerFileStore),
             missingStreamSessions);
     mockMvc = MockMvcBuilders.standaloneSetup(controller).build();
   }
 
   private DirectPlaySourceService directPlaySources() {
     return new DirectPlaySourceService(
-        streamingService,
-        new RemoteTranscodeProperties(UUID.randomUUID(), mediaRoot.toString()),
-        directPlayMetrics);
+        new RemoteTranscodeProperties(UUID.randomUUID(), mediaRoot.toString()), directPlayMetrics);
   }
 
   private SubtitleSegments subtitleSegments() {
@@ -548,6 +543,7 @@ class StreamControllerTest {
       })
   @DisplayName("Should answer 503 when no playback authority decision is made")
   void shouldAnswer503WhenNoPlaybackAuthorityDecisionIsMade(String path) throws Exception {
+    streamingService.setSession(buildSession());
     streamingService.failAccess(SESSION_ID, new AuthorizationUnavailableException());
 
     mockMvc
@@ -578,25 +574,53 @@ class StreamControllerTest {
   }
 
   @Test
-  @DisplayName("Should ask once for the stream session when it is there and refuses the request")
-  void shouldAskOnceForTheStreamSessionWhenItIsThereAndRefusesTheRequest() throws Exception {
-    startDirectPlay();
+  @DisplayName(
+      "Should answer 404 when the stream session that replaced the looked-up one refuses the"
+          + " request and a later one would serve it")
+  void shouldAnswer404WhenTheReplacingStreamSessionRefusesAndALaterOneWouldServe()
+      throws Exception {
+    startSessionServing("multivariant.m3u8");
+    streamingService.beforeNextAccess(() -> {
+      startDirectPlay();
+      streamingService.beforeNextAccess(() -> startSessionServing("multivariant.m3u8"));
+    });
 
     mockMvc
         .perform(get(STREAM_SESSION + "/multivariant.m3u8", SESSION_ID))
-        .andExpect(status().isNotFound());
-
-    assertThat(streamingService.accessCount()).isEqualTo(1);
+        .andExpect(status().isNotFound())
+        .andExpect(ANSWERED_BY_THE_CONTROLLER);
   }
 
   @Test
-  @DisplayName("Should try one restart when the missing stream session may not start again")
-  void shouldTryOneRestartWhenTheMissingStreamSessionMayNotStartAgain() throws Exception {
+  @DisplayName(
+      "Should answer 404 when the missing stream session may not start again and a second try"
+          + " would start it")
+  void shouldAnswer404WhenTheMissingStreamSessionMayNotStartAgainAndASecondTryWouldStartIt()
+      throws Exception {
+    restart = () -> restart = () -> startSessionServing("multivariant.m3u8");
+
     mockMvc
         .perform(get(STREAM_SESSION + "/multivariant.m3u8", SESSION_ID))
-        .andExpect(status().isNotFound());
+        .andExpect(status().isNotFound())
+        .andExpect(ANSWERED_BY_THE_CONTROLLER);
+  }
 
-    assertThat(restarts).hasValue(1);
+  @Test
+  @DisplayName(
+      "Should answer 404 when the restarted stream session ends before its access too and a third"
+          + " start would serve the request")
+  void shouldAnswer404WhenTheRestartedStreamSessionEndsBeforeItsAccessToo() throws Exception {
+    restart = () -> startSessionServing("multivariant.m3u8");
+    restart.run();
+    streamingService.beforeNextAccess(() -> {
+      streamingService.destroySession(SESSION_ID);
+      streamingService.beforeNextAccess(() -> streamingService.destroySession(SESSION_ID));
+    });
+
+    mockMvc
+        .perform(get(STREAM_SESSION + "/multivariant.m3u8", SESSION_ID))
+        .andExpect(status().isNotFound())
+        .andExpect(ANSWERED_BY_THE_CONTROLLER);
   }
 
   @ParameterizedTest
@@ -1903,7 +1927,7 @@ class StreamControllerTest {
                 directPlaySources(),
                 directPlayMetrics,
                 subtitleSegments(),
-                new SubtitleLayerFiles(streamingService, layerFileStore),
+                new SubtitleLayerFiles(layerFileStore),
                 missingStreamSessions))
         .build();
   }

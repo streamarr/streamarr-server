@@ -78,6 +78,7 @@ import com.streamarr.server.services.streaming.PlaybackDecision;
 import com.streamarr.server.services.streaming.PlaybackDelivery;
 import com.streamarr.server.services.streaming.PlaybackRequest;
 import com.streamarr.server.services.streaming.StartPlaybackSessionRejection;
+import com.streamarr.server.services.streaming.StreamSessionAccess;
 import com.streamarr.server.services.streaming.StreamingService;
 import com.streamarr.server.services.streaming.VideoFormat;
 import com.streamarr.server.services.streaming.decision.SoftwareContinuation;
@@ -6513,8 +6514,11 @@ class PlaybackSessionServiceTest {
     }
 
     @Override
-    public Optional<StreamSession> accessSession(PlaybackRequest request) {
-      return Optional.ofNullable(sessions.get(request.streamSessionId()));
+    public StreamSessionAccess accessSession(PlaybackRequest request) {
+      var session = sessions.get(request.streamSessionId());
+      return session == null
+          ? new StreamSessionAccess.Ended()
+          : new StreamSessionAccess.Granted(session);
     }
 
     @Override

@@ -164,7 +164,7 @@ class HlsStreamingServiceIT extends AbstractIntegrationTest {
 
     streamingService.destroySession(session.getSessionId());
 
-    assertThat(streamingService.accessSession(playbackRequest(session))).isEmpty();
+    assertThat(streamingService.accessSession(playbackRequest(session)).granted()).isEmpty();
   }
 
   @Test

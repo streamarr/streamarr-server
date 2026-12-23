@@ -125,6 +125,7 @@ import com.streamarr.server.services.streaming.CreateStreamSessionCommand;
 import com.streamarr.server.services.streaming.CreateStreamSessionRejection;
 import com.streamarr.server.services.streaming.PlaybackRequest;
 import com.streamarr.server.services.streaming.StreamRequestUrl;
+import com.streamarr.server.services.streaming.StreamSessionAccess;
 import com.streamarr.server.services.streaming.StreamingService;
 import com.streamarr.server.services.streaming.SubtitleTrackChoice;
 import com.streamarr.server.services.streaming.events.PlaybackSubtitleExtractionFinishedEvent;
@@ -5958,8 +5959,11 @@ class StreamingResolverTest {
     }
 
     @Override
-    public Optional<StreamSession> accessSession(PlaybackRequest request) {
-      return Optional.ofNullable(sessions.get(request.streamSessionId()));
+    public StreamSessionAccess accessSession(PlaybackRequest request) {
+      var session = sessions.get(request.streamSessionId());
+      return session == null
+          ? new StreamSessionAccess.Ended()
+          : new StreamSessionAccess.Granted(session);
     }
 
     @Override

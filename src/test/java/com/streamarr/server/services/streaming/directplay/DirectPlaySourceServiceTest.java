@@ -1,15 +1,12 @@
 package com.streamarr.server.services.streaming.directplay;
 
-import static com.streamarr.server.fixtures.StreamSessionFixture.defaultSessionBuilder;
 import static com.streamarr.server.fixtures.StreamSessionFixture.directPlaySessionBuilder;
-import static com.streamarr.server.fixtures.StreamSessionFixture.identityFor;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 import com.streamarr.server.domain.streaming.SourceContainer;
 import com.streamarr.server.domain.streaming.StreamSession;
 import com.streamarr.server.exceptions.FileShrankException;
-import com.streamarr.server.fakes.FakeStreamingService;
 import com.streamarr.server.properties.RemoteTranscodeProperties;
 import com.sun.management.UnixOperatingSystemMXBean;
 import io.micrometer.core.instrument.simple.SimpleMeterRegistry;
@@ -32,7 +29,6 @@ class DirectPlaySourceServiceTest {
 
   @TempDir private Path temporaryDirectory;
 
-  private FakeStreamingService streamingService;
   private SimpleMeterRegistry meterRegistry;
   private DirectPlaySourceService sources;
   private Path directory;
@@ -43,11 +39,9 @@ class DirectPlaySourceServiceTest {
   void setUp() throws IOException {
     directory = Files.createDirectory(temporaryDirectory.resolve("media"));
     outsideFile = Files.write(temporaryDirectory.resolve("secret.mp4"), new byte[] {9});
-    streamingService = new FakeStreamingService();
     meterRegistry = new SimpleMeterRegistry();
     sources =
         new DirectPlaySourceService(
-            streamingService,
             new RemoteTranscodeProperties(UUID.randomUUID(), directory.toString()),
             new DirectPlayMetrics(meterRegistry));
     sourceFile = Files.write(directory.resolve("movie.mov"), new byte[] {1, 2, 3});
@@ -61,7 +55,6 @@ class DirectPlaySourceServiceTest {
             .sourcePath(sourceFile)
             .sourceContainer(SourceContainer.MOV)
             .build();
-    streamingService.addSession(session);
 
     try (var source = open(session).orElseThrow()) {
       assertThat(source.container()).isEqualTo(SourceContainer.MOV);
@@ -75,7 +68,6 @@ class DirectPlaySourceServiceTest {
   void shouldOpenTheFileWhenItIsHardLinkToAnotherFile() throws IOException {
     var hardLink = Files.createLink(directory.resolve("linked.mov"), sourceFile);
     var session = directPlaySessionBuilder().sourcePath(hardLink).build();
-    streamingService.addSession(session);
 
     try (var source = open(session).orElseThrow()) {
       assertThat(source.newInputStream().readAllBytes()).containsExactly(1, 2, 3);
@@ -90,7 +82,6 @@ class DirectPlaySourceServiceTest {
     var episode = Files.write(show.resolve("episode.mp4"), new byte[] {1, 2, 3});
     Files.write(otherShow.resolve("episode.mp4"), new byte[] {7, 8, 9});
     var session = directPlaySessionBuilder().sourcePath(episode).build();
-    streamingService.addSession(session);
 
     try (var source = open(session).orElseThrow()) {
       Files.move(show, directory.resolve("show-before-swap"));
@@ -104,7 +95,6 @@ class DirectPlaySourceServiceTest {
   @DisplayName("Should end each stream at the length the file had when it opened")
   void shouldEndEachStreamAtTheLengthTheFileHadWhenItOpened() throws IOException {
     var session = directPlaySessionBuilder().sourcePath(sourceFile).build();
-    streamingService.addSession(session);
 
     try (var source = open(session).orElseThrow()) {
       Files.write(sourceFile, new byte[] {4, 5}, StandardOpenOption.APPEND);
@@ -117,7 +107,6 @@ class DirectPlaySourceServiceTest {
   @DisplayName("Should fail the read when the file ends before the length it had when it opened")
   void shouldFailTheReadWhenTheFileEndsBeforeTheLengthItHadWhenItOpened() throws IOException {
     var session = directPlaySessionBuilder().sourcePath(sourceFile).build();
-    streamingService.addSession(session);
 
     try (var source = open(session).orElseThrow()) {
       Files.write(sourceFile, new byte[] {1});
@@ -131,7 +120,6 @@ class DirectPlaySourceServiceTest {
   @DisplayName("Should read one byte at a time until the end when a reader asks for single bytes")
   void shouldReadOneByteAtATimeUntilTheEndWhenReaderAsksForSingleBytes() throws IOException {
     var session = directPlaySessionBuilder().sourcePath(sourceFile).build();
-    streamingService.addSession(session);
 
     try (var source = open(session).orElseThrow()) {
       var stream = source.newInputStream();
@@ -145,7 +133,6 @@ class DirectPlaySourceServiceTest {
   @DisplayName("Should count the bytes read from the source when its streams are read")
   void shouldCountTheBytesReadFromTheSourceWhenItsStreamsAreRead() throws IOException {
     var session = directPlaySessionBuilder().sourcePath(sourceFile).build();
-    streamingService.addSession(session);
 
     try (var source = open(session).orElseThrow()) {
       source.newInputStream().readAllBytes();
@@ -162,7 +149,6 @@ class DirectPlaySourceServiceTest {
   @DisplayName("Should count an open response until the source closes when a source opens")
   void shouldCountAnOpenResponseUntilTheSourceClosesWhenSourceOpens() {
     var session = directPlaySessionBuilder().sourcePath(sourceFile).build();
-    streamingService.addSession(session);
 
     var source = open(session).orElseThrow();
     assertThat(openResponses()).isEqualTo(1);
@@ -177,7 +163,6 @@ class DirectPlaySourceServiceTest {
   void shouldAnswerNothingWhenSourceFileIsSoftLinkInsideTheMediaRoot() throws IOException {
     var link = Files.createSymbolicLink(directory.resolve("linked.mov"), sourceFile);
     var session = directPlaySessionBuilder().sourcePath(link).build();
-    streamingService.addSession(session);
 
     assertThat(open(session)).isEmpty();
   }
@@ -189,7 +174,6 @@ class DirectPlaySourceServiceTest {
     Files.write(show.resolve("episode.mp4"), new byte[] {1, 2, 3});
     var linkedShow = Files.createSymbolicLink(directory.resolve("linked-show"), show);
     var session = directPlaySessionBuilder().sourcePath(linkedShow.resolve("episode.mp4")).build();
-    streamingService.addSession(session);
 
     assertThat(open(session)).isEmpty();
   }
@@ -199,7 +183,6 @@ class DirectPlaySourceServiceTest {
   void shouldLeaveNoFileOpenWhenFolderOnThePathIsRegularFile() throws IOException {
     var show = Files.write(directory.resolve("show"), new byte[] {1});
     var session = directPlaySessionBuilder().sourcePath(show.resolve("episode.mp4")).build();
-    streamingService.addSession(session);
     var attempts = 100;
     var openBefore = openFileCount();
 
@@ -215,7 +198,6 @@ class DirectPlaySourceServiceTest {
   void shouldAnswerNothingWhenSourceFileLinksOutsideTheMediaRoot() throws IOException {
     var link = Files.createSymbolicLink(directory.resolve("linked.mp4"), outsideFile);
     var session = directPlaySessionBuilder().sourcePath(link).build();
-    streamingService.addSession(session);
 
     assertThat(open(session)).isEmpty();
   }
@@ -226,7 +208,6 @@ class DirectPlaySourceServiceTest {
     var linkedDirectory = Files.createSymbolicLink(directory.resolve("shows"), temporaryDirectory);
     var session =
         directPlaySessionBuilder().sourcePath(linkedDirectory.resolve("secret.mp4")).build();
-    streamingService.addSession(session);
 
     assertThat(open(session)).isEmpty();
   }
@@ -235,7 +216,6 @@ class DirectPlaySourceServiceTest {
   @DisplayName("Should answer nothing when the source file lies outside the media root")
   void shouldAnswerNothingWhenSourceFileLiesOutsideTheMediaRoot() {
     var session = directPlaySessionBuilder().sourcePath(outsideFile).build();
-    streamingService.addSession(session);
 
     assertThat(open(session)).isEmpty();
   }
@@ -244,17 +224,6 @@ class DirectPlaySourceServiceTest {
   @DisplayName("Should answer nothing when the source path climbs out of the media root")
   void shouldAnswerNothingWhenSourcePathClimbsOutOfTheMediaRoot() {
     var session = directPlaySessionBuilder().sourcePath(directory.resolve("../secret.mp4")).build();
-    streamingService.addSession(session);
-
-    assertThat(open(session)).isEmpty();
-  }
-
-  @Test
-  @DisplayName("Should answer nothing when the session delivers HLS")
-  void shouldAnswerNothingWhenSessionDeliversHls() {
-    var session =
-        defaultSessionBuilder().sourcePath(sourceFile).sourceContainer(SourceContainer.MP4).build();
-    streamingService.addSession(session);
 
     assertThat(open(session)).isEmpty();
   }
@@ -263,7 +232,6 @@ class DirectPlaySourceServiceTest {
   @DisplayName("Should answer nothing when the source file no longer exists")
   void shouldAnswerNothingWhenSourceFileNoLongerExists() throws IOException {
     var session = directPlaySessionBuilder().sourcePath(sourceFile).build();
-    streamingService.addSession(session);
     Files.delete(sourceFile);
 
     assertThat(open(session)).isEmpty();
@@ -273,7 +241,6 @@ class DirectPlaySourceServiceTest {
   @DisplayName("Should answer nothing when the source path is the media root")
   void shouldAnswerNothingWhenSourcePathIsTheMediaRoot() {
     var session = directPlaySessionBuilder().sourcePath(directory).build();
-    streamingService.addSession(session);
 
     assertThat(open(session)).isEmpty();
   }
@@ -283,7 +250,6 @@ class DirectPlaySourceServiceTest {
   void shouldAnswerNothingWhenSourcePathIsDirectory() throws IOException {
     var show = Files.createDirectory(directory.resolve("show"));
     var session = directPlaySessionBuilder().sourcePath(show).build();
-    streamingService.addSession(session);
 
     assertThat(open(session)).isEmpty();
   }
@@ -292,7 +258,6 @@ class DirectPlaySourceServiceTest {
   @DisplayName("Should answer nothing when the direct-play session names no source container")
   void shouldAnswerNothingWhenDirectPlaySessionNamesNoSourceContainer() {
     var session = directPlaySessionBuilder().sourcePath(sourceFile).sourceContainer(null).build();
-    streamingService.addSession(session);
 
     assertThat(open(session)).isEmpty();
   }
@@ -308,6 +273,6 @@ class DirectPlaySourceServiceTest {
   }
 
   private Optional<DirectPlaySource> open(StreamSession session) {
-    return sources.open(session.getSessionId(), identityFor(session.getAuthority()));
+    return sources.open(session);
   }
 }

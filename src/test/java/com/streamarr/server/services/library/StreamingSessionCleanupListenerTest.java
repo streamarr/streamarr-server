@@ -17,13 +17,13 @@ import com.streamarr.server.services.mutation.Outcome;
 import com.streamarr.server.services.streaming.CreateStreamSessionCommand;
 import com.streamarr.server.services.streaming.CreateStreamSessionRejection;
 import com.streamarr.server.services.streaming.PlaybackRequest;
+import com.streamarr.server.services.streaming.StreamSessionAccess;
 import com.streamarr.server.services.streaming.StreamingService;
 import com.streamarr.server.services.streaming.events.VideoCopyOutputMismatchEvent;
 import com.streamarr.server.services.streaming.playbacksession.PlaybackFormatAttempt;
 import java.time.Instant;
 import java.util.ArrayDeque;
 import java.util.Collection;
-import java.util.Optional;
 import java.util.Set;
 import java.util.UUID;
 import java.util.concurrent.ConcurrentHashMap;
@@ -178,7 +178,7 @@ class StreamingSessionCleanupListenerTest {
     }
 
     @Override
-    public Optional<StreamSession> accessSession(PlaybackRequest request) {
+    public StreamSessionAccess accessSession(PlaybackRequest request) {
       throw new UnsupportedOperationException();
     }
 
