@@ -522,7 +522,7 @@ class SeekPriorityIT {
         .isInstanceOf(SegmentDelivery.Ready.class);
     segmentStore.releasePublication();
     lateUpload.handle((_, _) -> null).get(REQUEST_LIMIT.toSeconds(), TimeUnit.SECONDS);
-    assertThat(storedSegments.segmentExists(replaced.sessionId(), segmentName(41)))
+    assertThat(storedSegments.segmentExists(reg(replaced.sessionId()), segmentName(41)))
         .as("the authorized upload stored its segment after the replacement started")
         .isTrue();
     var steady = startPlaying(remaining);
@@ -932,7 +932,7 @@ class SeekPriorityIT {
   // Stores the media segment as an upload of the variant's running job attempt does, which credits
   // the segment to that job attempt.
   private void storeAsUpload(UUID sessionId, String variantLabel, int index) {
-    storedSegments.addSegment(sessionId, segmentName(variantLabel, index), SEGMENT_BYTES);
+    storedSegments.addSegment(reg(sessionId), segmentName(variantLabel, index), SEGMENT_BYTES);
     var target = transcodeExecutor.runningExecutionTarget(reg(sessionId), variantLabel);
     registry
         .findById(sessionId)

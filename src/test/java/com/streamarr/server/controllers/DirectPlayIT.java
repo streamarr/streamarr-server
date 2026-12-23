@@ -1,5 +1,6 @@
 package com.streamarr.server.controllers;
 
+import static com.streamarr.server.fixtures.Registrations.reg;
 import static java.net.http.HttpResponse.BodyHandlers.ofByteArray;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.junit.jupiter.api.Named.named;
@@ -243,7 +244,7 @@ class DirectPlayIT extends AbstractIntegrationTest {
     assertThat(List.of(mediaPlaylistUrl.getPath(), segmentUrl.getPath()))
         .allMatch(path -> path.startsWith(sessionRoot));
     segmentStore.storeSegment(
-        UUID.fromString(streamSession.read("$.id")),
+        reg(UUID.fromString(streamSession.read("$.id"))),
         segmentUrl.getPath().substring(sessionRoot.length()),
         SEGMENT_BYTES);
     var segment = client.send(HttpRequest.newBuilder(segmentUrl).GET().build(), ofByteArray());

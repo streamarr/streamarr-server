@@ -377,7 +377,7 @@ class ActiveStreamSubscriptionIT extends AbstractIntegrationTest {
     streamsWithSegments.add(streamSessionId);
     for (var index : mediaSegmentIndexes) {
       segmentStore.storeSegment(
-          streamSessionId, SegmentNames.mediaSegmentName(index), new byte[] {1});
+          reg(streamSessionId), SegmentNames.mediaSegmentName(index), new byte[] {1});
     }
   }
 

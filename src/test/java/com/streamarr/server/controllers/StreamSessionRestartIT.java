@@ -228,7 +228,7 @@ class StreamSessionRestartIT extends AbstractIntegrationTest {
     var answer = client.sendAsync(HttpRequest.newBuilder(segment).GET().build(), ofByteArray());
     FAKE_EXECUTOR.awaitStartedRequestCount(jobsBefore + 1);
     var job = FAKE_EXECUTOR.getStartedRequests().getLast();
-    segmentStore.storeSegment(playing.streamSessionId(), storedName(job, 30), SEGMENT_BYTES);
+    segmentStore.storeSegment(reg(playing.streamSessionId()), storedName(job, 30), SEGMENT_BYTES);
     heldSegmentRequests.wakeVariant(playing.streamSessionId(), job.variantLabel());
 
     var response = answer.get(ANSWER_TIMEOUT.toSeconds(), TimeUnit.SECONDS);
@@ -262,7 +262,7 @@ class StreamSessionRestartIT extends AbstractIntegrationTest {
     FAKE_EXECUTOR.awaitStartedRequestCount(jobsBeforeRestart + 1);
     var restartedJob = FAKE_EXECUTOR.getStartedRequests().getLast();
     segmentStore.storeSegment(
-        playing.streamSessionId(), storedName(restartedJob, 0), SEGMENT_BYTES);
+        reg(playing.streamSessionId()), storedName(restartedJob, 0), SEGMENT_BYTES);
     heldSegmentRequests.wakeVariant(playing.streamSessionId(), restartedJob.variantLabel());
 
     assertThat(answer.get(ANSWER_TIMEOUT.toSeconds(), TimeUnit.SECONDS).statusCode())
@@ -637,7 +637,7 @@ class StreamSessionRestartIT extends AbstractIntegrationTest {
     FAKE_EXECUTOR.awaitStartedRequestCount(jobsBefore + 1);
     var job = FAKE_EXECUTOR.getStartedRequests().getLast();
     segmentStore.storeSegment(
-        playing.streamSessionId(),
+        reg(playing.streamSessionId()),
         SegmentNames.storedAudioRenditionSegmentName(
             streamIndex, SegmentNames.mediaSegmentName(30)),
         SEGMENT_BYTES);
@@ -769,7 +769,7 @@ class StreamSessionRestartIT extends AbstractIntegrationTest {
     var answer = client.sendAsync(HttpRequest.newBuilder(segment).GET().build(), ofByteArray());
     FAKE_EXECUTOR.awaitStartedRequestCount(jobsBefore + 1);
     var job = FAKE_EXECUTOR.getStartedRequests().getLast();
-    segmentStore.storeSegment(playing.streamSessionId(), storedName(job, 0), SEGMENT_BYTES);
+    segmentStore.storeSegment(reg(playing.streamSessionId()), storedName(job, 0), SEGMENT_BYTES);
     heldSegmentRequests.wakeVariant(playing.streamSessionId(), job.variantLabel());
     assertThat(answer.get(ANSWER_TIMEOUT.toSeconds(), TimeUnit.SECONDS).statusCode())
         .isEqualTo(200);

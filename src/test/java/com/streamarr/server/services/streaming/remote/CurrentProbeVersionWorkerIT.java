@@ -561,7 +561,7 @@ class CurrentProbeVersionWorkerIT extends AbstractIntegrationTest {
       awaitSegment(sessionId, index);
       return Fmp4Fixture.firstVideoPresentationTime(
           Fmp4Fixture.withInitializationSegment(
-              segmentStore, sessionId, SegmentNames.mediaSegmentName(index)));
+              segmentStore, reg(sessionId), SegmentNames.mediaSegmentName(index)));
     } finally {
       executor.stop(reg(sessionId));
     }
@@ -617,15 +617,16 @@ class CurrentProbeVersionWorkerIT extends AbstractIntegrationTest {
         .alias("the job attempt publishes media segment %d".formatted(index))
         .atMost(Duration.ofSeconds(60))
         .until(() ->
-            segmentStore.segmentExists(sessionId, SegmentNames.INITIALIZATION_SEGMENT_NAME)
-                && segmentStore.segmentExists(sessionId, SegmentNames.mediaSegmentName(index)));
+            segmentStore.segmentExists(reg(sessionId), SegmentNames.INITIALIZATION_SEGMENT_NAME)
+                && segmentStore.segmentExists(
+                    reg(sessionId), SegmentNames.mediaSegmentName(index)));
   }
 
   private static int publishedSegmentCount(UUID sessionId) {
     return (int)
         IntStream.iterate(0, index -> index + 1)
             .takeWhile(index ->
-                segmentStore.segmentExists(sessionId, SegmentNames.mediaSegmentName(index)))
+                segmentStore.segmentExists(reg(sessionId), SegmentNames.mediaSegmentName(index)))
             .count();
   }
 

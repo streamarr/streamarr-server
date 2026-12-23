@@ -377,7 +377,7 @@ class StreamControllerTest {
   @DisplayName("Should return 404 when a segment is requested as MPEG-TS")
   void shouldReturn404WhenSegmentIsRequestedAsMpegTs(String segmentName) throws Exception {
     streamingService.setSession(buildAbrSession());
-    segmentStore.addSegment(SESSION_ID, segmentName, new byte[] {0x47, 0x00, 0x11, 0x10});
+    segmentStore.addSegment(reg(SESSION_ID), segmentName, new byte[] {0x47, 0x00, 0x11, 0x10});
 
     mockMvc
         .perform(get(STREAM_SESSION + "/" + segmentName, SESSION_ID))
@@ -389,7 +389,7 @@ class StreamControllerTest {
   void shouldServeM4sSegmentWithCorrectContentTypeWhenSegmentIsAvailable() throws Exception {
     streamingService.setSession(buildSession());
     var segmentData = new byte[] {0x00, 0x00, 0x00, 0x1C};
-    segmentStore.addSegment(SESSION_ID, "segment0.m4s", segmentData);
+    segmentStore.addSegment(reg(SESSION_ID), "segment0.m4s", segmentData);
 
     var result =
         mockMvc
@@ -406,7 +406,7 @@ class StreamControllerTest {
   @DisplayName("Should close the opened segment when its answer ends")
   void shouldCloseOpenedSegmentWhenItsAnswerEnds(SegmentAnswer expected) throws Exception {
     streamingService.setSession(buildSession());
-    segmentStore.addSegment(SESSION_ID, "segment0.m4s", SEGMENT_BYTES);
+    segmentStore.addSegment(reg(SESSION_ID), "segment0.m4s", SEGMENT_BYTES);
     var request = get(STREAM_SESSION + "/segment0.m4s", SESSION_ID);
     if (expected.range() != null) {
       request.header(HttpHeaders.RANGE, expected.range());
@@ -591,7 +591,7 @@ class StreamControllerTest {
   void shouldServeInitializationSegmentWhenSessionExists() throws Exception {
     streamingService.setSession(buildSession());
     var initData = new byte[] {0x00, 0x00, 0x00, 0x20, 0x66, 0x74, 0x79, 0x70};
-    segmentStore.addSegment(SESSION_ID, "init.mp4", initData);
+    segmentStore.addSegment(reg(SESSION_ID), "init.mp4", initData);
 
     var result =
         mockMvc
@@ -632,8 +632,8 @@ class StreamControllerTest {
       throws Exception {
     streamingService.setSession(buildRenditionsSession());
     var initialization = new byte[] {0x66, 0x74, 0x79, 0x70};
-    segmentStore.addSegment(SESSION_ID, "audio/2/init.mp4", initialization);
-    segmentStore.addSegment(SESSION_ID, "audio/2/segment0.m4s", SEGMENT_BYTES);
+    segmentStore.addSegment(reg(SESSION_ID), "audio/2/init.mp4", initialization);
+    segmentStore.addSegment(reg(SESSION_ID), "audio/2/segment0.m4s", SEGMENT_BYTES);
 
     var init =
         mockMvc
@@ -657,7 +657,7 @@ class StreamControllerTest {
   void shouldAnswerNotFoundForAnAudioRenditionsSegmentWhenTheStreamSessionMultiplexesItsAudio()
       throws Exception {
     streamingService.setSession(buildAbrSession());
-    segmentStore.addSegment(SESSION_ID, "audio/2/segment0.m4s", SEGMENT_BYTES);
+    segmentStore.addSegment(reg(SESSION_ID), "audio/2/segment0.m4s", SEGMENT_BYTES);
 
     mockMvc
         .perform(get(STREAM_SESSION + "/audio/{streamIndex}/segment0.m4s", SESSION_ID, 2))
@@ -672,7 +672,7 @@ class StreamControllerTest {
   void shouldAnswerNotFoundForAnAudioRenditionsSegmentWhenTheStreamIsNotOneOfTheRenditions()
       throws Exception {
     streamingService.setSession(buildRenditionsSession());
-    segmentStore.addSegment(SESSION_ID, "audio/3/init.mp4", SEGMENT_BYTES);
+    segmentStore.addSegment(reg(SESSION_ID), "audio/3/init.mp4", SEGMENT_BYTES);
 
     mockMvc
         .perform(get(STREAM_SESSION + "/audio/{streamIndex}/init.mp4", SESSION_ID, 3))
@@ -1422,7 +1422,7 @@ class StreamControllerTest {
   void shouldServeVariantSegmentWhenVariantAndSegmentExist() throws Exception {
     streamingService.setSession(buildAbrSession());
     var segmentData = new byte[] {0x47, 0x00, 0x11, 0x10};
-    segmentStore.addSegment(SESSION_ID, "720p/segment0.m4s", segmentData);
+    segmentStore.addSegment(reg(SESSION_ID), "720p/segment0.m4s", segmentData);
 
     var result =
         mockMvc
@@ -1450,7 +1450,7 @@ class StreamControllerTest {
   void shouldServeDefaultVariantSegmentWhenUsingOriginalUrl() throws Exception {
     streamingService.setSession(buildSession());
     var segmentData = new byte[] {0x47};
-    segmentStore.addSegment(SESSION_ID, "segment0.m4s", segmentData);
+    segmentStore.addSegment(reg(SESSION_ID), "segment0.m4s", segmentData);
 
     var result =
         mockMvc
@@ -1471,8 +1471,8 @@ class StreamControllerTest {
     var initData = new byte[] {0x00, 0x00, 0x00, 0x20};
     var segmentData = new byte[] {0x47, 0x00};
     // The names under which the worker's uploads store the default variant's segments.
-    segmentStore.addSegment(SESSION_ID, "init.mp4", initData);
-    segmentStore.addSegment(SESSION_ID, "segment0.m4s", segmentData);
+    segmentStore.addSegment(reg(SESSION_ID), "init.mp4", initData);
+    segmentStore.addSegment(reg(SESSION_ID), "segment0.m4s", segmentData);
     var multivariantUri = URI.create(resourceOf(SESSION_ID, "multivariant.m3u8"));
 
     var mediaPlaylistUri = multivariantUri.resolve(firstUriLine(fetchText(multivariantUri)));
@@ -1547,7 +1547,7 @@ class StreamControllerTest {
     var session = buildAbrSession();
     streamingService.setSession(session);
     var initData = new byte[] {0x00, 0x00, 0x00, 0x20};
-    segmentStore.addSegment(SESSION_ID, "1080p/init.mp4", initData);
+    segmentStore.addSegment(reg(SESSION_ID), "1080p/init.mp4", initData);
 
     var result =
         mockMvc
@@ -1823,7 +1823,7 @@ class StreamControllerTest {
   private LocalSegmentStore storeSegmentLocally(Path segmentFolder, byte[] segmentData) {
     streamingService.setSession(buildSession());
     var store = new LocalSegmentStore(segmentFolder);
-    store.storeSegment(SESSION_ID, "segment0.m4s", segmentData);
+    store.storeSegment(reg(SESSION_ID), "segment0.m4s", segmentData);
     return store;
   }
 

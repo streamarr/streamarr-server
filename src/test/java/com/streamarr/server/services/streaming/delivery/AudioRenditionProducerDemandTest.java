@@ -252,7 +252,7 @@ class AudioRenditionProducerDemandTest {
   // the variant whose media segments it fetched last.
   private void startedByItsInitializationSegment(UUID sessionId, String variantLabel) {
     var initialization = SegmentNames.storedSegmentName(variantLabel, "init.mp4");
-    segmentStore.addSegment(sessionId, initialization, new byte[] {1});
+    segmentStore.addSegment(reg(sessionId), initialization, new byte[] {1});
 
     assertThat(coordinator.deliver(sessionId, variantLabel, initialization))
         .isInstanceOf(SegmentDelivery.Ready.class);
@@ -716,7 +716,7 @@ class AudioRenditionProducerDemandTest {
 
   private void uploadVideo(UUID sessionId, String variantLabel, int segmentIndex) {
     var segmentName = videoName(variantLabel, segmentIndex);
-    segmentStore.addSegment(sessionId, segmentName, new byte[] {1});
+    segmentStore.addSegment(reg(sessionId), segmentName, new byte[] {1});
     runtimeRegistry
         .findById(sessionId)
         .flatMap(session -> publishedByRunningJobAttempt(session, segmentName, transcodeExecutor))
@@ -732,7 +732,7 @@ class AudioRenditionProducerDemandTest {
             .orElseThrow();
     var segmentName = SegmentNames.mediaSegmentName(segmentIndex);
     segmentStore.addSegment(
-        sessionId,
+        reg(sessionId),
         SegmentNames.storedAudioRenditionSegmentName(OTHER_TRACK, segmentName),
         new byte[] {1});
     passedOverAudioSegments.onAudioRenditionSegmentStored(

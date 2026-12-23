@@ -7994,7 +7994,7 @@ class HlsStreamingServiceTest {
   void shouldDeleteStoredSegmentsWhenDestroyFailsToStopTranscode() {
     var file = seedMediaFile();
     var session = createSession(file.getId(), UUID.randomUUID(), defaultOptions());
-    segmentStore.addSegment(session.getSessionId(), "segment0.m4s", "data".getBytes());
+    segmentStore.addSegment(session.getRegistration(), "segment0.m4s", "data".getBytes());
     transcodeExecutor.failTerminally(session.getSessionId(), TranscodeFailure.OUTPUT_MISMATCH);
     transcodeExecutor.failOnStop(session.getSessionId());
     var sessionId = session.getSessionId();
@@ -8003,7 +8003,7 @@ class HlsStreamingServiceTest {
         .isInstanceOf(TranscodeException.class);
 
     assertThat(accessSession(session)).isEmpty();
-    assertThat(segmentStore.segmentExists(session.getSessionId(), "segment0.m4s")).isFalse();
+    assertThat(segmentStore.segmentExists(session.getRegistration(), "segment0.m4s")).isFalse();
     assertThat(transcodeExecutor.terminalFailure(reg(sessionId))).isEmpty();
   }
 
@@ -8039,7 +8039,7 @@ class HlsStreamingServiceTest {
       String cause, EndOfAnIdleSession ending) {
     var session = createSession(seedMediaFile().getId(), UUID.randomUUID(), defaultOptions());
     var sessionId = session.getSessionId();
-    segmentStore.addSegment(sessionId, "segment0.m4s", "data".getBytes());
+    segmentStore.addSegment(reg(sessionId), "segment0.m4s", "data".getBytes());
     var failure = new IllegalStateException("The playback session failed to close");
 
     assertThatThrownBy(() ->
@@ -8052,7 +8052,7 @@ class HlsStreamingServiceTest {
         .isSameAs(failure);
 
     assertThat(accessSession(session)).isEmpty();
-    assertThat(segmentStore.segmentExists(sessionId, "segment0.m4s")).isFalse();
+    assertThat(segmentStore.segmentExists(reg(sessionId), "segment0.m4s")).isFalse();
   }
 
   static Stream<Arguments> endsOfAnIdleSession() {
@@ -8679,7 +8679,7 @@ class HlsStreamingServiceTest {
 
     var failed = registry.failed;
     // Rollback deleted the segment; storing it again leaves only the credit to decide.
-    segmentStore.addSegment(failed.getSessionId(), "segment0.m4s", new byte[] {1});
+    segmentStore.addSegment(failed.getRegistration(), "segment0.m4s", new byte[] {1});
     assertThat(seekPriority.runningJobAttemptHasStored(failed, StreamSession.defaultVariant(), 0))
         .isFalse();
     assertThat(accepted(service.createSession(command)).getSessionId())
@@ -8690,7 +8690,7 @@ class HlsStreamingServiceTest {
     var sessionId = executor.getAttemptedRequests().getFirst().sessionId();
     assertThat(runtimeRegistry.findById(sessionId)).isEmpty();
     assertThat(executor.getRunningCount()).isZero();
-    assertThat(segmentStore.segmentExists(sessionId, "startup.m4s")).isFalse();
+    assertThat(segmentStore.segmentExists(reg(sessionId), "startup.m4s")).isFalse();
     assertThat(executor.terminalFailure(reg(sessionId))).isEmpty();
   }
 
@@ -9959,7 +9959,7 @@ class HlsStreamingServiceTest {
 
   // Stores the segment, then wakes the requests held on its variant, as a worker's upload does.
   private void upload(UUID sessionId, String variantLabel, String segmentName) {
-    segmentStore.addSegment(sessionId, segmentName, new byte[] {1});
+    segmentStore.addSegment(reg(sessionId), segmentName, new byte[] {1});
     transcodeExecutor.heldSegmentRequests().wakeVariant(sessionId, variantLabel);
   }
 
@@ -9977,7 +9977,7 @@ class HlsStreamingServiceTest {
       }
 
       failed = session;
-      segmentStore.addSegment(session.getSessionId(), "segment0.m4s", new byte[] {1});
+      segmentStore.addSegment(session.getRegistration(), "segment0.m4s", new byte[] {1});
       seekPriority.mediaSegmentPublished(
           MediaSegmentPublishedEvent.builder()
               .registration(session.getRegistration())
@@ -10067,7 +10067,7 @@ class HlsStreamingServiceTest {
     public TranscodeHandle start(TranscodeRequest request) {
       attemptedRequests.add(request);
       failTerminally(request.sessionId(), TranscodeFailure.OUTPUT_MISMATCH);
-      segmentStore.addSegment(request.sessionId(), "startup.m4s", new byte[] {1});
+      segmentStore.addSegment(request.registration(), "startup.m4s", new byte[] {1});
       throw new TranscodeException("Simulated transcode startup failure");
     }
 

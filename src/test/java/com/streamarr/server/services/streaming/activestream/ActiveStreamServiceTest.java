@@ -590,7 +590,7 @@ class ActiveStreamServiceTest {
   private void store(StreamSession session, String variantLabel, int... mediaSegmentIndexes) {
     for (var index : mediaSegmentIndexes) {
       segments.storeSegment(
-          session.getSessionId(),
+          session.getRegistration(),
           SegmentNames.storedSegmentName(variantLabel, SegmentNames.mediaSegmentName(index)),
           new byte[] {1});
     }

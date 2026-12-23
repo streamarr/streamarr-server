@@ -1,5 +1,8 @@
 package com.streamarr.server.fixtures;
 
+import static com.streamarr.server.fixtures.Registrations.reg;
+
+import com.streamarr.server.domain.streaming.StreamSessionRegistration;
 import com.streamarr.server.services.streaming.SegmentStore;
 import com.streamarr.server.services.streaming.StoredSegment;
 import com.streamarr.server.services.streaming.delivery.SegmentDelivery;
@@ -34,7 +37,12 @@ public final class StoredSegments {
   }
 
   public static byte[] bytes(SegmentStore store, UUID sessionId, String segmentName) {
-    try (var segment = store.openSegment(sessionId, segmentName).orElseThrow()) {
+    return bytes(store, reg(sessionId), segmentName);
+  }
+
+  public static byte[] bytes(
+      SegmentStore store, StreamSessionRegistration registration, String segmentName) {
+    try (var segment = store.openSegment(registration, segmentName).orElseThrow()) {
       return bytes(segment);
     }
   }

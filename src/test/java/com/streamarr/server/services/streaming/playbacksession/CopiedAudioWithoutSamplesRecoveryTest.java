@@ -3,6 +3,7 @@ package com.streamarr.server.services.streaming.playbacksession;
 import static com.streamarr.server.fixtures.ClientCapabilityDeclarationFixture.defaultDeclarationBuilder;
 import static com.streamarr.server.fixtures.HlsStreamingServiceFixture.hlsStreamingServiceBuilder;
 import static com.streamarr.server.fixtures.PlaybackProbeServiceFixture.playbackProbeServiceBuilder;
+import static com.streamarr.server.fixtures.Registrations.reg;
 import static com.streamarr.server.fixtures.StreamSessionFixture.defaultPlaybackAuthorityBuilder;
 import static com.streamarr.server.fixtures.StreamSessionFixture.defaultProbeBuilder;
 import static com.streamarr.server.fixtures.StreamSessionFixture.identityFor;
@@ -199,7 +200,8 @@ class CopiedAudioWithoutSamplesRecoveryTest {
   }
 
   private void uploadRendition(UUID sessionId) {
-    segments.addSegment(sessionId, "audio/%d/%s".formatted(OTHER_TRACK, SEGMENT), renditionBytes());
+    segments.addSegment(
+        reg(sessionId), "audio/%d/%s".formatted(OTHER_TRACK, SEGMENT), renditionBytes());
     workers.heldSegmentRequests().wakeAudioRendition(sessionId, OTHER_TRACK);
   }
 

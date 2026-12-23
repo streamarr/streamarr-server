@@ -230,7 +230,7 @@ class HeldSegmentRequestIdleTimeTest {
           () -> {
             clock.advance(Duration.ofMillis(80));
             restartTheStreamSession();
-            segmentStore.addSegment(sessionId(), FIRST_SEGMENT, new byte[] {1});
+            segmentStore.addSegment(reg(sessionId()), FIRST_SEGMENT, new byte[] {1});
           });
       clock.advance(Duration.ofSeconds(1));
       assertThat(bytes(request.await(BOUND))).containsExactly(1);
@@ -273,7 +273,7 @@ class HeldSegmentRequestIdleTimeTest {
 
         segmentStore.releaseReads(1);
         awaitHeld(audio);
-        segmentStore.addSegment(sessionId(), MISSING_AUDIO, new byte[] {1});
+        segmentStore.addSegment(reg(sessionId()), MISSING_AUDIO, new byte[] {1});
         worker.heldSegmentRequests().wakeAudioRendition(sessionId(), OTHER_TRACK);
         assertThat(bytes(audio.await(BOUND))).containsExactly(1);
       }
@@ -388,7 +388,7 @@ class HeldSegmentRequestIdleTimeTest {
   private void uploadVideo(int firstSegmentIndex, int lastSegmentIndex) {
     for (var index = firstSegmentIndex; index <= lastSegmentIndex; index++) {
       var segmentName = videoName(FIRST_VARIANT, index);
-      segmentStore.addSegment(sessionId(), segmentName, new byte[] {1});
+      segmentStore.addSegment(reg(sessionId()), segmentName, new byte[] {1});
       publishedByRunningJobAttempt(session, segmentName, worker)
           .ifPresent(publications::onMediaSegmentPublished);
       worker.heldSegmentRequests().wakeVariant(sessionId(), FIRST_VARIANT);
@@ -398,7 +398,7 @@ class HeldSegmentRequestIdleTimeTest {
   private void storeDefaultAudioThrough(int lastSegmentIndex) {
     for (var index = 0; index <= lastSegmentIndex; index++) {
       segmentStore.addSegment(
-          sessionId(),
+          reg(sessionId()),
           SegmentNames.storedAudioRenditionSegmentName(
               DEFAULT_TRACK, SegmentNames.mediaSegmentName(index)),
           new byte[] {1});

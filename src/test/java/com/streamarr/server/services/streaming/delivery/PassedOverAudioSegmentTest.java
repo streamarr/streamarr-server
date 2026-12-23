@@ -638,7 +638,7 @@ class PassedOverAudioSegmentTest {
 
   private void storeCopiedVideo(UUID sessionId, int count) {
     for (var index = 0; index < count; index++) {
-      segmentStore.addSegment(sessionId, SegmentNames.mediaSegmentName(index), new byte[] {1});
+      segmentStore.addSegment(reg(sessionId), SegmentNames.mediaSegmentName(index), new byte[] {1});
     }
   }
 
@@ -728,7 +728,7 @@ class PassedOverAudioSegmentTest {
 
   private void uploadVideo(UUID sessionId, int segmentIndex) {
     var segmentName = videoName(segmentIndex);
-    segmentStore.addSegment(sessionId, segmentName, new byte[] {1});
+    segmentStore.addSegment(reg(sessionId), segmentName, new byte[] {1});
     runtimeRegistry
         .findById(sessionId)
         .flatMap(session -> publishedByRunningJobAttempt(session, segmentName, transcodeExecutor))
@@ -753,7 +753,7 @@ class PassedOverAudioSegmentTest {
 
   private void storeAndWake(UUID sessionId, String segmentName) {
     segmentStore.addSegment(
-        sessionId,
+        reg(sessionId),
         SegmentNames.storedAudioRenditionSegmentName(OTHER_TRACK, segmentName),
         "track %d %s".formatted(OTHER_TRACK, segmentName).getBytes());
     transcodeExecutor.heldSegmentRequests().wakeAudioRendition(sessionId, OTHER_TRACK);
@@ -762,7 +762,7 @@ class PassedOverAudioSegmentTest {
   private void storeRendition(UUID sessionId, int streamIndex, int segmentIndex) {
     var segmentName = SegmentNames.mediaSegmentName(segmentIndex);
     segmentStore.addSegment(
-        sessionId,
+        reg(sessionId),
         SegmentNames.storedAudioRenditionSegmentName(streamIndex, segmentName),
         "track %d %s".formatted(streamIndex, segmentName).getBytes());
   }

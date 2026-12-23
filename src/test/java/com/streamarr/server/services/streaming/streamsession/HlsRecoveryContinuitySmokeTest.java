@@ -1,5 +1,6 @@
 package com.streamarr.server.services.streaming.streamsession;
 
+import static com.streamarr.server.fixtures.Registrations.reg;
 import static com.streamarr.server.fixtures.SeekPriorityFixture.seekPriorityBuilder;
 import static com.streamarr.server.fixtures.StreamSessionFixture.defaultSessionBuilder;
 import static com.streamarr.server.fixtures.StreamSessionFixture.remuxDecisionBuilder;
@@ -157,8 +158,8 @@ class HlsRecoveryContinuitySmokeTest {
     await()
         .atMost(30, TimeUnit.SECONDS)
         .until(() ->
-            segmentStore.segmentExists(sessionId, "segment0.m4s")
-                && segmentStore.segmentExists(sessionId, "segment1.m4s"));
+            segmentStore.segmentExists(reg(sessionId), "segment0.m4s")
+                && segmentStore.segmentExists(reg(sessionId), "segment1.m4s"));
 
     killProducerAndDropSegmentsFrom(session, 2);
 
@@ -186,7 +187,7 @@ class HlsRecoveryContinuitySmokeTest {
     // The replacement emits a contiguous run from the requested index, never a lone segment.
     await()
         .atMost(30, TimeUnit.SECONDS)
-        .until(() -> segmentStore.segmentExists(sessionId, "segment3.m4s"));
+        .until(() -> segmentStore.segmentExists(reg(sessionId), "segment3.m4s"));
   }
 
   @Test
@@ -197,8 +198,8 @@ class HlsRecoveryContinuitySmokeTest {
     await()
         .atMost(30, TimeUnit.SECONDS)
         .until(() ->
-            segmentStore.segmentExists(sessionId, "init.mp4")
-                && segmentStore.segmentExists(sessionId, "segment0.m4s"));
+            segmentStore.segmentExists(reg(sessionId), "init.mp4")
+                && segmentStore.segmentExists(reg(sessionId), "segment0.m4s"));
     var storedInitialization = StoredSegments.bytes(segmentStore, sessionId, "init.mp4");
 
     killProducerAndDropSegmentsFrom(session, 1);
@@ -257,6 +258,6 @@ class HlsRecoveryContinuitySmokeTest {
   private Path decodableMediaFile(UUID sessionId, String segmentName) throws Exception {
     var media = temporaryDirectory.resolve("decodable-" + segmentName + ".mp4");
     return Files.write(
-        media, Fmp4Fixture.withInitializationSegment(segmentStore, sessionId, segmentName));
+        media, Fmp4Fixture.withInitializationSegment(segmentStore, reg(sessionId), segmentName));
   }
 }

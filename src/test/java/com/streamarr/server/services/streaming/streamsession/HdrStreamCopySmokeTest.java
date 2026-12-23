@@ -1230,12 +1230,12 @@ class HdrStreamCopySmokeTest {
             labels.stream()
                 .anyMatch(label ->
                     segmentStore.segmentExists(
-                        sessionId, SegmentNames.storedSegmentName(label, first))));
+                        reg(sessionId), SegmentNames.storedSegmentName(label, first))));
     var label =
         labels.stream()
             .filter(candidate ->
                 segmentStore.segmentExists(
-                    sessionId, SegmentNames.storedSegmentName(candidate, first)))
+                    reg(sessionId), SegmentNames.storedSegmentName(candidate, first)))
             .findFirst()
             .orElseThrow();
     var initialization =
@@ -1603,7 +1603,7 @@ class HdrStreamCopySmokeTest {
     var lastSegment = SegmentNames.mediaSegmentName(mediaSegmentCount(session) - 1);
     await("the copy's last media segment, " + lastSegment)
         .atMost(DELIVERY_LIMIT)
-        .until(() -> segmentStore.segmentExists(sessionId, lastSegment));
+        .until(() -> segmentStore.segmentExists(reg(sessionId), lastSegment));
     return StoredSegments.bytes(segmentStore, sessionId, SegmentNames.INITIALIZATION_SEGMENT_NAME);
   }
 
@@ -1628,8 +1628,8 @@ class HdrStreamCopySmokeTest {
     assertThat(delivery).isInstanceOf(SegmentDelivery.Ready.class);
     await("the replacement attempt's initialization segment")
         .atMost(DELIVERY_LIMIT)
-        .until(
-            () -> segmentStore.segmentExists(sessionId, SegmentNames.INITIALIZATION_SEGMENT_NAME));
+        .until(() ->
+            segmentStore.segmentExists(reg(sessionId), SegmentNames.INITIALIZATION_SEGMENT_NAME));
     return StoredSegments.bytes(segmentStore, sessionId, SegmentNames.INITIALIZATION_SEGMENT_NAME);
   }
 

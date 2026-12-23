@@ -220,7 +220,8 @@ class ProducerLifecycleServiceTest {
 
   private void storeDefaultSegments(StreamSession session, int firstSegment, int lastSegment) {
     for (var index = firstSegment; index <= lastSegment; index++) {
-      segmentStore.addSegment(session.getSessionId(), "segment" + index + ".m4s", new byte[] {1});
+      segmentStore.addSegment(
+          session.getRegistration(), "segment" + index + ".m4s", new byte[] {1});
     }
   }
 
@@ -273,14 +274,14 @@ class ProducerLifecycleServiceTest {
   @DisplayName("Should keep previously transcoded segments when relocating")
   void shouldKeepPreviouslyTranscodedSegmentsWhenRelocating() {
     var session = startedSession();
-    segmentStore.addSegment(session.getSessionId(), "segment0.m4s", new byte[] {1});
+    segmentStore.addSegment(session.getRegistration(), "segment0.m4s", new byte[] {1});
     var startsBefore = transcodeExecutor.getStartedRequests().size();
 
     recoverAt(session.getSessionId(), StreamSession.defaultVariant(), "segment100.m4s");
 
     // Segments are addressed on the absolute timeline, so earlier segments stay valid.
     assertThat(transcodeExecutor.getStartedRequests()).hasSize(startsBefore + 1);
-    assertThat(StoredSegments.bytes(segmentStore, session.getSessionId(), "segment0.m4s"))
+    assertThat(StoredSegments.bytes(segmentStore, session.getRegistration(), "segment0.m4s"))
         .containsExactly(1);
   }
 
@@ -289,7 +290,7 @@ class ProducerLifecycleServiceTest {
   void shouldNotRestartFfmpegWhenSegmentAlreadyExistsOnDisk() {
     var session = startedSession();
     suspendHandle(session);
-    segmentStore.addSegment(session.getSessionId(), "segment5.m4s", new byte[] {0x47});
+    segmentStore.addSegment(session.getRegistration(), "segment5.m4s", new byte[] {0x47});
 
     recoverAt(session.getSessionId(), StreamSession.defaultVariant(), "segment5.m4s");
 
@@ -513,7 +514,7 @@ class ProducerLifecycleServiceTest {
         completionEndingEarly(session, StreamSession.defaultVariant(), 40));
     recoverAt(sessionId, StreamSession.defaultVariant(), "segment100.m4s");
     for (var index = 40; index < 100; index++) {
-      segmentStore.addSegment(sessionId, SegmentNames.mediaSegmentName(index), new byte[] {1});
+      segmentStore.addSegment(reg(sessionId), SegmentNames.mediaSegmentName(index), new byte[] {1});
     }
 
     var request =
@@ -865,7 +866,7 @@ class ProducerLifecycleServiceTest {
     var session = defaultLadderSessionBuilder().build();
     lifecycle.registerHls(session);
     var id = session.getSessionId();
-    segmentStore.addSegment(id, "480p/segment2.m4s", new byte[] {2});
+    segmentStore.addSegment(reg(id), "480p/segment2.m4s", new byte[] {2});
     transcodeExecutor.limitJobSlots(2);
 
     try (var executor = Executors.newVirtualThreadPerTaskExecutor()) {
@@ -1296,7 +1297,7 @@ class ProducerLifecycleServiceTest {
   @DisplayName("Should not relocate when the requested segment already exists")
   void shouldNotRelocateWhenTheRequestedSegmentAlreadyExists() {
     var session = startedSession();
-    segmentStore.addSegment(session.getSessionId(), "segment10.m4s", new byte[] {1});
+    segmentStore.addSegment(session.getRegistration(), "segment10.m4s", new byte[] {1});
     var attemptBefore = session.getHandle().orElseThrow().attemptId();
     var requestsBefore = transcodeExecutor.getStartedRequests().size();
 
@@ -1670,7 +1671,7 @@ class ProducerLifecycleServiceTest {
       "Should bound a held request's wait by the time left before the tracked job attempt stalls")
   void shouldBoundHeldRequestsWaitByTimeLeftBeforeTrackedJobAttemptStalls() {
     var session = startedSession();
-    segmentStore.addSegment(session.getSessionId(), "segment0.m4s", new byte[] {1});
+    segmentStore.addSegment(session.getRegistration(), "segment0.m4s", new byte[] {1});
     recover(session);
 
     clock.advance(Duration.ofSeconds(4));
@@ -1685,7 +1686,7 @@ class ProducerLifecycleServiceTest {
   @DisplayName("Should push back the stall deadline when the tracked job attempt reports progress")
   void shouldPushBackTheStallDeadlineWhenTheTrackedJobAttemptReportsProgress() {
     var session = startedSession();
-    segmentStore.addSegment(session.getSessionId(), "segment0.m4s", new byte[] {1});
+    segmentStore.addSegment(session.getRegistration(), "segment0.m4s", new byte[] {1});
     recover(session);
     clock.advance(Duration.ofSeconds(8));
 
@@ -1735,7 +1736,7 @@ class ProducerLifecycleServiceTest {
           + " track")
   void shouldKeepTheStallDeadlineWhenProgressNamesAJobAttemptThatRecoveryDoesNotTrack() {
     var session = startedSession();
-    segmentStore.addSegment(session.getSessionId(), "segment0.m4s", new byte[] {1});
+    segmentStore.addSegment(session.getRegistration(), "segment0.m4s", new byte[] {1});
     recover(session);
     clock.advance(Duration.ofSeconds(8));
 
@@ -1973,7 +1974,7 @@ class ProducerLifecycleServiceTest {
 
     assertThat(recover(session)).isEqualTo(RecoveryResult.WAITING);
 
-    assertThat(segmentStore.segmentExists(session.getSessionId(), "segment2.m4s")).isTrue();
+    assertThat(segmentStore.segmentExists(session.getRegistration(), "segment2.m4s")).isTrue();
     assertThat(session.getHandle()).contains(original);
     assertThat(transcodeExecutor.getStoppedVariants()).isEmpty();
     assertThat(transcodeExecutor.getStartedTargets()).isEmpty();
@@ -2411,7 +2412,7 @@ class ProducerLifecycleServiceTest {
           public TargetedStart start(TranscodeRequest request, ExecutionTargetId target) {
             var start = super.start(request, target);
             if (target.equals(LIBX264_WORKER) && start instanceof TargetedStart.Accepted) {
-              segmentStore.addSegment(request.sessionId(), "segment1.m4s", new byte[] {1});
+              segmentStore.addSegment(request.registration(), "segment1.m4s", new byte[] {1});
             }
 
             return start;
@@ -2626,7 +2627,7 @@ class ProducerLifecycleServiceTest {
         lifecycle.prepareRequestedVariant(
             sessionId, StreamSession.defaultVariant(), "segment100.m4s");
     recover(seek);
-    segmentStore.addSegment(sessionId, "segment100.m4s", new byte[] {1});
+    segmentStore.addSegment(reg(sessionId), "segment100.m4s", new byte[] {1});
     transcodeExecutor.markDead(sessionId);
 
     var secondResult = recover(second);
@@ -2748,7 +2749,7 @@ class ProducerLifecycleServiceTest {
     var sessionId = session.getSessionId();
     lifecycle.prepareRequestedVariant(sessionId, "480p", "480p/segment30.m4s");
     if (newestRequestedSegmentStored) {
-      segmentStore.addSegment(sessionId, "480p/segment30.m4s", new byte[] {1});
+      segmentStore.addSegment(reg(sessionId), "480p/segment30.m4s", new byte[] {1});
     }
 
     var startedBefore = transcodeExecutor.getStartedRequests().size();
@@ -2775,7 +2776,7 @@ class ProducerLifecycleServiceTest {
     lifecycle.registerHls(session);
     lifecycle.startFirstListedVariant(session);
     var sessionId = session.getSessionId();
-    segmentStore.addSegment(sessionId, "480p/segment9.m4s", new byte[] {1});
+    segmentStore.addSegment(reg(sessionId), "480p/segment9.m4s", new byte[] {1});
     assertThat(StoredSegments.bytes(coordinator.deliver(sessionId, "480p", "480p/segment9.m4s")))
         .containsExactly(1);
     var startedBefore = transcodeExecutor.getStartedRequests().size();
@@ -2801,7 +2802,7 @@ class ProducerLifecycleServiceTest {
   void shouldLeaveProducerAloneWhenRequestedSegmentAlreadyExists() {
     var session = startedSession();
     var attempt = session.getHandle().orElseThrow().attemptId();
-    segmentStore.addSegment(session.getSessionId(), "segment2.m4s", new byte[] {1});
+    segmentStore.addSegment(session.getRegistration(), "segment2.m4s", new byte[] {1});
 
     assertThat(recover(session)).isEqualTo(RecoveryResult.WAITING);
 

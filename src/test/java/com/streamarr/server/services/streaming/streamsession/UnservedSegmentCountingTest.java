@@ -377,7 +377,7 @@ class UnservedSegmentCountingTest {
 
   private String storeWithoutAnnouncing(StreamSession session, int segmentIndex) {
     var name = storedName(session, segmentIndex);
-    segmentStore.addSegment(session.getSessionId(), name, new byte[] {1});
+    segmentStore.addSegment(session.getRegistration(), name, new byte[] {1});
     return name;
   }
 
@@ -424,7 +424,7 @@ class UnservedSegmentCountingTest {
     public TranscodeHandle start(TranscodeRequest request) {
       var name =
           SegmentNames.storedSegmentName(request.variantLabel(), SegmentNames.mediaSegmentName(0));
-      segmentStore.addSegment(request.sessionId(), name, new byte[] {1});
+      segmentStore.addSegment(request.registration(), name, new byte[] {1});
       unservedSegments.onMediaSegmentStored(
           new MediaSegmentStoredEvent(request.registration(), name));
       throw new TranscodeException("The worker disconnected during the start");
