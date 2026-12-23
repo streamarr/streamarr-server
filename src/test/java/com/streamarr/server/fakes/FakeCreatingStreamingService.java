@@ -4,7 +4,9 @@ import static com.streamarr.server.fixtures.StreamSessionFixture.defaultSessionB
 import static com.streamarr.server.fixtures.StreamSessionFixture.fullTranscodeDecision;
 import static com.streamarr.server.fixtures.StreamSessionFixture.remuxDecision;
 
+import com.streamarr.server.domain.streaming.MediaProbe;
 import com.streamarr.server.domain.streaming.StreamDelivery;
+import com.streamarr.server.domain.streaming.StreamInfo;
 import com.streamarr.server.domain.streaming.StreamSession;
 import com.streamarr.server.domain.streaming.StreamSessionRegistration;
 import com.streamarr.server.domain.streaming.VideoFormatConstraint;
@@ -15,6 +17,7 @@ import com.streamarr.server.services.streaming.PlaybackRequest;
 import com.streamarr.server.services.streaming.PlaybackSessionClose;
 import com.streamarr.server.services.streaming.StreamSessionAccess;
 import com.streamarr.server.services.streaming.StreamingService;
+import java.time.Duration;
 import java.time.Instant;
 import java.util.Collection;
 import java.util.List;
@@ -34,6 +37,7 @@ public final class FakeCreatingStreamingService implements StreamingService {
   private Runnable beforeNextDestroy = () -> {};
   private Runnable whileNextSessionStarts = () -> {};
   private Runnable afterNextSnapshot = () -> {};
+  private Runnable duringNextCopiedAudioEnd = () -> {};
   private BiFunction<
           CreateStreamSessionCommand,
           StreamSession.StreamSessionBuilder,
@@ -58,6 +62,11 @@ public final class FakeCreatingStreamingService implements StreamingService {
 
   public void afterNextSnapshot(Runnable callback) {
     afterNextSnapshot = callback;
+  }
+
+  /** Runs once while the next end of a copied audio track is read, which asks the workers. */
+  public void duringNextCopiedAudioEnd(Runnable callback) {
+    duringNextCopiedAudioEnd = callback;
   }
 
   /**
@@ -153,6 +162,17 @@ public final class FakeCreatingStreamingService implements StreamingService {
   private static boolean encodes(StreamSession session) {
     return session.getDelivery() == StreamDelivery.HLS
         && !session.getTranscodeDecision().transcodeMode().copiesVideo();
+  }
+
+  @Override
+  public Optional<Duration> copiedAudioEnd(
+      CreateStreamSessionCommand command,
+      MediaProbe source,
+      Optional<StreamInfo> selectedSubtitle) {
+    var callback = duringNextCopiedAudioEnd;
+    duringNextCopiedAudioEnd = () -> {};
+    callback.run();
+    return streams.copiedAudioEnd(command, source, selectedSubtitle);
   }
 
   @Override

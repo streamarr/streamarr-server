@@ -99,7 +99,8 @@ class PlaybackSession {
   private final List<PlaybackDecision> decisions = new ArrayList<>();
   private UnplayedDecisions unplayedDecisions = UnplayedDecisions.none();
   private final OpenTrackSwitches trackSwitches = new OpenTrackSwitches();
-  private Status status = Status.SHOWS_ACTIVITY;
+  // Volatile, because hasClosed() reads it without the lock.
+  private volatile Status status = Status.SHOWS_ACTIVITY;
   private final ReentrantLock lock = new ReentrantLock();
 
   /** A playback session whose first format attempt, {@code first}, is pending. */
@@ -585,8 +586,17 @@ class PlaybackSession {
     return identity;
   }
 
+  // Waits for an end in progress, which first removes the stream session and then closes.
   boolean isOpen() {
     return locked(() -> !isClosed());
+  }
+
+  /**
+   * Whether the playback session has closed, without waiting for its lock. A track switch keeps
+   * that lock while it waits for the workers.
+   */
+  boolean hasClosed() {
+    return isClosed();
   }
 
   private boolean isClosed() {

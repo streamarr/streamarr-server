@@ -212,7 +212,8 @@ public class PlaybackSessionService implements AutoCloseable {
   // entry added later would stay for good.
   private Optional<PlaybackSession> hold(
       PlaybackSession playback, StreamSessionRegistration registration) {
-    if (holds(playback.id())) {
+    var holder = Optional.ofNullable(sessions.get(playback.id()));
+    if (holder.isPresent() && !holder.get().hasClosed()) {
       return Optional.empty();
     }
 
