@@ -7,6 +7,7 @@ import static com.streamarr.server.services.streaming.remote.LiveWorkerConnectio
 import static com.streamarr.server.services.streaming.remote.LiveWorkerConnectionRegistryFixture.registration;
 import static com.streamarr.server.services.streaming.remote.LiveWorkerConnectionRegistryFixture.softwareEncoderAskedFor;
 import static com.streamarr.server.services.streaming.remote.LiveWorkerConnectionRegistryFixture.svtAv1Encoder;
+import static com.streamarr.server.services.streaming.remote.RegisteredJobs.registered;
 import static com.streamarr.server.support.OutcomeTestSupport.accepted;
 import static com.streamarr.server.support.OutcomeTestSupport.rejectionOf;
 import static com.streamarr.transcode.v1.ImageSubtitleFormat.IMAGE_SUBTITLE_FORMAT_PGS;
@@ -72,7 +73,7 @@ class PlannedEncodeDispatchTest {
     var worker = connect(listener, encode.features(), pgs.workerFormats);
     var job = plan(sessions, encode, pgs);
 
-    assertThat(sessions.dispatch(job, Optional.empty())).isPresent();
+    assertThat(sessions.dispatch(registered(job), Optional.empty())).isPresent();
     assertThat(worker.starts()).containsExactly(softwareEncoderAskedFor(job));
   }
 
@@ -100,10 +101,10 @@ class PlannedEncodeDispatchTest {
 
     worker.session().reportVideoEncoders(changed);
 
-    assertThat(sessions.dispatch(original, Optional.empty())).isEmpty();
+    assertThat(sessions.dispatch(registered(original), Optional.empty())).isEmpty();
     assertThat(worker.starts()).isEmpty();
     var alternative = plan(sessions, encode.as8BitSdr(), pgs);
-    assertThat(sessions.dispatch(alternative, Optional.empty())).isPresent();
+    assertThat(sessions.dispatch(registered(alternative), Optional.empty())).isPresent();
     assertThat(worker.starts()).containsExactly(softwareEncoderAskedFor(alternative));
   }
 
@@ -128,7 +129,7 @@ class PlannedEncodeDispatchTest {
                     sessions.encoders(SOURCE_NAMESPACE_ID, FREE_NOW).advertised(),
                     Pgs.BURN_IN.layer)))
         .isInstanceOf(CreateStreamSessionRejection.NoEligibleVideoFormat.class);
-    assertThat(sessions.dispatch(job, Optional.empty())).isEmpty();
+    assertThat(sessions.dispatch(registered(job), Optional.empty())).isEmpty();
     assertThat(originalWorker.starts()).isEmpty();
     assertThat(other.starts()).isEmpty();
   }
@@ -161,10 +162,10 @@ class PlannedEncodeDispatchTest {
         connect(
             listener, List.of(VIDEO_ENCODE_FEATURE_DOLBY_VISION_TO_PQ), Pgs.BURN_IN.workerFormats);
 
-    assertThat(sessions.dispatch(job, Optional.empty())).isEmpty();
+    assertThat(sessions.dispatch(registered(job), Optional.empty())).isEmpty();
 
     var replacement = connect(listener, DOLBY_VISION_TO_PQ.features(), Pgs.BURN_IN.workerFormats);
-    assertThat(sessions.dispatch(job, Optional.empty())).isPresent();
+    assertThat(sessions.dispatch(registered(job), Optional.empty())).isPresent();
     assertThat(replacement.starts()).containsExactly(softwareEncoderAskedFor(job));
     assertThat(eligible.starts()).isEmpty();
     assertThat(pq.starts()).isEmpty();
@@ -182,12 +183,12 @@ class PlannedEncodeDispatchTest {
     var job = plan(sessions, DOLBY_VISION_TO_PQ, Pgs.BURN_IN);
     var competing = plan(sessions, Av1EncodeCase.SDR_8_BIT, Pgs.CLIENT_LAYER);
     var target = busy.session().executionTarget();
-    assertThat(sessions.dispatchTo(target, competing, Optional.empty()))
+    assertThat(sessions.dispatchTo(target, registered(competing), Optional.empty()))
         .isInstanceOf(JobDispatch.Dispatched.class);
 
-    assertThat(sessions.dispatchTo(target, job, Optional.empty()))
+    assertThat(sessions.dispatchTo(target, registered(job), Optional.empty()))
         .isEqualTo(new JobDispatch.Refused(StartRefusal.NO_FREE_JOB_SLOT));
-    assertThat(sessions.dispatch(job, Optional.empty())).isPresent();
+    assertThat(sessions.dispatch(registered(job), Optional.empty())).isPresent();
     assertThat(busy.starts()).containsExactly(softwareEncoderAskedFor(competing));
     assertThat(free.starts()).containsExactly(softwareEncoderAskedFor(job));
   }

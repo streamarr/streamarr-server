@@ -4,6 +4,7 @@ import static com.streamarr.server.fixtures.PlaybackSessionFixture.acceptedPlayb
 import static com.streamarr.server.fixtures.PlaybackSessionFixture.playbackRequest;
 import static com.streamarr.server.fixtures.PlaybackSessionFixture.playbackServiceBuilder;
 import static com.streamarr.server.fixtures.PlaybackSessionFixture.startPlaybackBuilder;
+import static com.streamarr.server.fixtures.Registrations.reg;
 import static com.streamarr.server.fixtures.RemoteWorkerFixtures.SOURCE_NAMESPACE_ID;
 import static com.streamarr.server.fixtures.RemoteWorkerFixtures.softwareEncoder;
 import static com.streamarr.server.services.streaming.remote.LiveWorkerConnectionRegistryFixture.collecting;
@@ -119,7 +120,7 @@ class CopyMismatchRecoveryTest {
             UUID.randomUUID(),
             softwareEncoder(VideoCodecFamily.VIDEO_CODEC_FAMILY_H264, "libx264"));
     spare = ReportingWorker.connect(listener, worker, collecting(commands));
-    streams.beforeNextDestroy(() -> workerSessions.destroyStreamSession(stream));
+    streams.beforeNextDestroy(() -> workerSessions.destroyStreamSession(reg(stream)));
   }
 
   @AfterEach
@@ -174,7 +175,7 @@ class CopyMismatchRecoveryTest {
       throws Exception {
     try (var report = primary.pauseMismatch(Pause.CLASSIFYING)) {
       report.awaitDrain();
-      assertThat(workerSessions.terminalFailure(stream)).isEmpty();
+      assertThat(workerSessions.terminalFailure(reg(stream))).isEmpty();
       try (var independent = delivery("segment1.m4s")) {
         var copy = awaitReplacement(independent);
         report.finish();
@@ -203,10 +204,10 @@ class CopyMismatchRecoveryTest {
         var copy = awaitReplacement(request);
         report.finish();
         assertThat(unknownReports()).isOne();
-        assertThat(workerSessions.terminalFailure(stream)).isEmpty();
+        assertThat(workerSessions.terminalFailure(reg(stream))).isEmpty();
         assertThat(events.getEventsOfType(VideoCopyOutputMismatchEvent.class)).isEmpty();
         assertThat(scheduled).isEmpty();
-        assertThat(workerSessions.isRunning(stream, LABEL)).isTrue();
+        assertThat(workerSessions.isRunning(reg(stream), LABEL)).isTrue();
 
         var mismatch =
             JobAttemptFailed.newBuilder()
@@ -258,8 +259,9 @@ class CopyMismatchRecoveryTest {
   private void assertAutoRecovery(VariantJob failed) throws Exception {
     assertThat(primary.starts()).containsExactly(primary.job());
     assertThat(handle().status()).isEqualTo(TranscodeStatus.FAILED);
-    assertThat(workerSessions.isRunning(stream, LABEL)).isFalse();
-    assertThat(workerSessions.terminalFailure(stream)).contains(TranscodeFailure.OUTPUT_MISMATCH);
+    assertThat(workerSessions.isRunning(reg(stream), LABEL)).isFalse();
+    assertThat(workerSessions.terminalFailure(reg(stream)))
+        .contains(TranscodeFailure.OUTPUT_MISMATCH);
     assertThat(events.getEventsOfType(VideoCopyOutputMismatchEvent.class))
         .containsExactly(
             new VideoCopyOutputMismatchEvent(stream, fromProto(failed.getJobAttemptId()), LABEL));
@@ -274,7 +276,7 @@ class CopyMismatchRecoveryTest {
     var changed = next.currentFormatAttempt().streamSessionId();
     assertThat(changed).isNotEqualTo(stream);
     assertThat(sessions.findById(stream)).isEmpty();
-    assertThat(workerSessions.terminalFailure(stream)).isEmpty();
+    assertThat(workerSessions.terminalFailure(reg(stream))).isEmpty();
     assertEncodeOnSpare(changed);
   }
 

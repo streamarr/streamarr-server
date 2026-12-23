@@ -5,6 +5,7 @@ import static com.streamarr.server.domain.streaming.EncoderInventory.Scope.VERIF
 import static com.streamarr.server.fixtures.RemoteWorkerFixtures.SOURCE_NAMESPACE_ID;
 import static com.streamarr.server.fixtures.RemoteWorkerFixtures.keyframeVerifiedHardwareEncoder;
 import static com.streamarr.server.fixtures.RemoteWorkerFixtures.softwareEncoder;
+import static com.streamarr.server.services.streaming.remote.RegisteredJobs.registered;
 import static com.streamarr.server.services.streaming.remote.protocol.ProtoUuid.toProto;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.tuple;
@@ -83,7 +84,7 @@ class BurnInWorkerEligibilityTest {
         .containsExactly(burnInWorker.executionTarget());
     assertThat(sessions.availableSlots(SOURCE_NAMESPACE_ID, job.getDecision(), Optional.empty()))
         .isOne();
-    assertThat(sessions.dispatch(job, Optional.empty())).isPresent();
+    assertThat(sessions.dispatch(registered(job), Optional.empty())).isPresent();
     assertThat(withBurnIn).anyMatch(EstablishWorkerSessionResponse::hasStartVariant);
     assertThat(withoutBurnIn).noneMatch(EstablishWorkerSessionResponse::hasStartVariant);
   }
@@ -108,7 +109,7 @@ class BurnInWorkerEligibilityTest {
         .isEmpty();
     assertThat(sessions.availableSlots(SOURCE_NAMESPACE_ID, job.getDecision(), Optional.empty()))
         .isZero();
-    assertThat(sessions.dispatch(job, Optional.empty())).isEmpty();
+    assertThat(sessions.dispatch(registered(job), Optional.empty())).isEmpty();
     assertThat(responses).noneMatch(EstablishWorkerSessionResponse::hasStartVariant);
   }
 
@@ -118,7 +119,7 @@ class BurnInWorkerEligibilityTest {
     var responses = new CopyOnWriteArrayList<EstablishWorkerSessionResponse>();
     ReportingWorker.connect(listener, worker(), collecting(responses));
 
-    assertThat(sessions.dispatch(h264Encode(), Optional.empty())).isPresent();
+    assertThat(sessions.dispatch(registered(h264Encode()), Optional.empty())).isPresent();
     assertThat(responses).anyMatch(EstablishWorkerSessionResponse::hasStartVariant);
   }
 
@@ -133,7 +134,7 @@ class BurnInWorkerEligibilityTest {
     var job = h264Encode().toBuilder();
     job.getDecisionBuilder().setBurnedInSubtitle(subtitle);
 
-    assertThat(sessions.dispatch(job.build(), Optional.empty())).isPresent();
+    assertThat(sessions.dispatch(registered(job.build()), Optional.empty())).isPresent();
     assertThat(responses)
         .filteredOn(EstablishWorkerSessionResponse::hasStartVariant)
         .extracting(
@@ -157,7 +158,7 @@ class BurnInWorkerEligibilityTest {
     assertThat(
             sessions.eligibleWorkers(SOURCE_NAMESPACE_ID, job.getDecision(), Optional.of(pinned)))
         .isEmpty();
-    assertThat(sessions.dispatch(job, Optional.of(pinned))).isEmpty();
+    assertThat(sessions.dispatch(registered(job), Optional.of(pinned))).isEmpty();
   }
 
   @Test
@@ -179,7 +180,7 @@ class BurnInWorkerEligibilityTest {
     assertThat(
             sessions.eligibleWorkers(SOURCE_NAMESPACE_ID, job.getDecision(), Optional.of(pinned)))
         .containsExactly(burnInWorker.executionTarget());
-    assertThat(sessions.dispatch(job, Optional.of(pinned))).isPresent();
+    assertThat(sessions.dispatch(registered(job), Optional.of(pinned))).isPresent();
   }
 
   // A 10-bit encode that burns in a subtitle needs both on one worker: an encoder that writes 10
@@ -202,7 +203,7 @@ class BurnInWorkerEligibilityTest {
         .isEmpty();
     assertThat(sessions.availableSlots(SOURCE_NAMESPACE_ID, job.getDecision(), Optional.empty()))
         .isZero();
-    assertThat(sessions.dispatch(job.build(), Optional.empty())).isEmpty();
+    assertThat(sessions.dispatch(registered(job.build()), Optional.empty())).isEmpty();
 
     var bothWorker =
         ReportingWorker.connect(listener, writing10Bits(workerBurningIn(pgs)), collecting(both));
@@ -210,7 +211,7 @@ class BurnInWorkerEligibilityTest {
         .containsExactly(bothWorker.executionTarget());
     assertThat(sessions.availableSlots(SOURCE_NAMESPACE_ID, job.getDecision(), Optional.empty()))
         .isOne();
-    assertThat(sessions.dispatch(job.build(), Optional.empty())).isPresent();
+    assertThat(sessions.dispatch(registered(job.build()), Optional.empty())).isPresent();
     assertThat(both).anyMatch(EstablishWorkerSessionResponse::hasStartVariant);
     assertThat(tenBitOnly).noneMatch(EstablishWorkerSessionResponse::hasStartVariant);
     assertThat(burnInOnly).noneMatch(EstablishWorkerSessionResponse::hasStartVariant);
@@ -240,7 +241,7 @@ class BurnInWorkerEligibilityTest {
 
     assertThat(sessions.eligibleWorkers(SOURCE_NAMESPACE_ID, job.getDecision(), Optional.empty()))
         .containsExactly(burnInWorker.executionTarget());
-    assertThat(sessions.dispatch(job.build(), Optional.empty()))
+    assertThat(sessions.dispatch(registered(job.build()), Optional.empty()))
         .map(JobDispatch.Dispatched::dispatch)
         .get()
         .isInstanceOfSatisfying(
@@ -306,7 +307,7 @@ class BurnInWorkerEligibilityTest {
     worker.reportVideoEncoders(
         VideoEncodersChanged.newBuilder().addVideoEncoders(H264_NVENC).build());
 
-    assertThat(sessions.dispatch(burnInJob(vobSub), Optional.empty()))
+    assertThat(sessions.dispatch(registered(burnInJob(vobSub)), Optional.empty()))
         .map(JobDispatch.Dispatched::dispatch)
         .get()
         .isInstanceOfSatisfying(
@@ -344,8 +345,8 @@ class BurnInWorkerEligibilityTest {
             sessions.eligibleWorkers(
                 SOURCE_NAMESPACE_ID, burnInJob(format).getDecision(), Optional.empty()))
         .isEmpty();
-    assertThat(sessions.dispatch(burnInJob(format), Optional.empty())).isEmpty();
-    assertThat(sessions.dispatch(h264Encode(), Optional.empty())).isPresent();
+    assertThat(sessions.dispatch(registered(burnInJob(format)), Optional.empty())).isEmpty();
+    assertThat(sessions.dispatch(registered(h264Encode()), Optional.empty())).isPresent();
   }
 
   // A worker that registers again states its capabilities afresh, and its new connection replaces
@@ -374,8 +375,8 @@ class BurnInWorkerEligibilityTest {
             sessions.eligibleWorkers(
                 SOURCE_NAMESPACE_ID, burnInJob(pgs).getDecision(), Optional.empty()))
         .isEmpty();
-    assertThat(sessions.dispatch(burnInJob(pgs), Optional.empty())).isEmpty();
-    assertThat(sessions.dispatch(h264Encode(), Optional.empty())).isPresent();
+    assertThat(sessions.dispatch(registered(burnInJob(pgs)), Optional.empty())).isEmpty();
+    assertThat(sessions.dispatch(registered(h264Encode()), Optional.empty())).isPresent();
     assertThat(secondConnection).anyMatch(EstablishWorkerSessionResponse::hasStartVariant);
     assertThat(firstConnection.responses)
         .noneMatch(EstablishWorkerSessionResponse::hasStartVariant);

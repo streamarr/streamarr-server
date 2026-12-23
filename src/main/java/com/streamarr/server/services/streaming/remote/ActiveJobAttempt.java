@@ -2,6 +2,7 @@ package com.streamarr.server.services.streaming.remote;
 
 import static com.streamarr.server.services.streaming.remote.protocol.ProtoUuid.fromProto;
 
+import com.streamarr.server.domain.streaming.StreamSessionRegistration;
 import com.streamarr.server.services.streaming.StartRefusal;
 import com.streamarr.transcode.v1.SegmentUploadMetadata;
 import com.streamarr.transcode.v1.VariantJob;
@@ -31,6 +32,7 @@ final class ActiveJobAttempt {
 
   final JobAttemptRoute route;
   final UUID id;
+  final StreamSessionRegistration registration;
   final VariantJob job;
   final VariantDispatch dispatch;
   private final Optional<CompletableFuture<Boolean>> confirmation;
@@ -41,10 +43,13 @@ final class ActiveJobAttempt {
   private State state = State.RESERVED;
 
   ActiveJobAttempt(
-      @NonNull JobAttemptRoute route, @NonNull VariantJob job, @NonNull VariantDispatch dispatch) {
+      @NonNull JobAttemptRoute route,
+      @NonNull StreamSessionJob streamSessionJob,
+      @NonNull VariantDispatch dispatch) {
     this.route = route;
+    registration = streamSessionJob.registration();
+    job = streamSessionJob.job();
     id = fromProto(job.getJobAttemptId());
-    this.job = job;
     this.dispatch = dispatch;
     confirmation =
         dispatch instanceof VariantDispatch.Encode
@@ -156,9 +161,12 @@ final class ActiveJobAttempt {
     }
   }
 
-  boolean matches(UUID streamSessionId, String variantLabel) {
-    return fromProto(job.getStreamSessionId()).equals(streamSessionId)
-        && job.getVariant().getVariantLabel().equals(variantLabel);
+  boolean belongsTo(StreamSessionRegistration streamSession) {
+    return registration.streamSessionId().equals(streamSession.streamSessionId());
+  }
+
+  boolean matches(StreamSessionRegistration streamSession, String variantLabel) {
+    return belongsTo(streamSession) && job.getVariant().getVariantLabel().equals(variantLabel);
   }
 
   boolean authorizes(SegmentUploadMetadata metadata) {

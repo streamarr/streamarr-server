@@ -1,7 +1,9 @@
 package com.streamarr.server.services.streaming.remote;
 
+import static com.streamarr.server.fixtures.Registrations.reg;
 import static com.streamarr.server.fixtures.RemoteWorkerFixtures.awaitExposedWorker;
 import static com.streamarr.server.fixtures.RemoteWorkerFixtures.plaintextChannelBuilder;
+import static com.streamarr.server.services.streaming.remote.RegisteredJobs.registered;
 import static org.assertj.core.api.Assertions.assertThat;
 
 import com.streamarr.server.fakes.CapturingEventPublisher;
@@ -79,7 +81,7 @@ class WorkerDispatchFlowControlIT {
               executor.submit(() -> {
                 var sent = 0;
                 for (var i = 0; i < FLOOD_COMMANDS; i++) {
-                  if (sessions.dispatch(variantJob(), Optional.empty()).isPresent()) {
+                  if (sessions.dispatch(registered(variantJob()), Optional.empty()).isPresent()) {
                     sent++;
                   }
                 }
@@ -92,7 +94,7 @@ class WorkerDispatchFlowControlIT {
         try (var executor = Executors.newVirtualThreadPerTaskExecutor()) {
           unknownSessionRunning =
               executor
-                  .submit(() -> sessions.isRunning(UUID.randomUUID(), "720p"))
+                  .submit(() -> sessions.isRunning(reg(UUID.randomUUID()), "720p"))
                   .get(2, TimeUnit.SECONDS);
         }
 
@@ -116,7 +118,8 @@ class WorkerDispatchFlowControlIT {
     var job = variantJob();
     var targets =
         sessions.eligibleWorkers(SOURCE_NAMESPACE_ID, job.getDecision(), Optional.empty());
-    var dispatched = sessions.dispatchTo(targets.iterator().next(), job, Optional.empty());
+    var dispatched =
+        sessions.dispatchTo(targets.iterator().next(), registered(job), Optional.empty());
     sessions.close();
     return dispatched instanceof JobDispatch.Dispatched;
   }

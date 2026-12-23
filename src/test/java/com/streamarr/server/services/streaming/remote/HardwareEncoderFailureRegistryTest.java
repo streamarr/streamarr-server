@@ -2,9 +2,11 @@ package com.streamarr.server.services.streaming.remote;
 
 import static com.streamarr.server.domain.streaming.EncoderInventory.Scope.FREE_NOW;
 import static com.streamarr.server.domain.streaming.EncoderInventory.Scope.VERIFIED;
+import static com.streamarr.server.fixtures.Registrations.reg;
 import static com.streamarr.server.fixtures.RemoteWorkerFixtures.SOURCE_NAMESPACE_ID;
 import static com.streamarr.server.fixtures.RemoteWorkerFixtures.keyframeVerifiedHardwareEncoder;
 import static com.streamarr.server.fixtures.RemoteWorkerFixtures.softwareEncoder;
+import static com.streamarr.server.services.streaming.remote.RegisteredJobs.registered;
 import static com.streamarr.server.services.streaming.remote.protocol.ProtoUuid.fromProto;
 import static com.streamarr.server.services.streaming.remote.protocol.ProtoUuid.toProto;
 import static org.assertj.core.api.Assertions.assertThat;
@@ -118,7 +120,7 @@ class HardwareEncoderFailureRegistryTest {
     var responses = new CopyOnWriteArrayList<EstablishWorkerSessionResponse>();
     ReportingWorker.connect(listener, nvencWorker(workerId, 2), collecting(responses));
 
-    var dispatched = sessions.dispatch(h264Encode(true), Optional.empty());
+    var dispatched = sessions.dispatch(registered(h264Encode(true)), Optional.empty());
 
     assertThat(dispatched)
         .map(JobDispatch.Dispatched::dispatch)
@@ -139,7 +141,7 @@ class HardwareEncoderFailureRegistryTest {
     ReportingWorker.connect(
         listener, registration.build(), collecting(new CopyOnWriteArrayList<>()));
 
-    assertThat(sessions.dispatch(h264Encode(true), Optional.empty())).isEmpty();
+    assertThat(sessions.dispatch(registered(h264Encode(true)), Optional.empty())).isEmpty();
     assertThat(
             sessions.availableSlots(
                 SOURCE_NAMESPACE_ID, h264Encode(true).getDecision(), Optional.empty()))
@@ -157,7 +159,7 @@ class HardwareEncoderFailureRegistryTest {
         ReportingWorker.connect(
             listener, nvencWorker(workerId, 1), collecting(new CopyOnWriteArrayList<>()));
     var job = h264Encode(false);
-    sessions.dispatch(job, Optional.empty());
+    sessions.dispatch(registered(job), Optional.empty());
 
     worker.reportFailed(hardwareFailure(job));
 
@@ -168,8 +170,8 @@ class HardwareEncoderFailureRegistryTest {
                 .jobAttemptId(fromProto(job.getJobAttemptId()))
                 .variantLabel("720p")
                 .build());
-    assertThat(sessions.terminalFailure(fromProto(job.getStreamSessionId()))).isEmpty();
-    assertThat(sessions.dispatch(h264Encode(false), Optional.empty())).isPresent();
+    assertThat(sessions.terminalFailure(reg(fromProto(job.getStreamSessionId())))).isEmpty();
+    assertThat(sessions.dispatch(registered(h264Encode(false)), Optional.empty())).isPresent();
   }
 
   @Test
@@ -180,12 +182,12 @@ class HardwareEncoderFailureRegistryTest {
         ReportingWorker.connect(
             listener, nvencWorker(workerId, 1), collecting(new CopyOnWriteArrayList<>()));
     var job = h264Encode(true);
-    sessions.dispatch(job, Optional.empty());
+    sessions.dispatch(registered(job), Optional.empty());
 
     worker.reportFailed(hardwareFailure(job));
 
     assertThat(events.getEventsOfType(HardwareEncoderFailedEvent.class)).isEmpty();
-    assertThat(sessions.hasHardwareEncoderFailed(fromProto(job.getStreamSessionId()), "720p"))
+    assertThat(sessions.hasHardwareEncoderFailed(reg(fromProto(job.getStreamSessionId())), "720p"))
         .isFalse();
   }
 
@@ -213,7 +215,8 @@ class HardwareEncoderFailureRegistryTest {
                 nvencWorker(UNVERIFIED_LIBX264_WORKER_ID, libx264Verified(false)),
                 collecting(responses.get(1))));
     var failed = h264Encode(false);
-    sessions.dispatchTo(workers.get(failing).executionTarget(), failed, Optional.empty());
+    sessions.dispatchTo(
+        workers.get(failing).executionTarget(), registered(failed), Optional.empty());
     workers.get(failing).reportFailed(hardwareFailure(failed));
     responses.forEach(List::clear);
     var continuation = h264Encode(true);
@@ -222,7 +225,7 @@ class HardwareEncoderFailureRegistryTest {
             .encoders(SOURCE_NAMESPACE_ID, FREE_NOW, continuation.getDecision())
             .preferredFor(SOFTWARE_H264);
 
-    sessions.dispatch(continuation, chosen);
+    sessions.dispatch(registered(continuation), chosen);
 
     assertThat(chosen).map(WorkerVerifiedEncoder::keyframeVerified).contains(failing == 0);
     assertThat(responses.get(failing)).anyMatch(EstablishWorkerSessionResponse::hasStartVariant);
@@ -339,12 +342,12 @@ class HardwareEncoderFailureRegistryTest {
     var responses = new CopyOnWriteArrayList<EstablishWorkerSessionResponse>();
     var worker = ReportingWorker.connect(listener, nvencWorker(workerId, 2), collecting(responses));
     worker.reportVideoEncoders(VideoEncodersChanged.newBuilder().addVideoEncoders(LIBX264).build());
-    var admitted = sessions.dispatch(h264Encode(false), Optional.empty());
+    var admitted = sessions.dispatch(registered(h264Encode(false)), Optional.empty());
     worker.reportVideoEncoders(
         VideoEncodersChanged.newBuilder().addVideoEncoders(H264_NVENC).build());
     responses.clear();
 
-    var seek = sessions.dispatch(h264Encode(false), Optional.of(PINNED_LIBX264));
+    var seek = sessions.dispatch(registered(h264Encode(false)), Optional.of(PINNED_LIBX264));
 
     assertThat(admitted)
         .map(JobDispatch.Dispatched::dispatch)
@@ -370,7 +373,7 @@ class HardwareEncoderFailureRegistryTest {
     worker.reportVideoEncoders(VideoEncodersChanged.newBuilder().addVideoEncoders(LIBX264).build());
     responses.clear();
 
-    sessions.dispatch(h264Encode(false), Optional.empty());
+    sessions.dispatch(registered(h264Encode(false)), Optional.empty());
 
     assertThat(responses)
         .singleElement()
@@ -392,7 +395,7 @@ class HardwareEncoderFailureRegistryTest {
         worker.reportVideoEncoders(
             VideoEncodersChanged.newBuilder().addVideoEncoders(LIBX264).build()));
 
-    var dispatched = sessions.dispatch(h264Encode(false), Optional.empty());
+    var dispatched = sessions.dispatch(registered(h264Encode(false)), Optional.empty());
 
     assertThat(dispatched)
         .map(JobDispatch.Dispatched::dispatch)
@@ -411,14 +414,14 @@ class HardwareEncoderFailureRegistryTest {
             listener, nvencWorker(workerId, 1), collecting(new CopyOnWriteArrayList<>()));
     var job = h264Encode(false);
     var streamSessionId = fromProto(job.getStreamSessionId());
-    sessions.dispatch(job, Optional.empty());
+    sessions.dispatch(registered(job), Optional.empty());
 
     worker.reportFailed(hardwareFailure(job));
 
-    assertThat(sessions.hasHardwareEncoderFailed(streamSessionId, "720p")).isTrue();
-    assertThat(sessions.hasHardwareEncoderFailed(streamSessionId, "480p")).isFalse();
-    sessions.destroyStreamSession(streamSessionId);
-    assertThat(sessions.hasHardwareEncoderFailed(streamSessionId, "720p")).isFalse();
+    assertThat(sessions.hasHardwareEncoderFailed(reg(streamSessionId), "720p")).isTrue();
+    assertThat(sessions.hasHardwareEncoderFailed(reg(streamSessionId), "480p")).isFalse();
+    sessions.destroyStreamSession(reg(streamSessionId));
+    assertThat(sessions.hasHardwareEncoderFailed(reg(streamSessionId), "720p")).isFalse();
   }
 
   // The worker withdrew NVENC before it read a job sent for NVENC without the software flag, so it
@@ -434,13 +437,13 @@ class HardwareEncoderFailureRegistryTest {
             listener, nvencWorker(workerId, 2), collecting(new CopyOnWriteArrayList<>()));
     var job = h264Encode(false);
     var streamSessionId = fromProto(job.getStreamSessionId());
-    sessions.dispatch(job, Optional.empty());
+    sessions.dispatch(registered(job), Optional.empty());
     worker.reportVideoEncoders(VideoEncodersChanged.newBuilder().addVideoEncoders(LIBX264).build());
 
     worker.reportStarted(startedOn(job, LIBX264));
 
-    assertThat(sessions.hasHardwareEncoderFailed(streamSessionId, "720p")).isTrue();
-    assertThat(sessions.isRunning(streamSessionId, "720p")).isFalse();
+    assertThat(sessions.hasHardwareEncoderFailed(reg(streamSessionId), "720p")).isTrue();
+    assertThat(sessions.isRunning(reg(streamSessionId), "720p")).isFalse();
     assertThat(events.getEventsOfType(HardwareEncoderFailedEvent.class))
         .containsExactly(
             HardwareEncoderFailedEvent.builder()
@@ -460,7 +463,7 @@ class HardwareEncoderFailureRegistryTest {
         ReportingWorker.connect(
             listener, nvencWorker(UUID.randomUUID(), 1), collecting(new CopyOnWriteArrayList<>()));
     var job = h264Encode(false);
-    assertThat(sessions.dispatch(job, Optional.of(PINNED_NVENC))).isPresent();
+    assertThat(sessions.dispatch(registered(job), Optional.of(PINNED_NVENC))).isPresent();
     worker.reportVideoEncoders(VideoEncodersChanged.newBuilder().addVideoEncoders(LIBX264).build());
     assertThat(sessions.encoders(SOURCE_NAMESPACE_ID, FREE_NOW).hardwareCodecFamilies()).isEmpty();
 
@@ -476,7 +479,7 @@ class HardwareEncoderFailureRegistryTest {
     worker.reportStarted(started);
 
     assertThat(sessions.hasConnectedWorker(SOURCE_NAMESPACE_ID)).isFalse();
-    assertThat(sessions.hasHardwareEncoderFailed(fromProto(job.getStreamSessionId()), "720p"))
+    assertThat(sessions.hasHardwareEncoderFailed(reg(fromProto(job.getStreamSessionId())), "720p"))
         .isFalse();
     assertThat(events.getEventsOfType(HardwareEncoderFailedEvent.class)).isEmpty();
   }

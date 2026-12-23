@@ -2,6 +2,7 @@ package com.streamarr.server.services.streaming.remote;
 
 import static com.streamarr.server.fixtures.HlsStreamingServiceFixture.hlsStreamingServiceBuilder;
 import static com.streamarr.server.fixtures.PlaybackProbeServiceFixture.playbackProbeServiceBuilder;
+import static com.streamarr.server.fixtures.Registrations.reg;
 import static com.streamarr.server.fixtures.RemoteWorkerFixtures.SOURCE_NAMESPACE_ID;
 import static com.streamarr.server.fixtures.RemoteWorkerFixtures.WORKER_ID;
 import static com.streamarr.server.fixtures.RemoteWorkerFixtures.plaintextChannelBuilder;
@@ -158,7 +159,8 @@ class CopyWorkerSlotsIT {
         .allSatisfy(job ->
             assertThat(
                     sessions.isRunning(
-                        fromProto(job.getStreamSessionId()), job.getVariant().getVariantLabel()))
+                        reg(fromProto(job.getStreamSessionId())),
+                        job.getVariant().getVariantLabel()))
                 .isTrue());
     assertThat(rejectionOf(secondEncode))
         .isInstanceOf(CreateStreamSessionRejection.TranscodeCapacityUnavailable.class);

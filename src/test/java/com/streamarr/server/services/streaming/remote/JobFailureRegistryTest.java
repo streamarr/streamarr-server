@@ -1,11 +1,13 @@
 package com.streamarr.server.services.streaming.remote;
 
+import static com.streamarr.server.fixtures.Registrations.reg;
 import static com.streamarr.server.fixtures.RemoteWorkerFixtures.SOURCE_NAMESPACE_ID;
 import static com.streamarr.server.fixtures.RemoteWorkerFixtures.WORKER_ID;
 import static com.streamarr.server.fixtures.RemoteWorkerFixtures.keyframeVerifiedHardwareEncoder;
 import static com.streamarr.server.fixtures.RemoteWorkerFixtures.streamCopyDecision;
 import static com.streamarr.server.services.streaming.remote.LiveWorkerConnectionRegistryFixture.collecting;
 import static com.streamarr.server.services.streaming.remote.LiveWorkerConnectionRegistryFixture.registration;
+import static com.streamarr.server.services.streaming.remote.RegisteredJobs.registered;
 import static com.streamarr.server.services.streaming.remote.protocol.ProtoUuid.fromProto;
 import static com.streamarr.server.services.streaming.remote.protocol.ProtoUuid.toProto;
 import static com.streamarr.transcode.v1.JobAttemptFailure.JOB_ATTEMPT_FAILURE_COPY_CAP_REACHED;
@@ -81,7 +83,7 @@ class JobFailureRegistryTest {
         var executor = Executors.newVirtualThreadPerTaskExecutor()) {
       var reporting = executor.submit(() -> fail(job, JOB_ATTEMPT_FAILURE_OUTPUT_MISMATCH));
       assertThat(wake.await(Duration.ofSeconds(5))).isTrue();
-      assertThat(sessions.terminalFailure(session)).contains(TranscodeFailure.OUTPUT_MISMATCH);
+      assertThat(sessions.terminalFailure(reg(session))).contains(TranscodeFailure.OUTPUT_MISMATCH);
       published.get(5, TimeUnit.SECONDS);
 
       executor
@@ -121,8 +123,8 @@ class JobFailureRegistryTest {
         var executor = Executors.newVirtualThreadPerTaskExecutor()) {
       var reporting = executor.submit(() -> fail(job, JOB_ATTEMPT_FAILURE_HARDWARE_ENCODER_FAILED));
       assertThat(wake.await(Duration.ofSeconds(5))).isTrue();
-      assertThat(sessions.hasHardwareEncoderFailed(session, VARIANT)).isTrue();
-      assertThat(sessions.terminalFailure(session)).isEmpty();
+      assertThat(sessions.hasHardwareEncoderFailed(reg(session), VARIANT)).isTrue();
+      assertThat(sessions.terminalFailure(reg(session))).isEmpty();
       resume.complete(null);
       reporting.get(5, TimeUnit.SECONDS);
     }
@@ -148,7 +150,7 @@ class JobFailureRegistryTest {
     assertThat(sessions.availableSlots(SOURCE_NAMESPACE_ID)).isOne();
 
     assertThat(published).isNotDone();
-    assertThat(sessions.terminalFailure(session)).isEmpty();
+    assertThat(sessions.terminalFailure(reg(session))).isEmpty();
   }
 
   @Test
@@ -156,15 +158,16 @@ class JobFailureRegistryTest {
       "Should acknowledge only once and leave the replacement alone when a stopped job fails")
   void shouldAcknowledgeOnlyOnceAndLeaveTheReplacementAloneWhenAStoppedJobFails() {
     var job = start(streamCopyDecision());
-    assertThat(sessions.stopVariant(session, VARIANT, fromProto(job.getJobAttemptId()))).isTrue();
+    assertThat(sessions.stopVariant(reg(session), VARIANT, fromProto(job.getJobAttemptId())))
+        .isTrue();
     start(streamCopyDecision());
 
     fail(job, JOB_ATTEMPT_FAILURE_OUTPUT_MISMATCH);
     assertThat(unknownReports()).isZero();
     fail(job, JOB_ATTEMPT_FAILURE_OUTPUT_MISMATCH);
     assertThat(unknownReports()).isOne();
-    assertThat(sessions.isRunning(session, VARIANT)).isTrue();
-    assertThat(sessions.terminalFailure(session)).isEmpty();
+    assertThat(sessions.isRunning(reg(session), VARIANT)).isTrue();
+    assertThat(sessions.terminalFailure(reg(session))).isEmpty();
     assertThat(published).isNotDone();
   }
 
@@ -182,7 +185,7 @@ class JobFailureRegistryTest {
             .setVariant(VariantSpec.newBuilder().setVariantLabel(VARIANT))
             .setDecision(decision)
             .build();
-    assertThat(sessions.dispatch(job, Optional.empty())).isPresent();
+    assertThat(sessions.dispatch(registered(job), Optional.empty())).isPresent();
     return job;
   }
 

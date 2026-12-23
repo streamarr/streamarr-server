@@ -947,7 +947,7 @@ class RemotePlaybackIT {
     // Once stopped, a job attempt of an earlier test can neither upload nor hold the worker's one
     // slot in the next test. A copy holds no slot, so the slot wait cannot see a running one.
     private void reset() throws IOException {
-      streamSessionIds.forEach(sessions::destroyStreamSession);
+      streamSessionIds.forEach(id -> sessions.destroyStreamSession(reg(id)));
       streamSessionIds.clear();
       await()
           .pollDelay(Duration.ZERO)
