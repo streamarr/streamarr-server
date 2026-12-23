@@ -28,14 +28,22 @@ import com.streamarr.server.support.BoundedTask;
 import com.streamarr.transcode.v1.EstablishWorkerSessionResponse;
 import com.streamarr.transcode.v1.JobAttemptFailed;
 import com.streamarr.transcode.v1.JobAttemptFailure;
+import com.streamarr.transcode.v1.JobAttemptStarted;
 import com.streamarr.transcode.v1.VariantJob;
 import com.streamarr.transcode.v1.VariantSpec;
 import com.streamarr.transcode.v1.WorkerRegistration;
+import com.streamarr.transcode.v1.WorkerVerifiedVideoEncoder;
+import io.grpc.stub.StreamObserver;
 import java.nio.file.Path;
 import java.time.Duration;
+import java.util.List;
 import java.util.Optional;
+import java.util.Set;
 import java.util.UUID;
+import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicReference;
+import java.util.function.Predicate;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
@@ -45,6 +53,12 @@ import org.junit.jupiter.api.Test;
 @Tag("UnitTest")
 @DisplayName("Failure During A Lock Wait Tests")
 class FailureDuringLockWaitTest {
+
+  private static final Predicate<EstablishWorkerSessionResponse> HAS_START =
+      EstablishWorkerSessionResponse::hasStartVariant;
+
+  private static final WorkerVerifiedVideoEncoder SOFTWARE_ENCODER =
+      softwareEncoder(VIDEO_CODEC_FAMILY_H264, "libx264");
 
   // Well inside the five seconds for which the other dispatch waits.
   private static final Duration BOUND = Duration.ofSeconds(2);
@@ -85,10 +99,7 @@ class FailureDuringLockWaitTest {
       await()
           .atMost(BOUND)
           .until(() -> start.isBlockedEntering(WorkerSessions.class, "stopLeftVariant"));
-      reportFailed(
-          worker,
-          attemptOf(switching, "1080p"),
-          JobAttemptFailure.JOB_ATTEMPT_FAILURE_STARTUP_FAILED);
+      reportStartupFailed(worker, switching, "1080p");
       otherDispatch.get().release();
       start.await(BOUND);
     }
@@ -100,8 +111,8 @@ class FailureDuringLockWaitTest {
 
   @Test
   @DisplayName(
-      "Should start no other job attempt and continue in software when the hardware encoder fails"
-          + " while a relocation waits for a dispatch")
+      "Should start no other job attempt and ask for the software encoder when the hardware encoder"
+          + " fails while a relocation waits for a dispatch")
   void shouldStartNoOtherJobAttemptWhenTheHardwareEncoderFailsWhileARelocationWaitsForADispatch()
       throws Exception {
     var worker = ReportingWorker.connect(listener, hardwareWorker());
@@ -125,13 +136,88 @@ class FailureDuringLockWaitTest {
       assertThat(request.await(BOUND)).isInstanceOf(SegmentDelivery.Unrecoverable.class);
     }
 
-    assertThat(spare.commands()).noneMatch(EstablishWorkerSessionResponse::hasStartVariant);
+    assertThat(spare.commands()).noneMatch(HAS_START);
     assertThat(events.getEventsOfType(RequestedVariantHardwareEncoderFailedEvent.class))
         .containsExactly(
             RequestedVariantHardwareEncoderFailedEvent.builder()
                 .streamSessionId(session.getSessionId())
                 .variantLabel("480p")
                 .build());
+  }
+
+  // The failure frees a job slot, so no variant has to stop for the new viewer.
+  @Test
+  @DisplayName(
+      "Should start a new viewer before the left variant's segment publication ends when the"
+          + " requested variant has failed")
+  void shouldStartANewViewerBeforeTheLeftVariantsPublicationEndsWhenTheRequestedVariantHasFailed()
+      throws Exception {
+    var worker = ReportingWorker.connect(listener, softwareWorkerWithTwoSlots());
+    var switching = switchingFrom480pTo1080p();
+    var newcomer = registeredLadderSession();
+    var left = startedJobs(worker).getFirst();
+    worker.reportStarted(
+        JobAttemptStarted.newBuilder()
+            .setJobAttemptId(left.getJobAttemptId())
+            .setEncoderBackend(SOFTWARE_ENCODER.getBackend())
+            .build());
+    store.pauseNextPublication(PublicationPause.BEFORE_THE_SEGMENT_IS_READABLE);
+    streamSessions.beforeNextLookupOf(
+        switching.getSessionId(), () -> reportStartupFailed(worker, switching, "1080p"));
+
+    try (var upload =
+        BoundedTask.start(() -> worker.upload(worker.segmentOf(left, "segment0.m4s")))) {
+      store.awaitPausedPublication();
+      try (var start = BoundedTask.start(() -> rig.lifecycle().startFirstListedVariant(newcomer))) {
+        start.await(BOUND);
+        assertThat(upload.isDone()).as("the publication has ended").isFalse();
+      } finally {
+        store.releasePublication();
+      }
+
+      upload.await(BOUND);
+    } finally {
+      store.releasePublication();
+    }
+
+    assertThat(worker.commands()).noneMatch(EstablishWorkerSessionResponse::hasStopVariant);
+    assertThat(workerSessions.isRunning(newcomer.getRegistration(), "480p")).isTrue();
+  }
+
+  @Test
+  @DisplayName(
+      "Should not stop the left variant when the requested variant fails while the stop waits for"
+          + " another command to be sent")
+  void shouldNotStopTheLeftVariantWhenTheRequestedVariantFailsWhileTheStopWaitsForACommand()
+      throws Exception {
+    var transport = new YieldHoldingTransport();
+    var worker = ReportingWorker.connect(listener, registration(UUID.randomUUID(), 2), transport);
+    var left = started(variantJob());
+    var requested = started(variantOf(left, "1080p"));
+
+    try (var yield =
+        BoundedTask.start(() ->
+            workerSessions.yieldToSeek(
+                worker.executionTarget(), Set.of(), Duration.ofSeconds(5)))) {
+      transport.awaitYield();
+      try (var stop = BoundedTask.start(() -> workerSessions.stopLeftVariant(stopOf(left)))) {
+        await().atMost(BOUND).until(stop::isBlockedOnAMonitor);
+        reportFailed(
+            worker,
+            fromProto(requested.job().getJobAttemptId()),
+            JobAttemptFailure.JOB_ATTEMPT_FAILURE_STARTUP_FAILED);
+        transport.releaseYield();
+
+        assertThat(stop.await(BOUND)).isFalse();
+      } finally {
+        transport.releaseYield();
+      }
+
+      yield.await(BOUND);
+    }
+
+    assertThat(worker.commands()).noneMatch(EstablishWorkerSessionResponse::hasStopVariant);
+    assertThat(workerSessions.isRunning(left.registration(), "720p")).isTrue();
   }
 
   @Test
@@ -168,6 +254,53 @@ class FailureDuringLockWaitTest {
     assertThat(workerSessions.isRunning(left.registration(), "720p")).isTrue();
   }
 
+  // Holds the send of a yield to a seek, and with it every later command to the worker.
+  private static final class YieldHoldingTransport
+      implements StreamObserver<EstablishWorkerSessionResponse> {
+
+    private final CountDownLatch sending = new CountDownLatch(1);
+    private final CountDownLatch maySend = new CountDownLatch(1);
+
+    void awaitYield() throws InterruptedException {
+      assertThat(sending.await(BOUND.toSeconds(), TimeUnit.SECONDS)).isTrue();
+    }
+
+    void releaseYield() {
+      maySend.countDown();
+    }
+
+    @Override
+    public void onNext(EstablishWorkerSessionResponse command) {
+      if (!command.hasYieldToSeek()) {
+        return;
+      }
+
+      sending.countDown();
+      try {
+        assertThat(maySend.await(5, TimeUnit.SECONDS)).isTrue();
+      } catch (InterruptedException _) {
+        Thread.currentThread().interrupt();
+      }
+    }
+
+    @Override
+    public void onError(Throwable failure) {
+      // The test reads the commands from the worker.
+    }
+
+    @Override
+    public void onCompleted() {
+      // The test reads the commands from the worker.
+    }
+  }
+
+  private static List<VariantJob> startedJobs(ReportingWorker worker) {
+    return worker.commands().stream()
+        .filter(HAS_START)
+        .map(command -> command.getStartVariant().getJob())
+        .toList();
+  }
+
   private StreamSessionJob started(VariantJob job) {
     var dispatched = registered(job);
     assertThat(workerSessions.dispatch(dispatched, Optional.empty())).isPresent();
@@ -190,15 +323,19 @@ class FailureDuringLockWaitTest {
         .build();
   }
 
-  // The player received a segment of 480p and then asked for 1080p, so 480p is the left variant.
-  private StreamSession switchingFrom480pTo1080p() {
+  private StreamSession playing480p() {
     var session = registeredLadderSession();
-    var sessionId = session.getSessionId();
     var lifecycle = rig.lifecycle();
     lifecycle.startFirstListedVariant(session);
-    var played = lifecycle.prepareRequestedVariant(sessionId, "480p", "480p/segment0.m4s");
-    lifecycle.completeVariantSwitch(played);
-    lifecycle.prepareRequestedVariant(sessionId, "1080p", "1080p/segment1.m4s");
+    lifecycle.completeVariantSwitch(
+        lifecycle.prepareRequestedVariant(session.getSessionId(), "480p", "480p/segment0.m4s"));
+    return session;
+  }
+
+  // The player received a segment of 480p and then asked for 1080p, so 480p is the left variant.
+  private StreamSession switchingFrom480pTo1080p() {
+    var session = playing480p();
+    rig.lifecycle().prepareRequestedVariant(session.getSessionId(), "1080p", "1080p/segment1.m4s");
     assertThat(workerSessions.isRunning(session.getRegistration(), "480p")).isTrue();
     assertThat(workerSessions.isRunning(session.getRegistration(), "1080p")).isTrue();
     return session;
@@ -214,6 +351,14 @@ class FailureDuringLockWaitTest {
     return session.getVariantHandle(variantLabel).orElseThrow().attemptId();
   }
 
+  private static void reportStartupFailed(
+      ReportingWorker worker, StreamSession session, String variantLabel) {
+    reportFailed(
+        worker,
+        attemptOf(session, variantLabel),
+        JobAttemptFailure.JOB_ATTEMPT_FAILURE_STARTUP_FAILED);
+  }
+
   private static void reportFailed(
       ReportingWorker worker, UUID jobAttemptId, JobAttemptFailure failure) {
     worker.reportFailed(
@@ -224,8 +369,7 @@ class FailureDuringLockWaitTest {
   }
 
   private static WorkerRegistration softwareWorkerWithTwoSlots() {
-    return registration(UUID.randomUUID(), softwareEncoder(VIDEO_CODEC_FAMILY_H264, "libx264"))
-        .toBuilder()
+    return registration(UUID.randomUUID(), SOFTWARE_ENCODER).toBuilder()
         .setAvailableSlots(2)
         .build();
   }

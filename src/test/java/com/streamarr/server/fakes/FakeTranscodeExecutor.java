@@ -359,10 +359,11 @@ public class FakeTranscodeExecutor implements TranscodeExecutor {
   @Override
   public boolean stopLeftVariant(LeftVariantStop stop) {
     var sessionId = stop.registration().streamSessionId();
-    if (running.containsKey(new ProcessKey(sessionId, stop.requestedLabel()))) {
-      stopVariant(stop.registration(), stop.leftLabel(), stop.attemptId());
+    if (!running.containsKey(new ProcessKey(sessionId, stop.requestedLabel()))) {
+      return false;
     }
 
+    stopVariant(stop.registration(), stop.leftLabel(), stop.attemptId());
     return !running.containsKey(new ProcessKey(sessionId, stop.leftLabel()));
   }
 

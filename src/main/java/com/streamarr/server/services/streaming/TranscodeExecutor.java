@@ -46,7 +46,7 @@ public interface TranscodeExecutor {
 
   /**
    * Stops the left variant's job attempt only if the requested variant still runs when the command
-   * is sent (ADR 0089). Answers whether the left variant's job attempt no longer runs.
+   * is sent (ADR 0089). Answers whether the left variant gave up its job slot.
    */
   boolean stopLeftVariant(LeftVariantStop stop);
 

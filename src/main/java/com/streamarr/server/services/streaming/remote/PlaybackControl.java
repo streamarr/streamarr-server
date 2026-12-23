@@ -10,6 +10,7 @@ import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
 import java.util.UUID;
+import java.util.function.BooleanSupplier;
 
 final class PlaybackControl {
   private static final String YIELD_COMMANDS_METRIC = "streamarr.streaming.seek_yield_commands";
@@ -43,13 +44,18 @@ final class PlaybackControl {
         .orElse(false);
   }
 
+  // Asks before the stop, which can wait for a segment publication, and again when it is sent.
   boolean stopLeftVariant(LeftVariantStop stop) {
     var registration = stop.registration();
+    BooleanSupplier requestedRuns = () -> isRunning(registration, stop.requestedLabel());
+    if (!requestedRuns.getAsBoolean()) {
+      return false;
+    }
+
     jobAttempts
         .assignment(registration, stop.leftLabel(), stop.attemptId())
         .filter(attempt -> registry.isCurrent(attempt.route))
-        .ifPresent(attempt ->
-            jobAttempts.tryStopIf(attempt, () -> isRunning(registration, stop.requestedLabel())));
+        .ifPresent(attempt -> jobAttempts.tryStopIf(attempt, requestedRuns));
     return !isRunning(registration, stop.leftLabel());
   }
 
