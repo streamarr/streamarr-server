@@ -230,7 +230,7 @@ class HeldSegmentRequestIdleTimeTest {
           () -> {
             clock.advance(Duration.ofMillis(80));
             restartTheStreamSession();
-            segmentStore.addSegment(reg(sessionId()), FIRST_SEGMENT, new byte[] {1});
+            segmentStore.addSegment(session.getRegistration(), FIRST_SEGMENT, new byte[] {1});
           });
       clock.advance(Duration.ofSeconds(1));
       assertThat(bytes(request.await(BOUND))).containsExactly(1);
@@ -238,14 +238,14 @@ class HeldSegmentRequestIdleTimeTest {
       clock.advance(Duration.ofMillis(1_931));
       reaper.reapSessions();
 
-      assertThat(worker.isRunning(reg(sessionId()), ONLY_VARIANT)).isTrue();
+      assertThat(worker.isRunning(session.getRegistration(), ONLY_VARIANT)).isTrue();
     }
   }
 
   private void restartTheStreamSession() {
     var restarted = encodeSessionBuilder().sessionId(sessionId()).build();
     registry.removeById(sessionId());
-    worker.destroySession(reg(sessionId()));
+    worker.destroySession(session.getRegistration());
     coordinator.forgetSession(sessionId());
     register(restarted);
   }

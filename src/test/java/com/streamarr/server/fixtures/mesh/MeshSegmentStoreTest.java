@@ -3,6 +3,7 @@ package com.streamarr.server.fixtures.mesh;
 import static com.streamarr.server.fixtures.Registrations.reg;
 import static org.assertj.core.api.Assertions.assertThat;
 
+import com.streamarr.server.domain.streaming.StreamSessionRegistration;
 import java.nio.charset.StandardCharsets;
 import java.util.UUID;
 import org.junit.jupiter.api.DisplayName;
@@ -36,8 +37,9 @@ class MeshSegmentStoreTest {
     store.storeSegment(reg(sessionId), "init.mp4", "init ".getBytes(StandardCharsets.UTF_8));
     store.storeSegment(reg(sessionId), "segment0.m4s", "old".getBytes(StandardCharsets.UTF_8));
     store.deleteSession(reg(sessionId));
-    store.storeSegment(reg(sessionId), "init.mp4", "init ".getBytes(StandardCharsets.UTF_8));
-    store.storeSegment(reg(sessionId), "segment0.m4s", "next".getBytes(StandardCharsets.UTF_8));
+    var restarted = StreamSessionRegistration.forStartOf(sessionId);
+    store.storeSegment(restarted, "init.mp4", "init ".getBytes(StandardCharsets.UTF_8));
+    store.storeSegment(restarted, "segment0.m4s", "next".getBytes(StandardCharsets.UTF_8));
 
     assertThat(store.awaitFirstDecodableMedia(sessionId))
         .isEqualTo("init next".getBytes(StandardCharsets.UTF_8));

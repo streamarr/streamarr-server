@@ -3,6 +3,7 @@ package com.streamarr.server.services.streaming;
 import static com.streamarr.server.fixtures.Registrations.reg;
 import static org.assertj.core.api.Assertions.assertThat;
 
+import com.streamarr.server.domain.streaming.StreamSessionRegistration;
 import com.streamarr.server.fakes.FakeSegmentStore;
 import com.streamarr.server.fakes.ThrowingFileSystemWrapper;
 import com.streamarr.server.fakes.ThrowingFileSystemWrapper.Hooks;
@@ -37,6 +38,8 @@ class SegmentStoreContractTest {
   @TempDir Path segmentFolder;
 
   private final UUID sessionId = UUID.randomUUID();
+  private final StreamSessionRegistration restarted =
+      StreamSessionRegistration.forStartOf(sessionId);
   private final AtomicReference<Runnable> duringNextRead = new AtomicReference<>();
   private final AtomicReference<SegmentPublication> latePublication = new AtomicReference<>();
 
@@ -97,15 +100,15 @@ class SegmentStoreContractTest {
     var store = newStore.apply(segmentFolder);
     try (var late = prepared(store, EARLIER)) {
       store.deleteSession(reg(sessionId));
-      try (var current = prepared(store, LATER)) {
+      try (var current = prepared(store, restarted, LATER)) {
         assertThat(late.publish()).isEqualTo(SegmentPublication.STREAM_SESSION_ENDED);
-        assertThat(store.segmentExists(reg(sessionId), MEDIA_SEGMENT)).isFalse();
+        assertThat(store.segmentExists(restarted, MEDIA_SEGMENT)).isFalse();
 
         assertThat(current.publish()).isEqualTo(SegmentPublication.PUBLISHED);
       }
     }
 
-    assertThat(StoredSegments.bytes(store, sessionId, MEDIA_SEGMENT)).isEqualTo(LATER);
+    assertThat(StoredSegments.bytes(store, restarted, MEDIA_SEGMENT)).isEqualTo(LATER);
   }
 
   @ParameterizedTest(name = "{0}")
@@ -148,12 +151,17 @@ class SegmentStoreContractTest {
 
   private void restartThenPublish(SegmentStore store, PreparedSegment late) {
     store.deleteSession(reg(sessionId));
-    store.storeSegment(reg(sessionId), NEXT_MEDIA_SEGMENT, LATER);
+    store.storeSegment(restarted, NEXT_MEDIA_SEGMENT, LATER);
     latePublication.set(late.publish());
   }
 
   private PreparedSegment prepared(SegmentStore store, byte[] data) {
-    var prepared = store.prepareSegment(reg(sessionId), MEDIA_SEGMENT);
+    return prepared(store, reg(sessionId), data);
+  }
+
+  private static PreparedSegment prepared(
+      SegmentStore store, StreamSessionRegistration registration, byte[] data) {
+    var prepared = store.prepareSegment(registration, MEDIA_SEGMENT);
     prepared.append(ByteBuffer.wrap(data));
     return prepared;
   }
