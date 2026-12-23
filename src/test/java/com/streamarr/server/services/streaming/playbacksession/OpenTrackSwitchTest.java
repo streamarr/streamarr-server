@@ -100,6 +100,18 @@ class OpenTrackSwitchTest {
 
   @Test
   @DisplayName(
+      "Should remember its failed hardware encoder only when it starts beside the replaced one")
+  void shouldRememberItsFailedHardwareEncoderOnlyWhenItStartsBesideTheReplacedOne() {
+    var failed = besideTheReplacedCopy().withAFailedHardwareEncoder();
+    var starting = starting();
+
+    assertThat(failed.beside())
+        .hasValueSatisfying(beside -> assertThat(beside.hardwareEncoderFailed()).isTrue());
+    assertThat(starting.withAFailedHardwareEncoder()).isEqualTo(starting);
+  }
+
+  @Test
+  @DisplayName(
       "Should keep its stream session failed when that stream session stores its first segment"
           + " afterwards")
   void shouldKeepItsStreamSessionFailedWhenThatStreamSessionStoresItsFirstSegmentAfterwards() {
