@@ -824,6 +824,48 @@ class ArrivalTransactionsIT extends AbstractIntegrationTest {
     assertNoDepartures(library);
   }
 
+  @Test
+  @DisplayName("Should restore the latest deleted movie's date when its title was deleted twice")
+  void shouldRestoreTheLatestDeletedMoviesDateWhenItsTitleWasDeletedTwice() {
+    var library = libraries.saveAndFlush(LibraryFixtureCreator.buildFakeLibrary());
+    var key = new Departure.Key(library.getId(), "914");
+    var added = Instant.parse("2021-02-01T00:00:00Z");
+    var left = Instant.parse("2026-01-01T00:00:00Z");
+    transactions.executeWithoutResult(_ -> {
+      departures.remember(
+          new Departure(key, added.minusSeconds(60), left.minus(Duration.ofHours(1))));
+      departures.remember(new Departure(key, added, left));
+    });
+    var replacement = file(library, added.minusSeconds(120));
+    replacement.setDiscoveredAt(left.plus(Duration.ofDays(1)));
+
+    var returned = movieService.saveMovieWithMediaFile(matchedMovie(library), replacement);
+
+    assertThat(returned.getAddedAt()).isEqualTo(added);
+    assertNoDepartures(library);
+  }
+
+  @Test
+  @DisplayName("Should give a deleted movie's date to one return when two returns overlap")
+  void shouldGiveADeletedMoviesDateToOneReturnWhenTwoReturnsOverlap() throws Exception {
+    var library = libraries.saveAndFlush(LibraryFixtureCreator.buildFakeLibrary());
+    var key = new Departure.Key(library.getId(), "914");
+    var added = Instant.parse("2021-02-01T00:00:00Z");
+    var deleted = new Departure(key, added, added.plusSeconds(60));
+    transactions.executeWithoutResult(_ -> departures.remember(deleted));
+
+    try (var second =
+        transactions.execute(_ -> {
+          assertThat(departures.take(key)).contains(deleted);
+          var pid = jdbc.queryForObject("SELECT pg_backend_pid()", Integer.class);
+          var other = BoundedTask.start(() -> transactions.execute(_ -> departures.take(key)));
+          PostgresLockTestSupport.awaitWaitersBehind(jdbc, pid, 1);
+          return other;
+        })) {
+      assertThat(second.await(Duration.ofSeconds(10))).isEmpty();
+    }
+  }
+
   private void assertNoDepartures(Library library) {
     assertThat(
             jdbc.queryForList(
