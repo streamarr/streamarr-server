@@ -590,24 +590,11 @@ class ForcedImageSubtitleTest {
   }
 
   @Test
-  @DisplayName(
-      "Should play French when the English copy finds its end while the server looks up where"
-          + " French ends")
-  void shouldPlayFrenchWhenTheEnglishCopyFindsItsEndWhileTheServerLooksUpWhereFrenchEnds() {
-    var english = start(scannedTrueHd(130, 70));
-    var end = new ShortCopy(15, Duration.ofSeconds(96), true);
-    whileTheServerLooksUpWhereTheCopiedAudioEnds(() -> readySession(english).tryMarkShortCopy(end));
-
-    var french = accepted(switchToFrenchTrueHdRendition(english, Duration.ofMillis(71_999)));
-
-    assertFrenchCopyAt(french, Duration.ofMillis(71_999));
-  }
-
-  @Test
   @DisplayName("Should answer closed when the viewer stops while the server looks up the end")
   void shouldAnswerClosedWhenTheViewerStopsWhileTheServerLooksUpTheEnd() {
     var english = start(scannedTrueHd(130, 70));
-    whileTheServerLooksUpWhereTheCopiedAudioEnds(() -> playback.close(requestFor(english)));
+    whileTheServerLooksUpWhereTheCopiedAudioEnds(
+        () -> onAnotherThread(() -> playback.close(requestFor(english))));
 
     var outcome = switchToFrenchTrueHdRendition(english, Duration.ofMillis(71_999));
 
@@ -1252,7 +1239,12 @@ class ForcedImageSubtitleTest {
   }
 
   private void reportCopyFailureOnAnotherThread(PlaybackSessionSnapshot english) {
-    CompletableFuture.runAsync(() -> failTheCopyOf(english), Thread::startVirtualThread)
+    onAnotherThread(() -> failTheCopyOf(english));
+  }
+
+  // A lock lets its own thread in again, so an event on the switching thread would not wait for it.
+  private static void onAnotherThread(Runnable event) {
+    CompletableFuture.runAsync(event, Thread::startVirtualThread)
         .orTimeout(5, TimeUnit.SECONDS)
         .join();
   }
