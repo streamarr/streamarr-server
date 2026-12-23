@@ -36,9 +36,7 @@ import com.streamarr.server.services.streaming.CreateStreamSessionRejection;
 import com.streamarr.server.services.streaming.SubtitleTrackChoice;
 import com.streamarr.server.services.streaming.decision.SoftwareContinuation;
 import com.streamarr.server.services.streaming.playbacksession.NextStep.Announcement;
-import com.streamarr.server.services.streaming.playbacksession.PlaybackSessionEvent.AudioTrackSwitchRequested;
 import com.streamarr.server.services.streaming.playbacksession.PlaybackSessionEvent.NotStarted;
-import com.streamarr.server.services.streaming.playbacksession.PlaybackSessionEvent.SubtitleTrackSwitchRequested;
 import java.time.Clock;
 import java.time.Duration;
 import java.time.Instant;
@@ -61,6 +59,7 @@ import lombok.NonNull;
 import lombok.RequiredArgsConstructor;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
+import org.junit.jupiter.api.Named;
 import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
@@ -236,7 +235,7 @@ class PlaybackSessionTransitionsTest {
     var copy = copyOf(recovery);
     start(copy);
     var imageTrack = new SubtitleTrackChoice.AtPosition(1);
-    var beside = startedBesideBy(playback.apply(requestFor(imageTrack, copy.getSessionId())));
+    var beside = startedBesideBy(playback.request(requestFor(imageTrack, copy.getSessionId())));
     report(Failure.A_COPY_OUTPUT_MISMATCH.of(copy.getRegistration()), copy);
     copy.tryMarkShortCopy(new ShortCopy(19, Duration.ofSeconds(120), true));
     playback.apply(notStarted(beside, new NotStarted.FailedToStart()));
@@ -285,7 +284,7 @@ class PlaybackSessionTransitionsTest {
     var textTrack = new SubtitleTrackChoice.AtPosition(TEXT_TRACK.position());
     var request = requestFor(textTrack, firstRegistration.streamSessionId());
     var replacement =
-        encodeBuilder(successorIn(playback.apply(request)).orElseThrow())
+        encodeBuilder(successorIn(playback.request(request)).orElseThrow())
             .subtitles(StreamSessionSubtitles.of(UUID.randomUUID(), List.of(TEXT_TRACK)))
             .build();
     start(replacement);
@@ -302,9 +301,36 @@ class PlaybackSessionTransitionsTest {
         requestFor(FRENCH_AUDIO, continuation.getSessionId()).toBuilder()
             .position(Duration.ZERO)
             .build();
-    var afterTheAudioSwitch = successorIn(playback.apply(atTheStart)).orElseThrow();
+    var afterTheAudioSwitch = successorIn(playback.request(atTheStart)).orElseThrow();
     var command = playback.commandFor(afterTheAudioSwitch).orElseThrow();
     assertThat(command.subtitleTrackChoice()).isEqualTo(textTrack);
+  }
+
+  // The client plays on with what the refusal names, so a later change must not reach it.
+  @ParameterizedTest(name = "{0}")
+  @MethodSource("switchesThatNameAReplacedStreamSession")
+  @DisplayName(
+      "Should refuse a switch that names a replaced stream session with what played at its request"
+          + " when playback closes before the call reads the answer")
+  void shouldRefuseASwitchWithWhatPlayedAtItsRequestWhenPlaybackClosesBeforeTheAnswer(
+      TrackSwitchRequest request) {
+    start(directPlayOf(firstRegistration));
+    var played = playback.snapshot().orElseThrow();
+
+    playback.request(request);
+    playback.apply(new PlaybackSessionEvent.Closed());
+
+    assertThat(playback.answerTo(request.id()))
+        .isEqualTo(Outcome.rejected(new TrackSwitchError.StreamSessionReplaced(played)));
+  }
+
+  static Stream<Named<TrackSwitchRequest>> switchesThatNameAReplacedStreamSession() {
+    return Stream.of(
+        Named.of("an audio track", requestFor(FRENCH_AUDIO, UUID.randomUUID())),
+        Named.of(
+            "a subtitle track",
+            requestFor(
+                new SubtitleTrackChoice.AtPosition(TEXT_TRACK.position()), UUID.randomUUID())));
   }
 
   // ADR 0100: only the format attempt right after a failed continuation tries a format in place of
@@ -339,7 +365,7 @@ class PlaybackSessionTransitionsTest {
   void shouldNameEveryStreamSessionToEndAndChangeNothingLaterWhenThePlaybackSessionCloses() {
     start(directPlayOf(firstRegistration));
     var request = requestFor(FRENCH_AUDIO, firstRegistration.streamSessionId());
-    var beside = startedBesideBy(playback.apply(request));
+    var beside = startedBesideBy(playback.request(request));
 
     var step = playback.apply(new PlaybackSessionEvent.Closed());
 
@@ -370,7 +396,7 @@ class PlaybackSessionTransitionsTest {
   void shouldNotNameTheStreamSessionOfASwitchThatGaveUpWhenThePlaybackSessionCloses() {
     start(directPlayOf(firstRegistration));
     var request = requestFor(FRENCH_AUDIO, firstRegistration.streamSessionId());
-    var beside = startedBesideBy(playback.apply(request));
+    var beside = startedBesideBy(playback.request(request));
     playback.apply(notStarted(beside, new NotStarted.FailedToStart()));
 
     var toEnd = stoppedBy(playback.apply(new PlaybackSessionEvent.Closed()));
@@ -385,7 +411,7 @@ class PlaybackSessionTransitionsTest {
   void shouldEndALateStreamSessionWithoutLookingItUpWhenItsPlaybackSessionClosed() {
     start(directPlayOf(firstRegistration));
     var request = requestFor(FRENCH_AUDIO, firstRegistration.streamSessionId());
-    var beside = startedBesideBy(playback.apply(request));
+    var beside = startedBesideBy(playback.request(request));
     playback.apply(new PlaybackSessionEvent.Closed());
 
     var step =
@@ -767,18 +793,18 @@ class PlaybackSessionTransitionsTest {
     throw new AssertionError("The switch starts beside what plays: " + step);
   }
 
-  private static SubtitleTrackSwitchRequested requestFor(
+  private static TrackSwitchRequest.Subtitle requestFor(
       SubtitleTrackChoice choice, UUID playingStreamSessionId) {
-    return new SubtitleTrackSwitchRequested(
+    return new TrackSwitchRequest.Subtitle(
         TrackSwitchId.random(),
         playingStreamSessionId,
         new ChosenTrack.Subtitle(choice, VIEWER_POSITION),
         StreamSessionRegistration.forNewStreamSession());
   }
 
-  private static AudioTrackSwitchRequested requestFor(
+  private static TrackSwitchRequest.Audio requestFor(
       int audioTrackPosition, UUID playingStreamSessionId) {
-    return AudioTrackSwitchRequested.builder()
+    return TrackSwitchRequest.Audio.builder()
         .id(TrackSwitchId.random())
         .streamSessionId(playingStreamSessionId)
         .selection(new SwitchPlaybackAudioTrackCommand.AtPosition(audioTrackPosition))
@@ -1153,7 +1179,7 @@ class PlaybackSessionTransitionsTest {
 
     private void requestTheSwitch() {
       var request = request(FRENCH_AUDIO);
-      switch (announced(session.apply(request))) {
+      switch (announced(session.request(request))) {
         case NextStep.DoNothing(), NextStep.AnnounceChange() ->
             assertThatNothingStarted(request.id(), "the request");
         case NextStep.StartStreamSession(var beside) -> openBeside(request.id(), beside);
@@ -1164,7 +1190,7 @@ class PlaybackSessionTransitionsTest {
 
     private void requestASecondSwitch() {
       var request = request(ENGLISH_AUDIO);
-      switch (announced(session.apply(request))) {
+      switch (announced(session.request(request))) {
         case NextStep.DoNothing(), NextStep.AnnounceChange() ->
             assertThatNothingStarted(request.id(), "the second request");
         case NextStep.StartStreamSession(var beside) -> {
@@ -1181,7 +1207,7 @@ class PlaybackSessionTransitionsTest {
       }
     }
 
-    private AudioTrackSwitchRequested request(int audioTrackPosition) {
+    private TrackSwitchRequest.Audio request(int audioTrackPosition) {
       return requestFor(audioTrackPosition, last.currentFormatAttempt().streamSessionId());
     }
 

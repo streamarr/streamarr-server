@@ -4,10 +4,8 @@ import com.streamarr.server.domain.streaming.ShortCopy;
 import com.streamarr.server.domain.streaming.StreamSessionFacts;
 import com.streamarr.server.domain.streaming.StreamSessionRegistration;
 import com.streamarr.server.services.streaming.CreateStreamSessionRejection;
-import java.time.Duration;
 import java.util.Optional;
 import java.util.UUID;
-import lombok.Builder;
 import lombok.NonNull;
 
 /**
@@ -71,25 +69,12 @@ sealed interface PlaybackSessionEvent {
       @NonNull StreamSessionRegistration next)
       implements PlaybackSessionEvent {}
 
-  /** The viewer chose the audio track of {@code selection} while {@code streamSessionId} played. */
-  @Builder(toBuilder = true)
-  record AudioTrackSwitchRequested(
-      @NonNull TrackSwitchId id,
-      @NonNull UUID streamSessionId,
-      @NonNull SwitchPlaybackAudioTrackCommand.Selection selection,
-      @NonNull Duration position,
-      // Where a copy of the track ends, if the streaming service knows and it matters.
-      @NonNull Optional<Duration> copiedAudioEnd,
-      @NonNull StreamSessionRegistration next)
-      implements PlaybackSessionEvent {}
-
-  /** The viewer chose the subtitle track {@code track} while {@code streamSessionId} played. */
-  @Builder
-  record SubtitleTrackSwitchRequested(
-      @NonNull TrackSwitchId id,
-      @NonNull UUID streamSessionId,
-      @NonNull ChosenTrack.Subtitle track,
-      @NonNull StreamSessionRegistration next)
+  /**
+   * The viewer asked for another track. {@code shown} is what readers get for the current format
+   * attempt then, which the refusal of a switch that names a replaced stream session tells.
+   */
+  record TrackSwitchRequested(
+      @NonNull TrackSwitchRequest request, @NonNull PlaybackFormatAttempt shown)
       implements PlaybackSessionEvent {}
 
   /** The call of the switch ended, also when it threw before it read an answer. */

@@ -6,8 +6,8 @@ import com.streamarr.server.services.streaming.CreateStreamSessionRejection;
 sealed interface TrackSwitchError {
   record PlaybackSessionClosed() implements TrackSwitchError {}
 
-  /** The switch named a stream session that no longer plays. */
-  record StreamSessionReplaced() implements TrackSwitchError {}
+  /** The switch named a stream session that no longer played. {@code playing} did then. */
+  record StreamSessionReplaced(PlaybackSessionSnapshot playing) implements TrackSwitchError {}
 
   record AudioTrackNotInFile() implements TrackSwitchError {}
 

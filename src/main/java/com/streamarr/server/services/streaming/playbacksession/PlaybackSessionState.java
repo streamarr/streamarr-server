@@ -23,11 +23,10 @@ import com.streamarr.server.services.streaming.playbacksession.NextStep.Announce
 import com.streamarr.server.services.streaming.playbacksession.NextStep.Place;
 import com.streamarr.server.services.streaming.playbacksession.NextStep.Retirement;
 import com.streamarr.server.services.streaming.playbacksession.NextStep.StopStreamSessions;
-import com.streamarr.server.services.streaming.playbacksession.PlaybackSessionEvent.AudioTrackSwitchRequested;
 import com.streamarr.server.services.streaming.playbacksession.PlaybackSessionEvent.NotStarted;
 import com.streamarr.server.services.streaming.playbacksession.PlaybackSessionEvent.StreamSessionNotStarted;
 import com.streamarr.server.services.streaming.playbacksession.PlaybackSessionEvent.StreamSessionStarted;
-import com.streamarr.server.services.streaming.playbacksession.PlaybackSessionEvent.SubtitleTrackSwitchRequested;
+import com.streamarr.server.services.streaming.playbacksession.PlaybackSessionEvent.TrackSwitchRequested;
 import java.time.Duration;
 import java.util.HashMap;
 import java.util.HashSet;
@@ -178,8 +177,7 @@ record PlaybackSessionState(
           recoveringLater(afterAFormatErrorIn(streamSessionId, reason, next));
       case PlaybackSessionEvent.WorkerReportedFailure(var failure, var reported, var next) ->
           recoveringLater(afterAWorkersReport(failure, reported, next));
-      case AudioTrackSwitchRequested request -> afterTheRequest(request);
-      case SubtitleTrackSwitchRequested request -> afterTheRequest(request);
+      case TrackSwitchRequested(var request, var shown) -> afterTheRequest(request, shown);
       case PlaybackSessionEvent.TrackSwitchAnswered(var id) ->
           Transition.quiet(with(trackSwitches.answered(id, current)));
       case PlaybackSessionEvent.FirstMediaSegmentStored(var registration) ->
@@ -1113,12 +1111,20 @@ record PlaybackSessionState(
         && !trackSwitch.earlierFormatChange().equals(hdrNotKept);
   }
 
-  private Transition afterTheRequest(AudioTrackSwitchRequested request) {
-    var id = request.id();
+  private Transition afterTheRequest(TrackSwitchRequest request, PlaybackFormatAttempt shown) {
     if (namesAReplacedStreamSession(request.streamSessionId())) {
-      return refusingAtOnce(id, new TrackSwitchError.StreamSessionReplaced());
+      var replaced = new TrackSwitchError.StreamSessionReplaced(snapshot(shown));
+      return refusingAtOnce(request.id(), replaced).countingAsAccess();
     }
 
+    return switch (request) {
+      case TrackSwitchRequest.Audio audio -> afterTheRequest(audio);
+      case TrackSwitchRequest.Subtitle subtitle -> afterTheRequest(subtitle);
+    };
+  }
+
+  private Transition afterTheRequest(TrackSwitchRequest.Audio request) {
+    var id = request.id();
     return switch (needOf(request.selection(), request.position())) {
       case AudioTrackNeed.Refused(var failure) -> refusingAtOnce(id, failure);
       case AudioTrackNeed.Nothing() -> Transition.quiet(this);
@@ -1130,13 +1136,9 @@ record PlaybackSessionState(
     };
   }
 
-  private Transition afterTheRequest(SubtitleTrackSwitchRequested request) {
+  private Transition afterTheRequest(TrackSwitchRequest.Subtitle request) {
     var id = request.id();
     var choice = request.track().choice();
-    if (namesAReplacedStreamSession(request.streamSessionId())) {
-      return refusingAtOnce(id, new TrackSwitchError.StreamSessionReplaced());
-    }
-
     if (acceptsNoTrackSwitch()) {
       return Transition.quiet(this);
     }
@@ -1227,7 +1229,7 @@ record PlaybackSessionState(
     return need;
   }
 
-  private boolean hasEnded(ChosenTrack.Audio track, AudioTrackSwitchRequested request) {
+  private boolean hasEnded(ChosenTrack.Audio track, TrackSwitchRequest.Audio request) {
     var copiedAudioEnd = request.copiedAudioEnd();
     return endedAtOrBefore(track)
         || copiedAudioEnd.filter(end -> track.position().compareTo(end) >= 0).isPresent();
@@ -1248,7 +1250,7 @@ record PlaybackSessionState(
    * The new track chooses its own end. A copied track can shorten it only when the viewer has
    * reached its last sample, and then only at the end of that sample's segment (ADR 0064).
    */
-  Optional<CopiedAudioEndQuery> copiedAudioEndQueryFor(@NonNull AudioTrackSwitchRequested request) {
+  Optional<CopiedAudioEndQuery> copiedAudioEndQueryFor(@NonNull TrackSwitchRequest.Audio request) {
     if (namesAReplacedStreamSession(request.streamSessionId())
         || !(needOf(request.selection(), request.position())
             instanceof AudioTrackNeed.AnotherStreamSession need)

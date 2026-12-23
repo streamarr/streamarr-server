@@ -385,7 +385,7 @@ public class PlaybackSessionService implements AutoCloseable {
 
     var playback = accessible.get();
     var request =
-        PlaybackSessionEvent.AudioTrackSwitchRequested.builder()
+        TrackSwitchRequest.Audio.builder()
             .id(TrackSwitchId.random())
             .streamSessionId(command.streamSessionId())
             .selection(command.selection())
@@ -393,22 +393,18 @@ public class PlaybackSessionService implements AutoCloseable {
             .copiedAudioEnd(Optional.empty())
             .next(aNewStreamSession())
             .build();
-    return answerTo(playback, request.id(), request)
+    return answerTo(playback, request)
         .fold(
             Outcome::accepted,
-            failures -> Outcome.rejected(audioTrackRejectionOf(playback, failures.getFirst())));
+            failures -> Outcome.rejected(audioTrackRejectionOf(failures.getFirst())));
   }
 
-  private static AudioTrackSwitchRejection audioTrackRejectionOf(
-      PlaybackSession playback, TrackSwitchError failure) {
+  private static AudioTrackSwitchRejection audioTrackRejectionOf(TrackSwitchError failure) {
     return switch (failure) {
       case TrackSwitchError.PlaybackSessionClosed() ->
           new AudioTrackSwitchRejection.PlaybackSessionClosed();
-      case TrackSwitchError.StreamSessionReplaced() ->
-          playback
-              .snapshot()
-              .<AudioTrackSwitchRejection>map(AudioTrackSwitchRejection.StreamSessionReplaced::new)
-              .orElseGet(AudioTrackSwitchRejection.PlaybackSessionClosed::new);
+      case TrackSwitchError.StreamSessionReplaced(var playing) ->
+          new AudioTrackSwitchRejection.StreamSessionReplaced(playing);
       case TrackSwitchError.AudioTrackNotInFile() ->
           new AudioTrackSwitchRejection.AudioTrackNotInFile();
       case TrackSwitchError.AudioRenditionNotFound() ->
@@ -437,29 +433,24 @@ public class PlaybackSessionService implements AutoCloseable {
 
     var playback = accessible.get();
     var request =
-        PlaybackSessionEvent.SubtitleTrackSwitchRequested.builder()
+        TrackSwitchRequest.Subtitle.builder()
             .id(TrackSwitchId.random())
             .streamSessionId(command.streamSessionId())
             .track(new ChosenTrack.Subtitle(choiceOf(command), command.position()))
             .next(aNewStreamSession())
             .build();
-    return answerTo(playback, request.id(), request)
+    return answerTo(playback, request)
         .fold(
             Outcome::accepted,
-            failures -> Outcome.rejected(subtitleTrackRejectionOf(playback, failures.getFirst())));
+            failures -> Outcome.rejected(subtitleTrackRejectionOf(failures.getFirst())));
   }
 
-  private static SubtitleTrackSwitchRejection subtitleTrackRejectionOf(
-      PlaybackSession playback, TrackSwitchError failure) {
+  private static SubtitleTrackSwitchRejection subtitleTrackRejectionOf(TrackSwitchError failure) {
     return switch (failure) {
       case TrackSwitchError.PlaybackSessionClosed() ->
           new SubtitleTrackSwitchRejection.PlaybackSessionClosed();
-      case TrackSwitchError.StreamSessionReplaced() ->
-          playback
-              .snapshot()
-              .<SubtitleTrackSwitchRejection>map(
-                  SubtitleTrackSwitchRejection.StreamSessionReplaced::new)
-              .orElseGet(SubtitleTrackSwitchRejection.PlaybackSessionClosed::new);
+      case TrackSwitchError.StreamSessionReplaced(var playing) ->
+          new SubtitleTrackSwitchRejection.StreamSessionReplaced(playing);
       case TrackSwitchError.StreamSessionFailed(),
           TrackSwitchError.AudioTrackEnded(),
           TrackSwitchError.AudioTrackNotInFile(),
@@ -476,12 +467,12 @@ public class PlaybackSessionService implements AutoCloseable {
 
   // The state keeps the switch until its call returns or throws, so the answer finds it.
   private Outcome<PlaybackSessionSnapshot, TrackSwitchError> answerTo(
-      PlaybackSession playback, TrackSwitchId id, PlaybackSessionEvent request) {
+      PlaybackSession playback, TrackSwitchRequest request) {
     try {
-      carryOut(playback, playback.apply(request));
-      return playback.answerTo(id);
+      carryOut(playback, playback.request(request));
+      return playback.answerTo(request.id());
     } finally {
-      playback.apply(new PlaybackSessionEvent.TrackSwitchAnswered(id));
+      playback.apply(new PlaybackSessionEvent.TrackSwitchAnswered(request.id()));
     }
   }
 

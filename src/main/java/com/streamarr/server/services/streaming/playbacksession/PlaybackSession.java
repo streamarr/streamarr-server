@@ -9,7 +9,6 @@ import com.streamarr.server.services.auth.AuthenticatedIdentity;
 import com.streamarr.server.services.mutation.Outcome;
 import com.streamarr.server.services.streaming.CreateStreamSessionCommand;
 import com.streamarr.server.services.streaming.StreamingService;
-import com.streamarr.server.services.streaming.playbacksession.PlaybackSessionEvent.AudioTrackSwitchRequested;
 import java.time.Clock;
 import java.time.Duration;
 import java.time.Instant;
@@ -114,15 +113,21 @@ class PlaybackSession {
 
   /** Changes the playback session as {@code event} says, and names what the service does next. */
   NextStep apply(@NonNull PlaybackSessionEvent event) {
-    return locked(() ->
-        applyNow(
-            event instanceof AudioTrackSwitchRequested request
-                ? knowingWhereTheCopiedAudioEnds(request)
-                : event));
+    return locked(() -> applyNow(event));
   }
 
-  private AudioTrackSwitchRequested knowingWhereTheCopiedAudioEnds(
-      AudioTrackSwitchRequested request) {
+  /** The viewer asks for another track. A refusal tells what plays in the same step. */
+  NextStep request(@NonNull TrackSwitchRequest request) {
+    return locked(() -> {
+      var asked =
+          request instanceof TrackSwitchRequest.Audio audio
+              ? knowingWhereTheCopiedAudioEnds(audio)
+              : request;
+      return applyNow(new PlaybackSessionEvent.TrackSwitchRequested(asked, shown()));
+    });
+  }
+
+  private TrackSwitchRequest knowingWhereTheCopiedAudioEnds(TrackSwitchRequest.Audio request) {
     var end =
         state.copiedAudioEndQueryFor(request).flatMap(query -> query.askedOf(streamingService));
     return request.toBuilder().copiedAudioEnd(end).build();

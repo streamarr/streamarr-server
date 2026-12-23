@@ -23,7 +23,7 @@ import com.streamarr.server.services.streaming.playbacksession.PlannedStreamSess
 import com.streamarr.server.services.streaming.playbacksession.PlaybackSessionEvent.NotStarted;
 import com.streamarr.server.services.streaming.playbacksession.PlaybackSessionEvent.StreamSessionNotStarted;
 import com.streamarr.server.services.streaming.playbacksession.PlaybackSessionEvent.StreamSessionStarted;
-import com.streamarr.server.services.streaming.playbacksession.PlaybackSessionEvent.SubtitleTrackSwitchRequested;
+import com.streamarr.server.services.streaming.playbacksession.PlaybackSessionEvent.TrackSwitchRequested;
 import com.streamarr.server.services.streaming.playbacksession.PlaybackSessionEvent.WorkerReportedFailure;
 import com.streamarr.server.services.streaming.playbacksession.PlaybackSessionState.PlaybackSessionStateBuilder;
 import com.streamarr.server.services.streaming.playbacksession.PlaybackSessionState.Status;
@@ -55,6 +55,10 @@ class PlaybackSessionStateTest {
       StreamSessionRegistration.forNewStreamSession();
   private static final CreateStreamSessionRejection NO_CAPACITY =
       new CreateStreamSessionRejection.TranscodeCapacityUnavailable();
+  // What readers get for the format attempt that plays.
+  private static final PlaybackFormatAttempt SHOWN =
+      new PlaybackFormatAttempt.Ready(
+          copySessionBuilder(defaultProbeBuilder().build()).registration(PLAYING).build());
   private static final ShortCopy EVERY_SOURCE_STREAM_ENDED =
       new ShortCopy(4, Duration.ofSeconds(24), true);
   private static final Duration VIEWER_POSITION = Duration.ofSeconds(95);
@@ -144,6 +148,19 @@ class PlaybackSessionStateTest {
 
     assertThat(completed.state().current().registration()).isEqualTo(NEXT);
     assertThat(completed.countsAsAccess()).isTrue();
+  }
+
+  @Test
+  @DisplayName("Should count as an access when a switch names a replaced stream session")
+  void shouldCountAsAnAccessWhenASwitchNamesAReplacedStreamSession() {
+    var playing = playing();
+    var request = aSwitchDuring(LATER);
+
+    var refused = playing.after(request);
+
+    assertThat(refused.state().failureOf(request.request().id()))
+        .contains(new TrackSwitchError.StreamSessionReplaced(playing.snapshot(SHOWN)));
+    assertThat(refused.countsAsAccess()).isTrue();
   }
 
   @Test
@@ -251,13 +268,19 @@ class PlaybackSessionStateTest {
     return new WorkerReportedFailure(failure, reported, next);
   }
 
-  private static SubtitleTrackSwitchRequested aSwitchToEnglishSubtitles() {
-    return SubtitleTrackSwitchRequested.builder()
-        .id(TrackSwitchId.random())
-        .streamSessionId(PLAYING.streamSessionId())
-        .track(new ChosenTrack.Subtitle(new SubtitleTrackChoice.AtPosition(0), VIEWER_POSITION))
-        .next(NEXT)
-        .build();
+  private static TrackSwitchRequested aSwitchToEnglishSubtitles() {
+    return aSwitchDuring(PLAYING);
+  }
+
+  private static TrackSwitchRequested aSwitchDuring(StreamSessionRegistration named) {
+    var request =
+        TrackSwitchRequest.Subtitle.builder()
+            .id(TrackSwitchId.random())
+            .streamSessionId(named.streamSessionId())
+            .track(new ChosenTrack.Subtitle(new SubtitleTrackChoice.AtPosition(0), VIEWER_POSITION))
+            .next(NEXT)
+            .build();
+    return new TrackSwitchRequested(request, SHOWN);
   }
 
   private static CurrentFormatAttempt pendingOn(StreamSessionRegistration registration) {
