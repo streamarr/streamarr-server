@@ -188,8 +188,12 @@ class WorkerSessionsTest {
     assertNotStarted(() -> sessions.encoders(sourceNamespaceId, VERIFIED));
     assertNotStarted(() -> sessions.stopVariant(reg(UUID.randomUUID()), "720p", UUID.randomUUID()));
     assertNotStarted(() -> sessions.stopStreamSession(reg(UUID.randomUUID())));
+    assertNotStarted(() -> sessions.isRunning(reg(UUID.randomUUID()), "720p"));
+    assertNotStarted(() -> sessions.runningExecutionTarget(reg(UUID.randomUUID()), "720p"));
     assertNotStarted(() -> sessions.terminalFailure(reg(UUID.randomUUID())));
+    assertNotStarted(() -> sessions.hasHardwareEncoderFailed(reg(UUID.randomUUID()), "720p"));
     assertNotStarted(() -> sessions.refusedCopyStart(UUID.randomUUID()));
+    assertNotStarted(() -> sessions.takeRefusedEncodeStart(UUID.randomUUID()));
     assertNotStarted(() -> sessions.destroyStreamSession(reg(UUID.randomUUID())));
   }
 
