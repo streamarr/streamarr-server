@@ -614,9 +614,10 @@ class ActiveStreamEventListenerTest {
   }
 
   private void store(PlaybackSessionSnapshot playback, int index) {
-    var playing = (PlaybackFormatAttempt.Ready) playback.currentFormatAttempt();
     segments.storeSegment(
-        playing.session().getRegistration(), SegmentNames.mediaSegmentName(index), new byte[] {1});
+        playback.currentFormatAttempt().registration(),
+        SegmentNames.mediaSegmentName(index),
+        new byte[] {1});
   }
 
   private MediaTimeRangeDto producedRangeOf(ActiveStreamDto.ChangeDto change) {

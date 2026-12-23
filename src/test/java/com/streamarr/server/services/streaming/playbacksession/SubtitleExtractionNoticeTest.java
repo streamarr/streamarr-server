@@ -6,7 +6,6 @@ import static com.streamarr.server.fixtures.PlaybackSessionFixture.playbackReque
 import static com.streamarr.server.fixtures.PlaybackSessionFixture.playbackServiceBuilder;
 import static com.streamarr.server.fixtures.PlaybackSessionFixture.startPlaybackBuilder;
 import static com.streamarr.server.fixtures.PlaybackSessionFixture.underANewPlaybackSessionId;
-import static com.streamarr.server.fixtures.Registrations.reg;
 import static org.assertj.core.api.Assertions.assertThat;
 
 import com.streamarr.server.domain.streaming.RenditionName;
@@ -250,7 +249,7 @@ class SubtitleExtractionNoticeTest {
     var started = acceptedPlayback(playback.start(command));
     playback.onTerminalTranscodeFailure(
         TerminalTranscodeFailureEvent.builder()
-            .registration(reg(started.currentFormatAttempt().streamSessionId()))
+            .registration(started.currentFormatAttempt().registration())
             .jobAttemptId(UUID.randomUUID())
             .variantLabel("default")
             .failure(TranscodeFailure.INVALID_SPECIFICATION)
@@ -447,7 +446,7 @@ class SubtitleExtractionNoticeTest {
   private void startTheNextFormatAttemptOf(PlaybackSessionSnapshot snapshot) {
     playback.onVideoCopyOutputMismatch(
         new VideoCopyOutputMismatchEvent(
-            reg(snapshot.currentFormatAttempt().streamSessionId()), UUID.randomUUID(), "default"));
+            snapshot.currentFormatAttempt().registration(), UUID.randomUUID(), "default"));
   }
 
   private List<PlaybackSubtitleExtractionFinishedEvent> told() {

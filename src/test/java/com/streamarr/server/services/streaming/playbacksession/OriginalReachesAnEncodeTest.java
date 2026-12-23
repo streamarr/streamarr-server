@@ -6,7 +6,6 @@ import static com.streamarr.server.fixtures.PlaybackSessionFixture.playbackReque
 import static com.streamarr.server.fixtures.PlaybackSessionFixture.playbackServiceBuilder;
 import static com.streamarr.server.fixtures.PlaybackSessionFixture.startPlaybackBuilder;
 import static com.streamarr.server.fixtures.ProbeFixture.audioStreamBuilder;
-import static com.streamarr.server.fixtures.Registrations.reg;
 import static com.streamarr.server.fixtures.StreamSessionFixture.defaultProbeBuilder;
 import static com.streamarr.server.fixtures.StreamSessionFixture.fullTranscodeDecision;
 import static com.streamarr.server.fixtures.StreamSessionFixture.remuxDecisionBuilder;
@@ -200,7 +199,7 @@ class OriginalReachesAnEncodeTest {
     playback.reportFormatFailure(
         ReportPlaybackFormatFailureCommand.builder()
             .playbackSessionId(started.playbackSessionId())
-            .streamSessionId(currentId())
+            .streamSessionId(currentFormatAttempt().streamSessionId())
             .identity(start.identity())
             .reason(PlaybackFormatFailure.DECODE_ERROR)
             .build());
@@ -208,19 +207,21 @@ class OriginalReachesAnEncodeTest {
 
   private void failTheCopy() {
     playback.onVideoCopyOutputMismatch(
-        new VideoCopyOutputMismatchEvent(reg(currentId()), UUID.randomUUID(), VARIANT));
+        new VideoCopyOutputMismatchEvent(
+            currentFormatAttempt().registration(), UUID.randomUUID(), VARIANT));
   }
 
   private void failTheDolbyVisionConversion() {
     playback.onDolbyVisionConversionFailed(
-        new DolbyVisionConversionFailedEvent(reg(currentId()), UUID.randomUUID(), VARIANT));
+        new DolbyVisionConversionFailedEvent(
+            currentFormatAttempt().registration(), UUID.randomUUID(), VARIANT));
   }
 
   private void switchTheAudioTrack() {
     playback.switchAudioTrack(
         SwitchPlaybackAudioTrackCommand.builder()
             .playbackSessionId(started.playbackSessionId())
-            .streamSessionId(currentId())
+            .streamSessionId(currentFormatAttempt().streamSessionId())
             .identity(start.identity())
             .audioTrackPosition(FRENCH_AUDIO)
             .position(VIEWER_POSITION)
@@ -232,7 +233,7 @@ class OriginalReachesAnEncodeTest {
     switcher.switchSubtitleTrack(
         SwitchPlaybackSubtitleTrackCommand.builder()
             .playbackSessionId(started.playbackSessionId())
-            .streamSessionId(currentId())
+            .streamSessionId(currentFormatAttempt().streamSessionId())
             .identity(start.identity())
             .subtitleTrackPosition(OptionalInt.of(TEXT_TRACK))
             .position(VIEWER_POSITION)
@@ -242,7 +243,7 @@ class OriginalReachesAnEncodeTest {
   private void failTheSwitchsStreamSessionBeforeItsFirstSegment() {
     playback.onTerminalTranscodeFailure(
         TerminalTranscodeFailureEvent.builder()
-            .registration(reg(currentId()))
+            .registration(currentFormatAttempt().registration())
             .jobAttemptId(UUID.randomUUID())
             .variantLabel(VARIANT)
             .failure(TranscodeFailure.INVALID_SPECIFICATION)
@@ -253,7 +254,7 @@ class OriginalReachesAnEncodeTest {
   private void reportCopiedAudioWithoutSamples() {
     playback.onCopiedStreamsWithoutSamples(
         CopiedStreamsWithoutSamplesEvent.builder()
-            .registration(reg(currentId()))
+            .registration(currentFormatAttempt().registration())
             .jobAttemptId(UUID.randomUUID())
             .variantLabel(VARIANT)
             .streamIndexes(Set.of(ENGLISH_AUDIO + 1))
@@ -261,12 +262,8 @@ class OriginalReachesAnEncodeTest {
             .build());
   }
 
-  private UUID currentId() {
-    return playback
-        .access(playbackRequest(started, start))
-        .orElseThrow()
-        .currentFormatAttempt()
-        .streamSessionId();
+  private PlaybackFormatAttempt currentFormatAttempt() {
+    return playback.access(playbackRequest(started, start)).orElseThrow().currentFormatAttempt();
   }
 
   private static boolean encodes(PlaybackFormatAttempt attempt) {

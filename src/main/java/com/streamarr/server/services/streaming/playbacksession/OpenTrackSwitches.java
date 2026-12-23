@@ -1,9 +1,9 @@
 package com.streamarr.server.services.streaming.playbacksession;
 
+import com.streamarr.server.domain.streaming.StreamSessionRegistration;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Optional;
-import java.util.UUID;
 import java.util.function.Predicate;
 
 /**
@@ -27,13 +27,13 @@ final class OpenTrackSwitches {
     return first(trackSwitch -> trackSwitch.beside().isPresent());
   }
 
-  Optional<OpenTrackSwitch> besideOn(UUID streamSessionId) {
+  Optional<OpenTrackSwitch> besideOn(StreamSessionRegistration registration) {
     return first(
-        trackSwitch -> trackSwitch.beside().isPresent() && trackSwitch.plans(streamSessionId));
+        trackSwitch -> trackSwitch.beside().isPresent() && trackSwitch.plans(registration));
   }
 
-  Optional<OpenTrackSwitch> startingOn(UUID streamSessionId) {
-    return first(trackSwitch -> trackSwitch.startsOn(streamSessionId));
+  Optional<OpenTrackSwitch> startingOn(StreamSessionRegistration registration) {
+    return first(trackSwitch -> trackSwitch.startsOn(registration));
   }
 
   /** The track of the switch whose return plays now (ADR 0106). */
@@ -46,19 +46,24 @@ final class OpenTrackSwitches {
     switches.replaceAll(trackSwitch -> changedIfTheSame(trackSwitch, changed));
   }
 
-  void storedFirstMediaSegment(UUID streamSessionId, PlaybackFormatAttempt current) {
-    switches.replaceAll(trackSwitch -> trackSwitch.afterTheFirstMediaSegmentOf(streamSessionId));
+  void storedFirstMediaSegment(
+      StreamSessionRegistration registration, PlaybackFormatAttempt current) {
+    switches.replaceAll(trackSwitch -> trackSwitch.afterTheFirstMediaSegmentOf(registration));
     forgetWhatNoReaderFinds(current);
   }
 
-  void continuedInSoftware(UUID streamSessionId, PlannedStreamSession continuation) {
+  void continuedInSoftware(
+      StreamSessionRegistration registration, PlannedStreamSession continuation) {
     switches.replaceAll(
-        trackSwitch -> trackSwitch.afterTheSoftwareContinuationOf(streamSessionId, continuation));
+        trackSwitch -> trackSwitch.afterTheSoftwareContinuationOf(registration, continuation));
   }
 
-  void recovered(UUID failedId, UUID recoveryId, ViewerChoices recoveryChoices) {
+  void recovered(
+      StreamSessionRegistration failed,
+      StreamSessionRegistration recovery,
+      ViewerChoices recoveryChoices) {
     switches.replaceAll(
-        trackSwitch -> trackSwitch.afterTheRecoveryOf(failedId, recoveryId, recoveryChoices));
+        trackSwitch -> trackSwitch.afterTheRecoveryOf(failed, recovery, recoveryChoices));
   }
 
   void answered(TrackSwitchId id, PlaybackFormatAttempt current) {

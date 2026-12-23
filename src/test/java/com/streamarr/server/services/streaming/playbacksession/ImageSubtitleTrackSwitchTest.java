@@ -664,7 +664,7 @@ class ImageSubtitleTrackSwitchTest {
   private void failTheHardwareEncoderOf(PlaybackSessionSnapshot snapshot) {
     playback.onRequestedVariantHardwareEncoderFailed(
         new RequestedVariantHardwareEncoderFailedEvent(
-            snapshot.currentFormatAttempt().streamSessionId(), "default"));
+            snapshot.currentFormatAttempt().registration(), "default"));
   }
 
   private enum LateCopyFailure {

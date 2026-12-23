@@ -26,7 +26,7 @@ public class HardwareEncoderFailureListener {
 
     eventPublisher.publishEvent(
         RequestedVariantHardwareEncoderFailedEvent.builder()
-            .streamSessionId(event.streamSessionId())
+            .registration(event.registration())
             .variantLabel(event.variantLabel())
             .build());
   }

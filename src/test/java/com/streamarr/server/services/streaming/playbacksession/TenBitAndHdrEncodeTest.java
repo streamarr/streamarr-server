@@ -767,7 +767,7 @@ class TenBitAndHdrEncodeTest {
     var hardware = accepted(playback.start(command));
     playback.onRequestedVariantHardwareEncoderFailed(
         RequestedVariantHardwareEncoderFailedEvent.builder()
-            .streamSessionId(hardware.currentFormatAttempt().streamSessionId())
+            .registration(hardware.currentFormatAttempt().registration())
             .variantLabel("default")
             .build());
     var software = currentSnapshot(hardware, command);

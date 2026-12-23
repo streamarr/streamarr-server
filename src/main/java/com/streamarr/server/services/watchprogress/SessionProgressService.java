@@ -63,7 +63,8 @@ public class SessionProgressService {
 
     if (held.isPresent()) {
       runtimeRegistry.updatePlaybackState(sessionId, positionSeconds, state);
-      eventPublisher.publishEvent(new StreamSessionTimelineReportedEvent(sessionId));
+      eventPublisher.publishEvent(
+          new StreamSessionTimelineReportedEvent(held.get().getRegistration()));
     }
 
     var durationSeconds = reported.durationSeconds();

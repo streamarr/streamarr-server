@@ -315,7 +315,7 @@ class PlaybackSubscriptionIT extends AbstractIntegrationTest {
             () ->
                 eventPublisher.publishEvent(
                     new RequestedVariantHardwareEncoderFailedEvent(
-                        stream, StreamSession.defaultVariant())));
+                        registrationOf(stream), StreamSession.defaultVariant())));
 
     var continued = nextState(socket);
     assertThat(continued).isEqualTo(currentState(id));
@@ -505,7 +505,7 @@ class PlaybackSubscriptionIT extends AbstractIntegrationTest {
     var socket = observe(id);
     var stream = currentStream(id);
 
-    eventPublisher.publishEvent(new StreamSessionTimelineReportedEvent(stream));
+    eventPublisher.publishEvent(new StreamSessionTimelineReportedEvent(registrationOf(stream)));
     eventPublisher.publishEvent(
         new MediaSegmentStoredEvent(registrationOf(stream), "segment0.m4s"));
     eventPublisher.publishEvent(new RequestedVariantChangedEvent(registrationOf(stream)));

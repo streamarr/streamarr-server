@@ -1,14 +1,14 @@
 package com.streamarr.server.services.streaming.playbacksession;
 
 import com.streamarr.server.domain.streaming.AudioRendition;
+import com.streamarr.server.domain.streaming.StreamSessionRegistration;
 import java.util.Optional;
-import java.util.UUID;
 import lombok.Builder;
 import lombok.NonNull;
 
 /**
  * The viewer's switch to {@code track}, which starts the {@code planned} stream session in place of
- * {@code replacedId}. Each {@code earlier} component is what the playback session held when the
+ * {@code replaced}. Each {@code earlier} component is what the playback session held when the
  * switch opened, and the earlier choices and ends return when the switch fails as it starts.
  */
 @Builder(toBuilder = true)
@@ -19,7 +19,7 @@ record OpenTrackSwitch(
     @NonNull KnownMediaEnds earlierEnds,
     @NonNull Optional<PlaybackFormatChange> earlierFormatChange,
     int earlierDecisionCount,
-    @NonNull UUID replacedId,
+    @NonNull StreamSessionRegistration replaced,
     @NonNull PlannedStreamSession planned,
     @NonNull Stage stage,
     boolean answered) {
@@ -81,14 +81,15 @@ record OpenTrackSwitch(
   record Started() implements Stage {}
 
   /**
-   * Its stream session failed before its first media segment, and {@code returnStreamSessionId}
-   * plays the earlier track (ADR 0106).
+   * Its stream session failed before its first media segment, and {@code returnRegistration} plays
+   * the earlier track (ADR 0106).
    */
-  record Returned(@NonNull UUID returnStreamSessionId) implements Stage {}
+  record Returned(@NonNull StreamSessionRegistration returnRegistration) implements Stage {}
 
   /** The streaming service refused its stream session. A switch that returned before keeps that. */
   record Refused(
-      @NonNull ReplacementFailure.Refusal rejection, @NonNull Optional<UUID> returnStreamSessionId)
+      @NonNull ReplacementFailure.Refusal rejection,
+      @NonNull Optional<StreamSessionRegistration> returnRegistration)
       implements Stage {}
 
   /** It ended beside the replaced stream session without completing, and that one plays on. */
@@ -123,21 +124,21 @@ record OpenTrackSwitch(
     return Optional.empty();
   }
 
-  boolean startsOn(UUID streamSessionId) {
-    return stage instanceof Starting && plans(streamSessionId);
+  boolean startsOn(StreamSessionRegistration registration) {
+    return stage instanceof Starting && plans(registration);
   }
 
   /** The switch's stream session once it is a format attempt of the playback session. */
-  Optional<UUID> formatAttemptStreamSessionId() {
+  Optional<StreamSessionRegistration> formatAttemptRegistration() {
     return switch (stage) {
-      case Starting _, Started _ -> Optional.of(planned.streamSessionId());
+      case Starting _, Started _ -> Optional.of(planned.registration());
       case StartingBeside _, Returned _, Refused _, Abandoned _, GaveWayToTheRecovery _ ->
           Optional.empty();
     };
   }
 
-  boolean plans(UUID streamSessionId) {
-    return planned.streamSessionId().equals(streamSessionId);
+  boolean plans(StreamSessionRegistration registration) {
+    return planned.registration().equals(registration);
   }
 
   OpenTrackSwitch holdingBack(StreamSessionFailure failure) {
@@ -156,8 +157,8 @@ record OpenTrackSwitch(
     return in(beside.failedByAWorker());
   }
 
-  OpenTrackSwitch afterTheFirstMediaSegmentOf(UUID streamSessionId) {
-    if (!plans(streamSessionId)) {
+  OpenTrackSwitch afterTheFirstMediaSegmentOf(StreamSessionRegistration registration) {
+    if (!plans(registration)) {
       return this;
     }
 
@@ -173,8 +174,8 @@ record OpenTrackSwitch(
    * so a failure of the continuation before its first segment returns the earlier choices too.
    */
   OpenTrackSwitch afterTheSoftwareContinuationOf(
-      UUID streamSessionId, PlannedStreamSession continuation) {
-    if (!startsOn(streamSessionId)) {
+      StreamSessionRegistration registration, PlannedStreamSession continuation) {
+    if (!startsOn(registration)) {
       return this;
     }
 
@@ -186,16 +187,18 @@ record OpenTrackSwitch(
    * the snapshot names the switch's track while the recovery plays (ADR 0106).
    */
   OpenTrackSwitch afterTheRecoveryOf(
-      UUID failedId, UUID recoveryId, ViewerChoices recoveryChoices) {
+      StreamSessionRegistration failed,
+      StreamSessionRegistration recovery,
+      ViewerChoices recoveryChoices) {
     if (recoveryChoices.chooses(track)) {
       return this;
     }
 
     return switch (stage) {
-      case Returned(var returnId) when returnId.equals(failedId) -> in(new Returned(recoveryId));
-      case Refused(var rejection, var returnId)
-          when returnId.filter(failedId::equals).isPresent() ->
-          in(new Refused(rejection, Optional.of(recoveryId)));
+      case Returned(var returning) when returning.equals(failed) -> in(new Returned(recovery));
+      case Refused(var rejection, var returning)
+          when returning.filter(failed::equals).isPresent() ->
+          in(new Refused(rejection, Optional.of(recovery)));
       case StartingBeside _,
           Starting _,
           Started _,
@@ -220,12 +223,12 @@ record OpenTrackSwitch(
     };
   }
 
-  OpenTrackSwitch returnedTo(UUID returnStreamSessionId) {
-    return in(new Returned(returnStreamSessionId));
+  OpenTrackSwitch returnedTo(StreamSessionRegistration returnRegistration) {
+    return in(new Returned(returnRegistration));
   }
 
   OpenTrackSwitch refused(ReplacementFailure.Refusal rejection) {
-    return in(new Refused(rejection, returnStreamSessionId()));
+    return in(new Refused(rejection, returnRegistration()));
   }
 
   OpenTrackSwitch abandoned(ReplacementFailure failure) {
@@ -236,10 +239,10 @@ record OpenTrackSwitch(
     return in(new GaveWayToTheRecovery());
   }
 
-  Optional<UUID> returnStreamSessionId() {
+  Optional<StreamSessionRegistration> returnRegistration() {
     return switch (stage) {
-      case Returned(var returnStreamSessionId) -> Optional.of(returnStreamSessionId);
-      case Refused(var _, var returnStreamSessionId) -> returnStreamSessionId;
+      case Returned(var returnRegistration) -> Optional.of(returnRegistration);
+      case Refused(var _, var returnRegistration) -> returnRegistration;
       case StartingBeside _, Starting _, Started _, Abandoned _, GaveWayToTheRecovery _ ->
           Optional.empty();
     };
@@ -248,14 +251,14 @@ record OpenTrackSwitch(
   /** The snapshot names the switch's track while its return plays (ADR 0106). */
   boolean namesItsReturnDuring(PlaybackFormatAttempt current) {
     return !(current instanceof PlaybackFormatAttempt.Failed)
-        && returnStreamSessionId().filter(current.streamSessionId()::equals).isPresent();
+        && returnRegistration().filter(current.registration()::equals).isPresent();
   }
 
   /** Once its call read the answer, the switch stays while it starts or names its return. */
   boolean staysAfterItsAnswer(PlaybackFormatAttempt current) {
     return switch (stage) {
       case StartingBeside _ -> true;
-      case Starting _ -> plans(current.streamSessionId());
+      case Starting _ -> plans(current.registration());
       case Returned _, Refused _ -> namesItsReturnDuring(current);
       case Started _, Abandoned _, GaveWayToTheRecovery _ -> false;
     };

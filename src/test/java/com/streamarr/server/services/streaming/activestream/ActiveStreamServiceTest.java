@@ -4,7 +4,6 @@ import static com.streamarr.server.fixtures.PlaybackSessionFixture.acceptedPlayb
 import static com.streamarr.server.fixtures.PlaybackSessionFixture.playbackRequest;
 import static com.streamarr.server.fixtures.PlaybackSessionFixture.playbackServiceBuilder;
 import static com.streamarr.server.fixtures.PlaybackSessionFixture.startPlaybackBuilder;
-import static com.streamarr.server.fixtures.Registrations.reg;
 import static com.streamarr.server.fixtures.StreamSessionFixture.defaultPlaybackAuthorityBuilder;
 import static com.streamarr.server.fixtures.StreamSessionFixture.defaultProbeBuilder;
 import static com.streamarr.server.fixtures.StreamSessionFixture.defaultVariantBuilder;
@@ -363,7 +362,7 @@ class ActiveStreamServiceTest {
     playbackSessions.close(playbackRequest(endedSnapshot, ended));
     playbackSessions.onTerminalTranscodeFailure(
         TerminalTranscodeFailureEvent.builder()
-            .registration(reg(failing.currentFormatAttempt().streamSessionId()))
+            .registration(failing.currentFormatAttempt().registration())
             .jobAttemptId(UUID.randomUUID())
             .variantLabel(StreamSession.defaultVariant())
             .failure(TranscodeFailure.INVALID_SPECIFICATION)

@@ -225,7 +225,7 @@ public class SegmentDeliveryCoordinator implements SessionDeliveryCleanup {
 
     eventPublisher.publishEvent(
         RequestedVariantHardwareEncoderFailedEvent.builder()
-            .streamSessionId(request.sessionId())
+            .registration(request.registration())
             .variantLabel(request.variantLabel())
             .build());
     return unrecoverableDelivery(request);
