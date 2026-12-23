@@ -69,8 +69,17 @@ public class ActiveStreamSnapshotBridge {
         publication.getAndUpdate(
             current -> current == Publication.IDLE ? Publication.READING : Publication.READ_AGAIN);
     if (before == Publication.IDLE) {
-      Thread.ofVirtual().name("active-streams-snapshot").start(this::publishUntilCurrent);
+      Thread.ofVirtual()
+          .name("active-streams-snapshot")
+          .uncaughtExceptionHandler((_, failure) -> endTheFailedReader(failure))
+          .start(this::publishUntilCurrent);
     }
+  }
+
+  // An Error ends the thread, and the next interval starts another one.
+  private void endTheFailedReader(Throwable failure) {
+    publication.set(Publication.IDLE);
+    log.error("The thread that publishes the active streams failed.", failure);
   }
 
   private void publishUntilCurrent() {
