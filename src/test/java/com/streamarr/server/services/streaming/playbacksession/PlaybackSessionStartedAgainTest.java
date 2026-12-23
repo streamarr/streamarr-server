@@ -57,11 +57,12 @@ class PlaybackSessionStartedAgainTest {
   private final FakeStreamingService streams = new FakeStreamingService();
   private final MutableClock clock = new MutableClock();
   private final CapturingEventPublisher events = new CapturingEventPublisher();
+  private final FakePlaybackAuthorityGate authorityGate = new FakePlaybackAuthorityGate();
   private final PlaybackSessionService service =
       PlaybackSessionService.builder()
           .eventPublisher(events)
           .streamingService(streams)
-          .authorityGate(new FakePlaybackAuthorityGate())
+          .authorityGate(authorityGate)
           .executor(Runnable::run)
           .maximumFormatAttempts(2)
           .clock(clock)
@@ -348,6 +349,29 @@ class PlaybackSessionStartedAgainTest {
     assertThat(snapshot().currentFormatAttempt())
         .isEqualTo(new PlaybackFormatAttempt.Ready(playing));
     assertThat(streams.getAllSessions()).containsExactly(playing);
+  }
+
+  @Test
+  @DisplayName(
+      "Should count no access for the restart when the stream session starts again while the server"
+          + " handles a failure of the ended start")
+  void shouldCountNoAccessForTheRestartWhenItStartsAgainWhileAnEarlierFailureIsHandled() {
+    var ended = copy(defaultProbeBuilder().build());
+    service.startAgain(startAgain(ended));
+    var playing = nextStartOf(ended);
+    var lastAccess = clock.instant();
+    playing.setLastAccessedAt(lastAccess);
+    authorityGate.afterNextAnswer(() -> {
+      service.close(new PlaybackSessionRequest(playbackSessionId, identity));
+      service.startAgain(startAgain(playing));
+    });
+
+    service.onVideoCopyOutputMismatch(
+        new VideoCopyOutputMismatchEvent(ended.getRegistration(), UUID.randomUUID(), "default"));
+
+    assertThat(snapshot().currentFormatAttempt())
+        .isEqualTo(new PlaybackFormatAttempt.Ready(playing));
+    assertThat(playing.getLastAccessedAt()).isEqualTo(lastAccess);
   }
 
   @Test
