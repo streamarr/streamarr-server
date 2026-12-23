@@ -35,6 +35,7 @@ import com.streamarr.server.services.streaming.CreateStreamSessionCommand;
 import com.streamarr.server.services.streaming.CreateStreamSessionRejection;
 import com.streamarr.server.services.streaming.SubtitleTrackChoice;
 import com.streamarr.server.services.streaming.decision.SoftwareContinuation;
+import com.streamarr.server.services.streaming.playbacksession.NextStep.Announcement;
 import com.streamarr.server.services.streaming.playbacksession.PlaybackSessionEvent.AudioTrackSwitchRequested;
 import com.streamarr.server.services.streaming.playbacksession.PlaybackSessionEvent.NotStarted;
 import com.streamarr.server.services.streaming.playbacksession.PlaybackSessionEvent.SubtitleTrackSwitchRequested;
@@ -1079,6 +1080,7 @@ class PlaybackSessionTransitionsTest {
     private VideoFormatConstraint narrowestConstraint =
         VideoFormatConstraint.DIRECT_PLAY_OR_COPY_OR_ENCODE;
     private PlaybackSessionSnapshot last;
+    private Optional<PlaybackFormatAttempt> lastAnnounced;
     private boolean completedBeside;
     private boolean playedAfterTheEncode;
 
@@ -1092,6 +1094,7 @@ class PlaybackSessionTransitionsTest {
       created.put(firstStream, first);
       assertThat(startIn(session, first)).isEqualTo(ANNOUNCED);
       last = session.snapshot().orElseThrow();
+      lastAnnounced = Optional.of(last.currentFormatAttempt());
     }
 
     private void apply(Event event) {
@@ -1130,7 +1133,7 @@ class PlaybackSessionTransitionsTest {
 
     private void requestTheSwitch() {
       var request = request(FRENCH_AUDIO);
-      switch (session.apply(request)) {
+      switch (announced(session.apply(request))) {
         case NextStep.DoNothing(), NextStep.AnnounceChange() ->
             assertThatNothingStarted(request.id(), "the request");
         case NextStep.StartStreamSession(var beside) -> openBeside(request.id(), beside);
@@ -1141,7 +1144,7 @@ class PlaybackSessionTransitionsTest {
 
     private void requestASecondSwitch() {
       var request = request(ENGLISH_AUDIO);
-      switch (session.apply(request)) {
+      switch (announced(session.apply(request))) {
         case NextStep.DoNothing(), NextStep.AnnounceChange() ->
             assertThatNothingStarted(request.id(), "the second request");
         case NextStep.StartStreamSession(var beside) -> {
@@ -1348,7 +1351,7 @@ class PlaybackSessionTransitionsTest {
 
     // Does what the service does with a step, except that the scenario times the recoveries.
     private void carryOut(NextStep step) {
-      switch (step) {
+      switch (announced(step)) {
         case NextStep.DoNothing(), NextStep.AnnounceChange() -> {
           // No stream session starts or ends.
         }
@@ -1359,6 +1362,27 @@ class PlaybackSessionTransitionsTest {
           retirement.ifPresent(this::retire);
         }
       }
+    }
+
+    // A client reads what plays again only after an announcement, so each step that changed the
+    // current format attempt or closed the playback session has to make one.
+    private NextStep announced(NextStep step) {
+      var current = session.snapshot().map(PlaybackSessionSnapshot::currentFormatAttempt);
+      if (!current.equals(lastAnnounced)) {
+        assertThat(announces(step)).as(described("the announcement of " + current)).isTrue();
+      }
+
+      lastAnnounced = current;
+      return step;
+    }
+
+    private static boolean announces(NextStep step) {
+      return switch (step) {
+        case NextStep.AnnounceChange() -> true;
+        case NextStep.StopStreamSessions(_, var announcement, _) ->
+            announcement != Announcement.NONE;
+        case NextStep.DoNothing(), NextStep.StartStreamSession _ -> false;
+      };
     }
 
     // Work that a transition returns after the close would start what the close ended.
@@ -1457,7 +1481,7 @@ class PlaybackSessionTransitionsTest {
 
     private void close() {
       expected.closes();
-      var toEnd = stoppedBy(session.apply(new PlaybackSessionEvent.Closed()));
+      var toEnd = stoppedBy(announced(session.apply(new PlaybackSessionEvent.Closed())));
       if (closedWith.isPresent()) {
         assertThat(toEnd).as(described("a second close")).isEmpty();
         return;
