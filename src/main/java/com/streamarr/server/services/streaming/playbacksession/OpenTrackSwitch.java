@@ -18,7 +18,7 @@ record OpenTrackSwitch(
     @NonNull ViewerChoices earlierChoices,
     @NonNull KnownMediaEnds earlierEnds,
     @NonNull Optional<PlaybackFormatChange> earlierFormatChange,
-    int earlierDecisionCount,
+    @NonNull FormatAttemptDecisions earlierDecisions,
     @NonNull StreamSessionRegistration replaced,
     @NonNull PlannedStreamSession planned,
     @NonNull Stage stage,

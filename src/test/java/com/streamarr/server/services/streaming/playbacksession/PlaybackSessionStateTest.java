@@ -926,6 +926,7 @@ class PlaybackSessionStateTest {
                     new SubtitleTrackChoice.LanguagePreferences(), Optional.empty()))
             .earlierEnds(KnownMediaEnds.none())
             .earlierFormatChange(Optional.empty())
+            .earlierDecisions(FormatAttemptDecisions.ofTheFirstFormatAttempt())
             .replaced(replaced)
             .planned(planned(NEXT))
             .stage(beside)

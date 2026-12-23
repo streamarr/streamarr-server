@@ -209,6 +209,7 @@ class OpenTrackSwitchesTest {
                 OptionalInt.of(0), new SubtitleTrackChoice.LanguagePreferences(), Optional.empty()))
         .earlierEnds(KnownMediaEnds.none())
         .earlierFormatChange(Optional.empty())
+        .earlierDecisions(FormatAttemptDecisions.ofTheFirstFormatAttempt())
         .replaced(replaced)
         .planned(planned(switchStream))
         .stage(

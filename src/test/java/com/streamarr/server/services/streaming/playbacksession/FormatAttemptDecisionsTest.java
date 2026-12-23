@@ -15,7 +15,6 @@ import com.streamarr.server.fixtures.VideoPlaybackFactsFixture;
 import com.streamarr.server.services.streaming.PlaybackDecision;
 import java.util.List;
 import java.util.Optional;
-import java.util.Set;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
@@ -70,12 +69,12 @@ class FormatAttemptDecisionsTest {
   @Test
   @DisplayName("Should not count the HDR of a failed switch when its decision never played")
   void shouldNotCountTheHdrOfAFailedSwitchWhenItsDecisionNeverPlayed() {
+    var beforeTheSwitch = first.adding(encodeOf(VideoRange.SDR), NO_CAUSE);
     var decisions =
-        first
-            .adding(encodeOf(VideoRange.SDR), NO_CAUSE)
+        beforeTheSwitch
             .startingAnother()
             .adding(encodeOf(VideoRange.PQ), NO_CAUSE)
-            .unplayedSince(1)
+            .returningTo(beforeTheSwitch)
             .startingAnother()
             .adding(encodeOf(VideoRange.SDR), NO_CAUSE);
 
@@ -92,20 +91,9 @@ class FormatAttemptDecisionsTest {
   @DisplayName("Should refuse a decision when its format attempt has not started")
   void shouldRefuseADecisionWhenItsFormatAttemptHasNotStarted() {
     var second = first.startingAnother().adding(encodeOf(VideoRange.SDR), NO_CAUSE).inOrder();
-    var unplayed = UnplayedDecisions.none();
 
     assertThatIllegalArgumentException()
-        .isThrownBy(() -> new FormatAttemptDecisions(1, second, unplayed));
-  }
-
-  @Test
-  @DisplayName("Should refuse an unplayed position when no decision is held there")
-  void shouldRefuseAnUnplayedPositionWhenNoDecisionIsHeldThere() {
-    var decisions = List.<PlaybackDecision>of();
-    var unplayed = new UnplayedDecisions(Set.of(0));
-
-    assertThatIllegalArgumentException()
-        .isThrownBy(() -> new FormatAttemptDecisions(1, decisions, unplayed));
+        .isThrownBy(() -> new FormatAttemptDecisions(1, second, false));
   }
 
   @Test
@@ -131,20 +119,18 @@ class FormatAttemptDecisionsTest {
       "Should refuse a decision whose format attempt never started when another one follows it")
   void shouldRefuseADecisionWhoseFormatAttemptNeverStartedWhenAnotherOneFollowsIt() {
     var decisions = List.of(theDecisionOf(3), theDecisionOf(1));
-    var unplayed = UnplayedDecisions.none();
 
     assertThatIllegalArgumentException()
-        .isThrownBy(() -> new FormatAttemptDecisions(2, decisions, unplayed));
+        .isThrownBy(() -> new FormatAttemptDecisions(2, decisions, false));
   }
 
   @Test
   @DisplayName("Should refuse decisions when a later format attempt comes first")
   void shouldRefuseDecisionsWhenALaterFormatAttemptComesFirst() {
     var decisions = List.of(theDecisionOf(2), theDecisionOf(1));
-    var unplayed = UnplayedDecisions.none();
 
     assertThatIllegalArgumentException()
-        .isThrownBy(() -> new FormatAttemptDecisions(2, decisions, unplayed));
+        .isThrownBy(() -> new FormatAttemptDecisions(2, decisions, false));
   }
 
   @Test

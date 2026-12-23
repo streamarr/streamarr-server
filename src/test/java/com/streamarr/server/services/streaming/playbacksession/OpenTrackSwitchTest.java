@@ -480,6 +480,7 @@ class OpenTrackSwitchTest {
         .earlierChoices(EARLIER)
         .earlierEnds(EARLIER_ENDS)
         .earlierFormatChange(Optional.empty())
+        .earlierDecisions(FormatAttemptDecisions.ofTheFirstFormatAttempt())
         .replaced(replaced)
         .planned(planned(switchStream));
   }

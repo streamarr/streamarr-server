@@ -814,7 +814,7 @@ record PlaybackSessionState(
     var track = ended.track();
     var earlier =
         withChosenMedia(chosenMedia.withTheEarlierTrackOf(ended))
-            .withDecisions(decisions.unplayedSince(ended.earlierDecisionCount()))
+            .withDecisions(decisions.returningTo(ended.earlierDecisions()))
             .startingLaterFormatAttemptsAt(track.position());
     var planned = FormatAttemptPlanner.planForATrackSwitch(next, earlier.basis(), track);
     var start =
@@ -923,7 +923,7 @@ record PlaybackSessionState(
         .earlierChoices(chosenMedia.choices())
         .earlierEnds(chosenMedia.ends())
         .earlierFormatChange(current.choice().formatChange())
-        .earlierDecisionCount(decisions.inOrder().size())
+        .earlierDecisions(decisions)
         .replaced(current.registration());
   }
 
