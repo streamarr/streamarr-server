@@ -432,6 +432,61 @@ class HardwareEncoderFailureRegistryTest {
     assertThat(sessions.hasHardwareEncoderFailed(reg(streamSessionId), "720p")).isFalse();
   }
 
+  @Test
+  @DisplayName(
+      "Should know the hardware encoder failure of both variants when the hardware encodes of both"
+          + " fail")
+  void shouldKnowTheHardwareEncoderFailureOfBothVariantsWhenTheHardwareEncodesOfBothFail() {
+    var worker = ReportingWorker.connect(listener, nvencWorker(UUID.randomUUID(), 2));
+    var streamSessionId = UUID.randomUUID();
+    var video = h264Encode(false).getDecision().getVideo();
+    for (var label : List.of("720p", "480p")) {
+      var job = encodeOf(streamSessionId, label, video);
+      assertThat(sessions.dispatch(registered(job), Optional.empty())).isPresent();
+      worker.reportFailed(hardwareFailure(job));
+    }
+
+    assertThat(sessions.hasHardwareEncoderFailed(reg(streamSessionId), "720p")).isTrue();
+    assertThat(sessions.hasHardwareEncoderFailed(reg(streamSessionId), "480p")).isTrue();
+  }
+
+  // The two workers report at the same moment, and the server takes other locks for a start in
+  // software than for a failure.
+  @Test
+  @DisplayName(
+      "Should know both failures of a stream session when a worker refuses an encode while the"
+          + " server records a hardware encoder failure")
+  void shouldKnowBothFailuresWhenAWorkerRefusesAnEncodeWhileTheServerRecordsAHardwareFailure()
+      throws Exception {
+    var streamSessionId = UUID.randomUUID();
+    var video = h264Encode(false).getDecision().getVideo();
+    var variant = mock(VariantSpec.class, delegatesTo(variant("720p")));
+    var inSoftware = encodeOf(streamSessionId, "720p", video).toBuilder().setVariant(variant);
+    var withdrawing = ReportingWorker.connect(listener, nvencWorker(UUID.randomUUID(), 1));
+    assertThat(sessions.dispatch(registered(inSoftware.build()), Optional.empty())).isPresent();
+    var full = ReportingWorker.connect(listener, nvencWorker(UUID.randomUUID(), 1));
+    var refused = encodeOf(streamSessionId, "480p", video);
+    assertThat(sessions.dispatch(registered(refused), Optional.empty())).isPresent();
+    withdrawing.reportVideoEncoders(
+        VideoEncodersChanged.newBuilder().addVideoEncoders(LIBX264).build());
+    var refusing = new CompletableFuture<BoundedTask<Void>>();
+    onceDuringTheRecord(
+        variant,
+        () -> {
+          var refusal = BoundedTask.start(() -> full.reportFailed(refusedAsFull(refused)));
+          refusing.complete(refusal);
+          await().atMost(BOUND).until(() -> refusal.isDone() || refusal.isBlockedOnAMonitor());
+        });
+
+    withdrawing.reportStarted(startedOn(inSoftware.build(), LIBX264));
+
+    assertThat(refusing).isCompleted();
+    refusing.join().await(BOUND);
+    assertThat(sessions.hasHardwareEncoderFailed(reg(streamSessionId), "720p")).isTrue();
+    assertThat(sessions.takeRefusedEncodeStart(fromProto(refused.getJobAttemptId())))
+        .contains(full.executionTarget());
+  }
+
   // The worker withdrew NVENC before it read a job sent for NVENC without the software flag, so it
   // ran the job on its software encoder, as the contract lets it (ADR 0044).
   @Test
@@ -738,6 +793,21 @@ class HardwareEncoderFailureRegistryTest {
         });
   }
 
+  // The server reads the label of a job attempt that starts in software first while it records the
+  // failure.
+  private static void onceDuringTheRecord(VariantSpec variant, Runnable action) {
+    var next = new AtomicReference<>(action);
+    when(variant.getVariantLabel())
+        .thenAnswer(_ -> {
+          Optional.ofNullable(next.getAndSet(null)).ifPresent(Runnable::run);
+          return "720p";
+        });
+  }
+
+  private static VariantSpec variant(String label) {
+    return VariantSpec.newBuilder().setVariantLabel(label).build();
+  }
+
   private static VariantJob encodeOf(
       UUID streamSessionId, String variantLabel, VideoDecision video) {
     var job =
@@ -746,6 +816,13 @@ class HardwareEncoderFailureRegistryTest {
             .setVariant(VariantSpec.newBuilder().setVariantLabel(variantLabel));
     job.getDecisionBuilder().setVideo(video);
     return job.build();
+  }
+
+  private static JobAttemptFailed refusedAsFull(VariantJob job) {
+    return JobAttemptFailed.newBuilder()
+        .setJobAttemptId(job.getJobAttemptId())
+        .setFailure(JobAttemptFailure.JOB_ATTEMPT_FAILURE_ENCODE_CAP_REACHED)
+        .build();
   }
 
   private static JobAttemptFailed hardwareFailure(VariantJob job) {

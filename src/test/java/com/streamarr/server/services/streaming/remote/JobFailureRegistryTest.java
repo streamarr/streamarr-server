@@ -34,11 +34,15 @@ import com.streamarr.transcode.v1.VideoMode;
 import io.micrometer.core.instrument.simple.SimpleMeterRegistry;
 import java.time.Duration;
 import java.util.ArrayList;
+import java.util.Map;
 import java.util.Optional;
 import java.util.UUID;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.Executors;
 import java.util.concurrent.TimeUnit;
+import java.util.function.Function;
+import java.util.stream.Collectors;
+import java.util.stream.Stream;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
@@ -216,6 +220,69 @@ class JobFailureRegistryTest {
     assertThat(failure.isRecorded(sessions, restartedJob)).isTrue();
   }
 
+  @ParameterizedTest(name = "{0}")
+  @EnumSource(RecordedFailure.class)
+  @DisplayName("Should keep every earlier failure of a stream session when another one is recorded")
+  void shouldKeepEveryEarlierFailureOfAStreamSessionWhenAnotherOneIsRecorded(
+      RecordedFailure latest) {
+    resume.complete(null);
+    var reporting = connectWithSlots(2);
+    var jobs = startOneForEachFailureOn(reporting);
+    jobs.keySet().stream()
+        .filter(failure -> failure != latest)
+        .forEach(failure -> fail(reporting, jobs.get(failure), failure.report));
+
+    fail(reporting, jobs.get(latest), latest.report);
+
+    assertThat(RecordedFailure.values())
+        .allMatch(failure -> failure.isRecorded(sessions, jobs.get(failure)));
+  }
+
+  @Test
+  @DisplayName(
+      "Should keep every other failure of a stream session when recovery takes a refused encode")
+  void shouldKeepEveryOtherFailureOfAStreamSessionWhenRecoveryTakesARefusedEncode() {
+    resume.complete(null);
+    var reporting = connectWithSlots(3);
+    var jobs = startOneForEachFailureOn(reporting);
+    var taken = startOn(reporting, HARDWARE_ENCODE);
+    fail(reporting, taken, JOB_ATTEMPT_FAILURE_ENCODE_CAP_REACHED);
+    jobs.forEach((failure, job) -> fail(reporting, job, failure.report));
+
+    assertThat(sessions.takeRefusedEncodeStart(fromProto(taken.getJobAttemptId())))
+        .contains(reporting.executionTarget());
+
+    assertThat(RecordedFailure.values())
+        .allMatch(failure -> failure.isRecorded(sessions, jobs.get(failure)));
+  }
+
+  private ReportingWorker connectWithSlots(int slots) {
+    var registration =
+        registration(
+            UUID.randomUUID(),
+            keyframeVerifiedHardwareEncoder(VIDEO_CODEC_FAMILY_H264, "h264_nvenc"));
+    return ReportingWorker.connect(
+        listener, registration.toBuilder().setAvailableSlots(slots).build());
+  }
+
+  // All start before the first one fails, because a terminal failure refuses every later start.
+  private Map<RecordedFailure, VariantJob> startOneForEachFailureOn(ReportingWorker reporting) {
+    return Stream.of(RecordedFailure.values())
+        .collect(
+            Collectors.toMap(Function.identity(), failure -> startOn(reporting, failure.decision)));
+  }
+
+  private VariantJob startOn(ReportingWorker reporting, TranscodeDecision decision) {
+    var job = job(decision);
+    assertThat(
+            sessions.dispatchTo(
+                reporting.executionTarget(),
+                new StreamSessionJob(reg(session), job),
+                Optional.empty()))
+        .isInstanceOf(JobDispatch.Dispatched.class);
+    return job;
+  }
+
   @Test
   @DisplayName(
       "Should acknowledge only once and leave the replacement alone when a stopped job fails")
@@ -243,22 +310,28 @@ class JobFailureRegistryTest {
   }
 
   private VariantJob start(StreamSessionRegistration registration, TranscodeDecision decision) {
-    var job =
-        VariantJob.newBuilder()
-            .setJobAttemptId(toProto(UUID.randomUUID()))
-            .setStreamSessionId(toProto(session))
-            .setSource(
-                MediaSourceRef.newBuilder().setSourceNamespaceId(toProto(SOURCE_NAMESPACE_ID)))
-            .setVariant(VariantSpec.newBuilder().setVariantLabel(VARIANT))
-            .setDecision(decision)
-            .build();
+    var job = job(decision);
     assertThat(sessions.dispatch(new StreamSessionJob(registration, job), Optional.empty()))
         .isPresent();
     return job;
   }
 
+  private VariantJob job(TranscodeDecision decision) {
+    return VariantJob.newBuilder()
+        .setJobAttemptId(toProto(UUID.randomUUID()))
+        .setStreamSessionId(toProto(session))
+        .setSource(MediaSourceRef.newBuilder().setSourceNamespaceId(toProto(SOURCE_NAMESPACE_ID)))
+        .setVariant(VariantSpec.newBuilder().setVariantLabel(VARIANT))
+        .setDecision(decision)
+        .build();
+  }
+
   private void fail(VariantJob job, JobAttemptFailure failure) {
-    worker.reportFailed(
+    fail(worker, job, failure);
+  }
+
+  private static void fail(ReportingWorker reporting, VariantJob job, JobAttemptFailure failure) {
+    reporting.reportFailed(
         JobAttemptFailed.newBuilder()
             .setJobAttemptId(job.getJobAttemptId())
             .setFailure(failure)
