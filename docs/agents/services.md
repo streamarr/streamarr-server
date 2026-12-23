@@ -28,6 +28,25 @@ blocking a merge.
   or custom retry and throttling loops such as a semaphore paired with a sleep.
   Release permits, locks and database connections before backoff to avoid pool exhaustion.
 
+## Take playback locks in order
+
+A thread that holds one of these locks takes only the locks that its row names.
+
+| Lock | Guards | May then take |
+| --- | --- | --- |
+| Start lock, `PlaybackSessionService.startLock` | which playback session holds an ID | playback session's lock |
+| Session mutex in `ProducerLifecycleService`, one per `StreamSessionRegistration` | variants, variant switches, removal from the registry | each lock below |
+| Playback session's lock, `PlaybackSession.lock` | its state, live stream sessions, last access | none of these |
+| Pause lock, the `SeekPriority` monitor | pauses and their evidence | none of these |
+| `WorkerSessions` monitor | dispatches, stops, questions about job attempts | none of these |
+
+- Never hold two session mutexes. `withSessionLock` throws when a thread tries.
+- Never wait for the `WorkerSessions` monitor under the pause lock. A stop can hold
+  the monitor while a segment publication writes its file.
+- Under the playback session's lock, only change memory. `PlaybackSession` returns a
+  `NextStep`, which `PlaybackSessionService.carryOut` does after the lock is free.
+- No lock guards `KnownFailures`. Replace the record in one `compute` of its map.
+
 ## Virtual threads and audit identity
 
 Use virtual threads with `spring.threads.virtual.enabled: true` and close executors
