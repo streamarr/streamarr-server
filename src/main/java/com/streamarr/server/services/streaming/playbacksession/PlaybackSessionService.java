@@ -122,7 +122,7 @@ public class PlaybackSessionService implements AutoCloseable {
 
     var first =
         FormatAttemptPlanner.planTheFirstFormatAttempt(
-            aNewStreamSession(), requestedQuality(command));
+            newRegistration(), requestedQuality(command));
     var registered = register(command, first);
     if (registered.isEmpty()) {
       return Outcome.rejected(new StartPlaybackSessionRejection.PlaybackSessionIdInUse());
@@ -346,7 +346,7 @@ public class PlaybackSessionService implements AutoCloseable {
               playback,
               playback.apply(
                   new PlaybackSessionEvent.FormatErrorReported(
-                      command.streamSessionId(), command.reason(), aNewStreamSession())));
+                      command.streamSessionId(), command.reason(), newRegistration())));
           return playback.snapshot();
         });
   }
@@ -389,7 +389,7 @@ public class PlaybackSessionService implements AutoCloseable {
             .selection(command.selection())
             .position(command.position())
             .lookedUp(List.of())
-            .next(aNewStreamSession())
+            .next(newRegistration())
             .build();
     return answerTo(playback, request)
         .fold(
@@ -435,7 +435,7 @@ public class PlaybackSessionService implements AutoCloseable {
             .id(TrackSwitchId.random())
             .streamSessionId(command.streamSessionId())
             .track(new ChosenTrack.Subtitle(choiceOf(command), command.position()))
-            .next(aNewStreamSession())
+            .next(newRegistration())
             .build();
     return answerTo(playback, request)
         .fold(
@@ -747,7 +747,7 @@ public class PlaybackSessionService implements AutoCloseable {
             playback,
             playback.apply(
                 new PlaybackSessionEvent.WorkerReportedFailure(
-                    failure, reported, aNewStreamSession())));
+                    failure, reported, newRegistration())));
       }
     } catch (RuntimeException exception) {
       discardAfterFailure(playback, exception);
@@ -863,8 +863,7 @@ public class PlaybackSessionService implements AutoCloseable {
 
   private static PlaybackSessionEvent notStarted(
       StreamSessionRegistration registration, PlaybackSessionEvent.NotStarted cause) {
-    return new PlaybackSessionEvent.StreamSessionNotStarted(
-        registration, cause, aNewStreamSession());
+    return new PlaybackSessionEvent.StreamSessionNotStarted(registration, cause, newRegistration());
   }
 
   private boolean allowsRecovery(PlaybackSession playback) {
@@ -1022,7 +1021,7 @@ public class PlaybackSessionService implements AutoCloseable {
     }
   }
 
-  private static StreamSessionRegistration aNewStreamSession() {
+  private static StreamSessionRegistration newRegistration() {
     return StreamSessionRegistration.forNewStreamSession();
   }
 

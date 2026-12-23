@@ -206,7 +206,7 @@ class PlaybackSessionStateTest {
             .after(aFailedCopyOn(NEXT, LATER))
             .state();
 
-    var refused = returned.after(aRefusalOf(NEXT, aNewStreamSession()));
+    var refused = returned.after(aRefusalOf(NEXT, newRegistration()));
 
     assertThat(refused.state().current().registration()).isEqualTo(LATER);
     assertThat(refused.state().failureOf(request.request().id()))
@@ -225,7 +225,7 @@ class PlaybackSessionStateTest {
         playing()
             .after(request)
             .state()
-            .after(aFailedCopyOn(PLAYING, aNewStreamSession()))
+            .after(aFailedCopyOn(PLAYING, newRegistration()))
             .state()
             .after(aRefusalOf(NEXT, LATER))
             .state();
@@ -233,7 +233,7 @@ class PlaybackSessionStateTest {
     var invalid = new PlaybackSessionFailure.InvalidSpecification();
     var failure = new StreamSessionFailure.TranscodeFailedTerminally(LATER, invalid);
 
-    var failed = recovered.after(aReportOf(failure, anEncode(LATER), aNewStreamSession())).state();
+    var failed = recovered.after(aReportOf(failure, anEncode(LATER), newRegistration())).state();
     var closed = recovered.after(new PlaybackSessionEvent.Closed()).state();
 
     assertThat(recovered.current())
@@ -266,7 +266,7 @@ class PlaybackSessionStateTest {
 
     var next =
         starting()
-            .after(aReportOf(hardwareFailure, encode, aNewStreamSession()))
+            .after(aReportOf(hardwareFailure, encode, newRegistration()))
             .state()
             .after(aReportOf(emptyAudio, encode, NEXT))
             .state();
@@ -285,7 +285,7 @@ class PlaybackSessionStateTest {
     var closed = closedWhileASwitchStartsAfter(anEncode(PLAYING));
 
     var later =
-        closed.after(aReportOf(hardwareFailure, anEncode(PLAYING), aNewStreamSession())).state();
+        closed.after(aReportOf(hardwareFailure, anEncode(PLAYING), newRegistration())).state();
 
     assertThat(closed.commandFor(LATER))
         .map(CreateStreamSessionCommand::excludedHardwareEncodeCodecFamilies)
@@ -300,7 +300,7 @@ class PlaybackSessionStateTest {
   void shouldExcludeAReplacedEncodeWhenTheClientReportsItAfterAClose() {
     var closed = closedWhileASwitchStartsAfter(anEncode(PLAYING));
 
-    var later = closed.after(aClientReportOn(PLAYING, aNewStreamSession())).state();
+    var later = closed.after(aClientReportOn(PLAYING, newRegistration())).state();
 
     assertThat(later.commandFor(LATER))
         .map(CreateStreamSessionCommand::excludedEncodeCodecFamilies)
@@ -322,7 +322,7 @@ class PlaybackSessionStateTest {
             .after(new PlaybackSessionEvent.Closed())
             .state();
 
-    var refused = closed.after(aRefusalOf(NEXT, aNewStreamSession()));
+    var refused = closed.after(aRefusalOf(NEXT, newRegistration()));
 
     assertThat(refused.state().failureOf(request.request().id()))
         .contains(new TrackSwitchError.StreamSessionRefused(NO_CAPACITY));
@@ -339,7 +339,7 @@ class PlaybackSessionStateTest {
 
     var failed =
         closed.after(
-            new StreamSessionNotStarted(NEXT, new NotStarted.FailedToStart(), aNewStreamSession()));
+            new StreamSessionNotStarted(NEXT, new NotStarted.FailedToStart(), newRegistration()));
 
     assertThat(failed.state().failureOf(request.request().id()))
         .contains(new TrackSwitchError.StreamSessionFailed());
@@ -395,7 +395,7 @@ class PlaybackSessionStateTest {
   @DisplayName(
       "Should end playback on the last format attempt when a continuation failed before it")
   void shouldEndPlaybackOnTheLastFormatAttemptWhenAContinuationFailedBeforeIt() {
-    var last = aNewStreamSession();
+    var last = newRegistration();
     var secondFormatAttempt =
         playing().after(aFailedCopyOn(PLAYING, NEXT)).state().after(startOf(aPqEncode(NEXT)));
     var hardwareFailure = new StreamSessionFailure.RequestedVariantHardwareEncoderFailed(NEXT);
@@ -409,7 +409,7 @@ class PlaybackSessionStateTest {
             .after(startOf(anEncode(last)))
             .state();
 
-    var ended = playingTheLast.after(aClientReportOn(last, aNewStreamSession())).state();
+    var ended = playingTheLast.after(aClientReportOn(last, newRegistration())).state();
 
     assertThat(playingTheLast.playing()).map(StreamSessionFacts::registration).contains(last);
     assertThat(ended.current())
@@ -433,7 +433,7 @@ class PlaybackSessionStateTest {
             .after(aSwitchToTheSecondSubtitleTrackDuring(NEXT))
             .state();
 
-    var holdingBack = switchingAgain.after(aFailedCopyOn(NEXT, aNewStreamSession())).state();
+    var holdingBack = switchingAgain.after(aFailedCopyOn(NEXT, newRegistration())).state();
 
     assertThat(holdingBack).isNotEqualTo(switchingAgain);
     assertThat(holdingBack.commandFor(LATER))
@@ -823,7 +823,7 @@ class PlaybackSessionStateTest {
     return new TrackSwitchRequested(request, SHOWN);
   }
 
-  private static StreamSessionRegistration aNewStreamSession() {
+  private static StreamSessionRegistration newRegistration() {
     return StreamSessionRegistration.forNewStreamSession();
   }
 

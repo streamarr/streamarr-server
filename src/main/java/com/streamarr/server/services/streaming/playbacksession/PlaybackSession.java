@@ -177,7 +177,7 @@ class PlaybackSession {
       var step =
           applyNow(
               new PlaybackSessionEvent.StreamSessionStarted(
-                  session.facts(), registered, aNewStreamSession()));
+                  session.facts(), registered, newRegistration()));
       keepWhatCountsWith(session);
       return step;
     });
@@ -324,7 +324,7 @@ class PlaybackSession {
     return reported.isAfter(lastAccessedAt) ? reported : lastAccessedAt;
   }
 
-  private static StreamSessionRegistration aNewStreamSession() {
+  private static StreamSessionRegistration newRegistration() {
     return StreamSessionRegistration.forNewStreamSession();
   }
 
