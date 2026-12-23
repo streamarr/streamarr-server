@@ -720,11 +720,11 @@ record PlaybackSessionState(
         .map(FailedFormatAttempt.Encode.class::cast);
   }
 
-  /** The state after {@code failure} of the current format attempt, which no switch holds back. */
-  PlaybackSessionState recovering(
-      @NonNull StreamSessionFailure failure,
-      @NonNull Optional<StreamSessionOutput> output,
-      @NonNull StreamSessionRegistration next) {
+  // The state after a failure of the current format attempt, which no switch holds back.
+  private PlaybackSessionState recovering(
+      StreamSessionFailure failure,
+      Optional<StreamSessionOutput> output,
+      StreamSessionRegistration next) {
     if (isIgnored(failure)) {
       return this;
     }
@@ -777,12 +777,10 @@ record PlaybackSessionState(
         new CurrentFormatAttempt.Failed(current.registration(), reason, current.choice()));
   }
 
-  /**
-   * What the recovery policy lets follow {@code failed}. A starting switch's failure that a track
-   * switch held back enters the history here, once its stream session stored its first segment.
-   */
-  PlaybackSessionState recoveringFrom(
-      @NonNull FailedFormatAttempt failed, @NonNull StreamSessionRegistration next) {
+  // What the recovery policy lets follow the failure. A starting switch's failure that a track
+  // switch held back enters the history here, once its stream session stored its first segment.
+  private PlaybackSessionState recoveringFrom(
+      FailedFormatAttempt failed, StreamSessionRegistration next) {
     var learned = learning(failed, current.choice());
     var spent = learned.formatFailureHistory.formatAttemptsSpent();
     return switch (recoveryPolicy.after(current.choice(), failed, spent)) {
@@ -865,9 +863,9 @@ record PlaybackSessionState(
     return returned.with(returned.trackSwitches.replacing(trackSwitch.returnedTo(next)));
   }
 
-  /** {@code next} plays the track before {@code trackSwitch} at the viewer's position. */
-  PlaybackSessionState playingTheEarlierTrackOf(
-      @NonNull OpenTrackSwitch trackSwitch, @NonNull StreamSessionRegistration next) {
+  // The next stream session plays the track before the switch at the viewer's position.
+  private PlaybackSessionState playingTheEarlierTrackOf(
+      OpenTrackSwitch trackSwitch, StreamSessionRegistration next) {
     var track = trackSwitch.track();
     var earlier =
         withTheEarlierTrackOf(trackSwitch)
@@ -1071,7 +1069,7 @@ record PlaybackSessionState(
     return chosen.forgettingWhatEarlierFormatAttemptsReported();
   }
 
-  PlaybackSessionState startingLaterFormatAttemptsAt(@NonNull Duration position) {
+  private PlaybackSessionState startingLaterFormatAttemptsAt(Duration position) {
     return with(viewerChoices.startingAt(position)).forgettingWhatEarlierFormatAttemptsReported();
   }
 
@@ -1108,8 +1106,8 @@ record PlaybackSessionState(
     return Optional.empty();
   }
 
-  /** The tracks that {@code streamSession} plays to the playback session's client. */
-  PlayedMedia mediaPlayedBy(@NonNull StreamSessionFacts streamSession) {
+  // The tracks that the stream session plays to the playback session's client.
+  private PlayedMedia mediaPlayedBy(StreamSessionFacts streamSession) {
     return new PlayedMedia(
         streamSession, origin.command().map(StartPlaybackSessionCommand::capabilityDeclaration));
   }
@@ -1120,7 +1118,7 @@ record PlaybackSessionState(
     return toBuilder().streamSessions(withIt).build();
   }
 
-  PlaybackSessionState withoutStreamSession(@NonNull StreamSessionRegistration ended) {
+  private PlaybackSessionState withoutStreamSession(StreamSessionRegistration ended) {
     var withoutIt = new HashSet<>(streamSessions);
     withoutIt.remove(ended);
     return toBuilder().streamSessions(withoutIt).build();

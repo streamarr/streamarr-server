@@ -209,7 +209,6 @@ class PlaybackSession {
     return locked(() -> failWhilePending(registration, new PlaybackSessionFailure.StartupFailed()));
   }
 
-  // Nothing played since the format attempt was planned, so the retention counts from then.
   private boolean failWhilePending(
       StreamSessionRegistration registration, PlaybackSessionFailure reason) {
     if (!pending(registration)) {
