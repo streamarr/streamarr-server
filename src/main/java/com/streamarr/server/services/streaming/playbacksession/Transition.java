@@ -15,17 +15,21 @@ import lombok.NonNull;
 record Transition(
     @NonNull PlaybackSessionState state, @NonNull NextStep step, boolean countsAsAccess) {
 
+  static Transition to(PlaybackSessionState state, NextStep step) {
+    return new Transition(state, step, false);
+  }
+
   static Transition quiet(PlaybackSessionState state) {
-    return new Transition(state, new NextStep.DoNothing(), false);
+    return to(state, new NextStep.DoNothing());
   }
 
   static Transition announcing(PlaybackSessionState state) {
-    return new Transition(state, new NextStep.AnnounceChange(), false);
+    return to(state, new NextStep.AnnounceChange());
   }
 
   static Transition startingBeside(
       PlaybackSessionState state, StreamSessionRegistration registration) {
-    return new Transition(state, new NextStep.StartStreamSession(registration), false);
+    return to(state, new NextStep.StartStreamSession(registration));
   }
 
   /** Nobody waits for {@code registration}, so no subscriber hears of its end. */
@@ -38,15 +42,17 @@ record Transition(
       PlaybackSessionState state,
       Set<StreamSessionRegistration> registrations,
       Announcement announcement) {
-    return new Transition(
-        state, new StopStreamSessions(registrations, announcement, Optional.empty()), false);
+    return to(state, new StopStreamSessions(registrations, announcement, Optional.empty()));
   }
 
   /** Another format attempt takes the place of a stream session, or its failure ended playback. */
   static Transition retiring(PlaybackSessionState state, Retirement retirement) {
-    return new Transition(
-        state,
-        new StopStreamSessions(Set.of(), Announcement.BEFORE_THE_STOPS, Optional.of(retirement)),
-        true);
+    var step =
+        new StopStreamSessions(Set.of(), Announcement.BEFORE_THE_STOPS, Optional.of(retirement));
+    return to(state, step).countingAsAccess();
+  }
+
+  Transition countingAsAccess() {
+    return new Transition(state, step, true);
   }
 }

@@ -351,7 +351,7 @@ record PlaybackSessionState(
             .announcement(Announcement.AFTER_THE_STOPS)
             .retirement(completed.retirementIn(continued, Place.ON_THE_EXECUTOR))
             .build();
-    return new Transition(continued, step, true);
+    return Transition.to(continued, step).countingAsAccess();
   }
 
   // The switch's stream session can hold the transcode slot that the recovery of what plays needs,
@@ -366,7 +366,8 @@ record PlaybackSessionState(
             .announcement(recovery.isPresent() ? Announcement.AFTER_THE_STOPS : Announcement.NONE)
             .retirement(recovery)
             .build();
-    return new Transition(abandoned, step, recovery.isPresent());
+    var ended = Transition.to(abandoned, step);
+    return recovery.isPresent() ? ended.countingAsAccess() : ended;
   }
 
   private Transition afterNoStart(StreamSessionNotStarted event) {
