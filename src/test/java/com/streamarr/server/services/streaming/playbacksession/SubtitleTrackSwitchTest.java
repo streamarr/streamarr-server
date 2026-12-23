@@ -108,6 +108,7 @@ class SubtitleTrackSwitchTest {
   private final FakeCreatingStreamingService streams = new FakeCreatingStreamingService();
   private final List<CreateStreamSessionCommand> creations = new ArrayList<>();
   private Executor laterFormatAttempts = Runnable::run;
+  private final List<PlaybackFormatAttempt> readAtEachChange = new ArrayList<>();
   private Optional<Runnable> onceTheLastStreamSessionIsReady = Optional.empty();
   private final PlaybackSessionService playback =
       playbackServiceBuilder(streams)
@@ -716,6 +717,32 @@ class SubtitleTrackSwitchTest {
         .isEqualTo(
             new SubtitleTrackSwitchRejection.PlaybackSessionFailed(
                 new PlaybackSessionFailure.InvalidSpecification()));
+    assertThat(liveStreamSessions()).isEmpty();
+  }
+
+  // Ending the failed copy can take long, and no format attempt waits for the slot that it holds.
+  @Test
+  @DisplayName(
+      "Should announce the end of playback and answer the switch while the failed copy still ends"
+          + " when no format attempt follows it")
+  void shouldAnnounceTheEndAndAnswerTheSwitchWhileTheFailedCopyStillEndsWhenNoneFollowsIt() {
+    var started = acceptedPlayback(playback.start(command));
+    storeExtraction(ENGLISH);
+    var queued = new ArrayDeque<Runnable>();
+    laterFormatAttempts = queued::add;
+    whileTheNextStreamSessionStarts =
+        () -> playback.onTerminalTranscodeFailure(invalidSpecificationOf(registrationOf(started)));
+
+    var outcome = switchTo(started, OptionalInt.of(0));
+
+    var ended = new PlaybackSessionFailure.InvalidSpecification();
+    assertThat(rejectionOf(outcome))
+        .isEqualTo(new SubtitleTrackSwitchRejection.PlaybackSessionFailed(ended));
+    assertThat(readAtEachChange.getLast())
+        .isEqualTo(new PlaybackFormatAttempt.Failed(registrationOf(started), ended));
+    assertThat(liveStreamSessions()).containsExactly(streamIdOf(started));
+
+    queued.forEach(Runnable::run);
     assertThat(liveStreamSessions()).isEmpty();
   }
 
@@ -2214,6 +2241,13 @@ class SubtitleTrackSwitchTest {
   }
 
   private void afterThePlaybackSessionChanges(Object event) {
+    if (event instanceof PlaybackSessionChangedEvent(var changedId, _)) {
+      playback
+          .observe(requestFor(changedId))
+          .map(PlaybackSessionSnapshot::currentFormatAttempt)
+          .ifPresent(readAtEachChange::add);
+    }
+
     if (onceTheLastStreamSessionIsReady.isEmpty()
         || !(event instanceof PlaybackSessionChangedEvent(var playbackSessionId, _))
         || !lastCreationIsReady(playbackSessionId)) {
@@ -2228,14 +2262,17 @@ class SubtitleTrackSwitchTest {
   private boolean lastCreationIsReady(UUID playbackSessionId) {
     var lastCreation = creations.getLast().registration().streamSessionId();
     return playback
-        .access(
-            PlaybackSessionRequest.builder()
-                .playbackSessionId(playbackSessionId)
-                .identity(command.identity())
-                .build())
+        .access(requestFor(playbackSessionId))
         .filter(snapshot -> snapshot.currentFormatAttempt() instanceof PlaybackFormatAttempt.Ready)
         .filter(snapshot -> streamIdOf(snapshot).equals(lastCreation))
         .isPresent();
+  }
+
+  private PlaybackSessionRequest requestFor(UUID playbackSessionId) {
+    return PlaybackSessionRequest.builder()
+        .playbackSessionId(playbackSessionId)
+        .identity(command.identity())
+        .build();
   }
 
   private SwitchPlaybackSubtitleTrackCommand namingTheLastCreation(

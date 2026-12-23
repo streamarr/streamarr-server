@@ -99,6 +99,7 @@ import com.streamarr.server.services.streaming.events.VideoCopyOutputMismatchEve
 import com.streamarr.server.support.BoundedTask;
 import java.time.Duration;
 import java.time.Instant;
+import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Collection;
 import java.util.Comparator;
@@ -5927,6 +5928,32 @@ class PlaybackSessionServiceTest {
     assertThat(streams.getAllSessions()).isEmpty();
   }
 
+  // A subscriber reads the playback session at each announced change.
+  @Test
+  @DisplayName(
+      "Should let a subscriber read the refusal last when the server refuses the next format"
+          + " attempt")
+  void shouldLetASubscriberReadTheRefusalLastWhenTheServerRefusesTheNextFormatAttempt() {
+    var command = startCommand().build();
+    var initial = accepted(service.start(command));
+    streams.rejection = new CreateStreamSessionRejection.TranscodeCapacityUnavailable();
+    var readAtEachChange = new ArrayList<PlaybackFormatAttempt>();
+    events.whilePublishing(_ ->
+        service
+            .observe(request(initial, command))
+            .map(PlaybackSessionSnapshot::currentFormatAttempt)
+            .ifPresent(readAtEachChange::add));
+
+    service.reportFormatFailure(report(initial, command).build());
+
+    var refused = streams.createdCommands.getLast().registration();
+    assertThat(readAtEachChange)
+        .containsExactly(
+            new PlaybackFormatAttempt.Pending(refused),
+            new PlaybackFormatAttempt.Failed(
+                refused, new PlaybackSessionFailure.CreationRejected(streams.rejection)));
+  }
+
   @ParameterizedTest
   @ValueSource(booleans = {true, false})
   @DisplayName("Should discard a late replacement when its playback closes during creation")
@@ -6152,6 +6179,7 @@ class PlaybackSessionServiceTest {
     var initial = accepted(service.start(command));
     streams.afterNextDestroy = () -> service.close(request(initial, command));
     assertThat(service.reportFormatFailure(report(initial, command).build())).isEmpty();
+    assertThat(streams.createdCommands).hasSize(1);
     assertThat(streams.getAllSessions()).isEmpty();
   }
 
