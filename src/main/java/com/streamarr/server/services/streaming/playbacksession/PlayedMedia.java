@@ -19,7 +19,7 @@ record PlayedMedia(
     @NonNull StreamSessionFacts streamSession,
     @NonNull Optional<ClientCapabilityDeclaration> declaration) {
 
-  boolean includes(@NonNull ChosenTrack track) {
+  boolean includesSubtitleOf(@NonNull ChosenTrack track) {
     return switch (track) {
       case ChosenTrack.Subtitle(SubtitleTrackChoice.AtPosition(var trackPosition), var _) ->
           includesTheSubtitleTrackAt(trackPosition);

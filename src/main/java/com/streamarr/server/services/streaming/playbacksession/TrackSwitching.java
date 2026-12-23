@@ -162,7 +162,7 @@ record TrackSwitching(
       return Optional.of(new TrackSwitchError.AudioTrackEnded());
     }
 
-    if (!origin.mediaPlayedBy(started).includes(track)) {
+    if (!origin.mediaPlayedBy(started).includesSubtitleOf(track)) {
       return Optional.of(new TrackSwitchError.TrackNotServed());
     }
 

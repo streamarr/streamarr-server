@@ -80,7 +80,7 @@ record OpenTrackSwitches(
     return first(trackSwitch ->
         trackSwitch.waitsOnWhatPlays()
             && choices.chooses(trackSwitch.track())
-            && !played.includes(trackSwitch.track()));
+            && !played.includesSubtitleOf(trackSwitch.track()));
   }
 
   /** The switch that waits for a refused stream session, with the refusal as its answer. */
