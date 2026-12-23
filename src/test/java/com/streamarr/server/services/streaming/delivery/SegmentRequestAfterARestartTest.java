@@ -420,6 +420,27 @@ class SegmentRequestAfterARestartTest {
         .containsExactly(Set.of(held));
   }
 
+  @Test
+  @DisplayName(
+      "Should keep only the restart held back when both starts were held back and the earlier one is"
+          + " cleaned up")
+  void shouldKeepOnlyTheRestartHeldBackWhenBothWereHeldBackAndTheEarlierOneIsCleanedUp() {
+    var ended = started();
+    var endedAttempt = play(ended).attemptId();
+    publishSegments(ended, 11);
+    watchFirstSegment(ended);
+    var restarted = startedAgainBeforeTheCleanup();
+    var held = play(restarted).attemptId();
+    publishSegments(restarted, 11);
+    watchFirstSegment(restarted);
+
+    cleanUp(ended);
+
+    assertThat(workers.holdBacks())
+        .extracting(sent -> sent.releaseAfterByJobAttempt().keySet())
+        .containsExactly(Set.of(endedAttempt), Set.of(endedAttempt, held), Set.of(held));
+  }
+
   // The seek pauses the steady player's job attempt until its stream session has ended.
   @Test
   @DisplayName(
