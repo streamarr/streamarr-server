@@ -1,0 +1,27 @@
+package com.streamarr.server.services.streaming.playbacksession;
+
+import com.streamarr.server.services.streaming.CreateStreamSessionRejection;
+
+/** Why a track switch did not complete. Each switch names it in a rejection of its own. */
+sealed interface TrackSwitchError {
+  record PlaybackSessionClosed() implements TrackSwitchError {}
+
+  /** The switch named a stream session that no longer plays. */
+  record StreamSessionReplaced() implements TrackSwitchError {}
+
+  record AudioTrackNotInFile() implements TrackSwitchError {}
+
+  record AudioRenditionNotFound() implements TrackSwitchError {}
+
+  record StreamSessionFailed() implements TrackSwitchError {}
+
+  sealed interface Refusal extends TrackSwitchError {}
+
+  record StreamSessionRefused(CreateStreamSessionRejection rejection) implements Refusal {}
+
+  record AudioTrackEnded() implements Refusal {}
+
+  record TrackNotServed() implements TrackSwitchError {}
+
+  record PlaybackSessionFailed(PlaybackSessionFailure failure) implements TrackSwitchError {}
+}

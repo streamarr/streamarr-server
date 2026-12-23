@@ -218,12 +218,12 @@ class PlaybackSession {
 
   // The answer, the snapshot that it carries and the mark that its call read it come from one
   // critical section, so no return to the earlier choice falls between them (ADR 0106).
-  Outcome<PlaybackSessionSnapshot, ReplacementFailure> answerTo(TrackSwitchId id) {
+  Outcome<PlaybackSessionSnapshot, TrackSwitchError> answerTo(TrackSwitchId id) {
     return locked(() -> {
       var answer =
           state
               .failureOf(id)
-              .<Outcome<PlaybackSessionSnapshot, ReplacementFailure>>map(Outcome::rejected)
+              .<Outcome<PlaybackSessionSnapshot, TrackSwitchError>>map(Outcome::rejected)
               .orElseGet(() -> Outcome.accepted(readSnapshot()));
       applyNow(new PlaybackSessionEvent.TrackSwitchAnswered(id));
       return answer;

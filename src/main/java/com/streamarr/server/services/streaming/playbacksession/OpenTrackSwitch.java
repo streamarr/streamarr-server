@@ -112,12 +112,12 @@ record OpenTrackSwitch(
 
   /** The streaming service refused its stream session. A switch that returned before keeps that. */
   record Refused(
-      @NonNull ReplacementFailure.Refusal rejection,
+      @NonNull TrackSwitchError.Refusal rejection,
       @NonNull Optional<StreamSessionRegistration> returnRegistration)
       implements Stage {}
 
   /** It ended beside the replaced stream session without completing, and that one plays on. */
-  record Abandoned(@NonNull ReplacementFailure failure) implements Stage {}
+  record Abandoned(@NonNull TrackSwitchError failure) implements Stage {}
 
   /**
    * It ended without completing, and the recovery from the failure it held back plays its track.
@@ -262,11 +262,11 @@ record OpenTrackSwitch(
     return in(new Returned(returnRegistration));
   }
 
-  OpenTrackSwitch refused(ReplacementFailure.Refusal rejection) {
+  OpenTrackSwitch refused(TrackSwitchError.Refusal rejection) {
     return in(new Refused(rejection, returnRegistration()));
   }
 
-  OpenTrackSwitch abandoned(ReplacementFailure failure) {
+  OpenTrackSwitch abandoned(TrackSwitchError failure) {
     return in(new Abandoned(failure));
   }
 

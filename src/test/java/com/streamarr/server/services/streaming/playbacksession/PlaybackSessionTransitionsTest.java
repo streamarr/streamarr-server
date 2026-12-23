@@ -1191,7 +1191,7 @@ class PlaybackSessionTransitionsTest {
       var snapshot = session.snapshot();
       var expected =
           whatEndedPlayback(snapshot)
-              .<Outcome<PlaybackSessionSnapshot, ReplacementFailure>>map(Outcome::rejected)
+              .<Outcome<PlaybackSessionSnapshot, TrackSwitchError>>map(Outcome::rejected)
               .orElseGet(() -> Outcome.accepted(snapshot.orElseThrow()));
       assertThat(session.answerTo(id)).as(described(request)).isEqualTo(expected);
       session.apply(new PlaybackSessionEvent.TrackSwitchAnswered(id));
@@ -1201,15 +1201,15 @@ class PlaybackSessionTransitionsTest {
               .isEqualTo(last.currentFormatAttempt()));
     }
 
-    private static Optional<ReplacementFailure> whatEndedPlayback(
+    private static Optional<TrackSwitchError> whatEndedPlayback(
         Optional<PlaybackSessionSnapshot> snapshot) {
       if (snapshot.isEmpty()) {
-        return Optional.of(new ReplacementFailure.PlaybackSessionClosed());
+        return Optional.of(new TrackSwitchError.PlaybackSessionClosed());
       }
 
       return snapshot.get().currentFormatAttempt()
               instanceof PlaybackFormatAttempt.Failed(_, var reason)
-          ? Optional.of(new ReplacementFailure.PlaybackSessionFailed(reason))
+          ? Optional.of(new TrackSwitchError.PlaybackSessionFailed(reason))
           : Optional.empty();
     }
 
@@ -1344,7 +1344,7 @@ class PlaybackSessionTransitionsTest {
       var answer =
           expected
               .whyTheSwitchFails()
-              .<Outcome<PlaybackSessionSnapshot, ReplacementFailure>>map(Outcome::rejected)
+              .<Outcome<PlaybackSessionSnapshot, TrackSwitchError>>map(Outcome::rejected)
               .orElseGet(() -> Outcome.accepted(session.snapshot().orElseThrow()));
       assertThat(session.answerTo(id)).as(described("the answer")).isEqualTo(answer);
       session.apply(new PlaybackSessionEvent.TrackSwitchAnswered(id));
@@ -1620,17 +1620,17 @@ class PlaybackSessionTransitionsTest {
     private boolean recoveryWaitsForTheSwitch;
     private boolean closed;
     private Optional<PlaybackSessionFailure> endOfPlayback = Optional.empty();
-    private Optional<ReplacementFailure> switchFailure = Optional.empty();
+    private Optional<TrackSwitchError> switchFailure = Optional.empty();
 
     // What ended playback comes first, and only then why the switch's own stream session does not
     // play (ADR 0106).
-    private Optional<ReplacementFailure> whyTheSwitchFails() {
+    private Optional<TrackSwitchError> whyTheSwitchFails() {
       if (closed) {
-        return switchFailure.or(() -> Optional.of(new ReplacementFailure.PlaybackSessionClosed()));
+        return switchFailure.or(() -> Optional.of(new TrackSwitchError.PlaybackSessionClosed()));
       }
 
       return endOfPlayback
-          .<ReplacementFailure>map(ReplacementFailure.PlaybackSessionFailed::new)
+          .<TrackSwitchError>map(TrackSwitchError.PlaybackSessionFailed::new)
           .or(() -> switchFailure);
     }
 
@@ -1691,7 +1691,7 @@ class PlaybackSessionTransitionsTest {
           || failure == Failure.COPIED_AUDIO_WITHOUT_SAMPLES) {
         recoverFrom(failure);
       } else {
-        returnToEnglish(new ReplacementFailure.StreamSessionFailed());
+        returnToEnglish(new TrackSwitchError.StreamSessionFailed());
       }
     }
 
@@ -1711,7 +1711,7 @@ class PlaybackSessionTransitionsTest {
 
     // Beside what plays, a switch that never started names its own failure even after the close.
     // That is today's answer and no rule of an ADR.
-    private void endBeside(ReplacementFailure failure) {
+    private void endBeside(TrackSwitchError failure) {
       switchStartsBeside = false;
       if (closed) {
         switchFailure = Optional.of(failure).filter(_ -> !switchStarted);
@@ -1742,16 +1742,16 @@ class PlaybackSessionTransitionsTest {
       endOfPlayback = failure.endsPlaybackWith();
     }
 
-    private void returnToEnglish(ReplacementFailure failure) {
+    private void returnToEnglish(TrackSwitchError failure) {
       switchIsCurrent = false;
       audioTrack = ENGLISH_AUDIO;
       switchFailure = Optional.of(failure);
     }
 
-    private static ReplacementFailure failureOf(SwitchResult result) {
+    private static TrackSwitchError failureOf(SwitchResult result) {
       return switch (result) {
-        case IS_REFUSED -> new ReplacementFailure.StreamSessionRefused(NO_CAPACITY);
-        case STARTS, FAILS_TO_START -> new ReplacementFailure.StreamSessionFailed();
+        case IS_REFUSED -> new TrackSwitchError.StreamSessionRefused(NO_CAPACITY);
+        case STARTS, FAILS_TO_START -> new TrackSwitchError.StreamSessionFailed();
       };
     }
   }

@@ -400,25 +400,25 @@ public class PlaybackSessionService implements AutoCloseable {
   }
 
   private static AudioTrackSwitchRejection audioTrackRejectionOf(
-      PlaybackSession playback, ReplacementFailure failure) {
+      PlaybackSession playback, TrackSwitchError failure) {
     return switch (failure) {
-      case ReplacementFailure.PlaybackSessionClosed() ->
+      case TrackSwitchError.PlaybackSessionClosed() ->
           new AudioTrackSwitchRejection.PlaybackSessionClosed();
-      case ReplacementFailure.StreamSessionReplaced() ->
+      case TrackSwitchError.StreamSessionReplaced() ->
           playback
               .snapshot()
               .<AudioTrackSwitchRejection>map(AudioTrackSwitchRejection.StreamSessionReplaced::new)
               .orElseGet(AudioTrackSwitchRejection.PlaybackSessionClosed::new);
-      case ReplacementFailure.AudioTrackNotInFile() ->
+      case TrackSwitchError.AudioTrackNotInFile() ->
           new AudioTrackSwitchRejection.AudioTrackNotInFile();
-      case ReplacementFailure.AudioRenditionNotFound() ->
+      case TrackSwitchError.AudioRenditionNotFound() ->
           new AudioTrackSwitchRejection.AudioRenditionNotFound();
-      case ReplacementFailure.StreamSessionFailed(), ReplacementFailure.TrackNotServed() ->
+      case TrackSwitchError.StreamSessionFailed(), TrackSwitchError.TrackNotServed() ->
           new AudioTrackSwitchRejection.StreamSessionFailed();
-      case ReplacementFailure.AudioTrackEnded() -> new AudioTrackSwitchRejection.AudioTrackEnded();
-      case ReplacementFailure.StreamSessionRefused(var rejection) ->
+      case TrackSwitchError.AudioTrackEnded() -> new AudioTrackSwitchRejection.AudioTrackEnded();
+      case TrackSwitchError.StreamSessionRefused(var rejection) ->
           new AudioTrackSwitchRejection.StreamSessionRefused(rejection);
-      case ReplacementFailure.PlaybackSessionFailed(var reason) ->
+      case TrackSwitchError.PlaybackSessionFailed(var reason) ->
           new AudioTrackSwitchRejection.PlaybackSessionFailed(reason);
     };
   }
@@ -450,32 +450,32 @@ public class PlaybackSessionService implements AutoCloseable {
   }
 
   private static SubtitleTrackSwitchRejection subtitleTrackRejectionOf(
-      PlaybackSession playback, ReplacementFailure failure) {
+      PlaybackSession playback, TrackSwitchError failure) {
     return switch (failure) {
-      case ReplacementFailure.PlaybackSessionClosed() ->
+      case TrackSwitchError.PlaybackSessionClosed() ->
           new SubtitleTrackSwitchRejection.PlaybackSessionClosed();
-      case ReplacementFailure.StreamSessionReplaced() ->
+      case TrackSwitchError.StreamSessionReplaced() ->
           playback
               .snapshot()
               .<SubtitleTrackSwitchRejection>map(
                   SubtitleTrackSwitchRejection.StreamSessionReplaced::new)
               .orElseGet(SubtitleTrackSwitchRejection.PlaybackSessionClosed::new);
-      case ReplacementFailure.StreamSessionFailed(),
-          ReplacementFailure.AudioTrackEnded(),
-          ReplacementFailure.AudioTrackNotInFile(),
-          ReplacementFailure.AudioRenditionNotFound() ->
+      case TrackSwitchError.StreamSessionFailed(),
+          TrackSwitchError.AudioTrackEnded(),
+          TrackSwitchError.AudioTrackNotInFile(),
+          TrackSwitchError.AudioRenditionNotFound() ->
           new SubtitleTrackSwitchRejection.StreamSessionFailed();
-      case ReplacementFailure.TrackNotServed() ->
+      case TrackSwitchError.TrackNotServed() ->
           new SubtitleTrackSwitchRejection.SubtitleTrackNotExtracted();
-      case ReplacementFailure.StreamSessionRefused(var rejection) ->
+      case TrackSwitchError.StreamSessionRefused(var rejection) ->
           new SubtitleTrackSwitchRejection.StreamSessionRefused(rejection);
-      case ReplacementFailure.PlaybackSessionFailed(var reason) ->
+      case TrackSwitchError.PlaybackSessionFailed(var reason) ->
           new SubtitleTrackSwitchRejection.PlaybackSessionFailed(reason);
     };
   }
 
   // The state keeps the switch until its call returns or throws, so the answer finds it.
-  private Outcome<PlaybackSessionSnapshot, ReplacementFailure> answerTo(
+  private Outcome<PlaybackSessionSnapshot, TrackSwitchError> answerTo(
       PlaybackSession playback, TrackSwitchId id, PlaybackSessionEvent request) {
     try {
       carryOut(playback, playback.apply(request));

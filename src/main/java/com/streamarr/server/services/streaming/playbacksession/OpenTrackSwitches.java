@@ -17,7 +17,7 @@ import lombok.NonNull;
  */
 record OpenTrackSwitches(
     @NonNull List<OpenTrackSwitch> switches,
-    @NonNull Map<TrackSwitchId, ReplacementFailure> refusedAtOnce) {
+    @NonNull Map<TrackSwitchId, TrackSwitchError> refusedAtOnce) {
 
   OpenTrackSwitches {
     switches = List.copyOf(switches);
@@ -36,7 +36,7 @@ record OpenTrackSwitches(
     return new OpenTrackSwitches(Stream.concat(kept, Stream.of(opened)).toList(), refusedAtOnce);
   }
 
-  OpenTrackSwitches refusingAtOnce(TrackSwitchId id, ReplacementFailure failure) {
+  OpenTrackSwitches refusingAtOnce(TrackSwitchId id, TrackSwitchError failure) {
     var refused = new HashMap<>(refusedAtOnce);
     refused.put(id, failure);
     return new OpenTrackSwitches(switches, refused);
