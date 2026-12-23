@@ -1,6 +1,7 @@
 package com.streamarr.server.services.streaming.playbacksession;
 
 import com.streamarr.server.domain.streaming.CompatibleBase;
+import com.streamarr.server.domain.streaming.DecisionReason;
 import com.streamarr.server.domain.streaming.EncodeFormat;
 import com.streamarr.server.domain.streaming.StreamSessionFacts;
 import com.streamarr.server.domain.streaming.TranscodeDecision;
@@ -8,6 +9,15 @@ import lombok.NonNull;
 
 /** Why a playback session's current format attempt failed, and which output it played. */
 record FailedFormatAttempt(@NonNull PlaybackSessionFailure reason, @NonNull Output output) {
+
+  /** Why the format attempt after this one starts. */
+  DecisionReason causeOfTheNext() {
+    return switch (output) {
+      case DirectPlay _ -> DecisionReason.DIRECT_PLAY_FAILED;
+      case Copy _, DolbyVisionCopyOnAnHdrBase _ -> DecisionReason.COPY_FAILED;
+      case Encode _, EncodeWithoutSoftwareContinuation _ -> DecisionReason.ENCODE_FAILED;
+    };
+  }
 
   /** The output that the failed format attempt played. */
   sealed interface Output {}
@@ -18,6 +28,13 @@ record FailedFormatAttempt(@NonNull PlaybackSessionFailure reason, @NonNull Outp
       return switch (session.delivery()) {
         case StreamSessionFacts.DirectPlay _ -> new DirectPlay();
         case StreamSessionFacts.Hls(var decision, _) -> ofHls(decision);
+      };
+    }
+
+    default boolean isACopy() {
+      return switch (this) {
+        case Copy _, DolbyVisionCopyOnAnHdrBase _ -> true;
+        case DirectPlay _, Encode _ -> false;
       };
     }
 
