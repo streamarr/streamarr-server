@@ -285,6 +285,23 @@ class PlaybackSessionStateTest {
     assertThat(refused.step()).isEqualTo(Transition.stoppingQuietly(refused.state(), NEXT).step());
   }
 
+  @Test
+  @DisplayName(
+      "Should answer the failure when a switch's stream session beside what played fails to start"
+          + " after a close")
+  void shouldAnswerTheFailureWhenASwitchsStreamSessionFailsToStartAfterAClose() {
+    var request = aSwitchToEnglishSubtitles();
+    var closed = playing().after(request).state().after(new PlaybackSessionEvent.Closed()).state();
+
+    var failed =
+        closed.after(
+            new StreamSessionNotStarted(NEXT, new NotStarted.FailedToStart(), aNewStreamSession()));
+
+    assertThat(failed.state().failureOf(request.request().id()))
+        .contains(new TrackSwitchError.StreamSessionFailed());
+    assertThat(failed.step()).isEqualTo(Transition.stoppingQuietly(failed.state(), NEXT).step());
+  }
+
   static Stream<Named<StreamSessionFacts>> streamSessionsThatASwitchReplaces() {
     return Stream.of(
         Named.of("a copy, which plays on beside it", aCopy(PLAYING)),
