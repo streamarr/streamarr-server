@@ -32,12 +32,12 @@ public class ActiveStreamSnapshotBridge {
   private final ActiveStreamSnapshots snapshots;
   private final AtomicReference<Publication> publication = new AtomicReference<>(Publication.IDLE);
 
-  // One reader at a time, so an earlier snapshot never follows a later one. A change during a
-  // read asks for one more, so the last snapshot carries the latest state.
+  // One publisher at a time, so an earlier snapshot never follows a later one. A change during a
+  // publication asks for one more, so the last snapshot carries the latest state.
   private enum Publication {
     IDLE,
-    READING,
-    READ_AGAIN
+    PUBLISHING,
+    PUBLISH_AGAIN
   }
 
   @Builder
@@ -55,38 +55,38 @@ public class ActiveStreamSnapshotBridge {
 
   @Scheduled(fixedRateString = ActiveStreamSnapshots.INTERVAL)
   public void onInterval() {
-    read();
+    schedulePublish();
     snapshots.dropExpired();
   }
 
   @TransactionalEventListener(phase = TransactionPhase.AFTER_COMMIT, fallbackExecution = true)
   public void onPlaybackSessionChanged(PlaybackSessionChangedEvent event) {
-    read();
+    schedulePublish();
   }
 
-  private void read() {
+  private void schedulePublish() {
     var before =
-        publication.getAndUpdate(
-            current -> current == Publication.IDLE ? Publication.READING : Publication.READ_AGAIN);
+        publication.getAndUpdate(current ->
+            current == Publication.IDLE ? Publication.PUBLISHING : Publication.PUBLISH_AGAIN);
     if (before == Publication.IDLE) {
       Thread.ofVirtual()
           .name("active-streams-snapshot")
-          .uncaughtExceptionHandler((_, failure) -> endTheFailedReader(failure))
+          .uncaughtExceptionHandler((_, failure) -> endTheFailedPublisher(failure))
           .start(this::publishUntilCurrent);
     }
   }
 
   // An Error ends the thread, and the next interval starts another one.
-  private void endTheFailedReader(Throwable failure) {
+  private void endTheFailedPublisher(Throwable failure) {
     publication.set(Publication.IDLE);
     log.error("The thread that publishes the active streams failed.", failure);
   }
 
   private void publishUntilCurrent() {
     do {
-      publication.set(Publication.READING);
+      publication.set(Publication.PUBLISHING);
       publish();
-    } while (!publication.compareAndSet(Publication.READING, Publication.IDLE));
+    } while (!publication.compareAndSet(Publication.PUBLISHING, Publication.IDLE));
   }
 
   // The next interval publishes again after a failure.
