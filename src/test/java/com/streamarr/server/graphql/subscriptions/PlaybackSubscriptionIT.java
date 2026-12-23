@@ -1,5 +1,6 @@
 package com.streamarr.server.graphql.subscriptions;
 
+import static com.streamarr.server.fixtures.PlaybackSessionFixture.endBySweep;
 import static com.streamarr.server.fixtures.ProbeFixture.audioStreamBuilder;
 import static com.streamarr.server.fixtures.StreamSessionFixture.defaultProbeBuilder;
 import static com.streamarr.server.fixtures.StreamSessionFixture.fullTranscodeDecision;
@@ -37,14 +38,18 @@ import com.streamarr.server.services.streaming.events.RequestedVariantChangedEve
 import com.streamarr.server.services.streaming.events.RequestedVariantHardwareEncoderFailedEvent;
 import com.streamarr.server.services.streaming.events.TerminalTranscodeFailureEvent;
 import com.streamarr.server.services.streaming.events.VideoCopyOutputMismatchEvent;
+import com.streamarr.server.services.streaming.playbacksession.PlaybackSessionService;
 import com.streamarr.server.services.streaming.segment.SegmentNames;
 import com.streamarr.server.support.ActiveSubscriptions;
 import com.streamarr.server.support.AuthTestSupport;
 import com.streamarr.server.support.AuthTestSupport.TestIdentity;
+import com.streamarr.server.support.BoundedTask;
 import com.streamarr.server.support.GraphQlHttpTestClient;
 import com.streamarr.server.support.GraphQlTransportWsTestClient;
 import io.micrometer.core.instrument.MeterRegistry;
 import java.net.URI;
+import java.time.Duration;
+import java.time.Instant;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
@@ -53,6 +58,7 @@ import java.util.Set;
 import java.util.UUID;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.ConcurrentHashMap;
+import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.TimeUnit;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
@@ -82,6 +88,7 @@ class PlaybackSubscriptionIT extends AbstractIntegrationTest {
   private static final String FIELD = "playbackSubtitleExtractionFinished";
   private static final String OPERATION = "subtitles";
   private static final String CHANGED = "playbackSessionChanged";
+  private static final Duration CLEANUP_BOUND = Duration.ofSeconds(10);
   private static final String STATE =
       """
       id formatAttemptCount playbackChoice formatChange
@@ -115,6 +122,7 @@ class PlaybackSubscriptionIT extends AbstractIntegrationTest {
   @Autowired private StoredExtractions storedExtractions;
   @Autowired private TransactionTemplate transactions;
   @Autowired private FakeCreatingStreamingService streams;
+  @Autowired private PlaybackSessionService playbackSessions;
   @Autowired private SegmentStore segments;
 
   private final List<TestIdentity> identities = new ArrayList<>();
@@ -483,6 +491,64 @@ class PlaybackSubscriptionIT extends AbstractIntegrationTest {
     } finally {
       segments.deleteSession(registration);
     }
+  }
+
+  @ParameterizedTest(name = "{0}")
+  @EnumSource(End.class)
+  @DisplayName(
+      "Should end the subscription of the closed playback session when the cleanup of its stream"
+          + " session hangs")
+  void shouldEndTheSubscriptionOfTheClosedPlaybackSessionWhenItsCleanupHangs(End end)
+      throws Exception {
+    var id = startPlayback(savedMovieFile());
+    var stream = currentStream(id);
+    var socket = observe(id);
+    var cleanupMayEnd = new CountDownLatch(1);
+    streams.beforeNextDestroy(() -> awaitWithinTheBound(cleanupMayEnd));
+
+    try (var ending = BoundedTask.start(() -> end.of(this, id, stream))) {
+      assertThat(socket.nextMessageFor(CHANGED).path("type").asString()).isEqualTo("complete");
+      assertThat(ending.isDone()).as("the cleanup still hangs").isFalse();
+
+      cleanupMayEnd.countDown();
+      ending.await(CLEANUP_BOUND);
+    }
+
+    activeSubscriptions.awaitNoneActive();
+  }
+
+  private static void awaitWithinTheBound(CountDownLatch latch) {
+    try {
+      assertThat(latch.await(CLEANUP_BOUND.toSeconds(), TimeUnit.SECONDS)).isTrue();
+    } catch (InterruptedException _) {
+      Thread.currentThread().interrupt();
+    }
+  }
+
+  enum End {
+    RETENTION {
+      @Override
+      void of(PlaybackSubscriptionIT test, String playbackId, UUID stream) {
+        endBySweep(
+            test.streams, test.playbackSessions, test.streams.findSession(stream).orElseThrow());
+      }
+    },
+    SHORT_DISK {
+      @Override
+      void of(PlaybackSubscriptionIT test, String playbackId, UUID stream) {
+        var registration = test.streams.findSession(stream).orElseThrow().getRegistration();
+        test.streams.evictSessionIfLastAccessedBefore(
+            registration, Instant.MAX, test.playbackSessions.closeOf(registration));
+      }
+    },
+    CLIENT_STOP {
+      @Override
+      void of(PlaybackSubscriptionIT test, String playbackId, UUID stream) {
+        test.destroy(playbackId);
+      }
+    };
+
+    abstract void of(PlaybackSubscriptionIT test, String playbackId, UUID stream);
   }
 
   @Test

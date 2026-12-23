@@ -1105,6 +1105,7 @@ public class FakeTranscodeExecutor implements TranscodeExecutor {
     softwareEncodersByTarget.clear();
     encodableVideoCodecFamiliesByTarget.clear();
     healthy = true;
+    jobSlots = UNBOUNDED_SLOTS;
     deliversAudioRenditions = false;
   }
 }
