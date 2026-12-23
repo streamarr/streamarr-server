@@ -21,12 +21,17 @@ record FormatAttemptDecisions(
 
   FormatAttemptDecisions {
     inOrder = List.copyOf(inOrder);
-    if (inOrder.size() > started) {
-      throw new IllegalArgumentException("Each decision belongs to a start of its own");
+    if (started < 0) {
+      throw new IllegalArgumentException("Only a format attempt that started can be given back");
     }
 
-    if (!inOrder.isEmpty() && inOrder.getLast().formatAttempt() > started) {
-      throw new IllegalArgumentException("A decision belongs to a format attempt that started");
+    var earlier = 0;
+    for (var decision : inOrder) {
+      if (decision.formatAttempt() <= earlier || decision.formatAttempt() > started) {
+        throw new IllegalArgumentException("Each decision belongs to a start of its own");
+      }
+
+      earlier = decision.formatAttempt();
     }
 
     var held = inOrder.size();

@@ -109,11 +109,45 @@ class FormatAttemptDecisionsTest {
   }
 
   @Test
+  @DisplayName("Should refuse a second decision when an earlier format attempt never decided")
+  void shouldRefuseASecondDecisionWhenAnEarlierFormatAttemptNeverDecided() {
+    var decided = first.startingAnother().adding(encodeOf(VideoRange.SDR), NO_CAUSE);
+    var another = encodeOf(VideoRange.SDR);
+
+    assertThatIllegalArgumentException().isThrownBy(() -> decided.adding(another, NO_CAUSE));
+  }
+
+  @Test
+  @DisplayName(
+      "Should refuse a decision whose format attempt never started when another one follows it")
+  void shouldRefuseADecisionWhoseFormatAttemptNeverStartedWhenAnotherOneFollowsIt() {
+    var decisions = List.of(theDecisionOf(3), theDecisionOf(1));
+    var unplayed = UnplayedDecisions.none();
+
+    assertThatIllegalArgumentException()
+        .isThrownBy(() -> new FormatAttemptDecisions(2, decisions, unplayed));
+  }
+
+  @Test
+  @DisplayName("Should refuse decisions when a later format attempt comes first")
+  void shouldRefuseDecisionsWhenALaterFormatAttemptComesFirst() {
+    var decisions = List.of(theDecisionOf(2), theDecisionOf(1));
+    var unplayed = UnplayedDecisions.none();
+
+    assertThatIllegalArgumentException()
+        .isThrownBy(() -> new FormatAttemptDecisions(2, decisions, unplayed));
+  }
+
+  @Test
   @DisplayName("Should refuse to give a start back when none is left")
   void shouldRefuseToGiveAStartBackWhenNoneIsLeft() {
     var noneStarted = first.givingOneBack();
 
     assertThatIllegalArgumentException().isThrownBy(noneStarted::givingOneBack);
+  }
+
+  private static PlaybackDecision theDecisionOf(int formatAttempt) {
+    return PlaybackDecision.of(formatAttempt, encodeOf(VideoRange.SDR), NO_CAUSE);
   }
 
   private static StreamSessionFacts encodeOf(VideoRange range) {
