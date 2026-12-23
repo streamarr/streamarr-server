@@ -1540,7 +1540,7 @@ class SegmentDeliveryCoordinatorTest {
 
   // For a test that holds another stream session's mutex, since one thread never holds two.
   private StreamSession ladderSessionStartedByAnotherThread() throws Exception {
-    try (var start = BoundedTask.start(() -> startedLadderSession())) {
+    try (var start = BoundedTask.start(this::startedLadderSession)) {
       return start.await(Duration.ofSeconds(5));
     }
   }
