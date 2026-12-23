@@ -5,6 +5,7 @@ import com.streamarr.server.domain.media.SourceFileSnapshot;
 import com.streamarr.server.domain.streaming.EncoderInventory.Scope;
 import com.streamarr.server.domain.streaming.MediaProbe;
 import com.streamarr.server.domain.streaming.StreamSession;
+import com.streamarr.server.domain.streaming.StreamSessionRegistration;
 import com.streamarr.server.exceptions.AuthorizationUnavailableException;
 import com.streamarr.server.exceptions.StreamSessionStartsLaterException;
 import com.streamarr.server.properties.StreamingProperties;
@@ -70,19 +71,27 @@ public class StreamSessionRestarts implements MissingStreamSessions {
    * StreamSessionStartsLaterException} before a worker session opens or if it waits at shutdown.
    */
   @Override
-  public void startIfMissing(
+  public Optional<StreamSessionRegistration> startIfMissing(
       @NonNull UUID streamSessionId,
       @NonNull Supplier<StreamRequestUrl> url,
       @NonNull AuthenticatedIdentity identity) {
-    while (streamingService.findSession(streamSessionId).isEmpty()) {
+    var held = heldRegistration(streamSessionId);
+    while (held.isEmpty()) {
       var start = new Object();
       if (starting.putIfAbsent(streamSessionId, start) == null) {
         startAsTheOnlyRequest(streamSessionId, url.get(), identity, start);
-        return;
+        return heldRegistration(streamSessionId);
       }
 
       awaitTheStart(streamSessionId);
+      held = heldRegistration(streamSessionId);
     }
+
+    return held;
+  }
+
+  private Optional<StreamSessionRegistration> heldRegistration(UUID streamSessionId) {
+    return streamingService.findSession(streamSessionId).map(StreamSession::getRegistration);
   }
 
   private void startAsTheOnlyRequest(

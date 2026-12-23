@@ -16,6 +16,7 @@ import java.util.Set;
 import java.util.UUID;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.CopyOnWriteArrayList;
+import java.util.concurrent.atomic.AtomicInteger;
 import java.util.function.Consumer;
 import java.util.function.Supplier;
 import lombok.NonNull;
@@ -29,6 +30,8 @@ public final class FakeStreamingService implements StreamingService {
   private final Map<UUID, RuntimeException> accessFailures = new ConcurrentHashMap<>();
   private RuntimeException startAgainFailure;
   private Runnable whileStartingAgain = () -> {};
+  private Runnable beforeNextAccess = () -> {};
+  private final AtomicInteger accesses = new AtomicInteger();
 
   public FakeStreamingService() {
     this(new FakeRuntimeStreamSessionRegistry());
@@ -66,6 +69,15 @@ public final class FakeStreamingService implements StreamingService {
     whileStartingAgain = action;
   }
 
+  /** Runs once just before the next access looks up its stream session. */
+  public void beforeNextAccess(Runnable callback) {
+    beforeNextAccess = callback;
+  }
+
+  public int accessCount() {
+    return accesses.get();
+  }
+
   public List<UUID> getDestroyedIds() {
     return List.copyOf(destroyedIds);
   }
@@ -78,6 +90,10 @@ public final class FakeStreamingService implements StreamingService {
 
   @Override
   public Optional<StreamSession> accessSession(PlaybackRequest request) {
+    accesses.incrementAndGet();
+    var callback = beforeNextAccess;
+    beforeNextAccess = () -> {};
+    callback.run();
     var failure = accessFailures.get(request.streamSessionId());
     if (failure != null) {
       throw failure;

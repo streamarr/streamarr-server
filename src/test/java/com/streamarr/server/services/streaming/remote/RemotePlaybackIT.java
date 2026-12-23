@@ -739,7 +739,7 @@ class RemotePlaybackIT {
             directPlayMetrics,
             new SubtitleSegments(subtitleDocuments, properties),
             new SubtitleLayerFiles(streamingService, subtitleDocuments),
-            (_, _, _) -> {});
+            (id, _, _) -> streamingService.findSession(id).map(StreamSession::getRegistration));
     return new PlaybackRig(controller, session);
   }
 

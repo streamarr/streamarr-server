@@ -6582,6 +6582,30 @@ class HlsStreamingServiceTest {
   }
 
   @Test
+  @DisplayName(
+      "Should answer nothing and count no request when the stream session starts again after its"
+          + " look-up")
+  void shouldAnswerNothingAndCountNoRequestWhenTheStreamSessionStartsAgainAfterItsLookUp() {
+    var ended = createSession(seedMediaFile().getId(), UUID.randomUUID(), defaultOptions());
+    var restarted =
+        defaultSessionBuilder()
+            .registration(StreamSessionRegistration.forStartOf(ended.getSessionId()))
+            .authority(ended.getAuthority())
+            .build();
+    restarted.setLastAccessedAt(Instant.EPOCH);
+    runtimeRegistry.afterNextLookUp(() -> {
+      service.destroySession(ended.getSessionId());
+      service.startAgain(restarted);
+    });
+    authorityGate.failWith(new IllegalStateException("Authority must not be checked"));
+
+    assertThat(accessSession(ended)).isEmpty();
+
+    assertThat(runtimeRegistry.findById(ended.getSessionId())).containsSame(restarted);
+    assertThat(restarted.getLastAccessedAt()).isEqualTo(Instant.EPOCH);
+  }
+
+  @Test
   @DisplayName("Should return empty when session does not exist")
   void shouldReturnEmptyWhenSessionDoesNotExist() {
     authorityGate.failWith(new IllegalStateException("Authority must not be checked"));

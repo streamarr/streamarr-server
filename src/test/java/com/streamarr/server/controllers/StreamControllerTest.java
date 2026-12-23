@@ -30,6 +30,7 @@ import com.streamarr.server.domain.streaming.RenditionName;
 import com.streamarr.server.domain.streaming.SessionAudioDelivery;
 import com.streamarr.server.domain.streaming.StreamDelivery;
 import com.streamarr.server.domain.streaming.StreamSession;
+import com.streamarr.server.domain.streaming.StreamSessionRegistration;
 import com.streamarr.server.domain.streaming.StreamSessionSubtitles;
 import com.streamarr.server.domain.streaming.SubtitleRendition;
 import com.streamarr.server.domain.streaming.TranscodeRequest;
@@ -87,6 +88,7 @@ import java.util.Set;
 import java.util.UUID;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.CopyOnWriteArrayList;
+import java.util.concurrent.atomic.AtomicInteger;
 import java.util.concurrent.atomic.AtomicReference;
 import java.util.regex.Pattern;
 import java.util.stream.Collectors;
@@ -158,11 +160,21 @@ class StreamControllerTest {
   private DirectPlayMetrics directPlayMetrics;
   // Every stream session is present unless a test makes the restart start it later.
   private volatile boolean restartsLater;
+  // Starts nothing, as for signed decisions that do not verify, unless a test sets it.
+  private Runnable restart = () -> {};
+  private final AtomicInteger restarts = new AtomicInteger();
   private final MissingStreamSessions missingStreamSessions =
-      (_, _, _) -> {
+      (streamSessionId, _, _) -> {
         if (restartsLater) {
           throw new StreamSessionStartsLaterException();
         }
+
+        if (streamingService.findSession(streamSessionId).isEmpty()) {
+          restarts.incrementAndGet();
+          restart.run();
+        }
+
+        return streamingService.findSession(streamSessionId).map(StreamSession::getRegistration);
       };
   private StreamingRig rig;
 
@@ -541,6 +553,50 @@ class StreamControllerTest {
     mockMvc
         .perform(get(STREAM_SESSION + "/" + path, SESSION_ID).param("t", "unit-token"))
         .andExpect(status().isServiceUnavailable());
+  }
+
+  @ParameterizedTest
+  @ValueSource(strings = {"multivariant.m3u8", "source.mp4", "subtitles/0/original", "fonts/7"})
+  @DisplayName(
+      "Should serve the restarted stream session when the earlier one ends after its look-up")
+  void shouldServeTheRestartedStreamSessionWhenTheEarlierOneEndsAfterItsLookUp(String path)
+      throws Exception {
+    restart = () -> startSessionServing(path);
+    restart.run();
+    streamingService.beforeNextAccess(() -> streamingService.destroySession(SESSION_ID));
+
+    mockMvc.perform(get(STREAM_SESSION + "/" + path, SESSION_ID)).andExpect(status().isOk());
+  }
+
+  private void startSessionServing(String path) {
+    if (path.startsWith("source")) {
+      startDirectPlay();
+      return;
+    }
+
+    startSessionServingOriginalsAndAFont(StreamDelivery.HLS, Optional.of("font/otf"));
+  }
+
+  @Test
+  @DisplayName("Should ask once for the stream session when it is there and refuses the request")
+  void shouldAskOnceForTheStreamSessionWhenItIsThereAndRefusesTheRequest() throws Exception {
+    startDirectPlay();
+
+    mockMvc
+        .perform(get(STREAM_SESSION + "/multivariant.m3u8", SESSION_ID))
+        .andExpect(status().isNotFound());
+
+    assertThat(streamingService.accessCount()).isEqualTo(1);
+  }
+
+  @Test
+  @DisplayName("Should try one restart when the missing stream session may not start again")
+  void shouldTryOneRestartWhenTheMissingStreamSessionMayNotStartAgain() throws Exception {
+    mockMvc
+        .perform(get(STREAM_SESSION + "/multivariant.m3u8", SESSION_ID))
+        .andExpect(status().isNotFound());
+
+    assertThat(restarts).hasValue(1);
   }
 
   @ParameterizedTest
@@ -1336,7 +1392,7 @@ class StreamControllerTest {
                 .build());
     var session =
         sessionBuilderOf(delivery)
-            .registration(reg(SESSION_ID))
+            .registration(StreamSessionRegistration.forStartOf(SESSION_ID))
             .subtitles(
                 StreamSessionSubtitles.of(attemptId, tracks)
                     .withFonts(fonts)
@@ -1628,10 +1684,20 @@ class StreamControllerTest {
         .isZero();
   }
 
-  private void startDirectPlay() throws IOException {
-    var source = Files.write(mediaRoot.resolve("movie.mp4"), new byte[] {1, 2, 3});
+  private void startDirectPlay() {
     streamingService.addSession(
-        directPlaySessionBuilder().registration(reg(SESSION_ID)).sourcePath(source).build());
+        directPlaySessionBuilder()
+            .registration(StreamSessionRegistration.forStartOf(SESSION_ID))
+            .sourcePath(writeSource())
+            .build());
+  }
+
+  private Path writeSource() {
+    try {
+      return Files.write(mediaRoot.resolve("movie.mp4"), new byte[] {1, 2, 3});
+    } catch (IOException e) {
+      throw new UncheckedIOException(e);
+    }
   }
 
   @Test

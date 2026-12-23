@@ -12,6 +12,7 @@ import java.util.UUID;
 import java.util.concurrent.atomic.AtomicReference;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
+import org.junit.jupiter.api.Nested;
 import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
 
@@ -176,7 +177,54 @@ class InMemoryStreamSessionRegistryTest {
   }
 
   private static StreamSession anotherStartOf(StreamSession session) {
-    return StreamSessionFixture.defaultSessionBuilder().sessionId(session.getSessionId()).build();
+    var restarted =
+        StreamSessionFixture.defaultSessionBuilder().sessionId(session.getSessionId()).build();
+    restarted.setLastAccessedAt(CUTOFF.minusSeconds(1));
+    return restarted;
+  }
+
+  @Nested
+  @DisplayName("Restarted stream sessions")
+  class RestartedStreamSessions {
+
+    private StreamSession ended;
+    private StreamSession restarted;
+
+    @BeforeEach
+    void startAgain() {
+      ended = StreamSessionFixture.buildActiveSession();
+      restarted = anotherStartOf(ended);
+      registry.register(ended);
+      registry.removeById(ended.getSessionId());
+      registry.register(restarted);
+    }
+
+    @Test
+    @DisplayName("Should find only the restarted stream session when its registration is looked up")
+    void shouldFindOnlyTheRestartedStreamSessionWhenItsRegistrationIsLookedUp() {
+      assertThat(registry.find(restarted.getRegistration())).containsSame(restarted);
+      assertThat(registry.find(ended.getRegistration())).isEmpty();
+    }
+
+    @Test
+    @DisplayName("Should count an access only when it names the current registration")
+    void shouldCountAnAccessOnlyWhenItNamesTheCurrentRegistration() {
+      assertThat(registry.touch(ended.getRegistration(), CUTOFF.plusSeconds(1))).isFalse();
+      assertThat(restarted.getLastAccessedAt()).isEqualTo(CUTOFF.minusSeconds(1));
+
+      assertThat(registry.touch(restarted.getRegistration(), CUTOFF.plusSeconds(2))).isTrue();
+      assertThat(restarted.getLastAccessedAt()).isEqualTo(CUTOFF.plusSeconds(2));
+    }
+
+    @Test
+    @DisplayName("Should keep the later access when an earlier one of its registration comes after")
+    void shouldKeepTheLaterAccessWhenAnEarlierOneOfItsRegistrationComesAfter() {
+      registry.touch(restarted.getRegistration(), CUTOFF.plusSeconds(2));
+
+      assertThat(registry.touch(restarted.getRegistration(), CUTOFF.plusSeconds(1))).isTrue();
+
+      assertThat(restarted.getLastAccessedAt()).isEqualTo(CUTOFF.plusSeconds(2));
+    }
   }
 
   // The other start registers between a look-up and what its caller does with the answer.

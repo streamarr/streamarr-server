@@ -327,7 +327,11 @@ public class HlsStreamingService implements StreamingService {
     }
 
     // The live check can wait on PostgreSQL past the session timeout, so the request counts first.
-    runtimeRegistry.touch(request.streamSessionId(), Instant.now());
+    // It counts for no later start when this one ended after the look-up.
+    if (!runtimeRegistry.touch(session.get().getRegistration(), Instant.now())) {
+      return Optional.empty();
+    }
+
     return switch (authorityGate.decide(identity, authority)) {
       case ALLOWED -> session;
       case DENIED -> Optional.empty();

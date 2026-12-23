@@ -31,6 +31,7 @@ import com.streamarr.server.domain.streaming.WorkerVerifiedEncoder;
 import com.streamarr.server.domain.subtitle.SubtitleFont;
 import com.streamarr.server.domain.subtitle.SubtitleFontOutcome;
 import com.streamarr.server.domain.task.ProbePublication;
+import com.streamarr.server.fakes.FakeRuntimeStreamSessionRegistry;
 import com.streamarr.server.fakes.FakeTranscodeExecutor;
 import com.streamarr.server.fixtures.LibraryFixtureCreator;
 import com.streamarr.server.fixtures.ProbeFixture;
@@ -46,6 +47,7 @@ import com.streamarr.server.services.filepath.FilepathCodec;
 import com.streamarr.server.services.mutation.Outcome;
 import com.streamarr.server.services.serversettings.ServerSettingsService;
 import com.streamarr.server.services.streaming.ContainedFailureMetrics;
+import com.streamarr.server.services.streaming.RuntimeStreamSessionRegistry;
 import com.streamarr.server.services.streaming.SegmentFolderSpace;
 import com.streamarr.server.services.streaming.SegmentStore;
 import com.streamarr.server.services.streaming.StreamingService;
@@ -129,6 +131,8 @@ class StreamSessionRestartIT extends AbstractIntegrationTest {
   private static final int FONT_ATTACHMENT = 4;
   private static final Pattern AUDIO_RENDITION_URI = Pattern.compile("URI=\"(audio/[^\"]+)\"");
   private static final FakeTranscodeExecutor FAKE_EXECUTOR = new FakeTranscodeExecutor();
+  private static final FakeRuntimeStreamSessionRegistry REGISTRY =
+      new FakeRuntimeStreamSessionRegistry();
   private static final AtomicReference<StreamSessionSubtitles> STORED_SUBTITLES =
       new AtomicReference<>(StreamSessionSubtitles.none());
 
@@ -173,6 +177,7 @@ class StreamSessionRestartIT extends AbstractIntegrationTest {
 
   @TestBean TranscodeExecutor transcodeExecutor;
   @TestBean SubtitleRenditionSource subtitleRenditionSource;
+  @TestBean RuntimeStreamSessionRegistry runtimeStreamSessionRegistry;
 
   @TempDir private Path directory;
 
@@ -184,6 +189,10 @@ class StreamSessionRestartIT extends AbstractIntegrationTest {
 
   static TranscodeExecutor transcodeExecutor() {
     return FAKE_EXECUTOR;
+  }
+
+  static RuntimeStreamSessionRegistry runtimeStreamSessionRegistry() {
+    return REGISTRY;
   }
 
   static SubtitleRenditionSource subtitleRenditionSource() {
@@ -235,6 +244,24 @@ class StreamSessionRestartIT extends AbstractIntegrationTest {
     assertThat(response.body()).isEqualTo(SEGMENT_BYTES);
     assertThat(job.sessionId()).isEqualTo(playing.streamSessionId());
     assertThat(job.startSequenceNumber()).isEqualTo(30);
+  }
+
+  @ParameterizedTest
+  @EnumSource(
+      value = VideoQuality.class,
+      names = {"AUTO", "ORIGINAL"})
+  @DisplayName(
+      "Should start the stream session again when a sweep ends it after a request looked it up")
+  void shouldStartTheStreamSessionAgainWhenASweepEndsItAfterARequestLookedItUp(VideoQuality quality)
+      throws Exception {
+    var playing = play(quality);
+    var swept = registrationOf(playing);
+    var reaper = reaperAfter(serverSettings.idleSegmentRetention().plusMinutes(1));
+    REGISTRY.afterNextLookUp(reaper::reapSessions);
+
+    assertThat(get(playing.streamUrl()).statusCode()).isEqualTo(200);
+
+    assertThat(registrationOf(playing)).isNotEqualTo(swept);
   }
 
   // The worker sees the same job, and the player the same playlists, as before the restart.
