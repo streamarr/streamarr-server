@@ -41,7 +41,8 @@ record RetiredStreamSession(
     return switch (formerRole) {
       case PLAYED -> true;
       case STARTED -> !(failure instanceof StreamSessionFailure.ClientReportedFormatError);
-      case STARTED_A_SWITCH, STARTED_BESIDE -> !failure.returnsAStartingTrackSwitch();
+      case STARTED_A_SWITCH -> !failure.returnsAStartingTrackSwitch();
+      case STARTED_BESIDE -> false;
     };
   }
 }

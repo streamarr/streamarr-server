@@ -1054,6 +1054,55 @@ class SubtitleTrackSwitchTest {
     assertThat(creations.getLast().excludedEncodeFormats()).isEmpty();
   }
 
+  // ADR 0094: the track ends early in every later stream session. The replacement never played, so
+  // what plays can still copy the video.
+  @ParameterizedTest(name = "{0}")
+  @EnumSource(value = WorkersReport.class, names = "WHILE_IT_STARTS", mode = Mode.EXCLUDE)
+  @DisplayName(
+      "Should still copy the video when a multiplexed audio track of a replacement without the"
+          + " chosen track has no samples while the replacement ends")
+  void shouldStillCopyTheVideoWhenAMultiplexedTrackOfAnEndingReplacementHasNoSamples(
+      WorkersReport moment) {
+    command = originalPlayback();
+    var started =
+        refuseASwitchWhileTheWorkerFailsItsEndingReplacement(
+            moment, this::reportAMultiplexedTrackWithoutSamplesIn);
+
+    reportTheFormatFailureOf(started, streamIdOf(started));
+
+    assertThatTheVideoCanStillBeCopiedWithoutTheEmptyTrack();
+  }
+
+  @Test
+  @DisplayName(
+      "Should still copy the video when a multiplexed audio track of a replacement has no samples"
+          + " while the replacement starts")
+  void shouldStillCopyTheVideoWhenAMultiplexedTrackOfAStartingReplacementHasNoSamples() {
+    var started = startOriginalDirectPlay();
+    storeExtraction(ENGLISH);
+    streams.whileNextSessionStarts(
+        () -> reportAMultiplexedTrackWithoutSamplesIn(creations.getLast().registration()));
+
+    var outcome = switchTo(started, OptionalInt.of(0));
+
+    assertThat(rejectionOf(outcome))
+        .isEqualTo(new SubtitleTrackSwitchRejection.StreamSessionFailed());
+    reportTheFormatFailureOf(started, streamIdOf(started));
+    assertThatTheVideoCanStillBeCopiedWithoutTheEmptyTrack();
+  }
+
+  private void reportAMultiplexedTrackWithoutSamplesIn(StreamSessionRegistration registration) {
+    playback.onCopiedStreamsWithoutSamples(
+        copiedAudioWithoutSamples(registration).namesCopiedVideoOrMultiplexedTrack(true).build());
+  }
+
+  private void assertThatTheVideoCanStillBeCopiedWithoutTheEmptyTrack() {
+    assertThat(creations).hasSize(3);
+    assertThat(creations.getLast().videoFormatConstraint())
+        .isEqualTo(VideoFormatConstraint.COPY_OR_ENCODE);
+    assertThat(creations.getLast().streamsEndingEarly()).containsExactly(ENGLISH_STREAM_INDEX);
+  }
+
   /** When a worker reports its stream session, which another one replaces or which gives way. */
   private enum WorkersReport {
     WHILE_IT_STARTS,
@@ -2064,6 +2113,26 @@ class SubtitleTrackSwitchTest {
     assertThatTheEarlierSubtitleChoicePlaysAgain(encoding);
     assertThat(creations.getLast().excludedEncodeCodecFamilies()).isEmpty();
     assertThat(creations.getLast().excludedEncodeFormats()).isEmpty();
+  }
+
+  // ADR 0094: the track ends early in every later stream session.
+  @ParameterizedTest(name = "{0}")
+  @EnumSource(WorkersReport.class)
+  @DisplayName(
+      "Should end the audio track early in the earlier subtitle choice when the worker finds no"
+          + " samples of it after the client reported that the replacement failed while it starts")
+  void shouldEndTheTrackEarlyWhenTheWorkerFindsNoSamplesOfItAfterTheClientsReport(
+      WorkersReport moment) {
+    var encoding = startEncodingAfterAFailedCopy();
+
+    switchWhileTheClientAndThenTheWorkerFailTheReplacement(
+        encoding,
+        moment,
+        replacement ->
+            playback.onCopiedStreamsWithoutSamples(copiedAudioWithoutSamplesIn(replacement)));
+
+    assertThatTheEarlierSubtitleChoicePlaysAgain(encoding);
+    assertThat(creations.getLast().streamsEndingEarly()).containsExactly(ENGLISH_STREAM_INDEX);
   }
 
   // The announcement names the replacement while the encode that it replaces still ends.
