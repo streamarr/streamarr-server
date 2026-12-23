@@ -176,6 +176,10 @@ record PlaybackSessionState(
    * viewer named.
    */
   Transition after(@NonNull PlaybackSessionEvent event) {
+    if (isClosed()) {
+      return afterTheClose(event);
+    }
+
     return switch (event) {
       case PlaybackSessionEvent.StreamSessionsFound(var shortCopy, var playbackMoved) ->
           Transition.quiet(knowing(shortCopy, playbackMoved));
@@ -194,8 +198,40 @@ record PlaybackSessionState(
           showingTheFetchedAudioTrack(registration, streamIndex);
       case PlaybackSessionEvent.ShortCopyEndedNormally(var registration) ->
           playsToNormalEnd(registration) ? Transition.announcing(this) : Transition.quiet(this);
-      case PlaybackSessionEvent.StartedAgain() -> showingItsActivity();
-      case PlaybackSessionEvent.Closed() -> closing();
+      case PlaybackSessionEvent.StartedAgain() ->
+          status == Status.WAITS_FOR_ITS_STREAM_SESSION
+              ? Transition.announcing(toBuilder().status(Status.SHOWS_ACTIVITY).build())
+              : Transition.quiet(this);
+      case PlaybackSessionEvent.Closed() ->
+          Transition.stopping(
+              toBuilder().status(Status.CLOSED).build(),
+              streamSessions,
+              Announcement.BEFORE_THE_STOPS);
+    };
+  }
+
+  // The service discards the playback session. A stream session that starts now ends at once, and a
+  // switch keeps why its own did not start.
+  private Transition afterTheClose(PlaybackSessionEvent event) {
+    return switch (event) {
+      case StreamSessionStarted(var started, _, _) ->
+          Transition.stoppingQuietly(this, started.registration());
+      case StreamSessionNotStarted(var registration, var cause, _) ->
+          Transition.stoppingQuietly(
+              with(trackSwitches.afterNoStartOf(registration, cause)), registration);
+      // A client stop that came before the stream session was registered found nothing to end.
+      case PlaybackSessionEvent.StartedAgain() ->
+          Transition.stoppingQuietly(this, origin.firstStreamSession());
+      case PlaybackSessionEvent.StreamSessionsFound _,
+          PlaybackSessionEvent.FormatErrorReported _,
+          PlaybackSessionEvent.WorkerReportedFailure _,
+          TrackSwitchRequested _,
+          PlaybackSessionEvent.TrackSwitchAnswered _,
+          PlaybackSessionEvent.FirstMediaSegmentStored _,
+          PlaybackSessionEvent.AudioTrackFetched _,
+          PlaybackSessionEvent.ShortCopyEndedNormally _,
+          PlaybackSessionEvent.Closed _ ->
+          Transition.quiet(this);
     };
   }
 
@@ -213,25 +249,6 @@ record PlaybackSessionState(
             && !playing.shortCopy().equals(shortCopy)
         ? with(playing.knowing(shortCopy))
         : this;
-  }
-
-  // A client stop that came before the stream session was registered found nothing to end.
-  private Transition showingItsActivity() {
-    return switch (status) {
-      case WAITS_FOR_ITS_STREAM_SESSION ->
-          Transition.announcing(toBuilder().status(Status.SHOWS_ACTIVITY).build());
-      case SHOWS_ACTIVITY -> Transition.quiet(this);
-      case CLOSED -> Transition.stoppingQuietly(this, origin.firstStreamSession());
-    };
-  }
-
-  private Transition closing() {
-    if (isClosed()) {
-      return Transition.quiet(this);
-    }
-
-    return Transition.stopping(
-        toBuilder().status(Status.CLOSED).build(), streamSessions, Announcement.BEFORE_THE_STOPS);
   }
 
   boolean isClosed() {
@@ -303,7 +320,7 @@ record PlaybackSessionState(
 
   private Transition afterTheStart(StreamSessionStarted event) {
     var started = event.streamSession();
-    var beside = trackSwitchBesideOn(started.registration());
+    var beside = trackSwitches.besideOn(started.registration());
     if (beside.isPresent()) {
       return completingOrEnding(beside.get(), event);
     }
@@ -390,7 +407,8 @@ record PlaybackSessionState(
     var registration = event.registration();
     var beside = trackSwitches.besideOn(registration);
     if (beside.isPresent()) {
-      return endingWithoutCompleting(beside.get(), whyASwitchFails(event.cause()), event.next());
+      var failure = TrackSwitchError.after(event.cause());
+      return endingWithoutCompleting(beside.get(), failure, event.next());
     }
 
     // The refusal of a switch's stream session after its encode ended belongs to that switch.
@@ -407,15 +425,6 @@ record PlaybackSessionState(
     return switch (event.cause()) {
       case NotStarted.ServerFailed() -> endingPlaybackAfter(event);
       case NotStarted.Refused _, NotStarted.FailedToStart _ -> recoveringFromNoStart(event);
-    };
-  }
-
-  private static TrackSwitchError whyASwitchFails(NotStarted cause) {
-    return switch (cause) {
-      case NotStarted.Refused(var rejection) ->
-          new TrackSwitchError.StreamSessionRefused(rejection);
-      case NotStarted.FailedToStart(), NotStarted.ServerFailed() ->
-          new TrackSwitchError.StreamSessionFailed();
     };
   }
 
@@ -570,7 +579,7 @@ record PlaybackSessionState(
     var abandoned =
         withoutStreamSession(trackSwitch.planned().registration())
             .with(trackSwitches.replacing(trackSwitch.abandoned(failure)));
-    var beside = trackSwitch.beside().filter(_ -> !isClosed());
+    var beside = trackSwitch.beside();
     var heldBack = beside.flatMap(OpenTrackSwitch.StartingBeside::heldBackFailure);
     if (heldBack.isEmpty()) {
       return abandoned;
@@ -694,8 +703,7 @@ record PlaybackSessionState(
 
   // The pending format attempt while it waits for that stream session.
   private Optional<CurrentFormatAttempt.Pending> pendingOn(StreamSessionRegistration registration) {
-    if (!isClosed()
-        && current instanceof CurrentFormatAttempt.Pending pending
+    if (current instanceof CurrentFormatAttempt.Pending pending
         && pending.registration().equals(registration)) {
       return Optional.of(pending);
     }
@@ -715,12 +723,12 @@ record PlaybackSessionState(
                 beside.planned(), basis(), beside.track()))
         .or(() ->
             pendingOn(registration)
+                .filter(_ -> !isClosed())
                 .map(pending -> FormatAttemptPlanner.commandFor(pending.planned(), basis())));
   }
 
   private boolean isCurrentAttempt(StreamSessionRegistration registration) {
-    return !isClosed()
-        && current.registration().equals(registration)
+    return current.registration().equals(registration)
         && !(current instanceof CurrentFormatAttempt.Failed);
   }
 
@@ -808,7 +816,8 @@ record PlaybackSessionState(
   }
 
   private boolean startsBeside(StreamSessionRegistration registration) {
-    return trackSwitchBesideOn(registration)
+    return trackSwitches
+        .besideOn(registration)
         .flatMap(OpenTrackSwitch::beside)
         .filter(beside -> !beside.failed())
         .isPresent();
@@ -1174,10 +1183,9 @@ record PlaybackSessionState(
   }
 
   // A switch that names a replaced stream session is refused, or the client would take the answer
-  // for success and lose the viewer's choice. Playback that closed or failed answers as it is.
+  // for success and lose the viewer's choice. Playback that failed answers as it is.
   private boolean namesAReplacedStreamSession(UUID streamSessionId) {
-    return !isClosed()
-        && !(current instanceof CurrentFormatAttempt.Failed)
+    return !(current instanceof CurrentFormatAttempt.Failed)
         && !current.registration().streamSessionId().equals(streamSessionId);
   }
 
@@ -1210,7 +1218,7 @@ record PlaybackSessionState(
 
   // One track switch at a time starts beside what plays.
   private boolean acceptsNoTrackSwitch() {
-    return trackSwitches.beside().isPresent() || isClosed() || playing().isEmpty();
+    return trackSwitches.beside().isPresent() || playing().isEmpty();
   }
 
   // The declaration decides which image track a stream session burns in, so a playback session
@@ -1521,10 +1529,6 @@ record PlaybackSessionState(
   // twice changes nothing more.
   private Transition showingTheFetchedAudioTrack(
       StreamSessionRegistration registration, int streamIndex) {
-    if (isClosed()) {
-      return Transition.quiet(this);
-    }
-
     var decision = decisions.of(registration.streamSessionId());
     return readyAttempts.stream()
         .filter(session -> session.registration().equals(registration))
