@@ -51,12 +51,7 @@ final class SessionVariants {
   void keepForSwitchBack(VariantMedia requested, int index) {
     var kept = new HashSet<String>();
     kept.add(requested.label());
-    var playing =
-        switches
-            .selection(requested.id())
-            .flatMap(VariantSwitchState::playingLabel)
-            .filter(label -> !label.equals(requested.label()))
-            .map(requested::sibling);
+    var playing = playingInsteadOf(requested);
     playing
         .filter(sibling -> lifecycle(sibling).canProduceWithoutRelocation(sibling, index))
         .ifPresent(sibling -> kept.add(sibling.label()));
@@ -80,6 +75,33 @@ final class SessionVariants {
           requested.id(),
           requested.label());
     }
+  }
+
+  private Optional<VariantMedia> playingInsteadOf(VariantMedia requested) {
+    return switches
+        .selection(requested.id())
+        .flatMap(VariantSwitchState::playingLabel)
+        .filter(label -> !label.equals(requested.label()))
+        .map(requested::sibling);
+  }
+
+  // The look for a free job slot and the start can wait for other stream sessions, and the variant
+  // kept for a switch back can end meanwhile. With its handle gone, a switch back starts it again.
+  private void dropEndedSwitchBack(VariantMedia requested) {
+    var ended =
+        playingInsteadOf(requested)
+            .filter(sibling -> sibling.handle().isPresent() && !isSuspended(sibling))
+            .filter(sibling ->
+                !dispatch.getExecutor().isRunning(sibling.registration(), sibling.label()))
+            .map(VariantMedia::label);
+    if (ended.isEmpty()) {
+      return;
+    }
+
+    var kept = new HashSet<>(requested.session().getVariantHandles().keySet());
+    kept.remove(ended.get());
+    stopExcept(requested, kept);
+    switches.dropCandidate(requested.id());
   }
 
   private static boolean isSuspended(VariantMedia media) {
@@ -229,6 +251,7 @@ final class SessionVariants {
       refusal = variant.startOnDemand(media, request, index);
     }
 
+    dropEndedSwitchBack(media);
     if (refusal.isEmpty()) {
       return Optional.empty();
     }

@@ -24,6 +24,7 @@ import com.streamarr.server.services.streaming.delivery.SegmentDelivery;
 import com.streamarr.server.services.streaming.events.RequestedVariantHardwareEncoderFailedEvent;
 import com.streamarr.server.services.streaming.remote.PausingSegmentStore.PublicationPause;
 import com.streamarr.server.services.streaming.remote.variant.RemoteTranscodeExecutor;
+import com.streamarr.server.services.streaming.streamsession.RecoveryResult;
 import com.streamarr.server.support.BoundedTask;
 import com.streamarr.transcode.v1.EstablishWorkerSessionResponse;
 import com.streamarr.transcode.v1.JobAttemptFailed;
@@ -143,6 +144,39 @@ class FailureDuringLockWaitTest {
                 .streamSessionId(session.getSessionId())
                 .variantLabel("480p")
                 .build());
+  }
+
+  // The only worker has replaced 480p once since its last stored segment, so recovery has no other
+  // worker to try. A handle that stays after the failure would keep 480p from starting again.
+  @Test
+  @DisplayName(
+      "Should start the left variant again when it fails while the switch away from it waits for a"
+          + " dispatch and the player switches back")
+  void shouldStartTheLeftVariantAgainWhenItFailsWhileTheSwitchWaitsAndThePlayerSwitchesBack()
+      throws Exception {
+    var worker = ReportingWorker.connect(listener, softwareWorkerWithTwoSlots());
+    var session = playing480p();
+    var sessionId = session.getSessionId();
+    var lifecycle = rig.lifecycle();
+    reportStartupFailed(worker, session, "480p");
+    lifecycle.recoverResolved(
+        lifecycle.prepareRequestedVariant(sessionId, "480p", "480p/segment1.m4s"));
+    assertThat(workerSessions.isRunning(session.getRegistration(), "480p")).isTrue();
+
+    try (var otherDispatch = GatedDispatch.sending(listener);
+        var switching =
+            BoundedTask.start(() ->
+                lifecycle.prepareRequestedVariant(sessionId, "1080p", "1080p/segment1.m4s"))) {
+      await().atMost(BOUND).until(switching::isBlockedOnAMonitor);
+      reportStartupFailed(worker, session, "480p");
+      otherDispatch.release();
+      switching.await(BOUND);
+    }
+
+    var back = lifecycle.prepareRequestedVariant(sessionId, "480p", "480p/segment1.m4s");
+
+    assertThat(lifecycle.recoverResolved(back).result()).isEqualTo(RecoveryResult.WAITING);
+    assertThat(workerSessions.isRunning(session.getRegistration(), "480p")).isTrue();
   }
 
   // The failure frees a job slot, so no variant has to stop for the new viewer.
