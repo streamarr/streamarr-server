@@ -112,9 +112,8 @@ class OpenTrackSwitchTest {
 
   @Test
   @DisplayName(
-      "Should keep its stream session failed when that stream session stores its first segment"
-          + " afterwards")
-  void shouldKeepItsStreamSessionFailedWhenThatStreamSessionStoresItsFirstSegmentAfterwards() {
+      "Should keep its stream session failed when that stream session stores a segment afterwards")
+  void shouldKeepItsStreamSessionFailedWhenThatStreamSessionStoresASegmentAfterwards() {
     var failed = besideTheReplacedCopy().failedBeside();
 
     var afterTheSegment = failed.afterAMediaSegmentOf(switchStream);
