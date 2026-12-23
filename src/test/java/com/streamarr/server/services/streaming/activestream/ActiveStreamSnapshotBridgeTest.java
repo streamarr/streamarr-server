@@ -116,23 +116,23 @@ class ActiveStreamSnapshotBridgeTest {
 
   @Test
   @DisplayName(
-      "Should end the job attempt and the held request of a stopped stream session when the"
+      "Should stop the job attempt and end the held request of an ended stream session when the"
           + " snapshot waits for the disk of another one")
-  void shouldEndTheJobAttemptAndTheHeldRequestWhenTheSnapshotWaitsForTheDiskOfAnotherStream()
+  void shouldStopTheJobAttemptAndEndTheHeldRequestWhenTheSnapshotWaitsForTheDiskOfAnotherStream()
       throws Exception {
-    var stopped = playing();
+    var ended = playing();
     var other = playing();
 
-    try (var held = heldRequestOf(stopped)) {
+    try (var held = heldRequestOf(ended)) {
       segments.hangAtTheNextLookFor(other);
 
-      try (var stopping = BoundedTask.start(() -> stop(stopped))) {
+      try (var ending = BoundedTask.start(() -> end(ended))) {
         segments.awaitTheHangingLook();
-        stopping.await(BOUND);
+        ending.await(BOUND);
       }
 
       assertThat(held.await(BOUND)).isEqualTo(new SegmentDelivery.SessionEnded());
-      assertThat(workers.isRunning(stopped.getRegistration(), VARIANT)).isFalse();
+      assertThat(workers.isRunning(ended.getRegistration(), VARIANT)).isFalse();
       assertThat(workers.isRunning(other.getRegistration(), VARIANT)).isTrue();
     }
   }
@@ -150,7 +150,7 @@ class ActiveStreamSnapshotBridgeTest {
 
     try (var earlier = BoundedTask.start(() -> bridge.onInterval())) {
       segments.awaitTheHangingLook();
-      stop(ended);
+      end(ended);
       segments.release();
       earlier.await(BOUND);
     }
@@ -236,7 +236,7 @@ class ActiveStreamSnapshotBridgeTest {
     return request;
   }
 
-  private void stop(StreamSession session) {
+  private void end(StreamSession session) {
     playback.close(
         new PlaybackSessionRequest(session.getPlaybackSessionId(), identityFor(authority)));
   }
