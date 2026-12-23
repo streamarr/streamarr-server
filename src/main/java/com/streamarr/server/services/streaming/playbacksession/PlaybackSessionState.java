@@ -78,7 +78,8 @@ record PlaybackSessionState(
     // a refused start leaves nothing in the active-streams view.
     WAITS_FOR_ITS_STREAM_SESSION,
     SHOWS_ACTIVITY,
-    // Once the service discards the playback session, every later event changes nothing.
+    // The service discards the playback session. Nothing starts after that, and only what a late
+    // failure or a switch's own events tell still counts.
     CLOSED
   }
 
