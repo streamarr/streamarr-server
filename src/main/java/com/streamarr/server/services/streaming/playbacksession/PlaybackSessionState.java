@@ -613,6 +613,26 @@ record PlaybackSessionState(
             .build());
   }
 
+  /**
+   * The client fetched the audio rendition at {@code streamIndex} of {@code registration}, which
+   * its decision shows from now on. Fetching the same track twice changes nothing more.
+   */
+  PlaybackSessionState showingTheFetchedAudioTrack(
+      @NonNull StreamSessionRegistration registration, int streamIndex) {
+    if (isClosed()) {
+      return this;
+    }
+
+    var decision = decisions.of(registration.streamSessionId());
+    return readyAttempts.stream()
+        .filter(session -> session.registration().equals(registration))
+        .findFirst()
+        .flatMap(
+            session -> decision.flatMap(shown -> shown.withFetchedAudioTrack(session, streamIndex)))
+        .map(fetched -> with(decisions.replacing(fetched)))
+        .orElse(this);
+  }
+
   /** Why {@code trackSwitch} failed, or empty when what plays now is its answer. */
   Optional<ReplacementFailure> failureOf(@NonNull OpenTrackSwitch trackSwitch) {
     return switch (trackSwitch.stage()) {

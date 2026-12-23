@@ -534,37 +534,11 @@ class PlaybackSession {
    * when the decision of that stream session changed to show it.
    */
   boolean fetchedAudioTrackChanged(StreamSessionRegistration registration, int streamIndex) {
-    return locked(() -> replaceDecisionForFetchedTrack(registration, streamIndex));
-  }
-
-  // A decision that already shows the fetched track stays as it is, so fetching the same track
-  // twice announces the change once.
-  private boolean replaceDecisionForFetchedTrack(
-      StreamSessionRegistration registration, int streamIndex) {
-    if (isClosed()) {
-      return false;
-    }
-
-    var decision = state.decisions().of(registration.streamSessionId());
-    if (decision.isEmpty()) {
-      return false;
-    }
-
-    var fetched =
-        readyAttemptOf(registration)
-            .flatMap(session -> decision.get().withFetchedAudioTrack(session, streamIndex));
-    if (fetched.isEmpty() || fetched.equals(decision)) {
-      return false;
-    }
-
-    state = state.with(state.decisions().replacing(fetched.get()));
-    return true;
-  }
-
-  private Optional<StreamSessionFacts> readyAttemptOf(StreamSessionRegistration registration) {
-    return state.readyAttempts().stream()
-        .filter(session -> session.registration().equals(registration))
-        .findFirst();
+    return locked(() -> {
+      var before = state.decisions();
+      state = state.showingTheFetchedAudioTrack(registration, streamIndex);
+      return !state.decisions().equals(before);
+    });
   }
 
   /** Closes the playback session and names every stream session to end, or none once it closed. */
