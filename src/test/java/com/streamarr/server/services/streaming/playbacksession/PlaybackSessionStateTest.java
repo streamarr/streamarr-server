@@ -477,6 +477,28 @@ class PlaybackSessionStateTest {
         .isEqualTo(Optional.of(new TrackSwitchError.AudioTrackEnded()));
   }
 
+  // The answer depends on the encoders that the switch's stream session can still use.
+  @Test
+  @DisplayName("Should ask without the failed encoder where the copied audio ends when one failed")
+  void shouldAskWithoutTheFailedEncoderWhereTheCopiedAudioEndsWhenOneFailed() {
+    var failed = anEncodeWithAShortFrenchTrack(PLAYING);
+    var hardwareFailure = new StreamSessionFailure.RequestedVariantHardwareEncoderFailed(PLAYING);
+    var playing =
+        starting()
+            .after(startOf(failed))
+            .state()
+            .after(aReportOf(hardwareFailure, failed, NEXT))
+            .state()
+            .after(startOf(anEncodeWithAShortFrenchTrack(NEXT)))
+            .state();
+    var request =
+        REQUEST_FOR_FRENCH.toBuilder().streamSessionId(NEXT.streamSessionId()).next(LATER).build();
+
+    var query = lookUpIn(playing.after(asking(request))).query();
+
+    assertThat(query.command().excludedHardwareEncodeCodecFamilies()).containsExactly("h264");
+  }
+
   @Test
   @DisplayName("Should start the switch when both answers belong to an earlier question")
   void shouldStartTheSwitchWhenBothAnswersBelongToAnEarlierQuestion() {
@@ -794,19 +816,21 @@ class PlaybackSessionStateTest {
   }
 
   // It plays the first audio track, and a switch to the other one starts a stream session.
+  private static SessionAudioDelivery onlyTheFirstTrackOf(MediaProbe probe) {
+    var first = probe.audioStreamsInStreamOrder().getFirst().index();
+    var other = probe.audioStreamsInStreamOrder().getLast().index();
+    return SessionAudioDelivery.Renditions.builder()
+        .defaultTrackStreamIndex(first)
+        .renditions(List.of(new AudioRendition(first, AudioDecision.stereoAac())))
+        .replacementAudioTrackStreamIndexes(List.of(other))
+        .build();
+  }
+
   private static StreamSessionFacts aCopyOf(MediaProbe probe) {
     var decision = copySessionBuilder(probe).build().getTranscodeDecision();
-    var english = probe.audioStreamsInStreamOrder().getFirst().index();
-    var french = probe.audioStreamsInStreamOrder().getLast().index();
-    var audio =
-        SessionAudioDelivery.Renditions.builder()
-            .defaultTrackStreamIndex(english)
-            .renditions(List.of(new AudioRendition(english, AudioDecision.stereoAac())))
-            .replacementAudioTrackStreamIndexes(List.of(french))
-            .build();
     return copySessionBuilder(probe)
         .registration(PLAYING)
-        .transcodeDecision(decision.toBuilder().audioDelivery(audio).build())
+        .transcodeDecision(decision.toBuilder().audioDelivery(onlyTheFirstTrackOf(probe)).build())
         .build()
         .facts();
   }
@@ -844,6 +868,19 @@ class PlaybackSessionStateTest {
         fullTranscodeDecisionBuilder("hevc")
             .videoEncodeFormat(EncodeFormat.hdr(VideoRange.PQ))
             .build());
+  }
+
+  private static StreamSessionFacts anEncodeWithAShortFrenchTrack(
+      StreamSessionRegistration registration) {
+    return defaultSessionBuilder()
+        .registration(registration)
+        .mediaProbe(ENGLISH_AND_SHORT_FRENCH)
+        .transcodeDecision(
+            fullTranscodeDecisionBuilder("h264")
+                .audioDelivery(onlyTheFirstTrackOf(ENGLISH_AND_SHORT_FRENCH))
+                .build())
+        .build()
+        .facts();
   }
 
   private static StreamSessionFacts anEncodeOf(
