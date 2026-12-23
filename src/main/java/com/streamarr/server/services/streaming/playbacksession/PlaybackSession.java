@@ -722,7 +722,7 @@ class PlaybackSession {
   // A copied stream without samples ends early in every later format attempt, including when the
   // failure only fails the stream session a pending replacement starts (ADR 0094).
   private void nameStreamsEndingEarly(StreamSessionFailure failure) {
-    var streamsWithoutSamples = streamsWithoutSamplesOf(failure);
+    var streamsWithoutSamples = failure.streamsWithoutSamples();
     if (streamsWithoutSamples.isEmpty()) {
       return;
     }
@@ -732,18 +732,6 @@ class PlaybackSession {
       state =
           state.with(state.formatFailureHistory().withStreamsEndingEarly(streamsWithoutSamples));
     }
-  }
-
-  private static Set<Integer> streamsWithoutSamplesOf(StreamSessionFailure failure) {
-    return switch (failure) {
-      case StreamSessionFailure.CopiedStreamsWithoutSamples(var _, var streamIndexes, var _) ->
-          streamIndexes;
-      case StreamSessionFailure.ClientReportedFormatError(var _, var _),
-          StreamSessionFailure.CopyFailed(var _, var _),
-          StreamSessionFailure.TranscodeFailedTerminally(var _, var _),
-          StreamSessionFailure.RequestedVariantHardwareEncoderFailed(var _) ->
-          Set.of();
-    };
   }
 
   private boolean failedCurrentAttempt(StreamSessionRegistration failedRegistration) {
@@ -810,7 +798,8 @@ class PlaybackSession {
       return;
     }
 
-    failedFormatAttemptOf(failure, outputOfTheReadyAttempt())
+    failure
+        .failedFormatAttempt(outputOfTheReadyAttempt())
         .ifPresent(failed -> learn(failed, state.current().choice()));
   }
 
@@ -819,18 +808,19 @@ class PlaybackSession {
   private void learnTheLateFailure(RetiredStreamSession retired, StreamSessionFailure failure) {
     state =
         state.with(
-            state.formatFailureHistory().withStreamsEndingEarly(streamsWithoutSamplesOf(failure)));
+            state.formatFailureHistory().withStreamsEndingEarly(failure.streamsWithoutSamples()));
     if (failure instanceof StreamSessionFailure.RequestedVariantHardwareEncoderFailed
         && retired.output() instanceof FailedFormatAttempt.Encode encode) {
       state =
           state.with(state.formatFailureHistory().withFailedHardwareEncoder(encode.codecFamily()));
     }
 
-    if (retired.startingTrackSwitch() && returnsAStartingTrackSwitch(failure)) {
+    if (retired.startingTrackSwitch() && failure.returnsAStartingTrackSwitch()) {
       return;
     }
 
-    failedFormatAttemptOf(failure, Optional.of(retired.output()))
+    failure
+        .failedFormatAttempt(Optional.of(retired.output()))
         .ifPresent(failed -> learn(failed, retired.playing()));
   }
 
@@ -885,7 +875,8 @@ class PlaybackSession {
       case StreamSessionFailure.ClientReportedFormatError _,
           StreamSessionFailure.CopyFailed _,
           StreamSessionFailure.CopiedStreamsWithoutSamples _ ->
-          failedFormatAttemptOf(failure, outputOfTheReadyAttempt())
+          failure
+              .failedFormatAttempt(outputOfTheReadyAttempt())
               .flatMap(failed -> reserveAfterFailedFormatAttempt(failedRegistration, failed));
     };
   }
@@ -893,53 +884,11 @@ class PlaybackSession {
   // A switch's stream session that fails before its first media segment returns to the earlier
   // track (ADR 0106).
   private Optional<OpenTrackSwitch> trackSwitchReturnedBy(StreamSessionFailure failure) {
-    if (!returnsAStartingTrackSwitch(failure)) {
+    if (!failure.returnsAStartingTrackSwitch()) {
       return Optional.empty();
     }
 
     return startingTrackSwitchOf(failure.registration());
-  }
-
-  // Streams without samples and a failed hardware encoder recover as they would after a switch's
-  // first media segment.
-  private static boolean returnsAStartingTrackSwitch(StreamSessionFailure failure) {
-    return switch (failure) {
-      case StreamSessionFailure.ClientReportedFormatError _,
-          StreamSessionFailure.CopyFailed _,
-          StreamSessionFailure.TranscodeFailedTerminally _ ->
-          true;
-      case StreamSessionFailure.CopiedStreamsWithoutSamples _,
-          StreamSessionFailure.RequestedVariantHardwareEncoderFailed _ ->
-          false;
-    };
-  }
-
-  // The failed format attempt that a failure names, given the output of the failed stream session
-  // when it was ready.
-  private static Optional<FailedFormatAttempt> failedFormatAttemptOf(
-      StreamSessionFailure failure, Optional<StreamSessionOutput> readyOutput) {
-    return switch (failure) {
-      case StreamSessionFailure.ClientReportedFormatError(var _, var reason) ->
-          Optional.of(
-              failedAttempt(readyOutput, new PlaybackSessionFailure.FixedFormatFailed(reason)));
-      case StreamSessionFailure.CopyFailed(var _, var reason) ->
-          Optional.of(failedAttempt(readyOutput, reason));
-      case StreamSessionFailure.CopiedStreamsWithoutSamples(
-              var _,
-              var _,
-              var namesCopiedVideoOrMultiplexedTrack)
-          when namesCopiedVideoOrMultiplexedTrack ->
-          Optional.of(
-              new FailedFormatAttempt(
-                  new PlaybackSessionFailure.OutputMismatch(), new FailedFormatAttempt.Copy()));
-      // A terminal failure outlives playback only when a track switch held it back or retired its
-      // stream session, and a track switch starts only beside a ready stream session.
-      case StreamSessionFailure.TranscodeFailedTerminally(var _, var reason) ->
-          readyOutput.map(output -> new FailedFormatAttempt(reason, output));
-      case StreamSessionFailure.CopiedStreamsWithoutSamples _,
-          StreamSessionFailure.RequestedVariantHardwareEncoderFailed _ ->
-          Optional.empty();
-    };
   }
 
   private Optional<StreamSessionOutput> outputOfTheReadyAttempt() {
@@ -982,14 +931,14 @@ class PlaybackSession {
                   failedRegistration,
                   FormatAttemptPlanner.planAnEncodeAfterAFailure(
                       StreamSessionRegistration.forNewStreamSession(), encode),
-                  causeOf(failed)));
+                  failed.causeOfTheNext()));
       case NextFormatAttempt.CopyOrEncode copyOrEncode ->
           Optional.of(
               reserveTheRecoveryOf(
                   failedRegistration,
                   FormatAttemptPlanner.planACopyOrEncodeAfterAFailure(
                       StreamSessionRegistration.forNewStreamSession(), copyOrEncode),
-                  causeOf(failed)));
+                  failed.causeOfTheNext()));
       case NextFormatAttempt.CopyWithDolbyVisionStrippedOrEncode stripped ->
           Optional.of(
               reserveTheRecoveryOf(
@@ -1020,18 +969,11 @@ class PlaybackSession {
       Optional<StreamSessionOutput> found) {
     var next = StreamSessionRegistration.forNewStreamSession();
     var basis = state.basis();
-    if (outputOfTheReadyAttempt().or(() -> found).filter(PlaybackSession::isACopy).isEmpty()) {
+    if (outputOfTheReadyAttempt().or(() -> found).filter(StreamSessionOutput::isACopy).isEmpty()) {
       return FormatAttemptPlanner.planAfterCopiedStreamsWithoutSamples(next, basis);
     }
 
     return FormatAttemptPlanner.planAfterCopiedStreamsWithoutSamplesInACopy(next, basis);
-  }
-
-  private static boolean isACopy(StreamSessionOutput output) {
-    return switch (output) {
-      case FailedFormatAttempt.Copy _, FailedFormatAttempt.DolbyVisionCopyOnAnHdrBase _ -> true;
-      case FailedFormatAttempt.DirectPlay _, FailedFormatAttempt.Encode _ -> false;
-    };
   }
 
   private FormatAttemptReservation reserveSoftwareContinuation(
@@ -1077,33 +1019,6 @@ class PlaybackSession {
     return outputOfTheReadyAttempt()
         .filter(FailedFormatAttempt.Encode.class::isInstance)
         .map(FailedFormatAttempt.Encode.class::cast);
-  }
-
-  private static DecisionReason causeOf(FailedFormatAttempt failed) {
-    return switch (failed.output()) {
-      case FailedFormatAttempt.DirectPlay _ -> DecisionReason.DIRECT_PLAY_FAILED;
-      case FailedFormatAttempt.Copy _, FailedFormatAttempt.DolbyVisionCopyOnAnHdrBase _ ->
-          DecisionReason.COPY_FAILED;
-      case FailedFormatAttempt.Encode _, FailedFormatAttempt.EncodeWithoutSoftwareContinuation _ ->
-          DecisionReason.ENCODE_FAILED;
-    };
-  }
-
-  // A format attempt fails before it is ready only through a worker's report about a copy, and the
-  // Dolby Vision conversion failure only from a profile 7 copy on a PQ base (#651), so that report
-  // names a Dolby Vision copy on an HDR base.
-  private static FailedFormatAttempt failedAttempt(
-      Optional<StreamSessionOutput> readyOutput, PlaybackSessionFailure reason) {
-    return new FailedFormatAttempt(
-        reason, readyOutput.orElseGet(() -> outputOfAPendingCopy(reason)));
-  }
-
-  private static StreamSessionOutput outputOfAPendingCopy(PlaybackSessionFailure reason) {
-    if (reason instanceof PlaybackSessionFailure.DolbyVisionConversionFailed) {
-      return new FailedFormatAttempt.DolbyVisionCopyOnAnHdrBase();
-    }
-
-    return new FailedFormatAttempt.Copy();
   }
 
   private FormatAttemptReservation reserveTheEarlierTrack(
