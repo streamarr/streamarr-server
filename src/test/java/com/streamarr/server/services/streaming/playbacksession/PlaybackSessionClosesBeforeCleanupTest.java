@@ -340,10 +340,10 @@ class PlaybackSessionClosesBeforeCleanupTest {
     private final CompletableFuture<Void> released = new CompletableFuture<>();
 
     @Override
-    public void deleteSession(StreamSessionRegistration registration) {
+    public void deleteSegmentsOf(StreamSessionRegistration registration) {
       deletions.add(registration);
       released.orTimeout(BOUND.toSeconds(), TimeUnit.SECONDS).join();
-      super.deleteSession(registration);
+      super.deleteSegmentsOf(registration);
     }
 
     private void awaitTheDeletionOf(StreamSession ended) {

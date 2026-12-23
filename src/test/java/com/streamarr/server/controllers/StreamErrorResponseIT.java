@@ -197,7 +197,7 @@ class StreamErrorResponseIT extends AbstractIntegrationTest {
     }
 
     @Override
-    public void startSession(StreamSessionRegistration registration) {
+    public void acceptSegmentsOf(StreamSessionRegistration registration) {
       // Nothing is stored.
     }
 
@@ -208,7 +208,7 @@ class StreamErrorResponseIT extends AbstractIntegrationTest {
     }
 
     @Override
-    public void deleteSession(StreamSessionRegistration registration) {
+    public void deleteSegmentsOf(StreamSessionRegistration registration) {
       // Nothing is stored.
     }
   }

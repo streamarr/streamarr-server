@@ -229,7 +229,7 @@ class HlsRecoveryContinuitySmokeTest {
                 remuxDecisionBuilder().videoSource(mediaProbe.videoPlaybackFacts()).build())
             .build();
     runtimeRegistry.save(session);
-    segmentStore.startSession(session.getRegistration());
+    segmentStore.acceptSegmentsOf(session.getRegistration());
     lifecycle.startFirstListedVariant(session);
     return session;
   }

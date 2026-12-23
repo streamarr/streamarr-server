@@ -341,7 +341,7 @@ public class ProducerLifecycleService {
       return;
     }
 
-    media.store().startSession(started.getRegistration());
+    media.store().acceptSegmentsOf(started.getRegistration());
     unservedSegments.streamSessionStarts(started.getRegistration());
   }
 

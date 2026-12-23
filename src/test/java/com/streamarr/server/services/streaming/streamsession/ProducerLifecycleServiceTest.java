@@ -1489,7 +1489,7 @@ class ProducerLifecycleServiceTest {
     var session = startedSession();
     var sessionId = session.getSessionId();
     publishDefaultSegments(session, 96, 97);
-    segmentStore.deleteSession(session.getRegistration());
+    segmentStore.deleteSegmentsOf(session.getRegistration());
 
     recoverAt(sessionId, StreamSession.defaultVariant(), "segment101.m4s");
 

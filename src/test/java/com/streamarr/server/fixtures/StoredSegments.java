@@ -42,7 +42,7 @@ public final class StoredSegments {
    */
   public static UUID startedStreamSessionIn(SegmentStore store) {
     var streamSessionId = UUID.randomUUID();
-    store.startSession(reg(streamSessionId));
+    store.acceptSegmentsOf(reg(streamSessionId));
     return streamSessionId;
   }
 

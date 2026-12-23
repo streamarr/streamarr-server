@@ -87,7 +87,7 @@ class LocalSegmentStoreTest {
   @DisplayName("Should name the folder after the registration when the first segment is published")
   void shouldNameTheFolderAfterTheRegistrationWhenTheFirstSegmentIsPublished() {
     var registration = StreamSessionRegistration.forStartOf(UUID.randomUUID());
-    store.startSession(registration);
+    store.acceptSegmentsOf(registration);
 
     store.storeSegment(registration, "segment0.m4s", "segment data".getBytes());
 
@@ -224,7 +224,7 @@ class LocalSegmentStoreTest {
     store.storeSegment(reg(sessionId), "segment0.m4s", segmentData);
 
     try (var opened = store.openSegment(reg(sessionId), "segment0.m4s").orElseThrow()) {
-      store.deleteSession(reg(sessionId));
+      store.deleteSegmentsOf(reg(sessionId));
 
       assertThat(opened.length()).isEqualTo(segmentData.length);
       assertThat(opened.newInputStream()).hasBinaryContent(segmentData);
@@ -240,7 +240,7 @@ class LocalSegmentStoreTest {
 
     var sessionFolder = sessionFolder();
 
-    store.deleteSession(reg(sessionId));
+    store.deleteSegmentsOf(reg(sessionId));
 
     assertThat(sessionFolder).doesNotExist();
   }
@@ -250,7 +250,7 @@ class LocalSegmentStoreTest {
   void shouldNotThrowWhenDeletingNonexistentSession() {
     var sessionId = UUID.randomUUID();
 
-    assertThatNoException().isThrownBy(() -> store.deleteSession(reg(sessionId)));
+    assertThatNoException().isThrownBy(() -> store.deleteSegmentsOf(reg(sessionId)));
   }
 
   @Test

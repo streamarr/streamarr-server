@@ -361,7 +361,7 @@ class SessionReaperDiskPressureTest {
     var session = StreamSessionFixture.buildActiveSession();
     session.setLastAccessedAt(clock.instant().minus(idleFor));
     registry.save(session);
-    segmentStore.startSession(session.getRegistration());
+    segmentStore.acceptSegmentsOf(session.getRegistration());
     var sessionId = session.getSessionId();
     var folder =
         StreamSessionFolders.createdBy(

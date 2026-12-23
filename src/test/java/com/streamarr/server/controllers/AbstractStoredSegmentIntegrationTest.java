@@ -93,13 +93,13 @@ abstract class AbstractStoredSegmentIntegrationTest extends AbstractIntegrationT
       segmentBytes[index] = (byte) (index % 251);
     }
 
-    STORE.startSession(session.getRegistration());
+    STORE.acceptSegmentsOf(session.getRegistration());
     STORE.storeSegment(session.getRegistration(), "segment0.m4s", segmentBytes);
   }
 
   @AfterEach
   void deleteStoredSession() {
-    STORE.deleteSession(session.getRegistration());
+    STORE.deleteSegmentsOf(session.getRegistration());
     authTestSupport.deleteIdentity(identity);
   }
 
@@ -140,7 +140,7 @@ abstract class AbstractStoredSegmentIntegrationTest extends AbstractIntegrationT
         StreamSessionRegistration registration, String segmentName) {
       var opened = files.openSegment(registration, segmentName);
       if (registration.equals(deletedAfterOpening.getAndSet(null))) {
-        files.deleteSession(registration);
+        files.deleteSegmentsOf(registration);
       }
 
       return opened;
@@ -152,8 +152,8 @@ abstract class AbstractStoredSegmentIntegrationTest extends AbstractIntegrationT
     }
 
     @Override
-    public void startSession(StreamSessionRegistration registration) {
-      files.startSession(registration);
+    public void acceptSegmentsOf(StreamSessionRegistration registration) {
+      files.acceptSegmentsOf(registration);
     }
 
     @Override
@@ -163,8 +163,8 @@ abstract class AbstractStoredSegmentIntegrationTest extends AbstractIntegrationT
     }
 
     @Override
-    public void deleteSession(StreamSessionRegistration registration) {
-      files.deleteSession(registration);
+    public void deleteSegmentsOf(StreamSessionRegistration registration) {
+      files.deleteSegmentsOf(registration);
     }
   }
 }

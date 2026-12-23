@@ -10240,7 +10240,7 @@ class HlsStreamingServiceTest {
   private static final class DeletionFailingSegmentStore extends FakeSegmentStore {
 
     @Override
-    public void deleteSession(StreamSessionRegistration registration) {
+    public void deleteSegmentsOf(StreamSessionRegistration registration) {
       throw new UncheckedIOException(
           "Simulated segment deletion failure", new IOException("The segment folder is read-only"));
     }

@@ -195,7 +195,7 @@ public class FakeSegmentStore implements SegmentStore {
   }
 
   @Override
-  public void startSession(StreamSessionRegistration registration) {
+  public void acceptSegmentsOf(StreamSessionRegistration registration) {
     sessions.compute(
         registration,
         (_, stored) -> stored == null || stored == ENDED ? new ConcurrentHashMap<>() : stored);
@@ -250,7 +250,7 @@ public class FakeSegmentStore implements SegmentStore {
   }
 
   @Override
-  public void deleteSession(StreamSessionRegistration registration) {
+  public void deleteSegmentsOf(StreamSessionRegistration registration) {
     sessions.put(registration, ENDED);
     runOnce(duringNextDeletion);
   }

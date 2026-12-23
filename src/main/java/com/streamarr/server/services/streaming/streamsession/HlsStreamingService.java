@@ -416,7 +416,7 @@ public class HlsStreamingService implements StreamingService {
     }
 
     for (var registration : ended) {
-      runCollectingFailure(failures, () -> segmentStore.deleteSession(registration));
+      runCollectingFailure(failures, () -> segmentStore.deleteSegmentsOf(registration));
       runCollectingFailure(failures, () -> countUnservedSegments.accept(registration));
       runCollectingFailure(failures, () -> deliveryCoordinator.forgetSession(registration));
     }

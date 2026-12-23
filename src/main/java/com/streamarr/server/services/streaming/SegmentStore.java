@@ -17,10 +17,10 @@ public interface SegmentStore {
   boolean segmentExists(StreamSessionRegistration registration, String segmentName);
 
   /**
-   * Lets a start store segments until {@link #deleteSession}. Only the step that registers the
+   * Lets a start store segments until {@link #deleteSegmentsOf}. Only the step that registers the
    * start calls this, once, so nothing can store a segment after the deletion.
    */
-  void startSession(StreamSessionRegistration registration);
+  void acceptSegmentsOf(StreamSessionRegistration registration);
 
   /**
    * Starts storing a segment. Nothing is readable under the segment's name until the prepared
@@ -40,7 +40,7 @@ public interface SegmentStore {
    * Deletes the segments of a start that ended. A segment that was prepared before is refused from
    * then on, and no new read finds it. A segment that is already open stays readable.
    */
-  void deleteSession(StreamSessionRegistration registration);
+  void deleteSegmentsOf(StreamSessionRegistration registration);
 
   interface PreparedSegment extends AutoCloseable {
 

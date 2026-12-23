@@ -251,7 +251,7 @@ class ActiveStreamSubscriptionIT extends AbstractIntegrationTest {
     var viewerBearer = authTestSupport.profileBearer(viewer);
     openPlaybacks.forEach(
         id -> http.executeForPlaybackSession(viewerBearer, id, destroyMutation(id)));
-    streamsWithSegments.forEach(segmentStore::deleteSession);
+    streamsWithSegments.forEach(segmentStore::deleteSegmentsOf);
     sockets.forEach(GraphQlTransportWsTestClient::close);
     http.close();
     activeSubscriptions.awaitNoneActive();
@@ -377,7 +377,7 @@ class ActiveStreamSubscriptionIT extends AbstractIntegrationTest {
   private void storeMediaSegments(UUID streamSessionId, int... mediaSegmentIndexes) {
     var registration = registrationOf(streamSessionId);
     streamsWithSegments.add(registration);
-    segmentStore.startSession(registration);
+    segmentStore.acceptSegmentsOf(registration);
     for (var index : mediaSegmentIndexes) {
       segmentStore.storeSegment(registration, SegmentNames.mediaSegmentName(index), new byte[] {1});
     }

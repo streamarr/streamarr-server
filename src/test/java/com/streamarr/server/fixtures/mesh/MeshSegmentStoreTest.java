@@ -36,7 +36,7 @@ class MeshSegmentStoreTest {
     var sessionId = UUID.randomUUID();
     store.storeSegment(reg(sessionId), "init.mp4", "init ".getBytes(StandardCharsets.UTF_8));
     store.storeSegment(reg(sessionId), "segment0.m4s", "old".getBytes(StandardCharsets.UTF_8));
-    store.deleteSession(reg(sessionId));
+    store.deleteSegmentsOf(reg(sessionId));
     var restarted = StreamSessionRegistration.forStartOf(sessionId);
     store.storeSegment(restarted, "init.mp4", "init ".getBytes(StandardCharsets.UTF_8));
     store.storeSegment(restarted, "segment0.m4s", "next".getBytes(StandardCharsets.UTF_8));

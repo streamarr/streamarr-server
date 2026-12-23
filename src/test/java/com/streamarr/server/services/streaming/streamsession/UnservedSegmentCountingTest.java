@@ -561,7 +561,7 @@ class UnservedSegmentCountingTest {
   private static final class DeletionFailingSegmentStore extends FakeSegmentStore {
 
     @Override
-    public void deleteSession(StreamSessionRegistration registration) {
+    public void deleteSegmentsOf(StreamSessionRegistration registration) {
       throw new UncheckedIOException(new IOException("The segment folder is read-only"));
     }
   }

@@ -54,7 +54,7 @@ class LocalSegmentStoreSoftLinkTest {
     var outsideFile = Files.write(outside.resolve("movie.mkv"), "media".getBytes());
     Files.createSymbolicLink(sessionDirectory.resolve("link"), outside);
 
-    store.deleteSession(reg(sessionId));
+    store.deleteSegmentsOf(reg(sessionId));
 
     assertThat(outsideFile).exists();
     assertThat(sessionDirectory).doesNotExist();
