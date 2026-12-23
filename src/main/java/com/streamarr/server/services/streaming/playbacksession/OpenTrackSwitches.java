@@ -47,10 +47,12 @@ record OpenTrackSwitches(@NonNull List<OpenTrackSwitch> switches) {
     return first(trackSwitch -> trackSwitch.startsOn(registration));
   }
 
-  /** The switch whose stream session {@code registration} starts or already plays. */
-  Optional<OpenTrackSwitch> ofTheFormatAttemptOn(StreamSessionRegistration registration) {
+  /** The switch that waits on what plays, although {@code played} lacks the track it chose. */
+  Optional<OpenTrackSwitch> waitingForATrackThatIsNotIn(PlayedMedia played, ViewerChoices choices) {
     return first(trackSwitch ->
-        trackSwitch.formatAttemptRegistration().filter(registration::equals).isPresent());
+        trackSwitch.waitsOnWhatPlays()
+            && choices.chooses(trackSwitch.track())
+            && !played.includes(trackSwitch.track()));
   }
 
   /** The track of the switch whose return plays now (ADR 0106). */
