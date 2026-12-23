@@ -60,9 +60,8 @@ public class ProducerLifecycleService {
   private final ConcurrentHashMap<StreamSessionRegistration, SessionVariants> sessions =
       new ConcurrentHashMap<>();
 
-  // The start that holds a stream session identifier until its delivery cleanup has run, and no
-  // later start gets it before. A late hardware failure of an earlier start needs this, because
-  // playback still finds a stream session by its identifier (ADR 0129).
+  // The start that holds a stream session identifier until its delivery cleanup has run. No later
+  // start gets the identifier before that (ADR 0129).
   private final ConcurrentHashMap<UUID, StreamSessionRegistration> registrationByHeldIdentifier =
       new ConcurrentHashMap<>();
 
@@ -329,8 +328,6 @@ public class ProducerLifecycleService {
     return withSessionLock(session.getSessionId(), () -> registerAsHolder(session));
   }
 
-  // The identifier has its holder before the registry shows the stream session, so a report of an
-  // earlier start never finds the new one without its holder.
   private boolean registerAsHolder(StreamSession session) {
     var id = session.getSessionId();
     if (registrationByHeldIdentifier.putIfAbsent(id, session.getRegistration()) != null) {
@@ -693,21 +690,13 @@ public class ProducerLifecycleService {
 
   /**
    * Whether the variant is the one that the player requests: the variant of the stream session's
-   * newest media-segment request, or any variant before the player requests a media segment. No
-   * variant of an earlier start is, while a later start holds the stream session identifier.
+   * newest media-segment request, or any variant before the player requests a media segment.
    */
   public boolean isRequestedVariant(
       @NonNull StreamSessionRegistration registration, @NonNull String variantLabel) {
-    var requested =
-        selection(registration)
-            .map(state -> state.requestedLabel().equals(variantLabel))
-            .orElse(true);
-    return requested && !anotherStartHoldsTheIdentifierOf(registration);
-  }
-
-  private boolean anotherStartHoldsTheIdentifierOf(StreamSessionRegistration registration) {
-    var holder = registrationByHeldIdentifier.get(registration.streamSessionId());
-    return holder != null && !holder.equals(registration);
+    return selection(registration)
+        .map(state -> state.requestedLabel().equals(variantLabel))
+        .orElse(true);
   }
 
   /**
