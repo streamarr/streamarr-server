@@ -247,7 +247,7 @@ class HeldSegmentRequestIdleTimeTest {
 
   private void restartTheStreamSession() {
     var restarted = encodeSessionBuilder().sessionId(sessionId()).build();
-    registry.removeById(sessionId());
+    registry.remove(session.getRegistration());
     worker.destroySession(session.getRegistration());
     coordinator.forgetSession(session.getRegistration());
     register(restarted);

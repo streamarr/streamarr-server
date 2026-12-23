@@ -22,6 +22,7 @@ import com.streamarr.server.domain.streaming.KeyframePositions;
 import com.streamarr.server.domain.streaming.ProbeOutcome;
 import com.streamarr.server.domain.streaming.ProbePriority;
 import com.streamarr.server.domain.streaming.StreamSession;
+import com.streamarr.server.domain.streaming.StreamSessionRegistration;
 import com.streamarr.server.domain.task.BitrateScanPriority;
 import com.streamarr.server.domain.task.KeyframeScanScheduledTasks;
 import com.streamarr.server.domain.task.ProbeTaskRequest;
@@ -126,7 +127,7 @@ class PlaybackOfUnmeasuredFileIT extends AbstractProbeSchedulerIntegrationTest {
   private final Semaphore capacityReads = new Semaphore(0);
   private final AtomicReference<ProbeCapacity> scanCapacity =
       new AtomicReference<>(ProbeSchedulerStarter.FAKE_WORKERS.probeCapacity());
-  private final List<UUID> streamSessions = new ArrayList<>();
+  private final List<StreamSessionRegistration> streamSessions = new ArrayList<>();
   private Consumer<BitrateScanChunkRequest> duringChunk = _ -> {};
   private KeyframePacketScanScheduler scanScheduler;
 
@@ -359,7 +360,7 @@ class PlaybackOfUnmeasuredFileIT extends AbstractProbeSchedulerIntegrationTest {
         accepted(
             streamingService.createSession(
                 createStreamSessionCommandBuilder(file.mediaFileId(), UUID.randomUUID()).build()));
-    streamSessions.add(session.getSessionId());
+    streamSessions.add(session.getRegistration());
     assertThat(session.getTranscodeDecision().transcodeMode().copiesVideo())
         .as("The stream session copies the video")
         .isTrue();

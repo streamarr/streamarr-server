@@ -84,7 +84,7 @@ class DirectPlaySourceIT extends AbstractIntegrationTest {
 
   @AfterEach
   void tearDown() {
-    runtimeRegistry.removeById(streamSession.getSessionId());
+    runtimeRegistry.remove(streamSession.getRegistration());
     authTestSupport.deleteIdentity(identity);
     client.close();
   }

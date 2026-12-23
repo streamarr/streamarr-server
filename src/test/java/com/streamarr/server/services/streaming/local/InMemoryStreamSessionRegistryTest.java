@@ -1,5 +1,6 @@
 package com.streamarr.server.services.streaming.local;
 
+import static com.streamarr.server.fixtures.Registrations.reg;
 import static org.assertj.core.api.Assertions.assertThat;
 
 import com.streamarr.server.domain.streaming.PlaybackState;
@@ -37,12 +38,12 @@ class InMemoryStreamSessionRegistryTest {
   }
 
   @Test
-  @DisplayName("Should remove and return session when removed by id")
-  void shouldRemoveAndReturnSessionWhenRemovedById() {
+  @DisplayName("Should remove and return the session when its registration is removed")
+  void shouldRemoveAndReturnTheSessionWhenItsRegistrationIsRemoved() {
     var session = StreamSessionFixture.buildActiveSession();
     registry.save(session);
 
-    var removed = registry.removeById(session.getSessionId());
+    var removed = registry.remove(session.getRegistration());
 
     assertThat(removed).isPresent().contains(session);
     assertThat(registry.findById(session.getSessionId())).isEmpty();
@@ -55,7 +56,7 @@ class InMemoryStreamSessionRegistryTest {
     session.setLastAccessedAt(CUTOFF.minusSeconds(1));
     registry.save(session);
 
-    var removed = registry.removeIfLastAccessedBefore(session.getSessionId(), CUTOFF);
+    var removed = registry.removeIfLastAccessedBefore(session.getRegistration(), CUTOFF);
 
     assertThat(removed).containsSame(session);
     assertThat(registry.findById(session.getSessionId())).isEmpty();
@@ -69,7 +70,7 @@ class InMemoryStreamSessionRegistryTest {
     registry.save(session);
     registry.touch(session.getRegistration(), CUTOFF);
 
-    var removed = registry.removeIfLastAccessedBefore(session.getSessionId(), CUTOFF);
+    var removed = registry.removeIfLastAccessedBefore(session.getRegistration(), CUTOFF);
 
     assertThat(removed).isEmpty();
     assertThat(registry.findById(session.getSessionId())).contains(session);
@@ -115,9 +116,9 @@ class InMemoryStreamSessionRegistryTest {
     session.setLastAccessedAt(Instant.now().minus(Duration.ofHours(1)));
     registry.save(session);
     var cutoff = Instant.now();
-    registry.updatePlaybackState(session.getSessionId(), 300, PlaybackState.PLAYING);
+    registry.updatePlaybackState(session.getRegistration(), 300, PlaybackState.PLAYING);
 
-    var removed = registry.removeIfLastAccessedBefore(session.getSessionId(), cutoff);
+    var removed = registry.removeIfLastAccessedBefore(session.getRegistration(), cutoff);
 
     assertThat(removed).isEmpty();
     assertThat(registry.findById(session.getSessionId())).contains(session);
@@ -129,9 +130,9 @@ class InMemoryStreamSessionRegistryTest {
   void shouldNotRegisterSessionAgainWhenTimelineReportArrivesAfterRemoval() {
     var session = StreamSessionFixture.buildActiveSession();
     registry.save(session);
-    registry.removeById(session.getSessionId());
+    registry.remove(session.getRegistration());
 
-    registry.updatePlaybackState(session.getSessionId(), 300, PlaybackState.PLAYING);
+    registry.updatePlaybackState(session.getRegistration(), 300, PlaybackState.PLAYING);
 
     assertThat(registry.findById(session.getSessionId())).isEmpty();
   }
@@ -139,7 +140,7 @@ class InMemoryStreamSessionRegistryTest {
   @Test
   @DisplayName("Should report nothing removed when the session is not registered")
   void shouldReportNothingRemovedWhenSessionIsNotRegistered() {
-    assertThat(registry.removeIfLastAccessedBefore(UUID.randomUUID(), CUTOFF)).isEmpty();
+    assertThat(registry.removeIfLastAccessedBefore(reg(UUID.randomUUID()), CUTOFF)).isEmpty();
   }
 
   @Test
@@ -156,7 +157,7 @@ class InMemoryStreamSessionRegistryTest {
     registry.save(session2);
     assertThat(registry.count()).isEqualTo(2);
 
-    registry.removeById(session1.getSessionId());
+    registry.remove(session1.getRegistration());
     assertThat(registry.count()).isEqualTo(1);
   }
 
@@ -200,7 +201,7 @@ class InMemoryStreamSessionRegistryTest {
       ended = StreamSessionFixture.buildActiveSession();
       restarted = anotherStartOf(ended);
       registry.register(ended);
-      registry.removeById(ended.getSessionId());
+      registry.remove(ended.getRegistration());
       registry.register(restarted);
     }
 
@@ -231,6 +232,38 @@ class InMemoryStreamSessionRegistryTest {
       registry.touch(restarted.getRegistration(), CUTOFF.plusSeconds(1));
 
       assertThat(restarted.getLastAccessedAt()).isEqualTo(CUTOFF.plusSeconds(2));
+    }
+
+    @Test
+    @DisplayName("Should record a timeline report only when it names the current registration")
+    void shouldRecordATimelineReportOnlyWhenItNamesTheCurrentRegistration() {
+      registry.updatePlaybackState(ended.getRegistration(), 300, PlaybackState.PLAYING);
+      assertThat(restarted.getLatestTimelineReport()).isEmpty();
+      assertThat(restarted.getLastAccessedAt()).isEqualTo(CUTOFF.minusSeconds(1));
+
+      registry.updatePlaybackState(restarted.getRegistration(), 400, PlaybackState.PLAYING);
+      assertThat(restarted.getPlaybackSnapshot().positionSeconds()).isEqualTo(400);
+    }
+
+    @Test
+    @DisplayName("Should remove a stream session only when the removal names its registration")
+    void shouldRemoveAStreamSessionOnlyWhenTheRemovalNamesItsRegistration() {
+      assertThat(registry.remove(ended.getRegistration())).isEmpty();
+      assertThat(registry.findById(restarted.getSessionId())).containsSame(restarted);
+
+      assertThat(registry.remove(restarted.getRegistration())).containsSame(restarted);
+      assertThat(registry.findById(restarted.getSessionId())).isEmpty();
+    }
+
+    @Test
+    @DisplayName("Should end an idle stream session only when the removal names its registration")
+    void shouldEndAnIdleStreamSessionOnlyWhenTheRemovalNamesItsRegistration() {
+      assertThat(registry.removeIfLastAccessedBefore(ended.getRegistration(), CUTOFF)).isEmpty();
+      assertThat(registry.findById(restarted.getSessionId())).containsSame(restarted);
+
+      assertThat(registry.removeIfLastAccessedBefore(restarted.getRegistration(), CUTOFF))
+          .containsSame(restarted);
+      assertThat(registry.findById(restarted.getSessionId())).isEmpty();
     }
   }
 }

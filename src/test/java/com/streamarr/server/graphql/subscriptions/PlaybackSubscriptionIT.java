@@ -360,7 +360,10 @@ class PlaybackSubscriptionIT extends AbstractIntegrationTest {
           .isNotEqualTo(original.toString());
       assertThat(nextState(socket)).isEqualTo(adopted);
     } finally {
-      streams.destroySession(original);
+      streams
+          .findSession(original)
+          .map(StreamSession::getRegistration)
+          .ifPresent(streams::destroySession);
     }
   }
 

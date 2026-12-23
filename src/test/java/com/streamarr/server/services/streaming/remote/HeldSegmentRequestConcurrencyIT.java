@@ -511,7 +511,7 @@ class HeldSegmentRequestConcurrencyIT {
 
   // Removes the session and forgets it, as destroying the session does.
   private void destroy(UUID sessionId) {
-    registry.removeById(sessionId);
+    registry.remove(reg(sessionId));
     rig.coordinator().forgetSession(reg(sessionId));
   }
 

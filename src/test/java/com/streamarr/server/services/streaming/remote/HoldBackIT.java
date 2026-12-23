@@ -190,11 +190,13 @@ class HoldBackIT {
           throws Exception {
     var worker = registerWorker();
     var playing = startPlaying(worker);
-    registry.updatePlaybackState(playing.sessionId(), 0, PlaybackState.PLAYING);
+    registry.updatePlaybackState(
+        registry.registrationOf(playing.sessionId()), 0, PlaybackState.PLAYING);
     upload(playing, 1, 11);
     var held = worker.responsesThrough(EstablishWorkerSessionResponse::hasHoldBack);
     // 36 s in, segment 6 plays, and the job attempt's own media from segment 7 lasts 30 s.
-    registry.updatePlaybackState(playing.sessionId(), 36, PlaybackState.PLAYING);
+    registry.updatePlaybackState(
+        registry.registrationOf(playing.sessionId()), 36, PlaybackState.PLAYING);
     assertThat(request(playing.sessionId(), segmentName(1)).await(REQUEST_LIMIT))
         .isInstanceOf(SegmentDelivery.Ready.class);
     var released = worker.responsesThrough(EstablishWorkerSessionResponse::hasHoldBack);
@@ -260,7 +262,8 @@ class HoldBackIT {
       throws Exception {
     var worker = registerWorker();
     var playing = startPlaying(worker);
-    registry.updatePlaybackState(playing.sessionId(), 0, PlaybackState.PAUSED);
+    registry.updatePlaybackState(
+        registry.registrationOf(playing.sessionId()), 0, PlaybackState.PAUSED);
     upload(playing, 1, 11);
     worker.responsesThrough(EstablishWorkerSessionResponse::hasHoldBack);
 
@@ -276,7 +279,8 @@ class HoldBackIT {
       throws Exception {
     var worker = registerWorker();
     var playing = startPlaying(worker);
-    registry.updatePlaybackState(playing.sessionId(), 0, PlaybackState.PAUSED);
+    registry.updatePlaybackState(
+        registry.registrationOf(playing.sessionId()), 0, PlaybackState.PAUSED);
     upload(playing, 1, 11);
     worker.responsesThrough(EstablishWorkerSessionResponse::hasHoldBack);
     var seeking = startPlaying(worker);
@@ -297,7 +301,8 @@ class HoldBackIT {
       throws Exception {
     var worker = registerWorker();
     var playing = startPlaying(worker);
-    registry.updatePlaybackState(playing.sessionId(), 0, PlaybackState.PAUSED);
+    registry.updatePlaybackState(
+        registry.registrationOf(playing.sessionId()), 0, PlaybackState.PAUSED);
     upload(playing, 1, 11);
     worker.responsesThrough(EstablishWorkerSessionResponse::hasHoldBack);
 
@@ -323,19 +328,22 @@ class HoldBackIT {
       throws Exception {
     var worker = registerWorker();
     var playing = startPlaying(worker);
-    registry.updatePlaybackState(playing.sessionId(), 0, PlaybackState.PAUSED);
+    registry.updatePlaybackState(
+        registry.registrationOf(playing.sessionId()), 0, PlaybackState.PAUSED);
     upload(playing, 1, 11);
     worker.responsesThrough(EstablishWorkerSessionResponse::hasHoldBack);
 
     // The hold released after 36 s; 48 s in, nothing stored for longer than the 10 s stall
     // threshold, yet the job attempt stored nothing because it was held.
     clock.advance(Duration.ofSeconds(48));
-    registry.updatePlaybackState(playing.sessionId(), 0, PlaybackState.PLAYING);
+    registry.updatePlaybackState(
+        registry.registrationOf(playing.sessionId()), 0, PlaybackState.PLAYING);
     var waiting = request(playing.sessionId(), segmentName(12));
     await().atMost(REQUEST_LIMIT).until(waiting::isAwaitingALatchWithDeadline);
     upload(playing, 12, 12);
     assertThat(waiting.await(REQUEST_LIMIT)).isInstanceOf(SegmentDelivery.Ready.class);
-    lifecycle.suspendIfLastAccessedBefore(playing.sessionId(), Instant.MAX);
+    lifecycle.suspendIfLastAccessedBefore(
+        registry.registrationOf(playing.sessionId()), Instant.MAX);
     var sent = worker.responsesThrough(EstablishWorkerSessionResponse::hasStopVariant);
 
     assertThat(sent).noneMatch(EstablishWorkerSessionResponse::hasStartVariant);
@@ -359,11 +367,13 @@ class HoldBackIT {
             .bitrate(3_000_000L)
             .build());
     var copying = startPlayingTheFirstVariant(worker);
-    registry.updatePlaybackState(copying.sessionId(), 0, PlaybackState.PAUSED);
+    registry.updatePlaybackState(
+        registry.registrationOf(copying.sessionId()), 0, PlaybackState.PAUSED);
 
     // Segments 1 to 11 hold 66 s; segment 12 lasts 6 s, and segment 13 runs from 78 s to 240 s.
     upload(copying, 1, 11);
-    lifecycle.suspendIfLastAccessedBefore(copying.sessionId(), Instant.MAX);
+    lifecycle.suspendIfLastAccessedBefore(
+        registry.registrationOf(copying.sessionId()), Instant.MAX);
     var sent = worker.responsesThrough(EstablishWorkerSessionResponse::hasStopVariant);
 
     assertThat(sent)
@@ -384,7 +394,8 @@ class HoldBackIT {
         .as("a hold leaves the stream session idle")
         .isEqualTo(lastAccess);
 
-    lifecycle.suspendIfLastAccessedBefore(playing.sessionId(), Instant.MAX);
+    lifecycle.suspendIfLastAccessedBefore(
+        registry.registrationOf(playing.sessionId()), Instant.MAX);
     var released = worker.responsesThrough(EstablishWorkerSessionResponse::hasHoldBack);
 
     assertThat(released.getLast().getHoldBack().getActionCase())
@@ -415,7 +426,8 @@ class HoldBackIT {
     upload(later, 20, 20);
     assertThat(laterRequest.await(REQUEST_LIMIT)).isInstanceOf(SegmentDelivery.Ready.class);
     upload(later, 21, 31);
-    lifecycle.suspendIfLastAccessedBefore(playing.sessionId(), Instant.MAX);
+    lifecycle.suspendIfLastAccessedBefore(
+        registry.registrationOf(playing.sessionId()), Instant.MAX);
     var sent = worker.responsesThrough(response -> stops(response, later));
 
     assertThat(sent).noneMatch(EstablishWorkerSessionResponse::hasHoldBack);

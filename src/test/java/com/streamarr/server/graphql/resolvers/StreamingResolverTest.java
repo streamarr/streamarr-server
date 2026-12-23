@@ -5981,25 +5981,24 @@ class StreamingResolverTest {
     }
 
     @Override
-    public void destroySession(UUID sessionId) {
-      sessions.remove(sessionId);
+    public void destroySession(StreamSessionRegistration registration) {
+      sessions.remove(registration.streamSessionId());
     }
 
     @Override
     public boolean endSessionIfLastAccessedBefore(
-        UUID sessionId, Instant cutoff, Consumer<StreamSession> closeOwningPlaybackSession) {
+        StreamSessionRegistration registration,
+        Instant cutoff,
+        Consumer<StreamSession> closeOwningPlaybackSession) {
       throw new UnsupportedOperationException();
     }
 
     @Override
     public boolean evictSessionIfLastAccessedBefore(
-        UUID sessionId, Instant cutoff, Consumer<StreamSession> closeOwningPlaybackSession) {
+        StreamSessionRegistration registration,
+        Instant cutoff,
+        Consumer<StreamSession> closeOwningPlaybackSession) {
       throw new UnsupportedOperationException();
-    }
-
-    @Override
-    public void destroySession(UUID sessionId, UUID profileId) {
-      destroySession(sessionId);
     }
 
     @Override

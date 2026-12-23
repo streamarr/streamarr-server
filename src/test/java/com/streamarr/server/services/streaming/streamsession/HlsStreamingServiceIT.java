@@ -162,7 +162,7 @@ class HlsStreamingServiceIT extends AbstractIntegrationTest {
     storeProbe(defaultProbeBuilder().build());
     var session = createSession(savedMediaFile.getId(), UUID.randomUUID(), defaultOptions());
 
-    streamingService.destroySession(session.getSessionId());
+    streamingService.destroySession(session.getRegistration());
 
     assertThat(streamingService.accessSession(playbackRequest(session)).granted()).isEmpty();
   }
@@ -180,7 +180,7 @@ class HlsStreamingServiceIT extends AbstractIntegrationTest {
     eventPublisher.publishEvent(
         new MediaSegmentStoredEvent(session.getRegistration(), storedSegmentName));
 
-    streamingService.destroySession(session.getSessionId());
+    streamingService.destroySession(session.getRegistration());
 
     assertThat(unservedSegmentsOfEndedSessions() - countedBefore).isEqualTo(1);
   }
@@ -541,7 +541,7 @@ class HlsStreamingServiceIT extends AbstractIntegrationTest {
   void cleanUpPlayback() {
     streamingService.getAllSessions().stream()
         .filter(session -> session.getMediaFileId().equals(savedMediaFile.getId()))
-        .forEach(session -> streamingService.destroySession(session.getSessionId()));
+        .forEach(session -> streamingService.destroySession(session.getRegistration()));
     jdbc.update(
         "DELETE FROM scheduled_tasks WHERE task_instance = ?", savedMediaFile.getId().toString());
   }

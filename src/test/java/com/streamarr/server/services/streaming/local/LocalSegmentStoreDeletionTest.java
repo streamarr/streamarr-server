@@ -480,7 +480,7 @@ class LocalSegmentStoreDeletionTest {
       reads.awaitReached();
       newEntries.hold(path -> segmentFolder.equals(path.getParent()));
       try (var late = BoundedTask.start(this::storeDifferentInitializationSegment)) {
-        letTheUploadMoveItsFileAfter(() -> server.streaming().destroySession(sessionId));
+        letTheUploadMoveItsFileAfter(() -> server.streaming().destroySession(reg(sessionId)));
 
         assertThat(server.deliverInitializationSegment())
             .isInstanceOf(SegmentDelivery.SessionEnded.class);

@@ -152,7 +152,7 @@ class PlaybackSessionRestartDuringCloseTest {
             "expired stream session",
             (test, current) ->
                 test.streams.endSessionIfLastAccessedBefore(
-                    current.getSessionId(),
+                    current.getRegistration(),
                     Instant.MAX,
                     ended ->
                         assertThatCode(() -> test.service.closeOwningStream(ended))

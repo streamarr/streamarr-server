@@ -43,7 +43,7 @@ public class StreamingShutdownHook {
     log.info("Shutting down {} active streaming session(s)", sessions.size());
     for (var session : List.copyOf(sessions)) {
       try {
-        streamingService.destroySession(session.getSessionId());
+        streamingService.destroySession(session.getRegistration());
       } catch (Exception ex) {
         log.warn("Failed to destroy session {} during shutdown", session.getSessionId(), ex);
       }

@@ -385,7 +385,7 @@ class SubtitleLayerFilesTest {
     sweeper.sweep();
     sweeper.sweep();
     var keptWhileTheSessionLives = Files.isDirectory(startedFolder);
-    streaming.destroySession(session.getSessionId());
+    streaming.destroySession(session.getRegistration());
     sweeper.sweep();
     var keptAtTheFirstSweepAfterTheEnd = Files.isDirectory(startedFolder);
     sweeper.sweep();

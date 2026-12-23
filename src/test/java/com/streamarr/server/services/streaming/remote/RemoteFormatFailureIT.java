@@ -137,7 +137,7 @@ class RemoteFormatFailureIT {
 
       rig.streaming
           .lifecycle()
-          .suspendIfLastAccessedBefore(rig.session.getSessionId(), Instant.MAX);
+          .suspendIfLastAccessedBefore(rig.session.getRegistration(), Instant.MAX);
 
       assertThat(rig.executor.terminalFailure(rig.session.getRegistration()))
           .contains(TranscodeFailure.OUTPUT_MISMATCH);
@@ -167,7 +167,7 @@ class RemoteFormatFailureIT {
               .segmentStore(rig.segments)
               .build();
 
-      service.destroySession(rig.session.getSessionId());
+      service.destroySession(rig.session.getRegistration());
 
       assertThat(rig.registry.findById(rig.session.getSessionId())).isEmpty();
       assertThat(rig.executor.terminalFailure(rig.session.getRegistration())).isEmpty();

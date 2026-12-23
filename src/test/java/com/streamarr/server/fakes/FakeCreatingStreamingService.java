@@ -6,6 +6,7 @@ import static com.streamarr.server.fixtures.StreamSessionFixture.remuxDecision;
 
 import com.streamarr.server.domain.streaming.StreamDelivery;
 import com.streamarr.server.domain.streaming.StreamSession;
+import com.streamarr.server.domain.streaming.StreamSessionRegistration;
 import com.streamarr.server.domain.streaming.VideoFormatConstraint;
 import com.streamarr.server.services.concurrency.MutexFactory;
 import com.streamarr.server.services.mutation.Outcome;
@@ -142,7 +143,7 @@ public final class FakeCreatingStreamingService implements StreamingService {
     try {
       whileItStarts.run();
     } catch (RuntimeException startupFailure) {
-      registry.removeById(session.getSessionId());
+      registry.remove(session.getRegistration());
       throw startupFailure;
     }
 
@@ -169,10 +170,10 @@ public final class FakeCreatingStreamingService implements StreamingService {
   }
 
   @Override
-  public void destroySession(UUID sessionId) {
+  public void destroySession(StreamSessionRegistration registration) {
     runBeforeNextDestroy();
-    if (streams.removeSession(sessionId)) {
-      failCleanupIfAsked(sessionId);
+    if (streams.removeSession(registration)) {
+      failCleanupIfAsked(registration.streamSessionId());
     }
   }
 
@@ -190,33 +191,28 @@ public final class FakeCreatingStreamingService implements StreamingService {
 
   @Override
   public boolean endSessionIfLastAccessedBefore(
-      @NonNull UUID sessionId,
+      @NonNull StreamSessionRegistration registration,
       @NonNull Instant cutoff,
       @NonNull Consumer<StreamSession> closeOwningPlaybackSession) {
     return streams.endSessionIfLastAccessedBefore(
-        sessionId,
+        registration,
         cutoff,
         removed -> {
           try {
             closeOwningPlaybackSession.accept(removed);
           } finally {
             runBeforeNextDestroy();
-            failCleanupIfAsked(sessionId);
+            failCleanupIfAsked(registration.streamSessionId());
           }
         });
   }
 
   @Override
   public boolean evictSessionIfLastAccessedBefore(
-      @NonNull UUID sessionId,
+      @NonNull StreamSessionRegistration registration,
       @NonNull Instant cutoff,
       @NonNull Consumer<StreamSession> closeOwningPlaybackSession) {
-    return endSessionIfLastAccessedBefore(sessionId, cutoff, closeOwningPlaybackSession);
-  }
-
-  @Override
-  public void destroySession(UUID sessionId, UUID profileId) {
-    destroySession(sessionId);
+    return endSessionIfLastAccessedBefore(registration, cutoff, closeOwningPlaybackSession);
   }
 
   @Override

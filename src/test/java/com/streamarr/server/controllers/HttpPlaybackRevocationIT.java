@@ -102,7 +102,7 @@ class HttpPlaybackRevocationIT extends AbstractIntegrationTest {
   @AfterEach
   void tearDown() {
     if (streamSession != null) {
-      runtimeRegistry.removeById(streamSession.getSessionId());
+      runtimeRegistry.remove(streamSession.getRegistration());
     }
 
     if (host != null) {

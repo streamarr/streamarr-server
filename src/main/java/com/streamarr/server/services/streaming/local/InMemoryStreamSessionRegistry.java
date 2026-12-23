@@ -12,6 +12,7 @@ import java.util.Optional;
 import java.util.UUID;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.atomic.AtomicReference;
+import java.util.function.Consumer;
 import java.util.function.Predicate;
 import lombok.NonNull;
 
@@ -52,15 +53,7 @@ public class InMemoryStreamSessionRegistry implements RuntimeStreamSessionRegist
 
   @Override
   public void touch(@NonNull StreamSessionRegistration registration, @NonNull Instant accessedAt) {
-    sessions.computeIfPresent(
-        registration.streamSessionId(),
-        (_, session) -> {
-          if (session.getRegistration().equals(registration)) {
-            moveLastAccessForward(session, accessedAt);
-          }
-
-          return session;
-        });
+    change(registration, session -> moveLastAccessForward(session, accessedAt));
   }
 
   private static void moveLastAccessForward(StreamSession session, Instant accessedAt) {
@@ -70,11 +63,21 @@ public class InMemoryStreamSessionRegistry implements RuntimeStreamSessionRegist
   }
 
   @Override
-  public void updatePlaybackState(UUID sessionId, int positionSeconds, PlaybackState state) {
+  public void updatePlaybackState(
+      @NonNull StreamSessionRegistration registration,
+      int positionSeconds,
+      @NonNull PlaybackState state) {
+    change(registration, session -> session.updatePlaybackState(positionSeconds, state));
+  }
+
+  private void change(StreamSessionRegistration registration, Consumer<StreamSession> change) {
     sessions.computeIfPresent(
-        sessionId,
+        registration.streamSessionId(),
         (_, session) -> {
-          session.updatePlaybackState(positionSeconds, state);
+          if (session.getRegistration().equals(registration)) {
+            change.accept(session);
+          }
+
           return session;
         });
   }
@@ -91,17 +94,23 @@ public class InMemoryStreamSessionRegistry implements RuntimeStreamSessionRegist
   }
 
   @Override
-  public Optional<StreamSession> removeById(UUID sessionId) {
-    return Optional.ofNullable(sessions.remove(sessionId));
+  public Optional<StreamSession> remove(@NonNull StreamSessionRegistration registration) {
+    return removeIf(registration, _ -> true);
   }
 
   @Override
-  public Optional<StreamSession> removeIfLastAccessedBefore(UUID sessionId, Instant cutoff) {
+  public Optional<StreamSession> removeIfLastAccessedBefore(
+      @NonNull StreamSessionRegistration registration, @NonNull Instant cutoff) {
+    return removeIf(registration, session -> session.getLastAccessedAt().isBefore(cutoff));
+  }
+
+  private Optional<StreamSession> removeIf(
+      StreamSessionRegistration registration, Predicate<StreamSession> condition) {
     var removed = new AtomicReference<StreamSession>();
     sessions.computeIfPresent(
-        sessionId,
+        registration.streamSessionId(),
         (_, session) -> {
-          if (!session.getLastAccessedAt().isBefore(cutoff)) {
+          if (!session.getRegistration().equals(registration) || !condition.test(session)) {
             return session;
           }
 

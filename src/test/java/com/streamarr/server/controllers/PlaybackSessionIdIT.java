@@ -142,7 +142,7 @@ class PlaybackSessionIdIT extends AbstractIntegrationTest {
   // Closing a playback session ends its stream sessions, so no test's ID stays in use.
   @AfterEach
   void tearDown() {
-    runtimeRegistry.removeById(HELD_STREAM_SESSION_ID);
+    runtimeRegistry.remove(reg(HELD_STREAM_SESSION_ID));
     playbackSessions.closeMediaFiles(Set.of(mediaFile.getId()));
     clients.forEach(GraphQlHttpTestClient::close);
     http.close();

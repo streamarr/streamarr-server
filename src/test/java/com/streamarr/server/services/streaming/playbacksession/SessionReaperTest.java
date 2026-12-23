@@ -150,7 +150,7 @@ class SessionReaperTest {
     var child = initial.currentFormatAttempt().registration();
     playback.onVideoCopyOutputMismatch(
         new VideoCopyOutputMismatchEvent(child, UUID.randomUUID(), "default"));
-    streamingService.destroySession(child.streamSessionId());
+    streamingService.destroySession(child);
     assertThat(
             playback
                 .access(PlaybackSessionFixture.playbackRequest(initial, command))
@@ -322,7 +322,7 @@ class SessionReaperTest {
     playback = playbackServiceBuilder(streamingService).clock(clock).build();
     var command = startPlaybackBuilder().build();
     var initial = acceptedPlayback(playback.start(command));
-    streamingService.destroySession(initial.currentFormatAttempt().streamSessionId());
+    streamingService.destroySession(initial.currentFormatAttempt().registration());
     clock.advance(Duration.ofMinutes(61));
 
     reaperBuilder().build().reapSessions();

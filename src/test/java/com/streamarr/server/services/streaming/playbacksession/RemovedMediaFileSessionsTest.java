@@ -69,7 +69,7 @@ class RemovedMediaFileSessionsTest {
     var oldChild = initial.currentFormatAttempt().registration();
     playback.onVideoCopyOutputMismatch(
         new VideoCopyOutputMismatchEvent(oldChild, UUID.randomUUID(), "default"));
-    streams.destroySession(oldChild.streamSessionId());
+    streams.destroySession(oldChild);
     assertThat(
             playback.access(playbackRequest(initial, removed)).orElseThrow().currentFormatAttempt())
         .isInstanceOf(PlaybackFormatAttempt.Pending.class);

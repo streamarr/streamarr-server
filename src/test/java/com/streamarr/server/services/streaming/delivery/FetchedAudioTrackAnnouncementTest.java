@@ -47,7 +47,6 @@ class FetchedAudioTrackAnnouncementTest {
   private static final int OTHER_TRACK = 2;
   private static final Duration BOUND = Duration.ofSeconds(5);
 
-  private final List<UUID> sessionIds = new ArrayList<>();
   private final List<BoundedTask<SegmentDelivery>> requests = new ArrayList<>();
   private final FakeTranscodeExecutor transcodeExecutor = new FakeTranscodeExecutor();
   private final FakeSegmentStore segmentStore = new FakeSegmentStore();
@@ -81,12 +80,12 @@ class FetchedAudioTrackAnnouncementTest {
   @AfterEach
   void tearDown() {
     events.releaseHeldAnnouncement();
-    sessionIds.forEach(sessionId -> {
-      runtimeRegistry
-          .removeById(sessionId)
-          .map(StreamSession::getRegistration)
-          .ifPresent(coordinator::forgetSession);
-    });
+    List.copyOf(runtimeRegistry.findAll()).stream()
+        .map(StreamSession::getRegistration)
+        .forEach(registration -> {
+          runtimeRegistry.remove(registration);
+          coordinator.forgetSession(registration);
+        });
     requests.forEach(BoundedTask::close);
   }
 
@@ -262,7 +261,7 @@ class FetchedAudioTrackAnnouncementTest {
             () -> coordinator.deliverAudioRendition(reg(sessionId), OTHER_TRACK, "segment3.m4s"));
     segmentStore.awaitHeldReaders(1);
 
-    runtimeRegistry.removeById(sessionId);
+    runtimeRegistry.remove(reg(sessionId));
     coordinator.forgetSession(reg(sessionId));
     segmentStore.releaseReads(1);
 
@@ -284,7 +283,7 @@ class FetchedAudioTrackAnnouncementTest {
         inFlight(
             () -> coordinator.deliverAudioRendition(reg(sessionId), OTHER_TRACK, "segment3.m4s"));
     segmentStore.awaitHeldReaders(1);
-    runtimeRegistry.removeById(sessionId);
+    runtimeRegistry.remove(reg(sessionId));
     coordinator.forgetSession(reg(sessionId));
     var restart = StreamSessionRegistration.forStartOf(sessionId);
     startRenditionsSession(restart);
@@ -315,7 +314,6 @@ class FetchedAudioTrackAnnouncementTest {
                 fullTranscodeDecision("h264").toBuilder().audioDelivery(renditions()).build())
             .build();
     runtimeRegistry.save(session);
-    sessionIds.add(session.getSessionId());
     lifecycle.startFirstListedVariant(session);
   }
 
