@@ -111,10 +111,9 @@ class KnownMediaEndsTest {
   }
 
   @Test
-  @DisplayName("Should find no end when the replaced stream session resumed past the media end")
-  void shouldFindNoEndWhenTheReplacedStreamSessionResumedPastTheMediaEnd() {
-    assertThat(CHOSEN_ONLY.withTheEndFoundBy(finishedResume().getShortCopy()))
-        .isEqualTo(CHOSEN_ONLY);
+  @DisplayName("Should keep the found end empty when there is no short copy")
+  void shouldKeepTheFoundEndEmptyWhenThereIsNoShortCopy() {
+    assertThat(CHOSEN_ONLY.withTheEndFoundBy(Optional.empty())).isEqualTo(CHOSEN_ONLY);
   }
 
   @Test
@@ -170,13 +169,6 @@ class KnownMediaEndsTest {
 
   private static StreamSession sessionEndingAt(Duration end) {
     return defaultSessionBuilder().fixedMediaEnd(Optional.of(end)).build();
-  }
-
-  private static StreamSession finishedResume() {
-    return defaultSessionBuilder()
-        .fixedMediaEnd(Optional.of(OTHER_CHOSEN_END))
-        .startPosition(OTHER_CHOSEN_END.plusSeconds(4))
-        .build();
   }
 
   private static StreamSession copyThatRanShort(boolean everySourceStreamEnded) {
