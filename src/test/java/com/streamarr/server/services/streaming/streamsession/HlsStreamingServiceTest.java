@@ -8097,16 +8097,17 @@ class HlsStreamingServiceTest {
   void shouldDeleteStoredSegmentsWhenDestroyFailsToStopTranscode() {
     var file = seedMediaFile();
     var session = createSession(file.getId(), UUID.randomUUID(), defaultOptions());
-    segmentStore.addSegment(session.getRegistration(), "segment0.m4s", "data".getBytes());
+    var registration = session.getRegistration();
+    segmentStore.addSegment(registration, "segment0.m4s", "data".getBytes());
     transcodeExecutor.failTerminally(session.getSessionId(), TranscodeFailure.OUTPUT_MISMATCH);
     transcodeExecutor.failOnStop(session.getSessionId());
 
-    assertThatThrownBy(() -> service.destroySession(session.getRegistration()))
+    assertThatThrownBy(() -> service.destroySession(registration))
         .isInstanceOf(TranscodeException.class);
 
     assertThat(accessSession(session)).isEmpty();
-    assertThat(segmentStore.segmentExists(session.getRegistration(), "segment0.m4s")).isFalse();
-    assertThat(transcodeExecutor.terminalFailure(session.getRegistration())).isEmpty();
+    assertThat(segmentStore.segmentExists(registration, "segment0.m4s")).isFalse();
+    assertThat(transcodeExecutor.terminalFailure(registration)).isEmpty();
   }
 
   @Test

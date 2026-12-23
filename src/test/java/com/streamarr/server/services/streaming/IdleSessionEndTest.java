@@ -103,11 +103,12 @@ class IdleSessionEndTest {
   void shouldKeepTheStreamSessionWhenNoStepClosesItsPlaybackSession(
       Implementation implementation, Cause cause) {
     var service = holdingTheEndedSession(implementation);
+    var registration = ended.getRegistration();
 
-    assertThatThrownBy(() -> cause.end(service, ended.getRegistration(), null))
+    assertThatThrownBy(() -> cause.end(service, registration, null))
         .isInstanceOf(NullPointerException.class);
 
-    assertThat(service.findSession(ended.getRegistration())).containsSame(ended);
+    assertThat(service.findSession(registration)).containsSame(ended);
   }
 
   @ParameterizedTest(name = "{0}, {1}")
