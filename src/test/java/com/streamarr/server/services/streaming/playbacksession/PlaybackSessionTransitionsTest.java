@@ -1040,7 +1040,7 @@ class PlaybackSessionTransitionsTest {
         case TrackSwitch.StartsBeside(var id) -> {
           secondSwitchStarted = true;
           var beside = commandBeside(id, Output.ENCODE).registration();
-          end(session.replacementStarted(id, created.get(beside)));
+          end(session.replacementStarted(id, returned(created.get(beside))));
           assertTheSecondSwitchTook(session.answerOf(id));
           session.answered(id);
         }
@@ -1140,7 +1140,7 @@ class PlaybackSessionTransitionsTest {
     private void endTheSwitchBeside(TrackSwitchId id) {
       var beside = switchStream.orElseThrow();
       switch (scenario.switchEnd().result()) {
-        case STARTS -> end(session.replacementStarted(id, created.get(beside)));
+        case STARTS -> end(session.replacementStarted(id, returned(created.get(beside))));
         case FAILS_TO_START ->
             end(session.replacementFailed(id, new ReplacementFailure.StreamSessionFailed()));
         case IS_REFUSED ->
@@ -1183,7 +1183,7 @@ class PlaybackSessionTransitionsTest {
     // As the service does, a stream session that no format attempt waits for ends, and one whose
     // hardware encoder failed as it started continues in software once adopted.
     private void adoptOrName(StreamSession started) {
-      var settled = session.streamSessionStarted(started);
+      var settled = session.streamSessionStarted(returned(started));
       if (!settled.adopted()) {
         name(started.getRegistration());
         return;
@@ -1194,6 +1194,13 @@ class PlaybackSessionTransitionsTest {
       }
 
       settled.continuation().ifPresent(this::queue);
+    }
+
+    // A stream session runs once its creation returns, also when it was named to end before that.
+    // One that nothing waits for any more therefore has to be named again.
+    private StreamSession returned(StreamSession started) {
+      namedToEnd.remove(started.getRegistration());
+      return started;
     }
 
     // A switch replaces direct play and a copy beside them, and an encode only after it ended.
