@@ -172,7 +172,7 @@ public final class WorkerSessions
    * slot.
    */
   public synchronized Optional<JobDispatch.Dispatched> dispatch(
-      StreamSessionJob job, @NonNull Optional<WorkerVerifiedEncoder> pinnedEncoder) {
+      @NonNull StreamSessionJob job, @NonNull Optional<WorkerVerifiedEncoder> pinnedEncoder) {
     requireStarted();
     return placement.dispatch(job, pinnedEncoder);
   }
@@ -227,7 +227,7 @@ public final class WorkerSessions
   @Locked.Read("lifecycle")
   public JobDispatch dispatchTo(
       ExecutionTargetId target,
-      StreamSessionJob job,
+      @NonNull StreamSessionJob job,
       @NonNull Optional<WorkerVerifiedEncoder> pinnedEncoder) {
     requireStarted();
     return placement.dispatchTo(target, job, pinnedEncoder);
@@ -243,7 +243,7 @@ public final class WorkerSessions
   }
 
   public synchronized boolean stopVariant(
-      StreamSessionRegistration registration, String variantLabel, UUID attemptId) {
+      @NonNull StreamSessionRegistration registration, String variantLabel, UUID attemptId) {
     requireStarted();
     return control.stopVariant(registration, variantLabel, attemptId);
   }
@@ -262,36 +262,36 @@ public final class WorkerSessions
     control.holdBack(target, releaseAfterByJobAttempt);
   }
 
-  public synchronized void stopStreamSession(StreamSessionRegistration registration) {
+  public synchronized void stopStreamSession(@NonNull StreamSessionRegistration registration) {
     requireStarted();
     control.stopStreamSession(registration);
   }
 
-  public synchronized void destroyStreamSession(StreamSessionRegistration registration) {
+  public synchronized void destroyStreamSession(@NonNull StreamSessionRegistration registration) {
     requireStarted();
     control.destroyStreamSession(registration);
   }
 
   public synchronized boolean isRunning(
-      StreamSessionRegistration registration, String variantLabel) {
+      @NonNull StreamSessionRegistration registration, String variantLabel) {
     requireStarted();
     return control.isRunning(registration, variantLabel);
   }
 
   public synchronized Optional<ExecutionTargetId> runningExecutionTarget(
-      StreamSessionRegistration registration, String variantLabel) {
+      @NonNull StreamSessionRegistration registration, String variantLabel) {
     requireStarted();
     return control.runningExecutionTarget(registration, variantLabel);
   }
 
   public synchronized Optional<TranscodeFailure> terminalFailure(
-      StreamSessionRegistration registration) {
+      @NonNull StreamSessionRegistration registration) {
     requireStarted();
     return jobs.terminalFailure(registration);
   }
 
   public synchronized boolean hasHardwareEncoderFailed(
-      StreamSessionRegistration registration, String variantLabel) {
+      @NonNull StreamSessionRegistration registration, String variantLabel) {
     requireStarted();
     return jobs.hasHardwareEncoderFailed(registration, variantLabel);
   }

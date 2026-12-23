@@ -4,10 +4,12 @@ import com.streamarr.server.domain.streaming.StreamSessionRegistration;
 import java.nio.ByteBuffer;
 import java.util.Optional;
 import java.util.UUID;
+import lombok.NonNull;
 
 /**
- * The stored segments of each stream session. A form that takes a registration finds them by the
- * stream session's identifier, so it does not tell two starts of one stream session apart.
+ * The stored segments of each stream session. A caller that holds a registration passes it,
+ * although the store still finds segments by identifier and cannot tell two starts apart. Of the
+ * callers outside tests, only segment delivery holds none and asks by identifier.
  */
 public interface SegmentStore {
 
@@ -18,13 +20,14 @@ public interface SegmentStore {
   Optional<StoredSegment> openSegment(UUID sessionId, String segmentName);
 
   default Optional<StoredSegment> openSegment(
-      StreamSessionRegistration registration, String segmentName) {
+      @NonNull StreamSessionRegistration registration, String segmentName) {
     return openSegment(registration.streamSessionId(), segmentName);
   }
 
   boolean segmentExists(UUID sessionId, String segmentName);
 
-  default boolean segmentExists(StreamSessionRegistration registration, String segmentName) {
+  default boolean segmentExists(
+      @NonNull StreamSessionRegistration registration, String segmentName) {
     return segmentExists(registration.streamSessionId(), segmentName);
   }
 
@@ -35,7 +38,7 @@ public interface SegmentStore {
   PreparedSegment prepareSegment(UUID sessionId, String segmentName);
 
   default PreparedSegment prepareSegment(
-      StreamSessionRegistration registration, String segmentName) {
+      @NonNull StreamSessionRegistration registration, String segmentName) {
     return prepareSegment(registration.streamSessionId(), segmentName);
   }
 
@@ -47,7 +50,7 @@ public interface SegmentStore {
   }
 
   default SegmentPublication storeSegment(
-      StreamSessionRegistration registration, String segmentName, byte[] data) {
+      @NonNull StreamSessionRegistration registration, String segmentName, byte[] data) {
     return storeSegment(registration.streamSessionId(), segmentName, data);
   }
 
@@ -58,7 +61,7 @@ public interface SegmentStore {
    */
   void deleteSession(UUID sessionId);
 
-  default void deleteSession(StreamSessionRegistration registration) {
+  default void deleteSession(@NonNull StreamSessionRegistration registration) {
     deleteSession(registration.streamSessionId());
   }
 

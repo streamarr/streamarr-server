@@ -65,18 +65,18 @@ public final class RemoteTranscodeExecutor implements TranscodeExecutor {
   }
 
   @Override
-  public void stop(StreamSessionRegistration registration) {
+  public void stop(@NonNull StreamSessionRegistration registration) {
     sessions.stopStreamSession(registration);
   }
 
   @Override
-  public void destroySession(StreamSessionRegistration registration) {
+  public void destroySession(@NonNull StreamSessionRegistration registration) {
     sessions.destroyStreamSession(registration);
   }
 
   @Override
   public void stopVariant(
-      StreamSessionRegistration registration, String variantLabel, UUID attemptId) {
+      @NonNull StreamSessionRegistration registration, String variantLabel, UUID attemptId) {
     sessions.stopVariant(registration, variantLabel, attemptId);
   }
 
@@ -95,24 +95,25 @@ public final class RemoteTranscodeExecutor implements TranscodeExecutor {
   }
 
   @Override
-  public boolean isRunning(StreamSessionRegistration registration, String variantLabel) {
+  public boolean isRunning(@NonNull StreamSessionRegistration registration, String variantLabel) {
     return sessions.isRunning(registration, variantLabel);
   }
 
   @Override
   public Optional<ExecutionTargetId> runningExecutionTarget(
-      StreamSessionRegistration registration, String variantLabel) {
+      @NonNull StreamSessionRegistration registration, String variantLabel) {
     return sessions.runningExecutionTarget(registration, variantLabel);
   }
 
   @Override
-  public Optional<TranscodeFailure> terminalFailure(StreamSessionRegistration registration) {
+  public Optional<TranscodeFailure> terminalFailure(
+      @NonNull StreamSessionRegistration registration) {
     return sessions.terminalFailure(registration);
   }
 
   @Override
   public boolean hasHardwareEncoderFailed(
-      StreamSessionRegistration registration, String variantLabel) {
+      @NonNull StreamSessionRegistration registration, String variantLabel) {
     return sessions.hasHardwareEncoderFailed(registration, variantLabel);
   }
 
