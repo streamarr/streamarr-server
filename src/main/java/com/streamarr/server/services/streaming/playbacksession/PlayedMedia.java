@@ -33,7 +33,8 @@ record PlayedMedia(
    */
   boolean shows(@NonNull SubtitleTrackChoice choice, @NonNull OptionalInt audioTrackPosition) {
     return switch (choice) {
-      case SubtitleTrackChoice.Off _ -> draws(subtitleTrackFor(choice, audioTrackPosition));
+      case SubtitleTrackChoice.Off _ ->
+          videoAlreadySuits(subtitleTrackFor(choice, audioTrackPosition));
       case SubtitleTrackChoice.AtPosition(var position) -> includesTheSubtitleTrackAt(position);
       case SubtitleTrackChoice.LanguagePreferences _ -> false;
     };
@@ -45,7 +46,7 @@ record PlayedMedia(
   private boolean includesTheSubtitleTrackAt(int trackPosition) {
     var probe = streamSession.mediaProbe();
     if (probe.burnedInSubtitleAt(trackPosition).isPresent()) {
-      return draws(probe.subtitleTrackAt(trackPosition));
+      return videoAlreadySuits(probe.subtitleTrackAt(trackPosition));
     }
 
     return streamSession.delivery() instanceof StreamSessionFacts.Hls
@@ -54,7 +55,7 @@ record PlayedMedia(
   }
 
   /** Whether the video carries {@code subtitle}, or no track where the client draws it itself. */
-  boolean draws(@NonNull Optional<StreamInfo> subtitle) {
+  boolean videoAlreadySuits(@NonNull Optional<StreamInfo> subtitle) {
     return streamSession.burnedInSubtitle().equals(burnedInBy(subtitle));
   }
 
@@ -141,7 +142,7 @@ record PlayedMedia(
   private AudioTrackNeed needOfTheRendition(
       AudioTrackNeed.AnotherRendition rendition, SubtitleTrackChoice subtitle) {
     var needed = anotherStreamSession(rendition.track(), subtitle);
-    return draws(needed.subtitle()) ? rendition : needed;
+    return videoAlreadySuits(needed.subtitle()) ? rendition : needed;
   }
 
   private AudioTrackNeed.AnotherStreamSession anotherStreamSession(
