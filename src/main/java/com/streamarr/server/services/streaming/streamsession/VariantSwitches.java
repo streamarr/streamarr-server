@@ -5,8 +5,8 @@ import java.util.Optional;
 import java.util.concurrent.atomic.AtomicReference;
 
 /**
- * The variant switches of one start of a stream session. They change under the stream session's
- * lock, and a reader without the lock gets the last change.
+ * The variant switches of one start of a stream session. They change under the session mutex, and a
+ * reader without it gets the last change.
  */
 final class VariantSwitches {
   private final AtomicReference<VariantSwitchState> state = new AtomicReference<>();
