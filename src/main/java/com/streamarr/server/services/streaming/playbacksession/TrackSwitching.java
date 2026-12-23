@@ -155,7 +155,8 @@ record TrackSwitching(
     var track = beside.trackSwitch().track();
     if (track instanceof ChosenTrack.Audio(_, var position, _)
         && !(replaced instanceof FailedFormatAttempt.DirectPlay())
-        && (started.isFinishedResume() || knownMedia().ends().sourceEndedAtOrBefore(position))) {
+        && (started.startsAtOrPastMediaEnd()
+            || knownMedia().ends().sourceEndedAtOrBefore(position))) {
       return Optional.of(new TrackSwitchError.AudioTrackEnded());
     }
 

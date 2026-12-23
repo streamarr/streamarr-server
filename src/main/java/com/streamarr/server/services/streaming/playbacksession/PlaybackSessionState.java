@@ -320,7 +320,7 @@ record PlaybackSessionState(
     var ended =
         startingTrackSwitch()
             .filter(change -> change.track() instanceof ChosenTrack.Audio)
-            .filter(_ -> started.isFinishedResume());
+            .filter(_ -> started.startsAtOrPastMediaEnd());
     if (ended.isPresent()) {
       var refused = ended.get().refused(new TrackSwitchError.AudioTrackEnded());
       return returningInTheCall(refused, event.next());

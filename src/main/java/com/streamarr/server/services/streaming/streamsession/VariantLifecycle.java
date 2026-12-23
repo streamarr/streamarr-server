@@ -68,7 +68,7 @@ abstract sealed class VariantLifecycle permits CopyVariantLifecycle, EncodeVaria
   }
 
   final boolean needsOnDemandStart(VariantMedia media, String name) {
-    if (media.session().isFinishedResume()
+    if (media.session().startsAtOrPastMediaEnd()
         || media.handle().isPresent()
         || media.unadvertised(name)
         || executor().hasHardwareEncoderFailed(media.registration(), media.label())) {

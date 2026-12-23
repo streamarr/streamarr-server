@@ -2541,8 +2541,9 @@ class SubtitleTrackSwitchTest {
   @Test
   @DisplayName(
       "Should let the stream session for the chosen audio track choose its own end when a subtitle"
-          + " switch replaces a finished resume")
-  void shouldLetTheChosenAudioChooseItsOwnEndWhenASubtitleSwitchReplacesAFinishedResume() {
+          + " switch replaces one that starts at or past its media end")
+  void
+      shouldLetTheChosenAudioChooseItsOwnEndWhenASubtitleSwitchReplacesAStartAtOrPastTheMediaEnd() {
     var resumedAt = ENGLISH_END.plusSeconds(7);
     command = startPlaybackBuilder().startPosition(Optional.of(resumedAt)).build();
     nextShape =
@@ -2553,7 +2554,7 @@ class SubtitleTrackSwitchTest {
                 .fixedMediaEnd(Optional.of(ENGLISH_END))
                 .startPosition(resumedAt);
     var resumed = acceptedPlayback(playback.start(command));
-    assertThat(streamSessionOf(resumed).isFinishedResume()).isTrue();
+    assertThat(streamSessionOf(resumed).startsAtOrPastMediaEnd()).isTrue();
     assertThat(streamSessionOf(resumed).getTranscodeDecision().audioRenditionStreamIndexes())
         .containsExactly(ENGLISH_STREAM_INDEX, FRENCH_STREAM_INDEX);
     var french = accepted(playback.switchAudioTrack(audioSwitchTo(resumed, FRENCH_AUDIO)));
@@ -2568,8 +2569,9 @@ class SubtitleTrackSwitchTest {
 
   @ParameterizedTest
   @EnumSource(PlaybackDelivery.class)
-  @DisplayName("Should allow a finished resume when a switch leaves HLS audio alone")
-  void shouldAllowAFinishedResumeWhenASwitchLeavesHlsAudioAlone(PlaybackDelivery delivery) {
+  @DisplayName("Should allow a start at or past the media end when a switch leaves HLS audio alone")
+  void shouldAllowAStartAtOrPastTheMediaEndWhenASwitchLeavesHlsAudioAlone(
+      PlaybackDelivery delivery) {
     if (delivery == PlaybackDelivery.DIRECT_PLAY) {
       nextShape = session -> AS_DIRECT_PLAY.apply(session).mediaProbe(ENGLISH_AND_FRENCH);
     }
@@ -2590,7 +2592,7 @@ class SubtitleTrackSwitchTest {
           case ENCODE, COPY -> accepted(switchTo(playing, OptionalInt.of(0)));
         };
 
-    assertThat(streamSessionOf(switched).isFinishedResume()).isTrue();
+    assertThat(streamSessionOf(switched).startsAtOrPastMediaEnd()).isTrue();
     assertThat(switched.formatAttemptCount()).isEqualTo(playing.formatAttemptCount());
   }
 

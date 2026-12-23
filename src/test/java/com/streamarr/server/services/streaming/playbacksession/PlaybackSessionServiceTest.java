@@ -4578,19 +4578,19 @@ class PlaybackSessionServiceTest {
     assertThat(replacement.foundMediaEnd()).contains(normalEnd);
   }
 
-  // A finished resume ends at the media end of its own audio track, which another track can run
-  // past (ADR 0064).
+  // A stream session that starts at or past its media end ends at the media end of its own audio
+  // track, which another track can run past (ADR 0064).
   @Test
   @DisplayName(
       "Should let the stream session for the chosen audio track choose its own end when an audio"
-          + " change replaces a finished resume")
-  void shouldLetTheChosenAudioChooseItsOwnEndWhenAnAudioChangeReplacesAFinishedResume() {
+          + " change replaces one that starts at or past its media end")
+  void shouldLetTheChosenAudioChooseItsOwnEndWhenAnAudioChangeReplacesAStartAtOrPastTheMediaEnd() {
     var resumedAt = ENGLISH_END.plusSeconds(30);
     var command = startCommand().startPosition(Optional.of(resumedAt)).build();
     streams.sourceProbe = probeWithAForcedFrenchPgsTrack();
     streams.fixedMediaEnd = Optional.of(ENGLISH_END);
     var english = accepted(service.start(command));
-    assertThat(readySession(english).isFinishedResume()).isTrue();
+    assertThat(readySession(english).startsAtOrPastMediaEnd()).isTrue();
     streams.fixedMediaEnd = Optional.of(FRENCH_END);
 
     var french =
@@ -4601,7 +4601,7 @@ class PlaybackSessionServiceTest {
                     .position(resumedAt)
                     .build()));
 
-    assertThat(readySession(french).isFinishedResume()).isFalse();
+    assertThat(readySession(french).startsAtOrPastMediaEnd()).isFalse();
     assertThat(readySession(french).getMediaEnd()).isEqualTo(FRENCH_END);
     var replacement = streams.createdCommands.getLast();
     assertThat(replacement.audioTrackPosition()).hasValue(1);

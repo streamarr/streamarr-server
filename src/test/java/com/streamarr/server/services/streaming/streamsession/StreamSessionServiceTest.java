@@ -7622,8 +7622,10 @@ class StreamSessionServiceTest {
 
   @Test
   @DisplayName(
-      "Should prefer AV1 using the original 10-bit offer when hardware returns during a finished resume")
-  void shouldPreferAv1UsingTheOriginalTenBitOfferWhenHardwareReturnsDuringAFinishedResume() {
+      "Should prefer AV1 using the original 10-bit offer when hardware returns during a start at or"
+          + " past the media end")
+  void
+      shouldPreferAv1UsingTheOriginalTenBitOfferWhenHardwareReturnsDuringAStartAtOrPastTheMediaEnd() {
     var executor =
         new FakeTranscodeExecutor() {
           @Override
@@ -9344,7 +9346,7 @@ class StreamSessionServiceTest {
     assertThat(switching.runningVariants()).containsExactly("1080p");
   }
 
-  // A finished resume starts no job attempt (ADR 0064), so it needs no room.
+  // A start at or past the media end starts no job attempt (ADR 0064), so it needs no room.
   @Test
   @DisplayName(
       "Should keep another stream session's left variant when an encode resumes past the media end"
@@ -9362,7 +9364,7 @@ class StreamSessionServiceTest {
                     .startPosition(Optional.of(Duration.ofDays(1)))
                     .build()));
 
-    assertThat(finished.isFinishedResume()).isTrue();
+    assertThat(finished.startsAtOrPastMediaEnd()).isTrue();
     assertThat(switching.runningVariants()).containsExactly("480p", "1080p");
   }
 

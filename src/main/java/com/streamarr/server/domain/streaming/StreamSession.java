@@ -381,8 +381,8 @@ public class StreamSession {
   }
 
   /** Whether playback ended before it started, as {@link StreamSessionFacts} says. */
-  public boolean isFinishedResume() {
-    return facts().isFinishedResume();
+  public boolean startsAtOrPastMediaEnd() {
+    return facts().startsAtOrPastMediaEnd();
   }
 
   /**

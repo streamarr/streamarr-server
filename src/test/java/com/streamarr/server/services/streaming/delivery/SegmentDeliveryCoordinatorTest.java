@@ -458,9 +458,9 @@ class SegmentDeliveryCoordinatorTest {
   @ParameterizedTest
   @ValueSource(strings = {"init.mp4", "segment0.m4s"})
   @DisplayName(
-      "Should hold a request of a finished resume without a job attempt until the stream session"
-          + " ends")
-  void shouldHoldARequestOfAFinishedResumeWithoutAJobAttemptUntilTheStreamSessionEnds(
+      "Should hold a request without a job attempt until the stream session ends when it starts at"
+          + " or past its media end")
+  void shouldHoldARequestWithoutAJobAttemptUntilTheStreamSessionEndsWhenItStartsAtOrPastItsMediaEnd(
       String segmentName) throws Exception {
     var finished = defaultSessionBuilder().startPosition(Duration.ofDays(1)).build();
     assertThat(finished.getNormalEnd()).isPresent();
