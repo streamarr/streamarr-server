@@ -139,7 +139,7 @@ public class PlaybackSessionService implements AutoCloseable {
           yield Outcome.rejected(new StartPlaybackSessionRejection.SubtitleTrackNotExtracted());
         }
         case Outcome.Accepted(var session) -> {
-          settle(playback, session, first.playsWhenEncoding());
+          settle(playback, session);
           yield Outcome.accepted(
               playback.snapshot().orElseThrow(PlaybackSessionClosedException::new));
         }
@@ -883,7 +883,7 @@ public class PlaybackSessionService implements AutoCloseable {
       var next = pendingAttempt.orElseThrow();
       var outcome = createStreamSession(playback.commandFor(next));
       switch (outcome) {
-        case Outcome.Accepted(var session) -> settle(playback, session, next.playsWhenEncoding());
+        case Outcome.Accepted(var session) -> settle(playback, session);
         case Outcome.Rejected(var rejections) -> {
           refused(work, switchStreamSession, rejections.getFirst());
           streamingService.destroySession(next.registration());
@@ -1086,9 +1086,8 @@ public class PlaybackSessionService implements AutoCloseable {
     }
   }
 
-  private void settle(
-      PlaybackSession playback, StreamSession session, PlayingChoice choiceWhenEncoding) {
-    var settled = playback.streamSessionStarted(session, choiceWhenEncoding);
+  private void settle(PlaybackSession playback, StreamSession session) {
+    var settled = playback.streamSessionStarted(session);
     if (!settled.adopted()) {
       settled.continuation().ifPresent(this::startReturn);
       streamingService.destroySession(session.getRegistration());
