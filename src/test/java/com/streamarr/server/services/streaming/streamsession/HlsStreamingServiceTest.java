@@ -141,6 +141,7 @@ import com.streamarr.server.fakes.FakeSegmentStore;
 import com.streamarr.server.fakes.FakeSeriesRepository;
 import com.streamarr.server.fakes.FakeServerSettingsRepository;
 import com.streamarr.server.fakes.FakeTranscodeExecutor;
+import com.streamarr.server.fakes.PausingMutexFactory;
 import com.streamarr.server.fixtures.AuthenticatedIdentityFixture;
 import com.streamarr.server.fixtures.HardwareEncodedFamiliesAndExpectedEncode;
 import com.streamarr.server.fixtures.MediaEntityFixture;
@@ -8995,6 +8996,34 @@ class HlsStreamingServiceTest {
     assertThat(capacityRefusals("no_free_worker_slot")).isZero();
   }
 
+  @Test
+  @DisplayName(
+      "Should refuse another start of a stream session rather than stop its own left variant when"
+          + " no worker has room")
+  void shouldRefuseAnotherStartRatherThanStopItsOwnLeftVariantWhenNoWorkerHasRoom() {
+    transcodeExecutor.limitJobSlots(2);
+    probeResults.setDefaultProbe(
+        defaultProbeBuilder()
+            .framerate(OptionalDouble.of(23.976))
+            .videoCodec("hevc")
+            .bitrate(8_000_000L)
+            .build());
+    var switching = createSession(seedMediaFile().getId(), UUID.randomUUID(), defaultOptions());
+    switchTo1080p(switching);
+    var command =
+        createStreamSessionCommandBuilder(seedMediaFile().getId(), UUID.randomUUID())
+            .streamSessionId(switching.getSessionId())
+            .options(defaultOptions())
+            .build();
+
+    var outcome = service.createSession(command);
+
+    assertThat(outcome)
+        .isEqualTo(
+            Outcome.rejected(new CreateStreamSessionRejection.TranscodeCapacityUnavailable()));
+    assertThat(switching.getVariantHandles()).containsOnlyKeys("480p", "1080p");
+  }
+
   // ADR 0009 prefers a family that a worker encodes in hardware to H.264.
   @Test
   @DisplayName(
@@ -9943,6 +9972,53 @@ class HlsStreamingServiceTest {
     assertThat(runtimeRegistry.findById(refused.streamSessionId())).isEmpty();
     assertThat(transcodeExecutor.getRunningCount()).isOne();
     assertThat(capacityRefusals("no_free_worker_slot")).isOne();
+  }
+
+  // The refused start holds its mutex to register and again to dispatch. The restart comes after
+  // the
+  // second time, just before the refused start removes its own stream session.
+  @Test
+  @DisplayName(
+      "Should keep the restarted stream session when the start before it is refused for lack of"
+          + " capacity")
+  void shouldKeepTheRestartedStreamSessionWhenTheStartBeforeItIsRefusedForLackOfCapacity() {
+    var mutexes = new PausingMutexFactory();
+    sessionMutex = mutexes;
+    var restarted = new AtomicReference<StreamSession>();
+    var onNextRegistration = new AtomicReference<Consumer<StreamSession>>();
+    onNextRegistration.set(session -> {
+      transcodeExecutor.limitJobSlots(0);
+      mutexes.afterThisThreadsNextUnlock(
+          () -> mutexes.afterThisThreadsNextUnlock(() -> restarted.set(restart(session))));
+    });
+    var registry =
+        new FakeRuntimeStreamSessionRegistry() {
+          @Override
+          public boolean register(StreamSession session) {
+            Optional.ofNullable(onNextRegistration.getAndSet(null))
+                .ifPresent(action -> action.accept(session));
+            return super.register(session);
+          }
+        };
+    service = serviceWith(transcodeExecutor, registry);
+    probeResults.setDefaultProbe(defaultProbeBuilder().videoCodec("hevc").build());
+    var command =
+        createStreamSessionCommand(seedMediaFile().getId(), UUID.randomUUID(), defaultOptions());
+
+    var outcome = service.createSession(command);
+
+    assertThat(outcome)
+        .isEqualTo(
+            Outcome.rejected(new CreateStreamSessionRejection.TranscodeCapacityUnavailable()));
+    assertThat(restarted.get()).isNotNull();
+    assertThat(service.getAllSessions()).containsExactly(restarted.get());
+  }
+
+  private StreamSession restart(StreamSession session) {
+    var restart = anotherStartOf(session);
+    service.destroySession(session.getSessionId());
+    assertThat(service.startAgain(restart)).isTrue();
+    return restart;
   }
 
   // For a test that runs it during a registration, which holds another stream session's mutex.

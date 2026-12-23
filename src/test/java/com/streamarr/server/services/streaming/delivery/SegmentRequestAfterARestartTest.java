@@ -2,6 +2,7 @@ package com.streamarr.server.services.streaming.delivery;
 
 import static com.streamarr.server.fixtures.HlsStreamingServiceFixture.hlsStreamingServiceBuilder;
 import static com.streamarr.server.fixtures.StreamSessionFixture.defaultLadderSessionBuilder;
+import static com.streamarr.server.fixtures.StreamSessionFixture.defaultProbeBuilder;
 import static com.streamarr.server.fixtures.StreamSessionFixture.fullTranscodeDecision;
 import static org.assertj.core.api.Assertions.assertThat;
 
@@ -122,19 +123,41 @@ class SegmentRequestAfterARestartTest {
     }
   }
 
+  // One minute of media has the segments 0 to 9. The restart stored one more, as media that
+  // outlasts
+  // its probed duration does.
   @ParameterizedTest(name = "{0}")
   @EnumSource(Requested.class)
   @DisplayName(
-      "Should answer no segment past the end of the media when a request from before the restart"
-          + " names one that the restarted stream session stored")
-  void shouldAnswerNoSegmentPastTheEndWhenARequestFromBeforeTheRestartNamesOneOfTheRestart(
-      Requested requested) throws Exception {
-    var ended = started();
-    var restarted = startAgain();
-    segments.addSegment(restarted.getRegistration(), storedName(requested, 999), new byte[] {1});
+      "Should serve the restarted stream session's segments up to the end of its media only to its"
+          + " own requests")
+  void shouldServeTheRestartsSegmentsUpToTheEndOfItsMediaOnlyToItsOwnRequests(Requested requested)
+      throws Exception {
+    var ended = started(oneMinuteOfMedia());
+    streaming.destroySession(streamSessionId);
+    var restarted = started(oneMinuteOfMedia());
+    for (var index : List.of(9, 10)) {
+      segments.addSegment(
+          restarted.getRegistration(),
+          storedName(requested, index),
+          new byte[] {index.byteValue()});
+    }
 
-    try (var request = request(requested, ended, 999)) {
-      assertThat(request.await(BOUND)).isInstanceOf(SegmentDelivery.SessionEnded.class);
+    assertThat(StoredSegments.bytes(answer(requested, restarted, 9))).containsExactly(9);
+    assertThat(answer(requested, restarted, 10)).isInstanceOf(SegmentDelivery.SessionEnded.class);
+    assertThat(answer(requested, ended, 9)).isInstanceOf(SegmentDelivery.SessionEnded.class);
+    assertThat(answer(requested, ended, 10)).isInstanceOf(SegmentDelivery.SessionEnded.class);
+  }
+
+  private StreamSession.StreamSessionBuilder oneMinuteOfMedia() {
+    return sessionOf(streamSessionId)
+        .mediaProbe(defaultProbeBuilder().duration(Duration.ofMinutes(1)).build());
+  }
+
+  private SegmentDelivery answer(Requested requested, StreamSession session, int segmentIndex)
+      throws Exception {
+    try (var request = request(requested, session, segmentIndex)) {
+      return request.await(BOUND);
     }
   }
 
@@ -312,14 +335,20 @@ class SegmentRequestAfterARestartTest {
   }
 
   private StreamSession started(UUID id) {
-    var session =
-        defaultLadderSessionBuilder()
-            .registration(StreamSessionRegistration.forStartOf(id))
-            .transcodeDecision(
-                fullTranscodeDecision("h264").toBuilder().audioDelivery(renditions()).build())
-            .build();
+    return started(sessionOf(id));
+  }
+
+  private StreamSession started(StreamSession.StreamSessionBuilder builder) {
+    var session = builder.build();
     assertThat(streaming.startAgain(session)).isTrue();
     return session;
+  }
+
+  private static StreamSession.StreamSessionBuilder sessionOf(UUID id) {
+    return defaultLadderSessionBuilder()
+        .registration(StreamSessionRegistration.forStartOf(id))
+        .transcodeDecision(
+            fullTranscodeDecision("h264").toBuilder().audioDelivery(renditions()).build());
   }
 
   private StreamSession startAgain() {

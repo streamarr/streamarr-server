@@ -618,6 +618,7 @@ class HardwareEncoderFailureRegistryTest {
     ending.complete(BoundedTask.start(() -> sessions.destroyStreamSession(reg(streamSessionId))));
 
     ending.join().await(BOUND);
+    assertThat(reporting).isCompleted();
     reporting.join().await(BOUND);
     assertThat(recording.getCount()).isZero();
     assertThat(jobs)
