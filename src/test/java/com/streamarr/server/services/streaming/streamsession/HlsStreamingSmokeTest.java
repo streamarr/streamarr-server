@@ -727,7 +727,8 @@ class HlsStreamingSmokeTest {
     assertThat(storedAtEight.jobAttemptId()).isEqualTo(relocated.attemptId());
     assertThat(audioUpload(second, "segment9.m4s").get(30, TimeUnit.SECONDS).jobAttemptId())
         .isEqualTo(relocated.attemptId());
-    assertThat(rig.passedOverAudioSegments().passedOver(sessionId, second, 8)).isTrue();
+    assertThat(rig.passedOverAudioSegments().passedOver(session.getRegistration(), second, 8))
+        .isTrue();
     assertThat(workerFixture.worker().processRunning(relocated.attemptId())).isTrue();
 
     var preceding = requestAudio(session, second, "segment7.m4s");

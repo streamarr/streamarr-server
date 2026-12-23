@@ -9,6 +9,8 @@ import static org.awaitility.Awaitility.await;
 import com.streamarr.server.domain.streaming.AudioDecision;
 import com.streamarr.server.domain.streaming.AudioRendition;
 import com.streamarr.server.domain.streaming.SessionAudioDelivery;
+import com.streamarr.server.domain.streaming.StreamSession;
+import com.streamarr.server.domain.streaming.StreamSessionRegistration;
 import com.streamarr.server.fakes.AdvanceableSystemClock;
 import com.streamarr.server.fakes.CapturingEventPublisher;
 import com.streamarr.server.fakes.FakeRuntimeStreamSessionRegistry;
@@ -80,8 +82,10 @@ class FetchedAudioTrackAnnouncementTest {
   void tearDown() {
     events.releaseHeldAnnouncement();
     sessionIds.forEach(sessionId -> {
-      runtimeRegistry.removeById(sessionId);
-      coordinator.forgetSession(reg(sessionId));
+      runtimeRegistry
+          .removeById(sessionId)
+          .map(StreamSession::getRegistration)
+          .ifPresent(coordinator::forgetSession);
     });
     requests.forEach(BoundedTask::close);
   }
@@ -102,9 +106,9 @@ class FetchedAudioTrackAnnouncementTest {
 
     assertThat(announcements())
         .containsExactly(
-            new FetchedAudioTrackChangedEvent(sessionId, DEFAULT_TRACK),
-            new FetchedAudioTrackChangedEvent(sessionId, OTHER_TRACK),
-            new FetchedAudioTrackChangedEvent(sessionId, DEFAULT_TRACK));
+            new FetchedAudioTrackChangedEvent(reg(sessionId), DEFAULT_TRACK),
+            new FetchedAudioTrackChangedEvent(reg(sessionId), OTHER_TRACK),
+            new FetchedAudioTrackChangedEvent(reg(sessionId), DEFAULT_TRACK));
   }
 
   @Test
@@ -124,7 +128,7 @@ class FetchedAudioTrackAnnouncementTest {
 
     fetched(sessionId, OTHER_TRACK, 3);
     assertThat(announcements())
-        .containsExactly(new FetchedAudioTrackChangedEvent(sessionId, OTHER_TRACK));
+        .containsExactly(new FetchedAudioTrackChangedEvent(reg(sessionId), OTHER_TRACK));
   }
 
   @Test
@@ -143,7 +147,7 @@ class FetchedAudioTrackAnnouncementTest {
     storeRendition(sessionId, OTHER_TRACK, "segment3.m4s");
     fetched(sessionId, OTHER_TRACK, 3);
     assertThat(announcements())
-        .containsExactly(new FetchedAudioTrackChangedEvent(sessionId, OTHER_TRACK));
+        .containsExactly(new FetchedAudioTrackChangedEvent(reg(sessionId), OTHER_TRACK));
   }
 
   @Test
@@ -165,7 +169,7 @@ class FetchedAudioTrackAnnouncementTest {
     assertThat(StoredSegments.bytes(held.await(BOUND)))
         .isEqualTo(renditionBytes(OTHER_TRACK, "segment1.m4s"));
     assertThat(announcements())
-        .containsExactly(new FetchedAudioTrackChangedEvent(sessionId, OTHER_TRACK));
+        .containsExactly(new FetchedAudioTrackChangedEvent(reg(sessionId), OTHER_TRACK));
   }
 
   @Test
@@ -183,8 +187,8 @@ class FetchedAudioTrackAnnouncementTest {
 
     assertThat(announcements())
         .containsExactly(
-            new FetchedAudioTrackChangedEvent(first, OTHER_TRACK),
-            new FetchedAudioTrackChangedEvent(second, OTHER_TRACK));
+            new FetchedAudioTrackChangedEvent(reg(first), OTHER_TRACK),
+            new FetchedAudioTrackChangedEvent(reg(second), OTHER_TRACK));
   }
 
   @Test
@@ -201,8 +205,8 @@ class FetchedAudioTrackAnnouncementTest {
 
     assertThat(announcements())
         .containsExactly(
-            new FetchedAudioTrackChangedEvent(sessionId, OTHER_TRACK),
-            new FetchedAudioTrackChangedEvent(sessionId, OTHER_TRACK));
+            new FetchedAudioTrackChangedEvent(reg(sessionId), OTHER_TRACK),
+            new FetchedAudioTrackChangedEvent(reg(sessionId), OTHER_TRACK));
   }
 
   @Test
@@ -236,8 +240,8 @@ class FetchedAudioTrackAnnouncementTest {
         .isEqualTo(renditionBytes(OTHER_TRACK, "segment3.m4s"));
     var expected =
         List.of(
-            new FetchedAudioTrackChangedEvent(sessionId, DEFAULT_TRACK),
-            new FetchedAudioTrackChangedEvent(sessionId, OTHER_TRACK));
+            new FetchedAudioTrackChangedEvent(reg(sessionId), DEFAULT_TRACK),
+            new FetchedAudioTrackChangedEvent(reg(sessionId), OTHER_TRACK));
     assertThat(announcements()).isEqualTo(expected);
 
     fetched(sessionId, OTHER_TRACK, 4);
@@ -267,18 +271,52 @@ class FetchedAudioTrackAnnouncementTest {
     assertThat(announcements()).isEmpty();
   }
 
+  @Test
+  @DisplayName(
+      "Should announce no fetched audio track of the restarted stream session when a request from"
+          + " before the restart delivers its segment after it")
+  void shouldAnnounceNoTrackOfTheRestartWhenARequestFromBeforeTheRestartDeliversAfterIt()
+      throws Exception {
+    var sessionId = startedRenditionsSession();
+    storeRendition(sessionId, OTHER_TRACK, "segment3.m4s");
+    segmentStore.holdReads(Set.of(storedName(OTHER_TRACK, "segment3.m4s")));
+    var request =
+        inFlight(
+            () -> coordinator.deliverAudioRendition(reg(sessionId), OTHER_TRACK, "segment3.m4s"));
+    segmentStore.awaitHeldReaders(1);
+    runtimeRegistry.removeById(sessionId);
+    coordinator.forgetSession(reg(sessionId));
+    var restart = StreamSessionRegistration.forStartOf(sessionId);
+    startRenditionsSession(restart);
+    storeRendition(restart, DEFAULT_TRACK, "segment3.m4s");
+    coordinator.deliverAudioRendition(restart, DEFAULT_TRACK, "segment3.m4s");
+
+    segmentStore.releaseReads(1);
+
+    assertThat(StoredSegments.bytes(request.await(BOUND)))
+        .isEqualTo(renditionBytes(OTHER_TRACK, "segment3.m4s"));
+    assertThat(announcements())
+        .containsExactly(new FetchedAudioTrackChangedEvent(restart, DEFAULT_TRACK));
+  }
+
+  private UUID startedRenditionsSession() {
+    var sessionId = UUID.randomUUID();
+    startRenditionsSession(reg(sessionId));
+    return sessionId;
+  }
+
   // A ladder session whose audio tracks 1 and 2 are audio renditions, and whose first-listed
   // variant, 480p, runs from segment 0.
-  private UUID startedRenditionsSession() {
+  private void startRenditionsSession(StreamSessionRegistration registration) {
     var session =
         defaultLadderSessionBuilder()
+            .registration(registration)
             .transcodeDecision(
                 fullTranscodeDecision("h264").toBuilder().audioDelivery(renditions()).build())
             .build();
     runtimeRegistry.save(session);
     sessionIds.add(session.getSessionId());
     lifecycle.startFirstListedVariant(session);
-    return session.getSessionId();
   }
 
   private static SessionAudioDelivery renditions() {
@@ -315,8 +353,13 @@ class FetchedAudioTrackAnnouncementTest {
   }
 
   private void storeRendition(UUID sessionId, int streamIndex, String segmentName) {
+    storeRendition(reg(sessionId), streamIndex, segmentName);
+  }
+
+  private void storeRendition(
+      StreamSessionRegistration registration, int streamIndex, String segmentName) {
     segmentStore.addSegment(
-        reg(sessionId),
+        registration,
         storedName(streamIndex, segmentName),
         renditionBytes(streamIndex, segmentName));
   }
