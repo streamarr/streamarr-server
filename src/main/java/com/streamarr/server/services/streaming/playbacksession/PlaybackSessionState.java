@@ -63,6 +63,10 @@ record PlaybackSessionState(
     // report reaches the playback session through it until the playback session closes.
     @NonNull Map<StreamSessionRegistration, RetiredStreamSession> retired) {
 
+  // Events can change the question while the service looks it up. After that the switch starts, and
+  // its stream session tells whether the audio ended.
+  private static final int MOST_LOOK_UPS = 2;
+
   enum Status {
     // A stream request started it again. It shows no activity until its stream session starts, so
     // a refused start leaves nothing in the active-streams view.
@@ -1141,9 +1145,9 @@ record PlaybackSessionState(
       case AudioTrackNeed.Nothing() -> Transition.quiet(this);
       case AudioTrackNeed.AnotherPlaybackSession() -> needingAnotherPlaybackSession(id);
       case AudioTrackNeed.AnotherRendition rendition -> choosingTheRendition(rendition);
-      case AudioTrackNeed.AnotherStreamSession need when hasEnded(need.track(), request) ->
+      case AudioTrackNeed.AnotherStreamSession need when endedAtOrBefore(need.track()) ->
           refusingAtOnce(id, new TrackSwitchError.AudioTrackEnded());
-      case AudioTrackNeed.AnotherStreamSession(var track, _) -> starting(id, track, request.next());
+      case AudioTrackNeed.AnotherStreamSession need -> startingUnlessItsCopyEnded(need, request);
     };
   }
 
@@ -1240,12 +1244,6 @@ record PlaybackSessionState(
     return need;
   }
 
-  private boolean hasEnded(ChosenTrack.Audio track, TrackSwitchRequest.Audio request) {
-    var copiedAudioEnd = request.copiedAudioEnd();
-    return endedAtOrBefore(track)
-        || copiedAudioEnd.filter(end -> track.position().compareTo(end) >= 0).isPresent();
-  }
-
   // The source has nothing left to play of the track at the viewer's position.
   private boolean endedAtOrBefore(ChosenTrack.Audio track) {
     return sourceOfAnHlsReplacementFor(track)
@@ -1257,19 +1255,23 @@ record PlaybackSessionState(
         .isPresent();
   }
 
-  /**
-   * The new track chooses its own end. A copied track can shorten it only when the viewer has
-   * reached its last sample, and then only at the end of that sample's segment (ADR 0064).
-   */
-  Optional<CopiedAudioEndQuery> copiedAudioEndQueryFor(@NonNull TrackSwitchRequest.Audio request) {
-    if (namesAReplacedStreamSession(request.streamSessionId())
-        || !(needOf(request.selection(), request.position())
-            instanceof AudioTrackNeed.AnotherStreamSession need)
-        || endedAtOrBefore(need.track())) {
-      return Optional.empty();
+  // The new track chooses its own end. A copied track can shorten it only when the viewer has
+  // reached its last sample, and then only at the end of that sample's segment (ADR 0064).
+  private Transition startingUnlessItsCopyEnded(
+      AudioTrackNeed.AnotherStreamSession need, TrackSwitchRequest.Audio request) {
+    var track = need.track();
+    var query = copiedAudioEndQueryFor(need, request.next());
+    var answer = query.flatMap(request::answerTo);
+    if (query.isPresent() && answer.isEmpty() && request.lookedUp().size() < MOST_LOOK_UPS) {
+      return Transition.lookingUp(this, request, query.get());
     }
 
-    return copiedAudioEndQueryFor(need, request.next());
+    var ended = answer.flatMap(CopiedAudioEnd::end);
+    if (ended.filter(end -> track.position().compareTo(end) >= 0).isPresent()) {
+      return refusingAtOnce(request.id(), new TrackSwitchError.AudioTrackEnded());
+    }
+
+    return starting(request.id(), track, request.next());
   }
 
   private Optional<CopiedAudioEndQuery> copiedAudioEndQueryFor(

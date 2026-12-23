@@ -201,7 +201,6 @@ public class PlaybackSessionService implements AutoCloseable {
               .first(first)
               .clock(clock)
               .recoveryPolicy(recoveryPolicy)
-              .streamingService(streamingService)
               .streamOwners(streamOwners)
               .build();
       return hold(playback);
@@ -212,7 +211,7 @@ public class PlaybackSessionService implements AutoCloseable {
   // lock of the new playback session comes inside it, and is free because nobody can see it yet.
   private Optional<PlaybackSession> hold(PlaybackSession playback) {
     var holder = Optional.ofNullable(sessions.get(playback.id()));
-    if (holder.isPresent() && !holder.get().hasClosed()) {
+    if (holder.isPresent() && holder.get().isOpen()) {
       return Optional.empty();
     }
 
@@ -268,7 +267,6 @@ public class PlaybackSessionService implements AutoCloseable {
               .playing(playing)
               .clock(clock)
               .recoveryPolicy(recoveryPolicy)
-              .streamingService(streamingService)
               .streamOwners(streamOwners)
               .build();
       return hold(playback);
@@ -390,7 +388,7 @@ public class PlaybackSessionService implements AutoCloseable {
             .streamSessionId(command.streamSessionId())
             .selection(command.selection())
             .position(command.position())
-            .copiedAudioEnd(Optional.empty())
+            .lookedUp(List.of())
             .next(aNewStreamSession())
             .build();
     return answerTo(playback, request)
@@ -984,6 +982,8 @@ public class PlaybackSessionService implements AutoCloseable {
         // Nothing changed that a subscriber or a stream session must hear of.
       }
       case NextStep.AnnounceChange() -> changed(playback);
+      case NextStep.LookUpWhereTheCopiedAudioEnds(var request, var query) ->
+          carryOut(playback, playback.request(request.with(query.askedOf(streamingService))));
       case NextStep.StartStreamSession(var registration) -> startBeside(playback, registration);
       case NextStep.StopStreamSessions stop -> stop(playback, stop, stops);
     }

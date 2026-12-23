@@ -573,6 +573,39 @@ class ForcedImageSubtitleTest {
 
   @Test
   @DisplayName(
+      "Should recover English when its copy fails while the server looks up where French ends")
+  void shouldRecoverEnglishWhenItsCopyFailsWhileTheServerLooksUpWhereFrenchEnds() {
+    var english = start(scannedTrueHd(130, 70));
+    whileTheServerLooksUpWhereTheCopiedAudioEnds(() -> reportCopyFailureOnAnotherThread(english));
+
+    var outcome = switchToFrenchTrueHdRendition(english, Duration.ofMillis(71_999));
+
+    var recovered = current(english);
+    assertThat(rejectionOf(outcome))
+        .isEqualTo(new AudioTrackSwitchRejection.StreamSessionReplaced(recovered));
+    assertThat(readySession(recovered).getMediaProbe().sessionAudioTrackPosition())
+        .hasValue(ENGLISH_AUDIO);
+    assertThat(recovered.formatAttemptCount()).isEqualTo(2);
+    assertThat(rig.streamingService().getAllSessions()).containsExactly(readySession(recovered));
+  }
+
+  @Test
+  @DisplayName("Should answer closed when the viewer stops while the server looks up the end")
+  void shouldAnswerClosedWhenTheViewerStopsWhileTheServerLooksUpTheEnd() {
+    var english = start(scannedTrueHd(130, 70));
+    whileTheServerLooksUpWhereTheCopiedAudioEnds(
+        () -> onAnotherThread(() -> playback.close(requestFor(english))));
+
+    var outcome = switchToFrenchTrueHdRendition(english, Duration.ofMillis(71_999));
+
+    assertThat(rejectionOf(outcome))
+        .isEqualTo(new AudioTrackSwitchRejection.PlaybackSessionClosed());
+    assertThat(rig.streamingService().getAllSessions()).isEmpty();
+    assertThat(rig.transcodeExecutor().getRunningCount()).isZero();
+  }
+
+  @Test
+  @DisplayName(
       "Should add and remove the forced image when switching before the shorter track ends")
   void shouldAddAndRemoveTheForcedImageWhenSwitchingBeforeTheShorterTrackEnds() {
     var english = start(scannedTrueHd(100, 100));
@@ -1200,8 +1233,18 @@ class ForcedImageSubtitleTest {
     rig.transcodeExecutor().setDeliversAudioRenditions(false);
   }
 
+  // The look-up reads what the workers encode before anything else in the switch does.
+  private void whileTheServerLooksUpWhereTheCopiedAudioEnds(Runnable event) {
+    rig.transcodeExecutor().changeWorkersAroundNextVerifiedFamiliesRead(event, () -> {});
+  }
+
   private void reportCopyFailureOnAnotherThread(PlaybackSessionSnapshot english) {
-    CompletableFuture.runAsync(() -> failTheCopyOf(english), Thread::startVirtualThread)
+    onAnotherThread(() -> failTheCopyOf(english));
+  }
+
+  // A lock lets its own thread in again, so an event on the switching thread would not wait for it.
+  private static void onAnotherThread(Runnable event) {
+    CompletableFuture.runAsync(event, Thread::startVirtualThread)
         .orTimeout(5, TimeUnit.SECONDS)
         .join();
   }

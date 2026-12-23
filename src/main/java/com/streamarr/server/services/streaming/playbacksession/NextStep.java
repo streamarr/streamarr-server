@@ -14,6 +14,14 @@ sealed interface NextStep {
   /** Subscribers read the playback session again. */
   record AnnounceChange() implements NextStep {}
 
+  /**
+   * Asks {@code query} and tells the playback session of {@code request} again, with the answer.
+   * The look-up reads what the workers encode, so no event waits for it.
+   */
+  record LookUpWhereTheCopiedAudioEnds(
+      @NonNull TrackSwitchRequest.Audio request, @NonNull CopiedAudioEndQuery query)
+      implements NextStep {}
+
   /** Starts {@code registration} beside what plays. */
   record StartStreamSession(@NonNull StreamSessionRegistration registration) implements NextStep {}
 

@@ -4,7 +4,6 @@ import com.streamarr.server.domain.streaming.MediaProbe;
 import com.streamarr.server.domain.streaming.StreamInfo;
 import com.streamarr.server.services.streaming.CreateStreamSessionCommand;
 import com.streamarr.server.services.streaming.StreamingService;
-import java.time.Duration;
 import java.util.Optional;
 import lombok.NonNull;
 
@@ -14,7 +13,7 @@ record CopiedAudioEndQuery(
     @NonNull MediaProbe source,
     @NonNull Optional<StreamInfo> subtitle) {
 
-  Optional<Duration> askedOf(StreamingService streamingService) {
-    return streamingService.copiedAudioEnd(command, source, subtitle);
+  CopiedAudioEnd askedOf(StreamingService streamingService) {
+    return new CopiedAudioEnd(this, streamingService.copiedAudioEnd(command, source, subtitle));
   }
 }
