@@ -18,6 +18,7 @@ import com.streamarr.server.domain.streaming.EncodeFormat;
 import com.streamarr.server.domain.streaming.ImageSubtitleTrack;
 import com.streamarr.server.domain.streaming.MediaProbe;
 import com.streamarr.server.domain.streaming.SessionAudioDelivery;
+import com.streamarr.server.domain.streaming.ShortCopy;
 import com.streamarr.server.domain.streaming.StreamInfo;
 import com.streamarr.server.domain.streaming.StreamSession;
 import com.streamarr.server.domain.streaming.StreamSessionRegistration;
@@ -211,6 +212,34 @@ class PlaybackSessionTransitionsTest {
     assertThat(playback.snapshot().orElseThrow().imageSubtitleTracks())
         .isNotEmpty()
         .isEqualTo(ImageSubtitleTrack.allOf(PROBE));
+  }
+
+  // The copy failed during the switch and then ended normally, so nothing follows its failure, and
+  // the given-up switch forgets what the earlier format attempts reported.
+  @Test
+  @DisplayName(
+      "Should keep an ended copy playing when an earlier stream session's creation returns after a"
+          + " switch gave up")
+  void shouldKeepAnEndedCopyPlayingWhenAnEarlierCreationReturnsAfterASwitchGaveUp() {
+    var recovery =
+        report(
+                Failure.COPIED_AUDIO_WITHOUT_SAMPLES.of(firstRegistration),
+                copyOf(firstRegistration))
+            .flatMap(FormatAttemptReservation::next)
+            .orElseThrow();
+    var copy = copyOf(recovery.registration());
+    playback.streamSessionStarted(copy);
+    var trackSwitch = switchToTheImageTrackFrom(copy);
+    report(Failure.A_COPY_OUTPUT_MISMATCH.of(copy.getRegistration()), copy);
+    copy.tryMarkShortCopy(new ShortCopy(19, Duration.ofSeconds(120), true));
+    playback.replacementFailed(trackSwitch, new ReplacementFailure.StreamSessionFailed());
+
+    playback.streamSessionStarted(copyOf(firstRegistration));
+
+    assertThat(playback.snapshot().orElseThrow().currentFormatAttempt())
+        .isEqualTo(new PlaybackFormatAttempt.Ready(copy));
+    assertThat(playback.close())
+        .containsExactlyInAnyOrder(firstRegistration, copy.getRegistration());
   }
 
   @Test
@@ -624,16 +653,26 @@ class PlaybackSessionTransitionsTest {
   }
 
   private TrackSwitchId switchTo(int audioTrackPosition) {
-    var outcome =
+    return startingBeside(
         playback.switchAudioTrack(
             firstRegistration.streamSessionId(),
             new SwitchPlaybackAudioTrackCommand.AtPosition(audioTrackPosition),
-            VIEWER_POSITION);
+            VIEWER_POSITION));
+  }
+
+  private TrackSwitchId switchToTheImageTrackFrom(StreamSession playing) {
+    return startingBeside(
+        playback.switchSubtitleTrack(
+            playing.getRegistration().streamSessionId(),
+            new ChosenTrack.Subtitle(new SubtitleTrackChoice.AtPosition(1), VIEWER_POSITION)));
+  }
+
+  private static <R> TrackSwitchId startingBeside(Outcome<TrackSwitch, R> outcome) {
     if (outcome instanceof Outcome.Accepted(TrackSwitch.StartsBeside(var id))) {
       return id;
     }
 
-    throw new AssertionError("The switch from direct play starts beside it: " + outcome);
+    throw new AssertionError("The switch starts beside what plays: " + outcome);
   }
 
   private StreamSessionRegistration streamSessionBeside(TrackSwitchId id) {
