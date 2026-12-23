@@ -290,7 +290,7 @@ record PlaybackSessionState(
 
   private Transition afterTheStart(StreamSessionStarted event) {
     var started = event.streamSession();
-    var beside = trackSwitches.besideOn(started.registration()).filter(_ -> !isClosed());
+    var beside = trackSwitchBesideOn(started.registration());
     if (beside.isPresent()) {
       return completingOrEnding(beside.get(), event);
     }
@@ -299,6 +299,11 @@ record PlaybackSessionState(
     return pendingOn(started.registration())
         .map(pending -> offered.afterTheStartOf(pending, event))
         .orElseGet(() -> Transition.stoppingQuietly(offered, started.registration()));
+  }
+
+  /** The switch that waits beside what plays for stream session {@code registration} to start. */
+  Optional<OpenTrackSwitch> trackSwitchBesideOn(StreamSessionRegistration registration) {
+    return trackSwitches.besideOn(registration).filter(_ -> !isClosed());
   }
 
   private Transition afterTheStartOf(
@@ -790,12 +795,10 @@ record PlaybackSessionState(
   }
 
   private boolean startsBeside(StreamSessionRegistration registration) {
-    return !isClosed()
-        && trackSwitches
-            .besideOn(registration)
-            .flatMap(OpenTrackSwitch::beside)
-            .filter(beside -> !beside.failed())
-            .isPresent();
+    return trackSwitchBesideOn(registration)
+        .flatMap(OpenTrackSwitch::beside)
+        .filter(beside -> !beside.failed())
+        .isPresent();
   }
 
   private PlaybackSessionState afterAFailureOf(

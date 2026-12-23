@@ -378,6 +378,26 @@ class PlaybackSessionTransitionsTest {
     assertThat(toEnd).containsExactly(firstRegistration);
   }
 
+  // A look-up that failed here would leave the late stream session running.
+  @Test
+  @DisplayName(
+      "Should end a late stream session without looking it up when its playback session closed")
+  void shouldEndALateStreamSessionWithoutLookingItUpWhenItsPlaybackSessionClosed() {
+    start(directPlayOf(firstRegistration));
+    var request = requestFor(FRENCH_AUDIO, firstRegistration.streamSessionId());
+    var beside = startedBesideBy(playback.apply(request));
+    playback.apply(new PlaybackSessionEvent.Closed());
+
+    var step =
+        playback.started(
+            encodeBuilder(beside).build(),
+            () -> {
+              throw new IllegalStateException("The stream sessions are unavailable");
+            });
+
+    assertThat(step).isEqualTo(stoppingQuietly(beside));
+  }
+
   @Test
   @DisplayName(
       "Should stay closed and end its stream session when that starts again after the playback"
