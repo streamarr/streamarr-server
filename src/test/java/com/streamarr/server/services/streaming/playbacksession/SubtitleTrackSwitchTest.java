@@ -1290,6 +1290,26 @@ class SubtitleTrackSwitchTest {
         .isEqualTo(new SubtitleTrackSwitchRejection.PlaybackSessionClosed());
   }
 
+  // The viewer read that the switch succeeded, and no message tells them that it no longer does.
+  @Test
+  @DisplayName(
+      "Should keep the chosen subtitle track for later stream sessions when the replacement's"
+          + " software continuation lacks it after the switch succeeded")
+  void shouldKeepTheChosenTrackWhenTheSoftwareContinuationLacksItAfterTheSwitchSucceeded() {
+    var encoding = startEncodingAfterAFailedCopy();
+    storeExtraction(ENGLISH, FRENCH);
+    var switched = accepted(switchTo(encoding, OptionalInt.of(1)));
+    storeExtraction(ENGLISH);
+    nextShape = SubtitleTrackSwitchTest::servingOnlyEnglish;
+    failTheHardwareEncoderOf(registrationOf(switched));
+
+    accepted(playback.switchAudioTrack(audioSwitchTo(current(encoding), FRENCH_AUDIO)));
+
+    assertThat(creations.getLast().audioTrackPosition()).hasValue(FRENCH_AUDIO);
+    assertThat(creations.getLast().subtitleTrackChoice())
+        .isEqualTo(new SubtitleTrackChoice.AtPosition(1));
+  }
+
   // The viewer turns subtitles off once the new stream session is current, before the switch finds
   // that it lacks the chosen track.
   @Test
