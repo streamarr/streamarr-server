@@ -236,7 +236,7 @@ public class ActiveStreamService {
   private List<String> workersOf(StreamSession session) {
     return session.getVariantHandles().keySet().stream()
         .sorted()
-        .map(label -> transcodeExecutor.runningExecutionTarget(session.getSessionId(), label))
+        .map(label -> transcodeExecutor.runningExecutionTarget(session.getRegistration(), label))
         .flatMap(Optional::stream)
         .map(ExecutionTargetId::value)
         .distinct()

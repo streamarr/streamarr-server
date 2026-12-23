@@ -2,6 +2,7 @@ package com.streamarr.server.services.streaming;
 
 import com.streamarr.server.domain.streaming.EncoderInventory;
 import com.streamarr.server.domain.streaming.ExecutionTargetId;
+import com.streamarr.server.domain.streaming.StreamSessionRegistration;
 import com.streamarr.server.domain.streaming.TranscodeDecision;
 import com.streamarr.server.domain.streaming.TranscodeFailure;
 import com.streamarr.server.domain.streaming.TranscodeHandle;
@@ -37,11 +38,24 @@ public interface TranscodeExecutor {
 
   void stop(UUID sessionId);
 
+  default void stop(StreamSessionRegistration registration) {
+    stop(registration.streamSessionId());
+  }
+
   /** Stops the stream's producers and discards retained outcomes when its session is destroyed. */
   void destroySession(UUID sessionId);
 
+  default void destroySession(StreamSessionRegistration registration) {
+    destroySession(registration.streamSessionId());
+  }
+
   /** Stops only the named attempt if it still runs for this stream session and variant. */
   void stopVariant(UUID sessionId, String variantLabel, UUID attemptId);
+
+  default void stopVariant(
+      StreamSessionRegistration registration, String variantLabel, UUID attemptId) {
+    stopVariant(registration.streamSessionId(), variantLabel, attemptId);
+  }
 
   /**
    * Tells the execution target which of its job attempts to pause while a seek's first segment is
@@ -59,11 +73,20 @@ public interface TranscodeExecutor {
 
   boolean isRunning(UUID sessionId, String variantLabel);
 
+  default boolean isRunning(StreamSessionRegistration registration, String variantLabel) {
+    return isRunning(registration.streamSessionId(), variantLabel);
+  }
+
   /**
    * The execution target that runs the variant's job attempt. Empty when no job attempt of the
    * variant runs.
    */
   Optional<ExecutionTargetId> runningExecutionTarget(UUID sessionId, String variantLabel);
+
+  default Optional<ExecutionTargetId> runningExecutionTarget(
+      StreamSessionRegistration registration, String variantLabel) {
+    return runningExecutionTarget(registration.streamSessionId(), variantLabel);
+  }
 
   /**
    * Remains available until the stream session is destroyed, including before its handle is
@@ -71,12 +94,21 @@ public interface TranscodeExecutor {
    */
   Optional<TranscodeFailure> terminalFailure(UUID sessionId);
 
+  default Optional<TranscodeFailure> terminalFailure(StreamSessionRegistration registration) {
+    return terminalFailure(registration.streamSessionId());
+  }
+
   /**
    * Whether the hardware encoder of one of the variant's job attempts failed (ADR 0044). Remains
    * true until the stream session is destroyed, and is true before the failure wakes the variant's
    * held segment requests.
    */
   boolean hasHardwareEncoderFailed(UUID sessionId, String variantLabel);
+
+  default boolean hasHardwareEncoderFailed(
+      StreamSessionRegistration registration, String variantLabel) {
+    return hasHardwareEncoderFailed(registration.streamSessionId(), variantLabel);
+  }
 
   /**
    * The execution target whose worker refused this job attempt of a copy because its copy cap was

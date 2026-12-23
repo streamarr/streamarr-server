@@ -130,8 +130,11 @@ final class SessionVariants {
 
     var media = requested.sibling(left.get());
     var attempt = media.handle().orElseThrow();
-    if (!dispatch.getExecutor().isRunning(requested.id(), requested.label())
-        || dispatch.getExecutor().runningExecutionTarget(media.id(), media.label()).isEmpty()
+    if (!dispatch.getExecutor().isRunning(requested.registration(), requested.label())
+        || dispatch
+            .getExecutor()
+            .runningExecutionTarget(media.registration(), media.label())
+            .isEmpty()
         || !freesTakenSlots(media, shortage)) {
       return false;
     }
@@ -163,7 +166,7 @@ final class SessionVariants {
     return lifecycle(media).workerSlot() == shortage.workerSlot()
         && dispatch
             .getExecutor()
-            .runningExecutionTarget(media.id(), media.label())
+            .runningExecutionTarget(media.registration(), media.label())
             .filter(shortage.usableTargets()::contains)
             .isPresent();
   }

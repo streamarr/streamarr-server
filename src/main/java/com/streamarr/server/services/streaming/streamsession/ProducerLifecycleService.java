@@ -5,6 +5,7 @@ import com.streamarr.server.domain.streaming.MediaTimeRange;
 import com.streamarr.server.domain.streaming.ShortCopy;
 import com.streamarr.server.domain.streaming.StreamDelivery;
 import com.streamarr.server.domain.streaming.StreamSession;
+import com.streamarr.server.domain.streaming.StreamSessionRegistration;
 import com.streamarr.server.domain.streaming.TranscodeDecision;
 import com.streamarr.server.domain.streaming.TranscodeHandle;
 import com.streamarr.server.domain.streaming.TranscodeStatus;
@@ -657,7 +658,7 @@ public class ProducerLifecycleService {
       return false;
     }
 
-    dispatch.getExecutor().stop(session.getSessionId());
+    dispatch.getExecutor().stop(session.getRegistration());
     switches.dropCandidate(sessionId);
     session.suspendActiveVariants();
     runtimeRegistry.save(session);
@@ -701,12 +702,13 @@ public class ProducerLifecycleService {
    * Stops every producer of a session already removed from the registry. Taking the mutex closes
    * the window where a concurrent replace could start a producer for a destroyed session.
    */
-  public void stopForDestroy(UUID sessionId) {
+  public void stopForDestroy(@NonNull StreamSessionRegistration registration) {
+    var sessionId = registration.streamSessionId();
     withSessionLock(
         sessionId,
         () -> {
           try {
-            dispatch.getExecutor().destroySession(sessionId);
+            dispatch.getExecutor().destroySession(registration);
           } finally {
             // Seek state belongs to the stopped attempts. Delivery cleanup can outlive this
             // registration.
