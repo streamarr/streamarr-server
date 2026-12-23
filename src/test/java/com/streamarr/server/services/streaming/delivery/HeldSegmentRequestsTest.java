@@ -110,23 +110,23 @@ class HeldSegmentRequestsTest {
   }
 
   @Test
-  @DisplayName("Should fire the wake of a request that waits for a start when that start ends")
-  void shouldFireTheWakeOfARequestThatWaitsForAStartWhenThatStartEnds() throws Exception {
+  @DisplayName("Should fire the wake of a request that waits for a restart when that restart ends")
+  void shouldFireTheWakeOfARequestThatWaitsForARestartWhenThatRestartEnds() throws Exception {
     var streamSessionId = registration.streamSessionId();
-    var waiting = heldRequests.nextStartWake(streamSessionId);
-    var waitingForAnother = heldRequests.nextStartWake(UUID.randomUUID());
+    var waiting = heldRequests.nextRestartWake(streamSessionId);
+    var waitingForAnother = heldRequests.nextRestartWake(UUID.randomUUID());
 
-    heldRequests.wakeStart(streamSessionId);
+    heldRequests.wakeRestart(streamSessionId);
 
     assertThat(waiting.await(BOUNDED_WAIT)).isTrue();
     assertThat(waitingForAnother.await(NO_WAIT)).isFalse();
   }
 
   @Test
-  @DisplayName("Should count a request that waits for a start until it closes its wake")
-  void shouldCountARequestThatWaitsForAStartUntilItClosesItsWake() {
-    var closed = heldRequests.nextStartWake(registration.streamSessionId());
-    heldRequests.nextStartWake(registration.streamSessionId());
+  @DisplayName("Should count a request that waits for a restart until it closes its wake")
+  void shouldCountARequestThatWaitsForARestartUntilItClosesItsWake() {
+    var closed = heldRequests.nextRestartWake(registration.streamSessionId());
+    heldRequests.nextRestartWake(registration.streamSessionId());
 
     closed.close();
 

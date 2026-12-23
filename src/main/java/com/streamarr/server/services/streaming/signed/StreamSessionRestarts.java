@@ -94,14 +94,14 @@ public class StreamSessionRestarts implements MissingStreamSessions {
       startAgain(url, identity);
     } finally {
       starting.remove(streamSessionId, start);
-      heldRequests.wakeStart(streamSessionId);
+      heldRequests.wakeRestart(streamSessionId);
     }
   }
 
   // Takes the wake before it looks, so a start that ends or a shutdown that begins meanwhile still
   // wakes it. A shutdown ends the request even when the start ended first (ADR 0019).
   private void awaitTheStart(UUID streamSessionId) {
-    try (var wake = heldRequests.nextStartWake(streamSessionId)) {
+    try (var wake = heldRequests.nextRestartWake(streamSessionId)) {
       if (starting.containsKey(streamSessionId) && !heldRequests.isShuttingDown()) {
         wake.await();
       }
