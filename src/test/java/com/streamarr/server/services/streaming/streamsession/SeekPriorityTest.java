@@ -7,6 +7,7 @@ import static com.streamarr.server.fixtures.StreamSessionFixture.mintHandle;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatCode;
 import static org.assertj.core.api.Assertions.assertThatNullPointerException;
+import static org.awaitility.Awaitility.await;
 
 import com.streamarr.server.domain.streaming.ExecutionTargetId;
 import com.streamarr.server.domain.streaming.StreamSession;
@@ -19,7 +20,11 @@ import com.streamarr.server.properties.StreamingProperties;
 import com.streamarr.server.services.streaming.SegmentRequest;
 import com.streamarr.server.services.streaming.events.MediaSegmentPublishedEvent;
 import com.streamarr.server.support.BoundedTask;
+import io.micrometer.core.instrument.MockClock;
+import io.micrometer.core.instrument.simple.SimpleConfig;
+import io.micrometer.core.instrument.simple.SimpleMeterRegistry;
 import java.time.Duration;
+import java.util.Set;
 import java.util.UUID;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.TimeUnit;
@@ -33,7 +38,9 @@ class SeekPriorityTest {
 
   private static final Duration BOUND = Duration.ofSeconds(2);
 
-  private final FakeTranscodeExecutor transcodeExecutor = new FakeTranscodeExecutor();
+  private final MockClock time = new MockClock();
+  private final SimpleMeterRegistry meters = new SimpleMeterRegistry(SimpleConfig.DEFAULT, time);
+  private final SendingExecutor transcodeExecutor = new SendingExecutor();
   private final FakeRuntimeStreamSessionRegistry runtimeRegistry =
       new FakeRuntimeStreamSessionRegistry();
   private final SeekPriority seekPriority =
@@ -41,6 +48,7 @@ class SeekPriorityTest {
           .transcodeExecutor(transcodeExecutor)
           .runtimeRegistry(runtimeRegistry)
           .properties(StreamingProperties.builder().build())
+          .meterRegistry(meters)
           .build();
 
   @Test
@@ -171,6 +179,77 @@ class SeekPriorityTest {
     assertThat(transcodeExecutor.yields().getLast().jobAttemptIds()).containsExactly(attemptId);
   }
 
+  @Test
+  @DisplayName(
+      "Should record how long the server took to send a yield to a seek when a seek pauses a job"
+          + " attempt")
+  void shouldRecordHowLongTheServerTookToSendAYieldToASeekWhenASeekPausesAJobAttempt() {
+    playingAheadOfItsViewer();
+    transcodeExecutor.duringEachYield = () -> time.add(Duration.ofSeconds(2));
+
+    seek();
+
+    var sends =
+        meters
+            .get("streamarr.streaming.pause_command_send")
+            .tag("command", "yield_to_seek")
+            .timer();
+    assertThat(sends.count()).isOne();
+    assertThat(sends.totalTime(TimeUnit.SECONDS)).isEqualTo(2);
+  }
+
+  @Test
+  @DisplayName(
+      "Should record how long a request waited for the pause lock when another thread sends a yield"
+          + " under it")
+  void shouldRecordHowLongARequestWaitedForThePauseLockWhenAnotherThreadSendsAYieldUnderIt()
+      throws Exception {
+    var steady = playingAheadOfItsViewer();
+    var sending = new CountDownLatch(1);
+    var sent = new CountDownLatch(1);
+    transcodeExecutor.duringEachYield =
+        () -> {
+          sending.countDown();
+          awaitUninterruptibly(sent);
+        };
+
+    try (var seek = BoundedTask.start(this::seek)) {
+      assertThat(sending.await(BOUND.toMillis(), TimeUnit.MILLISECONDS)).isTrue();
+      try (var request =
+          BoundedTask.start(() -> seekPriority.mediaSegmentRequested(steady.getSessionId(), 1))) {
+        await().atMost(BOUND).until(request::isBlockedOnAMonitor);
+        time.add(Duration.ofSeconds(3));
+        sent.countDown();
+        request.await(BOUND);
+        seek.await(BOUND);
+      }
+    } finally {
+      sent.countDown();
+    }
+
+    assertThat(
+            meters.get("streamarr.streaming.pause_lock_wait").timer().totalTime(TimeUnit.SECONDS))
+        .isEqualTo(3);
+  }
+
+  private static void awaitUninterruptibly(CountDownLatch latch) {
+    try {
+      latch.await();
+    } catch (InterruptedException _) {
+      Thread.currentThread().interrupt();
+    }
+  }
+
+  // Its own stored media outlasts what a pause needs, and its viewer is at segment 0.
+  private StreamSession playingAheadOfItsViewer() {
+    var session = playingFrom(0);
+    var handle = session.getHandle().orElseThrow();
+    seekPriority.jobAttemptStarted(session, StreamSession.defaultVariant(), handle);
+    seekPriority.mediaSegmentRequested(session.getSessionId(), 0);
+    publish(session.getSessionId(), handle.attemptId(), 0, 9);
+    return session;
+  }
+
   private void seek() {
     var seeking = playingFrom(100);
     seekPriority.seekStarted(
@@ -206,6 +285,17 @@ class SeekPriorityTest {
               .segmentIndex(index)
               .executionTarget(ExecutionTargetId.LOCAL)
               .build());
+    }
+  }
+
+  private static final class SendingExecutor extends FakeTranscodeExecutor {
+
+    private volatile Runnable duringEachYield = () -> {};
+
+    @Override
+    public void yieldToSeek(ExecutionTargetId target, Set<UUID> jobAttemptIds, Duration limit) {
+      duringEachYield.run();
+      super.yieldToSeek(target, jobAttemptIds, limit);
     }
   }
 }

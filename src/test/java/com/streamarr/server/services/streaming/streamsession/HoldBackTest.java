@@ -7,11 +7,14 @@ import com.streamarr.server.fakes.FakeTranscodeExecutor;
 import com.streamarr.server.fakes.FakeTranscodeExecutor.HeldBack;
 import com.streamarr.server.fakes.MutableClock;
 import com.streamarr.server.properties.StreamingProperties;
+import io.micrometer.core.instrument.MockClock;
+import io.micrometer.core.instrument.simple.SimpleConfig;
 import io.micrometer.core.instrument.simple.SimpleMeterRegistry;
 import java.time.Duration;
 import java.util.List;
 import java.util.Map;
 import java.util.UUID;
+import java.util.concurrent.TimeUnit;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
@@ -42,6 +45,33 @@ class HoldBackTest {
 
     assertThat(executor.holdBacks())
         .containsExactly(new HeldBack(WORKER, Map.of(attemptId, Duration.ofSeconds(31))));
+  }
+
+  @Test
+  @DisplayName(
+      "Should record how long the server took to send a hold-back when it holds back a job attempt")
+  void shouldRecordHowLongTheServerTookToSendAHoldBackWhenItHoldsBackAJobAttempt() {
+    var time = new MockClock();
+    var timedMeters = new SimpleMeterRegistry(SimpleConfig.DEFAULT, time);
+    var slowExecutor =
+        new FakeTranscodeExecutor() {
+          @Override
+          public void holdBack(ExecutionTargetId target, Map<UUID, Duration> releaseAfter) {
+            time.add(Duration.ofSeconds(2));
+          }
+        };
+    var timedHoldBack =
+        new HoldBack(slowExecutor, StreamingProperties.builder().build(), clock, timedMeters);
+
+    timedHoldBack.reconsider(sessionId, List.of(lead(WORKER, attemptId, 61)));
+
+    var sends =
+        timedMeters
+            .get("streamarr.streaming.pause_command_send")
+            .tag("command", "hold_back")
+            .timer();
+    assertThat(sends.count()).isOne();
+    assertThat(sends.totalTime(TimeUnit.SECONDS)).isEqualTo(2);
   }
 
   @Test

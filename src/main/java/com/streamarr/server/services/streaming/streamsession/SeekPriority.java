@@ -17,6 +17,7 @@ import com.streamarr.server.services.streaming.segment.MediaSegmentTimelines;
 import com.streamarr.server.services.streaming.segment.SegmentNames;
 import io.micrometer.core.instrument.Counter;
 import io.micrometer.core.instrument.MeterRegistry;
+import io.micrometer.core.instrument.Timer;
 import java.time.Clock;
 import java.time.Duration;
 import java.time.Instant;
@@ -30,6 +31,7 @@ import java.util.Set;
 import java.util.UUID;
 import java.util.function.BiPredicate;
 import java.util.function.IntPredicate;
+import java.util.function.Supplier;
 import java.util.stream.Collectors;
 import java.util.stream.Stream;
 import lombok.Builder;
@@ -49,13 +51,17 @@ public class SeekPriority {
   private static final Duration FRESH_REPORT = Duration.ofSeconds(30);
   private static final String YIELDED_ATTEMPTS_METRIC =
       "streamarr.streaming.seek_yielded_job_attempts";
+  private static final String LOCK_WAIT_METRIC = "streamarr.streaming.pause_lock_wait";
 
   private final TranscodeExecutor transcodeExecutor;
   private final RuntimeStreamSessionRegistry runtimeRegistry;
   private final HeldRequestQuery heldRequests;
   private final StreamingProperties properties;
   private final Clock clock;
+  private final MeterRegistry meterRegistry;
   private final Counter yieldedAttempts;
+  private final Timer lockWaits;
+  private final Timer yieldSends;
   // Guarded by this monitor.
   private final HoldBack holdBack;
 
@@ -79,6 +85,7 @@ public class SeekPriority {
     this.runtimeRegistry = runtimeRegistry;
     this.heldRequests = heldRequests;
     this.properties = properties;
+    this.meterRegistry = meterRegistry;
     var chosenClock = clock;
     if (chosenClock == null) {
       chosenClock = Clock.systemUTC();
@@ -89,7 +96,27 @@ public class SeekPriority {
         Counter.builder(YIELDED_ATTEMPTS_METRIC)
             .description("Job attempts that a yield-to-seek command names and the last one did not")
             .register(meterRegistry);
+    lockWaits =
+        Timer.builder(LOCK_WAIT_METRIC)
+            .description("How long a thread waited for the lock that guards job attempt pauses")
+            .register(meterRegistry);
+    yieldSends = PauseCommand.YIELD_TO_SEEK.sendTimer(meterRegistry);
     holdBack = new HoldBack(transcodeExecutor, properties, chosenClock, meterRegistry);
+  }
+
+  private <T> T withPauseLock(Supplier<T> action) {
+    var wait = Timer.start(meterRegistry);
+    synchronized (this) {
+      wait.stop(lockWaits);
+      return action.get();
+    }
+  }
+
+  private void withPauseLock(Runnable action) {
+    withPauseLock(() -> {
+      action.run();
+      return null;
+    });
   }
 
   private record VariantKey(UUID sessionId, String variantLabel) {}
@@ -141,7 +168,11 @@ public class SeekPriority {
    * segment. It replaces a seek that the variant still waited on. The seek's worker learns what to
    * pause once {@link #variantChanged} finds the seek's job attempt running.
    */
-  synchronized void seekStarted(@NonNull SegmentRequest starting) {
+  void seekStarted(@NonNull SegmentRequest starting) {
+    withPauseLock(() -> startSeek(starting));
+  }
+
+  private void startSeek(SegmentRequest starting) {
     var sessionId = starting.sessionId();
     var segmentIndex = SegmentNames.indexOf(starting.segmentName()).orElseThrow();
     // A video request, noted before its relocation, places the viewer until the next one. When a
@@ -162,8 +193,11 @@ public class SeekPriority {
    * A segment request of the variant waits for its segment, so the variant's job attempt stops
    * yielding at once.
    */
-  synchronized void segmentRequestWaits(
-      @NonNull StreamSession session, @NonNull String variantLabel) {
+  void segmentRequestWaits(@NonNull StreamSession session, @NonNull String variantLabel) {
+    withPauseLock(() -> stopYielding(session, variantLabel));
+  }
+
+  private void stopYielding(StreamSession session, String variantLabel) {
     reconsiderHoldBacks(session.getSessionId());
     var attempt = session.getVariantHandle(variantLabel).map(TranscodeHandle::attemptId);
     if (attempt.isEmpty()) {
@@ -183,7 +217,11 @@ public class SeekPriority {
    * stored media can move the viewer past the lead of a job attempt that a yield named, so the
    * yield is sent again without it.
    */
-  synchronized void mediaSegmentRequested(@NonNull UUID sessionId, int segmentIndex) {
+  void mediaSegmentRequested(@NonNull UUID sessionId, int segmentIndex) {
+    withPauseLock(() -> moveViewer(sessionId, segmentIndex));
+  }
+
+  private void moveViewer(UUID sessionId, int segmentIndex) {
     highestRequestedSegments.merge(sessionId, segmentIndex, Math::max);
     newestRequestedSegments.put(sessionId, segmentIndex);
     var attempts =
@@ -203,8 +241,8 @@ public class SeekPriority {
    * The request ended, with its segment, without it or with a failure, which ends the seek that it
    * started. An audio rendition's request can have moved to another variant since.
    */
-  synchronized void segmentRequestEnded(@NonNull SegmentRequest ended) {
-    endSeeks((_, seek) -> seek.arrival() == ended.arrival());
+  void segmentRequestEnded(@NonNull SegmentRequest ended) {
+    withPauseLock(() -> endSeeks((_, seek) -> seek.arrival() == ended.arrival()));
   }
 
   /**
@@ -219,12 +257,12 @@ public class SeekPriority {
         new RunningVariant(
             session.getVariantHandle(variantLabel).map(TranscodeHandle::attemptId),
             runningTarget(session, variantLabel));
-    variantChangedTo(session, variantLabel, running);
+    withPauseLock(() -> variantChangedTo(session, variantLabel, running));
   }
 
   private record RunningVariant(Optional<UUID> attemptId, Optional<ExecutionTargetId> target) {}
 
-  private synchronized void variantChangedTo(
+  private void variantChangedTo(
       StreamSession session, String variantLabel, RunningVariant running) {
     reconsiderHoldBacks(session.getSessionId());
     var key = new VariantKey(session.getSessionId(), variantLabel);
@@ -285,10 +323,14 @@ public class SeekPriority {
    * The job attempt started. A relocation, a recovery replacement or an on-demand start can begin
    * before media that the variant already stored, which the job attempt reproduces first.
    */
-  synchronized void jobAttemptStarted(
+  void jobAttemptStarted(
       @NonNull StreamSession session,
       @NonNull String variantLabel,
       @NonNull TranscodeHandle handle) {
+    withPauseLock(() -> noteStart(session, variantLabel, handle));
+  }
+
+  private void noteStart(StreamSession session, String variantLabel, TranscodeHandle handle) {
     var output = outputOf(new VariantKey(session.getSessionId(), variantLabel));
     output.newest = Optional.of(ownOutputAtStart(session, variantLabel, handle));
   }
@@ -298,7 +340,11 @@ public class SeekPriority {
   }
 
   /** A job attempt's upload stored the media segment, which counts as that job attempt's output. */
-  synchronized void mediaSegmentPublished(@NonNull MediaSegmentPublishedEvent published) {
+  void mediaSegmentPublished(@NonNull MediaSegmentPublishedEvent published) {
+    withPauseLock(() -> noteStored(published));
+  }
+
+  private void noteStored(MediaSegmentPublishedEvent published) {
     var sessionId = published.streamSessionId();
     // An upload can end after its stream session, which has left the registry before it is
     // forgotten here.
@@ -316,8 +362,12 @@ public class SeekPriority {
    * its first segment; a segment only another attempt stored says nothing of its progress (ADR
    * 0019). It does not say whether the segment store still holds the segment.
    */
-  synchronized boolean runningJobAttemptHasStored(
+  boolean runningJobAttemptHasStored(
       @NonNull StreamSession session, @NonNull String variantLabel, int segmentIndex) {
+    return withPauseLock(() -> hasReached(session, variantLabel, segmentIndex));
+  }
+
+  private boolean hasReached(StreamSession session, String variantLabel, int segmentIndex) {
     return session
         .getVariantHandle(variantLabel)
         .filter(handle -> handle.startSequenceNumber() <= segmentIndex)
@@ -410,7 +460,11 @@ public class SeekPriority {
   }
 
   /** The stream session ended, so its seeks wait for nothing. */
-  synchronized void forgetSession(@NonNull UUID sessionId) {
+  void forgetSession(@NonNull UUID sessionId) {
+    withPauseLock(() -> forget(sessionId));
+  }
+
+  private void forget(UUID sessionId) {
     holdBack.forget(sessionId);
     highestRequestedSegments.remove(sessionId);
     newestRequestedSegments.remove(sessionId);
@@ -451,7 +505,8 @@ public class SeekPriority {
       yielding.put(target, named);
     }
 
-    transcodeExecutor.yieldToSeek(target, named, properties.seekPriorityHoldLimit());
+    yieldSends.record(
+        () -> transcodeExecutor.yieldToSeek(target, named, properties.seekPriorityHoldLimit()));
     yieldedAttempts.increment((double) newlyNamed);
     log.debug(
         "Sent a yield to seek to {} naming {} job attempts, {} newly",
