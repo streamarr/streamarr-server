@@ -200,12 +200,8 @@ class RequestsDuringAnotherDispatchTest {
     streamSessions.beforeNextLookupOf(
         switching.getSessionId(), () -> otherDispatch.set(GatedDispatch.sending(listener)));
 
-    try (var start = BoundedTask.start(() -> lifecycle.startFirstListedVariant(newcomer))) {
-      await().atMost(BOUND).until(start::isBlockedOnAMonitor);
-      reportStartupFailed(worker, switching, "1080p");
-      otherDispatch.get().release();
-      start.await(BOUND);
-    }
+    actWhileTheStartWaits(
+        newcomer, otherDispatch, () -> reportStartupFailed(worker, switching, "1080p"));
 
     assertThat(worker.commands()).noneMatch(EstablishWorkerSessionResponse::hasStopVariant);
     assertThat(isRunning(switching, "480p")).isTrue();
@@ -236,12 +232,7 @@ class RequestsDuringAnotherDispatchTest {
                   }
                 }));
 
-    try (var start = BoundedTask.start(() -> lifecycle.startFirstListedVariant(newcomer))) {
-      await().atMost(BOUND).until(start::isBlockedOnAMonitor);
-      examined.get().disconnect();
-      otherDispatch.get().release();
-      start.await(BOUND);
-    }
+    actWhileTheStartWaits(newcomer, otherDispatch, () -> examined.get().disconnect());
 
     assertThat(isRunning(newcomer, "480p")).isTrue();
     assertThat(isRunning(first, "1080p")).isTrue();
@@ -366,6 +357,26 @@ class RequestsDuringAnotherDispatchTest {
 
     assertThat(lifecycle.recoverResolved(request).result()).isEqualTo(RecoveryResult.WAITING);
     assertThat(workerOf(session, "480p")).contains(full.executionTarget());
+  }
+
+  // A start that waits for the monitor ignores an interrupt, so the dispatch always ends first.
+  private void actWhileTheStartWaits(
+      StreamSession newcomer,
+      AtomicReference<GatedDispatch> otherDispatch,
+      BoundedTask.Action action)
+      throws Exception {
+    try (var start = BoundedTask.start(() -> lifecycle.startFirstListedVariant(newcomer))) {
+      try {
+        await()
+            .atMost(BOUND)
+            .until(() -> otherDispatch.get() != null && start.isBlockedOnAMonitor());
+        action.run();
+        otherDispatch.get().release();
+        start.await(BOUND);
+      } finally {
+        Optional.ofNullable(otherDispatch.get()).ifPresent(GatedDispatch::close);
+      }
+    }
   }
 
   private void recoverOnAnotherThread(StreamSession session) {
