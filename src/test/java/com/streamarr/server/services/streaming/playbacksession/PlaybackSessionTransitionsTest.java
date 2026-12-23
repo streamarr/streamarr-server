@@ -1053,7 +1053,7 @@ class PlaybackSessionTransitionsTest {
         case TrackSwitch.StartsAfter(var id) -> {
           secondSwitchStarted = true;
           startAtOnce(session.formatAttemptOf(id));
-          assertTheSecondSwitchTook(session.answerAfterTheEncode(id));
+          assertTheSecondSwitchTook(session.answerOf(id));
           session.answered(id);
         }
       }
@@ -1248,13 +1248,9 @@ class PlaybackSessionTransitionsTest {
           whyItFailed(ended)
               .<Outcome<PlaybackSessionSnapshot, ReplacementFailure>>map(Outcome::rejected)
               .orElseGet(() -> Outcome.accepted(session.snapshot().orElseThrow()));
-      assertThat(answerOf(ended.id())).as(described("the answer")).isEqualTo(expected);
+      assertThat(session.answerOf(ended.id())).as(described("the answer")).isEqualTo(expected);
       session.answered(ended.id());
       switchToAnswer = Optional.empty();
-    }
-
-    private Outcome<PlaybackSessionSnapshot, ReplacementFailure> answerOf(TrackSwitchId id) {
-      return switchReplacesAnEncode ? session.answerAfterTheEncode(id) : session.answerOf(id);
     }
 
     // What ended playback comes first, and only then why the switch's own stream session does not

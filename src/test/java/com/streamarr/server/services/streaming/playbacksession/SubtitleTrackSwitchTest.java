@@ -1148,6 +1148,46 @@ class SubtitleTrackSwitchTest {
         .isEqualTo(new SubtitleTrackChoice.LanguagePreferences());
   }
 
+  @Test
+  @DisplayName(
+      "Should keep the earlier subtitle choice in the recovery when the replacement of an encoding"
+          + " stream session lacks the chosen track and fails before the switch answers")
+  void shouldKeepTheEarlierSubtitleChoiceWhenAReplacementWithoutTheTrackFailsBeforeTheAnswer() {
+    var encoding = startEncodingAfterAFailedCopy();
+    storeExtraction(ENGLISH, FRENCH);
+    whileTheNextStreamSessionStarts = () -> storeExtraction(ENGLISH);
+    onceTheLastStreamSessionIsReady =
+        Optional.of(() -> failTheHardwareEncoderOf(creations.getLast().registration()));
+
+    var outcome = switchTo(encoding, OptionalInt.of(1));
+
+    assertThat(rejectionOf(outcome))
+        .isEqualTo(new SubtitleTrackSwitchRejection.SubtitleTrackNotExtracted());
+    assertThat(creations).hasSize(4);
+    assertThat(creations.getLast().subtitleTrackChoice())
+        .isEqualTo(new SubtitleTrackChoice.LanguagePreferences());
+  }
+
+  @Test
+  @DisplayName(
+      "Should refuse the switch when its stream session lacks the chosen track and the recovery"
+          + " after it still starts")
+  void shouldRefuseTheSwitchWhenTheRecoveryAfterAReplacementWithoutTheTrackStillStarts() {
+    var encoding = startEncodingAfterAFailedCopy();
+    storeExtraction(ENGLISH, FRENCH);
+    var queued = new ArrayDeque<Runnable>();
+    laterFormatAttempts = queued::add;
+    whileTheNextStreamSessionStarts = () -> storeExtraction(ENGLISH);
+    onceTheLastStreamSessionIsReady =
+        Optional.of(() -> failTheHardwareEncoderOf(creations.getLast().registration()));
+
+    var outcome = switchTo(encoding, OptionalInt.of(1));
+
+    assertThat(rejectionOf(outcome))
+        .isEqualTo(new SubtitleTrackSwitchRejection.SubtitleTrackNotExtracted());
+    assertThat(queued).hasSize(1);
+  }
+
   // The viewer turns subtitles off once the new stream session is current, before the switch finds
   // that it lacks the chosen track.
   @Test
