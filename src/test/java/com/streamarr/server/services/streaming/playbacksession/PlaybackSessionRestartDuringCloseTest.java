@@ -177,11 +177,12 @@ class PlaybackSessionRestartDuringCloseTest {
           + " error")
   void shouldEndTheStreamSessionWhenTheChangeOfItsClosedPlaybackSessionFailsWithAnError() {
     started();
+    var request = request();
     events.whilePublishing(_ -> {
       throw new LinkageError("The subscriptions are unavailable");
     });
 
-    assertThatThrownBy(() -> service.close(request())).isInstanceOf(LinkageError.class);
+    assertThatThrownBy(() -> service.close(request)).isInstanceOf(LinkageError.class);
 
     assertThat(streams.getAllSessions()).isEmpty();
   }
