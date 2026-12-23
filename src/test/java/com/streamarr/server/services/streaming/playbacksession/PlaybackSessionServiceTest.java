@@ -6682,6 +6682,11 @@ class PlaybackSessionServiceTest {
 
     @Override
     public void destroySessions(Collection<StreamSessionRegistration> registrations) {
+      // The real service has nothing to clean up then, so nothing can fail.
+      if (registrations.isEmpty()) {
+        return;
+      }
+
       registrations.forEach(registration -> sessions.remove(registration.streamSessionId()));
       if (afterNextDestroy != null) {
         var callback = afterNextDestroy;
