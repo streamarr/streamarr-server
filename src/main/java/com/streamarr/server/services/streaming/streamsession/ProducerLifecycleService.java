@@ -209,10 +209,15 @@ public class ProducerLifecycleService {
       StreamSessionRegistration registration,
       SlotShortage shortage,
       BiFunction<Boolean, SessionVariantsLookup, T> next) {
+    var search =
+        new RoomSearch(
+            registration.streamSessionId(),
+            shortage,
+            () -> runtimeRegistry.find(registration).isPresent());
     var stopped =
         shortage.any()
-            && runtimeRegistry.find(registration).isPresent()
-            && stopLeftVariantOfAnotherStreamSession(registration.streamSessionId(), shortage);
+            && search.stillNeeded().getAsBoolean()
+            && stopLeftVariantOfAnotherStreamSession(search);
     return withSessionVariants(registration, lookup -> next.apply(stopped, lookup));
   }
 
@@ -572,25 +577,26 @@ public class ProducerLifecycleService {
    * session mutex. Answers whether it stopped one.
    */
   boolean stopLeftVariantOfAnotherStreamSession(UUID sessionId, TranscodeDecision decision) {
-    return stopLeftVariantOfAnotherStreamSession(
-        sessionId, dispatch.shortage(VariantRequirements.initial(decision)));
+    var shortage = dispatch.shortage(VariantRequirements.initial(decision));
+    return stopLeftVariantOfAnotherStreamSession(new RoomSearch(sessionId, shortage, () -> true));
   }
 
   // Answers whether it stopped one. It takes another stream session's mutex only when that mutex is
   // free, so it never waits on another stream session's work. A caller that held its own mutex
   // would keep two stream sessions that look for room at once from taking each other's mutex.
-  private boolean stopLeftVariantOfAnotherStreamSession(UUID sessionId, SlotShortage shortage) {
+  private boolean stopLeftVariantOfAnotherStreamSession(RoomSearch search) {
     if (sessionMutex.isAnyMutexHeldByCurrentThread()) {
       throw new IllegalStateException(
           "A stream session mutex is held while stopping another stream session's left variant");
     }
 
-    if (!shortage.any()) {
+    if (!search.shortage().any()) {
       return false;
     }
 
     for (var other : switches.candidates()) {
-      if (!other.streamSessionId().equals(sessionId) && tryStopLeftVariant(other, shortage)) {
+      if (!other.streamSessionId().equals(search.streamSessionId())
+          && tryStopLeftVariant(other, search)) {
         return true;
       }
     }
@@ -598,21 +604,20 @@ public class ProducerLifecycleService {
     return false;
   }
 
-  private boolean tryStopLeftVariant(
-      StreamSessionRegistration registration, SlotShortage shortage) {
+  private boolean tryStopLeftVariant(StreamSessionRegistration registration, RoomSearch search) {
     var lock = sessionMutex.getMutex(registration.streamSessionId());
     if (!lock.tryLock()) {
       return false;
     }
 
     try {
-      return doStopLeftVariant(registration, shortage);
+      return doStopLeftVariant(registration, search);
     } finally {
       lock.unlock();
     }
   }
 
-  private boolean doStopLeftVariant(StreamSessionRegistration registration, SlotShortage shortage) {
+  private boolean doStopLeftVariant(StreamSessionRegistration registration, RoomSearch search) {
     var session = runtimeRegistry.find(registration);
     var owner = sessions.get(registration);
     if (session.isEmpty() || owner == null) {
@@ -621,7 +626,7 @@ public class ProducerLifecycleService {
     }
 
     var current = session.get();
-    return owner.stopLeft(media.of(current, requestedVariant(current)), shortage);
+    return owner.stopLeft(media.of(current, requestedVariant(current)), search);
   }
 
   /** The request waits for its segment, so no seek pauses the job attempt that produces it. */

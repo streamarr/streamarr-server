@@ -9,6 +9,7 @@ import com.streamarr.server.domain.streaming.TranscodeHandle;
 import com.streamarr.server.domain.streaming.TranscodeStatus;
 import com.streamarr.server.exceptions.SessionNotFoundException;
 import com.streamarr.server.exceptions.TranscodeException;
+import com.streamarr.server.services.streaming.LeftVariantStop;
 import com.streamarr.server.services.streaming.RuntimeStreamSessionRegistry;
 import com.streamarr.server.services.streaming.SegmentRequest;
 import com.streamarr.server.services.streaming.StartRefusal;
@@ -100,7 +101,17 @@ abstract sealed class VariantLifecycle permits CopyVariantLifecycle, EncodeVaria
   }
 
   final boolean stop(VariantMedia media, UUID attemptId) {
-    if (!stopAndCheckCurrentAttempt(media, attemptId)) {
+    executor().stopVariant(media.registration(), media.label(), attemptId);
+    return retire(media, attemptId);
+  }
+
+  /** As {@link #stop}, but only while the start that lacks room still needs it (ADR 0089). */
+  final boolean stopLeft(VariantMedia media, LeftVariantStop stop) {
+    return executor().stopLeftVariant(stop) && retire(media, stop.attemptId());
+  }
+
+  private static boolean retire(VariantMedia media, UUID attemptId) {
+    if (media.current(attemptId).isEmpty()) {
       return false;
     }
 

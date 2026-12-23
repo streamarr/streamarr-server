@@ -100,8 +100,13 @@ final class ActiveJobAttempt {
    * runs, so its slot stays taken until the worker has been told.
    */
   boolean stop() {
+    return stopIf(() -> true);
+  }
+
+  /** As {@link #stop}, if the condition holds once the operation in flight has ended. */
+  boolean stopIf(BooleanSupplier condition) {
     synchronized (operation) {
-      if (!isRunning()) {
+      if (!isRunning() || !condition.getAsBoolean()) {
         return false;
       }
 

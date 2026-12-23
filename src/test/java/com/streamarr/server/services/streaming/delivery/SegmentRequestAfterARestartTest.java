@@ -175,7 +175,7 @@ class SegmentRequestAfterARestartTest {
     var restarted = new AtomicReference<StreamSession>();
 
     var delivery =
-        deliverPausedBeforeItMakesRoom(
+        deliverPausedOnceItMakesRoom(
             ended,
             () -> {
               workers.limitJobSlots(3);
@@ -205,6 +205,44 @@ class SegmentRequestAfterARestartTest {
 
     var delivery =
         deliverPausedBeforeItMakesRoom(ended, () -> streaming.destroySession(streamSessionId));
+
+    assertThat(delivery).isInstanceOf(SegmentDelivery.SessionEnded.class);
+    assertThat(runningVariants(other)).containsExactly("1080p", "480p");
+  }
+
+  private enum RoomForTheSwitch {
+    A_NEW_JOB_SLOT,
+    THE_END_OF_ANOTHER_STREAM_SESSION
+  }
+
+  @ParameterizedTest(name = "{0}")
+  @EnumSource(RoomForTheSwitch.class)
+  @DisplayName(
+      "Should keep a variant that another player left only after the request's stream session ended"
+          + " when the request had already begun to make room")
+  void shouldKeepAVariantLeftOnlyAfterTheRequestingStreamSessionEnded(RoomForTheSwitch room)
+      throws Exception {
+    var ended = started();
+    play(ended);
+    workers.markDead(streamSessionId, "480p");
+    var other = started(UUID.randomUUID());
+    play(other);
+    var third = started(UUID.randomUUID());
+    if (room == RoomForTheSwitch.THE_END_OF_ANOTHER_STREAM_SESSION) {
+      play(third);
+    }
+
+    workers.limitJobSlots(workers.getRunningCount());
+
+    var delivery =
+        deliverPausedOnceItMakesRoom(
+            ended,
+            () -> {
+              streaming.destroySession(streamSessionId);
+              streaming.destroySession(third.getSessionId());
+              workers.limitJobSlots(2);
+              switchTo1080p(other);
+            });
 
     assertThat(delivery).isInstanceOf(SegmentDelivery.SessionEnded.class);
     assertThat(runningVariants(other)).containsExactly("1080p", "480p");
@@ -247,6 +285,12 @@ class SegmentRequestAfterARestartTest {
         })) {
       return request.await(BOUND);
     }
+  }
+
+  // The request has found its stream session once more and now looks for a left variant.
+  private SegmentDelivery deliverPausedOnceItMakesRoom(StreamSession session, Runnable meanwhile)
+      throws Exception {
+    return deliverPausedBeforeItMakesRoom(session, () -> registry.afterNextLookUp(meanwhile));
   }
 
   // The player leaves 480p, which runs until 1080p delivers.
