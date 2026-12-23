@@ -97,7 +97,7 @@ record FormatRecovery(@NonNull FormatRecoveryPolicy policy, @NonNull FormatFailu
     var learned = learning(failure, current);
     return switch (failure) {
       case StreamSessionFailure.TranscodeFailedTerminally(var _, var reason) ->
-          new PlaybackEnds(this, reason);
+          new PlaybackEnds(learned, reason);
       case StreamSessionFailure.CopiedStreamsWithoutSamples(
               var _,
               var _,
