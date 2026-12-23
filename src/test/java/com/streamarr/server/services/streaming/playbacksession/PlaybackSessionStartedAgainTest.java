@@ -222,13 +222,29 @@ class PlaybackSessionStartedAgainTest {
         Arguments.of(
             "direct play of the first audio track",
             directPlaySessionBuilder().directPlayAudioTrackPosition(OptionalInt.of(0))),
-        Arguments.of(
-            "HLS without the track as a rendition",
-            defaultSessionBuilder()
-                .transcodeDecision(
-                    remuxDecisionBuilder()
-                        .audioDelivery(aReplacementAudioTrackBeside(1, 2))
-                        .build())));
+        Arguments.of("HLS without the track as a rendition", hlsWithoutTheSecondAudioTrack()));
+  }
+
+  @Test
+  @DisplayName(
+      "Should answer the closed playback session when an audio switch names a track that ended at"
+          + " the viewer's position")
+  void shouldAnswerTheClosedPlaybackSessionWhenAnAudioSwitchNamesATrackThatEnded() {
+    var playing =
+        hlsWithoutTheSecondAudioTrack()
+            .authority(authority)
+            .mediaProbe(probeWithTwoAudioTracks())
+            .build();
+    service.startAgain(startAgain(playing));
+    var endOfTheTrack = playing.getMediaProbe().duration();
+
+    var answer =
+        service.switchAudioTrack(
+            audioSwitch(playing).audioTrackPosition(1).position(endOfTheTrack).build());
+
+    assertThat(answer)
+        .isEqualTo(Outcome.rejected(new AudioTrackSwitchRejection.PlaybackSessionClosed()));
+    assertThatThePlaybackSessionStillPlays(playing);
   }
 
   @Test
@@ -546,6 +562,12 @@ class PlaybackSessionStartedAgainTest {
         .mediaProbe(probe)
         .transcodeDecision(remuxDecisionBuilder().audioDelivery(renditions).build())
         .build();
+  }
+
+  private static StreamSession.StreamSessionBuilder hlsWithoutTheSecondAudioTrack() {
+    return defaultSessionBuilder()
+        .transcodeDecision(
+            remuxDecisionBuilder().audioDelivery(aReplacementAudioTrackBeside(1, 2)).build());
   }
 
   // The default track is copied in a rendition, and the other track plays only as the default
