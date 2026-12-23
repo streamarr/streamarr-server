@@ -1,14 +1,17 @@
 package com.streamarr.server.services.streaming.playbacksession;
 
+import static com.streamarr.server.fixtures.StreamSessionFixture.defaultProbeBuilder;
 import static com.streamarr.server.fixtures.StreamSessionFixture.defaultSessionBuilder;
 import static com.streamarr.server.fixtures.StreamSessionFixture.fullTranscodeDecisionBuilder;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatIllegalArgumentException;
 
+import com.streamarr.server.domain.streaming.CompatibleBase;
 import com.streamarr.server.domain.streaming.DecisionReason;
 import com.streamarr.server.domain.streaming.EncodeFormat;
 import com.streamarr.server.domain.streaming.StreamSessionFacts;
 import com.streamarr.server.domain.streaming.VideoRange;
+import com.streamarr.server.fixtures.VideoPlaybackFactsFixture;
 import com.streamarr.server.services.streaming.PlaybackDecision;
 import java.util.List;
 import java.util.Optional;
@@ -55,13 +58,13 @@ class FormatAttemptDecisionsTest {
   }
 
   @Test
-  @DisplayName("Should find that an earlier format attempt played HDR when it was not the last")
-  void shouldFindThatAnEarlierFormatAttemptPlayedHdrWhenItWasNotTheLast() {
+  @DisplayName("Should find SDR in place of HDR when an earlier format attempt played HDR")
+  void shouldFindSdrInPlaceOfHdrWhenAnEarlierFormatAttemptPlayedHdr() {
     var hdr = first.adding(encodeOf(VideoRange.PQ), NO_CAUSE);
     var thenSdr = hdr.startingAnother().adding(encodeOf(VideoRange.SDR), NO_CAUSE);
 
-    assertThat(hdr.anEarlierFormatAttemptPlayedHdr()).isFalse();
-    assertThat(thenSdr.anEarlierFormatAttemptPlayedHdr()).isTrue();
+    assertThat(hdr.playsSdrWhereHdrWasKept(false)).isFalse();
+    assertThat(thenSdr.playsSdrWhereHdrWasKept(false)).isTrue();
   }
 
   @Test
@@ -76,7 +79,7 @@ class FormatAttemptDecisionsTest {
             .startingAnother()
             .adding(encodeOf(VideoRange.SDR), NO_CAUSE);
 
-    assertThat(decisions.anEarlierFormatAttemptPlayedHdr()).isFalse();
+    assertThat(decisions.playsSdrWhereHdrWasKept(false)).isFalse();
   }
 
   @Test
@@ -156,9 +159,13 @@ class FormatAttemptDecisionsTest {
     return PlaybackDecision.of(formatAttempt, encodeOf(VideoRange.SDR), NO_CAUSE);
   }
 
+  // It encodes an HDR source, so SDR can only follow from the server's decision.
   private static StreamSessionFacts encodeOf(VideoRange range) {
     var format = range == VideoRange.SDR ? EncodeFormat.SDR_8_BIT : EncodeFormat.hdr(range);
+    var pq = VideoPlaybackFactsFixture.rangeWithoutEnhancement(CompatibleBase.PQ);
+    var source = VideoPlaybackFactsFixture.sdrH264FactsBuilder().dynamicRange(pq).build();
     return defaultSessionBuilder()
+        .mediaProbe(defaultProbeBuilder().videoPlaybackFacts(Optional.of(source)).build())
         .transcodeDecision(fullTranscodeDecisionBuilder("hevc").videoEncodeFormat(format).build())
         .build()
         .facts();
