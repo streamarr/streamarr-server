@@ -56,9 +56,10 @@ public class ProducerLifecycleService {
   private final ConcurrentHashMap<StreamSessionRegistration, SessionVariants> sessions =
       new ConcurrentHashMap<>();
 
-  // The start that holds a stream session identifier, until its delivery cleanup has run. No later
-  // start gets the identifier before that (ADR 0129).
-  private final ConcurrentHashMap<UUID, StreamSessionRegistration> holders =
+  // The start that holds a stream session identifier until its delivery cleanup has run, and no
+  // later start gets it before. A late hardware failure of an earlier start needs this, because
+  // playback still finds a stream session by its identifier (ADR 0129).
+  private final ConcurrentHashMap<UUID, StreamSessionRegistration> registrationByHeldIdentifier =
       new ConcurrentHashMap<>();
 
   private final VariantSwitches switches = new VariantSwitches();
@@ -221,7 +222,9 @@ public class ProducerLifecycleService {
    * any other job attempt changes nothing.
    */
   void restartStallClock(
-      @NonNull StreamSessionRegistration registration, String variantLabel, UUID attemptId) {
+      @NonNull StreamSessionRegistration registration,
+      @NonNull String variantLabel,
+      @NonNull UUID attemptId) {
     runWithSessionVariants(
         registration,
         lookup -> {
@@ -249,7 +252,7 @@ public class ProducerLifecycleService {
    * attempt of the variant, the startup stall threshold bounds the wait.
    */
   public Duration timeUntilStall(
-      @NonNull StreamSessionRegistration registration, String variantLabel) {
+      @NonNull StreamSessionRegistration registration, @NonNull String variantLabel) {
     return withSessionLock(
         registration.streamSessionId(),
         () -> {
@@ -295,7 +298,7 @@ public class ProducerLifecycleService {
   // earlier start never finds the new one without its holder.
   private boolean registerAsHolder(StreamSession session) {
     var id = session.getSessionId();
-    if (holders.putIfAbsent(id, session.getRegistration()) != null) {
+    if (registrationByHeldIdentifier.putIfAbsent(id, session.getRegistration()) != null) {
       return false;
     }
 
@@ -303,7 +306,7 @@ public class ProducerLifecycleService {
       return true;
     }
 
-    holders.remove(id);
+    registrationByHeldIdentifier.remove(id);
     return false;
   }
 
@@ -314,7 +317,7 @@ public class ProducerLifecycleService {
   private void forget(StreamSessionRegistration registration) {
     sessions.remove(registration);
     switches.forget(registration);
-    holders.remove(registration.streamSessionId(), registration);
+    registrationByHeldIdentifier.remove(registration.streamSessionId(), registration);
   }
 
   /**
@@ -642,7 +645,7 @@ public class ProducerLifecycleService {
    * variant of an earlier start is, while a later start holds the stream session identifier.
    */
   public boolean isRequestedVariant(
-      @NonNull StreamSessionRegistration registration, String variantLabel) {
+      @NonNull StreamSessionRegistration registration, @NonNull String variantLabel) {
     var requested =
         switches
             .selection(registration)
@@ -652,7 +655,7 @@ public class ProducerLifecycleService {
   }
 
   private boolean anotherStartHoldsTheIdentifierOf(StreamSessionRegistration registration) {
-    var holder = holders.get(registration.streamSessionId());
+    var holder = registrationByHeldIdentifier.get(registration.streamSessionId());
     return holder != null && !holder.equals(registration);
   }
 
@@ -737,7 +740,7 @@ public class ProducerLifecycleService {
               .ifPresent(registration -> {
                 sessions.remove(registration);
                 switches.dropCandidate(registration);
-                holders.put(id, registration);
+                registrationByHeldIdentifier.put(id, registration);
               });
           return removed;
         });
@@ -792,7 +795,7 @@ public class ProducerLifecycleService {
    * stream session that has already ended normally because it resumes at or beyond its media end.
    */
   public boolean liesPastTheNormalEnd(
-      @NonNull StreamSessionRegistration registration, String segmentName) {
+      @NonNull StreamSessionRegistration registration, @NonNull String segmentName) {
     return runtimeRegistry
         .find(registration)
         .flatMap(session -> RecoveryResult.answerPastTheEnd(session, segmentName))

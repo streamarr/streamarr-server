@@ -212,7 +212,8 @@ final class JobAttempts {
     return Optional.ofNullable(refusedEncodeStarts.remove(jobAttemptId)).map(RefusedStart::target);
   }
 
-  private record RefusedStart(StreamSessionRegistration registration, ExecutionTargetId target) {}
+  private record RefusedStart(
+      @NonNull StreamSessionRegistration registration, @NonNull ExecutionTargetId target) {}
 
   void forgetFailures(StreamSessionRegistration registration) {
     terminalFailures.remove(registration);

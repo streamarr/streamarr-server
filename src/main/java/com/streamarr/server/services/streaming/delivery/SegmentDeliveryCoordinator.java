@@ -374,7 +374,7 @@ public class SegmentDeliveryCoordinator implements SessionDeliveryCleanup {
 
     private AudioRenditionHold(int streamIndex, SegmentRequest arrived) {
       this.registration = arrived.registration();
-      this.sessionId = arrived.sessionId();
+      this.sessionId = registration.streamSessionId();
       this.streamIndex = streamIndex;
       this.demanded = arrived.variantLabel();
       heldRequests.holdRenditionDemand(sessionId, this.demanded);
