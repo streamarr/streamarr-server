@@ -741,7 +741,7 @@ public class ProducerLifecycleService {
    * destroyed session can never be resurrected by a racing save. A later start stays.
    */
   public Optional<StreamSession> removeSession(@NonNull StreamSessionRegistration registration) {
-    return retire(registration, () -> runtimeRegistry.remove(registration));
+    return removeFromRegistry(registration, () -> runtimeRegistry.remove(registration));
   }
 
   /**
@@ -750,14 +750,14 @@ public class ProducerLifecycleService {
    */
   Optional<StreamSession> removeSessionIfLastAccessedBefore(
       StreamSessionRegistration registration, Instant cutoff, PlaybackSessionClose close) {
-    return retire(
+    return removeFromRegistry(
         registration,
         () ->
             close.inOneStepWith(
                 () -> runtimeRegistry.removeIfLastAccessedBefore(registration, cutoff)));
   }
 
-  private Optional<StreamSession> retire(
+  private Optional<StreamSession> removeFromRegistry(
       StreamSessionRegistration registration, Supplier<Optional<StreamSession>> removal) {
     return withSessionLock(
         registration,
