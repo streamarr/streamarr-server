@@ -1491,6 +1491,26 @@ class SubtitleTrackSwitchTest {
     assertThatTheEarlierSubtitleChoicePlaysAgain(encoding);
   }
 
+  // The announcement names the replacement while the encode that it replaces still ends.
+  @Test
+  @DisplayName(
+      "Should start only the earlier subtitle choice when the client reports the replacement"
+          + " failed before it starts")
+  void shouldStartOnlyTheEarlierSubtitleChoiceWhenTheReplacementFailsBeforeItStarts() {
+    var encoding = startEncodingAfterAFailedCopy();
+    storeExtraction(ENGLISH);
+    var startedBefore = creations.size();
+    streams.beforeNextDestroy(
+        () -> reportTheFormatFailureOf(encoding, streamIdOf(current(encoding))));
+
+    var outcome = switchTo(encoding, OptionalInt.of(0));
+
+    assertThat(rejectionOf(outcome))
+        .isEqualTo(new SubtitleTrackSwitchRejection.StreamSessionFailed());
+    assertThat(creations).hasSize(startedBefore + 1);
+    assertThatTheEarlierSubtitleChoicePlaysAgain(encoding);
+  }
+
   // The replaced stream session ends after the replacement became current and before the switch
   // answers, so a failure of the replacement then still falls inside the call.
   @Test
