@@ -32,6 +32,7 @@ import java.time.Instant;
 import java.util.UUID;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicBoolean;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
@@ -72,7 +73,7 @@ class HardwareEncoderFailureAfterARestartTest {
   private final FakeTranscodeExecutor workers = new FakeTranscodeExecutor();
   private final PausingMutexFactory mutexes = new PausingMutexFactory();
   private final FakePlaybackAuthorityGate authorityGate = new FakePlaybackAuthorityGate();
-  private final SegmentStoreWithACleanupStep segments = new SegmentStoreWithACleanupStep();
+  private final FakeSegmentStore segments = new FakeSegmentStore();
   private final PlaybackAuthority authority = defaultPlaybackAuthorityBuilder().build();
   private final AuthenticatedIdentity identity = identityFor(authority);
   private final UUID playbackSessionId = UUID.randomUUID();
@@ -167,9 +168,11 @@ class HardwareEncoderFailureAfterARestartTest {
     var failure = lateFailureOf(startAgain(), foundBy);
     endPlayback();
     var restarted = startAgain();
+    var arrived = new AtomicBoolean();
     segments.duringNextDeletion(() -> {
       authorityGate.cannotDecide();
-      failure.arrives();
+      arriveNow(failure);
+      arrived.set(true);
     });
 
     playback.onTerminalTranscodeFailure(
@@ -180,7 +183,7 @@ class HardwareEncoderFailureAfterARestartTest {
             .failure(TranscodeFailure.OUTPUT_MISMATCH)
             .build());
 
-    assertThat(segments.deletionStepRan()).isTrue();
+    assertThat(arrived).isTrue();
     assertThat(streaming.findSession(streamSessionId)).isEmpty();
     assertThat(playback.holds(playbackSessionId)).isTrue();
   }
@@ -280,40 +283,11 @@ class HardwareEncoderFailureAfterARestartTest {
     }
   }
 
-  @FunctionalInterface
-  private interface CleanupStep {
-    void run() throws Exception;
-  }
-
-  private static final class SegmentStoreWithACleanupStep extends FakeSegmentStore {
-
-    private CleanupStep duringNextDeletion;
-    private boolean ran;
-
-    private void duringNextDeletion(CleanupStep step) {
-      duringNextDeletion = step;
-    }
-
-    private boolean deletionStepRan() {
-      return ran;
-    }
-
-    @Override
-    public void deleteSession(StreamSessionRegistration registration) {
-      super.deleteSession(registration);
-      if (duringNextDeletion == null) {
-        return;
-      }
-
-      var step = duringNextDeletion;
-      duringNextDeletion = null;
-      try {
-        step.run();
-      } catch (Exception failure) {
-        throw new AssertionError("The step during the deletion failed", failure);
-      }
-
-      ran = true;
+  private static void arriveNow(LateFailure failure) {
+    try {
+      failure.arrives();
+    } catch (Exception problem) {
+      throw new AssertionError("The late failure could not arrive", problem);
     }
   }
 }

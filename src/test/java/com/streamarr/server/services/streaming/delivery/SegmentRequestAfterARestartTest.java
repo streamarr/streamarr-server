@@ -482,6 +482,7 @@ class SegmentRequestAfterARestartTest {
   }
 
   private void cleanUp(StreamSession ended) {
+    coordinator.wakeHeldRequests(ended.getRegistration());
     lifecycle.stopForDestroy(ended.getRegistration());
     coordinator.forgetSession(ended.getRegistration());
   }

@@ -46,6 +46,7 @@ import com.streamarr.server.services.streaming.VariantRequirements;
 import com.streamarr.server.services.streaming.events.JobAttemptCompletedEvent;
 import com.streamarr.server.services.streaming.events.RequestedVariantHardwareEncoderFailedEvent;
 import com.streamarr.server.services.streaming.segment.SegmentNames;
+import com.streamarr.server.services.streaming.streamsession.HlsStreamingService;
 import com.streamarr.server.services.streaming.streamsession.MediaSegmentPublicationListener;
 import com.streamarr.server.services.streaming.streamsession.ProducerLifecycleService;
 import com.streamarr.server.services.streaming.streamsession.RecoveryResult;
@@ -78,6 +79,7 @@ import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.EnumSource;
 import org.junit.jupiter.params.provider.ValueSource;
 
 @Tag("UnitTest")
@@ -189,15 +191,18 @@ class SegmentDeliveryCoordinatorTest {
   // Destroys the session as the service does. Its removal waits for the session mutex, so a
   // replacement in flight cannot save the destroyed session back into the registry.
   private void destroy(UUID sessionId) {
-    hlsStreamingServiceBuilder()
+    streamingService().destroySession(reg(sessionId));
+  }
+
+  private HlsStreamingService streamingService() {
+    return hlsStreamingServiceBuilder()
         .meterRegistry(new SimpleMeterRegistry())
         .segmentStore(segmentStore)
         .runtimeRegistry(runtimeRegistry)
         .producerLifecycle(lifecycle)
         .deliveryCoordinator(coordinator)
         .unservedSegments(UnservedSegmentsFixture.unservedSegments())
-        .build()
-        .destroySession(reg(sessionId));
+        .build();
   }
 
   // Completes the copy's job attempt after the default probe's streams, which state no end time,
@@ -463,6 +468,67 @@ class SegmentDeliveryCoordinatorTest {
       assertThat(transcodeExecutor.getStartedRequests()).isEmpty();
       destroy(sessionId);
       assertThat(held.await(Duration.ofSeconds(2))).isEqualTo(new SegmentDelivery.SessionEnded());
+    }
+  }
+
+  // No deadline ends this wait, so a request that is woken after the cleanup hangs with it.
+  @ParameterizedTest
+  @EnumSource(HangingStep.class)
+  @DisplayName(
+      "Should end a request held past the normal end when a step after its stream session's end"
+          + " hangs")
+  void shouldEndARequestHeldPastTheNormalEndWhenAStepAfterItsStreamSessionsEndHangs(
+      HangingStep step) throws Exception {
+    var finished = defaultSessionBuilder().startPosition(Duration.ofDays(1)).build();
+    runtimeRegistry.save(finished);
+    var reached = new CountDownLatch(1);
+    var mayGoOn = new CountDownLatch(1);
+    Runnable hang =
+        () -> {
+          reached.countDown();
+          awaitTheRelease(mayGoOn);
+        };
+
+    try (var held = deliveryHeldWithoutDeadline(finished.getSessionId(), "segment0.m4s");
+        var ending = BoundedTask.start(() -> endWhile(finished, step, hang))) {
+      assertThat(reached.await(5, TimeUnit.SECONDS)).isTrue();
+
+      assertThat(held.await(Duration.ofSeconds(2))).isEqualTo(new SegmentDelivery.SessionEnded());
+
+      assertThat(ending.isDone()).isFalse();
+      mayGoOn.countDown();
+      ending.await(Duration.ofSeconds(5));
+    }
+  }
+
+  private static void awaitTheRelease(CountDownLatch mayGoOn) {
+    try {
+      assertThat(mayGoOn.await(10, TimeUnit.SECONDS)).isTrue();
+    } catch (InterruptedException _) {
+      Thread.currentThread().interrupt();
+    }
+  }
+
+  private enum HangingStep {
+    END_OF_THE_OTHER_STREAM_SESSIONS,
+    STOP_OF_THE_JOB_ATTEMPTS,
+    DELETION_OF_THE_SEGMENTS
+  }
+
+  private void endWhile(StreamSession session, HangingStep step, Runnable hang) {
+    switch (step) {
+      case END_OF_THE_OTHER_STREAM_SESSIONS ->
+          streamingService()
+              .endSessionIfLastAccessedBefore(
+                  session.getRegistration(), Instant.MAX, _ -> hang.run());
+      case STOP_OF_THE_JOB_ATTEMPTS -> {
+        transcodeExecutor.duringNextDestruction(hang);
+        destroy(session.getSessionId());
+      }
+      case DELETION_OF_THE_SEGMENTS -> {
+        segmentStore.duringNextDeletion(hang);
+        destroy(session.getSessionId());
+      }
     }
   }
 

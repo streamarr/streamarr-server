@@ -89,7 +89,7 @@ class AudioRenditionDeliveryTest {
   void tearDown() {
     sessionIds.forEach(sessionId -> {
       runtimeRegistry.remove(reg(sessionId));
-      coordinator.forgetSession(reg(sessionId));
+      coordinator.wakeHeldRequests(reg(sessionId));
     });
     requests.forEach(BoundedTask::close);
   }

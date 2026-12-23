@@ -24,6 +24,7 @@ import com.streamarr.server.fakes.PausingMutexFactory;
 import com.streamarr.server.fixtures.StreamingRigFixture;
 import com.streamarr.server.properties.StreamingProperties;
 import com.streamarr.server.services.streaming.ContainedFailureMetrics;
+import com.streamarr.server.services.streaming.SessionDeliveryCleanup;
 import com.streamarr.server.services.streaming.decision.QualityLadderService;
 import com.streamarr.server.services.streaming.decision.TranscodeDecisionService;
 import com.streamarr.server.services.streaming.streamsession.HlsStreamingService;
@@ -91,11 +92,20 @@ class SessionReaperRetentionTest {
             .authorityGate(new FakePlaybackAuthorityGate())
             .runtimeRegistry(registry)
             .producerLifecycle(rig.lifecycle())
-            .deliveryCoordinator(registration -> {
-              runBeforeTheStreamIdIsFree();
-              rig.coordinator().forgetSession(registration);
-              runAfterCleanup();
-            })
+            .deliveryCoordinator(
+                new SessionDeliveryCleanup() {
+                  @Override
+                  public void wakeHeldRequests(StreamSessionRegistration registration) {
+                    rig.coordinator().wakeHeldRequests(registration);
+                  }
+
+                  @Override
+                  public void forgetSession(StreamSessionRegistration registration) {
+                    runBeforeTheStreamIdIsFree();
+                    rig.coordinator().forgetSession(registration);
+                    runAfterCleanup();
+                  }
+                })
             .unservedSegments(rig.unservedSegments())
             .meterRegistry(meters)
             .build();

@@ -710,7 +710,10 @@ class PassedOverAudioSegmentTest {
         .map(StreamSession::getRegistration)
         .flatMap(runtimeRegistry::remove)
         .map(StreamSession::getRegistration)
-        .ifPresent(coordinator::forgetSession);
+        .ifPresent(registration -> {
+          coordinator.wakeHeldRequests(registration);
+          coordinator.forgetSession(registration);
+        });
   }
 
   private void seekTo(UUID sessionId, int segmentIndex) throws Exception {

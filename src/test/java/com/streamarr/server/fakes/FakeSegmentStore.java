@@ -41,6 +41,7 @@ public class FakeSegmentStore implements SegmentStore {
   private final AtomicReference<Runnable> duringNextRead = new AtomicReference<>();
   private final AtomicReference<Runnable> duringNextPreparation = new AtomicReference<>();
   private final AtomicReference<Runnable> afterNextMiss = new AtomicReference<>();
+  private final AtomicReference<Runnable> duringNextDeletion = new AtomicReference<>();
 
   @Override
   public Optional<StoredSegment> openSegment(
@@ -251,6 +252,12 @@ public class FakeSegmentStore implements SegmentStore {
   @Override
   public void deleteSession(StreamSessionRegistration registration) {
     sessions.put(registration, ENDED);
+    runOnce(duringNextDeletion);
+  }
+
+  /** Runs once while the next deletion of a stream session's segments is under way. */
+  public void duringNextDeletion(Runnable callback) {
+    duringNextDeletion.set(callback);
   }
 
   public void addSegment(StreamSessionRegistration registration, String segmentName, byte[] data) {
