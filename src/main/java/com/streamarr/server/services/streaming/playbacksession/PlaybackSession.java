@@ -6,7 +6,6 @@ import com.streamarr.server.domain.streaming.BurnedInSubtitle;
 import com.streamarr.server.domain.streaming.DecisionReason;
 import com.streamarr.server.domain.streaming.DynamicRangeChoice;
 import com.streamarr.server.domain.streaming.EncodeFormat;
-import com.streamarr.server.domain.streaming.ImageSubtitleTrack;
 import com.streamarr.server.domain.streaming.SessionAudioDelivery;
 import com.streamarr.server.domain.streaming.StreamDelivery;
 import com.streamarr.server.domain.streaming.StreamInfo;
@@ -79,8 +78,7 @@ class PlaybackSession {
   // The current format attempt's, which a track switch keeps while that attempt plays.
   private Optional<SoftwareContinuation> softwareContinuation;
   private PendingStart pendingStart = PendingStart.none();
-  private List<VideoQuality> offeredChoices = List.of();
-  private List<ImageSubtitleTrack> imageSubtitleTracks = List.of();
+  private SourceOffer offer = SourceOffer.unknown();
 
   private FormatFailureHistory formatFailureHistory = FormatFailureHistory.none();
 
@@ -158,8 +156,8 @@ class PlaybackSession {
     softwareContinuation = Optional.empty();
     lastAccessedAt = clock.instant();
     streamSessions.add(playing.getRegistration());
-    offeredChoices = List.of(VideoQuality.ORIGINAL, VideoQuality.AUTO);
-    imageSubtitleTracks = ImageSubtitleTrack.allOf(playing.getMediaProbe());
+    offer =
+        SourceOffer.of(List.of(VideoQuality.ORIGINAL, VideoQuality.AUTO), playing.getMediaProbe());
     status = Status.WAITS_FOR_ITS_STREAM_SESSION;
     adopt(playing, choice);
   }
@@ -245,17 +243,16 @@ class PlaybackSession {
     static final Settled REFUSED = new Settled(false, Optional.empty());
   }
 
-  // Every format attempt plays the same source to the same declaration, so the first stream session
-  // fixes the offered choices and the image subtitle tracks, even when a recovery replaced it.
+  // The first stream session fixes the offer, even when a recovery replaced it.
   private void offerWhatTheSourceHolds(StreamSession session) {
     if (!session.getRegistration().equals(firstStreamSession)) {
       return;
     }
 
-    offeredChoices =
+    var choices =
         QualityLadderService.offeredChoicesFor(
             session.getMediaProbe(), command.orElseThrow().capabilityDeclaration());
-    imageSubtitleTracks = ImageSubtitleTrack.allOf(session.getMediaProbe());
+    offer = SourceOffer.of(choices, session.getMediaProbe());
   }
 
   /** The streaming service refused the pending format attempt's stream session. */
@@ -1507,7 +1504,7 @@ class PlaybackSession {
   // The declaration decides which image track a stream session burns in, so a playback session
   // started again answers a switch only for a source without one (ADR 0119).
   private boolean burnsInWithoutTheDeclaration() {
-    return startedAgain() && !imageSubtitleTracks.isEmpty();
+    return startedAgain() && !offer.imageSubtitleTracks().isEmpty();
   }
 
   // The player shows and hides a text rendition itself, so a choice that the stream session
@@ -1995,8 +1992,8 @@ class PlaybackSession {
         .requestedChoice(requestedChoice)
         .playbackChoice(choice.playbackChoice())
         .formatChange(choice.formatChange())
-        .offeredChoices(offeredChoices)
-        .imageSubtitleTracks(imageSubtitleTracks)
+        .offeredChoices(offer.choices())
+        .imageSubtitleTracks(offer.imageSubtitleTracks())
         .chosenAudioTrackPosition(
             current instanceof PlaybackFormatAttempt.Ready
                 ? viewerChoices.audioTrackPosition()
