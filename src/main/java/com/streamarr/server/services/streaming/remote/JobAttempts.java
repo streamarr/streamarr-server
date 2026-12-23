@@ -180,7 +180,8 @@ final class JobAttempts {
     var stream = attempt.registration;
     switch (failure) {
       case JobFailure.Terminal terminal -> terminalFailures.put(stream, terminal.reason());
-      case JobFailure.Recovery.HARDWARE_ENCODER_FAILED -> markHardwareEncoderFailure(attempt);
+      case JobFailure.Recovery.HARDWARE_ENCODER_FAILED ->
+          markHardwareEncoderFailureIf(attempt, () -> true);
       case JobFailure.Recovery.COPY_CAP_REACHED ->
           refusedCopyStarts.put(
               attempt.id, new RefusedStart(stream, attempt.route.executionTargetId()));
@@ -193,12 +194,24 @@ final class JobAttempts {
     }
   }
 
-  private void markHardwareEncoderFailure(ActiveJobAttempt attempt) {
+  // Answers whether the failure is recorded. The condition and the record are one step for
+  // forgetFailures, which removes the same entry.
+  private boolean markHardwareEncoderFailureIf(
+      ActiveJobAttempt attempt, BooleanSupplier condition) {
     var job = attempt.job;
     attempt.route.encoders.recordHardwareFailure(job.getDecision().getVideo().getCodecFamily());
-    hardwareEncoderFailures
-        .computeIfAbsent(attempt.registration, _ -> ConcurrentHashMap.newKeySet())
-        .add(job.getVariant().getVariantLabel());
+    var label = job.getVariant().getVariantLabel();
+    var recorded =
+        hardwareEncoderFailures.compute(
+            attempt.registration,
+            (_, labels) -> condition.getAsBoolean() ? withLabel(labels, label) : labels);
+    return recorded != null && recorded.contains(label);
+  }
+
+  private static Set<String> withLabel(Set<String> labels, String label) {
+    var added = labels == null ? ConcurrentHashMap.<String>newKeySet() : labels;
+    added.add(label);
+    return added;
   }
 
   Optional<TranscodeFailure> terminalFailure(StreamSessionRegistration registration) {
@@ -381,16 +394,17 @@ final class JobAttempts {
   }
 
   StartReportFollowUp checkReportedEncoderBackend(
-      JobAttemptRoute route, JobAttemptStarted started) {
+      JobAttemptRoute route, JobAttemptStarted started, BooleanSupplier routeIsCurrent) {
     return route.withRegistrationLock(() ->
         activeAttempt(route, fromProto(started.getJobAttemptId()))
-            .map(attempt -> confirmEncoder(attempt, started))
+            .map(attempt -> confirmEncoder(attempt, started, routeIsCurrent))
             .orElseGet(StartReportFollowUp.None::new));
   }
 
   // Dispatch sends an encode only to a worker that advertises the variant's pinned backend, so
   // the encoder that the attempt was dispatched for is the pin.
-  private StartReportFollowUp confirmEncoder(ActiveJobAttempt attempt, JobAttemptStarted started) {
+  private StartReportFollowUp confirmEncoder(
+      ActiveJobAttempt attempt, JobAttemptStarted started, BooleanSupplier routeIsCurrent) {
     if (!(attempt.dispatch instanceof VariantDispatch.Encode(var encoder))) {
       return new StartReportFollowUp.None();
     }
@@ -409,7 +423,15 @@ final class JobAttempts {
 
     var softwareInPlace =
         reported.filter(backend -> encoders.isSoftwareEncoderInPlaceOf(backend, pinned));
-    if (!attempt.stop()) {
+    // The end of a stream session forgets its failures after it stopped its job attempts on the
+    // current routes. Such a stop waits for this one, so the record comes first. On another route
+    // the failure stays unrecorded, as nothing would forget it.
+    var stopped =
+        tryStopIf(
+            attempt,
+            () ->
+                softwareInPlace.isEmpty() || markHardwareEncoderFailureIf(attempt, routeIsCurrent));
+    if (!stopped) {
       return new StartReportFollowUp.None();
     }
 
@@ -417,12 +439,6 @@ final class JobAttempts {
     if (softwareInPlace.isPresent()) {
       // The variant keeps the hardware pin of its first attempt, so it continues in software in
       // a new format attempt rather than on this attempt's output.
-      try {
-        markHardwareEncoderFailure(attempt);
-      } finally {
-        stopped(attempt);
-      }
-
       log.info(
           "Worker session {} started job attempt {} on {} instead of the withdrawn {}; the"
               + " variant continues in software",
@@ -433,7 +449,6 @@ final class JobAttempts {
       return new StartReportFollowUp.PublishHardwareEncoderFailure(attempt);
     }
 
-    stopped(attempt);
     // The worker runs another encoder than it advertised, so no later attempt may rely on the
     // advertisement, including a replacement attempt of this variant.
     var withdrawn = encoders.withdraw(encoder);

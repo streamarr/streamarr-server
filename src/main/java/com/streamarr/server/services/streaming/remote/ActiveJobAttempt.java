@@ -96,14 +96,10 @@ final class ActiveJobAttempt {
   }
 
   /**
-   * Whether this call stopped the running attempt. The stop command is sent while the attempt still
-   * runs, so its slot stays taken until the worker has been told.
+   * Whether this call stopped the running attempt, which it does only if the condition holds once
+   * the operation in flight has ended. The stop command is sent while the attempt still runs, so
+   * its slot stays taken until the worker has been told.
    */
-  boolean stop() {
-    return stopIf(() -> true);
-  }
-
-  /** As {@link #stop}, if the condition holds once the operation in flight has ended. */
   boolean stopIf(BooleanSupplier condition) {
     synchronized (operation) {
       if (!isRunning() || !condition.getAsBoolean()) {
