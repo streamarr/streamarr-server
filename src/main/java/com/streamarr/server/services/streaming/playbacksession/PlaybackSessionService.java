@@ -817,7 +817,7 @@ public class PlaybackSessionService implements AutoCloseable {
         var failed = streamingService.findSession(failedRegistration);
         var reported =
             ReportedStreamSession.builder()
-                .session(failed)
+                .streamSession(failed.map(StreamSession::facts))
                 .endedNormally(failed.flatMap(StreamSession::getNormalEnd).isPresent())
                 .build();
         playback.workerReportedAFailure(failure, reported).ifPresent(this::scheduleAfterChange);

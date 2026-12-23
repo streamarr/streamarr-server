@@ -263,13 +263,13 @@ record OpenTrackSwitch(
   }
 
   /** The snapshot names the switch's track while its return plays (ADR 0106). */
-  boolean namesItsReturnDuring(PlaybackFormatAttempt current) {
-    return !(current instanceof PlaybackFormatAttempt.Failed)
+  boolean namesItsReturnDuring(CurrentFormatAttempt current) {
+    return !(current instanceof CurrentFormatAttempt.Failed)
         && returnRegistration().filter(current.registration()::equals).isPresent();
   }
 
   /** Once its call read the answer, the switch stays while it starts or names its return. */
-  boolean staysAfterItsAnswer(PlaybackFormatAttempt current) {
+  boolean staysAfterItsAnswer(CurrentFormatAttempt current) {
     return switch (stage) {
       case StartingBeside _ -> true;
       case Starting _ -> plans(current.registration());

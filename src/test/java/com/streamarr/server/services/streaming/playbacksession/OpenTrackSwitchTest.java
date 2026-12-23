@@ -4,7 +4,6 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatNullPointerException;
 
 import com.streamarr.server.domain.streaming.EncodeFormat;
-import com.streamarr.server.domain.streaming.StreamSession;
 import com.streamarr.server.domain.streaming.StreamSessionRegistration;
 import com.streamarr.server.domain.streaming.VideoFormatConstraint;
 import com.streamarr.server.domain.streaming.VideoQuality;
@@ -27,6 +26,7 @@ import org.junit.jupiter.params.provider.MethodSource;
 @DisplayName("Open Track Switch Tests")
 class OpenTrackSwitchTest {
   private static final Duration VIEWER_POSITION = Duration.ofSeconds(95);
+  private static final PlayingChoice ORIGINAL = PlayingChoice.requested(VideoQuality.ORIGINAL);
   private static final SubtitleTrackChoice ENGLISH = new SubtitleTrackChoice.AtPosition(0);
   private static final SubtitleTrackChoice FRENCH = new SubtitleTrackChoice.AtPosition(1);
   private static final ViewerChoices EARLIER =
@@ -221,15 +221,14 @@ class OpenTrackSwitchTest {
   void shouldNameItsReturnWhileTheReturnIsTheCurrentFormatAttempt() {
     var returned = starting().returnedTo(RETURN);
 
-    assertThat(returned.namesItsReturnDuring(new PlaybackFormatAttempt.Pending(RETURN))).isTrue();
+    assertThat(returned.namesItsReturnDuring(pendingOn(RETURN))).isTrue();
     assertThat(returned.namesItsReturnDuring(ready(RETURN))).isTrue();
     assertThat(
             returned.namesItsReturnDuring(
-                new PlaybackFormatAttempt.Failed(
-                    RETURN, new PlaybackSessionFailure.InvalidSpecification())))
+                new CurrentFormatAttempt.Failed(
+                    RETURN, new PlaybackSessionFailure.InvalidSpecification(), ORIGINAL)))
         .isFalse();
-    assertThat(returned.namesItsReturnDuring(new PlaybackFormatAttempt.Pending(replaced)))
-        .isFalse();
+    assertThat(returned.namesItsReturnDuring(pendingOn(replaced))).isFalse();
   }
 
   @Test
@@ -239,8 +238,8 @@ class OpenTrackSwitchTest {
 
     assertThat(refused.stage())
         .isEqualTo(new OpenTrackSwitch.Refused(NO_CAPACITY, Optional.of(RETURN)));
-    assertThat(refused.namesItsReturnDuring(new PlaybackFormatAttempt.Pending(RETURN))).isTrue();
-    assertThat(refused.staysAfterItsAnswer(new PlaybackFormatAttempt.Pending(RETURN))).isTrue();
+    assertThat(refused.namesItsReturnDuring(pendingOn(RETURN))).isTrue();
+    assertThat(refused.staysAfterItsAnswer(pendingOn(RETURN))).isTrue();
     assertThat(starting().refused(NO_CAPACITY).returnRegistration()).isEmpty();
   }
 
@@ -290,11 +289,11 @@ class OpenTrackSwitchTest {
   @Test
   @DisplayName("Should stay after its answer while its stream session starts")
   void shouldStayAfterItsAnswerWhileItsStreamSessionStarts() {
-    var onTheSwitch = new PlaybackFormatAttempt.Pending(switchStream);
+    var onTheSwitch = pendingOn(switchStream);
 
     assertThat(besideTheReplacedCopy().staysAfterItsAnswer(onTheSwitch)).isTrue();
     assertThat(starting().staysAfterItsAnswer(onTheSwitch)).isTrue();
-    assertThat(starting().staysAfterItsAnswer(new PlaybackFormatAttempt.Pending(RETURN))).isFalse();
+    assertThat(starting().staysAfterItsAnswer(pendingOn(RETURN))).isFalse();
     assertThat(
             starting().afterTheFirstMediaSegmentOf(switchStream).staysAfterItsAnswer(onTheSwitch))
         .isFalse();
@@ -305,15 +304,14 @@ class OpenTrackSwitchTest {
   void shouldStayAfterItsAnswerWhileItsReturnIsTheCurrentFormatAttempt() {
     var returned = starting().returnedTo(RETURN);
 
-    assertThat(returned.staysAfterItsAnswer(new PlaybackFormatAttempt.Pending(RETURN))).isTrue();
-    assertThat(returned.staysAfterItsAnswer(new PlaybackFormatAttempt.Pending(switchStream)))
-        .isFalse();
+    assertThat(returned.staysAfterItsAnswer(pendingOn(RETURN))).isTrue();
+    assertThat(returned.staysAfterItsAnswer(pendingOn(switchStream))).isFalse();
   }
 
   @Test
   @DisplayName("Should leave after its answer when it ended beside the replaced stream session")
   void shouldLeaveAfterItsAnswerWhenItEndedBesideTheReplacedStreamSession() {
-    var onTheReplaced = new PlaybackFormatAttempt.Pending(replaced);
+    var onTheReplaced = pendingOn(replaced);
     var failure = new ReplacementFailure.StreamSessionFailed();
 
     assertThat(besideTheReplacedCopy().abandoned(failure).staysAfterItsAnswer(onTheReplaced))
@@ -400,8 +398,7 @@ class OpenTrackSwitchTest {
     var trackSwitch = audioSwitch().stage(stage).build();
 
     assertThat(trackSwitch.returnRegistration()).isEmpty();
-    assertThat(trackSwitch.namesItsReturnDuring(new PlaybackFormatAttempt.Pending(RETURN)))
-        .isFalse();
+    assertThat(trackSwitch.namesItsReturnDuring(pendingOn(RETURN))).isFalse();
   }
 
   private static Stream<OpenTrackSwitch.Stage> stagesWhileItsStreamSessionIsAFormatAttempt() {
@@ -487,15 +484,18 @@ class OpenTrackSwitchTest {
         .earlierEnds(EARLIER_ENDS)
         .earlierFormatChange(Optional.empty())
         .replaced(replaced)
-        .planned(
-            PlannedStreamSession.builder()
-                .registration(switchStream)
-                .widestVideoFormatConstraint(VideoFormatConstraint.COPY_OR_ENCODE)
-                .softwareContinuation(Optional.empty())
-                .playsWhenCopying(PlayingChoice.requested(VideoQuality.ORIGINAL))
-                .playsWhenEncoding(PlayingChoice.requested(VideoQuality.ORIGINAL))
-                .budgetUse(PlannedStreamSession.BudgetUse.SPENDS_NO_FORMAT_ATTEMPT)
-                .build());
+        .planned(planned(switchStream));
+  }
+
+  private static PlannedStreamSession planned(StreamSessionRegistration registration) {
+    return PlannedStreamSession.builder()
+        .registration(registration)
+        .widestVideoFormatConstraint(VideoFormatConstraint.COPY_OR_ENCODE)
+        .softwareContinuation(Optional.empty())
+        .playsWhenCopying(ORIGINAL)
+        .playsWhenEncoding(ORIGINAL)
+        .budgetUse(PlannedStreamSession.BudgetUse.SPENDS_NO_FORMAT_ATTEMPT)
+        .build();
   }
 
   private static PlannedStreamSession continuation() {
@@ -509,9 +509,12 @@ class OpenTrackSwitchTest {
         .build();
   }
 
-  private static PlaybackFormatAttempt.Ready ready(StreamSessionRegistration registration) {
-    StreamSession session =
-        StreamSessionFixture.defaultSessionBuilder().registration(registration).build();
-    return new PlaybackFormatAttempt.Ready(session);
+  private static CurrentFormatAttempt pendingOn(StreamSessionRegistration registration) {
+    return CurrentFormatAttempt.Pending.of(planned(registration), Optional.empty());
+  }
+
+  private static CurrentFormatAttempt ready(StreamSessionRegistration registration) {
+    var session = StreamSessionFixture.defaultSessionBuilder().registration(registration).build();
+    return CurrentFormatAttempt.Ready.playing(session.facts(), planned(registration));
   }
 }
