@@ -431,7 +431,7 @@ public class SeekPriority {
 
   // Guarded by this monitor.
   private Set<UUID> yieldingAttempts(ExecutionTargetId target) {
-    if (evidence.values().stream().noneMatch(known -> known.hasSeekOn(target))) {
+    if (!hasPendingSeekOn(target)) {
       return Set.of();
     }
 
@@ -441,6 +441,13 @@ public class SeekPriority {
     }
 
     return Set.copyOf(named);
+  }
+
+  // The seek of an ended start stays in the evidence until its cleanup, and nobody waits for it.
+  private boolean hasPendingSeekOn(ExecutionTargetId target) {
+    return evidence.entrySet().stream()
+        .filter(entry -> entry.getValue().hasSeekOn(target))
+        .anyMatch(entry -> runtimeRegistry.find(entry.getKey()).isPresent());
   }
 
   private Stream<UUID> attemptsAhead(StreamSession session, ExecutionTargetId target) {

@@ -420,6 +420,41 @@ class SegmentRequestAfterARestartTest {
         .containsExactly(Set.of(held));
   }
 
+  // The seek pauses the steady player's job attempt until its stream session has ended.
+  @Test
+  @DisplayName(
+      "Should pause no job attempt of a restarted stream session when only the ended start has a"
+          + " pending seek")
+  void shouldPauseNoJobAttemptOfTheRestartWhenOnlyTheEndedStartHasAPendingSeek() throws Exception {
+    var steady = started(UUID.randomUUID());
+    var steadyAttempt = play(steady).attemptId();
+    publishSegments(steady, 9);
+    watchFirstSegment(steady);
+    var ended = started();
+    play(ended);
+    // The seek starts between its first and second look for the segment, and it is held after that.
+    segments.afterNextMiss(() -> {
+      segments.afterNextMiss(() -> {
+        var restarted = startedAgainBeforeTheCleanup();
+        play(restarted);
+        publishSegments(restarted, 9);
+        watchFirstSegment(restarted);
+        StoredSegments.bytes(
+            coordinator.deliver(steady.getRegistration(), "480p", "480p/segment9.m4s"));
+        cleanUp(ended);
+      });
+      wake(Requested.VIDEO, ended);
+    });
+
+    try (var request = request(Requested.VIDEO, ended, 100)) {
+      assertThat(request.await(BOUND)).isInstanceOf(SegmentDelivery.SessionEnded.class);
+    }
+
+    assertThat(workers.yields())
+        .extracting(Yield::jobAttemptIds)
+        .containsExactly(Set.of(steadyAttempt), Set.of());
+  }
+
   // The server still refuses a restart until the cleanup has ended, so this one goes past it.
   private StreamSession startedAgainBeforeTheCleanup() {
     assertThat(lifecycle.removeSession(registry.registrationOf(streamSessionId))).isPresent();
