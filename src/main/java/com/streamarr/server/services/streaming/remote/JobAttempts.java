@@ -63,13 +63,15 @@ final class JobAttempts {
 
   // Called under the registration monitor. A stop that finds the reserved attempt waits for its
   // send. The drain skips it, so a send overtaken by a drain rolls back at the membership check.
-  Optional<ActiveJobAttempt> start(
-      JobAttemptRoute route, VariantJob job, VariantDispatch dispatch) {
+  JobDispatch start(JobAttemptRoute route, VariantJob job, VariantDispatch dispatch) {
     var attempt = new ActiveJobAttempt(route, job, dispatch);
     var started = false;
     try {
-      started = attempt.start(() -> assignments.putIfAbsent(attempt.id, attempt) == null);
-      return started ? Optional.of(attempt) : Optional.empty();
+      var refusal = attempt.start(() -> assignments.putIfAbsent(attempt.id, attempt) == null);
+      started = refusal.isEmpty();
+      return refusal
+          .<JobDispatch>map(JobDispatch.Refused::new)
+          .orElseGet(() -> new JobDispatch.Dispatched(attempt.id, dispatch));
     } finally {
       if (!started) {
         assignments.remove(attempt.id, attempt);

@@ -14,7 +14,7 @@ import com.streamarr.server.domain.task.ProbePublication;
 import com.streamarr.server.domain.task.ProbeState;
 import com.streamarr.server.fakes.FakeFfprobeService;
 import com.streamarr.server.repositories.media.MediaFileContainerInfoRepositoryCustomImpl;
-import com.streamarr.server.services.streaming.FfprobeService;
+import com.streamarr.server.services.streaming.probe.FfprobeService;
 import java.io.IOException;
 import java.sql.Connection;
 import java.time.Duration;

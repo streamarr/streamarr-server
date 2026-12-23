@@ -6,10 +6,10 @@ import static com.streamarr.server.services.streaming.remote.protocol.ProtoUuid.
 import com.streamarr.server.domain.media.ProbeVersion;
 import com.streamarr.server.domain.streaming.EncoderBackend;
 import com.streamarr.server.domain.streaming.WorkerVerifiedEncoder;
-import com.streamarr.server.services.streaming.ProbeCapacity;
 import com.streamarr.server.services.streaming.StartRefusal;
 import com.streamarr.server.services.streaming.WorkerVerifiedCodecFamilies;
 import com.streamarr.server.services.streaming.decision.WorkerVideoCopySupport;
+import com.streamarr.server.services.streaming.probe.ProbeCapacity;
 import com.streamarr.server.services.streaming.remote.protocol.RemoteBitstreamRewriteMapper;
 import com.streamarr.transcode.v1.AudioFeature;
 import com.streamarr.transcode.v1.BackgroundProbeCapacityControl;
@@ -103,10 +103,7 @@ final class WorkerConnection extends JobAttemptRoute implements WorkerCapacityMe
     }
 
     var sent = withSoftwareEncoderFlag(job, dispatch.get());
-    return jobAttempts
-        .start(this, sent, dispatch.get())
-        .<JobDispatch>map(attempt -> new JobDispatch.Dispatched(attempt.dispatch))
-        .orElseGet(() -> new JobDispatch.Refused(StartRefusal.SEND_FAILED));
+    return jobAttempts.start(this, sent, dispatch.get());
   }
 
   // A job on a software encoder asks for it even where the worker counts it: the worker may offer

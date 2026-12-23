@@ -159,10 +159,10 @@ def application_settings():
 
 
 def gibibytes(quantity):
-    match = re.fullmatch(r"(\d+)Gi", quantity)
+    match = re.fullmatch(r"(\d+)([GM])i", quantity)
     if not match:
         raise AssertionError(f"Unexpected quantity {quantity}")
-    return int(match.group(1))
+    return int(match.group(1)) / {"G": 1, "M": 1024}[match.group(2)]
 
 
 def pool_size_variable():
@@ -653,6 +653,11 @@ class WorkerTests(unittest.TestCase):
         millicores = int(cpu[:-1]) if cpu.endswith("m") else round(float(cpu) * 1000)
 
         self.assertGreaterEqual(millicores, 2000)
+
+    def test_worker_memory_limit_is_at_least_3_gib_to_fit_an_encode_beside_two_stream_copies(self):
+        limit = render().container(WORKER)["resources"]["limits"]["memory"]
+
+        self.assertGreaterEqual(gibibytes(limit), 3)
 
     def test_each_worker_pod_claims_its_pod_uid_as_its_worker_id(self):
         resources = render()

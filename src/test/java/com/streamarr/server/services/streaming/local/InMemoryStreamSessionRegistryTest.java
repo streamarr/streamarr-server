@@ -54,7 +54,7 @@ class InMemoryStreamSessionRegistryTest {
 
     var removed = registry.removeIfLastAccessedBefore(session.getSessionId(), CUTOFF);
 
-    assertThat(removed).isTrue();
+    assertThat(removed).containsSame(session);
     assertThat(registry.findById(session.getSessionId())).isEmpty();
   }
 
@@ -68,8 +68,20 @@ class InMemoryStreamSessionRegistryTest {
 
     var removed = registry.removeIfLastAccessedBefore(session.getSessionId(), CUTOFF);
 
-    assertThat(removed).isFalse();
+    assertThat(removed).isEmpty();
     assertThat(registry.findById(session.getSessionId())).contains(session);
+  }
+
+  @Test
+  @DisplayName("Should keep the later access when an earlier one is recorded after it")
+  void shouldKeepTheLaterAccessWhenAnEarlierOneIsRecordedAfterIt() {
+    var session = StreamSessionFixture.buildActiveSession();
+    session.setLastAccessedAt(CUTOFF);
+    registry.save(session);
+
+    registry.touch(session.getSessionId(), CUTOFF.minusMillis(1));
+
+    assertThat(session.getLastAccessedAt()).isEqualTo(CUTOFF);
   }
 
   @Test
@@ -83,7 +95,7 @@ class InMemoryStreamSessionRegistryTest {
 
     var removed = registry.removeIfLastAccessedBefore(session.getSessionId(), cutoff);
 
-    assertThat(removed).isFalse();
+    assertThat(removed).isEmpty();
     assertThat(registry.findById(session.getSessionId())).contains(session);
     assertThat(session.getPlaybackSnapshot().positionSeconds()).isEqualTo(300);
   }
@@ -103,7 +115,7 @@ class InMemoryStreamSessionRegistryTest {
   @Test
   @DisplayName("Should report nothing removed when the session is not registered")
   void shouldReportNothingRemovedWhenSessionIsNotRegistered() {
-    assertThat(registry.removeIfLastAccessedBefore(UUID.randomUUID(), CUTOFF)).isFalse();
+    assertThat(registry.removeIfLastAccessedBefore(UUID.randomUUID(), CUTOFF)).isEmpty();
   }
 
   @Test

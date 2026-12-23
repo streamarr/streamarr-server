@@ -1,6 +1,6 @@
 package com.streamarr.server.services.streaming.remote;
 
-import com.streamarr.server.services.streaming.ProbeCapacity;
+import com.streamarr.server.services.streaming.probe.ProbeCapacity;
 import com.streamarr.transcode.v1.BackgroundProbeCapacityControl;
 import com.streamarr.transcode.v1.ProbeCapacityChanged;
 import com.streamarr.transcode.v1.WorkerRegistration;

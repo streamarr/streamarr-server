@@ -52,6 +52,8 @@ import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 import org.junit.jupiter.api.parallel.Isolated;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.context.ApplicationContext;
 import org.springframework.jdbc.core.JdbcTemplate;
@@ -275,11 +277,12 @@ class MovieScanningIT extends AbstractScanningIntegrationTest {
     assertThat(movie.getTitle()).isEqualTo("Inception");
   }
 
-  @Test
+  @ParameterizedTest
+  @ValueSource(strings = {"Inception (2010)", "Inception (2010)/Inception.1080p.WEB-DL-GRP"})
   @DisplayName("Should match media file when folder name fallback succeeds")
-  void shouldMatchMediaFileWhenFolderNameFallbackSucceeds() throws IOException {
+  void shouldMatchMediaFileWhenFolderNameFallbackSucceeds(String folder) throws IOException {
     var library = createMovieLibrary();
-    var file = createMovieFile("Inception (2010)", "movie.mkv");
+    var file = createMovieFile(folder, "movie.mkv");
 
     stubTmdbMovieSearch();
     stubTmdbMovieMetadata("27205", "Inception");

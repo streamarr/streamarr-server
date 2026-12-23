@@ -30,7 +30,9 @@ spec:
               cpu: "2"
               memory: 512Mi
             limits:
-              memory: 1Gi
+              # The JVM sizes its heap from this limit, and the heap decides how many copies the
+              # worker accepts. FFmpeg needs memory beside the heap.
+              memory: 3Gi
           ports:
             - name: http-health
               containerPort: 9091

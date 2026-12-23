@@ -4,10 +4,8 @@ import com.streamarr.server.config.StreamingConfig;
 import com.streamarr.server.fakes.CapturingEventPublisher;
 import com.streamarr.server.properties.StreamingProperties;
 import com.streamarr.server.services.concurrency.MutexFactory;
-import com.streamarr.server.services.streaming.MediaSegmentPublicationListener;
-import com.streamarr.server.services.streaming.ProducerLifecycleService;
+import com.streamarr.server.services.concurrency.NanoClock;
 import com.streamarr.server.services.streaming.RuntimeStreamSessionRegistry;
-import com.streamarr.server.services.streaming.SeekPriority;
 import com.streamarr.server.services.streaming.SegmentStore;
 import com.streamarr.server.services.streaming.TranscodeExecutor;
 import com.streamarr.server.services.streaming.UnservedSegments;
@@ -15,6 +13,9 @@ import com.streamarr.server.services.streaming.delivery.AnsweredWithoutSegmentMe
 import com.streamarr.server.services.streaming.delivery.HeldSegmentRequests;
 import com.streamarr.server.services.streaming.delivery.PassedOverAudioSegments;
 import com.streamarr.server.services.streaming.delivery.SegmentDeliveryCoordinator;
+import com.streamarr.server.services.streaming.streamsession.MediaSegmentPublicationListener;
+import com.streamarr.server.services.streaming.streamsession.ProducerLifecycleService;
+import com.streamarr.server.services.streaming.streamsession.SeekPriority;
 import io.micrometer.core.instrument.MeterRegistry;
 import io.micrometer.core.instrument.simple.SimpleMeterRegistry;
 import java.time.Clock;
@@ -34,6 +35,7 @@ public final class StreamingRigFixture {
       RuntimeStreamSessionRegistry runtimeRegistry,
       Clock clock,
       Clock seekPriorityClock,
+      NanoClock nanoClock,
       HeldSegmentRequests heldRequests,
       MutexFactory<UUID> sessionMutex,
       ApplicationEventPublisher eventPublisher,
@@ -77,6 +79,7 @@ public final class StreamingRigFixture {
             .runtimeRegistry(runtimeRegistry)
             .answeredWithoutSegment(new AnsweredWithoutSegmentMetrics(meters))
             .passedOverAudioSegments(passedOverAudioSegments)
+            .nanoClock(nanoClock == null ? System::nanoTime : nanoClock)
             .build();
     return StreamingRig.builder()
         .lifecycle(lifecycle)

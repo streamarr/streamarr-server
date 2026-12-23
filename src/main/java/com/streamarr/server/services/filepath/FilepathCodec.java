@@ -14,7 +14,6 @@ import java.nio.file.spi.FileSystemProvider;
 import java.util.Arrays;
 import java.util.HexFormat;
 import java.util.List;
-import java.util.Optional;
 
 /**
  * Encodes paths as filesystem-provider URIs. URI text decoding is strict UTF-8; decoding to {@link
@@ -113,17 +112,19 @@ public final class FilepathCodec {
   }
 
   public static String filenameOf(String filepathUri) {
-    return nameAbove(filepathUri, 0)
-        .orElseThrow(() ->
-            new IllegalArgumentException("Filepath URI has no final segment: " + filepathUri));
+    var names = namesOf(filepathUri);
+    if (names.isEmpty()) {
+      throw new IllegalArgumentException("Filepath URI has no final segment: " + filepathUri);
+    }
+
+    return names.getLast();
   }
 
-  public static Optional<String> parentNameOf(String filepathUri) {
-    return nameAbove(filepathUri, 1);
-  }
-
-  public static Optional<String> grandparentNameOf(String filepathUri) {
-    return nameAbove(filepathUri, 2);
+  /** Returns the folder names and the filename in the URI's path, from the top folder down. */
+  public static List<String> namesOf(String filepathUri) {
+    return Arrays.stream(pathOf(filepathUri).split(String.valueOf(SEPARATOR)))
+        .filter(name -> !name.isEmpty())
+        .toList();
   }
 
   public static String pathOf(String filepathUri) {
@@ -151,23 +152,6 @@ public final class FilepathCodec {
     }
 
     return path + SEPARATOR;
-  }
-
-  private static Optional<String> nameAbove(String filepathUri, int directoriesAboveTheFile) {
-    var segments = segmentsOf(filepathUri);
-    var index = segments.size() - 1 - directoriesAboveTheFile;
-
-    if (index < 0) {
-      return Optional.empty();
-    }
-
-    return Optional.of(segments.get(index));
-  }
-
-  private static List<String> segmentsOf(String filepathUri) {
-    return Arrays.stream(pathOf(filepathUri).split(String.valueOf(SEPARATOR)))
-        .filter(segment -> !segment.isEmpty())
-        .toList();
   }
 
   private static String decodedPathComponentOf(String filepathUri) {

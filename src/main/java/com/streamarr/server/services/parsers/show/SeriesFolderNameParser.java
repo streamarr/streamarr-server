@@ -4,6 +4,7 @@ import static com.streamarr.server.services.parsers.ParserPatterns.EXTERNAL_ID_T
 
 import com.streamarr.server.domain.ExternalSourceType;
 import com.streamarr.server.services.parsers.video.VideoFileParserResult;
+import java.util.Locale;
 import java.util.regex.Pattern;
 import org.springframework.stereotype.Service;
 
@@ -23,7 +24,8 @@ public class SeriesFolderNameParser {
       builder
           .externalId(externalIdMatcher.group("id"))
           .externalSource(
-              ExternalSourceType.valueOf(externalIdMatcher.group("source").toUpperCase()));
+              ExternalSourceType.valueOf(
+                  externalIdMatcher.group("source").toUpperCase(Locale.ROOT)));
       remaining = remaining.substring(0, externalIdMatcher.start()).trim();
     }
 

@@ -25,7 +25,7 @@ import com.streamarr.server.repositories.media.MediaFileRepository;
 import com.streamarr.server.services.filepath.FilepathCodec;
 import com.streamarr.server.services.probe.PersistedProbeReader;
 import com.streamarr.server.services.probe.ProbeTaskRequests;
-import com.streamarr.server.services.streaming.FfprobeService;
+import com.streamarr.server.services.streaming.probe.FfprobeService;
 import com.streamarr.server.support.UnstartedSchedulerConfiguration;
 import java.io.IOException;
 import java.nio.file.Files;

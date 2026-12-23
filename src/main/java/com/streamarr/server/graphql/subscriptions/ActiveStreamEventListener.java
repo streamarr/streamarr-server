@@ -2,8 +2,8 @@ package com.streamarr.server.graphql.subscriptions;
 
 import com.streamarr.server.domain.streaming.MediaTimeRange;
 import com.streamarr.server.graphql.dto.ActiveStreamDto;
-import com.streamarr.server.services.streaming.ActiveStream;
-import com.streamarr.server.services.streaming.ActiveStreamService;
+import com.streamarr.server.services.streaming.activestream.ActiveStream;
+import com.streamarr.server.services.streaming.activestream.ActiveStreamService;
 import com.streamarr.server.services.streaming.events.ActiveStreamSnapshotChangedEvent;
 import com.streamarr.server.services.streaming.events.PlaybackSessionChangedEvent;
 import com.streamarr.server.services.streaming.events.ProducedRangeMayHaveMovedEvent;

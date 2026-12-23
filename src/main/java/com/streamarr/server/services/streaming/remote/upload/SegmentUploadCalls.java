@@ -1,7 +1,7 @@
 package com.streamarr.server.services.streaming.remote.upload;
 
 import com.streamarr.server.services.streaming.SegmentStore;
-import com.streamarr.server.services.streaming.playlist.SegmentNames;
+import com.streamarr.server.services.streaming.segment.SegmentNames;
 import com.streamarr.transcode.v1.SegmentUploadMetadata;
 import com.streamarr.transcode.v1.UploadSegmentRequest;
 import com.streamarr.transcode.v1.UploadSegmentResponse;

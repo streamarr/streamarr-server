@@ -6,11 +6,11 @@ import com.streamarr.server.domain.streaming.TranscodeFailure;
 import com.streamarr.server.domain.streaming.WorkerVerifiedEncoder;
 import com.streamarr.server.exceptions.NoFreeJobSlotException;
 import com.streamarr.server.services.streaming.ContainedFailureMetrics;
-import com.streamarr.server.services.streaming.ProbeCapacity;
 import com.streamarr.server.services.streaming.SegmentStore;
 import com.streamarr.server.services.streaming.WorkerVerifiedCodecFamilies;
 import com.streamarr.server.services.streaming.decision.WorkerVideoCopySupport;
 import com.streamarr.server.services.streaming.delivery.HeldSegmentRequests;
+import com.streamarr.server.services.streaming.probe.ProbeCapacity;
 import com.streamarr.server.services.subtitle.SubtitleExtractionCapacity;
 import com.streamarr.transcode.v1.ProbeRequest;
 import com.streamarr.transcode.v1.SubtitleExtractionRequest;
@@ -167,10 +167,11 @@ public final class WorkerSessions
   }
 
   /**
-   * Returns empty when no worker accepts the job. Throws {@link NoFreeJobSlotException} instead
-   * when every worker that could run the job has no free job slot.
+   * Returns the job attempt that a worker accepted, or empty when no worker accepts the job. Throws
+   * {@link NoFreeJobSlotException} instead when every worker that could run the job has no free job
+   * slot.
    */
-  public synchronized Optional<VariantDispatch> dispatch(
+  public synchronized Optional<JobDispatch.Dispatched> dispatch(
       VariantJob job, @NonNull Optional<WorkerVerifiedEncoder> pinnedEncoder) {
     requireStarted();
     return placement.dispatch(job, pinnedEncoder);

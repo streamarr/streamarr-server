@@ -58,6 +58,7 @@ import io.grpc.stub.StreamObserver;
 import io.micrometer.core.instrument.simple.SimpleMeterRegistry;
 import java.nio.file.Path;
 import java.time.Duration;
+import java.time.Instant;
 import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
@@ -133,7 +134,9 @@ class RemoteFormatFailureIT {
       worker.fail(worker.nextJob());
       rig.awaitStopped();
 
-      rig.streaming.lifecycle().suspend(rig.session.getSessionId());
+      rig.streaming
+          .lifecycle()
+          .suspendIfLastAccessedBefore(rig.session.getSessionId(), Instant.MAX);
 
       assertThat(rig.executor.terminalFailure(rig.session.getSessionId()))
           .contains(TranscodeFailure.OUTPUT_MISMATCH);

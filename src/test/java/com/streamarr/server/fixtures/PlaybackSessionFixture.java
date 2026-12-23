@@ -7,12 +7,12 @@ import com.streamarr.server.domain.streaming.StreamingOptions;
 import com.streamarr.server.domain.streaming.VideoQuality;
 import com.streamarr.server.fakes.FakePlaybackAuthorityGate;
 import com.streamarr.server.services.mutation.Outcome;
-import com.streamarr.server.services.streaming.PlaybackSessionRequest;
-import com.streamarr.server.services.streaming.PlaybackSessionService;
-import com.streamarr.server.services.streaming.PlaybackSessionSnapshot;
-import com.streamarr.server.services.streaming.StartPlaybackSessionCommand;
 import com.streamarr.server.services.streaming.StartPlaybackSessionRejection;
 import com.streamarr.server.services.streaming.StreamingService;
+import com.streamarr.server.services.streaming.playbacksession.PlaybackSessionRequest;
+import com.streamarr.server.services.streaming.playbacksession.PlaybackSessionService;
+import com.streamarr.server.services.streaming.playbacksession.PlaybackSessionSnapshot;
+import com.streamarr.server.services.streaming.playbacksession.StartPlaybackSessionCommand;
 import java.util.UUID;
 import lombok.experimental.UtilityClass;
 

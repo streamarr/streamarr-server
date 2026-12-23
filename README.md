@@ -2,7 +2,10 @@
 
 <br />
 
-<img src="./docs/assets/streamarr-logo.svg" width="425" alt="Streamarr logo">
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="./docs/assets/streamarr-lockup-on-dark.svg">
+  <img src="./docs/assets/streamarr-lockup-on-light.svg" width="425" alt="Streamarr logo">
+</picture>
 
 <br />
 <br />
@@ -35,6 +38,9 @@ Streamarr can play compatible files directly or stream them over HLS. For HLS, t
 **Status: Active development.** Breaking API changes are possible during development.
 
 ## Getting Started
+
+Before your first scan, [organize your movies and TV series](docs/organizing-media.md).
+The guide shows the recommended folder layout, other supported filenames, and how to troubleshoot unmatched files.
 
 See [Developer Setup](docs/dev-setup.adoc) for prerequisites, build instructions, and local development workflow.
 
