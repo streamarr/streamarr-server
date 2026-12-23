@@ -3215,31 +3215,31 @@ class ProducerLifecycleServiceTest {
 
   @RequiredArgsConstructor
   private enum LateAction {
-    START_OF_THE_FIRST_VARIANT((lifecycle, ended) ->
-        assertThatThrownBy(() -> lifecycle.startFirstListedVariant(ended))
+    START_OF_THE_FIRST_VARIANT((producers, ended) ->
+        assertThatThrownBy(() -> producers.startFirstListedVariant(ended))
             .isInstanceOf(SessionNotFoundException.class)),
-    VIDEO_REQUEST((lifecycle, ended) ->
-        lifecycle.prepareRequestedVariant(ended.getRegistration(), "720p", "720p/segment0.m4s")),
-    AUDIO_REQUEST((lifecycle, ended) ->
-        lifecycle.prepareAudioRenditionRequest(ended.getRegistration(), 1, "segment0.m4s")),
-    RECOVERY((lifecycle, ended) ->
-        lifecycle.recoverResolved(
+    VIDEO_REQUEST((producers, ended) ->
+        producers.prepareRequestedVariant(ended.getRegistration(), "720p", "720p/segment0.m4s")),
+    AUDIO_REQUEST((producers, ended) ->
+        producers.prepareAudioRenditionRequest(ended.getRegistration(), 1, "segment0.m4s")),
+    RECOVERY((producers, ended) ->
+        producers.recoverResolved(
             earliestArrivingSegmentRequestBuilder()
                 .registration(ended.getRegistration())
                 .variantLabel("1080p")
                 .segmentName("1080p/segment100.m4s")
                 .build())),
-    PROGRESS((lifecycle, ended) ->
-        lifecycle.restartStallClock(
+    PROGRESS((producers, ended) ->
+        producers.restartStallClock(
             ended.getRegistration(),
             "1080p",
             ended.getVariantHandle("1080p").orElseThrow().attemptId())),
-    COMPLETION((lifecycle, ended) ->
-        lifecycle.settleCompletedJobAttempt(completionEndingEarly(ended, "1080p", 40))),
-    SUSPENSION((lifecycle, ended) ->
-        lifecycle.suspendIfLastAccessedBefore(ended.getRegistration(), Instant.MAX)),
-    ROOM_FOR_ANOTHER_STREAM_SESSION((lifecycle, ended) ->
-        lifecycle.stopLeftVariantOfAnotherStreamSession(
+    COMPLETION((producers, ended) ->
+        producers.settleCompletedJobAttempt(completionEndingEarly(ended, "1080p", 40))),
+    SUSPENSION((producers, ended) ->
+        producers.suspendIfLastAccessedBefore(ended.getRegistration(), Instant.MAX)),
+    ROOM_FOR_ANOTHER_STREAM_SESSION((producers, ended) ->
+        producers.stopLeftVariantOfAnotherStreamSession(
             UUID.randomUUID(), ended.getTranscodeDecision()));
 
     private final BiConsumer<ProducerLifecycleService, StreamSession> action;

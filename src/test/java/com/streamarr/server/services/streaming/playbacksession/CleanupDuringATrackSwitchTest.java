@@ -104,8 +104,7 @@ class CleanupDuringATrackSwitchTest {
   @DisplayName(
       "Should end both stream sessions and their held requests when playback ends during a track"
           + " switch and the stop of a job attempt hangs")
-  void shouldEndBothStreamSessionsWhenPlaybackEndsDuringATrackSwitchAndAStopHangs(End end)
-      throws Exception {
+  void shouldEndBothStreamSessionsWhenPlaybackEndsDuringATrackSwitchAndAStopHangs(End end) {
     try (var cleanup = new HangingCleanup(rig.transcodeExecutor()::duringNextDestruction)) {
       whileTheSwitchIsOpen =
           started -> {
@@ -130,8 +129,7 @@ class CleanupDuringATrackSwitchTest {
   @DisplayName(
       "Should stop both job attempts when playback ends during a track switch and the deletion of"
           + " the segments hangs")
-  void shouldStopBothJobAttemptsWhenPlaybackEndsDuringATrackSwitchAndTheDeletionHangs(End end)
-      throws Exception {
+  void shouldStopBothJobAttemptsWhenPlaybackEndsDuringATrackSwitchAndTheDeletionHangs(End end) {
     try (var cleanup = new HangingCleanup(rig.segmentStore()::duringNextDeletion)) {
       whileTheSwitchIsOpen =
           _ -> {
@@ -200,7 +198,7 @@ class CleanupDuringATrackSwitchTest {
   @RequiredArgsConstructor
   private enum End {
     CLIENT_STOP((test, _) -> test.playback.close(test.request())),
-    SWEEP((test, earlier) -> endBySweep(test.streams, test.playback, earlier));
+    SWEEP((test, playing) -> endBySweep(test.streams, test.playback, playing));
 
     private final BiConsumer<CleanupDuringATrackSwitchTest, StreamSession> end;
 
