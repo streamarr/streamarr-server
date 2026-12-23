@@ -16,6 +16,7 @@ import static org.awaitility.Awaitility.await;
 import com.streamarr.server.domain.media.MediaFile;
 import com.streamarr.server.domain.media.MediaFileStatus;
 import com.streamarr.server.domain.streaming.StreamSession;
+import com.streamarr.server.domain.streaming.StreamSessionRegistration;
 import com.streamarr.server.domain.streaming.StreamingOptions;
 import com.streamarr.server.domain.streaming.VideoQuality;
 import com.streamarr.server.fakes.CapturingEventPublisher;
@@ -65,7 +66,7 @@ class OnDemandVariantsIT {
   private final FakeRuntimeStreamSessionRegistry registry = new FakeRuntimeStreamSessionRegistry();
   private final FakeSegmentStore segmentStore = new FakeSegmentStore();
   private final SimpleMeterRegistry meterRegistry = new SimpleMeterRegistry();
-  private final MutexFactory<UUID> sessionMutex = new MutexFactory<>();
+  private final MutexFactory<StreamSessionRegistration> sessionMutex = new MutexFactory<>();
   private final FakeMediaFileContainerInfoRepository probeResults =
       new FakeMediaFileContainerInfoRepository();
   private WorkerSessionServer server;
@@ -275,7 +276,7 @@ class OnDemandVariantsIT {
   // A request is held only after the server has applied the on-demand rules to it.
   // The switch holds its stream session's mutex until the variant it leaves may be stopped.
   private void awaitSwitchStep(UUID streamSessionId) throws InterruptedException {
-    var mutex = sessionMutex.getMutex(streamSessionId);
+    var mutex = sessionMutex.getMutex(registry.registrationOf(streamSessionId));
     assertThat(mutex.tryLock(5, TimeUnit.SECONDS)).isTrue();
     mutex.unlock();
   }

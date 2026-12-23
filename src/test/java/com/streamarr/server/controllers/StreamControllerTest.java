@@ -581,8 +581,12 @@ class StreamControllerTest {
       throws Exception {
     startSessionServing("multivariant.m3u8");
     streamingService.beforeNextAccess(() -> {
+      endTheRunningStart();
       startDirectPlay();
-      streamingService.beforeNextAccess(() -> startSessionServing("multivariant.m3u8"));
+      streamingService.beforeNextAccess(() -> {
+        endTheRunningStart();
+        startSessionServing("multivariant.m3u8");
+      });
     });
 
     mockMvc

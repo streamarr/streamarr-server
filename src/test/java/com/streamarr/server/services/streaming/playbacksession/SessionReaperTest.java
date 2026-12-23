@@ -511,9 +511,9 @@ class SessionReaperTest {
             .sessionMutex(
                 new MutexFactory<>() {
                   @Override
-                  public ReentrantLock getMutex(UUID lockedSessionId) {
+                  public ReentrantLock getMutex(StreamSessionRegistration registration) {
                     beforeTheNextLock.getAndSet(() -> {}).run();
-                    return super.getMutex(lockedSessionId);
+                    return super.getMutex(registration);
                   }
                 })
             .build()
@@ -598,7 +598,7 @@ class SessionReaperTest {
   }
 
   /** Its one mutex reports the first thread that finds it held, just before that thread waits. */
-  private static final class ContendedMutexFactory extends MutexFactory<UUID> {
+  private static final class ContendedMutexFactory extends MutexFactory<StreamSessionRegistration> {
 
     private final CountDownLatch contended = new CountDownLatch(1);
     private final ReentrantLock mutex =
@@ -615,7 +615,7 @@ class SessionReaperTest {
         };
 
     @Override
-    public ReentrantLock getMutex(UUID sessionId) {
+    public ReentrantLock getMutex(StreamSessionRegistration registration) {
       return mutex;
     }
   }

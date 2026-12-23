@@ -476,12 +476,9 @@ class SegmentRequestAfterARestartTest {
         .containsExactly(Set.of(steadyAttempt), Set.of());
   }
 
-  // The server still refuses a restart until the cleanup has ended, so this one goes past it.
   private StreamSession startedAgainBeforeTheCleanup() {
     assertThat(lifecycle.removeSession(registry.registrationOf(streamSessionId))).isPresent();
-    var restarted = sessionOf(streamSessionId).build();
-    registry.save(restarted);
-    return restarted;
+    return started();
   }
 
   private void cleanUp(StreamSession ended) {
