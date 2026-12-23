@@ -1,5 +1,7 @@
 package com.streamarr.server.fixtures;
 
+import static com.streamarr.server.fixtures.Registrations.reg;
+
 import com.streamarr.server.domain.streaming.AudioDecision;
 import com.streamarr.server.domain.streaming.AudioMode;
 import com.streamarr.server.domain.streaming.Fraction;
@@ -42,7 +44,7 @@ public final class StreamSessionFixture {
   public static StreamSession.StreamSessionBuilder defaultSessionBuilder() {
     return StreamSession.builder()
         .playbackSessionId(UUID.randomUUID())
-        .sessionId(UUID.randomUUID())
+        .registration(reg(UUID.randomUUID()))
         .mediaFileId(UUID.randomUUID())
         .authority(defaultPlaybackAuthorityBuilder().build())
         .sourcePath(Path.of("/media/movie.mkv"))

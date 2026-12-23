@@ -603,7 +603,7 @@ class StreamControllerTest {
   }
 
   private StreamSession buildSession() {
-    return defaultSessionBuilder().sessionId(SESSION_ID).build();
+    return defaultSessionBuilder().registration(reg(SESSION_ID)).build();
   }
 
   private StreamSession buildRenditionsSession() {
@@ -617,7 +617,7 @@ class StreamControllerTest {
             .replacementAudioTrackStreamIndexes(List.of())
             .build();
     return defaultSessionBuilder()
-        .sessionId(SESSION_ID)
+        .registration(reg(SESSION_ID))
         .transcodeDecision(
             fullTranscodeDecision("h264").toBuilder().audioDelivery(renditions).build())
         .build();
@@ -766,7 +766,7 @@ class StreamControllerTest {
   private StreamSession buildAbrSession() {
     var session =
         defaultSessionBuilder()
-            .sessionId(SESSION_ID)
+            .registration(reg(SESSION_ID))
             .mediaProbe(defaultProbeBuilder().videoCodec("hevc").bitrate(8_000_000).build())
             .transcodeDecision(fullTranscodeDecision("h264"))
             .variants(
@@ -868,7 +868,7 @@ class StreamControllerTest {
   void shouldReturn404ForASubtitleRouteWhenTheSessionPlaysDirectly(String path) throws Exception {
     streamingService.setSession(
         directPlaySessionBuilder()
-            .sessionId(SESSION_ID)
+            .registration(reg(SESSION_ID))
             .subtitles(StreamSessionSubtitles.of(UUID.randomUUID(), List.of(subtitleRendition())))
             .build());
 
@@ -883,7 +883,7 @@ class StreamControllerTest {
     var attemptId = UUID.randomUUID();
     var session =
         defaultSessionBuilder()
-            .sessionId(SESSION_ID)
+            .registration(reg(SESSION_ID))
             .subtitles(StreamSessionSubtitles.of(attemptId, List.of(subtitleRendition())))
             .build();
     var folder = new SubtitleAttemptFolder(session.getMediaFileId(), attemptId);
@@ -1293,7 +1293,7 @@ class StreamControllerTest {
           + " subtitle extraction attempt")
   void shouldReturn404ForAnOriginalDocumentAndAFontWhenTheSessionNamesNoExtractionAttempt(
       StreamDelivery delivery, String path) throws Exception {
-    streamingService.setSession(sessionBuilderOf(delivery).sessionId(SESSION_ID).build());
+    streamingService.setSession(sessionBuilderOf(delivery).registration(reg(SESSION_ID)).build());
 
     mockMvc
         .perform(get(STREAM_SESSION + "/" + path, SESSION_ID).param("t", "unit-token"))
@@ -1335,7 +1335,7 @@ class StreamControllerTest {
                 .build());
     var session =
         sessionBuilderOf(delivery)
-            .sessionId(SESSION_ID)
+            .registration(reg(SESSION_ID))
             .subtitles(
                 StreamSessionSubtitles.of(attemptId, tracks)
                     .withFonts(fonts)
@@ -1487,7 +1487,7 @@ class StreamControllerTest {
   private StreamSession buildFixedQualitySession() {
     var session =
         defaultSessionBuilder()
-            .sessionId(SESSION_ID)
+            .registration(reg(SESSION_ID))
             .mediaProbe(defaultProbeBuilder().videoCodec("hevc").bitrate(8_000_000).build())
             .transcodeDecision(fullTranscodeDecision("h264"))
             .variants(
@@ -1630,7 +1630,7 @@ class StreamControllerTest {
   private void startDirectPlay() throws IOException {
     var source = Files.write(mediaRoot.resolve("movie.mp4"), new byte[] {1, 2, 3});
     streamingService.addSession(
-        directPlaySessionBuilder().sessionId(SESSION_ID).sourcePath(source).build());
+        directPlaySessionBuilder().registration(reg(SESSION_ID)).sourcePath(source).build());
   }
 
   @Test

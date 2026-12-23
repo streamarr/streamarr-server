@@ -17,6 +17,7 @@ import static com.streamarr.server.fixtures.PlaybackSessionEventBridgeFixture.un
 import static com.streamarr.server.fixtures.PlaybackSubtitleBroadcasterFixture.OPERATION_BUFFER;
 import static com.streamarr.server.fixtures.PlaybackSubtitleBroadcasterFixture.broadcasterDeliveringThrough;
 import static com.streamarr.server.fixtures.ProbeFixture.audioStreamBuilder;
+import static com.streamarr.server.fixtures.Registrations.reg;
 import static com.streamarr.server.fixtures.ServerSettingsFixture.defaultServerSettings;
 import static com.streamarr.server.fixtures.StreamSessionFixture.defaultPlaybackAuthorityBuilder;
 import static com.streamarr.server.fixtures.StreamSessionFixture.fullTranscodeDecision;
@@ -5247,7 +5248,7 @@ class StreamingResolverTest {
   private static StreamSession.StreamSessionBuilder sessionBuilderLike(StreamSession session) {
     return StreamSession.builder()
         .playbackSessionId(UUID.randomUUID())
-        .sessionId(session.getSessionId())
+        .registration(session.getRegistration())
         .authority(session.getAuthority())
         .mediaFileId(session.getMediaFileId())
         .sourcePath(session.getSourcePath())
@@ -5261,7 +5262,7 @@ class StreamingResolverTest {
   private StreamSession buildSessionOwnedBy(UUID sessionId, UUID profileId) {
     return StreamSession.builder()
         .playbackSessionId(UUID.randomUUID())
-        .sessionId(sessionId)
+        .registration(reg(sessionId))
         .authority(
             defaultPlaybackAuthorityBuilder()
                 .accountId(TestIdentityConstants.ACCOUNT_ID)
@@ -5933,7 +5934,7 @@ class StreamingResolverTest {
       var session =
           StreamSession.builder()
               .playbackSessionId(command.playbackSessionId())
-              .sessionId(command.streamSessionId())
+              .registration(reg(command.streamSessionId()))
               .mediaFileId(command.mediaFileId())
               .authority(nextResult.getAuthority())
               .sourcePath(nextResult.getSourcePath())

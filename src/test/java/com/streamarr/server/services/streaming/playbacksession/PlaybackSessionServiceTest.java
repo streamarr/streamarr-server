@@ -10,6 +10,7 @@ import static com.streamarr.server.fixtures.ClientCapabilityDeclarationFixture.h
 import static com.streamarr.server.fixtures.ClientCapabilityDeclarationFixture.hevcEntryBuilder;
 import static com.streamarr.server.fixtures.PlaybackSessionFixture.underANewPlaybackSessionId;
 import static com.streamarr.server.fixtures.ProbeFixture.audioStreamBuilder;
+import static com.streamarr.server.fixtures.Registrations.reg;
 import static com.streamarr.server.fixtures.StreamSessionFixture.defaultPlaybackAuthorityBuilder;
 import static com.streamarr.server.fixtures.StreamSessionFixture.defaultProbeBuilder;
 import static com.streamarr.server.fixtures.StreamSessionFixture.defaultSessionBuilder;
@@ -5638,7 +5639,7 @@ class PlaybackSessionServiceTest {
           switch (closing) {
             case "stream" ->
                 service.closeOwningStream(
-                    defaultSessionBuilder().sessionId(command.streamSessionId()).build());
+                    defaultSessionBuilder().registration(reg(command.streamSessionId())).build());
             case "media" -> service.closeMediaFiles(Set.of(command.mediaFileId()));
             case "shutdown" -> service.closeAll();
             default -> throw new AssertionError(closing);
@@ -6414,7 +6415,7 @@ class PlaybackSessionServiceTest {
 
       var session =
           sessionFor(command)
-              .sessionId(command.streamSessionId())
+              .registration(reg(command.streamSessionId()))
               .playbackSessionId(command.playbackSessionId())
               .mediaFileId(command.mediaFileId())
               .authority(command.identity().playbackAuthority())
