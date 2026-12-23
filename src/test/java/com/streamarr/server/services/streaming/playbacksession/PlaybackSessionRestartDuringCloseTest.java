@@ -86,6 +86,20 @@ class PlaybackSessionRestartDuringCloseTest {
 
   @Test
   @DisplayName(
+      "Should keep the restart playing when the first start is abandoned after a client stop")
+  void shouldKeepTheRestartPlayingWhenTheFirstStartIsAbandonedAfterAClientStop() {
+    var first = started();
+    var startedAgain = sameSessionStartedAgain(first);
+    service.close(request());
+    playAgain(startedAgain);
+
+    service.abandonStart(start.playbackSessionId(), first.getRegistration());
+
+    assertThatThePlaybackSessionPlays(startedAgain);
+  }
+
+  @Test
+  @DisplayName(
       "Should answer the owner without a live authority check when the playback session is"
           + " closing")
   void shouldAnswerTheOwnerWithoutALiveAuthorityCheckWhenThePlaybackSessionIsClosing() {
@@ -147,7 +161,9 @@ class PlaybackSessionRestartDuringCloseTest {
         Named.of("client stop", (test, _) -> test.service.close(test.request())),
         Named.of(
             "abandoned start",
-            (test, _) -> test.service.abandonStart(test.start.playbackSessionId())),
+            (test, current) ->
+                test.service.abandonStart(
+                    test.start.playbackSessionId(), current.getRegistration())),
         Named.of(
             "expired stream session",
             (test, current) ->

@@ -627,14 +627,18 @@ public class PlaybackSessionService implements AutoCloseable {
     return Optional.of(playback);
   }
 
-  /** Rolls back an unpublished start, including any format attempt already reserved. */
-  public void abandonStart(@NonNull UUID playbackSessionId) {
+  /**
+   * Rolls back the unpublished start whose format attempt {@code started} the caller received,
+   * including any format attempt reserved since. A playback session that started again stays open.
+   */
+  public void abandonStart(
+      @NonNull UUID playbackSessionId, @NonNull StreamSessionRegistration started) {
     var playback = sessions.get(playbackSessionId);
     if (playback == null) {
       return;
     }
 
-    discard(playback);
+    endClosed(playback, playback.closeIfItStarted(started));
   }
 
   @Override

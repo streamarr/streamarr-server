@@ -696,6 +696,20 @@ class PlaybackSession {
     });
   }
 
+  /**
+   * Closes the playback session when it started {@code started}, also after a later format attempt
+   * replaced it. The playback session of a later start of the same stream session stays open.
+   */
+  Set<StreamSessionRegistration> closeIfItStarted(StreamSessionRegistration started) {
+    return locked(() -> {
+      if (!streamSessions.contains(started)) {
+        return Set.of();
+      }
+
+      return closeNow();
+    });
+  }
+
   /** Closes the playback session while it plays one of {@code mediaFileIds}. */
   Set<StreamSessionRegistration> closeIfItPlaysOneOf(Set<UUID> mediaFileIds) {
     return locked(() -> {

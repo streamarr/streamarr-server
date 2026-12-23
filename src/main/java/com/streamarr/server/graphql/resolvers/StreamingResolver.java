@@ -115,7 +115,8 @@ public class StreamingResolver {
     try {
       return toPlaybackDto(session);
     } catch (RuntimeException exception) {
-      playbackSessions.abandonStart(session.playbackSessionId());
+      playbackSessions.abandonStart(
+          session.playbackSessionId(), session.currentFormatAttempt().registration());
       throw exception;
     }
   }

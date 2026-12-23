@@ -6225,15 +6225,16 @@ class PlaybackSessionServiceTest {
             .build();
     var command = startCommand().build();
     var initial = accepted(playback.start(command));
+    var started = initial.currentFormatAttempt().registration();
     playback.reportFormatFailure(report(initial, command).build());
     authority.deny();
 
-    playback.abandonStart(initial.playbackSessionId());
+    playback.abandonStart(initial.playbackSessionId(), started);
 
     assertThat(playback.access(request(initial, command))).isEmpty();
     assertThat(streams.getAllSessions()).isEmpty();
     drain(work);
-    playback.abandonStart(initial.playbackSessionId());
+    playback.abandonStart(initial.playbackSessionId(), started);
     assertThat(streams.getAllSessions()).isEmpty();
   }
 
