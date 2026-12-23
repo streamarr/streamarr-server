@@ -153,9 +153,11 @@ import com.streamarr.server.support.security.TestIdentityConstants;
 import com.streamarr.server.support.security.WithAccountContext;
 import com.streamarr.server.support.security.WithProfileContext;
 import graphql.ExecutionResult;
+import graphql.Scalars;
 import graphql.execution.DataFetcherResult;
 import graphql.schema.DataFetchingEnvironment;
 import graphql.schema.DataFetchingEnvironmentImpl;
+import graphql.schema.DataFetchingFieldSelectionSetImpl;
 import java.nio.file.Path;
 import java.time.Clock;
 import java.time.Duration;
@@ -254,8 +256,12 @@ class StreamingResolverTest {
   private static final String DELIVERED_REPLACEMENT_TRACKS =
       DELIVERED_STREAM_SESSION + ".replacementSubtitleTracks";
   // The field of a subscription that a test opens on the resolver, outside any GraphQL execution.
+  // An ID has no fields, so this field selects none.
   private static final DataFetchingEnvironment UNEXECUTED =
-      DataFetchingEnvironmentImpl.newDataFetchingEnvironment().build();
+      DataFetchingEnvironmentImpl.newDataFetchingEnvironment()
+          .selectionSet(
+              DataFetchingFieldSelectionSetImpl.newCollector(null, Scalars.GraphQLID, null))
+          .build();
 
   // One H.264 entry and one stereo AAC entry, both for HLS, as a client declares them.
   private static final String CAPABILITIES =
@@ -1302,6 +1308,24 @@ class StreamingResolverTest {
                       [{"position": 0, "name": "English", "language": "en", "forced": false}]
                       """));
         });
+    assertThat(operation.isOpen()).isTrue();
+  }
+
+  // A stream session keeps its ID when it starts again, and the server tells each start of it.
+  @Test
+  @DisplayName(
+      "Should deliver a stream session's finished extraction once when the server tells it again"
+          + " after a restart")
+  void shouldDeliverAFinishedExtractionOnceWhenTheServerTellsTheStreamSessionAgain() {
+    var notice = noticeForANewPlaybackSession();
+    var operation = subscribeToTheFinishedExtractionOf(notice.playbackSessionId());
+
+    broadcast(notice);
+    broadcast(notice);
+
+    assertThat(operation.delivered)
+        .extracting(delivery -> delivery.getData().id())
+        .containsExactly(notice.playbackSessionId().toString());
     assertThat(operation.isOpen()).isTrue();
   }
 

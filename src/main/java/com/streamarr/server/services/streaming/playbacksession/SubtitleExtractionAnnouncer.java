@@ -24,8 +24,8 @@ import org.springframework.transaction.event.TransactionalEventListener;
 
 /**
  * Tells each playback session whose stream session started before its media file's subtitle
- * extraction was stored that the extraction finished (ADR 0097). It tells a stream session once,
- * however often the extraction's completion is replayed.
+ * extraction was stored that the extraction finished (ADR 0097). It tells each start of a stream
+ * session once, however often the extraction's completion is replayed.
  */
 public class SubtitleExtractionAnnouncer implements AutoCloseable {
 
@@ -46,8 +46,8 @@ public class SubtitleExtractionAnnouncer implements AutoCloseable {
   /** The stream session start that a playback session's last check read the store for. */
   private record StoreRead(StreamSessionRegistration registration, boolean told) {}
 
-  // One check at a time for each playback session, so a stream session is told once. A change
-  // during a check asks for one more, and a finished extraction for one that reads the store again.
+  // One check at a time for each playback session, so each start is told once. A change during a
+  // check asks for one more, and a finished extraction for one that reads the store again.
   private enum Check {
     CHECKING,
     READING,
