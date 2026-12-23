@@ -117,7 +117,8 @@ public class StreamingConfig {
       RuntimeStreamSessionRegistry runtimeRegistry,
       MutexFactoryProvider mutexFactoryProvider,
       ApplicationEventPublisher eventPublisher,
-      SeekPriority seekPriority) {
+      SeekPriority seekPriority,
+      UnservedSegments unservedSegments) {
     return ProducerLifecycleService.builder()
         .transcodeExecutor(transcodeExecutor)
         .segmentStore(segmentStore)
@@ -126,6 +127,7 @@ public class StreamingConfig {
         .sessionMutex(mutexFactoryProvider.getMutexFactory())
         .eventPublisher(eventPublisher)
         .seekPriority(seekPriority)
+        .unservedSegments(unservedSegments)
         .build();
   }
 

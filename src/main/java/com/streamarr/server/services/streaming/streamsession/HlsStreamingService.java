@@ -183,7 +183,6 @@ public class HlsStreamingService implements StreamingService {
     startAtTheStartSegment(session);
     // A refused stream ID must leave its earlier stream session's state and producers alone.
     producerLifecycle.registerHls(session);
-    unservedSegments.streamSessionStarts(session.getRegistration());
     try {
       session = producerLifecycle.startFirstListedVariant(session);
     } catch (NoFreeJobSlotException _) {
@@ -227,7 +226,6 @@ public class HlsStreamingService implements StreamingService {
       return false;
     }
 
-    unservedSegments.streamSessionStarts(session.getRegistration());
     log.info("Started streaming session {} again from its signed decisions", sessionId);
     return true;
   }

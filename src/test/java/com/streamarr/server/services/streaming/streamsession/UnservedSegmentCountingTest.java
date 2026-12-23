@@ -7,6 +7,7 @@ import static com.streamarr.server.fixtures.PlaybackSessionFixture.playbackServi
 import static com.streamarr.server.fixtures.PlaybackSessionFixture.startPlaybackBuilder;
 import static com.streamarr.server.fixtures.ServerSettingsFixture.defaultServerSettings;
 import static com.streamarr.server.fixtures.StreamSessionFixture.createStreamSessionCommandBuilder;
+import static com.streamarr.server.fixtures.StreamSessionFixture.defaultLadderSessionBuilder;
 import static com.streamarr.server.fixtures.StreamSessionFixture.defaultPlaybackAuthorityBuilder;
 import static com.streamarr.server.fixtures.StreamSessionFixture.defaultProbeBuilder;
 import static com.streamarr.server.fixtures.StreamSessionFixture.defaultSessionBuilder;
@@ -22,6 +23,7 @@ import com.streamarr.server.domain.streaming.StreamSession;
 import com.streamarr.server.domain.streaming.StreamSessionRegistration;
 import com.streamarr.server.domain.streaming.TranscodeHandle;
 import com.streamarr.server.domain.streaming.TranscodeRequest;
+import com.streamarr.server.exceptions.SessionNotFoundException;
 import com.streamarr.server.exceptions.TranscodeException;
 import com.streamarr.server.fakes.FakeMediaFileContainerInfoRepository;
 import com.streamarr.server.fakes.FakeMediaFileRepository;
@@ -30,6 +32,7 @@ import com.streamarr.server.fakes.FakeRuntimeStreamSessionRegistry;
 import com.streamarr.server.fakes.FakeSegmentStore;
 import com.streamarr.server.fakes.FakeTranscodeExecutor;
 import com.streamarr.server.fakes.MutableClock;
+import com.streamarr.server.fakes.PausingMutexFactory;
 import com.streamarr.server.fixtures.StoredSegments;
 import com.streamarr.server.fixtures.StreamingRigFixture;
 import com.streamarr.server.properties.StreamingProperties;
@@ -47,6 +50,7 @@ import java.io.IOException;
 import java.io.UncheckedIOException;
 import java.time.Duration;
 import java.util.UUID;
+import java.util.concurrent.atomic.AtomicReference;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Tag;
@@ -64,6 +68,7 @@ class UnservedSegmentCountingTest {
   private FakeTranscodeExecutor transcodeExecutor = new FakeTranscodeExecutor();
   private FakeSegmentStore segmentStore = new FakeSegmentStore();
   private final FakeRuntimeStreamSessionRegistry registry = new FakeRuntimeStreamSessionRegistry();
+  private final PausingMutexFactory mutexes = new PausingMutexFactory();
   private StreamingProperties properties;
   private ProducerLifecycleService lifecycle;
   private SegmentDeliveryCoordinator coordinator;
@@ -88,6 +93,7 @@ class UnservedSegmentCountingTest {
             .segmentStore(segmentStore)
             .properties(properties)
             .runtimeRegistry(registry)
+            .sessionMutex(mutexes)
             .heldRequests(transcodeExecutor.heldSegmentRequests())
             .meterRegistry(meters)
             .build();
@@ -352,6 +358,45 @@ class UnservedSegmentCountingTest {
     service.destroySession(ended.getSessionId());
 
     assertThat(unservedSegments("session_ended")).isZero();
+  }
+
+  @Test
+  @DisplayName(
+      "Should count nothing at the server's shutdown when a stream session ended right after its"
+          + " restart registered it and a media segment of it is announced late")
+  void shouldCountNothingAtShutdownWhenASessionEndedRightAfterItsRestartRegisteredIt() {
+    var session = defaultLadderSessionBuilder().build();
+    mutexes.afterThisThreadsNextUnlock(() -> service.destroySession(session.getSessionId()));
+    assertThat(service.startAgain(session)).isTrue();
+
+    announceStored(session, storedName(session, 0));
+    unservedSegments.serverShutsDown();
+
+    assertThat(unservedSegments("server_shutdown")).isZero();
+  }
+
+  @Test
+  @DisplayName(
+      "Should count nothing at the server's shutdown when a stream session ended right after its"
+          + " first start registered it and a media segment of it is announced late")
+  void shouldCountNothingAtShutdownWhenASessionEndedRightAfterItsFirstStartRegisteredIt() {
+    var ended = new AtomicReference<StreamSession>();
+    var streamSessionId = UUID.randomUUID();
+    var command =
+        createStreamSessionCommandBuilder(seedMediaFile().getId(), UUID.randomUUID())
+            .streamSessionId(streamSessionId)
+            .build();
+    mutexes.afterThisThreadsNextUnlock(() -> {
+      ended.set(registry.findById(streamSessionId).orElseThrow());
+      service.destroySession(streamSessionId);
+    });
+    assertThatThrownBy(() -> service.createSession(command))
+        .isInstanceOf(SessionNotFoundException.class);
+
+    announceStored(ended.get(), storedName(ended.get(), 0));
+    unservedSegments.serverShutsDown();
+
+    assertThat(unservedSegments("server_shutdown")).isZero();
   }
 
   private double unservedSegments(String cause) {
