@@ -1,6 +1,8 @@
 package com.streamarr.server.services.streaming.remote;
 
+import static com.streamarr.server.fixtures.Registrations.reg;
 import static com.streamarr.server.fixtures.RemoteWorkerFixtures.SOURCE_NAMESPACE_ID;
+import static com.streamarr.server.services.streaming.remote.LiveWorkerConnectionRegistryFixture.registered;
 import static com.streamarr.server.services.streaming.remote.LiveWorkerConnectionRegistryFixture.registration;
 import static com.streamarr.server.services.streaming.remote.LiveWorkerConnectionRegistryFixture.startBlocked;
 import static com.streamarr.server.services.streaming.remote.LiveWorkerConnectionRegistryFixture.variantJob;
@@ -10,6 +12,7 @@ import static org.awaitility.Awaitility.await;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.when;
 
+import com.streamarr.server.domain.streaming.StreamSessionRegistration;
 import com.streamarr.server.fakes.CapturingEventPublisher;
 import com.streamarr.server.fakes.FakeSegmentStore;
 import com.streamarr.server.services.streaming.events.TerminalTranscodeFailureEvent;
@@ -39,6 +42,7 @@ class StreamSessionEndTest {
 
   // Well inside the five seconds for which the store holds a publication.
   private static final Duration BOUND = Duration.ofSeconds(2);
+  private static final String VARIANT = "720p";
 
   private final PausingSegmentStore store = new PausingSegmentStore(new FakeSegmentStore());
   private final CapturingEventPublisher events = new CapturingEventPublisher();
@@ -95,7 +99,8 @@ class StreamSessionEndTest {
         store.awaitPausedPublication();
         var end =
             startBlocked(
-                new FutureTask<Void>(() -> sessions.destroyStreamSession(streamSessionId), null));
+                new FutureTask<Void>(
+                    () -> sessions.destroyStreamSession(reg(streamSessionId)), null));
 
         assertThat(executor.submit(() -> event.happen(this, worker, other)))
             .as("%s while the end waits", event)
@@ -122,12 +127,12 @@ class StreamSessionEndTest {
     transport.worker = ReportingWorker.connect(listener, registration(), transport);
     start(job, transport.worker);
 
-    sessions.destroyStreamSession(streamSessionId);
+    sessions.destroyStreamSession(reg(streamSessionId));
 
     assertThat(events.getEventsOfType(TerminalTranscodeFailureEvent.class))
         .as("the server accepted the failure before the stop took effect")
         .hasSize(1);
-    assertThat(sessions.terminalFailure(streamSessionId)).isEmpty();
+    assertThat(sessions.terminalFailure(reg(streamSessionId))).isEmpty();
   }
 
   @Test
@@ -150,7 +155,7 @@ class StreamSessionEndTest {
 
     try (var report = BoundedTask.start(() -> worker.reportFailed(failed))) {
       assertThat(classifying.await(BOUND.toSeconds(), TimeUnit.SECONDS)).isTrue();
-      try (var end = BoundedTask.start(() -> sessions.destroyStreamSession(streamSessionId))) {
+      try (var end = BoundedTask.start(() -> sessions.destroyStreamSession(reg(streamSessionId)))) {
         try {
           await().atMost(BOUND).until(() -> end.isBlockedOnAMonitor() || end.isDone());
         } finally {
@@ -165,7 +170,50 @@ class StreamSessionEndTest {
     assertThat(events.getEventsOfType(TerminalTranscodeFailureEvent.class))
         .as("the server accepted the failure before the end")
         .hasSize(1);
-    assertThat(sessions.terminalFailure(streamSessionId)).isEmpty();
+    assertThat(sessions.terminalFailure(reg(streamSessionId))).isEmpty();
+  }
+
+  // A stream session that started again has a registration of its own for the same identifier.
+  @Test
+  @DisplayName(
+      "Should keep the restarted stream session's job attempt running when the end of the earlier"
+          + " start stops its own")
+  void shouldKeepTheRestartsJobAttemptRunningWhenTheEndOfTheEarlierStartStopsItsOwn() {
+    connectAndStart(job);
+    var restart = startAgain();
+
+    sessions.destroyStreamSession(reg(streamSessionId));
+
+    assertThat(sessions.isRunning(reg(streamSessionId), VARIANT)).isFalse();
+    assertThat(sessions.isRunning(restart, VARIANT)).isTrue();
+  }
+
+  @Test
+  @DisplayName(
+      "Should know no terminal failure of the restarted stream session when a job attempt of the"
+          + " earlier start fails")
+  void shouldKnowNoTerminalFailureOfTheRestartWhenAJobAttemptOfTheEarlierStartFails() {
+    var worker = connectAndStart(job);
+    var restart = startAgain();
+
+    worker.reportFailed(outputMismatch(job));
+
+    assertThat(sessions.terminalFailure(reg(streamSessionId))).isPresent();
+    assertThat(sessions.terminalFailure(restart)).isEmpty();
+  }
+
+  // The worker of the restart runs a job attempt of the same stream session and variant.
+  private StreamSessionRegistration startAgain() {
+    var restart = StreamSessionRegistration.forStartOf(streamSessionId);
+    var restartedJob =
+        variantJob().toBuilder().setStreamSessionId(job.getStreamSessionId()).build();
+    var dispatched =
+        sessions.dispatchTo(
+            connect().executionTarget(),
+            new StreamSessionJob(restart, restartedJob),
+            Optional.empty());
+    assertThat(dispatched).isInstanceOf(JobDispatch.Dispatched.class);
+    return restart;
   }
 
   private ReportingWorker connect() {
@@ -179,7 +227,7 @@ class StreamSessionEndTest {
   }
 
   private void start(VariantJob started, ReportingWorker worker) {
-    assertThat(sessions.dispatchTo(worker.executionTarget(), started, Optional.empty()))
+    assertThat(sessions.dispatchTo(worker.executionTarget(), registered(started), Optional.empty()))
         .isInstanceOf(JobDispatch.Dispatched.class);
   }
 

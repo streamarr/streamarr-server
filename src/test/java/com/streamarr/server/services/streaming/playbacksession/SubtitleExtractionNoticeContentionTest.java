@@ -394,7 +394,7 @@ class SubtitleExtractionNoticeContentionTest {
 
   private void reportTimelineOf(PlaybackSessionSnapshot snapshot) {
     playback.onStreamSessionTimelineReported(
-        new StreamSessionTimelineReportedEvent(snapshot.currentFormatAttempt().streamSessionId()));
+        new StreamSessionTimelineReportedEvent(snapshot.currentFormatAttempt().registration()));
   }
 
   // Spring calls the announcer on the thread that publishes a playback session's change.

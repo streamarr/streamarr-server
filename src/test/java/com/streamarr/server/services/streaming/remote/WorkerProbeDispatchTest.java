@@ -3,6 +3,7 @@ package com.streamarr.server.services.streaming.remote;
 import static com.streamarr.server.fixtures.RemoteWorkerFixtures.SOURCE_NAMESPACE_ID;
 import static com.streamarr.server.fixtures.RemoteWorkerFixtures.WORKER_ID;
 import static com.streamarr.server.fixtures.RemoteWorkerFixtures.dispatched;
+import static com.streamarr.server.services.streaming.remote.LiveWorkerConnectionRegistryFixture.registered;
 import static com.streamarr.server.services.streaming.remote.LiveWorkerConnectionRegistryFixture.report;
 import static com.streamarr.server.services.streaming.remote.LiveWorkerConnectionRegistryFixture.reportingSession;
 import static com.streamarr.server.services.streaming.remote.protocol.ProtoUuid.toProto;
@@ -104,7 +105,7 @@ class WorkerProbeDispatchTest {
     var oldRegistration = registration().build();
     var old = ReportingWorker.connect(listener, oldRegistration, new CapturingResponses());
     var job = variantJob();
-    assertThat(sessions.dispatch(job, Optional.empty())).isPresent();
+    assertThat(sessions.dispatch(registered(job), Optional.empty())).isPresent();
     var secondRegistration = registration(UUID.randomUUID());
     secondRegistration.getCapabilitiesBuilder().addProbeVersions(1);
     var second =
@@ -234,7 +235,7 @@ class WorkerProbeDispatchTest {
             .setJobAttemptId(toProto(UUID.randomUUID()))
             .setSource(source())
             .build();
-    assertThat(sessions.dispatch(job, Optional.empty())).isPresent();
+    assertThat(sessions.dispatch(registered(job), Optional.empty())).isPresent();
     assertThat(responses.values)
         .extracting(EstablishWorkerSessionResponse::getCommandCase)
         .containsExactly(
@@ -344,7 +345,7 @@ class WorkerProbeDispatchTest {
     var registration = registration();
     registration.getCapabilitiesBuilder().addProbeVersions(1);
     ReportingWorker.connect(listener, registration.build(), new CapturingResponses());
-    assertThat(sessions.dispatch(stream(), Optional.empty())).isPresent();
+    assertThat(sessions.dispatch(registered(stream()), Optional.empty())).isPresent();
 
     var attempt = sessions.dispatchProbe(incompatibleProbe(incompatibility));
 
@@ -661,7 +662,7 @@ class WorkerProbeDispatchTest {
     var worker = ReportingWorker.connect(listener, registration.build(), new CapturingResponses());
     var attempt = dispatched(sessions.dispatchProbe(probe().build()));
     var job = variantJob();
-    assertThat(sessions.dispatch(job, Optional.empty())).isPresent();
+    assertThat(sessions.dispatch(registered(job), Optional.empty())).isPresent();
     var entered = new CountDownLatch(1);
     var release = new CountDownLatch(1);
     store.publishNextAs(() -> holdPublication(entered, release));
@@ -700,7 +701,7 @@ class WorkerProbeDispatchTest {
     var request = probe().build();
     var attempt = dispatched(sessions.dispatchProbe(request));
     var job = variantJob();
-    assertThat(sessions.dispatch(job, Optional.empty())).isPresent();
+    assertThat(sessions.dispatch(registered(job), Optional.empty())).isPresent();
     var entered = new CountDownLatch(1);
     var release = new CountDownLatch(1);
     store.publishNextAs(() -> holdPublication(entered, release));

@@ -1,6 +1,5 @@
 package com.streamarr.server.services.streaming.remote;
 
-import static com.streamarr.server.fixtures.HlsStreamingServiceFixture.hlsStreamingServiceBuilder;
 import static com.streamarr.server.fixtures.PlaybackProbeServiceFixture.playbackProbeServiceBuilder;
 import static com.streamarr.server.fixtures.RemoteWorkerFixtures.SOURCE_NAMESPACE_ID;
 import static com.streamarr.server.fixtures.RemoteWorkerFixtures.WORKER_ID;
@@ -8,6 +7,7 @@ import static com.streamarr.server.fixtures.RemoteWorkerFixtures.plaintextChanne
 import static com.streamarr.server.fixtures.RemoteWorkerFixtures.serverConfigurationBuilder;
 import static com.streamarr.server.fixtures.StreamSessionFixture.createStreamSessionCommand;
 import static com.streamarr.server.fixtures.StreamSessionFixture.defaultProbeBuilder;
+import static com.streamarr.server.fixtures.StreamSessionServiceFixture.streamSessionServiceBuilder;
 import static com.streamarr.server.support.OutcomeTestSupport.accepted;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.awaitility.Awaitility.await;
@@ -39,9 +39,9 @@ import com.streamarr.server.services.streaming.remote.PausingSegmentStore.Public
 import com.streamarr.server.services.streaming.remote.protocol.ProtoUuid;
 import com.streamarr.server.services.streaming.remote.variant.RemoteTranscodeExecutor;
 import com.streamarr.server.services.streaming.segment.SegmentNames;
-import com.streamarr.server.services.streaming.streamsession.HlsStreamingService;
 import com.streamarr.server.services.streaming.streamsession.MediaSegmentPublicationListener;
 import com.streamarr.server.services.streaming.streamsession.ProducerLifecycleService;
+import com.streamarr.server.services.streaming.streamsession.StreamSessionService;
 import com.streamarr.server.support.BoundedTask;
 import com.streamarr.transcode.v1.EstablishWorkerSessionResponse;
 import com.streamarr.transcode.v1.HeldBackJobAttempt;
@@ -56,7 +56,9 @@ import java.time.Instant;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.OptionalDouble;
+import java.util.OptionalInt;
 import java.util.UUID;
+import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.TimeUnit;
 import java.util.stream.LongStream;
 import org.junit.jupiter.api.AfterEach;
@@ -90,8 +92,11 @@ class HoldBackIT {
   private WorkerSessionServer server;
   private WorkerSessions sessions;
   private volatile MediaSegmentPublicationListener publicationListener;
+  private volatile OptionalInt delayedSegment = OptionalInt.empty();
+  private final CompletableFuture<MediaSegmentPublishedEvent> delayedEvent =
+      new CompletableFuture<>();
   private ProducerLifecycleService lifecycle;
-  private HlsStreamingService streamingService;
+  private StreamSessionService streamingService;
   private SegmentDeliveryCoordinator coordinator;
   private MediaFile mediaFile;
 
@@ -120,7 +125,7 @@ class HoldBackIT {
             .runtimeRegistry(registry)
             .heldRequests(sessions.heldSegmentRequests())
             .clock(clock)
-            .seekPriorityClock(clock)
+            .jobAttemptPauserClock(clock)
             .build();
     lifecycle = rig.lifecycle();
     coordinator = rig.coordinator();
@@ -137,7 +142,7 @@ class HoldBackIT {
                 .build());
     probeResults.setDefaultProbe(encodedProbe());
     streamingService =
-        hlsStreamingServiceBuilder()
+        streamSessionServiceBuilder()
             .meterRegistry(new SimpleMeterRegistry())
             .mediaFileRepository(mediaFiles)
             .transcodeExecutor(transcodeExecutor)
@@ -185,11 +190,13 @@ class HoldBackIT {
           throws Exception {
     var worker = registerWorker();
     var playing = startPlaying(worker);
-    registry.updatePlaybackState(playing.sessionId(), 0, PlaybackState.PLAYING);
+    registry.updatePlaybackState(
+        registry.registrationOf(playing.sessionId()), 0, PlaybackState.PLAYING);
     upload(playing, 1, 11);
     var held = worker.responsesThrough(EstablishWorkerSessionResponse::hasHoldBack);
     // 36 s in, segment 6 plays, and the job attempt's own media from segment 7 lasts 30 s.
-    registry.updatePlaybackState(playing.sessionId(), 36, PlaybackState.PLAYING);
+    registry.updatePlaybackState(
+        registry.registrationOf(playing.sessionId()), 36, PlaybackState.PLAYING);
     assertThat(request(playing.sessionId(), segmentName(1)).await(REQUEST_LIMIT))
         .isInstanceOf(SegmentDelivery.Ready.class);
     var released = worker.responsesThrough(EstablishWorkerSessionResponse::hasHoldBack);
@@ -255,7 +262,8 @@ class HoldBackIT {
       throws Exception {
     var worker = registerWorker();
     var playing = startPlaying(worker);
-    registry.updatePlaybackState(playing.sessionId(), 0, PlaybackState.PAUSED);
+    registry.updatePlaybackState(
+        registry.registrationOf(playing.sessionId()), 0, PlaybackState.PAUSED);
     upload(playing, 1, 11);
     worker.responsesThrough(EstablishWorkerSessionResponse::hasHoldBack);
 
@@ -271,18 +279,13 @@ class HoldBackIT {
       throws Exception {
     var worker = registerWorker();
     var playing = startPlaying(worker);
-    registry.updatePlaybackState(playing.sessionId(), 0, PlaybackState.PAUSED);
+    registry.updatePlaybackState(
+        registry.registrationOf(playing.sessionId()), 0, PlaybackState.PAUSED);
     upload(playing, 1, 11);
     worker.responsesThrough(EstablishWorkerSessionResponse::hasHoldBack);
     var seeking = startPlaying(worker);
     request(seeking.sessionId(), segmentName(100));
-    var relocation =
-        worker
-            .responsesThrough(EstablishWorkerSessionResponse::hasStartVariant)
-            .getLast()
-            .getStartVariant()
-            .getJob();
-    worker.reportStarted(relocation);
+    nextStart(seeking);
     var yielded = worker.responsesThrough(EstablishWorkerSessionResponse::hasYieldToSeek);
     assertThat(yielded.getLast().getYieldToSeek().getPause().getJobAttemptIdsList())
         .contains(playing.job().getJobAttemptId());
@@ -298,7 +301,8 @@ class HoldBackIT {
       throws Exception {
     var worker = registerWorker();
     var playing = startPlaying(worker);
-    registry.updatePlaybackState(playing.sessionId(), 0, PlaybackState.PAUSED);
+    registry.updatePlaybackState(
+        registry.registrationOf(playing.sessionId()), 0, PlaybackState.PAUSED);
     upload(playing, 1, 11);
     worker.responsesThrough(EstablishWorkerSessionResponse::hasHoldBack);
 
@@ -324,19 +328,22 @@ class HoldBackIT {
       throws Exception {
     var worker = registerWorker();
     var playing = startPlaying(worker);
-    registry.updatePlaybackState(playing.sessionId(), 0, PlaybackState.PAUSED);
+    registry.updatePlaybackState(
+        registry.registrationOf(playing.sessionId()), 0, PlaybackState.PAUSED);
     upload(playing, 1, 11);
     worker.responsesThrough(EstablishWorkerSessionResponse::hasHoldBack);
 
     // The hold released after 36 s; 48 s in, nothing stored for longer than the 10 s stall
     // threshold, yet the job attempt stored nothing because it was held.
     clock.advance(Duration.ofSeconds(48));
-    registry.updatePlaybackState(playing.sessionId(), 0, PlaybackState.PLAYING);
+    registry.updatePlaybackState(
+        registry.registrationOf(playing.sessionId()), 0, PlaybackState.PLAYING);
     var waiting = request(playing.sessionId(), segmentName(12));
     await().atMost(REQUEST_LIMIT).until(waiting::isAwaitingALatchWithDeadline);
     upload(playing, 12, 12);
     assertThat(waiting.await(REQUEST_LIMIT)).isInstanceOf(SegmentDelivery.Ready.class);
-    lifecycle.suspendIfLastAccessedBefore(playing.sessionId(), Instant.MAX);
+    lifecycle.suspendIfLastAccessedBefore(
+        registry.registrationOf(playing.sessionId()), Instant.MAX);
     var sent = worker.responsesThrough(EstablishWorkerSessionResponse::hasStopVariant);
 
     assertThat(sent).noneMatch(EstablishWorkerSessionResponse::hasStartVariant);
@@ -360,11 +367,13 @@ class HoldBackIT {
             .bitrate(3_000_000L)
             .build());
     var copying = startPlayingTheFirstVariant(worker);
-    registry.updatePlaybackState(copying.sessionId(), 0, PlaybackState.PAUSED);
+    registry.updatePlaybackState(
+        registry.registrationOf(copying.sessionId()), 0, PlaybackState.PAUSED);
 
     // Segments 1 to 11 hold 66 s; segment 12 lasts 6 s, and segment 13 runs from 78 s to 240 s.
     upload(copying, 1, 11);
-    lifecycle.suspendIfLastAccessedBefore(copying.sessionId(), Instant.MAX);
+    lifecycle.suspendIfLastAccessedBefore(
+        registry.registrationOf(copying.sessionId()), Instant.MAX);
     var sent = worker.responsesThrough(EstablishWorkerSessionResponse::hasStopVariant);
 
     assertThat(sent)
@@ -385,18 +394,71 @@ class HoldBackIT {
         .as("a hold leaves the stream session idle")
         .isEqualTo(lastAccess);
 
-    lifecycle.suspendIfLastAccessedBefore(playing.sessionId(), Instant.MAX);
+    lifecycle.suspendIfLastAccessedBefore(
+        registry.registrationOf(playing.sessionId()), Instant.MAX);
     var released = worker.responsesThrough(EstablishWorkerSessionResponse::hasHoldBack);
 
     assertThat(released.getLast().getHoldBack().getActionCase())
         .isEqualTo(HoldBackCommand.ActionCase.RELEASE);
-    assertThat(released)
-        .anyMatch(response ->
-            response.hasStopVariant()
-                && response
-                    .getStopVariant()
-                    .getJobAttemptId()
-                    .equals(playing.job().getJobAttemptId()));
+    assertThat(released).anyMatch(response -> stops(response, playing));
+  }
+
+  // The server tells its listeners of a stored media segment only after the segment's job attempt
+  // may stop, so a backward seek can start the next job attempt in between.
+  @Test
+  @DisplayName(
+      "Should hold back no job attempt that reaches media stored before it started when the server"
+          + " learns of that media only after the start")
+  void shouldHoldBackNoJobAttemptThatReachesEarlierMediaWhenTheServerLearnsOfItAfterTheStart()
+      throws Exception {
+    var worker = registerWorker();
+    var playing = startPlaying(worker);
+    delayedSegment = OptionalInt.of(31);
+    var earlierRequest = request(playing.sessionId(), segmentName(31));
+    var earlier = nextStart(playing);
+    upload(earlier, 31, 31);
+    var laterRequest = request(playing.sessionId(), segmentName(20));
+    var later = nextStart(playing);
+    deliverTheDelayedEvent();
+    assertThat(earlierRequest.await(REQUEST_LIMIT)).isInstanceOf(SegmentDelivery.Ready.class);
+
+    // Segments 21 to 31 hold 66 s, but the job attempt makes segment 31 a second time.
+    upload(later, 20, 20);
+    assertThat(laterRequest.await(REQUEST_LIMIT)).isInstanceOf(SegmentDelivery.Ready.class);
+    upload(later, 21, 31);
+    lifecycle.suspendIfLastAccessedBefore(
+        registry.registrationOf(playing.sessionId()), Instant.MAX);
+    var sent = worker.responsesThrough(response -> stops(response, later));
+
+    assertThat(sent).noneMatch(EstablishWorkerSessionResponse::hasHoldBack);
+  }
+
+  @Test
+  @DisplayName(
+      "Should hold back a job attempt that has passed the media stored right after its start when"
+          + " the server learns of part of that media only after the start")
+  void shouldHoldBackAJobAttemptThatHasPassedEarlierMediaWhenTheServerLearnsOfItAfterTheStart()
+      throws Exception {
+    var worker = registerWorker();
+    var playing = startPlaying(worker);
+    var farthestRequest = request(playing.sessionId(), segmentName(32));
+    upload(nextStart(playing), 32, 32);
+    assertThat(farthestRequest.await(REQUEST_LIMIT)).isInstanceOf(SegmentDelivery.Ready.class);
+    delayedSegment = OptionalInt.of(31);
+    var earlierRequest = request(playing.sessionId(), segmentName(31));
+    upload(nextStart(playing), 31, 31);
+    var laterRequest = request(playing.sessionId(), segmentName(30));
+    var later = nextStart(playing);
+    deliverTheDelayedEvent();
+    assertThat(earlierRequest.await(REQUEST_LIMIT)).isInstanceOf(SegmentDelivery.Ready.class);
+
+    upload(later, 30, 30);
+    assertThat(laterRequest.await(REQUEST_LIMIT)).isInstanceOf(SegmentDelivery.Ready.class);
+    upload(later, 31, 41);
+    var held = worker.responsesThrough(EstablishWorkerSessionResponse::hasHoldBack);
+
+    assertThat(held.getLast().getHoldBack().getHold().getJobAttemptsList())
+        .containsExactly(heldBack(later.job(), Duration.ofSeconds(36)));
   }
 
   // Pauses the upload of segment 12 inside its publication, holding its connection's monitor, and
@@ -409,7 +471,9 @@ class HoldBackIT {
     publications.awaitPausedPublication();
     var attemptId = ProtoUuid.fromProto(playing.job().getJobAttemptId());
     try (var waitingStop =
-        BoundedTask.start(() -> sessions.stopVariant(playing.sessionId(), "480p", attemptId))) {
+        BoundedTask.start(() ->
+            sessions.stopVariant(
+                registry.registrationOf(playing.sessionId()), "480p", attemptId))) {
       await().atMost(REQUEST_LIMIT).until(waitingStop::isBlockedOnAMonitor);
 
       var delivery = request(playing.sessionId(), segmentName(6)).await(Duration.ofSeconds(2));
@@ -454,7 +518,7 @@ class HoldBackIT {
                 createStreamSessionCommand(mediaFile.getId(), UUID.randomUUID(), options)));
     var job = worker.nextJobs(1).getFirst();
     worker.reportStarted(job);
-    var playing = new Playing(session.getSessionId(), job, worker);
+    var playing = new Playing(session.getStreamSessionId(), job, worker);
     var first = request(playing.sessionId(), segmentName(0));
     upload(playing, 0, 0);
     assertThat(first.await(REQUEST_LIMIT)).isInstanceOf(SegmentDelivery.Ready.class);
@@ -471,12 +535,12 @@ class HoldBackIT {
                 createStreamSessionCommand(mediaFile.getId(), UUID.randomUUID(), options)));
     var job = worker.nextJobs(1).getFirst();
     worker.reportStarted(job);
-    var playing = new Playing(session.getSessionId(), job, worker);
+    var playing = new Playing(session.getStreamSessionId(), job, worker);
     var label = job.getVariant().getVariantLabel();
     var first =
         BoundedTask.start(() ->
             coordinator.deliver(
-                playing.sessionId(),
+                session.getRegistration(),
                 label,
                 SegmentNames.storedSegmentName(label, SegmentNames.mediaSegmentName(0))));
     requests.add(first);
@@ -500,6 +564,24 @@ class HoldBackIT {
             .source(KeyframePositionSource.CONTAINER_INDEX)
             .keyframes(seconds.mapToObj(second -> new KeyframePosition(second, second)).toList())
             .build());
+  }
+
+  // The job attempt that the stream session's newest request relocated to its segment.
+  private Playing nextStart(Playing playing) throws InterruptedException {
+    var job =
+        playing
+            .worker()
+            .responsesThrough(EstablishWorkerSessionResponse::hasStartVariant)
+            .getLast()
+            .getStartVariant()
+            .getJob();
+    playing.worker().reportStarted(job);
+    return new Playing(playing.sessionId(), job, playing.worker());
+  }
+
+  private static boolean stops(EstablishWorkerSessionResponse response, Playing playing) {
+    return response.hasStopVariant()
+        && response.getStopVariant().getJobAttemptId().equals(playing.job().getJobAttemptId());
   }
 
   private Uuid attemptOf(Playing playing) {
@@ -528,16 +610,30 @@ class HoldBackIT {
   }
 
   private BoundedTask<SegmentDelivery> request(UUID sessionId, String segmentName) {
-    var delivery = BoundedTask.start(() -> coordinator.deliver(sessionId, "480p", segmentName));
+    var registration = registry.registrationOf(sessionId);
+    var delivery = BoundedTask.start(() -> coordinator.deliver(registration, "480p", segmentName));
     requests.add(delivery);
     return delivery;
   }
 
-  // A publication reaches seek priority as the application's event does.
+  // A publication reaches the pauser as the application's event does, except the first one of a
+  // segment that the test delays.
   private void forwardPublication(Object event) {
-    if (event instanceof MediaSegmentPublishedEvent published) {
-      publicationListener.onMediaSegmentPublished(published);
+    if (!(event instanceof MediaSegmentPublishedEvent published)) {
+      return;
     }
+
+    var delayed = OptionalInt.of(published.segmentIndex()).equals(delayedSegment);
+    if (delayed && delayedEvent.complete(published)) {
+      return;
+    }
+
+    publicationListener.onMediaSegmentPublished(published);
+  }
+
+  private void deliverTheDelayedEvent() throws Exception {
+    publicationListener.onMediaSegmentPublished(
+        delayedEvent.get(REQUEST_LIMIT.toSeconds(), TimeUnit.SECONDS));
   }
 
   private static String segmentName(int index) {

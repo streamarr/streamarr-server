@@ -1,5 +1,6 @@
 package com.streamarr.server.services.streaming.events;
 
+import com.streamarr.server.domain.streaming.StreamSessionRegistration;
 import java.util.UUID;
 import lombok.NonNull;
 
@@ -9,4 +10,6 @@ import lombok.NonNull;
  * stripped (ADR 0052).
  */
 public record DolbyVisionConversionFailedEvent(
-    @NonNull UUID streamSessionId, @NonNull UUID jobAttemptId, @NonNull String variantLabel) {}
+    @NonNull StreamSessionRegistration registration,
+    @NonNull UUID jobAttemptId,
+    @NonNull String variantLabel) {}

@@ -491,7 +491,7 @@ class TokenCryptoConfigTest {
                           .getBean(JwtDecoder.class)
                           .decode(token.get())
                           .getClaimAsString(TokenClaims.STREAM_SESSION_ID))
-                  .isEqualTo(streamSession.getSessionId().toString()));
+                  .isEqualTo(streamSession.getStreamSessionId().toString()));
     }
 
     private void mountKeyFile(String key) throws IOException {

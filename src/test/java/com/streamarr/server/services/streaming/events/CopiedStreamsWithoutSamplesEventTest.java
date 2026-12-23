@@ -1,5 +1,6 @@
 package com.streamarr.server.services.streaming.events;
 
+import static com.streamarr.server.fixtures.Registrations.reg;
 import static org.assertj.core.api.Assertions.assertThatNullPointerException;
 
 import com.streamarr.server.services.streaming.events.CopiedStreamsWithoutSamplesEvent.CopiedStreamsWithoutSamplesEventBuilder;
@@ -19,7 +20,7 @@ class CopiedStreamsWithoutSamplesEventTest {
   static Stream<Arguments> eventsMissingAComponent() {
     return Stream.of(
         Arguments.of(
-            "streamSessionId",
+            "registration",
             CopiedStreamsWithoutSamplesEvent.builder()
                 .jobAttemptId(UUID.randomUUID())
                 .variantLabel("720p")
@@ -27,19 +28,19 @@ class CopiedStreamsWithoutSamplesEventTest {
         Arguments.of(
             "jobAttemptId",
             CopiedStreamsWithoutSamplesEvent.builder()
-                .streamSessionId(UUID.randomUUID())
+                .registration(reg(UUID.randomUUID()))
                 .variantLabel("720p")
                 .streamIndexes(Set.of(2))),
         Arguments.of(
             "variantLabel",
             CopiedStreamsWithoutSamplesEvent.builder()
-                .streamSessionId(UUID.randomUUID())
+                .registration(reg(UUID.randomUUID()))
                 .jobAttemptId(UUID.randomUUID())
                 .streamIndexes(Set.of(2))),
         Arguments.of(
             "streamIndexes",
             CopiedStreamsWithoutSamplesEvent.builder()
-                .streamSessionId(UUID.randomUUID())
+                .registration(reg(UUID.randomUUID()))
                 .jobAttemptId(UUID.randomUUID())
                 .variantLabel("720p")));
   }

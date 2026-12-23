@@ -142,7 +142,7 @@ class DirectPlayIT extends AbstractIntegrationTest {
   void tearDown() {
     runtimeRegistry
         .findAll()
-        .forEach(session -> streamingService.destroySession(session.getSessionId()));
+        .forEach(session -> streamingService.endStreamSession(session.getRegistration()));
     authTestSupport.deleteIdentity(identity);
     client.close();
   }
@@ -243,7 +243,10 @@ class DirectPlayIT extends AbstractIntegrationTest {
     assertThat(List.of(mediaPlaylistUrl.getPath(), segmentUrl.getPath()))
         .allMatch(path -> path.startsWith(sessionRoot));
     segmentStore.storeSegment(
-        UUID.fromString(streamSession.read("$.id")),
+        runtimeRegistry
+            .findById(UUID.fromString(streamSession.read("$.id")))
+            .orElseThrow()
+            .getRegistration(),
         segmentUrl.getPath().substring(sessionRoot.length()),
         SEGMENT_BYTES);
     var segment = client.send(HttpRequest.newBuilder(segmentUrl).GET().build(), ofByteArray());

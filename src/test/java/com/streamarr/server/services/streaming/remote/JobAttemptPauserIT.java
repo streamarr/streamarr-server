@@ -1,6 +1,5 @@
 package com.streamarr.server.services.streaming.remote;
 
-import static com.streamarr.server.fixtures.HlsStreamingServiceFixture.hlsStreamingServiceBuilder;
 import static com.streamarr.server.fixtures.PlaybackProbeServiceFixture.playbackProbeServiceBuilder;
 import static com.streamarr.server.fixtures.RemoteWorkerFixtures.SOURCE_NAMESPACE_ID;
 import static com.streamarr.server.fixtures.RemoteWorkerFixtures.WORKER_ID;
@@ -9,12 +8,14 @@ import static com.streamarr.server.fixtures.RemoteWorkerFixtures.serverConfigura
 import static com.streamarr.server.fixtures.StreamSessionFixture.createStreamSessionCommand;
 import static com.streamarr.server.fixtures.StreamSessionFixture.defaultProbeBuilder;
 import static com.streamarr.server.fixtures.StreamSessionFixture.directPlaySessionBuilder;
+import static com.streamarr.server.fixtures.StreamSessionServiceFixture.streamSessionServiceBuilder;
 import static com.streamarr.server.support.OutcomeTestSupport.accepted;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.awaitility.Awaitility.await;
 
 import com.streamarr.server.domain.media.MediaFile;
 import com.streamarr.server.domain.media.MediaFileStatus;
+import com.streamarr.server.domain.streaming.ExecutionTargetId;
 import com.streamarr.server.domain.streaming.KeyframeKnowledge;
 import com.streamarr.server.domain.streaming.KeyframePosition;
 import com.streamarr.server.domain.streaming.KeyframePositionSource;
@@ -22,6 +23,7 @@ import com.streamarr.server.domain.streaming.KeyframePositions;
 import com.streamarr.server.domain.streaming.MediaProbe;
 import com.streamarr.server.domain.streaming.PlaybackState;
 import com.streamarr.server.domain.streaming.StreamingOptions;
+import com.streamarr.server.domain.streaming.TranscodeHandle;
 import com.streamarr.server.domain.streaming.VideoQuality;
 import com.streamarr.server.fakes.AdvanceableSystemClock;
 import com.streamarr.server.fakes.FakeMediaFileContainerInfoRepository;
@@ -40,8 +42,8 @@ import com.streamarr.server.services.streaming.remote.PausingSegmentStore.Public
 import com.streamarr.server.services.streaming.remote.protocol.ProtoUuid;
 import com.streamarr.server.services.streaming.remote.variant.RemoteTranscodeExecutor;
 import com.streamarr.server.services.streaming.segment.SegmentNames;
-import com.streamarr.server.services.streaming.streamsession.HlsStreamingService;
 import com.streamarr.server.services.streaming.streamsession.MediaSegmentPublicationListener;
+import com.streamarr.server.services.streaming.streamsession.StreamSessionService;
 import com.streamarr.server.support.BoundedTask;
 import com.streamarr.transcode.v1.EstablishWorkerSessionResponse;
 import com.streamarr.transcode.v1.Uuid;
@@ -58,6 +60,7 @@ import java.util.Deque;
 import java.util.List;
 import java.util.OptionalDouble;
 import java.util.UUID;
+import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.TimeUnit;
 import java.util.stream.LongStream;
 import org.junit.jupiter.api.AfterEach;
@@ -72,9 +75,10 @@ import org.junit.jupiter.api.Test;
  * seek's first segment is pending (ADR 0044, seek priority).
  */
 @Tag("IntegrationTest")
-@DisplayName("Seek Priority Integration Tests")
-class SeekPriorityIT {
+@DisplayName("Job Attempt Pauser Integration Tests")
+class JobAttemptPauserIT {
 
+  private static final ExecutionTargetId DEPARTED_WORKER = new ExecutionTargetId("departed-worker");
   private static final Path SOURCE_ROOT = Path.of("/media");
   private static final byte[] SEGMENT_BYTES = {1};
   private static final UUID OTHER_WORKER_ID =
@@ -102,7 +106,7 @@ class SeekPriorityIT {
   private WorkerSessions sessions;
   private RemoteTranscodeExecutor transcodeExecutor;
   private volatile MediaSegmentPublicationListener publications;
-  private HlsStreamingService streamingService;
+  private StreamSessionService streamingService;
   private SegmentDeliveryCoordinator coordinator;
   private MediaFile mediaFile;
 
@@ -134,7 +138,7 @@ class SeekPriorityIT {
             .properties(properties)
             .runtimeRegistry(registry)
             .heldRequests(sessions.heldSegmentRequests())
-            .seekPriorityClock(clock)
+            .jobAttemptPauserClock(clock)
             .build();
     coordinator = rig.coordinator();
     publications = rig.mediaSegmentPublications();
@@ -150,7 +154,7 @@ class SeekPriorityIT {
                 .build());
     probeResults.setDefaultProbe(encodedProbe());
     streamingService =
-        hlsStreamingServiceBuilder()
+        streamSessionServiceBuilder()
             .meterRegistry(new SimpleMeterRegistry())
             .mediaFileRepository(mediaFiles)
             .transcodeExecutor(transcodeExecutor)
@@ -170,6 +174,7 @@ class SeekPriorityIT {
 
   @AfterEach
   void tearDown() throws Exception {
+    segmentStore.answerEveryCheck();
     for (var request : requests) {
       request.close();
     }
@@ -197,7 +202,8 @@ class SeekPriorityIT {
     var worker = registerWorker(WORKER_ID, 8);
     var steady = startPlaying(worker);
     deliverAhead(steady, 9);
-    registry.updatePlaybackState(steady.sessionId(), 0, PlaybackState.PLAYING);
+    registry.updatePlaybackState(
+        registry.registrationOf(steady.sessionId()), 0, PlaybackState.PLAYING);
     var seeking = startPlaying(worker);
 
     var seek = request(seeking.sessionId(), segmentName(SEEK_SEGMENT));
@@ -224,7 +230,8 @@ class SeekPriorityIT {
     var steady = startPlaying(worker);
     deliverAhead(steady, 9);
     // 36 s lies in segment 6, three segments behind the last delivered one.
-    registry.updatePlaybackState(steady.sessionId(), 36, PlaybackState.PLAYING);
+    registry.updatePlaybackState(
+        registry.registrationOf(steady.sessionId()), 36, PlaybackState.PLAYING);
     var seeking = startPlaying(worker);
 
     var seek = seek(worker, seeking);
@@ -279,7 +286,8 @@ class SeekPriorityIT {
     var steadyWorker = registerWorker(WORKER_ID, 1);
     var steady = startPlaying(steadyWorker);
     deliverAhead(steady, 9);
-    registry.updatePlaybackState(steady.sessionId(), 0, PlaybackState.PLAYING);
+    registry.updatePlaybackState(
+        registry.registrationOf(steady.sessionId()), 0, PlaybackState.PLAYING);
     var seekWorker = registerWorker(OTHER_WORKER_ID, 8);
     var seeking = startPlaying(seekWorker);
 
@@ -291,7 +299,9 @@ class SeekPriorityIT {
     assertThat(yieldsUntilTheSteadyAttemptStops(steadyWorker, steady)).isEmpty();
     assertThat(
             sessions.stopVariant(
-                seeking.sessionId(), "480p", ProtoUuid.fromProto(seekJob.getJobAttemptId())))
+                registry.registrationOf(seeking.sessionId()),
+                "480p",
+                ProtoUuid.fromProto(seekJob.getJobAttemptId())))
         .isTrue();
     assertThat(
             seekWorker.responsesThrough(EstablishWorkerSessionResponse::hasStopVariant).stream()
@@ -309,11 +319,12 @@ class SeekPriorityIT {
     var worker = registerWorker(WORKER_ID, 8);
     var steady = startPlaying(worker);
     deliverAhead(steady, 9);
-    registry.updatePlaybackState(steady.sessionId(), 0, PlaybackState.PLAYING);
+    registry.updatePlaybackState(
+        registry.registrationOf(steady.sessionId()), 0, PlaybackState.PLAYING);
     // As the streaming service builds it: no job attempt, so no transcode decision.
     var directPlay = directPlaySessionBuilder().transcodeDecision(null).build();
     registry.save(directPlay);
-    registry.updatePlaybackState(directPlay.getSessionId(), 30, PlaybackState.PLAYING);
+    registry.updatePlaybackState(directPlay.getRegistration(), 30, PlaybackState.PLAYING);
     var seeking = startPlaying(worker);
 
     seek(worker, seeking);
@@ -330,12 +341,13 @@ class SeekPriorityIT {
       throws Exception {
     var worker = registerWorker(WORKER_ID, 8);
     var steady = startPlaying(worker);
-    registry.updatePlaybackState(steady.sessionId(), 0, PlaybackState.PLAYING);
+    registry.updatePlaybackState(
+        registry.registrationOf(steady.sessionId()), 0, PlaybackState.PLAYING);
     var steadySeek = request(steady.sessionId(), segmentName(50));
     var relocated = new Playing(steady.sessionId(), worker.nextJobs(1).getFirst());
     assertThat(storeAndAwait(steadySeek)).isInstanceOf(SegmentDelivery.Ready.class);
     storeSegments(relocated, 51, 52);
-    registry.touch(steady.sessionId(), Instant.now());
+    registry.touch(registry.registrationOf(steady.sessionId()), Instant.now());
     var seeking = startPlaying(worker);
 
     var seek = seek(worker, seeking);
@@ -354,7 +366,8 @@ class SeekPriorityIT {
     var worker = registerWorker(WORKER_ID, 8);
     var steady = startPlaying(worker);
     deliverAhead(steady, 9);
-    registry.updatePlaybackState(steady.sessionId(), 0, PlaybackState.PLAYING);
+    registry.updatePlaybackState(
+        registry.registrationOf(steady.sessionId()), 0, PlaybackState.PLAYING);
     request(steady.sessionId(), "720p", "720p/segment100.m4s");
     var onDemand = new Playing(steady.sessionId(), worker.nextJobs(1).getFirst());
     var seeking = startPlaying(worker);
@@ -373,11 +386,15 @@ class SeekPriorityIT {
     var worker = registerWorker(WORKER_ID, 8);
     var steady = startPlaying(worker);
     deliverAhead(steady, 9);
-    registry.updatePlaybackState(steady.sessionId(), 0, PlaybackState.PLAYING);
+    registry.updatePlaybackState(
+        registry.registrationOf(steady.sessionId()), 0, PlaybackState.PLAYING);
     request(steady.sessionId(), segmentName(10));
     await()
         .atMost(Duration.ofSeconds(5))
-        .until(() -> sessions.heldSegmentRequests().holdsRequestsOn(steady.sessionId(), "480p"));
+        .until(() ->
+            sessions
+                .heldSegmentRequests()
+                .holdsRequestsOn(registry.registrationOf(steady.sessionId()), "480p"));
     var seeking = startPlaying(worker);
 
     var seek = seek(worker, seeking);
@@ -395,7 +412,8 @@ class SeekPriorityIT {
     var worker = registerWorker(WORKER_ID, 8);
     var steady = startPlaying(worker);
     deliverAhead(steady, 9);
-    registry.updatePlaybackState(steady.sessionId(), 0, PlaybackState.PLAYING);
+    registry.updatePlaybackState(
+        registry.registrationOf(steady.sessionId()), 0, PlaybackState.PLAYING);
     var seeking = startPlaying(worker);
     seek(worker, seeking);
     assertThat(nextYield(worker).getPause().getJobAttemptIdsList())
@@ -431,7 +449,8 @@ class SeekPriorityIT {
     var worker = registerWorker(WORKER_ID, 8);
     var steady = startPlaying(worker);
     deliverAhead(steady, 9);
-    registry.updatePlaybackState(steady.sessionId(), 0, PlaybackState.PLAYING);
+    registry.updatePlaybackState(
+        registry.registrationOf(steady.sessionId()), 0, PlaybackState.PLAYING);
     var reproducing = startPlaying(worker);
     storeSegments(reproducing, 21, 40);
     assertThat(storeAndAwait(seek(worker, reproducing, 20)))
@@ -457,7 +476,8 @@ class SeekPriorityIT {
     var worker = registerWorker(WORKER_ID, 8);
     var steady = startPlaying(worker);
     deliverAhead(steady, 9);
-    registry.updatePlaybackState(steady.sessionId(), 0, PlaybackState.PLAYING);
+    registry.updatePlaybackState(
+        registry.registrationOf(steady.sessionId()), 0, PlaybackState.PLAYING);
     var reaching = startPlaying(worker);
     storeSegments(reaching, 31, 35);
     assertThat(storeAndAwait(seek(worker, reaching, 20))).isInstanceOf(SegmentDelivery.Ready.class);
@@ -480,7 +500,8 @@ class SeekPriorityIT {
     var worker = registerWorker(WORKER_ID, 8);
     var steady = startPlaying(worker);
     deliverAhead(steady, 9);
-    registry.updatePlaybackState(steady.sessionId(), 0, PlaybackState.PLAYING);
+    registry.updatePlaybackState(
+        registry.registrationOf(steady.sessionId()), 0, PlaybackState.PLAYING);
     var switching = startPlaying(worker);
     storeSegments(switching, "720p", 21, 40);
     var switched = request(switching.sessionId(), "720p", segmentName("720p", 20));
@@ -516,17 +537,21 @@ class SeekPriorityIT {
     departing.close();
     await()
         .atMost(REQUEST_LIMIT)
-        .until(() -> !transcodeExecutor.isRunning(replaced.sessionId(), "480p"));
+        .until(() ->
+            !transcodeExecutor.isRunning(registry.registrationOf(replaced.sessionId()), "480p"));
     assertThat(storeAndAwait(seek(remaining, replaced, 10)))
         .isInstanceOf(SegmentDelivery.Ready.class);
     segmentStore.releasePublication();
     lateUpload.handle((_, _) -> null).get(REQUEST_LIMIT.toSeconds(), TimeUnit.SECONDS);
-    assertThat(storedSegments.segmentExists(replaced.sessionId(), segmentName(41)))
+    assertThat(
+            storedSegments.segmentExists(
+                registry.registrationOf(replaced.sessionId()), segmentName(41)))
         .as("the authorized upload stored its segment after the replacement started")
         .isTrue();
     var steady = startPlaying(remaining);
     deliverAhead(steady, 9);
-    registry.updatePlaybackState(steady.sessionId(), 0, PlaybackState.PLAYING);
+    registry.updatePlaybackState(
+        registry.registrationOf(steady.sessionId()), 0, PlaybackState.PLAYING);
     var seeking = startPlaying(remaining);
 
     seek(remaining, seeking);
@@ -544,7 +569,8 @@ class SeekPriorityIT {
     var worker = registerWorker(WORKER_ID, 8);
     var steady = startPlaying(worker);
     deliverAhead(steady, 9);
-    registry.updatePlaybackState(steady.sessionId(), 0, PlaybackState.PLAYING);
+    registry.updatePlaybackState(
+        registry.registrationOf(steady.sessionId()), 0, PlaybackState.PLAYING);
     var seeking = startPlaying(worker);
     var earlierSeek = seek(worker, seeking);
     assertThat(nextYield(worker).getPause().getJobAttemptIdsList())
@@ -577,7 +603,8 @@ class SeekPriorityIT {
     var worker = registerWorker(WORKER_ID, 8);
     var steady = startPlaying(worker);
     deliverAhead(steady, 9);
-    registry.updatePlaybackState(steady.sessionId(), 0, PlaybackState.PLAYING);
+    registry.updatePlaybackState(
+        registry.registrationOf(steady.sessionId()), 0, PlaybackState.PLAYING);
     var seeking = startPlaying(worker);
     seek(worker, seeking);
     assertThat(nextYield(worker).getPause().getJobAttemptIdsList())
@@ -600,10 +627,12 @@ class SeekPriorityIT {
     var worker = registerWorker(WORKER_ID, 8);
     var steady = startPlaying(worker);
     deliverAhead(steady, 9);
-    registry.updatePlaybackState(steady.sessionId(), 0, PlaybackState.PLAYING);
+    registry.updatePlaybackState(
+        registry.registrationOf(steady.sessionId()), 0, PlaybackState.PLAYING);
     var skipping = startPlaying(worker);
     deliverAhead(skipping, 9);
-    registry.updatePlaybackState(skipping.sessionId(), 0, PlaybackState.PLAYING);
+    registry.updatePlaybackState(
+        registry.registrationOf(skipping.sessionId()), 0, PlaybackState.PLAYING);
     // A forward seek within the stored media relocates nothing, and its report is still to come.
     assertThat(request(skipping.sessionId(), segmentName(8)).delivery().await(REQUEST_LIMIT))
         .isInstanceOf(SegmentDelivery.Ready.class);
@@ -624,7 +653,8 @@ class SeekPriorityIT {
     var worker = registerWorker(WORKER_ID, 8);
     var steady = startPlaying(worker);
     deliverAhead(steady, 9);
-    registry.updatePlaybackState(steady.sessionId(), 0, PlaybackState.PLAYING);
+    registry.updatePlaybackState(
+        registry.registrationOf(steady.sessionId()), 0, PlaybackState.PLAYING);
     var seeking = startPlaying(worker);
     seek(worker, seeking);
     assertThat(nextYield(worker).getPause().getJobAttemptIdsList())
@@ -642,7 +672,8 @@ class SeekPriorityIT {
     var worker = registerWorker(WORKER_ID, 8);
     var steady = startPlaying(worker);
     deliverAhead(steady, 7);
-    registry.updatePlaybackState(steady.sessionId(), 0, PlaybackState.PLAYING);
+    registry.updatePlaybackState(
+        registry.registrationOf(steady.sessionId()), 0, PlaybackState.PLAYING);
     // 24 s later the viewer plays segment 4, three segments behind the last delivered one.
     clock.advance(Duration.ofSeconds(24));
     var seeking = startPlaying(worker);
@@ -659,7 +690,8 @@ class SeekPriorityIT {
     var worker = registerWorker(WORKER_ID, 8);
     var steady = startPlaying(worker);
     deliverAhead(steady, 7);
-    registry.updatePlaybackState(steady.sessionId(), 0, PlaybackState.PAUSED);
+    registry.updatePlaybackState(
+        registry.registrationOf(steady.sessionId()), 0, PlaybackState.PAUSED);
     clock.advance(Duration.ofSeconds(24));
     var seeking = startPlaying(worker);
 
@@ -680,7 +712,8 @@ class SeekPriorityIT {
     var steady = startPlaying(worker);
     deliverAhead(steady, 8);
     // Extrapolated, the report would place the viewer in segment 5, three segments behind.
-    registry.updatePlaybackState(steady.sessionId(), 0, PlaybackState.PLAYING);
+    registry.updatePlaybackState(
+        registry.registrationOf(steady.sessionId()), 0, PlaybackState.PLAYING);
     clock.advance(Duration.ofSeconds(31));
     var seeking = startPlaying(worker);
 
@@ -702,7 +735,8 @@ class SeekPriorityIT {
     var steady = startPlayingTheFirstVariant(worker);
     // Segments 1 to 4 hold 24 s, and the next one, segment 5, runs on to the keyframe at 120 s.
     deliverAhead(steady, 4);
-    registry.updatePlaybackState(steady.sessionId(), 0, PlaybackState.PLAYING);
+    registry.updatePlaybackState(
+        registry.registrationOf(steady.sessionId()), 0, PlaybackState.PLAYING);
     probeResults.setDefaultProbe(encodedProbe());
     var seeking = startPlaying(worker);
 
@@ -725,7 +759,8 @@ class SeekPriorityIT {
     // Segments 1 to 5 hold 30 s, enough for the next 6 s segment; segment 7 runs from 42 s to the
     // keyframe at 132 s, so a run of seeks could pause the job attempt until it comes too late.
     deliverAhead(steady, 5);
-    registry.updatePlaybackState(steady.sessionId(), 0, PlaybackState.PLAYING);
+    registry.updatePlaybackState(
+        registry.registrationOf(steady.sessionId()), 0, PlaybackState.PLAYING);
     probeResults.setDefaultProbe(encodedProbe());
     var seeking = startPlaying(worker);
 
@@ -733,6 +768,70 @@ class SeekPriorityIT {
     assertThat(storeAndAwait(seek)).isInstanceOf(SegmentDelivery.Ready.class);
 
     assertThat(yieldsUntilTheSteadyAttemptStops(worker, steady)).isEmpty();
+  }
+
+  @Test
+  @DisplayName(
+      "Should deliver a segment request when an upload for another stream session arrives while"
+          + " that stream session's disk does not answer")
+  void shouldDeliverASegmentRequestWhenAnUploadArrivesForAStreamSessionWhoseDiskDoesNotAnswer()
+      throws Exception {
+    var worker = registerWorker(WORKER_ID, 8);
+    var stuck = startPlaying(worker);
+    deliverAhead(stuck, 9);
+    var other = startPlaying(worker);
+    deliverAhead(other, 3);
+    segmentStore.stopAnsweringFor(stuck.sessionId());
+
+    worker.reportStarted(stuck.job());
+    var upload = worker.uploadMediaSegment(stuck.job(), 10);
+    assertThat(CompletableFuture.anyOf(segmentStore.firstWaitingCheck(), upload))
+        .succeedsWithin(REQUEST_LIMIT);
+
+    assertThat(request(other.sessionId(), segmentName(1)).delivery().await(REQUEST_LIMIT))
+        .isInstanceOf(SegmentDelivery.Ready.class);
+    assertThat(upload).succeedsWithin(REQUEST_LIMIT);
+  }
+
+  @Test
+  @DisplayName(
+      "Should take an upload when another stream session's segment request waits for a disk that"
+          + " does not answer")
+  void shouldTakeAnUploadWhenAnotherStreamSessionsRequestWaitsForADiskThatDoesNotAnswer()
+      throws Exception {
+    var worker = registerWorker(WORKER_ID, 8);
+    var stuck = startPlaying(worker);
+    deliverAhead(stuck, 9);
+    var other = startPlaying(worker);
+    segmentStore.stopAnsweringFor(stuck.sessionId());
+    request(stuck.sessionId(), segmentName(10));
+    assertThat(segmentStore.firstWaitingCheck()).succeedsWithin(REQUEST_LIMIT);
+
+    worker.reportStarted(other.job());
+    var upload = worker.uploadMediaSegment(other.job(), 1);
+
+    assertThat(upload).succeedsWithin(REQUEST_LIMIT);
+  }
+
+  @Test
+  @DisplayName(
+      "Should name another stream session's job attempt for a seek when that stream session's disk"
+          + " does not answer")
+  void shouldNameAnotherStreamSessionsJobAttemptForASeekWhenItsDiskDoesNotAnswer()
+      throws Exception {
+    var worker = registerWorker(WORKER_ID, 8);
+    var stuck = startPlaying(worker);
+    deliverAhead(stuck, 9);
+    var seeking = startPlaying(worker);
+    segmentStore.stopAnsweringFor(stuck.sessionId());
+
+    var seek = seek(worker, seeking);
+
+    assertThat(nextYield(worker).getPause().getJobAttemptIdsList())
+        .containsExactly(stuck.job().getJobAttemptId());
+    try (var delivery = BoundedTask.start(() -> storeAndAwait(seek))) {
+      assertThat(delivery.await(REQUEST_LIMIT)).isInstanceOf(SegmentDelivery.Ready.class);
+    }
   }
 
   private LoopbackWorker registerWorker(UUID workerId, int availableSlots)
@@ -783,7 +882,7 @@ class SeekPriorityIT {
             streamingService.createSession(
                 createStreamSessionCommand(mediaFile.getId(), UUID.randomUUID(), options)));
     var job = worker.nextJobs(1).getFirst();
-    var playing = new Playing(session.getSessionId(), job);
+    var playing = new Playing(session.getStreamSessionId(), job);
     var label = job.getVariant().getVariantLabel();
     assertThat(storeAndAwait(request(playing.sessionId(), label, segmentName(label, 0))))
         .isInstanceOf(SegmentDelivery.Ready.class);
@@ -798,7 +897,7 @@ class SeekPriorityIT {
             streamingService.createSession(
                 createStreamSessionCommand(mediaFile.getId(), UUID.randomUUID(), options)));
     var job = worker.nextJobs(1).getFirst();
-    var playing = new Playing(session.getSessionId(), job);
+    var playing = new Playing(session.getStreamSessionId(), job);
     assertThat(storeAndAwait(request(playing.sessionId(), segmentName(0))))
         .isInstanceOf(SegmentDelivery.Ready.class);
     return playing;
@@ -860,7 +959,7 @@ class SeekPriorityIT {
       LoopbackWorker worker, Playing steady) throws InterruptedException {
     assertThat(
             sessions.stopVariant(
-                steady.sessionId(),
+                registry.registrationOf(steady.sessionId()),
                 steady.job().getVariant().getVariantLabel(),
                 ProtoUuid.fromProto(steady.job().getJobAttemptId())))
         .isTrue();
@@ -911,8 +1010,9 @@ class SeekPriorityIT {
   }
 
   private PendingRequest request(UUID sessionId, String variantLabel, String segmentName) {
+    var registration = registry.registrationOf(sessionId);
     var delivery =
-        BoundedTask.start(() -> coordinator.deliver(sessionId, variantLabel, segmentName));
+        BoundedTask.start(() -> coordinator.deliver(registration, variantLabel, segmentName));
     requests.add(delivery);
     return new PendingRequest(sessionId, variantLabel, segmentName, delivery);
   }
@@ -924,31 +1024,33 @@ class SeekPriorityIT {
         pending.sessionId(),
         pending.variantLabel(),
         SegmentNames.indexOf(pending.segmentName()).orElseThrow());
-    sessions.heldSegmentRequests().wakeVariant(pending.sessionId(), pending.variantLabel());
+    sessions
+        .heldSegmentRequests()
+        .wakeVariant(registry.registrationOf(pending.sessionId()), pending.variantLabel());
     return pending.delivery().await(REQUEST_LIMIT);
   }
 
   // Stores the media segment as an upload of the variant's running job attempt does, which credits
-  // the segment to that job attempt.
+  // the segment to that job attempt. Without one, the upload of an earlier job attempt stores it.
   private void storeAsUpload(UUID sessionId, String variantLabel, int index) {
-    storedSegments.addSegment(sessionId, segmentName(variantLabel, index), SEGMENT_BYTES);
-    var target = transcodeExecutor.runningExecutionTarget(sessionId, variantLabel);
-    registry
-        .findById(sessionId)
-        .flatMap(session -> session.getVariantHandle(variantLabel))
-        .filter(_ -> target.isPresent())
-        .ifPresent(handle ->
-            publications.onMediaSegmentPublished(
-                MediaSegmentPublishedEvent.builder()
-                    .streamSessionId(sessionId)
-                    .jobAttemptId(handle.attemptId())
-                    .variantLabel(variantLabel)
-                    .segmentIndex(index)
-                    .executionTarget(target.get())
-                    .build()));
+    var session = registry.findById(sessionId).orElseThrow();
+    var registration = session.getRegistration();
+    storedSegments.addSegment(registration, segmentName(variantLabel, index), SEGMENT_BYTES);
+    var uploader = session.getVariantHandle(variantLabel);
+    publications.onMediaSegmentPublished(
+        MediaSegmentPublishedEvent.builder()
+            .registration(registration)
+            .jobAttemptId(uploader.map(TranscodeHandle::attemptId).orElseGet(UUID::randomUUID))
+            .variantLabel(variantLabel)
+            .segmentIndex(index)
+            .executionTarget(
+                transcodeExecutor
+                    .runningExecutionTarget(registration, variantLabel)
+                    .orElse(DEPARTED_WORKER))
+            .build());
   }
 
-  // A real upload's publication reaches seek priority as the application's event does.
+  // A real upload's publication reaches the pauser as the application's event does.
   private void forwardPublication(Object event) {
     if (event instanceof MediaSegmentPublishedEvent published) {
       publications.onMediaSegmentPublished(published);

@@ -10,7 +10,7 @@ import lombok.NonNull;
 
 @Builder
 public record TranscodeRequest(
-    @NonNull UUID sessionId,
+    @NonNull StreamSessionRegistration registration,
     UUID attemptId,
     @NonNull Path sourcePath,
     @NonNull Optional<Duration> keyframeSeekPosition,

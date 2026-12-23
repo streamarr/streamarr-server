@@ -3,6 +3,7 @@ package com.streamarr.server.fixtures;
 import static com.streamarr.server.fixtures.StreamSessionFixture.defaultPlaybackAuthorityBuilder;
 import static com.streamarr.server.fixtures.StreamSessionFixture.identityFor;
 
+import com.streamarr.server.domain.streaming.StreamSession;
 import com.streamarr.server.domain.streaming.StreamingOptions;
 import com.streamarr.server.domain.streaming.VideoQuality;
 import com.streamarr.server.fakes.FakePlaybackAuthorityGate;
@@ -13,6 +14,7 @@ import com.streamarr.server.services.streaming.playbacksession.PlaybackSessionRe
 import com.streamarr.server.services.streaming.playbacksession.PlaybackSessionService;
 import com.streamarr.server.services.streaming.playbacksession.PlaybackSessionSnapshot;
 import com.streamarr.server.services.streaming.playbacksession.StartPlaybackSessionCommand;
+import java.time.Instant;
 import java.util.UUID;
 import lombok.experimental.UtilityClass;
 
@@ -59,6 +61,14 @@ public class PlaybackSessionFixture {
         .playbackSessionId(snapshot.playbackSessionId())
         .identity(command.identity())
         .build();
+  }
+
+  /** Ends the stream session as a sweep does, which closes the playback session that plays it. */
+  public static void endBySweep(
+      StreamingService streams, PlaybackSessionService playback, StreamSession session) {
+    var registration = session.getRegistration();
+    streams.endSessionIfLastAccessedBefore(
+        registration, Instant.MAX, playback.closeOf(registration));
   }
 
   public static PlaybackSessionSnapshot acceptedPlayback(

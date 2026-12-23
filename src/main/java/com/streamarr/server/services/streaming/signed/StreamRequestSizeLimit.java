@@ -23,7 +23,7 @@ public class StreamRequestSizeLimit implements StreamUrlLimit {
   @Override
   public boolean admits(@NonNull StreamSession session) {
     var pathBytes =
-        session.getSessionId().toString().length()
+        session.getStreamSessionId().toString().length()
             + signedDecisions.longestSignedDecisionsLength(session);
     return pathBytes + REQUEST_ALLOWANCE_BYTES <= maximumRequestHeaderBytes.getAsLong();
   }

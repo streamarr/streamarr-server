@@ -1,5 +1,6 @@
 package com.streamarr.server.services.streaming.events;
 
+import com.streamarr.server.domain.streaming.StreamSessionRegistration;
 import java.util.UUID;
 import lombok.Builder;
 import lombok.NonNull;
@@ -11,7 +12,7 @@ import lombok.NonNull;
  */
 @Builder
 public record AudioRenditionSegmentStoredEvent(
-    @NonNull UUID streamSessionId,
+    @NonNull StreamSessionRegistration registration,
     @NonNull UUID jobAttemptId,
     int startSequenceNumber,
     int streamIndex,

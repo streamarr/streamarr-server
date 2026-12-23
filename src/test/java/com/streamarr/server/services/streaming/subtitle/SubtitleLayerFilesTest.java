@@ -2,13 +2,11 @@ package com.streamarr.server.services.streaming.subtitle;
 
 import static com.streamarr.server.fixtures.ClientCapabilityDeclarationFixture.aacEntryBuilder;
 import static com.streamarr.server.fixtures.ClientCapabilityDeclarationFixture.h264EntryBuilder;
-import static com.streamarr.server.fixtures.HlsStreamingServiceFixture.hlsStreamingServiceBuilder;
 import static com.streamarr.server.fixtures.PlaybackLanguagePreferencesFixture.noLanguagePreferences;
 import static com.streamarr.server.fixtures.PlaybackProbeServiceFixture.playbackProbeServiceBuilder;
 import static com.streamarr.server.fixtures.StreamSessionFixture.createStreamSessionCommandBuilder;
 import static com.streamarr.server.fixtures.StreamSessionFixture.defaultProbeBuilder;
-import static com.streamarr.server.fixtures.StreamSessionFixture.identityFor;
-import static com.streamarr.server.fixtures.StreamSessionFixture.playbackAuthorityFor;
+import static com.streamarr.server.fixtures.StreamSessionServiceFixture.streamSessionServiceBuilder;
 import static com.streamarr.server.fixtures.SubtitleExtractionFixture.EMPTY_PGS_TRACK;
 import static com.streamarr.server.fixtures.SubtitleExtractionFixture.PGS_TRACK;
 import static com.streamarr.server.fixtures.SubtitleExtractionFixture.TEXT_TRACK_BESIDE_PGS;
@@ -61,7 +59,7 @@ import com.streamarr.server.properties.SubtitleExtractionProperties;
 import com.streamarr.server.properties.SubtitleProperties;
 import com.streamarr.server.services.streaming.decision.QualityLadderService;
 import com.streamarr.server.services.streaming.decision.TranscodeDecisionService;
-import com.streamarr.server.services.streaming.streamsession.HlsStreamingService;
+import com.streamarr.server.services.streaming.streamsession.StreamSessionService;
 import com.streamarr.server.services.subtitle.SubtitleAttemptFile;
 import com.streamarr.server.services.subtitle.SubtitleAttemptFolder;
 import com.streamarr.server.services.subtitle.SubtitleAttemptFolderSweeper;
@@ -144,7 +142,7 @@ class SubtitleLayerFilesTest {
   private final FakeServerSettingsRepository serverSettings = new FakeServerSettingsRepository();
   private final MutableClock clock = new MutableClock();
   private SubtitleDocumentStore documents;
-  private HlsStreamingService streaming;
+  private StreamSessionService streaming;
   private SubtitleLayerFiles layerFiles;
 
   @BeforeEach
@@ -153,7 +151,7 @@ class SubtitleLayerFilesTest {
         new SubtitleDocumentStore(
             new SubtitleProperties(storagePath.toString(), Duration.ofHours(1)), serverSettings);
     streaming = streamingService();
-    layerFiles = new SubtitleLayerFiles(streaming, documents);
+    layerFiles = new SubtitleLayerFiles(documents);
   }
 
   @ParameterizedTest
@@ -337,57 +335,20 @@ class SubtitleLayerFilesTest {
         .contains(new ReadDocument(OriginalDocumentFormat.ASS, ASS_DOCUMENT));
   }
 
-  @ParameterizedTest
-  @EnumSource(StreamDelivery.class)
-  @DisplayName(
-      "Should open neither an original document nor a font when the identity lacks the stream"
-          + " session's playback authority")
-  void shouldOpenNeitherAnOriginalDocumentNorAFontWhenTheIdentityLacksTheSessionsPlaybackAuthority(
-      StreamDelivery delivery) {
-    var file = probedFile();
-    storeExtraction(file);
-    var session = startSession(delivery, file);
-    var anotherProfile = identityFor(playbackAuthorityFor(UUID.randomUUID()));
-
-    var document =
-        layerFiles.openOriginalDocument(session.getSessionId(), anotherProfile, ASS_TRACK);
-    var font = layerFiles.openFont(session.getSessionId(), anotherProfile, NAMED_FONT_STREAM);
-
-    assertThat(document).isEmpty();
-    assertThat(font).isEmpty();
-  }
-
   @ParameterizedTest(name = "{0}")
-  @MethodSource("opensMissingARequiredValue")
-  @DisplayName("Should refuse to open a subtitle layer file when a required value is missing")
-  void shouldRefuseToOpenASubtitleLayerFileWhenARequiredValueIsMissing(
-      String missingValue, Consumer<SubtitleLayerFiles> open) {
+  @MethodSource("opensWithoutAStreamSession")
+  @DisplayName("Should refuse to open a subtitle layer file when the stream session is missing")
+  void shouldRefuseToOpenASubtitleLayerFileWhenTheStreamSessionIsMissing(
+      Consumer<SubtitleLayerFiles> open) {
     assertThatThrownBy(() -> open.accept(layerFiles))
         .isInstanceOf(NullPointerException.class)
-        .hasMessageContaining(missingValue);
+        .hasMessageContaining("session");
   }
 
-  private static Stream<Arguments> opensMissingARequiredValue() {
-    var sessionId = UUID.randomUUID();
-    var identity = identityFor(playbackAuthorityFor(UUID.randomUUID()));
+  private static Stream<Named<Consumer<SubtitleLayerFiles>>> opensWithoutAStreamSession() {
     return Stream.of(
-        openWithout(
-            named("an original document without a stream session id", "streamSessionId"),
-            files -> files.openOriginalDocument(null, identity, ASS_TRACK)),
-        openWithout(
-            named("an original document without an identity", "identity"),
-            files -> files.openOriginalDocument(sessionId, null, ASS_TRACK)),
-        openWithout(
-            named("a font without a stream session id", "streamSessionId"),
-            files -> files.openFont(null, identity, NAMED_FONT_STREAM)),
-        openWithout(
-            named("a font without an identity", "identity"),
-            files -> files.openFont(sessionId, null, NAMED_FONT_STREAM)));
-  }
-
-  private static Arguments openWithout(
-      Named<String> missingValue, Consumer<SubtitleLayerFiles> open) {
-    return Arguments.of(missingValue, open);
+        named("an original document", files -> files.openOriginalDocument(null, ASS_TRACK)),
+        named("a font", files -> files.openFont(null, NAMED_FONT_STREAM)));
   }
 
   @ParameterizedTest
@@ -424,7 +385,7 @@ class SubtitleLayerFilesTest {
     sweeper.sweep();
     sweeper.sweep();
     var keptWhileTheSessionLives = Files.isDirectory(startedFolder);
-    streaming.destroySession(session.getSessionId());
+    streaming.endStreamSession(session.getRegistration());
     sweeper.sweep();
     var keptAtTheFirstSweepAfterTheEnd = Files.isDirectory(startedFolder);
     sweeper.sweep();
@@ -673,8 +634,7 @@ class SubtitleLayerFilesTest {
 
   private Optional<ReadDocument> readOriginalDocument(StreamSession session, int trackNumber) {
     return layerFiles
-        .openOriginalDocument(
-            session.getSessionId(), identityFor(session.getAuthority()), trackNumber)
+        .openOriginalDocument(session, trackNumber)
         .map(opened ->
             new ReadDocument(
                 opened.format(), new String(bytesOf(opened.file()), StandardCharsets.UTF_8)));
@@ -682,14 +642,13 @@ class SubtitleLayerFilesTest {
 
   private Optional<ReadBytes> readOriginalBytes(StreamSession session, int trackNumber) {
     return layerFiles
-        .openOriginalDocument(
-            session.getSessionId(), identityFor(session.getAuthority()), trackNumber)
+        .openOriginalDocument(session, trackNumber)
         .map(opened -> new ReadBytes(opened.format(), hex(bytesOf(opened.file()))));
   }
 
   private Optional<ReadFont> readFont(StreamSession session, int attachmentIndex) {
     return layerFiles
-        .openFont(session.getSessionId(), identityFor(session.getAuthority()), attachmentIndex)
+        .openFont(session, attachmentIndex)
         .map(opened -> new ReadFont(opened.mediaType(), hex(bytesOf(opened.file()))));
   }
 
@@ -717,7 +676,7 @@ class SubtitleLayerFilesTest {
         .build();
   }
 
-  private HlsStreamingService streamingService() {
+  private StreamSessionService streamingService() {
     var workers = new FakeTranscodeExecutor();
     var segmentStore = new FakeSegmentStore();
     var meters = new SimpleMeterRegistry();
@@ -729,7 +688,7 @@ class SubtitleLayerFilesTest {
             .runtimeRegistry(sessions)
             .heldRequests(workers.heldSegmentRequests())
             .build();
-    return hlsStreamingServiceBuilder()
+    return streamSessionServiceBuilder()
         .mediaFileRepository(mediaFiles)
         .transcodeExecutor(workers)
         .segmentStore(segmentStore)

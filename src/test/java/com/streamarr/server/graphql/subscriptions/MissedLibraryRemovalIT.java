@@ -127,6 +127,6 @@ class MissedLibraryRemovalIT extends AbstractIntegrationTest {
   }
 
   private List<UUID> streamSessionIds() {
-    return streams.getAllSessions().stream().map(StreamSession::getSessionId).toList();
+    return streams.getAllSessions().stream().map(StreamSession::getStreamSessionId).toList();
   }
 }

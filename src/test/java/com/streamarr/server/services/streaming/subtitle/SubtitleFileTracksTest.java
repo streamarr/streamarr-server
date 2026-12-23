@@ -1,6 +1,5 @@
 package com.streamarr.server.services.streaming.subtitle;
 
-import static com.streamarr.server.fixtures.HlsStreamingServiceFixture.hlsStreamingServiceBuilder;
 import static com.streamarr.server.fixtures.PlaybackLanguagePreferencesFixture.noLanguagePreferences;
 import static com.streamarr.server.fixtures.PlaybackProbeServiceFixture.playbackProbeServiceBuilder;
 import static com.streamarr.server.fixtures.PlaybackSessionFixture.acceptedPlayback;
@@ -9,6 +8,7 @@ import static com.streamarr.server.fixtures.PlaybackSessionFixture.startPlayback
 import static com.streamarr.server.fixtures.StreamSessionFixture.createStreamSessionCommandBuilder;
 import static com.streamarr.server.fixtures.StreamSessionFixture.defaultLadderSessionBuilder;
 import static com.streamarr.server.fixtures.StreamSessionFixture.defaultProbeBuilder;
+import static com.streamarr.server.fixtures.StreamSessionServiceFixture.streamSessionServiceBuilder;
 import static com.streamarr.server.support.HlsPlaylistLines.streamUrlQuery;
 import static com.streamarr.server.support.OutcomeTestSupport.accepted;
 import static org.assertj.core.api.Assertions.assertThat;
@@ -53,7 +53,7 @@ import com.streamarr.server.services.streaming.playbacksession.ReplacementSubtit
 import com.streamarr.server.services.streaming.playbacksession.SubtitleTrackSwitcher;
 import com.streamarr.server.services.streaming.playbacksession.SwitchPlaybackSubtitleTrackCommand;
 import com.streamarr.server.services.streaming.playlist.HlsPlaylistService;
-import com.streamarr.server.services.streaming.streamsession.HlsStreamingService;
+import com.streamarr.server.services.streaming.streamsession.StreamSessionService;
 import com.streamarr.server.services.subtitle.SubtitleAttemptFile;
 import com.streamarr.server.services.subtitle.SubtitleDocumentStore;
 import com.streamarr.server.services.subtitle.SubtitleExtractionAttempt;
@@ -120,7 +120,7 @@ class SubtitleFileTracksTest {
   private StoredSubtitleRenditions renditions;
   private SubtitleExtractionExecution execution;
   private SubtitleExtractionRequester requester;
-  private HlsStreamingService streaming;
+  private StreamSessionService streaming;
   private PlaybackSessionService playback;
   private SubtitleTrackSwitcher switcher;
   private MediaFile mediaFile;
@@ -342,7 +342,7 @@ class SubtitleFileTracksTest {
                 .build());
 
     var replacement = streamSessionOf(accepted(switched));
-    assertThat(replacement.getSessionId())
+    assertThat(replacement.getStreamSessionId())
         .isNotEqualTo(started.currentFormatAttempt().streamSessionId());
     assertThat(replacement.getStartingSubtitleRendition())
         .get()
@@ -475,7 +475,7 @@ class SubtitleFileTracksTest {
     return ((PlaybackFormatAttempt.Ready) snapshot.currentFormatAttempt()).session();
   }
 
-  private HlsStreamingService streaming() {
+  private StreamSessionService streaming() {
     var segmentStore = new FakeSegmentStore();
     var registry = new FakeRuntimeStreamSessionRegistry();
     var meters = new SimpleMeterRegistry();
@@ -487,7 +487,7 @@ class SubtitleFileTracksTest {
             .runtimeRegistry(registry)
             .heldRequests(workers.heldSegmentRequests())
             .build();
-    return hlsStreamingServiceBuilder()
+    return streamSessionServiceBuilder()
         .mediaFileRepository(mediaFiles)
         .transcodeExecutor(workers)
         .segmentStore(segmentStore)

@@ -1,5 +1,6 @@
 package com.streamarr.server.fixtures.mesh;
 
+import static com.streamarr.server.fixtures.Registrations.reg;
 import static com.streamarr.server.fixtures.RemoteWorkerFixtures.dispatched;
 import static com.streamarr.server.services.streaming.remote.protocol.ProtoUuid.toProto;
 
@@ -94,7 +95,7 @@ final class MeshMediaHandler implements HttpHandler {
         new RemoteTranscodeExecutor(sessions, MeshValidationServer.SOURCE_ID, FIXTURE_SOURCE_ROOT);
     executor.start(
         TranscodeRequest.builder()
-            .sessionId(sessionId)
+            .registration(reg(sessionId))
             .sourcePath(FIXTURE_SOURCE_ROOT.resolve("mesh-fixture.mkv"))
             .transcodeDecision(
                 TranscodeDecision.builder()
@@ -120,10 +121,10 @@ final class MeshMediaHandler implements HttpHandler {
             .exactSegmentStarts(FIXTURE_TIMELINE.exactStarts())
             .build());
     try {
-      return segments.awaitFirstDecodableMedia(sessionId);
+      return segments.awaitFirstDecodableMedia(reg(sessionId));
     } finally {
-      executor.stop(sessionId);
-      segments.deleteSession(sessionId);
+      executor.stop(reg(sessionId));
+      segments.deleteSegmentsOf(reg(sessionId));
     }
   }
 }

@@ -1,10 +1,12 @@
 package com.streamarr.server.services.streaming.streamsession;
 
 import com.streamarr.server.domain.streaming.ExecutionTargetId;
+import com.streamarr.server.domain.streaming.StreamSessionRegistration;
 import com.streamarr.server.properties.StreamingProperties;
 import com.streamarr.server.services.streaming.TranscodeExecutor;
 import io.micrometer.core.instrument.Counter;
 import io.micrometer.core.instrument.MeterRegistry;
+import io.micrometer.core.instrument.Timer;
 import java.time.Clock;
 import java.time.Duration;
 import java.time.Instant;
@@ -22,7 +24,7 @@ import lombok.extern.slf4j.Slf4j;
 /**
  * Holds back job attempts running far ahead of their viewers (ADR 0099). Each hold names when the
  * worker resumes, which later commands only move earlier, so a hold ends without another command.
- * Seek priority hands each session's leads in under its own monitor, which guards this state.
+ * JobAttemptPauser hands each session's leads in under its own monitor, which guards this state.
  */
 @Slf4j
 final class HoldBack {
@@ -38,6 +40,7 @@ final class HoldBack {
   private final Clock clock;
   private final Counter holdsStarted;
   private final Counter holdsEnded;
+  private final Timer sends;
   private final Map<ExecutionTargetId, Map<UUID, Hold>> holds = new HashMap<>();
 
   HoldBack(
@@ -56,6 +59,7 @@ final class HoldBack {
         Counter.builder(RELEASES_METRIC)
             .description("Holds that a command released or that lapsed at their release time")
             .register(meterRegistry);
+    sends = PauseCommand.HOLD_BACK.sendTimer(meterRegistry);
   }
 
   /**
@@ -69,41 +73,45 @@ final class HoldBack {
       @NonNull Duration lead,
       @NonNull Duration longestSegmentAhead) {}
 
-  private record Hold(UUID sessionId, Instant releaseAt) {}
+  private record Hold(StreamSessionRegistration registration, Instant releaseAt) {}
 
   /**
    * Decides the holds of the stream session's job attempts from their leads. A job attempt that has
    * no lead here, because nothing places its viewer, a player waits on it or it stopped, is
    * released.
    */
-  void reconsider(@NonNull UUID sessionId, @NonNull List<AttemptLead> leads) {
+  void reconsider(
+      @NonNull StreamSessionRegistration registration, @NonNull List<AttemptLead> leads) {
     var now = clock.instant();
     var targets = new HashSet<ExecutionTargetId>();
     holds.forEach((target, held) -> {
-      if (held.values().stream().anyMatch(hold -> hold.sessionId().equals(sessionId))) {
+      if (held.values().stream().anyMatch(hold -> hold.registration().equals(registration))) {
         targets.add(target);
       }
     });
     leads.forEach(lead -> targets.add(lead.target()));
     for (var target : targets) {
-      reconsider(target, sessionId, leads, now);
+      reconsider(target, registration, leads, now);
     }
   }
 
   /** The stream session ended, so none of its job attempts stays held. */
-  void forget(@NonNull UUID sessionId) {
-    reconsider(sessionId, List.of());
+  void forget(@NonNull StreamSessionRegistration registration) {
+    reconsider(registration, List.of());
   }
 
   private void reconsider(
-      ExecutionTargetId target, UUID sessionId, List<AttemptLead> leads, Instant now) {
+      ExecutionTargetId target,
+      StreamSessionRegistration registration,
+      List<AttemptLead> leads,
+      Instant now) {
     // A worker that received the command late still holds a job attempt past the release time the
     // server counts, so a change from the last command sent is sent, even one that only releases.
     var lastSent = holds.getOrDefault(target, Map.of());
     var sent = liveHolds(target, now);
     var next = new HashMap<UUID, Hold>();
     sent.forEach((attemptId, hold) -> {
-      if (!hold.sessionId().equals(sessionId)) {
+      if (!hold.registration().equals(registration)) {
         next.put(attemptId, hold);
       }
     });
@@ -111,7 +119,7 @@ final class HoldBack {
         .filter(lead -> lead.target().equals(target))
         .forEach(lead ->
             releaseAt(lead, Optional.ofNullable(sent.get(lead.attemptId())), now)
-                .ifPresent(at -> next.put(lead.attemptId(), new Hold(sessionId, at))));
+                .ifPresent(at -> next.put(lead.attemptId(), new Hold(registration, at))));
     var changed = !next.equals(lastSent);
     keep(target, next);
     if (!changed) {
@@ -201,12 +209,12 @@ final class HoldBack {
 
   private void send(ExecutionTargetId target, Map<UUID, Hold> next, Instant now) {
     log.debug("Holding back {} job attempts on {}", next.size(), target);
-    transcodeExecutor.holdBack(
-        target,
+    var releaseAfter =
         next.entrySet().stream()
             .collect(
                 Collectors.toMap(
                     Map.Entry::getKey,
-                    entry -> Duration.between(now, entry.getValue().releaseAt()))));
+                    entry -> Duration.between(now, entry.getValue().releaseAt())));
+    sends.record(() -> transcodeExecutor.holdBack(target, releaseAfter));
   }
 }

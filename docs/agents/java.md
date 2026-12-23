@@ -29,7 +29,7 @@ Follow [Dependency Boundaries](../architecture.adoc#_dependency_boundaries) and
   more than two or three fields. Limit constructors, methods, factories and test
   helpers to two or three positional arguments. Accept a built object or return
   a prefilled builder, e.g.
-  `StreamSessionFixture.defaultSessionBuilder().sessionId(id).build()`.
+  `StreamSessionFixture.defaultSessionBuilder().registration(registration).build()`.
 - Prefer `var` when the type is clear. Preserve known types instead of round-tripping
   through `Object`. Isolate unavoidable unchecked casts at the smallest private
   boundary and document the invariant.

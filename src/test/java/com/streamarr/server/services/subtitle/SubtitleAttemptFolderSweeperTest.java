@@ -133,7 +133,7 @@ class SubtitleAttemptFolderSweeperTest {
 
     sweeper.sweep();
     var keptWhileTheSessionLives = Files.isDirectory(pathOf(superseded));
-    sessions.removeById(session.getSessionId());
+    sessions.remove(session.getRegistration());
     sweeper.sweep();
     var keptAtTheFirstSweepAfterTheEnd = Files.isDirectory(pathOf(superseded));
     sweeper.sweep();
@@ -159,7 +159,7 @@ class SubtitleAttemptFolderSweeperTest {
     sweeper.sweep();
     var keptWhileTheSessionLives = Files.isDirectory(pathOf(superseded));
 
-    sessions.removeById(session.getSessionId());
+    sessions.remove(session.getRegistration());
     sweeper.sweep();
     var keptAtTheFirstSweepAfterTheEnd = Files.isDirectory(pathOf(superseded));
     sweeper.sweep();

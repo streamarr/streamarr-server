@@ -1,7 +1,7 @@
 package com.streamarr.server.fakes;
 
+import com.streamarr.server.domain.streaming.StreamSessionRegistration;
 import java.time.Duration;
-import java.util.UUID;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.TimeUnit;
 
@@ -11,8 +11,9 @@ public class BlockingSegmentStore extends FakeSegmentStore {
   private final CountDownLatch continuePreparing = new CountDownLatch(1);
 
   @Override
-  public PreparedSegment prepareSegment(UUID sessionId, String segmentName) {
-    var prepared = super.prepareSegment(sessionId, segmentName);
+  public PreparedSegment prepareSegment(
+      StreamSessionRegistration registration, String segmentName) {
+    var prepared = super.prepareSegment(registration, segmentName);
     preparing.countDown();
     try {
       if (!continuePreparing.await(5, TimeUnit.SECONDS)) {

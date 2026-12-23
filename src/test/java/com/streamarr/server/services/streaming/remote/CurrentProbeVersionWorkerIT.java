@@ -1,7 +1,9 @@
 package com.streamarr.server.services.streaming.remote;
 
+import static com.streamarr.server.fixtures.Registrations.reg;
 import static com.streamarr.server.fixtures.RemoteWorkerFixtures.dispatched;
 import static com.streamarr.server.fixtures.RemoteWorkerFixtures.serverConfigurationBuilder;
+import static com.streamarr.server.fixtures.StoredSegments.acceptedStreamSessionIn;
 import static com.streamarr.server.services.streaming.remote.protocol.ProtoUuid.toProto;
 import static com.streamarr.transcode.v1.CompatibleBase.COMPATIBLE_BASE_PQ;
 import static com.streamarr.transcode.v1.CompatibleBase.COMPATIBLE_BASE_SDR;
@@ -240,11 +242,11 @@ class CurrentProbeVersionWorkerIT extends AbstractIntegrationTest {
     var playing = worker.generateMedia(directory.resolve("playing.mkv"), longMedia(clip));
     var oversized = worker.generateMedia(directory.resolve("oversized.mkv"), oversizedMedia());
     var executor = new RemoteTranscodeExecutor(sessions, SOURCE_NAMESPACE_ID, mediaRoot);
-    var sessionId = UUID.randomUUID();
+    var sessionId = acceptedStreamSessionIn(segmentStore);
     var playingOutcome = probe(playing);
     executor.start(
         encodeRequestBuilder(playing, playingOutcome.mediaProbe())
-            .sessionId(sessionId)
+            .registration(reg(sessionId))
             .mediaSegmentCount(300)
             .build());
     try {
@@ -260,14 +262,14 @@ class CurrentProbeVersionWorkerIT extends AbstractIntegrationTest {
           .hasSize(OVERSIZED_STREAM_COUNT)
           .containsOnly(Optional.of("x".repeat(OVERSIZED_LANGUAGE_BYTES)));
       awaitSegment(sessionId, segmentsBefore);
-      assertThat(executor.isRunning(sessionId, StreamSession.defaultVariant()))
+      assertThat(executor.isRunning(reg(sessionId), StreamSession.defaultVariant()))
           .as("the job attempt keeps running")
           .isTrue();
       assertThat(sessions.hasConnectedWorker(SOURCE_NAMESPACE_ID))
           .as("the worker keeps its session")
           .isTrue();
     } finally {
-      executor.stop(sessionId);
+      executor.stop(reg(sessionId));
     }
   }
 
@@ -546,10 +548,10 @@ class CurrentProbeVersionWorkerIT extends AbstractIntegrationTest {
       RemoteTranscodeExecutor executor,
       TranscodeRequest.TranscodeRequestBuilder seek,
       double startSeconds) {
-    var sessionId = UUID.randomUUID();
+    var sessionId = acceptedStreamSessionIn(segmentStore);
     var index = (int) Math.round(startSeconds / SEGMENT_SECONDS);
     executor.start(
-        seek.sessionId(sessionId)
+        seek.registration(reg(sessionId))
             .startSequenceNumber(index)
             .readFromLastKeyframePresentingAtOrBefore(
                 index == 0
@@ -560,9 +562,9 @@ class CurrentProbeVersionWorkerIT extends AbstractIntegrationTest {
       awaitSegment(sessionId, index);
       return Fmp4Fixture.firstVideoPresentationTime(
           Fmp4Fixture.withInitializationSegment(
-              segmentStore, sessionId, SegmentNames.mediaSegmentName(index)));
+              segmentStore, reg(sessionId), SegmentNames.mediaSegmentName(index)));
     } finally {
-      executor.stop(sessionId);
+      executor.stop(reg(sessionId));
     }
   }
 
@@ -616,15 +618,16 @@ class CurrentProbeVersionWorkerIT extends AbstractIntegrationTest {
         .alias("the job attempt publishes media segment %d".formatted(index))
         .atMost(Duration.ofSeconds(60))
         .until(() ->
-            segmentStore.segmentExists(sessionId, SegmentNames.INITIALIZATION_SEGMENT_NAME)
-                && segmentStore.segmentExists(sessionId, SegmentNames.mediaSegmentName(index)));
+            segmentStore.segmentExists(reg(sessionId), SegmentNames.INITIALIZATION_SEGMENT_NAME)
+                && segmentStore.segmentExists(
+                    reg(sessionId), SegmentNames.mediaSegmentName(index)));
   }
 
   private static int publishedSegmentCount(UUID sessionId) {
     return (int)
         IntStream.iterate(0, index -> index + 1)
             .takeWhile(index ->
-                segmentStore.segmentExists(sessionId, SegmentNames.mediaSegmentName(index)))
+                segmentStore.segmentExists(reg(sessionId), SegmentNames.mediaSegmentName(index)))
             .count();
   }
 

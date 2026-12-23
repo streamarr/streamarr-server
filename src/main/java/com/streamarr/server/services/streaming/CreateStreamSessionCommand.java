@@ -4,6 +4,7 @@ import com.streamarr.server.domain.streaming.AudioRendition;
 import com.streamarr.server.domain.streaming.ClientCapabilityDeclaration;
 import com.streamarr.server.domain.streaming.EncodeFormat;
 import com.streamarr.server.domain.streaming.MediaProbe;
+import com.streamarr.server.domain.streaming.StreamSessionRegistration;
 import com.streamarr.server.domain.streaming.StreamingOptions;
 import com.streamarr.server.domain.streaming.VideoFormatConstraint;
 import com.streamarr.server.services.auth.AuthenticatedIdentity;
@@ -20,13 +21,13 @@ import lombok.Builder;
 import lombok.NonNull;
 
 /**
- * The caller reserves the session identifier before a worker can report a startup failure. {@code
+ * The caller reserves the registration before a worker can report a startup failure. {@code
  * fixedMediaEnd} keeps an earlier format attempt's end (ADR 0064). No media end lies past {@code
  * foundMediaEnd}, where a copy found that every source stream ended (ADR 0107).
  */
 @Builder
 public record CreateStreamSessionCommand(
-    @NonNull UUID streamSessionId,
+    @NonNull StreamSessionRegistration registration,
     @NonNull UUID playbackSessionId,
     @NonNull UUID mediaFileId,
     @NonNull AuthenticatedIdentity identity,
@@ -92,7 +93,7 @@ public record CreateStreamSessionCommand(
 
     public CreateStreamSessionCommand build() {
       return new CreateStreamSessionCommand(
-          streamSessionId,
+          registration,
           playbackSessionId,
           mediaFileId,
           identity,

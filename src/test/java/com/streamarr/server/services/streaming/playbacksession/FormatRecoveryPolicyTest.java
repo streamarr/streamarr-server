@@ -112,7 +112,7 @@ class FormatRecoveryPolicyTest {
   }
 
   static Stream<Arguments> failedEncodesOfAFixedQuality() {
-    var encodeAgain = new NextFormatAttempt.Encode(HIGH_720P);
+    var encodeAgain = NextFormatAttempt.Another.encoding(HIGH_720P);
     return Stream.of(
         Arguments.of(
             Named.of(

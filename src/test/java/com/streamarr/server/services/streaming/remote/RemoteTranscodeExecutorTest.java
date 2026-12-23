@@ -2,6 +2,7 @@ package com.streamarr.server.services.streaming.remote;
 
 import static com.streamarr.server.domain.streaming.EncoderInventory.Scope.FREE_NOW;
 import static com.streamarr.server.domain.streaming.EncoderInventory.Scope.VERIFIED;
+import static com.streamarr.server.fixtures.Registrations.reg;
 import static com.streamarr.server.fixtures.RemoteWorkerFixtures.SOURCE_NAMESPACE_ID;
 import static com.streamarr.server.fixtures.RemoteWorkerFixtures.WORKER_ID;
 import static com.streamarr.server.fixtures.RemoteWorkerFixtures.keyframeVerifiedHardwareEncoder;
@@ -471,7 +472,7 @@ class RemoteTranscodeExecutorTest {
 
   private static TranscodeRequest.TranscodeRequestBuilder av1EncodeRequestBuilder() {
     return TranscodeRequest.builder()
-        .sessionId(UUID.randomUUID())
+        .registration(reg(UUID.randomUUID()))
         .sourcePath(SOURCE_ROOT.resolve("movie.mkv"))
         .transcodeDecision(StreamSessionFixture.fullTranscodeDecision("av1"))
         .encoderPreset(Optional.of(EncoderPreset.FASTER));

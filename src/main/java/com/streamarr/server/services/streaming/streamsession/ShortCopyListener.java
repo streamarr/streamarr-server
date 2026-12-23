@@ -26,20 +26,20 @@ public class ShortCopyListener {
     producerLifecycle
         .settleCompletedJobAttempt(
             CompletedJobAttempt.builder()
-                .streamSessionId(event.streamSessionId())
+                .registration(event.registration())
                 .jobAttemptId(event.jobAttemptId())
                 .variantLabel(event.variantLabel())
                 .sourceEndedEarly(event.sourceEndedEarly())
                 .build())
         .ifPresent(copy -> {
           if (copy.everySourceStreamEnded()) {
-            eventPublisher.publishEvent(new ShortCopyEndedNormallyEvent(event.streamSessionId()));
+            eventPublisher.publishEvent(new ShortCopyEndedNormallyEvent(event.registration()));
             return;
           }
 
           eventPublisher.publishEvent(
               CopiedVariantRanShortEvent.builder()
-                  .streamSessionId(event.streamSessionId())
+                  .registration(event.registration())
                   .jobAttemptId(event.jobAttemptId())
                   .variantLabel(event.variantLabel())
                   .build());

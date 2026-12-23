@@ -1,18 +1,12 @@
 package com.streamarr.server.services.streaming.subtitle;
 
-import com.streamarr.server.domain.streaming.StreamDelivery;
 import com.streamarr.server.domain.streaming.StreamSession;
 import com.streamarr.server.domain.streaming.SubtitleRendition;
 import com.streamarr.server.domain.subtitle.OriginalDocumentFormat;
-import com.streamarr.server.services.auth.AuthenticatedIdentity;
-import com.streamarr.server.services.streaming.PlaybackRequest;
-import com.streamarr.server.services.streaming.StreamingService;
 import com.streamarr.server.services.subtitle.SubtitleAttemptFile;
 import com.streamarr.server.services.subtitle.SubtitleAttemptFolder;
 import com.streamarr.server.services.subtitle.SubtitleDocumentStore;
 import java.util.Optional;
-import java.util.UUID;
-import java.util.stream.Stream;
 import lombok.NonNull;
 import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Service;
@@ -26,32 +20,15 @@ import org.springframework.stereotype.Service;
 @RequiredArgsConstructor
 public class SubtitleLayerFiles {
 
-  private final StreamingService streamingService;
   private final SubtitleDocumentStore documents;
 
   /**
-   * Opens the original document of the stream session's subtitle track — a text track's rendition
-   * or a PGS track's kept SUP document — checking playback authority and touching the session as
-   * each stream request does. Empty when that check fails or the session serves no document.
+   * Opens the original document of a subtitle track of a stream session that a player's request
+   * accessed: a text track's rendition or a PGS track's kept SUP document. Empty when the stream
+   * session serves no such document.
    */
   public Optional<OpenedOriginalDocument> openOriginalDocument(
-      @NonNull UUID streamSessionId, @NonNull AuthenticatedIdentity identity, int trackNumber) {
-    return accessSession(streamSessionId, identity)
-        .flatMap(session -> openOriginalDocument(session, trackNumber));
-  }
-
-  /**
-   * Opens the font that the stream session's subtitle extraction attempt delivered from the
-   * attachment stream with this index, behind the same check. Empty when it serves no such font.
-   */
-  public Optional<OpenedFont> openFont(
-      @NonNull UUID streamSessionId, @NonNull AuthenticatedIdentity identity, int attachmentIndex) {
-    return accessSession(streamSessionId, identity)
-        .flatMap(session -> openFont(session, attachmentIndex));
-  }
-
-  private Optional<OpenedOriginalDocument> openOriginalDocument(
-      StreamSession session, int trackNumber) {
+      @NonNull StreamSession session, int trackNumber) {
     return openRenditionDocument(session, trackNumber)
         .or(() -> openPgsDocument(session, trackNumber));
   }
@@ -78,7 +55,11 @@ public class SubtitleLayerFiles {
         .map(file -> new OpenedOriginalDocument(OriginalDocumentFormat.PGS, file));
   }
 
-  private Optional<OpenedFont> openFont(StreamSession session, int attachmentIndex) {
+  /**
+   * Opens the font that the subtitle extraction attempt of such a stream session delivered from the
+   * attachment stream with this index. Empty when the stream session serves no such font.
+   */
+  public Optional<OpenedFont> openFont(@NonNull StreamSession session, int attachmentIndex) {
     return session
         .getSubtitles()
         .findFont(attachmentIndex)
@@ -95,20 +76,6 @@ public class SubtitleLayerFiles {
         .map(attemptId -> new SubtitleAttemptFolder(session.getMediaFileId(), attemptId))
         .flatMap(folder -> documents.openFile(folder, file))
         .map(SubtitleLayerFile::of);
-  }
-
-  // A subtitle layer's files belong to a stream session of either delivery.
-  private Optional<StreamSession> accessSession(
-      UUID streamSessionId, AuthenticatedIdentity identity) {
-    return Stream.of(StreamDelivery.values())
-        .map(delivery ->
-            PlaybackRequest.builder()
-                .streamSessionId(streamSessionId)
-                .identity(identity)
-                .delivery(delivery)
-                .build())
-        .flatMap(request -> streamingService.accessSession(request).stream())
-        .findFirst();
   }
 
   /** A subtitle track's original document or PGS SUP document, opened, and its format. */

@@ -3,9 +3,9 @@ package com.streamarr.server.services.streaming.streamsession;
 import static com.streamarr.server.fixtures.ClientCapabilityDeclarationFixture.declarationBuilderFor;
 import static com.streamarr.server.fixtures.ClientCapabilityDeclarationFixture.h264EntryBuilder;
 import static com.streamarr.server.fixtures.ClientCapabilityDeclarationFixture.hevcEntryBuilder;
-import static com.streamarr.server.fixtures.HlsStreamingServiceFixture.hlsStreamingServiceBuilder;
 import static com.streamarr.server.fixtures.PlaybackProbeServiceFixture.playbackProbeServiceBuilder;
 import static com.streamarr.server.fixtures.StreamSessionFixture.createStreamSessionCommandBuilder;
+import static com.streamarr.server.fixtures.StreamSessionServiceFixture.streamSessionServiceBuilder;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.awaitility.Awaitility.await;
 
@@ -84,7 +84,7 @@ class HevcEncodeSmokeTest {
   private FakeMediaFileRepository mediaFileRepository;
   private FakeMediaFileContainerInfoRepository probeRepository;
   private LocalSegmentStore segmentStore;
-  private HlsStreamingService streamingService;
+  private StreamSessionService streamingService;
   private HlsPlaylistService playlistService;
   private SegmentDeliveryCoordinator coordinator;
   private RemoteFfprobeService probes;
@@ -129,7 +129,7 @@ class HevcEncodeSmokeTest {
     mediaFileRepository = new FakeMediaFileRepository();
     probeRepository = new FakeMediaFileContainerInfoRepository();
     streamingService =
-        hlsStreamingServiceBuilder()
+        streamSessionServiceBuilder()
             .meterRegistry(new SimpleMeterRegistry())
             .mediaFileRepository(mediaFileRepository)
             .transcodeExecutor(transcodeExecutor)
@@ -154,7 +154,7 @@ class HevcEncodeSmokeTest {
       if (streamingService != null) {
         streamingService
             .getAllSessions()
-            .forEach(session -> streamingService.destroySession(session.getSessionId()));
+            .forEach(session -> streamingService.endStreamSession(session.getRegistration()));
       }
     } finally {
       if (workerFixture != null) {
@@ -353,19 +353,18 @@ class HevcEncodeSmokeTest {
 
   // The variant's initialization segment and first media segment as one decodable file.
   private Path firstMediaSegment(StreamSession session, QualityVariant variant) throws Exception {
-    var sessionId = session.getSessionId();
     var segment = SegmentNames.storedSegmentName(variant.label(), SegmentNames.mediaSegmentName(0));
     await("the first media segment of " + variant.label())
         .atMost(DELIVERY_LIMIT)
-        .until(() -> segmentStore.segmentExists(sessionId, segment));
+        .until(() -> segmentStore.segmentExists(session.getRegistration(), segment));
     var media = new ByteArrayOutputStream();
     media.writeBytes(
         StoredSegments.bytes(
             segmentStore,
-            sessionId,
+            session.getRegistration(),
             SegmentNames.storedSegmentName(
                 variant.label(), SegmentNames.INITIALIZATION_SEGMENT_NAME)));
-    media.writeBytes(StoredSegments.bytes(segmentStore, sessionId, segment));
+    media.writeBytes(StoredSegments.bytes(segmentStore, session.getRegistration(), segment));
     return Files.write(
         temporaryDirectory.resolve("decodable-" + variant.label() + ".mp4"), media.toByteArray());
   }
@@ -386,15 +385,14 @@ class HevcEncodeSmokeTest {
 
   // The variant's first media segment starts its job attempt, unless the stream session started it.
   private byte[] producedInitializationSegment(StreamSession session, QualityVariant variant) {
-    var sessionId = session.getSessionId();
     var label = variant.label();
     var initialization =
         SegmentNames.storedSegmentName(label, SegmentNames.INITIALIZATION_SEGMENT_NAME);
-    coordinator.deliver(sessionId, label, SegmentNames.mediaSegmentName(0));
+    coordinator.deliver(session.getRegistration(), label, SegmentNames.mediaSegmentName(0));
     await("the initialization segment of " + label)
         .atMost(DELIVERY_LIMIT)
-        .until(() -> segmentStore.segmentExists(sessionId, initialization));
-    return StoredSegments.bytes(segmentStore, sessionId, initialization);
+        .until(() -> segmentStore.segmentExists(session.getRegistration(), initialization));
+    return StoredSegments.bytes(segmentStore, session.getRegistration(), initialization);
   }
 
   // Runs the variant's worker command again with the image's own FFmpeg for a few frames, without

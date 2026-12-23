@@ -3,11 +3,11 @@ package com.streamarr.server.services.streaming.streamsession;
 import static com.streamarr.server.fixtures.ClientCapabilityDeclarationFixture.aacEntryBuilder;
 import static com.streamarr.server.fixtures.ClientCapabilityDeclarationFixture.audioEntryBuilder;
 import static com.streamarr.server.fixtures.ClientCapabilityDeclarationFixture.defaultDeclarationBuilder;
-import static com.streamarr.server.fixtures.HlsStreamingServiceFixture.hlsStreamingServiceBuilder;
 import static com.streamarr.server.fixtures.PlaybackLanguagePreferencesFixture.noLanguagePreferences;
 import static com.streamarr.server.fixtures.PlaybackProbeServiceFixture.playbackProbeServiceBuilder;
 import static com.streamarr.server.fixtures.StreamSessionFixture.createStreamSessionCommandBuilder;
 import static com.streamarr.server.fixtures.StreamSessionFixture.defaultProbeBuilder;
+import static com.streamarr.server.fixtures.StreamSessionServiceFixture.streamSessionServiceBuilder;
 import static com.streamarr.server.support.OutcomeTestSupport.accepted;
 
 import com.streamarr.server.domain.media.MediaFile;
@@ -50,9 +50,12 @@ import com.streamarr.server.services.streaming.PlaybackLanguagePreferences;
 import com.streamarr.server.services.streaming.StreamingService;
 import com.streamarr.server.services.streaming.SubtitleRenditionSource;
 import com.streamarr.server.services.streaming.SubtitleTrackChoice;
+import com.streamarr.server.services.streaming.UnservedSegments;
 import com.streamarr.server.services.streaming.decision.QualityLadderService;
 import com.streamarr.server.services.streaming.decision.SoftwareContinuation;
 import com.streamarr.server.services.streaming.decision.TranscodeDecisionService;
+import com.streamarr.server.services.streaming.delivery.SegmentDeliveryCoordinator;
+import com.streamarr.server.services.streaming.events.MediaSegmentStoredEvent;
 import com.streamarr.server.services.streaming.subtitle.SessionMediaChooser;
 import io.micrometer.core.instrument.simple.SimpleMeterRegistry;
 import java.time.Duration;
@@ -70,7 +73,7 @@ import lombok.Builder;
 import lombok.NonNull;
 
 /**
- * An HLS streaming service over fakes that starts sessions of one file: video at index 0, then each
+ * A stream session service over fakes that starts sessions of one file: video at index 0, then each
  * requested track in order. Declarations hold a stereo AAC entry, segments last 6 s, and the header
  * states each stream's end unless the request says a keyframe packet scan read the ends.
  */
@@ -91,8 +94,11 @@ public final class AudioSessionRig {
       new FakeRuntimeStreamSessionRegistry();
   private final FakeMediaFileContainerInfoRepository probeResults =
       new FakeMediaFileContainerInfoRepository();
-  private final HlsStreamingService service;
+  private final StreamSessionService service;
   private final ProducerLifecycleService lifecycle;
+  private final SegmentDeliveryCoordinator coordinator;
+  private final SimpleMeterRegistry meters = new SimpleMeterRegistry();
+  private final UnservedSegments unservedSegments;
   private final MediaFile file;
 
   public AudioSessionRig() {
@@ -106,7 +112,6 @@ public final class AudioSessionRig {
             .targetSegmentDuration(SEGMENT_DURATION)
             .sessionTimeout(Duration.ofSeconds(60))
             .build();
-    var meters = new SimpleMeterRegistry();
     var rig =
         StreamingRigFixture.streamingRigBuilder()
             .transcodeExecutor(transcodeExecutor)
@@ -114,10 +119,13 @@ public final class AudioSessionRig {
             .properties(properties)
             .runtimeRegistry(runtimeRegistry)
             .heldRequests(transcodeExecutor.heldSegmentRequests())
+            .meterRegistry(meters)
             .build();
     lifecycle = rig.lifecycle();
+    coordinator = rig.coordinator();
+    unservedSegments = rig.unservedSegments();
     service =
-        hlsStreamingServiceBuilder()
+        streamSessionServiceBuilder()
             .mediaFileRepository(mediaFiles)
             .transcodeExecutor(transcodeExecutor)
             .segmentStore(segmentStore)
@@ -131,8 +139,8 @@ public final class AudioSessionRig {
             .authorityGate(new FakePlaybackAuthorityGate())
             .runtimeRegistry(runtimeRegistry)
             .producerLifecycle(rig.lifecycle())
-            .deliveryCoordinator(rig.coordinator())
-            .unservedSegments(rig.unservedSegments())
+            .deliveryCoordinator(coordinator)
+            .unservedSegments(unservedSegments)
             .meterRegistry(meters)
             .sessionMedia(new SessionMediaChooser(languagePreferences, subtitleRenditions))
             .build();
@@ -150,7 +158,7 @@ public final class AudioSessionRig {
     return transcodeExecutor;
   }
 
-  FakeSegmentStore segmentStore() {
+  public FakeSegmentStore segmentStore() {
     return segmentStore;
   }
 
@@ -160,6 +168,20 @@ public final class AudioSessionRig {
 
   ProducerLifecycleService lifecycle() {
     return lifecycle;
+  }
+
+  public SegmentDeliveryCoordinator coordinator() {
+    return coordinator;
+  }
+
+  /** A worker stores a media segment of the stream session, which no player asks for. */
+  public void storeUnservedSegment(StreamSession session) {
+    unservedSegments.onMediaSegmentStored(
+        new MediaSegmentStoredEvent(session.getRegistration(), "segment0.m4s"));
+  }
+
+  public double unservedSegmentsCountedAs(String cause) {
+    return meters.counter("streamarr.streaming.unserved_segments", "cause", cause).count();
   }
 
   public FakeMediaFileRepository mediaFiles() {
@@ -173,7 +195,7 @@ public final class AudioSessionRig {
   /** The player asks for the variant's first media segment, which starts the variant's job. */
   void requestVariant(StreamSession session, String variantLabel) {
     lifecycle.prepareRequestedVariant(
-        session.getSessionId(), variantLabel, variantLabel + "/segment0.m4s");
+        session.getRegistration(), variantLabel, variantLabel + "/segment0.m4s");
   }
 
   Outcome<StreamSession, CreateStreamSessionRejection> requestSession(

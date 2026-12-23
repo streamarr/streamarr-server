@@ -88,7 +88,7 @@ class StreamRequestSizeLimitTest {
     var session = encodeBuilder().startPosition(LATEST_START_POSITION).build();
     var onceAnExtractionIsStored =
         encodeBuilder()
-            .sessionId(session.getSessionId())
+            .registration(session.getRegistration())
             .startPosition(LATEST_START_POSITION)
             .subtitles(StreamSessionSubtitles.of(UUID.randomUUID(), List.of(HIGHEST_TEXT_TRACK)))
             .build();
@@ -129,7 +129,9 @@ class StreamRequestSizeLimitTest {
 
   private long requestBytesOf(StreamSession session) {
     var signed = signedDecisions.signedDecisionsOf(session);
-    return session.getSessionId().toString().length() + signed.length() + REQUEST_ALLOWANCE_BYTES;
+    return session.getStreamSessionId().toString().length()
+        + signed.length()
+        + REQUEST_ALLOWANCE_BYTES;
   }
 
   private SignedDecisionsService signedDecisionsService() {

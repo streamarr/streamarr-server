@@ -1,0 +1,23 @@
+package com.streamarr.server.services.streaming.playbacksession;
+
+import com.streamarr.server.domain.streaming.AudioRendition;
+import com.streamarr.server.domain.streaming.StreamInfo;
+import java.util.Optional;
+import lombok.NonNull;
+
+/** What the viewer's choice of an audio track needs from the playback session. */
+sealed interface AudioTrackNeed {
+  /** The stream session plays the track already. */
+  record Nothing() implements AudioTrackNeed {}
+
+  /** The player selects the rendition itself, which later format attempts start on. */
+  record AnotherRendition(@NonNull ChosenTrack.Audio track, @NonNull Optional<AudioRendition> named)
+      implements AudioTrackNeed {}
+
+  /** Only another stream session plays the track, together with {@code subtitle}. */
+  record AnotherStreamSession(
+      @NonNull ChosenTrack.Audio track, @NonNull Optional<StreamInfo> subtitle)
+      implements AudioTrackNeed {}
+
+  record Refused(@NonNull TrackSwitchError failure) implements AudioTrackNeed {}
+}

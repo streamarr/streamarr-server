@@ -13,7 +13,6 @@ import com.streamarr.server.services.streaming.TranscodeExecutor;
 import com.streamarr.server.services.streaming.WorkerVerifiedCodecFamilies;
 import com.streamarr.server.services.streaming.decision.WorkerVideoCopySupport;
 import com.streamarr.transcode.v1.TranscodeDecision;
-import com.streamarr.transcode.v1.VariantJob;
 import com.streamarr.transcode.v1.VideoEncodersChanged;
 import com.streamarr.transcode.v1.WorkerVerifiedVideoEncoder;
 import java.util.ArrayList;
@@ -34,15 +33,15 @@ final class WorkerPlacement {
   private final JobAttempts jobAttempts;
 
   Optional<JobDispatch.Dispatched> dispatch(
-      VariantJob job, @NonNull Optional<WorkerVerifiedEncoder> pinnedEncoder) {
+      StreamSessionJob streamSessionJob, @NonNull Optional<WorkerVerifiedEncoder> pinnedEncoder) {
     var candidates =
         preferredWorkersFirst(
                 registry.all().stream()
                     .filter(connection -> connection.encoders.matchesPin(pinnedEncoder)),
-                job.getDecision())
+                streamSessionJob.job().getDecision())
             .toList();
     var refusals = EnumSet.noneOf(StartRefusal.class);
-    var attempt = job;
+    var attempt = streamSessionJob;
     for (var connection : candidates) {
       switch (tryDispatchUnlessDisconnected(connection, attempt, pinnedEncoder)) {
         case JobDispatch.Dispatched accepted -> {
@@ -69,37 +68,41 @@ final class WorkerPlacement {
 
   // A worker that may have received the start keeps that id to itself, so none of its events counts
   // for the next worker's job attempt (ADR 0069).
-  private static VariantJob attemptAfter(StartRefusal reason, VariantJob refused) {
+  private static StreamSessionJob attemptAfter(StartRefusal reason, StreamSessionJob refused) {
     if (reason != StartRefusal.SEND_FAILED) {
       return refused;
     }
 
-    return refused.toBuilder().setJobAttemptId(toProto(UUID.randomUUID())).build();
+    var job = refused.job().toBuilder().setJobAttemptId(toProto(UUID.randomUUID())).build();
+    return new StreamSessionJob(refused.registration(), job);
   }
 
   JobDispatch dispatchTo(
       ExecutionTargetId target,
-      VariantJob job,
+      StreamSessionJob streamSessionJob,
       @NonNull Optional<WorkerVerifiedEncoder> pinnedEncoder) {
     return registry.all().stream()
         .filter(connection -> connection.executionTargetId().equals(target))
         .filter(connection -> connection.encoders.matchesPin(pinnedEncoder))
         .findFirst()
-        .map(connection -> tryDispatchUnlessDisconnected(connection, job, pinnedEncoder))
+        .map(connection ->
+            tryDispatchUnlessDisconnected(connection, streamSessionJob, pinnedEncoder))
         .orElseGet(() -> new JobDispatch.Refused(StartRefusal.INCOMPATIBLE));
   }
 
   // The drain takes no registration monitor and can miss a start still inside its send.
   // Recheck this exact registration and release only its attempt if it lost membership.
   private JobDispatch tryDispatchUnlessDisconnected(
-      WorkerConnection connection, VariantJob job, Optional<WorkerVerifiedEncoder> pinnedEncoder) {
-    var dispatched = connection.tryDispatch(job, pinnedEncoder);
+      WorkerConnection connection,
+      StreamSessionJob streamSessionJob,
+      Optional<WorkerVerifiedEncoder> pinnedEncoder) {
+    var dispatched = connection.tryDispatch(streamSessionJob, pinnedEncoder);
     if (dispatched instanceof JobDispatch.Refused || registry.isCurrent(connection)) {
       return dispatched;
     }
 
     jobAttempts
-        .activeAttempt(connection, fromProto(job.getJobAttemptId()))
+        .activeAttempt(connection, fromProto(streamSessionJob.job().getJobAttemptId()))
         .ifPresent(jobAttempts::releaseJobAttempt);
     return new JobDispatch.Refused(StartRefusal.SEND_FAILED);
   }

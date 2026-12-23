@@ -1,5 +1,6 @@
 package com.streamarr.server.services.streaming.remote;
 
+import static com.streamarr.server.fixtures.Registrations.reg;
 import static com.streamarr.server.fixtures.RemoteWorkerFixtures.serverConfigurationBuilder;
 import static com.streamarr.server.fixtures.RemoteWorkerFixtures.streamCopyDecision;
 import static com.streamarr.server.fixtures.StreamSessionFixture.defaultProbeBuilder;
@@ -119,7 +120,7 @@ class RemoteRecoveryIT {
   @AfterEach
   void stopSharedStreamSession() {
     if (sharedStreamSessionId != null) {
-      sharedSessions.stopStreamSession(sharedStreamSessionId);
+      sharedSessions.stopStreamSession(reg(sharedStreamSessionId));
     }
   }
 
@@ -152,7 +153,7 @@ class RemoteRecoveryIT {
         rig.session().setHandle(handle);
         await()
             .atMost(5, TimeUnit.SECONDS)
-            .until(() -> !sessions.isRunning(streamSessionId, StreamSession.defaultVariant()));
+            .until(() -> !sessions.isRunning(reg(streamSessionId), StreamSession.defaultVariant()));
       }
 
       try (var healthyWorker =
@@ -169,13 +170,13 @@ class RemoteRecoveryIT {
 
         var delivery =
             rig.coordinator()
-                .deliver(streamSessionId, StreamSession.defaultVariant(), "segment0.m4s");
+                .deliver(reg(streamSessionId), StreamSession.defaultVariant(), "segment0.m4s");
 
         var media =
             switch (delivery) {
               case SegmentDelivery.Ready _ ->
                   Fmp4Fixture.withInitializationSegment(
-                      segmentStore, streamSessionId, StoredSegments.bytes(delivery));
+                      segmentStore, reg(streamSessionId), StoredSegments.bytes(delivery));
               default -> throw new AssertionError(delivery);
             };
         var recoveredMedia = Files.write(tempDir.resolve("recovered.mp4"), media);
@@ -208,10 +209,12 @@ class RemoteRecoveryIT {
     rig.session().setHandle(handle);
     await()
         .atMost(5, TimeUnit.SECONDS)
-        .until(() -> !sharedSessions.isRunning(streamSessionId, StreamSession.defaultVariant()));
+        .until(
+            () -> !sharedSessions.isRunning(reg(streamSessionId), StreamSession.defaultVariant()));
 
     var delivery =
-        rig.coordinator().deliver(streamSessionId, StreamSession.defaultVariant(), "segment0.m4s");
+        rig.coordinator()
+            .deliver(reg(streamSessionId), StreamSession.defaultVariant(), "segment0.m4s");
 
     assertThat(delivery).isInstanceOf(SegmentDelivery.Unrecoverable.class);
     assertThat(rig.session().getHandle().orElseThrow().status()).isEqualTo(TranscodeStatus.FAILED);
@@ -249,14 +252,15 @@ class RemoteRecoveryIT {
     startThenKillInitialAttempt(rig, List.of(worker));
 
     var delivery =
-        rig.coordinator().deliver(streamSessionId, StreamSession.defaultVariant(), "segment1.m4s");
+        rig.coordinator()
+            .deliver(reg(streamSessionId), StreamSession.defaultVariant(), "segment1.m4s");
 
     var media =
         switch (delivery) {
           case SegmentDelivery.Ready _ ->
               Bytes.concat(
                   Fmp4Fixture.withInitializationSegment(
-                      sharedSegmentStore, streamSessionId, "segment0.m4s"),
+                      sharedSegmentStore, reg(streamSessionId), "segment0.m4s"),
                   StoredSegments.bytes(delivery));
           default -> throw new AssertionError(delivery);
         };
@@ -315,21 +319,22 @@ class RemoteRecoveryIT {
                   .build());
       startThenKillInitialAttempt(rig, List.of(firstWorker, secondWorker));
       var storedMedia =
-          Fmp4Fixture.withInitializationSegment(segmentStore, streamSessionId, "segment0.m4s");
+          Fmp4Fixture.withInitializationSegment(segmentStore, reg(streamSessionId), "segment0.m4s");
 
       var delivery =
           rig.coordinator()
-              .deliver(streamSessionId, StreamSession.defaultVariant(), "segment1.m4s");
+              .deliver(reg(streamSessionId), StreamSession.defaultVariant(), "segment1.m4s");
 
       assertThat(delivery).isInstanceOf(SegmentDelivery.Unrecoverable.class);
       assertThat(initializationSegmentMismatches(meterRegistry))
           .as("each eligible worker ran one replacement attempt and was refused")
           .isEqualTo(2);
       assertThat(
-              Fmp4Fixture.withInitializationSegment(segmentStore, streamSessionId, "segment0.m4s"))
+              Fmp4Fixture.withInitializationSegment(
+                  segmentStore, reg(streamSessionId), "segment0.m4s"))
           .as("the initial attempt's initialization segment and segment 0 stay stored")
           .isEqualTo(storedMedia);
-      assertThat(segmentStore.segmentExists(streamSessionId, "segment1.m4s")).isFalse();
+      assertThat(segmentStore.segmentExists(reg(streamSessionId), "segment1.m4s")).isFalse();
       assertThat(rig.session().getHandle().orElseThrow().status())
           .isEqualTo(TranscodeStatus.FAILED);
     }
@@ -376,12 +381,12 @@ class RemoteRecoveryIT {
   private void startThenKillInitialAttempt(RecoveryRig rig, List<WorkerContainerFixture> workers)
       throws Exception {
     var configuration = rig.configuration();
-    var streamSessionId = configuration.initialAttempt().sessionId();
+    var registration = configuration.initialAttempt().registration();
     var handle = configuration.executor().start(configuration.initialAttempt());
     rig.session().setHandle(handle);
     await()
         .atMost(30, TimeUnit.SECONDS)
-        .until(() -> configuration.segmentStore().segmentExists(streamSessionId, "segment0.m4s"));
+        .until(() -> configuration.segmentStore().segmentExists(registration, "segment0.m4s"));
     for (var worker : workers) {
       if (worker.commandFor(handle.attemptId()).isPresent()) {
         worker.killProducer(handle.attemptId());
@@ -391,8 +396,8 @@ class RemoteRecoveryIT {
     await()
         .atMost(10, TimeUnit.SECONDS)
         .until(() ->
-            !configuration.executor().isRunning(streamSessionId, StreamSession.defaultVariant()));
-    assertThat(configuration.segmentStore().segmentExists(streamSessionId, "segment1.m4s"))
+            !configuration.executor().isRunning(registration, StreamSession.defaultVariant()));
+    assertThat(configuration.segmentStore().segmentExists(registration, "segment1.m4s"))
         .as("the initial attempt ended without delivering segment 1")
         .isFalse();
   }
@@ -425,7 +430,7 @@ class RemoteRecoveryIT {
     var session =
         StreamSession.builder()
             .playbackSessionId(UUID.randomUUID())
-            .sessionId(initialAttempt.sessionId())
+            .registration(initialAttempt.registration())
             .mediaFileId(UUID.randomUUID())
             .authority(playbackAuthorityFor(UUID.randomUUID()))
             .sourcePath(initialAttempt.sourcePath())
@@ -442,6 +447,7 @@ class RemoteRecoveryIT {
             .build();
     var registry = new FakeRuntimeStreamSessionRegistry();
     registry.save(session);
+    configuration.segmentStore().acceptSegmentsOf(session.getRegistration());
     var properties =
         StreamingProperties.builder()
             .targetSegmentDuration(Duration.ofSeconds(6))
@@ -488,7 +494,7 @@ class RemoteRecoveryIT {
         new MediaSegmentTimeline.PlainGrid(
             defaultProbeBuilder().build().duration(), Duration.ofSeconds(6));
     return TranscodeRequest.builder()
-        .sessionId(streamSessionId)
+        .registration(reg(streamSessionId))
         .sourcePath(mediaFile)
         .targetSegmentDuration(sessionTimeline.targetSegmentDurationSeconds())
         .mediaSegmentCount(sessionTimeline.mediaSegmentCount())

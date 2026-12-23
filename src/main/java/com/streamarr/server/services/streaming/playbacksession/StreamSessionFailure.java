@@ -1,33 +1,101 @@
 package com.streamarr.server.services.streaming.playbacksession;
 
+import com.streamarr.server.domain.streaming.StreamSessionRegistration;
+import com.streamarr.server.services.streaming.playbacksession.FailedFormatAttempt.StreamSessionOutput;
+import java.util.Optional;
 import java.util.Set;
-import java.util.UUID;
 import lombok.NonNull;
 
 /** Why a stream session of a playback session failed, as a worker or the client reported it. */
 sealed interface StreamSessionFailure {
-  UUID streamSessionId();
+  StreamSessionRegistration registration();
+
+  /** The copied streams that it names, which end early in every later format attempt (ADR 0094). */
+  default Set<Integer> streamsWithoutSamples() {
+    return switch (this) {
+      case CopiedStreamsWithoutSamples(var _, var streamIndexes, var _) -> streamIndexes;
+      case ClientReportedFormatError _,
+          CopyFailed _,
+          TranscodeFailedTerminally _,
+          RequestedVariantHardwareEncoderFailed _ ->
+          Set.of();
+    };
+  }
+
+  /**
+   * Whether a switch's stream session that fails so before its first media segment returns to the
+   * earlier track (ADR 0106). The others recover as they would after that segment.
+   */
+  default boolean returnsAStartingTrackSwitch() {
+    return switch (this) {
+      case ClientReportedFormatError _, CopyFailed _, TranscodeFailedTerminally _ -> true;
+      case CopiedStreamsWithoutSamples _, RequestedVariantHardwareEncoderFailed _ -> false;
+    };
+  }
+
+  /**
+   * The failed format attempt that it names, given the output of the failed stream session when it
+   * was ready.
+   */
+  default Optional<FailedFormatAttempt> failedFormatAttempt(
+      @NonNull Optional<StreamSessionOutput> readyOutput) {
+    return switch (this) {
+      case ClientReportedFormatError(var _, var reason) ->
+          Optional.of(
+              failedAttempt(readyOutput, new PlaybackSessionFailure.FixedFormatFailed(reason)));
+      case CopyFailed(var _, var reason) -> Optional.of(failedAttempt(readyOutput, reason));
+      case CopiedStreamsWithoutSamples(var _, var _, var namesCopiedVideoOrMultiplexedTrack)
+          when namesCopiedVideoOrMultiplexedTrack ->
+          Optional.of(
+              new FailedFormatAttempt(
+                  new PlaybackSessionFailure.OutputMismatch(), new FailedFormatAttempt.Copy()));
+      // A terminal failure outlives playback only when a track switch held it back or retired its
+      // stream session, and a track switch starts only beside a ready stream session.
+      case TranscodeFailedTerminally(var _, var reason) ->
+          readyOutput.map(output -> new FailedFormatAttempt(reason, output));
+      case CopiedStreamsWithoutSamples _, RequestedVariantHardwareEncoderFailed _ ->
+          Optional.empty();
+    };
+  }
+
+  // A format attempt fails before it is ready only through a worker's report about a copy, and the
+  // Dolby Vision conversion failure only from a profile 7 copy on a PQ base (#651), so that report
+  // names a Dolby Vision copy on an HDR base.
+  private static FailedFormatAttempt failedAttempt(
+      Optional<StreamSessionOutput> readyOutput, PlaybackSessionFailure reason) {
+    return new FailedFormatAttempt(
+        reason, readyOutput.orElseGet(() -> outputOfAPendingCopy(reason)));
+  }
+
+  private static StreamSessionOutput outputOfAPendingCopy(PlaybackSessionFailure reason) {
+    if (reason instanceof PlaybackSessionFailure.DolbyVisionConversionFailed) {
+      return new FailedFormatAttempt.DolbyVisionCopyOnAnHdrBase();
+    }
+
+    return new FailedFormatAttempt.Copy();
+  }
 
   record ClientReportedFormatError(
-      @NonNull UUID streamSessionId, @NonNull PlaybackFormatFailure reason)
+      @NonNull StreamSessionRegistration registration, @NonNull PlaybackFormatFailure reason)
       implements StreamSessionFailure {}
 
-  record CopyFailed(@NonNull UUID streamSessionId, @NonNull PlaybackSessionFailure reason)
+  record CopyFailed(
+      @NonNull StreamSessionRegistration registration, @NonNull PlaybackSessionFailure reason)
       implements StreamSessionFailure {}
 
   /** Every other format attempt would fail the same way. */
   record TranscodeFailedTerminally(
-      @NonNull UUID streamSessionId, @NonNull PlaybackSessionFailure reason)
+      @NonNull StreamSessionRegistration registration, @NonNull PlaybackSessionFailure reason)
       implements StreamSessionFailure {}
 
   /** {@code streamIndexes} end early in every later format attempt (ADR 0094). */
   record CopiedStreamsWithoutSamples(
-      @NonNull UUID streamSessionId,
+      @NonNull StreamSessionRegistration registration,
       @NonNull Set<Integer> streamIndexes,
       boolean namesCopiedVideoOrMultiplexedTrack)
       implements StreamSessionFailure {}
 
   /** The hardware encoder of the variant that the player requests failed (ADR 0044). */
-  record RequestedVariantHardwareEncoderFailed(@NonNull UUID streamSessionId)
+  record RequestedVariantHardwareEncoderFailed(@NonNull StreamSessionRegistration registration)
       implements StreamSessionFailure {}
 }

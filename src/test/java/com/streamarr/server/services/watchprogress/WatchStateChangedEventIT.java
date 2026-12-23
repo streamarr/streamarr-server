@@ -163,7 +163,7 @@ class WatchStateChangedEventIT extends AbstractIntegrationTest {
         graphqlRequest(
                 bearer,
                 "mutation { reportStreamSessionTimeline(sessionId: \"%s\", positionSeconds: %d, state: PAUSED) }"
-                    .formatted(session.getSessionId(), PAUSED_POSITION_SECONDS))
+                    .formatted(session.getStreamSessionId(), PAUSED_POSITION_SECONDS))
             .queryParam("ps", session.getPlaybackSessionId().toString()));
 
     var markChange = memberChangeByServerAdmin().itemIds(Set.of(marked.getId())).build();
@@ -441,13 +441,13 @@ class WatchStateChangedEventIT extends AbstractIntegrationTest {
 
   private Optional<Integer> savedPositionOf(StreamSession session) {
     return sessionProgressRepository
-        .findBySessionId(session.getSessionId())
+        .findBySessionId(session.getStreamSessionId())
         .map(SessionProgress::getPositionSeconds);
   }
 
   private void report(StreamSession session, int positionSeconds, PlaybackState state) {
     sessionProgressService.reportStreamSessionTimeline(
-        profileIdentity, session.getSessionId(), positionSeconds, state);
+        profileIdentity, session.getStreamSessionId(), positionSeconds, state);
   }
 
   private WatchStateChangedEvent watchStateChange(Set<UUID> itemIds) {

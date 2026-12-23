@@ -3,6 +3,7 @@ package com.streamarr.server.services.streaming.streamsession;
 import com.streamarr.server.domain.streaming.MediaSegmentTimeline;
 import com.streamarr.server.domain.streaming.MediaTimeRange;
 import com.streamarr.server.domain.streaming.StreamSession;
+import com.streamarr.server.domain.streaming.StreamSessionRegistration;
 import com.streamarr.server.domain.streaming.TranscodeHandle;
 import com.streamarr.server.properties.StreamingProperties;
 import com.streamarr.server.services.streaming.RuntimeStreamSessionRegistry;
@@ -21,7 +22,7 @@ record VariantMedia(@NonNull StreamSession session, @NonNull String label, @NonN
   record Source(
       @NonNull SegmentStore store,
       @NonNull StreamingProperties properties,
-      @NonNull SeekPriority seekPriority) {
+      @NonNull JobAttemptPauser jobAttemptPauser) {
     VariantMedia of(StreamSession session, String label) {
       return new VariantMedia(session, label, this);
     }
@@ -49,12 +50,16 @@ record VariantMedia(@NonNull StreamSession session, @NonNull String label, @NonN
   }
 
   UUID id() {
-    return session.getSessionId();
+    return session.getStreamSessionId();
+  }
+
+  StreamSessionRegistration registration() {
+    return session.getRegistration();
   }
 
   Optional<VariantMedia> refresh(RuntimeStreamSessionRegistry registry) {
     return registry
-        .findById(id())
+        .find(registration())
         .filter(current -> current.offersVariant(label))
         .map(current -> source.of(current, label));
   }
@@ -72,19 +77,19 @@ record VariantMedia(@NonNull StreamSession session, @NonNull String label, @NonN
   }
 
   void changed() {
-    source.seekPriority().variantChanged(session, label);
+    source.jobAttemptPauser().variantChanged(session, label);
   }
 
   void seekStarted(SegmentRequest starting) {
-    source.seekPriority().seekStarted(starting);
+    source.jobAttemptPauser().seekStarted(starting);
   }
 
   void jobAttemptStarted(TranscodeHandle handle) {
-    source.seekPriority().jobAttemptStarted(session, label, handle);
+    source.jobAttemptPauser().jobAttemptStarted(session, label, handle);
   }
 
   boolean stored(String name) {
-    return source.store().segmentExists(session.getSessionId(), name);
+    return source.store().segmentExists(registration(), name);
   }
 
   boolean unadvertised(String name) {
@@ -141,7 +146,8 @@ record VariantMedia(@NonNull StreamSession session, @NonNull String label, @NonN
 
     var probeIndex = timeline().mediaSegmentIndexBefore(neededStart, FORWARD_RELOCATION_GAP);
     if (probeIndex < startSequenceNumber
-        || source.seekPriority().runningJobAttemptHasStored(session, label, probeIndex)) {
+        || (source.jobAttemptPauser().runningJobAttemptHasStored(session, label, probeIndex)
+            && stored(probeIndex))) {
       return Optional.empty();
     }
 
@@ -160,7 +166,7 @@ record VariantMedia(@NonNull StreamSession session, @NonNull String label, @NonN
     return source
         .store()
         .segmentExists(
-            session.getSessionId(),
+            registration(),
             SegmentNames.storedSegmentName(label, SegmentNames.mediaSegmentName(index)));
   }
 
@@ -223,7 +229,7 @@ record VariantMedia(@NonNull StreamSession session, @NonNull String label, @NonN
             source
                 .store()
                 .segmentExists(
-                    session.getSessionId(),
+                    registration(),
                     SegmentNames.storedAudioRenditionSegmentName(
                         streamIndex, SegmentNames.mediaSegmentName(index))));
   }

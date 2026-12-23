@@ -54,7 +54,7 @@ public record StreamSessionDetails(
       @NonNull OptionalInt chosenAudioTrackPosition) {
     var subtitles = session.getSubtitles();
     return builder()
-        .id(session.getSessionId())
+        .id(session.getStreamSessionId())
         .ownerProfileId(session.getAuthority().profileId())
         .mediaEnd(session.getMediaEnd())
         .signedDecisions(signedDecisions)

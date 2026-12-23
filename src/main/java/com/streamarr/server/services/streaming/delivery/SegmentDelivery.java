@@ -13,8 +13,8 @@ public sealed interface SegmentDelivery {
   record Ready(@NonNull StoredSegment segment) implements SegmentDelivery {}
 
   /**
-   * The session — or the requested variant or segment name — was destroyed, never existed, or names
-   * nothing the playlist advertises; the request maps to 404.
+   * The session — or the requested variant or segment name — ended, never existed, or names nothing
+   * the playlist advertises; the request maps to 404.
    */
   record SessionEnded() implements SegmentDelivery {}
 
