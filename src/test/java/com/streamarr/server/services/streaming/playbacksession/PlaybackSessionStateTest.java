@@ -11,6 +11,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatIllegalArgumentException;
 
 import com.streamarr.server.domain.streaming.AudioDecision;
+import com.streamarr.server.domain.streaming.AudioMode;
 import com.streamarr.server.domain.streaming.AudioRendition;
 import com.streamarr.server.domain.streaming.MediaProbe;
 import com.streamarr.server.domain.streaming.RenditionName;
@@ -24,8 +25,11 @@ import com.streamarr.server.domain.streaming.VideoFormatConstraint;
 import com.streamarr.server.domain.streaming.VideoQuality;
 import com.streamarr.server.fixtures.PlaybackSessionFixture;
 import com.streamarr.server.services.auth.AuthenticatedIdentity;
+import com.streamarr.server.services.streaming.AudioFormat;
 import com.streamarr.server.services.streaming.CreateStreamSessionCommand;
 import com.streamarr.server.services.streaming.CreateStreamSessionRejection;
+import com.streamarr.server.services.streaming.PlaybackDecision.TrackDelivery;
+import com.streamarr.server.services.streaming.PlaybackDelivery;
 import com.streamarr.server.services.streaming.SubtitleTrackChoice;
 import com.streamarr.server.services.streaming.playbacksession.PlannedStreamSession.BudgetUse;
 import com.streamarr.server.services.streaming.playbacksession.PlaybackSessionEvent.NotStarted;
@@ -39,6 +43,8 @@ import java.time.Duration;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
+import java.util.OptionalInt;
+import java.util.OptionalLong;
 import java.util.Set;
 import java.util.UUID;
 import java.util.stream.Stream;
@@ -80,14 +86,30 @@ class PlaybackSessionStateTest {
                   .languageTag(Optional.empty())
                   .build()));
   private static final ShortCopy LATE_END = new ShortCopy(20, Duration.ofSeconds(120), true);
+  private static final int ENGLISH = 1;
+  private static final int FRENCH = 2;
+  private static final AudioDecision COPIED_AUDIO =
+      AudioDecision.builder()
+          .mode(AudioMode.COPY)
+          .codec("ac3")
+          .channels(2)
+          .bitrate(192_000L)
+          .sourceCodecString(Optional.of("ac-3"))
+          .build();
   private static final MediaProbe ENGLISH_AND_SHORT_FRENCH =
       defaultProbeBuilder()
           .duration(Duration.ofSeconds(130))
           .streams(
               List.of(
-                  audioStreamBuilder("ac3").index(1).build(),
-                  audioStreamBuilder("ac3").index(2).endTime(Optional.of(VIEWER_POSITION)).build()))
+                  audioStreamBuilder("ac3").index(ENGLISH).build(),
+                  audioStreamBuilder("ac3")
+                      .index(FRENCH)
+                      .channels(OptionalInt.of(6))
+                      .endTime(Optional.of(VIEWER_POSITION))
+                      .build()))
           .build();
+  private static final AudioFormat FRENCH_AC3 =
+      new AudioFormat("ac3", OptionalInt.of(6), OptionalLong.empty());
   private static final TrackSwitchRequest.Audio REQUEST_FOR_FRENCH =
       TrackSwitchRequest.Audio.builder()
           .id(TrackSwitchId.random())
@@ -271,6 +293,23 @@ class PlaybackSessionStateTest {
     assertThat(refused.step()).isEqualTo(Transition.stoppingQuietly(refused.state(), NEXT).step());
   }
 
+  @Test
+  @DisplayName(
+      "Should answer the failure when a switch's stream session beside what played fails to start"
+          + " after a close")
+  void shouldAnswerTheFailureWhenASwitchsStreamSessionFailsToStartAfterAClose() {
+    var request = aSwitchToEnglishSubtitles();
+    var closed = playing().after(request).state().after(new PlaybackSessionEvent.Closed()).state();
+
+    var failed =
+        closed.after(
+            new StreamSessionNotStarted(NEXT, new NotStarted.FailedToStart(), aNewStreamSession()));
+
+    assertThat(failed.state().failureOf(request.request().id()))
+        .contains(new TrackSwitchError.StreamSessionFailed());
+    assertThat(failed.step()).isEqualTo(Transition.stoppingQuietly(failed.state(), NEXT).step());
+  }
+
   static Stream<Named<StreamSessionFacts>> streamSessionsThatASwitchReplaces() {
     return Stream.of(
         Named.of("a copy, which plays on beside it", aCopy(PLAYING)),
@@ -375,6 +414,58 @@ class PlaybackSessionStateTest {
   }
 
   @Test
+  @DisplayName("Should start on no chosen delivery when the viewer chose a copied audio rendition")
+  void shouldStartOnNoChosenDeliveryWhenTheViewerChoseACopiedAudioRendition() {
+    var playing = aCopyThatEncodes(ENGLISH, PLAYING);
+
+    var command = commandAfterTheFailureOf(playing, choosingFrenchDuring(playing));
+
+    assertThat(command.audioTrackPosition()).hasValue(1);
+    assertThat(command.chosenRendition()).isEmpty();
+    assertThat(command.fixedMediaEnd()).isEmpty();
+  }
+
+  // ADR 0043: an encoded rendition pads its playlist to the end of its group.
+  @Test
+  @DisplayName("Should keep the delivery and its end when the viewer chose an encoded rendition")
+  void shouldKeepTheDeliveryAndItsEndWhenTheViewerChoseAnEncodedRendition() {
+    var playing = aCopyThatEncodes(FRENCH, PLAYING);
+
+    var command = commandAfterTheFailureOf(playing, choosingFrenchDuring(playing));
+
+    assertThat(command.chosenRendition())
+        .contains(new AudioRendition(FRENCH, AudioDecision.stereoAac()));
+    assertThat(command.fixedMediaEnd()).contains(playing.mediaEnd());
+  }
+
+  @Test
+  @DisplayName("Should keep no delivery when the replacement starts on another audio track")
+  void shouldKeepNoDeliveryWhenTheReplacementStartsOnAnotherAudioTrack() {
+    var onEnglish = aCopyThatEncodes(ENGLISH, NEXT);
+
+    var command = commandAfterTheFailureOf(onEnglish, choosingFrenchBefore(onEnglish));
+
+    assertThat(command.audioTrackPosition()).hasValue(1);
+    assertThat(command.chosenRendition()).isEmpty();
+  }
+
+  @Test
+  @DisplayName("Should change only the fetched stream session's decision when another one plays")
+  void shouldChangeOnlyTheFetchedStreamSessionsDecisionWhenAnotherOnePlays() {
+    var state = recoveredOnto(aCopyThatEncodes(ENGLISH, NEXT));
+    var lastDecision = state.snapshot(SHOWN).decisions().getLast();
+
+    var fetched = state.after(new PlaybackSessionEvent.AudioTrackFetched(PLAYING, FRENCH));
+
+    assertThat(fetched.step()).isEqualTo(new NextStep.AnnounceChange());
+    var decisions = fetched.state().snapshot(SHOWN).decisions();
+    assertThat(decisions).hasSize(2);
+    assertThat(decisions.getFirst().audio())
+        .contains(new TrackDelivery<>(PlaybackDelivery.COPY, FRENCH_AC3, FRENCH_AC3));
+    assertThat(decisions.getLast()).isEqualTo(lastDecision);
+  }
+
+  @Test
   @DisplayName("Should follow both stream sessions when a switch starts beside the playing one")
   void shouldFollowBothStreamSessionsWhenASwitchStartsBesideThePlayingOne() {
     assertThat(switching().followed()).containsExactlyInAnyOrder(PLAYING, NEXT);
@@ -457,6 +548,39 @@ class PlaybackSessionStateTest {
         .state()
         .after(new PlaybackSessionEvent.Closed())
         .state();
+  }
+
+  private static PlaybackSessionState choosingFrenchDuring(StreamSessionFacts playing) {
+    var names = playing.audioRenditions().orElseThrow().audioGroupNames(playing.mediaProbe());
+    var selection = new SwitchPlaybackAudioTrackCommand.Rendition(names.get(FRENCH).name());
+    var request = REQUEST_FOR_FRENCH.toBuilder().selection(selection).build();
+    return starting().after(startOf(playing)).state().after(asking(request)).state();
+  }
+
+  // The first copy failed after the viewer chose French, and {@code replacement} plays now.
+  private static PlaybackSessionState choosingFrenchBefore(StreamSessionFacts replacement) {
+    var playing = aCopyThatEncodes(ENGLISH, PLAYING);
+    var failed = aFailedCopyOn(PLAYING, replacement.registration());
+    return choosingFrenchDuring(playing).after(failed).state().after(startOf(replacement)).state();
+  }
+
+  // The first copy failed, and {@code replacement} plays now.
+  private static PlaybackSessionState recoveredOnto(StreamSessionFacts replacement) {
+    return starting()
+        .after(startOf(aCopyThatEncodes(ENGLISH, PLAYING)))
+        .state()
+        .after(aFailedCopyOn(PLAYING, replacement.registration()))
+        .state()
+        .after(startOf(replacement))
+        .state();
+  }
+
+  private static CreateStreamSessionCommand commandAfterTheFailureOf(
+      StreamSessionFacts playing, PlaybackSessionState state) {
+    var failure =
+        new StreamSessionFailure.CopyFailed(
+            playing.registration(), new PlaybackSessionFailure.OutputMismatch());
+    return state.after(aReportOf(failure, playing, LATER)).state().commandFor(LATER).orElseThrow();
   }
 
   private static NextStep.LookUpWhereTheCopiedAudioEnds lookUpIn(Transition transition) {
@@ -592,7 +716,7 @@ class PlaybackSessionStateTest {
 
   // It plays the first audio track, and a switch to the other one starts a stream session.
   private static StreamSessionFacts aCopyOf(MediaProbe probe) {
-    var remux = copySessionBuilder(probe).build().getTranscodeDecision();
+    var decision = copySessionBuilder(probe).build().getTranscodeDecision();
     var english = probe.audioStreamsInStreamOrder().getFirst().index();
     var french = probe.audioStreamsInStreamOrder().getLast().index();
     var audio =
@@ -603,7 +727,30 @@ class PlaybackSessionStateTest {
             .build();
     return copySessionBuilder(probe)
         .registration(PLAYING)
-        .transcodeDecision(remux.toBuilder().audioDelivery(audio).build())
+        .transcodeDecision(decision.toBuilder().audioDelivery(audio).build())
+        .build()
+        .facts();
+  }
+
+  // English is its default audio rendition. It copies the audio track that it does not encode.
+  private static StreamSessionFacts aCopyThatEncodes(
+      int encodedTrack, StreamSessionRegistration registration) {
+    var decision = copySessionBuilder(ENGLISH_AND_SHORT_FRENCH).build().getTranscodeDecision();
+    var renditions =
+        Stream.of(ENGLISH, FRENCH)
+            .map(track ->
+                new AudioRendition(
+                    track, track == encodedTrack ? AudioDecision.stereoAac() : COPIED_AUDIO))
+            .toList();
+    var audio =
+        SessionAudioDelivery.Renditions.builder()
+            .defaultTrackStreamIndex(ENGLISH)
+            .renditions(renditions)
+            .replacementAudioTrackStreamIndexes(List.of())
+            .build();
+    return copySessionBuilder(ENGLISH_AND_SHORT_FRENCH)
+        .registration(registration)
+        .transcodeDecision(decision.toBuilder().audioDelivery(audio).build())
         .build()
         .facts();
   }

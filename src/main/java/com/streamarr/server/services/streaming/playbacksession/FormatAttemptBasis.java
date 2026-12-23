@@ -15,6 +15,5 @@ record FormatAttemptBasis(
     @NonNull PlayingChoice playing,
     @NonNull PlayingChoice encodeChoice,
     @NonNull Optional<SoftwareContinuation> softwareContinuation,
-    @NonNull ViewerChoices viewerChoices,
-    @NonNull KnownMediaEnds knownMediaEnds,
+    @NonNull ChosenMedia chosenMedia,
     @NonNull FormatFailureHistory formatFailureHistory) {}
