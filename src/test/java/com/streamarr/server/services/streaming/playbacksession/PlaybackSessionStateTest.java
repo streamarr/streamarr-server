@@ -128,6 +128,26 @@ class PlaybackSessionStateTest {
     assertThat(after).isEqualTo(next);
   }
 
+  // The client never played it, so its report says nothing about the format.
+  @Test
+  @DisplayName(
+      "Should learn nothing when the client reports a replaced start whose stream session started")
+  void shouldLearnNothingWhenTheClientReportsAReplacedStartWhoseStreamSessionStarted() {
+    var replaced =
+        playing()
+            .with(pendingOn(PLAYING))
+            .withStreamSession(NEXT)
+            .followedBy(pendingOn(NEXT))
+            .afterTheStartOf(aCopy(PLAYING), LATER);
+    var report =
+        new StreamSessionFailure.ClientReportedFormatError(
+            PLAYING, PlaybackFormatFailure.DECODE_ERROR);
+
+    var after = replaced.recoveringOrHoldingBack(report, Optional.empty(), LATER);
+
+    assertThat(after).isEqualTo(replaced);
+  }
+
   // ADR 0106: a switch's stream session that fails before its first media segment changed no
   // format, also when the streaming service refused it.
   @Test
@@ -248,6 +268,7 @@ class PlaybackSessionStateTest {
     return RetiredStreamSession.builder()
         .output(Optional.of(new FailedFormatAttempt.Copy()))
         .playing(AUTO)
+        .formerRole(RetiredStreamSession.FormerRole.PLAYED)
         .build();
   }
 

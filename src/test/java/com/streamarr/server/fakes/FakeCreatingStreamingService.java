@@ -35,6 +35,7 @@ public final class FakeCreatingStreamingService implements StreamingService {
   private final FakeRuntimeStreamSessionRegistry registry;
   private final FakeStreamingService streams;
   private Runnable beforeNextDestroy = () -> {};
+  private Runnable afterNextRemoval = () -> {};
   private Runnable whileNextSessionStarts = () -> {};
   private Runnable afterNextSnapshot = () -> {};
   private Runnable duringNextCopiedAudioEnd = () -> {};
@@ -58,6 +59,14 @@ public final class FakeCreatingStreamingService implements StreamingService {
 
   public void beforeNextDestroy(Runnable callback) {
     beforeNextDestroy = callback;
+  }
+
+  /**
+   * Runs once after the next destroyed stream session is gone and before its worker stops, which
+   * can report until then.
+   */
+  public void afterNextRemoval(Runnable callback) {
+    afterNextRemoval = callback;
   }
 
   public void afterNextSnapshot(Runnable callback) {
@@ -189,6 +198,7 @@ public final class FakeCreatingStreamingService implements StreamingService {
   public void destroySession(StreamSessionRegistration registration) {
     runBeforeNextDestroy();
     if (streams.removeSession(registration)) {
+      runAfterNextRemoval();
       failCleanupIfAsked(registration.streamSessionId());
     }
   }
@@ -196,6 +206,12 @@ public final class FakeCreatingStreamingService implements StreamingService {
   private void runBeforeNextDestroy() {
     var callback = beforeNextDestroy;
     beforeNextDestroy = () -> {};
+    callback.run();
+  }
+
+  private void runAfterNextRemoval() {
+    var callback = afterNextRemoval;
+    afterNextRemoval = () -> {};
     callback.run();
   }
 

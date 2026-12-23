@@ -18,6 +18,7 @@ import com.streamarr.server.services.streaming.SubtitleTrackChoice;
 import com.streamarr.server.services.streaming.decision.QualityLadderService;
 import com.streamarr.server.services.streaming.decision.ViewerLimits;
 import com.streamarr.server.services.streaming.playbacksession.FailedFormatAttempt.StreamSessionOutput;
+import com.streamarr.server.services.streaming.playbacksession.RetiredStreamSession.FormerRole;
 import java.time.Duration;
 import java.util.HashMap;
 import java.util.HashSet;
@@ -221,8 +222,16 @@ record PlaybackSessionState(
         RetiredStreamSession.builder()
             .output(outputOfTheReadyAttempt())
             .playing(current.choice())
-            .startingTrackSwitch(trackSwitches.startingOn(current.registration()).isPresent())
+            .formerRole(formerRoleOfTheCurrentAttempt())
             .build());
+  }
+
+  private FormerRole formerRoleOfTheCurrentAttempt() {
+    if (trackSwitches.startingOn(current.registration()).isPresent()) {
+      return FormerRole.STARTED_A_SWITCH;
+    }
+
+    return playing().isPresent() ? FormerRole.PLAYED : FormerRole.STARTED;
   }
 
   private PlaybackSessionState retiring(
@@ -230,6 +239,18 @@ record PlaybackSessionState(
     var withIt = new HashMap<>(retired);
     withIt.put(ended, retiredAs);
     return toBuilder().retired(withIt).build();
+  }
+
+  /**
+   * The worker of {@code started} can report a failure after the streaming service removed that
+   * stream session, so a retired one keeps its output.
+   */
+  PlaybackSessionState keepingTheOutputOf(@NonNull StreamSessionFacts started) {
+    var registration = started.registration();
+    var output = Optional.of(StreamSessionOutput.of(started));
+    return Optional.ofNullable(retired.get(registration))
+        .map(ended -> retiring(registration, ended.withOutput(output)))
+        .orElse(this);
   }
 
   // A pending format attempt that starts or fails keeps its stream session.
@@ -251,7 +272,7 @@ record PlaybackSessionState(
     var offered = offeringWhatTheSourceOf(started);
     var pending = pendingOn(started.registration());
     if (pending.isEmpty()) {
-      return offered;
+      return offered.keepingTheOutputOf(started);
     }
 
     // Admission can lose the padding that made the switch playable. Only this pending
@@ -678,8 +699,7 @@ record PlaybackSessionState(
     return learned.with(trackSwitches.replacing(beside.get().holdingBack(failure)));
   }
 
-  // The failure of a retired stream session enters the history and starts no format attempt. A
-  // failure that returns a switch's stream session before its first segment adds none (ADR 0106).
+  // The failure of a retired stream session enters the history and starts no format attempt.
   private PlaybackSessionState learningTheLateFailure(
       StreamSessionFailure failure,
       RetiredStreamSession late,
@@ -692,7 +712,7 @@ record PlaybackSessionState(
     }
 
     var learned = with(history);
-    if (output.isEmpty() || (late.startingTrackSwitch() && failure.returnsAStartingTrackSwitch())) {
+    if (output.isEmpty() || !late.countsAgainstItsFormat(failure)) {
       return learned;
     }
 

@@ -682,7 +682,9 @@ class PlaybackSession {
     var started = session.facts();
     var failure = whyItCannotComplete(trackSwitch, started);
     if (failure.isPresent()) {
-      return endWithoutCompleting(trackSwitch, failure.get());
+      var abandoned = endWithoutCompleting(trackSwitch, failure.get());
+      state = state.keepingTheOutputOf(started);
+      return abandoned;
     }
 
     lastAccessedAt = clock.instant();

@@ -70,6 +70,7 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.Arguments;
 import org.junit.jupiter.params.provider.EnumSource;
+import org.junit.jupiter.params.provider.EnumSource.Mode;
 import org.junit.jupiter.params.provider.MethodSource;
 import org.junit.jupiter.params.provider.ValueSource;
 
@@ -1015,13 +1016,16 @@ class SubtitleTrackSwitchTest {
     assertThat(liveStreamSessions()).containsExactly(streamIdOf(started));
   }
 
-  @Test
+  @ParameterizedTest(name = "{0}")
+  @EnumSource(value = WorkersReport.class, names = "WHILE_IT_STARTS", mode = Mode.EXCLUDE)
   @DisplayName(
       "Should start the next stream session on another encoder when the hardware encoder of a"
           + " replacement without the chosen track fails while the replacement ends")
-  void shouldAvoidTheHardwareEncoderThatFailedWhileAReplacementWithoutTheTrackEnded() {
+  void shouldAvoidTheHardwareEncoderThatFailedWhileAReplacementWithoutTheTrackEnded(
+      WorkersReport moment) {
     var started =
-        refuseASwitchWhileTheWorkerFailsItsEndingReplacement(this::failTheHardwareEncoderOf);
+        refuseASwitchWhileTheWorkerFailsItsEndingReplacement(
+            moment, this::failTheHardwareEncoderOf);
 
     reportTheFormatFailureOf(started, streamIdOf(started));
 
@@ -1030,14 +1034,18 @@ class SubtitleTrackSwitchTest {
   }
 
   // ADR 0106: the replacement never played, so its failure rules out no format.
-  @Test
+  @ParameterizedTest(name = "{0}")
+  @EnumSource(value = WorkersReport.class, names = "WHILE_IT_STARTS", mode = Mode.EXCLUDE)
   @DisplayName(
       "Should start the next stream session in any format when the worker fails a replacement"
           + " without the chosen track while the replacement ends")
-  void shouldRuleOutNoFormatWhenTheWorkerFailsAReplacementWithoutTheTrackWhileItEnds() {
+  void shouldRuleOutNoFormatWhenTheWorkerFailsAReplacementWithoutTheTrackWhileItEnds(
+      WorkersReport moment) {
     var started =
-        refuseASwitchWhileTheWorkerFailsItsEndingReplacement(replacement ->
-            playback.onTerminalTranscodeFailure(invalidSpecificationOf(replacement)));
+        refuseASwitchWhileTheWorkerFailsItsEndingReplacement(
+            moment,
+            replacement ->
+                playback.onTerminalTranscodeFailure(invalidSpecificationOf(replacement)));
 
     reportTheFormatFailureOf(started, streamIdOf(started));
 
@@ -1046,15 +1054,30 @@ class SubtitleTrackSwitchTest {
     assertThat(creations.getLast().excludedEncodeFormats()).isEmpty();
   }
 
+  /** When a worker reports its stream session, which another one replaces or which gives way. */
+  private enum WorkersReport {
+    WHILE_IT_STARTS,
+    BEFORE_IT_IS_REMOVED,
+    BEFORE_ITS_WORKER_STOPS
+  }
+
+  private void at(WorkersReport moment, Runnable report) {
+    switch (moment) {
+      case WHILE_IT_STARTS -> report.run();
+      case BEFORE_IT_IS_REMOVED -> streams.beforeNextDestroy(report);
+      case BEFORE_ITS_WORKER_STOPS -> streams.afterNextRemoval(report);
+    }
+  }
+
   // The replacement ends because it lacks the chosen track, and its worker can report until then.
   private PlaybackSessionSnapshot refuseASwitchWhileTheWorkerFailsItsEndingReplacement(
-      Consumer<StreamSessionRegistration> workersReport) {
+      WorkersReport moment, Consumer<StreamSessionRegistration> workersReport) {
     storeExtraction(ENGLISH, FRENCH);
     nextShape = AS_DIRECT_PLAY;
     var started = acceptedPlayback(playback.start(command));
     storeExtraction(ENGLISH);
     nextShape = session -> session.transcodeDecision(fullTranscodeDecision("h264"));
-    streams.beforeNextDestroy(() -> workersReport.accept(creations.getLast().registration()));
+    at(moment, () -> workersReport.accept(creations.getLast().registration()));
 
     var outcome = switchTo(started, OptionalInt.of(1));
 
@@ -1425,13 +1448,18 @@ class SubtitleTrackSwitchTest {
 
   private static CopiedStreamsWithoutSamplesEvent copiedAudioWithoutSamplesIn(
       StreamSessionRegistration registration) {
+    return copiedAudioWithoutSamples(registration)
+        .namesCopiedVideoOrMultiplexedTrack(false)
+        .build();
+  }
+
+  private static CopiedStreamsWithoutSamplesEvent.CopiedStreamsWithoutSamplesEventBuilder
+      copiedAudioWithoutSamples(StreamSessionRegistration registration) {
     return CopiedStreamsWithoutSamplesEvent.builder()
         .registration(registration)
         .jobAttemptId(UUID.randomUUID())
         .variantLabel("default")
-        .streamIndexes(Set.of(ENGLISH_STREAM_INDEX))
-        .namesCopiedVideoOrMultiplexedTrack(false)
-        .build();
+        .streamIndexes(Set.of(ENGLISH_STREAM_INDEX));
   }
 
   // The extraction changes, so the next stream session serves no French subtitles.
@@ -2001,31 +2029,36 @@ class SubtitleTrackSwitchTest {
   }
 
   // The client's report returns to the earlier choice, which ends the replacement first. The worker
-  // can report the hardware encoder until then. After that end its report teaches nothing.
-  @Test
+  // can report the hardware encoder until its job attempt stops.
+  @ParameterizedTest(name = "{0}")
+  @EnumSource(WorkersReport.class)
   @DisplayName(
       "Should start the earlier subtitle choice on another encoder when the replacement's hardware"
           + " encoder fails after the client reported that the replacement failed while it starts")
-  void shouldStartTheEarlierChoiceOnAnotherEncoderWhenTheEncoderFailsAfterTheClientsReport() {
+  void shouldStartTheEarlierChoiceOnAnotherEncoderWhenTheEncoderFailsAfterTheClientsReport(
+      WorkersReport moment) {
     var encoding = startEncodingAfterAFailedCopy();
 
     switchWhileTheClientAndThenTheWorkerFailTheReplacement(
-        encoding, this::failTheHardwareEncoderOf);
+        encoding, moment, this::failTheHardwareEncoderOf);
 
     assertThatTheEarlierSubtitleChoicePlaysAgain(encoding);
     assertThat(creations.getLast().excludedHardwareEncodeCodecFamilies()).containsExactly("h264");
   }
 
   // ADR 0106: the replacement never played, so its failure rules out no format.
-  @Test
+  @ParameterizedTest(name = "{0}")
+  @EnumSource(WorkersReport.class)
   @DisplayName(
       "Should start the earlier subtitle choice in the same format when the worker fails the"
           + " replacement after the client reported that it failed while it starts")
-  void shouldStartTheEarlierChoiceInTheSameFormatWhenTheWorkerFailsItAfterTheClientsReport() {
+  void shouldStartTheEarlierChoiceInTheSameFormatWhenTheWorkerFailsItAfterTheClientsReport(
+      WorkersReport moment) {
     var encoding = startEncodingAfterAFailedCopy();
 
     switchWhileTheClientAndThenTheWorkerFailTheReplacement(
         encoding,
+        moment,
         replacement -> playback.onTerminalTranscodeFailure(invalidSpecificationOf(replacement)));
 
     assertThatTheEarlierSubtitleChoicePlaysAgain(encoding);
@@ -2545,11 +2578,14 @@ class SubtitleTrackSwitchTest {
     return current(started);
   }
 
+  private static StartPlaybackSessionCommand originalPlayback() {
+    return startPlaybackBuilder()
+        .options(StreamingOptions.builder().quality(VideoQuality.ORIGINAL).build())
+        .build();
+  }
+
   private PlaybackSessionSnapshot startOriginalDirectPlay() {
-    command =
-        startPlaybackBuilder()
-            .options(StreamingOptions.builder().quality(VideoQuality.ORIGINAL).build())
-            .build();
+    command = originalPlayback();
     nextShape = AS_DIRECT_PLAY;
     return acceptedPlayback(playback.start(command));
   }
@@ -2570,14 +2606,16 @@ class SubtitleTrackSwitchTest {
 
   // The earlier choice starts only once the switch answered.
   private void switchWhileTheClientAndThenTheWorkerFailTheReplacement(
-      PlaybackSessionSnapshot encoding, Consumer<StreamSessionRegistration> workersReport) {
+      PlaybackSessionSnapshot encoding,
+      WorkersReport moment,
+      Consumer<StreamSessionRegistration> workersReport) {
     storeExtraction(ENGLISH);
     var queued = new ArrayDeque<Runnable>();
     laterFormatAttempts = queued::add;
     streams.whileNextSessionStarts(() -> {
       var replacement = creations.getLast().registration();
       reportTheFormatFailureOf(encoding, replacement.streamSessionId());
-      workersReport.accept(replacement);
+      at(moment, () -> workersReport.accept(replacement));
     });
 
     switchTo(encoding, OptionalInt.of(0));
