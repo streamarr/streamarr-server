@@ -12,6 +12,7 @@ import com.streamarr.server.domain.streaming.QualityVariant;
 import com.streamarr.server.domain.streaming.SourceContainer;
 import com.streamarr.server.domain.streaming.StreamDelivery;
 import com.streamarr.server.domain.streaming.StreamSession;
+import com.streamarr.server.domain.streaming.StreamSessionRegistration;
 import com.streamarr.server.domain.streaming.StreamingOptions;
 import com.streamarr.server.domain.streaming.SubtitleDecision;
 import com.streamarr.server.domain.streaming.TranscodeDecision;
@@ -166,7 +167,7 @@ public final class StreamSessionFixture {
       newStreamSessionCommandBuilder() {
     return CreateStreamSessionCommand.builder()
         .playbackSessionId(UUID.randomUUID())
-        .streamSessionId(UUID.randomUUID())
+        .registration(StreamSessionRegistration.forNewStreamSession())
         .options(StreamingOptions.builder().quality(VideoQuality.AUTO).build())
         .capabilityDeclaration(
             ClientCapabilityDeclarationFixture.defaultDeclarationBuilder().build());

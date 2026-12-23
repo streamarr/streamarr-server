@@ -485,7 +485,7 @@ class AudioReplacementTrackTest {
                 accepted(
                     playback.switchAudioTrack(
                         switchTo(started, FRENCH)
-                            .streamSessionId(creations.getLast().streamSessionId())
+                            .streamSessionId(creations.getLast().registration().streamSessionId())
                             .build())));
 
     failTheCopyOf(started);
@@ -636,7 +636,7 @@ class AudioReplacementTrackTest {
     streams.shapeSessionsByCommand((creation, session) -> {
       var shaped = playingOneTrackBesideTheOther(creation, session);
       if (creation.audioTrackPosition().isEmpty()) {
-        starting.complete(creation.streamSessionId());
+        starting.complete(creation.registration().streamSessionId());
         release.orTimeout(10, TimeUnit.SECONDS).join();
         return shaped;
       }
@@ -663,7 +663,8 @@ class AudioReplacementTrackTest {
       UUID returning;
       try {
         returning = starting.get(10, TimeUnit.SECONDS);
-        assertThat(returning).isNotEqualTo(creations.get(creations.size() - 2).streamSessionId());
+        assertThat(returning)
+            .isNotEqualTo(creations.get(creations.size() - 2).registration().streamSessionId());
         var observed = playback.observe(request).orElseThrow();
         assertThat(observed.currentFormatAttempt())
             .isEqualTo(new PlaybackFormatAttempt.Pending(returning));
@@ -719,7 +720,8 @@ class AudioReplacementTrackTest {
 
     var switched = accepted(playback.switchAudioTrack(switchTo(started, FRENCH).build()));
 
-    assertThat(streamIdOf(switched)).isEqualTo(creations.getLast().streamSessionId());
+    assertThat(streamIdOf(switched))
+        .isEqualTo(creations.getLast().registration().streamSessionId());
     assertThat(creations.getLast().audioTrackPosition()).hasValue(FRENCH);
     assertThat(switched.formatAttemptCount()).isEqualTo(1);
     assertThat(liveStreamSessions()).containsExactly(streamIdOf(switched));

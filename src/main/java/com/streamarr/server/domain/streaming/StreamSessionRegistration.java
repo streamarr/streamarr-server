@@ -16,6 +16,11 @@ public record StreamSessionRegistration(@NonNull UUID streamSessionId, @NonNull 
     }
   }
 
+  /** The registration of the first start of a new stream session. */
+  public static StreamSessionRegistration forNewStreamSession() {
+    return forStartOf(UUID.randomUUID());
+  }
+
   /** The registration of a new start, which no other start of the stream session shares. */
   public static StreamSessionRegistration forStartOf(@NonNull UUID streamSessionId) {
     return new StreamSessionRegistration(streamSessionId, UUID.randomUUID());

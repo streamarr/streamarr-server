@@ -3,6 +3,7 @@ package com.streamarr.server.services.streaming.playbacksession;
 import com.streamarr.server.domain.streaming.MediaProbe;
 import com.streamarr.server.domain.streaming.StreamDelivery;
 import com.streamarr.server.domain.streaming.StreamSession;
+import com.streamarr.server.domain.streaming.StreamSessionRegistration;
 import com.streamarr.server.domain.streaming.VideoQuality;
 import com.streamarr.server.exceptions.AuthenticationRequiredException;
 import com.streamarr.server.exceptions.PlaybackSessionClosedException;
@@ -120,7 +121,7 @@ public class PlaybackSessionService implements AutoCloseable {
 
     var first =
         FormatAttemptPlanner.planTheFirstFormatAttempt(
-            UUID.randomUUID(), requestedQuality(command));
+            StreamSessionRegistration.forNewStreamSession(), requestedQuality(command));
     var registered = register(command, first);
     if (registered.isEmpty()) {
       return Outcome.rejected(new StartPlaybackSessionRejection.PlaybackSessionIdInUse());

@@ -15,6 +15,7 @@ import static org.awaitility.Awaitility.await;
 import com.streamarr.server.domain.media.MediaFile;
 import com.streamarr.server.domain.media.MediaFileStatus;
 import com.streamarr.server.domain.streaming.MediaProbe;
+import com.streamarr.server.domain.streaming.StreamSessionRegistration;
 import com.streamarr.server.fakes.FakeMediaFileContainerInfoRepository;
 import com.streamarr.server.fakes.FakeMediaFileRepository;
 import com.streamarr.server.fakes.FakePlaybackAuthorityGate;
@@ -250,7 +251,7 @@ class LateUploadAfterStreamSessionEndIT {
     accepted(
         streamingService.createSession(
             createStreamSessionCommandBuilder(mediaFile.getId(), UUID.randomUUID())
-                .streamSessionId(sessionId)
+                .registration(StreamSessionRegistration.forStartOf(sessionId))
                 .build()));
   }
 

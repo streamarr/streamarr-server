@@ -1,5 +1,6 @@
 package com.streamarr.server.services.streaming.playbacksession;
 
+import static com.streamarr.server.fixtures.Registrations.reg;
 import static org.assertj.core.api.Assertions.assertThat;
 
 import com.streamarr.server.domain.streaming.EncodeFormat;
@@ -104,7 +105,7 @@ class OpenTrackSwitchesTest {
     switches.open(starting, onTheSwitch);
     var continuation =
         PlannedStreamSession.builder()
-            .streamSessionId(continuationId)
+            .registration(reg(continuationId))
             .widestVideoFormatConstraint(VideoFormatConstraint.ENCODE_ONLY)
             .softwareContinuation(
                 Optional.of(new SoftwareContinuation("h264", EncodeFormat.SDR_8_BIT)))
@@ -176,7 +177,7 @@ class OpenTrackSwitchesTest {
         .replacedId(replacedId)
         .planned(
             PlannedStreamSession.builder()
-                .streamSessionId(switchStreamId)
+                .registration(reg(switchStreamId))
                 .widestVideoFormatConstraint(VideoFormatConstraint.COPY_OR_ENCODE)
                 .softwareContinuation(Optional.empty())
                 .playsWhenCopying(PlayingChoice.requested(VideoQuality.AUTO))

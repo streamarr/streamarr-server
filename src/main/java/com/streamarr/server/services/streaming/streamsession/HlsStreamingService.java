@@ -149,7 +149,7 @@ public class HlsStreamingService implements StreamingService {
       case StartDecision.Refused(var rejection) -> Outcome.rejected(rejection);
       case StartDecision.NeedsRoom(var busy, var askAgain) ->
           carryOut(
-              askAgain.apply(stopALeftVariantFor(busy, command.streamSessionId())),
+              askAgain.apply(stopALeftVariantFor(busy, command.registration().streamSessionId())),
               command,
               newSession);
     };
@@ -276,7 +276,7 @@ public class HlsStreamingService implements StreamingService {
   private static StreamSession.StreamSessionBuilder sessionFor(
       CreateStreamSessionCommand command, MediaFile mediaFile, SessionMedia media) {
     return StreamSession.builder()
-        .registration(StreamSessionRegistration.forStartOf(command.streamSessionId()))
+        .registration(command.registration())
         .playbackSessionId(command.playbackSessionId())
         .mediaFileId(command.mediaFileId())
         .authority(command.identity().playbackAuthority())

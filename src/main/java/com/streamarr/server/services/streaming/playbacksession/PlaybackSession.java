@@ -12,6 +12,7 @@ import com.streamarr.server.domain.streaming.SessionAudioDelivery;
 import com.streamarr.server.domain.streaming.StreamDelivery;
 import com.streamarr.server.domain.streaming.StreamInfo;
 import com.streamarr.server.domain.streaming.StreamSession;
+import com.streamarr.server.domain.streaming.StreamSessionRegistration;
 import com.streamarr.server.domain.streaming.TranscodeDecision;
 import com.streamarr.server.domain.streaming.VideoQuality;
 import com.streamarr.server.domain.streaming.VideoRange;
@@ -1116,21 +1117,22 @@ class PlaybackSession {
           Optional.of(
               reserveTheRecoveryOf(
                   failedId,
-                  FormatAttemptPlanner.planAnEncodeAfterAFailure(UUID.randomUUID(), encode),
+                  FormatAttemptPlanner.planAnEncodeAfterAFailure(
+                      StreamSessionRegistration.forNewStreamSession(), encode),
                   causeOf(failed)));
       case NextFormatAttempt.CopyOrEncode copyOrEncode ->
           Optional.of(
               reserveTheRecoveryOf(
                   failedId,
                   FormatAttemptPlanner.planACopyOrEncodeAfterAFailure(
-                      UUID.randomUUID(), copyOrEncode),
+                      StreamSessionRegistration.forNewStreamSession(), copyOrEncode),
                   causeOf(failed)));
       case NextFormatAttempt.CopyWithDolbyVisionStrippedOrEncode stripped ->
           Optional.of(
               reserveTheRecoveryOf(
                   failedId,
                   FormatAttemptPlanner.planACopyWithDolbyVisionStrippedOrEncodeAfterAFailure(
-                      UUID.randomUUID(), stripped),
+                      StreamSessionRegistration.forNewStreamSession(), stripped),
                   DecisionReason.DOLBY_VISION_COPY_FAILED));
     };
   }
@@ -1152,7 +1154,7 @@ class PlaybackSession {
   // one from before its job starts. A pending one that it no longer holds keeps the encode choice.
   private PlannedStreamSession planAfterCopiedStreamsWithoutSamples(
       Optional<FailedFormatAttempt.StreamSessionOutput> found) {
-    var next = UUID.randomUUID();
+    var next = StreamSessionRegistration.forNewStreamSession();
     var state = stateOf();
     if (outputOfTheReadyAttempt().or(() -> found).filter(PlaybackSession::isACopy).isEmpty()) {
       return FormatAttemptPlanner.planAfterCopiedStreamsWithoutSamples(next, state);
@@ -1172,7 +1174,8 @@ class PlaybackSession {
       UUID failedId, FailedFormatAttempt.Encode encode) {
     formatFailureHistory = formatFailureHistory.withFailedHardwareEncoder(encode.codecFamily());
     var continuation =
-        FormatAttemptPlanner.planASoftwareContinuation(UUID.randomUUID(), stateOf(), encode);
+        FormatAttemptPlanner.planASoftwareContinuation(
+            StreamSessionRegistration.forNewStreamSession(), stateOf(), encode);
     trackSwitches.continuedInSoftware(failedId, continuation);
     return reserveTheRecoveryOf(failedId, continuation, DecisionReason.HARDWARE_ENCODER_FAILED);
   }
@@ -1268,7 +1271,7 @@ class PlaybackSession {
     return reserveAtTheViewersPosition(
         endedId,
         FormatAttemptPlanner.planTheReturnToTheEarlierTrack(
-            UUID.randomUUID(), stateOf(), trackSwitch.track()));
+            StreamSessionRegistration.forNewStreamSession(), stateOf(), trackSwitch.track()));
   }
 
   private boolean namedHdrNotKeptSinceItOpened(OpenTrackSwitch trackSwitch) {
@@ -1428,7 +1431,8 @@ class PlaybackSession {
     var opened = openedOnTheEarlierChoices(track);
     keepChosenTrack(track);
     var planned =
-        FormatAttemptPlanner.planATrackSwitchAfterTheEncode(UUID.randomUUID(), stateOf(), track);
+        FormatAttemptPlanner.planATrackSwitchAfterTheEncode(
+            StreamSessionRegistration.forNewStreamSession(), stateOf(), track);
     reserveAtTheViewersPosition(replaced.getSessionId(), planned);
     var trackSwitch =
         opened
@@ -1689,7 +1693,9 @@ class PlaybackSession {
     }
 
     var state = stateOf().toBuilder().knownMediaEnds(ends).build();
-    var plan = FormatAttemptPlanner.planATrackSwitchBeside(UUID.randomUUID(), state, track);
+    var plan =
+        FormatAttemptPlanner.planATrackSwitchBeside(
+            StreamSessionRegistration.forNewStreamSession(), state, track);
     var replacement = FormatAttemptPlanner.commandForATrackSwitchBeside(plan, state, track);
     return streamingService
         .copiedAudioEnd(replacement, source, subtitle)
@@ -1721,7 +1727,9 @@ class PlaybackSession {
   // The replaced stream session stays the current format attempt until the replacement completes,
   // so the reaper and a closing client act on it as on any other.
   private TrackSwitchId reserveReplacement(StreamSession replaced, ChosenTrack track) {
-    var planned = FormatAttemptPlanner.planATrackSwitchBeside(UUID.randomUUID(), stateOf(), track);
+    var planned =
+        FormatAttemptPlanner.planATrackSwitchBeside(
+            StreamSessionRegistration.forNewStreamSession(), stateOf(), track);
     var trackSwitch =
         openedOnTheEarlierChoices(track)
             .replacedId(replaced.getSessionId())

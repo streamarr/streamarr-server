@@ -3,11 +3,11 @@ package com.streamarr.server.services.streaming.playbacksession;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 import com.streamarr.server.domain.streaming.DecisionReason;
+import com.streamarr.server.domain.streaming.StreamSessionRegistration;
 import com.streamarr.server.domain.streaming.VideoFormatConstraint;
 import com.streamarr.server.domain.streaming.VideoQuality;
 import com.streamarr.server.services.streaming.playbacksession.PlannedStreamSession.BudgetUse;
 import java.util.Optional;
-import java.util.UUID;
 import java.util.stream.Stream;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Named;
@@ -58,7 +58,7 @@ class PendingStartTest {
 
   private static PlannedStreamSession planned(BudgetUse budgetUse) {
     return PlannedStreamSession.builder()
-        .streamSessionId(UUID.randomUUID())
+        .registration(StreamSessionRegistration.forNewStreamSession())
         .widestVideoFormatConstraint(VideoFormatConstraint.COPY_OR_ENCODE)
         .softwareContinuation(Optional.empty())
         .playsWhenCopying(PlayingChoice.requested(VideoQuality.AUTO))

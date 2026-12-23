@@ -289,7 +289,7 @@ class SubtitleTrackSwitchTest {
             accepted(
                 switcher.switchSubtitleTrack(
                     switchCommand(encoding)
-                        .streamSessionId(creations.getLast().streamSessionId())
+                        .streamSessionId(creations.getLast().registration().streamSessionId())
                         .subtitleTrackPosition(OptionalInt.empty())
                         .build()));
     var switched = accepted(switchTo(encoding, OptionalInt.of(1)));
@@ -651,7 +651,7 @@ class SubtitleTrackSwitchTest {
     var started = acceptedPlayback(playback.start(command));
     storeExtraction(ENGLISH);
     streams.whileNextSessionStarts(
-        () -> failTheHardwareEncoderOf(creations.getLast().streamSessionId()));
+        () -> failTheHardwareEncoderOf(creations.getLast().registration().streamSessionId()));
 
     var switched = accepted(switchTo(started, OptionalInt.of(0)));
 
@@ -881,7 +881,7 @@ class SubtitleTrackSwitchTest {
     whileTheNextStreamSessionStarts =
         () -> {
           failTheCopyOf(started);
-          streams.failNextDestroy(creations.getLast().streamSessionId());
+          streams.failNextDestroy(creations.getLast().registration().streamSessionId());
         };
 
     var english = OptionalInt.of(0);
@@ -891,7 +891,8 @@ class SubtitleTrackSwitchTest {
     assertThat(creations).hasSize(3);
     assertThat(creations.getLast().videoFormatConstraint())
         .isEqualTo(VideoFormatConstraint.ENCODE_ONLY);
-    assertThat(streamIdOf(current(started))).isEqualTo(creations.getLast().streamSessionId());
+    assertThat(streamIdOf(current(started)))
+        .isEqualTo(creations.getLast().registration().streamSessionId());
     assertThat(current(started).currentFormatAttempt())
         .isInstanceOf(PlaybackFormatAttempt.Ready.class);
   }
@@ -1067,7 +1068,7 @@ class SubtitleTrackSwitchTest {
             accepted(
                 switcher.switchSubtitleTrack(
                     switchCommand(encoding)
-                        .streamSessionId(creations.getLast().streamSessionId())
+                        .streamSessionId(creations.getLast().registration().streamSessionId())
                         .subtitleTrackPosition(OptionalInt.empty())
                         .build())));
     var outcome = switchTo(encoding, OptionalInt.of(1));
@@ -1179,7 +1180,7 @@ class SubtitleTrackSwitchTest {
     whileTheNextStreamSessionStarts =
         () ->
             playback.onTerminalTranscodeFailure(
-                invalidSpecificationOf(creations.getLast().streamSessionId()));
+                invalidSpecificationOf(creations.getLast().registration().streamSessionId()));
 
     var outcome = switchTo(started, OptionalInt.of(0));
 
@@ -1313,7 +1314,7 @@ class SubtitleTrackSwitchTest {
     whileTheNextStreamSessionStarts =
         () ->
             playback.onTerminalTranscodeFailure(
-                invalidSpecificationOf(creations.getLast().streamSessionId()));
+                invalidSpecificationOf(creations.getLast().registration().streamSessionId()));
 
     var outcome = switchTo(encoding, OptionalInt.of(0));
 
@@ -1335,7 +1336,7 @@ class SubtitleTrackSwitchTest {
     whileTheNextStreamSessionStarts =
         () ->
             playback.onTerminalTranscodeFailure(
-                invalidSpecificationOf(creations.getLast().streamSessionId()));
+                invalidSpecificationOf(creations.getLast().registration().streamSessionId()));
 
     var outcome = switchTo(encoding, OptionalInt.of(0));
 
@@ -1477,7 +1478,9 @@ class SubtitleTrackSwitchTest {
     var encoding = startEncodingAfterAFailedCopy();
     storeExtraction(ENGLISH);
     whileTheNextStreamSessionStarts =
-        () -> reportTheFormatFailureOf(encoding, creations.getLast().streamSessionId());
+        () ->
+            reportTheFormatFailureOf(
+                encoding, creations.getLast().registration().streamSessionId());
 
     var outcome = switchTo(encoding, OptionalInt.of(0));
 
@@ -1593,9 +1596,9 @@ class SubtitleTrackSwitchTest {
         Optional.of(() -> {
           playback.onRequestedVariantHardwareEncoderFailed(
               new RequestedVariantHardwareEncoderFailedEvent(
-                  creations.getLast().streamSessionId(), "default"));
+                  creations.getLast().registration().streamSessionId(), "default"));
           playback.onTerminalTranscodeFailure(
-              invalidSpecificationOf(creations.getLast().streamSessionId()));
+              invalidSpecificationOf(creations.getLast().registration().streamSessionId()));
         });
 
     var outcome = switchTo(encoding, OptionalInt.of(0));
@@ -1677,7 +1680,7 @@ class SubtitleTrackSwitchTest {
           whileTheNextStreamSessionStarts = SubtitleTrackSwitchTest::noWorkerRunsTheStreamSession;
           playback.onRequestedVariantHardwareEncoderFailed(
               new RequestedVariantHardwareEncoderFailedEvent(
-                  creations.getLast().streamSessionId(), "default"));
+                  creations.getLast().registration().streamSessionId(), "default"));
         });
 
     var outcome = switchTo(encoding, OptionalInt.of(0));
@@ -1750,7 +1753,7 @@ class SubtitleTrackSwitchTest {
               };
           playback.onRequestedVariantHardwareEncoderFailed(
               new RequestedVariantHardwareEncoderFailedEvent(
-                  creations.getLast().streamSessionId(), "default"));
+                  creations.getLast().registration().streamSessionId(), "default"));
         });
 
     var outcome = switchTo(encoding, OptionalInt.of(0));
@@ -1775,7 +1778,9 @@ class SubtitleTrackSwitchTest {
     var switched = accepted(switchTo(encoding, OptionalInt.of(0)));
     streams.rejectNextCreation(new CreateStreamSessionRejection.TranscodeCapacityUnavailable());
     whileTheNextStreamSessionStarts =
-        () -> reportTheFormatFailureOf(creations.getLast().streamSessionId(), encoding);
+        () ->
+            reportTheFormatFailureOf(
+                creations.getLast().registration().streamSessionId(), encoding);
 
     playback.onRequestedVariantHardwareEncoderFailed(
         new RequestedVariantHardwareEncoderFailedEvent(streamIdOf(switched), "default"));
@@ -1796,7 +1801,7 @@ class SubtitleTrackSwitchTest {
     storeExtraction(ENGLISH);
     whileTheNextStreamSessionStarts =
         () -> {
-          reportTheFormatFailureOf(creations.getLast().streamSessionId(), encoding);
+          reportTheFormatFailureOf(creations.getLast().registration().streamSessionId(), encoding);
           noWorkerRunsTheStreamSession();
         };
 
@@ -1821,7 +1826,7 @@ class SubtitleTrackSwitchTest {
           storeExtraction(ENGLISH);
           playback.onRequestedVariantHardwareEncoderFailed(
               new RequestedVariantHardwareEncoderFailedEvent(
-                  creations.getLast().streamSessionId(), "default"));
+                  creations.getLast().registration().streamSessionId(), "default"));
         });
 
     var outcome = switchTo(encoding, OptionalInt.of(1));
@@ -1997,7 +2002,7 @@ class SubtitleTrackSwitchTest {
 
   private Runnable failTheReplacementWhileTheReplacedStreamSessionEnds() {
     return () -> {
-      var replacementId = creations.getLast().streamSessionId();
+      var replacementId = creations.getLast().registration().streamSessionId();
       streams.beforeNextDestroy(
           () -> playback.onTerminalTranscodeFailure(invalidSpecificationOf(replacementId)));
     };
@@ -2096,7 +2101,8 @@ class SubtitleTrackSwitchTest {
 
   private void assertThatTheReplacementPlaysEnglish(PlaybackSessionSnapshot switched) {
     var replacement = streamSessionOf(switched);
-    assertThat(replacement.getSessionId()).isEqualTo(creations.getLast().streamSessionId());
+    assertThat(replacement.getSessionId())
+        .isEqualTo(creations.getLast().registration().streamSessionId());
     assertThat(replacement.servesSubtitleTrackAt(0)).isTrue();
     assertThat(switched.formatAttemptCount()).isEqualTo(1);
     assertThat(liveStreamSessions()).containsExactly(replacement.getSessionId());
@@ -2197,7 +2203,7 @@ class SubtitleTrackSwitchTest {
   }
 
   private boolean lastCreationIsReady(UUID playbackSessionId) {
-    var lastCreation = creations.getLast().streamSessionId();
+    var lastCreation = creations.getLast().registration().streamSessionId();
     return playback
         .access(
             PlaybackSessionRequest.builder()
@@ -2211,7 +2217,9 @@ class SubtitleTrackSwitchTest {
 
   private SwitchPlaybackSubtitleTrackCommand namingTheLastCreation(
       PlaybackSessionSnapshot snapshot) {
-    return switchCommand(snapshot).streamSessionId(creations.getLast().streamSessionId()).build();
+    return switchCommand(snapshot)
+        .streamSessionId(creations.getLast().registration().streamSessionId())
+        .build();
   }
 
   private StreamSessionSubtitles readStored() {
