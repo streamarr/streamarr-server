@@ -203,13 +203,13 @@ public class PlaybackSessionService implements AutoCloseable {
               .recoveryPolicy(recoveryPolicy)
               .streamOwners(streamOwners)
               .build();
-      return hold(playback);
+      return tryRegister(playback);
     }
   }
 
   // Only for a caller that holds the start lock, so no other start takes the ID in between. The
   // lock of the new playback session comes inside it, and is free because nobody can see it yet.
-  private Optional<PlaybackSession> hold(PlaybackSession playback) {
+  private Optional<PlaybackSession> tryRegister(PlaybackSession playback) {
     var holder = Optional.ofNullable(sessions.get(playback.id()));
     if (holder.isPresent() && holder.get().isOpen()) {
       return Optional.empty();
@@ -269,7 +269,7 @@ public class PlaybackSessionService implements AutoCloseable {
               .recoveryPolicy(recoveryPolicy)
               .streamOwners(streamOwners)
               .build();
-      return hold(playback);
+      return tryRegister(playback);
     }
   }
 
