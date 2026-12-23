@@ -134,7 +134,7 @@ class PlaybackSessionTransitionsTest {
   void shouldPlayTheFirstStreamSessionAndOfferWhatItsSourceHoldsWhenItStarts() {
     var session = directPlayOf(firstRegistration);
 
-    var settled = playback.streamSessionStarted(session, first.playsWhenEncoding());
+    var settled = playback.streamSessionStarted(session);
 
     var snapshot = playback.snapshot().orElseThrow();
     assertThat(settled).isEqualTo(ADOPTED);
@@ -157,7 +157,7 @@ class PlaybackSessionTransitionsTest {
   @DisplayName(
       "Should keep what the first stream session offered when a later stream session starts")
   void shouldKeepWhatTheFirstStreamSessionOfferedWhenALaterStreamSessionStarts() {
-    playback.streamSessionStarted(directPlayOf(firstRegistration), first.playsWhenEncoding());
+    playback.streamSessionStarted(directPlayOf(firstRegistration));
     var next =
         reportAFormatErrorIn(firstRegistration)
             .flatMap(FormatAttemptReservation::next)
@@ -165,7 +165,7 @@ class PlaybackSessionTransitionsTest {
     var withoutSubtitleTracks =
         encodeBuilder(next.registration()).mediaProbe(PROBE_WITHOUT_SUBTITLE_TRACKS).build();
 
-    var settled = playback.streamSessionStarted(withoutSubtitleTracks, next.playsWhenEncoding());
+    var settled = playback.streamSessionStarted(withoutSubtitleTracks);
 
     assertThat(settled).isEqualTo(ADOPTED);
     assertThat(playback.snapshot().orElseThrow().imageSubtitleTracks())
@@ -179,9 +179,8 @@ class PlaybackSessionTransitionsTest {
   void shouldOfferWhatTheFirstSourceHoldsWhenItsRecoveryStartsBeforeItsCreationReturns() {
     var recovery = failTheFirstStreamSessionBeforeItsCreationReturns();
 
-    playback.streamSessionStarted(recovery, first.playsWhenEncoding());
-    var settled =
-        playback.streamSessionStarted(copyOf(firstRegistration), first.playsWhenEncoding());
+    playback.streamSessionStarted(recovery);
+    var settled = playback.streamSessionStarted(copyOf(firstRegistration));
 
     assertThat(settled).isEqualTo(PlaybackSession.Settled.REFUSED);
     assertThat(playback.snapshot().orElseThrow().imageSubtitleTracks())
@@ -196,9 +195,8 @@ class PlaybackSessionTransitionsTest {
   void shouldOfferWhatTheFirstSourceHoldsWhenItsRecoveryStartsAfterItsCreationReturns() {
     var recovery = failTheFirstStreamSessionBeforeItsCreationReturns();
 
-    var settled =
-        playback.streamSessionStarted(copyOf(firstRegistration), first.playsWhenEncoding());
-    playback.streamSessionStarted(recovery, first.playsWhenEncoding());
+    var settled = playback.streamSessionStarted(copyOf(firstRegistration));
+    playback.streamSessionStarted(recovery);
 
     assertThat(settled).isEqualTo(PlaybackSession.Settled.REFUSED);
     assertThat(playback.snapshot().orElseThrow().imageSubtitleTracks())
@@ -211,7 +209,7 @@ class PlaybackSessionTransitionsTest {
       "Should end playback with the refusal when the streaming service refuses a recovery's stream"
           + " session")
   void shouldEndPlaybackWithTheRefusalWhenTheStreamingServiceRefusesARecoverysStreamSession() {
-    playback.streamSessionStarted(directPlayOf(firstRegistration), first.playsWhenEncoding());
+    playback.streamSessionStarted(directPlayOf(firstRegistration));
     var recovery =
         reservationAfter(formatErrorIn(firstRegistration), directPlayOf(firstRegistration))
             .next()
@@ -226,9 +224,7 @@ class PlaybackSessionTransitionsTest {
             new PlaybackFormatAttempt.Failed(
                 recoveryRegistration, new PlaybackSessionFailure.CreationRejected(NO_CAPACITY)));
     assertThat(owners.ownerOf(recoveryRegistration)).isEmpty();
-    assertThat(
-            playback.streamSessionStarted(
-                encodeOf(recoveryRegistration), recovery.playsWhenEncoding()))
+    assertThat(playback.streamSessionStarted(encodeOf(recoveryRegistration)))
         .isEqualTo(PlaybackSession.Settled.REFUSED);
   }
 
@@ -240,7 +236,7 @@ class PlaybackSessionTransitionsTest {
           + " refused software continuation")
   void shouldEndPlaybackWithTheLastRefusalWhenAnotherFormatAttemptFailedAfterTheContinuation() {
     var hdr = pqEncodeOf(firstRegistration);
-    playback.streamSessionStarted(hdr, first.playsWhenEncoding());
+    playback.streamSessionStarted(hdr);
     var continuation = pendingAfter(Failure.A_HARDWARE_ENCODER_FAILURE.of(firstRegistration), hdr);
     var afterTheContinuation =
         playback
@@ -267,7 +263,7 @@ class PlaybackSessionTransitionsTest {
       "Should name every stream session to end and change nothing later when the playback session"
           + " closes")
   void shouldNameEveryStreamSessionToEndAndChangeNothingLaterWhenThePlaybackSessionCloses() {
-    playback.streamSessionStarted(directPlayOf(firstRegistration), first.playsWhenEncoding());
+    playback.streamSessionStarted(directPlayOf(firstRegistration));
     var beside = streamSessionBeside(switchTo(FRENCH_AUDIO));
 
     var toEnd = playback.close();
@@ -323,7 +319,7 @@ class PlaybackSessionTransitionsTest {
       "Should stay open when an earlier stream session with the same ID as the playing one ends")
   void shouldStayOpenWhenAnEarlierStreamSessionWithTheSameIdAsThePlayingOneEnds() {
     var earlier = StreamSessionRegistration.forStartOf(firstRegistration.streamSessionId());
-    playback.streamSessionStarted(copyOf(firstRegistration), first.playsWhenEncoding());
+    playback.streamSessionStarted(copyOf(firstRegistration));
 
     assertThat(streamsToEndAfter(earlier)).isEmpty();
     assertThat(playback.isOpen()).isTrue();
@@ -357,7 +353,7 @@ class PlaybackSessionTransitionsTest {
   @Test
   @DisplayName("Should change no decision when the client fetches audio of an unknown stream")
   void shouldChangeNoDecisionWhenTheClientFetchesAudioOfAnUnknownStream() {
-    playback.streamSessionStarted(directPlayOf(firstRegistration), first.playsWhenEncoding());
+    playback.streamSessionStarted(directPlayOf(firstRegistration));
 
     assertThat(
             playback.fetchedAudioTrackChanged(
@@ -373,7 +369,7 @@ class PlaybackSessionTransitionsTest {
   void shouldRetireTheFailedStreamSessionAndMakeTheWorksNextFormatAttemptCurrentWhenAFailureEndsIt(
       Failure failure) {
     var failed = failure.output().of(playback.commandFor(first));
-    playback.streamSessionStarted(failed, first.playsWhenEncoding());
+    playback.streamSessionStarted(failed);
     var before = playback.snapshot().orElseThrow();
 
     var work = report(failure.of(firstRegistration), failed).orElseThrow();
@@ -401,7 +397,7 @@ class PlaybackSessionTransitionsTest {
       "Should keep what every failed format attempt taught in each later command when failures"
           + " follow each other")
   void shouldKeepWhatEveryFailedFormatAttemptTaughtInEachLaterCommandWhenFailuresFollowEachOther() {
-    playback.streamSessionStarted(copyOf(firstRegistration), first.playsWhenEncoding());
+    playback.streamSessionStarted(copyOf(firstRegistration));
 
     var afterTheCopy =
         failAndStart(
@@ -436,7 +432,7 @@ class PlaybackSessionTransitionsTest {
           + " error")
   void shouldChangeNothingWhenAStreamSessionThatIsNotCurrentFailsOrReportsAFormatError() {
     var session = copyOf(firstRegistration);
-    playback.streamSessionStarted(session, first.playsWhenEncoding());
+    playback.streamSessionStarted(session);
     var other = copyOf(StreamSessionRegistration.forNewStreamSession());
 
     assertThat(reportAFormatErrorIn(other.getRegistration())).isEmpty();
@@ -545,7 +541,7 @@ class PlaybackSessionTransitionsTest {
     var next = reservationAfter(failure, failed).next().orElseThrow();
     var command = playback.commandFor(next);
     var started = nextOutput.apply(command.registration());
-    assertThat(playback.streamSessionStarted(started, next.playsWhenEncoding())).isEqualTo(ADOPTED);
+    assertThat(playback.streamSessionStarted(started)).isEqualTo(ADOPTED);
     return started;
   }
 
@@ -846,7 +842,6 @@ class PlaybackSessionTransitionsTest {
     private final List<Event> order;
     private Optional<TrackSwitchId> switchBeside = Optional.empty();
     private Optional<TrackSwitchId> switchAfterTheEncode = Optional.empty();
-    private Optional<PlannedStreamSession> nextAfterTheEncode = Optional.empty();
     private Optional<StreamSessionRegistration> switchStream = Optional.empty();
     private Optional<Set<StreamSessionRegistration>> closedWith = Optional.empty();
     private Optional<CreateStreamSessionCommand> lastCommand = Optional.empty();
@@ -863,8 +858,7 @@ class PlaybackSessionTransitionsTest {
       planned.add(firstStream);
       var first = scenario.replacedFailure().output().of(commandFor(firstAttempt));
       created.put(firstStream, first);
-      assertThat(session.streamSessionStarted(first, firstAttempt.playsWhenEncoding()))
-          .isEqualTo(ADOPTED);
+      assertThat(session.streamSessionStarted(first)).isEqualTo(ADOPTED);
       last = session.snapshot().orElseThrow();
     }
 
@@ -983,7 +977,6 @@ class PlaybackSessionTransitionsTest {
 
       var command = commandFor(next);
       switchAfterTheEncode = Optional.of(id);
-      nextAfterTheEncode = Optional.of(next);
       if (scenario.switchEnd().result() == SwitchResult.STARTS) {
         created.put(next.registration(), switchOutput().of(command));
       }
@@ -1017,7 +1010,7 @@ class PlaybackSessionTransitionsTest {
     private void endTheSwitchAfterTheEncode(TrackSwitchId id) {
       var nextRegistration = switchStream.orElseThrow();
       switch (scenario.switchEnd().result()) {
-        case STARTS -> adoptOrName(created.get(nextRegistration), nextAfterTheEncode.orElseThrow());
+        case STARTS -> adoptOrName(created.get(nextRegistration));
         case IS_REFUSED -> {
           session.trackSwitchRefused(id, NO_CAPACITY).ifPresent(this::startAtOnce);
           name(nextRegistration);
@@ -1028,7 +1021,6 @@ class PlaybackSessionTransitionsTest {
       session.answerAfterTheEncode(id);
       session.answered(id);
       switchAfterTheEncode = Optional.empty();
-      nextAfterTheEncode = Optional.empty();
     }
 
     // As the service does, a failed start returns the earlier choices or fails the format attempt.
@@ -1045,8 +1037,8 @@ class PlaybackSessionTransitionsTest {
 
     // As the service does, a stream session that no format attempt waits for ends, and one whose
     // hardware encoder failed as it started continues in software once adopted.
-    private void adoptOrName(StreamSession started, PlannedStreamSession next) {
-      var settled = session.streamSessionStarted(started, next.playsWhenEncoding());
+    private void adoptOrName(StreamSession started) {
+      var settled = session.streamSessionStarted(started);
       if (!settled.adopted()) {
         name(started.getRegistration());
         return;
@@ -1134,7 +1126,7 @@ class PlaybackSessionTransitionsTest {
 
       var started = Output.ENCODE.of(commandFor(next));
       created.put(next.registration(), started);
-      adoptOrName(started, next);
+      adoptOrName(started);
     }
 
     private CreateStreamSessionCommand commandFor(PlannedStreamSession next) {
