@@ -217,8 +217,9 @@ class LocalSegmentStoreTest {
   }
 
   @Test
-  @DisplayName("Should keep an opened segment readable when its session is deleted")
-  void shouldKeepOpenedSegmentReadableWhenItsSessionIsDeleted() {
+  @DisplayName(
+      "Should keep an opened segment readable when its stream session's segments are deleted")
+  void shouldKeepOpenedSegmentReadableWhenItsSessionsSegmentsAreDeleted() {
     var sessionId = startedStreamSessionIn(store);
     var segmentData = "remote segment".getBytes();
     store.storeSegment(reg(sessionId), "segment0.m4s", segmentData);
@@ -232,8 +233,8 @@ class LocalSegmentStoreTest {
   }
 
   @Test
-  @DisplayName("Should delete directory and contents when session is deleted")
-  void shouldDeleteDirectoryAndContentsWhenSessionIsDeleted() {
+  @DisplayName("Should delete directory and contents when segments are deleted")
+  void shouldDeleteDirectoryAndContentsWhenSegmentsAreDeleted() {
     var sessionId = startedStreamSessionIn(store);
     store.storeSegment(reg(sessionId), "segment0.m4s", "data".getBytes());
     store.storeSegment(reg(sessionId), VARIANT_MEDIA_SEGMENT, "data".getBytes());
@@ -246,8 +247,8 @@ class LocalSegmentStoreTest {
   }
 
   @Test
-  @DisplayName("Should not throw when deleting nonexistent session")
-  void shouldNotThrowWhenDeletingNonexistentSession() {
+  @DisplayName("Should not throw when deleting segments of a nonexistent start")
+  void shouldNotThrowWhenDeletingSegmentsOfANonexistentStart() {
     var sessionId = UUID.randomUUID();
 
     assertThatNoException().isThrownBy(() -> store.deleteSegmentsOf(reg(sessionId)));

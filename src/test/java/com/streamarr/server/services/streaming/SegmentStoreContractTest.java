@@ -77,9 +77,9 @@ class SegmentStoreContractTest {
   @ParameterizedTest(name = "{0}")
   @MethodSource("stores")
   @DisplayName(
-      "Should store nothing when a segment prepared before its stream session's deletion is"
-          + " published after it")
-  void shouldStoreNothingWhenASegmentPreparedBeforeItsSessionsDeletionIsPublishedAfterIt(
+      "Should store nothing when a segment prepared before the deletion of its stream session's"
+          + " segments is published after it")
+  void shouldStoreNothingWhenASegmentPreparedBeforeTheDeletionIsPublishedAfterIt(
       Function<Path, SegmentStore> newStore) {
     var store = newStore.apply(segmentFolder);
     store.acceptSegmentsOf(reg(sessionId));
@@ -155,8 +155,9 @@ class SegmentStoreContractTest {
   @ParameterizedTest(name = "{0}")
   @MethodSource("stores")
   @DisplayName(
-      "Should store nothing when a segment is prepared after its stream session's deletion")
-  void shouldStoreNothingWhenASegmentIsPreparedAfterItsSessionsDeletion(
+      "Should store nothing when a segment is prepared after the deletion of its stream session's"
+          + " segments")
+  void shouldStoreNothingWhenASegmentIsPreparedAfterTheDeletion(
       Function<Path, SegmentStore> newStore) {
     var store = newStore.apply(segmentFolder);
     store.acceptSegmentsOf(reg(sessionId));
@@ -171,8 +172,9 @@ class SegmentStoreContractTest {
   @ParameterizedTest(name = "{0}")
   @MethodSource("interruptedStores")
   @DisplayName(
-      "Should store nothing when the stream session's deletion runs while a segment is prepared")
-  void shouldStoreNothingWhenTheSessionsDeletionRunsWhileASegmentIsPrepared(
+      "Should store nothing when the deletion of the stream session's segments runs while a segment"
+          + " is prepared")
+  void shouldStoreNothingWhenTheDeletionRunsWhileASegmentIsPrepared(
       BiFunction<Path, Runnable, SegmentStore> newStore) {
     var store = newStore.apply(segmentFolder, this::interruptOnce);
     store.acceptSegmentsOf(reg(sessionId));

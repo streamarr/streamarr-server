@@ -98,9 +98,9 @@ class LocalSegmentStoreDeletionTest {
   @ParameterizedTest(name = "{0}")
   @ValueSource(strings = {"segment0.m4s", MEDIA_SEGMENT, INITIALIZATION_SEGMENT, RENDITION_SEGMENT})
   @DisplayName(
-      "Should create no folder when a segment prepared before its stream session's deletion is"
-          + " published after it")
-  void shouldCreateNoFolderWhenASegmentPreparedBeforeItsSessionsDeletionIsPublishedAfterIt(
+      "Should create no folder when a segment prepared before the deletion of its stream session's"
+          + " segments is published after it")
+  void shouldCreateNoFolderWhenASegmentPreparedBeforeTheDeletionIsPublishedAfterIt(
       String segmentName) {
     try (var late = prepared(segmentName)) {
       store.deleteSegmentsOf(reg(sessionId));
@@ -292,10 +292,10 @@ class LocalSegmentStoreDeletionTest {
   @ParameterizedTest(name = "{0}")
   @ValueSource(strings = {"segment0.m4s", MEDIA_SEGMENT, INITIALIZATION_SEGMENT, RENDITION_SEGMENT})
   @DisplayName(
-      "Should leave no folder when a segment's file moves into a folder that its stream session's"
-          + " deletion left")
-  void shouldLeaveNoFolderWhenASegmentsFileMovesIntoAFolderThatItsSessionsDeletionLeft(
-      String segmentName) throws Exception {
+      "Should leave no folder when a segment's file moves into a folder that the deletion of its"
+          + " stream session's segments left")
+  void shouldLeaveNoFolderWhenASegmentsFileMovesIntoAFolderThatTheDeletionLeft(String segmentName)
+      throws Exception {
     newEntries.hold(path -> path.endsWith(segmentName));
     try (var late =
         BoundedTask.start(() -> store.storeSegment(reg(sessionId), segmentName, EARLIER))) {

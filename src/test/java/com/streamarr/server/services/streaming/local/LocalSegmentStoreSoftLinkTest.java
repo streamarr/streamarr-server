@@ -43,9 +43,9 @@ class LocalSegmentStoreSoftLinkTest {
 
   @Test
   @DisplayName(
-      "Should keep a folder outside the segment folder when a deleted stream session's directory"
-          + " links to it")
-  void shouldKeepAFolderOutsideTheSegmentFolderWhenADeletedStreamSessionsDirectoryLinksToIt()
+      "Should keep a folder outside the segment folder when the directory of deleted segments links"
+          + " to it")
+  void shouldKeepAFolderOutsideTheSegmentFolderWhenTheDirectoryOfDeletedSegmentsLinksToIt()
       throws IOException {
     var store = new LocalSegmentStore(segmentFolder);
     var sessionId = startedStreamSessionIn(store);

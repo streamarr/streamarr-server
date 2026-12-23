@@ -30,8 +30,9 @@ class MeshSegmentStoreTest {
   }
 
   @Test
-  @DisplayName("Should discard the completed segment when its session is deleted")
-  void shouldDiscardTheCompletedSegmentWhenItsSessionIsDeleted() throws Exception {
+  @DisplayName(
+      "Should discard the completed segment when its stream session's segments are deleted")
+  void shouldDiscardTheCompletedSegmentWhenItsSessionsSegmentsAreDeleted() throws Exception {
     var store = new MeshSegmentStore();
     var sessionId = UUID.randomUUID();
     store.storeSegment(reg(sessionId), "init.mp4", "init ".getBytes(StandardCharsets.UTF_8));

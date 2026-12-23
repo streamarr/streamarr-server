@@ -40,8 +40,8 @@ abstract class AbstractStoredSegmentIntegrationTest extends AbstractIntegrationT
 
   // Longer than the socket buffers, so one answer needs several transfers.
   static final int SEGMENT_LENGTH = 3 * 1024 * 1024;
-  static final SessionDeletingStore STORE =
-      new SessionDeletingStore(new LocalSegmentStore(segmentFolder()));
+  static final SegmentDeletingStore STORE =
+      new SegmentDeletingStore(new LocalSegmentStore(segmentFolder()));
   private static final FakeRuntimeStreamSessionRegistry REGISTRY =
       new FakeRuntimeStreamSessionRegistry();
   private static final FakeStreamingService STUB_SERVICE = new FakeStreamingService(REGISTRY);
@@ -98,13 +98,13 @@ abstract class AbstractStoredSegmentIntegrationTest extends AbstractIntegrationT
   }
 
   @AfterEach
-  void deleteStoredSession() {
+  void deleteStoredSegments() {
     STORE.deleteSegmentsOf(session.getRegistration());
     authTestSupport.deleteIdentity(identity);
   }
 
   @AfterAll
-  static void deleteStoredSessions() {
+  static void deleteAllStoredSegments() {
     STORE.shutdown();
   }
 
@@ -116,14 +116,14 @@ abstract class AbstractStoredSegmentIntegrationTest extends AbstractIntegrationT
             authTestSupport.playbackBearer(identity, session.getSessionId()));
   }
 
-  /** Stores segments as files and can delete a session right after one of its segments opens. */
-  static final class SessionDeletingStore implements SegmentStore {
+  /** Stores segments as files and can delete a start's segments right after one of them opens. */
+  static final class SegmentDeletingStore implements SegmentStore {
 
     private final LocalSegmentStore files;
     private final AtomicReference<StreamSessionRegistration> deletedAfterOpening =
         new AtomicReference<>();
 
-    private SessionDeletingStore(LocalSegmentStore files) {
+    private SegmentDeletingStore(LocalSegmentStore files) {
       this.files = files;
     }
 
