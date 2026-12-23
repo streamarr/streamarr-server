@@ -981,8 +981,10 @@ public class PlaybackSessionService implements AutoCloseable {
   }
 
   private void carryOut(
-      PlaybackSession playback, NextStep step, Consumer<Set<StreamSessionRegistration>> ends) {
-    switch (step) {
+      PlaybackSession playback,
+      NextStep nextStep,
+      Consumer<Set<StreamSessionRegistration>> endStreamSessions) {
+    switch (nextStep) {
       case NextStep.DoNothing() -> {
         // Nothing changed that a subscriber or a stream session must hear of.
       }
@@ -990,7 +992,7 @@ public class PlaybackSessionService implements AutoCloseable {
       case NextStep.LookUpCopiedAudioEnd(var request, var query) ->
           carryOut(playback, playback.request(request.with(query.askedOf(streamingService))));
       case NextStep.StartStreamSession(var registration) -> startBeside(playback, registration);
-      case NextStep.EndStreamSessions end -> end(playback, end, ends);
+      case NextStep.EndStreamSessions step -> end(playback, step, endStreamSessions);
     }
   }
 
@@ -999,18 +1001,18 @@ public class PlaybackSessionService implements AutoCloseable {
   private void end(
       PlaybackSession playback,
       NextStep.EndStreamSessions step,
-      Consumer<Set<StreamSessionRegistration>> ends) {
+      Consumer<Set<StreamSessionRegistration>> endStreamSessions) {
     Runnable retirement = () -> step.retirement().ifPresent(retiring -> retire(playback, retiring));
     switch (step.announcement()) {
-      case NONE -> ends.accept(step.registrations());
+      case NONE -> endStreamSessions.accept(step.registrations());
       case BEFORE_THE_END -> {
         changed(playback);
-        ends.accept(step.registrations());
+        endStreamSessions.accept(step.registrations());
         retirement.run();
       }
       case AFTER_THE_END ->
           runBoth(
-              () -> ends.accept(step.registrations()),
+              () -> endStreamSessions.accept(step.registrations()),
               () -> {
                 changed(playback);
                 retirement.run();
