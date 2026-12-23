@@ -9,11 +9,13 @@ import static com.streamarr.server.services.streaming.streamsession.AudioSession
 import static com.streamarr.server.services.streaming.streamsession.AudioSessionRig.english;
 import static com.streamarr.server.services.streaming.streamsession.AudioSessionRig.sessionWith;
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.awaitility.Awaitility.await;
 
 import com.streamarr.server.domain.streaming.StreamSession;
 import com.streamarr.server.domain.streaming.StreamingOptions;
 import com.streamarr.server.domain.streaming.VideoQuality;
+import com.streamarr.server.fakes.CapturingEventPublisher;
 import com.streamarr.server.services.mutation.Outcome;
 import com.streamarr.server.services.streaming.StreamingService;
 import com.streamarr.server.services.streaming.delivery.SegmentDelivery;
@@ -21,6 +23,7 @@ import com.streamarr.server.services.streaming.streamsession.AudioSessionRig;
 import com.streamarr.server.support.BoundedTask;
 import com.streamarr.server.support.HangingCleanup;
 import java.time.Duration;
+import java.time.Instant;
 import java.util.List;
 import java.util.Optional;
 import java.util.function.BiConsumer;
@@ -33,8 +36,8 @@ import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.EnumSource;
 
 @Tag("UnitTest")
-@DisplayName("Track Switch During A Hanging Cleanup Tests")
-class TrackSwitchDuringAHangingCleanupTest {
+@DisplayName("Cleanup During A Track Switch Tests")
+class CleanupDuringATrackSwitchTest {
 
   private static final Duration BOUND = Duration.ofSeconds(2);
   private static final String VARIANT = StreamSession.defaultVariant();
@@ -44,6 +47,7 @@ class TrackSwitchDuringAHangingCleanupTest {
 
   private final AudioSessionRig rig = new AudioSessionRig();
   private final StreamingService streams = rig.streamingService();
+  private final CapturingEventPublisher events = new CapturingEventPublisher();
   // Runs once the switch's stream session has started, before its playback session takes it.
   private WhileTheSwitchIsOpen whileTheSwitchIsOpen = _ -> {};
   private final PlaybackSessionService playback =
@@ -52,6 +56,7 @@ class TrackSwitchDuringAHangingCleanupTest {
             runWhileTheSwitchIsOpen(started);
             return true;
           })
+          .eventPublisher(events)
           .build();
   private StartPlaybackSessionCommand start;
   private StreamSession earlier;
@@ -143,14 +148,63 @@ class TrackSwitchDuringAHangingCleanupTest {
     }
   }
 
+  @ParameterizedTest(name = "{0}")
+  @EnumSource(End.class)
+  @DisplayName(
+      "Should end both stream sessions when playback ends during a track switch and a listener of"
+          + " the change ends in an Error")
+  void shouldEndBothStreamSessionsWhenPlaybackEndsDuringATrackSwitchAndAListenerEndsInAnError(
+      End end) {
+    var failure = new StackOverflowError("A listener of the change recurses");
+    whileTheSwitchIsOpen =
+        _ -> {
+          events.whilePublishing(_ -> {
+            throw failure;
+          });
+          assertThatThrownBy(() -> end.of(this)).isSameAs(failure);
+          events.whilePublishing(_ -> {});
+
+          assertThat(rig.transcodeExecutor().getRunningCount()).isZero();
+          assertThat(streams.getAllSessions()).isEmpty();
+        };
+
+    assertThat(switchToTheLateTrack())
+        .isEqualTo(Outcome.rejected(new AudioTrackSwitchRejection.PlaybackSessionClosed()));
+  }
+
+  @Test
+  @DisplayName(
+      "Should count the unserved segments of both stream sessions as removed for the disk when a"
+          + " short disk ends playback during a track switch")
+  void shouldCountBothStreamSessionsForTheDiskWhenAShortDiskEndsPlaybackDuringATrackSwitch() {
+    whileTheSwitchIsOpen =
+        started -> {
+          rig.storeUnservedSegment(earlier);
+          rig.storeUnservedSegment(started);
+          endForAShortDisk(earlier);
+        };
+
+    assertThat(switchToTheLateTrack())
+        .isEqualTo(Outcome.rejected(new AudioTrackSwitchRejection.PlaybackSessionClosed()));
+
+    assertThat(rig.unservedSegmentsCountedAs("disk_pressure_eviction")).isEqualTo(2);
+    assertThat(rig.unservedSegmentsCountedAs("session_ended")).isZero();
+  }
+
+  private void endForAShortDisk(StreamSession session) {
+    var registration = session.getRegistration();
+    streams.evictSessionIfLastAccessedBefore(
+        registration, Instant.MAX, playback.closeOf(registration));
+  }
+
   @RequiredArgsConstructor
   private enum End {
     CLIENT_STOP((test, _) -> test.playback.close(test.request())),
     SWEEP((test, earlier) -> endBySweep(test.streams, test.playback, earlier));
 
-    private final BiConsumer<TrackSwitchDuringAHangingCleanupTest, StreamSession> end;
+    private final BiConsumer<CleanupDuringATrackSwitchTest, StreamSession> end;
 
-    private void of(TrackSwitchDuringAHangingCleanupTest test) {
+    private void of(CleanupDuringATrackSwitchTest test) {
       end.accept(test, test.earlier);
     }
   }

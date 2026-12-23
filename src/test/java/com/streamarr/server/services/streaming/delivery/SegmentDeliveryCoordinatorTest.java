@@ -575,14 +575,14 @@ class SegmentDeliveryCoordinatorTest {
   }
 
   private enum HangingStep {
-    END_OF_THE_OTHER_STREAM_SESSIONS,
+    END_OF_THE_PLAYBACK_SESSION,
     STOP_OF_THE_JOB_ATTEMPTS,
     DELETION_OF_THE_SEGMENTS
   }
 
   private void endWhile(StreamSession session, HangingStep step, Runnable hang) {
     switch (step) {
-      case END_OF_THE_OTHER_STREAM_SESSIONS ->
+      case END_OF_THE_PLAYBACK_SESSION ->
           streamingService()
               .endSessionIfLastAccessedBefore(
                   session.getRegistration(), Instant.MAX, _ -> hang.run());
