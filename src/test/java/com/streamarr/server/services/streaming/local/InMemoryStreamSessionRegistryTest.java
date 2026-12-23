@@ -104,10 +104,10 @@ class InMemoryStreamSessionRegistryTest {
   }
 
   @Test
-  @DisplayName("Should answer that the stream session ended when an access finds none")
-  void shouldAnswerThatTheStreamSessionEndedWhenAnAccessFindsNone() {
+  @DisplayName("Should answer that the stream session is missing when an access finds none")
+  void shouldAnswerThatTheStreamSessionIsMissingWhenAnAccessFindsNone() {
     assertThat(registry.access(UUID.randomUUID(), _ -> true, CUTOFF))
-        .isEqualTo(new StreamSessionAccess.Ended());
+        .isEqualTo(new StreamSessionAccess.Missing());
   }
 
   @Test

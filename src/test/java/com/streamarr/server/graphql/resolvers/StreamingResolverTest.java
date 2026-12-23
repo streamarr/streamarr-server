@@ -6037,7 +6037,7 @@ class StreamingResolverTest {
     public StreamSessionAccess accessSession(PlaybackRequest request) {
       var session = sessions.get(request.streamSessionId());
       return session == null
-          ? new StreamSessionAccess.Ended()
+          ? new StreamSessionAccess.Missing()
           : new StreamSessionAccess.Granted(session);
     }
 

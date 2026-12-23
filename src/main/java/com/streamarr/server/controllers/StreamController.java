@@ -745,7 +745,7 @@ public class StreamController {
     }
 
     var access = streamingService.accessSession(request);
-    if (access instanceof StreamSessionAccess.Ended && startIfMissing(request)) {
+    if (access instanceof StreamSessionAccess.Missing && startIfMissing(request)) {
       access = streamingService.accessSession(request);
     }
 

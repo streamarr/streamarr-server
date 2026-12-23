@@ -14,7 +14,7 @@ public sealed interface StreamSessionAccess {
   record Refused() implements StreamSessionAccess {}
 
   /** No stream session with the requested identifier is registered. */
-  record Ended() implements StreamSessionAccess {}
+  record Missing() implements StreamSessionAccess {}
 
   default Optional<StreamSession> granted() {
     return this instanceof Granted(var session) ? Optional.of(session) : Optional.empty();

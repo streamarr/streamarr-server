@@ -6575,13 +6575,13 @@ class HlsStreamingServiceTest {
   }
 
   @Test
-  @DisplayName("Should answer that the stream session ended when none has the identifier")
-  void shouldAnswerThatTheStreamSessionEndedWhenNoneHasTheIdentifier() {
+  @DisplayName("Should answer that the stream session is missing when none has the identifier")
+  void shouldAnswerThatTheStreamSessionIsMissingWhenNoneHasTheIdentifier() {
     authorityGate.failWith(new IllegalStateException("Authority must not be checked"));
 
     var access = service.accessSession(playbackRequest(defaultSessionBuilder().build()));
 
-    assertThat(access).isEqualTo(new StreamSessionAccess.Ended());
+    assertThat(access).isEqualTo(new StreamSessionAccess.Missing());
   }
 
   @ParameterizedTest(name = "{0}")
