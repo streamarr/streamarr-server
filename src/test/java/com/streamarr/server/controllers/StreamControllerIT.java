@@ -9,12 +9,14 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
 import com.streamarr.server.AbstractIntegrationTest;
+import com.streamarr.server.fakes.FakeRuntimeStreamSessionRegistry;
 import com.streamarr.server.fakes.FakeSegmentStore;
 import com.streamarr.server.fakes.FakeStreamingService;
 import com.streamarr.server.fakes.FakeTranscodeExecutor;
 import com.streamarr.server.fixtures.StreamSessionFixture;
 import com.streamarr.server.services.events.library.LibraryRemovedEvent;
 import com.streamarr.server.services.library.StreamingSessionCleanupListener;
+import com.streamarr.server.services.streaming.RuntimeStreamSessionRegistry;
 import com.streamarr.server.services.streaming.SegmentStore;
 import com.streamarr.server.services.streaming.StreamingService;
 import com.streamarr.server.services.streaming.TranscodeExecutor;
@@ -38,7 +40,9 @@ import org.springframework.test.web.servlet.MockMvc;
 @DisplayName("Stream Controller Integration Tests")
 class StreamControllerIT extends AbstractIntegrationTest {
 
-  private static final FakeStreamingService STUB_SERVICE = new FakeStreamingService();
+  private static final FakeRuntimeStreamSessionRegistry REGISTRY =
+      new FakeRuntimeStreamSessionRegistry();
+  private static final FakeStreamingService STUB_SERVICE = new FakeStreamingService(REGISTRY);
   private static final FakeSegmentStore FAKE_SEGMENT_STORE = new FakeSegmentStore();
   private static final FakeTranscodeExecutor FAKE_EXECUTOR = new FakeTranscodeExecutor();
 
@@ -64,11 +68,16 @@ class StreamControllerIT extends AbstractIntegrationTest {
   }
 
   @TestBean StreamingService streamingService;
+  @TestBean RuntimeStreamSessionRegistry streamSessionRegistry;
   @TestBean SegmentStore segmentStore;
   @TestBean TranscodeExecutor transcodeExecutor;
 
   static StreamingService streamingService() {
     return STUB_SERVICE;
+  }
+
+  static RuntimeStreamSessionRegistry streamSessionRegistry() {
+    return REGISTRY;
   }
 
   static SegmentStore segmentStore() {
@@ -173,15 +182,20 @@ class StreamControllerIT extends AbstractIntegrationTest {
   }
 
   @Test
-  @DisplayName("Should return 404 when segment unavailable")
-  void shouldReturn404WhenSegmentUnavailable() throws Exception {
+  @DisplayName(
+      "Should return 404 for a missing segment when the stream session ends after it granted the"
+          + " request")
+  void shouldReturn404ForAMissingSegmentWhenTheStreamSessionEndsAfterItGrantedTheRequest()
+      throws Exception {
     var session = StreamSessionFixture.buildActiveSession();
+    var sessionId = session.getSessionId();
     STUB_SERVICE.addSession(session);
+    STUB_SERVICE.beforeNextAccess(
+        () -> REGISTRY.afterNextLookUp(() -> REGISTRY.removeById(sessionId)));
 
     mockMvc
         .perform(
-            get(STREAM_SESSION + "/segment99.m4s", session.getSessionId())
-                .param("t", playbackToken(session.getSessionId())))
+            get(STREAM_SESSION + "/segment99.m4s", sessionId).param("t", playbackToken(sessionId)))
         .andExpect(status().isNotFound())
         .andExpect(handler().handlerType(StreamController.class));
   }

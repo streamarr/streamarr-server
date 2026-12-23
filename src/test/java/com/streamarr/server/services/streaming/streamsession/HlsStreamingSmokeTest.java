@@ -629,7 +629,7 @@ class HlsStreamingSmokeTest {
 
     streamingService.destroySession(sessionId);
 
-    assertThat(streamingService.accessSession(playbackRequest(session))).isEmpty();
+    assertThat(streamingService.accessSession(playbackRequest(session)).granted()).isEmpty();
   }
 
   @Test
@@ -710,7 +710,6 @@ class HlsStreamingSmokeTest {
     assertThat(audio.defaultTrackStreamIndex()).isEqualTo(1);
     assertThat(audio.renditions()).hasSize(2);
     var second = audio.renditions().getLast().streamIndex();
-    var sessionId = session.getSessionId();
     var initialization = requestAudio(session, second, "init.mp4");
     assertThat(requestAudio(session, second, "segment0.m4s")).isNotEmpty();
     Files.delete(limit);
@@ -727,7 +726,8 @@ class HlsStreamingSmokeTest {
     assertThat(storedAtEight.jobAttemptId()).isEqualTo(relocated.attemptId());
     assertThat(audioUpload(second, "segment9.m4s").get(30, TimeUnit.SECONDS).jobAttemptId())
         .isEqualTo(relocated.attemptId());
-    assertThat(rig.passedOverAudioSegments().passedOver(sessionId, second, 8)).isTrue();
+    assertThat(rig.passedOverAudioSegments().passedOver(session.getRegistration(), second, 8))
+        .isTrue();
     assertThat(workerFixture.worker().processRunning(relocated.attemptId())).isTrue();
 
     var preceding = requestAudio(session, second, "segment7.m4s");

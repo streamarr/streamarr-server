@@ -6,6 +6,7 @@ import com.streamarr.server.services.mutation.Outcome;
 import com.streamarr.server.services.streaming.CreateStreamSessionCommand;
 import com.streamarr.server.services.streaming.CreateStreamSessionRejection;
 import com.streamarr.server.services.streaming.PlaybackRequest;
+import com.streamarr.server.services.streaming.StreamSessionAccess;
 import com.streamarr.server.services.streaming.StreamingService;
 import java.time.Instant;
 import java.util.Collection;
@@ -29,6 +30,7 @@ public final class FakeStreamingService implements StreamingService {
   private final Map<UUID, RuntimeException> accessFailures = new ConcurrentHashMap<>();
   private RuntimeException startAgainFailure;
   private Runnable whileStartingAgain = () -> {};
+  private Runnable beforeNextAccess = () -> {};
 
   public FakeStreamingService() {
     this(new FakeRuntimeStreamSessionRegistry());
@@ -66,6 +68,11 @@ public final class FakeStreamingService implements StreamingService {
     whileStartingAgain = action;
   }
 
+  /** Runs once just before the next access looks up its stream session. */
+  public void beforeNextAccess(Runnable callback) {
+    beforeNextAccess = callback;
+  }
+
   public List<UUID> getDestroyedIds() {
     return List.copyOf(destroyedIds);
   }
@@ -77,15 +84,19 @@ public final class FakeStreamingService implements StreamingService {
   }
 
   @Override
-  public Optional<StreamSession> accessSession(PlaybackRequest request) {
+  public StreamSessionAccess accessSession(PlaybackRequest request) {
+    var callback = beforeNextAccess;
+    beforeNextAccess = () -> {};
+    callback.run();
     var failure = accessFailures.get(request.streamSessionId());
     if (failure != null) {
       throw failure;
     }
 
-    return registry
-        .findById(request.streamSessionId())
-        .filter(session -> session.getDelivery() == request.delivery());
+    return registry.access(
+        request.streamSessionId(),
+        session -> request.deliveries().contains(session.getDelivery()),
+        Instant.now());
   }
 
   @Override

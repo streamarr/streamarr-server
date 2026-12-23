@@ -12,6 +12,7 @@ import com.streamarr.server.repositories.auth.AuthSessionRepository;
 import com.streamarr.server.services.auth.AuthenticatedIdentity;
 import com.streamarr.server.services.auth.StreamarrAuthenticationToken;
 import com.streamarr.server.services.streaming.RuntimeStreamSessionRegistry;
+import com.streamarr.server.services.streaming.StreamSessionAccess;
 import com.streamarr.server.services.streaming.StreamingService;
 import com.streamarr.server.support.AuthTestSupport;
 import java.time.Instant;
@@ -69,12 +70,14 @@ class LivePlaybackAccessIT extends AbstractIntegrationTest {
   @Test
   @DisplayName("Should deny an existing runtime session when logout commits")
   void shouldDenyExistingRuntimeSessionWhenLogoutCommits() {
-    assertThat(streamingService.accessSession(playbackRequest(streamSession))).isPresent();
+    assertThat(streamingService.accessSession(playbackRequest(streamSession)).granted())
+        .isPresent();
 
     authSessionRepository.revoke(
         identity.session().getId(), SessionRevocationReason.LOGOUT, Instant.now());
 
-    assertThat(streamingService.accessSession(playbackRequest(streamSession))).isEmpty();
+    assertThat(streamingService.accessSession(playbackRequest(streamSession)))
+        .isInstanceOf(StreamSessionAccess.Refused.class);
   }
 
   private PlaybackAuthority authority() {

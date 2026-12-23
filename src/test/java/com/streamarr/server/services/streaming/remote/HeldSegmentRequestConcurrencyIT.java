@@ -1,5 +1,6 @@
 package com.streamarr.server.services.streaming.remote;
 
+import static com.streamarr.server.fixtures.Registrations.reg;
 import static com.streamarr.server.fixtures.RemoteWorkerFixtures.SOURCE_NAMESPACE_ID;
 import static com.streamarr.server.fixtures.RemoteWorkerFixtures.WORKER_ID;
 import static com.streamarr.server.fixtures.RemoteWorkerFixtures.awaitExposedWorker;
@@ -34,6 +35,7 @@ import com.streamarr.server.fixtures.StoredSegments;
 import com.streamarr.server.fixtures.StreamingRigFixture;
 import com.streamarr.server.fixtures.StreamingRigFixture.StreamingRig;
 import com.streamarr.server.properties.StreamingProperties;
+import com.streamarr.server.services.streaming.LeftVariantStop;
 import com.streamarr.server.services.streaming.TargetedStart;
 import com.streamarr.server.services.streaming.TranscodeExecutor;
 import com.streamarr.server.services.streaming.VariantRequirements;
@@ -507,7 +509,7 @@ class HeldSegmentRequestConcurrencyIT {
   // Removes the session and forgets it, as destroying the session does.
   private void destroy(UUID sessionId) {
     registry.removeById(sessionId);
-    rig.coordinator().forgetSession(sessionId);
+    rig.coordinator().forgetSession(reg(sessionId));
   }
 
   // Reports the job attempt failed, then waits until the server has released it: the release
@@ -617,6 +619,11 @@ class HeldSegmentRequestConcurrencyIT {
     public void stopVariant(
         StreamSessionRegistration registration, String variantLabel, UUID attemptId) {
       delegate.stopVariant(registration, variantLabel, attemptId);
+    }
+
+    @Override
+    public boolean stopLeftVariant(LeftVariantStop stop) {
+      return delegate.stopLeftVariant(stop);
     }
 
     @Override

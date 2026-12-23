@@ -70,19 +70,25 @@ public class StreamSessionRestarts implements MissingStreamSessions {
    * StreamSessionStartsLaterException} before a worker session opens or if it waits at shutdown.
    */
   @Override
-  public void startIfMissing(
+  public boolean startIfMissing(
       @NonNull UUID streamSessionId,
       @NonNull Supplier<StreamRequestUrl> url,
       @NonNull AuthenticatedIdentity identity) {
-    while (streamingService.findSession(streamSessionId).isEmpty()) {
+    while (!holds(streamSessionId)) {
       var start = new Object();
       if (starting.putIfAbsent(streamSessionId, start) == null) {
         startAsTheOnlyRequest(streamSessionId, url.get(), identity, start);
-        return;
+        return holds(streamSessionId);
       }
 
       awaitTheStart(streamSessionId);
     }
+
+    return true;
+  }
+
+  private boolean holds(UUID streamSessionId) {
+    return streamingService.findSession(streamSessionId).isPresent();
   }
 
   private void startAsTheOnlyRequest(

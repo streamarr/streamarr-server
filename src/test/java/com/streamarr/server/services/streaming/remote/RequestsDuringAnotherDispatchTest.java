@@ -12,10 +12,12 @@ import static com.streamarr.transcode.v1.JobAttemptFailure.JOB_ATTEMPT_FAILURE_O
 import static com.streamarr.transcode.v1.JobAttemptFailure.JOB_ATTEMPT_FAILURE_STARTUP_FAILED;
 import static com.streamarr.transcode.v1.VideoCodecFamily.VIDEO_CODEC_FAMILY_H264;
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.awaitility.Awaitility.await;
 
 import com.streamarr.server.domain.streaming.ExecutionTargetId;
 import com.streamarr.server.domain.streaming.StreamSession;
+import com.streamarr.server.exceptions.SessionNotFoundException;
 import com.streamarr.server.fakes.CapturingEventPublisher;
 import com.streamarr.server.fakes.FakeRuntimeStreamSessionRegistry;
 import com.streamarr.server.fakes.FakeSegmentStore;
@@ -207,6 +209,31 @@ class RequestsDuringAnotherDispatchTest {
     assertThat(worker.commands()).noneMatch(EstablishWorkerSessionResponse::hasStopVariant);
     assertThat(isRunning(switching, "480p")).isTrue();
     assertThat(isRunning(newcomer, "480p")).isTrue();
+  }
+
+  @Test
+  @DisplayName(
+      "Should keep another stream session's left variant when the starting stream session ends while"
+          + " it waits for a dispatch")
+  void shouldKeepTheLeftVariantWhenTheStartingStreamSessionEndsWhileItWaitsForADispatch()
+      throws Exception {
+    var worker = ReportingWorker.connect(listener, softwareWorker(2));
+    var switching = switchingFrom480pTo1080p();
+    var newcomer = registeredLadderSession();
+    var otherDispatch = new AtomicReference<GatedDispatch>();
+    streamSessions.beforeNextLookupOf(
+        switching.getSessionId(), () -> otherDispatch.set(GatedDispatch.sending(listener)));
+
+    try (var start = BoundedTask.start(() -> lifecycle.startFirstListedVariant(newcomer))) {
+      await().atMost(BOUND).until(start::isBlockedOnAMonitor);
+      streamSessions.removeById(newcomer.getSessionId());
+      otherDispatch.get().release();
+
+      assertThatThrownBy(() -> start.await(BOUND)).isInstanceOf(SessionNotFoundException.class);
+    }
+
+    assertThat(worker.commands()).noneMatch(EstablishWorkerSessionResponse::hasStopVariant);
+    assertThat(isRunning(switching, "480p")).isTrue();
   }
 
   // Each stream session runs its left variant on one worker and its requested one on another.

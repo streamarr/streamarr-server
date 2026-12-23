@@ -536,7 +536,7 @@ class ProducerLifecycleServiceTest {
   private static CompletedJobAttempt completionEndingEarly(
       StreamSession session, String variantLabel, int lastSegmentWithSourceMedia) {
     return CompletedJobAttempt.builder()
-        .streamSessionId(session.getSessionId())
+        .registration(session.getRegistration())
         .jobAttemptId(session.getVariantHandle(variantLabel).orElseThrow().attemptId())
         .variantLabel(variantLabel)
         .sourceEndedEarly(Optional.of(new SourceEndedEarly(lastSegmentWithSourceMedia, List.of())))
@@ -1001,16 +1001,16 @@ class ProducerLifecycleServiceTest {
     lifecycle = lifecycleWith(mutexes);
     var session = startedLadderSession();
     var registration = session.getRegistration();
-    var otherId = startedLadderSession().getSessionId();
-    events.whilePublishing(_ -> lifecycle.timeUntilStall(otherId, "480p"));
+    var other = startedLadderSession().getRegistration();
+    events.whilePublishing(_ -> lifecycle.timeUntilStall(other, "480p"));
 
     assertThatThrownBy(
             () -> lifecycle.prepareRequestedVariant(registration, "1080p", "1080p/segment1.m4s"))
         .isInstanceOf(IllegalStateException.class)
-        .hasMessageContaining(otherId.toString());
+        .hasMessageContaining(other.streamSessionId().toString());
 
     assertThat(mutexes.isAnyMutexHeldByCurrentThread()).isFalse();
-    assertThat(lifecycle.isRequestedVariant(session.getSessionId(), "1080p")).isTrue();
+    assertThat(lifecycle.isRequestedVariant(registration, "1080p")).isTrue();
     assertThat(session.getVariantHandles()).containsOnlyKeys("480p");
     assertThat(transcodeExecutor.isRunning(registration, "480p")).isTrue();
     assertThat(transcodeExecutor.isRunning(registration, "1080p")).isFalse();
@@ -1020,14 +1020,14 @@ class ProducerLifecycleServiceTest {
   @DisplayName(
       "Should take a stream session's mutex again when an event listener asks for it under the same mutex")
   void shouldTakeAStreamSessionsMutexAgainWhenAnEventListenerAsksForItUnderTheSameMutex() {
-    var session = startedLadderSession();
-    var sessionId = session.getSessionId();
+    var registration = startedLadderSession().getRegistration();
     var answers = new ArrayDeque<Duration>();
-    events.whilePublishing(_ -> answers.add(lifecycle.timeUntilStall(sessionId, "480p")));
+    events.whilePublishing(_ -> answers.add(lifecycle.timeUntilStall(registration, "480p")));
 
-    lifecycle.prepareRequestedVariant(session.getRegistration(), "1080p", "1080p/segment1.m4s");
+    lifecycle.prepareRequestedVariant(registration, "1080p", "1080p/segment1.m4s");
 
-    assertThat(answers).isNotEmpty();
+    assertThat(answers).isNotEmpty().containsOnly(Duration.ofSeconds(16));
+    assertThat(transcodeExecutor.isRunning(registration, "1080p")).isTrue();
   }
 
   /**
@@ -1302,7 +1302,7 @@ class ProducerLifecycleServiceTest {
   private void end(StreamSession session) {
     lifecycle.removeSession(session.getSessionId());
     lifecycle.stopForDestroy(session.getRegistration());
-    lifecycle.forgetRecovery(session.getSessionId());
+    lifecycle.forgetRecovery(session.getRegistration());
   }
 
   @Test
@@ -1480,7 +1480,7 @@ class ProducerLifecycleServiceTest {
           .map(StreamSession::getRegistration)
           .contains(session.getRegistration());
       lifecycle.stopForDestroy(session.getRegistration());
-      lifecycle.forgetRecovery(id);
+      lifecycle.forgetRecovery(session.getRegistration());
     });
 
     assertThat(recover(session)).isEqualTo(RecoveryResult.SESSION_GONE);
@@ -1570,7 +1570,7 @@ class ProducerLifecycleServiceTest {
   }
 
   private Duration timeUntilStall(StreamSession session) {
-    return lifecycle.timeUntilStall(session.getSessionId(), StreamSession.defaultVariant());
+    return lifecycle.timeUntilStall(session.getRegistration(), StreamSession.defaultVariant());
   }
 
   @Test
@@ -1659,12 +1659,13 @@ class ProducerLifecycleServiceTest {
       "Should discard the earlier registration's switch and progress when a cleaned-up stream ID is reused")
   void shouldDiscardTheEarlierRegistrationsSwitchAndProgressWhenACleanedUpStreamIdIsReused() {
     var reuse = reuseAfterCleanup();
-    var id = reuse.next().getSessionId();
 
-    lifecycle.restartStallClock(id, "480p", reuse.earlierAttempt());
+    lifecycle.restartStallClock(
+        reuse.earlierRequest().registration(), "480p", reuse.earlierAttempt());
 
-    assertThat(lifecycle.timeUntilStall(id, "480p")).isEqualTo(Duration.ofSeconds(16));
-    assertThat(lifecycle.isRequestedVariant(id, "1080p")).isTrue();
+    assertThat(lifecycle.timeUntilStall(reuse.next().getRegistration(), "480p"))
+        .isEqualTo(Duration.ofSeconds(16));
+    assertThat(lifecycle.isRequestedVariant(reuse.next().getRegistration(), "1080p")).isTrue();
   }
 
   @Test
@@ -1711,7 +1712,7 @@ class ProducerLifecycleServiceTest {
         .map(StreamSession::getRegistration)
         .contains(first.getRegistration());
     lifecycle.stopForDestroy(first.getRegistration());
-    lifecycle.forgetRecovery(id);
+    lifecycle.forgetRecovery(first.getRegistration());
     clock.advance(Duration.ofMinutes(1));
     var next = defaultLadderSessionBuilder().sessionId(id).build();
     lifecycle.registerHls(next);
@@ -1751,7 +1752,7 @@ class ProducerLifecycleServiceTest {
 
     // The default 10 s stall threshold, plus 6 s for the first segment, plus 6 s for the preroll
     // segment that an encoded job attempt starting after segment 0 encodes before it.
-    assertThat(lifecycle.timeUntilStall(session.getSessionId(), variantLabel))
+    assertThat(lifecycle.timeUntilStall(session.getRegistration(), variantLabel))
         .isEqualTo(Duration.ofSeconds(expectedSeconds));
   }
 
@@ -2131,11 +2132,11 @@ class ProducerLifecycleServiceTest {
     recover(request);
     var cutoff = session.getLastAccessedAt().plusSeconds(1);
     clock.advance(Duration.ofSeconds(3));
-    runtimeRegistry.beforeNextRemoval(() -> runtimeRegistry.touch(id, clock.instant()));
+    runtimeRegistry.beforeNextRemoval(() -> runtimeRegistry.touch(reg(id), clock.instant()));
 
     assertThat(lifecycle.removeSessionIfLastAccessedBefore(id, cutoff)).isEmpty();
-    assertThat(lifecycle.isRequestedVariant(id, "480p")).isFalse();
-    assertThat(lifecycle.timeUntilStall(id, "1080p")).isEqualTo(Duration.ofSeconds(19));
+    assertThat(lifecycle.isRequestedVariant(reg(id), "480p")).isFalse();
+    assertThat(lifecycle.timeUntilStall(reg(id), "1080p")).isEqualTo(Duration.ofSeconds(19));
   }
 
   private UUID takeOverOnStop() {

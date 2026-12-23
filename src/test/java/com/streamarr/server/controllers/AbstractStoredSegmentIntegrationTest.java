@@ -5,9 +5,11 @@ import static com.streamarr.server.support.StreamPaths.resourceOf;
 import com.streamarr.server.AbstractIntegrationTest;
 import com.streamarr.server.domain.streaming.StreamSession;
 import com.streamarr.server.domain.streaming.TranscodeStatus;
+import com.streamarr.server.fakes.FakeRuntimeStreamSessionRegistry;
 import com.streamarr.server.fakes.FakeStreamingService;
 import com.streamarr.server.fakes.FakeTranscodeExecutor;
 import com.streamarr.server.fixtures.StreamSessionFixture;
+import com.streamarr.server.services.streaming.RuntimeStreamSessionRegistry;
 import com.streamarr.server.services.streaming.SegmentStore;
 import com.streamarr.server.services.streaming.StoredSegment;
 import com.streamarr.server.services.streaming.StreamingService;
@@ -40,12 +42,15 @@ abstract class AbstractStoredSegmentIntegrationTest extends AbstractIntegrationT
   static final int SEGMENT_LENGTH = 3 * 1024 * 1024;
   static final SessionDeletingStore STORE =
       new SessionDeletingStore(new LocalSegmentStore(segmentFolder()));
-  private static final FakeStreamingService STUB_SERVICE = new FakeStreamingService();
+  private static final FakeRuntimeStreamSessionRegistry REGISTRY =
+      new FakeRuntimeStreamSessionRegistry();
+  private static final FakeStreamingService STUB_SERVICE = new FakeStreamingService(REGISTRY);
 
   @LocalServerPort int port;
   @Autowired AuthTestSupport authTestSupport;
 
   @TestBean StreamingService streamingService;
+  @TestBean RuntimeStreamSessionRegistry streamSessionRegistry;
   @TestBean SegmentStore segmentStore;
   @TestBean TranscodeExecutor transcodeExecutor;
 
@@ -55,6 +60,10 @@ abstract class AbstractStoredSegmentIntegrationTest extends AbstractIntegrationT
 
   static StreamingService streamingService() {
     return STUB_SERVICE;
+  }
+
+  static RuntimeStreamSessionRegistry streamSessionRegistry() {
+    return REGISTRY;
   }
 
   static SegmentStore segmentStore() {

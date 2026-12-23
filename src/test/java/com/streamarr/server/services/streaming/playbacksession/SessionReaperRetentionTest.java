@@ -90,9 +90,9 @@ class SessionReaperRetentionTest {
             .authorityGate(new FakePlaybackAuthorityGate())
             .runtimeRegistry(registry)
             .producerLifecycle(rig.lifecycle())
-            .deliveryCoordinator(sessionId -> {
+            .deliveryCoordinator(registration -> {
               runBeforeTheStreamIdIsFree();
-              rig.coordinator().forgetSession(sessionId);
+              rig.coordinator().forgetSession(registration);
               runAfterCleanup();
             })
             .unservedSegments(rig.unservedSegments())
@@ -123,7 +123,7 @@ class SessionReaperRetentionTest {
     var playing = ownedSession(session);
     play(playing);
     clock.advance(idleFor);
-    registry.beforeNextRemoval(() -> registry.touch(playing.getSessionId(), clock.instant()));
+    registry.beforeNextRemoval(() -> registry.touch(playing.getRegistration(), clock.instant()));
 
     reaper.reapSessions();
 
@@ -141,7 +141,7 @@ class SessionReaperRetentionTest {
     play(playing);
     clock.advance(idleFor);
     readThePlaybackSession();
-    registry.beforeNextRemoval(() -> registry.touch(playing.getSessionId(), clock.instant()));
+    registry.beforeNextRemoval(() -> registry.touch(playing.getRegistration(), clock.instant()));
 
     reaper.reapSessions();
 

@@ -17,6 +17,7 @@ import com.streamarr.server.domain.streaming.SessionAudioDelivery;
 import com.streamarr.server.domain.streaming.ShortCopy;
 import com.streamarr.server.domain.streaming.SourceEndedEarly;
 import com.streamarr.server.domain.streaming.StreamSession;
+import com.streamarr.server.domain.streaming.StreamSessionRegistration;
 import com.streamarr.server.domain.streaming.TranscodeFailure;
 import com.streamarr.server.domain.streaming.TranscodeHandle;
 import com.streamarr.server.domain.streaming.TranscodeRequest;
@@ -567,6 +568,43 @@ class PassedOverAudioSegmentTest {
 
   @Test
   @DisplayName(
+      "Should hold and then serve the restarted stream session's audio segment when a job attempt"
+          + " from before the restart announces a later segment and its completion")
+  void shouldHoldAndServeTheRestartsAudioSegmentWhenAnEarlierStartsAttemptAnnouncesItsEvidence()
+      throws Exception {
+    var ended = startedRenditionsSession();
+    var sessionId = ended.getSessionId();
+    var attempt = runningAttempt(sessionId);
+    destroy(sessionId);
+    var restarted =
+        started(
+            defaultLadderSessionBuilder()
+                .registration(StreamSessionRegistration.forStartOf(sessionId))
+                .transcodeDecision(ended.getTranscodeDecision())
+                .build());
+
+    passedOverAudioSegments.onAudioRenditionSegmentStored(
+        storedBy(attempt, sessionId, SegmentNames.mediaSegmentName(5)));
+    passedOverAudioSegments.onJobAttemptCompleted(completionOf(attempt, sessionId));
+
+    var looks = transcodeExecutor.livenessChecks();
+    try (var delivery =
+        BoundedTask.start(() ->
+            coordinator.deliverAudioRendition(
+                restarted.getRegistration(), OTHER_TRACK, SegmentNames.mediaSegmentName(3)))) {
+      transcodeExecutor.awaitLivenessCheckCount(looks + 1);
+      storeRendition(restarted.getRegistration(), OTHER_TRACK, 3);
+      transcodeExecutor.heldSegmentRequests().wakeAudioRendition(sessionId, OTHER_TRACK);
+
+      assertThat(StoredSegments.bytes(delivery.await(Duration.ofSeconds(5))))
+          .isEqualTo("track 2 segment3.m4s".getBytes());
+    }
+
+    assertThat(passedOverAnswers()).isZero();
+  }
+
+  @Test
+  @DisplayName(
       "Should replace the job attempt at a missing video segment, and count nothing, when the job"
           + " attempt that ran from before it completed")
   void shouldReplaceTheAttemptAtAMissingVideoSegmentWhenTheAttemptThatRanFromBeforeItCompleted()
@@ -665,8 +703,10 @@ class PassedOverAudioSegmentTest {
 
   // Destroyed as the streaming service destroys a session: the registry forgets it first.
   private void destroy(UUID sessionId) {
-    runtimeRegistry.removeById(sessionId);
-    coordinator.forgetSession(sessionId);
+    runtimeRegistry
+        .removeById(sessionId)
+        .map(StreamSession::getRegistration)
+        .ifPresent(coordinator::forgetSession);
   }
 
   private void seekTo(UUID sessionId, int segmentIndex) throws Exception {
@@ -761,9 +801,14 @@ class PassedOverAudioSegmentTest {
   }
 
   private void storeRendition(UUID sessionId, int streamIndex, int segmentIndex) {
+    storeRendition(reg(sessionId), streamIndex, segmentIndex);
+  }
+
+  private void storeRendition(
+      StreamSessionRegistration registration, int streamIndex, int segmentIndex) {
     var segmentName = SegmentNames.mediaSegmentName(segmentIndex);
     segmentStore.addSegment(
-        reg(sessionId),
+        registration,
         SegmentNames.storedAudioRenditionSegmentName(streamIndex, segmentName),
         "track %d %s".formatted(streamIndex, segmentName).getBytes());
   }

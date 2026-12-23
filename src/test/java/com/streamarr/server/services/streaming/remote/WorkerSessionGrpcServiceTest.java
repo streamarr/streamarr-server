@@ -23,6 +23,7 @@ import com.google.protobuf.UnknownFieldSet;
 import com.streamarr.server.domain.streaming.ExecutionTargetId;
 import com.streamarr.server.domain.streaming.SourceEndedEarly;
 import com.streamarr.server.domain.streaming.SourceStreamEnd;
+import com.streamarr.server.domain.streaming.StreamSessionRegistration;
 import com.streamarr.server.exceptions.ProbeExecutionException;
 import com.streamarr.server.fakes.BlockingSegmentStore;
 import com.streamarr.server.fakes.CapturingEventPublisher;
@@ -30,6 +31,7 @@ import com.streamarr.server.fakes.FakeSegmentStore;
 import com.streamarr.server.fakes.ForwardingPreparedSegment;
 import com.streamarr.server.fixtures.StoredSegments;
 import com.streamarr.server.services.streaming.SegmentStore;
+import com.streamarr.server.services.streaming.StoredSegment;
 import com.streamarr.server.services.streaming.WorkerVerifiedCodecFamilies;
 import com.streamarr.server.services.streaming.delivery.HeldSegmentRequests;
 import com.streamarr.server.services.streaming.events.JobAttemptCompletedEvent;
@@ -87,6 +89,7 @@ import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
 import java.util.UUID;
+import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.ExecutionException;
@@ -2075,6 +2078,58 @@ class WorkerSessionGrpcServiceTest {
 
   @Test
   @DisplayName(
+      "Should store each upload for the start of the stream session that its job attempt belongs to"
+          + " when job attempts of two starts upload")
+  void shouldStoreEachUploadForTheStartOfItsJobAttemptWhenJobAttemptsOfTwoStartsUpload()
+      throws Exception {
+    var segmentStore = new SegmentStoreByRegistration();
+    var listener =
+        InProcessListener.serving(InProcessListener.defaultSessions().segmentStore(segmentStore));
+    var workerId = UUID.randomUUID();
+    var sourceNamespaceId = UUID.randomUUID();
+    var worker = worker(workerId);
+    var registration =
+        registration(worker, sourceNamespaceId).toBuilder().setAvailableSlots(2).build();
+    var workerSessionId =
+        ReportingWorker.connect(listener, registration, new IgnoringResponseObserver())
+            .workerSessionId();
+    var earlier = registered(variantJob(sourceNamespaceId));
+    var streamSessionId = earlier.registration().streamSessionId();
+    var restarted =
+        new StreamSessionJob(
+            StreamSessionRegistration.forStartOf(streamSessionId),
+            variantJob(sourceNamespaceId).toBuilder()
+                .setStreamSessionId(toProto(streamSessionId))
+                .build());
+
+    for (var job : List.of(earlier, restarted)) {
+      assertThat(listener.sessions().dispatch(job, Optional.empty())).isPresent();
+    }
+
+    var uploads = Map.of(earlier, new byte[] {1}, restarted, new byte[] {2});
+    for (var uploaded : uploads.entrySet()) {
+      var segment = uploaded.getValue();
+      var response = new SuccessfulUploadResponseObserver();
+      var upload = upload(listener.service(), workerId, response);
+      upload.onNext(
+          UploadSegmentRequest.newBuilder()
+              .setMetadata(
+                  metadataBuilder(workerSessionId, worker, uploaded.getKey().job())
+                      .setContentLengthBytes(segment.length))
+              .build());
+      upload.onNext(dataFrame(segment));
+      upload.onCompleted();
+      assertThat(response.completed()).isTrue();
+    }
+
+    assertThat(StoredSegments.bytes(segmentStore, earlier.registration(), "720p/segment0.m4s"))
+        .containsExactly(1);
+    assertThat(StoredSegments.bytes(segmentStore, restarted.registration(), "720p/segment0.m4s"))
+        .containsExactly(2);
+  }
+
+  @Test
+  @DisplayName(
       "Should accept and credit the second upload and keep the first stored bytes when a media"
           + " segment is uploaded twice")
   void shouldAcceptAndCreditSecondUploadAndKeepFirstStoredBytesWhenMediaSegmentIsUploadedTwice(
@@ -2299,6 +2354,28 @@ class WorkerSessionGrpcServiceTest {
         .setVariantLabel(job.getVariant().getVariantLabel())
         .setSegmentName("segment0.m4s")
         .setContentType(SegmentContentType.SEGMENT_CONTENT_TYPE_VIDEO_MP4);
+  }
+
+  // Keeps the segments of two starts apart, which share a stream session identifier.
+  private static final class SegmentStoreByRegistration extends FakeSegmentStore {
+
+    private final Map<StreamSessionRegistration, SegmentStore> stores = new ConcurrentHashMap<>();
+
+    @Override
+    public PreparedSegment prepareSegment(
+        StreamSessionRegistration registration, String segmentName) {
+      return storeOf(registration).prepareSegment(registration, segmentName);
+    }
+
+    @Override
+    public Optional<StoredSegment> openSegment(
+        StreamSessionRegistration registration, String segmentName) {
+      return storeOf(registration).openSegment(registration, segmentName);
+    }
+
+    private SegmentStore storeOf(StreamSessionRegistration registration) {
+      return stores.computeIfAbsent(registration, _ -> new FakeSegmentStore());
+    }
   }
 
   private static final class CloseFailingBlockingSegmentStore extends BlockingSegmentStore {

@@ -7,11 +7,13 @@ import com.streamarr.server.domain.subtitle.OriginalDocumentFormat;
 import com.streamarr.server.exceptions.AuthorizationUnavailableException;
 import com.streamarr.server.exceptions.InvalidSegmentPathException;
 import com.streamarr.server.exceptions.StreamSessionStartsLaterException;
+import com.streamarr.server.services.auth.AuthenticatedIdentity;
 import com.streamarr.server.services.authorization.AuthorizationService;
 import com.streamarr.server.services.streaming.MissingStreamSessions;
 import com.streamarr.server.services.streaming.PlaybackRequest;
 import com.streamarr.server.services.streaming.StoredSegment;
 import com.streamarr.server.services.streaming.StreamRequestUrl;
+import com.streamarr.server.services.streaming.StreamSessionAccess;
 import com.streamarr.server.services.streaming.StreamingService;
 import com.streamarr.server.services.streaming.delivery.SegmentDelivery;
 import com.streamarr.server.services.streaming.delivery.SegmentDeliveryCoordinator;
@@ -32,6 +34,7 @@ import java.io.InputStream;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
+import java.util.Set;
 import java.util.UUID;
 import java.util.function.Supplier;
 import lombok.Builder;
@@ -79,6 +82,9 @@ public class StreamController {
   private static final String SOURCE_PATH = "/source.{extension}";
   private static final String MEDIA_SEGMENT_PATH_VARIABLE =
       "{segmentName:.+\\Q" + SegmentNames.MEDIA_SEGMENT_EXTENSION + "\\E}";
+  // A stream session of either delivery serves the files of a subtitle layer.
+  private static final Set<StreamDelivery> SUBTITLE_LAYER_DELIVERIES =
+      Set.of(StreamDelivery.values());
   // trackNumber is the track's number in the media file's subtitle extraction.
   private static final String SUBTITLE_TRACK_PATH = "/subtitles/{trackNumber}";
 
@@ -436,9 +442,8 @@ public class StreamController {
       content = @Content)
   public ResponseEntity<Resource> getOriginalDocument(
       @PathVariable UUID sessionId, @PathVariable int trackNumber) {
-    requireTokenBoundTo(sessionId);
-    return subtitleLayerFiles
-        .openOriginalDocument(sessionId, authorizationService.currentIdentity(), trackNumber)
+    return findSession(sessionId, SUBTITLE_LAYER_DELIVERIES)
+        .flatMap(session -> subtitleLayerFiles.openOriginalDocument(session, trackNumber))
         .map(document -> layerFileAnswer(document.file(), mediaTypeOf(document.format())))
         .orElseGet(() -> ResponseEntity.notFound().build());
   }
@@ -472,9 +477,8 @@ public class StreamController {
       content = @Content)
   public ResponseEntity<Resource> getFont(
       @PathVariable UUID sessionId, @PathVariable int attachmentIndex) {
-    requireTokenBoundTo(sessionId);
-    return subtitleLayerFiles
-        .openFont(sessionId, authorizationService.currentIdentity(), attachmentIndex)
+    return findSession(sessionId, SUBTITLE_LAYER_DELIVERIES)
+        .flatMap(session -> subtitleLayerFiles.openFont(session, attachmentIndex))
         .map(font -> layerFileAnswer(font.file(), fontMediaTypeOf(font.mediaType())))
         .orElseGet(() -> ResponseEntity.notFound().build());
   }
@@ -635,8 +639,8 @@ public class StreamController {
   }
 
   private Optional<DirectPlaySource> openSource(UUID sessionId, String extension) {
-    requireTokenBoundTo(sessionId);
-    var source = directPlaySources.open(sessionId, authorizationService.currentIdentity());
+    var source =
+        findSession(sessionId, Set.of(StreamDelivery.DIRECT_PLAY)).flatMap(directPlaySources::open);
     source.ifPresent(opened -> closeWhenRequestCompletes(DirectPlaySource.class, opened::close));
     return source.filter(opened -> opened.container().getExtension().equals(extension));
   }
@@ -721,17 +725,45 @@ public class StreamController {
     return authorizationService.currentTokenValue();
   }
 
-  /**
-   * A playback token is worth exactly the one stream session it was minted for. A stream session
-   * that the process lacks starts again from the URL's signed decisions (ADR 0119).
-   */
-  private void requireTokenBoundTo(UUID sessionId) {
+  private Optional<StreamSession> findSession(UUID sessionId) {
+    return findSession(sessionId, Set.of(StreamDelivery.HLS));
+  }
+
+  // A stream session that the process lacks starts again from the URL's signed decisions (ADR
+  // 0119), once more when it ends before the request accesses it. A refusal starts nothing.
+  private Optional<StreamSession> findSession(UUID sessionId, Set<StreamDelivery> deliveries) {
+    var request =
+        PlaybackRequest.builder()
+            .streamSessionId(sessionId)
+            .identity(identityBoundTo(sessionId))
+            .deliveries(deliveries)
+            .build();
+    if (!startIfMissing(request)) {
+      return Optional.empty();
+    }
+
+    var access = streamingService.accessSession(request);
+    if (access instanceof StreamSessionAccess.Ended && startIfMissing(request)) {
+      access = streamingService.accessSession(request);
+    }
+
+    return access.granted();
+  }
+
+  // A playback token is worth exactly the one stream session it was minted for.
+  private AuthenticatedIdentity identityBoundTo(UUID sessionId) {
     var identity = authorizationService.currentIdentity();
     if (!sessionId.equals(identity.streamSessionId())) {
       throw new AccessDeniedException("Playback token is not valid for this stream session.");
     }
 
-    missingStreamSessions.startIfMissing(sessionId, () -> requestUrl(sessionId), identity);
+    return identity;
+  }
+
+  private boolean startIfMissing(PlaybackRequest request) {
+    var sessionId = request.streamSessionId();
+    return missingStreamSessions.startIfMissing(
+        sessionId, () -> requestUrl(sessionId), request.identity());
   }
 
   // Every handler maps below the class's path, which always names the signed decisions.
@@ -744,16 +776,6 @@ public class StreamController {
         sessionId,
         variables.get("signedDecisions"),
         Optional.ofNullable(request.getParameter(StreamUrlQuery.PLAYBACK_SESSION)));
-  }
-
-  private Optional<StreamSession> findSession(UUID sessionId) {
-    requireTokenBoundTo(sessionId);
-    return streamingService.accessSession(
-        PlaybackRequest.builder()
-            .streamSessionId(sessionId)
-            .identity(authorizationService.currentIdentity())
-            .delivery(StreamDelivery.HLS)
-            .build());
   }
 
   private void validatePathSegment(String segment) {

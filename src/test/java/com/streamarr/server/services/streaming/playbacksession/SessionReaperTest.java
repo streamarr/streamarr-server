@@ -240,7 +240,7 @@ class SessionReaperTest {
 
     reaper.reapSessions();
 
-    assertThat(streamingService.accessSession(playbackRequest(session))).isPresent();
+    assertThat(streamingService.accessSession(playbackRequest(session)).granted()).isPresent();
   }
 
   @Test
@@ -251,7 +251,7 @@ class SessionReaperTest {
 
     reaper.reapSessions();
 
-    assertThat(streamingService.accessSession(playbackRequest(session))).isEmpty();
+    assertThat(streamingService.accessSession(playbackRequest(session)).granted()).isEmpty();
   }
 
   @Test
@@ -312,7 +312,7 @@ class SessionReaperTest {
 
     reaper.reapSessions();
 
-    assertThat(streamingService.accessSession(playbackRequest(session))).isEmpty();
+    assertThat(streamingService.accessSession(playbackRequest(session)).granted()).isEmpty();
   }
 
   @Test
@@ -341,12 +341,12 @@ class SessionReaperTest {
 
     reaper.reapSessions();
 
-    assertThat(streamingService.accessSession(playbackRequest(session))).isPresent();
+    assertThat(streamingService.accessSession(playbackRequest(session)).granted()).isPresent();
 
     clock.advance(Duration.ofMinutes(61));
     reaper.reapSessions();
 
-    assertThat(streamingService.accessSession(playbackRequest(session))).isEmpty();
+    assertThat(streamingService.accessSession(playbackRequest(session)).granted()).isEmpty();
   }
 
   @Test
@@ -362,7 +362,7 @@ class SessionReaperTest {
     reaper.reapSessions();
 
     assertThat(idle.getHandle().orElseThrow().status()).isEqualTo(TranscodeStatus.SUSPENDED);
-    assertThat(streamingService.accessSession(playbackRequest(old))).isPresent();
+    assertThat(streamingService.accessSession(playbackRequest(old)).granted()).isPresent();
     assertThat(
             meters
                 .counter("streamarr.streaming.contained_failures", "operation", "retention_read")
@@ -380,7 +380,7 @@ class SessionReaperTest {
     reaper.reapSessions();
 
     assertThat(session.getHandle().orElseThrow().status()).isEqualTo(TranscodeStatus.SUSPENDED);
-    assertThat(streamingService.accessSession(playbackRequest(session))).isPresent();
+    assertThat(streamingService.accessSession(playbackRequest(session)).granted()).isPresent();
   }
 
   @Test
@@ -393,7 +393,7 @@ class SessionReaperTest {
     reaper.reapSessions();
 
     assertThat(session.getHandle().orElseThrow().status()).isEqualTo(TranscodeStatus.FAILED);
-    assertThat(streamingService.accessSession(playbackRequest(session))).isPresent();
+    assertThat(streamingService.accessSession(playbackRequest(session)).granted()).isPresent();
   }
 
   @Test
@@ -415,7 +415,7 @@ class SessionReaperTest {
 
     reaper.reapSessions();
 
-    assertThat(streamingService.accessSession(playbackRequest(session))).isPresent();
+    assertThat(streamingService.accessSession(playbackRequest(session)).granted()).isPresent();
   }
 
   @Test
@@ -489,7 +489,7 @@ class SessionReaperTest {
 
     assertThatNoException().isThrownBy(reaper::reapSessions);
 
-    assertThat(streamingService.accessSession(playbackRequest(expired))).isEmpty();
+    assertThat(streamingService.accessSession(playbackRequest(expired)).granted()).isEmpty();
   }
 
   @Test
@@ -522,7 +522,8 @@ class SessionReaperTest {
     var runningAttempt = session.getHandle().orElseThrow().attemptId();
     session.setLastAccessedAt(clock.instant().minusSeconds(120));
     // The sweep found the stream session idle and has yet to take its mutex.
-    beforeTheNextLock.set(() -> registry.touch(sessionId, clock.instant()));
+    beforeTheNextLock.set(
+        () -> registry.touch(registry.registrationOf(sessionId), clock.instant()));
 
     reaperBuilder().build().reapSessions();
 
@@ -580,7 +581,7 @@ class SessionReaperTest {
     try (var request =
         BoundedTask.start(() -> {
           awaitWithinBound(sweepStopsTheJobAttempt);
-          registry.touch(session.getSessionId(), clock.instant());
+          registry.touch(session.getRegistration(), clock.instant());
           return rig.coordinator()
               .deliver(session.getRegistration(), StreamSession.defaultVariant(), "segment5.m4s");
         })) {

@@ -733,13 +733,11 @@ class RemotePlaybackIT {
             rig.coordinator(),
             authorizationService,
             new DirectPlaySourceService(
-                streamingService,
-                new RemoteTranscodeProperties(UUID.randomUUID(), "/media"),
-                directPlayMetrics),
+                new RemoteTranscodeProperties(UUID.randomUUID(), "/media"), directPlayMetrics),
             directPlayMetrics,
             new SubtitleSegments(subtitleDocuments, properties),
-            new SubtitleLayerFiles(streamingService, subtitleDocuments),
-            (_, _, _) -> {});
+            new SubtitleLayerFiles(subtitleDocuments),
+            (id, _, _) -> streamingService.findSession(id).isPresent());
     return new PlaybackRig(controller, session);
   }
 

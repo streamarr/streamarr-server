@@ -148,11 +148,11 @@ class StreamSessionRestartsTest {
     assertThat(checksAuthority.await(BOUND.toSeconds(), TimeUnit.SECONDS)).isTrue();
   }
 
-  private static void awaitHeld(BoundedTask<Void> request) {
+  private static void awaitHeld(BoundedTask<?> request) {
     await().atMost(BOUND).until(request::isAwaitingALatchWithoutDeadline);
   }
 
-  private BoundedTask<Void> request(StreamSession missing) {
+  private BoundedTask<?> request(StreamSession missing) {
     var url =
         new StreamRequestUrl(
             missing.getSessionId(),
@@ -172,7 +172,7 @@ class StreamSessionRestartsTest {
   }
 
   // No media file is stored, so the request ends without a stream session.
-  private void letItEnd(BoundedTask<Void> starting) {
+  private void letItEnd(BoundedTask<?> starting) {
     authorityAnswers.countDown();
     try {
       starting.await(BOUND);

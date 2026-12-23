@@ -266,7 +266,8 @@ final class JobAttemptEvents {
   }
 
   private void followUpStartReport(WorkerConnection connection, JobAttemptStarted started) {
-    switch (jobAttempts.checkReportedEncoderBackend(connection, started)) {
+    switch (jobAttempts.checkReportedEncoderBackend(
+        connection, started, () -> registry.isCurrent(connection))) {
       case StartReportFollowUp.None _ -> {
         // The attempt runs its pinned encoder, or no encoder was withdrawn.
       }

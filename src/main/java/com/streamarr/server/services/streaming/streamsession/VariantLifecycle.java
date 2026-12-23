@@ -9,6 +9,7 @@ import com.streamarr.server.domain.streaming.TranscodeHandle;
 import com.streamarr.server.domain.streaming.TranscodeStatus;
 import com.streamarr.server.exceptions.SessionNotFoundException;
 import com.streamarr.server.exceptions.TranscodeException;
+import com.streamarr.server.services.streaming.LeftVariantStop;
 import com.streamarr.server.services.streaming.RuntimeStreamSessionRegistry;
 import com.streamarr.server.services.streaming.SegmentRequest;
 import com.streamarr.server.services.streaming.StartRefusal;
@@ -59,7 +60,7 @@ abstract sealed class VariantLifecycle permits CopyVariantLifecycle, EncodeVaria
   final void startFirst(VariantMedia media) {
     var session = media.session();
     dispatch.start(media, session.getCurrentSegment());
-    if (registry().findById(media.id()).isEmpty()) {
+    if (registry().find(media.registration()).isEmpty()) {
       throw new SessionNotFoundException(media.id());
     }
 
@@ -100,7 +101,17 @@ abstract sealed class VariantLifecycle permits CopyVariantLifecycle, EncodeVaria
   }
 
   final boolean stop(VariantMedia media, UUID attemptId) {
-    if (!stopAndCheckCurrentAttempt(media, attemptId)) {
+    executor().stopVariant(media.registration(), media.label(), attemptId);
+    return retire(media, attemptId);
+  }
+
+  /** As {@link #stop}, but only while the start that lacks room still needs it (ADR 0089). */
+  final boolean stopLeft(VariantMedia media, LeftVariantStop stop) {
+    return executor().stopLeftVariant(stop) && retire(media, stop.attemptId());
+  }
+
+  private static boolean retire(VariantMedia media, UUID attemptId) {
+    if (media.current(attemptId).isEmpty()) {
       return false;
     }
 
@@ -185,7 +196,7 @@ abstract sealed class VariantLifecycle permits CopyVariantLifecycle, EncodeVaria
     }
 
     dispatch.start(media, index);
-    registry().touch(media.id(), Instant.now());
+    registry().touch(media.registration(), Instant.now());
     registry().save(media.session());
     log.info(
         "Resumed variant {} of suspended session {} at segment {}",
@@ -210,7 +221,7 @@ abstract sealed class VariantLifecycle permits CopyVariantLifecycle, EncodeVaria
     }
 
     dispatch.start(media, index);
-    registry().touch(media.id(), Instant.now());
+    registry().touch(media.registration(), Instant.now());
     saveChange(media);
     log.info("Relocated variant {} of session {} to segment {}", media.label(), media.id(), index);
     return true;

@@ -22,6 +22,7 @@ import com.streamarr.server.services.streaming.PlaybackRequest;
 import com.streamarr.server.services.streaming.RuntimeStreamSessionRegistry;
 import com.streamarr.server.services.streaming.SegmentStore;
 import com.streamarr.server.services.streaming.SessionDeliveryCleanup;
+import com.streamarr.server.services.streaming.StreamSessionAccess;
 import com.streamarr.server.services.streaming.StreamingService;
 import com.streamarr.server.services.streaming.TranscodeExecutor;
 import com.streamarr.server.services.streaming.UnservedSegments;
@@ -187,10 +188,10 @@ public class HlsStreamingService implements StreamingService {
       session = producerLifecycle.startFirstListedVariant(session);
     } catch (NoFreeJobSlotException _) {
       // Another start took the room after this decision, so nothing was dispatched.
-      discardRefusedStartup(sessionId);
+      discardRefusedStartup(session.getRegistration());
       return Outcome.rejected(startDecider.refuseWhenNoEligibleWorkerHasRoom());
     } catch (RuntimeException startupFailure) {
-      rollbackFailedStartup(sessionId, startupFailure);
+      rollbackFailedStartup(session.getRegistration(), startupFailure);
       throw startupFailure;
     }
     log.info(
@@ -290,18 +291,19 @@ public class HlsStreamingService implements StreamingService {
         .createdAt(Instant.now());
   }
 
-  private void discardRefusedStartup(UUID sessionId) {
+  private void discardRefusedStartup(StreamSessionRegistration registration) {
     producerLifecycle
-        .removeSession(sessionId)
+        .removeSession(registration)
         .ifPresent(removed ->
             cleanUpDestroyed(
                 removed.getRegistration(), unservedSegments::countAfterSessionStartFailed));
   }
 
-  private void rollbackFailedStartup(UUID sessionId, RuntimeException startupFailure) {
+  private void rollbackFailedStartup(
+      StreamSessionRegistration registration, RuntimeException startupFailure) {
     try {
       producerLifecycle
-          .removeSession(sessionId)
+          .removeSession(registration)
           .map(removed ->
               tearDown(removed.getRegistration(), unservedSegments::countAfterSessionStartFailed))
           .ifPresent(failures -> failures.forEach(startupFailure::addSuppressed));
@@ -311,28 +313,27 @@ public class HlsStreamingService implements StreamingService {
   }
 
   @Override
-  public Optional<StreamSession> accessSession(PlaybackRequest request) {
-    var session =
-        runtimeRegistry
-            .findById(request.streamSessionId())
-            .filter(found -> found.getDelivery() == request.delivery());
-    if (session.isEmpty()) {
-      return Optional.empty();
-    }
-
-    var identity = request.identity();
-    var authority = session.get().getAuthority();
-    if (identity.profileId() == null || !identity.playbackAuthority().equals(authority)) {
-      return Optional.empty();
-    }
-
+  public StreamSessionAccess accessSession(PlaybackRequest request) {
     // The live check can wait on PostgreSQL past the session timeout, so the request counts first.
-    runtimeRegistry.touch(request.streamSessionId(), Instant.now());
-    return switch (authorityGate.decide(identity, authority)) {
-      case ALLOWED -> session;
-      case DENIED -> Optional.empty();
+    var access =
+        runtimeRegistry.access(
+            request.streamSessionId(), session -> admits(session, request), Instant.now());
+    if (!(access instanceof StreamSessionAccess.Granted(var session))) {
+      return access;
+    }
+
+    return switch (authorityGate.decide(request.identity(), session.getAuthority())) {
+      case ALLOWED -> access;
+      case DENIED -> new StreamSessionAccess.Refused();
       case UNAVAILABLE -> throw new AuthorizationUnavailableException();
     };
+  }
+
+  private static boolean admits(StreamSession session, PlaybackRequest request) {
+    var identity = request.identity();
+    return request.deliveries().contains(session.getDelivery())
+        && identity.profileId() != null
+        && identity.playbackAuthority().equals(session.getAuthority());
   }
 
   @Override
@@ -399,7 +400,7 @@ public class HlsStreamingService implements StreamingService {
     runCollectingFailure(failures, () -> producerLifecycle.stopForDestroy(registration));
     runCollectingFailure(failures, () -> segmentStore.deleteSession(registration));
     runCollectingFailure(failures, () -> countUnservedSegments.accept(sessionId));
-    runCollectingFailure(failures, () -> deliveryCoordinator.forgetSession(sessionId));
+    runCollectingFailure(failures, () -> deliveryCoordinator.forgetSession(registration));
     return failures;
   }
 

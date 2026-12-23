@@ -18,6 +18,7 @@ import com.streamarr.server.domain.streaming.AudioDecision;
 import com.streamarr.server.domain.streaming.AudioRendition;
 import com.streamarr.server.domain.streaming.SessionAudioDelivery;
 import com.streamarr.server.domain.streaming.StreamSession;
+import com.streamarr.server.domain.streaming.StreamSessionRegistration;
 import com.streamarr.server.domain.streaming.TranscodeHandle;
 import com.streamarr.server.domain.streaming.TranscodeRequest;
 import com.streamarr.server.domain.streaming.TranscodeStatus;
@@ -76,9 +77,9 @@ class HeldSegmentRequestIdleTimeTest {
   private final FakeRuntimeStreamSessionRegistry registry =
       new FakeRuntimeStreamSessionRegistry() {
         @Override
-        public void touch(UUID sessionId, Instant accessedAt) {
+        public void touch(StreamSessionRegistration registration, Instant accessedAt) {
           Optional.ofNullable(beforeAccessAt.remove(accessedAt)).ifPresent(Runnable::run);
-          super.touch(sessionId, accessedAt);
+          super.touch(registration, accessedAt);
           Optional.ofNullable(afterAccessAt.remove(accessedAt)).ifPresent(Runnable::run);
         }
       };
@@ -148,7 +149,7 @@ class HeldSegmentRequestIdleTimeTest {
 
     assertThat(lifecycle.timeBetweenAccesses()).isEqualTo(Duration.ofSeconds(30));
     // The 10 s stall threshold after the 90 s that the first segment may take.
-    assertThat(lifecycle.timeUntilStall(sessionId(), ONLY_VARIANT))
+    assertThat(lifecycle.timeUntilStall(session.getRegistration(), ONLY_VARIANT))
         .isEqualTo(Duration.ofSeconds(100));
   }
 
@@ -246,7 +247,7 @@ class HeldSegmentRequestIdleTimeTest {
     var restarted = encodeSessionBuilder().sessionId(sessionId()).build();
     registry.removeById(sessionId());
     worker.destroySession(session.getRegistration());
-    coordinator.forgetSession(sessionId());
+    coordinator.forgetSession(session.getRegistration());
     register(restarted);
   }
 

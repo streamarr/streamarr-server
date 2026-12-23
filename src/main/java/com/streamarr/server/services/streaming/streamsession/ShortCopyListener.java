@@ -26,7 +26,7 @@ public class ShortCopyListener {
     producerLifecycle
         .settleCompletedJobAttempt(
             CompletedJobAttempt.builder()
-                .streamSessionId(event.streamSessionId())
+                .registration(event.registration())
                 .jobAttemptId(event.jobAttemptId())
                 .variantLabel(event.variantLabel())
                 .sourceEndedEarly(event.sourceEndedEarly())
