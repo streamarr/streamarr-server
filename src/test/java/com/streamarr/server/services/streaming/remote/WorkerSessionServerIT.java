@@ -1538,7 +1538,7 @@ class WorkerSessionServerIT {
               lifecycle
                   .recoverResolved(
                       earliestArrivingSegmentRequestBuilder()
-                          .sessionId(session.getSessionId())
+                          .registration(session.getRegistration())
                           .segmentName("segment0.m4s")
                           .build())
                   .result();
@@ -1552,7 +1552,7 @@ class WorkerSessionServerIT {
           lifecycle
               .recoverResolved(
                   earliestArrivingSegmentRequestBuilder()
-                      .sessionId(session.getSessionId())
+                      .registration(session.getRegistration())
                       .segmentName("segment100.m4s")
                       .build())
               .result();
@@ -1651,7 +1651,7 @@ class WorkerSessionServerIT {
     private RunningJob replace() throws InterruptedException {
       var request =
           earliestArrivingSegmentRequestBuilder()
-              .sessionId(session.getSessionId())
+              .registration(session.getRegistration())
               .segmentName("segment0.m4s")
               .build();
       assertThat(lifecycle.recoverResolved(request).result()).isEqualTo(RecoveryResult.WAITING);

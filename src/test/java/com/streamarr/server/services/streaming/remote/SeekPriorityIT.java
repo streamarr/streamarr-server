@@ -985,8 +985,9 @@ class SeekPriorityIT {
   }
 
   private PendingRequest request(UUID sessionId, String variantLabel, String segmentName) {
+    var registration = registry.registrationOf(sessionId);
     var delivery =
-        BoundedTask.start(() -> coordinator.deliver(sessionId, variantLabel, segmentName));
+        BoundedTask.start(() -> coordinator.deliver(registration, variantLabel, segmentName));
     requests.add(delivery);
     return new PendingRequest(sessionId, variantLabel, segmentName, delivery);
   }

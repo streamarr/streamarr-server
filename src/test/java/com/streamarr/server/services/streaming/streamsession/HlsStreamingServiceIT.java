@@ -493,7 +493,7 @@ class HlsStreamingServiceIT extends AbstractIntegrationTest {
     producerLifecycle
         .recoverResolved(
             producerLifecycle.prepareRequestedVariant(
-                session.getSessionId(), StreamSession.defaultVariant(), "segment15.m4s"))
+                session.getRegistration(), StreamSession.defaultVariant(), "segment15.m4s"))
         .result();
   }
 

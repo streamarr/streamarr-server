@@ -705,7 +705,7 @@ class RemoteFormatFailureIT {
     private SegmentDelivery deliver() {
       return streaming
           .coordinator()
-          .deliver(session.getSessionId(), StreamSession.defaultVariant(), "init.mp4");
+          .deliver(session.getRegistration(), StreamSession.defaultVariant(), "init.mp4");
     }
 
     private void awaitStopped() {

@@ -444,7 +444,7 @@ class ActiveStreamServiceTest {
     var session = playingLadderSessionWithStoredSegments();
 
     producerLifecycle.prepareRequestedVariant(
-        session.streamSessionId(), "720p", SegmentNames.mediaSegmentName(6));
+        reg(session.streamSessionId()), "720p", SegmentNames.mediaSegmentName(6));
     var stream = service.activeStream(session.playbackSessionId()).orElseThrow();
 
     assertThat(stream.producedRange()).contains(rangeOf(24, 54));

@@ -646,7 +646,7 @@ class WorkerPlaybackRecoveryIT {
 
     private byte[] deliver(StreamSession session, String variant, String name) {
       return StoredSegments.bytes(
-          delivery.deliver(session.getSessionId(), variant, variant + "/" + name));
+          delivery.deliver(session.getRegistration(), variant, variant + "/" + name));
     }
 
     private MediaProbe readProbe() {
@@ -660,11 +660,11 @@ class WorkerPlaybackRecoveryIT {
     }
 
     private SegmentDelivery deliverDefault(StreamSession session, String name) {
-      return delivery.deliver(session.getSessionId(), StreamSession.defaultVariant(), name);
+      return delivery.deliver(session.getRegistration(), StreamSession.defaultVariant(), name);
     }
 
     private SegmentDelivery deliverAudio(StreamSession session, int streamIndex, String name) {
-      return delivery.deliverAudioRendition(session.getSessionId(), streamIndex, name);
+      return delivery.deliverAudioRendition(session.getRegistration(), streamIndex, name);
     }
 
     @Override

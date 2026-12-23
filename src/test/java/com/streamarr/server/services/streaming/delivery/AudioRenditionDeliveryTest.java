@@ -121,13 +121,14 @@ class AudioRenditionDeliveryTest {
 
   private BoundedTask<SegmentDelivery> audioAsync(
       UUID sessionId, int streamIndex, String segmentName) {
-    return inFlight(() -> coordinator.deliverAudioRendition(sessionId, streamIndex, segmentName));
+    return inFlight(
+        () -> coordinator.deliverAudioRendition(reg(sessionId), streamIndex, segmentName));
   }
 
   private BoundedTask<SegmentDelivery> videoAsync(
       UUID sessionId, String variantLabel, int segmentIndex) {
-    return inFlight(
-        () -> coordinator.deliver(sessionId, variantLabel, videoName(variantLabel, segmentIndex)));
+    return inFlight(() ->
+        coordinator.deliver(reg(sessionId), variantLabel, videoName(variantLabel, segmentIndex)));
   }
 
   private BoundedTask<SegmentDelivery> inFlight(Callable<SegmentDelivery> request) {
@@ -264,8 +265,9 @@ class AudioRenditionDeliveryTest {
     storeRendition(sessionId, DEFAULT_TRACK, "segment3.m4s");
     storeRendition(sessionId, OTHER_TRACK, "segment3.m4s");
 
-    var defaultTrack = coordinator.deliverAudioRendition(sessionId, DEFAULT_TRACK, "segment3.m4s");
-    var otherTrack = coordinator.deliverAudioRendition(sessionId, OTHER_TRACK, "segment3.m4s");
+    var defaultTrack =
+        coordinator.deliverAudioRendition(reg(sessionId), DEFAULT_TRACK, "segment3.m4s");
+    var otherTrack = coordinator.deliverAudioRendition(reg(sessionId), OTHER_TRACK, "segment3.m4s");
 
     assertThat(StoredSegments.bytes(defaultTrack)).isEqualTo("track 1 segment3.m4s".getBytes());
     assertThat(StoredSegments.bytes(otherTrack)).isEqualTo("track 2 segment3.m4s".getBytes());
@@ -348,13 +350,13 @@ class AudioRenditionDeliveryTest {
       shouldStopNoVideoVariantWhenAnAudioRenditionsSegmentIsServedWhileThePlayerSwitchesVariants() {
     var sessionId = startedRenditionsSession();
     uploadVideo(sessionId, FIRST_LISTED_VARIANT, 0);
-    assertThat(coordinator.deliver(sessionId, FIRST_LISTED_VARIANT, "480p/segment0.m4s"))
+    assertThat(coordinator.deliver(reg(sessionId), FIRST_LISTED_VARIANT, "480p/segment0.m4s"))
         .isInstanceOf(SegmentDelivery.Ready.class);
     startingVideo(sessionId, OTHER_VARIANT, 1);
     assertThat(transcodeExecutor.isRunning(reg(sessionId), FIRST_LISTED_VARIANT)).isTrue();
     storeRendition(sessionId, OTHER_TRACK, "segment1.m4s");
 
-    var delivery = coordinator.deliverAudioRendition(sessionId, OTHER_TRACK, "segment1.m4s");
+    var delivery = coordinator.deliverAudioRendition(reg(sessionId), OTHER_TRACK, "segment1.m4s");
 
     assertThat(delivery).isInstanceOf(SegmentDelivery.Ready.class);
     assertThat(transcodeExecutor.isRunning(reg(sessionId), FIRST_LISTED_VARIANT)).isTrue();
@@ -403,7 +405,8 @@ class AudioRenditionDeliveryTest {
   void shouldAnswerSessionEndedAndStartNoJobAttemptWhenAnAudioSegmentLiesPastTheAdvertisedOnes() {
     var sessionId = startedRenditionsSession();
 
-    var delivery = coordinator.deliverAudioRendition(sessionId, OTHER_TRACK, "segment999999.m4s");
+    var delivery =
+        coordinator.deliverAudioRendition(reg(sessionId), OTHER_TRACK, "segment999999.m4s");
 
     assertThat(delivery).isInstanceOf(SegmentDelivery.SessionEnded.class);
     assertThat(starts(sessionId)).containsExactly("480p@0");
@@ -489,7 +492,7 @@ class AudioRenditionDeliveryTest {
       throws Exception {
     var sessionId = startedRenditionsSession();
     uploadVideo(sessionId, FIRST_LISTED_VARIANT, 0);
-    assertThat(coordinator.deliver(sessionId, FIRST_LISTED_VARIANT, "480p/segment0.m4s"))
+    assertThat(coordinator.deliver(reg(sessionId), FIRST_LISTED_VARIANT, "480p/segment0.m4s"))
         .isInstanceOf(SegmentDelivery.Ready.class);
     var audio = heldAudio(sessionId, OTHER_TRACK, "segment1.m4s");
     var video = startingVideo(sessionId, OTHER_VARIANT, 1);
@@ -645,7 +648,7 @@ class AudioRenditionDeliveryTest {
     var audio = audioAsync(sessionId, OTHER_TRACK, "segment1.m4s");
     segmentStore.awaitHeldReaders(1);
 
-    assertThat(coordinator.deliver(sessionId, OTHER_VARIANT, videoName(OTHER_VARIANT, 0)))
+    assertThat(coordinator.deliver(reg(sessionId), OTHER_VARIANT, videoName(OTHER_VARIANT, 0)))
         .isInstanceOf(SegmentDelivery.Ready.class);
     segmentStore.releaseReads(1);
 
@@ -671,7 +674,7 @@ class AudioRenditionDeliveryTest {
     storeBothRenditions(sessionId, 0, 0);
     assertThat(
             coordinator.deliver(
-                sessionId, FIRST_LISTED_VARIANT, videoName(FIRST_LISTED_VARIANT, 0)))
+                reg(sessionId), FIRST_LISTED_VARIANT, videoName(FIRST_LISTED_VARIANT, 0)))
         .isInstanceOf(SegmentDelivery.Ready.class);
     uploadVideo(sessionId, FIRST_LISTED_VARIANT, 1);
     transcodeExecutor.markDead(sessionId, FIRST_LISTED_VARIANT);
@@ -682,7 +685,7 @@ class AudioRenditionDeliveryTest {
         .isInstanceOf(SegmentDelivery.Unrecoverable.class);
     assertThat(
             coordinator.deliver(
-                sessionId, FIRST_LISTED_VARIANT, videoName(FIRST_LISTED_VARIANT, 1)))
+                reg(sessionId), FIRST_LISTED_VARIANT, videoName(FIRST_LISTED_VARIANT, 1)))
         .isInstanceOf(SegmentDelivery.Ready.class);
     transcodeExecutor.stop(reg(otherId));
     var startsBefore = starts(sessionId).size();
@@ -701,7 +704,7 @@ class AudioRenditionDeliveryTest {
     var initialization = SegmentNames.storedSegmentName(variantLabel, "init.mp4");
     segmentStore.addSegment(reg(sessionId), initialization, new byte[] {1});
 
-    assertThat(coordinator.deliver(sessionId, variantLabel, initialization))
+    assertThat(coordinator.deliver(reg(sessionId), variantLabel, initialization))
         .isInstanceOf(SegmentDelivery.Ready.class);
     assertThat(starts(sessionId)).contains(variantLabel + "@0");
   }
@@ -723,18 +726,19 @@ class AudioRenditionDeliveryTest {
       "Should reject a missing stream session or segment name when an audio rendition's segment is"
           + " requested")
   void shouldRejectAMissingStreamSessionOrSegmentNameWhenAnAudioRenditionsSegmentIsRequested() {
-    var sessionId = startedRenditionsSession();
+    var registration = reg(startedRenditionsSession());
 
     assertThatThrownBy(() -> coordinator.deliverAudioRendition(null, OTHER_TRACK, "init.mp4"))
         .isInstanceOf(NullPointerException.class)
-        .hasMessageContaining("sessionId");
-    assertThatThrownBy(() -> coordinator.deliverAudioRendition(sessionId, OTHER_TRACK, null))
+        .hasMessageContaining("registration");
+    assertThatThrownBy(() -> coordinator.deliverAudioRendition(registration, OTHER_TRACK, null))
         .isInstanceOf(NullPointerException.class)
         .hasMessageContaining("segmentName");
     assertThatThrownBy(() -> lifecycle.prepareAudioRenditionRequest(null, OTHER_TRACK, "init.mp4"))
         .isInstanceOf(NullPointerException.class)
-        .hasMessageContaining("sessionId");
-    assertThatThrownBy(() -> lifecycle.prepareAudioRenditionRequest(sessionId, OTHER_TRACK, null))
+        .hasMessageContaining("registration");
+    assertThatThrownBy(
+            () -> lifecycle.prepareAudioRenditionRequest(registration, OTHER_TRACK, null))
         .isInstanceOf(NullPointerException.class)
         .hasMessageContaining("segmentName");
   }

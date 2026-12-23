@@ -65,7 +65,7 @@ class SeekPriorityTest {
     runtimeRegistry.save(other);
     seekPriority.seekStarted(
         SegmentRequest.builder()
-            .sessionId(seeking.getSessionId())
+            .registration(seeking.getRegistration())
             .variantLabel(StreamSession.defaultVariant())
             .segmentName("segment100.m4s")
             .build());
@@ -293,7 +293,7 @@ class SeekPriorityTest {
     var seeking = playingFrom(100);
     seekPriority.seekStarted(
         SegmentRequest.builder()
-            .sessionId(seeking.getSessionId())
+            .registration(seeking.getRegistration())
             .variantLabel(StreamSession.defaultVariant())
             .segmentName("segment100.m4s")
             .build());

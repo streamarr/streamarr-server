@@ -99,7 +99,8 @@ class RequestsDuringAnotherDispatchTest {
     try (var otherDispatch = GatedDispatch.sending(listener);
         var request =
             BoundedTask.start(() ->
-                rig.coordinator().deliver(session.getSessionId(), "480p", "480p/segment0.m4s"))) {
+                rig.coordinator()
+                    .deliver(session.getRegistration(), "480p", "480p/segment0.m4s"))) {
       await().atMost(BOUND).until(request::isAwaitingALatchWithDeadline);
       worker.upload(worker.segmentOf(job, "segment0.m4s"));
 
@@ -121,7 +122,7 @@ class RequestsDuringAnotherDispatchTest {
     reportStarted(worker, endingJob);
     var session = watching480p();
     var request =
-        lifecycle.prepareRequestedVariant(session.getSessionId(), "480p", "480p/segment0.m4s");
+        lifecycle.prepareRequestedVariant(session.getRegistration(), "480p", "480p/segment0.m4s");
     store.pauseNextPublication(PublicationPause.BEFORE_THE_SEGMENT_IS_READABLE);
 
     try (var upload =
@@ -158,7 +159,7 @@ class RequestsDuringAnotherDispatchTest {
     var session = switchingFrom480pTo1080p();
     reportFailed(worker, attemptOf(session, "1080p"), JOB_ATTEMPT_FAILURE_OUTPUT_MISMATCH);
     var back =
-        lifecycle.prepareRequestedVariant(session.getSessionId(), "480p", "480p/segment1.m4s");
+        lifecycle.prepareRequestedVariant(session.getRegistration(), "480p", "480p/segment1.m4s");
     assertThat(isRunning(session, "480p")).isTrue();
 
     assertThat(lifecycle.recoverResolved(back).result()).isEqualTo(RecoveryResult.EXHAUSTED);
@@ -172,7 +173,7 @@ class RequestsDuringAnotherDispatchTest {
     var worker = ReportingWorker.connect(listener, hardwareWorker());
     var session = watching480p();
     var request =
-        lifecycle.prepareRequestedVariant(session.getSessionId(), "480p", "480p/segment0.m4s");
+        lifecycle.prepareRequestedVariant(session.getRegistration(), "480p", "480p/segment0.m4s");
     var failed = startedJobs(worker).getFirst();
     reportFailed(worker, attemptOf(session, "480p"), JOB_ATTEMPT_FAILURE_HARDWARE_ENCODER_FAILED);
     var replacement = failed.toBuilder().setJobAttemptId(toProto(UUID.randomUUID())).build();
@@ -261,7 +262,8 @@ class RequestsDuringAnotherDispatchTest {
     try (var otherDispatch = GatedDispatch.sending(listener);
         var request =
             BoundedTask.start(() ->
-                rig.coordinator().deliver(session.getSessionId(), "480p", "480p/segment100.m4s"))) {
+                rig.coordinator()
+                    .deliver(session.getRegistration(), "480p", "480p/segment100.m4s"))) {
       await().atMost(BOUND).until(request::isBlockedOnAMonitor);
       reportFailed(worker, attemptOf(session, "480p"), JOB_ATTEMPT_FAILURE_HARDWARE_ENCODER_FAILED);
       otherDispatch.release();
@@ -289,7 +291,7 @@ class RequestsDuringAnotherDispatchTest {
     var worker = ReportingWorker.connect(listener, hardwareWorker());
     var session = watching480p();
     var request =
-        lifecycle.prepareRequestedVariant(session.getSessionId(), "480p", "480p/segment0.m4s");
+        lifecycle.prepareRequestedVariant(session.getRegistration(), "480p", "480p/segment0.m4s");
     lifecycle.recoverResolved(request);
     clock.advance(Duration.ofHours(1));
 
@@ -327,9 +329,9 @@ class RequestsDuringAnotherDispatchTest {
       throws Exception {
     var worker = ReportingWorker.connect(listener, softwareWorker(3));
     var session = playing480pOnItsLastAttempt(worker);
-    var sessionId = session.getSessionId();
-    lifecycle.prepareRequestedVariant(sessionId, "720p", "720p/segment1.m4s");
-    lifecycle.prepareRequestedVariant(sessionId, "1080p", "1080p/init.mp4");
+    var registration = session.getRegistration();
+    lifecycle.prepareRequestedVariant(registration, "720p", "720p/segment1.m4s");
+    lifecycle.prepareRequestedVariant(registration, "1080p", "1080p/init.mp4");
     assertThat(List.of("480p", "720p", "1080p")).allMatch(label -> isRunning(session, label));
 
     failDuringTheSwitchTo1080p(worker, session);
@@ -348,7 +350,7 @@ class RequestsDuringAnotherDispatchTest {
     var switching = switchingFrom480pTo1080p();
     var session = watching480p();
     var request =
-        lifecycle.prepareRequestedVariant(session.getSessionId(), "480p", "480p/segment0.m4s");
+        lifecycle.prepareRequestedVariant(session.getRegistration(), "480p", "480p/segment0.m4s");
     reportFailed(full, attemptOf(session, "480p"), JOB_ATTEMPT_FAILURE_ENCODE_CAP_REACHED);
     var tookOver = new AtomicReference<ReportingWorker>();
     streamSessions.beforeNextLookupOf(
@@ -373,7 +375,7 @@ class RequestsDuringAnotherDispatchTest {
         BoundedTask.start(() ->
             lifecycle.recoverResolved(
                 lifecycle.prepareRequestedVariant(
-                    session.getSessionId(), "480p", "480p/segment0.m4s")))) {
+                    session.getRegistration(), "480p", "480p/segment0.m4s")))) {
       await().atMost(BOUND).until(recovery::isDone);
     }
   }
@@ -388,7 +390,7 @@ class RequestsDuringAnotherDispatchTest {
         var switching =
             BoundedTask.start(() ->
                 lifecycle.prepareRequestedVariant(
-                    session.getSessionId(), "1080p", "1080p/segment1.m4s"))) {
+                    session.getRegistration(), "1080p", "1080p/segment1.m4s"))) {
       await().atMost(BOUND).until(switching::isBlockedOnAMonitor);
       reportStartupFailed(worker, session, "480p");
       otherDispatch.release();
@@ -398,7 +400,7 @@ class RequestsDuringAnotherDispatchTest {
 
   private void assertThatTheSwitchBackStarts480p(StreamSession session) {
     var back =
-        lifecycle.prepareRequestedVariant(session.getSessionId(), "480p", "480p/segment1.m4s");
+        lifecycle.prepareRequestedVariant(session.getRegistration(), "480p", "480p/segment1.m4s");
 
     assertThat(lifecycle.recoverResolved(back).result()).isEqualTo(RecoveryResult.WAITING);
     assertThat(isRunning(session, "480p")).isTrue();
@@ -430,7 +432,7 @@ class RequestsDuringAnotherDispatchTest {
   private StreamSession playing480p() {
     var session = watching480p();
     lifecycle.completeVariantSwitch(
-        lifecycle.prepareRequestedVariant(session.getSessionId(), "480p", "480p/segment0.m4s"));
+        lifecycle.prepareRequestedVariant(session.getRegistration(), "480p", "480p/segment0.m4s"));
     return session;
   }
 
@@ -440,7 +442,7 @@ class RequestsDuringAnotherDispatchTest {
     var session = playing480p();
     reportStartupFailed(worker, session, "480p");
     lifecycle.recoverResolved(
-        lifecycle.prepareRequestedVariant(session.getSessionId(), "480p", "480p/segment1.m4s"));
+        lifecycle.prepareRequestedVariant(session.getRegistration(), "480p", "480p/segment1.m4s"));
     assertThat(isRunning(session, "480p")).isTrue();
     return session;
   }
@@ -460,7 +462,7 @@ class RequestsDuringAnotherDispatchTest {
   }
 
   private void requestSwitchTo1080p(StreamSession session) {
-    lifecycle.prepareRequestedVariant(session.getSessionId(), "1080p", "1080p/segment1.m4s");
+    lifecycle.prepareRequestedVariant(session.getRegistration(), "1080p", "1080p/segment1.m4s");
     assertThat(isRunning(session, "480p")).isTrue();
     assertThat(isRunning(session, "1080p")).isTrue();
   }

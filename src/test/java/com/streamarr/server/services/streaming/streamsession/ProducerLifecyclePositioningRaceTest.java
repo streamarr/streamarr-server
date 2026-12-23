@@ -203,7 +203,7 @@ class ProducerLifecyclePositioningRaceTest {
     return lifecycle
         .recoverResolved(
             earliestArrivingSegmentRequestBuilder()
-                .sessionId(session.getSessionId())
+                .registration(session.getRegistration())
                 .segmentName(segmentName)
                 .build())
         .result();

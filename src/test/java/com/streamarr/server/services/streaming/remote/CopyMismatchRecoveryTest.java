@@ -228,7 +228,7 @@ class CopyMismatchRecoveryTest {
   }
 
   private BoundedTask<SegmentDelivery> delivery(String segment) {
-    return BoundedTask.start(() -> rig.coordinator().deliver(stream, LABEL, segment));
+    return BoundedTask.start(() -> rig.coordinator().deliver(reg(stream), LABEL, segment));
   }
 
   private TranscodeHandle handle() {
