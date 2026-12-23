@@ -28,6 +28,7 @@ import com.streamarr.server.services.streaming.events.PlaybackSubtitleExtraction
 import com.streamarr.server.services.streaming.events.TerminalTranscodeFailureEvent;
 import com.streamarr.server.services.streaming.events.VideoCopyOutputMismatchEvent;
 import io.micrometer.core.instrument.simple.SimpleMeterRegistry;
+import java.time.Instant;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
@@ -187,7 +188,8 @@ class SubtitleExtractionNoticeTest {
     events.whilePublishing(
         _ -> Optional.ofNullable(beforeTheClose.getAndSet(null)).ifPresent(Runnable::run));
 
-    playback.close(playbackRequest(started, command));
+    streams.endSessionIfLastAccessedBefore(
+        streamSessionOf(started).getRegistration(), Instant.MAX, playback::closeOwningStream);
 
     assertThat(streams.getAllSessions()).containsExactly(restarted);
     assertThat(told()).containsExactly(noticeFor(started), noticeFor(started));

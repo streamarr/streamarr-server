@@ -205,16 +205,17 @@ public class PlaybackSessionService implements AutoCloseable {
     }
   }
 
-  // The owner entry comes first, because a close removes it. After a close between the two steps,
-  // an entry added later would stay for good.
+  // Only for a caller that holds the start lock, so no other start takes the ID in between. The
+  // owner entry comes first, because a close removes it. After a close between the two steps, an
+  // entry added later would stay for good.
   private Optional<PlaybackSession> hold(
       PlaybackSession playback, StreamSessionRegistration registration) {
-    streamOwners.add(registration, playback);
-    if (sessions.putIfAbsent(playback.id(), playback) != null) {
-      streamOwners.remove(registration, playback);
+    if (holds(playback.id())) {
       return Optional.empty();
     }
 
+    streamOwners.add(registration, playback);
+    sessions.put(playback.id(), playback);
     return Optional.of(playback);
   }
 
@@ -259,10 +260,6 @@ public class PlaybackSessionService implements AutoCloseable {
         throw new StreamSessionStartsLaterException();
       }
 
-      if (sessions.containsKey(command.playbackSessionId())) {
-        return Optional.empty();
-      }
-
       var playing = command.streamSession();
       var playback =
           PlaybackSession.startedAgainBuilder()
@@ -287,11 +284,13 @@ public class PlaybackSessionService implements AutoCloseable {
   }
 
   /**
-   * Whether this process holds the playback session until its close ended every stream session,
-   * also after its playback failed. No stream session of a held one starts again.
+   * Whether this process holds the playback session and it is open, also after its playback failed.
+   * No stream session of an open one starts again.
    */
   public boolean holds(@NonNull UUID playbackSessionId) {
-    return sessions.containsKey(playbackSessionId);
+    return Optional.ofNullable(sessions.get(playbackSessionId))
+        .filter(PlaybackSession::isOpen)
+        .isPresent();
   }
 
   public Optional<PlaybackSessionSnapshot> access(@NonNull PlaybackSessionRequest request) {
@@ -996,18 +995,18 @@ public class PlaybackSessionService implements AutoCloseable {
     attemptEach(streamsToEnd.entrySet(), ended -> endClosed(ended.getKey(), ended.getValue()));
   }
 
-  // A closed playback session keeps its ID until its stream sessions ended, so that no request
-  // starts one of them again meanwhile. Only the call that closed it frees its ID.
+  // The cleanup of its stream sessions can hang, so its ID is free and its subscribers know before
+  // that. The cleanup names the starts of this playback session, so it ends no restart.
   private void endClosed(PlaybackSession playback, Set<StreamSessionRegistration> streamsToEnd) {
     if (streamsToEnd.isEmpty()) {
       return;
     }
 
+    sessions.remove(playback.id(), playback);
     try {
-      destroyChildren(streamsToEnd);
-    } finally {
-      sessions.remove(playback.id(), playback);
       changed(playback);
+    } finally {
+      destroyChildren(streamsToEnd);
     }
   }
 
