@@ -25,7 +25,7 @@ record OpenTrackSwitches(@NonNull List<OpenTrackSwitch> switches) {
     return new OpenTrackSwitches(List.of());
   }
 
-  OpenTrackSwitches opening(OpenTrackSwitch opened, PlaybackFormatAttempt current) {
+  OpenTrackSwitches opening(OpenTrackSwitch opened, CurrentFormatAttempt current) {
     var kept = withoutWhatNoReaderFinds(current).switches.stream();
     return new OpenTrackSwitches(Stream.concat(kept, Stream.of(opened)).toList());
   }
@@ -48,7 +48,7 @@ record OpenTrackSwitches(@NonNull List<OpenTrackSwitch> switches) {
   }
 
   /** The track of the switch whose return plays now (ADR 0106). */
-  Optional<SwitchedTrack> trackSwitchFailure(PlaybackFormatAttempt current) {
+  Optional<SwitchedTrack> trackSwitchFailure(CurrentFormatAttempt current) {
     return first(trackSwitch -> trackSwitch.namesItsReturnDuring(current))
         .map(OpenTrackSwitch::switchedTrack);
   }
@@ -58,7 +58,7 @@ record OpenTrackSwitches(@NonNull List<OpenTrackSwitch> switches) {
   }
 
   OpenTrackSwitches afterTheFirstMediaSegmentOf(
-      StreamSessionRegistration registration, PlaybackFormatAttempt current) {
+      StreamSessionRegistration registration, CurrentFormatAttempt current) {
     return changing(trackSwitch -> trackSwitch.afterTheFirstMediaSegmentOf(registration))
         .withoutWhatNoReaderFinds(current);
   }
@@ -77,7 +77,7 @@ record OpenTrackSwitches(@NonNull List<OpenTrackSwitch> switches) {
         trackSwitch -> trackSwitch.afterTheRecoveryOf(failed, recovery, recoveryChoices));
   }
 
-  OpenTrackSwitches answered(TrackSwitchId id, PlaybackFormatAttempt current) {
+  OpenTrackSwitches answered(TrackSwitchId id, CurrentFormatAttempt current) {
     return find(id)
         .map(trackSwitch -> replacing(trackSwitch.answeredByItsCall()))
         .orElse(this)
@@ -85,7 +85,7 @@ record OpenTrackSwitches(@NonNull List<OpenTrackSwitch> switches) {
   }
 
   // A switch leaves only once no reader can find it, so the time it leaves changes no answer.
-  private OpenTrackSwitches withoutWhatNoReaderFinds(PlaybackFormatAttempt current) {
+  private OpenTrackSwitches withoutWhatNoReaderFinds(CurrentFormatAttempt current) {
     return new OpenTrackSwitches(
         switches.stream()
             .filter(

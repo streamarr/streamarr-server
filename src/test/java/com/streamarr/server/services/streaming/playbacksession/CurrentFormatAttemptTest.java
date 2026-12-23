@@ -8,7 +8,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatIllegalArgumentException;
 
 import com.streamarr.server.domain.streaming.DecisionReason;
-import com.streamarr.server.domain.streaming.StreamSession;
+import com.streamarr.server.domain.streaming.StreamSessionFacts;
 import com.streamarr.server.domain.streaming.StreamSessionRegistration;
 import com.streamarr.server.domain.streaming.VideoFormatConstraint;
 import com.streamarr.server.domain.streaming.VideoQuality;
@@ -37,19 +37,23 @@ class CurrentFormatAttemptTest {
   @ParameterizedTest
   @MethodSource("streamSessionsThatKeepTheVideo")
   @DisplayName("Should play the choice for a copy when the stream session keeps the source video")
-  void shouldPlayTheChoiceForACopyWhenTheStreamSessionKeepsTheSourceVideo(StreamSession session) {
+  void shouldPlayTheChoiceForACopyWhenTheStreamSessionKeepsTheSourceVideo(
+      StreamSessionFacts session) {
     var ready = Ready.playing(session, planned(ORIGINAL, AUTO_AFTER_A_FAILED_COPY));
 
     assertThat(ready.choice()).isEqualTo(ORIGINAL);
     assertThat(ready.encodeChoice()).isEqualTo(AUTO_AFTER_A_FAILED_COPY);
   }
 
-  static Stream<Named<StreamSession>> streamSessionsThatKeepTheVideo() {
+  static Stream<Named<StreamSessionFacts>> streamSessionsThatKeepTheVideo() {
     return Stream.of(
-        Named.of("direct play", directPlaySessionBuilder().transcodeDecision(null).build()),
+        Named.of("direct play", directPlaySessionBuilder().transcodeDecision(null).build().facts()),
         Named.of(
             "a copy",
-            defaultSessionBuilder().transcodeDecision(remuxDecisionBuilder().build()).build()));
+            defaultSessionBuilder()
+                .transcodeDecision(remuxDecisionBuilder().build())
+                .build()
+                .facts()));
   }
 
   @Test
@@ -128,8 +132,8 @@ class CurrentFormatAttemptTest {
                 Optional.of(DecisionReason.ENCODE_FAILED))));
   }
 
-  private static StreamSession encode() {
-    return defaultSessionBuilder().transcodeDecision(fullTranscodeDecision("h264")).build();
+  private static StreamSessionFacts encode() {
+    return defaultSessionBuilder().transcodeDecision(fullTranscodeDecision("h264")).build().facts();
   }
 
   private static PlannedStreamSession planned(

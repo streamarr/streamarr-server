@@ -1,6 +1,6 @@
 package com.streamarr.server.services.streaming.playbacksession;
 
-import com.streamarr.server.domain.streaming.StreamSession;
+import com.streamarr.server.domain.streaming.StreamSessionFacts;
 import java.util.Optional;
 import lombok.Builder;
 import lombok.NonNull;
@@ -10,4 +10,5 @@ import lombok.NonNull;
  * while that start is registered, and whether it ended normally.
  */
 @Builder
-record ReportedStreamSession(@NonNull Optional<StreamSession> session, boolean endedNormally) {}
+record ReportedStreamSession(
+    @NonNull Optional<StreamSessionFacts> streamSession, boolean endedNormally) {}

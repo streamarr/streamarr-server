@@ -28,13 +28,12 @@ class OpenTrackSwitchesTest {
       StreamSessionRegistration.forNewStreamSession();
   private final StreamSessionRegistration returning =
       StreamSessionRegistration.forNewStreamSession();
-  private final PlaybackFormatAttempt onTheReplaced = new PlaybackFormatAttempt.Pending(replaced);
-  private final PlaybackFormatAttempt onTheSwitch = new PlaybackFormatAttempt.Pending(switchStream);
-  private final PlaybackFormatAttempt onTheReturn = new PlaybackFormatAttempt.Pending(returning);
+  private final CurrentFormatAttempt onTheReplaced = pendingOn(replaced);
+  private final CurrentFormatAttempt onTheSwitch = pendingOn(switchStream);
+  private final CurrentFormatAttempt onTheReturn = pendingOn(returning);
   private final StreamSessionRegistration continued =
       StreamSessionRegistration.forNewStreamSession();
-  private final PlaybackFormatAttempt onTheContinuation =
-      new PlaybackFormatAttempt.Pending(continued);
+  private final CurrentFormatAttempt onTheContinuation = pendingOn(continued);
 
   @Test
   @DisplayName("Should find the switch whose stream session starts beside the current one")
@@ -176,6 +175,10 @@ class OpenTrackSwitchesTest {
         .isThrownBy(() -> oneBeside.opening(another, onTheReplaced));
   }
 
+  private static CurrentFormatAttempt pendingOn(StreamSessionRegistration registration) {
+    return CurrentFormatAttempt.Pending.of(planned(registration), Optional.empty());
+  }
+
   private OpenTrackSwitch besideTheReplaced() {
     return OpenTrackSwitch.builder()
         .id(TrackSwitchId.random())
@@ -186,21 +189,24 @@ class OpenTrackSwitchesTest {
         .earlierEnds(KnownMediaEnds.none())
         .earlierFormatChange(Optional.empty())
         .replaced(replaced)
-        .planned(
-            PlannedStreamSession.builder()
-                .registration(switchStream)
-                .widestVideoFormatConstraint(VideoFormatConstraint.COPY_OR_ENCODE)
-                .softwareContinuation(Optional.empty())
-                .playsWhenCopying(PlayingChoice.requested(VideoQuality.AUTO))
-                .playsWhenEncoding(PlayingChoice.requested(VideoQuality.AUTO))
-                .budgetUse(PlannedStreamSession.BudgetUse.SPENDS_NO_FORMAT_ATTEMPT)
-                .build())
+        .planned(planned(switchStream))
         .stage(
             OpenTrackSwitch.StartingBeside.builder()
                 .replacedOutput(new FailedFormatAttempt.Copy())
                 .heldBackFailure(Optional.empty())
                 .streamSessionStatus(OpenTrackSwitch.StreamSessionStatus.STARTING)
                 .build())
+        .build();
+  }
+
+  private static PlannedStreamSession planned(StreamSessionRegistration registration) {
+    return PlannedStreamSession.builder()
+        .registration(registration)
+        .widestVideoFormatConstraint(VideoFormatConstraint.COPY_OR_ENCODE)
+        .softwareContinuation(Optional.empty())
+        .playsWhenCopying(PlayingChoice.requested(VideoQuality.AUTO))
+        .playsWhenEncoding(PlayingChoice.requested(VideoQuality.AUTO))
+        .budgetUse(PlannedStreamSession.BudgetUse.SPENDS_NO_FORMAT_ATTEMPT)
         .build();
   }
 }
