@@ -788,8 +788,15 @@ public class ProducerLifecycleService {
         });
   }
 
+  // Two threads that each hold one stream session's mutex and wait for the other's wait forever.
   private <T> T withSessionLock(UUID sessionId, Supplier<T> action) {
     var lock = sessionMutex.getMutex(sessionId);
+    if (!lock.isHeldByCurrentThread() && sessionMutex.isAnyMutexHeldByCurrentThread()) {
+      throw new IllegalStateException(
+          "Another stream session's mutex is held while taking the mutex of stream session "
+              + sessionId);
+    }
+
     lock.lock();
     try {
       return action.get();

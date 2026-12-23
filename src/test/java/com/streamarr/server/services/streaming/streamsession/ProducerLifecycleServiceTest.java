@@ -981,6 +981,33 @@ class ProducerLifecycleServiceTest {
     assertThat(session.getVariantHandles()).containsOnlyKeys("480p", "1080p");
   }
 
+  @Test
+  @DisplayName(
+      "Should refuse a second stream session's mutex when an event listener asks for it under the first one's mutex")
+  void shouldRefuseASecondStreamSessionsMutexWhenAnEventListenerAsksForItUnderTheFirstOnesMutex() {
+    var sessionId = startedLadderSession().getSessionId();
+    var otherId = startedLadderSession().getSessionId();
+    events.whilePublishing(_ -> lifecycle.timeUntilStall(otherId, "480p"));
+
+    assertThatThrownBy(
+            () -> lifecycle.prepareRequestedVariant(sessionId, "1080p", "1080p/segment1.m4s"))
+        .isInstanceOf(IllegalStateException.class)
+        .hasMessageContaining(otherId.toString());
+  }
+
+  @Test
+  @DisplayName(
+      "Should take a stream session's mutex again when an event listener asks for it under the same mutex")
+  void shouldTakeAStreamSessionsMutexAgainWhenAnEventListenerAsksForItUnderTheSameMutex() {
+    var sessionId = startedLadderSession().getSessionId();
+    var answers = new ArrayDeque<Duration>();
+    events.whilePublishing(_ -> answers.add(lifecycle.timeUntilStall(sessionId, "480p")));
+
+    lifecycle.prepareRequestedVariant(sessionId, "1080p", "1080p/segment1.m4s");
+
+    assertThat(answers).isNotEmpty();
+  }
+
   /**
    * Parks each registered thread right after it takes a stream session mutex that it tried to take
    * without waiting, until the test releases every parked thread.

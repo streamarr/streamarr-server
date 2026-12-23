@@ -9847,7 +9847,13 @@ class HlsStreamingServiceTest {
         createStreamSessionCommand(seedMediaFile().getId(), UUID.randomUUID(), defaultOptions());
     var interloperOutcome =
         new AtomicReference<Outcome<StreamSession, CreateStreamSessionRejection>>();
-    startOnNextSave.set(() -> interloperOutcome.set(service.createSession(interloper)));
+    // The save holds the refused stream session's mutex, so the other start has its own thread.
+    startOnNextSave.set(() ->
+        interloperOutcome.set(
+            CompletableFuture.supplyAsync(
+                    () -> service.createSession(interloper), Thread::startVirtualThread)
+                .orTimeout(5, TimeUnit.SECONDS)
+                .join()));
 
     var outcome = service.createSession(refused);
 
