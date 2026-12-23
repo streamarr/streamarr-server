@@ -172,6 +172,25 @@ class SubtitleTrackSwitchTest {
     assertThat(liveAtEachChange.getLast()).containsExactly(streamIdOf(switched));
   }
 
+  @Test
+  @DisplayName(
+      "Should announce a subtitle switch when the cleanup of the replaced stream session fails with"
+          + " an error")
+  void shouldAnnounceASubtitleSwitchWhenTheCleanupOfTheReplacedStreamSessionFailsWithAnError() {
+    var started = acceptedPlayback(playback.start(command));
+    storeExtraction(ENGLISH);
+    streams.beforeNextDestroy(() -> {
+      throw new LinkageError("The cleanup is unavailable");
+    });
+    var english = OptionalInt.of(0);
+
+    assertThatThrownBy(() -> switchTo(started, english)).isInstanceOf(LinkageError.class);
+
+    assertThat(readAtEachChange.getLast())
+        .isEqualTo(current(started).currentFormatAttempt())
+        .isNotEqualTo(started.currentFormatAttempt());
+  }
+
   // The fixture allows two format attempts, so a switch that spent one would leave none for the
   // failure that follows.
   @Test
