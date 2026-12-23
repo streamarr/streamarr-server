@@ -17,7 +17,6 @@ import static com.streamarr.server.fixtures.WorkerVerifiedEncoderFixture.libx264
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.assertj.core.api.Assertions.tuple;
-import static org.awaitility.Awaitility.await;
 
 import com.streamarr.server.domain.media.LearnedStreamEnd;
 import com.streamarr.server.domain.media.SourceFileSnapshot;
@@ -1348,7 +1347,7 @@ class ProducerLifecycleServiceTest {
 
     try (var announcement =
         BoundedTask.start(() -> publications.onMediaSegmentPublished(lateUpload))) {
-      await().atMost(BOUND).until(announcement::isAwaitingALatchWithoutDeadline);
+      meterClock.awaitParkedReader();
       var restarted = restartedAheadOfItsViewer(ended);
       restartIsHeldBack.countDown();
       announcement.await(BOUND);
@@ -1399,9 +1398,16 @@ class ProducerLifecycleServiceTest {
   private static final class ParkingMeterClock implements Clock {
 
     private final AtomicReference<CountDownLatch> nextReaderWaitsFor = new AtomicReference<>();
+    private final CountDownLatch readerParked = new CountDownLatch(1);
 
     private void parkNextReaderUntil(CountDownLatch latch) {
       nextReaderWaitsFor.set(latch);
+    }
+
+    private void awaitParkedReader() throws InterruptedException {
+      assertThat(readerParked.await(BOUND.toSeconds(), TimeUnit.SECONDS))
+          .as("a thread must read the meter's time")
+          .isTrue();
     }
 
     @Override
@@ -1411,12 +1417,12 @@ class ProducerLifecycleServiceTest {
 
     @Override
     public long monotonicTime() {
-      Optional.ofNullable(nextReaderWaitsFor.getAndSet(null))
-          .ifPresent(ParkingMeterClock::awaitUnlessInterrupted);
+      Optional.ofNullable(nextReaderWaitsFor.getAndSet(null)).ifPresent(this::parkUntil);
       return Clock.SYSTEM.monotonicTime();
     }
 
-    private static void awaitUnlessInterrupted(CountDownLatch latch) {
+    private void parkUntil(CountDownLatch latch) {
+      readerParked.countDown();
       try {
         latch.await();
       } catch (InterruptedException _) {
