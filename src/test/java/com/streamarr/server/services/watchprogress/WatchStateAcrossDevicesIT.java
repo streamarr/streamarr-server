@@ -190,7 +190,7 @@ class WatchStateAcrossDevicesIT extends AbstractIntegrationTest {
   private void report(StreamSession session, int positionSeconds, PlaybackState state) {
     sessionProgressService.reportStreamSessionTimeline(
         authTestSupport.profileIdentityOf(identity),
-        session.getSessionId(),
+        session.getStreamSessionId(),
         positionSeconds,
         state);
   }
@@ -201,7 +201,7 @@ class WatchStateAcrossDevicesIT extends AbstractIntegrationTest {
             .dataSource(dataSource)
             .table("session_progress")
             .keyColumn("session_id")
-            .rowId(session.getSessionId())
+            .rowId(session.getStreamSessionId())
             .build());
   }
 

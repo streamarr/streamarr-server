@@ -1,7 +1,7 @@
 package com.streamarr.server.services.streaming.streamsession;
 
-import static com.streamarr.server.fixtures.HlsStreamingServiceFixture.hlsStreamingServiceBuilder;
 import static com.streamarr.server.fixtures.PlaybackProbeServiceFixture.playbackProbeServiceBuilder;
+import static com.streamarr.server.fixtures.StreamSessionServiceFixture.streamSessionServiceBuilder;
 import static com.streamarr.server.support.StreamPaths.resourceOf;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.within;
@@ -170,7 +170,7 @@ class HlsCopyPlaylistApiSmokeTest {
   private volatile StreamSession playing;
   private WorkerStreamingSmokeFixture workerFixture;
   private RemoteFfprobeService probes;
-  private HlsStreamingService streamingService;
+  private StreamSessionService streamingService;
   private PlaybackSessionService playbackSessions;
   private MockMvc streamEndpoints;
   private volatile ProducerLifecycleService producerLifecycle;
@@ -212,7 +212,7 @@ class HlsCopyPlaylistApiSmokeTest {
     producerLifecycle = rig.lifecycle();
     workerFixture.creditUploadsTo(rig.mediaSegmentPublications());
     streamingService =
-        hlsStreamingServiceBuilder()
+        streamSessionServiceBuilder()
             .meterRegistry(new SimpleMeterRegistry())
             .mediaFileRepository(mediaFiles)
             .transcodeExecutor(transcodeExecutor)
@@ -243,13 +243,12 @@ class HlsCopyPlaylistApiSmokeTest {
                     rig.coordinator(),
                     new FakeAuthorizationService(this::playbackIdentity, TOKEN),
                     new DirectPlaySourceService(
-                        streamingService,
                         new RemoteTranscodeProperties(namespaceId, sourceRoot.toString()),
                         directPlayMetrics),
                     directPlayMetrics,
                     new SubtitleSegments(subtitleDocuments, properties),
-                    new SubtitleLayerFiles(streamingService, subtitleDocuments),
-                    (_, _, _) -> {}))
+                    new SubtitleLayerFiles(subtitleDocuments),
+                    (id, _, _) -> streamingService.findSession(id).isPresent()))
             .build();
   }
 
@@ -283,7 +282,7 @@ class HlsCopyPlaylistApiSmokeTest {
       if (streamingService != null) {
         streamingService
             .getAllSessions()
-            .forEach(session -> streamingService.destroySession(session.getSessionId()));
+            .forEach(session -> streamingService.endStreamSession(session.getRegistration()));
       }
     } finally {
       workerFixture.close();
@@ -354,9 +353,9 @@ class HlsCopyPlaylistApiSmokeTest {
     var second = startCopyPlayback(source);
     var firstAttempt = first.getHandle().orElseThrow().attemptId();
     var secondAttempt = second.getHandle().orElseThrow().attemptId();
-    assertThat(second.getSessionId())
+    assertThat(second.getStreamSessionId())
         .as("each viewer has a stream session")
-        .isNotEqualTo(first.getSessionId());
+        .isNotEqualTo(first.getStreamSessionId());
     assertThat(secondAttempt).as("each viewer has a copy").isNotEqualTo(firstAttempt);
     var servedToFirst = videoPacketsBeforeTheLastSegment(first);
     var servedToSecond = videoPacketsBeforeTheLastSegment(second);
@@ -535,8 +534,8 @@ class HlsCopyPlaylistApiSmokeTest {
         .untilAsserted(() ->
             assertThat(workerEvents.getEventsOfType(VideoCopyOutputMismatchEvent.class))
                 .singleElement()
-                .extracting(VideoCopyOutputMismatchEvent::streamSessionId)
-                .isEqualTo(session.getSessionId()));
+                .extracting(VideoCopyOutputMismatchEvent::registration)
+                .isEqualTo(session.getRegistration()));
   }
 
   // 24 fps video with a keyframe only where forced, and AAC audio of the same length.
@@ -682,7 +681,7 @@ class HlsCopyPlaylistApiSmokeTest {
         .householdId(viewer.householdId())
         .contextHouseholdId(viewer.contextHouseholdId())
         .profileId(viewer.profileId())
-        .streamSessionId(playing.getSessionId())
+        .streamSessionId(playing.getStreamSessionId())
         .build();
   }
 
@@ -743,7 +742,7 @@ class HlsCopyPlaylistApiSmokeTest {
 
   // A segment request waits for its segment, so each response is bounded.
   private MockHttpServletResponse responseTo(String uri) throws Exception {
-    var request = get(URI.create(resourceOf(playing.getSessionId(), uri)));
+    var request = get(URI.create(resourceOf(playing.getStreamSessionId(), uri)));
     return CompletableFuture.supplyAsync(
             () -> {
               try {

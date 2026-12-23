@@ -8,7 +8,11 @@ import java.util.function.Supplier;
 @FunctionalInterface
 public interface MissingStreamSessions {
 
-  /** Reads no signed decisions while the process holds the stream session (ADR 0119). */
-  void startIfMissing(
+  /**
+   * Answers whether the process holds the stream session then. The signed decisions or live
+   * authority can refuse a start. Reads no signed decisions while the process holds the stream
+   * session (ADR 0119).
+   */
+  boolean ensureStreamSessionPresent(
       UUID streamSessionId, Supplier<StreamRequestUrl> url, AuthenticatedIdentity identity);
 }

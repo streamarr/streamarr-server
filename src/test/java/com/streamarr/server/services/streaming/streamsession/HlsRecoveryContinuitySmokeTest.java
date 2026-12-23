@@ -1,6 +1,7 @@
 package com.streamarr.server.services.streaming.streamsession;
 
-import static com.streamarr.server.fixtures.SeekPriorityFixture.seekPriorityBuilder;
+import static com.streamarr.server.fixtures.JobAttemptPauserFixture.jobAttemptPauserBuilder;
+import static com.streamarr.server.fixtures.Registrations.reg;
 import static com.streamarr.server.fixtures.StreamSessionFixture.defaultSessionBuilder;
 import static com.streamarr.server.fixtures.StreamSessionFixture.remuxDecisionBuilder;
 import static org.assertj.core.api.Assertions.assertThat;
@@ -106,24 +107,24 @@ class HlsRecoveryContinuitySmokeTest {
             .sessionTimeout(Duration.ofSeconds(60))
             .producerStallThreshold(Duration.ofSeconds(10))
             .build();
-    var seekPriority =
-        seekPriorityBuilder()
+    var jobAttemptPauser =
+        jobAttemptPauserBuilder()
             .transcodeExecutor(transcodeExecutor)
-            .segmentStore(segmentStore)
             .runtimeRegistry(runtimeRegistry)
             .properties(properties)
             .build();
     lifecycle =
         ProducerLifecycleService.builder()
             .transcodeExecutor(transcodeExecutor)
+            .unservedSegments(UnservedSegmentsFixture.unservedSegments())
             .eventPublisher(new CapturingEventPublisher())
             .segmentStore(segmentStore)
             .properties(properties)
             .runtimeRegistry(runtimeRegistry)
             .sessionMutex(new MutexFactory<>())
-            .seekPriority(seekPriority)
+            .jobAttemptPauser(jobAttemptPauser)
             .build();
-    workerFixture.creditUploadsTo(new MediaSegmentPublicationListener(seekPriority));
+    workerFixture.creditUploadsTo(new MediaSegmentPublicationListener(jobAttemptPauser));
     coordinator =
         SegmentDeliveryCoordinator.builder()
             .segmentStore(segmentStore)
@@ -145,7 +146,7 @@ class HlsRecoveryContinuitySmokeTest {
     }
 
     workerFixture.stopStreamSessionsAndClose(
-        runtimeRegistry.findAll().stream().map(StreamSession::getSessionId).toList());
+        runtimeRegistry.findAll().stream().map(StreamSession::getRegistration).toList());
   }
 
   @Test
@@ -153,16 +154,17 @@ class HlsRecoveryContinuitySmokeTest {
   void shouldContinueAbsoluteTimelineWhenDeadProducerIsReplaced() throws Exception {
     var session = startedSession();
     assertThat(session.getHandle().orElseThrow().processId()).isEmpty();
-    var sessionId = session.getSessionId();
+    var sessionId = session.getStreamSessionId();
     await()
         .atMost(30, TimeUnit.SECONDS)
         .until(() ->
-            segmentStore.segmentExists(sessionId, "segment0.m4s")
-                && segmentStore.segmentExists(sessionId, "segment1.m4s"));
+            segmentStore.segmentExists(reg(sessionId), "segment0.m4s")
+                && segmentStore.segmentExists(reg(sessionId), "segment1.m4s"));
 
     killProducerAndDropSegmentsFrom(session, 2);
 
-    var delivery = coordinator.deliver(sessionId, StreamSession.defaultVariant(), "segment2.m4s");
+    var delivery =
+        coordinator.deliver(reg(sessionId), StreamSession.defaultVariant(), "segment2.m4s");
 
     assertThat(delivery).isInstanceOf(SegmentDelivery.Ready.class);
     var replacementCommand =
@@ -186,24 +188,25 @@ class HlsRecoveryContinuitySmokeTest {
     // The replacement emits a contiguous run from the requested index, never a lone segment.
     await()
         .atMost(30, TimeUnit.SECONDS)
-        .until(() -> segmentStore.segmentExists(sessionId, "segment3.m4s"));
+        .until(() -> segmentStore.segmentExists(reg(sessionId), "segment3.m4s"));
   }
 
   @Test
   @DisplayName("Should keep the stored initialization segment when a dead producer is replaced")
   void shouldKeepStoredInitializationSegmentWhenDeadProducerIsReplaced() throws Exception {
     var session = startedSession();
-    var sessionId = session.getSessionId();
+    var sessionId = session.getStreamSessionId();
     await()
         .atMost(30, TimeUnit.SECONDS)
         .until(() ->
-            segmentStore.segmentExists(sessionId, "init.mp4")
-                && segmentStore.segmentExists(sessionId, "segment0.m4s"));
+            segmentStore.segmentExists(reg(sessionId), "init.mp4")
+                && segmentStore.segmentExists(reg(sessionId), "segment0.m4s"));
     var storedInitialization = StoredSegments.bytes(segmentStore, sessionId, "init.mp4");
 
     killProducerAndDropSegmentsFrom(session, 1);
 
-    var delivery = coordinator.deliver(sessionId, StreamSession.defaultVariant(), "segment1.m4s");
+    var delivery =
+        coordinator.deliver(reg(sessionId), StreamSession.defaultVariant(), "segment1.m4s");
 
     assertThat(delivery)
         .as("the replacement attempt's initialization segment matched the stored one")
@@ -226,6 +229,7 @@ class HlsRecoveryContinuitySmokeTest {
                 remuxDecisionBuilder().videoSource(mediaProbe.videoPlaybackFacts()).build())
             .build();
     runtimeRegistry.save(session);
+    segmentStore.acceptSegmentsOf(session.getRegistration());
     lifecycle.startFirstListedVariant(session);
     return session;
   }
@@ -241,7 +245,8 @@ class HlsRecoveryContinuitySmokeTest {
     await()
         .atMost(10, TimeUnit.SECONDS)
         .until(() ->
-            !transcodeExecutor.isRunning(session.getSessionId(), StreamSession.defaultVariant()));
+            !transcodeExecutor.isRunning(
+                session.getRegistration(), StreamSession.defaultVariant()));
 
     var sessionFolder = StreamSessionFolders.onlyIn(segmentFolder);
     for (var index = firstMissingIndex; index < 16; index++) {
@@ -256,6 +261,6 @@ class HlsRecoveryContinuitySmokeTest {
   private Path decodableMediaFile(UUID sessionId, String segmentName) throws Exception {
     var media = temporaryDirectory.resolve("decodable-" + segmentName + ".mp4");
     return Files.write(
-        media, Fmp4Fixture.withInitializationSegment(segmentStore, sessionId, segmentName));
+        media, Fmp4Fixture.withInitializationSegment(segmentStore, reg(sessionId), segmentName));
   }
 }

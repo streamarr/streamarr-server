@@ -1,13 +1,14 @@
 package com.streamarr.server.services.streaming.playbacksession;
 
-import com.streamarr.server.domain.streaming.StreamSession;
+import com.streamarr.server.domain.streaming.StreamSessionFacts;
 import java.util.Optional;
 import lombok.Builder;
 import lombok.NonNull;
 
 /**
- * What the streaming service held for a stream session that a worker reported failed: the stream
- * session as its playback session may access it, and whether it ended normally.
+ * What the streaming service held for the start that a worker reported failed: its stream session
+ * while that start is registered, and whether it ended normally.
  */
 @Builder
-record ReportedStreamSession(@NonNull Optional<StreamSession> session, boolean endedNormally) {}
+record ReportedStreamSession(
+    @NonNull Optional<StreamSessionFacts> streamSession, boolean endedNormally) {}

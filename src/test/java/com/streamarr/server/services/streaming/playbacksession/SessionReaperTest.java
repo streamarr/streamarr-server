@@ -4,12 +4,14 @@ import static com.streamarr.server.fixtures.AuthenticatedIdentityFixture.account
 import static com.streamarr.server.fixtures.PlaybackSessionFixture.acceptedPlayback;
 import static com.streamarr.server.fixtures.PlaybackSessionFixture.playbackServiceBuilder;
 import static com.streamarr.server.fixtures.PlaybackSessionFixture.startPlaybackBuilder;
+import static com.streamarr.server.fixtures.Registrations.reg;
 import static com.streamarr.server.fixtures.StreamSessionFixture.playbackRequest;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatNoException;
 
 import com.streamarr.server.domain.streaming.EncoderPreset;
 import com.streamarr.server.domain.streaming.StreamSession;
+import com.streamarr.server.domain.streaming.StreamSessionRegistration;
 import com.streamarr.server.domain.streaming.StreamingOptions;
 import com.streamarr.server.domain.streaming.TranscodeHandle;
 import com.streamarr.server.domain.streaming.TranscodeRequest;
@@ -118,7 +120,7 @@ class SessionReaperTest {
         .next()
         .setLastAccessedAt(now.minus(Duration.ofHours(25)));
     streamingService.addSession(buildSession(now.minus(Duration.ofHours(25))));
-    streamingService.failNextDestroy(initial.currentFormatAttempt().streamSessionId());
+    streamingService.failNextEnd(initial.currentFormatAttempt().streamSessionId());
     var cleanup = reaperBuilder().build();
 
     assertThatNoException().isThrownBy(cleanup::reapSessions);
@@ -145,10 +147,10 @@ class SessionReaperTest {
     var initial = acceptedPlayback(playback.start(command));
     var unrelated = startPlaybackBuilder().build();
     var retained = acceptedPlayback(playback.start(unrelated));
-    var childId = initial.currentFormatAttempt().streamSessionId();
+    var child = initial.currentFormatAttempt().registration();
     playback.onVideoCopyOutputMismatch(
-        new VideoCopyOutputMismatchEvent(childId, UUID.randomUUID(), "default"));
-    streamingService.destroySession(childId);
+        new VideoCopyOutputMismatchEvent(child, UUID.randomUUID(), "default"));
+    streamingService.endStreamSession(child);
     assertThat(
             playback
                 .access(PlaybackSessionFixture.playbackRequest(initial, command))
@@ -163,7 +165,7 @@ class SessionReaperTest {
     assertThat(playback.access(PlaybackSessionFixture.playbackRequest(retained, unrelated)))
         .contains(retained);
     assertThat(streamingService.getAllSessions())
-        .extracting(StreamSession::getSessionId)
+        .extracting(StreamSession::getStreamSessionId)
         .containsExactly(retained.currentFormatAttempt().streamSessionId());
   }
 
@@ -173,7 +175,7 @@ class SessionReaperTest {
     playback = playbackServiceBuilder(streamingService).build();
     var command = startPlaybackBuilder().build();
     var initial = acceptedPlayback(playback.start(command));
-    var oldChildId = initial.currentFormatAttempt().streamSessionId();
+    var oldChild = initial.currentFormatAttempt().registration();
     streamingService
         .getAllSessions()
         .iterator()
@@ -181,7 +183,7 @@ class SessionReaperTest {
         .setLastAccessedAt(clock.instant().minus(Duration.ofHours(25)));
     streamingService.afterNextSnapshot(() ->
         playback.onVideoCopyOutputMismatch(
-            new VideoCopyOutputMismatchEvent(oldChildId, UUID.randomUUID(), "default")));
+            new VideoCopyOutputMismatchEvent(oldChild, UUID.randomUUID(), "default")));
 
     reaperBuilder().build().reapSessions();
 
@@ -191,9 +193,9 @@ class SessionReaperTest {
             .orElseThrow()
             .currentFormatAttempt();
     assertThat(current).isInstanceOf(PlaybackFormatAttempt.Ready.class);
-    assertThat(current.streamSessionId()).isNotEqualTo(oldChildId);
+    assertThat(current.streamSessionId()).isNotEqualTo(oldChild.streamSessionId());
     assertThat(streamingService.getAllSessions())
-        .extracting(StreamSession::getSessionId)
+        .extracting(StreamSession::getStreamSessionId)
         .containsExactly(current.streamSessionId());
   }
 
@@ -202,15 +204,15 @@ class SessionReaperTest {
   void shouldCloseLogicalPlaybackBeforeAnExpiredChildReportsAFormatMismatch() {
     var command = startPlaybackBuilder().build();
     var initial = acceptedPlayback(playback.start(command));
-    var childId = initial.currentFormatAttempt().streamSessionId();
+    var child = initial.currentFormatAttempt().registration();
     streamingService
         .getAllSessions()
         .iterator()
         .next()
         .setLastAccessedAt(clock.instant().minus(Duration.ofHours(25)));
-    streamingService.beforeNextDestroy(() ->
+    streamingService.beforeNextEnd(() ->
         playback.onVideoCopyOutputMismatch(
-            new VideoCopyOutputMismatchEvent(childId, UUID.randomUUID(), "default")));
+            new VideoCopyOutputMismatchEvent(child, UUID.randomUUID(), "default")));
 
     reaper.reapSessions();
     work.forEach(Runnable::run);
@@ -238,18 +240,18 @@ class SessionReaperTest {
 
     reaper.reapSessions();
 
-    assertThat(streamingService.accessSession(playbackRequest(session))).isPresent();
+    assertThat(streamingService.accessSession(playbackRequest(session)).granted()).isPresent();
   }
 
   @Test
-  @DisplayName("Should destroy session when idle past retention timeout")
-  void shouldDestroySessionWhenIdlePastRetentionTimeout() {
+  @DisplayName("Should end stream session when idle past retention timeout")
+  void shouldEndStreamSessionWhenIdlePastRetentionTimeout() {
     var session = buildSession(clock.instant().minusSeconds(90_000));
     streamingService.addSession(session);
 
     reaper.reapSessions();
 
-    assertThat(streamingService.accessSession(playbackRequest(session))).isEmpty();
+    assertThat(streamingService.accessSession(playbackRequest(session)).granted()).isEmpty();
   }
 
   @Test
@@ -302,15 +304,16 @@ class SessionReaperTest {
 
   @Test
   @DisplayName(
-      "Should destroy a session idle past one hour when no ServerAdmin has changed the retention")
-  void shouldDestroySessionIdlePastOneHourWhenNoServerAdminHasChangedRetention() {
+      "Should end a stream session idle past one hour when no ServerAdmin has changed the"
+          + " retention")
+  void shouldEndStreamSessionIdlePastOneHourWhenNoServerAdminHasChangedRetention() {
     var session = buildSession(clock.instant());
     streamingService.addSession(session);
     clock.advance(Duration.ofMinutes(61));
 
     reaper.reapSessions();
 
-    assertThat(streamingService.accessSession(playbackRequest(session))).isEmpty();
+    assertThat(streamingService.accessSession(playbackRequest(session)).granted()).isEmpty();
   }
 
   @Test
@@ -320,7 +323,7 @@ class SessionReaperTest {
     playback = playbackServiceBuilder(streamingService).clock(clock).build();
     var command = startPlaybackBuilder().build();
     var initial = acceptedPlayback(playback.start(command));
-    streamingService.destroySession(initial.currentFormatAttempt().streamSessionId());
+    streamingService.endStreamSession(initial.currentFormatAttempt().registration());
     clock.advance(Duration.ofMinutes(61));
 
     reaperBuilder().build().reapSessions();
@@ -339,12 +342,12 @@ class SessionReaperTest {
 
     reaper.reapSessions();
 
-    assertThat(streamingService.accessSession(playbackRequest(session))).isPresent();
+    assertThat(streamingService.accessSession(playbackRequest(session)).granted()).isPresent();
 
     clock.advance(Duration.ofMinutes(61));
     reaper.reapSessions();
 
-    assertThat(streamingService.accessSession(playbackRequest(session))).isEmpty();
+    assertThat(streamingService.accessSession(playbackRequest(session)).granted()).isEmpty();
   }
 
   @Test
@@ -360,7 +363,7 @@ class SessionReaperTest {
     reaper.reapSessions();
 
     assertThat(idle.getHandle().orElseThrow().status()).isEqualTo(TranscodeStatus.SUSPENDED);
-    assertThat(streamingService.accessSession(playbackRequest(old))).isPresent();
+    assertThat(streamingService.accessSession(playbackRequest(old)).granted()).isPresent();
     assertThat(
             meters
                 .counter("streamarr.streaming.contained_failures", "operation", "retention_read")
@@ -378,7 +381,7 @@ class SessionReaperTest {
     reaper.reapSessions();
 
     assertThat(session.getHandle().orElseThrow().status()).isEqualTo(TranscodeStatus.SUSPENDED);
-    assertThat(streamingService.accessSession(playbackRequest(session))).isPresent();
+    assertThat(streamingService.accessSession(playbackRequest(session)).granted()).isPresent();
   }
 
   @Test
@@ -391,7 +394,7 @@ class SessionReaperTest {
     reaper.reapSessions();
 
     assertThat(session.getHandle().orElseThrow().status()).isEqualTo(TranscodeStatus.FAILED);
-    assertThat(streamingService.accessSession(playbackRequest(session))).isPresent();
+    assertThat(streamingService.accessSession(playbackRequest(session)).granted()).isPresent();
   }
 
   @Test
@@ -402,7 +405,7 @@ class SessionReaperTest {
 
     reaper.reapSessions();
 
-    assertThat(executor.getStopped()).contains(session.getSessionId());
+    assertThat(executor.getStopped()).contains(session.getStreamSessionId());
   }
 
   @Test
@@ -413,7 +416,7 @@ class SessionReaperTest {
 
     reaper.reapSessions();
 
-    assertThat(streamingService.accessSession(playbackRequest(session))).isPresent();
+    assertThat(streamingService.accessSession(playbackRequest(session)).granted()).isPresent();
   }
 
   @Test
@@ -422,7 +425,7 @@ class SessionReaperTest {
     var session = buildSession(clock.instant().minusSeconds(10));
     session.setHandle(StreamSessionFixture.mintHandle(1234L, TranscodeStatus.ACTIVE));
     streamingService.addSession(session);
-    executor.markDead(session.getSessionId());
+    executor.markDead(session.getStreamSessionId());
 
     reaper.reapSessions();
 
@@ -455,7 +458,7 @@ class SessionReaperTest {
 
     executor.start(
         TranscodeRequest.builder()
-            .sessionId(session.getSessionId())
+            .registration(session.getRegistration())
             .sourcePath(Path.of("/media/movie.mkv"))
             .targetSegmentDuration(6)
             .transcodeDecision(session.getTranscodeDecision())
@@ -483,11 +486,11 @@ class SessionReaperTest {
     var expired = buildSession(clock.instant().minusSeconds(90_000));
     streamingService.addSession(failing);
     streamingService.addSession(expired);
-    executor.failOnStop(failing.getSessionId());
+    executor.failOnStop(failing.getStreamSessionId());
 
     assertThatNoException().isThrownBy(reaper::reapSessions);
 
-    assertThat(streamingService.accessSession(playbackRequest(expired))).isEmpty();
+    assertThat(streamingService.accessSession(playbackRequest(expired)).granted()).isEmpty();
   }
 
   @Test
@@ -497,7 +500,7 @@ class SessionReaperTest {
     var registry = new FakeRuntimeStreamSessionRegistry();
     streamingService = new FakeCreatingStreamingService(registry);
     var session = StreamSessionFixture.defaultSessionBuilder().build();
-    var sessionId = session.getSessionId();
+    var sessionId = session.getStreamSessionId();
     streamingService.addSession(session);
     var beforeTheNextLock = new AtomicReference<Runnable>(() -> {});
     producerLifecycle =
@@ -509,9 +512,9 @@ class SessionReaperTest {
             .sessionMutex(
                 new MutexFactory<>() {
                   @Override
-                  public ReentrantLock getMutex(UUID lockedSessionId) {
+                  public ReentrantLock getMutex(StreamSessionRegistration registration) {
                     beforeTheNextLock.getAndSet(() -> {}).run();
-                    return super.getMutex(lockedSessionId);
+                    return super.getMutex(registration);
                   }
                 })
             .build()
@@ -520,12 +523,13 @@ class SessionReaperTest {
     var runningAttempt = session.getHandle().orElseThrow().attemptId();
     session.setLastAccessedAt(clock.instant().minusSeconds(120));
     // The sweep found the stream session idle and has yet to take its mutex.
-    beforeTheNextLock.set(() -> registry.touch(sessionId, clock.instant()));
+    beforeTheNextLock.set(
+        () -> registry.touch(registry.registrationOf(sessionId), clock.instant()));
 
     reaperBuilder().build().reapSessions();
 
     assertThat(executor.getStopped()).isEmpty();
-    assertThat(executor.isRunning(sessionId, StreamSession.defaultVariant())).isTrue();
+    assertThat(executor.isRunning(reg(sessionId), StreamSession.defaultVariant())).isTrue();
     assertThat(session.getHandle().orElseThrow().attemptId()).isEqualTo(runningAttempt);
     assertThat(session.getHandle().orElseThrow().status()).isEqualTo(TranscodeStatus.ACTIVE);
   }
@@ -546,18 +550,18 @@ class SessionReaperTest {
     executor =
         new FakeTranscodeExecutor() {
           @Override
-          public void stop(UUID sessionId) {
+          public void stop(StreamSessionRegistration registration) {
             sweepStopsTheJobAttempt.countDown();
             awaitWithinBound(sessionMutex.contended);
-            super.stop(sessionId);
+            super.stop(registration);
           }
 
           @Override
           public TranscodeHandle start(TranscodeRequest request) {
             var handle = super.start(request);
             var firstSegment = SegmentNames.mediaSegmentName(request.startSequenceNumber());
-            store.addSegment(request.sessionId(), firstSegment, new byte[] {1});
-            heldRequests.wakeVariant(request.sessionId(), request.variantLabel());
+            store.addSegment(request.registration(), firstSegment, new byte[] {1});
+            heldRequests.wakeVariant(request.registration(), request.variantLabel());
             return handle;
           }
         };
@@ -578,23 +582,24 @@ class SessionReaperTest {
     try (var request =
         BoundedTask.start(() -> {
           awaitWithinBound(sweepStopsTheJobAttempt);
-          registry.touch(session.getSessionId(), clock.instant());
+          registry.touch(session.getRegistration(), clock.instant());
           return rig.coordinator()
-              .deliver(session.getSessionId(), StreamSession.defaultVariant(), "segment5.m4s");
+              .deliver(session.getRegistration(), StreamSession.defaultVariant(), "segment5.m4s");
         })) {
       reaperBuilder().build().reapSessions();
 
       assertThat(request.await(Duration.ofSeconds(5))).isInstanceOf(SegmentDelivery.Ready.class);
     }
 
-    assertThat(executor.getStopped()).containsExactly(session.getSessionId());
-    assertThat(executor.isRunning(session.getSessionId(), StreamSession.defaultVariant())).isTrue();
+    assertThat(executor.getStopped()).containsExactly(session.getStreamSessionId());
+    assertThat(executor.isRunning(session.getRegistration(), StreamSession.defaultVariant()))
+        .isTrue();
     assertThat(session.getHandle().orElseThrow().attemptId()).isNotEqualTo(stoppedAttempt);
     assertThat(session.getHandle().orElseThrow().status()).isEqualTo(TranscodeStatus.ACTIVE);
   }
 
   /** Its one mutex reports the first thread that finds it held, just before that thread waits. */
-  private static final class ContendedMutexFactory extends MutexFactory<UUID> {
+  private static final class ContendedMutexFactory extends MutexFactory<StreamSessionRegistration> {
 
     private final CountDownLatch contended = new CountDownLatch(1);
     private final ReentrantLock mutex =
@@ -611,7 +616,7 @@ class SessionReaperTest {
         };
 
     @Override
-    public ReentrantLock getMutex(UUID sessionId) {
+    public ReentrantLock getMutex(StreamSessionRegistration registration) {
       return mutex;
     }
   }
@@ -654,7 +659,7 @@ class SessionReaperTest {
 
     executor.start(
         TranscodeRequest.builder()
-            .sessionId(session.getSessionId())
+            .registration(session.getRegistration())
             .sourcePath(Path.of("/media/movie.mkv"))
             .targetSegmentDuration(6)
             .transcodeDecision(session.getTranscodeDecision())
@@ -666,7 +671,7 @@ class SessionReaperTest {
             .build());
     executor.start(
         TranscodeRequest.builder()
-            .sessionId(session.getSessionId())
+            .registration(session.getRegistration())
             .sourcePath(Path.of("/media/movie.mkv"))
             .targetSegmentDuration(6)
             .transcodeDecision(session.getTranscodeDecision())

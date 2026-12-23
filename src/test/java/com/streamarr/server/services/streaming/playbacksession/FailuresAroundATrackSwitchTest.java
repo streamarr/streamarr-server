@@ -100,6 +100,7 @@ import com.streamarr.server.domain.streaming.SourceContainer;
 import com.streamarr.server.domain.streaming.StreamDelivery;
 import com.streamarr.server.domain.streaming.StreamInfo;
 import com.streamarr.server.domain.streaming.StreamSession;
+import com.streamarr.server.domain.streaming.StreamSessionRegistration;
 import com.streamarr.server.domain.streaming.StreamSessionSubtitles;
 import com.streamarr.server.domain.streaming.StreamingOptions;
 import com.streamarr.server.domain.streaming.SubtitleRendition;
@@ -3105,7 +3106,8 @@ class FailuresAroundATrackSwitchTest {
     var answer = requestTheSwitch();
     failAt(Moment.AFTER_THE_SWITCH_ANSWERED);
     if (row.failsAt(Moment.AFTER_THE_FIRST_SEGMENT)) {
-      playback.onMediaSegmentStored(new MediaSegmentStoredEvent(switchsId, "segment0.m4s"));
+      playback.onMediaSegmentStored(
+          new MediaSegmentStoredEvent(registrationOf(switchsId), "segment0.m4s"));
       failAt(Moment.AFTER_THE_FIRST_SEGMENT);
     }
 
@@ -3151,7 +3153,7 @@ class FailuresAroundATrackSwitchTest {
     }
 
     streams.whileNextSessionStarts(() -> {
-      switchsId = creations.getLast().streamSessionId();
+      switchsId = creations.getLast().registration().streamSessionId();
       failAt(Moment.WHILE_THE_SWITCH_STARTS);
       throwWhenTheCreationFails();
     });
@@ -3239,11 +3241,12 @@ class FailuresAroundATrackSwitchTest {
                   .build());
       case A_COPY_OUTPUT_MISMATCH ->
           playback.onVideoCopyOutputMismatch(
-              new VideoCopyOutputMismatchEvent(id, UUID.randomUUID(), VARIANT));
+              new VideoCopyOutputMismatchEvent(registrationOf(id), UUID.randomUUID(), VARIANT));
       case A_COPIED_VARIANT_THAT_RAN_SHORT -> {
-        playback.onMediaSegmentStored(new MediaSegmentStoredEvent(id, "segment0.m4s"));
+        playback.onMediaSegmentStored(
+            new MediaSegmentStoredEvent(registrationOf(id), "segment0.m4s"));
         playback.onCopiedVariantRanShort(
-            new CopiedVariantRanShortEvent(id, UUID.randomUUID(), VARIANT));
+            new CopiedVariantRanShortEvent(registrationOf(id), UUID.randomUUID(), VARIANT));
       }
       case COPIED_AUDIO_WITHOUT_SAMPLES ->
           playback.onCopiedStreamsWithoutSamples(withoutSamples(id, audioStreamOf(id), false));
@@ -3251,22 +3254,21 @@ class FailuresAroundATrackSwitchTest {
           playback.onCopiedStreamsWithoutSamples(withoutSamples(id, 0, true));
       case A_FAILED_DOLBY_VISION_CONVERSION ->
           playback.onDolbyVisionConversionFailed(
-              new DolbyVisionConversionFailedEvent(id, UUID.randomUUID(), VARIANT));
+              new DolbyVisionConversionFailedEvent(registrationOf(id), UUID.randomUUID(), VARIANT));
       case AN_INVALID_SPECIFICATION -> terminal(id, TranscodeFailure.INVALID_SPECIFICATION);
       case A_SEGMENT_OVER_THE_CAP -> terminal(id, TranscodeFailure.SEGMENT_CAP_EXCEEDED);
       case A_HARDWARE_ENCODER_FAILURE ->
           playback.onRequestedVariantHardwareEncoderFailed(
-              new RequestedVariantHardwareEncoderFailedEvent(id, VARIANT));
+              new RequestedVariantHardwareEncoderFailedEvent(registrationOf(id), VARIANT));
       case A_REFUSED_CREATION, A_CREATION_THAT_NO_WORKER_RUNS, A_CREATION_THAT_THROWS -> {
         // The switch's creation itself fails: see requestTheSwitch.
       }
     }
   }
 
-  private static CopiedStreamsWithoutSamplesEvent withoutSamples(
-      UUID id, int streamIndex, boolean video) {
+  private CopiedStreamsWithoutSamplesEvent withoutSamples(UUID id, int streamIndex, boolean video) {
     return CopiedStreamsWithoutSamplesEvent.builder()
-        .streamSessionId(id)
+        .registration(registrationOf(id))
         .jobAttemptId(UUID.randomUUID())
         .variantLabel(VARIANT)
         .streamIndexes(Set.of(streamIndex))
@@ -3281,15 +3283,19 @@ class FailuresAroundATrackSwitchTest {
 
   private CreateStreamSessionCommand commandOf(UUID id) {
     return creations.stream()
-        .filter(creation -> creation.streamSessionId().equals(id))
+        .filter(creation -> creation.registration().streamSessionId().equals(id))
         .findFirst()
         .orElseThrow();
+  }
+
+  private StreamSessionRegistration registrationOf(UUID id) {
+    return commandOf(id).registration();
   }
 
   private void terminal(UUID id, TranscodeFailure failure) {
     playback.onTerminalTranscodeFailure(
         TerminalTranscodeFailureEvent.builder()
-            .streamSessionId(id)
+            .registration(registrationOf(id))
             .jobAttemptId(UUID.randomUUID())
             .variantLabel(VARIANT)
             .failure(failure)
@@ -3480,8 +3486,9 @@ class FailuresAroundATrackSwitchTest {
   private Playing playingOf(PlaybackFormatAttempt attempt) {
     return switch (attempt) {
       case PlaybackFormatAttempt.Ready(var session) ->
-          new Plays(roleOf(session.getSessionId()), outputOf(session), trackOf(session));
-      case PlaybackFormatAttempt.Pending(var id) -> new Starts(roleOf(id));
+          new Plays(roleOf(session.getStreamSessionId()), outputOf(session), trackOf(session));
+      case PlaybackFormatAttempt.Pending(var registration) ->
+          new Starts(roleOf(registration.streamSessionId()));
       case PlaybackFormatAttempt.Failed(var _, var reason) -> new Ended(reason);
     };
   }
@@ -3539,7 +3546,7 @@ class FailuresAroundATrackSwitchTest {
       return Track.NO_SWITCHED_TRACK;
     }
 
-    var command = commandOf(session.getSessionId());
+    var command = commandOf(session.getStreamSessionId());
     if (row.trackSwitch.kind.chooses(command)) {
       return Track.THE_CHOSEN_TRACK;
     }

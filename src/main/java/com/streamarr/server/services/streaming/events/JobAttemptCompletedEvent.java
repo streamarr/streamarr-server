@@ -2,6 +2,7 @@ package com.streamarr.server.services.streaming.events;
 
 import com.streamarr.server.domain.streaming.SourceEndedEarly;
 import com.streamarr.server.domain.streaming.SourceStreamEnd;
+import com.streamarr.server.domain.streaming.StreamSessionRegistration;
 import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
@@ -15,7 +16,7 @@ import lombok.NonNull;
  */
 @Builder
 public record JobAttemptCompletedEvent(
-    @NonNull UUID streamSessionId,
+    @NonNull StreamSessionRegistration registration,
     @NonNull UUID jobAttemptId,
     @NonNull String variantLabel,
     int startSequenceNumber,

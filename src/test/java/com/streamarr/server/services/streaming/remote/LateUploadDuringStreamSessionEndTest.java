@@ -1,5 +1,7 @@
 package com.streamarr.server.services.streaming.remote;
 
+import static com.streamarr.server.fixtures.Registrations.reg;
+import static com.streamarr.server.services.streaming.remote.LiveWorkerConnectionRegistryFixture.registered;
 import static com.streamarr.server.services.streaming.remote.LiveWorkerConnectionRegistryFixture.registration;
 import static com.streamarr.server.services.streaming.remote.LiveWorkerConnectionRegistryFixture.startBlocked;
 import static com.streamarr.server.services.streaming.remote.LiveWorkerConnectionRegistryFixture.variantJob;
@@ -51,6 +53,7 @@ class LateUploadDuringStreamSessionEndTest {
     var stoppedJob = variantJob();
     var lateJob = otherVariantOf(stoppedJob);
     var streamSessionId = fromProto(stoppedJob.getStreamSessionId());
+    lateStore.acceptSegmentsOf(reg(streamSessionId));
     var stopped = connectAndStart(listener, FIRST_STOPPED, stoppedJob);
     var leaving = connectAndStart(listener, LAST_STOPPED, lateJob);
 
@@ -68,12 +71,13 @@ class LateUploadDuringStreamSessionEndTest {
                 () -> leaving.upload(leaving.segmentOf(lateJob, "segment0.m4s")));
         var end =
             startBlocked(
-                new FutureTask<Void>(() -> sessions.destroyStreamSession(streamSessionId), null));
+                new FutureTask<Void>(
+                    () -> sessions.destroyStreamSession(reg(streamSessionId)), null));
         leaving.disconnect();
         stoppedStore.releasePublication();
         assertThat(end).succeedsWithin(BOUND);
         assertThat(stoppedUpload).succeedsWithin(BOUND);
-        lateStore.deleteSession(streamSessionId);
+        lateStore.deleteSegmentsOf(reg(streamSessionId));
 
         lateStore.releasePublication();
 
@@ -99,7 +103,10 @@ class LateUploadDuringStreamSessionEndTest {
   private static ReportingWorker connectAndStart(
       InProcessListener listener, UUID workerId, VariantJob job) {
     var worker = ReportingWorker.connect(listener, registration(workerId, 1));
-    assertThat(listener.sessions().dispatchTo(worker.executionTarget(), job, Optional.empty()))
+    assertThat(
+            listener
+                .sessions()
+                .dispatchTo(worker.executionTarget(), registered(job), Optional.empty()))
         .isInstanceOf(JobDispatch.Dispatched.class);
     return worker;
   }

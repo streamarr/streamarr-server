@@ -1,7 +1,7 @@
 package com.streamarr.server.services.streaming.remote;
 
-import static com.streamarr.server.fixtures.HlsStreamingServiceFixture.hlsStreamingServiceBuilder;
 import static com.streamarr.server.fixtures.ProbeFixture.keyframesEvery;
+import static com.streamarr.server.fixtures.Registrations.reg;
 import static com.streamarr.server.fixtures.RemoteWorkerFixtures.SOURCE_NAMESPACE_ID;
 import static com.streamarr.server.fixtures.RemoteWorkerFixtures.awaitExposedWorker;
 import static com.streamarr.server.fixtures.RemoteWorkerFixtures.plaintextChannelBuilder;
@@ -10,6 +10,7 @@ import static com.streamarr.server.fixtures.RemoteWorkerFixtures.softwareEncoder
 import static com.streamarr.server.fixtures.StreamSessionFixture.defaultProbeBuilder;
 import static com.streamarr.server.fixtures.StreamSessionFixture.defaultSessionBuilder;
 import static com.streamarr.server.fixtures.StreamSessionFixture.fullTranscodeDecision;
+import static com.streamarr.server.fixtures.StreamSessionServiceFixture.streamSessionServiceBuilder;
 import static com.streamarr.server.services.streaming.remote.protocol.ProtoUuid.fromProto;
 import static com.streamarr.server.services.streaming.remote.protocol.ProtoUuid.toProto;
 import static com.streamarr.transcode.v1.TranscodeMode.TRANSCODE_MODE_FULL_TRANSCODE;
@@ -115,12 +116,12 @@ class RemoteFormatFailureIT {
         var waiting =
             rig.sessions
                 .heldSegmentRequests()
-                .nextWake(rig.session.getSessionId(), StreamSession.defaultVariant())) {
+                .nextWake(rig.session.getRegistration(), StreamSession.defaultVariant())) {
       rig.executor.start(rig.requestBuilder().build());
       worker.fail(worker.nextJob());
 
       assertThat(waiting.await(Duration.ofSeconds(5))).isTrue();
-      assertThat(rig.executor.terminalFailure(rig.session.getSessionId()))
+      assertThat(rig.executor.terminalFailure(rig.session.getRegistration()))
           .contains(TranscodeFailure.OUTPUT_MISMATCH);
     }
   }
@@ -136,9 +137,9 @@ class RemoteFormatFailureIT {
 
       rig.streaming
           .lifecycle()
-          .suspendIfLastAccessedBefore(rig.session.getSessionId(), Instant.MAX);
+          .suspendIfLastAccessedBefore(rig.session.getRegistration(), Instant.MAX);
 
-      assertThat(rig.executor.terminalFailure(rig.session.getSessionId()))
+      assertThat(rig.executor.terminalFailure(rig.session.getRegistration()))
           .contains(TranscodeFailure.OUTPUT_MISMATCH);
       assertThat(rig.deliver()).isInstanceOf(SegmentDelivery.Unrecoverable.class);
       var restartRequest = rig.requestBuilder().build();
@@ -149,15 +150,15 @@ class RemoteFormatFailureIT {
   }
 
   @Test
-  @DisplayName("Should discard a terminal copy failure when the stream session is destroyed")
-  void shouldDiscardTerminalCopyFailureWhenStreamSessionIsDestroyed() throws Exception {
+  @DisplayName("Should discard a terminal copy failure when the stream session ends")
+  void shouldDiscardTerminalCopyFailureWhenStreamSessionEnds() throws Exception {
     try (var rig = new FailureRig(new CapturingEventPublisher());
         var worker = new TestWorker(rig)) {
       rig.session.setHandle(rig.executor.start(rig.requestBuilder().build()));
       worker.fail(worker.nextJob());
       rig.awaitStopped();
       var service =
-          hlsStreamingServiceBuilder()
+          streamSessionServiceBuilder()
               .meterRegistry(new SimpleMeterRegistry())
               .runtimeRegistry(rig.registry)
               .producerLifecycle(rig.streaming.lifecycle())
@@ -166,10 +167,10 @@ class RemoteFormatFailureIT {
               .segmentStore(rig.segments)
               .build();
 
-      service.destroySession(rig.session.getSessionId());
+      service.endStreamSession(rig.session.getRegistration());
 
-      assertThat(rig.registry.findById(rig.session.getSessionId())).isEmpty();
-      assertThat(rig.executor.terminalFailure(rig.session.getSessionId())).isEmpty();
+      assertThat(rig.registry.findById(rig.session.getStreamSessionId())).isEmpty();
+      assertThat(rig.executor.terminalFailure(rig.session.getRegistration())).isEmpty();
     }
   }
 
@@ -189,10 +190,10 @@ class RemoteFormatFailureIT {
 
             try {
               var listenerSessions = sessions.get(5, TimeUnit.SECONDS);
-              assertThat(listenerSessions.terminalFailure(mismatch.streamSessionId()))
+              assertThat(listenerSessions.terminalFailure(mismatch.registration()))
                   .contains(TranscodeFailure.OUTPUT_MISMATCH);
               tasks
-                  .submit(() -> listenerSessions.destroyStreamSession(mismatch.streamSessionId()))
+                  .submit(() -> listenerSessions.destroyStreamSession(mismatch.registration()))
                   .get(5, TimeUnit.SECONDS);
               handled.complete(null);
             } catch (Exception failure) {
@@ -207,7 +208,7 @@ class RemoteFormatFailureIT {
 
         handled.get(5, TimeUnit.SECONDS);
 
-        assertThat(rig.executor.terminalFailure(rig.session.getSessionId())).isEmpty();
+        assertThat(rig.executor.terminalFailure(rig.session.getRegistration())).isEmpty();
         assertThat(events.getEventsOfType(VideoCopyOutputMismatchEvent.class)).hasSize(1);
       }
     }
@@ -228,7 +229,7 @@ class RemoteFormatFailureIT {
 
       assertThat(events.getEventsOfType(VideoCopyOutputMismatchEvent.class))
           .containsExactly(eventFor(job));
-      assertThat(rig.executor.terminalFailure(rig.session.getSessionId()))
+      assertThat(rig.executor.terminalFailure(rig.session.getRegistration()))
           .contains(TranscodeFailure.OUTPUT_MISMATCH);
     }
   }
@@ -238,18 +239,18 @@ class RemoteFormatFailureIT {
   void shouldKeepTheReplacementRunningWhenTheExecutorRepeatsThePreviousStop() throws Exception {
     try (var rig = new FailureRig(new CapturingEventPublisher());
         var worker = new TestWorker(rig)) {
-      var sessionId = rig.session.getSessionId();
+      var sessionId = rig.session.getStreamSessionId();
       var label = StreamSession.defaultVariant();
       var first = rig.executor.start(rig.requestBuilder().build());
       assertThat(fromProto(worker.nextJob().getJobAttemptId())).isEqualTo(first.attemptId());
-      rig.executor.stopVariant(sessionId, label, first.attemptId());
-      assertThat(rig.executor.isRunning(sessionId, label)).isFalse();
+      rig.executor.stopVariant(reg(sessionId), label, first.attemptId());
+      assertThat(rig.executor.isRunning(reg(sessionId), label)).isFalse();
       var replacement = rig.executor.start(rig.requestBuilder().build());
       assertThat(fromProto(worker.nextJob().getJobAttemptId())).isEqualTo(replacement.attemptId());
 
-      rig.executor.stopVariant(sessionId, label, first.attemptId());
+      rig.executor.stopVariant(reg(sessionId), label, first.attemptId());
 
-      assertThat(rig.executor.isRunning(sessionId, label)).isTrue();
+      assertThat(rig.executor.isRunning(reg(sessionId), label)).isTrue();
     }
   }
 
@@ -262,7 +263,7 @@ class RemoteFormatFailureIT {
       rig.executor.start(rig.requestBuilder().build());
       var oldJob = worker.nextJob();
       rig.executor.stopVariant(
-          rig.session.getSessionId(),
+          rig.session.getRegistration(),
           StreamSession.defaultVariant(),
           fromProto(oldJob.getJobAttemptId()));
       rig.executor.start(rig.requestBuilder().build());
@@ -271,9 +272,10 @@ class RemoteFormatFailureIT {
       worker.fail(oldJob);
       worker.awaitProcessed(rig.sessions);
 
-      assertThat(rig.executor.isRunning(rig.session.getSessionId(), StreamSession.defaultVariant()))
+      assertThat(
+              rig.executor.isRunning(rig.session.getRegistration(), StreamSession.defaultVariant()))
           .isTrue();
-      assertThat(rig.executor.terminalFailure(rig.session.getSessionId())).isEmpty();
+      assertThat(rig.executor.terminalFailure(rig.session.getRegistration())).isEmpty();
       assertThat(events.getEventsOfType(VideoCopyOutputMismatchEvent.class)).isEmpty();
       worker.fail(newJob);
       rig.awaitStopped();
@@ -308,7 +310,7 @@ class RemoteFormatFailureIT {
         assertThat(rig.executor.start(targetedRequest, replacement.target))
             .isEqualTo(new TargetedStart.Refused(StartRefusal.INCOMPATIBLE));
         assertThat(replacement.jobs).isEmpty();
-        assertThat(rig.executor.terminalFailure(rig.session.getSessionId()))
+        assertThat(rig.executor.terminalFailure(rig.session.getRegistration()))
             .contains(TranscodeFailure.OUTPUT_MISMATCH);
       }
     }
@@ -335,13 +337,13 @@ class RemoteFormatFailureIT {
       rig.awaitStopped();
       var delivery = tasks.submit(rig::deliver);
       var recovered = worker.nextJob();
-      rig.segments.storeSegment(rig.session.getSessionId(), "init.mp4", new byte[] {1});
-      rig.sessions.heldSegmentRequests().wakeSession(rig.session.getSessionId());
+      rig.segments.storeSegment(rig.session.getRegistration(), "init.mp4", new byte[] {1});
+      rig.sessions.heldSegmentRequests().wakeSession(rig.session.getRegistration());
 
       assertThat(delivery.get(5, TimeUnit.SECONDS)).isInstanceOf(SegmentDelivery.Ready.class);
       assertThat(worker.jobs).hasSize(2);
       assertThat(recovered.getDecision().getMode()).isEqualTo(TRANSCODE_MODE_REMUX);
-      assertThat(rig.executor.terminalFailure(rig.session.getSessionId())).isEmpty();
+      assertThat(rig.executor.terminalFailure(rig.session.getRegistration())).isEmpty();
       assertThat(events.getEventsOfType(VideoCopyOutputMismatchEvent.class)).isEmpty();
     }
   }
@@ -364,7 +366,7 @@ class RemoteFormatFailureIT {
       worker.fail(job);
       worker.awaitProcessed(rig.sessions);
 
-      assertThat(rig.executor.terminalFailure(rig.session.getSessionId()))
+      assertThat(rig.executor.terminalFailure(rig.session.getRegistration()))
           .contains(TranscodeFailure.OUTPUT_MISMATCH);
       assertThat(events.getEventsOfType(VideoCopyOutputMismatchEvent.class))
           .hasSize(copiesVideo ? 1 : 0);
@@ -399,7 +401,7 @@ class RemoteFormatFailureIT {
       worker.fail(job, JobAttemptFailure.JOB_ATTEMPT_FAILURE_DOLBY_VISION_CONVERSION_FAILED);
       worker.awaitProcessed(rig.sessions);
 
-      assertThat(rig.executor.terminalFailure(rig.session.getSessionId()))
+      assertThat(rig.executor.terminalFailure(rig.session.getRegistration()))
           .contains(TranscodeFailure.DOLBY_VISION_CONVERSION_FAILED);
       assertThat(events.getEventsOfType(DolbyVisionConversionFailedEvent.class))
           .isEqualTo(copiesVideo ? List.of(conversionEventFor(job)) : List.of());
@@ -446,7 +448,7 @@ class RemoteFormatFailureIT {
 
       assertThat(published.get(5, TimeUnit.SECONDS))
           .isEqualTo(terminalEventFor(job, TranscodeFailure.SEGMENT_CAP_EXCEEDED));
-      assertThat(rig.executor.terminalFailure(rig.session.getSessionId()))
+      assertThat(rig.executor.terminalFailure(rig.session.getRegistration()))
           .contains(TranscodeFailure.SEGMENT_CAP_EXCEEDED);
       assertThat(events.getEventsOfType(TerminalTranscodeFailureEvent.class))
           .containsExactly(terminalEventFor(job, TranscodeFailure.SEGMENT_CAP_EXCEEDED));
@@ -473,15 +475,15 @@ class RemoteFormatFailureIT {
       rig.awaitStopped();
       var delivery = tasks.submit(rig::deliver);
       var recovered = worker.nextJob();
-      rig.segments.storeSegment(rig.session.getSessionId(), "init.mp4", new byte[] {1});
-      rig.sessions.heldSegmentRequests().wakeSession(rig.session.getSessionId());
+      rig.segments.storeSegment(rig.session.getRegistration(), "init.mp4", new byte[] {1});
+      rig.sessions.heldSegmentRequests().wakeSession(rig.session.getRegistration());
 
       assertThat(delivery.get(5, TimeUnit.SECONDS)).isInstanceOf(SegmentDelivery.Ready.class);
       assertThat(List.of(failed, recovered))
           .extracting(job -> job.getExecution().getMediaSegmentCount())
           .containsExactly(2, 2);
       assertThat(recovered.getDecision().getMode()).isEqualTo(TRANSCODE_MODE_FULL_TRANSCODE);
-      assertThat(rig.executor.terminalFailure(rig.session.getSessionId())).isEmpty();
+      assertThat(rig.executor.terminalFailure(rig.session.getRegistration())).isEmpty();
       assertThat(events.getEventsOfType(TerminalTranscodeFailureEvent.class)).isEmpty();
     }
   }
@@ -501,7 +503,7 @@ class RemoteFormatFailureIT {
       worker.fail(job, JobAttemptFailure.JOB_ATTEMPT_FAILURE_INVALID_SPECIFICATION);
       worker.awaitProcessed(rig.sessions);
 
-      assertThat(rig.executor.terminalFailure(rig.session.getSessionId()))
+      assertThat(rig.executor.terminalFailure(rig.session.getRegistration()))
           .contains(TranscodeFailure.INVALID_SPECIFICATION);
       assertThat(events.getEventsOfType(VideoCopyOutputMismatchEvent.class)).isEmpty();
       assertThat(events.getEventsOfType(TerminalTranscodeFailureEvent.class))
@@ -526,7 +528,7 @@ class RemoteFormatFailureIT {
       worker.fail(job, JobAttemptFailure.JOB_ATTEMPT_FAILURE_FIRST_SEGMENT_OPENED_LATE);
       worker.awaitProcessed(rig.sessions);
 
-      assertThat(rig.executor.terminalFailure(rig.session.getSessionId()))
+      assertThat(rig.executor.terminalFailure(rig.session.getRegistration()))
           .contains(TranscodeFailure.FIRST_SEGMENT_OPENED_LATE);
       assertThat(events.getEventsOfType(TerminalTranscodeFailureEvent.class))
           .containsExactly(terminalEventFor(job, TranscodeFailure.FIRST_SEGMENT_OPENED_LATE));
@@ -577,7 +579,7 @@ class RemoteFormatFailureIT {
       rig.sessions.close();
       rig.sessions.start();
 
-      assertThat(rig.executor.terminalFailure(rig.session.getSessionId())).isEmpty();
+      assertThat(rig.executor.terminalFailure(rig.session.getRegistration())).isEmpty();
     }
   }
 
@@ -589,12 +591,12 @@ class RemoteFormatFailureIT {
         var worker = new TestWorker(rig)) {
       rig.executor.start(rig.requestBuilder().build());
       var job = worker.nextJob();
-      rig.executor.destroySession(rig.session.getSessionId());
+      rig.executor.destroySession(rig.session.getRegistration());
 
       worker.fail(job);
       worker.awaitProcessed(rig.sessions);
 
-      assertThat(rig.executor.terminalFailure(rig.session.getSessionId())).isEmpty();
+      assertThat(rig.executor.terminalFailure(rig.session.getRegistration())).isEmpty();
       assertThat(events.getEventsOfType(VideoCopyOutputMismatchEvent.class)).isEmpty();
     }
   }
@@ -615,7 +617,7 @@ class RemoteFormatFailureIT {
   private static TerminalTranscodeFailureEvent terminalEventFor(
       VariantJob job, TranscodeFailure failure) {
     return TerminalTranscodeFailureEvent.builder()
-        .streamSessionId(fromProto(job.getStreamSessionId()))
+        .registration(reg(fromProto(job.getStreamSessionId())))
         .jobAttemptId(fromProto(job.getJobAttemptId()))
         .variantLabel(job.getVariant().getVariantLabel())
         .failure(failure)
@@ -624,14 +626,14 @@ class RemoteFormatFailureIT {
 
   private static VideoCopyOutputMismatchEvent eventFor(VariantJob job) {
     return new VideoCopyOutputMismatchEvent(
-        fromProto(job.getStreamSessionId()),
+        reg(fromProto(job.getStreamSessionId())),
         fromProto(job.getJobAttemptId()),
         job.getVariant().getVariantLabel());
   }
 
   private static DolbyVisionConversionFailedEvent conversionEventFor(VariantJob job) {
     return new DolbyVisionConversionFailedEvent(
-        fromProto(job.getStreamSessionId()),
+        reg(fromProto(job.getStreamSessionId())),
         fromProto(job.getJobAttemptId()),
         job.getVariant().getVariantLabel());
   }
@@ -678,7 +680,7 @@ class RemoteFormatFailureIT {
 
     private TranscodeRequest.TranscodeRequestBuilder requestBuilder() {
       return TranscodeRequest.builder()
-          .sessionId(session.getSessionId())
+          .registration(session.getRegistration())
           .sourcePath(session.getSourcePath())
           .transcodeDecision(session.getTranscodeDecision())
           .targetSegmentDuration(6)
@@ -703,13 +705,14 @@ class RemoteFormatFailureIT {
     private SegmentDelivery deliver() {
       return streaming
           .coordinator()
-          .deliver(session.getSessionId(), StreamSession.defaultVariant(), "init.mp4");
+          .deliver(session.getRegistration(), StreamSession.defaultVariant(), "init.mp4");
     }
 
     private void awaitStopped() {
       await()
           .atMost(5, TimeUnit.SECONDS)
-          .until(() -> !executor.isRunning(session.getSessionId(), StreamSession.defaultVariant()));
+          .until(
+              () -> !executor.isRunning(session.getRegistration(), StreamSession.defaultVariant()));
     }
 
     @Override

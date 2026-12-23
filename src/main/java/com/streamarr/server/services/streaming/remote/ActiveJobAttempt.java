@@ -2,6 +2,7 @@ package com.streamarr.server.services.streaming.remote;
 
 import static com.streamarr.server.services.streaming.remote.protocol.ProtoUuid.fromProto;
 
+import com.streamarr.server.domain.streaming.StreamSessionRegistration;
 import com.streamarr.server.services.streaming.StartRefusal;
 import com.streamarr.transcode.v1.SegmentUploadMetadata;
 import com.streamarr.transcode.v1.VariantJob;
@@ -29,8 +30,17 @@ final class ActiveJobAttempt {
     ENDED
   }
 
+  enum StopOutcome {
+    // The attempt did not run, or the condition did not hold.
+    NOT_STOPPED,
+    STOPPED,
+    // The condition held, then a drain ended the attempt while the command was being written.
+    DRAINED
+  }
+
   final JobAttemptRoute route;
   final UUID id;
+  final StreamSessionRegistration registration;
   final VariantJob job;
   final VariantDispatch dispatch;
   private final Optional<CompletableFuture<Boolean>> confirmation;
@@ -41,10 +51,13 @@ final class ActiveJobAttempt {
   private State state = State.RESERVED;
 
   ActiveJobAttempt(
-      @NonNull JobAttemptRoute route, @NonNull VariantJob job, @NonNull VariantDispatch dispatch) {
+      @NonNull JobAttemptRoute route,
+      @NonNull StreamSessionJob streamSessionJob,
+      @NonNull VariantDispatch dispatch) {
     this.route = route;
+    registration = streamSessionJob.registration();
+    job = streamSessionJob.job();
     id = fromProto(job.getJobAttemptId());
-    this.job = job;
     this.dispatch = dispatch;
     confirmation =
         dispatch instanceof VariantDispatch.Encode
@@ -91,23 +104,24 @@ final class ActiveJobAttempt {
   }
 
   /**
-   * Whether this call stopped the running attempt. The stop command is sent while the attempt still
-   * runs, so its slot stays taken until the worker has been told.
+   * Stops the running attempt only if the condition holds once the operation in flight has ended.
+   * The stop command is sent while the attempt still runs, so its slot stays taken until the worker
+   * has been told.
    */
-  boolean stop() {
+  StopOutcome stopIf(BooleanSupplier condition) {
     synchronized (operation) {
-      if (!isRunning()) {
-        return false;
+      if (!isRunning() || !condition.getAsBoolean()) {
+        return StopOutcome.NOT_STOPPED;
       }
 
       route.commands.stopVariant(job.getJobAttemptId());
       synchronized (stateLock) {
         if (state != State.RUNNING) {
-          return false;
+          return StopOutcome.DRAINED;
         }
 
         state = State.STOPPING;
-        return true;
+        return StopOutcome.STOPPED;
       }
     }
   }
@@ -156,9 +170,12 @@ final class ActiveJobAttempt {
     }
   }
 
-  boolean matches(UUID streamSessionId, String variantLabel) {
-    return fromProto(job.getStreamSessionId()).equals(streamSessionId)
-        && job.getVariant().getVariantLabel().equals(variantLabel);
+  boolean belongsTo(StreamSessionRegistration candidate) {
+    return registration.equals(candidate);
+  }
+
+  boolean matches(StreamSessionRegistration candidate, String variantLabel) {
+    return belongsTo(candidate) && job.getVariant().getVariantLabel().equals(variantLabel);
   }
 
   boolean authorizes(SegmentUploadMetadata metadata) {

@@ -1,5 +1,7 @@
 package com.streamarr.server.fixtures;
 
+import static com.streamarr.server.fixtures.Registrations.reg;
+
 import com.streamarr.server.domain.streaming.AudioDecision;
 import com.streamarr.server.domain.streaming.AudioMode;
 import com.streamarr.server.domain.streaming.Fraction;
@@ -10,6 +12,7 @@ import com.streamarr.server.domain.streaming.QualityVariant;
 import com.streamarr.server.domain.streaming.SourceContainer;
 import com.streamarr.server.domain.streaming.StreamDelivery;
 import com.streamarr.server.domain.streaming.StreamSession;
+import com.streamarr.server.domain.streaming.StreamSessionRegistration;
 import com.streamarr.server.domain.streaming.StreamingOptions;
 import com.streamarr.server.domain.streaming.SubtitleDecision;
 import com.streamarr.server.domain.streaming.TranscodeDecision;
@@ -42,7 +45,7 @@ public final class StreamSessionFixture {
   public static StreamSession.StreamSessionBuilder defaultSessionBuilder() {
     return StreamSession.builder()
         .playbackSessionId(UUID.randomUUID())
-        .sessionId(UUID.randomUUID())
+        .registration(reg(UUID.randomUUID()))
         .mediaFileId(UUID.randomUUID())
         .authority(defaultPlaybackAuthorityBuilder().build())
         .sourcePath(Path.of("/media/movie.mkv"))
@@ -157,14 +160,14 @@ public final class StreamSessionFixture {
   }
 
   /**
-   * A command for a new stream ID with Auto quality and the default capability declaration. The
-   * caller names its media file and identity.
+   * A command for a new stream session ID with Auto quality and the default capability declaration.
+   * The caller names its media file and identity.
    */
   public static CreateStreamSessionCommand.CreateStreamSessionCommandBuilder
       newStreamSessionCommandBuilder() {
     return CreateStreamSessionCommand.builder()
         .playbackSessionId(UUID.randomUUID())
-        .streamSessionId(UUID.randomUUID())
+        .registration(StreamSessionRegistration.forNewStreamSession())
         .options(StreamingOptions.builder().quality(VideoQuality.AUTO).build())
         .capabilityDeclaration(
             ClientCapabilityDeclarationFixture.defaultDeclarationBuilder().build());
@@ -172,7 +175,7 @@ public final class StreamSessionFixture {
 
   public static PlaybackRequest playbackRequest(StreamSession session) {
     return PlaybackRequest.builder()
-        .streamSessionId(session.getSessionId())
+        .streamSessionId(session.getStreamSessionId())
         .identity(identityFor(session.getAuthority()))
         .delivery(session.getDelivery())
         .build();
@@ -181,7 +184,7 @@ public final class StreamSessionFixture {
   public static PlaybackTokenGrant.PlaybackTokenGrantBuilder playbackTokenGrantFor(
       StreamSession session) {
     return PlaybackTokenGrant.builder()
-        .streamSessionId(session.getSessionId())
+        .streamSessionId(session.getStreamSessionId())
         .ownerProfileId(session.getAuthority().profileId())
         .validity(Duration.ofHours(1));
   }

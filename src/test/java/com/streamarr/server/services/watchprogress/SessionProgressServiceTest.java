@@ -19,6 +19,7 @@ import com.streamarr.server.domain.streaming.PlaybackState;
 import com.streamarr.server.domain.streaming.SessionProgress;
 import com.streamarr.server.domain.streaming.StreamInfo;
 import com.streamarr.server.domain.streaming.StreamSession;
+import com.streamarr.server.domain.streaming.StreamSessionRegistration;
 import com.streamarr.server.domain.streaming.WatchStatus;
 import com.streamarr.server.exceptions.SessionNotFoundException;
 import com.streamarr.server.fakes.CapturingEventPublisher;
@@ -139,18 +140,18 @@ class SessionProgressServiceTest {
     saveMediaFileForSession(session);
 
     service.reportStreamSessionTimeline(
-        IDENTITY, session.getSessionId(), 13, PlaybackState.STOPPED);
+        IDENTITY, session.getStreamSessionId(), 13, PlaybackState.STOPPED);
 
     assertThat(watchHistoryRepository.findAll())
         .singleElement()
         .satisfies(history -> assertThat(history.getDurationSeconds()).isEqualTo(13));
-    assertThat(sessionProgressRepository.findBySessionId(session.getSessionId())).isEmpty();
+    assertThat(sessionProgressRepository.findBySessionId(session.getStreamSessionId())).isEmpty();
   }
 
   private void markAsWatched(StreamSession session) {
     // Stop at 95% to trigger watched threshold
     service.reportStreamSessionTimeline(
-        IDENTITY, session.getSessionId(), (int) (7200 * 0.95), PlaybackState.STOPPED);
+        IDENTITY, session.getStreamSessionId(), (int) (7200 * 0.95), PlaybackState.STOPPED);
   }
 
   @Nested
@@ -163,7 +164,7 @@ class SessionProgressServiceTest {
     void shouldNameThePlaybackSessionOfTheStreamSessionWhenTheCallersProfileOwnsIt() {
       var session = addSession();
 
-      var playbackSession = service.playbackSessionOf(IDENTITY, session.getSessionId());
+      var playbackSession = service.playbackSessionOf(IDENTITY, session.getStreamSessionId());
 
       assertThat(playbackSession).contains(session.getPlaybackSessionId());
     }
@@ -174,7 +175,7 @@ class SessionProgressServiceTest {
       var session = StreamSessionFixture.buildActiveSessionOwnedBy(UUID.randomUUID());
       runtimeRegistry.save(session);
 
-      var playbackSession = service.playbackSessionOf(IDENTITY, session.getSessionId());
+      var playbackSession = service.playbackSessionOf(IDENTITY, session.getStreamSessionId());
 
       assertThat(playbackSession).isEmpty();
     }
@@ -195,12 +196,41 @@ class SessionProgressServiceTest {
   class TimelineReporting {
 
     @Test
+    @DisplayName(
+        "Should leave the restarted stream session alone when it started again while an earlier"
+            + " report was handled")
+    void shouldLeaveTheRestartedStreamSessionAloneWhenItStartedAgainWhileAReportWasHandled() {
+      var ended = addSession();
+      var restarted =
+          StreamSessionFixture.defaultSessionBuilder()
+              .registration(StreamSessionRegistration.forStartOf(ended.getStreamSessionId()))
+              .authority(ended.getAuthority())
+              .build();
+      restarted.setLastAccessedAt(Instant.EPOCH);
+      runtimeRegistry.afterNextLookUp(() -> {
+        runtimeRegistry.remove(ended.getRegistration());
+        runtimeRegistry.register(restarted);
+      });
+
+      service.reportStreamSessionTimeline(
+          IDENTITY, ended.getStreamSessionId(), 3600, PlaybackState.PAUSED);
+
+      assertThat(restarted.getLatestTimelineReport()).isEmpty();
+      assertThat(restarted.getLastAccessedAt()).isEqualTo(Instant.EPOCH);
+      assertThat(eventPublisher.getEventsOfType(StreamSessionTimelineReportedEvent.class))
+          .containsExactly(new StreamSessionTimelineReportedEvent(ended.getRegistration()));
+      assertThat(sessionProgressRepository.findBySessionId(ended.getStreamSessionId()))
+          .map(SessionProgress::getPositionSeconds)
+          .contains(3600);
+    }
+
+    @Test
     @DisplayName("Should update session snapshot position when timeline reported")
     void shouldUpdateSessionSnapshotPositionWhenTimelineReported() {
       var session = addSession();
 
       service.reportStreamSessionTimeline(
-          IDENTITY, session.getSessionId(), 300, PlaybackState.PLAYING);
+          IDENTITY, session.getStreamSessionId(), 300, PlaybackState.PLAYING);
 
       assertThat(session.getPlaybackSnapshot().positionSeconds()).isEqualTo(300);
     }
@@ -211,7 +241,7 @@ class SessionProgressServiceTest {
       var session = addSession();
 
       service.reportStreamSessionTimeline(
-          IDENTITY, session.getSessionId(), 300, PlaybackState.PAUSED);
+          IDENTITY, session.getStreamSessionId(), 300, PlaybackState.PAUSED);
 
       assertThat(session.getPlaybackSnapshot().state()).isEqualTo(PlaybackState.PAUSED);
     }
@@ -222,9 +252,9 @@ class SessionProgressServiceTest {
       var session = addSession();
 
       service.reportStreamSessionTimeline(
-          IDENTITY, session.getSessionId(), 300, PlaybackState.PLAYING);
+          IDENTITY, session.getStreamSessionId(), 300, PlaybackState.PLAYING);
 
-      var progress = sessionProgressRepository.findBySessionId(session.getSessionId());
+      var progress = sessionProgressRepository.findBySessionId(session.getStreamSessionId());
       assertThat(progress).isPresent();
       assertThat(progress.get().getPositionSeconds()).isEqualTo(300);
       assertThat(progress.get().getProfileId()).isEqualTo(PROFILE_ID);
@@ -237,10 +267,10 @@ class SessionProgressServiceTest {
       var session = addSession(); // 120 min duration
 
       service.reportStreamSessionTimeline(
-          IDENTITY, session.getSessionId(), 3600, PlaybackState.PLAYING);
+          IDENTITY, session.getStreamSessionId(), 3600, PlaybackState.PLAYING);
 
       var progress =
-          sessionProgressRepository.findBySessionId(session.getSessionId()).orElseThrow();
+          sessionProgressRepository.findBySessionId(session.getStreamSessionId()).orElseThrow();
       assertThat(progress.getPercentComplete()).isCloseTo(50.0, within(0.1));
     }
 
@@ -250,13 +280,14 @@ class SessionProgressServiceTest {
       var session = addSession();
 
       service.reportStreamSessionTimeline(
-          IDENTITY, session.getSessionId(), 300, PlaybackState.PLAYING);
+          IDENTITY, session.getStreamSessionId(), 300, PlaybackState.PLAYING);
       service.reportStreamSessionTimeline(
-          IDENTITY, session.getSessionId(), 600, PlaybackState.PLAYING);
+          IDENTITY, session.getStreamSessionId(), 600, PlaybackState.PLAYING);
 
-      assertThat(sessionProgressRepository.findBySessionId(session.getSessionId())).isPresent();
+      assertThat(sessionProgressRepository.findBySessionId(session.getStreamSessionId()))
+          .isPresent();
       var progress =
-          sessionProgressRepository.findBySessionId(session.getSessionId()).orElseThrow();
+          sessionProgressRepository.findBySessionId(session.getStreamSessionId()).orElseThrow();
       assertThat(progress.getPositionSeconds()).isEqualTo(600);
     }
 
@@ -266,10 +297,10 @@ class SessionProgressServiceTest {
       var session = addSession(); // 120 min = 7200s
 
       service.reportStreamSessionTimeline(
-          IDENTITY, session.getSessionId(), 9999, PlaybackState.PLAYING);
+          IDENTITY, session.getStreamSessionId(), 9999, PlaybackState.PLAYING);
 
       var progress =
-          sessionProgressRepository.findBySessionId(session.getSessionId()).orElseThrow();
+          sessionProgressRepository.findBySessionId(session.getStreamSessionId()).orElseThrow();
       assertThat(progress.getPercentComplete()).isEqualTo(100.0);
     }
 
@@ -279,10 +310,10 @@ class SessionProgressServiceTest {
       var session = addSession(); // 120 min = 7200s
 
       service.reportStreamSessionTimeline(
-          IDENTITY, session.getSessionId(), 300, PlaybackState.PLAYING);
+          IDENTITY, session.getStreamSessionId(), 300, PlaybackState.PLAYING);
 
       var progress =
-          sessionProgressRepository.findBySessionId(session.getSessionId()).orElseThrow();
+          sessionProgressRepository.findBySessionId(session.getStreamSessionId()).orElseThrow();
       assertThat(progress.getDurationSeconds()).isEqualTo(7200);
     }
 
@@ -296,7 +327,7 @@ class SessionProgressServiceTest {
       runtimeRegistry.save(session);
 
       service.reportStreamSessionTimeline(
-          IDENTITY, session.getSessionId(), 300, PlaybackState.PLAYING);
+          IDENTITY, session.getStreamSessionId(), 300, PlaybackState.PLAYING);
 
       assertThat(sessionProgressRepository.count()).isZero();
     }
@@ -315,7 +346,7 @@ class SessionProgressServiceTest {
     @DisplayName("Should throw when reporting timeline for session owned by another profile")
     void shouldThrowWhenReportingTimelineForSessionOwnedByAnotherProfile() {
       var session = addSession();
-      var sessionId = session.getSessionId();
+      var sessionId = session.getStreamSessionId();
       var otherProfile = AuthenticatedIdentityFixture.profileScopedBuilder().build();
 
       assertThatThrownBy(() ->
@@ -331,18 +362,19 @@ class SessionProgressServiceTest {
     void shouldNotDeleteOwnerProgressWhenStopReportedByAnotherProfile() {
       var session = addSession();
       service.reportStreamSessionTimeline(
-          IDENTITY, session.getSessionId(), 3600, PlaybackState.PLAYING);
+          IDENTITY, session.getStreamSessionId(), 3600, PlaybackState.PLAYING);
 
       // A below-min-threshold STOPPED report would DISCARD the owner's resume point if
       // ownership were not enforced
-      var sessionId = session.getSessionId();
+      var sessionId = session.getStreamSessionId();
       var otherProfile = AuthenticatedIdentityFixture.profileScopedBuilder().build();
       assertThatThrownBy(() ->
               service.reportStreamSessionTimeline(
                   otherProfile, sessionId, 72, PlaybackState.STOPPED))
           .isInstanceOf(SessionNotFoundException.class);
 
-      assertThat(sessionProgressRepository.findBySessionId(session.getSessionId())).isPresent();
+      assertThat(sessionProgressRepository.findBySessionId(session.getStreamSessionId()))
+          .isPresent();
     }
 
     @Test
@@ -350,17 +382,18 @@ class SessionProgressServiceTest {
     void shouldNotMarkWatchedWhenStoppedAboveWatchedThresholdByAnotherProfile() {
       var session = addSession();
       service.reportStreamSessionTimeline(
-          IDENTITY, session.getSessionId(), 3600, PlaybackState.PLAYING);
+          IDENTITY, session.getStreamSessionId(), 3600, PlaybackState.PLAYING);
       eventPublisher.clear();
 
-      var sessionId = session.getSessionId();
+      var sessionId = session.getStreamSessionId();
       var otherProfile = AuthenticatedIdentityFixture.profileScopedBuilder().build();
       assertThatThrownBy(() ->
               service.reportStreamSessionTimeline(
                   otherProfile, sessionId, 6840, PlaybackState.STOPPED))
           .isInstanceOf(SessionNotFoundException.class);
 
-      assertThat(sessionProgressRepository.findBySessionId(session.getSessionId())).isPresent();
+      assertThat(sessionProgressRepository.findBySessionId(session.getStreamSessionId()))
+          .isPresent();
       assertThat(watchHistoryRepository.count()).isZero();
       assertThat(eventPublisher.getEventsOfType(WatchStateChangedEvent.class)).isEmpty();
     }
@@ -372,7 +405,7 @@ class SessionProgressServiceTest {
       runtimeRegistry.save(session);
       saveMediaFileForSession(session);
 
-      var sessionId = session.getSessionId();
+      var sessionId = session.getStreamSessionId();
       assertThatThrownBy(() ->
               service.reportStreamSessionTimeline(IDENTITY, sessionId, 6840, PlaybackState.STOPPED))
           .isInstanceOf(SessionNotFoundException.class);
@@ -388,7 +421,7 @@ class SessionProgressServiceTest {
       var session = addSession();
 
       service.reportStreamSessionTimeline(
-          IDENTITY, session.getSessionId(), -100, PlaybackState.PLAYING);
+          IDENTITY, session.getStreamSessionId(), -100, PlaybackState.PLAYING);
 
       assertThat(sessionProgressRepository.count()).isZero();
     }
@@ -399,14 +432,15 @@ class SessionProgressServiceTest {
       var session = addSession();
       sessionProgressRepository.save(
           progressBuilder(PROFILE_ID, session.getMediaFileId())
-              .sessionId(session.getSessionId())
+              .sessionId(session.getStreamSessionId())
               .positionSeconds(3600)
               .build());
 
       service.reportStreamSessionTimeline(
-          IDENTITY, session.getSessionId(), -100, PlaybackState.STOPPED);
+          IDENTITY, session.getStreamSessionId(), -100, PlaybackState.STOPPED);
 
-      assertThat(sessionProgressRepository.findBySessionId(session.getSessionId())).isPresent();
+      assertThat(sessionProgressRepository.findBySessionId(session.getStreamSessionId()))
+          .isPresent();
     }
   }
 
@@ -440,19 +474,19 @@ class SessionProgressServiceTest {
       var session = pausedOnTheOtherInstance(IDENTITY, 6840);
 
       service.reportStreamSessionTimeline(
-          IDENTITY, session.getSessionId(), 6840, PlaybackState.STOPPED);
+          IDENTITY, session.getStreamSessionId(), 6840, PlaybackState.STOPPED);
 
       var itemId =
           mediaFileRepository.findById(session.getMediaFileId()).orElseThrow().getMediaId();
       assertThat(watchHistoryRepository.findAll())
           .singleElement()
           .satisfies(completion -> {
-            assertThat(completion.getStreamSessionId()).isEqualTo(session.getSessionId());
+            assertThat(completion.getStreamSessionId()).isEqualTo(session.getStreamSessionId());
             assertThat(completion.getProfileId()).isEqualTo(PROFILE_ID);
             assertThat(completion.getCollectableId()).isEqualTo(itemId);
             assertThat(completion.getDurationSeconds()).isEqualTo(7200);
           });
-      assertThat(sessionProgressRepository.findBySessionId(session.getSessionId())).isEmpty();
+      assertThat(sessionProgressRepository.findBySessionId(session.getStreamSessionId())).isEmpty();
     }
 
     @Test
@@ -464,9 +498,9 @@ class SessionProgressServiceTest {
       var session = pausedOnTheOtherInstance(IDENTITY, 3600);
 
       service.reportStreamSessionTimeline(
-          IDENTITY, session.getSessionId(), 144, PlaybackState.STOPPED);
+          IDENTITY, session.getStreamSessionId(), 144, PlaybackState.STOPPED);
 
-      assertThat(sessionProgressRepository.findBySessionId(session.getSessionId())).isEmpty();
+      assertThat(sessionProgressRepository.findBySessionId(session.getStreamSessionId())).isEmpty();
       assertThat(watchHistoryRepository.findAll()).isEmpty();
     }
 
@@ -481,9 +515,9 @@ class SessionProgressServiceTest {
         PlaybackState state) {
       var session = pausedOnTheOtherInstance(IDENTITY, 3600);
 
-      service.reportStreamSessionTimeline(IDENTITY, session.getSessionId(), 6840, state);
+      service.reportStreamSessionTimeline(IDENTITY, session.getStreamSessionId(), 6840, state);
 
-      assertThat(sessionProgressRepository.findBySessionId(session.getSessionId()))
+      assertThat(sessionProgressRepository.findBySessionId(session.getStreamSessionId()))
           .get()
           .extracting(SessionProgress::getPositionSeconds, SessionProgress::getPercentComplete)
           .containsExactly(6840, 95.0);
@@ -498,7 +532,7 @@ class SessionProgressServiceTest {
       var session = pausedOnTheOtherInstance(IDENTITY, 3600);
 
       service.reportStreamSessionTimeline(
-          IDENTITY, session.getSessionId(), 3700, PlaybackState.PAUSED);
+          IDENTITY, session.getStreamSessionId(), 3700, PlaybackState.PAUSED);
 
       assertThat(eventPublisher.getEventsOfType(StreamSessionTimelineReportedEvent.class))
           .isEmpty();
@@ -510,7 +544,7 @@ class SessionProgressServiceTest {
             + " stream session on another server instance")
     void shouldAnswerSessionNotFoundAndKeepTheProgressWhenAnotherProfilePausedTheStreamSession() {
       var owner = AuthenticatedIdentityFixture.profileScopedBuilder().build();
-      var sessionId = pausedOnTheOtherInstance(owner, 3600).getSessionId();
+      var sessionId = pausedOnTheOtherInstance(owner, 3600).getStreamSessionId();
 
       assertThatThrownBy(() ->
               service.reportStreamSessionTimeline(IDENTITY, sessionId, 144, PlaybackState.STOPPED))
@@ -527,7 +561,7 @@ class SessionProgressServiceTest {
       otherInstanceRegistry.save(session);
       saveMediaFileForSession(session);
       otherInstance.reportStreamSessionTimeline(
-          viewer, session.getSessionId(), position, PlaybackState.PAUSED);
+          viewer, session.getStreamSessionId(), position, PlaybackState.PAUSED);
       return session;
     }
   }
@@ -541,12 +575,12 @@ class SessionProgressServiceTest {
     void shouldDeleteProgressWhenStoppedBelowMinThreshold() {
       var session = addSession(); // 7200s duration
       service.reportStreamSessionTimeline(
-          IDENTITY, session.getSessionId(), 3600, PlaybackState.PLAYING);
+          IDENTITY, session.getStreamSessionId(), 3600, PlaybackState.PLAYING);
       assertThat(sessionProgressRepository.count()).isEqualTo(1);
 
       // Stop at 2% (144s / 7200s) — below 5% threshold
       service.reportStreamSessionTimeline(
-          IDENTITY, session.getSessionId(), 144, PlaybackState.STOPPED);
+          IDENTITY, session.getStreamSessionId(), 144, PlaybackState.STOPPED);
 
       assertThat(sessionProgressRepository.count()).isZero();
     }
@@ -559,9 +593,9 @@ class SessionProgressServiceTest {
       var session = addSession(); // 7200s duration
 
       service.reportStreamSessionTimeline(
-          IDENTITY, session.getSessionId(), positionSeconds, PlaybackState.STOPPED);
+          IDENTITY, session.getStreamSessionId(), positionSeconds, PlaybackState.STOPPED);
 
-      var progress = sessionProgressRepository.findBySessionId(session.getSessionId());
+      var progress = sessionProgressRepository.findBySessionId(session.getStreamSessionId());
       if (expectPersisted) {
         assertThat(progress).isPresent();
         assertThat(progress.get().getPositionSeconds()).isEqualTo(positionSeconds);
@@ -590,13 +624,14 @@ class SessionProgressServiceTest {
       runtimeRegistry.save(session);
       saveMediaFileForSession(session);
       service.reportStreamSessionTimeline(
-          IDENTITY, session.getSessionId(), durationSeconds / 2, PlaybackState.PAUSED);
-      assertThat(sessionProgressRepository.findBySessionId(session.getSessionId())).isPresent();
+          IDENTITY, session.getStreamSessionId(), durationSeconds / 2, PlaybackState.PAUSED);
+      assertThat(sessionProgressRepository.findBySessionId(session.getStreamSessionId()))
+          .isPresent();
 
       service.reportStreamSessionTimeline(
-          IDENTITY, session.getSessionId(), positionSeconds, PlaybackState.STOPPED);
+          IDENTITY, session.getStreamSessionId(), positionSeconds, PlaybackState.STOPPED);
 
-      assertThat(sessionProgressRepository.findBySessionId(session.getSessionId())).isEmpty();
+      assertThat(sessionProgressRepository.findBySessionId(session.getStreamSessionId())).isEmpty();
       var collectableId =
           mediaFileRepository.findById(session.getMediaFileId()).orElseThrow().getMediaId();
       assertThat(watchHistoryRepository.findAll())
@@ -623,10 +658,10 @@ class SessionProgressServiceTest {
       var session = addSession(); // 7200s duration
 
       // Report at 95% — thresholds only apply on STOPPED
-      service.reportStreamSessionTimeline(IDENTITY, session.getSessionId(), 6840, state);
+      service.reportStreamSessionTimeline(IDENTITY, session.getStreamSessionId(), 6840, state);
 
       var progress =
-          sessionProgressRepository.findBySessionId(session.getSessionId()).orElseThrow();
+          sessionProgressRepository.findBySessionId(session.getStreamSessionId()).orElseThrow();
       assertThat(progress.getPositionSeconds()).isEqualTo(6840);
     }
 
@@ -645,10 +680,12 @@ class SessionProgressServiceTest {
       // Stop at 8.3% (10s / 120s) — above 5% min, 110s remaining < 300s maxRemaining
       // Without the duration guard this would incorrectly trigger MARK_WATCHED
       service.reportStreamSessionTimeline(
-          IDENTITY, shortSession.getSessionId(), 10, PlaybackState.STOPPED);
+          IDENTITY, shortSession.getStreamSessionId(), 10, PlaybackState.STOPPED);
 
       var progress =
-          sessionProgressRepository.findBySessionId(shortSession.getSessionId()).orElseThrow();
+          sessionProgressRepository
+              .findBySessionId(shortSession.getStreamSessionId())
+              .orElseThrow();
       assertThat(progress.getPositionSeconds()).isEqualTo(10);
     }
   }
@@ -668,10 +705,10 @@ class SessionProgressServiceTest {
       var session = addSessionScannedToEndAt(Duration.ofSeconds(30), Duration.ofMillis(14_250));
 
       service.reportStreamSessionTimeline(
-          IDENTITY, session.getSessionId(), 14, PlaybackState.STOPPED);
+          IDENTITY, session.getStreamSessionId(), 14, PlaybackState.STOPPED);
 
       assertThat(watchHistoryRepository.count()).isOne();
-      assertThat(sessionProgressRepository.findBySessionId(session.getSessionId())).isEmpty();
+      assertThat(sessionProgressRepository.findBySessionId(session.getStreamSessionId())).isEmpty();
     }
 
     @Test
@@ -682,10 +719,10 @@ class SessionProgressServiceTest {
       var session = addSessionScannedToEndAt(Duration.ofSeconds(30), Duration.ofMillis(14_250));
 
       service.reportStreamSessionTimeline(
-          IDENTITY, session.getSessionId(), 7, PlaybackState.PLAYING);
+          IDENTITY, session.getStreamSessionId(), 7, PlaybackState.PLAYING);
 
       var progress =
-          sessionProgressRepository.findBySessionId(session.getSessionId()).orElseThrow();
+          sessionProgressRepository.findBySessionId(session.getStreamSessionId()).orElseThrow();
       assertThat(progress.getDurationSeconds()).isEqualTo(14);
       assertThat(progress.getPercentComplete()).isEqualTo(50.0);
     }
@@ -699,9 +736,9 @@ class SessionProgressServiceTest {
       var session = addSessionScannedToEndAt(Duration.ZERO, Duration.ofMillis(14_250));
 
       service.reportStreamSessionTimeline(
-          IDENTITY, session.getSessionId(), 7, PlaybackState.PLAYING);
+          IDENTITY, session.getStreamSessionId(), 7, PlaybackState.PLAYING);
 
-      assertThat(sessionProgressRepository.findBySessionId(session.getSessionId()))
+      assertThat(sessionProgressRepository.findBySessionId(session.getStreamSessionId()))
           .get()
           .extracting(SessionProgress::getDurationSeconds)
           .isEqualTo(14);
@@ -717,10 +754,10 @@ class SessionProgressServiceTest {
       var session = addSessionScannedToEndAt(Duration.ofSeconds(30), Duration.ofMillis(29_958));
 
       service.reportStreamSessionTimeline(
-          IDENTITY, session.getSessionId(), 15, PlaybackState.PLAYING);
+          IDENTITY, session.getStreamSessionId(), 15, PlaybackState.PLAYING);
 
       var progress =
-          sessionProgressRepository.findBySessionId(session.getSessionId()).orElseThrow();
+          sessionProgressRepository.findBySessionId(session.getStreamSessionId()).orElseThrow();
       assertThat(progress.getDurationSeconds()).isEqualTo(30);
       assertThat(progress.getPercentComplete()).isEqualTo(50.0);
     }
@@ -739,10 +776,10 @@ class SessionProgressServiceTest {
               Duration.ofMillis(14_250));
 
       service.reportStreamSessionTimeline(
-          IDENTITY, session.getSessionId(), 15, PlaybackState.PLAYING);
+          IDENTITY, session.getStreamSessionId(), 15, PlaybackState.PLAYING);
 
       var progress =
-          sessionProgressRepository.findBySessionId(session.getSessionId()).orElseThrow();
+          sessionProgressRepository.findBySessionId(session.getStreamSessionId()).orElseThrow();
       assertThat(progress.getDurationSeconds()).isEqualTo(30);
       assertThat(progress.getPercentComplete()).isEqualTo(50.0);
     }
@@ -761,10 +798,10 @@ class SessionProgressServiceTest {
                   .directPlayAudioTrackPosition(OptionalInt.of(0)));
 
       service.reportStreamSessionTimeline(
-          IDENTITY, session.getSessionId(), 55, PlaybackState.STOPPED);
+          IDENTITY, session.getStreamSessionId(), 55, PlaybackState.STOPPED);
 
       assertThat(watchHistoryRepository.count()).isZero();
-      assertThat(sessionProgressRepository.findBySessionId(session.getSessionId()))
+      assertThat(sessionProgressRepository.findBySessionId(session.getStreamSessionId()))
           .get()
           .extracting(SessionProgress::getPositionSeconds)
           .isEqualTo(55);
@@ -781,10 +818,10 @@ class SessionProgressServiceTest {
                   .directPlayAudioTrackPosition(OptionalInt.of(0)));
 
       service.reportStreamSessionTimeline(
-          IDENTITY, session.getSessionId(), 60, PlaybackState.PLAYING);
+          IDENTITY, session.getStreamSessionId(), 60, PlaybackState.PLAYING);
 
       var progress =
-          sessionProgressRepository.findBySessionId(session.getSessionId()).orElseThrow();
+          sessionProgressRepository.findBySessionId(session.getStreamSessionId()).orElseThrow();
       assertThat(progress.getDurationSeconds()).isEqualTo(120);
       assertThat(progress.getPercentComplete()).isEqualTo(50.0);
     }
@@ -801,10 +838,10 @@ class SessionProgressServiceTest {
               StreamSessionFixture.defaultSessionBuilder());
 
       service.reportStreamSessionTimeline(
-          IDENTITY, session.getSessionId(), 55, PlaybackState.STOPPED);
+          IDENTITY, session.getStreamSessionId(), 55, PlaybackState.STOPPED);
 
       assertThat(watchHistoryRepository.count()).isOne();
-      assertThat(sessionProgressRepository.findBySessionId(session.getSessionId())).isEmpty();
+      assertThat(sessionProgressRepository.findBySessionId(session.getStreamSessionId())).isEmpty();
     }
 
     private StreamSession addSessionScannedToEndAt(
@@ -882,7 +919,7 @@ class SessionProgressServiceTest {
     void shouldPublishOneChangeNamingTheMovieWhenAStopMarksTheMovieWatched() {
       var session = addSession();
       service.reportStreamSessionTimeline(
-          IDENTITY, session.getSessionId(), 3600, PlaybackState.PLAYING);
+          IDENTITY, session.getStreamSessionId(), 3600, PlaybackState.PLAYING);
       eventPublisher.clear();
 
       markAsWatched(session);
@@ -897,7 +934,7 @@ class SessionProgressServiceTest {
       var session = addSession();
 
       service.reportStreamSessionTimeline(
-          IDENTITY, session.getSessionId(), 3600, PlaybackState.PLAYING);
+          IDENTITY, session.getStreamSessionId(), 3600, PlaybackState.PLAYING);
 
       assertThat(eventPublisher.getEventsOfType(WatchStateChangedEvent.class))
           .containsExactly(watchStateChange(itemIdOf(session)));
@@ -909,7 +946,7 @@ class SessionProgressServiceTest {
       var session = addSession();
 
       service.reportStreamSessionTimeline(
-          IDENTITY, session.getSessionId(), 3600, PlaybackState.STOPPED);
+          IDENTITY, session.getStreamSessionId(), 3600, PlaybackState.STOPPED);
 
       assertThat(eventPublisher.getEventsOfType(WatchStateChangedEvent.class))
           .containsExactly(watchStateChange(itemIdOf(session)));
@@ -920,11 +957,11 @@ class SessionProgressServiceTest {
     void shouldPublishNothingWhenAPausedReportRepeatsTheStoredPosition() {
       var session = addSession();
       service.reportStreamSessionTimeline(
-          IDENTITY, session.getSessionId(), 3600, PlaybackState.PAUSED);
+          IDENTITY, session.getStreamSessionId(), 3600, PlaybackState.PAUSED);
       eventPublisher.clear();
 
       service.reportStreamSessionTimeline(
-          IDENTITY, session.getSessionId(), 3600, PlaybackState.PAUSED);
+          IDENTITY, session.getStreamSessionId(), 3600, PlaybackState.PAUSED);
 
       assertThat(eventPublisher.getEventsOfType(WatchStateChangedEvent.class)).isEmpty();
     }
@@ -934,11 +971,11 @@ class SessionProgressServiceTest {
     void shouldPublishAChangeWhenADiscardDeletesTheSessionsProgress() {
       var session = addSession();
       service.reportStreamSessionTimeline(
-          IDENTITY, session.getSessionId(), 3600, PlaybackState.PLAYING);
+          IDENTITY, session.getStreamSessionId(), 3600, PlaybackState.PLAYING);
       eventPublisher.clear();
 
       service.reportStreamSessionTimeline(
-          IDENTITY, session.getSessionId(), 72, PlaybackState.STOPPED);
+          IDENTITY, session.getStreamSessionId(), 72, PlaybackState.STOPPED);
 
       assertThat(eventPublisher.getEventsOfType(WatchStateChangedEvent.class))
           .containsExactly(watchStateChange(itemIdOf(session)));
@@ -950,7 +987,7 @@ class SessionProgressServiceTest {
       var session = addSession();
 
       service.reportStreamSessionTimeline(
-          IDENTITY, session.getSessionId(), 72, PlaybackState.STOPPED);
+          IDENTITY, session.getStreamSessionId(), 72, PlaybackState.STOPPED);
 
       assertThat(eventPublisher.getEventsOfType(WatchStateChangedEvent.class)).isEmpty();
     }
@@ -993,9 +1030,10 @@ class SessionProgressServiceTest {
         int positionSeconds, PlaybackState state) {
       var session = addSessionForFileWithoutItem();
 
-      service.reportStreamSessionTimeline(IDENTITY, session.getSessionId(), positionSeconds, state);
+      service.reportStreamSessionTimeline(
+          IDENTITY, session.getStreamSessionId(), positionSeconds, state);
 
-      assertThat(sessionProgressRepository.findBySessionId(session.getSessionId()))
+      assertThat(sessionProgressRepository.findBySessionId(session.getStreamSessionId()))
           .get()
           .extracting(SessionProgress::getPositionSeconds)
           .isEqualTo(positionSeconds);
@@ -1008,12 +1046,12 @@ class SessionProgressServiceTest {
     void shouldDeleteTheProgressAndPublishNothingWhenADiscardReachesNoItem() {
       var session = addSessionForFileWithoutItem();
       service.reportStreamSessionTimeline(
-          IDENTITY, session.getSessionId(), 3600, PlaybackState.PLAYING);
+          IDENTITY, session.getStreamSessionId(), 3600, PlaybackState.PLAYING);
 
       service.reportStreamSessionTimeline(
-          IDENTITY, session.getSessionId(), 72, PlaybackState.STOPPED);
+          IDENTITY, session.getStreamSessionId(), 72, PlaybackState.STOPPED);
 
-      assertThat(sessionProgressRepository.findBySessionId(session.getSessionId())).isEmpty();
+      assertThat(sessionProgressRepository.findBySessionId(session.getStreamSessionId())).isEmpty();
       assertThat(eventPublisher.getEventsOfType(WatchStateChangedEvent.class)).isEmpty();
     }
   }
@@ -1029,13 +1067,13 @@ class SessionProgressServiceTest {
 
       // Report PLAYING at 50%
       service.reportStreamSessionTimeline(
-          IDENTITY, session.getSessionId(), 3600, PlaybackState.PLAYING);
+          IDENTITY, session.getStreamSessionId(), 3600, PlaybackState.PLAYING);
 
       // Session destroyed without STOPPED report (client crash)
-      runtimeRegistry.removeById(session.getSessionId());
+      runtimeRegistry.remove(session.getRegistration());
 
       var progress =
-          sessionProgressRepository.findBySessionId(session.getSessionId()).orElseThrow();
+          sessionProgressRepository.findBySessionId(session.getStreamSessionId()).orElseThrow();
       assertThat(progress.getPositionSeconds()).isEqualTo(3600);
     }
   }
@@ -1118,9 +1156,9 @@ class SessionProgressServiceTest {
       var second = addSessionForMediaFile(first.getMediaFileId());
 
       service.reportStreamSessionTimeline(
-          IDENTITY, first.getSessionId(), 300, PlaybackState.PLAYING);
+          IDENTITY, first.getStreamSessionId(), 300, PlaybackState.PLAYING);
       service.reportStreamSessionTimeline(
-          IDENTITY, second.getSessionId(), 600, PlaybackState.PLAYING);
+          IDENTITY, second.getStreamSessionId(), 600, PlaybackState.PLAYING);
       return new SessionPair(first, second);
     }
 
@@ -1134,9 +1172,13 @@ class SessionProgressServiceTest {
       assertThat(sessionProgressRepository.count()).isEqualTo(2);
 
       var sp1 =
-          sessionProgressRepository.findBySessionId(sessions.first().getSessionId()).orElseThrow();
+          sessionProgressRepository
+              .findBySessionId(sessions.first().getStreamSessionId())
+              .orElseThrow();
       var sp2 =
-          sessionProgressRepository.findBySessionId(sessions.second().getSessionId()).orElseThrow();
+          sessionProgressRepository
+              .findBySessionId(sessions.second().getStreamSessionId())
+              .orElseThrow();
       assertThat(sp1.getPositionSeconds()).isEqualTo(300);
       assertThat(sp2.getPositionSeconds()).isEqualTo(600);
     }
@@ -1149,12 +1191,12 @@ class SessionProgressServiceTest {
 
       // Stop first session below min threshold (< 5% of 7200s = 360s) → DISCARD
       service.reportStreamSessionTimeline(
-          IDENTITY, sessions.first().getSessionId(), 100, PlaybackState.STOPPED);
+          IDENTITY, sessions.first().getStreamSessionId(), 100, PlaybackState.STOPPED);
 
       assertThat(sessionProgressRepository.count()).isEqualTo(1);
-      assertThat(sessionProgressRepository.findBySessionId(sessions.second().getSessionId()))
+      assertThat(sessionProgressRepository.findBySessionId(sessions.second().getStreamSessionId()))
           .isPresent();
-      assertThat(sessionProgressRepository.findBySessionId(sessions.first().getSessionId()))
+      assertThat(sessionProgressRepository.findBySessionId(sessions.first().getStreamSessionId()))
           .isEmpty();
     }
   }
@@ -1198,9 +1240,9 @@ class SessionProgressServiceTest {
       eventPublisher.clear();
 
       service.reportStreamSessionTimeline(
-          IDENTITY, session.getSessionId(), 6000, PlaybackState.PLAYING);
+          IDENTITY, session.getStreamSessionId(), 6000, PlaybackState.PLAYING);
 
-      assertThat(sessionProgressRepository.findBySessionId(session.getSessionId())).isEmpty();
+      assertThat(sessionProgressRepository.findBySessionId(session.getStreamSessionId())).isEmpty();
       assertThat(eventPublisher.getEventsOfType(WatchStateChangedEvent.class)).isEmpty();
     }
 

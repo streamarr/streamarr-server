@@ -8,8 +8,10 @@ import static com.streamarr.server.fixtures.ClientCapabilityDeclarationFixture.d
 import static com.streamarr.server.fixtures.ClientCapabilityDeclarationFixture.defaultDeclarationBuilder;
 import static com.streamarr.server.fixtures.ClientCapabilityDeclarationFixture.h264EntryBuilder;
 import static com.streamarr.server.fixtures.ClientCapabilityDeclarationFixture.hevcEntryBuilder;
+import static com.streamarr.server.fixtures.PlaybackSessionFixture.endBySweep;
 import static com.streamarr.server.fixtures.PlaybackSessionFixture.underANewPlaybackSessionId;
 import static com.streamarr.server.fixtures.ProbeFixture.audioStreamBuilder;
+import static com.streamarr.server.fixtures.Registrations.reg;
 import static com.streamarr.server.fixtures.StreamSessionFixture.defaultPlaybackAuthorityBuilder;
 import static com.streamarr.server.fixtures.StreamSessionFixture.defaultProbeBuilder;
 import static com.streamarr.server.fixtures.StreamSessionFixture.defaultSessionBuilder;
@@ -46,6 +48,7 @@ import com.streamarr.server.domain.streaming.ShortCopy;
 import com.streamarr.server.domain.streaming.StreamDelivery;
 import com.streamarr.server.domain.streaming.StreamInfo;
 import com.streamarr.server.domain.streaming.StreamSession;
+import com.streamarr.server.domain.streaming.StreamSessionRegistration;
 import com.streamarr.server.domain.streaming.StreamingOptions;
 import com.streamarr.server.domain.streaming.TranscodeDecision;
 import com.streamarr.server.domain.streaming.TranscodeFailure;
@@ -76,7 +79,9 @@ import com.streamarr.server.services.streaming.CreateStreamSessionRejection;
 import com.streamarr.server.services.streaming.PlaybackDecision;
 import com.streamarr.server.services.streaming.PlaybackDelivery;
 import com.streamarr.server.services.streaming.PlaybackRequest;
+import com.streamarr.server.services.streaming.PlaybackSessionClose;
 import com.streamarr.server.services.streaming.StartPlaybackSessionRejection;
+import com.streamarr.server.services.streaming.StreamSessionAccess;
 import com.streamarr.server.services.streaming.StreamingService;
 import com.streamarr.server.services.streaming.VideoFormat;
 import com.streamarr.server.services.streaming.decision.SoftwareContinuation;
@@ -94,6 +99,7 @@ import com.streamarr.server.services.streaming.events.VideoCopyOutputMismatchEve
 import com.streamarr.server.support.BoundedTask;
 import java.time.Duration;
 import java.time.Instant;
+import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Collection;
 import java.util.Comparator;
@@ -449,7 +455,7 @@ class PlaybackSessionServiceTest {
 
     service.reportFormatFailure(report(initial, command).build()).orElseThrow();
     var afterFallback = changesOf(initial);
-    var replacement = streams.createdCommands.getLast().streamSessionId();
+    var replacement = streams.createdCommands.getLast().registration();
     service.onStreamSessionTimelineReported(new StreamSessionTimelineReportedEvent(replacement));
     var afterTimeline = changesOf(initial);
     service.close(request(initial, command));
@@ -465,9 +471,9 @@ class PlaybackSessionServiceTest {
   void shouldPublishNoChangeWhenARetiredCopysNormalEndArrivesLate() {
     var command = startCommand().build();
     var initial = accepted(service.start(command));
-    var retired = initial.currentFormatAttempt().streamSessionId();
+    var retired = initial.currentFormatAttempt().registration();
     var replacement = service.reportFormatFailure(report(initial, command).build()).orElseThrow();
-    assertThat(replacement.currentFormatAttempt().streamSessionId()).isNotEqualTo(retired);
+    assertThat(replacement.currentFormatAttempt().registration()).isNotEqualTo(retired);
     events.clear();
 
     service.onShortCopyEndedNormally(new ShortCopyEndedNormallyEvent(retired));
@@ -510,7 +516,7 @@ class PlaybackSessionServiceTest {
   @DisplayName("Should announce nothing when a timeline report names a stream that no session owns")
   void shouldAnnounceNothingWhenATimelineReportNamesAStreamThatNoSessionOwns() {
     service.onStreamSessionTimelineReported(
-        new StreamSessionTimelineReportedEvent(UUID.randomUUID()));
+        new StreamSessionTimelineReportedEvent(reg(UUID.randomUUID())));
 
     assertThat(events.getEventsOfType(PlaybackSessionChangedEvent.class)).isEmpty();
   }
@@ -523,7 +529,7 @@ class PlaybackSessionServiceTest {
     var command = startCommand().build();
     var initial = accepted(service.start(command));
     service.reportFormatFailure(report(initial, command).build()).orElseThrow();
-    var replacement = streams.createdCommands.getLast().streamSessionId();
+    var replacement = streams.createdCommands.getLast().registration();
     events.clear();
 
     service.onMediaSegmentStored(new MediaSegmentStoredEvent(replacement, "segment0.m4s"));
@@ -539,12 +545,13 @@ class PlaybackSessionServiceTest {
   void shouldAnnounceNothingWhenARetiredOrUnknownStreamSessionStoresAMediaSegment() {
     var command = startCommand().build();
     var initial = accepted(service.start(command));
-    var retired = initial.currentFormatAttempt().streamSessionId();
+    var retired = initial.currentFormatAttempt().registration();
     service.reportFormatFailure(report(initial, command).build()).orElseThrow();
     events.clear();
 
     service.onMediaSegmentStored(new MediaSegmentStoredEvent(retired, "segment0.m4s"));
-    service.onMediaSegmentStored(new MediaSegmentStoredEvent(UUID.randomUUID(), "segment0.m4s"));
+    service.onMediaSegmentStored(
+        new MediaSegmentStoredEvent(reg(UUID.randomUUID()), "segment0.m4s"));
 
     assertThat(events.getEventsOfType(ProducedRangeMayHaveMovedEvent.class)).isEmpty();
   }
@@ -555,10 +562,10 @@ class PlaybackSessionServiceTest {
           + " stream session changes its requested variant")
   void shouldAnnounceThatTheProducedRangeMayHaveMovedWhenTheStreamChangesItsRequestedVariant() {
     var playback = accepted(service.start(startCommand().build()));
-    var stream = playback.currentFormatAttempt().streamSessionId();
+    var stream = playback.currentFormatAttempt().registration();
 
     service.onRequestedVariantChanged(new RequestedVariantChangedEvent(stream));
-    service.onRequestedVariantChanged(new RequestedVariantChangedEvent(UUID.randomUUID()));
+    service.onRequestedVariantChanged(new RequestedVariantChangedEvent(reg(UUID.randomUUID())));
 
     assertThat(events.getEventsOfType(ProducedRangeMayHaveMovedEvent.class))
         .containsExactly(new ProducedRangeMayHaveMovedEvent(playback.playbackSessionId()));
@@ -591,6 +598,45 @@ class PlaybackSessionServiceTest {
         });
     assertThat(service.activity()).isEmpty();
     assertThat(service.activity(snapshot.playbackSessionId())).isEmpty();
+  }
+
+  @Test
+  @DisplayName("Should show no decision when the next format attempt still starts")
+  void shouldShowNoDecisionWhenTheNextFormatAttemptStillStarts() {
+    var work = new ConcurrentLinkedQueue<Runnable>();
+    var playback = serviceRunning(work::add).maximumFormatAttempts(2).build();
+    var command = startCommand().options(qualityOptions(VideoQuality.ORIGINAL)).build();
+    var directPlay = startDirectPlay(playback, command);
+
+    playback.reportFormatFailure(report(directPlay, command).build());
+
+    assertThat(playback.activity(directPlay.playbackSessionId()))
+        .hasValueSatisfying(starting -> {
+          assertThat(starting.currentFormatAttempt())
+              .isInstanceOf(PlaybackFormatAttempt.Pending.class);
+          assertThat(starting.decision()).isEmpty();
+        });
+    drain(work);
+    assertThat(playback.activity(directPlay.playbackSessionId()))
+        .hasValueSatisfying(ready -> assertThat(ready.decision()).isPresent());
+  }
+
+  @Test
+  @DisplayName("Should show no decision when playback failed")
+  void shouldShowNoDecisionWhenPlaybackFailed() {
+    var playing = accepted(service.start(startCommand().build()));
+    var registration = playing.currentFormatAttempt().registration();
+    assertThat(playing.decisions()).isNotEmpty();
+
+    service.onTerminalTranscodeFailure(
+        terminalFailure(registration, TranscodeFailure.INVALID_SPECIFICATION));
+
+    assertThat(service.activity(playing.playbackSessionId()))
+        .hasValueSatisfying(failed -> {
+          assertThat(failed.currentFormatAttempt())
+              .isInstanceOf(PlaybackFormatAttempt.Failed.class);
+          assertThat(failed.decision()).isEmpty();
+        });
   }
 
   private long changesOf(PlaybackSessionSnapshot snapshot) {
@@ -698,7 +744,7 @@ class PlaybackSessionServiceTest {
         creation ->
             service.onVideoCopyOutputMismatch(
                 new VideoCopyOutputMismatchEvent(
-                    creation.streamSessionId(), UUID.randomUUID(), "default"));
+                    creation.registration(), UUID.randomUUID(), "default"));
     var command = startCommand().startPosition(Optional.of(Duration.ofSeconds(600))).build();
 
     accepted(service.start(command));
@@ -713,7 +759,7 @@ class PlaybackSessionServiceTest {
   }
 
   // A report can still reach a format attempt after its replacement is reserved and before the
-  // retired stream session is destroyed.
+  // retired stream session ends.
   @Test
   @DisplayName(
       "Should start the replacement without the start position when the retired format attempt"
@@ -1011,10 +1057,10 @@ class PlaybackSessionServiceTest {
     var initialId = new AtomicReference<UUID>();
     streams.duringNextCreation =
         command -> {
-          initialId.set(command.streamSessionId());
+          initialId.set(command.registration().streamSessionId());
           service.onVideoCopyOutputMismatch(
               new VideoCopyOutputMismatchEvent(
-                  command.streamSessionId(), UUID.randomUUID(), "default"));
+                  command.registration(), UUID.randomUUID(), "default"));
         };
     var command = startCommand().build();
 
@@ -1045,7 +1091,7 @@ class PlaybackSessionServiceTest {
           streams.fixedMediaEnd = Optional.of(Duration.ofSeconds(12));
           service.onVideoCopyOutputMismatch(
               new VideoCopyOutputMismatchEvent(
-                  command.streamSessionId(), UUID.randomUUID(), "default"));
+                  command.registration(), UUID.randomUUID(), "default"));
         };
 
     var snapshot = accepted(service.start(startCommand().build()));
@@ -1111,7 +1157,7 @@ class PlaybackSessionServiceTest {
 
     service.onVideoCopyOutputMismatch(
         new VideoCopyOutputMismatchEvent(
-            initial.currentFormatAttempt().streamSessionId(), UUID.randomUUID(), "default"));
+            initial.currentFormatAttempt().registration(), UUID.randomUUID(), "default"));
 
     assertThatTheFixedQualityPlaysAnEncodeAfterItsCopyFailed(
         service.access(request(initial, command)).orElseThrow(), quality);
@@ -1131,8 +1177,7 @@ class PlaybackSessionServiceTest {
 
     service.onTerminalTranscodeFailure(
         terminalFailure(
-            initial.currentFormatAttempt().streamSessionId(),
-            TranscodeFailure.SEGMENT_CAP_EXCEEDED));
+            initial.currentFormatAttempt().registration(), TranscodeFailure.SEGMENT_CAP_EXCEEDED));
 
     assertThatTheFixedQualityPlaysAnEncodeAfterItsCopyFailed(
         service.access(request(initial, command)).orElseThrow(), quality);
@@ -1156,14 +1201,14 @@ class PlaybackSessionServiceTest {
     var command =
         startCommand().options(StreamingOptions.builder().quality(quality).build()).build();
     var snapshot = accepted(service.start(command));
-    var failedId = snapshot.currentFormatAttempt().streamSessionId();
+    var failing = snapshot.currentFormatAttempt().registration();
 
-    service.onTerminalTranscodeFailure(terminalFailure(failedId, failure));
+    service.onTerminalTranscodeFailure(terminalFailure(failing, failure));
 
     var failed = service.access(request(snapshot, command)).orElseThrow();
     assertThat(failed.formatAttemptCount()).isEqualTo(1);
     assertThat(failed.currentFormatAttempt())
-        .isEqualTo(new PlaybackFormatAttempt.Failed(failedId, playbackFailureOf(failure)));
+        .isEqualTo(new PlaybackFormatAttempt.Failed(failing, playbackFailureOf(failure)));
     assertThat(streams.getAllSessions()).isEmpty();
   }
 
@@ -1173,12 +1218,12 @@ class PlaybackSessionServiceTest {
   void shouldStartNoFormatAttemptWhenAFinalJobFailureNamesARetiredStreamSession() {
     var command = startCommand().build();
     var snapshot = accepted(service.start(command));
-    var retiredId = snapshot.currentFormatAttempt().streamSessionId();
+    var retired = snapshot.currentFormatAttempt().registration();
     service.onVideoCopyOutputMismatch(
-        new VideoCopyOutputMismatchEvent(retiredId, UUID.randomUUID(), "default"));
+        new VideoCopyOutputMismatchEvent(retired, UUID.randomUUID(), "default"));
 
     service.onTerminalTranscodeFailure(
-        terminalFailure(retiredId, TranscodeFailure.INVALID_SPECIFICATION));
+        terminalFailure(retired, TranscodeFailure.INVALID_SPECIFICATION));
 
     var current = service.access(request(snapshot, command)).orElseThrow();
     assertThat(current.formatAttemptCount()).isEqualTo(2);
@@ -1264,7 +1309,7 @@ class PlaybackSessionServiceTest {
 
     service.onCopiedStreamsWithoutSamples(
         copiedVideoOrTrackWithoutSamples(
-            initial.currentFormatAttempt().streamSessionId(), Set.of(0, 2)));
+            initial.currentFormatAttempt().registration(), Set.of(0, 2)));
 
     var recovered = service.access(request(initial, command)).orElseThrow();
     assertThatTheFixedQualityPlaysAnEncodeAfterItsCopyFailed(recovered, VideoQuality.HIGH_720P);
@@ -1286,8 +1331,7 @@ class PlaybackSessionServiceTest {
     var initial = accepted(service.start(command));
 
     service.onCopiedStreamsWithoutSamples(
-        copiedVideoOrTrackWithoutSamples(
-            initial.currentFormatAttempt().streamSessionId(), Set.of(1)));
+        copiedVideoOrTrackWithoutSamples(initial.currentFormatAttempt().registration(), Set.of(1)));
 
     var recovered = service.access(request(initial, command)).orElseThrow();
     assertThat(recovered.formatAttemptCount()).isEqualTo(2);
@@ -1390,7 +1434,7 @@ class PlaybackSessionServiceTest {
     streams.audioDelivery = copiedRenditions(1, 2);
     var command = startCommand().build();
     var initial = accepted(service.start(command));
-    authority.onNextCheck(() -> service.closeOwningStream(readySession(initial)));
+    authority.onNextCheck(() -> endBySweep(streams, service, readySession(initial)));
 
     service.onCopiedStreamsWithoutSamples(withoutSamples(initial, Set.of(2)));
 
@@ -1407,9 +1451,8 @@ class PlaybackSessionServiceTest {
     streams.audioDelivery = copiedRenditions(1, 2);
     streams.duringNextCreation =
         creation -> {
-          var first = streams.sessions.get(creation.streamSessionId());
-          service.onCopiedStreamsWithoutSamples(
-              withoutSamples(creation.streamSessionId(), Set.of(2)));
+          var first = streams.sessions.get(creation.registration().streamSessionId());
+          service.onCopiedStreamsWithoutSamples(withoutSamples(creation.registration(), Set.of(2)));
           first.tryMarkShortCopy(new ShortCopy(3, Duration.ofSeconds(24), true));
         };
     var command = startCommand().build();
@@ -1432,7 +1475,7 @@ class PlaybackSessionServiceTest {
     streams.duringNextCreation =
         creation ->
             service.onCopiedStreamsWithoutSamples(
-                withoutSamples(creation.streamSessionId(), Set.of(2)));
+                withoutSamples(creation.registration(), Set.of(2)));
     var command = startCommand().options(qualityOptions(VideoQuality.ORIGINAL)).build();
 
     var started = accepted(service.start(command));
@@ -1462,7 +1505,7 @@ class PlaybackSessionServiceTest {
     streams.duringNextCreation =
         creation ->
             playback.onCopiedStreamsWithoutSamples(
-                withoutSamples(creation.streamSessionId(), Set.of(3)));
+                withoutSamples(creation.registration(), Set.of(3)));
 
     playback.onCopiedStreamsWithoutSamples(withoutSamples(initial, Set.of(2)));
 
@@ -1492,8 +1535,7 @@ class PlaybackSessionServiceTest {
     var initial = accepted(service.start(command));
 
     service.onCopiedStreamsWithoutSamples(
-        copiedVideoOrTrackWithoutSamples(
-            initial.currentFormatAttempt().streamSessionId(), Set.of(1)));
+        copiedVideoOrTrackWithoutSamples(initial.currentFormatAttempt().registration(), Set.of(1)));
 
     var recovered = service.access(request(initial, command)).orElseThrow();
     assertThat(recovered.currentFormatAttempt()).isInstanceOf(PlaybackFormatAttempt.Ready.class);
@@ -1525,7 +1567,7 @@ class PlaybackSessionServiceTest {
     var command = startCommand().build();
     var initial = accepted(service.start(command));
     service.onRequestedVariantHardwareEncoderFailed(
-        hardwareEncoderFailure(initial.currentFormatAttempt().streamSessionId()));
+        hardwareEncoderFailure(initial.currentFormatAttempt().registration()));
     var software = service.access(request(initial, command)).orElseThrow();
 
     service.onCopiedStreamsWithoutSamples(withoutSamples(software, Set.of(2)));
@@ -1556,7 +1598,7 @@ class PlaybackSessionServiceTest {
     streams.duringNextCreation =
         next -> {
           service.reportFormatFailure(report(directPlay, command).build());
-          service.onCopiedStreamsWithoutSamples(withoutSamples(next.streamSessionId(), Set.of(2)));
+          service.onCopiedStreamsWithoutSamples(withoutSamples(next.registration(), Set.of(2)));
         };
 
     var recovered = accepted(service.switchAudioTrack(audioSwitch(directPlay, command, 1)));
@@ -1582,8 +1624,7 @@ class PlaybackSessionServiceTest {
     streams.audioDelivery = copiedRenditions(2, 1);
     streams.duringNextCreation =
         next ->
-            service.onCopiedStreamsWithoutSamples(
-                withoutSamples(next.streamSessionId(), Set.of(2)));
+            service.onCopiedStreamsWithoutSamples(withoutSamples(next.registration(), Set.of(2)));
     var failedSwitch = service.switchAudioTrack(audioSwitch(directPlay, command, 1));
 
     service.switchAudioTrack(audioSwitch(directPlay, command, 1));
@@ -1610,7 +1651,7 @@ class PlaybackSessionServiceTest {
     streams.duringNextCreation =
         creation ->
             service.onCopiedStreamsWithoutSamples(
-                withoutSamples(creation.streamSessionId(), Set.of(2)));
+                withoutSamples(creation.registration(), Set.of(2)));
     var command = startCommand().options(qualityOptions(VideoQuality.ORIGINAL)).build();
 
     var started = accepted(service.start(command));
@@ -1631,8 +1672,7 @@ class PlaybackSessionServiceTest {
     streams.duringNextCreation =
         creation -> {
           streams.copiesTheSource = false;
-          service.onCopiedStreamsWithoutSamples(
-              withoutSamples(creation.streamSessionId(), Set.of(2)));
+          service.onCopiedStreamsWithoutSamples(withoutSamples(creation.registration(), Set.of(2)));
         };
     var command = startCommand().options(qualityOptions(VideoQuality.ORIGINAL)).build();
 
@@ -1701,7 +1741,7 @@ class PlaybackSessionServiceTest {
     streams.duringNextCreation =
         creation ->
             playback.onCopiedStreamsWithoutSamples(
-                withoutSamples(creation.streamSessionId(), Set.of(2)));
+                withoutSamples(creation.registration(), Set.of(2)));
 
     playback.reportFormatFailure(report(directPlay, command).build());
 
@@ -1723,9 +1763,8 @@ class PlaybackSessionServiceTest {
     streams.duringNextCreation =
         creation -> {
           service.onTerminalTranscodeFailure(
-              terminalFailure(creation.streamSessionId(), TranscodeFailure.INVALID_SPECIFICATION));
-          service.onCopiedStreamsWithoutSamples(
-              withoutSamples(creation.streamSessionId(), Set.of(2)));
+              terminalFailure(creation.registration(), TranscodeFailure.INVALID_SPECIFICATION));
+          service.onCopiedStreamsWithoutSamples(withoutSamples(creation.registration(), Set.of(2)));
         };
     var failedSwitch = service.switchAudioTrack(audioSwitch(directPlay, command, 1));
 
@@ -1750,10 +1789,8 @@ class PlaybackSessionServiceTest {
     streams.audioDelivery = copiedRenditions(2, 1);
     streams.duringNextCreation =
         creation -> {
-          service.onCopiedStreamsWithoutSamples(
-              withoutSamples(creation.streamSessionId(), Set.of(2)));
-          service.onCopiedStreamsWithoutSamples(
-              withoutSamples(creation.streamSessionId(), Set.of(1)));
+          service.onCopiedStreamsWithoutSamples(withoutSamples(creation.registration(), Set.of(2)));
+          service.onCopiedStreamsWithoutSamples(withoutSamples(creation.registration(), Set.of(1)));
         };
     service.switchAudioTrack(audioSwitch(directPlay, command, 1));
 
@@ -1775,9 +1812,8 @@ class PlaybackSessionServiceTest {
     streams.audioDelivery = copiedRenditions(1, 2);
     streams.duringNextCreation =
         creation -> {
-          endNormallyWhileStarting(creation.streamSessionId());
-          service.onCopiedStreamsWithoutSamples(
-              withoutSamples(creation.streamSessionId(), Set.of(2)));
+          endNormallyWhileStarting(creation.registration().streamSessionId());
+          service.onCopiedStreamsWithoutSamples(withoutSamples(creation.registration(), Set.of(2)));
         };
     var command = startCommand().options(qualityOptions(VideoQuality.ORIGINAL)).build();
 
@@ -1799,9 +1835,8 @@ class PlaybackSessionServiceTest {
     streams.audioDelivery = copiedRenditions(2, 1);
     streams.duringNextCreation =
         creation -> {
-          endNormallyWhileStarting(creation.streamSessionId());
-          service.onCopiedStreamsWithoutSamples(
-              withoutSamples(creation.streamSessionId(), Set.of(2)));
+          endNormallyWhileStarting(creation.registration().streamSessionId());
+          service.onCopiedStreamsWithoutSamples(withoutSamples(creation.registration(), Set.of(2)));
         };
 
     var switched = accepted(service.switchAudioTrack(audioSwitch(directPlay, command, 1)));
@@ -1823,7 +1858,7 @@ class PlaybackSessionServiceTest {
     var command = startCommand().build();
     var initial = accepted(playback.start(command));
     playback.onRequestedVariantHardwareEncoderFailed(
-        hardwareEncoderFailure(initial.currentFormatAttempt().streamSessionId()));
+        hardwareEncoderFailure(initial.currentFormatAttempt().registration()));
     var software = playback.access(request(initial, command)).orElseThrow();
     playback.onCopiedStreamsWithoutSamples(withoutSamples(software, Set.of(2)));
     var recovered = playback.access(request(initial, command)).orElseThrow();
@@ -1854,11 +1889,11 @@ class PlaybackSessionServiceTest {
     var command = startCommand().build();
     var initial = accepted(playback.start(command));
     playback.onRequestedVariantHardwareEncoderFailed(
-        hardwareEncoderFailure(initial.currentFormatAttempt().streamSessionId()));
+        hardwareEncoderFailure(initial.currentFormatAttempt().registration()));
     var software = playback.access(request(initial, command)).orElseThrow();
     playback.onCopiedStreamsWithoutSamples(
         copiedVideoOrTrackWithoutSamples(
-            software.currentFormatAttempt().streamSessionId(), Set.of(1)));
+            software.currentFormatAttempt().registration(), Set.of(1)));
     var ladder = playback.access(request(initial, command)).orElseThrow();
 
     playback.onCopiedStreamsWithoutSamples(withoutSamples(ladder, Set.of(2)));
@@ -1921,7 +1956,7 @@ class PlaybackSessionServiceTest {
     var initial = accepted(playback.start(command));
 
     playback.onRequestedVariantHardwareEncoderFailed(
-        hardwareEncoderFailure(initial.currentFormatAttempt().streamSessionId()));
+        hardwareEncoderFailure(initial.currentFormatAttempt().registration()));
 
     var continued = playback.access(request(initial, command)).orElseThrow();
     assertThat(continued.currentFormatAttempt()).isInstanceOf(PlaybackFormatAttempt.Ready.class);
@@ -1952,7 +1987,7 @@ class PlaybackSessionServiceTest {
     var command = startCommand().build();
     var initial = accepted(playback.start(command));
     playback.onRequestedVariantHardwareEncoderFailed(
-        hardwareEncoderFailure(initial.currentFormatAttempt().streamSessionId()));
+        hardwareEncoderFailure(initial.currentFormatAttempt().registration()));
     var continued = playback.access(request(initial, command)).orElseThrow();
 
     var recovered = playback.reportFormatFailure(report(continued, command).build()).orElseThrow();
@@ -1977,7 +2012,7 @@ class PlaybackSessionServiceTest {
     var command = startCommand().build();
     var initial = accepted(playback.start(command));
     playback.onRequestedVariantHardwareEncoderFailed(
-        hardwareEncoderFailure(initial.currentFormatAttempt().streamSessionId()));
+        hardwareEncoderFailure(initial.currentFormatAttempt().registration()));
     var continued = playback.access(request(initial, command)).orElseThrow();
 
     playback.reportFormatFailure(report(continued, command).build()).orElseThrow();
@@ -2201,7 +2236,7 @@ class PlaybackSessionServiceTest {
     var playedSdr = service.access(request(pq, command)).orElseThrow();
     service.onMediaSegmentStored(
         new MediaSegmentStoredEvent(
-            playedSdr.currentFormatAttempt().streamSessionId(), "segment0.m4s"));
+            playedSdr.currentFormatAttempt().registration(), "segment0.m4s"));
     playEnglishAudioIn(EncodeFormat.hdr(VideoRange.PQ));
 
     service.switchAudioTrack(audioSwitch(playedSdr, command, 0));
@@ -2270,7 +2305,7 @@ class PlaybackSessionServiceTest {
     streams.duringNextCreation =
         returning ->
             service.onCopiedStreamsWithoutSamples(
-                withoutSamples(returning.streamSessionId(), Set.of(1)));
+                withoutSamples(returning.registration(), Set.of(1)));
 
     service.reportFormatFailure(report(unplayedSdr, command).build());
 
@@ -2299,7 +2334,7 @@ class PlaybackSessionServiceTest {
     service.switchAudioTrack(audioSwitch(sdr, command, 1));
     var pq = service.access(request(sdr, command)).orElseThrow();
     service.onRequestedVariantHardwareEncoderFailed(
-        hardwareEncoderFailure(pq.currentFormatAttempt().streamSessionId()));
+        hardwareEncoderFailure(pq.currentFormatAttempt().registration()));
     var continued = service.access(request(sdr, command)).orElseThrow();
     playEnglishAudioIn(EncodeFormat.SDR_8_BIT);
     streams.nextRejections.add(new CreateStreamSessionRejection.TranscodeCapacityUnavailable());
@@ -2380,7 +2415,7 @@ class PlaybackSessionServiceTest {
         child ->
             playback.onVideoCopyOutputMismatch(
                 new VideoCopyOutputMismatchEvent(
-                    child.streamSessionId(), UUID.randomUUID(), "default"));
+                    child.registration(), UUID.randomUUID(), "default"));
 
     playback.reportFormatFailure(report(sdr, command).build());
     drain(work);
@@ -2430,7 +2465,7 @@ class PlaybackSessionServiceTest {
     streams.duringNextCreation = _ -> changesWhenTheSdrEncodeStarted.set(changesOf(initial));
 
     service.onRequestedVariantHardwareEncoderFailed(
-        hardwareEncoderFailure(initial.currentFormatAttempt().streamSessionId()));
+        hardwareEncoderFailure(initial.currentFormatAttempt().registration()));
 
     var sdr = service.access(request(initial, command)).orElseThrow();
     assertThat(sdr.currentFormatAttempt()).isInstanceOf(PlaybackFormatAttempt.Ready.class);
@@ -2460,7 +2495,7 @@ class PlaybackSessionServiceTest {
         };
 
     service.onRequestedVariantHardwareEncoderFailed(
-        hardwareEncoderFailure(initial.currentFormatAttempt().streamSessionId()));
+        hardwareEncoderFailure(initial.currentFormatAttempt().registration()));
 
     assertThat(events.getEventsOfType(PlaybackSessionChangedEvent.class)).isEmpty();
     assertThat(streams.createdCommands).hasSize(2);
@@ -2522,7 +2557,7 @@ class PlaybackSessionServiceTest {
     streams.nextRejections.add(nextAttemptRejection);
 
     service.onRequestedVariantHardwareEncoderFailed(
-        hardwareEncoderFailure(initial.currentFormatAttempt().streamSessionId()));
+        hardwareEncoderFailure(initial.currentFormatAttempt().registration()));
 
     return service.access(request(initial, command)).orElseThrow();
   }
@@ -2715,13 +2750,13 @@ class PlaybackSessionServiceTest {
       ReturnFailure failure,
       PlaybackSessionSnapshot returned,
       StartPlaybackSessionCommand command) {
-    var returnId = returned.currentFormatAttempt().streamSessionId();
+    var playing = returned.currentFormatAttempt().registration();
     switch (failure) {
       case HARDWARE_ENCODER_FAILURE ->
-          service.onRequestedVariantHardwareEncoderFailed(hardwareEncoderFailure(returnId));
+          service.onRequestedVariantHardwareEncoderFailed(hardwareEncoderFailure(playing));
       case FORMAT_ERROR -> service.reportFormatFailure(report(returned, command).build());
       case COPIED_AUDIO_WITHOUT_SAMPLES ->
-          service.onCopiedStreamsWithoutSamples(withoutSamples(returnId, Set.of(1)));
+          service.onCopiedStreamsWithoutSamples(withoutSamples(playing, Set.of(1)));
     }
   }
 
@@ -2740,7 +2775,7 @@ class PlaybackSessionServiceTest {
     var initial = accepted(playback.start(command));
     drain(work);
     playback.onRequestedVariantHardwareEncoderFailed(
-        hardwareEncoderFailure(initial.currentFormatAttempt().streamSessionId()));
+        hardwareEncoderFailure(initial.currentFormatAttempt().registration()));
     drain(work);
     return playback.access(request(initial, command)).orElseThrow();
   }
@@ -2784,7 +2819,7 @@ class PlaybackSessionServiceTest {
     streams.encodeFormat = EncodeFormat.SDR_8_BIT;
 
     service.onRequestedVariantHardwareEncoderFailed(
-        hardwareEncoderFailure(initial.currentFormatAttempt().streamSessionId()));
+        hardwareEncoderFailure(initial.currentFormatAttempt().registration()));
 
     var sdr = service.access(request(initial, command)).orElseThrow();
     assertThat(sdr.currentFormatAttempt()).isInstanceOf(PlaybackFormatAttempt.Ready.class);
@@ -2827,7 +2862,7 @@ class PlaybackSessionServiceTest {
         };
 
     playback.onRequestedVariantHardwareEncoderFailed(
-        hardwareEncoderFailure(initial.currentFormatAttempt().streamSessionId()));
+        hardwareEncoderFailure(initial.currentFormatAttempt().registration()));
 
     var failed = playback.access(request(initial, command)).orElseThrow();
     assertThat(failed.currentFormatAttempt())
@@ -2862,7 +2897,7 @@ class PlaybackSessionServiceTest {
     streams.encodeFormat = EncodeFormat.SDR_8_BIT;
 
     service.onRequestedVariantHardwareEncoderFailed(
-        hardwareEncoderFailure(initial.currentFormatAttempt().streamSessionId()));
+        hardwareEncoderFailure(initial.currentFormatAttempt().registration()));
 
     var sdr = service.access(request(initial, command)).orElseThrow();
     assertThat(sdr.currentFormatAttempt()).isInstanceOf(PlaybackFormatAttempt.Ready.class);
@@ -2888,7 +2923,7 @@ class PlaybackSessionServiceTest {
         };
 
     service.onRequestedVariantHardwareEncoderFailed(
-        hardwareEncoderFailure(initial.currentFormatAttempt().streamSessionId()));
+        hardwareEncoderFailure(initial.currentFormatAttempt().registration()));
 
     var failed = service.access(request(initial, command)).orElseThrow();
     assertThat(failed.currentFormatAttempt())
@@ -2950,7 +2985,7 @@ class PlaybackSessionServiceTest {
     streams.encodeFormat = format;
     var initial = accepted(service.start(command));
     service.onRequestedVariantHardwareEncoderFailed(
-        hardwareEncoderFailure(initial.currentFormatAttempt().streamSessionId()));
+        hardwareEncoderFailure(initial.currentFormatAttempt().registration()));
     return service.access(request(initial, command)).orElseThrow();
   }
 
@@ -2973,7 +3008,7 @@ class PlaybackSessionServiceTest {
     streams.duringNextCreation =
         switchCommand ->
             playback.onRequestedVariantHardwareEncoderFailed(
-                hardwareEncoderFailure(switchCommand.streamSessionId()));
+                hardwareEncoderFailure(switchCommand.registration()));
 
     var switched = playback.switchAudioTrack(audioSwitch(initial, command, 1));
 
@@ -3011,7 +3046,7 @@ class PlaybackSessionServiceTest {
     streams.duringNextCreation =
         starting -> {
           service.onRequestedVariantHardwareEncoderFailed(
-              hardwareEncoderFailure(starting.streamSessionId()));
+              hardwareEncoderFailure(starting.registration()));
           throw new TranscodeException("The job failed to start");
         };
     var refused = service.switchAudioTrack(audioSwitch(copy, command, 1));
@@ -3043,7 +3078,7 @@ class PlaybackSessionServiceTest {
     streams.audioDelivery = aReplacementAudioTrackBeside(2, 1);
     var switched = accepted(service.switchAudioTrack(audioSwitch(initial, command, 1)));
     service.onRequestedVariantHardwareEncoderFailed(
-        hardwareEncoderFailure(initial.currentFormatAttempt().streamSessionId()));
+        hardwareEncoderFailure(initial.currentFormatAttempt().registration()));
 
     var returned = accepted(service.switchAudioTrack(audioSwitch(switched, command, 0)));
 
@@ -3069,7 +3104,7 @@ class PlaybackSessionServiceTest {
     streams.audioDelivery = aReplacementAudioTrackBeside(2, 1);
     streams.copiesTheSource = false;
     var encoding = accepted(service.switchAudioTrack(audioSwitch(copy, command, 1)));
-    streams.afterNextDestroy = () -> service.reportFormatFailure(report(copy, command).build());
+    streams.afterNextEnd = () -> service.reportFormatFailure(report(copy, command).build());
 
     var switched = accepted(service.switchAudioTrack(audioSwitch(encoding, command, 0)));
 
@@ -3110,6 +3145,35 @@ class PlaybackSessionServiceTest {
         });
   }
 
+  // The encode was the switch's own until its software continuation took its place (ADR 0106).
+  @Test
+  @DisplayName(
+      "Should rule out no output when a format error of a switch's encode arrives after that encode"
+          + " continues in software")
+  void shouldRuleOutNoOutputWhenAFormatErrorOfASwitchsEncodeArrivesAfterItContinuesInSoftware() {
+    streams.sourceProbe = probeWithTwoAudioTracks();
+    streams.audioDelivery = aReplacementAudioTrackBeside(1, 2);
+    var command = startCommand().build();
+    var copy = accepted(service.start(command));
+    streams.audioDelivery = aReplacementAudioTrackBeside(2, 1);
+    streams.copiesTheSource = false;
+    var encoding = accepted(service.switchAudioTrack(audioSwitch(copy, command, 1)));
+    service.onRequestedVariantHardwareEncoderFailed(
+        hardwareEncoderFailure(encoding.currentFormatAttempt().registration()));
+    var continued = service.access(request(copy, command)).orElseThrow();
+    service.reportFormatFailure(report(encoding, command).build());
+
+    accepted(service.switchAudioTrack(audioSwitch(continued, command, 0)));
+
+    assertThat(streams.createdCommands)
+        .hasSize(4)
+        .last()
+        .satisfies(next -> {
+          assertThat(next.videoFormatConstraint()).isEqualTo(VideoFormatConstraint.COPY_OR_ENCODE);
+          assertThat(next.excludedEncodeCodecFamilies()).isEmpty();
+        });
+  }
+
   // ADR 0106 keeps only the failures that return to the earlier track out of the history.
   @Test
   @DisplayName(
@@ -3126,7 +3190,7 @@ class PlaybackSessionServiceTest {
     streams.audioDelivery = aReplacementAudioTrackBeside(1, 2);
     var switched = accepted(service.switchAudioTrack(audioSwitch(encoding, command, 0)));
     service.onRequestedVariantHardwareEncoderFailed(
-        hardwareEncoderFailure(encoding.currentFormatAttempt().streamSessionId()));
+        hardwareEncoderFailure(encoding.currentFormatAttempt().registration()));
 
     accepted(service.switchAudioTrack(audioSwitch(switched, command, 1)));
 
@@ -3152,7 +3216,7 @@ class PlaybackSessionServiceTest {
     streams.audioDelivery = aReplacementAudioTrackBeside(1, 2);
     var returned = service.reportFormatFailure(report(encoding, command).build()).orElseThrow();
     service.onRequestedVariantHardwareEncoderFailed(
-        hardwareEncoderFailure(encoding.currentFormatAttempt().streamSessionId()));
+        hardwareEncoderFailure(encoding.currentFormatAttempt().registration()));
 
     accepted(service.switchAudioTrack(audioSwitch(returned, command, 1)));
 
@@ -3176,12 +3240,12 @@ class PlaybackSessionServiceTest {
     var copy = accepted(service.start(command));
     streams.audioDelivery = aReplacementAudioTrackBeside(2, 1);
     var switched = accepted(service.switchAudioTrack(audioSwitch(copy, command, 1)));
-    var switchedId = switched.currentFormatAttempt().streamSessionId();
+    var switchedStream = switched.currentFormatAttempt().registration();
     streams.audioDelivery = aReplacementAudioTrackBeside(1, 2);
     streams.duringNextCreation =
         _ -> {
           service.reportFormatFailure(report(switched, command).build());
-          service.onMediaSegmentStored(new MediaSegmentStoredEvent(switchedId, "segment0.m4s"));
+          service.onMediaSegmentStored(new MediaSegmentStoredEvent(switchedStream, "segment0.m4s"));
         };
 
     service.switchAudioTrack(audioSwitch(switched, command, 0));
@@ -3209,7 +3273,7 @@ class PlaybackSessionServiceTest {
     var encode = accepted(service.start(command));
     var recovered = service.reportFormatFailure(report(encode, command).build()).orElseThrow();
     service.onRequestedVariantHardwareEncoderFailed(
-        hardwareEncoderFailure(encode.currentFormatAttempt().streamSessionId()));
+        hardwareEncoderFailure(encode.currentFormatAttempt().registration()));
     streams.audioDelivery = aReplacementAudioTrackBeside(2, 1);
 
     accepted(service.switchAudioTrack(audioSwitch(recovered, command, 1)));
@@ -3234,7 +3298,7 @@ class PlaybackSessionServiceTest {
     var recovered = playback.access(request(copy, command)).orElseThrow();
     playback.onVideoCopyOutputMismatch(
         new VideoCopyOutputMismatchEvent(
-            copy.currentFormatAttempt().streamSessionId(), UUID.randomUUID(), "default"));
+            copy.currentFormatAttempt().registration(), UUID.randomUUID(), "default"));
 
     playback.onCopiedStreamsWithoutSamples(withoutSamples(recovered, Set.of(1)));
 
@@ -3280,7 +3344,7 @@ class PlaybackSessionServiceTest {
     streams.duringNextCreation =
         startCommand ->
             playback.onRequestedVariantHardwareEncoderFailed(
-                hardwareEncoderFailure(startCommand.streamSessionId()));
+                hardwareEncoderFailure(startCommand.registration()));
     var command = startCommand().build();
 
     var started = accepted(playback.start(command));
@@ -3318,7 +3382,7 @@ class PlaybackSessionServiceTest {
     streams.rejection = new CreateStreamSessionRejection.NoEligibleVideoFormat();
 
     service.onRequestedVariantHardwareEncoderFailed(
-        hardwareEncoderFailure(initial.currentFormatAttempt().streamSessionId()));
+        hardwareEncoderFailure(initial.currentFormatAttempt().registration()));
 
     var failed = service.access(request(initial, command)).orElseThrow();
     assertThat(failed.currentFormatAttempt())
@@ -3338,7 +3402,7 @@ class PlaybackSessionServiceTest {
     var initial = accepted(service.start(command));
 
     service.onRequestedVariantHardwareEncoderFailed(
-        hardwareEncoderFailure(initial.currentFormatAttempt().streamSessionId()));
+        hardwareEncoderFailure(initial.currentFormatAttempt().registration()));
 
     var current = service.access(request(initial, command)).orElseThrow();
     assertThat(current.formatAttemptCount()).isEqualTo(1);
@@ -3346,9 +3410,9 @@ class PlaybackSessionServiceTest {
   }
 
   private static RequestedVariantHardwareEncoderFailedEvent hardwareEncoderFailure(
-      UUID streamSessionId) {
+      StreamSessionRegistration registration) {
     return RequestedVariantHardwareEncoderFailedEvent.builder()
-        .streamSessionId(streamSessionId)
+        .registration(registration)
         .variantLabel("default")
         .build();
   }
@@ -3356,7 +3420,7 @@ class PlaybackSessionServiceTest {
   @Test
   @DisplayName("Should ignore a final job failure when no playback session owns the stream")
   void shouldIgnoreFinalJobFailureWhenNoPlaybackSessionOwnsTheStream() {
-    var event = terminalFailure(UUID.randomUUID(), TranscodeFailure.OUTPUT_MISMATCH);
+    var event = terminalFailure(reg(UUID.randomUUID()), TranscodeFailure.OUTPUT_MISMATCH);
 
     service.onTerminalTranscodeFailure(event);
 
@@ -3365,25 +3429,25 @@ class PlaybackSessionServiceTest {
 
   private static CopiedStreamsWithoutSamplesEvent withoutSamples(
       PlaybackSessionSnapshot snapshot, Set<Integer> streamIndexes) {
-    return withoutSamples(snapshot.currentFormatAttempt().streamSessionId(), streamIndexes);
+    return withoutSamples(snapshot.currentFormatAttempt().registration(), streamIndexes);
   }
 
   private static CopiedStreamsWithoutSamplesEvent withoutSamples(
-      UUID streamSessionId, Set<Integer> streamIndexes) {
-    return eventWithoutSamples(streamSessionId, streamIndexes).build();
+      StreamSessionRegistration registration, Set<Integer> streamIndexes) {
+    return eventWithoutSamples(registration, streamIndexes).build();
   }
 
   private static CopiedStreamsWithoutSamplesEvent copiedVideoOrTrackWithoutSamples(
-      UUID streamSessionId, Set<Integer> streamIndexes) {
-    return eventWithoutSamples(streamSessionId, streamIndexes)
+      StreamSessionRegistration registration, Set<Integer> streamIndexes) {
+    return eventWithoutSamples(registration, streamIndexes)
         .namesCopiedVideoOrMultiplexedTrack(true)
         .build();
   }
 
   private static CopiedStreamsWithoutSamplesEvent.CopiedStreamsWithoutSamplesEventBuilder
-      eventWithoutSamples(UUID streamSessionId, Set<Integer> streamIndexes) {
+      eventWithoutSamples(StreamSessionRegistration registration, Set<Integer> streamIndexes) {
     return CopiedStreamsWithoutSamplesEvent.builder()
-        .streamSessionId(streamSessionId)
+        .registration(registration)
         .jobAttemptId(UUID.randomUUID())
         .variantLabel("default")
         .streamIndexes(streamIndexes);
@@ -3403,6 +3467,14 @@ class PlaybackSessionServiceTest {
         .build();
   }
 
+  private static SessionAudioDelivery anEncodedRendition() {
+    return SessionAudioDelivery.Renditions.builder()
+        .defaultTrackStreamIndex(1)
+        .renditions(List.of(new AudioRendition(1, fullTranscodeDecision("h264").audioDecision())))
+        .replacementAudioTrackStreamIndexes(List.of())
+        .build();
+  }
+
   // Each track is copied, and the first is the default track.
   private static SessionAudioDelivery copiedRenditions(int... streamIndexes) {
     var copy = remuxDecisionBuilder().build().audioDecision();
@@ -3415,9 +3487,9 @@ class PlaybackSessionServiceTest {
   }
 
   private static TerminalTranscodeFailureEvent terminalFailure(
-      UUID streamSessionId, TranscodeFailure failure) {
+      StreamSessionRegistration registration, TranscodeFailure failure) {
     return TerminalTranscodeFailureEvent.builder()
-        .streamSessionId(streamSessionId)
+        .registration(registration)
         .jobAttemptId(UUID.randomUUID())
         .variantLabel("default")
         .failure(failure)
@@ -3448,7 +3520,7 @@ class PlaybackSessionServiceTest {
         child ->
             playback.onVideoCopyOutputMismatch(
                 new VideoCopyOutputMismatchEvent(
-                    child.streamSessionId(), UUID.randomUUID(), "default"));
+                    child.registration(), UUID.randomUUID(), "default"));
     var command = startCommand().options(qualityOptions(VideoQuality.HIGH_720P)).build();
 
     var pending = accepted(playback.start(command));
@@ -3481,7 +3553,7 @@ class PlaybackSessionServiceTest {
     assertThatTheFixedQualityPlaysAnEncodeAfterItsCopyFailed(recovered, quality);
     assertThat(streams.getAllSessions())
         .singleElement()
-        .extracting(StreamSession::getSessionId)
+        .extracting(StreamSession::getStreamSessionId)
         .isEqualTo(recovered.currentFormatAttempt().streamSessionId());
   }
 
@@ -3508,7 +3580,7 @@ class PlaybackSessionServiceTest {
     assertThat(failed.currentFormatAttempt())
         .isEqualTo(
             new PlaybackFormatAttempt.Failed(
-                encode.currentFormatAttempt().streamSessionId(),
+                encode.currentFormatAttempt().registration(),
                 new PlaybackSessionFailure.FixedFormatFailed(
                     PlaybackFormatFailure.UNSUPPORTED_FORMAT)));
     assertThat(streams.getAllSessions()).isEmpty();
@@ -3534,7 +3606,7 @@ class PlaybackSessionServiceTest {
     assertThat(failed.currentFormatAttempt())
         .isEqualTo(
             new PlaybackFormatAttempt.Failed(
-                encode.currentFormatAttempt().streamSessionId(),
+                encode.currentFormatAttempt().registration(),
                 new PlaybackSessionFailure.FixedFormatFailed(
                     PlaybackFormatFailure.UNSUPPORTED_FORMAT)));
     assertThat(streams.getAllSessions()).isEmpty();
@@ -3579,7 +3651,7 @@ class PlaybackSessionServiceTest {
     assertThat(failed.currentFormatAttempt())
         .isEqualTo(
             new PlaybackFormatAttempt.Failed(
-                initial.currentFormatAttempt().streamSessionId(),
+                initial.currentFormatAttempt().registration(),
                 new PlaybackSessionFailure.AttemptsExhausted()));
     assertThat(streams.getAllSessions()).isEmpty();
   }
@@ -3600,7 +3672,7 @@ class PlaybackSessionServiceTest {
     assertThatOriginalPlaysAnEncodeInAutoAfterItsCopyFailed(recovered);
     assertThat(streams.getAllSessions())
         .singleElement()
-        .extracting(StreamSession::getSessionId)
+        .extracting(StreamSession::getStreamSessionId)
         .isEqualTo(recovered.currentFormatAttempt().streamSessionId());
   }
 
@@ -3612,7 +3684,7 @@ class PlaybackSessionServiceTest {
 
     service.onVideoCopyOutputMismatch(
         new VideoCopyOutputMismatchEvent(
-            initial.currentFormatAttempt().streamSessionId(), UUID.randomUUID(), "default"));
+            initial.currentFormatAttempt().registration(), UUID.randomUUID(), "default"));
 
     assertThatOriginalPlaysAnEncodeInAutoAfterItsCopyFailed(
         service.access(request(initial, command)).orElseThrow());
@@ -3630,7 +3702,7 @@ class PlaybackSessionServiceTest {
         child ->
             playback.onVideoCopyOutputMismatch(
                 new VideoCopyOutputMismatchEvent(
-                    child.streamSessionId(), UUID.randomUUID(), "default"));
+                    child.registration(), UUID.randomUUID(), "default"));
     var command = startCommand().options(qualityOptions(VideoQuality.ORIGINAL)).build();
 
     var pending = accepted(playback.start(command));
@@ -3825,7 +3897,7 @@ class PlaybackSessionServiceTest {
     assertThat(failed.currentFormatAttempt())
         .isEqualTo(
             new PlaybackFormatAttempt.Failed(
-                copy.currentFormatAttempt().streamSessionId(),
+                copy.currentFormatAttempt().registration(),
                 new PlaybackSessionFailure.AttemptsExhausted()));
     assertThat(streams.getAllSessions()).isEmpty();
   }
@@ -3844,7 +3916,7 @@ class PlaybackSessionServiceTest {
     assertThat(failed.currentFormatAttempt())
         .isEqualTo(
             new PlaybackFormatAttempt.Failed(
-                directPlay.currentFormatAttempt().streamSessionId(),
+                directPlay.currentFormatAttempt().registration(),
                 new PlaybackSessionFailure.AttemptsExhausted()));
     assertThat(streams.createdCommands).hasSize(1);
     assertThat(streams.getAllSessions()).isEmpty();
@@ -4032,7 +4104,7 @@ class PlaybackSessionServiceTest {
     var directPlay = startDirectPlayOfTwoAudioTracks(playback, command);
     var copy = accepted(playback.switchAudioTrack(audioSwitch(directPlay, command, 1)));
     playback.onMediaSegmentStored(
-        new MediaSegmentStoredEvent(copy.currentFormatAttempt().streamSessionId(), "segment0.m4s"));
+        new MediaSegmentStoredEvent(copy.currentFormatAttempt().registration(), "segment0.m4s"));
 
     var encode = playback.reportFormatFailure(report(copy, command).build()).orElseThrow();
 
@@ -4091,7 +4163,7 @@ class PlaybackSessionServiceTest {
     var directPlay = startDirectPlayOfTwoAudioTracks(playback, command);
     var copy = accepted(playback.switchAudioTrack(audioSwitch(directPlay, command, 1)));
     playback.onMediaSegmentStored(
-        new MediaSegmentStoredEvent(copy.currentFormatAttempt().streamSessionId(), "segment0.m4s"));
+        new MediaSegmentStoredEvent(copy.currentFormatAttempt().registration(), "segment0.m4s"));
 
     var encode = playback.reportFormatFailure(report(copy, command).build()).orElseThrow();
 
@@ -4196,10 +4268,11 @@ class PlaybackSessionServiceTest {
       "Should keep direct play when the worker fails the stream session of an audio switch before"
           + " it completes")
   void shouldKeepDirectPlayWhenTheWorkerFailsTheStreamSessionOfAnAudioSwitchBeforeItCompletes(
-      String scenario, BiConsumer<PlaybackSessionService, UUID> workerFailure) {
+      String scenario,
+      BiConsumer<PlaybackSessionService, StreamSessionRegistration> workerFailure) {
     var command = startCommand().options(qualityOptions(VideoQuality.ORIGINAL)).build();
     var directPlay = startDirectPlayOfTwoAudioTracks(service, command);
-    streams.duringNextCreation = next -> workerFailure.accept(service, next.streamSessionId());
+    streams.duringNextCreation = next -> workerFailure.accept(service, next.registration());
 
     var outcome = service.switchAudioTrack(audioSwitch(directPlay, command, 1));
 
@@ -4214,16 +4287,17 @@ class PlaybackSessionServiceTest {
     return Stream.of(
         Arguments.of(
             "a terminal failure",
-            (BiConsumer<PlaybackSessionService, UUID>)
-                (playback, streamId) ->
+            (BiConsumer<PlaybackSessionService, StreamSessionRegistration>)
+                (playback, registration) ->
                     playback.onTerminalTranscodeFailure(
-                        terminalFailure(streamId, TranscodeFailure.INVALID_SPECIFICATION))),
+                        terminalFailure(registration, TranscodeFailure.INVALID_SPECIFICATION))),
         Arguments.of(
             "a copy output mismatch",
-            (BiConsumer<PlaybackSessionService, UUID>)
-                (playback, streamId) ->
+            (BiConsumer<PlaybackSessionService, StreamSessionRegistration>)
+                (playback, registration) ->
                     playback.onVideoCopyOutputMismatch(
-                        new VideoCopyOutputMismatchEvent(streamId, UUID.randomUUID(), "default"))));
+                        new VideoCopyOutputMismatchEvent(
+                            registration, UUID.randomUUID(), "default"))));
   }
 
   // A direct-play failure during a switch waits for the switch, whose stream session already moves
@@ -4259,7 +4333,7 @@ class PlaybackSessionServiceTest {
         next -> {
           service.reportFormatFailure(report(directPlay, command).build());
           service.onTerminalTranscodeFailure(
-              terminalFailure(next.streamSessionId(), TranscodeFailure.INVALID_SPECIFICATION));
+              terminalFailure(next.registration(), TranscodeFailure.INVALID_SPECIFICATION));
         };
 
     var recovered = accepted(service.switchAudioTrack(audioSwitch(directPlay, command, 1)));
@@ -4286,8 +4360,8 @@ class PlaybackSessionServiceTest {
         next -> {
           service.reportFormatFailure(report(directPlay, command).build());
           service.onTerminalTranscodeFailure(
-              terminalFailure(next.streamSessionId(), TranscodeFailure.INVALID_SPECIFICATION));
-          streams.afterNextDestroy =
+              terminalFailure(next.registration(), TranscodeFailure.INVALID_SPECIFICATION));
+          streams.afterNextEnd =
               () -> service.reportFormatFailure(report(directPlay, command).build());
         };
 
@@ -4298,7 +4372,7 @@ class PlaybackSessionServiceTest {
     assertThat(streams.createdCommands.getLast().audioTrackPosition()).hasValue(1);
   }
 
-  // The failed switch's stream session is destroyed outside the playback session's lock, and a
+  // The failed switch's stream session ends outside the playback session's lock, and a
   // second switch arrives then. The recovery from the held-back failure is reserved already.
   @Test
   @DisplayName(
@@ -4311,8 +4385,8 @@ class PlaybackSessionServiceTest {
         first -> {
           service.reportFormatFailure(report(directPlay, command).build());
           service.onTerminalTranscodeFailure(
-              terminalFailure(first.streamSessionId(), TranscodeFailure.INVALID_SPECIFICATION));
-          streams.afterNextDestroy =
+              terminalFailure(first.registration(), TranscodeFailure.INVALID_SPECIFICATION));
+          streams.afterNextEnd =
               () -> service.switchAudioTrack(audioSwitch(directPlay, command, 1));
         };
 
@@ -4333,7 +4407,7 @@ class PlaybackSessionServiceTest {
   void shouldReportAClosedPlaybackSessionWhenTheReaperEndsDirectPlayDuringAnAudioSwitch() {
     var command = startCommand().options(qualityOptions(VideoQuality.ORIGINAL)).build();
     var directPlay = startDirectPlayOfTwoAudioTracks(service, command);
-    streams.duringNextCreation = _ -> service.closeOwningStream(readySession(directPlay));
+    streams.duringNextCreation = _ -> endBySweep(streams, service, readySession(directPlay));
 
     var outcome = service.switchAudioTrack(audioSwitch(directPlay, command, 1));
 
@@ -4460,8 +4534,8 @@ class PlaybackSessionServiceTest {
     assertThat(accepted(second.get()).currentFormatAttempt())
         .isEqualTo(english.currentFormatAttempt());
     assertThat(streams.createdCommands).hasSize(2);
-    assertThat(readySession(french).getSessionId())
-        .isEqualTo(streams.createdCommands.getLast().streamSessionId());
+    assertThat(readySession(french).getStreamSessionId())
+        .isEqualTo(streams.createdCommands.getLast().registration().streamSessionId());
   }
 
   // ADR 0064: a stream session for another audio track chooses an end for that track.
@@ -4504,19 +4578,19 @@ class PlaybackSessionServiceTest {
     assertThat(replacement.foundMediaEnd()).contains(normalEnd);
   }
 
-  // A finished resume ends at the media end of its own audio track, which another track can run
-  // past (ADR 0064).
+  // A stream session that starts at or past its media end ends at the media end of its own audio
+  // track, which another track can run past (ADR 0064).
   @Test
   @DisplayName(
       "Should let the stream session for the chosen audio track choose its own end when an audio"
-          + " change replaces a finished resume")
-  void shouldLetTheChosenAudioChooseItsOwnEndWhenAnAudioChangeReplacesAFinishedResume() {
+          + " change replaces one that starts at or past its media end")
+  void shouldLetTheChosenAudioChooseItsOwnEndWhenAnAudioChangeReplacesAStartAtOrPastTheMediaEnd() {
     var resumedAt = ENGLISH_END.plusSeconds(30);
     var command = startCommand().startPosition(Optional.of(resumedAt)).build();
     streams.sourceProbe = probeWithAForcedFrenchPgsTrack();
     streams.fixedMediaEnd = Optional.of(ENGLISH_END);
     var english = accepted(service.start(command));
-    assertThat(readySession(english).isFinishedResume()).isTrue();
+    assertThat(readySession(english).startsAtOrPastMediaEnd()).isTrue();
     streams.fixedMediaEnd = Optional.of(FRENCH_END);
 
     var french =
@@ -4527,11 +4601,28 @@ class PlaybackSessionServiceTest {
                     .position(resumedAt)
                     .build()));
 
-    assertThat(readySession(french).isFinishedResume()).isFalse();
+    assertThat(readySession(french).startsAtOrPastMediaEnd()).isFalse();
     assertThat(readySession(french).getMediaEnd()).isEqualTo(FRENCH_END);
     var replacement = streams.createdCommands.getLast();
     assertThat(replacement.audioTrackPosition()).hasValue(1);
     assertThat(replacement.fixedMediaEnd()).isEmpty();
+  }
+
+  // An encoded rendition plays to the end of its group, including any silence (ADR 0043).
+  @Test
+  @DisplayName(
+      "Should keep the media end of the stream session when a copy with an encoded audio rendition"
+          + " fails")
+  void shouldKeepTheMediaEndOfTheStreamSessionWhenACopyWithAnEncodedAudioRenditionFails() {
+    var command = startCommand().build();
+    streams.audioDelivery = anEncodedRendition();
+    var copy = accepted(service.start(command));
+    assertThat(readySession(copy).getFixedMediaEnd()).isEmpty();
+
+    service.reportFormatFailure(report(copy, command).build()).orElseThrow();
+
+    assertThat(streams.createdCommands.getLast().fixedMediaEnd())
+        .contains(readySession(copy).getMediaEnd());
   }
 
   // The stream session that plays on keeps its own end, and the next format attempt chooses one
@@ -4568,7 +4659,7 @@ class PlaybackSessionServiceTest {
 
     service.onVideoCopyOutputMismatch(
         new VideoCopyOutputMismatchEvent(
-            kept.currentFormatAttempt().streamSessionId(), UUID.randomUUID(), "default"));
+            kept.currentFormatAttempt().registration(), UUID.randomUUID(), "default"));
 
     var recovery = streams.createdCommands.getLast();
     assertThat(recovery.audioTrackPosition()).hasValue(1);
@@ -4609,9 +4700,7 @@ class PlaybackSessionServiceTest {
         _ ->
             service.onVideoCopyOutputMismatch(
                 new VideoCopyOutputMismatchEvent(
-                    english.currentFormatAttempt().streamSessionId(),
-                    UUID.randomUUID(),
-                    "default"));
+                    english.currentFormatAttempt().registration(), UUID.randomUUID(), "default"));
 
     service.switchAudioTrack(audioSwitch(english, command, 1));
 
@@ -4755,7 +4844,7 @@ class PlaybackSessionServiceTest {
     assertThatTheCopyWithDolbyVisionStrippedPlays(stripped);
     assertThat(streams.getAllSessions())
         .singleElement()
-        .extracting(StreamSession::getSessionId)
+        .extracting(StreamSession::getStreamSessionId)
         .isEqualTo(stripped.currentFormatAttempt().streamSessionId());
     assertThat(streams.createdCommands.getLast())
         .satisfies(next -> {
@@ -4781,7 +4870,7 @@ class PlaybackSessionServiceTest {
         child ->
             playback.onDolbyVisionConversionFailed(
                 new DolbyVisionConversionFailedEvent(
-                    child.streamSessionId(), UUID.randomUUID(), "default"));
+                    child.registration(), UUID.randomUUID(), "default"));
     var command = startCommand().options(qualityOptions(quality)).build();
 
     var stripped = accepted(playback.start(command));
@@ -4836,7 +4925,7 @@ class PlaybackSessionServiceTest {
           + " short")
   void shouldStartAnEncodeWithoutTheStrippedCopyWhenADolbyVisionCopyMismatchesOrRunsShort(
       VideoQuality quality,
-      BiConsumer<PlaybackSessionService, UUID> failCopy,
+      BiConsumer<PlaybackSessionService, StreamSessionRegistration> failCopy,
       VideoQuality expectedChoice,
       Optional<PlaybackFormatChange> expectedChange) {
     streams.copiedDolbyVision = Optional.of(DolbyVisionProfile.PROFILE_8_1);
@@ -4844,7 +4933,7 @@ class PlaybackSessionServiceTest {
     var command = startCommand().options(qualityOptions(quality)).build();
     var dolbyVisionCopy = accepted(playback.start(command));
 
-    failCopy.accept(playback, dolbyVisionCopy.currentFormatAttempt().streamSessionId());
+    failCopy.accept(playback, dolbyVisionCopy.currentFormatAttempt().registration());
 
     var encode = playback.access(request(dolbyVisionCopy, command)).orElseThrow();
     assertThatAnEncodeIsTheFormatAttempt(encode, 2);
@@ -4854,12 +4943,12 @@ class PlaybackSessionServiceTest {
   }
 
   static Stream<Arguments> dolbyVisionCopyWorkerFailures() {
-    BiConsumer<PlaybackSessionService, UUID> mismatch =
-        (playback, copyId) ->
+    BiConsumer<PlaybackSessionService, StreamSessionRegistration> mismatch =
+        (playback, registration) ->
             playback.onVideoCopyOutputMismatch(
-                new VideoCopyOutputMismatchEvent(copyId, UUID.randomUUID(), "default"));
-    BiConsumer<PlaybackSessionService, UUID> runShort =
-        (playback, copyId) -> playback.onCopiedVariantRanShort(ranShort(copyId));
+                new VideoCopyOutputMismatchEvent(registration, UUID.randomUUID(), "default"));
+    BiConsumer<PlaybackSessionService, StreamSessionRegistration> runShort =
+        (playback, registration) -> playback.onCopiedVariantRanShort(ranShort(registration));
     var copyFailed = Optional.of(PlaybackFormatChange.COPY_FAILED);
     return Stream.of(
         Arguments.of(
@@ -5020,7 +5109,7 @@ class PlaybackSessionServiceTest {
     assertThat(failed.currentFormatAttempt())
         .isEqualTo(
             new PlaybackFormatAttempt.Failed(
-                dolbyVisionCopy.currentFormatAttempt().streamSessionId(),
+                dolbyVisionCopy.currentFormatAttempt().registration(),
                 new PlaybackSessionFailure.AttemptsExhausted()));
     assertThat(streams.createdCommands)
         .extracting(CreateStreamSessionCommand::videoFormatConstraint)
@@ -5175,7 +5264,7 @@ class PlaybackSessionServiceTest {
     assertThat(failed.currentFormatAttempt())
         .isEqualTo(
             new PlaybackFormatAttempt.Failed(
-                stripped.currentFormatAttempt().streamSessionId(),
+                stripped.currentFormatAttempt().registration(),
                 new PlaybackSessionFailure.AttemptsExhausted()));
     assertThat(streams.getAllSessions()).isEmpty();
   }
@@ -5203,12 +5292,12 @@ class PlaybackSessionServiceTest {
   @MethodSource("workerFailures")
   @DisplayName("Should keep the normal end when a worker failure follows it")
   void shouldKeepTheNormalEndWhenAWorkerFailureFollowsIt(
-      BiConsumer<PlaybackSessionService, UUID> workerFailure) {
+      BiConsumer<PlaybackSessionService, StreamSessionRegistration> workerFailure) {
     var command = startCommand().options(qualityOptions(VideoQuality.ORIGINAL)).build();
     var initial = accepted(service.start(command));
     var copy = endNormally(initial);
 
-    workerFailure.accept(service, copy.getSessionId());
+    workerFailure.accept(service, copy.getRegistration());
 
     assertThatTheCopyStillPlaysToItsNormalEnd(
         service.access(request(initial, command)).orElseThrow(), copy, VideoQuality.ORIGINAL);
@@ -5217,28 +5306,30 @@ class PlaybackSessionServiceTest {
   private static Stream<Arguments> workerFailures() {
     return Stream.of(
         Arguments.of(
-            Named.<BiConsumer<PlaybackSessionService, UUID>>of(
+            Named.<BiConsumer<PlaybackSessionService, StreamSessionRegistration>>of(
                 "copy output mismatch",
-                (playback, streamId) ->
+                (playback, registration) ->
                     playback.onVideoCopyOutputMismatch(
-                        new VideoCopyOutputMismatchEvent(streamId, UUID.randomUUID(), "default")))),
+                        new VideoCopyOutputMismatchEvent(
+                            registration, UUID.randomUUID(), "default")))),
         Arguments.of(
-            Named.<BiConsumer<PlaybackSessionService, UUID>>of(
+            Named.<BiConsumer<PlaybackSessionService, StreamSessionRegistration>>of(
                 "invalid specification",
-                (playback, streamId) ->
+                (playback, registration) ->
                     playback.onTerminalTranscodeFailure(
-                        terminalFailure(streamId, TranscodeFailure.INVALID_SPECIFICATION)))),
+                        terminalFailure(registration, TranscodeFailure.INVALID_SPECIFICATION)))),
         Arguments.of(
-            Named.<BiConsumer<PlaybackSessionService, UUID>>of(
+            Named.<BiConsumer<PlaybackSessionService, StreamSessionRegistration>>of(
                 "copied audio rendition without samples",
-                (playback, streamId) ->
-                    playback.onCopiedStreamsWithoutSamples(withoutSamples(streamId, Set.of(2))))),
-        Arguments.of(
-            Named.<BiConsumer<PlaybackSessionService, UUID>>of(
-                "copied video without samples",
-                (playback, streamId) ->
+                (playback, registration) ->
                     playback.onCopiedStreamsWithoutSamples(
-                        copiedVideoOrTrackWithoutSamples(streamId, Set.of(0))))));
+                        withoutSamples(registration, Set.of(2))))),
+        Arguments.of(
+            Named.<BiConsumer<PlaybackSessionService, StreamSessionRegistration>>of(
+                "copied video without samples",
+                (playback, registration) ->
+                    playback.onCopiedStreamsWithoutSamples(
+                        copiedVideoOrTrackWithoutSamples(registration, Set.of(0))))));
   }
 
   private static StreamSession endNormally(PlaybackSessionSnapshot snapshot) {
@@ -5281,7 +5372,7 @@ class PlaybackSessionServiceTest {
       VideoQuality quality,
       VideoQuality expectedChoice,
       PlaybackFormatChange expectedChange,
-      BiConsumer<PlaybackSessionService, UUID> workerFailure)
+      BiConsumer<PlaybackSessionService, StreamSessionRegistration> workerFailure)
       throws Exception {
     var work = new ConcurrentLinkedQueue<Runnable>();
     var playback =
@@ -5308,7 +5399,7 @@ class PlaybackSessionServiceTest {
           threads.submit(() -> {
             ready.countDown();
             assertThat(release.await(5, TimeUnit.SECONDS)).isTrue();
-            workerFailure.accept(playback, initial.currentFormatAttempt().streamSessionId());
+            workerFailure.accept(playback, initial.currentFormatAttempt().registration());
             return true;
           });
       assertThat(ready.await(5, TimeUnit.SECONDS)).isTrue();
@@ -5330,7 +5421,7 @@ class PlaybackSessionServiceTest {
     assertThat(playback.reportFormatFailure(report(initial, command).build())).contains(result);
     playback.onVideoCopyOutputMismatch(
         new VideoCopyOutputMismatchEvent(
-            initial.currentFormatAttempt().streamSessionId(), UUID.randomUUID(), "default"));
+            initial.currentFormatAttempt().registration(), UUID.randomUUID(), "default"));
     assertThat(playback.access(request(initial, command))).contains(result);
     assertThat(streams.getActiveSessionCount()).isEqualTo(1);
   }
@@ -5351,21 +5442,22 @@ class PlaybackSessionServiceTest {
   }
 
   // The worker's two failures of a copy that every playback choice falls back from.
-  private static Stream<Named<BiConsumer<PlaybackSessionService, UUID>>> copyFailures() {
+  private static Stream<Named<BiConsumer<PlaybackSessionService, StreamSessionRegistration>>>
+      copyFailures() {
     return Stream.of(
         Named.of(
             "copy output mismatch",
-            (playback, streamId) ->
+            (playback, registration) ->
                 playback.onVideoCopyOutputMismatch(
-                    new VideoCopyOutputMismatchEvent(streamId, UUID.randomUUID(), "default"))),
+                    new VideoCopyOutputMismatchEvent(registration, UUID.randomUUID(), "default"))),
         Named.of(
             "copy that runs short while a source stream still has media",
-            (playback, streamId) -> playback.onCopiedVariantRanShort(ranShort(streamId))));
+            (playback, registration) -> playback.onCopiedVariantRanShort(ranShort(registration))));
   }
 
-  private static CopiedVariantRanShortEvent ranShort(UUID streamSessionId) {
+  private static CopiedVariantRanShortEvent ranShort(StreamSessionRegistration registration) {
     return CopiedVariantRanShortEvent.builder()
-        .streamSessionId(streamSessionId)
+        .registration(registration)
         .jobAttemptId(UUID.randomUUID())
         .variantLabel("default")
         .build();
@@ -5381,7 +5473,7 @@ class PlaybackSessionServiceTest {
     var command = startCommand().options(qualityOptions(quality)).build();
     var initial = accepted(service.start(command));
 
-    service.onCopiedVariantRanShort(ranShort(initial.currentFormatAttempt().streamSessionId()));
+    service.onCopiedVariantRanShort(ranShort(initial.currentFormatAttempt().registration()));
 
     var recovered = service.access(request(initial, command)).orElseThrow();
     assertThat(recovered.formatAttemptCount()).isEqualTo(2);
@@ -5551,7 +5643,7 @@ class PlaybackSessionServiceTest {
     authority.deny();
     service.onTerminalTranscodeFailure(
         terminalFailure(
-            playback.currentFormatAttempt().streamSessionId(),
+            playback.currentFormatAttempt().registration(),
             TranscodeFailure.INVALID_SPECIFICATION));
     assertThat(service.held(playback.playbackSessionId()))
         .as("the stream session's failure closed the playback session")
@@ -5622,14 +5714,7 @@ class PlaybackSessionServiceTest {
   }
 
   @ParameterizedTest
-  @CsvSource({
-    "stream,true",
-    "stream,false",
-    "media,true",
-    "media,false",
-    "shutdown,true",
-    "shutdown,false"
-  })
+  @CsvSource({"stream,false", "media,true", "media,false", "shutdown,true", "shutdown,false"})
   @DisplayName("Should discard late creation when its logical playback closes during startup")
   void shouldDiscardLateCreationWhenItsLogicalPlaybackClosesDuringStartup(
       String closing, boolean beforeRegistration) {
@@ -5637,8 +5722,10 @@ class PlaybackSessionServiceTest {
         command -> {
           switch (closing) {
             case "stream" ->
-                service.closeOwningStream(
-                    defaultSessionBuilder().sessionId(command.streamSessionId()).build());
+                endBySweep(
+                    streams,
+                    service,
+                    defaultSessionBuilder().registration(command.registration()).build());
             case "media" -> service.closeMediaFiles(Set.of(command.mediaFileId()));
             case "shutdown" -> service.closeAll();
             default -> throw new AssertionError(closing);
@@ -5672,7 +5759,7 @@ class PlaybackSessionServiceTest {
     var command = startCommand().build();
     var initial = accepted(playback.start(command));
     var pending = playback.reportFormatFailure(report(initial, command).build()).orElseThrow();
-    playback.closeOwningStream(readySession(initial));
+    endBySweep(streams, playback, readySession(initial));
     assertThat(playback.access(request(initial, command))).contains(pending);
     playback.close(request(initial, command));
     drain(work);
@@ -5934,6 +6021,107 @@ class PlaybackSessionServiceTest {
     assertThat(streams.getAllSessions()).isEmpty();
   }
 
+  // A subscriber reads the playback session at each announced change.
+  @Test
+  @DisplayName(
+      "Should let a subscriber read the refusal last when the server refuses the next format"
+          + " attempt")
+  void shouldLetASubscriberReadTheRefusalLastWhenTheServerRefusesTheNextFormatAttempt() {
+    var command = startCommand().build();
+    var initial = accepted(service.start(command));
+    streams.rejection = new CreateStreamSessionRejection.TranscodeCapacityUnavailable();
+    var readAtEachChange = new ArrayList<PlaybackFormatAttempt>();
+    events.whilePublishing(_ ->
+        service
+            .observe(request(initial, command))
+            .map(PlaybackSessionSnapshot::currentFormatAttempt)
+            .ifPresent(readAtEachChange::add));
+
+    service.reportFormatFailure(report(initial, command).build());
+
+    var refused = streams.createdCommands.getLast().registration();
+    assertThat(readAtEachChange)
+        .containsExactly(
+            new PlaybackFormatAttempt.Pending(refused),
+            new PlaybackFormatAttempt.Failed(
+                refused, new PlaybackSessionFailure.CreationRejected(streams.rejection)));
+  }
+
+  @Test
+  @DisplayName("Should stop a refused format attempt once when a listener of its refusal throws")
+  void shouldStopARefusedFormatAttemptOnceWhenAListenerOfItsRefusalThrows() {
+    var command = startCommand().build();
+    var initial = accepted(service.start(command));
+    refuseTheNextFormatAttemptTo(() -> {
+      throw new IllegalStateException("The subscriptions are unavailable");
+    });
+
+    service.reportFormatFailure(report(initial, command).build());
+
+    var refused = streams.createdCommands.getLast().registration();
+    assertThat(streams.stopped)
+        .containsExactly(initial.currentFormatAttempt().registration(), refused);
+  }
+
+  @Test
+  @DisplayName(
+      "Should keep a listener's failure when the stop of the refused format attempt fails too")
+  void shouldKeepAListenersFailureWhenTheStopOfTheRefusedFormatAttemptFailsToo() {
+    var command = startCommand().build();
+    var initial = accepted(service.start(command));
+    var listenerFailure = new IllegalStateException("The subscriptions are unavailable");
+    var stopFailure = new IllegalStateException("The stop failed");
+    refuseTheNextFormatAttemptTo(() -> {
+      streams.endFailure = stopFailure;
+      throw listenerFailure;
+    });
+
+    service.reportFormatFailure(report(initial, command).build());
+
+    assertThat(listenerFailure.getSuppressed()).containsExactly(stopFailure);
+  }
+
+  @Test
+  @DisplayName("Should stop nothing more when a listener of a refusal throws an Error")
+  void shouldStopNothingMoreWhenAListenerOfARefusalThrowsAnError() {
+    var command = startCommand().build();
+    var initial = accepted(service.start(command));
+    var failure = new StackOverflowError("A listener of the refusal recurses");
+    refuseTheNextFormatAttemptTo(() -> {
+      throw failure;
+    });
+    var report = report(initial, command).build();
+
+    assertThatThrownBy(() -> service.reportFormatFailure(report)).isSameAs(failure);
+
+    assertThat(streams.stopped).containsExactly(initial.currentFormatAttempt().registration());
+  }
+
+  private void refuseTheNextFormatAttemptTo(Runnable listener) {
+    streams.nextRejections.add(new CreateStreamSessionRejection.TranscodeCapacityUnavailable());
+    streams.beforeNextCreation = _ -> events.whilePublishing(_ -> listener.run());
+  }
+
+  @Test
+  @DisplayName(
+      "Should keep playback failed when the stream session whose failure ended it cannot be"
+          + " stopped")
+  void shouldKeepPlaybackFailedWhenTheStreamSessionWhoseFailureEndedItCannotBeStopped() {
+    var command = startCommand().build();
+    var initial = accepted(service.start(command));
+    var failing = initial.currentFormatAttempt().registration();
+    streams.failEnd = true;
+
+    service.onTerminalTranscodeFailure(
+        terminalFailure(failing, TranscodeFailure.INVALID_SPECIFICATION));
+
+    assertThat(service.access(request(initial, command)))
+        .map(PlaybackSessionSnapshot::currentFormatAttempt)
+        .contains(
+            new PlaybackFormatAttempt.Failed(
+                failing, new PlaybackSessionFailure.InvalidSpecification()));
+  }
+
   @ParameterizedTest
   @ValueSource(booleans = {true, false})
   @DisplayName("Should discard a late replacement when its playback closes during creation")
@@ -5978,6 +6166,55 @@ class PlaybackSessionServiceTest {
     assertThat(streams.getAllSessions()).isEmpty();
   }
 
+  // Nothing plays while a recovery starts, so the retention counts from the failure.
+  @Test
+  @DisplayName(
+      "Should keep the playback session open when a recovery starts after the client only streamed"
+          + " for longer than the retention")
+  void
+      shouldKeepThePlaybackSessionOpenWhenARecoveryStartsAfterTheClientOnlyStreamedForLongerThanRetained() {
+    var work = new ConcurrentLinkedQueue<Runnable>();
+    var playback = serviceRunning(work::add).maximumFormatAttempts(2).build();
+    var command = startCommand().build();
+    var initial = accepted(playback.start(command));
+    clock.advance(Duration.ofHours(25));
+    readySession(initial).setLastAccessedAt(clock.instant());
+    playback.onVideoCopyOutputMismatch(
+        new VideoCopyOutputMismatchEvent(
+            initial.currentFormatAttempt().registration(), UUID.randomUUID(), "default"));
+
+    playback.reapExpired(clock.instant(), RETENTION);
+    drain(work);
+
+    assertThat(playback.access(request(initial, command)))
+        .hasValueSatisfying(recovered -> assertThat(recovered.formatAttemptCount()).isEqualTo(2));
+  }
+
+  // The client reads why playback ended with its next request, so the retention counts from the
+  // failure.
+  @Test
+  @DisplayName(
+      "Should keep why playback ended when it fails after the client only streamed for longer than"
+          + " the retention")
+  void shouldKeepWhyPlaybackEndedWhenItFailsAfterTheClientOnlyStreamedForLongerThanRetained() {
+    var command = startCommand().build();
+    var initial = accepted(service.start(command));
+    var registration = initial.currentFormatAttempt().registration();
+    clock.advance(Duration.ofHours(25));
+    readySession(initial).setLastAccessedAt(clock.instant());
+    service.onTerminalTranscodeFailure(
+        terminalFailure(registration, TranscodeFailure.INVALID_SPECIFICATION));
+
+    service.reapExpired(clock.instant(), RETENTION);
+
+    assertThat(service.access(request(initial, command)))
+        .hasValueSatisfying(failed ->
+            assertThat(failed.currentFormatAttempt())
+                .isEqualTo(
+                    new PlaybackFormatAttempt.Failed(
+                        registration, new PlaybackSessionFailure.InvalidSpecification())));
+  }
+
   @Test
   @DisplayName("Should expire idle playback when only a subscription observes its state")
   void shouldExpireIdlePlaybackWhenOnlyASubscriptionObservesItsState() {
@@ -6018,7 +6255,7 @@ class PlaybackSessionServiceTest {
     var command = startCommand().build();
     var first = accepted(service.start(command));
     var second = accepted(service.start(underANewPlaybackSessionId(command)));
-    streams.failDestroy = true;
+    streams.failEnd = true;
     assertThatThrownBy(service::closeAll)
         .isInstanceOf(IllegalStateException.class)
         .satisfies(failure -> assertThat(failure.getSuppressed()).hasSize(1));
@@ -6038,7 +6275,7 @@ class PlaybackSessionServiceTest {
         _ -> {
           throw failure;
         };
-    streams.failDestroy = true;
+    streams.failEnd = true;
     var start = startCommand().build();
     assertThatThrownBy(() -> service.start(start))
         .isSameAs(failure)
@@ -6051,7 +6288,7 @@ class PlaybackSessionServiceTest {
   void shouldSettleAReplacementWhenRetirementCleanupFails() {
     var command = startCommand().build();
     var initial = accepted(service.start(command));
-    streams.failDestroy = true;
+    streams.failEnd = true;
     var failed = service.reportFormatFailure(report(initial, command).build()).orElseThrow();
     assertThat(failed.currentFormatAttempt())
         .isInstanceOfSatisfying(
@@ -6068,10 +6305,10 @@ class PlaybackSessionServiceTest {
     var initial = accepted(service.start(command));
     service.close(request(initial, command));
     service.close(request(initial, command));
-    service.closeOwningStream(readySession(initial));
+    endBySweep(streams, service, readySession(initial));
     service.onVideoCopyOutputMismatch(
         new VideoCopyOutputMismatchEvent(
-            initial.currentFormatAttempt().streamSessionId(), UUID.randomUUID(), "default"));
+            initial.currentFormatAttempt().registration(), UUID.randomUUID(), "default"));
     assertThat(service.reportFormatFailure(report(initial, command).build())).isEmpty();
     assertThat(service.access(request(initial, command))).isEmpty();
     assertThat(streams.getAllSessions()).isEmpty();
@@ -6127,7 +6364,7 @@ class PlaybackSessionServiceTest {
 
     service.onVideoCopyOutputMismatch(
         new VideoCopyOutputMismatchEvent(
-            initial.currentFormatAttempt().streamSessionId(), UUID.randomUUID(), "default"));
+            initial.currentFormatAttempt().registration(), UUID.randomUUID(), "default"));
     authority.allow();
     assertThat(service.access(request(initial, command))).isEmpty();
     assertThat(streams.getAllSessions()).isEmpty();
@@ -6147,7 +6384,7 @@ class PlaybackSessionServiceTest {
   void shouldDiscardAFailureClaimWhenPlaybackClosesDuringItsAuthorityCheck() {
     var command = startCommand().build();
     var initial = accepted(service.start(command));
-    authority.onNextCheck(() -> service.closeOwningStream(readySession(initial)));
+    authority.onNextCheck(() -> endBySweep(streams, service, readySession(initial)));
     assertThat(service.reportFormatFailure(report(initial, command).build())).isEmpty();
     assertThat(streams.getAllSessions()).isEmpty();
   }
@@ -6157,8 +6394,9 @@ class PlaybackSessionServiceTest {
   void shouldDiscardReservedCreationWhenPlaybackClosesWhileItsOldChildRetires() {
     var command = startCommand().build();
     var initial = accepted(service.start(command));
-    streams.afterNextDestroy = () -> service.close(request(initial, command));
+    streams.afterNextEnd = () -> service.close(request(initial, command));
     assertThat(service.reportFormatFailure(report(initial, command).build())).isEmpty();
+    assertThat(streams.createdCommands).hasSize(1);
     assertThat(streams.getAllSessions()).isEmpty();
   }
 
@@ -6171,7 +6409,7 @@ class PlaybackSessionServiceTest {
         _ -> {
           throw failure;
         };
-    streams.destroyFailure = failure;
+    streams.endFailure = failure;
     var start = startCommand().build();
     assertThatThrownBy(() -> service.start(start))
         .isSameAs(failure)
@@ -6198,8 +6436,7 @@ class PlaybackSessionServiceTest {
         child -> {
           streams.fixedMediaEnd = Optional.of(Duration.ofSeconds(12));
           playback.onVideoCopyOutputMismatch(
-              new VideoCopyOutputMismatchEvent(
-                  child.streamSessionId(), UUID.randomUUID(), "default"));
+              new VideoCopyOutputMismatchEvent(child.registration(), UUID.randomUUID(), "default"));
         };
     var command = startCommand().build();
     var pending = accepted(playback.start(command));
@@ -6230,15 +6467,16 @@ class PlaybackSessionServiceTest {
             .build();
     var command = startCommand().build();
     var initial = accepted(playback.start(command));
+    var started = initial.currentFormatAttempt().registration();
     playback.reportFormatFailure(report(initial, command).build());
     authority.deny();
 
-    playback.abandonStart(initial.playbackSessionId());
+    playback.rollbackUnpublishedStart(initial.playbackSessionId(), started);
 
     assertThat(playback.access(request(initial, command))).isEmpty();
     assertThat(streams.getAllSessions()).isEmpty();
     drain(work);
-    playback.abandonStart(initial.playbackSessionId());
+    playback.rollbackUnpublishedStart(initial.playbackSessionId(), started);
     assertThat(streams.getAllSessions()).isEmpty();
   }
 
@@ -6372,15 +6610,16 @@ class PlaybackSessionServiceTest {
   private static class ChildStreams implements StreamingService {
     private final ConcurrentHashMap<UUID, StreamSession> sessions = new ConcurrentHashMap<>();
     private final List<CreateStreamSessionCommand> createdCommands = new CopyOnWriteArrayList<>();
+    private final List<StreamSessionRegistration> stopped = new CopyOnWriteArrayList<>();
     private Consumer<CreateStreamSessionCommand> duringNextCreation;
     private Consumer<CreateStreamSessionCommand> beforeNextCreation;
     private CreateStreamSessionRejection rejection;
     // Each refuses one creation, in order, before the standing rejection applies.
     private final Queue<CreateStreamSessionRejection> nextRejections =
         new ConcurrentLinkedQueue<>();
-    private boolean failDestroy;
-    private Runnable afterNextDestroy;
-    private RuntimeException destroyFailure;
+    private boolean failEnd;
+    private Runnable afterNextEnd;
+    private RuntimeException endFailure;
     // Whether a capability entry accepts a copy of the source, as the transcode decision finds.
     private boolean copiesTheSource = true;
     private boolean copiesTheAudioBesideAnEncode;
@@ -6414,7 +6653,7 @@ class PlaybackSessionServiceTest {
 
       var session =
           sessionFor(command)
-              .sessionId(command.streamSessionId())
+              .registration(command.registration())
               .playbackSessionId(command.playbackSessionId())
               .mediaFileId(command.mediaFileId())
               .authority(command.identity().playbackAuthority())
@@ -6427,7 +6666,7 @@ class PlaybackSessionServiceTest {
                       .min(Comparator.naturalOrder()))
               .startPosition(command.startPosition().orElse(null))
               .build();
-      sessions.put(session.getSessionId(), session);
+      sessions.put(session.getStreamSessionId(), session);
       if (duringNextCreation != null) {
         var callback = duringNextCreation;
         duringNextCreation = null;
@@ -6506,8 +6745,11 @@ class PlaybackSessionServiceTest {
     }
 
     @Override
-    public Optional<StreamSession> accessSession(PlaybackRequest request) {
-      return Optional.ofNullable(sessions.get(request.streamSessionId()));
+    public StreamSessionAccess accessSession(PlaybackRequest request) {
+      var session = sessions.get(request.streamSessionId());
+      return session == null
+          ? new StreamSessionAccess.Missing()
+          : new StreamSessionAccess.Granted(session);
     }
 
     @Override
@@ -6516,38 +6758,46 @@ class PlaybackSessionServiceTest {
     }
 
     @Override
-    public void destroySession(UUID id) {
-      sessions.remove(id);
-      if (afterNextDestroy != null) {
-        var callback = afterNextDestroy;
-        afterNextDestroy = null;
+    public void endStreamSessions(Collection<StreamSessionRegistration> registrations) {
+      // The real service has nothing to clean up then, so nothing can fail.
+      if (registrations.isEmpty()) {
+        return;
+      }
+
+      stopped.addAll(registrations);
+      registrations.forEach(registration -> sessions.remove(registration.streamSessionId()));
+      if (afterNextEnd != null) {
+        var callback = afterNextEnd;
+        afterNextEnd = null;
         callback.run();
       }
 
-      if (destroyFailure != null) {
-        throw destroyFailure;
+      if (endFailure != null) {
+        throw endFailure;
       }
 
-      if (failDestroy) {
+      if (failEnd) {
         throw new IllegalStateException("Cleanup failed");
       }
     }
 
     @Override
     public boolean endSessionIfLastAccessedBefore(
-        UUID sessionId, Instant cutoff, Consumer<StreamSession> closeOwningPlaybackSession) {
-      throw new UnsupportedOperationException();
+        StreamSessionRegistration registration, Instant cutoff, PlaybackSessionClose close) {
+      var removed =
+          close.inOneStepWith(
+              () -> Optional.ofNullable(sessions.remove(registration.streamSessionId())));
+      removed.ifPresent(session -> {
+        close.afterTheRemovalOf(session);
+        endStreamSessions(close.othersToEnd());
+      });
+      return removed.isPresent();
     }
 
     @Override
     public boolean evictSessionIfLastAccessedBefore(
-        UUID sessionId, Instant cutoff, Consumer<StreamSession> closeOwningPlaybackSession) {
+        StreamSessionRegistration registration, Instant cutoff, PlaybackSessionClose close) {
       throw new UnsupportedOperationException();
-    }
-
-    @Override
-    public void destroySession(UUID id, UUID profileId) {
-      destroySession(id);
     }
 
     @Override

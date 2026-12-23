@@ -3,14 +3,15 @@ package com.streamarr.server.services.streaming;
 import com.streamarr.server.domain.streaming.MediaProbe;
 import com.streamarr.server.domain.streaming.StreamInfo;
 import com.streamarr.server.domain.streaming.StreamSession;
+import com.streamarr.server.domain.streaming.StreamSessionRegistration;
 import com.streamarr.server.exceptions.AuthorizationUnavailableException;
 import com.streamarr.server.services.mutation.Outcome;
 import java.time.Duration;
 import java.time.Instant;
 import java.util.Collection;
 import java.util.Optional;
+import java.util.Set;
 import java.util.UUID;
-import java.util.function.Consumer;
 
 public interface StreamingService {
 
@@ -26,45 +27,57 @@ public interface StreamingService {
   }
 
   /**
-   * Holds a stream session that this process rebuilt from its signed decisions (ADR 0119), and
-   * answers false while its stream ID is still registered or awaits cleanup. It starts no job
-   * attempt: a segment request starts its variant at that segment, as after a relocation.
+   * Holds a stream session rebuilt from its signed decisions (ADR 0119), and answers false while
+   * its stream session ID is still registered. It waits for no cleanup, and starts no job attempt:
+   * a segment request starts its variant at that segment, as after a relocation.
    */
   boolean startAgain(StreamSession session);
 
   /**
-   * Empty when the stream session is missing or live playback authority denies it; throws {@link
-   * AuthorizationUnavailableException} when no authority decision could be made.
+   * Refused when the stream session has another delivery or Profile, or when live playback
+   * authority denies it. Throws {@link AuthorizationUnavailableException} when no authority
+   * decision could be made.
    */
-  Optional<StreamSession> accessSession(PlaybackRequest request);
+  StreamSessionAccess accessSession(PlaybackRequest request);
 
   /** The stream session stored under this ID, even while its createSession runs. */
   default Optional<StreamSession> findSession(UUID sessionId) {
     return getAllSessions().stream()
-        .filter(session -> session.getSessionId().equals(sessionId))
+        .filter(session -> session.getStreamSessionId().equals(sessionId))
         .findFirst();
   }
 
-  /** System destroy — no caller identity; reserved for the reaper, cleanup, and shutdown. */
-  void destroySession(UUID sessionId);
+  /** The stream session of this start, or empty once it ended, also after it started again. */
+  default Optional<StreamSession> findSession(StreamSessionRegistration registration) {
+    return findSession(registration.streamSessionId())
+        .filter(session -> session.getRegistration().equals(registration));
+  }
 
   /**
-   * System destroy of a session that no request reached since the cutoff; returns whether it did.
-   * {@code closeOwningPlaybackSession} closes the playback session of the session that it gets, and
-   * finishes that before it returns, because the stream ID can start again soon after.
+   * System end of one start, which leaves a later start of the same stream session playing. It
+   * takes no caller identity; playback sessions, the reaper, cleanup and shutdown use it.
+   */
+  default void endStreamSession(StreamSessionRegistration registration) {
+    endStreamSessions(Set.of(registration));
+  }
+
+  /**
+   * {@link #endStreamSession} for starts that end together. A cleanup can hang, so before the first
+   * one each start is gone and its held requests wake.
+   */
+  void endStreamSessions(Collection<StreamSessionRegistration> registrations);
+
+  /**
+   * System end of a start that no request reached since the cutoff; returns whether it did. {@code
+   * close} closes its playback session in the step that removes the stream session, so no request
+   * finds the one ended and the other open.
    */
   boolean endSessionIfLastAccessedBefore(
-      UUID sessionId, Instant cutoff, Consumer<StreamSession> closeOwningPlaybackSession);
+      StreamSessionRegistration registration, Instant cutoff, PlaybackSessionClose close);
 
   /** {@link #endSessionIfLastAccessedBefore}, to free space in the segment folder. */
   boolean evictSessionIfLastAccessedBefore(
-      UUID sessionId, Instant cutoff, Consumer<StreamSession> closeOwningPlaybackSession);
-
-  /**
-   * Owner-checked destroy. A wrong-owner call is a silent no-op by design: an unowned session must
-   * be indistinguishable from a missing one to conceal its existence.
-   */
-  void destroySession(UUID sessionId, UUID profileId);
+      StreamSessionRegistration registration, Instant cutoff, PlaybackSessionClose close);
 
   Collection<StreamSession> getAllSessions();
 

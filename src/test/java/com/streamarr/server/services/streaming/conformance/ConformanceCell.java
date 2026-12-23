@@ -1,9 +1,9 @@
 package com.streamarr.server.services.streaming.conformance;
 
-import static com.streamarr.server.fixtures.HlsStreamingServiceFixture.hlsStreamingServiceBuilder;
 import static com.streamarr.server.fixtures.PlaybackProbeServiceFixture.playbackProbeServiceBuilder;
 import static com.streamarr.server.fixtures.StreamSessionFixture.defaultPlaybackAuthorityBuilder;
 import static com.streamarr.server.fixtures.StreamSessionFixture.identityFor;
+import static com.streamarr.server.fixtures.StreamSessionServiceFixture.streamSessionServiceBuilder;
 
 import com.streamarr.server.domain.media.MediaFile;
 import com.streamarr.server.domain.media.MediaFileStatus;
@@ -37,7 +37,7 @@ import com.streamarr.server.services.streaming.playbacksession.PlaybackSessionSe
 import com.streamarr.server.services.streaming.playbacksession.PlaybackSessionSnapshot;
 import com.streamarr.server.services.streaming.playbacksession.StartPlaybackSessionCommand;
 import com.streamarr.server.services.streaming.playlist.HlsPlaylistService;
-import com.streamarr.server.services.streaming.streamsession.HlsStreamingService;
+import com.streamarr.server.services.streaming.streamsession.StreamSessionService;
 import io.micrometer.core.instrument.simple.SimpleMeterRegistry;
 import java.time.Duration;
 import java.util.List;
@@ -161,7 +161,7 @@ record ConformanceCell(
 
   // The pinned worker image: libx264 for SDR, libx265 and SVT-AV1 with every encode feature, every
   // bitstream rewrite and the dvh1 sample entry, but not dav1.
-  private static HlsStreamingService streaming(
+  private static StreamSessionService streaming(
       FakeMediaFileRepository mediaFiles, FakeMediaFileContainerInfoRepository probes) {
     var workers = new FakeTranscodeExecutor();
     workers.setEncodableVideoCodecFamilies(ENCODED_CODEC_FAMILIES);
@@ -195,7 +195,7 @@ record ConformanceCell(
             .runtimeRegistry(registry)
             .heldRequests(workers.heldSegmentRequests())
             .build();
-    return hlsStreamingServiceBuilder()
+    return streamSessionServiceBuilder()
         .mediaFileRepository(mediaFiles)
         .transcodeExecutor(workers)
         .segmentStore(segments)

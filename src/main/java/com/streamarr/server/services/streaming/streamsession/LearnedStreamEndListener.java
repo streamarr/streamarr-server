@@ -66,7 +66,7 @@ public class LearnedStreamEndListener implements AutoCloseable {
   @Order(Ordered.HIGHEST_PRECEDENCE)
   public void onJobAttemptCompleted(@NonNull JobAttemptCompletedEvent event) {
     runtimeRegistry
-        .findById(event.streamSessionId())
+        .find(event.registration())
         .ifPresent(session -> learnFrom(session, event.streamEnds()));
   }
 

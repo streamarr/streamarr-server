@@ -1,9 +1,9 @@
 package com.streamarr.server.services.streaming.streamsession;
 
-import static com.streamarr.server.fixtures.HlsStreamingServiceFixture.hlsStreamingServiceBuilder;
+import static com.streamarr.server.fixtures.JobAttemptPauserFixture.jobAttemptPauserBuilder;
 import static com.streamarr.server.fixtures.PlaybackProbeServiceFixture.playbackProbeServiceBuilder;
-import static com.streamarr.server.fixtures.SeekPriorityFixture.seekPriorityBuilder;
 import static com.streamarr.server.fixtures.StreamSessionFixture.createStreamSessionCommand;
+import static com.streamarr.server.fixtures.StreamSessionServiceFixture.streamSessionServiceBuilder;
 import static com.streamarr.server.support.SessionAudioDeliveryTestSupport.renditionsOf;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.within;
@@ -167,7 +167,7 @@ class HlsCopySeekSmokeTest {
   private FakeMediaFileRepository mediaFileRepository;
   private FakeMediaFileContainerInfoRepository probeRepository;
   private LocalSegmentStore segmentStore;
-  private HlsStreamingService streamingService;
+  private StreamSessionService streamingService;
   private HlsPlaylistService playlistService;
   private SegmentDeliveryCoordinator coordinator;
   private RemoteFfprobeService probes;
@@ -204,26 +204,26 @@ class HlsCopySeekSmokeTest {
             .producerStallThreshold(Duration.ofSeconds(10))
             .build();
     var sessionRegistry = new InMemoryStreamSessionRegistry();
-    var seekPriority =
-        seekPriorityBuilder()
+    var jobAttemptPauser =
+        jobAttemptPauserBuilder()
             .transcodeExecutor(transcodeExecutor)
-            .segmentStore(segmentStore)
             .runtimeRegistry(sessionRegistry)
             .properties(properties)
             .build();
+    var unservedSegments = UnservedSegmentsFixture.unservedSegments();
     var producerLifecycle =
         ProducerLifecycleService.builder()
             .transcodeExecutor(transcodeExecutor)
+            .unservedSegments(unservedSegments)
             .eventPublisher(new CapturingEventPublisher())
             .segmentStore(segmentStore)
             .properties(properties)
             .runtimeRegistry(sessionRegistry)
             .sessionMutex(new MutexFactory<>())
-            .seekPriority(seekPriority)
+            .jobAttemptPauser(jobAttemptPauser)
             .build();
-    workerFixture.creditUploadsTo(new MediaSegmentPublicationListener(seekPriority));
+    workerFixture.creditUploadsTo(new MediaSegmentPublicationListener(jobAttemptPauser));
     progressListener = new JobAttemptProgressListener(producerLifecycle);
-    var unservedSegments = UnservedSegmentsFixture.unservedSegments();
     coordinator =
         SegmentDeliveryCoordinator.builder()
             .segmentStore(segmentStore)
@@ -239,7 +239,7 @@ class HlsCopySeekSmokeTest {
     mediaFileRepository = new FakeMediaFileRepository();
     probeRepository = new FakeMediaFileContainerInfoRepository();
     streamingService =
-        hlsStreamingServiceBuilder()
+        streamSessionServiceBuilder()
             .meterRegistry(new SimpleMeterRegistry())
             .mediaFileRepository(mediaFileRepository)
             .transcodeExecutor(transcodeExecutor)
@@ -272,7 +272,7 @@ class HlsCopySeekSmokeTest {
       if (streamingService != null) {
         streamingService
             .getAllSessions()
-            .forEach(session -> streamingService.destroySession(session.getSessionId()));
+            .forEach(session -> streamingService.endStreamSession(session.getRegistration()));
       }
     } finally {
       try {
@@ -302,7 +302,6 @@ class HlsCopySeekSmokeTest {
     var session = createSession(source);
 
     assertThat(positions.source()).isEqualTo(keyframeSource);
-    var sessionId = session.getSessionId();
 
     assertThat(session.getTranscodeDecision().transcodeMode()).isEqualTo(TranscodeMode.REMUX);
     assertThat(gridSlotCount(session))
@@ -319,15 +318,16 @@ class HlsCopySeekSmokeTest {
     var lastSegment = SegmentNames.mediaSegmentName(copySegmentSeconds.size() - 1);
     await()
         .atMost(Duration.ofSeconds(60))
-        .until(() -> segmentStore.segmentExists(sessionId, lastSegment));
-    var fromStart = videoPresentationTimes(sessionId);
+        .until(() -> segmentStore.segmentExists(session.getRegistration(), lastSegment));
+    var fromStart = videoPresentationTimes(session);
 
     killProducerAndDropSegmentsFrom(session, SEEK_SEGMENT, copySegmentSeconds.size());
     var delivery =
-        coordinator.deliver(sessionId, StreamSession.defaultVariant(), SEEK_SEGMENT_NAME);
+        coordinator.deliver(
+            session.getRegistration(), StreamSession.defaultVariant(), SEEK_SEGMENT_NAME);
 
     assertThat(delivery).isInstanceOf(SegmentDelivery.Ready.class);
-    assertThat(videoPresentationTimes(sessionId))
+    assertThat(videoPresentationTimes(session))
         .as("the replacement's segment 2 holds the same video as the copy from the start")
         .isEqualTo(fromStart);
   }
@@ -357,7 +357,6 @@ class HlsCopySeekSmokeTest {
         workerFixture.worker().generateMedia(sourceRoot.resolve("long-gop.mkv"), LONG_GOP_MATROSKA);
     storeProbeWithKeyframes(source);
     var session = createSession(source);
-    var sessionId = session.getSessionId();
 
     assertThat(session.getTranscodeDecision().transcodeMode()).isEqualTo(TranscodeMode.REMUX);
     assertThat(
@@ -369,14 +368,17 @@ class HlsCopySeekSmokeTest {
             (advertised, expected) -> assertThat(advertised).isCloseTo(expected, within(0.1)));
     await()
         .atMost(Duration.ofSeconds(60))
-        .until(() -> segmentStore.segmentExists(sessionId, SegmentNames.mediaSegmentName(3)));
+        .until(() ->
+            segmentStore.segmentExists(
+                session.getRegistration(), SegmentNames.mediaSegmentName(3)));
     var firstPresentations = new ArrayList<Double>();
     for (var index = 0; index < 4; index++) {
       var name = SegmentNames.mediaSegmentName(index);
-      assertThat(coordinator.deliver(sessionId, StreamSession.defaultVariant(), name))
+      assertThat(
+              coordinator.deliver(session.getRegistration(), StreamSession.defaultVariant(), name))
           .isInstanceOf(SegmentDelivery.Ready.class);
       firstPresentations.add(
-          videoPresentationTimes(sessionId, name).stream().min(Double::compare).orElseThrow());
+          videoPresentationTimes(session, name).stream().min(Double::compare).orElseThrow());
     }
 
     assertThat(firstPresentations)
@@ -385,13 +387,15 @@ class HlsCopySeekSmokeTest {
             List.of(0.0, 10.0, 20.0, 30.0),
             (opening, expected) -> assertThat(opening).isCloseTo(expected, within(0.1)));
     var seekSegmentName = SegmentNames.mediaSegmentName(seekSegment);
-    var fromStart = videoPresentationTimes(sessionId, seekSegmentName);
+    var fromStart = videoPresentationTimes(session, seekSegmentName);
 
     killProducerAndDropSegmentsFrom(session, seekSegment, 4);
-    var delivery = coordinator.deliver(sessionId, StreamSession.defaultVariant(), seekSegmentName);
+    var delivery =
+        coordinator.deliver(
+            session.getRegistration(), StreamSession.defaultVariant(), seekSegmentName);
 
     assertThat(delivery).isInstanceOf(SegmentDelivery.Ready.class);
-    assertThat(videoPresentationTimes(sessionId, seekSegmentName))
+    assertThat(videoPresentationTimes(session, seekSegmentName))
         .as("the replacement's segment holds the same video as the copy from the start")
         .isEqualTo(fromStart);
   }
@@ -411,7 +415,6 @@ class HlsCopySeekSmokeTest {
                 sourceRoot.resolve("paced-audio-tail.mkv"), VIDEO_ENDS_LONG_BEFORE_AUDIO_MATROSKA);
     storeProbeWithoutStreamEndTimes(probeWithKeyframes(source));
     var session = createSession(source);
-    var sessionId = session.getSessionId();
     var firstAttempt = session.getHandle().orElseThrow().attemptId();
 
     assertThat(session.getTranscodeDecision().transcodeMode()).isEqualTo(TranscodeMode.REMUX);
@@ -424,8 +427,9 @@ class HlsCopySeekSmokeTest {
             (advertised, expected) -> assertThat(advertised).isCloseTo(expected, within(0.1)));
     var lastSegment = SegmentNames.mediaSegmentName(1);
     var delivery =
-        CompletableFuture.supplyAsync(
-            () -> coordinator.deliver(sessionId, StreamSession.defaultVariant(), lastSegment));
+        CompletableFuture.supplyAsync(() ->
+            coordinator.deliver(
+                session.getRegistration(), StreamSession.defaultVariant(), lastSegment));
 
     assertThat(delivery)
         .succeedsWithin(Duration.ofSeconds(90))
@@ -435,8 +439,8 @@ class HlsCopySeekSmokeTest {
         .isEqualTo(firstAttempt);
     var audio = renditionsOf(session).defaultTrackStreamIndex();
     assertThat(
-            CompletableFuture.supplyAsync(
-                () -> coordinator.deliverAudioRendition(sessionId, audio, lastSegment)))
+            CompletableFuture.supplyAsync(() ->
+                coordinator.deliverAudioRendition(session.getRegistration(), audio, lastSegment)))
         .succeedsWithin(Duration.ofSeconds(90))
         .isInstanceOf(SegmentDelivery.Ready.class);
     var fromMediaTimeZero = workerFixture.worker().audioPacketHashesFromMediaTimeZero(source);
@@ -445,7 +449,7 @@ class HlsCopySeekSmokeTest {
         .hasSize(fromMediaTimeZero.size() + 1);
     assertThat(
             audioPacketHashes(
-                sessionId, audio, List.of(SegmentNames.mediaSegmentName(0), lastSegment)))
+                session, audio, List.of(SegmentNames.mediaSegmentName(0), lastSegment)))
         .as(
             "the audio rendition's two segments carry every source audio packet from media time"
                 + " zero once, in order")
@@ -453,7 +457,7 @@ class HlsCopySeekSmokeTest {
   }
 
   private List<String> audioPacketHashes(
-      UUID sessionId, int audioStreamIndex, List<String> segmentNames) throws Exception {
+      StreamSession session, int audioStreamIndex, List<String> segmentNames) throws Exception {
     var hashes = new ArrayList<String>();
     for (var segmentName : segmentNames) {
       var media =
@@ -461,7 +465,7 @@ class HlsCopySeekSmokeTest {
               Files.createTempFile(temporaryDirectory, "segment", ".mp4"),
               Fmp4Fixture.withInitializationSegmentBeside(
                   segmentStore,
-                  sessionId,
+                  session.getRegistration(),
                   SegmentNames.storedAudioRenditionSegmentName(audioStreamIndex, segmentName)));
       hashes.addAll(hashesOnly(workerFixture.worker().audioPacketHashes(media)));
     }
@@ -570,22 +574,25 @@ class HlsCopySeekSmokeTest {
     await()
         .atMost(Duration.ofSeconds(10))
         .until(() ->
-            !transcodeExecutor.isRunning(session.getSessionId(), StreamSession.defaultVariant()));
+            !transcodeExecutor.isRunning(
+                session.getRegistration(), StreamSession.defaultVariant()));
     var sessionFolder = StreamSessionFolders.onlyIn(segmentFolder);
     for (var index = firstMissingIndex; index < segmentCount; index++) {
       Files.deleteIfExists(sessionFolder.resolve(SegmentNames.mediaSegmentName(index)));
     }
   }
 
-  private List<Double> videoPresentationTimes(UUID sessionId) throws Exception {
-    return videoPresentationTimes(sessionId, SEEK_SEGMENT_NAME);
+  private List<Double> videoPresentationTimes(StreamSession session) throws Exception {
+    return videoPresentationTimes(session, SEEK_SEGMENT_NAME);
   }
 
-  private List<Double> videoPresentationTimes(UUID sessionId, String segmentName) throws Exception {
+  private List<Double> videoPresentationTimes(StreamSession session, String segmentName)
+      throws Exception {
     var media =
         Files.write(
             Files.createTempFile(temporaryDirectory, "segment", ".mp4"),
-            Fmp4Fixture.withInitializationSegment(segmentStore, sessionId, segmentName));
+            Fmp4Fixture.withInitializationSegment(
+                segmentStore, session.getRegistration(), segmentName));
     return workerFixture.worker().packetTimestamps(media);
   }
 

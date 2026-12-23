@@ -166,7 +166,7 @@ class ProbeVersion4UpgradeIT extends AbstractProbeUpgradeIntegrationTest {
           assertThat(playlists.generateMultivariantPlaylist(session, "token"))
               .contains("CODECS=\"avc1.640028,mp4a.40.2\"");
         } finally {
-          streaming.destroySession(session.getSessionId());
+          streaming.endStreamSession(session.getRegistration());
         }
       }
 

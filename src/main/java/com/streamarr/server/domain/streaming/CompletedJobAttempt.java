@@ -11,7 +11,7 @@ import lombok.NonNull;
  */
 @Builder
 public record CompletedJobAttempt(
-    @NonNull UUID streamSessionId,
+    @NonNull StreamSessionRegistration registration,
     @NonNull UUID jobAttemptId,
     @NonNull String variantLabel,
     @NonNull Optional<SourceEndedEarly> sourceEndedEarly) {}

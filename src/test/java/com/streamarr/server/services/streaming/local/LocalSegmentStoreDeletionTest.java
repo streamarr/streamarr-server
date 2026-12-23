@@ -1,15 +1,26 @@
 package com.streamarr.server.services.streaming.local;
 
+import static com.streamarr.server.fixtures.Registrations.reg;
+import static com.streamarr.server.fixtures.StoredSegments.acceptedStreamSessionIn;
+import static com.streamarr.server.fixtures.StreamSessionFixture.defaultLadderSessionBuilder;
+import static com.streamarr.server.fixtures.StreamSessionServiceFixture.streamSessionServiceBuilder;
 import static org.assertj.core.api.Assertions.assertThat;
 
 import com.google.common.jimfs.Configuration;
 import com.google.common.jimfs.Jimfs;
+import com.streamarr.server.domain.streaming.StreamSessionRegistration;
+import com.streamarr.server.fakes.FakeTranscodeExecutor;
 import com.streamarr.server.fakes.ThrowingFileSystemWrapper;
 import com.streamarr.server.fakes.ThrowingFileSystemWrapper.Hooks;
 import com.streamarr.server.fixtures.StoredSegments;
 import com.streamarr.server.fixtures.StreamSessionFolders;
+import com.streamarr.server.fixtures.StreamingRigFixture;
+import com.streamarr.server.properties.StreamingProperties;
 import com.streamarr.server.services.streaming.SegmentPublication;
 import com.streamarr.server.services.streaming.SegmentStore.PreparedSegment;
+import com.streamarr.server.services.streaming.delivery.SegmentDelivery;
+import com.streamarr.server.services.streaming.delivery.SegmentDeliveryCoordinator;
+import com.streamarr.server.services.streaming.streamsession.StreamSessionService;
 import com.streamarr.server.support.BoundedTask;
 import java.io.IOException;
 import java.nio.ByteBuffer;
@@ -42,11 +53,15 @@ class LocalSegmentStoreDeletionTest {
   private static final Duration BOUND = Duration.ofSeconds(5);
   private static final String MEDIA_SEGMENT = "720p/segment0.m4s";
   private static final String NEXT_MEDIA_SEGMENT = "720p/segment1.m4s";
+  private static final String INITIALIZATION_SEGMENT = "720p/init.mp4";
   private static final String RENDITION_SEGMENT = "audio/2/segment0.m4s";
   private static final byte[] EARLIER = "moof mdat of the ended stream session".getBytes();
   private static final byte[] LATER = "moof mdat after the restart".getBytes();
+  private static final byte[] DIFFERENT = "ftyp moov of another encoder".getBytes();
 
   private final UUID sessionId = UUID.randomUUID();
+  private final StreamSessionRegistration restarted =
+      StreamSessionRegistration.forStartOf(sessionId);
   private final Hold newEntries = new Hold();
   private final Hold deletes = new Hold();
   private final Hold reads = new Hold();
@@ -72,6 +87,7 @@ class LocalSegmentStoreDeletionTest {
     store =
         new LocalSegmentStore(
             ThrowingFileSystemWrapper.withHooks(volume, hooks).getPath("/segments"));
+    store.acceptSegmentsOf(reg(sessionId));
   }
 
   @AfterEach
@@ -80,14 +96,14 @@ class LocalSegmentStoreDeletionTest {
   }
 
   @ParameterizedTest(name = "{0}")
-  @ValueSource(strings = {"segment0.m4s", MEDIA_SEGMENT, "720p/init.mp4", RENDITION_SEGMENT})
+  @ValueSource(strings = {"segment0.m4s", MEDIA_SEGMENT, INITIALIZATION_SEGMENT, RENDITION_SEGMENT})
   @DisplayName(
-      "Should create no folder when a segment prepared before its stream session's deletion is"
-          + " published after it")
-  void shouldCreateNoFolderWhenASegmentPreparedBeforeItsSessionsDeletionIsPublishedAfterIt(
+      "Should create no folder when a segment prepared before the deletion of its stream session's"
+          + " segments is published after it")
+  void shouldCreateNoFolderWhenASegmentPreparedBeforeTheDeletionIsPublishedAfterIt(
       String segmentName) {
     try (var late = prepared(segmentName)) {
-      store.deleteSession(sessionId);
+      store.deleteSegmentsOf(reg(sessionId));
 
       assertThat(late.publish()).isEqualTo(SegmentPublication.STREAM_SESSION_ENDED);
     }
@@ -121,7 +137,7 @@ class LocalSegmentStoreDeletionTest {
       newEntries.awaitReached();
       var endedFolder = StreamSessionFolders.onlyIn(segmentFolder);
 
-      deleteSessionWithinItsBound();
+      deleteSegmentsWithinTheBound();
 
       assertThat(late.isDone()).isFalse();
       assertThat(endedFolder).doesNotExist();
@@ -143,16 +159,59 @@ class LocalSegmentStoreDeletionTest {
     try (var late = BoundedTask.start(this::storeMediaSegment)) {
       newEntries.awaitReached();
 
-      deleteSessionWithinItsBound();
+      deleteSegmentsWithinTheBound();
 
       newEntries.release();
       assertThat(late.await(BOUND)).isEqualTo(SegmentPublication.STREAM_SESSION_ENDED);
     }
 
     assertThat(segmentFolder).isEmptyDirectory();
-    assertThat(store.storeSegment(sessionId, MEDIA_SEGMENT, LATER))
+    store.acceptSegmentsOf(restarted);
+    assertThat(store.storeSegment(restarted, MEDIA_SEGMENT, LATER))
         .isEqualTo(SegmentPublication.PUBLISHED);
-    assertThat(StoredSegments.bytes(store, sessionId, MEDIA_SEGMENT)).isEqualTo(LATER);
+    assertThat(StoredSegments.bytes(store, restarted, MEDIA_SEGMENT)).isEqualTo(LATER);
+  }
+
+  // A lost worker connection ends the job attempt while its upload is still published. Another
+  // upload that the server allowed before is prepared only now.
+  @Test
+  @DisplayName(
+      "Should store nothing when another upload is prepared between the deletion and an earlier"
+          + " upload's first folder")
+  void shouldStoreNothingWhenAnotherUploadIsPreparedBetweenTheDeletionAndAnEarlierUploadsFolder()
+      throws Exception {
+    newEntries.hold(path -> segmentFolder.equals(path.getParent()));
+    try (var late = BoundedTask.start(this::storeMediaSegment)) {
+      newEntries.awaitReached();
+      deleteSegmentsWithinTheBound();
+      prepared(NEXT_MEDIA_SEGMENT).close();
+
+      newEntries.release();
+
+      assertThat(late.await(BOUND)).isEqualTo(SegmentPublication.STREAM_SESSION_ENDED);
+    }
+
+    assertThat(store.openSegment(reg(sessionId), MEDIA_SEGMENT)).isEmpty();
+    assertThat(segmentFolder).isEmptyDirectory();
+  }
+
+  // A disk that stopped answering must not hold the server's shutdown for a start that ended.
+  @Test
+  @DisplayName(
+      "Should shut down without the disk of an ended stream session when uploads of it were"
+          + " prepared after its deletion")
+  void shouldShutDownWithoutTheDiskOfAnEndedSessionWhenUploadsWerePreparedAfterItsDeletion()
+      throws Exception {
+    var running = acceptedStreamSessionIn(store);
+    storeMediaSegmentOf(running);
+    var runningFolder = StreamSessionFolders.onlyIn(segmentFolder);
+    store.deleteSegmentsOf(reg(sessionId));
+    prepared(MEDIA_SEGMENT).close();
+    reads.hold(path -> segmentFolder.equals(path.getParent()) && !runningFolder.equals(path));
+
+    BoundedTask.runWithin(BOUND, store::shutdown);
+
+    assertThat(runningFolder).doesNotExist();
   }
 
   // The server ends its stream sessions one after the other within one budget (ADR 0072).
@@ -163,9 +222,9 @@ class LocalSegmentStoreDeletionTest {
   void shouldShutDownWithinTheBoundOfOneDeletionWhenTheMovesOfSeveralSessionsHaveNotEnded()
       throws Exception {
     newEntries.hold(3, path -> path.endsWith(MEDIA_SEGMENT));
-    try (var first = BoundedTask.start(() -> storeMediaSegmentOf(UUID.randomUUID()));
-        var second = BoundedTask.start(() -> storeMediaSegmentOf(UUID.randomUUID()));
-        var third = BoundedTask.start(() -> storeMediaSegmentOf(UUID.randomUUID()))) {
+    try (var first = BoundedTask.start(() -> storeMediaSegmentOf(acceptedStreamSessionIn(store)));
+        var second = BoundedTask.start(() -> storeMediaSegmentOf(acceptedStreamSessionIn(store)));
+        var third = BoundedTask.start(() -> storeMediaSegmentOf(acceptedStreamSessionIn(store)))) {
       newEntries.awaitReached();
       assertThat(StreamSessionFolders.in(segmentFolder)).hasSize(3);
 
@@ -188,20 +247,24 @@ class LocalSegmentStoreDeletionTest {
     newEntries.hold(path -> path.endsWith(MEDIA_SEGMENT));
     try (var late = BoundedTask.start(this::storeMediaSegment)) {
       newEntries.awaitReached();
-      deleteSessionLeavingTheFolderOf(MEDIA_SEGMENT);
-      store.storeSegment(sessionId, NEXT_MEDIA_SEGMENT, LATER);
+      deleteSegmentsLeavingTheFolderOf(MEDIA_SEGMENT);
+      store.acceptSegmentsOf(restarted);
+      store.storeSegment(restarted, NEXT_MEDIA_SEGMENT, LATER);
       deletes.hold(path -> path.endsWith(MEDIA_SEGMENT));
 
       newEntries.release();
       deletes.awaitReached();
 
-      assertThat(store.segmentExists(sessionId, MEDIA_SEGMENT)).isFalse();
-      assertThat(store.openSegment(sessionId, MEDIA_SEGMENT)).isEmpty();
+      for (var reader : List.of(reg(sessionId), restarted)) {
+        assertThat(store.segmentExists(reader, MEDIA_SEGMENT)).isFalse();
+        assertThat(store.openSegment(reader, MEDIA_SEGMENT)).isEmpty();
+      }
+
       deletes.release();
       assertThat(late.await(BOUND)).isEqualTo(SegmentPublication.STREAM_SESSION_ENDED);
     }
 
-    assertThat(StoredSegments.bytes(store, sessionId, NEXT_MEDIA_SEGMENT)).isEqualTo(LATER);
+    assertThat(StoredSegments.bytes(store, restarted, NEXT_MEDIA_SEGMENT)).isEqualTo(LATER);
   }
 
   @Test
@@ -213,29 +276,31 @@ class LocalSegmentStoreDeletionTest {
     newEntries.hold(path -> path.endsWith(MEDIA_SEGMENT));
     try (var late = BoundedTask.start(this::storeMediaSegment)) {
       newEntries.awaitReached();
-      deleteSessionLeavingTheFolderOf(MEDIA_SEGMENT);
+      deleteSegmentsLeavingTheFolderOf(MEDIA_SEGMENT);
+      store.acceptSegmentsOf(restarted);
 
-      BoundedTask.runWithin(BOUND, () -> store.storeSegment(sessionId, MEDIA_SEGMENT, LATER));
+      BoundedTask.runWithin(BOUND, () -> store.storeSegment(restarted, MEDIA_SEGMENT, LATER));
 
       newEntries.release();
       assertThat(late.await(BOUND)).isEqualTo(SegmentPublication.STREAM_SESSION_ENDED);
     }
 
-    assertThat(StoredSegments.bytes(store, sessionId, MEDIA_SEGMENT)).isEqualTo(LATER);
+    assertThat(StoredSegments.bytes(store, restarted, MEDIA_SEGMENT)).isEqualTo(LATER);
   }
 
   // The deletion cannot remove a folder that a file moves into meanwhile, so it leaves the folder.
   @ParameterizedTest(name = "{0}")
-  @ValueSource(strings = {"segment0.m4s", MEDIA_SEGMENT, "720p/init.mp4", RENDITION_SEGMENT})
+  @ValueSource(strings = {"segment0.m4s", MEDIA_SEGMENT, INITIALIZATION_SEGMENT, RENDITION_SEGMENT})
   @DisplayName(
-      "Should leave no folder when a segment's file moves into a folder that its stream session's"
-          + " deletion left")
-  void shouldLeaveNoFolderWhenASegmentsFileMovesIntoAFolderThatItsSessionsDeletionLeft(
-      String segmentName) throws Exception {
+      "Should leave no folder when a segment's file moves into a folder that the deletion of its"
+          + " stream session's segments left")
+  void shouldLeaveNoFolderWhenASegmentsFileMovesIntoAFolderThatTheDeletionLeft(String segmentName)
+      throws Exception {
     newEntries.hold(path -> path.endsWith(segmentName));
-    try (var late = BoundedTask.start(() -> store.storeSegment(sessionId, segmentName, EARLIER))) {
+    try (var late =
+        BoundedTask.start(() -> store.storeSegment(reg(sessionId), segmentName, EARLIER))) {
       newEntries.awaitReached();
-      deleteSessionLeavingTheFolderOf(segmentName);
+      deleteSegmentsLeavingTheFolderOf(segmentName);
 
       newEntries.release();
 
@@ -251,12 +316,12 @@ class LocalSegmentStoreDeletionTest {
           + " removes the stream session's folder")
   void shouldLeaveNoFolderWhenALateUploadRemovesItsOwnFolderWhileTheDeletionRemovesTheSessions()
       throws Exception {
-    store.storeSegment(sessionId, RENDITION_SEGMENT, EARLIER);
+    store.storeSegment(reg(sessionId), RENDITION_SEGMENT, EARLIER);
     newEntries.hold(path -> path.endsWith(MEDIA_SEGMENT));
     deletes.hold(path -> path.endsWith("720p"));
     try (var late = BoundedTask.start(this::storeMediaSegment)) {
       newEntries.awaitReached();
-      try (var deletion = BoundedTask.start(() -> store.deleteSession(sessionId))) {
+      try (var deletion = BoundedTask.start(() -> store.deleteSegmentsOf(reg(sessionId)))) {
         deletes.awaitReached();
         newEntries.release();
         assertThat(late.await(BOUND)).isEqualTo(SegmentPublication.STREAM_SESSION_ENDED);
@@ -284,7 +349,7 @@ class LocalSegmentStoreDeletionTest {
           Files.write(
               StreamSessionFolders.onlyIn(segmentFolder).resolve("movie.mkv"), "media".getBytes());
       undeletable.set("movie.mkv");
-      deleteSessionWithinItsBound();
+      deleteSegmentsWithinTheBound();
       undeletable.set(null);
       Files.createDirectories(foreignFile.resolveSibling(MEDIA_SEGMENT).getParent());
 
@@ -308,7 +373,7 @@ class LocalSegmentStoreDeletionTest {
     try (var late = BoundedTask.start(this::storeMediaSegment)) {
       newEntries.awaitReached();
       var endedFolder = StreamSessionFolders.onlyIn(segmentFolder);
-      deleteSessionWithinItsBound();
+      deleteSegmentsWithinTheBound();
       Files.createDirectory(endedFolder);
       Files.createSymbolicLink(endedFolder.resolve("720p"), library);
 
@@ -332,8 +397,8 @@ class LocalSegmentStoreDeletionTest {
     restartKeepingTheFileOf("segment0.m4s");
 
     assertThat(endedFolder.resolve(MEDIA_SEGMENT)).exists();
-    assertThat(store.segmentExists(sessionId, MEDIA_SEGMENT)).isFalse();
-    assertThat(store.openSegment(sessionId, MEDIA_SEGMENT)).isEmpty();
+    assertThat(store.segmentExists(restarted, MEDIA_SEGMENT)).isFalse();
+    assertThat(store.openSegment(restarted, MEDIA_SEGMENT)).isEmpty();
   }
 
   @Test
@@ -344,7 +409,7 @@ class LocalSegmentStoreDeletionTest {
       throws Exception {
     storeMediaSegment();
     reads.hold(path -> path.endsWith(MEDIA_SEGMENT));
-    try (var read = BoundedTask.start(() -> store.openSegment(sessionId, MEDIA_SEGMENT))) {
+    try (var read = BoundedTask.start(() -> store.openSegment(reg(sessionId), MEDIA_SEGMENT))) {
       reads.awaitReached();
       restartKeepingTheFileOf("segment0.m4s");
 
@@ -364,13 +429,67 @@ class LocalSegmentStoreDeletionTest {
       throws Exception {
     storeMediaSegment();
     reads.hold(path -> path.endsWith(MEDIA_SEGMENT));
-    try (var read = BoundedTask.start(() -> store.segmentExists(sessionId, MEDIA_SEGMENT))) {
+    try (var read = BoundedTask.start(() -> store.segmentExists(reg(sessionId), MEDIA_SEGMENT))) {
       reads.awaitReached();
       restartKeepingTheFileOf("segment0.m4s");
 
       reads.release();
 
       assertThat(read.await(BOUND)).isFalse();
+    }
+  }
+
+  // The deletion removes the published initialization segment, so the late upload compares its
+  // bytes with none. They would not fit the media that the player has buffered (ADR 0037).
+  @Test
+  @DisplayName(
+      "Should never read a different initialization segment when its upload loses to the deletion")
+  void shouldNeverReadADifferentInitializationSegmentWhenItsUploadLosesToTheDeletion()
+      throws Exception {
+    store.storeSegment(reg(sessionId), INITIALIZATION_SEGMENT, EARLIER);
+    reads.hold(2, path -> path.endsWith(INITIALIZATION_SEGMENT));
+    try (var read =
+            BoundedTask.start(() -> store.openSegment(reg(sessionId), INITIALIZATION_SEGMENT));
+        var lookup =
+            BoundedTask.start(() -> store.segmentExists(reg(sessionId), INITIALIZATION_SEGMENT))) {
+      reads.awaitReached();
+      newEntries.hold(path -> segmentFolder.equals(path.getParent()));
+      try (var late = BoundedTask.start(this::storeDifferentInitializationSegment)) {
+        letTheUploadMoveItsFileAfter(() -> store.deleteSegmentsOf(reg(sessionId)));
+
+        reads.release();
+
+        assertThat(read.await(BOUND)).isEmpty();
+        assertThat(lookup.await(BOUND)).isFalse();
+        deletes.release();
+        assertThat(late.await(BOUND)).isEqualTo(SegmentPublication.STREAM_SESSION_ENDED);
+      }
+    }
+  }
+
+  @Test
+  @DisplayName(
+      "Should never deliver a different initialization segment when its upload loses to the"
+          + " cleanup")
+  void shouldNeverDeliverADifferentInitializationSegmentWhenItsUploadLosesToTheCleanup()
+      throws Exception {
+    var server = serverWithTheStreamSession();
+    store.storeSegment(reg(sessionId), INITIALIZATION_SEGMENT, EARLIER);
+    reads.hold(path -> path.endsWith(INITIALIZATION_SEGMENT));
+    try (var request = BoundedTask.start(server::deliverInitializationSegment)) {
+      reads.awaitReached();
+      newEntries.hold(path -> segmentFolder.equals(path.getParent()));
+      try (var late = BoundedTask.start(this::storeDifferentInitializationSegment)) {
+        letTheUploadMoveItsFileAfter(() -> server.streaming().endStreamSession(reg(sessionId)));
+
+        assertThat(server.deliverInitializationSegment())
+            .isInstanceOf(SegmentDelivery.SessionEnded.class);
+        reads.release();
+
+        assertThat(request.await(BOUND)).isInstanceOf(SegmentDelivery.SessionEnded.class);
+        deletes.release();
+        assertThat(late.await(BOUND)).isEqualTo(SegmentPublication.STREAM_SESSION_ENDED);
+      }
     }
   }
 
@@ -382,15 +501,15 @@ class LocalSegmentStoreDeletionTest {
           + " ends")
   void shouldKeepAnotherProgramsFileUnderASegmentsNameWhenALateUploadOfThatSegmentEnds(
       String fileName) throws Exception {
-    store.storeSegment(sessionId, NEXT_MEDIA_SEGMENT, EARLIER);
+    store.storeSegment(reg(sessionId), NEXT_MEDIA_SEGMENT, EARLIER);
     var variantFolder = StreamSessionFolders.onlyIn(segmentFolder).resolve("720p");
     var foreignFile = Files.write(variantFolder.resolve(fileName), "media".getBytes());
     newEntries.hold(path -> path.endsWith("720p"));
     try (var late =
-        BoundedTask.start(() -> store.storeSegment(sessionId, "720p/" + fileName, EARLIER))) {
+        BoundedTask.start(() -> store.storeSegment(reg(sessionId), "720p/" + fileName, EARLIER))) {
       newEntries.awaitReached();
       undeletable.set(fileName);
-      deleteSessionWithinItsBound();
+      deleteSegmentsWithinTheBound();
       undeletable.set(null);
 
       newEntries.release();
@@ -406,29 +525,44 @@ class LocalSegmentStoreDeletionTest {
   }
 
   private SegmentPublication storeMediaSegmentOf(UUID id) {
-    return store.storeSegment(id, MEDIA_SEGMENT, EARLIER);
+    return store.storeSegment(reg(id), MEDIA_SEGMENT, EARLIER);
+  }
+
+  private SegmentPublication storeDifferentInitializationSegment() {
+    return store.storeSegment(reg(sessionId), INITIALIZATION_SEGMENT, DIFFERENT);
+  }
+
+  // The upload found the stream session running and stops before its first folder. It then stops
+  // again before it takes its moved file away.
+  private void letTheUploadMoveItsFileAfter(BoundedTask.Action end) throws Exception {
+    newEntries.awaitReached();
+    BoundedTask.runWithin(BOUND, end);
+    deletes.hold(path -> path.endsWith(INITIALIZATION_SEGMENT));
+    newEntries.release();
+    deletes.awaitReached();
   }
 
   private PreparedSegment prepared(String segmentName) {
-    var prepared = store.prepareSegment(sessionId, segmentName);
+    var prepared = store.prepareSegment(reg(sessionId), segmentName);
     prepared.append(ByteBuffer.wrap(EARLIER));
     return prepared;
   }
 
-  private void deleteSessionWithinItsBound() throws Exception {
-    BoundedTask.runWithin(BOUND, () -> store.deleteSession(sessionId));
+  private void deleteSegmentsWithinTheBound() throws Exception {
+    BoundedTask.runWithin(BOUND, () -> store.deleteSegmentsOf(reg(sessionId)));
   }
 
   private void restartKeepingTheFileOf(String fileName) {
     undeletable.set(fileName);
-    store.deleteSession(sessionId);
-    assertThat(store.storeSegment(sessionId, NEXT_MEDIA_SEGMENT, LATER))
+    store.deleteSegmentsOf(reg(sessionId));
+    store.acceptSegmentsOf(restarted);
+    assertThat(store.storeSegment(restarted, NEXT_MEDIA_SEGMENT, LATER))
         .isEqualTo(SegmentPublication.PUBLISHED);
   }
 
-  private void deleteSessionLeavingTheFolderOf(String segmentName) throws Exception {
+  private void deleteSegmentsLeavingTheFolderOf(String segmentName) throws Exception {
     var endedFolder = StreamSessionFolders.onlyIn(segmentFolder);
-    deleteSessionWithinItsBound();
+    deleteSegmentsWithinTheBound();
     Files.createDirectories(endedFolder.resolve(segmentName).getParent());
   }
 
@@ -441,6 +575,42 @@ class LocalSegmentStoreDeletionTest {
     deletes.reach(path);
     if (path.getFileName().toString().equals(undeletable.get())) {
       throw new AccessDeniedException(path.toString());
+    }
+  }
+
+  private Server serverWithTheStreamSession() {
+    var workers = new FakeTranscodeExecutor();
+    var properties = StreamingProperties.builder().build();
+    var registry = new InMemoryStreamSessionRegistry();
+    var rig =
+        StreamingRigFixture.streamingRigBuilder()
+            .transcodeExecutor(workers)
+            .segmentStore(store)
+            .properties(properties)
+            .runtimeRegistry(registry)
+            .build();
+    var streaming =
+        streamSessionServiceBuilder()
+            .transcodeExecutor(workers)
+            .segmentStore(store)
+            .properties(properties)
+            .runtimeRegistry(registry)
+            .producerLifecycle(rig.lifecycle())
+            .deliveryCoordinator(rig.coordinator())
+            .unservedSegments(rig.unservedSegments())
+            .build();
+    var session = defaultLadderSessionBuilder().registration(reg(sessionId)).build();
+    assertThat(streaming.startAgain(session)).isTrue();
+    return new Server(streaming, rig.coordinator(), session.getRegistration());
+  }
+
+  private record Server(
+      StreamSessionService streaming,
+      SegmentDeliveryCoordinator coordinator,
+      StreamSessionRegistration registration) {
+
+    private SegmentDelivery deliverInitializationSegment() {
+      return coordinator.deliver(registration, "720p", INITIALIZATION_SEGMENT);
     }
   }
 

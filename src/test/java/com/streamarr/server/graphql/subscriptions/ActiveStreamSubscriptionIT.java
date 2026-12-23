@@ -17,6 +17,7 @@ import com.streamarr.server.domain.media.Movie;
 import com.streamarr.server.domain.media.Season;
 import com.streamarr.server.domain.media.Series;
 import com.streamarr.server.domain.streaming.StreamSession;
+import com.streamarr.server.domain.streaming.StreamSessionRegistration;
 import com.streamarr.server.fixtures.ImageFixture;
 import com.streamarr.server.fixtures.LibraryFixtureCreator;
 import com.streamarr.server.repositories.LibraryRepository;
@@ -31,8 +32,10 @@ import com.streamarr.server.services.mutation.Outcome;
 import com.streamarr.server.services.streaming.CreateStreamSessionCommand;
 import com.streamarr.server.services.streaming.CreateStreamSessionRejection;
 import com.streamarr.server.services.streaming.PlaybackRequest;
+import com.streamarr.server.services.streaming.PlaybackSessionClose;
 import com.streamarr.server.services.streaming.RuntimeStreamSessionRegistry;
 import com.streamarr.server.services.streaming.SegmentStore;
+import com.streamarr.server.services.streaming.StreamSessionAccess;
 import com.streamarr.server.services.streaming.StreamingService;
 import com.streamarr.server.services.streaming.events.MediaSegmentStoredEvent;
 import com.streamarr.server.services.streaming.segment.SegmentNames;
@@ -49,10 +52,8 @@ import java.util.ArrayList;
 import java.util.Collection;
 import java.util.List;
 import java.util.Locale;
-import java.util.Optional;
 import java.util.Set;
 import java.util.UUID;
-import java.util.function.Consumer;
 import java.util.stream.Stream;
 import javax.sql.DataSource;
 import org.junit.jupiter.api.AfterEach;
@@ -154,11 +155,12 @@ class ActiveStreamSubscriptionIT extends AbstractIntegrationTest {
   @Autowired private DataSource dataSource;
   @Autowired private SegmentStore segmentStore;
   @Autowired private ApplicationEventPublisher eventPublisher;
+  @Autowired private RuntimeStreamSessionRegistry streamSessions;
 
   private final List<AuthTestSupport.TestIdentity> identities = new ArrayList<>();
   private final List<GraphQlTransportWsTestClient> sockets = new ArrayList<>();
   private final List<String> openPlaybacks = new ArrayList<>();
-  private final List<UUID> streamsWithSegments = new ArrayList<>();
+  private final List<StreamSessionRegistration> streamsWithSegments = new ArrayList<>();
   private ActiveSubscriptions activeSubscriptions;
   private GraphQlHttpTestClient http;
   private AuthTestSupport.TestIdentity viewer;
@@ -182,7 +184,7 @@ class ActiveStreamSubscriptionIT extends AbstractIntegrationTest {
         CreateStreamSessionCommand command) {
       var session =
           defaultSessionBuilder()
-              .sessionId(command.streamSessionId())
+              .registration(command.registration())
               .playbackSessionId(command.playbackSessionId())
               .mediaFileId(command.mediaFileId())
               .authority(command.identity().playbackAuthority())
@@ -193,8 +195,8 @@ class ActiveStreamSubscriptionIT extends AbstractIntegrationTest {
     }
 
     @Override
-    public Optional<StreamSession> accessSession(PlaybackRequest request) {
-      return registry.findById(request.streamSessionId());
+    public StreamSessionAccess accessSession(PlaybackRequest request) {
+      return registry.access(request.streamSessionId(), _ -> true, Instant.now());
     }
 
     @Override
@@ -203,27 +205,26 @@ class ActiveStreamSubscriptionIT extends AbstractIntegrationTest {
     }
 
     @Override
-    public void destroySession(UUID sessionId) {
-      registry.removeById(sessionId);
+    public void endStreamSessions(Collection<StreamSessionRegistration> registrations) {
+      registrations.forEach(registry::remove);
     }
 
     @Override
     public boolean endSessionIfLastAccessedBefore(
-        UUID sessionId, Instant cutoff, Consumer<StreamSession> closeOwningPlaybackSession) {
-      var removed = registry.removeIfLastAccessedBefore(sessionId, cutoff);
-      removed.ifPresent(closeOwningPlaybackSession);
+        StreamSessionRegistration registration, Instant cutoff, PlaybackSessionClose close) {
+      var removed =
+          close.inOneStepWith(() -> registry.removeIfLastAccessedBefore(registration, cutoff));
+      removed.ifPresent(session -> {
+        close.afterTheRemovalOf(session);
+        endStreamSessions(close.othersToEnd());
+      });
       return removed.isPresent();
     }
 
     @Override
     public boolean evictSessionIfLastAccessedBefore(
-        UUID sessionId, Instant cutoff, Consumer<StreamSession> closeOwningPlaybackSession) {
-      return endSessionIfLastAccessedBefore(sessionId, cutoff, closeOwningPlaybackSession);
-    }
-
-    @Override
-    public void destroySession(UUID sessionId, UUID profileId) {
-      destroySession(sessionId);
+        StreamSessionRegistration registration, Instant cutoff, PlaybackSessionClose close) {
+      return endSessionIfLastAccessedBefore(registration, cutoff, close);
     }
 
     @Override
@@ -250,7 +251,7 @@ class ActiveStreamSubscriptionIT extends AbstractIntegrationTest {
     var viewerBearer = authTestSupport.profileBearer(viewer);
     openPlaybacks.forEach(
         id -> http.executeForPlaybackSession(viewerBearer, id, destroyMutation(id)));
-    streamsWithSegments.forEach(segmentStore::deleteSession);
+    streamsWithSegments.forEach(segmentStore::deleteSegmentsOf);
     sockets.forEach(GraphQlTransportWsTestClient::close);
     http.close();
     activeSubscriptions.awaitNoneActive();
@@ -358,7 +359,8 @@ class ActiveStreamSubscriptionIT extends AbstractIntegrationTest {
             playback.path("currentFormatAttempt").path("streamSession").path("id").asString());
 
     storeMediaSegments(streamId, 0);
-    eventPublisher.publishEvent(new MediaSegmentStoredEvent(streamId, "segment0.m4s"));
+    eventPublisher.publishEvent(
+        new MediaSegmentStoredEvent(registrationOf(streamId), "segment0.m4s"));
 
     var produced = nextChange(socket, playbackId).path("activeStream");
     assertProducedRange("subscription", produced.path("producedRange"), 0, 6);
@@ -373,11 +375,16 @@ class ActiveStreamSubscriptionIT extends AbstractIntegrationTest {
   }
 
   private void storeMediaSegments(UUID streamSessionId, int... mediaSegmentIndexes) {
-    streamsWithSegments.add(streamSessionId);
+    var registration = registrationOf(streamSessionId);
+    streamsWithSegments.add(registration);
+    segmentStore.acceptSegmentsOf(registration);
     for (var index : mediaSegmentIndexes) {
-      segmentStore.storeSegment(
-          streamSessionId, SegmentNames.mediaSegmentName(index), new byte[] {1});
+      segmentStore.storeSegment(registration, SegmentNames.mediaSegmentName(index), new byte[] {1});
     }
+  }
+
+  private StreamSessionRegistration registrationOf(UUID streamSessionId) {
+    return streamSessions.findById(streamSessionId).orElseThrow().getRegistration();
   }
 
   @Test

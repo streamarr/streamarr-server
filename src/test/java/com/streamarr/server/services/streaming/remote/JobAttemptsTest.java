@@ -1,8 +1,10 @@
 package com.streamarr.server.services.streaming.remote;
 
+import static com.streamarr.server.fixtures.Registrations.reg;
 import static com.streamarr.server.fixtures.RemoteWorkerFixtures.SOURCE_NAMESPACE_ID;
 import static com.streamarr.server.fixtures.RemoteWorkerFixtures.softwareEncoder;
 import static com.streamarr.server.services.streaming.remote.LiveWorkerConnectionRegistryFixture.collecting;
+import static com.streamarr.server.services.streaming.remote.LiveWorkerConnectionRegistryFixture.registered;
 import static com.streamarr.server.services.streaming.remote.LiveWorkerConnectionRegistryFixture.registration;
 import static com.streamarr.server.services.streaming.remote.LiveWorkerConnectionRegistryFixture.startBlocked;
 import static com.streamarr.server.services.streaming.remote.LiveWorkerConnectionRegistryFixture.variantJob;
@@ -63,12 +65,12 @@ class JobAttemptsTest {
         ReportingWorker.connect(
             listener, registration(UUID.randomUUID(), 1), collecting(otherResponses));
     var job = variantJob();
-    assertThat(sessions.dispatchTo(owner.executionTarget(), job, Optional.empty()))
+    assertThat(sessions.dispatchTo(owner.executionTarget(), registered(job), Optional.empty()))
         .isInstanceOf(JobDispatch.Dispatched.class);
 
-    assertThat(sessions.dispatchTo(other.executionTarget(), job, Optional.empty()))
+    assertThat(sessions.dispatchTo(other.executionTarget(), registered(job), Optional.empty()))
         .isInstanceOf(JobDispatch.Refused.class);
-    assertThat(sessions.dispatchTo(owner.executionTarget(), job, Optional.empty()))
+    assertThat(sessions.dispatchTo(owner.executionTarget(), registered(job), Optional.empty()))
         .isInstanceOf(JobDispatch.Refused.class);
 
     assertThat(otherResponses).noneMatch(EstablishWorkerSessionResponse::hasStartVariant);
@@ -88,16 +90,17 @@ class JobAttemptsTest {
     var next = ReportingWorker.connect(listener, registration(UUID.randomUUID(), 1));
     var job = variantJob();
     var stream = fromProto(job.getStreamSessionId());
-    assertThat(sessions.dispatchTo(first.executionTarget(), job, Optional.empty()))
+    assertThat(sessions.dispatchTo(first.executionTarget(), registered(job), Optional.empty()))
         .isInstanceOf(JobDispatch.Dispatched.class);
     first.reportStopped(job.getJobAttemptId());
-    assertThat(sessions.dispatchTo(next.executionTarget(), job, Optional.empty()))
+    assertThat(sessions.dispatchTo(next.executionTarget(), registered(job), Optional.empty()))
         .isInstanceOf(JobDispatch.Dispatched.class);
 
     first.reportStopped(job.getJobAttemptId());
     first.disconnect();
 
-    assertThat(sessions.runningExecutionTarget(stream, "720p")).contains(next.executionTarget());
+    assertThat(sessions.runningExecutionTarget(reg(stream), "720p"))
+        .contains(next.executionTarget());
     assertThat(sessions.availableSlots(SOURCE_NAMESPACE_ID)).isZero();
     next.reportStopped(job.getJobAttemptId());
     assertThat(sessions.availableSlots(SOURCE_NAMESPACE_ID)).isOne();
@@ -114,7 +117,7 @@ class JobAttemptsTest {
     var sessions = listener.sessions();
     var worker = ReportingWorker.connect(listener, registration());
     var job = variantJob();
-    assertThat(sessions.dispatch(job, Optional.empty())).isPresent();
+    assertThat(sessions.dispatch(registered(job), Optional.empty())).isPresent();
     store.publishNextAs(() -> {
       throw new AssertionError("A disconnected worker's upload reached the segment store");
     });
@@ -125,7 +128,7 @@ class JobAttemptsTest {
     worker.disconnect();
 
     assertThat(upload.complete().getCode()).isEqualTo(Status.Code.PERMISSION_DENIED);
-    assertThat(sessions.isRunning(fromProto(job.getStreamSessionId()), "720p")).isFalse();
+    assertThat(sessions.isRunning(reg(fromProto(job.getStreamSessionId())), "720p")).isFalse();
   }
 
   @Test
@@ -141,7 +144,7 @@ class JobAttemptsTest {
             InProcessListener.defaultSessions().segmentStore(store).eventPublisher(events));
     var worker = ReportingWorker.connect(listener, registration());
     var job = variantJob();
-    assertThat(listener.sessions().dispatch(job, Optional.empty())).isPresent();
+    assertThat(listener.sessions().dispatch(registered(job), Optional.empty())).isPresent();
     store.publishNextAs(() -> {
       worker.disconnect();
       return SegmentPublication.STREAM_SESSION_ENDED;
@@ -159,8 +162,8 @@ class JobAttemptsTest {
   void shouldStopAJobAttemptAfterItsPublicationEndsWhenItIsStoppedDuringIt() throws Exception {
     var publishing = PublishingAttempt.dispatch();
     var stop =
-        new FutureTask<>(
-            () -> publishing.sessions().stopVariant(publishing.stream(), "720p", publishing.id()));
+        new FutureTask<>(() ->
+            publishing.sessions().stopVariant(reg(publishing.stream()), "720p", publishing.id()));
 
     publishing.publishWhileWaiting(stop);
 
@@ -196,7 +199,7 @@ class JobAttemptsTest {
     var publishing = PublishingAttempt.dispatch();
     var destroy =
         new FutureTask<Void>(
-            () -> publishing.sessions().destroyStreamSession(publishing.stream()), null);
+            () -> publishing.sessions().destroyStreamSession(reg(publishing.stream())), null);
 
     publishing.publishWhileWaiting(destroy);
 
@@ -218,10 +221,11 @@ class JobAttemptsTest {
     var target = ReportingWorker.connect(listener, registration(), gate).executionTarget();
     var first = variantJob();
     var second = variantJob();
-    var competing = new FutureTask<>(() -> sessions.dispatchTo(target, second, Optional.empty()));
+    var competing =
+        new FutureTask<>(() -> sessions.dispatchTo(target, registered(second), Optional.empty()));
 
     try (var sending =
-        BoundedTask.start(() -> sessions.dispatchTo(target, first, Optional.empty()))) {
+        BoundedTask.start(() -> sessions.dispatchTo(target, registered(first), Optional.empty()))) {
       try {
         assertThat(gate.dispatchReached.await(BOUND.toSeconds(), TimeUnit.SECONDS)).isTrue();
         startBlocked(competing);
@@ -238,7 +242,7 @@ class JobAttemptsTest {
         .containsExactly(
             EstablishWorkerSessionResponse.CommandCase.SESSION_ACCEPTED,
             EstablishWorkerSessionResponse.CommandCase.START_VARIANT);
-    assertThat(sessions.isRunning(fromProto(first.getStreamSessionId()), "720p")).isTrue();
+    assertThat(sessions.isRunning(reg(fromProto(first.getStreamSessionId())), "720p")).isTrue();
   }
 
   enum WhileTheStopWaits {
@@ -292,13 +296,13 @@ class JobAttemptsTest {
     var stopped = variantJob();
     var next = variantJob();
     var stoppedStream = fromProto(stopped.getStreamSessionId());
-    assertThat(sessions.dispatchTo(target, stopped, Optional.empty()))
+    assertThat(sessions.dispatchTo(target, registered(stopped), Optional.empty()))
         .isInstanceOf(JobDispatch.Dispatched.class);
     var stop =
         new FutureTask<>(() ->
-            sessions.stopVariant(stoppedStream, "720p", fromProto(stopped.getJobAttemptId())));
+            sessions.stopVariant(reg(stoppedStream), "720p", fromProto(stopped.getJobAttemptId())));
 
-    try (var wake = sessions.heldSegmentRequests().nextWake(stoppedStream, "720p");
+    try (var wake = sessions.heldSegmentRequests().nextWake(reg(stoppedStream), "720p");
         var holding = BoundedTask.start(() -> sessions.holdBack(target, Map.of()))) {
       try {
         assertThat(stream.parked.await(BOUND.toSeconds(), TimeUnit.SECONDS)).isTrue();
@@ -306,7 +310,7 @@ class JobAttemptsTest {
         assertThat(wake.await(Duration.ZERO))
             .as("a request woke before the stop was sent")
             .isFalse();
-        assertThat(sessions.dispatchTo(target, next, Optional.empty()))
+        assertThat(sessions.dispatchTo(target, registered(next), Optional.empty()))
             .isInstanceOf(JobDispatch.Refused.class);
         event.happen(worker);
       } finally {
@@ -319,7 +323,8 @@ class JobAttemptsTest {
     }
 
     assertThat(
-            sessions.dispatchTo(target, next, Optional.empty()) instanceof JobDispatch.Dispatched)
+            sessions.dispatchTo(target, registered(next), Optional.empty())
+                instanceof JobDispatch.Dispatched)
         .as("the next job attempt started")
         .isEqualTo(event.stopsTheAttempt);
     assertThat(stream.variantCommands())
@@ -340,7 +345,8 @@ class JobAttemptsTest {
     var sessions = listener.sessions();
     var worker = ReportingWorker.connect(listener, registration(UUID.randomUUID(), 5));
     var jobs = Stream.generate(LiveWorkerConnectionRegistryFixture::variantJob).limit(5).toList();
-    jobs.forEach(job -> assertThat(sessions.dispatch(job, Optional.empty())).isPresent());
+    jobs.forEach(
+        job -> assertThat(sessions.dispatch(registered(job), Optional.empty())).isPresent());
     var publishing = jobs.get(0);
     var started = jobs.get(1);
     var failed = jobs.get(2);
@@ -415,7 +421,7 @@ class JobAttemptsTest {
         InProcessListener.serving(InProcessListener.defaultSessions().segmentStore(store));
     var worker = ReportingWorker.connect(listener, registration());
     var job = variantJob();
-    assertThat(listener.sessions().dispatch(job, Optional.empty())).isPresent();
+    assertThat(listener.sessions().dispatch(registered(job), Optional.empty())).isPresent();
     var replaced = worker.workerSessionId();
 
     try (var during = new DuringPublication()) {
@@ -437,7 +443,7 @@ class JobAttemptsTest {
   }
 
   private static boolean isRunning(WorkerSessions sessions, VariantJob job) {
-    return sessions.isRunning(fromProto(job.getStreamSessionId()), "720p");
+    return sessions.isRunning(reg(fromProto(job.getStreamSessionId())), "720p");
   }
 
   // Runs each call on its own thread while the test's publication waits. After the first call that
@@ -500,7 +506,7 @@ class JobAttemptsTest {
       var responses = new CopyOnWriteArrayList<EstablishWorkerSessionResponse>();
       var worker = ReportingWorker.connect(listener, registration(), collecting(responses));
       var job = variantJob();
-      assertThat(listener.sessions().dispatch(job, Optional.empty())).isPresent();
+      assertThat(listener.sessions().dispatch(registered(job), Optional.empty())).isPresent();
       return new PublishingAttempt(listener.sessions(), store, worker, job, responses);
     }
 
@@ -513,7 +519,7 @@ class JobAttemptsTest {
     }
 
     private boolean isRunning() {
-      return sessions.isRunning(stream(), "720p");
+      return sessions.isRunning(reg(stream()), "720p");
     }
 
     // Starts the task inside the attempt's segment publication, which ends only once the task

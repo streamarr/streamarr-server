@@ -22,6 +22,7 @@ import com.streamarr.server.domain.streaming.MediaProbe;
 import com.streamarr.server.domain.streaming.ShortCopy;
 import com.streamarr.server.domain.streaming.SourceEndedEarly;
 import com.streamarr.server.domain.streaming.StreamSession;
+import com.streamarr.server.domain.streaming.StreamSessionRegistration;
 import com.streamarr.server.domain.streaming.TranscodeHandle;
 import com.streamarr.server.domain.streaming.TranscodeStatus;
 import com.streamarr.server.fakes.CapturingEventPublisher;
@@ -70,7 +71,7 @@ class ShortCopyListenerTest {
     listener.onJobAttemptCompleted(completion);
 
     assertThat(events.getEventsOfType(ShortCopyEndedNormallyEvent.class))
-        .containsExactly(new ShortCopyEndedNormallyEvent(copy.getSessionId()));
+        .containsExactly(new ShortCopyEndedNormallyEvent(copy.getRegistration()));
     assertThat(events.getEventsOfType(CopiedVariantRanShortEvent.class)).isEmpty();
   }
 
@@ -86,6 +87,33 @@ class ShortCopyListenerTest {
     assertThat(copy.getShortCopy()).contains(new ShortCopy(3, Duration.ofSeconds(24), true));
     assertThat(copy.getNormalEnd()).contains(Duration.ofSeconds(24));
     assertThat(events.getEventsOfType(CopiedVariantRanShortEvent.class)).isEmpty();
+  }
+
+  // The worker's report of the earlier start's job attempt arrives after the restart (ADR 0129).
+  @Test
+  @DisplayName(
+      "Should leave the restarted copy as it is when a job attempt from before the restart reports"
+          + " an early end")
+  void shouldLeaveTheRestartedCopyAsItIsWhenAJobAttemptFromBeforeTheRestartReportsAnEarlyEnd() {
+    var earlier = started(defaultSessionBuilder().build());
+    var report =
+        completionBuilderOf(earlier)
+            .sourceEndedEarly(Optional.of(new SourceEndedEarly(3, List.of(1))))
+            .build();
+    rig.streamingService().endStreamSession(earlier.getRegistration());
+    var restarted =
+        started(
+            defaultSessionBuilder()
+                .registration(StreamSessionRegistration.forStartOf(earlier.getStreamSessionId()))
+                .build());
+    storeSegments(restarted, 4);
+
+    listener.onJobAttemptCompleted(report);
+
+    assertThat(restarted.getLastSegmentWithSourceMedia()).isEmpty();
+    assertThat(restarted.getShortCopy()).isEmpty();
+    assertThat(events.getEventsOfType(CopiedVariantRanShortEvent.class)).isEmpty();
+    assertThat(events.getEventsOfType(ShortCopyEndedNormallyEvent.class)).isEmpty();
   }
 
   // ADR 0052: a short copy that a source stream outlasts is a format failure of the copy.
@@ -104,7 +132,7 @@ class ShortCopyListenerTest {
     assertThat(events.getEventsOfType(CopiedVariantRanShortEvent.class))
         .containsExactly(
             CopiedVariantRanShortEvent.builder()
-                .streamSessionId(completion.streamSessionId())
+                .registration(completion.registration())
                 .jobAttemptId(completion.jobAttemptId())
                 .variantLabel(completion.variantLabel())
                 .build());
@@ -187,11 +215,11 @@ class ShortCopyListenerTest {
     var encode = started(defaultLadderSessionBuilder().build());
     var variant = encode.getVariants().getFirst().label();
     segmentStore.addSegment(
-        encode.getSessionId(), variant + "/" + SegmentNames.mediaSegmentName(0), new byte[] {1});
+        encode.getRegistration(), variant + "/" + SegmentNames.mediaSegmentName(0), new byte[] {1});
 
     listener.onJobAttemptCompleted(
         JobAttemptCompletedEvent.builder()
-            .streamSessionId(encode.getSessionId())
+            .registration(encode.getRegistration())
             .jobAttemptId(encode.getVariantHandle(variant).orElseThrow().attemptId())
             .variantLabel(variant)
             .build());
@@ -280,7 +308,7 @@ class ShortCopyListenerTest {
     var copy = started(defaultSessionBuilder().build());
     storeSegments(copy, 4);
     var completion = completionBuilderOf(copy).build();
-    runtimeRegistry.removeById(copy.getSessionId());
+    runtimeRegistry.remove(copy.getRegistration());
 
     listener.onJobAttemptCompleted(completion);
 
@@ -355,7 +383,7 @@ class ShortCopyListenerTest {
   private void storeSegments(StreamSession session, int count) {
     for (var index = 0; index < count; index++) {
       segmentStore.addSegment(
-          session.getSessionId(), SegmentNames.mediaSegmentName(index), new byte[] {1});
+          session.getRegistration(), SegmentNames.mediaSegmentName(index), new byte[] {1});
     }
   }
 
@@ -363,7 +391,7 @@ class ShortCopyListenerTest {
   private static JobAttemptCompletedEvent.JobAttemptCompletedEventBuilder completionBuilderOf(
       StreamSession session) {
     return JobAttemptCompletedEvent.builder()
-        .streamSessionId(session.getSessionId())
+        .registration(session.getRegistration())
         .jobAttemptId(session.getHandle().orElseThrow().attemptId())
         .variantLabel(StreamSession.defaultVariant());
   }

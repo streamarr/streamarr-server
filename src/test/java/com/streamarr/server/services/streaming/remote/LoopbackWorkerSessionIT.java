@@ -1,7 +1,9 @@
 package com.streamarr.server.services.streaming.remote;
 
+import static com.streamarr.server.fixtures.Registrations.reg;
 import static com.streamarr.server.fixtures.RemoteWorkerFixtures.awaitExposedWorker;
 import static com.streamarr.server.fixtures.RemoteWorkerFixtures.serverConfigurationBuilder;
+import static com.streamarr.server.services.streaming.remote.LiveWorkerConnectionRegistryFixture.registered;
 import static com.streamarr.server.services.streaming.remote.protocol.ProtoUuid.toProto;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
@@ -133,8 +135,8 @@ class LoopbackWorkerSessionIT {
                 .setSource(MediaSourceRef.newBuilder().setSourceNamespaceId(toProto(SOURCE_ID)))
                 .setVariant(VariantSpec.newBuilder().setVariantLabel("720p"))
                 .build();
-        assertThat(sessions.dispatch(job, Optional.empty())).isPresent();
-        assertThat(sessions.isRunning(streamId, "720p")).isTrue();
+        assertThat(sessions.dispatch(registered(job), Optional.empty())).isPresent();
+        assertThat(sessions.isRunning(reg(streamId), "720p")).isTrue();
 
         var replacement = register(sessions, replacementChannel).get(5, TimeUnit.SECONDS);
 
@@ -146,10 +148,10 @@ class LoopbackWorkerSessionIT {
                 StatusRuntimeException.class,
                 failure ->
                     assertThat(failure.getStatus().getCode()).isEqualTo(Status.Code.ABORTED));
-        assertThat(sessions.isRunning(streamId, "720p")).isFalse();
+        assertThat(sessions.isRunning(reg(streamId), "720p")).isFalse();
         assertThat(sessions.availableSlots(SOURCE_ID)).isEqualTo(1);
         firstChannel.shutdownNow().awaitTermination(5, TimeUnit.SECONDS);
-        assertThat(sessions.dispatch(job, Optional.empty())).isPresent();
+        assertThat(sessions.dispatch(registered(job), Optional.empty())).isPresent();
       } finally {
         plaintext.shutdownNow().awaitTermination(5, TimeUnit.SECONDS);
         replacementChannel.shutdownNow().awaitTermination(5, TimeUnit.SECONDS);

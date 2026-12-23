@@ -2,6 +2,7 @@ package com.streamarr.server.services.streaming;
 
 import com.streamarr.server.domain.streaming.EncoderInventory;
 import com.streamarr.server.domain.streaming.ExecutionTargetId;
+import com.streamarr.server.domain.streaming.StreamSessionRegistration;
 import com.streamarr.server.domain.streaming.TranscodeDecision;
 import com.streamarr.server.domain.streaming.TranscodeFailure;
 import com.streamarr.server.domain.streaming.TranscodeHandle;
@@ -35,13 +36,19 @@ public interface TranscodeExecutor {
    */
   TargetedStart start(TranscodeRequest request, ExecutionTargetId target);
 
-  void stop(UUID sessionId);
+  void stop(StreamSessionRegistration registration);
 
   /** Stops the stream's producers and discards retained outcomes when its session is destroyed. */
-  void destroySession(UUID sessionId);
+  void destroySession(StreamSessionRegistration registration);
 
   /** Stops only the named attempt if it still runs for this stream session and variant. */
-  void stopVariant(UUID sessionId, String variantLabel, UUID attemptId);
+  void stopVariant(StreamSessionRegistration registration, String variantLabel, UUID attemptId);
+
+  /**
+   * Stops the left variant's job attempt only if the room is still needed when the command is sent
+   * (ADR 0089). Answers whether the left variant's job attempt no longer runs.
+   */
+  boolean stopLeftVariant(LeftVariantStop stop);
 
   /**
    * Tells the execution target which of its job attempts to pause while a seek's first segment is
@@ -57,38 +64,48 @@ public interface TranscodeExecutor {
    */
   void holdBack(ExecutionTargetId target, Map<UUID, Duration> releaseAfterByJobAttempt);
 
-  boolean isRunning(UUID sessionId, String variantLabel);
+  boolean isRunning(StreamSessionRegistration registration, String variantLabel);
+
+  /**
+   * Whether the variant's job attempt runs, and no failure of its stream session or of its hardware
+   * encoder is known. Never waits for a dispatch or a stop, so another thread can end the job
+   * attempt at once: a caller that starts or stops anything asks the other questions instead.
+   */
+  boolean isRunningWithoutKnownFailure(StreamSessionRegistration registration, String variantLabel);
 
   /**
    * The execution target that runs the variant's job attempt. Empty when no job attempt of the
    * variant runs.
    */
-  Optional<ExecutionTargetId> runningExecutionTarget(UUID sessionId, String variantLabel);
+  Optional<ExecutionTargetId> runningExecutionTarget(
+      StreamSessionRegistration registration, String variantLabel);
 
   /**
    * Remains available until the stream session is destroyed, including before its handle is
    * installed.
    */
-  Optional<TranscodeFailure> terminalFailure(UUID sessionId);
+  Optional<TranscodeFailure> terminalFailure(StreamSessionRegistration registration);
 
   /**
    * Whether the hardware encoder of one of the variant's job attempts failed (ADR 0044). Remains
    * true until the stream session is destroyed, and is true before the failure wakes the variant's
    * held segment requests.
    */
-  boolean hasHardwareEncoderFailed(UUID sessionId, String variantLabel);
+  boolean hasHardwareEncoderFailed(StreamSessionRegistration registration, String variantLabel);
 
   /**
    * The execution target whose worker refused this job attempt of a copy because its copy cap was
    * full. Empty for any other job attempt, and once the stream session is destroyed.
    */
-  Optional<ExecutionTargetId> refusedCopyStart(UUID jobAttemptId);
+  Optional<ExecutionTargetId> refusedCopyStart(
+      StreamSessionRegistration registration, UUID jobAttemptId);
 
   /**
    * Removes and returns the execution target whose worker refused this job attempt because it runs
    * its maximum number of encodes (ADR 0089). Empty for any other job attempt, and after one take.
    */
-  Optional<ExecutionTargetId> takeRefusedEncodeStart(UUID jobAttemptId);
+  Optional<ExecutionTargetId> takeRefusedEncodeStart(
+      StreamSessionRegistration registration, UUID jobAttemptId);
 
   boolean isHealthy();
 

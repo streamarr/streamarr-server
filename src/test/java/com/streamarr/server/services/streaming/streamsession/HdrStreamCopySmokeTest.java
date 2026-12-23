@@ -4,9 +4,9 @@ import static com.streamarr.server.fixtures.ClientCapabilityDeclarationFixture.a
 import static com.streamarr.server.fixtures.ClientCapabilityDeclarationFixture.declarationBuilderFor;
 import static com.streamarr.server.fixtures.ClientCapabilityDeclarationFixture.h264EntryBuilder;
 import static com.streamarr.server.fixtures.ClientCapabilityDeclarationFixture.hevcEntryBuilder;
-import static com.streamarr.server.fixtures.HlsStreamingServiceFixture.hlsStreamingServiceBuilder;
 import static com.streamarr.server.fixtures.PlaybackProbeServiceFixture.playbackProbeServiceBuilder;
 import static com.streamarr.server.fixtures.StreamSessionFixture.createStreamSessionCommandBuilder;
+import static com.streamarr.server.fixtures.StreamSessionServiceFixture.streamSessionServiceBuilder;
 import static com.streamarr.server.fixtures.SyntheticHdrSource.CONTENT_LIGHT_LEVEL;
 import static com.streamarr.server.fixtures.SyntheticHdrSource.MASTERING_DISPLAY;
 import static org.assertj.core.api.Assertions.assertThat;
@@ -140,7 +140,7 @@ class HdrStreamCopySmokeTest {
   private FakeMediaFileContainerInfoRepository probeRepository;
   private ProbeOutcome.Success storedProbe;
   private LocalSegmentStore segmentStore;
-  private HlsStreamingService streamingService;
+  private StreamSessionService streamingService;
   private HlsPlaylistService playlistService;
   private SegmentDeliveryCoordinator coordinator;
   private RemoteFfprobeService probes;
@@ -187,7 +187,7 @@ class HdrStreamCopySmokeTest {
     mediaFileRepository = new FakeMediaFileRepository();
     probeRepository = new FakeMediaFileContainerInfoRepository();
     streamingService =
-        hlsStreamingServiceBuilder()
+        streamSessionServiceBuilder()
             .meterRegistry(new SimpleMeterRegistry())
             .mediaFileRepository(mediaFileRepository)
             .transcodeExecutor(transcodeExecutor)
@@ -212,7 +212,7 @@ class HdrStreamCopySmokeTest {
       if (streamingService != null) {
         streamingService
             .getAllSessions()
-            .forEach(session -> streamingService.destroySession(session.getSessionId()));
+            .forEach(session -> streamingService.endStreamSession(session.getRegistration()));
       }
     } finally {
       if (workerFixture != null) {
@@ -1220,7 +1220,6 @@ class HdrStreamCopySmokeTest {
 
   // Only the first-listed variant starts, so the test waits for whichever variant delivers.
   private EncodedSegment firstEncodedSegment(StreamSession session) {
-    var sessionId = session.getSessionId();
     var labels = session.getVariants().stream().map(QualityVariant::label).toList();
     var first = SegmentNames.mediaSegmentName(0);
     await("the encode's first media segment")
@@ -1229,24 +1228,24 @@ class HdrStreamCopySmokeTest {
             labels.stream()
                 .anyMatch(label ->
                     segmentStore.segmentExists(
-                        sessionId, SegmentNames.storedSegmentName(label, first))));
+                        session.getRegistration(), SegmentNames.storedSegmentName(label, first))));
     var label =
         labels.stream()
             .filter(candidate ->
                 segmentStore.segmentExists(
-                    sessionId, SegmentNames.storedSegmentName(candidate, first)))
+                    session.getRegistration(), SegmentNames.storedSegmentName(candidate, first)))
             .findFirst()
             .orElseThrow();
     var initialization =
         StoredSegments.bytes(
             segmentStore,
-            sessionId,
+            session.getRegistration(),
             SegmentNames.storedSegmentName(label, SegmentNames.INITIALIZATION_SEGMENT_NAME));
     var playable = new ByteArrayOutputStream();
     playable.writeBytes(initialization);
     playable.writeBytes(
         StoredSegments.bytes(
-            segmentStore, sessionId, SegmentNames.storedSegmentName(label, first)));
+            segmentStore, session.getRegistration(), SegmentNames.storedSegmentName(label, first)));
     return new EncodedSegment(initialization, playable.toByteArray());
   }
 
@@ -1254,7 +1253,7 @@ class HdrStreamCopySmokeTest {
   // for each frame.
   private List<String> decodedFrames(StreamSession session, EncodedSegment delivered)
       throws Exception {
-    var media = sourceRoot.resolve("delivered-" + session.getSessionId() + ".mp4");
+    var media = sourceRoot.resolve("delivered-" + session.getStreamSessionId() + ".mp4");
     Files.write(media, delivered.playable());
     return workerFixture.worker().decodedVideoFrames(media);
   }
@@ -1493,7 +1492,6 @@ class HdrStreamCopySmokeTest {
   }
 
   private List<List<Fmp4Fixture.Obu>> deliveredObus(StreamSession session) {
-    var sessionId = session.getSessionId();
     var initialization = deliveredInitializationSegment(session);
     return IntStream.range(0, mediaSegmentCount(session))
         .boxed()
@@ -1501,7 +1499,9 @@ class HdrStreamCopySmokeTest {
             Fmp4Fixture.sampleObus(
                 initialization,
                 StoredSegments.bytes(
-                    segmentStore, sessionId, SegmentNames.mediaSegmentName(segment)))
+                    segmentStore,
+                    session.getRegistration(),
+                    SegmentNames.mediaSegmentName(segment)))
                 .stream())
         .toList();
   }
@@ -1598,38 +1598,41 @@ class HdrStreamCopySmokeTest {
 
   // The initialization segment once the copy has delivered every media segment.
   private byte[] deliveredInitializationSegment(StreamSession session) {
-    var sessionId = session.getSessionId();
     var lastSegment = SegmentNames.mediaSegmentName(mediaSegmentCount(session) - 1);
     await("the copy's last media segment, " + lastSegment)
         .atMost(DELIVERY_LIMIT)
-        .until(() -> segmentStore.segmentExists(sessionId, lastSegment));
-    return StoredSegments.bytes(segmentStore, sessionId, SegmentNames.INITIALIZATION_SEGMENT_NAME);
+        .until(() -> segmentStore.segmentExists(session.getRegistration(), lastSegment));
+    return StoredSegments.bytes(
+        segmentStore, session.getRegistration(), SegmentNames.INITIALIZATION_SEGMENT_NAME);
   }
 
   // Stops the finished attempt, drops its initialization segment and the replaced media segment,
   // and requests that segment, so a replacement attempt seeks to the keyframe that opens it.
   private byte[] replacementInitializationSegment(StreamSession session) throws Exception {
-    var sessionId = session.getSessionId();
     workerFixture.worker().killProducer(session.getHandle().orElseThrow().attemptId());
     await()
         .atMost(Duration.ofSeconds(10))
-        .until(() -> !transcodeExecutor.isRunning(sessionId, StreamSession.defaultVariant()));
+        .until(() ->
+            !transcodeExecutor.isRunning(
+                session.getRegistration(), StreamSession.defaultVariant()));
     var sessionFolder = StreamSessionFolders.onlyIn(segmentFolder);
     Files.delete(sessionFolder.resolve(SegmentNames.INITIALIZATION_SEGMENT_NAME));
     Files.delete(sessionFolder.resolve(SegmentNames.mediaSegmentName(REPLACED_SEGMENT)));
 
     var delivery =
         coordinator.deliver(
-            sessionId,
+            session.getRegistration(),
             StreamSession.defaultVariant(),
             SegmentNames.mediaSegmentName(REPLACED_SEGMENT));
 
     assertThat(delivery).isInstanceOf(SegmentDelivery.Ready.class);
     await("the replacement attempt's initialization segment")
         .atMost(DELIVERY_LIMIT)
-        .until(
-            () -> segmentStore.segmentExists(sessionId, SegmentNames.INITIALIZATION_SEGMENT_NAME));
-    return StoredSegments.bytes(segmentStore, sessionId, SegmentNames.INITIALIZATION_SEGMENT_NAME);
+        .until(() ->
+            segmentStore.segmentExists(
+                session.getRegistration(), SegmentNames.INITIALIZATION_SEGMENT_NAME));
+    return StoredSegments.bytes(
+        segmentStore, session.getRegistration(), SegmentNames.INITIALIZATION_SEGMENT_NAME);
   }
 
   private void assertWithoutDolbyVisionUnits(StreamSession session, int segment) {
@@ -1651,7 +1654,6 @@ class HdrStreamCopySmokeTest {
 
   // Each delivered picture's SEI messages, once the copy has delivered every media segment.
   private List<List<SeiMessage>> deliveredSeiMessages(StreamSession session) {
-    var sessionId = session.getSessionId();
     var initialization = deliveredInitializationSegment(session);
     return IntStream.range(0, mediaSegmentCount(session))
         .boxed()
@@ -1659,7 +1661,9 @@ class HdrStreamCopySmokeTest {
             Fmp4Fixture.sampleSeiMessages(
                 initialization,
                 StoredSegments.bytes(
-                    segmentStore, sessionId, SegmentNames.mediaSegmentName(segment)))
+                    segmentStore,
+                    session.getRegistration(),
+                    SegmentNames.mediaSegmentName(segment)))
                 .stream())
         .toList();
   }
@@ -1667,7 +1671,6 @@ class HdrStreamCopySmokeTest {
   // Each delivered RPU whole, its NAL unit header included, so an RPU that moves to another
   // picture, repeats or changes differs from the source's RPU for that picture.
   private List<List<String>> deliveredRpus(StreamSession session, int rpuType) {
-    var sessionId = session.getSessionId();
     var initialization = deliveredInitializationSegment(session);
     return IntStream.range(0, mediaSegmentCount(session))
         .boxed()
@@ -1675,14 +1678,15 @@ class HdrStreamCopySmokeTest {
             Fmp4Fixture.sampleNalUnitsOfType(
                 initialization,
                 StoredSegments.bytes(
-                    segmentStore, sessionId, SegmentNames.mediaSegmentName(segment)),
+                    segmentStore,
+                    session.getRegistration(),
+                    SegmentNames.mediaSegmentName(segment)),
                 rpuType)
                 .stream())
         .toList();
   }
 
   private List<List<String>> deliveredSampleUnits(StreamSession session) {
-    var sessionId = session.getSessionId();
     var initialization = deliveredInitializationSegment(session);
     return IntStream.range(0, mediaSegmentCount(session))
         .boxed()
@@ -1690,7 +1694,9 @@ class HdrStreamCopySmokeTest {
             Fmp4Fixture.sampleNalUnitsHex(
                 initialization,
                 StoredSegments.bytes(
-                    segmentStore, sessionId, SegmentNames.mediaSegmentName(segment)))
+                    segmentStore,
+                    session.getRegistration(),
+                    SegmentNames.mediaSegmentName(segment)))
                 .stream())
         .toList();
   }
@@ -1709,10 +1715,11 @@ class HdrStreamCopySmokeTest {
   }
 
   private List<List<Integer>> segmentSamples(StreamSession session, int segment) {
-    var sessionId = session.getSessionId();
     return Fmp4Fixture.sampleNalUnitTypes(
-        StoredSegments.bytes(segmentStore, sessionId, SegmentNames.INITIALIZATION_SEGMENT_NAME),
-        StoredSegments.bytes(segmentStore, sessionId, SegmentNames.mediaSegmentName(segment)));
+        StoredSegments.bytes(
+            segmentStore, session.getRegistration(), SegmentNames.INITIALIZATION_SEGMENT_NAME),
+        StoredSegments.bytes(
+            segmentStore, session.getRegistration(), SegmentNames.mediaSegmentName(segment)));
   }
 
   private int mediaSegmentCount(StreamSession session) {

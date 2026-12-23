@@ -1,7 +1,9 @@
 package com.streamarr.server.services.streaming.streamsession;
 
+import static com.streamarr.server.fixtures.Registrations.reg;
 import static org.assertj.core.api.Assertions.assertThat;
 
+import com.streamarr.server.domain.streaming.StreamSessionRegistration;
 import com.streamarr.server.services.streaming.SegmentRequest;
 import java.util.UUID;
 import org.junit.jupiter.api.DisplayName;
@@ -12,7 +14,7 @@ import org.junit.jupiter.api.Test;
 @DisplayName("Variant Switch State Tests")
 class VariantSwitchStateTest {
 
-  private final UUID sessionId = UUID.randomUUID();
+  private final StreamSessionRegistration registration = reg(UUID.randomUUID());
 
   @Test
   @DisplayName(
@@ -56,6 +58,6 @@ class VariantSwitchStateTest {
   }
 
   private SegmentRequest.SegmentRequestBuilder request() {
-    return SegmentRequest.builder().sessionId(sessionId);
+    return SegmentRequest.builder().registration(registration);
   }
 }

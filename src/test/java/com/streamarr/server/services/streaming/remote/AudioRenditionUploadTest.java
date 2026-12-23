@@ -1,6 +1,9 @@
 package com.streamarr.server.services.streaming.remote;
 
+import static com.streamarr.server.fixtures.Registrations.reg;
 import static com.streamarr.server.fixtures.RemoteWorkerFixtures.softwareEncoder;
+import static com.streamarr.server.fixtures.StoredSegments.acceptedStreamSessionIn;
+import static com.streamarr.server.services.streaming.remote.LiveWorkerConnectionRegistryFixture.registered;
 import static com.streamarr.server.services.streaming.remote.protocol.ProtoUuid.fromProto;
 import static com.streamarr.server.services.streaming.remote.protocol.ProtoUuid.toProto;
 import static org.assertj.core.api.Assertions.assertThat;
@@ -311,7 +314,7 @@ class AudioRenditionUploadTest {
       throws Exception {
     var worker = RenditionWorker.connect(segmentFolder);
     var job = worker.dispatch(ENCODED_VARIANT);
-    var wake = worker.heldRequests().nextWake(worker.streamSessionId(), ENCODED_VARIANT);
+    var wake = worker.heldRequests().nextWake(reg(worker.streamSessionId()), ENCODED_VARIANT);
 
     var answer =
         worker.upload(
@@ -335,8 +338,8 @@ class AudioRenditionUploadTest {
       throws Exception {
     var worker = RenditionWorker.connect(segmentFolder);
     var job = worker.dispatch(ENCODED_VARIANT);
-    var surround = worker.heldRequests().nextAudioRenditionWake(worker.streamSessionId(), 2);
-    var stereo = worker.heldRequests().nextAudioRenditionWake(worker.streamSessionId(), 1);
+    var surround = worker.heldRequests().nextAudioRenditionWake(reg(worker.streamSessionId()), 2);
+    var stereo = worker.heldRequests().nextAudioRenditionWake(reg(worker.streamSessionId()), 1);
 
     var answer =
         worker.upload(
@@ -362,7 +365,7 @@ class AudioRenditionUploadTest {
   private static AudioRenditionSegmentStoredEvent storedEvent(
       VariantJob job, int streamIndex, String segmentName) {
     return AudioRenditionSegmentStoredEvent.builder()
-        .streamSessionId(fromProto(job.getStreamSessionId()))
+        .registration(reg(fromProto(job.getStreamSessionId())))
         .jobAttemptId(fromProto(job.getJobAttemptId()))
         .startSequenceNumber(job.getExecution().getStartSequenceNumber())
         .streamIndex(streamIndex)
@@ -472,7 +475,7 @@ class AudioRenditionUploadTest {
           .workerSessionId(
               fromProto(responses.getFirst().getSessionAccepted().getWorkerSessionId()))
           .sourceNamespaceId(sourceNamespaceId)
-          .streamSessionId(UUID.randomUUID())
+          .streamSessionId(acceptedStreamSessionIn(segmentStore))
           .sessions(sessions)
           .service(service)
           .segmentStore(segmentStore)
@@ -538,14 +541,14 @@ class AudioRenditionUploadTest {
               .setExecution(
                   TranscodeExecution.newBuilder().setStartSequenceNumber(startSequenceNumber))
               .build();
-      assertThat(sessions.dispatch(job, Optional.empty())).isPresent();
+      assertThat(sessions.dispatch(registered(job), Optional.empty())).isPresent();
       return job;
     }
 
     private VariantJob replaceAt(VariantJob first, int segment) {
       assertThat(
               sessions.stopVariant(
-                  streamSessionId,
+                  reg(streamSessionId),
                   first.getVariant().getVariantLabel(),
                   fromProto(first.getJobAttemptId())))
           .isTrue();
@@ -559,7 +562,7 @@ class AudioRenditionUploadTest {
               .setJobAttemptId(toProto(UUID.randomUUID()))
               .setExecution(first.getExecution().toBuilder().setStartSequenceNumber(segment))
               .build();
-      assertThat(sessions.dispatch(replacement, Optional.empty())).isPresent();
+      assertThat(sessions.dispatch(registered(replacement), Optional.empty())).isPresent();
       return replacement;
     }
 
@@ -598,7 +601,7 @@ class AudioRenditionUploadTest {
     }
 
     private boolean isRunning(VariantJob job) {
-      return sessions.isRunning(streamSessionId, job.getVariant().getVariantLabel());
+      return sessions.isRunning(reg(streamSessionId), job.getVariant().getVariantLabel());
     }
 
     private long stopsSentFor(VariantJob job) {

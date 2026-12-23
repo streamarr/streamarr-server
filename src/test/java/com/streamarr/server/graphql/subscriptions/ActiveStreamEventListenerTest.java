@@ -11,6 +11,8 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatCode;
 
 import com.streamarr.server.domain.media.MediaFile;
+import com.streamarr.server.domain.streaming.PlaybackState;
+import com.streamarr.server.domain.streaming.StreamSessionRegistration;
 import com.streamarr.server.fakes.CapturingEventPublisher;
 import com.streamarr.server.fakes.FakeAuthSessionRepository;
 import com.streamarr.server.fakes.FakeAuthorizationService;
@@ -35,6 +37,7 @@ import com.streamarr.server.services.streaming.activestream.ActiveStreamState;
 import com.streamarr.server.services.streaming.events.ActiveStreamSnapshotChangedEvent;
 import com.streamarr.server.services.streaming.events.PlaybackSessionChangedEvent;
 import com.streamarr.server.services.streaming.events.ProducedRangeMayHaveMovedEvent;
+import com.streamarr.server.services.streaming.playbacksession.PlaybackFormatAttempt;
 import com.streamarr.server.services.streaming.playbacksession.PlaybackSessionService;
 import com.streamarr.server.services.streaming.playbacksession.PlaybackSessionSnapshot;
 import com.streamarr.server.services.streaming.segment.SegmentNames;
@@ -362,8 +365,13 @@ class ActiveStreamEventListenerTest {
 
     storeSegment(listener, playback, 5);
     runTasksAt(clock.instant());
+    var deliveredBeforeThePositionMoved = List.copyOf(delivered);
+    moveThePositionTo(playback, 30);
+    checkTheProducedRange(listener, playback);
+    runTasksAt(clock.instant());
 
-    assertThat(delivered).isEmpty();
+    assertThat(deliveredBeforeThePositionMoved).isEmpty();
+    assertThat(delivered).extracting(this::producedRangeOf).containsExactly(rangeOf(30, 36));
     assertThat(publicationFailures()).isZero();
   }
 
@@ -591,13 +599,23 @@ class ActiveStreamEventListenerTest {
   private void storeSegment(
       ActiveStreamEventListener listener, PlaybackSessionSnapshot playback, int index) {
     store(playback, index);
+    checkTheProducedRange(listener, playback);
+  }
+
+  private static void checkTheProducedRange(
+      ActiveStreamEventListener listener, PlaybackSessionSnapshot playback) {
     listener.onProducedRangeMayHaveMoved(
         new ProducedRangeMayHaveMovedEvent(playback.playbackSessionId()));
   }
 
+  private static void moveThePositionTo(PlaybackSessionSnapshot playback, int positionSeconds) {
+    var ready = (PlaybackFormatAttempt.Ready) playback.currentFormatAttempt();
+    ready.session().updatePlaybackState(positionSeconds, PlaybackState.PLAYING);
+  }
+
   private void store(PlaybackSessionSnapshot playback, int index) {
     segments.storeSegment(
-        playback.currentFormatAttempt().streamSessionId(),
+        playback.currentFormatAttempt().registration(),
         SegmentNames.mediaSegmentName(index),
         new byte[] {1});
   }
@@ -679,12 +697,12 @@ class ActiveStreamEventListenerTest {
     }
 
     @Override
-    public boolean segmentExists(UUID sessionId, String segmentName) {
+    public boolean segmentExists(StreamSessionRegistration registration, String segmentName) {
       if (failing) {
         throw new IllegalStateException("The segment store is unavailable.");
       }
 
-      var exists = super.segmentExists(sessionId, segmentName);
+      var exists = super.segmentExists(registration, segmentName);
       var lookup = parking;
       if (lookup != null && segmentName.equals(lookup.segmentName())) {
         parking = null;

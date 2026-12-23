@@ -1,6 +1,7 @@
 package com.streamarr.server.services.streaming.local;
 
 import com.google.common.io.MoreFiles;
+import com.streamarr.server.domain.streaming.StreamSessionRegistration;
 import com.streamarr.server.exceptions.InvalidSegmentPathException;
 import com.streamarr.server.exceptions.UnsupportedSegmentFolderException;
 import com.streamarr.server.services.concurrency.MutexFactory;
@@ -23,8 +24,9 @@ import java.nio.file.attribute.BasicFileAttributes;
 import java.util.ArrayDeque;
 import java.util.Deque;
 import java.util.Optional;
-import java.util.UUID;
 import java.util.concurrent.ConcurrentHashMap;
+import java.util.function.Function;
+import lombok.NonNull;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 
@@ -32,12 +34,16 @@ import lombok.extern.slf4j.Slf4j;
 public class LocalSegmentStore implements SegmentStore {
 
   private final Path baseDir;
-  private final ConcurrentHashMap<UUID, SessionFolder> sessionFolders = new ConcurrentHashMap<>();
+  // Each start that may store segments. It has no folder until its first upload, so before that
+  // neither a read nor its deletion waits for a disk that stopped answering.
+  private final ConcurrentHashMap<StreamSessionRegistration, Optional<SessionFolder>>
+      sessionFolders = new ConcurrentHashMap<>();
   private final MutexFactory<Path> publicationLocks = new MutexFactory<>();
 
-  // A stream session that starts again under the same identifier gets another folder, so a file
-  // that an earlier upload moves late lands where no reader looks.
-  private record SessionFolder(UUID sessionId, Path path) {
+  // Each start of a stream session gets a folder of its own, so a file that an upload of an ended
+  // start moves late lands where no restart reads.
+  private record SessionFolder(
+      @NonNull StreamSessionRegistration registration, @NonNull Path path) {
 
     private Path resolve(String segmentName) {
       var resolved = path.resolve(segmentName).normalize();
@@ -67,15 +73,16 @@ public class LocalSegmentStore implements SegmentStore {
   }
 
   @Override
-  public Optional<StoredSegment> openSegment(UUID sessionId, String segmentName) {
-    var folder = sessionFolders.get(sessionId);
-    if (folder == null) {
+  public Optional<StoredSegment> openSegment(
+      @NonNull StreamSessionRegistration registration, @NonNull String segmentName) {
+    var folder = folderOf(registration);
+    if (folder.isEmpty()) {
       return Optional.empty();
     }
 
     try {
-      var opened = OpenedSegmentFile.open(folder.resolve(segmentName));
-      if (isCurrent(folder)) {
+      var opened = OpenedSegmentFile.open(folder.get().resolve(segmentName));
+      if (isCurrent(folder.get())) {
         return Optional.of(opened);
       }
 
@@ -89,22 +96,33 @@ public class LocalSegmentStore implements SegmentStore {
   }
 
   @Override
-  public boolean segmentExists(UUID sessionId, String segmentName) {
-    var folder = sessionFolders.get(sessionId);
-    return folder != null && Files.exists(folder.resolve(segmentName)) && isCurrent(folder);
+  public boolean segmentExists(
+      @NonNull StreamSessionRegistration registration, @NonNull String segmentName) {
+    return folderOf(registration)
+        .filter(folder -> Files.exists(folder.resolve(segmentName)))
+        .filter(this::isCurrent)
+        .isPresent();
+  }
+
+  private Optional<SessionFolder> folderOf(StreamSessionRegistration registration) {
+    return sessionFolders.getOrDefault(registration, Optional.empty());
   }
 
   // The disk can hold up a read or an upload while its stream session ends. Both therefore ask
   // again after they used the disk.
   private boolean isCurrent(SessionFolder folder) {
-    return folder.equals(sessionFolders.get(folder.sessionId()));
+    return folderOf(folder.registration()).filter(folder::equals).isPresent();
   }
 
   @Override
-  public PreparedSegment prepareSegment(UUID sessionId, String segmentName) {
-    // Only names the folder. An upload creates it outside the map, so that no deletion waits here
-    // for an upload's disk.
-    var folder = sessionFolders.computeIfAbsent(sessionId, this::newFolder);
+  public void acceptSegmentsOf(@NonNull StreamSessionRegistration registration) {
+    sessionFolders.putIfAbsent(registration, Optional.empty());
+  }
+
+  @Override
+  public PreparedSegment prepareSegment(
+      @NonNull StreamSessionRegistration registration, @NonNull String segmentName) {
+    var folder = assignFolderTo(registration);
     try {
       Files.createDirectories(baseDir);
       return new LocalPreparedSegment(folder, segmentName, PreparedSegmentFile.create(baseDir));
@@ -113,8 +131,12 @@ public class LocalSegmentStore implements SegmentStore {
     }
   }
 
-  private SessionFolder newFolder(UUID sessionId) {
-    return new SessionFolder(sessionId, baseDir.resolve(UUID.randomUUID().toString()));
+  // Only names the folder. An upload creates it outside the map, so that no deletion waits here for
+  // an upload's disk. A start that the map does not hold gets a folder that is never current.
+  private SessionFolder assignFolderTo(StreamSessionRegistration registration) {
+    var named = new SessionFolder(registration, baseDir.resolve(registration.id().toString()));
+    sessionFolders.computeIfPresent(registration, (_, _) -> Optional.of(named));
+    return named;
   }
 
   @RequiredArgsConstructor
@@ -221,19 +243,15 @@ public class LocalSegmentStore implements SegmentStore {
   }
 
   @Override
-  public void deleteSession(UUID sessionId) {
-    var folder = sessionFolders.remove(sessionId);
-    if (folder == null) {
-      return;
-    }
-
-    if (Files.exists(folder.path())) {
-      deleteRecursively(folder);
-    }
+  public void deleteSegmentsOf(@NonNull StreamSessionRegistration registration) {
+    Optional.ofNullable(sessionFolders.remove(registration))
+        .flatMap(Function.identity())
+        .filter(folder -> Files.exists(folder.path()))
+        .ifPresent(LocalSegmentStore::deleteRecursively);
   }
 
   public void shutdown() {
-    sessionFolders.keySet().forEach(this::deleteSession);
+    sessionFolders.keySet().forEach(this::deleteSegmentsOf);
   }
 
   // Files.createDirectories accepts a soft link to a folder in the folder's place, and the store
@@ -280,7 +298,7 @@ public class LocalSegmentStore implements SegmentStore {
     log.warn(
         "Failed to delete the folder {} of the ended stream session {}",
         folder.path(),
-        folder.sessionId(),
+        folder.registration(),
         failure);
   }
 }

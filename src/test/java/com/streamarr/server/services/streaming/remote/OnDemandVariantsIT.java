@@ -1,6 +1,5 @@
 package com.streamarr.server.services.streaming.remote;
 
-import static com.streamarr.server.fixtures.HlsStreamingServiceFixture.hlsStreamingServiceBuilder;
 import static com.streamarr.server.fixtures.PlaybackProbeServiceFixture.playbackProbeServiceBuilder;
 import static com.streamarr.server.fixtures.RemoteWorkerFixtures.SOURCE_NAMESPACE_ID;
 import static com.streamarr.server.fixtures.RemoteWorkerFixtures.WORKER_ID;
@@ -8,6 +7,7 @@ import static com.streamarr.server.fixtures.RemoteWorkerFixtures.plaintextChanne
 import static com.streamarr.server.fixtures.RemoteWorkerFixtures.serverConfigurationBuilder;
 import static com.streamarr.server.fixtures.StreamSessionFixture.createStreamSessionCommand;
 import static com.streamarr.server.fixtures.StreamSessionFixture.defaultProbeBuilder;
+import static com.streamarr.server.fixtures.StreamSessionServiceFixture.streamSessionServiceBuilder;
 import static com.streamarr.server.support.OutcomeTestSupport.accepted;
 import static com.streamarr.server.support.OutcomeTestSupport.rejectionOf;
 import static org.assertj.core.api.Assertions.assertThat;
@@ -16,6 +16,7 @@ import static org.awaitility.Awaitility.await;
 import com.streamarr.server.domain.media.MediaFile;
 import com.streamarr.server.domain.media.MediaFileStatus;
 import com.streamarr.server.domain.streaming.StreamSession;
+import com.streamarr.server.domain.streaming.StreamSessionRegistration;
 import com.streamarr.server.domain.streaming.StreamingOptions;
 import com.streamarr.server.domain.streaming.VideoQuality;
 import com.streamarr.server.fakes.CapturingEventPublisher;
@@ -34,7 +35,7 @@ import com.streamarr.server.services.streaming.decision.TranscodeDecisionService
 import com.streamarr.server.services.streaming.delivery.SegmentDelivery;
 import com.streamarr.server.services.streaming.delivery.SegmentDeliveryCoordinator;
 import com.streamarr.server.services.streaming.remote.variant.RemoteTranscodeExecutor;
-import com.streamarr.server.services.streaming.streamsession.HlsStreamingService;
+import com.streamarr.server.services.streaming.streamsession.StreamSessionService;
 import io.grpc.ManagedChannel;
 import io.micrometer.core.instrument.simple.SimpleMeterRegistry;
 import java.nio.file.Path;
@@ -62,16 +63,17 @@ class OnDemandVariantsIT {
   private static final Path SOURCE_ROOT = Path.of("/media");
   private static final byte[] SEGMENT_BYTES = {1};
 
+  private final FakeRuntimeStreamSessionRegistry registry = new FakeRuntimeStreamSessionRegistry();
   private final FakeSegmentStore segmentStore = new FakeSegmentStore();
   private final SimpleMeterRegistry meterRegistry = new SimpleMeterRegistry();
-  private final MutexFactory<UUID> sessionMutex = new MutexFactory<>();
+  private final MutexFactory<StreamSessionRegistration> sessionMutex = new MutexFactory<>();
   private final FakeMediaFileContainerInfoRepository probeResults =
       new FakeMediaFileContainerInfoRepository();
   private WorkerSessionServer server;
   private WorkerSessions sessions;
   private ManagedChannel channel;
   private LoopbackWorker worker;
-  private HlsStreamingService streamingService;
+  private StreamSessionService streamingService;
   private SegmentDeliveryCoordinator coordinator;
   private MediaFile mediaFile;
 
@@ -93,7 +95,6 @@ class OnDemandVariantsIT {
     var properties =
         StreamingProperties.builder().targetSegmentDuration(Duration.ofSeconds(6)).build();
     var transcodeExecutor = new RemoteTranscodeExecutor(sessions, SOURCE_NAMESPACE_ID, SOURCE_ROOT);
-    var registry = new FakeRuntimeStreamSessionRegistry();
     var rig =
         StreamingRigFixture.streamingRigBuilder()
             .transcodeExecutor(transcodeExecutor)
@@ -121,7 +122,7 @@ class OnDemandVariantsIT {
             .bitrate(8_000_000L)
             .build());
     streamingService =
-        hlsStreamingServiceBuilder()
+        streamSessionServiceBuilder()
             .meterRegistry(new SimpleMeterRegistry())
             .mediaFileRepository(mediaFiles)
             .transcodeExecutor(transcodeExecutor)
@@ -161,7 +162,7 @@ class OnDemandVariantsIT {
       shouldRunOnlyTheVariantThatThePlayerFetchesAndTheVariantItLeavesUntilTheSwitchDeliversWhenAStreamSessionStartsSwitchesUpAndSeeks()
           throws Exception {
     registerWorker(8);
-    var sessionId = startedSession().getSessionId();
+    var sessionId = startedSession().getStreamSessionId();
     worker.awaitRunningJobs(Map.of("480p", 0));
     assertThat(storeAndAwait(request(sessionId, "480p", "480p/segment0.m4s")))
         .isInstanceOf(SegmentDelivery.Ready.class);
@@ -171,7 +172,7 @@ class OnDemandVariantsIT {
     assertThat(storeAndAwait(switchUpInit)).isInstanceOf(SegmentDelivery.Ready.class);
     var switchUpSegment = request(sessionId, "1080p", "1080p/segment1.m4s");
     awaitHeldRequests(1);
-    assertThat(sessions.isRunning(sessionId, "480p")).isTrue();
+    assertThat(sessions.isRunning(registry.registrationOf(sessionId), "480p")).isTrue();
     assertThat(storeAndAwait(switchUpSegment)).isInstanceOf(SegmentDelivery.Ready.class);
     worker.awaitRunningJobs(Map.of("1080p", 1));
 
@@ -179,8 +180,9 @@ class OnDemandVariantsIT {
     worker.awaitRunningJobs(Map.of("1080p", 100));
     assertThat(storeAndAwait(seek)).isInstanceOf(SegmentDelivery.Ready.class);
     assertThat(List.of("480p", "720p", "360p"))
-        .noneMatch(variantLabel -> sessions.isRunning(sessionId, variantLabel));
-    assertThat(sessions.isRunning(sessionId, "1080p")).isTrue();
+        .noneMatch(
+            variantLabel -> sessions.isRunning(registry.registrationOf(sessionId), variantLabel));
+    assertThat(sessions.isRunning(registry.registrationOf(sessionId), "1080p")).isTrue();
   }
 
   @Test
@@ -190,7 +192,7 @@ class OnDemandVariantsIT {
       shouldStopTheVariantThatThePlayerLeavesToStartTheSwitchedVariantWhenTheWorkerHasNoFreeJobSlot()
           throws Exception {
     registerWorker(1);
-    var sessionId = startedSession().getSessionId();
+    var sessionId = startedSession().getStreamSessionId();
     worker.awaitRunningJobs(Map.of("480p", 0));
     assertThat(storeAndAwait(request(sessionId, "480p", "480p/segment0.m4s")))
         .isInstanceOf(SegmentDelivery.Ready.class);
@@ -199,7 +201,7 @@ class OnDemandVariantsIT {
 
     worker.awaitRunningJobs(Map.of("1080p", 1));
     assertThat(storeAndAwait(switchUp)).isInstanceOf(SegmentDelivery.Ready.class);
-    assertThat(sessions.isRunning(sessionId, "480p")).isFalse();
+    assertThat(sessions.isRunning(registry.registrationOf(sessionId), "480p")).isFalse();
   }
 
   @Test
@@ -209,7 +211,7 @@ class OnDemandVariantsIT {
       shouldStopAnotherStreamSessionsLeftVariantToAdmitAStreamSessionWhenTheWorkerHasNoFreeJobSlot()
           throws Exception {
     registerWorker(3);
-    var switchingId = startedSession().getSessionId();
+    var switchingId = startedSession().getStreamSessionId();
     worker.awaitRunningJobs(Map.of("480p", 0));
     assertThat(storeAndAwait(request(switchingId, "480p", "480p/segment0.m4s")))
         .isInstanceOf(SegmentDelivery.Ready.class);
@@ -217,13 +219,13 @@ class OnDemandVariantsIT {
     worker.awaitRunningJobs(Map.of("480p", 0, "1080p", 1));
     awaitHeldRequests(1);
     awaitSwitchStep(switchingId);
-    var otherId = startedSession().getSessionId();
+    var otherId = startedSession().getStreamSessionId();
 
-    var admittedId = startedSession().getSessionId();
+    var admittedId = startedSession().getStreamSessionId();
 
-    assertThat(sessions.isRunning(switchingId, "480p")).isFalse();
-    assertThat(sessions.isRunning(admittedId, "480p")).isTrue();
-    assertThat(sessions.isRunning(otherId, "480p")).isTrue();
+    assertThat(sessions.isRunning(registry.registrationOf(switchingId), "480p")).isFalse();
+    assertThat(sessions.isRunning(registry.registrationOf(admittedId), "480p")).isTrue();
+    assertThat(sessions.isRunning(registry.registrationOf(otherId), "480p")).isTrue();
     assertThat(storeAndAwait(switchUp)).isInstanceOf(SegmentDelivery.Ready.class);
   }
 
@@ -234,7 +236,7 @@ class OnDemandVariantsIT {
       shouldKeepAnotherStreamSessionsLeftVariantWhenAStreamSessionWhoseEncodeHasNoFrameRateIsRefusedWhileTheWorkerHasNoFreeJobSlot()
           throws Exception {
     registerWorker(3);
-    var switchingId = startedSession().getSessionId();
+    var switchingId = startedSession().getStreamSessionId();
     worker.awaitRunningJobs(Map.of("480p", 0));
     assertThat(storeAndAwait(request(switchingId, "480p", "480p/segment0.m4s")))
         .isInstanceOf(SegmentDelivery.Ready.class);
@@ -254,7 +256,7 @@ class OnDemandVariantsIT {
 
     assertThat(rejectionOf(outcome))
         .isInstanceOf(CreateStreamSessionRejection.TranscodeCapacityUnavailable.class);
-    assertThat(sessions.isRunning(switchingId, "480p")).isTrue();
+    assertThat(sessions.isRunning(registry.registrationOf(switchingId), "480p")).isTrue();
     assertThat(storeAndAwait(switchUp)).isInstanceOf(SegmentDelivery.Ready.class);
   }
 
@@ -274,7 +276,7 @@ class OnDemandVariantsIT {
   // A request is held only after the server has applied the on-demand rules to it.
   // The switch holds its stream session's mutex until the variant it leaves may be stopped.
   private void awaitSwitchStep(UUID streamSessionId) throws InterruptedException {
-    var mutex = sessionMutex.getMutex(streamSessionId);
+    var mutex = sessionMutex.getMutex(registry.registrationOf(streamSessionId));
     assertThat(mutex.tryLock(5, TimeUnit.SECONDS)).isTrue();
     mutex.unlock();
   }
@@ -288,20 +290,24 @@ class OnDemandVariantsIT {
   }
 
   private PendingRequest request(UUID sessionId, String variantLabel, String segmentName) {
+    var registration = registry.registrationOf(sessionId);
     return new PendingRequest(
         sessionId,
         variantLabel,
         segmentName,
         CompletableFuture.supplyAsync(
-            () -> coordinator.deliver(sessionId, variantLabel, segmentName)));
+            () -> coordinator.deliver(registration, variantLabel, segmentName)));
   }
 
   // The loopback worker uploads nothing, so the test stores each segment after the server has
   // started or stopped the job attempts that the request needs. The test then wakes the requests
   // held on the segment's variant, as a stored upload does.
   private SegmentDelivery storeAndAwait(PendingRequest pending) throws Exception {
-    segmentStore.addSegment(pending.sessionId(), pending.segmentName(), SEGMENT_BYTES);
-    sessions.heldSegmentRequests().wakeVariant(pending.sessionId(), pending.variantLabel());
+    segmentStore.addSegment(
+        registry.registrationOf(pending.sessionId()), pending.segmentName(), SEGMENT_BYTES);
+    sessions
+        .heldSegmentRequests()
+        .wakeVariant(registry.registrationOf(pending.sessionId()), pending.variantLabel());
     return pending.delivery().get(5, TimeUnit.SECONDS);
   }
 

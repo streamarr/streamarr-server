@@ -1,23 +1,24 @@
 package com.streamarr.server.services.streaming.streamsession;
 
+import static com.streamarr.server.fixtures.JobAttemptPauserFixture.jobAttemptPauserBuilder;
 import static com.streamarr.server.fixtures.MediaSegmentUploadFixture.publishedByRunningJobAttempt;
-import static com.streamarr.server.fixtures.SeekPriorityFixture.seekPriorityBuilder;
 import static com.streamarr.server.fixtures.SegmentRequestFixture.earliestArrivingSegmentRequestBuilder;
 import static com.streamarr.server.fixtures.StreamSessionFixture.defaultSessionBuilder;
 import static com.streamarr.server.fixtures.StreamSessionFixture.mintHandle;
 import static org.assertj.core.api.Assertions.assertThat;
 
 import com.streamarr.server.domain.streaming.StreamSession;
+import com.streamarr.server.domain.streaming.StreamSessionRegistration;
 import com.streamarr.server.domain.streaming.TranscodeStatus;
 import com.streamarr.server.fakes.CapturingEventPublisher;
 import com.streamarr.server.fakes.FakeRuntimeStreamSessionRegistry;
 import com.streamarr.server.fakes.FakeSegmentStore;
 import com.streamarr.server.fakes.FakeTranscodeExecutor;
 import com.streamarr.server.fixtures.StoredSegments;
+import com.streamarr.server.fixtures.UnservedSegmentsFixture;
 import com.streamarr.server.properties.StreamingProperties;
 import com.streamarr.server.services.concurrency.MutexFactory;
 import java.time.Duration;
-import java.util.UUID;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.Executors;
 import java.util.concurrent.TimeUnit;
@@ -44,16 +45,16 @@ class ProducerLifecyclePositioningRaceTest {
     segmentStore = new FakeSegmentStore();
     runtimeRegistry = new FakeRuntimeStreamSessionRegistry();
     raceGate = new PositioningRaceGate();
-    var seekPriority =
-        seekPriorityBuilder()
+    var jobAttemptPauser =
+        jobAttemptPauserBuilder()
             .transcodeExecutor(transcodeExecutor)
-            .segmentStore(segmentStore)
             .runtimeRegistry(runtimeRegistry)
             .properties(StreamingProperties.builder().build())
             .build();
     lifecycle =
         ProducerLifecycleService.builder()
             .transcodeExecutor(transcodeExecutor)
+            .unservedSegments(UnservedSegmentsFixture.unservedSegments())
             .eventPublisher(new CapturingEventPublisher())
             .segmentStore(segmentStore)
             .properties(
@@ -63,9 +64,9 @@ class ProducerLifecyclePositioningRaceTest {
                     .build())
             .runtimeRegistry(runtimeRegistry)
             .sessionMutex(raceGate.mutexFactory())
-            .seekPriority(seekPriority)
+            .jobAttemptPauser(jobAttemptPauser)
             .build();
-    publications = new MediaSegmentPublicationListener(seekPriority);
+    publications = new MediaSegmentPublicationListener(jobAttemptPauser);
   }
 
   @Test
@@ -80,14 +81,16 @@ class ProducerLifecyclePositioningRaceTest {
           executor.submit(() -> raceGate.blockAtLock(() -> recover(session, "segment100.m4s")));
       try {
         raceGate.awaitBlocked();
-        assertThat(lifecycle.removeSession(session.getSessionId())).isTrue();
+        assertThat(lifecycle.removeSession(session.getRegistration()))
+            .map(StreamSession::getRegistration)
+            .contains(session.getRegistration());
       } finally {
         raceGate.release();
       }
       positioning.get(5, TimeUnit.SECONDS);
     }
 
-    assertThat(runtimeRegistry.findById(session.getSessionId())).isEmpty();
+    assertThat(runtimeRegistry.findById(session.getStreamSessionId())).isEmpty();
     assertThat(transcodeExecutor.getStartedRequests()).hasSize(startsBefore);
   }
 
@@ -104,7 +107,7 @@ class ProducerLifecyclePositioningRaceTest {
           executor.submit(() -> raceGate.blockAtLock(() -> recover(session, "segment100.m4s")));
       try {
         raceGate.awaitBlocked();
-        segmentStore.addSegment(session.getSessionId(), "segment100.m4s", new byte[] {0x47});
+        segmentStore.addSegment(session.getRegistration(), "segment100.m4s", new byte[] {0x47});
       } finally {
         raceGate.release();
       }
@@ -112,7 +115,7 @@ class ProducerLifecyclePositioningRaceTest {
     }
 
     assertThat(transcodeExecutor.getStartedRequests()).hasSize(startsBefore);
-    assertThat(StoredSegments.bytes(segmentStore, session.getSessionId(), "segment100.m4s"))
+    assertThat(StoredSegments.bytes(segmentStore, session.getRegistration(), "segment100.m4s"))
         .containsExactly(0x47);
   }
 
@@ -130,7 +133,7 @@ class ProducerLifecyclePositioningRaceTest {
           executor.submit(() -> raceGate.blockAtLock(() -> recover(session, "segment100.m4s")));
       try {
         raceGate.awaitBlocked();
-        segmentStore.addSegment(session.getSessionId(), "segment96.m4s", new byte[] {0x47});
+        segmentStore.addSegment(session.getRegistration(), "segment96.m4s", new byte[] {0x47});
         publishedByRunningJobAttempt(session, "segment96.m4s", transcodeExecutor)
             .ifPresent(publications::onMediaSegmentPublished);
       } finally {
@@ -178,14 +181,16 @@ class ProducerLifecyclePositioningRaceTest {
           executor.submit(() -> raceGate.blockAtLock(() -> recover(session, "segment5.m4s")));
       try {
         raceGate.awaitBlocked();
-        assertThat(lifecycle.removeSession(session.getSessionId())).isTrue();
+        assertThat(lifecycle.removeSession(session.getRegistration()))
+            .map(StreamSession::getRegistration)
+            .contains(session.getRegistration());
       } finally {
         raceGate.release();
       }
       positioning.get(5, TimeUnit.SECONDS);
     }
 
-    assertThat(runtimeRegistry.findById(session.getSessionId())).isEmpty();
+    assertThat(runtimeRegistry.findById(session.getStreamSessionId())).isEmpty();
     assertThat(transcodeExecutor.getStartedRequests()).hasSize(startsBefore);
   }
 
@@ -200,7 +205,7 @@ class ProducerLifecyclePositioningRaceTest {
     return lifecycle
         .recoverResolved(
             earliestArrivingSegmentRequestBuilder()
-                .sessionId(session.getSessionId())
+                .registration(session.getRegistration())
                 .segmentName(segmentName)
                 .build())
         .result();
@@ -209,7 +214,7 @@ class ProducerLifecyclePositioningRaceTest {
   private StreamSession suspendedSession() {
     var session = startedSession();
     session.setHandle(mintHandle(1L, TranscodeStatus.SUSPENDED));
-    transcodeExecutor.markDead(session.getSessionId());
+    transcodeExecutor.markDead(session.getStreamSessionId());
     return session;
   }
 
@@ -220,10 +225,10 @@ class ProducerLifecyclePositioningRaceTest {
     private final ReentrantLock lock = new PositioningLock();
     private volatile Thread positioningThread;
 
-    private MutexFactory<UUID> mutexFactory() {
+    private MutexFactory<StreamSessionRegistration> mutexFactory() {
       return new MutexFactory<>() {
         @Override
-        public ReentrantLock getMutex(UUID sessionId) {
+        public ReentrantLock getMutex(StreamSessionRegistration registration) {
           return lock;
         }
       };

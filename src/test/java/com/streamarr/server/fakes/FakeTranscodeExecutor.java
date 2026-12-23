@@ -3,6 +3,7 @@ package com.streamarr.server.fakes;
 import com.streamarr.server.domain.streaming.EncoderBackend;
 import com.streamarr.server.domain.streaming.EncoderInventory;
 import com.streamarr.server.domain.streaming.ExecutionTargetId;
+import com.streamarr.server.domain.streaming.StreamSessionRegistration;
 import com.streamarr.server.domain.streaming.TranscodeDecision;
 import com.streamarr.server.domain.streaming.TranscodeFailure;
 import com.streamarr.server.domain.streaming.TranscodeHandle;
@@ -11,6 +12,7 @@ import com.streamarr.server.domain.streaming.TranscodeStatus;
 import com.streamarr.server.domain.streaming.WorkerVerifiedEncoder;
 import com.streamarr.server.exceptions.NoFreeJobSlotException;
 import com.streamarr.server.exceptions.TranscodeException;
+import com.streamarr.server.services.streaming.LeftVariantStop;
 import com.streamarr.server.services.streaming.StartRefusal;
 import com.streamarr.server.services.streaming.TargetedStart;
 import com.streamarr.server.services.streaming.TranscodeExecutor;
@@ -47,16 +49,26 @@ public class FakeTranscodeExecutor implements TranscodeExecutor {
 
   private record ProcessKey(UUID sessionId, String variantLabel) {}
 
-  private record RefusedStart(UUID sessionId, ExecutionTargetId target) {}
+  // As a worker session does, the executor tells the starts of one stream session apart. A restart
+  // can run beside the start that the server still cleans up.
+  private record RunningVariant(StreamSessionRegistration registration, String variantLabel) {
 
-  private final Map<ProcessKey, UUID> running = new ConcurrentHashMap<>();
-  private final Map<ProcessKey, ExecutionTargetId> runningTargets = new ConcurrentHashMap<>();
+    private boolean belongsTo(UUID sessionId) {
+      return registration.streamSessionId().equals(sessionId);
+    }
+  }
+
+  private record RefusedStart(StreamSessionRegistration registration, ExecutionTargetId target) {}
+
+  private final Map<RunningVariant, UUID> running = new ConcurrentHashMap<>();
+  private final Map<RunningVariant, ExecutionTargetId> runningTargets = new ConcurrentHashMap<>();
   // The running job attempts that copy the video, which take no job slot.
-  private final Set<ProcessKey> runningCopies = ConcurrentHashMap.newKeySet();
+  private final Set<RunningVariant> runningCopies = ConcurrentHashMap.newKeySet();
   private final Set<ProcessKey> started = ConcurrentHashMap.newKeySet();
   private final Map<UUID, Integer> stopCounts = new ConcurrentHashMap<>();
-  private final Map<UUID, TranscodeFailure> terminalFailures = new ConcurrentHashMap<>();
-  private final Set<ProcessKey> hardwareEncoderFailures = ConcurrentHashMap.newKeySet();
+  private final Map<StreamSessionRegistration, TranscodeFailure> terminalFailures =
+      new ConcurrentHashMap<>();
+  private final Set<RunningVariant> hardwareEncoderFailures = ConcurrentHashMap.newKeySet();
   private final Set<UUID> failingOnStop = ConcurrentHashMap.newKeySet();
   private final List<TranscodeRequest> startedRequests =
       Collections.synchronizedList(new ArrayList<>());
@@ -100,6 +112,7 @@ public class FakeTranscodeExecutor implements TranscodeExecutor {
       new AtomicReference<>();
   private final AtomicReference<Runnable> beforeNextTerminalFailureRead = new AtomicReference<>();
   private final AtomicReference<Runnable> beforeNextDecisionEncoderRead = new AtomicReference<>();
+  private final AtomicReference<Runnable> duringNextDestruction = new AtomicReference<>();
   private final AtomicReference<RuntimeException> nextYieldFailure = new AtomicReference<>();
   private final AtomicReference<WorkerChange> workerChangeAroundNextVerifiedFamiliesRead =
       new AtomicReference<>();
@@ -178,9 +191,7 @@ public class FakeTranscodeExecutor implements TranscodeExecutor {
 
     var start = doStart(request, Optional.of(target));
     // A recorded start names a job that already runs, so a test that awaits it can end the job.
-    if (request
-        .attemptId()
-        .equals(running.get(new ProcessKey(request.sessionId(), request.variantLabel())))) {
+    if (request.attemptId().equals(running.get(variantOf(request)))) {
       startedTargets.add(target);
     }
 
@@ -213,14 +224,13 @@ public class FakeTranscodeExecutor implements TranscodeExecutor {
       return new TargetedStart.Accepted(refuseEncodeStart(request, runningTarget.orElseThrow()));
     }
 
-    var key = new ProcessKey(request.sessionId(), request.variantLabel());
-    if (!tryTakeJobSlot(key, runningTarget, request)) {
+    if (!tryTakeJobSlot(runningTarget, request)) {
       jobSlotRefusals.incrementAndGet();
       signalObservation();
       return new TargetedStart.Refused(StartRefusal.NO_FREE_JOB_SLOT);
     }
 
-    started.add(key);
+    started.add(new ProcessKey(request.registration().streamSessionId(), request.variantLabel()));
     startedRequests.add(request);
     var handle =
         new TranscodeHandle(
@@ -242,8 +252,8 @@ public class FakeTranscodeExecutor implements TranscodeExecutor {
 
   private TranscodeHandle refuseStart(
       TranscodeRequest request, ExecutionTargetId target, Map<UUID, RefusedStart> refusals) {
-    refusals.put(request.attemptId(), new RefusedStart(request.sessionId(), target));
-    heldRequests.wakeVariant(request.sessionId(), request.variantLabel());
+    refusals.put(request.attemptId(), new RefusedStart(request.registration(), target));
+    heldRequests.wakeVariant(request.registration(), request.variantLabel());
     signalObservation();
     return new TranscodeHandle(
         1L, request.attemptId(), TranscodeStatus.ACTIVE, request.startSequenceNumber());
@@ -287,8 +297,11 @@ public class FakeTranscodeExecutor implements TranscodeExecutor {
   }
 
   @Override
-  public Optional<ExecutionTargetId> refusedCopyStart(UUID jobAttemptId) {
-    return Optional.ofNullable(refusedCopyStarts.get(jobAttemptId)).map(RefusedStart::target);
+  public Optional<ExecutionTargetId> refusedCopyStart(
+      StreamSessionRegistration registration, UUID jobAttemptId) {
+    return Optional.ofNullable(refusedCopyStarts.get(jobAttemptId))
+        .filter(refused -> refused.registration().equals(registration))
+        .map(RefusedStart::target);
   }
 
   /**
@@ -301,8 +314,12 @@ public class FakeTranscodeExecutor implements TranscodeExecutor {
   }
 
   @Override
-  public Optional<ExecutionTargetId> takeRefusedEncodeStart(UUID jobAttemptId) {
-    return Optional.ofNullable(refusedEncodeStarts.remove(jobAttemptId)).map(RefusedStart::target);
+  public Optional<ExecutionTargetId> takeRefusedEncodeStart(
+      StreamSessionRegistration registration, UUID jobAttemptId) {
+    return Optional.ofNullable(refusedEncodeStarts.get(jobAttemptId))
+        .filter(refused -> refused.registration().equals(registration))
+        .filter(refused -> refusedEncodeStarts.remove(jobAttemptId, refused))
+        .map(RefusedStart::target);
   }
 
   /**
@@ -314,31 +331,40 @@ public class FakeTranscodeExecutor implements TranscodeExecutor {
   }
 
   @Override
-  public void stop(UUID sessionId) {
+  public void stop(StreamSessionRegistration registration) {
+    var sessionId = registration.streamSessionId();
     if (failingOnStop.contains(sessionId)) {
       throw new TranscodeException("Simulated stop failure for session: " + sessionId);
     }
-    endAll(sessionId);
+    endEach(variant -> variant.registration().equals(registration));
     stopCounts.merge(sessionId, 1, Integer::sum);
     signalObservation();
   }
 
   @Override
-  public void destroySession(UUID sessionId) {
+  public void destroySession(StreamSessionRegistration registration) {
+    Optional.ofNullable(duringNextDestruction.getAndSet(null)).ifPresent(Runnable::run);
     try {
-      stop(sessionId);
+      stop(registration);
     } finally {
-      terminalFailures.remove(sessionId);
-      hardwareEncoderFailures.removeIf(key -> key.sessionId().equals(sessionId));
-      refusedCopyStarts.values().removeIf(refusal -> refusal.sessionId().equals(sessionId));
-      refusedEncodeStarts.values().removeIf(refusal -> refusal.sessionId().equals(sessionId));
+      terminalFailures.remove(registration);
+      hardwareEncoderFailures.removeIf(failed -> failed.registration().equals(registration));
+      refusedCopyStarts.values().removeIf(refused -> refused.registration().equals(registration));
+      refusedEncodeStarts.values().removeIf(refused -> refused.registration().equals(registration));
     }
   }
 
+  /** Runs once while the server cleans up the next stream session that ended. */
+  public void duringNextDestruction(Runnable callback) {
+    duringNextDestruction.set(callback);
+  }
+
   @Override
-  public synchronized void stopVariant(UUID sessionId, String variantLabel, UUID attemptId) {
-    var key = new ProcessKey(sessionId, variantLabel);
-    if (!attemptId.equals(running.get(key))) {
+  public synchronized void stopVariant(
+      StreamSessionRegistration registration, String variantLabel, UUID attemptId) {
+    var sessionId = registration.streamSessionId();
+    var variant = new RunningVariant(registration, variantLabel);
+    if (!attemptId.equals(running.get(variant))) {
       return;
     }
 
@@ -346,8 +372,18 @@ public class FakeTranscodeExecutor implements TranscodeExecutor {
       throw new IllegalStateException("Simulated variant stop failure for session: " + sessionId);
     }
 
-    end(key);
+    end(variant);
     stoppedVariants.add(sessionId + "/" + variantLabel);
+  }
+
+  @Override
+  public boolean stopLeftVariant(LeftVariantStop stop) {
+    var registration = stop.registration();
+    if (stop.roomStillNeeded().getAsBoolean()) {
+      stopVariant(registration, stop.leftLabel(), stop.attemptId());
+    }
+
+    return !running.containsKey(new RunningVariant(registration, stop.leftLabel()));
   }
 
   /** Records each yield, in the order the executor received them. */
@@ -406,19 +442,28 @@ public class FakeTranscodeExecutor implements TranscodeExecutor {
         heldRequestsMetrics.get("streamarr.streaming.held_segment_requests").gauge().value();
   }
 
-  private void endAll(UUID sessionId) {
-    running.keySet().stream()
-        .filter(key -> key.sessionId().equals(sessionId))
-        .toList()
-        .forEach(this::end);
+  private void endEach(Predicate<RunningVariant> ending) {
+    running.keySet().stream().filter(ending).toList().forEach(this::end);
   }
 
-  private synchronized void end(ProcessKey key) {
-    runningTargets.remove(key);
-    runningCopies.remove(key);
-    if (running.remove(key) != null) {
-      heldRequests.wakeVariant(key.sessionId(), key.variantLabel());
+  private void endAll(UUID sessionId) {
+    endEach(variant -> variant.belongsTo(sessionId));
+  }
+
+  private void endAll(UUID sessionId, String variantLabel) {
+    endEach(variant -> variant.belongsTo(sessionId) && variant.variantLabel().equals(variantLabel));
+  }
+
+  private synchronized void end(RunningVariant variant) {
+    runningTargets.remove(variant);
+    runningCopies.remove(variant);
+    if (running.remove(variant) != null) {
+      heldRequests.wakeVariant(variant.registration(), variant.variantLabel());
     }
+  }
+
+  private static RunningVariant variantOf(TranscodeRequest request) {
+    return new RunningVariant(request.registration(), request.variantLabel());
   }
 
   public List<String> getStoppedVariants() {
@@ -435,17 +480,26 @@ public class FakeTranscodeExecutor implements TranscodeExecutor {
   }
 
   @Override
-  public boolean isRunning(UUID sessionId, String variantLabel) {
-    var key = new ProcessKey(sessionId, variantLabel);
+  public boolean isRunning(StreamSessionRegistration registration, String variantLabel) {
+    var key = new ProcessKey(registration.streamSessionId(), variantLabel);
     livenessChecks.incrementAndGet();
     livenessChecksByVariant.computeIfAbsent(key, _ -> new AtomicLong()).incrementAndGet();
-    var result = running.containsKey(key);
+    var variant = new RunningVariant(registration, variantLabel);
+    var result = running.containsKey(variant);
     if (endingAfterNextLivenessCheck.remove(key)) {
-      end(key);
+      end(variant);
     }
 
     signalObservation();
     return result;
+  }
+
+  @Override
+  public boolean isRunningWithoutKnownFailure(
+      StreamSessionRegistration registration, String variantLabel) {
+    return isRunning(registration, variantLabel)
+        && terminalFailure(registration).isEmpty()
+        && !hasHardwareEncoderFailed(registration, variantLabel);
   }
 
   /**
@@ -457,18 +511,14 @@ public class FakeTranscodeExecutor implements TranscodeExecutor {
   }
 
   @Override
-  public Optional<ExecutionTargetId> runningExecutionTarget(UUID sessionId, String variantLabel) {
+  public Optional<ExecutionTargetId> runningExecutionTarget(
+      StreamSessionRegistration registration, String variantLabel) {
     var before = beforeNextRunningExecutionTargetRead.getAndSet(null);
     if (before != null) {
       before.run();
     }
 
-    var key = new ProcessKey(sessionId, variantLabel);
-    if (!running.containsKey(key)) {
-      return Optional.empty();
-    }
-
-    return Optional.ofNullable(runningTargets.get(key));
+    return Optional.ofNullable(runningTargets.get(new RunningVariant(registration, variantLabel)));
   }
 
   /**
@@ -513,7 +563,7 @@ public class FakeTranscodeExecutor implements TranscodeExecutor {
     awaitObservation(() -> startedRequests.size() >= count, "started request count " + count);
   }
 
-  /** The stops of one stream session so far: a destroy stops it after it leaves the registry. */
+  /** The stops of one stream session so far: its end stops it after it leaves the registry. */
   public int stopCount(UUID sessionId) {
     return stopCounts.getOrDefault(sessionId, 0);
   }
@@ -556,9 +606,9 @@ public class FakeTranscodeExecutor implements TranscodeExecutor {
   }
 
   @Override
-  public Optional<TranscodeFailure> terminalFailure(UUID sessionId) {
+  public Optional<TranscodeFailure> terminalFailure(StreamSessionRegistration registration) {
     Optional.ofNullable(beforeNextTerminalFailureRead.getAndSet(null)).ifPresent(Runnable::run);
-    return Optional.ofNullable(terminalFailures.get(sessionId));
+    return Optional.ofNullable(terminalFailures.get(registration));
   }
 
   /** Runs once just before recovery next reads a terminal failure, as a worker's report would. */
@@ -566,21 +616,22 @@ public class FakeTranscodeExecutor implements TranscodeExecutor {
     beforeNextTerminalFailureRead.set(callback);
   }
 
-  public void failTerminally(UUID sessionId, TranscodeFailure failure) {
-    terminalFailures.put(sessionId, failure);
-    endAll(sessionId);
+  public void failTerminally(StreamSessionRegistration registration, TranscodeFailure failure) {
+    terminalFailures.put(registration, failure);
+    endEach(variant -> variant.registration().equals(registration));
   }
 
   @Override
-  public boolean hasHardwareEncoderFailed(UUID sessionId, String variantLabel) {
-    return hardwareEncoderFailures.contains(new ProcessKey(sessionId, variantLabel));
+  public boolean hasHardwareEncoderFailed(
+      StreamSessionRegistration registration, String variantLabel) {
+    return hardwareEncoderFailures.contains(new RunningVariant(registration, variantLabel));
   }
 
   /** Ends the variant's job attempt as a worker whose hardware encoder failed does. */
-  public void failHardwareEncoder(UUID sessionId, String variantLabel) {
-    var key = new ProcessKey(sessionId, variantLabel);
-    hardwareEncoderFailures.add(key);
-    end(key);
+  public void failHardwareEncoder(StreamSessionRegistration registration, String variantLabel) {
+    var failed = new RunningVariant(registration, variantLabel);
+    hardwareEncoderFailures.add(failed);
+    endEach(failed::equals);
   }
 
   @Override
@@ -682,22 +733,23 @@ public class FakeTranscodeExecutor implements TranscodeExecutor {
 
   // A copy takes no job slot, so it starts whatever the encodes hold.
   private synchronized boolean tryTakeJobSlot(
-      ProcessKey key, Optional<ExecutionTargetId> runningTarget, TranscodeRequest request) {
+      Optional<ExecutionTargetId> runningTarget, TranscodeRequest request) {
     var copiesVideo = !encodesVideo(request.transcodeDecision());
     if (!copiesVideo
         && (freeJobSlots() <= 0 || runningTarget.filter(t -> freeJobSlotsOn(t) <= 0).isPresent())) {
       return false;
     }
 
+    var variant = variantOf(request);
     if (copiesVideo) {
-      runningCopies.add(key);
+      runningCopies.add(variant);
     } else {
-      runningCopies.remove(key);
+      runningCopies.remove(variant);
     }
 
-    running.put(key, request.attemptId());
+    running.put(variant, request.attemptId());
     runningTarget.ifPresentOrElse(
-        target -> runningTargets.put(key, target), () -> runningTargets.remove(key));
+        target -> runningTargets.put(variant, target), () -> runningTargets.remove(variant));
     return true;
   }
 
@@ -1034,7 +1086,7 @@ public class FakeTranscodeExecutor implements TranscodeExecutor {
   }
 
   public void markDead(UUID sessionId, String variantLabel) {
-    end(new ProcessKey(sessionId, variantLabel));
+    endAll(sessionId, variantLabel);
   }
 
   public List<TranscodeRequest> getStartedRequests() {
@@ -1059,6 +1111,7 @@ public class FakeTranscodeExecutor implements TranscodeExecutor {
     softwareEncodersByTarget.clear();
     encodableVideoCodecFamiliesByTarget.clear();
     healthy = true;
+    jobSlots = UNBOUNDED_SLOTS;
     deliversAudioRenditions = false;
   }
 }

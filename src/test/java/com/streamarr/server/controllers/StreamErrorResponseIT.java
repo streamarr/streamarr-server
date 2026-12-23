@@ -4,9 +4,12 @@ import static com.streamarr.server.support.StreamPaths.resourceOf;
 import static org.assertj.core.api.Assertions.assertThat;
 
 import com.streamarr.server.AbstractIntegrationTest;
+import com.streamarr.server.domain.streaming.StreamSessionRegistration;
+import com.streamarr.server.fakes.FakeRuntimeStreamSessionRegistry;
 import com.streamarr.server.fakes.FakeStreamingService;
 import com.streamarr.server.fakes.FakeTranscodeExecutor;
 import com.streamarr.server.fixtures.StreamSessionFixture;
+import com.streamarr.server.services.streaming.RuntimeStreamSessionRegistry;
 import com.streamarr.server.services.streaming.SegmentStore;
 import com.streamarr.server.services.streaming.StoredSegment;
 import com.streamarr.server.services.streaming.StreamingService;
@@ -39,7 +42,9 @@ class StreamErrorResponseIT extends AbstractIntegrationTest {
 
   private static final String FAILURE_DETAIL =
       "worker connection 7 failed: direct memory exhausted";
-  private static final FakeStreamingService STUB_SERVICE = new FakeStreamingService();
+  private static final FakeRuntimeStreamSessionRegistry REGISTRY =
+      new FakeRuntimeStreamSessionRegistry();
+  private static final FakeStreamingService STUB_SERVICE = new FakeStreamingService(REGISTRY);
   private static final FakeTranscodeExecutor FAKE_EXECUTOR = new FakeTranscodeExecutor();
 
   @LocalServerPort private int port;
@@ -47,6 +52,7 @@ class StreamErrorResponseIT extends AbstractIntegrationTest {
   @Autowired private AuthTestSupport authTestSupport;
 
   @TestBean StreamingService streamingService;
+  @TestBean RuntimeStreamSessionRegistry streamSessionRegistry;
   @TestBean SegmentStore segmentStore;
   @TestBean TranscodeExecutor transcodeExecutor;
 
@@ -54,6 +60,10 @@ class StreamErrorResponseIT extends AbstractIntegrationTest {
 
   static StreamingService streamingService() {
     return STUB_SERVICE;
+  }
+
+  static RuntimeStreamSessionRegistry streamSessionRegistry() {
+    return REGISTRY;
   }
 
   static SegmentStore segmentStore() {
@@ -79,9 +89,9 @@ class StreamErrorResponseIT extends AbstractIntegrationTest {
   void shouldAnswerServerErrorWhenMediaSegmentDeliveryFailsUnexpectedly() throws Exception {
     var session = StreamSessionFixture.buildActiveSession();
     STUB_SERVICE.addSession(session);
-    var token = playbackToken(session.getSessionId());
+    var token = playbackToken(session.getStreamSessionId());
 
-    var response = get(resourceOf(session.getSessionId(), "segment0.m4s"), token);
+    var response = get(resourceOf(session.getStreamSessionId(), "segment0.m4s"), token);
 
     assertServerErrorWithoutDetail(response, token);
   }
@@ -93,9 +103,9 @@ class StreamErrorResponseIT extends AbstractIntegrationTest {
       throws Exception {
     var session = StreamSessionFixture.buildActiveSession();
     STUB_SERVICE.addSession(session);
-    var token = playbackToken(session.getSessionId());
+    var token = playbackToken(session.getStreamSessionId());
 
-    var response = get(resourceOf(session.getSessionId(), "init.mp4"), token);
+    var response = get(resourceOf(session.getStreamSessionId(), "init.mp4"), token);
 
     assertServerErrorWithoutDetail(response, token);
   }
@@ -103,7 +113,9 @@ class StreamErrorResponseIT extends AbstractIntegrationTest {
   @Test
   @DisplayName("Should answer a server error when a playlist request fails unexpectedly")
   void shouldAnswerServerErrorWhenPlaylistRequestFailsUnexpectedly() throws Exception {
-    var sessionId = UUID.randomUUID();
+    var session = StreamSessionFixture.buildActiveSession();
+    var sessionId = session.getStreamSessionId();
+    STUB_SERVICE.addSession(session);
     STUB_SERVICE.failAccess(sessionId, new IllegalStateException(FAILURE_DETAIL));
     var token = playbackToken(sessionId);
 
@@ -120,8 +132,8 @@ class StreamErrorResponseIT extends AbstractIntegrationTest {
 
     var response =
         get(
-            resourceOf(session.getSessionId(), "master.m3u8"),
-            playbackToken(session.getSessionId()));
+            resourceOf(session.getStreamSessionId(), "master.m3u8"),
+            playbackToken(session.getStreamSessionId()));
 
     assertThat(response.statusCode()).isEqualTo(404);
   }
@@ -174,22 +186,29 @@ class StreamErrorResponseIT extends AbstractIntegrationTest {
   private static final class UnreachableSegmentStore implements SegmentStore {
 
     @Override
-    public Optional<StoredSegment> openSegment(UUID sessionId, String segmentName) {
+    public Optional<StoredSegment> openSegment(
+        StreamSessionRegistration registration, String segmentName) {
       throw new IllegalStateException(FAILURE_DETAIL);
     }
 
     @Override
-    public boolean segmentExists(UUID sessionId, String segmentName) {
+    public boolean segmentExists(StreamSessionRegistration registration, String segmentName) {
       throw new IllegalStateException(FAILURE_DETAIL);
     }
 
     @Override
-    public PreparedSegment prepareSegment(UUID sessionId, String segmentName) {
+    public void acceptSegmentsOf(StreamSessionRegistration registration) {
+      // Nothing is stored.
+    }
+
+    @Override
+    public PreparedSegment prepareSegment(
+        StreamSessionRegistration registration, String segmentName) {
       throw new IllegalStateException(FAILURE_DETAIL);
     }
 
     @Override
-    public void deleteSession(UUID sessionId) {
+    public void deleteSegmentsOf(StreamSessionRegistration registration) {
       // Nothing is stored.
     }
   }

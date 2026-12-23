@@ -9,12 +9,14 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
 import com.streamarr.server.AbstractIntegrationTest;
+import com.streamarr.server.fakes.FakeRuntimeStreamSessionRegistry;
 import com.streamarr.server.fakes.FakeSegmentStore;
 import com.streamarr.server.fakes.FakeStreamingService;
 import com.streamarr.server.fakes.FakeTranscodeExecutor;
 import com.streamarr.server.fixtures.StreamSessionFixture;
 import com.streamarr.server.services.events.library.LibraryRemovedEvent;
 import com.streamarr.server.services.library.StreamingSessionCleanupListener;
+import com.streamarr.server.services.streaming.RuntimeStreamSessionRegistry;
 import com.streamarr.server.services.streaming.SegmentStore;
 import com.streamarr.server.services.streaming.StreamingService;
 import com.streamarr.server.services.streaming.TranscodeExecutor;
@@ -38,7 +40,9 @@ import org.springframework.test.web.servlet.MockMvc;
 @DisplayName("Stream Controller Integration Tests")
 class StreamControllerIT extends AbstractIntegrationTest {
 
-  private static final FakeStreamingService STUB_SERVICE = new FakeStreamingService();
+  private static final FakeRuntimeStreamSessionRegistry REGISTRY =
+      new FakeRuntimeStreamSessionRegistry();
+  private static final FakeStreamingService STUB_SERVICE = new FakeStreamingService(REGISTRY);
   private static final FakeSegmentStore FAKE_SEGMENT_STORE = new FakeSegmentStore();
   private static final FakeTranscodeExecutor FAKE_EXECUTOR = new FakeTranscodeExecutor();
 
@@ -64,11 +68,16 @@ class StreamControllerIT extends AbstractIntegrationTest {
   }
 
   @TestBean StreamingService streamingService;
+  @TestBean RuntimeStreamSessionRegistry streamSessionRegistry;
   @TestBean SegmentStore segmentStore;
   @TestBean TranscodeExecutor transcodeExecutor;
 
   static StreamingService streamingService() {
     return STUB_SERVICE;
+  }
+
+  static RuntimeStreamSessionRegistry streamSessionRegistry() {
+    return REGISTRY;
   }
 
   static SegmentStore segmentStore() {
@@ -88,8 +97,8 @@ class StreamControllerIT extends AbstractIntegrationTest {
     var result =
         mockMvc
             .perform(
-                get(STREAM_SESSION + "/multivariant.m3u8", session.getSessionId())
-                    .param("t", playbackToken(session.getSessionId())))
+                get(STREAM_SESSION + "/multivariant.m3u8", session.getStreamSessionId())
+                    .param("t", playbackToken(session.getStreamSessionId())))
             .andExpect(status().isOk())
             .andReturn();
 
@@ -107,8 +116,8 @@ class StreamControllerIT extends AbstractIntegrationTest {
     // playback tokens minutes-lived, so no minted URL can outlive a deploy — nothing to alias for.
     mockMvc
         .perform(
-            get(STREAM_SESSION + "/master.m3u8", session.getSessionId())
-                .param("t", playbackToken(session.getSessionId())))
+            get(STREAM_SESSION + "/master.m3u8", session.getStreamSessionId())
+                .param("t", playbackToken(session.getStreamSessionId())))
         .andExpect(status().isNotFound());
   }
 
@@ -122,12 +131,12 @@ class StreamControllerIT extends AbstractIntegrationTest {
 
     mockMvc
         .perform(
-            get(STREAM_SESSION + "/{resource}", session.getSessionId(), resource)
-                .param("t", playbackToken(session.getSessionId())))
+            get(STREAM_SESSION + "/{resource}", session.getStreamSessionId(), resource)
+                .param("t", playbackToken(session.getStreamSessionId())))
         .andExpect(status().isNotFound())
         .andExpect(handler().handlerType(StreamController.class));
 
-    assertThat(FAKE_EXECUTOR.getStarted()).doesNotContain(session.getSessionId());
+    assertThat(FAKE_EXECUTOR.getStarted()).doesNotContain(session.getStreamSessionId());
   }
 
   @Test
@@ -138,8 +147,8 @@ class StreamControllerIT extends AbstractIntegrationTest {
 
     mockMvc
         .perform(
-            get(STREAM_SESSION + "/source.mp4", session.getSessionId())
-                .param("t", playbackToken(session.getSessionId()))
+            get(STREAM_SESSION + "/source.mp4", session.getStreamSessionId())
+                .param("t", playbackToken(session.getStreamSessionId()))
                 .header("Range", "bytes=0-9"))
         .andExpect(status().isNotFound())
         .andExpect(handler().handlerType(StreamController.class));
@@ -163,25 +172,30 @@ class StreamControllerIT extends AbstractIntegrationTest {
     var session = StreamSessionFixture.buildActiveSession();
     STUB_SERVICE.addSession(session);
     FAKE_SEGMENT_STORE.addSegment(
-        session.getSessionId(), "segment0.ts", new byte[] {0x47, 0x00, 0x11, 0x10});
+        session.getRegistration(), "segment0.ts", new byte[] {0x47, 0x00, 0x11, 0x10});
 
     mockMvc
         .perform(
-            get(STREAM_SESSION + "/segment0.ts", session.getSessionId())
-                .param("t", playbackToken(session.getSessionId())))
+            get(STREAM_SESSION + "/segment0.ts", session.getStreamSessionId())
+                .param("t", playbackToken(session.getStreamSessionId())))
         .andExpect(status().isNotFound());
   }
 
   @Test
-  @DisplayName("Should return 404 when segment unavailable")
-  void shouldReturn404WhenSegmentUnavailable() throws Exception {
+  @DisplayName(
+      "Should return 404 for a missing segment when the stream session ends after it granted the"
+          + " request")
+  void shouldReturn404ForAMissingSegmentWhenTheStreamSessionEndsAfterItGrantedTheRequest()
+      throws Exception {
     var session = StreamSessionFixture.buildActiveSession();
+    var sessionId = session.getStreamSessionId();
     STUB_SERVICE.addSession(session);
+    STUB_SERVICE.beforeNextAccess(
+        () -> REGISTRY.afterNextLookUp(() -> REGISTRY.remove(session.getRegistration())));
 
     mockMvc
         .perform(
-            get(STREAM_SESSION + "/segment99.m4s", session.getSessionId())
-                .param("t", playbackToken(session.getSessionId())))
+            get(STREAM_SESSION + "/segment99.m4s", sessionId).param("t", playbackToken(sessionId)))
         .andExpect(status().isNotFound())
         .andExpect(handler().handlerType(StreamController.class));
   }
@@ -194,18 +208,20 @@ class StreamControllerIT extends AbstractIntegrationTest {
     var session = StreamSessionFixture.buildActiveSession();
     var segmentData = new byte[] {0x47, 0x00, 0x11, 0x10};
     STUB_SERVICE.addSession(session);
-    FAKE_SEGMENT_STORE.addSegment(session.getSessionId(), "segment0.m4s", segmentData);
-    var token = playbackToken(session.getSessionId());
+    FAKE_SEGMENT_STORE.addSegment(session.getRegistration(), "segment0.m4s", segmentData);
+    var token = playbackToken(session.getStreamSessionId());
 
     mockMvc
-        .perform(get(STREAM_SESSION + "/segment0.m4s", session.getSessionId()).param("t", token))
+        .perform(
+            get(STREAM_SESSION + "/segment0.m4s", session.getStreamSessionId()).param("t", token))
         .andExpect(status().isOk());
 
     streamingSessionCleanupListener.onLibraryRemoved(
         new LibraryRemovedEvent(UUID.randomUUID(), Set.of(session.getMediaFileId())));
 
     mockMvc
-        .perform(get(STREAM_SESSION + "/segment0.m4s", session.getSessionId()).param("t", token))
+        .perform(
+            get(STREAM_SESSION + "/segment0.m4s", session.getStreamSessionId()).param("t", token))
         .andExpect(status().isNotFound());
   }
 
@@ -215,12 +231,12 @@ class StreamControllerIT extends AbstractIntegrationTest {
     var session = StreamSessionFixture.buildActiveSession();
     var segmentData = new byte[] {0x47, 0x00, 0x11, 0x10};
     STUB_SERVICE.addSession(session);
-    FAKE_SEGMENT_STORE.addSegment(session.getSessionId(), "segment0.m4s", segmentData);
+    FAKE_SEGMENT_STORE.addSegment(session.getRegistration(), "segment0.m4s", segmentData);
 
     mockMvc
         .perform(
-            get(STREAM_SESSION + "/segment0.m4s", session.getSessionId())
-                .param("t", playbackToken(session.getSessionId())))
+            get(STREAM_SESSION + "/segment0.m4s", session.getStreamSessionId())
+                .param("t", playbackToken(session.getStreamSessionId())))
         .andExpect(status().isOk())
         .andExpect(header().string(HttpHeaders.CONTENT_TYPE, "video/mp4"))
         .andExpect(header().longValue(HttpHeaders.CONTENT_LENGTH, 4))
@@ -233,12 +249,12 @@ class StreamControllerIT extends AbstractIntegrationTest {
     var session = StreamSessionFixture.buildActiveSession();
     STUB_SERVICE.addSession(session);
     FAKE_SEGMENT_STORE.addSegment(
-        session.getSessionId(), "segment0.m4s", new byte[] {0x47, 0x00, 0x11, 0x10});
+        session.getRegistration(), "segment0.m4s", new byte[] {0x47, 0x00, 0x11, 0x10});
 
     mockMvc
         .perform(
-            get(STREAM_SESSION + "/segment0.m4s", session.getSessionId())
-                .param("t", playbackToken(session.getSessionId()))
+            get(STREAM_SESSION + "/segment0.m4s", session.getStreamSessionId())
+                .param("t", playbackToken(session.getStreamSessionId()))
                 .header(HttpHeaders.RANGE, "bytes=1-2"))
         .andExpect(status().isPartialContent())
         .andExpect(header().string(HttpHeaders.CONTENT_RANGE, "bytes 1-2/4"))
@@ -252,7 +268,7 @@ class StreamControllerIT extends AbstractIntegrationTest {
     STUB_SERVICE.addSession(session);
 
     mockMvc
-        .perform(get(STREAM_SESSION + "/multivariant.m3u8", session.getSessionId()))
+        .perform(get(STREAM_SESSION + "/multivariant.m3u8", session.getStreamSessionId()))
         .andExpect(status().isUnauthorized());
   }
 
@@ -264,7 +280,8 @@ class StreamControllerIT extends AbstractIntegrationTest {
 
     // An empty ?t= is no credential at all — it must not reach the decoder as one.
     mockMvc
-        .perform(get(STREAM_SESSION + "/multivariant.m3u8", session.getSessionId()).param("t", ""))
+        .perform(
+            get(STREAM_SESSION + "/multivariant.m3u8", session.getStreamSessionId()).param("t", ""))
         .andExpect(status().isUnauthorized());
   }
 
@@ -279,8 +296,8 @@ class StreamControllerIT extends AbstractIntegrationTest {
     // A captured URL is worth exactly one stream session — never a different one.
     mockMvc
         .perform(
-            get(STREAM_SESSION + "/multivariant.m3u8", sessionB.getSessionId())
-                .param("t", playbackToken(sessionA.getSessionId())))
+            get(STREAM_SESSION + "/multivariant.m3u8", sessionB.getStreamSessionId())
+                .param("t", playbackToken(sessionA.getStreamSessionId())))
         .andExpect(status().isForbidden());
   }
 
@@ -290,14 +307,14 @@ class StreamControllerIT extends AbstractIntegrationTest {
     var session = StreamSessionFixture.buildActiveSession();
     var segmentData = new byte[] {0x47, 0x00, 0x11, 0x10};
     STUB_SERVICE.addSession(session);
-    FAKE_SEGMENT_STORE.addSegment(session.getSessionId(), "segment0.m4s", segmentData);
+    FAKE_SEGMENT_STORE.addSegment(session.getRegistration(), "segment0.m4s", segmentData);
 
     // Browsers attach the stale Path=/ access cookie to every segment fetch; stream paths must
     // ignore headers and cookies entirely or playback dies mid-movie.
     mockMvc
         .perform(
-            get(STREAM_SESSION + "/segment0.m4s", session.getSessionId())
-                .param("t", playbackToken(session.getSessionId()))
+            get(STREAM_SESSION + "/segment0.m4s", session.getStreamSessionId())
+                .param("t", playbackToken(session.getStreamSessionId()))
                 .cookie(
                     new Cookie("streamarr_access", authTestSupport.expiredProfileBearer(identity))))
         .andExpect(status().isOk());

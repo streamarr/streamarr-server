@@ -28,8 +28,8 @@ import org.springframework.beans.factory.support.StaticListableBeanFactory;
 @DisplayName("Playback Subtitle Event Listener Tests")
 class PlaybackSubtitleEventListenerTest {
 
-  private final PlaybackSessionService playbackSessions =
-      playbackServiceBuilder(new FakeCreatingStreamingService()).build();
+  private final FakeCreatingStreamingService streams = new FakeCreatingStreamingService();
+  private final PlaybackSessionService playbackSessions = playbackServiceBuilder(streams).build();
   private final StaticListableBeanFactory bridges = new StaticListableBeanFactory();
   private final FinishedSubtitleExtractions extractions =
       new FinishedSubtitleExtractions(
@@ -109,9 +109,9 @@ class PlaybackSubtitleEventListenerTest {
         playback.playbackSessionId(), playback.currentFormatAttempt().streamSessionId());
   }
 
-  private static TerminalTranscodeFailureEvent invalidSpecificationOf(UUID streamSessionId) {
+  private TerminalTranscodeFailureEvent invalidSpecificationOf(UUID streamSessionId) {
     return TerminalTranscodeFailureEvent.builder()
-        .streamSessionId(streamSessionId)
+        .registration(streams.findSession(streamSessionId).orElseThrow().getRegistration())
         .jobAttemptId(UUID.randomUUID())
         .variantLabel("default")
         .failure(TranscodeFailure.INVALID_SPECIFICATION)

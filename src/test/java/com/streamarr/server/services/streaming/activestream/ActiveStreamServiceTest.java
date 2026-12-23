@@ -28,6 +28,7 @@ import com.streamarr.server.domain.streaming.QualityVariant;
 import com.streamarr.server.domain.streaming.SourceContainer;
 import com.streamarr.server.domain.streaming.StreamDelivery;
 import com.streamarr.server.domain.streaming.StreamSession;
+import com.streamarr.server.domain.streaming.StreamSessionRegistration;
 import com.streamarr.server.domain.streaming.TranscodeFailure;
 import com.streamarr.server.domain.streaming.TranscodeRequest;
 import com.streamarr.server.fakes.CapturingEventPublisher;
@@ -361,7 +362,7 @@ class ActiveStreamServiceTest {
     playbackSessions.close(playbackRequest(endedSnapshot, ended));
     playbackSessions.onTerminalTranscodeFailure(
         TerminalTranscodeFailureEvent.builder()
-            .streamSessionId(failing.currentFormatAttempt().streamSessionId())
+            .registration(failing.currentFormatAttempt().registration())
             .jobAttemptId(UUID.randomUUID())
             .variantLabel(StreamSession.defaultVariant())
             .failure(TranscodeFailure.INVALID_SPECIFICATION)
@@ -443,13 +444,13 @@ class ActiveStreamServiceTest {
     var session = playingLadderSessionWithStoredSegments();
 
     producerLifecycle.prepareRequestedVariant(
-        session.streamSessionId(), "720p", SegmentNames.mediaSegmentName(6));
+        session.registration(), "720p", SegmentNames.mediaSegmentName(6));
     var stream = service.activeStream(session.playbackSessionId()).orElseThrow();
 
     assertThat(stream.producedRange()).contains(rangeOf(24, 54));
   }
 
-  private record PlayingSession(UUID playbackSessionId, UUID streamSessionId) {}
+  private record PlayingSession(UUID playbackSessionId, StreamSessionRegistration registration) {}
 
   // 1080p, listed first, holds only media segment 6; 720p holds media segments 4 to 8.
   private PlayingSession playingLadderSessionWithStoredSegments() {
@@ -459,7 +460,7 @@ class ActiveStreamServiceTest {
     session.updatePlaybackState(40, PlaybackState.PLAYING);
     store(session, "1080p", 6);
     store(session, "720p", 4, 5, 6, 7, 8);
-    return new PlayingSession(snapshot.playbackSessionId(), session.getSessionId());
+    return new PlayingSession(snapshot.playbackSessionId(), session.getRegistration());
   }
 
   // A title that runs past its probed duration leaves media segments past the advertised end in
@@ -576,7 +577,7 @@ class ActiveStreamServiceTest {
     var start =
         executor.start(
             TranscodeRequest.builder()
-                .sessionId(session.getSessionId())
+                .registration(session.getRegistration())
                 .sourcePath(session.getSourcePath())
                 .transcodeDecision(session.getTranscodeDecision())
                 .encoderPreset(Optional.of(EncoderPreset.FASTER))
@@ -589,7 +590,7 @@ class ActiveStreamServiceTest {
   private void store(StreamSession session, String variantLabel, int... mediaSegmentIndexes) {
     for (var index : mediaSegmentIndexes) {
       segments.storeSegment(
-          session.getSessionId(),
+          session.getRegistration(),
           SegmentNames.storedSegmentName(variantLabel, SegmentNames.mediaSegmentName(index)),
           new byte[] {1});
     }
