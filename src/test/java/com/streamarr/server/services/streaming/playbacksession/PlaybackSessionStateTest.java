@@ -139,14 +139,15 @@ class PlaybackSessionStateTest {
 
   private static PlaybackSessionState playing() {
     var command = PlaybackSessionFixture.startPlaybackBuilder().identity(VIEWER).build();
-    return PlaybackSessionState.beforeAnyEvent(
-            originBuilder().command(Optional.of(command)).build(), new FormatRecoveryPolicy(3))
-        .status(Status.SHOWS_ACTIVITY)
-        .current(readyOn(PLAYING))
+    return PlaybackSessionState.startingBuilder()
+        .first(planned(PLAYING))
         .viewerChoices(
             ViewerChoices.startingOn(
                 new SubtitleTrackChoice.LanguagePreferences(), Optional.empty()))
-        .build();
+        .origin(originBuilder().command(Optional.of(command)).build())
+        .recoveryPolicy(new FormatRecoveryPolicy(3))
+        .build()
+        .with(readyOn(PLAYING));
   }
 
   private static PlaybackSessionState startedAgain() {

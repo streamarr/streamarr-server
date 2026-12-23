@@ -75,10 +75,11 @@ class PlaybackSession {
             .command(Optional.of(command))
             .build();
     state =
-        PlaybackSessionState.beforeAnyEvent(origin, recoveryPolicy)
-            .status(Status.SHOWS_ACTIVITY)
-            .current(CurrentFormatAttempt.Pending.of(first, Optional.empty()))
+        PlaybackSessionState.startingBuilder()
+            .first(first)
             .viewerChoices(viewerChoices)
+            .origin(origin)
+            .recoveryPolicy(recoveryPolicy)
             .build();
   }
 

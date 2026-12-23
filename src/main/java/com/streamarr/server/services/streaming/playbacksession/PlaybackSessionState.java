@@ -94,6 +94,22 @@ record PlaybackSessionState(
   }
 
   /**
+   * The first state of a playback session whose first format attempt, {@code first}, is pending.
+   */
+  @Builder(builderMethodName = "startingBuilder", builderClassName = "StartingBuilder")
+  private static PlaybackSessionState startingOn(
+      @NonNull PlannedStreamSession first,
+      @NonNull ViewerChoices viewerChoices,
+      @NonNull PlaybackSessionOrigin origin,
+      @NonNull FormatRecoveryPolicy recoveryPolicy) {
+    return beforeAnyEvent(origin, recoveryPolicy)
+        .status(Status.SHOWS_ACTIVITY)
+        .current(CurrentFormatAttempt.Pending.of(first, Optional.empty()))
+        .viewerChoices(viewerChoices)
+        .build();
+  }
+
+  /**
    * The state after a stream request started the playback session again on {@code playing}. It
    * offers only the original and Auto choices (ADR 0119).
    */
@@ -116,9 +132,9 @@ record PlaybackSessionState(
         .withReadyAttempt(playing, Optional.empty());
   }
 
-  /** What no event changed yet. A caller adds what the playback session starts on. */
-  static PlaybackSessionStateBuilder beforeAnyEvent(
-      @NonNull PlaybackSessionOrigin origin, @NonNull FormatRecoveryPolicy recoveryPolicy) {
+  // What no event changed yet. The factories add what the playback session starts on.
+  private static PlaybackSessionStateBuilder beforeAnyEvent(
+      PlaybackSessionOrigin origin, FormatRecoveryPolicy recoveryPolicy) {
     return builder()
         .origin(origin)
         .recoveryPolicy(recoveryPolicy)
