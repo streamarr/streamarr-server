@@ -42,9 +42,9 @@ import lombok.NonNull;
 import org.springframework.context.ApplicationEventPublisher;
 
 /**
- * Owns every producer mutation of a stream session. One mutex for each start serializes them, its
- * startup included, until the start leaves the registry. A thread holds at most one of these
- * mutexes: it releases its own before taking a free one to stop a left variant.
+ * Owns every producer mutation of a stream session. One session mutex for each start serializes
+ * them, its startup included, until the start leaves the registry. A thread holds at most one
+ * session mutex: it releases its own before taking a free one to stop a left variant.
  */
 public class ProducerLifecycleService {
 
@@ -119,8 +119,8 @@ public class ProducerLifecycleService {
         });
   }
 
-  // Also for readers without the lock, which ask for the last requested variant until the delivery
-  // cleanup has run. The record therefore stays until then.
+  // Also for readers without the session mutex, which ask for the last requested variant until the
+  // delivery cleanup has run. The record therefore stays until then.
   private Optional<VariantSwitches> switchesOf(StreamSessionRegistration registration) {
     return Optional.ofNullable(sessions.get(registration)).map(SessionVariants::switches);
   }
@@ -146,7 +146,7 @@ public class ProducerLifecycleService {
   }
 
   /**
-   * A recovery answer with the request recovery examined under the session lock, which an audio
+   * A recovery answer with the request recovery examined under the session mutex, which an audio
    * rendition's request may resolve to the variant the player requests now, not the one it arrived
    * with (ADR 0043).
    */
@@ -173,7 +173,8 @@ public class ProducerLifecycleService {
           registration,
           needsRoom.shortage(),
           (stopped, lookup) -> {
-            // Under the lock that settles the reclaim, so no request waits on its ended claim.
+            // Under the session mutex that settles the reclaim, so no request waits on its ended
+            // claim.
             claim.ifPresent(VariantLifecycle.CopyClaim::release);
             return doRecover(request, LeftVariantReclaim.afterStop(needsRoom, stopped), lookup)
                 .answer();
@@ -202,7 +203,7 @@ public class ProducerLifecycleService {
     }
   }
 
-  // Resolve the stream and its current audio writer again after releasing the requester mutex.
+  // Resolve the stream and its current audio writer again after releasing the session mutex.
   private RecoveryPass doRecover(
       SegmentRequest prepared, LeftVariantReclaim reclaim, SessionVariantsLookup lookup) {
     var request = resolvedToRequestedVariant(prepared);
@@ -228,8 +229,8 @@ public class ProducerLifecycleService {
   }
 
   // Stops another stream session's left variant with no session mutex held, then runs the next
-  // step under this stream session's lock, which learns whether a left variant stopped. A stream
-  // session that ended since the look at the job slots needs no room.
+  // step under the session mutex of this stream session, which learns whether a left variant
+  // stopped. A stream session that ended since the look at the job slots needs no room.
   private <T> T withSessionVariantsAfterReclaim(
       StreamSessionRegistration registration,
       SlotShortage shortage,
@@ -319,7 +320,7 @@ public class ProducerLifecycleService {
   }
 
   // Refuses a stream ID while a start of it is registered. The cleanup of an ended start keeps
-  // nobody waiting: it takes that start's own lock, and changes only what that start has.
+  // nobody waiting: it takes that start's session mutex, and changes only what that start has.
   boolean tryRegister(@NonNull StreamSession session) {
     return withSessionLock(
         session.getRegistration(),
@@ -333,8 +334,8 @@ public class ProducerLifecycleService {
         });
   }
 
-  // Only here, under the lock that the end of the stream session takes too, so an entry never comes
-  // after its only removal.
+  // Only here, under the session mutex that the end of the stream session takes too, so an entry
+  // never comes after its only removal.
   private void createEntriesOf(StreamSession started) {
     if (started.getDelivery() != StreamDelivery.HLS) {
       return;
@@ -392,8 +393,8 @@ public class ProducerLifecycleService {
   }
 
   /**
-   * Applies the on-demand rules of ADR 0089 to one segment request under one session lock; only the
-   * newest media-segment request makes room. Returns the request numbered in order of arrival,
+   * Applies the on-demand rules of ADR 0089 to one segment request under the session mutex; only
+   * the newest media-segment request makes room. Returns the request numbered in order of arrival,
    * which the caller passes to every later {@link #recoverResolved}.
    */
   public SegmentRequest prepareRequestedVariant(
@@ -530,7 +531,7 @@ public class ProducerLifecycleService {
   }
 
   /**
-   * Numbers an audio rendition's segment request under the session lock, as {@link
+   * Numbers an audio rendition's segment request under the session mutex, as {@link
    * #prepareRequestedVariant} numbers a variant's, without positioning any variant: the requested
    * variant's job attempt writes every rendition (ADR 0043).
    */
@@ -569,7 +570,7 @@ public class ProducerLifecycleService {
 
   // An audio rendition's request belongs to the variant the player requests now, keeping its
   // arrival and its rendition; a video request's variant is the request's own. Recovery resolves
-  // under the session lock, so the resolution holds through the look (ADR 0043).
+  // under the session mutex, so the resolution holds through the look (ADR 0043).
   private SegmentRequest resolvedToRequestedVariant(SegmentRequest request) {
     if (!request.isAudioRendition()) {
       return request;
@@ -770,8 +771,8 @@ public class ProducerLifecycleService {
 
   /**
    * Stops every producer of a start that {@link #removeSession} took out of the registry. The
-   * removal held the mutex, and under it no later action starts a producer of a start that is gone.
-   * This takes no mutex, because a stop can hang and nobody may wait for it.
+   * removal held the session mutex, and under it no later action starts a producer of a start that
+   * is gone. This takes no session mutex, because a stop can hang and nobody may wait for it.
    */
   void stopForDestroy(@NonNull StreamSessionRegistration registration) {
     try {
