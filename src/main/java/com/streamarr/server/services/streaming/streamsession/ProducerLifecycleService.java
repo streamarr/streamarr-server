@@ -159,6 +159,11 @@ public class ProducerLifecycleService {
    */
   public Recovery recoverResolved(@NonNull SegmentRequest request) {
     var registration = request.registration();
+    // The stop of an ended session's job attempts holds the lock and can hang.
+    if (runtimeRegistry.find(registration).isEmpty()) {
+      return new Recovery(RecoveryResult.SESSION_GONE, request);
+    }
+
     var first =
         withSessionVariants(
             registration,

@@ -84,7 +84,7 @@ class FetchedAudioTrackAnnouncementTest {
         .map(StreamSession::getRegistration)
         .forEach(registration -> {
           runtimeRegistry.remove(registration);
-          coordinator.forgetSession(registration);
+          coordinator.wakeHeldRequests(registration);
         });
     requests.forEach(BoundedTask::close);
   }

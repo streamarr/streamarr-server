@@ -61,7 +61,7 @@ class SupersededSegmentRequestTest {
   void tearDown() throws InterruptedException {
     sessionIds.forEach(sessionId -> {
       runtimeRegistry.remove(reg(sessionId));
-      coordinator.forgetSession(reg(sessionId));
+      coordinator.wakeHeldRequests(reg(sessionId));
     });
     requests.shutdownNow();
     assertThat(requests.awaitTermination(5, TimeUnit.SECONDS)).isTrue();
