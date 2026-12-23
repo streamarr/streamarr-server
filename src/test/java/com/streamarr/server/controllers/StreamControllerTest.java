@@ -182,9 +182,9 @@ class StreamControllerTest {
 
   @BeforeEach
   void setUp() {
-    streamingService = new FakeStreamingService();
-    segmentStore = new FakeSegmentStore();
     runtimeRegistry = new FakeRuntimeStreamSessionRegistry();
+    streamingService = new FakeStreamingService(runtimeRegistry);
+    segmentStore = new FakeSegmentStore();
     transcodeExecutor = new FakeTranscodeExecutor();
     properties =
         StreamingProperties.builder()
@@ -457,6 +457,8 @@ class StreamControllerTest {
   @DisplayName("Should return 404 when the runtime session has ended and the segment is missing")
   void shouldReturn404WhenTheRuntimeSessionHasEndedAndTheSegmentIsMissing() throws Exception {
     streamingService.setSession(buildSession());
+    streamingService.beforeNextAccess(
+        () -> runtimeRegistry.afterNextLookUp(() -> runtimeRegistry.removeById(SESSION_ID)));
 
     mockMvc
         .perform(get(STREAM_SESSION + "/segment0.m4s", SESSION_ID))
@@ -481,7 +483,6 @@ class StreamControllerTest {
                 .encoderPreset(Optional.of(EncoderPreset.FASTER))
                 .build());
     session.setHandle(handle);
-    runtimeRegistry.save(session);
 
     mockMvc
         .perform(get(STREAM_SESSION + "/foo.m4s", SESSION_ID))
@@ -499,7 +500,6 @@ class StreamControllerTest {
     var session = buildSession();
     streamingService.setSession(session);
     session.setHandle(mintHandle(1L, TranscodeStatus.ACTIVE));
-    runtimeRegistry.save(session);
 
     var response = new AtomicReference<ResponseEntity<Resource>>();
     var worker =
@@ -521,7 +521,6 @@ class StreamControllerTest {
     var session = buildSession();
     streamingService.setSession(session);
     session.setHandle(mintHandle(1L, TranscodeStatus.ACTIVE));
-    runtimeRegistry.save(session);
 
     mockMvc
         .perform(get(STREAM_SESSION + "/segment99999999999999999999.m4s", SESSION_ID))
@@ -653,7 +652,6 @@ class StreamControllerTest {
     var session = buildSession();
     streamingService.setSession(session);
     session.setHandle(mintHandle(1L, TranscodeStatus.FAILED));
-    runtimeRegistry.save(session);
     transcodeExecutor.refuseTarget(ExecutionTargetId.LOCAL);
 
     var result =
@@ -820,7 +818,6 @@ class StreamControllerTest {
       throws Exception {
     var session = buildRenditionsSession();
     streamingService.setSession(session);
-    runtimeRegistry.save(session);
     rig.lifecycle().startFirstListedVariant(session);
     JobAttemptCompletionFixture.runningAttemptCompletion()
         .rig(rig)

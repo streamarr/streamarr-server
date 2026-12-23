@@ -814,13 +814,16 @@ public class ProducerLifecycleService {
         .orElseGet(() -> VariantMedia.firstListed(session));
   }
 
-  /** A session that no longer exists advertises nothing to refuse, so this answers false. */
-  public boolean isUnadvertisedMediaSegment(
-      @NonNull StreamSessionRegistration registration, String segmentName) {
+  /**
+   * Whether the playlists of this start can list the segment. A start that ended advertises
+   * nothing, so no request of it reads what a later start stored.
+   */
+  public boolean advertises(
+      @NonNull StreamSessionRegistration registration, @NonNull String segmentName) {
     return runtimeRegistry
         .find(registration)
-        .map(session -> media.unadvertised(session, segmentName))
-        .orElse(false);
+        .filter(session -> !media.unadvertised(session, segmentName))
+        .isPresent();
   }
 
   private void withSessionLock(UUID sessionId, Runnable action) {

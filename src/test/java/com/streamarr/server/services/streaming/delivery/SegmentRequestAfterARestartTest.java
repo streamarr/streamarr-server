@@ -19,6 +19,7 @@ import com.streamarr.server.fakes.FakeTranscodeExecutor;
 import com.streamarr.server.fakes.PausingMutexFactory;
 import com.streamarr.server.fixtures.StreamingRigFixture;
 import com.streamarr.server.properties.StreamingProperties;
+import com.streamarr.server.services.streaming.segment.SegmentNames;
 import com.streamarr.server.services.streaming.streamsession.HlsStreamingService;
 import com.streamarr.server.support.BoundedTask;
 import java.time.Duration;
@@ -59,13 +60,13 @@ class SegmentRequestAfterARestartTest {
   private final FakeTranscodeExecutor workers = new FakeTranscodeExecutor();
   private final FakeSegmentStore segments = new FakeSegmentStore();
   private final PausingMutexFactory mutexes = new PausingMutexFactory();
+  private final FakeRuntimeStreamSessionRegistry registry = new FakeRuntimeStreamSessionRegistry();
   private final UUID streamSessionId = UUID.randomUUID();
   private SegmentDeliveryCoordinator coordinator;
   private HlsStreamingService streaming;
 
   @BeforeEach
   void setUp() {
-    var registry = new FakeRuntimeStreamSessionRegistry();
     var rig =
         StreamingRigFixture.streamingRigBuilder()
             .transcodeExecutor(workers)
@@ -117,25 +118,41 @@ class SegmentRequestAfterARestartTest {
     }
   }
 
-  // The request found its stream session just before a sweep ended it.
   @ParameterizedTest(name = "{0}")
   @EnumSource(Requested.class)
   @DisplayName(
-      "Should start no job attempt in the restarted stream session when a request from before the"
-          + " restart arrives after it")
-  void shouldStartNoJobAttemptWhenARequestFromBeforeTheRestartArrivesAfterIt(Requested requested)
+      "Should answer no segment past the end of the media when a request from before the restart"
+          + " names one that the restarted stream session stored")
+  void shouldAnswerNoSegmentPastTheEndWhenARequestFromBeforeTheRestartNamesOneOfTheRestart(
+      Requested requested) throws Exception {
+    var ended = started();
+    var restarted = startAgain();
+    segments.addSegment(restarted.getRegistration(), storedName(requested, 999), new byte[] {1});
+
+    try (var request = request(requested, ended, 999)) {
+      assertThat(request.await(BOUND)).isInstanceOf(SegmentDelivery.SessionEnded.class);
+    }
+  }
+
+  @ParameterizedTest(name = "{0}")
+  @EnumSource(Requested.class)
+  @DisplayName(
+      "Should start no job attempt in the restarted stream session when the restart comes after a"
+          + " request of the earlier start was admitted")
+  void shouldStartNoJobAttemptWhenTheRestartComesAfterARequestWasAdmitted(Requested requested)
       throws Exception {
     var ended = started();
     play(ended);
-    var restarted = startAgain();
     var startedBefore = workers.getStartedRequests().size();
+    var restarted = new AtomicReference<StreamSession>();
+    registry.afterNextLookUp(() -> restarted.set(startAgain()));
 
     try (var request = request(requested, ended, 40)) {
       assertThat(request.await(BOUND)).isInstanceOf(SegmentDelivery.SessionEnded.class);
     }
 
     assertThat(workers.getStartedRequests()).hasSize(startedBefore);
-    assertThat(restarted.getVariantHandles()).isEmpty();
+    assertThat(restarted.get().getVariantHandles()).isEmpty();
   }
 
   // Two free job slots run both variants of the restart, so the request needs no room any more.
@@ -288,6 +305,14 @@ class SegmentRequestAfterARestartTest {
           case AUDIO_RENDITION ->
               coordinator.deliverAudioRendition(registration, OTHER_TRACK, name);
         });
+  }
+
+  private static String storedName(Requested requested, int segmentIndex) {
+    var name = SegmentNames.mediaSegmentName(segmentIndex);
+    return switch (requested) {
+      case VIDEO -> SegmentNames.storedSegmentName("480p", name);
+      case AUDIO_RENDITION -> SegmentNames.storedAudioRenditionSegmentName(OTHER_TRACK, name);
+    };
   }
 
   private void wake(Requested requested) {
