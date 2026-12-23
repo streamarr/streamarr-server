@@ -3217,7 +3217,7 @@ class SegmentDeliveryCoordinatorTest {
     try (var recovery = BoundedTask.start(() -> lifecycle.recoverResolved(request).result())) {
       holding.awaitHeldStop();
       try (var removal = BoundedTask.start(() -> lifecycle.removeSession(id))) {
-        assertThat(removal.await(Duration.ofSeconds(2))).isTrue();
+        assertThat(removal.await(Duration.ofSeconds(2))).isPresent();
         lifecycle.stopForDestroy(id);
         coordinator.forgetSession(id);
       } finally {
