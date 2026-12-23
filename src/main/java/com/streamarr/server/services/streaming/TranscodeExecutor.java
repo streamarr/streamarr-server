@@ -45,6 +45,12 @@ public interface TranscodeExecutor {
   void stopVariant(StreamSessionRegistration registration, String variantLabel, UUID attemptId);
 
   /**
+   * Stops the left variant's job attempt only if the room is still needed when the command is sent
+   * (ADR 0089). Answers whether the left variant's job attempt no longer runs.
+   */
+  boolean stopLeftVariant(LeftVariantStop stop);
+
+  /**
    * Tells the execution target which of its job attempts to pause while a seek's first segment is
    * pending there, replacing the job attempts that it named before; an empty set resumes them all
    * (ADR 0044, seek priority). The target resumes each one after the hold limit at the latest.
@@ -59,6 +65,13 @@ public interface TranscodeExecutor {
   void holdBack(ExecutionTargetId target, Map<UUID, Duration> releaseAfterByJobAttempt);
 
   boolean isRunning(StreamSessionRegistration registration, String variantLabel);
+
+  /**
+   * Whether the variant's job attempt runs, and no failure of its stream session or of its hardware
+   * encoder is known. Never waits for a dispatch or a stop, so another thread can end the job
+   * attempt at once: a caller that starts or stops anything asks the other questions instead.
+   */
+  boolean isRunningWithoutKnownFailure(StreamSessionRegistration registration, String variantLabel);
 
   /**
    * The execution target that runs the variant's job attempt. Empty when no job attempt of the
@@ -84,13 +97,15 @@ public interface TranscodeExecutor {
    * The execution target whose worker refused this job attempt of a copy because its copy cap was
    * full. Empty for any other job attempt, and once the stream session is destroyed.
    */
-  Optional<ExecutionTargetId> refusedCopyStart(UUID jobAttemptId);
+  Optional<ExecutionTargetId> refusedCopyStart(
+      StreamSessionRegistration registration, UUID jobAttemptId);
 
   /**
    * Removes and returns the execution target whose worker refused this job attempt because it runs
    * its maximum number of encodes (ADR 0089). Empty for any other job attempt, and after one take.
    */
-  Optional<ExecutionTargetId> takeRefusedEncodeStart(UUID jobAttemptId);
+  Optional<ExecutionTargetId> takeRefusedEncodeStart(
+      StreamSessionRegistration registration, UUID jobAttemptId);
 
   boolean isHealthy();
 

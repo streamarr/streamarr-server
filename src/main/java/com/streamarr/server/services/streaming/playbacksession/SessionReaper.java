@@ -2,6 +2,7 @@ package com.streamarr.server.services.streaming.playbacksession;
 
 import com.streamarr.server.domain.streaming.StreamDelivery;
 import com.streamarr.server.domain.streaming.StreamSession;
+import com.streamarr.server.domain.streaming.StreamSessionRegistration;
 import com.streamarr.server.properties.StreamingProperties;
 import com.streamarr.server.services.serversettings.ServerSettingsService;
 import com.streamarr.server.services.streaming.ContainedFailureMetrics;
@@ -15,7 +16,6 @@ import java.time.Duration;
 import java.time.Instant;
 import java.util.Comparator;
 import java.util.Optional;
-import java.util.UUID;
 import lombok.Builder;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
@@ -52,7 +52,7 @@ public class SessionReaper {
       try {
         processSession(session, now, expiryCutoff);
       } catch (RuntimeException e) {
-        log.error("Failed to reap session {}", session.getSessionId(), e);
+        log.error("Failed to reap session {}", session.getStreamSessionId(), e);
       }
     }
 
@@ -65,27 +65,25 @@ public class SessionReaper {
   // SegmentDeliveryCoordinator, and a dead producer nobody watches is just an idle session.
   private void processSession(StreamSession session, Instant now, Instant expiryCutoff) {
     if (session.getLastAccessedAt().isBefore(expiryCutoff)) {
-      end(session.getSessionId(), expiryCutoff);
+      end(session.getRegistration(), expiryCutoff);
       return;
     }
 
     if (isIdle(session, now) && session.hasActiveTranscodes()) {
-      suspend(session.getSessionId(), now.minus(properties.sessionTimeout()));
+      suspend(session.getRegistration(), now.minus(properties.sessionTimeout()));
     }
   }
 
-  // The playback session closes before the stream ID can start again, so the sweep never closes one
-  // that a request just started again.
-  private void end(UUID sessionId, Instant lastAccessCutoff) {
+  private void end(StreamSessionRegistration registration, Instant lastAccessCutoff) {
     if (streamingService.endSessionIfLastAccessedBefore(
-        sessionId, lastAccessCutoff, this::closePlaybackSession)) {
-      log.info("Ended expired session {}", sessionId);
+        registration, lastAccessCutoff, playbackSessionService.closeOf(registration))) {
+      log.info("Ended expired session {}", registration.streamSessionId());
     }
   }
 
-  private void suspend(UUID sessionId, Instant lastAccessCutoff) {
-    if (producerLifecycle.suspendIfLastAccessedBefore(sessionId, lastAccessCutoff)) {
-      log.info("Suspended idle session {}", sessionId);
+  private void suspend(StreamSessionRegistration registration, Instant lastAccessCutoff) {
+    if (producerLifecycle.suspendIfLastAccessedBefore(registration, lastAccessCutoff)) {
+      log.info("Suspended idle session {}", registration.streamSessionId());
     }
   }
 
@@ -113,7 +111,7 @@ public class SessionReaper {
           return;
         }
 
-        evict(session.getSessionId());
+        evict(session.getRegistration());
       }
     } catch (UncheckedIOException failure) {
       containedFailures.countDiskSpaceReadFailure();
@@ -125,12 +123,13 @@ public class SessionReaper {
     return segmentFolderSpace.freeFraction() < MINIMUM_FREE_FRACTION;
   }
 
-  private void evict(UUID sessionId) {
+  private void evict(StreamSessionRegistration registration) {
+    var sessionId = registration.streamSessionId();
     var lastAccessCutoff = clock.instant().minus(properties.sessionTimeout());
     try {
       // The removal is one step with request access, so a session a player resumed stays.
       if (streamingService.evictSessionIfLastAccessedBefore(
-          sessionId, lastAccessCutoff, this::closePlaybackSession)) {
+          registration, lastAccessCutoff, playbackSessionService.closeOf(registration))) {
         log.info("Evicted idle session {} to free disk space", sessionId);
         meterRegistry.counter(EVICTION_METRIC).increment();
       }
@@ -144,15 +143,6 @@ public class SessionReaper {
       playbackSessionService.reapExpired(now, retention);
     } catch (RuntimeException failure) {
       log.warn("Failed to reap expired logical playback sessions", failure);
-    }
-  }
-
-  private void closePlaybackSession(StreamSession ended) {
-    try {
-      playbackSessionService.closeOwningStream(ended);
-    } catch (RuntimeException failure) {
-      log.warn(
-          "Failed to close logical playback for expired stream {}", ended.getSessionId(), failure);
     }
   }
 

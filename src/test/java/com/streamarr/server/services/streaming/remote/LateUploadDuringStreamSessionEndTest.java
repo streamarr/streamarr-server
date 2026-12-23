@@ -53,6 +53,7 @@ class LateUploadDuringStreamSessionEndTest {
     var stoppedJob = variantJob();
     var lateJob = otherVariantOf(stoppedJob);
     var streamSessionId = fromProto(stoppedJob.getStreamSessionId());
+    lateStore.acceptSegmentsOf(reg(streamSessionId));
     var stopped = connectAndStart(listener, FIRST_STOPPED, stoppedJob);
     var leaving = connectAndStart(listener, LAST_STOPPED, lateJob);
 
@@ -76,7 +77,7 @@ class LateUploadDuringStreamSessionEndTest {
         stoppedStore.releasePublication();
         assertThat(end).succeedsWithin(BOUND);
         assertThat(stoppedUpload).succeedsWithin(BOUND);
-        lateStore.deleteSession(reg(streamSessionId));
+        lateStore.deleteSegmentsOf(reg(streamSessionId));
 
         lateStore.releasePublication();
 

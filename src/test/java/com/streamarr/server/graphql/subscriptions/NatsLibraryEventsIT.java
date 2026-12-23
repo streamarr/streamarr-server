@@ -215,7 +215,7 @@ class NatsLibraryEventsIT extends AbstractIntegrationTest {
         .contains(kept.playbackSessionId())
         .doesNotContain(removed.playbackSessionId());
     assertThat(streams.getAllSessions())
-        .extracting(StreamSession::getSessionId)
+        .extracting(StreamSession::getStreamSessionId)
         .as("this server instance's stream sessions after the removal")
         .contains(kept.streamSessionId())
         .doesNotContain(removed.streamSessionId());

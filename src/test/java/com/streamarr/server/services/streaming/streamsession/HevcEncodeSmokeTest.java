@@ -3,9 +3,9 @@ package com.streamarr.server.services.streaming.streamsession;
 import static com.streamarr.server.fixtures.ClientCapabilityDeclarationFixture.declarationBuilderFor;
 import static com.streamarr.server.fixtures.ClientCapabilityDeclarationFixture.h264EntryBuilder;
 import static com.streamarr.server.fixtures.ClientCapabilityDeclarationFixture.hevcEntryBuilder;
-import static com.streamarr.server.fixtures.HlsStreamingServiceFixture.hlsStreamingServiceBuilder;
 import static com.streamarr.server.fixtures.PlaybackProbeServiceFixture.playbackProbeServiceBuilder;
 import static com.streamarr.server.fixtures.StreamSessionFixture.createStreamSessionCommandBuilder;
+import static com.streamarr.server.fixtures.StreamSessionServiceFixture.streamSessionServiceBuilder;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.awaitility.Awaitility.await;
 
@@ -84,7 +84,7 @@ class HevcEncodeSmokeTest {
   private FakeMediaFileRepository mediaFileRepository;
   private FakeMediaFileContainerInfoRepository probeRepository;
   private LocalSegmentStore segmentStore;
-  private HlsStreamingService streamingService;
+  private StreamSessionService streamingService;
   private HlsPlaylistService playlistService;
   private SegmentDeliveryCoordinator coordinator;
   private RemoteFfprobeService probes;
@@ -129,7 +129,7 @@ class HevcEncodeSmokeTest {
     mediaFileRepository = new FakeMediaFileRepository();
     probeRepository = new FakeMediaFileContainerInfoRepository();
     streamingService =
-        hlsStreamingServiceBuilder()
+        streamSessionServiceBuilder()
             .meterRegistry(new SimpleMeterRegistry())
             .mediaFileRepository(mediaFileRepository)
             .transcodeExecutor(transcodeExecutor)
@@ -154,7 +154,7 @@ class HevcEncodeSmokeTest {
       if (streamingService != null) {
         streamingService
             .getAllSessions()
-            .forEach(session -> streamingService.destroySession(session.getSessionId()));
+            .forEach(session -> streamingService.endStreamSession(session.getRegistration()));
       }
     } finally {
       if (workerFixture != null) {
@@ -385,11 +385,10 @@ class HevcEncodeSmokeTest {
 
   // The variant's first media segment starts its job attempt, unless the stream session started it.
   private byte[] producedInitializationSegment(StreamSession session, QualityVariant variant) {
-    var sessionId = session.getSessionId();
     var label = variant.label();
     var initialization =
         SegmentNames.storedSegmentName(label, SegmentNames.INITIALIZATION_SEGMENT_NAME);
-    coordinator.deliver(sessionId, label, SegmentNames.mediaSegmentName(0));
+    coordinator.deliver(session.getRegistration(), label, SegmentNames.mediaSegmentName(0));
     await("the initialization segment of " + label)
         .atMost(DELIVERY_LIMIT)
         .until(() -> segmentStore.segmentExists(session.getRegistration(), initialization));

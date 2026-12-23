@@ -5,6 +5,7 @@ import static com.streamarr.server.services.streaming.remote.upload.SegmentUploa
 import static org.assertj.core.api.Assertions.assertThat;
 
 import com.google.protobuf.ByteString;
+import com.streamarr.server.domain.streaming.StreamSessionRegistration;
 import com.streamarr.server.fakes.FakeSegmentStore;
 import com.streamarr.server.fakes.ForwardingPreparedSegment;
 import com.streamarr.server.services.streaming.remote.FakeSegmentUploadSessions;
@@ -96,10 +97,11 @@ class SegmentUploadReclaimTest {
     var store =
         new FakeSegmentStore() {
           @Override
-          public PreparedSegment prepareSegment(UUID sessionId, String segmentName) {
+          public PreparedSegment prepareSegment(
+              StreamSessionRegistration registration, String segmentName) {
             clock.advance(MAXIMUM_UPLOAD_AGE.plusSeconds(1));
             admitted(admission.tryAdmit(UUID.randomUUID())).close();
-            return new ForwardingPreparedSegment(super.prepareSegment(sessionId, segmentName)) {
+            return new ForwardingPreparedSegment(super.prepareSegment(registration, segmentName)) {
               @Override
               public void close() {
                 discarded.set(true);

@@ -51,7 +51,7 @@ class HardwareEncoderFailureListenerTest {
           + " requests fails")
   void shouldContinueInSoftwareWhenTheHardwareEncoderOfTheRequestedVariantFails() {
     var session = startedLadderSession();
-    lifecycle.prepareRequestedVariant(session.getSessionId(), "480p", "480p/segment0.m4s");
+    lifecycle.prepareRequestedVariant(session.getRegistration(), "480p", "480p/segment0.m4s");
     var failure = failureOf(session, "480p");
 
     listener.onHardwareEncoderFailed(failure);
@@ -59,7 +59,7 @@ class HardwareEncoderFailureListenerTest {
     assertThat(events.getEventsOfType(RequestedVariantHardwareEncoderFailedEvent.class))
         .containsExactly(
             RequestedVariantHardwareEncoderFailedEvent.builder()
-                .streamSessionId(failure.streamSessionId())
+                .registration(failure.registration())
                 .variantLabel("480p")
                 .build());
   }
@@ -80,15 +80,34 @@ class HardwareEncoderFailureListenerTest {
   @DisplayName(
       "Should keep the stream session playing when a left variant's hardware encoder fails")
   void shouldKeepTheStreamSessionPlayingWhenALeftVariantsHardwareEncoderFails() {
-    var session = startedLadderSession();
-    var sessionId = session.getSessionId();
-    lifecycle.completeVariantSwitch(
-        lifecycle.prepareRequestedVariant(sessionId, "480p", "480p/segment0.m4s"));
-    lifecycle.prepareRequestedVariant(sessionId, "1080p", "1080p/segment1.m4s");
+    var session = sessionThatLeft480pFor1080p();
 
     listener.onHardwareEncoderFailed(failureOf(session, "480p"));
 
     assertThat(events.getEventsOfType(RequestedVariantHardwareEncoderFailedEvent.class)).isEmpty();
+  }
+
+  // The end removes the stream session first and stops its job attempts afterwards.
+  @Test
+  @DisplayName(
+      "Should not continue in software when a left variant's hardware encoder fails while the"
+          + " stream session ends")
+  void shouldNotContinueInSoftwareWhenALeftVariantsHardwareEncoderFailsWhileTheStreamSessionEnds() {
+    var session = sessionThatLeft480pFor1080p();
+    lifecycle.removeSession(session.getRegistration());
+
+    listener.onHardwareEncoderFailed(failureOf(session, "480p"));
+
+    assertThat(events.getEventsOfType(RequestedVariantHardwareEncoderFailedEvent.class)).isEmpty();
+  }
+
+  private StreamSession sessionThatLeft480pFor1080p() {
+    var session = startedLadderSession();
+    var registration = session.getRegistration();
+    lifecycle.completeVariantSwitch(
+        lifecycle.prepareRequestedVariant(registration, "480p", "480p/segment0.m4s"));
+    lifecycle.prepareRequestedVariant(registration, "1080p", "1080p/segment1.m4s");
+    return session;
   }
 
   private StreamSession startedLadderSession() {

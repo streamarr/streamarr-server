@@ -1,6 +1,7 @@
 package com.streamarr.server.fixtures;
 
 import com.streamarr.server.config.StreamingConfig;
+import com.streamarr.server.domain.streaming.StreamSessionRegistration;
 import com.streamarr.server.fakes.CapturingEventPublisher;
 import com.streamarr.server.properties.StreamingProperties;
 import com.streamarr.server.services.concurrency.MutexFactory;
@@ -13,13 +14,12 @@ import com.streamarr.server.services.streaming.delivery.AnsweredWithoutSegmentMe
 import com.streamarr.server.services.streaming.delivery.HeldSegmentRequests;
 import com.streamarr.server.services.streaming.delivery.PassedOverAudioSegments;
 import com.streamarr.server.services.streaming.delivery.SegmentDeliveryCoordinator;
+import com.streamarr.server.services.streaming.streamsession.JobAttemptPauser;
 import com.streamarr.server.services.streaming.streamsession.MediaSegmentPublicationListener;
 import com.streamarr.server.services.streaming.streamsession.ProducerLifecycleService;
-import com.streamarr.server.services.streaming.streamsession.SeekPriority;
 import io.micrometer.core.instrument.MeterRegistry;
 import io.micrometer.core.instrument.simple.SimpleMeterRegistry;
 import java.time.Clock;
-import java.util.UUID;
 import lombok.Builder;
 import org.springframework.context.ApplicationEventPublisher;
 
@@ -34,28 +34,26 @@ public final class StreamingRigFixture {
       StreamingProperties properties,
       RuntimeStreamSessionRegistry runtimeRegistry,
       Clock clock,
-      Clock seekPriorityClock,
+      Clock jobAttemptPauserClock,
       NanoClock nanoClock,
       HeldSegmentRequests heldRequests,
-      MutexFactory<UUID> sessionMutex,
+      MutexFactory<StreamSessionRegistration> sessionMutex,
       ApplicationEventPublisher eventPublisher,
       MeterRegistry meterRegistry) {
     var meters = meterRegistry == null ? new SimpleMeterRegistry() : meterRegistry;
     var unservedSegments = UnservedSegmentsFixture.unservedSegmentsCountingInto(meters);
     var held = heldRequests == null ? new HeldSegmentRequests(meters) : heldRequests;
-    var seekPriority =
-        seekPriorityClock == null
+    var jobAttemptPauser =
+        jobAttemptPauserClock == null
             ? new StreamingConfig()
-                .seekPriority(
-                    transcodeExecutor, segmentStore, properties, runtimeRegistry, held, meters)
-            : SeekPriority.builder()
+                .jobAttemptPauser(transcodeExecutor, properties, runtimeRegistry, held, meters)
+            : JobAttemptPauser.builder()
                 .transcodeExecutor(transcodeExecutor)
-                .segmentStore(segmentStore)
                 .runtimeRegistry(runtimeRegistry)
                 .properties(properties)
                 .heldRequests(held)
                 .meterRegistry(meters)
-                .clock(seekPriorityClock)
+                .clock(jobAttemptPauserClock)
                 .build();
     var lifecycle =
         ProducerLifecycleService.builder()
@@ -66,7 +64,8 @@ public final class StreamingRigFixture {
             .eventPublisher(eventPublisher == null ? new CapturingEventPublisher() : eventPublisher)
             .sessionMutex(sessionMutex == null ? new MutexFactory<>() : sessionMutex)
             .clock(clock == null ? Clock.systemUTC() : clock)
-            .seekPriority(seekPriority)
+            .jobAttemptPauser(jobAttemptPauser)
+            .unservedSegments(unservedSegments)
             .build();
     var passedOverAudioSegments = new PassedOverAudioSegments(runtimeRegistry);
     var coordinator =
@@ -85,9 +84,9 @@ public final class StreamingRigFixture {
         .lifecycle(lifecycle)
         .coordinator(coordinator)
         .unservedSegments(unservedSegments)
-        .mediaSegmentPublications(new MediaSegmentPublicationListener(seekPriority))
+        .mediaSegmentPublications(new MediaSegmentPublicationListener(jobAttemptPauser))
         .passedOverAudioSegments(passedOverAudioSegments)
-        .seekPriority(seekPriority)
+        .jobAttemptPauser(jobAttemptPauser)
         .build();
   }
 
@@ -102,5 +101,5 @@ public final class StreamingRigFixture {
       UnservedSegments unservedSegments,
       MediaSegmentPublicationListener mediaSegmentPublications,
       PassedOverAudioSegments passedOverAudioSegments,
-      SeekPriority seekPriority) {}
+      JobAttemptPauser jobAttemptPauser) {}
 }

@@ -5,7 +5,6 @@ import static com.streamarr.server.fixtures.PlaybackSessionFixture.playbackReque
 import static com.streamarr.server.fixtures.PlaybackSessionFixture.playbackServiceBuilder;
 import static com.streamarr.server.fixtures.PlaybackSessionFixture.startPlaybackBuilder;
 import static com.streamarr.server.fixtures.ProbeFixture.audioStreamBuilder;
-import static com.streamarr.server.fixtures.Registrations.reg;
 import static com.streamarr.server.fixtures.StreamSessionFixture.defaultProbeBuilder;
 import static com.streamarr.server.fixtures.StreamSessionFixture.directPlaySessionBuilder;
 import static com.streamarr.server.fixtures.StreamSessionFixture.fullTranscodeDecision;
@@ -26,6 +25,7 @@ import com.streamarr.server.domain.streaming.ReplacementAudioTrack;
 import com.streamarr.server.domain.streaming.SessionAudioDelivery;
 import com.streamarr.server.domain.streaming.StreamInfo;
 import com.streamarr.server.domain.streaming.StreamSession;
+import com.streamarr.server.domain.streaming.StreamSessionRegistration;
 import com.streamarr.server.domain.streaming.StreamSessionSubtitles;
 import com.streamarr.server.domain.streaming.StreamingOptions;
 import com.streamarr.server.domain.streaming.TranscodeFailure;
@@ -485,7 +485,7 @@ class AudioReplacementTrackTest {
                 accepted(
                     playback.switchAudioTrack(
                         switchTo(started, FRENCH)
-                            .streamSessionId(creations.getLast().streamSessionId())
+                            .streamSessionId(creations.getLast().registration().streamSessionId())
                             .build())));
 
     failTheCopyOf(started);
@@ -631,12 +631,12 @@ class AudioReplacementTrackTest {
             ? Optional.of(SwitchedTrack.AUDIO)
             : Optional.empty();
     events.clear();
-    var starting = new CompletableFuture<UUID>();
+    var starting = new CompletableFuture<StreamSessionRegistration>();
     var release = new CompletableFuture<Void>();
     streams.shapeSessionsByCommand((creation, session) -> {
       var shaped = playingOneTrackBesideTheOther(creation, session);
       if (creation.audioTrackPosition().isEmpty()) {
-        starting.complete(creation.streamSessionId());
+        starting.complete(creation.registration());
         release.orTimeout(10, TimeUnit.SECONDS).join();
         return shaped;
       }
@@ -660,10 +660,10 @@ class AudioReplacementTrackTest {
     try (var executor = Executors.newVirtualThreadPerTaskExecutor()) {
       var answer =
           executor.submit(() -> playback.switchAudioTrack(switchTo(encoding, FRENCH).build()));
-      UUID returning;
+      StreamSessionRegistration returning;
       try {
         returning = starting.get(10, TimeUnit.SECONDS);
-        assertThat(returning).isNotEqualTo(creations.get(creations.size() - 2).streamSessionId());
+        assertThat(returning).isNotEqualTo(creations.get(creations.size() - 2).registration());
         var observed = playback.observe(request).orElseThrow();
         assertThat(observed.currentFormatAttempt())
             .isEqualTo(new PlaybackFormatAttempt.Pending(returning));
@@ -679,7 +679,7 @@ class AudioReplacementTrackTest {
       assertThat(result.trackSwitchFailure()).isEqualTo(expectedFailure);
       var settled = result.currentFormatAttempt();
       assertThat(settled).isInstanceOf(PlaybackFormatAttempt.Ready.class);
-      assertThat(settled.streamSessionId()).isEqualTo(returning);
+      assertThat(settled.registration()).isEqualTo(returning);
       assertThat(events.getEventsOfType(PlaybackSessionChangedEvent.class))
           .containsExactly(change, change, change);
     }
@@ -715,11 +715,12 @@ class AudioReplacementTrackTest {
     whileTheNextStreamSessionStarts =
         () ->
             playback.onRequestedVariantHardwareEncoderFailed(
-                new RequestedVariantHardwareEncoderFailedEvent(streamIdOf(started), "default"));
+                new RequestedVariantHardwareEncoderFailedEvent(registrationOf(started), "default"));
 
     var switched = accepted(playback.switchAudioTrack(switchTo(started, FRENCH).build()));
 
-    assertThat(streamIdOf(switched)).isEqualTo(creations.getLast().streamSessionId());
+    assertThat(streamIdOf(switched))
+        .isEqualTo(creations.getLast().registration().streamSessionId());
     assertThat(creations.getLast().audioTrackPosition()).hasValue(FRENCH);
     assertThat(switched.formatAttemptCount()).isEqualTo(1);
     assertThat(liveStreamSessions()).containsExactly(streamIdOf(switched));
@@ -806,7 +807,7 @@ class AudioReplacementTrackTest {
           + " when a later switch's replacement returned as well")
   void shouldRefuseASwitchWhoseReplacementReturnedWhenALaterSwitchReturnedAsWell() {
     var started = acceptedPlayback(playback.start(command));
-    streams.beforeNextDestroy(() -> {
+    streams.beforeNextEnd(() -> {
       failTheSpecificationOf(current(started));
       var again = accepted(playback.switchAudioTrack(switchTo(current(started), FRENCH).build()));
       failTheSpecificationOf(again);
@@ -826,7 +827,7 @@ class AudioReplacementTrackTest {
   void shouldRefuseASwitchWithItsOwnFailureWhenALaterSwitchsEarlierTrackCannotStart() {
     var started = acceptedPlayback(playback.start(command));
     var noCapacity = new CreateStreamSessionRejection.TranscodeCapacityUnavailable();
-    streams.beforeNextDestroy(() -> {
+    streams.beforeNextEnd(() -> {
       failTheSpecificationOf(current(started));
       var again = accepted(playback.switchAudioTrack(switchTo(current(started), FRENCH).build()));
       streams.rejectNextCreation(noCapacity);
@@ -1100,13 +1101,13 @@ class AudioReplacementTrackTest {
 
   private void storeTheFirstMediaSegmentOf(PlaybackSessionSnapshot snapshot) {
     playback.onMediaSegmentStored(
-        new MediaSegmentStoredEvent(reg(streamIdOf(snapshot)), "segment0.m4s"));
+        new MediaSegmentStoredEvent(registrationOf(snapshot), "segment0.m4s"));
   }
 
   private void failTheSpecificationOf(PlaybackSessionSnapshot snapshot) {
     playback.onTerminalTranscodeFailure(
         TerminalTranscodeFailureEvent.builder()
-            .registration(reg(streamIdOf(snapshot)))
+            .registration(registrationOf(snapshot))
             .jobAttemptId(UUID.randomUUID())
             .variantLabel("default")
             .failure(TranscodeFailure.INVALID_SPECIFICATION)
@@ -1125,7 +1126,7 @@ class AudioReplacementTrackTest {
 
   private void failTheCopyOf(PlaybackSessionSnapshot snapshot) {
     playback.onVideoCopyOutputMismatch(
-        new VideoCopyOutputMismatchEvent(reg(streamIdOf(snapshot)), UUID.randomUUID(), "default"));
+        new VideoCopyOutputMismatchEvent(registrationOf(snapshot), UUID.randomUUID(), "default"));
   }
 
   private PlaybackSessionSnapshot current(PlaybackSessionSnapshot snapshot) {
@@ -1134,13 +1135,17 @@ class AudioReplacementTrackTest {
 
   private StreamSession streamSessionOf(PlaybackSessionSnapshot snapshot) {
     return streams.getAllSessions().stream()
-        .filter(session -> session.getSessionId().equals(streamIdOf(snapshot)))
+        .filter(session -> session.getStreamSessionId().equals(streamIdOf(snapshot)))
         .findFirst()
         .orElseThrow();
   }
 
   private List<UUID> liveStreamSessions() {
-    return streams.getAllSessions().stream().map(StreamSession::getSessionId).toList();
+    return streams.getAllSessions().stream().map(StreamSession::getStreamSessionId).toList();
+  }
+
+  private static StreamSessionRegistration registrationOf(PlaybackSessionSnapshot snapshot) {
+    return snapshot.currentFormatAttempt().registration();
   }
 
   private static UUID streamIdOf(PlaybackSessionSnapshot snapshot) {

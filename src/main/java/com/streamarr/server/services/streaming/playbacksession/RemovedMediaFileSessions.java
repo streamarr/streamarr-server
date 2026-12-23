@@ -35,8 +35,8 @@ public class RemovedMediaFileSessions {
       closePlaybackSessions(mediaFileIds);
       streamingService.getAllSessions().stream()
           .filter(session -> mediaFileIds.contains(session.getMediaFileId()))
-          .map(StreamSession::getSessionId)
-          .forEach(streamingService::destroySession);
+          .map(StreamSession::getRegistration)
+          .forEach(streamingService::endStreamSession);
     } catch (Exception e) {
       log.warn("Failed to terminate streaming sessions: {}", e.getMessage());
     }

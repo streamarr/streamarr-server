@@ -16,11 +16,15 @@ import io.micrometer.core.instrument.Counter;
 import io.micrometer.core.instrument.MeterRegistry;
 import java.util.List;
 import java.util.Map;
+import java.util.Objects;
 import java.util.Optional;
-import java.util.Set;
 import java.util.UUID;
 import java.util.concurrent.ConcurrentHashMap;
+import java.util.concurrent.atomic.AtomicBoolean;
+import java.util.concurrent.atomic.AtomicReference;
+import java.util.function.BooleanSupplier;
 import java.util.function.Supplier;
+import java.util.function.UnaryOperator;
 import java.util.stream.Stream;
 import lombok.NonNull;
 import lombok.extern.slf4j.Slf4j;
@@ -33,14 +37,9 @@ final class JobAttempts {
       "streamarr.streaming.encoder_backend_mismatches";
 
   private final Map<UUID, ActiveJobAttempt> assignments = new ConcurrentHashMap<>();
-  private final Map<UUID, TranscodeFailure> terminalFailures = new ConcurrentHashMap<>();
-  // The labels of each stream session's variants whose hardware encoder failed (ADR 0044).
-  private final Map<UUID, Set<String>> hardwareEncoderFailures = new ConcurrentHashMap<>();
-  // Keyed by job attempt. Each entry lasts until its stream session is destroyed.
-  private final Map<UUID, RefusedStart> refusedCopyStarts = new ConcurrentHashMap<>();
-  // Keyed by job attempt. Each entry lasts until recovery takes it or its stream session is
-  // destroyed.
-  private final Map<UUID, RefusedStart> refusedEncodeStarts = new ConcurrentHashMap<>();
+  // Each entry lasts until its stream session is destroyed. No single lock covers every thread
+  // that records or reads failures, so each change replaces the record in one step.
+  private final Map<StreamSessionRegistration, KnownFailures> failures = new ConcurrentHashMap<>();
   private final Counter initializationSegmentMismatches;
   private final Counter encoderBackendMismatches;
   private final HeldSegmentRequests heldRequests;
@@ -123,17 +122,21 @@ final class JobAttempts {
   }
 
   boolean tryStop(ActiveJobAttempt attempt) {
-    if (!attempt.stop()) {
-      return false;
-    }
-
-    stopped(attempt);
-    return true;
+    return tryStopIf(attempt, () -> true);
   }
 
-  private void stopped(ActiveJobAttempt attempt) {
-    attempt.releaseUploads();
-    wakeHeldRequests(attempt);
+  boolean tryStopIf(ActiveJobAttempt attempt, BooleanSupplier condition) {
+    return stopIf(attempt, condition) == ActiveJobAttempt.StopOutcome.STOPPED;
+  }
+
+  private ActiveJobAttempt.StopOutcome stopIf(ActiveJobAttempt attempt, BooleanSupplier condition) {
+    var outcome = attempt.stopIf(condition);
+    if (outcome == ActiveJobAttempt.StopOutcome.STOPPED) {
+      attempt.releaseUploads();
+      wakeHeldRequests(attempt);
+    }
+
+    return outcome;
   }
 
   sealed interface FailureReport {
@@ -170,67 +173,85 @@ final class JobAttempts {
   }
 
   private void rememberFailure(ActiveJobAttempt attempt, JobFailure failure) {
-    var stream = attempt.registration.streamSessionId();
+    var target = attempt.route.executionTargetId();
     switch (failure) {
-      case JobFailure.Terminal terminal -> terminalFailures.put(stream, terminal.reason());
-      case JobFailure.Recovery.HARDWARE_ENCODER_FAILED -> markHardwareEncoderFailure(attempt);
+      case JobFailure.Terminal terminal ->
+          remember(attempt, known -> known.withTerminal(terminal.reason()));
+      case JobFailure.Recovery.HARDWARE_ENCODER_FAILED ->
+          markHardwareEncoderFailureIf(attempt, () -> true);
       case JobFailure.Recovery.COPY_CAP_REACHED ->
-          refusedCopyStarts.put(
-              attempt.id, new RefusedStart(stream, attempt.route.executionTargetId()));
+          remember(attempt, known -> known.withRefusedCopy(attempt.id, target));
       case JobFailure.Recovery.ENCODE_CAP_REACHED ->
-          refusedEncodeStarts.put(
-              attempt.id, new RefusedStart(stream, attempt.route.executionTargetId()));
+          remember(attempt, known -> known.withRefusedEncode(attempt.id, target));
       case JobFailure.Recovery.RETRY -> {
         // Nothing survives the attempt.
       }
     }
   }
 
-  private void markHardwareEncoderFailure(ActiveJobAttempt attempt) {
+  private void remember(ActiveJobAttempt attempt, UnaryOperator<KnownFailures> learned) {
+    failures.compute(attempt.registration, (_, known) -> learned.apply(orNone(known)));
+  }
+
+  private static KnownFailures orNone(KnownFailures known) {
+    return Objects.requireNonNullElse(known, KnownFailures.NONE);
+  }
+
+  // Answers whether it recorded this failure. The condition and the record are one step for
+  // forgetFailures, which removes the same entry.
+  private boolean markHardwareEncoderFailureIf(
+      ActiveJobAttempt attempt, BooleanSupplier condition) {
     var job = attempt.job;
     attempt.route.encoders.recordHardwareFailure(job.getDecision().getVideo().getCodecFamily());
-    hardwareEncoderFailures
-        .computeIfAbsent(attempt.registration.streamSessionId(), _ -> ConcurrentHashMap.newKeySet())
-        .add(job.getVariant().getVariantLabel());
+    var recorded = new AtomicBoolean();
+    failures.compute(
+        attempt.registration,
+        (_, known) -> {
+          if (!condition.getAsBoolean()) {
+            return known;
+          }
+
+          recorded.set(true);
+          return orNone(known).withFailedHardwareEncoderOf(job.getVariant().getVariantLabel());
+        });
+    return recorded.get();
+  }
+
+  private KnownFailures knownFailures(StreamSessionRegistration registration) {
+    return failures.getOrDefault(registration, KnownFailures.NONE);
   }
 
   Optional<TranscodeFailure> terminalFailure(StreamSessionRegistration registration) {
-    return Optional.ofNullable(terminalFailures.get(registration.streamSessionId()));
+    return knownFailures(registration).terminal();
   }
 
   boolean hasHardwareEncoderFailed(StreamSessionRegistration registration, String variantLabel) {
-    return hardwareEncoderFailures
-        .getOrDefault(registration.streamSessionId(), Set.of())
-        .contains(variantLabel);
+    return knownFailures(registration).hasHardwareEncoderFailed(variantLabel);
   }
 
-  Optional<ExecutionTargetId> refusedCopyStart(UUID jobAttemptId) {
-    return Optional.ofNullable(refusedCopyStarts.get(jobAttemptId)).map(RefusedStart::target);
+  Optional<ExecutionTargetId> refusedCopyStart(
+      StreamSessionRegistration registration, UUID jobAttemptId) {
+    return knownFailures(registration).refusedCopy(jobAttemptId);
   }
 
-  Optional<ExecutionTargetId> takeRefusedEncodeStart(UUID jobAttemptId) {
-    return Optional.ofNullable(refusedEncodeStarts.remove(jobAttemptId)).map(RefusedStart::target);
+  Optional<ExecutionTargetId> takeRefusedEncodeStart(
+      StreamSessionRegistration registration, UUID jobAttemptId) {
+    var taken = new AtomicReference<Optional<ExecutionTargetId>>(Optional.empty());
+    failures.computeIfPresent(
+        registration,
+        (_, known) -> {
+          taken.set(known.refusedEncode(jobAttemptId));
+          return known.withoutRefusedEncode(jobAttemptId);
+        });
+    return taken.get();
   }
-
-  private record RefusedStart(UUID streamSessionId, ExecutionTargetId target) {}
 
   void forgetFailures(StreamSessionRegistration registration) {
-    var streamSessionId = registration.streamSessionId();
-    terminalFailures.remove(streamSessionId);
-    hardwareEncoderFailures.remove(streamSessionId);
-    refusedCopyStarts
-        .values()
-        .removeIf(refusal -> refusal.streamSessionId().equals(streamSessionId));
-    refusedEncodeStarts
-        .values()
-        .removeIf(refusal -> refusal.streamSessionId().equals(streamSessionId));
+    failures.remove(registration);
   }
 
   void clearFailures() {
-    terminalFailures.clear();
-    hardwareEncoderFailures.clear();
-    refusedCopyStarts.clear();
-    refusedEncodeStarts.clear();
+    failures.clear();
   }
 
   ReportedJobAttemptEnd endReportedJobAttempt(JobAttemptRoute route, UUID id) {
@@ -267,13 +288,10 @@ final class JobAttempts {
     return new ReportedJobAttemptEnd.Unknown();
   }
 
-  Optional<ActiveJobAttempt> releaseJobAttempt(ActiveJobAttempt attempt) {
-    if (end(attempt) != ActiveJobAttempt.State.RUNNING) {
-      return Optional.empty();
+  void releaseJobAttempt(ActiveJobAttempt attempt) {
+    if (end(attempt) == ActiveJobAttempt.State.RUNNING) {
+      wakeHeldRequests(attempt);
     }
-
-    wakeHeldRequests(attempt);
-    return Optional.of(attempt);
   }
 
   private ActiveJobAttempt.State end(ActiveJobAttempt attempt) {
@@ -293,8 +311,7 @@ final class JobAttempts {
   }
 
   private void wakeHeldRequests(ActiveJobAttempt attempt) {
-    heldRequests.wakeVariant(
-        attempt.registration.streamSessionId(), attempt.job.getVariant().getVariantLabel());
+    heldRequests.wakeVariant(attempt.registration, attempt.job.getVariant().getVariantLabel());
   }
 
   // No registration monitor or operation lock here: a disconnect must not wait for a publication
@@ -383,16 +400,17 @@ final class JobAttempts {
   }
 
   StartReportFollowUp checkReportedEncoderBackend(
-      JobAttemptRoute route, JobAttemptStarted started) {
+      JobAttemptRoute route, JobAttemptStarted started, BooleanSupplier routeIsCurrent) {
     return route.withRegistrationLock(() ->
         activeAttempt(route, fromProto(started.getJobAttemptId()))
-            .map(attempt -> confirmEncoder(attempt, started))
+            .map(attempt -> confirmEncoder(attempt, started, routeIsCurrent))
             .orElseGet(StartReportFollowUp.None::new));
   }
 
   // Dispatch sends an encode only to a worker that advertises the variant's pinned backend, so
   // the encoder that the attempt was dispatched for is the pin.
-  private StartReportFollowUp confirmEncoder(ActiveJobAttempt attempt, JobAttemptStarted started) {
+  private StartReportFollowUp confirmEncoder(
+      ActiveJobAttempt attempt, JobAttemptStarted started, BooleanSupplier routeIsCurrent) {
     if (!(attempt.dispatch instanceof VariantDispatch.Encode(var encoder))) {
       return new StartReportFollowUp.None();
     }
@@ -411,20 +429,19 @@ final class JobAttempts {
 
     var softwareInPlace =
         reported.filter(backend -> encoders.isSoftwareEncoderInPlaceOf(backend, pinned));
-    if (!attempt.stop()) {
-      return new StartReportFollowUp.None();
-    }
-
-    var job = attempt.job;
-    if (softwareInPlace.isPresent()) {
+    // The end of a stream session forgets its failures after it stopped its job attempts on the
+    // current routes. Such a stop waits for this one, so the record comes first. On another route
+    // the failure stays unrecorded, as nothing would forget it.
+    var stop =
+        stopIf(
+            attempt,
+            () ->
+                softwareInPlace.isEmpty() || markHardwareEncoderFailureIf(attempt, routeIsCurrent));
+    if (softwareInPlace.isPresent()
+        && (stop == ActiveJobAttempt.StopOutcome.STOPPED
+            || stop == ActiveJobAttempt.StopOutcome.DRAINED)) {
       // The variant keeps the hardware pin of its first attempt, so it continues in software in
       // a new format attempt rather than on this attempt's output.
-      try {
-        markHardwareEncoderFailure(attempt);
-      } finally {
-        stopped(attempt);
-      }
-
       log.info(
           "Worker session {} started job attempt {} on {} instead of the withdrawn {}; the"
               + " variant continues in software",
@@ -435,11 +452,15 @@ final class JobAttempts {
       return new StartReportFollowUp.PublishHardwareEncoderFailure(attempt);
     }
 
-    stopped(attempt);
+    if (stop != ActiveJobAttempt.StopOutcome.STOPPED) {
+      return new StartReportFollowUp.None();
+    }
+
     // The worker runs another encoder than it advertised, so no later attempt may rely on the
     // advertisement, including a replacement attempt of this variant.
     var withdrawn = encoders.withdraw(encoder);
     encoderBackendMismatches.increment();
+    var job = attempt.job;
     log.warn(
         "Stopped job attempt {} for stream session {} variant {} because the worker reported"
             + " encoder backend {} instead of the pinned {}; attempt stopped: true",

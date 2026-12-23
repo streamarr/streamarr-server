@@ -19,6 +19,7 @@ import com.streamarr.server.domain.streaming.ExecutionTargetId;
 import com.streamarr.server.fakes.CapturingEventPublisher;
 import com.streamarr.server.fakes.FakeSegmentStore;
 import com.streamarr.server.fixtures.WorkerVerifiedEncoderFixture;
+import com.streamarr.server.services.streaming.LeftVariantStop;
 import com.streamarr.server.services.streaming.probe.ProbeCapacity;
 import com.streamarr.server.services.streaming.remote.LiveWorkerConnectionRegistryFixture.GatedDispatchObserver;
 import com.streamarr.server.support.BoundedTask;
@@ -187,9 +188,18 @@ class WorkerSessionsTest {
     assertNotStarted(() -> sessions.encoders(sourceNamespaceId, FREE_NOW));
     assertNotStarted(() -> sessions.encoders(sourceNamespaceId, VERIFIED));
     assertNotStarted(() -> sessions.stopVariant(reg(UUID.randomUUID()), "720p", UUID.randomUUID()));
+    assertNotStarted(() ->
+        sessions.stopLeftVariant(
+            LeftVariantStop.builder()
+                .registration(reg(UUID.randomUUID()))
+                .leftLabel("720p")
+                .attemptId(UUID.randomUUID())
+                .roomStillNeeded(() -> true)
+                .build()));
     assertNotStarted(() -> sessions.stopStreamSession(reg(UUID.randomUUID())));
+    assertNotStarted(() -> sessions.isRunningWithoutKnownFailure(reg(UUID.randomUUID()), "720p"));
     assertNotStarted(() -> sessions.terminalFailure(reg(UUID.randomUUID())));
-    assertNotStarted(() -> sessions.refusedCopyStart(UUID.randomUUID()));
+    assertNotStarted(() -> sessions.refusedCopyStart(reg(UUID.randomUUID()), UUID.randomUUID()));
     assertNotStarted(() -> sessions.destroyStreamSession(reg(UUID.randomUUID())));
   }
 

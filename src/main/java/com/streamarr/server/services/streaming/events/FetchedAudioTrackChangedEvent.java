@@ -1,6 +1,6 @@
 package com.streamarr.server.services.streaming.events;
 
-import java.util.UUID;
+import com.streamarr.server.domain.streaming.StreamSessionRegistration;
 import lombok.NonNull;
 
 /**
@@ -8,4 +8,5 @@ import lombok.NonNull;
  * session's first fetch the server tracks, or one of another track than the fetch before it (ADR
  * 0043).
  */
-public record FetchedAudioTrackChangedEvent(@NonNull UUID streamSessionId, int streamIndex) {}
+public record FetchedAudioTrackChangedEvent(
+    @NonNull StreamSessionRegistration registration, int streamIndex) {}

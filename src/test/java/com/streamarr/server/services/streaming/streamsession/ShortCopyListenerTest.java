@@ -22,6 +22,7 @@ import com.streamarr.server.domain.streaming.MediaProbe;
 import com.streamarr.server.domain.streaming.ShortCopy;
 import com.streamarr.server.domain.streaming.SourceEndedEarly;
 import com.streamarr.server.domain.streaming.StreamSession;
+import com.streamarr.server.domain.streaming.StreamSessionRegistration;
 import com.streamarr.server.domain.streaming.TranscodeHandle;
 import com.streamarr.server.domain.streaming.TranscodeStatus;
 import com.streamarr.server.fakes.CapturingEventPublisher;
@@ -86,6 +87,33 @@ class ShortCopyListenerTest {
     assertThat(copy.getShortCopy()).contains(new ShortCopy(3, Duration.ofSeconds(24), true));
     assertThat(copy.getNormalEnd()).contains(Duration.ofSeconds(24));
     assertThat(events.getEventsOfType(CopiedVariantRanShortEvent.class)).isEmpty();
+  }
+
+  // The worker's report of the earlier start's job attempt arrives after the restart (ADR 0129).
+  @Test
+  @DisplayName(
+      "Should leave the restarted copy as it is when a job attempt from before the restart reports"
+          + " an early end")
+  void shouldLeaveTheRestartedCopyAsItIsWhenAJobAttemptFromBeforeTheRestartReportsAnEarlyEnd() {
+    var earlier = started(defaultSessionBuilder().build());
+    var report =
+        completionBuilderOf(earlier)
+            .sourceEndedEarly(Optional.of(new SourceEndedEarly(3, List.of(1))))
+            .build();
+    rig.streamingService().endStreamSession(earlier.getRegistration());
+    var restarted =
+        started(
+            defaultSessionBuilder()
+                .registration(StreamSessionRegistration.forStartOf(earlier.getStreamSessionId()))
+                .build());
+    storeSegments(restarted, 4);
+
+    listener.onJobAttemptCompleted(report);
+
+    assertThat(restarted.getLastSegmentWithSourceMedia()).isEmpty();
+    assertThat(restarted.getShortCopy()).isEmpty();
+    assertThat(events.getEventsOfType(CopiedVariantRanShortEvent.class)).isEmpty();
+    assertThat(events.getEventsOfType(ShortCopyEndedNormallyEvent.class)).isEmpty();
   }
 
   // ADR 0052: a short copy that a source stream outlasts is a format failure of the copy.
@@ -280,7 +308,7 @@ class ShortCopyListenerTest {
     var copy = started(defaultSessionBuilder().build());
     storeSegments(copy, 4);
     var completion = completionBuilderOf(copy).build();
-    runtimeRegistry.removeById(copy.getSessionId());
+    runtimeRegistry.remove(copy.getRegistration());
 
     listener.onJobAttemptCompleted(completion);
 

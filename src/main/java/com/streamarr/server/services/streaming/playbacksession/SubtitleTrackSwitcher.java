@@ -48,7 +48,7 @@ public class SubtitleTrackSwitcher {
     }
 
     if (snapshot.get().currentFormatAttempt() instanceof PlaybackFormatAttempt.Ready(var session)
-        && session.getSessionId().equals(command.streamSessionId())) {
+        && session.getStreamSessionId().equals(command.streamSessionId())) {
       return switchToTrackAt(command, session);
     }
 

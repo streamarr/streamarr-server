@@ -24,15 +24,6 @@ import org.junit.jupiter.params.provider.EnumSource;
 class StreamSessionTest {
 
   @Test
-  @DisplayName("Should require a name when looking up a playlist rendition")
-  void shouldRequireANameWhenLookingUpAPlaylistRendition() {
-    var session = defaultSessionBuilder().build();
-    assertThatNullPointerException()
-        .isThrownBy(() -> session.audioRenditionNamed(null))
-        .withMessageContaining("name");
-  }
-
-  @Test
   @DisplayName("Should reject a null playback authority when enforcing session invariants")
   void shouldRejectNullPlaybackAuthorityWhenEnforcingSessionInvariants() {
     var builder = StreamSession.builder();
@@ -57,18 +48,6 @@ class StreamSessionTest {
   }
 
   @Test
-  @DisplayName("Should belong to a new registration when a stream session starts again")
-  void shouldBelongToANewRegistrationWhenAStreamSessionStartsAgain() {
-    var sessionId = UUID.randomUUID();
-    var first = defaultSessionBuilder().sessionId(sessionId).build();
-
-    var restarted = defaultSessionBuilder().sessionId(sessionId).build();
-
-    assertThat(restarted.getSessionId()).isEqualTo(sessionId);
-    assertThat(restarted.getRegistration()).isNotEqualTo(first.getRegistration());
-  }
-
-  @Test
   @DisplayName("Should keep the registration when a stream session is built for it")
   void shouldKeepTheRegistrationWhenAStreamSessionIsBuiltForIt() {
     var registration = StreamSessionRegistration.forStartOf(UUID.randomUUID());
@@ -76,19 +55,7 @@ class StreamSessionTest {
     var session = defaultSessionBuilder().registration(registration).build();
 
     assertThat(session.getRegistration()).isEqualTo(registration);
-    assertThat(session.getSessionId()).isEqualTo(registration.streamSessionId());
-  }
-
-  @Test
-  @DisplayName("Should drop an earlier registration when the builder gets another identifier")
-  void shouldDropAnEarlierRegistrationWhenTheBuilderGetsAnotherIdentifier() {
-    var earlier = StreamSessionRegistration.forStartOf(UUID.randomUUID());
-    var sessionId = UUID.randomUUID();
-
-    var session = defaultSessionBuilder().registration(earlier).sessionId(sessionId).build();
-
-    assertThat(session.getSessionId()).isEqualTo(sessionId);
-    assertThat(session.getRegistration().id()).isNotEqualTo(earlier.id());
+    assertThat(session.getStreamSessionId()).isEqualTo(registration.streamSessionId());
   }
 
   @Test
@@ -96,7 +63,7 @@ class StreamSessionTest {
   void shouldRejectConstructionWhenThePlaybackSessionIdIsMissing() {
     var builder =
         StreamSession.builder()
-            .sessionId(UUID.randomUUID())
+            .registration(StreamSessionRegistration.forNewStreamSession())
             .mediaFileId(UUID.randomUUID())
             .authority(defaultPlaybackAuthorityBuilder().build())
             .sourcePath(Path.of("/media/movie.mkv"));
@@ -113,7 +80,7 @@ class StreamSessionTest {
         StreamSession.builder()
             .playbackSessionId(UUID.randomUUID())
             .authority(defaultPlaybackAuthorityBuilder().build())
-            .sessionId(UUID.randomUUID());
+            .registration(StreamSessionRegistration.forNewStreamSession());
 
     assertThatThrownBy(builder::build)
         .isInstanceOf(NullPointerException.class)
@@ -126,7 +93,7 @@ class StreamSessionTest {
     var builder =
         StreamSession.builder()
             .playbackSessionId(UUID.randomUUID())
-            .sessionId(UUID.randomUUID())
+            .registration(StreamSessionRegistration.forNewStreamSession())
             .mediaFileId(UUID.randomUUID())
             .authority(defaultPlaybackAuthorityBuilder().build());
 

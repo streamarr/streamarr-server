@@ -1,6 +1,5 @@
 package com.streamarr.server.services.streaming.remote;
 
-import static com.streamarr.server.fixtures.HlsStreamingServiceFixture.hlsStreamingServiceBuilder;
 import static com.streamarr.server.fixtures.PlaybackProbeServiceFixture.playbackProbeServiceBuilder;
 import static com.streamarr.server.fixtures.RemoteWorkerFixtures.SOURCE_NAMESPACE_ID;
 import static com.streamarr.server.fixtures.RemoteWorkerFixtures.WORKER_ID;
@@ -8,6 +7,7 @@ import static com.streamarr.server.fixtures.RemoteWorkerFixtures.plaintextChanne
 import static com.streamarr.server.fixtures.RemoteWorkerFixtures.serverConfigurationBuilder;
 import static com.streamarr.server.fixtures.StreamSessionFixture.createStreamSessionCommandBuilder;
 import static com.streamarr.server.fixtures.StreamSessionFixture.defaultProbeBuilder;
+import static com.streamarr.server.fixtures.StreamSessionServiceFixture.streamSessionServiceBuilder;
 import static com.streamarr.server.support.OutcomeTestSupport.accepted;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.awaitility.Awaitility.await;
@@ -15,6 +15,7 @@ import static org.awaitility.Awaitility.await;
 import com.streamarr.server.domain.media.MediaFile;
 import com.streamarr.server.domain.media.MediaFileStatus;
 import com.streamarr.server.domain.streaming.MediaProbe;
+import com.streamarr.server.domain.streaming.StreamSessionRegistration;
 import com.streamarr.server.fakes.FakeMediaFileContainerInfoRepository;
 import com.streamarr.server.fakes.FakeMediaFileRepository;
 import com.streamarr.server.fakes.FakePlaybackAuthorityGate;
@@ -28,7 +29,7 @@ import com.streamarr.server.services.streaming.local.LocalSegmentStore;
 import com.streamarr.server.services.streaming.remote.PausingSegmentStore.PublicationPause;
 import com.streamarr.server.services.streaming.remote.variant.RemoteTranscodeExecutor;
 import com.streamarr.server.services.streaming.segment.SegmentNames;
-import com.streamarr.server.services.streaming.streamsession.HlsStreamingService;
+import com.streamarr.server.services.streaming.streamsession.StreamSessionService;
 import com.streamarr.server.support.BoundedTask;
 import com.streamarr.transcode.v1.UploadSegmentResponse;
 import com.streamarr.transcode.v1.VariantJob;
@@ -70,7 +71,7 @@ class LateUploadAfterStreamSessionEndIT {
   private WorkerSessionServer server;
   private WorkerSessions sessions;
   private RemoteTranscodeExecutor transcodeExecutor;
-  private HlsStreamingService streamingService;
+  private StreamSessionService streamingService;
   private MediaFile mediaFile;
 
   @BeforeEach
@@ -111,7 +112,7 @@ class LateUploadAfterStreamSessionEndIT {
                 .build());
     probeResults.setDefaultProbe(encodedProbe());
     streamingService =
-        hlsStreamingServiceBuilder()
+        streamSessionServiceBuilder()
             .meterRegistry(new SimpleMeterRegistry())
             .mediaFileRepository(mediaFiles)
             .transcodeExecutor(transcodeExecutor)
@@ -152,7 +153,7 @@ class LateUploadAfterStreamSessionEndIT {
       throws Exception {
     var sessionId = UUID.randomUUID();
     var upload = holdUploadOfADisconnectedWorker(sessionId);
-    streamingService.destroySession(sessionId);
+    streamingService.endStreamSession(registry.registrationOf(sessionId));
 
     segmentStore.releasePublication();
 
@@ -168,7 +169,7 @@ class LateUploadAfterStreamSessionEndIT {
       throws Exception {
     var sessionId = UUID.randomUUID();
     var lateUpload = holdUploadOfADisconnectedWorker(sessionId);
-    streamingService.destroySession(sessionId);
+    streamingService.endStreamSession(registry.registrationOf(sessionId));
     var worker = registerWorker(UUID.randomUUID());
     startStreamSession(sessionId);
     var job = startedJob(worker);
@@ -193,7 +194,9 @@ class LateUploadAfterStreamSessionEndIT {
     startStreamSession(sessionId);
     var upload = holdUpload(worker, startedJob(worker));
 
-    try (var end = BoundedTask.start(() -> streamingService.destroySession(sessionId))) {
+    try (var end =
+        BoundedTask.start(
+            () -> streamingService.endStreamSession(registry.registrationOf(sessionId)))) {
       await().atMost(LIMIT).until(() -> streamingService.findSession(sessionId).isEmpty());
       segmentStore.releasePublication();
       end.await(LIMIT);
@@ -250,7 +253,7 @@ class LateUploadAfterStreamSessionEndIT {
     accepted(
         streamingService.createSession(
             createStreamSessionCommandBuilder(mediaFile.getId(), UUID.randomUUID())
-                .streamSessionId(sessionId)
+                .registration(StreamSessionRegistration.forStartOf(sessionId))
                 .build()));
   }
 

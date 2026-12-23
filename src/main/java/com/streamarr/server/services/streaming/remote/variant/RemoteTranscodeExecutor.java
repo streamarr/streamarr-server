@@ -9,6 +9,7 @@ import com.streamarr.server.domain.streaming.TranscodeHandle;
 import com.streamarr.server.domain.streaming.TranscodeRequest;
 import com.streamarr.server.domain.streaming.TranscodeStatus;
 import com.streamarr.server.exceptions.TranscodeException;
+import com.streamarr.server.services.streaming.LeftVariantStop;
 import com.streamarr.server.services.streaming.TargetedStart;
 import com.streamarr.server.services.streaming.TranscodeExecutor;
 import com.streamarr.server.services.streaming.VariantRequirements;
@@ -81,6 +82,11 @@ public final class RemoteTranscodeExecutor implements TranscodeExecutor {
   }
 
   @Override
+  public boolean stopLeftVariant(@NonNull LeftVariantStop stop) {
+    return sessions.stopLeftVariant(stop);
+  }
+
+  @Override
   public void yieldToSeek(
       @NonNull ExecutionTargetId target,
       @NonNull Set<UUID> jobAttemptIds,
@@ -97,6 +103,12 @@ public final class RemoteTranscodeExecutor implements TranscodeExecutor {
   @Override
   public boolean isRunning(@NonNull StreamSessionRegistration registration, String variantLabel) {
     return sessions.isRunning(registration, variantLabel);
+  }
+
+  @Override
+  public boolean isRunningWithoutKnownFailure(
+      @NonNull StreamSessionRegistration registration, String variantLabel) {
+    return sessions.isRunningWithoutKnownFailure(registration, variantLabel);
   }
 
   @Override
@@ -118,13 +130,15 @@ public final class RemoteTranscodeExecutor implements TranscodeExecutor {
   }
 
   @Override
-  public Optional<ExecutionTargetId> refusedCopyStart(UUID jobAttemptId) {
-    return sessions.refusedCopyStart(jobAttemptId);
+  public Optional<ExecutionTargetId> refusedCopyStart(
+      StreamSessionRegistration registration, UUID jobAttemptId) {
+    return sessions.refusedCopyStart(registration, jobAttemptId);
   }
 
   @Override
-  public Optional<ExecutionTargetId> takeRefusedEncodeStart(UUID jobAttemptId) {
-    return sessions.takeRefusedEncodeStart(jobAttemptId);
+  public Optional<ExecutionTargetId> takeRefusedEncodeStart(
+      StreamSessionRegistration registration, UUID jobAttemptId) {
+    return sessions.takeRefusedEncodeStart(registration, jobAttemptId);
   }
 
   @Override

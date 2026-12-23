@@ -1,5 +1,6 @@
 package com.streamarr.server.services.streaming.delivery;
 
+import com.streamarr.server.domain.streaming.StreamSessionRegistration;
 import com.streamarr.server.services.concurrency.NanoClock;
 import com.streamarr.server.services.streaming.RuntimeStreamSessionRegistry;
 import com.streamarr.server.services.streaming.SegmentRequest;
@@ -13,7 +14,6 @@ import com.streamarr.server.services.streaming.streamsession.ProducerLifecycleSe
 import com.streamarr.server.services.streaming.streamsession.RecoveryResult;
 import java.util.Optional;
 import java.util.OptionalInt;
-import java.util.UUID;
 import java.util.concurrent.ConcurrentHashMap;
 import lombok.Builder;
 import lombok.NonNull;
@@ -39,7 +39,7 @@ public class SegmentDeliveryCoordinator implements SessionDeliveryCleanup {
   @NonNull private final PassedOverAudioSegments passedOverAudioSegments;
   @NonNull private final NanoClock nanoClock;
 
-  private final ConcurrentHashMap<UUID, FetchedAudioTrack> fetchedAudioTracks =
+  private final ConcurrentHashMap<StreamSessionRegistration, FetchedAudioTrack> fetchedAudioTracks =
       new ConcurrentHashMap<>();
 
   /**
@@ -47,14 +47,16 @@ public class SegmentDeliveryCoordinator implements SessionDeliveryCleanup {
    * held request never restarts a stopped variant or moves one a newer request positioned. Past a
    * short copy's end it waits for the session's end (ADR 0052).
    */
-  public SegmentDelivery deliver(UUID sessionId, String variantLabel, String segmentName) {
-    var refusal = refusal(sessionId, segmentName);
+  public SegmentDelivery deliver(
+      @NonNull StreamSessionRegistration registration, String variantLabel, String segmentName) {
+    var refusal = refusal(registration, segmentName);
     if (refusal.isPresent()) {
       return refusal.get();
     }
 
-    var request = producerLifecycle.prepareRequestedVariant(sessionId, variantLabel, segmentName);
-    return deliverUntilStored(request, new VideoHold(sessionId, variantLabel));
+    var request =
+        producerLifecycle.prepareRequestedVariant(registration, variantLabel, segmentName);
+    return deliverUntilStored(request, new VideoHold(registration, variantLabel));
   }
 
   /**
@@ -62,15 +64,17 @@ public class SegmentDeliveryCoordinator implements SessionDeliveryCleanup {
    * will write the segment (ADR 0043). Its delivery completes no video variant switch.
    */
   public SegmentDelivery deliverAudioRendition(
-      @NonNull UUID sessionId, int streamIndex, @NonNull String segmentName) {
-    var refusal = refusal(sessionId, segmentName);
+      @NonNull StreamSessionRegistration registration,
+      int streamIndex,
+      @NonNull String segmentName) {
+    var refusal = refusal(registration, segmentName);
     if (refusal.isPresent()) {
       return refusal.get();
     }
 
     var request =
-        producerLifecycle.prepareAudioRenditionRequest(sessionId, streamIndex, segmentName);
-    return deliverUntilStored(request, new AudioRenditionHold(sessionId, streamIndex, request));
+        producerLifecycle.prepareAudioRenditionRequest(registration, streamIndex, segmentName);
+    return deliverUntilStored(request, new AudioRenditionHold(streamIndex, request));
   }
 
   private SegmentDelivery deliverUntilStored(SegmentRequest request, HeldRequest held) {
@@ -106,7 +110,7 @@ public class SegmentDeliveryCoordinator implements SessionDeliveryCleanup {
 
   private Pass deliverPass(
       SegmentRequest request, HeldSegmentRequests.Wake wake, HeldRequest held) {
-    var stored = tryRead(request.sessionId(), request.segmentName());
+    var stored = tryRead(request);
     if (stored != null) {
       return new Pass(request, Optional.of(completed(request, stored, held)));
     }
@@ -118,8 +122,8 @@ public class SegmentDeliveryCoordinator implements SessionDeliveryCleanup {
 
     var recovery = producerLifecycle.recoverResolved(request);
     var examined = recovery.examined();
-    // Seek priority reconsiders a variant's holds when a request of it waits, so the demand must
-    // name the variant recovery examined by then (ADR 0043).
+    // The pauser reconsiders a variant's holds when a request of it waits, so the demand must name
+    // the variant recovery examined by then (ADR 0043).
     held.examined(examined);
     var terminal = terminalDelivery(recovery.result(), examined);
     if (terminal.isPresent()) {
@@ -149,11 +153,11 @@ public class SegmentDeliveryCoordinator implements SessionDeliveryCleanup {
 
     var streamIndex = request.audioRenditionStreamIndex().orElseThrow();
     if (!passedOverAudioSegments.passedOver(
-        request.sessionId(), streamIndex, segmentIndex.getAsInt())) {
+        request.registration(), streamIndex, segmentIndex.getAsInt())) {
       return Optional.empty();
     }
 
-    var stored = tryRead(request.sessionId(), request.segmentName());
+    var stored = tryRead(request);
     if (stored != null) {
       return Optional.of(stored);
     }
@@ -166,9 +170,7 @@ public class SegmentDeliveryCoordinator implements SessionDeliveryCleanup {
       RecoveryResult result, SegmentRequest examined) {
     return switch (result) {
       case EXHAUSTED, VARIANT_NOT_RUNNING, SUPERSEDED, PAST_A_FAILED_COPY ->
-          passedOverDelivery(examined)
-              .or(() ->
-                  Optional.of(unrecoverableDelivery(examined.sessionId(), examined.segmentName())));
+          passedOverDelivery(examined).or(() -> Optional.of(unrecoverableDelivery(examined)));
       case HARDWARE_ENCODER_FAILED ->
           passedOverDelivery(examined).or(() -> Optional.of(continueInSoftware(examined)));
       case SESSION_GONE, SEGMENT_NOT_ADVERTISED -> Optional.of(new SegmentDelivery.SessionEnded());
@@ -191,20 +193,21 @@ public class SegmentDeliveryCoordinator implements SessionDeliveryCleanup {
     }
   }
 
-  private Optional<SegmentDelivery> refusal(UUID sessionId, String segmentName) {
+  private Optional<SegmentDelivery> refusal(
+      StreamSessionRegistration registration, String segmentName) {
     if (!SegmentNames.matchesNamingScheme(segmentName)) {
       // Waiting on a name no run can produce would misread the frontier and stall-kill a healthy
       // producer; an unknown name is a 404, never a recovery trigger.
       log.debug(
           "Rejected segment request matching no naming scheme: session {} name {}",
-          sessionId,
+          registration.streamSessionId(),
           segmentName);
       return Optional.of(new SegmentDelivery.SessionEnded());
     }
 
     // Media that outlasts its probed duration can leave segments past the advertised count in the
     // store; the playlist never lists them, so they are not found rather than served.
-    if (producerLifecycle.isUnadvertisedMediaSegment(sessionId, segmentName)) {
+    if (!producerLifecycle.advertises(registration, segmentName)) {
       return Optional.of(new SegmentDelivery.SessionEnded());
     }
 
@@ -215,20 +218,20 @@ public class SegmentDeliveryCoordinator implements SessionDeliveryCleanup {
   // the new format attempt once its segment request ends as unrecoverable. A held request for a
   // variant that the player has left just ends (ADR 0044).
   private SegmentDelivery continueInSoftware(SegmentRequest request) {
-    if (!producerLifecycle.isRequestedVariant(request.sessionId(), request.variantLabel())) {
-      return unrecoverableDelivery(request.sessionId(), request.segmentName());
+    if (!producerLifecycle.isRequestedVariant(request.registration(), request.variantLabel())) {
+      return unrecoverableDelivery(request);
     }
 
     eventPublisher.publishEvent(
         RequestedVariantHardwareEncoderFailedEvent.builder()
-            .streamSessionId(request.sessionId())
+            .registration(request.registration())
             .variantLabel(request.variantLabel())
             .build());
-    return unrecoverableDelivery(request.sessionId(), request.segmentName());
+    return unrecoverableDelivery(request);
   }
 
-  private SegmentDelivery unrecoverableDelivery(UUID sessionId, String segmentName) {
-    var lastPublication = tryRead(sessionId, segmentName);
+  private SegmentDelivery unrecoverableDelivery(SegmentRequest request) {
+    var lastPublication = tryRead(request);
     if (lastPublication != null) {
       return lastPublication;
     }
@@ -236,22 +239,25 @@ public class SegmentDeliveryCoordinator implements SessionDeliveryCleanup {
     return new SegmentDelivery.Unrecoverable();
   }
 
-  /** Drops recovery state after session destruction and wakes the session's held requests. */
   @Override
-  public void forgetSession(UUID sessionId) {
-    fetchedAudioTracks.remove(sessionId);
-    passedOverAudioSegments.forgetSession(sessionId);
-    producerLifecycle.forgetRecovery(sessionId);
-    heldRequests.wakeSession(sessionId);
+  public void wakeHeldRequests(@NonNull StreamSessionRegistration registration) {
+    heldRequests.wakeSession(registration);
   }
 
-  private SegmentDelivery tryRead(UUID sessionId, String segmentName) {
-    var segment = segmentStore.openSegment(sessionId, segmentName);
+  @Override
+  public void forgetSession(@NonNull StreamSessionRegistration registration) {
+    fetchedAudioTracks.remove(registration);
+    passedOverAudioSegments.forgetSession(registration);
+    producerLifecycle.forgetRecovery(registration);
+  }
+
+  private SegmentDelivery tryRead(SegmentRequest request) {
+    var segment = segmentStore.openSegment(request.registration(), request.segmentName());
     if (segment.isEmpty()) {
       return null;
     }
 
-    unservedSegments.served(sessionId, segmentName);
+    unservedSegments.served(request.registration(), request.segmentName());
     return new SegmentDelivery.Ready(segment.get());
   }
 
@@ -270,12 +276,12 @@ public class SegmentDeliveryCoordinator implements SessionDeliveryCleanup {
     }
   }
 
-  // A stored segment, an ended job attempt or a destroyed session fires the wake; only a stall has
+  // A stored segment, an ended job attempt or an ended session fires the wake; only a stall has
   // no event, so the wait ends at the stall deadline. No attempt makes a segment past a short
   // copy's normal end, so only the session's end wakes that request (ADR 0052).
   private void awaitNextPass(HeldSegmentRequests.Wake wake, SegmentRequest request)
       throws InterruptedException {
-    if (producerLifecycle.liesPastTheNormalEnd(request.sessionId(), request.segmentName())) {
+    if (producerLifecycle.liesPastTheNormalEnd(request.registration(), request.segmentName())) {
       wake.await();
       return;
     }
@@ -289,7 +295,8 @@ public class SegmentDeliveryCoordinator implements SessionDeliveryCleanup {
   private void awaitWakeOrStall(
       @NonNull HeldSegmentRequests.Wake wake, @NonNull SegmentRequest request)
       throws InterruptedException {
-    var untilStall = producerLifecycle.timeUntilStall(request.sessionId(), request.variantLabel());
+    var untilStall =
+        producerLifecycle.timeUntilStall(request.registration(), request.variantLabel());
     var waitStarted = nanoClock.nanoTime();
     var untilAccess = producerLifecycle.timeBetweenAccesses();
     var remaining = untilStall;
@@ -298,7 +305,7 @@ public class SegmentDeliveryCoordinator implements SessionDeliveryCleanup {
         return;
       }
 
-      producerLifecycle.countAsAccess(request.sessionId());
+      producerLifecycle.countAsAccess(request.registration());
       remaining = untilStall.minusNanos(nanoClock.nanoTime() - waitStarted);
     }
 
@@ -328,17 +335,17 @@ public class SegmentDeliveryCoordinator implements SessionDeliveryCleanup {
 
   private final class VideoHold implements HeldRequest {
 
-    private final UUID sessionId;
+    private final StreamSessionRegistration registration;
     private final String variantLabel;
 
-    private VideoHold(UUID sessionId, String variantLabel) {
-      this.sessionId = sessionId;
+    private VideoHold(StreamSessionRegistration registration, String variantLabel) {
+      this.registration = registration;
       this.variantLabel = variantLabel;
     }
 
     @Override
     public HeldSegmentRequests.Wake nextWake() {
-      return heldRequests.nextWake(sessionId, variantLabel);
+      return heldRequests.nextWake(registration, variantLabel);
     }
 
     @Override
@@ -361,20 +368,20 @@ public class SegmentDeliveryCoordinator implements SessionDeliveryCleanup {
   // variant recovery examined, which the player may have switched to while it waited (ADR 0043).
   private final class AudioRenditionHold implements HeldRequest {
 
-    private final UUID sessionId;
+    private final StreamSessionRegistration registration;
     private final int streamIndex;
     private String demanded;
 
-    private AudioRenditionHold(UUID sessionId, int streamIndex, SegmentRequest arrived) {
-      this.sessionId = sessionId;
+    private AudioRenditionHold(int streamIndex, SegmentRequest arrived) {
+      this.registration = arrived.registration();
       this.streamIndex = streamIndex;
       this.demanded = arrived.variantLabel();
-      heldRequests.holdRenditionDemand(sessionId, this.demanded);
+      heldRequests.holdRenditionDemand(registration, this.demanded);
     }
 
     @Override
     public HeldSegmentRequests.Wake nextWake() {
-      return heldRequests.nextAudioRenditionWake(sessionId, streamIndex);
+      return heldRequests.nextAudioRenditionWake(registration, streamIndex);
     }
 
     @Override
@@ -383,9 +390,9 @@ public class SegmentDeliveryCoordinator implements SessionDeliveryCleanup {
         return;
       }
 
-      heldRequests.releaseRenditionDemand(sessionId, demanded);
+      heldRequests.releaseRenditionDemand(registration, demanded);
       demanded = examined.variantLabel();
-      heldRequests.holdRenditionDemand(sessionId, demanded);
+      heldRequests.holdRenditionDemand(registration, demanded);
     }
 
     // No variant switch completes with a rendition's segment (ADR 0043).
@@ -397,21 +404,21 @@ public class SegmentDeliveryCoordinator implements SessionDeliveryCleanup {
       }
 
       var fetched =
-          fetchedAudioTracks.compute(sessionId, (_, tracked) -> trackedWhileLive(tracked));
+          fetchedAudioTracks.compute(registration, (_, tracked) -> trackedWhileLive(tracked));
       if (fetched != null) {
-        fetched.updateTo(sessionId, streamIndex);
+        fetched.updateTo(registration, streamIndex);
       }
     }
 
     @Override
     public void close() {
-      heldRequests.releaseRenditionDemand(sessionId, demanded);
+      heldRequests.releaseRenditionDemand(registration, demanded);
     }
 
-    // Destruction removes the session from the registry before forgetSession drops its entry, so
-    // looking inside the entry's compute never recreates a destroyed session's entry.
+    // A stream session leaves the registry before forgetSession drops its entry, so looking inside
+    // the entry's compute never recreates an ended stream session's entry.
     private FetchedAudioTrack trackedWhileLive(FetchedAudioTrack tracked) {
-      if (tracked != null || runtimeRegistry.findById(sessionId).isEmpty()) {
+      if (tracked != null || runtimeRegistry.find(registration).isEmpty()) {
         return tracked;
       }
 
@@ -425,13 +432,13 @@ public class SegmentDeliveryCoordinator implements SessionDeliveryCleanup {
 
     private OptionalInt lastStreamIndex = OptionalInt.empty();
 
-    synchronized void updateTo(UUID sessionId, int streamIndex) {
+    synchronized void updateTo(StreamSessionRegistration registration, int streamIndex) {
       if (lastStreamIndex.isPresent() && lastStreamIndex.getAsInt() == streamIndex) {
         return;
       }
 
       lastStreamIndex = OptionalInt.of(streamIndex);
-      eventPublisher.publishEvent(new FetchedAudioTrackChangedEvent(sessionId, streamIndex));
+      eventPublisher.publishEvent(new FetchedAudioTrackChangedEvent(registration, streamIndex));
     }
   }
 }

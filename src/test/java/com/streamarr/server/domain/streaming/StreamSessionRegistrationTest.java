@@ -13,6 +13,17 @@ import org.junit.jupiter.api.Test;
 class StreamSessionRegistrationTest {
 
   @Test
+  @DisplayName("Should name no other stream session when a new stream session starts")
+  void shouldNameNoOtherStreamSessionWhenANewStreamSessionStarts() {
+    var registration = StreamSessionRegistration.forNewStreamSession();
+
+    var other = StreamSessionRegistration.forNewStreamSession();
+
+    assertThat(registration.streamSessionId()).isNotEqualTo(other.streamSessionId());
+    assertThat(registration.id()).isNotEqualTo(other.id());
+  }
+
+  @Test
   @DisplayName("Should get an identifier of its own when a stream session starts")
   void shouldGetAnIdentifierOfItsOwnWhenAStreamSessionStarts() {
     var streamSessionId = UUID.randomUUID();

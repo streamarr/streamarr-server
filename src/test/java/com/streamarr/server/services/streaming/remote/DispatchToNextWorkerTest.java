@@ -110,21 +110,21 @@ class DispatchToNextWorkerTest {
         StreamSessionFixture.defaultSessionBuilder()
             .transcodeDecision(StreamSessionFixture.fullTranscodeDecision("h264"))
             .build();
-    var streamSessionId = session.getSessionId();
+    var streamSessionId = session.getStreamSessionId();
     registry.save(session);
     lifecycle.startFirstListedVariant(session);
     var waiting =
         earliestArrivingSegmentRequestBuilder()
-            .sessionId(streamSessionId)
+            .registration(reg(streamSessionId))
             .segmentName("segment0.m4s")
             .build();
     assertThat(lifecycle.recoverResolved(waiting).result()).isEqualTo(RecoveryResult.WAITING);
-    var untilStall = lifecycle.timeUntilStall(streamSessionId, VARIANT);
+    var untilStall = lifecycle.timeUntilStall(reg(streamSessionId), VARIANT);
     clock.advance(Duration.ofSeconds(5));
 
     new JobAttemptProgressListener(lifecycle).onJobAttemptProgressed(progressOf(startedOn(first)));
 
-    assertThat(lifecycle.timeUntilStall(streamSessionId, VARIANT))
+    assertThat(lifecycle.timeUntilStall(reg(streamSessionId), VARIANT))
         .isEqualTo(untilStall.minusSeconds(5));
   }
 

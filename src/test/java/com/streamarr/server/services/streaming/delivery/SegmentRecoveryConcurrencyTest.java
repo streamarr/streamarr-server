@@ -1,7 +1,7 @@
 package com.streamarr.server.services.streaming.delivery;
 
+import static com.streamarr.server.fixtures.JobAttemptPauserFixture.jobAttemptPauserBuilder;
 import static com.streamarr.server.fixtures.Registrations.reg;
-import static com.streamarr.server.fixtures.SeekPriorityFixture.seekPriorityBuilder;
 import static com.streamarr.server.fixtures.SegmentRequestFixture.earliestArrivingSegmentRequestBuilder;
 import static com.streamarr.server.fixtures.StreamSessionFixture.defaultSessionBuilder;
 import static org.assertj.core.api.Assertions.assertThat;
@@ -60,7 +60,8 @@ class SegmentRecoveryConcurrencyTest {
     return rigWith(executor, new MutexFactory<>());
   }
 
-  private StreamingRig rigWith(FakeTranscodeExecutor executor, MutexFactory<UUID> sessionMutex) {
+  private StreamingRig rigWith(
+      FakeTranscodeExecutor executor, MutexFactory<StreamSessionRegistration> sessionMutex) {
     return StreamingRigFixture.streamingRigBuilder()
         .sessionMutex(sessionMutex)
         .transcodeExecutor(executor)
@@ -79,14 +80,14 @@ class SegmentRecoveryConcurrencyTest {
     var executor = new PublishingTargetsExecutor();
     var rig = rigWith(executor);
     var session = defaultSessionBuilder().build();
-    var sessionId = session.getSessionId();
+    var sessionId = session.getStreamSessionId();
     registry.save(session);
     rig.lifecycle().startFirstListedVariant(session);
     executor.markDead(sessionId);
     rig.lifecycle()
         .recoverResolved(
             earliestArrivingSegmentRequestBuilder()
-                .sessionId(sessionId)
+                .registration(reg(sessionId))
                 .segmentName("init.mp4")
                 .build())
         .result();
@@ -98,7 +99,7 @@ class SegmentRecoveryConcurrencyTest {
         rig.lifecycle()
             .recoverResolved(
                 earliestArrivingSegmentRequestBuilder()
-                    .sessionId(sessionId)
+                    .registration(reg(sessionId))
                     .segmentName("init.mp4")
                     .build())
             .result();
@@ -107,7 +108,8 @@ class SegmentRecoveryConcurrencyTest {
     assertThat(session.getHandle().orElseThrow().attemptId()).isEqualTo(replacementAttempt);
     assertThat(session.getHandle().orElseThrow().status()).isEqualTo(TranscodeStatus.ACTIVE);
     assertThat(executor.getStoppedVariants()).isEmpty();
-    assertThat(rig.coordinator().deliver(sessionId, StreamSession.defaultVariant(), "init.mp4"))
+    assertThat(
+            rig.coordinator().deliver(reg(sessionId), StreamSession.defaultVariant(), "init.mp4"))
         .isInstanceOf(SegmentDelivery.Ready.class);
   }
 
@@ -118,14 +120,14 @@ class SegmentRecoveryConcurrencyTest {
     var executor = new PublishingTargetsExecutor();
     var rig = rigWith(executor);
     var session = defaultSessionBuilder().build();
-    var sessionId = session.getSessionId();
+    var sessionId = session.getStreamSessionId();
     registry.save(session);
     rig.lifecycle().startFirstListedVariant(session);
     var originalAttempt = session.getHandle().orElseThrow().attemptId();
     rig.lifecycle()
         .recoverResolved(
             earliestArrivingSegmentRequestBuilder()
-                .sessionId(sessionId)
+                .registration(reg(sessionId))
                 .segmentName("init.mp4")
                 .build())
         .result();
@@ -137,7 +139,7 @@ class SegmentRecoveryConcurrencyTest {
         rig.lifecycle()
             .recoverResolved(
                 earliestArrivingSegmentRequestBuilder()
-                    .sessionId(sessionId)
+                    .registration(reg(sessionId))
                     .segmentName("init.mp4")
                     .build())
             .result();
@@ -157,7 +159,7 @@ class SegmentRecoveryConcurrencyTest {
     var sessionMutex = new ContendedLock();
     var rig = rigWith(executor, sessionMutex.factory());
     var session = defaultSessionBuilder().build();
-    var sessionId = session.getSessionId();
+    var sessionId = session.getStreamSessionId();
     registry.save(session);
     rig.lifecycle().startFirstListedVariant(session);
     executor.markDead(sessionId);
@@ -172,7 +174,7 @@ class SegmentRecoveryConcurrencyTest {
                 rig.lifecycle()
                     .recoverResolved(
                         earliestArrivingSegmentRequestBuilder()
-                            .sessionId(sessionId)
+                            .registration(reg(sessionId))
                             .segmentName("segment0.m4s")
                             .build())
                     .result());
@@ -182,7 +184,7 @@ class SegmentRecoveryConcurrencyTest {
               rig.lifecycle()
                   .recoverResolved(
                       earliestArrivingSegmentRequestBuilder()
-                          .sessionId(sessionId)
+                          .registration(reg(sessionId))
                           .segmentName("segment50.m4s")
                           .build())
                   .result();
@@ -202,7 +204,7 @@ class SegmentRecoveryConcurrencyTest {
                 rig.lifecycle()
                     .recoverResolved(
                         earliestArrivingSegmentRequestBuilder()
-                            .sessionId(sessionId)
+                            .registration(reg(sessionId))
                             .segmentName("segment50.m4s")
                             .build())
                     .result())
@@ -211,7 +213,7 @@ class SegmentRecoveryConcurrencyTest {
         store.addSegment(reg(sessionId), "segment50.m4s", new byte[] {0x47});
         assertThat(
                 rig.coordinator()
-                    .deliver(sessionId, StreamSession.defaultVariant(), "segment50.m4s"))
+                    .deliver(reg(sessionId), StreamSession.defaultVariant(), "segment50.m4s"))
             .isInstanceOf(SegmentDelivery.Ready.class);
       } finally {
         executor.proceed.countDown();
@@ -234,11 +236,11 @@ class SegmentRecoveryConcurrencyTest {
             .properties(properties)
             .runtimeRegistry(registry)
             .sessionMutex(race.mutexFactory())
+            .unservedSegments(UnservedSegmentsFixture.unservedSegments())
             .clock(clock)
-            .seekPriority(
-                seekPriorityBuilder()
+            .jobAttemptPauser(
+                jobAttemptPauserBuilder()
                     .transcodeExecutor(race.executor)
-                    .segmentStore(store)
                     .runtimeRegistry(registry)
                     .properties(properties)
                     .build())
@@ -256,13 +258,13 @@ class SegmentRecoveryConcurrencyTest {
             .nanoClock(System::nanoTime)
             .build();
     var session = defaultSessionBuilder().build();
-    var sessionId = session.getSessionId();
+    var sessionId = session.getStreamSessionId();
     registry.save(session);
     lifecycle.startFirstListedVariant(session);
     lifecycle
         .recoverResolved(
             earliestArrivingSegmentRequestBuilder()
-                .sessionId(sessionId)
+                .registration(reg(sessionId))
                 .segmentName("segment0.m4s")
                 .build())
         .result();
@@ -281,7 +283,7 @@ class SegmentRecoveryConcurrencyTest {
               race.first = Thread.currentThread();
               try {
                 return coordinator.deliver(
-                    sessionId, StreamSession.defaultVariant(), "segment0.m4s");
+                    reg(sessionId), StreamSession.defaultVariant(), "segment0.m4s");
               } finally {
                 race.firstFinished.countDown();
               }
@@ -290,7 +292,8 @@ class SegmentRecoveryConcurrencyTest {
         var second =
             threads.submit(() -> {
               race.second = Thread.currentThread();
-              return coordinator.deliver(sessionId, StreamSession.defaultVariant(), "segment0.m4s");
+              return coordinator.deliver(
+                  reg(sessionId), StreamSession.defaultVariant(), "segment0.m4s");
             });
 
         assertThat(first.get(5, TimeUnit.SECONDS)).isInstanceOf(SegmentDelivery.Ready.class);
@@ -330,10 +333,10 @@ class SegmentRecoveryConcurrencyTest {
       super.lock();
     }
 
-    private MutexFactory<UUID> factory() {
+    private MutexFactory<StreamSessionRegistration> factory() {
       return new MutexFactory<>() {
         @Override
-        public ReentrantLock getMutex(UUID sessionId) {
+        public ReentrantLock getMutex(StreamSessionRegistration registration) {
           return ContendedLock.this;
         }
       };
@@ -382,10 +385,10 @@ class SegmentRecoveryConcurrencyTest {
       executor = new RacingExecutor(store);
     }
 
-    private MutexFactory<UUID> mutexFactory() {
+    private MutexFactory<StreamSessionRegistration> mutexFactory() {
       return new MutexFactory<>() {
         @Override
-        public ReentrantLock getMutex(UUID sessionId) {
+        public ReentrantLock getMutex(StreamSessionRegistration registration) {
           return lock;
         }
       };
@@ -445,7 +448,7 @@ class SegmentRecoveryConcurrencyTest {
       // Stores segment 0, then wakes the requests held on its variant, as a worker's upload does.
       private void uploadFirstSegment(UUID sessionId, String variantLabel) {
         store.addSegment(reg(sessionId), "segment0.m4s", new byte[] {0x47});
-        heldSegmentRequests().wakeVariant(sessionId, variantLabel);
+        heldSegmentRequests().wakeVariant(reg(sessionId), variantLabel);
       }
 
       private void awaitUnserializedWaiter() {

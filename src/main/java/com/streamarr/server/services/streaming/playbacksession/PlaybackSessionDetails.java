@@ -44,16 +44,16 @@ public record PlaybackSessionDetails(
         .imageSubtitleTracks(snapshot.imageSubtitleTracks())
         .currentFormatAttempt(
             switch (snapshot.currentFormatAttempt()) {
-              case PlaybackFormatAttempt.Pending(var streamSessionId) ->
-                  new FormatAttempt.Pending(streamSessionId);
+              case PlaybackFormatAttempt.Pending(var registration) ->
+                  new FormatAttempt.Pending(registration.streamSessionId());
               case PlaybackFormatAttempt.Ready(var session) ->
                   new FormatAttempt.Ready(
                       StreamSessionDetails.of(
                           session,
                           signedDecisions.apply(session),
                           snapshot.chosenAudioTrackPosition()));
-              case PlaybackFormatAttempt.Failed(var streamSessionId, var reason) ->
-                  new FormatAttempt.Failed(streamSessionId, reason);
+              case PlaybackFormatAttempt.Failed(var registration, var reason) ->
+                  new FormatAttempt.Failed(registration.streamSessionId(), reason);
             })
         .decisions(snapshot.decisions())
         .trackSwitchFailure(snapshot.trackSwitchFailure())

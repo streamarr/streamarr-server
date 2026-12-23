@@ -358,8 +358,8 @@ class WorkerSessionServerIT {
       var one = variantJob();
       var two = variantJob();
       var held = sessions.heldSegmentRequests();
-      try (var firstWake = held.nextWake(fromProto(one.getStreamSessionId()), "720p");
-          var secondWake = held.nextWake(fromProto(two.getStreamSessionId()), "720p")) {
+      try (var firstWake = held.nextWake(reg(fromProto(one.getStreamSessionId())), "720p");
+          var secondWake = held.nextWake(reg(fromProto(two.getStreamSessionId())), "720p")) {
         var firstDispatch = started(dispatch(busy, one));
         var secondDispatch = started(dispatch(busy, two));
         var firstWon = firstDispatch.get(5, TimeUnit.SECONDS);
@@ -784,8 +784,9 @@ class WorkerSessionServerIT {
     private final CountDownLatch release = new CountDownLatch(1);
 
     @Override
-    public PreparedSegment prepareSegment(UUID sessionId, String segmentName) {
-      var prepared = super.prepareSegment(sessionId, segmentName);
+    public PreparedSegment prepareSegment(
+        StreamSessionRegistration registration, String segmentName) {
+      var prepared = super.prepareSegment(registration, segmentName);
       return new ForwardingPreparedSegment(prepared) {
         @Override
         public SegmentPublication publish() {
@@ -1538,7 +1539,7 @@ class WorkerSessionServerIT {
               lifecycle
                   .recoverResolved(
                       earliestArrivingSegmentRequestBuilder()
-                          .sessionId(session.getSessionId())
+                          .registration(session.getRegistration())
                           .segmentName("segment0.m4s")
                           .build())
                   .result();
@@ -1552,7 +1553,7 @@ class WorkerSessionServerIT {
           lifecycle
               .recoverResolved(
                   earliestArrivingSegmentRequestBuilder()
-                      .sessionId(session.getSessionId())
+                      .registration(session.getRegistration())
                       .segmentName("segment100.m4s")
                       .build())
               .result();
@@ -1651,7 +1652,7 @@ class WorkerSessionServerIT {
     private RunningJob replace() throws InterruptedException {
       var request =
           earliestArrivingSegmentRequestBuilder()
-              .sessionId(session.getSessionId())
+              .registration(session.getRegistration())
               .segmentName("segment0.m4s")
               .build();
       assertThat(lifecycle.recoverResolved(request).result()).isEqualTo(RecoveryResult.WAITING);
@@ -1660,7 +1661,7 @@ class WorkerSessionServerIT {
 
     // The end of a job attempt wakes the requests held on its variant once the server handled it.
     private void end(RunningJob running, JobAttemptFailure failure) throws InterruptedException {
-      try (var wake = sessions.heldSegmentRequests().nextWake(session.getSessionId(), VARIANT)) {
+      try (var wake = sessions.heldSegmentRequests().nextWake(session.getRegistration(), VARIANT)) {
         running.worker().reportFailed(running.job(), failure);
         assertThat(wake.await(Duration.ofSeconds(5))).isTrue();
       }
@@ -2050,6 +2051,7 @@ class WorkerSessionServerIT {
         var workerSession = worker.nextResponse().getSessionAccepted();
         var initial = variantJob();
         var streamSessionId = fromProto(initial.getStreamSessionId());
+        segmentStore.acceptSegmentsOf(registered(initial).registration());
         assertThat(sessions.dispatch(registered(initial), Optional.empty())).isPresent();
         assertThat(worker.nextResponse().getStartVariant().getJob()).isEqualTo(initial);
         var initialUpload = segmentMetadata(workerSession, identity, initial);
@@ -2944,7 +2946,8 @@ class WorkerSessionServerIT {
   private static final class FailingSegmentStore extends FakeSegmentStore {
 
     @Override
-    public PreparedSegment prepareSegment(UUID sessionId, String segmentName) {
+    public PreparedSegment prepareSegment(
+        StreamSessionRegistration registration, String segmentName) {
       throw new IllegalStateException("Storage unavailable");
     }
   }

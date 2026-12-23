@@ -111,14 +111,15 @@ class StreamSegmentSendfileIT extends AbstractStoredSegmentIntegrationTest {
     assertThat(answer.body()).isEmpty();
   }
 
-  // Tomcat opens the file by its path after the request ends. A session deleted in between leaves
+  // Tomcat opens the file by its path after the request ends. A segment deleted in between leaves
   // no file to send, so Tomcat closes the connection after the headers.
   @Test
   @DisplayName(
-      "Should close the connection after the headers when the session is deleted before Tomcat opens the segment file")
-  void shouldCloseConnectionAfterHeadersWhenSessionIsDeletedBeforeTomcatOpensSegmentFile()
+      "Should close the connection after the headers when the segment is deleted before Tomcat"
+          + " opens its file")
+  void shouldCloseConnectionAfterHeadersWhenSegmentIsDeletedBeforeTomcatOpensItsFile()
       throws Exception {
-    STORE.deleteAfterOpening(session.getSessionId());
+    STORE.deleteAfterOpening(session.getRegistration());
 
     var answer = send(Request.builder().build());
 

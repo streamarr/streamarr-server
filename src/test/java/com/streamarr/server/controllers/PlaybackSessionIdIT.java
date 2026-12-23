@@ -1,5 +1,6 @@
 package com.streamarr.server.controllers;
 
+import static com.streamarr.server.fixtures.PlaybackSessionFixture.endBySweep;
 import static com.streamarr.server.fixtures.Registrations.reg;
 import static com.streamarr.server.support.GraphQlResults.firstErrorCode;
 import static org.assertj.core.api.Assertions.assertThat;
@@ -29,6 +30,7 @@ import com.streamarr.server.services.auth.AuthenticatedIdentity;
 import com.streamarr.server.services.filepath.FilepathCodec;
 import com.streamarr.server.services.streaming.RuntimeStreamSessionRegistry;
 import com.streamarr.server.services.streaming.StreamRequestUrl;
+import com.streamarr.server.services.streaming.StreamingService;
 import com.streamarr.server.services.streaming.TranscodeExecutor;
 import com.streamarr.server.services.streaming.playbacksession.PlaybackSessionService;
 import com.streamarr.server.services.streaming.signed.SignedDecisionsService;
@@ -115,6 +117,7 @@ class PlaybackSessionIdIT extends AbstractIntegrationTest {
   @Autowired private MediaFileContainerInfoRepository probeResults;
   @Autowired private RuntimeStreamSessionRegistry runtimeRegistry;
   @Autowired private PlaybackSessionService playbackSessions;
+  @Autowired private StreamingService streamingService;
   @Autowired private SignedDecisionsService signedDecisionsService;
   @Autowired private JwtDecoder jwtDecoder;
   @Autowired private WatchStatusService watchStatusService;
@@ -142,7 +145,7 @@ class PlaybackSessionIdIT extends AbstractIntegrationTest {
   // Closing a playback session ends its stream sessions, so no test's ID stays in use.
   @AfterEach
   void tearDown() {
-    runtimeRegistry.removeById(HELD_STREAM_SESSION_ID);
+    runtimeRegistry.remove(reg(HELD_STREAM_SESSION_ID));
     playbackSessions.closeMediaFiles(Set.of(mediaFile.getId()));
     clients.forEach(GraphQlHttpTestClient::close);
     http.close();
@@ -208,7 +211,7 @@ class PlaybackSessionIdIT extends AbstractIntegrationTest {
     assertThat(read(graphQlWithPs(chosen), chosen).at("/data/playbackSession/id").asString())
         .isEqualTo(chosen);
     assertThat(runtimeRegistry.findAll())
-        .extracting(session -> session.getSessionId().toString())
+        .extracting(session -> session.getStreamSessionId().toString())
         .containsExactly(streamSessionIdOf(first));
   }
 
@@ -411,7 +414,10 @@ class PlaybackSessionIdIT extends AbstractIntegrationTest {
     assertThat(firstErrorCode(paused)).as("%s", paused).isEmpty();
     // The reaper closes both sessions here when the idle retention ends. The server instance that
     // a moved session's report reaches holds neither of them either.
-    playbackSessions.closeOwningStream(runtimeRegistry.findById(streamSessionId).orElseThrow());
+    endBySweep(
+        streamingService,
+        playbackSessions,
+        runtimeRegistry.findById(streamSessionId).orElseThrow());
     assertThat(runtimeRegistry.findById(streamSessionId)).isEmpty();
 
     var stopped =

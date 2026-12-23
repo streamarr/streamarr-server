@@ -302,7 +302,7 @@ class JobAttemptsTest {
         new FutureTask<>(() ->
             sessions.stopVariant(reg(stoppedStream), "720p", fromProto(stopped.getJobAttemptId())));
 
-    try (var wake = sessions.heldSegmentRequests().nextWake(stoppedStream, "720p");
+    try (var wake = sessions.heldSegmentRequests().nextWake(reg(stoppedStream), "720p");
         var holding = BoundedTask.start(() -> sessions.holdBack(target, Map.of()))) {
       try {
         assertThat(stream.parked.await(BOUND.toSeconds(), TimeUnit.SECONDS)).isTrue();

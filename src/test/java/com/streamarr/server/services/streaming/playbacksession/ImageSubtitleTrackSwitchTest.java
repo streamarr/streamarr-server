@@ -1,6 +1,7 @@
 package com.streamarr.server.services.streaming.playbacksession;
 
 import static com.streamarr.server.fixtures.PlaybackLanguagePreferencesFixture.noLanguagePreferenceBuilder;
+import static com.streamarr.server.fixtures.PlaybackSessionFixture.endBySweep;
 import static com.streamarr.server.fixtures.StreamSessionFixture.defaultPlaybackAuthorityBuilder;
 import static com.streamarr.server.fixtures.StreamSessionFixture.identityFor;
 import static com.streamarr.server.services.streaming.streamsession.ImageSubtitleSessions.EVERY_BURN_IN_FORMAT;
@@ -35,6 +36,7 @@ import com.streamarr.server.domain.streaming.StreamSession;
 import com.streamarr.server.domain.streaming.StreamSessionSubtitles;
 import com.streamarr.server.domain.streaming.SubtitleLayerFormat;
 import com.streamarr.server.domain.streaming.SubtitleRendition;
+import com.streamarr.server.domain.streaming.TranscodeFailure;
 import com.streamarr.server.domain.streaming.VideoEncodeFeature;
 import com.streamarr.server.domain.streaming.VideoQuality;
 import com.streamarr.server.fakes.CapturingEventPublisher;
@@ -44,6 +46,7 @@ import com.streamarr.server.services.auth.AuthenticatedIdentity;
 import com.streamarr.server.services.streaming.CreateStreamSessionRejection;
 import com.streamarr.server.services.streaming.decision.WorkerVideoCopySupport;
 import com.streamarr.server.services.streaming.events.RequestedVariantHardwareEncoderFailedEvent;
+import com.streamarr.server.services.streaming.events.TerminalTranscodeFailureEvent;
 import com.streamarr.server.services.streaming.events.VideoCopyOutputMismatchEvent;
 import com.streamarr.server.services.streaming.streamsession.AudioSessionRig;
 import com.streamarr.server.services.streaming.streamsession.AudioSessionRig.SessionRequest;
@@ -229,7 +232,7 @@ class ImageSubtitleTrackSwitchTest {
     var copy = start(fileWith(subtitleTrack("hdmv_pgs_subtitle")));
     var burnedIn = accepted(switcher.switchSubtitleTrack(switchingTo(copy, 0)));
 
-    playback.closeOwningStream(readySession(copy));
+    endBySweep(rig.streamingService(), playback, readySession(copy));
 
     assertThat(current(burnedIn).currentFormatAttempt().streamSessionId())
         .isEqualTo(burnedIn.currentFormatAttempt().streamSessionId());
@@ -326,6 +329,23 @@ class ImageSubtitleTrackSwitchTest {
 
     assertThat(readySession(burnedIn).getTranscodeDecision().burnedInSubtitle())
         .contains(PGS_AT_INDEX_2);
+    assertThat(readySession(off).getDelivery()).isEqualTo(StreamDelivery.HLS);
+    assertThat(readySession(off).getTranscodeDecision().plannedVideoOutput())
+        .isInstanceOf(PlannedVideoOutput.StreamCopy.class);
+  }
+
+  // The failure counts against the choice that direct play had, not against the encode's.
+  @Test
+  @DisplayName(
+      "Should copy the video over HLS when the viewer turns subtitles off after the client reported"
+          + " that the replaced direct play failed once the encode played")
+  void shouldCopyOverHlsWhenSubtitlesTurnOffAfterTheReplacedDirectPlayFailedOnceTheEncodePlayed() {
+    var directPlay = start(directPlayableFileWith(subtitleTrack("hdmv_pgs_subtitle")));
+    var burnedIn = accepted(switcher.switchSubtitleTrack(switchingTo(directPlay, 0)));
+    reportADecodeErrorOf(directPlay);
+
+    var off = accepted(switcher.switchSubtitleTrack(turningOff(burnedIn)));
+
     assertThat(readySession(off).getDelivery()).isEqualTo(StreamDelivery.HLS);
     assertThat(readySession(off).getTranscodeDecision().plannedVideoOutput())
         .isInstanceOf(PlannedVideoOutput.StreamCopy.class);
@@ -479,7 +499,8 @@ class ImageSubtitleTrackSwitchTest {
 
     assertThat(rejectionOf(outcome)).isEqualTo(REFUSED_FOR_NO_ELIGIBLE_VIDEO_FORMAT);
     var restored = readySession(current(copy));
-    assertThat(restored.getSessionId()).isNotEqualTo(readySession(burnedIn).getSessionId());
+    assertThat(restored.getStreamSessionId())
+        .isNotEqualTo(readySession(burnedIn).getStreamSessionId());
     assertThat(restored.getTranscodeDecision().burnedInSubtitle()).contains(PGS_AT_INDEX_2);
     assertThat(restored.getStartPosition()).contains(VIEWER_POSITION);
   }
@@ -512,7 +533,8 @@ class ImageSubtitleTrackSwitchTest {
     var off = accepted(switcher.switchSubtitleTrack(turningOff(burnedIn)));
 
     var replacement = readySession(off);
-    assertThat(replacement.getSessionId()).isNotEqualTo(readySession(burnedIn).getSessionId());
+    assertThat(replacement.getStreamSessionId())
+        .isNotEqualTo(readySession(burnedIn).getStreamSessionId());
     assertThat(replacement.getTranscodeDecision().plannedVideoOutput())
         .isInstanceOf(PlannedVideoOutput.StreamCopy.class);
     assertThat(replacement.getTranscodeDecision().burnedInSubtitle()).isEmpty();
@@ -537,7 +559,8 @@ class ImageSubtitleTrackSwitchTest {
     var replacement = readySession(text);
     assertThat(readySession(burnedIn).getSubtitles().renditions())
         .containsExactly(ENGLISH_AT_POSITION_0);
-    assertThat(replacement.getSessionId()).isNotEqualTo(readySession(burnedIn).getSessionId());
+    assertThat(replacement.getStreamSessionId())
+        .isNotEqualTo(readySession(burnedIn).getStreamSessionId());
     assertThat(replacement.getTranscodeDecision().burnedInSubtitle()).isEmpty();
     assertThat(replacement.getStartingSubtitleRendition()).contains(ENGLISH_AT_POSITION_0);
   }
@@ -661,20 +684,32 @@ class ImageSubtitleTrackSwitchTest {
             readySession(snapshot).getRegistration(), UUID.randomUUID(), "default"));
   }
 
+  private void failTerminally(PlaybackSessionSnapshot snapshot) {
+    playback.onTerminalTranscodeFailure(
+        TerminalTranscodeFailureEvent.builder()
+            .registration(readySession(snapshot).getRegistration())
+            .jobAttemptId(UUID.randomUUID())
+            .variantLabel("default")
+            .failure(TranscodeFailure.INVALID_SPECIFICATION)
+            .build());
+  }
+
   private void failTheHardwareEncoderOf(PlaybackSessionSnapshot snapshot) {
     playback.onRequestedVariantHardwareEncoderFailed(
         new RequestedVariantHardwareEncoderFailedEvent(
-            snapshot.currentFormatAttempt().streamSessionId(), "default"));
+            snapshot.currentFormatAttempt().registration(), "default"));
   }
 
   private enum LateCopyFailure {
     THE_WORKERS_OUTPUT_MISMATCH,
+    THE_WORKERS_TERMINAL_FAILURE,
     THE_CLIENTS_DECODE_ERROR
   }
 
   private void report(LateCopyFailure failure, PlaybackSessionSnapshot copy) {
     switch (failure) {
       case THE_WORKERS_OUTPUT_MISMATCH -> failTheCopyOf(copy);
+      case THE_WORKERS_TERMINAL_FAILURE -> failTerminally(copy);
       case THE_CLIENTS_DECODE_ERROR -> reportADecodeErrorOf(copy);
     }
   }

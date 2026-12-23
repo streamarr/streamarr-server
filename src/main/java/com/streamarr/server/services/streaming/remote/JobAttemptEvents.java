@@ -181,8 +181,7 @@ final class JobAttemptEvents {
     countIfUnknown(end);
     // A seek can stop the job attempt while its completion is published, so its end wakes no
     // request; the completion still answers held audio rendition requests (ADR 0043).
-    attempt.ifPresent(
-        active -> heldRequests.wakeAudioRenditions(active.registration.streamSessionId()));
+    attempt.ifPresent(active -> heldRequests.wakeAudioRenditions(active.registration));
     return end;
   }
 
@@ -210,7 +209,7 @@ final class JobAttemptEvents {
             .jobAttemptId(attempt.id)
             .variantLabel(variantLabel)
             .build());
-    heldRequests.wakeVariant(attempt.registration.streamSessionId(), variantLabel);
+    heldRequests.wakeVariant(attempt.registration, variantLabel);
   }
 
   private void publishCompletion(ActiveJobAttempt attempt, JobAttemptCompleted completed) {
@@ -266,7 +265,8 @@ final class JobAttemptEvents {
   }
 
   private void followUpStartReport(WorkerConnection connection, JobAttemptStarted started) {
-    switch (jobAttempts.checkReportedEncoderBackend(connection, started)) {
+    switch (jobAttempts.checkReportedEncoderBackend(
+        connection, started, () -> registry.isCurrent(connection))) {
       case StartReportFollowUp.None _ -> {
         // The attempt runs its pinned encoder, or no encoder was withdrawn.
       }

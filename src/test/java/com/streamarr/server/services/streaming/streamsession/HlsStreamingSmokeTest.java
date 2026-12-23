@@ -3,11 +3,11 @@ package com.streamarr.server.services.streaming.streamsession;
 import static com.streamarr.server.fixtures.ClientCapabilityDeclarationFixture.aacEntryBuilder;
 import static com.streamarr.server.fixtures.ClientCapabilityDeclarationFixture.audioEntryBuilder;
 import static com.streamarr.server.fixtures.ClientCapabilityDeclarationFixture.defaultDeclarationBuilder;
-import static com.streamarr.server.fixtures.HlsStreamingServiceFixture.hlsStreamingServiceBuilder;
 import static com.streamarr.server.fixtures.PlaybackProbeServiceFixture.playbackProbeServiceBuilder;
 import static com.streamarr.server.fixtures.StreamSessionFixture.createStreamSessionCommand;
 import static com.streamarr.server.fixtures.StreamSessionFixture.createStreamSessionCommandBuilder;
 import static com.streamarr.server.fixtures.StreamSessionFixture.playbackRequest;
+import static com.streamarr.server.fixtures.StreamSessionServiceFixture.streamSessionServiceBuilder;
 import static com.streamarr.server.support.HlsPlaylistLines.streamUrlQuery;
 import static com.streamarr.server.support.SessionAudioDeliveryTestSupport.renditionsOf;
 import static org.assertj.core.api.Assertions.assertThat;
@@ -80,7 +80,7 @@ class HlsStreamingSmokeTest {
   private FakeMediaFileRepository mediaFileRepository;
   private FakeMediaFileContainerInfoRepository probeRepository;
   private LocalSegmentStore segmentStore;
-  private HlsStreamingService streamingService;
+  private StreamSessionService streamingService;
   private StreamingRig rig;
   private final ConcurrentHashMap<String, CompletableFuture<AudioRenditionSegmentStoredEvent>>
       audioUploads = new ConcurrentHashMap<>();
@@ -176,7 +176,7 @@ class HlsStreamingSmokeTest {
 
     mediaFileRepository = new FakeMediaFileRepository();
     streamingService =
-        hlsStreamingServiceBuilder()
+        streamSessionServiceBuilder()
             .meterRegistry(new SimpleMeterRegistry())
             .mediaFileRepository(mediaFileRepository)
             .transcodeExecutor(transcodeExecutor)
@@ -221,7 +221,7 @@ class HlsStreamingSmokeTest {
       if (streamingService != null) {
         streamingService
             .getAllSessions()
-            .forEach(session -> streamingService.destroySession(session.getSessionId()));
+            .forEach(session -> streamingService.endStreamSession(session.getRegistration()));
       }
     } finally {
       if (workerFixture != null) {
@@ -589,14 +589,13 @@ class HlsStreamingSmokeTest {
   }
 
   @Test
-  @DisplayName("Should terminate FFmpeg process when session is destroyed")
-  void shouldTerminateFfmpegProcessWhenSessionIsDestroyed() throws Exception {
+  @DisplayName("Should terminate FFmpeg process when stream session ends")
+  void shouldTerminateFfmpegProcessWhenStreamSessionEnds() throws Exception {
     Files.createFile(testVideo.getParent().resolve("hold-producer"));
     var file = seedMediaFile();
     var options = StreamingOptions.builder().quality(VideoQuality.AUTO).build();
 
     var session = createSession(file.getId(), UUID.randomUUID(), options);
-    var sessionId = session.getSessionId();
 
     await()
         .atMost(Duration.ofSeconds(30))
@@ -606,7 +605,7 @@ class HlsStreamingSmokeTest {
     assertThat(handle.status()).isEqualTo(TranscodeStatus.ACTIVE);
     assertThat(workerFixture.worker().processRunning(handle.attemptId())).isTrue();
 
-    streamingService.destroySession(sessionId);
+    streamingService.endStreamSession(session.getRegistration());
 
     await()
         .atMost(Duration.ofSeconds(30))
@@ -615,21 +614,20 @@ class HlsStreamingSmokeTest {
   }
 
   @Test
-  @DisplayName("Should remove session state when session is destroyed")
-  void shouldRemoveSessionStateWhenSessionIsDestroyed() {
+  @DisplayName("Should remove session state when stream session ends")
+  void shouldRemoveSessionStateWhenStreamSessionEnds() {
     var file = seedMediaFile();
     var options = StreamingOptions.builder().quality(VideoQuality.AUTO).build();
 
     var session = createSession(file.getId(), UUID.randomUUID(), options);
-    var sessionId = session.getSessionId();
 
     await()
         .atMost(Duration.ofSeconds(30))
         .until(() -> segmentStore.segmentExists(session.getRegistration(), "segment0.m4s"));
 
-    streamingService.destroySession(sessionId);
+    streamingService.endStreamSession(session.getRegistration());
 
-    assertThat(streamingService.accessSession(playbackRequest(session))).isEmpty();
+    assertThat(streamingService.accessSession(playbackRequest(session)).granted()).isEmpty();
   }
 
   @Test
@@ -710,14 +708,13 @@ class HlsStreamingSmokeTest {
     assertThat(audio.defaultTrackStreamIndex()).isEqualTo(1);
     assertThat(audio.renditions()).hasSize(2);
     var second = audio.renditions().getLast().streamIndex();
-    var sessionId = session.getSessionId();
-    var initialization = requestAudio(sessionId, second, "init.mp4");
-    assertThat(requestAudio(sessionId, second, "segment0.m4s")).isNotEmpty();
+    var initialization = requestAudio(session, second, "init.mp4");
+    assertThat(requestAudio(session, second, "segment0.m4s")).isNotEmpty();
     Files.delete(limit);
     assertThat(original.startSequenceNumber()).isZero();
     assertThat(workerFixture.worker().processRunning(original.attemptId())).isTrue();
 
-    var distant = requestAudio(sessionId, second, "segment8.m4s");
+    var distant = requestAudio(session, second, "segment8.m4s");
     var relocated = session.getHandle().orElseThrow();
     assertThat(relocated.attemptId()).isNotEqualTo(original.attemptId());
     assertThat(relocated.startSequenceNumber()).isEqualTo(8);
@@ -727,10 +724,11 @@ class HlsStreamingSmokeTest {
     assertThat(storedAtEight.jobAttemptId()).isEqualTo(relocated.attemptId());
     assertThat(audioUpload(second, "segment9.m4s").get(30, TimeUnit.SECONDS).jobAttemptId())
         .isEqualTo(relocated.attemptId());
-    assertThat(rig.passedOverAudioSegments().passedOver(sessionId, second, 8)).isTrue();
+    assertThat(rig.passedOverAudioSegments().passedOver(session.getRegistration(), second, 8))
+        .isTrue();
     assertThat(workerFixture.worker().processRunning(relocated.attemptId())).isTrue();
 
-    var preceding = requestAudio(sessionId, second, "segment7.m4s");
+    var preceding = requestAudio(session, second, "segment7.m4s");
     assertThat(storedAtEight.startSequenceNumber()).isEqualTo(8);
     var previous = session.getHandle().orElseThrow();
     assertThat(previous.attemptId()).isNotIn(original.attemptId(), relocated.attemptId());
@@ -741,11 +739,13 @@ class HlsStreamingSmokeTest {
         .containsExactlyElementsOf(interval(mono, 42, 48));
   }
 
-  private byte[] requestAudio(UUID sessionId, int streamIndex, String segment) throws Exception {
+  private byte[] requestAudio(StreamSession session, int streamIndex, String segment)
+      throws Exception {
     try (var request =
         BoundedTask.start(() ->
             StoredSegments.bytes(
-                rig.coordinator().deliverAudioRendition(sessionId, streamIndex, segment)))) {
+                rig.coordinator()
+                    .deliverAudioRendition(session.getRegistration(), streamIndex, segment)))) {
       return request.await(Duration.ofSeconds(30));
     }
   }

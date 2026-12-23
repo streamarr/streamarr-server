@@ -1,7 +1,7 @@
 package com.streamarr.server.graphql.subscriptions;
 
+import static com.streamarr.server.fixtures.PlaybackSessionFixture.endBySweep;
 import static com.streamarr.server.fixtures.ProbeFixture.audioStreamBuilder;
-import static com.streamarr.server.fixtures.Registrations.reg;
 import static com.streamarr.server.fixtures.StreamSessionFixture.defaultProbeBuilder;
 import static com.streamarr.server.fixtures.StreamSessionFixture.fullTranscodeDecision;
 import static org.assertj.core.api.Assertions.assertThat;
@@ -13,6 +13,7 @@ import com.streamarr.server.domain.media.Movie;
 import com.streamarr.server.domain.streaming.MediaProbe;
 import com.streamarr.server.domain.streaming.RenditionName;
 import com.streamarr.server.domain.streaming.StreamSession;
+import com.streamarr.server.domain.streaming.StreamSessionRegistration;
 import com.streamarr.server.domain.streaming.StreamSessionSubtitles;
 import com.streamarr.server.domain.streaming.SubtitleRendition;
 import com.streamarr.server.domain.streaming.TranscodeFailure;
@@ -37,14 +38,18 @@ import com.streamarr.server.services.streaming.events.RequestedVariantChangedEve
 import com.streamarr.server.services.streaming.events.RequestedVariantHardwareEncoderFailedEvent;
 import com.streamarr.server.services.streaming.events.TerminalTranscodeFailureEvent;
 import com.streamarr.server.services.streaming.events.VideoCopyOutputMismatchEvent;
+import com.streamarr.server.services.streaming.playbacksession.PlaybackSessionService;
 import com.streamarr.server.services.streaming.segment.SegmentNames;
 import com.streamarr.server.support.ActiveSubscriptions;
 import com.streamarr.server.support.AuthTestSupport;
 import com.streamarr.server.support.AuthTestSupport.TestIdentity;
+import com.streamarr.server.support.BoundedTask;
 import com.streamarr.server.support.GraphQlHttpTestClient;
 import com.streamarr.server.support.GraphQlTransportWsTestClient;
 import io.micrometer.core.instrument.MeterRegistry;
 import java.net.URI;
+import java.time.Duration;
+import java.time.Instant;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
@@ -53,6 +58,7 @@ import java.util.Set;
 import java.util.UUID;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.ConcurrentHashMap;
+import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.TimeUnit;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
@@ -82,6 +88,7 @@ class PlaybackSubscriptionIT extends AbstractIntegrationTest {
   private static final String FIELD = "playbackSubtitleExtractionFinished";
   private static final String OPERATION = "subtitles";
   private static final String CHANGED = "playbackSessionChanged";
+  private static final Duration CLEANUP_BOUND = Duration.ofSeconds(10);
   private static final String STATE =
       """
       id formatAttemptCount playbackChoice formatChange
@@ -115,6 +122,7 @@ class PlaybackSubscriptionIT extends AbstractIntegrationTest {
   @Autowired private StoredExtractions storedExtractions;
   @Autowired private TransactionTemplate transactions;
   @Autowired private FakeCreatingStreamingService streams;
+  @Autowired private PlaybackSessionService playbackSessions;
   @Autowired private SegmentStore segments;
 
   private final List<TestIdentity> identities = new ArrayList<>();
@@ -209,8 +217,9 @@ class PlaybackSubscriptionIT extends AbstractIntegrationTest {
         });
   }
 
-  // An outsider's delivery would start before the owner's second one is broadcast, so the owner's
-  // second message and the outsider's ping bound the wait for a message that must not come.
+  // An outsider's delivery would start before the notice is broadcast again for the owner's later
+  // operation, so that operation's message and the outsider's ping bound the wait for a message
+  // that must not come.
   @ParameterizedTest(name = "{0}")
   @EnumSource(Outsider.class)
   @DisplayName(
@@ -231,10 +240,12 @@ class PlaybackSubscriptionIT extends AbstractIntegrationTest {
     var first = owner.nextMessageFor(OPERATION);
     var streamSessionId =
         first.at("/payload/data/" + FIELD + "/currentFormatAttempt/streamSession/id").asString();
+    var ownersLaterOperation = subscribe(authTestSupport.profileBearer(viewer), playbackId);
+    activeSubscriptions.awaitCount(FIELD, 4);
     eventPublisher.publishEvent(
         new PlaybackSubtitleExtractionFinishedEvent(
             UUID.fromString(playbackId), UUID.fromString(streamSessionId)));
-    var second = owner.nextMessageFor(OPERATION);
+    var second = ownersLaterOperation.nextMessageFor(OPERATION);
     outsiderSocket.awaitSentMessagesHandled();
 
     assertThat(List.of(first, second))
@@ -244,7 +255,7 @@ class PlaybackSubscriptionIT extends AbstractIntegrationTest {
     assertThat(outsiderSocket.receivedMessages())
         .extracting(message -> message.path("type").asString())
         .containsExactly("connection_ack", "pong");
-    assertThat(activeSubscriptions.count(FIELD)).isEqualTo(3);
+    assertThat(activeSubscriptions.count(FIELD)).isEqualTo(4);
   }
 
   enum Outsider {
@@ -287,7 +298,9 @@ class PlaybackSubscriptionIT extends AbstractIntegrationTest {
             () ->
                 eventPublisher.publishEvent(
                     new VideoCopyOutputMismatchEvent(
-                        reg(stream), UUID.randomUUID(), StreamSession.defaultVariant())));
+                        registrationOf(stream),
+                        UUID.randomUUID(),
+                        StreamSession.defaultVariant())));
     var result = nextState(socket);
     assertThat(result).isEqualTo(currentState(id));
     var attempt = result.path("currentFormatAttempt");
@@ -313,7 +326,7 @@ class PlaybackSubscriptionIT extends AbstractIntegrationTest {
             () ->
                 eventPublisher.publishEvent(
                     new RequestedVariantHardwareEncoderFailedEvent(
-                        stream, StreamSession.defaultVariant())));
+                        registrationOf(stream), StreamSession.defaultVariant())));
 
     var continued = nextState(socket);
     assertThat(continued).isEqualTo(currentState(id));
@@ -326,7 +339,7 @@ class PlaybackSubscriptionIT extends AbstractIntegrationTest {
   // Hold the retired stream until the pending attempt reaches the socket.
   private String pendingDuring(GraphQlTransportWsTestClient socket, Runnable trigger) {
     var release = new CompletableFuture<Void>();
-    streams.beforeNextDestroy(() -> release.orTimeout(10, TimeUnit.SECONDS).join());
+    streams.beforeNextEnd(() -> release.orTimeout(10, TimeUnit.SECONDS).join());
     try {
       trigger.run();
       var pending = nextState(socket).path("currentFormatAttempt");
@@ -344,7 +357,7 @@ class PlaybackSubscriptionIT extends AbstractIntegrationTest {
     var id = startPlayback(file);
     var original = currentStream(id);
     var socket = observe(id);
-    streams.failNextDestroy(original);
+    streams.failNextEnd(original);
 
     try {
       var response = switchToExtractedSubtitles(file, id, original);
@@ -358,7 +371,10 @@ class PlaybackSubscriptionIT extends AbstractIntegrationTest {
           .isNotEqualTo(original.toString());
       assertThat(nextState(socket)).isEqualTo(adopted);
     } finally {
-      streams.destroySession(original);
+      streams
+          .findSession(original)
+          .map(StreamSession::getRegistration)
+          .ifPresent(streams::endStreamSession);
     }
   }
 
@@ -447,6 +463,7 @@ class PlaybackSubscriptionIT extends AbstractIntegrationTest {
     var id = startPlayback(savedMovieFile());
     var socket = observe(id);
     var stream = currentStream(id);
+    var registration = registrationOf(stream);
     var attempt = UUID.randomUUID();
     streams
         .findSession(stream)
@@ -454,12 +471,13 @@ class PlaybackSubscriptionIT extends AbstractIntegrationTest {
         .setHandle(TranscodeHandle.remoteDispatch(attempt, TranscodeStatus.ACTIVE, 0));
     var completion =
         JobAttemptCompletedEvent.builder()
-            .registration(reg(stream))
+            .registration(registration)
             .jobAttemptId(attempt)
             .variantLabel(StreamSession.defaultVariant())
             .build();
     try {
-      segments.storeSegment(reg(stream), SegmentNames.mediaSegmentName(0), new byte[] {1});
+      segments.acceptSegmentsOf(registration);
+      segments.storeSegment(registration, SegmentNames.mediaSegmentName(0), new byte[] {1});
       eventPublisher.publishEvent(completion);
       eventPublisher.publishEvent(completion);
 
@@ -471,8 +489,66 @@ class PlaybackSubscriptionIT extends AbstractIntegrationTest {
       destroy(id);
       assertThat(socket.nextMessageFor(CHANGED).path("type").asString()).isEqualTo("complete");
     } finally {
-      segments.deleteSession(reg(stream));
+      segments.deleteSegmentsOf(registration);
     }
+  }
+
+  @ParameterizedTest(name = "{0}")
+  @EnumSource(End.class)
+  @DisplayName(
+      "Should end the subscription of the closed playback session when the cleanup of its stream"
+          + " session hangs")
+  void shouldEndTheSubscriptionOfTheClosedPlaybackSessionWhenItsCleanupHangs(End end)
+      throws Exception {
+    var id = startPlayback(savedMovieFile());
+    var stream = currentStream(id);
+    var socket = observe(id);
+    var cleanupMayEnd = new CountDownLatch(1);
+    streams.beforeNextEnd(() -> awaitWithinTheBound(cleanupMayEnd));
+
+    try (var ending = BoundedTask.start(() -> end.of(this, id, stream))) {
+      assertThat(socket.nextMessageFor(CHANGED).path("type").asString()).isEqualTo("complete");
+      assertThat(ending.isDone()).as("the cleanup still hangs").isFalse();
+
+      cleanupMayEnd.countDown();
+      ending.await(CLEANUP_BOUND);
+    }
+
+    activeSubscriptions.awaitNoneActive();
+  }
+
+  private static void awaitWithinTheBound(CountDownLatch latch) {
+    try {
+      assertThat(latch.await(CLEANUP_BOUND.toSeconds(), TimeUnit.SECONDS)).isTrue();
+    } catch (InterruptedException _) {
+      Thread.currentThread().interrupt();
+    }
+  }
+
+  enum End {
+    RETENTION {
+      @Override
+      void of(PlaybackSubscriptionIT test, String playbackId, UUID stream) {
+        endBySweep(
+            test.streams, test.playbackSessions, test.streams.findSession(stream).orElseThrow());
+      }
+    },
+    SHORT_DISK {
+      @Override
+      void of(PlaybackSubscriptionIT test, String playbackId, UUID stream) {
+        var registration = test.streams.findSession(stream).orElseThrow().getRegistration();
+        test.streams.evictSessionIfLastAccessedBefore(
+            registration, Instant.MAX, test.playbackSessions.closeOf(registration));
+      }
+    },
+    CLIENT_STOP {
+      @Override
+      void of(PlaybackSubscriptionIT test, String playbackId, UUID stream) {
+        test.destroy(playbackId);
+      }
+    };
+
+    abstract void of(PlaybackSubscriptionIT test, String playbackId, UUID stream);
   }
 
   @Test
@@ -501,9 +577,10 @@ class PlaybackSubscriptionIT extends AbstractIntegrationTest {
     var socket = observe(id);
     var stream = currentStream(id);
 
-    eventPublisher.publishEvent(new StreamSessionTimelineReportedEvent(stream));
-    eventPublisher.publishEvent(new MediaSegmentStoredEvent(reg(stream), "segment0.m4s"));
-    eventPublisher.publishEvent(new RequestedVariantChangedEvent(reg(stream)));
+    eventPublisher.publishEvent(new StreamSessionTimelineReportedEvent(registrationOf(stream)));
+    eventPublisher.publishEvent(
+        new MediaSegmentStoredEvent(registrationOf(stream), "segment0.m4s"));
+    eventPublisher.publishEvent(new RequestedVariantChangedEvent(registrationOf(stream)));
     fail(stream);
 
     assertThat(nextState(socket)).isEqualTo(currentState(id));
@@ -631,10 +708,14 @@ class PlaybackSubscriptionIT extends AbstractIntegrationTest {
     openPlaybacks.remove(id);
   }
 
+  private StreamSessionRegistration registrationOf(UUID stream) {
+    return streams.findSession(stream).orElseThrow().getRegistration();
+  }
+
   private void fail(UUID stream) {
     eventPublisher.publishEvent(
         TerminalTranscodeFailureEvent.builder()
-            .registration(reg(stream))
+            .registration(registrationOf(stream))
             .jobAttemptId(UUID.randomUUID())
             .variantLabel("default")
             .failure(TranscodeFailure.INVALID_SPECIFICATION)

@@ -8,9 +8,8 @@ import com.streamarr.server.domain.streaming.DolbyVision;
 import com.streamarr.server.domain.streaming.MediaProbe;
 import com.streamarr.server.domain.streaming.QualityVariant;
 import com.streamarr.server.domain.streaming.SessionAudioDelivery;
-import com.streamarr.server.domain.streaming.StreamDelivery;
 import com.streamarr.server.domain.streaming.StreamInfo;
-import com.streamarr.server.domain.streaming.StreamSession;
+import com.streamarr.server.domain.streaming.StreamSessionFacts;
 import com.streamarr.server.domain.streaming.TranscodeDecision;
 import com.streamarr.server.domain.streaming.VideoCapabilityEntryRefusal;
 import com.streamarr.server.domain.streaming.VideoDynamicRange;
@@ -58,17 +57,18 @@ public record PlaybackDecision(
    * one, which comes before the stream decision's own reasons.
    */
   public static PlaybackDecision of(
-      int formatAttempt, @NonNull StreamSession session, @NonNull Optional<DecisionReason> cause) {
-    var source = session.getMediaProbe();
-    if (session.getDelivery() == StreamDelivery.DIRECT_PLAY) {
+      int formatAttempt,
+      @NonNull StreamSessionFacts session,
+      @NonNull Optional<DecisionReason> cause) {
+    if (!(session.delivery() instanceof StreamSessionFacts.Hls(var decision, var variants))) {
       return directPlay(formatAttempt, session, cause);
     }
 
-    var decision = session.getTranscodeDecision();
+    var source = session.mediaProbe();
     return PlaybackDecision.builder()
         .formatAttempt(formatAttempt)
-        .streamSessionId(session.getSessionId())
-        .video(video(source, decision, session.getVariants()))
+        .streamSessionId(session.streamSessionId())
+        .video(video(source, decision, variants))
         .audio(defaultTrackDelivery(source, decision))
         .reasons(Stream.concat(cause.stream(), decision.reasons().stream()).toList())
         .videoCapabilityEntryRefusals(decision.videoCapabilityEntryRefusals())
@@ -76,15 +76,13 @@ public record PlaybackDecision(
   }
 
   // This decision with the audio rendition the client last fetched as its audio track (ADR 0043).
-  // A direct-play session holds no transcode decision, so its delivery is checked first.
   public Optional<PlaybackDecision> withFetchedAudioTrack(
-      @NonNull StreamSession session, int streamIndex) {
-    if (session.getDelivery() != StreamDelivery.HLS) {
+      @NonNull StreamSessionFacts session, int streamIndex) {
+    if (!(session.delivery() instanceof StreamSessionFacts.Hls(var decision, _))) {
       return Optional.empty();
     }
 
-    var source = session.getMediaProbe();
-    var decision = session.getTranscodeDecision();
+    var source = session.mediaProbe();
     return switch (decision.audioDelivery()) {
       case SessionAudioDelivery.Multiplexed _ -> Optional.empty();
       case SessionAudioDelivery.Renditions renditions
@@ -141,13 +139,13 @@ public record PlaybackDecision(
 
   // A direct-play stream session sends the source file as it is, so each output is its source.
   private static PlaybackDecision directPlay(
-      int formatAttempt, StreamSession session, Optional<DecisionReason> cause) {
-    var source = session.getMediaProbe();
+      int formatAttempt, StreamSessionFacts session, Optional<DecisionReason> cause) {
+    var source = session.mediaProbe();
     var video = videoSource(source);
     var audio = audioSource(source).map(PlaybackDecision::asItIs);
     return PlaybackDecision.builder()
         .formatAttempt(formatAttempt)
-        .streamSessionId(session.getSessionId())
+        .streamSessionId(session.streamSessionId())
         .video(asItIs(video))
         .audio(audio)
         .reasons(cause.stream().toList())

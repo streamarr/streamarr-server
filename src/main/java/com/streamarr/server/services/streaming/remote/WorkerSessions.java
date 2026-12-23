@@ -7,6 +7,7 @@ import com.streamarr.server.domain.streaming.TranscodeFailure;
 import com.streamarr.server.domain.streaming.WorkerVerifiedEncoder;
 import com.streamarr.server.exceptions.NoFreeJobSlotException;
 import com.streamarr.server.services.streaming.ContainedFailureMetrics;
+import com.streamarr.server.services.streaming.LeftVariantStop;
 import com.streamarr.server.services.streaming.SegmentStore;
 import com.streamarr.server.services.streaming.WorkerVerifiedCodecFamilies;
 import com.streamarr.server.services.streaming.decision.WorkerVideoCopySupport;
@@ -64,9 +65,9 @@ public final class WorkerSessions
   @SuppressWarnings("java:S1068") // Lombok's @Locked.Read and @Locked.Write use this field by name.
   private final ReadWriteLock lifecycle = new ReentrantReadWriteLock(true);
 
-  // startSubtitleExtraction, yieldToSeek and holdBack take neither the sessions monitor nor the
-  // lifecycle lock, so a caller holding the monitor while a segment publication runs cannot delay
-  // them. The state lock is innermost and covers only the read or write.
+  // startSubtitleExtraction, yieldToSeek, holdBack and isRunningWithoutKnownFailure take neither
+  // the sessions monitor nor the lifecycle lock, so none waits while a segment publication delays
+  // a holder of the monitor. The state lock is innermost and covers only the read or write.
   private final Object stateLock = new Object();
   private State state = State.STOPPED;
 
@@ -248,6 +249,11 @@ public final class WorkerSessions
     return control.stopVariant(registration, variantLabel, attemptId);
   }
 
+  public synchronized boolean stopLeftVariant(@NonNull LeftVariantStop stop) {
+    requireStarted();
+    return control.stopLeftVariant(stop);
+  }
+
   // Not under this monitor: a stop can hold it while it waits for a segment publication, which
   // holds the job attempt's operation lock through file I/O, and a pause command must not wait
   // for it. The connection serializes its own sends.
@@ -278,6 +284,16 @@ public final class WorkerSessions
     return control.isRunning(registration, variantLabel);
   }
 
+  // Not under this monitor: a request that only waits for the job attempt must not wait for another
+  // stream session's dispatch. A reported failure is recorded before its job attempt stops running.
+  public boolean isRunningWithoutKnownFailure(
+      @NonNull StreamSessionRegistration registration, String variantLabel) {
+    requireStarted();
+    return control.isRunning(registration, variantLabel)
+        && jobs.terminalFailure(registration).isEmpty()
+        && !jobs.hasHardwareEncoderFailed(registration, variantLabel);
+  }
+
   public synchronized Optional<ExecutionTargetId> runningExecutionTarget(
       @NonNull StreamSessionRegistration registration, String variantLabel) {
     requireStarted();
@@ -296,14 +312,16 @@ public final class WorkerSessions
     return jobs.hasHardwareEncoderFailed(registration, variantLabel);
   }
 
-  public synchronized Optional<ExecutionTargetId> refusedCopyStart(UUID jobAttemptId) {
+  public synchronized Optional<ExecutionTargetId> refusedCopyStart(
+      @NonNull StreamSessionRegistration registration, UUID jobAttemptId) {
     requireStarted();
-    return jobs.refusedCopyStart(jobAttemptId);
+    return jobs.refusedCopyStart(registration, jobAttemptId);
   }
 
-  public synchronized Optional<ExecutionTargetId> takeRefusedEncodeStart(UUID jobAttemptId) {
+  public synchronized Optional<ExecutionTargetId> takeRefusedEncodeStart(
+      @NonNull StreamSessionRegistration registration, UUID jobAttemptId) {
     requireStarted();
-    return jobs.takeRefusedEncodeStart(jobAttemptId);
+    return jobs.takeRefusedEncodeStart(registration, jobAttemptId);
   }
 
   public synchronized boolean hasConnectedWorker(UUID sourceNamespaceId) {

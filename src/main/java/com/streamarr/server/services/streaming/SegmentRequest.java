@@ -1,7 +1,7 @@
 package com.streamarr.server.services.streaming;
 
+import com.streamarr.server.domain.streaming.StreamSessionRegistration;
 import java.util.OptionalInt;
-import java.util.UUID;
 import lombok.Builder;
 import lombok.NonNull;
 
@@ -11,7 +11,7 @@ import lombok.NonNull;
  */
 @Builder
 public record SegmentRequest(
-    @NonNull UUID sessionId,
+    @NonNull StreamSessionRegistration registration,
     @NonNull String variantLabel,
     @NonNull String segmentName,
     long arrival,

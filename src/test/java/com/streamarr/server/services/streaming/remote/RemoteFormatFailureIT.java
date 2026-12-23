@@ -1,6 +1,5 @@
 package com.streamarr.server.services.streaming.remote;
 
-import static com.streamarr.server.fixtures.HlsStreamingServiceFixture.hlsStreamingServiceBuilder;
 import static com.streamarr.server.fixtures.ProbeFixture.keyframesEvery;
 import static com.streamarr.server.fixtures.Registrations.reg;
 import static com.streamarr.server.fixtures.RemoteWorkerFixtures.SOURCE_NAMESPACE_ID;
@@ -11,6 +10,7 @@ import static com.streamarr.server.fixtures.RemoteWorkerFixtures.softwareEncoder
 import static com.streamarr.server.fixtures.StreamSessionFixture.defaultProbeBuilder;
 import static com.streamarr.server.fixtures.StreamSessionFixture.defaultSessionBuilder;
 import static com.streamarr.server.fixtures.StreamSessionFixture.fullTranscodeDecision;
+import static com.streamarr.server.fixtures.StreamSessionServiceFixture.streamSessionServiceBuilder;
 import static com.streamarr.server.services.streaming.remote.protocol.ProtoUuid.fromProto;
 import static com.streamarr.server.services.streaming.remote.protocol.ProtoUuid.toProto;
 import static com.streamarr.transcode.v1.TranscodeMode.TRANSCODE_MODE_FULL_TRANSCODE;
@@ -116,7 +116,7 @@ class RemoteFormatFailureIT {
         var waiting =
             rig.sessions
                 .heldSegmentRequests()
-                .nextWake(rig.session.getSessionId(), StreamSession.defaultVariant())) {
+                .nextWake(rig.session.getRegistration(), StreamSession.defaultVariant())) {
       rig.executor.start(rig.requestBuilder().build());
       worker.fail(worker.nextJob());
 
@@ -137,7 +137,7 @@ class RemoteFormatFailureIT {
 
       rig.streaming
           .lifecycle()
-          .suspendIfLastAccessedBefore(rig.session.getSessionId(), Instant.MAX);
+          .suspendIfLastAccessedBefore(rig.session.getRegistration(), Instant.MAX);
 
       assertThat(rig.executor.terminalFailure(rig.session.getRegistration()))
           .contains(TranscodeFailure.OUTPUT_MISMATCH);
@@ -150,15 +150,15 @@ class RemoteFormatFailureIT {
   }
 
   @Test
-  @DisplayName("Should discard a terminal copy failure when the stream session is destroyed")
-  void shouldDiscardTerminalCopyFailureWhenStreamSessionIsDestroyed() throws Exception {
+  @DisplayName("Should discard a terminal copy failure when the stream session ends")
+  void shouldDiscardTerminalCopyFailureWhenStreamSessionEnds() throws Exception {
     try (var rig = new FailureRig(new CapturingEventPublisher());
         var worker = new TestWorker(rig)) {
       rig.session.setHandle(rig.executor.start(rig.requestBuilder().build()));
       worker.fail(worker.nextJob());
       rig.awaitStopped();
       var service =
-          hlsStreamingServiceBuilder()
+          streamSessionServiceBuilder()
               .meterRegistry(new SimpleMeterRegistry())
               .runtimeRegistry(rig.registry)
               .producerLifecycle(rig.streaming.lifecycle())
@@ -167,9 +167,9 @@ class RemoteFormatFailureIT {
               .segmentStore(rig.segments)
               .build();
 
-      service.destroySession(rig.session.getSessionId());
+      service.endStreamSession(rig.session.getRegistration());
 
-      assertThat(rig.registry.findById(rig.session.getSessionId())).isEmpty();
+      assertThat(rig.registry.findById(rig.session.getStreamSessionId())).isEmpty();
       assertThat(rig.executor.terminalFailure(rig.session.getRegistration())).isEmpty();
     }
   }
@@ -239,7 +239,7 @@ class RemoteFormatFailureIT {
   void shouldKeepTheReplacementRunningWhenTheExecutorRepeatsThePreviousStop() throws Exception {
     try (var rig = new FailureRig(new CapturingEventPublisher());
         var worker = new TestWorker(rig)) {
-      var sessionId = rig.session.getSessionId();
+      var sessionId = rig.session.getStreamSessionId();
       var label = StreamSession.defaultVariant();
       var first = rig.executor.start(rig.requestBuilder().build());
       assertThat(fromProto(worker.nextJob().getJobAttemptId())).isEqualTo(first.attemptId());
@@ -338,7 +338,7 @@ class RemoteFormatFailureIT {
       var delivery = tasks.submit(rig::deliver);
       var recovered = worker.nextJob();
       rig.segments.storeSegment(rig.session.getRegistration(), "init.mp4", new byte[] {1});
-      rig.sessions.heldSegmentRequests().wakeSession(rig.session.getSessionId());
+      rig.sessions.heldSegmentRequests().wakeSession(rig.session.getRegistration());
 
       assertThat(delivery.get(5, TimeUnit.SECONDS)).isInstanceOf(SegmentDelivery.Ready.class);
       assertThat(worker.jobs).hasSize(2);
@@ -476,7 +476,7 @@ class RemoteFormatFailureIT {
       var delivery = tasks.submit(rig::deliver);
       var recovered = worker.nextJob();
       rig.segments.storeSegment(rig.session.getRegistration(), "init.mp4", new byte[] {1});
-      rig.sessions.heldSegmentRequests().wakeSession(rig.session.getSessionId());
+      rig.sessions.heldSegmentRequests().wakeSession(rig.session.getRegistration());
 
       assertThat(delivery.get(5, TimeUnit.SECONDS)).isInstanceOf(SegmentDelivery.Ready.class);
       assertThat(List.of(failed, recovered))
@@ -705,7 +705,7 @@ class RemoteFormatFailureIT {
     private SegmentDelivery deliver() {
       return streaming
           .coordinator()
-          .deliver(session.getSessionId(), StreamSession.defaultVariant(), "init.mp4");
+          .deliver(session.getRegistration(), StreamSession.defaultVariant(), "init.mp4");
     }
 
     private void awaitStopped() {

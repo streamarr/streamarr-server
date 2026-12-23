@@ -22,8 +22,4 @@ public record CopiedStreamsWithoutSamplesEvent(
   public CopiedStreamsWithoutSamplesEvent {
     streamIndexes = Set.copyOf(streamIndexes);
   }
-
-  public UUID streamSessionId() {
-    return registration.streamSessionId();
-  }
 }

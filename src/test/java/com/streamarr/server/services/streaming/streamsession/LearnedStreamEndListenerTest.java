@@ -17,6 +17,7 @@ import com.streamarr.server.domain.streaming.ProbeContainer;
 import com.streamarr.server.domain.streaming.SourceStreamEnd;
 import com.streamarr.server.domain.streaming.StreamInfo;
 import com.streamarr.server.domain.streaming.StreamSession;
+import com.streamarr.server.domain.streaming.StreamSessionRegistration;
 import com.streamarr.server.fakes.FakeLearnedStreamEndRepository;
 import com.streamarr.server.fakes.FakeMediaFileContainerInfoRepository;
 import com.streamarr.server.fakes.FakeRuntimeStreamSessionRegistry;
@@ -143,7 +144,26 @@ class LearnedStreamEndListenerTest {
   @DisplayName("Should store nothing when the attempt's stream session has ended")
   void shouldStoreNothingWhenTheAttemptsStreamSessionHasEnded() {
     var session = savedSession(probeOf(Optional.of(probedSnapshot)));
-    runtimeRegistry.removeById(session.getSessionId());
+    runtimeRegistry.remove(session.getRegistration());
+
+    learnFromCompletion(completion(session, AUDIO_END));
+
+    assertThat(learnedStreamEnds.findFor(session.getMediaFileId(), probedSnapshot)).isEmpty();
+  }
+
+  // The restart names the same media file, but its probe can be newer than the report (ADR 0129).
+  @Test
+  @DisplayName("Should store nothing when the stream session started again before the report")
+  void shouldStoreNothingWhenTheStreamSessionStartedAgainBeforeTheReport() {
+    var session = savedSession(probeOf(Optional.of(probedSnapshot)));
+    runtimeRegistry.remove(session.getRegistration());
+    runtimeRegistry.save(
+        defaultSessionBuilder()
+            .registration(StreamSessionRegistration.forStartOf(session.getStreamSessionId()))
+            .mediaFileId(session.getMediaFileId())
+            .sourcePath(source)
+            .mediaProbe(session.getMediaProbe())
+            .build());
 
     learnFromCompletion(completion(session, AUDIO_END));
 
@@ -322,7 +342,7 @@ class LearnedStreamEndListenerTest {
       context.publishEvent(completion(session, AUDIO_END));
     }
 
-    assertThat(runtimeRegistry.findById(session.getSessionId())).isEmpty();
+    assertThat(runtimeRegistry.findById(session.getStreamSessionId())).isEmpty();
     assertThat(learnedStreamEnds.findFor(session.getMediaFileId(), probedSnapshot)).hasSize(1);
   }
 
@@ -331,7 +351,7 @@ class LearnedStreamEndListenerTest {
 
     @EventListener
     public void onJobAttemptCompleted(JobAttemptCompletedEvent event) {
-      runtimeRegistry.removeById(event.streamSessionId());
+      runtimeRegistry.remove(event.registration());
     }
   }
 

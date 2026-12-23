@@ -1,11 +1,11 @@
 package com.streamarr.server.services.streaming.playbacksession;
 
 import static com.streamarr.server.fixtures.ClientCapabilityDeclarationFixture.defaultDeclarationBuilder;
-import static com.streamarr.server.fixtures.HlsStreamingServiceFixture.hlsStreamingServiceBuilder;
 import static com.streamarr.server.fixtures.PlaybackProbeServiceFixture.playbackProbeServiceBuilder;
 import static com.streamarr.server.fixtures.StreamSessionFixture.defaultPlaybackAuthorityBuilder;
 import static com.streamarr.server.fixtures.StreamSessionFixture.defaultProbeBuilder;
 import static com.streamarr.server.fixtures.StreamSessionFixture.identityFor;
+import static com.streamarr.server.fixtures.StreamSessionServiceFixture.streamSessionServiceBuilder;
 import static com.streamarr.server.support.OutcomeTestSupport.accepted;
 import static org.assertj.core.api.Assertions.assertThat;
 
@@ -44,7 +44,7 @@ import com.streamarr.server.services.streaming.decision.TranscodeDecisionService
 import com.streamarr.server.services.streaming.delivery.SegmentDelivery;
 import com.streamarr.server.services.streaming.delivery.SegmentDeliveryCoordinator;
 import com.streamarr.server.services.streaming.events.CopiedStreamsWithoutSamplesEvent;
-import com.streamarr.server.services.streaming.streamsession.HlsStreamingService;
+import com.streamarr.server.services.streaming.streamsession.StreamSessionService;
 import com.streamarr.server.support.BoundedTask;
 import io.micrometer.core.instrument.simple.SimpleMeterRegistry;
 import java.time.Duration;
@@ -119,9 +119,10 @@ class CopiedAudioWithoutSamplesRecoveryTest {
     var initial = accepted(playback.start(command));
     var failed = sessionOf(initial);
     assertThat(renditionModes(failed)).containsExactly(AudioMode.COPY, AudioMode.COPY);
-    var held = heldAudio(failed.getSessionId());
+    var held = heldAudio(failed);
 
-    workers.failTerminally(failed.getSessionId(), TranscodeFailure.COPIED_STREAMS_WITHOUT_SAMPLES);
+    workers.failTerminally(
+        failed.getRegistration(), TranscodeFailure.COPIED_STREAMS_WITHOUT_SAMPLES);
     assertThat(answer(held)).isInstanceOf(SegmentDelivery.Unrecoverable.class);
     playback.onCopiedStreamsWithoutSamples(withoutSamples(failed, Set.of(OTHER_TRACK)));
 
@@ -132,7 +133,7 @@ class CopiedAudioWithoutSamplesRecoveryTest {
     var next = sessionOf(recovered);
     assertThat(next.getTranscodeDecision().transcodeMode().copiesVideo()).isTrue();
     assertThat(renditionModes(next)).containsExactly(AudioMode.COPY, AudioMode.TRANSCODE);
-    var delivery = audioAsync(next.getSessionId());
+    var delivery = audioAsync(next);
     uploadRendition(next);
     assertThat(StoredSegments.bytes(answer(delivery))).isEqualTo(renditionBytes());
   }
@@ -184,16 +185,17 @@ class CopiedAudioWithoutSamplesRecoveryTest {
   }
 
   // Returns once the request has looked at the stream session's job attempt and found no segment.
-  private BoundedTask<SegmentDelivery> heldAudio(UUID sessionId) {
+  private BoundedTask<SegmentDelivery> heldAudio(StreamSession session) {
     var looks = workers.livenessChecks();
-    var delivery = audioAsync(sessionId);
+    var delivery = audioAsync(session);
     workers.awaitLivenessCheckCount(looks + 1);
     return delivery;
   }
 
-  private BoundedTask<SegmentDelivery> audioAsync(UUID sessionId) {
+  private BoundedTask<SegmentDelivery> audioAsync(StreamSession session) {
     var task =
-        BoundedTask.start(() -> coordinator.deliverAudioRendition(sessionId, OTHER_TRACK, SEGMENT));
+        BoundedTask.start(() ->
+            coordinator.deliverAudioRendition(session.getRegistration(), OTHER_TRACK, SEGMENT));
     requests.add(task);
     return task;
   }
@@ -201,7 +203,7 @@ class CopiedAudioWithoutSamplesRecoveryTest {
   private void uploadRendition(StreamSession session) {
     segments.addSegment(
         session.getRegistration(), "audio/%d/%s".formatted(OTHER_TRACK, SEGMENT), renditionBytes());
-    workers.heldSegmentRequests().wakeAudioRendition(session.getSessionId(), OTHER_TRACK);
+    workers.heldSegmentRequests().wakeAudioRendition(session.getRegistration(), OTHER_TRACK);
   }
 
   private static byte[] renditionBytes() {
@@ -275,7 +277,7 @@ class CopiedAudioWithoutSamplesRecoveryTest {
             .build());
   }
 
-  private HlsStreamingService streaming() {
+  private StreamSessionService streaming() {
     var meters = new SimpleMeterRegistry();
     var rig =
         StreamingRigFixture.streamingRigBuilder()
@@ -286,7 +288,7 @@ class CopiedAudioWithoutSamplesRecoveryTest {
             .heldRequests(workers.heldSegmentRequests())
             .build();
     coordinator = rig.coordinator();
-    return hlsStreamingServiceBuilder()
+    return streamSessionServiceBuilder()
         .mediaFileRepository(mediaFiles)
         .transcodeExecutor(workers)
         .segmentStore(segments)

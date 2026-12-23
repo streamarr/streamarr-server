@@ -30,6 +30,14 @@ final class ActiveJobAttempt {
     ENDED
   }
 
+  enum StopOutcome {
+    // The attempt did not run, or the condition did not hold.
+    NOT_STOPPED,
+    STOPPED,
+    // The condition held, then a drain ended the attempt while the command was being written.
+    DRAINED
+  }
+
   final JobAttemptRoute route;
   final UUID id;
   final StreamSessionRegistration registration;
@@ -96,23 +104,24 @@ final class ActiveJobAttempt {
   }
 
   /**
-   * Whether this call stopped the running attempt. The stop command is sent while the attempt still
-   * runs, so its slot stays taken until the worker has been told.
+   * Stops the running attempt only if the condition holds once the operation in flight has ended.
+   * The stop command is sent while the attempt still runs, so its slot stays taken until the worker
+   * has been told.
    */
-  boolean stop() {
+  StopOutcome stopIf(BooleanSupplier condition) {
     synchronized (operation) {
-      if (!isRunning()) {
-        return false;
+      if (!isRunning() || !condition.getAsBoolean()) {
+        return StopOutcome.NOT_STOPPED;
       }
 
       route.commands.stopVariant(job.getJobAttemptId());
       synchronized (stateLock) {
         if (state != State.RUNNING) {
-          return false;
+          return StopOutcome.DRAINED;
         }
 
         state = State.STOPPING;
-        return true;
+        return StopOutcome.STOPPED;
       }
     }
   }
@@ -162,7 +171,7 @@ final class ActiveJobAttempt {
   }
 
   boolean belongsTo(StreamSessionRegistration candidate) {
-    return registration.streamSessionId().equals(candidate.streamSessionId());
+    return registration.equals(candidate);
   }
 
   boolean matches(StreamSessionRegistration candidate, String variantLabel) {

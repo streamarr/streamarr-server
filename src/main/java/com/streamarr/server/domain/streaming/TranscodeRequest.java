@@ -53,10 +53,6 @@ public record TranscodeRequest(
     }
   }
 
-  public UUID sessionId() {
-    return registration.streamSessionId();
-  }
-
   /**
    * The codec profile, tier, level and codec string that the attempt forces when it encodes the
    * video; empty for a stream copy.

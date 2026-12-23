@@ -10,8 +10,8 @@ import java.util.List;
 import java.util.function.Predicate;
 
 /**
- * Finds stream sessions' folders in a segment folder. A folder's name does not tell which stream
- * session it belongs to, so a test finds the folder by what an upload created.
+ * Finds stream sessions' folders in a segment folder by what an upload created, so that a test does
+ * not repeat how the store names them.
  */
 public final class StreamSessionFolders {
 

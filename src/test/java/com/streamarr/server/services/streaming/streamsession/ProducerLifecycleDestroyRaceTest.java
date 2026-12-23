@@ -1,6 +1,6 @@
 package com.streamarr.server.services.streaming.streamsession;
 
-import static com.streamarr.server.fixtures.SeekPriorityFixture.seekPriorityBuilder;
+import static com.streamarr.server.fixtures.JobAttemptPauserFixture.jobAttemptPauserBuilder;
 import static com.streamarr.server.fixtures.StreamSessionFixture.defaultSessionBuilder;
 import static com.streamarr.server.fixtures.StreamSessionFixture.defaultVariantBuilder;
 import static org.assertj.core.api.Assertions.assertThat;
@@ -12,11 +12,11 @@ import com.streamarr.server.fakes.CapturingEventPublisher;
 import com.streamarr.server.fakes.FakeRuntimeStreamSessionRegistry;
 import com.streamarr.server.fakes.FakeSegmentStore;
 import com.streamarr.server.fakes.FakeTranscodeExecutor;
+import com.streamarr.server.fixtures.UnservedSegmentsFixture;
 import com.streamarr.server.properties.StreamingProperties;
 import com.streamarr.server.services.concurrency.MutexFactory;
 import java.time.Duration;
 import java.util.List;
-import java.util.UUID;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.Executors;
 import java.util.concurrent.TimeUnit;
@@ -62,7 +62,7 @@ class ProducerLifecycleDestroyRaceTest {
 
       var destroy =
           executor.submit(
-              () -> raceGate.runDestroy(() -> lifecycle.stopForDestroy(session.getRegistration())));
+              () -> raceGate.runDestroy(() -> end(lifecycle, session.getRegistration())));
       raceGate.awaitDestroyReady();
 
       transcodeExecutor.releaseStart();
@@ -75,12 +75,19 @@ class ProducerLifecycleDestroyRaceTest {
         .isFalse();
   }
 
+  private static void end(
+      ProducerLifecycleService lifecycle, StreamSessionRegistration registration) {
+    lifecycle.removeSession(registration);
+    lifecycle.stopForDestroy(registration);
+  }
+
   private static ProducerLifecycleService lifecycleWith(
       FakeTranscodeExecutor transcodeExecutor,
-      MutexFactory<UUID> sessionMutex,
+      MutexFactory<StreamSessionRegistration> sessionMutex,
       FakeRuntimeStreamSessionRegistry runtimeRegistry) {
     return ProducerLifecycleService.builder()
         .transcodeExecutor(transcodeExecutor)
+        .unservedSegments(UnservedSegmentsFixture.unservedSegments())
         .eventPublisher(new CapturingEventPublisher())
         .segmentStore(new FakeSegmentStore())
         .properties(
@@ -90,10 +97,9 @@ class ProducerLifecycleDestroyRaceTest {
                 .build())
         .runtimeRegistry(runtimeRegistry)
         .sessionMutex(sessionMutex)
-        .seekPriority(
-            seekPriorityBuilder()
+        .jobAttemptPauser(
+            jobAttemptPauserBuilder()
                 .transcodeExecutor(transcodeExecutor)
-                .segmentStore(new FakeSegmentStore())
                 .runtimeRegistry(runtimeRegistry)
                 .properties(StreamingProperties.builder().build())
                 .build())
@@ -155,10 +161,10 @@ class ProducerLifecycleDestroyRaceTest {
     private final DestroyAwareLock lock = new DestroyAwareLock();
     private volatile Thread destroyThread;
 
-    private MutexFactory<UUID> mutexFactory() {
+    private MutexFactory<StreamSessionRegistration> mutexFactory() {
       return new MutexFactory<>() {
         @Override
-        public ReentrantLock getMutex(UUID ignoredSessionId) {
+        public ReentrantLock getMutex(StreamSessionRegistration registration) {
           return lock;
         }
       };

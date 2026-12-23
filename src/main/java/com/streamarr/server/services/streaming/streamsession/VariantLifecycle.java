@@ -9,6 +9,7 @@ import com.streamarr.server.domain.streaming.TranscodeHandle;
 import com.streamarr.server.domain.streaming.TranscodeStatus;
 import com.streamarr.server.exceptions.SessionNotFoundException;
 import com.streamarr.server.exceptions.TranscodeException;
+import com.streamarr.server.services.streaming.LeftVariantStop;
 import com.streamarr.server.services.streaming.RuntimeStreamSessionRegistry;
 import com.streamarr.server.services.streaming.SegmentRequest;
 import com.streamarr.server.services.streaming.StartRefusal;
@@ -59,7 +60,7 @@ abstract sealed class VariantLifecycle permits CopyVariantLifecycle, EncodeVaria
   final void startFirst(VariantMedia media) {
     var session = media.session();
     dispatch.start(media, session.getCurrentSegment());
-    if (registry().findById(media.id()).isEmpty()) {
+    if (registry().find(media.registration()).isEmpty()) {
       throw new SessionNotFoundException(media.id());
     }
 
@@ -67,7 +68,7 @@ abstract sealed class VariantLifecycle permits CopyVariantLifecycle, EncodeVaria
   }
 
   final boolean needsOnDemandStart(VariantMedia media, String name) {
-    if (media.session().isFinishedResume()
+    if (media.session().startsAtOrPastMediaEnd()
         || media.handle().isPresent()
         || media.unadvertised(name)
         || executor().hasHardwareEncoderFailed(media.registration(), media.label())) {
@@ -100,7 +101,17 @@ abstract sealed class VariantLifecycle permits CopyVariantLifecycle, EncodeVaria
   }
 
   final boolean stop(VariantMedia media, UUID attemptId) {
-    if (!stopAndCheckCurrentAttempt(media, attemptId)) {
+    executor().stopVariant(media.registration(), media.label(), attemptId);
+    return retire(media, attemptId);
+  }
+
+  /** As {@link #stop}, but only while the start that lacks room still needs it (ADR 0089). */
+  final boolean stopLeft(VariantMedia media, LeftVariantStop stop) {
+    return executor().stopLeftVariant(stop) && retire(media, stop.attemptId());
+  }
+
+  private static boolean retire(VariantMedia media, UUID attemptId) {
+    if (media.current(attemptId).isEmpty()) {
       return false;
     }
 
@@ -185,7 +196,7 @@ abstract sealed class VariantLifecycle permits CopyVariantLifecycle, EncodeVaria
     }
 
     dispatch.start(media, index);
-    registry().touch(media.id(), Instant.now());
+    registry().touch(media.registration(), Instant.now());
     registry().save(media.session());
     log.info(
         "Resumed variant {} of suspended session {} at segment {}",
@@ -210,7 +221,7 @@ abstract sealed class VariantLifecycle permits CopyVariantLifecycle, EncodeVaria
     }
 
     dispatch.start(media, index);
-    registry().touch(media.id(), Instant.now());
+    registry().touch(media.registration(), Instant.now());
     saveChange(media);
     log.info("Relocated variant {} of session {} to segment {}", media.label(), media.id(), index);
     return true;
@@ -291,6 +302,19 @@ abstract sealed class VariantLifecycle permits CopyVariantLifecycle, EncodeVaria
       return new Finished(end.get());
     }
 
+    var asksForNoChange = asksForNoChange(media, request);
+    if (asksForNoChange) {
+      tracking().syncProgress(media.handle().orElseThrow(), media::stored, clock.instant());
+    }
+
+    // Nothing starts or stops for such a request, so it does not wait for another stream session's
+    // dispatch. A wake that the request took before this answer tells it when the job attempt ends.
+    if (asksForNoChange
+        && runsWithoutStall(
+            executor().isRunningWithoutKnownFailure(media.registration(), media.label()), media)) {
+      return new Finished(RecoveryResult.WAITING);
+    }
+
     if (executor().terminalFailure(media.registration()).isPresent()) {
       media.handle().ifPresent(handle -> exhaust(media, handle.attemptId()));
       return new Finished(RecoveryResult.EXHAUSTED);
@@ -324,6 +348,14 @@ abstract sealed class VariantLifecycle permits CopyVariantLifecycle, EncodeVaria
     }
 
     return recoverPositioned(media, request);
+  }
+
+  private static boolean asksForNoChange(VariantMedia media, RecoveryRequest request) {
+    var name = request.segment().segmentName();
+    return media.handle().isPresent()
+        && !request.reclaim().madeRoom()
+        && !media.unadvertised(name)
+        && media.moveFor(name) == VariantMedia.Move.NONE;
   }
 
   private Settled recoverPositioned(VariantMedia media, RecoveryRequest request) {
@@ -380,7 +412,8 @@ abstract sealed class VariantLifecycle permits CopyVariantLifecycle, EncodeVaria
 
     // A worker that runs its maximum number of encodes refused the job attempt as full (ADR 0089).
     delivery.observeRefusal(
-        handle.attemptId(), executor().takeRefusedEncodeStart(handle.attemptId()));
+        handle.attemptId(),
+        executor().takeRefusedEncodeStart(media.registration(), handle.attemptId()));
     delivery.fullTargets().stream().filter(eligible::contains).forEach(pending.fullTargets()::add);
     var target =
         retryTarget

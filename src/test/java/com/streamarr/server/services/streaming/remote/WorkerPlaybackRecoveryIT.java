@@ -1,11 +1,11 @@
 package com.streamarr.server.services.streaming.remote;
 
 import static com.streamarr.server.fixtures.ClientCapabilityDeclarationFixture.defaultDeclarationBuilder;
-import static com.streamarr.server.fixtures.HlsStreamingServiceFixture.hlsStreamingServiceBuilder;
 import static com.streamarr.server.fixtures.PlaybackProbeServiceFixture.playbackProbeServiceBuilder;
 import static com.streamarr.server.fixtures.RemoteWorkerFixtures.serverConfigurationBuilder;
 import static com.streamarr.server.fixtures.StreamSessionFixture.defaultPlaybackAuthorityBuilder;
 import static com.streamarr.server.fixtures.StreamSessionFixture.identityFor;
+import static com.streamarr.server.fixtures.StreamSessionServiceFixture.streamSessionServiceBuilder;
 import static com.streamarr.server.support.OutcomeTestSupport.accepted;
 import static com.streamarr.server.support.SessionAudioDeliveryTestSupport.renditionsOf;
 import static org.assertj.core.api.Assertions.assertThat;
@@ -56,9 +56,9 @@ import com.streamarr.server.services.streaming.probe.PlaybackProbeService;
 import com.streamarr.server.services.streaming.remote.probe.RemoteFfprobeService;
 import com.streamarr.server.services.streaming.remote.variant.RemoteTranscodeExecutor;
 import com.streamarr.server.services.streaming.segment.SegmentNames;
-import com.streamarr.server.services.streaming.streamsession.HlsStreamingService;
 import com.streamarr.server.services.streaming.streamsession.LearnedStreamEndListener;
 import com.streamarr.server.services.streaming.streamsession.ShortCopyListener;
+import com.streamarr.server.services.streaming.streamsession.StreamSessionService;
 import com.streamarr.server.support.BoundedTask;
 import io.micrometer.core.instrument.simple.SimpleMeterRegistry;
 import java.io.ByteArrayOutputStream;
@@ -170,7 +170,8 @@ class WorkerPlaybackRecoveryIT {
           .containsSubsequence("-c:v", "copy");
       var replacement = playback.awaitReplacement(initial);
 
-      assertThat(replacement.getSessionId()).isNotEqualTo(mismatch.streamSessionId());
+      assertThat(replacement.getStreamSessionId())
+          .isNotEqualTo(mismatch.registration().streamSessionId());
       assertThat(replacement.getTranscodeDecision().transcodeMode().copiesVideo()).isFalse();
       assertThat(playback.streams.getAllSessions()).containsExactly(replacement);
       assertThat(segments.segmentExists(mismatch.registration(), "init.mp4")).isFalse();
@@ -348,7 +349,7 @@ class WorkerPlaybackRecoveryIT {
       var completion = completed.poll(15, TimeUnit.SECONDS);
 
       assertThat(completion).isNotNull();
-      assertThat(completion.streamSessionId()).isEqualTo(session.getSessionId());
+      assertThat(completion.registration()).isEqualTo(session.getRegistration());
       assertThat(completion.streamEnds())
           .as("the attempt read the video to its end and the audio to its early end")
           .satisfiesExactly(
@@ -536,7 +537,7 @@ class WorkerPlaybackRecoveryIT {
   }
 
   private final class PlaybackRig implements AutoCloseable {
-    private final HlsStreamingService streams;
+    private final StreamSessionService streams;
     private final PlaybackSessionService sessions;
     private final StartPlaybackSessionCommand command;
     private final SegmentDeliveryCoordinator delivery;
@@ -581,7 +582,7 @@ class WorkerPlaybackRecoveryIT {
               .build();
       delivery = lifecycle.coordinator();
       streams =
-          hlsStreamingServiceBuilder()
+          streamSessionServiceBuilder()
               .meterRegistry(new SimpleMeterRegistry())
               .mediaFileRepository(files)
               .transcodeExecutor(executor)
@@ -646,7 +647,7 @@ class WorkerPlaybackRecoveryIT {
 
     private byte[] deliver(StreamSession session, String variant, String name) {
       return StoredSegments.bytes(
-          delivery.deliver(session.getSessionId(), variant, variant + "/" + name));
+          delivery.deliver(session.getRegistration(), variant, variant + "/" + name));
     }
 
     private MediaProbe readProbe() {
@@ -660,11 +661,11 @@ class WorkerPlaybackRecoveryIT {
     }
 
     private SegmentDelivery deliverDefault(StreamSession session, String name) {
-      return delivery.deliver(session.getSessionId(), StreamSession.defaultVariant(), name);
+      return delivery.deliver(session.getRegistration(), StreamSession.defaultVariant(), name);
     }
 
     private SegmentDelivery deliverAudio(StreamSession session, int streamIndex, String name) {
-      return delivery.deliverAudioRendition(session.getSessionId(), streamIndex, name);
+      return delivery.deliverAudioRendition(session.getRegistration(), streamIndex, name);
     }
 
     @Override

@@ -76,7 +76,7 @@ class ProbeTimeoutRaceTest {
       "Should defer the wake until failure is recorded when classification overlaps probe timeout")
   void shouldDeferTheWakeUntilFailureIsRecordedWhenClassificationOverlapsProbeTimeout()
       throws Exception {
-    try (var wake = held.nextWake(stream, LABEL);
+    try (var wake = held.nextWake(reg(stream), LABEL);
         var report = primary.pauseMismatch(Pause.CLASSIFYING)) {
       report.awaitDrain();
       assertThat(wake.await(Duration.ZERO)).isFalse();
@@ -96,11 +96,11 @@ class ProbeTimeoutRaceTest {
   @Test
   @DisplayName("Should wake only once and allow another copy when the probe drains first")
   void shouldWakeOnlyOnceAndAllowAnotherCopyWhenTheProbeDrainsFirst() throws Exception {
-    try (var wake = held.nextWake(stream, LABEL);
+    try (var wake = held.nextWake(reg(stream), LABEL);
         var report = primary.pauseMismatch(Pause.READING_ID)) {
       report.awaitDrain();
       assertThat(wake.await(Duration.ZERO)).isTrue();
-      try (var next = held.nextWake(stream, LABEL)) {
+      try (var next = held.nextWake(reg(stream), LABEL)) {
         report.finish();
         assertThat(unknownReports()).isOne();
         assertThat(next.await(Duration.ZERO)).isFalse();

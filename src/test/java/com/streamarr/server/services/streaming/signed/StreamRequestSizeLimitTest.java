@@ -129,7 +129,9 @@ class StreamRequestSizeLimitTest {
 
   private long requestBytesOf(StreamSession session) {
     var signed = signedDecisions.signedDecisionsOf(session);
-    return session.getSessionId().toString().length() + signed.length() + REQUEST_ALLOWANCE_BYTES;
+    return session.getStreamSessionId().toString().length()
+        + signed.length()
+        + REQUEST_ALLOWANCE_BYTES;
   }
 
   private SignedDecisionsService signedDecisionsService() {

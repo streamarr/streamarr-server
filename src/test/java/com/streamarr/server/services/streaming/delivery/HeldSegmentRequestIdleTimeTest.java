@@ -18,6 +18,7 @@ import com.streamarr.server.domain.streaming.AudioDecision;
 import com.streamarr.server.domain.streaming.AudioRendition;
 import com.streamarr.server.domain.streaming.SessionAudioDelivery;
 import com.streamarr.server.domain.streaming.StreamSession;
+import com.streamarr.server.domain.streaming.StreamSessionRegistration;
 import com.streamarr.server.domain.streaming.TranscodeHandle;
 import com.streamarr.server.domain.streaming.TranscodeRequest;
 import com.streamarr.server.domain.streaming.TranscodeStatus;
@@ -76,9 +77,9 @@ class HeldSegmentRequestIdleTimeTest {
   private final FakeRuntimeStreamSessionRegistry registry =
       new FakeRuntimeStreamSessionRegistry() {
         @Override
-        public void touch(UUID sessionId, Instant accessedAt) {
+        public void touch(StreamSessionRegistration registration, Instant accessedAt) {
           Optional.ofNullable(beforeAccessAt.remove(accessedAt)).ifPresent(Runnable::run);
-          super.touch(sessionId, accessedAt);
+          super.touch(registration, accessedAt);
           Optional.ofNullable(afterAccessAt.remove(accessedAt)).ifPresent(Runnable::run);
         }
       };
@@ -144,11 +145,11 @@ class HeldSegmentRequestIdleTimeTest {
     startPlaying(sessionWithAFirstSegmentOf90Seconds(), StreamingProperties.builder().build());
 
     lifecycle.recoverResolved(
-        lifecycle.prepareRequestedVariant(sessionId(), ONLY_VARIANT, FIRST_SEGMENT));
+        lifecycle.prepareRequestedVariant(reg(sessionId()), ONLY_VARIANT, FIRST_SEGMENT));
 
     assertThat(lifecycle.timeBetweenAccesses()).isEqualTo(Duration.ofSeconds(30));
     // The 10 s stall threshold after the 90 s that the first segment may take.
-    assertThat(lifecycle.timeUntilStall(sessionId(), ONLY_VARIANT))
+    assertThat(lifecycle.timeUntilStall(session.getRegistration(), ONLY_VARIANT))
         .isEqualTo(Duration.ofSeconds(100));
   }
 
@@ -233,20 +234,26 @@ class HeldSegmentRequestIdleTimeTest {
             segmentStore.addSegment(session.getRegistration(), FIRST_SEGMENT, new byte[] {1});
           });
       clock.advance(Duration.ofSeconds(1));
-      assertThat(bytes(request.await(BOUND))).containsExactly(1);
+      assertThat(request.await(BOUND)).isInstanceOf(SegmentDelivery.SessionEnded.class);
 
       clock.advance(Duration.ofMillis(1_931));
       reaper.reapSessions();
 
       assertThat(worker.isRunning(session.getRegistration(), ONLY_VARIANT)).isTrue();
+      assertThat(bytes(coordinator.deliver(session.getRegistration(), ONLY_VARIANT, FIRST_SEGMENT)))
+          .containsExactly(1);
     }
   }
 
   private void restartTheStreamSession() {
-    var restarted = encodeSessionBuilder().sessionId(sessionId()).build();
-    registry.removeById(sessionId());
+    var restarted =
+        encodeSessionBuilder()
+            .registration(StreamSessionRegistration.forStartOf(sessionId()))
+            .build();
+    registry.remove(session.getRegistration());
+    coordinator.wakeHeldRequests(session.getRegistration());
     worker.destroySession(session.getRegistration());
-    coordinator.forgetSession(sessionId());
+    coordinator.forgetSession(session.getRegistration());
     register(restarted);
   }
 
@@ -274,7 +281,7 @@ class HeldSegmentRequestIdleTimeTest {
         segmentStore.releaseReads(1);
         awaitHeld(audio);
         segmentStore.addSegment(reg(sessionId()), MISSING_AUDIO, new byte[] {1});
-        worker.heldSegmentRequests().wakeAudioRendition(sessionId(), OTHER_TRACK);
+        worker.heldSegmentRequests().wakeAudioRendition(reg(sessionId()), OTHER_TRACK);
         assertThat(bytes(audio.await(BOUND))).containsExactly(1);
       }
     }
@@ -303,7 +310,9 @@ class HeldSegmentRequestIdleTimeTest {
             .holdBackHighWater(Duration.ofMillis(17_800))
             .build());
     uploadVideo(0, 3);
-    assertThat(bytes(coordinator.deliver(sessionId(), FIRST_VARIANT, videoName(FIRST_VARIANT, 0))))
+    assertThat(
+            bytes(
+                coordinator.deliver(reg(sessionId()), FIRST_VARIANT, videoName(FIRST_VARIANT, 0))))
         .containsExactly(1);
 
     try (var request = requestVideo(SWITCHED_VARIANT, 3)) {
@@ -356,7 +365,7 @@ class HeldSegmentRequestIdleTimeTest {
 
   private BoundedTask<SegmentDelivery> requestVideo(String variantLabel, int segmentIndex) {
     return BoundedTask.start(() ->
-        coordinator.deliver(sessionId(), variantLabel, videoName(variantLabel, segmentIndex)));
+        coordinator.deliver(reg(sessionId()), variantLabel, videoName(variantLabel, segmentIndex)));
   }
 
   private static String videoName(String variantLabel, int segmentIndex) {
@@ -367,7 +376,7 @@ class HeldSegmentRequestIdleTimeTest {
   private BoundedTask<SegmentDelivery> requestOtherAudio(int segmentIndex) {
     return BoundedTask.start(() ->
         coordinator.deliverAudioRendition(
-            sessionId(), OTHER_TRACK, SegmentNames.mediaSegmentName(segmentIndex)));
+            reg(sessionId()), OTHER_TRACK, SegmentNames.mediaSegmentName(segmentIndex)));
   }
 
   private static void awaitHeld(BoundedTask<SegmentDelivery> request) {
@@ -391,7 +400,7 @@ class HeldSegmentRequestIdleTimeTest {
       segmentStore.addSegment(reg(sessionId()), segmentName, new byte[] {1});
       publishedByRunningJobAttempt(session, segmentName, worker)
           .ifPresent(publications::onMediaSegmentPublished);
-      worker.heldSegmentRequests().wakeVariant(sessionId(), FIRST_VARIANT);
+      worker.heldSegmentRequests().wakeVariant(reg(sessionId()), FIRST_VARIANT);
     }
   }
 
@@ -418,7 +427,7 @@ class HeldSegmentRequestIdleTimeTest {
   }
 
   private UUID sessionId() {
-    return session.getSessionId();
+    return session.getStreamSessionId();
   }
 
   private static StreamSession encodeSession() {
@@ -466,7 +475,7 @@ class HeldSegmentRequestIdleTimeTest {
             .properties(properties)
             .runtimeRegistry(registry)
             .clock(clock)
-            .seekPriorityClock(clock)
+            .jobAttemptPauserClock(clock)
             .nanoClock(waited)
             .heldRequests(worker.heldSegmentRequests())
             .build();

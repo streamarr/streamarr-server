@@ -6,7 +6,6 @@ import static com.streamarr.server.fixtures.PlaybackSessionFixture.playbackReque
 import static com.streamarr.server.fixtures.PlaybackSessionFixture.playbackServiceBuilder;
 import static com.streamarr.server.fixtures.PlaybackSessionFixture.startPlaybackBuilder;
 import static com.streamarr.server.fixtures.ProbeFixture.audioStreamBuilder;
-import static com.streamarr.server.fixtures.Registrations.reg;
 import static com.streamarr.server.fixtures.StreamSessionFixture.defaultPlaybackAuthorityBuilder;
 import static com.streamarr.server.fixtures.StreamSessionFixture.defaultProbeBuilder;
 import static com.streamarr.server.fixtures.StreamSessionFixture.fullTranscodeDecision;
@@ -24,6 +23,7 @@ import com.streamarr.server.domain.streaming.ShortCopy;
 import com.streamarr.server.domain.streaming.SourceContainer;
 import com.streamarr.server.domain.streaming.StreamDelivery;
 import com.streamarr.server.domain.streaming.StreamSession;
+import com.streamarr.server.domain.streaming.StreamSessionRegistration;
 import com.streamarr.server.domain.streaming.StreamSessionSubtitles;
 import com.streamarr.server.domain.streaming.StreamingOptions;
 import com.streamarr.server.domain.streaming.SubtitleRendition;
@@ -40,6 +40,7 @@ import com.streamarr.server.services.streaming.CreateStreamSessionRejection;
 import com.streamarr.server.services.streaming.PlaybackDelivery;
 import com.streamarr.server.services.streaming.SubtitleTrackChoice;
 import com.streamarr.server.services.streaming.decision.SoftwareContinuation;
+import com.streamarr.server.services.streaming.events.CopiedStreamsWithoutSamplesEvent;
 import com.streamarr.server.services.streaming.events.CopiedVariantRanShortEvent;
 import com.streamarr.server.services.streaming.events.DolbyVisionConversionFailedEvent;
 import com.streamarr.server.services.streaming.events.MediaSegmentStoredEvent;
@@ -69,11 +70,12 @@ import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.Arguments;
 import org.junit.jupiter.params.provider.EnumSource;
 import org.junit.jupiter.params.provider.MethodSource;
+import org.junit.jupiter.params.provider.ValueSource;
 
 /**
  * Issue #508's replacement: the viewer's subtitle choice replaces the stream session inside the
  * playback session with one that serves the stored extraction. Each stream session starts on the
- * extraction that is stored then, as the HLS streaming service starts it.
+ * extraction that is stored then, as the stream session service starts it.
  */
 @Tag("UnitTest")
 @DisplayName("Subtitle Track Switch Tests")
@@ -108,6 +110,8 @@ class SubtitleTrackSwitchTest {
   private final FakeCreatingStreamingService streams = new FakeCreatingStreamingService();
   private final List<CreateStreamSessionCommand> creations = new ArrayList<>();
   private Executor laterFormatAttempts = Runnable::run;
+  private final List<PlaybackFormatAttempt> readAtEachChange = new ArrayList<>();
+  private final List<List<UUID>> liveAtEachChange = new ArrayList<>();
   private Optional<Runnable> onceTheLastStreamSessionIsReady = Optional.empty();
   private final PlaybackSessionService playback =
       playbackServiceBuilder(streams)
@@ -149,12 +153,44 @@ class SubtitleTrackSwitchTest {
     var switched = accepted(switchTo(started, OptionalInt.of(1)));
 
     var replacement = streamSessionOf(switched);
-    assertThat(replacement.getSessionId()).isNotEqualTo(streamIdOf(started));
+    assertThat(replacement.getStreamSessionId()).isNotEqualTo(streamIdOf(started));
     assertThat(replacement.getSubtitles().renditions()).containsExactly(ENGLISH, FRENCH);
     assertThat(creations.getLast().subtitleTrackChoice())
         .isEqualTo(new SubtitleTrackChoice.AtPosition(1));
     assertThat(creations.getLast().startPosition()).contains(VIEWER_POSITION);
-    assertThat(liveStreamSessions()).containsExactly(replacement.getSessionId());
+    assertThat(liveStreamSessions()).containsExactly(replacement.getStreamSessionId());
+  }
+
+  @Test
+  @DisplayName(
+      "Should announce a subtitle switch only after the replaced stream session ended when the"
+          + " replacement starts")
+  void shouldAnnounceASwitchOnlyAfterTheReplacedStreamSessionEndedWhenTheReplacementStarts() {
+    var started = acceptedPlayback(playback.start(command));
+    storeExtraction(ENGLISH);
+
+    var switched = accepted(switchTo(started, OptionalInt.of(0)));
+
+    assertThat(liveAtEachChange.getLast()).containsExactly(streamIdOf(switched));
+  }
+
+  @Test
+  @DisplayName(
+      "Should announce a subtitle switch when the cleanup of the replaced stream session fails with"
+          + " an error")
+  void shouldAnnounceASubtitleSwitchWhenTheCleanupOfTheReplacedStreamSessionFailsWithAnError() {
+    var started = acceptedPlayback(playback.start(command));
+    storeExtraction(ENGLISH);
+    streams.beforeNextEnd(() -> {
+      throw new LinkageError("The cleanup is unavailable");
+    });
+    var english = OptionalInt.of(0);
+
+    assertThatThrownBy(() -> switchTo(started, english)).isInstanceOf(LinkageError.class);
+
+    assertThat(readAtEachChange.getLast())
+        .isEqualTo(current(started).currentFormatAttempt())
+        .isNotEqualTo(started.currentFormatAttempt());
   }
 
   // The fixture allows two format attempts, so a switch that spent one would leave none for the
@@ -289,12 +325,12 @@ class SubtitleTrackSwitchTest {
             accepted(
                 switcher.switchSubtitleTrack(
                     switchCommand(encoding)
-                        .streamSessionId(creations.getLast().streamSessionId())
+                        .streamSessionId(creations.getLast().registration().streamSessionId())
                         .subtitleTrackPosition(OptionalInt.empty())
                         .build()));
     var switched = accepted(switchTo(encoding, OptionalInt.of(1)));
 
-    failTheHardwareEncoderOf(streamIdOf(switched));
+    failTheHardwareEncoderOf(registrationOf(switched));
 
     assertThat(creations).hasSize(4);
     assertThat(creations.getLast().subtitleTrackChoice())
@@ -493,7 +529,7 @@ class SubtitleTrackSwitchTest {
   void shouldKeepTheSoftwareEncoderWhenTheReplacedStreamSessionContinuedOnIt() {
     nextShape = session -> session.transcodeDecision(fullTranscodeDecision("h264"));
     var started = acceptedPlayback(playback.start(command));
-    failTheHardwareEncoderOf(streamIdOf(started));
+    failTheHardwareEncoderOf(registrationOf(started));
     var continued = current(started);
     storeExtraction(ENGLISH);
 
@@ -551,7 +587,7 @@ class SubtitleTrackSwitchTest {
     var switched = accepted(switchTo(started, OptionalInt.of(0)));
     nextShape = session -> session.transcodeDecision(fullTranscodeDecision("h264"));
 
-    playback.onTerminalTranscodeFailure(invalidSpecificationOf(streamIdOf(switched)));
+    playback.onTerminalTranscodeFailure(invalidSpecificationOf(registrationOf(switched)));
 
     var returned = current(started);
     assertThat(streamSessionOf(returned).getTranscodeDecision().transcodeMode().copiesVideo())
@@ -636,7 +672,7 @@ class SubtitleTrackSwitchTest {
   void shouldCompleteTheSwitchWhenTheWorkerReportsAHardwareEncoderFailureOfTheReplacedCopy() {
     var started = acceptedPlayback(playback.start(command));
     storeExtraction(ENGLISH);
-    whileTheNextStreamSessionStarts = () -> failTheHardwareEncoderOf(streamIdOf(started));
+    whileTheNextStreamSessionStarts = () -> failTheHardwareEncoderOf(registrationOf(started));
 
     var switched = accepted(switchTo(started, OptionalInt.of(0)));
 
@@ -651,7 +687,7 @@ class SubtitleTrackSwitchTest {
     var started = acceptedPlayback(playback.start(command));
     storeExtraction(ENGLISH);
     streams.whileNextSessionStarts(
-        () -> failTheHardwareEncoderOf(creations.getLast().streamSessionId()));
+        () -> failTheHardwareEncoderOf(creations.getLast().registration()));
 
     var switched = accepted(switchTo(started, OptionalInt.of(0)));
 
@@ -708,7 +744,7 @@ class SubtitleTrackSwitchTest {
     var started = acceptedPlayback(playback.start(command));
     storeExtraction(ENGLISH);
     whileTheNextStreamSessionStarts =
-        () -> playback.onTerminalTranscodeFailure(invalidSpecificationOf(streamIdOf(started)));
+        () -> playback.onTerminalTranscodeFailure(invalidSpecificationOf(registrationOf(started)));
 
     var outcome = switchTo(started, OptionalInt.of(0));
 
@@ -717,6 +753,51 @@ class SubtitleTrackSwitchTest {
             new SubtitleTrackSwitchRejection.PlaybackSessionFailed(
                 new PlaybackSessionFailure.InvalidSpecification()));
     assertThat(liveStreamSessions()).isEmpty();
+  }
+
+  // Ending the failed copy can take long, and no format attempt waits for the slot that it holds.
+  @Test
+  @DisplayName(
+      "Should announce the end of playback and answer the switch while the failed copy still ends"
+          + " when no format attempt follows it")
+  void shouldAnnounceTheEndAndAnswerTheSwitchWhileTheFailedCopyStillEndsWhenNoneFollowsIt() {
+    var started = acceptedPlayback(playback.start(command));
+    storeExtraction(ENGLISH);
+    var queued = new ArrayDeque<Runnable>();
+    laterFormatAttempts = queued::add;
+    whileTheNextStreamSessionStarts =
+        () -> playback.onTerminalTranscodeFailure(invalidSpecificationOf(registrationOf(started)));
+
+    var outcome = switchTo(started, OptionalInt.of(0));
+
+    var ended = new PlaybackSessionFailure.InvalidSpecification();
+    assertThat(rejectionOf(outcome))
+        .isEqualTo(new SubtitleTrackSwitchRejection.PlaybackSessionFailed(ended));
+    assertThat(readAtEachChange.getLast())
+        .isEqualTo(new PlaybackFormatAttempt.Failed(registrationOf(started), ended));
+    assertThat(liveStreamSessions()).containsExactly(streamIdOf(started));
+
+    queued.forEach(Runnable::run);
+    assertThat(liveStreamSessions()).isEmpty();
+  }
+
+  // The refused stream session ends before the switch answers, so the copy can still fail then.
+  @Test
+  @DisplayName(
+      "Should answer the switch with what ended playback when the copy fails for good while the"
+          + " refused replacement ends")
+  void shouldAnswerWithWhatEndedPlaybackWhenTheCopyFailsForGoodWhileTheRefusedReplacementEnds() {
+    var started = acceptedPlayback(playback.start(command));
+    storeExtraction(ENGLISH);
+    streams.rejectNextCreation(new CreateStreamSessionRejection.TranscodeCapacityUnavailable());
+    streams.beforeNextEnd(
+        () -> playback.onTerminalTranscodeFailure(invalidSpecificationOf(registrationOf(started))));
+
+    var outcome = switchTo(started, OptionalInt.of(0));
+
+    var ended = new PlaybackSessionFailure.InvalidSpecification();
+    assertThat(rejectionOf(outcome))
+        .isEqualTo(new SubtitleTrackSwitchRejection.PlaybackSessionFailed(ended));
   }
 
   // No stream session plays once playback ended, so no switch can play the chosen track.
@@ -729,7 +810,7 @@ class SubtitleTrackSwitchTest {
       OptionalInt subtitleTrackPosition) {
     var started = acceptedPlayback(playback.start(command));
     storeExtraction(ENGLISH);
-    playback.onTerminalTranscodeFailure(invalidSpecificationOf(streamIdOf(started)));
+    playback.onTerminalTranscodeFailure(invalidSpecificationOf(registrationOf(started)));
 
     var outcome = switchTo(started, subtitleTrackPosition);
 
@@ -758,7 +839,7 @@ class SubtitleTrackSwitchTest {
         arrival,
         started,
         () -> {
-          playback.onTerminalTranscodeFailure(invalidSpecificationOf(streamIdOf(started)));
+          playback.onTerminalTranscodeFailure(invalidSpecificationOf(registrationOf(started)));
           failTheCopyOf(started);
         });
 
@@ -784,7 +865,7 @@ class SubtitleTrackSwitchTest {
         started,
         () -> {
           failTheCopyOf(started);
-          playback.onTerminalTranscodeFailure(invalidSpecificationOf(streamIdOf(started)));
+          playback.onTerminalTranscodeFailure(invalidSpecificationOf(registrationOf(started)));
         });
 
     var recovered = current(started);
@@ -838,7 +919,7 @@ class SubtitleTrackSwitchTest {
     assertThat(creations.getLast().startPosition()).contains(VIEWER_POSITION);
   }
 
-  // The failed replacement's stream session is destroyed outside the playback session's lock, and
+  // The failed replacement's stream session ends outside the playback session's lock, and
   // a second switch arrives then. The copy's failure must not be lost to it.
   @Test
   @DisplayName(
@@ -854,7 +935,7 @@ class SubtitleTrackSwitchTest {
     whileTheNextStreamSessionStarts =
         () -> {
           failTheCopyOf(started);
-          streams.beforeNextDestroy(() -> switchTo(started, OptionalInt.of(1)));
+          streams.beforeNextEnd(() -> switchTo(started, OptionalInt.of(1)));
         };
 
     var recovered = accepted(switchTo(started, OptionalInt.of(0)));
@@ -869,7 +950,23 @@ class SubtitleTrackSwitchTest {
     assertThat(liveStreamSessions()).containsExactly(streamIdOf(recovered));
   }
 
-  // The recovery is reserved before the failed replacement's stream session is destroyed, so a
+  @Test
+  @DisplayName(
+      "Should announce the recovery of the replaced copy only after the failed replacement ended"
+          + " when the copy fails while the replacement starts")
+  void shouldAnnounceTheRecoveryOnlyAfterTheFailedReplacementEndedWhenTheReplacedCopyFails() {
+    var started = acceptedPlayback(playback.start(command));
+    storeExtraction(ENGLISH);
+    laterFormatAttempts = new ArrayDeque<Runnable>()::add;
+    whileTheNextStreamSessionStarts = () -> failTheCopyOf(started);
+
+    switchTo(started, OptionalInt.of(0));
+
+    assertThat(readAtEachChange.getLast()).isInstanceOf(PlaybackFormatAttempt.Pending.class);
+    assertThat(liveAtEachChange.getLast()).containsExactly(streamIdOf(started));
+  }
+
+  // The recovery is reserved before the failed replacement's stream session ends, so a
   // cleanup that throws cannot leave it reserved and never started.
   @Test
   @DisplayName(
@@ -881,7 +978,7 @@ class SubtitleTrackSwitchTest {
     whileTheNextStreamSessionStarts =
         () -> {
           failTheCopyOf(started);
-          streams.failNextDestroy(creations.getLast().streamSessionId());
+          streams.failNextEnd(creations.getLast().registration().streamSessionId());
         };
 
     var english = OptionalInt.of(0);
@@ -891,9 +988,34 @@ class SubtitleTrackSwitchTest {
     assertThat(creations).hasSize(3);
     assertThat(creations.getLast().videoFormatConstraint())
         .isEqualTo(VideoFormatConstraint.ENCODE_ONLY);
-    assertThat(streamIdOf(current(started))).isEqualTo(creations.getLast().streamSessionId());
+    assertThat(streamIdOf(current(started)))
+        .isEqualTo(creations.getLast().registration().streamSessionId());
     assertThat(current(started).currentFormatAttempt())
         .isInstanceOf(PlaybackFormatAttempt.Ready.class);
+  }
+
+  @Test
+  @DisplayName(
+      "Should recover from the replaced copy's failure when the cleanup of the failed replacement"
+          + " fails with an error")
+  void shouldRecoverFromTheReplacedCopysFailureWhenTheCleanupOfTheReplacementFailsWithAnError() {
+    var started = acceptedPlayback(playback.start(command));
+    storeExtraction(ENGLISH);
+    whileTheNextStreamSessionStarts =
+        () -> {
+          failTheCopyOf(started);
+          streams.beforeNextEnd(() -> {
+            throw new LinkageError("The cleanup is unavailable");
+          });
+        };
+    var english = OptionalInt.of(0);
+
+    assertThatThrownBy(() -> switchTo(started, english)).isInstanceOf(LinkageError.class);
+
+    var recovered = current(started);
+    assertThat(recovered.currentFormatAttempt()).isInstanceOf(PlaybackFormatAttempt.Ready.class);
+    assertThat(creations).hasSize(3);
+    assertThat(registrationOf(recovered)).isEqualTo(creations.getLast().registration());
   }
 
   // A direct-play stream session lists the tracks of the extraction that it started with (ADR
@@ -933,6 +1055,32 @@ class SubtitleTrackSwitchTest {
     assertThat(creations.getLast().subtitleTrackChoice())
         .isEqualTo(new SubtitleTrackChoice.AtPosition(0));
     assertThat(liveStreamSessions()).containsExactly(streamIdOf(recovered));
+  }
+
+  // The stored extraction lost the track, so no format attempt after the failed copy plays it.
+  @Test
+  @DisplayName(
+      "Should refuse the switch and recover on the earlier subtitle choice when the replaced copy"
+          + " fails while a replacement without the chosen track starts")
+  void shouldRecoverOnTheEarlierChoiceWhenTheReplacementOfAFailedCopyLacksTheTrack() {
+    var started = acceptedPlayback(playback.start(command));
+    storeExtraction(ENGLISH, FRENCH);
+    whileTheNextStreamSessionStarts =
+        () -> {
+          storeExtraction(ENGLISH);
+          failTheCopyOf(started);
+        };
+
+    var outcome = switchTo(started, OptionalInt.of(1));
+
+    assertThat(rejectionOf(outcome))
+        .isEqualTo(new SubtitleTrackSwitchRejection.SubtitleTrackNotExtracted());
+    assertThat(creations.getLast().videoFormatConstraint())
+        .isEqualTo(VideoFormatConstraint.ENCODE_ONLY);
+    assertThat(creations.getLast().subtitleTrackChoice())
+        .isEqualTo(new SubtitleTrackChoice.LanguagePreferences());
+    assertThat(creations.getLast().startPosition()).contains(VIEWER_POSITION);
+    assertThat(liveStreamSessions()).containsExactly(streamIdOf(current(started)));
   }
 
   // A transcode slot holds one encode. The replacement of an encode encodes too, so on a worker
@@ -1045,11 +1193,274 @@ class SubtitleTrackSwitchTest {
     whileTheNextStreamSessionStarts = () -> storeExtraction(ENGLISH);
     switchTo(encoding, OptionalInt.of(1));
 
-    failTheHardwareEncoderOf(streamIdOf(current(encoding)));
+    failTheHardwareEncoderOf(registrationOf(current(encoding)));
 
     assertThat(creations).hasSize(4);
     assertThat(creations.getLast().subtitleTrackChoice())
         .isEqualTo(new SubtitleTrackChoice.LanguagePreferences());
+  }
+
+  @Test
+  @DisplayName(
+      "Should keep the earlier subtitle choice in the recovery when the replacement of an encoding"
+          + " stream session lacks the chosen track and fails before the switch answers")
+  void shouldKeepTheEarlierSubtitleChoiceWhenAReplacementWithoutTheTrackFailsBeforeTheAnswer() {
+    var encoding = startEncodingAfterAFailedCopy();
+    storeExtraction(ENGLISH, FRENCH);
+    whileTheNextStreamSessionStarts = () -> storeExtraction(ENGLISH);
+    onceTheLastStreamSessionIsReady =
+        Optional.of(() -> failTheHardwareEncoderOf(creations.getLast().registration()));
+
+    var outcome = switchTo(encoding, OptionalInt.of(1));
+
+    assertThat(rejectionOf(outcome))
+        .isEqualTo(new SubtitleTrackSwitchRejection.SubtitleTrackNotExtracted());
+    assertThat(creations).hasSize(4);
+    assertThat(creations.getLast().subtitleTrackChoice())
+        .isEqualTo(new SubtitleTrackChoice.LanguagePreferences());
+  }
+
+  @Test
+  @DisplayName(
+      "Should refuse the switch when its stream session lacks the chosen track and the recovery"
+          + " after it still starts")
+  void shouldRefuseTheSwitchWhenTheRecoveryAfterAReplacementWithoutTheTrackStillStarts() {
+    var encoding = startEncodingAfterAFailedCopy();
+    storeExtraction(ENGLISH, FRENCH);
+    var queued = new ArrayDeque<Runnable>();
+    laterFormatAttempts = queued::add;
+    whileTheNextStreamSessionStarts = () -> storeExtraction(ENGLISH);
+    onceTheLastStreamSessionIsReady =
+        Optional.of(() -> failTheHardwareEncoderOf(creations.getLast().registration()));
+
+    var outcome = switchTo(encoding, OptionalInt.of(1));
+
+    assertThat(rejectionOf(outcome))
+        .isEqualTo(new SubtitleTrackSwitchRejection.SubtitleTrackNotExtracted());
+    assertThat(queued).hasSize(1);
+  }
+
+  // A worker can store the first media segment before the creation of its stream session returns.
+  @Test
+  @DisplayName(
+      "Should refuse the switch and keep the earlier subtitle choice when a replacement without the"
+          + " chosen track stored a media segment before it became current")
+  void shouldRefuseTheSwitchWhenAReplacementWithoutTheTrackStoredASegmentBeforeItBecameCurrent() {
+    var encoding = startEncodingAfterAFailedCopy();
+    storeExtraction(ENGLISH, FRENCH);
+    whileTheNextStreamSessionStarts =
+        () -> {
+          storeExtraction(ENGLISH);
+          storeTheFirstMediaSegmentOf(creations.getLast().registration());
+        };
+
+    var outcome = switchTo(encoding, OptionalInt.of(1));
+
+    assertThat(rejectionOf(outcome))
+        .isEqualTo(new SubtitleTrackSwitchRejection.SubtitleTrackNotExtracted());
+    failTheHardwareEncoderOf(registrationOf(current(encoding)));
+    assertThat(creations.getLast().subtitleTrackChoice())
+        .isEqualTo(new SubtitleTrackChoice.LanguagePreferences());
+  }
+
+  @Test
+  @DisplayName(
+      "Should refuse the switch when a replacement without the chosen track stores its first media"
+          + " segment before the switch answers")
+  void shouldRefuseTheSwitchWhenAReplacementWithoutTheTrackStoresASegmentBeforeTheAnswer() {
+    var encoding = startEncodingAfterAFailedCopy();
+    storeExtraction(ENGLISH, FRENCH);
+    whileTheNextStreamSessionStarts = () -> storeExtraction(ENGLISH);
+    onceTheLastStreamSessionIsReady =
+        Optional.of(() -> storeTheFirstMediaSegmentOf(creations.getLast().registration()));
+
+    var outcome = switchTo(encoding, OptionalInt.of(1));
+
+    assertThat(rejectionOf(outcome))
+        .isEqualTo(new SubtitleTrackSwitchRejection.SubtitleTrackNotExtracted());
+  }
+
+  @Test
+  @DisplayName(
+      "Should continue in software on the earlier subtitle choice when a replacement without the"
+          + " chosen track lost its hardware encoder before it became current")
+  void shouldContinueOnTheEarlierChoiceWhenAReplacementWithoutTheTrackLostItsEncoderAtItsStart() {
+    var encoding = startEncodingAfterAFailedCopy();
+    storeExtraction(ENGLISH, FRENCH);
+    whileTheNextStreamSessionStarts = () -> storeExtraction(ENGLISH);
+    streams.whileNextSessionStarts(
+        () -> failTheHardwareEncoderOf(creations.getLast().registration()));
+
+    var outcome = switchTo(encoding, OptionalInt.of(1));
+
+    assertThat(rejectionOf(outcome))
+        .isEqualTo(new SubtitleTrackSwitchRejection.SubtitleTrackNotExtracted());
+    assertThat(creations.getLast().softwareContinuation().map(SoftwareContinuation::codecFamily))
+        .contains("h264");
+    assertThat(creations.getLast().subtitleTrackChoice())
+        .isEqualTo(new SubtitleTrackChoice.LanguagePreferences());
+  }
+
+  // The replacement itself still has the track, so it takes the place of the copy that played on.
+  @ParameterizedTest(name = "after its first media segment: {0}")
+  @ValueSource(booleans = {false, true})
+  @DisplayName(
+      "Should refuse a switch from a copy when only the software continuation of the replacement"
+          + " lacks the chosen track")
+  void shouldRefuseASwitchFromACopyWhenOnlyTheSoftwareContinuationLacksTheTrack(
+      boolean afterItsFirstMediaSegment) {
+    var started = acceptedPlayback(playback.start(command));
+    storeExtraction(ENGLISH, FRENCH);
+    nextShape = session -> session.transcodeDecision(fullTranscodeDecision("h264"));
+    streams.whileNextSessionStarts(() -> {
+      var replacement = creations.getLast().registration();
+      if (afterItsFirstMediaSegment) {
+        storeTheFirstMediaSegmentOf(replacement);
+      }
+
+      loseTheFrenchTrack();
+      failTheHardwareEncoderOf(replacement);
+    });
+
+    var outcome = switchTo(started, OptionalInt.of(1));
+
+    assertThat(rejectionOf(outcome))
+        .isEqualTo(new SubtitleTrackSwitchRejection.SubtitleTrackNotExtracted());
+    assertThat(creations.getLast().softwareContinuation()).isPresent();
+    assertThatTheNextStreamSessionKeepsTheEarlierSubtitleChoice(started);
+  }
+
+  @Test
+  @DisplayName(
+      "Should refuse a switch from an encode when the replacement stored its first media segment and"
+          + " only its software continuation lacks the chosen track")
+  void shouldRefuseASwitchFromAnEncodeWhenOnlyTheSoftwareContinuationLacksTheTrack() {
+    var encoding = startEncodingAfterAFailedCopy();
+    storeExtraction(ENGLISH, FRENCH);
+    onceTheLastStreamSessionIsReady =
+        Optional.of(() -> {
+          var replacement = creations.getLast().registration();
+          storeTheFirstMediaSegmentOf(replacement);
+          loseTheFrenchTrack();
+          failTheHardwareEncoderOf(replacement);
+        });
+
+    var outcome = switchTo(encoding, OptionalInt.of(1));
+
+    assertThat(rejectionOf(outcome))
+        .isEqualTo(new SubtitleTrackSwitchRejection.SubtitleTrackNotExtracted());
+    assertThat(creations.getLast().softwareContinuation()).isPresent();
+    assertThatTheNextStreamSessionKeepsTheEarlierSubtitleChoice(encoding);
+  }
+
+  // These failures do not return a switch to the earlier track (ADR 0094, ADR 0106).
+  @ParameterizedTest(name = "{0}")
+  @MethodSource("failuresThatARecoveryOnTheChosenTrackFollows")
+  @DisplayName(
+      "Should refuse the switch when a recovery takes the place of the replacement before the switch"
+          + " answers and only the recovery lacks the chosen track")
+  void shouldRefuseTheSwitchWhenOnlyTheRecoveryFromTheReplacementLacksTheTrack(
+      BiConsumer<PlaybackSessionService, StreamSessionRegistration> failing) {
+    var started = acceptedPlayback(playback.start(command));
+    storeExtraction(ENGLISH, FRENCH);
+    onceTheLastStreamSessionIsReady =
+        Optional.of(() -> {
+          loseTheFrenchTrack();
+          failing.accept(playback, creations.getLast().registration());
+        });
+
+    var outcome = switchTo(started, OptionalInt.of(1));
+
+    assertThat(rejectionOf(outcome))
+        .isEqualTo(new SubtitleTrackSwitchRejection.SubtitleTrackNotExtracted());
+    assertThat(current(started).formatAttemptCount()).isEqualTo(2);
+    assertThatTheNextStreamSessionKeepsTheEarlierSubtitleChoice(started);
+  }
+
+  private static Stream<Arguments> failuresThatARecoveryOnTheChosenTrackFollows() {
+    return Stream.of(
+        jobFailure(
+            "copied audio without samples",
+            (service, registration) ->
+                service.onCopiedStreamsWithoutSamples(copiedAudioWithoutSamplesIn(registration))),
+        jobFailure(
+            "copied audio without samples, after the first media segment",
+            (service, registration) -> {
+              service.onMediaSegmentStored(firstMediaSegmentOf(registration));
+              service.onCopiedStreamsWithoutSamples(copiedAudioWithoutSamplesIn(registration));
+            }),
+        jobFailure(
+            "a failed copy, after the first media segment",
+            (service, registration) -> {
+              service.onMediaSegmentStored(firstMediaSegmentOf(registration));
+              service.onVideoCopyOutputMismatch(
+                  new VideoCopyOutputMismatchEvent(registration, UUID.randomUUID(), "default"));
+            }));
+  }
+
+  private static CopiedStreamsWithoutSamplesEvent copiedAudioWithoutSamplesIn(
+      StreamSessionRegistration registration) {
+    return CopiedStreamsWithoutSamplesEvent.builder()
+        .registration(registration)
+        .jobAttemptId(UUID.randomUUID())
+        .variantLabel("default")
+        .streamIndexes(Set.of(ENGLISH_STREAM_INDEX))
+        .namesCopiedVideoOrMultiplexedTrack(false)
+        .build();
+  }
+
+  // The extraction changes, so the next stream session serves no French subtitles.
+  private void loseTheFrenchTrack() {
+    storeExtraction(ENGLISH);
+    nextShape = SubtitleTrackSwitchTest::servingOnlyEnglish;
+  }
+
+  // A switch to another audio track starts a stream session with the subtitle choice as it is.
+  private void assertThatTheNextStreamSessionKeepsTheEarlierSubtitleChoice(
+      PlaybackSessionSnapshot started) {
+    accepted(playback.switchAudioTrack(audioSwitchTo(current(started), FRENCH_AUDIO)));
+
+    assertThat(creations.getLast().audioTrackPosition()).hasValue(FRENCH_AUDIO);
+    assertThat(creations.getLast().subtitleTrackChoice())
+        .isEqualTo(new SubtitleTrackChoice.LanguagePreferences());
+  }
+
+  @Test
+  @DisplayName(
+      "Should refuse the switch as closed when the playback session ends after a replacement"
+          + " without the chosen track became current and before the switch answers")
+  void
+      shouldRefuseTheSwitchAsClosedWhenThePlaybackSessionEndsAfterAReplacementWithoutTheTrackStarted() {
+    var encoding = startEncodingAfterAFailedCopy();
+    storeExtraction(ENGLISH, FRENCH);
+    whileTheNextStreamSessionStarts = () -> storeExtraction(ENGLISH);
+    onceTheLastStreamSessionIsReady =
+        Optional.of(() -> playback.close(playbackRequest(encoding, command)));
+
+    var outcome = switchTo(encoding, OptionalInt.of(1));
+
+    assertThat(rejectionOf(outcome))
+        .isEqualTo(new SubtitleTrackSwitchRejection.PlaybackSessionClosed());
+  }
+
+  // The viewer read that the switch succeeded, and no message tells them that it no longer does.
+  @Test
+  @DisplayName(
+      "Should keep the chosen subtitle track for later stream sessions when the replacement's"
+          + " software continuation lacks it after the switch succeeded")
+  void shouldKeepTheChosenTrackWhenTheSoftwareContinuationLacksItAfterTheSwitchSucceeded() {
+    var encoding = startEncodingAfterAFailedCopy();
+    storeExtraction(ENGLISH, FRENCH);
+    var switched = accepted(switchTo(encoding, OptionalInt.of(1)));
+    storeExtraction(ENGLISH);
+    nextShape = SubtitleTrackSwitchTest::servingOnlyEnglish;
+    failTheHardwareEncoderOf(registrationOf(switched));
+
+    accepted(playback.switchAudioTrack(audioSwitchTo(current(encoding), FRENCH_AUDIO)));
+
+    assertThat(creations.getLast().audioTrackPosition()).hasValue(FRENCH_AUDIO);
+    assertThat(creations.getLast().subtitleTrackChoice())
+        .isEqualTo(new SubtitleTrackChoice.AtPosition(1));
   }
 
   // The viewer turns subtitles off once the new stream session is current, before the switch finds
@@ -1067,12 +1478,12 @@ class SubtitleTrackSwitchTest {
             accepted(
                 switcher.switchSubtitleTrack(
                     switchCommand(encoding)
-                        .streamSessionId(creations.getLast().streamSessionId())
+                        .streamSessionId(creations.getLast().registration().streamSessionId())
                         .subtitleTrackPosition(OptionalInt.empty())
                         .build())));
     var outcome = switchTo(encoding, OptionalInt.of(1));
 
-    failTheHardwareEncoderOf(streamIdOf(current(encoding)));
+    failTheHardwareEncoderOf(registrationOf(current(encoding)));
 
     assertThat(rejectionOf(outcome))
         .isEqualTo(new SubtitleTrackSwitchRejection.SubtitleTrackNotExtracted());
@@ -1113,6 +1524,7 @@ class SubtitleTrackSwitchTest {
           + " choice cannot start again after the replacement was refused")
   void shouldEndPlaybackAndRefuseTheSwitchWithThatFailureWhenTheEarlierChoiceIsRefusedToo() {
     var encoding = startEncodingAfterAFailedCopy();
+    laterFormatAttempts = new ArrayDeque<Runnable>()::add;
     storeExtraction(ENGLISH);
     var noCapacity = new CreateStreamSessionRejection.TranscodeCapacityUnavailable();
     streams.rejectNextCreation(noCapacity);
@@ -1179,7 +1591,7 @@ class SubtitleTrackSwitchTest {
     whileTheNextStreamSessionStarts =
         () ->
             playback.onTerminalTranscodeFailure(
-                invalidSpecificationOf(creations.getLast().streamSessionId()));
+                invalidSpecificationOf(creations.getLast().registration()));
 
     var outcome = switchTo(started, OptionalInt.of(0));
 
@@ -1188,6 +1600,81 @@ class SubtitleTrackSwitchTest {
     assertThat(streamIdOf(current(started))).isEqualTo(streamIdOf(started));
     assertThat(current(started).trackSwitchFailure()).isEmpty();
     assertThat(liveStreamSessions()).containsExactly(streamIdOf(started));
+  }
+
+  // The extraction lost the track too. The failure explains more than that, so it is the answer.
+  @Test
+  @DisplayName(
+      "Should refuse the switch as failed when the worker fails a replacement that lacks the"
+          + " chosen track")
+  void shouldRefuseTheSwitchAsFailedWhenTheWorkerFailsAReplacementThatLacksTheChosenTrack() {
+    storeExtraction(ENGLISH, FRENCH);
+    nextShape = AS_DIRECT_PLAY;
+    var started = acceptedPlayback(playback.start(command));
+    storeExtraction(ENGLISH);
+    whileTheNextStreamSessionStarts = this::failTheStreamSessionThatStarts;
+
+    var outcome = switchTo(started, OptionalInt.of(1));
+
+    assertThat(rejectionOf(outcome))
+        .isEqualTo(new SubtitleTrackSwitchRejection.StreamSessionFailed());
+    assertThat(streamIdOf(current(started))).isEqualTo(streamIdOf(started));
+  }
+
+  @Test
+  @DisplayName(
+      "Should refuse the switch as failed when the worker fails a replacement whose audio ended")
+  void shouldRefuseTheSwitchAsFailedWhenTheWorkerFailsAReplacementWhoseAudioEnded() {
+    nextShape = SubtitleTrackSwitchTest::servingOnlyEnglish;
+    var started = acceptedPlayback(playback.start(command));
+    whileTheNextStreamSessionStarts = this::failTheStreamSessionThatStarts;
+    nextShape = SubtitleTrackSwitchTest::startingWhereItsAudioEnded;
+
+    var outcome = playback.switchAudioTrack(audioSwitchTo(started, FRENCH_AUDIO));
+
+    assertThat(rejectionOf(outcome)).isEqualTo(new AudioTrackSwitchRejection.StreamSessionFailed());
+    assertThat(streamIdOf(current(started))).isEqualTo(streamIdOf(started));
+  }
+
+  // The encode ended to make room. The call starts the earlier track itself, because its answer
+  // names a failure of that too.
+  @Test
+  @DisplayName(
+      "Should end playback and refuse the audio switch with that failure when the earlier track"
+          + " cannot start again after the replacement's audio ended")
+  void shouldEndPlaybackAndRefuseTheAudioSwitchWithThatFailureWhenTheEarlierTrackCannotStart() {
+    var started = acceptedPlayback(playback.start(command));
+    nextShape = SubtitleTrackSwitchTest::servingOnlyEnglish;
+    failTheCopyOf(started);
+    var encoding = current(started);
+    laterFormatAttempts = new ArrayDeque<Runnable>()::add;
+    var noCapacity = new CreateStreamSessionRejection.TranscodeCapacityUnavailable();
+    whileTheNextStreamSessionStarts = () -> streams.rejectNextCreation(noCapacity);
+    nextShape = SubtitleTrackSwitchTest::startingWhereItsAudioEnded;
+
+    var outcome = playback.switchAudioTrack(audioSwitchTo(encoding, FRENCH_AUDIO));
+
+    var ended = new PlaybackSessionFailure.CreationRejected(noCapacity);
+    assertThat(rejectionOf(outcome))
+        .isEqualTo(new AudioTrackSwitchRejection.PlaybackSessionFailed(ended));
+    assertThatPlaybackEndedWith(encoding, ended);
+  }
+
+  // Direct play sends the whole file and chooses no end, so where the source ends refuses nothing.
+  @Test
+  @DisplayName(
+      "Should start the chosen audio track when the viewer leaves direct play at the source's end")
+  void shouldStartTheChosenAudioTrackWhenTheViewerLeavesDirectPlayAtTheSourcesEnd() {
+    var ended = ENGLISH_AND_FRENCH.toBuilder().duration(VIEWER_POSITION).build();
+    nextShape = session -> AS_DIRECT_PLAY.apply(session).mediaProbe(ended);
+    var started = acceptedPlayback(playback.start(command));
+
+    var switched = accepted(playback.switchAudioTrack(audioSwitchTo(started, FRENCH_AUDIO)));
+
+    assertThat(streamIdOf(switched))
+        .isEqualTo(creations.getLast().registration().streamSessionId())
+        .isNotEqualTo(streamIdOf(started));
+    assertThat(creations.getLast().audioTrackPosition()).hasValue(FRENCH_AUDIO);
   }
 
   // The transcode worker went away after admission chose it and before the job reached it.
@@ -1313,7 +1800,7 @@ class SubtitleTrackSwitchTest {
     whileTheNextStreamSessionStarts =
         () ->
             playback.onTerminalTranscodeFailure(
-                invalidSpecificationOf(creations.getLast().streamSessionId()));
+                invalidSpecificationOf(creations.getLast().registration()));
 
     var outcome = switchTo(encoding, OptionalInt.of(0));
 
@@ -1335,7 +1822,7 @@ class SubtitleTrackSwitchTest {
     whileTheNextStreamSessionStarts =
         () ->
             playback.onTerminalTranscodeFailure(
-                invalidSpecificationOf(creations.getLast().streamSessionId()));
+                invalidSpecificationOf(creations.getLast().registration()));
 
     var outcome = switchTo(encoding, OptionalInt.of(0));
 
@@ -1369,6 +1856,7 @@ class SubtitleTrackSwitchTest {
           + " encoding stream session fails and the earlier choice cannot start either")
   void shouldEndPlaybackWithTheEarlierChoicesFailureWhenItCannotStartAfterTheReplacementFails() {
     var encoding = startEncodingAfterAFailedCopy();
+    laterFormatAttempts = new ArrayDeque<Runnable>()::add;
     storeExtraction(ENGLISH);
     var noCapacity = new CreateStreamSessionRejection.TranscodeCapacityUnavailable();
     whileTheNextStreamSessionStarts =
@@ -1398,12 +1886,12 @@ class SubtitleTrackSwitchTest {
       "Should start the earlier subtitle choice again at the viewer's position when the"
           + " replacement fails before it stores its first media segment")
   void shouldStartTheEarlierSubtitleChoiceAgainWhenTheReplacementFailsBeforeItsFirstSegment(
-      BiConsumer<PlaybackSessionService, UUID> failing) {
+      BiConsumer<PlaybackSessionService, StreamSessionRegistration> failing) {
     var started = acceptedPlayback(playback.start(command));
     storeExtraction(ENGLISH, FRENCH);
     var switched = accepted(switchTo(started, OptionalInt.of(1)));
 
-    failing.accept(playback, streamIdOf(switched));
+    failing.accept(playback, registrationOf(switched));
 
     assertThat(streamIdOf(current(started))).isNotEqualTo(streamIdOf(switched));
     assertThatTheEarlierSubtitleChoicePlaysAgain(started);
@@ -1415,10 +1903,10 @@ class SubtitleTrackSwitchTest {
             .map(failure ->
                 jobFailure(
                     failure.name(),
-                    (service, id) ->
+                    (service, registration) ->
                         service.onTerminalTranscodeFailure(
                             TerminalTranscodeFailureEvent.builder()
-                                .registration(reg(id))
+                                .registration(registration)
                                 .jobAttemptId(UUID.randomUUID())
                                 .variantLabel("default")
                                 .failure(failure)
@@ -1427,26 +1915,45 @@ class SubtitleTrackSwitchTest {
         Stream.of(
             jobFailure(
                 "a copy that the worker could not make",
-                (service, id) ->
+                (service, registration) ->
                     service.onVideoCopyOutputMismatch(
-                        new VideoCopyOutputMismatchEvent(reg(id), UUID.randomUUID(), "default"))),
+                        new VideoCopyOutputMismatchEvent(
+                            registration, UUID.randomUUID(), "default"))),
             jobFailure(
                 "a copy that ran short",
-                (service, id) ->
+                (service, registration) ->
                     service.onCopiedVariantRanShort(
-                        new CopiedVariantRanShortEvent(reg(id), UUID.randomUUID(), "default"))),
+                        new CopiedVariantRanShortEvent(
+                            registration, UUID.randomUUID(), "default"))),
             jobFailure(
                 "a Dolby Vision conversion that failed",
-                (service, id) ->
+                (service, registration) ->
                     service.onDolbyVisionConversionFailed(
                         new DolbyVisionConversionFailedEvent(
-                            reg(id), UUID.randomUUID(), "default"))));
+                            registration, UUID.randomUUID(), "default"))));
     return Stream.concat(terminalFailures, copyFailures);
   }
 
   private static Arguments jobFailure(
-      String named, BiConsumer<PlaybackSessionService, UUID> failing) {
+      String named, BiConsumer<PlaybackSessionService, StreamSessionRegistration> failing) {
     return Arguments.of(Named.of(named, failing));
+  }
+
+  // The player reported its timeline in the replacement, which lets an ordinary format attempt
+  // start at the beginning. The return starts where the viewer switched.
+  @Test
+  @DisplayName(
+      "Should return to the viewer's position when the replacement fails after the player reported"
+          + " its timeline")
+  void shouldReturnToTheViewersPositionWhenTheReplacementFailsAfterThePlayerReportedItsTimeline() {
+    var started = acceptedPlayback(playback.start(command));
+    storeExtraction(ENGLISH, FRENCH);
+    var switched = accepted(switchTo(started, OptionalInt.of(1)));
+    streamSessionOf(switched).updatePlaybackState(90, PlaybackState.PLAYING);
+
+    playback.onTerminalTranscodeFailure(invalidSpecificationOf(registrationOf(switched)));
+
+    assertThatTheEarlierSubtitleChoicePlaysAgain(started);
   }
 
   // The worker retries a job that FFmpeg fails, so a failure that it gives up on reaches the
@@ -1477,12 +1984,33 @@ class SubtitleTrackSwitchTest {
     var encoding = startEncodingAfterAFailedCopy();
     storeExtraction(ENGLISH);
     whileTheNextStreamSessionStarts =
-        () -> reportTheFormatFailureOf(encoding, creations.getLast().streamSessionId());
+        () ->
+            reportTheFormatFailureOf(
+                encoding, creations.getLast().registration().streamSessionId());
 
     var outcome = switchTo(encoding, OptionalInt.of(0));
 
     assertThat(rejectionOf(outcome))
         .isEqualTo(new SubtitleTrackSwitchRejection.StreamSessionFailed());
+    assertThatTheEarlierSubtitleChoicePlaysAgain(encoding);
+  }
+
+  // The announcement names the replacement while the encode that it replaces still ends.
+  @Test
+  @DisplayName(
+      "Should start only the earlier subtitle choice when the client reports the replacement"
+          + " failed before it starts")
+  void shouldStartOnlyTheEarlierSubtitleChoiceWhenTheReplacementFailsBeforeItStarts() {
+    var encoding = startEncodingAfterAFailedCopy();
+    storeExtraction(ENGLISH);
+    var startedBefore = creations.size();
+    streams.beforeNextEnd(() -> reportTheFormatFailureOf(encoding, streamIdOf(current(encoding))));
+
+    var outcome = switchTo(encoding, OptionalInt.of(0));
+
+    assertThat(rejectionOf(outcome))
+        .isEqualTo(new SubtitleTrackSwitchRejection.StreamSessionFailed());
+    assertThat(creations).hasSize(startedBefore + 1);
     assertThatTheEarlierSubtitleChoicePlaysAgain(encoding);
   }
 
@@ -1539,7 +2067,7 @@ class SubtitleTrackSwitchTest {
     storeExtraction(ENGLISH);
     var switched = accepted(switchTo(encoding, OptionalInt.of(0)));
 
-    playback.onTerminalTranscodeFailure(invalidSpecificationOf(streamIdOf(switched)));
+    playback.onTerminalTranscodeFailure(invalidSpecificationOf(registrationOf(switched)));
 
     assertThatTheEarlierSubtitleChoicePlaysAgain(encoding);
   }
@@ -1554,7 +2082,7 @@ class SubtitleTrackSwitchTest {
     storeExtraction(ENGLISH);
     var switched = accepted(switchTo(encoding, OptionalInt.of(0)));
 
-    failTheHardwareEncoderOf(streamIdOf(switched));
+    failTheHardwareEncoderOf(registrationOf(switched));
 
     assertThat(creations.getLast().softwareContinuation().map(SoftwareContinuation::codecFamily))
         .contains("h264");
@@ -1573,9 +2101,9 @@ class SubtitleTrackSwitchTest {
     storeExtraction(ENGLISH);
     var switched = accepted(switchTo(encoding, OptionalInt.of(0)));
     playback.onRequestedVariantHardwareEncoderFailed(
-        new RequestedVariantHardwareEncoderFailedEvent(streamIdOf(switched), "default"));
+        new RequestedVariantHardwareEncoderFailedEvent(registrationOf(switched), "default"));
 
-    playback.onTerminalTranscodeFailure(invalidSpecificationOf(streamIdOf(current(encoding))));
+    playback.onTerminalTranscodeFailure(invalidSpecificationOf(registrationOf(current(encoding))));
 
     assertThatTheEarlierSubtitleChoicePlaysAgain(encoding);
     assertThat(creations.getLast().softwareContinuation().map(SoftwareContinuation::codecFamily))
@@ -1593,9 +2121,9 @@ class SubtitleTrackSwitchTest {
         Optional.of(() -> {
           playback.onRequestedVariantHardwareEncoderFailed(
               new RequestedVariantHardwareEncoderFailedEvent(
-                  creations.getLast().streamSessionId(), "default"));
+                  creations.getLast().registration(), "default"));
           playback.onTerminalTranscodeFailure(
-              invalidSpecificationOf(creations.getLast().streamSessionId()));
+              invalidSpecificationOf(creations.getLast().registration()));
         });
 
     var outcome = switchTo(encoding, OptionalInt.of(0));
@@ -1617,7 +2145,7 @@ class SubtitleTrackSwitchTest {
     var notYetStarted = new ArrayDeque<Runnable>();
     laterFormatAttempts = notYetStarted::add;
     playback.onRequestedVariantHardwareEncoderFailed(
-        new RequestedVariantHardwareEncoderFailedEvent(streamIdOf(switched), "default"));
+        new RequestedVariantHardwareEncoderFailedEvent(registrationOf(switched), "default"));
 
     playback.reportFormatFailure(
         ReportPlaybackFormatFailureCommand.builder()
@@ -1642,7 +2170,7 @@ class SubtitleTrackSwitchTest {
     streams.rejectNextCreation(new CreateStreamSessionRejection.TranscodeCapacityUnavailable());
 
     playback.onRequestedVariantHardwareEncoderFailed(
-        new RequestedVariantHardwareEncoderFailedEvent(streamIdOf(switched), "default"));
+        new RequestedVariantHardwareEncoderFailedEvent(registrationOf(switched), "default"));
 
     assertThatTheEarlierSubtitleChoicePlaysAgain(encoding);
     assertThat(creations.getLast().softwareContinuation().map(SoftwareContinuation::codecFamily))
@@ -1660,7 +2188,7 @@ class SubtitleTrackSwitchTest {
     whileTheNextStreamSessionStarts = SubtitleTrackSwitchTest::noWorkerRunsTheStreamSession;
 
     playback.onRequestedVariantHardwareEncoderFailed(
-        new RequestedVariantHardwareEncoderFailedEvent(streamIdOf(switched), "default"));
+        new RequestedVariantHardwareEncoderFailedEvent(registrationOf(switched), "default"));
 
     assertThatTheEarlierSubtitleChoicePlaysAgain(encoding);
   }
@@ -1677,7 +2205,7 @@ class SubtitleTrackSwitchTest {
           whileTheNextStreamSessionStarts = SubtitleTrackSwitchTest::noWorkerRunsTheStreamSession;
           playback.onRequestedVariantHardwareEncoderFailed(
               new RequestedVariantHardwareEncoderFailedEvent(
-                  creations.getLast().streamSessionId(), "default"));
+                  creations.getLast().registration(), "default"));
         });
 
     var outcome = switchTo(encoding, OptionalInt.of(0));
@@ -1705,7 +2233,7 @@ class SubtitleTrackSwitchTest {
         };
 
     playback.onRequestedVariantHardwareEncoderFailed(
-        new RequestedVariantHardwareEncoderFailedEvent(streamIdOf(switched), "default"));
+        new RequestedVariantHardwareEncoderFailedEvent(registrationOf(switched), "default"));
 
     assertThatPlaybackEndedWith(encoding, new PlaybackSessionFailure.StartupFailed());
     assertThat(liveStreamSessions()).isEmpty();
@@ -1725,7 +2253,7 @@ class SubtitleTrackSwitchTest {
         };
 
     playback.onRequestedVariantHardwareEncoderFailed(
-        new RequestedVariantHardwareEncoderFailedEvent(streamIdOf(switched), "default"));
+        new RequestedVariantHardwareEncoderFailedEvent(registrationOf(switched), "default"));
 
     assertThatPlaybackEndedWith(encoding, new PlaybackSessionFailure.StartupFailed());
     assertThat(liveStreamSessions()).isEmpty();
@@ -1750,7 +2278,7 @@ class SubtitleTrackSwitchTest {
               };
           playback.onRequestedVariantHardwareEncoderFailed(
               new RequestedVariantHardwareEncoderFailedEvent(
-                  creations.getLast().streamSessionId(), "default"));
+                  creations.getLast().registration(), "default"));
         });
 
     var outcome = switchTo(encoding, OptionalInt.of(0));
@@ -1775,10 +2303,12 @@ class SubtitleTrackSwitchTest {
     var switched = accepted(switchTo(encoding, OptionalInt.of(0)));
     streams.rejectNextCreation(new CreateStreamSessionRejection.TranscodeCapacityUnavailable());
     whileTheNextStreamSessionStarts =
-        () -> reportTheFormatFailureOf(creations.getLast().streamSessionId(), encoding);
+        () ->
+            reportTheFormatFailureOf(
+                creations.getLast().registration().streamSessionId(), encoding);
 
     playback.onRequestedVariantHardwareEncoderFailed(
-        new RequestedVariantHardwareEncoderFailedEvent(streamIdOf(switched), "default"));
+        new RequestedVariantHardwareEncoderFailedEvent(registrationOf(switched), "default"));
 
     assertThatTheEarlierSubtitleChoicePlaysAgain(encoding);
     assertThat(creations.getLast().softwareContinuation().map(SoftwareContinuation::codecFamily))
@@ -1796,7 +2326,7 @@ class SubtitleTrackSwitchTest {
     storeExtraction(ENGLISH);
     whileTheNextStreamSessionStarts =
         () -> {
-          reportTheFormatFailureOf(creations.getLast().streamSessionId(), encoding);
+          reportTheFormatFailureOf(creations.getLast().registration().streamSessionId(), encoding);
           noWorkerRunsTheStreamSession();
         };
 
@@ -1821,7 +2351,7 @@ class SubtitleTrackSwitchTest {
           storeExtraction(ENGLISH);
           playback.onRequestedVariantHardwareEncoderFailed(
               new RequestedVariantHardwareEncoderFailedEvent(
-                  creations.getLast().streamSessionId(), "default"));
+                  creations.getLast().registration(), "default"));
         });
 
     var outcome = switchTo(encoding, OptionalInt.of(1));
@@ -1846,11 +2376,11 @@ class SubtitleTrackSwitchTest {
     storeExtraction(ENGLISH);
     var switched = accepted(switchTo(encoding, OptionalInt.of(0)));
     playback.onRequestedVariantHardwareEncoderFailed(
-        new RequestedVariantHardwareEncoderFailedEvent(streamIdOf(switched), "default"));
+        new RequestedVariantHardwareEncoderFailedEvent(registrationOf(switched), "default"));
     var continued = current(encoding);
     storeTheFirstMediaSegmentOf(continued);
 
-    playback.onTerminalTranscodeFailure(invalidSpecificationOf(streamIdOf(continued)));
+    playback.onTerminalTranscodeFailure(invalidSpecificationOf(registrationOf(continued)));
 
     assertThatPlaybackEndedWith(encoding, new PlaybackSessionFailure.InvalidSpecification());
   }
@@ -1866,7 +2396,7 @@ class SubtitleTrackSwitchTest {
         switcher.switchSubtitleTrack(
             switchCommand(switched).subtitleTrackPosition(OptionalInt.empty()).build()));
 
-    playback.onTerminalTranscodeFailure(invalidSpecificationOf(streamIdOf(switched)));
+    playback.onTerminalTranscodeFailure(invalidSpecificationOf(registrationOf(switched)));
 
     assertThat(creations.getLast().subtitleTrackChoice()).isEqualTo(new SubtitleTrackChoice.Off());
     assertThat(current(started).trackSwitchFailure()).contains(SwitchedTrack.SUBTITLE);
@@ -1895,7 +2425,7 @@ class SubtitleTrackSwitchTest {
   void shouldEndPlaybackWhenTheStreamSessionOnTheEarlierSubtitleChoiceFailsAsWell() {
     var restarted = failTheSwitchToFrenchAfterItAnswered();
 
-    playback.onTerminalTranscodeFailure(invalidSpecificationOf(streamIdOf(restarted)));
+    playback.onTerminalTranscodeFailure(invalidSpecificationOf(registrationOf(restarted)));
 
     var ended = current(restarted);
     assertThat(ended.currentFormatAttempt())
@@ -1991,23 +2521,28 @@ class SubtitleTrackSwitchTest {
     var started = acceptedPlayback(playback.start(command));
     storeExtraction(ENGLISH, FRENCH);
     var switched = accepted(switchTo(started, OptionalInt.of(1)));
-    playback.onTerminalTranscodeFailure(invalidSpecificationOf(streamIdOf(switched)));
+    playback.onTerminalTranscodeFailure(invalidSpecificationOf(registrationOf(switched)));
     return current(started);
+  }
+
+  private void failTheStreamSessionThatStarts() {
+    playback.onTerminalTranscodeFailure(invalidSpecificationOf(creations.getLast().registration()));
   }
 
   private Runnable failTheReplacementWhileTheReplacedStreamSessionEnds() {
     return () -> {
-      var replacementId = creations.getLast().streamSessionId();
-      streams.beforeNextDestroy(
-          () -> playback.onTerminalTranscodeFailure(invalidSpecificationOf(replacementId)));
+      var replacement = creations.getLast().registration();
+      streams.beforeNextEnd(
+          () -> playback.onTerminalTranscodeFailure(invalidSpecificationOf(replacement)));
     };
   }
 
   @Test
   @DisplayName(
       "Should let the stream session for the chosen audio track choose its own end when a subtitle"
-          + " switch replaces a finished resume")
-  void shouldLetTheChosenAudioChooseItsOwnEndWhenASubtitleSwitchReplacesAFinishedResume() {
+          + " switch replaces one that starts at or past its media end")
+  void
+      shouldLetTheChosenAudioChooseItsOwnEndWhenASubtitleSwitchReplacesAStartAtOrPastTheMediaEnd() {
     var resumedAt = ENGLISH_END.plusSeconds(7);
     command = startPlaybackBuilder().startPosition(Optional.of(resumedAt)).build();
     nextShape =
@@ -2018,7 +2553,7 @@ class SubtitleTrackSwitchTest {
                 .fixedMediaEnd(Optional.of(ENGLISH_END))
                 .startPosition(resumedAt);
     var resumed = acceptedPlayback(playback.start(command));
-    assertThat(streamSessionOf(resumed).isFinishedResume()).isTrue();
+    assertThat(streamSessionOf(resumed).startsAtOrPastMediaEnd()).isTrue();
     assertThat(streamSessionOf(resumed).getTranscodeDecision().audioRenditionStreamIndexes())
         .containsExactly(ENGLISH_STREAM_INDEX, FRENCH_STREAM_INDEX);
     var french = accepted(playback.switchAudioTrack(audioSwitchTo(resumed, FRENCH_AUDIO)));
@@ -2033,8 +2568,9 @@ class SubtitleTrackSwitchTest {
 
   @ParameterizedTest
   @EnumSource(PlaybackDelivery.class)
-  @DisplayName("Should allow a finished resume when a switch leaves HLS audio alone")
-  void shouldAllowAFinishedResumeWhenASwitchLeavesHlsAudioAlone(PlaybackDelivery delivery) {
+  @DisplayName("Should allow a start at or past the media end when a switch leaves HLS audio alone")
+  void shouldAllowAStartAtOrPastTheMediaEndWhenASwitchLeavesHlsAudioAlone(
+      PlaybackDelivery delivery) {
     if (delivery == PlaybackDelivery.DIRECT_PLAY) {
       nextShape = session -> AS_DIRECT_PLAY.apply(session).mediaProbe(ENGLISH_AND_FRENCH);
     }
@@ -2055,7 +2591,7 @@ class SubtitleTrackSwitchTest {
           case ENCODE, COPY -> accepted(switchTo(playing, OptionalInt.of(0)));
         };
 
-    assertThat(streamSessionOf(switched).isFinishedResume()).isTrue();
+    assertThat(streamSessionOf(switched).startsAtOrPastMediaEnd()).isTrue();
     assertThat(switched.formatAttemptCount()).isEqualTo(playing.formatAttemptCount());
   }
 
@@ -2096,10 +2632,11 @@ class SubtitleTrackSwitchTest {
 
   private void assertThatTheReplacementPlaysEnglish(PlaybackSessionSnapshot switched) {
     var replacement = streamSessionOf(switched);
-    assertThat(replacement.getSessionId()).isEqualTo(creations.getLast().streamSessionId());
+    assertThat(replacement.getStreamSessionId())
+        .isEqualTo(creations.getLast().registration().streamSessionId());
     assertThat(replacement.servesSubtitleTrackAt(0)).isTrue();
     assertThat(switched.formatAttemptCount()).isEqualTo(1);
-    assertThat(liveStreamSessions()).containsExactly(replacement.getSessionId());
+    assertThat(liveStreamSessions()).containsExactly(replacement.getStreamSessionId());
   }
 
   private Outcome<PlaybackSessionSnapshot, SubtitleTrackSwitchRejection> switchTo(
@@ -2116,6 +2653,31 @@ class SubtitleTrackSwitchTest {
         .identity(command.identity())
         .subtitleTrackPosition(OptionalInt.of(0))
         .position(VIEWER_POSITION);
+  }
+
+  // The player cannot switch to French itself, so a stream session starts for it.
+  private static StreamSession.StreamSessionBuilder servingOnlyEnglish(
+      StreamSession.StreamSessionBuilder session) {
+    var decision = session.build().getTranscodeDecision();
+    var english = new AudioRendition(ENGLISH_STREAM_INDEX, decision.audioDecision());
+    var renditions =
+        SessionAudioDelivery.Renditions.builder()
+            .defaultTrackStreamIndex(ENGLISH_STREAM_INDEX)
+            .renditions(List.of(english))
+            .replacementAudioTrackStreamIndexes(List.of(FRENCH_STREAM_INDEX))
+            .build();
+    return session
+        .mediaProbe(ENGLISH_AND_FRENCH)
+        .transcodeDecision(decision.toBuilder().audioDelivery(renditions).build());
+  }
+
+  // The viewer is where the audio of this stream session ends, so nothing of it is left to play.
+  private static StreamSession.StreamSessionBuilder startingWhereItsAudioEnded(
+      StreamSession.StreamSessionBuilder session) {
+    return session
+        .mediaProbe(ENGLISH_AND_FRENCH)
+        .fixedMediaEnd(Optional.of(VIEWER_POSITION))
+        .startPosition(VIEWER_POSITION);
   }
 
   private static TranscodeDecision servingEveryTrackAsARendition(
@@ -2145,8 +2707,16 @@ class SubtitleTrackSwitchTest {
   }
 
   private void storeTheFirstMediaSegmentOf(PlaybackSessionSnapshot snapshot) {
-    playback.onMediaSegmentStored(
-        new MediaSegmentStoredEvent(reg(streamIdOf(snapshot)), "segment0.m4s"));
+    storeTheFirstMediaSegmentOf(registrationOf(snapshot));
+  }
+
+  private void storeTheFirstMediaSegmentOf(StreamSessionRegistration registration) {
+    playback.onMediaSegmentStored(firstMediaSegmentOf(registration));
+  }
+
+  private static MediaSegmentStoredEvent firstMediaSegmentOf(
+      StreamSessionRegistration registration) {
+    return new MediaSegmentStoredEvent(registration, "segment0.m4s");
   }
 
   private Optional<PlaybackSessionSnapshot> reportTheFormatFailureOf(
@@ -2165,19 +2735,20 @@ class SubtitleTrackSwitchTest {
     streamSessionOf(snapshot).tryMarkShortCopy(new ShortCopy(15, Duration.ofSeconds(98), true));
   }
 
-  private void failTheHardwareEncoderOf(UUID streamSessionId) {
+  private void failTheHardwareEncoderOf(StreamSessionRegistration registration) {
     playback.onRequestedVariantHardwareEncoderFailed(
-        new RequestedVariantHardwareEncoderFailedEvent(streamSessionId, "default"));
+        new RequestedVariantHardwareEncoderFailedEvent(registration, "default"));
   }
 
   private void failTheCopyOf(PlaybackSessionSnapshot snapshot) {
     playback.onVideoCopyOutputMismatch(
-        new VideoCopyOutputMismatchEvent(reg(streamIdOf(snapshot)), UUID.randomUUID(), "default"));
+        new VideoCopyOutputMismatchEvent(registrationOf(snapshot), UUID.randomUUID(), "default"));
   }
 
-  private static TerminalTranscodeFailureEvent invalidSpecificationOf(UUID streamSessionId) {
+  private static TerminalTranscodeFailureEvent invalidSpecificationOf(
+      StreamSessionRegistration registration) {
     return TerminalTranscodeFailureEvent.builder()
-        .registration(reg(streamSessionId))
+        .registration(registration)
         .jobAttemptId(UUID.randomUUID())
         .variantLabel("default")
         .failure(TranscodeFailure.INVALID_SPECIFICATION)
@@ -2185,6 +2756,14 @@ class SubtitleTrackSwitchTest {
   }
 
   private void afterThePlaybackSessionChanges(Object event) {
+    if (event instanceof PlaybackSessionChangedEvent(var changedId, _)) {
+      playback
+          .observe(requestFor(changedId))
+          .map(PlaybackSessionSnapshot::currentFormatAttempt)
+          .ifPresent(readAtEachChange::add);
+      liveAtEachChange.add(liveStreamSessions());
+    }
+
     if (onceTheLastStreamSessionIsReady.isEmpty()
         || !(event instanceof PlaybackSessionChangedEvent(var playbackSessionId, _))
         || !lastCreationIsReady(playbackSessionId)) {
@@ -2197,21 +2776,26 @@ class SubtitleTrackSwitchTest {
   }
 
   private boolean lastCreationIsReady(UUID playbackSessionId) {
-    var lastCreation = creations.getLast().streamSessionId();
+    var lastCreation = creations.getLast().registration().streamSessionId();
     return playback
-        .access(
-            PlaybackSessionRequest.builder()
-                .playbackSessionId(playbackSessionId)
-                .identity(command.identity())
-                .build())
+        .access(requestFor(playbackSessionId))
         .filter(snapshot -> snapshot.currentFormatAttempt() instanceof PlaybackFormatAttempt.Ready)
         .filter(snapshot -> streamIdOf(snapshot).equals(lastCreation))
         .isPresent();
   }
 
+  private PlaybackSessionRequest requestFor(UUID playbackSessionId) {
+    return PlaybackSessionRequest.builder()
+        .playbackSessionId(playbackSessionId)
+        .identity(command.identity())
+        .build();
+  }
+
   private SwitchPlaybackSubtitleTrackCommand namingTheLastCreation(
       PlaybackSessionSnapshot snapshot) {
-    return switchCommand(snapshot).streamSessionId(creations.getLast().streamSessionId()).build();
+    return switchCommand(snapshot)
+        .streamSessionId(creations.getLast().registration().streamSessionId())
+        .build();
   }
 
   private StreamSessionSubtitles readStored() {
@@ -2230,7 +2814,11 @@ class SubtitleTrackSwitchTest {
   }
 
   private List<UUID> liveStreamSessions() {
-    return streams.getAllSessions().stream().map(StreamSession::getSessionId).toList();
+    return streams.getAllSessions().stream().map(StreamSession::getStreamSessionId).toList();
+  }
+
+  private static StreamSessionRegistration registrationOf(PlaybackSessionSnapshot snapshot) {
+    return snapshot.currentFormatAttempt().registration();
   }
 
   private static UUID streamIdOf(PlaybackSessionSnapshot snapshot) {
@@ -2249,8 +2837,7 @@ class SubtitleTrackSwitchTest {
         });
   }
 
-  private static SubtitleTrackSwitchRejection rejectionOf(
-      Outcome<PlaybackSessionSnapshot, SubtitleTrackSwitchRejection> outcome) {
+  private static <R> R rejectionOf(Outcome<PlaybackSessionSnapshot, R> outcome) {
     return outcome.fold(
         snapshot -> {
           throw new AssertionError(snapshot);

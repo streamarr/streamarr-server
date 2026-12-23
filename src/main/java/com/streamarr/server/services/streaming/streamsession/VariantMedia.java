@@ -22,7 +22,7 @@ record VariantMedia(@NonNull StreamSession session, @NonNull String label, @NonN
   record Source(
       @NonNull SegmentStore store,
       @NonNull StreamingProperties properties,
-      @NonNull SeekPriority seekPriority) {
+      @NonNull JobAttemptPauser jobAttemptPauser) {
     VariantMedia of(StreamSession session, String label) {
       return new VariantMedia(session, label, this);
     }
@@ -50,7 +50,7 @@ record VariantMedia(@NonNull StreamSession session, @NonNull String label, @NonN
   }
 
   UUID id() {
-    return session.getSessionId();
+    return session.getStreamSessionId();
   }
 
   StreamSessionRegistration registration() {
@@ -59,7 +59,7 @@ record VariantMedia(@NonNull StreamSession session, @NonNull String label, @NonN
 
   Optional<VariantMedia> refresh(RuntimeStreamSessionRegistry registry) {
     return registry
-        .findById(id())
+        .find(registration())
         .filter(current -> current.offersVariant(label))
         .map(current -> source.of(current, label));
   }
@@ -77,15 +77,15 @@ record VariantMedia(@NonNull StreamSession session, @NonNull String label, @NonN
   }
 
   void changed() {
-    source.seekPriority().variantChanged(session, label);
+    source.jobAttemptPauser().variantChanged(session, label);
   }
 
   void seekStarted(SegmentRequest starting) {
-    source.seekPriority().seekStarted(starting);
+    source.jobAttemptPauser().seekStarted(starting);
   }
 
   void jobAttemptStarted(TranscodeHandle handle) {
-    source.seekPriority().jobAttemptStarted(session, label, handle);
+    source.jobAttemptPauser().jobAttemptStarted(session, label, handle);
   }
 
   boolean stored(String name) {
@@ -146,7 +146,8 @@ record VariantMedia(@NonNull StreamSession session, @NonNull String label, @NonN
 
     var probeIndex = timeline().mediaSegmentIndexBefore(neededStart, FORWARD_RELOCATION_GAP);
     if (probeIndex < startSequenceNumber
-        || source.seekPriority().runningJobAttemptHasStored(session, label, probeIndex)) {
+        || (source.jobAttemptPauser().runningJobAttemptHasStored(session, label, probeIndex)
+            && stored(probeIndex))) {
       return Optional.empty();
     }
 

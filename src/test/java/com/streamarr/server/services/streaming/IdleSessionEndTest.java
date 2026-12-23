@@ -1,11 +1,12 @@
 package com.streamarr.server.services.streaming;
 
-import static com.streamarr.server.fixtures.HlsStreamingServiceFixture.hlsStreamingServiceBuilder;
 import static com.streamarr.server.fixtures.StreamSessionFixture.defaultSessionBuilder;
+import static com.streamarr.server.fixtures.StreamSessionServiceFixture.streamSessionServiceBuilder;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 import com.streamarr.server.domain.streaming.StreamSession;
+import com.streamarr.server.domain.streaming.StreamSessionRegistration;
 import com.streamarr.server.fakes.FakeCreatingStreamingService;
 import com.streamarr.server.fakes.FakeRuntimeStreamSessionRegistry;
 import com.streamarr.server.fakes.FakeSegmentStore;
@@ -14,16 +15,16 @@ import com.streamarr.server.fakes.FakeTranscodeExecutor;
 import com.streamarr.server.fakes.PausingMutexFactory;
 import com.streamarr.server.fixtures.StreamingRigFixture;
 import com.streamarr.server.properties.StreamingProperties;
-import com.streamarr.server.services.concurrency.MutexFactory;
 import com.streamarr.server.support.BoundedTask;
 import java.time.Duration;
 import java.time.Instant;
 import java.util.ArrayList;
-import java.util.UUID;
+import java.util.Optional;
+import java.util.Set;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.TimeUnit;
 import java.util.function.BiFunction;
-import java.util.function.Consumer;
+import java.util.function.Supplier;
 import java.util.stream.Stream;
 import lombok.RequiredArgsConstructor;
 import org.junit.jupiter.api.DisplayName;
@@ -43,37 +44,40 @@ class IdleSessionEndTest {
   private final PausingMutexFactory mutexes = new PausingMutexFactory();
   private final StreamSession ended = defaultSessionBuilder().build();
   private final StreamSession startedAgain =
-      defaultSessionBuilder().sessionId(ended.getSessionId()).build();
+      defaultSessionBuilder()
+          .registration(StreamSessionRegistration.forStartOf(ended.getStreamSessionId()))
+          .build();
 
   @ParameterizedTest(name = "{0}, {1}")
   @MethodSource("causesInEachImplementation")
   @DisplayName(
-      "Should refuse to start the stream session again when its playback session has yet to close")
-  void shouldRefuseToStartTheStreamSessionAgainWhenItsPlaybackSessionHasYetToClose(
+      "Should start the stream session again at once when the cleanup of the ended one has yet to"
+          + " run")
+  void shouldStartTheStreamSessionAgainAtOnceWhenTheCleanupOfTheEndedOneHasYetToRun(
       Implementation implementation, Cause cause) {
     var service = holdingTheEndedSession(implementation);
-    var answersWhileClosing = new ArrayList<Boolean>();
+    var answersBeforeTheCleanup = new ArrayList<Boolean>();
 
     cause.end(
         service,
-        ended.getSessionId(),
-        _ -> answersWhileClosing.add(service.startAgain(startedAgain)));
+        ended.getRegistration(),
+        _ -> answersBeforeTheCleanup.add(service.startAgain(startedAgain)));
 
-    assertThat(answersWhileClosing).containsExactly(false);
-    assertThat(service.startAgain(startedAgain)).isTrue();
+    assertThat(answersBeforeTheCleanup).containsExactly(true);
+    assertThat(service.findSession(ended.getStreamSessionId())).containsSame(startedAgain);
   }
 
   @ParameterizedTest(name = "{0}, {1}")
   @MethodSource("causesInEachImplementation")
   @DisplayName(
-      "Should refuse to start the stream session again when a request arrives just after its"
+      "Should start the stream session again at once when a request arrives just after its"
           + " removal")
-  void shouldRefuseToStartTheStreamSessionAgainWhenARequestArrivesJustAfterItsRemoval(
+  void shouldStartTheStreamSessionAgainAtOnceWhenARequestArrivesJustAfterItsRemoval(
       Implementation implementation, Cause cause) {
     var service = holdingTheEndedSession(implementation);
     var removed = new CountDownLatch(1);
     var requestArrived = new CountDownLatch(1);
-    var answersWhileClosing = new ArrayList<Boolean>();
+    var answersBeforeTheCleanup = new ArrayList<Boolean>();
 
     try (var request =
         BoundedTask.start(() -> {
@@ -89,11 +93,68 @@ class IdleSessionEndTest {
         mutexes.afterThisThreadsNextUnlock(() -> answerOf(request));
       });
 
-      cause.end(service, ended.getSessionId(), _ -> answersWhileClosing.add(answerOf(request)));
+      cause.end(
+          service, ended.getRegistration(), _ -> answersBeforeTheCleanup.add(answerOf(request)));
     }
 
-    assertThat(answersWhileClosing).containsExactly(false);
-    assertThat(service.startAgain(startedAgain)).isTrue();
+    assertThat(answersBeforeTheCleanup).containsExactly(true);
+    assertThat(service.findSession(ended.getStreamSessionId())).containsSame(startedAgain);
+  }
+
+  @ParameterizedTest(name = "{0}, {1}")
+  @MethodSource("causesInEachImplementation")
+  @DisplayName("Should remove the stream session in the step that closes its playback session")
+  void shouldRemoveTheStreamSessionInTheStepThatClosesItsPlaybackSession(
+      Implementation implementation, Cause cause) {
+    var service = holdingTheEndedSession(implementation);
+    var heldAroundTheRemoval = new ArrayList<Boolean>();
+
+    cause.end(
+        service,
+        ended.getRegistration(),
+        new PlaybackSessionClose() {
+          @Override
+          public Optional<StreamSession> inOneStepWith(Supplier<Optional<StreamSession>> removal) {
+            heldAroundTheRemoval.add(service.findSession(ended.getRegistration()).isPresent());
+            var removed = removal.get();
+            heldAroundTheRemoval.add(service.findSession(ended.getRegistration()).isPresent());
+            return removed;
+          }
+
+          @Override
+          public void afterTheRemovalOf(StreamSession removed) {
+            assertThat(removed).isSameAs(ended);
+          }
+        });
+
+    assertThat(heldAroundTheRemoval).containsExactly(true, false);
+  }
+
+  @ParameterizedTest(name = "{0}, {1}")
+  @MethodSource("causesInEachImplementation")
+  @DisplayName("Should end the other stream sessions of the playback session that closed")
+  void shouldEndTheOtherStreamSessionsOfThePlaybackSessionThatClosed(
+      Implementation implementation, Cause cause) {
+    var service = holdingTheEndedSession(implementation);
+    var other = defaultSessionBuilder().build();
+    registry.save(other);
+
+    cause.end(
+        service,
+        ended.getRegistration(),
+        new PlaybackSessionClose() {
+          @Override
+          public Set<StreamSessionRegistration> othersToEnd() {
+            return Set.of(other.getRegistration());
+          }
+
+          @Override
+          public void afterTheRemovalOf(StreamSession removed) {
+            assertThat(removed).isSameAs(ended);
+          }
+        });
+
+    assertThat(service.getAllSessions()).isEmpty();
   }
 
   @ParameterizedTest(name = "{0}, {1}")
@@ -102,11 +163,12 @@ class IdleSessionEndTest {
   void shouldKeepTheStreamSessionWhenNoStepClosesItsPlaybackSession(
       Implementation implementation, Cause cause) {
     var service = holdingTheEndedSession(implementation);
-    var id = ended.getSessionId();
+    var registration = ended.getRegistration();
 
-    assertThatThrownBy(() -> cause.end(service, id, null)).isInstanceOf(NullPointerException.class);
+    assertThatThrownBy(() -> cause.end(service, registration, null))
+        .isInstanceOf(NullPointerException.class);
 
-    assertThat(service.findSession(id)).containsSame(ended);
+    assertThat(service.findSession(registration)).containsSame(ended);
   }
 
   @ParameterizedTest(name = "{0}, {1}")
@@ -120,7 +182,7 @@ class IdleSessionEndTest {
     assertThatThrownBy(() ->
             cause.end(
                 service,
-                ended.getSessionId(),
+                ended.getRegistration(),
                 _ -> {
                   throw failure;
                 }))
@@ -160,10 +222,11 @@ class IdleSessionEndTest {
   @RequiredArgsConstructor
   enum Implementation {
     STREAMING_SERVICE(IdleSessionEndTest::streamingService),
-    FAKE(FakeStreamingService::new),
-    CREATING_FAKE(FakeCreatingStreamingService::new);
+    FAKE((streamSessions, _) -> new FakeStreamingService(streamSessions)),
+    CREATING_FAKE((streamSessions, _) -> new FakeCreatingStreamingService(streamSessions));
 
-    private final BiFunction<FakeRuntimeStreamSessionRegistry, MutexFactory<UUID>, StreamingService>
+    private final BiFunction<
+            FakeRuntimeStreamSessionRegistry, PausingMutexFactory, StreamingService>
         on;
   }
 
@@ -176,23 +239,22 @@ class IdleSessionEndTest {
 
     private void end(
         StreamingService service,
-        UUID sessionId,
-        Consumer<StreamSession> closeOwningPlaybackSession) {
-      assertThat(conditionalEnd.end(service, sessionId, Instant.MAX, closeOwningPlaybackSession))
-          .isTrue();
+        StreamSessionRegistration registration,
+        PlaybackSessionClose close) {
+      assertThat(conditionalEnd.end(service, registration, Instant.MAX, close)).isTrue();
     }
   }
 
   private interface ConditionalEnd {
     boolean end(
         StreamingService service,
-        UUID sessionId,
+        StreamSessionRegistration registration,
         Instant cutoff,
-        Consumer<StreamSession> closeOwningPlaybackSession);
+        PlaybackSessionClose close);
   }
 
   private static StreamingService streamingService(
-      FakeRuntimeStreamSessionRegistry registry, MutexFactory<UUID> mutexes) {
+      FakeRuntimeStreamSessionRegistry registry, PausingMutexFactory mutexes) {
     var executor = new FakeTranscodeExecutor();
     var segmentStore = new FakeSegmentStore();
     var properties =
@@ -205,7 +267,7 @@ class IdleSessionEndTest {
             .runtimeRegistry(registry)
             .sessionMutex(mutexes)
             .build();
-    return hlsStreamingServiceBuilder()
+    return streamSessionServiceBuilder()
         .transcodeExecutor(executor)
         .segmentStore(segmentStore)
         .properties(properties)

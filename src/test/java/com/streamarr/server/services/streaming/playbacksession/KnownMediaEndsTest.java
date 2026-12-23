@@ -62,7 +62,7 @@ class KnownMediaEndsTest {
   void shouldTakeTheEndThatAStreamSessionFixedWhenItBecomesCurrent() {
     var current = sessionEndingAt(OTHER_CHOSEN_END);
 
-    assertThat(BOTH.withTheChosenEndOf(current))
+    assertThat(BOTH.withTheChosenEndOf(current.facts()))
         .isEqualTo(
             new KnownMediaEnds(Optional.of(OTHER_CHOSEN_END), Optional.of(EARLIER_FOUND_END)));
   }
@@ -72,7 +72,7 @@ class KnownMediaEndsTest {
   void shouldTakeTheEndOfAFailedStreamSessionWhenNoEndIsChosen() {
     var failed = sessionEndingAt(OTHER_CHOSEN_END);
 
-    assertThat(KnownMediaEnds.none().orTheChosenEndOf(failed))
+    assertThat(KnownMediaEnds.none().orTheChosenEndOf(failed.facts()))
         .isEqualTo(new KnownMediaEnds(Optional.of(OTHER_CHOSEN_END), Optional.empty()));
   }
 
@@ -81,7 +81,7 @@ class KnownMediaEndsTest {
   void shouldKeepTheChosenEndWhenAFailedStreamSessionFixedAnotherEnd() {
     var failed = sessionEndingAt(OTHER_CHOSEN_END);
 
-    assertThat(CHOSEN_ONLY.orTheChosenEndOf(failed)).isEqualTo(CHOSEN_ONLY);
+    assertThat(CHOSEN_ONLY.orTheChosenEndOf(failed.facts())).isEqualTo(CHOSEN_ONLY);
   }
 
   @Test
@@ -89,7 +89,7 @@ class KnownMediaEndsTest {
   void shouldFindTheEndWhenACopyRanShortAfterEverySourceStreamEnded() {
     var replaced = copyThatRanShort(true);
 
-    assertThat(CHOSEN_ONLY.withEndsFoundBy(replaced))
+    assertThat(CHOSEN_ONLY.withTheEndFoundBy(replaced.getShortCopy()))
         .isEqualTo(new KnownMediaEnds(Optional.of(CHOSEN_END), Optional.of(FOUND_END)));
   }
 
@@ -98,7 +98,7 @@ class KnownMediaEndsTest {
   void shouldKeepTheEarlierFoundEndWhenACopyRanShortWhileAStreamHadMedia() {
     var replaced = copyThatRanShort(false);
 
-    assertThat(BOTH.withEndsFoundBy(replaced)).isEqualTo(BOTH);
+    assertThat(BOTH.withTheEndFoundBy(replaced.getShortCopy())).isEqualTo(BOTH);
   }
 
   @Test
@@ -107,13 +107,13 @@ class KnownMediaEndsTest {
   void shouldKeepTheEarlierFoundEndWhenTheReplacedStreamSessionDidNotRunShort() {
     var replaced = sessionEndingAt(OTHER_CHOSEN_END);
 
-    assertThat(BOTH.withEndsFoundBy(replaced)).isEqualTo(BOTH);
+    assertThat(BOTH.withTheEndFoundBy(replaced.getShortCopy())).isEqualTo(BOTH);
   }
 
   @Test
-  @DisplayName("Should find no end when the replaced stream session resumed past the media end")
-  void shouldFindNoEndWhenTheReplacedStreamSessionResumedPastTheMediaEnd() {
-    assertThat(CHOSEN_ONLY.withEndsFoundBy(finishedResume())).isEqualTo(CHOSEN_ONLY);
+  @DisplayName("Should keep the found end empty when there is no short copy")
+  void shouldKeepTheFoundEndEmptyWhenThereIsNoShortCopy() {
+    assertThat(CHOSEN_ONLY.withTheEndFoundBy(Optional.empty())).isEqualTo(CHOSEN_ONLY);
   }
 
   @Test
@@ -138,9 +138,18 @@ class KnownMediaEndsTest {
             .fixedMediaEnd(Optional.of(OTHER_CHOSEN_END))
             .build();
 
-    assertThat(BOTH.forTheRenditionAudioTrack(playing, ENGLISH))
+    assertThat(BOTH.forTheRenditionAudioTrack(playing.facts(), ENGLISH))
         .isEqualTo(
             new KnownMediaEnds(Optional.of(OTHER_CHOSEN_END), Optional.of(EARLIER_FOUND_END)));
+  }
+
+  @Test
+  @DisplayName("Should choose no end when the stream session of the rendition's track fixed none")
+  void shouldChooseNoEndWhenTheStreamSessionOfTheRenditionsTrackFixedNone() {
+    var playing = defaultSessionBuilder().mediaProbe(ENGLISH_AND_FRENCH).build();
+
+    assertThat(CHOSEN_ONLY.forTheRenditionAudioTrack(playing.facts(), ENGLISH))
+        .isEqualTo(KnownMediaEnds.none());
   }
 
   @Test
@@ -153,7 +162,7 @@ class KnownMediaEndsTest {
             .fixedMediaEnd(Optional.of(OTHER_CHOSEN_END))
             .build();
 
-    assertThat(BOTH.forTheRenditionAudioTrack(playing, FRENCH))
+    assertThat(BOTH.forTheRenditionAudioTrack(playing.facts(), FRENCH))
         .isEqualTo(new KnownMediaEnds(Optional.empty(), Optional.of(EARLIER_FOUND_END)));
   }
 
@@ -169,13 +178,6 @@ class KnownMediaEndsTest {
 
   private static StreamSession sessionEndingAt(Duration end) {
     return defaultSessionBuilder().fixedMediaEnd(Optional.of(end)).build();
-  }
-
-  private static StreamSession finishedResume() {
-    return defaultSessionBuilder()
-        .fixedMediaEnd(Optional.of(OTHER_CHOSEN_END))
-        .startPosition(OTHER_CHOSEN_END.plusSeconds(4))
-        .build();
   }
 
   private static StreamSession copyThatRanShort(boolean everySourceStreamEnded) {

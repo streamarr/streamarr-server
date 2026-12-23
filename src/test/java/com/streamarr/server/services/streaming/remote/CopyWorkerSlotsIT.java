@@ -1,6 +1,5 @@
 package com.streamarr.server.services.streaming.remote;
 
-import static com.streamarr.server.fixtures.HlsStreamingServiceFixture.hlsStreamingServiceBuilder;
 import static com.streamarr.server.fixtures.PlaybackProbeServiceFixture.playbackProbeServiceBuilder;
 import static com.streamarr.server.fixtures.RemoteWorkerFixtures.SOURCE_NAMESPACE_ID;
 import static com.streamarr.server.fixtures.RemoteWorkerFixtures.WORKER_ID;
@@ -8,6 +7,7 @@ import static com.streamarr.server.fixtures.RemoteWorkerFixtures.plaintextChanne
 import static com.streamarr.server.fixtures.RemoteWorkerFixtures.serverConfigurationBuilder;
 import static com.streamarr.server.fixtures.StreamSessionFixture.createStreamSessionCommandBuilder;
 import static com.streamarr.server.fixtures.StreamSessionFixture.defaultProbeBuilder;
+import static com.streamarr.server.fixtures.StreamSessionServiceFixture.streamSessionServiceBuilder;
 import static com.streamarr.server.services.streaming.remote.protocol.ProtoUuid.fromProto;
 import static com.streamarr.server.support.OutcomeTestSupport.accepted;
 import static com.streamarr.server.support.OutcomeTestSupport.rejectionOf;
@@ -34,7 +34,7 @@ import com.streamarr.server.services.streaming.CreateStreamSessionRejection;
 import com.streamarr.server.services.streaming.decision.QualityLadderService;
 import com.streamarr.server.services.streaming.decision.TranscodeDecisionService;
 import com.streamarr.server.services.streaming.remote.variant.RemoteTranscodeExecutor;
-import com.streamarr.server.services.streaming.streamsession.HlsStreamingService;
+import com.streamarr.server.services.streaming.streamsession.StreamSessionService;
 import com.streamarr.transcode.v1.TranscodeMode;
 import io.grpc.ManagedChannel;
 import io.micrometer.core.instrument.simple.SimpleMeterRegistry;
@@ -67,7 +67,7 @@ class CopyWorkerSlotsIT {
   private WorkerSessions sessions;
   private ManagedChannel channel;
   private LoopbackWorker worker;
-  private HlsStreamingService streamingService;
+  private StreamSessionService streamingService;
 
   @BeforeEach
   void setUp() throws Exception {
@@ -98,7 +98,7 @@ class CopyWorkerSlotsIT {
             .sessionMutex(new MutexFactory<>())
             .build();
     streamingService =
-        hlsStreamingServiceBuilder()
+        streamSessionServiceBuilder()
             .meterRegistry(new SimpleMeterRegistry())
             .mediaFileRepository(mediaFiles)
             .transcodeExecutor(transcodeExecutor)
@@ -150,10 +150,11 @@ class CopyWorkerSlotsIT {
     assertThat(jobs)
         .extracting(job -> fromProto(job.getStreamSessionId()), job -> job.getDecision().getMode())
         .containsExactly(
-            tuple(remux.getSessionId(), TranscodeMode.TRANSCODE_MODE_REMUX),
-            tuple(encode.getSessionId(), TranscodeMode.TRANSCODE_MODE_VIDEO_TRANSCODE),
+            tuple(remux.getStreamSessionId(), TranscodeMode.TRANSCODE_MODE_REMUX),
+            tuple(encode.getStreamSessionId(), TranscodeMode.TRANSCODE_MODE_VIDEO_TRANSCODE),
             tuple(
-                copyWithAudioEncode.getSessionId(), TranscodeMode.TRANSCODE_MODE_AUDIO_TRANSCODE));
+                copyWithAudioEncode.getStreamSessionId(),
+                TranscodeMode.TRANSCODE_MODE_AUDIO_TRANSCODE));
     assertThat(jobs)
         .allSatisfy(job ->
             assertThat(

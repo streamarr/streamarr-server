@@ -118,8 +118,30 @@ public class StreamSession {
   @Builder.Default
   private final AtomicInteger lastSegmentWithSourceMedia = new AtomicInteger(Integer.MAX_VALUE);
 
-  public UUID getSessionId() {
+  public UUID getStreamSessionId() {
     return registration.streamSessionId();
+  }
+
+  /** What stays true of this start until the stream session ends. */
+  public StreamSessionFacts facts() {
+    return StreamSessionFacts.builder()
+        .registration(registration)
+        .mediaProbe(mediaProbe)
+        .startPosition(getStartPosition())
+        .fixedMediaEnd(fixedMediaEnd)
+        .delivery(
+            switch (delivery) {
+              case HLS -> new StreamSessionFacts.Hls(transcodeDecision, variants);
+              case DIRECT_PLAY -> new StreamSessionFacts.DirectPlay(directPlayAudioTrackPosition);
+            })
+        .subtitles(
+            StreamSessionFacts.Subtitles.builder()
+                .renditions(subtitles.renditions())
+                .startingRendition(startingSubtitleRendition)
+                .mode(subtitleMode)
+                .modeAfterOff(subtitleModeAfterOff)
+                .build())
+        .build();
   }
 
   public Optional<SourceContainer> getSourceContainer() {
@@ -148,11 +170,7 @@ public class StreamSession {
 
   /** The image subtitle track that the stream session draws into the video, if any. */
   public Optional<BurnedInSubtitle> getBurnedInSubtitle() {
-    if (delivery == StreamDelivery.DIRECT_PLAY) {
-      return Optional.empty();
-    }
-
-    return transcodeDecision.burnedInSubtitle();
+    return facts().burnedInSubtitle();
   }
 
   /**
@@ -168,28 +186,9 @@ public class StreamSession {
         .findFirst();
   }
 
-  /**
-   * Where the media the stream session delivers ends (ADR 0094). An HLS session's fixed media end,
-   * such as the end of the segment holding its copied audio's last sample (ADR 0064), replaces the
-   * probe's.
-   */
+  /** Where the media the stream session delivers ends, as {@link StreamSessionFacts} says. */
   public Duration getMediaEnd() {
-    return switch (delivery) {
-      case HLS -> fixedMediaEnd.orElseGet(mediaProbe::mediaEnd);
-      case DIRECT_PLAY -> mediaProbe.directPlayMediaEnd();
-    };
-  }
-
-  /** The HLS rendition with this exact playlist NAME. */
-  public Optional<SessionAudioDelivery.NamedAudioRendition> audioRenditionNamed(
-      @NonNull String name) {
-    if (delivery != StreamDelivery.HLS
-        || !(transcodeDecision.audioDelivery()
-            instanceof SessionAudioDelivery.Renditions renditions)) {
-      return Optional.empty();
-    }
-
-    return renditions.named(mediaProbe, name);
+    return facts().mediaEnd();
   }
 
   public OptionalInt defaultAudioTrackPosition() {
@@ -212,21 +211,9 @@ public class StreamSession {
         .map(RenditionName::name);
   }
 
-  /**
-   * The audio tracks that a stream session replacing this one plays as its default track: those in
-   * no audio rendition, and copyable TrueHD or DTS tracks that this one encodes (ADR 0043). Empty
-   * for a direct-play session and for one that multiplexes its audio.
-   */
+  /** The audio tracks that only a replacement plays, as {@link StreamSessionFacts} says. */
   public List<ReplacementAudioTrack> getReplacementAudioTracks() {
-    if (delivery != StreamDelivery.HLS) {
-      return List.of();
-    }
-
-    return switch (transcodeDecision.audioDelivery()) {
-      case SessionAudioDelivery.Renditions renditions ->
-          renditions.replacementAudioTracks(mediaProbe);
-      case SessionAudioDelivery.Multiplexed _ -> List.of();
-    };
+    return facts().replacementAudioTracks();
   }
 
   public boolean isOwnedBy(UUID candidateProfileId) {
@@ -336,7 +323,7 @@ public class StreamSession {
 
   /** Whether the stream session serves a subtitle rendition of the track at this position. */
   public boolean servesSubtitleTrackAt(int position) {
-    return subtitles.renditions().stream().anyMatch(rendition -> rendition.position() == position);
+    return facts().servesSubtitleTrackAt(position);
   }
 
   /** The stream session's subtitle rendition of the track with this number, if it serves one. */
@@ -388,27 +375,14 @@ public class StreamSession {
     return shortCopy.compareAndSet(null, copyThatRanShort);
   }
 
-  /**
-   * Where playback has already ended normally: a resume at or beyond the media end (ADR 0064), or a
-   * copy that ran short after every source stream ended (ADR 0052).
-   */
+  /** Where playback has already ended normally, as {@link StreamSessionFacts} says. */
   public Optional<Duration> getNormalEnd() {
-    return getShortCopy()
-        .filter(ShortCopy::everySourceStreamEnded)
-        .map(ShortCopy::mediaEnd)
-        .or(() -> Optional.of(getMediaEnd()).filter(_ -> isFinishedResume()));
+    return facts().normalEnd(getShortCopy());
   }
 
-  /**
-   * Whether the stream session starts at or beyond its media end, so that playback has already
-   * ended normally and no job attempt of the stream session runs (ADR 0064).
-   */
-  public boolean isFinishedResume() {
-    return startsAtOrPast(getMediaEnd());
-  }
-
-  private boolean startsAtOrPast(Duration end) {
-    return getStartPosition().filter(start -> start.compareTo(end) >= 0).isPresent();
+  /** Whether playback ended before it started, as {@link StreamSessionFacts} says. */
+  public boolean startsAtOrPastMediaEnd() {
+    return facts().startsAtOrPastMediaEnd();
   }
 
   /**
@@ -434,13 +408,5 @@ public class StreamSession {
 
   public static String defaultVariant() {
     return DEFAULT_VARIANT;
-  }
-
-  public static class StreamSessionBuilder {
-
-    /** A new start of the stream session, in place of any registration set before. */
-    public StreamSessionBuilder sessionId(@NonNull UUID sessionId) {
-      return registration(StreamSessionRegistration.forStartOf(sessionId));
-    }
   }
 }

@@ -84,7 +84,7 @@ class StreamSessionRestartsTest {
       StreamDelivery delivery) throws Exception {
     var missing = missingSessionThatDelivers(delivery);
 
-    try (var starting = request(missing)) {
+    try (var restarting = request(missing)) {
       awaitAuthorityCheck();
 
       try (var waiting = request(missing)) {
@@ -95,7 +95,7 @@ class StreamSessionRestartsTest {
             .isInstanceOf(StreamSessionStartsLaterException.class);
       }
 
-      assertThat(starting.isDone()).isFalse();
+      assertThat(restarting.isDone()).isFalse();
     }
   }
 
@@ -107,7 +107,7 @@ class StreamSessionRestartsTest {
       throws Exception {
     var missing = missingSessionThatDelivers(StreamDelivery.HLS);
 
-    try (var starting = request(missing)) {
+    try (var restarting = request(missing)) {
       awaitAuthorityCheck();
       heldRequests.wakeEveryRequestForShutdown();
 
@@ -116,7 +116,7 @@ class StreamSessionRestartsTest {
             .isInstanceOf(StreamSessionStartsLaterException.class);
       }
 
-      assertThat(starting.isDone()).isFalse();
+      assertThat(restarting.isDone()).isFalse();
     }
   }
 
@@ -128,13 +128,13 @@ class StreamSessionRestartsTest {
       throws Exception {
     var missing = missingSessionThatDelivers(StreamDelivery.HLS);
 
-    try (var starting = request(missing)) {
+    try (var restarting = request(missing)) {
       awaitAuthorityCheck();
 
       try (var waiting = request(missing)) {
         awaitHeld(waiting);
         // Only a request that looks for the stream session again after its wake runs this.
-        streams.afterNextSnapshot(() -> letItEnd(starting));
+        streams.afterNextSnapshot(() -> letItEnd(restarting));
 
         heldRequests.wakeEveryRequestForShutdown();
 
@@ -144,22 +144,43 @@ class StreamSessionRestartsTest {
     }
   }
 
+  @Test
+  @DisplayName(
+      "Should wake a waiting request when the other request's restart ends without a stream session")
+  void shouldWakeAWaitingRequestWhenTheOtherRequestsRestartEndsWithoutAStreamSession()
+      throws Exception {
+    var missing = missingSessionThatDelivers(StreamDelivery.HLS);
+
+    try (var restarting = request(missing)) {
+      awaitAuthorityCheck();
+
+      try (var waiting = request(missing)) {
+        awaitHeld(waiting);
+
+        letItEnd(restarting);
+
+        assertThat(waiting.await(BOUND)).isFalse();
+      }
+    }
+  }
+
   private void awaitAuthorityCheck() throws InterruptedException {
     assertThat(checksAuthority.await(BOUND.toSeconds(), TimeUnit.SECONDS)).isTrue();
   }
 
-  private static void awaitHeld(BoundedTask<Void> request) {
+  private static void awaitHeld(BoundedTask<?> request) {
     await().atMost(BOUND).until(request::isAwaitingALatchWithoutDeadline);
   }
 
-  private BoundedTask<Void> request(StreamSession missing) {
+  private BoundedTask<Boolean> request(StreamSession missing) {
     var url =
         new StreamRequestUrl(
-            missing.getSessionId(),
+            missing.getStreamSessionId(),
             signedDecisions.signedDecisionsOf(missing),
             Optional.of(missing.getPlaybackSessionId().toString()));
     return BoundedTask.start(() ->
-        restarts.startIfMissing(missing.getSessionId(), () -> url, playbackIdentityFor(missing)));
+        restarts.ensureStreamSessionPresent(
+            missing.getStreamSessionId(), () -> url, playbackIdentityFor(missing)));
   }
 
   private void holdAuthorityCheck() {
@@ -172,10 +193,10 @@ class StreamSessionRestartsTest {
   }
 
   // No media file is stored, so the request ends without a stream session.
-  private void letItEnd(BoundedTask<Void> starting) {
+  private void letItEnd(BoundedTask<?> restarting) {
     authorityAnswers.countDown();
     try {
-      starting.await(BOUND);
+      restarting.await(BOUND);
     } catch (Exception failure) {
       throw new AssertionError(failure);
     }
@@ -187,7 +208,7 @@ class StreamSessionRestartsTest {
     return AuthenticatedIdentityFixture.defaultIdentityBuilder()
         .accountId(authority.accountId())
         .profileId(authority.profileId())
-        .streamSessionId(session.getSessionId())
+        .streamSessionId(session.getStreamSessionId())
         .build();
   }
 

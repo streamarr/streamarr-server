@@ -3,67 +3,44 @@ package com.streamarr.server.services.streaming;
 import com.streamarr.server.domain.streaming.StreamSessionRegistration;
 import java.nio.ByteBuffer;
 import java.util.Optional;
-import java.util.UUID;
 import lombok.NonNull;
 
-/**
- * The stored segments of each stream session. A caller that holds a registration passes it,
- * although the store still finds segments by identifier and cannot tell two starts apart. Of the
- * callers outside tests, only segment delivery holds none and asks by identifier.
- */
+/** The stored segments of each start of a stream session, which no other start finds (ADR 0129). */
 public interface SegmentStore {
 
   /**
-   * Opens a published segment, or answers empty when the stream session stores no segment under the
-   * name. The caller closes the opened segment.
+   * Opens a published segment, or answers empty when the start stores no segment under the name.
+   * The caller closes the opened segment.
    */
-  Optional<StoredSegment> openSegment(UUID sessionId, String segmentName);
+  Optional<StoredSegment> openSegment(StreamSessionRegistration registration, String segmentName);
 
-  default Optional<StoredSegment> openSegment(
-      @NonNull StreamSessionRegistration registration, String segmentName) {
-    return openSegment(registration.streamSessionId(), segmentName);
-  }
+  boolean segmentExists(StreamSessionRegistration registration, String segmentName);
 
-  boolean segmentExists(UUID sessionId, String segmentName);
-
-  default boolean segmentExists(
-      @NonNull StreamSessionRegistration registration, String segmentName) {
-    return segmentExists(registration.streamSessionId(), segmentName);
-  }
+  /**
+   * Lets a start store segments until {@link #deleteSegmentsOf}. Only the step that registers the
+   * start calls this, once, so nothing can store a segment after the deletion.
+   */
+  void acceptSegmentsOf(StreamSessionRegistration registration);
 
   /**
    * Starts storing a segment. Nothing is readable under the segment's name until the prepared
    * segment is published. The caller closes the prepared segment.
    */
-  PreparedSegment prepareSegment(UUID sessionId, String segmentName);
+  PreparedSegment prepareSegment(StreamSessionRegistration registration, String segmentName);
 
-  default PreparedSegment prepareSegment(
-      @NonNull StreamSessionRegistration registration, String segmentName) {
-    return prepareSegment(registration.streamSessionId(), segmentName);
-  }
-
-  default SegmentPublication storeSegment(UUID sessionId, String segmentName, byte[] data) {
-    try (var prepared = prepareSegment(sessionId, segmentName)) {
+  default SegmentPublication storeSegment(
+      @NonNull StreamSessionRegistration registration, @NonNull String segmentName, byte[] data) {
+    try (var prepared = prepareSegment(registration, segmentName)) {
       prepared.append(ByteBuffer.wrap(data));
       return prepared.publish();
     }
   }
 
-  default SegmentPublication storeSegment(
-      @NonNull StreamSessionRegistration registration, String segmentName, byte[] data) {
-    return storeSegment(registration.streamSessionId(), segmentName, data);
-  }
-
   /**
-   * Deletes the stream session's segments. A segment that was prepared before is refused from then
-   * on, and no new read finds it, even when the stream session starts again under the same
-   * identifier. A segment that is already open stays readable.
+   * Deletes the segments of a start that ended. A segment that was prepared before is refused from
+   * then on, and no new read finds it. A segment that is already open stays readable.
    */
-  void deleteSession(UUID sessionId);
-
-  default void deleteSession(@NonNull StreamSessionRegistration registration) {
-    deleteSession(registration.streamSessionId());
-  }
+  void deleteSegmentsOf(StreamSessionRegistration registration);
 
   interface PreparedSegment extends AutoCloseable {
 

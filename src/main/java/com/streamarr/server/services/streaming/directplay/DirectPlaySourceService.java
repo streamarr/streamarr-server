@@ -1,13 +1,9 @@
 package com.streamarr.server.services.streaming.directplay;
 
 import com.streamarr.server.domain.streaming.SourceContainer;
-import com.streamarr.server.domain.streaming.StreamDelivery;
 import com.streamarr.server.domain.streaming.StreamSession;
 import com.streamarr.server.properties.RemoteTranscodeProperties;
-import com.streamarr.server.services.auth.AuthenticatedIdentity;
 import com.streamarr.server.services.filepath.FilepathNameNormalizer;
-import com.streamarr.server.services.streaming.PlaybackRequest;
-import com.streamarr.server.services.streaming.StreamingService;
 import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.LinkOption;
@@ -18,7 +14,6 @@ import java.nio.file.attribute.BasicFileAttributeView;
 import java.nio.file.attribute.BasicFileAttributes;
 import java.util.Optional;
 import java.util.Set;
-import java.util.UUID;
 import lombok.NonNull;
 import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Service;
@@ -27,28 +22,14 @@ import org.springframework.stereotype.Service;
 @RequiredArgsConstructor
 public class DirectPlaySourceService {
 
-  private final StreamingService streamingService;
   private final RemoteTranscodeProperties remoteSource;
   private final DirectPlayMetrics metrics;
 
   /**
-   * Opens a direct-play session's source file for one player request, checking playback authority
-   * and touching the session as each HLS request does (ADR 0018). The file opens below the media
-   * root one name at a time, never through a soft link; empty when any of this fails.
+   * Opens the source file of a direct-play session that a player's request accessed. The file opens
+   * below the media root one name at a time, never through a soft link; empty when that fails.
    */
-  public Optional<DirectPlaySource> open(
-      @NonNull UUID streamSessionId, @NonNull AuthenticatedIdentity identity) {
-    var request =
-        PlaybackRequest.builder()
-            .streamSessionId(streamSessionId)
-            .identity(identity)
-            .delivery(StreamDelivery.DIRECT_PLAY)
-            .build();
-
-    return streamingService.accessSession(request).flatMap(this::openSource);
-  }
-
-  private Optional<DirectPlaySource> openSource(StreamSession session) {
+  public Optional<DirectPlaySource> open(@NonNull StreamSession session) {
     var container = session.getSourceContainer();
     if (container.isEmpty()) {
       return Optional.empty();

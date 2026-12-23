@@ -23,6 +23,7 @@ import com.google.protobuf.UnknownFieldSet;
 import com.streamarr.server.domain.streaming.ExecutionTargetId;
 import com.streamarr.server.domain.streaming.SourceEndedEarly;
 import com.streamarr.server.domain.streaming.SourceStreamEnd;
+import com.streamarr.server.domain.streaming.StreamSessionRegistration;
 import com.streamarr.server.exceptions.ProbeExecutionException;
 import com.streamarr.server.fakes.BlockingSegmentStore;
 import com.streamarr.server.fakes.CapturingEventPublisher;
@@ -30,6 +31,7 @@ import com.streamarr.server.fakes.FakeSegmentStore;
 import com.streamarr.server.fakes.ForwardingPreparedSegment;
 import com.streamarr.server.fixtures.StoredSegments;
 import com.streamarr.server.services.streaming.SegmentStore;
+import com.streamarr.server.services.streaming.StoredSegment;
 import com.streamarr.server.services.streaming.WorkerVerifiedCodecFamilies;
 import com.streamarr.server.services.streaming.delivery.HeldSegmentRequests;
 import com.streamarr.server.services.streaming.events.JobAttemptCompletedEvent;
@@ -87,6 +89,7 @@ import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
 import java.util.UUID;
+import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.ExecutionException;
@@ -566,7 +569,7 @@ class WorkerSessionGrpcServiceTest {
                         sessionsHolder
                             .get()
                             .heldSegmentRequests()
-                            .nextAudioRenditionWake(completion.streamSessionId(), 2));
+                            .nextAudioRenditionWake(completion.registration(), 2));
                   }
                 }));
     var sessions = listener.sessions();
@@ -890,7 +893,7 @@ class WorkerSessionGrpcServiceTest {
 
     started.session().onNext(failureReport(attemptId, JOB_ATTEMPT_FAILURE_COPY_CAP_REACHED));
 
-    assertThat(started.sessions().refusedCopyStart(fromProto(attemptId)))
+    assertThat(started.refusedCopyStart())
         .contains(new ExecutionTargetId(started.workerSessionId().toString()));
   }
 
@@ -903,7 +906,7 @@ class WorkerSessionGrpcServiceTest {
     started.session().onNext(failureReport(attemptId, JOB_ATTEMPT_FAILURE_STARTUP_FAILED));
 
     assertThat(started.isRunning()).isFalse();
-    assertThat(started.sessions().refusedCopyStart(fromProto(attemptId))).isEmpty();
+    assertThat(started.refusedCopyStart()).isEmpty();
   }
 
   @Test
@@ -915,7 +918,7 @@ class WorkerSessionGrpcServiceTest {
     started.session().onNext(failureReport(attemptId, JOB_ATTEMPT_FAILURE_COPY_CAP_REACHED));
 
     assertThat(started.isRunning()).isFalse();
-    assertThat(started.sessions().refusedCopyStart(fromProto(attemptId))).isEmpty();
+    assertThat(started.refusedCopyStart()).isEmpty();
   }
 
   @Test
@@ -927,7 +930,7 @@ class WorkerSessionGrpcServiceTest {
     started.session().onNext(failureReport(attemptId, JOB_ATTEMPT_FAILURE_TRANSCODE_FAILED));
 
     assertThat(started.isRunning()).isFalse();
-    assertThat(started.sessions().refusedCopyStart(fromProto(attemptId))).isEmpty();
+    assertThat(started.refusedCopyStart()).isEmpty();
   }
 
   @Test
@@ -952,7 +955,7 @@ class WorkerSessionGrpcServiceTest {
     assertThat(started.isRunning()).isFalse();
     assertThat(started.sessions().terminalFailure(reg(fromProto(job.getStreamSessionId()))))
         .isEmpty();
-    assertThat(started.sessions().refusedCopyStart(fromProto(job.getJobAttemptId()))).isEmpty();
+    assertThat(started.refusedCopyStart()).isEmpty();
   }
 
   @Test
@@ -961,11 +964,11 @@ class WorkerSessionGrpcServiceTest {
     var started = startedJob(streamCopyDecision());
     var attemptId = started.job().getJobAttemptId();
     started.session().onNext(failureReport(attemptId, JOB_ATTEMPT_FAILURE_COPY_CAP_REACHED));
-    assertThat(started.sessions().refusedCopyStart(fromProto(attemptId))).isPresent();
+    assertThat(started.refusedCopyStart()).isPresent();
 
     started.sessions().destroyStreamSession(reg(fromProto(started.job().getStreamSessionId())));
 
-    assertThat(started.sessions().refusedCopyStart(fromProto(attemptId))).isEmpty();
+    assertThat(started.refusedCopyStart()).isEmpty();
   }
 
   @Test
@@ -975,20 +978,17 @@ class WorkerSessionGrpcServiceTest {
   void shouldNameTheWorkerThatRefusedAnEncodeOnceWhenTheWorkerReportsItRunsItsMaximumEncodes()
       throws Exception {
     var started = startedEncode(new SimpleMeterRegistry());
-    var attemptId = fromProto(started.job().getJobAttemptId());
+    var attemptId = started.job().getJobAttemptId();
 
-    started
-        .session()
-        .onNext(
-            failureReport(started.job().getJobAttemptId(), JOB_ATTEMPT_FAILURE_ENCODE_CAP_REACHED));
+    started.session().onNext(failureReport(attemptId, JOB_ATTEMPT_FAILURE_ENCODE_CAP_REACHED));
 
     assertThat(started.isRunning()).isFalse();
     assertThat(
             started.sessions().terminalFailure(reg(fromProto(started.job().getStreamSessionId()))))
         .isEmpty();
-    assertThat(started.sessions().takeRefusedEncodeStart(attemptId))
+    assertThat(started.takeRefusedEncodeStart())
         .contains(new ExecutionTargetId(started.workerSessionId().toString()));
-    assertThat(started.sessions().takeRefusedEncodeStart(attemptId)).isEmpty();
+    assertThat(started.takeRefusedEncodeStart()).isEmpty();
   }
 
   @Test
@@ -1001,7 +1001,7 @@ class WorkerSessionGrpcServiceTest {
 
     started.sessions().destroyStreamSession(reg(fromProto(started.job().getStreamSessionId())));
 
-    assertThat(started.sessions().takeRefusedEncodeStart(fromProto(attemptId))).isEmpty();
+    assertThat(started.takeRefusedEncodeStart()).isEmpty();
   }
 
   @Test
@@ -1603,7 +1603,8 @@ class WorkerSessionGrpcServiceTest {
     var unpreparable =
         new FakeSegmentStore() {
           @Override
-          public PreparedSegment prepareSegment(UUID sessionId, String segmentName) {
+          public PreparedSegment prepareSegment(
+              StreamSessionRegistration registration, String segmentName) {
             throw new IllegalStateException("Simulated storage outage");
           }
         };
@@ -1637,6 +1638,7 @@ class WorkerSessionGrpcServiceTest {
                 listener, registration(worker, sourceNamespaceId), new IgnoringResponseObserver())
             .workerSessionId();
     var job = variantJob(sourceNamespaceId);
+    segmentStore.acceptSegmentsOf(registered(job).registration());
     assertThat(sessions.dispatch(registered(job), Optional.empty())).isPresent();
     var upload = upload(listener.service(), workerId, response);
     upload.onNext(
@@ -1673,8 +1675,9 @@ class WorkerSessionGrpcServiceTest {
   private static final class WriteFailingSegmentStore extends FakeSegmentStore {
 
     @Override
-    public PreparedSegment prepareSegment(UUID sessionId, String segmentName) {
-      return new ForwardingPreparedSegment(super.prepareSegment(sessionId, segmentName)) {
+    public PreparedSegment prepareSegment(
+        StreamSessionRegistration registration, String segmentName) {
+      return new ForwardingPreparedSegment(super.prepareSegment(registration, segmentName)) {
         @Override
         public void append(ByteBuffer bytes) {
           throw new IllegalStateException("Simulated segment write failure");
@@ -1686,8 +1689,9 @@ class WorkerSessionGrpcServiceTest {
   private static final class CloseFailingSegmentStore extends FakeSegmentStore {
 
     @Override
-    public PreparedSegment prepareSegment(UUID sessionId, String segmentName) {
-      return failingOnClose(super.prepareSegment(sessionId, segmentName));
+    public PreparedSegment prepareSegment(
+        StreamSessionRegistration registration, String segmentName) {
+      return failingOnClose(super.prepareSegment(registration, segmentName));
     }
   }
 
@@ -1887,6 +1891,16 @@ class WorkerSessionGrpcServiceTest {
           reg(fromProto(job.getStreamSessionId())), job.getVariant().getVariantLabel());
     }
 
+    private Optional<ExecutionTargetId> refusedCopyStart() {
+      return sessions.refusedCopyStart(
+          reg(fromProto(job.getStreamSessionId())), fromProto(job.getJobAttemptId()));
+    }
+
+    private Optional<ExecutionTargetId> takeRefusedEncodeStart() {
+      return sessions.takeRefusedEncodeStart(
+          reg(fromProto(job.getStreamSessionId())), fromProto(job.getJobAttemptId()));
+    }
+
     private void uploadInitializationSegment(StreamObserver<UploadSegmentResponse> response)
         throws Exception {
       var segmentData = ByteString.copyFromUtf8("init");
@@ -2075,6 +2089,58 @@ class WorkerSessionGrpcServiceTest {
 
   @Test
   @DisplayName(
+      "Should store each upload for the start of the stream session that its job attempt belongs to"
+          + " when job attempts of two starts upload")
+  void shouldStoreEachUploadForTheStartOfItsJobAttemptWhenJobAttemptsOfTwoStartsUpload()
+      throws Exception {
+    var segmentStore = new SegmentStoreByRegistration();
+    var listener =
+        InProcessListener.serving(InProcessListener.defaultSessions().segmentStore(segmentStore));
+    var workerId = UUID.randomUUID();
+    var sourceNamespaceId = UUID.randomUUID();
+    var worker = worker(workerId);
+    var registration =
+        registration(worker, sourceNamespaceId).toBuilder().setAvailableSlots(2).build();
+    var workerSessionId =
+        ReportingWorker.connect(listener, registration, new IgnoringResponseObserver())
+            .workerSessionId();
+    var earlier = registered(variantJob(sourceNamespaceId));
+    var streamSessionId = earlier.registration().streamSessionId();
+    var restarted =
+        new StreamSessionJob(
+            StreamSessionRegistration.forStartOf(streamSessionId),
+            variantJob(sourceNamespaceId).toBuilder()
+                .setStreamSessionId(toProto(streamSessionId))
+                .build());
+
+    for (var job : List.of(earlier, restarted)) {
+      assertThat(listener.sessions().dispatch(job, Optional.empty())).isPresent();
+    }
+
+    var uploads = Map.of(earlier, new byte[] {1}, restarted, new byte[] {2});
+    for (var uploaded : uploads.entrySet()) {
+      var segment = uploaded.getValue();
+      var response = new SuccessfulUploadResponseObserver();
+      var upload = upload(listener.service(), workerId, response);
+      upload.onNext(
+          UploadSegmentRequest.newBuilder()
+              .setMetadata(
+                  metadataBuilder(workerSessionId, worker, uploaded.getKey().job())
+                      .setContentLengthBytes(segment.length))
+              .build());
+      upload.onNext(dataFrame(segment));
+      upload.onCompleted();
+      assertThat(response.completed()).isTrue();
+    }
+
+    assertThat(StoredSegments.bytes(segmentStore, earlier.registration(), "720p/segment0.m4s"))
+        .containsExactly(1);
+    assertThat(StoredSegments.bytes(segmentStore, restarted.registration(), "720p/segment0.m4s"))
+        .containsExactly(2);
+  }
+
+  @Test
+  @DisplayName(
       "Should accept and credit the second upload and keep the first stored bytes when a media"
           + " segment is uploaded twice")
   void shouldAcceptAndCreditSecondUploadAndKeepFirstStoredBytesWhenMediaSegmentIsUploadedTwice(
@@ -2093,6 +2159,7 @@ class WorkerSessionGrpcServiceTest {
                 listener, registration(worker, sourceNamespaceId), new IgnoringResponseObserver())
             .workerSessionId();
     var job = variantJob(sourceNamespaceId);
+    segmentStore.acceptSegmentsOf(registered(job).registration());
     assertThat(sessions.dispatch(registered(job), Optional.empty())).isPresent();
     var service = listener.service();
 
@@ -2301,11 +2368,34 @@ class WorkerSessionGrpcServiceTest {
         .setContentType(SegmentContentType.SEGMENT_CONTENT_TYPE_VIDEO_MP4);
   }
 
+  // Keeps the segments of two starts apart, which share a stream session identifier.
+  private static final class SegmentStoreByRegistration extends FakeSegmentStore {
+
+    private final Map<StreamSessionRegistration, SegmentStore> stores = new ConcurrentHashMap<>();
+
+    @Override
+    public PreparedSegment prepareSegment(
+        StreamSessionRegistration registration, String segmentName) {
+      return storeOf(registration).prepareSegment(registration, segmentName);
+    }
+
+    @Override
+    public Optional<StoredSegment> openSegment(
+        StreamSessionRegistration registration, String segmentName) {
+      return storeOf(registration).openSegment(registration, segmentName);
+    }
+
+    private SegmentStore storeOf(StreamSessionRegistration registration) {
+      return stores.computeIfAbsent(registration, _ -> new FakeSegmentStore());
+    }
+  }
+
   private static final class CloseFailingBlockingSegmentStore extends BlockingSegmentStore {
 
     @Override
-    public PreparedSegment prepareSegment(UUID sessionId, String segmentName) {
-      return failingOnClose(super.prepareSegment(sessionId, segmentName));
+    public PreparedSegment prepareSegment(
+        StreamSessionRegistration registration, String segmentName) {
+      return failingOnClose(super.prepareSegment(registration, segmentName));
     }
   }
 

@@ -2,17 +2,19 @@ package com.streamarr.server.services.streaming.playbacksession;
 
 import static com.streamarr.server.fixtures.MediaEntityFixture.buildMatchedMediaFile;
 import static com.streamarr.server.fixtures.PlaybackSessionFixture.acceptedPlayback;
+import static com.streamarr.server.fixtures.PlaybackSessionFixture.endBySweep;
 import static com.streamarr.server.fixtures.PlaybackSessionFixture.playbackRequest;
 import static com.streamarr.server.fixtures.PlaybackSessionFixture.playbackServiceBuilder;
 import static com.streamarr.server.fixtures.PlaybackSessionFixture.startPlaybackBuilder;
 import static com.streamarr.server.fixtures.PlaybackSessionFixture.underANewPlaybackSessionId;
-import static com.streamarr.server.fixtures.Registrations.reg;
+import static com.streamarr.server.fixtures.StreamSessionFixture.defaultSessionBuilder;
 import static org.assertj.core.api.Assertions.assertThat;
 
 import com.streamarr.server.domain.streaming.RenditionName;
 import com.streamarr.server.domain.streaming.SourceContainer;
 import com.streamarr.server.domain.streaming.StreamDelivery;
 import com.streamarr.server.domain.streaming.StreamSession;
+import com.streamarr.server.domain.streaming.StreamSessionRegistration;
 import com.streamarr.server.domain.streaming.StreamSessionSubtitles;
 import com.streamarr.server.domain.streaming.SubtitleRendition;
 import com.streamarr.server.domain.streaming.TranscodeFailure;
@@ -34,6 +36,7 @@ import java.util.Set;
 import java.util.UUID;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.atomic.AtomicInteger;
+import java.util.concurrent.atomic.AtomicReference;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Tag;
@@ -43,7 +46,7 @@ import org.springframework.dao.DataAccessResourceFailureException;
 /**
  * Issue #508's notice: a stream session that started before its media file's subtitle extraction
  * was stored learns that the extraction finished. Each stream session starts on the extraction that
- * is stored then, as the HLS streaming service starts it.
+ * is stored then, as the stream session service starts it.
  */
 @Tag("UnitTest")
 @DisplayName("Subtitle Extraction Notice Tests")
@@ -158,6 +161,39 @@ class SubtitleExtractionNoticeTest {
     assertThat(toldPlaybackSessions()).containsExactly(started.playbackSessionId());
   }
 
+  // A stream request starts the playback session again before the listeners hear that it closed,
+  // so the announcer still knows what it told the ended start.
+  @Test
+  @DisplayName(
+      "Should tell a stream session again when it started again on the decisions of a start that"
+          + " was told")
+  void shouldTellAStreamSessionAgainWhenItStartedAgainOnTheDecisionsOfAStartThatWasTold() {
+    var command = startPlaybackBuilder().build();
+    var started = acceptedPlayback(playback.start(command));
+    finishExtraction(command.mediaFileId(), ENGLISH);
+    var restarted =
+        defaultSessionBuilder()
+            .registration(
+                StreamSessionRegistration.forStartOf(
+                    started.currentFormatAttempt().streamSessionId()))
+            .mediaFileId(command.mediaFileId())
+            .build();
+    var startAgain =
+        StartPlaybackSessionAgainCommand.builder()
+            .playbackSessionId(command.playbackSessionId())
+            .identity(command.identity())
+            .streamSession(restarted)
+            .build();
+    var beforeTheClose = new AtomicReference<Runnable>(() -> playback.startAgain(startAgain));
+    events.whilePublishing(
+        _ -> Optional.ofNullable(beforeTheClose.getAndSet(null)).ifPresent(Runnable::run));
+
+    endBySweep(streams, playback, streamSessionOf(started));
+
+    assertThat(streams.getAllSessions()).containsExactly(restarted);
+    assertThat(told()).containsExactly(noticeFor(started), noticeFor(started));
+  }
+
   // A playback session changes with every timeline report, so a change must not read the store
   // again for a stream session that the announcer already looked at.
   @Test
@@ -250,7 +286,7 @@ class SubtitleExtractionNoticeTest {
     var started = acceptedPlayback(playback.start(command));
     playback.onTerminalTranscodeFailure(
         TerminalTranscodeFailureEvent.builder()
-            .registration(reg(started.currentFormatAttempt().streamSessionId()))
+            .registration(started.currentFormatAttempt().registration())
             .jobAttemptId(UUID.randomUUID())
             .variantLabel("default")
             .failure(TranscodeFailure.INVALID_SPECIFICATION)
@@ -447,7 +483,7 @@ class SubtitleExtractionNoticeTest {
   private void startTheNextFormatAttemptOf(PlaybackSessionSnapshot snapshot) {
     playback.onVideoCopyOutputMismatch(
         new VideoCopyOutputMismatchEvent(
-            reg(snapshot.currentFormatAttempt().streamSessionId()), UUID.randomUUID(), "default"));
+            snapshot.currentFormatAttempt().registration(), UUID.randomUUID(), "default"));
   }
 
   private List<PlaybackSubtitleExtractionFinishedEvent> told() {

@@ -1,5 +1,6 @@
 package com.streamarr.server.services.streaming.remote;
 
+import static com.streamarr.server.fixtures.Registrations.reg;
 import static com.streamarr.server.fixtures.RemoteWorkerFixtures.SOURCE_NAMESPACE_ID;
 import static com.streamarr.server.fixtures.RemoteWorkerFixtures.WORKER_ID;
 import static com.streamarr.server.fixtures.RemoteWorkerFixtures.awaitExposedWorker;
@@ -34,6 +35,7 @@ import com.streamarr.server.fixtures.StoredSegments;
 import com.streamarr.server.fixtures.StreamingRigFixture;
 import com.streamarr.server.fixtures.StreamingRigFixture.StreamingRig;
 import com.streamarr.server.properties.StreamingProperties;
+import com.streamarr.server.services.streaming.LeftVariantStop;
 import com.streamarr.server.services.streaming.TargetedStart;
 import com.streamarr.server.services.streaming.TranscodeExecutor;
 import com.streamarr.server.services.streaming.VariantRequirements;
@@ -87,6 +89,7 @@ import java.util.concurrent.LinkedBlockingQueue;
 import java.util.concurrent.Semaphore;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicReference;
+import java.util.function.BooleanSupplier;
 import java.util.stream.Stream;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
@@ -175,8 +178,8 @@ class HeldSegmentRequestConcurrencyIT {
       segmentStore.releasePublication();
     }
 
-    // Destroying each session wakes any request still held, so no request thread outlives the test.
-    startedSessionIds.forEach(this::destroy);
+    // Ending each session wakes any request still held, so no request thread outlives the test.
+    startedSessionIds.forEach(this::end);
     requests.close();
 
     if (worker != null) {
@@ -234,8 +237,8 @@ class HeldSegmentRequestConcurrencyIT {
   }
 
   @Test
-  @DisplayName("Should hold no request when destroying the session ends every held request")
-  void shouldHoldNoRequestWhenDestroyingTheSessionEndsEveryHeldRequest() throws Exception {
+  @DisplayName("Should hold no request when ending the stream session ends every held request")
+  void shouldHoldNoRequestWhenEndingTheStreamSessionEndsEveryHeldRequest() throws Exception {
     var session = startedSession();
     worker.nextJob();
 
@@ -246,7 +249,7 @@ class HeldSegmentRequestConcurrencyIT {
 
     transcodeExecutor.awaitLooks(HELD_REQUEST_COUNT);
 
-    destroy(session.getSessionId());
+    end(session.getStreamSessionId());
 
     for (var delivery : deliveries) {
       assertThat(delivery.get(BOUND.toSeconds(), TimeUnit.SECONDS))
@@ -366,7 +369,8 @@ class HeldSegmentRequestConcurrencyIT {
             .transcodeDecision(decision)
             .build();
     registry.save(session);
-    startedSessionIds.add(session.getSessionId());
+    segmentStore.acceptSegmentsOf(session.getRegistration());
+    startedSessionIds.add(session.getStreamSessionId());
     rig.lifecycle().startFirstListedVariant(session);
     var job = worker.nextJob();
     var delivery = deliverAsync(session);
@@ -375,7 +379,7 @@ class HeldSegmentRequestConcurrencyIT {
     var released =
         sessions
             .heldSegmentRequests()
-            .nextWake(session.getSessionId(), StreamSession.defaultVariant());
+            .nextWake(session.getRegistration(), StreamSession.defaultVariant());
     worker.reportFailedWithoutSamples(job, named);
     assertThat(released.await(BOUND)).as("the server released the job attempt").isTrue();
 
@@ -458,12 +462,13 @@ class HeldSegmentRequestConcurrencyIT {
       var session =
           defaultLadderSessionBuilder().sourcePath(SOURCE_ROOT.resolve("movie.mkv")).build();
       registry.save(session);
-      startedSessionIds.add(session.getSessionId());
+      segmentStore.acceptSegmentsOf(session.getRegistration());
+      startedSessionIds.add(session.getStreamSessionId());
       rig.lifecycle().startFirstListedVariant(session);
       var job = encodingWorker.nextJob();
       var delivery =
-          requests.submit(
-              () -> rig.coordinator().deliver(session.getSessionId(), "480p", "480p/segment0.m4s"));
+          requests.submit(() ->
+              rig.coordinator().deliver(session.getRegistration(), "480p", "480p/segment0.m4s"));
       transcodeExecutor.awaitLooks(1);
 
       encodingWorker.offerEncoders(libx264);
@@ -474,7 +479,7 @@ class HeldSegmentRequestConcurrencyIT {
       assertThat(deliveryEvents.getEventsOfType(RequestedVariantHardwareEncoderFailedEvent.class))
           .containsExactly(
               RequestedVariantHardwareEncoderFailedEvent.builder()
-                  .streamSessionId(session.getSessionId())
+                  .registration(session.getRegistration())
                   .variantLabel("480p")
                   .build());
     }
@@ -492,7 +497,8 @@ class HeldSegmentRequestConcurrencyIT {
   private StreamSession startedSession(Path source) {
     var session = defaultSessionBuilder().sourcePath(source).build();
     registry.save(session);
-    startedSessionIds.add(session.getSessionId());
+    segmentStore.acceptSegmentsOf(session.getRegistration());
+    startedSessionIds.add(session.getStreamSessionId());
     rig.lifecycle().startFirstListedVariant(session);
     return session;
   }
@@ -500,13 +506,14 @@ class HeldSegmentRequestConcurrencyIT {
   private Future<SegmentDelivery> deliverAsync(StreamSession session) {
     return requests.submit(() ->
         rig.coordinator()
-            .deliver(session.getSessionId(), StreamSession.defaultVariant(), SEGMENT_NAME));
+            .deliver(session.getRegistration(), StreamSession.defaultVariant(), SEGMENT_NAME));
   }
 
-  // Removes the session and forgets it, as destroying the session does.
-  private void destroy(UUID sessionId) {
-    registry.removeById(sessionId);
-    rig.coordinator().forgetSession(sessionId);
+  // Removes the session and forgets it, as ending the session does.
+  private void end(UUID sessionId) {
+    registry.remove(reg(sessionId));
+    rig.coordinator().wakeHeldRequests(reg(sessionId));
+    rig.coordinator().forgetSession(reg(sessionId));
   }
 
   // Reports the job attempt failed, then waits until the server has released it: the release
@@ -515,7 +522,7 @@ class HeldSegmentRequestConcurrencyIT {
     var released =
         sessions
             .heldSegmentRequests()
-            .nextWake(session.getSessionId(), StreamSession.defaultVariant());
+            .nextWake(session.getRegistration(), StreamSession.defaultVariant());
     worker.reportFailed(job);
     try {
       assertThat(released.await(BOUND)).as("the server released the job attempt").isTrue();
@@ -566,8 +573,18 @@ class HeldSegmentRequestConcurrencyIT {
 
     @Override
     public boolean isRunning(StreamSessionRegistration registration, String variantLabel) {
+      return look(() -> delegate.isRunning(registration, variantLabel));
+    }
+
+    @Override
+    public boolean isRunningWithoutKnownFailure(
+        StreamSessionRegistration registration, String variantLabel) {
+      return look(() -> delegate.isRunningWithoutKnownFailure(registration, variantLabel));
+    }
+
+    private boolean look(BooleanSupplier question) {
       looks.release();
-      var running = delegate.isRunning(registration, variantLabel);
+      var running = question.getAsBoolean();
       var action = afterNextLook.getAndSet(null);
       if (action != null) {
         action.run();
@@ -609,6 +626,11 @@ class HeldSegmentRequestConcurrencyIT {
     }
 
     @Override
+    public boolean stopLeftVariant(LeftVariantStop stop) {
+      return delegate.stopLeftVariant(stop);
+    }
+
+    @Override
     public void yieldToSeek(ExecutionTargetId target, Set<UUID> jobAttemptIds, Duration holdLimit) {
       delegate.yieldToSeek(target, jobAttemptIds, holdLimit);
     }
@@ -630,13 +652,15 @@ class HeldSegmentRequestConcurrencyIT {
     }
 
     @Override
-    public Optional<ExecutionTargetId> refusedCopyStart(UUID jobAttemptId) {
-      return delegate.refusedCopyStart(jobAttemptId);
+    public Optional<ExecutionTargetId> refusedCopyStart(
+        StreamSessionRegistration registration, UUID jobAttemptId) {
+      return delegate.refusedCopyStart(registration, jobAttemptId);
     }
 
     @Override
-    public Optional<ExecutionTargetId> takeRefusedEncodeStart(UUID jobAttemptId) {
-      return delegate.takeRefusedEncodeStart(jobAttemptId);
+    public Optional<ExecutionTargetId> takeRefusedEncodeStart(
+        StreamSessionRegistration registration, UUID jobAttemptId) {
+      return delegate.takeRefusedEncodeStart(registration, jobAttemptId);
     }
 
     @Override

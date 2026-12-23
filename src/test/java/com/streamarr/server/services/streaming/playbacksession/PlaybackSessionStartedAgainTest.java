@@ -18,6 +18,7 @@ import com.streamarr.server.domain.streaming.PlaybackAuthority;
 import com.streamarr.server.domain.streaming.SessionAudioDelivery;
 import com.streamarr.server.domain.streaming.StreamInfo;
 import com.streamarr.server.domain.streaming.StreamSession;
+import com.streamarr.server.domain.streaming.StreamSessionRegistration;
 import com.streamarr.server.domain.streaming.TranscodeFailure;
 import com.streamarr.server.domain.streaming.VideoQuality;
 import com.streamarr.server.exceptions.StreamSessionStartsLaterException;
@@ -28,6 +29,7 @@ import com.streamarr.server.fakes.MutableClock;
 import com.streamarr.server.services.auth.AuthenticatedIdentity;
 import com.streamarr.server.services.mutation.Outcome;
 import com.streamarr.server.services.streaming.PlaybackDecision;
+import com.streamarr.server.services.streaming.events.FetchedAudioTrackChangedEvent;
 import com.streamarr.server.services.streaming.events.PlaybackSessionChangedEvent;
 import com.streamarr.server.services.streaming.events.TerminalTranscodeFailureEvent;
 import com.streamarr.server.services.streaming.events.VideoCopyOutputMismatchEvent;
@@ -55,11 +57,12 @@ class PlaybackSessionStartedAgainTest {
   private final FakeStreamingService streams = new FakeStreamingService();
   private final MutableClock clock = new MutableClock();
   private final CapturingEventPublisher events = new CapturingEventPublisher();
+  private final FakePlaybackAuthorityGate authorityGate = new FakePlaybackAuthorityGate();
   private final PlaybackSessionService service =
       PlaybackSessionService.builder()
           .eventPublisher(events)
           .streamingService(streams)
-          .authorityGate(new FakePlaybackAuthorityGate())
+          .authorityGate(authorityGate)
           .executor(Runnable::run)
           .maximumFormatAttempts(2)
           .clock(clock)
@@ -88,7 +91,7 @@ class PlaybackSessionStartedAgainTest {
     assertThat(snapshot.decisions())
         .singleElement()
         .extracting(PlaybackDecision::streamSessionId)
-        .isEqualTo(encode.getSessionId());
+        .isEqualTo(encode.getStreamSessionId());
   }
 
   @Test
@@ -174,7 +177,7 @@ class PlaybackSessionStartedAgainTest {
         service.reportFormatFailure(
             ReportPlaybackFormatFailureCommand.builder()
                 .playbackSessionId(playbackSessionId)
-                .streamSessionId(playing.getSessionId())
+                .streamSessionId(playing.getStreamSessionId())
                 .identity(identity)
                 .reason(PlaybackFormatFailure.UNSUPPORTED_FORMAT)
                 .build());
@@ -219,13 +222,29 @@ class PlaybackSessionStartedAgainTest {
         Arguments.of(
             "direct play of the first audio track",
             directPlaySessionBuilder().directPlayAudioTrackPosition(OptionalInt.of(0))),
-        Arguments.of(
-            "HLS without the track as a rendition",
-            defaultSessionBuilder()
-                .transcodeDecision(
-                    remuxDecisionBuilder()
-                        .audioDelivery(aReplacementAudioTrackBeside(1, 2))
-                        .build())));
+        Arguments.of("HLS without the track as a rendition", hlsWithoutTheSecondAudioTrack()));
+  }
+
+  @Test
+  @DisplayName(
+      "Should answer the closed playback session when an audio switch names a track that ended at"
+          + " the viewer's position")
+  void shouldAnswerTheClosedPlaybackSessionWhenAnAudioSwitchNamesATrackThatEnded() {
+    var playing =
+        hlsWithoutTheSecondAudioTrack()
+            .authority(authority)
+            .mediaProbe(probeWithTwoAudioTracks())
+            .build();
+    service.startAgain(startAgain(playing));
+    var endOfTheTrack = playing.getMediaProbe().duration();
+
+    var answer =
+        service.switchAudioTrack(
+            audioSwitch(playing).audioTrackPosition(1).position(endOfTheTrack).build());
+
+    assertThat(answer)
+        .isEqualTo(Outcome.rejected(new AudioTrackSwitchRejection.PlaybackSessionClosed()));
+    assertThatThePlaybackSessionStillPlays(playing);
   }
 
   @Test
@@ -314,7 +333,7 @@ class PlaybackSessionStartedAgainTest {
     assertThat(snapshot().currentFormatAttempt())
         .isEqualTo(
             new PlaybackFormatAttempt.Failed(
-                playing.getSessionId(), new PlaybackSessionFailure.OutputMismatch()));
+                playing.getRegistration(), new PlaybackSessionFailure.OutputMismatch()));
     assertThat(streams.getAllSessions()).isEmpty();
     assertThat(service.holds(playbackSessionId)).isTrue();
 
@@ -322,6 +341,73 @@ class PlaybackSessionStartedAgainTest {
     service.reapExpired(clock.instant(), RETENTION);
 
     assertThat(service.holds(playbackSessionId)).isFalse();
+  }
+
+  @Test
+  @DisplayName(
+      "Should keep playing when a terminal failure of an ended start arrives after the stream"
+          + " session started again")
+  void shouldKeepPlayingWhenATerminalFailureOfAnEndedStartArrivesAfterItStartedAgain() {
+    var ended = copy(defaultProbeBuilder().build());
+    service.startAgain(startAgain(ended));
+    service.close(new PlaybackSessionRequest(playbackSessionId, identity));
+    var playing = nextStartOf(ended);
+    service.startAgain(startAgain(playing));
+
+    service.onTerminalTranscodeFailure(
+        TerminalTranscodeFailureEvent.builder()
+            .registration(ended.getRegistration())
+            .jobAttemptId(UUID.randomUUID())
+            .variantLabel("default")
+            .failure(TranscodeFailure.OUTPUT_MISMATCH)
+            .build());
+
+    assertThat(snapshot().currentFormatAttempt())
+        .isEqualTo(new PlaybackFormatAttempt.Ready(playing));
+    assertThat(streams.getAllSessions()).containsExactly(playing);
+  }
+
+  @Test
+  @DisplayName(
+      "Should count no access for the restart when the stream session starts again while the server"
+          + " handles a failure of the ended start")
+  void shouldCountNoAccessForTheRestartWhenItStartsAgainWhileAnEarlierFailureIsHandled() {
+    var ended = copy(defaultProbeBuilder().build());
+    service.startAgain(startAgain(ended));
+    var playing = nextStartOf(ended);
+    var lastAccess = clock.instant();
+    playing.setLastAccessedAt(lastAccess);
+    authorityGate.afterNextAnswer(() -> {
+      service.close(new PlaybackSessionRequest(playbackSessionId, identity));
+      service.startAgain(startAgain(playing));
+    });
+
+    service.onVideoCopyOutputMismatch(
+        new VideoCopyOutputMismatchEvent(ended.getRegistration(), UUID.randomUUID(), "default"));
+
+    assertThat(snapshot().currentFormatAttempt())
+        .isEqualTo(new PlaybackFormatAttempt.Ready(playing));
+    assertThat(playing.getLastAccessedAt()).isEqualTo(lastAccess);
+  }
+
+  @Test
+  @DisplayName(
+      "Should keep the shown audio track when the ended start reports a fetched audio track after"
+          + " the stream session started again")
+  void shouldKeepTheShownAudioTrackWhenTheEndedStartReportsAFetchedTrackAfterItStartedAgain() {
+    var ended = renditionsOf(probeWithAFrenchTrackOfAnotherFormat());
+    service.startAgain(startAgain(ended));
+    service.close(new PlaybackSessionRequest(playbackSessionId, identity));
+    var playing = nextStartOf(ended);
+    service.startAgain(startAgain(playing));
+    var shown = snapshot().decisions();
+    events.clear();
+
+    service.onFetchedAudioTrackChanged(
+        new FetchedAudioTrackChangedEvent(ended.getRegistration(), 2));
+
+    assertThat(snapshot().decisions()).isEqualTo(shown);
+    assertThat(events.getEventsOfType(PlaybackSessionChangedEvent.class)).isEmpty();
   }
 
   @Test
@@ -335,7 +421,7 @@ class PlaybackSessionStartedAgainTest {
     service.close(new PlaybackSessionRequest(playbackSessionId, identity));
 
     assertThat(service.holds(playbackSessionId)).isFalse();
-    assertThat(streams.getDestroyedIds()).containsExactly(playing.getSessionId());
+    assertThat(streams.getEndedIds()).containsExactly(playing.getStreamSessionId());
   }
 
   @Test
@@ -354,28 +440,34 @@ class PlaybackSessionStartedAgainTest {
   @Test
   @DisplayName(
       "Should forget the playback session quietly and keep the earlier stream session when this"
-          + " process still holds its stream ID")
-  void shouldForgetThePlaybackSessionQuietlyWhenThisProcessStillHoldsItsStreamId() {
+          + " process still holds its stream session ID")
+  void shouldForgetThePlaybackSessionQuietlyWhenThisProcessStillHoldsItsStreamSessionId() {
     var earlier = copy(defaultProbeBuilder().build());
     streams.addSession(earlier);
-    var replayed = defaultSessionBuilder().sessionId(earlier.getSessionId()).build();
+    var replayed =
+        defaultSessionBuilder()
+            .registration(StreamSessionRegistration.forStartOf(earlier.getStreamSessionId()))
+            .build();
 
     service.startAgain(startAgain(replayed));
 
     assertThat(service.holds(playbackSessionId)).isFalse();
     assertThat(streams.getAllSessions()).singleElement().isSameAs(earlier);
-    assertThat(streams.getDestroyedIds()).isEmpty();
+    assertThat(streams.getEndedIds()).isEmpty();
     assertThat(events.getEventsOfType(PlaybackSessionChangedEvent.class)).isEmpty();
   }
 
   @Test
   @DisplayName(
       "Should show no activity while the start is refused, and publish no change after it, when"
-          + " this process still holds its stream ID")
-  void shouldShowNoActivityWhileTheStartIsRefusedWhenThisProcessStillHoldsItsStreamId() {
+          + " this process still holds its stream session ID")
+  void shouldShowNoActivityWhileTheStartIsRefusedWhenThisProcessStillHoldsItsStreamSessionId() {
     var earlier = copy(defaultProbeBuilder().build());
     streams.addSession(earlier);
-    var replayed = defaultSessionBuilder().sessionId(earlier.getSessionId()).build();
+    var replayed =
+        defaultSessionBuilder()
+            .registration(StreamSessionRegistration.forStartOf(earlier.getStreamSessionId()))
+            .build();
     var reads = new ArrayList<Optional<PlaybackSessionActivity>>();
     var ownsOpenSession = new ArrayList<Boolean>();
     streams.whileStartingAgain(() -> {
@@ -390,6 +482,24 @@ class PlaybackSessionStartedAgainTest {
     assertThat(reads).containsExactly(Optional.empty(), Optional.empty());
     assertThat(ownsOpenSession).containsExactly(true);
     assertThat(events.getEventsOfType(PlaybackSessionChangedEvent.class)).isEmpty();
+  }
+
+  @Test
+  @DisplayName(
+      "Should leave no stream session when the client stops the playback session before its stream"
+          + " session registers again")
+  void
+      shouldLeaveNoStreamSessionWhenTheClientStopsThePlaybackSessionBeforeItsStreamSessionRegistersAgain() {
+    var playing = copy(defaultProbeBuilder().build());
+    streams.whileStartingAgain(
+        () -> service.close(new PlaybackSessionRequest(playbackSessionId, identity)));
+
+    service.startAgain(startAgain(playing));
+
+    assertThat(service.holds(playbackSessionId)).isFalse();
+    assertThat(streams.getAllSessions()).isEmpty();
+    assertThat(events.getEventsOfType(PlaybackSessionChangedEvent.class))
+        .containsExactly(new PlaybackSessionChangedEvent(playbackSessionId));
   }
 
   @Test
@@ -410,7 +520,7 @@ class PlaybackSessionStartedAgainTest {
     assertThat(snapshot().currentFormatAttempt())
         .isEqualTo(new PlaybackFormatAttempt.Ready(playing));
     assertThat(streams.getAllSessions()).containsExactly(playing);
-    assertThat(streams.getDestroyedIds()).isEmpty();
+    assertThat(streams.getEndedIds()).isEmpty();
   }
 
   private PlaybackSessionSnapshot snapshot() {
@@ -429,6 +539,15 @@ class PlaybackSessionStartedAgainTest {
     return defaultSessionBuilder().authority(authority).mediaProbe(probe).build();
   }
 
+  private StreamSession nextStartOf(StreamSession ended) {
+    return defaultSessionBuilder()
+        .registration(StreamSessionRegistration.forStartOf(ended.getStreamSessionId()))
+        .authority(authority)
+        .mediaProbe(ended.getMediaProbe())
+        .transcodeDecision(ended.getTranscodeDecision())
+        .build();
+  }
+
   // Each track is copied as a rendition, so the player switches between them itself.
   private StreamSession renditionsOf(MediaProbe probe) {
     var copied = remuxDecisionBuilder().build().audioDecision();
@@ -444,6 +563,12 @@ class PlaybackSessionStartedAgainTest {
         .mediaProbe(probe)
         .transcodeDecision(remuxDecisionBuilder().audioDelivery(renditions).build())
         .build();
+  }
+
+  private static StreamSession.StreamSessionBuilder hlsWithoutTheSecondAudioTrack() {
+    return defaultSessionBuilder()
+        .transcodeDecision(
+            remuxDecisionBuilder().audioDelivery(aReplacementAudioTrackBeside(1, 2)).build());
   }
 
   // The default track is copied in a rendition, and the other track plays only as the default
@@ -464,7 +589,7 @@ class PlaybackSessionStartedAgainTest {
       StreamSession playing) {
     return SwitchPlaybackAudioTrackCommand.builder()
         .playbackSessionId(playbackSessionId)
-        .streamSessionId(playing.getSessionId())
+        .streamSessionId(playing.getStreamSessionId())
         .identity(identity)
         .position(POSITION);
   }
@@ -473,7 +598,7 @@ class PlaybackSessionStartedAgainTest {
       StreamSession playing, OptionalInt subtitleTrackPosition) {
     return SwitchPlaybackSubtitleTrackCommand.builder()
         .playbackSessionId(playbackSessionId)
-        .streamSessionId(playing.getSessionId())
+        .streamSessionId(playing.getStreamSessionId())
         .identity(identity)
         .subtitleTrackPosition(subtitleTrackPosition)
         .position(POSITION)
@@ -486,6 +611,16 @@ class PlaybackSessionStartedAgainTest {
             List.of(
                 audioStreamBuilder("aac").index(1).language(Optional.of("eng")).build(),
                 audioStreamBuilder("aac").index(2).language(Optional.of("fra")).build()))
+        .build();
+  }
+
+  // The playback details show the format of the fetched track.
+  private static MediaProbe probeWithAFrenchTrackOfAnotherFormat() {
+    return defaultProbeBuilder()
+        .streams(
+            List.of(
+                audioStreamBuilder("aac").index(1).language(Optional.of("eng")).build(),
+                audioStreamBuilder("ac3").index(2).language(Optional.of("fra")).build()))
         .build();
   }
 
