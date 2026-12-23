@@ -992,6 +992,30 @@ class SubtitleTrackSwitchTest {
         .isInstanceOf(PlaybackFormatAttempt.Ready.class);
   }
 
+  @Test
+  @DisplayName(
+      "Should recover from the replaced copy's failure when the cleanup of the failed replacement"
+          + " fails with an error")
+  void shouldRecoverFromTheReplacedCopysFailureWhenTheCleanupOfTheReplacementFailsWithAnError() {
+    var started = acceptedPlayback(playback.start(command));
+    storeExtraction(ENGLISH);
+    whileTheNextStreamSessionStarts =
+        () -> {
+          failTheCopyOf(started);
+          streams.beforeNextDestroy(() -> {
+            throw new LinkageError("The cleanup is unavailable");
+          });
+        };
+    var english = OptionalInt.of(0);
+
+    assertThatThrownBy(() -> switchTo(started, english)).isInstanceOf(LinkageError.class);
+
+    var recovered = current(started);
+    assertThat(recovered.currentFormatAttempt()).isInstanceOf(PlaybackFormatAttempt.Ready.class);
+    assertThat(creations).hasSize(3);
+    assertThat(registrationOf(recovered)).isEqualTo(creations.getLast().registration());
+  }
+
   // A direct-play stream session lists the tracks of the extraction that it started with (ADR
   // 0112). A later extraction lost one of them, and the replacement reads the later one.
   @Test
@@ -1313,17 +1337,36 @@ class SubtitleTrackSwitchTest {
     nextShape = SubtitleTrackSwitchTest::servingOnlyEnglish;
     var started = acceptedPlayback(playback.start(command));
     whileTheNextStreamSessionStarts = this::failTheStreamSessionThatStarts;
-    nextShape =
-        session ->
-            session
-                .mediaProbe(ENGLISH_AND_FRENCH)
-                .fixedMediaEnd(Optional.of(VIEWER_POSITION))
-                .startPosition(VIEWER_POSITION);
+    nextShape = SubtitleTrackSwitchTest::startingWhereItsAudioEnded;
 
     var outcome = playback.switchAudioTrack(audioSwitchTo(started, FRENCH_AUDIO));
 
     assertThat(rejectionOf(outcome)).isEqualTo(new AudioTrackSwitchRejection.StreamSessionFailed());
     assertThat(streamIdOf(current(started))).isEqualTo(streamIdOf(started));
+  }
+
+  // The encode ended to make room. The call starts the earlier track itself, because its answer
+  // names a failure of that too.
+  @Test
+  @DisplayName(
+      "Should end playback and refuse the audio switch with that failure when the earlier track"
+          + " cannot start again after the replacement's audio ended")
+  void shouldEndPlaybackAndRefuseTheAudioSwitchWithThatFailureWhenTheEarlierTrackCannotStart() {
+    var started = acceptedPlayback(playback.start(command));
+    nextShape = SubtitleTrackSwitchTest::servingOnlyEnglish;
+    failTheCopyOf(started);
+    var encoding = current(started);
+    laterFormatAttempts = new ArrayDeque<Runnable>()::add;
+    var noCapacity = new CreateStreamSessionRejection.TranscodeCapacityUnavailable();
+    whileTheNextStreamSessionStarts = () -> streams.rejectNextCreation(noCapacity);
+    nextShape = SubtitleTrackSwitchTest::startingWhereItsAudioEnded;
+
+    var outcome = playback.switchAudioTrack(audioSwitchTo(encoding, FRENCH_AUDIO));
+
+    var ended = new PlaybackSessionFailure.CreationRejected(noCapacity);
+    assertThat(rejectionOf(outcome))
+        .isEqualTo(new AudioTrackSwitchRejection.PlaybackSessionFailed(ended));
+    assertThatPlaybackEndedWith(encoding, ended);
   }
 
   // Direct play sends the whole file and chooses no end, so where the source ends refuses nothing.
@@ -2334,6 +2377,15 @@ class SubtitleTrackSwitchTest {
     return session
         .mediaProbe(ENGLISH_AND_FRENCH)
         .transcodeDecision(decision.toBuilder().audioDelivery(renditions).build());
+  }
+
+  // The viewer is where the audio of this stream session ends, so nothing of it is left to play.
+  private static StreamSession.StreamSessionBuilder startingWhereItsAudioEnded(
+      StreamSession.StreamSessionBuilder session) {
+    return session
+        .mediaProbe(ENGLISH_AND_FRENCH)
+        .fixedMediaEnd(Optional.of(VIEWER_POSITION))
+        .startPosition(VIEWER_POSITION);
   }
 
   private static TranscodeDecision servingEveryTrackAsARendition(

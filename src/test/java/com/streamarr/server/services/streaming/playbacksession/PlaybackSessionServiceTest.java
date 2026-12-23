@@ -621,6 +621,24 @@ class PlaybackSessionServiceTest {
         .hasValueSatisfying(ready -> assertThat(ready.decision()).isPresent());
   }
 
+  @Test
+  @DisplayName("Should show no decision when playback failed")
+  void shouldShowNoDecisionWhenPlaybackFailed() {
+    var playing = accepted(service.start(startCommand().build()));
+    var registration = playing.currentFormatAttempt().registration();
+    assertThat(playing.decisions()).isNotEmpty();
+
+    service.onTerminalTranscodeFailure(
+        terminalFailure(registration, TranscodeFailure.INVALID_SPECIFICATION));
+
+    assertThat(service.activity(playing.playbackSessionId()))
+        .hasValueSatisfying(failed -> {
+          assertThat(failed.currentFormatAttempt())
+              .isInstanceOf(PlaybackFormatAttempt.Failed.class);
+          assertThat(failed.decision()).isEmpty();
+        });
+  }
+
   private long changesOf(PlaybackSessionSnapshot snapshot) {
     return events.getEventsOfType(PlaybackSessionChangedEvent.class).stream()
         .filter(event -> event.playbackSessionId().equals(snapshot.playbackSessionId()))
@@ -6114,6 +6132,31 @@ class PlaybackSessionServiceTest {
 
     assertThat(playback.access(request(initial, command)))
         .hasValueSatisfying(recovered -> assertThat(recovered.formatAttemptCount()).isEqualTo(2));
+  }
+
+  // The client reads why playback ended with its next request, so the retention counts from the
+  // failure.
+  @Test
+  @DisplayName(
+      "Should keep why playback ended when it fails after the client only streamed for longer than"
+          + " the retention")
+  void shouldKeepWhyPlaybackEndedWhenItFailsAfterTheClientOnlyStreamedForLongerThanRetained() {
+    var command = startCommand().build();
+    var initial = accepted(service.start(command));
+    var registration = initial.currentFormatAttempt().registration();
+    clock.advance(Duration.ofHours(25));
+    readySession(initial).setLastAccessedAt(clock.instant());
+    service.onTerminalTranscodeFailure(
+        terminalFailure(registration, TranscodeFailure.INVALID_SPECIFICATION));
+
+    service.reapExpired(clock.instant(), RETENTION);
+
+    assertThat(service.access(request(initial, command)))
+        .hasValueSatisfying(failed ->
+            assertThat(failed.currentFormatAttempt())
+                .isEqualTo(
+                    new PlaybackFormatAttempt.Failed(
+                        registration, new PlaybackSessionFailure.InvalidSpecification())));
   }
 
   @Test
