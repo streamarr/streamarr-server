@@ -2051,9 +2051,9 @@ class LiveWorkerConnectionRegistryTest {
                 registered(audioEncodeJob(AudioChannelLayout.AUDIO_CHANNEL_LAYOUT_STEREO)),
                 Optional.empty()))
         .isPresent();
-    var secondEncode = encodeJob("h264");
+    var secondEncode = registered(encodeJob("h264"));
 
-    assertThatThrownBy(() -> sessions.dispatch(registered(secondEncode), Optional.empty()))
+    assertThatThrownBy(() -> sessions.dispatch(secondEncode, Optional.empty()))
         .isInstanceOf(NoFreeJobSlotException.class);
   }
 
@@ -2893,8 +2893,8 @@ class LiveWorkerConnectionRegistryTest {
     assertThat(sessions.availableSlots(SOURCE_NAMESPACE_ID, decision, Optional.empty())).isZero();
     assertThat(sessions.eligibleWorkers(SOURCE_NAMESPACE_ID, decision, Optional.empty()))
         .containsExactly(session.executionTarget());
-    var next = variantJob().toBuilder().setDecision(decision).build();
-    assertThatThrownBy(() -> sessions.dispatch(registered(next), Optional.empty()))
+    var next = registered(variantJob().toBuilder().setDecision(decision).build());
+    assertThatThrownBy(() -> sessions.dispatch(next, Optional.empty()))
         .isInstanceOf(NoFreeJobSlotException.class);
   }
 
