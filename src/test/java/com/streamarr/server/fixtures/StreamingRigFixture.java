@@ -65,6 +65,7 @@ public final class StreamingRigFixture {
             .sessionMutex(sessionMutex == null ? new MutexFactory<>() : sessionMutex)
             .clock(clock == null ? Clock.systemUTC() : clock)
             .seekPriority(seekPriority)
+            .unservedSegments(unservedSegments)
             .build();
     var passedOverAudioSegments = new PassedOverAudioSegments(runtimeRegistry);
     var coordinator =

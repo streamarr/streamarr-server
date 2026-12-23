@@ -210,9 +210,11 @@ class HlsCopySeekSmokeTest {
             .runtimeRegistry(sessionRegistry)
             .properties(properties)
             .build();
+    var unservedSegments = UnservedSegmentsFixture.unservedSegments();
     var producerLifecycle =
         ProducerLifecycleService.builder()
             .transcodeExecutor(transcodeExecutor)
+            .unservedSegments(unservedSegments)
             .eventPublisher(new CapturingEventPublisher())
             .segmentStore(segmentStore)
             .properties(properties)
@@ -222,7 +224,6 @@ class HlsCopySeekSmokeTest {
             .build();
     workerFixture.creditUploadsTo(new MediaSegmentPublicationListener(seekPriority));
     progressListener = new JobAttemptProgressListener(producerLifecycle);
-    var unservedSegments = UnservedSegmentsFixture.unservedSegments();
     coordinator =
         SegmentDeliveryCoordinator.builder()
             .segmentStore(segmentStore)

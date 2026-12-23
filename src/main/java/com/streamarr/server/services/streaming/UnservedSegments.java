@@ -26,7 +26,7 @@ public class UnservedSegments {
       new ConcurrentHashMap<>();
   private volatile boolean serverShuttingDown;
 
-  /** Call before the stream session's first job attempt starts, so before it stores a segment. */
+  /** Call in the step that registers the start, so before it stores a segment. */
   public void streamSessionStarts(@NonNull StreamSessionRegistration registration) {
     followed.put(registration, SessionSegments.none());
   }

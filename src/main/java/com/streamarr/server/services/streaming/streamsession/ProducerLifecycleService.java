@@ -17,6 +17,7 @@ import com.streamarr.server.services.streaming.RuntimeStreamSessionRegistry;
 import com.streamarr.server.services.streaming.SegmentRequest;
 import com.streamarr.server.services.streaming.SegmentStore;
 import com.streamarr.server.services.streaming.TranscodeExecutor;
+import com.streamarr.server.services.streaming.UnservedSegments;
 import com.streamarr.server.services.streaming.VariantRequirements;
 import com.streamarr.server.services.streaming.events.RequestedVariantChangedEvent;
 import com.streamarr.server.services.streaming.segment.MediaSegmentTimelines;
@@ -48,6 +49,7 @@ public class ProducerLifecycleService {
   private final MutexFactory<UUID> sessionMutex;
   private final ApplicationEventPublisher eventPublisher;
   private final SeekPriority seekPriority;
+  private final UnservedSegments unservedSegments;
   private final Clock clock;
   private final VariantDispatcher dispatch;
   private final VariantMedia.Source media;
@@ -73,11 +75,13 @@ public class ProducerLifecycleService {
       MutexFactory<UUID> sessionMutex,
       @NonNull ApplicationEventPublisher eventPublisher,
       @NonNull SeekPriority seekPriority,
+      @NonNull UnservedSegments unservedSegments,
       Clock clock) {
     this.runtimeRegistry = runtimeRegistry;
     this.sessionMutex = sessionMutex;
     this.eventPublisher = eventPublisher;
     this.seekPriority = seekPriority;
+    this.unservedSegments = unservedSegments;
     this.clock = clock == null ? Clock.systemUTC() : clock;
     this.media = new VariantMedia.Source(segmentStore, properties, seekPriority);
     this.timeBetweenAccesses = properties.sessionTimeout().dividedBy(2);
@@ -307,12 +311,21 @@ public class ProducerLifecycleService {
       return false;
     }
 
-    if (runtimeRegistry.register(session)) {
-      return true;
+    if (!runtimeRegistry.register(session)) {
+      registrationByHeldIdentifier.remove(id);
+      return false;
     }
 
-    registrationByHeldIdentifier.remove(id);
-    return false;
+    createEntriesOf(session);
+    return true;
+  }
+
+  // Only here, under the lock that the end of the stream session takes too. An entry therefore
+  // never comes after its only removal, and late work of an ended start finds none.
+  private void createEntriesOf(StreamSession started) {
+    if (started.getDelivery() == StreamDelivery.HLS) {
+      unservedSegments.streamSessionStarts(started.getRegistration());
+    }
   }
 
   public void forgetRecovery(@NonNull StreamSessionRegistration registration) {
