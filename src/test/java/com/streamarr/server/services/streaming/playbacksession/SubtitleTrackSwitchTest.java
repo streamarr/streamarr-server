@@ -746,6 +746,25 @@ class SubtitleTrackSwitchTest {
     assertThat(liveStreamSessions()).isEmpty();
   }
 
+  // The refused stream session ends before the switch answers, so the copy can still fail then.
+  @Test
+  @DisplayName(
+      "Should answer the switch with what ended playback when the copy fails for good while the"
+          + " refused replacement ends")
+  void shouldAnswerWithWhatEndedPlaybackWhenTheCopyFailsForGoodWhileTheRefusedReplacementEnds() {
+    var started = acceptedPlayback(playback.start(command));
+    storeExtraction(ENGLISH);
+    streams.rejectNextCreation(new CreateStreamSessionRejection.TranscodeCapacityUnavailable());
+    streams.beforeNextDestroy(
+        () -> playback.onTerminalTranscodeFailure(invalidSpecificationOf(registrationOf(started))));
+
+    var outcome = switchTo(started, OptionalInt.of(0));
+
+    var ended = new PlaybackSessionFailure.InvalidSpecification();
+    assertThat(rejectionOf(outcome))
+        .isEqualTo(new SubtitleTrackSwitchRejection.PlaybackSessionFailed(ended));
+  }
+
   // No stream session plays once playback ended, so no switch can play the chosen track.
   @ParameterizedTest(name = "{0}")
   @MethodSource("subtitleChoices")
