@@ -1,6 +1,7 @@
 package com.streamarr.server.services.streaming.playbacksession;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatIllegalArgumentException;
 
 import com.streamarr.server.domain.streaming.EncodeFormat;
 import com.streamarr.server.domain.streaming.StreamSessionRegistration;
@@ -20,7 +21,7 @@ import org.junit.jupiter.api.Test;
 class OpenTrackSwitchesTest {
   private static final Duration VIEWER_POSITION = Duration.ofSeconds(95);
 
-  private final OpenTrackSwitches switches = new OpenTrackSwitches();
+  private OpenTrackSwitches switches = OpenTrackSwitches.none();
   private final StreamSessionRegistration replaced =
       StreamSessionRegistration.forNewStreamSession();
   private final StreamSessionRegistration switchStream =
@@ -40,7 +41,7 @@ class OpenTrackSwitchesTest {
   void shouldFindTheSwitchWhoseStreamSessionStartsBesideTheCurrentOne() {
     var beside = besideTheReplaced();
 
-    switches.open(beside, onTheReplaced);
+    switches = switches.opening(beside, onTheReplaced);
 
     assertThat(switches.beside()).contains(beside);
     assertThat(switches.besideOn(switchStream)).contains(beside);
@@ -53,7 +54,7 @@ class OpenTrackSwitchesTest {
   void shouldFindTheSwitchWhoseCurrentStreamSessionStarts() {
     var starting = besideTheReplaced().completed();
 
-    switches.open(starting, onTheSwitch);
+    switches = switches.opening(starting, onTheSwitch);
 
     assertThat(switches.startingOn(switchStream)).contains(starting);
     assertThat(switches.beside()).isEmpty();
@@ -63,9 +64,9 @@ class OpenTrackSwitchesTest {
   @DisplayName("Should keep each switch whose call waits for its answer")
   void shouldKeepEachSwitchWhoseCallWaitsForItsAnswer() {
     var started = besideTheReplaced().completed().afterTheFirstMediaSegmentOf(switchStream);
-    switches.open(started, onTheSwitch);
+    switches = switches.opening(started, onTheSwitch);
 
-    switches.open(besideTheReplaced(), onTheSwitch);
+    switches = switches.opening(besideTheReplaced(), onTheSwitch);
 
     assertThat(switches.find(started.id())).contains(started);
   }
@@ -74,12 +75,12 @@ class OpenTrackSwitchesTest {
   @DisplayName("Should forget an answered switch once its stream session stored its first segment")
   void shouldForgetAnAnsweredSwitchOnceItsStreamSessionStoredItsFirstSegment() {
     var starting = besideTheReplaced().completed();
-    switches.open(starting, onTheSwitch);
-    switches.answered(starting.id(), onTheSwitch);
+    switches = switches.opening(starting, onTheSwitch);
+    switches = switches.answered(starting.id(), onTheSwitch);
 
     assertThat(switches.startingOn(switchStream)).isPresent();
 
-    switches.storedFirstMediaSegment(switchStream, onTheSwitch);
+    switches = switches.afterTheFirstMediaSegmentOf(switchStream, onTheSwitch);
 
     assertThat(switches.find(starting.id())).isEmpty();
   }
@@ -88,9 +89,9 @@ class OpenTrackSwitchesTest {
   @DisplayName("Should keep an unanswered switch after its stream session stored its first segment")
   void shouldKeepAnUnansweredSwitchAfterItsStreamSessionStoredItsFirstSegment() {
     var starting = besideTheReplaced().completed();
-    switches.open(starting, onTheSwitch);
+    switches = switches.opening(starting, onTheSwitch);
 
-    switches.storedFirstMediaSegment(switchStream, onTheSwitch);
+    switches = switches.afterTheFirstMediaSegmentOf(switchStream, onTheSwitch);
 
     assertThat(switches.find(starting.id()))
         .map(OpenTrackSwitch::stage)
@@ -104,7 +105,7 @@ class OpenTrackSwitchesTest {
           + " in software")
   void shouldKeepAnAnsweredSwitchUntilItsFirstSegmentWhenItsStreamSessionContinuedInSoftware() {
     var starting = besideTheReplaced().completed();
-    switches.open(starting, onTheSwitch);
+    switches = switches.opening(starting, onTheSwitch);
     var continuation =
         PlannedStreamSession.builder()
             .registration(continued)
@@ -116,12 +117,12 @@ class OpenTrackSwitchesTest {
             .budgetUse(PlannedStreamSession.BudgetUse.SPENDS_NO_FORMAT_ATTEMPT)
             .build();
 
-    switches.continuedInSoftware(switchStream, continuation);
-    switches.answered(starting.id(), onTheContinuation);
+    switches = switches.continuedInSoftware(switchStream, continuation);
+    switches = switches.answered(starting.id(), onTheContinuation);
 
     assertThat(switches.startingOn(continued)).map(OpenTrackSwitch::id).contains(starting.id());
 
-    switches.storedFirstMediaSegment(continued, onTheContinuation);
+    switches = switches.afterTheFirstMediaSegmentOf(continued, onTheContinuation);
 
     assertThat(switches.find(starting.id())).isEmpty();
   }
@@ -131,7 +132,7 @@ class OpenTrackSwitchesTest {
   void shouldNameTheTrackOfTheSwitchWhoseReturnPlays() {
     var returned = besideTheReplaced().completed().returnedTo(returning);
 
-    switches.open(returned, onTheReturn);
+    switches = switches.opening(returned, onTheReturn);
 
     assertThat(switches.trackSwitchFailure(onTheReturn)).contains(SwitchedTrack.AUDIO);
     assertThat(switches.trackSwitchFailure(onTheReplaced)).isEmpty();
@@ -141,12 +142,12 @@ class OpenTrackSwitchesTest {
   @DisplayName("Should forget an answered return once another stream session plays")
   void shouldForgetAnAnsweredReturnOnceAnotherStreamSessionPlays() {
     var returned = besideTheReplaced().completed().returnedTo(returning);
-    switches.open(returned, onTheReturn);
-    switches.answered(returned.id(), onTheReturn);
+    switches = switches.opening(returned, onTheReturn);
+    switches = switches.answered(returned.id(), onTheReturn);
 
     assertThat(switches.find(returned.id())).isPresent();
 
-    switches.open(besideTheReplaced(), onTheReplaced);
+    switches = switches.opening(besideTheReplaced(), onTheReplaced);
 
     assertThat(switches.find(returned.id())).isEmpty();
   }
@@ -156,13 +157,23 @@ class OpenTrackSwitchesTest {
   void shouldChangeOnlyTheSwitchThatItReplaces() {
     var starting = besideTheReplaced().completed();
     var beside = besideTheReplaced();
-    switches.open(starting, onTheSwitch);
-    switches.open(beside, onTheSwitch);
+    switches = switches.opening(starting, onTheSwitch);
+    switches = switches.opening(beside, onTheSwitch);
 
-    switches.replace(beside.failedBeside());
+    switches = switches.replacing(beside.failedBeside());
 
     assertThat(switches.find(starting.id())).contains(starting);
     assertThat(switches.find(beside.id())).contains(beside.failedBeside());
+  }
+
+  @Test
+  @DisplayName("Should refuse a second switch beside the current stream session")
+  void shouldRefuseASecondSwitchBesideTheCurrentStreamSession() {
+    var oneBeside = switches.opening(besideTheReplaced(), onTheReplaced);
+    var another = besideTheReplaced();
+
+    assertThatIllegalArgumentException()
+        .isThrownBy(() -> oneBeside.opening(another, onTheReplaced));
   }
 
   private OpenTrackSwitch besideTheReplaced() {
