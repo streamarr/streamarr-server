@@ -416,7 +416,7 @@ class PlaybackSession {
     return locked(() -> {
       // The retired format attempt can take a report until it is destroyed, just before this.
       forgetTheStartPositionOncePlaybackMoved();
-      return FormatAttemptPlanner.commandFor(planned, stateOf());
+      return FormatAttemptPlanner.commandFor(planned, basis());
     });
   }
 
@@ -494,7 +494,7 @@ class PlaybackSession {
       forgetTheStartPositionOncePlaybackMoved();
       var trackSwitch = trackSwitches.find(id).orElseThrow();
       return FormatAttemptPlanner.commandForATrackSwitchBeside(
-          trackSwitch.planned(), stateOf(), trackSwitch.track());
+          trackSwitch.planned(), basis(), trackSwitch.track());
     });
   }
 
@@ -1183,12 +1183,12 @@ class PlaybackSession {
   private PlannedStreamSession planAfterCopiedStreamsWithoutSamples(
       Optional<StreamSessionOutput> found) {
     var next = StreamSessionRegistration.forNewStreamSession();
-    var state = stateOf();
+    var basis = basis();
     if (outputOfTheReadyAttempt().or(() -> found).filter(PlaybackSession::isACopy).isEmpty()) {
-      return FormatAttemptPlanner.planAfterCopiedStreamsWithoutSamples(next, state);
+      return FormatAttemptPlanner.planAfterCopiedStreamsWithoutSamples(next, basis);
     }
 
-    return FormatAttemptPlanner.planAfterCopiedStreamsWithoutSamplesInACopy(next, state);
+    return FormatAttemptPlanner.planAfterCopiedStreamsWithoutSamplesInACopy(next, basis);
   }
 
   private static boolean isACopy(StreamSessionOutput output) {
@@ -1203,7 +1203,7 @@ class PlaybackSession {
     formatFailureHistory = formatFailureHistory.withFailedHardwareEncoder(encode.codecFamily());
     var continuation =
         FormatAttemptPlanner.planASoftwareContinuation(
-            StreamSessionRegistration.forNewStreamSession(), stateOf(), encode);
+            StreamSessionRegistration.forNewStreamSession(), basis(), encode);
     trackSwitches = trackSwitches.continuedInSoftware(failedRegistration, continuation);
     return reserveTheRecoveryOf(
         failedRegistration, continuation, DecisionReason.HARDWARE_ENCODER_FAILED);
@@ -1270,7 +1270,7 @@ class PlaybackSession {
     startLaterFormatAttemptsAt(trackSwitch.track().position());
     var planned =
         FormatAttemptPlanner.planTheReturnToTheEarlierTrack(
-            StreamSessionRegistration.forNewStreamSession(), stateOf(), trackSwitch.track());
+            StreamSessionRegistration.forNewStreamSession(), basis(), trackSwitch.track());
     var next =
         CurrentFormatAttempt.Pending.of(planned, Optional.empty()).toBuilder()
             .hdrNotKeptNeverPlayed(namedHdrNotKeptSinceItOpened(trackSwitch))
@@ -1320,8 +1320,8 @@ class PlaybackSession {
     readyAttempts.clear();
   }
 
-  private PlaybackSessionState stateOf() {
-    return PlaybackSessionState.builder()
+  private FormatAttemptBasis basis() {
+    return FormatAttemptBasis.builder()
         .playing(current.choice())
         .encodeChoice(current.encodeChoice())
         .softwareContinuation(current.softwareContinuation())
@@ -1434,7 +1434,7 @@ class PlaybackSession {
     keepChosenTrack(track);
     var planned =
         FormatAttemptPlanner.planATrackSwitchAfterTheEncode(
-            StreamSessionRegistration.forNewStreamSession(), stateOf(), track);
+            StreamSessionRegistration.forNewStreamSession(), basis(), track);
     reserveNextFormatAttempt(
         replaced.getRegistration(), CurrentFormatAttempt.Pending.of(planned, Optional.empty()));
     var trackSwitch =
@@ -1697,11 +1697,11 @@ class PlaybackSession {
       return false;
     }
 
-    var state = stateOf().toBuilder().knownMediaEnds(ends).build();
+    var basis = basis().toBuilder().knownMediaEnds(ends).build();
     var plan =
         FormatAttemptPlanner.planATrackSwitchBeside(
-            StreamSessionRegistration.forNewStreamSession(), state, track);
-    var replacement = FormatAttemptPlanner.commandForATrackSwitchBeside(plan, state, track);
+            StreamSessionRegistration.forNewStreamSession(), basis, track);
+    var replacement = FormatAttemptPlanner.commandForATrackSwitchBeside(plan, basis, track);
     return streamingService
         .copiedAudioEnd(replacement, source, subtitle)
         .filter(end -> position.compareTo(end) >= 0)
@@ -1734,7 +1734,7 @@ class PlaybackSession {
   private TrackSwitchId reserveReplacement(StreamSession replaced, ChosenTrack track) {
     var planned =
         FormatAttemptPlanner.planATrackSwitchBeside(
-            StreamSessionRegistration.forNewStreamSession(), stateOf(), track);
+            StreamSessionRegistration.forNewStreamSession(), basis(), track);
     var trackSwitch =
         openedOnTheEarlierChoices(track)
             .replaced(replaced.getRegistration())

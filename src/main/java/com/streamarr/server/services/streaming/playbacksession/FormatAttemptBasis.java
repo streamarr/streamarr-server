@@ -10,7 +10,7 @@ import lombok.NonNull;
  * continuation and the encode choice are the current attempt's.
  */
 @Builder(toBuilder = true)
-record PlaybackSessionState(
+record FormatAttemptBasis(
     @NonNull StartPlaybackSessionCommand command,
     @NonNull PlayingChoice playing,
     @NonNull PlayingChoice encodeChoice,
