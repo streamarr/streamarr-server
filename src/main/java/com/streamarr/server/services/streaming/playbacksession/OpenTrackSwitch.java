@@ -69,7 +69,7 @@ record OpenTrackSwitch(
       return toBuilder().streamSessionStatus(StreamSessionStatus.FAILED).build();
     }
 
-    private StartingBeside afterItsFirstMediaSegment() {
+    private StartingBeside afterAMediaSegment() {
       if (failed()) {
         return this;
       }
@@ -177,13 +177,13 @@ record OpenTrackSwitch(
     return in(beside.withAFailedHardwareEncoder());
   }
 
-  OpenTrackSwitch afterTheFirstMediaSegmentOf(StreamSessionRegistration registration) {
+  OpenTrackSwitch afterAMediaSegmentOf(StreamSessionRegistration registration) {
     if (!plans(registration)) {
       return this;
     }
 
     return switch (stage) {
-      case StartingBeside beside -> in(beside.afterItsFirstMediaSegment());
+      case StartingBeside beside -> in(beside.afterAMediaSegment());
       case Starting _ -> in(new Started());
       case Started _, Returned _, Refused _, Abandoned _ -> this;
     };

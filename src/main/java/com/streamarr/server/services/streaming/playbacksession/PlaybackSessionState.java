@@ -178,9 +178,9 @@ record PlaybackSessionState(
       case TrackSwitchRequested(var request, var shown) -> afterTheRequest(request, shown);
       case PlaybackSessionEvent.TrackSwitchAnswered(var id) ->
           Transition.quiet(withTrackSwitches(trackSwitches.answered(id, current)));
-      case PlaybackSessionEvent.FirstMediaSegmentStored(var registration) ->
+      case PlaybackSessionEvent.MediaSegmentStored(var registration) ->
           Transition.quiet(
-              withTrackSwitches(trackSwitches.afterTheFirstMediaSegmentOf(registration, current)));
+              withTrackSwitches(trackSwitches.afterAMediaSegmentOf(registration, current)));
       case PlaybackSessionEvent.AudioTrackFetched(var registration, var streamIndex) ->
           showingTheFetchedAudioTrack(registration, streamIndex);
       case PlaybackSessionEvent.ShortCopyEndedNormally(var registration) ->

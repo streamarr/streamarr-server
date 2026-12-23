@@ -1078,8 +1078,7 @@ public class PlaybackSessionService implements AutoCloseable {
   public void onMediaSegmentStored(@NonNull MediaSegmentStoredEvent event) {
     // A switch whose stream session stored a segment keeps its track when a later one fails.
     tellTheOwnerOf(
-        event.registration(),
-        new PlaybackSessionEvent.FirstMediaSegmentStored(event.registration()));
+        event.registration(), new PlaybackSessionEvent.MediaSegmentStored(event.registration()));
     announceProducedRangeMayHaveMoved(event.registration());
   }
 

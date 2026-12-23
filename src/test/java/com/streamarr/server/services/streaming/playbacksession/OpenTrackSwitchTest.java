@@ -117,7 +117,7 @@ class OpenTrackSwitchTest {
   void shouldKeepItsStreamSessionFailedWhenThatStreamSessionStoresItsFirstSegmentAfterwards() {
     var failed = besideTheReplacedCopy().failedBeside();
 
-    var afterTheSegment = failed.afterTheFirstMediaSegmentOf(switchStream);
+    var afterTheSegment = failed.afterAMediaSegmentOf(switchStream);
 
     assertThat(afterTheSegment.beside())
         .hasValueSatisfying(beside -> assertThat(beside.failed()).isTrue());
@@ -143,7 +143,7 @@ class OpenTrackSwitchTest {
   @Test
   @DisplayName("Should have started when its stream session stored its first segment beside")
   void shouldHaveStartedWhenItsStreamSessionStoredItsFirstSegmentBeside() {
-    var completed = besideTheReplacedCopy().afterTheFirstMediaSegmentOf(switchStream).completed();
+    var completed = besideTheReplacedCopy().afterAMediaSegmentOf(switchStream).completed();
 
     assertThat(completed.stage()).isEqualTo(new OpenTrackSwitch.Started());
     assertThat(completed.startsOn(switchStream)).isFalse();
@@ -154,8 +154,8 @@ class OpenTrackSwitchTest {
   void shouldHaveStartedWhenItsCurrentStreamSessionStoresItsFirstSegment() {
     var starting = starting();
 
-    assertThat(starting.afterTheFirstMediaSegmentOf(replaced)).isEqualTo(starting);
-    assertThat(starting.afterTheFirstMediaSegmentOf(switchStream).stage())
+    assertThat(starting.afterAMediaSegmentOf(replaced)).isEqualTo(starting);
+    assertThat(starting.afterAMediaSegmentOf(switchStream).stage())
         .isEqualTo(new OpenTrackSwitch.Started());
   }
 
@@ -169,7 +169,7 @@ class OpenTrackSwitchTest {
     assertThat(continued.stage()).isEqualTo(new OpenTrackSwitch.Starting());
     assertThat(continued.startsOn(CONTINUATION)).isTrue();
     assertThat(continued.startsOn(switchStream)).isFalse();
-    assertThat(continued.afterTheFirstMediaSegmentOf(CONTINUATION).stage())
+    assertThat(continued.afterAMediaSegmentOf(CONTINUATION).stage())
         .isEqualTo(new OpenTrackSwitch.Started());
   }
 
@@ -291,8 +291,7 @@ class OpenTrackSwitchTest {
     assertThat(besideTheReplacedCopy().staysAfterItsAnswer(onTheSwitch)).isTrue();
     assertThat(starting().staysAfterItsAnswer(onTheSwitch)).isTrue();
     assertThat(starting().staysAfterItsAnswer(pendingOn(RETURN))).isFalse();
-    assertThat(
-            starting().afterTheFirstMediaSegmentOf(switchStream).staysAfterItsAnswer(onTheSwitch))
+    assertThat(starting().afterAMediaSegmentOf(switchStream).staysAfterItsAnswer(onTheSwitch))
         .isFalse();
   }
 
@@ -378,7 +377,7 @@ class OpenTrackSwitchTest {
       OpenTrackSwitch.Stage stage) {
     var trackSwitch = audioSwitch().stage(stage).build();
 
-    assertThat(trackSwitch.afterTheFirstMediaSegmentOf(switchStream)).isEqualTo(trackSwitch);
+    assertThat(trackSwitch.afterAMediaSegmentOf(switchStream)).isEqualTo(trackSwitch);
   }
 
   @ParameterizedTest

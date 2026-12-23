@@ -86,7 +86,7 @@ sealed interface PlaybackSessionEvent {
   /** The call of the switch ended, also when it threw before it read an answer. */
   record TrackSwitchAnswered(@NonNull TrackSwitchId id) implements PlaybackSessionEvent {}
 
-  record FirstMediaSegmentStored(@NonNull StreamSessionRegistration registration)
+  record MediaSegmentStored(@NonNull StreamSessionRegistration registration)
       implements PlaybackSessionEvent {}
 
   /** The client fetched the audio rendition at {@code streamIndex} of {@code registration}. */

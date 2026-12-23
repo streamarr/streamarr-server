@@ -1185,7 +1185,7 @@ class PlaybackSessionTransitionsTest {
         case FIRST_SEGMENT ->
             switchStream.ifPresent(id -> {
               expected.switchStoresItsFirstSegment();
-              session.apply(new PlaybackSessionEvent.FirstMediaSegmentStored(id));
+              session.apply(new PlaybackSessionEvent.MediaSegmentStored(id));
             });
         case SECOND_REQUEST -> requestASecondSwitch();
         case CLOSE -> close();
