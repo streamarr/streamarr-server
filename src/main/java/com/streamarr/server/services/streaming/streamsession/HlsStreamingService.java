@@ -185,7 +185,8 @@ public class HlsStreamingService implements StreamingService {
     }
 
     startAtTheStartSegment(session);
-    // A refused stream ID must leave its earlier stream session's state and producers alone.
+    // A refused stream session ID must leave its earlier stream session's state and producers
+    // alone.
     producerLifecycle.register(session);
     try {
       session = producerLifecycle.startFirstListedVariant(session);

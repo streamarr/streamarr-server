@@ -319,8 +319,9 @@ public class ProducerLifecycleService {
     }
   }
 
-  // Refuses a stream ID while a start of it is registered. The cleanup of an ended start keeps
-  // nobody waiting: it takes that start's session mutex, and changes only what that start has.
+  // Refuses a stream session ID while a start of it is registered. The cleanup of an ended start
+  // keeps nobody waiting: it takes that start's session mutex, and changes only what that start
+  // has.
   boolean tryRegister(@NonNull StreamSession session) {
     return withSessionLock(
         session.getRegistration(),
