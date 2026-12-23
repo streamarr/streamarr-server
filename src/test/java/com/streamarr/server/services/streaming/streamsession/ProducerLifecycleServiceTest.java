@@ -2724,7 +2724,7 @@ class ProducerLifecycleServiceTest {
     var session = startedSession();
     var attemptId = session.getHandle().orElseThrow().attemptId();
     var startedRequests = transcodeExecutor.getStartedRequests();
-    transcodeExecutor.failTerminally(session.getSessionId(), TranscodeFailure.OUTPUT_MISMATCH);
+    transcodeExecutor.failTerminally(session.getRegistration(), TranscodeFailure.OUTPUT_MISMATCH);
 
     assertThat(recover(session)).isEqualTo(RecoveryResult.EXHAUSTED);
 

@@ -1254,8 +1254,7 @@ class StreamSessionRestartIT extends AbstractIntegrationTest {
 
   // A worker's report of a terminal failure, as the worker session receives it.
   private void failTerminally(TranscodeRequest job) {
-    FAKE_EXECUTOR.failTerminally(
-        job.registration().streamSessionId(), TranscodeFailure.OUTPUT_MISMATCH);
+    FAKE_EXECUTOR.failTerminally(job.registration(), TranscodeFailure.OUTPUT_MISMATCH);
     eventPublisher.publishEvent(
         TerminalTranscodeFailureEvent.builder()
             .registration(job.registration())

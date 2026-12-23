@@ -121,7 +121,8 @@ class CopiedAudioWithoutSamplesRecoveryTest {
     assertThat(renditionModes(failed)).containsExactly(AudioMode.COPY, AudioMode.COPY);
     var held = heldAudio(failed);
 
-    workers.failTerminally(failed.getSessionId(), TranscodeFailure.COPIED_STREAMS_WITHOUT_SAMPLES);
+    workers.failTerminally(
+        failed.getRegistration(), TranscodeFailure.COPIED_STREAMS_WITHOUT_SAMPLES);
     assertThat(answer(held)).isInstanceOf(SegmentDelivery.Unrecoverable.class);
     playback.onCopiedStreamsWithoutSamples(withoutSamples(failed, Set.of(OTHER_TRACK)));
 

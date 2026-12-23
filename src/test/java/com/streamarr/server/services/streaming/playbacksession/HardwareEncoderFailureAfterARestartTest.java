@@ -266,7 +266,7 @@ class HardwareEncoderFailureAfterARestartTest {
     request =
         BoundedTask.start(() -> {
           mutexes.afterThisThreadsNextUnlock(() -> {
-            workers.failHardwareEncoder(streamSessionId, VARIANT);
+            workers.failHardwareEncoder(failed.getRegistration(), VARIANT);
             mutexes.afterThisThreadsNextUnlock(this::waitUntilTheRequestMayGoOn);
           });
           return coordinator.deliver(failed.getRegistration(), VARIANT, VARIANT + "/segment0.m4s");

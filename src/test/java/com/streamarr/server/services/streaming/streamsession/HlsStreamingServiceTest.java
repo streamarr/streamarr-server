@@ -5753,7 +5753,7 @@ class HlsStreamingServiceTest {
         CompletableFuture.supplyAsync(() -> coordinator.deliver(switched, variant, "segment0.m4s"));
     transcodeExecutor.awaitLivenessCheckCount(switchedId, variant, looks + 1);
 
-    transcodeExecutor.failTerminally(switchedId, TranscodeFailure.INVALID_SPECIFICATION);
+    transcodeExecutor.failTerminally(switched, TranscodeFailure.INVALID_SPECIFICATION);
     return FailedAudioSwitch.builder()
         .playback(playback)
         .status(
@@ -8098,7 +8098,7 @@ class HlsStreamingServiceTest {
     var session = createSession(file.getId(), UUID.randomUUID(), defaultOptions());
     var registration = session.getRegistration();
     segmentStore.addSegment(registration, "segment0.m4s", "data".getBytes());
-    transcodeExecutor.failTerminally(session.getSessionId(), TranscodeFailure.OUTPUT_MISMATCH);
+    transcodeExecutor.failTerminally(registration, TranscodeFailure.OUTPUT_MISMATCH);
     transcodeExecutor.failOnStop(session.getSessionId());
 
     assertThatThrownBy(() -> service.destroySession(registration))
@@ -10257,7 +10257,7 @@ class HlsStreamingServiceTest {
     @Override
     public TranscodeHandle start(TranscodeRequest request) {
       attemptedRequests.add(request);
-      failTerminally(request.registration().streamSessionId(), TranscodeFailure.OUTPUT_MISMATCH);
+      failTerminally(request.registration(), TranscodeFailure.OUTPUT_MISMATCH);
       segmentStore.addSegment(request.registration(), "startup.m4s", new byte[] {1});
       throw new TranscodeException("Simulated transcode startup failure");
     }
