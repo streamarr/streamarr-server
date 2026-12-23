@@ -146,7 +146,8 @@ record VariantMedia(@NonNull StreamSession session, @NonNull String label, @NonN
 
     var probeIndex = timeline().mediaSegmentIndexBefore(neededStart, FORWARD_RELOCATION_GAP);
     if (probeIndex < startSequenceNumber
-        || source.seekPriority().runningJobAttemptHasStored(session, label, probeIndex)) {
+        || (source.seekPriority().runningJobAttemptHasStored(session, label, probeIndex)
+            && stored(probeIndex))) {
       return Optional.empty();
     }
 

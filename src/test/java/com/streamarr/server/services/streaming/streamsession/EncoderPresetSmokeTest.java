@@ -107,7 +107,6 @@ class EncoderPresetSmokeTest {
     var seekPriority =
         seekPriorityBuilder()
             .transcodeExecutor(transcodeExecutor)
-            .segmentStore(segmentStore)
             .runtimeRegistry(runtimeRegistry)
             .properties(StreamingProperties.builder().build())
             .build();

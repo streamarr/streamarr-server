@@ -110,7 +110,6 @@ class HlsRecoveryContinuitySmokeTest {
     var seekPriority =
         seekPriorityBuilder()
             .transcodeExecutor(transcodeExecutor)
-            .segmentStore(segmentStore)
             .runtimeRegistry(runtimeRegistry)
             .properties(properties)
             .build();

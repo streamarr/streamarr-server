@@ -9,11 +9,15 @@ import com.streamarr.server.services.streaming.StoredSegment;
 import java.time.Duration;
 import java.util.Optional;
 import java.util.UUID;
+import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicReference;
 
-/** A segment store that can hold one publication open at a chosen point. */
+/**
+ * A segment store that can hold one publication open at a chosen point, or leave every check of one
+ * stream session's segments waiting, as a disk that stopped answering does.
+ */
 final class PausingSegmentStore implements SegmentStore {
 
   private static final Duration BOUND = Duration.ofSeconds(5);
@@ -22,6 +26,9 @@ final class PausingSegmentStore implements SegmentStore {
   private final CountDownLatch paused = new CountDownLatch(1);
   private final CountDownLatch released = new CountDownLatch(1);
   private final AtomicReference<PublicationPause> nextPause = new AtomicReference<>();
+  private final AtomicReference<UUID> unanswered = new AtomicReference<>();
+  private final CompletableFuture<Void> firstWaitingCheck = new CompletableFuture<>();
+  private final CountDownLatch answering = new CountDownLatch(1);
 
   enum PublicationPause {
     BEFORE_THE_SEGMENT_IS_READABLE,
@@ -46,6 +53,20 @@ final class PausingSegmentStore implements SegmentStore {
     released.countDown();
   }
 
+  /** Leaves every later check of the stream session's segments waiting. */
+  void stopAnsweringFor(UUID sessionId) {
+    unanswered.set(sessionId);
+  }
+
+  /** Completes once a check of that stream session's segments waits. */
+  CompletableFuture<Void> firstWaitingCheck() {
+    return firstWaitingCheck;
+  }
+
+  void answerEveryCheck() {
+    answering.countDown();
+  }
+
   @Override
   public Optional<StoredSegment> openSegment(UUID sessionId, String segmentName) {
     return delegate.openSegment(sessionId, segmentName);
@@ -53,7 +74,21 @@ final class PausingSegmentStore implements SegmentStore {
 
   @Override
   public boolean segmentExists(UUID sessionId, String segmentName) {
+    if (sessionId.equals(unanswered.get())) {
+      awaitAnswer();
+    }
+
     return delegate.segmentExists(sessionId, segmentName);
+  }
+
+  private void awaitAnswer() {
+    firstWaitingCheck.complete(null);
+    try {
+      answering.await();
+    } catch (InterruptedException e) {
+      Thread.currentThread().interrupt();
+      throw new AssertionError("Interrupted while a segment check waited for its answer", e);
+    }
   }
 
   @Override

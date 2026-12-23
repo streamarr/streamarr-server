@@ -5,6 +5,7 @@ import com.streamarr.server.properties.StreamingProperties;
 import com.streamarr.server.services.streaming.TranscodeExecutor;
 import io.micrometer.core.instrument.Counter;
 import io.micrometer.core.instrument.MeterRegistry;
+import io.micrometer.core.instrument.Timer;
 import java.time.Clock;
 import java.time.Duration;
 import java.time.Instant;
@@ -38,6 +39,7 @@ final class HoldBack {
   private final Clock clock;
   private final Counter holdsStarted;
   private final Counter holdsEnded;
+  private final Timer sends;
   private final Map<ExecutionTargetId, Map<UUID, Hold>> holds = new HashMap<>();
 
   HoldBack(
@@ -56,6 +58,7 @@ final class HoldBack {
         Counter.builder(RELEASES_METRIC)
             .description("Holds that a command released or that lapsed at their release time")
             .register(meterRegistry);
+    sends = PauseCommand.HOLD_BACK.sendTimer(meterRegistry);
   }
 
   /**
@@ -201,12 +204,12 @@ final class HoldBack {
 
   private void send(ExecutionTargetId target, Map<UUID, Hold> next, Instant now) {
     log.debug("Holding back {} job attempts on {}", next.size(), target);
-    transcodeExecutor.holdBack(
-        target,
+    var releaseAfter =
         next.entrySet().stream()
             .collect(
                 Collectors.toMap(
                     Map.Entry::getKey,
-                    entry -> Duration.between(now, entry.getValue().releaseAt()))));
+                    entry -> Duration.between(now, entry.getValue().releaseAt())));
+    sends.record(() -> transcodeExecutor.holdBack(target, releaseAfter));
   }
 }

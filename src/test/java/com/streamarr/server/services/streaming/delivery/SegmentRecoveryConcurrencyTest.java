@@ -238,7 +238,6 @@ class SegmentRecoveryConcurrencyTest {
             .seekPriority(
                 seekPriorityBuilder()
                     .transcodeExecutor(race.executor)
-                    .segmentStore(store)
                     .runtimeRegistry(registry)
                     .properties(properties)
                     .build())

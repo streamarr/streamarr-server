@@ -56,7 +56,9 @@ import java.time.Instant;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.OptionalDouble;
+import java.util.OptionalInt;
 import java.util.UUID;
+import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.TimeUnit;
 import java.util.stream.LongStream;
 import org.junit.jupiter.api.AfterEach;
@@ -90,6 +92,9 @@ class HoldBackIT {
   private WorkerSessionServer server;
   private WorkerSessions sessions;
   private volatile MediaSegmentPublicationListener publicationListener;
+  private volatile OptionalInt delayedSegment = OptionalInt.empty();
+  private final CompletableFuture<MediaSegmentPublishedEvent> delayedEvent =
+      new CompletableFuture<>();
   private ProducerLifecycleService lifecycle;
   private HlsStreamingService streamingService;
   private SegmentDeliveryCoordinator coordinator;
@@ -276,13 +281,7 @@ class HoldBackIT {
     worker.responsesThrough(EstablishWorkerSessionResponse::hasHoldBack);
     var seeking = startPlaying(worker);
     request(seeking.sessionId(), segmentName(100));
-    var relocation =
-        worker
-            .responsesThrough(EstablishWorkerSessionResponse::hasStartVariant)
-            .getLast()
-            .getStartVariant()
-            .getJob();
-    worker.reportStarted(relocation);
+    nextStart(seeking);
     var yielded = worker.responsesThrough(EstablishWorkerSessionResponse::hasYieldToSeek);
     assertThat(yielded.getLast().getYieldToSeek().getPause().getJobAttemptIdsList())
         .contains(playing.job().getJobAttemptId());
@@ -390,13 +389,64 @@ class HoldBackIT {
 
     assertThat(released.getLast().getHoldBack().getActionCase())
         .isEqualTo(HoldBackCommand.ActionCase.RELEASE);
-    assertThat(released)
-        .anyMatch(response ->
-            response.hasStopVariant()
-                && response
-                    .getStopVariant()
-                    .getJobAttemptId()
-                    .equals(playing.job().getJobAttemptId()));
+    assertThat(released).anyMatch(response -> stops(response, playing));
+  }
+
+  // The server tells its listeners of a stored media segment only after the segment's job attempt
+  // may stop, so a backward seek can start the next job attempt in between.
+  @Test
+  @DisplayName(
+      "Should hold back no job attempt that reaches media stored before it started when the server"
+          + " learns of that media only after the start")
+  void shouldHoldBackNoJobAttemptThatReachesEarlierMediaWhenTheServerLearnsOfItAfterTheStart()
+      throws Exception {
+    var worker = registerWorker();
+    var playing = startPlaying(worker);
+    delayedSegment = OptionalInt.of(31);
+    var earlierRequest = request(playing.sessionId(), segmentName(31));
+    var earlier = nextStart(playing);
+    upload(earlier, 31, 31);
+    var laterRequest = request(playing.sessionId(), segmentName(20));
+    var later = nextStart(playing);
+    deliverTheDelayedEvent();
+    assertThat(earlierRequest.await(REQUEST_LIMIT)).isInstanceOf(SegmentDelivery.Ready.class);
+
+    // Segments 21 to 31 hold 66 s, but the job attempt makes segment 31 a second time.
+    upload(later, 20, 20);
+    assertThat(laterRequest.await(REQUEST_LIMIT)).isInstanceOf(SegmentDelivery.Ready.class);
+    upload(later, 21, 31);
+    lifecycle.suspendIfLastAccessedBefore(playing.sessionId(), Instant.MAX);
+    var sent = worker.responsesThrough(response -> stops(response, later));
+
+    assertThat(sent).noneMatch(EstablishWorkerSessionResponse::hasHoldBack);
+  }
+
+  @Test
+  @DisplayName(
+      "Should hold back a job attempt that has passed the media stored right after its start when"
+          + " the server learns of part of that media only after the start")
+  void shouldHoldBackAJobAttemptThatHasPassedEarlierMediaWhenTheServerLearnsOfItAfterTheStart()
+      throws Exception {
+    var worker = registerWorker();
+    var playing = startPlaying(worker);
+    var farthestRequest = request(playing.sessionId(), segmentName(32));
+    upload(nextStart(playing), 32, 32);
+    assertThat(farthestRequest.await(REQUEST_LIMIT)).isInstanceOf(SegmentDelivery.Ready.class);
+    delayedSegment = OptionalInt.of(31);
+    var earlierRequest = request(playing.sessionId(), segmentName(31));
+    upload(nextStart(playing), 31, 31);
+    var laterRequest = request(playing.sessionId(), segmentName(30));
+    var later = nextStart(playing);
+    deliverTheDelayedEvent();
+    assertThat(earlierRequest.await(REQUEST_LIMIT)).isInstanceOf(SegmentDelivery.Ready.class);
+
+    upload(later, 30, 30);
+    assertThat(laterRequest.await(REQUEST_LIMIT)).isInstanceOf(SegmentDelivery.Ready.class);
+    upload(later, 31, 41);
+    var held = worker.responsesThrough(EstablishWorkerSessionResponse::hasHoldBack);
+
+    assertThat(held.getLast().getHoldBack().getHold().getJobAttemptsList())
+        .containsExactly(heldBack(later.job(), Duration.ofSeconds(36)));
   }
 
   // Pauses the upload of segment 12 inside its publication, holding its connection's monitor, and
@@ -504,6 +554,24 @@ class HoldBackIT {
             .build());
   }
 
+  // The job attempt that the stream session's newest request relocated to its segment.
+  private Playing nextStart(Playing playing) throws InterruptedException {
+    var job =
+        playing
+            .worker()
+            .responsesThrough(EstablishWorkerSessionResponse::hasStartVariant)
+            .getLast()
+            .getStartVariant()
+            .getJob();
+    playing.worker().reportStarted(job);
+    return new Playing(playing.sessionId(), job, playing.worker());
+  }
+
+  private static boolean stops(EstablishWorkerSessionResponse response, Playing playing) {
+    return response.hasStopVariant()
+        && response.getStopVariant().getJobAttemptId().equals(playing.job().getJobAttemptId());
+  }
+
   private Uuid attemptOf(Playing playing) {
     var session = registry.findById(playing.sessionId()).orElseThrow();
     return ProtoUuid.toProto(session.getVariantHandle("480p").orElseThrow().attemptId());
@@ -535,11 +603,24 @@ class HoldBackIT {
     return delivery;
   }
 
-  // A publication reaches seek priority as the application's event does.
+  // A publication reaches seek priority as the application's event does, except the first one of a
+  // segment that the test delays.
   private void forwardPublication(Object event) {
-    if (event instanceof MediaSegmentPublishedEvent published) {
-      publicationListener.onMediaSegmentPublished(published);
+    if (!(event instanceof MediaSegmentPublishedEvent published)) {
+      return;
     }
+
+    var delayed = OptionalInt.of(published.segmentIndex()).equals(delayedSegment);
+    if (delayed && delayedEvent.complete(published)) {
+      return;
+    }
+
+    publicationListener.onMediaSegmentPublished(published);
+  }
+
+  private void deliverTheDelayedEvent() throws Exception {
+    publicationListener.onMediaSegmentPublished(
+        delayedEvent.get(REQUEST_LIMIT.toSeconds(), TimeUnit.SECONDS));
   }
 
   private static String segmentName(int index) {

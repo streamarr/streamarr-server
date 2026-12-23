@@ -1,25 +1,31 @@
 package com.streamarr.server.services.streaming.streamsession;
 
-import static com.streamarr.server.fixtures.Registrations.reg;
 import static com.streamarr.server.fixtures.SeekPriorityFixture.seekPriorityBuilder;
 import static com.streamarr.server.fixtures.StreamSessionFixture.defaultSessionBuilder;
 import static com.streamarr.server.fixtures.StreamSessionFixture.mintHandle;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatCode;
 import static org.assertj.core.api.Assertions.assertThatNullPointerException;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import static org.awaitility.Awaitility.await;
 
 import com.streamarr.server.domain.streaming.ExecutionTargetId;
 import com.streamarr.server.domain.streaming.StreamSession;
 import com.streamarr.server.domain.streaming.TranscodeHandle;
+import com.streamarr.server.domain.streaming.TranscodeRequest;
 import com.streamarr.server.domain.streaming.TranscodeStatus;
 import com.streamarr.server.fakes.FakeRuntimeStreamSessionRegistry;
-import com.streamarr.server.fakes.FakeSegmentStore;
 import com.streamarr.server.fakes.FakeTranscodeExecutor;
 import com.streamarr.server.properties.StreamingProperties;
 import com.streamarr.server.services.streaming.SegmentRequest;
 import com.streamarr.server.services.streaming.events.MediaSegmentPublishedEvent;
 import com.streamarr.server.support.BoundedTask;
+import io.micrometer.core.instrument.MockClock;
+import io.micrometer.core.instrument.Timer;
+import io.micrometer.core.instrument.simple.SimpleConfig;
+import io.micrometer.core.instrument.simple.SimpleMeterRegistry;
 import java.time.Duration;
+import java.util.Set;
 import java.util.UUID;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.TimeUnit;
@@ -33,16 +39,17 @@ class SeekPriorityTest {
 
   private static final Duration BOUND = Duration.ofSeconds(2);
 
-  private final FakeTranscodeExecutor transcodeExecutor = new FakeTranscodeExecutor();
-  private final FakeSegmentStore segmentStore = new FakeSegmentStore();
+  private final MockClock time = new MockClock();
+  private final SimpleMeterRegistry meters = new SimpleMeterRegistry(SimpleConfig.DEFAULT, time);
+  private final SendingExecutor transcodeExecutor = new SendingExecutor();
   private final FakeRuntimeStreamSessionRegistry runtimeRegistry =
       new FakeRuntimeStreamSessionRegistry();
   private final SeekPriority seekPriority =
       seekPriorityBuilder()
           .transcodeExecutor(transcodeExecutor)
-          .segmentStore(segmentStore)
           .runtimeRegistry(runtimeRegistry)
           .properties(StreamingProperties.builder().build())
+          .meterRegistry(meters)
           .build();
 
   @Test
@@ -99,21 +106,12 @@ class SeekPriorityTest {
   void
       shouldSayThatTheRunningJobAttemptStoredNoMediaSegmentBeforeItsFirstOneWhenAnEarlierJobAttemptStoredThatSegment() {
     var session = defaultSessionBuilder().build();
-    var sessionId = session.getSessionId();
     var handle = TranscodeHandle.remoteDispatch(UUID.randomUUID(), TranscodeStatus.ACTIVE, 10);
     session.setHandle(handle);
     runtimeRegistry.save(session);
-    segmentStore.addSegment(reg(sessionId), "segment9.m4s", new byte[] {1});
+    publishFromAnotherAttempt(session, 9, 9);
     seekPriority.jobAttemptStarted(session, StreamSession.defaultVariant(), handle);
-    segmentStore.addSegment(reg(sessionId), "segment10.m4s", new byte[] {1});
-    seekPriority.mediaSegmentPublished(
-        MediaSegmentPublishedEvent.builder()
-            .registration(reg(sessionId))
-            .jobAttemptId(handle.attemptId())
-            .variantLabel(StreamSession.defaultVariant())
-            .segmentIndex(10)
-            .executionTarget(new ExecutionTargetId("worker-a"))
-            .build());
+    publish(session, 10, 10);
 
     var storedSegmentBeforeItsFirst =
         seekPriority.runningJobAttemptHasStored(session, StreamSession.defaultVariant(), 9);
@@ -134,10 +132,9 @@ class SeekPriorityTest {
   void
       shouldSayThatTheRunningJobAttemptStoredNoMediaSegmentWhenSeekPriorityKnowsOnlyTheJobAttemptThatReplacesIt() {
     var session = defaultSessionBuilder().build();
-    var sessionId = session.getSessionId();
     session.setHandle(TranscodeHandle.remoteDispatch(UUID.randomUUID(), TranscodeStatus.ACTIVE, 0));
     runtimeRegistry.save(session);
-    segmentStore.addSegment(reg(sessionId), "segment10.m4s", new byte[] {1});
+    publishFromAnotherAttempt(session, 10, 10);
     var replacement = TranscodeHandle.remoteDispatch(UUID.randomUUID(), TranscodeStatus.ACTIVE, 20);
     seekPriority.jobAttemptStarted(session, StreamSession.defaultVariant(), replacement);
 
@@ -161,5 +158,198 @@ class SeekPriorityTest {
     assertThatNullPointerException()
         .isThrownBy(() -> seekPriority.runningJobAttemptHasStored(session, null, 0))
         .withMessageContaining("variantLabel");
+  }
+
+  @Test
+  @DisplayName(
+      "Should name a job attempt whose first uploads arrive before its start is noted when a seek"
+          + " needs its CPU")
+  void shouldNameAJobAttemptWhoseFirstUploadsArriveBeforeItsStartIsNotedWhenASeekNeedsItsCpu() {
+    var steady = playingFrom(20);
+    var attemptId = steady.getHandle().orElseThrow().attemptId();
+    seekPriority.mediaSegmentRequested(steady.getSessionId(), 20);
+    publish(steady, 20, 21);
+    seekPriority.jobAttemptStarted(
+        steady, StreamSession.defaultVariant(), steady.getHandle().orElseThrow());
+    publish(steady, 22, 30);
+
+    seek();
+
+    assertThat(transcodeExecutor.yields().getLast().jobAttemptIds()).containsExactly(attemptId);
+  }
+
+  // The job attempt starts at segment 20 and makes segment 31 a second time, so its own media ends
+  // there, however far its uploads go.
+  @Test
+  @DisplayName(
+      "Should never name a job attempt that has passed media stored before it started when an"
+          + " earlier job attempt's upload arrives beyond its output")
+  void shouldNeverNameAJobAttemptThatHasPassedEarlierMediaWhenAnEarlierAttemptsUploadArrives() {
+    var steady = playingAheadOfItsViewer();
+    var passing = playingFrom(20);
+    publishFromAnotherAttempt(passing, 31, 31);
+    seekPriority.jobAttemptStarted(
+        passing, StreamSession.defaultVariant(), passing.getHandle().orElseThrow());
+    seekPriority.mediaSegmentRequested(passing.getSessionId(), 20);
+    publish(passing, 20, 36);
+    publishFromAnotherAttempt(passing, 60, 60);
+
+    seek();
+
+    assertThat(transcodeExecutor.yields().getLast().jobAttemptIds())
+        .containsExactly(steady.getHandle().orElseThrow().attemptId());
+  }
+
+  @Test
+  @DisplayName(
+      "Should record how long the server took to send a yield to a seek when a seek pauses a job"
+          + " attempt")
+  void shouldRecordHowLongTheServerTookToSendAYieldToASeekWhenASeekPausesAJobAttempt() {
+    playingAheadOfItsViewer();
+    transcodeExecutor.duringEachYield = () -> time.add(Duration.ofSeconds(2));
+
+    seek();
+
+    assertThat(yieldSends().count()).isOne();
+    assertThat(yieldSends().totalTime(TimeUnit.SECONDS)).isEqualTo(2);
+  }
+
+  @Test
+  @DisplayName("Should record how long the server tried to send a yield to a seek when it fails")
+  void shouldRecordHowLongTheServerTriedToSendAYieldToASeekWhenItFails() {
+    playingAheadOfItsViewer();
+    transcodeExecutor.duringEachYield = () -> time.add(Duration.ofSeconds(2));
+    var failure = new IllegalStateException("The worker session closed");
+    transcodeExecutor.failNextYield(failure);
+
+    assertThatThrownBy(this::seek).isSameAs(failure);
+
+    assertThat(yieldSends().count()).isOne();
+    assertThat(yieldSends().totalTime(TimeUnit.SECONDS)).isEqualTo(2);
+  }
+
+  @Test
+  @DisplayName(
+      "Should record how long a request waited for the pause lock when another thread sends a yield"
+          + " under it")
+  void shouldRecordHowLongARequestWaitedForThePauseLockWhenAnotherThreadSendsAYieldUnderIt()
+      throws Exception {
+    var steady = playingAheadOfItsViewer();
+    var sending = new CountDownLatch(1);
+    var sent = new CountDownLatch(1);
+    transcodeExecutor.duringEachYield =
+        () -> {
+          // The seek holds the lock a second longer than the request waits for it.
+          time.add(Duration.ofSeconds(1));
+          sending.countDown();
+          awaitUnlessInterrupted(sent);
+        };
+
+    try (var seek = BoundedTask.start(this::seek)) {
+      assertThat(sending.await(BOUND.toMillis(), TimeUnit.MILLISECONDS)).isTrue();
+      try (var request =
+          BoundedTask.start(() -> seekPriority.mediaSegmentRequested(steady.getSessionId(), 1))) {
+        await().atMost(BOUND).until(request::isBlockedOnAMonitor);
+        time.add(Duration.ofSeconds(3));
+        sent.countDown();
+        request.await(BOUND);
+        seek.await(BOUND);
+      }
+    } finally {
+      sent.countDown();
+    }
+
+    assertThat(
+            meters.get("streamarr.streaming.pause_lock_wait").timer().totalTime(TimeUnit.SECONDS))
+        .isEqualTo(3);
+  }
+
+  private Timer yieldSends() {
+    return meters
+        .get("streamarr.streaming.pause_command_send")
+        .tag("command", "yield_to_seek")
+        .timer();
+  }
+
+  private static void awaitUnlessInterrupted(CountDownLatch latch) {
+    try {
+      latch.await();
+    } catch (InterruptedException _) {
+      Thread.currentThread().interrupt();
+    }
+  }
+
+  // Its own stored media outlasts what a pause needs, and its viewer is at segment 0.
+  private StreamSession playingAheadOfItsViewer() {
+    var session = playingFrom(0);
+    var handle = session.getHandle().orElseThrow();
+    seekPriority.jobAttemptStarted(session, StreamSession.defaultVariant(), handle);
+    seekPriority.mediaSegmentRequested(session.getSessionId(), 0);
+    publish(session, 0, 9);
+    return session;
+  }
+
+  private void seek() {
+    var seeking = playingFrom(100);
+    seekPriority.seekStarted(
+        SegmentRequest.builder()
+            .sessionId(seeking.getSessionId())
+            .variantLabel(StreamSession.defaultVariant())
+            .segmentName("segment100.m4s")
+            .build());
+    seekPriority.variantChanged(seeking, StreamSession.defaultVariant());
+  }
+
+  private StreamSession playingFrom(int startSequenceNumber) {
+    var session = defaultSessionBuilder().build();
+    session.setHandle(
+        transcodeExecutor.start(
+            TranscodeRequest.builder()
+                .registration(session.getRegistration())
+                .sourcePath(session.getSourcePath())
+                .transcodeDecision(session.getTranscodeDecision())
+                .startSequenceNumber(startSequenceNumber)
+                .build()));
+    runtimeRegistry.save(session);
+    return session;
+  }
+
+  private void publish(StreamSession session, int firstSegment, int lastSegment) {
+    var attemptId = session.getHandle().orElseThrow().attemptId();
+    publish(uploadBuilder(session).jobAttemptId(attemptId), firstSegment, lastSegment);
+  }
+
+  private void publishFromAnotherAttempt(StreamSession session, int firstSegment, int lastSegment) {
+    publish(uploadBuilder(session), firstSegment, lastSegment);
+  }
+
+  private void publish(
+      MediaSegmentPublishedEvent.MediaSegmentPublishedEventBuilder upload,
+      int firstSegment,
+      int lastSegment) {
+    for (var index = firstSegment; index <= lastSegment; index++) {
+      seekPriority.mediaSegmentPublished(upload.segmentIndex(index).build());
+    }
+  }
+
+  // An upload of a job attempt that the stream session no longer names.
+  private static MediaSegmentPublishedEvent.MediaSegmentPublishedEventBuilder uploadBuilder(
+      StreamSession session) {
+    return MediaSegmentPublishedEvent.builder()
+        .registration(session.getRegistration())
+        .jobAttemptId(UUID.randomUUID())
+        .variantLabel(StreamSession.defaultVariant())
+        .executionTarget(ExecutionTargetId.LOCAL);
+  }
+
+  private static final class SendingExecutor extends FakeTranscodeExecutor {
+
+    private volatile Runnable duringEachYield = () -> {};
+
+    @Override
+    public void yieldToSeek(ExecutionTargetId target, Set<UUID> jobAttemptIds, Duration limit) {
+      duringEachYield.run();
+      super.yieldToSeek(target, jobAttemptIds, limit);
+    }
   }
 }
