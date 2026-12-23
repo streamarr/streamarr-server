@@ -65,7 +65,7 @@ public class SeekPriority {
   private final HoldBack holdBack;
 
   // Guarded by this monitor.
-  private final Map<UUID, PauseEvidence> evidence = new HashMap<>();
+  private final Map<StreamSessionRegistration, PauseEvidence> evidence = new HashMap<>();
   private final Map<ExecutionTargetId, Set<UUID>> yielding = new HashMap<>();
 
   @Builder
@@ -115,16 +115,16 @@ public class SeekPriority {
   }
 
   // Guarded by this monitor.
-  private Optional<PauseEvidence> evidenceOf(UUID sessionId) {
-    return Optional.ofNullable(evidence.get(sessionId));
+  private Optional<PauseEvidence> evidenceOf(StreamSessionRegistration registration) {
+    return Optional.ofNullable(evidence.get(registration));
   }
 
   // Guarded by this monitor. A stream session leaves the registry before it is forgotten here, so
   // evidence made for one that has left would never be removed.
-  private Optional<PauseEvidence> evidenceToChange(UUID sessionId) {
+  private Optional<PauseEvidence> evidenceToChange(StreamSessionRegistration registration) {
     return runtimeRegistry
-        .findById(sessionId)
-        .map(_ -> evidence.computeIfAbsent(sessionId, _ -> new PauseEvidence()));
+        .find(registration)
+        .map(_ -> evidence.computeIfAbsent(registration, _ -> new PauseEvidence()));
   }
 
   /**
@@ -137,7 +137,7 @@ public class SeekPriority {
   }
 
   private void startSeek(SegmentRequest starting) {
-    evidenceToChange(starting.sessionId())
+    evidenceToChange(starting.registration())
         .ifPresent(known -> known.seekStarted(starting, clock.instant()));
   }
 
@@ -150,7 +150,7 @@ public class SeekPriority {
   }
 
   private void stopYielding(StreamSession session, String variantLabel) {
-    reconsiderHoldBacks(session.getSessionId());
+    reconsiderHoldBacks(session.getRegistration());
     var attempt = session.getVariantHandle(variantLabel).map(TranscodeHandle::attemptId);
     if (attempt.isEmpty()) {
       return;
@@ -169,14 +169,14 @@ public class SeekPriority {
    * stored media can move the viewer past the lead of a job attempt that a yield named, so the
    * yield is sent again without it.
    */
-  void mediaSegmentRequested(@NonNull UUID sessionId, int segmentIndex) {
-    withPauseLock(() -> moveViewer(sessionId, segmentIndex));
+  void mediaSegmentRequested(@NonNull StreamSessionRegistration registration, int segmentIndex) {
+    withPauseLock(() -> moveViewer(registration, segmentIndex));
   }
 
-  private void moveViewer(UUID sessionId, int segmentIndex) {
-    evidenceToChange(sessionId).ifPresent(known -> known.segmentRequested(segmentIndex));
+  private void moveViewer(StreamSessionRegistration registration, int segmentIndex) {
+    evidenceToChange(registration).ifPresent(known -> known.segmentRequested(segmentIndex));
     var attempts =
-        runtimeRegistry.findById(sessionId).stream()
+        runtimeRegistry.find(registration).stream()
             .flatMap(session -> session.getVariantHandles().values().stream())
             .map(TranscodeHandle::attemptId)
             .collect(Collectors.toSet());
@@ -185,7 +185,7 @@ public class SeekPriority {
         .map(Map.Entry::getKey)
         .toList()
         .forEach(this::sendYields);
-    reconsiderHoldBacks(sessionId);
+    reconsiderHoldBacks(registration);
   }
 
   /**
@@ -197,7 +197,7 @@ public class SeekPriority {
   }
 
   private void endSeekOf(SegmentRequest ended) {
-    evidenceOf(ended.sessionId())
+    evidenceOf(ended.registration())
         .map(known -> known.endSeekOf(ended))
         .ifPresent(targets -> targets.forEach(this::sendYields));
   }
@@ -221,8 +221,8 @@ public class SeekPriority {
 
   private void variantChangedTo(
       StreamSession session, String variantLabel, RunningVariant running) {
-    reconsiderHoldBacks(session.getSessionId());
-    var sessionEvidence = evidenceOf(session.getSessionId());
+    reconsiderHoldBacks(session.getRegistration());
+    var sessionEvidence = evidenceOf(session.getRegistration());
     var pending = sessionEvidence.flatMap(known -> known.pendingSeek(variantLabel));
     // A later change of the variant follows with the worker that it learned.
     var current = session.getVariantHandle(variantLabel).map(TranscodeHandle::attemptId);
@@ -258,7 +258,7 @@ public class SeekPriority {
       return;
     }
 
-    evidenceOf(session.getSessionId()).ifPresent(known -> known.endSeek(variantLabel));
+    evidenceOf(session.getRegistration()).ifPresent(known -> known.endSeek(variantLabel));
     pending.target().ifPresent(this::sendYields);
   }
 
@@ -289,7 +289,7 @@ public class SeekPriority {
   }
 
   private void noteStart(StreamSession session, String variantLabel, TranscodeHandle handle) {
-    evidenceToChange(session.getSessionId())
+    evidenceToChange(session.getRegistration())
         .ifPresent(known -> known.jobAttemptStarted(variantLabel, handle));
   }
 
@@ -298,22 +298,13 @@ public class SeekPriority {
     withPauseLock(() -> noteStored(published));
   }
 
+  // An upload can end after its stream session, which may have started again since.
   private void noteStored(MediaSegmentPublishedEvent published) {
-    // An upload can end after its stream session, which may have started again since.
-    if (!isRegistered(published.registration())) {
-      return;
-    }
-
-    var sessionId = published.streamSessionId();
-    evidenceToChange(sessionId).ifPresent(known -> known.segmentStored(published));
-    reconsiderHoldBacks(sessionId);
-  }
-
-  private boolean isRegistered(StreamSessionRegistration registration) {
-    return runtimeRegistry
-        .findById(registration.streamSessionId())
-        .filter(session -> session.getRegistration().equals(registration))
-        .isPresent();
+    evidenceToChange(published.registration())
+        .ifPresent(known -> {
+          known.segmentStored(published);
+          reconsiderHoldBacks(published.registration());
+        });
   }
 
   /**
@@ -337,17 +328,17 @@ public class SeekPriority {
 
   // Guarded by this monitor. A job attempt's lead changes when its viewer moves, when it stores
   // media and when a player starts to wait on it.
-  private void reconsiderHoldBacks(UUID sessionId) {
+  private void reconsiderHoldBacks(StreamSessionRegistration registration) {
     var session =
         runtimeRegistry
-            .findById(sessionId)
+            .find(registration)
             .filter(found -> found.getDelivery() == StreamDelivery.HLS);
     if (session.isEmpty()) {
-      holdBack.forget(sessionId);
+      holdBack.forget(registration);
       return;
     }
 
-    holdBack.reconsider(sessionId, leadsOf(session.get()));
+    holdBack.reconsider(registration, leadsOf(session.get()));
   }
 
   private List<HoldBack.AttemptLead> leadsOf(StreamSession session) {
@@ -398,13 +389,13 @@ public class SeekPriority {
   }
 
   /** The stream session ended, so its seeks wait for nothing. */
-  void forgetSession(@NonNull UUID sessionId) {
-    withPauseLock(() -> forget(sessionId));
+  void forgetSession(@NonNull StreamSessionRegistration registration) {
+    withPauseLock(() -> forget(registration));
   }
 
-  private void forget(UUID sessionId) {
-    holdBack.forget(sessionId);
-    Optional.ofNullable(evidence.remove(sessionId))
+  private void forget(StreamSessionRegistration registration) {
+    holdBack.forget(registration);
+    Optional.ofNullable(evidence.remove(registration))
         .map(PauseEvidence::seekTargets)
         .ifPresent(targets -> targets.forEach(this::sendYields));
   }
@@ -462,10 +453,9 @@ public class SeekPriority {
       return Stream.empty();
     }
 
-    var sessionId = session.getSessionId();
     var registration = session.getRegistration();
     return session.getVariantHandles().entrySet().stream()
-        .filter(entry -> !hasSeekOn(target, sessionId, entry.getKey()))
+        .filter(entry -> !hasSeekOn(target, registration, entry.getKey()))
         .filter(entry -> !heldRequests.holdsRequestsOn(registration, entry.getKey()))
         .filter(entry ->
             uploadTarget(session, entry.getKey(), entry.getValue())
@@ -476,8 +466,11 @@ public class SeekPriority {
         .map(entry -> entry.getValue().attemptId());
   }
 
-  private boolean hasSeekOn(ExecutionTargetId target, UUID sessionId, String variantLabel) {
-    return evidenceOf(sessionId).filter(known -> known.hasSeekOn(target, variantLabel)).isPresent();
+  private boolean hasSeekOn(
+      ExecutionTargetId target, StreamSessionRegistration registration, String variantLabel) {
+    return evidenceOf(registration)
+        .filter(known -> known.hasSeekOn(target, variantLabel))
+        .isPresent();
   }
 
   // The worker comes from the job attempt's own uploads rather than from the executor, so that no
@@ -490,7 +483,7 @@ public class SeekPriority {
 
   private Optional<PauseEvidence.OwnOutput> ownOutput(
       StreamSession session, String variantLabel, TranscodeHandle handle) {
-    return evidenceOf(session.getSessionId())
+    return evidenceOf(session.getRegistration())
         .flatMap(known -> known.ownOutput(variantLabel, handle));
   }
 
@@ -536,7 +529,7 @@ public class SeekPriority {
 
   private IntPredicate ownSegments(
       StreamSession session, String variantLabel, TranscodeHandle handle) {
-    return evidenceOf(session.getSessionId())
+    return evidenceOf(session.getRegistration())
         .map(known -> known.ownSegments(variantLabel, handle))
         .orElse(_ -> false);
   }
@@ -544,7 +537,7 @@ public class SeekPriority {
   // Uploads tell it what the segment store holds, because a disk that answers slowly for one
   // stream session must not hold up the others here.
   private boolean isStored(StreamSession session, String variantLabel, int index) {
-    return evidenceOf(session.getSessionId())
+    return evidenceOf(session.getRegistration())
         .filter(known -> known.isStored(variantLabel, index))
         .isPresent();
   }
@@ -553,7 +546,7 @@ public class SeekPriority {
   // media relocates nothing, so the player's requests can run ahead of its last report.
   private OptionalInt viewerSegment(StreamSession session) {
     var requested =
-        evidenceOf(session.getSessionId()).stream()
+        evidenceOf(session.getRegistration()).stream()
             .flatMapToInt(known -> known.highestRequestedSegment().stream());
     var reported =
         reportedPosition(session).stream()
@@ -582,7 +575,7 @@ public class SeekPriority {
       return false;
     }
 
-    var latestSeek = evidenceOf(session.getSessionId()).flatMap(PauseEvidence::latestSeek);
+    var latestSeek = evidenceOf(session.getRegistration()).flatMap(PauseEvidence::latestSeek);
     if (latestSeek.filter(seek -> !report.reportedAt().isAfter(seek)).isPresent()) {
       return false;
     }

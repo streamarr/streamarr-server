@@ -26,6 +26,7 @@ import io.micrometer.core.instrument.Timer;
 import io.micrometer.core.instrument.simple.SimpleConfig;
 import io.micrometer.core.instrument.simple.SimpleMeterRegistry;
 import java.time.Duration;
+import java.util.List;
 import java.util.Set;
 import java.util.UUID;
 import java.util.concurrent.CountDownLatch;
@@ -87,7 +88,7 @@ class SeekPriorityTest {
       assertThat(lookupWaits.await(BOUND.toMillis(), TimeUnit.MILLISECONDS)).isTrue();
 
       try (var request =
-          BoundedTask.start(() -> seekPriority.mediaSegmentRequested(other.getSessionId(), 3))) {
+          BoundedTask.start(() -> seekPriority.mediaSegmentRequested(other.getRegistration(), 3))) {
 
         assertThatCode(() -> request.await(BOUND)).doesNotThrowAnyException();
         lookupMayAnswer.countDown();
@@ -168,7 +169,7 @@ class SeekPriorityTest {
   void shouldNameAJobAttemptWhoseFirstUploadsArriveBeforeItsStartIsNotedWhenASeekNeedsItsCpu() {
     var steady = playingFrom(20);
     var attemptId = steady.getHandle().orElseThrow().attemptId();
-    seekPriority.mediaSegmentRequested(steady.getSessionId(), 20);
+    seekPriority.mediaSegmentRequested(steady.getRegistration(), 20);
     publish(steady, 20, 21);
     seekPriority.jobAttemptStarted(
         steady, StreamSession.defaultVariant(), steady.getHandle().orElseThrow());
@@ -191,7 +192,7 @@ class SeekPriorityTest {
     publishFromAnotherAttempt(passing, 31, 31);
     seekPriority.jobAttemptStarted(
         passing, StreamSession.defaultVariant(), passing.getHandle().orElseThrow());
-    seekPriority.mediaSegmentRequested(passing.getSessionId(), 20);
+    seekPriority.mediaSegmentRequested(passing.getRegistration(), 20);
     publish(passing, 20, 36);
     publishFromAnotherAttempt(passing, 60, 60);
 
@@ -208,10 +209,10 @@ class SeekPriorityTest {
           + " before that seek")
   void shouldNameTheJobAttemptOfAPlayerThatSeeksBackWhenItsLastReportIsFromBeforeThatSeek() {
     var steady = playingFrom(50);
-    seekPriority.mediaSegmentRequested(steady.getSessionId(), 50);
+    seekPriority.mediaSegmentRequested(steady.getRegistration(), 50);
     steady.updatePlaybackState(300, PlaybackState.PAUSED);
     var seekBack = requestOf(steady, "segment10.m4s");
-    seekPriority.mediaSegmentRequested(steady.getSessionId(), 10);
+    seekPriority.mediaSegmentRequested(steady.getRegistration(), 10);
     seekPriority.seekStarted(seekBack);
     steady.setHandle(startedFrom(steady, 10));
     seekPriority.jobAttemptStarted(
@@ -233,7 +234,7 @@ class SeekPriorityTest {
     var steady = playingAheadOfItsViewer();
     var seeking = seek();
 
-    seekPriority.forgetSession(seeking.getSessionId());
+    seekPriority.forgetSession(seeking.getRegistration());
 
     assertThat(transcodeExecutor.yields())
         .extracting(FakeTranscodeExecutor.Yield::jobAttemptIds)
@@ -288,7 +289,8 @@ class SeekPriorityTest {
     try (var seek = BoundedTask.start(this::seek)) {
       assertThat(sending.await(BOUND.toMillis(), TimeUnit.MILLISECONDS)).isTrue();
       try (var request =
-          BoundedTask.start(() -> seekPriority.mediaSegmentRequested(steady.getSessionId(), 1))) {
+          BoundedTask.start(
+              () -> seekPriority.mediaSegmentRequested(steady.getRegistration(), 1))) {
         await().atMost(BOUND).until(request::isBlockedOnAMonitor);
         time.add(Duration.ofSeconds(3));
         sent.countDown();
@@ -302,6 +304,82 @@ class SeekPriorityTest {
     assertThat(
             meters.get("streamarr.streaming.pause_lock_wait").timer().totalTime(TimeUnit.SECONDS))
         .isEqualTo(3);
+  }
+
+  // A restart can play before the work for its earlier start has ended.
+  @Test
+  @DisplayName(
+      "Should keep a restarted stream session's seek pending when its earlier start is forgotten"
+          + " after the restart")
+  void
+      shouldKeepARestartedStreamSessionsSeekPendingWhenItsEarlierStartIsForgottenAfterTheRestart() {
+    var steady = playingAheadOfItsViewer();
+    var ended = playingFrom(0);
+    var restarted = restartedFrom(ended, 100);
+    startSeekOf(restarted);
+
+    seekPriority.forgetSession(ended.getRegistration());
+
+    assertThat(yieldedJobAttempts()).containsExactly(Set.of(attemptOf(steady)));
+  }
+
+  @Test
+  @DisplayName(
+      "Should keep a restarted stream session's seek pending when a job attempt from before the"
+          + " restart ends")
+  void shouldKeepARestartedStreamSessionsSeekPendingWhenAJobAttemptFromBeforeTheRestartEnds() {
+    var steady = playingAheadOfItsViewer();
+    var ended = playingFrom(0);
+    var restarted = restartedFrom(ended, 100);
+    startSeekOf(restarted);
+
+    seekPriority.variantChanged(ended, StreamSession.defaultVariant());
+
+    assertThat(yieldedJobAttempts()).containsExactly(Set.of(attemptOf(steady)));
+  }
+
+  @Test
+  @DisplayName(
+      "Should name a restarted stream session's job attempt for a seek when a request from before"
+          + " the restart is noted after it")
+  void
+      shouldNameARestartedStreamSessionsJobAttemptForASeekWhenARequestFromBeforeTheRestartIsNotedAfterIt() {
+    var ended = playingFrom(0);
+    var restarted = restartedFrom(ended, 0);
+    storeAheadOfItsViewer(restarted, 9);
+
+    seekPriority.mediaSegmentRequested(ended.getRegistration(), 9);
+    seek();
+
+    assertThat(yieldedJobAttempts()).containsExactly(Set.of(attemptOf(restarted)));
+  }
+
+  // Segments 1 to 11 hold 66 s, and a job attempt is held back above 60 s.
+  @Test
+  @DisplayName(
+      "Should keep a restarted stream session's job attempt held back when its earlier start is"
+          + " forgotten after the restart")
+  void
+      shouldKeepARestartedStreamSessionsJobAttemptHeldBackWhenItsEarlierStartIsForgottenAfterTheRestart() {
+    var ended = playingFrom(0);
+    var restarted = restartedFrom(ended, 0);
+    storeAheadOfItsViewer(restarted, 11);
+
+    seekPriority.forgetSession(ended.getRegistration());
+
+    assertThat(transcodeExecutor.holdBacks())
+        .extracting(held -> held.releaseAfterByJobAttempt().keySet())
+        .containsExactly(Set.of(attemptOf(restarted)));
+  }
+
+  private List<Set<UUID>> yieldedJobAttempts() {
+    return transcodeExecutor.yields().stream()
+        .map(FakeTranscodeExecutor.Yield::jobAttemptIds)
+        .toList();
+  }
+
+  private static UUID attemptOf(StreamSession session) {
+    return session.getHandle().orElseThrow().attemptId();
   }
 
   private Timer yieldSends() {
@@ -322,18 +400,26 @@ class SeekPriorityTest {
   // Its own stored media outlasts what a pause needs, and its viewer is at segment 0.
   private StreamSession playingAheadOfItsViewer() {
     var session = playingFrom(0);
+    storeAheadOfItsViewer(session, 9);
+    return session;
+  }
+
+  private void storeAheadOfItsViewer(StreamSession session, int lastSegment) {
     var handle = session.getHandle().orElseThrow();
     seekPriority.jobAttemptStarted(session, StreamSession.defaultVariant(), handle);
-    seekPriority.mediaSegmentRequested(session.getSessionId(), 0);
-    publish(session, 0, 9);
-    return session;
+    seekPriority.mediaSegmentRequested(session.getRegistration(), 0);
+    publish(session, 0, lastSegment);
   }
 
   private StreamSession seek() {
     var seeking = playingFrom(100);
+    startSeekOf(seeking);
+    return seeking;
+  }
+
+  private void startSeekOf(StreamSession seeking) {
     seekPriority.seekStarted(requestOf(seeking, "segment100.m4s"));
     seekPriority.variantChanged(seeking, StreamSession.defaultVariant());
-    return seeking;
   }
 
   private static SegmentRequest requestOf(StreamSession session, String segmentName) {
@@ -345,7 +431,17 @@ class SeekPriorityTest {
   }
 
   private StreamSession playingFrom(int startSequenceNumber) {
-    var session = defaultSessionBuilder().build();
+    return playingFrom(defaultSessionBuilder().build(), startSequenceNumber);
+  }
+
+  private StreamSession restartedFrom(StreamSession ended, int startSequenceNumber) {
+    runtimeRegistry.remove(ended.getRegistration());
+    transcodeExecutor.destroySession(ended.getRegistration());
+    return playingFrom(
+        defaultSessionBuilder().sessionId(ended.getSessionId()).build(), startSequenceNumber);
+  }
+
+  private StreamSession playingFrom(StreamSession session, int startSequenceNumber) {
     session.setHandle(startedFrom(session, startSequenceNumber));
     runtimeRegistry.save(session);
     return session;

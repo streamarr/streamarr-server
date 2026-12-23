@@ -1255,6 +1255,34 @@ class ProducerLifecycleServiceTest {
 
   @Test
   @DisplayName(
+      "Should keep a restarted stream session's seek pending when a request from before the restart"
+          + " for the same segment ends")
+  void
+      shouldKeepARestartedStreamSessionsSeekPendingWhenARequestFromBeforeTheRestartForTheSameSegmentEnds() {
+    var steady = startedSession();
+    publishDefaultSegments(steady, 1, 9);
+    lifecycle.prepareRequestedVariant(
+        steady.getRegistration(), StreamSession.defaultVariant(), "segment0.m4s");
+    var ended = startedSession();
+    var earlier =
+        lifecycle.prepareRequestedVariant(
+            ended.getRegistration(), StreamSession.defaultVariant(), "segment100.m4s");
+    end(ended);
+    var restarted = defaultSessionBuilder().sessionId(ended.getSessionId()).build();
+    lifecycle.register(restarted);
+    lifecycle.startFirstListedVariant(restarted);
+    recover(
+        lifecycle.prepareRequestedVariant(
+            restarted.getRegistration(), StreamSession.defaultVariant(), "segment100.m4s"));
+
+    lifecycle.segmentRequestEnded(earlier);
+
+    assertThat(transcodeExecutor.yields().getLast().jobAttemptIds())
+        .containsExactly(steady.getHandle().orElseThrow().attemptId());
+  }
+
+  @Test
+  @DisplayName(
       "Should name a restarted stream session's job attempt for a seek when a late upload arrived"
           + " between its end and its restart")
   void
