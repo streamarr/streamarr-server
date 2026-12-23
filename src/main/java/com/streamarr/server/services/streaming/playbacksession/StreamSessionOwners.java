@@ -42,11 +42,6 @@ final class StreamSessionOwners {
     return held.stream().filter(registration -> !kept.contains(registration));
   }
 
-  /** Removes the stream session only while {@code owner} still owns it. */
-  void remove(StreamSessionRegistration registration, PlaybackSession owner) {
-    owners.remove(registration, owner);
-  }
-
   Optional<PlaybackSession> ownerOf(StreamSessionRegistration registration) {
     return Optional.ofNullable(owners.get(registration));
   }
