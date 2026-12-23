@@ -3210,15 +3210,18 @@ class SegmentDeliveryCoordinatorTest {
     coordinator = rig.coordinator();
     holding.limitCopies(ExecutionTargetId.LOCAL, 2);
     var donor = switchingTo1080p(startedCopyLadderSession());
-    var id = startedRefusedCopy(ExecutionTargetId.LOCAL).getSessionId();
+    var refused = startedRefusedCopy(ExecutionTargetId.LOCAL);
+    var id = refused.getSessionId();
     var request = lifecycle.prepareRequestedVariant(id, StreamSession.defaultVariant(), "init.mp4");
     holding.holdStopOf(donor.sessionId());
 
     try (var recovery = BoundedTask.start(() -> lifecycle.recoverResolved(request).result())) {
       holding.awaitHeldStop();
       try (var removal = BoundedTask.start(() -> lifecycle.removeSession(id))) {
-        assertThat(removal.await(Duration.ofSeconds(2))).isPresent();
-        lifecycle.stopForDestroy(reg(id));
+        assertThat(removal.await(Duration.ofSeconds(2)))
+            .map(StreamSession::getRegistration)
+            .contains(refused.getRegistration());
+        lifecycle.stopForDestroy(refused.getRegistration());
         coordinator.forgetSession(id);
       } finally {
         holding.releaseHeldStop();
