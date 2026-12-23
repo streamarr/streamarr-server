@@ -5,7 +5,6 @@ import static com.streamarr.server.fixtures.PlaybackSessionFixture.playbackReque
 import static com.streamarr.server.fixtures.PlaybackSessionFixture.playbackServiceBuilder;
 import static com.streamarr.server.fixtures.PlaybackSessionFixture.startPlaybackBuilder;
 import static com.streamarr.server.fixtures.ProbeFixture.audioStreamBuilder;
-import static com.streamarr.server.fixtures.Registrations.reg;
 import static com.streamarr.server.fixtures.StreamSessionFixture.defaultLadderSessionBuilder;
 import static com.streamarr.server.fixtures.StreamSessionFixture.defaultProbeBuilder;
 import static com.streamarr.server.fixtures.StreamSessionFixture.defaultSessionBuilder;
@@ -105,7 +104,7 @@ class ShortCopyListenerTest {
     assertThat(events.getEventsOfType(CopiedVariantRanShortEvent.class))
         .containsExactly(
             CopiedVariantRanShortEvent.builder()
-                .registration(reg(completion.streamSessionId()))
+                .registration(completion.registration())
                 .jobAttemptId(completion.jobAttemptId())
                 .variantLabel(completion.variantLabel())
                 .build());

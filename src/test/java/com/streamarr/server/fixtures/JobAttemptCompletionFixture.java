@@ -1,7 +1,5 @@
 package com.streamarr.server.fixtures;
 
-import static com.streamarr.server.fixtures.Registrations.reg;
-
 import com.streamarr.server.domain.streaming.SourceEndedEarly;
 import com.streamarr.server.domain.streaming.StreamSession;
 import com.streamarr.server.fakes.CapturingEventPublisher;
@@ -32,14 +30,11 @@ public final class JobAttemptCompletionFixture {
       String variantLabel,
       SourceEndedEarly sourceEndedEarly) {
     var label = variantLabel == null ? StreamSession.defaultVariant() : variantLabel;
-    var attempt =
-        runtimeRegistry
-            .findById(sessionId)
-            .flatMap(session -> session.getVariantHandle(label))
-            .orElseThrow();
+    var session = runtimeRegistry.findById(sessionId).orElseThrow();
+    var attempt = session.getVariantHandle(label).orElseThrow();
     var completion =
         JobAttemptCompletedEvent.builder()
-            .registration(reg(sessionId))
+            .registration(session.getRegistration())
             .jobAttemptId(attempt.attemptId())
             .variantLabel(label)
             .startSequenceNumber(attempt.startSequenceNumber())

@@ -936,18 +936,17 @@ class SeekPriorityIT {
   // Stores the media segment as an upload of the variant's running job attempt does, which credits
   // the segment to that job attempt.
   private void storeAsUpload(UUID sessionId, String variantLabel, int index) {
-    storedSegments.addSegment(
-        registry.registrationOf(sessionId), segmentName(variantLabel, index), SEGMENT_BYTES);
-    var target =
-        transcodeExecutor.runningExecutionTarget(registry.registrationOf(sessionId), variantLabel);
-    registry
-        .findById(sessionId)
-        .flatMap(session -> session.getVariantHandle(variantLabel))
+    var session = registry.findById(sessionId).orElseThrow();
+    var registration = session.getRegistration();
+    storedSegments.addSegment(registration, segmentName(variantLabel, index), SEGMENT_BYTES);
+    var target = transcodeExecutor.runningExecutionTarget(registration, variantLabel);
+    session
+        .getVariantHandle(variantLabel)
         .filter(_ -> target.isPresent())
         .ifPresent(handle ->
             publications.onMediaSegmentPublished(
                 MediaSegmentPublishedEvent.builder()
-                    .registration(registry.registrationOf(sessionId))
+                    .registration(registration)
                     .jobAttemptId(handle.attemptId())
                     .variantLabel(variantLabel)
                     .segmentIndex(index)
