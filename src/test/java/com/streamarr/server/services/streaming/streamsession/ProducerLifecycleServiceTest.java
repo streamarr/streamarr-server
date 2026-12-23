@@ -1346,7 +1346,7 @@ class ProducerLifecycleServiceTest {
     }
 
     beforeLookup.add(() -> {
-      assertThat(lifecycle.removeSession(id)).isTrue();
+      assertThat(lifecycle.removeSession(id)).isPresent();
       lifecycle.stopForDestroy(id);
       lifecycle.forgetRecovery(id);
     });
@@ -1574,7 +1574,7 @@ class ProducerLifecycleServiceTest {
     var earlier = lifecycle.prepareRequestedVariant(id, "480p", "480p/segment0.m4s");
     recover(earlier);
     var attempt = first.getVariantHandle("480p").orElseThrow().attemptId();
-    assertThat(lifecycle.removeSession(id)).isTrue();
+    assertThat(lifecycle.removeSession(id)).isPresent();
     lifecycle.stopForDestroy(id);
     lifecycle.forgetRecovery(id);
     clock.advance(Duration.ofMinutes(1));

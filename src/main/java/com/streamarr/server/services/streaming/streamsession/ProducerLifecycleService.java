@@ -669,12 +669,12 @@ public class ProducerLifecycleService {
   }
 
   /**
-   * Removes the session from the registry under the session mutex, so an in-flight replace either
-   * completes (and its saved session is removed here) or observes the removal — a destroyed session
-   * can never be resurrected by a racing save.
+   * Removes the session from the registry under the session mutex and returns it, so an in-flight
+   * replace either completes (and its saved session is removed here) or observes the removal — a
+   * destroyed session can never be resurrected by a racing save.
    */
-  public boolean removeSession(UUID sessionId) {
-    return retire(sessionId, () -> runtimeRegistry.removeById(sessionId)).isPresent();
+  public Optional<StreamSession> removeSession(UUID sessionId) {
+    return retire(sessionId, () -> runtimeRegistry.removeById(sessionId));
   }
 
   /** {@link #removeSession}, but only when no request reached the session since the cutoff. */

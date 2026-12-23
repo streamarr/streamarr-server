@@ -291,17 +291,20 @@ public class HlsStreamingService implements StreamingService {
   }
 
   private void discardRefusedStartup(UUID sessionId) {
-    if (producerLifecycle.removeSession(sessionId)) {
-      cleanUpDestroyed(sessionId, unservedSegments::countAfterSessionStartFailed);
-    }
+    producerLifecycle
+        .removeSession(sessionId)
+        .ifPresent(removed ->
+            cleanUpDestroyed(
+                removed.getRegistration(), unservedSegments::countAfterSessionStartFailed));
   }
 
   private void rollbackFailedStartup(UUID sessionId, RuntimeException startupFailure) {
     try {
-      if (producerLifecycle.removeSession(sessionId)) {
-        tearDown(sessionId, unservedSegments::countAfterSessionStartFailed)
-            .forEach(startupFailure::addSuppressed);
-      }
+      producerLifecycle
+          .removeSession(sessionId)
+          .map(removed ->
+              tearDown(removed.getRegistration(), unservedSegments::countAfterSessionStartFailed))
+          .ifPresent(failures -> failures.forEach(startupFailure::addSuppressed));
     } catch (RuntimeException removalFailure) {
       startupFailure.addSuppressed(removalFailure);
     }
@@ -334,9 +337,10 @@ public class HlsStreamingService implements StreamingService {
 
   @Override
   public void destroySession(UUID sessionId) {
-    if (producerLifecycle.removeSession(sessionId)) {
-      cleanUpDestroyed(sessionId, unservedSegments::countAfterSessionEnded);
-    }
+    producerLifecycle
+        .removeSession(sessionId)
+        .ifPresent(removed ->
+            cleanUpDestroyed(removed.getRegistration(), unservedSegments::countAfterSessionEnded));
   }
 
   @Override
@@ -370,24 +374,27 @@ public class HlsStreamingService implements StreamingService {
     try {
       closeOwningPlaybackSession.accept(removed);
     } finally {
-      cleanUpDestroyed(removed.getSessionId(), countUnservedSegments);
+      cleanUpDestroyed(removed.getRegistration(), countUnservedSegments);
     }
   }
 
-  private void cleanUpDestroyed(UUID sessionId, Consumer<UUID> countUnservedSegments) {
-    var failures = tearDown(sessionId, countUnservedSegments);
+  private void cleanUpDestroyed(
+      StreamSessionRegistration registration, Consumer<UUID> countUnservedSegments) {
+    var failures = tearDown(registration, countUnservedSegments);
     if (!failures.isEmpty()) {
       var first = failures.getFirst();
       failures.stream().skip(1).forEach(first::addSuppressed);
       throw first;
     }
 
-    log.info("Destroyed streaming session {}", sessionId);
+    log.info("Destroyed streaming session {}", registration.streamSessionId());
   }
 
   // The session is already unreachable, so every step runs even after an earlier one fails: a
   // failed stop must not orphan its segments. Returns the failures in step order.
-  private List<RuntimeException> tearDown(UUID sessionId, Consumer<UUID> countUnservedSegments) {
+  private List<RuntimeException> tearDown(
+      StreamSessionRegistration registration, Consumer<UUID> countUnservedSegments) {
+    var sessionId = registration.streamSessionId();
     var failures = new ArrayList<RuntimeException>();
     runCollectingFailure(failures, () -> producerLifecycle.stopForDestroy(sessionId));
     runCollectingFailure(failures, () -> segmentStore.deleteSession(sessionId));
