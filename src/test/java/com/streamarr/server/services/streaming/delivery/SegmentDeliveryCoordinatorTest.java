@@ -320,7 +320,7 @@ class SegmentDeliveryCoordinatorTest {
     runtimeRegistry.save(session);
     rig.lifecycle().startFirstListedVariant(session);
     runtimeRegistry.removeById(session.getSessionId());
-    rig.coordinator().forgetSession(session.getSessionId());
+    rig.coordinator().forgetSession(session.getRegistration());
 
     var delivery =
         rig.coordinator()
@@ -358,7 +358,7 @@ class SegmentDeliveryCoordinatorTest {
     rig.lifecycle().startFirstListedVariant(session);
     destroyRaceRegistry.destroyAfterNextLookup(() -> {
       runtimeRegistry.removeById(sessionId);
-      rig.coordinator().forgetSession(sessionId);
+      rig.coordinator().forgetSession(reg(sessionId));
     });
 
     var outcome = new AtomicReference<SegmentDelivery>();
@@ -1029,7 +1029,7 @@ class SegmentDeliveryCoordinatorTest {
     var sessionId = session.getSessionId();
     lifecycle.settleCompletedJobAttempt(
         CompletedJobAttempt.builder()
-            .streamSessionId(sessionId)
+            .registration(session.getRegistration())
             .jobAttemptId(session.getHandle().orElseThrow().attemptId())
             .variantLabel(StreamSession.defaultVariant())
             .sourceEndedEarly(Optional.of(new SourceEndedEarly(40, List.of())))
@@ -3097,7 +3097,7 @@ class SegmentDeliveryCoordinatorTest {
             .pollInterval(Duration.ofMillis(1))
             .atMost(Duration.ofSeconds(5))
             .until(waiting::isAwaitingALatchWithDeadline);
-        assertThat(lifecycle.timeUntilStall(failedId, copy)).isPositive();
+        assertThat(lifecycle.timeUntilStall(reg(failedId), copy)).isPositive();
         holding.releaseHeldStop();
         holding.awaitStartedTargetCount(startedTargetsBefore + 1);
 
@@ -3242,7 +3242,7 @@ class SegmentDeliveryCoordinatorTest {
             .map(StreamSession::getRegistration)
             .contains(refused.getRegistration());
         lifecycle.stopForDestroy(refused.getRegistration());
-        coordinator.forgetSession(id);
+        coordinator.forgetSession(reg(id));
       } finally {
         holding.releaseHeldStop();
       }

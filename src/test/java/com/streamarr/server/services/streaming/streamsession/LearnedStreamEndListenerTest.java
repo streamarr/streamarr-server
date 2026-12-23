@@ -150,6 +150,25 @@ class LearnedStreamEndListenerTest {
     assertThat(learnedStreamEnds.findFor(session.getMediaFileId(), probedSnapshot)).isEmpty();
   }
 
+  // The restart names the same media file, but its probe can be newer than the report (ADR 0129).
+  @Test
+  @DisplayName("Should store nothing when the stream session started again before the report")
+  void shouldStoreNothingWhenTheStreamSessionStartedAgainBeforeTheReport() {
+    var session = savedSession(probeOf(Optional.of(probedSnapshot)));
+    runtimeRegistry.removeById(session.getSessionId());
+    runtimeRegistry.save(
+        defaultSessionBuilder()
+            .sessionId(session.getSessionId())
+            .mediaFileId(session.getMediaFileId())
+            .sourcePath(source)
+            .mediaProbe(session.getMediaProbe())
+            .build());
+
+    learnFromCompletion(completion(session, AUDIO_END));
+
+    assertThat(learnedStreamEnds.findFor(session.getMediaFileId(), probedSnapshot)).isEmpty();
+  }
+
   @Test
   @DisplayName("Should store nothing when the stream session's probe names no source snapshot")
   void shouldStoreNothingWhenTheStreamSessionsProbeNamesNoSourceSnapshot() {

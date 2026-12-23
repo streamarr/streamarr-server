@@ -18,6 +18,6 @@ public class JobAttemptProgressListener {
   @EventListener
   public void onJobAttemptProgressed(@NonNull JobAttemptProgressedEvent event) {
     producerLifecycle.restartStallClock(
-        event.streamSessionId(), event.variantLabel(), event.jobAttemptId());
+        event.registration(), event.variantLabel(), event.jobAttemptId());
   }
 }

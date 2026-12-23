@@ -403,7 +403,7 @@ public class HlsStreamingService implements StreamingService {
     runCollectingFailure(failures, () -> producerLifecycle.stopForDestroy(registration));
     runCollectingFailure(failures, () -> segmentStore.deleteSession(registration));
     runCollectingFailure(failures, () -> countUnservedSegments.accept(sessionId));
-    runCollectingFailure(failures, () -> deliveryCoordinator.forgetSession(sessionId));
+    runCollectingFailure(failures, () -> deliveryCoordinator.forgetSession(registration));
     return failures;
   }
 

@@ -59,7 +59,7 @@ record VariantMedia(@NonNull StreamSession session, @NonNull String label, @NonN
 
   Optional<VariantMedia> refresh(RuntimeStreamSessionRegistry registry) {
     return registry
-        .findById(id())
+        .find(registration())
         .filter(current -> current.offersVariant(label))
         .map(current -> source.of(current, label));
   }

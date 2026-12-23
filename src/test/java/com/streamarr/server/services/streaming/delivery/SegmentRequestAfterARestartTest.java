@@ -1,0 +1,196 @@
+package com.streamarr.server.services.streaming.delivery;
+
+import static com.streamarr.server.fixtures.HlsStreamingServiceFixture.hlsStreamingServiceBuilder;
+import static com.streamarr.server.fixtures.StreamSessionFixture.defaultLadderSessionBuilder;
+import static com.streamarr.server.fixtures.StreamSessionFixture.fullTranscodeDecision;
+import static org.assertj.core.api.Assertions.assertThat;
+import static org.awaitility.Awaitility.await;
+
+import com.streamarr.server.domain.streaming.AudioDecision;
+import com.streamarr.server.domain.streaming.AudioRendition;
+import com.streamarr.server.domain.streaming.SessionAudioDelivery;
+import com.streamarr.server.domain.streaming.StreamSession;
+import com.streamarr.server.domain.streaming.StreamSessionRegistration;
+import com.streamarr.server.domain.streaming.TranscodeHandle;
+import com.streamarr.server.fakes.FakePlaybackAuthorityGate;
+import com.streamarr.server.fakes.FakeRuntimeStreamSessionRegistry;
+import com.streamarr.server.fakes.FakeSegmentStore;
+import com.streamarr.server.fakes.FakeTranscodeExecutor;
+import com.streamarr.server.fixtures.StreamingRigFixture;
+import com.streamarr.server.properties.StreamingProperties;
+import com.streamarr.server.services.streaming.streamsession.HlsStreamingService;
+import com.streamarr.server.support.BoundedTask;
+import java.time.Duration;
+import java.time.Instant;
+import java.util.List;
+import java.util.UUID;
+import java.util.concurrent.atomic.AtomicReference;
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.DisplayName;
+import org.junit.jupiter.api.Tag;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.EnumSource;
+
+/**
+ * A segment request names the start of the stream session that it found (ADR 0129). After that
+ * start ended, the request ends too, and the start that runs now never notices it.
+ */
+@Tag("UnitTest")
+@DisplayName("Segment Request After A Restart Tests")
+class SegmentRequestAfterARestartTest {
+
+  private static final Duration BOUND = Duration.ofSeconds(5);
+  private static final int DEFAULT_TRACK = 1;
+  private static final int OTHER_TRACK = 2;
+  private static final StreamingProperties PROPERTIES =
+      StreamingProperties.builder()
+          .targetSegmentDuration(Duration.ofSeconds(6))
+          .sessionTimeout(Duration.ofSeconds(60))
+          .build();
+
+  private enum Requested {
+    VIDEO,
+    AUDIO_RENDITION
+  }
+
+  private final FakeTranscodeExecutor workers = new FakeTranscodeExecutor();
+  private final FakeSegmentStore segments = new FakeSegmentStore();
+  private final UUID streamSessionId = UUID.randomUUID();
+  private SegmentDeliveryCoordinator coordinator;
+  private HlsStreamingService streaming;
+
+  @BeforeEach
+  void setUp() {
+    var registry = new FakeRuntimeStreamSessionRegistry();
+    var rig =
+        StreamingRigFixture.streamingRigBuilder()
+            .transcodeExecutor(workers)
+            .segmentStore(segments)
+            .properties(PROPERTIES)
+            .runtimeRegistry(registry)
+            .heldRequests(workers.heldSegmentRequests())
+            .build();
+    coordinator = rig.coordinator();
+    streaming =
+        hlsStreamingServiceBuilder()
+            .transcodeExecutor(workers)
+            .segmentStore(segments)
+            .properties(PROPERTIES)
+            .authorityGate(new FakePlaybackAuthorityGate())
+            .runtimeRegistry(registry)
+            .producerLifecycle(rig.lifecycle())
+            .deliveryCoordinator(coordinator)
+            .unservedSegments(rig.unservedSegments())
+            .build();
+  }
+
+  // The restart comes between the request's look into the store and its look at the job attempt.
+  @ParameterizedTest(name = "{0}")
+  @EnumSource(Requested.class)
+  @DisplayName(
+      "Should end a held request and leave the restarted stream session as it is when the stream"
+          + " session starts again before the request looks at its job attempt")
+  void shouldEndAHeldRequestAndLeaveTheRestartAsItIsWhenTheStreamSessionStartsAgain(
+      Requested requested) throws Exception {
+    var ended = started();
+    play(ended);
+
+    try (var request = request(requested, ended, 5)) {
+      awaitHeld(request);
+      var restarted = new AtomicReference<StreamSession>();
+      var playing = new AtomicReference<TranscodeHandle>();
+      segments.afterNextMiss(() -> {
+        restarted.set(startAgain());
+        playing.set(play(restarted.get()));
+        restarted.get().setLastAccessedAt(Instant.EPOCH);
+      });
+      wake(requested);
+
+      assertThat(request.await(BOUND)).isInstanceOf(SegmentDelivery.SessionEnded.class);
+      assertThat(restarted.get().getVariantHandle("480p")).contains(playing.get());
+      assertThat(restarted.get().getLastAccessedAt()).isEqualTo(Instant.EPOCH);
+    }
+  }
+
+  // The request found its stream session just before a sweep ended it.
+  @ParameterizedTest(name = "{0}")
+  @EnumSource(Requested.class)
+  @DisplayName(
+      "Should start no job attempt in the restarted stream session when a request from before the"
+          + " restart arrives after it")
+  void shouldStartNoJobAttemptWhenARequestFromBeforeTheRestartArrivesAfterIt(Requested requested)
+      throws Exception {
+    var ended = started();
+    play(ended);
+    var restarted = startAgain();
+    var startedBefore = workers.getStartedRequests().size();
+
+    try (var request = request(requested, ended, 40)) {
+      assertThat(request.await(BOUND)).isInstanceOf(SegmentDelivery.SessionEnded.class);
+    }
+
+    assertThat(workers.getStartedRequests()).hasSize(startedBefore);
+    assertThat(restarted.getVariantHandles()).isEmpty();
+  }
+
+  private StreamSession started() {
+    var session =
+        defaultLadderSessionBuilder()
+            .registration(StreamSessionRegistration.forStartOf(streamSessionId))
+            .transcodeDecision(
+                fullTranscodeDecision("h264").toBuilder().audioDelivery(renditions()).build())
+            .build();
+    assertThat(streaming.startAgain(session)).isTrue();
+    return session;
+  }
+
+  private StreamSession startAgain() {
+    streaming.destroySession(streamSessionId);
+    return started();
+  }
+
+  // The player's first request starts the job attempt of the first-listed variant.
+  private TranscodeHandle play(StreamSession session) {
+    segments.addSegment(session.getRegistration(), "480p/init.mp4", new byte[] {1});
+    coordinator.deliver(session.getRegistration(), "480p", "480p/init.mp4");
+    return session.getVariantHandle("480p").orElseThrow();
+  }
+
+  private BoundedTask<SegmentDelivery> request(
+      Requested requested, StreamSession session, int segmentIndex) {
+    var registration = session.getRegistration();
+    var name = "segment" + segmentIndex + ".m4s";
+    return BoundedTask.start(() ->
+        switch (requested) {
+          case VIDEO -> coordinator.deliver(registration, "480p", "480p/" + name);
+          case AUDIO_RENDITION ->
+              coordinator.deliverAudioRendition(registration, OTHER_TRACK, name);
+        });
+  }
+
+  private void wake(Requested requested) {
+    switch (requested) {
+      case VIDEO -> workers.heldSegmentRequests().wakeVariant(streamSessionId, "480p");
+      case AUDIO_RENDITION ->
+          workers.heldSegmentRequests().wakeAudioRendition(streamSessionId, OTHER_TRACK);
+    }
+  }
+
+  private static void awaitHeld(BoundedTask<SegmentDelivery> request) {
+    await()
+        .pollInterval(Duration.ofMillis(1))
+        .atMost(BOUND)
+        .until(request::isAwaitingALatchWithDeadline);
+  }
+
+  private static SessionAudioDelivery renditions() {
+    return SessionAudioDelivery.Renditions.builder()
+        .defaultTrackStreamIndex(DEFAULT_TRACK)
+        .renditions(
+            List.of(
+                new AudioRendition(DEFAULT_TRACK, AudioDecision.stereoAac()),
+                new AudioRendition(OTHER_TRACK, AudioDecision.stereoAac())))
+        .replacementAudioTrackStreamIndexes(List.of())
+        .build();
+  }
+}

@@ -29,16 +29,6 @@ public class InMemoryStreamSessionRegistry implements RuntimeStreamSessionRegist
   }
 
   @Override
-  public void touch(UUID sessionId, Instant accessedAt) {
-    sessions.computeIfPresent(
-        sessionId,
-        (_, session) -> {
-          moveLastAccessForward(session, accessedAt);
-          return session;
-        });
-  }
-
-  @Override
   public boolean touch(
       @NonNull StreamSessionRegistration registration, @NonNull Instant accessedAt) {
     var touched = new AtomicBoolean();
