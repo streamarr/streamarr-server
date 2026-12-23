@@ -346,7 +346,7 @@ class PlaybackSessionStateTest {
         starting()
             .after(startOf(encode))
             .state()
-            .after(aClientReportOn(PLAYING, NEXT))
+            .after(aSwitchToEnglishSubtitles())
             .state()
             .after(aReportOf(late, encode, LATER))
             .state();
