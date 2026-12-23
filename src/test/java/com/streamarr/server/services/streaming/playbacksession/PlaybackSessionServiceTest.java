@@ -6073,6 +6073,29 @@ class PlaybackSessionServiceTest {
     assertThat(streams.getAllSessions()).isEmpty();
   }
 
+  // Nothing plays while a recovery starts, so the retention counts from the failure.
+  @Test
+  @DisplayName(
+      "Should keep playback open when a recovery starts after the client only streamed for longer"
+          + " than the retention")
+  void shouldKeepPlaybackOpenWhenARecoveryStartsAfterTheClientOnlyStreamedForLongerThanRetained() {
+    var work = new ConcurrentLinkedQueue<Runnable>();
+    var playback = serviceRunning(work::add).maximumFormatAttempts(2).build();
+    var command = startCommand().build();
+    var initial = accepted(playback.start(command));
+    clock.advance(Duration.ofHours(25));
+    readySession(initial).setLastAccessedAt(clock.instant());
+    playback.onVideoCopyOutputMismatch(
+        new VideoCopyOutputMismatchEvent(
+            initial.currentFormatAttempt().registration(), UUID.randomUUID(), "default"));
+
+    playback.reapExpired(clock.instant(), RETENTION);
+    drain(work);
+
+    assertThat(playback.access(request(initial, command)))
+        .hasValueSatisfying(recovered -> assertThat(recovered.formatAttemptCount()).isEqualTo(2));
+  }
+
   @Test
   @DisplayName("Should expire idle playback when only a subscription observes its state")
   void shouldExpireIdlePlaybackWhenOnlyASubscriptionObservesItsState() {
