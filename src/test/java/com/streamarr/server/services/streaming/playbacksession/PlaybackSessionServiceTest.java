@@ -6471,12 +6471,12 @@ class PlaybackSessionServiceTest {
     playback.reportFormatFailure(report(initial, command).build());
     authority.deny();
 
-    playback.abandonStart(initial.playbackSessionId(), started);
+    playback.rollbackUnpublishedStart(initial.playbackSessionId(), started);
 
     assertThat(playback.access(request(initial, command))).isEmpty();
     assertThat(streams.getAllSessions()).isEmpty();
     drain(work);
-    playback.abandonStart(initial.playbackSessionId(), started);
+    playback.rollbackUnpublishedStart(initial.playbackSessionId(), started);
     assertThat(streams.getAllSessions()).isEmpty();
   }
 

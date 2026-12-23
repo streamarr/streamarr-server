@@ -94,7 +94,7 @@ class PlaybackSessionRestartDuringCloseTest {
     service.close(request());
     playAgain(startedAgain);
 
-    service.abandonStart(start.playbackSessionId(), first.getRegistration());
+    service.rollbackUnpublishedStart(start.playbackSessionId(), first.getRegistration());
 
     assertThatThePlaybackSessionPlays(startedAgain);
   }
@@ -191,9 +191,9 @@ class PlaybackSessionRestartDuringCloseTest {
     return Stream.of(
         Named.of("client stop", (test, _) -> test.service.close(test.request())),
         Named.of(
-            "abandoned start",
+            "rolled-back start",
             (test, current) ->
-                test.service.abandonStart(
+                test.service.rollbackUnpublishedStart(
                     test.start.playbackSessionId(), current.getRegistration())),
         Named.of(
             "expired stream session",

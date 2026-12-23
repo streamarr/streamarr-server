@@ -554,7 +554,7 @@ public class PlaybackSessionService implements AutoCloseable {
    * Rolls back the unpublished start whose format attempt {@code started} the caller received,
    * including any format attempt reserved since. A playback session that started again stays open.
    */
-  public void abandonStart(
+  public void rollbackUnpublishedStart(
       @NonNull UUID playbackSessionId, @NonNull StreamSessionRegistration started) {
     var playback = sessions.get(playbackSessionId);
     if (playback == null) {
