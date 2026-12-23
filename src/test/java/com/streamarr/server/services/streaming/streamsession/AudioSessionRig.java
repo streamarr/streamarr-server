@@ -3,11 +3,11 @@ package com.streamarr.server.services.streaming.streamsession;
 import static com.streamarr.server.fixtures.ClientCapabilityDeclarationFixture.aacEntryBuilder;
 import static com.streamarr.server.fixtures.ClientCapabilityDeclarationFixture.audioEntryBuilder;
 import static com.streamarr.server.fixtures.ClientCapabilityDeclarationFixture.defaultDeclarationBuilder;
-import static com.streamarr.server.fixtures.HlsStreamingServiceFixture.hlsStreamingServiceBuilder;
 import static com.streamarr.server.fixtures.PlaybackLanguagePreferencesFixture.noLanguagePreferences;
 import static com.streamarr.server.fixtures.PlaybackProbeServiceFixture.playbackProbeServiceBuilder;
 import static com.streamarr.server.fixtures.StreamSessionFixture.createStreamSessionCommandBuilder;
 import static com.streamarr.server.fixtures.StreamSessionFixture.defaultProbeBuilder;
+import static com.streamarr.server.fixtures.StreamSessionServiceFixture.streamSessionServiceBuilder;
 import static com.streamarr.server.support.OutcomeTestSupport.accepted;
 
 import com.streamarr.server.domain.media.MediaFile;
@@ -73,7 +73,7 @@ import lombok.Builder;
 import lombok.NonNull;
 
 /**
- * An HLS streaming service over fakes that starts sessions of one file: video at index 0, then each
+ * A stream session service over fakes that starts sessions of one file: video at index 0, then each
  * requested track in order. Declarations hold a stereo AAC entry, segments last 6 s, and the header
  * states each stream's end unless the request says a keyframe packet scan read the ends.
  */
@@ -94,7 +94,7 @@ public final class AudioSessionRig {
       new FakeRuntimeStreamSessionRegistry();
   private final FakeMediaFileContainerInfoRepository probeResults =
       new FakeMediaFileContainerInfoRepository();
-  private final HlsStreamingService service;
+  private final StreamSessionService service;
   private final ProducerLifecycleService lifecycle;
   private final SegmentDeliveryCoordinator coordinator;
   private final SimpleMeterRegistry meters = new SimpleMeterRegistry();
@@ -125,7 +125,7 @@ public final class AudioSessionRig {
     coordinator = rig.coordinator();
     unservedSegments = rig.unservedSegments();
     service =
-        hlsStreamingServiceBuilder()
+        streamSessionServiceBuilder()
             .mediaFileRepository(mediaFiles)
             .transcodeExecutor(transcodeExecutor)
             .segmentStore(segmentStore)

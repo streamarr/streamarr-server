@@ -340,7 +340,8 @@ final class StartDecider {
     return isAtOrPast(command.startPosition(), mediaEnd);
   }
 
-  // A finished resume needs a compatible format's grid, but no free encoder and no room.
+  // A start at or past the media end needs a compatible format's grid, but no free encoder and no
+  // room.
   private Optional<TranscodeDecision> finishedEncodeCandidate(
       CreateStreamSessionCommand command, TranscodeDecisionRequest request) {
     if (command.startPosition().isEmpty()) {

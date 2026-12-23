@@ -112,8 +112,8 @@ abstract class AbstractStoredSegmentIntegrationTest extends AbstractIntegrationT
   String segmentPathAndQuery() {
     return "%s?t=%s"
         .formatted(
-            resourceOf(session.getSessionId(), "segment0.m4s"),
-            authTestSupport.playbackBearer(identity, session.getSessionId()));
+            resourceOf(session.getStreamSessionId(), "segment0.m4s"),
+            authTestSupport.playbackBearer(identity, session.getStreamSessionId()));
   }
 
   /** Stores segments as files and can delete a start's segments right after one of them opens. */

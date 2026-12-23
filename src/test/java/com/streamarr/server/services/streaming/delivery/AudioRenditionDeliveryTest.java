@@ -84,7 +84,7 @@ class AudioRenditionDeliveryTest {
     coordinator = rig.coordinator();
   }
 
-  // Destroying each session ends every request still held on it, so no request outlives its test.
+  // Ending each session ends every request still held on it, so no request outlives its test.
   @AfterEach
   void tearDown() {
     sessionIds.forEach(sessionId -> {
@@ -103,9 +103,9 @@ class AudioRenditionDeliveryTest {
                 fullTranscodeDecision("h264").toBuilder().audioDelivery(renditions()).build())
             .build();
     runtimeRegistry.save(session);
-    sessionIds.add(session.getSessionId());
+    sessionIds.add(session.getStreamSessionId());
     lifecycle.startFirstListedVariant(session);
-    return session.getSessionId();
+    return session.getStreamSessionId();
   }
 
   private static SessionAudioDelivery renditions() {

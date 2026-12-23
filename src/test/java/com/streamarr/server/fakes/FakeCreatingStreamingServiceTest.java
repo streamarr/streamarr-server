@@ -18,15 +18,15 @@ class FakeCreatingStreamingServiceTest {
   private final FakeRuntimeStreamSessionRegistry registry = new FakeRuntimeStreamSessionRegistry();
   private final FakeCreatingStreamingService streams = new FakeCreatingStreamingService(registry);
   private final StreamSession session = defaultSessionBuilder().build();
-  private final UUID id = session.getSessionId();
+  private final UUID id = session.getStreamSessionId();
 
   @Test
   @DisplayName("Should fail the cleanup when the stream session starts just before its removal")
   void shouldFailTheCleanupWhenTheStreamSessionStartsJustBeforeItsRemoval() {
-    streams.failNextDestroy(id);
+    streams.failNextEnd(id);
     registry.beforeNextRemoval(() -> streams.startAgain(session));
 
-    assertThatThrownBy(() -> streams.destroySession(session.getRegistration()))
+    assertThatThrownBy(() -> streams.endStreamSession(session.getRegistration()))
         .hasMessage("Child cleanup failed");
 
     assertThat(streams.getAllSessions()).isEmpty();
@@ -38,14 +38,14 @@ class FakeCreatingStreamingServiceTest {
           + " this one")
   void shouldKeepTheFailureForTheNextRemovalWhenTheStreamSessionLeavesJustBeforeThisOne() {
     streams.addSession(session);
-    streams.failNextDestroy(id);
+    streams.failNextEnd(id);
     registry.beforeNextRemoval(() -> registry.remove(session.getRegistration()));
 
-    assertThatCode(() -> streams.destroySession(session.getRegistration()))
+    assertThatCode(() -> streams.endStreamSession(session.getRegistration()))
         .doesNotThrowAnyException();
 
     streams.addSession(session);
-    assertThatThrownBy(() -> streams.destroySession(session.getRegistration()))
+    assertThatThrownBy(() -> streams.endStreamSession(session.getRegistration()))
         .hasMessage("Child cleanup failed");
   }
 }

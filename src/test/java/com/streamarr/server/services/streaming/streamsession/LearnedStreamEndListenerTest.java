@@ -159,7 +159,7 @@ class LearnedStreamEndListenerTest {
     runtimeRegistry.remove(session.getRegistration());
     runtimeRegistry.save(
         defaultSessionBuilder()
-            .registration(StreamSessionRegistration.forStartOf(session.getSessionId()))
+            .registration(StreamSessionRegistration.forStartOf(session.getStreamSessionId()))
             .mediaFileId(session.getMediaFileId())
             .sourcePath(source)
             .mediaProbe(session.getMediaProbe())
@@ -342,7 +342,7 @@ class LearnedStreamEndListenerTest {
       context.publishEvent(completion(session, AUDIO_END));
     }
 
-    assertThat(runtimeRegistry.findById(session.getSessionId())).isEmpty();
+    assertThat(runtimeRegistry.findById(session.getStreamSessionId())).isEmpty();
     assertThat(learnedStreamEnds.findFor(session.getMediaFileId(), probedSnapshot)).hasSize(1);
   }
 

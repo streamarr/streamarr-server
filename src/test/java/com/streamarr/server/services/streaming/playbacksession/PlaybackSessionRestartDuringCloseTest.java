@@ -56,7 +56,7 @@ class PlaybackSessionRestartDuringCloseTest {
     var earlier = started();
     var current = playedAfterAFormatFailureOf(earlier);
     var startedAgain = sameSessionStartedAgain(earlier);
-    streams.beforeNextDestroy(() -> playAgain(startedAgain));
+    streams.beforeNextEnd(() -> playAgain(startedAgain));
 
     close.of(this, current);
     playAgain(startedAgain);
@@ -72,7 +72,7 @@ class PlaybackSessionRestartDuringCloseTest {
     var earlier = started();
     var current = playedAfterAFormatFailureOf(earlier);
     var startedAgain = sameSessionStartedAgain(earlier);
-    streams.failNextDestroy(current.getSessionId());
+    streams.failNextEnd(current.getStreamSessionId());
 
     assertThatThrownBy(() -> close.of(this, current)).hasMessage("Child cleanup failed");
 
@@ -94,7 +94,7 @@ class PlaybackSessionRestartDuringCloseTest {
     service.close(request());
     playAgain(startedAgain);
 
-    service.abandonStart(start.playbackSessionId(), first.getRegistration());
+    service.rollbackUnpublishedStart(start.playbackSessionId(), first.getRegistration());
 
     assertThatThePlaybackSessionPlays(startedAgain);
   }
@@ -106,7 +106,7 @@ class PlaybackSessionRestartDuringCloseTest {
   void shouldAnswerTheOwnerWithoutALiveAuthorityCheckWhenThePlaybackSessionIsClosing() {
     started();
     var answersWhileClosing = new ArrayList<Optional<PlaybackSessionSnapshot>>();
-    streams.beforeNextDestroy(() -> {
+    streams.beforeNextEnd(() -> {
       authority.cannotDecide();
       answersWhileClosing.add(service.access(request()));
     });
@@ -123,7 +123,7 @@ class PlaybackSessionRestartDuringCloseTest {
   void shouldAcknowledgeARepeatedClientStopWithoutALiveAuthorityCheckWhenItIsClosing() {
     started();
     var repeatedStopReturned = new AtomicBoolean();
-    streams.beforeNextDestroy(() -> {
+    streams.beforeNextEnd(() -> {
       authority.cannotDecide();
       service.close(request());
       repeatedStopReturned.set(true);
@@ -147,7 +147,7 @@ class PlaybackSessionRestartDuringCloseTest {
     var changesAtTheCleanup = new ArrayList<Integer>();
     events.clear();
     events.whilePublishing(_ -> heldAtTheChange.add(service.holds(start.playbackSessionId())));
-    streams.beforeNextDestroy(() -> changesAtTheCleanup.add(publishedChanges().size()));
+    streams.beforeNextEnd(() -> changesAtTheCleanup.add(publishedChanges().size()));
 
     close.of(this, current);
 
@@ -191,9 +191,9 @@ class PlaybackSessionRestartDuringCloseTest {
     return Stream.of(
         Named.of("client stop", (test, _) -> test.service.close(test.request())),
         Named.of(
-            "abandoned start",
+            "rolled-back start",
             (test, current) ->
-                test.service.abandonStart(
+                test.service.rollbackUnpublishedStart(
                     test.start.playbackSessionId(), current.getRegistration())),
         Named.of(
             "expired stream session",
@@ -223,12 +223,12 @@ class PlaybackSessionRestartDuringCloseTest {
     service.reportFormatFailure(
         ReportPlaybackFormatFailureCommand.builder()
             .playbackSessionId(start.playbackSessionId())
-            .streamSessionId(failed.getSessionId())
+            .streamSessionId(failed.getStreamSessionId())
             .identity(start.identity())
             .reason(PlaybackFormatFailure.DECODE_ERROR)
             .build());
     var current = playing();
-    assertThat(current.getSessionId()).isNotEqualTo(failed.getSessionId());
+    assertThat(current.getStreamSessionId()).isNotEqualTo(failed.getStreamSessionId());
     return current;
   }
 
@@ -239,7 +239,7 @@ class PlaybackSessionRestartDuringCloseTest {
 
   private StreamSession sameSessionStartedAgain(StreamSession ended) {
     return defaultSessionBuilder()
-        .registration(StreamSessionRegistration.forStartOf(ended.getSessionId()))
+        .registration(StreamSessionRegistration.forStartOf(ended.getStreamSessionId()))
         .playbackSessionId(start.playbackSessionId())
         .mediaFileId(start.mediaFileId())
         .authority(start.identity().playbackAuthority())
@@ -257,7 +257,7 @@ class PlaybackSessionRestartDuringCloseTest {
   }
 
   private void assertThatThePlaybackSessionPlays(StreamSession session) {
-    assertThat(streams.findSession(session.getSessionId())).containsSame(session);
+    assertThat(streams.findSession(session.getStreamSessionId())).containsSame(session);
     assertThat(service.access(request()))
         .map(PlaybackSessionSnapshot::currentFormatAttempt)
         .contains(new PlaybackFormatAttempt.Ready(session));

@@ -89,9 +89,9 @@ class StreamErrorResponseIT extends AbstractIntegrationTest {
   void shouldAnswerServerErrorWhenMediaSegmentDeliveryFailsUnexpectedly() throws Exception {
     var session = StreamSessionFixture.buildActiveSession();
     STUB_SERVICE.addSession(session);
-    var token = playbackToken(session.getSessionId());
+    var token = playbackToken(session.getStreamSessionId());
 
-    var response = get(resourceOf(session.getSessionId(), "segment0.m4s"), token);
+    var response = get(resourceOf(session.getStreamSessionId(), "segment0.m4s"), token);
 
     assertServerErrorWithoutDetail(response, token);
   }
@@ -103,9 +103,9 @@ class StreamErrorResponseIT extends AbstractIntegrationTest {
       throws Exception {
     var session = StreamSessionFixture.buildActiveSession();
     STUB_SERVICE.addSession(session);
-    var token = playbackToken(session.getSessionId());
+    var token = playbackToken(session.getStreamSessionId());
 
-    var response = get(resourceOf(session.getSessionId(), "init.mp4"), token);
+    var response = get(resourceOf(session.getStreamSessionId(), "init.mp4"), token);
 
     assertServerErrorWithoutDetail(response, token);
   }
@@ -114,7 +114,7 @@ class StreamErrorResponseIT extends AbstractIntegrationTest {
   @DisplayName("Should answer a server error when a playlist request fails unexpectedly")
   void shouldAnswerServerErrorWhenPlaylistRequestFailsUnexpectedly() throws Exception {
     var session = StreamSessionFixture.buildActiveSession();
-    var sessionId = session.getSessionId();
+    var sessionId = session.getStreamSessionId();
     STUB_SERVICE.addSession(session);
     STUB_SERVICE.failAccess(sessionId, new IllegalStateException(FAILURE_DETAIL));
     var token = playbackToken(sessionId);
@@ -132,8 +132,8 @@ class StreamErrorResponseIT extends AbstractIntegrationTest {
 
     var response =
         get(
-            resourceOf(session.getSessionId(), "master.m3u8"),
-            playbackToken(session.getSessionId()));
+            resourceOf(session.getStreamSessionId(), "master.m3u8"),
+            playbackToken(session.getStreamSessionId()));
 
     assertThat(response.statusCode()).isEqualTo(404);
   }

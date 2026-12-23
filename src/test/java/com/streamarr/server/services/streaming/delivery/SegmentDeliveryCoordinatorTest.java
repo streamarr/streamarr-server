@@ -1,6 +1,5 @@
 package com.streamarr.server.services.streaming.delivery;
 
-import static com.streamarr.server.fixtures.HlsStreamingServiceFixture.hlsStreamingServiceBuilder;
 import static com.streamarr.server.fixtures.MediaSegmentUploadFixture.publishedByRunningJobAttempt;
 import static com.streamarr.server.fixtures.Registrations.reg;
 import static com.streamarr.server.fixtures.SegmentRequestFixture.earliestArrivingSegmentRequestBuilder;
@@ -10,6 +9,7 @@ import static com.streamarr.server.fixtures.StreamSessionFixture.defaultSessionB
 import static com.streamarr.server.fixtures.StreamSessionFixture.fullTranscodeDecision;
 import static com.streamarr.server.fixtures.StreamSessionFixture.remuxDecision;
 import static com.streamarr.server.fixtures.StreamSessionFixture.sessionWithDurationBuilder;
+import static com.streamarr.server.fixtures.StreamSessionServiceFixture.streamSessionServiceBuilder;
 import static com.streamarr.server.fixtures.WorkerVerifiedEncoderFixture.h264Nvenc;
 import static com.streamarr.server.fixtures.WorkerVerifiedEncoderFixture.libx264;
 import static org.assertj.core.api.Assertions.assertThat;
@@ -48,11 +48,11 @@ import com.streamarr.server.services.streaming.events.JobAttemptCompletedEvent;
 import com.streamarr.server.services.streaming.events.RequestedVariantHardwareEncoderFailedEvent;
 import com.streamarr.server.services.streaming.segment.SegmentNames;
 import com.streamarr.server.services.streaming.streamsession.EndedStarts;
-import com.streamarr.server.services.streaming.streamsession.HlsStreamingService;
 import com.streamarr.server.services.streaming.streamsession.MediaSegmentPublicationListener;
 import com.streamarr.server.services.streaming.streamsession.ProducerLifecycleService;
 import com.streamarr.server.services.streaming.streamsession.RecoveryResult;
 import com.streamarr.server.services.streaming.streamsession.ShortCopyListener;
+import com.streamarr.server.services.streaming.streamsession.StreamSessionService;
 import com.streamarr.server.support.BoundedTask;
 import com.streamarr.server.support.HangingCleanup;
 import io.micrometer.core.instrument.simple.SimpleMeterRegistry;
@@ -191,14 +191,14 @@ class SegmentDeliveryCoordinatorTest {
     transcodeExecutor.awaitLivenessCheckCount(looks + 1);
   }
 
-  // Destroys the session as the service does. Its removal waits for the session mutex, so a
-  // replacement in flight cannot save the destroyed session back into the registry.
-  private void destroy(UUID sessionId) {
-    streamingService().destroySession(reg(sessionId));
+  // Ends the session as the service does. Its removal waits for the session mutex, so a
+  // replacement in flight cannot save the ended session back into the registry.
+  private void end(UUID sessionId) {
+    streamingService().endStreamSession(reg(sessionId));
   }
 
-  private HlsStreamingService streamingService() {
-    return hlsStreamingServiceBuilder()
+  private StreamSessionService streamingService() {
+    return streamSessionServiceBuilder()
         .meterRegistry(new SimpleMeterRegistry())
         .segmentStore(segmentStore)
         .runtimeRegistry(runtimeRegistry)
@@ -226,7 +226,7 @@ class SegmentDeliveryCoordinatorTest {
                 .variantLabel(StreamSession.defaultVariant())
                 .build());
     assertThat(copy.getShortCopy()).isPresent();
-    transcodeExecutor.markDead(copy.getSessionId());
+    transcodeExecutor.markDead(copy.getStreamSessionId());
   }
 
   // Delivers on its own thread and returns once the request waits without a deadline for a wake,
@@ -312,8 +312,8 @@ class SegmentDeliveryCoordinatorTest {
   }
 
   @Test
-  @DisplayName("Should hold no request when a request reaches a destroyed session")
-  void shouldHoldNoRequestWhenARequestReachesADestroyedSession() {
+  @DisplayName("Should hold no request when a request reaches an ended stream session")
+  void shouldHoldNoRequestWhenARequestReachesAnEndedStreamSession() {
     var meterRegistry = new SimpleMeterRegistry();
     var rig =
         StreamingRigFixture.streamingRigBuilder()
@@ -354,17 +354,19 @@ class SegmentDeliveryCoordinatorTest {
 
   @Test
   @DisplayName(
-      "Should return session ended without entering recovery when destruction follows the initial session lookup")
-  void shouldReturnSessionEndedWithoutEnteringRecoveryWhenDestructionFollowsInitialSessionLookup()
-      throws Exception {
-    var destroyRaceRegistry = new DestroyAfterLookupRegistry();
-    runtimeRegistry = destroyRaceRegistry;
+      "Should return session ended without entering recovery when the stream session ends after the"
+          + " initial session lookup")
+  void
+      shouldReturnSessionEndedWithoutEnteringRecoveryWhenTheStreamSessionEndsAfterInitialSessionLookup()
+          throws Exception {
+    var endRaceRegistry = new EndAfterLookupRegistry();
+    runtimeRegistry = endRaceRegistry;
     var rig = rigWith(transcodeExecutor, segmentStore);
     var session = defaultSessionBuilder().build();
-    var sessionId = session.getSessionId();
+    var sessionId = session.getStreamSessionId();
     runtimeRegistry.save(session);
     rig.lifecycle().startFirstListedVariant(session);
-    destroyRaceRegistry.destroyAfterNextLookup(() -> {
+    endRaceRegistry.endAfterNextLookup(() -> {
       runtimeRegistry.remove(session.getRegistration());
       rig.coordinator().forgetSession(reg(sessionId));
     });
@@ -372,7 +374,7 @@ class SegmentDeliveryCoordinatorTest {
     var outcome = new AtomicReference<SegmentDelivery>();
     var delivery =
         Thread.ofVirtual()
-            .name("delivery-destroy-race")
+            .name("delivery-end-race")
             .start(() ->
                 outcome.set(
                     rig.coordinator()
@@ -397,7 +399,7 @@ class SegmentDeliveryCoordinatorTest {
     var trapStore = new TrapSegmentStore();
     var rig = rigWith(transcodeExecutor, trapStore);
     var session = defaultSessionBuilder().build();
-    var sessionId = session.getSessionId();
+    var sessionId = session.getStreamSessionId();
     runtimeRegistry.save(session);
     rig.lifecycle().startFirstListedVariant(session);
     transcodeExecutor.setExecutionTargets(List.of(TARGET_A, TARGET_B));
@@ -435,7 +437,7 @@ class SegmentDeliveryCoordinatorTest {
   void shouldHoldARequestPastTheNormalEndWithoutAJobAttemptUntilTheStreamSessionEnds()
       throws Exception {
     var copy = startedSession();
-    var sessionId = copy.getSessionId();
+    var sessionId = copy.getStreamSessionId();
     upload(sessionId, "segment0.m4s", new byte[] {1});
     upload(sessionId, "segment1.m4s", new byte[] {2});
     completeShort(copy);
@@ -447,7 +449,7 @@ class SegmentDeliveryCoordinatorTest {
           .extracting(StoredSegments::bytes)
           .isEqualTo(new byte[] {2});
       assertThat(transcodeExecutor.getStartedRequests()).hasSize(startedBefore);
-      destroy(sessionId);
+      end(sessionId);
       assertThat(pastTheEnd.await(Duration.ofSeconds(2)))
           .isEqualTo(new SegmentDelivery.SessionEnded());
     }
@@ -458,18 +460,18 @@ class SegmentDeliveryCoordinatorTest {
   @ParameterizedTest
   @ValueSource(strings = {"init.mp4", "segment0.m4s"})
   @DisplayName(
-      "Should hold a request of a finished resume without a job attempt until the stream session"
-          + " ends")
-  void shouldHoldARequestOfAFinishedResumeWithoutAJobAttemptUntilTheStreamSessionEnds(
+      "Should hold a request without a job attempt until the stream session ends when it starts at"
+          + " or past its media end")
+  void shouldHoldARequestWithoutAJobAttemptUntilTheStreamSessionEndsWhenItStartsAtOrPastItsMediaEnd(
       String segmentName) throws Exception {
     var finished = defaultSessionBuilder().startPosition(Duration.ofDays(1)).build();
     assertThat(finished.getNormalEnd()).isPresent();
     runtimeRegistry.save(finished);
-    var sessionId = finished.getSessionId();
+    var sessionId = finished.getStreamSessionId();
 
     try (var held = deliveryHeldWithoutDeadline(sessionId, segmentName)) {
       assertThat(transcodeExecutor.getStartedRequests()).isEmpty();
-      destroy(sessionId);
+      end(sessionId);
       assertThat(held.await(Duration.ofSeconds(2))).isEqualTo(new SegmentDelivery.SessionEnded());
     }
   }
@@ -492,7 +494,7 @@ class SegmentDeliveryCoordinatorTest {
           awaitTheRelease(mayGoOn);
         };
 
-    try (var held = deliveryHeldWithoutDeadline(finished.getSessionId(), "segment0.m4s");
+    try (var held = deliveryHeldWithoutDeadline(finished.getStreamSessionId(), "segment0.m4s");
         var ending = BoundedTask.start(() -> endWhile(finished, step, hang))) {
       assertThat(reached.await(5, TimeUnit.SECONDS)).isTrue();
 
@@ -521,7 +523,7 @@ class SegmentDeliveryCoordinatorTest {
         var request =
             BoundedTask.start(() -> {
               beforeThisThreadsLock(
-                  mutexes, earlierLocks, () -> end.begin(() -> destroy(session.getSessionId())));
+                  mutexes, earlierLocks, () -> end.begin(() -> end(session.getStreamSessionId())));
               return coordinator.deliver(
                   session.getRegistration(), StreamSession.defaultVariant(), "segment1.m4s");
             })) {
@@ -550,7 +552,7 @@ class SegmentDeliveryCoordinatorTest {
         var request =
             BoundedTask.start(() -> {
               beforeThisThreadsLock(
-                  mutexes, 1, () -> end.begin(() -> destroy(session.getSessionId())));
+                  mutexes, 1, () -> end.begin(() -> end(session.getStreamSessionId())));
               return coordinator.deliver(registration, "1080p", "1080p/segment1.m4s");
             })) {
       assertThat(StoredSegments.bytes(request.await(Duration.ofSeconds(2)))).containsExactly(1);
@@ -588,11 +590,11 @@ class SegmentDeliveryCoordinatorTest {
                   session.getRegistration(), Instant.MAX, _ -> hang.run());
       case STOP_OF_THE_JOB_ATTEMPTS -> {
         transcodeExecutor.duringNextDestruction(hang);
-        destroy(session.getSessionId());
+        end(session.getStreamSessionId());
       }
       case DELETION_OF_THE_SEGMENTS -> {
         segmentStore.duringNextDeletion(hang);
-        destroy(session.getSessionId());
+        end(session.getStreamSessionId());
       }
     }
   }
@@ -603,7 +605,7 @@ class SegmentDeliveryCoordinatorTest {
   void shouldAnswerARequestHeldPastTheNormalEndAsCancelledWhenTheServerShutsDown()
       throws Exception {
     var copy = startedSession();
-    var sessionId = copy.getSessionId();
+    var sessionId = copy.getStreamSessionId();
     upload(sessionId, "segment0.m4s", new byte[] {1});
     upload(sessionId, "segment1.m4s", new byte[] {2});
     completeShort(copy);
@@ -632,7 +634,7 @@ class SegmentDeliveryCoordinatorTest {
     var rig = rigWith(transcodeExecutor);
     lifecycle = rig.lifecycle();
     coordinator = rig.coordinator();
-    var sessionId = startedSession().getSessionId();
+    var sessionId = startedSession().getStreamSessionId();
     upload(sessionId, "segment0.m4s", new byte[] {1});
     heldRequests().wakeEveryRequestForShutdown();
 
@@ -655,7 +657,7 @@ class SegmentDeliveryCoordinatorTest {
   void shouldKeepHoldingARequestThatWaitedForTheCopyWhenTheCopysCompletionShowsTheNormalEnd()
       throws Exception {
     var copy = startedSession();
-    var sessionId = copy.getSessionId();
+    var sessionId = copy.getStreamSessionId();
     upload(sessionId, "segment0.m4s", new byte[] {1});
     var looks = transcodeExecutor.livenessChecks(sessionId, StreamSession.defaultVariant());
     try (var waiting =
@@ -669,7 +671,7 @@ class SegmentDeliveryCoordinatorTest {
 
       awaitWaitWithoutDeadline(waiting);
       assertThat(transcodeExecutor.getStartedRequests()).hasSize(startedBefore);
-      destroy(sessionId);
+      end(sessionId);
       assertThat(waiting.await(Duration.ofSeconds(2)))
           .isEqualTo(new SegmentDelivery.SessionEnded());
     }
@@ -691,7 +693,7 @@ class SegmentDeliveryCoordinatorTest {
     var copy = defaultSessionBuilder().mediaProbe(probe).build();
     runtimeRegistry.save(copy);
     lifecycle.startFirstListedVariant(copy);
-    upload(copy.getSessionId(), "segment0.m4s", new byte[] {1});
+    upload(copy.getStreamSessionId(), "segment0.m4s", new byte[] {1});
     completeShortCopy(copy);
     var startedBefore = transcodeExecutor.getStartedRequests().size();
 
@@ -711,7 +713,7 @@ class SegmentDeliveryCoordinatorTest {
           throws Exception {
     var session = startedSession();
 
-    var delivery = deliverAsync(session.getSessionId(), "foo.m4s");
+    var delivery = deliverAsync(session.getStreamSessionId(), "foo.m4s");
 
     assertThat(delivery.get(2, TimeUnit.SECONDS)).isInstanceOf(SegmentDelivery.SessionEnded.class);
     assertThat(
@@ -731,7 +733,7 @@ class SegmentDeliveryCoordinatorTest {
     lifecycle.startFirstListedVariant(sixtySecondSession);
     var startedBefore = transcodeExecutor.getStartedRequests().size();
 
-    var delivery = deliverAsync(sixtySecondSession.getSessionId(), "segment10.m4s");
+    var delivery = deliverAsync(sixtySecondSession.getStreamSessionId(), "segment10.m4s");
 
     assertThat(delivery.get(2, TimeUnit.SECONDS)).isInstanceOf(SegmentDelivery.SessionEnded.class);
     assertThat(transcodeExecutor.getStartedRequests()).hasSize(startedBefore);
@@ -752,7 +754,7 @@ class SegmentDeliveryCoordinatorTest {
     lifecycle.startFirstListedVariant(sixtySecondSession);
     segmentStore.addSegment(sixtySecondSession.getRegistration(), "segment10.m4s", new byte[] {10});
 
-    var delivery = deliverAsync(sixtySecondSession.getSessionId(), "segment10.m4s");
+    var delivery = deliverAsync(sixtySecondSession.getStreamSessionId(), "segment10.m4s");
 
     assertThat(delivery.get(2, TimeUnit.SECONDS)).isInstanceOf(SegmentDelivery.SessionEnded.class);
   }
@@ -782,9 +784,9 @@ class SegmentDeliveryCoordinatorTest {
 
     // The request looks at its live producer, finds no segment, and waits for a wake; the frozen
     // clock means no stall is declared.
-    var delivery = heldDelivery(session.getSessionId(), "segment1.m4s");
+    var delivery = heldDelivery(session.getStreamSessionId(), "segment1.m4s");
     assertThat(delivery).isNotDone();
-    upload(session.getSessionId(), "segment1.m4s", new byte[] {1});
+    upload(session.getStreamSessionId(), "segment1.m4s", new byte[] {1});
 
     assertThat(delivery.get(2, TimeUnit.SECONDS)).isInstanceOf(SegmentDelivery.Ready.class);
     assertThat(transcodeExecutor.getStartedRequests()).hasSize(startsBefore);
@@ -795,7 +797,7 @@ class SegmentDeliveryCoordinatorTest {
       "Should fail a held request at once when its producer dies and no target can replace it")
   void shouldFailHeldRequestAtOnceWhenItsProducerDiesAndNoTargetCanReplaceIt() throws Exception {
     var session = startedSession();
-    var sessionId = session.getSessionId();
+    var sessionId = session.getStreamSessionId();
     transcodeExecutor.setExecutionTargets(List.of(TARGET_A));
     transcodeExecutor.refuseTarget(TARGET_A);
 
@@ -812,7 +814,7 @@ class SegmentDeliveryCoordinatorTest {
   @DisplayName("Should replace a held request's producer at once when the producer dies")
   void shouldReplaceHeldRequestsProducerAtOnceWhenTheProducerDies() throws Exception {
     var session = startedSession();
-    var sessionId = session.getSessionId();
+    var sessionId = session.getStreamSessionId();
     var startsBefore = transcodeExecutor.getStartedRequests().size();
 
     var delivery = heldDelivery(sessionId, "segment1.m4s");
@@ -839,7 +841,7 @@ class SegmentDeliveryCoordinatorTest {
             .heldRequests(heldRequests())
             .build();
     var session = defaultSessionBuilder().build();
-    var sessionId = session.getSessionId();
+    var sessionId = session.getStreamSessionId();
     runtimeRegistry.save(session);
     rig.lifecycle().startFirstListedVariant(session);
     var startsBefore = transcodeExecutor.getStartedRequests().size();
@@ -865,12 +867,12 @@ class SegmentDeliveryCoordinatorTest {
   void shouldReplaceDeadProducerAtTheRequestedSegmentsOffsetWhenDeliveringSegment()
       throws Exception {
     var session = startedSession();
-    transcodeExecutor.markDead(session.getSessionId());
+    transcodeExecutor.markDead(session.getStreamSessionId());
     var startsBefore = transcodeExecutor.getStartedRequests().size();
 
-    var delivery = deliverAsync(session.getSessionId(), "segment2.m4s");
+    var delivery = deliverAsync(session.getStreamSessionId(), "segment2.m4s");
     transcodeExecutor.awaitStartedRequestCount(startsBefore + 1);
-    upload(session.getSessionId(), "segment2.m4s", new byte[] {2});
+    upload(session.getStreamSessionId(), "segment2.m4s", new byte[] {2});
 
     assertThat(delivery.get(2, TimeUnit.SECONDS)).isInstanceOf(SegmentDelivery.Ready.class);
     var replacement = transcodeExecutor.getStartedRequests().getLast();
@@ -884,12 +886,12 @@ class SegmentDeliveryCoordinatorTest {
   @DisplayName("Should replace a dead variant with its own geometry when delivering a segment")
   void shouldReplaceADeadVariantWithItsOwnGeometryWhenDeliveringASegment() throws Exception {
     var session = startedLadderSession();
-    transcodeExecutor.markDead(session.getSessionId(), "480p");
+    transcodeExecutor.markDead(session.getStreamSessionId(), "480p");
     var startsBefore = transcodeExecutor.getStartedRequests().size();
 
-    var delivery = deliverAsync(session.getSessionId(), "480p", "480p/segment0.m4s");
+    var delivery = deliverAsync(session.getStreamSessionId(), "480p", "480p/segment0.m4s");
     transcodeExecutor.awaitStartedRequestCount(startsBefore + 1);
-    upload(session.getSessionId(), "480p/segment0.m4s", new byte[] {1});
+    upload(session.getStreamSessionId(), "480p/segment0.m4s", new byte[] {1});
 
     assertThat(delivery.get(2, TimeUnit.SECONDS)).isInstanceOf(SegmentDelivery.Ready.class);
     assertThat(startedSince(startsBefore))
@@ -909,17 +911,17 @@ class SegmentDeliveryCoordinatorTest {
     var session = startedSession();
     var startsBefore = transcodeExecutor.getStartedRequests().size();
 
-    var delivery = heldDelivery(session.getSessionId(), "segment1.m4s");
+    var delivery = heldDelivery(session.getStreamSessionId(), "segment1.m4s");
     // Publishing segment0 takes the run out of startup, so the stall budget that follows is the
     // steady-state threshold measured from a real publication.
-    uploadProgress(session.getSessionId(), "segment0.m4s");
-    advanceClockThenWake(session.getSessionId(), STALL_THRESHOLD.plusMillis(50));
+    uploadProgress(session.getStreamSessionId(), "segment0.m4s");
+    advanceClockThenWake(session.getStreamSessionId(), STALL_THRESHOLD.plusMillis(50));
     transcodeExecutor.awaitStartedRequestCount(startsBefore + 1);
-    upload(session.getSessionId(), "segment1.m4s", new byte[] {1});
+    upload(session.getStreamSessionId(), "segment1.m4s", new byte[] {1});
 
     assertThat(delivery.get(2, TimeUnit.SECONDS)).isInstanceOf(SegmentDelivery.Ready.class);
     assertThat(transcodeExecutor.getStoppedVariants())
-        .contains(session.getSessionId() + "/" + StreamSession.defaultVariant());
+        .contains(session.getStreamSessionId() + "/" + StreamSession.defaultVariant());
   }
 
   @Test
@@ -928,15 +930,15 @@ class SegmentDeliveryCoordinatorTest {
     var session = startedSession();
     var startsBefore = transcodeExecutor.getStartedRequests().size();
 
-    var delivery = heldDelivery(session.getSessionId(), "segment1.m4s");
-    uploadProgress(session.getSessionId(), "segment0.m4s");
-    advanceClockThenWake(session.getSessionId(), STALL_THRESHOLD);
+    var delivery = heldDelivery(session.getStreamSessionId(), "segment1.m4s");
+    uploadProgress(session.getStreamSessionId(), "segment0.m4s");
+    advanceClockThenWake(session.getStreamSessionId(), STALL_THRESHOLD);
     transcodeExecutor.awaitStartedRequestCount(startsBefore + 1);
-    upload(session.getSessionId(), "segment1.m4s", new byte[] {1});
+    upload(session.getStreamSessionId(), "segment1.m4s", new byte[] {1});
 
     assertThat(delivery.get(2, TimeUnit.SECONDS)).isInstanceOf(SegmentDelivery.Ready.class);
     assertThat(transcodeExecutor.getStoppedVariants())
-        .contains(session.getSessionId() + "/" + StreamSession.defaultVariant());
+        .contains(session.getStreamSessionId() + "/" + StreamSession.defaultVariant());
   }
 
   @Test
@@ -947,18 +949,18 @@ class SegmentDeliveryCoordinatorTest {
     var session = startedSession();
     var startsBefore = transcodeExecutor.getStartedRequests().size();
 
-    var delivery = heldDelivery(session.getSessionId(), "segment0.m4s");
+    var delivery = heldDelivery(session.getStreamSessionId(), "segment0.m4s");
     // A run that has published nothing yet has to encode a whole segment before it can; the
     // steady-state threshold alone would kill a healthy encoder and restart it identically.
     var looks = transcodeExecutor.livenessChecks();
-    advanceClockThenWake(session.getSessionId(), STALL_THRESHOLD.plusMillis(50));
+    advanceClockThenWake(session.getStreamSessionId(), STALL_THRESHOLD.plusMillis(50));
     transcodeExecutor.awaitLivenessCheckCount(looks + 1);
 
     assertThat(transcodeExecutor.getStoppedVariants()).isEmpty();
     assertThat(transcodeExecutor.getStartedRequests()).hasSize(startsBefore);
     // End the wait deterministically: cancel(true) cannot interrupt the supplier thread, and an
     // abandoned deliver would keep waiting for the rest of the JVM.
-    destroy(session.getSessionId());
+    end(session.getStreamSessionId());
     assertThat(delivery.get(2, TimeUnit.SECONDS)).isInstanceOf(SegmentDelivery.SessionEnded.class);
   }
 
@@ -975,17 +977,17 @@ class SegmentDeliveryCoordinatorTest {
 
     // init.mp4 resolves to the run's start index, so no earlier segment can ever exist -- the
     // producer's own output is the only progress this request can observe.
-    var delivery = heldDelivery(session.getSessionId(), "init.mp4");
-    uploadProgress(session.getSessionId(), "segment900.m4s");
+    var delivery = heldDelivery(session.getStreamSessionId(), "init.mp4");
+    uploadProgress(session.getStreamSessionId(), "segment900.m4s");
     // Past the steady-state threshold but far inside the startup budget. A replacement here can
     // only mean the published sibling was counted, taking the run out of startup.
-    advanceClockThenWake(session.getSessionId(), STALL_THRESHOLD.plusMillis(50));
+    advanceClockThenWake(session.getStreamSessionId(), STALL_THRESHOLD.plusMillis(50));
 
     transcodeExecutor.awaitStartedRequestCount(startsBefore + 1);
     assertThat(transcodeExecutor.getStoppedVariants()).hasSize(1);
     // End the wait deterministically: cancel(true) cannot interrupt the supplier thread, and an
     // abandoned deliver would keep waiting for the rest of the JVM.
-    destroy(session.getSessionId());
+    end(session.getStreamSessionId());
     assertThat(delivery.get(2, TimeUnit.SECONDS)).isInstanceOf(SegmentDelivery.SessionEnded.class);
   }
 
@@ -995,15 +997,15 @@ class SegmentDeliveryCoordinatorTest {
     var session = startedSession();
     var startsBefore = transcodeExecutor.getStartedRequests().size();
 
-    var delivery = heldDelivery(session.getSessionId(), "segment2.m4s");
+    var delivery = heldDelivery(session.getStreamSessionId(), "segment2.m4s");
     // Each earlier segment is published, then the held request looks at it, which advances the
     // frontier and resets the stall clock, before time advances by a sub-threshold gap. The reset
     // keeps those gaps from ever accumulating into a stall, so no replacement happens.
-    uploadProgress(session.getSessionId(), "segment0.m4s");
-    advanceClockThenWake(session.getSessionId(), STALL_THRESHOLD.minusMillis(50));
-    uploadProgress(session.getSessionId(), "segment1.m4s");
-    advanceClockThenWake(session.getSessionId(), STALL_THRESHOLD.minusMillis(50));
-    upload(session.getSessionId(), "segment2.m4s", new byte[] {2});
+    uploadProgress(session.getStreamSessionId(), "segment0.m4s");
+    advanceClockThenWake(session.getStreamSessionId(), STALL_THRESHOLD.minusMillis(50));
+    uploadProgress(session.getStreamSessionId(), "segment1.m4s");
+    advanceClockThenWake(session.getStreamSessionId(), STALL_THRESHOLD.minusMillis(50));
+    upload(session.getStreamSessionId(), "segment2.m4s", new byte[] {2});
 
     assertThat(delivery.get(2, TimeUnit.SECONDS)).isInstanceOf(SegmentDelivery.Ready.class);
     assertThat(transcodeExecutor.getStartedRequests()).hasSize(startsBefore);
@@ -1018,10 +1020,10 @@ class SegmentDeliveryCoordinatorTest {
     var startsBefore = transcodeExecutor.getStartedRequests().size();
 
     // Let the delivery reach its wait loop, then suspend the session out from under it.
-    var delivery = heldDelivery(session.getSessionId(), "segment2.m4s");
+    var delivery = heldDelivery(session.getStreamSessionId(), "segment2.m4s");
     lifecycle.suspendIfLastAccessedBefore(session.getRegistration(), Instant.MAX);
     transcodeExecutor.awaitStartedRequestCount(startsBefore + 1);
-    upload(session.getSessionId(), "segment2.m4s", new byte[] {2});
+    upload(session.getStreamSessionId(), "segment2.m4s", new byte[] {2});
 
     assertThat(delivery.get(2, TimeUnit.SECONDS)).isInstanceOf(SegmentDelivery.Ready.class);
     // A planned suspension resumes through positioning; nothing is ever marked FAILED.
@@ -1033,7 +1035,7 @@ class SegmentDeliveryCoordinatorTest {
   @DisplayName("Should try each eligible target at most once when replacements keep dying")
   void shouldTryEachEligibleTargetAtMostOnceWhenReplacementsKeepDying() throws Exception {
     var session = startedSession();
-    var sessionId = session.getSessionId();
+    var sessionId = session.getStreamSessionId();
     transcodeExecutor.setExecutionTargets(List.of(TARGET_A, TARGET_B));
     transcodeExecutor.markDead(sessionId);
 
@@ -1056,7 +1058,7 @@ class SegmentDeliveryCoordinatorTest {
   void shouldRetrySameTargetAfterReplacementPublishesProgressAndDiesAgainWhenDeliveringSegment()
       throws Exception {
     var session = startedSession();
-    var sessionId = session.getSessionId();
+    var sessionId = session.getStreamSessionId();
     transcodeExecutor.setExecutionTargets(List.of(TARGET_A));
     transcodeExecutor.markDead(sessionId);
 
@@ -1106,7 +1108,7 @@ class SegmentDeliveryCoordinatorTest {
   @DisplayName("Should reopen recovery when a never-attempted target becomes eligible")
   void shouldReopenRecoveryWhenNeverAttemptedTargetBecomesEligible() throws Exception {
     var session = startedSession();
-    var sessionId = session.getSessionId();
+    var sessionId = session.getStreamSessionId();
     exhaustRecovery(session);
     transcodeExecutor.setExecutionTargets(List.of(TARGET_A, TARGET_B, TARGET_C));
 
@@ -1125,7 +1127,7 @@ class SegmentDeliveryCoordinatorTest {
       shouldTryOnlyTheNewWorkerAndEndUnrecoverableWhenAWorkerThatConnectsAfterTheOthersFailedFailsToo()
           throws Exception {
     var session = startedSession();
-    var sessionId = session.getSessionId();
+    var sessionId = session.getStreamSessionId();
     transcodeExecutor.setExecutionTargets(List.of(TARGET_A, TARGET_B));
     transcodeExecutor.markDead(sessionId);
     var exhausted = deliverAsync(sessionId, "segment0.m4s");
@@ -1157,7 +1159,7 @@ class SegmentDeliveryCoordinatorTest {
       shouldTryOnlyTheNewWorkerWhenAWorkerConnectsAfterReplacementsThatRepeatedStoredSegmentsFailed()
           throws Exception {
     var session = startedSession();
-    var sessionId = session.getSessionId();
+    var sessionId = session.getStreamSessionId();
     lifecycle.settleCompletedJobAttempt(
         CompletedJobAttempt.builder()
             .registration(session.getRegistration())
@@ -1201,7 +1203,7 @@ class SegmentDeliveryCoordinatorTest {
   void shouldStartOnAWorkerThatRefusedWhileFullWhenANewerWorkerFailsAndTheFullWorkerFreesAJobSlot()
       throws Exception {
     var session = startedLadderSession();
-    var sessionId = session.getSessionId();
+    var sessionId = session.getStreamSessionId();
     transcodeExecutor.setExecutionTargets(List.of(TARGET_B));
     transcodeExecutor.limitJobSlots(TARGET_B, 0);
     transcodeExecutor.markDead(sessionId);
@@ -1226,7 +1228,7 @@ class SegmentDeliveryCoordinatorTest {
   void
       shouldStartANewlyConnectedWorkerBeforeAnOlderUntriedWorkerWhenTheRunningReplacementFailsBeforeProgress()
           throws Exception {
-    var sessionId = startedLadderSession().getSessionId();
+    var sessionId = startedLadderSession().getStreamSessionId();
     transcodeExecutor.setExecutionTargets(List.of(TARGET_A, TARGET_B));
     transcodeExecutor.markDead(sessionId);
 
@@ -1246,7 +1248,7 @@ class SegmentDeliveryCoordinatorTest {
       "Should start a newly connected worker before a worker that refused while full when that worker frees a job slot")
   void shouldStartANewlyConnectedWorkerBeforeAWorkerThatRefusedWhileFullWhenItFreesAJobSlot()
       throws Exception {
-    var sessionId = startedLadderSession().getSessionId();
+    var sessionId = startedLadderSession().getStreamSessionId();
     transcodeExecutor.setExecutionTargets(List.of(TARGET_B));
     transcodeExecutor.limitJobSlots(TARGET_B, 0);
     transcodeExecutor.markDead(sessionId);
@@ -1268,7 +1270,7 @@ class SegmentDeliveryCoordinatorTest {
       "Should end unrecoverable without starting a worker that refused as incompatible when a newer worker fails before progress")
   void shouldEndUnrecoverableWithoutStartingAWorkerThatRefusedAsIncompatibleWhenANewerWorkerFails()
       throws Exception {
-    var sessionId = startedLadderSession().getSessionId();
+    var sessionId = startedLadderSession().getStreamSessionId();
     transcodeExecutor.setExecutionTargets(List.of(TARGET_B));
     transcodeExecutor.refuseTarget(TARGET_B);
     transcodeExecutor.markDead(sessionId);
@@ -1291,7 +1293,7 @@ class SegmentDeliveryCoordinatorTest {
   void shouldTreatRelocationDistanceRequestAsPlannedSeekRestartAfterFailureWhenDeliveringSegment()
       throws Exception {
     var session = startedSession();
-    var sessionId = session.getSessionId();
+    var sessionId = session.getStreamSessionId();
     exhaustRecovery(session);
     var targetedStartsBefore = transcodeExecutor.getStartedTargets().size();
     var startsBefore = transcodeExecutor.getStartedRequests().size();
@@ -1312,7 +1314,7 @@ class SegmentDeliveryCoordinatorTest {
   @DisplayName("Should replace once then exhaust when runs complete without the advertised segment")
   void shouldReplaceOnceThenExhaustWhenRunsCompleteWithoutTheAdvertisedSegment() throws Exception {
     var session = startedSession();
-    var sessionId = session.getSessionId();
+    var sessionId = session.getStreamSessionId();
     transcodeExecutor.markDead(sessionId);
     var startsBefore = transcodeExecutor.getStartedRequests().size();
 
@@ -1330,7 +1332,7 @@ class SegmentDeliveryCoordinatorTest {
   @DisplayName("Should exhaust recovery when an accepted replacement exceeds its startup budget")
   void shouldExhaustRecoveryWhenAnAcceptedReplacementExceedsItsStartupBudget() throws Exception {
     var session = startedSession();
-    var sessionId = session.getSessionId();
+    var sessionId = session.getStreamSessionId();
     transcodeExecutor.markDead(sessionId);
     var startsBefore = transcodeExecutor.getStartedRequests().size();
     var startupBudget =
@@ -1358,7 +1360,7 @@ class SegmentDeliveryCoordinatorTest {
       assertThat(transcodeExecutor.isRunning(reg(sessionId), StreamSession.defaultVariant()))
           .isFalse();
     } finally {
-      destroy(sessionId);
+      end(sessionId);
       delivery.get(2, TimeUnit.SECONDS);
     }
   }
@@ -1370,7 +1372,7 @@ class SegmentDeliveryCoordinatorTest {
       shouldKeepAnEncodedJobAttemptThatStartsAfterTheFirstSegmentUntilItsPrerollAndFirstSegmentAreOverdue()
           throws Exception {
     var session = startedLadderSession();
-    var sessionId = session.getSessionId();
+    var sessionId = session.getStreamSessionId();
     var startsBefore = transcodeExecutor.getStartedRequests().size();
     var startupBudget =
         properties
@@ -1399,7 +1401,7 @@ class SegmentDeliveryCoordinatorTest {
           .extracting(TranscodeRequest::variantLabel, TranscodeRequest::startSequenceNumber)
           .containsExactly(tuple("1080p", 20), tuple("1080p", 20));
     } finally {
-      destroy(sessionId);
+      end(sessionId);
       delivery.get(2, TimeUnit.SECONDS);
     }
   }
@@ -1408,7 +1410,7 @@ class SegmentDeliveryCoordinatorTest {
   @DisplayName("Should start exactly one replacement when two waiters observe one death")
   void shouldStartExactlyOneReplacementWhenTwoWaitersObserveOneDeath() throws Exception {
     var session = startedSession();
-    var sessionId = session.getSessionId();
+    var sessionId = session.getStreamSessionId();
     transcodeExecutor.markDead(sessionId);
     var startsBefore = transcodeExecutor.getStartedRequests().size();
     var looksBefore = transcodeExecutor.livenessChecks();
@@ -1428,21 +1430,21 @@ class SegmentDeliveryCoordinatorTest {
   }
 
   @Test
-  @DisplayName("Should end the wait promptly when the session is destroyed")
-  void shouldEndTheWaitPromptlyWhenTheSessionIsDestroyed() throws Exception {
+  @DisplayName("Should end the wait promptly when the stream session ends")
+  void shouldEndTheWaitPromptlyWhenTheStreamSessionEnds() throws Exception {
     var session = startedSession();
 
-    // Let the delivery reach its wait, then destroy the session; the destruction wakes it.
-    var delivery = heldDelivery(session.getSessionId(), "segment1.m4s");
-    destroy(session.getSessionId());
+    // Let the delivery reach its wait, then end the session; its end wakes it.
+    var delivery = heldDelivery(session.getStreamSessionId(), "segment1.m4s");
+    end(session.getStreamSessionId());
 
     assertThat(delivery.get(1, TimeUnit.SECONDS)).isInstanceOf(SegmentDelivery.SessionEnded.class);
   }
 
   @Test
   @DisplayName(
-      "Should end a held request when its session is destroyed while recovery replaces the producer")
-  void shouldEndHeldRequestWhenItsSessionIsDestroyedWhileRecoveryReplacesTheProducer()
+      "Should end a held request when its stream session ends while recovery replaces the producer")
+  void shouldEndHeldRequestWhenItsStreamSessionEndsWhileRecoveryReplacesTheProducer()
       throws Exception {
     var gatingExecutor = new EvidenceGatingExecutor();
     var sessionMutex = new ContendedSessionMutex();
@@ -1452,13 +1454,13 @@ class SegmentDeliveryCoordinatorTest {
     lifecycle = rig.lifecycle();
     publications = rig.mediaSegmentPublications();
     coordinator = rig.coordinator();
-    var sessionId = startedSession().getSessionId();
+    var sessionId = startedSession().getStreamSessionId();
     gatingExecutor.markDead(sessionId);
     gatingExecutor.holdTargetedStarts();
 
     var delivery = deliverAsync(sessionId, "segment0.m4s");
     gatingExecutor.awaitTargetedStartEntered();
-    var destroy = CompletableFuture.runAsync(() -> destroy(sessionId), Thread::startVirtualThread);
+    var ended = CompletableFuture.runAsync(() -> end(sessionId), Thread::startVirtualThread);
     try {
       sessionMutex.awaitContention();
     } finally {
@@ -1466,7 +1468,7 @@ class SegmentDeliveryCoordinatorTest {
     }
 
     assertThat(delivery.get(2, TimeUnit.SECONDS)).isInstanceOf(SegmentDelivery.SessionEnded.class);
-    destroy.get(2, TimeUnit.SECONDS);
+    ended.get(2, TimeUnit.SECONDS);
   }
 
   @Test
@@ -1510,12 +1512,12 @@ class SegmentDeliveryCoordinatorTest {
     runtimeRegistry.save(session);
     session.setCurrentSegment(2);
     lifecycle.startFirstListedVariant(session);
-    transcodeExecutor.markDead(session.getSessionId());
+    transcodeExecutor.markDead(session.getStreamSessionId());
     var startsBefore = transcodeExecutor.getStartedRequests().size();
 
-    var delivery = deliverAsync(session.getSessionId(), "init.mp4");
+    var delivery = deliverAsync(session.getStreamSessionId(), "init.mp4");
     transcodeExecutor.awaitStartedRequestCount(startsBefore + 1);
-    upload(session.getSessionId(), "init.mp4", new byte[] {1});
+    upload(session.getStreamSessionId(), "init.mp4", new byte[] {1});
 
     assertThat(delivery.get(2, TimeUnit.SECONDS)).isInstanceOf(SegmentDelivery.Ready.class);
     var replacement = transcodeExecutor.getStartedRequests().getLast();
@@ -1526,7 +1528,7 @@ class SegmentDeliveryCoordinatorTest {
   @DisplayName("Should recover through execution targets when a suspended session fails to resume")
   void shouldRecoverThroughExecutionTargetsWhenSuspendedSessionFailsToResume() throws Exception {
     var session = startedSession();
-    var sessionId = session.getSessionId();
+    var sessionId = session.getStreamSessionId();
     lifecycle.suspendIfLastAccessedBefore(session.getRegistration(), Instant.MAX);
     transcodeExecutor.failUntargetedStarts();
 
@@ -1563,7 +1565,7 @@ class SegmentDeliveryCoordinatorTest {
     var trapStore = new TrapSegmentStore();
     var rig = rigWith(transcodeExecutor, trapStore);
     var session = defaultSessionBuilder().build();
-    var sessionId = session.getSessionId();
+    var sessionId = session.getStreamSessionId();
     runtimeRegistry.save(session);
     rig.lifecycle().startFirstListedVariant(session);
 
@@ -1628,19 +1630,19 @@ class SegmentDeliveryCoordinatorTest {
   }
 
   @Test
-  @DisplayName("Should not resurrect a destroyed session when a replace races the destroy")
-  void shouldNotResurrectDestroyedSessionWhenReplaceRacesTheDestroy() throws Exception {
+  @DisplayName("Should not resurrect an ended stream session when a replace races its end")
+  void shouldNotResurrectEndedStreamSessionWhenReplaceRacesItsEnd() throws Exception {
     var gatingExecutor = new EvidenceGatingExecutor();
     var sessionMutex = new ContendedSessionMutex();
     var rig =
         rigBuilder(gatingExecutor, segmentStore).sessionMutex(sessionMutex.mutexFactory()).build();
     var session = defaultSessionBuilder().build();
-    var sessionId = session.getSessionId();
+    var sessionId = session.getStreamSessionId();
     runtimeRegistry.save(session);
     rig.lifecycle().startFirstListedVariant(session);
     gatingExecutor.markDead(sessionId);
     var streamingService =
-        hlsStreamingServiceBuilder()
+        streamSessionServiceBuilder()
             .meterRegistry(new SimpleMeterRegistry())
             .transcodeExecutor(gatingExecutor)
             .segmentStore(segmentStore)
@@ -1663,10 +1665,10 @@ class SegmentDeliveryCoordinatorTest {
                 .result());
     gatingExecutor.awaitTargetedStartEntered();
 
-    // The replace's dispatch holds the session mutex, so the destroy waits for it there.
-    var destroy =
+    // The replace's dispatch holds the session mutex, so the end waits for it there.
+    var ended =
         CompletableFuture.runAsync(
-            () -> streamingService.destroySession(reg(sessionId)), Thread::startVirtualThread);
+            () -> streamingService.endStreamSession(reg(sessionId)), Thread::startVirtualThread);
     try {
       sessionMutex.awaitContention();
     } finally {
@@ -1674,7 +1676,7 @@ class SegmentDeliveryCoordinatorTest {
     }
 
     replace.get(5, TimeUnit.SECONDS);
-    destroy.get(5, TimeUnit.SECONDS);
+    ended.get(5, TimeUnit.SECONDS);
 
     assertThat(runtimeRegistry.findById(sessionId)).isEmpty();
     assertThat(gatingExecutor.getStopped()).contains(sessionId);
@@ -1711,7 +1713,7 @@ class SegmentDeliveryCoordinatorTest {
 
   private void storeInitializationSegments(StreamSession session) {
     for (var variant : session.getVariants()) {
-      upload(session.getSessionId(), variant.label() + "/init.mp4", new byte[] {0x66});
+      upload(session.getStreamSessionId(), variant.label() + "/init.mp4", new byte[] {0x66});
     }
   }
 
@@ -1724,9 +1726,9 @@ class SegmentDeliveryCoordinatorTest {
     var session = startedLadderSession();
     var startedBefore = transcodeExecutor.getStartedRequests().size();
 
-    var delivery = deliverAsync(session.getSessionId(), "720p", "720p/segment7.m4s");
+    var delivery = deliverAsync(session.getStreamSessionId(), "720p", "720p/segment7.m4s");
     transcodeExecutor.awaitStartedRequestCount(startedBefore + 1);
-    upload(session.getSessionId(), "720p/segment7.m4s", new byte[] {7});
+    upload(session.getStreamSessionId(), "720p/segment7.m4s", new byte[] {7});
 
     assertThat(delivery.get(2, TimeUnit.SECONDS)).isInstanceOf(SegmentDelivery.Ready.class);
     assertThat(startedSince(startedBefore))
@@ -1746,7 +1748,7 @@ class SegmentDeliveryCoordinatorTest {
       shouldStartTheVariantAfterTheNewestRequestedSegmentAndStopNoJobAttemptWhenTheInitializationSegmentOfAVariantWithNoJobAttemptIsRequested()
           throws Exception {
     var session = startedLadderSession();
-    var sessionId = session.getSessionId();
+    var sessionId = session.getStreamSessionId();
     var seek = deliverAsync(sessionId, "480p", "480p/segment20.m4s");
     transcodeExecutor.awaitStartedRequestCount(2);
     upload(sessionId, "480p/segment20.m4s", new byte[] {20});
@@ -1772,7 +1774,7 @@ class SegmentDeliveryCoordinatorTest {
       shouldStartASwitchedVariantOnceWhenThePlayerRequestsItsInitializationSegmentAndThenTheSegmentAfterTheLastOneItReceived()
           throws Exception {
     var session = startedLadderSession();
-    var sessionId = session.getSessionId();
+    var sessionId = session.getStreamSessionId();
     for (var index = 0; index < 10; index++) {
       var segmentName = "480p/" + SegmentNames.mediaSegmentName(index);
       upload(sessionId, segmentName, new byte[] {1});
@@ -1804,7 +1806,7 @@ class SegmentDeliveryCoordinatorTest {
       shouldStartASwitchedVariantOnceAtTheHeldSegmentWhenThePlayerLeavesAVariantBeforeThatSegmentIsStored()
           throws Exception {
     var session = startedLadderSession();
-    var sessionId = session.getSessionId();
+    var sessionId = session.getStreamSessionId();
     for (var index = 0; index < 9; index++) {
       upload(sessionId, "480p/" + SegmentNames.mediaSegmentName(index), new byte[] {1});
     }
@@ -1836,7 +1838,7 @@ class SegmentDeliveryCoordinatorTest {
       shouldStopTheJobAttemptsOfEveryOtherVideoVariantWhenAMediaSegmentOfOneVideoVariantIsRequested()
           throws Exception {
     var session = startedLadderSession();
-    var sessionId = session.getSessionId();
+    var sessionId = session.getStreamSessionId();
     storeInitializationSegments(session);
     coordinator.deliver(reg(sessionId), "1080p", "1080p/init.mp4");
     coordinator.deliver(reg(sessionId), "720p", "720p/init.mp4");
@@ -1857,7 +1859,7 @@ class SegmentDeliveryCoordinatorTest {
       "Should stop the other video variants and start nothing when the requested media segment is stored")
   void shouldStopTheOtherVideoVariantsAndStartNothingWhenTheRequestedMediaSegmentIsStored() {
     var session = startedLadderSession();
-    upload(session.getSessionId(), "720p/segment3.m4s", new byte[] {3});
+    upload(session.getStreamSessionId(), "720p/segment3.m4s", new byte[] {3});
     var startedBefore = transcodeExecutor.getStartedRequests().size();
 
     var delivery = coordinator.deliver(session.getRegistration(), "720p", "720p/segment3.m4s");
@@ -1877,9 +1879,9 @@ class SegmentDeliveryCoordinatorTest {
     lifecycle.suspendIfLastAccessedBefore(session.getRegistration(), Instant.MAX);
     var startedBefore = transcodeExecutor.getStartedRequests().size();
 
-    var delivery = deliverAsync(session.getSessionId(), "1080p", "1080p/segment4.m4s");
+    var delivery = deliverAsync(session.getStreamSessionId(), "1080p", "1080p/segment4.m4s");
     transcodeExecutor.awaitStartedRequestCount(startedBefore + 1);
-    upload(session.getSessionId(), "1080p/segment4.m4s", new byte[] {4});
+    upload(session.getStreamSessionId(), "1080p/segment4.m4s", new byte[] {4});
 
     assertThat(delivery.get(2, TimeUnit.SECONDS)).isInstanceOf(SegmentDelivery.Ready.class);
     assertThat(startedSince(startedBefore))
@@ -1898,9 +1900,9 @@ class SegmentDeliveryCoordinatorTest {
     var session = startedLadderSession();
     var startedBefore = transcodeExecutor.getStartedRequests().size();
 
-    var delivery = deliverAsync(session.getSessionId(), "480p", "480p/segment100.m4s");
+    var delivery = deliverAsync(session.getStreamSessionId(), "480p", "480p/segment100.m4s");
     transcodeExecutor.awaitStartedRequestCount(startedBefore + 1);
-    upload(session.getSessionId(), "480p/segment100.m4s", new byte[] {1});
+    upload(session.getStreamSessionId(), "480p/segment100.m4s", new byte[] {1});
 
     assertThat(delivery.get(2, TimeUnit.SECONDS)).isInstanceOf(SegmentDelivery.Ready.class);
     assertThat(startedSince(startedBefore))
@@ -1923,7 +1925,7 @@ class SegmentDeliveryCoordinatorTest {
       shouldRelocateTheVariantToTheRequestedMediaSegmentWhenOnlyAnEarlierJobAttemptStoredTheMediaSegmentOneRelocationGapBeforeIt()
           throws Exception {
     var session = startedSession();
-    var sessionId = session.getSessionId();
+    var sessionId = session.getStreamSessionId();
     var forward = heldDelivery(sessionId, "segment96.m4s");
     for (var index = 96; index <= 100; index++) {
       upload(sessionId, "segment" + index + ".m4s", new byte[] {1});
@@ -1954,7 +1956,7 @@ class SegmentDeliveryCoordinatorTest {
       shouldRelocateTheVariantToTheRequestedMediaSegmentWhenPlaybackAfterASeekBackPassesTheMediaSegmentsThatAnEarlierJobAttemptStored()
           throws Exception {
     var session = startedSession();
-    var sessionId = session.getSessionId();
+    var sessionId = session.getStreamSessionId();
     var forward = heldDelivery(sessionId, "segment96.m4s");
     for (var index = 96; index <= 100; index++) {
       upload(sessionId, "segment" + index + ".m4s", new byte[] {1});
@@ -1990,7 +1992,7 @@ class SegmentDeliveryCoordinatorTest {
       shouldAnswerAHeldRequestAsUnrecoverableWithoutRestartingItsVariantWhenARequestForAnotherVideoVariantStopsThatVariant()
           throws Exception {
     var session = startedLadderSession();
-    var sessionId = session.getSessionId();
+    var sessionId = session.getStreamSessionId();
     var held = heldDelivery(sessionId, "480p", "480p/segment1.m4s");
 
     var switched = deliverAsync(sessionId, "720p", "720p/segment1.m4s");
@@ -2024,7 +2026,7 @@ class SegmentDeliveryCoordinatorTest {
   void shouldContinueInSoftwareWithoutReplacingTheVariantWhenItsHardwareEncoderFails()
       throws Exception {
     var session = startedLadderSession();
-    var sessionId = session.getSessionId();
+    var sessionId = session.getStreamSessionId();
     var held = heldDelivery(sessionId, "480p", "480p/segment1.m4s");
 
     transcodeExecutor.failHardwareEncoder(reg(sessionId), "480p");
@@ -2044,7 +2046,7 @@ class SegmentDeliveryCoordinatorTest {
   void shouldContinueInSoftwareWithoutStartingTheLeftVariantWhenThePlayerReturnsToIt()
       throws Exception {
     var session = startedLadderSession();
-    var sessionId = session.getSessionId();
+    var sessionId = session.getStreamSessionId();
     var switched = deliverAsync(sessionId, "720p", "720p/segment1.m4s");
     transcodeExecutor.awaitStartedRequestCount(2);
     upload(sessionId, "720p/segment1.m4s", new byte[] {1});
@@ -2068,7 +2070,7 @@ class SegmentDeliveryCoordinatorTest {
   void shouldNotContinueInSoftwareWhenThePlayerLeftTheVariantBeforeItsHardwareEncoderFails()
       throws Exception {
     var session = startedLadderSession();
-    var sessionId = session.getSessionId();
+    var sessionId = session.getStreamSessionId();
     var held = heldDelivery(sessionId, "480p", "480p/segment1.m4s");
     lifecycle.prepareRequestedVariant(reg(sessionId), "720p", "720p/segment1.m4s");
 
@@ -2104,7 +2106,7 @@ class SegmentDeliveryCoordinatorTest {
   void shouldLeaveOneVideoVariantRunningWhenMediaSegmentRequestsForTwoVariantsOverlap()
       throws Exception {
     var session = defaultLadderSessionBuilder().build();
-    var sessionId = session.getSessionId();
+    var sessionId = session.getStreamSessionId();
     var gate = new SwitchGate(() -> !transcodeExecutor.isRunning(reg(sessionId), "480p"));
     var rig =
         StreamingRigFixture.streamingRigBuilder()
@@ -2149,7 +2151,7 @@ class SegmentDeliveryCoordinatorTest {
   private StreamSession playingFirstListedVariant(StreamSession session, int deliveredSegments) {
     for (var index = 0; index < deliveredSegments; index++) {
       var segmentName = "480p/" + SegmentNames.mediaSegmentName(index);
-      upload(session.getSessionId(), segmentName, new byte[] {1});
+      upload(session.getStreamSessionId(), segmentName, new byte[] {1});
       assertThat(
               StoredSegments.bytes(
                   coordinator.deliver(session.getRegistration(), "480p", segmentName)))
@@ -2166,7 +2168,7 @@ class SegmentDeliveryCoordinatorTest {
       shouldKeepTheVariantThatThePlayerLeavesRunningUntilTheSwitchedVariantStoresItsFirstMediaSegmentWhenThePlayerSwitchesVariants()
           throws Exception {
     var session = ladderSessionPlayingFirstListedVariant(3);
-    var sessionId = session.getSessionId();
+    var sessionId = session.getStreamSessionId();
     storeInitializationSegments(session);
     assertThat(coordinator.deliver(reg(sessionId), "1080p", "1080p/init.mp4"))
         .isInstanceOf(SegmentDelivery.Ready.class);
@@ -2187,7 +2189,7 @@ class SegmentDeliveryCoordinatorTest {
       shouldServeTheVariantThatThePlayerLeftWithoutRestartingItWhenThePlayerSwitchesBackBeforeTheSwitchedVariantStoresAMediaSegment()
           throws Exception {
     var session = ladderSessionPlayingFirstListedVariant(3);
-    var sessionId = session.getSessionId();
+    var sessionId = session.getStreamSessionId();
     var startedBefore = transcodeExecutor.getStartedRequests().size();
     var switched = heldDelivery(sessionId, "1080p", "1080p/segment3.m4s");
 
@@ -2209,7 +2211,7 @@ class SegmentDeliveryCoordinatorTest {
       shouldKeepRunningTheVariantThatThePlayerLeftWhenTheSwitchedVariantsJobAttemptFailsOnEveryTarget()
           throws Exception {
     var session = ladderSessionPlayingFirstListedVariant(3);
-    var sessionId = session.getSessionId();
+    var sessionId = session.getStreamSessionId();
     transcodeExecutor.setExecutionTargets(List.of(TARGET_A, TARGET_B));
     transcodeExecutor.refuseTarget(TARGET_A);
     transcodeExecutor.refuseTarget(TARGET_B);
@@ -2233,7 +2235,7 @@ class SegmentDeliveryCoordinatorTest {
       shouldKeepOnlyTheVariantThatThePlayerLastReceivedWhenThePlayerSwitchesTwiceBeforeEitherSwitchedVariantStoresAMediaSegment()
           throws Exception {
     var session = ladderSessionPlayingFirstListedVariant(3);
-    var sessionId = session.getSessionId();
+    var sessionId = session.getStreamSessionId();
     var firstSwitch = heldDelivery(sessionId, "720p", "720p/segment3.m4s");
     var startedBefore = transcodeExecutor.getStartedRequests().size();
 
@@ -2255,7 +2257,7 @@ class SegmentDeliveryCoordinatorTest {
       shouldStopTheVariantThatThePlayerLeavesWhenTheSwitchedVariantsSegmentLiesPastThatVariantsRelocationGap()
           throws Exception {
     var session = ladderSessionPlayingFirstListedVariant(3);
-    var sessionId = session.getSessionId();
+    var sessionId = session.getStreamSessionId();
     var startedBefore = transcodeExecutor.getStartedRequests().size();
 
     var seek = deliverAsync(sessionId, "1080p", "1080p/segment100.m4s");
@@ -2273,7 +2275,7 @@ class SegmentDeliveryCoordinatorTest {
       throws Exception {
     transcodeExecutor.limitJobSlots(1);
     var session = ladderSessionPlayingFirstListedVariant(3);
-    var sessionId = session.getSessionId();
+    var sessionId = session.getStreamSessionId();
     var startedBefore = transcodeExecutor.getStartedRequests().size();
 
     var switched = deliverAsync(sessionId, "1080p", "1080p/segment3.m4s");
@@ -2296,7 +2298,7 @@ class SegmentDeliveryCoordinatorTest {
   void
       shouldKeepTheVariantThatThePlayerLeavesRunningWhenTheSwitchedVariantFailsToStartForAReasonOtherThanAFullSlot() {
     var session = ladderSessionPlayingFirstListedVariant(3);
-    var sessionId = session.getSessionId();
+    var sessionId = session.getStreamSessionId();
     transcodeExecutor.failUntargetedStarts();
 
     var switched = coordinator.deliver(reg(sessionId), "1080p", "1080p/segment3.m4s");
@@ -2313,7 +2315,7 @@ class SegmentDeliveryCoordinatorTest {
       shouldDropTheSuspendedVariantThatThePlayerLeftWhenASuspendedStreamSessionResumesTheSwitchedVariant()
           throws Exception {
     var session = ladderSessionPlayingFirstListedVariant(3);
-    var sessionId = session.getSessionId();
+    var sessionId = session.getStreamSessionId();
     lifecycle.prepareRequestedVariant(reg(sessionId), "1080p", "1080p/segment3.m4s");
     lifecycle.suspendIfLastAccessedBefore(session.getRegistration(), Instant.MAX);
     var startedBefore = transcodeExecutor.getStartedRequests().size();
@@ -2337,7 +2339,7 @@ class SegmentDeliveryCoordinatorTest {
       shouldDropTheSuspendedVariantThatThePlayerLeftAtTheNextMediaSegmentRequestWhenAnInitializationRequestResumesTheSwitchedVariant()
           throws Exception {
     var session = ladderSessionPlayingFirstListedVariant(3);
-    var sessionId = session.getSessionId();
+    var sessionId = session.getStreamSessionId();
     lifecycle.prepareRequestedVariant(reg(sessionId), "1080p", "1080p/segment3.m4s");
     lifecycle.suspendIfLastAccessedBefore(session.getRegistration(), Instant.MAX);
     assertThat(session.getVariantHandles().values())
@@ -2369,7 +2371,7 @@ class SegmentDeliveryCoordinatorTest {
   @DisplayName("Should stop the variant that the player leaves when its job attempt no longer runs")
   void shouldStopTheVariantThatThePlayerLeavesWhenItsJobAttemptNoLongerRuns() throws Exception {
     var session = ladderSessionPlayingFirstListedVariant(3);
-    var sessionId = session.getSessionId();
+    var sessionId = session.getStreamSessionId();
     transcodeExecutor.markDead(sessionId, "480p");
 
     var switched = heldDelivery(sessionId, "1080p", "1080p/segment3.m4s");
@@ -2392,7 +2394,7 @@ class SegmentDeliveryCoordinatorTest {
     publications = rig.mediaSegmentPublications();
     coordinator = rig.coordinator();
     var session = ladderSessionPlayingFirstListedVariant(3);
-    var sessionId = session.getSessionId();
+    var sessionId = session.getStreamSessionId();
     var startedBefore = transcodeExecutor.getStartedRequests().size();
     var switched = heldDelivery(sessionId, "1080p", "1080p/segment3.m4s");
     upload(sessionId, "1080p/segment3.m4s", new byte[] {3});
@@ -2425,7 +2427,7 @@ class SegmentDeliveryCoordinatorTest {
     publications = rig.mediaSegmentPublications();
     coordinator = rig.coordinator();
     var session = ladderSessionPlayingFirstListedVariant(3);
-    var sessionId = session.getSessionId();
+    var sessionId = session.getStreamSessionId();
     gatedSessionId.set(sessionId);
 
     try (var executor = Executors.newVirtualThreadPerTaskExecutor()) {
@@ -2459,13 +2461,14 @@ class SegmentDeliveryCoordinatorTest {
   }
 
   @Test
-  @DisplayName("Should forget the requested variant when a switch completes after destroy")
-  void shouldForgetTheRequestedVariantWhenASwitchCompletesAfterDestroy() {
-    var sessionId = ladderSessionPlayingFirstListedVariant(3).getSessionId();
+  @DisplayName(
+      "Should forget the requested variant when a switch completes after the stream session ended")
+  void shouldForgetTheRequestedVariantWhenASwitchCompletesAfterTheStreamSessionEnded() {
+    var sessionId = ladderSessionPlayingFirstListedVariant(3).getStreamSessionId();
     var switched = lifecycle.prepareRequestedVariant(reg(sessionId), "1080p", "1080p/segment3.m4s");
     assertThat(lifecycle.isRequestedVariant(reg(sessionId), "480p")).isFalse();
 
-    destroy(sessionId);
+    end(sessionId);
     lifecycle.completeVariantSwitch(switched);
 
     assertThat(lifecycle.isRequestedVariant(reg(sessionId), "480p")).isTrue();
@@ -2478,7 +2481,7 @@ class SegmentDeliveryCoordinatorTest {
   void shouldStopAnotherStreamSessionsLeftVariantToStartAVariantOnDemandWhenNoWorkerJobSlotIsFree()
       throws Exception {
     var requesting = suspendedLadderSession();
-    var requestingId = requesting.getSessionId();
+    var requestingId = requesting.getStreamSessionId();
     var switching = switchingLadderSession();
     var other = startedLadderSession();
     transcodeExecutor.limitJobSlots(3);
@@ -2503,7 +2506,7 @@ class SegmentDeliveryCoordinatorTest {
     startedLadderSession();
     transcodeExecutor.limitJobSlots(3);
 
-    var delivery = deliverAsync(requesting.getSessionId(), "1080p", "1080p/init.mp4");
+    var delivery = deliverAsync(requesting.getStreamSessionId(), "1080p", "1080p/init.mp4");
 
     assertThat(delivery.get(2, TimeUnit.SECONDS)).isInstanceOf(SegmentDelivery.Unrecoverable.class);
     assertThat(runningVariants(switching.session())).containsExactlyInAnyOrder("480p", "1080p");
@@ -2521,7 +2524,7 @@ class SegmentDeliveryCoordinatorTest {
     publications = rig.mediaSegmentPublications();
     coordinator = rig.coordinator();
     var requesting = suspendedLadderSession();
-    var requestingId = requesting.getSessionId();
+    var requestingId = requesting.getStreamSessionId();
     startedLadderSession();
     var freeing = startedLadderSession();
     transcodeExecutor.limitJobSlots(2);
@@ -2532,7 +2535,7 @@ class SegmentDeliveryCoordinatorTest {
               gate.gateCurrentThread(
                   () -> coordinator.deliver(reg(requestingId), "1080p", "1080p/segment0.m4s")));
       gate.awaitGatedOrStarted(transcodeExecutor, Integer.MAX_VALUE);
-      transcodeExecutor.markDead(freeing.getSessionId(), "480p");
+      transcodeExecutor.markDead(freeing.getStreamSessionId(), "480p");
       gate.releaseAndAwaitHeldStep();
 
       upload(requestingId, "1080p/segment0.m4s", new byte[] {0});
@@ -2549,7 +2552,7 @@ class SegmentDeliveryCoordinatorTest {
       shouldStopAnotherStreamSessionsLeftVariantToResumeASuspendedStreamSessionWhenNoWorkerJobSlotIsFree()
           throws Exception {
     var resuming = suspendedLadderSession();
-    var resumingId = resuming.getSessionId();
+    var resumingId = resuming.getStreamSessionId();
     var switching = switchingLadderSession();
     transcodeExecutor.limitJobSlots(2);
     var startedBefore = transcodeExecutor.getStartedRequests().size();
@@ -2606,10 +2609,10 @@ class SegmentDeliveryCoordinatorTest {
     coordinator = rig.coordinator();
     transcodeExecutor.limitJobSlots(3);
     var switching = ladderSessionPlayingFirstListedVariant(3);
-    var switchingId = switching.getSessionId();
+    var switchingId = switching.getStreamSessionId();
     var switched = heldDelivery(switchingId, "1080p", "1080p/segment3.m4s");
     var recovering = startedLadderSession();
-    var recoveringId = recovering.getSessionId();
+    var recoveringId = recovering.getStreamSessionId();
     transcodeExecutor.markDead(recoveringId, "480p");
     var third = startedLadderSession();
     assertThat(transcodeExecutor.availableSlots()).isZero();
@@ -2713,7 +2716,7 @@ class SegmentDeliveryCoordinatorTest {
       throws Exception {
     transcodeExecutor.setExecutionTargets(List.of(TARGET_A));
     var recovering = startedLadderSession();
-    var recoveringId = recovering.getSessionId();
+    var recoveringId = recovering.getStreamSessionId();
     transcodeExecutor.setExecutionTargets(List.of(TARGET_B));
     transcodeExecutor.limitJobSlots(TARGET_B, 2);
     var switching = switchingLadderSession();
@@ -2740,8 +2743,8 @@ class SegmentDeliveryCoordinatorTest {
   void shouldStopALeftVariantOnTheSecondFullWorkerWhenTheFirstFullWorkerRunsNoLeftVariant()
       throws Exception {
     transcodeExecutor.setExecutionTargets(List.of(TARGET_A));
-    var recoveringId = startedLadderSession().getSessionId();
-    var playingId = startedLadderSession().getSessionId();
+    var recoveringId = startedLadderSession().getStreamSessionId();
+    var playingId = startedLadderSession().getStreamSessionId();
     transcodeExecutor.limitJobSlots(TARGET_A, 1);
     transcodeExecutor.setExecutionTargets(List.of(TARGET_B));
     transcodeExecutor.limitJobSlots(TARGET_B, 2);
@@ -2767,7 +2770,7 @@ class SegmentDeliveryCoordinatorTest {
   void shouldKeepALeftVariantAndStartOnAWorkerWithAFreeJobSlotWhenTheFirstListedWorkerIsFull()
       throws Exception {
     transcodeExecutor.setExecutionTargets(List.of(TARGET_A));
-    var recoveringId = startedLadderSession().getSessionId();
+    var recoveringId = startedLadderSession().getStreamSessionId();
     var switching = switchingLadderSession();
     transcodeExecutor.limitJobSlots(TARGET_A, 2);
     transcodeExecutor.setExecutionTargets(List.of(TARGET_A, TARGET_B));
@@ -2840,7 +2843,7 @@ class SegmentDeliveryCoordinatorTest {
     var holding = new StopHoldingExecutor();
     transcodeExecutor = holding;
     rebuildRig(new MutexFactory<>());
-    var recoveringId = startedLadderSession().getSessionId();
+    var recoveringId = startedLadderSession().getStreamSessionId();
     var switching = switchingLadderSession();
     holding.markDead(recoveringId, "480p");
     holding.limitJobSlots(2);
@@ -2877,7 +2880,7 @@ class SegmentDeliveryCoordinatorTest {
       "Should start on a worker that refused while full in the same pass when the worker that started fails before progress and the full worker frees a job slot")
   void shouldStartOnAWorkerThatRefusedWhileFullInTheSamePassWhenTheStartedWorkerFails()
       throws Exception {
-    var sessionId = startedLadderSession().getSessionId();
+    var sessionId = startedLadderSession().getStreamSessionId();
     transcodeExecutor.setExecutionTargets(List.of(TARGET_B, TARGET_C));
     transcodeExecutor.limitJobSlots(TARGET_B, 0);
     transcodeExecutor.markDead(sessionId);
@@ -2898,8 +2901,8 @@ class SegmentDeliveryCoordinatorTest {
   // The only worker has one job slot, held by another stream session's 480p, and the recovering
   // stream session's 480p job attempt has died.
   private FullWorker onlyWorkerFullAfterTheRecoveringJobAttemptDied() {
-    var recoveringId = startedLadderSession().getSessionId();
-    var otherId = startedLadderSession().getSessionId();
+    var recoveringId = startedLadderSession().getStreamSessionId();
+    var otherId = startedLadderSession().getStreamSessionId();
     transcodeExecutor.markDead(recoveringId, "480p");
     transcodeExecutor.limitJobSlots(1);
     return new FullWorker(recoveringId, otherId);
@@ -2914,7 +2917,7 @@ class SegmentDeliveryCoordinatorTest {
     transcodeExecutor.limitCopies(ExecutionTargetId.LOCAL, 2);
     var switching = switchingTo1080p(startedCopyLadderSession());
     var refused = startedRefusedCopy(ExecutionTargetId.LOCAL);
-    var refusedId = refused.getSessionId();
+    var refusedId = refused.getStreamSessionId();
 
     var delivery = deliverAsync(refusedId, "segment0.m4s");
     transcodeExecutor.awaitStartedTarget(ExecutionTargetId.LOCAL);
@@ -2935,7 +2938,7 @@ class SegmentDeliveryCoordinatorTest {
     transcodeExecutor.limitCopies(ExecutionTargetId.LOCAL, 2);
     var switching = switchingTo1080p(startedCopyLadderSession());
     var refused = startedRefusedCopy(ExecutionTargetId.LOCAL);
-    var refusedId = refused.getSessionId();
+    var refusedId = refused.getStreamSessionId();
 
     var delivery = deliverAsync(refusedId, "init.mp4");
     transcodeExecutor.awaitStartedTarget(ExecutionTargetId.LOCAL);
@@ -2955,7 +2958,7 @@ class SegmentDeliveryCoordinatorTest {
     transcodeExecutor.limitEncodes(ExecutionTargetId.LOCAL, 2);
     var switching = switchingLadderSession();
     var refused = startedLadderSession();
-    var refusedId = refused.getSessionId();
+    var refusedId = refused.getStreamSessionId();
     assertThat(runningVariants(refused)).isEmpty();
 
     var delivery = deliverAsync(refusedId, "480p", "480p/init.mp4");
@@ -2977,7 +2980,7 @@ class SegmentDeliveryCoordinatorTest {
       shouldKeepAnotherStreamSessionsLeftVariantWhenNoWorkerRefusedTheEncodeAtItsMaximumAndThePlayerFirstRequestsTheEncodesInitializationSegment()
           throws Exception {
     transcodeExecutor.setExecutionTargets(List.of(TARGET_A));
-    var recoveringId = startedLadderSession().getSessionId();
+    var recoveringId = startedLadderSession().getStreamSessionId();
     transcodeExecutor.setExecutionTargets(List.of(TARGET_B));
     transcodeExecutor.limitJobSlots(TARGET_B, 2);
     var switching = switchingLadderSession();
@@ -3005,7 +3008,7 @@ class SegmentDeliveryCoordinatorTest {
     transcodeExecutor.limitCopies(TARGET_B, 1);
     startedSession();
     var refused = startedRefusedCopy(TARGET_B);
-    var refusedId = refused.getSessionId();
+    var refusedId = refused.getStreamSessionId();
 
     var delivery = deliverAsync(refusedId, "segment0.m4s");
     transcodeExecutor.awaitStartedTarget(TARGET_A);
@@ -3027,7 +3030,7 @@ class SegmentDeliveryCoordinatorTest {
     var running = startedSession();
     var refused = startedRefusedCopy(ExecutionTargetId.LOCAL);
 
-    var delivery = deliverAsync(refused.getSessionId(), "segment0.m4s");
+    var delivery = deliverAsync(refused.getStreamSessionId(), "segment0.m4s");
 
     assertThat(delivery.get(2, TimeUnit.SECONDS)).isInstanceOf(SegmentDelivery.Unrecoverable.class);
     assertThat(runningCopyTarget(running)).contains(ExecutionTargetId.LOCAL);
@@ -3044,7 +3047,7 @@ class SegmentDeliveryCoordinatorTest {
     startedSession();
     var refused = startedRefusedCopy(ExecutionTargetId.LOCAL);
 
-    var delivery = deliverAsync(refused.getSessionId(), "segment0.m4s");
+    var delivery = deliverAsync(refused.getStreamSessionId(), "segment0.m4s");
 
     assertThat(delivery.get(2, TimeUnit.SECONDS)).isInstanceOf(SegmentDelivery.Unrecoverable.class);
     assertThat(runningVariants(switching.session())).containsExactlyInAnyOrder("480p", "1080p");
@@ -3065,7 +3068,7 @@ class SegmentDeliveryCoordinatorTest {
     transcodeExecutor.limitCopies(TARGET_B, 1);
     startedSession();
     var refused = startedRefusedCopy(TARGET_B);
-    var refusedId = refused.getSessionId();
+    var refusedId = refused.getStreamSessionId();
 
     var delivery = deliverAsync(refusedId, "segment0.m4s");
     transcodeExecutor.awaitStartedTarget(TARGET_A);
@@ -3090,7 +3093,7 @@ class SegmentDeliveryCoordinatorTest {
 
     busyMutex.lock();
     try {
-      var delivery = deliverAsync(refused.getSessionId(), "segment0.m4s");
+      var delivery = deliverAsync(refused.getStreamSessionId(), "segment0.m4s");
 
       assertThat(delivery.get(2, TimeUnit.SECONDS))
           .isInstanceOf(SegmentDelivery.Unrecoverable.class);
@@ -3112,7 +3115,7 @@ class SegmentDeliveryCoordinatorTest {
     var busy = switchingTo1080p(startedCopyLadderSession());
     var idle = switchingTo1080p(startedCopyLadderSession());
     var refused = startedRefusedCopy(ExecutionTargetId.LOCAL);
-    var refusedId = refused.getSessionId();
+    var refusedId = refused.getStreamSessionId();
     var busyMutex = sessionMutex.getMutex(busy.session().getRegistration());
 
     busyMutex.lock();
@@ -3143,7 +3146,7 @@ class SegmentDeliveryCoordinatorTest {
     transcodeExecutor.limitJobSlots(1);
     assertThat(transcodeExecutor.availableSlots()).isZero();
 
-    var delivery = deliverAsync(requesting.getSessionId(), "1080p", "1080p/segment0.m4s");
+    var delivery = deliverAsync(requesting.getStreamSessionId(), "1080p", "1080p/segment0.m4s");
 
     assertThat(delivery.get(2, TimeUnit.SECONDS)).isInstanceOf(SegmentDelivery.Unrecoverable.class);
     assertThat(runningVariants(switching.session())).containsExactlyInAnyOrder("480p", "1080p");
@@ -3165,7 +3168,7 @@ class SegmentDeliveryCoordinatorTest {
     holding.limitCopies(ExecutionTargetId.LOCAL, 2);
     var switching = switchingTo1080p(startedCopyLadderSession());
     var refused = startedRefusedCopy(ExecutionTargetId.LOCAL);
-    var refusedId = refused.getSessionId();
+    var refusedId = refused.getStreamSessionId();
     var copy = StreamSession.defaultVariant();
     holding.holdStopOf(switching.sessionId());
 
@@ -3207,7 +3210,7 @@ class SegmentDeliveryCoordinatorTest {
     holding.setExecutionTargets(List.of(TARGET_A));
     holding.limitCopies(TARGET_A, 1);
     var donor = startedCopyLadderSession();
-    var failedId = startedRefusedCopy(TARGET_A).getSessionId();
+    var failedId = startedRefusedCopy(TARGET_A).getStreamSessionId();
     var copy = StreamSession.defaultVariant();
     assertThat(coordinator.deliver(reg(failedId), copy, "segment0.m4s"))
         .isInstanceOf(SegmentDelivery.Unrecoverable.class);
@@ -3326,7 +3329,7 @@ class SegmentDeliveryCoordinatorTest {
     rebuildRig(sessionMutex);
     failing.limitCopies(ExecutionTargetId.LOCAL, 2);
     var donor = switchingTo1080p(startedCopyLadderSession());
-    var refusedId = startedRefusedCopy(ExecutionTargetId.LOCAL).getSessionId();
+    var refusedId = startedRefusedCopy(ExecutionTargetId.LOCAL).getStreamSessionId();
     var copy = StreamSession.defaultVariant();
     var startedBefore = failing.getStartedRequests().size();
     failing.failStopsOf(donor.sessionId());
@@ -3361,7 +3364,7 @@ class SegmentDeliveryCoordinatorTest {
     holding.limitCopies(ExecutionTargetId.LOCAL, 2);
     var donor = switchingTo1080p(startedCopyLadderSession());
     var refused = startedRefusedCopy(ExecutionTargetId.LOCAL);
-    var id = refused.getSessionId();
+    var id = refused.getStreamSessionId();
     var request =
         lifecycle.prepareRequestedVariant(reg(id), StreamSession.defaultVariant(), "init.mp4");
     holding.holdStopOf(donor.sessionId());
@@ -3414,7 +3417,7 @@ class SegmentDeliveryCoordinatorTest {
       StreamSession session, CompletableFuture<SegmentDelivery> switched) {
 
     private UUID sessionId() {
-      return session.getSessionId();
+      return session.getStreamSessionId();
     }
   }
 
@@ -3426,7 +3429,7 @@ class SegmentDeliveryCoordinatorTest {
 
   private SwitchingSession switchingTo1080p(StreamSession started) {
     var session = playingFirstListedVariant(started, 3);
-    var switched = heldDelivery(session.getSessionId(), "1080p", "1080p/segment3.m4s");
+    var switched = heldDelivery(session.getStreamSessionId(), "1080p", "1080p/segment3.m4s");
     return new SwitchingSession(session, switched);
   }
 
@@ -3470,7 +3473,7 @@ class SegmentDeliveryCoordinatorTest {
     startedLadderSession();
     transcodeExecutor.limitJobSlots(3);
 
-    var delivery = deliverAsync(requesting.getSessionId(), "1080p", "1080p/segment0.m4s");
+    var delivery = deliverAsync(requesting.getStreamSessionId(), "1080p", "1080p/segment0.m4s");
 
     assertThat(delivery.get(2, TimeUnit.SECONDS)).isInstanceOf(SegmentDelivery.Unrecoverable.class);
     assertThat(runningVariants(switching.session())).containsExactly("480p");
@@ -3492,7 +3495,7 @@ class SegmentDeliveryCoordinatorTest {
     transcodeExecutor.limitJobSlots(2);
     assertThat(transcodeExecutor.availableSlots()).isZero();
 
-    var delivery = deliverAsync(requesting.getSessionId(), "1080p", "1080p/segment0.m4s");
+    var delivery = deliverAsync(requesting.getStreamSessionId(), "1080p", "1080p/segment0.m4s");
 
     assertThat(delivery.get(2, TimeUnit.SECONDS)).isInstanceOf(SegmentDelivery.Unrecoverable.class);
     assertThat(runningVariants(switching.session())).containsExactlyInAnyOrder("480p", "1080p");
@@ -3510,7 +3513,7 @@ class SegmentDeliveryCoordinatorTest {
     assertThat(transcodeExecutor.runningExecutionTarget(other.getRegistration(), "480p"))
         .contains(TARGET_A);
 
-    var switched = deliverAsync(session.getSessionId(), "480p", "480p/segment5.m4s");
+    var switched = deliverAsync(session.getStreamSessionId(), "480p", "480p/segment5.m4s");
 
     assertThat(switched.get(2, TimeUnit.SECONDS)).isInstanceOf(SegmentDelivery.Unrecoverable.class);
     assertThat(runningVariants(session)).containsExactly("1080p");
@@ -3533,13 +3536,13 @@ class SegmentDeliveryCoordinatorTest {
         .isOne();
     var startedBefore = transcodeExecutor.getStartedRequests().size();
 
-    var switched = deliverAsync(session.getSessionId(), "480p", "480p/segment5.m4s");
+    var switched = deliverAsync(session.getStreamSessionId(), "480p", "480p/segment5.m4s");
     transcodeExecutor.awaitStartedRequestCount(startedBefore + 1);
 
     assertThat(runningVariants(switching.session())).containsExactly("1080p");
     assertThat(transcodeExecutor.runningExecutionTarget(session.getRegistration(), "480p"))
         .contains(TARGET_A);
-    upload(session.getSessionId(), "480p/segment5.m4s", new byte[] {5});
+    upload(session.getStreamSessionId(), "480p/segment5.m4s", new byte[] {5});
     assertThat(switched.get(2, TimeUnit.SECONDS)).isInstanceOf(SegmentDelivery.Ready.class);
     deliverSwitch(switching);
   }
@@ -3551,7 +3554,7 @@ class SegmentDeliveryCoordinatorTest {
       shouldKeepTheVariantThatThePlayerLeavesWhenItRunsOnAWorkerThatCannotRunTheReplacementOfTheSwitchedVariantsDeadJobAttempt()
           throws Exception {
     var session = sessionPlaying1080pOnTargetBWith480pPinnedToTargetA(1);
-    var sessionId = session.getSessionId();
+    var sessionId = session.getStreamSessionId();
     var switched = heldDelivery(sessionId, "480p", "480p/segment5.m4s");
     assertThat(runningVariants(session)).containsExactlyInAnyOrder("480p", "1080p");
     var mutex = sessionMutex.getMutex(session.getRegistration());
@@ -3590,7 +3593,7 @@ class SegmentDeliveryCoordinatorTest {
     var session =
         playingFirstListedVariant(
             started(defaultLadderSessionBuilder().variantEncoders(chosen).build()), 3);
-    var sessionId = session.getSessionId();
+    var sessionId = session.getStreamSessionId();
     var startedBefore = transcodeExecutor.getStartedRequests().size();
     var switched = deliverAsync(sessionId, "1080p", "1080p/segment3.m4s");
     transcodeExecutor.awaitStartedRequestCount(startedBefore + 1);
@@ -3613,7 +3616,7 @@ class SegmentDeliveryCoordinatorTest {
     startedLadderSession();
     transcodeExecutor.limitJobSlots(2);
 
-    var delivery = deliverAsync(requesting.getSessionId(), "1080p", "1080p/segment0.m4s");
+    var delivery = deliverAsync(requesting.getStreamSessionId(), "1080p", "1080p/segment0.m4s");
 
     assertThat(delivery.get(2, TimeUnit.SECONDS)).isInstanceOf(SegmentDelivery.Unrecoverable.class);
     assertThat(switching.session().getVariantHandles()).containsOnlyKeys("480p", "1080p");
@@ -3633,7 +3636,7 @@ class SegmentDeliveryCoordinatorTest {
 
     busyMutex.lock();
     try {
-      var delivery = deliverAsync(requesting.getSessionId(), "1080p", "1080p/segment0.m4s");
+      var delivery = deliverAsync(requesting.getStreamSessionId(), "1080p", "1080p/segment0.m4s");
 
       assertThat(delivery.get(2, TimeUnit.SECONDS))
           .isInstanceOf(SegmentDelivery.Unrecoverable.class);
@@ -3652,7 +3655,7 @@ class SegmentDeliveryCoordinatorTest {
       shouldStopTheLeftVariantOfAStreamSessionThatIsNotBusyWhenAnotherStreamSessionThatKeepsALeftVariantIsBusy()
           throws Exception {
     var requesting = suspendedLadderSession();
-    var requestingId = requesting.getSessionId();
+    var requestingId = requesting.getStreamSessionId();
     var busy = switchingLadderSession();
     var idle = switchingLadderSession();
     transcodeExecutor.limitJobSlots(4);
@@ -3686,7 +3689,7 @@ class SegmentDeliveryCoordinatorTest {
     transcodeExecutor.limitJobSlots(3);
     transcodeExecutor.failOnStopVariant(switching.sessionId());
 
-    var delivery = deliverAsync(requesting.getSessionId(), "1080p", "1080p/segment0.m4s");
+    var delivery = deliverAsync(requesting.getStreamSessionId(), "1080p", "1080p/segment0.m4s");
 
     assertThat(delivery.get(2, TimeUnit.SECONDS)).isInstanceOf(SegmentDelivery.Unrecoverable.class);
     assertThat(switching.session().getVariantHandles()).containsOnlyKeys("480p", "1080p");
@@ -3700,7 +3703,7 @@ class SegmentDeliveryCoordinatorTest {
       shouldKeepAVariantThatAnInitializationRequestStartedRunningWhenAHeldMediaSegmentOfThePlayedVariantIsDelivered()
           throws Exception {
     var session = ladderSessionPlayingFirstListedVariant(3);
-    var sessionId = session.getSessionId();
+    var sessionId = session.getStreamSessionId();
     var playing = heldDelivery(sessionId, "480p", "480p/segment3.m4s");
     var initialization = heldDelivery(sessionId, "1080p", "1080p/init.mp4");
     upload(sessionId, "1080p/init.mp4", new byte[] {0x66});
@@ -3719,7 +3722,7 @@ class SegmentDeliveryCoordinatorTest {
       shouldDeliverTheSwitchedVariantsFirstMediaSegmentWhenTheVariantThatThePlayerLeftCannotBeStopped()
           throws Exception {
     var session = ladderSessionPlayingFirstListedVariant(3);
-    var sessionId = session.getSessionId();
+    var sessionId = session.getStreamSessionId();
     var switched = heldDelivery(sessionId, "1080p", "1080p/segment3.m4s");
     transcodeExecutor.failOnStopVariant(sessionId);
 
@@ -3739,7 +3742,7 @@ class SegmentDeliveryCoordinatorTest {
     lifecycle = rig.lifecycle();
     publications = rig.mediaSegmentPublications();
     coordinator = rig.coordinator();
-    var sessionId = ladderSessionPlayingFirstListedVariant(3).getSessionId();
+    var sessionId = ladderSessionPlayingFirstListedVariant(3).getStreamSessionId();
     var switched = heldDelivery(sessionId, "1080p", "1080p/segment3.m4s");
     failing.failStopsOf(sessionId);
 
@@ -3850,7 +3853,7 @@ class SegmentDeliveryCoordinatorTest {
     transcodeExecutor.setExecutionTargets(List.of(TARGET_A, TARGET_B));
     transcodeExecutor.refuseTarget(TARGET_A);
     transcodeExecutor.refuseTarget(TARGET_B);
-    transcodeExecutor.markDead(session.getSessionId());
+    transcodeExecutor.markDead(session.getStreamSessionId());
     var delivery =
         coordinator.deliver(
             session.getRegistration(), StreamSession.defaultVariant(), "segment0.m4s");
@@ -4088,22 +4091,22 @@ class SegmentDeliveryCoordinatorTest {
   }
 
   /**
-   * Removes a session immediately after returning one lookup result, reproducing a destroy race.
+   * Removes a session immediately after returning one lookup result, as when it ends concurrently.
    */
-  private static final class DestroyAfterLookupRegistry extends FakeRuntimeStreamSessionRegistry {
+  private static final class EndAfterLookupRegistry extends FakeRuntimeStreamSessionRegistry {
 
-    private Runnable destroyAction;
+    private Runnable endAction;
 
-    private void destroyAfterNextLookup(Runnable action) {
-      destroyAction = action;
+    private void endAfterNextLookup(Runnable action) {
+      endAction = action;
     }
 
     @Override
     public Optional<StreamSession> findById(UUID sessionId) {
       var result = super.findById(sessionId);
-      var action = destroyAction;
+      var action = endAction;
       if (action != null) {
-        destroyAction = null;
+        endAction = null;
         action.run();
       }
 

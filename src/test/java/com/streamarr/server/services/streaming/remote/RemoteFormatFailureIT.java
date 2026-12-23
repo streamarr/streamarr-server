@@ -1,6 +1,5 @@
 package com.streamarr.server.services.streaming.remote;
 
-import static com.streamarr.server.fixtures.HlsStreamingServiceFixture.hlsStreamingServiceBuilder;
 import static com.streamarr.server.fixtures.ProbeFixture.keyframesEvery;
 import static com.streamarr.server.fixtures.Registrations.reg;
 import static com.streamarr.server.fixtures.RemoteWorkerFixtures.SOURCE_NAMESPACE_ID;
@@ -11,6 +10,7 @@ import static com.streamarr.server.fixtures.RemoteWorkerFixtures.softwareEncoder
 import static com.streamarr.server.fixtures.StreamSessionFixture.defaultProbeBuilder;
 import static com.streamarr.server.fixtures.StreamSessionFixture.defaultSessionBuilder;
 import static com.streamarr.server.fixtures.StreamSessionFixture.fullTranscodeDecision;
+import static com.streamarr.server.fixtures.StreamSessionServiceFixture.streamSessionServiceBuilder;
 import static com.streamarr.server.services.streaming.remote.protocol.ProtoUuid.fromProto;
 import static com.streamarr.server.services.streaming.remote.protocol.ProtoUuid.toProto;
 import static com.streamarr.transcode.v1.TranscodeMode.TRANSCODE_MODE_FULL_TRANSCODE;
@@ -150,15 +150,15 @@ class RemoteFormatFailureIT {
   }
 
   @Test
-  @DisplayName("Should discard a terminal copy failure when the stream session is destroyed")
-  void shouldDiscardTerminalCopyFailureWhenStreamSessionIsDestroyed() throws Exception {
+  @DisplayName("Should discard a terminal copy failure when the stream session ends")
+  void shouldDiscardTerminalCopyFailureWhenStreamSessionEnds() throws Exception {
     try (var rig = new FailureRig(new CapturingEventPublisher());
         var worker = new TestWorker(rig)) {
       rig.session.setHandle(rig.executor.start(rig.requestBuilder().build()));
       worker.fail(worker.nextJob());
       rig.awaitStopped();
       var service =
-          hlsStreamingServiceBuilder()
+          streamSessionServiceBuilder()
               .meterRegistry(new SimpleMeterRegistry())
               .runtimeRegistry(rig.registry)
               .producerLifecycle(rig.streaming.lifecycle())
@@ -167,9 +167,9 @@ class RemoteFormatFailureIT {
               .segmentStore(rig.segments)
               .build();
 
-      service.destroySession(rig.session.getRegistration());
+      service.endStreamSession(rig.session.getRegistration());
 
-      assertThat(rig.registry.findById(rig.session.getSessionId())).isEmpty();
+      assertThat(rig.registry.findById(rig.session.getStreamSessionId())).isEmpty();
       assertThat(rig.executor.terminalFailure(rig.session.getRegistration())).isEmpty();
     }
   }
@@ -239,7 +239,7 @@ class RemoteFormatFailureIT {
   void shouldKeepTheReplacementRunningWhenTheExecutorRepeatsThePreviousStop() throws Exception {
     try (var rig = new FailureRig(new CapturingEventPublisher());
         var worker = new TestWorker(rig)) {
-      var sessionId = rig.session.getSessionId();
+      var sessionId = rig.session.getStreamSessionId();
       var label = StreamSession.defaultVariant();
       var first = rig.executor.start(rig.requestBuilder().build());
       assertThat(fromProto(worker.nextJob().getJobAttemptId())).isEqualTo(first.attemptId());

@@ -133,7 +133,7 @@ public class PlaybackSessionService implements AutoCloseable {
       var outcome = createStreamSession(playback.commandFor(first));
       return switch (outcome) {
         case Outcome.Accepted(var session) when !holdsTheNamedSubtitleTrack(command, session) -> {
-          streamingService.destroySession(session.getRegistration());
+          streamingService.endStreamSession(session.getRegistration());
           discard(playback);
           yield Outcome.rejected(new StartPlaybackSessionRejection.SubtitleTrackNotExtracted());
         }
@@ -159,7 +159,7 @@ public class PlaybackSessionService implements AutoCloseable {
       CreateStreamSessionCommand command) {
     var outcome = streamingService.createSession(command);
     if (outcome instanceof Outcome.Accepted(var session) && !streamUrlLimit.admits(session)) {
-      streamingService.destroySession(session.getRegistration());
+      streamingService.endStreamSession(session.getRegistration());
       return Outcome.rejected(new CreateStreamSessionRejection.StreamUrlTooLong());
     }
 
@@ -493,14 +493,16 @@ public class PlaybackSessionService implements AutoCloseable {
   private void startBeside(PlaybackSession playback, StreamSessionRegistration registration) {
     playback
         .commandFor(registration)
-        .ifPresent(command -> carryOut(playback, resultBeside(playback, command)));
+        .ifPresent(
+            command -> carryOut(playback, createStreamSessionForTrackSwitch(playback, command)));
   }
 
   // A transcode that cannot start fails the switch alone, so the switch's answer names it. No call
   // reads the answer of a switch whose start threw anything else.
-  private NextStep resultBeside(PlaybackSession playback, CreateStreamSessionCommand command) {
+  private NextStep createStreamSessionForTrackSwitch(
+      PlaybackSession playback, CreateStreamSessionCommand command) {
     try {
-      return resultOf(playback, command);
+      return createStreamSessionFor(playback, command);
     } catch (TranscodeException failure) {
       log.warn(
           "The stream session of a track switch failed to start for playback session {}",
@@ -552,7 +554,7 @@ public class PlaybackSessionService implements AutoCloseable {
    * Rolls back the unpublished start whose format attempt {@code started} the caller received,
    * including any format attempt reserved since. A playback session that started again stays open.
    */
-  public void abandonStart(
+  public void rollbackUnpublishedStart(
       @NonNull UUID playbackSessionId, @NonNull StreamSessionRegistration started) {
     var playback = sessions.get(playbackSessionId);
     if (playback == null) {
@@ -626,7 +628,7 @@ public class PlaybackSessionService implements AutoCloseable {
       } catch (RuntimeException failure) {
         log.warn(
             "Failed to close logical playback for expired stream {}",
-            removed.getSessionId(),
+            removed.getStreamSessionId(),
             failure);
       }
     }
@@ -781,7 +783,7 @@ public class PlaybackSessionService implements AutoCloseable {
     } catch (RejectedExecutionException failure) {
       var step = endingTheSuccessorAfter(failure, playback, retirement);
       carryOutAfter(failure, playback, step);
-      cleaningUpAfter(failure, () -> streamingService.destroySession(retirement.retired()));
+      cleaningUpAfter(failure, () -> streamingService.endStreamSession(retirement.retired()));
       log.warn("Format attempt failed for playback session {}", playback.id(), failure);
     }
   }
@@ -792,11 +794,11 @@ public class PlaybackSessionService implements AutoCloseable {
         return;
       }
 
-      streamingService.destroySession(retirement.retired());
+      streamingService.endStreamSession(retirement.retired());
       retirement
           .successor()
           .flatMap(playback::commandFor)
-          .ifPresent(command -> carryOut(playback, resultOf(playback, command)));
+          .ifPresent(command -> carryOut(playback, createStreamSessionFor(playback, command)));
     } catch (RuntimeException failure) {
       endAfter(failure, playback, retirement);
     }
@@ -831,7 +833,7 @@ public class PlaybackSessionService implements AutoCloseable {
     carryOut(
         playback,
         nextStep,
-        ended -> cleaningUpAfter(failure, () -> streamingService.destroySessions(ended)));
+        ended -> cleaningUpAfter(failure, () -> streamingService.endStreamSessions(ended)));
   }
 
   private NextStep endingTheSuccessorAfter(
@@ -847,7 +849,8 @@ public class PlaybackSessionService implements AutoCloseable {
   }
 
   // Creates the stream session, and tells the playback session how that went.
-  private NextStep resultOf(PlaybackSession playback, CreateStreamSessionCommand command) {
+  private NextStep createStreamSessionFor(
+      PlaybackSession playback, CreateStreamSessionCommand command) {
     return switch (createStreamSession(command)) {
       case Outcome.Accepted(var session) -> started(playback, session);
       case Outcome.Rejected(var rejections) ->
@@ -924,7 +927,7 @@ public class PlaybackSessionService implements AutoCloseable {
         List.<Runnable>of(
             () -> remove(playback),
             () -> announceTheEndOf(playback),
-            () -> streamingService.destroySessions(streamsToEnd)),
+            () -> streamingService.endStreamSessions(streamsToEnd)),
         Runnable::run);
   }
 
@@ -978,7 +981,7 @@ public class PlaybackSessionService implements AutoCloseable {
 
   /** Carries out what the state of {@code playback} decided, without its lock. */
   private void carryOut(PlaybackSession playback, NextStep nextStep) {
-    carryOut(playback, nextStep, streamingService::destroySessions);
+    carryOut(playback, nextStep, streamingService::endStreamSessions);
   }
 
   private void carryOut(

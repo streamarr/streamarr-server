@@ -3,10 +3,10 @@ package com.streamarr.server.services.streaming.streamsession;
 import static com.streamarr.server.fixtures.ClientCapabilityDeclarationFixture.aacEntryBuilder;
 import static com.streamarr.server.fixtures.ClientCapabilityDeclarationFixture.audioEntryBuilder;
 import static com.streamarr.server.fixtures.ClientCapabilityDeclarationFixture.defaultDeclarationBuilder;
-import static com.streamarr.server.fixtures.HlsStreamingServiceFixture.hlsStreamingServiceBuilder;
 import static com.streamarr.server.fixtures.PlaybackProbeServiceFixture.playbackProbeServiceBuilder;
 import static com.streamarr.server.fixtures.StreamSessionFixture.createStreamSessionCommandBuilder;
 import static com.streamarr.server.fixtures.StreamSessionFixture.defaultProbeBuilder;
+import static com.streamarr.server.fixtures.StreamSessionServiceFixture.streamSessionServiceBuilder;
 import static com.streamarr.server.support.OutcomeTestSupport.accepted;
 import static org.assertj.core.api.Assertions.assertThat;
 
@@ -71,7 +71,7 @@ class SessionAudioCodecTest {
   private final FakeTranscodeExecutor transcodeExecutor = new FakeTranscodeExecutor();
   private final FakeMediaFileContainerInfoRepository probeResults =
       new FakeMediaFileContainerInfoRepository();
-  private HlsStreamingService service;
+  private StreamSessionService service;
   private MediaFile file;
 
   @BeforeEach
@@ -93,7 +93,7 @@ class SessionAudioCodecTest {
             .heldRequests(transcodeExecutor.heldSegmentRequests())
             .build();
     service =
-        hlsStreamingServiceBuilder()
+        streamSessionServiceBuilder()
             .mediaFileRepository(mediaFiles)
             .transcodeExecutor(transcodeExecutor)
             .segmentStore(segmentStore)

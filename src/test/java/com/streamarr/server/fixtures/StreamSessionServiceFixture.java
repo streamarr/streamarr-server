@@ -3,19 +3,19 @@ package com.streamarr.server.fixtures;
 import static com.streamarr.server.fixtures.PlaybackLanguagePreferencesFixture.noLanguagePreferences;
 
 import com.streamarr.server.domain.streaming.StreamSessionSubtitles;
-import com.streamarr.server.services.streaming.streamsession.HlsStreamingService;
+import com.streamarr.server.services.streaming.streamsession.StreamSessionService;
 import com.streamarr.server.services.streaming.subtitle.SessionMediaChooser;
 
-public final class HlsStreamingServiceFixture {
+public final class StreamSessionServiceFixture {
 
-  private HlsStreamingServiceFixture() {}
+  private StreamSessionServiceFixture() {}
 
   /**
    * A streaming service whose Profiles prefer no language, whose files have no subtitles, and whose
    * server settings are at their defaults.
    */
-  public static HlsStreamingService.HlsStreamingServiceBuilder hlsStreamingServiceBuilder() {
-    return HlsStreamingService.builder()
+  public static StreamSessionService.StreamSessionServiceBuilder streamSessionServiceBuilder() {
+    return StreamSessionService.builder()
         .serverSettings(ServerSettingsFixture.defaultServerSettings())
         .sessionMedia(
             new SessionMediaChooser(

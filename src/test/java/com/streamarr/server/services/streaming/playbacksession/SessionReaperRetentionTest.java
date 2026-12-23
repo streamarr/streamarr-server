@@ -1,6 +1,5 @@
 package com.streamarr.server.services.streaming.playbacksession;
 
-import static com.streamarr.server.fixtures.HlsStreamingServiceFixture.hlsStreamingServiceBuilder;
 import static com.streamarr.server.fixtures.PlaybackProbeServiceFixture.playbackProbeServiceBuilder;
 import static com.streamarr.server.fixtures.PlaybackSessionFixture.playbackServiceBuilder;
 import static com.streamarr.server.fixtures.ServerSettingsFixture.defaultServerSettings;
@@ -8,6 +7,7 @@ import static com.streamarr.server.fixtures.StreamSessionFixture.defaultPlayback
 import static com.streamarr.server.fixtures.StreamSessionFixture.defaultSessionBuilder;
 import static com.streamarr.server.fixtures.StreamSessionFixture.directPlaySessionBuilder;
 import static com.streamarr.server.fixtures.StreamSessionFixture.identityFor;
+import static com.streamarr.server.fixtures.StreamSessionServiceFixture.streamSessionServiceBuilder;
 import static org.assertj.core.api.Assertions.assertThat;
 
 import com.streamarr.server.domain.streaming.PlaybackAuthority;
@@ -27,7 +27,7 @@ import com.streamarr.server.services.streaming.ContainedFailureMetrics;
 import com.streamarr.server.services.streaming.SessionDeliveryCleanup;
 import com.streamarr.server.services.streaming.decision.QualityLadderService;
 import com.streamarr.server.services.streaming.decision.TranscodeDecisionService;
-import com.streamarr.server.services.streaming.streamsession.HlsStreamingService;
+import com.streamarr.server.services.streaming.streamsession.StreamSessionService;
 import com.streamarr.server.support.BoundedTask;
 import io.micrometer.core.instrument.simple.SimpleMeterRegistry;
 import java.time.Duration;
@@ -58,7 +58,7 @@ class SessionReaperRetentionTest {
   private final PausingMutexFactory mutexes = new PausingMutexFactory();
   private Runnable beforeTheStreamIdIsFree = () -> {};
   private Runnable afterNextCleanup = () -> {};
-  private HlsStreamingService streams;
+  private StreamSessionService streams;
   private PlaybackSessionService playback;
   private SessionReaper reaper;
 
@@ -80,7 +80,7 @@ class SessionReaperRetentionTest {
             .sessionMutex(mutexes)
             .build();
     streams =
-        hlsStreamingServiceBuilder()
+        streamSessionServiceBuilder()
             .mediaFileRepository(new FakeMediaFileRepository())
             .transcodeExecutor(executor)
             .segmentStore(segmentStore)
@@ -178,7 +178,7 @@ class SessionReaperRetentionTest {
     var startedAgain =
         ownedSession(
             defaultSessionBuilder()
-                .registration(StreamSessionRegistration.forStartOf(expired.getSessionId())));
+                .registration(StreamSessionRegistration.forStartOf(expired.getStreamSessionId())));
     afterNextCleanup = () -> play(startedAgain);
 
     reaper.reapSessions();
@@ -198,7 +198,7 @@ class SessionReaperRetentionTest {
     var startedAgain =
         ownedSession(
             defaultSessionBuilder()
-                .registration(StreamSessionRegistration.forStartOf(expired.getSessionId())));
+                .registration(StreamSessionRegistration.forStartOf(expired.getStreamSessionId())));
     var clientStopped = new CountDownLatch(1);
     var requestHoldsThePlaybackSession = new CountDownLatch(1);
     var sweepEnded = new CountDownLatch(1);
@@ -237,7 +237,7 @@ class SessionReaperRetentionTest {
     var startedAgain =
         ownedSession(
             defaultSessionBuilder()
-                .registration(StreamSessionRegistration.forStartOf(expired.getSessionId())));
+                .registration(StreamSessionRegistration.forStartOf(expired.getStreamSessionId())));
     mutexes.beforeThisThreadsNextLock(() -> {
       reaper.reapSessions();
       play(startedAgain);
@@ -260,11 +260,11 @@ class SessionReaperRetentionTest {
     var refused =
         ownedSession(
             defaultSessionBuilder()
-                .registration(StreamSessionRegistration.forStartOf(expired.getSessionId())));
+                .registration(StreamSessionRegistration.forStartOf(expired.getStreamSessionId())));
     var retried =
         ownedSession(
             defaultSessionBuilder()
-                .registration(StreamSessionRegistration.forStartOf(expired.getSessionId())));
+                .registration(StreamSessionRegistration.forStartOf(expired.getStreamSessionId())));
     var restartRefused = new CountDownLatch(1);
     var stopClosedThePlaybackSession = new CountDownLatch(1);
     var requestRetried = new CountDownLatch(1);

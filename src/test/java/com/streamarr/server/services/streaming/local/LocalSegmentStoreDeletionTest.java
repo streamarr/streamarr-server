@@ -1,9 +1,9 @@
 package com.streamarr.server.services.streaming.local;
 
-import static com.streamarr.server.fixtures.HlsStreamingServiceFixture.hlsStreamingServiceBuilder;
 import static com.streamarr.server.fixtures.Registrations.reg;
 import static com.streamarr.server.fixtures.StoredSegments.acceptedStreamSessionIn;
 import static com.streamarr.server.fixtures.StreamSessionFixture.defaultLadderSessionBuilder;
+import static com.streamarr.server.fixtures.StreamSessionServiceFixture.streamSessionServiceBuilder;
 import static org.assertj.core.api.Assertions.assertThat;
 
 import com.google.common.jimfs.Configuration;
@@ -20,7 +20,7 @@ import com.streamarr.server.services.streaming.SegmentPublication;
 import com.streamarr.server.services.streaming.SegmentStore.PreparedSegment;
 import com.streamarr.server.services.streaming.delivery.SegmentDelivery;
 import com.streamarr.server.services.streaming.delivery.SegmentDeliveryCoordinator;
-import com.streamarr.server.services.streaming.streamsession.HlsStreamingService;
+import com.streamarr.server.services.streaming.streamsession.StreamSessionService;
 import com.streamarr.server.support.BoundedTask;
 import java.io.IOException;
 import java.nio.ByteBuffer;
@@ -480,7 +480,7 @@ class LocalSegmentStoreDeletionTest {
       reads.awaitReached();
       newEntries.hold(path -> segmentFolder.equals(path.getParent()));
       try (var late = BoundedTask.start(this::storeDifferentInitializationSegment)) {
-        letTheUploadMoveItsFileAfter(() -> server.streaming().destroySession(reg(sessionId)));
+        letTheUploadMoveItsFileAfter(() -> server.streaming().endStreamSession(reg(sessionId)));
 
         assertThat(server.deliverInitializationSegment())
             .isInstanceOf(SegmentDelivery.SessionEnded.class);
@@ -590,7 +590,7 @@ class LocalSegmentStoreDeletionTest {
             .runtimeRegistry(registry)
             .build();
     var streaming =
-        hlsStreamingServiceBuilder()
+        streamSessionServiceBuilder()
             .transcodeExecutor(workers)
             .segmentStore(store)
             .properties(properties)
@@ -605,7 +605,7 @@ class LocalSegmentStoreDeletionTest {
   }
 
   private record Server(
-      HlsStreamingService streaming,
+      StreamSessionService streaming,
       SegmentDeliveryCoordinator coordinator,
       StreamSessionRegistration registration) {
 

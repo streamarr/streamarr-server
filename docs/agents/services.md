@@ -38,7 +38,7 @@ its row names.
 | Start lock, `PlaybackSessionService.startLock` | which playback session holds an ID | playback session's lock |
 | Session mutex in `ProducerLifecycleService`, one per `StreamSessionRegistration` | variants, variant switches, removal from the registry | each lock below |
 | Playback session's lock, `PlaybackSession.lock` | its state, live stream sessions, last access | none of these |
-| Pause lock, the `SeekPriority` monitor | pauses and their evidence | none of these |
+| Pause lock, the `JobAttemptPauser` monitor | pauses and their evidence | none of these |
 | `WorkerSessions` monitor | `dispatch`, stops, most questions about job attempts | none of these |
 
 - Never hold two session mutexes. `withSessionLock` throws when a thread tries.

@@ -1,11 +1,11 @@
 package com.streamarr.server.services.streaming.playbacksession;
 
 import static com.streamarr.server.fixtures.AuthenticatedIdentityFixture.accountScopedBuilder;
-import static com.streamarr.server.fixtures.HlsStreamingServiceFixture.hlsStreamingServiceBuilder;
 import static com.streamarr.server.fixtures.PlaybackProbeServiceFixture.playbackProbeServiceBuilder;
 import static com.streamarr.server.fixtures.PlaybackSessionFixture.playbackServiceBuilder;
 import static com.streamarr.server.fixtures.Registrations.reg;
 import static com.streamarr.server.fixtures.ServerSettingsFixture.defaultServerSettings;
+import static com.streamarr.server.fixtures.StreamSessionServiceFixture.streamSessionServiceBuilder;
 import static org.assertj.core.api.Assertions.assertThat;
 
 import com.streamarr.server.domain.streaming.StreamSession;
@@ -29,8 +29,8 @@ import com.streamarr.server.services.streaming.SegmentFolderSpace;
 import com.streamarr.server.services.streaming.decision.QualityLadderService;
 import com.streamarr.server.services.streaming.decision.TranscodeDecisionService;
 import com.streamarr.server.services.streaming.local.LocalSegmentStore;
-import com.streamarr.server.services.streaming.streamsession.HlsStreamingService;
 import com.streamarr.server.services.streaming.streamsession.ProducerLifecycleService;
+import com.streamarr.server.services.streaming.streamsession.StreamSessionService;
 import io.micrometer.core.instrument.simple.SimpleMeterRegistry;
 import java.io.IOException;
 import java.io.UncheckedIOException;
@@ -60,7 +60,7 @@ class SessionReaperDiskPressureTest {
   private final SimpleMeterRegistry meters = new SimpleMeterRegistry();
   private final Map<UUID, Path> folders = new HashMap<>();
   private LocalSegmentStore segmentStore;
-  private HlsStreamingService streamingService;
+  private StreamSessionService streamingService;
   private final FakeTranscodeExecutor executor = new FakeTranscodeExecutor();
   private ProducerLifecycleService producerLifecycle;
   private final CapturingEventPublisher events = new CapturingEventPublisher();
@@ -84,7 +84,7 @@ class SessionReaperDiskPressureTest {
             .build();
     producerLifecycle = rig.lifecycle();
     streamingService =
-        hlsStreamingServiceBuilder()
+        streamSessionServiceBuilder()
             .mediaFileRepository(new FakeMediaFileRepository())
             .transcodeExecutor(executor)
             .segmentStore(segmentStore)
@@ -116,7 +116,7 @@ class SessionReaperDiskPressureTest {
     reaperReading(new StoredSegmentBytes(segmentFolder)).reapSessions();
 
     assertThat(streamingService.getAllSessions())
-        .extracting(StreamSession::getSessionId)
+        .extracting(StreamSession::getStreamSessionId)
         .containsExactlyInAnyOrder(idleFiveMinutes, active);
     assertThat(folders.get(oldest)).doesNotExist();
     assertThat(folders.get(idleThirtyMinutes)).doesNotExist();
@@ -136,7 +136,7 @@ class SessionReaperDiskPressureTest {
     reaperReading(new StoredSegmentBytes(segmentFolder)).reapSessions();
 
     assertThat(streamingService.getAllSessions())
-        .extracting(StreamSession::getSessionId)
+        .extracting(StreamSession::getStreamSessionId)
         .containsExactly(directPlay);
     assertThat(folders.get(hls)).doesNotExist();
     assertThat(meters.counter("streamarr.streaming.disk_pressure_evictions").count()).isEqualTo(1);
@@ -151,7 +151,7 @@ class SessionReaperDiskPressureTest {
     reaperReading(new StoredSegmentBytes(segmentFolder)).reapSessions();
 
     assertThat(streamingService.getAllSessions())
-        .extracting(StreamSession::getSessionId)
+        .extracting(StreamSession::getStreamSessionId)
         .containsExactlyInAnyOrder(first, second);
     assertThat(folders.get(first)).exists();
     assertThat(folders.get(second)).exists();
@@ -167,7 +167,7 @@ class SessionReaperDiskPressureTest {
     reaperReading(new StoredSegmentBytes(segmentFolder)).reapSessions();
 
     assertThat(streamingService.getAllSessions())
-        .extracting(StreamSession::getSessionId)
+        .extracting(StreamSession::getStreamSessionId)
         .containsExactlyInAnyOrder(oldest, newest);
     assertThat(meters.counter("streamarr.streaming.disk_pressure_evictions").count()).isZero();
   }
@@ -188,7 +188,7 @@ class SessionReaperDiskPressureTest {
     reaperReading(resumeBeforeFirstRead).reapSessions();
 
     assertThat(streamingService.getAllSessions())
-        .extracting(StreamSession::getSessionId)
+        .extracting(StreamSession::getStreamSessionId)
         .containsExactly(resumed);
     assertThat(folders.get(next)).doesNotExist();
     assertThat(meters.counter("streamarr.streaming.disk_pressure_evictions").count()).isEqualTo(1);
@@ -200,7 +200,7 @@ class SessionReaperDiskPressureTest {
           + " removal")
   void shouldKeepIdleSessionAndEvictNextWhenRequestReachesItJustBeforeItsRemoval() {
     var resumed = StreamSessionFixture.defaultSessionBuilder().build();
-    var resumedId = resumed.getSessionId();
+    var resumedId = resumed.getStreamSessionId();
     playAgain(resumed);
     resumed.setLastAccessedAt(clock.instant().minus(Duration.ofMinutes(50)));
     var resumedFolder =
@@ -244,7 +244,7 @@ class SessionReaperDiskPressureTest {
 
   private static StreamSession sameSessionStartedAgain(StreamSession ended) {
     return StreamSessionFixture.defaultSessionBuilder()
-        .registration(StreamSessionRegistration.forStartOf(ended.getSessionId()))
+        .registration(StreamSessionRegistration.forStartOf(ended.getStreamSessionId()))
         .playbackSessionId(ended.getPlaybackSessionId())
         .mediaFileId(ended.getMediaFileId())
         .authority(ended.getAuthority())
@@ -272,8 +272,8 @@ class SessionReaperDiskPressureTest {
   }
 
   @Test
-  @DisplayName("Should keep evicting the next idle session when destroying one fails")
-  void shouldKeepEvictingNextIdleSessionWhenDestroyingOneFails() {
+  @DisplayName("Should keep evicting the next idle session when ending one fails")
+  void shouldKeepEvictingNextIdleSessionWhenEndingOneFails() {
     var failing = storedSession(Duration.ofMinutes(50), 40);
     var next = storedSession(Duration.ofMinutes(30), 40);
     var idleFiveMinutes = storedSession(Duration.ofMinutes(5), 400);
@@ -283,7 +283,7 @@ class SessionReaperDiskPressureTest {
     reaperReading(new StoredSegmentBytes(segmentFolder)).reapSessions();
 
     assertThat(streamingService.getAllSessions())
-        .extracting(StreamSession::getSessionId)
+        .extracting(StreamSession::getStreamSessionId)
         .containsExactlyInAnyOrder(idleFiveMinutes, active);
     assertThat(folders.get(next)).doesNotExist();
     assertThat(meters.counter("streamarr.streaming.disk_pressure_evictions").count()).isEqualTo(1);
@@ -291,9 +291,8 @@ class SessionReaperDiskPressureTest {
 
   @Test
   @DisplayName(
-      "Should still destroy expired sessions and count the failure when the free space cannot be"
-          + " read")
-  void shouldStillDestroyExpiredSessionsAndCountFailureWhenFreeSpaceCannotBeRead() {
+      "Should still end expired sessions and count the failure when the free space cannot be read")
+  void shouldStillEndExpiredSessionsAndCountFailureWhenFreeSpaceCannotBeRead() {
     var expired = storedSession(Duration.ofMinutes(61), 100);
     var idle = storedSession(Duration.ofMinutes(5), 100);
 
@@ -304,7 +303,7 @@ class SessionReaperDiskPressureTest {
         .reapSessions();
 
     assertThat(streamingService.getAllSessions())
-        .extracting(StreamSession::getSessionId)
+        .extracting(StreamSession::getStreamSessionId)
         .containsExactly(idle);
     assertThat(folders.get(expired)).doesNotExist();
     assertThat(containedFailures("disk_space_read")).isEqualTo(1);
@@ -330,7 +329,7 @@ class SessionReaperDiskPressureTest {
         .reapSessions();
 
     assertThat(streamingService.getAllSessions())
-        .extracting(StreamSession::getSessionId)
+        .extracting(StreamSession::getStreamSessionId)
         .containsExactly(newest);
     assertThat(folders.get(oldest)).doesNotExist();
     assertThat(containedFailures("retention_read")).isEqualTo(1);
@@ -362,7 +361,7 @@ class SessionReaperDiskPressureTest {
     session.setLastAccessedAt(clock.instant().minus(idleFor));
     registry.save(session);
     segmentStore.acceptSegmentsOf(session.getRegistration());
-    var sessionId = session.getSessionId();
+    var sessionId = session.getStreamSessionId();
     var folder =
         StreamSessionFolders.createdBy(
             segmentFolder,
@@ -376,7 +375,7 @@ class SessionReaperDiskPressureTest {
     var session = StreamSessionFixture.directPlaySessionBuilder().build();
     session.setLastAccessedAt(clock.instant().minus(idleFor));
     registry.save(session);
-    return session.getSessionId();
+    return session.getStreamSessionId();
   }
 
   /** Reads the free share of a file system that holds only the segment folder's files. */

@@ -427,7 +427,7 @@ class HeldSegmentRequestIdleTimeTest {
   }
 
   private UUID sessionId() {
-    return session.getSessionId();
+    return session.getStreamSessionId();
   }
 
   private static StreamSession encodeSession() {
@@ -475,7 +475,7 @@ class HeldSegmentRequestIdleTimeTest {
             .properties(properties)
             .runtimeRegistry(registry)
             .clock(clock)
-            .seekPriorityClock(clock)
+            .jobAttemptPauserClock(clock)
             .nanoClock(waited)
             .heldRequests(worker.heldSegmentRequests())
             .build();

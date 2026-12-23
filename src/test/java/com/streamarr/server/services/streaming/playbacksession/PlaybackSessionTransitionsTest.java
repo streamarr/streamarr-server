@@ -234,7 +234,8 @@ class PlaybackSessionTransitionsTest {
     var copy = copyOf(recovery);
     start(copy);
     var imageTrack = new SubtitleTrackChoice.AtPosition(1);
-    var beside = startedBesideBy(playback.request(requestFor(imageTrack, copy.getSessionId())));
+    var beside =
+        startedBesideBy(playback.request(requestFor(imageTrack, copy.getStreamSessionId())));
     report(Failure.A_COPY_OUTPUT_MISMATCH.of(copy.getRegistration()), copy);
     copy.tryMarkShortCopy(new ShortCopy(19, Duration.ofSeconds(120), true));
     playback.apply(notStarted(beside, new NotStarted.FailedToStart()));
@@ -297,7 +298,7 @@ class PlaybackSessionTransitionsTest {
 
     assertThat(answer).isInstanceOf(Outcome.Accepted.class);
     var atTheStart =
-        requestFor(FRENCH_AUDIO, continuation.getSessionId()).toBuilder()
+        requestFor(FRENCH_AUDIO, continuation.getStreamSessionId()).toBuilder()
             .position(Duration.ZERO)
             .build();
     var afterTheAudioSwitch = successorIn(playback.request(atTheStart)).orElseThrow();

@@ -77,7 +77,7 @@ public record StreamSessionFacts(
    * Whether it starts at or beyond its media end, so that playback has already ended normally and
    * no job attempt of it runs (ADR 0064).
    */
-  public boolean isFinishedResume() {
+  public boolean startsAtOrPastMediaEnd() {
     return startPosition.filter(start -> start.compareTo(mediaEnd()) >= 0).isPresent();
   }
 
@@ -89,7 +89,7 @@ public record StreamSessionFacts(
     return shortCopy
         .filter(ShortCopy::everySourceStreamEnded)
         .map(ShortCopy::mediaEnd)
-        .or(() -> Optional.of(mediaEnd()).filter(_ -> isFinishedResume()));
+        .or(() -> Optional.of(mediaEnd()).filter(_ -> startsAtOrPastMediaEnd()));
   }
 
   /** The image subtitle track that it draws into the video, if any. */

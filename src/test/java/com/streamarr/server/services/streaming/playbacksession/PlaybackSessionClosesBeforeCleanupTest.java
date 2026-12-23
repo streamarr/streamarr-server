@@ -1,12 +1,12 @@
 package com.streamarr.server.services.streaming.playbacksession;
 
-import static com.streamarr.server.fixtures.HlsStreamingServiceFixture.hlsStreamingServiceBuilder;
 import static com.streamarr.server.fixtures.PlaybackProbeServiceFixture.playbackProbeServiceBuilder;
 import static com.streamarr.server.fixtures.PlaybackSessionFixture.playbackServiceBuilder;
 import static com.streamarr.server.fixtures.ServerSettingsFixture.defaultServerSettings;
 import static com.streamarr.server.fixtures.StreamSessionFixture.defaultPlaybackAuthorityBuilder;
 import static com.streamarr.server.fixtures.StreamSessionFixture.defaultSessionBuilder;
 import static com.streamarr.server.fixtures.StreamSessionFixture.identityFor;
+import static com.streamarr.server.fixtures.StreamSessionServiceFixture.streamSessionServiceBuilder;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.awaitility.Awaitility.await;
@@ -30,7 +30,7 @@ import com.streamarr.server.services.streaming.ContainedFailureMetrics;
 import com.streamarr.server.services.streaming.decision.QualityLadderService;
 import com.streamarr.server.services.streaming.decision.TranscodeDecisionService;
 import com.streamarr.server.services.streaming.delivery.SegmentDeliveryCoordinator;
-import com.streamarr.server.services.streaming.streamsession.HlsStreamingService;
+import com.streamarr.server.services.streaming.streamsession.StreamSessionService;
 import com.streamarr.server.support.BoundedTask;
 import com.streamarr.server.support.HangingCleanup;
 import io.micrometer.core.instrument.simple.SimpleMeterRegistry;
@@ -72,7 +72,7 @@ class PlaybackSessionClosesBeforeCleanupTest {
   private final CapturingEventPublisher events = new CapturingEventPublisher();
   private double freeFraction = 1.0;
   private SegmentDeliveryCoordinator coordinator;
-  private HlsStreamingService streams;
+  private StreamSessionService streams;
   private PlaybackSessionService playback;
   private SessionReaper reaper;
 
@@ -93,7 +93,7 @@ class PlaybackSessionClosesBeforeCleanupTest {
             .build();
     coordinator = rig.coordinator();
     streams =
-        hlsStreamingServiceBuilder()
+        streamSessionServiceBuilder()
             .mediaFileRepository(new FakeMediaFileRepository())
             .transcodeExecutor(executor)
             .segmentStore(segments)
@@ -131,7 +131,7 @@ class PlaybackSessionClosesBeforeCleanupTest {
   void shouldStartTheStreamSessionAgainWhenTheDeletionOfTheEndedOnesSegmentsHangs(End end)
       throws Exception {
     var ended = ownedSession(StreamSessionRegistration.forNewStreamSession());
-    var again = ownedSession(StreamSessionRegistration.forStartOf(ended.getSessionId()));
+    var again = ownedSession(StreamSessionRegistration.forStartOf(ended.getStreamSessionId()));
     play(ended);
 
     try (var ending =
@@ -189,7 +189,7 @@ class PlaybackSessionClosesBeforeCleanupTest {
       var request =
           Thread.ofPlatform()
               .start(() -> {
-                found.add(streams.findSession(ended.getSessionId()).isPresent());
+                found.add(streams.findSession(ended.getStreamSessionId()).isPresent());
                 refused.add(playback.holds(playbackSessionId));
               });
       requests.add(request);
@@ -267,12 +267,13 @@ class PlaybackSessionClosesBeforeCleanupTest {
     events.whilePublishing(_ -> {
       throw changeFailure;
     });
-    executor.failOnStop(ended.getSessionId());
+    executor.failOnStop(ended.getStreamSessionId());
 
     assertThatThrownBy(() -> End.CLIENT_STOP.of(this, ended))
         .isSameAs(changeFailure)
         .hasSuppressedException(
-            new TranscodeException("Simulated stop failure for session: " + ended.getSessionId()));
+            new TranscodeException(
+                "Simulated stop failure for session: " + ended.getStreamSessionId()));
   }
 
   @RequiredArgsConstructor

@@ -1,6 +1,5 @@
 package com.streamarr.server.services.streaming.remote;
 
-import static com.streamarr.server.fixtures.HlsStreamingServiceFixture.hlsStreamingServiceBuilder;
 import static com.streamarr.server.fixtures.PlaybackProbeServiceFixture.playbackProbeServiceBuilder;
 import static com.streamarr.server.fixtures.RemoteWorkerFixtures.SOURCE_NAMESPACE_ID;
 import static com.streamarr.server.fixtures.RemoteWorkerFixtures.WORKER_ID;
@@ -9,6 +8,7 @@ import static com.streamarr.server.fixtures.RemoteWorkerFixtures.serverConfigura
 import static com.streamarr.server.fixtures.StreamSessionFixture.createStreamSessionCommand;
 import static com.streamarr.server.fixtures.StreamSessionFixture.defaultProbeBuilder;
 import static com.streamarr.server.fixtures.StreamSessionFixture.directPlaySessionBuilder;
+import static com.streamarr.server.fixtures.StreamSessionServiceFixture.streamSessionServiceBuilder;
 import static com.streamarr.server.support.OutcomeTestSupport.accepted;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.awaitility.Awaitility.await;
@@ -42,8 +42,8 @@ import com.streamarr.server.services.streaming.remote.PausingSegmentStore.Public
 import com.streamarr.server.services.streaming.remote.protocol.ProtoUuid;
 import com.streamarr.server.services.streaming.remote.variant.RemoteTranscodeExecutor;
 import com.streamarr.server.services.streaming.segment.SegmentNames;
-import com.streamarr.server.services.streaming.streamsession.HlsStreamingService;
 import com.streamarr.server.services.streaming.streamsession.MediaSegmentPublicationListener;
+import com.streamarr.server.services.streaming.streamsession.StreamSessionService;
 import com.streamarr.server.support.BoundedTask;
 import com.streamarr.transcode.v1.EstablishWorkerSessionResponse;
 import com.streamarr.transcode.v1.Uuid;
@@ -75,8 +75,8 @@ import org.junit.jupiter.api.Test;
  * seek's first segment is pending (ADR 0044, seek priority).
  */
 @Tag("IntegrationTest")
-@DisplayName("Seek Priority Integration Tests")
-class SeekPriorityIT {
+@DisplayName("Job Attempt Pauser Integration Tests")
+class JobAttemptPauserIT {
 
   private static final ExecutionTargetId DEPARTED_WORKER = new ExecutionTargetId("departed-worker");
   private static final Path SOURCE_ROOT = Path.of("/media");
@@ -106,7 +106,7 @@ class SeekPriorityIT {
   private WorkerSessions sessions;
   private RemoteTranscodeExecutor transcodeExecutor;
   private volatile MediaSegmentPublicationListener publications;
-  private HlsStreamingService streamingService;
+  private StreamSessionService streamingService;
   private SegmentDeliveryCoordinator coordinator;
   private MediaFile mediaFile;
 
@@ -138,7 +138,7 @@ class SeekPriorityIT {
             .properties(properties)
             .runtimeRegistry(registry)
             .heldRequests(sessions.heldSegmentRequests())
-            .seekPriorityClock(clock)
+            .jobAttemptPauserClock(clock)
             .build();
     coordinator = rig.coordinator();
     publications = rig.mediaSegmentPublications();
@@ -154,7 +154,7 @@ class SeekPriorityIT {
                 .build());
     probeResults.setDefaultProbe(encodedProbe());
     streamingService =
-        hlsStreamingServiceBuilder()
+        streamSessionServiceBuilder()
             .meterRegistry(new SimpleMeterRegistry())
             .mediaFileRepository(mediaFiles)
             .transcodeExecutor(transcodeExecutor)
@@ -882,7 +882,7 @@ class SeekPriorityIT {
             streamingService.createSession(
                 createStreamSessionCommand(mediaFile.getId(), UUID.randomUUID(), options)));
     var job = worker.nextJobs(1).getFirst();
-    var playing = new Playing(session.getSessionId(), job);
+    var playing = new Playing(session.getStreamSessionId(), job);
     var label = job.getVariant().getVariantLabel();
     assertThat(storeAndAwait(request(playing.sessionId(), label, segmentName(label, 0))))
         .isInstanceOf(SegmentDelivery.Ready.class);
@@ -897,7 +897,7 @@ class SeekPriorityIT {
             streamingService.createSession(
                 createStreamSessionCommand(mediaFile.getId(), UUID.randomUUID(), options)));
     var job = worker.nextJobs(1).getFirst();
-    var playing = new Playing(session.getSessionId(), job);
+    var playing = new Playing(session.getStreamSessionId(), job);
     assertThat(storeAndAwait(request(playing.sessionId(), segmentName(0))))
         .isInstanceOf(SegmentDelivery.Ready.class);
     return playing;
@@ -1050,7 +1050,7 @@ class SeekPriorityIT {
             .build());
   }
 
-  // A real upload's publication reaches seek priority as the application's event does.
+  // A real upload's publication reaches the pauser as the application's event does.
   private void forwardPublication(Object event) {
     if (event instanceof MediaSegmentPublishedEvent published) {
       publications.onMediaSegmentPublished(published);

@@ -4,9 +4,9 @@ import static com.streamarr.server.fixtures.ClientCapabilityDeclarationFixture.a
 import static com.streamarr.server.fixtures.ClientCapabilityDeclarationFixture.declarationBuilderFor;
 import static com.streamarr.server.fixtures.ClientCapabilityDeclarationFixture.h264EntryBuilder;
 import static com.streamarr.server.fixtures.ClientCapabilityDeclarationFixture.hevcEntryBuilder;
-import static com.streamarr.server.fixtures.HlsStreamingServiceFixture.hlsStreamingServiceBuilder;
 import static com.streamarr.server.fixtures.PlaybackProbeServiceFixture.playbackProbeServiceBuilder;
 import static com.streamarr.server.fixtures.StreamSessionFixture.createStreamSessionCommandBuilder;
+import static com.streamarr.server.fixtures.StreamSessionServiceFixture.streamSessionServiceBuilder;
 import static com.streamarr.server.fixtures.SyntheticHdrSource.CONTENT_LIGHT_LEVEL;
 import static com.streamarr.server.fixtures.SyntheticHdrSource.MASTERING_DISPLAY;
 import static org.assertj.core.api.Assertions.assertThat;
@@ -140,7 +140,7 @@ class HdrStreamCopySmokeTest {
   private FakeMediaFileContainerInfoRepository probeRepository;
   private ProbeOutcome.Success storedProbe;
   private LocalSegmentStore segmentStore;
-  private HlsStreamingService streamingService;
+  private StreamSessionService streamingService;
   private HlsPlaylistService playlistService;
   private SegmentDeliveryCoordinator coordinator;
   private RemoteFfprobeService probes;
@@ -187,7 +187,7 @@ class HdrStreamCopySmokeTest {
     mediaFileRepository = new FakeMediaFileRepository();
     probeRepository = new FakeMediaFileContainerInfoRepository();
     streamingService =
-        hlsStreamingServiceBuilder()
+        streamSessionServiceBuilder()
             .meterRegistry(new SimpleMeterRegistry())
             .mediaFileRepository(mediaFileRepository)
             .transcodeExecutor(transcodeExecutor)
@@ -212,7 +212,7 @@ class HdrStreamCopySmokeTest {
       if (streamingService != null) {
         streamingService
             .getAllSessions()
-            .forEach(session -> streamingService.destroySession(session.getRegistration()));
+            .forEach(session -> streamingService.endStreamSession(session.getRegistration()));
       }
     } finally {
       if (workerFixture != null) {
@@ -1253,7 +1253,7 @@ class HdrStreamCopySmokeTest {
   // for each frame.
   private List<String> decodedFrames(StreamSession session, EncodedSegment delivered)
       throws Exception {
-    var media = sourceRoot.resolve("delivered-" + session.getSessionId() + ".mp4");
+    var media = sourceRoot.resolve("delivered-" + session.getStreamSessionId() + ".mp4");
     Files.write(media, delivered.playable());
     return workerFixture.worker().decodedVideoFrames(media);
   }

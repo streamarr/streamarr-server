@@ -56,7 +56,7 @@ class SupersededSegmentRequestTest {
     useSegmentDuration(Duration.ofSeconds(6));
   }
 
-  // Destroying each session ends every request still held on it, so no request outlives its test.
+  // Ending each session ends every request still held on it, so no request outlives its test.
   @AfterEach
   void tearDown() throws InterruptedException {
     sessionIds.forEach(sessionId -> {
@@ -96,7 +96,7 @@ class SupersededSegmentRequestTest {
   private StreamSession startedLadderSession() {
     var session = defaultLadderSessionBuilder().build();
     runtimeRegistry.save(session);
-    sessionIds.add(session.getSessionId());
+    sessionIds.add(session.getStreamSessionId());
     lifecycle.startFirstListedVariant(session);
     return session;
   }
@@ -202,7 +202,7 @@ class SupersededSegmentRequestTest {
       shouldLeaveTheVariantAtTheNewerRequestsSegmentWhenAnOlderHeldRequestLooksAgainAfterTheNewerRequestRelocatedTheVariant()
           throws Exception {
     var session = startedLadderSession();
-    var sessionId = session.getSessionId();
+    var sessionId = session.getStreamSessionId();
     var older = heldDelivery(sessionId, 1);
 
     var newer = relocatingDelivery(sessionId, 100);
@@ -226,7 +226,7 @@ class SupersededSegmentRequestTest {
 
     for (var round = 0; round < RACE_ROUNDS; round++) {
       var session = startedLadderSession();
-      var sessionId = session.getSessionId();
+      var sessionId = session.getStreamSessionId();
       var older = heldDelivery(sessionId, 1);
 
       try (var _ = wakingContinuously(sessionId)) {
@@ -249,7 +249,7 @@ class SupersededSegmentRequestTest {
       shouldRelocateTheVariantOnceForEachNewerRequestWhenSeeksAlternateBetweenTwoSegmentsWhileHeldRequestsAreWokenWithoutPause()
           throws Exception {
     var session = startedLadderSession();
-    var sessionId = session.getSessionId();
+    var sessionId = session.getStreamSessionId();
     var newest = heldDelivery(sessionId, 1);
 
     // Each newer request moves the variant away from the request before it, which then ends.
@@ -274,7 +274,7 @@ class SupersededSegmentRequestTest {
       shouldRelocateTheVariantBackwardWhenANewerRequestAsksForASegmentBeforeTheJobAttemptsFirstSegment()
           throws Exception {
     var session = startedLadderSession();
-    var sessionId = session.getSessionId();
+    var sessionId = session.getStreamSessionId();
     var seek = relocatingDelivery(sessionId, 100);
     upload(sessionId, 100);
     assertThat(answer(seek)).isInstanceOf(SegmentDelivery.Ready.class);
@@ -294,7 +294,7 @@ class SupersededSegmentRequestTest {
       shouldReplaceTheJobAttemptAtTheNewerRequestsSegmentWhenTheNewerRequestsRelocationStopsTheJobAttemptAndItsNewJobAttemptFailsToStart()
           throws Exception {
     var session = startedLadderSession();
-    var sessionId = session.getSessionId();
+    var sessionId = session.getStreamSessionId();
     var older = relocatingDelivery(sessionId, 100);
     transcodeExecutor.failUntargetedStarts();
     var replacements = transcodeExecutor.getStartedTargets().size();
@@ -316,7 +316,7 @@ class SupersededSegmentRequestTest {
       shouldAnswerAnOlderHeldRequestWithItsSegmentWhenTheJobAttemptThatANewerRequestStartedProducesThatSegment()
           throws Exception {
     var session = startedLadderSession();
-    var sessionId = session.getSessionId();
+    var sessionId = session.getStreamSessionId();
     var older = relocatingDelivery(sessionId, 101);
 
     var newer = relocatingDelivery(sessionId, 100);
@@ -335,7 +335,7 @@ class SupersededSegmentRequestTest {
       shouldAnswerAnOlderHeldRequestWithItsSegmentFromAReplacementWhenTheJobAttemptThatANewerRequestStartedDiesAfterProducingTheNewerRequestsSegment()
           throws Exception {
     var session = startedLadderSession();
-    var sessionId = session.getSessionId();
+    var sessionId = session.getStreamSessionId();
     var older = relocatingDelivery(sessionId, 101);
     var newer = relocatingDelivery(sessionId, 100);
     upload(sessionId, 100);
@@ -356,7 +356,7 @@ class SupersededSegmentRequestTest {
           throws Exception {
     for (var round = 0; round < RACE_ROUNDS; round++) {
       var session = startedLadderSession();
-      var sessionId = session.getSessionId();
+      var sessionId = session.getStreamSessionId();
       var older = relocatingDelivery(sessionId, 101);
       var newer = relocatingDelivery(sessionId, 100);
 
@@ -382,7 +382,7 @@ class SupersededSegmentRequestTest {
       throws Exception {
     for (var round = 0; round < RACE_ROUNDS; round++) {
       var session = startedLadderSession();
-      var sessionId = session.getSessionId();
+      var sessionId = session.getStreamSessionId();
       for (var produced = 0; produced < 5; produced++) {
         upload(sessionId, produced);
       }
@@ -415,7 +415,7 @@ class SupersededSegmentRequestTest {
           throws Exception {
     for (var round = 0; round < RACE_ROUNDS; round++) {
       var session = startedLadderSession();
-      var sessionId = session.getSessionId();
+      var sessionId = session.getStreamSessionId();
       var first = relocatingDelivery(sessionId, 101);
       var second = heldDelivery(sessionId, 102);
       var seek = relocatingDelivery(sessionId, 100);
@@ -445,7 +445,7 @@ class SupersededSegmentRequestTest {
           throws Exception {
     for (var round = 0; round < RACE_ROUNDS; round++) {
       var session = startedLadderSession();
-      var sessionId = session.getSessionId();
+      var sessionId = session.getStreamSessionId();
       var first = relocatingDelivery(sessionId, 101);
       var second = heldDelivery(sessionId, 102);
       var seek = relocatingDelivery(sessionId, 100);

@@ -807,7 +807,7 @@ class AudioReplacementTrackTest {
           + " when a later switch's replacement returned as well")
   void shouldRefuseASwitchWhoseReplacementReturnedWhenALaterSwitchReturnedAsWell() {
     var started = acceptedPlayback(playback.start(command));
-    streams.beforeNextDestroy(() -> {
+    streams.beforeNextEnd(() -> {
       failTheSpecificationOf(current(started));
       var again = accepted(playback.switchAudioTrack(switchTo(current(started), FRENCH).build()));
       failTheSpecificationOf(again);
@@ -827,7 +827,7 @@ class AudioReplacementTrackTest {
   void shouldRefuseASwitchWithItsOwnFailureWhenALaterSwitchsEarlierTrackCannotStart() {
     var started = acceptedPlayback(playback.start(command));
     var noCapacity = new CreateStreamSessionRejection.TranscodeCapacityUnavailable();
-    streams.beforeNextDestroy(() -> {
+    streams.beforeNextEnd(() -> {
       failTheSpecificationOf(current(started));
       var again = accepted(playback.switchAudioTrack(switchTo(current(started), FRENCH).build()));
       streams.rejectNextCreation(noCapacity);
@@ -1135,13 +1135,13 @@ class AudioReplacementTrackTest {
 
   private StreamSession streamSessionOf(PlaybackSessionSnapshot snapshot) {
     return streams.getAllSessions().stream()
-        .filter(session -> session.getSessionId().equals(streamIdOf(snapshot)))
+        .filter(session -> session.getStreamSessionId().equals(streamIdOf(snapshot)))
         .findFirst()
         .orElseThrow();
   }
 
   private List<UUID> liveStreamSessions() {
-    return streams.getAllSessions().stream().map(StreamSession::getSessionId).toList();
+    return streams.getAllSessions().stream().map(StreamSession::getStreamSessionId).toList();
   }
 
   private static StreamSessionRegistration registrationOf(PlaybackSessionSnapshot snapshot) {

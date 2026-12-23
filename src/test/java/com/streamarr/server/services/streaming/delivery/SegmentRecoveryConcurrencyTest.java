@@ -1,7 +1,7 @@
 package com.streamarr.server.services.streaming.delivery;
 
+import static com.streamarr.server.fixtures.JobAttemptPauserFixture.jobAttemptPauserBuilder;
 import static com.streamarr.server.fixtures.Registrations.reg;
-import static com.streamarr.server.fixtures.SeekPriorityFixture.seekPriorityBuilder;
 import static com.streamarr.server.fixtures.SegmentRequestFixture.earliestArrivingSegmentRequestBuilder;
 import static com.streamarr.server.fixtures.StreamSessionFixture.defaultSessionBuilder;
 import static org.assertj.core.api.Assertions.assertThat;
@@ -80,7 +80,7 @@ class SegmentRecoveryConcurrencyTest {
     var executor = new PublishingTargetsExecutor();
     var rig = rigWith(executor);
     var session = defaultSessionBuilder().build();
-    var sessionId = session.getSessionId();
+    var sessionId = session.getStreamSessionId();
     registry.save(session);
     rig.lifecycle().startFirstListedVariant(session);
     executor.markDead(sessionId);
@@ -120,7 +120,7 @@ class SegmentRecoveryConcurrencyTest {
     var executor = new PublishingTargetsExecutor();
     var rig = rigWith(executor);
     var session = defaultSessionBuilder().build();
-    var sessionId = session.getSessionId();
+    var sessionId = session.getStreamSessionId();
     registry.save(session);
     rig.lifecycle().startFirstListedVariant(session);
     var originalAttempt = session.getHandle().orElseThrow().attemptId();
@@ -159,7 +159,7 @@ class SegmentRecoveryConcurrencyTest {
     var sessionMutex = new ContendedLock();
     var rig = rigWith(executor, sessionMutex.factory());
     var session = defaultSessionBuilder().build();
-    var sessionId = session.getSessionId();
+    var sessionId = session.getStreamSessionId();
     registry.save(session);
     rig.lifecycle().startFirstListedVariant(session);
     executor.markDead(sessionId);
@@ -238,8 +238,8 @@ class SegmentRecoveryConcurrencyTest {
             .sessionMutex(race.mutexFactory())
             .unservedSegments(UnservedSegmentsFixture.unservedSegments())
             .clock(clock)
-            .seekPriority(
-                seekPriorityBuilder()
+            .jobAttemptPauser(
+                jobAttemptPauserBuilder()
                     .transcodeExecutor(race.executor)
                     .runtimeRegistry(registry)
                     .properties(properties)
@@ -258,7 +258,7 @@ class SegmentRecoveryConcurrencyTest {
             .nanoClock(System::nanoTime)
             .build();
     var session = defaultSessionBuilder().build();
-    var sessionId = session.getSessionId();
+    var sessionId = session.getStreamSessionId();
     registry.save(session);
     lifecycle.startFirstListedVariant(session);
     lifecycle

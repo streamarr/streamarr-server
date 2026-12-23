@@ -28,7 +28,7 @@ public class StreamingShutdownHook {
       return;
     }
 
-    destroySessions(sessions);
+    endStreamSessions(sessions);
   }
 
   private void closePlaybackSessions() {
@@ -39,13 +39,13 @@ public class StreamingShutdownHook {
     }
   }
 
-  private void destroySessions(Collection<StreamSession> sessions) {
+  private void endStreamSessions(Collection<StreamSession> sessions) {
     log.info("Shutting down {} active streaming session(s)", sessions.size());
     for (var session : List.copyOf(sessions)) {
       try {
-        streamingService.destroySession(session.getRegistration());
+        streamingService.endStreamSession(session.getRegistration());
       } catch (Exception ex) {
-        log.warn("Failed to destroy session {} during shutdown", session.getSessionId(), ex);
+        log.warn("Failed to destroy session {} during shutdown", session.getStreamSessionId(), ex);
       }
     }
   }

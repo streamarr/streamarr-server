@@ -332,7 +332,8 @@ class NatsSubtitleEventsIT extends AbstractIntegrationTest {
     var playback = playbackIn(socket.nextMessageFor(FIELD));
     assertThat(playback.path("id").asString()).isEqualTo(playbackSessionId.toString());
     var streamSession = playback.at("/currentFormatAttempt/streamSession");
-    assertThat(streamSession.path("id").asString()).isEqualTo(playing.getSessionId().toString());
+    assertThat(streamSession.path("id").asString())
+        .isEqualTo(playing.getStreamSessionId().toString());
     assertThat(streamSession.path("replacementSubtitleTracks"))
         .singleElement()
         .satisfies(track -> assertThat(track.path("name").asString()).isEqualTo(TRACK_NAME));
@@ -341,7 +342,7 @@ class NatsSubtitleEventsIT extends AbstractIntegrationTest {
         .startsWith(
             "/api/stream/%s/%s/multivariant.m3u8?ps=%s&t="
                 .formatted(
-                    playing.getSessionId(),
+                    playing.getStreamSessionId(),
                     signedDecisions.signedDecisionsOf(playing),
                     playbackSessionId));
     var token =
@@ -370,7 +371,8 @@ class NatsSubtitleEventsIT extends AbstractIntegrationTest {
 
     var streamSession =
         playbackIn(socket.nextMessageFor(FIELD)).at("/currentFormatAttempt/streamSession");
-    assertThat(streamSession.path("id").asString()).isEqualTo(playing.getSessionId().toString());
+    assertThat(streamSession.path("id").asString())
+        .isEqualTo(playing.getStreamSessionId().toString());
     assertThat(streamSession.at("/replacementSubtitleTracks/0/name").asString())
         .isEqualTo(TRACK_NAME);
     assertThat(preferences.failed).isTrue();
@@ -403,14 +405,15 @@ class NatsSubtitleEventsIT extends AbstractIntegrationTest {
 
     assertThat(streamSessionIdsIn(published, 3))
         .as("the stream sessions that the holders published")
-        .containsExactly(moved.getSessionId(), moved.getSessionId(), next.getSessionId());
+        .containsExactly(
+            moved.getStreamSessionId(), moved.getStreamSessionId(), next.getStreamSessionId());
     assertThat(delivered.at("/currentFormatAttempt/streamSession/id").asString())
-        .isEqualTo(moved.getSessionId().toString());
+        .isEqualTo(moved.getStreamSessionId().toString());
     assertThat(
             playbackIn(socket.nextMessageFor(FIELD))
                 .at("/currentFormatAttempt/streamSession/id")
                 .asString())
-        .isEqualTo(next.getSessionId().toString());
+        .isEqualTo(next.getStreamSessionId().toString());
   }
 
   @Test
@@ -436,7 +439,7 @@ class NatsSubtitleEventsIT extends AbstractIntegrationTest {
             playbackIn(socket.nextMessageFor(FIELD))
                 .at("/currentFormatAttempt/streamSession/id")
                 .asString())
-        .isEqualTo(viewers.getSessionId().toString());
+        .isEqualTo(viewers.getStreamSessionId().toString());
   }
 
   @Test
@@ -464,12 +467,12 @@ class NatsSubtitleEventsIT extends AbstractIntegrationTest {
             playbackIn(viewersSocket.nextMessageFor(FIELD))
                 .at("/currentFormatAttempt/streamSession/id")
                 .asString())
-        .isEqualTo(viewers.getSessionId().toString());
+        .isEqualTo(viewers.getStreamSessionId().toString());
     assertThat(
             playbackIn(anotherSignInsSocket.nextMessageFor(FIELD))
                 .at("/currentFormatAttempt/streamSession/id")
                 .asString())
-        .isEqualTo(anotherSignIns.getSessionId().toString());
+        .isEqualTo(anotherSignIns.getStreamSessionId().toString());
   }
 
   @Test
@@ -689,7 +692,7 @@ class NatsSubtitleEventsIT extends AbstractIntegrationTest {
         .identity(auth.profileIdentityOf(viewer))
         .streamSession(
             defaultSessionBuilder()
-                .registration(StreamSessionRegistration.forStartOf(moved.getSessionId()))
+                .registration(StreamSessionRegistration.forStartOf(moved.getStreamSessionId()))
                 .playbackSessionId(moved.getPlaybackSessionId())
                 .mediaFileId(moved.getMediaFileId())
                 .authority(moved.getAuthority())

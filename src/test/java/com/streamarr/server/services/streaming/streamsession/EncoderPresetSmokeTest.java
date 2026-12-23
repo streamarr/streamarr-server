@@ -2,8 +2,8 @@ package com.streamarr.server.services.streaming.streamsession;
 
 import static com.streamarr.server.domain.streaming.EncoderInventory.Scope.FREE_NOW;
 import static com.streamarr.server.fixtures.AuthenticatedIdentityFixture.accountScopedBuilder;
+import static com.streamarr.server.fixtures.JobAttemptPauserFixture.jobAttemptPauserBuilder;
 import static com.streamarr.server.fixtures.Registrations.reg;
-import static com.streamarr.server.fixtures.SeekPriorityFixture.seekPriorityBuilder;
 import static com.streamarr.server.fixtures.StreamSessionFixture.defaultProbeBuilder;
 import static com.streamarr.server.fixtures.StreamSessionFixture.defaultSessionBuilder;
 import static com.streamarr.server.support.OutcomeTestSupport.accepted;
@@ -105,8 +105,8 @@ class EncoderPresetSmokeTest {
         new ServerSettingsService(
             new FakeAuthorizationService(accountScopedBuilder().build()),
             new FakeServerSettingsRepository());
-    var seekPriority =
-        seekPriorityBuilder()
+    var jobAttemptPauser =
+        jobAttemptPauserBuilder()
             .transcodeExecutor(transcodeExecutor)
             .runtimeRegistry(runtimeRegistry)
             .properties(StreamingProperties.builder().build())
@@ -124,9 +124,9 @@ class EncoderPresetSmokeTest {
                     .build())
             .runtimeRegistry(runtimeRegistry)
             .sessionMutex(new MutexFactory<>())
-            .seekPriority(seekPriority)
+            .jobAttemptPauser(jobAttemptPauser)
             .build();
-    workerFixture.creditUploadsTo(new MediaSegmentPublicationListener(seekPriority));
+    workerFixture.creditUploadsTo(new MediaSegmentPublicationListener(jobAttemptPauser));
   }
 
   @AfterEach
@@ -228,7 +228,7 @@ class EncoderPresetSmokeTest {
   }
 
   private byte[] firstMediaSegment(StreamSession session) {
-    var sessionId = session.getSessionId();
+    var sessionId = session.getStreamSessionId();
     await()
         .atMost(60, TimeUnit.SECONDS)
         .until(() -> segmentStore.segmentExists(reg(sessionId), FIRST_MEDIA_SEGMENT));

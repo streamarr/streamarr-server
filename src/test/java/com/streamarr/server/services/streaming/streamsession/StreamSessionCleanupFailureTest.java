@@ -1,8 +1,8 @@
 package com.streamarr.server.services.streaming.streamsession;
 
-import static com.streamarr.server.fixtures.HlsStreamingServiceFixture.hlsStreamingServiceBuilder;
 import static com.streamarr.server.fixtures.StoredSegments.bytes;
 import static com.streamarr.server.fixtures.StreamSessionFixture.defaultLadderSessionBuilder;
+import static com.streamarr.server.fixtures.StreamSessionServiceFixture.streamSessionServiceBuilder;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
@@ -38,7 +38,7 @@ class StreamSessionCleanupFailureTest {
   private final FakeSegmentStore segments = new FakeSegmentStore();
   private Runnable duringNextWake = () -> {};
   private SegmentDeliveryCoordinator coordinator;
-  private HlsStreamingService streaming;
+  private StreamSessionService streaming;
 
   @BeforeEach
   void setUp() {
@@ -54,7 +54,7 @@ class StreamSessionCleanupFailureTest {
             .build();
     coordinator = rig.coordinator();
     streaming =
-        hlsStreamingServiceBuilder()
+        streamSessionServiceBuilder()
             .transcodeExecutor(workers)
             .segmentStore(segments)
             .properties(properties)
@@ -93,7 +93,7 @@ class StreamSessionCleanupFailureTest {
     failNext(step, failure);
 
     assertThatThrownBy(() ->
-            streaming.destroySessions(List.of(first.getRegistration(), second.getRegistration())))
+            streaming.endStreamSessions(List.of(first.getRegistration(), second.getRegistration())))
         .isInstanceOf(failure.type)
         .hasMessage(FAILURE);
 

@@ -48,7 +48,7 @@ import lombok.NonNull;
 import lombok.extern.slf4j.Slf4j;
 
 @Slf4j
-public class HlsStreamingService implements StreamingService {
+public class StreamSessionService implements StreamingService {
 
   private final MediaFileRepository mediaFileRepository;
   private final SegmentStore segmentStore;
@@ -64,7 +64,7 @@ public class HlsStreamingService implements StreamingService {
 
   @Builder
   @SuppressWarnings("java:S107") // The builder names each argument at the call site.
-  private HlsStreamingService(
+  private StreamSessionService(
       MediaFileRepository mediaFileRepository,
       TranscodeExecutor transcodeExecutor,
       SegmentStore segmentStore,
@@ -218,7 +218,7 @@ public class HlsStreamingService implements StreamingService {
 
   @Override
   public boolean startAgain(@NonNull StreamSession session) {
-    var sessionId = session.getSessionId();
+    var sessionId = session.getStreamSessionId();
     if (session.getDelivery() == StreamDelivery.DIRECT_PLAY) {
       return startDirectPlayAgain(session);
     }
@@ -240,7 +240,7 @@ public class HlsStreamingService implements StreamingService {
       return false;
     }
 
-    log.info("Started direct-play streaming session {} again", session.getSessionId());
+    log.info("Started direct-play streaming session {} again", session.getStreamSessionId());
     return true;
   }
 
@@ -273,7 +273,7 @@ public class HlsStreamingService implements StreamingService {
     producerLifecycle.register(session);
     log.info(
         "Created direct-play streaming session {} for media file {}",
-        session.getSessionId(),
+        session.getStreamSessionId(),
         session.getMediaFileId());
     return Outcome.accepted(session);
   }
@@ -295,7 +295,7 @@ public class HlsStreamingService implements StreamingService {
   }
 
   private void discardRefusedStartup(StreamSessionRegistration registration) {
-    destroyEach(Set.of(registration), unservedSegments::countAfterSessionStartFailed);
+    endEach(Set.of(registration), unservedSegments::countAfterSessionStartFailed);
   }
 
   private void rollbackFailedStartup(
@@ -333,11 +333,11 @@ public class HlsStreamingService implements StreamingService {
   }
 
   @Override
-  public void destroySessions(@NonNull Collection<StreamSessionRegistration> registrations) {
-    destroyEach(registrations, unservedSegments::countAfterSessionEnded);
+  public void endStreamSessions(@NonNull Collection<StreamSessionRegistration> registrations) {
+    endEach(registrations, unservedSegments::countAfterSessionEnded);
   }
 
-  private void destroyEach(
+  private void endEach(
       Collection<StreamSessionRegistration> registrations,
       Consumer<StreamSessionRegistration> countUnservedSegments) {
     var failures = new ArrayList<Throwable>();

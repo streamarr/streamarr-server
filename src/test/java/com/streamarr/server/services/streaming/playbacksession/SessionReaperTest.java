@@ -120,7 +120,7 @@ class SessionReaperTest {
         .next()
         .setLastAccessedAt(now.minus(Duration.ofHours(25)));
     streamingService.addSession(buildSession(now.minus(Duration.ofHours(25))));
-    streamingService.failNextDestroy(initial.currentFormatAttempt().streamSessionId());
+    streamingService.failNextEnd(initial.currentFormatAttempt().streamSessionId());
     var cleanup = reaperBuilder().build();
 
     assertThatNoException().isThrownBy(cleanup::reapSessions);
@@ -150,7 +150,7 @@ class SessionReaperTest {
     var child = initial.currentFormatAttempt().registration();
     playback.onVideoCopyOutputMismatch(
         new VideoCopyOutputMismatchEvent(child, UUID.randomUUID(), "default"));
-    streamingService.destroySession(child);
+    streamingService.endStreamSession(child);
     assertThat(
             playback
                 .access(PlaybackSessionFixture.playbackRequest(initial, command))
@@ -165,7 +165,7 @@ class SessionReaperTest {
     assertThat(playback.access(PlaybackSessionFixture.playbackRequest(retained, unrelated)))
         .contains(retained);
     assertThat(streamingService.getAllSessions())
-        .extracting(StreamSession::getSessionId)
+        .extracting(StreamSession::getStreamSessionId)
         .containsExactly(retained.currentFormatAttempt().streamSessionId());
   }
 
@@ -195,7 +195,7 @@ class SessionReaperTest {
     assertThat(current).isInstanceOf(PlaybackFormatAttempt.Ready.class);
     assertThat(current.streamSessionId()).isNotEqualTo(oldChild.streamSessionId());
     assertThat(streamingService.getAllSessions())
-        .extracting(StreamSession::getSessionId)
+        .extracting(StreamSession::getStreamSessionId)
         .containsExactly(current.streamSessionId());
   }
 
@@ -210,7 +210,7 @@ class SessionReaperTest {
         .iterator()
         .next()
         .setLastAccessedAt(clock.instant().minus(Duration.ofHours(25)));
-    streamingService.beforeNextDestroy(() ->
+    streamingService.beforeNextEnd(() ->
         playback.onVideoCopyOutputMismatch(
             new VideoCopyOutputMismatchEvent(child, UUID.randomUUID(), "default")));
 
@@ -244,8 +244,8 @@ class SessionReaperTest {
   }
 
   @Test
-  @DisplayName("Should destroy session when idle past retention timeout")
-  void shouldDestroySessionWhenIdlePastRetentionTimeout() {
+  @DisplayName("Should end stream session when idle past retention timeout")
+  void shouldEndStreamSessionWhenIdlePastRetentionTimeout() {
     var session = buildSession(clock.instant().minusSeconds(90_000));
     streamingService.addSession(session);
 
@@ -304,8 +304,9 @@ class SessionReaperTest {
 
   @Test
   @DisplayName(
-      "Should destroy a session idle past one hour when no ServerAdmin has changed the retention")
-  void shouldDestroySessionIdlePastOneHourWhenNoServerAdminHasChangedRetention() {
+      "Should end a stream session idle past one hour when no ServerAdmin has changed the"
+          + " retention")
+  void shouldEndStreamSessionIdlePastOneHourWhenNoServerAdminHasChangedRetention() {
     var session = buildSession(clock.instant());
     streamingService.addSession(session);
     clock.advance(Duration.ofMinutes(61));
@@ -322,7 +323,7 @@ class SessionReaperTest {
     playback = playbackServiceBuilder(streamingService).clock(clock).build();
     var command = startPlaybackBuilder().build();
     var initial = acceptedPlayback(playback.start(command));
-    streamingService.destroySession(initial.currentFormatAttempt().registration());
+    streamingService.endStreamSession(initial.currentFormatAttempt().registration());
     clock.advance(Duration.ofMinutes(61));
 
     reaperBuilder().build().reapSessions();
@@ -404,7 +405,7 @@ class SessionReaperTest {
 
     reaper.reapSessions();
 
-    assertThat(executor.getStopped()).contains(session.getSessionId());
+    assertThat(executor.getStopped()).contains(session.getStreamSessionId());
   }
 
   @Test
@@ -424,7 +425,7 @@ class SessionReaperTest {
     var session = buildSession(clock.instant().minusSeconds(10));
     session.setHandle(StreamSessionFixture.mintHandle(1234L, TranscodeStatus.ACTIVE));
     streamingService.addSession(session);
-    executor.markDead(session.getSessionId());
+    executor.markDead(session.getStreamSessionId());
 
     reaper.reapSessions();
 
@@ -485,7 +486,7 @@ class SessionReaperTest {
     var expired = buildSession(clock.instant().minusSeconds(90_000));
     streamingService.addSession(failing);
     streamingService.addSession(expired);
-    executor.failOnStop(failing.getSessionId());
+    executor.failOnStop(failing.getStreamSessionId());
 
     assertThatNoException().isThrownBy(reaper::reapSessions);
 
@@ -499,7 +500,7 @@ class SessionReaperTest {
     var registry = new FakeRuntimeStreamSessionRegistry();
     streamingService = new FakeCreatingStreamingService(registry);
     var session = StreamSessionFixture.defaultSessionBuilder().build();
-    var sessionId = session.getSessionId();
+    var sessionId = session.getStreamSessionId();
     streamingService.addSession(session);
     var beforeTheNextLock = new AtomicReference<Runnable>(() -> {});
     producerLifecycle =
@@ -590,7 +591,7 @@ class SessionReaperTest {
       assertThat(request.await(Duration.ofSeconds(5))).isInstanceOf(SegmentDelivery.Ready.class);
     }
 
-    assertThat(executor.getStopped()).containsExactly(session.getSessionId());
+    assertThat(executor.getStopped()).containsExactly(session.getStreamSessionId());
     assertThat(executor.isRunning(session.getRegistration(), StreamSession.defaultVariant()))
         .isTrue();
     assertThat(session.getHandle().orElseThrow().attemptId()).isNotEqualTo(stoppedAttempt);

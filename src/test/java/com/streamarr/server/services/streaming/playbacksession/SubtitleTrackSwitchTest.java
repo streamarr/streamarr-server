@@ -75,7 +75,7 @@ import org.junit.jupiter.params.provider.ValueSource;
 /**
  * Issue #508's replacement: the viewer's subtitle choice replaces the stream session inside the
  * playback session with one that serves the stored extraction. Each stream session starts on the
- * extraction that is stored then, as the HLS streaming service starts it.
+ * extraction that is stored then, as the stream session service starts it.
  */
 @Tag("UnitTest")
 @DisplayName("Subtitle Track Switch Tests")
@@ -153,12 +153,12 @@ class SubtitleTrackSwitchTest {
     var switched = accepted(switchTo(started, OptionalInt.of(1)));
 
     var replacement = streamSessionOf(switched);
-    assertThat(replacement.getSessionId()).isNotEqualTo(streamIdOf(started));
+    assertThat(replacement.getStreamSessionId()).isNotEqualTo(streamIdOf(started));
     assertThat(replacement.getSubtitles().renditions()).containsExactly(ENGLISH, FRENCH);
     assertThat(creations.getLast().subtitleTrackChoice())
         .isEqualTo(new SubtitleTrackChoice.AtPosition(1));
     assertThat(creations.getLast().startPosition()).contains(VIEWER_POSITION);
-    assertThat(liveStreamSessions()).containsExactly(replacement.getSessionId());
+    assertThat(liveStreamSessions()).containsExactly(replacement.getStreamSessionId());
   }
 
   @Test
@@ -181,7 +181,7 @@ class SubtitleTrackSwitchTest {
   void shouldAnnounceASubtitleSwitchWhenTheCleanupOfTheReplacedStreamSessionFailsWithAnError() {
     var started = acceptedPlayback(playback.start(command));
     storeExtraction(ENGLISH);
-    streams.beforeNextDestroy(() -> {
+    streams.beforeNextEnd(() -> {
       throw new LinkageError("The cleanup is unavailable");
     });
     var english = OptionalInt.of(0);
@@ -790,7 +790,7 @@ class SubtitleTrackSwitchTest {
     var started = acceptedPlayback(playback.start(command));
     storeExtraction(ENGLISH);
     streams.rejectNextCreation(new CreateStreamSessionRejection.TranscodeCapacityUnavailable());
-    streams.beforeNextDestroy(
+    streams.beforeNextEnd(
         () -> playback.onTerminalTranscodeFailure(invalidSpecificationOf(registrationOf(started))));
 
     var outcome = switchTo(started, OptionalInt.of(0));
@@ -919,7 +919,7 @@ class SubtitleTrackSwitchTest {
     assertThat(creations.getLast().startPosition()).contains(VIEWER_POSITION);
   }
 
-  // The failed replacement's stream session is destroyed outside the playback session's lock, and
+  // The failed replacement's stream session ends outside the playback session's lock, and
   // a second switch arrives then. The copy's failure must not be lost to it.
   @Test
   @DisplayName(
@@ -935,7 +935,7 @@ class SubtitleTrackSwitchTest {
     whileTheNextStreamSessionStarts =
         () -> {
           failTheCopyOf(started);
-          streams.beforeNextDestroy(() -> switchTo(started, OptionalInt.of(1)));
+          streams.beforeNextEnd(() -> switchTo(started, OptionalInt.of(1)));
         };
 
     var recovered = accepted(switchTo(started, OptionalInt.of(0)));
@@ -966,7 +966,7 @@ class SubtitleTrackSwitchTest {
     assertThat(liveAtEachChange.getLast()).containsExactly(streamIdOf(started));
   }
 
-  // The recovery is reserved before the failed replacement's stream session is destroyed, so a
+  // The recovery is reserved before the failed replacement's stream session ends, so a
   // cleanup that throws cannot leave it reserved and never started.
   @Test
   @DisplayName(
@@ -978,7 +978,7 @@ class SubtitleTrackSwitchTest {
     whileTheNextStreamSessionStarts =
         () -> {
           failTheCopyOf(started);
-          streams.failNextDestroy(creations.getLast().registration().streamSessionId());
+          streams.failNextEnd(creations.getLast().registration().streamSessionId());
         };
 
     var english = OptionalInt.of(0);
@@ -1004,7 +1004,7 @@ class SubtitleTrackSwitchTest {
     whileTheNextStreamSessionStarts =
         () -> {
           failTheCopyOf(started);
-          streams.beforeNextDestroy(() -> {
+          streams.beforeNextEnd(() -> {
             throw new LinkageError("The cleanup is unavailable");
           });
         };
@@ -2004,8 +2004,7 @@ class SubtitleTrackSwitchTest {
     var encoding = startEncodingAfterAFailedCopy();
     storeExtraction(ENGLISH);
     var startedBefore = creations.size();
-    streams.beforeNextDestroy(
-        () -> reportTheFormatFailureOf(encoding, streamIdOf(current(encoding))));
+    streams.beforeNextEnd(() -> reportTheFormatFailureOf(encoding, streamIdOf(current(encoding))));
 
     var outcome = switchTo(encoding, OptionalInt.of(0));
 
@@ -2533,7 +2532,7 @@ class SubtitleTrackSwitchTest {
   private Runnable failTheReplacementWhileTheReplacedStreamSessionEnds() {
     return () -> {
       var replacement = creations.getLast().registration();
-      streams.beforeNextDestroy(
+      streams.beforeNextEnd(
           () -> playback.onTerminalTranscodeFailure(invalidSpecificationOf(replacement)));
     };
   }
@@ -2541,8 +2540,9 @@ class SubtitleTrackSwitchTest {
   @Test
   @DisplayName(
       "Should let the stream session for the chosen audio track choose its own end when a subtitle"
-          + " switch replaces a finished resume")
-  void shouldLetTheChosenAudioChooseItsOwnEndWhenASubtitleSwitchReplacesAFinishedResume() {
+          + " switch replaces one that starts at or past its media end")
+  void
+      shouldLetTheChosenAudioChooseItsOwnEndWhenASubtitleSwitchReplacesAStartAtOrPastTheMediaEnd() {
     var resumedAt = ENGLISH_END.plusSeconds(7);
     command = startPlaybackBuilder().startPosition(Optional.of(resumedAt)).build();
     nextShape =
@@ -2553,7 +2553,7 @@ class SubtitleTrackSwitchTest {
                 .fixedMediaEnd(Optional.of(ENGLISH_END))
                 .startPosition(resumedAt);
     var resumed = acceptedPlayback(playback.start(command));
-    assertThat(streamSessionOf(resumed).isFinishedResume()).isTrue();
+    assertThat(streamSessionOf(resumed).startsAtOrPastMediaEnd()).isTrue();
     assertThat(streamSessionOf(resumed).getTranscodeDecision().audioRenditionStreamIndexes())
         .containsExactly(ENGLISH_STREAM_INDEX, FRENCH_STREAM_INDEX);
     var french = accepted(playback.switchAudioTrack(audioSwitchTo(resumed, FRENCH_AUDIO)));
@@ -2568,8 +2568,9 @@ class SubtitleTrackSwitchTest {
 
   @ParameterizedTest
   @EnumSource(PlaybackDelivery.class)
-  @DisplayName("Should allow a finished resume when a switch leaves HLS audio alone")
-  void shouldAllowAFinishedResumeWhenASwitchLeavesHlsAudioAlone(PlaybackDelivery delivery) {
+  @DisplayName("Should allow a start at or past the media end when a switch leaves HLS audio alone")
+  void shouldAllowAStartAtOrPastTheMediaEndWhenASwitchLeavesHlsAudioAlone(
+      PlaybackDelivery delivery) {
     if (delivery == PlaybackDelivery.DIRECT_PLAY) {
       nextShape = session -> AS_DIRECT_PLAY.apply(session).mediaProbe(ENGLISH_AND_FRENCH);
     }
@@ -2590,7 +2591,7 @@ class SubtitleTrackSwitchTest {
           case ENCODE, COPY -> accepted(switchTo(playing, OptionalInt.of(0)));
         };
 
-    assertThat(streamSessionOf(switched).isFinishedResume()).isTrue();
+    assertThat(streamSessionOf(switched).startsAtOrPastMediaEnd()).isTrue();
     assertThat(switched.formatAttemptCount()).isEqualTo(playing.formatAttemptCount());
   }
 
@@ -2631,11 +2632,11 @@ class SubtitleTrackSwitchTest {
 
   private void assertThatTheReplacementPlaysEnglish(PlaybackSessionSnapshot switched) {
     var replacement = streamSessionOf(switched);
-    assertThat(replacement.getSessionId())
+    assertThat(replacement.getStreamSessionId())
         .isEqualTo(creations.getLast().registration().streamSessionId());
     assertThat(replacement.servesSubtitleTrackAt(0)).isTrue();
     assertThat(switched.formatAttemptCount()).isEqualTo(1);
-    assertThat(liveStreamSessions()).containsExactly(replacement.getSessionId());
+    assertThat(liveStreamSessions()).containsExactly(replacement.getStreamSessionId());
   }
 
   private Outcome<PlaybackSessionSnapshot, SubtitleTrackSwitchRejection> switchTo(
@@ -2813,7 +2814,7 @@ class SubtitleTrackSwitchTest {
   }
 
   private List<UUID> liveStreamSessions() {
-    return streams.getAllSessions().stream().map(StreamSession::getSessionId).toList();
+    return streams.getAllSessions().stream().map(StreamSession::getStreamSessionId).toList();
   }
 
   private static StreamSessionRegistration registrationOf(PlaybackSessionSnapshot snapshot) {

@@ -1,10 +1,10 @@
 package com.streamarr.server.services.streaming.activestream;
 
-import static com.streamarr.server.fixtures.HlsStreamingServiceFixture.hlsStreamingServiceBuilder;
 import static com.streamarr.server.fixtures.PlaybackSessionFixture.playbackServiceBuilder;
 import static com.streamarr.server.fixtures.StreamSessionFixture.defaultLadderSessionBuilder;
 import static com.streamarr.server.fixtures.StreamSessionFixture.defaultPlaybackAuthorityBuilder;
 import static com.streamarr.server.fixtures.StreamSessionFixture.identityFor;
+import static com.streamarr.server.fixtures.StreamSessionServiceFixture.streamSessionServiceBuilder;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.awaitility.Awaitility.await;
 
@@ -83,7 +83,7 @@ class ActiveStreamSnapshotBridgeTest {
             .build();
     coordinator = rig.coordinator();
     var streaming =
-        hlsStreamingServiceBuilder()
+        streamSessionServiceBuilder()
             .transcodeExecutor(workers)
             .segmentStore(segments)
             .properties(properties)

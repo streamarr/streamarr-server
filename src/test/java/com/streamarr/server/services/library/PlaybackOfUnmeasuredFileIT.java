@@ -137,7 +137,7 @@ class PlaybackOfUnmeasuredFileIT extends AbstractProbeSchedulerIntegrationTest {
       scanScheduler.stop();
     }
 
-    streamSessions.forEach(streamingService::destroySession);
+    streamSessions.forEach(streamingService::endStreamSession);
   }
 
   @Test

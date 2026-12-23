@@ -10,8 +10,8 @@ import com.streamarr.server.services.streaming.delivery.SegmentDeliveryCoordinat
 import com.streamarr.server.services.streaming.directplay.DirectPlaySourceService;
 import com.streamarr.server.services.streaming.playbacksession.PlaybackSessionService;
 import com.streamarr.server.services.streaming.probe.PlaybackProbeService;
-import com.streamarr.server.services.streaming.streamsession.HlsStreamingService;
 import com.streamarr.server.services.streaming.streamsession.SessionMedia;
+import com.streamarr.server.services.streaming.streamsession.StreamSessionService;
 import com.streamarr.server.services.streaming.subtitle.SessionMediaChooser;
 import com.tngtech.archunit.base.DescribedPredicate;
 import com.tngtech.archunit.core.domain.JavaClass;
@@ -59,7 +59,7 @@ class StreamingSessionArchitectureTest {
         DirectPlaySourceService.class,
         ActiveStreamService.class,
         PlaybackSessionService.class,
-        HlsStreamingService.class,
+        StreamSessionService.class,
         PlaybackProbeService.class
       })
   @DisplayName(

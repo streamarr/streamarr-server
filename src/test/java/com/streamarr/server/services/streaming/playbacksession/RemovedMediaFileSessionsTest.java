@@ -50,8 +50,8 @@ class RemovedMediaFileSessionsTest {
         .endWhereMediaFilesNoLongerExist();
 
     assertThat(streams.getAllSessions())
-        .extracting(StreamSession::getSessionId)
-        .containsExactly(kept.getSessionId());
+        .extracting(StreamSession::getStreamSessionId)
+        .containsExactly(kept.getStreamSessionId());
   }
 
   @Test
@@ -69,7 +69,7 @@ class RemovedMediaFileSessionsTest {
     var oldChild = initial.currentFormatAttempt().registration();
     playback.onVideoCopyOutputMismatch(
         new VideoCopyOutputMismatchEvent(oldChild, UUID.randomUUID(), "default"));
-    streams.destroySession(oldChild);
+    streams.endStreamSession(oldChild);
     assertThat(
             playback.access(playbackRequest(initial, removed)).orElseThrow().currentFormatAttempt())
         .isInstanceOf(PlaybackFormatAttempt.Pending.class);
@@ -87,7 +87,7 @@ class RemovedMediaFileSessionsTest {
     assertThat(playback.access(playbackRequest(initial, removed))).isEmpty();
     assertThat(playback.access(playbackRequest(retained, stored))).contains(retained);
     assertThat(streams.getAllSessions())
-        .extracting(StreamSession::getSessionId)
+        .extracting(StreamSession::getStreamSessionId)
         .as("stream sessions after the pending replacement work ran")
         .containsExactly(retained.currentFormatAttempt().streamSessionId());
   }
@@ -103,7 +103,7 @@ class RemovedMediaFileSessionsTest {
     playback.start(kept);
     var listedDuringTheFirstCleanup = new ArrayList<UUID>();
     var readableDuringTheFirstCleanup = new ArrayList<StartPlaybackSessionCommand>();
-    streams.beforeNextDestroy(() -> {
+    streams.beforeNextEnd(() -> {
       playback.activity().stream()
           .map(PlaybackSessionActivity::mediaFileId)
           .forEach(listedDuringTheFirstCleanup::add);

@@ -24,7 +24,7 @@ import lombok.extern.slf4j.Slf4j;
 /**
  * Holds back job attempts running far ahead of their viewers (ADR 0099). Each hold names when the
  * worker resumes, which later commands only move earlier, so a hold ends without another command.
- * Seek priority hands each session's leads in under its own monitor, which guards this state.
+ * JobAttemptPauser hands each session's leads in under its own monitor, which guards this state.
  */
 @Slf4j
 final class HoldBack {

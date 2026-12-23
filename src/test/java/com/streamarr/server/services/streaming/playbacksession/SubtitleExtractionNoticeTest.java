@@ -46,7 +46,7 @@ import org.springframework.dao.DataAccessResourceFailureException;
 /**
  * Issue #508's notice: a stream session that started before its media file's subtitle extraction
  * was stored learns that the extraction finished. Each stream session starts on the extraction that
- * is stored then, as the HLS streaming service starts it.
+ * is stored then, as the stream session service starts it.
  */
 @Tag("UnitTest")
 @DisplayName("Subtitle Extraction Notice Tests")

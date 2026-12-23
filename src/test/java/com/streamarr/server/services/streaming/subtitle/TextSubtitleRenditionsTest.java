@@ -1,11 +1,11 @@
 package com.streamarr.server.services.streaming.subtitle;
 
-import static com.streamarr.server.fixtures.HlsStreamingServiceFixture.hlsStreamingServiceBuilder;
 import static com.streamarr.server.fixtures.PlaybackLanguagePreferencesFixture.noLanguagePreferenceBuilder;
 import static com.streamarr.server.fixtures.PlaybackLanguagePreferencesFixture.noLanguagePreferences;
 import static com.streamarr.server.fixtures.PlaybackProbeServiceFixture.playbackProbeServiceBuilder;
 import static com.streamarr.server.fixtures.StreamSessionFixture.createStreamSessionCommandBuilder;
 import static com.streamarr.server.fixtures.StreamSessionFixture.defaultProbeBuilder;
+import static com.streamarr.server.fixtures.StreamSessionServiceFixture.streamSessionServiceBuilder;
 import static com.streamarr.server.support.HlsPlaylistLines.subtitleRenditionLines;
 import static com.streamarr.server.support.OutcomeTestSupport.accepted;
 import static java.util.Map.entry;
@@ -56,7 +56,7 @@ import com.streamarr.server.services.streaming.SubtitleTrackChoice;
 import com.streamarr.server.services.streaming.decision.QualityLadderService;
 import com.streamarr.server.services.streaming.decision.TranscodeDecisionService;
 import com.streamarr.server.services.streaming.playlist.HlsPlaylistService;
-import com.streamarr.server.services.streaming.streamsession.HlsStreamingService;
+import com.streamarr.server.services.streaming.streamsession.StreamSessionService;
 import com.streamarr.server.services.subtitle.SubtitleAttemptFile;
 import com.streamarr.server.services.subtitle.SubtitleAttemptFolder;
 import com.streamarr.server.services.subtitle.SubtitleDocumentStore;
@@ -130,7 +130,7 @@ class TextSubtitleRenditionsTest {
   private final Map<UUID, List<StreamInfo>> subtitleStreams = new HashMap<>();
   private PlaybackLanguagePreferences languagePreferences = noLanguagePreferences();
   private SubtitleDocumentStore documents;
-  private HlsStreamingService streaming;
+  private StreamSessionService streaming;
   private SubtitleSegments segments;
 
   @BeforeEach
@@ -1028,7 +1028,7 @@ class TextSubtitleRenditionsTest {
         .toList();
   }
 
-  private HlsStreamingService streaming(SubtitleRenditionSource subtitleRenditions) {
+  private StreamSessionService streaming(SubtitleRenditionSource subtitleRenditions) {
     var segmentStore = new FakeSegmentStore();
     var registry = new FakeRuntimeStreamSessionRegistry();
     var meters = new SimpleMeterRegistry();
@@ -1040,7 +1040,7 @@ class TextSubtitleRenditionsTest {
             .runtimeRegistry(registry)
             .heldRequests(workers.heldSegmentRequests())
             .build();
-    return hlsStreamingServiceBuilder()
+    return streamSessionServiceBuilder()
         .mediaFileRepository(mediaFiles)
         .transcodeExecutor(workers)
         .segmentStore(segmentStore)

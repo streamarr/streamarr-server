@@ -71,9 +71,9 @@ class FoundMediaEndTest {
       value = VideoFormatConstraint.class,
       names = {"COPY_OR_ENCODE", "ENCODE_ONLY"})
   @DisplayName(
-      "Should start a finished resume without a free slot when the viewer resumes past the found"
+      "Should start a stream session without a free slot when the viewer resumes past the found"
           + " end")
-  void shouldStartAFinishedResumeWithoutAFreeSlotWhenTheViewerResumesPastTheFoundEnd(
+  void shouldStartAStreamSessionWithoutAFreeSlotWhenTheViewerResumesPastTheFoundEnd(
       VideoFormatConstraint constraint) {
     rig.transcodeExecutor().setAvailableSlots(0);
     rig.transcodeExecutor().setEncodeSlots(Map.of("h264", 0));
@@ -85,7 +85,7 @@ class FoundMediaEndTest {
                 .startPosition(Optional.of(FOUND_END.plusSeconds(5)))
                 .foundMediaEnd(Optional.of(FOUND_END)));
 
-    assertThat(session.isFinishedResume()).isTrue();
+    assertThat(session.startsAtOrPastMediaEnd()).isTrue();
     assertThat(session.getMediaEnd()).isEqualTo(FOUND_END);
     assertThat(rig.transcodeExecutor().getStartedRequests()).isEmpty();
   }

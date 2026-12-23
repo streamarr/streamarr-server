@@ -43,7 +43,7 @@ class PlaybackSessionRestartWhileAStreamSessionEndsTest {
     var service = playbackServiceBuilder(streams).build();
     var failed = startedOn(service);
     var restarted = nextStartOf(failed);
-    streams.beforeNextDestroy(() -> stopAndPlayAgain(service, restarted));
+    streams.beforeNextEnd(() -> stopAndPlayAgain(service, restarted));
 
     service.reportFormatFailure(formatFailureOf(failed));
 
@@ -63,7 +63,7 @@ class PlaybackSessionRestartWhileAStreamSessionEndsTest {
             .build();
     var failed = startedOn(service);
     var restarted = nextStartOf(failed);
-    streams.beforeNextDestroy(() -> stopAndPlayAgain(service, restarted));
+    streams.beforeNextEnd(() -> stopAndPlayAgain(service, restarted));
 
     service.reportFormatFailure(formatFailureOf(failed));
 
@@ -79,7 +79,7 @@ class PlaybackSessionRestartWhileAStreamSessionEndsTest {
     var service = playbackServiceBuilder(streams).build();
     var replaced = startedOn(service);
     var restarted = nextStartOf(replaced);
-    streams.beforeNextDestroy(() -> stopAndPlayAgain(service, restarted));
+    streams.beforeNextEnd(() -> stopAndPlayAgain(service, restarted));
 
     service.switchAudioTrack(switchToTheSecondTrackOf(replaced));
 
@@ -96,7 +96,7 @@ class PlaybackSessionRestartWhileAStreamSessionEndsTest {
     var replaced = startedOn(service);
     var restarted = nextStartOf(replaced);
     streams.whileNextSessionStarts(() -> {
-      streams.beforeNextDestroy(() -> playAgain(service, restarted));
+      streams.beforeNextEnd(() -> playAgain(service, restarted));
       endBySweep(streams, service, replaced);
     });
 
@@ -156,7 +156,7 @@ class PlaybackSessionRestartWhileAStreamSessionEndsTest {
 
   private StreamSession nextStartOf(StreamSession ended) {
     return defaultSessionBuilder()
-        .registration(StreamSessionRegistration.forStartOf(ended.getSessionId()))
+        .registration(StreamSessionRegistration.forStartOf(ended.getStreamSessionId()))
         .playbackSessionId(start.playbackSessionId())
         .mediaFileId(start.mediaFileId())
         .authority(start.identity().playbackAuthority())
@@ -196,7 +196,7 @@ class PlaybackSessionRestartWhileAStreamSessionEndsTest {
   private ReportPlaybackFormatFailureCommand formatFailureOf(StreamSession failed) {
     return ReportPlaybackFormatFailureCommand.builder()
         .playbackSessionId(start.playbackSessionId())
-        .streamSessionId(failed.getSessionId())
+        .streamSessionId(failed.getStreamSessionId())
         .identity(start.identity())
         .reason(PlaybackFormatFailure.DECODE_ERROR)
         .build();
@@ -205,7 +205,7 @@ class PlaybackSessionRestartWhileAStreamSessionEndsTest {
   private SwitchPlaybackAudioTrackCommand switchToTheSecondTrackOf(StreamSession played) {
     return SwitchPlaybackAudioTrackCommand.builder()
         .playbackSessionId(start.playbackSessionId())
-        .streamSessionId(played.getSessionId())
+        .streamSessionId(played.getStreamSessionId())
         .identity(start.identity())
         .audioTrackPosition(1)
         .position(Duration.ofSeconds(30))

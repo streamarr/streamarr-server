@@ -43,7 +43,7 @@ import lombok.extern.slf4j.Slf4j;
  * request waits on yields.
  */
 @Slf4j
-public class SeekPriority {
+public class JobAttemptPauser {
 
   // Clients report their timeline every 10 s of playback; a report older than three intervals is
   // too sparse to place the viewer.
@@ -69,7 +69,7 @@ public class SeekPriority {
   private final Map<ExecutionTargetId, Set<UUID>> yielding = new HashMap<>();
 
   @Builder
-  private SeekPriority(
+  private JobAttemptPauser(
       @NonNull TranscodeExecutor transcodeExecutor,
       @NonNull RuntimeStreamSessionRegistry runtimeRegistry,
       @NonNull HeldRequestQuery heldRequests,
@@ -146,10 +146,10 @@ public class SeekPriority {
    * yielding at once.
    */
   void segmentRequestWaits(@NonNull StreamSession session, @NonNull String variantLabel) {
-    withPauseLock(() -> stopYielding(session, variantLabel));
+    withPauseLock(() -> releasePausesFor(session, variantLabel));
   }
 
-  private void stopYielding(StreamSession session, String variantLabel) {
+  private void releasePausesFor(StreamSession session, String variantLabel) {
     reconsiderHoldBacks(session.getRegistration());
     var attempt = session.getVariantHandle(variantLabel).map(TranscodeHandle::attemptId);
     if (attempt.isEmpty()) {
@@ -295,11 +295,11 @@ public class SeekPriority {
 
   /** A job attempt's upload stored the media segment, which counts as that job attempt's output. */
   void mediaSegmentPublished(@NonNull MediaSegmentPublishedEvent published) {
-    withPauseLock(() -> noteStored(published));
+    withPauseLock(() -> recordSegmentStored(published));
   }
 
   // An upload can end after its stream session, which may have started again since.
-  private void noteStored(MediaSegmentPublishedEvent published) {
+  private void recordSegmentStored(MediaSegmentPublishedEvent published) {
     evidenceToChange(published.registration())
         .ifPresent(known -> {
           known.segmentStored(published);

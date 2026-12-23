@@ -68,7 +68,7 @@ class PlaybackSessionStartConcurrencyTest {
   private static SwitchPlaybackAudioTrackCommand switchToTheSecondTrackOf(StreamSession playing) {
     return SwitchPlaybackAudioTrackCommand.builder()
         .playbackSessionId(playing.getPlaybackSessionId())
-        .streamSessionId(playing.getSessionId())
+        .streamSessionId(playing.getStreamSessionId())
         .identity(identityFor(playing.getAuthority()))
         .audioTrackPosition(1)
         .position(Duration.ofSeconds(30))

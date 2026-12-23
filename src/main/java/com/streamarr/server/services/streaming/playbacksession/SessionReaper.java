@@ -52,7 +52,7 @@ public class SessionReaper {
       try {
         processSession(session, now, expiryCutoff);
       } catch (RuntimeException e) {
-        log.error("Failed to reap session {}", session.getSessionId(), e);
+        log.error("Failed to reap session {}", session.getStreamSessionId(), e);
       }
     }
 

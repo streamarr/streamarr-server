@@ -1,6 +1,5 @@
 package com.streamarr.server.services.streaming.remote;
 
-import static com.streamarr.server.fixtures.HlsStreamingServiceFixture.hlsStreamingServiceBuilder;
 import static com.streamarr.server.fixtures.PlaybackProbeServiceFixture.playbackProbeServiceBuilder;
 import static com.streamarr.server.fixtures.RemoteWorkerFixtures.SOURCE_NAMESPACE_ID;
 import static com.streamarr.server.fixtures.RemoteWorkerFixtures.WORKER_ID;
@@ -8,6 +7,7 @@ import static com.streamarr.server.fixtures.RemoteWorkerFixtures.plaintextChanne
 import static com.streamarr.server.fixtures.RemoteWorkerFixtures.serverConfigurationBuilder;
 import static com.streamarr.server.fixtures.StreamSessionFixture.createStreamSessionCommand;
 import static com.streamarr.server.fixtures.StreamSessionFixture.defaultProbeBuilder;
+import static com.streamarr.server.fixtures.StreamSessionServiceFixture.streamSessionServiceBuilder;
 import static com.streamarr.server.support.OutcomeTestSupport.accepted;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.awaitility.Awaitility.await;
@@ -39,9 +39,9 @@ import com.streamarr.server.services.streaming.remote.PausingSegmentStore.Public
 import com.streamarr.server.services.streaming.remote.protocol.ProtoUuid;
 import com.streamarr.server.services.streaming.remote.variant.RemoteTranscodeExecutor;
 import com.streamarr.server.services.streaming.segment.SegmentNames;
-import com.streamarr.server.services.streaming.streamsession.HlsStreamingService;
 import com.streamarr.server.services.streaming.streamsession.MediaSegmentPublicationListener;
 import com.streamarr.server.services.streaming.streamsession.ProducerLifecycleService;
+import com.streamarr.server.services.streaming.streamsession.StreamSessionService;
 import com.streamarr.server.support.BoundedTask;
 import com.streamarr.transcode.v1.EstablishWorkerSessionResponse;
 import com.streamarr.transcode.v1.HeldBackJobAttempt;
@@ -96,7 +96,7 @@ class HoldBackIT {
   private final CompletableFuture<MediaSegmentPublishedEvent> delayedEvent =
       new CompletableFuture<>();
   private ProducerLifecycleService lifecycle;
-  private HlsStreamingService streamingService;
+  private StreamSessionService streamingService;
   private SegmentDeliveryCoordinator coordinator;
   private MediaFile mediaFile;
 
@@ -125,7 +125,7 @@ class HoldBackIT {
             .runtimeRegistry(registry)
             .heldRequests(sessions.heldSegmentRequests())
             .clock(clock)
-            .seekPriorityClock(clock)
+            .jobAttemptPauserClock(clock)
             .build();
     lifecycle = rig.lifecycle();
     coordinator = rig.coordinator();
@@ -142,7 +142,7 @@ class HoldBackIT {
                 .build());
     probeResults.setDefaultProbe(encodedProbe());
     streamingService =
-        hlsStreamingServiceBuilder()
+        streamSessionServiceBuilder()
             .meterRegistry(new SimpleMeterRegistry())
             .mediaFileRepository(mediaFiles)
             .transcodeExecutor(transcodeExecutor)
@@ -518,7 +518,7 @@ class HoldBackIT {
                 createStreamSessionCommand(mediaFile.getId(), UUID.randomUUID(), options)));
     var job = worker.nextJobs(1).getFirst();
     worker.reportStarted(job);
-    var playing = new Playing(session.getSessionId(), job, worker);
+    var playing = new Playing(session.getStreamSessionId(), job, worker);
     var first = request(playing.sessionId(), segmentName(0));
     upload(playing, 0, 0);
     assertThat(first.await(REQUEST_LIMIT)).isInstanceOf(SegmentDelivery.Ready.class);
@@ -535,7 +535,7 @@ class HoldBackIT {
                 createStreamSessionCommand(mediaFile.getId(), UUID.randomUUID(), options)));
     var job = worker.nextJobs(1).getFirst();
     worker.reportStarted(job);
-    var playing = new Playing(session.getSessionId(), job, worker);
+    var playing = new Playing(session.getStreamSessionId(), job, worker);
     var label = job.getVariant().getVariantLabel();
     var first =
         BoundedTask.start(() ->
@@ -616,7 +616,7 @@ class HoldBackIT {
     return delivery;
   }
 
-  // A publication reaches seek priority as the application's event does, except the first one of a
+  // A publication reaches the pauser as the application's event does, except the first one of a
   // segment that the test delays.
   private void forwardPublication(Object event) {
     if (!(event instanceof MediaSegmentPublishedEvent published)) {

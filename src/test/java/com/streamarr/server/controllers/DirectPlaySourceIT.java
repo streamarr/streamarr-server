@@ -381,7 +381,7 @@ class DirectPlaySourceIT extends AbstractIntegrationTest {
     return HttpRequest.newBuilder(
         URI.create(
             "http://localhost:%d%s?t=%s"
-                .formatted(port, resourceOf(streamSession.getSessionId(), resource), token)));
+                .formatted(port, resourceOf(streamSession.getStreamSessionId(), resource), token)));
   }
 
   private HttpResponse<byte[]> send(HttpRequest.Builder request) throws Exception {

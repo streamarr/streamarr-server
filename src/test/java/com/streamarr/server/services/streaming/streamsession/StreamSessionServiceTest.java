@@ -12,7 +12,6 @@ import static com.streamarr.server.fixtures.ClientCapabilityDeclarationFixture.d
 import static com.streamarr.server.fixtures.ClientCapabilityDeclarationFixture.defaultDeclarationBuilder;
 import static com.streamarr.server.fixtures.ClientCapabilityDeclarationFixture.h264EntryBuilder;
 import static com.streamarr.server.fixtures.ClientCapabilityDeclarationFixture.hevcEntryBuilder;
-import static com.streamarr.server.fixtures.HlsStreamingServiceFixture.hlsStreamingServiceBuilder;
 import static com.streamarr.server.fixtures.PlaybackLanguagePreferencesFixture.noLanguagePreferences;
 import static com.streamarr.server.fixtures.PlaybackProbeServiceFixture.playbackProbeServiceBuilder;
 import static com.streamarr.server.fixtures.Registrations.reg;
@@ -26,6 +25,7 @@ import static com.streamarr.server.fixtures.StreamSessionFixture.directPlaySessi
 import static com.streamarr.server.fixtures.StreamSessionFixture.identityFor;
 import static com.streamarr.server.fixtures.StreamSessionFixture.newStreamSessionCommandBuilder;
 import static com.streamarr.server.fixtures.StreamSessionFixture.playbackRequest;
+import static com.streamarr.server.fixtures.StreamSessionServiceFixture.streamSessionServiceBuilder;
 import static com.streamarr.server.fixtures.WorkerVerifiedEncoderFixture.av1Nvenc;
 import static com.streamarr.server.fixtures.WorkerVerifiedEncoderFixture.h264Nvenc;
 import static com.streamarr.server.fixtures.WorkerVerifiedEncoderFixture.hevcNvenc;
@@ -239,8 +239,8 @@ import org.springframework.dao.DataAccessException;
 import org.springframework.dao.DataAccessResourceFailureException;
 
 @Tag("UnitTest")
-@DisplayName("HLS Streaming Service Tests")
-class HlsStreamingServiceTest {
+@DisplayName("Stream Session Service Tests")
+class StreamSessionServiceTest {
 
   private static final StreamingOptions OVER_THE_MAXIMUM_BITRATE =
       StreamingOptions.builder().quality(VideoQuality.AUTO).maxBitrate(14_333_000).build();
@@ -262,10 +262,10 @@ class HlsStreamingServiceTest {
   private FakeLearnedStreamEndRepository learnedStreamEnds;
   private FakePlaybackAuthorityGate authorityGate;
   private FakeRuntimeStreamSessionRegistry runtimeRegistry;
-  private HlsStreamingService service;
+  private StreamSessionService service;
   private SegmentDeliveryCoordinator coordinator;
   private ProducerLifecycleService producerLifecycle;
-  private SeekPriority seekPriority;
+  private JobAttemptPauser jobAttemptPauser;
   private SimpleMeterRegistry meters;
   private PlaybackLanguagePreferences languagePreferences = noLanguagePreferences();
   private MutexFactory<StreamSessionRegistration> sessionMutex = new MutexFactory<>();
@@ -657,7 +657,7 @@ class HlsStreamingServiceTest {
     var profileId = UUID.randomUUID();
     probeResults.setDefaultProbe(probe.framerate(OptionalDouble.of(23.976)).build());
     var encoded = createSession(file.getId(), profileId, options);
-    service.destroySession(encoded.getRegistration());
+    service.endStreamSession(encoded.getRegistration());
     var startedRequests = List.copyOf(transcodeExecutor.getStartedRequests());
     probeResults.setDefaultProbe(probe.framerate(OptionalDouble.empty()).build());
 
@@ -4018,7 +4018,7 @@ class HlsStreamingServiceTest {
         .build();
   }
 
-  private HlsStreamingService serviceWith(
+  private StreamSessionService serviceWith(
       FakeTranscodeExecutor executor, RuntimeStreamSessionRegistry registry) {
     var properties = streamingProperties();
     var rig =
@@ -4032,8 +4032,8 @@ class HlsStreamingServiceTest {
             .build();
     coordinator = rig.coordinator();
     producerLifecycle = rig.lifecycle();
-    seekPriority = rig.seekPriority();
-    return hlsStreamingServiceBuilder()
+    jobAttemptPauser = rig.jobAttemptPauser();
+    return streamSessionServiceBuilder()
         .mediaFileRepository(mediaFileRepository)
         .transcodeExecutor(executor)
         .segmentStore(segmentStore)
@@ -5718,7 +5718,7 @@ class HlsStreamingServiceTest {
     assertThat(following.trackSwitchFailure()).contains(SwitchedTrack.AUDIO);
     assertThat(service.getAllSessions())
         .singleElement()
-        .extracting(StreamSession::getSessionId)
+        .extracting(StreamSession::getStreamSessionId)
         .isEqualTo(reported.currentFormatAttempt().streamSessionId());
   }
 
@@ -5785,7 +5785,7 @@ class HlsStreamingServiceTest {
         .isInstanceOfSatisfying(
             PlaybackFormatAttempt.Ready.class,
             ready -> {
-              assertThat(ready.session().getSessionId()).isNotEqualTo(failed.switchedId());
+              assertThat(ready.session().getStreamSessionId()).isNotEqualTo(failed.switchedId());
               assertThat(ready.session().getMediaProbe().sessionAudioTrackPosition()).hasValue(0);
             });
   }
@@ -5884,7 +5884,7 @@ class HlsStreamingServiceTest {
 
   private static PlaybackRequest requestFor(StreamSession session, StreamDelivery delivery) {
     return PlaybackRequest.builder()
-        .streamSessionId(session.getSessionId())
+        .streamSessionId(session.getStreamSessionId())
         .identity(identityFor(session.getAuthority()))
         .delivery(delivery)
         .build();
@@ -5897,7 +5897,7 @@ class HlsStreamingServiceTest {
 
     var session = createSession(file.getId(), UUID.randomUUID(), defaultOptions());
 
-    assertThat(session.getSessionId()).isNotNull();
+    assertThat(session.getStreamSessionId()).isNotNull();
     assertThat(session.getMediaFileId()).isEqualTo(file.getId());
   }
 
@@ -6460,7 +6460,7 @@ class HlsStreamingServiceTest {
 
     var session = createSession(file.getId(), UUID.randomUUID(), defaultOptions());
 
-    assertThat(transcodeExecutor.getStarted()).contains(session.getSessionId());
+    assertThat(transcodeExecutor.getStarted()).contains(session.getStreamSessionId());
     assertThat(
             transcodeExecutor.isRunning(session.getRegistration(), StreamSession.defaultVariant()))
         .isTrue();
@@ -6571,7 +6571,7 @@ class HlsStreamingServiceTest {
     var retrieved = accessSession(session);
 
     assertThat(retrieved).isPresent();
-    assertThat(retrieved.get().getSessionId()).isEqualTo(session.getSessionId());
+    assertThat(retrieved.get().getStreamSessionId()).isEqualTo(session.getStreamSessionId());
   }
 
   @Test
@@ -6592,10 +6592,10 @@ class HlsStreamingServiceTest {
   void shouldKeepTheRestartedStreamSessionItsJobAndItsSegmentsWhenTheEndedStartIsEndedAgain(
       EndOfAStart ending) {
     var ended = createSession(seedMediaFile().getId(), UUID.randomUUID(), defaultOptions());
-    service.destroySession(ended.getRegistration());
+    service.endStreamSession(ended.getRegistration());
     var restarted =
         defaultSessionBuilder()
-            .registration(StreamSessionRegistration.forStartOf(ended.getSessionId()))
+            .registration(StreamSessionRegistration.forStartOf(ended.getStreamSessionId()))
             .build();
     service.startAgain(restarted);
     producerLifecycle.startFirstListedVariant(restarted);
@@ -6615,7 +6615,7 @@ class HlsStreamingServiceTest {
 
   static Stream<Named<EndOfAStart>> endsOfAStart() {
     return Stream.of(
-        Named.of("destroy", HlsStreamingService::destroySession),
+        Named.of("end", StreamSessionService::endStreamSession),
         Named.of(
             "retention",
             (service, registration) ->
@@ -6627,7 +6627,7 @@ class HlsStreamingServiceTest {
   }
 
   private interface EndOfAStart {
-    void end(HlsStreamingService service, StreamSessionRegistration registration);
+    void end(StreamSessionService service, StreamSessionRegistration registration);
   }
 
   @Test
@@ -6638,7 +6638,7 @@ class HlsStreamingServiceTest {
     var otherAuthority = defaultPlaybackAuthorityBuilder().build();
     var request =
         PlaybackRequest.builder()
-            .streamSessionId(session.getSessionId())
+            .streamSessionId(session.getStreamSessionId())
             .identity(identityFor(otherAuthority))
             .delivery(StreamDelivery.HLS)
             .build();
@@ -6760,7 +6760,7 @@ class HlsStreamingServiceTest {
     runtimeRegistry.save(session);
     var request =
         PlaybackRequest.builder()
-            .streamSessionId(session.getSessionId())
+            .streamSessionId(session.getStreamSessionId())
             .identity(identityFor(session.getAuthority()))
             .deliveries(Set.of(StreamDelivery.values()))
             .build();
@@ -6788,9 +6788,9 @@ class HlsStreamingServiceTest {
     var session = directPlaySessionBuilder().build();
     runtimeRegistry.save(session);
 
-    service.destroySession(session.getRegistration());
+    service.endStreamSession(session.getRegistration());
 
-    assertThat(runtimeRegistry.findById(session.getSessionId())).isEmpty();
+    assertThat(runtimeRegistry.findById(session.getStreamSessionId())).isEmpty();
   }
 
   @Test
@@ -6806,7 +6806,7 @@ class HlsStreamingServiceTest {
     assertThat(session.getSourceContainer()).contains(SourceContainer.MATROSKA);
     assertThat(session.getSourcePath()).isEqualTo(Path.of("/media/movies/test.mkv"));
     assertThat(session.getVariants()).isEmpty();
-    assertThat(runtimeRegistry.findById(session.getSessionId())).contains(session);
+    assertThat(runtimeRegistry.findById(session.getStreamSessionId())).contains(session);
     assertThat(transcodeExecutor.getStartedRequests()).isEmpty();
   }
 
@@ -6840,7 +6840,7 @@ class HlsStreamingServiceTest {
     probeResults.setDefaultProbe(directPlayableProbeBuilder().build());
     var commandBuilder = directPlayCommand(seedMediaFile().getId());
     var first = accepted(service.createSession(commandBuilder.build()));
-    var id = first.getSessionId();
+    var id = first.getStreamSessionId();
     var again = commandBuilder.registration(StreamSessionRegistration.forStartOf(id)).build();
     assertThat(first.getDelivery()).isEqualTo(StreamDelivery.DIRECT_PLAY);
 
@@ -7484,7 +7484,7 @@ class HlsStreamingServiceTest {
     var first = accepted(service.createSession(command));
     var again =
         commandBuilder
-            .registration(StreamSessionRegistration.forStartOf(first.getSessionId()))
+            .registration(StreamSessionRegistration.forStartOf(first.getStreamSessionId()))
             .build();
     var started = transcodeExecutor.getStartedRequests().size();
 
@@ -7492,7 +7492,7 @@ class HlsStreamingServiceTest {
         .isInstanceOf(IllegalStateException.class);
     assertThat(transcodeExecutor.getStartedRequests()).hasSize(started);
     assertThat(transcodeExecutor.getRunningCount()).isOne();
-    assertThat(runtimeRegistry.findById(first.getSessionId())).containsSame(first);
+    assertThat(runtimeRegistry.findById(first.getStreamSessionId())).containsSame(first);
   }
 
   @ParameterizedTest
@@ -7507,7 +7507,7 @@ class HlsStreamingServiceTest {
 
     assertThat(service.startAgain(restartOf(first))).isFalse();
 
-    assertThat(runtimeRegistry.findById(first.getSessionId())).containsSame(first);
+    assertThat(runtimeRegistry.findById(first.getStreamSessionId())).containsSame(first);
   }
 
   @ParameterizedTest
@@ -7524,12 +7524,12 @@ class HlsStreamingServiceTest {
 
     assertThat(service.startAgain(restarted)).isTrue();
 
-    assertThat(runtimeRegistry.findById(first.getSessionId())).containsSame(restarted);
+    assertThat(runtimeRegistry.findById(first.getStreamSessionId())).containsSame(restarted);
   }
 
   private static StreamSession restartOf(StreamSession earlier) {
     return defaultSessionBuilder()
-        .registration(StreamSessionRegistration.forStartOf(earlier.getSessionId()))
+        .registration(StreamSessionRegistration.forStartOf(earlier.getStreamSessionId()))
         .delivery(earlier.getDelivery())
         .build();
   }
@@ -7622,8 +7622,10 @@ class HlsStreamingServiceTest {
 
   @Test
   @DisplayName(
-      "Should prefer AV1 using the original 10-bit offer when hardware returns during a finished resume")
-  void shouldPreferAv1UsingTheOriginalTenBitOfferWhenHardwareReturnsDuringAFinishedResume() {
+      "Should prefer AV1 using the original 10-bit offer when hardware returns during a start at or"
+          + " past the media end")
+  void
+      shouldPreferAv1UsingTheOriginalTenBitOfferWhenHardwareReturnsDuringAStartAtOrPastTheMediaEnd() {
     var executor =
         new FakeTranscodeExecutor() {
           @Override
@@ -8065,14 +8067,14 @@ class HlsStreamingServiceTest {
   }
 
   @Test
-  @DisplayName("Should not resurrect a session when destroyed during a segment request")
-  void shouldNotResurrectSessionWhenDestroyedDuringSegmentRequest() {
+  @DisplayName("Should not resurrect a stream session when it ends during a segment request")
+  void shouldNotResurrectStreamSessionWhenItEndsDuringSegmentRequest() {
     var file = seedMediaFile();
     var session = createSession(file.getId(), UUID.randomUUID(), defaultOptions());
-    var sessionId = session.getSessionId();
-    // The gate runs between accessSession's registry read and its write-back, so destroying here
-    // lands inside the check-then-act window a concurrent destroy would occupy.
-    authorityGate.onNextCheck(() -> service.destroySession(session.getRegistration()));
+    var sessionId = session.getStreamSessionId();
+    // The gate runs between accessSession's registry read and its write-back, so ending it here
+    // lands inside the check-then-act window a concurrent end would occupy.
+    authorityGate.onNextCheck(() -> service.endStreamSession(session.getRegistration()));
 
     accessSession(session);
 
@@ -8080,31 +8082,32 @@ class HlsStreamingServiceTest {
   }
 
   @Test
-  @DisplayName("Should remove session and stop transcode when session is destroyed")
-  void shouldRemoveSessionAndStopTranscodeWhenSessionIsDestroyed() {
+  @DisplayName("Should remove session and stop transcode when stream session ends")
+  void shouldRemoveSessionAndStopTranscodeWhenStreamSessionEnds() {
     var file = seedMediaFile();
     var session = createSession(file.getId(), UUID.randomUUID(), defaultOptions());
 
-    service.destroySession(session.getRegistration());
+    service.endStreamSession(session.getRegistration());
 
     assertThat(accessSession(session)).isEmpty();
-    assertThat(transcodeExecutor.getStopped()).contains(session.getSessionId());
+    assertThat(transcodeExecutor.getStopped()).contains(session.getStreamSessionId());
     assertThat(
             transcodeExecutor.isRunning(session.getRegistration(), StreamSession.defaultVariant()))
         .isFalse();
   }
 
   @Test
-  @DisplayName("Should delete stored segments when destroy fails to stop the transcode")
-  void shouldDeleteStoredSegmentsWhenDestroyFailsToStopTranscode() {
+  @DisplayName(
+      "Should delete stored segments when ending a stream session fails to stop the transcode")
+  void shouldDeleteStoredSegmentsWhenEndingAStreamSessionFailsToStopTranscode() {
     var file = seedMediaFile();
     var session = createSession(file.getId(), UUID.randomUUID(), defaultOptions());
     var registration = session.getRegistration();
     segmentStore.addSegment(registration, "segment0.m4s", "data".getBytes());
     transcodeExecutor.failTerminally(registration, TranscodeFailure.OUTPUT_MISMATCH);
-    transcodeExecutor.failOnStop(session.getSessionId());
+    transcodeExecutor.failOnStop(session.getStreamSessionId());
 
-    assertThatThrownBy(() -> service.destroySession(registration))
+    assertThatThrownBy(() -> service.endStreamSession(registration))
         .isInstanceOf(TranscodeException.class);
 
     assertThat(accessSession(session)).isEmpty();
@@ -8114,9 +8117,10 @@ class HlsStreamingServiceTest {
 
   @Test
   @DisplayName(
-      "Should throw the stop failure with the deletion failure suppressed when destroying a session"
-          + " fails at both")
-  void shouldThrowTheStopFailureWithTheDeletionFailureSuppressedWhenDestroyFailsAtBoth() {
+      "Should throw the stop failure with the deletion failure suppressed when ending a stream"
+          + " session fails at both")
+  void
+      shouldThrowTheStopFailureWithTheDeletionFailureSuppressedWhenEndingAStreamSessionFailsAtBoth() {
     segmentStore = new DeletionFailingSegmentStore();
     service = serviceWith(transcodeExecutor, runtimeRegistry);
     var command =
@@ -8126,13 +8130,13 @@ class HlsStreamingServiceTest {
             .options(defaultOptions())
             .build();
     var session = accepted(service.createSession(command));
-    var sessionId = session.getSessionId();
+    var sessionId = session.getStreamSessionId();
     transcodeExecutor.failOnStop(sessionId);
 
-    var destroyFailure = catchThrowable(() -> service.destroySession(session.getRegistration()));
+    var endFailure = catchThrowable(() -> service.endStreamSession(session.getRegistration()));
 
-    assertThat(destroyFailure).hasMessage("Simulated stop failure for session: " + sessionId);
-    assertThat(destroyFailure.getSuppressed())
+    assertThat(endFailure).hasMessage("Simulated stop failure for session: " + sessionId);
+    assertThat(endFailure.getSuppressed())
         .extracting(Throwable::getMessage)
         .containsExactly("Simulated segment deletion failure");
   }
@@ -8173,7 +8177,7 @@ class HlsStreamingServiceTest {
 
   private interface EndOfAnIdleSession {
     void end(
-        HlsStreamingService service,
+        StreamSessionService service,
         StreamSessionRegistration registration,
         PlaybackSessionClose close);
   }
@@ -8558,7 +8562,7 @@ class HlsStreamingServiceTest {
 
     var session = accepted(service.createSession(command));
 
-    assertThat(session.getSessionId()).isEqualTo(command.registration().streamSessionId());
+    assertThat(session.getStreamSessionId()).isEqualTo(command.registration().streamSessionId());
     assertThat(transcodeExecutor.getStartedRequests())
         .singleElement()
         .extracting(request -> request.registration().streamSessionId())
@@ -8566,14 +8570,14 @@ class HlsStreamingServiceTest {
   }
 
   @Test
-  @DisplayName("Should not restore the session when it is destroyed during its first dispatch")
-  void shouldNotRestoreTheSessionWhenItIsDestroyedDuringItsFirstDispatch() {
+  @DisplayName("Should not restore the stream session when it ends during its first dispatch")
+  void shouldNotRestoreTheStreamSessionWhenItEndsDuringItsFirstDispatch() {
     var closingExecutor =
         new FakeTranscodeExecutor() {
           @Override
           public TranscodeHandle start(TranscodeRequest request) {
             var handle = super.start(request);
-            service.destroySession(request.registration());
+            service.endStreamSession(request.registration());
             return handle;
           }
         };
@@ -8590,15 +8594,14 @@ class HlsStreamingServiceTest {
   }
 
   @Test
-  @DisplayName(
-      "Should not start a producer when the session is destroyed before its first dispatch")
-  void shouldNotStartAProducerWhenTheSessionIsDestroyedBeforeItsFirstDispatch() {
+  @DisplayName("Should not start a producer when the stream session ends before its first dispatch")
+  void shouldNotStartAProducerWhenTheStreamSessionEndsBeforeItsFirstDispatch() {
     var closingRegistry =
         new FakeRuntimeStreamSessionRegistry() {
           @Override
           public boolean register(StreamSession session) {
             var registered = super.register(session);
-            service.destroySession(session.getRegistration());
+            service.endStreamSession(session.getRegistration());
             return registered;
           }
         };
@@ -8630,7 +8633,7 @@ class HlsStreamingServiceTest {
                 StreamSessionRegistration.forStartOf(command.registration().streamSessionId()))
             .build();
     mutex.afterThisThreadsNextUnlock(() -> {
-      service.destroySession(command.registration());
+      service.endStreamSession(command.registration());
       assertThat(service.startAgain(restarted)).isTrue();
     });
 
@@ -8676,7 +8679,7 @@ class HlsStreamingServiceTest {
             .build()
             .lifecycle();
     var session = defaultLadderSessionBuilder().build();
-    var id = session.getSessionId();
+    var id = session.getStreamSessionId();
     registry.save(session);
     lifecycle.startFirstListedVariant(session);
     var older = lifecycle.prepareRequestedVariant(reg(id), "1080p", "1080p/segment1.m4s");
@@ -8703,7 +8706,7 @@ class HlsStreamingServiceTest {
     return new FakeRuntimeStreamSessionRegistry() {
       @Override
       public Optional<StreamSession> findById(UUID id) {
-        return super.findById(id).map(HlsStreamingServiceTest::detachedSession);
+        return super.findById(id).map(StreamSessionServiceTest::detachedSession);
       }
     };
   }
@@ -8818,7 +8821,8 @@ class HlsStreamingServiceTest {
     var failed = registry.failed;
     // Rollback deleted the segment; storing it again leaves only the credit to decide.
     segmentStore.addSegment(failed.getRegistration(), "segment0.m4s", new byte[] {1});
-    assertThat(seekPriority.runningJobAttemptHasStored(failed, StreamSession.defaultVariant(), 0))
+    assertThat(
+            jobAttemptPauser.runningJobAttemptHasStored(failed, StreamSession.defaultVariant(), 0))
         .isFalse();
     var again =
         commandBuilder
@@ -8952,9 +8956,9 @@ class HlsStreamingServiceTest {
   }
 
   @Test
-  @DisplayName("Should not throw when destroying nonexistent session")
-  void shouldNotThrowWhenDestroyingNonexistentSession() {
-    service.destroySession(reg(UUID.randomUUID()));
+  @DisplayName("Should not throw when ending nonexistent stream session")
+  void shouldNotThrowWhenEndingNonexistentStreamSession() {
+    service.endStreamSession(reg(UUID.randomUUID()));
 
     assertThat(transcodeExecutor.getStopped()).isEmpty();
   }
@@ -8980,7 +8984,7 @@ class HlsStreamingServiceTest {
     var session1 = createSession(file1.getId(), UUID.randomUUID(), defaultOptions());
     createSession(file2.getId(), UUID.randomUUID(), defaultOptions());
 
-    service.destroySession(session1.getRegistration());
+    service.endStreamSession(session1.getRegistration());
 
     assertThat(service.getActiveSessionCount()).isEqualTo(1);
   }
@@ -9048,7 +9052,7 @@ class HlsStreamingServiceTest {
     switchTo1080p(switching);
     var command =
         createStreamSessionCommandBuilder(seedMediaFile().getId(), UUID.randomUUID())
-            .registration(StreamSessionRegistration.forStartOf(switching.getSessionId()))
+            .registration(StreamSessionRegistration.forStartOf(switching.getStreamSessionId()))
             .options(defaultOptions())
             .build();
 
@@ -9271,7 +9275,7 @@ class HlsStreamingServiceTest {
     var onHevc = keepALeftVariant(declarationBuilderFor(HEVC).build());
     var onH264 = keepALeftVariant(declarationBuilderFor(H264).build());
     assertThat(transcodeExecutor.encoders(FREE_NOW).codecFamilies()).isEmpty();
-    transcodeExecutor.failOnStopVariant(onH264.session.getSessionId());
+    transcodeExecutor.failOnStopVariant(onH264.session.getStreamSessionId());
     transcodeExecutor.runBeforeNextRunningExecutionTargetRead(
         () -> transcodeExecutor.setExecutionTargets(List.of(AV1_WORKER, HEVC_WORKER, H264_WORKER)));
 
@@ -9343,7 +9347,7 @@ class HlsStreamingServiceTest {
     assertThat(switching.runningVariants()).containsExactly("1080p");
   }
 
-  // A finished resume starts no job attempt (ADR 0064), so it needs no room.
+  // A start at or past the media end starts no job attempt (ADR 0064), so it needs no room.
   @Test
   @DisplayName(
       "Should keep another stream session's left variant when an encode resumes past the media end"
@@ -9361,7 +9365,7 @@ class HlsStreamingServiceTest {
                     .startPosition(Optional.of(Duration.ofDays(1)))
                     .build()));
 
-    assertThat(finished.isFinishedResume()).isTrue();
+    assertThat(finished.startsAtOrPastMediaEnd()).isTrue();
     assertThat(switching.runningVariants()).containsExactly("480p", "1080p");
   }
 
@@ -9549,7 +9553,7 @@ class HlsStreamingServiceTest {
                     .build()));
 
     var started = transcodeExecutor.getStartedRequests().getLast();
-    assertThat(started.registration().streamSessionId()).isEqualTo(continued.getSessionId());
+    assertThat(started.registration().streamSessionId()).isEqualTo(continued.getStreamSessionId());
     assertThat(started.transcodeDecision().videoEncodeFormat()).isEqualTo(EncodeFormat.SDR_8_BIT);
     assertThat(started.transcodeDecision().softwareEncoder()).isTrue();
     assertThat(
@@ -9648,7 +9652,7 @@ class HlsStreamingServiceTest {
         .isEqualTo(EncodeFormat.SDR_8_BIT);
     assertThat(session.getTranscodeDecision().softwareEncoder()).isTrue();
     var started = transcodeExecutor.getStartedRequests().getLast();
-    assertThat(started.registration().streamSessionId()).isEqualTo(session.getSessionId());
+    assertThat(started.registration().streamSessionId()).isEqualTo(session.getStreamSessionId());
     assertThat(
             transcodeExecutor.runningExecutionTarget(
                 started.registration(), started.variantLabel()))
@@ -10052,13 +10056,13 @@ class HlsStreamingServiceTest {
 
   private static StreamSession anotherStartOf(StreamSession session) {
     return defaultSessionBuilder()
-        .registration(StreamSessionRegistration.forStartOf(session.getSessionId()))
+        .registration(StreamSessionRegistration.forStartOf(session.getStreamSessionId()))
         .build();
   }
 
   private StreamSession restart(StreamSession session) {
     var restart = anotherStartOf(session);
-    service.destroySession(session.getRegistration());
+    service.endStreamSession(session.getRegistration());
     assertThat(service.startAgain(restart)).isTrue();
     return restart;
   }
@@ -10173,7 +10177,7 @@ class HlsStreamingServiceTest {
 
       failed = session;
       segmentStore.addSegment(session.getRegistration(), "segment0.m4s", new byte[] {1});
-      seekPriority.mediaSegmentPublished(
+      jobAttemptPauser.mediaSegmentPublished(
           MediaSegmentPublishedEvent.builder()
               .registration(session.getRegistration())
               .jobAttemptId(session.getHandle().orElseThrow().attemptId())

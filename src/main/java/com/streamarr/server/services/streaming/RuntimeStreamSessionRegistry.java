@@ -34,7 +34,7 @@ public interface RuntimeStreamSessionRegistry {
 
   /**
    * Moves a still-registered start's last access forward; an earlier time changes nothing. A
-   * read-then-{@link #save} would re-insert a session a concurrent destroy removed in between; this
+   * read-then-{@link #save} would re-insert a session that ended concurrently in between; this
    * cannot, because it never adds a key.
    */
   void touch(StreamSessionRegistration registration, Instant accessedAt);

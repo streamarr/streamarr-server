@@ -759,7 +759,7 @@ class PlaybackSessionServiceTest {
   }
 
   // A report can still reach a format attempt after its replacement is reserved and before the
-  // retired stream session is destroyed.
+  // retired stream session ends.
   @Test
   @DisplayName(
       "Should start the replacement without the start position when the retired format attempt"
@@ -3104,7 +3104,7 @@ class PlaybackSessionServiceTest {
     streams.audioDelivery = aReplacementAudioTrackBeside(2, 1);
     streams.copiesTheSource = false;
     var encoding = accepted(service.switchAudioTrack(audioSwitch(copy, command, 1)));
-    streams.afterNextDestroy = () -> service.reportFormatFailure(report(copy, command).build());
+    streams.afterNextEnd = () -> service.reportFormatFailure(report(copy, command).build());
 
     var switched = accepted(service.switchAudioTrack(audioSwitch(encoding, command, 0)));
 
@@ -3553,7 +3553,7 @@ class PlaybackSessionServiceTest {
     assertThatTheFixedQualityPlaysAnEncodeAfterItsCopyFailed(recovered, quality);
     assertThat(streams.getAllSessions())
         .singleElement()
-        .extracting(StreamSession::getSessionId)
+        .extracting(StreamSession::getStreamSessionId)
         .isEqualTo(recovered.currentFormatAttempt().streamSessionId());
   }
 
@@ -3672,7 +3672,7 @@ class PlaybackSessionServiceTest {
     assertThatOriginalPlaysAnEncodeInAutoAfterItsCopyFailed(recovered);
     assertThat(streams.getAllSessions())
         .singleElement()
-        .extracting(StreamSession::getSessionId)
+        .extracting(StreamSession::getStreamSessionId)
         .isEqualTo(recovered.currentFormatAttempt().streamSessionId());
   }
 
@@ -4361,7 +4361,7 @@ class PlaybackSessionServiceTest {
           service.reportFormatFailure(report(directPlay, command).build());
           service.onTerminalTranscodeFailure(
               terminalFailure(next.registration(), TranscodeFailure.INVALID_SPECIFICATION));
-          streams.afterNextDestroy =
+          streams.afterNextEnd =
               () -> service.reportFormatFailure(report(directPlay, command).build());
         };
 
@@ -4372,7 +4372,7 @@ class PlaybackSessionServiceTest {
     assertThat(streams.createdCommands.getLast().audioTrackPosition()).hasValue(1);
   }
 
-  // The failed switch's stream session is destroyed outside the playback session's lock, and a
+  // The failed switch's stream session ends outside the playback session's lock, and a
   // second switch arrives then. The recovery from the held-back failure is reserved already.
   @Test
   @DisplayName(
@@ -4386,7 +4386,7 @@ class PlaybackSessionServiceTest {
           service.reportFormatFailure(report(directPlay, command).build());
           service.onTerminalTranscodeFailure(
               terminalFailure(first.registration(), TranscodeFailure.INVALID_SPECIFICATION));
-          streams.afterNextDestroy =
+          streams.afterNextEnd =
               () -> service.switchAudioTrack(audioSwitch(directPlay, command, 1));
         };
 
@@ -4534,7 +4534,7 @@ class PlaybackSessionServiceTest {
     assertThat(accepted(second.get()).currentFormatAttempt())
         .isEqualTo(english.currentFormatAttempt());
     assertThat(streams.createdCommands).hasSize(2);
-    assertThat(readySession(french).getSessionId())
+    assertThat(readySession(french).getStreamSessionId())
         .isEqualTo(streams.createdCommands.getLast().registration().streamSessionId());
   }
 
@@ -4578,19 +4578,19 @@ class PlaybackSessionServiceTest {
     assertThat(replacement.foundMediaEnd()).contains(normalEnd);
   }
 
-  // A finished resume ends at the media end of its own audio track, which another track can run
-  // past (ADR 0064).
+  // A stream session that starts at or past its media end ends at the media end of its own audio
+  // track, which another track can run past (ADR 0064).
   @Test
   @DisplayName(
       "Should let the stream session for the chosen audio track choose its own end when an audio"
-          + " change replaces a finished resume")
-  void shouldLetTheChosenAudioChooseItsOwnEndWhenAnAudioChangeReplacesAFinishedResume() {
+          + " change replaces one that starts at or past its media end")
+  void shouldLetTheChosenAudioChooseItsOwnEndWhenAnAudioChangeReplacesAStartAtOrPastTheMediaEnd() {
     var resumedAt = ENGLISH_END.plusSeconds(30);
     var command = startCommand().startPosition(Optional.of(resumedAt)).build();
     streams.sourceProbe = probeWithAForcedFrenchPgsTrack();
     streams.fixedMediaEnd = Optional.of(ENGLISH_END);
     var english = accepted(service.start(command));
-    assertThat(readySession(english).isFinishedResume()).isTrue();
+    assertThat(readySession(english).startsAtOrPastMediaEnd()).isTrue();
     streams.fixedMediaEnd = Optional.of(FRENCH_END);
 
     var french =
@@ -4601,7 +4601,7 @@ class PlaybackSessionServiceTest {
                     .position(resumedAt)
                     .build()));
 
-    assertThat(readySession(french).isFinishedResume()).isFalse();
+    assertThat(readySession(french).startsAtOrPastMediaEnd()).isFalse();
     assertThat(readySession(french).getMediaEnd()).isEqualTo(FRENCH_END);
     var replacement = streams.createdCommands.getLast();
     assertThat(replacement.audioTrackPosition()).hasValue(1);
@@ -4844,7 +4844,7 @@ class PlaybackSessionServiceTest {
     assertThatTheCopyWithDolbyVisionStrippedPlays(stripped);
     assertThat(streams.getAllSessions())
         .singleElement()
-        .extracting(StreamSession::getSessionId)
+        .extracting(StreamSession::getStreamSessionId)
         .isEqualTo(stripped.currentFormatAttempt().streamSessionId());
     assertThat(streams.createdCommands.getLast())
         .satisfies(next -> {
@@ -6072,7 +6072,7 @@ class PlaybackSessionServiceTest {
     var listenerFailure = new IllegalStateException("The subscriptions are unavailable");
     var stopFailure = new IllegalStateException("The stop failed");
     refuseTheNextFormatAttemptTo(() -> {
-      streams.destroyFailure = stopFailure;
+      streams.endFailure = stopFailure;
       throw listenerFailure;
     });
 
@@ -6110,7 +6110,7 @@ class PlaybackSessionServiceTest {
     var command = startCommand().build();
     var initial = accepted(service.start(command));
     var failing = initial.currentFormatAttempt().registration();
-    streams.failDestroy = true;
+    streams.failEnd = true;
 
     service.onTerminalTranscodeFailure(
         terminalFailure(failing, TranscodeFailure.INVALID_SPECIFICATION));
@@ -6255,7 +6255,7 @@ class PlaybackSessionServiceTest {
     var command = startCommand().build();
     var first = accepted(service.start(command));
     var second = accepted(service.start(underANewPlaybackSessionId(command)));
-    streams.failDestroy = true;
+    streams.failEnd = true;
     assertThatThrownBy(service::closeAll)
         .isInstanceOf(IllegalStateException.class)
         .satisfies(failure -> assertThat(failure.getSuppressed()).hasSize(1));
@@ -6275,7 +6275,7 @@ class PlaybackSessionServiceTest {
         _ -> {
           throw failure;
         };
-    streams.failDestroy = true;
+    streams.failEnd = true;
     var start = startCommand().build();
     assertThatThrownBy(() -> service.start(start))
         .isSameAs(failure)
@@ -6288,7 +6288,7 @@ class PlaybackSessionServiceTest {
   void shouldSettleAReplacementWhenRetirementCleanupFails() {
     var command = startCommand().build();
     var initial = accepted(service.start(command));
-    streams.failDestroy = true;
+    streams.failEnd = true;
     var failed = service.reportFormatFailure(report(initial, command).build()).orElseThrow();
     assertThat(failed.currentFormatAttempt())
         .isInstanceOfSatisfying(
@@ -6394,7 +6394,7 @@ class PlaybackSessionServiceTest {
   void shouldDiscardReservedCreationWhenPlaybackClosesWhileItsOldChildRetires() {
     var command = startCommand().build();
     var initial = accepted(service.start(command));
-    streams.afterNextDestroy = () -> service.close(request(initial, command));
+    streams.afterNextEnd = () -> service.close(request(initial, command));
     assertThat(service.reportFormatFailure(report(initial, command).build())).isEmpty();
     assertThat(streams.createdCommands).hasSize(1);
     assertThat(streams.getAllSessions()).isEmpty();
@@ -6409,7 +6409,7 @@ class PlaybackSessionServiceTest {
         _ -> {
           throw failure;
         };
-    streams.destroyFailure = failure;
+    streams.endFailure = failure;
     var start = startCommand().build();
     assertThatThrownBy(() -> service.start(start))
         .isSameAs(failure)
@@ -6471,12 +6471,12 @@ class PlaybackSessionServiceTest {
     playback.reportFormatFailure(report(initial, command).build());
     authority.deny();
 
-    playback.abandonStart(initial.playbackSessionId(), started);
+    playback.rollbackUnpublishedStart(initial.playbackSessionId(), started);
 
     assertThat(playback.access(request(initial, command))).isEmpty();
     assertThat(streams.getAllSessions()).isEmpty();
     drain(work);
-    playback.abandonStart(initial.playbackSessionId(), started);
+    playback.rollbackUnpublishedStart(initial.playbackSessionId(), started);
     assertThat(streams.getAllSessions()).isEmpty();
   }
 
@@ -6617,9 +6617,9 @@ class PlaybackSessionServiceTest {
     // Each refuses one creation, in order, before the standing rejection applies.
     private final Queue<CreateStreamSessionRejection> nextRejections =
         new ConcurrentLinkedQueue<>();
-    private boolean failDestroy;
-    private Runnable afterNextDestroy;
-    private RuntimeException destroyFailure;
+    private boolean failEnd;
+    private Runnable afterNextEnd;
+    private RuntimeException endFailure;
     // Whether a capability entry accepts a copy of the source, as the transcode decision finds.
     private boolean copiesTheSource = true;
     private boolean copiesTheAudioBesideAnEncode;
@@ -6666,7 +6666,7 @@ class PlaybackSessionServiceTest {
                       .min(Comparator.naturalOrder()))
               .startPosition(command.startPosition().orElse(null))
               .build();
-      sessions.put(session.getSessionId(), session);
+      sessions.put(session.getStreamSessionId(), session);
       if (duringNextCreation != null) {
         var callback = duringNextCreation;
         duringNextCreation = null;
@@ -6758,7 +6758,7 @@ class PlaybackSessionServiceTest {
     }
 
     @Override
-    public void destroySessions(Collection<StreamSessionRegistration> registrations) {
+    public void endStreamSessions(Collection<StreamSessionRegistration> registrations) {
       // The real service has nothing to clean up then, so nothing can fail.
       if (registrations.isEmpty()) {
         return;
@@ -6766,17 +6766,17 @@ class PlaybackSessionServiceTest {
 
       stopped.addAll(registrations);
       registrations.forEach(registration -> sessions.remove(registration.streamSessionId()));
-      if (afterNextDestroy != null) {
-        var callback = afterNextDestroy;
-        afterNextDestroy = null;
+      if (afterNextEnd != null) {
+        var callback = afterNextEnd;
+        afterNextEnd = null;
         callback.run();
       }
 
-      if (destroyFailure != null) {
-        throw destroyFailure;
+      if (endFailure != null) {
+        throw endFailure;
       }
 
-      if (failDestroy) {
+      if (failEnd) {
         throw new IllegalStateException("Cleanup failed");
       }
     }
@@ -6789,7 +6789,7 @@ class PlaybackSessionServiceTest {
               () -> Optional.ofNullable(sessions.remove(registration.streamSessionId())));
       removed.ifPresent(session -> {
         close.afterTheRemovalOf(session);
-        destroySessions(close.othersToEnd());
+        endStreamSessions(close.othersToEnd());
       });
       return removed.isPresent();
     }

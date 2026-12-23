@@ -110,7 +110,7 @@ class DispatchToNextWorkerTest {
         StreamSessionFixture.defaultSessionBuilder()
             .transcodeDecision(StreamSessionFixture.fullTranscodeDecision("h264"))
             .build();
-    var streamSessionId = session.getSessionId();
+    var streamSessionId = session.getStreamSessionId();
     registry.save(session);
     lifecycle.startFirstListedVariant(session);
     var waiting =

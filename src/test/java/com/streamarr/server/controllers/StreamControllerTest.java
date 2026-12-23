@@ -596,7 +596,7 @@ class StreamControllerTest {
   }
 
   private void endTheRunningStart() {
-    streamingService.destroySession(runtimeRegistry.registrationOf(SESSION_ID));
+    streamingService.endStreamSession(runtimeRegistry.registrationOf(SESSION_ID));
   }
 
   @Test

@@ -158,8 +158,7 @@ class PlaybackSession {
         .flatMap(StreamSession::getShortCopy);
   }
 
-  // The retired format attempt can take a report until it is destroyed, just before the next one
-  // starts.
+  // The retired format attempt can take a report until it ends, just before the next one starts.
   private boolean hasPlaybackMovedFromTheStartPosition() {
     return state.readyAttempts().stream()
         .map(ready -> liveStreamSessions.get(ready.registration()))

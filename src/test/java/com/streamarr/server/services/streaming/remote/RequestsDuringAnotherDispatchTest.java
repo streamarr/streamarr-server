@@ -201,7 +201,7 @@ class RequestsDuringAnotherDispatchTest {
     var newcomer = registeredLadderSession();
     var otherDispatch = new AtomicReference<GatedDispatch>();
     streamSessions.beforeNextLookupOf(
-        switching.getSessionId(), () -> otherDispatch.set(GatedDispatch.sending(listener)));
+        switching.getStreamSessionId(), () -> otherDispatch.set(GatedDispatch.sending(listener)));
 
     actWhileTheStartWaits(
         newcomer, otherDispatch, () -> reportStartupFailed(worker, switching, "1080p"));
@@ -222,7 +222,7 @@ class RequestsDuringAnotherDispatchTest {
     var newcomer = registeredLadderSession();
     var otherDispatch = new AtomicReference<GatedDispatch>();
     streamSessions.beforeNextLookupOf(
-        switching.getSessionId(), () -> otherDispatch.set(GatedDispatch.sending(listener)));
+        switching.getStreamSessionId(), () -> otherDispatch.set(GatedDispatch.sending(listener)));
 
     try (var start = BoundedTask.start(() -> lifecycle.startFirstListedVariant(newcomer))) {
       await().atMost(BOUND).until(start::isBlockedOnAMonitor);
@@ -253,7 +253,7 @@ class RequestsDuringAnotherDispatchTest {
     Map.of(first, firstLeftWorker, second, secondLeftWorker)
         .forEach((session, worker) ->
             streamSessions.beforeNextLookupOf(
-                session.getSessionId(),
+                session.getStreamSessionId(),
                 () -> {
                   if (examined.compareAndSet(null, worker)) {
                     otherDispatch.set(GatedDispatch.sending(listener));
@@ -372,7 +372,7 @@ class RequestsDuringAnotherDispatchTest {
     reportFailed(full, attemptOf(session, "480p"), JOB_ATTEMPT_FAILURE_ENCODE_CAP_REACHED);
     var tookOver = new AtomicReference<ReportingWorker>();
     streamSessions.beforeNextLookupOf(
-        switching.getSessionId(),
+        switching.getStreamSessionId(),
         () -> {
           tookOver.set(ReportingWorker.connect(listener, softwareWorker(1)));
           recoverOnAnotherThread(session);

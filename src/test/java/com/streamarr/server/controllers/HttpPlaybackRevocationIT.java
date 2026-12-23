@@ -140,7 +140,7 @@ class HttpPlaybackRevocationIT extends AbstractIntegrationTest {
       String resource) throws Exception {
     var token = start(sessionWithAudioRenditionsAndSubtitleFiles(), authenticatedIdentity());
     var request = STREAM_SESSION + "/" + resource;
-    var sessionId = streamSession.getSessionId();
+    var sessionId = streamSession.getStreamSessionId();
     mockMvc.perform(get(request, sessionId).param("t", token)).andExpect(status().isOk());
 
     authSessionRepository.revoke(
@@ -336,7 +336,7 @@ class HttpPlaybackRevocationIT extends AbstractIntegrationTest {
   }
 
   private MockHttpServletRequestBuilder mediaRequest(String token) {
-    var sessionId = streamSession.getSessionId();
+    var sessionId = streamSession.getStreamSessionId();
     return switch (streamSession.getDelivery()) {
       case HLS -> get(STREAM_SESSION + "/multivariant.m3u8", sessionId).param("t", token);
       case DIRECT_PLAY ->

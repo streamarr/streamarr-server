@@ -1,7 +1,7 @@
 package com.streamarr.server.services.streaming.streamsession;
 
+import static com.streamarr.server.fixtures.JobAttemptPauserFixture.jobAttemptPauserBuilder;
 import static com.streamarr.server.fixtures.Registrations.reg;
-import static com.streamarr.server.fixtures.SeekPriorityFixture.seekPriorityBuilder;
 import static com.streamarr.server.fixtures.StreamSessionFixture.defaultSessionBuilder;
 import static com.streamarr.server.fixtures.StreamSessionFixture.remuxDecisionBuilder;
 import static org.assertj.core.api.Assertions.assertThat;
@@ -107,8 +107,8 @@ class HlsRecoveryContinuitySmokeTest {
             .sessionTimeout(Duration.ofSeconds(60))
             .producerStallThreshold(Duration.ofSeconds(10))
             .build();
-    var seekPriority =
-        seekPriorityBuilder()
+    var jobAttemptPauser =
+        jobAttemptPauserBuilder()
             .transcodeExecutor(transcodeExecutor)
             .runtimeRegistry(runtimeRegistry)
             .properties(properties)
@@ -122,9 +122,9 @@ class HlsRecoveryContinuitySmokeTest {
             .properties(properties)
             .runtimeRegistry(runtimeRegistry)
             .sessionMutex(new MutexFactory<>())
-            .seekPriority(seekPriority)
+            .jobAttemptPauser(jobAttemptPauser)
             .build();
-    workerFixture.creditUploadsTo(new MediaSegmentPublicationListener(seekPriority));
+    workerFixture.creditUploadsTo(new MediaSegmentPublicationListener(jobAttemptPauser));
     coordinator =
         SegmentDeliveryCoordinator.builder()
             .segmentStore(segmentStore)
@@ -154,7 +154,7 @@ class HlsRecoveryContinuitySmokeTest {
   void shouldContinueAbsoluteTimelineWhenDeadProducerIsReplaced() throws Exception {
     var session = startedSession();
     assertThat(session.getHandle().orElseThrow().processId()).isEmpty();
-    var sessionId = session.getSessionId();
+    var sessionId = session.getStreamSessionId();
     await()
         .atMost(30, TimeUnit.SECONDS)
         .until(() ->
@@ -195,7 +195,7 @@ class HlsRecoveryContinuitySmokeTest {
   @DisplayName("Should keep the stored initialization segment when a dead producer is replaced")
   void shouldKeepStoredInitializationSegmentWhenDeadProducerIsReplaced() throws Exception {
     var session = startedSession();
-    var sessionId = session.getSessionId();
+    var sessionId = session.getStreamSessionId();
     await()
         .atMost(30, TimeUnit.SECONDS)
         .until(() ->

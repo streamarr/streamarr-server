@@ -100,11 +100,11 @@ class ShortCopyListenerTest {
         completionBuilderOf(earlier)
             .sourceEndedEarly(Optional.of(new SourceEndedEarly(3, List.of(1))))
             .build();
-    rig.streamingService().destroySession(earlier.getRegistration());
+    rig.streamingService().endStreamSession(earlier.getRegistration());
     var restarted =
         started(
             defaultSessionBuilder()
-                .registration(StreamSessionRegistration.forStartOf(earlier.getSessionId()))
+                .registration(StreamSessionRegistration.forStartOf(earlier.getStreamSessionId()))
                 .build());
     storeSegments(restarted, 4);
 

@@ -45,7 +45,7 @@ final class StreamSessionDecisions {
     var authority = session.getAuthority();
     return SignedDecisions.builder()
         .playbackSessionId(session.getPlaybackSessionId())
-        .streamSessionId(session.getSessionId())
+        .streamSessionId(session.getStreamSessionId())
         .accountId(authority.accountId())
         .profileId(authority.profileId())
         .mediaFileId(session.getMediaFileId())

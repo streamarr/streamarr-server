@@ -3,11 +3,11 @@ package com.streamarr.server.services.streaming.playbacksession;
 import static com.streamarr.server.fixtures.ClientCapabilityDeclarationFixture.av1EntryBuilder;
 import static com.streamarr.server.fixtures.ClientCapabilityDeclarationFixture.defaultDeclarationBuilder;
 import static com.streamarr.server.fixtures.ClientCapabilityDeclarationFixture.h264EntryBuilder;
-import static com.streamarr.server.fixtures.HlsStreamingServiceFixture.hlsStreamingServiceBuilder;
 import static com.streamarr.server.fixtures.PlaybackProbeServiceFixture.playbackProbeServiceBuilder;
 import static com.streamarr.server.fixtures.StreamSessionFixture.defaultPlaybackAuthorityBuilder;
 import static com.streamarr.server.fixtures.StreamSessionFixture.defaultProbeBuilder;
 import static com.streamarr.server.fixtures.StreamSessionFixture.identityFor;
+import static com.streamarr.server.fixtures.StreamSessionServiceFixture.streamSessionServiceBuilder;
 import static com.streamarr.server.support.OutcomeTestSupport.accepted;
 import static com.streamarr.server.support.OutcomeTestSupport.rejectionOf;
 import static org.assertj.core.api.Assertions.assertThat;
@@ -61,7 +61,7 @@ import com.streamarr.server.services.streaming.delivery.SegmentDeliveryCoordinat
 import com.streamarr.server.services.streaming.events.RequestedVariantHardwareEncoderFailedEvent;
 import com.streamarr.server.services.streaming.playlist.HlsPlaylistService;
 import com.streamarr.server.services.streaming.segment.SegmentNames;
-import com.streamarr.server.services.streaming.streamsession.HlsStreamingService;
+import com.streamarr.server.services.streaming.streamsession.StreamSessionService;
 import io.micrometer.core.instrument.simple.SimpleMeterRegistry;
 import java.time.Duration;
 import java.util.List;
@@ -108,7 +108,7 @@ class HardwareEncoderFailureRangeTest {
   private final FakeMediaFileContainerInfoRepository probes =
       new FakeMediaFileContainerInfoRepository();
   private final CapturingEventPublisher deliveryEvents = new CapturingEventPublisher();
-  private HlsStreamingService streaming;
+  private StreamSessionService streaming;
   private SegmentDeliveryCoordinator coordinator;
   private PlaybackSessionService playback;
   private StartPlaybackSessionCommand command;
@@ -861,7 +861,7 @@ class HardwareEncoderFailureRangeTest {
         .build();
   }
 
-  private HlsStreamingService streaming() {
+  private StreamSessionService streaming() {
     var segments = new FakeSegmentStore();
     var registry = new FakeRuntimeStreamSessionRegistry();
     var meters = new SimpleMeterRegistry();
@@ -875,7 +875,7 @@ class HardwareEncoderFailureRangeTest {
             .eventPublisher(deliveryEvents)
             .build();
     coordinator = rig.coordinator();
-    return hlsStreamingServiceBuilder()
+    return streamSessionServiceBuilder()
         .mediaFileRepository(mediaFiles)
         .transcodeExecutor(workers)
         .segmentStore(segments)

@@ -91,7 +91,7 @@ class PlaybackSessionStartedAgainTest {
     assertThat(snapshot.decisions())
         .singleElement()
         .extracting(PlaybackDecision::streamSessionId)
-        .isEqualTo(encode.getSessionId());
+        .isEqualTo(encode.getStreamSessionId());
   }
 
   @Test
@@ -177,7 +177,7 @@ class PlaybackSessionStartedAgainTest {
         service.reportFormatFailure(
             ReportPlaybackFormatFailureCommand.builder()
                 .playbackSessionId(playbackSessionId)
-                .streamSessionId(playing.getSessionId())
+                .streamSessionId(playing.getStreamSessionId())
                 .identity(identity)
                 .reason(PlaybackFormatFailure.UNSUPPORTED_FORMAT)
                 .build());
@@ -421,7 +421,7 @@ class PlaybackSessionStartedAgainTest {
     service.close(new PlaybackSessionRequest(playbackSessionId, identity));
 
     assertThat(service.holds(playbackSessionId)).isFalse();
-    assertThat(streams.getDestroyedIds()).containsExactly(playing.getSessionId());
+    assertThat(streams.getEndedIds()).containsExactly(playing.getStreamSessionId());
   }
 
   @Test
@@ -446,14 +446,14 @@ class PlaybackSessionStartedAgainTest {
     streams.addSession(earlier);
     var replayed =
         defaultSessionBuilder()
-            .registration(StreamSessionRegistration.forStartOf(earlier.getSessionId()))
+            .registration(StreamSessionRegistration.forStartOf(earlier.getStreamSessionId()))
             .build();
 
     service.startAgain(startAgain(replayed));
 
     assertThat(service.holds(playbackSessionId)).isFalse();
     assertThat(streams.getAllSessions()).singleElement().isSameAs(earlier);
-    assertThat(streams.getDestroyedIds()).isEmpty();
+    assertThat(streams.getEndedIds()).isEmpty();
     assertThat(events.getEventsOfType(PlaybackSessionChangedEvent.class)).isEmpty();
   }
 
@@ -466,7 +466,7 @@ class PlaybackSessionStartedAgainTest {
     streams.addSession(earlier);
     var replayed =
         defaultSessionBuilder()
-            .registration(StreamSessionRegistration.forStartOf(earlier.getSessionId()))
+            .registration(StreamSessionRegistration.forStartOf(earlier.getStreamSessionId()))
             .build();
     var reads = new ArrayList<Optional<PlaybackSessionActivity>>();
     var ownsOpenSession = new ArrayList<Boolean>();
@@ -520,7 +520,7 @@ class PlaybackSessionStartedAgainTest {
     assertThat(snapshot().currentFormatAttempt())
         .isEqualTo(new PlaybackFormatAttempt.Ready(playing));
     assertThat(streams.getAllSessions()).containsExactly(playing);
-    assertThat(streams.getDestroyedIds()).isEmpty();
+    assertThat(streams.getEndedIds()).isEmpty();
   }
 
   private PlaybackSessionSnapshot snapshot() {
@@ -541,7 +541,7 @@ class PlaybackSessionStartedAgainTest {
 
   private StreamSession nextStartOf(StreamSession ended) {
     return defaultSessionBuilder()
-        .registration(StreamSessionRegistration.forStartOf(ended.getSessionId()))
+        .registration(StreamSessionRegistration.forStartOf(ended.getStreamSessionId()))
         .authority(authority)
         .mediaProbe(ended.getMediaProbe())
         .transcodeDecision(ended.getTranscodeDecision())
@@ -589,7 +589,7 @@ class PlaybackSessionStartedAgainTest {
       StreamSession playing) {
     return SwitchPlaybackAudioTrackCommand.builder()
         .playbackSessionId(playbackSessionId)
-        .streamSessionId(playing.getSessionId())
+        .streamSessionId(playing.getStreamSessionId())
         .identity(identity)
         .position(POSITION);
   }
@@ -598,7 +598,7 @@ class PlaybackSessionStartedAgainTest {
       StreamSession playing, OptionalInt subtitleTrackPosition) {
     return SwitchPlaybackSubtitleTrackCommand.builder()
         .playbackSessionId(playbackSessionId)
-        .streamSessionId(playing.getSessionId())
+        .streamSessionId(playing.getStreamSessionId())
         .identity(identity)
         .subtitleTrackPosition(subtitleTrackPosition)
         .position(POSITION)

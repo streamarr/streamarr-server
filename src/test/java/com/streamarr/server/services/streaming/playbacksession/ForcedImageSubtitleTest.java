@@ -363,7 +363,8 @@ class ForcedImageSubtitleTest {
     var replacement = readySession(off);
     assertThat(readySession(chosen).getTranscodeDecision().burnedInSubtitle())
         .contains(new BurnedInSubtitle(3, ImageSubtitleFormat.VOBSUB));
-    assertThat(replacement.getSessionId()).isNotEqualTo(readySession(chosen).getSessionId());
+    assertThat(replacement.getStreamSessionId())
+        .isNotEqualTo(readySession(chosen).getStreamSessionId());
     assertThat(replacement.getTranscodeDecision().burnedInSubtitle()).isEqualTo(burnedIn);
     assertThat(replacement.getStartPosition()).contains(VIEWER_POSITION);
     assertThat(off.formatAttemptCount()).isEqualTo(1);
@@ -455,7 +456,8 @@ class ForcedImageSubtitleTest {
     assertThat(switched.decisions())
         .extracting(PlaybackDecision::formatAttempt, PlaybackDecision::streamSessionId)
         .containsExactly(
-            tuple(1, readySession(copy).getSessionId()), tuple(2, replacement.getSessionId()));
+            tuple(1, readySession(copy).getStreamSessionId()),
+            tuple(2, replacement.getStreamSessionId()));
     assertThat(rig.streamingService().getAllSessions()).containsExactly(replacement);
   }
 
@@ -480,7 +482,8 @@ class ForcedImageSubtitleTest {
 
     var replacement = assertPlayingAt(french, 3, position);
     assertThat(french.playbackSessionId()).isEqualTo(english.playbackSessionId());
-    assertThat(replacement.getSessionId()).isNotEqualTo(readySession(english).getSessionId());
+    assertThat(replacement.getStreamSessionId())
+        .isNotEqualTo(readySession(english).getStreamSessionId());
     assertThat(replacement.getBurnedInSubtitle()).contains(PGS_AT_INDEX_5);
   }
 
@@ -1108,7 +1111,7 @@ class ForcedImageSubtitleTest {
     assertThat(playing.getStartPosition()).contains(position);
     assertThat(playing.getNormalEnd()).isEmpty();
     var job = rig.transcodeExecutor().getStartedRequests().getLast();
-    assertThat(job.registration().streamSessionId()).isEqualTo(playing.getSessionId());
+    assertThat(job.registration().streamSessionId()).isEqualTo(playing.getStreamSessionId());
     assertThat(rig.streamingService().getAllSessions()).containsExactly(playing);
     assertThat(rig.transcodeExecutor().getRunningCount()).isPositive();
     return playing;
@@ -1387,7 +1390,8 @@ class ForcedImageSubtitleTest {
 
     var replacement = readySession(switched);
     assertThat(switched.playbackSessionId()).isEqualTo(forcedTrack.playbackSessionId());
-    assertThat(replacement.getSessionId()).isNotEqualTo(readySession(forcedTrack).getSessionId());
+    assertThat(replacement.getStreamSessionId())
+        .isNotEqualTo(readySession(forcedTrack).getStreamSessionId());
     assertThat(readySession(forcedTrack).getTranscodeDecision().burnedInSubtitle())
         .contains(PGS_AT_INDEX_3);
     assertCopiesWithoutABurnedInTrack(replacement);
@@ -1413,8 +1417,8 @@ class ForcedImageSubtitleTest {
 
     assertThat(readySession(english).getBurnedInSubtitle()).contains(PGS_AT_INDEX_3);
     assertThat(french.playbackSessionId()).isEqualTo(english.playbackSessionId());
-    assertThat(readySession(french).getSessionId())
-        .isNotEqualTo(readySession(english).getSessionId());
+    assertThat(readySession(french).getStreamSessionId())
+        .isNotEqualTo(readySession(english).getStreamSessionId());
     assertThat(french.formatAttemptCount()).isEqualTo(1);
     assertThat(readySession(french).getTranscodeDecision().burnedInSubtitle())
         .contains(new BurnedInSubtitle(4, ImageSubtitleFormat.PGS));
@@ -1613,7 +1617,8 @@ class ForcedImageSubtitleTest {
 
     var replacement = readySession(off);
     assertThat(french.currentFormatAttempt()).isEqualTo(english.currentFormatAttempt());
-    assertThat(replacement.getSessionId()).isNotEqualTo(readySession(english).getSessionId());
+    assertThat(replacement.getStreamSessionId())
+        .isNotEqualTo(readySession(english).getStreamSessionId());
     assertThat(replacement.getTranscodeDecision().burnedInSubtitle())
         .contains(new BurnedInSubtitle(4, ImageSubtitleFormat.PGS));
     assertThat(replacement.getMediaProbe().sessionAudioTrackPosition()).hasValue(FRENCH_AUDIO);
@@ -1636,15 +1641,15 @@ class ForcedImageSubtitleTest {
             .reportFormatFailure(
                 ReportPlaybackFormatFailureCommand.builder()
                     .playbackSessionId(kept.playbackSessionId())
-                    .streamSessionId(readySession(kept).getSessionId())
+                    .streamSessionId(readySession(kept).getStreamSessionId())
                     .identity(viewer)
                     .reason(PlaybackFormatFailure.DECODE_ERROR)
                     .build())
             .orElseThrow();
 
     assertThat(kept.currentFormatAttempt()).isEqualTo(copy.currentFormatAttempt());
-    assertThat(readySession(recovered).getSessionId())
-        .isNotEqualTo(readySession(kept).getSessionId());
+    assertThat(readySession(recovered).getStreamSessionId())
+        .isNotEqualTo(readySession(kept).getStreamSessionId());
     assertThat(readySession(recovered).getMediaProbe().sessionAudioTrackPosition())
         .hasValue(FRENCH_AUDIO);
   }
@@ -1682,7 +1687,8 @@ class ForcedImageSubtitleTest {
 
     assertThat(rejectionOf(outcome)).isEqualTo(REFUSED_FOR_NO_ELIGIBLE_VIDEO_FORMAT);
     var restarted = readySession(current(english));
-    assertThat(restarted.getSessionId()).isNotEqualTo(readySession(english).getSessionId());
+    assertThat(restarted.getStreamSessionId())
+        .isNotEqualTo(readySession(english).getStreamSessionId());
     assertThat(restarted.getTranscodeDecision().burnedInSubtitle()).contains(PGS_AT_INDEX_3);
     assertThat(restarted.getMediaProbe().sessionAudioTrackPosition()).hasValue(ENGLISH_AUDIO);
     assertThat(restarted.getStartPosition()).contains(VIEWER_POSITION);

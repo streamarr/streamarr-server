@@ -211,7 +211,7 @@ class PlaybackSessionIdIT extends AbstractIntegrationTest {
     assertThat(read(graphQlWithPs(chosen), chosen).at("/data/playbackSession/id").asString())
         .isEqualTo(chosen);
     assertThat(runtimeRegistry.findAll())
-        .extracting(session -> session.getSessionId().toString())
+        .extracting(session -> session.getStreamSessionId().toString())
         .containsExactly(streamSessionIdOf(first));
   }
 

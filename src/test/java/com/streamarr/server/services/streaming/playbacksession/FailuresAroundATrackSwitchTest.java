@@ -3486,7 +3486,7 @@ class FailuresAroundATrackSwitchTest {
   private Playing playingOf(PlaybackFormatAttempt attempt) {
     return switch (attempt) {
       case PlaybackFormatAttempt.Ready(var session) ->
-          new Plays(roleOf(session.getSessionId()), outputOf(session), trackOf(session));
+          new Plays(roleOf(session.getStreamSessionId()), outputOf(session), trackOf(session));
       case PlaybackFormatAttempt.Pending(var registration) ->
           new Starts(roleOf(registration.streamSessionId()));
       case PlaybackFormatAttempt.Failed(var _, var reason) -> new Ended(reason);
@@ -3546,7 +3546,7 @@ class FailuresAroundATrackSwitchTest {
       return Track.NO_SWITCHED_TRACK;
     }
 
-    var command = commandOf(session.getSessionId());
+    var command = commandOf(session.getStreamSessionId());
     if (row.trackSwitch.kind.chooses(command)) {
       return Track.THE_CHOSEN_TRACK;
     }

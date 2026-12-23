@@ -33,7 +33,7 @@ class StreamSessionFactsTest {
     var earlier = defaultSessionBuilder().build();
     var startedAgain =
         defaultSessionBuilder()
-            .registration(StreamSessionRegistration.forStartOf(earlier.getSessionId()))
+            .registration(StreamSessionRegistration.forStartOf(earlier.getStreamSessionId()))
             .build();
 
     assertThat(earlier.facts().registration()).isEqualTo(earlier.getRegistration());

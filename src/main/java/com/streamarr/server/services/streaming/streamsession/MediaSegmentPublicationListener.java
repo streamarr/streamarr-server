@@ -6,16 +6,16 @@ import lombok.RequiredArgsConstructor;
 import org.springframework.context.event.EventListener;
 
 /**
- * Credits each stored media segment to the job attempt that uploaded it, so that seek priority
- * counts only a job attempt's own output toward its lead (ADR 0044).
+ * Credits each stored media segment to the job attempt that uploaded it, so that {@link
+ * JobAttemptPauser} counts only a job attempt's own output toward its lead (ADR 0044).
  */
 @RequiredArgsConstructor
 public class MediaSegmentPublicationListener {
 
-  @NonNull private final SeekPriority seekPriority;
+  @NonNull private final JobAttemptPauser jobAttemptPauser;
 
   @EventListener
   public void onMediaSegmentPublished(@NonNull MediaSegmentPublishedEvent event) {
-    seekPriority.mediaSegmentPublished(event);
+    jobAttemptPauser.mediaSegmentPublished(event);
   }
 }

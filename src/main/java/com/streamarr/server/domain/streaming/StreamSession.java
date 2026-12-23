@@ -118,7 +118,7 @@ public class StreamSession {
   @Builder.Default
   private final AtomicInteger lastSegmentWithSourceMedia = new AtomicInteger(Integer.MAX_VALUE);
 
-  public UUID getSessionId() {
+  public UUID getStreamSessionId() {
     return registration.streamSessionId();
   }
 
@@ -381,8 +381,8 @@ public class StreamSession {
   }
 
   /** Whether playback ended before it started, as {@link StreamSessionFacts} says. */
-  public boolean isFinishedResume() {
-    return facts().isFinishedResume();
+  public boolean startsAtOrPastMediaEnd() {
+    return facts().startsAtOrPastMediaEnd();
   }
 
   /**

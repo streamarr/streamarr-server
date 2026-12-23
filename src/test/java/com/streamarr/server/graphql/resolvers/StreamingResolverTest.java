@@ -522,7 +522,7 @@ class StreamingResolverTest {
           .contains(REQUEST_SIZE_LIMIT);
       assertThat(refused.jsonString()).doesNotContain("/api/stream/");
       assertThat(STUB_SERVICE.getAllSessions())
-          .extracting(session -> session.getSessionId().toString())
+          .extracting(session -> session.getStreamSessionId().toString())
           .containsExactly(streamSessionId);
     } finally {
       serverProperties.setMaxHttpRequestHeaderSize(defaultLimit);
@@ -627,7 +627,7 @@ class StreamingResolverTest {
                 "data.playbackSession.currentFormatAttempt.streamSession.streamUrl", String.class))
         .matches(streamUrlPattern(replacementId, "multivariant.m3u8"));
     assertThat(STUB_SERVICE.getAllSessions())
-        .extracting(StreamSession::getSessionId)
+        .extracting(StreamSession::getStreamSessionId)
         .containsExactly(UUID.fromString(replacementId));
   }
 
@@ -3002,7 +3002,7 @@ class StreamingResolverTest {
     assertThat(status.read(READY_STREAM_URL, String.class))
         .startsWith("/api/stream/" + created.streamSessionId() + "/");
     assertThat(STUB_SERVICE.getAllSessions())
-        .extracting(session -> session.getSessionId().toString())
+        .extracting(session -> session.getStreamSessionId().toString())
         .containsExactly(created.streamSessionId());
   }
 
@@ -3039,9 +3039,9 @@ class StreamingResolverTest {
     var held = STUB_SERVICE.getAllSessions();
     assertThat(held)
         .singleElement()
-        .extracting(session -> session.getSessionId().toString())
+        .extracting(session -> session.getStreamSessionId().toString())
         .isNotEqualTo(created.streamSessionId());
-    var returned = held.iterator().next().getSessionId();
+    var returned = held.iterator().next().getStreamSessionId();
     assertThat(
             List.of(
                 playbackStatus(created.playbackSessionId()),
@@ -4300,7 +4300,8 @@ class StreamingResolverTest {
     assertThat(result.getErrors()).isEmpty();
     var context = JsonPath.parse(result.toSpecification());
     assertThat(context.read("data.createPlaybackSession.playbackSession.id", String.class))
-        .isNotEqualTo(STUB_SERVICE.getAllSessions().iterator().next().getSessionId().toString());
+        .isNotEqualTo(
+            STUB_SERVICE.getAllSessions().iterator().next().getStreamSessionId().toString());
     assertThat(
             context.read(
                 "data.createPlaybackSession.playbackSession.formatAttemptCount", Integer.class))
@@ -4360,7 +4361,7 @@ class StreamingResolverTest {
     List<String> inputPath = second.read(CREATED_USER_ERRORS + "[0].inputPath");
     assertThat(inputPath).containsExactly("playbackSessionId");
     assertThat(STUB_SERVICE.getAllSessions())
-        .extracting(session -> session.getSessionId().toString())
+        .extracting(session -> session.getStreamSessionId().toString())
         .containsExactly(first.read(CREATED_STREAM_SESSION + ".id", String.class));
   }
 
@@ -4727,7 +4728,7 @@ class StreamingResolverTest {
             context.read(
                 "data.createPlaybackSession.playbackSession.currentFormatAttempt.streamSession.id",
                 String.class))
-        .isEqualTo(STUB_SERVICE.getAllSessions().iterator().next().getSessionId().toString());
+        .isEqualTo(STUB_SERVICE.getAllSessions().iterator().next().getStreamSessionId().toString());
     assertThat(
             context.read(
                 CREATED_PLAYBACK + ".currentFormatAttempt.streamSession['__typename']",
@@ -4747,7 +4748,7 @@ class StreamingResolverTest {
     assertThat(streamUrl)
         .matches(
             streamUrlPattern(
-                STUB_SERVICE.getAllSessions().iterator().next().getSessionId(),
+                STUB_SERVICE.getAllSessions().iterator().next().getStreamSessionId(),
                 "multivariant.m3u8"));
     var decoded = decodeToken(playbackTokenIn(streamUrl));
     assertThat(Duration.between(decoded.getIssuedAt(), decoded.getExpiresAt()))
@@ -4837,8 +4838,8 @@ class StreamingResolverTest {
   }
 
   @Test
-  @DisplayName("Should destroy the accepted session when playback token issuance fails")
-  void shouldDestroyTheAcceptedSessionWhenPlaybackTokenIssuanceFails() {
+  @DisplayName("Should end the accepted stream session when playback token issuance fails")
+  void shouldEndTheAcceptedStreamSessionWhenPlaybackTokenIssuanceFails() {
     var sessionId = UUID.randomUUID();
     STUB_SERVICE.setNextResult(buildSessionOwnedBy(sessionId, UUID.randomUUID()));
 
@@ -4911,7 +4912,7 @@ class StreamingResolverTest {
     var again =
         sessionBuilderLike(played)
             .playbackSessionId(playbackId)
-            .registration(StreamSessionRegistration.forStartOf(played.getSessionId()))
+            .registration(StreamSessionRegistration.forStartOf(played.getStreamSessionId()))
             .build();
     playbackSessions.close(new PlaybackSessionRequest(playbackId, caller));
     playbackSessions.startAgain(new StartPlaybackSessionAgainCommand(playbackId, caller, again));
@@ -5404,7 +5405,7 @@ class StreamingResolverTest {
     assertThat(streamUrl)
         .matches(
             streamUrlPattern(
-                STUB_SERVICE.getAllSessions().iterator().next().getSessionId(),
+                STUB_SERVICE.getAllSessions().iterator().next().getStreamSessionId(),
                 "multivariant.m3u8"));
     assertThat(playbackTokenIn(streamUrl)).matches("[A-Za-z0-9._-]+");
   }
@@ -6026,7 +6027,7 @@ class StreamingResolverTest {
               .startPosition(command.startPosition().orElse(null))
               .createdAt(Instant.now())
               .build();
-      sessions.put(session.getSessionId(), session);
+      sessions.put(session.getStreamSessionId(), session);
       var action = duringCreate;
       duringCreate = _ -> {};
       action.accept(command);
@@ -6043,14 +6044,14 @@ class StreamingResolverTest {
 
     @Override
     public boolean startAgain(StreamSession session) {
-      return sessions.putIfAbsent(session.getSessionId(), session) == null;
+      return sessions.putIfAbsent(session.getStreamSessionId(), session) == null;
     }
 
     @Override
-    public void destroySessions(Collection<StreamSessionRegistration> registrations) {
+    public void endStreamSessions(Collection<StreamSessionRegistration> registrations) {
       registrations.stream()
           .flatMap(registration -> findSession(registration).stream())
-          .forEach(ended -> sessions.remove(ended.getSessionId()));
+          .forEach(ended -> sessions.remove(ended.getStreamSessionId()));
     }
 
     @Override
@@ -6061,7 +6062,7 @@ class StreamingResolverTest {
               () -> Optional.ofNullable(sessions.remove(registration.streamSessionId())));
       removed.ifPresent(session -> {
         close.afterTheRemovalOf(session);
-        destroySessions(close.othersToEnd());
+        endStreamSessions(close.othersToEnd());
       });
       return removed.isPresent();
     }

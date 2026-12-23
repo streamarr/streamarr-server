@@ -339,7 +339,7 @@ class PlaybackSubscriptionIT extends AbstractIntegrationTest {
   // Hold the retired stream until the pending attempt reaches the socket.
   private String pendingDuring(GraphQlTransportWsTestClient socket, Runnable trigger) {
     var release = new CompletableFuture<Void>();
-    streams.beforeNextDestroy(() -> release.orTimeout(10, TimeUnit.SECONDS).join());
+    streams.beforeNextEnd(() -> release.orTimeout(10, TimeUnit.SECONDS).join());
     try {
       trigger.run();
       var pending = nextState(socket).path("currentFormatAttempt");
@@ -357,7 +357,7 @@ class PlaybackSubscriptionIT extends AbstractIntegrationTest {
     var id = startPlayback(file);
     var original = currentStream(id);
     var socket = observe(id);
-    streams.failNextDestroy(original);
+    streams.failNextEnd(original);
 
     try {
       var response = switchToExtractedSubtitles(file, id, original);
@@ -374,7 +374,7 @@ class PlaybackSubscriptionIT extends AbstractIntegrationTest {
       streams
           .findSession(original)
           .map(StreamSession::getRegistration)
-          .ifPresent(streams::destroySession);
+          .ifPresent(streams::endStreamSession);
     }
   }
 
@@ -504,7 +504,7 @@ class PlaybackSubscriptionIT extends AbstractIntegrationTest {
     var stream = currentStream(id);
     var socket = observe(id);
     var cleanupMayEnd = new CountDownLatch(1);
-    streams.beforeNextDestroy(() -> awaitWithinTheBound(cleanupMayEnd));
+    streams.beforeNextEnd(() -> awaitWithinTheBound(cleanupMayEnd));
 
     try (var ending = BoundedTask.start(() -> end.of(this, id, stream))) {
       assertThat(socket.nextMessageFor(CHANGED).path("type").asString()).isEqualTo("complete");

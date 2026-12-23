@@ -99,7 +99,7 @@ class AudioRenditionProducerDemandTest {
     }
   }
 
-  // Destroying each session ends every request still held on it, so no request outlives its test.
+  // Ending each session ends every request still held on it, so no request outlives its test.
   @AfterEach
   void tearDown() {
     sessionIds.forEach(sessionId -> {
@@ -619,9 +619,9 @@ class AudioRenditionProducerDemandTest {
 
   private UUID started(StreamSession session) {
     runtimeRegistry.save(session);
-    sessionIds.add(session.getSessionId());
+    sessionIds.add(session.getStreamSessionId());
     lifecycle.startFirstListedVariant(session);
-    return session.getSessionId();
+    return session.getStreamSessionId();
   }
 
   private static TranscodeDecision withRenditions(TranscodeDecision decision) {
@@ -661,7 +661,7 @@ class AudioRenditionProducerDemandTest {
     return task;
   }
 
-  // The request tells seek priority that it waits before it awaits its next wake.
+  // The request tells the pauser that it waits before it awaits its next wake.
   private BoundedTask<SegmentDelivery> waiting(Callable<SegmentDelivery> request) {
     var task = inFlight(request);
     await()
