@@ -4,6 +4,8 @@ import static com.streamarr.server.fixtures.ProbeFixture.audioStreamBuilder;
 import static com.streamarr.server.fixtures.StreamSessionFixture.copySessionBuilder;
 import static com.streamarr.server.fixtures.StreamSessionFixture.defaultPlaybackAuthorityBuilder;
 import static com.streamarr.server.fixtures.StreamSessionFixture.defaultProbeBuilder;
+import static com.streamarr.server.fixtures.StreamSessionFixture.defaultSessionBuilder;
+import static com.streamarr.server.fixtures.StreamSessionFixture.fullTranscodeDecision;
 import static com.streamarr.server.fixtures.StreamSessionFixture.identityFor;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatIllegalArgumentException;
@@ -166,6 +168,144 @@ class PlaybackSessionStateTest {
   }
 
   @Test
+  @DisplayName("Should answer the refusal when a failure returned the switch before it")
+  void shouldAnswerTheRefusalWhenAFailureReturnedTheSwitchBeforeIt() {
+    var request = aSwitchToEnglishSubtitles();
+    var returned =
+        starting()
+            .after(startOf(anEncode(PLAYING)))
+            .state()
+            .after(request)
+            .state()
+            .after(aFailedCopyOn(NEXT, LATER))
+            .state();
+
+    var refused = returned.after(aRefusalOf(NEXT, aNewStreamSession()));
+
+    assertThat(refused.state().current().registration()).isEqualTo(LATER);
+    assertThat(refused.state().failureOf(request.request().id()))
+        .contains(new TrackSwitchError.StreamSessionRefused(NO_CAPACITY));
+    assertThat(refused.step()).isEqualTo(Transition.stoppingQuietly(refused.state(), NEXT).step());
+  }
+
+  @Test
+  @DisplayName("Should change nothing when the client reports a start beside what plays")
+  void shouldChangeNothingWhenTheClientReportsAStartBesideWhatPlays() {
+    var switching = switching();
+
+    assertThat(switching.after(aClientReportOn(NEXT, LATER)))
+        .isEqualTo(Transition.quiet(switching));
+  }
+
+  @Test
+  @DisplayName(
+      "Should exclude the hardware encoder when it failed before another failure of the same start")
+  void shouldExcludeTheHardwareEncoderWhenItFailedBeforeAnotherFailureOfTheSameStart() {
+    var encode = anEncode(PLAYING);
+    var hardwareFailure = new StreamSessionFailure.RequestedVariantHardwareEncoderFailed(PLAYING);
+    var emptyAudio =
+        new StreamSessionFailure.CopiedStreamsWithoutSamples(PLAYING, Set.of(1), false);
+
+    var next =
+        starting()
+            .after(aReportOf(hardwareFailure, encode, aNewStreamSession()))
+            .state()
+            .after(aReportOf(emptyAudio, encode, NEXT))
+            .state();
+
+    assertThat(next.commandFor(NEXT))
+        .hasValueSatisfying(command ->
+            assertThat(command.excludedHardwareEncodeCodecFamilies()).containsExactly("h264"));
+  }
+
+  // The call of the switch can still ask for its command after the close.
+  @Test
+  @DisplayName(
+      "Should exclude the hardware encoder of a replaced encode when it fails after a close")
+  void shouldExcludeTheHardwareEncoderOfAReplacedEncodeWhenItFailsAfterAClose() {
+    var hardwareFailure = new StreamSessionFailure.RequestedVariantHardwareEncoderFailed(PLAYING);
+    var closed = closedWhileASwitchStartsAfter(anEncode(PLAYING));
+
+    var later =
+        closed.after(aReportOf(hardwareFailure, anEncode(PLAYING), aNewStreamSession())).state();
+
+    assertThat(closed.commandFor(LATER))
+        .map(CreateStreamSessionCommand::excludedHardwareEncodeCodecFamilies)
+        .contains(Set.of());
+    assertThat(later.commandFor(LATER))
+        .map(CreateStreamSessionCommand::excludedHardwareEncodeCodecFamilies)
+        .contains(Set.of("h264"));
+  }
+
+  @Test
+  @DisplayName("Should exclude a replaced encode when the client reports it after a close")
+  void shouldExcludeAReplacedEncodeWhenTheClientReportsItAfterAClose() {
+    var closed = closedWhileASwitchStartsAfter(anEncode(PLAYING));
+
+    var later = closed.after(aClientReportOn(PLAYING, aNewStreamSession())).state();
+
+    assertThat(later.commandFor(LATER))
+        .map(CreateStreamSessionCommand::excludedEncodeCodecFamilies)
+        .contains(Set.of("h264"));
+  }
+
+  @ParameterizedTest(name = "{0}")
+  @MethodSource("streamSessionsThatASwitchReplaces")
+  @DisplayName("Should answer the refusal when a switch's stream session is refused after a close")
+  void shouldAnswerTheRefusalWhenASwitchsStreamSessionIsRefusedAfterAClose(
+      StreamSessionFacts playing) {
+    var request = aSwitchToEnglishSubtitles();
+    var closed =
+        starting()
+            .after(startOf(playing))
+            .state()
+            .after(request)
+            .state()
+            .after(new PlaybackSessionEvent.Closed())
+            .state();
+
+    var refused = closed.after(aRefusalOf(NEXT, aNewStreamSession()));
+
+    assertThat(refused.state().failureOf(request.request().id()))
+        .contains(new TrackSwitchError.StreamSessionRefused(NO_CAPACITY));
+    assertThat(refused.step()).isEqualTo(Transition.stoppingQuietly(refused.state(), NEXT).step());
+  }
+
+  static Stream<Named<StreamSessionFacts>> streamSessionsThatASwitchReplaces() {
+    return Stream.of(
+        Named.of("a copy, which plays on beside it", aCopy(PLAYING)),
+        Named.of("an encode, which ended before it", anEncode(PLAYING)));
+  }
+
+  @Test
+  @DisplayName("Should offer the source's qualities when the first start comes after its failure")
+  void shouldOfferTheSourcesQualitiesWhenTheFirstStartComesAfterItsFailure() {
+    var failure =
+        new StreamSessionFailure.TranscodeFailedTerminally(
+            PLAYING, new PlaybackSessionFailure.InvalidSpecification());
+    var failed = starting().after(aReportOf(failure, aCopy(PLAYING), NEXT)).state();
+
+    var started = failed.after(startOf(aCopy(PLAYING))).state();
+
+    assertThat(failed.snapshot(SHOWN).offeredChoices()).isEmpty();
+    assertThat(started.snapshot(SHOWN).offeredChoices()).isNotEmpty();
+  }
+
+  @Test
+  @DisplayName("Should announce the normal end when the copy that plays reaches it")
+  void shouldAnnounceTheNormalEndWhenTheCopyThatPlaysReachesIt() {
+    var ended =
+        playing()
+            .after(
+                new PlaybackSessionEvent.StreamSessionsFound(
+                    Optional.of(EVERY_SOURCE_STREAM_ENDED), false))
+            .state();
+
+    assertThat(ended.after(new PlaybackSessionEvent.ShortCopyEndedNormally(PLAYING)))
+        .isEqualTo(Transition.announcing(ended));
+  }
+
+  @Test
   @DisplayName("Should count as an access when the stream session of a track switch starts")
   void shouldCountAsAnAccessWhenTheStreamSessionOfATrackSwitchStarts() {
     var completed = switching().after(startOf(aCopyWithEnglishSubtitles(NEXT)));
@@ -304,6 +444,21 @@ class PlaybackSessionStateTest {
     return playing().after(aSwitchToEnglishSubtitles()).state();
   }
 
+  // A switch replaced {@code encode} with a copy, and the next one starts beside that copy.
+  private static PlaybackSessionState closedWhileASwitchStartsAfter(StreamSessionFacts encode) {
+    return starting()
+        .after(startOf(encode))
+        .state()
+        .after(aSwitchToEnglishSubtitles())
+        .state()
+        .after(startOf(aCopyWithEnglishSubtitles(NEXT)))
+        .state()
+        .after(aSwitchToTheSecondSubtitleTrackDuring(NEXT))
+        .state()
+        .after(new PlaybackSessionEvent.Closed())
+        .state();
+  }
+
   private static NextStep.LookUpWhereTheCopiedAudioEnds lookUpIn(Transition transition) {
     if (transition.step() instanceof NextStep.LookUpWhereTheCopiedAudioEnds lookUp) {
       return lookUp;
@@ -365,6 +520,12 @@ class PlaybackSessionStateTest {
     return aReportOf(failure, aCopy(registration), next);
   }
 
+  private static PlaybackSessionEvent aClientReportOn(
+      StreamSessionRegistration registration, StreamSessionRegistration next) {
+    return new PlaybackSessionEvent.FormatErrorReported(
+        registration.streamSessionId(), PlaybackFormatFailure.DECODE_ERROR, next);
+  }
+
   private static WorkerReportedFailure aReportOf(
       StreamSessionFailure failure, StreamSessionFacts failed, StreamSessionRegistration next) {
     var reported =
@@ -380,18 +541,33 @@ class PlaybackSessionStateTest {
   }
 
   private static TrackSwitchRequested aSwitchDuring(StreamSessionRegistration named) {
+    return aSwitchToSubtitles(0, named, NEXT);
+  }
+
+  private static TrackSwitchRequested aSwitchToTheSecondSubtitleTrackDuring(
+      StreamSessionRegistration named) {
+    return aSwitchToSubtitles(1, named, LATER);
+  }
+
+  private static TrackSwitchRequested aSwitchToSubtitles(
+      int trackPosition, StreamSessionRegistration named, StreamSessionRegistration next) {
+    var choice = new SubtitleTrackChoice.AtPosition(trackPosition);
     var request =
         TrackSwitchRequest.Subtitle.builder()
             .id(TrackSwitchId.random())
             .streamSessionId(named.streamSessionId())
-            .track(new ChosenTrack.Subtitle(new SubtitleTrackChoice.AtPosition(0), VIEWER_POSITION))
-            .next(NEXT)
+            .track(new ChosenTrack.Subtitle(choice, VIEWER_POSITION))
+            .next(next)
             .build();
     return asking(request);
   }
 
   private static TrackSwitchRequested asking(TrackSwitchRequest request) {
     return new TrackSwitchRequested(request, SHOWN);
+  }
+
+  private static StreamSessionRegistration aNewStreamSession() {
+    return StreamSessionRegistration.forNewStreamSession();
   }
 
   private static CurrentFormatAttempt pendingOn(StreamSessionRegistration registration) {
@@ -428,6 +604,14 @@ class PlaybackSessionStateTest {
     return copySessionBuilder(probe)
         .registration(PLAYING)
         .transcodeDecision(remux.toBuilder().audioDelivery(audio).build())
+        .build()
+        .facts();
+  }
+
+  private static StreamSessionFacts anEncode(StreamSessionRegistration registration) {
+    return defaultSessionBuilder()
+        .registration(registration)
+        .transcodeDecision(fullTranscodeDecision("h264"))
         .build()
         .facts();
   }

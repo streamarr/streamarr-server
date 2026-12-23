@@ -11,4 +11,5 @@ import lombok.NonNull;
 record RetiredStreamSession(
     @NonNull FailedFormatAttempt.StreamSessionOutput output,
     @NonNull PlayingChoice playing,
-    boolean startingTrackSwitch) {}
+    boolean startingTrackSwitch)
+    implements StreamSessionRole {}

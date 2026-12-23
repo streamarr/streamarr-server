@@ -173,8 +173,7 @@ class PlaybackSession {
   NextStep started(@NonNull StreamSession session, @NonNull BooleanSupplier stillRegistered) {
     return locked(() -> {
       var registered =
-          state.trackSwitchBesideOn(session.getRegistration()).isEmpty()
-              || stillRegistered.getAsBoolean();
+          !state.startsBesideWhatPlays(session.getRegistration()) || stillRegistered.getAsBoolean();
       var step =
           applyNow(
               new PlaybackSessionEvent.StreamSessionStarted(
