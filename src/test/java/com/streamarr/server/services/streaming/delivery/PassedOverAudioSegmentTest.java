@@ -491,7 +491,7 @@ class PassedOverAudioSegmentTest {
     try (var pastTheEnd =
         BoundedTask.start(() ->
             coordinator.deliverAudioRendition(
-                sessionId, OTHER_TRACK, SegmentNames.mediaSegmentName(5)))) {
+                reg(sessionId), OTHER_TRACK, SegmentNames.mediaSegmentName(5)))) {
       awaitWaitWithoutDeadline(pastTheEnd);
 
       assertThat(registered(sessionId).getNormalEnd()).isPresent();
@@ -683,7 +683,8 @@ class PassedOverAudioSegmentTest {
   private CompletableFuture<SegmentDelivery> audioNamed(
       UUID sessionId, int streamIndex, String segmentName) {
     return CompletableFuture.supplyAsync(
-        () -> coordinator.deliverAudioRendition(sessionId, streamIndex, segmentName), requests);
+        () -> coordinator.deliverAudioRendition(reg(sessionId), streamIndex, segmentName),
+        requests);
   }
 
   private CompletableFuture<SegmentDelivery> heldAudio(
@@ -714,7 +715,7 @@ class PassedOverAudioSegmentTest {
     var starts = transcodeExecutor.getStartedRequests().size();
     var delivery =
         CompletableFuture.supplyAsync(
-            () -> coordinator.deliver(sessionId, VARIANT, videoName(segmentIndex)), requests);
+            () -> coordinator.deliver(reg(sessionId), VARIANT, videoName(segmentIndex)), requests);
     transcodeExecutor.awaitStartedRequestCount(starts + 1);
     return delivery;
   }

@@ -115,7 +115,7 @@ class DispatchToNextWorkerTest {
     lifecycle.startFirstListedVariant(session);
     var waiting =
         earliestArrivingSegmentRequestBuilder()
-            .sessionId(streamSessionId)
+            .registration(reg(streamSessionId))
             .segmentName("segment0.m4s")
             .build();
     assertThat(lifecycle.recoverResolved(waiting).result()).isEqualTo(RecoveryResult.WAITING);

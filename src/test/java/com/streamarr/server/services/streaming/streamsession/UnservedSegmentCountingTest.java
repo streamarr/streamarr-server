@@ -390,7 +390,7 @@ class UnservedSegmentCountingTest {
   private void serve(StreamSession session, int segmentIndex) {
     var delivery =
         coordinator.deliver(
-            session.getSessionId(), firstVariant(session), storedName(session, segmentIndex));
+            session.getRegistration(), firstVariant(session), storedName(session, segmentIndex));
     assertThat(StoredSegments.bytes(delivery)).containsExactly(1);
   }
 

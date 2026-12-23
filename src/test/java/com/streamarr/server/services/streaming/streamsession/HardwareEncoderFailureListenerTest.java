@@ -1,5 +1,6 @@
 package com.streamarr.server.services.streaming.streamsession;
 
+import static com.streamarr.server.fixtures.Registrations.reg;
 import static com.streamarr.server.fixtures.StreamSessionFixture.defaultLadderSessionBuilder;
 import static org.assertj.core.api.Assertions.assertThat;
 
@@ -51,7 +52,7 @@ class HardwareEncoderFailureListenerTest {
           + " requests fails")
   void shouldContinueInSoftwareWhenTheHardwareEncoderOfTheRequestedVariantFails() {
     var session = startedLadderSession();
-    lifecycle.prepareRequestedVariant(session.getSessionId(), "480p", "480p/segment0.m4s");
+    lifecycle.prepareRequestedVariant(session.getRegistration(), "480p", "480p/segment0.m4s");
     var failure = failureOf(session, "480p");
 
     listener.onHardwareEncoderFailed(failure);
@@ -83,8 +84,8 @@ class HardwareEncoderFailureListenerTest {
     var session = startedLadderSession();
     var sessionId = session.getSessionId();
     lifecycle.completeVariantSwitch(
-        lifecycle.prepareRequestedVariant(sessionId, "480p", "480p/segment0.m4s"));
-    lifecycle.prepareRequestedVariant(sessionId, "1080p", "1080p/segment1.m4s");
+        lifecycle.prepareRequestedVariant(reg(sessionId), "480p", "480p/segment0.m4s"));
+    lifecycle.prepareRequestedVariant(reg(sessionId), "1080p", "1080p/segment1.m4s");
 
     listener.onHardwareEncoderFailed(failureOf(session, "480p"));
 

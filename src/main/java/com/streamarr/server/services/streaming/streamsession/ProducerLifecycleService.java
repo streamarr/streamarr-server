@@ -343,14 +343,15 @@ public class ProducerLifecycleService {
    * which the caller passes to every later {@link #recoverResolved}.
    */
   public SegmentRequest prepareRequestedVariant(
-      UUID sessionId, String variantLabel, String segmentName) {
+      @NonNull StreamSessionRegistration registration, String variantLabel, String segmentName) {
+    var sessionId = registration.streamSessionId();
     var prepared =
         withSessionVariants(
             sessionId,
             lookup -> {
               var request =
                   SegmentRequest.builder()
-                      .sessionId(sessionId)
+                      .registration(registration)
                       .variantLabel(variantLabel)
                       .segmentName(segmentName)
                       .arrival(requestArrivals.incrementAndGet())
@@ -483,14 +484,17 @@ public class ProducerLifecycleService {
    * variant's job attempt writes every rendition (ADR 0043).
    */
   public SegmentRequest prepareAudioRenditionRequest(
-      @NonNull UUID sessionId, int streamIndex, @NonNull String segmentName) {
+      @NonNull StreamSessionRegistration registration,
+      int streamIndex,
+      @NonNull String segmentName) {
+    var sessionId = registration.streamSessionId();
     var storedName = SegmentNames.storedAudioRenditionSegmentName(streamIndex, segmentName);
     return withSessionVariants(
         sessionId,
         lookup -> {
           var request =
               SegmentRequest.builder()
-                  .sessionId(sessionId)
+                  .registration(registration)
                   .variantLabel(requestedVariantOr(sessionId))
                   .segmentName(storedName)
                   .audioRenditionStreamIndex(OptionalInt.of(streamIndex))
@@ -522,7 +526,7 @@ public class ProducerLifecycleService {
     }
 
     return SegmentRequest.builder()
-        .sessionId(request.sessionId())
+        .registration(request.registration())
         .variantLabel(requestedVariantOr(request.sessionId()))
         .segmentName(request.segmentName())
         .audioRenditionStreamIndex(request.audioRenditionStreamIndex())

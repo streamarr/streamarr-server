@@ -7,9 +7,8 @@ import java.util.UUID;
 import lombok.NonNull;
 
 /**
- * The stored segments of each stream session. A caller that holds a registration passes it,
- * although the store still finds segments by identifier and cannot tell two starts apart. Of the
- * callers outside tests, only segment delivery holds none and asks by identifier.
+ * The stored segments of each stream session. Callers outside tests pass a registration, although
+ * the store still finds segments by identifier and cannot tell two starts apart.
  */
 public interface SegmentStore {
 

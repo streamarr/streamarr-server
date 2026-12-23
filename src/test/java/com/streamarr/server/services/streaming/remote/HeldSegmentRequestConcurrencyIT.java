@@ -463,8 +463,8 @@ class HeldSegmentRequestConcurrencyIT {
       rig.lifecycle().startFirstListedVariant(session);
       var job = encodingWorker.nextJob();
       var delivery =
-          requests.submit(
-              () -> rig.coordinator().deliver(session.getSessionId(), "480p", "480p/segment0.m4s"));
+          requests.submit(() ->
+              rig.coordinator().deliver(session.getRegistration(), "480p", "480p/segment0.m4s"));
       transcodeExecutor.awaitLooks(1);
 
       encodingWorker.offerEncoders(libx264);
@@ -501,7 +501,7 @@ class HeldSegmentRequestConcurrencyIT {
   private Future<SegmentDelivery> deliverAsync(StreamSession session) {
     return requests.submit(() ->
         rig.coordinator()
-            .deliver(session.getSessionId(), StreamSession.defaultVariant(), SEGMENT_NAME));
+            .deliver(session.getRegistration(), StreamSession.defaultVariant(), SEGMENT_NAME));
   }
 
   // Removes the session and forgets it, as destroying the session does.

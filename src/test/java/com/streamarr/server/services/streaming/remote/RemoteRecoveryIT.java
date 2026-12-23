@@ -170,7 +170,7 @@ class RemoteRecoveryIT {
 
         var delivery =
             rig.coordinator()
-                .deliver(streamSessionId, StreamSession.defaultVariant(), "segment0.m4s");
+                .deliver(reg(streamSessionId), StreamSession.defaultVariant(), "segment0.m4s");
 
         var media =
             switch (delivery) {
@@ -213,7 +213,8 @@ class RemoteRecoveryIT {
             () -> !sharedSessions.isRunning(reg(streamSessionId), StreamSession.defaultVariant()));
 
     var delivery =
-        rig.coordinator().deliver(streamSessionId, StreamSession.defaultVariant(), "segment0.m4s");
+        rig.coordinator()
+            .deliver(reg(streamSessionId), StreamSession.defaultVariant(), "segment0.m4s");
 
     assertThat(delivery).isInstanceOf(SegmentDelivery.Unrecoverable.class);
     assertThat(rig.session().getHandle().orElseThrow().status()).isEqualTo(TranscodeStatus.FAILED);
@@ -251,7 +252,8 @@ class RemoteRecoveryIT {
     startThenKillInitialAttempt(rig, List.of(worker));
 
     var delivery =
-        rig.coordinator().deliver(streamSessionId, StreamSession.defaultVariant(), "segment1.m4s");
+        rig.coordinator()
+            .deliver(reg(streamSessionId), StreamSession.defaultVariant(), "segment1.m4s");
 
     var media =
         switch (delivery) {
@@ -321,7 +323,7 @@ class RemoteRecoveryIT {
 
       var delivery =
           rig.coordinator()
-              .deliver(streamSessionId, StreamSession.defaultVariant(), "segment1.m4s");
+              .deliver(reg(streamSessionId), StreamSession.defaultVariant(), "segment1.m4s");
 
       assertThat(delivery).isInstanceOf(SegmentDelivery.Unrecoverable.class);
       assertThat(initializationSegmentMismatches(meterRegistry))

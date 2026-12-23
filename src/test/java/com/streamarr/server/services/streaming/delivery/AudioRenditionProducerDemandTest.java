@@ -254,7 +254,7 @@ class AudioRenditionProducerDemandTest {
     var initialization = SegmentNames.storedSegmentName(variantLabel, "init.mp4");
     segmentStore.addSegment(reg(sessionId), initialization, new byte[] {1});
 
-    assertThat(coordinator.deliver(sessionId, variantLabel, initialization))
+    assertThat(coordinator.deliver(reg(sessionId), variantLabel, initialization))
         .isInstanceOf(SegmentDelivery.Ready.class);
   }
 
@@ -600,7 +600,8 @@ class AudioRenditionProducerDemandTest {
       deliveredVideo(sessionId, FIRST_LISTED_VARIANT, index);
     }
 
-    waiting(() -> coordinator.deliver(sessionId, SWITCHED_VARIANT, videoName(SWITCHED_VARIANT, 3)));
+    waiting(() ->
+        coordinator.deliver(reg(sessionId), SWITCHED_VARIANT, videoName(SWITCHED_VARIANT, 3)));
     return sessionId;
   }
 
@@ -642,7 +643,7 @@ class AudioRenditionProducerDemandTest {
   }
 
   private Callable<SegmentDelivery> audio(UUID sessionId, int track, String segmentName) {
-    return () -> coordinator.deliverAudioRendition(sessionId, track, segmentName);
+    return () -> coordinator.deliverAudioRendition(reg(sessionId), track, segmentName);
   }
 
   private Callable<SegmentDelivery> video(UUID sessionId, int segmentIndex) {
@@ -651,7 +652,7 @@ class AudioRenditionProducerDemandTest {
 
   private Callable<SegmentDelivery> video(UUID sessionId, String variantLabel, int segmentIndex) {
     return () ->
-        coordinator.deliver(sessionId, variantLabel, videoName(variantLabel, segmentIndex));
+        coordinator.deliver(reg(sessionId), variantLabel, videoName(variantLabel, segmentIndex));
   }
 
   private BoundedTask<SegmentDelivery> inFlight(Callable<SegmentDelivery> request) {
@@ -699,7 +700,7 @@ class AudioRenditionProducerDemandTest {
 
   private void deliveredStoredVideo(UUID sessionId, String variantLabel, int segmentIndex) {
     var delivery =
-        coordinator.deliver(sessionId, variantLabel, videoName(variantLabel, segmentIndex));
+        coordinator.deliver(reg(sessionId), variantLabel, videoName(variantLabel, segmentIndex));
 
     assertThat(StoredSegments.bytes(delivery)).containsExactly(1);
   }

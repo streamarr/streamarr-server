@@ -713,7 +713,7 @@ class HardwareEncoderFailureRangeTest {
 
     var delivery =
         coordinator.deliver(
-            job.sessionId(),
+            job.registration(),
             job.variantLabel(),
             SegmentNames.storedSegmentName(job.variantLabel(), SegmentNames.mediaSegmentName(0)));
 

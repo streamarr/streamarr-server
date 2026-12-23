@@ -103,7 +103,7 @@ class SupersededSegmentRequestTest {
 
   private CompletableFuture<SegmentDelivery> deliverAsync(UUID sessionId, int segmentIndex) {
     return CompletableFuture.supplyAsync(
-        () -> coordinator.deliver(sessionId, VARIANT, segmentName(segmentIndex)), requests);
+        () -> coordinator.deliver(reg(sessionId), VARIANT, segmentName(segmentIndex)), requests);
   }
 
   // Returns once the request has looked at its variant and found no segment, so that it is held.

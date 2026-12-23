@@ -301,7 +301,6 @@ class HlsCopySeekSmokeTest {
     var session = createSession(source);
 
     assertThat(positions.source()).isEqualTo(keyframeSource);
-    var sessionId = session.getSessionId();
 
     assertThat(session.getTranscodeDecision().transcodeMode()).isEqualTo(TranscodeMode.REMUX);
     assertThat(gridSlotCount(session))
@@ -323,7 +322,8 @@ class HlsCopySeekSmokeTest {
 
     killProducerAndDropSegmentsFrom(session, SEEK_SEGMENT, copySegmentSeconds.size());
     var delivery =
-        coordinator.deliver(sessionId, StreamSession.defaultVariant(), SEEK_SEGMENT_NAME);
+        coordinator.deliver(
+            session.getRegistration(), StreamSession.defaultVariant(), SEEK_SEGMENT_NAME);
 
     assertThat(delivery).isInstanceOf(SegmentDelivery.Ready.class);
     assertThat(videoPresentationTimes(session))
@@ -356,7 +356,6 @@ class HlsCopySeekSmokeTest {
         workerFixture.worker().generateMedia(sourceRoot.resolve("long-gop.mkv"), LONG_GOP_MATROSKA);
     storeProbeWithKeyframes(source);
     var session = createSession(source);
-    var sessionId = session.getSessionId();
 
     assertThat(session.getTranscodeDecision().transcodeMode()).isEqualTo(TranscodeMode.REMUX);
     assertThat(
@@ -374,7 +373,8 @@ class HlsCopySeekSmokeTest {
     var firstPresentations = new ArrayList<Double>();
     for (var index = 0; index < 4; index++) {
       var name = SegmentNames.mediaSegmentName(index);
-      assertThat(coordinator.deliver(sessionId, StreamSession.defaultVariant(), name))
+      assertThat(
+              coordinator.deliver(session.getRegistration(), StreamSession.defaultVariant(), name))
           .isInstanceOf(SegmentDelivery.Ready.class);
       firstPresentations.add(
           videoPresentationTimes(session, name).stream().min(Double::compare).orElseThrow());
@@ -389,7 +389,9 @@ class HlsCopySeekSmokeTest {
     var fromStart = videoPresentationTimes(session, seekSegmentName);
 
     killProducerAndDropSegmentsFrom(session, seekSegment, 4);
-    var delivery = coordinator.deliver(sessionId, StreamSession.defaultVariant(), seekSegmentName);
+    var delivery =
+        coordinator.deliver(
+            session.getRegistration(), StreamSession.defaultVariant(), seekSegmentName);
 
     assertThat(delivery).isInstanceOf(SegmentDelivery.Ready.class);
     assertThat(videoPresentationTimes(session, seekSegmentName))
@@ -412,7 +414,6 @@ class HlsCopySeekSmokeTest {
                 sourceRoot.resolve("paced-audio-tail.mkv"), VIDEO_ENDS_LONG_BEFORE_AUDIO_MATROSKA);
     storeProbeWithoutStreamEndTimes(probeWithKeyframes(source));
     var session = createSession(source);
-    var sessionId = session.getSessionId();
     var firstAttempt = session.getHandle().orElseThrow().attemptId();
 
     assertThat(session.getTranscodeDecision().transcodeMode()).isEqualTo(TranscodeMode.REMUX);
@@ -425,8 +426,9 @@ class HlsCopySeekSmokeTest {
             (advertised, expected) -> assertThat(advertised).isCloseTo(expected, within(0.1)));
     var lastSegment = SegmentNames.mediaSegmentName(1);
     var delivery =
-        CompletableFuture.supplyAsync(
-            () -> coordinator.deliver(sessionId, StreamSession.defaultVariant(), lastSegment));
+        CompletableFuture.supplyAsync(() ->
+            coordinator.deliver(
+                session.getRegistration(), StreamSession.defaultVariant(), lastSegment));
 
     assertThat(delivery)
         .succeedsWithin(Duration.ofSeconds(90))
@@ -436,8 +438,8 @@ class HlsCopySeekSmokeTest {
         .isEqualTo(firstAttempt);
     var audio = renditionsOf(session).defaultTrackStreamIndex();
     assertThat(
-            CompletableFuture.supplyAsync(
-                () -> coordinator.deliverAudioRendition(sessionId, audio, lastSegment)))
+            CompletableFuture.supplyAsync(() ->
+                coordinator.deliverAudioRendition(session.getRegistration(), audio, lastSegment)))
         .succeedsWithin(Duration.ofSeconds(90))
         .isInstanceOf(SegmentDelivery.Ready.class);
     var fromMediaTimeZero = workerFixture.worker().audioPacketHashesFromMediaTimeZero(source);

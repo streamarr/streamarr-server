@@ -1609,7 +1609,6 @@ class HdrStreamCopySmokeTest {
   // Stops the finished attempt, drops its initialization segment and the replaced media segment,
   // and requests that segment, so a replacement attempt seeks to the keyframe that opens it.
   private byte[] replacementInitializationSegment(StreamSession session) throws Exception {
-    var sessionId = session.getSessionId();
     workerFixture.worker().killProducer(session.getHandle().orElseThrow().attemptId());
     await()
         .atMost(Duration.ofSeconds(10))
@@ -1622,7 +1621,7 @@ class HdrStreamCopySmokeTest {
 
     var delivery =
         coordinator.deliver(
-            sessionId,
+            session.getRegistration(),
             StreamSession.defaultVariant(),
             SegmentNames.mediaSegmentName(REPLACED_SEGMENT));
 

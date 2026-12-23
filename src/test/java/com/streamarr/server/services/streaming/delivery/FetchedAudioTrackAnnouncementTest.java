@@ -118,7 +118,7 @@ class FetchedAudioTrackAnnouncementTest {
 
     assertThat(
             StoredSegments.bytes(
-                coordinator.deliverAudioRendition(sessionId, OTHER_TRACK, "init.mp4")))
+                coordinator.deliverAudioRendition(reg(sessionId), OTHER_TRACK, "init.mp4")))
         .isEqualTo(renditionBytes(OTHER_TRACK, "init.mp4"));
     assertThat(announcements()).isEmpty();
 
@@ -134,7 +134,8 @@ class FetchedAudioTrackAnnouncementTest {
   void shouldAnnounceNoFetchedAudioTrackWhenAnAudioRequestIsAnsweredWithoutASegment() {
     var sessionId = startedRenditionsSession();
 
-    var delivery = coordinator.deliverAudioRendition(sessionId, OTHER_TRACK, "segment999999.m4s");
+    var delivery =
+        coordinator.deliverAudioRendition(reg(sessionId), OTHER_TRACK, "segment999999.m4s");
 
     assertThat(delivery).isInstanceOf(SegmentDelivery.SessionEnded.class);
     assertThat(announcements()).isEmpty();
@@ -153,7 +154,8 @@ class FetchedAudioTrackAnnouncementTest {
     var sessionId = startedRenditionsSession();
     var looks = transcodeExecutor.livenessChecks();
     var held =
-        inFlight(() -> coordinator.deliverAudioRendition(sessionId, OTHER_TRACK, "segment1.m4s"));
+        inFlight(
+            () -> coordinator.deliverAudioRendition(reg(sessionId), OTHER_TRACK, "segment1.m4s"));
     transcodeExecutor.awaitLivenessCheckCount(looks + 1);
     assertThat(announcements()).isEmpty();
 
@@ -213,11 +215,13 @@ class FetchedAudioTrackAnnouncementTest {
     storeBothRenditions(sessionId, 3, 4);
     events.holdNextAnnouncement();
     var first =
-        inFlight(() -> coordinator.deliverAudioRendition(sessionId, DEFAULT_TRACK, "segment3.m4s"));
+        inFlight(
+            () -> coordinator.deliverAudioRendition(reg(sessionId), DEFAULT_TRACK, "segment3.m4s"));
     events.awaitHeldAnnouncement();
     segmentStore.holdReads(Set.of(storedName(OTHER_TRACK, "segment3.m4s")));
     var second =
-        inFlight(() -> coordinator.deliverAudioRendition(sessionId, OTHER_TRACK, "segment3.m4s"));
+        inFlight(
+            () -> coordinator.deliverAudioRendition(reg(sessionId), OTHER_TRACK, "segment3.m4s"));
     segmentStore.awaitHeldReaders(1);
     segmentStore.releaseReads(1);
     await()
@@ -250,7 +254,8 @@ class FetchedAudioTrackAnnouncementTest {
     storeRendition(sessionId, OTHER_TRACK, "segment3.m4s");
     segmentStore.holdReads(Set.of(storedName(OTHER_TRACK, "segment3.m4s")));
     var request =
-        inFlight(() -> coordinator.deliverAudioRendition(sessionId, OTHER_TRACK, "segment3.m4s"));
+        inFlight(
+            () -> coordinator.deliverAudioRendition(reg(sessionId), OTHER_TRACK, "segment3.m4s"));
     segmentStore.awaitHeldReaders(1);
 
     runtimeRegistry.removeById(sessionId);
@@ -292,7 +297,7 @@ class FetchedAudioTrackAnnouncementTest {
 
     assertThat(
             StoredSegments.bytes(
-                coordinator.deliverAudioRendition(sessionId, streamIndex, segmentName)))
+                coordinator.deliverAudioRendition(reg(sessionId), streamIndex, segmentName)))
         .isEqualTo(renditionBytes(streamIndex, segmentName));
   }
 

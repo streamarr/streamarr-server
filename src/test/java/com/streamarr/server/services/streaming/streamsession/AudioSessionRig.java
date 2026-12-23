@@ -173,7 +173,7 @@ public final class AudioSessionRig {
   /** The player asks for the variant's first media segment, which starts the variant's job. */
   void requestVariant(StreamSession session, String variantLabel) {
     lifecycle.prepareRequestedVariant(
-        session.getSessionId(), variantLabel, variantLabel + "/segment0.m4s");
+        session.getRegistration(), variantLabel, variantLabel + "/segment0.m4s");
   }
 
   Outcome<StreamSession, CreateStreamSessionRejection> requestSession(

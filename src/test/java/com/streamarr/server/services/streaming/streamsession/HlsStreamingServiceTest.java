@@ -15,6 +15,7 @@ import static com.streamarr.server.fixtures.ClientCapabilityDeclarationFixture.h
 import static com.streamarr.server.fixtures.HlsStreamingServiceFixture.hlsStreamingServiceBuilder;
 import static com.streamarr.server.fixtures.PlaybackLanguagePreferencesFixture.noLanguagePreferences;
 import static com.streamarr.server.fixtures.PlaybackProbeServiceFixture.playbackProbeServiceBuilder;
+import static com.streamarr.server.fixtures.Registrations.reg;
 import static com.streamarr.server.fixtures.StreamSessionFixture.createStreamSessionCommand;
 import static com.streamarr.server.fixtures.StreamSessionFixture.createStreamSessionCommandBuilder;
 import static com.streamarr.server.fixtures.StreamSessionFixture.defaultLadderSessionBuilder;
@@ -3789,7 +3790,7 @@ class HlsStreamingServiceTest {
       accepted(serverSettings.changeEncoderPreset(serverAdmin, "SLOWER"));
 
       producerLifecycle.prepareRequestedVariant(
-          session.getSessionId(), "1080p", "1080p/segment1.m4s");
+          session.getRegistration(), "1080p", "1080p/segment1.m4s");
 
       assertThat(transcodeExecutor.getStartedRequests().getLast())
           .extracting(
@@ -5746,8 +5747,7 @@ class HlsStreamingServiceTest {
     var variant = StreamSession.defaultVariant();
     var looks = transcodeExecutor.livenessChecks(switchedId, variant);
     var held =
-        CompletableFuture.supplyAsync(
-            () -> coordinator.deliver(switchedId, variant, "segment0.m4s"));
+        CompletableFuture.supplyAsync(() -> coordinator.deliver(switched, variant, "segment0.m4s"));
     transcodeExecutor.awaitLivenessCheckCount(switchedId, variant, looks + 1);
 
     transcodeExecutor.failTerminally(switchedId, TranscodeFailure.INVALID_SPECIFICATION);
@@ -8558,12 +8558,12 @@ class HlsStreamingServiceTest {
     var id = session.getSessionId();
     registry.save(session);
     lifecycle.startFirstListedVariant(session);
-    var older = lifecycle.prepareRequestedVariant(id, "1080p", "1080p/segment1.m4s");
-    var seek = lifecycle.prepareRequestedVariant(id, "1080p", "1080p/segment40.m4s");
+    var older = lifecycle.prepareRequestedVariant(reg(id), "1080p", "1080p/segment1.m4s");
+    var seek = lifecycle.prepareRequestedVariant(reg(id), "1080p", "1080p/segment40.m4s");
 
     assertThat(lifecycle.recoverResolved(seek).result()).isEqualTo(RecoveryResult.WAITING);
     assertThat(lifecycle.recoverResolved(older).result()).isEqualTo(RecoveryResult.SUPERSEDED);
-    assertThat(lifecycle.prepareAudioRenditionRequest(id, 1, "init.mp4").variantLabel())
+    assertThat(lifecycle.prepareAudioRenditionRequest(reg(id), 1, "init.mp4").variantLabel())
         .isEqualTo("1080p");
     assertThat(
             registry
@@ -9897,9 +9897,8 @@ class HlsStreamingServiceTest {
   // The player plays 480p, then asks for 1080p. The session keeps 480p as its left variant while
   // that request finds no segment. The switch finishes after the test.
   private HeldSwitch switchTo1080p(StreamSession session) {
-    var sessionId = session.getSessionId();
     upload(session, "480p", "480p/segment0.m4s");
-    assertThat(coordinator.deliver(sessionId, "480p", "480p/segment0.m4s"))
+    assertThat(coordinator.deliver(session.getRegistration(), "480p", "480p/segment0.m4s"))
         .isInstanceOf(SegmentDelivery.Ready.class);
     var switching = new HeldSwitch(session);
     heldSwitches.add(switching);
@@ -9922,7 +9921,7 @@ class HlsStreamingServiceTest {
       segmentStore.afterNextMiss(this::hold);
       delivery =
           CompletableFuture.supplyAsync(
-              () -> coordinator.deliver(session.getSessionId(), "1080p", "1080p/segment1.m4s"),
+              () -> coordinator.deliver(session.getRegistration(), "1080p", "1080p/segment1.m4s"),
               Thread::startVirtualThread);
     }
 

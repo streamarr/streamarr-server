@@ -1,21 +1,17 @@
 package com.streamarr.server.fakes;
 
-import com.streamarr.server.domain.streaming.PlaybackState;
 import com.streamarr.server.domain.streaming.StreamSession;
 import com.streamarr.server.domain.streaming.StreamSessionRegistration;
-import com.streamarr.server.services.streaming.RuntimeStreamSessionRegistry;
+import com.streamarr.server.services.streaming.local.InMemoryStreamSessionRegistry;
 import java.time.Instant;
-import java.util.Collection;
-import java.util.Collections;
 import java.util.Map;
 import java.util.Optional;
 import java.util.UUID;
 import java.util.concurrent.ConcurrentHashMap;
-import java.util.concurrent.atomic.AtomicReference;
 
-public class FakeRuntimeStreamSessionRegistry implements RuntimeStreamSessionRegistry {
+/** The in-memory registry, with callbacks at the moments that a test needs to interleave. */
+public class FakeRuntimeStreamSessionRegistry extends InMemoryStreamSessionRegistry {
 
-  private final Map<UUID, StreamSession> sessions = new ConcurrentHashMap<>();
   private Runnable beforeNextRemoval = () -> {};
   private Runnable afterNextConditionalRemoval = () -> {};
   private final Map<UUID, Runnable> beforeNextLookup = new ConcurrentHashMap<>();
@@ -41,64 +37,26 @@ public class FakeRuntimeStreamSessionRegistry implements RuntimeStreamSessionReg
   }
 
   @Override
-  public void save(StreamSession session) {
-    sessions.put(session.getSessionId(), session);
-  }
-
-  @Override
-  public void touch(UUID sessionId, Instant accessedAt) {
-    sessions.computeIfPresent(
-        sessionId,
-        (_, session) -> {
-          if (accessedAt.isAfter(session.getLastAccessedAt())) {
-            session.setLastAccessedAt(accessedAt);
-          }
-
-          return session;
-        });
-  }
-
-  @Override
-  public void updatePlaybackState(UUID sessionId, int positionSeconds, PlaybackState state) {
-    sessions.computeIfPresent(
-        sessionId,
-        (_, session) -> {
-          session.updatePlaybackState(positionSeconds, state);
-          return session;
-        });
-  }
-
-  @Override
   public Optional<StreamSession> findById(UUID sessionId) {
     Optional.ofNullable(beforeNextLookup.remove(sessionId)).ifPresent(Runnable::run);
-    return Optional.ofNullable(sessions.get(sessionId));
+    return super.findById(sessionId);
   }
 
   @Override
   public Optional<StreamSession> removeById(UUID sessionId) {
     runBeforeRemoval();
-    return Optional.ofNullable(sessions.remove(sessionId));
+    return super.removeById(sessionId);
   }
 
   @Override
   public Optional<StreamSession> removeIfLastAccessedBefore(UUID sessionId, Instant cutoff) {
     runBeforeRemoval();
-    var removed = new AtomicReference<StreamSession>();
-    sessions.computeIfPresent(
-        sessionId,
-        (_, session) -> {
-          if (!session.getLastAccessedAt().isBefore(cutoff)) {
-            return session;
-          }
-
-          removed.set(session);
-          return null;
-        });
-    if (removed.get() != null) {
+    var removed = super.removeIfLastAccessedBefore(sessionId, cutoff);
+    if (removed.isPresent()) {
       runAfterConditionalRemoval();
     }
 
-    return Optional.ofNullable(removed.get());
+    return removed;
   }
 
   private void runAfterConditionalRemoval() {
@@ -111,15 +69,5 @@ public class FakeRuntimeStreamSessionRegistry implements RuntimeStreamSessionReg
     var callback = beforeNextRemoval;
     beforeNextRemoval = () -> {};
     callback.run();
-  }
-
-  @Override
-  public Collection<StreamSession> findAll() {
-    return Collections.unmodifiableCollection(sessions.values());
-  }
-
-  @Override
-  public int count() {
-    return sessions.size();
   }
 }

@@ -179,7 +179,7 @@ class EncoderPresetDispatchIT extends AbstractIntegrationTest {
     lifecycle
         .recoverResolved(
             earliestArrivingSegmentRequestBuilder()
-                .sessionId(session.getSessionId())
+                .registration(session.getRegistration())
                 .variantLabel(variantLabel)
                 .segmentName(variantLabel + "/segment2.m4s")
                 .build())
@@ -206,7 +206,7 @@ class EncoderPresetDispatchIT extends AbstractIntegrationTest {
     changePresetTo("MEDIUM");
 
     lifecycle.prepareRequestedVariant(
-        session.getSessionId(), laterLabel, laterLabel + "/segment2.m4s");
+        session.getRegistration(), laterLabel, laterLabel + "/segment2.m4s");
 
     var later = worker.nextJobs(1).getFirst();
     assertThat(firstJob.getVariant().getVariantLabel()).isNotEqualTo(laterLabel);

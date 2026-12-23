@@ -162,7 +162,8 @@ class HlsRecoveryContinuitySmokeTest {
 
     killProducerAndDropSegmentsFrom(session, 2);
 
-    var delivery = coordinator.deliver(sessionId, StreamSession.defaultVariant(), "segment2.m4s");
+    var delivery =
+        coordinator.deliver(reg(sessionId), StreamSession.defaultVariant(), "segment2.m4s");
 
     assertThat(delivery).isInstanceOf(SegmentDelivery.Ready.class);
     var replacementCommand =
@@ -203,7 +204,8 @@ class HlsRecoveryContinuitySmokeTest {
 
     killProducerAndDropSegmentsFrom(session, 1);
 
-    var delivery = coordinator.deliver(sessionId, StreamSession.defaultVariant(), "segment1.m4s");
+    var delivery =
+        coordinator.deliver(reg(sessionId), StreamSession.defaultVariant(), "segment1.m4s");
 
     assertThat(delivery)
         .as("the replacement attempt's initialization segment matched the stored one")

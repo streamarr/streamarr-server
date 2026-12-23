@@ -267,13 +267,10 @@ final class JobAttempts {
     return new ReportedJobAttemptEnd.Unknown();
   }
 
-  Optional<ActiveJobAttempt> releaseJobAttempt(ActiveJobAttempt attempt) {
-    if (end(attempt) != ActiveJobAttempt.State.RUNNING) {
-      return Optional.empty();
+  void releaseJobAttempt(ActiveJobAttempt attempt) {
+    if (end(attempt) == ActiveJobAttempt.State.RUNNING) {
+      wakeHeldRequests(attempt);
     }
-
-    wakeHeldRequests(attempt);
-    return Optional.of(attempt);
   }
 
   private ActiveJobAttempt.State end(ActiveJobAttempt attempt) {
