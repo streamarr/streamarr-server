@@ -10,10 +10,16 @@ import java.util.Optional;
 import java.util.UUID;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.atomic.AtomicReference;
+import lombok.NonNull;
 
 public class InMemoryStreamSessionRegistry implements RuntimeStreamSessionRegistry {
 
   private final ConcurrentHashMap<UUID, StreamSession> sessions = new ConcurrentHashMap<>();
+
+  @Override
+  public boolean register(@NonNull StreamSession session) {
+    return sessions.putIfAbsent(session.getSessionId(), session) == null;
+  }
 
   @Override
   public void save(StreamSession session) {
