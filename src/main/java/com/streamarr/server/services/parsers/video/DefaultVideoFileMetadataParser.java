@@ -42,7 +42,17 @@ public class DefaultVideoFileMetadataParser implements MetadataParser<VideoFileP
       return resultFromTitleAndYear(extractedMetadata.orElseThrow());
     }
 
-    return resultFromFilenameAsTitle(filenameWithoutIds);
+    return resultFromFilenameAsTitle(textBeforeId(filename).orElse(filenameWithoutIds));
+  }
+
+  private Optional<String> textBeforeId(String filename) {
+    var idMatcher = EXTERNAL_ID_TAG.matcher(filename);
+
+    if (!idMatcher.find()) {
+      return Optional.empty();
+    }
+
+    return Optional.of(filename.substring(0, idMatcher.start())).filter(StringUtils::isNotBlank);
   }
 
   private Optional<VideoFileParserResult> resultFromTitleAndYear(ExtractedMetadata metadata) {

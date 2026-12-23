@@ -69,6 +69,31 @@ class DefaultVideoFileMetadataParserTest {
     assertThat(result.year()).isNull();
   }
 
+  @ParameterizedTest
+  @CsvSource({
+    "Harbor [imdb-tt7654321].mkv, Harbor",
+    "Harbor {tmdb-1997}.mkv, Harbor",
+    "Harbor (tvdb-1997).mkv, Harbor",
+    "Harbor[tmdb-1997].mkv, Harbor",
+    "Harbor [tmdb-1997] Extended.mkv, Harbor"
+  })
+  @DisplayName("Should end the title at the provider id when the filename has no year")
+  void shouldEndTitleAtProviderIdWhenFilenameHasNoYear(String filename, String title) {
+    var result = defaultVideoFileMetadataParser.parse(filename).orElseThrow();
+
+    assertThat(result.title()).isEqualTo(title);
+    assertThat(result.year()).isNull();
+  }
+
+  @Test
+  @DisplayName("Should keep the title after the provider id when the filename starts with the id")
+  void shouldKeepTitleAfterProviderIdWhenFilenameStartsWithTheId() {
+    var result = defaultVideoFileMetadataParser.parse("{tmdb-1997} Harbor").orElseThrow();
+
+    assertThat(result.title()).isEqualTo("Harbor");
+    assertThat(result.year()).isNull();
+  }
+
   @Test
   @DisplayName("Should return empty when a year has only whitespace before it")
   void shouldReturnEmptyWhenYearHasOnlyWhitespaceBeforeIt() {
