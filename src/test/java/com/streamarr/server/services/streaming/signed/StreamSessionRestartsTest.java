@@ -84,7 +84,7 @@ class StreamSessionRestartsTest {
       StreamDelivery delivery) throws Exception {
     var missing = missingSessionThatDelivers(delivery);
 
-    try (var starting = request(missing)) {
+    try (var restarting = request(missing)) {
       awaitAuthorityCheck();
 
       try (var waiting = request(missing)) {
@@ -95,7 +95,7 @@ class StreamSessionRestartsTest {
             .isInstanceOf(StreamSessionStartsLaterException.class);
       }
 
-      assertThat(starting.isDone()).isFalse();
+      assertThat(restarting.isDone()).isFalse();
     }
   }
 
@@ -107,7 +107,7 @@ class StreamSessionRestartsTest {
       throws Exception {
     var missing = missingSessionThatDelivers(StreamDelivery.HLS);
 
-    try (var starting = request(missing)) {
+    try (var restarting = request(missing)) {
       awaitAuthorityCheck();
       heldRequests.wakeEveryRequestForShutdown();
 
@@ -116,7 +116,7 @@ class StreamSessionRestartsTest {
             .isInstanceOf(StreamSessionStartsLaterException.class);
       }
 
-      assertThat(starting.isDone()).isFalse();
+      assertThat(restarting.isDone()).isFalse();
     }
   }
 
@@ -128,13 +128,13 @@ class StreamSessionRestartsTest {
       throws Exception {
     var missing = missingSessionThatDelivers(StreamDelivery.HLS);
 
-    try (var starting = request(missing)) {
+    try (var restarting = request(missing)) {
       awaitAuthorityCheck();
 
       try (var waiting = request(missing)) {
         awaitHeld(waiting);
         // Only a request that looks for the stream session again after its wake runs this.
-        streams.afterNextSnapshot(() -> letItEnd(starting));
+        streams.afterNextSnapshot(() -> letItEnd(restarting));
 
         heldRequests.wakeEveryRequestForShutdown();
 
@@ -151,13 +151,13 @@ class StreamSessionRestartsTest {
       throws Exception {
     var missing = missingSessionThatDelivers(StreamDelivery.HLS);
 
-    try (var starting = request(missing)) {
+    try (var restarting = request(missing)) {
       awaitAuthorityCheck();
 
       try (var waiting = request(missing)) {
         awaitHeld(waiting);
 
-        letItEnd(starting);
+        letItEnd(restarting);
 
         assertThat(waiting.await(BOUND)).isFalse();
       }
@@ -193,10 +193,10 @@ class StreamSessionRestartsTest {
   }
 
   // No media file is stored, so the request ends without a stream session.
-  private void letItEnd(BoundedTask<?> starting) {
+  private void letItEnd(BoundedTask<?> restarting) {
     authorityAnswers.countDown();
     try {
-      starting.await(BOUND);
+      restarting.await(BOUND);
     } catch (Exception failure) {
       throw new AssertionError(failure);
     }
