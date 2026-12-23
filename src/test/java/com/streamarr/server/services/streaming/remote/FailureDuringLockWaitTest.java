@@ -1,6 +1,7 @@
 package com.streamarr.server.services.streaming.remote;
 
 import static com.streamarr.server.fixtures.RemoteWorkerFixtures.SOURCE_NAMESPACE_ID;
+import static com.streamarr.server.fixtures.RemoteWorkerFixtures.keyframeVerifiedHardwareEncoder;
 import static com.streamarr.server.fixtures.RemoteWorkerFixtures.softwareEncoder;
 import static com.streamarr.server.fixtures.StreamSessionFixture.defaultLadderSessionBuilder;
 import static com.streamarr.server.services.streaming.remote.LiveWorkerConnectionRegistryFixture.registered;
@@ -19,6 +20,8 @@ import com.streamarr.server.fakes.FakeSegmentStore;
 import com.streamarr.server.fixtures.StreamingRigFixture;
 import com.streamarr.server.properties.StreamingProperties;
 import com.streamarr.server.services.streaming.LeftVariantStop;
+import com.streamarr.server.services.streaming.delivery.SegmentDelivery;
+import com.streamarr.server.services.streaming.events.RequestedVariantHardwareEncoderFailedEvent;
 import com.streamarr.server.services.streaming.remote.PausingSegmentStore.PublicationPause;
 import com.streamarr.server.services.streaming.remote.variant.RemoteTranscodeExecutor;
 import com.streamarr.server.support.BoundedTask;
@@ -93,6 +96,42 @@ class FailureDuringLockWaitTest {
     assertThat(worker.commands()).noneMatch(EstablishWorkerSessionResponse::hasStopVariant);
     assertThat(workerSessions.isRunning(switching.getRegistration(), "480p")).isTrue();
     assertThat(workerSessions.isRunning(newcomer.getRegistration(), "480p")).isTrue();
+  }
+
+  @Test
+  @DisplayName(
+      "Should start no other job attempt and continue in software when the hardware encoder fails"
+          + " while a relocation waits for a dispatch")
+  void shouldStartNoOtherJobAttemptWhenTheHardwareEncoderFailsWhileARelocationWaitsForADispatch()
+      throws Exception {
+    var worker = ReportingWorker.connect(listener, hardwareWorker());
+    var session = registeredLadderSession();
+    rig.lifecycle().startFirstListedVariant(session);
+    var spare = ReportingWorker.connect(listener, hardwareWorker());
+
+    try (var otherDispatch = GatedDispatch.sending(listener);
+        var request =
+            BoundedTask.start(() ->
+                rig.coordinator().deliver(session.getSessionId(), "480p", "480p/segment100.m4s"))) {
+      await()
+          .atMost(BOUND)
+          .until(() -> request.isBlockedEntering(WorkerSessions.class, "stopVariant"));
+      reportFailed(
+          worker,
+          attemptOf(session, "480p"),
+          JobAttemptFailure.JOB_ATTEMPT_FAILURE_HARDWARE_ENCODER_FAILED);
+      otherDispatch.release();
+
+      assertThat(request.await(BOUND)).isInstanceOf(SegmentDelivery.Unrecoverable.class);
+    }
+
+    assertThat(spare.commands()).noneMatch(EstablishWorkerSessionResponse::hasStartVariant);
+    assertThat(events.getEventsOfType(RequestedVariantHardwareEncoderFailedEvent.class))
+        .containsExactly(
+            RequestedVariantHardwareEncoderFailedEvent.builder()
+                .streamSessionId(session.getSessionId())
+                .variantLabel("480p")
+                .build());
   }
 
   @Test
@@ -189,5 +228,10 @@ class FailureDuringLockWaitTest {
         .toBuilder()
         .setAvailableSlots(2)
         .build();
+  }
+
+  private static WorkerRegistration hardwareWorker() {
+    return registration(
+        UUID.randomUUID(), keyframeVerifiedHardwareEncoder(VIDEO_CODEC_FAMILY_H264, "h264_nvenc"));
   }
 }

@@ -209,6 +209,12 @@ final class JobAttempts {
         .contains(variantLabel);
   }
 
+  /** Whether a recorded failure rules out every later start of the variant. */
+  boolean refusesEveryStart(StreamSessionRegistration registration, String variantLabel) {
+    return terminalFailure(registration).isPresent()
+        || hasHardwareEncoderFailed(registration, variantLabel);
+  }
+
   Optional<ExecutionTargetId> refusedCopyStart(UUID jobAttemptId) {
     return Optional.ofNullable(refusedCopyStarts.get(jobAttemptId)).map(RefusedStart::target);
   }

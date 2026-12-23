@@ -375,6 +375,11 @@ abstract sealed class VariantLifecycle permits CopyVariantLifecycle, EncodeVaria
       return new Finished(RecoveryResult.SESSION_GONE);
     }
 
+    // The hardware encoder can fail after recovery first asked, and every start is then refused.
+    if (executor().hasHardwareEncoderFailed(media.registration(), media.label())) {
+      return new Finished(RecoveryResult.HARDWARE_ENCODER_FAILED);
+    }
+
     var handle = media.handle().orElseThrow();
     delivery.syncProgress(handle, media::stored, clock.instant());
     var running = executor().isRunning(media.registration(), media.label());

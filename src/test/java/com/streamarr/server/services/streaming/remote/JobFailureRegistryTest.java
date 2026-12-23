@@ -23,6 +23,7 @@ import com.streamarr.server.domain.streaming.StreamSessionRegistration;
 import com.streamarr.server.domain.streaming.TranscodeFailure;
 import com.streamarr.server.fakes.CapturingEventPublisher;
 import com.streamarr.server.services.events.streaming.WorkerCapacityGrantedEvent;
+import com.streamarr.server.services.streaming.StartRefusal;
 import com.streamarr.server.services.streaming.events.HardwareEncoderFailedEvent;
 import com.streamarr.server.services.streaming.events.VideoCopyOutputMismatchEvent;
 import com.streamarr.server.support.BoundedTask;
@@ -246,6 +247,28 @@ class JobFailureRegistryTest {
 
   @Test
   @DisplayName(
+      "Should refuse to start the variant again on any worker when its hardware encoder failed")
+  void shouldRefuseToStartTheVariantAgainOnAnyWorkerWhenItsHardwareEncoderFailed() {
+    var failed = start(HARDWARE_ENCODE);
+    resume.complete(null);
+    fail(failed, JOB_ATTEMPT_FAILURE_HARDWARE_ENCODER_FAILED);
+    var spare =
+        ReportingWorker.connect(
+            listener,
+            registration(
+                UUID.randomUUID(),
+                keyframeVerifiedHardwareEncoder(VIDEO_CODEC_FAMILY_H264, "h264_nvenc")));
+    var again = registered(job(HARDWARE_ENCODE, VARIANT));
+    var otherVariant = registered(job(HARDWARE_ENCODE, "480p"));
+
+    assertThat(sessions.dispatch(again, Optional.empty())).isEmpty();
+    assertThat(sessions.dispatchTo(spare.executionTarget(), again, Optional.empty()))
+        .isEqualTo(new JobDispatch.Refused(StartRefusal.INCOMPATIBLE));
+    assertThat(sessions.dispatch(otherVariant, Optional.empty())).isPresent();
+  }
+
+  @Test
+  @DisplayName(
       "Should acknowledge only once and leave the replacement alone when a stopped job fails")
   void shouldAcknowledgeOnlyOnceAndLeaveTheReplacementAloneWhenAStoppedJobFails() {
     var job = start(streamCopyDecision());
@@ -267,17 +290,19 @@ class JobFailureRegistryTest {
   }
 
   private VariantJob start(TranscodeDecision decision) {
-    var job =
-        VariantJob.newBuilder()
-            .setJobAttemptId(toProto(UUID.randomUUID()))
-            .setStreamSessionId(toProto(session))
-            .setSource(
-                MediaSourceRef.newBuilder().setSourceNamespaceId(toProto(SOURCE_NAMESPACE_ID)))
-            .setVariant(VariantSpec.newBuilder().setVariantLabel(VARIANT))
-            .setDecision(decision)
-            .build();
+    var job = job(decision, VARIANT);
     assertThat(sessions.dispatch(registered(job), Optional.empty())).isPresent();
     return job;
+  }
+
+  private VariantJob job(TranscodeDecision decision, String variantLabel) {
+    return VariantJob.newBuilder()
+        .setJobAttemptId(toProto(UUID.randomUUID()))
+        .setStreamSessionId(toProto(session))
+        .setSource(MediaSourceRef.newBuilder().setSourceNamespaceId(toProto(SOURCE_NAMESPACE_ID)))
+        .setVariant(VariantSpec.newBuilder().setVariantLabel(variantLabel))
+        .setDecision(decision)
+        .build();
   }
 
   private void fail(VariantJob job, JobAttemptFailure failure) {
