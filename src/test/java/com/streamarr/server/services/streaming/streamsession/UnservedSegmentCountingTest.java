@@ -369,14 +369,15 @@ class UnservedSegmentCountingTest {
           + " before the restart asked for it")
   void shouldCountARestartsSegmentWhenOnlyARequestFromBeforeTheRestartAskedForIt() {
     var ended = startStreamSession();
-    service.destroySession(ended.getSessionId());
-    var restarted = startAgain(ended);
-    store(restarted, 0);
+    registry.afterNextLookUp(() -> {
+      service.destroySession(ended.getSessionId());
+      store(startAgain(ended), 0);
+    });
 
     var delivery =
         coordinator.deliver(ended.getRegistration(), firstVariant(ended), storedName(ended, 0));
     assertThat(delivery).isInstanceOf(SegmentDelivery.SessionEnded.class);
-    service.destroySession(restarted.getSessionId());
+    service.destroySession(ended.getSessionId());
 
     assertThat(unservedSegments("session_ended")).isEqualTo(1);
   }
