@@ -4,7 +4,6 @@ import static com.streamarr.server.fixtures.PlaybackSessionFixture.acceptedPlayb
 import static com.streamarr.server.fixtures.PlaybackSessionFixture.playbackRequest;
 import static com.streamarr.server.fixtures.PlaybackSessionFixture.playbackServiceBuilder;
 import static com.streamarr.server.fixtures.PlaybackSessionFixture.startPlaybackBuilder;
-import static com.streamarr.server.fixtures.Registrations.reg;
 import static com.streamarr.server.fixtures.UnservedSegmentsFixture.unservedSegments;
 import static java.util.stream.Collectors.toSet;
 import static org.assertj.core.api.Assertions.assertThat;
@@ -54,10 +53,10 @@ class StreamingShutdownHookTest {
     var playback = playbackServiceBuilder(streams).executor(work::add).build();
     var command = startPlaybackBuilder().build();
     var initial = acceptedPlayback(playback.start(command));
-    var childId = initial.currentFormatAttempt().streamSessionId();
+    var child = initial.currentFormatAttempt().registration();
     playback.onVideoCopyOutputMismatch(
-        new VideoCopyOutputMismatchEvent(reg(childId), UUID.randomUUID(), "default"));
-    streams.destroySession(childId);
+        new VideoCopyOutputMismatchEvent(child, UUID.randomUUID(), "default"));
+    streams.destroySession(child.streamSessionId());
     assertThat(
             playback.access(playbackRequest(initial, command)).orElseThrow().currentFormatAttempt())
         .isInstanceOf(PlaybackFormatAttempt.Pending.class);
@@ -132,7 +131,7 @@ class StreamingShutdownHookTest {
     var initial = acceptedPlayback(playback.start(startPlaybackBuilder().build()));
     playback.onVideoCopyOutputMismatch(
         new VideoCopyOutputMismatchEvent(
-            reg(initial.currentFormatAttempt().streamSessionId()), UUID.randomUUID(), "default"));
+            initial.currentFormatAttempt().registration(), UUID.randomUUID(), "default"));
   }
 
   @Test

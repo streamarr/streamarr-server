@@ -3,10 +3,10 @@ package com.streamarr.server.services.streaming.playbacksession;
 import static java.util.stream.Collectors.toUnmodifiableSet;
 
 import com.streamarr.server.domain.streaming.DecisionReason;
+import com.streamarr.server.domain.streaming.StreamSessionRegistration;
 import com.streamarr.server.services.streaming.playbacksession.PlannedStreamSession.BudgetUse;
 import java.util.Optional;
 import java.util.Set;
-import java.util.UUID;
 import java.util.stream.Stream;
 import lombok.AccessLevel;
 import lombok.Builder;
@@ -30,7 +30,7 @@ record PendingStart(
     boolean hdrNotKeptNeverPlayed,
     // Each starting stream session whose hardware encoder failed. Its encode continues in software
     // once the playback session adopts it (ADR 0100).
-    @NonNull Set<UUID> failedHardwareEncoders) {
+    @NonNull Set<StreamSessionRegistration> failedHardwareEncoders) {
 
   PendingStart {
     if (failedContinuation.isPresent() && !recoversFromAFailedEncode(cause, budgetUse)) {
@@ -80,24 +80,24 @@ record PendingStart(
     return toBuilder().hdrNotKeptNeverPlayed(neverPlayed).build();
   }
 
-  PendingStart withTheFailedHardwareEncoderOf(@NonNull UUID streamSessionId) {
+  PendingStart withTheFailedHardwareEncoderOf(@NonNull StreamSessionRegistration registration) {
     return toBuilder()
         .failedHardwareEncoders(
-            Stream.concat(failedHardwareEncoders.stream(), Stream.of(streamSessionId))
+            Stream.concat(failedHardwareEncoders.stream(), Stream.of(registration))
                 .collect(toUnmodifiableSet()))
         .build();
   }
 
-  PendingStart withoutTheFailedHardwareEncoderOf(@NonNull UUID streamSessionId) {
+  PendingStart withoutTheFailedHardwareEncoderOf(@NonNull StreamSessionRegistration registration) {
     return toBuilder()
         .failedHardwareEncoders(
             failedHardwareEncoders.stream()
-                .filter(failed -> !failed.equals(streamSessionId))
+                .filter(failed -> !failed.equals(registration))
                 .collect(toUnmodifiableSet()))
         .build();
   }
 
-  boolean hardwareEncoderFailedIn(@NonNull UUID streamSessionId) {
-    return failedHardwareEncoders.contains(streamSessionId);
+  boolean hardwareEncoderFailedIn(@NonNull StreamSessionRegistration registration) {
+    return failedHardwareEncoders.contains(registration);
   }
 }

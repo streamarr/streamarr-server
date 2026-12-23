@@ -303,7 +303,7 @@ class RequestsDuringAnotherDispatchTest {
     assertThat(events.getEventsOfType(RequestedVariantHardwareEncoderFailedEvent.class))
         .containsExactly(
             RequestedVariantHardwareEncoderFailedEvent.builder()
-                .streamSessionId(session.getSessionId())
+                .registration(session.getRegistration())
                 .variantLabel("480p")
                 .build());
   }

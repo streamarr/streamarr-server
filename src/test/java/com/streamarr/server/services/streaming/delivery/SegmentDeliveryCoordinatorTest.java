@@ -1950,7 +1950,7 @@ class SegmentDeliveryCoordinatorTest {
   private static RequestedVariantHardwareEncoderFailedEvent softwareContinuationOf(
       UUID sessionId, String variantLabel) {
     return RequestedVariantHardwareEncoderFailedEvent.builder()
-        .streamSessionId(sessionId)
+        .registration(reg(sessionId))
         .variantLabel(variantLabel)
         .build();
   }

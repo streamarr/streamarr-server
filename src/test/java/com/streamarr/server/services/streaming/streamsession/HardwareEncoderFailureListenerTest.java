@@ -59,7 +59,7 @@ class HardwareEncoderFailureListenerTest {
     assertThat(events.getEventsOfType(RequestedVariantHardwareEncoderFailedEvent.class))
         .containsExactly(
             RequestedVariantHardwareEncoderFailedEvent.builder()
-                .streamSessionId(failure.streamSessionId())
+                .registration(failure.registration())
                 .variantLabel("480p")
                 .build());
   }

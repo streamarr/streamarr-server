@@ -72,6 +72,7 @@ import com.streamarr.server.domain.streaming.SourceContainer;
 import com.streamarr.server.domain.streaming.StreamDelivery;
 import com.streamarr.server.domain.streaming.StreamInfo;
 import com.streamarr.server.domain.streaming.StreamSession;
+import com.streamarr.server.domain.streaming.StreamSessionRegistration;
 import com.streamarr.server.domain.streaming.StreamSessionSubtitles;
 import com.streamarr.server.domain.streaming.StreamingOptions;
 import com.streamarr.server.domain.streaming.SubtitleDecision;
@@ -376,7 +377,8 @@ class StreamingResolverTest {
   void shouldReturnATypedClosedPayloadWhenPlaybackClosesDuringInitialCreation() {
     STUB_SERVICE.setNextResult(buildSession(UUID.randomUUID()));
     STUB_SERVICE.duringNextCreate(command ->
-        playbackSessions.closeOwningStream(buildSession(command.registration().streamSessionId())));
+        playbackSessions.closeOwningStream(
+            STUB_SERVICE.findSession(command.registration().streamSessionId()).orElseThrow()));
 
     var result = startPlayback(VideoQuality.AUTO);
 
@@ -3297,7 +3299,7 @@ class StreamingResolverTest {
     var created = createdPlayback(startPlayback(VideoQuality.AUTO));
     playbackSessions.onTerminalTranscodeFailure(
         TerminalTranscodeFailureEvent.builder()
-            .registration(reg(UUID.fromString(created.streamSessionId())))
+            .registration(registrationOf(created.streamSessionId()))
             .jobAttemptId(UUID.randomUUID())
             .variantLabel("default")
             .failure(failure)
@@ -3882,7 +3884,7 @@ class StreamingResolverTest {
 
     playbackSessions.onTerminalTranscodeFailure(
         TerminalTranscodeFailureEvent.builder()
-            .registration(reg(UUID.fromString(streamId)))
+            .registration(registrationOf(streamId))
             .jobAttemptId(UUID.randomUUID())
             .variantLabel("default")
             .failure(failure)
@@ -4205,9 +4207,16 @@ class StreamingResolverTest {
         .read(READ_PLAYBACK + ".currentFormatAttempt.streamSession.id", String.class);
   }
 
+  private static StreamSessionRegistration registrationOf(String streamSessionId) {
+    return STUB_SERVICE
+        .findSession(UUID.fromString(streamSessionId))
+        .orElseThrow()
+        .getRegistration();
+  }
+
   private static TerminalTranscodeFailureEvent invalidSpecificationOf(String streamSessionId) {
     return TerminalTranscodeFailureEvent.builder()
-        .registration(reg(UUID.fromString(streamSessionId)))
+        .registration(registrationOf(streamSessionId))
         .jobAttemptId(UUID.randomUUID())
         .variantLabel("default")
         .failure(TranscodeFailure.INVALID_SPECIFICATION)
@@ -4828,10 +4837,10 @@ class StreamingResolverTest {
     STUB_SERVICE.setNextResult(buildSession(UUID.randomUUID()));
     beforeTokenEncoding =
         parameters -> {
-          var childId =
-              UUID.fromString(parameters.getClaims().getClaim(TokenClaims.STREAM_SESSION_ID));
+          String childId = parameters.getClaims().getClaim(TokenClaims.STREAM_SESSION_ID);
           playbackSessions.onVideoCopyOutputMismatch(
-              new VideoCopyOutputMismatchEvent(reg(childId), UUID.randomUUID(), "default"));
+              new VideoCopyOutputMismatchEvent(
+                  registrationOf(childId), UUID.randomUUID(), "default"));
           throw new JwtEncodingException("Token signing unavailable");
         };
 
