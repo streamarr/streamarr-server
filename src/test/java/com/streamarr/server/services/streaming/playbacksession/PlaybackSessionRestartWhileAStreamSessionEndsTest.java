@@ -107,6 +107,25 @@ class PlaybackSessionRestartWhileAStreamSessionEndsTest {
     assertThatOnlyTheRestartPlays(service, restarted);
   }
 
+  // A stream session that starts for a switch can go idle before the switch completes.
+  @Test
+  @DisplayName(
+      "Should refuse the track switch and keep the earlier track playing when a sweep ends the"
+          + " stream session that the switch starts")
+  void shouldRefuseTheTrackSwitchAndKeepTheEarlierTrackWhenASweepEndsTheStreamSessionItStarts() {
+    streams.shapeSessions(PlaybackSessionRestartWhileAStreamSessionEndsTest::withASecondAudioTrack);
+    var service = playbackServiceBuilder(streams).build();
+    var earlier = startedOn(service);
+    streams.whileNextSessionStarts(() -> endBySweep(streams, service, theOneBeside(earlier)));
+
+    var answer = service.switchAudioTrack(switchToTheSecondTrackOf(earlier));
+
+    assertThat(answer)
+        .isEqualTo(Outcome.rejected(new AudioTrackSwitchRejection.StreamSessionFailed()));
+    assertThat(streams.getAllSessions()).containsExactly(earlier);
+    assertThat(playing(service)).isSameAs(earlier);
+  }
+
   @Test
   @DisplayName(
       "Should close the playback session when a sweep ends the stream session that a completed"
@@ -121,6 +140,13 @@ class PlaybackSessionRestartWhileAStreamSessionEndsTest {
 
     assertThat(streams.getAllSessions()).isEmpty();
     assertThat(service.holds(start.playbackSessionId())).isFalse();
+  }
+
+  private StreamSession theOneBeside(StreamSession earlier) {
+    return streams.getAllSessions().stream()
+        .filter(session -> session != earlier)
+        .findFirst()
+        .orElseThrow();
   }
 
   private StreamSession startedOn(PlaybackSessionService service) {
