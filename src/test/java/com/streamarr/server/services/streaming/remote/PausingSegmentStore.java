@@ -9,9 +9,9 @@ import com.streamarr.server.services.streaming.StoredSegment;
 import java.time.Duration;
 import java.util.Optional;
 import java.util.UUID;
+import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.TimeUnit;
-import java.util.concurrent.atomic.AtomicInteger;
 import java.util.concurrent.atomic.AtomicReference;
 
 /**
@@ -27,7 +27,7 @@ final class PausingSegmentStore implements SegmentStore {
   private final CountDownLatch released = new CountDownLatch(1);
   private final AtomicReference<PublicationPause> nextPause = new AtomicReference<>();
   private final AtomicReference<UUID> unanswered = new AtomicReference<>();
-  private final AtomicInteger waitingChecks = new AtomicInteger();
+  private final CompletableFuture<Void> firstWaitingCheck = new CompletableFuture<>();
   private final CountDownLatch answering = new CountDownLatch(1);
 
   enum PublicationPause {
@@ -58,8 +58,9 @@ final class PausingSegmentStore implements SegmentStore {
     unanswered.set(sessionId);
   }
 
-  boolean hasAWaitingCheck() {
-    return waitingChecks.get() > 0;
+  /** Completes once a check of that stream session's segments waits. */
+  CompletableFuture<Void> firstWaitingCheck() {
+    return firstWaitingCheck;
   }
 
   void answerEveryCheck() {
@@ -81,14 +82,12 @@ final class PausingSegmentStore implements SegmentStore {
   }
 
   private void awaitAnswer() {
-    waitingChecks.incrementAndGet();
+    firstWaitingCheck.complete(null);
     try {
       answering.await();
     } catch (InterruptedException e) {
       Thread.currentThread().interrupt();
       throw new AssertionError("Interrupted while a segment check waited for its answer", e);
-    } finally {
-      waitingChecks.decrementAndGet();
     }
   }
 

@@ -14,7 +14,8 @@ enum PauseCommand {
 
   Timer sendTimer(@NonNull MeterRegistry meterRegistry) {
     return Timer.builder(SEND_METRIC)
-        .description("How long the server took to send a command that pauses job attempts")
+        .description(
+            "How long the server tried to send a command that pauses or resumes job attempts")
         .tag("command", name().toLowerCase(Locale.ROOT))
         .register(meterRegistry);
   }

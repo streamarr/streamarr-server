@@ -11,7 +11,6 @@ import static com.streamarr.server.fixtures.StreamSessionFixture.defaultProbeBui
 import static com.streamarr.server.fixtures.StreamSessionFixture.directPlaySessionBuilder;
 import static com.streamarr.server.support.OutcomeTestSupport.accepted;
 import static org.assertj.core.api.Assertions.assertThat;
-import static org.assertj.core.api.Assertions.assertThatCode;
 import static org.awaitility.Awaitility.await;
 
 import com.streamarr.server.domain.media.MediaFile;
@@ -61,6 +60,7 @@ import java.util.Deque;
 import java.util.List;
 import java.util.OptionalDouble;
 import java.util.UUID;
+import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.TimeUnit;
 import java.util.stream.LongStream;
 import org.junit.jupiter.api.AfterEach;
@@ -758,13 +758,14 @@ class SeekPriorityIT {
     deliverAhead(other, 3);
     segmentStore.stopAnsweringFor(stuck.sessionId());
 
-    try (var upload = BoundedTask.start(() -> storeAsUpload(stuck.sessionId(), "480p", 10))) {
-      await().atMost(REQUEST_LIMIT).until(() -> upload.isDone() || segmentStore.hasAWaitingCheck());
+    worker.reportStarted(stuck.job());
+    var upload = worker.uploadMediaSegment(stuck.job(), 10);
+    assertThat(CompletableFuture.anyOf(segmentStore.firstWaitingCheck(), upload))
+        .succeedsWithin(REQUEST_LIMIT);
 
-      assertThat(request(other.sessionId(), segmentName(1)).delivery().await(REQUEST_LIMIT))
-          .isInstanceOf(SegmentDelivery.Ready.class);
-      assertThatCode(() -> upload.await(REQUEST_LIMIT)).doesNotThrowAnyException();
-    }
+    assertThat(request(other.sessionId(), segmentName(1)).delivery().await(REQUEST_LIMIT))
+        .isInstanceOf(SegmentDelivery.Ready.class);
+    assertThat(upload).succeedsWithin(REQUEST_LIMIT);
   }
 
   @Test
@@ -779,11 +780,12 @@ class SeekPriorityIT {
     var other = startPlaying(worker);
     segmentStore.stopAnsweringFor(stuck.sessionId());
     request(stuck.sessionId(), segmentName(10));
-    await().atMost(REQUEST_LIMIT).until(segmentStore::hasAWaitingCheck);
+    assertThat(segmentStore.firstWaitingCheck()).succeedsWithin(REQUEST_LIMIT);
 
-    try (var upload = BoundedTask.start(() -> storeAsUpload(other.sessionId(), "480p", 1))) {
-      assertThatCode(() -> upload.await(REQUEST_LIMIT)).doesNotThrowAnyException();
-    }
+    worker.reportStarted(other.job());
+    var upload = worker.uploadMediaSegment(other.job(), 1);
+
+    assertThat(upload).succeedsWithin(REQUEST_LIMIT);
   }
 
   @Test
