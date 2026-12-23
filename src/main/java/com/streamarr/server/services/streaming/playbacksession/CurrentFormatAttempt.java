@@ -1,9 +1,11 @@
 package com.streamarr.server.services.streaming.playbacksession;
 
+import com.streamarr.server.domain.streaming.DecisionReason;
 import com.streamarr.server.domain.streaming.StreamDelivery;
 import com.streamarr.server.domain.streaming.StreamSession;
 import com.streamarr.server.domain.streaming.StreamSessionRegistration;
 import com.streamarr.server.services.streaming.decision.SoftwareContinuation;
+import com.streamarr.server.services.streaming.playbacksession.PlannedStreamSession.BudgetUse;
 import java.util.Optional;
 import lombok.Builder;
 import lombok.NonNull;
@@ -24,8 +26,40 @@ sealed interface CurrentFormatAttempt {
   /** What a snapshot shows of it. */
   PlaybackFormatAttempt shown();
 
-  /** Waits for its planned stream session to start. */
-  record Pending(@NonNull PlannedStreamSession planned) implements CurrentFormatAttempt {
+  /** Waits for its planned stream session, and holds what only the start or a refusal settles. */
+  @Builder(toBuilder = true)
+  record Pending(
+      @NonNull PlannedStreamSession planned,
+      // The reason that the format attempt before gives this one: its failure, or a track switch
+      // that its player could not make in direct play.
+      @NonNull Optional<DecisionReason> cause,
+      // Only a pending format attempt can be refused, so only the one after a failed software
+      // continuation can still end playback with that continuation's failure.
+      @NonNull Optional<PlaybackSessionFailure> failedContinuation,
+      // A failed switch's stream session named HDR_NOT_KEPT and stored no media segment, so that
+      // SDR never played. The next one that starts keeps the name only if it plays SDR too.
+      boolean hdrNotKeptNeverPlayed,
+      // Its encode continues in software once the playback session adopts it (ADR 0100).
+      boolean hardwareEncoderFailed)
+      implements CurrentFormatAttempt {
+
+    public Pending {
+      if (failedContinuation.isPresent() && !recoversFromAFailedEncode(planned, cause)) {
+        throw new IllegalArgumentException(
+            "Only a counted recovery from a failed encode can follow a failed continuation");
+      }
+    }
+
+    private static boolean recoversFromAFailedEncode(
+        PlannedStreamSession planned, Optional<DecisionReason> cause) {
+      return cause.equals(Optional.of(DecisionReason.ENCODE_FAILED))
+          && planned.budgetUse() == BudgetUse.SPENDS_A_FORMAT_ATTEMPT;
+    }
+
+    static Pending of(PlannedStreamSession planned, Optional<DecisionReason> cause) {
+      return builder().planned(planned).cause(cause).failedContinuation(Optional.empty()).build();
+    }
+
     @Override
     public StreamSessionRegistration registration() {
       return planned.registration();

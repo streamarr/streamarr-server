@@ -5,11 +5,14 @@ import static com.streamarr.server.fixtures.StreamSessionFixture.directPlaySessi
 import static com.streamarr.server.fixtures.StreamSessionFixture.fullTranscodeDecision;
 import static com.streamarr.server.fixtures.StreamSessionFixture.remuxDecisionBuilder;
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatIllegalArgumentException;
 
+import com.streamarr.server.domain.streaming.DecisionReason;
 import com.streamarr.server.domain.streaming.StreamSession;
 import com.streamarr.server.domain.streaming.StreamSessionRegistration;
 import com.streamarr.server.domain.streaming.VideoFormatConstraint;
 import com.streamarr.server.domain.streaming.VideoQuality;
+import com.streamarr.server.services.streaming.playbacksession.CurrentFormatAttempt.Pending;
 import com.streamarr.server.services.streaming.playbacksession.CurrentFormatAttempt.Ready;
 import com.streamarr.server.services.streaming.playbacksession.PlannedStreamSession.BudgetUse;
 import java.util.Optional;
@@ -86,19 +89,65 @@ class CurrentFormatAttemptTest {
     assertThat(failedCopy.withoutHdrNotKept()).isEqualTo(failedCopy);
   }
 
+  // ADR 0100: a failed continuation fails the encode that it continued, and only the counted format
+  // attempt after that failure can end playback with the continuation's failure.
+  @ParameterizedTest(name = "{0}")
+  @MethodSource("startsThatRecoverFromNoFailedEncode")
+  @DisplayName(
+      "Should refuse the failure of a software continuation when the start is no counted recovery"
+          + " from a failed encode")
+  void shouldRefuseAFailedContinuationWhenTheStartIsNoCountedRecoveryFromAFailedEncode(
+      Pending start) {
+    var afterAFailure =
+        start.toBuilder()
+            .failedContinuation(Optional.of(new PlaybackSessionFailure.StartupFailed()));
+
+    assertThatIllegalArgumentException().isThrownBy(afterAFailure::build);
+  }
+
+  static Stream<Named<Pending>> startsThatRecoverFromNoFailedEncode() {
+    return Stream.of(
+        Named.of(
+            "the first format attempt",
+            Pending.of(
+                plannedBuilder(BudgetUse.SPENDS_A_FORMAT_ATTEMPT).build(), Optional.empty())),
+        Named.of(
+            "the software continuation itself",
+            Pending.of(
+                plannedBuilder(BudgetUse.SPENDS_NO_FORMAT_ATTEMPT).build(),
+                Optional.of(DecisionReason.HARDWARE_ENCODER_FAILED))),
+        Named.of(
+            "a counted recovery from a failed copy",
+            Pending.of(
+                plannedBuilder(BudgetUse.SPENDS_A_FORMAT_ATTEMPT).build(),
+                Optional.of(DecisionReason.COPY_FAILED))),
+        Named.of(
+            "a recovery from a failed encode that spends no format attempt",
+            Pending.of(
+                plannedBuilder(BudgetUse.SPENDS_NO_FORMAT_ATTEMPT).build(),
+                Optional.of(DecisionReason.ENCODE_FAILED))));
+  }
+
   private static StreamSession encode() {
     return defaultSessionBuilder().transcodeDecision(fullTranscodeDecision("h264")).build();
   }
 
   private static PlannedStreamSession planned(
       PlayingChoice whenCopying, PlayingChoice whenEncoding) {
+    return plannedBuilder(BudgetUse.SPENDS_A_FORMAT_ATTEMPT)
+        .playsWhenCopying(whenCopying)
+        .playsWhenEncoding(whenEncoding)
+        .build();
+  }
+
+  private static PlannedStreamSession.PlannedStreamSessionBuilder plannedBuilder(
+      BudgetUse budgetUse) {
     return PlannedStreamSession.builder()
         .registration(StreamSessionRegistration.forNewStreamSession())
         .widestVideoFormatConstraint(VideoFormatConstraint.COPY_OR_ENCODE)
         .softwareContinuation(Optional.empty())
-        .playsWhenCopying(whenCopying)
-        .playsWhenEncoding(whenEncoding)
-        .budgetUse(BudgetUse.SPENDS_A_FORMAT_ATTEMPT)
-        .build();
+        .playsWhenCopying(AUTO)
+        .playsWhenEncoding(AUTO)
+        .budgetUse(budgetUse);
   }
 }
