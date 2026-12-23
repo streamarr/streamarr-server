@@ -4,6 +4,8 @@ import static com.streamarr.server.fixtures.ProbeFixture.audioStreamBuilder;
 import static com.streamarr.server.fixtures.StreamSessionFixture.copySessionBuilder;
 import static com.streamarr.server.fixtures.StreamSessionFixture.defaultPlaybackAuthorityBuilder;
 import static com.streamarr.server.fixtures.StreamSessionFixture.defaultProbeBuilder;
+import static com.streamarr.server.fixtures.StreamSessionFixture.defaultSessionBuilder;
+import static com.streamarr.server.fixtures.StreamSessionFixture.fullTranscodeDecision;
 import static com.streamarr.server.fixtures.StreamSessionFixture.identityFor;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatIllegalArgumentException;
@@ -163,6 +165,73 @@ class PlaybackSessionStateTest {
 
     assertThat(next.retired()).isEmpty();
     assertThat(next.followed()).containsExactly(NEXT);
+  }
+
+  @Test
+  @DisplayName("Should answer the refusal when a failure returned the switch before it")
+  void shouldAnswerTheRefusalWhenAFailureReturnedTheSwitchBeforeIt() {
+    var request = aSwitchToEnglishSubtitles();
+    var returned =
+        starting()
+            .after(startOf(anEncode(PLAYING)))
+            .state()
+            .after(request)
+            .state()
+            .after(aFailedCopyOn(NEXT, LATER))
+            .state();
+
+    var refused = returned.after(aRefusalOf(NEXT, aNewStreamSession()));
+
+    assertThat(refused.state().current().registration()).isEqualTo(LATER);
+    assertThat(refused.state().failureOf(request.request().id()))
+        .contains(new TrackSwitchError.StreamSessionRefused(NO_CAPACITY));
+    assertThat(refused.step()).isEqualTo(Transition.stoppingQuietly(refused.state(), NEXT).step());
+  }
+
+  @Test
+  @DisplayName("Should change nothing when the client reports a start beside what plays")
+  void shouldChangeNothingWhenTheClientReportsAStartBesideWhatPlays() {
+    var switching = switching();
+    var report =
+        new PlaybackSessionEvent.FormatErrorReported(
+            NEXT.streamSessionId(), PlaybackFormatFailure.DECODE_ERROR, LATER);
+
+    assertThat(switching.after(report)).isEqualTo(Transition.quiet(switching));
+  }
+
+  @Test
+  @DisplayName(
+      "Should exclude the hardware encoder when it failed before another failure of the same start")
+  void shouldExcludeTheHardwareEncoderWhenItFailedBeforeAnotherFailureOfTheSameStart() {
+    var encode = anEncode(PLAYING);
+    var hardwareFailure = new StreamSessionFailure.RequestedVariantHardwareEncoderFailed(PLAYING);
+    var emptyAudio =
+        new StreamSessionFailure.CopiedStreamsWithoutSamples(PLAYING, Set.of(1), false);
+
+    var next =
+        starting()
+            .after(aReportOf(hardwareFailure, encode, aNewStreamSession()))
+            .state()
+            .after(aReportOf(emptyAudio, encode, NEXT))
+            .state();
+
+    assertThat(next.commandFor(NEXT))
+        .hasValueSatisfying(command ->
+            assertThat(command.excludedHardwareEncodeCodecFamilies()).containsExactly("h264"));
+  }
+
+  @Test
+  @DisplayName("Should announce the normal end when the copy that plays reaches it")
+  void shouldAnnounceTheNormalEndWhenTheCopyThatPlaysReachesIt() {
+    var ended =
+        playing()
+            .after(
+                new PlaybackSessionEvent.StreamSessionsFound(
+                    Optional.of(EVERY_SOURCE_STREAM_ENDED), false))
+            .state();
+
+    assertThat(ended.after(new PlaybackSessionEvent.ShortCopyEndedNormally(PLAYING)))
+        .isEqualTo(Transition.announcing(ended));
   }
 
   @Test
@@ -394,6 +463,10 @@ class PlaybackSessionStateTest {
     return new TrackSwitchRequested(request, SHOWN);
   }
 
+  private static StreamSessionRegistration aNewStreamSession() {
+    return StreamSessionRegistration.forNewStreamSession();
+  }
+
   private static CurrentFormatAttempt pendingOn(StreamSessionRegistration registration) {
     return CurrentFormatAttempt.Pending.of(planned(registration), Optional.empty());
   }
@@ -428,6 +501,14 @@ class PlaybackSessionStateTest {
     return copySessionBuilder(probe)
         .registration(PLAYING)
         .transcodeDecision(remux.toBuilder().audioDelivery(audio).build())
+        .build()
+        .facts();
+  }
+
+  private static StreamSessionFacts anEncode(StreamSessionRegistration registration) {
+    return defaultSessionBuilder()
+        .registration(registration)
+        .transcodeDecision(fullTranscodeDecision("h264"))
         .build()
         .facts();
   }
