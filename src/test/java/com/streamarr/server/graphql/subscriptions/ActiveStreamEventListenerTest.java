@@ -11,6 +11,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatCode;
 
 import com.streamarr.server.domain.media.MediaFile;
+import com.streamarr.server.domain.streaming.PlaybackState;
 import com.streamarr.server.domain.streaming.StreamSessionRegistration;
 import com.streamarr.server.fakes.CapturingEventPublisher;
 import com.streamarr.server.fakes.FakeAuthSessionRepository;
@@ -364,8 +365,13 @@ class ActiveStreamEventListenerTest {
 
     storeSegment(listener, playback, 5);
     runTasksAt(clock.instant());
+    var deliveredBeforeThePositionMoved = List.copyOf(delivered);
+    moveThePositionTo(playback, 30);
+    checkTheProducedRange(listener, playback);
+    runTasksAt(clock.instant());
 
-    assertThat(delivered).isEmpty();
+    assertThat(deliveredBeforeThePositionMoved).isEmpty();
+    assertThat(delivered).extracting(this::producedRangeOf).containsExactly(rangeOf(30, 36));
     assertThat(publicationFailures()).isZero();
   }
 
@@ -593,8 +599,18 @@ class ActiveStreamEventListenerTest {
   private void storeSegment(
       ActiveStreamEventListener listener, PlaybackSessionSnapshot playback, int index) {
     store(playback, index);
+    checkTheProducedRange(listener, playback);
+  }
+
+  private static void checkTheProducedRange(
+      ActiveStreamEventListener listener, PlaybackSessionSnapshot playback) {
     listener.onProducedRangeMayHaveMoved(
         new ProducedRangeMayHaveMovedEvent(playback.playbackSessionId()));
+  }
+
+  private static void moveThePositionTo(PlaybackSessionSnapshot playback, int positionSeconds) {
+    var ready = (PlaybackFormatAttempt.Ready) playback.currentFormatAttempt();
+    ready.session().updatePlaybackState(positionSeconds, PlaybackState.PLAYING);
   }
 
   private void store(PlaybackSessionSnapshot playback, int index) {
