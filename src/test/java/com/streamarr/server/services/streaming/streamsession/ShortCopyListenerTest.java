@@ -88,6 +88,29 @@ class ShortCopyListenerTest {
     assertThat(events.getEventsOfType(CopiedVariantRanShortEvent.class)).isEmpty();
   }
 
+  // The worker's report of the earlier start's job attempt arrives after the restart (ADR 0129).
+  @Test
+  @DisplayName(
+      "Should leave the restarted copy as it is when a job attempt from before the restart reports"
+          + " an early end")
+  void shouldLeaveTheRestartedCopyAsItIsWhenAJobAttemptFromBeforeTheRestartReportsAnEarlyEnd() {
+    var earlier = started(defaultSessionBuilder().build());
+    var report =
+        completionBuilderOf(earlier)
+            .sourceEndedEarly(Optional.of(new SourceEndedEarly(3, List.of(1))))
+            .build();
+    rig.streamingService().destroySession(earlier.getSessionId());
+    var restarted = started(defaultSessionBuilder().sessionId(earlier.getSessionId()).build());
+    storeSegments(restarted, 4);
+
+    listener.onJobAttemptCompleted(report);
+
+    assertThat(restarted.getLastSegmentWithSourceMedia()).isEmpty();
+    assertThat(restarted.getShortCopy()).isEmpty();
+    assertThat(events.getEventsOfType(CopiedVariantRanShortEvent.class)).isEmpty();
+    assertThat(events.getEventsOfType(ShortCopyEndedNormallyEvent.class)).isEmpty();
+  }
+
   // ADR 0052: a short copy that a source stream outlasts is a format failure of the copy.
   @Test
   @DisplayName(

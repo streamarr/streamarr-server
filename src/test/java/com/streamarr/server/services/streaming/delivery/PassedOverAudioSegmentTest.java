@@ -666,7 +666,7 @@ class PassedOverAudioSegmentTest {
   // Destroyed as the streaming service destroys a session: the registry forgets it first.
   private void destroy(UUID sessionId) {
     runtimeRegistry.removeById(sessionId);
-    coordinator.forgetSession(sessionId);
+    coordinator.forgetSession(reg(sessionId));
   }
 
   private void seekTo(UUID sessionId, int segmentIndex) throws Exception {

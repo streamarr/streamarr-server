@@ -522,7 +522,8 @@ class SessionReaperTest {
     var runningAttempt = session.getHandle().orElseThrow().attemptId();
     session.setLastAccessedAt(clock.instant().minusSeconds(120));
     // The sweep found the stream session idle and has yet to take its mutex.
-    beforeTheNextLock.set(() -> registry.touch(sessionId, clock.instant()));
+    beforeTheNextLock.set(
+        () -> registry.touch(registry.registrationOf(sessionId), clock.instant()));
 
     reaperBuilder().build().reapSessions();
 
@@ -580,7 +581,7 @@ class SessionReaperTest {
     try (var request =
         BoundedTask.start(() -> {
           awaitWithinBound(sweepStopsTheJobAttempt);
-          registry.touch(session.getSessionId(), clock.instant());
+          registry.touch(session.getRegistration(), clock.instant());
           return rig.coordinator()
               .deliver(session.getRegistration(), StreamSession.defaultVariant(), "segment5.m4s");
         })) {

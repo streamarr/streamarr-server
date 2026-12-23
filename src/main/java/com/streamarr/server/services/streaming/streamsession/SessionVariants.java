@@ -42,7 +42,7 @@ final class SessionVariants {
 
   private Optional<String> leftVariant(StreamSession session) {
     return switches
-        .selection(session.getSessionId())
+        .selection(session.getRegistration())
         .flatMap(
             state -> state.playingLabel().filter(label -> !label.equals(state.requestedLabel())))
         .filter(label -> session.getVariantHandle(label).isPresent());
@@ -53,7 +53,7 @@ final class SessionVariants {
     kept.add(requested.label());
     var playing =
         switches
-            .selection(requested.id())
+            .selection(requested.registration())
             .flatMap(VariantSwitchState::playingLabel)
             .filter(label -> !label.equals(requested.label()))
             .map(requested::sibling);
@@ -61,9 +61,9 @@ final class SessionVariants {
         .filter(sibling -> lifecycle(sibling).canProduceWithoutRelocation(sibling, index))
         .ifPresent(sibling -> kept.add(sibling.label()));
     if (kept.size() > 1) {
-      switches.keepCandidate(requested.id());
+      switches.keepCandidate(requested.registration());
     } else {
-      switches.dropCandidate(requested.id());
+      switches.dropCandidate(requested.registration());
     }
 
     // A suspended variant holds no job slot. Until the requested variant has a job attempt, whose
@@ -124,7 +124,7 @@ final class SessionVariants {
   boolean stopLeft(VariantMedia requested, SlotShortage shortage) {
     var left = leftVariant(requested.session());
     if (left.isEmpty()) {
-      switches.dropCandidate(requested.id());
+      switches.dropCandidate(requested.registration());
       return false;
     }
 
@@ -152,7 +152,7 @@ final class SessionVariants {
       return false;
     }
 
-    switches.dropCandidate(media.id());
+    switches.dropCandidate(media.registration());
     dispatch.getRegistry().save(media.session());
     log.info(
         "Stopped left variant {} of session {} to free a slot for another stream session",
@@ -180,7 +180,7 @@ final class SessionVariants {
             .collect(Collectors.toSet());
     var stopped = stopExcept(requested, kept);
     if (leftVariant(requested.session()).isEmpty()) {
-      switches.dropCandidate(requested.id());
+      switches.dropCandidate(requested.registration());
     }
 
     if (stopped.isEmpty()) {
@@ -223,7 +223,7 @@ final class SessionVariants {
       return Optional.empty();
     }
 
-    var index = media.requestedIndex(request.segmentName(), switches.latest(media.id()));
+    var index = media.requestedIndex(request.segmentName(), switches.latest(media.registration()));
     var shortage =
         dispatch.shortage(VariantDispatcher.requirements(media.session(), media.label()));
     var refusal = variant.startOnDemand(media, request, index);

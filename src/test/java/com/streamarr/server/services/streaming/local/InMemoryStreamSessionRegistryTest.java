@@ -68,7 +68,7 @@ class InMemoryStreamSessionRegistryTest {
     var session = StreamSessionFixture.buildActiveSession();
     session.setLastAccessedAt(CUTOFF.minusSeconds(60));
     registry.save(session);
-    registry.touch(session.getSessionId(), CUTOFF);
+    registry.touch(session.getRegistration(), CUTOFF);
 
     var removed = registry.removeIfLastAccessedBefore(session.getSessionId(), CUTOFF);
 
@@ -83,7 +83,7 @@ class InMemoryStreamSessionRegistryTest {
     session.setLastAccessedAt(CUTOFF);
     registry.save(session);
 
-    registry.touch(session.getSessionId(), CUTOFF.minusMillis(1));
+    registry.touch(session.getRegistration(), CUTOFF.minusMillis(1));
 
     assertThat(session.getLastAccessedAt()).isEqualTo(CUTOFF);
   }

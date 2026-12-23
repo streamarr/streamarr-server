@@ -180,7 +180,7 @@ class SessionReaperDiskPressureTest {
     var segmentBytes = new StoredSegmentBytes(segmentFolder);
     SegmentFolderSpace resumeBeforeFirstRead =
         () -> {
-          registry.touch(resumed, clock.instant());
+          registry.touch(registry.registrationOf(resumed), clock.instant());
           return segmentBytes.freeFraction() - 0.05;
         };
 
@@ -207,7 +207,8 @@ class SessionReaperDiskPressureTest {
             segmentFolder,
             () -> segmentStore.storeSegment(reg(resumedId), "segment0.m4s", new byte[450]));
     var next = storedSession(Duration.ofMinutes(30), 450);
-    registry.beforeNextRemoval(() -> registry.touch(resumedId, clock.instant()));
+    registry.beforeNextRemoval(
+        () -> registry.touch(registry.registrationOf(resumedId), clock.instant()));
     SegmentFolderSpace nearlyFull =
         () -> new StoredSegmentBytes(segmentFolder).freeFraction() - 0.05;
 

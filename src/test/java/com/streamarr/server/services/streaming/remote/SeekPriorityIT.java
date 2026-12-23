@@ -342,7 +342,7 @@ class SeekPriorityIT {
     var relocated = new Playing(steady.sessionId(), worker.nextJobs(1).getFirst());
     assertThat(storeAndAwait(steadySeek)).isInstanceOf(SegmentDelivery.Ready.class);
     storeSegments(relocated, 51, 52);
-    registry.touch(steady.sessionId(), Instant.now());
+    registry.touch(registry.registrationOf(steady.sessionId()), Instant.now());
     var seeking = startPlaying(worker);
 
     var seek = seek(worker, seeking);

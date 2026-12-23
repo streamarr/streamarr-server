@@ -81,7 +81,7 @@ class FetchedAudioTrackAnnouncementTest {
     events.releaseHeldAnnouncement();
     sessionIds.forEach(sessionId -> {
       runtimeRegistry.removeById(sessionId);
-      coordinator.forgetSession(sessionId);
+      coordinator.forgetSession(reg(sessionId));
     });
     requests.forEach(BoundedTask::close);
   }
@@ -196,7 +196,7 @@ class FetchedAudioTrackAnnouncementTest {
     storeBothRenditions(sessionId, 3, 4);
     fetched(sessionId, OTHER_TRACK, 3);
 
-    coordinator.forgetSession(sessionId);
+    coordinator.forgetSession(reg(sessionId));
     fetched(sessionId, OTHER_TRACK, 4);
 
     assertThat(announcements())
@@ -259,7 +259,7 @@ class FetchedAudioTrackAnnouncementTest {
     segmentStore.awaitHeldReaders(1);
 
     runtimeRegistry.removeById(sessionId);
-    coordinator.forgetSession(sessionId);
+    coordinator.forgetSession(reg(sessionId));
     segmentStore.releaseReads(1);
 
     assertThat(StoredSegments.bytes(request.await(BOUND)))
