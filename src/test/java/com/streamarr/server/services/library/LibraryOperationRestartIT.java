@@ -1020,6 +1020,37 @@ class LibraryOperationRestartIT extends AbstractScanningIntegrationTest {
     assertThat(added).isBetween(before, clock.instant().plusNanos(1000));
   }
 
+  @Test
+  @DisplayName(
+      "Should date a new movie by discovery when a failed scan, a stopped scan and a refresh"
+          + " follow a successful scan")
+  void shouldDateANewMovieByDiscoveryWhenOtherOperationsFollowASuccessfulScan() throws Exception {
+    var library = createMovieLibrary();
+    queueScan(library);
+    runQueuedOperation();
+    Files.delete(tempDir);
+    queueScan(library);
+    runQueuedOperation();
+    assertThat(libraryStatus(library)).isEqualTo(LibraryStatus.UNHEALTHY);
+    Files.createDirectory(tempDir);
+    queueScan(library);
+    assertThat(
+            libraryOperationService.stopLibraryScan(
+                authTestSupport.identityOf(admin), library.getId()))
+        .isInstanceOf(Outcome.Accepted.class);
+    runQueuedOperation();
+    assertThat(
+            libraryOperationService.startLibraryRefresh(
+                authTestSupport.identityOf(admin), library.getId(), ImageRefreshMode.PRESERVE))
+        .isInstanceOf(Outcome.Accepted.class);
+    runQueuedOperation();
+
+    var before = clock.instant().truncatedTo(ChronoUnit.SECONDS);
+    var added = scanNewMovieAfterRestart(library);
+
+    assertThat(added).isBetween(before, clock.instant().plusNanos(1000));
+  }
+
   private Instant scanNewMovieAfterRestart(Library library) throws Exception {
     var file = createMovieFile("Inception (2010)", "Inception (2010).mkv");
     Files.setLastModifiedTime(file, FileTime.from(FILE_TIME));

@@ -72,6 +72,18 @@ class AddedTimeMigrationIT extends AbstractIntegrationTest {
   }
 
   @Test
+  @DisplayName("Should start the first-scan period when a library is added after upgrading")
+  void shouldStartTheFirstScanPeriodWhenALibraryIsAddedAfterUpgrading() throws SQLException {
+    try (var db = connection();
+        var sql = db.createStatement();
+        var added =
+            sql.executeQuery("INSERT INTO library DEFAULT VALUES RETURNING first_scan_complete")) {
+      assertThat(added.next()).isTrue();
+      assertThat(added.getBoolean(1)).isFalse();
+    }
+  }
+
+  @Test
   @DisplayName("Should expire unknown departures when existing items are fileless")
   void shouldExpireUnknownDeparturesWhenExistingItemsAreFileless() throws SQLException {
     try (var db = connection();
