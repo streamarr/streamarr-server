@@ -6835,17 +6835,19 @@ class HlsStreamingServiceTest {
   @DisplayName("Should refuse direct play when the stream ID is still in use")
   void shouldRefuseDirectPlayWhenTheStreamIdIsStillInUse(EarlierStreamSession earlier) {
     probeResults.setDefaultProbe(directPlayableProbeBuilder().build());
-    var command = directPlayCommand(seedMediaFile().getId()).build();
-    var first = accepted(service.createSession(command));
+    var commandBuilder = directPlayCommand(seedMediaFile().getId());
+    var first = accepted(service.createSession(commandBuilder.build()));
+    var id = first.getSessionId();
+    var again = commandBuilder.registration(StreamSessionRegistration.forStartOf(id)).build();
     assertThat(first.getDelivery()).isEqualTo(StreamDelivery.DIRECT_PLAY);
     if (earlier == EarlierStreamSession.AWAITING_CLEANUP) {
       assertThat(producerLifecycle.removeSession(first.getRegistration())).containsSame(first);
     }
 
-    assertThatThrownBy(() -> service.createSession(command))
+    assertThatThrownBy(() -> service.createSession(again))
         .isInstanceOf(IllegalStateException.class);
 
-    assertThat(runtimeRegistry.findById(first.getSessionId()))
+    assertThat(runtimeRegistry.findById(id))
         .isEqualTo(
             earlier == EarlierStreamSession.REGISTERED ? Optional.of(first) : Optional.empty());
   }

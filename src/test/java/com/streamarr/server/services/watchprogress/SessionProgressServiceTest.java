@@ -217,6 +217,8 @@ class SessionProgressServiceTest {
 
       assertThat(restarted.getLatestTimelineReport()).isEmpty();
       assertThat(restarted.getLastAccessedAt()).isEqualTo(Instant.EPOCH);
+      assertThat(eventPublisher.getEventsOfType(StreamSessionTimelineReportedEvent.class))
+          .containsExactly(new StreamSessionTimelineReportedEvent(ended.getRegistration()));
       assertThat(sessionProgressRepository.findBySessionId(ended.getSessionId()))
           .map(SessionProgress::getPositionSeconds)
           .contains(3600);
