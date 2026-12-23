@@ -21,6 +21,10 @@ record FormatAttemptDecisions(
 
   FormatAttemptDecisions {
     inOrder = List.copyOf(inOrder);
+    if (inOrder.size() > started) {
+      throw new IllegalArgumentException("Each decision belongs to a start of its own");
+    }
+
     if (!inOrder.isEmpty() && inOrder.getLast().formatAttempt() > started) {
       throw new IllegalArgumentException("A decision belongs to a format attempt that started");
     }

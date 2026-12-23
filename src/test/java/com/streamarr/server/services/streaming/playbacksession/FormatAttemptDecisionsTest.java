@@ -41,8 +41,9 @@ class FormatAttemptDecisionsTest {
   }
 
   @Test
-  @DisplayName("Should give the next format attempt the number of one that never started")
-  void shouldGiveTheNextFormatAttemptTheNumberOfOneThatNeverStarted() {
+  @DisplayName(
+      "Should give the next format attempt the same number when the last one never started")
+  void shouldGiveTheNextFormatAttemptTheSameNumberWhenTheLastOneNeverStarted() {
     var decisions =
         first
             .startingAnother()
@@ -79,8 +80,8 @@ class FormatAttemptDecisionsTest {
   }
 
   @Test
-  @DisplayName("Should refuse a decision numbered past the format attempts that started")
-  void shouldRefuseADecisionNumberedPastTheFormatAttemptsThatStarted() {
+  @DisplayName("Should refuse a decision when its format attempt has not started")
+  void shouldRefuseADecisionWhenItsFormatAttemptHasNotStarted() {
     var second = first.startingAnother().adding(encodeOf(VideoRange.SDR), NO_CAUSE).inOrder();
     var unplayed = UnplayedDecisions.none();
 
@@ -89,13 +90,30 @@ class FormatAttemptDecisionsTest {
   }
 
   @Test
-  @DisplayName("Should refuse an unplayed position without a decision")
-  void shouldRefuseAnUnplayedPositionWithoutADecision() {
+  @DisplayName("Should refuse an unplayed position when no decision is held there")
+  void shouldRefuseAnUnplayedPositionWhenNoDecisionIsHeldThere() {
     var decisions = List.<PlaybackDecision>of();
     var unplayed = new UnplayedDecisions(Set.of(0));
 
     assertThatIllegalArgumentException()
         .isThrownBy(() -> new FormatAttemptDecisions(1, decisions, unplayed));
+  }
+
+  @Test
+  @DisplayName("Should refuse a second decision when only one format attempt started")
+  void shouldRefuseASecondDecisionWhenOnlyOneFormatAttemptStarted() {
+    var decided = first.adding(encodeOf(VideoRange.SDR), NO_CAUSE);
+    var another = encodeOf(VideoRange.SDR);
+
+    assertThatIllegalArgumentException().isThrownBy(() -> decided.adding(another, NO_CAUSE));
+  }
+
+  @Test
+  @DisplayName("Should refuse to give a start back when none is left")
+  void shouldRefuseToGiveAStartBackWhenNoneIsLeft() {
+    var noneStarted = first.givingOneBack();
+
+    assertThatIllegalArgumentException().isThrownBy(noneStarted::givingOneBack);
   }
 
   private static StreamSessionFacts encodeOf(VideoRange range) {
