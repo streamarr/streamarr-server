@@ -10,6 +10,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.awaitility.Awaitility.await;
 
+import com.streamarr.server.domain.streaming.ExecutionTargetId;
 import com.streamarr.server.domain.streaming.TranscodeFailure;
 import com.streamarr.server.fakes.FakeSegmentStore;
 import com.streamarr.server.services.streaming.remote.PausingSegmentStore.PublicationPause;
@@ -28,7 +29,9 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
-import java.util.concurrent.atomic.AtomicInteger;
+import java.util.concurrent.Exchanger;
+import java.util.concurrent.TimeUnit;
+import java.util.concurrent.TimeoutException;
 import java.util.stream.Stream;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Tag;
@@ -141,7 +144,7 @@ class JobAttemptQuestionsTest {
         .hasMessageContaining("not started");
   }
 
-  // Two callers seldom meet on one refusal, so they take many refusals in step.
+  // A stress test. Two callers seldom meet on one refusal, so they meet before each of many.
   @Test
   @DisplayName(
       "Should name the worker that refused an encode to only one of two callers when both take the"
@@ -158,36 +161,32 @@ class JobAttemptQuestionsTest {
             .limit(1_000)
             .map(JobAttemptQuestionsTest::attemptId)
             .toList();
-    var arrivals = new AtomicInteger();
+    var meeting = new Exchanger<UUID>();
 
-    try (var first = BoundedTask.start(() -> takeInStep(refusals, arrivals));
-        var second = BoundedTask.start(() -> takeInStep(refusals, arrivals))) {
+    try (var first = BoundedTask.start(() -> takeTogether(refusals, meeting));
+        var second = BoundedTask.start(() -> takeTogether(refusals, meeting))) {
       assertThat(Stream.of(first.await(BOUND), second.await(BOUND)).flatMap(List::stream))
-          .containsExactlyInAnyOrderElementsOf(refusals);
+          .containsExactlyInAnyOrderElementsOf(
+              refusals.stream()
+                  .map(refusal -> new Taken(refusal, full.executionTarget()))
+                  .toList());
     }
   }
 
-  private List<UUID> takeInStep(List<UUID> refusals, AtomicInteger arrivals)
-      throws InterruptedException {
-    var taken = new ArrayList<UUID>();
+  private record Taken(UUID refusal, ExecutionTargetId refusingWorker) {}
+
+  // An exchanger spins before it parks. A thread that parked would wake too late to collide.
+  private List<Taken> takeTogether(List<UUID> refusals, Exchanger<UUID> meeting)
+      throws InterruptedException, TimeoutException {
+    var taken = new ArrayList<Taken>();
     for (var refusal : refusals) {
-      arriveWithTheOther(arrivals);
-      sessions.takeRefusedEncodeStart(refusal).ifPresent(_ -> taken.add(refusal));
+      assertThat(meeting.exchange(refusal, BOUND.toSeconds(), TimeUnit.SECONDS)).isEqualTo(refusal);
+      sessions
+          .takeRefusedEncodeStart(refusal)
+          .ifPresent(refusingWorker -> taken.add(new Taken(refusal, refusingWorker)));
     }
 
     return taken;
-  }
-
-  // A parked thread would wake too late to meet the other one.
-  private static void arriveWithTheOther(AtomicInteger arrivals) throws InterruptedException {
-    var bothArrived = (arrivals.getAndIncrement() / 2 + 1) * 2;
-    while (arrivals.get() < bothArrived) {
-      if (Thread.interrupted()) {
-        throw new InterruptedException("The other caller did not arrive");
-      }
-
-      Thread.yield();
-    }
   }
 
   // The last answer can be taken only once.
