@@ -391,13 +391,18 @@ public class HlsStreamingService implements StreamingService {
       Consumer<StreamSessionRegistration> countUnservedSegments) {
     var registration = removed.getRegistration();
     var failures = new ArrayList<RuntimeException>();
-    // First, because each later step can hang and a held request can wait without a time limit.
-    runCollectingFailure(failures, () -> deliveryCoordinator.wakeHeldRequests(registration));
-    runCollectingFailure(failures, () -> close.afterTheRemovalOf(removed));
-    runCollectingFailure(failures, () -> producerLifecycle.stopForDestroy(registration));
-    runCollectingFailure(failures, () -> segmentStore.deleteSession(registration));
-    runCollectingFailure(failures, () -> countUnservedSegments.accept(registration));
-    runCollectingFailure(failures, () -> deliveryCoordinator.forgetSession(registration));
+    try {
+      // First, because each later step can hang and a held request can wait without a time limit.
+      runCollectingFailure(failures, () -> deliveryCoordinator.wakeHeldRequests(registration));
+      runCollectingFailure(failures, () -> close.afterTheRemovalOf(removed));
+    } finally {
+      // Also after an Error, because no later sweep finds the stream session.
+      runCollectingFailure(failures, () -> producerLifecycle.stopForDestroy(registration));
+      runCollectingFailure(failures, () -> segmentStore.deleteSession(registration));
+      runCollectingFailure(failures, () -> countUnservedSegments.accept(registration));
+      runCollectingFailure(failures, () -> deliveryCoordinator.forgetSession(registration));
+    }
+
     return failures;
   }
 

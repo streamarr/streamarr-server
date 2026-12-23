@@ -8,11 +8,13 @@ import static com.streamarr.server.fixtures.StreamSessionFixture.defaultPlayback
 import static com.streamarr.server.fixtures.StreamSessionFixture.defaultSessionBuilder;
 import static com.streamarr.server.fixtures.StreamSessionFixture.identityFor;
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.awaitility.Awaitility.await;
 
 import com.streamarr.server.domain.streaming.PlaybackAuthority;
 import com.streamarr.server.domain.streaming.StreamSession;
 import com.streamarr.server.domain.streaming.StreamSessionRegistration;
+import com.streamarr.server.fakes.CapturingEventPublisher;
 import com.streamarr.server.fakes.FakeMediaFileContainerInfoRepository;
 import com.streamarr.server.fakes.FakeMediaFileRepository;
 import com.streamarr.server.fakes.FakePlaybackAuthorityGate;
@@ -25,6 +27,7 @@ import com.streamarr.server.properties.StreamingProperties;
 import com.streamarr.server.services.streaming.ContainedFailureMetrics;
 import com.streamarr.server.services.streaming.decision.QualityLadderService;
 import com.streamarr.server.services.streaming.decision.TranscodeDecisionService;
+import com.streamarr.server.services.streaming.delivery.SegmentDeliveryCoordinator;
 import com.streamarr.server.services.streaming.streamsession.HlsStreamingService;
 import com.streamarr.server.support.BoundedTask;
 import io.micrometer.core.instrument.simple.SimpleMeterRegistry;
@@ -51,6 +54,8 @@ class PlaybackSessionClosesBeforeCleanupTest {
 
   private static final Duration RETENTION = Duration.ofHours(1);
   private static final Duration BOUND = Duration.ofSeconds(5);
+  private static final String VARIANT = StreamSession.defaultVariant();
+  private static final String INITIALIZATION_SEGMENT = "init.mp4";
 
   private final MutableClock clock = new MutableClock();
   private final SimpleMeterRegistry meters = new SimpleMeterRegistry();
@@ -58,14 +63,16 @@ class PlaybackSessionClosesBeforeCleanupTest {
   private final HangingSegmentStore segments = new HangingSegmentStore();
   private final PlaybackAuthority authority = defaultPlaybackAuthorityBuilder().build();
   private final UUID playbackSessionId = UUID.randomUUID();
+  private final FakeTranscodeExecutor executor = new FakeTranscodeExecutor();
+  private final CapturingEventPublisher events = new CapturingEventPublisher();
   private double freeFraction = 1.0;
+  private SegmentDeliveryCoordinator coordinator;
   private HlsStreamingService streams;
   private PlaybackSessionService playback;
   private SessionReaper reaper;
 
   @BeforeEach
   void setUp() {
-    var executor = new FakeTranscodeExecutor();
     var properties =
         StreamingProperties.builder()
             .targetSegmentDuration(Duration.ofSeconds(6))
@@ -78,6 +85,7 @@ class PlaybackSessionClosesBeforeCleanupTest {
             .properties(properties)
             .runtimeRegistry(registry)
             .build();
+    coordinator = rig.coordinator();
     streams =
         hlsStreamingServiceBuilder()
             .mediaFileRepository(new FakeMediaFileRepository())
@@ -91,11 +99,11 @@ class PlaybackSessionClosesBeforeCleanupTest {
             .authorityGate(new FakePlaybackAuthorityGate())
             .runtimeRegistry(registry)
             .producerLifecycle(rig.lifecycle())
-            .deliveryCoordinator(rig.coordinator())
+            .deliveryCoordinator(coordinator)
             .unservedSegments(rig.unservedSegments())
             .meterRegistry(meters)
             .build();
-    playback = playbackServiceBuilder(streams).clock(clock).build();
+    playback = playbackServiceBuilder(streams).clock(clock).eventPublisher(events).build();
     reaper =
         SessionReaper.builder()
             .streamingService(streams)
@@ -194,6 +202,30 @@ class PlaybackSessionClosesBeforeCleanupTest {
     assertThat(refused).containsExactly(false);
   }
 
+  // No later sweep finds the stream session, so nothing else would free its worker slot.
+  @ParameterizedTest(name = "{0}")
+  @EnumSource(
+      value = End.class,
+      names = {"RETENTION", "SHORT_DISK"})
+  @DisplayName(
+      "Should stop the job attempt and delete the segments when a sweep's change of the playback"
+          + " session ends in an Error")
+  void shouldStopTheJobAttemptAndDeleteTheSegmentsWhenASweepsChangeEndsInAnError(End sweep) {
+    var ended = ownedSession(StreamSessionRegistration.forNewStreamSession());
+    play(ended);
+    startTheJobAttemptOf(ended);
+    segments.release();
+    var failure = new StackOverflowError("A listener of the change recurses");
+    events.whilePublishing(_ -> {
+      throw failure;
+    });
+
+    assertThatThrownBy(() -> sweep.of(this, ended)).isSameAs(failure);
+
+    assertThat(executor.isRunning(ended.getRegistration(), VARIANT)).isFalse();
+    assertThat(segments.deletions).containsExactly(ended.getRegistration());
+  }
+
   @RequiredArgsConstructor
   enum End {
     RETENTION((test, _) -> {
@@ -235,6 +267,14 @@ class PlaybackSessionClosesBeforeCleanupTest {
             .identity(identityFor(authority))
             .streamSession(session)
             .build());
+  }
+
+  // The player's request for the initialization segment starts the job attempt.
+  private void startTheJobAttemptOf(StreamSession session) {
+    var registration = session.getRegistration();
+    segments.addSegment(registration, INITIALIZATION_SEGMENT, new byte[] {1});
+    coordinator.deliver(registration, VARIANT, INITIALIZATION_SEGMENT);
+    assertThat(executor.isRunning(registration, VARIANT)).isTrue();
   }
 
   private void assertThatThePlaybackSessionPlays(StreamSession session) {
