@@ -204,6 +204,17 @@ class PlaybackSessionStateTest {
     assertThat(closed.streamSessions()).containsExactlyInAnyOrder(PLAYING, NEXT);
   }
 
+  // Every call into the playback session brings these findings.
+  @Test
+  @DisplayName("Should stay the same state when its stream sessions found nothing new")
+  void shouldStayTheSameStateWhenItsStreamSessionsFoundNothingNew() {
+    var findings =
+        new PlaybackSessionEvent.StreamSessionsFound(Optional.of(EVERY_SOURCE_STREAM_ENDED), true);
+    var knowing = playing().after(findings).state();
+
+    assertThat(knowing.after(findings).state()).isSameAs(knowing);
+  }
+
   // The viewer switches to a subtitle track that the copy does not serve.
   private static PlaybackSessionState switching() {
     return playing().after(aSwitchToEnglishSubtitles()).state();

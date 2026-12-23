@@ -198,11 +198,17 @@ record PlaybackSessionState(
   // Once the player reports that playback moved from the start position in any format attempt, the
   // client seeks the replacement itself, so the replacement starts at the beginning of the media.
   private PlaybackSessionState knowing(Optional<ShortCopy> shortCopy, boolean playbackMoved) {
-    var known =
-        current instanceof CurrentFormatAttempt.Ready playing
-            ? with(playing.knowing(shortCopy))
-            : this;
-    return playbackMoved ? known.with(viewerChoices.withoutStartPosition()) : known;
+    var known = knowing(shortCopy);
+    return playbackMoved && viewerChoices.startPosition().isPresent()
+        ? known.with(viewerChoices.withoutStartPosition())
+        : known;
+  }
+
+  private PlaybackSessionState knowing(Optional<ShortCopy> shortCopy) {
+    return current instanceof CurrentFormatAttempt.Ready playing
+            && !playing.shortCopy().equals(shortCopy)
+        ? with(playing.knowing(shortCopy))
+        : this;
   }
 
   // A client stop that came before the stream session was registered found nothing to end.
