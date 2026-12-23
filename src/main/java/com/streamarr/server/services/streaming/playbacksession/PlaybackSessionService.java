@@ -799,10 +799,30 @@ public class PlaybackSessionService implements AutoCloseable {
           .flatMap(playback::commandFor)
           .ifPresent(command -> carryOut(playback, resultOf(playback, command)));
     } catch (RuntimeException failure) {
-      var step = endingTheSuccessorAfter(failure, playback, retirement);
-      carryOutAfter(failure, playback, step);
-      logTheFailedStart(playback, step, failure);
+      endAfter(failure, playback, retirement);
     }
+  }
+
+  // The answer of a switch names its failed start. What retires on the executor here is a failed
+  // software encode, also when nothing succeeds it.
+  private void endAfter(
+      RuntimeException failure, PlaybackSession playback, NextStep.Retirement retirement) {
+    var step = endingTheSuccessorAfter(failure, playback, retirement);
+    var next = placeOfTheRetirementIn(step);
+    if (next.filter(NextStep.Place.ON_THE_EXECUTOR::equals).isPresent()) {
+      log.warn("A software encode failed to start for playback session {}", playback.id(), failure);
+    }
+
+    carryOutAfter(failure, playback, step);
+    if (next.isEmpty()) {
+      log.warn("Format attempt failed for playback session {}", playback.id(), failure);
+    }
+  }
+
+  private static Optional<NextStep.Place> placeOfTheRetirementIn(NextStep step) {
+    return step instanceof NextStep.StopStreamSessions stops
+        ? stops.retirement().map(NextStep.Retirement::place)
+        : Optional.empty();
   }
 
   // A stop that fails joins the failure of the start in the log. A listener's failure leaves the
@@ -819,23 +839,6 @@ public class PlaybackSessionService implements AutoCloseable {
 
     cleaningUpAfter(failure, () -> streamingService.destroySessions(stop.registrations()));
     stop.retirement().ifPresent(retiring -> retire(playback, retiring));
-  }
-
-  // The answer of a switch names its failed start. Only a software encode has another successor.
-  private static void logTheFailedStart(
-      PlaybackSession playback, NextStep step, RuntimeException failure) {
-    var next =
-        step instanceof NextStep.StopStreamSessions stops
-            ? stops.retirement()
-            : Optional.<NextStep.Retirement>empty();
-    if (next.isEmpty()) {
-      log.warn("Format attempt failed for playback session {}", playback.id(), failure);
-      return;
-    }
-
-    if (next.get().place() == NextStep.Place.ON_THE_EXECUTOR) {
-      log.warn("A software encode failed to start for playback session {}", playback.id(), failure);
-    }
   }
 
   private NextStep endingTheSuccessorAfter(
