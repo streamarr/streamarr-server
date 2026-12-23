@@ -291,17 +291,22 @@ class PlaybackSession {
   // failed format attempt never started, so the next one takes its number and its format attempt.
   private Optional<FormatAttemptReservation> reserveAfterTheFailedContinuation(
       StreamSessionRegistration failedRegistration, PlaybackSessionFailure failure) {
-    var failed = pendingOn(failedRegistration).map(CurrentFormatAttempt.Pending::planned);
+    var pending = pendingOn(failedRegistration);
+    if (pending.isEmpty()) {
+      return Optional.empty();
+    }
+
+    var failed = pending.get().planned();
     var continuation =
         failed
-            .flatMap(PlannedStreamSession::softwareContinuation)
+            .softwareContinuation()
             .filter(encode -> !encode.format().equals(EncodeFormat.SDR_8_BIT));
     if (continuation.isEmpty()) {
       return Optional.empty();
     }
 
     decisions = decisions.givingOneBack();
-    if (failed.get().budgetUse() == PlannedStreamSession.BudgetUse.SPENDS_A_FORMAT_ATTEMPT) {
+    if (failed.budgetUse() == PlannedStreamSession.BudgetUse.SPENDS_A_FORMAT_ATTEMPT) {
       formatFailureHistory = formatFailureHistory.withAFormatAttemptGivenBack();
     }
 
