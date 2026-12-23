@@ -92,7 +92,7 @@ class HardwareEncoderFailureListenerTest {
   @DisplayName(
       "Should not continue in software when a left variant's hardware encoder fails while the"
           + " stream session ends")
-  void shouldNotContinueInSoftwareWhenALeftVariantsHardwareEncoderFailsWhileTheSessionEnds() {
+  void shouldNotContinueInSoftwareWhenALeftVariantsHardwareEncoderFailsWhileTheStreamSessionEnds() {
     var session = sessionThatLeft480pFor1080p();
     lifecycle.removeSession(session.getSessionId());
 
