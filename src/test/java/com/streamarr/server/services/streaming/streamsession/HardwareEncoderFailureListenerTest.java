@@ -94,7 +94,7 @@ class HardwareEncoderFailureListenerTest {
           + " stream session ends")
   void shouldNotContinueInSoftwareWhenALeftVariantsHardwareEncoderFailsWhileTheStreamSessionEnds() {
     var session = sessionThatLeft480pFor1080p();
-    lifecycle.removeSession(session.getSessionId());
+    lifecycle.removeSession(session.getRegistration());
 
     listener.onHardwareEncoderFailed(failureOf(session, "480p"));
 

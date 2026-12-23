@@ -226,7 +226,7 @@ class RequestsDuringAnotherDispatchTest {
 
     try (var start = BoundedTask.start(() -> lifecycle.startFirstListedVariant(newcomer))) {
       await().atMost(BOUND).until(start::isBlockedOnAMonitor);
-      streamSessions.removeById(newcomer.getSessionId());
+      streamSessions.remove(newcomer.getRegistration());
       otherDispatch.get().release();
 
       assertThatThrownBy(() -> start.await(BOUND)).isInstanceOf(SessionNotFoundException.class);

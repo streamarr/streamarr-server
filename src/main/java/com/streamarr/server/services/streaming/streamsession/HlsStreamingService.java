@@ -173,7 +173,8 @@ public class HlsStreamingService implements StreamingService {
             .variants(variants)
             .variantEncoders(plan.variantEncoders())
             .build();
-    var sessionId = session.getSessionId();
+    var registration = session.getRegistration();
+    var sessionId = registration.streamSessionId();
     var mediaFileId = session.getMediaFileId();
     if (session.getNormalEnd().isPresent()) {
       producerLifecycle.register(session);
@@ -187,10 +188,10 @@ public class HlsStreamingService implements StreamingService {
       session = producerLifecycle.startFirstListedVariant(session);
     } catch (NoFreeJobSlotException _) {
       // Another start took the room after this decision, so nothing was dispatched.
-      discardRefusedStartup(session.getRegistration());
+      discardRefusedStartup(registration);
       return Outcome.rejected(startDecider.refuseWhenNoEligibleWorkerHasRoom());
     } catch (RuntimeException startupFailure) {
-      rollbackFailedStartup(session.getRegistration(), startupFailure);
+      rollbackFailedStartup(registration, startupFailure);
       throw startupFailure;
     }
     log.info(
@@ -292,9 +293,8 @@ public class HlsStreamingService implements StreamingService {
   private void discardRefusedStartup(StreamSessionRegistration registration) {
     producerLifecycle
         .removeSession(registration)
-        .ifPresent(removed ->
-            cleanUpDestroyed(
-                removed.getRegistration(), unservedSegments::countAfterSessionStartFailed));
+        .ifPresent(
+            _ -> cleanUpDestroyed(registration, unservedSegments::countAfterSessionStartFailed));
   }
 
   private void rollbackFailedStartup(
@@ -302,8 +302,7 @@ public class HlsStreamingService implements StreamingService {
     try {
       producerLifecycle
           .removeSession(registration)
-          .map(removed ->
-              tearDown(removed.getRegistration(), unservedSegments::countAfterSessionStartFailed))
+          .map(_ -> tearDown(registration, unservedSegments::countAfterSessionStartFailed))
           .ifPresent(failures -> failures.forEach(startupFailure::addSuppressed));
     } catch (RuntimeException removalFailure) {
       startupFailure.addSuppressed(removalFailure);
@@ -335,19 +334,18 @@ public class HlsStreamingService implements StreamingService {
   }
 
   @Override
-  public void destroySession(UUID sessionId) {
+  public void destroySession(@NonNull StreamSessionRegistration registration) {
     producerLifecycle
-        .removeSession(sessionId)
-        .ifPresent(removed ->
-            cleanUpDestroyed(removed.getRegistration(), unservedSegments::countAfterSessionEnded));
+        .removeSession(registration)
+        .ifPresent(_ -> cleanUpDestroyed(registration, unservedSegments::countAfterSessionEnded));
   }
 
   @Override
   public boolean endSessionIfLastAccessedBefore(
-      @NonNull UUID sessionId,
+      @NonNull StreamSessionRegistration registration,
       @NonNull Instant cutoff,
       @NonNull Consumer<StreamSession> closeOwningPlaybackSession) {
-    var removed = producerLifecycle.removeSessionIfLastAccessedBefore(sessionId, cutoff);
+    var removed = producerLifecycle.removeSessionIfLastAccessedBefore(registration, cutoff);
     removed.ifPresent(session ->
         cleanUpAfter(
             closeOwningPlaybackSession, session, unservedSegments::countAfterSessionEnded));
@@ -356,10 +354,10 @@ public class HlsStreamingService implements StreamingService {
 
   @Override
   public boolean evictSessionIfLastAccessedBefore(
-      @NonNull UUID sessionId,
+      @NonNull StreamSessionRegistration registration,
       @NonNull Instant cutoff,
       @NonNull Consumer<StreamSession> closeOwningPlaybackSession) {
-    var removed = producerLifecycle.removeSessionIfLastAccessedBefore(sessionId, cutoff);
+    var removed = producerLifecycle.removeSessionIfLastAccessedBefore(registration, cutoff);
     removed.ifPresent(session ->
         cleanUpAfter(
             closeOwningPlaybackSession, session, unservedSegments::countAfterDiskPressureEviction));
@@ -409,21 +407,6 @@ public class HlsStreamingService implements StreamingService {
     } catch (RuntimeException failure) {
       failures.add(failure);
     }
-  }
-
-  @Override
-  public void destroySession(UUID sessionId, UUID profileId) {
-    var session = runtimeRegistry.findById(sessionId);
-    if (session.isEmpty()) {
-      return;
-    }
-    // Leave the session unchanged and return normally to conceal its existence from other
-    // Profiles. Log the ownership mismatch so operators can diagnose incorrect access attempts.
-    if (!session.get().isOwnedBy(profileId)) {
-      log.warn("Destroy for session {} rejected: profile {} does not own it", sessionId, profileId);
-      return;
-    }
-    destroySession(sessionId);
   }
 
   @Override

@@ -40,22 +40,23 @@ public interface RuntimeStreamSessionRegistry {
 
   /**
    * Records a player's timeline report, which also counts as an access, on a still-registered
-   * session. Like {@link #touch}, it never adds a key, and it is one step with conditional removal.
+   * start. Like {@link #touch}, it never adds a key, and it is one step with conditional removal.
    */
-  void updatePlaybackState(UUID sessionId, int positionSeconds, PlaybackState state);
+  void updatePlaybackState(
+      StreamSessionRegistration registration, int positionSeconds, PlaybackState state);
 
   Optional<StreamSession> findById(UUID sessionId);
 
   Optional<StreamSession> find(StreamSessionRegistration registration);
 
-  Optional<StreamSession> removeById(UUID sessionId);
+  Optional<StreamSession> remove(StreamSessionRegistration registration);
 
   /**
-   * Removes and returns a session whose last access is before the cutoff. The check and the removal
-   * are one step with {@link #access} and {@link #touch}, so a session a request reached first
-   * stays.
+   * Removes and returns a start whose last access is before the cutoff. The check and the removal
+   * are one step with {@link #access} and {@link #touch}, so a start a request reached first stays.
    */
-  Optional<StreamSession> removeIfLastAccessedBefore(UUID sessionId, Instant cutoff);
+  Optional<StreamSession> removeIfLastAccessedBefore(
+      StreamSessionRegistration registration, Instant cutoff);
 
   Collection<StreamSession> findAll();
 

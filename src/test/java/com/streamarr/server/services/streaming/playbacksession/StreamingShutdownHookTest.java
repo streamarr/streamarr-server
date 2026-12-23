@@ -56,7 +56,7 @@ class StreamingShutdownHookTest {
     var child = initial.currentFormatAttempt().registration();
     playback.onVideoCopyOutputMismatch(
         new VideoCopyOutputMismatchEvent(child, UUID.randomUUID(), "default"));
-    streams.destroySession(child.streamSessionId());
+    streams.destroySession(child);
     assertThat(
             playback.access(playbackRequest(initial, command)).orElseThrow().currentFormatAttempt())
         .isInstanceOf(PlaybackFormatAttempt.Pending.class);

@@ -1,6 +1,7 @@
 package com.streamarr.server.fakes;
 
 import com.streamarr.server.domain.streaming.StreamSession;
+import com.streamarr.server.domain.streaming.StreamSessionRegistration;
 import com.streamarr.server.services.concurrency.MutexFactory;
 import com.streamarr.server.services.mutation.Outcome;
 import com.streamarr.server.services.streaming.CreateStreamSessionCommand;
@@ -128,33 +129,35 @@ public final class FakeStreamingService implements StreamingService {
   }
 
   @Override
-  public void destroySession(UUID sessionId) {
-    removeSession(sessionId);
+  public void destroySession(StreamSessionRegistration registration) {
+    removeSession(registration);
   }
 
   /** Destroys the stream session and returns whether this call removed it. */
-  boolean removeSession(UUID sessionId) {
-    var removed = registry.removeById(sessionId).isPresent();
-    destroyedIds.add(sessionId);
+  boolean removeSession(StreamSessionRegistration registration) {
+    var removed = registry.remove(registration).isPresent();
+    destroyedIds.add(registration.streamSessionId());
     return removed;
   }
 
   @Override
   public boolean endSessionIfLastAccessedBefore(
-      @NonNull UUID sessionId,
+      @NonNull StreamSessionRegistration registration,
       @NonNull Instant cutoff,
       @NonNull Consumer<StreamSession> closeOwningPlaybackSession) {
-    var removed = removeAndReserve(sessionId, cutoff);
+    var removed = removeAndReserve(registration, cutoff);
     removed.ifPresent(session -> cleanUpAfter(closeOwningPlaybackSession, session));
     return removed.isPresent();
   }
 
   // One step against a start of the same stream ID, as in the streaming service.
-  private Optional<StreamSession> removeAndReserve(UUID id, Instant cutoff) {
+  private Optional<StreamSession> removeAndReserve(
+      StreamSessionRegistration registration, Instant cutoff) {
+    var id = registration.streamSessionId();
     return withSessionLock(
         id,
         () -> {
-          var removed = registry.removeIfLastAccessedBefore(id, cutoff);
+          var removed = registry.removeIfLastAccessedBefore(registration, cutoff);
           removed.ifPresent(_ -> awaitingCleanup.add(id));
           return removed;
         });
@@ -182,15 +185,10 @@ public final class FakeStreamingService implements StreamingService {
 
   @Override
   public boolean evictSessionIfLastAccessedBefore(
-      @NonNull UUID sessionId,
+      @NonNull StreamSessionRegistration registration,
       @NonNull Instant cutoff,
       @NonNull Consumer<StreamSession> closeOwningPlaybackSession) {
-    return endSessionIfLastAccessedBefore(sessionId, cutoff, closeOwningPlaybackSession);
-  }
-
-  @Override
-  public void destroySession(UUID sessionId, UUID profileId) {
-    destroySession(sessionId);
+    return endSessionIfLastAccessedBefore(registration, cutoff, closeOwningPlaybackSession);
   }
 
   @Override

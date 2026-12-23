@@ -51,7 +51,7 @@ class LivePlaybackAccessIT extends AbstractIntegrationTest {
   @AfterEach
   void tearDown() {
     SecurityContextHolder.clearContext();
-    runtimeRegistry.removeById(streamSession.getSessionId());
+    runtimeRegistry.remove(streamSession.getRegistration());
     authTestSupport.deleteIdentity(identity);
   }
 

@@ -732,21 +732,21 @@ public class ProducerLifecycleService {
   }
 
   /**
-   * Suspends a session that no request reached since the cutoff, and answers whether it did. A
+   * Suspends a start that no request reached since the cutoff, and answers whether it did. A
    * request that arrives after the check waits for the session mutex before it looks for a job
    * attempt, so it finds the session suspended and resumes it.
    */
-  public boolean suspendIfLastAccessedBefore(@NonNull UUID sessionId, @NonNull Instant cutoff) {
-    return withSessionLock(sessionId, () -> doSuspend(sessionId, cutoff));
+  public boolean suspendIfLastAccessedBefore(
+      @NonNull StreamSessionRegistration registration, @NonNull Instant cutoff) {
+    return withSessionLock(registration.streamSessionId(), () -> doSuspend(registration, cutoff));
   }
 
-  private boolean doSuspend(UUID sessionId, Instant cutoff) {
-    var session = runtimeRegistry.findById(sessionId).orElse(null);
+  private boolean doSuspend(StreamSessionRegistration registration, Instant cutoff) {
+    var session = runtimeRegistry.find(registration).orElse(null);
     if (session == null || !session.getLastAccessedAt().isBefore(cutoff)) {
       return false;
     }
 
-    var registration = session.getRegistration();
     dispatch.getExecutor().stop(registration);
     dropCandidate(registration);
     session.suspendActiveVariants();
@@ -759,37 +759,33 @@ public class ProducerLifecycleService {
   }
 
   /**
-   * Removes the session from the registry under the session mutex and returns it, so an in-flight
+   * Removes the start from the registry under the session mutex and returns it, so an in-flight
    * replace either completes (and its saved session is removed here) or observes the removal — a
-   * destroyed session can never be resurrected by a racing save.
+   * destroyed session can never be resurrected by a racing save. A later start stays.
    */
-  public Optional<StreamSession> removeSession(UUID sessionId) {
-    return retire(sessionId, () -> runtimeRegistry.removeById(sessionId));
-  }
-
-  /** {@link #removeSession}, but only of this start: a later one with its identifier stays. */
-  Optional<StreamSession> removeSession(@NonNull StreamSessionRegistration registration) {
-    var id = registration.streamSessionId();
-    return retire(
-        id, () -> runtimeRegistry.find(registration).flatMap(_ -> runtimeRegistry.removeById(id)));
+  public Optional<StreamSession> removeSession(@NonNull StreamSessionRegistration registration) {
+    return retire(registration, () -> runtimeRegistry.remove(registration));
   }
 
   /** {@link #removeSession}, but only when no request reached the session since the cutoff. */
-  Optional<StreamSession> removeSessionIfLastAccessedBefore(UUID sessionId, Instant cutoff) {
-    return retire(sessionId, () -> runtimeRegistry.removeIfLastAccessedBefore(sessionId, cutoff));
+  Optional<StreamSession> removeSessionIfLastAccessedBefore(
+      StreamSessionRegistration registration, Instant cutoff) {
+    return retire(
+        registration, () -> runtimeRegistry.removeIfLastAccessedBefore(registration, cutoff));
   }
 
-  private Optional<StreamSession> retire(UUID id, Supplier<Optional<StreamSession>> removal) {
+  private Optional<StreamSession> retire(
+      StreamSessionRegistration registration, Supplier<Optional<StreamSession>> removal) {
+    var id = registration.streamSessionId();
     return withSessionLock(
         id,
         () -> {
           var removed = removal.get();
-          removed
-              .map(StreamSession::getRegistration)
-              .ifPresent(registration -> {
-                dropCandidate(registration);
-                registrationByHeldIdentifier.put(id, registration);
-              });
+          if (removed.isPresent()) {
+            dropCandidate(registration);
+            registrationByHeldIdentifier.put(id, registration);
+          }
+
           return removed;
         });
   }

@@ -62,15 +62,16 @@ public class FakeRuntimeStreamSessionRegistry extends InMemoryStreamSessionRegis
   }
 
   @Override
-  public Optional<StreamSession> removeById(UUID sessionId) {
+  public Optional<StreamSession> remove(StreamSessionRegistration registration) {
     runOnce(beforeNextRemoval);
-    return super.removeById(sessionId);
+    return super.remove(registration);
   }
 
   @Override
-  public Optional<StreamSession> removeIfLastAccessedBefore(UUID sessionId, Instant cutoff) {
+  public Optional<StreamSession> removeIfLastAccessedBefore(
+      StreamSessionRegistration registration, Instant cutoff) {
     runOnce(beforeNextRemoval);
-    var removed = super.removeIfLastAccessedBefore(sessionId, cutoff);
+    var removed = super.removeIfLastAccessedBefore(registration, cutoff);
     if (removed.isPresent()) {
       runOnce(afterNextConditionalRemoval);
     }

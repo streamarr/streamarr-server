@@ -6514,8 +6514,8 @@ class PlaybackSessionServiceTest {
     }
 
     @Override
-    public void destroySession(UUID id) {
-      sessions.remove(id);
+    public void destroySession(StreamSessionRegistration registration) {
+      sessions.remove(registration.streamSessionId());
       if (afterNextDestroy != null) {
         var callback = afterNextDestroy;
         afterNextDestroy = null;
@@ -6533,19 +6533,18 @@ class PlaybackSessionServiceTest {
 
     @Override
     public boolean endSessionIfLastAccessedBefore(
-        UUID sessionId, Instant cutoff, Consumer<StreamSession> closeOwningPlaybackSession) {
+        StreamSessionRegistration registration,
+        Instant cutoff,
+        Consumer<StreamSession> closeOwningPlaybackSession) {
       throw new UnsupportedOperationException();
     }
 
     @Override
     public boolean evictSessionIfLastAccessedBefore(
-        UUID sessionId, Instant cutoff, Consumer<StreamSession> closeOwningPlaybackSession) {
+        StreamSessionRegistration registration,
+        Instant cutoff,
+        Consumer<StreamSession> closeOwningPlaybackSession) {
       throw new UnsupportedOperationException();
-    }
-
-    @Override
-    public void destroySession(UUID id, UUID profileId) {
-      destroySession(id);
     }
 
     @Override

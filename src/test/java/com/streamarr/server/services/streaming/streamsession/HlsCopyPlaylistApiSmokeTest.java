@@ -282,7 +282,7 @@ class HlsCopyPlaylistApiSmokeTest {
       if (streamingService != null) {
         streamingService
             .getAllSessions()
-            .forEach(session -> streamingService.destroySession(session.getSessionId()));
+            .forEach(session -> streamingService.destroySession(session.getRegistration()));
       }
     } finally {
       workerFixture.close();
