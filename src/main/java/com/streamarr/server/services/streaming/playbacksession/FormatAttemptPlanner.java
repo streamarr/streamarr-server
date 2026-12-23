@@ -38,16 +38,16 @@ final class FormatAttemptPlanner {
    * failure that arrived after the plan still narrows what the command may do to the video.
    */
   static CreateStreamSessionCommand commandFor(
-      PlannedStreamSession planned, PlaybackSessionState state) {
-    var command = state.command();
-    var viewerChoices = state.viewerChoices();
-    var history = state.formatFailureHistory();
+      PlannedStreamSession planned, FormatAttemptBasis basis) {
+    var command = basis.command();
+    var viewerChoices = basis.viewerChoices();
+    var history = basis.formatFailureHistory();
     return CreateStreamSessionCommand.builder()
         .registration(planned.registration())
         .playbackSessionId(command.playbackSessionId())
         .mediaFileId(command.mediaFileId())
         .identity(command.identity())
-        .options(command.options().toBuilder().quality(state.playing().playbackChoice()).build())
+        .options(command.options().toBuilder().quality(basis.playing().playbackChoice()).build())
         .capabilityDeclaration(command.capabilityDeclaration())
         .videoFormatConstraint(
             planned.widestVideoFormatConstraint().narrowerOf(history.videoFormatConstraint()))
@@ -57,8 +57,8 @@ final class FormatAttemptPlanner {
         .excludedHardwareEncodeCodecFamilies(history.excludedHardwareEncodeCodecFamilies())
         .streamsEndingEarly(history.streamsEndingEarly())
         .startPosition(viewerChoices.startPosition())
-        .fixedMediaEnd(state.knownMediaEnds().chosenEnd())
-        .foundMediaEnd(state.knownMediaEnds().foundEnd())
+        .fixedMediaEnd(basis.knownMediaEnds().chosenEnd())
+        .foundMediaEnd(basis.knownMediaEnds().foundEnd())
         .audioTrackPosition(viewerChoices.audioTrackPosition())
         .chosenRendition(viewerChoices.chosenRendition())
         .subtitleTrackChoice(viewerChoices.subtitleTrackChoice())
@@ -70,16 +70,16 @@ final class FormatAttemptPlanner {
    * choice of {@code track}, at the viewer's position. A new audio track chooses its own end.
    */
   static CreateStreamSessionCommand commandForATrackSwitchBeside(
-      PlannedStreamSession planned, PlaybackSessionState state, ChosenTrack track) {
+      PlannedStreamSession planned, FormatAttemptBasis basis, ChosenTrack track) {
     var switched =
         switch (track) {
           case ChosenTrack.Audio(var trackPosition, var position, _) ->
-              state.toBuilder()
-                  .viewerChoices(state.viewerChoices().withAudioTrack(trackPosition, position))
-                  .knownMediaEnds(state.knownMediaEnds().forAnotherAudioTrack());
+              basis.toBuilder()
+                  .viewerChoices(basis.viewerChoices().withAudioTrack(trackPosition, position))
+                  .knownMediaEnds(basis.knownMediaEnds().forAnotherAudioTrack());
           case ChosenTrack.Subtitle(var choice, var position) ->
-              state.toBuilder()
-                  .viewerChoices(state.viewerChoices().withSubtitleTrack(choice, position));
+              basis.toBuilder()
+                  .viewerChoices(basis.viewerChoices().withSubtitleTrack(choice, position));
         };
     return commandFor(planned, switched.build());
   }
@@ -128,9 +128,9 @@ final class FormatAttemptPlanner {
    * current format attempt may do and plays, without direct play, and spends a format attempt.
    */
   static PlannedStreamSession planAfterCopiedStreamsWithoutSamples(
-      StreamSessionRegistration registration, PlaybackSessionState state) {
-    return afterCopiedStreamsWithoutSamples(registration, state)
-        .playsWhenEncoding(state.encodeChoice())
+      StreamSessionRegistration registration, FormatAttemptBasis basis) {
+    return afterCopiedStreamsWithoutSamples(registration, basis)
+        .playsWhenEncoding(basis.encodeChoice())
         .build();
   }
 
@@ -139,27 +139,27 @@ final class FormatAttemptPlanner {
    * reaches an encode names the failed copy, as every recovery from a failed copy does (ADR 0052).
    */
   static PlannedStreamSession planAfterCopiedStreamsWithoutSamplesInACopy(
-      StreamSessionRegistration registration, PlaybackSessionState state) {
-    return afterCopiedStreamsWithoutSamples(registration, state)
-        .playsWhenEncoding(encodeChoiceAfterAFailedCopy(state))
+      StreamSessionRegistration registration, FormatAttemptBasis basis) {
+    return afterCopiedStreamsWithoutSamples(registration, basis)
+        .playsWhenEncoding(encodeChoiceAfterAFailedCopy(basis))
         .build();
   }
 
-  private static PlayingChoice encodeChoiceAfterAFailedCopy(PlaybackSessionState state) {
-    if (state.playing().playbackChoice() != VideoQuality.ORIGINAL) {
-      return state.encodeChoice();
+  private static PlayingChoice encodeChoiceAfterAFailedCopy(FormatAttemptBasis basis) {
+    if (basis.playing().playbackChoice() != VideoQuality.ORIGINAL) {
+      return basis.encodeChoice();
     }
 
     return new PlayingChoice(VideoQuality.AUTO, Optional.of(PlaybackFormatChange.COPY_FAILED));
   }
 
   private static PlannedStreamSession.PlannedStreamSessionBuilder afterCopiedStreamsWithoutSamples(
-      StreamSessionRegistration registration, PlaybackSessionState state) {
+      StreamSessionRegistration registration, FormatAttemptBasis basis) {
     return PlannedStreamSession.builder()
         .registration(registration)
         .widestVideoFormatConstraint(WIDEST_AFTER_THE_FIRST_FORMAT_ATTEMPT)
-        .softwareContinuation(state.softwareContinuation())
-        .playsWhenCopying(state.playing())
+        .softwareContinuation(basis.softwareContinuation())
+        .playsWhenCopying(basis.playing())
         .budgetUse(BudgetUse.SPENDS_A_FORMAT_ATTEMPT);
   }
 
@@ -168,8 +168,8 @@ final class FormatAttemptPlanner {
    * the encode may do and plays, and spends no format attempt (ADR 0043).
    */
   static PlannedStreamSession planATrackSwitchAfterTheEncode(
-      StreamSessionRegistration registration, PlaybackSessionState state, ChosenTrack track) {
-    return inPlaceOfTheCurrentStreamSession(registration, state, track);
+      StreamSessionRegistration registration, FormatAttemptBasis basis, ChosenTrack track) {
+    return inPlaceOfTheCurrentStreamSession(registration, basis, track);
   }
 
   /**
@@ -177,18 +177,18 @@ final class FormatAttemptPlanner {
    * failed as it started (ADR 0106). It keeps what the failed one may do, and spends none.
    */
   static PlannedStreamSession planTheReturnToTheEarlierTrack(
-      StreamSessionRegistration registration, PlaybackSessionState state, ChosenTrack track) {
-    return inPlaceOfTheCurrentStreamSession(registration, state, track);
+      StreamSessionRegistration registration, FormatAttemptBasis basis, ChosenTrack track) {
+    return inPlaceOfTheCurrentStreamSession(registration, basis, track);
   }
 
   private static PlannedStreamSession inPlaceOfTheCurrentStreamSession(
-      StreamSessionRegistration registration, PlaybackSessionState state, ChosenTrack track) {
+      StreamSessionRegistration registration, FormatAttemptBasis basis, ChosenTrack track) {
     return PlannedStreamSession.builder()
         .registration(registration)
         .widestVideoFormatConstraint(WIDEST_AFTER_THE_FIRST_FORMAT_ATTEMPT)
-        .softwareContinuation(state.softwareContinuation())
-        .playsWhenCopying(state.playing())
-        .playsWhenEncoding(encodeChoiceAfter(state.playing(), track))
+        .softwareContinuation(basis.softwareContinuation())
+        .playsWhenCopying(basis.playing())
+        .playsWhenEncoding(encodeChoiceAfter(basis.playing(), track))
         .budgetUse(BudgetUse.SPENDS_NO_FORMAT_ATTEMPT)
         .build();
   }
@@ -198,13 +198,13 @@ final class FormatAttemptPlanner {
    * completes. It never direct-plays, and it spends no format attempt (ADR 0043).
    */
   static PlannedStreamSession planATrackSwitchBeside(
-      StreamSessionRegistration registration, PlaybackSessionState state, ChosenTrack track) {
+      StreamSessionRegistration registration, FormatAttemptBasis basis, ChosenTrack track) {
     return PlannedStreamSession.builder()
         .registration(registration)
         .widestVideoFormatConstraint(WIDEST_AFTER_THE_FIRST_FORMAT_ATTEMPT)
-        .softwareContinuation(state.softwareContinuation())
-        .playsWhenCopying(state.playing())
-        .playsWhenEncoding(encodeChoiceAfter(state.playing(), track))
+        .softwareContinuation(basis.softwareContinuation())
+        .playsWhenCopying(basis.playing())
+        .playsWhenEncoding(encodeChoiceAfter(basis.playing(), track))
         .budgetUse(BudgetUse.SPENDS_NO_FORMAT_ATTEMPT)
         .build();
   }
@@ -235,15 +235,15 @@ final class FormatAttemptPlanner {
    */
   static PlannedStreamSession planASoftwareContinuation(
       StreamSessionRegistration registration,
-      PlaybackSessionState state,
+      FormatAttemptBasis basis,
       FailedFormatAttempt.Encode failed) {
     return PlannedStreamSession.builder()
         .registration(registration)
         .widestVideoFormatConstraint(VideoFormatConstraint.ENCODE_ONLY)
         .softwareContinuation(
             Optional.of(new SoftwareContinuation(failed.codecFamily(), failed.format())))
-        .playsWhenCopying(state.playing())
-        .playsWhenEncoding(state.playing())
+        .playsWhenCopying(basis.playing())
+        .playsWhenEncoding(basis.playing())
         .budgetUse(BudgetUse.SPENDS_NO_FORMAT_ATTEMPT)
         .build();
   }

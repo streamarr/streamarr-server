@@ -1,8 +1,8 @@
 package com.streamarr.server.services.streaming.playbacksession;
 
 import com.streamarr.server.domain.streaming.DecisionReason;
-import com.streamarr.server.domain.streaming.StreamDelivery;
-import com.streamarr.server.domain.streaming.StreamSession;
+import com.streamarr.server.domain.streaming.ShortCopy;
+import com.streamarr.server.domain.streaming.StreamSessionFacts;
 import com.streamarr.server.domain.streaming.StreamSessionRegistration;
 import com.streamarr.server.services.streaming.decision.SoftwareContinuation;
 import com.streamarr.server.services.streaming.playbacksession.PlannedStreamSession.BudgetUse;
@@ -22,9 +22,6 @@ sealed interface CurrentFormatAttempt {
 
   /** The software encode that it continues. A track switch keeps it while it plays (ADR 0100). */
   Optional<SoftwareContinuation> softwareContinuation();
-
-  /** What a snapshot shows of it. */
-  PlaybackFormatAttempt shown();
 
   /** Waits for its planned stream session, and holds what only the start or a refusal settles. */
   @Builder(toBuilder = true)
@@ -79,45 +76,47 @@ sealed interface CurrentFormatAttempt {
     public Optional<SoftwareContinuation> softwareContinuation() {
       return planned.softwareContinuation();
     }
-
-    @Override
-    public PlaybackFormatAttempt shown() {
-      return new PlaybackFormatAttempt.Pending(registration());
-    }
   }
 
+  /** Plays {@code streamSession}, whose copy ran short where {@code shortCopy} says, if it did. */
   @Builder(toBuilder = true)
   record Ready(
-      @NonNull StreamSession session,
+      @NonNull StreamSessionFacts streamSession,
+      @NonNull Optional<ShortCopy> shortCopy,
       @NonNull PlayingChoice choice,
       @NonNull PlayingChoice encodeChoice,
       @NonNull Optional<SoftwareContinuation> softwareContinuation)
       implements CurrentFormatAttempt {
 
-    /** The {@code planned} format attempt once {@code session} plays it. */
-    static Ready playing(StreamSession session, PlannedStreamSession planned) {
+    /** The {@code planned} format attempt once {@code streamSession} plays it. */
+    static Ready playing(StreamSessionFacts streamSession, PlannedStreamSession planned) {
       return builder()
-          .session(session)
-          .choice(encodes(session) ? planned.playsWhenEncoding() : planned.playsWhenCopying())
+          .streamSession(streamSession)
+          .shortCopy(Optional.empty())
+          .choice(encodes(streamSession) ? planned.playsWhenEncoding() : planned.playsWhenCopying())
           .encodeChoice(planned.playsWhenEncoding())
           .softwareContinuation(planned.softwareContinuation())
           .build();
     }
 
-    // A direct-play stream session sends the source as it is and holds no transcode decision.
-    private static boolean encodes(StreamSession session) {
-      return session.getDelivery() == StreamDelivery.HLS
-          && !session.getTranscodeDecision().transcodeMode().copiesVideo();
+    private static boolean encodes(StreamSessionFacts streamSession) {
+      return switch (streamSession.delivery()) {
+        case StreamSessionFacts.Hls(var decision, _) -> !decision.transcodeMode().copiesVideo();
+        case StreamSessionFacts.DirectPlay _ -> false;
+      };
     }
 
     @Override
     public StreamSessionRegistration registration() {
-      return session.getRegistration();
+      return streamSession.registration();
     }
 
-    @Override
-    public PlaybackFormatAttempt shown() {
-      return new PlaybackFormatAttempt.Ready(session);
+    Ready knowing(@NonNull Optional<ShortCopy> found) {
+      return toBuilder().shortCopy(found).build();
+    }
+
+    boolean endedNormally() {
+      return streamSession.normalEnd(shortCopy).isPresent();
     }
 
     // The format change stays until the playback session ends (ADR 0106), so a later encode keeps
@@ -155,11 +154,6 @@ sealed interface CurrentFormatAttempt {
     @Override
     public Optional<SoftwareContinuation> softwareContinuation() {
       return Optional.empty();
-    }
-
-    @Override
-    public PlaybackFormatAttempt shown() {
-      return new PlaybackFormatAttempt.Failed(registration, reason);
     }
   }
 }

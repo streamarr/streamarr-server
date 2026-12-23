@@ -713,7 +713,11 @@ class PlaybackSessionTransitionsTest {
     }
 
     return playback.workerReportedAFailure(
-        failure, ReportedStreamSession.builder().session(session).endedNormally(false).build());
+        failure,
+        ReportedStreamSession.builder()
+            .streamSession(session.map(StreamSession::facts))
+            .endedNormally(false)
+            .build());
   }
 
   private static void assertKeptEveryFailedFormatAttempt(

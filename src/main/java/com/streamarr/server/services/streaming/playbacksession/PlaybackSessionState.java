@@ -1,20 +1,334 @@
 package com.streamarr.server.services.streaming.playbacksession;
 
-import com.streamarr.server.services.streaming.decision.SoftwareContinuation;
+import com.streamarr.server.domain.streaming.AudioMode;
+import com.streamarr.server.domain.streaming.AudioRendition;
+import com.streamarr.server.domain.streaming.DecisionReason;
+import com.streamarr.server.domain.streaming.DynamicRangeChoice;
+import com.streamarr.server.domain.streaming.ShortCopy;
+import com.streamarr.server.domain.streaming.StreamSessionFacts;
+import com.streamarr.server.domain.streaming.StreamSessionRegistration;
+import com.streamarr.server.domain.streaming.VideoQuality;
+import com.streamarr.server.domain.streaming.VideoRange;
+import com.streamarr.server.services.streaming.SubtitleTrackChoice;
+import com.streamarr.server.services.streaming.decision.ViewerLimits;
+import com.streamarr.server.services.streaming.playbacksession.FailedFormatAttempt.StreamSessionOutput;
+import java.util.HashMap;
+import java.util.HashSet;
+import java.util.List;
+import java.util.Map;
 import java.util.Optional;
+import java.util.Set;
+import java.util.stream.Stream;
 import lombok.Builder;
 import lombok.NonNull;
 
-/**
- * What a playback session holds when it plans a stream session and when it starts one. The software
- * continuation and the encode choice are the current attempt's.
- */
+/** All that a playback session knows at one moment. Every change makes another state. */
 @Builder(toBuilder = true)
 record PlaybackSessionState(
-    @NonNull StartPlaybackSessionCommand command,
-    @NonNull PlayingChoice playing,
-    @NonNull PlayingChoice encodeChoice,
-    @NonNull Optional<SoftwareContinuation> softwareContinuation,
+    @NonNull PlaybackSessionOrigin origin,
+    @NonNull FormatRecoveryPolicy recoveryPolicy,
+    @NonNull Status status,
+    @NonNull CurrentFormatAttempt current,
+    // The tracks that every later format attempt plays, and the start position where it starts
+    // until playback moves from it.
     @NonNull ViewerChoices viewerChoices,
     @NonNull KnownMediaEnds knownMediaEnds,
-    @NonNull FormatFailureHistory formatFailureHistory) {}
+    @NonNull SourceOffer offer,
+    @NonNull FormatFailureHistory formatFailureHistory,
+    @NonNull FormatAttemptDecisions decisions,
+    @NonNull OpenTrackSwitches trackSwitches,
+    // A retired format attempt can still take a timeline report until its stream session ends.
+    @NonNull List<StreamSessionFacts> readyAttempts,
+    // Every stream session that a close ends.
+    @NonNull Set<StreamSessionRegistration> streamSessions,
+    // Each stream session that a track switch or a recovery replaced while it played. A failure
+    // report reaches the playback session through it until the playback session closes.
+    @NonNull Map<StreamSessionRegistration, RetiredStreamSession> retired) {
+
+  enum Status {
+    // A stream request started it again. It shows no activity until its stream session starts, so
+    // a refused start leaves nothing in the active-streams view.
+    WAITS_FOR_ITS_STREAM_SESSION,
+    SHOWS_ACTIVITY,
+    // Once the service discards the playback session, every later event changes nothing.
+    CLOSED
+  }
+
+  PlaybackSessionState {
+    readyAttempts = List.copyOf(readyAttempts);
+    streamSessions = Set.copyOf(streamSessions);
+    retired = Map.copyOf(retired);
+    requireRule(
+        status != Status.WAITS_FOR_ITS_STREAM_SESSION || origin.startedAgain(),
+        "Only a playback session that started again waits for its stream session");
+    requireRule(
+        !origin.startedAgain() || !(current instanceof CurrentFormatAttempt.Pending),
+        "A playback session that started again plans no stream session");
+    requireRule(
+        streamSessions.contains(current.registration()),
+        "A close ends the current format attempt's stream session too");
+    requireRule(
+        current instanceof CurrentFormatAttempt.Failed
+            || !retired.containsKey(current.registration()),
+        "A stream session that plays is not retired");
+    requireRule(
+        startsBesideWhatPlays(trackSwitches, current),
+        "A switch starts beside the stream session that plays");
+  }
+
+  private static void requireRule(boolean holds, String rule) {
+    if (!holds) {
+      throw new IllegalArgumentException(rule);
+    }
+  }
+
+  private static boolean startsBesideWhatPlays(
+      OpenTrackSwitches trackSwitches, CurrentFormatAttempt current) {
+    return trackSwitches
+        .beside()
+        .map(OpenTrackSwitch::replaced)
+        .filter(replaced ->
+            !(current instanceof CurrentFormatAttempt.Ready)
+                || !replaced.equals(current.registration()))
+        .isEmpty();
+  }
+
+  /**
+   * The first state of a playback session whose first format attempt, {@code first}, is pending.
+   */
+  @Builder(builderMethodName = "startingBuilder", builderClassName = "StartingBuilder")
+  private static PlaybackSessionState startingOn(
+      @NonNull PlannedStreamSession first,
+      @NonNull ViewerChoices viewerChoices,
+      @NonNull PlaybackSessionOrigin origin,
+      @NonNull FormatRecoveryPolicy recoveryPolicy) {
+    return beforeAnyEvent(origin, recoveryPolicy)
+        .status(Status.SHOWS_ACTIVITY)
+        .current(CurrentFormatAttempt.Pending.of(first, Optional.empty()))
+        .viewerChoices(viewerChoices)
+        .build();
+  }
+
+  /**
+   * The state after a stream request started the playback session again on {@code playing}. It
+   * offers only the original and Auto choices (ADR 0119).
+   */
+  static PlaybackSessionState startedAgainOn(
+      @NonNull StreamSessionFacts playing,
+      @NonNull PlaybackSessionOrigin origin,
+      @NonNull FormatRecoveryPolicy recoveryPolicy) {
+    var planned =
+        FormatAttemptPlanner.planTheFirstFormatAttempt(
+            playing.registration(), origin.requestedChoice());
+    return beforeAnyEvent(origin, recoveryPolicy)
+        .status(Status.WAITS_FOR_ITS_STREAM_SESSION)
+        .current(CurrentFormatAttempt.Ready.playing(playing, planned))
+        .viewerChoices(
+            ViewerChoices.startingOn(
+                new SubtitleTrackChoice.LanguagePreferences(), playing.startPosition()))
+        .offer(
+            SourceOffer.of(List.of(VideoQuality.ORIGINAL, VideoQuality.AUTO), playing.mediaProbe()))
+        .build()
+        .withReadyAttempt(playing, Optional.empty());
+  }
+
+  // What no event changed yet. The factories add what the playback session starts on.
+  private static PlaybackSessionStateBuilder beforeAnyEvent(
+      PlaybackSessionOrigin origin, FormatRecoveryPolicy recoveryPolicy) {
+    return builder()
+        .origin(origin)
+        .recoveryPolicy(recoveryPolicy)
+        .knownMediaEnds(KnownMediaEnds.none())
+        .offer(SourceOffer.unknown())
+        .formatFailureHistory(FormatFailureHistory.none())
+        .decisions(FormatAttemptDecisions.ofTheFirstFormatAttempt())
+        .trackSwitches(OpenTrackSwitches.none())
+        .readyAttempts(List.of())
+        .streamSessions(Set.of(origin.firstStreamSession()))
+        .retired(Map.of());
+  }
+
+  boolean isClosed() {
+    return status == Status.CLOSED;
+  }
+
+  /** The stream sessions whose events reach the playback session: what plays and what starts. */
+  Set<StreamSessionRegistration> followed() {
+    if (isClosed()) {
+      return Set.of();
+    }
+
+    var followed = new HashSet<StreamSessionRegistration>();
+    if (!(current instanceof CurrentFormatAttempt.Failed)) {
+      followed.add(current.registration());
+    }
+
+    trackSwitches.beside().map(beside -> beside.planned().registration()).ifPresent(followed::add);
+    return followed;
+  }
+
+  /** The replaced stream sessions whose late failures still reach the playback session. */
+  Set<StreamSessionRegistration> followedForAFailure() {
+    return isClosed() ? Set.of() : retired.keySet();
+  }
+
+  /**
+   * {@code next} takes the place of the current format attempt. A stream session that played until
+   * then retires, unless it found its normal end (ADR 0107).
+   */
+  PlaybackSessionState followedBy(@NonNull CurrentFormatAttempt next) {
+    if (!(current instanceof CurrentFormatAttempt.Ready replaced) || replaced.endedNormally()) {
+      return toBuilder().current(next).build();
+    }
+
+    var withTheReplaced = new HashMap<>(retired);
+    withTheReplaced.put(
+        replaced.registration(),
+        RetiredStreamSession.builder()
+            .output(StreamSessionOutput.of(replaced.streamSession()))
+            .playing(replaced.choice())
+            .startingTrackSwitch(trackSwitches.startingOn(replaced.registration()).isPresent())
+            .build());
+    return toBuilder().current(next).retired(withTheReplaced).build();
+  }
+
+  /**
+   * The stream session that the format attempt {@code start} waited for plays it. Its copy ran
+   * short already where {@code shortCopy} says so.
+   */
+  PlaybackSessionState adopting(
+      @NonNull StreamSessionFacts started,
+      @NonNull Optional<ShortCopy> shortCopy,
+      @NonNull CurrentFormatAttempt.Pending start) {
+    var adopted = withReadyAttempt(started, start.cause());
+    var ready = CurrentFormatAttempt.Ready.playing(started, start.planned()).knowing(shortCopy);
+    return adopted.followedBy(adopted.namedByItsRange(ready, start));
+  }
+
+  private PlaybackSessionState withReadyAttempt(
+      StreamSessionFacts adopted, Optional<DecisionReason> cause) {
+    return toBuilder()
+        .readyAttempts(Stream.concat(readyAttempts.stream(), Stream.of(adopted)).toList())
+        .decisions(decisions.adding(adopted, cause))
+        .knownMediaEnds(knownMediaEnds.withTheChosenEndOf(adopted))
+        .build()
+        .keepingTheAdmittedRenditionOf(adopted);
+  }
+
+  // A replacement can pad its default with an encode different from the original rendition.
+  // Remember the delivery it actually started, including for rollback before its first segment.
+  private PlaybackSessionState keepingTheAdmittedRenditionOf(StreamSessionFacts adopted) {
+    var encoded = encodedDefaultRenditionOf(adopted);
+    if (encoded.isEmpty() || !playsTheChosenAudio(adopted)) {
+      return this;
+    }
+
+    var switches =
+        trackSwitches
+            .startingOn(adopted.registration())
+            .filter(change -> viewerChoices.chooses(change.track()))
+            .map(change -> trackSwitches.replacing(change.withAdmittedRendition(encoded)))
+            .orElse(trackSwitches);
+    return toBuilder()
+        .trackSwitches(switches)
+        .viewerChoices(viewerChoices.toBuilder().chosenRendition(encoded).build())
+        .knownMediaEnds(knownMediaEnds.forTheEncodedRendition(adopted))
+        .build();
+  }
+
+  private static Optional<AudioRendition> encodedDefaultRenditionOf(StreamSessionFacts adopted) {
+    return adopted
+        .audioRenditions()
+        .map(group ->
+            new AudioRendition(group.defaultTrackStreamIndex(), group.defaultTrackDecision()))
+        .filter(rendition -> rendition.decision().mode() == AudioMode.TRANSCODE);
+  }
+
+  /** Recovery keeps the end of a failed stream session only for the audio track that it played. */
+  boolean playsTheChosenAudio(@NonNull StreamSessionFacts streamSession) {
+    var chosenAudio = viewerChoices.audioTrackPosition();
+    return chosenAudio.isEmpty()
+        || chosenAudio.equals(streamSession.mediaProbe().sessionAudioTrackPosition());
+  }
+
+  // A failed switch names no format change (ADR 0106), so the format attempt after it takes back
+  // the HDR_NOT_KEPT that the switch's unplayed SDR named, unless it plays SDR as well.
+  private CurrentFormatAttempt.Ready namedByItsRange(
+      CurrentFormatAttempt.Ready adopted, CurrentFormatAttempt.Pending start) {
+    if (playsSdrWhereHdrWasKept()) {
+      return adopted.namingHdrNotKept();
+    }
+
+    return start.hdrNotKeptNeverPlayed() ? adopted.withoutHdrNotKept() : adopted;
+  }
+
+  // The adopted format attempt plays SDR of a source whose base is PQ, HLG or none, although the
+  // viewer chose HDR in a fixed quality or an earlier format attempt played PQ or HLG (ADR 0106).
+  private boolean playsSdrWhereHdrWasKept() {
+    var video = decisions.inOrder().getLast().video();
+    if (video.output().videoRange() != VideoRange.SDR
+        || video.source().videoRange() == VideoRange.SDR) {
+      return false;
+    }
+
+    return viewerChoseHdr() || decisions.anEarlierFormatAttemptPlayedHdr();
+  }
+
+  private boolean viewerChoseHdr() {
+    return origin
+        .command()
+        .map(started -> ViewerLimits.of(started.options()))
+        .flatMap(ViewerLimits::dynamicRangeChoice)
+        .filter(DynamicRangeChoice.HDR::equals)
+        .isPresent();
+  }
+
+  PlaybackSessionState withStreamSession(@NonNull StreamSessionRegistration started) {
+    var withIt = new HashSet<>(streamSessions);
+    withIt.add(started);
+    return toBuilder().streamSessions(withIt).build();
+  }
+
+  PlaybackSessionState withoutStreamSession(@NonNull StreamSessionRegistration ended) {
+    var withoutIt = new HashSet<>(streamSessions);
+    withoutIt.remove(ended);
+    return toBuilder().streamSessions(withoutIt).build();
+  }
+
+  PlaybackSessionState with(@NonNull CurrentFormatAttempt changed) {
+    return toBuilder().current(changed).build();
+  }
+
+  PlaybackSessionState with(@NonNull ViewerChoices changed) {
+    return toBuilder().viewerChoices(changed).build();
+  }
+
+  PlaybackSessionState with(@NonNull KnownMediaEnds changed) {
+    return toBuilder().knownMediaEnds(changed).build();
+  }
+
+  PlaybackSessionState with(@NonNull FormatFailureHistory changed) {
+    return toBuilder().formatFailureHistory(changed).build();
+  }
+
+  PlaybackSessionState with(@NonNull FormatAttemptDecisions changed) {
+    return toBuilder().decisions(changed).build();
+  }
+
+  PlaybackSessionState with(@NonNull OpenTrackSwitches changed) {
+    return toBuilder().trackSwitches(changed).build();
+  }
+
+  /** What the next format attempt starts from. */
+  FormatAttemptBasis basis() {
+    return FormatAttemptBasis.builder()
+        .command(origin.command().orElseThrow())
+        .playing(current.choice())
+        .encodeChoice(current.encodeChoice())
+        .softwareContinuation(current.softwareContinuation())
+        .viewerChoices(viewerChoices)
+        .knownMediaEnds(knownMediaEnds)
+        .formatFailureHistory(formatFailureHistory)
+        .build();
+  }
+}
