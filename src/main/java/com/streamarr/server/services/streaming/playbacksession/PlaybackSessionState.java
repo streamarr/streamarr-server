@@ -5,19 +5,16 @@ import static java.util.stream.Collectors.toUnmodifiableSet;
 import com.streamarr.server.domain.streaming.AudioMode;
 import com.streamarr.server.domain.streaming.AudioRendition;
 import com.streamarr.server.domain.streaming.DecisionReason;
-import com.streamarr.server.domain.streaming.DynamicRangeChoice;
 import com.streamarr.server.domain.streaming.EncodeFormat;
 import com.streamarr.server.domain.streaming.MediaProbe;
 import com.streamarr.server.domain.streaming.ShortCopy;
 import com.streamarr.server.domain.streaming.StreamSessionFacts;
 import com.streamarr.server.domain.streaming.StreamSessionRegistration;
 import com.streamarr.server.domain.streaming.VideoQuality;
-import com.streamarr.server.domain.streaming.VideoRange;
 import com.streamarr.server.services.streaming.CreateStreamSessionCommand;
 import com.streamarr.server.services.streaming.CreateStreamSessionRejection;
 import com.streamarr.server.services.streaming.SubtitleTrackChoice;
 import com.streamarr.server.services.streaming.decision.QualityLadderService;
-import com.streamarr.server.services.streaming.decision.ViewerLimits;
 import com.streamarr.server.services.streaming.playbacksession.FailedFormatAttempt.StreamSessionOutput;
 import com.streamarr.server.services.streaming.playbacksession.NextStep.Announcement;
 import com.streamarr.server.services.streaming.playbacksession.NextStep.Place;
@@ -466,7 +463,7 @@ record PlaybackSessionState(
   // earlier choice. No message takes back a switch that answered, so that one keeps its track.
   private PlaybackSessionState keepingWhatItServes(StreamSessionFacts started) {
     return trackSwitches
-        .waitingForATrackThatIsNotIn(mediaPlayedBy(started), viewerChoices)
+        .waitingForATrackThatIsNotIn(origin.mediaPlayedBy(started), viewerChoices)
         .map(trackSwitch ->
             withTheEarlierTrackOf(trackSwitch).withTrackSwitch(trackSwitch.withoutItsTrack()))
         .orElse(this);
@@ -552,7 +549,8 @@ record PlaybackSessionState(
   // The stream session that the switch started beside what plays takes its place.
   private PlaybackSessionState completing(OpenTrackSwitch trackSwitch, StreamSessionFacts started) {
     var track = trackSwitch.track();
-    var cause = playing().flatMap(playing -> mediaPlayedBy(playing).whyDirectPlayLacks(track));
+    var cause =
+        playing().flatMap(playing -> origin.mediaPlayedBy(playing).whyDirectPlayLacks(track));
     return choosing(track)
         .withDecisions(decisions.startingAnother())
         .withTrackSwitch(trackSwitch.completed())
@@ -651,32 +649,11 @@ record PlaybackSessionState(
   // the HDR_NOT_KEPT that the switch's unplayed SDR named, unless it plays SDR as well.
   private CurrentFormatAttempt.Ready namedByItsRange(
       CurrentFormatAttempt.Ready adopted, CurrentFormatAttempt.Pending start) {
-    if (playsSdrWhereHdrWasKept()) {
+    if (decisions.playsSdrWhereHdrWasKept(origin.viewerChoseHdr())) {
       return adopted.namingHdrNotKept();
     }
 
     return start.hdrNotKeptNeverPlayed() ? adopted.withoutHdrNotKept() : adopted;
-  }
-
-  // The adopted format attempt plays SDR of a source whose base is PQ, HLG or none, although the
-  // viewer chose HDR in a fixed quality or an earlier format attempt played PQ or HLG (ADR 0106).
-  private boolean playsSdrWhereHdrWasKept() {
-    var video = decisions.inOrder().getLast().video();
-    if (video.output().videoRange() != VideoRange.SDR
-        || video.source().videoRange() == VideoRange.SDR) {
-      return false;
-    }
-
-    return viewerChoseHdr() || decisions.anEarlierFormatAttemptPlayedHdr();
-  }
-
-  private boolean viewerChoseHdr() {
-    return origin
-        .command()
-        .map(started -> ViewerLimits.of(started.options()))
-        .flatMap(ViewerLimits::dynamicRangeChoice)
-        .filter(DynamicRangeChoice.HDR::equals)
-        .isPresent();
   }
 
   // The next format attempt takes the current one's place and waits for its stream session.
@@ -1104,7 +1081,8 @@ record PlaybackSessionState(
   private Transition afterTheRequest(TrackSwitchRequest.Audio request) {
     var id = request.id();
     var need =
-        mediaPlayedBy(playing().orElseThrow())
+        origin
+            .mediaPlayedBy(playing().orElseThrow())
             .needOf(request.selection(), request.position(), viewerChoices.subtitleTrackChoice());
     return switch (need) {
       case AudioTrackNeed.Refused(var failure) -> refusingAtOnce(id, failure);
@@ -1121,7 +1099,7 @@ record PlaybackSessionState(
 
   private Transition afterTheRequest(TrackSwitchRequest.Subtitle request) {
     var choice = request.track().choice();
-    var media = mediaPlayedBy(playing().orElseThrow());
+    var media = origin.mediaPlayedBy(playing().orElseThrow());
     if (media.shows(choice, viewerChoices.audioTrackPosition())) {
       return Transition.quiet(withViewerChoices(viewerChoices.withSubtitleTrack(choice)));
     }
@@ -1348,7 +1326,7 @@ record PlaybackSessionState(
       return Optional.of(new TrackSwitchError.AudioTrackEnded());
     }
 
-    if (!mediaPlayedBy(started).includes(track)) {
+    if (!origin.mediaPlayedBy(started).includes(track)) {
       return Optional.of(new TrackSwitchError.TrackNotServed());
     }
 
@@ -1357,12 +1335,6 @@ record PlaybackSessionState(
     }
 
     return Optional.empty();
-  }
-
-  // The tracks that the stream session plays to the playback session's client.
-  private PlayedMedia mediaPlayedBy(StreamSessionFacts streamSession) {
-    return new PlayedMedia(
-        streamSession, origin.command().map(StartPlaybackSessionCommand::capabilityDeclaration));
   }
 
   private PlaybackSessionState withStreamSession(StreamSessionRegistration started) {
@@ -1423,20 +1395,17 @@ record PlaybackSessionState(
             .build());
   }
 
-  // The decision of the stream session shows the fetched track from now on. Fetching the same track
-  // twice changes nothing more.
   private Transition showingTheFetchedAudioTrack(
       StreamSessionRegistration registration, int streamIndex) {
-    var decision = decisions.of(registration.streamSessionId());
-    return readyAttempts.stream()
-        .filter(session -> session.registration().equals(registration))
-        .findFirst()
-        .flatMap(
-            session -> decision.flatMap(shown -> shown.withFetchedAudioTrack(session, streamIndex)))
-        .map(decisions::replacing)
-        .filter(shown -> !shown.equals(decisions))
-        .map(shown -> Transition.announcing(withDecisions(shown)))
-        .orElseGet(() -> Transition.quiet(this));
+    var shown =
+        readyAttempts.stream()
+            .filter(session -> session.registration().equals(registration))
+            .findFirst()
+            .map(session -> decisions.showingTheFetchedAudioTrack(session, streamIndex))
+            .orElse(decisions);
+    return shown.equals(decisions)
+        ? Transition.quiet(this)
+        : Transition.announcing(withDecisions(shown));
   }
 
   /** Why switch {@code id} failed, or empty when what plays now is its answer. */

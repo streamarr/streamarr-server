@@ -74,6 +74,18 @@ record FormatAttemptDecisions(
             .toList());
   }
 
+  /**
+   * The decision of {@code session} shows the fetched track from now on. Fetching the same track
+   * twice changes nothing more.
+   */
+  FormatAttemptDecisions showingTheFetchedAudioTrack(
+      @NonNull StreamSessionFacts session, int streamIndex) {
+    return of(session.streamSessionId())
+        .flatMap(shown -> shown.withFetchedAudioTrack(session, streamIndex))
+        .map(this::replacing)
+        .orElse(this);
+  }
+
   /** The stream sessions that a failed switch started since {@code first} never played. */
   FormatAttemptDecisions unplayedSince(int first) {
     return new FormatAttemptDecisions(
@@ -85,6 +97,20 @@ record FormatAttemptDecisions(
         .filter(position -> !unplayed.contains(position))
         .anyMatch(
             position -> inOrder.get(position).video().output().videoRange() != VideoRange.SDR);
+  }
+
+  /**
+   * The last one plays SDR of a source whose base is PQ, HLG or none, although {@code
+   * viewerChoseHdr} or an earlier format attempt played PQ or HLG (ADR 0106).
+   */
+  boolean playsSdrWhereHdrWasKept(boolean viewerChoseHdr) {
+    var video = inOrder.getLast().video();
+    if (video.output().videoRange() != VideoRange.SDR
+        || video.source().videoRange() == VideoRange.SDR) {
+      return false;
+    }
+
+    return viewerChoseHdr || anEarlierFormatAttemptPlayedHdr();
   }
 
   private FormatAttemptDecisions holding(List<PlaybackDecision> held) {
