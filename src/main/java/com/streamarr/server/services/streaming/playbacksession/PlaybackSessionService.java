@@ -243,6 +243,12 @@ public class PlaybackSessionService implements AutoCloseable {
       throw failure;
     }
 
+    // A client stop that came before the stream session was registered found nothing to end.
+    if (!playback.isOpen()) {
+      streamingService.destroySession(command.streamSession().getRegistration());
+      return;
+    }
+
     playback.streamSessionStartedAgain();
     changed(playback);
   }

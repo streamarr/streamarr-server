@@ -469,6 +469,23 @@ class PlaybackSessionStartedAgainTest {
   }
 
   @Test
+  @DisplayName(
+      "Should leave no stream session when the client stops the playback session before its stream"
+          + " session registers again")
+  void shouldLeaveNoStreamSessionWhenTheClientStopsPlaybackBeforeItsStreamSessionRegistersAgain() {
+    var playing = copy(defaultProbeBuilder().build());
+    streams.whileStartingAgain(
+        () -> service.close(new PlaybackSessionRequest(playbackSessionId, identity)));
+
+    service.startAgain(startAgain(playing));
+
+    assertThat(service.holds(playbackSessionId)).isFalse();
+    assertThat(streams.getAllSessions()).isEmpty();
+    assertThat(events.getEventsOfType(PlaybackSessionChangedEvent.class))
+        .containsExactly(new PlaybackSessionChangedEvent(playbackSessionId));
+  }
+
+  @Test
   @DisplayName("Should start the stream session later when the playback session service has closed")
   void shouldStartTheStreamSessionLaterWhenThePlaybackSessionServiceHasClosed() {
     var command = startAgain(copy(defaultProbeBuilder().build()));
