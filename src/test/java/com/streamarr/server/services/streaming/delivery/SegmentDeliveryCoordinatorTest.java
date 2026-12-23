@@ -1538,6 +1538,13 @@ class SegmentDeliveryCoordinatorTest {
     return started(defaultLadderSessionBuilder().build());
   }
 
+  // For a test that holds another stream session's mutex, since one thread never holds two.
+  private StreamSession ladderSessionStartedByAnotherThread() throws Exception {
+    try (var start = BoundedTask.start(this::startedLadderSession)) {
+      return start.await(Duration.ofSeconds(5));
+    }
+  }
+
   private StreamSession started(StreamSession session) {
     runtimeRegistry.save(session);
     lifecycle.startFirstListedVariant(session);
@@ -2426,7 +2433,7 @@ class SegmentDeliveryCoordinatorTest {
     try {
       transcodeExecutor.markDead(switching.sessionId(), "1080p");
       await().atMost(Duration.ofSeconds(5)).until(switchingMutex::hasQueuedThreads);
-      startedLadderSession();
+      ladderSessionStartedByAnotherThread();
     } finally {
       switchingMutex.unlock();
     }
@@ -3398,7 +3405,7 @@ class SegmentDeliveryCoordinatorTest {
     mutex.lock();
     try {
       transcodeExecutor.markDead(sessionId, "480p");
-      other = startedLadderSession();
+      other = ladderSessionStartedByAnotherThread();
     } finally {
       mutex.unlock();
     }

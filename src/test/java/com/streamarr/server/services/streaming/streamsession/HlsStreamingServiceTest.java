@@ -182,6 +182,7 @@ import com.streamarr.server.services.streaming.playbacksession.SwitchPlaybackAud
 import com.streamarr.server.services.streaming.playbacksession.SwitchedTrack;
 import com.streamarr.server.services.streaming.playlist.HlsPlaylistService;
 import com.streamarr.server.services.streaming.subtitle.SessionMediaChooser;
+import com.streamarr.server.support.BoundedTask;
 import io.micrometer.core.instrument.Counter;
 import io.micrometer.core.instrument.simple.SimpleMeterRegistry;
 import java.io.IOException;
@@ -9847,7 +9848,7 @@ class HlsStreamingServiceTest {
         createStreamSessionCommand(seedMediaFile().getId(), UUID.randomUUID(), defaultOptions());
     var interloperOutcome =
         new AtomicReference<Outcome<StreamSession, CreateStreamSessionRejection>>();
-    startOnNextSave.set(() -> interloperOutcome.set(service.createSession(interloper)));
+    startOnNextSave.set(() -> interloperOutcome.set(createSessionOnAnotherThread(interloper)));
 
     var outcome = service.createSession(refused);
 
@@ -9858,6 +9859,16 @@ class HlsStreamingServiceTest {
     assertThat(runtimeRegistry.findById(refused.streamSessionId())).isEmpty();
     assertThat(transcodeExecutor.getRunningCount()).isOne();
     assertThat(capacityRefusals("no_free_worker_slot")).isOne();
+  }
+
+  // For a test that runs it during a save, which holds another stream session's mutex.
+  private Outcome<StreamSession, CreateStreamSessionRejection> createSessionOnAnotherThread(
+      CreateStreamSessionCommand command) {
+    try (var start = BoundedTask.start(() -> service.createSession(command))) {
+      return start.await(Duration.ofSeconds(5));
+    } catch (Exception failure) {
+      throw new AssertionError("The other stream session's start failed", failure);
+    }
   }
 
   // One worker encodes only AV1 with the given encoder and has two job slots; another encodes only
