@@ -342,7 +342,7 @@ public class HlsStreamingService implements StreamingService {
     var failures = new ArrayList<Throwable>();
     var ended = takeOut(registrations, failures);
     cleanUp(ended, countUnservedSegments, failures);
-    report(ended, failures);
+    throwFailuresOrLog(ended, failures);
   }
 
   @Override
@@ -377,7 +377,7 @@ public class HlsStreamingService implements StreamingService {
     runCollectingFailure(failures, () -> close.afterTheRemovalOf(removed));
     ended.addAll(takeOut(close.othersToEnd(), failures));
     cleanUp(ended, countUnservedSegments, failures);
-    report(ended, failures);
+    throwFailuresOrLog(ended, failures);
   }
 
   // Comes before every cleanup, because each step of a cleanup can hang. Returns the starts that
@@ -423,7 +423,8 @@ public class HlsStreamingService implements StreamingService {
   }
 
   // The first failure leaves with the others suppressed.
-  private static void report(List<StreamSessionRegistration> ended, List<Throwable> failures) {
+  private static void throwFailuresOrLog(
+      List<StreamSessionRegistration> ended, List<Throwable> failures) {
     if (failures.isEmpty()) {
       ended.forEach(registration ->
           log.info("Destroyed streaming session {}", registration.streamSessionId()));
