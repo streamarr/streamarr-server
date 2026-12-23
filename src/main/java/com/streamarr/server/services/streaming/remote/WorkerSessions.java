@@ -278,6 +278,16 @@ public final class WorkerSessions
     return control.isRunning(registration, variantLabel);
   }
 
+  // Not under this monitor: a request that only waits for the job attempt must not wait for another
+  // stream session's dispatch. A reported failure is recorded before its job attempt stops running.
+  public boolean isRunningWithoutFailure(
+      @NonNull StreamSessionRegistration registration, String variantLabel) {
+    requireStarted();
+    return control.isRunning(registration, variantLabel)
+        && jobs.terminalFailure(registration).isEmpty()
+        && !jobs.hasHardwareEncoderFailed(registration, variantLabel);
+  }
+
   public synchronized Optional<ExecutionTargetId> runningExecutionTarget(
       @NonNull StreamSessionRegistration registration, String variantLabel) {
     requireStarted();

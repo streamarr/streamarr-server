@@ -87,6 +87,7 @@ import java.util.concurrent.LinkedBlockingQueue;
 import java.util.concurrent.Semaphore;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicReference;
+import java.util.function.BooleanSupplier;
 import java.util.stream.Stream;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
@@ -566,8 +567,18 @@ class HeldSegmentRequestConcurrencyIT {
 
     @Override
     public boolean isRunning(StreamSessionRegistration registration, String variantLabel) {
+      return look(() -> delegate.isRunning(registration, variantLabel));
+    }
+
+    @Override
+    public boolean isRunningWithoutFailure(
+        StreamSessionRegistration registration, String variantLabel) {
+      return look(() -> delegate.isRunningWithoutFailure(registration, variantLabel));
+    }
+
+    private boolean look(BooleanSupplier question) {
       looks.release();
-      var running = delegate.isRunning(registration, variantLabel);
+      var running = question.getAsBoolean();
       var action = afterNextLook.getAndSet(null);
       if (action != null) {
         action.run();
