@@ -108,6 +108,32 @@ class PlaybackSessionStateTest {
   }
 
   @Test
+  @DisplayName("Should count as an access when the stream session of a track switch starts")
+  void shouldCountAsAnAccessWhenTheStreamSessionOfATrackSwitchStarts() {
+    var switching = playing().withStreamSession(NEXT).with(aSwitchBeside(PLAYING));
+
+    var completed =
+        switching.after(new PlaybackSessionEvent.StreamSessionStarted(aCopy(NEXT), true, LATER));
+
+    assertThat(completed.state().current().registration()).isEqualTo(NEXT);
+    assertThat(completed.countsAsAccess()).isTrue();
+  }
+
+  @Test
+  @DisplayName("Should count no access when the streaming service refuses a format attempt")
+  void shouldCountNoAccessWhenTheStreamingServiceRefusesAFormatAttempt() {
+    var pending = playing().with(pendingOn(PLAYING));
+
+    var ended =
+        pending.after(
+            new PlaybackSessionEvent.StreamSessionNotStarted(
+                PLAYING, new PlaybackSessionEvent.NotStarted.Refused(NO_CAPACITY), LATER));
+
+    assertThat(ended.state().current()).isInstanceOf(CurrentFormatAttempt.Failed.class);
+    assertThat(ended.countsAsAccess()).isFalse();
+  }
+
+  @Test
   @DisplayName("Should follow both stream sessions when a switch starts beside the playing one")
   void shouldFollowBothStreamSessionsWhenASwitchStartsBesideThePlayingOne() {
     var switching = playing().withStreamSession(NEXT).with(aSwitchBeside(PLAYING));

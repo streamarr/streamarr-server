@@ -419,7 +419,6 @@ record PlaybackSessionState(
         .orElseGet(() -> endingPlaybackAfter(event));
   }
 
-  // Nothing played since the format attempt was planned, so the retention counts from then.
   private Transition endingPlaybackAfter(StreamSessionNotStarted event) {
     return Transition.stopping(
         failing(whyPlaybackEnds(event.cause())),
