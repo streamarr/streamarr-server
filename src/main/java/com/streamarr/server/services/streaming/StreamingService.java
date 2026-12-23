@@ -10,6 +10,7 @@ import java.time.Duration;
 import java.time.Instant;
 import java.util.Collection;
 import java.util.Optional;
+import java.util.Set;
 import java.util.UUID;
 
 public interface StreamingService {
@@ -56,7 +57,15 @@ public interface StreamingService {
    * System destroy of one start, which leaves a later start of the same stream session playing. It
    * takes no caller identity; playback sessions, the reaper, cleanup and shutdown use it.
    */
-  void destroySession(StreamSessionRegistration registration);
+  default void destroySession(StreamSessionRegistration registration) {
+    destroySessions(Set.of(registration));
+  }
+
+  /**
+   * {@link #destroySession} for starts that end together. A cleanup can hang, so before the first
+   * one each start is gone and its held requests wake.
+   */
+  void destroySessions(Collection<StreamSessionRegistration> registrations);
 
   /**
    * System destroy of a start that no request reached since the cutoff; returns whether it did.

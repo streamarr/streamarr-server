@@ -28,6 +28,7 @@ import java.util.concurrent.ConcurrentHashMap;
 import java.util.function.BiFunction;
 import java.util.function.Supplier;
 import java.util.function.UnaryOperator;
+import java.util.stream.Stream;
 import lombok.NonNull;
 import lombok.RequiredArgsConstructor;
 
@@ -186,23 +187,32 @@ public final class FakeCreatingStreamingService implements StreamingService {
   }
 
   @Override
-  public void destroySession(StreamSessionRegistration registration) {
+  public void destroySessions(Collection<StreamSessionRegistration> registrations) {
     runBeforeNextDestroy();
-    if (streams.removeSession(registration)) {
-      failCleanupIfAsked(registration.streamSessionId());
+    failCleanupsAsked(registrations.stream().filter(streams::removeSession).toList());
+  }
+
+  // As in the streaming service, the first failure leaves with the others suppressed.
+  private void failCleanupsAsked(List<StreamSessionRegistration> ended) {
+    var failures =
+        ended.stream()
+            .map(StreamSessionRegistration::streamSessionId)
+            .filter(failingDestructions::remove)
+            .map(_ -> new IllegalStateException("Child cleanup failed"))
+            .toList();
+    if (failures.isEmpty()) {
+      return;
     }
+
+    var first = failures.getFirst();
+    failures.stream().skip(1).forEach(first::addSuppressed);
+    throw first;
   }
 
   private void runBeforeNextDestroy() {
     var callback = beforeNextDestroy;
     beforeNextDestroy = () -> {};
     callback.run();
-  }
-
-  private void failCleanupIfAsked(UUID sessionId) {
-    if (failingDestructions.remove(sessionId)) {
-      throw new IllegalStateException("Child cleanup failed");
-    }
   }
 
   @Override
@@ -225,12 +235,18 @@ public final class FakeCreatingStreamingService implements StreamingService {
     }
 
     @Override
+    public Set<StreamSessionRegistration> othersToEnd() {
+      return close.othersToEnd();
+    }
+
+    @Override
     public void afterTheRemovalOf(StreamSession removed) {
       try {
         close.afterTheRemovalOf(removed);
       } finally {
         runBeforeNextDestroy();
-        failCleanupIfAsked(removed.getSessionId());
+        failCleanupsAsked(
+            Stream.concat(Stream.of(removed.getRegistration()), othersToEnd().stream()).toList());
       }
     }
   }

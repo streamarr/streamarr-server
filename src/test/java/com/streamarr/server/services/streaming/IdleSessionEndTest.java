@@ -20,6 +20,7 @@ import java.time.Duration;
 import java.time.Instant;
 import java.util.ArrayList;
 import java.util.Optional;
+import java.util.Set;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.TimeUnit;
 import java.util.function.BiFunction;
@@ -127,6 +128,33 @@ class IdleSessionEndTest {
         });
 
     assertThat(heldAroundTheRemoval).containsExactly(true, false);
+  }
+
+  @ParameterizedTest(name = "{0}, {1}")
+  @MethodSource("causesInEachImplementation")
+  @DisplayName("Should end the other stream sessions of the playback session that closed")
+  void shouldEndTheOtherStreamSessionsOfThePlaybackSessionThatClosed(
+      Implementation implementation, Cause cause) {
+    var service = holdingTheEndedSession(implementation);
+    var other = defaultSessionBuilder().build();
+    registry.save(other);
+
+    cause.end(
+        service,
+        ended.getRegistration(),
+        new PlaybackSessionClose() {
+          @Override
+          public Set<StreamSessionRegistration> othersToEnd() {
+            return Set.of(other.getRegistration());
+          }
+
+          @Override
+          public void afterTheRemovalOf(StreamSession removed) {
+            assertThat(removed).isSameAs(ended);
+          }
+        });
+
+    assertThat(service.getAllSessions()).isEmpty();
   }
 
   @ParameterizedTest(name = "{0}, {1}")

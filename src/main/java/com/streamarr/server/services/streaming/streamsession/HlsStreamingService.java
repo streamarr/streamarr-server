@@ -38,6 +38,7 @@ import java.util.ArrayList;
 import java.util.Collection;
 import java.util.List;
 import java.util.Optional;
+import java.util.Set;
 import java.util.UUID;
 import java.util.function.Consumer;
 import java.util.function.Supplier;
@@ -47,9 +48,6 @@ import lombok.extern.slf4j.Slf4j;
 
 @Slf4j
 public class HlsStreamingService implements StreamingService {
-
-  // Not a sweep: the playback session closed before, or it goes on.
-  private static final PlaybackSessionClose CLOSES_NOTHING = _ -> {};
 
   private final MediaFileRepository mediaFileRepository;
   private final SegmentStore segmentStore;
@@ -295,24 +293,17 @@ public class HlsStreamingService implements StreamingService {
   }
 
   private void discardRefusedStartup(StreamSessionRegistration registration) {
-    producerLifecycle
-        .removeSession(registration)
-        .ifPresent(removed ->
-            cleanUpDestroyed(
-                removed, CLOSES_NOTHING, unservedSegments::countAfterSessionStartFailed));
+    destroyEach(Set.of(registration), unservedSegments::countAfterSessionStartFailed);
   }
 
   private void rollbackFailedStartup(
       StreamSessionRegistration registration, RuntimeException startupFailure) {
-    try {
-      producerLifecycle
-          .removeSession(registration)
-          .map(removed ->
-              tearDown(removed, CLOSES_NOTHING, unservedSegments::countAfterSessionStartFailed))
-          .ifPresent(failures -> failures.forEach(startupFailure::addSuppressed));
-    } catch (RuntimeException removalFailure) {
-      startupFailure.addSuppressed(removalFailure);
-    }
+    var failures = new ArrayList<RuntimeException>();
+    cleanUp(
+        takeOut(Set.of(registration), failures),
+        unservedSegments::countAfterSessionStartFailed,
+        failures);
+    failures.forEach(startupFailure::addSuppressed);
   }
 
   @Override
@@ -340,11 +331,17 @@ public class HlsStreamingService implements StreamingService {
   }
 
   @Override
-  public void destroySession(@NonNull StreamSessionRegistration registration) {
-    producerLifecycle
-        .removeSession(registration)
-        .ifPresent(removed ->
-            cleanUpDestroyed(removed, CLOSES_NOTHING, unservedSegments::countAfterSessionEnded));
+  public void destroySessions(@NonNull Collection<StreamSessionRegistration> registrations) {
+    destroyEach(registrations, unservedSegments::countAfterSessionEnded);
+  }
+
+  private void destroyEach(
+      Collection<StreamSessionRegistration> registrations,
+      Consumer<StreamSessionRegistration> countUnservedSegments) {
+    var failures = new ArrayList<RuntimeException>();
+    var ended = takeOut(registrations, failures);
+    cleanUp(ended, countUnservedSegments, failures);
+    report(ended, failures);
   }
 
   @Override
@@ -354,7 +351,7 @@ public class HlsStreamingService implements StreamingService {
       @NonNull PlaybackSessionClose close) {
     var removed = producerLifecycle.removeSessionIfLastAccessedBefore(registration, cutoff, close);
     removed.ifPresent(
-        session -> cleanUpDestroyed(session, close, unservedSegments::countAfterSessionEnded));
+        session -> endAfterASweep(session, close, unservedSegments::countAfterSessionEnded));
     return removed.isPresent();
   }
 
@@ -365,45 +362,82 @@ public class HlsStreamingService implements StreamingService {
       @NonNull PlaybackSessionClose close) {
     var removed = producerLifecycle.removeSessionIfLastAccessedBefore(registration, cutoff, close);
     removed.ifPresent(session ->
-        cleanUpDestroyed(session, close, unservedSegments::countAfterDiskPressureEviction));
+        endAfterASweep(session, close, unservedSegments::countAfterDiskPressureEviction));
     return removed.isPresent();
   }
 
-  private void cleanUpDestroyed(
+  private void endAfterASweep(
       StreamSession removed,
       PlaybackSessionClose close,
       Consumer<StreamSessionRegistration> countUnservedSegments) {
-    var failures = tearDown(removed, close, countUnservedSegments);
-    if (!failures.isEmpty()) {
-      var first = failures.getFirst();
-      failures.stream().skip(1).forEach(first::addSuppressed);
-      throw first;
-    }
-
-    log.info("Destroyed streaming session {}", removed.getSessionId());
-  }
-
-  // The session is already unreachable, so every step runs even after an earlier one fails: a
-  // failed stop must not orphan its segments. Returns the failures in step order.
-  private List<RuntimeException> tearDown(
-      StreamSession removed,
-      PlaybackSessionClose close,
-      Consumer<StreamSessionRegistration> countUnservedSegments) {
-    var registration = removed.getRegistration();
     var failures = new ArrayList<RuntimeException>();
+    var ended = new ArrayList<>(List.of(removed.getRegistration()));
     try {
-      // First, because each later step can hang and a held request can wait without a time limit.
-      runCollectingFailure(failures, () -> deliveryCoordinator.wakeHeldRequests(registration));
+      wakeHeldRequests(removed.getRegistration(), failures);
       runCollectingFailure(failures, () -> close.afterTheRemovalOf(removed));
     } finally {
       // Also after an Error, because no later sweep finds the stream session.
+      ended.addAll(takeOut(close.othersToEnd(), failures));
+      cleanUp(ended, countUnservedSegments, failures);
+    }
+
+    report(ended, failures);
+  }
+
+  // Comes before every cleanup, because each step of a cleanup can hang. Returns the starts that
+  // this call removed.
+  private List<StreamSessionRegistration> takeOut(
+      Collection<StreamSessionRegistration> registrations, List<RuntimeException> failures) {
+    var ended = new ArrayList<StreamSessionRegistration>();
+    for (var registration : registrations) {
+      runCollectingFailure(
+          failures,
+          () ->
+              producerLifecycle
+                  .removeSession(registration)
+                  .ifPresent(_ -> {
+                    ended.add(registration);
+                    wakeHeldRequests(registration, failures);
+                  }));
+    }
+
+    return ended;
+  }
+
+  // A held request can wait without a time limit.
+  private void wakeHeldRequests(
+      StreamSessionRegistration registration, List<RuntimeException> failures) {
+    runCollectingFailure(failures, () -> deliveryCoordinator.wakeHeldRequests(registration));
+  }
+
+  // The starts are already unreachable, so every step runs even after an earlier one fails: a
+  // failed stop must not orphan its segments. A deletion can hang, so every stop comes before it.
+  private void cleanUp(
+      List<StreamSessionRegistration> ended,
+      Consumer<StreamSessionRegistration> countUnservedSegments,
+      List<RuntimeException> failures) {
+    for (var registration : ended) {
       runCollectingFailure(failures, () -> producerLifecycle.stopForDestroy(registration));
+    }
+
+    for (var registration : ended) {
       runCollectingFailure(failures, () -> segmentStore.deleteSession(registration));
       runCollectingFailure(failures, () -> countUnservedSegments.accept(registration));
       runCollectingFailure(failures, () -> deliveryCoordinator.forgetSession(registration));
     }
+  }
 
-    return failures;
+  // The first failure leaves with the others suppressed.
+  private static void report(
+      List<StreamSessionRegistration> ended, List<RuntimeException> failures) {
+    if (!failures.isEmpty()) {
+      var first = failures.getFirst();
+      failures.stream().filter(later -> later != first).forEach(first::addSuppressed);
+      throw first;
+    }
+
+    ended.forEach(
+        registration -> log.info("Destroyed streaming session {}", registration.streamSessionId()));
   }
 
   private static void runCollectingFailure(List<RuntimeException> failures, Runnable step) {

@@ -6047,8 +6047,10 @@ class StreamingResolverTest {
     }
 
     @Override
-    public void destroySession(StreamSessionRegistration registration) {
-      findSession(registration).ifPresent(ended -> sessions.remove(ended.getSessionId()));
+    public void destroySessions(Collection<StreamSessionRegistration> registrations) {
+      registrations.stream()
+          .flatMap(registration -> findSession(registration).stream())
+          .forEach(ended -> sessions.remove(ended.getSessionId()));
     }
 
     @Override
@@ -6057,7 +6059,10 @@ class StreamingResolverTest {
       var removed =
           close.inOneStepWith(
               () -> Optional.ofNullable(sessions.remove(registration.streamSessionId())));
-      removed.ifPresent(close::afterTheRemovalOf);
+      removed.ifPresent(session -> {
+        close.afterTheRemovalOf(session);
+        destroySessions(close.othersToEnd());
+      });
       return removed.isPresent();
     }
 

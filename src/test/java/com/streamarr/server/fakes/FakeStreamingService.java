@@ -103,8 +103,8 @@ public final class FakeStreamingService implements StreamingService {
   }
 
   @Override
-  public void destroySession(StreamSessionRegistration registration) {
-    removeSession(registration);
+  public void destroySessions(Collection<StreamSessionRegistration> registrations) {
+    registrations.forEach(this::removeSession);
   }
 
   /** Destroys the stream session and returns whether this call removed it. */
@@ -129,6 +129,7 @@ public final class FakeStreamingService implements StreamingService {
     try {
       close.afterTheRemovalOf(removed);
     } finally {
+      destroySessions(close.othersToEnd());
       destroyedIds.add(removed.getSessionId());
     }
   }

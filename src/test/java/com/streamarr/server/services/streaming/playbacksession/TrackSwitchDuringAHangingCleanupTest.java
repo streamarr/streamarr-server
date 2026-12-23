@@ -9,27 +9,35 @@ import static com.streamarr.server.services.streaming.streamsession.AudioSession
 import static com.streamarr.server.services.streaming.streamsession.AudioSessionRig.english;
 import static com.streamarr.server.services.streaming.streamsession.AudioSessionRig.sessionWith;
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.awaitility.Awaitility.await;
 
 import com.streamarr.server.domain.streaming.StreamSession;
 import com.streamarr.server.domain.streaming.StreamingOptions;
 import com.streamarr.server.domain.streaming.VideoQuality;
 import com.streamarr.server.services.mutation.Outcome;
 import com.streamarr.server.services.streaming.StreamingService;
+import com.streamarr.server.services.streaming.delivery.SegmentDelivery;
 import com.streamarr.server.services.streaming.streamsession.AudioSessionRig;
 import com.streamarr.server.support.BoundedTask;
 import com.streamarr.server.support.HangingCleanup;
 import java.time.Duration;
+import java.util.List;
 import java.util.Optional;
+import java.util.function.BiConsumer;
+import lombok.RequiredArgsConstructor;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.EnumSource;
 
 @Tag("UnitTest")
 @DisplayName("Track Switch During A Hanging Cleanup Tests")
 class TrackSwitchDuringAHangingCleanupTest {
 
   private static final Duration BOUND = Duration.ofSeconds(2);
+  private static final String VARIANT = StreamSession.defaultVariant();
   // The probe fixture's length, so its keyframes let the video play as a copy.
   private static final Duration VIDEO_END = Duration.ofMinutes(120);
   private static final Duration LATE_AUDIO_END = Duration.ofMinutes(125);
@@ -86,6 +94,67 @@ class TrackSwitchDuringAHangingCleanupTest {
     assertThat(playingOf(playback.access(request()).orElseThrow())).isSameAs(earlier);
   }
 
+  @ParameterizedTest(name = "{0}")
+  @EnumSource(End.class)
+  @DisplayName(
+      "Should end both stream sessions and their held requests when playback ends during a track"
+          + " switch and the stop of a job attempt hangs")
+  void shouldEndBothStreamSessionsWhenPlaybackEndsDuringATrackSwitchAndAStopHangs(End end)
+      throws Exception {
+    try (var cleanup = new HangingCleanup(rig.transcodeExecutor()::duringNextDestruction)) {
+      whileTheSwitchIsOpen =
+          started -> {
+            try (var ofTheEarlier = heldRequestOf(earlier);
+                var ofTheStarted = heldRequestOf(started)) {
+              cleanup.begin(() -> end.of(this));
+
+              assertThat(streams.getAllSessions()).isEmpty();
+              assertThat(List.of(ofTheEarlier.await(BOUND), ofTheStarted.await(BOUND)))
+                  .containsOnly(new SegmentDelivery.SessionEnded());
+              cleanup.finish();
+            }
+          };
+
+      assertThat(switchToTheLateTrack())
+          .isEqualTo(Outcome.rejected(new AudioTrackSwitchRejection.PlaybackSessionClosed()));
+    }
+  }
+
+  @ParameterizedTest(name = "{0}")
+  @EnumSource(End.class)
+  @DisplayName(
+      "Should stop both job attempts when playback ends during a track switch and the deletion of"
+          + " the segments hangs")
+  void shouldStopBothJobAttemptsWhenPlaybackEndsDuringATrackSwitchAndTheDeletionHangs(End end)
+      throws Exception {
+    try (var cleanup = new HangingCleanup(rig.segmentStore()::duringNextDeletion)) {
+      whileTheSwitchIsOpen =
+          _ -> {
+            assertThat(rig.transcodeExecutor().getRunningCount()).isEqualTo(2);
+            cleanup.begin(() -> end.of(this));
+
+            assertThat(rig.transcodeExecutor().getRunningCount()).isZero();
+            assertThat(streams.getAllSessions()).isEmpty();
+            cleanup.finish();
+          };
+
+      assertThat(switchToTheLateTrack())
+          .isEqualTo(Outcome.rejected(new AudioTrackSwitchRejection.PlaybackSessionClosed()));
+    }
+  }
+
+  @RequiredArgsConstructor
+  private enum End {
+    CLIENT_STOP((test, _) -> test.playback.close(test.request())),
+    SWEEP((test, earlier) -> endBySweep(test.streams, test.playback, earlier));
+
+    private final BiConsumer<TrackSwitchDuringAHangingCleanupTest, StreamSession> end;
+
+    private void of(TrackSwitchDuringAHangingCleanupTest test) {
+      end.accept(test, test.earlier);
+    }
+  }
+
   @FunctionalInterface
   private interface WhileTheSwitchIsOpen {
     void run(StreamSession started) throws Exception;
@@ -110,6 +179,16 @@ class TrackSwitchDuringAHangingCleanupTest {
             .audioTrackPosition(1)
             .position(Duration.ofSeconds(30))
             .build());
+  }
+
+  // The job attempt stores nothing, so the request waits for its segment.
+  private BoundedTask<SegmentDelivery> heldRequestOf(StreamSession session) {
+    var registration = session.getRegistration();
+    var request =
+        BoundedTask.start(() -> rig.coordinator().deliver(registration, VARIANT, "segment1.m4s"));
+    var held = rig.transcodeExecutor().heldSegmentRequests();
+    await().atMost(BOUND).until(() -> held.holdsRequestsOn(registration, VARIANT));
+    return request;
   }
 
   private PlaybackSessionRequest request() {

@@ -6512,8 +6512,8 @@ class PlaybackSessionServiceTest {
     }
 
     @Override
-    public void destroySession(StreamSessionRegistration registration) {
-      sessions.remove(registration.streamSessionId());
+    public void destroySessions(Collection<StreamSessionRegistration> registrations) {
+      registrations.forEach(registration -> sessions.remove(registration.streamSessionId()));
       if (afterNextDestroy != null) {
         var callback = afterNextDestroy;
         afterNextDestroy = null;
@@ -6535,7 +6535,10 @@ class PlaybackSessionServiceTest {
       var removed =
           close.inOneStepWith(
               () -> Optional.ofNullable(sessions.remove(registration.streamSessionId())));
-      removed.ifPresent(close::afterTheRemovalOf);
+      removed.ifPresent(session -> {
+        close.afterTheRemovalOf(session);
+        destroySessions(close.othersToEnd());
+      });
       return removed.isPresent();
     }
 

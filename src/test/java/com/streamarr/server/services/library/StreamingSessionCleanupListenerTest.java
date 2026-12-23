@@ -188,8 +188,8 @@ class StreamingSessionCleanupListenerTest {
     }
 
     @Override
-    public void destroySession(StreamSessionRegistration registration) {
-      sessions.remove(registration.streamSessionId());
+    public void destroySessions(Collection<StreamSessionRegistration> registrations) {
+      registrations.forEach(registration -> sessions.remove(registration.streamSessionId()));
     }
 
     @Override

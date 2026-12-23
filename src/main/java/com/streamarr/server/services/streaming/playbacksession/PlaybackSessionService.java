@@ -51,6 +51,7 @@ import java.util.concurrent.TimeUnit;
 import java.util.function.Consumer;
 import java.util.function.Function;
 import java.util.function.Supplier;
+import java.util.stream.Collectors;
 import lombok.Builder;
 import lombok.NonNull;
 import lombok.RequiredArgsConstructor;
@@ -693,11 +694,22 @@ public class PlaybackSessionService implements AutoCloseable {
       return outcome.removed();
     }
 
-    // A failure here must not stop the cleanup of the removed stream session.
+    @Override
+    public Set<StreamSessionRegistration> othersToEnd() {
+      return streamsToEnd.stream()
+          .filter(registration -> !registration.equals(ending))
+          .collect(Collectors.toUnmodifiableSet());
+    }
+
+    // A failure here must not stop the cleanup of the stream sessions.
     @Override
     public void afterTheRemovalOf(StreamSession removed) {
+      if (streamsToEnd.isEmpty()) {
+        return;
+      }
+
       try {
-        endClosed(playback, streamsToEnd);
+        announceTheEndOf(playback);
       } catch (RuntimeException failure) {
         log.warn(
             "Failed to close logical playback for expired stream {}",
@@ -976,7 +988,7 @@ public class PlaybackSessionService implements AutoCloseable {
     }
 
     try {
-      destroyChildren(children);
+      streamingService.destroySessions(children);
     } catch (RuntimeException cleanupFailure) {
       suppress(failure, cleanupFailure);
     }
@@ -1036,16 +1048,16 @@ public class PlaybackSessionService implements AutoCloseable {
       return;
     }
 
-    sessions.remove(playback.id(), playback);
     try {
-      changed(playback);
+      announceTheEndOf(playback);
     } finally {
-      destroyChildren(streamsToEnd);
+      streamingService.destroySessions(streamsToEnd);
     }
   }
 
-  private void destroyChildren(Set<StreamSessionRegistration> children) {
-    attemptEach(children, streamingService::destroySession);
+  private void announceTheEndOf(PlaybackSession playback) {
+    sessions.remove(playback.id(), playback);
+    changed(playback);
   }
 
   // A failure stops no later item. The first one leaves with the others suppressed.
