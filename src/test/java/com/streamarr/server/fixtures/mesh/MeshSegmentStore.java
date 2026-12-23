@@ -32,8 +32,8 @@ final class MeshSegmentStore extends FakeSegmentStore {
   }
 
   @Override
-  public void deleteSession(StreamSessionRegistration registration) {
+  public void deleteSegmentsOf(StreamSessionRegistration registration) {
     firstSegments.remove(registration);
-    super.deleteSession(registration);
+    super.deleteSegmentsOf(registration);
   }
 }

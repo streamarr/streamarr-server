@@ -478,14 +478,14 @@ public class StreamingResolver {
       @InputArgument String playbackSessionId, DataFetchingEnvironment field) {
     var request = subscriptionRequest(playbackSessionId);
     var deliveries = new FinishedExtractionDeliveries(request, field);
-    return noticesFor(request)
+    return openNoticesFor(request)
         .handle((notice, delivery) -> deliveries.once(notice).ifPresent(delivery::next));
   }
 
-  // Without NATS, only the playback session's own caller registers for its notices. Any other
-  // operation is open and registered under no key, so no notice can end it and tell its caller that
-  // the playback session exists.
-  private Flux<FinishedSubtitleExtractions.Notice> noticesFor(PlaybackSessionRequest request) {
+  // Without NATS, only the playback session's own caller registers for its notices, which counts as
+  // an access. Any other operation is open and registered under no key, so no notice can end it and
+  // tell its caller that the playback session exists.
+  private Flux<FinishedSubtitleExtractions.Notice> openNoticesFor(PlaybackSessionRequest request) {
     if (!finishedSubtitleExtractions.crossesServerInstances()
         && playbackSessions.access(request).isEmpty()) {
       return finishedSubtitleExtractions.unowned();

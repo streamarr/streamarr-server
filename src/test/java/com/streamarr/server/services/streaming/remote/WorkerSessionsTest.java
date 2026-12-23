@@ -197,7 +197,7 @@ class WorkerSessionsTest {
                 .roomStillNeeded(() -> true)
                 .build()));
     assertNotStarted(() -> sessions.stopStreamSession(reg(UUID.randomUUID())));
-    assertNotStarted(() -> sessions.isRunningWithoutFailure(reg(UUID.randomUUID()), "720p"));
+    assertNotStarted(() -> sessions.isRunningWithoutKnownFailure(reg(UUID.randomUUID()), "720p"));
     assertNotStarted(() -> sessions.terminalFailure(reg(UUID.randomUUID())));
     assertNotStarted(() -> sessions.refusedCopyStart(reg(UUID.randomUUID()), UUID.randomUUID()));
     assertNotStarted(() -> sessions.destroyStreamSession(reg(UUID.randomUUID())));

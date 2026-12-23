@@ -185,7 +185,8 @@ public class HlsStreamingService implements StreamingService {
     }
 
     startAtTheStartSegment(session);
-    // A refused stream ID must leave its earlier stream session's state and producers alone.
+    // A refused stream session ID must leave its earlier stream session's state and producers
+    // alone.
     producerLifecycle.register(session);
     try {
       session = producerLifecycle.startFirstListedVariant(session);
@@ -342,7 +343,7 @@ public class HlsStreamingService implements StreamingService {
     var failures = new ArrayList<Throwable>();
     var ended = takeOut(registrations, failures);
     cleanUp(ended, countUnservedSegments, failures);
-    report(ended, failures);
+    throwFailuresOrLog(ended, failures);
   }
 
   @Override
@@ -377,7 +378,7 @@ public class HlsStreamingService implements StreamingService {
     runCollectingFailure(failures, () -> close.afterTheRemovalOf(removed));
     ended.addAll(takeOut(close.othersToEnd(), failures));
     cleanUp(ended, countUnservedSegments, failures);
-    report(ended, failures);
+    throwFailuresOrLog(ended, failures);
   }
 
   // Comes before every cleanup, because each step of a cleanup can hang. Returns the starts that
@@ -416,14 +417,15 @@ public class HlsStreamingService implements StreamingService {
     }
 
     for (var registration : ended) {
-      runCollectingFailure(failures, () -> segmentStore.deleteSession(registration));
+      runCollectingFailure(failures, () -> segmentStore.deleteSegmentsOf(registration));
       runCollectingFailure(failures, () -> countUnservedSegments.accept(registration));
       runCollectingFailure(failures, () -> deliveryCoordinator.forgetSession(registration));
     }
   }
 
   // The first failure leaves with the others suppressed.
-  private static void report(List<StreamSessionRegistration> ended, List<Throwable> failures) {
+  private static void throwFailuresOrLog(
+      List<StreamSessionRegistration> ended, List<Throwable> failures) {
     if (failures.isEmpty()) {
       ended.forEach(registration ->
           log.info("Destroyed streaming session {}", registration.streamSessionId()));

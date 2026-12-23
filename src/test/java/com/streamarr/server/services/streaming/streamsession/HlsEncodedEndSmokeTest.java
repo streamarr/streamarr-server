@@ -541,7 +541,7 @@ class HlsEncodedEndSmokeTest {
             .variantEncoders(Map.of(StreamSession.defaultVariant(), chosen))
             .build();
     runtimeRegistry.save(session);
-    segmentStore.startSession(session.getRegistration());
+    segmentStore.acceptSegmentsOf(session.getRegistration());
     lifecycle.startFirstListedVariant(session);
     return session;
   }

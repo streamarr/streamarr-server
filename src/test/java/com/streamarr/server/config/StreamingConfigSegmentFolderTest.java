@@ -1,7 +1,7 @@
 package com.streamarr.server.config;
 
 import static com.streamarr.server.fixtures.Registrations.reg;
-import static com.streamarr.server.fixtures.StoredSegments.startedStreamSessionIn;
+import static com.streamarr.server.fixtures.StoredSegments.acceptedStreamSessionIn;
 import static org.assertj.core.api.Assertions.assertThat;
 
 import com.streamarr.server.fixtures.StreamSessionFolders;
@@ -31,7 +31,7 @@ class StreamingConfigSegmentFolderTest {
     var properties =
         StreamingProperties.builder().segmentBasePath(segmentFolder.toString()).build();
     var storeOfEarlierProcess = config.segmentStore(properties);
-    var sessionId = startedStreamSessionIn(storeOfEarlierProcess);
+    var sessionId = acceptedStreamSessionIn(storeOfEarlierProcess);
     try (var stored = storeOfEarlierProcess.prepareSegment(reg(sessionId), "720p/segment0.m4s")) {
       stored.append(ByteBuffer.wrap(SEGMENT));
       stored.publish();

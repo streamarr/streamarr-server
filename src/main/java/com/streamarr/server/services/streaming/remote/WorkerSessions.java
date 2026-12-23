@@ -65,9 +65,9 @@ public final class WorkerSessions
   @SuppressWarnings("java:S1068") // Lombok's @Locked.Read and @Locked.Write use this field by name.
   private final ReadWriteLock lifecycle = new ReentrantReadWriteLock(true);
 
-  // startSubtitleExtraction, yieldToSeek, holdBack and isRunningWithoutFailure take neither the
-  // sessions monitor nor the lifecycle lock, so none waits while a segment publication delays a
-  // holder of the monitor. The state lock is innermost and covers only the read or write.
+  // startSubtitleExtraction, yieldToSeek, holdBack and isRunningWithoutKnownFailure take neither
+  // the sessions monitor nor the lifecycle lock, so none waits while a segment publication delays
+  // a holder of the monitor. The state lock is innermost and covers only the read or write.
   private final Object stateLock = new Object();
   private State state = State.STOPPED;
 
@@ -286,7 +286,7 @@ public final class WorkerSessions
 
   // Not under this monitor: a request that only waits for the job attempt must not wait for another
   // stream session's dispatch. A reported failure is recorded before its job attempt stops running.
-  public boolean isRunningWithoutFailure(
+  public boolean isRunningWithoutKnownFailure(
       @NonNull StreamSessionRegistration registration, String variantLabel) {
     requireStarted();
     return control.isRunning(registration, variantLabel)

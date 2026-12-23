@@ -92,7 +92,7 @@ record FormatAttemptDecisions(
    * A switch that opened on {@code earlier} failed as it started. What its stream sessions decided
    * stays in order, but never played (ADR 0106).
    */
-  FormatAttemptDecisions returningTo(@NonNull FormatAttemptDecisions earlier) {
+  FormatAttemptDecisions restoringHdrPlayedFrom(@NonNull FormatAttemptDecisions earlier) {
     return new FormatAttemptDecisions(started, inOrder, earlier.hdrPlayed);
   }
 

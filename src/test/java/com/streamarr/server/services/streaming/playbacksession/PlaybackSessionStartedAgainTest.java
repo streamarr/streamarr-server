@@ -440,8 +440,8 @@ class PlaybackSessionStartedAgainTest {
   @Test
   @DisplayName(
       "Should forget the playback session quietly and keep the earlier stream session when this"
-          + " process still holds its stream ID")
-  void shouldForgetThePlaybackSessionQuietlyWhenThisProcessStillHoldsItsStreamId() {
+          + " process still holds its stream session ID")
+  void shouldForgetThePlaybackSessionQuietlyWhenThisProcessStillHoldsItsStreamSessionId() {
     var earlier = copy(defaultProbeBuilder().build());
     streams.addSession(earlier);
     var replayed =
@@ -460,8 +460,8 @@ class PlaybackSessionStartedAgainTest {
   @Test
   @DisplayName(
       "Should show no activity while the start is refused, and publish no change after it, when"
-          + " this process still holds its stream ID")
-  void shouldShowNoActivityWhileTheStartIsRefusedWhenThisProcessStillHoldsItsStreamId() {
+          + " this process still holds its stream session ID")
+  void shouldShowNoActivityWhileTheStartIsRefusedWhenThisProcessStillHoldsItsStreamSessionId() {
     var earlier = copy(defaultProbeBuilder().build());
     streams.addSession(earlier);
     var replayed =
@@ -488,7 +488,8 @@ class PlaybackSessionStartedAgainTest {
   @DisplayName(
       "Should leave no stream session when the client stops the playback session before its stream"
           + " session registers again")
-  void shouldLeaveNoStreamSessionWhenTheClientStopsPlaybackBeforeItsStreamSessionRegistersAgain() {
+  void
+      shouldLeaveNoStreamSessionWhenTheClientStopsThePlaybackSessionBeforeItsStreamSessionRegistersAgain() {
     var playing = copy(defaultProbeBuilder().build());
     streams.whileStartingAgain(
         () -> service.close(new PlaybackSessionRequest(playbackSessionId, identity)));

@@ -1429,7 +1429,8 @@ class SubtitleTrackSwitchTest {
   @DisplayName(
       "Should refuse the switch as closed when the playback session ends after a replacement"
           + " without the chosen track became current and before the switch answers")
-  void shouldRefuseTheSwitchAsClosedWhenPlaybackEndsAfterAReplacementWithoutTheTrackStarted() {
+  void
+      shouldRefuseTheSwitchAsClosedWhenThePlaybackSessionEndsAfterAReplacementWithoutTheTrackStarted() {
     var encoding = startEncodingAfterAFailedCopy();
     storeExtraction(ENGLISH, FRENCH);
     whileTheNextStreamSessionStarts = () -> storeExtraction(ENGLISH);

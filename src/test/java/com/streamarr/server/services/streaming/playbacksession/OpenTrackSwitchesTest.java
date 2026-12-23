@@ -63,7 +63,7 @@ class OpenTrackSwitchesTest {
   @Test
   @DisplayName("Should keep each switch whose call waits for its answer")
   void shouldKeepEachSwitchWhoseCallWaitsForItsAnswer() {
-    var started = besideTheReplaced().completed().afterTheFirstMediaSegmentOf(switchStream);
+    var started = besideTheReplaced().completed().afterAMediaSegmentOf(switchStream);
     switches = switches.opening(started, onTheSwitch);
 
     switches = switches.opening(besideTheReplaced(), onTheSwitch);
@@ -80,7 +80,7 @@ class OpenTrackSwitchesTest {
 
     assertThat(switches.startingOn(switchStream)).isPresent();
 
-    switches = switches.afterTheFirstMediaSegmentOf(switchStream, onTheSwitch);
+    switches = switches.afterAMediaSegmentOf(switchStream, onTheSwitch);
 
     assertThat(switches.find(starting.id())).isEmpty();
   }
@@ -91,7 +91,7 @@ class OpenTrackSwitchesTest {
     var starting = besideTheReplaced().completed();
     switches = switches.opening(starting, onTheSwitch);
 
-    switches = switches.afterTheFirstMediaSegmentOf(switchStream, onTheSwitch);
+    switches = switches.afterAMediaSegmentOf(switchStream, onTheSwitch);
 
     assertThat(switches.find(starting.id()))
         .map(OpenTrackSwitch::stage)
@@ -122,7 +122,7 @@ class OpenTrackSwitchesTest {
 
     assertThat(switches.startingOn(continued)).map(OpenTrackSwitch::id).contains(starting.id());
 
-    switches = switches.afterTheFirstMediaSegmentOf(continued, onTheContinuation);
+    switches = switches.afterAMediaSegmentOf(continued, onTheContinuation);
 
     assertThat(switches.find(starting.id())).isEmpty();
   }

@@ -39,7 +39,7 @@ public class InMemoryStreamSessionRegistry implements RuntimeStreamSessionRegist
       @NonNull UUID sessionId,
       @NonNull Predicate<StreamSession> admitsRequest,
       @NonNull Instant accessedAt) {
-    var access = new AtomicReference<StreamSessionAccess>(new StreamSessionAccess.Ended());
+    var access = new AtomicReference<StreamSessionAccess>(new StreamSessionAccess.Missing());
     sessions.computeIfPresent(
         sessionId,
         (_, session) -> {

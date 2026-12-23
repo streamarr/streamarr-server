@@ -437,7 +437,9 @@ final class JobAttempts {
             attempt,
             () ->
                 softwareInPlace.isEmpty() || markHardwareEncoderFailureIf(attempt, routeIsCurrent));
-    if (softwareInPlace.isPresent() && stop != ActiveJobAttempt.StopOutcome.REFUSED) {
+    if (softwareInPlace.isPresent()
+        && (stop == ActiveJobAttempt.StopOutcome.STOPPED
+            || stop == ActiveJobAttempt.StopOutcome.DRAINED)) {
       // The variant keeps the hardware pin of its first attempt, so it continues in software in
       // a new format attempt rather than on this attempt's output.
       log.info(

@@ -94,8 +94,8 @@ final class PausingSegmentStore implements SegmentStore {
   }
 
   @Override
-  public void startSession(StreamSessionRegistration registration) {
-    delegate.startSession(registration);
+  public void acceptSegmentsOf(StreamSessionRegistration registration) {
+    delegate.acceptSegmentsOf(registration);
   }
 
   @Override
@@ -131,7 +131,7 @@ final class PausingSegmentStore implements SegmentStore {
   }
 
   @Override
-  public void deleteSession(StreamSessionRegistration registration) {
-    delegate.deleteSession(registration);
+  public void deleteSegmentsOf(StreamSessionRegistration registration) {
+    delegate.deleteSegmentsOf(registration);
   }
 }

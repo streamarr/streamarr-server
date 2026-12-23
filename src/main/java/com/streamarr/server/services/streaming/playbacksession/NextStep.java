@@ -18,24 +18,24 @@ sealed interface NextStep {
    * Asks {@code query} and tells the playback session of {@code request} again, with the answer.
    * The look-up reads what the workers encode, so no event waits for it.
    */
-  record LookUpWhereTheCopiedAudioEnds(
+  record LookUpCopiedAudioEnd(
       @NonNull TrackSwitchRequest.Audio request, @NonNull CopiedAudioEndQuery query)
       implements NextStep {}
 
   /** Starts {@code registration} beside what plays. */
   record StartStreamSession(@NonNull StreamSessionRegistration registration) implements NextStep {}
 
-  /** Stops {@code registrations}, and last, after the announcement too, what retires. */
+  /** Ends {@code registrations}, and last, after the announcement too, what retires. */
   @Builder
-  record StopStreamSessions(
+  record EndStreamSessions(
       @NonNull Set<StreamSessionRegistration> registrations,
       @NonNull Announcement announcement,
       @NonNull Optional<Retirement> retirement)
       implements NextStep {
 
-    public StopStreamSessions {
+    public EndStreamSessions {
       if (registrations.isEmpty() && retirement.isEmpty()) {
-        throw new IllegalArgumentException("A step that stops stream sessions names one");
+        throw new IllegalArgumentException("A step that ends stream sessions names one");
       }
 
       if (announcement == Announcement.NONE && retirement.isPresent()) {
@@ -46,7 +46,7 @@ sealed interface NextStep {
   }
 
   /**
-   * Stops {@code retired}, which can hold the transcode slot that its {@code successor} needs, and
+   * Ends {@code retired}, which can hold the transcode slot that its {@code successor} needs, and
    * then starts that one. Nothing succeeds a stream session whose failure ended playback.
    */
   record Retirement(
@@ -63,9 +63,9 @@ sealed interface NextStep {
 
   enum Announcement {
     NONE,
-    /** A stop can hang, so subscribers hear of the change first. */
-    BEFORE_THE_STOPS,
+    /** An end can hang, so subscribers hear of the change first. */
+    BEFORE_THE_END,
     /** A switch ended, and so has the stream session that it replaced or gave up. */
-    AFTER_THE_STOPS
+    AFTER_THE_END
   }
 }

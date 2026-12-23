@@ -32,7 +32,7 @@ final class ActiveJobAttempt {
 
   enum StopOutcome {
     // The attempt did not run, or the condition did not hold.
-    REFUSED,
+    NOT_STOPPED,
     STOPPED,
     // The condition held, then a drain ended the attempt while the command was being written.
     DRAINED
@@ -111,7 +111,7 @@ final class ActiveJobAttempt {
   StopOutcome stopIf(BooleanSupplier condition) {
     synchronized (operation) {
       if (!isRunning() || !condition.getAsBoolean()) {
-        return StopOutcome.REFUSED;
+        return StopOutcome.NOT_STOPPED;
       }
 
       route.commands.stopVariant(job.getJobAttemptId());

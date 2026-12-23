@@ -160,8 +160,8 @@ public final class StreamSessionFixture {
   }
 
   /**
-   * A command for a new stream ID with Auto quality and the default capability declaration. The
-   * caller names its media file and identity.
+   * A command for a new stream session ID with Auto quality and the default capability declaration.
+   * The caller names its media file and identity.
    */
   public static CreateStreamSessionCommand.CreateStreamSessionCommandBuilder
       newStreamSessionCommandBuilder() {

@@ -3,7 +3,7 @@ package com.streamarr.server.services.streaming.remote;
 import static com.streamarr.server.fixtures.Registrations.reg;
 import static com.streamarr.server.fixtures.RemoteWorkerFixtures.dispatched;
 import static com.streamarr.server.fixtures.RemoteWorkerFixtures.serverConfigurationBuilder;
-import static com.streamarr.server.fixtures.StoredSegments.startedStreamSessionIn;
+import static com.streamarr.server.fixtures.StoredSegments.acceptedStreamSessionIn;
 import static com.streamarr.server.services.streaming.remote.protocol.ProtoUuid.toProto;
 import static com.streamarr.transcode.v1.CompatibleBase.COMPATIBLE_BASE_PQ;
 import static com.streamarr.transcode.v1.CompatibleBase.COMPATIBLE_BASE_SDR;
@@ -242,7 +242,7 @@ class CurrentProbeVersionWorkerIT extends AbstractIntegrationTest {
     var playing = worker.generateMedia(directory.resolve("playing.mkv"), longMedia(clip));
     var oversized = worker.generateMedia(directory.resolve("oversized.mkv"), oversizedMedia());
     var executor = new RemoteTranscodeExecutor(sessions, SOURCE_NAMESPACE_ID, mediaRoot);
-    var sessionId = startedStreamSessionIn(segmentStore);
+    var sessionId = acceptedStreamSessionIn(segmentStore);
     var playingOutcome = probe(playing);
     executor.start(
         encodeRequestBuilder(playing, playingOutcome.mediaProbe())
@@ -548,7 +548,7 @@ class CurrentProbeVersionWorkerIT extends AbstractIntegrationTest {
       RemoteTranscodeExecutor executor,
       TranscodeRequest.TranscodeRequestBuilder seek,
       double startSeconds) {
-    var sessionId = startedStreamSessionIn(segmentStore);
+    var sessionId = acceptedStreamSessionIn(segmentStore);
     var index = (int) Math.round(startSeconds / SEGMENT_SECONDS);
     executor.start(
         seek.registration(reg(sessionId))

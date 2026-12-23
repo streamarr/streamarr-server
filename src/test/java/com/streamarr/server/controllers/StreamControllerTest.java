@@ -1919,7 +1919,7 @@ class StreamControllerTest {
   private LocalSegmentStore storeSegmentLocally(Path segmentFolder, byte[] segmentData) {
     streamingService.setSession(buildSession());
     var store = new LocalSegmentStore(segmentFolder);
-    store.startSession(reg(SESSION_ID));
+    store.acceptSegmentsOf(reg(SESSION_ID));
     store.storeSegment(reg(SESSION_ID), "segment0.m4s", segmentData);
     return store;
   }
@@ -2022,8 +2022,8 @@ class StreamControllerTest {
     }
 
     @Override
-    public void startSession(StreamSessionRegistration registration) {
-      store.startSession(registration);
+    public void acceptSegmentsOf(StreamSessionRegistration registration) {
+      store.acceptSegmentsOf(registration);
     }
 
     @Override
@@ -2033,8 +2033,8 @@ class StreamControllerTest {
     }
 
     @Override
-    public void deleteSession(StreamSessionRegistration registration) {
-      store.deleteSession(registration);
+    public void deleteSegmentsOf(StreamSessionRegistration registration) {
+      store.deleteSegmentsOf(registration);
     }
   }
 }

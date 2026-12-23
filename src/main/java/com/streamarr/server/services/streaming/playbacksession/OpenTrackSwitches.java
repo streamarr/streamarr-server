@@ -80,7 +80,7 @@ record OpenTrackSwitches(
     return first(trackSwitch ->
         trackSwitch.waitsOnWhatPlays()
             && choices.chooses(trackSwitch.track())
-            && !played.includes(trackSwitch.track()));
+            && !played.includesSubtitleOf(trackSwitch.track()));
   }
 
   /** The switch that waits for a refused stream session, with the refusal as its answer. */
@@ -109,9 +109,9 @@ record OpenTrackSwitches(
     return changing(trackSwitch -> trackSwitch.id().equals(changed.id()) ? changed : trackSwitch);
   }
 
-  OpenTrackSwitches afterTheFirstMediaSegmentOf(
+  OpenTrackSwitches afterAMediaSegmentOf(
       StreamSessionRegistration registration, CurrentFormatAttempt current) {
-    return changing(trackSwitch -> trackSwitch.afterTheFirstMediaSegmentOf(registration))
+    return changing(trackSwitch -> trackSwitch.afterAMediaSegmentOf(registration))
         .withoutWhatNoReaderFinds(current);
   }
 

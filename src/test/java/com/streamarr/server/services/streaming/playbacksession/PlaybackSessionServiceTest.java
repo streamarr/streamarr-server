@@ -6169,9 +6169,10 @@ class PlaybackSessionServiceTest {
   // Nothing plays while a recovery starts, so the retention counts from the failure.
   @Test
   @DisplayName(
-      "Should keep playback open when a recovery starts after the client only streamed for longer"
-          + " than the retention")
-  void shouldKeepPlaybackOpenWhenARecoveryStartsAfterTheClientOnlyStreamedForLongerThanRetained() {
+      "Should keep the playback session open when a recovery starts after the client only streamed"
+          + " for longer than the retention")
+  void
+      shouldKeepThePlaybackSessionOpenWhenARecoveryStartsAfterTheClientOnlyStreamedForLongerThanRetained() {
     var work = new ConcurrentLinkedQueue<Runnable>();
     var playback = serviceRunning(work::add).maximumFormatAttempts(2).build();
     var command = startCommand().build();
@@ -6747,7 +6748,7 @@ class PlaybackSessionServiceTest {
     public StreamSessionAccess accessSession(PlaybackRequest request) {
       var session = sessions.get(request.streamSessionId());
       return session == null
-          ? new StreamSessionAccess.Ended()
+          ? new StreamSessionAccess.Missing()
           : new StreamSessionAccess.Granted(session);
     }
 

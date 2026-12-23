@@ -77,14 +77,14 @@ class SegmentStoreContractTest {
   @ParameterizedTest(name = "{0}")
   @MethodSource("stores")
   @DisplayName(
-      "Should store nothing when a segment prepared before its stream session's deletion is"
-          + " published after it")
-  void shouldStoreNothingWhenASegmentPreparedBeforeItsSessionsDeletionIsPublishedAfterIt(
+      "Should store nothing when a segment prepared before the deletion of its stream session's"
+          + " segments is published after it")
+  void shouldStoreNothingWhenASegmentPreparedBeforeTheDeletionIsPublishedAfterIt(
       Function<Path, SegmentStore> newStore) {
     var store = newStore.apply(segmentFolder);
-    store.startSession(reg(sessionId));
+    store.acceptSegmentsOf(reg(sessionId));
     try (var late = prepared(store, EARLIER)) {
-      store.deleteSession(reg(sessionId));
+      store.deleteSegmentsOf(reg(sessionId));
 
       assertThat(late.publish()).isEqualTo(SegmentPublication.STREAM_SESSION_ENDED);
     }
@@ -101,10 +101,10 @@ class SegmentStoreContractTest {
   void shouldStoreOnlyTheRestartedSessionsSegmentWhenAnUploadFromBeforeItIsPublishedFirst(
       Function<Path, SegmentStore> newStore) {
     var store = newStore.apply(segmentFolder);
-    store.startSession(reg(sessionId));
+    store.acceptSegmentsOf(reg(sessionId));
     try (var late = prepared(store, EARLIER)) {
-      store.deleteSession(reg(sessionId));
-      store.startSession(restarted);
+      store.deleteSegmentsOf(reg(sessionId));
+      store.acceptSegmentsOf(restarted);
       try (var current = prepared(store, restarted, LATER)) {
         assertThat(late.publish()).isEqualTo(SegmentPublication.STREAM_SESSION_ENDED);
         assertThat(store.segmentExists(restarted, MEDIA_SEGMENT)).isFalse();
@@ -124,7 +124,7 @@ class SegmentStoreContractTest {
   void shouldOpenNothingWhenTheStreamSessionRestartsAndAnEarlierUploadIsRefusedDuringTheRead(
       BiFunction<Path, Runnable, SegmentStore> newStore) {
     var store = newStore.apply(segmentFolder, this::interruptOnce);
-    store.startSession(reg(sessionId));
+    store.acceptSegmentsOf(reg(sessionId));
     try (var late = prepared(store, EARLIER)) {
       interruption.set(() -> restartThenPublish(store, late));
 
@@ -142,7 +142,7 @@ class SegmentStoreContractTest {
   void shouldReportNoSegmentWhenTheStreamSessionRestartsAndAnEarlierUploadIsRefusedDuringTheLookup(
       BiFunction<Path, Runnable, SegmentStore> newStore) {
     var store = newStore.apply(segmentFolder, this::interruptOnce);
-    store.startSession(reg(sessionId));
+    store.acceptSegmentsOf(reg(sessionId));
     try (var late = prepared(store, EARLIER)) {
       interruption.set(() -> restartThenPublish(store, late));
 
@@ -155,12 +155,13 @@ class SegmentStoreContractTest {
   @ParameterizedTest(name = "{0}")
   @MethodSource("stores")
   @DisplayName(
-      "Should store nothing when a segment is prepared after its stream session's deletion")
-  void shouldStoreNothingWhenASegmentIsPreparedAfterItsSessionsDeletion(
+      "Should store nothing when a segment is prepared after the deletion of its stream session's"
+          + " segments")
+  void shouldStoreNothingWhenASegmentIsPreparedAfterTheDeletion(
       Function<Path, SegmentStore> newStore) {
     var store = newStore.apply(segmentFolder);
-    store.startSession(reg(sessionId));
-    store.deleteSession(reg(sessionId));
+    store.acceptSegmentsOf(reg(sessionId));
+    store.deleteSegmentsOf(reg(sessionId));
 
     assertThat(store.storeSegment(reg(sessionId), MEDIA_SEGMENT, EARLIER))
         .isEqualTo(SegmentPublication.STREAM_SESSION_ENDED);
@@ -171,12 +172,13 @@ class SegmentStoreContractTest {
   @ParameterizedTest(name = "{0}")
   @MethodSource("interruptedStores")
   @DisplayName(
-      "Should store nothing when the stream session's deletion runs while a segment is prepared")
-  void shouldStoreNothingWhenTheSessionsDeletionRunsWhileASegmentIsPrepared(
+      "Should store nothing when the deletion of the stream session's segments runs while a segment"
+          + " is prepared")
+  void shouldStoreNothingWhenTheDeletionRunsWhileASegmentIsPrepared(
       BiFunction<Path, Runnable, SegmentStore> newStore) {
     var store = newStore.apply(segmentFolder, this::interruptOnce);
-    store.startSession(reg(sessionId));
-    interruption.set(() -> store.deleteSession(reg(sessionId)));
+    store.acceptSegmentsOf(reg(sessionId));
+    interruption.set(() -> store.deleteSegmentsOf(reg(sessionId)));
 
     try (var late = prepared(store, EARLIER)) {
       assertThat(late.publish()).isEqualTo(SegmentPublication.STREAM_SESSION_ENDED);
@@ -193,8 +195,8 @@ class SegmentStoreContractTest {
   void shouldFindNoSegmentForTheEarlierStartWhenOnlyTheRestartStoredOneUnderTheName(
       Function<Path, SegmentStore> newStore) {
     var store = newStore.apply(segmentFolder);
-    store.startSession(reg(sessionId));
-    store.startSession(restarted);
+    store.acceptSegmentsOf(reg(sessionId));
+    store.acceptSegmentsOf(restarted);
     store.storeSegment(restarted, MEDIA_SEGMENT, LATER);
 
     assertThat(store.segmentExists(reg(sessionId), MEDIA_SEGMENT)).isFalse();
@@ -209,12 +211,12 @@ class SegmentStoreContractTest {
   void shouldKeepTheRestartsSegmentWhenTheSegmentsOfTheStartBeforeItAreDeletedAfterTheRestart(
       Function<Path, SegmentStore> newStore) {
     var store = newStore.apply(segmentFolder);
-    store.startSession(reg(sessionId));
+    store.acceptSegmentsOf(reg(sessionId));
     store.storeSegment(reg(sessionId), MEDIA_SEGMENT, EARLIER);
-    store.startSession(restarted);
+    store.acceptSegmentsOf(restarted);
     store.storeSegment(restarted, MEDIA_SEGMENT, LATER);
 
-    store.deleteSession(reg(sessionId));
+    store.deleteSegmentsOf(reg(sessionId));
 
     assertThat(store.openSegment(reg(sessionId), MEDIA_SEGMENT)).isEmpty();
     assertThat(StoredSegments.bytes(store, restarted, MEDIA_SEGMENT)).isEqualTo(LATER);
@@ -225,8 +227,8 @@ class SegmentStoreContractTest {
   }
 
   private void restartThenPublish(SegmentStore store, PreparedSegment late) {
-    store.deleteSession(reg(sessionId));
-    store.startSession(restarted);
+    store.deleteSegmentsOf(reg(sessionId));
+    store.acceptSegmentsOf(restarted);
     store.storeSegment(restarted, NEXT_MEDIA_SEGMENT, LATER);
     latePublication.set(late.publish());
   }

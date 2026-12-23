@@ -18,7 +18,7 @@ sealed interface PlaybackSessionEvent {
    * What the live stream sessions found as they played: where the current copy ran short, and
    * whether playback moved from the start position. It comes before every other event.
    */
-  record StreamSessionsFound(@NonNull Optional<ShortCopy> shortCopy, boolean playbackMoved)
+  record StreamSessionFindings(@NonNull Optional<ShortCopy> shortCopy, boolean playbackMoved)
       implements PlaybackSessionEvent {}
 
   /**
@@ -77,7 +77,7 @@ sealed interface PlaybackSessionEvent {
 
   /**
    * The viewer asked for another track. {@code shown} is what readers get for the current format
-   * attempt then, which the refusal of a switch that names a replaced stream session tells.
+   * attempt then, which the refusal of a switch that names another stream session tells.
    */
   record TrackSwitchRequested(
       @NonNull TrackSwitchRequest request, @NonNull PlaybackFormatAttempt shown)
@@ -86,7 +86,7 @@ sealed interface PlaybackSessionEvent {
   /** The call of the switch ended, also when it threw before it read an answer. */
   record TrackSwitchAnswered(@NonNull TrackSwitchId id) implements PlaybackSessionEvent {}
 
-  record FirstMediaSegmentStored(@NonNull StreamSessionRegistration registration)
+  record MediaSegmentStored(@NonNull StreamSessionRegistration registration)
       implements PlaybackSessionEvent {}
 
   /** The client fetched the audio rendition at {@code streamIndex} of {@code registration}. */

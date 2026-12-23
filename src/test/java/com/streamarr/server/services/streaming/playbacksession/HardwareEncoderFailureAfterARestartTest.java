@@ -140,10 +140,11 @@ class HardwareEncoderFailureAfterARestartTest {
   @ParameterizedTest(name = "found by {0}")
   @EnumSource(FoundBy.class)
   @DisplayName(
-      "Should keep playback open without refreshing its idle time when a hardware encoder failure"
-          + " from before the restart arrives")
-  void shouldKeepPlaybackOpenWithoutRefreshingItsIdleTimeWhenAFailureFromBeforeTheRestartArrives(
-      FoundBy foundBy) throws Exception {
+      "Should keep the playback session open without refreshing its idle time when a hardware"
+          + " encoder failure from before the restart arrives")
+  void
+      shouldKeepThePlaybackSessionOpenWithoutRefreshingItsIdleTimeWhenAFailureFromBeforeTheRestartArrives(
+          FoundBy foundBy) throws Exception {
     var failure = lateFailureOf(startAgain(), foundBy);
     endPlayback();
     var restarted = startAgain();

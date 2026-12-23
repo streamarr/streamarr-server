@@ -195,13 +195,13 @@ public class FakeSegmentStore implements SegmentStore {
   }
 
   @Override
-  public void startSession(StreamSessionRegistration registration) {
+  public void acceptSegmentsOf(StreamSessionRegistration registration) {
     sessions.compute(
         registration,
         (_, stored) -> stored == null || stored == ENDED ? new ConcurrentHashMap<>() : stored);
   }
 
-  // Worker tests upload for stream sessions that they never start, so only an ended one is refused.
+  // Worker tests upload without calling acceptSegmentsOf, so only an ended start is refused.
   private Map<String, byte[]> sessionToStoreInto(StreamSessionRegistration registration) {
     return sessions.computeIfAbsent(registration, _ -> new ConcurrentHashMap<>());
   }
@@ -250,7 +250,7 @@ public class FakeSegmentStore implements SegmentStore {
   }
 
   @Override
-  public void deleteSession(StreamSessionRegistration registration) {
+  public void deleteSegmentsOf(StreamSessionRegistration registration) {
     sessions.put(registration, ENDED);
     runOnce(duringNextDeletion);
   }

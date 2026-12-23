@@ -476,7 +476,7 @@ class PlaybackSubscriptionIT extends AbstractIntegrationTest {
             .variantLabel(StreamSession.defaultVariant())
             .build();
     try {
-      segments.startSession(registration);
+      segments.acceptSegmentsOf(registration);
       segments.storeSegment(registration, SegmentNames.mediaSegmentName(0), new byte[] {1});
       eventPublisher.publishEvent(completion);
       eventPublisher.publishEvent(completion);
@@ -489,7 +489,7 @@ class PlaybackSubscriptionIT extends AbstractIntegrationTest {
       destroy(id);
       assertThat(socket.nextMessageFor(CHANGED).path("type").asString()).isEqualTo("complete");
     } finally {
-      segments.deleteSession(registration);
+      segments.deleteSegmentsOf(registration);
     }
   }
 

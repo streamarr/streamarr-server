@@ -199,7 +199,7 @@ class PlaybackSessionTransitionsTest {
     start(recovery);
     var step = start(copyOf(firstRegistration));
 
-    assertThat(step).isEqualTo(stoppingQuietly(firstRegistration));
+    assertThat(step).isEqualTo(endingQuietly(firstRegistration));
     assertThat(playback.snapshot().orElseThrow().imageSubtitleTracks())
         .isNotEmpty()
         .isEqualTo(ImageSubtitleTrack.allOf(PROBE));
@@ -215,7 +215,7 @@ class PlaybackSessionTransitionsTest {
     var step = start(copyOf(firstRegistration));
     start(recovery);
 
-    assertThat(step).isEqualTo(stoppingQuietly(firstRegistration));
+    assertThat(step).isEqualTo(endingQuietly(firstRegistration));
     assertThat(playback.snapshot().orElseThrow().imageSubtitleTracks())
         .isNotEmpty()
         .isEqualTo(ImageSubtitleTrack.allOf(PROBE));
@@ -241,7 +241,7 @@ class PlaybackSessionTransitionsTest {
 
     var step = start(copyOf(firstRegistration));
 
-    assertThat(step).isEqualTo(stoppingQuietly(firstRegistration));
+    assertThat(step).isEqualTo(endingQuietly(firstRegistration));
     assertThat(playback.snapshot().orElseThrow().currentFormatAttempt())
         .isEqualTo(new PlaybackFormatAttempt.Ready(copy));
   }
@@ -259,9 +259,9 @@ class PlaybackSessionTransitionsTest {
 
     assertThat(step)
         .isEqualTo(
-            new NextStep.StopStreamSessions(
+            new NextStep.EndStreamSessions(
                 Set.of(recoveryRegistration),
-                NextStep.Announcement.BEFORE_THE_STOPS,
+                NextStep.Announcement.BEFORE_THE_END,
                 Optional.empty()));
     assertThat(playback.snapshot().orElseThrow().currentFormatAttempt())
         .isEqualTo(
@@ -269,7 +269,7 @@ class PlaybackSessionTransitionsTest {
                 recoveryRegistration, new PlaybackSessionFailure.CreationRejected(NO_CAPACITY)));
     assertThat(owners.ownerOf(recoveryRegistration)).isEmpty();
     assertThat(start(encodeOf(recoveryRegistration)))
-        .isEqualTo(stoppingQuietly(recoveryRegistration));
+        .isEqualTo(endingQuietly(recoveryRegistration));
   }
 
   // The answer and its mark come from one critical section, so a continuation that becomes current
@@ -287,7 +287,7 @@ class PlaybackSessionTransitionsTest {
             .subtitles(StreamSessionSubtitles.of(UUID.randomUUID(), List.of(TEXT_TRACK)))
             .build();
     start(replacement);
-    var answer = playback.answerTo(request.id());
+    var answer = playback.takeAnswerTo(request.id());
 
     var next =
         pendingAfter(
@@ -307,11 +307,11 @@ class PlaybackSessionTransitionsTest {
 
   // The client plays on with what the refusal names, so a later change must not reach it.
   @ParameterizedTest(name = "{0}")
-  @MethodSource("switchesThatNameAReplacedStreamSession")
+  @MethodSource("switchesThatNameAnotherStreamSession")
   @DisplayName(
-      "Should refuse a switch that names a replaced stream session with what played at its request"
-          + " when playback closes before the call reads the answer")
-  void shouldRefuseASwitchWithWhatPlayedAtItsRequestWhenPlaybackClosesBeforeTheAnswer(
+      "Should refuse a switch that names another stream session with what played at its request"
+          + " when the playback session closes before the call reads the answer")
+  void shouldRefuseASwitchWithWhatPlayedAtItsRequestWhenThePlaybackSessionClosesBeforeTheAnswer(
       TrackSwitchRequest request) {
     start(directPlayOf(firstRegistration));
     var played = playback.snapshot().orElseThrow();
@@ -319,11 +319,11 @@ class PlaybackSessionTransitionsTest {
     playback.request(request);
     playback.apply(new PlaybackSessionEvent.Closed());
 
-    assertThat(playback.answerTo(request.id()))
+    assertThat(playback.takeAnswerTo(request.id()))
         .isEqualTo(Outcome.rejected(new TrackSwitchError.StreamSessionReplaced(played)));
   }
 
-  static Stream<Named<TrackSwitchRequest>> switchesThatNameAReplacedStreamSession() {
+  static Stream<Named<TrackSwitchRequest>> switchesThatNameAnotherStreamSession() {
     return Stream.of(
         Named.of("an audio track", requestFor(FRENCH_AUDIO, UUID.randomUUID())),
         Named.of(
@@ -370,9 +370,9 @@ class PlaybackSessionTransitionsTest {
 
     assertThat(step)
         .isEqualTo(
-            new NextStep.StopStreamSessions(
+            new NextStep.EndStreamSessions(
                 Set.of(firstRegistration, beside),
-                NextStep.Announcement.BEFORE_THE_STOPS,
+                NextStep.Announcement.BEFORE_THE_END,
                 Optional.empty()));
     assertThat(owners.ownerOf(firstRegistration)).isEmpty();
     assertThat(owners.ownerOf(beside)).isEmpty();
@@ -398,7 +398,7 @@ class PlaybackSessionTransitionsTest {
     var beside = startedBesideBy(playback.request(request));
     playback.apply(notStarted(beside, new NotStarted.FailedToStart()));
 
-    var toEnd = stoppedBy(playback.apply(new PlaybackSessionEvent.Closed()));
+    var toEnd = endedBy(playback.apply(new PlaybackSessionEvent.Closed()));
 
     assertThat(toEnd).containsExactly(firstRegistration);
   }
@@ -420,7 +420,7 @@ class PlaybackSessionTransitionsTest {
               throw new IllegalStateException("The stream sessions are unavailable");
             });
 
-    assertThat(step).isEqualTo(stoppingQuietly(beside));
+    assertThat(step).isEqualTo(endingQuietly(beside));
   }
 
   @Test
@@ -434,7 +434,7 @@ class PlaybackSessionTransitionsTest {
 
     var step = startedAgain.apply(new PlaybackSessionEvent.StartedAgain());
 
-    assertThat(step).isEqualTo(stoppingQuietly(playing.getRegistration()));
+    assertThat(step).isEqualTo(endingQuietly(playing.getRegistration()));
     assertThat(startedAgain.isOpen()).isFalse();
     assertThat(startedAgain.observedState()).isEmpty();
     assertThat(startedAgain.activity()).isEmpty();
@@ -480,7 +480,7 @@ class PlaybackSessionTransitionsTest {
     assertThat(playback.closeIfItPlaysOneOf(Set.of(UUID.randomUUID()))).isEqualTo(NOTHING);
     assertThat(playback.isOpen()).isTrue();
 
-    assertThat(stoppedBy(playback.closeIfItPlaysOneOf(Set.of(START.mediaFileId()))))
+    assertThat(endedBy(playback.closeIfItPlaysOneOf(Set.of(START.mediaFileId()))))
         .containsExactly(firstRegistration);
     assertThat(playback.isOpen()).isFalse();
   }
@@ -492,7 +492,7 @@ class PlaybackSessionTransitionsTest {
     assertThat(playback.isOpen()).isTrue();
 
     var later = STARTED_AT.plus(RETENTION).plusSeconds(1);
-    assertThat(stoppedBy(playback.closeIfInactive(later, RETENTION)))
+    assertThat(endedBy(playback.closeIfInactive(later, RETENTION)))
         .containsExactly(firstRegistration);
     assertThat(playback.isOpen()).isFalse();
   }
@@ -532,9 +532,9 @@ class PlaybackSessionTransitionsTest {
             .orElseGet(() -> new PlaybackFormatAttempt.Pending(successorIn(step).orElseThrow()));
     assertThat(step)
         .isEqualTo(
-            new NextStep.StopStreamSessions(
+            new NextStep.EndStreamSessions(
                 Set.of(),
-                NextStep.Announcement.BEFORE_THE_STOPS,
+                NextStep.Announcement.BEFORE_THE_END,
                 Optional.of(
                     new NextStep.Retirement(
                         firstRegistration, successorIn(step), NextStep.Place.ON_THE_EXECUTOR))));
@@ -793,8 +793,8 @@ class PlaybackSessionTransitionsTest {
         registration, cause, StreamSessionRegistration.forNewStreamSession());
   }
 
-  private static NextStep stoppingQuietly(StreamSessionRegistration registration) {
-    return new NextStep.StopStreamSessions(
+  private static NextStep endingQuietly(StreamSessionRegistration registration) {
+    return new NextStep.EndStreamSessions(
         Set.of(registration), NextStep.Announcement.NONE, Optional.empty());
   }
 
@@ -909,18 +909,17 @@ class PlaybackSessionTransitionsTest {
   }
 
   private Set<StreamSessionRegistration> streamsToEndAfter(StreamSessionRegistration ended) {
-    return stoppedBy(
-        playback.closeInOneStepWith(ended, () -> Optional.of(copyOf(ended))).nextStep());
+    return endedBy(playback.closeInOneStepWith(ended, () -> Optional.of(copyOf(ended))).nextStep());
   }
 
-  private static Set<StreamSessionRegistration> stoppedBy(NextStep step) {
-    return step instanceof NextStep.StopStreamSessions(var registrations, _, _)
+  private static Set<StreamSessionRegistration> endedBy(NextStep step) {
+    return step instanceof NextStep.EndStreamSessions(var registrations, _, _)
         ? registrations
         : Set.of();
   }
 
   private static Optional<StreamSessionRegistration> successorIn(NextStep step) {
-    return step instanceof NextStep.StopStreamSessions(_, _, var retirement)
+    return step instanceof NextStep.EndStreamSessions(_, _, var retirement)
         ? retirement.flatMap(NextStep.Retirement::successor)
         : Optional.empty();
   }
@@ -1185,7 +1184,7 @@ class PlaybackSessionTransitionsTest {
         case FIRST_SEGMENT ->
             switchStream.ifPresent(id -> {
               expected.switchStoresItsFirstSegment();
-              session.apply(new PlaybackSessionEvent.FirstMediaSegmentStored(id));
+              session.apply(new PlaybackSessionEvent.MediaSegmentStored(id));
             });
         case SECOND_REQUEST -> requestASecondSwitch();
         case CLOSE -> close();
@@ -1207,10 +1206,10 @@ class PlaybackSessionTransitionsTest {
       switch (announced(session.request(request))) {
         case NextStep.DoNothing(), NextStep.AnnounceChange() ->
             assertThatNothingStarted(request, "the request");
-        case NextStep.LookUpWhereTheCopiedAudioEnds(var asking, var query) ->
+        case NextStep.LookUpCopiedAudioEnd(var asking, var query) ->
             lookUp(asking.with(new CopiedAudioEnd(query, Optional.empty())));
         case NextStep.StartStreamSession(var beside) -> openBeside(request.id(), beside);
-        case NextStep.StopStreamSessions(_, _, var encode) ->
+        case NextStep.EndStreamSessions(_, _, var encode) ->
             openAfterTheEncode(request.id(), encode.orElseThrow());
       }
     }
@@ -1244,7 +1243,7 @@ class PlaybackSessionTransitionsTest {
       switch (announced(session.request(request))) {
         case NextStep.DoNothing(), NextStep.AnnounceChange() ->
             assertThatNothingStarted(request, "the second request");
-        case NextStep.LookUpWhereTheCopiedAudioEnds _ ->
+        case NextStep.LookUpCopiedAudioEnd _ ->
             throw new AssertionError(described("the source gives English no end"));
         case NextStep.StartStreamSession(var beside) -> {
           expected.secondSwitchStarts();
@@ -1252,7 +1251,7 @@ class PlaybackSessionTransitionsTest {
           carryOut(startIn(session, returned(created.get(beside))));
           assertTheSecondSwitchTook(request.id());
         }
-        case NextStep.StopStreamSessions(_, _, var encode) -> {
+        case NextStep.EndStreamSessions(_, _, var encode) -> {
           expected.secondSwitchStarts();
           retire(encode.orElseThrow());
           assertTheSecondSwitchTook(request.id());
@@ -1274,7 +1273,7 @@ class PlaybackSessionTransitionsTest {
               .or(() -> whatReplaced(named.streamSessionId(), snapshot.orElseThrow()))
               .<Outcome<PlaybackSessionSnapshot, TrackSwitchError>>map(Outcome::rejected)
               .orElseGet(() -> Outcome.accepted(snapshot.orElseThrow()));
-      assertThat(session.answerTo(id)).as(described(request)).isEqualTo(expected);
+      assertThat(session.takeAnswerTo(id)).as(described(request)).isEqualTo(expected);
       session.apply(new PlaybackSessionEvent.TrackSwitchAnswered(id));
       snapshot.ifPresent(now ->
           assertThat(now.currentFormatAttempt())
@@ -1406,7 +1405,7 @@ class PlaybackSessionTransitionsTest {
     // The second switch's stream session starts within its call, so nothing can fail it first.
     private void assertTheSecondSwitchTook(TrackSwitchId id) {
       var now = session.snapshot().orElseThrow();
-      assertThat(session.answerTo(id))
+      assertThat(session.takeAnswerTo(id))
           .as(described("the second answer"))
           .isEqualTo(Outcome.accepted(now));
       session.apply(new PlaybackSessionEvent.TrackSwitchAnswered(id));
@@ -1434,7 +1433,7 @@ class PlaybackSessionTransitionsTest {
               .whyTheSwitchFails()
               .<Outcome<PlaybackSessionSnapshot, TrackSwitchError>>map(Outcome::rejected)
               .orElseGet(() -> Outcome.accepted(session.snapshot().orElseThrow()));
-      assertThat(session.answerTo(id)).as(described("the answer")).isEqualTo(answer);
+      assertThat(session.takeAnswerTo(id)).as(described("the answer")).isEqualTo(answer);
       session.apply(new PlaybackSessionEvent.TrackSwitchAnswered(id));
       switchToAnswer = Optional.empty();
     }
@@ -1463,9 +1462,9 @@ class PlaybackSessionTransitionsTest {
         case NextStep.DoNothing(), NextStep.AnnounceChange() -> {
           // No stream session starts or ends.
         }
-        case NextStep.LookUpWhereTheCopiedAudioEnds _, NextStep.StartStreamSession _ ->
+        case NextStep.LookUpCopiedAudioEnd _, NextStep.StartStreamSession _ ->
             throw new AssertionError(described("only a request leads to " + step));
-        case NextStep.StopStreamSessions(var registrations, _, var retirement) -> {
+        case NextStep.EndStreamSessions(var registrations, _, var retirement) -> {
           registrations.forEach(this::name);
           retirement.ifPresent(this::retire);
         }
@@ -1487,11 +1486,9 @@ class PlaybackSessionTransitionsTest {
     private static boolean announces(NextStep step) {
       return switch (step) {
         case NextStep.AnnounceChange() -> true;
-        case NextStep.StopStreamSessions(_, var announcement, _) ->
+        case NextStep.EndStreamSessions(_, var announcement, _) ->
             announcement != Announcement.NONE;
-        case NextStep.DoNothing(),
-            NextStep.LookUpWhereTheCopiedAudioEnds _,
-            NextStep.StartStreamSession _ ->
+        case NextStep.DoNothing(), NextStep.LookUpCopiedAudioEnd _, NextStep.StartStreamSession _ ->
             false;
       };
     }
@@ -1592,7 +1589,7 @@ class PlaybackSessionTransitionsTest {
 
     private void close() {
       expected.closes();
-      var toEnd = stoppedBy(announced(session.apply(new PlaybackSessionEvent.Closed())));
+      var toEnd = endedBy(announced(session.apply(new PlaybackSessionEvent.Closed())));
       if (closedWith.isPresent()) {
         assertThat(toEnd).as(described("a second close")).isEmpty();
         return;

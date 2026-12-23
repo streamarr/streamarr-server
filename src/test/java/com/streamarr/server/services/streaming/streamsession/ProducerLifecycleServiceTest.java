@@ -1489,7 +1489,7 @@ class ProducerLifecycleServiceTest {
     var session = startedSession();
     var sessionId = session.getSessionId();
     publishDefaultSegments(session, 96, 97);
-    segmentStore.deleteSession(session.getRegistration());
+    segmentStore.deleteSegmentsOf(session.getRegistration());
 
     recoverAt(sessionId, StreamSession.defaultVariant(), "segment101.m4s");
 
@@ -1833,8 +1833,10 @@ class ProducerLifecycleServiceTest {
 
   @Test
   @DisplayName(
-      "Should discard the earlier registration's switch and progress when a cleaned-up stream ID is reused")
-  void shouldDiscardTheEarlierRegistrationsSwitchAndProgressWhenACleanedUpStreamIdIsReused() {
+      "Should discard the earlier registration's switch and progress when a cleaned-up stream"
+          + " session ID is reused")
+  void
+      shouldDiscardTheEarlierRegistrationsSwitchAndProgressWhenACleanedUpStreamSessionIdIsReused() {
     var reuse = reuseAfterCleanup();
 
     lifecycle.restartStallClock(
@@ -1847,8 +1849,9 @@ class ProducerLifecycleServiceTest {
 
   @Test
   @DisplayName(
-      "Should number requests after the earlier registration's when a cleaned-up stream ID is reused")
-  void shouldNumberRequestsAfterTheEarlierRegistrationsWhenACleanedUpStreamIdIsReused() {
+      "Should number requests after the earlier registration's when a cleaned-up stream session ID"
+          + " is reused")
+  void shouldNumberRequestsAfterTheEarlierRegistrationsWhenACleanedUpStreamSessionIdIsReused() {
     var reuse = reuseAfterCleanup();
 
     var fresh =
@@ -1860,8 +1863,9 @@ class ProducerLifecycleServiceTest {
 
   @Test
   @DisplayName(
-      "Should ignore the earlier registration's delivery when a cleaned-up stream ID is reused")
-  void shouldIgnoreTheEarlierRegistrationsDeliveryWhenACleanedUpStreamIdIsReused() {
+      "Should ignore the earlier registration's delivery when a cleaned-up stream session ID is"
+          + " reused")
+  void shouldIgnoreTheEarlierRegistrationsDeliveryWhenACleanedUpStreamSessionIdIsReused() {
     var reuse = reuseAfterCleanup();
     var next = reuse.next();
     var registration = next.getRegistration();
@@ -1887,11 +1891,11 @@ class ProducerLifecycleServiceTest {
     assertThat(reuse.next().hasActiveTranscodes()).isTrue();
   }
 
-  private record ReusedStreamId(
+  private record ReusedStreamSessionId(
       StreamSession next, SegmentRequest earlierRequest, UUID earlierAttempt) {}
 
   // The earlier registration switched to 480p, then delivery cleanup ran before the ID returned.
-  private ReusedStreamId reuseAfterCleanup() {
+  private ReusedStreamSessionId reuseAfterCleanup() {
     var first = startedLadderSession();
     var id = first.getSessionId();
     var earlier = lifecycle.prepareRequestedVariant(reg(id), "480p", "480p/segment0.m4s");
@@ -1907,7 +1911,7 @@ class ProducerLifecycleServiceTest {
             .build();
     lifecycle.register(next);
     lifecycle.startFirstListedVariant(next);
-    return new ReusedStreamId(next, earlier, attempt);
+    return new ReusedStreamSessionId(next, earlier, attempt);
   }
 
   @Test

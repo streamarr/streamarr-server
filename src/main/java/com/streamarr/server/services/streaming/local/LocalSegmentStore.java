@@ -115,14 +115,14 @@ public class LocalSegmentStore implements SegmentStore {
   }
 
   @Override
-  public void startSession(@NonNull StreamSessionRegistration registration) {
+  public void acceptSegmentsOf(@NonNull StreamSessionRegistration registration) {
     sessionFolders.putIfAbsent(registration, Optional.empty());
   }
 
   @Override
   public PreparedSegment prepareSegment(
       @NonNull StreamSessionRegistration registration, @NonNull String segmentName) {
-    var folder = folderForAnUploadOf(registration);
+    var folder = assignFolderTo(registration);
     try {
       Files.createDirectories(baseDir);
       return new LocalPreparedSegment(folder, segmentName, PreparedSegmentFile.create(baseDir));
@@ -133,7 +133,7 @@ public class LocalSegmentStore implements SegmentStore {
 
   // Only names the folder. An upload creates it outside the map, so that no deletion waits here for
   // an upload's disk. A start that the map does not hold gets a folder that is never current.
-  private SessionFolder folderForAnUploadOf(StreamSessionRegistration registration) {
+  private SessionFolder assignFolderTo(StreamSessionRegistration registration) {
     var named = new SessionFolder(registration, baseDir.resolve(registration.id().toString()));
     sessionFolders.computeIfPresent(registration, (_, _) -> Optional.of(named));
     return named;
@@ -243,7 +243,7 @@ public class LocalSegmentStore implements SegmentStore {
   }
 
   @Override
-  public void deleteSession(@NonNull StreamSessionRegistration registration) {
+  public void deleteSegmentsOf(@NonNull StreamSessionRegistration registration) {
     Optional.ofNullable(sessionFolders.remove(registration))
         .flatMap(Function.identity())
         .filter(folder -> Files.exists(folder.path()))
@@ -251,7 +251,7 @@ public class LocalSegmentStore implements SegmentStore {
   }
 
   public void shutdown() {
-    sessionFolders.keySet().forEach(this::deleteSession);
+    sessionFolders.keySet().forEach(this::deleteSegmentsOf);
   }
 
   // Files.createDirectories accepts a soft link to a folder in the folder's place, and the store

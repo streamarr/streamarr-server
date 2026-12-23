@@ -27,9 +27,9 @@ public interface StreamingService {
   }
 
   /**
-   * Holds a stream session that this process rebuilt from its signed decisions (ADR 0119), and
-   * answers false while its stream ID is still registered. It waits for no cleanup, and starts no
-   * job attempt: a segment request starts its variant at that segment, as after a relocation.
+   * Holds a stream session rebuilt from its signed decisions (ADR 0119), and answers false while
+   * its stream session ID is still registered. It waits for no cleanup, and starts no job attempt:
+   * a segment request starts its variant at that segment, as after a relocation.
    */
   boolean startAgain(StreamSession session);
 

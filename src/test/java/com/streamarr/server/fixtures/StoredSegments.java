@@ -40,9 +40,9 @@ public final class StoredSegments {
    * The identifier of a new stream session whose start lets the store keep segments, as the start
    * of a stream session does. The start has the registration {@code reg(id)}.
    */
-  public static UUID startedStreamSessionIn(SegmentStore store) {
+  public static UUID acceptedStreamSessionIn(SegmentStore store) {
     var streamSessionId = UUID.randomUUID();
-    store.startSession(reg(streamSessionId));
+    store.acceptSegmentsOf(reg(streamSessionId));
     return streamSessionId;
   }
 

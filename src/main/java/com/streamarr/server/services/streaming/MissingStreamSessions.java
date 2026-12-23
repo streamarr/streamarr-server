@@ -13,6 +13,6 @@ public interface MissingStreamSessions {
    * authority can refuse a start. Reads no signed decisions while the process holds the stream
    * session (ADR 0119).
    */
-  boolean startIfMissing(
+  boolean ensureStreamSessionPresent(
       UUID streamSessionId, Supplier<StreamRequestUrl> url, AuthenticatedIdentity identity);
 }

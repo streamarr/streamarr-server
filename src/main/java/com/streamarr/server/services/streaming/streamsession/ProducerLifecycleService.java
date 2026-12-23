@@ -141,8 +141,8 @@ public class ProducerLifecycleService {
         .isPresent();
   }
 
-  private void dropCandidate(StreamSessionRegistration registration) {
-    switchesOf(registration).ifPresent(VariantSwitches::dropCandidate);
+  private void stopKeepingLeftVariant(StreamSessionRegistration registration) {
+    switchesOf(registration).ifPresent(VariantSwitches::stopKeepingLeftVariant);
   }
 
   /**
@@ -319,8 +319,9 @@ public class ProducerLifecycleService {
     }
   }
 
-  // Refuses a stream ID while a start of it is registered. The cleanup of an ended start keeps
-  // nobody waiting: it takes that start's session mutex, and changes only what that start has.
+  // Refuses a stream session ID while a start of it is registered. The cleanup of an ended start
+  // keeps nobody waiting: it takes that start's session mutex, and changes only what that start
+  // has.
   boolean tryRegister(@NonNull StreamSession session) {
     return withSessionLock(
         session.getRegistration(),
@@ -341,7 +342,7 @@ public class ProducerLifecycleService {
       return;
     }
 
-    media.store().startSession(started.getRegistration());
+    media.store().acceptSegmentsOf(started.getRegistration());
     unservedSegments.streamSessionStarts(started.getRegistration());
   }
 
@@ -617,7 +618,7 @@ public class ProducerLifecycleService {
       return false;
     }
 
-    for (var other : candidates()) {
+    for (var other : sessionsKeepingALeftVariant()) {
       if (!other.streamSessionId().equals(search.streamSessionId())
           && tryStopLeftVariant(other, search)) {
         return true;
@@ -627,9 +628,9 @@ public class ProducerLifecycleService {
     return false;
   }
 
-  private List<StreamSessionRegistration> candidates() {
+  private List<StreamSessionRegistration> sessionsKeepingALeftVariant() {
     return sessions.entrySet().stream()
-        .filter(session -> session.getValue().switches().candidate())
+        .filter(session -> session.getValue().switches().isKeepingLeftVariant())
         .map(Map.Entry::getKey)
         .toList();
   }
@@ -651,7 +652,7 @@ public class ProducerLifecycleService {
     var session = runtimeRegistry.find(registration);
     var owner = sessions.get(registration);
     if (session.isEmpty() || owner == null) {
-      dropCandidate(registration);
+      stopKeepingLeftVariant(registration);
       return false;
     }
 
@@ -723,7 +724,7 @@ public class ProducerLifecycleService {
     }
 
     dispatch.getExecutor().stop(registration);
-    dropCandidate(registration);
+    stopKeepingLeftVariant(registration);
     session.suspendActiveVariants();
     runtimeRegistry.save(session);
     session
@@ -762,7 +763,7 @@ public class ProducerLifecycleService {
         () -> {
           var removed = removal.get();
           if (removed.isPresent()) {
-            dropCandidate(registration);
+            stopKeepingLeftVariant(registration);
           }
 
           return removed;

@@ -495,7 +495,7 @@ public class FakeTranscodeExecutor implements TranscodeExecutor {
   }
 
   @Override
-  public boolean isRunningWithoutFailure(
+  public boolean isRunningWithoutKnownFailure(
       StreamSessionRegistration registration, String variantLabel) {
     return isRunning(registration, variantLabel)
         && terminalFailure(registration).isEmpty()

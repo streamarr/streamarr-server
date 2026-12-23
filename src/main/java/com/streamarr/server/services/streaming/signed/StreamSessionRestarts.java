@@ -59,7 +59,7 @@ public class StreamSessionRestarts implements MissingStreamSessions {
   @NonNull private final StreamingProperties properties;
   @NonNull private final Clock clock;
 
-  private final ConcurrentHashMap<UUID, Object> starting = new ConcurrentHashMap<>();
+  private final ConcurrentHashMap<UUID, Object> restarting = new ConcurrentHashMap<>();
 
   /**
    * Holds the stream session on return unless its signed decisions or live authority refuse it.
@@ -67,18 +67,18 @@ public class StreamSessionRestarts implements MissingStreamSessions {
    * StreamSessionStartsLaterException} before a worker session opens or if it waits at shutdown.
    */
   @Override
-  public boolean startIfMissing(
+  public boolean ensureStreamSessionPresent(
       @NonNull UUID streamSessionId,
       @NonNull Supplier<StreamRequestUrl> url,
       @NonNull AuthenticatedIdentity identity) {
     while (!holds(streamSessionId)) {
-      var start = new Object();
-      if (starting.putIfAbsent(streamSessionId, start) == null) {
-        startAsTheOnlyRequest(streamSessionId, url.get(), identity, start);
+      var restart = new Object();
+      if (restarting.putIfAbsent(streamSessionId, restart) == null) {
+        restartAsTheOnlyRequest(streamSessionId, url.get(), identity, restart);
         return holds(streamSessionId);
       }
 
-      awaitTheStart(streamSessionId);
+      awaitTheRestart(streamSessionId);
     }
 
     return true;
@@ -88,21 +88,21 @@ public class StreamSessionRestarts implements MissingStreamSessions {
     return streamingService.findSession(streamSessionId).isPresent();
   }
 
-  private void startAsTheOnlyRequest(
-      UUID streamSessionId, StreamRequestUrl url, AuthenticatedIdentity identity, Object start) {
+  private void restartAsTheOnlyRequest(
+      UUID streamSessionId, StreamRequestUrl url, AuthenticatedIdentity identity, Object restart) {
     try {
       startAgain(url, identity);
     } finally {
-      starting.remove(streamSessionId, start);
-      heldRequests.wakeStart(streamSessionId);
+      restarting.remove(streamSessionId, restart);
+      heldRequests.wakeRestart(streamSessionId);
     }
   }
 
-  // Takes the wake before it looks, so a start that ends or a shutdown that begins meanwhile still
-  // wakes it. A shutdown ends the request even when the start ended first (ADR 0019).
-  private void awaitTheStart(UUID streamSessionId) {
-    try (var wake = heldRequests.nextStartWake(streamSessionId)) {
-      if (starting.containsKey(streamSessionId) && !heldRequests.isShuttingDown()) {
+  // Takes the wake before it looks, so a restart that ends or a shutdown that begins meanwhile
+  // still wakes it. A shutdown ends the request even when the restart ended first (ADR 0019).
+  private void awaitTheRestart(UUID streamSessionId) {
+    try (var wake = heldRequests.nextRestartWake(streamSessionId)) {
+      if (restarting.containsKey(streamSessionId) && !heldRequests.isShuttingDown()) {
         wake.await();
       }
     } catch (InterruptedException _) {

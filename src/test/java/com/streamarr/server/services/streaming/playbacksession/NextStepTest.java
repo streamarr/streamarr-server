@@ -4,9 +4,9 @@ import static org.assertj.core.api.Assertions.assertThatIllegalArgumentException
 
 import com.streamarr.server.domain.streaming.StreamSessionRegistration;
 import com.streamarr.server.services.streaming.playbacksession.NextStep.Announcement;
+import com.streamarr.server.services.streaming.playbacksession.NextStep.EndStreamSessions;
 import com.streamarr.server.services.streaming.playbacksession.NextStep.Place;
 import com.streamarr.server.services.streaming.playbacksession.NextStep.Retirement;
-import com.streamarr.server.services.streaming.playbacksession.NextStep.StopStreamSessions;
 import java.util.Optional;
 import java.util.Set;
 import org.junit.jupiter.api.DisplayName;
@@ -26,7 +26,7 @@ class NextStepTest {
             Optional.empty(),
             Place.ON_THE_EXECUTOR);
     var step =
-        StopStreamSessions.builder()
+        EndStreamSessions.builder()
             .registrations(Set.of())
             .announcement(Announcement.NONE)
             .retirement(Optional.of(retirement));
@@ -35,12 +35,12 @@ class NextStepTest {
   }
 
   @Test
-  @DisplayName("Should refuse the step when it stops no stream session")
-  void shouldRefuseTheStepWhenItStopsNoStreamSession() {
+  @DisplayName("Should refuse the step when it ends no stream session")
+  void shouldRefuseTheStepWhenItEndsNoStreamSession() {
     var step =
-        StopStreamSessions.builder()
+        EndStreamSessions.builder()
             .registrations(Set.of())
-            .announcement(Announcement.BEFORE_THE_STOPS)
+            .announcement(Announcement.BEFORE_THE_END)
             .retirement(Optional.empty());
 
     assertThatIllegalArgumentException().isThrownBy(step::build);

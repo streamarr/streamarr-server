@@ -37,9 +37,9 @@ public final class HeldSegmentRequests implements HeldRequestQuery {
   // (ADR 0043).
   private final ConcurrentHashMap<VariantKey, Integer> renditionDemands = new ConcurrentHashMap<>();
 
-  // The requests that wait for a start of the stream session with the identifier. They wait before
-  // the start has a registration.
-  private final ConcurrentHashMap<UUID, WakeState> startWakes = new ConcurrentHashMap<>();
+  // The requests that wait for a restart of the stream session with the identifier. They wait
+  // before the restart has a registration.
+  private final ConcurrentHashMap<UUID, WakeState> restartWakes = new ConcurrentHashMap<>();
 
   private volatile boolean shuttingDown;
 
@@ -80,27 +80,29 @@ public final class HeldSegmentRequests implements HeldRequestQuery {
   }
 
   /**
-   * Takes the wake that the end of the running start of the stream session fires. The request
+   * Takes the wake that the end of the running restart of the stream session fires. The request
    * closes the wake when it stops waiting on it.
    */
-  public Wake nextStartWake(@NonNull UUID streamSessionId) {
+  public Wake nextRestartWake(@NonNull UUID streamSessionId) {
     return new Wake(
-        startWakes.compute(streamSessionId, (_, current) -> withOneMoreHolder(current)),
+        restartWakes.compute(streamSessionId, (_, current) -> withOneMoreHolder(current)),
         state ->
-            startWakes.computeIfPresent(
+            restartWakes.computeIfPresent(
                 streamSessionId, (_, current) -> withoutHolderOf(current, state)));
   }
 
-  /** Wakes the requests that wait for a start of the stream session, because the start ended. */
-  public void wakeStart(@NonNull UUID streamSessionId) {
-    fire(startWakes.remove(streamSessionId));
+  /**
+   * Wakes the requests that wait for a restart of the stream session, because the restart ended.
+   */
+  public void wakeRestart(@NonNull UUID streamSessionId) {
+    fire(restartWakes.remove(streamSessionId));
   }
 
   /** Wakes every held request because the server shuts down. */
   public void wakeEveryRequestForShutdown() {
     shuttingDown = true;
     wakes.keySet().forEach(key -> fire(wakes.remove(key)));
-    startWakes.keySet().forEach(this::wakeStart);
+    restartWakes.keySet().forEach(this::wakeRestart);
     renditionWakes.keySet().forEach(this::fireRenditionWakes);
   }
 
@@ -242,7 +244,7 @@ public final class HeldSegmentRequests implements HeldRequestQuery {
   private double heldRequestCount() {
     var renditionWakeStates =
         renditionWakes.values().stream().flatMap(renditions -> renditions.values().stream());
-    return Stream.of(wakes.values().stream(), startWakes.values().stream(), renditionWakeStates)
+    return Stream.of(wakes.values().stream(), restartWakes.values().stream(), renditionWakeStates)
         .flatMap(Function.identity())
         .mapToInt(wake -> wake.holders.get())
         .sum();

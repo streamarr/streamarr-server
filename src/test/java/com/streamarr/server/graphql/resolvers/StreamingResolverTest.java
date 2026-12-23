@@ -4884,9 +4884,9 @@ class StreamingResolverTest {
 
   @Test
   @DisplayName(
-      "Should keep the restarted playback when the first start cannot be signed after a client"
-          + " stop")
-  void shouldKeepTheRestartedPlaybackWhenTheFirstStartCannotBeSignedAfterAClientStop() {
+      "Should keep the restarted playback session when the first start cannot be signed after a"
+          + " client stop")
+  void shouldKeepTheRestartedPlaybackSessionWhenTheFirstStartCannotBeSignedAfterAClientStop() {
     STUB_SERVICE.setNextResult(buildSession(UUID.randomUUID()));
     var restarted = new AtomicReference<StreamSession>();
     beforeTokenEncoding =
@@ -6037,7 +6037,7 @@ class StreamingResolverTest {
     public StreamSessionAccess accessSession(PlaybackRequest request) {
       var session = sessions.get(request.streamSessionId());
       return session == null
-          ? new StreamSessionAccess.Ended()
+          ? new StreamSessionAccess.Missing()
           : new StreamSessionAccess.Granted(session);
     }
 

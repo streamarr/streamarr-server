@@ -122,7 +122,7 @@ public class PlaybackSessionService implements AutoCloseable {
 
     var first =
         FormatAttemptPlanner.planTheFirstFormatAttempt(
-            aNewStreamSession(), requestedQuality(command));
+            newRegistration(), requestedQuality(command));
     var registered = register(command, first);
     if (registered.isEmpty()) {
       return Outcome.rejected(new StartPlaybackSessionRejection.PlaybackSessionIdInUse());
@@ -203,19 +203,19 @@ public class PlaybackSessionService implements AutoCloseable {
               .recoveryPolicy(recoveryPolicy)
               .streamOwners(streamOwners)
               .build();
-      return hold(playback);
+      return tryRegister(playback);
     }
   }
 
   // Only for a caller that holds the start lock, so no other start takes the ID in between. The
   // lock of the new playback session comes inside it, and is free because nobody can see it yet.
-  private Optional<PlaybackSession> hold(PlaybackSession playback) {
+  private Optional<PlaybackSession> tryRegister(PlaybackSession playback) {
     var holder = Optional.ofNullable(sessions.get(playback.id()));
     if (holder.isPresent() && holder.get().isOpen()) {
       return Optional.empty();
     }
 
-    playback.ownItsFirstStreamSessionInOneStepWith(() -> sessions.put(playback.id(), playback));
+    playback.registerIn(sessions);
     return Optional.of(playback);
   }
 
@@ -247,8 +247,8 @@ public class PlaybackSessionService implements AutoCloseable {
   // No subscriber saw this playback session start, so it leaves without a change. A close that
   // came first still ends the stream session, so only that close frees this ID.
   private void forgetQuietly(PlaybackSession playback) {
-    if (playback.apply(new PlaybackSessionEvent.Closed()) instanceof NextStep.StopStreamSessions) {
-      sessions.remove(playback.id(), playback);
+    if (playback.apply(new PlaybackSessionEvent.Closed()) instanceof NextStep.EndStreamSessions) {
+      remove(playback);
     }
   }
 
@@ -269,7 +269,7 @@ public class PlaybackSessionService implements AutoCloseable {
               .recoveryPolicy(recoveryPolicy)
               .streamOwners(streamOwners)
               .build();
-      return hold(playback);
+      return tryRegister(playback);
     }
   }
 
@@ -346,7 +346,7 @@ public class PlaybackSessionService implements AutoCloseable {
               playback,
               playback.apply(
                   new PlaybackSessionEvent.FormatErrorReported(
-                      command.streamSessionId(), command.reason(), aNewStreamSession())));
+                      command.streamSessionId(), command.reason(), newRegistration())));
           return playback.snapshot();
         });
   }
@@ -389,7 +389,7 @@ public class PlaybackSessionService implements AutoCloseable {
             .selection(command.selection())
             .position(command.position())
             .lookedUp(List.of())
-            .next(aNewStreamSession())
+            .next(newRegistration())
             .build();
     return answerTo(playback, request)
         .fold(
@@ -435,7 +435,7 @@ public class PlaybackSessionService implements AutoCloseable {
             .id(TrackSwitchId.random())
             .streamSessionId(command.streamSessionId())
             .track(new ChosenTrack.Subtitle(choiceOf(command), command.position()))
-            .next(aNewStreamSession())
+            .next(newRegistration())
             .build();
     return answerTo(playback, request)
         .fold(
@@ -468,7 +468,7 @@ public class PlaybackSessionService implements AutoCloseable {
       PlaybackSession playback, TrackSwitchRequest request) {
     try {
       carryOut(playback, playback.request(request));
-      return playback.answerTo(request.id());
+      return playback.takeAnswerTo(request.id());
     } finally {
       playback.apply(new PlaybackSessionEvent.TrackSwitchAnswered(request.id()));
     }
@@ -621,6 +621,7 @@ public class PlaybackSessionService implements AutoCloseable {
       }
 
       try {
+        remove(playback);
         announceTheEndOf(playback);
       } catch (RuntimeException failure) {
         log.warn(
@@ -658,7 +659,7 @@ public class PlaybackSessionService implements AutoCloseable {
 
   @EventListener
   public void onShortCopyEndedNormally(@NonNull ShortCopyEndedNormallyEvent event) {
-    tellTheOwnerOf(
+    applyToOwnerOf(
         event.registration(),
         new PlaybackSessionEvent.ShortCopyEndedNormally(event.registration()));
   }
@@ -747,7 +748,7 @@ public class PlaybackSessionService implements AutoCloseable {
             playback,
             playback.apply(
                 new PlaybackSessionEvent.WorkerReportedFailure(
-                    failure, reported, aNewStreamSession())));
+                    failure, reported, newRegistration())));
       }
     } catch (RuntimeException exception) {
       discardAfterFailure(playback, exception);
@@ -817,18 +818,19 @@ public class PlaybackSessionService implements AutoCloseable {
     }
   }
 
-  private static Optional<NextStep.Place> placeOfTheRetirementIn(NextStep step) {
-    return step instanceof NextStep.StopStreamSessions stops
-        ? stops.retirement().map(NextStep.Retirement::place)
+  private static Optional<NextStep.Place> placeOfTheRetirementIn(NextStep nextStep) {
+    return nextStep instanceof NextStep.EndStreamSessions step
+        ? step.retirement().map(NextStep.Retirement::place)
         : Optional.empty();
   }
 
-  // A stop that fails joins the failure of the start in the log. A listener's failure leaves the
+  // An end that fails joins the failure of the start in the log. A listener's failure leaves the
   // call, as after any other event.
-  private void carryOutAfter(RuntimeException failure, PlaybackSession playback, NextStep step) {
+  private void carryOutAfter(
+      RuntimeException failure, PlaybackSession playback, NextStep nextStep) {
     carryOut(
         playback,
-        step,
+        nextStep,
         ended -> cleaningUpAfter(failure, () -> streamingService.destroySessions(ended)));
   }
 
@@ -863,8 +865,7 @@ public class PlaybackSessionService implements AutoCloseable {
 
   private static PlaybackSessionEvent notStarted(
       StreamSessionRegistration registration, PlaybackSessionEvent.NotStarted cause) {
-    return new PlaybackSessionEvent.StreamSessionNotStarted(
-        registration, cause, aNewStreamSession());
+    return new PlaybackSessionEvent.StreamSessionNotStarted(registration, cause, newRegistration());
   }
 
   private boolean allowsRecovery(PlaybackSession playback) {
@@ -921,18 +922,23 @@ public class PlaybackSessionService implements AutoCloseable {
 
     attemptEach(
         List.<Runnable>of(
-            () -> announceTheEndOf(playback), () -> streamingService.destroySessions(streamsToEnd)),
+            () -> remove(playback),
+            () -> announceTheEndOf(playback),
+            () -> streamingService.destroySessions(streamsToEnd)),
         Runnable::run);
   }
 
-  private void announceTheEndOf(PlaybackSession playback) {
+  private void remove(PlaybackSession playback) {
     sessions.remove(playback.id(), playback);
+  }
+
+  private void announceTheEndOf(PlaybackSession playback) {
     changed(playback);
   }
 
-  // Only the first close has something to stop.
+  // Only the first close has something to end.
   private static Set<StreamSessionRegistration> streamsToEndOf(NextStep nextStep) {
-    return nextStep instanceof NextStep.StopStreamSessions stop ? stop.registrations() : Set.of();
+    return nextStep instanceof NextStep.EndStreamSessions step ? step.registrations() : Set.of();
   }
 
   // Neither a failure nor an Error stops a later item, because nothing else would end it. The first
@@ -964,48 +970,50 @@ public class PlaybackSessionService implements AutoCloseable {
     }
   }
 
-  private void tellTheOwnerOf(StreamSessionRegistration registration, PlaybackSessionEvent event) {
+  private void applyToOwnerOf(StreamSessionRegistration registration, PlaybackSessionEvent event) {
     streamOwners
         .ownerOf(registration)
         .ifPresent(playback -> carryOut(playback, playback.apply(event)));
   }
 
   /** Carries out what the state of {@code playback} decided, without its lock. */
-  private void carryOut(PlaybackSession playback, NextStep step) {
-    carryOut(playback, step, streamingService::destroySessions);
+  private void carryOut(PlaybackSession playback, NextStep nextStep) {
+    carryOut(playback, nextStep, streamingService::destroySessions);
   }
 
   private void carryOut(
-      PlaybackSession playback, NextStep step, Consumer<Set<StreamSessionRegistration>> stops) {
-    switch (step) {
+      PlaybackSession playback,
+      NextStep nextStep,
+      Consumer<Set<StreamSessionRegistration>> endStreamSessions) {
+    switch (nextStep) {
       case NextStep.DoNothing() -> {
         // Nothing changed that a subscriber or a stream session must hear of.
       }
       case NextStep.AnnounceChange() -> changed(playback);
-      case NextStep.LookUpWhereTheCopiedAudioEnds(var request, var query) ->
+      case NextStep.LookUpCopiedAudioEnd(var request, var query) ->
           carryOut(playback, playback.request(request.with(query.askedOf(streamingService))));
       case NextStep.StartStreamSession(var registration) -> startBeside(playback, registration);
-      case NextStep.StopStreamSessions stop -> stop(playback, stop, stops);
+      case NextStep.EndStreamSessions step -> end(playback, step, endStreamSessions);
     }
   }
 
   // When a change could not be announced, nothing succeeds its stream session, and only the call
-  // that started it stops it.
-  private void stop(
+  // that started it ends it.
+  private void end(
       PlaybackSession playback,
-      NextStep.StopStreamSessions step,
-      Consumer<Set<StreamSessionRegistration>> stops) {
+      NextStep.EndStreamSessions step,
+      Consumer<Set<StreamSessionRegistration>> endStreamSessions) {
     Runnable retirement = () -> step.retirement().ifPresent(retiring -> retire(playback, retiring));
     switch (step.announcement()) {
-      case NONE -> stops.accept(step.registrations());
-      case BEFORE_THE_STOPS -> {
+      case NONE -> endStreamSessions.accept(step.registrations());
+      case BEFORE_THE_END -> {
         changed(playback);
-        stops.accept(step.registrations());
+        endStreamSessions.accept(step.registrations());
         retirement.run();
       }
-      case AFTER_THE_STOPS ->
+      case AFTER_THE_END ->
           runBoth(
-              () -> stops.accept(step.registrations()),
+              () -> endStreamSessions.accept(step.registrations()),
               () -> {
                 changed(playback);
                 retirement.run();
@@ -1022,7 +1030,7 @@ public class PlaybackSessionService implements AutoCloseable {
     }
   }
 
-  private static StreamSessionRegistration aNewStreamSession() {
+  private static StreamSessionRegistration newRegistration() {
     return StreamSessionRegistration.forNewStreamSession();
   }
 
@@ -1077,9 +1085,8 @@ public class PlaybackSessionService implements AutoCloseable {
   @EventListener
   public void onMediaSegmentStored(@NonNull MediaSegmentStoredEvent event) {
     // A switch whose stream session stored a segment keeps its track when a later one fails.
-    tellTheOwnerOf(
-        event.registration(),
-        new PlaybackSessionEvent.FirstMediaSegmentStored(event.registration()));
+    applyToOwnerOf(
+        event.registration(), new PlaybackSessionEvent.MediaSegmentStored(event.registration()));
     announceProducedRangeMayHaveMoved(event.registration());
   }
 
@@ -1095,7 +1102,7 @@ public class PlaybackSessionService implements AutoCloseable {
    */
   @EventListener
   public void onFetchedAudioTrackChanged(@NonNull FetchedAudioTrackChangedEvent event) {
-    tellTheOwnerOf(
+    applyToOwnerOf(
         event.registration(),
         new PlaybackSessionEvent.AudioTrackFetched(event.registration(), event.streamIndex()));
   }

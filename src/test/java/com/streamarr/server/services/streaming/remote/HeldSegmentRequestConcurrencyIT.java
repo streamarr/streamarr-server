@@ -369,7 +369,7 @@ class HeldSegmentRequestConcurrencyIT {
             .transcodeDecision(decision)
             .build();
     registry.save(session);
-    segmentStore.startSession(session.getRegistration());
+    segmentStore.acceptSegmentsOf(session.getRegistration());
     startedSessionIds.add(session.getSessionId());
     rig.lifecycle().startFirstListedVariant(session);
     var job = worker.nextJob();
@@ -462,7 +462,7 @@ class HeldSegmentRequestConcurrencyIT {
       var session =
           defaultLadderSessionBuilder().sourcePath(SOURCE_ROOT.resolve("movie.mkv")).build();
       registry.save(session);
-      segmentStore.startSession(session.getRegistration());
+      segmentStore.acceptSegmentsOf(session.getRegistration());
       startedSessionIds.add(session.getSessionId());
       rig.lifecycle().startFirstListedVariant(session);
       var job = encodingWorker.nextJob();
@@ -497,7 +497,7 @@ class HeldSegmentRequestConcurrencyIT {
   private StreamSession startedSession(Path source) {
     var session = defaultSessionBuilder().sourcePath(source).build();
     registry.save(session);
-    segmentStore.startSession(session.getRegistration());
+    segmentStore.acceptSegmentsOf(session.getRegistration());
     startedSessionIds.add(session.getSessionId());
     rig.lifecycle().startFirstListedVariant(session);
     return session;
@@ -577,9 +577,9 @@ class HeldSegmentRequestConcurrencyIT {
     }
 
     @Override
-    public boolean isRunningWithoutFailure(
+    public boolean isRunningWithoutKnownFailure(
         StreamSessionRegistration registration, String variantLabel) {
-      return look(() -> delegate.isRunningWithoutFailure(registration, variantLabel));
+      return look(() -> delegate.isRunningWithoutKnownFailure(registration, variantLabel));
     }
 
     private boolean look(BooleanSupplier question) {

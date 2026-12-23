@@ -71,7 +71,7 @@ public interface TranscodeExecutor {
    * encoder is known. Never waits for a dispatch or a stop, so another thread can end the job
    * attempt at once: a caller that starts or stops anything asks the other questions instead.
    */
-  boolean isRunningWithoutFailure(StreamSessionRegistration registration, String variantLabel);
+  boolean isRunningWithoutKnownFailure(StreamSessionRegistration registration, String variantLabel);
 
   /**
    * The execution target that runs the variant's job attempt. Empty when no job attempt of the

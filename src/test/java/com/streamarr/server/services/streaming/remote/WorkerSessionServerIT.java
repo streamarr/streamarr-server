@@ -2051,7 +2051,7 @@ class WorkerSessionServerIT {
         var workerSession = worker.nextResponse().getSessionAccepted();
         var initial = variantJob();
         var streamSessionId = fromProto(initial.getStreamSessionId());
-        segmentStore.startSession(registered(initial).registration());
+        segmentStore.acceptSegmentsOf(registered(initial).registration());
         assertThat(sessions.dispatch(registered(initial), Optional.empty())).isPresent();
         assertThat(worker.nextResponse().getStartVariant().getJob()).isEqualTo(initial);
         var initialUpload = segmentMetadata(workerSession, identity, initial);

@@ -30,16 +30,16 @@ final class VariantSwitches {
         && !keepingLeft;
   }
 
-  /** Whether the start is a candidate for giving up its left variant to another stream session. */
-  boolean candidate() {
+  /** Whether the start keeps a left variant, which it can give up to another stream session. */
+  boolean isKeepingLeftVariant() {
     return keepingLeft;
   }
 
-  void keepCandidate() {
+  void startKeepingLeftVariant() {
     keepingLeft = true;
   }
 
-  void dropCandidate() {
+  void stopKeepingLeftVariant() {
     keepingLeft = false;
   }
 
@@ -63,7 +63,7 @@ final class VariantSwitches {
     }
 
     state.set(switched.get());
-    dropCandidate();
+    stopKeepingLeftVariant();
     return true;
   }
 }
