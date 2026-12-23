@@ -814,7 +814,7 @@ record PlaybackSessionState(
     var track = ended.track();
     var earlier =
         withChosenMedia(chosenMedia.withTheEarlierTrackOf(ended))
-            .withDecisions(decisions.returningTo(ended.earlierDecisions()))
+            .withDecisions(decisions.restoringHdrPlayedFrom(ended.earlierDecisions()))
             .startingLaterFormatAttemptsAt(track.position());
     var planned = FormatAttemptPlanner.planForATrackSwitch(next, earlier.basis(), track);
     var start =

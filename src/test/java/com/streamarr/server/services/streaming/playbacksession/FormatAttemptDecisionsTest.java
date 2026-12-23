@@ -74,7 +74,7 @@ class FormatAttemptDecisionsTest {
         beforeTheSwitch
             .startingAnother()
             .adding(encodeOf(VideoRange.PQ), NO_CAUSE)
-            .returningTo(beforeTheSwitch)
+            .restoringHdrPlayedFrom(beforeTheSwitch)
             .startingAnother()
             .adding(encodeOf(VideoRange.SDR), NO_CAUSE);
 
