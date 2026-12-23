@@ -80,6 +80,12 @@ class FormatAttemptDecisionsTest {
   }
 
   @Test
+  @DisplayName("Should find no SDR in place of HDR when no format attempt has a decision")
+  void shouldFindNoSdrInPlaceOfHdrWhenNoFormatAttemptHasADecision() {
+    assertThat(first.playsSdrWhereHdrWasKept(true)).isFalse();
+  }
+
+  @Test
   @DisplayName("Should refuse a decision when its format attempt has not started")
   void shouldRefuseADecisionWhenItsFormatAttemptHasNotStarted() {
     var second = first.startingAnother().adding(encodeOf(VideoRange.SDR), NO_CAUSE).inOrder();

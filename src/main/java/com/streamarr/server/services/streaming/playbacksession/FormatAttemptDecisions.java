@@ -104,6 +104,10 @@ record FormatAttemptDecisions(
    * viewerChoseHdr} or an earlier format attempt played PQ or HLG (ADR 0106).
    */
   boolean playsSdrWhereHdrWasKept(boolean viewerChoseHdr) {
+    if (inOrder.isEmpty()) {
+      return false;
+    }
+
     var video = inOrder.getLast().video();
     if (video.output().videoRange() != VideoRange.SDR
         || video.source().videoRange() == VideoRange.SDR) {
