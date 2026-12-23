@@ -636,6 +636,21 @@ class ForcedImageSubtitleTest {
 
   @Test
   @DisplayName(
+      "Should refuse ended French without asking a worker when the copy found the end at the"
+          + " viewer")
+  void shouldRefuseEndedFrenchWithoutAskingAWorkerWhenTheCopyFoundTheEndAtTheViewer() {
+    var english = startRenditionsWith(forcedFrenchPgs());
+    readySession(english).tryMarkShortCopy(new ShortCopy(14, VIEWER_POSITION, true));
+    rig.transcodeExecutor().setVerifiedVideoCodecFamiliesByWorker(List.of());
+
+    var outcome = playback.switchAudioTrack(changingAudioTo(english, FRENCH_AUDIO));
+
+    assertThat(rejectionOf(outcome)).isEqualTo(new AudioTrackSwitchRejection.AudioTrackEnded());
+    assertThat(current(english)).isEqualTo(english);
+  }
+
+  @Test
+  @DisplayName(
       "Should play past the last French sample when the replacement pads a short rendition")
   void shouldPlayPastTheLastFrenchSampleWhenTheReplacementPadsAShortRendition() {
     var english = start(scannedTracks(130, shortFrenchAac(), forcedFrenchPgs()));

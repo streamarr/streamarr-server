@@ -144,6 +144,15 @@ class KnownMediaEndsTest {
   }
 
   @Test
+  @DisplayName("Should choose no end when the stream session of the rendition's track fixed none")
+  void shouldChooseNoEndWhenTheStreamSessionOfTheRenditionsTrackFixedNone() {
+    var playing = defaultSessionBuilder().mediaProbe(ENGLISH_AND_FRENCH).build();
+
+    assertThat(CHOSEN_ONLY.forTheRenditionAudioTrack(playing.facts(), ENGLISH))
+        .isEqualTo(KnownMediaEnds.none());
+  }
+
+  @Test
   @DisplayName(
       "Should leave the end to a later stream session when the rendition audio track is another")
   void shouldLeaveTheEndToALaterStreamSessionWhenTheRenditionAudioTrackIsAnother() {
