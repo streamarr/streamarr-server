@@ -670,6 +670,7 @@ class ProducerLifecycleServiceTest {
                 .build())
         .clock(clock)
         .runtimeRegistry(runtimeRegistry)
+        .eventPublisher(events)
         .sessionMutex(sessionMutex)
         .build()
         .lifecycle();
@@ -981,11 +982,16 @@ class ProducerLifecycleServiceTest {
     assertThat(session.getVariantHandles()).containsOnlyKeys("480p", "1080p");
   }
 
+  // The listener runs after the server has noted the newly requested variant and before it starts
+  // that variant's job attempt, so the refusal leaves the action half done.
   @Test
   @DisplayName(
       "Should refuse a second stream session's mutex when an event listener asks for it under the first one's mutex")
   void shouldRefuseASecondStreamSessionsMutexWhenAnEventListenerAsksForItUnderTheFirstOnesMutex() {
-    var sessionId = startedLadderSession().getSessionId();
+    var mutexes = new MutexFactory<UUID>();
+    lifecycle = lifecycleWith(mutexes);
+    var session = startedLadderSession();
+    var sessionId = session.getSessionId();
     var otherId = startedLadderSession().getSessionId();
     events.whilePublishing(_ -> lifecycle.timeUntilStall(otherId, "480p"));
 
@@ -993,6 +999,12 @@ class ProducerLifecycleServiceTest {
             () -> lifecycle.prepareRequestedVariant(sessionId, "1080p", "1080p/segment1.m4s"))
         .isInstanceOf(IllegalStateException.class)
         .hasMessageContaining(otherId.toString());
+
+    assertThat(mutexes.isAnyMutexHeldByCurrentThread()).isFalse();
+    assertThat(lifecycle.isRequestedVariant(sessionId, "1080p")).isTrue();
+    assertThat(session.getVariantHandles()).containsOnlyKeys("480p");
+    assertThat(transcodeExecutor.isRunning(sessionId, "480p")).isTrue();
+    assertThat(transcodeExecutor.isRunning(sessionId, "1080p")).isFalse();
   }
 
   @Test
