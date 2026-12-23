@@ -48,6 +48,20 @@ record OpenTrackSwitches(
     return first(trackSwitch -> trackSwitch.id().equals(id));
   }
 
+  /**
+   * Why switch {@code id} failed, or empty when {@code current} is its answer. {@code ended} tells
+   * whether playback closed or failed.
+   */
+  Optional<TrackSwitchError> failureOf(
+      TrackSwitchId id, CurrentFormatAttempt current, Optional<TrackSwitchError> ended) {
+    var refused = Optional.ofNullable(refusedAtOnce.get(id));
+    if (refused.isPresent()) {
+      return refused;
+    }
+
+    return find(id).map(trackSwitch -> trackSwitch.failureIn(current, ended)).orElse(ended);
+  }
+
   /** The switch whose stream session starts beside the current one. One starts at a time. */
   Optional<OpenTrackSwitch> beside() {
     return first(OpenTrackSwitches::startsBeside);
