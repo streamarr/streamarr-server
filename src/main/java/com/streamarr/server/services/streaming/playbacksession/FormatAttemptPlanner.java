@@ -120,9 +120,9 @@ final class FormatAttemptPlanner {
    * current format attempt may do and plays, without direct play, and spends a format attempt.
    */
   static PlannedStreamSession planAfterCopiedStreamsWithoutSamples(
-      StreamSessionRegistration registration, FormatAttemptBasis basis) {
-    return afterCopiedStreamsWithoutSamples(registration, basis)
-        .playsWhenEncoding(basis.encodeChoice())
+      StreamSessionRegistration registration, CurrentFormatAttempt current) {
+    return afterCopiedStreamsWithoutSamples(registration, current)
+        .playsWhenEncoding(current.encodeChoice())
         .build();
   }
 
@@ -131,27 +131,27 @@ final class FormatAttemptPlanner {
    * reaches an encode names the failed copy, as every recovery from a failed copy does (ADR 0052).
    */
   static PlannedStreamSession planAfterCopiedStreamsWithoutSamplesInACopy(
-      StreamSessionRegistration registration, FormatAttemptBasis basis) {
-    return afterCopiedStreamsWithoutSamples(registration, basis)
-        .playsWhenEncoding(encodeChoiceAfterAFailedCopy(basis))
+      StreamSessionRegistration registration, CurrentFormatAttempt current) {
+    return afterCopiedStreamsWithoutSamples(registration, current)
+        .playsWhenEncoding(encodeChoiceAfterAFailedCopy(current))
         .build();
   }
 
-  private static PlayingChoice encodeChoiceAfterAFailedCopy(FormatAttemptBasis basis) {
-    if (basis.playing().playbackChoice() != VideoQuality.ORIGINAL) {
-      return basis.encodeChoice();
+  private static PlayingChoice encodeChoiceAfterAFailedCopy(CurrentFormatAttempt current) {
+    if (current.choice().playbackChoice() != VideoQuality.ORIGINAL) {
+      return current.encodeChoice();
     }
 
     return new PlayingChoice(VideoQuality.AUTO, Optional.of(PlaybackFormatChange.COPY_FAILED));
   }
 
   private static PlannedStreamSession.PlannedStreamSessionBuilder afterCopiedStreamsWithoutSamples(
-      StreamSessionRegistration registration, FormatAttemptBasis basis) {
+      StreamSessionRegistration registration, CurrentFormatAttempt current) {
     return PlannedStreamSession.builder()
         .registration(registration)
         .widestVideoFormatConstraint(WIDEST_AFTER_THE_FIRST_FORMAT_ATTEMPT)
-        .softwareContinuation(basis.softwareContinuation())
-        .playsWhenCopying(basis.playing())
+        .softwareContinuation(current.softwareContinuation())
+        .playsWhenCopying(current.choice())
         .budgetUse(BudgetUse.SPENDS_A_FORMAT_ATTEMPT);
   }
 
@@ -227,15 +227,15 @@ final class FormatAttemptPlanner {
    */
   static PlannedStreamSession planASoftwareContinuation(
       StreamSessionRegistration registration,
-      FormatAttemptBasis basis,
+      CurrentFormatAttempt current,
       FailedFormatAttempt.Encode failed) {
     return PlannedStreamSession.builder()
         .registration(registration)
         .widestVideoFormatConstraint(VideoFormatConstraint.ENCODE_ONLY)
         .softwareContinuation(
             Optional.of(new SoftwareContinuation(failed.codecFamily(), failed.format())))
-        .playsWhenCopying(basis.playing())
-        .playsWhenEncoding(basis.playing())
+        .playsWhenCopying(current.choice())
+        .playsWhenEncoding(current.choice())
         .budgetUse(BudgetUse.SPENDS_NO_FORMAT_ATTEMPT)
         .build();
   }

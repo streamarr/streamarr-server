@@ -38,6 +38,12 @@ sealed interface PlaybackSessionEvent {
       implements PlaybackSessionEvent {}
 
   sealed interface NotStarted {
+    default PlaybackSessionFailure failure() {
+      return switch (this) {
+        case Refused(var rejection) -> new PlaybackSessionFailure.CreationRejected(rejection);
+        case FailedToStart(), ServerFailed() -> new PlaybackSessionFailure.StartupFailed();
+      };
+    }
 
     /** The streaming service refused it. */
     record Refused(@NonNull CreateStreamSessionRejection rejection) implements NotStarted {}

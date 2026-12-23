@@ -183,13 +183,17 @@ class FormatAttemptPlannerTest {
             .build(),
         EntryPoint.builder()
             .name("the recovery from copied streams without samples")
-            .plan(FormatAttemptPlanner::planAfterCopiedStreamsWithoutSamples)
+            .plan((registration, basis) ->
+                FormatAttemptPlanner.planAfterCopiedStreamsWithoutSamples(
+                    registration, currentOn(basis)))
             .constraint(FROM_THE_HISTORY)
             .softwareContinuation(Optional.of(new SoftwareContinuation("h264", SDR)))
             .build(),
         EntryPoint.builder()
             .name("the recovery from a copy's copied streams without samples")
-            .plan(FormatAttemptPlanner::planAfterCopiedStreamsWithoutSamplesInACopy)
+            .plan((registration, basis) ->
+                FormatAttemptPlanner.planAfterCopiedStreamsWithoutSamplesInACopy(
+                    registration, currentOn(basis)))
             .constraint(FROM_THE_HISTORY)
             .softwareContinuation(Optional.of(new SoftwareContinuation("h264", SDR)))
             .build(),
@@ -197,7 +201,7 @@ class FormatAttemptPlannerTest {
             .name("a software continuation")
             .plan((registration, basis) ->
                 FormatAttemptPlanner.planASoftwareContinuation(
-                    registration, basis, new FailedFormatAttempt.Encode("av1", SDR)))
+                    registration, currentOn(basis), new FailedFormatAttempt.Encode("av1", SDR)))
             .constraint(VideoFormatConstraint.ENCODE_ONLY)
             .softwareContinuation(Optional.of(new SoftwareContinuation("av1", SDR)))
             .build(),
@@ -384,7 +388,8 @@ class FormatAttemptPlannerTest {
             .softwareContinuation(Optional.of(new SoftwareContinuation("h264", SDR)))
             .build();
 
-    var planned = FormatAttemptPlanner.planAfterCopiedStreamsWithoutSamples(registration, basis);
+    var planned =
+        FormatAttemptPlanner.planAfterCopiedStreamsWithoutSamples(registration, currentOn(basis));
 
     assertThat(planned)
         .isEqualTo(
@@ -410,7 +415,8 @@ class FormatAttemptPlannerTest {
             .build();
 
     var planned =
-        FormatAttemptPlanner.planAfterCopiedStreamsWithoutSamplesInACopy(registration, basis);
+        FormatAttemptPlanner.planAfterCopiedStreamsWithoutSamplesInACopy(
+            registration, currentOn(basis));
 
     assertThat(planned)
         .isEqualTo(
@@ -437,7 +443,8 @@ class FormatAttemptPlannerTest {
             .build();
 
     var planned =
-        FormatAttemptPlanner.planAfterCopiedStreamsWithoutSamplesInACopy(registration, basis);
+        FormatAttemptPlanner.planAfterCopiedStreamsWithoutSamplesInACopy(
+            registration, currentOn(basis));
 
     assertThat(planned.playsWhenEncoding()).isEqualTo(AUTO_AFTER_A_FAILED_COPY);
   }
@@ -455,7 +462,8 @@ class FormatAttemptPlannerTest {
     var basis = basisBuilder().playing(stripped).encodeChoice(afterAFailedCopy).build();
 
     var planned =
-        FormatAttemptPlanner.planAfterCopiedStreamsWithoutSamplesInACopy(registration, basis);
+        FormatAttemptPlanner.planAfterCopiedStreamsWithoutSamplesInACopy(
+            registration, currentOn(basis));
 
     assertThat(planned.playsWhenCopying()).isEqualTo(stripped);
     assertThat(planned.playsWhenEncoding()).isEqualTo(afterAFailedCopy);
@@ -466,7 +474,8 @@ class FormatAttemptPlannerTest {
   void shouldEncodeOnlyWhenTheCopiedStreamsHaveNoSamplesAfterACopyFailed() {
     var basis = basisBuilder().formatFailureHistory(afterAFailed(A_COPY)).build();
 
-    var planned = FormatAttemptPlanner.planAfterCopiedStreamsWithoutSamples(registration, basis);
+    var planned =
+        FormatAttemptPlanner.planAfterCopiedStreamsWithoutSamples(registration, currentOn(basis));
 
     assertThat(FormatAttemptPlanner.commandFor(planned, basis).videoFormatConstraint())
         .isEqualTo(VideoFormatConstraint.ENCODE_ONLY);
@@ -480,7 +489,8 @@ class FormatAttemptPlannerTest {
     var basis = basisBuilder().playing(AUTO_STARTED_WITH_ENCODE).build();
     var failed = new FailedFormatAttempt.Encode("hevc", SDR);
 
-    var planned = FormatAttemptPlanner.planASoftwareContinuation(registration, basis, failed);
+    var planned =
+        FormatAttemptPlanner.planASoftwareContinuation(registration, currentOn(basis), failed);
 
     assertThat(planned)
         .isEqualTo(
@@ -647,6 +657,19 @@ class FormatAttemptPlannerTest {
                     OptionalInt.of(3), new SubtitleTrackChoice.Off(), Optional.of(Duration.ZERO)),
                 new KnownMediaEnds(Optional.of(CHOSEN_END), Optional.of(FOUND_END))))
         .formatFailureHistory(FormatFailureHistory.none());
+  }
+
+  private static CurrentFormatAttempt currentOn(FormatAttemptBasis basis) {
+    var planned =
+        PlannedStreamSession.builder()
+            .registration(StreamSessionRegistration.forNewStreamSession())
+            .widestVideoFormatConstraint(VideoFormatConstraint.COPY_OR_ENCODE)
+            .softwareContinuation(basis.softwareContinuation())
+            .playsWhenCopying(basis.playing())
+            .playsWhenEncoding(basis.encodeChoice())
+            .budgetUse(PlannedStreamSession.BudgetUse.SPENDS_NO_FORMAT_ATTEMPT)
+            .build();
+    return CurrentFormatAttempt.Pending.of(planned, Optional.empty());
   }
 
   // A command on what basisBuilder() holds. Each test names the constraint and the codec family.

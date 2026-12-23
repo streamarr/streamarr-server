@@ -10,7 +10,6 @@ import com.streamarr.server.domain.streaming.StreamSessionFacts;
 import com.streamarr.server.domain.streaming.StreamSessionRegistration;
 import com.streamarr.server.domain.streaming.VideoQuality;
 import com.streamarr.server.services.streaming.CreateStreamSessionCommand;
-import com.streamarr.server.services.streaming.CreateStreamSessionRejection;
 import com.streamarr.server.services.streaming.SubtitleTrackChoice;
 import com.streamarr.server.services.streaming.decision.QualityLadderService;
 import com.streamarr.server.services.streaming.playbacksession.FailedFormatAttempt.StreamSessionOutput;
@@ -394,7 +393,7 @@ record PlaybackSessionState(
     return switch (roleOf(registration)) {
       case StartsBeside beside ->
           endingWithoutCompleting(beside, TrackSwitchError.after(event.cause()), event.next());
-      case CurrentFormatAttempt.Pending _ -> afterNoStartOfTheFormatAttempt(event);
+      case CurrentFormatAttempt.Pending pending -> afterNoStartOf(pending, event);
       case CurrentFormatAttempt.Ready _, RetiredStreamSession _, Unknown _ ->
           Transition.stoppingQuietly(tellingTheSwitchThatWaits(event), registration);
     };
@@ -412,14 +411,15 @@ record PlaybackSessionState(
 
   // A switch's stream session returns to the earlier track (ADR 0106), and a software encode of PQ,
   // HLG or 10-bit SDR gives up its format (ADR 0100).
-  private Transition afterNoStartOfTheFormatAttempt(StreamSessionNotStarted event) {
+  private Transition afterNoStartOf(
+      CurrentFormatAttempt.Pending pending, StreamSessionNotStarted event) {
     var refused = trackSwitches.refusedBy(event);
     if (refused.isPresent()) {
       return returningInTheCall(refused.get(), event.next());
     }
 
     if (event.cause() instanceof NotStarted.ServerFailed) {
-      return endingPlaybackAfter(event);
+      return endingPlaybackAfter(pending, event);
     }
 
     var starting = startingTrackSwitch();
@@ -428,25 +428,17 @@ record PlaybackSessionState(
     }
 
     return retiringFor(
-        afterTheFailedSoftwareContinuation(whyItFails(event.cause()), event.next()),
+        afterTheFailedSoftwareContinuation(event.cause().failure(), event.next()),
         Place.ON_THE_EXECUTOR,
-        _ -> endingPlaybackAfter(event));
+        _ -> endingPlaybackAfter(pending, event));
   }
 
-  private Transition endingPlaybackAfter(StreamSessionNotStarted event) {
+  private Transition endingPlaybackAfter(
+      CurrentFormatAttempt.Pending pending, StreamSessionNotStarted event) {
     return Transition.stopping(
-        failing(whyPlaybackEnds(event.cause())),
+        failing(pending.whyPlaybackEndsAfter(event.cause())),
         Set.of(event.registration()),
         Announcement.BEFORE_THE_STOPS);
-  }
-
-  private static PlaybackSessionFailure whyItFails(NotStarted cause) {
-    return switch (cause) {
-      case NotStarted.Refused(var rejection) ->
-          new PlaybackSessionFailure.CreationRejected(rejection);
-      case NotStarted.FailedToStart(), NotStarted.ServerFailed() ->
-          new PlaybackSessionFailure.StartupFailed();
-    };
   }
 
   // The stored extraction can change after its tracks were listed, so a switch's stream session or
@@ -486,18 +478,6 @@ record PlaybackSessionState(
     return Transition.retiring(
         returningToTheEarlierTrackOf(ended, next),
         new Retirement(current.registration(), Optional.of(next), Place.IN_THE_CALL));
-  }
-
-  // The client plays the format that the refused continuation before this format attempt gave up,
-  // so the client's declaration is not why playback ends (ADR 0100).
-  private PlaybackSessionFailure whyPlaybackEnds(NotStarted cause) {
-    var failure = whyItFails(cause);
-    if (!(cause instanceof NotStarted.Refused(CreateStreamSessionRejection.NoEligibleVideoFormat _))
-        || !(current instanceof CurrentFormatAttempt.Pending pending)) {
-      return failure;
-    }
-
-    return pending.failedContinuation().orElse(failure);
   }
 
   // The pending format attempt continues an encode in software. An 8-bit SDR encode has no range to
@@ -733,7 +713,7 @@ record PlaybackSessionState(
       case StartsBeside beside -> afterAFailureBeside(beside, failure, found);
       case CurrentFormatAttempt.Pending pending
           when failure instanceof StreamSessionFailure.RequestedVariantHardwareEncoderFailed ->
-          encodeIn(found)
+          FailedFormatAttempt.Encode.in(found)
               .map(this::withoutTheHardwareEncoderOf)
               .map(learned ->
                   learned.withCurrent(pending.toBuilder().hardwareEncoderFailed(true).build()))
@@ -756,7 +736,7 @@ record PlaybackSessionState(
     return switch (failure) {
       case StreamSessionFailure.ClientReportedFormatError _ -> this;
       case StreamSessionFailure.RequestedVariantHardwareEncoderFailed _ ->
-          encodeIn(found)
+          FailedFormatAttempt.Encode.in(found)
               .map(this::withoutTheHardwareEncoderOf)
               .map(learned -> learned.withTrackSwitch(trackSwitch.withAFailedHardwareEncoder()))
               .orElse(this);
@@ -829,17 +809,13 @@ record PlaybackSessionState(
     }
 
     return failure
-        .failedFormatAttempt(outputOfTheReadyAttempt())
+        .failedFormatAttempt(current.output())
         .map(failed -> learning(failed, current.choice()))
         .orElse(this);
   }
 
   private PlaybackSessionState learning(FailedFormatAttempt failed, PlayingChoice playing) {
     return withFormatFailureHistory(formatFailureHistory.withFailedFormatAttempt(failed, playing));
-  }
-
-  private Optional<StreamSessionOutput> outputOfTheReadyAttempt() {
-    return playing().map(StreamSessionOutput::of);
   }
 
   private boolean isIgnored(StreamSessionFailure failure) {
@@ -854,23 +830,12 @@ record PlaybackSessionState(
       case StreamSessionFailure.ClientReportedFormatError _ ->
           current instanceof CurrentFormatAttempt.Pending && startingTrackSwitch().isEmpty();
       case StreamSessionFailure.RequestedVariantHardwareEncoderFailed _ ->
-          encodeOfTheReadyAttempt().isEmpty();
+          FailedFormatAttempt.Encode.in(current.output()).isEmpty();
       case StreamSessionFailure.CopyFailed _,
           StreamSessionFailure.TranscodeFailedTerminally _,
           StreamSessionFailure.CopiedStreamsWithoutSamples _ ->
           false;
     };
-  }
-
-  private Optional<FailedFormatAttempt.Encode> encodeOfTheReadyAttempt() {
-    return encodeIn(outputOfTheReadyAttempt());
-  }
-
-  private static Optional<FailedFormatAttempt.Encode> encodeIn(
-      Optional<StreamSessionOutput> output) {
-    return output
-        .filter(FailedFormatAttempt.Encode.class::isInstance)
-        .map(FailedFormatAttempt.Encode.class::cast);
   }
 
   // The state after a failure of the current format attempt, which no switch holds back.
@@ -903,14 +868,16 @@ record PlaybackSessionState(
           when !namesCopiedVideoOrMultiplexedTrack ->
           recoveringFromCopiedStreamsWithoutSamples(output, next);
       case StreamSessionFailure.RequestedVariantHardwareEncoderFailed _ ->
-          encodeOfTheReadyAttempt().map(encode -> continuingInSoftware(encode, next)).orElse(this);
+          FailedFormatAttempt.Encode.in(current.output())
+              .map(encode -> continuingInSoftware(encode, next))
+              .orElse(this);
       // Every playback choice falls back from a failed copy to another format attempt, so the
       // failure that this names ends playback only when none follows.
       case StreamSessionFailure.ClientReportedFormatError _,
           StreamSessionFailure.CopyFailed _,
           StreamSessionFailure.CopiedStreamsWithoutSamples _ ->
           failure
-              .failedFormatAttempt(outputOfTheReadyAttempt())
+              .failedFormatAttempt(current.output())
               .map(failed -> recoveringFrom(failed, next))
               .orElse(this);
     };
@@ -960,19 +927,18 @@ record PlaybackSessionState(
       return failing(exhausted.get());
     }
 
-    var output = outputOfTheReadyAttempt().or(() -> found);
+    var output = current.output().or(() -> found);
     var recovery =
         output.filter(StreamSessionOutput::isACopy).isPresent()
-            ? FormatAttemptPlanner.planAfterCopiedStreamsWithoutSamplesInACopy(next, basis())
-            : FormatAttemptPlanner.planAfterCopiedStreamsWithoutSamples(next, basis());
+            ? FormatAttemptPlanner.planAfterCopiedStreamsWithoutSamplesInACopy(next, current)
+            : FormatAttemptPlanner.planAfterCopiedStreamsWithoutSamples(next, current);
     return recoveringWith(recovery, DecisionReason.COPIED_AUDIO_WITHOUT_SAMPLES);
   }
 
   private PlaybackSessionState continuingInSoftware(
       FailedFormatAttempt.Encode encode, StreamSessionRegistration next) {
     var learned = withoutTheHardwareEncoderOf(encode);
-    var continuation =
-        FormatAttemptPlanner.planASoftwareContinuation(next, learned.basis(), encode);
+    var continuation = FormatAttemptPlanner.planASoftwareContinuation(next, current, encode);
     var waiting = learned.recoveringWith(continuation, DecisionReason.HARDWARE_ENCODER_FAILED);
     // The failed stream session retires as its starting switch's before that switch moves on.
     return waiting.withTrackSwitches(
