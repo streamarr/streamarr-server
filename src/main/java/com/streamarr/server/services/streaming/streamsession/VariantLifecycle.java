@@ -355,7 +355,7 @@ abstract sealed class VariantLifecycle permits CopyVariantLifecycle, EncodeVaria
 
     tracking().syncProgress(handle.get(), media::stored, clock.instant());
     return runsWithoutStall(
-        executor().isRunningWithoutFailure(media.registration(), media.label()), media);
+        executor().isRunningWithoutKnownFailure(media.registration(), media.label()), media);
   }
 
   private Settled recoverPositioned(VariantMedia media, RecoveryRequest request) {

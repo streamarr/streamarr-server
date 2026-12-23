@@ -577,9 +577,9 @@ class HeldSegmentRequestConcurrencyIT {
     }
 
     @Override
-    public boolean isRunningWithoutFailure(
+    public boolean isRunningWithoutKnownFailure(
         StreamSessionRegistration registration, String variantLabel) {
-      return look(() -> delegate.isRunningWithoutFailure(registration, variantLabel));
+      return look(() -> delegate.isRunningWithoutKnownFailure(registration, variantLabel));
     }
 
     private boolean look(BooleanSupplier question) {
