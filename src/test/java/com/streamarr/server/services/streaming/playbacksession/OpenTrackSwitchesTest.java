@@ -3,10 +3,10 @@ package com.streamarr.server.services.streaming.playbacksession;
 import static org.assertj.core.api.Assertions.assertThat;
 
 import com.streamarr.server.domain.streaming.EncodeFormat;
+import com.streamarr.server.domain.streaming.VideoFormatConstraint;
 import com.streamarr.server.domain.streaming.VideoQuality;
 import com.streamarr.server.services.streaming.SubtitleTrackChoice;
 import com.streamarr.server.services.streaming.decision.SoftwareContinuation;
-import com.streamarr.server.services.streaming.decision.VideoFormatConstraint;
 import java.time.Duration;
 import java.util.Optional;
 import java.util.OptionalInt;

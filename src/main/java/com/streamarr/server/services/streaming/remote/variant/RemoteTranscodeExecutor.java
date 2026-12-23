@@ -41,7 +41,7 @@ public final class RemoteTranscodeExecutor implements TranscodeExecutor {
     var job = jobMapper.map(request);
     return sessions
         .dispatch(job, request.pinnedEncoder())
-        .map(_ -> handleFor(request))
+        .map(accepted -> handleFor(accepted, request))
         .orElseThrow(
             () -> new TranscodeException("No connected transcode worker can run this variant"));
   }
@@ -50,14 +50,16 @@ public final class RemoteTranscodeExecutor implements TranscodeExecutor {
   public TargetedStart start(TranscodeRequest request, ExecutionTargetId target) {
     var job = jobMapper.map(request);
     return switch (sessions.dispatchTo(target, job, request.pinnedEncoder())) {
-      case JobDispatch.Dispatched _ -> new TargetedStart.Accepted(handleFor(request));
+      case JobDispatch.Dispatched accepted ->
+          new TargetedStart.Accepted(handleFor(accepted, request));
       case JobDispatch.Refused(var reason) -> new TargetedStart.Refused(reason);
     };
   }
 
-  private static TranscodeHandle handleFor(TranscodeRequest request) {
+  private static TranscodeHandle handleFor(
+      JobDispatch.Dispatched accepted, TranscodeRequest request) {
     return TranscodeHandle.remoteDispatch(
-        request.attemptId(), TranscodeStatus.ACTIVE, request.startSequenceNumber());
+        accepted.jobAttemptId(), TranscodeStatus.ACTIVE, request.startSequenceNumber());
   }
 
   @Override

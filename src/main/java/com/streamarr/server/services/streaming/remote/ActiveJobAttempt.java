@@ -2,6 +2,7 @@ package com.streamarr.server.services.streaming.remote;
 
 import static com.streamarr.server.services.streaming.remote.protocol.ProtoUuid.fromProto;
 
+import com.streamarr.server.services.streaming.StartRefusal;
 import com.streamarr.transcode.v1.SegmentUploadMetadata;
 import com.streamarr.transcode.v1.VariantJob;
 import java.util.Optional;
@@ -51,13 +52,20 @@ final class ActiveJobAttempt {
             : Optional.empty();
   }
 
-  /** Sends the start command once the attempt is reserved; it runs only if the send succeeds. */
-  boolean start(BooleanSupplier reserve) {
+  /**
+   * Sends the start command once the attempt is reserved. Returns the refusal if the attempt does
+   * not run.
+   */
+  Optional<StartRefusal> start(BooleanSupplier reserve) {
     synchronized (operation) {
       var sent = false;
       try {
-        sent = reserve.getAsBoolean() && route.commands.startVariant(job);
-        return sent;
+        if (!reserve.getAsBoolean()) {
+          return Optional.of(StartRefusal.ALREADY_ASSIGNED);
+        }
+
+        sent = route.commands.startVariant(job);
+        return sent ? Optional.empty() : Optional.of(StartRefusal.SEND_FAILED);
       } finally {
         moveTo(sent ? State.RUNNING : State.ENDED);
       }

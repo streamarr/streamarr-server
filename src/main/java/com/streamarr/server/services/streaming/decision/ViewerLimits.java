@@ -8,7 +8,7 @@ import com.streamarr.server.domain.streaming.PictureSize;
 import com.streamarr.server.domain.streaming.StreamingOptions;
 import com.streamarr.server.domain.streaming.VideoQuality;
 import com.streamarr.server.domain.streaming.VideoRange;
-import com.streamarr.server.services.streaming.playlist.VideoCopyBandwidth;
+import com.streamarr.server.services.streaming.streamcopy.VideoCopyBandwidth;
 import java.util.Optional;
 import java.util.OptionalInt;
 import java.util.OptionalLong;

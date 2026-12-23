@@ -17,6 +17,7 @@ import com.streamarr.server.fakes.CapturingEventPublisher;
 import com.streamarr.server.fakes.FakeRuntimeStreamSessionRegistry;
 import com.streamarr.server.fixtures.Fmp4Fixture;
 import com.streamarr.server.fixtures.StoredSegments;
+import com.streamarr.server.fixtures.StreamSessionFolders;
 import com.streamarr.server.fixtures.UnservedSegmentsFixture;
 import com.streamarr.server.properties.StreamingProperties;
 import com.streamarr.server.services.concurrency.MutexFactory;
@@ -25,9 +26,9 @@ import com.streamarr.server.services.streaming.delivery.PassedOverAudioSegments;
 import com.streamarr.server.services.streaming.delivery.SegmentDelivery;
 import com.streamarr.server.services.streaming.delivery.SegmentDeliveryCoordinator;
 import com.streamarr.server.services.streaming.local.LocalSegmentStore;
-import com.streamarr.server.services.streaming.playlist.SegmentNames;
 import com.streamarr.server.services.streaming.remote.probe.RemoteFfprobeService;
 import com.streamarr.server.services.streaming.remote.variant.RemoteTranscodeExecutor;
+import com.streamarr.server.services.streaming.segment.SegmentNames;
 import io.micrometer.core.instrument.simple.SimpleMeterRegistry;
 import java.nio.file.Files;
 import java.nio.file.Path;
@@ -133,6 +134,7 @@ class HlsRecoveryContinuitySmokeTest {
             .runtimeRegistry(runtimeRegistry)
             .passedOverAudioSegments(new PassedOverAudioSegments(runtimeRegistry))
             .answeredWithoutSegment(new AnsweredWithoutSegmentMetrics(new SimpleMeterRegistry()))
+            .nanoClock(System::nanoTime)
             .build();
   }
 
@@ -241,7 +243,7 @@ class HlsRecoveryContinuitySmokeTest {
         .until(() ->
             !transcodeExecutor.isRunning(session.getSessionId(), StreamSession.defaultVariant()));
 
-    var sessionFolder = segmentFolder.resolve(session.getSessionId().toString());
+    var sessionFolder = StreamSessionFolders.onlyIn(segmentFolder);
     for (var index = firstMissingIndex; index < 16; index++) {
       Files.deleteIfExists(sessionFolder.resolve(SegmentNames.mediaSegmentName(index)));
     }

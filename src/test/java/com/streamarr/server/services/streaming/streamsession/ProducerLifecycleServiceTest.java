@@ -69,7 +69,7 @@ import com.streamarr.server.services.streaming.events.JobAttemptProgressedEvent;
 import com.streamarr.server.services.streaming.events.MediaSegmentPublishedEvent;
 import com.streamarr.server.services.streaming.events.RequestedVariantChangedEvent;
 import com.streamarr.server.services.streaming.playlist.HlsPlaylistService;
-import com.streamarr.server.services.streaming.playlist.SegmentNames;
+import com.streamarr.server.services.streaming.segment.SegmentNames;
 import io.micrometer.core.instrument.simple.SimpleMeterRegistry;
 import java.time.Duration;
 import java.time.Instant;
@@ -1097,7 +1097,7 @@ class ProducerLifecycleServiceTest {
     lifecycle.prepareRequestedVariant(sessionId, StreamSession.defaultVariant(), "segment30.m4s");
     recover(older);
     publishDefaultSegments(relocated, 20, 31);
-    lifecycle.segmentDelivered(older);
+    lifecycle.segmentRequestEnded(older);
     publishDefaultSegments(relocated, 32, 32);
     var seeking = startedSession();
 
@@ -1152,7 +1152,7 @@ class ProducerLifecycleServiceTest {
     lifecycle.prepareRequestedVariant(sessionId, StreamSession.defaultVariant(), "segment25.m4s");
     recover(older);
     publishDefaultSegments(relocated, 20, 31);
-    lifecycle.segmentDelivered(older);
+    lifecycle.segmentRequestEnded(older);
     publishDefaultSegments(relocated, 32, 32);
     var seeking = startedSession();
 
@@ -1181,7 +1181,7 @@ class ProducerLifecycleServiceTest {
             sessionId, StreamSession.defaultVariant(), "segment20.m4s");
     recover(seek);
     publishDefaultSegments(replaced, 20, 20);
-    lifecycle.segmentDelivered(seek);
+    lifecycle.segmentRequestEnded(seek);
     storeDefaultSegments(replaced, 41, 41);
     publications.onMediaSegmentPublished(published(replaced, earlierAttempt, 41));
     var seeking = startedSession();
@@ -1990,6 +1990,7 @@ class ProducerLifecycleServiceTest {
   @DisplayName("Should retain the switch and its deadline when a request prevents eviction")
   void shouldRetainTheSwitchAndItsDeadlineWhenARequestPreventsEviction() {
     var session = startedLadderSession();
+    session.setLastAccessedAt(clock.instant());
     var id = session.getSessionId();
     var request = lifecycle.prepareRequestedVariant(id, "1080p", "1080p/segment2.m4s");
     recover(request);
@@ -1997,7 +1998,7 @@ class ProducerLifecycleServiceTest {
     clock.advance(Duration.ofSeconds(3));
     runtimeRegistry.beforeNextRemoval(() -> runtimeRegistry.touch(id, clock.instant()));
 
-    assertThat(lifecycle.removeSessionIfLastAccessedBefore(id, cutoff)).isFalse();
+    assertThat(lifecycle.removeSessionIfLastAccessedBefore(id, cutoff)).isEmpty();
     assertThat(lifecycle.isRequestedVariant(id, "480p")).isFalse();
     assertThat(lifecycle.timeUntilStall(id, "1080p")).isEqualTo(Duration.ofSeconds(19));
   }

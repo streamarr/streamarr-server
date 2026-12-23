@@ -47,9 +47,9 @@ import com.streamarr.server.services.streaming.events.JobAttemptCompletedEvent;
 import com.streamarr.server.services.streaming.local.InMemoryStreamSessionRegistry;
 import com.streamarr.server.services.streaming.local.LocalSegmentStore;
 import com.streamarr.server.services.streaming.playlist.HlsPlaylistService;
-import com.streamarr.server.services.streaming.playlist.SegmentNames;
 import com.streamarr.server.services.streaming.remote.probe.RemoteFfprobeService;
 import com.streamarr.server.services.streaming.remote.variant.RemoteTranscodeExecutor;
+import com.streamarr.server.services.streaming.segment.SegmentNames;
 import com.streamarr.server.support.BoundedTask;
 import com.streamarr.server.support.OutcomeTestSupport;
 import io.micrometer.core.instrument.simple.SimpleMeterRegistry;
@@ -107,11 +107,7 @@ class HlsStreamingSmokeTest {
                   if [[ -f /media/limit-source-read ]]; then
                     set -- -t 18 "$@"
                   fi
-                  ffmpeg "$@" || exit $?
-                  while IFS= read -r -n 1 input; do
-                    if [[ "$input" == q ]]; then exit 0; fi
-                  done
-                  exit 0
+                  run_ffmpeg_and_wait_for_stop "$@"
                 fi
                 if [[ -f /media/verbose-stderr ]]; then
                   for ((line=0; line<4096; line++)); do

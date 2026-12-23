@@ -39,7 +39,7 @@ import com.streamarr.server.services.streaming.delivery.SegmentDeliveryCoordinat
 import com.streamarr.server.services.streaming.events.MediaSegmentStoredEvent;
 import com.streamarr.server.services.streaming.playbacksession.SessionReaper;
 import com.streamarr.server.services.streaming.playbacksession.StreamingShutdownHook;
-import com.streamarr.server.services.streaming.playlist.SegmentNames;
+import com.streamarr.server.services.streaming.segment.SegmentNames;
 import io.micrometer.core.instrument.simple.SimpleMeterRegistry;
 import java.io.IOException;
 import java.io.UncheckedIOException;
@@ -239,6 +239,23 @@ class UnservedSegmentCountingTest {
 
     assertThat(unservedSegments("disk_pressure_eviction")).isEqualTo(1);
     assertThat(unservedSegments("session_ended")).isZero();
+  }
+
+  @Test
+  @DisplayName(
+      "Should count unserved segments with the cause session_ended when the reaper ends an expired"
+          + " stream session")
+  void shouldCountUnservedSegmentsAsSessionEndedWhenTheReaperEndsAnExpiredStreamSession() {
+    var session = startStreamSession();
+    store(session, 0);
+    store(session, 1);
+    serve(session, 0);
+    session.setLastAccessedAt(clock.instant().minus(Duration.ofMinutes(61)));
+
+    reaperOfANearlyFullSegmentFolder().reapSessions();
+
+    assertThat(unservedSegments("session_ended")).isEqualTo(1);
+    assertThat(unservedSegments("disk_pressure_eviction")).isZero();
   }
 
   @Test

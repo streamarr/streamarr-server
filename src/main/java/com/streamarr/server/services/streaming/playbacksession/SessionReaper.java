@@ -16,7 +16,6 @@ import java.time.Instant;
 import java.util.Comparator;
 import java.util.Optional;
 import java.util.UUID;
-import java.util.function.Predicate;
 import lombok.Builder;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
@@ -47,33 +46,40 @@ public class SessionReaper {
   public void reapSessions() {
     var now = clock.instant();
     var retention = readRetention();
-    retention.ifPresent(duration -> reapExpiredPlayback(now, duration));
     // Without the retention nothing expires this sweep; suspension and eviction do not need it.
-    Predicate<StreamSession> isExpired =
-        session -> retention.filter(duration -> isExpired(session, now, duration)).isPresent();
+    var expiryCutoff = retention.map(now::minus).orElse(Instant.MIN);
     for (var session : streamingService.getAllSessions()) {
       try {
-        processSession(session, now, isExpired);
+        processSession(session, now, expiryCutoff);
       } catch (RuntimeException e) {
         log.error("Failed to reap session {}", session.getSessionId(), e);
       }
     }
 
+    // After the stream sessions: a request keeps its stream session, and so its playback session.
+    retention.ifPresent(duration -> reapExpiredPlayback(now, duration));
     evictIdleSessionsUnderDiskPressure(now);
   }
 
   // Dead producers are not the reaper's concern: detection and recovery happen at request time in
   // SegmentDeliveryCoordinator, and a dead producer nobody watches is just an idle session.
-  private void processSession(
-      StreamSession session, Instant now, Predicate<StreamSession> isExpired) {
-    if (isExpired.test(session)) {
-      log.info("Reaping expired session {}", session.getSessionId());
-      destroy(session.getSessionId());
+  private void processSession(StreamSession session, Instant now, Instant expiryCutoff) {
+    if (session.getLastAccessedAt().isBefore(expiryCutoff)) {
+      end(session.getSessionId(), expiryCutoff);
       return;
     }
 
     if (isIdle(session, now) && session.hasActiveTranscodes()) {
       suspend(session.getSessionId(), now.minus(properties.sessionTimeout()));
+    }
+  }
+
+  // The playback session closes before the stream ID can start again, so the sweep never closes one
+  // that a request just started again.
+  private void end(UUID sessionId, Instant lastAccessCutoff) {
+    if (streamingService.endSessionIfLastAccessedBefore(
+        sessionId, lastAccessCutoff, this::closePlaybackSession)) {
+      log.info("Ended expired session {}", sessionId);
     }
   }
 
@@ -123,17 +129,14 @@ public class SessionReaper {
     var lastAccessCutoff = clock.instant().minus(properties.sessionTimeout());
     try {
       // The removal is one step with request access, so a session a player resumed stays.
-      if (!streamingService.evictSessionIfLastAccessedBefore(sessionId, lastAccessCutoff)) {
-        return;
+      if (streamingService.evictSessionIfLastAccessedBefore(
+          sessionId, lastAccessCutoff, this::closePlaybackSession)) {
+        log.info("Evicted idle session {} to free disk space", sessionId);
+        meterRegistry.counter(EVICTION_METRIC).increment();
       }
-
-      log.info("Evicted idle session {} to free disk space", sessionId);
-      meterRegistry.counter(EVICTION_METRIC).increment();
     } catch (RuntimeException e) {
       log.error("Failed to evict session {}", sessionId, e);
     }
-
-    closePlaybackSession(sessionId);
   }
 
   private void reapExpiredPlayback(Instant now, Duration retention) {
@@ -144,22 +147,13 @@ public class SessionReaper {
     }
   }
 
-  private void destroy(UUID streamSessionId) {
-    closePlaybackSession(streamSessionId);
-    streamingService.destroySession(streamSessionId);
-  }
-
-  private void closePlaybackSession(UUID streamSessionId) {
+  private void closePlaybackSession(StreamSession ended) {
     try {
-      playbackSessionService.closeOwningStream(streamSessionId);
+      playbackSessionService.closeOwningStream(ended);
     } catch (RuntimeException failure) {
-      log.warn("Failed to close logical playback for expired stream {}", streamSessionId, failure);
+      log.warn(
+          "Failed to close logical playback for expired stream {}", ended.getSessionId(), failure);
     }
-  }
-
-  private boolean isExpired(StreamSession session, Instant now, Duration retention) {
-    var idleSeconds = now.getEpochSecond() - session.getLastAccessedAt().getEpochSecond();
-    return idleSeconds > retention.toSeconds();
   }
 
   private boolean isIdle(StreamSession session, Instant now) {

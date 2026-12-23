@@ -2,7 +2,7 @@ package com.streamarr.server.fixtures.mesh;
 
 import com.streamarr.server.fakes.FakeSegmentStore;
 import com.streamarr.server.fixtures.Fmp4Fixture;
-import com.streamarr.server.services.streaming.playlist.SegmentNames;
+import com.streamarr.server.services.streaming.segment.SegmentNames;
 import java.util.Map;
 import java.util.UUID;
 import java.util.concurrent.CompletableFuture;
@@ -21,8 +21,7 @@ final class MeshSegmentStore extends FakeSegmentStore {
   }
 
   @Override
-  public void addSegment(UUID sessionId, String segmentName, byte[] data) {
-    super.addSegment(sessionId, segmentName, data);
+  protected void segmentStored(UUID sessionId, String segmentName, byte[] data) {
     if (segmentName.equals(SegmentNames.mediaSegmentName(0))) {
       firstSegments
           .computeIfAbsent(sessionId, _ -> new CompletableFuture<>())

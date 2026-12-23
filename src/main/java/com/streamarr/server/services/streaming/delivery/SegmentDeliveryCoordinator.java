@@ -1,5 +1,6 @@
 package com.streamarr.server.services.streaming.delivery;
 
+import com.streamarr.server.services.concurrency.NanoClock;
 import com.streamarr.server.services.streaming.RuntimeStreamSessionRegistry;
 import com.streamarr.server.services.streaming.SegmentRequest;
 import com.streamarr.server.services.streaming.SegmentStore;
@@ -7,7 +8,7 @@ import com.streamarr.server.services.streaming.SessionDeliveryCleanup;
 import com.streamarr.server.services.streaming.UnservedSegments;
 import com.streamarr.server.services.streaming.events.FetchedAudioTrackChangedEvent;
 import com.streamarr.server.services.streaming.events.RequestedVariantHardwareEncoderFailedEvent;
-import com.streamarr.server.services.streaming.playlist.SegmentNames;
+import com.streamarr.server.services.streaming.segment.SegmentNames;
 import com.streamarr.server.services.streaming.streamsession.ProducerLifecycleService;
 import com.streamarr.server.services.streaming.streamsession.RecoveryResult;
 import java.util.Optional;
@@ -36,6 +37,7 @@ public class SegmentDeliveryCoordinator implements SessionDeliveryCleanup {
   @NonNull private final RuntimeStreamSessionRegistry runtimeRegistry;
   @NonNull private final AnsweredWithoutSegmentMetrics answeredWithoutSegment;
   @NonNull private final PassedOverAudioSegments passedOverAudioSegments;
+  @NonNull private final NanoClock nanoClock;
 
   private final ConcurrentHashMap<UUID, FetchedAudioTrack> fetchedAudioTracks =
       new ConcurrentHashMap<>();
@@ -72,13 +74,27 @@ public class SegmentDeliveryCoordinator implements SessionDeliveryCleanup {
   }
 
   private SegmentDelivery deliverUntilStored(SegmentRequest request, HeldRequest held) {
-    try (held) {
-      var pass = nextPass(request, held);
+    var pass = new Pass(request, Optional.empty());
+    try (var _ = endOf(request);
+        held) {
       while (pass.outcome().isEmpty()) {
         pass = nextPass(pass.request(), held);
       }
+    } catch (RuntimeException e) {
+      pass.outcome().ifPresent(SegmentDeliveryCoordinator::closeUndelivered);
+      throw e;
+    }
 
-      return pass.outcome().get();
+    return pass.outcome().orElseThrow();
+  }
+
+  private RequestEnd endOf(SegmentRequest request) {
+    return () -> producerLifecycle.segmentRequestEnded(request);
+  }
+
+  private static void closeUndelivered(SegmentDelivery outcome) {
+    if (outcome instanceof SegmentDelivery.Ready(var segment)) {
+      segment.close();
     }
   }
 
@@ -264,11 +280,39 @@ public class SegmentDeliveryCoordinator implements SessionDeliveryCleanup {
       return;
     }
 
-    wake.await(producerLifecycle.timeUntilStall(request.sessionId(), request.variantLabel()));
+    awaitWakeOrStall(wake, request);
+  }
+
+  // Only a wake or the stall deadline ends this wait, because the next pass can run recovery, which
+  // can move the job attempt that another request waits for. The time until the stall is read only
+  // once: before recovery tracks a job attempt, every reading is the full time.
+  private void awaitWakeOrStall(
+      @NonNull HeldSegmentRequests.Wake wake, @NonNull SegmentRequest request)
+      throws InterruptedException {
+    var untilStall = producerLifecycle.timeUntilStall(request.sessionId(), request.variantLabel());
+    var waitStarted = nanoClock.nanoTime();
+    var untilAccess = producerLifecycle.timeBetweenAccesses();
+    var remaining = untilStall;
+    while (remaining.compareTo(untilAccess) > 0) {
+      if (wake.await(untilAccess)) {
+        return;
+      }
+
+      producerLifecycle.countAsAccess(request.sessionId());
+      remaining = untilStall.minusNanos(nanoClock.nanoTime() - waitStarted);
+    }
+
+    wake.await(remaining);
   }
 
   // The outcome is empty while the request waits for its next wake.
   private record Pass(SegmentRequest request, Optional<SegmentDelivery> outcome) {}
+
+  private interface RequestEnd extends AutoCloseable {
+
+    @Override
+    void close();
+  }
 
   private interface HeldRequest extends AutoCloseable {
 
@@ -304,7 +348,6 @@ public class SegmentDeliveryCoordinator implements SessionDeliveryCleanup {
 
     @Override
     public void complete(SegmentRequest delivered) {
-      producerLifecycle.segmentDelivered(delivered);
       producerLifecycle.completeVariantSwitch(delivered);
     }
 
@@ -348,7 +391,6 @@ public class SegmentDeliveryCoordinator implements SessionDeliveryCleanup {
     // No variant switch completes with a rendition's segment (ADR 0043).
     @Override
     public void complete(SegmentRequest delivered) {
-      producerLifecycle.segmentDelivered(delivered);
       if (SegmentNames.indexOf(delivered.segmentName()).isEmpty()) {
         // An initialization segment carries no audio, so it never changes the fetched track.
         return;

@@ -6,12 +6,13 @@ import static com.streamarr.server.fixtures.StreamSessionFixture.remuxDecision;
 
 import com.streamarr.server.domain.streaming.StreamDelivery;
 import com.streamarr.server.domain.streaming.StreamSession;
+import com.streamarr.server.domain.streaming.VideoFormatConstraint;
+import com.streamarr.server.services.concurrency.MutexFactory;
 import com.streamarr.server.services.mutation.Outcome;
 import com.streamarr.server.services.streaming.CreateStreamSessionCommand;
 import com.streamarr.server.services.streaming.CreateStreamSessionRejection;
 import com.streamarr.server.services.streaming.PlaybackRequest;
 import com.streamarr.server.services.streaming.StreamingService;
-import com.streamarr.server.services.streaming.decision.VideoFormatConstraint;
 import java.time.Instant;
 import java.util.Collection;
 import java.util.List;
@@ -20,7 +21,9 @@ import java.util.Set;
 import java.util.UUID;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.function.BiFunction;
+import java.util.function.Consumer;
 import java.util.function.UnaryOperator;
+import lombok.NonNull;
 
 public final class FakeCreatingStreamingService implements StreamingService {
   private final FakeRuntimeStreamSessionRegistry registry;
@@ -42,8 +45,13 @@ public final class FakeCreatingStreamingService implements StreamingService {
   }
 
   public FakeCreatingStreamingService(FakeRuntimeStreamSessionRegistry registry) {
+    this(registry, new MutexFactory<>());
+  }
+
+  public FakeCreatingStreamingService(
+      FakeRuntimeStreamSessionRegistry registry, MutexFactory<UUID> sessionMutex) {
     this.registry = registry;
-    streams = new FakeStreamingService(registry);
+    streams = new FakeStreamingService(registry, sessionMutex);
   }
 
   public void beforeNextDestroy(Runnable callback) {
@@ -62,6 +70,7 @@ public final class FakeCreatingStreamingService implements StreamingService {
     whileNextSessionStarts = callback;
   }
 
+  /** The stream session leaves, then its cleanup throws, as in the streaming service. */
   public void failNextDestroy(UUID sessionId) {
     failingDestructions.add(sessionId);
   }
@@ -160,19 +169,48 @@ public final class FakeCreatingStreamingService implements StreamingService {
 
   @Override
   public void destroySession(UUID sessionId) {
+    runBeforeNextDestroy();
+    if (streams.removeSession(sessionId)) {
+      failCleanupIfAsked(sessionId);
+    }
+  }
+
+  private void runBeforeNextDestroy() {
     var callback = beforeNextDestroy;
     beforeNextDestroy = () -> {};
     callback.run();
+  }
+
+  private void failCleanupIfAsked(UUID sessionId) {
     if (failingDestructions.remove(sessionId)) {
       throw new IllegalStateException("Child cleanup failed");
     }
-
-    streams.destroySession(sessionId);
   }
 
   @Override
-  public boolean evictSessionIfLastAccessedBefore(UUID sessionId, Instant cutoff) {
-    return streams.evictSessionIfLastAccessedBefore(sessionId, cutoff);
+  public boolean endSessionIfLastAccessedBefore(
+      @NonNull UUID sessionId,
+      @NonNull Instant cutoff,
+      @NonNull Consumer<StreamSession> closeOwningPlaybackSession) {
+    return streams.endSessionIfLastAccessedBefore(
+        sessionId,
+        cutoff,
+        removed -> {
+          try {
+            closeOwningPlaybackSession.accept(removed);
+          } finally {
+            runBeforeNextDestroy();
+            failCleanupIfAsked(sessionId);
+          }
+        });
+  }
+
+  @Override
+  public boolean evictSessionIfLastAccessedBefore(
+      @NonNull UUID sessionId,
+      @NonNull Instant cutoff,
+      @NonNull Consumer<StreamSession> closeOwningPlaybackSession) {
+    return endSessionIfLastAccessedBefore(sessionId, cutoff, closeOwningPlaybackSession);
   }
 
   @Override

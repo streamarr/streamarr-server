@@ -8,8 +8,8 @@ import com.streamarr.server.properties.StreamingProperties;
 import com.streamarr.server.services.streaming.RuntimeStreamSessionRegistry;
 import com.streamarr.server.services.streaming.SegmentRequest;
 import com.streamarr.server.services.streaming.SegmentStore;
-import com.streamarr.server.services.streaming.playlist.MediaSegmentTimelines;
-import com.streamarr.server.services.streaming.playlist.SegmentNames;
+import com.streamarr.server.services.streaming.segment.MediaSegmentTimelines;
+import com.streamarr.server.services.streaming.segment.SegmentNames;
 import java.time.Duration;
 import java.util.List;
 import java.util.Optional;
@@ -75,8 +75,8 @@ record VariantMedia(@NonNull StreamSession session, @NonNull String label, @NonN
     source.seekPriority().variantChanged(session, label);
   }
 
-  void seekStarted(int index) {
-    source.seekPriority().seekStarted(session, label, index);
+  void seekStarted(SegmentRequest starting) {
+    source.seekPriority().seekStarted(starting);
   }
 
   void jobAttemptStarted(TranscodeHandle handle) {
@@ -102,9 +102,6 @@ record VariantMedia(@NonNull StreamSession session, @NonNull String label, @NonN
     var index = SegmentNames.indexOf(newest.segmentName()).orElseThrow();
     return stored(newest.segmentName()) && timeline().advertises(index + 1) ? index + 1 : index;
   }
-
-  record Position(
-      @NonNull String name, @NonNull Move move, @NonNull Optional<SegmentRequest> latest) {}
 
   enum Move {
     NONE,

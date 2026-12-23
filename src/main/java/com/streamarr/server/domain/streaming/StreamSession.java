@@ -26,7 +26,9 @@ public class StreamSession {
 
   private static final String DEFAULT_VARIANT = "default";
 
-  @NonNull private final UUID sessionId;
+  /** This start of the stream session, which a later start with the same identifier replaces. */
+  @NonNull private final StreamSessionRegistration registration;
+
   @NonNull private final UUID playbackSessionId;
   @NonNull private final UUID mediaFileId;
   @NonNull private final PlaybackAuthority authority;
@@ -115,6 +117,10 @@ public class StreamSession {
   @Getter(lombok.AccessLevel.NONE)
   @Builder.Default
   private final AtomicInteger lastSegmentWithSourceMedia = new AtomicInteger(Integer.MAX_VALUE);
+
+  public UUID getSessionId() {
+    return registration.streamSessionId();
+  }
 
   public Optional<SourceContainer> getSourceContainer() {
     return Optional.ofNullable(sourceContainer);
@@ -428,5 +434,13 @@ public class StreamSession {
 
   public static String defaultVariant() {
     return DEFAULT_VARIANT;
+  }
+
+  public static class StreamSessionBuilder {
+
+    /** A new start of the stream session, in place of any registration set before. */
+    public StreamSessionBuilder sessionId(@NonNull UUID sessionId) {
+      return registration(StreamSessionRegistration.forStartOf(sessionId));
+    }
   }
 }

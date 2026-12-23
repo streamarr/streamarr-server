@@ -37,7 +37,7 @@ import com.streamarr.server.services.streaming.playbacksession.PlaybackSessionRe
 import com.streamarr.server.services.streaming.playbacksession.PlaybackSessionService;
 import com.streamarr.server.services.streaming.playbacksession.PlaybackSessionSnapshot;
 import com.streamarr.server.services.streaming.playlist.HlsPlaylistService;
-import com.streamarr.server.services.streaming.playlist.SegmentNames;
+import com.streamarr.server.services.streaming.segment.SegmentNames;
 import java.time.Duration;
 import java.util.List;
 import java.util.Optional;

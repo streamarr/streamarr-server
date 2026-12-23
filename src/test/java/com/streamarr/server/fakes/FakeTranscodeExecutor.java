@@ -100,6 +100,7 @@ public class FakeTranscodeExecutor implements TranscodeExecutor {
       new AtomicReference<>();
   private final AtomicReference<Runnable> beforeNextTerminalFailureRead = new AtomicReference<>();
   private final AtomicReference<Runnable> beforeNextDecisionEncoderRead = new AtomicReference<>();
+  private final AtomicReference<RuntimeException> nextYieldFailure = new AtomicReference<>();
   private final AtomicReference<WorkerChange> workerChangeAroundNextVerifiedFamiliesRead =
       new AtomicReference<>();
   private volatile List<WorkerVerifiedCodecFamilies> listedWorkers;
@@ -352,7 +353,17 @@ public class FakeTranscodeExecutor implements TranscodeExecutor {
   /** Records each yield, in the order the executor received them. */
   @Override
   public void yieldToSeek(ExecutionTargetId target, Set<UUID> jobAttemptIds, Duration holdLimit) {
+    var failure = nextYieldFailure.getAndSet(null);
+    if (failure != null) {
+      throw failure;
+    }
+
     yields.add(new Yield(target, Set.copyOf(jobAttemptIds), holdLimit));
+  }
+
+  /** Fails the next yield to a seek once, before this executor receives it. */
+  public void failNextYield(RuntimeException failure) {
+    nextYieldFailure.set(failure);
   }
 
   /** Every yield to a seek that this executor received, oldest first. */

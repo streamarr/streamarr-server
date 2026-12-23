@@ -18,6 +18,9 @@ cp .env.example .env
 ./mvnw clean compile
 ----
 
+If compilation stops with `IllegalAccessError: class com.google.errorprone.BaseErrorProneJavaCompiler`, Maven did not read `.mvn/jvm.config`: from outside the checkout pass `-f <path>` instead of `--file=<path>`, and leave the VM options of IntelliJ IDEA's Maven runner empty.
+Run `./mvnw clean` once after you pull the change that adds Error Prone, because Maven does not check classes that it has already compiled.
+
 == Running PostgreSQL
 
 [source,bash]
