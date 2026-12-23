@@ -1,21 +1,33 @@
 package com.streamarr.server.services.streaming.playbacksession;
 
 import com.streamarr.server.domain.streaming.StreamSessionRegistration;
-import java.util.ArrayList;
 import java.util.List;
 import java.util.Optional;
 import java.util.function.Predicate;
+import java.util.function.UnaryOperator;
+import java.util.stream.Stream;
+import lombok.NonNull;
 
 /**
  * The track switches of one playback session that a reader can still find: the call that waits for
  * a switch's answer, a rule for a starting stream session, or the snapshot.
  */
-final class OpenTrackSwitches {
-  private final List<OpenTrackSwitch> switches = new ArrayList<>();
+record OpenTrackSwitches(@NonNull List<OpenTrackSwitch> switches) {
 
-  void open(OpenTrackSwitch opened, PlaybackFormatAttempt current) {
-    forgetWhatNoReaderFinds(current);
-    switches.add(opened);
+  OpenTrackSwitches {
+    switches = List.copyOf(switches);
+    if (switches.stream().filter(OpenTrackSwitches::startsBeside).count() > 1) {
+      throw new IllegalArgumentException("One switch at a time starts beside what plays");
+    }
+  }
+
+  static OpenTrackSwitches none() {
+    return new OpenTrackSwitches(List.of());
+  }
+
+  OpenTrackSwitches opening(OpenTrackSwitch opened, PlaybackFormatAttempt current) {
+    var kept = withoutWhatNoReaderFinds(current).switches.stream();
+    return new OpenTrackSwitches(Stream.concat(kept, Stream.of(opened)).toList());
   }
 
   Optional<OpenTrackSwitch> find(TrackSwitchId id) {
@@ -24,12 +36,11 @@ final class OpenTrackSwitches {
 
   /** The switch whose stream session starts beside the current one. One starts at a time. */
   Optional<OpenTrackSwitch> beside() {
-    return first(trackSwitch -> trackSwitch.beside().isPresent());
+    return first(OpenTrackSwitches::startsBeside);
   }
 
   Optional<OpenTrackSwitch> besideOn(StreamSessionRegistration registration) {
-    return first(
-        trackSwitch -> trackSwitch.beside().isPresent() && trackSwitch.plans(registration));
+    return beside().filter(trackSwitch -> trackSwitch.plans(registration));
   }
 
   Optional<OpenTrackSwitch> startingOn(StreamSessionRegistration registration) {
@@ -42,51 +53,55 @@ final class OpenTrackSwitches {
         .map(OpenTrackSwitch::switchedTrack);
   }
 
-  void replace(OpenTrackSwitch changed) {
-    switches.replaceAll(trackSwitch -> changedIfTheSame(trackSwitch, changed));
+  OpenTrackSwitches replacing(OpenTrackSwitch changed) {
+    return changing(trackSwitch -> trackSwitch.id().equals(changed.id()) ? changed : trackSwitch);
   }
 
-  void storedFirstMediaSegment(
+  OpenTrackSwitches afterTheFirstMediaSegmentOf(
       StreamSessionRegistration registration, PlaybackFormatAttempt current) {
-    switches.replaceAll(trackSwitch -> trackSwitch.afterTheFirstMediaSegmentOf(registration));
-    forgetWhatNoReaderFinds(current);
+    return changing(trackSwitch -> trackSwitch.afterTheFirstMediaSegmentOf(registration))
+        .withoutWhatNoReaderFinds(current);
   }
 
-  void continuedInSoftware(
+  OpenTrackSwitches continuedInSoftware(
       StreamSessionRegistration registration, PlannedStreamSession continuation) {
-    switches.replaceAll(
+    return changing(
         trackSwitch -> trackSwitch.afterTheSoftwareContinuationOf(registration, continuation));
   }
 
-  void recovered(
+  OpenTrackSwitches recovered(
       StreamSessionRegistration failed,
       StreamSessionRegistration recovery,
       ViewerChoices recoveryChoices) {
-    switches.replaceAll(
+    return changing(
         trackSwitch -> trackSwitch.afterTheRecoveryOf(failed, recovery, recoveryChoices));
   }
 
-  void answered(TrackSwitchId id, PlaybackFormatAttempt current) {
-    find(id).ifPresent(trackSwitch -> replace(trackSwitch.answeredByItsCall()));
-    forgetWhatNoReaderFinds(current);
+  OpenTrackSwitches answered(TrackSwitchId id, PlaybackFormatAttempt current) {
+    return find(id)
+        .map(trackSwitch -> replacing(trackSwitch.answeredByItsCall()))
+        .orElse(this)
+        .withoutWhatNoReaderFinds(current);
   }
 
   // A switch leaves only once no reader can find it, so the time it leaves changes no answer.
-  private void forgetWhatNoReaderFinds(PlaybackFormatAttempt current) {
-    switches.removeIf(
-        trackSwitch -> trackSwitch.answered() && !trackSwitch.staysAfterItsAnswer(current));
+  private OpenTrackSwitches withoutWhatNoReaderFinds(PlaybackFormatAttempt current) {
+    return new OpenTrackSwitches(
+        switches.stream()
+            .filter(
+                trackSwitch -> !trackSwitch.answered() || trackSwitch.staysAfterItsAnswer(current))
+            .toList());
+  }
+
+  private OpenTrackSwitches changing(UnaryOperator<OpenTrackSwitch> change) {
+    return new OpenTrackSwitches(switches.stream().map(change).toList());
   }
 
   private Optional<OpenTrackSwitch> first(Predicate<OpenTrackSwitch> condition) {
     return switches.stream().filter(condition).findFirst();
   }
 
-  private static OpenTrackSwitch changedIfTheSame(
-      OpenTrackSwitch trackSwitch, OpenTrackSwitch changed) {
-    if (trackSwitch.id().equals(changed.id())) {
-      return changed;
-    }
-
-    return trackSwitch;
+  private static boolean startsBeside(OpenTrackSwitch trackSwitch) {
+    return trackSwitch.beside().isPresent();
   }
 }
