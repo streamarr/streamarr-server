@@ -261,7 +261,7 @@ record PlaybackSessionState(
   // and later format attempts keep the earlier choice.
   private PlaybackSessionState keepingWhatItServes(StreamSessionFacts started) {
     return trackSwitches
-        .startingOn(started.registration())
+        .ofTheFormatAttemptOn(started.registration())
         .filter(trackSwitch -> !mediaPlayedBy(started).includes(trackSwitch.track()))
         .map(trackSwitch ->
             withTheEarlierTrackOf(trackSwitch)

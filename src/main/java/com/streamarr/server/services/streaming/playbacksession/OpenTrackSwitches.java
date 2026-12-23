@@ -47,6 +47,12 @@ record OpenTrackSwitches(@NonNull List<OpenTrackSwitch> switches) {
     return first(trackSwitch -> trackSwitch.startsOn(registration));
   }
 
+  /** The switch whose stream session {@code registration} starts or already plays. */
+  Optional<OpenTrackSwitch> ofTheFormatAttemptOn(StreamSessionRegistration registration) {
+    return first(trackSwitch ->
+        trackSwitch.formatAttemptRegistration().filter(registration::equals).isPresent());
+  }
+
   /** The track of the switch whose return plays now (ADR 0106). */
   Optional<SwitchedTrack> trackSwitchFailure(CurrentFormatAttempt current) {
     return first(trackSwitch -> trackSwitch.namesItsReturnDuring(current))

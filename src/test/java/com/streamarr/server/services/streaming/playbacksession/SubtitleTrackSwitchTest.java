@@ -1188,6 +1188,46 @@ class SubtitleTrackSwitchTest {
     assertThat(queued).hasSize(1);
   }
 
+  // A worker can store the first media segment before the creation of its stream session returns.
+  @Test
+  @DisplayName(
+      "Should refuse the switch and keep the earlier subtitle choice when a replacement without the"
+          + " chosen track stored a media segment before it became current")
+  void shouldRefuseTheSwitchWhenAReplacementWithoutTheTrackStoredASegmentBeforeItBecameCurrent() {
+    var encoding = startEncodingAfterAFailedCopy();
+    storeExtraction(ENGLISH, FRENCH);
+    whileTheNextStreamSessionStarts =
+        () -> {
+          storeExtraction(ENGLISH);
+          storeTheFirstMediaSegmentOf(creations.getLast().registration());
+        };
+
+    var outcome = switchTo(encoding, OptionalInt.of(1));
+
+    assertThat(rejectionOf(outcome))
+        .isEqualTo(new SubtitleTrackSwitchRejection.SubtitleTrackNotExtracted());
+    failTheHardwareEncoderOf(registrationOf(current(encoding)));
+    assertThat(creations.getLast().subtitleTrackChoice())
+        .isEqualTo(new SubtitleTrackChoice.LanguagePreferences());
+  }
+
+  @Test
+  @DisplayName(
+      "Should refuse the switch when a replacement without the chosen track stores its first media"
+          + " segment before the switch answers")
+  void shouldRefuseTheSwitchWhenAReplacementWithoutTheTrackStoresASegmentBeforeTheAnswer() {
+    var encoding = startEncodingAfterAFailedCopy();
+    storeExtraction(ENGLISH, FRENCH);
+    whileTheNextStreamSessionStarts = () -> storeExtraction(ENGLISH);
+    onceTheLastStreamSessionIsReady =
+        Optional.of(() -> storeTheFirstMediaSegmentOf(creations.getLast().registration()));
+
+    var outcome = switchTo(encoding, OptionalInt.of(1));
+
+    assertThat(rejectionOf(outcome))
+        .isEqualTo(new SubtitleTrackSwitchRejection.SubtitleTrackNotExtracted());
+  }
+
   // The viewer turns subtitles off once the new stream session is current, before the switch finds
   // that it lacks the chosen track.
   @Test
@@ -2403,8 +2443,11 @@ class SubtitleTrackSwitchTest {
   }
 
   private void storeTheFirstMediaSegmentOf(PlaybackSessionSnapshot snapshot) {
-    playback.onMediaSegmentStored(
-        new MediaSegmentStoredEvent(registrationOf(snapshot), "segment0.m4s"));
+    storeTheFirstMediaSegmentOf(registrationOf(snapshot));
+  }
+
+  private void storeTheFirstMediaSegmentOf(StreamSessionRegistration registration) {
+    playback.onMediaSegmentStored(new MediaSegmentStoredEvent(registration, "segment0.m4s"));
   }
 
   private Optional<PlaybackSessionSnapshot> reportTheFormatFailureOf(
