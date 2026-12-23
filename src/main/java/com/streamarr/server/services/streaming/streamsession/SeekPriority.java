@@ -4,6 +4,7 @@ import com.streamarr.server.domain.streaming.ExecutionTargetId;
 import com.streamarr.server.domain.streaming.PlaybackState;
 import com.streamarr.server.domain.streaming.StreamDelivery;
 import com.streamarr.server.domain.streaming.StreamSession;
+import com.streamarr.server.domain.streaming.StreamSessionRegistration;
 import com.streamarr.server.domain.streaming.TimelineReport;
 import com.streamarr.server.domain.streaming.TranscodeHandle;
 import com.streamarr.server.domain.streaming.TranscodeStatus;
@@ -385,14 +386,22 @@ public class SeekPriority {
   }
 
   private void noteStored(MediaSegmentPublishedEvent published) {
-    var sessionId = published.streamSessionId();
-    // An upload can end after its stream session, which has left the registry before it is
-    // forgotten here.
-    if (runtimeRegistry.findById(sessionId).isPresent()) {
-      noteOutput(new VariantKey(sessionId, published.variantLabel())).store(published);
+    // An upload can end after its stream session, which may have started again since. A stream
+    // session leaves the registry before it is forgotten here.
+    if (!isRegistered(published.registration())) {
+      return;
     }
 
+    var sessionId = published.streamSessionId();
+    noteOutput(new VariantKey(sessionId, published.variantLabel())).store(published);
     reconsiderHoldBacks(sessionId);
+  }
+
+  private boolean isRegistered(StreamSessionRegistration registration) {
+    return runtimeRegistry
+        .findById(registration.streamSessionId())
+        .filter(session -> session.getRegistration().equals(registration))
+        .isPresent();
   }
 
   /**

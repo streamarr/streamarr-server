@@ -55,6 +55,7 @@ import com.streamarr.server.fakes.CapturingEventPublisher;
 import com.streamarr.server.fakes.FakeRuntimeStreamSessionRegistry;
 import com.streamarr.server.fakes.FakeSegmentStore;
 import com.streamarr.server.fakes.FakeTranscodeExecutor;
+import com.streamarr.server.fakes.FakeTranscodeExecutor.HeldBack;
 import com.streamarr.server.fakes.MutableClock;
 import com.streamarr.server.fixtures.ProbeFixture;
 import com.streamarr.server.fixtures.StoredSegments;
@@ -106,7 +107,7 @@ import org.junit.jupiter.params.provider.ValueSource;
 @DisplayName("Producer Lifecycle Service Tests")
 class ProducerLifecycleServiceTest {
 
-  // Where the job attempts' uploads come from; seek priority sends no hold-back in these tests.
+  // Where the uploads of a job attempt that no worker runs any more come from.
   private static final ExecutionTargetId DEPARTED_WORKER = new ExecutionTargetId("departed-worker");
 
   private static final ExecutionTargetId LIBX264_WORKER = new ExecutionTargetId("libx264-worker");
@@ -1248,9 +1249,7 @@ class ProducerLifecycleServiceTest {
     var ended = startedSession();
     var sessionId = ended.getSessionId();
     var lateUpload = published(ended, ended.getHandle().orElseThrow().attemptId(), 5);
-    lifecycle.removeSession(sessionId);
-    lifecycle.stopForDestroy(ended.getRegistration());
-    lifecycle.forgetRecovery(sessionId);
+    end(ended);
     publications.onMediaSegmentPublished(lateUpload);
     var restarted = defaultSessionBuilder().sessionId(sessionId).build();
     lifecycle.registerHls(restarted);
@@ -1263,6 +1262,40 @@ class ProducerLifecycleServiceTest {
 
     assertThat(transcodeExecutor.yields().getLast().jobAttemptIds())
         .containsExactly(restarted.getHandle().orElseThrow().attemptId());
+  }
+
+  @Test
+  @DisplayName(
+      "Should hold back a restarted stream session's job attempt and name it for a seek when an"
+          + " upload from before the restart is announced after it")
+  void
+      shouldHoldBackARestartedStreamSessionsJobAttemptAndNameItForASeekWhenAnUploadFromBeforeTheRestartIsAnnouncedAfterIt() {
+    var ended = startedSession();
+    var sessionId = ended.getSessionId();
+    var lateUpload = published(ended, ended.getHandle().orElseThrow().attemptId(), 5);
+    end(ended);
+    var restarted = defaultSessionBuilder().sessionId(sessionId).build();
+    lifecycle.registerHls(restarted);
+    publications.onMediaSegmentPublished(lateUpload);
+    lifecycle.startFirstListedVariant(restarted);
+    lifecycle.prepareRequestedVariant(sessionId, StreamSession.defaultVariant(), "segment0.m4s");
+    publishDefaultSegments(restarted, 0, 11);
+    var seeking = startedSession();
+
+    recoverAt(seeking.getSessionId(), StreamSession.defaultVariant(), "segment100.m4s");
+
+    // Segments 1 to 11 hold 66 s, and a hold ends when the viewer is 30 s behind.
+    var attemptId = restarted.getHandle().orElseThrow().attemptId();
+    assertThat(transcodeExecutor.holdBacks())
+        .containsExactly(
+            new HeldBack(ExecutionTargetId.LOCAL, Map.of(attemptId, Duration.ofSeconds(36))));
+    assertThat(transcodeExecutor.yields().getLast().jobAttemptIds()).containsExactly(attemptId);
+  }
+
+  private void end(StreamSession session) {
+    lifecycle.removeSession(session.getSessionId());
+    lifecycle.stopForDestroy(session.getRegistration());
+    lifecycle.forgetRecovery(session.getSessionId());
   }
 
   @Test
