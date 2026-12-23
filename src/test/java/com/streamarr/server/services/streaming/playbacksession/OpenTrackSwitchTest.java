@@ -1,5 +1,6 @@
 package com.streamarr.server.services.streaming.playbacksession;
 
+import static com.streamarr.server.fixtures.Registrations.reg;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatNullPointerException;
 
@@ -509,7 +510,7 @@ class OpenTrackSwitchTest {
 
   private static PlaybackFormatAttempt.Ready ready(UUID streamSessionId) {
     StreamSession session =
-        StreamSessionFixture.defaultSessionBuilder().sessionId(streamSessionId).build();
+        StreamSessionFixture.defaultSessionBuilder().registration(reg(streamSessionId)).build();
     return new PlaybackFormatAttempt.Ready(session);
   }
 }

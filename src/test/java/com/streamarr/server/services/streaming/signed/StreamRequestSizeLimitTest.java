@@ -88,7 +88,7 @@ class StreamRequestSizeLimitTest {
     var session = encodeBuilder().startPosition(LATEST_START_POSITION).build();
     var onceAnExtractionIsStored =
         encodeBuilder()
-            .sessionId(session.getSessionId())
+            .registration(session.getRegistration())
             .startPosition(LATEST_START_POSITION)
             .subtitles(StreamSessionSubtitles.of(UUID.randomUUID(), List.of(HIGHEST_TEXT_TRACK)))
             .build();

@@ -2,6 +2,7 @@ package com.streamarr.server.services.streaming.delivery;
 
 import static com.streamarr.server.fixtures.HlsStreamingServiceFixture.hlsStreamingServiceBuilder;
 import static com.streamarr.server.fixtures.MediaSegmentUploadFixture.publishedByRunningJobAttempt;
+import static com.streamarr.server.fixtures.Registrations.reg;
 import static com.streamarr.server.fixtures.SegmentRequestFixture.earliestArrivingSegmentRequestBuilder;
 import static com.streamarr.server.fixtures.StreamSessionFixture.defaultLadderSessionBuilder;
 import static com.streamarr.server.fixtures.StreamSessionFixture.defaultProbeBuilder;
@@ -3237,7 +3238,7 @@ class SegmentDeliveryCoordinatorTest {
   }
 
   private StreamSession startedRefusedCopy(ExecutionTargetId target, UUID sessionId) {
-    var session = started(defaultSessionBuilder().sessionId(sessionId).build());
+    var session = started(defaultSessionBuilder().registration(reg(sessionId)).build());
     assertThat(transcodeExecutor.refusedCopyStart(session.getHandle().orElseThrow().attemptId()))
         .contains(target);
     return session;

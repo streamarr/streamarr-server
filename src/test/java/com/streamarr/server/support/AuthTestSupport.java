@@ -1,5 +1,6 @@
 package com.streamarr.server.support;
 
+import static com.streamarr.server.fixtures.Registrations.reg;
 import static com.streamarr.server.fixtures.StreamSessionFixture.playbackTokenGrantFor;
 import static com.streamarr.server.jooq.generated.tables.ServerBootstrap.SERVER_BOOTSTRAP;
 import static com.streamarr.server.jooq.generated.tables.UserAccount.USER_ACCOUNT;
@@ -293,7 +294,7 @@ public class AuthTestSupport {
         AuthenticatedIdentity.fromJwt(jwtDecoder.decode(profileBearer(identity)));
     var ownedSession =
         StreamSessionFixture.defaultSessionBuilder()
-            .sessionId(streamSessionId)
+            .registration(reg(streamSessionId))
             .authority(authenticatedIdentity.playbackAuthority())
             .build();
     return playbackTokenIssuer

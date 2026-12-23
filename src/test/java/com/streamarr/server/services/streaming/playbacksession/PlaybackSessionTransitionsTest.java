@@ -2,6 +2,7 @@ package com.streamarr.server.services.streaming.playbacksession;
 
 import static com.streamarr.server.fixtures.ClientCapabilityDeclarationFixture.defaultDeclarationBuilder;
 import static com.streamarr.server.fixtures.ProbeFixture.audioStreamBuilder;
+import static com.streamarr.server.fixtures.Registrations.reg;
 import static com.streamarr.server.fixtures.StreamSessionFixture.copySessionBuilder;
 import static com.streamarr.server.fixtures.StreamSessionFixture.defaultPlaybackAuthorityBuilder;
 import static com.streamarr.server.fixtures.StreamSessionFixture.defaultProbeBuilder;
@@ -605,11 +606,11 @@ class PlaybackSessionTransitionsTest {
   }
 
   private static StreamSession directPlayOf(UUID id) {
-    return directPlaySessionBuilder().sessionId(id).mediaProbe(PROBE).build();
+    return directPlaySessionBuilder().registration(reg(id)).mediaProbe(PROBE).build();
   }
 
   private static StreamSession copyOf(UUID id) {
-    return copySessionBuilder(PROBE).sessionId(id).build();
+    return copySessionBuilder(PROBE).registration(reg(id)).build();
   }
 
   private static StreamSession encodeOf(UUID id) {
@@ -627,7 +628,7 @@ class PlaybackSessionTransitionsTest {
 
   private static StreamSession.StreamSessionBuilder encodeBuilder(UUID id) {
     return defaultSessionBuilder()
-        .sessionId(id)
+        .registration(reg(id))
         .mediaProbe(PROBE)
         .transcodeDecision(fullTranscodeDecision("h264"));
   }
@@ -644,7 +645,7 @@ class PlaybackSessionTransitionsTest {
   private static StreamSession copyFor(CreateStreamSessionCommand command) {
     var remux = copyOf(command.streamSessionId()).getTranscodeDecision();
     return copySessionBuilder(PROBE)
-        .sessionId(command.streamSessionId())
+        .registration(reg(command.streamSessionId()))
         .playbackSessionId(command.playbackSessionId())
         .transcodeDecision(remux.toBuilder().audioDelivery(renditionsFor(command)).build())
         .build();

@@ -1,5 +1,6 @@
 package com.streamarr.server.graphql.subscriptions;
 
+import static com.streamarr.server.fixtures.Registrations.reg;
 import static com.streamarr.server.fixtures.StreamSessionFixture.defaultSessionBuilder;
 import static com.streamarr.server.support.GraphQlResults.firstErrorCode;
 import static com.streamarr.server.support.PostgresLockTestSupport.awaitBlockedBackendPid;
@@ -182,7 +183,7 @@ class ActiveStreamSubscriptionIT extends AbstractIntegrationTest {
         CreateStreamSessionCommand command) {
       var session =
           defaultSessionBuilder()
-              .sessionId(command.streamSessionId())
+              .registration(reg(command.streamSessionId()))
               .playbackSessionId(command.playbackSessionId())
               .mediaFileId(command.mediaFileId())
               .authority(command.identity().playbackAuthority())
