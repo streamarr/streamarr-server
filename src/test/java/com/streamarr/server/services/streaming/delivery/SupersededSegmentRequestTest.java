@@ -1,6 +1,7 @@
 package com.streamarr.server.services.streaming.delivery;
 
 import static com.streamarr.server.fixtures.MediaSegmentUploadFixture.publishedByRunningJobAttempt;
+import static com.streamarr.server.fixtures.Registrations.reg;
 import static com.streamarr.server.fixtures.StreamSessionFixture.defaultLadderSessionBuilder;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.awaitility.Awaitility.await;
@@ -125,7 +126,7 @@ class SupersededSegmentRequestTest {
   // requests held on the variant, as a worker's upload does.
   private void upload(UUID sessionId, int segmentIndex) {
     var segmentName = segmentName(segmentIndex);
-    segmentStore.addSegment(sessionId, segmentName, new byte[] {1});
+    segmentStore.addSegment(reg(sessionId), segmentName, new byte[] {1});
     runtimeRegistry
         .findById(sessionId)
         .flatMap(session -> publishedByRunningJobAttempt(session, segmentName, transcodeExecutor))

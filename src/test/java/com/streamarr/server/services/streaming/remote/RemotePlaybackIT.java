@@ -227,7 +227,7 @@ class RemotePlaybackIT {
         .atMost(5, TimeUnit.SECONDS)
         .until(() -> !executor.isRunning(reg(streamSessionId), StreamSession.defaultVariant()));
 
-    assertThat(segmentStore.segmentExists(streamSessionId, "init.mp4"))
+    assertThat(segmentStore.segmentExists(reg(streamSessionId), "init.mp4"))
         .as("An unfinished initialization segment must never become available to playback")
         .isFalse();
   }
@@ -266,7 +266,7 @@ class RemotePlaybackIT {
     var servedMedia =
         Files.write(
             tempDir.resolve("served-first-segment.mp4"),
-            Fmp4Fixture.withInitializationSegment(segmentStore, streamSessionId, served));
+            Fmp4Fixture.withInitializationSegment(segmentStore, reg(streamSessionId), served));
     assertThat(worker.decodedVideoFrameCount(servedMedia)).isPositive();
   }
 

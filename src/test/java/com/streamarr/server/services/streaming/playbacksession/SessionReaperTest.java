@@ -558,7 +558,7 @@ class SessionReaperTest {
           public TranscodeHandle start(TranscodeRequest request) {
             var handle = super.start(request);
             var firstSegment = SegmentNames.mediaSegmentName(request.startSequenceNumber());
-            store.addSegment(request.sessionId(), firstSegment, new byte[] {1});
+            store.addSegment(request.registration(), firstSegment, new byte[] {1});
             heldRequests.wakeVariant(request.sessionId(), request.variantLabel());
             return handle;
           }

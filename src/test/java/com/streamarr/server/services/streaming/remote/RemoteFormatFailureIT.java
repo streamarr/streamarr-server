@@ -338,7 +338,7 @@ class RemoteFormatFailureIT {
       rig.awaitStopped();
       var delivery = tasks.submit(rig::deliver);
       var recovered = worker.nextJob();
-      rig.segments.storeSegment(rig.session.getSessionId(), "init.mp4", new byte[] {1});
+      rig.segments.storeSegment(rig.session.getRegistration(), "init.mp4", new byte[] {1});
       rig.sessions.heldSegmentRequests().wakeSession(rig.session.getSessionId());
 
       assertThat(delivery.get(5, TimeUnit.SECONDS)).isInstanceOf(SegmentDelivery.Ready.class);
@@ -476,7 +476,7 @@ class RemoteFormatFailureIT {
       rig.awaitStopped();
       var delivery = tasks.submit(rig::deliver);
       var recovered = worker.nextJob();
-      rig.segments.storeSegment(rig.session.getSessionId(), "init.mp4", new byte[] {1});
+      rig.segments.storeSegment(rig.session.getRegistration(), "init.mp4", new byte[] {1});
       rig.sessions.heldSegmentRequests().wakeSession(rig.session.getSessionId());
 
       assertThat(delivery.get(5, TimeUnit.SECONDS)).isInstanceOf(SegmentDelivery.Ready.class);

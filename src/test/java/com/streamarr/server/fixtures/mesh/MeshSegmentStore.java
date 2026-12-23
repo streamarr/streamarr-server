@@ -1,5 +1,7 @@
 package com.streamarr.server.fixtures.mesh;
 
+import static com.streamarr.server.fixtures.Registrations.reg;
+
 import com.streamarr.server.fakes.FakeSegmentStore;
 import com.streamarr.server.fixtures.Fmp4Fixture;
 import com.streamarr.server.services.streaming.segment.SegmentNames;
@@ -25,7 +27,7 @@ final class MeshSegmentStore extends FakeSegmentStore {
     if (segmentName.equals(SegmentNames.mediaSegmentName(0))) {
       firstSegments
           .computeIfAbsent(sessionId, _ -> new CompletableFuture<>())
-          .complete(Fmp4Fixture.withInitializationSegment(this, sessionId, data));
+          .complete(Fmp4Fixture.withInitializationSegment(this, reg(sessionId), data));
     }
   }
 

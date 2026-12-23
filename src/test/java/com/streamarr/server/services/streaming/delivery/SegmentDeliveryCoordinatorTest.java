@@ -143,7 +143,7 @@ class SegmentDeliveryCoordinatorTest {
   // Stores the segment, credits a media segment to the job attempt that runs its variant, then
   // wakes the requests held on the variant, as a worker's upload does.
   private void upload(UUID sessionId, String segmentName, byte[] data) {
-    segmentStore.addSegment(sessionId, segmentName, data);
+    segmentStore.addSegment(reg(sessionId), segmentName, data);
     runtimeRegistry
         .findById(sessionId)
         .flatMap(session -> publishedByRunningJobAttempt(session, segmentName, transcodeExecutor))
@@ -285,7 +285,7 @@ class SegmentDeliveryCoordinatorTest {
       "Should serve a segment the moment it exists without waiting for its successor when delivering a segment")
   void shouldServeSegmentTheMomentItExistsWithoutWaitingForItsSuccessorWhenDeliveringSegment() {
     var session = startedSession();
-    segmentStore.addSegment(session.getSessionId(), "segment0.m4s", new byte[] {0x47});
+    segmentStore.addSegment(session.getRegistration(), "segment0.m4s", new byte[] {0x47});
 
     var delivery =
         coordinator.deliver(session.getSessionId(), StreamSession.defaultVariant(), "segment0.m4s");
@@ -411,7 +411,7 @@ class SegmentDeliveryCoordinatorTest {
     exhauster.start();
     assertThat(trapStore.reachedTrap.await(5, TimeUnit.SECONDS)).isTrue();
 
-    trapStore.addSegment(sessionId, "segment0.m4s", new byte[] {0x47});
+    trapStore.addSegment(reg(sessionId), "segment0.m4s", new byte[] {0x47});
     trapStore.releaseTrap.countDown();
     exhauster.join(5000);
 
@@ -616,7 +616,7 @@ class SegmentDeliveryCoordinatorTest {
     var sixtySecondSession = sessionWithDurationBuilder(60).build();
     runtimeRegistry.save(sixtySecondSession);
     lifecycle.startFirstListedVariant(sixtySecondSession);
-    segmentStore.addSegment(sixtySecondSession.getSessionId(), "segment10.m4s", new byte[] {10});
+    segmentStore.addSegment(sixtySecondSession.getRegistration(), "segment10.m4s", new byte[] {10});
 
     var delivery = deliverAsync(sixtySecondSession.getSessionId(), "segment10.m4s");
 
@@ -711,7 +711,7 @@ class SegmentDeliveryCoordinatorTest {
     var startsBefore = transcodeExecutor.getStartedRequests().size();
     // A stored segment 0 takes the producer out of startup, so its 200 ms stall deadline runs on
     // the system clock from the request's first look.
-    segmentStore.addSegment(sessionId, "segment0.m4s", new byte[] {1});
+    segmentStore.addSegment(reg(sessionId), "segment0.m4s", new byte[] {1});
 
     var delivery =
         CompletableFuture.supplyAsync(() ->
@@ -1029,7 +1029,7 @@ class SegmentDeliveryCoordinatorTest {
             .sourceEndedEarly(Optional.of(new SourceEndedEarly(40, List.of())))
             .build());
     for (var index = 40; index < 100; index++) {
-      segmentStore.addSegment(sessionId, SegmentNames.mediaSegmentName(index), new byte[] {1});
+      segmentStore.addSegment(reg(sessionId), SegmentNames.mediaSegmentName(index), new byte[] {1});
     }
 
     transcodeExecutor.setExecutionTargets(List.of(TARGET_A, TARGET_B));
@@ -1482,7 +1482,7 @@ class SegmentDeliveryCoordinatorTest {
         CompletableFuture.supplyAsync(() ->
             rig.coordinator().deliver(sessionId, StreamSession.defaultVariant(), "segment50.m4s"));
     transcodeExecutor.awaitStartedTargetCount(targetedStartsBefore + 1);
-    trapStore.addSegment(sessionId, "segment50.m4s", new byte[] {1});
+    trapStore.addSegment(reg(sessionId), "segment50.m4s", new byte[] {1});
     heldRequests().wakeVariant(sessionId, StreamSession.defaultVariant());
 
     assertThat(recovered.get(2, TimeUnit.SECONDS)).isInstanceOf(SegmentDelivery.Ready.class);
@@ -2273,7 +2273,7 @@ class SegmentDeliveryCoordinatorTest {
     var gatedSessionId = new AtomicReference<UUID>();
     var gate =
         new SwitchGate(
-            () -> segmentStore.segmentExists(gatedSessionId.get(), "1080p/segment3.m4s"));
+            () -> segmentStore.segmentExists(reg(gatedSessionId.get()), "1080p/segment3.m4s"));
     var rig = rigBuilder(transcodeExecutor, segmentStore).sessionMutex(gate.mutexFactory()).build();
     lifecycle = rig.lifecycle();
     publications = rig.mediaSegmentPublications();
@@ -3122,7 +3122,7 @@ class SegmentDeliveryCoordinatorTest {
     try (var reclaiming =
         BoundedTask.start(() -> coordinator.deliver(refusedId, copy, "segment0.m4s"))) {
       holding.awaitHeldStop();
-      segmentStore.addSegment(refusedId, "segment0.m4s", new byte[] {0});
+      segmentStore.addSegment(reg(refusedId), "segment0.m4s", new byte[] {0});
       gate.parkAfterNextUnlock();
       holding.releaseHeldStop();
       gate.awaitParked();

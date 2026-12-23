@@ -1,5 +1,6 @@
 package com.streamarr.server.fixtures.mesh;
 
+import static com.streamarr.server.fixtures.Registrations.reg;
 import static com.streamarr.server.fixtures.RemoteWorkerFixtures.softwareEncoder;
 import static com.streamarr.server.fixtures.RemoteWorkerFixtures.streamCopyDecision;
 import static com.streamarr.server.fixtures.WorkerProbeResultFixture.version4MediaBuilder;
@@ -134,7 +135,8 @@ class MeshMediaHandlerIT {
           .isEqualTo(PLACEHOLDER_INITIALIZATION_SEGMENT + PLACEHOLDER_MEDIA_SEGMENT);
       var job = rig.worker.started.get(5, TimeUnit.SECONDS);
       assertThat(rig.worker.stopped.get(5, TimeUnit.SECONDS)).isEqualTo(job.getJobAttemptId());
-      assertThat(rig.segments.segmentExists(fromProto(job.getStreamSessionId()), "segment0.m4s"))
+      assertThat(
+              rig.segments.segmentExists(reg(fromProto(job.getStreamSessionId())), "segment0.m4s"))
           .isFalse();
     }
   }
@@ -401,11 +403,11 @@ class MeshMediaHandlerIT {
         started.complete(job);
         var streamSessionId = fromProto(job.getStreamSessionId());
         segments.storeSegment(
-            streamSessionId,
+            reg(streamSessionId),
             "init.mp4",
             PLACEHOLDER_INITIALIZATION_SEGMENT.getBytes(StandardCharsets.UTF_8));
         segments.storeSegment(
-            streamSessionId,
+            reg(streamSessionId),
             "segment0.m4s",
             PLACEHOLDER_MEDIA_SEGMENT.getBytes(StandardCharsets.UTF_8));
         return;

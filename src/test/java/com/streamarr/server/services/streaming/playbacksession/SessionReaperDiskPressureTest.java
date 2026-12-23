@@ -4,6 +4,7 @@ import static com.streamarr.server.fixtures.AuthenticatedIdentityFixture.account
 import static com.streamarr.server.fixtures.HlsStreamingServiceFixture.hlsStreamingServiceBuilder;
 import static com.streamarr.server.fixtures.PlaybackProbeServiceFixture.playbackProbeServiceBuilder;
 import static com.streamarr.server.fixtures.PlaybackSessionFixture.playbackServiceBuilder;
+import static com.streamarr.server.fixtures.Registrations.reg;
 import static com.streamarr.server.fixtures.ServerSettingsFixture.defaultServerSettings;
 import static org.assertj.core.api.Assertions.assertThat;
 
@@ -204,7 +205,7 @@ class SessionReaperDiskPressureTest {
     var resumedFolder =
         StreamSessionFolders.createdBy(
             segmentFolder,
-            () -> segmentStore.storeSegment(resumedId, "segment0.m4s", new byte[450]));
+            () -> segmentStore.storeSegment(reg(resumedId), "segment0.m4s", new byte[450]));
     var next = storedSession(Duration.ofMinutes(30), 450);
     registry.beforeNextRemoval(() -> registry.touch(resumedId, clock.instant()));
     SegmentFolderSpace nearlyFull =
@@ -368,7 +369,8 @@ class SessionReaperDiskPressureTest {
     var folder =
         StreamSessionFolders.createdBy(
             segmentFolder,
-            () -> segmentStore.storeSegment(sessionId, "segment0.m4s", new byte[segmentBytes]));
+            () ->
+                segmentStore.storeSegment(reg(sessionId), "segment0.m4s", new byte[segmentBytes]));
     folders.put(sessionId, folder);
     return sessionId;
   }

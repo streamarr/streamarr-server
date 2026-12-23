@@ -301,7 +301,7 @@ class OnDemandVariantsIT {
   // started or stopped the job attempts that the request needs. The test then wakes the requests
   // held on the segment's variant, as a stored upload does.
   private SegmentDelivery storeAndAwait(PendingRequest pending) throws Exception {
-    segmentStore.addSegment(pending.sessionId(), pending.segmentName(), SEGMENT_BYTES);
+    segmentStore.addSegment(reg(pending.sessionId()), pending.segmentName(), SEGMENT_BYTES);
     sessions.heldSegmentRequests().wakeVariant(pending.sessionId(), pending.variantLabel());
     return pending.delivery().get(5, TimeUnit.SECONDS);
   }

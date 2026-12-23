@@ -188,7 +188,7 @@ class ShortCopyListenerTest {
     var encode = started(defaultLadderSessionBuilder().build());
     var variant = encode.getVariants().getFirst().label();
     segmentStore.addSegment(
-        encode.getSessionId(), variant + "/" + SegmentNames.mediaSegmentName(0), new byte[] {1});
+        encode.getRegistration(), variant + "/" + SegmentNames.mediaSegmentName(0), new byte[] {1});
 
     listener.onJobAttemptCompleted(
         JobAttemptCompletedEvent.builder()
@@ -356,7 +356,7 @@ class ShortCopyListenerTest {
   private void storeSegments(StreamSession session, int count) {
     for (var index = 0; index < count; index++) {
       segmentStore.addSegment(
-          session.getSessionId(), SegmentNames.mediaSegmentName(index), new byte[] {1});
+          session.getRegistration(), SegmentNames.mediaSegmentName(index), new byte[] {1});
     }
   }
 

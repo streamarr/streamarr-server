@@ -5,6 +5,7 @@ import static com.streamarr.server.fixtures.ClientCapabilityDeclarationFixture.h
 import static com.streamarr.server.fixtures.ClientCapabilityDeclarationFixture.hevcEntryBuilder;
 import static com.streamarr.server.fixtures.HlsStreamingServiceFixture.hlsStreamingServiceBuilder;
 import static com.streamarr.server.fixtures.PlaybackProbeServiceFixture.playbackProbeServiceBuilder;
+import static com.streamarr.server.fixtures.Registrations.reg;
 import static com.streamarr.server.fixtures.StreamSessionFixture.createStreamSessionCommandBuilder;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.awaitility.Awaitility.await;
@@ -357,7 +358,7 @@ class HevcEncodeSmokeTest {
     var segment = SegmentNames.storedSegmentName(variant.label(), SegmentNames.mediaSegmentName(0));
     await("the first media segment of " + variant.label())
         .atMost(DELIVERY_LIMIT)
-        .until(() -> segmentStore.segmentExists(sessionId, segment));
+        .until(() -> segmentStore.segmentExists(reg(sessionId), segment));
     var media = new ByteArrayOutputStream();
     media.writeBytes(
         StoredSegments.bytes(
@@ -393,7 +394,7 @@ class HevcEncodeSmokeTest {
     coordinator.deliver(sessionId, label, SegmentNames.mediaSegmentName(0));
     await("the initialization segment of " + label)
         .atMost(DELIVERY_LIMIT)
-        .until(() -> segmentStore.segmentExists(sessionId, initialization));
+        .until(() -> segmentStore.segmentExists(reg(sessionId), initialization));
     return StoredSegments.bytes(segmentStore, sessionId, initialization);
   }
 

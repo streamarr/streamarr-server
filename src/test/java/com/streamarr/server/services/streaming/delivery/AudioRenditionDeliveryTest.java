@@ -179,7 +179,7 @@ class AudioRenditionDeliveryTest {
 
   private void storeRendition(UUID sessionId, int streamIndex, String segmentName) {
     segmentStore.addSegment(
-        sessionId,
+        reg(sessionId),
         "audio/%d/%s".formatted(streamIndex, segmentName),
         renditionBytes(streamIndex, segmentName));
   }
@@ -195,7 +195,7 @@ class AudioRenditionDeliveryTest {
   // requests held on the variant, as a worker's upload does.
   private void uploadVideo(UUID sessionId, String variantLabel, int segmentIndex) {
     var segmentName = videoName(variantLabel, segmentIndex);
-    segmentStore.addSegment(sessionId, segmentName, new byte[] {1});
+    segmentStore.addSegment(reg(sessionId), segmentName, new byte[] {1});
     runtimeRegistry
         .findById(sessionId)
         .flatMap(session -> publishedByRunningJobAttempt(session, segmentName, transcodeExecutor))
@@ -699,7 +699,7 @@ class AudioRenditionDeliveryTest {
   // the variant whose media segments it fetched last.
   private void startedByItsInitializationSegment(UUID sessionId, String variantLabel) {
     var initialization = SegmentNames.storedSegmentName(variantLabel, "init.mp4");
-    segmentStore.addSegment(sessionId, initialization, new byte[] {1});
+    segmentStore.addSegment(reg(sessionId), initialization, new byte[] {1});
 
     assertThat(coordinator.deliver(sessionId, variantLabel, initialization))
         .isInstanceOf(SegmentDelivery.Ready.class);

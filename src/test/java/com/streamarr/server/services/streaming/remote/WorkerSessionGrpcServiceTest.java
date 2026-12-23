@@ -1541,7 +1541,7 @@ class WorkerSessionGrpcServiceTest {
     started.upload().onError(Status.CANCELLED.asRuntimeException());
 
     assertThat(segmentFolder).isEmptyDirectory();
-    assertThat(segmentStore.segmentExists(started.streamSessionId(), started.segmentName()))
+    assertThat(segmentStore.segmentExists(reg(started.streamSessionId()), started.segmentName()))
         .isFalse();
   }
 
@@ -1713,7 +1713,7 @@ class WorkerSessionGrpcServiceTest {
     assertThat(result.response().error()).isNotNull();
     assertThat(Status.fromThrowable(result.response().error()).getCode())
         .isEqualTo(Status.Code.PERMISSION_DENIED);
-    assertThat(segmentStore.segmentExists(result.streamSessionId(), result.segmentName()))
+    assertThat(segmentStore.segmentExists(reg(result.streamSessionId()), result.segmentName()))
         .isFalse();
   }
 
@@ -1905,7 +1905,7 @@ class WorkerSessionGrpcServiceTest {
 
     private boolean hasStoredInitializationSegment() {
       return segmentStore.segmentExists(
-          fromProto(job.getStreamSessionId()),
+          reg(fromProto(job.getStreamSessionId())),
           job.getVariant().getVariantLabel() + "/" + SegmentNames.INITIALIZATION_SEGMENT_NAME);
     }
   }
@@ -2069,7 +2069,7 @@ class WorkerSessionGrpcServiceTest {
         .allSatisfy(announced ->
             assertThat(
                     segmentStore.segmentExists(
-                        announced.streamSessionId(), announced.storedSegmentName()))
+                        reg(announced.streamSessionId()), announced.storedSegmentName()))
                 .as("the segment store keeps %s", announced.storedSegmentName())
                 .isTrue());
   }

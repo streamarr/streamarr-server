@@ -2,6 +2,7 @@ package com.streamarr.server.services.streaming.streamsession;
 
 import static com.streamarr.server.fixtures.HlsStreamingServiceFixture.hlsStreamingServiceBuilder;
 import static com.streamarr.server.fixtures.PlaybackProbeServiceFixture.playbackProbeServiceBuilder;
+import static com.streamarr.server.fixtures.Registrations.reg;
 import static com.streamarr.server.fixtures.SeekPriorityFixture.seekPriorityBuilder;
 import static com.streamarr.server.fixtures.StreamSessionFixture.createStreamSessionCommand;
 import static com.streamarr.server.support.SessionAudioDeliveryTestSupport.renditionsOf;
@@ -319,7 +320,7 @@ class HlsCopySeekSmokeTest {
     var lastSegment = SegmentNames.mediaSegmentName(copySegmentSeconds.size() - 1);
     await()
         .atMost(Duration.ofSeconds(60))
-        .until(() -> segmentStore.segmentExists(sessionId, lastSegment));
+        .until(() -> segmentStore.segmentExists(reg(sessionId), lastSegment));
     var fromStart = videoPresentationTimes(sessionId);
 
     killProducerAndDropSegmentsFrom(session, SEEK_SEGMENT, copySegmentSeconds.size());
@@ -369,7 +370,7 @@ class HlsCopySeekSmokeTest {
             (advertised, expected) -> assertThat(advertised).isCloseTo(expected, within(0.1)));
     await()
         .atMost(Duration.ofSeconds(60))
-        .until(() -> segmentStore.segmentExists(sessionId, SegmentNames.mediaSegmentName(3)));
+        .until(() -> segmentStore.segmentExists(reg(sessionId), SegmentNames.mediaSegmentName(3)));
     var firstPresentations = new ArrayList<Double>();
     for (var index = 0; index < 4; index++) {
       var name = SegmentNames.mediaSegmentName(index);
@@ -461,7 +462,7 @@ class HlsCopySeekSmokeTest {
               Files.createTempFile(temporaryDirectory, "segment", ".mp4"),
               Fmp4Fixture.withInitializationSegmentBeside(
                   segmentStore,
-                  sessionId,
+                  reg(sessionId),
                   SegmentNames.storedAudioRenditionSegmentName(audioStreamIndex, segmentName)));
       hashes.addAll(hashesOnly(workerFixture.worker().audioPacketHashes(media)));
     }
@@ -586,7 +587,7 @@ class HlsCopySeekSmokeTest {
     var media =
         Files.write(
             Files.createTempFile(temporaryDirectory, "segment", ".mp4"),
-            Fmp4Fixture.withInitializationSegment(segmentStore, sessionId, segmentName));
+            Fmp4Fixture.withInitializationSegment(segmentStore, reg(sessionId), segmentName));
     return workerFixture.worker().packetTimestamps(media);
   }
 

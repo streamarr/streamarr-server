@@ -175,7 +175,7 @@ class HlsStreamingServiceIT extends AbstractIntegrationTest {
     storeProbe(defaultProbeBuilder().build());
     var session = createSession(savedMediaFile.getId(), UUID.randomUUID(), defaultOptions());
     var storedSegmentName = SegmentNames.mediaSegmentName(0);
-    FAKE_SEGMENT_STORE.addSegment(session.getSessionId(), storedSegmentName, new byte[] {1});
+    FAKE_SEGMENT_STORE.addSegment(session.getRegistration(), storedSegmentName, new byte[] {1});
     var countedBefore = unservedSegmentsOfEndedSessions();
     eventPublisher.publishEvent(
         new MediaSegmentStoredEvent(session.getRegistration(), storedSegmentName));

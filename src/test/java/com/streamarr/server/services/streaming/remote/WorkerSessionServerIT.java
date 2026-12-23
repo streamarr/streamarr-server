@@ -311,7 +311,7 @@ class WorkerSessionServerIT {
 
       store.release.countDown();
       upload.get(5, TimeUnit.SECONDS);
-      assertThat(store.segmentExists(fromProto(publishing.getStreamSessionId()), PUBLISHED))
+      assertThat(store.segmentExists(reg(fromProto(publishing.getStreamSessionId())), PUBLISHED))
           .isTrue();
     }
 
@@ -1984,7 +1984,7 @@ class WorkerSessionServerIT {
                 upload(channel, unowned, new byte[] {1}), Status.Code.PERMISSION_DENIED));
         assertThat(
                 segmentStore.segmentExists(
-                    fromProto(job.getStreamSessionId()), "720p/segment0.m4s"))
+                    reg(fromProto(job.getStreamSessionId())), "720p/segment0.m4s"))
             .isFalse();
       } finally {
         shutdown(channel);
@@ -2022,7 +2022,7 @@ class WorkerSessionServerIT {
         assertUploadRejected(upload(channel, metadata, segmentData), Status.Code.PERMISSION_DENIED);
         assertThat(
                 segmentStore.segmentExists(
-                    fromProto(job.getStreamSessionId()), "720p/segment0.m4s"))
+                    reg(fromProto(job.getStreamSessionId())), "720p/segment0.m4s"))
             .isFalse();
         replacement.close();
       } finally {
@@ -2106,7 +2106,7 @@ class WorkerSessionServerIT {
             .isEqualTo(storedInitialization);
         assertThat(StoredSegments.bytes(segmentStore, streamSessionId, "720p/segment0.m4s"))
             .isEqualTo(firstMediaSegment);
-        assertThat(segmentStore.segmentExists(streamSessionId, "720p/segment1.m4s")).isFalse();
+        assertThat(segmentStore.segmentExists(reg(streamSessionId), "720p/segment1.m4s")).isFalse();
       } finally {
         shutdown(channel);
       }
@@ -2137,7 +2137,7 @@ class WorkerSessionServerIT {
         assertUploadRejected(upload(channel, metadata, segmentData), Status.Code.INVALID_ARGUMENT);
         assertThat(
                 segmentStore.segmentExists(
-                    fromProto(job.getStreamSessionId()), "720p/segment0.m4s"))
+                    reg(fromProto(job.getStreamSessionId())), "720p/segment0.m4s"))
             .isFalse();
         worker.close();
       } finally {
@@ -2214,7 +2214,7 @@ class WorkerSessionServerIT {
             Status.Code.INVALID_ARGUMENT);
         assertThat(
                 segmentStore.segmentExists(
-                    fromProto(job.getStreamSessionId()), "720p/segment0.m4s"))
+                    reg(fromProto(job.getStreamSessionId())), "720p/segment0.m4s"))
             .isFalse();
       } finally {
         shutdown(channel);
@@ -2248,7 +2248,7 @@ class WorkerSessionServerIT {
             upload(channel, metadata, segmentData), Status.Code.RESOURCE_EXHAUSTED);
         assertThat(
                 segmentStore.segmentExists(
-                    fromProto(job.getStreamSessionId()), "720p/segment0.m4s"))
+                    reg(fromProto(job.getStreamSessionId())), "720p/segment0.m4s"))
             .isFalse();
 
         var validSegment = "complete segment".getBytes();
@@ -2368,10 +2368,11 @@ class WorkerSessionServerIT {
         }
         assertThat(
                 segmentStore.segmentExists(
-                    fromProto(job.getStreamSessionId()), "720p/segment0.m4s"))
+                    reg(fromProto(job.getStreamSessionId())), "720p/segment0.m4s"))
             .isFalse();
         assertThat(
-                segmentStore.segmentExists(fromProto(job.getStreamSessionId()), "720p/segment0.ts"))
+                segmentStore.segmentExists(
+                    reg(fromProto(job.getStreamSessionId())), "720p/segment0.ts"))
             .isFalse();
       } finally {
         shutdown(channel);
@@ -2444,7 +2445,7 @@ class WorkerSessionServerIT {
         assertUploadRejected(upload.response(), Status.Code.PERMISSION_DENIED);
         assertThat(
                 segmentStore.segmentExists(
-                    fromProto(job.getStreamSessionId()), "720p/segment0.m4s"))
+                    reg(fromProto(job.getStreamSessionId())), "720p/segment0.m4s"))
             .isFalse();
         replacement.close();
       } finally {
@@ -2489,7 +2490,7 @@ class WorkerSessionServerIT {
         assertUploadRejected(upload, Status.Code.PERMISSION_DENIED);
         assertThat(
                 segmentStore.segmentExists(
-                    fromProto(job.getStreamSessionId()), "720p/segment0.m4s"))
+                    reg(fromProto(job.getStreamSessionId())), "720p/segment0.m4s"))
             .isFalse();
       } finally {
         segmentStore.continuePreparation();
@@ -2602,7 +2603,7 @@ class WorkerSessionServerIT {
                 .setContentLengthBytes(stale.length)
                 .build();
         assertUploadRejected(upload(channel, metadata, stale), Status.Code.PERMISSION_DENIED);
-        assertThat(segmentStore.segmentExists(streamSessionId, "720p/segment0.m4s")).isFalse();
+        assertThat(segmentStore.segmentExists(reg(streamSessionId), "720p/segment0.m4s")).isFalse();
       } finally {
         shutdown(channel);
       }

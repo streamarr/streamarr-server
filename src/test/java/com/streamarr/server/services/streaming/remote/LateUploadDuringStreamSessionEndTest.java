@@ -76,7 +76,7 @@ class LateUploadDuringStreamSessionEndTest {
         stoppedStore.releasePublication();
         assertThat(end).succeedsWithin(BOUND);
         assertThat(stoppedUpload).succeedsWithin(BOUND);
-        lateStore.deleteSession(streamSessionId);
+        lateStore.deleteSession(reg(streamSessionId));
 
         lateStore.releasePublication();
 

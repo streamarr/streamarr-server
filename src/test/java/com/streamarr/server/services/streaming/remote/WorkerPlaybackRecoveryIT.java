@@ -3,6 +3,7 @@ package com.streamarr.server.services.streaming.remote;
 import static com.streamarr.server.fixtures.ClientCapabilityDeclarationFixture.defaultDeclarationBuilder;
 import static com.streamarr.server.fixtures.HlsStreamingServiceFixture.hlsStreamingServiceBuilder;
 import static com.streamarr.server.fixtures.PlaybackProbeServiceFixture.playbackProbeServiceBuilder;
+import static com.streamarr.server.fixtures.Registrations.reg;
 import static com.streamarr.server.fixtures.RemoteWorkerFixtures.serverConfigurationBuilder;
 import static com.streamarr.server.fixtures.StreamSessionFixture.defaultPlaybackAuthorityBuilder;
 import static com.streamarr.server.fixtures.StreamSessionFixture.identityFor;
@@ -173,7 +174,7 @@ class WorkerPlaybackRecoveryIT {
       assertThat(replacement.getSessionId()).isNotEqualTo(mismatch.streamSessionId());
       assertThat(replacement.getTranscodeDecision().transcodeMode().copiesVideo()).isFalse();
       assertThat(playback.streams.getAllSessions()).containsExactly(replacement);
-      assertThat(segments.segmentExists(mismatch.streamSessionId(), "init.mp4")).isFalse();
+      assertThat(segments.segmentExists(reg(mismatch.streamSessionId()), "init.mp4")).isFalse();
       var variant = replacement.getVariants().getFirst().label();
       var initialization = playback.deliver(replacement, variant, "init.mp4");
       var media = playback.deliver(replacement, variant, "segment0.m4s");
