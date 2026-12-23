@@ -24,15 +24,6 @@ import org.junit.jupiter.params.provider.EnumSource;
 class StreamSessionTest {
 
   @Test
-  @DisplayName("Should require a name when looking up a playlist rendition")
-  void shouldRequireANameWhenLookingUpAPlaylistRendition() {
-    var session = defaultSessionBuilder().build();
-    assertThatNullPointerException()
-        .isThrownBy(() -> session.audioRenditionNamed(null))
-        .withMessageContaining("name");
-  }
-
-  @Test
   @DisplayName("Should reject a null playback authority when enforcing session invariants")
   void shouldRejectNullPlaybackAuthorityWhenEnforcingSessionInvariants() {
     var builder = StreamSession.builder();

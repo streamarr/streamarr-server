@@ -1618,7 +1618,7 @@ class PlaybackSession {
 
   private Outcome<TrackSwitch, AudioTrackSwitchRejection> reserveNamedAudioRendition(
       StreamSession session, String name, Duration position) {
-    var named = session.audioRenditionNamed(name);
+    var named = session.facts().audioRenditionNamed(name);
     if (named.isEmpty()) {
       return Outcome.rejected(new AudioTrackSwitchRejection.AudioRenditionNotFound());
     }

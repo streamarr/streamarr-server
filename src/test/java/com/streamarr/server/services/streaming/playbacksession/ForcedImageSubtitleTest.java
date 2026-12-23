@@ -1777,7 +1777,7 @@ class ForcedImageSubtitleTest {
     assertThat(preferred).isEqualTo(off ? OptionalInt.empty() : OptionalInt.of(1));
     assertThat(readySession(french)).isSameAs(original);
     assertThat(original.getMediaProbe().sessionAudioTrackPosition()).hasValue(ENGLISH_AUDIO);
-    assertThat(original.audioRenditionNamed("French").orElseThrow().trackPosition())
+    assertThat(original.facts().audioRenditionNamed("French").orElseThrow().trackPosition())
         .isEqualTo(FRENCH_AUDIO);
   }
 
