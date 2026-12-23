@@ -125,13 +125,13 @@ class PlaybackSession {
   }
 
   /**
-   * Owns its first stream session in one step with {@code publication}, which lets others find this
-   * playback session. A close between the two steps would leave the owner entry behind.
+   * Enters itself in {@code sessions} and as the owner of its first stream session in one step. A
+   * close between the two would leave the owner entry behind.
    */
-  void ownItsFirstStreamSessionInOneStepWith(Runnable publication) {
+  void registerIn(@NonNull Map<UUID, PlaybackSession> sessions) {
     locked(() -> {
       streamOwners.add(origin.firstStreamSession(), this);
-      publication.run();
+      sessions.put(id(), this);
       return null;
     });
   }

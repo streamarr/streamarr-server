@@ -215,7 +215,7 @@ public class PlaybackSessionService implements AutoCloseable {
       return Optional.empty();
     }
 
-    playback.ownItsFirstStreamSessionInOneStepWith(() -> sessions.put(playback.id(), playback));
+    playback.registerIn(sessions);
     return Optional.of(playback);
   }
 
