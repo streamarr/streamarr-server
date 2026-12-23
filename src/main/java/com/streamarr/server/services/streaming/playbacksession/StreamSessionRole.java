@@ -1,0 +1,24 @@
+package com.streamarr.server.services.streaming.playbacksession;
+
+import lombok.NonNull;
+
+/** What a stream session is to an open playback session, which decides what its events change. */
+sealed interface StreamSessionRole
+    permits CurrentFormatAttempt.Pending,
+        CurrentFormatAttempt.Ready,
+        RetiredStreamSession,
+        StreamSessionRole.StartsBeside,
+        StreamSessionRole.Unknown {
+
+  /** {@code trackSwitch} starts it beside what plays, and {@code stage} tells how it does there. */
+  record StartsBeside(
+      @NonNull OpenTrackSwitch trackSwitch, @NonNull OpenTrackSwitch.StartingBeside stage)
+      implements StreamSessionRole {}
+
+  /**
+   * No failure of it changes anything. Its start can still bring the source's qualities, and its
+   * refusal still answers the switch that waits. One that was replaced before it started or after
+   * its normal end (ADR 0107) is unknown too, and so is a given-up switch's.
+   */
+  record Unknown() implements StreamSessionRole {}
+}

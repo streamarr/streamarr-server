@@ -37,7 +37,7 @@ sealed interface CurrentFormatAttempt {
       boolean hdrNotKeptNeverPlayed,
       // Its encode continues in software once the playback session adopts it (ADR 0100).
       boolean hardwareEncoderFailed)
-      implements CurrentFormatAttempt {
+      implements CurrentFormatAttempt, StreamSessionRole {
 
     public Pending {
       if (failedContinuation.isPresent() && !recoversFromAFailedEncode(planned, cause)) {
@@ -85,7 +85,7 @@ sealed interface CurrentFormatAttempt {
       @NonNull PlayingChoice choice,
       @NonNull PlayingChoice encodeChoice,
       @NonNull Optional<SoftwareContinuation> softwareContinuation)
-      implements CurrentFormatAttempt {
+      implements CurrentFormatAttempt, StreamSessionRole {
 
     /** The {@code planned} format attempt once {@code streamSession} plays it. */
     static Ready playing(StreamSessionFacts streamSession, PlannedStreamSession planned) {
