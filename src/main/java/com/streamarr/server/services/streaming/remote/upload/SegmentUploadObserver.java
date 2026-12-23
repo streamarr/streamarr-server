@@ -60,7 +60,7 @@ final class SegmentUploadObserver implements StreamObserver<UploadSegmentRequest
       reject(Status.INVALID_ARGUMENT.withDescription("Segment metadata must appear exactly once"));
       return;
     }
-    if (!workerConnections.authorizesUpload(authenticatedWorkerId, incoming)) {
+    if (workerConnections.authorizeUpload(authenticatedWorkerId, incoming).isEmpty()) {
       reject(Status.PERMISSION_DENIED.withDescription("Segment upload is not connection-owned"));
       return;
     }

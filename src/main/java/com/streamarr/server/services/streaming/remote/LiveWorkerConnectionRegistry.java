@@ -1,12 +1,10 @@
 package com.streamarr.server.services.streaming.remote;
 
-import static com.streamarr.server.services.streaming.remote.protocol.ProtoUuid.fromProto;
-
+import com.streamarr.server.domain.streaming.StreamSessionRegistration;
 import com.streamarr.server.services.streaming.remote.JobAttempts.FailureReport;
 import com.streamarr.transcode.v1.EstablishWorkerSessionResponse;
 import com.streamarr.transcode.v1.JobAttemptFailed;
 import com.streamarr.transcode.v1.Uuid;
-import com.streamarr.transcode.v1.VariantJob;
 import com.streamarr.transcode.v1.WorkerIdentity;
 import com.streamarr.transcode.v1.WorkerRegistration;
 import io.grpc.stub.StreamObserver;
@@ -66,22 +64,22 @@ final class LiveWorkerConnectionRegistry {
 
   // The stop can wait for a publication, so it runs without this monitor. A failure report that
   // claimed a job attempt before the stop holds the monitor, so the forget comes after its record.
-  void destroyStreamSession(UUID streamSessionId) {
+  void destroyStreamSession(StreamSessionRegistration registration) {
     try {
-      stopStreamSession(streamSessionId);
+      stopStreamSession(registration);
     } finally {
-      forgetFailures(streamSessionId);
+      forgetFailures(registration);
     }
   }
 
-  private synchronized void forgetFailures(UUID streamSessionId) {
-    jobAttempts.forgetFailures(streamSessionId);
+  private synchronized void forgetFailures(StreamSessionRegistration registration) {
+    jobAttempts.forgetFailures(registration);
   }
 
-  void stopStreamSession(UUID streamSessionId) {
+  void stopStreamSession(StreamSessionRegistration registration) {
     connections
         .values()
-        .forEach(connection -> jobAttempts.stopStreamSession(connection, streamSessionId));
+        .forEach(connection -> jobAttempts.stopStreamSession(connection, registration));
   }
 
   synchronized UUID register(
@@ -115,7 +113,7 @@ final class LiveWorkerConnectionRegistry {
 
     var replaced = replacement.orElseThrow();
     replaced.connection().closeAsReplaced();
-    replaced.abandonedJobs().forEach(job -> logAbandonedJob(job, "replaced"));
+    replaced.abandonedJobs().forEach(attempt -> logAbandonedJob(attempt, "replaced"));
     log.warn(
         "Worker {} reconnected; abandoning {} active variant job(s) from its previous"
             + " connection",
@@ -158,7 +156,8 @@ final class LiveWorkerConnectionRegistry {
         && connection.workerSessionId().equals(workerSessionId)
         && connections.remove(workerId, connection)) {
       capacityMeters.disconnected(workerId, connection);
-      abandonAllJobsWithoutWaiting(connection).forEach(job -> logAbandonedJob(job, "disconnected"));
+      abandonAllJobsWithoutWaiting(connection)
+          .forEach(attempt -> logAbandonedJob(attempt, "disconnected"));
       log.info("Worker {} disconnected", workerId);
       return Optional.of(connection.commands);
     }
@@ -167,12 +166,12 @@ final class LiveWorkerConnectionRegistry {
   }
 
   /** This warn is the only record an abandoned job leaves — nothing else persists it. */
-  private void logAbandonedJob(VariantJob job, String reason) {
+  private void logAbandonedJob(ActiveJobAttempt attempt, String reason) {
     log.warn(
         "Abandoning job attempt {} for stream session {} variant {} ({})",
-        fromProto(job.getJobAttemptId()),
-        fromProto(job.getStreamSessionId()),
-        job.getVariant().getVariantLabel(),
+        attempt.id,
+        attempt.registration.streamSessionId(),
+        attempt.job.getVariant().getVariantLabel(),
         reason);
   }
 
@@ -194,11 +193,11 @@ final class LiveWorkerConnectionRegistry {
         connection.workerSessionId,
         attemptId);
     abandonAllJobsWithoutWaiting(connection)
-        .forEach(job -> logAbandonedJob(job, "probe cancellation timed out"));
+        .forEach(attempt -> logAbandonedJob(attempt, "probe cancellation timed out"));
     connection.abortAfterProbeTimeout();
   }
 
-  private List<VariantJob> abandonAllJobsWithoutWaiting(WorkerConnection connection) {
+  private List<ActiveJobAttempt> abandonAllJobsWithoutWaiting(WorkerConnection connection) {
     connection.commands.detach();
     var drained = jobAttempts.drain(connection);
     connection.probes.drain();
@@ -206,5 +205,5 @@ final class LiveWorkerConnectionRegistry {
     return drained;
   }
 
-  private record Replacement(WorkerConnection connection, List<VariantJob> abandonedJobs) {}
+  private record Replacement(WorkerConnection connection, List<ActiveJobAttempt> abandonedJobs) {}
 }

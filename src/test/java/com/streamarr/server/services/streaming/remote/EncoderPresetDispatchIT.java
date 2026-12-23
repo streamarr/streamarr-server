@@ -175,7 +175,7 @@ class EncoderPresetDispatchIT extends AbstractIntegrationTest {
     worker.reportFailed(firstJob);
     await()
         .atMost(Duration.ofSeconds(5))
-        .until(() -> !sessions.isRunning(session.getSessionId(), variantLabel));
+        .until(() -> !sessions.isRunning(session.getRegistration(), variantLabel));
     lifecycle
         .recoverResolved(
             earliestArrivingSegmentRequestBuilder()

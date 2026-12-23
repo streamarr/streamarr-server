@@ -120,7 +120,7 @@ class RemoteRecoveryIT {
   @AfterEach
   void stopSharedStreamSession() {
     if (sharedStreamSessionId != null) {
-      sharedSessions.stopStreamSession(sharedStreamSessionId);
+      sharedSessions.stopStreamSession(reg(sharedStreamSessionId));
     }
   }
 
@@ -153,7 +153,7 @@ class RemoteRecoveryIT {
         rig.session().setHandle(handle);
         await()
             .atMost(5, TimeUnit.SECONDS)
-            .until(() -> !sessions.isRunning(streamSessionId, StreamSession.defaultVariant()));
+            .until(() -> !sessions.isRunning(reg(streamSessionId), StreamSession.defaultVariant()));
       }
 
       try (var healthyWorker =
@@ -209,7 +209,8 @@ class RemoteRecoveryIT {
     rig.session().setHandle(handle);
     await()
         .atMost(5, TimeUnit.SECONDS)
-        .until(() -> !sharedSessions.isRunning(streamSessionId, StreamSession.defaultVariant()));
+        .until(
+            () -> !sharedSessions.isRunning(reg(streamSessionId), StreamSession.defaultVariant()));
 
     var delivery =
         rig.coordinator().deliver(streamSessionId, StreamSession.defaultVariant(), "segment0.m4s");

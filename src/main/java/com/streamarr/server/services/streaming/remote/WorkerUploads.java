@@ -2,6 +2,7 @@ package com.streamarr.server.services.streaming.remote;
 
 import static com.streamarr.server.services.streaming.remote.protocol.ProtoUuid.fromProto;
 
+import com.streamarr.server.domain.streaming.StreamSessionRegistration;
 import com.streamarr.server.services.streaming.ContainedFailureMetrics;
 import com.streamarr.server.services.streaming.SegmentPublication;
 import com.streamarr.server.services.streaming.delivery.HeldSegmentRequests;
@@ -33,7 +34,8 @@ final class WorkerUploads implements SegmentUploadSessions {
   /** ADR 0037: data accepted for an authorized media segment upload is job attempt progress. */
   @Override
   public void reportUploadProgress(UUID authenticatedWorkerId, SegmentUploadMetadata metadata) {
-    if (!authorizesUpload(authenticatedWorkerId, metadata)) {
+    var attempt = authorizedAttempt(authenticatedWorkerId, metadata);
+    if (attempt.isEmpty()) {
       return;
     }
 
@@ -43,8 +45,7 @@ final class WorkerUploads implements SegmentUploadSessions {
       return;
     }
 
-    reports.publishProgress(
-        metadata.getStreamSessionId(), metadata.getJobAttemptId(), metadata.getVariantLabel());
+    reports.publishProgress(attempt.get());
   }
 
   /** An ended upload's temporary file could not be deleted, so it stays in the segment folder. */
@@ -70,11 +71,16 @@ final class WorkerUploads implements SegmentUploadSessions {
   }
 
   @Override
-  public boolean authorizesUpload(UUID authenticatedWorkerId, SegmentUploadMetadata metadata) {
+  public Optional<StreamSessionRegistration> authorizeUpload(
+      UUID authenticatedWorkerId, SegmentUploadMetadata metadata) {
+    return authorizedAttempt(authenticatedWorkerId, metadata).map(attempt -> attempt.registration);
+  }
+
+  private Optional<ActiveJobAttempt> authorizedAttempt(
+      UUID authenticatedWorkerId, SegmentUploadMetadata metadata) {
     return registry
         .find(authenticatedWorkerId)
-        .map(connection -> jobAttempts.authorizesUpload(connection, metadata))
-        .orElse(false);
+        .flatMap(connection -> jobAttempts.authorizedAttempt(connection, metadata));
   }
 
   /** Empty when the upload no longer belongs to an active job attempt of this connection. */

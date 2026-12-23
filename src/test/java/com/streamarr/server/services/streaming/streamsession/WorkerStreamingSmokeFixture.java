@@ -2,6 +2,7 @@ package com.streamarr.server.services.streaming.streamsession;
 
 import static org.awaitility.Awaitility.await;
 
+import com.streamarr.server.domain.streaming.StreamSessionRegistration;
 import com.streamarr.server.fakes.CapturingEventPublisher;
 import com.streamarr.server.fixtures.HelmChartWorker;
 import com.streamarr.server.fixtures.WorkerContainerFixture;
@@ -102,9 +103,9 @@ final class WorkerStreamingSmokeFixture implements AutoCloseable {
     return worker;
   }
 
-  void stopStreamSessionsAndClose(Collection<UUID> streamSessionIds) {
+  void stopStreamSessionsAndClose(Collection<StreamSessionRegistration> registrations) {
     try {
-      streamSessionIds.forEach(workerSessions::stopStreamSession);
+      registrations.forEach(workerSessions::stopStreamSession);
     } finally {
       close();
     }

@@ -15,6 +15,7 @@ import com.streamarr.server.services.streaming.VariantRequirements;
 import com.streamarr.server.services.streaming.WorkerVerifiedCodecFamilies;
 import com.streamarr.server.services.streaming.decision.WorkerVideoCopySupport;
 import com.streamarr.server.services.streaming.remote.JobDispatch;
+import com.streamarr.server.services.streaming.remote.StreamSessionJob;
 import com.streamarr.server.services.streaming.remote.WorkerSessions;
 import java.nio.file.Path;
 import java.time.Duration;
@@ -39,7 +40,7 @@ public final class RemoteTranscodeExecutor implements TranscodeExecutor {
 
   @Override
   public TranscodeHandle start(TranscodeRequest request) {
-    var job = jobMapper.map(request);
+    var job = new StreamSessionJob(request.registration(), jobMapper.map(request));
     return sessions
         .dispatch(job, request.pinnedEncoder())
         .map(accepted -> handleFor(accepted, request))
@@ -49,7 +50,7 @@ public final class RemoteTranscodeExecutor implements TranscodeExecutor {
 
   @Override
   public TargetedStart start(TranscodeRequest request, ExecutionTargetId target) {
-    var job = jobMapper.map(request);
+    var job = new StreamSessionJob(request.registration(), jobMapper.map(request));
     return switch (sessions.dispatchTo(target, job, request.pinnedEncoder())) {
       case JobDispatch.Dispatched accepted ->
           new TargetedStart.Accepted(handleFor(accepted, request));
@@ -65,18 +66,18 @@ public final class RemoteTranscodeExecutor implements TranscodeExecutor {
 
   @Override
   public void stop(StreamSessionRegistration registration) {
-    sessions.stopStreamSession(registration.streamSessionId());
+    sessions.stopStreamSession(registration);
   }
 
   @Override
   public void destroySession(StreamSessionRegistration registration) {
-    sessions.destroyStreamSession(registration.streamSessionId());
+    sessions.destroyStreamSession(registration);
   }
 
   @Override
   public void stopVariant(
       StreamSessionRegistration registration, String variantLabel, UUID attemptId) {
-    sessions.stopVariant(registration.streamSessionId(), variantLabel, attemptId);
+    sessions.stopVariant(registration, variantLabel, attemptId);
   }
 
   @Override
@@ -95,24 +96,24 @@ public final class RemoteTranscodeExecutor implements TranscodeExecutor {
 
   @Override
   public boolean isRunning(StreamSessionRegistration registration, String variantLabel) {
-    return sessions.isRunning(registration.streamSessionId(), variantLabel);
+    return sessions.isRunning(registration, variantLabel);
   }
 
   @Override
   public Optional<ExecutionTargetId> runningExecutionTarget(
       StreamSessionRegistration registration, String variantLabel) {
-    return sessions.runningExecutionTarget(registration.streamSessionId(), variantLabel);
+    return sessions.runningExecutionTarget(registration, variantLabel);
   }
 
   @Override
   public Optional<TranscodeFailure> terminalFailure(StreamSessionRegistration registration) {
-    return sessions.terminalFailure(registration.streamSessionId());
+    return sessions.terminalFailure(registration);
   }
 
   @Override
   public boolean hasHardwareEncoderFailed(
       StreamSessionRegistration registration, String variantLabel) {
-    return sessions.hasHardwareEncoderFailed(registration.streamSessionId(), variantLabel);
+    return sessions.hasHardwareEncoderFailed(registration, variantLabel);
   }
 
   @Override

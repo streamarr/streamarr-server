@@ -2,11 +2,13 @@ package com.streamarr.server.services.streaming.remote;
 
 import static com.streamarr.server.domain.streaming.EncoderInventory.Scope.FREE_NOW;
 import static com.streamarr.server.domain.streaming.EncoderInventory.Scope.VERIFIED;
+import static com.streamarr.server.fixtures.Registrations.reg;
 import static com.streamarr.server.fixtures.RemoteWorkerFixtures.SOURCE_NAMESPACE_ID;
 import static com.streamarr.server.fixtures.RemoteWorkerFixtures.streamCopyDecision;
 import static com.streamarr.server.services.streaming.remote.LiveWorkerConnectionRegistryFixture.registration;
 import static com.streamarr.server.services.streaming.remote.LiveWorkerConnectionRegistryFixture.startBlocked;
 import static com.streamarr.server.services.streaming.remote.LiveWorkerConnectionRegistryFixture.variantJob;
+import static com.streamarr.server.services.streaming.remote.RegisteredJobs.registered;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatNoException;
 import static org.assertj.core.api.Assertions.assertThatNullPointerException;
@@ -180,15 +182,15 @@ class WorkerSessionsTest {
     assertNotStarted(() ->
         sessions.availableSlots(
             sourceNamespaceId, streamCopyDecision(), Optional.of(pinnedEncoder)));
-    assertNotStarted(() -> sessions.dispatch(job, Optional.of(pinnedEncoder)));
+    assertNotStarted(() -> sessions.dispatch(registered(job), Optional.of(pinnedEncoder)));
     assertNotStarted(() -> sessions.hasConnectedWorker(sourceNamespaceId));
     assertNotStarted(() -> sessions.encoders(sourceNamespaceId, FREE_NOW));
     assertNotStarted(() -> sessions.encoders(sourceNamespaceId, VERIFIED));
-    assertNotStarted(() -> sessions.stopVariant(UUID.randomUUID(), "720p", UUID.randomUUID()));
-    assertNotStarted(() -> sessions.stopStreamSession(UUID.randomUUID()));
-    assertNotStarted(() -> sessions.terminalFailure(UUID.randomUUID()));
+    assertNotStarted(() -> sessions.stopVariant(reg(UUID.randomUUID()), "720p", UUID.randomUUID()));
+    assertNotStarted(() -> sessions.stopStreamSession(reg(UUID.randomUUID())));
+    assertNotStarted(() -> sessions.terminalFailure(reg(UUID.randomUUID())));
     assertNotStarted(() -> sessions.refusedCopyStart(UUID.randomUUID()));
-    assertNotStarted(() -> sessions.destroyStreamSession(UUID.randomUUID()));
+    assertNotStarted(() -> sessions.destroyStreamSession(reg(UUID.randomUUID())));
   }
 
   @Test
@@ -198,7 +200,7 @@ class WorkerSessionsTest {
     var job = VariantJob.getDefaultInstance();
 
     assertThatNullPointerException()
-        .isThrownBy(() -> sessions.dispatch(job, null))
+        .isThrownBy(() -> sessions.dispatch(registered(job), null))
         .withMessageContaining("pinnedEncoder");
   }
 
@@ -210,7 +212,7 @@ class WorkerSessionsTest {
     var job = VariantJob.getDefaultInstance();
 
     assertThatNullPointerException()
-        .isThrownBy(() -> sessions.dispatchTo(target, job, null))
+        .isThrownBy(() -> sessions.dispatchTo(target, registered(job), null))
         .withMessageContaining("pinnedEncoder");
   }
 
@@ -260,7 +262,7 @@ class WorkerSessionsTest {
     ORDINARY {
       @Override
       boolean send(WorkerSessions sessions, ReportingWorker worker) {
-        return sessions.dispatch(variantJob(), Optional.empty()).isPresent();
+        return sessions.dispatch(registered(variantJob()), Optional.empty()).isPresent();
       }
 
       // A later ordinary dispatch waits on the sessions monitor with close, so it may enter first.
@@ -272,7 +274,8 @@ class WorkerSessionsTest {
     NAMED {
       @Override
       boolean send(WorkerSessions sessions, ReportingWorker worker) {
-        return sessions.dispatchTo(worker.executionTarget(), variantJob(), Optional.empty())
+        return sessions.dispatchTo(
+                worker.executionTarget(), registered(variantJob()), Optional.empty())
             instanceof JobDispatch.Dispatched;
       }
 

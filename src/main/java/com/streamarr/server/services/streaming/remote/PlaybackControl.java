@@ -1,6 +1,7 @@
 package com.streamarr.server.services.streaming.remote;
 
 import com.streamarr.server.domain.streaming.ExecutionTargetId;
+import com.streamarr.server.domain.streaming.StreamSessionRegistration;
 import io.micrometer.core.instrument.Counter;
 import io.micrometer.core.instrument.MeterRegistry;
 import java.time.Duration;
@@ -31,18 +32,18 @@ final class PlaybackControl {
             .register(meterRegistry);
   }
 
-  boolean stopVariant(UUID streamSessionId, String variantLabel, UUID attemptId) {
+  boolean stopVariant(StreamSessionRegistration registration, String variantLabel, UUID attemptId) {
     // A stop can find the attempt from reservation through send. Before reservation it returns
     // false, even during placement checks. Playback receives its handle only after dispatch.
     return jobAttempts
-        .assignment(streamSessionId, variantLabel, attemptId)
+        .assignment(registration, variantLabel, attemptId)
         .filter(attempt -> registry.isCurrent(attempt.route))
         .map(jobAttempts::tryStop)
         .orElse(false);
   }
 
-  void stopStreamSession(UUID streamSessionId) {
-    registry.stopStreamSession(streamSessionId);
+  void stopStreamSession(StreamSessionRegistration registration) {
+    registry.stopStreamSession(registration);
   }
 
   void yieldToSeek(ExecutionTargetId target, Set<UUID> jobAttemptIds, Duration holdLimit) {
@@ -63,17 +64,18 @@ final class PlaybackControl {
     }
   }
 
-  void destroyStreamSession(UUID streamSessionId) {
-    registry.destroyStreamSession(streamSessionId);
+  void destroyStreamSession(StreamSessionRegistration registration) {
+    registry.destroyStreamSession(registration);
   }
 
-  boolean isRunning(UUID streamSessionId, String variantLabel) {
-    return runningExecutionTarget(streamSessionId, variantLabel).isPresent();
+  boolean isRunning(StreamSessionRegistration registration, String variantLabel) {
+    return runningExecutionTarget(registration, variantLabel).isPresent();
   }
 
-  Optional<ExecutionTargetId> runningExecutionTarget(UUID streamSessionId, String variantLabel) {
+  Optional<ExecutionTargetId> runningExecutionTarget(
+      StreamSessionRegistration registration, String variantLabel) {
     return jobAttempts
-        .runningRoutes(streamSessionId, variantLabel)
+        .runningRoutes(registration, variantLabel)
         .filter(registry::isCurrent)
         .map(JobAttemptRoute::executionTargetId)
         .findFirst();

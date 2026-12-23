@@ -292,7 +292,7 @@ class SeekPriorityIT {
     assertThat(yieldsUntilTheSteadyAttemptStops(steadyWorker, steady)).isEmpty();
     assertThat(
             sessions.stopVariant(
-                seeking.sessionId(), "480p", ProtoUuid.fromProto(seekJob.getJobAttemptId())))
+                reg(seeking.sessionId()), "480p", ProtoUuid.fromProto(seekJob.getJobAttemptId())))
         .isTrue();
     assertThat(
             seekWorker.responsesThrough(EstablishWorkerSessionResponse::hasStopVariant).stream()
@@ -861,7 +861,7 @@ class SeekPriorityIT {
       LoopbackWorker worker, Playing steady) throws InterruptedException {
     assertThat(
             sessions.stopVariant(
-                steady.sessionId(),
+                reg(steady.sessionId()),
                 steady.job().getVariant().getVariantLabel(),
                 ProtoUuid.fromProto(steady.job().getJobAttemptId())))
         .isTrue();

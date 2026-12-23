@@ -134,7 +134,7 @@ class EncoderPresetSmokeTest {
     }
 
     workerFixture.stopStreamSessionsAndClose(
-        runtimeRegistry.findAll().stream().map(StreamSession::getSessionId).toList());
+        runtimeRegistry.findAll().stream().map(StreamSession::getRegistration).toList());
   }
 
   // Automatic resolves to faster for libx264. The options are x264's own definitions of faster and

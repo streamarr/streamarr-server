@@ -190,10 +190,11 @@ class RemoteFormatFailureIT {
 
             try {
               var listenerSessions = sessions.get(5, TimeUnit.SECONDS);
-              assertThat(listenerSessions.terminalFailure(mismatch.streamSessionId()))
+              assertThat(listenerSessions.terminalFailure(reg(mismatch.streamSessionId())))
                   .contains(TranscodeFailure.OUTPUT_MISMATCH);
               tasks
-                  .submit(() -> listenerSessions.destroyStreamSession(mismatch.streamSessionId()))
+                  .submit(
+                      () -> listenerSessions.destroyStreamSession(reg(mismatch.streamSessionId())))
                   .get(5, TimeUnit.SECONDS);
               handled.complete(null);
             } catch (Exception failure) {

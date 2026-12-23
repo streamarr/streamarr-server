@@ -1,6 +1,8 @@
 package com.streamarr.server.services.streaming.remote;
 
+import static com.streamarr.server.fixtures.Registrations.reg;
 import static com.streamarr.server.fixtures.RemoteWorkerFixtures.softwareEncoder;
+import static com.streamarr.server.services.streaming.remote.RegisteredJobs.registered;
 import static com.streamarr.server.services.streaming.remote.protocol.ProtoUuid.fromProto;
 import static com.streamarr.server.services.streaming.remote.protocol.ProtoUuid.toProto;
 import static org.assertj.core.api.Assertions.assertThat;
@@ -538,14 +540,14 @@ class AudioRenditionUploadTest {
               .setExecution(
                   TranscodeExecution.newBuilder().setStartSequenceNumber(startSequenceNumber))
               .build();
-      assertThat(sessions.dispatch(job, Optional.empty())).isPresent();
+      assertThat(sessions.dispatch(registered(job), Optional.empty())).isPresent();
       return job;
     }
 
     private VariantJob replaceAt(VariantJob first, int segment) {
       assertThat(
               sessions.stopVariant(
-                  streamSessionId,
+                  reg(streamSessionId),
                   first.getVariant().getVariantLabel(),
                   fromProto(first.getJobAttemptId())))
           .isTrue();
@@ -559,7 +561,7 @@ class AudioRenditionUploadTest {
               .setJobAttemptId(toProto(UUID.randomUUID()))
               .setExecution(first.getExecution().toBuilder().setStartSequenceNumber(segment))
               .build();
-      assertThat(sessions.dispatch(replacement, Optional.empty())).isPresent();
+      assertThat(sessions.dispatch(registered(replacement), Optional.empty())).isPresent();
       return replacement;
     }
 
@@ -598,7 +600,7 @@ class AudioRenditionUploadTest {
     }
 
     private boolean isRunning(VariantJob job) {
-      return sessions.isRunning(streamSessionId, job.getVariant().getVariantLabel());
+      return sessions.isRunning(reg(streamSessionId), job.getVariant().getVariantLabel());
     }
 
     private long stopsSentFor(VariantJob job) {

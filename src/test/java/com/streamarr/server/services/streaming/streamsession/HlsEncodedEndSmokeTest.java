@@ -152,7 +152,7 @@ class HlsEncodedEndSmokeTest {
     }
 
     workerFixture.stopStreamSessionsAndClose(
-        runtimeRegistry.findAll().stream().map(StreamSession::getSessionId).toList());
+        runtimeRegistry.findAll().stream().map(StreamSession::getRegistration).toList());
   }
 
   // 288 frames at 23.976 fps end the video at 12.012 s, and no frame starts after 12 s.

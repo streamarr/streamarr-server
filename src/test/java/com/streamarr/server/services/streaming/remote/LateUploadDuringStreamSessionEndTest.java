@@ -1,8 +1,10 @@
 package com.streamarr.server.services.streaming.remote;
 
+import static com.streamarr.server.fixtures.Registrations.reg;
 import static com.streamarr.server.services.streaming.remote.LiveWorkerConnectionRegistryFixture.registration;
 import static com.streamarr.server.services.streaming.remote.LiveWorkerConnectionRegistryFixture.startBlocked;
 import static com.streamarr.server.services.streaming.remote.LiveWorkerConnectionRegistryFixture.variantJob;
+import static com.streamarr.server.services.streaming.remote.RegisteredJobs.registered;
 import static com.streamarr.server.services.streaming.remote.protocol.ProtoUuid.fromProto;
 import static org.assertj.core.api.Assertions.assertThat;
 
@@ -68,7 +70,8 @@ class LateUploadDuringStreamSessionEndTest {
                 () -> leaving.upload(leaving.segmentOf(lateJob, "segment0.m4s")));
         var end =
             startBlocked(
-                new FutureTask<Void>(() -> sessions.destroyStreamSession(streamSessionId), null));
+                new FutureTask<Void>(
+                    () -> sessions.destroyStreamSession(reg(streamSessionId)), null));
         leaving.disconnect();
         stoppedStore.releasePublication();
         assertThat(end).succeedsWithin(BOUND);
@@ -99,7 +102,10 @@ class LateUploadDuringStreamSessionEndTest {
   private static ReportingWorker connectAndStart(
       InProcessListener listener, UUID workerId, VariantJob job) {
     var worker = ReportingWorker.connect(listener, registration(workerId, 1));
-    assertThat(listener.sessions().dispatchTo(worker.executionTarget(), job, Optional.empty()))
+    assertThat(
+            listener
+                .sessions()
+                .dispatchTo(worker.executionTarget(), registered(job), Optional.empty()))
         .isInstanceOf(JobDispatch.Dispatched.class);
     return worker;
   }
