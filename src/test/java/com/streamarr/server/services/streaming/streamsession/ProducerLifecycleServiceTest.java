@@ -279,7 +279,7 @@ class ProducerLifecycleServiceTest {
 
   private void suspendHandle(StreamSession session) {
     session.setHandle(mintHandle(1L, TranscodeStatus.SUSPENDED));
-    transcodeExecutor.markDead(session.getSessionId());
+    transcodeExecutor.markDead(session.getStreamSessionId());
   }
 
   @Test
@@ -289,7 +289,7 @@ class ProducerLifecycleServiceTest {
     segmentStore.addSegment(session.getRegistration(), "segment0.m4s", new byte[] {1});
     var startsBefore = transcodeExecutor.getStartedRequests().size();
 
-    recoverAt(session.getSessionId(), StreamSession.defaultVariant(), "segment100.m4s");
+    recoverAt(session.getStreamSessionId(), StreamSession.defaultVariant(), "segment100.m4s");
 
     // Segments are addressed on the absolute timeline, so earlier segments stay valid.
     assertThat(transcodeExecutor.getStartedRequests()).hasSize(startsBefore + 1);
@@ -304,7 +304,7 @@ class ProducerLifecycleServiceTest {
     suspendHandle(session);
     segmentStore.addSegment(session.getRegistration(), "segment5.m4s", new byte[] {0x47});
 
-    recoverAt(session.getSessionId(), StreamSession.defaultVariant(), "segment5.m4s");
+    recoverAt(session.getStreamSessionId(), StreamSession.defaultVariant(), "segment5.m4s");
 
     assertThat(session.getHandle().orElseThrow().status()).isEqualTo(TranscodeStatus.SUSPENDED);
   }
@@ -337,7 +337,7 @@ class ProducerLifecycleServiceTest {
     session.setLastAccessedAt(Instant.now().minusSeconds(200));
     var oldAccessTime = session.getLastAccessedAt();
 
-    recoverAt(session.getSessionId(), StreamSession.defaultVariant(), "segment5.m4s");
+    recoverAt(session.getStreamSessionId(), StreamSession.defaultVariant(), "segment5.m4s");
 
     assertThat(session.getLastAccessedAt()).isAfter(oldAccessTime);
     assertThat(session.getHandle().orElseThrow().status()).isEqualTo(TranscodeStatus.ACTIVE);
@@ -351,7 +351,7 @@ class ProducerLifecycleServiceTest {
     var session = startedSession();
     suspendHandle(session);
 
-    recoverAt(session.getSessionId(), StreamSession.defaultVariant(), segmentName);
+    recoverAt(session.getStreamSessionId(), StreamSession.defaultVariant(), segmentName);
 
     assertThat(
             transcodeExecutor.isRunning(session.getRegistration(), StreamSession.defaultVariant()))
@@ -368,7 +368,8 @@ class ProducerLifecycleServiceTest {
     var session = midTimelineSession();
     var startedBefore = transcodeExecutor.getStartedRequests().size();
 
-    var result = recoverAt(session.getSessionId(), StreamSession.defaultVariant(), "init.mp4");
+    var result =
+        recoverAt(session.getStreamSessionId(), StreamSession.defaultVariant(), "init.mp4");
 
     // init.mp4 carries no index; it must never be read as segment 0 and drag the run to the top.
     assertThat(result).isEqualTo(RecoveryResult.WAITING);
@@ -381,10 +382,10 @@ class ProducerLifecycleServiceTest {
     var session = midTimelineSession();
     var suspended = session.getHandle().orElseThrow().withStatus(TranscodeStatus.SUSPENDED);
     session.setHandle(suspended);
-    transcodeExecutor.markDead(session.getSessionId());
+    transcodeExecutor.markDead(session.getStreamSessionId());
     var startedBefore = transcodeExecutor.getStartedRequests().size();
 
-    recoverAt(session.getSessionId(), StreamSession.defaultVariant(), "init.mp4");
+    recoverAt(session.getStreamSessionId(), StreamSession.defaultVariant(), "init.mp4");
 
     var resumed = startedSince(startedBefore);
     assertThat(resumed)
@@ -406,7 +407,7 @@ class ProducerLifecycleServiceTest {
     var session = startedSession();
     suspendHandle(session);
 
-    recoverAt(session.getSessionId(), StreamSession.defaultVariant(), "init.mp4");
+    recoverAt(session.getStreamSessionId(), StreamSession.defaultVariant(), "init.mp4");
 
     assertThat(session.getHandle().orElseThrow().status()).isEqualTo(TranscodeStatus.ACTIVE);
     var lastRequest = transcodeExecutor.getStartedRequests().getLast();
@@ -422,7 +423,7 @@ class ProducerLifecycleServiceTest {
     lifecycle.suspendIfLastAccessedBefore(session.getRegistration(), Instant.MAX);
     var startedBefore = transcodeExecutor.getStartedRequests().size();
 
-    recoverAt(session.getSessionId(), "480p", "480p/segment5.m4s");
+    recoverAt(session.getStreamSessionId(), "480p", "480p/segment5.m4s");
 
     assertThat(startedSince(startedBefore))
         .singleElement()
@@ -445,7 +446,7 @@ class ProducerLifecycleServiceTest {
     lifecycle.settleCompletedJobAttempt(completionEndingEarly(session, "480p", 40));
     var startedBefore = transcodeExecutor.getStartedRequests().size();
 
-    recoverAt(session.getSessionId(), "480p", "480p/segment100.m4s");
+    recoverAt(session.getStreamSessionId(), "480p", "480p/segment100.m4s");
 
     assertThat(startedSince(startedBefore))
         .singleElement()
@@ -461,7 +462,7 @@ class ProducerLifecycleServiceTest {
   void shouldKeepTheJobAttemptAtTheLastSegmentWithSourceMediaWhenALaterRequestLiesPastTheEnd() {
     var session = startedLadderSession();
     lifecycle.settleCompletedJobAttempt(completionEndingEarly(session, "480p", 40));
-    recoverAt(session.getSessionId(), "480p", "480p/segment100.m4s");
+    recoverAt(session.getStreamSessionId(), "480p", "480p/segment100.m4s");
     var paddingAttempt = session.getVariantHandle("480p").orElseThrow().attemptId();
     assertThat(transcodeExecutor.getStartedRequests().getLast())
         .satisfies(started -> {
@@ -470,7 +471,7 @@ class ProducerLifecycleServiceTest {
         });
     var startedBefore = transcodeExecutor.getStartedRequests().size();
 
-    recoverAt(session.getSessionId(), "480p", "480p/segment110.m4s");
+    recoverAt(session.getStreamSessionId(), "480p", "480p/segment110.m4s");
 
     assertThat(startedSince(startedBefore)).isEmpty();
     assertThat(session.getVariantHandle("480p").orElseThrow().attemptId())
@@ -486,7 +487,7 @@ class ProducerLifecycleServiceTest {
     lifecycle.settleCompletedJobAttempt(completionEndingEarly(session, "480p", 40));
     var startedBefore = transcodeExecutor.getStartedRequests().size();
 
-    recoverAt(session.getSessionId(), "480p", "480p/segment30.m4s");
+    recoverAt(session.getStreamSessionId(), "480p", "480p/segment30.m4s");
 
     assertThat(startedSince(startedBefore))
         .singleElement()
@@ -521,7 +522,7 @@ class ProducerLifecycleServiceTest {
           + " nothing past the segments already stored")
   void shouldExhaustRecoveryWhenReplacementsAtTheLastSegmentWithSourceMediaStoreNothingNew() {
     var session = startedSession();
-    var sessionId = session.getSessionId();
+    var sessionId = session.getStreamSessionId();
     lifecycle.settleCompletedJobAttempt(
         completionEndingEarly(session, StreamSession.defaultVariant(), 40));
     recoverAt(sessionId, StreamSession.defaultVariant(), "segment100.m4s");
@@ -577,7 +578,7 @@ class ProducerLifecycleServiceTest {
       "Should stop no video variant when a media segment of a variant that the player has since left is delivered")
   void shouldStopNoVideoVariantWhenAMediaSegmentOfAVariantThatThePlayerHasSinceLeftIsDelivered() {
     var session = startedLadderSession();
-    var sessionId = session.getSessionId();
+    var sessionId = session.getStreamSessionId();
     var played = lifecycle.prepareRequestedVariant(reg(sessionId), "480p", "480p/segment0.m4s");
     lifecycle.completeVariantSwitch(played);
     lifecycle.prepareRequestedVariant(reg(sessionId), "1080p", "1080p/segment1.m4s");
@@ -594,7 +595,7 @@ class ProducerLifecycleServiceTest {
       "Should announce a change of the requested variant when a media-segment request names another"
           + " variant than the newest request")
   void shouldAnnounceAChangeOfTheRequestedVariantWhenAMediaSegmentRequestNamesAnotherVariant() {
-    var sessionId = startedLadderSession().getSessionId();
+    var sessionId = startedLadderSession().getStreamSessionId();
 
     lifecycle.prepareRequestedVariant(reg(sessionId), "480p", "480p/segment0.m4s");
     lifecycle.prepareRequestedVariant(reg(sessionId), "1080p", "1080p/segment1.m4s");
@@ -609,7 +610,7 @@ class ProducerLifecycleServiceTest {
       "Should announce no change of the requested variant when a request keeps the variant or asks"
           + " for another variant's initialization segment")
   void shouldAnnounceNoChangeOfTheRequestedVariantWhenARequestKeepsItOrAsksForAnInitSegment() {
-    var sessionId = startedLadderSession().getSessionId();
+    var sessionId = startedLadderSession().getStreamSessionId();
     lifecycle.prepareRequestedVariant(reg(sessionId), "480p", "480p/segment0.m4s");
     events.clear();
 
@@ -627,7 +628,7 @@ class ProducerLifecycleServiceTest {
     transcodeExecutor.limitJobSlots(3);
     var others = List.of(startedLadderSession(), startedLadderSession());
     var session = startedLadderSession();
-    var sessionId = session.getSessionId();
+    var sessionId = session.getStreamSessionId();
     var played = lifecycle.prepareRequestedVariant(reg(sessionId), "480p", "480p/segment0.m4s");
     lifecycle.completeVariantSwitch(played);
 
@@ -660,7 +661,7 @@ class ProducerLifecycleServiceTest {
                     "1080p",
                     new VariantEncoder(h264Nvenc(), EncoderPreset.FASTER)))
             .build();
-    var sessionId = session.getSessionId();
+    var sessionId = session.getStreamSessionId();
     lifecycle.register(session);
     lifecycle.startFirstListedVariant(session);
     var played = lifecycle.prepareRequestedVariant(reg(sessionId), "480p", "480p/segment0.m4s");
@@ -699,7 +700,7 @@ class ProducerLifecycleServiceTest {
   // the running 1080p.
   private StreamSession switchingLadderSession(ProducerLifecycleService lifecycle) {
     var session = defaultLadderSessionBuilder().build();
-    var sessionId = session.getSessionId();
+    var sessionId = session.getStreamSessionId();
     lifecycle.register(session);
     lifecycle.startFirstListedVariant(session);
     var played = lifecycle.prepareRequestedVariant(reg(sessionId), "480p", "480p/segment0.m4s");
@@ -727,12 +728,12 @@ class ProducerLifecycleServiceTest {
           executor.submit(() ->
               sessionMutex.parkAfterTakingAnotherMutex(() ->
                   parkingLifecycle.stopLeftVariantOfAnotherStreamSession(
-                      first.getSessionId(), first.getTranscodeDecision())));
+                      first.getStreamSessionId(), first.getTranscodeDecision())));
       var secondLooks =
           executor.submit(() ->
               sessionMutex.parkAfterTakingAnotherMutex(() ->
                   parkingLifecycle.stopLeftVariantOfAnotherStreamSession(
-                      second.getSessionId(), second.getTranscodeDecision())));
+                      second.getStreamSessionId(), second.getTranscodeDecision())));
       sessionMutex.awaitParked();
       sessionMutex.release();
 
@@ -742,7 +743,8 @@ class ProducerLifecycleServiceTest {
 
     var stopped = transcodeExecutor.getStoppedVariants();
     assertThat(stopped.subList(stoppedBefore, stopped.size()))
-        .containsExactlyInAnyOrder(first.getSessionId() + "/480p", second.getSessionId() + "/480p");
+        .containsExactlyInAnyOrder(
+            first.getStreamSessionId() + "/480p", second.getStreamSessionId() + "/480p");
     assertThat(first.getVariantHandles()).containsOnlyKeys("1080p");
     assertThat(second.getVariantHandles()).containsOnlyKeys("1080p");
   }
@@ -771,7 +773,7 @@ class ProducerLifecycleServiceTest {
   void shouldProtectASwitchFromAnOlderSeekWhenItStartsImmediatelyOrAfterLocalReclaim(
       int slots, int refusals) {
     var session = startedLadderSession();
-    var id = session.getSessionId();
+    var id = session.getStreamSessionId();
     lifecycle.completeVariantSwitch(
         lifecycle.prepareRequestedVariant(reg(id), "480p", "480p/segment0.m4s"));
     transcodeExecutor.limitJobSlots(slots);
@@ -879,7 +881,7 @@ class ProducerLifecycleServiceTest {
     var donor = switchingLadderSession(lifecycle);
     var session = defaultLadderSessionBuilder().build();
     lifecycle.register(session);
-    var id = session.getSessionId();
+    var id = session.getStreamSessionId();
     segmentStore.addSegment(reg(id), "480p/segment2.m4s", new byte[] {2});
     transcodeExecutor.limitJobSlots(2);
 
@@ -945,7 +947,7 @@ class ProducerLifecycleServiceTest {
         };
     lifecycle = lifecycleWith(new MutexFactory<>());
     var switching = switchingLadderSession(lifecycle);
-    var recovering = startedLadderSession().getSessionId();
+    var recovering = startedLadderSession().getStreamSessionId();
     var request = lifecycle.prepareRequestedVariant(reg(recovering), "480p", "480p/segment1.m4s");
     transcodeExecutor.markDead(recovering, "480p");
     transcodeExecutor.limitJobSlots(2);
@@ -965,7 +967,7 @@ class ProducerLifecycleServiceTest {
     lifecycle = lifecycleWith(new MutexFactory<>());
     var firstSwitch = switchingLadderSession(lifecycle);
     var secondSwitch = switchingLadderSession(lifecycle);
-    var recovering = startedLadderSession().getSessionId();
+    var recovering = startedLadderSession().getStreamSessionId();
     var request = lifecycle.prepareRequestedVariant(reg(recovering), "480p", "480p/segment1.m4s");
     transcodeExecutor.markDead(recovering, "480p");
     transcodeExecutor.limitJobSlots(0);
@@ -1116,7 +1118,7 @@ class ProducerLifecycleServiceTest {
     lifecycle.suspendIfLastAccessedBefore(session.getRegistration(), Instant.MAX);
     var startedBefore = transcodeExecutor.getStartedRequests().size();
 
-    var result = recoverAt(session.getSessionId(), "2160p", "2160p/segment5.m4s");
+    var result = recoverAt(session.getStreamSessionId(), "2160p", "2160p/segment5.m4s");
 
     assertThat(result).isEqualTo(RecoveryResult.SESSION_GONE);
     assertThat(startedSince(startedBefore)).isEmpty();
@@ -1129,9 +1131,9 @@ class ProducerLifecycleServiceTest {
   void shouldRelocateTheTranscodeWhenTheRequestedSegmentIsBehindTheEncoderStart() {
     var session = startedSession();
     // Move the encoder forward first: segment50 is far ahead of fresh output.
-    recoverAt(session.getSessionId(), StreamSession.defaultVariant(), "segment50.m4s");
+    recoverAt(session.getStreamSessionId(), StreamSession.defaultVariant(), "segment50.m4s");
 
-    recoverAt(session.getSessionId(), StreamSession.defaultVariant(), "segment10.m4s");
+    recoverAt(session.getStreamSessionId(), StreamSession.defaultVariant(), "segment10.m4s");
 
     // The encoder started at segment50 and will never produce segment10.
     assertThat(transcodeExecutor.getStartedRequests()).hasSize(3);
@@ -1149,7 +1151,7 @@ class ProducerLifecycleServiceTest {
     lifecycle.prepareRequestedVariant(
         steady.getRegistration(), StreamSession.defaultVariant(), "segment0.m4s");
     var relocated = startedSession();
-    var sessionId = relocated.getSessionId();
+    var sessionId = relocated.getStreamSessionId();
     publishDefaultSegments(relocated, 21, 31);
     var older =
         lifecycle.prepareRequestedVariant(
@@ -1162,7 +1164,7 @@ class ProducerLifecycleServiceTest {
     publishDefaultSegments(relocated, 32, 32);
     var seeking = startedSession();
 
-    recoverAt(seeking.getSessionId(), StreamSession.defaultVariant(), "segment100.m4s");
+    recoverAt(seeking.getStreamSessionId(), StreamSession.defaultVariant(), "segment100.m4s");
 
     assertThat(transcodeExecutor.yields().getLast().jobAttemptIds())
         .containsExactly(steady.getHandle().orElseThrow().attemptId());
@@ -1177,13 +1179,15 @@ class ProducerLifecycleServiceTest {
     publishDefaultSegments(steady, 1, 9);
     lifecycle.prepareRequestedVariant(
         steady.getRegistration(), StreamSession.defaultVariant(), "segment0.m4s");
-    recoverAt(startedSession().getSessionId(), StreamSession.defaultVariant(), "segment100.m4s");
+    recoverAt(
+        startedSession().getStreamSessionId(), StreamSession.defaultVariant(), "segment100.m4s");
     var secondSteady = startedSession();
     publishDefaultSegments(secondSteady, 1, 9);
     lifecycle.prepareRequestedVariant(
         secondSteady.getRegistration(), StreamSession.defaultVariant(), "segment0.m4s");
 
-    recoverAt(startedSession().getSessionId(), StreamSession.defaultVariant(), "segment200.m4s");
+    recoverAt(
+        startedSession().getStreamSessionId(), StreamSession.defaultVariant(), "segment200.m4s");
 
     assertThat(transcodeExecutor.yields().getLast().jobAttemptIds())
         .containsExactlyInAnyOrder(
@@ -1204,7 +1208,7 @@ class ProducerLifecycleServiceTest {
     lifecycle.prepareRequestedVariant(
         steady.getRegistration(), StreamSession.defaultVariant(), "segment0.m4s");
     var relocated = startedSession();
-    var sessionId = relocated.getSessionId();
+    var sessionId = relocated.getStreamSessionId();
     publishDefaultSegments(relocated, 21, 31);
     var older =
         lifecycle.prepareRequestedVariant(
@@ -1219,7 +1223,7 @@ class ProducerLifecycleServiceTest {
     publishDefaultSegments(relocated, 32, 32);
     var seeking = startedSession();
 
-    recoverAt(seeking.getSessionId(), StreamSession.defaultVariant(), "segment100.m4s");
+    recoverAt(seeking.getStreamSessionId(), StreamSession.defaultVariant(), "segment100.m4s");
 
     assertThat(transcodeExecutor.yields().getLast().jobAttemptIds())
         .containsExactly(steady.getHandle().orElseThrow().attemptId());
@@ -1233,7 +1237,7 @@ class ProducerLifecycleServiceTest {
           + " before that seek")
   void shouldNameTheJobAttemptOfAPlayerThatSeeksBackWhenItsLastReportIsFromBeforeThatSeek() {
     var steady = startedSession();
-    recoverAt(steady.getSessionId(), StreamSession.defaultVariant(), "segment50.m4s");
+    recoverAt(steady.getStreamSessionId(), StreamSession.defaultVariant(), "segment50.m4s");
     steady.updatePlaybackState(300, PlaybackState.PAUSED);
     var reportedAt = steady.getLatestTimelineReport().orElseThrow().reportedAt();
     clock.advance(Duration.between(clock.instant(), reportedAt.plusSeconds(1)));
@@ -1245,7 +1249,7 @@ class ProducerLifecycleServiceTest {
     lifecycle.segmentRequestEnded(seekBack);
     var seeking = startedSession();
 
-    recoverAt(seeking.getSessionId(), StreamSession.defaultVariant(), "segment100.m4s");
+    recoverAt(seeking.getStreamSessionId(), StreamSession.defaultVariant(), "segment100.m4s");
 
     assertThat(transcodeExecutor.yields().getLast().jobAttemptIds())
         .containsExactly(steady.getHandle().orElseThrow().attemptId());
@@ -1262,7 +1266,7 @@ class ProducerLifecycleServiceTest {
     lifecycle.prepareRequestedVariant(
         steady.getRegistration(), StreamSession.defaultVariant(), "segment0.m4s");
     var replaced = startedSession();
-    var sessionId = replaced.getSessionId();
+    var sessionId = replaced.getStreamSessionId();
     var earlierAttempt = replaced.getHandle().orElseThrow().attemptId();
     publishDefaultSegments(replaced, 21, 40);
     var seek =
@@ -1275,7 +1279,7 @@ class ProducerLifecycleServiceTest {
     publications.onMediaSegmentPublished(published(replaced, earlierAttempt, 41));
     var seeking = startedSession();
 
-    recoverAt(seeking.getSessionId(), StreamSession.defaultVariant(), "segment100.m4s");
+    recoverAt(seeking.getStreamSessionId(), StreamSession.defaultVariant(), "segment100.m4s");
 
     assertThat(replaced.getHandle().orElseThrow().attemptId()).isNotEqualTo(earlierAttempt);
     assertThat(transcodeExecutor.yields().getLast().jobAttemptIds())
@@ -1299,7 +1303,7 @@ class ProducerLifecycleServiceTest {
     end(ended);
     var restarted =
         defaultSessionBuilder()
-            .registration(StreamSessionRegistration.forStartOf(ended.getSessionId()))
+            .registration(StreamSessionRegistration.forStartOf(ended.getStreamSessionId()))
             .build();
     lifecycle.register(restarted);
     lifecycle.startFirstListedVariant(restarted);
@@ -1320,7 +1324,7 @@ class ProducerLifecycleServiceTest {
   void
       shouldNameARestartedStreamSessionsJobAttemptForASeekWhenALateUploadArrivedBetweenItsEndAndItsRestart() {
     var ended = startedSession();
-    var sessionId = ended.getSessionId();
+    var sessionId = ended.getStreamSessionId();
     var lateUpload = published(ended, ended.getHandle().orElseThrow().attemptId(), 5);
     end(ended);
     publications.onMediaSegmentPublished(lateUpload);
@@ -1335,7 +1339,7 @@ class ProducerLifecycleServiceTest {
         restarted.getRegistration(), StreamSession.defaultVariant(), "segment0.m4s");
     var seeking = startedSession();
 
-    recoverAt(seeking.getSessionId(), StreamSession.defaultVariant(), "segment100.m4s");
+    recoverAt(seeking.getStreamSessionId(), StreamSession.defaultVariant(), "segment100.m4s");
 
     assertThat(transcodeExecutor.yields().getLast().jobAttemptIds())
         .containsExactly(restarted.getHandle().orElseThrow().attemptId());
@@ -1348,7 +1352,7 @@ class ProducerLifecycleServiceTest {
   void
       shouldHoldBackARestartedStreamSessionsJobAttemptAndNameItForASeekWhenAnUploadFromBeforeTheRestartIsAnnouncedAfterIt() {
     var ended = startedSession();
-    var sessionId = ended.getSessionId();
+    var sessionId = ended.getStreamSessionId();
     var lateUpload = published(ended, ended.getHandle().orElseThrow().attemptId(), 5);
     end(ended);
     var restarted =
@@ -1363,7 +1367,7 @@ class ProducerLifecycleServiceTest {
     publishDefaultSegments(restarted, 0, 11);
     var seeking = startedSession();
 
-    recoverAt(seeking.getSessionId(), StreamSession.defaultVariant(), "segment100.m4s");
+    recoverAt(seeking.getStreamSessionId(), StreamSession.defaultVariant(), "segment100.m4s");
 
     // Segments 1 to 11 hold 66 s, and a hold ends when the viewer is 30 s behind.
     var attemptId = restarted.getHandle().orElseThrow().attemptId();
@@ -1419,7 +1423,7 @@ class ProducerLifecycleServiceTest {
     end(session);
     var restarted =
         defaultSessionBuilder()
-            .registration(StreamSessionRegistration.forStartOf(session.getSessionId()))
+            .registration(StreamSessionRegistration.forStartOf(session.getStreamSessionId()))
             .build();
     lifecycle.register(restarted);
     lifecycle.startFirstListedVariant(restarted);
@@ -1487,7 +1491,7 @@ class ProducerLifecycleServiceTest {
   void
       shouldRelocateWhenTheSegmentStoreLostTheMediaSegmentThatTheRunningJobAttemptStoredOneRelocationGapBeforeTheRequest() {
     var session = startedSession();
-    var sessionId = session.getSessionId();
+    var sessionId = session.getStreamSessionId();
     publishDefaultSegments(session, 96, 97);
     segmentStore.deleteSegmentsOf(session.getRegistration());
 
@@ -1505,7 +1509,8 @@ class ProducerLifecycleServiceTest {
     var attemptBefore = session.getHandle().orElseThrow().attemptId();
     var requestsBefore = transcodeExecutor.getStartedRequests().size();
 
-    var result = recoverAt(session.getSessionId(), StreamSession.defaultVariant(), "segment2.m4s");
+    var result =
+        recoverAt(session.getStreamSessionId(), StreamSession.defaultVariant(), "segment2.m4s");
 
     // The encoder started at segment0 and will reach segment2 shortly.
     assertThat(result).isEqualTo(RecoveryResult.WAITING);
@@ -1522,7 +1527,7 @@ class ProducerLifecycleServiceTest {
     var requestsBefore = transcodeExecutor.getStartedRequests().size();
 
     var result =
-        recoverAt(session.getSessionId(), StreamSession.defaultVariant(), "segment100.m4s");
+        recoverAt(session.getStreamSessionId(), StreamSession.defaultVariant(), "segment100.m4s");
 
     // The running job attempt stored segment96, so the encoder is close behind the request.
     assertThat(result).isEqualTo(RecoveryResult.WAITING);
@@ -1539,7 +1544,7 @@ class ProducerLifecycleServiceTest {
   void
       shouldWaitWhenTheRunningJobAttemptStoredAgainTheMediaSegmentThatAnEarlierJobAttemptHadStoredOneRelocationGapBeforeTheRequest() {
     var session = startedSession();
-    var sessionId = session.getSessionId();
+    var sessionId = session.getStreamSessionId();
     recoverAt(sessionId, StreamSession.defaultVariant(), "segment96.m4s");
     publishDefaultSegments(session, 96, 100);
     recoverAt(sessionId, StreamSession.defaultVariant(), "segment90.m4s");
@@ -1560,7 +1565,8 @@ class ProducerLifecycleServiceTest {
     var attemptBefore = session.getHandle().orElseThrow().attemptId();
     var requestsBefore = transcodeExecutor.getStartedRequests().size();
 
-    var result = recoverAt(session.getSessionId(), StreamSession.defaultVariant(), "segment10.m4s");
+    var result =
+        recoverAt(session.getStreamSessionId(), StreamSession.defaultVariant(), "segment10.m4s");
 
     assertThat(result).isEqualTo(RecoveryResult.WAITING);
     assertThat(transcodeExecutor.getStartedRequests()).hasSize(requestsBefore);
@@ -1576,7 +1582,7 @@ class ProducerLifecycleServiceTest {
     assertThat(lifecycle.suspendIfLastAccessedBefore(session.getRegistration(), Instant.MAX))
         .isTrue();
 
-    assertThat(transcodeExecutor.getStopped()).contains(session.getSessionId());
+    assertThat(transcodeExecutor.getStopped()).contains(session.getStreamSessionId());
     assertThat(session.getHandle().orElseThrow().status()).isEqualTo(TranscodeStatus.SUSPENDED);
   }
 
@@ -1596,7 +1602,7 @@ class ProducerLifecycleServiceTest {
   @DisplayName("Should not resurrect a destroyed session when suspending it")
   void shouldNotResurrectDestroyedSessionWhenSuspending() {
     var session = startedSession();
-    var sessionId = session.getSessionId();
+    var sessionId = session.getStreamSessionId();
     lifecycle.removeSession(session.getRegistration());
 
     // The reaper iterates a snapshot, so it can still hold a reference to a destroyed session.
@@ -1647,7 +1653,7 @@ class ProducerLifecycleServiceTest {
   void shouldLeaveTheStreamGoneWhenItIsRemovedDuringAStorageCheck(TranscodeStatus status) {
     var beforeLookup = beforeStorageCheck();
     var session = midTimelineSession();
-    var id = session.getSessionId();
+    var id = session.getStreamSessionId();
     if (status == TranscodeStatus.SUSPENDED) {
       lifecycle.suspendIfLastAccessedBefore(session.getRegistration(), Instant.MAX);
     }
@@ -1704,7 +1710,7 @@ class ProducerLifecycleServiceTest {
   @DisplayName("Should keep the newly requested encode when a switch overtakes target discovery")
   void shouldKeepTheNewlyRequestedEncodeWhenASwitchOvertakesTargetDiscovery() {
     var changes = onTargetDiscovery();
-    var id = startedLadderSession().getSessionId();
+    var id = startedLadderSession().getStreamSessionId();
     var played = lifecycle.prepareRequestedVariant(reg(id), "480p", "480p/segment0.m4s");
     lifecycle.completeVariantSwitch(played);
     recover(played);
@@ -1727,12 +1733,12 @@ class ProducerLifecycleServiceTest {
     var donor = defaultLadderSessionBuilder().transcodeDecision(remuxDecision()).build();
     lifecycle.register(donor);
     lifecycle.startFirstListedVariant(donor);
-    var donorId = donor.getSessionId();
+    var donorId = donor.getStreamSessionId();
     lifecycle.completeVariantSwitch(
         lifecycle.prepareRequestedVariant(reg(donorId), "480p", "480p/segment0.m4s"));
     lifecycle.prepareRequestedVariant(reg(donorId), "1080p", "1080p/segment1.m4s");
     var session = startedSession();
-    var id = session.getSessionId();
+    var id = session.getStreamSessionId();
     var label = StreamSession.defaultVariant();
     assertThat(
             transcodeExecutor.refusedCopyStart(
@@ -1771,7 +1777,7 @@ class ProducerLifecycleServiceTest {
     var session = startedAudioOnlyEncode();
     var label = StreamSession.defaultVariant();
     var replaced = completionEndingEarly(session, label, 30);
-    recoverAt(session.getSessionId(), label, "segment20.m4s");
+    recoverAt(session.getStreamSessionId(), label, "segment20.m4s");
     storeDefaultSegments(session, 20, 21);
     var current = completionEndingEarly(session, label, 21);
 
@@ -1787,7 +1793,7 @@ class ProducerLifecycleServiceTest {
   void shouldRecordTheSourceEndWhenAReplacedAttemptCompletesWhileOnlyAudioIsEncoded() {
     var session = startedAudioOnlyEncode();
     var replaced = completionEndingEarly(session, StreamSession.defaultVariant(), 30);
-    recoverAt(session.getSessionId(), StreamSession.defaultVariant(), "segment20.m4s");
+    recoverAt(session.getStreamSessionId(), StreamSession.defaultVariant(), "segment20.m4s");
     assertThat(session.getHandle().orElseThrow().attemptId()).isNotEqualTo(replaced.jobAttemptId());
 
     lifecycle.settleCompletedJobAttempt(replaced);
@@ -1813,7 +1819,7 @@ class ProducerLifecycleServiceTest {
   void shouldRetainTheWorkerBudgetWhenAReplacementAttemptReportsProgressWithoutStoringVideo() {
     var session = startedSession();
     var first = session.getHandle().orElseThrow();
-    transcodeExecutor.markDead(session.getSessionId());
+    transcodeExecutor.markDead(session.getStreamSessionId());
     recover(session);
     var attempt = session.getHandle().orElseThrow();
     assertThat(attempt.attemptId()).isNotEqualTo(first.attemptId());
@@ -1897,7 +1903,7 @@ class ProducerLifecycleServiceTest {
   // The earlier registration switched to 480p, then delivery cleanup ran before the ID returned.
   private ReusedStreamSessionId reuseAfterCleanup() {
     var first = startedLadderSession();
-    var id = first.getSessionId();
+    var id = first.getStreamSessionId();
     var earlier = lifecycle.prepareRequestedVariant(reg(id), "480p", "480p/segment0.m4s");
     recover(earlier);
     var attempt = first.getVariantHandle("480p").orElseThrow().attemptId();
@@ -2057,7 +2063,7 @@ class ProducerLifecycleServiceTest {
   void shouldInstallFreshAttemptAtRequestedOffsetWhenRecoveringDeadProducer() {
     var session = startedSession();
     var deadAttempt = session.getHandle().orElseThrow().attemptId();
-    transcodeExecutor.markDead(session.getSessionId());
+    transcodeExecutor.markDead(session.getStreamSessionId());
 
     assertThat(recover(session)).isEqualTo(RecoveryResult.WAITING);
 
@@ -2077,7 +2083,7 @@ class ProducerLifecycleServiceTest {
     var sixtySecondSession = sessionWithDurationBuilder(60).build();
     lifecycle.register(sixtySecondSession);
     lifecycle.startFirstListedVariant(sixtySecondSession);
-    transcodeExecutor.markDead(sixtySecondSession.getSessionId());
+    transcodeExecutor.markDead(sixtySecondSession.getStreamSessionId());
 
     recover(sixtySecondSession);
 
@@ -2146,9 +2152,9 @@ class ProducerLifecycleServiceTest {
             .build();
     lifecycle.register(session);
     lifecycle.startFirstListedVariant(session);
-    transcodeExecutor.markDead(session.getSessionId());
+    transcodeExecutor.markDead(session.getStreamSessionId());
 
-    recoverAt(session.getSessionId(), StreamSession.defaultVariant(), "segment7.m4s");
+    recoverAt(session.getStreamSessionId(), StreamSession.defaultVariant(), "segment7.m4s");
 
     var request = transcodeExecutor.getStartedRequests().getLast();
     assertThat(request.startSequenceNumber()).isEqualTo(7);
@@ -2168,7 +2174,7 @@ class ProducerLifecycleServiceTest {
             .build();
     lifecycle.register(session);
     lifecycle.startFirstListedVariant(session);
-    transcodeExecutor.markDead(session.getSessionId());
+    transcodeExecutor.markDead(session.getStreamSessionId());
 
     recover(session);
 
@@ -2206,7 +2212,7 @@ class ProducerLifecycleServiceTest {
     var sixtySecondSession = sessionWithDurationBuilder(60).build();
     lifecycle.register(sixtySecondSession);
     lifecycle.startFirstListedVariant(sixtySecondSession);
-    transcodeExecutor.markDead(sixtySecondSession.getSessionId());
+    transcodeExecutor.markDead(sixtySecondSession.getStreamSessionId());
     var startedBefore = transcodeExecutor.getStartedRequests().size();
 
     var result =
@@ -2231,7 +2237,7 @@ class ProducerLifecycleServiceTest {
 
     assertThat(transcodeExecutor.getStartedTargets()).containsExactly(ExecutionTargetId.LOCAL);
     assertThat(transcodeExecutor.getStoppedVariants())
-        .containsExactly(session.getSessionId() + "/" + StreamSession.defaultVariant());
+        .containsExactly(session.getStreamSessionId() + "/" + StreamSession.defaultVariant());
   }
 
   @Test
@@ -2268,7 +2274,7 @@ class ProducerLifecycleServiceTest {
   @DisplayName("Should not resume for an older nearby request when a newer seek was suspended")
   void shouldNotResumeForAnOlderNearbyRequestWhenANewerSeekWasSuspended() {
     var session = startedSession();
-    var id = session.getSessionId();
+    var id = session.getStreamSessionId();
     var label = StreamSession.defaultVariant();
     var older = lifecycle.prepareRequestedVariant(reg(id), label, "segment101.m4s");
     recover(lifecycle.prepareRequestedVariant(reg(id), label, "segment100.m4s"));
@@ -2321,7 +2327,7 @@ class ProducerLifecycleServiceTest {
   void shouldRetainTheSwitchAndItsDeadlineWhenARequestPreventsEviction() {
     var session = startedLadderSession();
     session.setLastAccessedAt(clock.instant());
-    var id = session.getSessionId();
+    var id = session.getStreamSessionId();
     var request = lifecycle.prepareRequestedVariant(reg(id), "1080p", "1080p/segment2.m4s");
     recover(request);
     var cutoff = session.getLastAccessedAt().plusSeconds(1);
@@ -2385,7 +2391,7 @@ class ProducerLifecycleServiceTest {
     var newer = takeOverOnStop();
     var session = startedSession();
 
-    recoverAt(session.getSessionId(), StreamSession.defaultVariant(), "segment100.m4s");
+    recoverAt(session.getStreamSessionId(), StreamSession.defaultVariant(), "segment100.m4s");
 
     assertThat(session.getHandle().orElseThrow().attemptId()).isEqualTo(newer);
     assertThat(
@@ -2522,7 +2528,7 @@ class ProducerLifecycleServiceTest {
   void shouldAdvanceToAnotherTargetAfterARefusedReplacementDispatch() {
     var session = startedSession();
     transcodeExecutor.setExecutionTargets(List.of(ExecutionTargetId.LOCAL, LIBX264_WORKER));
-    transcodeExecutor.markDead(session.getSessionId());
+    transcodeExecutor.markDead(session.getStreamSessionId());
     transcodeExecutor.refuseTarget(ExecutionTargetId.LOCAL);
 
     assertThat(recover(session)).isEqualTo(RecoveryResult.WAITING);
@@ -2550,7 +2556,7 @@ class ProducerLifecycleServiceTest {
           + " attempt at its maximum number of encodes")
   void shouldTryTheOnlyWorkerAgainOnTheNextRequestWhenItRefusedTheReplacementAttemptAtItsMaximum() {
     var session = startedEncodedSession(defaultProbeBuilder());
-    transcodeExecutor.markDead(session.getSessionId());
+    transcodeExecutor.markDead(session.getStreamSessionId());
     transcodeExecutor.limitEncodes(ExecutionTargetId.LOCAL, 0);
     assertThat(recover(session)).isEqualTo(RecoveryResult.WAITING);
     assertThat(recover(session)).isEqualTo(RecoveryResult.EXHAUSTED);
@@ -2567,7 +2573,7 @@ class ProducerLifecycleServiceTest {
           + " worker refuses the switched variant at its maximum number of encodes")
   void shouldStopTheOwnLeftVariantToStartTheSwitchedVariantWhenTheWorkerRefusesItAtItsMaximum() {
     var session = startedLadderSession();
-    var id = session.getSessionId();
+    var id = session.getStreamSessionId();
     lifecycle.completeVariantSwitch(
         lifecycle.prepareRequestedVariant(reg(id), "480p", "480p/segment0.m4s"));
     transcodeExecutor.limitEncodes(ExecutionTargetId.LOCAL, 1);
@@ -2603,7 +2609,7 @@ class ProducerLifecycleServiceTest {
     transcodeExecutor.limitEncodes(ExecutionTargetId.LOCAL, 0);
     var session = startedEncodedSession(defaultProbeBuilder());
     assertThat(recover(session)).isEqualTo(RecoveryResult.WAITING);
-    transcodeExecutor.markDead(session.getSessionId());
+    transcodeExecutor.markDead(session.getStreamSessionId());
     transcodeExecutor.limitEncodes(ExecutionTargetId.LOCAL, 1);
 
     assertThat(recover(session)).isEqualTo(RecoveryResult.WAITING);
@@ -2620,7 +2626,7 @@ class ProducerLifecycleServiceTest {
       shouldStopTheOwnLeftVariantOnAFullWorkerWhenEveryWorkerRefusesTheSwitchedVariantAtItsMaximum() {
     transcodeExecutor.setExecutionTargets(List.of(ExecutionTargetId.LOCAL, LIBX264_WORKER));
     var session = startedLadderSession();
-    var id = session.getSessionId();
+    var id = session.getStreamSessionId();
     lifecycle.completeVariantSwitch(
         lifecycle.prepareRequestedVariant(reg(id), "480p", "480p/segment0.m4s"));
     transcodeExecutor.limitEncodes(ExecutionTargetId.LOCAL, 1);
@@ -2643,7 +2649,7 @@ class ProducerLifecycleServiceTest {
       shouldTryAWorkerAgainOnTheNextRequestWhenItRefusedAtItsMaximumWhileItCouldNotRunTheVariant() {
     transcodeExecutor.setExecutionTargets(List.of(ExecutionTargetId.LOCAL, LIBX264_WORKER));
     var session = startedEncodedSession(defaultProbeBuilder());
-    transcodeExecutor.markDead(session.getSessionId());
+    transcodeExecutor.markDead(session.getStreamSessionId());
     transcodeExecutor.refuseTarget(ExecutionTargetId.LOCAL);
     transcodeExecutor.limitEncodes(LIBX264_WORKER, 0);
     assertThat(recover(session)).isEqualTo(RecoveryResult.WAITING);
@@ -2663,7 +2669,7 @@ class ProducerLifecycleServiceTest {
           + " replacement attempt at its maximum number of encodes can no longer run the variant")
   void shouldKeepAnotherStreamSessionsLeftVariantWhenTheWorkerThatRefusedAsFullCanNoLongerRunIt() {
     transcodeExecutor.setExecutionTargets(List.of(LIBX264_WORKER, ExecutionTargetId.LOCAL));
-    var switchingId = startedLadderSession().getSessionId();
+    var switchingId = startedLadderSession().getStreamSessionId();
     lifecycle.completeVariantSwitch(
         lifecycle.prepareRequestedVariant(reg(switchingId), "480p", "480p/segment0.m4s"));
     lifecycle.prepareRequestedVariant(reg(switchingId), "1080p", "1080p/segment1.m4s");
@@ -2672,7 +2678,7 @@ class ProducerLifecycleServiceTest {
     assertThat(transcodeExecutor.runningExecutionTarget(reg(switchingId), "1080p"))
         .contains(LIBX264_WORKER);
     transcodeExecutor.setExecutionTargets(List.of(ExecutionTargetId.LOCAL, LIBX264_WORKER));
-    var id = startedEncodedSession(defaultProbeBuilder()).getSessionId();
+    var id = startedEncodedSession(defaultProbeBuilder()).getStreamSessionId();
     var variant = StreamSession.defaultVariant();
     transcodeExecutor.markDead(id);
     transcodeExecutor.refuseTarget(ExecutionTargetId.LOCAL);
@@ -2703,7 +2709,7 @@ class ProducerLifecycleServiceTest {
           }
         };
     lifecycle = lifecycleWith(new MutexFactory<>());
-    var id = startedSession().getSessionId();
+    var id = startedSession().getStreamSessionId();
     var variant = StreamSession.defaultVariant();
     transcodeExecutor.setExecutionTargets(List.of(ExecutionTargetId.LOCAL, LIBX264_WORKER));
     transcodeExecutor.refuseTarget(ExecutionTargetId.LOCAL);
@@ -2740,7 +2746,7 @@ class ProducerLifecycleServiceTest {
     lifecycle = lifecycleWith(new MutexFactory<>());
     var session = startedSession();
     transcodeExecutor.setExecutionTargets(List.of(ExecutionTargetId.LOCAL, LIBX264_WORKER));
-    transcodeExecutor.markDead(session.getSessionId());
+    transcodeExecutor.markDead(session.getStreamSessionId());
 
     assertThatThrownBy(() -> recover(session)).isSameAs(saveFailure);
 
@@ -2770,7 +2776,7 @@ class ProducerLifecycleServiceTest {
 
     assertThat(recover(session)).isEqualTo(RecoveryResult.EXHAUSTED);
 
-    assertThat(runtimeRegistry.findById(session.getSessionId()).orElseThrow().getHandle())
+    assertThat(runtimeRegistry.findById(session.getStreamSessionId()).orElseThrow().getHandle())
         .contains(session.getHandle().orElseThrow().withStatus(TranscodeStatus.FAILED));
     assertThat(session.getHandle().orElseThrow().attemptId()).isEqualTo(attemptId);
     assertThat(transcodeExecutor.getStartedRequests()).isEqualTo(startedRequests);
@@ -2821,7 +2827,7 @@ class ProducerLifecycleServiceTest {
   @DisplayName("Should retain the variant geometry when recovering one ABR producer")
   void shouldRetainVariantGeometryWhenRecoveringOneAbrProducer() {
     var session = startedLadderSession();
-    transcodeExecutor.markDead(session.getSessionId(), "480p");
+    transcodeExecutor.markDead(session.getStreamSessionId(), "480p");
 
     var result =
         recover(
@@ -2847,7 +2853,7 @@ class ProducerLifecycleServiceTest {
   void
       shouldLeaveTheJobAttemptAtTheNewerRequestsSegmentWhenAnOlderRequestRecoversAfterTheNewerRequestRelocatedTheVariant() {
     var session = startedSession();
-    var sessionId = session.getSessionId();
+    var sessionId = session.getStreamSessionId();
     var older =
         lifecycle.prepareRequestedVariant(
             reg(sessionId), StreamSession.defaultVariant(), "segment1.m4s");
@@ -2871,7 +2877,7 @@ class ProducerLifecycleServiceTest {
   void
       shouldReplaceTheJobAttemptAtTheNewerRequestsSegmentWhenAnOlderRequestRecoversFirstAfterTheJobAttemptThatTheNewerRequestStartedDies() {
     var session = startedSession();
-    var sessionId = session.getSessionId();
+    var sessionId = session.getStreamSessionId();
     var older =
         lifecycle.prepareRequestedVariant(
             reg(sessionId), StreamSession.defaultVariant(), "segment101.m4s");
@@ -2898,7 +2904,7 @@ class ProducerLifecycleServiceTest {
   void
       shouldReplaceTheJobAttemptAtTheFirstSegmentItDidNotStoreWhenALaterSupersededRequestRecoversFirstAfterTheJobAttemptDies() {
     var session = startedSession();
-    var sessionId = session.getSessionId();
+    var sessionId = session.getStreamSessionId();
     var first =
         lifecycle.prepareRequestedVariant(
             reg(sessionId), StreamSession.defaultVariant(), "segment101.m4s");
@@ -2930,7 +2936,7 @@ class ProducerLifecycleServiceTest {
   void
       shouldReplaceTheJobAttemptAtTheNewerRequestsSegmentWhenTheNewerRequestsRelocationStopsTheJobAttemptAndItsNewJobAttemptFailsToStart() {
     var session = startedSession();
-    var sessionId = session.getSessionId();
+    var sessionId = session.getStreamSessionId();
     var older =
         lifecycle.prepareRequestedVariant(
             reg(sessionId), StreamSession.defaultVariant(), "segment100.m4s");
@@ -2954,7 +2960,7 @@ class ProducerLifecycleServiceTest {
   void
       shouldReplaceTheJobAttemptAtTheNewerRequestsSegmentWhenTheNewerRequestsResumeFailsToStartAJobAttempt() {
     var session = startedSession();
-    var sessionId = session.getSessionId();
+    var sessionId = session.getStreamSessionId();
     var older =
         lifecycle.prepareRequestedVariant(
             reg(sessionId), StreamSession.defaultVariant(), "segment100.m4s");
@@ -2979,7 +2985,7 @@ class ProducerLifecycleServiceTest {
   void
       shouldRelocateTheVariantToAnOlderHeldRequestsSegmentWhenTheNewerOfTwoHeldRequestsReplacedTheirStalledJobAttemptAtItsOwnSegment() {
     var session = startedSession();
-    var sessionId = session.getSessionId();
+    var sessionId = session.getStreamSessionId();
     publishDefaultSegments(session, 0, 4);
     var older =
         lifecycle.prepareRequestedVariant(
@@ -3006,7 +3012,7 @@ class ProducerLifecycleServiceTest {
       "Should replace a dead variant at the current segment when its initialization segment is requested")
   void shouldReplaceADeadVariantAtTheCurrentSegmentWhenItsInitializationSegmentIsRequested() {
     var session = startedLadderSession();
-    var sessionId = session.getSessionId();
+    var sessionId = session.getStreamSessionId();
     var request = lifecycle.prepareRequestedVariant(reg(sessionId), "1080p", "1080p/init.mp4");
     recoverAt(sessionId, "480p", "480p/segment50.m4s");
     transcodeExecutor.markDead(sessionId, "1080p");
@@ -3030,7 +3036,7 @@ class ProducerLifecycleServiceTest {
   void shouldStartAVariantWhereThePlayerNeedsItsNextSegmentWhenItsInitializationSegmentIsRequested(
       boolean newestRequestedSegmentStored, int expectedStart) {
     var session = startedLadderSession();
-    var sessionId = session.getSessionId();
+    var sessionId = session.getStreamSessionId();
     lifecycle.prepareRequestedVariant(reg(sessionId), "480p", "480p/segment30.m4s");
     if (newestRequestedSegmentStored) {
       segmentStore.addSegment(reg(sessionId), "480p/segment30.m4s", new byte[] {1});
@@ -3059,7 +3065,7 @@ class ProducerLifecycleServiceTest {
             .build();
     lifecycle.register(session);
     lifecycle.startFirstListedVariant(session);
-    var sessionId = session.getSessionId();
+    var sessionId = session.getStreamSessionId();
     segmentStore.addSegment(reg(sessionId), "480p/segment9.m4s", new byte[] {1});
     assertThat(
             StoredSegments.bytes(coordinator.deliver(reg(sessionId), "480p", "480p/segment9.m4s")))
@@ -3104,7 +3110,7 @@ class ProducerLifecycleServiceTest {
     var session = startedSession();
     var handle = session.getHandle().orElseThrow().withStatus(status);
     session.setHandle(handle);
-    transcodeExecutor.markDead(session.getSessionId());
+    transcodeExecutor.markDead(session.getStreamSessionId());
 
     assertThat(recover(session)).isEqualTo(RecoveryResult.WAITING);
 
@@ -3122,7 +3128,7 @@ class ProducerLifecycleServiceTest {
     var suspended =
         session.getVariantHandle("1080p").orElseThrow().withStatus(TranscodeStatus.SUSPENDED);
     session.setVariantHandle("1080p", suspended);
-    transcodeExecutor.markDead(session.getSessionId(), "1080p");
+    transcodeExecutor.markDead(session.getStreamSessionId(), "1080p");
 
     var result =
         recover(
@@ -3143,7 +3149,7 @@ class ProducerLifecycleServiceTest {
   @DisplayName("Should revive an exhausted variant when a new target becomes eligible")
   void shouldReviveExhaustedVariantWhenNewTargetBecomesEligible() {
     var session = startedSession();
-    transcodeExecutor.markDead(session.getSessionId());
+    transcodeExecutor.markDead(session.getStreamSessionId());
     transcodeExecutor.refuseTarget(ExecutionTargetId.LOCAL);
     assertThat(recover(session)).isEqualTo(RecoveryResult.EXHAUSTED);
     var newTarget = new ExecutionTargetId("new-worker");
@@ -3259,7 +3265,7 @@ class ProducerLifecycleServiceTest {
 
     lifecycle.stopForDestroy(session.getRegistration());
 
-    assertThat(transcodeExecutor.getStopped()).contains(session.getSessionId());
+    assertThat(transcodeExecutor.getStopped()).contains(session.getStreamSessionId());
     assertThat(
             transcodeExecutor.isRunning(session.getRegistration(), StreamSession.defaultVariant()))
         .isFalse();
@@ -3272,7 +3278,7 @@ class ProducerLifecycleServiceTest {
     lifecycle.suspendIfLastAccessedBefore(session.getRegistration(), Instant.MAX);
     var startedBefore = transcodeExecutor.getStartedRequests().size();
 
-    recoverAt(session.getSessionId(), "1080p", "1080p/segment5.m4s");
+    recoverAt(session.getStreamSessionId(), "1080p", "1080p/segment5.m4s");
 
     assertThat(startedSince(startedBefore))
         .singleElement()
@@ -3300,7 +3306,7 @@ class ProducerLifecycleServiceTest {
   void shouldRunReplacementAttemptOnlyOnWorkerWithChosenEncoderBackendWhenRecoveringDeadProducer() {
     var session = sessionChoosingLibx264(defaultSessionBuilder());
     transcodeExecutor.setExecutionTargets(List.of(NVENC_WORKER, LIBX264_WORKER));
-    transcodeExecutor.markDead(session.getSessionId());
+    transcodeExecutor.markDead(session.getStreamSessionId());
 
     assertThat(recover(session)).isEqualTo(RecoveryResult.WAITING);
 
@@ -3318,7 +3324,7 @@ class ProducerLifecycleServiceTest {
     transcodeExecutor.setTargetEncoders(
         UNVERIFIED_LIBX264_WORKER, List.of(libx264NotKeyframeVerified()));
     transcodeExecutor.setExecutionTargets(List.of(UNVERIFIED_LIBX264_WORKER, LIBX264_WORKER));
-    transcodeExecutor.markDead(session.getSessionId());
+    transcodeExecutor.markDead(session.getStreamSessionId());
 
     assertThat(recover(session)).isEqualTo(RecoveryResult.WAITING);
 
@@ -3335,7 +3341,7 @@ class ProducerLifecycleServiceTest {
     transcodeExecutor.setTargetEncoders(
         UNVERIFIED_LIBX264_WORKER, List.of(libx264NotKeyframeVerified()));
     transcodeExecutor.setExecutionTargets(List.of(UNVERIFIED_LIBX264_WORKER));
-    transcodeExecutor.markDead(session.getSessionId());
+    transcodeExecutor.markDead(session.getStreamSessionId());
 
     assertThat(recover(session)).isEqualTo(RecoveryResult.EXHAUSTED);
 
@@ -3348,7 +3354,7 @@ class ProducerLifecycleServiceTest {
   void shouldExhaustRecoveryWithoutStartingAttemptWhenNoWorkerHasChosenEncoderBackend() {
     var session = sessionChoosingLibx264(defaultSessionBuilder());
     transcodeExecutor.setExecutionTargets(List.of(NVENC_WORKER));
-    transcodeExecutor.markDead(session.getSessionId());
+    transcodeExecutor.markDead(session.getStreamSessionId());
 
     assertThat(recover(session)).isEqualTo(RecoveryResult.EXHAUSTED);
 
@@ -3362,7 +3368,7 @@ class ProducerLifecycleServiceTest {
   void shouldKeepExhaustedVariantExhaustedWhenOnlyWorkerWithoutChosenEncoderBackendJoins() {
     var session = sessionChoosingLibx264(defaultSessionBuilder());
     transcodeExecutor.setExecutionTargets(List.of());
-    transcodeExecutor.markDead(session.getSessionId());
+    transcodeExecutor.markDead(session.getStreamSessionId());
     assertThat(recover(session)).isEqualTo(RecoveryResult.EXHAUSTED);
     transcodeExecutor.setExecutionTargets(List.of(NVENC_WORKER));
 
@@ -3379,7 +3385,7 @@ class ProducerLifecycleServiceTest {
     transcodeExecutor.setExecutionTargets(List.of(NVENC_WORKER, LIBX264_WORKER));
     var startedBefore = transcodeExecutor.getStartedRequests().size();
 
-    recoverAt(session.getSessionId(), StreamSession.defaultVariant(), "segment100.m4s");
+    recoverAt(session.getStreamSessionId(), StreamSession.defaultVariant(), "segment100.m4s");
 
     assertThat(startedSince(startedBefore))
         .singleElement()
@@ -3399,7 +3405,7 @@ class ProducerLifecycleServiceTest {
     var startedBefore = transcodeExecutor.getStartedRequests().size();
 
     var result =
-        recoverAt(session.getSessionId(), StreamSession.defaultVariant(), "segment100.m4s");
+        recoverAt(session.getStreamSessionId(), StreamSession.defaultVariant(), "segment100.m4s");
 
     assertThat(result).isEqualTo(RecoveryResult.EXHAUSTED);
     assertThat(startedSince(startedBefore)).isEmpty();
@@ -3413,7 +3419,7 @@ class ProducerLifecycleServiceTest {
     lifecycle.suspendIfLastAccessedBefore(session.getRegistration(), Instant.MAX);
     transcodeExecutor.setExecutionTargets(List.of(NVENC_WORKER, LIBX264_WORKER));
 
-    recoverAt(session.getSessionId(), StreamSession.defaultVariant(), "segment5.m4s");
+    recoverAt(session.getStreamSessionId(), StreamSession.defaultVariant(), "segment5.m4s");
 
     assertThat(session.getHandle().orElseThrow().status()).isEqualTo(TranscodeStatus.ACTIVE);
     assertThat(
@@ -3440,7 +3446,7 @@ class ProducerLifecycleServiceTest {
   @DisplayName("Should carry the chosen preset when replacement attempts start for a dead producer")
   void shouldCarryTheChosenPresetWhenReplacementAttemptsStartForADeadProducer() {
     var session = sessionChoosingLibx264(abrSessionBuilder());
-    transcodeExecutor.markDead(session.getSessionId(), "1080p");
+    transcodeExecutor.markDead(session.getStreamSessionId(), "1080p");
     var startedBefore = transcodeExecutor.getStartedRequests().size();
 
     recover(
@@ -3449,7 +3455,7 @@ class ProducerLifecycleServiceTest {
             .variantLabel("1080p")
             .segmentName("1080p/segment2.m4s")
             .build());
-    recoverAt(session.getSessionId(), "1080p", "1080p/segment100.m4s");
+    recoverAt(session.getStreamSessionId(), "1080p", "1080p/segment100.m4s");
 
     assertThat(startedSince(startedBefore))
         .hasSize(2)
@@ -3483,7 +3489,7 @@ class ProducerLifecycleServiceTest {
   @DisplayName("Should run a stopped variant's chosen encoder when the variant starts again")
   void shouldRunAStoppedVariantsChosenEncoderWhenTheVariantStartsAgain() {
     var session = sessionChoosingLibx264(defaultLadderSessionBuilder());
-    var sessionId = session.getSessionId();
+    var sessionId = session.getStreamSessionId();
     transcodeExecutor.setExecutionTargets(List.of(NVENC_WORKER, LIBX264_WORKER));
     lifecycle.prepareRequestedVariant(reg(sessionId), "720p", "720p/segment3.m4s");
     assertThat(session.getVariantHandles()).containsOnlyKeys("720p");
@@ -3639,7 +3645,7 @@ class ProducerLifecycleServiceTest {
   void shouldStartACopyAttemptAtItsSegmentsFirstKeyframeWhenItIsRelocated() {
     var session = startedIrregularCopySession();
 
-    recoverAt(session.getSessionId(), StreamSession.defaultVariant(), "segment100.m4s");
+    recoverAt(session.getStreamSessionId(), StreamSession.defaultVariant(), "segment100.m4s");
 
     var request = transcodeExecutor.getStartedRequests().getLast();
     assertThat(request.startSequenceNumber()).isEqualTo(100);
@@ -3654,7 +3660,7 @@ class ProducerLifecycleServiceTest {
       shouldStartACopyAttemptAtItsMergedSegmentsKeyframeWithTheSessionsSegmentListWhenItIsRelocated() {
     var session = startedMergedCopySession();
 
-    recoverAt(session.getSessionId(), StreamSession.defaultVariant(), "segment3.m4s");
+    recoverAt(session.getStreamSessionId(), StreamSession.defaultVariant(), "segment3.m4s");
 
     var first = transcodeExecutor.getStartedRequests().getFirst();
     var relocated = transcodeExecutor.getStartedRequests().getLast();
@@ -3678,7 +3684,7 @@ class ProducerLifecycleServiceTest {
             .toList();
     var session = startedCopySession(defaultProbeBuilder().keyframes(knownKeyframes(keyframes)));
 
-    recoverAt(session.getSessionId(), StreamSession.defaultVariant(), "segment1.m4s");
+    recoverAt(session.getStreamSessionId(), StreamSession.defaultVariant(), "segment1.m4s");
 
     assertThat(transcodeExecutor.getStartedRequests()).hasSize(1);
     assertThat(transcodeExecutor.getStoppedVariants()).isEmpty();
@@ -3688,7 +3694,7 @@ class ProducerLifecycleServiceTest {
   @DisplayName("Should start a replacement copy attempt at its segment's first keyframe")
   void shouldStartAReplacementCopyAttemptAtItsSegmentsFirstKeyframe() {
     var session = startedIrregularCopySession();
-    transcodeExecutor.markDead(session.getSessionId());
+    transcodeExecutor.markDead(session.getStreamSessionId());
 
     recover(session);
 
@@ -3704,7 +3710,7 @@ class ProducerLifecycleServiceTest {
     var session = startedIrregularCopySession();
     suspendHandle(session);
 
-    recoverAt(session.getSessionId(), StreamSession.defaultVariant(), "segment5.m4s");
+    recoverAt(session.getStreamSessionId(), StreamSession.defaultVariant(), "segment5.m4s");
 
     var request = transcodeExecutor.getStartedRequests().getLast();
     assertThat(request.startSequenceNumber()).isEqualTo(5);
@@ -3766,7 +3772,7 @@ class ProducerLifecycleServiceTest {
   void
       shouldStartAReplacementCopyAttemptAtItsFirstKeyframeWhenItsSegmentAbsorbsTheFinalGridInterval() {
     var session = startedCopySessionWhoseLastSegmentAbsorbsTheFinalGridInterval();
-    transcodeExecutor.markDead(session.getSessionId());
+    transcodeExecutor.markDead(session.getStreamSessionId());
 
     recover(session);
 
@@ -3784,7 +3790,7 @@ class ProducerLifecycleServiceTest {
     var session = startedCopySessionWhoseLastSegmentAbsorbsTheFinalGridInterval();
     suspendHandle(session);
 
-    recoverAt(session.getSessionId(), StreamSession.defaultVariant(), "segment2.m4s");
+    recoverAt(session.getStreamSessionId(), StreamSession.defaultVariant(), "segment2.m4s");
 
     var request = transcodeExecutor.getStartedRequests().getLast();
     assertThat(request.startSequenceNumber()).isEqualTo(2);
@@ -3797,7 +3803,7 @@ class ProducerLifecycleServiceTest {
       "Should refuse the final grid interval as an unadvertised copy segment when the last segment absorbs it")
   void shouldRefuseTheFinalGridIntervalAsAnUnadvertisedCopySegmentWhenTheLastSegmentAbsorbsIt() {
     var session = startedCopySessionWhoseLastSegmentAbsorbsTheFinalGridInterval();
-    transcodeExecutor.markDead(session.getSessionId());
+    transcodeExecutor.markDead(session.getStreamSessionId());
     var startedBefore = transcodeExecutor.getStartedRequests().size();
 
     var result =
@@ -4148,14 +4154,16 @@ class ProducerLifecycleServiceTest {
 
   private TranscodeRequest relocatedRequest(StreamSession session, int segmentIndex) {
     recoverAt(
-        session.getSessionId(), StreamSession.defaultVariant(), "segment" + segmentIndex + ".m4s");
+        session.getStreamSessionId(),
+        StreamSession.defaultVariant(),
+        "segment" + segmentIndex + ".m4s");
     var request = transcodeExecutor.getStartedRequests().getLast();
     assertThat(request.startSequenceNumber()).isEqualTo(segmentIndex);
     return request;
   }
 
   private TranscodeRequest replacementRequest(StreamSession session, int segmentIndex) {
-    transcodeExecutor.markDead(session.getSessionId());
+    transcodeExecutor.markDead(session.getStreamSessionId());
     recover(
         earliestArrivingSegmentRequestBuilder()
             .registration(session.getRegistration())

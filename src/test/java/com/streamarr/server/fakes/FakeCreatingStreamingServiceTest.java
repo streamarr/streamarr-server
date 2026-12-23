@@ -18,7 +18,7 @@ class FakeCreatingStreamingServiceTest {
   private final FakeRuntimeStreamSessionRegistry registry = new FakeRuntimeStreamSessionRegistry();
   private final FakeCreatingStreamingService streams = new FakeCreatingStreamingService(registry);
   private final StreamSession session = defaultSessionBuilder().build();
-  private final UUID id = session.getSessionId();
+  private final UUID id = session.getStreamSessionId();
 
   @Test
   @DisplayName("Should fail the cleanup when the stream session starts just before its removal")

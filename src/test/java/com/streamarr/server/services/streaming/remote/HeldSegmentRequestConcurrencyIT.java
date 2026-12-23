@@ -249,7 +249,7 @@ class HeldSegmentRequestConcurrencyIT {
 
     transcodeExecutor.awaitLooks(HELD_REQUEST_COUNT);
 
-    destroy(session.getSessionId());
+    destroy(session.getStreamSessionId());
 
     for (var delivery : deliveries) {
       assertThat(delivery.get(BOUND.toSeconds(), TimeUnit.SECONDS))
@@ -370,7 +370,7 @@ class HeldSegmentRequestConcurrencyIT {
             .build();
     registry.save(session);
     segmentStore.acceptSegmentsOf(session.getRegistration());
-    startedSessionIds.add(session.getSessionId());
+    startedSessionIds.add(session.getStreamSessionId());
     rig.lifecycle().startFirstListedVariant(session);
     var job = worker.nextJob();
     var delivery = deliverAsync(session);
@@ -463,7 +463,7 @@ class HeldSegmentRequestConcurrencyIT {
           defaultLadderSessionBuilder().sourcePath(SOURCE_ROOT.resolve("movie.mkv")).build();
       registry.save(session);
       segmentStore.acceptSegmentsOf(session.getRegistration());
-      startedSessionIds.add(session.getSessionId());
+      startedSessionIds.add(session.getStreamSessionId());
       rig.lifecycle().startFirstListedVariant(session);
       var job = encodingWorker.nextJob();
       var delivery =
@@ -498,7 +498,7 @@ class HeldSegmentRequestConcurrencyIT {
     var session = defaultSessionBuilder().sourcePath(source).build();
     registry.save(session);
     segmentStore.acceptSegmentsOf(session.getRegistration());
-    startedSessionIds.add(session.getSessionId());
+    startedSessionIds.add(session.getStreamSessionId());
     rig.lifecycle().startFirstListedVariant(session);
     return session;
   }

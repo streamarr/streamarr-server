@@ -50,8 +50,8 @@ class RemovedMediaFileSessionsTest {
         .endWhereMediaFilesNoLongerExist();
 
     assertThat(streams.getAllSessions())
-        .extracting(StreamSession::getSessionId)
-        .containsExactly(kept.getSessionId());
+        .extracting(StreamSession::getStreamSessionId)
+        .containsExactly(kept.getStreamSessionId());
   }
 
   @Test
@@ -87,7 +87,7 @@ class RemovedMediaFileSessionsTest {
     assertThat(playback.access(playbackRequest(initial, removed))).isEmpty();
     assertThat(playback.access(playbackRequest(retained, stored))).contains(retained);
     assertThat(streams.getAllSessions())
-        .extracting(StreamSession::getSessionId)
+        .extracting(StreamSession::getStreamSessionId)
         .as("stream sessions after the pending replacement work ran")
         .containsExactly(retained.currentFormatAttempt().streamSessionId());
   }

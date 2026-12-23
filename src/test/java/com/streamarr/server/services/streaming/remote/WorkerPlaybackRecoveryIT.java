@@ -170,7 +170,7 @@ class WorkerPlaybackRecoveryIT {
           .containsSubsequence("-c:v", "copy");
       var replacement = playback.awaitReplacement(initial);
 
-      assertThat(replacement.getSessionId())
+      assertThat(replacement.getStreamSessionId())
           .isNotEqualTo(mismatch.registration().streamSessionId());
       assertThat(replacement.getTranscodeDecision().transcodeMode().copiesVideo()).isFalse();
       assertThat(playback.streams.getAllSessions()).containsExactly(replacement);

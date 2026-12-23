@@ -353,9 +353,9 @@ class HlsCopyPlaylistApiSmokeTest {
     var second = startCopyPlayback(source);
     var firstAttempt = first.getHandle().orElseThrow().attemptId();
     var secondAttempt = second.getHandle().orElseThrow().attemptId();
-    assertThat(second.getSessionId())
+    assertThat(second.getStreamSessionId())
         .as("each viewer has a stream session")
-        .isNotEqualTo(first.getSessionId());
+        .isNotEqualTo(first.getStreamSessionId());
     assertThat(secondAttempt).as("each viewer has a copy").isNotEqualTo(firstAttempt);
     var servedToFirst = videoPacketsBeforeTheLastSegment(first);
     var servedToSecond = videoPacketsBeforeTheLastSegment(second);
@@ -681,7 +681,7 @@ class HlsCopyPlaylistApiSmokeTest {
         .householdId(viewer.householdId())
         .contextHouseholdId(viewer.contextHouseholdId())
         .profileId(viewer.profileId())
-        .streamSessionId(playing.getSessionId())
+        .streamSessionId(playing.getStreamSessionId())
         .build();
   }
 
@@ -742,7 +742,7 @@ class HlsCopyPlaylistApiSmokeTest {
 
   // A segment request waits for its segment, so each response is bounded.
   private MockHttpServletResponse responseTo(String uri) throws Exception {
-    var request = get(URI.create(resourceOf(playing.getSessionId(), uri)));
+    var request = get(URI.create(resourceOf(playing.getStreamSessionId(), uri)));
     return CompletableFuture.supplyAsync(
             () -> {
               try {

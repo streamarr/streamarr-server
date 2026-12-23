@@ -95,7 +95,7 @@ public class FinishedSubtitleExtractions {
       /** Whether the playback session still plays the stream session that was told. */
       public boolean playedBy(PlaybackSessionSnapshot snapshot) {
         return snapshot.currentFormatAttempt() instanceof PlaybackFormatAttempt.Ready(var session)
-            && session.getSessionId().equals(streamSessionId);
+            && session.getStreamSessionId().equals(streamSessionId);
       }
     }
 

@@ -50,7 +50,7 @@ record VariantMedia(@NonNull StreamSession session, @NonNull String label, @NonN
   }
 
   UUID id() {
-    return session.getSessionId();
+    return session.getStreamSessionId();
   }
 
   StreamSessionRegistration registration() {

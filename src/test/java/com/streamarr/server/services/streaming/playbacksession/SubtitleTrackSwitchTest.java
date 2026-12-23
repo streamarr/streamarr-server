@@ -153,12 +153,12 @@ class SubtitleTrackSwitchTest {
     var switched = accepted(switchTo(started, OptionalInt.of(1)));
 
     var replacement = streamSessionOf(switched);
-    assertThat(replacement.getSessionId()).isNotEqualTo(streamIdOf(started));
+    assertThat(replacement.getStreamSessionId()).isNotEqualTo(streamIdOf(started));
     assertThat(replacement.getSubtitles().renditions()).containsExactly(ENGLISH, FRENCH);
     assertThat(creations.getLast().subtitleTrackChoice())
         .isEqualTo(new SubtitleTrackChoice.AtPosition(1));
     assertThat(creations.getLast().startPosition()).contains(VIEWER_POSITION);
-    assertThat(liveStreamSessions()).containsExactly(replacement.getSessionId());
+    assertThat(liveStreamSessions()).containsExactly(replacement.getStreamSessionId());
   }
 
   @Test
@@ -2631,11 +2631,11 @@ class SubtitleTrackSwitchTest {
 
   private void assertThatTheReplacementPlaysEnglish(PlaybackSessionSnapshot switched) {
     var replacement = streamSessionOf(switched);
-    assertThat(replacement.getSessionId())
+    assertThat(replacement.getStreamSessionId())
         .isEqualTo(creations.getLast().registration().streamSessionId());
     assertThat(replacement.servesSubtitleTrackAt(0)).isTrue();
     assertThat(switched.formatAttemptCount()).isEqualTo(1);
-    assertThat(liveStreamSessions()).containsExactly(replacement.getSessionId());
+    assertThat(liveStreamSessions()).containsExactly(replacement.getStreamSessionId());
   }
 
   private Outcome<PlaybackSessionSnapshot, SubtitleTrackSwitchRejection> switchTo(
@@ -2813,7 +2813,7 @@ class SubtitleTrackSwitchTest {
   }
 
   private List<UUID> liveStreamSessions() {
-    return streams.getAllSessions().stream().map(StreamSession::getSessionId).toList();
+    return streams.getAllSessions().stream().map(StreamSession::getStreamSessionId).toList();
   }
 
   private static StreamSessionRegistration registrationOf(PlaybackSessionSnapshot snapshot) {

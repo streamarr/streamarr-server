@@ -882,7 +882,7 @@ class SeekPriorityIT {
             streamingService.createSession(
                 createStreamSessionCommand(mediaFile.getId(), UUID.randomUUID(), options)));
     var job = worker.nextJobs(1).getFirst();
-    var playing = new Playing(session.getSessionId(), job);
+    var playing = new Playing(session.getStreamSessionId(), job);
     var label = job.getVariant().getVariantLabel();
     assertThat(storeAndAwait(request(playing.sessionId(), label, segmentName(label, 0))))
         .isInstanceOf(SegmentDelivery.Ready.class);
@@ -897,7 +897,7 @@ class SeekPriorityIT {
             streamingService.createSession(
                 createStreamSessionCommand(mediaFile.getId(), UUID.randomUUID(), options)));
     var job = worker.nextJobs(1).getFirst();
-    var playing = new Playing(session.getSessionId(), job);
+    var playing = new Playing(session.getStreamSessionId(), job);
     assertThat(storeAndAwait(request(playing.sessionId(), segmentName(0))))
         .isInstanceOf(SegmentDelivery.Ready.class);
     return playing;

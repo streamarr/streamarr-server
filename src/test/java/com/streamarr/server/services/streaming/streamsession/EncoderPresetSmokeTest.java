@@ -228,7 +228,7 @@ class EncoderPresetSmokeTest {
   }
 
   private byte[] firstMediaSegment(StreamSession session) {
-    var sessionId = session.getSessionId();
+    var sessionId = session.getStreamSessionId();
     await()
         .atMost(60, TimeUnit.SECONDS)
         .until(() -> segmentStore.segmentExists(reg(sessionId), FIRST_MEDIA_SEGMENT));

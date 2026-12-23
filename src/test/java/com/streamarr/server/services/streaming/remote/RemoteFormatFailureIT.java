@@ -169,7 +169,7 @@ class RemoteFormatFailureIT {
 
       service.destroySession(rig.session.getRegistration());
 
-      assertThat(rig.registry.findById(rig.session.getSessionId())).isEmpty();
+      assertThat(rig.registry.findById(rig.session.getStreamSessionId())).isEmpty();
       assertThat(rig.executor.terminalFailure(rig.session.getRegistration())).isEmpty();
     }
   }
@@ -239,7 +239,7 @@ class RemoteFormatFailureIT {
   void shouldKeepTheReplacementRunningWhenTheExecutorRepeatsThePreviousStop() throws Exception {
     try (var rig = new FailureRig(new CapturingEventPublisher());
         var worker = new TestWorker(rig)) {
-      var sessionId = rig.session.getSessionId();
+      var sessionId = rig.session.getStreamSessionId();
       var label = StreamSession.defaultVariant();
       var first = rig.executor.start(rig.requestBuilder().build());
       assertThat(fromProto(worker.nextJob().getJobAttemptId())).isEqualTo(first.attemptId());

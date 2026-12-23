@@ -3553,7 +3553,7 @@ class PlaybackSessionServiceTest {
     assertThatTheFixedQualityPlaysAnEncodeAfterItsCopyFailed(recovered, quality);
     assertThat(streams.getAllSessions())
         .singleElement()
-        .extracting(StreamSession::getSessionId)
+        .extracting(StreamSession::getStreamSessionId)
         .isEqualTo(recovered.currentFormatAttempt().streamSessionId());
   }
 
@@ -3672,7 +3672,7 @@ class PlaybackSessionServiceTest {
     assertThatOriginalPlaysAnEncodeInAutoAfterItsCopyFailed(recovered);
     assertThat(streams.getAllSessions())
         .singleElement()
-        .extracting(StreamSession::getSessionId)
+        .extracting(StreamSession::getStreamSessionId)
         .isEqualTo(recovered.currentFormatAttempt().streamSessionId());
   }
 
@@ -4534,7 +4534,7 @@ class PlaybackSessionServiceTest {
     assertThat(accepted(second.get()).currentFormatAttempt())
         .isEqualTo(english.currentFormatAttempt());
     assertThat(streams.createdCommands).hasSize(2);
-    assertThat(readySession(french).getSessionId())
+    assertThat(readySession(french).getStreamSessionId())
         .isEqualTo(streams.createdCommands.getLast().registration().streamSessionId());
   }
 
@@ -4844,7 +4844,7 @@ class PlaybackSessionServiceTest {
     assertThatTheCopyWithDolbyVisionStrippedPlays(stripped);
     assertThat(streams.getAllSessions())
         .singleElement()
-        .extracting(StreamSession::getSessionId)
+        .extracting(StreamSession::getStreamSessionId)
         .isEqualTo(stripped.currentFormatAttempt().streamSessionId());
     assertThat(streams.createdCommands.getLast())
         .satisfies(next -> {
@@ -6666,7 +6666,7 @@ class PlaybackSessionServiceTest {
                       .min(Comparator.naturalOrder()))
               .startPosition(command.startPosition().orElse(null))
               .build();
-      sessions.put(session.getSessionId(), session);
+      sessions.put(session.getStreamSessionId(), session);
       if (duringNextCreation != null) {
         var callback = duringNextCreation;
         duringNextCreation = null;

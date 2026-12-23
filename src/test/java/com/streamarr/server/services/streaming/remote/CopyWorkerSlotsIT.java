@@ -150,10 +150,11 @@ class CopyWorkerSlotsIT {
     assertThat(jobs)
         .extracting(job -> fromProto(job.getStreamSessionId()), job -> job.getDecision().getMode())
         .containsExactly(
-            tuple(remux.getSessionId(), TranscodeMode.TRANSCODE_MODE_REMUX),
-            tuple(encode.getSessionId(), TranscodeMode.TRANSCODE_MODE_VIDEO_TRANSCODE),
+            tuple(remux.getStreamSessionId(), TranscodeMode.TRANSCODE_MODE_REMUX),
+            tuple(encode.getStreamSessionId(), TranscodeMode.TRANSCODE_MODE_VIDEO_TRANSCODE),
             tuple(
-                copyWithAudioEncode.getSessionId(), TranscodeMode.TRANSCODE_MODE_AUDIO_TRANSCODE));
+                copyWithAudioEncode.getStreamSessionId(),
+                TranscodeMode.TRANSCODE_MODE_AUDIO_TRANSCODE));
     assertThat(jobs)
         .allSatisfy(job ->
             assertThat(

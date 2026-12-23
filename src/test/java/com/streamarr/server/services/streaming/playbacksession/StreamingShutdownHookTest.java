@@ -113,7 +113,7 @@ class StreamingShutdownHookTest {
 
     assertThat(service.getActiveSessionCount()).isZero();
     assertThat(service.getDestroyedIds())
-        .containsExactlyInAnyOrder(session1.getSessionId(), session2.getSessionId());
+        .containsExactlyInAnyOrder(session1.getStreamSessionId(), session2.getStreamSessionId());
   }
 
   @Test

@@ -110,7 +110,7 @@ class PassedOverAudioSegmentTest {
           + " when the job attempt stored a later segment of the rendition")
   void shouldAnswerEachRequestForAPassedOverAudioSegmentAndCountItWhenALaterSegmentIsStored()
       throws Exception {
-    var sessionId = startedRenditionsSession().getSessionId();
+    var sessionId = startedRenditionsSession().getStreamSessionId();
     uploadFromTheRunningAttempt(sessionId, OTHER_TRACK, 5);
 
     var first = answer(audio(sessionId, OTHER_TRACK, 3));
@@ -128,7 +128,7 @@ class PassedOverAudioSegmentTest {
           + " no job attempt, when the job attempt that ran from before it completed")
   void shouldAnswerAMissingAudioSegmentAsPassedOverWhenTheAttemptThatRanFromBeforeItCompleted()
       throws Exception {
-    var sessionId = startedRenditionsSession().getSessionId();
+    var sessionId = startedRenditionsSession().getStreamSessionId();
     completeTheRunningAttempt(sessionId);
 
     var delivery = answer(audio(sessionId, OTHER_TRACK, 3));
@@ -144,7 +144,7 @@ class PassedOverAudioSegmentTest {
           + " later segment of the rendition")
   void shouldAnswerAHeldAudioRequestAsPassedOverWhenTheAttemptStoresALaterSegmentOfTheRendition()
       throws Exception {
-    var sessionId = startedRenditionsSession().getSessionId();
+    var sessionId = startedRenditionsSession().getStreamSessionId();
     var delivery = heldAudio(sessionId, OTHER_TRACK, 3);
 
     uploadFromTheRunningAttempt(sessionId, OTHER_TRACK, 4);
@@ -159,7 +159,7 @@ class PassedOverAudioSegmentTest {
           + " when the job attempt it waits on completes")
   void shouldAnswerAHeldAudioRequestAsPassedOverAndReplaceNothingWhenItsAttemptCompletes()
       throws Exception {
-    var sessionId = startedRenditionsSession().getSessionId();
+    var sessionId = startedRenditionsSession().getStreamSessionId();
     var delivery = heldAudio(sessionId, OTHER_TRACK, 3);
 
     completeTheRunningAttempt(sessionId);
@@ -174,7 +174,7 @@ class PassedOverAudioSegmentTest {
           + " segment of another rendition only")
   void shouldHoldAndServeAnAudioSegmentWhenTheAttemptStoredALaterSegmentOfAnotherRenditionOnly()
       throws Exception {
-    var sessionId = startedRenditionsSession().getSessionId();
+    var sessionId = startedRenditionsSession().getStreamSessionId();
     uploadFromTheRunningAttempt(sessionId, DEFAULT_TRACK, 5);
     var delivery = heldAudio(sessionId, OTHER_TRACK, 3);
 
@@ -190,7 +190,7 @@ class PassedOverAudioSegmentTest {
           + " rendition's initialization segment")
   void shouldHoldAndServeAnAudioSegmentWhenTheAttemptStoredOnlyTheInitializationSegment()
       throws Exception {
-    var sessionId = startedRenditionsSession().getSessionId();
+    var sessionId = startedRenditionsSession().getStreamSessionId();
     passedOverAudioSegments.onAudioRenditionSegmentStored(
         storedBy(runningAttempt(sessionId), sessionId, "init.mp4"));
     var delivery = heldAudio(sessionId, OTHER_TRACK, 3);
@@ -207,7 +207,7 @@ class PassedOverAudioSegmentTest {
           + " stored a later segment of the rendition")
   void shouldServeAStoredAudioSegmentWhenTheAttemptAlsoStoredALaterSegmentOfTheRendition()
       throws Exception {
-    var sessionId = startedRenditionsSession().getSessionId();
+    var sessionId = startedRenditionsSession().getStreamSessionId();
     uploadFromTheRunningAttempt(sessionId, OTHER_TRACK, 5);
     storeRendition(sessionId, OTHER_TRACK, 3);
 
@@ -223,7 +223,7 @@ class PassedOverAudioSegmentTest {
           + " started after the segment stored a later segment of the rendition")
   void shouldRelocateTheVariantToAnAudioSegmentWhenOnlyAnAttemptStartedAfterItStoredALaterOne()
       throws Exception {
-    var sessionId = startedRenditionsSession().getSessionId();
+    var sessionId = startedRenditionsSession().getStreamSessionId();
     seekTo(sessionId, 100);
     uploadFromTheRunningAttempt(sessionId, OTHER_TRACK, 101);
 
@@ -242,7 +242,7 @@ class PassedOverAudioSegmentTest {
           + " started after the segment completed")
   void shouldRelocateTheVariantToAnAudioSegmentWhenOnlyAnAttemptStartedAfterItCompleted()
       throws Exception {
-    var sessionId = startedRenditionsSession().getSessionId();
+    var sessionId = startedRenditionsSession().getStreamSessionId();
     seekTo(sessionId, 100);
     completeTheRunningAttempt(sessionId);
 
@@ -261,7 +261,7 @@ class PassedOverAudioSegmentTest {
           + " that ran from before it ended without completing or storing a later segment")
   void shouldReplaceTheAttemptAtAMissingAudioSegmentWhenTheAttemptEndedWithoutPassingItOver()
       throws Exception {
-    var sessionId = startedRenditionsSession().getSessionId();
+    var sessionId = startedRenditionsSession().getStreamSessionId();
     for (var segmentIndex = 0; segmentIndex <= 2; segmentIndex++) {
       uploadFromTheRunningAttempt(sessionId, DEFAULT_TRACK, segmentIndex);
       uploadFromTheRunningAttempt(sessionId, OTHER_TRACK, segmentIndex);
@@ -283,7 +283,7 @@ class PassedOverAudioSegmentTest {
           + " attempt that started at that segment stored a later segment of the rendition")
   void shouldAnswerAnAudioSegmentAsPassedOverWhenTheAttemptStartedAtItStoredALaterSegment()
       throws Exception {
-    var sessionId = startedRenditionsSession().getSessionId();
+    var sessionId = startedRenditionsSession().getStreamSessionId();
     seekTo(sessionId, 100);
     uploadFromTheRunningAttempt(sessionId, OTHER_TRACK, 101);
 
@@ -299,7 +299,7 @@ class PassedOverAudioSegmentTest {
           + " nothing, when a job attempt that a seek has since replaced stored a later segment")
   void shouldAnswerAnAudioSegmentAsPassedOverWhenAnAttemptASeekReplacedStoredALaterSegment()
       throws Exception {
-    var sessionId = startedRenditionsSession().getSessionId();
+    var sessionId = startedRenditionsSession().getStreamSessionId();
     uploadFromTheRunningAttempt(sessionId, OTHER_TRACK, 5);
     seekTo(sessionId, 100);
 
@@ -317,7 +317,7 @@ class PassedOverAudioSegmentTest {
           + " segment's announcement arrives after a seek replaced the job attempt that stored it")
   void shouldAnswerAnAudioSegmentAsPassedOverWhenALaterSegmentIsAnnouncedAfterASeekReplacedIt()
       throws Exception {
-    var sessionId = startedRenditionsSession().getSessionId();
+    var sessionId = startedRenditionsSession().getStreamSessionId();
     var replaced = runningAttempt(sessionId);
     seekTo(sessionId, 100);
     storeRendition(sessionId, OTHER_TRACK, 5);
@@ -336,7 +336,7 @@ class PassedOverAudioSegmentTest {
           + " of the job attempt that ran from before it arrives after a seek replaced the attempt")
   void shouldAnswerAnAudioSegmentAsPassedOverWhenACompletionArrivesAfterASeekReplacedTheAttempt()
       throws Exception {
-    var sessionId = startedRenditionsSession().getSessionId();
+    var sessionId = startedRenditionsSession().getStreamSessionId();
     var replaced = runningAttempt(sessionId);
     seekTo(sessionId, 100);
 
@@ -353,7 +353,7 @@ class PassedOverAudioSegmentTest {
           + " that runs the variant completed")
   void shouldHoldAndServeAnAudioInitializationSegmentWhenTheAttemptThatRunsTheVariantCompleted()
       throws Exception {
-    var sessionId = startedRenditionsSession().getSessionId();
+    var sessionId = startedRenditionsSession().getStreamSessionId();
     passedOverAudioSegments.onJobAttemptCompleted(
         completionOf(runningAttempt(sessionId), sessionId));
     var delivery = heldAudioNamed(sessionId, "init.mp4");
@@ -370,7 +370,7 @@ class PassedOverAudioSegmentTest {
           + " attempt stored a later segment of the rendition and then failed terminally")
   void shouldAnswerAnAudioSegmentAsPassedOverWhenTheAttemptStoredALaterOneAndFailedTerminally()
       throws Exception {
-    var sessionId = startedRenditionsSession().getSessionId();
+    var sessionId = startedRenditionsSession().getStreamSessionId();
     uploadFromTheRunningAttempt(sessionId, OTHER_TRACK, 5);
     transcodeExecutor.failTerminally(reg(sessionId), TranscodeFailure.OUTPUT_MISMATCH);
 
@@ -387,7 +387,7 @@ class PassedOverAudioSegmentTest {
           + " encoder failed")
   void shouldAnswerAnAudioSegmentAsPassedOverWhenTheAttemptStoredALaterOneBeforeItsEncoderFailed()
       throws Exception {
-    var sessionId = startedRenditionsSession().getSessionId();
+    var sessionId = startedRenditionsSession().getStreamSessionId();
     uploadFromTheRunningAttempt(sessionId, OTHER_TRACK, 5);
     transcodeExecutor.failHardwareEncoder(reg(sessionId), VARIANT);
 
@@ -404,7 +404,7 @@ class PassedOverAudioSegmentTest {
           + " the rendition are stored right after the request looked for it")
   void shouldServeAnAudioSegmentWhenItAndALaterOneAreStoredRightAfterTheRequestLooked()
       throws Exception {
-    var sessionId = startedRenditionsSession().getSessionId();
+    var sessionId = startedRenditionsSession().getStreamSessionId();
     segmentStore.afterNextMiss(() -> {
       uploadFromTheRunningAttempt(sessionId, OTHER_TRACK, 3);
       uploadFromTheRunningAttempt(sessionId, OTHER_TRACK, 4);
@@ -422,7 +422,7 @@ class PassedOverAudioSegmentTest {
           + " attempt stores a later segment and fails terminally while recovery examines it")
   void shouldAnswerAnAudioSegmentAsPassedOverWhenALaterOneAndATerminalFailureLandDuringRecovery()
       throws Exception {
-    var sessionId = startedRenditionsSession().getSessionId();
+    var sessionId = startedRenditionsSession().getStreamSessionId();
     transcodeExecutor.beforeNextTerminalFailureRead(() -> {
       uploadFromTheRunningAttempt(sessionId, OTHER_TRACK, 5);
       transcodeExecutor.failTerminally(reg(sessionId), TranscodeFailure.OUTPUT_MISMATCH);
@@ -441,7 +441,7 @@ class PassedOverAudioSegmentTest {
           + " encoder fails while recovery examines it")
   void shouldAnswerAnAudioSegmentAsPassedOverWhenALaterOneAndAnEncoderFailureLandDuringRecovery()
       throws Exception {
-    var sessionId = startedRenditionsSession().getSessionId();
+    var sessionId = startedRenditionsSession().getStreamSessionId();
     transcodeExecutor.beforeNextTerminalFailureRead(() -> {
       uploadFromTheRunningAttempt(sessionId, OTHER_TRACK, 5);
       transcodeExecutor.failHardwareEncoder(reg(sessionId), VARIANT);
@@ -463,7 +463,7 @@ class PassedOverAudioSegmentTest {
           + " short copy's end as passed over when the copy completes")
   void shouldAnswerMissingAudioSegmentsUpToAShortCopysEndAsPassedOverWhenTheCopyCompletes(
       boolean everySourceStreamEnded) throws Exception {
-    var sessionId = startedCopiedRenditionsSession().getSessionId();
+    var sessionId = startedCopiedRenditionsSession().getStreamSessionId();
     storeCopiedVideo(sessionId, 4);
     var held = heldAudio(sessionId, OTHER_TRACK, 2);
 
@@ -485,7 +485,7 @@ class PassedOverAudioSegmentTest {
           + " session ends when the segment lies past a short copy's normal end")
   void shouldHoldAnAudioSegmentUncountedUntilTheSessionEndsWhenItIsPastAShortCopysNormalEnd()
       throws Exception {
-    var sessionId = startedCopiedRenditionsSession().getSessionId();
+    var sessionId = startedCopiedRenditionsSession().getStreamSessionId();
     storeCopiedVideo(sessionId, 4);
     completeTheCopy(sessionId, shortCopyReport(true));
 
@@ -510,7 +510,7 @@ class PassedOverAudioSegmentTest {
           + " unrecoverable, counting nothing, when a source stream outlasts the copy")
   void shouldAnswerAnAudioSegmentPastAFailedCopysEndAsUnrecoverableWhenAStreamOutlastsTheCopy()
       throws Exception {
-    var sessionId = startedCopiedRenditionsSession().getSessionId();
+    var sessionId = startedCopiedRenditionsSession().getStreamSessionId();
     storeCopiedVideo(sessionId, 4);
     completeTheCopy(sessionId, shortCopyReport(false));
 
@@ -528,7 +528,7 @@ class PassedOverAudioSegmentTest {
           + " destroyed after its job attempt stored a later segment and is registered again")
   void shouldHoldAndServeAnAudioSegmentWhenTheSessionWasDestroyedAfterALaterSegmentWasStored()
       throws Exception {
-    var sessionId = startedRenditionsSession().getSessionId();
+    var sessionId = startedRenditionsSession().getStreamSessionId();
     var registered = registered(sessionId);
     uploadFromTheRunningAttempt(sessionId, OTHER_TRACK, 5);
     destroy(sessionId);
@@ -549,7 +549,7 @@ class PassedOverAudioSegmentTest {
           + " completion of its job attempt are announced after the stream session is destroyed")
   void shouldHoldAndServeAnAudioSegmentWhenTheAttemptsEvidenceIsAnnouncedAfterTheSessionIsGone()
       throws Exception {
-    var sessionId = startedRenditionsSession().getSessionId();
+    var sessionId = startedRenditionsSession().getStreamSessionId();
     var registered = registered(sessionId);
     var attempt = runningAttempt(sessionId);
     destroy(sessionId);
@@ -573,7 +573,7 @@ class PassedOverAudioSegmentTest {
   void shouldHoldAndServeTheRestartsAudioSegmentWhenAnEarlierStartsAttemptAnnouncesItsEvidence()
       throws Exception {
     var ended = startedRenditionsSession();
-    var sessionId = ended.getSessionId();
+    var sessionId = ended.getStreamSessionId();
     var attempt = runningAttempt(sessionId);
     destroy(sessionId);
     var restarted =
@@ -611,7 +611,7 @@ class PassedOverAudioSegmentTest {
           + " attempt that ran from before it completed")
   void shouldReplaceTheAttemptAtAMissingVideoSegmentWhenTheAttemptThatRanFromBeforeItCompleted()
       throws Exception {
-    var sessionId = startedRenditionsSession().getSessionId();
+    var sessionId = startedRenditionsSession().getStreamSessionId();
     completeTheRunningAttempt(sessionId);
 
     var delivery = startingVideo(sessionId, 4);
@@ -654,7 +654,7 @@ class PassedOverAudioSegmentTest {
 
   private StreamSession started(StreamSession session) {
     runtimeRegistry.save(session);
-    sessionIds.add(session.getSessionId());
+    sessionIds.add(session.getStreamSessionId());
     rig.lifecycle().startFirstListedVariant(session);
     return session;
   }

@@ -154,7 +154,7 @@ class HlsRecoveryContinuitySmokeTest {
   void shouldContinueAbsoluteTimelineWhenDeadProducerIsReplaced() throws Exception {
     var session = startedSession();
     assertThat(session.getHandle().orElseThrow().processId()).isEmpty();
-    var sessionId = session.getSessionId();
+    var sessionId = session.getStreamSessionId();
     await()
         .atMost(30, TimeUnit.SECONDS)
         .until(() ->
@@ -195,7 +195,7 @@ class HlsRecoveryContinuitySmokeTest {
   @DisplayName("Should keep the stored initialization segment when a dead producer is replaced")
   void shouldKeepStoredInitializationSegmentWhenDeadProducerIsReplaced() throws Exception {
     var session = startedSession();
-    var sessionId = session.getSessionId();
+    var sessionId = session.getStreamSessionId();
     await()
         .atMost(30, TimeUnit.SECONDS)
         .until(() ->

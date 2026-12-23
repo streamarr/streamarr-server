@@ -47,7 +47,7 @@ class InMemoryStreamSessionRegistryTest {
     var removed = registry.remove(session.getRegistration());
 
     assertThat(removed).isPresent().contains(session);
-    assertThat(registry.findById(session.getSessionId())).isEmpty();
+    assertThat(registry.findById(session.getStreamSessionId())).isEmpty();
   }
 
   @Test
@@ -60,7 +60,7 @@ class InMemoryStreamSessionRegistryTest {
     var removed = registry.removeIfLastAccessedBefore(session.getRegistration(), CUTOFF);
 
     assertThat(removed).containsSame(session);
-    assertThat(registry.findById(session.getSessionId())).isEmpty();
+    assertThat(registry.findById(session.getStreamSessionId())).isEmpty();
   }
 
   @Test
@@ -74,7 +74,7 @@ class InMemoryStreamSessionRegistryTest {
     var removed = registry.removeIfLastAccessedBefore(session.getRegistration(), CUTOFF);
 
     assertThat(removed).isEmpty();
-    assertThat(registry.findById(session.getSessionId())).contains(session);
+    assertThat(registry.findById(session.getStreamSessionId())).contains(session);
   }
 
   @Test
@@ -84,7 +84,7 @@ class InMemoryStreamSessionRegistryTest {
     session.setLastAccessedAt(CUTOFF.minusSeconds(60));
     registry.save(session);
 
-    var access = registry.access(session.getSessionId(), session::equals, CUTOFF);
+    var access = registry.access(session.getStreamSessionId(), session::equals, CUTOFF);
 
     assertThat(access).isEqualTo(new StreamSessionAccess.Granted(session));
     assertThat(session.getLastAccessedAt()).isEqualTo(CUTOFF);
@@ -97,7 +97,7 @@ class InMemoryStreamSessionRegistryTest {
     session.setLastAccessedAt(CUTOFF.minusSeconds(60));
     registry.save(session);
 
-    var access = registry.access(session.getSessionId(), _ -> false, CUTOFF);
+    var access = registry.access(session.getStreamSessionId(), _ -> false, CUTOFF);
 
     assertThat(access).isEqualTo(new StreamSessionAccess.Refused());
     assertThat(session.getLastAccessedAt()).isEqualTo(CUTOFF.minusSeconds(60));
@@ -122,7 +122,7 @@ class InMemoryStreamSessionRegistryTest {
     var removed = registry.removeIfLastAccessedBefore(session.getRegistration(), cutoff);
 
     assertThat(removed).isEmpty();
-    assertThat(registry.findById(session.getSessionId())).contains(session);
+    assertThat(registry.findById(session.getStreamSessionId())).contains(session);
     assertThat(session.getPlaybackSnapshot().positionSeconds()).isEqualTo(300);
   }
 
@@ -135,7 +135,7 @@ class InMemoryStreamSessionRegistryTest {
 
     registry.updatePlaybackState(session.getRegistration(), 300, PlaybackState.PLAYING);
 
-    assertThat(registry.findById(session.getSessionId())).isEmpty();
+    assertThat(registry.findById(session.getStreamSessionId())).isEmpty();
   }
 
   @Test
@@ -169,7 +169,7 @@ class InMemoryStreamSessionRegistryTest {
 
     assertThat(registry.register(session)).isTrue();
 
-    assertThat(registry.findById(session.getSessionId())).containsSame(session);
+    assertThat(registry.findById(session.getStreamSessionId())).containsSame(session);
   }
 
   @Test
@@ -180,13 +180,13 @@ class InMemoryStreamSessionRegistryTest {
 
     assertThat(registry.register(anotherStartOf(registered))).isFalse();
 
-    assertThat(registry.findById(registered.getSessionId())).containsSame(registered);
+    assertThat(registry.findById(registered.getStreamSessionId())).containsSame(registered);
   }
 
   private static StreamSession anotherStartOf(StreamSession session) {
     var restarted =
         StreamSessionFixture.defaultSessionBuilder()
-            .registration(StreamSessionRegistration.forStartOf(session.getSessionId()))
+            .registration(StreamSessionRegistration.forStartOf(session.getStreamSessionId()))
             .build();
     restarted.setLastAccessedAt(CUTOFF.minusSeconds(1));
     return restarted;
@@ -220,7 +220,7 @@ class InMemoryStreamSessionRegistryTest {
     void shouldKeepTheRestartedStreamSessionWhenASaveOfTheEndedOneComesLate() {
       registry.save(ended);
 
-      assertThat(registry.findById(restarted.getSessionId())).containsSame(restarted);
+      assertThat(registry.findById(restarted.getStreamSessionId())).containsSame(restarted);
     }
 
     @Test
@@ -260,21 +260,21 @@ class InMemoryStreamSessionRegistryTest {
     @DisplayName("Should remove a stream session only when the removal names its registration")
     void shouldRemoveAStreamSessionOnlyWhenTheRemovalNamesItsRegistration() {
       assertThat(registry.remove(ended.getRegistration())).isEmpty();
-      assertThat(registry.findById(restarted.getSessionId())).containsSame(restarted);
+      assertThat(registry.findById(restarted.getStreamSessionId())).containsSame(restarted);
 
       assertThat(registry.remove(restarted.getRegistration())).containsSame(restarted);
-      assertThat(registry.findById(restarted.getSessionId())).isEmpty();
+      assertThat(registry.findById(restarted.getStreamSessionId())).isEmpty();
     }
 
     @Test
     @DisplayName("Should end an idle stream session only when the removal names its registration")
     void shouldEndAnIdleStreamSessionOnlyWhenTheRemovalNamesItsRegistration() {
       assertThat(registry.removeIfLastAccessedBefore(ended.getRegistration(), CUTOFF)).isEmpty();
-      assertThat(registry.findById(restarted.getSessionId())).containsSame(restarted);
+      assertThat(registry.findById(restarted.getStreamSessionId())).containsSame(restarted);
 
       assertThat(registry.removeIfLastAccessedBefore(restarted.getRegistration(), CUTOFF))
           .containsSame(restarted);
-      assertThat(registry.findById(restarted.getSessionId())).isEmpty();
+      assertThat(registry.findById(restarted.getStreamSessionId())).isEmpty();
     }
   }
 }

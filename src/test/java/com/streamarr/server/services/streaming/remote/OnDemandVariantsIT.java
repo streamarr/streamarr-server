@@ -162,7 +162,7 @@ class OnDemandVariantsIT {
       shouldRunOnlyTheVariantThatThePlayerFetchesAndTheVariantItLeavesUntilTheSwitchDeliversWhenAStreamSessionStartsSwitchesUpAndSeeks()
           throws Exception {
     registerWorker(8);
-    var sessionId = startedSession().getSessionId();
+    var sessionId = startedSession().getStreamSessionId();
     worker.awaitRunningJobs(Map.of("480p", 0));
     assertThat(storeAndAwait(request(sessionId, "480p", "480p/segment0.m4s")))
         .isInstanceOf(SegmentDelivery.Ready.class);
@@ -192,7 +192,7 @@ class OnDemandVariantsIT {
       shouldStopTheVariantThatThePlayerLeavesToStartTheSwitchedVariantWhenTheWorkerHasNoFreeJobSlot()
           throws Exception {
     registerWorker(1);
-    var sessionId = startedSession().getSessionId();
+    var sessionId = startedSession().getStreamSessionId();
     worker.awaitRunningJobs(Map.of("480p", 0));
     assertThat(storeAndAwait(request(sessionId, "480p", "480p/segment0.m4s")))
         .isInstanceOf(SegmentDelivery.Ready.class);
@@ -211,7 +211,7 @@ class OnDemandVariantsIT {
       shouldStopAnotherStreamSessionsLeftVariantToAdmitAStreamSessionWhenTheWorkerHasNoFreeJobSlot()
           throws Exception {
     registerWorker(3);
-    var switchingId = startedSession().getSessionId();
+    var switchingId = startedSession().getStreamSessionId();
     worker.awaitRunningJobs(Map.of("480p", 0));
     assertThat(storeAndAwait(request(switchingId, "480p", "480p/segment0.m4s")))
         .isInstanceOf(SegmentDelivery.Ready.class);
@@ -219,9 +219,9 @@ class OnDemandVariantsIT {
     worker.awaitRunningJobs(Map.of("480p", 0, "1080p", 1));
     awaitHeldRequests(1);
     awaitSwitchStep(switchingId);
-    var otherId = startedSession().getSessionId();
+    var otherId = startedSession().getStreamSessionId();
 
-    var admittedId = startedSession().getSessionId();
+    var admittedId = startedSession().getStreamSessionId();
 
     assertThat(sessions.isRunning(registry.registrationOf(switchingId), "480p")).isFalse();
     assertThat(sessions.isRunning(registry.registrationOf(admittedId), "480p")).isTrue();
@@ -236,7 +236,7 @@ class OnDemandVariantsIT {
       shouldKeepAnotherStreamSessionsLeftVariantWhenAStreamSessionWhoseEncodeHasNoFrameRateIsRefusedWhileTheWorkerHasNoFreeJobSlot()
           throws Exception {
     registerWorker(3);
-    var switchingId = startedSession().getSessionId();
+    var switchingId = startedSession().getStreamSessionId();
     worker.awaitRunningJobs(Map.of("480p", 0));
     assertThat(storeAndAwait(request(switchingId, "480p", "480p/segment0.m4s")))
         .isInstanceOf(SegmentDelivery.Ready.class);

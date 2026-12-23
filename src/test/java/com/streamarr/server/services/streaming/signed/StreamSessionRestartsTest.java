@@ -175,12 +175,12 @@ class StreamSessionRestartsTest {
   private BoundedTask<Boolean> request(StreamSession missing) {
     var url =
         new StreamRequestUrl(
-            missing.getSessionId(),
+            missing.getStreamSessionId(),
             signedDecisions.signedDecisionsOf(missing),
             Optional.of(missing.getPlaybackSessionId().toString()));
     return BoundedTask.start(() ->
         restarts.ensureStreamSessionPresent(
-            missing.getSessionId(), () -> url, playbackIdentityFor(missing)));
+            missing.getStreamSessionId(), () -> url, playbackIdentityFor(missing)));
   }
 
   private void holdAuthorityCheck() {
@@ -208,7 +208,7 @@ class StreamSessionRestartsTest {
     return AuthenticatedIdentityFixture.defaultIdentityBuilder()
         .accountId(authority.accountId())
         .profileId(authority.profileId())
-        .streamSessionId(session.getSessionId())
+        .streamSessionId(session.getStreamSessionId())
         .build();
   }
 

@@ -427,7 +427,7 @@ class HeldSegmentRequestIdleTimeTest {
   }
 
   private UUID sessionId() {
-    return session.getSessionId();
+    return session.getStreamSessionId();
   }
 
   private static StreamSession encodeSession() {

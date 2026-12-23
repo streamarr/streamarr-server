@@ -1253,7 +1253,7 @@ class HdrStreamCopySmokeTest {
   // for each frame.
   private List<String> decodedFrames(StreamSession session, EncodedSegment delivered)
       throws Exception {
-    var media = sourceRoot.resolve("delivered-" + session.getSessionId() + ".mp4");
+    var media = sourceRoot.resolve("delivered-" + session.getStreamSessionId() + ".mp4");
     Files.write(media, delivered.playable());
     return workerFixture.worker().decodedVideoFrames(media);
   }

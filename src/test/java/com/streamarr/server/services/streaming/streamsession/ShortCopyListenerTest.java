@@ -104,7 +104,7 @@ class ShortCopyListenerTest {
     var restarted =
         started(
             defaultSessionBuilder()
-                .registration(StreamSessionRegistration.forStartOf(earlier.getSessionId()))
+                .registration(StreamSessionRegistration.forStartOf(earlier.getStreamSessionId()))
                 .build());
     storeSegments(restarted, 4);
 

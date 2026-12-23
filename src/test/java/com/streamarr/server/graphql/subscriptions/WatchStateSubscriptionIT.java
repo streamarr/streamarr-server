@@ -549,7 +549,7 @@ class WatchStateSubscriptionIT extends AbstractIntegrationTest {
         bearer,
         session,
         "sessionId: \"%s\", positionSeconds: %d, state: PAUSED"
-            .formatted(session.getSessionId(), positionSeconds));
+            .formatted(session.getStreamSessionId(), positionSeconds));
   }
 
   private void reportStopped(String bearer, StreamSession session, int positionSeconds) {
@@ -557,7 +557,7 @@ class WatchStateSubscriptionIT extends AbstractIntegrationTest {
         bearer,
         session,
         "sessionId: \"%s\", positionSeconds: %d, state: STOPPED"
-            .formatted(session.getSessionId(), positionSeconds));
+            .formatted(session.getStreamSessionId(), positionSeconds));
   }
 
   private void reportTimeline(String bearer, StreamSession session, String timelineArguments) {

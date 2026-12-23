@@ -55,7 +55,7 @@ class StreamSessionTest {
     var session = defaultSessionBuilder().registration(registration).build();
 
     assertThat(session.getRegistration()).isEqualTo(registration);
-    assertThat(session.getSessionId()).isEqualTo(registration.streamSessionId());
+    assertThat(session.getStreamSessionId()).isEqualTo(registration.streamSessionId());
   }
 
   @Test

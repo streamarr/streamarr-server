@@ -152,7 +152,7 @@ class UnservedSegmentCountingTest {
     store(session, 0);
     var duplicate =
         commandBuilder
-            .registration(StreamSessionRegistration.forStartOf(session.getSessionId()))
+            .registration(StreamSessionRegistration.forStartOf(session.getStreamSessionId()))
             .build();
 
     assertThatThrownBy(() -> service.createSession(duplicate))
@@ -170,7 +170,7 @@ class UnservedSegmentCountingTest {
     var session = startStreamSession();
     var registration = session.getRegistration();
     store(session, 0);
-    transcodeExecutor.failOnStop(session.getSessionId());
+    transcodeExecutor.failOnStop(session.getStreamSessionId());
 
     assertThatThrownBy(() -> service.destroySession(registration))
         .isInstanceOf(TranscodeException.class);
@@ -380,7 +380,7 @@ class UnservedSegmentCountingTest {
     var delivery =
         coordinator.deliver(ended.getRegistration(), firstVariant(ended), storedName(ended, 0));
     assertThat(delivery).isInstanceOf(SegmentDelivery.SessionEnded.class);
-    service.destroySession(registry.registrationOf(ended.getSessionId()));
+    service.destroySession(registry.registrationOf(ended.getStreamSessionId()));
 
     assertThat(unservedSegments("session_ended")).isEqualTo(1);
   }
@@ -419,7 +419,7 @@ class UnservedSegmentCountingTest {
 
     serve(ended, 0);
     var countedForTheEndedStart = unservedSegments("session_ended");
-    service.destroySession(registry.registrationOf(ended.getSessionId()));
+    service.destroySession(registry.registrationOf(ended.getStreamSessionId()));
 
     assertThat(unservedSegments("session_ended") - countedForTheEndedStart).isEqualTo(1);
   }
@@ -491,7 +491,7 @@ class UnservedSegmentCountingTest {
   private StreamSession startAgain(StreamSession ended) {
     var restarted =
         defaultLadderSessionBuilder()
-            .registration(StreamSessionRegistration.forStartOf(ended.getSessionId()))
+            .registration(StreamSessionRegistration.forStartOf(ended.getStreamSessionId()))
             .variants(ended.getVariants())
             .build();
     assertThat(service.startAgain(restarted)).isTrue();

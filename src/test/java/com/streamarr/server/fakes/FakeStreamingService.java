@@ -130,7 +130,7 @@ public final class FakeStreamingService implements StreamingService {
       close.afterTheRemovalOf(removed);
     } finally {
       destroySessions(close.othersToEnd());
-      destroyedIds.add(removed.getSessionId());
+      destroyedIds.add(removed.getStreamSessionId());
     }
   }
 

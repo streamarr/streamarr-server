@@ -165,7 +165,7 @@ class SessionReaperTest {
     assertThat(playback.access(PlaybackSessionFixture.playbackRequest(retained, unrelated)))
         .contains(retained);
     assertThat(streamingService.getAllSessions())
-        .extracting(StreamSession::getSessionId)
+        .extracting(StreamSession::getStreamSessionId)
         .containsExactly(retained.currentFormatAttempt().streamSessionId());
   }
 
@@ -195,7 +195,7 @@ class SessionReaperTest {
     assertThat(current).isInstanceOf(PlaybackFormatAttempt.Ready.class);
     assertThat(current.streamSessionId()).isNotEqualTo(oldChild.streamSessionId());
     assertThat(streamingService.getAllSessions())
-        .extracting(StreamSession::getSessionId)
+        .extracting(StreamSession::getStreamSessionId)
         .containsExactly(current.streamSessionId());
   }
 
@@ -404,7 +404,7 @@ class SessionReaperTest {
 
     reaper.reapSessions();
 
-    assertThat(executor.getStopped()).contains(session.getSessionId());
+    assertThat(executor.getStopped()).contains(session.getStreamSessionId());
   }
 
   @Test
@@ -424,7 +424,7 @@ class SessionReaperTest {
     var session = buildSession(clock.instant().minusSeconds(10));
     session.setHandle(StreamSessionFixture.mintHandle(1234L, TranscodeStatus.ACTIVE));
     streamingService.addSession(session);
-    executor.markDead(session.getSessionId());
+    executor.markDead(session.getStreamSessionId());
 
     reaper.reapSessions();
 
@@ -485,7 +485,7 @@ class SessionReaperTest {
     var expired = buildSession(clock.instant().minusSeconds(90_000));
     streamingService.addSession(failing);
     streamingService.addSession(expired);
-    executor.failOnStop(failing.getSessionId());
+    executor.failOnStop(failing.getStreamSessionId());
 
     assertThatNoException().isThrownBy(reaper::reapSessions);
 
@@ -499,7 +499,7 @@ class SessionReaperTest {
     var registry = new FakeRuntimeStreamSessionRegistry();
     streamingService = new FakeCreatingStreamingService(registry);
     var session = StreamSessionFixture.defaultSessionBuilder().build();
-    var sessionId = session.getSessionId();
+    var sessionId = session.getStreamSessionId();
     streamingService.addSession(session);
     var beforeTheNextLock = new AtomicReference<Runnable>(() -> {});
     producerLifecycle =
@@ -590,7 +590,7 @@ class SessionReaperTest {
       assertThat(request.await(Duration.ofSeconds(5))).isInstanceOf(SegmentDelivery.Ready.class);
     }
 
-    assertThat(executor.getStopped()).containsExactly(session.getSessionId());
+    assertThat(executor.getStopped()).containsExactly(session.getStreamSessionId());
     assertThat(executor.isRunning(session.getRegistration(), StreamSession.defaultVariant()))
         .isTrue();
     assertThat(session.getHandle().orElseThrow().attemptId()).isNotEqualTo(stoppedAttempt);

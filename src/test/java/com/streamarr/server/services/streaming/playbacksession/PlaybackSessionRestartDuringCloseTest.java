@@ -72,7 +72,7 @@ class PlaybackSessionRestartDuringCloseTest {
     var earlier = started();
     var current = playedAfterAFormatFailureOf(earlier);
     var startedAgain = sameSessionStartedAgain(earlier);
-    streams.failNextDestroy(current.getSessionId());
+    streams.failNextDestroy(current.getStreamSessionId());
 
     assertThatThrownBy(() -> close.of(this, current)).hasMessage("Child cleanup failed");
 
@@ -223,12 +223,12 @@ class PlaybackSessionRestartDuringCloseTest {
     service.reportFormatFailure(
         ReportPlaybackFormatFailureCommand.builder()
             .playbackSessionId(start.playbackSessionId())
-            .streamSessionId(failed.getSessionId())
+            .streamSessionId(failed.getStreamSessionId())
             .identity(start.identity())
             .reason(PlaybackFormatFailure.DECODE_ERROR)
             .build());
     var current = playing();
-    assertThat(current.getSessionId()).isNotEqualTo(failed.getSessionId());
+    assertThat(current.getStreamSessionId()).isNotEqualTo(failed.getStreamSessionId());
     return current;
   }
 
@@ -239,7 +239,7 @@ class PlaybackSessionRestartDuringCloseTest {
 
   private StreamSession sameSessionStartedAgain(StreamSession ended) {
     return defaultSessionBuilder()
-        .registration(StreamSessionRegistration.forStartOf(ended.getSessionId()))
+        .registration(StreamSessionRegistration.forStartOf(ended.getStreamSessionId()))
         .playbackSessionId(start.playbackSessionId())
         .mediaFileId(start.mediaFileId())
         .authority(start.identity().playbackAuthority())
@@ -257,7 +257,7 @@ class PlaybackSessionRestartDuringCloseTest {
   }
 
   private void assertThatThePlaybackSessionPlays(StreamSession session) {
-    assertThat(streams.findSession(session.getSessionId())).containsSame(session);
+    assertThat(streams.findSession(session.getStreamSessionId())).containsSame(session);
     assertThat(service.access(request()))
         .map(PlaybackSessionSnapshot::currentFormatAttempt)
         .contains(new PlaybackFormatAttempt.Ready(session));

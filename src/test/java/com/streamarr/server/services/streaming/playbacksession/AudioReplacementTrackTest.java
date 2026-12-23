@@ -1135,13 +1135,13 @@ class AudioReplacementTrackTest {
 
   private StreamSession streamSessionOf(PlaybackSessionSnapshot snapshot) {
     return streams.getAllSessions().stream()
-        .filter(session -> session.getSessionId().equals(streamIdOf(snapshot)))
+        .filter(session -> session.getStreamSessionId().equals(streamIdOf(snapshot)))
         .findFirst()
         .orElseThrow();
   }
 
   private List<UUID> liveStreamSessions() {
-    return streams.getAllSessions().stream().map(StreamSession::getSessionId).toList();
+    return streams.getAllSessions().stream().map(StreamSession::getStreamSessionId).toList();
   }
 
   private static StreamSessionRegistration registrationOf(PlaybackSessionSnapshot snapshot) {

@@ -315,7 +315,7 @@ public class ProducerLifecycleService {
   void register(@NonNull StreamSession session) {
     if (!tryRegister(session)) {
       throw new IllegalStateException(
-          "Stream session " + session.getSessionId() + " is still registered");
+          "Stream session " + session.getStreamSessionId() + " is still registered");
     }
   }
 

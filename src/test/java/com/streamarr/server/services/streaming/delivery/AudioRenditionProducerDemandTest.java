@@ -619,9 +619,9 @@ class AudioRenditionProducerDemandTest {
 
   private UUID started(StreamSession session) {
     runtimeRegistry.save(session);
-    sessionIds.add(session.getSessionId());
+    sessionIds.add(session.getStreamSessionId());
     lifecycle.startFirstListedVariant(session);
-    return session.getSessionId();
+    return session.getStreamSessionId();
   }
 
   private static TranscodeDecision withRenditions(TranscodeDecision decision) {

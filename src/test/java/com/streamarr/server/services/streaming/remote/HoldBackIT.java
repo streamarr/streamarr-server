@@ -518,7 +518,7 @@ class HoldBackIT {
                 createStreamSessionCommand(mediaFile.getId(), UUID.randomUUID(), options)));
     var job = worker.nextJobs(1).getFirst();
     worker.reportStarted(job);
-    var playing = new Playing(session.getSessionId(), job, worker);
+    var playing = new Playing(session.getStreamSessionId(), job, worker);
     var first = request(playing.sessionId(), segmentName(0));
     upload(playing, 0, 0);
     assertThat(first.await(REQUEST_LIMIT)).isInstanceOf(SegmentDelivery.Ready.class);
@@ -535,7 +535,7 @@ class HoldBackIT {
                 createStreamSessionCommand(mediaFile.getId(), UUID.randomUUID(), options)));
     var job = worker.nextJobs(1).getFirst();
     worker.reportStarted(job);
-    var playing = new Playing(session.getSessionId(), job, worker);
+    var playing = new Playing(session.getStreamSessionId(), job, worker);
     var label = job.getVariant().getVariantLabel();
     var first =
         BoundedTask.start(() ->

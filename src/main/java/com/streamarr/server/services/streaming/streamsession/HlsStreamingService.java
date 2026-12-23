@@ -218,7 +218,7 @@ public class HlsStreamingService implements StreamingService {
 
   @Override
   public boolean startAgain(@NonNull StreamSession session) {
-    var sessionId = session.getSessionId();
+    var sessionId = session.getStreamSessionId();
     if (session.getDelivery() == StreamDelivery.DIRECT_PLAY) {
       return startDirectPlayAgain(session);
     }
@@ -240,7 +240,7 @@ public class HlsStreamingService implements StreamingService {
       return false;
     }
 
-    log.info("Started direct-play streaming session {} again", session.getSessionId());
+    log.info("Started direct-play streaming session {} again", session.getStreamSessionId());
     return true;
   }
 
@@ -273,7 +273,7 @@ public class HlsStreamingService implements StreamingService {
     producerLifecycle.register(session);
     log.info(
         "Created direct-play streaming session {} for media file {}",
-        session.getSessionId(),
+        session.getStreamSessionId(),
         session.getMediaFileId());
     return Outcome.accepted(session);
   }

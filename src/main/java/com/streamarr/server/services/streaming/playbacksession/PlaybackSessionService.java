@@ -626,7 +626,7 @@ public class PlaybackSessionService implements AutoCloseable {
       } catch (RuntimeException failure) {
         log.warn(
             "Failed to close logical playback for expired stream {}",
-            removed.getSessionId(),
+            removed.getStreamSessionId(),
             failure);
       }
     }

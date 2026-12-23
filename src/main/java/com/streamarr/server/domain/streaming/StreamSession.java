@@ -118,7 +118,7 @@ public class StreamSession {
   @Builder.Default
   private final AtomicInteger lastSegmentWithSourceMedia = new AtomicInteger(Integer.MAX_VALUE);
 
-  public UUID getSessionId() {
+  public UUID getStreamSessionId() {
     return registration.streamSessionId();
   }
 

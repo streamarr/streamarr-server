@@ -230,7 +230,7 @@ class CleanupDuringATrackSwitchTest {
     return playback.switchAudioTrack(
         SwitchPlaybackAudioTrackCommand.builder()
             .playbackSessionId(start.playbackSessionId())
-            .streamSessionId(earlier.getSessionId())
+            .streamSessionId(earlier.getStreamSessionId())
             .identity(start.identity())
             .audioTrackPosition(1)
             .position(Duration.ofSeconds(30))

@@ -415,7 +415,7 @@ class SeekPriorityTest {
     transcodeExecutor.destroySession(ended.getRegistration());
     return playingFrom(
         defaultSessionBuilder()
-            .registration(StreamSessionRegistration.forStartOf(ended.getSessionId()))
+            .registration(StreamSessionRegistration.forStartOf(ended.getStreamSessionId()))
             .build(),
         startSequenceNumber);
   }

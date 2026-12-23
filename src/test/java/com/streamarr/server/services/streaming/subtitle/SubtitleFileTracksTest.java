@@ -342,7 +342,7 @@ class SubtitleFileTracksTest {
                 .build());
 
     var replacement = streamSessionOf(accepted(switched));
-    assertThat(replacement.getSessionId())
+    assertThat(replacement.getStreamSessionId())
         .isNotEqualTo(started.currentFormatAttempt().streamSessionId());
     assertThat(replacement.getStartingSubtitleRendition())
         .get()

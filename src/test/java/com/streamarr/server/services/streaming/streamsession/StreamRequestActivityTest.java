@@ -226,7 +226,7 @@ class StreamRequestActivityTest {
   private static PlaybackRequest streamRequest(StreamSession session, UUID profileId) {
     var owner = session.getAuthority();
     return PlaybackRequest.builder()
-        .streamSessionId(session.getSessionId())
+        .streamSessionId(session.getStreamSessionId())
         .identity(
             defaultIdentityBuilder()
                 .authSessionId(owner.authSessionId())
@@ -234,7 +234,7 @@ class StreamRequestActivityTest {
                 .householdId(owner.householdId())
                 .contextHouseholdId(owner.householdId())
                 .profileId(profileId)
-                .streamSessionId(session.getSessionId())
+                .streamSessionId(session.getStreamSessionId())
                 .build())
         .delivery(StreamDelivery.HLS)
         .build();

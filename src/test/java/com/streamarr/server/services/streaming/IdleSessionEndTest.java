@@ -45,7 +45,7 @@ class IdleSessionEndTest {
   private final StreamSession ended = defaultSessionBuilder().build();
   private final StreamSession startedAgain =
       defaultSessionBuilder()
-          .registration(StreamSessionRegistration.forStartOf(ended.getSessionId()))
+          .registration(StreamSessionRegistration.forStartOf(ended.getStreamSessionId()))
           .build();
 
   @ParameterizedTest(name = "{0}, {1}")
@@ -64,7 +64,7 @@ class IdleSessionEndTest {
         _ -> answersBeforeTheCleanup.add(service.startAgain(startedAgain)));
 
     assertThat(answersBeforeTheCleanup).containsExactly(true);
-    assertThat(service.findSession(ended.getSessionId())).containsSame(startedAgain);
+    assertThat(service.findSession(ended.getStreamSessionId())).containsSame(startedAgain);
   }
 
   @ParameterizedTest(name = "{0}, {1}")
@@ -98,7 +98,7 @@ class IdleSessionEndTest {
     }
 
     assertThat(answersBeforeTheCleanup).containsExactly(true);
-    assertThat(service.findSession(ended.getSessionId())).containsSame(startedAgain);
+    assertThat(service.findSession(ended.getStreamSessionId())).containsSame(startedAgain);
   }
 
   @ParameterizedTest(name = "{0}, {1}")

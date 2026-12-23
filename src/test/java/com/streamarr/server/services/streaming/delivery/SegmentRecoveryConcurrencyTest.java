@@ -80,7 +80,7 @@ class SegmentRecoveryConcurrencyTest {
     var executor = new PublishingTargetsExecutor();
     var rig = rigWith(executor);
     var session = defaultSessionBuilder().build();
-    var sessionId = session.getSessionId();
+    var sessionId = session.getStreamSessionId();
     registry.save(session);
     rig.lifecycle().startFirstListedVariant(session);
     executor.markDead(sessionId);
@@ -120,7 +120,7 @@ class SegmentRecoveryConcurrencyTest {
     var executor = new PublishingTargetsExecutor();
     var rig = rigWith(executor);
     var session = defaultSessionBuilder().build();
-    var sessionId = session.getSessionId();
+    var sessionId = session.getStreamSessionId();
     registry.save(session);
     rig.lifecycle().startFirstListedVariant(session);
     var originalAttempt = session.getHandle().orElseThrow().attemptId();
@@ -159,7 +159,7 @@ class SegmentRecoveryConcurrencyTest {
     var sessionMutex = new ContendedLock();
     var rig = rigWith(executor, sessionMutex.factory());
     var session = defaultSessionBuilder().build();
-    var sessionId = session.getSessionId();
+    var sessionId = session.getStreamSessionId();
     registry.save(session);
     rig.lifecycle().startFirstListedVariant(session);
     executor.markDead(sessionId);
@@ -258,7 +258,7 @@ class SegmentRecoveryConcurrencyTest {
             .nanoClock(System::nanoTime)
             .build();
     var session = defaultSessionBuilder().build();
-    var sessionId = session.getSessionId();
+    var sessionId = session.getStreamSessionId();
     registry.save(session);
     lifecycle.startFirstListedVariant(session);
     lifecycle

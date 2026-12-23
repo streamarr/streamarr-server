@@ -178,7 +178,7 @@ class SessionReaperRetentionTest {
     var startedAgain =
         ownedSession(
             defaultSessionBuilder()
-                .registration(StreamSessionRegistration.forStartOf(expired.getSessionId())));
+                .registration(StreamSessionRegistration.forStartOf(expired.getStreamSessionId())));
     afterNextCleanup = () -> play(startedAgain);
 
     reaper.reapSessions();
@@ -198,7 +198,7 @@ class SessionReaperRetentionTest {
     var startedAgain =
         ownedSession(
             defaultSessionBuilder()
-                .registration(StreamSessionRegistration.forStartOf(expired.getSessionId())));
+                .registration(StreamSessionRegistration.forStartOf(expired.getStreamSessionId())));
     var clientStopped = new CountDownLatch(1);
     var requestHoldsThePlaybackSession = new CountDownLatch(1);
     var sweepEnded = new CountDownLatch(1);
@@ -237,7 +237,7 @@ class SessionReaperRetentionTest {
     var startedAgain =
         ownedSession(
             defaultSessionBuilder()
-                .registration(StreamSessionRegistration.forStartOf(expired.getSessionId())));
+                .registration(StreamSessionRegistration.forStartOf(expired.getStreamSessionId())));
     mutexes.beforeThisThreadsNextLock(() -> {
       reaper.reapSessions();
       play(startedAgain);
@@ -260,11 +260,11 @@ class SessionReaperRetentionTest {
     var refused =
         ownedSession(
             defaultSessionBuilder()
-                .registration(StreamSessionRegistration.forStartOf(expired.getSessionId())));
+                .registration(StreamSessionRegistration.forStartOf(expired.getStreamSessionId())));
     var retried =
         ownedSession(
             defaultSessionBuilder()
-                .registration(StreamSessionRegistration.forStartOf(expired.getSessionId())));
+                .registration(StreamSessionRegistration.forStartOf(expired.getStreamSessionId())));
     var restartRefused = new CountDownLatch(1);
     var stopClosedThePlaybackSession = new CountDownLatch(1);
     var requestRetried = new CountDownLatch(1);

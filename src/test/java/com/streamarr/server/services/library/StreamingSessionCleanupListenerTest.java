@@ -89,7 +89,7 @@ class StreamingSessionCleanupListenerTest {
     assertThat(playback.access(playbackRequest(initial, removed))).isEmpty();
     assertThat(playback.access(playbackRequest(retained, unrelated))).contains(retained);
     assertThat(streams.getAllSessions())
-        .extracting(StreamSession::getSessionId)
+        .extracting(StreamSession::getStreamSessionId)
         .containsExactly(retained.currentFormatAttempt().streamSessionId());
   }
 
@@ -168,7 +168,7 @@ class StreamingSessionCleanupListenerTest {
     private final ConcurrentHashMap<UUID, StreamSession> sessions = new ConcurrentHashMap<>();
 
     void addSession(StreamSession session) {
-      sessions.put(session.getSessionId(), session);
+      sessions.put(session.getStreamSessionId(), session);
     }
 
     @Override

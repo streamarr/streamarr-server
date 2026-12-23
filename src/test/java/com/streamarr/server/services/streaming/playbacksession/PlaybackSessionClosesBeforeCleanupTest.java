@@ -131,7 +131,7 @@ class PlaybackSessionClosesBeforeCleanupTest {
   void shouldStartTheStreamSessionAgainWhenTheDeletionOfTheEndedOnesSegmentsHangs(End end)
       throws Exception {
     var ended = ownedSession(StreamSessionRegistration.forNewStreamSession());
-    var again = ownedSession(StreamSessionRegistration.forStartOf(ended.getSessionId()));
+    var again = ownedSession(StreamSessionRegistration.forStartOf(ended.getStreamSessionId()));
     play(ended);
 
     try (var ending =
@@ -189,7 +189,7 @@ class PlaybackSessionClosesBeforeCleanupTest {
       var request =
           Thread.ofPlatform()
               .start(() -> {
-                found.add(streams.findSession(ended.getSessionId()).isPresent());
+                found.add(streams.findSession(ended.getStreamSessionId()).isPresent());
                 refused.add(playback.holds(playbackSessionId));
               });
       requests.add(request);
@@ -267,12 +267,13 @@ class PlaybackSessionClosesBeforeCleanupTest {
     events.whilePublishing(_ -> {
       throw changeFailure;
     });
-    executor.failOnStop(ended.getSessionId());
+    executor.failOnStop(ended.getStreamSessionId());
 
     assertThatThrownBy(() -> End.CLIENT_STOP.of(this, ended))
         .isSameAs(changeFailure)
         .hasSuppressedException(
-            new TranscodeException("Simulated stop failure for session: " + ended.getSessionId()));
+            new TranscodeException(
+                "Simulated stop failure for session: " + ended.getStreamSessionId()));
   }
 
   @RequiredArgsConstructor

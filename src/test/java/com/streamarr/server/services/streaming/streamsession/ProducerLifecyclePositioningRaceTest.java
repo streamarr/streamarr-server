@@ -90,7 +90,7 @@ class ProducerLifecyclePositioningRaceTest {
       positioning.get(5, TimeUnit.SECONDS);
     }
 
-    assertThat(runtimeRegistry.findById(session.getSessionId())).isEmpty();
+    assertThat(runtimeRegistry.findById(session.getStreamSessionId())).isEmpty();
     assertThat(transcodeExecutor.getStartedRequests()).hasSize(startsBefore);
   }
 
@@ -190,7 +190,7 @@ class ProducerLifecyclePositioningRaceTest {
       positioning.get(5, TimeUnit.SECONDS);
     }
 
-    assertThat(runtimeRegistry.findById(session.getSessionId())).isEmpty();
+    assertThat(runtimeRegistry.findById(session.getStreamSessionId())).isEmpty();
     assertThat(transcodeExecutor.getStartedRequests()).hasSize(startsBefore);
   }
 
@@ -214,7 +214,7 @@ class ProducerLifecyclePositioningRaceTest {
   private StreamSession suspendedSession() {
     var session = startedSession();
     session.setHandle(mintHandle(1L, TranscodeStatus.SUSPENDED));
-    transcodeExecutor.markDead(session.getSessionId());
+    transcodeExecutor.markDead(session.getStreamSessionId());
     return session;
   }
 

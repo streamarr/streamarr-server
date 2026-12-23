@@ -45,7 +45,7 @@ public class StreamingShutdownHook {
       try {
         streamingService.destroySession(session.getRegistration());
       } catch (Exception ex) {
-        log.warn("Failed to destroy session {} during shutdown", session.getSessionId(), ex);
+        log.warn("Failed to destroy session {} during shutdown", session.getStreamSessionId(), ex);
       }
     }
   }

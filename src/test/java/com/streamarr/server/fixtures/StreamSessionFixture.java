@@ -175,7 +175,7 @@ public final class StreamSessionFixture {
 
   public static PlaybackRequest playbackRequest(StreamSession session) {
     return PlaybackRequest.builder()
-        .streamSessionId(session.getSessionId())
+        .streamSessionId(session.getStreamSessionId())
         .identity(identityFor(session.getAuthority()))
         .delivery(session.getDelivery())
         .build();
@@ -184,7 +184,7 @@ public final class StreamSessionFixture {
   public static PlaybackTokenGrant.PlaybackTokenGrantBuilder playbackTokenGrantFor(
       StreamSession session) {
     return PlaybackTokenGrant.builder()
-        .streamSessionId(session.getSessionId())
+        .streamSessionId(session.getStreamSessionId())
         .ownerProfileId(session.getAuthority().profileId())
         .validity(Duration.ofHours(1));
   }

@@ -22,13 +22,13 @@ public class InMemoryStreamSessionRegistry implements RuntimeStreamSessionRegist
 
   @Override
   public boolean register(@NonNull StreamSession session) {
-    return sessions.putIfAbsent(session.getSessionId(), session) == null;
+    return sessions.putIfAbsent(session.getStreamSessionId(), session) == null;
   }
 
   @Override
   public void save(@NonNull StreamSession session) {
     sessions.merge(
-        session.getSessionId(),
+        session.getStreamSessionId(),
         session,
         (registered, saved) ->
             registered.getRegistration().equals(saved.getRegistration()) ? saved : registered);

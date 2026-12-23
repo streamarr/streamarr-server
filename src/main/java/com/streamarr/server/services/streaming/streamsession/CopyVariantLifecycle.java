@@ -87,7 +87,7 @@ final class CopyVariantLifecycle extends VariantLifecycle {
     registry().save(session);
     log.info(
         "Copy of session {} ran short after media segment {} of {}: every source stream ended: {}",
-        session.getSessionId(),
+        session.getStreamSessionId(),
         shortCopy.lastMediaSegmentIndex(),
         timeline.mediaSegmentCount(),
         shortCopy.everySourceStreamEnded());

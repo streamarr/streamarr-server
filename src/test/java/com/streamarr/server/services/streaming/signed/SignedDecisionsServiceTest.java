@@ -150,7 +150,7 @@ class SignedDecisionsServiceTest {
               new Verified(
                   SignedDecisions.builder()
                       .playbackSessionId(session.getPlaybackSessionId())
-                      .streamSessionId(session.getSessionId())
+                      .streamSessionId(session.getStreamSessionId())
                       .accountId(authority.accountId())
                       .profileId(authority.profileId())
                       .mediaFileId(session.getMediaFileId())
@@ -597,7 +597,7 @@ class SignedDecisionsServiceTest {
         "Should reject the signed decisions when ps differs from the signed playback session ID")
     void shouldRejectTheSignedDecisionsWhenPsDiffersFromTheSignedPlaybackSessionId(
         Optional<String> ps) {
-      var url = new StreamRequestUrl(session.getSessionId(), signedDecisions, ps);
+      var url = new StreamRequestUrl(session.getStreamSessionId(), signedDecisions, ps);
 
       assertThat(service.verify(url, playbackIdentityFor(session))).isInstanceOf(Rejected.class);
     }
@@ -759,7 +759,7 @@ class SignedDecisionsServiceTest {
   // The URL that the server hands out for the stream session, with these signed decisions.
   private static StreamRequestUrl urlOf(StreamSession session, String signedDecisions) {
     return new StreamRequestUrl(
-        session.getSessionId(), signedDecisions, Optional.of(playbackSessionIdOf(session)));
+        session.getStreamSessionId(), signedDecisions, Optional.of(playbackSessionIdOf(session)));
   }
 
   private static String playbackSessionIdOf(StreamSession session) {
@@ -794,7 +794,7 @@ class SignedDecisionsServiceTest {
         .householdId(authority.householdId())
         .contextHouseholdId(authority.householdId())
         .profileId(authority.profileId())
-        .streamSessionId(session.getSessionId());
+        .streamSessionId(session.getStreamSessionId());
   }
 
   // The layout of an encode holds its channel count.

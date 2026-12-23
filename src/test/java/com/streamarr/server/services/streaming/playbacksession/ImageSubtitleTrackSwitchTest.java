@@ -499,7 +499,8 @@ class ImageSubtitleTrackSwitchTest {
 
     assertThat(rejectionOf(outcome)).isEqualTo(REFUSED_FOR_NO_ELIGIBLE_VIDEO_FORMAT);
     var restored = readySession(current(copy));
-    assertThat(restored.getSessionId()).isNotEqualTo(readySession(burnedIn).getSessionId());
+    assertThat(restored.getStreamSessionId())
+        .isNotEqualTo(readySession(burnedIn).getStreamSessionId());
     assertThat(restored.getTranscodeDecision().burnedInSubtitle()).contains(PGS_AT_INDEX_2);
     assertThat(restored.getStartPosition()).contains(VIEWER_POSITION);
   }
@@ -532,7 +533,8 @@ class ImageSubtitleTrackSwitchTest {
     var off = accepted(switcher.switchSubtitleTrack(turningOff(burnedIn)));
 
     var replacement = readySession(off);
-    assertThat(replacement.getSessionId()).isNotEqualTo(readySession(burnedIn).getSessionId());
+    assertThat(replacement.getStreamSessionId())
+        .isNotEqualTo(readySession(burnedIn).getStreamSessionId());
     assertThat(replacement.getTranscodeDecision().plannedVideoOutput())
         .isInstanceOf(PlannedVideoOutput.StreamCopy.class);
     assertThat(replacement.getTranscodeDecision().burnedInSubtitle()).isEmpty();
@@ -557,7 +559,8 @@ class ImageSubtitleTrackSwitchTest {
     var replacement = readySession(text);
     assertThat(readySession(burnedIn).getSubtitles().renditions())
         .containsExactly(ENGLISH_AT_POSITION_0);
-    assertThat(replacement.getSessionId()).isNotEqualTo(readySession(burnedIn).getSessionId());
+    assertThat(replacement.getStreamSessionId())
+        .isNotEqualTo(readySession(burnedIn).getStreamSessionId());
     assertThat(replacement.getTranscodeDecision().burnedInSubtitle()).isEmpty();
     assertThat(replacement.getStartingSubtitleRendition()).contains(ENGLISH_AT_POSITION_0);
   }

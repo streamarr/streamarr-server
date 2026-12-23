@@ -308,7 +308,7 @@ class LibraryManagementServiceRemoveIT extends AbstractIntegrationTest {
         .isZero();
     assertThat(FAKE_EXECUTOR.getStopped())
         .as("Transcode process should be stopped")
-        .contains(session.getSessionId());
+        .contains(session.getStreamSessionId());
   }
 
   @Test

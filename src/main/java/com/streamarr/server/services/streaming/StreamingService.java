@@ -43,7 +43,7 @@ public interface StreamingService {
   /** The stream session stored under this ID, even while its createSession runs. */
   default Optional<StreamSession> findSession(UUID sessionId) {
     return getAllSessions().stream()
-        .filter(session -> session.getSessionId().equals(sessionId))
+        .filter(session -> session.getStreamSessionId().equals(sessionId))
         .findFirst();
   }
 
