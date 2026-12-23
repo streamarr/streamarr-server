@@ -493,14 +493,16 @@ public class PlaybackSessionService implements AutoCloseable {
   private void startBeside(PlaybackSession playback, StreamSessionRegistration registration) {
     playback
         .commandFor(registration)
-        .ifPresent(command -> carryOut(playback, resultBeside(playback, command)));
+        .ifPresent(
+            command -> carryOut(playback, createStreamSessionForTrackSwitch(playback, command)));
   }
 
   // A transcode that cannot start fails the switch alone, so the switch's answer names it. No call
   // reads the answer of a switch whose start threw anything else.
-  private NextStep resultBeside(PlaybackSession playback, CreateStreamSessionCommand command) {
+  private NextStep createStreamSessionForTrackSwitch(
+      PlaybackSession playback, CreateStreamSessionCommand command) {
     try {
-      return resultOf(playback, command);
+      return createStreamSessionFor(playback, command);
     } catch (TranscodeException failure) {
       log.warn(
           "The stream session of a track switch failed to start for playback session {}",
@@ -796,7 +798,7 @@ public class PlaybackSessionService implements AutoCloseable {
       retirement
           .successor()
           .flatMap(playback::commandFor)
-          .ifPresent(command -> carryOut(playback, resultOf(playback, command)));
+          .ifPresent(command -> carryOut(playback, createStreamSessionFor(playback, command)));
     } catch (RuntimeException failure) {
       endAfter(failure, playback, retirement);
     }
@@ -847,7 +849,8 @@ public class PlaybackSessionService implements AutoCloseable {
   }
 
   // Creates the stream session, and tells the playback session how that went.
-  private NextStep resultOf(PlaybackSession playback, CreateStreamSessionCommand command) {
+  private NextStep createStreamSessionFor(
+      PlaybackSession playback, CreateStreamSessionCommand command) {
     return switch (createStreamSession(command)) {
       case Outcome.Accepted(var session) -> started(playback, session);
       case Outcome.Rejected(var rejections) ->
