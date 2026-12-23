@@ -3,6 +3,7 @@ package com.streamarr.server.domain.streaming;
 import static com.streamarr.server.fixtures.StreamSessionFixture.defaultSessionBuilder;
 import static com.streamarr.server.fixtures.StreamSessionFixture.mintHandle;
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatNullPointerException;
 
 import java.time.Duration;
 import org.junit.jupiter.api.DisplayName;
@@ -40,5 +41,15 @@ class StreamSessionFactsTest {
         .isEqualTo(startedAgain.getRegistration())
         .isNotEqualTo(earlier.getRegistration());
     assertThat(startedAgain.facts().streamSessionId()).isEqualTo(earlier.facts().streamSessionId());
+  }
+
+  @Test
+  @DisplayName("Should require a name when looking up a playlist rendition")
+  void shouldRequireANameWhenLookingUpAPlaylistRendition() {
+    var facts = defaultSessionBuilder().build().facts();
+
+    assertThatNullPointerException()
+        .isThrownBy(() -> facts.audioRenditionNamed(null))
+        .withMessageContaining("name");
   }
 }
