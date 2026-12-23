@@ -132,7 +132,7 @@ record TrackSwitching(
             .chosenMedia(knownMedia())
             .formatFailureHistory(formatFailureHistory)
             .build();
-    var planned = FormatAttemptPlanner.planATrackSwitchBeside(next, basis, track);
+    var planned = FormatAttemptPlanner.planForATrackSwitch(next, basis, track);
     return FormatAttemptPlanner.commandForATrackSwitchBeside(planned, basis, track);
   }
 

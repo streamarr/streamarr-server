@@ -76,43 +76,21 @@ final class FormatAttemptPlanner {
     return commandFor(planned, basis.toBuilder().chosenMedia(switched).build());
   }
 
-  /** The encode that the recovery policy chose after a failed format attempt. */
-  static PlannedStreamSession planAnEncodeAfterAFailure(
-      StreamSessionRegistration registration, NextFormatAttempt.Encode next) {
-    return afterAFailure(registration)
-        .playsWhenCopying(next.choice())
-        .playsWhenEncoding(next.choice())
-        .build();
-  }
-
-  /** The copy or encode that the recovery policy chose after a failed direct play. */
-  static PlannedStreamSession planACopyOrEncodeAfterAFailure(
-      StreamSessionRegistration registration, NextFormatAttempt.CopyOrEncode next) {
-    return afterAFailure(registration)
-        .playsWhenCopying(next.whenCopying())
-        .playsWhenEncoding(next.whenEncoding())
-        .build();
-  }
-
-  /** The copy with Dolby Vision stripped, or the encode, after a failed Dolby Vision copy. */
-  static PlannedStreamSession planACopyWithDolbyVisionStrippedOrEncodeAfterAFailure(
-      StreamSessionRegistration registration,
-      NextFormatAttempt.CopyWithDolbyVisionStrippedOrEncode next) {
-    return afterAFailure(registration)
-        .playsWhenCopying(next.whenCopying())
-        .playsWhenEncoding(next.whenEncoding())
-        .build();
-  }
-
-  // A format attempt after a failure spends one (ADR 0052). The failed software continuation ends,
-  // and the history keeps its codec family off hardware encoders (ADR 0100).
-  private static PlannedStreamSession.PlannedStreamSessionBuilder afterAFailure(
-      StreamSessionRegistration registration) {
+  /**
+   * The format attempt that the recovery policy chose after a failed one. It spends one (ADR 0052).
+   * A failed software continuation ends, and the history keeps its codec family off hardware
+   * encoders (ADR 0100).
+   */
+  static PlannedStreamSession planAfterAFailure(
+      StreamSessionRegistration registration, NextFormatAttempt.Another next) {
     return PlannedStreamSession.builder()
         .registration(registration)
         .widestVideoFormatConstraint(WIDEST_AFTER_THE_FIRST_FORMAT_ATTEMPT)
         .softwareContinuation(Optional.empty())
-        .budgetUse(BudgetUse.SPENDS_A_FORMAT_ATTEMPT);
+        .playsWhenCopying(next.whenCopying())
+        .playsWhenEncoding(next.whenEncoding())
+        .budgetUse(BudgetUse.SPENDS_A_FORMAT_ATTEMPT)
+        .build();
   }
 
   /**
@@ -156,40 +134,11 @@ final class FormatAttemptPlanner {
   }
 
   /**
-   * The format attempt of a switch to {@code track} whose encode ended to make room. It keeps what
-   * the encode may do and plays, and spends no format attempt (ADR 0043).
+   * The stream session of a switch to {@code track}, in place of the current one or beside it, or
+   * of the return to the track before it. It keeps what the current one may do and plays, without
+   * direct play, and spends no format attempt (ADR 0043, ADR 0106).
    */
-  static PlannedStreamSession planATrackSwitchAfterTheEncode(
-      StreamSessionRegistration registration, FormatAttemptBasis basis, ChosenTrack track) {
-    return inPlaceOfTheCurrentStreamSession(registration, basis, track);
-  }
-
-  /**
-   * The format attempt on the earlier track after the stream session of a switch to {@code track}
-   * failed as it started (ADR 0106). It keeps what the failed one may do, and spends none.
-   */
-  static PlannedStreamSession planTheReturnToTheEarlierTrack(
-      StreamSessionRegistration registration, FormatAttemptBasis basis, ChosenTrack track) {
-    return inPlaceOfTheCurrentStreamSession(registration, basis, track);
-  }
-
-  private static PlannedStreamSession inPlaceOfTheCurrentStreamSession(
-      StreamSessionRegistration registration, FormatAttemptBasis basis, ChosenTrack track) {
-    return PlannedStreamSession.builder()
-        .registration(registration)
-        .widestVideoFormatConstraint(WIDEST_AFTER_THE_FIRST_FORMAT_ATTEMPT)
-        .softwareContinuation(basis.softwareContinuation())
-        .playsWhenCopying(basis.playing())
-        .playsWhenEncoding(encodeChoiceAfter(basis.playing(), track))
-        .budgetUse(BudgetUse.SPENDS_NO_FORMAT_ATTEMPT)
-        .build();
-  }
-
-  /**
-   * The stream session that a track switch starts beside the current one, which plays on until it
-   * completes. It never direct-plays, and it spends no format attempt (ADR 0043).
-   */
-  static PlannedStreamSession planATrackSwitchBeside(
+  static PlannedStreamSession planForATrackSwitch(
       StreamSessionRegistration registration, FormatAttemptBasis basis, ChosenTrack track) {
     return PlannedStreamSession.builder()
         .registration(registration)

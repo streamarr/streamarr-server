@@ -89,23 +89,13 @@ record FormatFailureHistory(
   VideoFormatConstraint videoFormatConstraint() {
     var constraint = VideoFormatConstraint.DIRECT_PLAY_OR_COPY_OR_ENCODE;
     for (var entry : failedFormatAttempts) {
-      constraint =
-          constraint.narrowerOf(
-              constraintAfter(FormatRecoveryPolicy.nextAfter(entry.playing(), entry.failed())));
+      if (FormatRecoveryPolicy.nextAfter(entry.playing(), entry.failed())
+          instanceof NextFormatAttempt.Another another) {
+        constraint = constraint.narrowerOf(another.constraint());
+      }
     }
 
     return constraint;
-  }
-
-  // A failure that ends playback leaves no format attempt to narrow.
-  private static VideoFormatConstraint constraintAfter(NextFormatAttempt next) {
-    return switch (next) {
-      case NextFormatAttempt.Encode _ -> VideoFormatConstraint.ENCODE_ONLY;
-      case NextFormatAttempt.CopyWithDolbyVisionStrippedOrEncode _ ->
-          VideoFormatConstraint.COPY_WITH_DOLBY_VISION_STRIPPED_OR_ENCODE;
-      case NextFormatAttempt.CopyOrEncode _ -> VideoFormatConstraint.COPY_OR_ENCODE;
-      case NextFormatAttempt.Fail _ -> VideoFormatConstraint.DIRECT_PLAY_OR_COPY_OR_ENCODE;
-    };
   }
 
   /** The codec family of each failed 8-bit SDR encode, which no later format attempt encodes. */
