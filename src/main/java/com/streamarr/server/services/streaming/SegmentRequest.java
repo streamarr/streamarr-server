@@ -2,7 +2,6 @@ package com.streamarr.server.services.streaming;
 
 import com.streamarr.server.domain.streaming.StreamSessionRegistration;
 import java.util.OptionalInt;
-import java.util.UUID;
 import lombok.Builder;
 import lombok.NonNull;
 
@@ -21,10 +20,6 @@ public record SegmentRequest(
   public SegmentRequest {
     audioRenditionStreamIndex =
         audioRenditionStreamIndex == null ? OptionalInt.empty() : audioRenditionStreamIndex;
-  }
-
-  public UUID sessionId() {
-    return registration.streamSessionId();
   }
 
   /** Whether the request is for an audio rendition's segment, which no video variant positions. */

@@ -170,7 +170,8 @@ class WorkerPlaybackRecoveryIT {
           .containsSubsequence("-c:v", "copy");
       var replacement = playback.awaitReplacement(initial);
 
-      assertThat(replacement.getSessionId()).isNotEqualTo(mismatch.streamSessionId());
+      assertThat(replacement.getSessionId())
+          .isNotEqualTo(mismatch.registration().streamSessionId());
       assertThat(replacement.getTranscodeDecision().transcodeMode().copiesVideo()).isFalse();
       assertThat(playback.streams.getAllSessions()).containsExactly(replacement);
       assertThat(segments.segmentExists(mismatch.registration(), "init.mp4")).isFalse();
@@ -348,7 +349,7 @@ class WorkerPlaybackRecoveryIT {
       var completion = completed.poll(15, TimeUnit.SECONDS);
 
       assertThat(completion).isNotNull();
-      assertThat(completion.streamSessionId()).isEqualTo(session.getSessionId());
+      assertThat(completion.registration()).isEqualTo(session.getRegistration());
       assertThat(completion.streamEnds())
           .as("the attempt read the video to its end and the audio to its early end")
           .satisfiesExactly(

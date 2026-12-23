@@ -534,8 +534,8 @@ class HlsCopyPlaylistApiSmokeTest {
         .untilAsserted(() ->
             assertThat(workerEvents.getEventsOfType(VideoCopyOutputMismatchEvent.class))
                 .singleElement()
-                .extracting(VideoCopyOutputMismatchEvent::streamSessionId)
-                .isEqualTo(session.getSessionId()));
+                .extracting(VideoCopyOutputMismatchEvent::registration)
+                .isEqualTo(session.getRegistration()));
   }
 
   // 24 fps video with a keyframe only where forced, and AAC audio of the same length.

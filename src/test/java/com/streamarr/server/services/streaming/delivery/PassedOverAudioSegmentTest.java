@@ -861,7 +861,7 @@ class PassedOverAudioSegmentTest {
 
   private List<String> starts(UUID sessionId) {
     return transcodeExecutor.getStartedRequests().stream()
-        .filter(request -> request.sessionId().equals(sessionId))
+        .filter(request -> request.registration().streamSessionId().equals(sessionId))
         .map(PassedOverAudioSegmentTest::variantAndStart)
         .toList();
   }
