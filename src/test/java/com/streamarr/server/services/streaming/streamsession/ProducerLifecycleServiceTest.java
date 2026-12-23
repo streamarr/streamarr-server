@@ -1,5 +1,6 @@
 package com.streamarr.server.services.streaming.streamsession;
 
+import static com.streamarr.server.fixtures.Registrations.reg;
 import static com.streamarr.server.fixtures.SegmentRequestFixture.earliestArrivingSegmentRequestBuilder;
 import static com.streamarr.server.fixtures.StreamSessionFixture.abrSessionBuilder;
 import static com.streamarr.server.fixtures.StreamSessionFixture.defaultLadderSessionBuilder;
@@ -2052,7 +2053,7 @@ class ProducerLifecycleServiceTest {
             markDead(sessionId, label);
             var replacement =
                 TranscodeRequest.builder()
-                    .sessionId(sessionId)
+                    .registration(reg(sessionId))
                     .variantLabel(label)
                     .attemptId(newer)
                     .sourcePath(session.getSourcePath())

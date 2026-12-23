@@ -576,7 +576,7 @@ class ActiveStreamServiceTest {
     var start =
         executor.start(
             TranscodeRequest.builder()
-                .sessionId(session.getSessionId())
+                .registration(session.getRegistration())
                 .sourcePath(session.getSourcePath())
                 .transcodeDecision(session.getTranscodeDecision())
                 .encoderPreset(Optional.of(EncoderPreset.FASTER))

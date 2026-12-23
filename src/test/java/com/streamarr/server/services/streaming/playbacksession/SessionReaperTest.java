@@ -455,7 +455,7 @@ class SessionReaperTest {
 
     executor.start(
         TranscodeRequest.builder()
-            .sessionId(session.getSessionId())
+            .registration(session.getRegistration())
             .sourcePath(Path.of("/media/movie.mkv"))
             .targetSegmentDuration(6)
             .transcodeDecision(session.getTranscodeDecision())
@@ -654,7 +654,7 @@ class SessionReaperTest {
 
     executor.start(
         TranscodeRequest.builder()
-            .sessionId(session.getSessionId())
+            .registration(session.getRegistration())
             .sourcePath(Path.of("/media/movie.mkv"))
             .targetSegmentDuration(6)
             .transcodeDecision(session.getTranscodeDecision())
@@ -666,7 +666,7 @@ class SessionReaperTest {
             .build());
     executor.start(
         TranscodeRequest.builder()
-            .sessionId(session.getSessionId())
+            .registration(session.getRegistration())
             .sourcePath(Path.of("/media/movie.mkv"))
             .targetSegmentDuration(6)
             .transcodeDecision(session.getTranscodeDecision())

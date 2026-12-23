@@ -3,6 +3,7 @@ package com.streamarr.server.services.streaming.remote;
 import static com.streamarr.server.domain.streaming.EncoderInventory.Scope.FREE_NOW;
 import static com.streamarr.server.fixtures.ClientCapabilityDeclarationFixture.declarationBuilderFor;
 import static com.streamarr.server.fixtures.ClientCapabilityDeclarationFixture.defaultDeclarationBuilder;
+import static com.streamarr.server.fixtures.Registrations.reg;
 import static com.streamarr.server.fixtures.RemoteWorkerFixtures.serverConfigurationBuilder;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
@@ -294,7 +295,7 @@ class RemotePlaybackIT {
   private TranscodeRequest.TranscodeRequestBuilder executableRequestBuilder(
       SharedWorker shared, Path mediaFile) {
     return TranscodeRequest.builder()
-        .sessionId(shared.newStreamSessionId())
+        .registration(reg(shared.newStreamSessionId()))
         .sourcePath(mediaFile)
         .targetSegmentDuration(4)
         .width(1920)
@@ -424,7 +425,7 @@ class RemotePlaybackIT {
     var chosen = free.preferredFor(decision);
     executor.start(
         TranscodeRequest.builder()
-            .sessionId(streamSessionId)
+            .registration(reg(streamSessionId))
             .sourcePath(mediaFile)
             .targetSegmentDuration(timeline.targetSegmentDurationSeconds())
             .mediaSegmentCount(timeline.mediaSegmentCount())
@@ -515,7 +516,7 @@ class RemotePlaybackIT {
 
     executor.start(
         TranscodeRequest.builder()
-            .sessionId(streamSessionId)
+            .registration(reg(streamSessionId))
             .sourcePath(mediaFile)
             .targetSegmentDuration(timeline.targetSegmentDurationSeconds())
             .mediaSegmentCount(timeline.mediaSegmentCount())
@@ -695,7 +696,7 @@ class RemotePlaybackIT {
     var session =
         StreamSession.builder()
             .playbackSessionId(UUID.randomUUID())
-            .sessionId(configuration.streamSessionId())
+            .registration(reg(configuration.streamSessionId()))
             .mediaFileId(UUID.randomUUID())
             .authority(StreamSessionFixture.playbackAuthorityFor(UUID.randomUUID()))
             .sourcePath(configuration.sourcePath())
@@ -744,7 +745,7 @@ class RemotePlaybackIT {
 
   private TranscodeRequest transcodeRequest(UUID streamSessionId, Path mediaFile) {
     return TranscodeRequest.builder()
-        .sessionId(streamSessionId)
+        .registration(reg(streamSessionId))
         .sourcePath(mediaFile)
         .targetSegmentDuration(CLIP_TIMELINE.targetSegmentDurationSeconds())
         .mediaSegmentCount(CLIP_TIMELINE.mediaSegmentCount())

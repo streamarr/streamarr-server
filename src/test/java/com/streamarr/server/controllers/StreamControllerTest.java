@@ -1,6 +1,7 @@
 package com.streamarr.server.controllers;
 
 import static com.streamarr.server.fixtures.AuthenticatedIdentityFixture.defaultIdentityBuilder;
+import static com.streamarr.server.fixtures.Registrations.reg;
 import static com.streamarr.server.fixtures.StreamSessionFixture.defaultProbeBuilder;
 import static com.streamarr.server.fixtures.StreamSessionFixture.defaultSessionBuilder;
 import static com.streamarr.server.fixtures.StreamSessionFixture.defaultVariantBuilder;
@@ -467,7 +468,7 @@ class StreamControllerTest {
     var handle =
         transcodeExecutor.start(
             TranscodeRequest.builder()
-                .sessionId(SESSION_ID)
+                .registration(reg(SESSION_ID))
                 .sourcePath(session.getSourcePath())
                 .transcodeDecision(session.getTranscodeDecision())
                 .encoderPreset(Optional.of(EncoderPreset.FASTER))

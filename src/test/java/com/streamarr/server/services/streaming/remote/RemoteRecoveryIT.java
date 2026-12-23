@@ -1,5 +1,6 @@
 package com.streamarr.server.services.streaming.remote;
 
+import static com.streamarr.server.fixtures.Registrations.reg;
 import static com.streamarr.server.fixtures.RemoteWorkerFixtures.serverConfigurationBuilder;
 import static com.streamarr.server.fixtures.RemoteWorkerFixtures.streamCopyDecision;
 import static com.streamarr.server.fixtures.StreamSessionFixture.defaultProbeBuilder;
@@ -425,7 +426,7 @@ class RemoteRecoveryIT {
     var session =
         StreamSession.builder()
             .playbackSessionId(UUID.randomUUID())
-            .sessionId(initialAttempt.sessionId())
+            .registration(initialAttempt.registration())
             .mediaFileId(UUID.randomUUID())
             .authority(playbackAuthorityFor(UUID.randomUUID()))
             .sourcePath(initialAttempt.sourcePath())
@@ -488,7 +489,7 @@ class RemoteRecoveryIT {
         new MediaSegmentTimeline.PlainGrid(
             defaultProbeBuilder().build().duration(), Duration.ofSeconds(6));
     return TranscodeRequest.builder()
-        .sessionId(streamSessionId)
+        .registration(reg(streamSessionId))
         .sourcePath(mediaFile)
         .targetSegmentDuration(sessionTimeline.targetSegmentDurationSeconds())
         .mediaSegmentCount(sessionTimeline.mediaSegmentCount())

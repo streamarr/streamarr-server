@@ -270,6 +270,7 @@ class StreamSessionRestartIT extends AbstractIntegrationTest {
         .usingRecursiveComparison()
         .ignoringFields(
             "attemptId",
+            "registration.id",
             "transcodeDecision.reasons",
             "transcodeDecision.videoCapabilityEntryRefusals",
             "transcodeDecision.dynamicRangeChoice")
