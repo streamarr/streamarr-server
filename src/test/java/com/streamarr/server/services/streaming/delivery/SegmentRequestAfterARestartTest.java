@@ -30,7 +30,9 @@ import com.streamarr.server.support.BoundedTask;
 import java.time.Duration;
 import java.time.Instant;
 import java.util.List;
+import java.util.Set;
 import java.util.UUID;
+import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicReference;
 import java.util.stream.Stream;
 import org.junit.jupiter.api.BeforeEach;
@@ -358,6 +360,77 @@ class SegmentRequestAfterARestartTest {
     assertThat(pausedMeanwhile.get())
         .flatExtracting(Yield::jobAttemptIds)
         .containsExactly(playing.get().attemptId());
+  }
+
+  // The other stream session's job attempt leads its viewer by 54 s, so the seek pauses it.
+  @Test
+  @DisplayName(
+      "Should keep a restarted stream session's seek pending and its request waiting when the"
+          + " earlier start is cleaned up after the restart")
+  void shouldKeepTheRestartsSeekAndItsRequestWhenTheEarlierStartIsCleanedUpAfterTheRestart()
+      throws Exception {
+    var steady = started(UUID.randomUUID());
+    var paused = play(steady).attemptId();
+    publishSegments(steady, 9);
+    watchFirstSegment(steady);
+    var ended = started();
+    play(ended);
+    var restarted = startedAgainBeforeTheCleanup();
+    play(restarted);
+    var pausedAfterTheCleanup = new AtomicReference<List<Yield>>();
+    var waitsAfterTheCleanup = new AtomicBoolean();
+
+    BoundedTask.runWithin(
+        BOUND,
+        () ->
+            seek(
+                restarted,
+                () -> {
+                  cleanUp(ended);
+                  pausedAfterTheCleanup.set(workers.yields());
+                  waitsAfterTheCleanup.set(
+                      workers
+                          .heldSegmentRequests()
+                          .holdsRequestsOn(restarted.getRegistration(), "480p"));
+                }));
+
+    assertThat(pausedAfterTheCleanup.get())
+        .extracting(Yield::jobAttemptIds)
+        .containsExactly(Set.of(paused));
+    assertThat(waitsAfterTheCleanup).isTrue();
+  }
+
+  // The restart's job attempt leads its viewer by 66 s, and one is held back above 60 s.
+  @Test
+  @DisplayName(
+      "Should keep a restarted stream session's job attempt held back when the earlier start is"
+          + " cleaned up after the restart")
+  void shouldKeepTheRestartsJobAttemptHeldBackWhenTheEarlierStartIsCleanedUpAfterTheRestart() {
+    var ended = started();
+    play(ended);
+    var restarted = startedAgainBeforeTheCleanup();
+    var held = play(restarted).attemptId();
+    publishSegments(restarted, 11);
+    watchFirstSegment(restarted);
+
+    cleanUp(ended);
+
+    assertThat(workers.holdBacks())
+        .extracting(sent -> sent.releaseAfterByJobAttempt().keySet())
+        .containsExactly(Set.of(held));
+  }
+
+  // The server still refuses a restart until the cleanup has ended, so this one goes past it.
+  private StreamSession startedAgainBeforeTheCleanup() {
+    assertThat(lifecycle.removeSession(registry.registrationOf(streamSessionId))).isPresent();
+    var restarted = sessionOf(streamSessionId).build();
+    registry.save(restarted);
+    return restarted;
+  }
+
+  private void cleanUp(StreamSession ended) {
+    lifecycle.stopForDestroy(ended.getRegistration());
+    coordinator.forgetSession(ended.getRegistration());
   }
 
   private void publishSegments(StreamSession session, int lastSegmentIndex) {
