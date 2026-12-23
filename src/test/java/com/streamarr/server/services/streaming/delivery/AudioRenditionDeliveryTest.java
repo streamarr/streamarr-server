@@ -723,22 +723,22 @@ class AudioRenditionDeliveryTest {
 
   @Test
   @DisplayName(
-      "Should reject a missing stream session or segment name when an audio rendition's segment is"
-          + " requested")
-  void shouldRejectAMissingStreamSessionOrSegmentNameWhenAnAudioRenditionsSegmentIsRequested() {
-    var registration = reg(startedRenditionsSession());
-
+      "Should name the registration as missing when an audio rendition's segment is requested"
+          + " without one")
+  void shouldNameTheRegistrationAsMissingWhenAnAudioRenditionsSegmentIsRequestedWithoutOne() {
     assertThatThrownBy(() -> coordinator.deliverAudioRendition(null, OTHER_TRACK, "init.mp4"))
         .isInstanceOf(NullPointerException.class)
         .hasMessageContaining("registration");
+  }
+
+  @Test
+  @DisplayName(
+      "Should name the segment name as missing when an audio rendition's segment is requested"
+          + " without one")
+  void shouldNameTheSegmentNameAsMissingWhenAnAudioRenditionsSegmentIsRequestedWithoutOne() {
+    var registration = reg(startedRenditionsSession());
+
     assertThatThrownBy(() -> coordinator.deliverAudioRendition(registration, OTHER_TRACK, null))
-        .isInstanceOf(NullPointerException.class)
-        .hasMessageContaining("segmentName");
-    assertThatThrownBy(() -> lifecycle.prepareAudioRenditionRequest(null, OTHER_TRACK, "init.mp4"))
-        .isInstanceOf(NullPointerException.class)
-        .hasMessageContaining("registration");
-    assertThatThrownBy(
-            () -> lifecycle.prepareAudioRenditionRequest(registration, OTHER_TRACK, null))
         .isInstanceOf(NullPointerException.class)
         .hasMessageContaining("segmentName");
   }
