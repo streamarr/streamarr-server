@@ -538,6 +538,44 @@ class HardwareEncoderFailureRegistryTest {
     assertThat(sessions.hasHardwareEncoderFailed(dispatched.registration(), "720p")).isFalse();
   }
 
+  @Test
+  @DisplayName(
+      "Should publish no second hardware encoder failure of a variant when the worker of its other"
+          + " job attempt is replaced before the server records the failure")
+  void shouldPublishNoSecondFailureOfAVariantWhenTheWorkerOfItsOtherJobAttemptIsReplacedFirst() {
+    var workerId = UUID.randomUUID();
+    var worker = ReportingWorker.connect(listener, nvencWorker(workerId, 1));
+    var video = observedHardwareEncode();
+    var replaced = registered(encodeOf(UUID.randomUUID(), "720p", video));
+    assertThat(sessions.dispatch(replaced, Optional.empty())).isPresent();
+    var failed = failAnotherJobAttemptOf(replaced);
+    worker.reportVideoEncoders(VideoEncodersChanged.newBuilder().addVideoEncoders(LIBX264).build());
+    beforeTheRecord(
+        video,
+        () ->
+            BoundedTask.runWithin(
+                BOUND, () -> ReportingWorker.connect(listener, nvencWorker(workerId, 1))));
+
+    worker.reportStarted(startedOn(replaced.job(), LIBX264));
+
+    assertThat(events.getEventsOfType(HardwareEncoderFailedEvent.class))
+        .extracting(HardwareEncoderFailedEvent::jobAttemptId)
+        .containsExactly(failed);
+  }
+
+  // On a worker of its own, as the first one has no free job slot.
+  private UUID failAnotherJobAttemptOf(StreamSessionJob running) {
+    var worker = ReportingWorker.connect(listener, nvencWorker(UUID.randomUUID(), 1));
+    var another =
+        h264Encode(false).toBuilder()
+            .setStreamSessionId(running.job().getStreamSessionId())
+            .build();
+    var dispatched = new StreamSessionJob(running.registration(), another);
+    assertThat(sessions.dispatch(dispatched, Optional.empty())).isPresent();
+    worker.reportFailed(hardwareFailure(another));
+    return fromProto(another.getJobAttemptId());
+  }
+
   // The end of the stream session has found both job attempts and stops one of them when the worker
   // reports that the other one runs in software.
   @Test
@@ -585,6 +623,50 @@ class HardwareEncoderFailureRegistryTest {
     assertThat(jobs)
         .extracting(job -> job.getVariant().getVariantLabel())
         .noneMatch(label -> sessions.hasHardwareEncoderFailed(reg(streamSessionId), label));
+  }
+
+  // The reconnect ends the job attempt while its stop command is on the way to the worker, and
+  // wakes the request that waits for a segment. The recorded failure already rules out the
+  // hardware encoder, so playback has to hear of it.
+  @Test
+  @DisplayName(
+      "Should publish the recorded hardware encoder failure once when the worker reconnects while"
+          + " the server stops the job attempt")
+  void shouldPublishTheRecordedFailureOnceWhenTheWorkerReconnectsWhileTheServerStopsTheJobAttempt()
+      throws Exception {
+    var workerId = UUID.randomUUID();
+    var onStop = new AtomicReference<Consumer<Uuid>>();
+    var worker =
+        ReportingWorker.connect(listener, nvencWorker(workerId, 1), runningOnFirstStop(onStop));
+    var dispatched = registered(h264Encode(false));
+    var registration = dispatched.registration();
+    var streamSessionId = registration.streamSessionId();
+    assertThat(sessions.dispatch(dispatched, Optional.empty())).isPresent();
+    worker.reportVideoEncoders(VideoEncodersChanged.newBuilder().addVideoEncoders(LIBX264).build());
+    var requests = sessions.heldSegmentRequests();
+    var reconnecting = new CompletableFuture<BoundedTask<ReportingWorker>>();
+    onStop.set(_ -> {
+      assertThat(sessions.hasHardwareEncoderFailed(registration, "720p")).isTrue();
+      var reconnect =
+          BoundedTask.start(() -> ReportingWorker.connect(listener, nvencWorker(workerId, 1)));
+      await().atMost(BOUND).until(() -> !requests.holdsRequestsOn(streamSessionId, "720p"));
+      reconnecting.complete(reconnect);
+    });
+
+    try (var _ = requests.nextWake(streamSessionId, "720p")) {
+      worker.reportStarted(startedOn(dispatched.job(), LIBX264));
+    }
+
+    assertThat(reconnecting).isCompleted();
+    reconnecting.join().await(BOUND);
+    assertThat(sessions.hasHardwareEncoderFailed(registration, "720p")).isTrue();
+    assertThat(events.getEventsOfType(HardwareEncoderFailedEvent.class))
+        .containsExactly(
+            HardwareEncoderFailedEvent.builder()
+                .registration(registration)
+                .jobAttemptId(fromProto(dispatched.job().getJobAttemptId()))
+                .variantLabel("720p")
+                .build());
   }
 
   private static JobAttemptStarted startedOn(VariantJob job, WorkerVerifiedVideoEncoder encoder) {
@@ -710,12 +792,12 @@ class HardwareEncoderFailureRegistryTest {
 
       @Override
       public void onError(Throwable throwable) {
-        throw new AssertionError("The worker should remain connected", throwable);
+        // The worker records how the session ended.
       }
 
       @Override
       public void onCompleted() {
-        throw new AssertionError("The worker should remain connected");
+        // The worker records how the session ended.
       }
     };
   }
