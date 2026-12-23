@@ -30,6 +30,7 @@ public class FakeSegmentStore implements SegmentStore {
 
   private final Map<StreamSessionRegistration, Map<String, byte[]>> sessions =
       new ConcurrentHashMap<>();
+  private final Set<StreamSessionRegistration> ended = ConcurrentHashMap.newKeySet();
   private final Set<StoredSegment> openSegments = ConcurrentHashMap.newKeySet();
   private final Set<String> heldReadNames = ConcurrentHashMap.newKeySet();
   private final AtomicInteger heldReaders = new AtomicInteger();
@@ -185,10 +186,23 @@ public class FakeSegmentStore implements SegmentStore {
   }
 
   @Override
+  public void startSession(StreamSessionRegistration registration) {
+    ended.remove(registration);
+    sessions.putIfAbsent(registration, new ConcurrentHashMap<>());
+  }
+
+  // Worker tests upload for stream sessions that they never start, so only an ended one is refused.
+  private Map<String, byte[]> sessionToStoreInto(StreamSessionRegistration registration) {
+    return ended.contains(registration)
+        ? new ConcurrentHashMap<>()
+        : sessions.computeIfAbsent(registration, _ -> new ConcurrentHashMap<>());
+  }
+
+  @Override
   public PreparedSegment prepareSegment(
       StreamSessionRegistration registration, String segmentName) {
     var appended = new ByteArrayOutputStream();
-    var session = sessions.computeIfAbsent(registration, _ -> new ConcurrentHashMap<>());
+    var session = sessionToStoreInto(registration);
     return new PreparedSegment() {
       @Override
       public void append(ByteBuffer bytes) {
@@ -224,11 +238,12 @@ public class FakeSegmentStore implements SegmentStore {
 
   @Override
   public void deleteSession(StreamSessionRegistration registration) {
+    ended.add(registration);
     sessions.remove(registration);
   }
 
   public void addSegment(StreamSessionRegistration registration, String segmentName, byte[] data) {
-    sessions.computeIfAbsent(registration, _ -> new ConcurrentHashMap<>()).put(segmentName, data);
+    sessionToStoreInto(registration).put(segmentName, data);
     segmentStored(registration, segmentName, data);
   }
 

@@ -323,9 +323,12 @@ public class ProducerLifecycleService {
   // Only here, under the lock that the end of the stream session takes too. An entry therefore
   // never comes after its only removal, and late work of an ended start finds none.
   private void createEntriesOf(StreamSession started) {
-    if (started.getDelivery() == StreamDelivery.HLS) {
-      unservedSegments.streamSessionStarts(started.getRegistration());
+    if (started.getDelivery() != StreamDelivery.HLS) {
+      return;
     }
+
+    media.store().startSession(started.getRegistration());
+    unservedSegments.streamSessionStarts(started.getRegistration());
   }
 
   public void forgetRecovery(@NonNull StreamSessionRegistration registration) {

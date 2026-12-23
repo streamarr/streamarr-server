@@ -450,6 +450,7 @@ class RemoteRecoveryIT {
             .build();
     var registry = new FakeRuntimeStreamSessionRegistry();
     registry.save(session);
+    configuration.segmentStore().startSession(session.getRegistration());
     var properties =
         StreamingProperties.builder()
             .targetSegmentDuration(Duration.ofSeconds(6))

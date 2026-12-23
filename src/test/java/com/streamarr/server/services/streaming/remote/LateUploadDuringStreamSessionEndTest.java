@@ -53,6 +53,7 @@ class LateUploadDuringStreamSessionEndTest {
     var stoppedJob = variantJob();
     var lateJob = otherVariantOf(stoppedJob);
     var streamSessionId = fromProto(stoppedJob.getStreamSessionId());
+    lateStore.startSession(reg(streamSessionId));
     var stopped = connectAndStart(listener, FIRST_STOPPED, stoppedJob);
     var leaving = connectAndStart(listener, LAST_STOPPED, lateJob);
 

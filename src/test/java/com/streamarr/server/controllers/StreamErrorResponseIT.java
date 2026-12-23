@@ -197,6 +197,11 @@ class StreamErrorResponseIT extends AbstractIntegrationTest {
     }
 
     @Override
+    public void startSession(StreamSessionRegistration registration) {
+      // Nothing is stored.
+    }
+
+    @Override
     public PreparedSegment prepareSegment(
         StreamSessionRegistration registration, String segmentName) {
       throw new IllegalStateException(FAILURE_DETAIL);

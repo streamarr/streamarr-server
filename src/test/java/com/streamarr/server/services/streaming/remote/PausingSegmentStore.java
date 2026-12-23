@@ -94,6 +94,11 @@ final class PausingSegmentStore implements SegmentStore {
   }
 
   @Override
+  public void startSession(StreamSessionRegistration registration) {
+    delegate.startSession(registration);
+  }
+
+  @Override
   public PreparedSegment prepareSegment(
       StreamSessionRegistration registration, String segmentName) {
     var prepared = delegate.prepareSegment(registration, segmentName);

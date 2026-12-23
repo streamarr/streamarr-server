@@ -16,6 +16,12 @@ public interface SegmentStore {
   boolean segmentExists(StreamSessionRegistration registration, String segmentName);
 
   /**
+   * Lets a start store segments until {@link #deleteSession}. Only the step that registers the
+   * start calls this, once, so nothing can store a segment after the deletion.
+   */
+  void startSession(StreamSessionRegistration registration);
+
+  /**
    * Starts storing a segment. Nothing is readable under the segment's name until the prepared
    * segment is published. The caller closes the prepared segment.
    */

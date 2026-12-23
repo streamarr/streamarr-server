@@ -103,12 +103,20 @@ public class LocalSegmentStore implements SegmentStore {
     return folder.equals(sessionFolders.get(folder.registration()));
   }
 
+  // Only names the folder. An upload creates it outside the map, so that no deletion waits here for
+  // an upload's disk.
+  @Override
+  public void startSession(StreamSessionRegistration registration) {
+    sessionFolders.computeIfAbsent(registration, this::newFolder);
+  }
+
   @Override
   public PreparedSegment prepareSegment(
       StreamSessionRegistration registration, String segmentName) {
-    // Only names the folder. An upload creates it outside the map, so that no deletion waits here
-    // for an upload's disk.
-    var folder = sessionFolders.computeIfAbsent(registration, this::newFolder);
+    // A folder that the map does not hold is never current, so publishing into it is refused.
+    var folder =
+        Optional.ofNullable(sessionFolders.get(registration))
+            .orElseGet(() -> newFolder(registration));
     try {
       Files.createDirectories(baseDir);
       return new LocalPreparedSegment(folder, segmentName, PreparedSegmentFile.create(baseDir));

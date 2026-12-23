@@ -93,6 +93,7 @@ abstract class AbstractStoredSegmentIntegrationTest extends AbstractIntegrationT
       segmentBytes[index] = (byte) (index % 251);
     }
 
+    STORE.startSession(session.getRegistration());
     STORE.storeSegment(session.getRegistration(), "segment0.m4s", segmentBytes);
   }
 
@@ -148,6 +149,11 @@ abstract class AbstractStoredSegmentIntegrationTest extends AbstractIntegrationT
     @Override
     public boolean segmentExists(StreamSessionRegistration registration, String segmentName) {
       return files.segmentExists(registration, segmentName);
+    }
+
+    @Override
+    public void startSession(StreamSessionRegistration registration) {
+      files.startSession(registration);
     }
 
     @Override
