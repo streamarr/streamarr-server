@@ -17,6 +17,7 @@ import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
+import java.util.OptionalInt;
 import java.util.Set;
 import java.util.stream.Stream;
 import lombok.Builder;
@@ -332,6 +333,117 @@ record PlaybackSessionState(
 
   PlaybackSessionState with(@NonNull OpenTrackSwitches changed) {
     return toBuilder().trackSwitches(changed).build();
+  }
+
+  /** What readers of the playback session get, with the current format attempt as {@code shown}. */
+  PlaybackSessionSnapshot snapshot(@NonNull PlaybackFormatAttempt shown) {
+    return PlaybackSessionSnapshot.builder()
+        .playbackSessionId(origin.playbackSessionId())
+        .formatAttemptCount(formatFailureHistory.formatAttemptsSpent())
+        .maximumFormatAttempts(recoveryPolicy.maximumFormatAttempts())
+        .requestedChoice(origin.requestedChoice())
+        .playbackChoice(current.choice().playbackChoice())
+        .formatChange(current.choice().formatChange())
+        .offeredChoices(offer.choices())
+        .imageSubtitleTracks(offer.imageSubtitleTracks())
+        .chosenAudioTrackPosition(chosenAudio())
+        .currentFormatAttempt(shown)
+        .decisions(decisions.inOrder())
+        .trackSwitchFailure(trackSwitches.trackSwitchFailure(current))
+        .build();
+  }
+
+  /** The audio track that the viewer chose while a format attempt is ready to play it. */
+  OptionalInt chosenAudio() {
+    return playing().isPresent() ? viewerChoices.audioTrackPosition() : OptionalInt.empty();
+  }
+
+  /**
+   * What the current format attempt plays, or empty once the playback session closed or while a
+   * stream request starts it again.
+   */
+  Optional<PlaybackSessionActivity> activity(@NonNull PlaybackFormatAttempt shown) {
+    if (status != Status.SHOWS_ACTIVITY) {
+      return Optional.empty();
+    }
+
+    return Optional.of(
+        PlaybackSessionActivity.builder()
+            .playbackSessionId(origin.playbackSessionId())
+            .authority(origin.identity().playbackAuthority())
+            .mediaFileId(origin.mediaFileId())
+            .currentFormatAttempt(shown)
+            .decision(playing().flatMap(session -> decisions.of(session.streamSessionId())))
+            .build());
+  }
+
+  /** Why {@code trackSwitch} failed, or empty when what plays now is its answer. */
+  Optional<ReplacementFailure> failureOf(@NonNull OpenTrackSwitch trackSwitch) {
+    return switch (trackSwitch.stage()) {
+      case OpenTrackSwitch.Returned(var returnRegistration) ->
+          Optional.of(failureAfterReturningTo(returnRegistration));
+      case OpenTrackSwitch.Refused(var rejection, var _) ->
+          failureThatEndedPlayback().or(() -> Optional.of(rejection));
+      case OpenTrackSwitch.Abandoned(var failure) ->
+          failureThatEndedPlayback().or(() -> Optional.of(failure));
+      case OpenTrackSwitch.StartingBeside _,
+          OpenTrackSwitch.Starting _,
+          OpenTrackSwitch.Started _,
+          OpenTrackSwitch.GaveWayToTheRecovery _ ->
+          whatEndedPlayback();
+    };
+  }
+
+  // A switch whose replacement failed to start still fails. It carries playback's failure only
+  // when the earlier choice that its own return started failed too and ended playback.
+  private ReplacementFailure failureAfterReturningTo(StreamSessionRegistration earlier) {
+    if (current instanceof CurrentFormatAttempt.Failed(var failedRegistration, var reason, var _)
+        && failedRegistration.equals(earlier)) {
+      return new ReplacementFailure.PlaybackSessionFailed(reason);
+    }
+
+    return new ReplacementFailure.StreamSessionFailed();
+  }
+
+  /** Why nothing plays any more, or empty while the playback session plays or starts to. */
+  Optional<ReplacementFailure> whatEndedPlayback() {
+    if (isClosed()) {
+      return Optional.of(new ReplacementFailure.PlaybackSessionClosed());
+    }
+
+    return failureThatEndedPlayback();
+  }
+
+  private Optional<ReplacementFailure> failureThatEndedPlayback() {
+    if (!isClosed() && current instanceof CurrentFormatAttempt.Failed(var _, var reason, var _)) {
+      return Optional.of(new ReplacementFailure.PlaybackSessionFailed(reason));
+    }
+
+    return Optional.empty();
+  }
+
+  /**
+   * The stored extraction can change after its tracks were listed, so the stream session of {@code
+   * trackSwitch} may lack the track that the viewer named, although it plays.
+   */
+  boolean playsWithoutTheTrackOf(@NonNull OpenTrackSwitch trackSwitch) {
+    return !isClosed()
+        && playing()
+            .filter(playing ->
+                trackSwitch.formatAttemptRegistration().equals(Optional.of(playing.registration())))
+            .filter(playing -> !mediaPlayedBy(playing).includes(trackSwitch.track()))
+            .isPresent();
+  }
+
+  /**
+   * A failed switch puts back only the track that it switched, and only while the viewer still
+   * chooses that track.
+   */
+  PlaybackSessionState withTheEarlierTrackOf(@NonNull OpenTrackSwitch trackSwitch) {
+    return trackSwitch
+        .earlierChoicesInPlaceOf(viewerChoices)
+        .map(earlier -> with(earlier).with(trackSwitch.earlierEndsInPlaceOf(knownMediaEnds)))
+        .orElse(this);
   }
 
   /** What the next format attempt starts from. */
