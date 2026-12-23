@@ -84,7 +84,7 @@ public class UnservedSegments {
         .forEach(registration -> metrics.countAtServerShutdown(stopFollowing(registration)));
   }
 
-  // The map hands a session's segments to one caller, so a session is counted once.
+  // The map hands a start's segments to one caller, so each start is counted once.
   private int stopFollowing(StreamSessionRegistration registration) {
     var segments = followed.remove(registration);
     if (segments == null) {

@@ -320,8 +320,8 @@ public class ProducerLifecycleService {
     return true;
   }
 
-  // Only here, under the lock that the end of the stream session takes too. An entry therefore
-  // never comes after its only removal, and late work of an ended start finds none.
+  // Only here, under the lock that the end of the stream session takes too, so an entry never comes
+  // after its only removal.
   private void createEntriesOf(StreamSession started) {
     if (started.getDelivery() != StreamDelivery.HLS) {
       return;

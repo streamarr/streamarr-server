@@ -167,7 +167,9 @@ class RemotePlaybackIT {
             });
 
     var handle = executor.start(transcodeRequest(streamSessionId, mediaFile));
-    segmentStore.publication(reg(streamSessionId), "segment1.m4s").get(10, TimeUnit.SECONDS);
+    assertThat(segmentStore.publication(reg(streamSessionId), "segment1.m4s"))
+        .succeedsWithin(Duration.ofSeconds(10))
+        .isEqualTo(SegmentPublication.PUBLISHED);
     var playback =
         rig(
             PlaybackRigConfiguration.builder()
@@ -368,7 +370,8 @@ class RemotePlaybackIT {
 
     assertThat(segmentStore.publication(reg(streamSessionId), "segment0.m4s"))
         .as("first segment transcoded from the Unicode source")
-        .succeedsWithin(Duration.ofSeconds(30));
+        .succeedsWithin(Duration.ofSeconds(30))
+        .isEqualTo(SegmentPublication.PUBLISHED);
     executor.stop(reg(streamSessionId));
   }
 
@@ -447,7 +450,8 @@ class RemotePlaybackIT {
         });
     assertThat(segmentStore.publication(reg(streamSessionId), "segment0.m4s"))
         .as("the first media segment of the AV1 encode")
-        .succeedsWithin(Duration.ofSeconds(60));
+        .succeedsWithin(Duration.ofSeconds(60))
+        .isEqualTo(SegmentPublication.PUBLISHED);
     await()
         .atMost(Duration.ofSeconds(60))
         .until(() -> !executor.isRunning(reg(streamSessionId), StreamSession.defaultVariant()));
@@ -531,7 +535,8 @@ class RemotePlaybackIT {
 
     assertThat(segmentStore.publication(reg(streamSessionId), "segment0.m4s"))
         .as("the first media segment of the MP3 source")
-        .succeedsWithin(Duration.ofSeconds(30));
+        .succeedsWithin(Duration.ofSeconds(30))
+        .isEqualTo(SegmentPublication.PUBLISHED);
   }
 
   @Test
@@ -967,7 +972,8 @@ class RemotePlaybackIT {
 
   private static final class PublishingSegmentStore extends LocalSegmentStore {
     private static final CountDownLatch NOT_HELD = new CountDownLatch(0);
-    private final Map<StoredName, CompletableFuture<Void>> publications = new ConcurrentHashMap<>();
+    private final Map<StoredName, CompletableFuture<SegmentPublication>> publications =
+        new ConcurrentHashMap<>();
     private final Map<StreamSessionRegistration, CountDownLatch> heldPublications =
         new ConcurrentHashMap<>();
 
@@ -975,7 +981,7 @@ class RemotePlaybackIT {
       super(baseDir);
     }
 
-    private CompletableFuture<Void> publication(
+    private CompletableFuture<SegmentPublication> publication(
         StreamSessionRegistration registration, String segmentName) {
       return publications.computeIfAbsent(
           new StoredName(registration, segmentName), _ -> new CompletableFuture<>());
@@ -1005,7 +1011,7 @@ class RemotePlaybackIT {
         public SegmentPublication publish() {
           awaitMissingSegment(heldPublications.getOrDefault(registration, NOT_HELD));
           var outcome = prepared.publish();
-          publication(registration, segmentName).complete(null);
+          publication(registration, segmentName).complete(outcome);
           return outcome;
         }
       };
