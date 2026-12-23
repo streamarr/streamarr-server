@@ -1,6 +1,5 @@
 package com.streamarr.server.services.streaming.streamsession;
 
-import static com.streamarr.server.fixtures.Registrations.reg;
 import static com.streamarr.server.fixtures.StreamSessionFixture.defaultLadderSessionBuilder;
 import static org.assertj.core.api.Assertions.assertThat;
 
@@ -81,15 +80,34 @@ class HardwareEncoderFailureListenerTest {
   @DisplayName(
       "Should keep the stream session playing when a left variant's hardware encoder fails")
   void shouldKeepTheStreamSessionPlayingWhenALeftVariantsHardwareEncoderFails() {
-    var session = startedLadderSession();
-    var sessionId = session.getSessionId();
-    lifecycle.completeVariantSwitch(
-        lifecycle.prepareRequestedVariant(reg(sessionId), "480p", "480p/segment0.m4s"));
-    lifecycle.prepareRequestedVariant(reg(sessionId), "1080p", "1080p/segment1.m4s");
+    var session = sessionThatLeft480pFor1080p();
 
     listener.onHardwareEncoderFailed(failureOf(session, "480p"));
 
     assertThat(events.getEventsOfType(RequestedVariantHardwareEncoderFailedEvent.class)).isEmpty();
+  }
+
+  // The end removes the stream session first and stops its job attempts afterwards.
+  @Test
+  @DisplayName(
+      "Should not continue in software when a left variant's hardware encoder fails while the"
+          + " stream session ends")
+  void shouldNotContinueInSoftwareWhenALeftVariantsHardwareEncoderFailsWhileTheSessionEnds() {
+    var session = sessionThatLeft480pFor1080p();
+    lifecycle.removeSession(session.getSessionId());
+
+    listener.onHardwareEncoderFailed(failureOf(session, "480p"));
+
+    assertThat(events.getEventsOfType(RequestedVariantHardwareEncoderFailedEvent.class)).isEmpty();
+  }
+
+  private StreamSession sessionThatLeft480pFor1080p() {
+    var session = startedLadderSession();
+    var registration = session.getRegistration();
+    lifecycle.completeVariantSwitch(
+        lifecycle.prepareRequestedVariant(registration, "480p", "480p/segment0.m4s"));
+    lifecycle.prepareRequestedVariant(registration, "1080p", "1080p/segment1.m4s");
+    return session;
   }
 
   private StreamSession startedLadderSession() {
