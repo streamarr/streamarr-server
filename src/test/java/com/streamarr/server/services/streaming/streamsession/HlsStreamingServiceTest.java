@@ -7473,8 +7473,8 @@ class HlsStreamingServiceTest {
   }
 
   @Test
-  @DisplayName("Should refuse registration when the stream ID is still in use")
-  void shouldRefuseRegistrationWhenTheStreamIdIsStillInUse() {
+  @DisplayName("Should refuse registration when the stream session ID is still in use")
+  void shouldRefuseRegistrationWhenTheStreamSessionIdIsStillInUse() {
     var commandBuilder =
         newStreamSessionCommandBuilder()
             .mediaFileId(seedMediaFile().getId())
@@ -7498,9 +7498,9 @@ class HlsStreamingServiceTest {
   @ParameterizedTest
   @EnumSource(StreamDelivery.class)
   @DisplayName(
-      "Should register nothing when a stream session starts again while its stream ID is still in"
-          + " use")
-  void shouldRegisterNothingWhenAStreamSessionStartsAgainWhileItsStreamIdIsStillInUse(
+      "Should register nothing when a stream session starts again while its stream session ID is"
+          + " still in use")
+  void shouldRegisterNothingWhenAStreamSessionStartsAgainWhileItsStreamSessionIdIsStillInUse(
       StreamDelivery delivery) {
     var first = defaultSessionBuilder().delivery(delivery).build();
     runtimeRegistry.save(first);
@@ -7536,10 +7536,11 @@ class HlsStreamingServiceTest {
 
   @Test
   @DisplayName(
-      "Should accept one stream session when two creations with the same stream ID contend for"
-          + " its registration")
-  void shouldAcceptOneStreamSessionWhenTwoCreationsWithTheSameStreamIdContendForItsRegistration()
-      throws Exception {
+      "Should accept one stream session when two creations with the same stream session ID contend"
+          + " for its registration")
+  void
+      shouldAcceptOneStreamSessionWhenTwoCreationsWithTheSameStreamSessionIdContendForItsRegistration()
+          throws Exception {
     var registry = new ParkingFirstRegistrationRegistry();
     var mutex = new ContendedLock();
     sessionMutex = mutex.factory();
@@ -8799,8 +8800,9 @@ class HlsStreamingServiceTest {
 
   @Test
   @DisplayName(
-      "Should release the stream ID and the seek credit when saving an accepted startup fails")
-  void shouldReleaseTheStreamIdAndTheSeekCreditWhenSavingAnAcceptedStartupFails() {
+      "Should release the stream session ID and the seek credit when saving an accepted startup"
+          + " fails")
+  void shouldReleaseTheStreamSessionIdAndTheSeekCreditWhenSavingAnAcceptedStartupFails() {
     var registry = new FailingAcceptedStartupSave();
     service = serviceWith(transcodeExecutor, registry);
     var commandBuilder =
