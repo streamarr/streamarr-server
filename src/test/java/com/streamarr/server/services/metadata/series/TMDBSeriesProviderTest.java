@@ -11,8 +11,12 @@ import com.streamarr.server.services.events.library.RefreshEndedEvent;
 import com.streamarr.server.services.events.library.ScanEndedEvent;
 import com.streamarr.server.services.metadata.MetadataFetchOutcome;
 import com.streamarr.server.services.metadata.MetadataSearchOutcome.Found;
+import com.streamarr.server.services.metadata.MetadataSearchOutcome.NotFound;
+import com.streamarr.server.services.metadata.MetadataSearchOutcome.TemporarilyUnavailable;
 import com.streamarr.server.services.metadata.TmdbSearchDelegate;
+import com.streamarr.server.services.metadata.tmdb.TmdbAlternativeTitle;
 import com.streamarr.server.services.metadata.tmdb.TmdbApiException;
+import com.streamarr.server.services.metadata.tmdb.TmdbTvAlternativeTitles;
 import com.streamarr.server.services.metadata.tmdb.TmdbTvSearchResult;
 import com.streamarr.server.services.metadata.tmdb.TmdbTvSearchResults;
 import com.streamarr.server.services.metadata.tmdb.TmdbTvSeason;
@@ -30,8 +34,11 @@ import java.util.concurrent.Executors;
 import java.util.concurrent.TimeUnit;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
+import org.junit.jupiter.api.Nested;
 import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.CsvSource;
 
 @Tag("UnitTest")
 @DisplayName("TMDB Series Provider Tests")
@@ -464,5 +471,159 @@ class TMDBSeriesProviderTest {
       Thread.currentThread().interrupt();
       throw new IllegalStateException("Interrupted while waiting for a lookup", interrupted);
     }
+  }
+
+  @Nested
+  @DisplayName("Alternative title matching")
+  class AlternativeTitleMatchingTests {
+
+    private static final String FOLDER_TITLE = "The Silent Harbor";
+    private static final String FOLDER_YEAR = "2019";
+
+    private final VideoFileParserResult folder =
+        VideoFileParserResult.builder().title(FOLDER_TITLE).year(FOLDER_YEAR).build();
+
+    @Test
+    @DisplayName(
+        "Should match a series by alternative title when its name and original name differ from the folder")
+    void shouldMatchASeriesByAlternativeTitleWhenItsNameAndOriginalNameDifferFromTheFolder() {
+      var renamed =
+          TmdbTvSearchResult.builder()
+              .id(601)
+              .name("Moonlit Crossing")
+              .originalName("静かな港")
+              .firstAirDate("2019-04-07")
+              .build();
+      fakeTmdbHttpService.setTvSearchResponse(FOLDER_YEAR, tvSearchResults(renamed));
+      fakeTmdbHttpService.setTvAlternativeTitles(
+          "601", tvAlternativeTitles("Le Port silencieux", FOLDER_TITLE));
+
+      assertThat(provider.search(folder))
+          .isInstanceOfSatisfying(
+              Found.class, found -> assertThat(found.result().externalId()).isEqualTo("601"));
+    }
+
+    @Test
+    @DisplayName("Should match a series when only case, accents, spacing and punctuation differ")
+    void shouldMatchASeriesWhenOnlyCaseAccentsSpacingAndPunctuationDiffer() {
+      var video = VideoFileParserResult.builder().title("Λύρα  紺").year(FOLDER_YEAR).build();
+      var series =
+          TmdbTvSearchResult.builder()
+              .id(618)
+              .name("Cinder Tapestry")
+              .firstAirDate("2019-07-23")
+              .build();
+      fakeTmdbHttpService.setTvSearchResponse(FOLDER_YEAR, tvSearchResults(series));
+      fakeTmdbHttpService.setTvAlternativeTitles("618", tvAlternativeTitles("ΛΥΡΑ-紺!"));
+
+      assertThat(provider.search(video))
+          .isInstanceOfSatisfying(
+              Found.class, found -> assertThat(found.result().externalId()).isEqualTo("618"));
+    }
+
+    @ParameterizedTest
+    @CsvSource({"621, 622", "622, 621"})
+    @DisplayName("Should report no match when two same-year series share an alternative title")
+    void shouldReportNoMatchWhenTwoSameYearSeriesShareAnAlternativeTitle(
+        int firstId, int secondId) {
+      var series = TmdbTvSearchResult.builder().name("Clay Spindle").firstAirDate("2019-03-11");
+      fakeTmdbHttpService.setTvSearchResponse(
+          FOLDER_YEAR, tvSearchResults(series.id(firstId).build(), series.id(secondId).build()));
+      fakeTmdbHttpService.setTvAlternativeTitles("621", tvAlternativeTitles(FOLDER_TITLE));
+      fakeTmdbHttpService.setTvAlternativeTitles("622", tvAlternativeTitles("THE SILENT-HÁRBOR"));
+
+      assertThat(provider.search(folder)).isInstanceOf(NotFound.class);
+    }
+
+    @Test
+    @DisplayName(
+        "Should not request alternative titles when a series name matches the folder title")
+    void shouldNotRequestAlternativeTitlesWhenASeriesNameMatchesTheFolderTitle() {
+      var matching =
+          TmdbTvSearchResult.builder()
+              .id(601)
+              .name(FOLDER_TITLE)
+              .firstAirDate("2019-04-07")
+              .build();
+      fakeTmdbHttpService.setTvSearchResponse(FOLDER_YEAR, tvSearchResults(matching));
+
+      var outcome = provider.search(folder);
+
+      assertThat(outcome).isInstanceOf(Found.class);
+      assertThat(fakeTmdbHttpService.getTvAlternativeTitlesRequests()).isEmpty();
+    }
+
+    @Test
+    @DisplayName(
+        "Should not request alternative titles when a series original name matches the folder title")
+    void shouldNotRequestAlternativeTitlesWhenASeriesOriginalNameMatchesTheFolderTitle() {
+      var localized =
+          TmdbTvSearchResult.builder()
+              .id(601)
+              .name("Moonlit Crossing")
+              .originalName(FOLDER_TITLE)
+              .firstAirDate("2019-04-07")
+              .build();
+      fakeTmdbHttpService.setTvSearchResponse(FOLDER_YEAR, tvSearchResults(localized));
+
+      assertThat(provider.search(folder))
+          .isInstanceOfSatisfying(
+              Found.class, found -> assertThat(found.result().externalId()).isEqualTo("601"));
+      assertThat(fakeTmdbHttpService.getTvAlternativeTitlesRequests()).isEmpty();
+    }
+
+    @Test
+    @DisplayName(
+        "Should neither request nor match alternative titles when the series first aired in another year")
+    void shouldNeitherRequestNorMatchAlternativeTitlesWhenTheSeriesFirstAiredInAnotherYear() {
+      var previousYear =
+          TmdbTvSearchResult.builder()
+              .id(602)
+              .name("Moonlit Crossing")
+              .firstAirDate("2018-10-14")
+              .build();
+      fakeTmdbHttpService.setTvSearchResponse(FOLDER_YEAR, tvSearchResults(previousYear));
+      fakeTmdbHttpService.setTvAlternativeTitles("602", tvAlternativeTitles(FOLDER_TITLE));
+
+      var outcome = provider.search(folder);
+
+      assertThat(outcome).isInstanceOf(NotFound.class);
+      assertThat(fakeTmdbHttpService.getTvAlternativeTitlesRequests()).isEmpty();
+    }
+
+    @Test
+    @DisplayName("Should report a retryable failure when the alternative titles request fails")
+    void shouldReportARetryableFailureWhenTheAlternativeTitlesRequestFails() {
+      var renamed =
+          TmdbTvSearchResult.builder()
+              .id(601)
+              .name("Moonlit Crossing")
+              .firstAirDate("2019-04-07")
+              .build();
+      var timeout = new IOException("TMDB alternative titles request timed out");
+      fakeTmdbHttpService.setTvSearchResponse(FOLDER_YEAR, tvSearchResults(renamed));
+      fakeTmdbHttpService.setTvAlternativeTitlesFailure("601", timeout);
+
+      assertThat(provider.search(folder))
+          .isInstanceOfSatisfying(
+              TemporarilyUnavailable.class,
+              unavailable -> {
+                assertThat(unavailable.cause()).isSameAs(timeout);
+                assertThat(unavailable.reason()).isEqualTo(ItemFailureReason.TEMPORARY);
+              });
+    }
+  }
+
+  private static TmdbTvSearchResults tvSearchResults(TmdbTvSearchResult... results) {
+    return TmdbTvSearchResults.builder().results(List.of(results)).build();
+  }
+
+  private static TmdbTvAlternativeTitles tvAlternativeTitles(String... titles) {
+    return TmdbTvAlternativeTitles.builder()
+        .results(
+            Arrays.stream(titles)
+                .map(title -> TmdbAlternativeTitle.builder().title(title).build())
+                .toList())
+        .build();
   }
 }

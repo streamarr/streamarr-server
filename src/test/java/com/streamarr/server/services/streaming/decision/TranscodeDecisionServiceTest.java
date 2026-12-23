@@ -27,6 +27,7 @@ import com.streamarr.server.domain.streaming.AudioCapabilityEntry;
 import com.streamarr.server.domain.streaming.AudioCodec;
 import com.streamarr.server.domain.streaming.AudioDecision;
 import com.streamarr.server.domain.streaming.AudioMode;
+import com.streamarr.server.domain.streaming.AudioRendition;
 import com.streamarr.server.domain.streaming.BitstreamRewrite;
 import com.streamarr.server.domain.streaming.ChannelLayout;
 import com.streamarr.server.domain.streaming.ClientCapabilityDeclaration;
@@ -61,6 +62,7 @@ import com.streamarr.server.domain.streaming.VideoCodecProfileCapability;
 import com.streamarr.server.domain.streaming.VideoCodecTier;
 import com.streamarr.server.domain.streaming.VideoDynamicRange;
 import com.streamarr.server.domain.streaming.VideoEncodeFeature;
+import com.streamarr.server.domain.streaming.VideoFormatConstraint;
 import com.streamarr.server.domain.streaming.VideoQuality;
 import com.streamarr.server.domain.streaming.VideoRange;
 import com.streamarr.server.domain.streaming.VideoStreamProperties;
@@ -86,6 +88,7 @@ import java.util.Set;
 import java.util.stream.Stream;
 import lombok.Builder;
 import org.junit.jupiter.api.DisplayName;
+import org.junit.jupiter.api.Named;
 import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
@@ -1423,6 +1426,53 @@ class TranscodeDecisionServiceTest {
             .source(KeyframePositionSource.PACKET_SCAN)
             .keyframes(keyframes)
             .build());
+  }
+
+  // An encode holds the last picture up to a later media end (ADR 0094), which a copy cannot do. No
+  // media end lies past the found end (ADR 0107).
+  @ParameterizedTest(name = "{0}")
+  @MethodSource("keptEndsThatNeedNoHeldPicture")
+  @DisplayName("Should copy the video when no chosen rendition ends after it")
+  void shouldCopyTheVideoWhenNoChosenRenditionEndsAfterIt(
+      Optional<AudioRendition> chosenRendition,
+      Duration fixedMediaEnd,
+      Optional<Duration> foundMediaEnd) {
+    var source =
+        scannedToTwentySeconds(millisecondKeyframes(0, 10_000), List.of(aacTrack(1, 2).build()));
+
+    var decision =
+        service
+            .decide(
+                TranscodeDecisionRequest.builder()
+                    .source(source)
+                    .capabilityDeclaration(declaring(H264))
+                    .encodableVideoCodecFamilies(EVERY_VIDEO_CODEC_FAMILY)
+                    .chosenRendition(chosenRendition)
+                    .fixedMediaEnd(Optional.of(fixedMediaEnd))
+                    .foundMediaEnd(foundMediaEnd)
+                    .build())
+            .orElseThrow();
+
+    assertThat(decision.transcodeMode().copiesVideo()).isTrue();
+  }
+
+  static Stream<Arguments> keptEndsThatNeedNoHeldPicture() {
+    var videoEnd = Duration.ofSeconds(20);
+    var tenSecondsLater = videoEnd.plusSeconds(10);
+    var chosen = Optional.of(new AudioRendition(1, AudioDecision.stereoAac()));
+    return Stream.of(
+        Arguments.of(
+            Named.of("a chosen rendition that ends with the video", chosen),
+            videoEnd,
+            Optional.empty()),
+        Arguments.of(
+            Named.of("a chosen rendition whose later end lies past the found end", chosen),
+            tenSecondsLater,
+            Optional.of(videoEnd)),
+        Arguments.of(
+            Named.of("a later end that no chosen rendition keeps", Optional.empty()),
+            tenSecondsLater,
+            Optional.empty()));
   }
 
   private MediaProbe scannedToTwentySeconds(

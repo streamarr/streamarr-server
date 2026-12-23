@@ -22,6 +22,7 @@ import com.streamarr.server.domain.media.SourceFileSnapshot;
 import com.streamarr.server.domain.streaming.EncoderBackend;
 import com.streamarr.server.domain.streaming.ExecutionTargetId;
 import com.streamarr.server.domain.streaming.MediaProbe;
+import com.streamarr.server.domain.streaming.StreamSessionRegistration;
 import com.streamarr.server.domain.streaming.StreamSessionSubtitles;
 import com.streamarr.server.domain.streaming.TranscodeFailure;
 import com.streamarr.server.domain.streaming.TranscodeRequest;
@@ -45,17 +46,17 @@ import com.streamarr.server.services.filepath.FilepathCodec;
 import com.streamarr.server.services.mutation.Outcome;
 import com.streamarr.server.services.serversettings.ServerSettingsService;
 import com.streamarr.server.services.streaming.ContainedFailureMetrics;
-import com.streamarr.server.services.streaming.PlaybackSessionService;
-import com.streamarr.server.services.streaming.ProducerLifecycleService;
 import com.streamarr.server.services.streaming.SegmentFolderSpace;
 import com.streamarr.server.services.streaming.SegmentStore;
-import com.streamarr.server.services.streaming.SessionReaper;
 import com.streamarr.server.services.streaming.StreamingService;
 import com.streamarr.server.services.streaming.SubtitleRenditionSource;
 import com.streamarr.server.services.streaming.TranscodeExecutor;
 import com.streamarr.server.services.streaming.delivery.HeldSegmentRequests;
 import com.streamarr.server.services.streaming.events.TerminalTranscodeFailureEvent;
-import com.streamarr.server.services.streaming.playlist.SegmentNames;
+import com.streamarr.server.services.streaming.playbacksession.PlaybackSessionService;
+import com.streamarr.server.services.streaming.playbacksession.SessionReaper;
+import com.streamarr.server.services.streaming.segment.SegmentNames;
+import com.streamarr.server.services.streaming.streamsession.ProducerLifecycleService;
 import com.streamarr.server.services.subtitle.SubtitleAttemptFile;
 import com.streamarr.server.services.subtitle.SubtitleAttemptFolder;
 import com.streamarr.server.services.subtitle.SubtitleDocumentStore;
@@ -274,6 +275,29 @@ class StreamSessionRestartIT extends AbstractIntegrationTest {
             "transcodeDecision.dynamicRangeChoice")
         .isEqualTo(firstJob);
     assertThat(playlistsOf(playing)).isEqualTo(playlists);
+  }
+
+  @ParameterizedTest
+  @EnumSource(
+      value = VideoQuality.class,
+      names = {"AUTO", "ORIGINAL"})
+  @DisplayName("Should get three distinct registrations when the stream session restarts twice")
+  void shouldGetThreeDistinctRegistrationsWhenTheStreamSessionRestartsTwice(VideoQuality quality)
+      throws Exception {
+    var playing = play(quality);
+    var firstStart = registrationOf(playing);
+    stop(playing);
+    get(playing.streamUrl());
+    var firstRestart = registrationOf(playing);
+    stop(playing);
+
+    get(playing.streamUrl());
+
+    assertThat(List.of(firstStart, firstRestart, registrationOf(playing))).doesNotHaveDuplicates();
+  }
+
+  private StreamSessionRegistration registrationOf(Playing playing) {
+    return streamingService.findSession(playing.streamSessionId()).orElseThrow().getRegistration();
   }
 
   @Test

@@ -52,6 +52,15 @@ public enum MediaFileProbePropertyIssue {
     };
   }
 
+  /** The decision reason that names this issue. */
+  public DecisionReason decisionReason() {
+    return switch (this) {
+      case DOLBY_VISION_COMPATIBILITY_DISAGREES_WITH_TRANSFER ->
+          DecisionReason.DOLBY_VISION_COMPATIBILITY_DISAGREES_WITH_TRANSFER;
+      case DOLBY_VISION_RPU_STARTS_SAMPLE -> DecisionReason.DOLBY_VISION_RPU_STARTS_SAMPLE;
+    };
+  }
+
   /** The issues of a video stream with this dynamic range. */
   public static Set<MediaFileProbePropertyIssue> foundIn(@NonNull VideoDynamicRange range) {
     var issues = EnumSet.noneOf(MediaFileProbePropertyIssue.class);

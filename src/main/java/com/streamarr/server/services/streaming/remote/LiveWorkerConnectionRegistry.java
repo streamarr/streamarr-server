@@ -55,8 +55,8 @@ final class LiveWorkerConnectionRegistry {
         .filter(connection -> connection.workerSessionId().equals(workerSessionId));
   }
 
-  // Failure recording and stream destruction must be ordered with registration and
-  // disconnect. Timeout eviction can still detach without waiting on this monitor.
+  // Failure recording must be ordered with registration, disconnect and forgetFailures. Timeout
+  // eviction can still detach without waiting on this monitor.
   synchronized FailureReport failJobAttempt(
       UUID workerId, UUID workerSessionId, JobAttemptFailed failed) {
     return currentConnection(workerId, workerSessionId)
@@ -64,12 +64,18 @@ final class LiveWorkerConnectionRegistry {
         .orElseGet(() -> new FailureReport.Ignored(new ReportedJobAttemptEnd.Unknown()));
   }
 
-  synchronized void destroyStreamSession(UUID streamSessionId) {
+  // The stop can wait for a publication, so it runs without this monitor. A failure report that
+  // claimed a job attempt before the stop holds the monitor, so the forget comes after its record.
+  void destroyStreamSession(UUID streamSessionId) {
     try {
       stopStreamSession(streamSessionId);
     } finally {
-      jobAttempts.forgetFailures(streamSessionId);
+      forgetFailures(streamSessionId);
     }
+  }
+
+  private synchronized void forgetFailures(UUID streamSessionId) {
+    jobAttempts.forgetFailures(streamSessionId);
   }
 
   void stopStreamSession(UUID streamSessionId) {

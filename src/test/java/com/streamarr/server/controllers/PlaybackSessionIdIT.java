@@ -26,10 +26,10 @@ import com.streamarr.server.repositories.media.MediaFileRepository;
 import com.streamarr.server.repositories.media.MovieRepository;
 import com.streamarr.server.services.auth.AuthenticatedIdentity;
 import com.streamarr.server.services.filepath.FilepathCodec;
-import com.streamarr.server.services.streaming.PlaybackSessionService;
 import com.streamarr.server.services.streaming.RuntimeStreamSessionRegistry;
 import com.streamarr.server.services.streaming.StreamRequestUrl;
 import com.streamarr.server.services.streaming.TranscodeExecutor;
+import com.streamarr.server.services.streaming.playbacksession.PlaybackSessionService;
 import com.streamarr.server.services.streaming.signed.SignedDecisionsService;
 import com.streamarr.server.services.streaming.signed.SignedDecisionsVerification;
 import com.streamarr.server.services.watchprogress.WatchStatusService;
@@ -410,7 +410,7 @@ class PlaybackSessionIdIT extends AbstractIntegrationTest {
     assertThat(firstErrorCode(paused)).as("%s", paused).isEmpty();
     // The reaper closes both sessions here when the idle retention ends. The server instance that
     // a moved session's report reaches holds neither of them either.
-    playbackSessions.closeOwningStream(streamSessionId);
+    playbackSessions.closeOwningStream(runtimeRegistry.findById(streamSessionId).orElseThrow());
     assertThat(runtimeRegistry.findById(streamSessionId)).isEmpty();
 
     var stopped =

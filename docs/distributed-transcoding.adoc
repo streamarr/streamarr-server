@@ -34,7 +34,7 @@ An authorized worker can claim another worker's UUID. Workers in that role there
 
 == Probe capacity and playback slots
 
-Each worker grants four separate capacities when it connects, as https://github.com/streamarr/streamarr-adr/blob/main/adr/0032-media-file-probe-results-are-persisted.adoc[ADR 0032] decides:
+Each worker grants four separate capacities when it connects, as https://github.com/streamarr/streamarr-adr/blob/main/adr/0074-workers-grant-probe-capacities-and-playback-probes-go-first.adoc[ADR 0074] decides:
 
 [cols="1,2,2"]
 |===
@@ -63,6 +63,33 @@ The worker runs as many copies as its heap holds, at up to 256 MiB of output eac
 The server treats that refusal as any failed start: recovery starts a replacement on an eligible worker, and the variant fails once recovery has tried every eligible worker.
 When the refusing worker runs another stream session's left variant that copies the video, the server first stops that left variant and starts the refused copy on that worker once more, since a left variant never keeps another stream session from playing.
 Only `COPY_CAP_REACHED` stops a left variant: a copy that fails to start for another reason, such as `STARTUP_FAILED`, leaves every left variant running (https://github.com/streamarr/streamarr-adr/blob/main/adr/0019-recoverable-jit-hls-segment-delivery.adoc[ADR 0019]).
+
+The Helm chart limits each worker to 3 GiB of memory and gives it one playback slot.
+The memory limit and the playback slots decide how many copies a worker accepts at once.
+These numbers hold for the worker image that `worker-image.env` pins, with the chart's other settings:
+
+[cols="1,1,1,1"]
+|===
+|Memory limit |One playback slot |Two playback slots |Three playback slots
+
+|1 GiB
+|0
+|0
+|0
+
+|2 GiB
+|2
+|1
+|0
+
+|3 GiB
+|6
+|5
+|4
+|===
+
+FFmpeg's memory counts toward the limit but not toward the heap, so six copies of very high bitrate video beside an encode can still exceed it.
+In a measurement, 2 GiB was too little for one 1080p encode beside two copies of 120 Mbit/s video.
 The worker's `streamarr.worker.copy_fullness` metric tells an autoscaler how full of copies it is.
 The worker also refuses an encode beyond its own maximum number of encodes with `ENCODE_CAP_REACHED`.
 Several server instances can send encodes to one worker, so only the worker counts them.
@@ -210,7 +237,7 @@ Each cancel command carries a reason: the probe timeout, a server shutdown, or a
 When a probe, a packet scan or a bitrate scan chunk reaches its timeout, the command carries the timeout reason.
 When the server stops a probe while the server shuts down, the command carries the shutdown reason.
 The worker learns of a timeout only from this reason.
-The worker may lower its background probe capacity when probes reach the timeout, but not when a packet scan or a bitrate scan chunk does (https://github.com/streamarr/streamarr-adr/blob/main/adr/0032-media-file-probe-results-are-persisted.adoc[ADR 0032]).
+The worker may lower its background probe capacity when probes reach the timeout, but not when a packet scan or a bitrate scan chunk does (https://github.com/streamarr/streamarr-adr/blob/main/adr/0074-workers-grant-probe-capacities-and-playback-probes-go-first.adoc[ADR 0074]).
 Each of the three timeouts runs from the start command until the first message of the probe's report call reaches the server.
 The time that a probe report waits on the worker for a free report call counts toward the timeout. The time that the worker takes to send the rest of the probe report does not, so the server never cancels a probe whose probe report is arriving.
 A canceled probe attempt has no probe report.

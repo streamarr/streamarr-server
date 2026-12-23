@@ -3,6 +3,10 @@
   "extends": [
     "github>streamarr/streamarr-workflows:renovate-preset"
   ],
+  "pip_requirements": {
+    "description": "Track pip requirements in every folder: the shared preset ignores test folders, where the deployment tests pin PyYAML",
+    "ignorePaths": []
+  },
   "customManagers": [
     {
       "customType": "regex",

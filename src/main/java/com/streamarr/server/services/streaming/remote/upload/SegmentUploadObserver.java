@@ -4,8 +4,8 @@ import static com.streamarr.server.services.streaming.remote.protocol.ProtoUuid.
 
 import com.streamarr.server.services.streaming.SegmentPublication;
 import com.streamarr.server.services.streaming.SegmentStore;
-import com.streamarr.server.services.streaming.playlist.SegmentCap;
-import com.streamarr.server.services.streaming.playlist.SegmentNames;
+import com.streamarr.server.services.streaming.segment.SegmentCap;
+import com.streamarr.server.services.streaming.segment.SegmentNames;
 import com.streamarr.transcode.v1.SegmentContentType;
 import com.streamarr.transcode.v1.SegmentUploadMetadata;
 import com.streamarr.transcode.v1.UploadSegmentRequest;
@@ -184,6 +184,9 @@ final class SegmentUploadObserver implements StreamObserver<UploadSegmentRequest
       case INITIALIZATION_SEGMENT_DIFFERS ->
           Status.FAILED_PRECONDITION.withDescription(
               "Initialization segment differs from the one stored for the variant");
+      case STREAM_SESSION_ENDED ->
+          Status.PERMISSION_DENIED.withDescription(
+              "Stream session ended before the segment was stored");
     };
   }
 

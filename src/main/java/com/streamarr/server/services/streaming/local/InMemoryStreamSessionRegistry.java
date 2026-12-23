@@ -9,7 +9,7 @@ import java.util.Collections;
 import java.util.Optional;
 import java.util.UUID;
 import java.util.concurrent.ConcurrentHashMap;
-import java.util.concurrent.atomic.AtomicBoolean;
+import java.util.concurrent.atomic.AtomicReference;
 
 public class InMemoryStreamSessionRegistry implements RuntimeStreamSessionRegistry {
 
@@ -25,7 +25,10 @@ public class InMemoryStreamSessionRegistry implements RuntimeStreamSessionRegist
     sessions.computeIfPresent(
         sessionId,
         (_, session) -> {
-          session.setLastAccessedAt(accessedAt);
+          if (accessedAt.isAfter(session.getLastAccessedAt())) {
+            session.setLastAccessedAt(accessedAt);
+          }
+
           return session;
         });
   }
@@ -51,8 +54,8 @@ public class InMemoryStreamSessionRegistry implements RuntimeStreamSessionRegist
   }
 
   @Override
-  public boolean removeIfLastAccessedBefore(UUID sessionId, Instant cutoff) {
-    var removed = new AtomicBoolean();
+  public Optional<StreamSession> removeIfLastAccessedBefore(UUID sessionId, Instant cutoff) {
+    var removed = new AtomicReference<StreamSession>();
     sessions.computeIfPresent(
         sessionId,
         (_, session) -> {
@@ -60,10 +63,10 @@ public class InMemoryStreamSessionRegistry implements RuntimeStreamSessionRegist
             return session;
           }
 
-          removed.set(true);
+          removed.set(session);
           return null;
         });
-    return removed.get();
+    return Optional.ofNullable(removed.get());
   }
 
   @Override

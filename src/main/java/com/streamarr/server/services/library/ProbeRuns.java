@@ -8,7 +8,7 @@ import com.streamarr.server.repositories.media.MediaFileContainerInfoRepository;
 import com.streamarr.server.services.concurrency.ResultWait;
 import com.streamarr.server.services.concurrency.Sleeper;
 import com.streamarr.server.services.probe.ProbeAttemptEnds;
-import com.streamarr.server.services.streaming.ProbeCapacitySource;
+import com.streamarr.server.services.streaming.probe.ProbeCapacitySource;
 import java.time.Clock;
 import java.time.Duration;
 import java.util.EnumMap;

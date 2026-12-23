@@ -5,8 +5,8 @@ import static org.assertj.core.api.Assertions.assertThat;
 
 import com.streamarr.server.fakes.FakeFfprobeService;
 import com.streamarr.server.fixtures.ProxiedNatsServer;
-import com.streamarr.server.services.streaming.PlaybackProbeService;
-import com.streamarr.server.services.streaming.ProbeWorkers;
+import com.streamarr.server.services.streaming.probe.PlaybackProbeService;
+import com.streamarr.server.services.streaming.probe.ProbeWorkers;
 import com.streamarr.server.support.BoundedTask;
 import com.streamarr.server.support.LibraryOperationDriver;
 import java.time.Duration;

@@ -4,8 +4,8 @@ import com.streamarr.server.domain.streaming.ProbeError;
 import com.streamarr.server.graphql.mutation.InputPath;
 import com.streamarr.server.graphql.mutation.MutationError;
 import com.streamarr.server.services.streaming.CreateStreamSessionRejection;
-import com.streamarr.server.services.streaming.PlaybackSessionFailure;
-import com.streamarr.server.services.streaming.SwitchedTrack;
+import com.streamarr.server.services.streaming.playbacksession.PlaybackSessionFailure;
+import com.streamarr.server.services.streaming.playbacksession.SwitchedTrack;
 import java.util.List;
 
 /** Maps why a stream session or a playback session failed to the error that its viewer reads. */

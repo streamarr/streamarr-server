@@ -9,7 +9,7 @@ import com.streamarr.server.domain.media.Movie;
 import com.streamarr.server.graphql.dto.ActiveStreamDto;
 import com.streamarr.server.graphql.subscriptions.ActiveStreamBroadcaster;
 import com.streamarr.server.services.authorization.AuthorizationService;
-import com.streamarr.server.services.streaming.ActiveStreamService;
+import com.streamarr.server.services.streaming.activestream.ActiveStreamService;
 import java.util.List;
 import lombok.RequiredArgsConstructor;
 import org.reactivestreams.Publisher;

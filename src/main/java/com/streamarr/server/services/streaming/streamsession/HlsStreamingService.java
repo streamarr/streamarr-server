@@ -1,0 +1,436 @@
+package com.streamarr.server.services.streaming.streamsession;
+
+import com.streamarr.server.domain.media.MediaFile;
+import com.streamarr.server.domain.streaming.MediaProbe;
+import com.streamarr.server.domain.streaming.StreamDelivery;
+import com.streamarr.server.domain.streaming.StreamInfo;
+import com.streamarr.server.domain.streaming.StreamSession;
+import com.streamarr.server.domain.streaming.StreamSessionRegistration;
+import com.streamarr.server.domain.streaming.TranscodeDecision;
+import com.streamarr.server.exceptions.AuthenticationRequiredException;
+import com.streamarr.server.exceptions.AuthorizationUnavailableException;
+import com.streamarr.server.exceptions.NoFreeJobSlotException;
+import com.streamarr.server.properties.StreamingProperties;
+import com.streamarr.server.repositories.media.MediaFileRepository;
+import com.streamarr.server.services.filepath.FilepathCodec;
+import com.streamarr.server.services.mutation.Outcome;
+import com.streamarr.server.services.serversettings.ServerSettingsService;
+import com.streamarr.server.services.streaming.CreateStreamSessionCommand;
+import com.streamarr.server.services.streaming.CreateStreamSessionRejection;
+import com.streamarr.server.services.streaming.PlaybackAuthorityGate;
+import com.streamarr.server.services.streaming.PlaybackRequest;
+import com.streamarr.server.services.streaming.RuntimeStreamSessionRegistry;
+import com.streamarr.server.services.streaming.SegmentStore;
+import com.streamarr.server.services.streaming.SessionDeliveryCleanup;
+import com.streamarr.server.services.streaming.StreamingService;
+import com.streamarr.server.services.streaming.TranscodeExecutor;
+import com.streamarr.server.services.streaming.UnservedSegments;
+import com.streamarr.server.services.streaming.decision.QualityLadderService;
+import com.streamarr.server.services.streaming.decision.TranscodeDecisionService;
+import com.streamarr.server.services.streaming.probe.PlaybackProbeService;
+import com.streamarr.server.services.streaming.segment.MediaSegmentTimelines;
+import io.micrometer.core.instrument.MeterRegistry;
+import java.time.Duration;
+import java.time.Instant;
+import java.util.ArrayList;
+import java.util.Collection;
+import java.util.List;
+import java.util.Optional;
+import java.util.UUID;
+import java.util.function.Consumer;
+import java.util.function.Supplier;
+import lombok.Builder;
+import lombok.NonNull;
+import lombok.extern.slf4j.Slf4j;
+
+@Slf4j
+public class HlsStreamingService implements StreamingService {
+
+  private final MediaFileRepository mediaFileRepository;
+  private final SegmentStore segmentStore;
+  private final PlaybackProbeService playbackProbeService;
+  private final StreamingProperties properties;
+  private final PlaybackAuthorityGate authorityGate;
+  private final RuntimeStreamSessionRegistry runtimeRegistry;
+  private final ProducerLifecycleService producerLifecycle;
+  private final SessionDeliveryCleanup deliveryCoordinator;
+  private final UnservedSegments unservedSegments;
+  private final SessionMedia.Chooser sessionMedia;
+  private final StartDecider startDecider;
+
+  @Builder
+  @SuppressWarnings("java:S107") // The builder names each argument at the call site.
+  private HlsStreamingService(
+      MediaFileRepository mediaFileRepository,
+      TranscodeExecutor transcodeExecutor,
+      SegmentStore segmentStore,
+      PlaybackProbeService playbackProbeService,
+      TranscodeDecisionService transcodeDecisionService,
+      QualityLadderService qualityLadderService,
+      StreamingProperties properties,
+      PlaybackAuthorityGate authorityGate,
+      RuntimeStreamSessionRegistry runtimeRegistry,
+      ProducerLifecycleService producerLifecycle,
+      SessionDeliveryCleanup deliveryCoordinator,
+      MeterRegistry meterRegistry,
+      @NonNull ServerSettingsService serverSettings,
+      @NonNull UnservedSegments unservedSegments,
+      @NonNull SessionMedia.Chooser sessionMedia) {
+    this.mediaFileRepository = mediaFileRepository;
+    this.segmentStore = segmentStore;
+    this.playbackProbeService = playbackProbeService;
+    this.properties = properties;
+    this.authorityGate = authorityGate;
+    this.runtimeRegistry = runtimeRegistry;
+    this.producerLifecycle = producerLifecycle;
+    this.deliveryCoordinator = deliveryCoordinator;
+    this.unservedSegments = unservedSegments;
+    this.sessionMedia = sessionMedia;
+    this.startDecider =
+        StartDecider.builder()
+            .transcodeExecutor(transcodeExecutor)
+            .transcodeDecisionService(transcodeDecisionService)
+            .qualityLadderService(qualityLadderService)
+            .serverSettings(serverSettings)
+            .properties(properties)
+            .meterRegistry(meterRegistry)
+            .build();
+  }
+
+  @Override
+  public Outcome<StreamSession, CreateStreamSessionRejection> createSession(
+      CreateStreamSessionCommand command) {
+    var identity = command.identity();
+    if (identity.profileId() == null) {
+      throw new AuthenticationRequiredException();
+    }
+
+    authorityGate.requireAllowed(identity, identity.playbackAuthority());
+
+    if (command.startPosition().filter(Duration::isNegative).isPresent()) {
+      return Outcome.rejected(new CreateStreamSessionRejection.StartPositionOutOfRange());
+    }
+
+    var mediaFileId = command.mediaFileId();
+    var mediaFile = mediaFileRepository.findById(mediaFileId);
+    if (mediaFile.isEmpty()) {
+      return Outcome.rejected(new CreateStreamSessionRejection.MediaFileNotFound(mediaFileId));
+    }
+
+    return playbackProbeService
+        .read(mediaFileId)
+        .fold(
+            probe ->
+                startSession(
+                    command,
+                    mediaFile.get(),
+                    sessionMedia.chooseFor(command, mediaFile.get(), probe)),
+            Outcome::rejected);
+  }
+
+  private Outcome<StreamSession, CreateStreamSessionRejection> startSession(
+      CreateStreamSessionCommand command, MediaFile mediaFile, SessionMedia media) {
+    return carryOut(
+        startDecider.decide(command, media),
+        command,
+        () ->
+            sessionFor(command, mediaFile, media)
+                .startingSubtitleRendition(media.startingSubtitleRendition()));
+  }
+
+  private Outcome<StreamSession, CreateStreamSessionRejection> carryOut(
+      StartDecision decision,
+      CreateStreamSessionCommand command,
+      Supplier<StreamSession.StreamSessionBuilder> newSession) {
+    return switch (decision) {
+      case StartDecision.DirectPlay plan -> startDirectPlay(newSession.get(), plan);
+      case StartDecision.Hls plan -> startHls(newSession.get(), plan);
+      case StartDecision.Refused(var rejection) -> Outcome.rejected(rejection);
+      case StartDecision.NeedsRoom(var busy, var askAgain) ->
+          carryOut(
+              askAgain.apply(stopALeftVariantFor(busy, command.streamSessionId())),
+              command,
+              newSession);
+    };
+  }
+
+  private StartDecision.StopResult stopALeftVariantFor(TranscodeDecision decision, UUID sessionId) {
+    return producerLifecycle.stopLeftVariantOfAnotherStreamSession(sessionId, decision)
+        ? StartDecision.StopResult.STOPPED
+        : StartDecision.StopResult.NOTHING_STOPPED;
+  }
+
+  private Outcome<StreamSession, CreateStreamSessionRejection> startHls(
+      @NonNull StreamSession.StreamSessionBuilder builder, @NonNull StartDecision.Hls plan) {
+    var decision = plan.transcodeDecision();
+    var variants = plan.variants();
+    var session =
+        builder
+            .mediaProbe(plan.source())
+            .fixedMediaEnd(plan.fixedMediaEnd())
+            .transcodeDecision(decision)
+            .variants(variants)
+            .variantEncoders(plan.variantEncoders())
+            .build();
+    var sessionId = session.getSessionId();
+    var mediaFileId = session.getMediaFileId();
+    if (session.getNormalEnd().isPresent()) {
+      producerLifecycle.registerHls(session);
+      return Outcome.accepted(session);
+    }
+
+    startAtTheStartSegment(session);
+    // A refused stream ID must leave its earlier stream session's state and producers alone.
+    producerLifecycle.registerHls(session);
+    unservedSegments.streamSessionStarts(sessionId);
+    try {
+      session = producerLifecycle.startFirstListedVariant(session);
+    } catch (NoFreeJobSlotException _) {
+      // Another start took the room after this decision, so nothing was dispatched.
+      discardRefusedStartup(sessionId);
+      return Outcome.rejected(startDecider.refuseWhenNoEligibleWorkerHasRoom());
+    } catch (RuntimeException startupFailure) {
+      rollbackFailedStartup(sessionId, startupFailure);
+      throw startupFailure;
+    }
+    log.info(
+        "Created streaming session {} for media file {} (mode: {}, variants: {})",
+        sessionId,
+        mediaFileId,
+        decision.transcodeMode(),
+        variants.size());
+
+    return Outcome.accepted(session);
+  }
+
+  @Override
+  public Optional<Duration> copiedAudioEnd(
+      CreateStreamSessionCommand command,
+      MediaProbe source,
+      Optional<StreamInfo> selectedSubtitle) {
+    return startDecider.copiedAudioEnd(command, source, selectedSubtitle);
+  }
+
+  @Override
+  public boolean startAgain(@NonNull StreamSession session) {
+    var sessionId = session.getSessionId();
+    if (session.getDelivery() == StreamDelivery.DIRECT_PLAY) {
+      return startDirectPlayAgain(session);
+    }
+
+    if (session.getNormalEnd().isEmpty()) {
+      startAtTheStartSegment(session);
+    }
+
+    if (!producerLifecycle.tryRegister(session)) {
+      return false;
+    }
+
+    unservedSegments.streamSessionStarts(sessionId);
+    log.info("Started streaming session {} again from its signed decisions", sessionId);
+    return true;
+  }
+
+  private boolean startDirectPlayAgain(StreamSession session) {
+    if (!producerLifecycle.tryRegister(session)) {
+      return false;
+    }
+
+    log.info("Started direct-play streaming session {} again", session.getSessionId());
+    return true;
+  }
+
+  // The first-listed variant's first job attempt starts at the segment that holds the start
+  // position, on the stream session's own segment timeline.
+  private void startAtTheStartSegment(StreamSession session) {
+    var startPosition = session.getStartPosition();
+    if (startPosition.isEmpty()) {
+      return;
+    }
+
+    var timeline = MediaSegmentTimelines.of(session, properties);
+    session.setCurrentSegment(timeline.mediaSegmentIndexAt(startPosition.get()));
+  }
+
+  private Outcome<StreamSession, CreateStreamSessionRejection> startDirectPlay(
+      @NonNull StreamSession.StreamSessionBuilder builder, @NonNull StartDecision.DirectPlay plan) {
+    var session =
+        builder
+            .delivery(StreamDelivery.DIRECT_PLAY)
+            .mediaProbe(plan.source())
+            .sourceContainer(plan.container())
+            .directPlayAudioTrackPosition(plan.audioTrackPosition())
+            .build();
+    var refusal = startDecider.refuseDirectPlay(session);
+    if (refusal.isPresent()) {
+      return Outcome.rejected(refusal.get());
+    }
+
+    runtimeRegistry.save(session);
+    log.info(
+        "Created direct-play streaming session {} for media file {}",
+        session.getSessionId(),
+        session.getMediaFileId());
+    return Outcome.accepted(session);
+  }
+
+  private static StreamSession.StreamSessionBuilder sessionFor(
+      CreateStreamSessionCommand command, MediaFile mediaFile, SessionMedia media) {
+    return StreamSession.builder()
+        .registration(StreamSessionRegistration.forStartOf(command.streamSessionId()))
+        .playbackSessionId(command.playbackSessionId())
+        .mediaFileId(command.mediaFileId())
+        .authority(command.identity().playbackAuthority())
+        .sourcePath(FilepathCodec.decode(mediaFile.getFilepathUri()))
+        .subtitles(media.subtitles())
+        .subtitleMode(media.subtitleMode())
+        .subtitleModeAfterOff(media.subtitleModeAfterOff())
+        .options(command.options())
+        .startPosition(command.startPosition().orElse(null))
+        .createdAt(Instant.now());
+  }
+
+  private void discardRefusedStartup(UUID sessionId) {
+    if (producerLifecycle.removeSession(sessionId)) {
+      cleanUpDestroyed(sessionId, unservedSegments::countAfterSessionStartFailed);
+    }
+  }
+
+  private void rollbackFailedStartup(UUID sessionId, RuntimeException startupFailure) {
+    try {
+      if (producerLifecycle.removeSession(sessionId)) {
+        tearDown(sessionId, unservedSegments::countAfterSessionStartFailed)
+            .forEach(startupFailure::addSuppressed);
+      }
+    } catch (RuntimeException removalFailure) {
+      startupFailure.addSuppressed(removalFailure);
+    }
+  }
+
+  @Override
+  public Optional<StreamSession> accessSession(PlaybackRequest request) {
+    var session =
+        runtimeRegistry
+            .findById(request.streamSessionId())
+            .filter(found -> found.getDelivery() == request.delivery());
+    if (session.isEmpty()) {
+      return Optional.empty();
+    }
+
+    var identity = request.identity();
+    var authority = session.get().getAuthority();
+    if (identity.profileId() == null || !identity.playbackAuthority().equals(authority)) {
+      return Optional.empty();
+    }
+
+    // The live check can wait on PostgreSQL past the session timeout, so the request counts first.
+    runtimeRegistry.touch(request.streamSessionId(), Instant.now());
+    return switch (authorityGate.decide(identity, authority)) {
+      case ALLOWED -> session;
+      case DENIED -> Optional.empty();
+      case UNAVAILABLE -> throw new AuthorizationUnavailableException();
+    };
+  }
+
+  @Override
+  public void destroySession(UUID sessionId) {
+    if (producerLifecycle.removeSession(sessionId)) {
+      cleanUpDestroyed(sessionId, unservedSegments::countAfterSessionEnded);
+    }
+  }
+
+  @Override
+  public boolean endSessionIfLastAccessedBefore(
+      @NonNull UUID sessionId,
+      @NonNull Instant cutoff,
+      @NonNull Consumer<StreamSession> closeOwningPlaybackSession) {
+    var removed = producerLifecycle.removeSessionIfLastAccessedBefore(sessionId, cutoff);
+    removed.ifPresent(session ->
+        cleanUpAfter(
+            closeOwningPlaybackSession, session, unservedSegments::countAfterSessionEnded));
+    return removed.isPresent();
+  }
+
+  @Override
+  public boolean evictSessionIfLastAccessedBefore(
+      @NonNull UUID sessionId,
+      @NonNull Instant cutoff,
+      @NonNull Consumer<StreamSession> closeOwningPlaybackSession) {
+    var removed = producerLifecycle.removeSessionIfLastAccessedBefore(sessionId, cutoff);
+    removed.ifPresent(session ->
+        cleanUpAfter(
+            closeOwningPlaybackSession, session, unservedSegments::countAfterDiskPressureEviction));
+    return removed.isPresent();
+  }
+
+  private void cleanUpAfter(
+      Consumer<StreamSession> closeOwningPlaybackSession,
+      StreamSession removed,
+      Consumer<UUID> countUnservedSegments) {
+    try {
+      closeOwningPlaybackSession.accept(removed);
+    } finally {
+      cleanUpDestroyed(removed.getSessionId(), countUnservedSegments);
+    }
+  }
+
+  private void cleanUpDestroyed(UUID sessionId, Consumer<UUID> countUnservedSegments) {
+    var failures = tearDown(sessionId, countUnservedSegments);
+    if (!failures.isEmpty()) {
+      var first = failures.getFirst();
+      failures.stream().skip(1).forEach(first::addSuppressed);
+      throw first;
+    }
+
+    log.info("Destroyed streaming session {}", sessionId);
+  }
+
+  // The session is already unreachable, so every step runs even after an earlier one fails: a
+  // failed stop must not orphan its segments. Returns the failures in step order.
+  private List<RuntimeException> tearDown(UUID sessionId, Consumer<UUID> countUnservedSegments) {
+    var failures = new ArrayList<RuntimeException>();
+    runCollectingFailure(failures, () -> producerLifecycle.stopForDestroy(sessionId));
+    runCollectingFailure(failures, () -> segmentStore.deleteSession(sessionId));
+    runCollectingFailure(failures, () -> countUnservedSegments.accept(sessionId));
+    runCollectingFailure(failures, () -> deliveryCoordinator.forgetSession(sessionId));
+    return failures;
+  }
+
+  private static void runCollectingFailure(List<RuntimeException> failures, Runnable step) {
+    try {
+      step.run();
+    } catch (RuntimeException failure) {
+      failures.add(failure);
+    }
+  }
+
+  @Override
+  public void destroySession(UUID sessionId, UUID profileId) {
+    var session = runtimeRegistry.findById(sessionId);
+    if (session.isEmpty()) {
+      return;
+    }
+    // Leave the session unchanged and return normally to conceal its existence from other
+    // Profiles. Log the ownership mismatch so operators can diagnose incorrect access attempts.
+    if (!session.get().isOwnedBy(profileId)) {
+      log.warn("Destroy for session {} rejected: profile {} does not own it", sessionId, profileId);
+      return;
+    }
+    destroySession(sessionId);
+  }
+
+  @Override
+  public Optional<StreamSession> findSession(UUID sessionId) {
+    return runtimeRegistry.findById(sessionId);
+  }
+
+  @Override
+  public Collection<StreamSession> getAllSessions() {
+    return runtimeRegistry.findAll();
+  }
+
+  @Override
+  public int getActiveSessionCount() {
+    return runtimeRegistry.count();
+  }
+}

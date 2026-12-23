@@ -13,6 +13,7 @@ import com.streamarr.server.domain.ExternalSourceType;
 import com.streamarr.server.domain.Library;
 import com.streamarr.server.domain.media.ImageSource.TmdbImageSource;
 import com.streamarr.server.domain.media.ImageType;
+import com.streamarr.server.domain.media.ItemFailureReason;
 import com.streamarr.server.domain.media.Series;
 import com.streamarr.server.fixtures.LibraryFixtureCreator;
 import com.streamarr.server.services.events.library.ScanEndedEvent;
@@ -27,6 +28,7 @@ import com.streamarr.server.services.metadata.TheMovieDatabaseHttpService;
 import com.streamarr.server.services.metadata.TmdbSearchDelegate;
 import com.streamarr.server.services.metadata.tmdb.TmdbApiException;
 import com.streamarr.server.services.parsers.video.VideoFileParserResult;
+import java.io.IOException;
 import java.net.http.HttpClient;
 import java.time.Clock;
 import java.time.LocalDate;
@@ -39,6 +41,7 @@ import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.TestInstance;
 import tools.jackson.databind.ObjectMapper;
+import tools.jackson.databind.exc.InvalidNullException;
 
 @Tag("IntegrationTest")
 @DisplayName("TMDB Series Provider Integration Tests")
@@ -119,6 +122,94 @@ class TMDBSeriesProviderIT {
     assertThat(found.title()).isEqualTo("Breaking Bad");
     assertThat(found.externalId()).isEqualTo("1396");
     assertThat(found.externalSourceType()).isEqualTo(ExternalSourceType.TMDB);
+  }
+
+  @Test
+  @DisplayName(
+      "Should match a series by an alternative title when TMDB lists it under another name")
+  void shouldMatchASeriesByAnAlternativeTitleWhenTmdbListsItUnderAnotherName() {
+    stubSearchListingRenamedSeries();
+    wireMock.stubFor(
+        get(urlPathEqualTo("/tv/601/alternative_titles"))
+            .willReturn(
+                aResponse()
+                    .withStatus(200)
+                    .withHeader("Content-Type", "application/json")
+                    .withBody(
+                        """
+                        {
+                          "id": 601,
+                          "results": [
+                            { "iso_3166_1": "FR", "title": "Le Port silencieux", "type": "" },
+                            { "iso_3166_1": "US", "title": "The Silent Harbor", "type": "" }
+                          ]
+                        }
+                        """)));
+
+    var result =
+        provider.search(
+            VideoFileParserResult.builder().title("The Silent Harbor").year("2019").build());
+
+    var found = requireFound(result);
+    assertThat(found.externalId()).isEqualTo("601");
+    assertThat(found.title()).isEqualTo("Moonlit Crossing");
+  }
+
+  @Test
+  @DisplayName("Should report a retryable failure when TMDB lists a null alternative title")
+  void shouldReportARetryableFailureWhenTmdbListsANullAlternativeTitle() {
+    stubSearchListingRenamedSeries();
+    wireMock.stubFor(
+        get(urlPathEqualTo("/tv/601/alternative_titles"))
+            .willReturn(
+                aResponse()
+                    .withStatus(200)
+                    .withHeader("Content-Type", "application/json")
+                    .withBody(
+                        """
+                        { "id": 601, "results": [null] }
+                        """)));
+
+    var result =
+        provider.search(
+            VideoFileParserResult.builder().title("The Silent Harbor").year("2019").build());
+
+    assertThat(result)
+        .isInstanceOfSatisfying(
+            TemporarilyUnavailable.class,
+            unavailable -> {
+              assertThat(unavailable.cause())
+                  .isInstanceOf(IOException.class)
+                  .hasCauseInstanceOf(InvalidNullException.class);
+              assertThat(unavailable.reason()).isEqualTo(ItemFailureReason.TEMPORARY);
+            });
+  }
+
+  private void stubSearchListingRenamedSeries() {
+    wireMock.stubFor(
+        get(urlPathEqualTo("/search/tv"))
+            .withQueryParam("query", equalTo("The Silent Harbor"))
+            .withQueryParam("first_air_date_year", equalTo("2019"))
+            .willReturn(
+                aResponse()
+                    .withStatus(200)
+                    .withHeader("Content-Type", "application/json")
+                    .withBody(
+                        """
+                        {
+                          "page": 1,
+                          "results": [
+                            {
+                              "id": 601,
+                              "name": "Moonlit Crossing",
+                              "original_name": "静かな港",
+                              "first_air_date": "2019-04-07"
+                            }
+                          ],
+                          "total_results": 1,
+                          "total_pages": 1
+                        }
+                        """)));
   }
 
   @Test

@@ -12,7 +12,7 @@ import com.streamarr.server.properties.SubscriptionProperties;
 import com.streamarr.server.services.library.LibraryQueryService;
 import com.streamarr.server.services.nats.NatsMessaging;
 import com.streamarr.server.services.nats.ServerInstance;
-import com.streamarr.server.services.streaming.RemovedMediaFileSessions;
+import com.streamarr.server.services.streaming.playbacksession.RemovedMediaFileSessions;
 import io.micrometer.core.instrument.simple.SimpleMeterRegistry;
 import java.time.Duration;
 import java.util.stream.Stream;
