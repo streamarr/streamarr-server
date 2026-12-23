@@ -45,7 +45,7 @@ record TrackSwitching(
     // started again answers a switch only for a source without one (ADR 0119).
     if (origin.startedAgain()
         && !ImageSubtitleTrack.allOf(playing.streamSession().mediaProbe()).isEmpty()) {
-      return needsAnotherPlaybackSession();
+      return refusedAsClosed();
     }
 
     return switch (request) {
@@ -61,8 +61,7 @@ record TrackSwitching(
       case AudioTrackNeed.Nothing() -> new PlaysAlready(chosenMedia);
       case AudioTrackNeed.AnotherRendition rendition ->
           new PlaysAlready(chosenMedia.choosing(rendition, playing.streamSession()));
-      case AudioTrackNeed.AnotherStreamSession _ when origin.startedAgain() ->
-          needsAnotherPlaybackSession();
+      case AudioTrackNeed.AnotherStreamSession _ when origin.startedAgain() -> refusedAsClosed();
       case AudioTrackNeed.AnotherStreamSession(var track, _) when endedAtOrBefore(track) ->
           new Refused(new TrackSwitchError.AudioTrackEnded());
       case AudioTrackNeed.AnotherStreamSession another -> unlessItsCopyEnded(another, request);
@@ -75,14 +74,12 @@ record TrackSwitching(
       return new PlaysAlready(chosenMedia.choosing(choice));
     }
 
-    return origin.startedAgain()
-        ? needsAnotherPlaybackSession()
-        : new NeedsAStreamSession(request.track());
+    return origin.startedAgain() ? refusedAsClosed() : new NeedsAStreamSession(request.track());
   }
 
   // A playback session that a stream request started again decides no stream session for the
   // switch, so the client starts a new playback session (ADR 0119).
-  private static Refused needsAnotherPlaybackSession() {
+  private static Refused refusedAsClosed() {
     return new Refused(new TrackSwitchError.PlaybackSessionClosed());
   }
 

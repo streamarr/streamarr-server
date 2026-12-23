@@ -124,7 +124,7 @@ record PlayedMedia(
 
     if (streamSession.delivery() instanceof StreamSessionFacts.DirectPlay
         || isAReplacementTrack(trackPosition)) {
-      return needsAnotherStreamSession(track, subtitle);
+      return anotherStreamSession(track, subtitle);
     }
 
     return needOfTheRendition(
@@ -140,11 +140,11 @@ record PlayedMedia(
   // changes.
   private AudioTrackNeed needOfTheRendition(
       AudioTrackNeed.AnotherRendition rendition, SubtitleTrackChoice subtitle) {
-    var needed = needsAnotherStreamSession(rendition.track(), subtitle);
+    var needed = anotherStreamSession(rendition.track(), subtitle);
     return draws(needed.subtitle()) ? rendition : needed;
   }
 
-  private AudioTrackNeed.AnotherStreamSession needsAnotherStreamSession(
+  private AudioTrackNeed.AnotherStreamSession anotherStreamSession(
       ChosenTrack.Audio track, SubtitleTrackChoice subtitle) {
     return new AudioTrackNeed.AnotherStreamSession(
         track, subtitleTrackFor(subtitle, OptionalInt.of(track.trackPosition())));
