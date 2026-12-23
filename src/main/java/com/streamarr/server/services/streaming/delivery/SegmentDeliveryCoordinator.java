@@ -208,7 +208,7 @@ public class SegmentDeliveryCoordinator implements SessionDeliveryCleanup {
 
     // Media that outlasts its probed duration can leave segments past the advertised count in the
     // store; the playlist never lists them, so they are not found rather than served.
-    if (producerLifecycle.isUnadvertisedMediaSegment(registration, segmentName)) {
+    if (!producerLifecycle.advertises(registration, segmentName)) {
       return Optional.of(new SegmentDelivery.SessionEnded());
     }
 
