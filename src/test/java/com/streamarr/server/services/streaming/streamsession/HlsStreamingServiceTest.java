@@ -267,7 +267,7 @@ class HlsStreamingServiceTest {
   private SeekPriority seekPriority;
   private SimpleMeterRegistry meters;
   private PlaybackLanguagePreferences languagePreferences = noLanguagePreferences();
-  private MutexFactory<UUID> sessionMutex = new MutexFactory<>();
+  private MutexFactory<StreamSessionRegistration> sessionMutex = new MutexFactory<>();
   private final AuthenticatedIdentity serverAdmin =
       AuthenticatedIdentityFixture.accountScopedBuilder().build();
   private ServerSettingsService serverSettings;
@@ -6833,26 +6833,20 @@ class HlsStreamingServiceTest {
         .containsSame(directPlay.get());
   }
 
-  @ParameterizedTest
-  @EnumSource(EarlierStreamSession.class)
+  @Test
   @DisplayName("Should refuse direct play when the stream ID is still in use")
-  void shouldRefuseDirectPlayWhenTheStreamIdIsStillInUse(EarlierStreamSession earlier) {
+  void shouldRefuseDirectPlayWhenTheStreamIdIsStillInUse() {
     probeResults.setDefaultProbe(directPlayableProbeBuilder().build());
     var commandBuilder = directPlayCommand(seedMediaFile().getId());
     var first = accepted(service.createSession(commandBuilder.build()));
     var id = first.getSessionId();
     var again = commandBuilder.registration(StreamSessionRegistration.forStartOf(id)).build();
     assertThat(first.getDelivery()).isEqualTo(StreamDelivery.DIRECT_PLAY);
-    if (earlier == EarlierStreamSession.AWAITING_CLEANUP) {
-      assertThat(producerLifecycle.removeSession(first.getRegistration())).containsSame(first);
-    }
 
     assertThatThrownBy(() -> service.createSession(again))
         .isInstanceOf(IllegalStateException.class);
 
-    assertThat(runtimeRegistry.findById(id))
-        .isEqualTo(
-            earlier == EarlierStreamSession.REGISTERED ? Optional.of(first) : Optional.empty());
+    assertThat(runtimeRegistry.findById(id)).containsSame(first);
   }
 
   @Test
@@ -7477,15 +7471,9 @@ class HlsStreamingServiceTest {
     assertThat(capacityRefusals("no_encoder_with_free_slot")).isZero();
   }
 
-  enum EarlierStreamSession {
-    REGISTERED,
-    AWAITING_CLEANUP
-  }
-
-  @ParameterizedTest
-  @EnumSource(EarlierStreamSession.class)
+  @Test
   @DisplayName("Should refuse registration when the stream ID is still in use")
-  void shouldRefuseRegistrationWhenTheStreamIdIsStillInUse(EarlierStreamSession earlier) {
+  void shouldRefuseRegistrationWhenTheStreamIdIsStillInUse() {
     var commandBuilder =
         newStreamSessionCommandBuilder()
             .mediaFileId(seedMediaFile().getId())
@@ -7493,53 +7481,56 @@ class HlsStreamingServiceTest {
             .options(defaultOptions());
     var command = commandBuilder.build();
     var first = accepted(service.createSession(command));
-    var id = command.registration().streamSessionId();
-    var again = commandBuilder.registration(StreamSessionRegistration.forStartOf(id)).build();
-    if (earlier == EarlierStreamSession.AWAITING_CLEANUP) {
-      assertThat(producerLifecycle.removeSession(first.getRegistration())).containsSame(first);
-    }
-
+    var again =
+        commandBuilder
+            .registration(StreamSessionRegistration.forStartOf(first.getSessionId()))
+            .build();
     var started = transcodeExecutor.getStartedRequests().size();
 
     assertThatThrownBy(() -> service.createSession(again))
         .isInstanceOf(IllegalStateException.class);
     assertThat(transcodeExecutor.getStartedRequests()).hasSize(started);
     assertThat(transcodeExecutor.getRunningCount()).isOne();
-    assertThat(runtimeRegistry.findById(id))
-        .isEqualTo(
-            earlier == EarlierStreamSession.REGISTERED ? Optional.of(first) : Optional.empty());
+    assertThat(runtimeRegistry.findById(first.getSessionId())).containsSame(first);
   }
 
   @ParameterizedTest
-  @CsvSource({
-    "REGISTERED, HLS",
-    "AWAITING_CLEANUP, HLS",
-    "REGISTERED, DIRECT_PLAY",
-    "AWAITING_CLEANUP, DIRECT_PLAY"
-  })
+  @EnumSource(StreamDelivery.class)
   @DisplayName(
       "Should register nothing when a stream session starts again while its stream ID is still in"
           + " use")
   void shouldRegisterNothingWhenAStreamSessionStartsAgainWhileItsStreamIdIsStillInUse(
-      EarlierStreamSession earlier, StreamDelivery delivery) {
+      StreamDelivery delivery) {
     var first = defaultSessionBuilder().delivery(delivery).build();
-    var id = first.getSessionId();
     runtimeRegistry.save(first);
-    if (earlier == EarlierStreamSession.AWAITING_CLEANUP) {
-      assertThat(producerLifecycle.removeSession(first.getRegistration())).containsSame(first);
-    }
 
-    var started =
-        service.startAgain(
-            defaultSessionBuilder()
-                .registration(StreamSessionRegistration.forStartOf(id))
-                .delivery(delivery)
-                .build());
+    assertThat(service.startAgain(restartOf(first))).isFalse();
 
-    assertThat(started).isFalse();
-    assertThat(runtimeRegistry.findById(id))
-        .isEqualTo(
-            earlier == EarlierStreamSession.REGISTERED ? Optional.of(first) : Optional.empty());
+    assertThat(runtimeRegistry.findById(first.getSessionId())).containsSame(first);
+  }
+
+  @ParameterizedTest
+  @EnumSource(StreamDelivery.class)
+  @DisplayName(
+      "Should start a stream session again at once when the cleanup of its earlier start has yet"
+          + " to run")
+  void shouldStartAStreamSessionAgainAtOnceWhenTheCleanupOfItsEarlierStartHasYetToRun(
+      StreamDelivery delivery) {
+    var first = defaultSessionBuilder().delivery(delivery).build();
+    runtimeRegistry.save(first);
+    assertThat(producerLifecycle.removeSession(first.getRegistration())).containsSame(first);
+    var restarted = restartOf(first);
+
+    assertThat(service.startAgain(restarted)).isTrue();
+
+    assertThat(runtimeRegistry.findById(first.getSessionId())).containsSame(restarted);
+  }
+
+  private static StreamSession restartOf(StreamSession earlier) {
+    return defaultSessionBuilder()
+        .registration(StreamSessionRegistration.forStartOf(earlier.getSessionId()))
+        .delivery(earlier.getDelivery())
+        .build();
   }
 
   @Test
@@ -8626,35 +8617,25 @@ class HlsStreamingServiceTest {
       "Should keep the restarted stream session when the start before it ends before its first"
           + " dispatch")
   void shouldKeepTheRestartedStreamSessionWhenTheStartBeforeItEndsBeforeItsFirstDispatch() {
-    var restarted = new AtomicReference<StreamSession>();
-    var endingRegistry =
-        new FakeRuntimeStreamSessionRegistry() {
-          @Override
-          public boolean register(StreamSession session) {
-            var registered = super.register(session);
-            var restart = anotherStartOf(session);
-            if (restarted.compareAndSet(null, restart)) {
-              service.destroySession(session.getRegistration());
-              service.startAgain(restart);
-            }
-
-            return registered;
-          }
-        };
-    service = serviceWith(transcodeExecutor, endingRegistry);
+    var mutex = new PausingMutexFactory();
+    sessionMutex = mutex;
+    service = serviceWith(transcodeExecutor, runtimeRegistry);
     var command =
         createStreamSessionCommand(seedMediaFile().getId(), UUID.randomUUID(), defaultOptions());
+    var restarted =
+        defaultSessionBuilder()
+            .registration(
+                StreamSessionRegistration.forStartOf(command.registration().streamSessionId()))
+            .build();
+    mutex.afterThisThreadsNextUnlock(() -> {
+      service.destroySession(command.registration());
+      assertThat(service.startAgain(restarted)).isTrue();
+    });
 
     assertThatThrownBy(() -> service.createSession(command))
         .isInstanceOf(SessionNotFoundException.class);
 
-    assertThat(service.getAllSessions()).containsExactly(restarted.get());
-  }
-
-  private static StreamSession anotherStartOf(StreamSession session) {
-    return defaultSessionBuilder()
-        .registration(StreamSessionRegistration.forStartOf(session.getSessionId()))
-        .build();
+    assertThat(service.getAllSessions()).containsExactly(restarted);
   }
 
   @Test
@@ -8805,7 +8786,7 @@ class HlsStreamingServiceTest {
         .extracting(Throwable::getMessage)
         .containsExactly(
             "Simulated rollback cleanup failure", "Simulated segment deletion failure");
-    // The last cleanup step ran too: it released the stream ID, so the next start can fail anew.
+    // The failed start left the registry, so the next start of the stream session can fail anew.
     var again =
         commandBuilder
             .registration(
@@ -10066,6 +10047,12 @@ class HlsStreamingServiceTest {
     assertThat(service.getAllSessions()).containsExactly(restarted.get());
   }
 
+  private static StreamSession anotherStartOf(StreamSession session) {
+    return defaultSessionBuilder()
+        .registration(StreamSessionRegistration.forStartOf(session.getSessionId()))
+        .build();
+  }
+
   private StreamSession restart(StreamSession session) {
     var restart = anotherStartOf(session);
     service.destroySession(session.getRegistration());
@@ -10239,10 +10226,10 @@ class HlsStreamingServiceTest {
       super.lock();
     }
 
-    private MutexFactory<UUID> factory() {
+    private MutexFactory<StreamSessionRegistration> factory() {
       return new MutexFactory<>() {
         @Override
-        public ReentrantLock getMutex(UUID sessionId) {
+        public ReentrantLock getMutex(StreamSessionRegistration registration) {
           return ContendedLock.this;
         }
       };

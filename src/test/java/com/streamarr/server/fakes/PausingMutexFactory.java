@@ -1,11 +1,11 @@
 package com.streamarr.server.fakes;
 
+import com.streamarr.server.domain.streaming.StreamSessionRegistration;
 import com.streamarr.server.services.concurrency.MutexFactory;
-import java.util.UUID;
 import java.util.concurrent.locks.ReentrantLock;
 
 /** Its one mutex stops a thread just before it locks, or just after it released the mutex. */
-public final class PausingMutexFactory extends MutexFactory<UUID> {
+public final class PausingMutexFactory extends MutexFactory<StreamSessionRegistration> {
 
   private final ThreadLocal<Runnable> beforeTheNextLock = ThreadLocal.withInitial(() -> () -> {});
   private final ThreadLocal<Runnable> afterTheNextUnlock = ThreadLocal.withInitial(() -> () -> {});
@@ -31,7 +31,7 @@ public final class PausingMutexFactory extends MutexFactory<UUID> {
       };
 
   @Override
-  public ReentrantLock getMutex(UUID sessionId) {
+  public ReentrantLock getMutex(StreamSessionRegistration registration) {
     return mutex;
   }
 

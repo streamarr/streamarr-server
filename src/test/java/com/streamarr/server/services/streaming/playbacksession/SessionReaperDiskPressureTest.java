@@ -223,10 +223,10 @@ class SessionReaperDiskPressureTest {
 
   @Test
   @DisplayName(
-      "Should play again when a request starts the stream session again while its eviction closes"
-          + " the playback session")
+      "Should play again at once when a request starts the stream session again while its eviction"
+          + " closes the playback session")
   void
-      shouldPlayAgainWhenARequestStartsTheStreamSessionAgainWhileItsEvictionClosesThePlaybackSession() {
+      shouldPlayAgainAtOnceWhenARequestStartsTheStreamSessionAgainWhileItsEvictionClosesPlayback() {
     var evicted = StreamSessionFixture.defaultSessionBuilder().build();
     var replacement = sameSessionStartedAgain(evicted);
     playAgain(evicted);
@@ -238,12 +238,6 @@ class SessionReaperDiskPressureTest {
     });
 
     reaperReading(() -> 0.05).reapSessions();
-
-    assertThat(streamingService.getAllSessions()).isEmpty();
-    assertThat(playback.holds(evicted.getPlaybackSessionId())).isFalse();
-
-    // The first request found no stream session, so the player asks again.
-    playAgain(replacement);
 
     assertThatThePlaybackSessionPlays(replacement);
   }

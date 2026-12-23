@@ -15,12 +15,10 @@ import com.streamarr.server.fakes.FakeTranscodeExecutor;
 import com.streamarr.server.fakes.PausingMutexFactory;
 import com.streamarr.server.fixtures.StreamingRigFixture;
 import com.streamarr.server.properties.StreamingProperties;
-import com.streamarr.server.services.concurrency.MutexFactory;
 import com.streamarr.server.support.BoundedTask;
 import java.time.Duration;
 import java.time.Instant;
 import java.util.ArrayList;
-import java.util.UUID;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.TimeUnit;
 import java.util.function.BiFunction;
@@ -51,32 +49,33 @@ class IdleSessionEndTest {
   @ParameterizedTest(name = "{0}, {1}")
   @MethodSource("causesInEachImplementation")
   @DisplayName(
-      "Should refuse to start the stream session again when its playback session has yet to close")
-  void shouldRefuseToStartTheStreamSessionAgainWhenItsPlaybackSessionHasYetToClose(
+      "Should start the stream session again at once when the cleanup of the ended one has yet to"
+          + " run")
+  void shouldStartTheStreamSessionAgainAtOnceWhenTheCleanupOfTheEndedOneHasYetToRun(
       Implementation implementation, Cause cause) {
     var service = holdingTheEndedSession(implementation);
-    var answersWhileClosing = new ArrayList<Boolean>();
+    var answersBeforeTheCleanup = new ArrayList<Boolean>();
 
     cause.end(
         service,
         ended.getRegistration(),
-        _ -> answersWhileClosing.add(service.startAgain(startedAgain)));
+        _ -> answersBeforeTheCleanup.add(service.startAgain(startedAgain)));
 
-    assertThat(answersWhileClosing).containsExactly(false);
-    assertThat(service.startAgain(startedAgain)).isTrue();
+    assertThat(answersBeforeTheCleanup).containsExactly(true);
+    assertThat(service.findSession(ended.getSessionId())).containsSame(startedAgain);
   }
 
   @ParameterizedTest(name = "{0}, {1}")
   @MethodSource("causesInEachImplementation")
   @DisplayName(
-      "Should refuse to start the stream session again when a request arrives just after its"
+      "Should start the stream session again at once when a request arrives just after its"
           + " removal")
-  void shouldRefuseToStartTheStreamSessionAgainWhenARequestArrivesJustAfterItsRemoval(
+  void shouldStartTheStreamSessionAgainAtOnceWhenARequestArrivesJustAfterItsRemoval(
       Implementation implementation, Cause cause) {
     var service = holdingTheEndedSession(implementation);
     var removed = new CountDownLatch(1);
     var requestArrived = new CountDownLatch(1);
-    var answersWhileClosing = new ArrayList<Boolean>();
+    var answersBeforeTheCleanup = new ArrayList<Boolean>();
 
     try (var request =
         BoundedTask.start(() -> {
@@ -92,11 +91,12 @@ class IdleSessionEndTest {
         mutexes.afterThisThreadsNextUnlock(() -> answerOf(request));
       });
 
-      cause.end(service, ended.getRegistration(), _ -> answersWhileClosing.add(answerOf(request)));
+      cause.end(
+          service, ended.getRegistration(), _ -> answersBeforeTheCleanup.add(answerOf(request)));
     }
 
-    assertThat(answersWhileClosing).containsExactly(false);
-    assertThat(service.startAgain(startedAgain)).isTrue();
+    assertThat(answersBeforeTheCleanup).containsExactly(true);
+    assertThat(service.findSession(ended.getSessionId())).containsSame(startedAgain);
   }
 
   @ParameterizedTest(name = "{0}, {1}")
@@ -164,10 +164,11 @@ class IdleSessionEndTest {
   @RequiredArgsConstructor
   enum Implementation {
     STREAMING_SERVICE(IdleSessionEndTest::streamingService),
-    FAKE(FakeStreamingService::new),
-    CREATING_FAKE(FakeCreatingStreamingService::new);
+    FAKE((registry, _) -> new FakeStreamingService(registry)),
+    CREATING_FAKE((registry, _) -> new FakeCreatingStreamingService(registry));
 
-    private final BiFunction<FakeRuntimeStreamSessionRegistry, MutexFactory<UUID>, StreamingService>
+    private final BiFunction<
+            FakeRuntimeStreamSessionRegistry, PausingMutexFactory, StreamingService>
         on;
   }
 
@@ -196,7 +197,7 @@ class IdleSessionEndTest {
   }
 
   private static StreamingService streamingService(
-      FakeRuntimeStreamSessionRegistry registry, MutexFactory<UUID> mutexes) {
+      FakeRuntimeStreamSessionRegistry registry, PausingMutexFactory mutexes) {
     var executor = new FakeTranscodeExecutor();
     var segmentStore = new FakeSegmentStore();
     var properties =

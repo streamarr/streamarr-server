@@ -674,7 +674,8 @@ class ProducerLifecycleServiceTest {
         .contains(NVENC_WORKER);
   }
 
-  private ProducerLifecycleService lifecycleWith(MutexFactory<UUID> sessionMutex) {
+  private ProducerLifecycleService lifecycleWith(
+      MutexFactory<StreamSessionRegistration> sessionMutex) {
     return StreamingRigFixture.streamingRigBuilder()
         .transcodeExecutor(transcodeExecutor)
         .segmentStore(segmentStore)
@@ -979,11 +980,10 @@ class ProducerLifecycleServiceTest {
       "Should refuse to look for another stream session's left variant when the caller holds a stream session mutex")
   void
       shouldRefuseToLookForAnotherStreamSessionsLeftVariantWhenTheCallerHoldsAStreamSessionMutex() {
-    var sessionMutex = new MutexFactory<UUID>();
+    var sessionMutex = new MutexFactory<StreamSessionRegistration>();
     var guardedLifecycle = lifecycleWith(sessionMutex);
     var session = switchingLadderSession(guardedLifecycle);
-    var sessionId = session.getSessionId();
-    var held = sessionMutex.getMutex(sessionId);
+    var held = sessionMutex.getMutex(session.getRegistration());
     var requestingId = UUID.randomUUID();
     var decision = session.getTranscodeDecision();
 
@@ -1005,7 +1005,7 @@ class ProducerLifecycleServiceTest {
   @DisplayName(
       "Should refuse a second stream session's mutex when an event listener asks for it under the first one's mutex")
   void shouldRefuseASecondStreamSessionsMutexWhenAnEventListenerAsksForItUnderTheFirstOnesMutex() {
-    var mutexes = new MutexFactory<UUID>();
+    var mutexes = new MutexFactory<StreamSessionRegistration>();
     lifecycle = lifecycleWith(mutexes);
     var session = startedLadderSession();
     var registration = session.getRegistration();
@@ -1042,9 +1042,9 @@ class ProducerLifecycleServiceTest {
    * Parks each registered thread right after it takes a stream session mutex that it tried to take
    * without waiting, until the test releases every parked thread.
    */
-  private static final class ParkingMutexFactory extends MutexFactory<UUID> {
+  private static final class ParkingMutexFactory extends MutexFactory<StreamSessionRegistration> {
 
-    private final Map<UUID, ReentrantLock> mutexes = new ConcurrentHashMap<>();
+    private final Map<StreamSessionRegistration, ReentrantLock> mutexes = new ConcurrentHashMap<>();
     private final Set<Thread> parkingThreads = ConcurrentHashMap.newKeySet();
     private final CountDownLatch parked;
     private final CountDownLatch released = new CountDownLatch(1);
@@ -1054,8 +1054,8 @@ class ProducerLifecycleServiceTest {
     }
 
     @Override
-    public ReentrantLock getMutex(UUID sessionId) {
-      return mutexes.computeIfAbsent(sessionId, _ -> new ParkingLock());
+    public ReentrantLock getMutex(StreamSessionRegistration registration) {
+      return mutexes.computeIfAbsent(registration, _ -> new ParkingLock());
     }
 
     @Override

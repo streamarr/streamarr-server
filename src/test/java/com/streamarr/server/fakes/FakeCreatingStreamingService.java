@@ -8,7 +8,6 @@ import com.streamarr.server.domain.streaming.StreamDelivery;
 import com.streamarr.server.domain.streaming.StreamSession;
 import com.streamarr.server.domain.streaming.StreamSessionRegistration;
 import com.streamarr.server.domain.streaming.VideoFormatConstraint;
-import com.streamarr.server.services.concurrency.MutexFactory;
 import com.streamarr.server.services.mutation.Outcome;
 import com.streamarr.server.services.streaming.CreateStreamSessionCommand;
 import com.streamarr.server.services.streaming.CreateStreamSessionRejection;
@@ -47,13 +46,8 @@ public final class FakeCreatingStreamingService implements StreamingService {
   }
 
   public FakeCreatingStreamingService(FakeRuntimeStreamSessionRegistry registry) {
-    this(registry, new MutexFactory<>());
-  }
-
-  public FakeCreatingStreamingService(
-      FakeRuntimeStreamSessionRegistry registry, MutexFactory<UUID> sessionMutex) {
     this.registry = registry;
-    streams = new FakeStreamingService(registry, sessionMutex);
+    streams = new FakeStreamingService(registry);
   }
 
   public void beforeNextDestroy(Runnable callback) {

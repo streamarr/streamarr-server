@@ -1,6 +1,7 @@
 package com.streamarr.server.fixtures;
 
 import com.streamarr.server.config.StreamingConfig;
+import com.streamarr.server.domain.streaming.StreamSessionRegistration;
 import com.streamarr.server.fakes.CapturingEventPublisher;
 import com.streamarr.server.properties.StreamingProperties;
 import com.streamarr.server.services.concurrency.MutexFactory;
@@ -19,7 +20,6 @@ import com.streamarr.server.services.streaming.streamsession.SeekPriority;
 import io.micrometer.core.instrument.MeterRegistry;
 import io.micrometer.core.instrument.simple.SimpleMeterRegistry;
 import java.time.Clock;
-import java.util.UUID;
 import lombok.Builder;
 import org.springframework.context.ApplicationEventPublisher;
 
@@ -37,7 +37,7 @@ public final class StreamingRigFixture {
       Clock seekPriorityClock,
       NanoClock nanoClock,
       HeldSegmentRequests heldRequests,
-      MutexFactory<UUID> sessionMutex,
+      MutexFactory<StreamSessionRegistration> sessionMutex,
       ApplicationEventPublisher eventPublisher,
       MeterRegistry meterRegistry) {
     var meters = meterRegistry == null ? new SimpleMeterRegistry() : meterRegistry;

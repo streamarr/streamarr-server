@@ -97,7 +97,7 @@ class SegmentDeliveryCoordinatorTest {
   private ProducerLifecycleService lifecycle;
   private MediaSegmentPublicationListener publications;
   private MutableClock clock;
-  private MutexFactory<UUID> sessionMutex;
+  private MutexFactory<StreamSessionRegistration> sessionMutex;
   private SegmentDeliveryCoordinator coordinator;
 
   @BeforeEach
@@ -2440,7 +2440,7 @@ class SegmentDeliveryCoordinatorTest {
       shouldStopTheStreamSessionsOwnLeftVariantToReplaceTheSwitchedVariantsDeadJobAttemptWhenNoWorkerJobSlotIsFree()
           throws Exception {
     var switching = switchingLadderSession();
-    var switchingMutex = sessionMutex.getMutex(switching.sessionId());
+    var switchingMutex = sessionMutex.getMutex(switching.session().getRegistration());
     startedLadderSession();
     transcodeExecutor.limitJobSlots(3);
 
@@ -2955,7 +2955,7 @@ class SegmentDeliveryCoordinatorTest {
     transcodeExecutor.limitCopies(ExecutionTargetId.LOCAL, 2);
     var busy = switchingTo1080p(startedCopyLadderSession());
     var refused = startedRefusedCopy(ExecutionTargetId.LOCAL);
-    var busyMutex = sessionMutex.getMutex(busy.sessionId());
+    var busyMutex = sessionMutex.getMutex(busy.session().getRegistration());
 
     busyMutex.lock();
     try {
@@ -2982,7 +2982,7 @@ class SegmentDeliveryCoordinatorTest {
     var idle = switchingTo1080p(startedCopyLadderSession());
     var refused = startedRefusedCopy(ExecutionTargetId.LOCAL);
     var refusedId = refused.getSessionId();
-    var busyMutex = sessionMutex.getMutex(busy.sessionId());
+    var busyMutex = sessionMutex.getMutex(busy.session().getRegistration());
 
     busyMutex.lock();
     try {
@@ -3314,7 +3314,7 @@ class SegmentDeliveryCoordinatorTest {
     return session;
   }
 
-  private void rebuildRig(MutexFactory<UUID> sessionMutex) {
+  private void rebuildRig(MutexFactory<StreamSessionRegistration> sessionMutex) {
     this.sessionMutex = sessionMutex;
     var rig = rigBuilder(transcodeExecutor, segmentStore).build();
     lifecycle = rig.lifecycle();
@@ -3421,7 +3421,7 @@ class SegmentDeliveryCoordinatorTest {
     var sessionId = session.getSessionId();
     var switched = heldDelivery(sessionId, "480p", "480p/segment5.m4s");
     assertThat(runningVariants(session)).containsExactlyInAnyOrder("480p", "1080p");
-    var mutex = sessionMutex.getMutex(sessionId);
+    var mutex = sessionMutex.getMutex(session.getRegistration());
 
     StreamSession other;
     mutex.lock();
@@ -3496,7 +3496,7 @@ class SegmentDeliveryCoordinatorTest {
     var busy = switchingLadderSession();
     startedLadderSession();
     transcodeExecutor.limitJobSlots(3);
-    var busyMutex = sessionMutex.getMutex(busy.sessionId());
+    var busyMutex = sessionMutex.getMutex(busy.session().getRegistration());
 
     busyMutex.lock();
     try {
@@ -3523,7 +3523,7 @@ class SegmentDeliveryCoordinatorTest {
     var busy = switchingLadderSession();
     var idle = switchingLadderSession();
     transcodeExecutor.limitJobSlots(4);
-    var busyMutex = sessionMutex.getMutex(busy.sessionId());
+    var busyMutex = sessionMutex.getMutex(busy.session().getRegistration());
 
     busyMutex.lock();
     try {
@@ -3634,10 +3634,10 @@ class SegmentDeliveryCoordinatorTest {
       this.holdWhen = holdWhen;
     }
 
-    private MutexFactory<UUID> mutexFactory() {
+    private MutexFactory<StreamSessionRegistration> mutexFactory() {
       return new MutexFactory<>() {
         @Override
-        public ReentrantLock getMutex(UUID sessionId) {
+        public ReentrantLock getMutex(StreamSessionRegistration registration) {
           return lock;
         }
       };
@@ -3879,11 +3879,13 @@ class SegmentDeliveryCoordinatorTest {
       this.requesterId = requesterId;
     }
 
-    private MutexFactory<UUID> mutexFactory() {
+    private MutexFactory<StreamSessionRegistration> mutexFactory() {
       return new MutexFactory<>() {
         @Override
-        public ReentrantLock getMutex(UUID sessionId) {
-          return sessionId.equals(requesterId) ? lock : super.getMutex(sessionId);
+        public ReentrantLock getMutex(StreamSessionRegistration registration) {
+          return registration.streamSessionId().equals(requesterId)
+              ? lock
+              : super.getMutex(registration);
         }
 
         @Override
@@ -3982,10 +3984,10 @@ class SegmentDeliveryCoordinatorTest {
     private final CountDownLatch contended = new CountDownLatch(1);
     private final ReentrantLock lock = new ContentionSignalingLock();
 
-    private MutexFactory<UUID> mutexFactory() {
+    private MutexFactory<StreamSessionRegistration> mutexFactory() {
       return new MutexFactory<>() {
         @Override
-        public ReentrantLock getMutex(UUID sessionId) {
+        public ReentrantLock getMutex(StreamSessionRegistration registration) {
           return lock;
         }
       };

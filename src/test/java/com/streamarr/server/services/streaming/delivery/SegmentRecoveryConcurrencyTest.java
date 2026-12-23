@@ -60,7 +60,8 @@ class SegmentRecoveryConcurrencyTest {
     return rigWith(executor, new MutexFactory<>());
   }
 
-  private StreamingRig rigWith(FakeTranscodeExecutor executor, MutexFactory<UUID> sessionMutex) {
+  private StreamingRig rigWith(
+      FakeTranscodeExecutor executor, MutexFactory<StreamSessionRegistration> sessionMutex) {
     return StreamingRigFixture.streamingRigBuilder()
         .sessionMutex(sessionMutex)
         .transcodeExecutor(executor)
@@ -332,10 +333,10 @@ class SegmentRecoveryConcurrencyTest {
       super.lock();
     }
 
-    private MutexFactory<UUID> factory() {
+    private MutexFactory<StreamSessionRegistration> factory() {
       return new MutexFactory<>() {
         @Override
-        public ReentrantLock getMutex(UUID sessionId) {
+        public ReentrantLock getMutex(StreamSessionRegistration registration) {
           return ContendedLock.this;
         }
       };
@@ -384,10 +385,10 @@ class SegmentRecoveryConcurrencyTest {
       executor = new RacingExecutor(store);
     }
 
-    private MutexFactory<UUID> mutexFactory() {
+    private MutexFactory<StreamSessionRegistration> mutexFactory() {
       return new MutexFactory<>() {
         @Override
-        public ReentrantLock getMutex(UUID sessionId) {
+        public ReentrantLock getMutex(StreamSessionRegistration registration) {
           return lock;
         }
       };
