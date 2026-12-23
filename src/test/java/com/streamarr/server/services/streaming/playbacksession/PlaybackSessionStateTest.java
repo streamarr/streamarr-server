@@ -6,6 +6,7 @@ import static com.streamarr.server.fixtures.StreamSessionFixture.defaultPlayback
 import static com.streamarr.server.fixtures.StreamSessionFixture.defaultProbeBuilder;
 import static com.streamarr.server.fixtures.StreamSessionFixture.defaultSessionBuilder;
 import static com.streamarr.server.fixtures.StreamSessionFixture.fullTranscodeDecision;
+import static com.streamarr.server.fixtures.StreamSessionFixture.fullTranscodeDecisionBuilder;
 import static com.streamarr.server.fixtures.StreamSessionFixture.identityFor;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatIllegalArgumentException;
@@ -13,6 +14,7 @@ import static org.assertj.core.api.Assertions.assertThatIllegalArgumentException
 import com.streamarr.server.domain.streaming.AudioDecision;
 import com.streamarr.server.domain.streaming.AudioMode;
 import com.streamarr.server.domain.streaming.AudioRendition;
+import com.streamarr.server.domain.streaming.EncodeFormat;
 import com.streamarr.server.domain.streaming.MediaProbe;
 import com.streamarr.server.domain.streaming.RenditionName;
 import com.streamarr.server.domain.streaming.SessionAudioDelivery;
@@ -21,8 +23,10 @@ import com.streamarr.server.domain.streaming.StreamSessionFacts;
 import com.streamarr.server.domain.streaming.StreamSessionRegistration;
 import com.streamarr.server.domain.streaming.StreamSessionSubtitles;
 import com.streamarr.server.domain.streaming.SubtitleRendition;
+import com.streamarr.server.domain.streaming.TranscodeDecision;
 import com.streamarr.server.domain.streaming.VideoFormatConstraint;
 import com.streamarr.server.domain.streaming.VideoQuality;
+import com.streamarr.server.domain.streaming.VideoRange;
 import com.streamarr.server.fixtures.PlaybackSessionFixture;
 import com.streamarr.server.services.auth.AuthenticatedIdentity;
 import com.streamarr.server.services.streaming.AudioFormat;
@@ -328,6 +332,81 @@ class PlaybackSessionStateTest {
 
     assertThat(failed.snapshot(SHOWN).offeredChoices()).isEmpty();
     assertThat(started.snapshot(SHOWN).offeredChoices()).isNotEmpty();
+  }
+
+  @Test
+  @DisplayName("Should keep the hardware encoder when a replaced encode fails for another reason")
+  void shouldKeepTheHardwareEncoderWhenAReplacedEncodeFailsForAnotherReason() {
+    var encode = anEncode(PLAYING);
+    var late =
+        new StreamSessionFailure.TranscodeFailedTerminally(
+            PLAYING, new PlaybackSessionFailure.InvalidSpecification());
+
+    var next =
+        starting()
+            .after(startOf(encode))
+            .state()
+            .after(aSwitchToEnglishSubtitles())
+            .state()
+            .after(aReportOf(late, encode, LATER))
+            .state();
+
+    assertThat(next.commandFor(NEXT))
+        .hasValueSatisfying(command -> {
+          assertThat(command.excludedEncodeCodecFamilies()).containsExactly("h264");
+          assertThat(command.excludedHardwareEncodeCodecFamilies()).isEmpty();
+        });
+  }
+
+  // ADR 0044: a software continuation spends no format attempt, so it has none to give back.
+  @Test
+  @DisplayName(
+      "Should end playback on the last format attempt when a continuation failed before it")
+  void shouldEndPlaybackOnTheLastFormatAttemptWhenAContinuationFailedBeforeIt() {
+    var last = aNewStreamSession();
+    var secondFormatAttempt =
+        playing().after(aFailedCopyOn(PLAYING, NEXT)).state().after(startOf(aPqEncode(NEXT)));
+    var hardwareFailure = new StreamSessionFailure.RequestedVariantHardwareEncoderFailed(NEXT);
+    var playingTheLast =
+        secondFormatAttempt
+            .state()
+            .after(aReportOf(hardwareFailure, aPqEncode(NEXT), LATER))
+            .state()
+            .after(aRefusalOf(LATER, last))
+            .state()
+            .after(startOf(anEncode(last)))
+            .state();
+
+    var ended = playingTheLast.after(aClientReportOn(last, aNewStreamSession())).state();
+
+    assertThat(playingTheLast.playing()).map(StreamSessionFacts::registration).contains(last);
+    assertThat(ended.current())
+        .isInstanceOfSatisfying(
+            CurrentFormatAttempt.Failed.class,
+            failed ->
+                assertThat(failed.reason())
+                    .isEqualTo(new PlaybackSessionFailure.AttemptsExhausted()));
+  }
+
+  // ADR 0106: a switch's stream session that fails as it starts changed no format.
+  @Test
+  @DisplayName(
+      "Should still allow a copy when a switch's copy fails as it starts and another switch starts"
+          + " beside it")
+  void shouldStillAllowACopyWhenASwitchsCopyFailsAsItStartsAndAnotherSwitchStartsBesideIt() {
+    var switchingAgain =
+        switching()
+            .after(startOf(aCopyWithEnglishSubtitles(NEXT)))
+            .state()
+            .after(aSwitchToTheSecondSubtitleTrackDuring(NEXT))
+            .state();
+
+    var holdingBack = switchingAgain.after(aFailedCopyOn(NEXT, aNewStreamSession())).state();
+
+    assertThat(holdingBack).isNotEqualTo(switchingAgain);
+    assertThat(holdingBack.commandFor(LATER))
+        .map(CreateStreamSessionCommand::videoFormatConstraint)
+        .contains(VideoFormatConstraint.COPY_OR_ENCODE);
   }
 
   @Test
@@ -756,9 +835,22 @@ class PlaybackSessionStateTest {
   }
 
   private static StreamSessionFacts anEncode(StreamSessionRegistration registration) {
+    return anEncodeOf(registration, fullTranscodeDecision("h264"));
+  }
+
+  private static StreamSessionFacts aPqEncode(StreamSessionRegistration registration) {
+    return anEncodeOf(
+        registration,
+        fullTranscodeDecisionBuilder("hevc")
+            .videoEncodeFormat(EncodeFormat.hdr(VideoRange.PQ))
+            .build());
+  }
+
+  private static StreamSessionFacts anEncodeOf(
+      StreamSessionRegistration registration, TranscodeDecision decision) {
     return defaultSessionBuilder()
         .registration(registration)
-        .transcodeDecision(fullTranscodeDecision("h264"))
+        .transcodeDecision(decision)
         .build()
         .facts();
   }

@@ -4,7 +4,10 @@ import com.streamarr.server.domain.streaming.DecisionReason;
 import com.streamarr.server.domain.streaming.ShortCopy;
 import com.streamarr.server.domain.streaming.StreamSessionFacts;
 import com.streamarr.server.domain.streaming.StreamSessionRegistration;
+import com.streamarr.server.services.streaming.CreateStreamSessionRejection;
 import com.streamarr.server.services.streaming.decision.SoftwareContinuation;
+import com.streamarr.server.services.streaming.playbacksession.FailedFormatAttempt.StreamSessionOutput;
+import com.streamarr.server.services.streaming.playbacksession.PlaybackSessionEvent.NotStarted;
 import java.util.Optional;
 import lombok.Builder;
 import lombok.NonNull;
@@ -18,6 +21,14 @@ sealed interface CurrentFormatAttempt {
 
   /** The choice that it plays when it encodes, which the kept-video recovery repeats. */
   PlayingChoice encodeChoice();
+
+  /** The output that it plays, which only a ready stream session tells. */
+  default Optional<StreamSessionOutput> output() {
+    return switch (this) {
+      case Ready playing -> Optional.of(StreamSessionOutput.of(playing.streamSession()));
+      case Pending _, Failed _ -> Optional.empty();
+    };
+  }
 
   /** The software encode that it continues. A track switch keeps it while it plays (ADR 0100). */
   Optional<SoftwareContinuation> softwareContinuation();
@@ -54,6 +65,19 @@ sealed interface CurrentFormatAttempt {
 
     static Pending of(PlannedStreamSession planned, Optional<DecisionReason> cause) {
       return builder().planned(planned).cause(cause).failedContinuation(Optional.empty()).build();
+    }
+
+    /**
+     * Why playback ends when it did not start. The client plays the format that the refused
+     * continuation before it gave up, so the client's declaration is not the reason (ADR 0100).
+     */
+    PlaybackSessionFailure whyPlaybackEndsAfter(@NonNull NotStarted cause) {
+      if (cause
+          instanceof NotStarted.Refused(CreateStreamSessionRejection.NoEligibleVideoFormat _)) {
+        return failedContinuation.orElseGet(cause::failure);
+      }
+
+      return cause.failure();
     }
 
     @Override

@@ -5,6 +5,7 @@ import com.streamarr.server.domain.streaming.DecisionReason;
 import com.streamarr.server.domain.streaming.EncodeFormat;
 import com.streamarr.server.domain.streaming.StreamSessionFacts;
 import com.streamarr.server.domain.streaming.TranscodeDecision;
+import java.util.Optional;
 import lombok.NonNull;
 
 /** Why a playback session's current format attempt failed, and which output it played. */
@@ -77,7 +78,11 @@ record FailedFormatAttempt(@NonNull PlaybackSessionFailure reason, @NonNull Outp
 
   /** The format attempt encoded the video in this codec family and format. */
   record Encode(@NonNull String codecFamily, @NonNull EncodeFormat format)
-      implements StreamSessionOutput {}
+      implements StreamSessionOutput {
+    static Optional<Encode> in(@NonNull Optional<StreamSessionOutput> output) {
+      return output.filter(Encode.class::isInstance).map(Encode.class::cast);
+    }
+  }
 
   /**
    * The format attempt played {@code encode} until its hardware encoder failed, and a format
