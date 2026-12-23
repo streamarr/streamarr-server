@@ -1867,7 +1867,7 @@ class PlaybackSession {
   private Optional<ReplacementFailure> failureOf(
       OpenTrackSwitch trackSwitch, StreamSession replacement) {
     var beside = trackSwitch.beside().orElseThrow();
-    if (beside.failed()) {
+    if (beside.failed() || hasEnded(replacement)) {
       return Optional.of(new ReplacementFailure.StreamSessionFailed());
     }
 
@@ -1886,6 +1886,12 @@ class PlaybackSession {
     }
 
     return Optional.empty();
+  }
+
+  // A sweep can end a stream session that went idle before its switch completed. The sweep removes
+  // it under this playback session's lock, so it ends before this check or after the switch.
+  private boolean hasEnded(StreamSession replacement) {
+    return streamingService.findSession(replacement.getRegistration()).isEmpty();
   }
 
   // A failure of the replaced stream session that the replacement held back fails the replacement
