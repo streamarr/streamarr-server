@@ -97,13 +97,15 @@ public interface TranscodeExecutor {
    * The execution target whose worker refused this job attempt of a copy because its copy cap was
    * full. Empty for any other job attempt, and once the stream session is destroyed.
    */
-  Optional<ExecutionTargetId> refusedCopyStart(UUID jobAttemptId);
+  Optional<ExecutionTargetId> refusedCopyStart(
+      StreamSessionRegistration registration, UUID jobAttemptId);
 
   /**
    * Removes and returns the execution target whose worker refused this job attempt because it runs
    * its maximum number of encodes (ADR 0089). Empty for any other job attempt, and after one take.
    */
-  Optional<ExecutionTargetId> takeRefusedEncodeStart(UUID jobAttemptId);
+  Optional<ExecutionTargetId> takeRefusedEncodeStart(
+      StreamSessionRegistration registration, UUID jobAttemptId);
 
   boolean isHealthy();
 

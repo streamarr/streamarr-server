@@ -45,7 +45,7 @@ final class CopyVariantLifecycle extends VariantLifecycle {
     }
 
     return executor()
-        .refusedCopyStart(attempt)
+        .refusedCopyStart(session.getRegistration(), attempt)
         .filter(_ -> reclaim.mayAskForRoom())
         .map(refusingWorker -> claimCopyPlace(refusingWorker, attempt));
   }

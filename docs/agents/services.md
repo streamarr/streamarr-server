@@ -28,6 +28,30 @@ blocking a merge.
   or custom retry and throttling loops such as a semaphore paired with a sleep.
   Release permits, locks and database connections before backoff to avoid pool exhaustion.
 
+## Take playback locks in order
+
+A thread that holds one of these five locks takes only those of the other four that
+its row names.
+
+| Lock | Guards | May then take |
+| --- | --- | --- |
+| Start lock, `PlaybackSessionService.startLock` | which playback session holds an ID | playback session's lock |
+| Session mutex in `ProducerLifecycleService`, one per `StreamSessionRegistration` | variants, variant switches, removal from the registry | each lock below |
+| Playback session's lock, `PlaybackSession.lock` | its state, live stream sessions, last access | none of these |
+| Pause lock, the `SeekPriority` monitor | pauses and their evidence | none of these |
+| `WorkerSessions` monitor | `dispatch`, stops, most questions about job attempts | none of these |
+
+- Never hold two session mutexes. `withSessionLock` throws when a thread tries.
+- `WorkerSessions.dispatchTo` starts a job attempt on a named worker. It takes only the
+  `lifecycle` read lock, so it can run beside another dispatch or a stop.
+- Never wait for the `WorkerSessions` monitor under the pause lock. A stop can hold
+  the monitor while a segment publication writes its file.
+- Under the playback session's lock, only change memory. `PlaybackSession` returns a
+  `NextStep`, which `PlaybackSessionService.carryOut` does after the lock is free.
+- No single lock guards `KnownFailures`. Replace the record in one `compute` of its map.
+- `FetchedAudioTrack` publishes its event under a monitor of its own, and the listener
+  takes the playback session's lock. Hold none of the five locks when you call it.
+
 ## Virtual threads and audit identity
 
 Use virtual threads with `spring.threads.virtual.enabled: true` and close executors

@@ -19,8 +19,8 @@ import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 
 /**
- * What the lock of one stream session guards for one start: its variants and its variant switches.
- * Only the variant switches are read without the lock.
+ * What the session mutex guards for one start of a stream session: its variants and its variant
+ * switches. Only the variant switches are read without the session mutex.
  */
 @RequiredArgsConstructor
 @Slf4j

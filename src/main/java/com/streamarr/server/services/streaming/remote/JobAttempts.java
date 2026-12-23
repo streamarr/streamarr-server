@@ -16,13 +16,15 @@ import io.micrometer.core.instrument.Counter;
 import io.micrometer.core.instrument.MeterRegistry;
 import java.util.List;
 import java.util.Map;
+import java.util.Objects;
 import java.util.Optional;
-import java.util.Set;
 import java.util.UUID;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.atomic.AtomicBoolean;
+import java.util.concurrent.atomic.AtomicReference;
 import java.util.function.BooleanSupplier;
 import java.util.function.Supplier;
+import java.util.function.UnaryOperator;
 import java.util.stream.Stream;
 import lombok.NonNull;
 import lombok.extern.slf4j.Slf4j;
@@ -35,16 +37,9 @@ final class JobAttempts {
       "streamarr.streaming.encoder_backend_mismatches";
 
   private final Map<UUID, ActiveJobAttempt> assignments = new ConcurrentHashMap<>();
-  private final Map<StreamSessionRegistration, TranscodeFailure> terminalFailures =
-      new ConcurrentHashMap<>();
-  // The labels of each stream session's variants whose hardware encoder failed (ADR 0044).
-  private final Map<StreamSessionRegistration, Set<String>> hardwareEncoderFailures =
-      new ConcurrentHashMap<>();
-  // Keyed by job attempt. Each entry lasts until its stream session is destroyed.
-  private final Map<UUID, RefusedStart> refusedCopyStarts = new ConcurrentHashMap<>();
-  // Keyed by job attempt. Each entry lasts until recovery takes it or its stream session is
-  // destroyed.
-  private final Map<UUID, RefusedStart> refusedEncodeStarts = new ConcurrentHashMap<>();
+  // Each entry lasts until its stream session is destroyed. No single lock covers every thread
+  // that records or reads failures, so each change replaces the record in one step.
+  private final Map<StreamSessionRegistration, KnownFailures> failures = new ConcurrentHashMap<>();
   private final Counter initializationSegmentMismatches;
   private final Counter encoderBackendMismatches;
   private final HeldSegmentRequests heldRequests;
@@ -178,21 +173,28 @@ final class JobAttempts {
   }
 
   private void rememberFailure(ActiveJobAttempt attempt, JobFailure failure) {
-    var stream = attempt.registration;
+    var target = attempt.route.executionTargetId();
     switch (failure) {
-      case JobFailure.Terminal terminal -> terminalFailures.put(stream, terminal.reason());
+      case JobFailure.Terminal terminal ->
+          remember(attempt, known -> known.withTerminal(terminal.reason()));
       case JobFailure.Recovery.HARDWARE_ENCODER_FAILED ->
           markHardwareEncoderFailureIf(attempt, () -> true);
       case JobFailure.Recovery.COPY_CAP_REACHED ->
-          refusedCopyStarts.put(
-              attempt.id, new RefusedStart(stream, attempt.route.executionTargetId()));
+          remember(attempt, known -> known.withRefusedCopy(attempt.id, target));
       case JobFailure.Recovery.ENCODE_CAP_REACHED ->
-          refusedEncodeStarts.put(
-              attempt.id, new RefusedStart(stream, attempt.route.executionTargetId()));
+          remember(attempt, known -> known.withRefusedEncode(attempt.id, target));
       case JobFailure.Recovery.RETRY -> {
         // Nothing survives the attempt.
       }
     }
+  }
+
+  private void remember(ActiveJobAttempt attempt, UnaryOperator<KnownFailures> learned) {
+    failures.compute(attempt.registration, (_, known) -> learned.apply(orNone(known)));
+  }
+
+  private static KnownFailures orNone(KnownFailures known) {
+    return Objects.requireNonNullElse(known, KnownFailures.NONE);
   }
 
   // Answers whether it recorded this failure. The condition and the record are one step for
@@ -202,56 +204,54 @@ final class JobAttempts {
     var job = attempt.job;
     attempt.route.encoders.recordHardwareFailure(job.getDecision().getVideo().getCodecFamily());
     var recorded = new AtomicBoolean();
-    hardwareEncoderFailures.compute(
+    failures.compute(
         attempt.registration,
-        (_, labels) -> {
+        (_, known) -> {
           if (!condition.getAsBoolean()) {
-            return labels;
+            return known;
           }
 
           recorded.set(true);
-          return withLabel(labels, job.getVariant().getVariantLabel());
+          return orNone(known).withFailedHardwareEncoderOf(job.getVariant().getVariantLabel());
         });
     return recorded.get();
   }
 
-  private static Set<String> withLabel(Set<String> labels, String label) {
-    var added = labels == null ? ConcurrentHashMap.<String>newKeySet() : labels;
-    added.add(label);
-    return added;
+  private KnownFailures knownFailures(StreamSessionRegistration registration) {
+    return failures.getOrDefault(registration, KnownFailures.NONE);
   }
 
   Optional<TranscodeFailure> terminalFailure(StreamSessionRegistration registration) {
-    return Optional.ofNullable(terminalFailures.get(registration));
+    return knownFailures(registration).terminal();
   }
 
   boolean hasHardwareEncoderFailed(StreamSessionRegistration registration, String variantLabel) {
-    return hardwareEncoderFailures.getOrDefault(registration, Set.of()).contains(variantLabel);
+    return knownFailures(registration).hasHardwareEncoderFailed(variantLabel);
   }
 
-  Optional<ExecutionTargetId> refusedCopyStart(UUID jobAttemptId) {
-    return Optional.ofNullable(refusedCopyStarts.get(jobAttemptId)).map(RefusedStart::target);
+  Optional<ExecutionTargetId> refusedCopyStart(
+      StreamSessionRegistration registration, UUID jobAttemptId) {
+    return knownFailures(registration).refusedCopy(jobAttemptId);
   }
 
-  Optional<ExecutionTargetId> takeRefusedEncodeStart(UUID jobAttemptId) {
-    return Optional.ofNullable(refusedEncodeStarts.remove(jobAttemptId)).map(RefusedStart::target);
+  Optional<ExecutionTargetId> takeRefusedEncodeStart(
+      StreamSessionRegistration registration, UUID jobAttemptId) {
+    var taken = new AtomicReference<Optional<ExecutionTargetId>>(Optional.empty());
+    failures.computeIfPresent(
+        registration,
+        (_, known) -> {
+          taken.set(known.refusedEncode(jobAttemptId));
+          return known.withoutRefusedEncode(jobAttemptId);
+        });
+    return taken.get();
   }
-
-  private record RefusedStart(
-      @NonNull StreamSessionRegistration registration, @NonNull ExecutionTargetId target) {}
 
   void forgetFailures(StreamSessionRegistration registration) {
-    terminalFailures.remove(registration);
-    hardwareEncoderFailures.remove(registration);
-    refusedCopyStarts.values().removeIf(refusal -> refusal.registration().equals(registration));
-    refusedEncodeStarts.values().removeIf(refusal -> refusal.registration().equals(registration));
+    failures.remove(registration);
   }
 
   void clearFailures() {
-    terminalFailures.clear();
-    hardwareEncoderFailures.clear();
-    refusedCopyStarts.clear();
-    refusedEncodeStarts.clear();
+    failures.clear();
   }
 
   ReportedJobAttemptEnd endReportedJobAttempt(JobAttemptRoute route, UUID id) {

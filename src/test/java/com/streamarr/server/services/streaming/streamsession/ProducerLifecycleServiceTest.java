@@ -1734,7 +1734,9 @@ class ProducerLifecycleServiceTest {
     var session = startedSession();
     var id = session.getSessionId();
     var label = StreamSession.defaultVariant();
-    assertThat(transcodeExecutor.refusedCopyStart(session.getHandle().orElseThrow().attemptId()))
+    assertThat(
+            transcodeExecutor.refusedCopyStart(
+                session.getRegistration(), session.getHandle().orElseThrow().attemptId()))
         .contains(ExecutionTargetId.LOCAL);
     var init = lifecycle.prepareRequestedVariant(reg(id), label, "init.mp4");
     changes.add(() -> lifecycle.prepareRequestedVariant(reg(id), label, "segment0.m4s"));

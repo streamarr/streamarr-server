@@ -130,13 +130,15 @@ public final class RemoteTranscodeExecutor implements TranscodeExecutor {
   }
 
   @Override
-  public Optional<ExecutionTargetId> refusedCopyStart(UUID jobAttemptId) {
-    return sessions.refusedCopyStart(jobAttemptId);
+  public Optional<ExecutionTargetId> refusedCopyStart(
+      StreamSessionRegistration registration, UUID jobAttemptId) {
+    return sessions.refusedCopyStart(registration, jobAttemptId);
   }
 
   @Override
-  public Optional<ExecutionTargetId> takeRefusedEncodeStart(UUID jobAttemptId) {
-    return sessions.takeRefusedEncodeStart(jobAttemptId);
+  public Optional<ExecutionTargetId> takeRefusedEncodeStart(
+      StreamSessionRegistration registration, UUID jobAttemptId) {
+    return sessions.takeRefusedEncodeStart(registration, jobAttemptId);
   }
 
   @Override

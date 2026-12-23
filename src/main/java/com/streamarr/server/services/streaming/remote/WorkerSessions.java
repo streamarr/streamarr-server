@@ -65,9 +65,9 @@ public final class WorkerSessions
   @SuppressWarnings("java:S1068") // Lombok's @Locked.Read and @Locked.Write use this field by name.
   private final ReadWriteLock lifecycle = new ReentrantReadWriteLock(true);
 
-  // startSubtitleExtraction, yieldToSeek and holdBack take neither the sessions monitor nor the
-  // lifecycle lock, so a caller holding the monitor while a segment publication runs cannot delay
-  // them. The state lock is innermost and covers only the read or write.
+  // startSubtitleExtraction, yieldToSeek, holdBack and isRunningWithoutFailure take neither the
+  // sessions monitor nor the lifecycle lock, so none waits while a segment publication delays a
+  // holder of the monitor. The state lock is innermost and covers only the read or write.
   private final Object stateLock = new Object();
   private State state = State.STOPPED;
 
@@ -312,14 +312,16 @@ public final class WorkerSessions
     return jobs.hasHardwareEncoderFailed(registration, variantLabel);
   }
 
-  public synchronized Optional<ExecutionTargetId> refusedCopyStart(UUID jobAttemptId) {
+  public synchronized Optional<ExecutionTargetId> refusedCopyStart(
+      @NonNull StreamSessionRegistration registration, UUID jobAttemptId) {
     requireStarted();
-    return jobs.refusedCopyStart(jobAttemptId);
+    return jobs.refusedCopyStart(registration, jobAttemptId);
   }
 
-  public synchronized Optional<ExecutionTargetId> takeRefusedEncodeStart(UUID jobAttemptId) {
+  public synchronized Optional<ExecutionTargetId> takeRefusedEncodeStart(
+      @NonNull StreamSessionRegistration registration, UUID jobAttemptId) {
     requireStarted();
-    return jobs.takeRefusedEncodeStart(jobAttemptId);
+    return jobs.takeRefusedEncodeStart(registration, jobAttemptId);
   }
 
   public synchronized boolean hasConnectedWorker(UUID sourceNamespaceId) {

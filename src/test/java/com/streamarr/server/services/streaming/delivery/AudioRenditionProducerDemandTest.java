@@ -141,7 +141,7 @@ class AudioRenditionProducerDemandTest {
     transcodeExecutor.limitCopies(ExecutionTargetId.LOCAL, 2);
     var switching = switchingSession(remuxDecision());
     var refused = startedRenditionsCopySession();
-    assertThat(transcodeExecutor.refusedCopyStart(attemptOf(refused, COPY)))
+    assertThat(transcodeExecutor.refusedCopyStart(reg(refused), attemptOf(refused, COPY)))
         .contains(ExecutionTargetId.LOCAL);
 
     awaitSettled(audio(refused, "init.mp4"));
