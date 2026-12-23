@@ -818,18 +818,19 @@ public class PlaybackSessionService implements AutoCloseable {
     }
   }
 
-  private static Optional<NextStep.Place> placeOfTheRetirementIn(NextStep step) {
-    return step instanceof NextStep.EndStreamSessions ends
-        ? ends.retirement().map(NextStep.Retirement::place)
+  private static Optional<NextStep.Place> placeOfTheRetirementIn(NextStep nextStep) {
+    return nextStep instanceof NextStep.EndStreamSessions step
+        ? step.retirement().map(NextStep.Retirement::place)
         : Optional.empty();
   }
 
   // An end that fails joins the failure of the start in the log. A listener's failure leaves the
   // call, as after any other event.
-  private void carryOutAfter(RuntimeException failure, PlaybackSession playback, NextStep step) {
+  private void carryOutAfter(
+      RuntimeException failure, PlaybackSession playback, NextStep nextStep) {
     carryOut(
         playback,
-        step,
+        nextStep,
         ended -> cleaningUpAfter(failure, () -> streamingService.destroySessions(ended)));
   }
 
@@ -937,7 +938,7 @@ public class PlaybackSessionService implements AutoCloseable {
 
   // Only the first close has something to end.
   private static Set<StreamSessionRegistration> streamsToEndOf(NextStep nextStep) {
-    return nextStep instanceof NextStep.EndStreamSessions end ? end.registrations() : Set.of();
+    return nextStep instanceof NextStep.EndStreamSessions step ? step.registrations() : Set.of();
   }
 
   // Neither a failure nor an Error stops a later item, because nothing else would end it. The first
@@ -976,8 +977,8 @@ public class PlaybackSessionService implements AutoCloseable {
   }
 
   /** Carries out what the state of {@code playback} decided, without its lock. */
-  private void carryOut(PlaybackSession playback, NextStep step) {
-    carryOut(playback, step, streamingService::destroySessions);
+  private void carryOut(PlaybackSession playback, NextStep nextStep) {
+    carryOut(playback, nextStep, streamingService::destroySessions);
   }
 
   private void carryOut(
