@@ -1,5 +1,6 @@
 package com.streamarr.server.domain.streaming;
 
+import static com.streamarr.server.fixtures.Registrations.reg;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
@@ -193,7 +194,7 @@ class TranscodeRequestTest {
   // canonical constructor.
   private static TranscodeRequest withoutPinnedEncoder(TranscodeRequest request) {
     return new TranscodeRequest(
-        request.sessionId(),
+        request.registration(),
         request.attemptId(),
         request.sourcePath(),
         request.keyframeSeekPosition(),
@@ -217,7 +218,7 @@ class TranscodeRequestTest {
 
   private static TranscodeRequest.TranscodeRequestBuilder requestBuilder() {
     return TranscodeRequest.builder()
-        .sessionId(UUID.randomUUID())
+        .registration(reg(UUID.randomUUID()))
         .sourcePath(Path.of("/media/movies/movie.mkv"))
         .variantLabel(StreamSession.defaultVariant())
         .transcodeDecision(

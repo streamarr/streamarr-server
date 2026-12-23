@@ -2,6 +2,7 @@ package com.streamarr.server.services.streaming.remote;
 
 import static com.streamarr.server.domain.streaming.EncoderInventory.Scope.FREE_NOW;
 import static com.streamarr.server.domain.streaming.EncoderInventory.Scope.VERIFIED;
+import static com.streamarr.server.fixtures.Registrations.reg;
 import static com.streamarr.server.fixtures.RemoteWorkerFixtures.awaitExposedWorker;
 import static com.streamarr.server.fixtures.RemoteWorkerFixtures.dispatched;
 import static com.streamarr.server.fixtures.RemoteWorkerFixtures.keyframeVerifiedHardwareEncoder;
@@ -1253,7 +1254,7 @@ class WorkerSessionServerIT {
                     new DolbyVision.Present(Optional.empty(), Presence.PRESENT)))
             .build();
     return TranscodeRequest.builder()
-        .sessionId(UUID.randomUUID())
+        .registration(reg(UUID.randomUUID()))
         .sourcePath(Path.of("/media/movie.mkv"))
         .encoderPreset(Optional.of(EncoderPreset.FASTER))
         .transcodeDecision(
@@ -1283,7 +1284,7 @@ class WorkerSessionServerIT {
             .build();
     var request =
         TranscodeRequest.builder()
-            .sessionId(UUID.randomUUID())
+            .registration(reg(UUID.randomUUID()))
             .sourcePath(Path.of("/media/movie.mkv"))
             .transcodeDecision(decision)
             .encoderPreset(Optional.of(EncoderPreset.FASTER))
@@ -1308,7 +1309,7 @@ class WorkerSessionServerIT {
       throws Exception {
     var request =
         TranscodeRequest.builder()
-            .sessionId(UUID.randomUUID())
+            .registration(reg(UUID.randomUUID()))
             .sourcePath(Path.of("/media/movie.mkv"))
             .transcodeDecision(fullTranscodeH264Decision().build())
             .targetSegmentDuration(6)
@@ -1696,7 +1697,7 @@ class WorkerSessionServerIT {
             new RemoteTranscodeExecutor(sessions, SOURCE_NAMESPACE_ID, Path.of("/media"));
         var pinnedRequest =
             TranscodeRequest.builder()
-                .sessionId(UUID.randomUUID())
+                .registration(reg(UUID.randomUUID()))
                 .sourcePath(Path.of("/media/movie.mkv"))
                 .transcodeDecision(fullTranscodeH264Decision().build())
                 .encoderPreset(Optional.of(EncoderPreset.FASTER))
@@ -1721,7 +1722,7 @@ class WorkerSessionServerIT {
   private static TranscodeRequest encodeRequest(
       TranscodeDecision.TranscodeDecisionBuilder decision) {
     return TranscodeRequest.builder()
-        .sessionId(UUID.randomUUID())
+        .registration(reg(UUID.randomUUID()))
         .sourcePath(Path.of("/media/movie.mkv"))
         .transcodeDecision(decision.build())
         .encoderPreset(Optional.of(EncoderPreset.FASTER))
@@ -2534,7 +2535,7 @@ class WorkerSessionServerIT {
       throws Exception {
     var request =
         TranscodeRequest.builder()
-            .sessionId(UUID.randomUUID())
+            .registration(reg(UUID.randomUUID()))
             .sourcePath(Path.of("/media/movie.mkv"))
             .targetSegmentDuration(6)
             .transcodeDecision(StreamSessionFixture.remuxDecision())

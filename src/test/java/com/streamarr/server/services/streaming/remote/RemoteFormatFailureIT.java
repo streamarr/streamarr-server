@@ -678,7 +678,7 @@ class RemoteFormatFailureIT {
 
     private TranscodeRequest.TranscodeRequestBuilder requestBuilder() {
       return TranscodeRequest.builder()
-          .sessionId(session.getSessionId())
+          .registration(session.getRegistration())
           .sourcePath(session.getSourcePath())
           .transcodeDecision(session.getTranscodeDecision())
           .targetSegmentDuration(6)

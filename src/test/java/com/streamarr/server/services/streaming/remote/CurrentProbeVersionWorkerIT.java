@@ -1,5 +1,6 @@
 package com.streamarr.server.services.streaming.remote;
 
+import static com.streamarr.server.fixtures.Registrations.reg;
 import static com.streamarr.server.fixtures.RemoteWorkerFixtures.dispatched;
 import static com.streamarr.server.fixtures.RemoteWorkerFixtures.serverConfigurationBuilder;
 import static com.streamarr.server.services.streaming.remote.protocol.ProtoUuid.toProto;
@@ -244,7 +245,7 @@ class CurrentProbeVersionWorkerIT extends AbstractIntegrationTest {
     var playingOutcome = probe(playing);
     executor.start(
         encodeRequestBuilder(playing, playingOutcome.mediaProbe())
-            .sessionId(sessionId)
+            .registration(reg(sessionId))
             .mediaSegmentCount(300)
             .build());
     try {
@@ -549,7 +550,7 @@ class CurrentProbeVersionWorkerIT extends AbstractIntegrationTest {
     var sessionId = UUID.randomUUID();
     var index = (int) Math.round(startSeconds / SEGMENT_SECONDS);
     executor.start(
-        seek.sessionId(sessionId)
+        seek.registration(reg(sessionId))
             .startSequenceNumber(index)
             .readFromLastKeyframePresentingAtOrBefore(
                 index == 0
