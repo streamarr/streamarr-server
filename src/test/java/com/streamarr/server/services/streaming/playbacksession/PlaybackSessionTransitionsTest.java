@@ -68,6 +68,8 @@ class PlaybackSessionTransitionsTest {
   private static final Duration RETENTION = Duration.ofMinutes(10);
   private static final PlaybackSession.Settled ADOPTED =
       new PlaybackSession.Settled(true, Optional.empty());
+  private static final PlaybackSession.Settled NOT_ADOPTED =
+      new PlaybackSession.Settled(false, Optional.empty());
   private static final Duration VIEWER_POSITION = Duration.ofSeconds(95);
   private static final int ENGLISH_AUDIO = 0;
   private static final int FRENCH_AUDIO = 1;
@@ -192,7 +194,7 @@ class PlaybackSessionTransitionsTest {
     playback.streamSessionStarted(recovery);
     var settled = playback.streamSessionStarted(copyOf(firstRegistration));
 
-    assertThat(settled).isEqualTo(PlaybackSession.Settled.REFUSED);
+    assertThat(settled).isEqualTo(NOT_ADOPTED);
     assertThat(playback.snapshot().orElseThrow().imageSubtitleTracks())
         .isNotEmpty()
         .isEqualTo(ImageSubtitleTrack.allOf(PROBE));
@@ -208,7 +210,7 @@ class PlaybackSessionTransitionsTest {
     var settled = playback.streamSessionStarted(copyOf(firstRegistration));
     playback.streamSessionStarted(recovery);
 
-    assertThat(settled).isEqualTo(PlaybackSession.Settled.REFUSED);
+    assertThat(settled).isEqualTo(NOT_ADOPTED);
     assertThat(playback.snapshot().orElseThrow().imageSubtitleTracks())
         .isNotEmpty()
         .isEqualTo(ImageSubtitleTrack.allOf(PROBE));
@@ -263,7 +265,7 @@ class PlaybackSessionTransitionsTest {
                 recoveryRegistration, new PlaybackSessionFailure.CreationRejected(NO_CAPACITY)));
     assertThat(owners.ownerOf(recoveryRegistration)).isEmpty();
     assertThat(playback.streamSessionStarted(encodeOf(recoveryRegistration)))
-        .isEqualTo(PlaybackSession.Settled.REFUSED);
+        .isEqualTo(NOT_ADOPTED);
   }
 
   // ADR 0100: only the format attempt right after a failed continuation tries a format in place of

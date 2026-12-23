@@ -5,7 +5,6 @@ import com.streamarr.server.domain.streaming.ShortCopy;
 import com.streamarr.server.domain.streaming.StreamSessionFacts;
 import com.streamarr.server.domain.streaming.StreamSessionRegistration;
 import com.streamarr.server.services.streaming.decision.SoftwareContinuation;
-import com.streamarr.server.services.streaming.playbacksession.PlannedStreamSession.BudgetUse;
 import java.util.Optional;
 import lombok.Builder;
 import lombok.NonNull;
@@ -50,7 +49,7 @@ sealed interface CurrentFormatAttempt {
     private static boolean recoversFromAFailedEncode(
         PlannedStreamSession planned, Optional<DecisionReason> cause) {
       return cause.equals(Optional.of(DecisionReason.ENCODE_FAILED))
-          && planned.budgetUse() == BudgetUse.SPENDS_A_FORMAT_ATTEMPT;
+          && planned.spendsAFormatAttempt();
     }
 
     static Pending of(PlannedStreamSession planned, Optional<DecisionReason> cause) {
