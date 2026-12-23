@@ -435,12 +435,4 @@ public class StreamSession {
   public static String defaultVariant() {
     return DEFAULT_VARIANT;
   }
-
-  public static class StreamSessionBuilder {
-
-    /** A new start of the stream session, in place of any registration set before. */
-    public StreamSessionBuilder sessionId(@NonNull UUID sessionId) {
-      return registration(StreamSessionRegistration.forStartOf(sessionId));
-    }
-  }
 }

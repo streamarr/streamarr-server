@@ -8,6 +8,7 @@ import static org.assertj.core.api.Assertions.assertThatCode;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 import com.streamarr.server.domain.streaming.StreamSession;
+import com.streamarr.server.domain.streaming.StreamSessionRegistration;
 import com.streamarr.server.fakes.CapturingEventPublisher;
 import com.streamarr.server.fakes.FakeCreatingStreamingService;
 import com.streamarr.server.fakes.FakePlaybackAuthorityGate;
@@ -210,7 +211,7 @@ class PlaybackSessionRestartDuringCloseTest {
 
   private StreamSession sameSessionStartedAgain(StreamSession ended) {
     return defaultSessionBuilder()
-        .sessionId(ended.getSessionId())
+        .registration(StreamSessionRegistration.forStartOf(ended.getSessionId()))
         .playbackSessionId(start.playbackSessionId())
         .mediaFileId(start.mediaFileId())
         .authority(start.identity().playbackAuthority())

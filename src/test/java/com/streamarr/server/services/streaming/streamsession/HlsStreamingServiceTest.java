@@ -6821,7 +6821,10 @@ class HlsStreamingServiceTest {
     var directPlay = new AtomicReference<StreamSession>();
     mutex.beforeThisThreadsNextLock(() -> directPlay.set(accepted(service.createSession(command))));
     var restart =
-        directPlaySessionBuilder().sessionId(command.registration().streamSessionId()).build();
+        directPlaySessionBuilder()
+            .registration(
+                StreamSessionRegistration.forStartOf(command.registration().streamSessionId()))
+            .build();
 
     assertThat(service.startAgain(restart)).isFalse();
 
@@ -7525,7 +7528,11 @@ class HlsStreamingServiceTest {
     }
 
     var started =
-        service.startAgain(defaultSessionBuilder().sessionId(id).delivery(delivery).build());
+        service.startAgain(
+            defaultSessionBuilder()
+                .registration(StreamSessionRegistration.forStartOf(id))
+                .delivery(delivery)
+                .build());
 
     assertThat(started).isFalse();
     assertThat(runtimeRegistry.findById(id))
@@ -8559,7 +8566,7 @@ class HlsStreamingServiceTest {
     assertThat(session.getSessionId()).isEqualTo(command.registration().streamSessionId());
     assertThat(transcodeExecutor.getStartedRequests())
         .singleElement()
-        .extracting(TranscodeRequest::sessionId)
+        .extracting(request -> request.registration().streamSessionId())
         .isEqualTo(command.registration().streamSessionId());
   }
 
@@ -9556,7 +9563,7 @@ class HlsStreamingServiceTest {
                     .build()));
 
     var started = transcodeExecutor.getStartedRequests().getLast();
-    assertThat(started.sessionId()).isEqualTo(continued.getSessionId());
+    assertThat(started.registration().streamSessionId()).isEqualTo(continued.getSessionId());
     assertThat(started.transcodeDecision().videoEncodeFormat()).isEqualTo(EncodeFormat.SDR_8_BIT);
     assertThat(started.transcodeDecision().softwareEncoder()).isTrue();
     assertThat(
@@ -9655,7 +9662,7 @@ class HlsStreamingServiceTest {
         .isEqualTo(EncodeFormat.SDR_8_BIT);
     assertThat(session.getTranscodeDecision().softwareEncoder()).isTrue();
     var started = transcodeExecutor.getStartedRequests().getLast();
-    assertThat(started.sessionId()).isEqualTo(session.getSessionId());
+    assertThat(started.registration().streamSessionId()).isEqualTo(session.getSessionId());
     assertThat(
             transcodeExecutor.runningExecutionTarget(
                 started.registration(), started.variantLabel()))
@@ -10262,7 +10269,7 @@ class HlsStreamingServiceTest {
     @Override
     public TranscodeHandle start(TranscodeRequest request) {
       attemptedRequests.add(request);
-      failTerminally(request.sessionId(), TranscodeFailure.OUTPUT_MISMATCH);
+      failTerminally(request.registration().streamSessionId(), TranscodeFailure.OUTPUT_MISMATCH);
       segmentStore.addSegment(request.registration(), "startup.m4s", new byte[] {1});
       throw new TranscodeException("Simulated transcode startup failure");
     }

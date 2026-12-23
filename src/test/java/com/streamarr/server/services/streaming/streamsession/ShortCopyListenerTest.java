@@ -22,6 +22,7 @@ import com.streamarr.server.domain.streaming.MediaProbe;
 import com.streamarr.server.domain.streaming.ShortCopy;
 import com.streamarr.server.domain.streaming.SourceEndedEarly;
 import com.streamarr.server.domain.streaming.StreamSession;
+import com.streamarr.server.domain.streaming.StreamSessionRegistration;
 import com.streamarr.server.domain.streaming.TranscodeHandle;
 import com.streamarr.server.domain.streaming.TranscodeStatus;
 import com.streamarr.server.fakes.CapturingEventPublisher;
@@ -100,7 +101,11 @@ class ShortCopyListenerTest {
             .sourceEndedEarly(Optional.of(new SourceEndedEarly(3, List.of(1))))
             .build();
     rig.streamingService().destroySession(earlier.getRegistration());
-    var restarted = started(defaultSessionBuilder().sessionId(earlier.getSessionId()).build());
+    var restarted =
+        started(
+            defaultSessionBuilder()
+                .registration(StreamSessionRegistration.forStartOf(earlier.getSessionId()))
+                .build());
     storeSegments(restarted, 4);
 
     listener.onJobAttemptCompleted(report);

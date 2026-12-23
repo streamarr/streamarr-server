@@ -428,7 +428,10 @@ class PlaybackSessionStartedAgainTest {
   void shouldForgetThePlaybackSessionQuietlyWhenThisProcessStillHoldsItsStreamId() {
     var earlier = copy(defaultProbeBuilder().build());
     streams.addSession(earlier);
-    var replayed = defaultSessionBuilder().sessionId(earlier.getSessionId()).build();
+    var replayed =
+        defaultSessionBuilder()
+            .registration(StreamSessionRegistration.forStartOf(earlier.getSessionId()))
+            .build();
 
     service.startAgain(startAgain(replayed));
 
@@ -445,7 +448,10 @@ class PlaybackSessionStartedAgainTest {
   void shouldShowNoActivityWhileTheStartIsRefusedWhenThisProcessStillHoldsItsStreamId() {
     var earlier = copy(defaultProbeBuilder().build());
     streams.addSession(earlier);
-    var replayed = defaultSessionBuilder().sessionId(earlier.getSessionId()).build();
+    var replayed =
+        defaultSessionBuilder()
+            .registration(StreamSessionRegistration.forStartOf(earlier.getSessionId()))
+            .build();
     var reads = new ArrayList<Optional<PlaybackSessionActivity>>();
     var ownsOpenSession = new ArrayList<Boolean>();
     streams.whileStartingAgain(() -> {

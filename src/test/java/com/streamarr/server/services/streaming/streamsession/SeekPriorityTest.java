@@ -12,6 +12,7 @@ import static org.awaitility.Awaitility.await;
 import com.streamarr.server.domain.streaming.ExecutionTargetId;
 import com.streamarr.server.domain.streaming.PlaybackState;
 import com.streamarr.server.domain.streaming.StreamSession;
+import com.streamarr.server.domain.streaming.StreamSessionRegistration;
 import com.streamarr.server.domain.streaming.TranscodeHandle;
 import com.streamarr.server.domain.streaming.TranscodeRequest;
 import com.streamarr.server.domain.streaming.TranscodeStatus;
@@ -438,7 +439,10 @@ class SeekPriorityTest {
     runtimeRegistry.remove(ended.getRegistration());
     transcodeExecutor.destroySession(ended.getRegistration());
     return playingFrom(
-        defaultSessionBuilder().sessionId(ended.getSessionId()).build(), startSequenceNumber);
+        defaultSessionBuilder()
+            .registration(StreamSessionRegistration.forStartOf(ended.getSessionId()))
+            .build(),
+        startSequenceNumber);
   }
 
   private StreamSession playingFrom(StreamSession session, int startSequenceNumber) {

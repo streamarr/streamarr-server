@@ -19,6 +19,7 @@ import com.streamarr.server.domain.media.MediaFileStatus;
 import com.streamarr.server.domain.media.Movie;
 import com.streamarr.server.domain.streaming.RenditionName;
 import com.streamarr.server.domain.streaming.StreamSession;
+import com.streamarr.server.domain.streaming.StreamSessionRegistration;
 import com.streamarr.server.domain.streaming.SubtitleRendition;
 import com.streamarr.server.fakes.FakeCreatingStreamingService;
 import com.streamarr.server.fixtures.LibraryFixtureCreator;
@@ -688,7 +689,7 @@ class NatsSubtitleEventsIT extends AbstractIntegrationTest {
         .identity(auth.profileIdentityOf(viewer))
         .streamSession(
             defaultSessionBuilder()
-                .sessionId(moved.getSessionId())
+                .registration(StreamSessionRegistration.forStartOf(moved.getSessionId()))
                 .playbackSessionId(moved.getPlaybackSessionId())
                 .mediaFileId(moved.getMediaFileId())
                 .authority(moved.getAuthority())

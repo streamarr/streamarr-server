@@ -9,6 +9,7 @@ import static com.streamarr.server.fixtures.ServerSettingsFixture.defaultServerS
 import static org.assertj.core.api.Assertions.assertThat;
 
 import com.streamarr.server.domain.streaming.StreamSession;
+import com.streamarr.server.domain.streaming.StreamSessionRegistration;
 import com.streamarr.server.fakes.CapturingEventPublisher;
 import com.streamarr.server.fakes.FakeAuthorizationService;
 import com.streamarr.server.fakes.FakeMediaFileContainerInfoRepository;
@@ -249,7 +250,7 @@ class SessionReaperDiskPressureTest {
 
   private static StreamSession sameSessionStartedAgain(StreamSession ended) {
     return StreamSessionFixture.defaultSessionBuilder()
-        .sessionId(ended.getSessionId())
+        .registration(StreamSessionRegistration.forStartOf(ended.getSessionId()))
         .playbackSessionId(ended.getPlaybackSessionId())
         .mediaFileId(ended.getMediaFileId())
         .authority(ended.getAuthority())

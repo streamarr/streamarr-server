@@ -44,7 +44,9 @@ class IdleSessionEndTest {
   private final PausingMutexFactory mutexes = new PausingMutexFactory();
   private final StreamSession ended = defaultSessionBuilder().build();
   private final StreamSession startedAgain =
-      defaultSessionBuilder().sessionId(ended.getSessionId()).build();
+      defaultSessionBuilder()
+          .registration(StreamSessionRegistration.forStartOf(ended.getSessionId()))
+          .build();
 
   @ParameterizedTest(name = "{0}, {1}")
   @MethodSource("causesInEachImplementation")

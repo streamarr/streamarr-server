@@ -17,6 +17,7 @@ import com.streamarr.server.domain.streaming.ProbeContainer;
 import com.streamarr.server.domain.streaming.SourceStreamEnd;
 import com.streamarr.server.domain.streaming.StreamInfo;
 import com.streamarr.server.domain.streaming.StreamSession;
+import com.streamarr.server.domain.streaming.StreamSessionRegistration;
 import com.streamarr.server.fakes.FakeLearnedStreamEndRepository;
 import com.streamarr.server.fakes.FakeMediaFileContainerInfoRepository;
 import com.streamarr.server.fakes.FakeRuntimeStreamSessionRegistry;
@@ -158,7 +159,7 @@ class LearnedStreamEndListenerTest {
     runtimeRegistry.remove(session.getRegistration());
     runtimeRegistry.save(
         defaultSessionBuilder()
-            .sessionId(session.getSessionId())
+            .registration(StreamSessionRegistration.forStartOf(session.getSessionId()))
             .mediaFileId(session.getMediaFileId())
             .sourcePath(source)
             .mediaProbe(session.getMediaProbe())
