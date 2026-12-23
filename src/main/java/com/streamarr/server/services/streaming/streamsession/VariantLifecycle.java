@@ -302,7 +302,16 @@ abstract sealed class VariantLifecycle permits CopyVariantLifecycle, EncodeVaria
       return new Finished(end.get());
     }
 
-    if (canWaitForTheRunningAttempt(media, request)) {
+    var asksForNoChange = asksForNoChange(media, request);
+    if (asksForNoChange) {
+      tracking().syncProgress(media.handle().orElseThrow(), media::stored, clock.instant());
+    }
+
+    // Nothing starts or stops for such a request, so it does not wait for another stream session's
+    // dispatch. A wake that the request took before this answer tells it when the job attempt ends.
+    if (asksForNoChange
+        && runsWithoutStall(
+            executor().isRunningWithoutKnownFailure(media.registration(), media.label()), media)) {
       return new Finished(RecoveryResult.WAITING);
     }
 
@@ -341,21 +350,12 @@ abstract sealed class VariantLifecycle permits CopyVariantLifecycle, EncodeVaria
     return recoverPositioned(media, request);
   }
 
-  // Nothing starts or stops for such a request, so it does not wait for another stream session's
-  // dispatch. A wake that the request took before this answer tells it when the job attempt ends.
-  private boolean canWaitForTheRunningAttempt(VariantMedia media, RecoveryRequest request) {
+  private static boolean asksForNoChange(VariantMedia media, RecoveryRequest request) {
     var name = request.segment().segmentName();
-    var handle = media.handle();
-    if (handle.isEmpty()
-        || request.reclaim().madeRoom()
-        || media.unadvertised(name)
-        || media.moveFor(name) != VariantMedia.Move.NONE) {
-      return false;
-    }
-
-    tracking().syncProgress(handle.get(), media::stored, clock.instant());
-    return runsWithoutStall(
-        executor().isRunningWithoutKnownFailure(media.registration(), media.label()), media);
+    return media.handle().isPresent()
+        && !request.reclaim().madeRoom()
+        && !media.unadvertised(name)
+        && media.moveFor(name) == VariantMedia.Move.NONE;
   }
 
   private Settled recoverPositioned(VariantMedia media, RecoveryRequest request) {
