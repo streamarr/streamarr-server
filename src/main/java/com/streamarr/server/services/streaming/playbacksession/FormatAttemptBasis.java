@@ -16,4 +16,14 @@ record FormatAttemptBasis(
     @NonNull PlayingChoice encodeChoice,
     @NonNull Optional<SoftwareContinuation> softwareContinuation,
     @NonNull ChosenMedia chosenMedia,
-    @NonNull FormatFailureHistory formatFailureHistory) {}
+    @NonNull FormatFailureHistory formatFailureHistory) {
+
+  static FormatAttemptBasisBuilder on(
+      @NonNull PlaybackSessionOrigin origin, @NonNull CurrentFormatAttempt current) {
+    return builder()
+        .command(origin.command().orElseThrow())
+        .playing(current.choice())
+        .encodeChoice(current.encodeChoice())
+        .softwareContinuation(current.softwareContinuation());
+  }
+}

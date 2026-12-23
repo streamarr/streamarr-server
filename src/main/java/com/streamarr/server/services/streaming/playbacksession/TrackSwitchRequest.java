@@ -18,6 +18,8 @@ sealed interface TrackSwitchRequest {
 
   UUID streamSessionId();
 
+  StreamSessionRegistration next();
+
   @Builder(toBuilder = true)
   record Audio(
       @NonNull TrackSwitchId id,

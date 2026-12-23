@@ -13,8 +13,10 @@ sealed interface StreamSessionRole
         StreamSessionRole.StartsBeside,
         StreamSessionRole.Unknown {
 
-  /** {@code trackSwitch} starts it beside what plays. */
-  record StartsBeside(@NonNull OpenTrackSwitch trackSwitch) implements StreamSessionRole {
+  /** {@code trackSwitch} starts it beside {@code playing}. */
+  record StartsBeside(
+      @NonNull OpenTrackSwitch trackSwitch, @NonNull CurrentFormatAttempt.Ready playing)
+      implements StreamSessionRole {
 
     /** How it does there. */
     OpenTrackSwitch.StartingBeside stage() {

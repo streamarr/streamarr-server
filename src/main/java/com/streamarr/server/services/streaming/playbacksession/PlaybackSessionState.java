@@ -3,7 +3,6 @@ package com.streamarr.server.services.streaming.playbacksession;
 import static java.util.stream.Collectors.toUnmodifiableSet;
 
 import com.streamarr.server.domain.streaming.DecisionReason;
-import com.streamarr.server.domain.streaming.MediaProbe;
 import com.streamarr.server.domain.streaming.ShortCopy;
 import com.streamarr.server.domain.streaming.StreamSessionFacts;
 import com.streamarr.server.domain.streaming.StreamSessionRegistration;
@@ -57,10 +56,6 @@ record PlaybackSessionState(
     // Each stream session that a track switch or a recovery replaced while it played. A failure
     // report reaches the playback session through it until the playback session closes.
     @NonNull Map<StreamSessionRegistration, RetiredStreamSession> retired) {
-
-  // Events can change the question while the service looks it up. After that the switch starts, and
-  // its stream session tells whether the audio ended.
-  private static final int MOST_LOOK_UPS = 2;
 
   enum Status {
     // A stream request started it again. It shows no activity until its stream session starts, so
@@ -309,8 +304,8 @@ record PlaybackSessionState(
     }
 
     var beside = trackSwitches.besideOn(registration);
-    if (beside.isPresent()) {
-      return new StartsBeside(beside.get());
+    if (beside.isPresent() && current instanceof CurrentFormatAttempt.Ready playing) {
+      return new StartsBeside(beside.get(), playing);
     }
 
     return current instanceof StreamSessionRole role && current.registration().equals(registration)
@@ -349,13 +344,13 @@ record PlaybackSessionState(
     var started = event.streamSession();
     var failure =
         event.stillRegistered()
-            ? now.whyItCannotComplete(beside, started)
+            ? trackSwitchingFrom(beside.playing()).whyItCannotComplete(beside, started)
             : Optional.<TrackSwitchError>of(new TrackSwitchError.StreamSessionFailed());
     if (failure.isPresent()) {
       return now.endingWithoutCompleting(beside, failure.get(), event.next());
     }
 
-    var completed = now.completing(beside.trackSwitch(), started);
+    var completed = now.completing(beside, started);
     var continued =
         beside.stage().hardwareEncoderFailed()
             ? completed.continuingInSoftwareAsItStarted(event)
@@ -481,10 +476,10 @@ record PlaybackSessionState(
   }
 
   // The stream session that the switch started beside what plays takes its place.
-  private PlaybackSessionState completing(OpenTrackSwitch trackSwitch, StreamSessionFacts started) {
+  private PlaybackSessionState completing(StartsBeside beside, StreamSessionFacts started) {
+    var trackSwitch = beside.trackSwitch();
     var track = trackSwitch.track();
-    var cause =
-        playing().flatMap(playing -> origin.mediaPlayedBy(playing).whyDirectPlayLacks(track));
+    var cause = origin.mediaPlayedBy(beside.playing().streamSession()).whyDirectPlayLacks(track);
     return choosing(track)
         .withDecisions(decisions.startingAnother())
         .withTrackSwitch(trackSwitch.completed())
@@ -836,60 +831,49 @@ record PlaybackSessionState(
   }
 
   private Transition afterTheRequest(TrackSwitchRequest request, PlaybackFormatAttempt shown) {
+    var id = request.id();
     if (namesAReplacedStreamSession(request.streamSessionId())) {
       var replaced = new TrackSwitchError.StreamSessionReplaced(snapshot(shown));
-      return refusingAtOnce(request.id(), replaced).countingAsAccess();
+      return refusingAtOnce(id, replaced).countingAsAccess();
     }
 
     // One track switch at a time starts beside what plays.
-    if (trackSwitches.beside().isPresent() || playing().isEmpty()) {
+    if (trackSwitches.beside().isPresent()
+        || !(current instanceof CurrentFormatAttempt.Ready playing)) {
       return Transition.quiet(this);
     }
 
-    // The declaration decides which image track a stream session burns in, so a playback session
-    // started again answers a switch only for a source without one (ADR 0119).
-    if (origin.startedAgain() && !offer.imageSubtitleTracks().isEmpty()) {
-      return needingAnotherPlaybackSession(request.id());
-    }
-
-    return switch (request) {
-      case TrackSwitchRequest.Audio audio -> afterTheRequest(audio);
-      case TrackSwitchRequest.Subtitle subtitle -> afterTheRequest(subtitle);
+    return switch (answerTo(request, playing)) {
+      case TrackSwitching.Refused(var failure) -> refusingAtOnce(id, failure);
+      case TrackSwitching.PlaysAlready(var media) -> playingOn(media);
+      case TrackSwitching.LooksUp(var audio, var query) -> Transition.lookingUp(this, audio, query);
+      case TrackSwitching.NeedsAStreamSession(var track) -> starting(id, track, request.next());
     };
   }
 
-  private Transition afterTheRequest(TrackSwitchRequest.Audio request) {
-    var id = request.id();
-    var subtitle = chosenMedia.choices().subtitleTrackChoice();
-    var need =
-        origin
-            .mediaPlayedBy(playing().orElseThrow())
-            .needOf(request.selection(), request.position(), subtitle);
-    return switch (need) {
-      case AudioTrackNeed.Refused(var failure) -> refusingAtOnce(id, failure);
-      case AudioTrackNeed.Nothing() -> Transition.quiet(this);
-      case AudioTrackNeed.AnotherRendition rendition -> choosingTheRendition(rendition);
-      case AudioTrackNeed.AnotherStreamSession _ when origin.startedAgain() ->
-          needingAnotherPlaybackSession(id);
-      case AudioTrackNeed.AnotherStreamSession(var track, _) when endedAtOrBefore(track) ->
-          refusingAtOnce(id, new TrackSwitchError.AudioTrackEnded());
-      case AudioTrackNeed.AnotherStreamSession another ->
-          startingUnlessItsCopyEnded(another, request);
-    };
+  // The declaration decides which image track a stream session burns in, so a playback session
+  // started again answers a switch only for a source without one (ADR 0119).
+  private TrackSwitching.Answer answerTo(
+      TrackSwitchRequest request, CurrentFormatAttempt.Ready playing) {
+    return origin.startedAgain() && !offer.imageSubtitleTracks().isEmpty()
+        ? TrackSwitching.needsAnotherPlaybackSession()
+        : trackSwitchingFrom(playing).to(request);
   }
 
-  private Transition afterTheRequest(TrackSwitchRequest.Subtitle request) {
-    var choice = request.track().choice();
-    var media = origin.mediaPlayedBy(playing().orElseThrow());
-    if (media.shows(choice, chosenMedia.choices().audioTrackPosition())) {
-      return Transition.quiet(withChosenMedia(chosenMedia.choosing(choice)));
-    }
+  private TrackSwitching trackSwitchingFrom(CurrentFormatAttempt.Ready playing) {
+    return TrackSwitching.builder()
+        .origin(origin)
+        .playing(playing)
+        .chosenMedia(chosenMedia)
+        .formatFailureHistory(formatRecovery.history())
+        .build();
+  }
 
-    if (origin.startedAgain()) {
-      return needingAnotherPlaybackSession(request.id());
-    }
-
-    return starting(request.id(), request.track(), request.next());
+  private Transition playingOn(ChosenMedia media) {
+    var before = chosenMedia.choices().audioTrackPosition();
+    return media.choices().audioTrackPosition().equals(before)
+        ? Transition.quiet(withChosenMedia(media))
+        : Transition.announcing(withChosenMedia(media));
   }
 
   // A switch that names a replaced stream session is refused, or the client would take the answer
@@ -903,20 +887,6 @@ record PlaybackSessionState(
     return Transition.quiet(withTrackSwitches(trackSwitches.refusingAtOnce(id, failure)));
   }
 
-  // A playback session that a stream request started again decides no stream session for the
-  // switch, so the client starts a new playback session (ADR 0119).
-  private Transition needingAnotherPlaybackSession(TrackSwitchId id) {
-    return refusingAtOnce(id, new TrackSwitchError.PlaybackSessionClosed());
-  }
-
-  private Transition choosingTheRendition(AudioTrackNeed.AnotherRendition rendition) {
-    var chosen = chosenMedia.choosing(rendition, playing().orElseThrow());
-    var before = chosenMedia.choices().audioTrackPosition();
-    return chosen.choices().audioTrackPosition().equals(before)
-        ? Transition.quiet(withChosenMedia(chosen))
-        : Transition.announcing(withChosenMedia(chosen));
-  }
-
   // An encode ends before its replacement starts, also when the switch returned to the earlier
   // track before that. The call waits for both, because its answer depends on them.
   private Transition starting(TrackSwitchId id, ChosenTrack track, StreamSessionRegistration next) {
@@ -924,59 +894,6 @@ record PlaybackSessionState(
         opening(id, track, next),
         Place.IN_THE_CALL,
         opened -> Transition.startingBeside(opened, next));
-  }
-
-  // The source has nothing left to play of the track at the viewer's position.
-  private boolean endedAtOrBefore(ChosenTrack.Audio track) {
-    var ends = knowingTheEndThatTheCopyFound().chosenMedia.ends();
-    return sourceOfAnHlsReplacementFor(track)
-        .filter(source ->
-            track.position().compareTo(source.mediaEnd()) >= 0
-                || ends.sourceEndedAtOrBefore(track.position()))
-        .isPresent();
-  }
-
-  // The new track chooses its own end. A copied track can shorten it only when the viewer has
-  // reached its last sample, and then only at the end of that sample's segment (ADR 0064).
-  private Transition startingUnlessItsCopyEnded(
-      AudioTrackNeed.AnotherStreamSession need, TrackSwitchRequest.Audio request) {
-    var track = need.track();
-    var query = copiedAudioEndQueryFor(need, request.next());
-    var answer = query.flatMap(request::answerTo);
-    if (query.isPresent() && answer.isEmpty() && request.lookedUp().size() < MOST_LOOK_UPS) {
-      return Transition.lookingUp(this, request, query.get());
-    }
-
-    var ended = answer.flatMap(CopiedAudioEnd::end);
-    if (ended.filter(end -> track.position().compareTo(end) >= 0).isPresent()) {
-      return refusingAtOnce(request.id(), new TrackSwitchError.AudioTrackEnded());
-    }
-
-    return starting(request.id(), track, request.next());
-  }
-
-  private Optional<CopiedAudioEndQuery> copiedAudioEndQueryFor(
-      AudioTrackNeed.AnotherStreamSession need, StreamSessionRegistration next) {
-    var position = need.track().position();
-    return sourceOfAnHlsReplacementFor(need.track())
-        .filter(source ->
-            source.probedSessionAudioEnd().filter(end -> position.compareTo(end) >= 0).isPresent())
-        .map(source ->
-            new CopiedAudioEndQuery(commandBeside(need.track(), next), source, need.subtitle()));
-  }
-
-  private CreateStreamSessionCommand commandBeside(
-      ChosenTrack.Audio track, StreamSessionRegistration next) {
-    var basis = knowingTheEndThatTheCopyFound().basis();
-    var planned = FormatAttemptPlanner.planATrackSwitchBeside(next, basis, track);
-    return FormatAttemptPlanner.commandForATrackSwitchBeside(planned, basis, track);
-  }
-
-  // What direct play lacks starts whatever its end, because only HLS chooses an end.
-  private Optional<MediaProbe> sourceOfAnHlsReplacementFor(ChosenTrack.Audio track) {
-    return playing()
-        .filter(playing -> playing.delivery() instanceof StreamSessionFacts.Hls)
-        .map(playing -> playing.mediaProbe().withSessionAudioTrackAt(track.trackPosition()));
   }
 
   // A copy can find where every source stream ended while it plays (ADR 0107).
@@ -1047,33 +964,6 @@ record PlaybackSessionState(
   // The viewer is at the start position, whatever the earlier format attempts reported.
   private PlaybackSessionState playingLater(ChosenMedia media) {
     return withChosenMedia(media).withReadyAttempts(List.of());
-  }
-
-  // A worker failure takes precedence over an ended audio track, a missing subtitle track or a
-  // repeated output that already failed.
-  private Optional<TrackSwitchError> whyItCannotComplete(
-      StartsBeside beside, StreamSessionFacts started) {
-    var stage = beside.stage();
-    if (stage.failed()) {
-      return Optional.of(new TrackSwitchError.StreamSessionFailed());
-    }
-
-    var track = beside.trackSwitch().track();
-    if (track instanceof ChosenTrack.Audio(_, var position, _)
-        && !(stage.replacedOutput() instanceof FailedFormatAttempt.DirectPlay())
-        && (started.isFinishedResume() || chosenMedia.ends().sourceEndedAtOrBefore(position))) {
-      return Optional.of(new TrackSwitchError.AudioTrackEnded());
-    }
-
-    if (!origin.mediaPlayedBy(started).includes(track)) {
-      return Optional.of(new TrackSwitchError.TrackNotServed());
-    }
-
-    if (stage.repeatsTheFailedOutput(StreamSessionOutput.of(started))) {
-      return Optional.of(new TrackSwitchError.StreamSessionFailed());
-    }
-
-    return Optional.empty();
   }
 
   private PlaybackSessionState withStreamSession(StreamSessionRegistration started) {
@@ -1166,11 +1056,7 @@ record PlaybackSessionState(
 
   // What the next format attempt starts from.
   FormatAttemptBasis basis() {
-    return FormatAttemptBasis.builder()
-        .command(origin.command().orElseThrow())
-        .playing(current.choice())
-        .encodeChoice(current.encodeChoice())
-        .softwareContinuation(current.softwareContinuation())
+    return FormatAttemptBasis.on(origin, current)
         .chosenMedia(chosenMedia)
         .formatFailureHistory(formatRecovery.history())
         .build();
