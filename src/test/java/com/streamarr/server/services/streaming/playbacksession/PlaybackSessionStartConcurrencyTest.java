@@ -3,21 +3,28 @@ package com.streamarr.server.services.streaming.playbacksession;
 import static com.streamarr.server.fixtures.PlaybackSessionFixture.playbackServiceBuilder;
 import static com.streamarr.server.fixtures.PlaybackSessionFixture.startPlaybackBuilder;
 import static com.streamarr.server.fixtures.ProbeFixture.audioStreamBuilder;
+import static com.streamarr.server.fixtures.StreamSessionFixture.defaultPlaybackAuthorityBuilder;
 import static com.streamarr.server.fixtures.StreamSessionFixture.defaultProbeBuilder;
+import static com.streamarr.server.fixtures.StreamSessionFixture.defaultSessionBuilder;
 import static com.streamarr.server.fixtures.StreamSessionFixture.identityFor;
 import static com.streamarr.server.fixtures.StreamSessionFixture.remuxDecisionBuilder;
 import static org.assertj.core.api.Assertions.assertThat;
 
 import com.streamarr.server.domain.streaming.AudioRendition;
+import com.streamarr.server.domain.streaming.PlaybackAuthority;
 import com.streamarr.server.domain.streaming.SessionAudioDelivery;
 import com.streamarr.server.domain.streaming.StreamSession;
+import com.streamarr.server.fakes.CapturingEventPublisher;
 import com.streamarr.server.fakes.FakeCreatingStreamingService;
+import com.streamarr.server.services.events.watchprogress.StreamSessionTimelineReportedEvent;
 import com.streamarr.server.services.mutation.Outcome;
 import com.streamarr.server.services.streaming.StartPlaybackSessionRejection;
+import com.streamarr.server.services.streaming.events.PlaybackSessionChangedEvent;
 import com.streamarr.server.support.BoundedTask;
 import java.time.Duration;
 import java.util.List;
 import java.util.Optional;
+import java.util.UUID;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.TimeUnit;
 import org.junit.jupiter.api.DisplayName;
@@ -30,8 +37,10 @@ class PlaybackSessionStartConcurrencyTest {
 
   private static final Duration BOUND = Duration.ofSeconds(5);
 
+  private final CapturingEventPublisher events = new CapturingEventPublisher();
   private final FakeCreatingStreamingService streams = new FakeCreatingStreamingService();
-  private final PlaybackSessionService service = playbackServiceBuilder(streams).build();
+  private final PlaybackSessionService service =
+      playbackServiceBuilder(streams).eventPublisher(events).build();
   private final CountDownLatch workersAsked = new CountDownLatch(1);
   private final CountDownLatch workersAnswer = new CountDownLatch(1);
 
@@ -63,6 +72,56 @@ class PlaybackSessionStartConcurrencyTest {
 
       assertThat(switching.await(BOUND)).isInstanceOf(Outcome.Accepted.class);
     }
+  }
+
+  // The map of playback sessions grows when it is three quarters full, and the start that fills it
+  // is slow after others can see it. A client stop hits that moment most often.
+  @Test
+  @DisplayName(
+      "Should announce nothing for an ended stream session when a client stop closed its playback"
+          + " session while it started")
+  void shouldAnnounceNothingForAnEndedStreamSessionWhenAClientStopClosedItWhileItStarted()
+      throws Exception {
+    var authority = defaultPlaybackAuthorityBuilder().build();
+    var held = 0;
+    for (var growsAt = 192; growsAt <= 6144; growsAt *= 2) {
+      for (; held < growsAt - 1; held++) {
+        service.startAgain(startAgainOf(authority));
+      }
+
+      var stopped = startAgainOf(authority);
+      try (var stopping = BoundedTask.start(() -> stopOnceHeld(stopped))) {
+        service.startAgain(stopped);
+        stopping.await(BOUND);
+      }
+
+      events.clear();
+      service.onStreamSessionTimelineReported(
+          new StreamSessionTimelineReportedEvent(stopped.streamSession().getRegistration()));
+
+      assertThat(events.getEventsOfType(PlaybackSessionChangedEvent.class)).isEmpty();
+    }
+  }
+
+  private void stopOnceHeld(StartPlaybackSessionAgainCommand start) {
+    while (!service.holds(start.playbackSessionId())) {
+      Thread.onSpinWait();
+    }
+
+    service.close(new PlaybackSessionRequest(start.playbackSessionId(), start.identity()));
+  }
+
+  private static StartPlaybackSessionAgainCommand startAgainOf(PlaybackAuthority authority) {
+    var playbackSessionId = UUID.randomUUID();
+    return StartPlaybackSessionAgainCommand.builder()
+        .playbackSessionId(playbackSessionId)
+        .identity(identityFor(authority))
+        .streamSession(
+            defaultSessionBuilder()
+                .playbackSessionId(playbackSessionId)
+                .authority(authority)
+                .build())
+        .build();
   }
 
   private static SwitchPlaybackAudioTrackCommand switchToTheSecondTrackOf(StreamSession playing) {
