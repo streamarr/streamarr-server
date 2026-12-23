@@ -5,6 +5,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 
 import com.google.common.jimfs.Configuration;
 import com.google.common.jimfs.Jimfs;
+import com.streamarr.server.domain.streaming.StreamSessionRegistration;
 import com.streamarr.server.fakes.ThrowingFileSystemWrapper;
 import com.streamarr.server.fakes.ThrowingFileSystemWrapper.Hooks;
 import com.streamarr.server.fixtures.StoredSegments;
@@ -48,6 +49,8 @@ class LocalSegmentStoreDeletionTest {
   private static final byte[] LATER = "moof mdat after the restart".getBytes();
 
   private final UUID sessionId = UUID.randomUUID();
+  private final StreamSessionRegistration restarted =
+      StreamSessionRegistration.forStartOf(sessionId);
   private final Hold newEntries = new Hold();
   private final Hold deletes = new Hold();
   private final Hold reads = new Hold();
@@ -151,9 +154,9 @@ class LocalSegmentStoreDeletionTest {
     }
 
     assertThat(segmentFolder).isEmptyDirectory();
-    assertThat(store.storeSegment(reg(sessionId), MEDIA_SEGMENT, LATER))
+    assertThat(store.storeSegment(restarted, MEDIA_SEGMENT, LATER))
         .isEqualTo(SegmentPublication.PUBLISHED);
-    assertThat(StoredSegments.bytes(store, sessionId, MEDIA_SEGMENT)).isEqualTo(LATER);
+    assertThat(StoredSegments.bytes(store, restarted, MEDIA_SEGMENT)).isEqualTo(LATER);
   }
 
   // The server ends its stream sessions one after the other within one budget (ADR 0072).
@@ -190,19 +193,19 @@ class LocalSegmentStoreDeletionTest {
     try (var late = BoundedTask.start(this::storeMediaSegment)) {
       newEntries.awaitReached();
       deleteSessionLeavingTheFolderOf(MEDIA_SEGMENT);
-      store.storeSegment(reg(sessionId), NEXT_MEDIA_SEGMENT, LATER);
+      store.storeSegment(restarted, NEXT_MEDIA_SEGMENT, LATER);
       deletes.hold(path -> path.endsWith(MEDIA_SEGMENT));
 
       newEntries.release();
       deletes.awaitReached();
 
-      assertThat(store.segmentExists(reg(sessionId), MEDIA_SEGMENT)).isFalse();
-      assertThat(store.openSegment(reg(sessionId), MEDIA_SEGMENT)).isEmpty();
+      assertThat(store.segmentExists(restarted, MEDIA_SEGMENT)).isFalse();
+      assertThat(store.openSegment(restarted, MEDIA_SEGMENT)).isEmpty();
       deletes.release();
       assertThat(late.await(BOUND)).isEqualTo(SegmentPublication.STREAM_SESSION_ENDED);
     }
 
-    assertThat(StoredSegments.bytes(store, sessionId, NEXT_MEDIA_SEGMENT)).isEqualTo(LATER);
+    assertThat(StoredSegments.bytes(store, restarted, NEXT_MEDIA_SEGMENT)).isEqualTo(LATER);
   }
 
   @Test
@@ -216,13 +219,13 @@ class LocalSegmentStoreDeletionTest {
       newEntries.awaitReached();
       deleteSessionLeavingTheFolderOf(MEDIA_SEGMENT);
 
-      BoundedTask.runWithin(BOUND, () -> store.storeSegment(reg(sessionId), MEDIA_SEGMENT, LATER));
+      BoundedTask.runWithin(BOUND, () -> store.storeSegment(restarted, MEDIA_SEGMENT, LATER));
 
       newEntries.release();
       assertThat(late.await(BOUND)).isEqualTo(SegmentPublication.STREAM_SESSION_ENDED);
     }
 
-    assertThat(StoredSegments.bytes(store, sessionId, MEDIA_SEGMENT)).isEqualTo(LATER);
+    assertThat(StoredSegments.bytes(store, restarted, MEDIA_SEGMENT)).isEqualTo(LATER);
   }
 
   // The deletion cannot remove a folder that a file moves into meanwhile, so it leaves the folder.
@@ -334,8 +337,8 @@ class LocalSegmentStoreDeletionTest {
     restartKeepingTheFileOf("segment0.m4s");
 
     assertThat(endedFolder.resolve(MEDIA_SEGMENT)).exists();
-    assertThat(store.segmentExists(reg(sessionId), MEDIA_SEGMENT)).isFalse();
-    assertThat(store.openSegment(reg(sessionId), MEDIA_SEGMENT)).isEmpty();
+    assertThat(store.segmentExists(restarted, MEDIA_SEGMENT)).isFalse();
+    assertThat(store.openSegment(restarted, MEDIA_SEGMENT)).isEmpty();
   }
 
   @Test
@@ -424,7 +427,7 @@ class LocalSegmentStoreDeletionTest {
   private void restartKeepingTheFileOf(String fileName) {
     undeletable.set(fileName);
     store.deleteSession(reg(sessionId));
-    assertThat(store.storeSegment(reg(sessionId), NEXT_MEDIA_SEGMENT, LATER))
+    assertThat(store.storeSegment(restarted, NEXT_MEDIA_SEGMENT, LATER))
         .isEqualTo(SegmentPublication.PUBLISHED);
   }
 
