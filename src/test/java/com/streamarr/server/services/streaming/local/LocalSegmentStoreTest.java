@@ -251,10 +251,10 @@ class LocalSegmentStoreTest {
   @Test
   @DisplayName("Should reject segment name when path traversal is attempted")
   void shouldRejectSegmentNameWhenPathTraversalIsAttempted() {
-    var sessionId = UUID.randomUUID();
-    store.storeSegment(reg(sessionId), "segment0.m4s", "data".getBytes());
+    var registration = reg(UUID.randomUUID());
+    store.storeSegment(registration, "segment0.m4s", "data".getBytes());
 
-    assertThatThrownBy(() -> store.openSegment(reg(sessionId), "../../etc/passwd.m4s"))
+    assertThatThrownBy(() -> store.openSegment(registration, "../../etc/passwd.m4s"))
         .isInstanceOf(InvalidSegmentPathException.class);
   }
 
@@ -570,10 +570,10 @@ class LocalSegmentStoreTest {
   @DisplayName(
       "Should escalate an I/O failure when a media segment's stored state cannot be determined")
   void shouldEscalateIoFailureWhenMediaSegmentStoredStateCannotBeDetermined() throws Exception {
-    var sessionId = UUID.randomUUID();
-    plantUnresolvableLink(sessionId, "segment0.m4s");
+    var registration = reg(UUID.randomUUID());
+    plantUnresolvableLink(registration.streamSessionId(), "segment0.m4s");
 
-    assertThatThrownBy(() -> store.storeSegment(reg(sessionId), "segment0.m4s", new byte[] {0x47}))
+    assertThatThrownBy(() -> store.storeSegment(registration, "segment0.m4s", new byte[] {0x47}))
         .isInstanceOf(UncheckedIOException.class)
         .hasMessageContaining("segment0.m4s");
   }
@@ -583,10 +583,10 @@ class LocalSegmentStoreTest {
       "Should escalate an I/O failure when an initialization segment's stored state cannot be determined")
   void shouldEscalateIoFailureWhenInitializationSegmentStoredStateCannotBeDetermined()
       throws Exception {
-    var sessionId = UUID.randomUUID();
-    plantUnresolvableLink(sessionId, "init.mp4");
+    var registration = reg(UUID.randomUUID());
+    plantUnresolvableLink(registration.streamSessionId(), "init.mp4");
 
-    assertThatThrownBy(() -> store.storeSegment(reg(sessionId), "init.mp4", new byte[] {0x47}))
+    assertThatThrownBy(() -> store.storeSegment(registration, "init.mp4", new byte[] {0x47}))
         .isInstanceOf(UncheckedIOException.class)
         .hasMessageContaining("init.mp4");
   }
@@ -602,7 +602,7 @@ class LocalSegmentStoreTest {
   @Test
   @DisplayName("Should escalate an I/O failure when the session path is not a directory")
   void shouldEscalateIoFailureWhenSessionPathIsNotDirectory() throws Exception {
-    var sessionId = UUID.randomUUID();
+    var registration = reg(UUID.randomUUID());
     try (var volume = Jimfs.newFileSystem(Configuration.unix())) {
       // A plain file that takes the folder's name first makes every write fail as real IO.
       var occupiedVolume =
@@ -617,7 +617,7 @@ class LocalSegmentStoreTest {
       // Deliberately NOT TranscodeException: the delivery loop swallows that type as a destroy
       // race, so a genuine storage failure must surface as UncheckedIOException instead.
       assertThatThrownBy(
-              () -> occupiedStore.storeSegment(reg(sessionId), "segment0.m4s", new byte[] {0x47}))
+              () -> occupiedStore.storeSegment(registration, "segment0.m4s", new byte[] {0x47}))
           .isInstanceOf(UncheckedIOException.class)
           .hasRootCauseInstanceOf(NotDirectoryException.class);
     }
@@ -640,10 +640,10 @@ class LocalSegmentStoreTest {
   @Test
   @DisplayName("Should reject a stored segment when its path escapes the session directory")
   void shouldRejectStoredSegmentWhenPathEscapesSessionDirectory() {
-    var sessionId = UUID.randomUUID();
+    var registration = reg(UUID.randomUUID());
     var segmentData = "data".getBytes();
 
-    assertThatThrownBy(() -> store.storeSegment(reg(sessionId), "../../escaped.m4s", segmentData))
+    assertThatThrownBy(() -> store.storeSegment(registration, "../../escaped.m4s", segmentData))
         .isInstanceOf(InvalidSegmentPathException.class);
   }
 

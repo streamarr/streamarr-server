@@ -371,8 +371,8 @@ class WorkerSessionServerIT {
         assertThat(secondWake.await(Duration.ZERO)).isEqualTo(!firstWon);
       }
 
-      assertThatThrownBy(
-              () -> sessions.dispatchTo(free, registered(variantJob()), Optional.empty()))
+      var afterClose = registered(variantJob());
+      assertThatThrownBy(() -> sessions.dispatchTo(free, afterClose, Optional.empty()))
           .isInstanceOf(IllegalStateException.class);
       sessions.start();
       assertThat(sessions.dispatchTo(busy, registered(variantJob()), Optional.empty()))
@@ -1918,12 +1918,12 @@ class WorkerSessionServerIT {
         assertThat(worker.nextResponse().hasSessionAccepted()).isTrue();
         assertThat(sessions.availableSlots(SOURCE_NAMESPACE_ID)).isEqualTo(1);
         var first = variantJob();
-        var second = variantJob();
+        var second = registered(variantJob());
         assertThat(sessions.dispatch(registered(first), Optional.empty())).isPresent();
         assertThat(worker.nextResponse().getStartVariant().getJob()).isEqualTo(first);
         assertThat(sessions.availableSlots(SOURCE_NAMESPACE_ID)).isZero();
 
-        assertThatThrownBy(() -> sessions.dispatch(registered(second), Optional.empty()))
+        assertThatThrownBy(() -> sessions.dispatch(second, Optional.empty()))
             .isInstanceOf(TranscodeException.class);
 
         worker.send(
@@ -1934,8 +1934,8 @@ class WorkerSessionServerIT {
         await()
             .atMost(5, TimeUnit.SECONDS)
             .until(() -> sessions.availableSlots(SOURCE_NAMESPACE_ID) == 1);
-        assertThat(sessions.dispatch(registered(second), Optional.empty())).isPresent();
-        assertThat(worker.nextResponse().getStartVariant().getJob()).isEqualTo(second);
+        assertThat(sessions.dispatch(second, Optional.empty())).isPresent();
+        assertThat(worker.nextResponse().getStartVariant().getJob()).isEqualTo(second.job());
       } finally {
         shutdown(channel);
       }

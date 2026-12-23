@@ -166,9 +166,9 @@ class LocalSegmentStoreSoftLinkTest {
               placingSoftLinksAtFreeNamesDirectlyInside(
                   volume.getPath("/segments"), mediaFile, Integer.MAX_VALUE));
       var store = new LocalSegmentStore(linkingVolume.getPath("/segments"));
-      var sessionId = UUID.randomUUID();
+      var registration = reg(UUID.randomUUID());
 
-      assertThatThrownBy(() -> store.prepareSegment(reg(sessionId), "segment0.m4s"))
+      assertThatThrownBy(() -> store.prepareSegment(registration, "segment0.m4s"))
           .isInstanceOf(UncheckedIOException.class);
 
       assertThat(mediaFile)
