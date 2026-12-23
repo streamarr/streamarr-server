@@ -20,8 +20,9 @@ import java.util.UUID;
 import java.util.function.IntPredicate;
 
 /**
- * What decides the pauses that one stream session asks for or gets: its pending seeks, the segments
- * that its player requested and what its job attempts stored. Seek priority's monitor guards it.
+ * What decides the pauses that one start of a stream session asks for or gets: its pending seeks,
+ * the segments that its player requested and what its job attempts stored. Seek priority's monitor
+ * guards it.
  */
 final class PauseEvidence {
 
