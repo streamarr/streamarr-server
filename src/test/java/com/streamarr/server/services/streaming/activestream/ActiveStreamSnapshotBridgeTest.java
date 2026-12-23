@@ -40,12 +40,16 @@ import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicReference;
+import java.util.stream.Stream;
 import org.assertj.core.api.InstanceOfAssertFactories;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
+import org.junit.jupiter.api.Named;
 import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.MethodSource;
 
 /**
  * A snapshot looks at the disk for the segments of every stream that plays, and a disk can hang.
@@ -157,19 +161,37 @@ class ActiveStreamSnapshotBridgeTest {
             ended.getPlaybackSessionId().toString(), other.getPlaybackSessionId().toString());
   }
 
-  @Test
-  @DisplayName("Should publish the next snapshot when an earlier one could not read the disk")
-  void shouldPublishTheNextSnapshotWhenAnEarlierOneCouldNotReadTheDisk() {
+  @ParameterizedTest(name = "{0}")
+  @MethodSource("failures")
+  @DisplayName("Should publish at a later interval when an earlier snapshot failed")
+  void shouldPublishAtALaterIntervalWhenAnEarlierSnapshotFailed(Runnable failure) {
     var stream = playing();
     awaitTheLastSnapshotOf(stream);
-    segments.failTheNextLookFor(stream);
+    segments.failTheNextLookFor(stream, failure);
     bridge.onInterval();
     await().atMost(BOUND).until(segments::hasFailed);
     nats.published.clear();
 
-    bridge.onInterval();
+    await()
+        .atMost(BOUND)
+        .untilAsserted(() -> {
+          bridge.onInterval();
+          assertThat(nats.published).contains(List.of(stream.getPlaybackSessionId().toString()));
+        });
+  }
 
-    awaitTheLastSnapshotOf(stream);
+  static Stream<Named<Runnable>> failures() {
+    return Stream.of(
+        Named.of(
+            "the disk does not answer",
+            () -> {
+              throw new UncheckedIOException(new IOException("The disk does not answer"));
+            }),
+        Named.of(
+            "an Error",
+            () -> {
+              throw new StackOverflowError("The look recurses");
+            }));
   }
 
   private void awaitTheLastSnapshotOf(StreamSession... streams) {
@@ -230,6 +252,7 @@ class ActiveStreamSnapshotBridgeTest {
 
     private final AtomicReference<StreamSessionRegistration> hangsFor = new AtomicReference<>();
     private final AtomicReference<StreamSessionRegistration> failsFor = new AtomicReference<>();
+    private volatile Runnable failure = () -> {};
     private final CountDownLatch looking = new CountDownLatch(1);
     private final CountDownLatch mayGoOn = new CountDownLatch(1);
 
@@ -237,7 +260,8 @@ class ActiveStreamSnapshotBridgeTest {
       hangsFor.set(session.getRegistration());
     }
 
-    private void failTheNextLookFor(StreamSession session) {
+    private void failTheNextLookFor(StreamSession session, Runnable failure) {
+      this.failure = failure;
       failsFor.set(session.getRegistration());
     }
 
@@ -256,7 +280,7 @@ class ActiveStreamSnapshotBridgeTest {
     @Override
     public boolean segmentExists(StreamSessionRegistration registration, String segmentName) {
       if (registration.equals(failsFor.get()) && failsFor.getAndSet(null) != null) {
-        throw new UncheckedIOException(new IOException("The disk does not answer"));
+        failure.run();
       }
 
       if (registration.equals(hangsFor.get()) && hangsFor.getAndSet(null) != null) {
