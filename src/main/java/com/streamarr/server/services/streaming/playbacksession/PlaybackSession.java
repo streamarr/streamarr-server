@@ -119,6 +119,10 @@ class PlaybackSession {
   private NextStep applyNow(PlaybackSessionEvent event) {
     var transition = state.after(event);
     state = transition.state();
+    if (transition.countsAsAccess()) {
+      lastAccessedAt = clock.instant();
+    }
+
     return transition.step();
   }
 
@@ -491,39 +495,6 @@ class PlaybackSession {
 
     var reported = liveStreamSessions.get(playing.registration()).getLastAccessedAt();
     return reported.isAfter(lastAccessedAt) ? reported : lastAccessedAt;
-  }
-
-  /**
-   * The client reported that its player could not play the format of {@code streamSessionId}. A
-   * stream session that the playback session never started changes nothing.
-   */
-  Optional<FormatAttemptReservation> clientReportedAFormatError(
-      UUID streamSessionId, PlaybackFormatFailure reason) {
-    return locked(() ->
-        registrationOf(streamSessionId)
-            .map(failed -> new StreamSessionFailure.ClientReportedFormatError(failed, reason))
-            .flatMap(failure ->
-                becoming(
-                    state.recoveringOrHoldingBack(
-                        failure, Optional.empty(), aNewStreamSession()))));
-  }
-
-  // A client names a stream session by its identifier. The playback session starts each of its
-  // stream sessions once, so an identifier belongs to one registration here.
-  private Optional<StreamSessionRegistration> registrationOf(UUID streamSessionId) {
-    return state.streamSessions().stream()
-        .filter(registration -> registration.streamSessionId().equals(streamSessionId))
-        .findFirst();
-  }
-
-  /**
-   * A worker reported that a stream session failed. {@code reported} holds what the streaming
-   * service held for that stream session before this lock section.
-   */
-  Optional<FormatAttemptReservation> workerReportedAFailure(
-      StreamSessionFailure failure, ReportedStreamSession reported) {
-    return locked(
-        () -> becoming(state.afterAWorkersReport(failure, reported, aNewStreamSession())));
   }
 
   private static StreamSessionRegistration aNewStreamSession() {

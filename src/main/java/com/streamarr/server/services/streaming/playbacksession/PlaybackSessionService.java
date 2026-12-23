@@ -123,7 +123,7 @@ public class PlaybackSessionService implements AutoCloseable {
 
     var first =
         FormatAttemptPlanner.planTheFirstFormatAttempt(
-            StreamSessionRegistration.forNewStreamSession(), requestedQuality(command));
+            aNewStreamSession(), requestedQuality(command));
     var registered = register(command, first);
     if (registered.isEmpty()) {
       return Outcome.rejected(new StartPlaybackSessionRejection.PlaybackSessionIdInUse());
@@ -345,9 +345,11 @@ public class PlaybackSessionService implements AutoCloseable {
         // session (ADR 0119).
         .filter(playback -> !playback.startedAgain())
         .flatMap(playback -> {
-          playback
-              .clientReportedAFormatError(command.streamSessionId(), command.reason())
-              .ifPresent(this::scheduleAfterChange);
+          carryOut(
+              playback,
+              playback.apply(
+                  new PlaybackSessionEvent.FormatErrorReported(
+                      command.streamSessionId(), command.reason(), aNewStreamSession())));
           return playback.snapshot();
         });
   }
@@ -822,7 +824,11 @@ public class PlaybackSessionService implements AutoCloseable {
                 .streamSession(failed.map(StreamSession::facts))
                 .endedNormally(failed.flatMap(StreamSession::getNormalEnd).isPresent())
                 .build();
-        playback.workerReportedAFailure(failure, reported).ifPresent(this::scheduleAfterChange);
+        carryOut(
+            playback,
+            playback.apply(
+                new PlaybackSessionEvent.WorkerReportedFailure(
+                    failure, reported, aNewStreamSession())));
       }
     } catch (RuntimeException exception) {
       discardAfterFailure(playback, exception);
@@ -1103,16 +1109,35 @@ public class PlaybackSessionService implements AutoCloseable {
         // Nothing changed that a subscriber or a stream session must hear of.
       }
       case NextStep.AnnounceChange() -> changed(playback);
-      case NextStep.StopStreamSessions(var registrations, var announcement) -> {
-        try {
-          if (announcement == NextStep.Announcement.BEFORE_THE_STOPS) {
-            changed(playback);
-          }
-        } finally {
-          streamingService.destroySessions(registrations);
-        }
-      }
+      case NextStep.StopStreamSessions stop -> stop(playback, stop);
     }
+  }
+
+  // Nothing succeeds a stream session when its change could not be announced.
+  private void stop(PlaybackSession playback, NextStep.StopStreamSessions step) {
+    try {
+      if (step.announcement() == NextStep.Announcement.BEFORE_THE_STOPS) {
+        changed(playback);
+      }
+    } finally {
+      streamingService.destroySessions(step.registrations());
+    }
+
+    step.retirement().ifPresent(retirement -> schedule(playback, retirement));
+  }
+
+  private void schedule(PlaybackSession playback, NextStep.Retirement retirement) {
+    schedule(
+        FormatAttemptReservation.builder()
+            .playback(playback)
+            .retired(retirement.retired())
+            .next(retirement.successor())
+            .trackSwitch(Optional.empty())
+            .build());
+  }
+
+  private static StreamSessionRegistration aNewStreamSession() {
+    return StreamSessionRegistration.forNewStreamSession();
   }
 
   private void changed(PlaybackSession playback) {

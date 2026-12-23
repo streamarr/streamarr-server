@@ -19,6 +19,7 @@ import com.streamarr.server.services.streaming.decision.QualityLadderService;
 import com.streamarr.server.services.streaming.decision.ViewerLimits;
 import com.streamarr.server.services.streaming.playbacksession.FailedFormatAttempt.StreamSessionOutput;
 import com.streamarr.server.services.streaming.playbacksession.NextStep.Announcement;
+import com.streamarr.server.services.streaming.playbacksession.NextStep.Retirement;
 import java.time.Duration;
 import java.util.HashMap;
 import java.util.HashSet;
@@ -27,6 +28,7 @@ import java.util.Map;
 import java.util.Optional;
 import java.util.OptionalInt;
 import java.util.Set;
+import java.util.UUID;
 import java.util.stream.Stream;
 import lombok.Builder;
 import lombok.NonNull;
@@ -160,6 +162,10 @@ record PlaybackSessionState(
   /** The state after {@code event}, and what the service does next. */
   Transition after(@NonNull PlaybackSessionEvent event) {
     return switch (event) {
+      case PlaybackSessionEvent.FormatErrorReported(var streamSessionId, var reason, var next) ->
+          retiringWhatIsReplacedIn(afterAFormatErrorIn(streamSessionId, reason, next));
+      case PlaybackSessionEvent.WorkerReportedFailure(var failure, var reported, var next) ->
+          retiringWhatIsReplacedIn(afterAWorkersReport(failure, reported, next));
       case PlaybackSessionEvent.FirstMediaSegmentStored(var registration) ->
           Transition.quiet(with(trackSwitches.afterTheFirstMediaSegmentOf(registration, current)));
       case PlaybackSessionEvent.AudioTrackFetched(var registration, var streamIndex) ->
@@ -185,9 +191,8 @@ record PlaybackSessionState(
       return Transition.quiet(this);
     }
 
-    return new Transition(
-        toBuilder().status(Status.CLOSED).build(),
-        new NextStep.StopStreamSessions(streamSessions, Announcement.BEFORE_THE_STOPS));
+    return Transition.stopping(
+        toBuilder().status(Status.CLOSED).build(), streamSessions, Announcement.BEFORE_THE_STOPS);
   }
 
   boolean isClosed() {
@@ -573,14 +578,39 @@ record PlaybackSessionState(
     return isCurrentAttempt(registration) && endedNormally();
   }
 
-  /**
-   * The state after a worker's {@code failure}. {@code reported} holds what the streaming service
-   * held for that stream session, and {@code next} is the stream session of a recovery.
-   */
-  PlaybackSessionState afterAWorkersReport(
-      @NonNull StreamSessionFailure failure,
-      @NonNull ReportedStreamSession reported,
-      @NonNull StreamSessionRegistration next) {
+  // A format attempt in place of another, or playback that failed, leaves the service work. It
+  // counts as the client's access, so the retention starts again.
+  private Transition retiringWhatIsReplacedIn(PlaybackSessionState changed) {
+    var failed = changed.current instanceof CurrentFormatAttempt.Failed;
+    if (current.registration().equals(changed.current.registration())
+        && (!failed || current instanceof CurrentFormatAttempt.Failed)) {
+      return Transition.quiet(changed);
+    }
+
+    var successor = changed.awaited().map(PlannedStreamSession::registration);
+    return Transition.retiring(changed, new Retirement(current.registration(), successor));
+  }
+
+  private PlaybackSessionState afterAFormatErrorIn(
+      UUID streamSessionId, PlaybackFormatFailure reason, StreamSessionRegistration next) {
+    return registrationOf(streamSessionId)
+        .map(failed -> new StreamSessionFailure.ClientReportedFormatError(failed, reason))
+        .map(failure -> recoveringOrHoldingBack(failure, Optional.empty(), next))
+        .orElse(this);
+  }
+
+  // A client names a stream session by its identifier. The playback session starts each of its
+  // stream sessions once, so an identifier belongs to one registration here.
+  private Optional<StreamSessionRegistration> registrationOf(UUID streamSessionId) {
+    return streamSessions.stream()
+        .filter(registration -> registration.streamSessionId().equals(streamSessionId))
+        .findFirst();
+  }
+
+  private PlaybackSessionState afterAWorkersReport(
+      StreamSessionFailure failure,
+      ReportedStreamSession reported,
+      StreamSessionRegistration next) {
     var learned = keepingTheChosenEndOf(failure.registration(), reported.streamSession());
     if (reported.endedNormally()) {
       return learned;
@@ -670,14 +700,12 @@ record PlaybackSessionState(
         .orElse(learned);
   }
 
-  /**
-   * The state after {@code failure} of the stream session that plays, or of a retired one. The
-   * failure waits while a track switch starts beside it.
-   */
-  PlaybackSessionState recoveringOrHoldingBack(
-      @NonNull StreamSessionFailure failure,
-      @NonNull Optional<StreamSessionOutput> output,
-      @NonNull StreamSessionRegistration next) {
+  // A failure of the stream session that plays, or of a retired one. It waits while a track switch
+  // starts beside what plays.
+  private PlaybackSessionState recoveringOrHoldingBack(
+      StreamSessionFailure failure,
+      Optional<StreamSessionOutput> output,
+      StreamSessionRegistration next) {
     var late = Optional.ofNullable(retired.get(failure.registration()));
     if (late.isPresent()) {
       return learningTheLateFailure(late.get(), failure);

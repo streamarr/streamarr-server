@@ -180,10 +180,7 @@ class PlaybackSessionTransitionsTest {
       "Should keep what the first stream session offered when a later stream session starts")
   void shouldKeepWhatTheFirstStreamSessionOfferedWhenALaterStreamSessionStarts() {
     playback.streamSessionStarted(directPlayOf(firstRegistration));
-    var next =
-        reportAFormatErrorIn(firstRegistration)
-            .flatMap(FormatAttemptReservation::next)
-            .orElseThrow();
+    var next = pendingAfter(formatErrorIn(firstRegistration), directPlayOf(firstRegistration));
     var withoutSubtitleTracks =
         encodeBuilder(next).mediaProbe(PROBE_WITHOUT_SUBTITLE_TRACKS).build();
 
@@ -351,14 +348,16 @@ class PlaybackSessionTransitionsTest {
     assertThat(step)
         .isEqualTo(
             new NextStep.StopStreamSessions(
-                Set.of(firstRegistration, beside), NextStep.Announcement.BEFORE_THE_STOPS));
+                Set.of(firstRegistration, beside),
+                NextStep.Announcement.BEFORE_THE_STOPS,
+                Optional.empty()));
     assertThat(owners.ownerOf(firstRegistration)).isEmpty();
     assertThat(owners.ownerOf(beside)).isEmpty();
     assertThat(playback.apply(new PlaybackSessionEvent.Closed())).isEqualTo(NOTHING);
     assertThat(playback.isOpen()).isFalse();
     assertThat(playback.snapshot()).isEmpty();
     assertThat(playback.activity()).isEmpty();
-    assertThat(reportAFormatErrorIn(firstRegistration)).isEmpty();
+    assertThat(reportAFormatErrorIn(firstRegistration)).isEqualTo(NOTHING);
     assertThat(
             playback.apply(
                 new PlaybackSessionEvent.AudioTrackFetched(firstRegistration, FRENCH_STREAM)))
@@ -394,7 +393,7 @@ class PlaybackSessionTransitionsTest {
     assertThat(step)
         .isEqualTo(
             new NextStep.StopStreamSessions(
-                Set.of(playing.getRegistration()), NextStep.Announcement.NONE));
+                Set.of(playing.getRegistration()), NextStep.Announcement.NONE, Optional.empty()));
     assertThat(startedAgain.isOpen()).isFalse();
     assertThat(startedAgain.observedState()).isEmpty();
     assertThat(startedAgain.activity()).isEmpty();
@@ -481,7 +480,7 @@ class PlaybackSessionTransitionsTest {
     playback.streamSessionStarted(failed);
     var before = playback.snapshot().orElseThrow();
 
-    var work = report(failure.of(firstRegistration), failed).orElseThrow();
+    var step = report(failure.of(firstRegistration), failed);
 
     var after = playback.snapshot().orElseThrow();
     var expected =
@@ -489,13 +488,16 @@ class PlaybackSessionTransitionsTest {
             .endsPlaybackWith()
             .<PlaybackFormatAttempt>map(
                 reason -> new PlaybackFormatAttempt.Failed(firstRegistration, reason))
-            .orElseGet(() -> new PlaybackFormatAttempt.Pending(work.next().orElseThrow()));
-    assertThat(work.playback()).isSameAs(playback);
-    assertThat(work.retired()).isEqualTo(firstRegistration);
-    assertThat(work.trackSwitch()).isEmpty();
+            .orElseGet(() -> new PlaybackFormatAttempt.Pending(successorIn(step).orElseThrow()));
+    assertThat(step)
+        .isEqualTo(
+            new NextStep.StopStreamSessions(
+                Set.of(),
+                NextStep.Announcement.BEFORE_THE_STOPS,
+                Optional.of(new NextStep.Retirement(firstRegistration, successorIn(step)))));
     assertThat(after.currentFormatAttempt()).isEqualTo(expected);
     assertThat(owners.ownerOf(firstRegistration)).isEmpty();
-    work.next().ifPresent(next -> assertThat(owners.ownerOf(next)).contains(playback));
+    successorIn(step).ifPresent(next -> assertThat(owners.ownerOf(next)).contains(playback));
     assertKeptEveryFailedFormatAttempt(before, after, failure.name());
   }
 
@@ -542,8 +544,9 @@ class PlaybackSessionTransitionsTest {
     playback.streamSessionStarted(session);
     var other = copyOf(StreamSessionRegistration.forNewStreamSession());
 
-    assertThat(reportAFormatErrorIn(other.getRegistration())).isEmpty();
-    assertThat(report(Failure.A_COPY_OUTPUT_MISMATCH.of(other.getRegistration()), other)).isEmpty();
+    assertThat(reportAFormatErrorIn(other.getRegistration())).isEqualTo(NOTHING);
+    assertThat(report(Failure.A_COPY_OUTPUT_MISMATCH.of(other.getRegistration()), other))
+        .isEqualTo(NOTHING);
     assertThat(playback.snapshot().orElseThrow().currentFormatAttempt())
         .isEqualTo(new PlaybackFormatAttempt.Ready(session));
   }
@@ -694,9 +697,8 @@ class PlaybackSessionTransitionsTest {
 
   private StreamSession failTheFirstStreamSessionBeforeItsCreationReturns() {
     var recovery =
-        report(Failure.A_COPY_OUTPUT_MISMATCH.of(firstRegistration), copyOf(firstRegistration))
-            .flatMap(FormatAttemptReservation::next)
-            .orElseThrow();
+        pendingAfter(
+            Failure.A_COPY_OUTPUT_MISMATCH.of(firstRegistration), copyOf(firstRegistration));
     return encodeBuilder(recovery).mediaProbe(PROBE_WITHOUT_SUBTITLE_TRACKS).build();
   }
 
@@ -712,7 +714,7 @@ class PlaybackSessionTransitionsTest {
 
   private StreamSessionRegistration pendingAfter(
       StreamSessionFailure failure, StreamSession failed) {
-    return report(failure, failed).flatMap(FormatAttemptReservation::next).orElseThrow();
+    return successorIn(report(failure, failed)).orElseThrow();
   }
 
   private TrackSwitchId switchTo(int audioTrackPosition) {
@@ -754,30 +756,29 @@ class PlaybackSessionTransitionsTest {
     return playback.commandBeside(id).registration();
   }
 
-  private Optional<FormatAttemptReservation> reportAFormatErrorIn(
-      StreamSessionRegistration registration) {
-    return playback.clientReportedAFormatError(
-        registration.streamSessionId(), PlaybackFormatFailure.UNSUPPORTED_FORMAT);
+  private NextStep reportAFormatErrorIn(StreamSessionRegistration registration) {
+    return reportTo(playback, formatErrorIn(registration), Optional.empty());
   }
 
-  private Optional<FormatAttemptReservation> report(
-      StreamSessionFailure failure, StreamSession session) {
+  private NextStep report(StreamSessionFailure failure, StreamSession session) {
     return reportTo(playback, failure, Optional.of(session));
   }
 
-  private static Optional<FormatAttemptReservation> reportTo(
+  private static NextStep reportTo(
       PlaybackSession playback, StreamSessionFailure failure, Optional<StreamSession> session) {
+    var next = StreamSessionRegistration.forNewStreamSession();
     if (failure instanceof StreamSessionFailure.ClientReportedFormatError formatError) {
-      return playback.clientReportedAFormatError(
-          formatError.registration().streamSessionId(), formatError.reason());
+      return playback.apply(
+          new PlaybackSessionEvent.FormatErrorReported(
+              formatError.registration().streamSessionId(), formatError.reason(), next));
     }
 
-    return playback.workerReportedAFailure(
-        failure,
+    var reported =
         ReportedStreamSession.builder()
             .streamSession(session.map(StreamSession::facts))
             .endedNormally(false)
-            .build());
+            .build();
+    return playback.apply(new PlaybackSessionEvent.WorkerReportedFailure(failure, reported, next));
   }
 
   private static void assertKeptEveryFailedFormatAttempt(
@@ -838,9 +839,15 @@ class PlaybackSessionTransitionsTest {
   }
 
   private static Set<StreamSessionRegistration> stoppedBy(NextStep step) {
-    return step instanceof NextStep.StopStreamSessions(var registrations, _)
+    return step instanceof NextStep.StopStreamSessions(var registrations, _, _)
         ? registrations
         : Set.of();
+  }
+
+  private static Optional<StreamSessionRegistration> successorIn(NextStep step) {
+    return step instanceof NextStep.StopStreamSessions(_, _, var retirement)
+        ? retirement.flatMap(NextStep.Retirement::successor)
+        : Optional.empty();
   }
 
   private static StreamSession copyOf(StreamSessionRegistration registration) {
@@ -1047,7 +1054,7 @@ class PlaybackSessionTransitionsTest {
     private final Map<StreamSessionRegistration, StreamSession> created = new HashMap<>();
     private final Set<StreamSessionRegistration> planned = new HashSet<>();
     private final Set<StreamSessionRegistration> namedToEnd = new HashSet<>();
-    private final Deque<FormatAttemptReservation> queuedRecoveries = new ArrayDeque<>();
+    private final Deque<NextStep.Retirement> queuedRecoveries = new ArrayDeque<>();
     private final Deque<CreateStreamSessionCommand> startingRecoveries = new ArrayDeque<>();
     private final Scenario scenario;
     private final List<Event> order;
@@ -1364,14 +1371,31 @@ class PlaybackSessionTransitionsTest {
 
     private void fail(StreamSessionFailure failure) {
       var failed = Optional.ofNullable(created.get(failure.registration()));
-      reportTo(session, failure, failed).ifPresent(this::queue);
+      carryOut(reportTo(session, failure, failed));
+    }
+
+    // The service hands what retires to its executor.
+    private void carryOut(NextStep step) {
+      switch (step) {
+        case NextStep.DoNothing(), NextStep.AnnounceChange() -> {
+          // No stream session starts or ends.
+        }
+        case NextStep.StopStreamSessions(var registrations, _, var retirement) -> {
+          registrations.forEach(this::name);
+          retirement.ifPresent(this::queue);
+        }
+      }
     }
 
     private void queue(FormatAttemptReservation work) {
-      assertThat(closedWith).as(described("work after the close")).isEmpty();
       assertThat(work.playback()).isSameAs(session);
-      work.next().ifPresent(planned::add);
-      queuedRecoveries.add(work);
+      queue(new NextStep.Retirement(work.retired(), work.next()));
+    }
+
+    private void queue(NextStep.Retirement retirement) {
+      assertThat(closedWith).as(described("work after the close")).isEmpty();
+      retirement.successor().ifPresent(planned::add);
+      queuedRecoveries.add(retirement);
     }
 
     // The oldest first, and also the work that a started recovery queues while the count lasts.
@@ -1396,20 +1420,21 @@ class PlaybackSessionTransitionsTest {
     private void startAtOnce(FormatAttemptReservation work) {
       assertThat(closedWith).as(described("work after the close")).isEmpty();
       assertThat(work.playback()).isSameAs(session);
-      commandAfterTheEndOf(work).ifPresent(this::finishTheStart);
+      work.next().ifPresent(planned::add);
+      commandAfterTheEndOf(new NextStep.Retirement(work.retired(), work.next()))
+          .ifPresent(this::finishTheStart);
     }
 
     // As the service does, a recovery starts nothing once the playback session closed, and a
     // stream session whose format attempt another one replaced meanwhile is never created.
     private Optional<CreateStreamSessionCommand> commandAfterTheEndOf(
-        FormatAttemptReservation work) {
+        NextStep.Retirement retirement) {
       if (!session.isOpen()) {
         return Optional.empty();
       }
 
-      name(work.retired());
-      work.next().ifPresent(planned::add);
-      return work.next().flatMap(this::commandFor);
+      name(retirement.retired());
+      return retirement.successor().flatMap(this::commandFor);
     }
 
     private void finishTheStart(CreateStreamSessionCommand command) {
@@ -1533,7 +1558,7 @@ class PlaybackSessionTransitionsTest {
       mayLive.add(now.currentFormatAttempt().registration());
       switchBeside.flatMap(_ -> switchStream).ifPresent(mayLive::add);
       switchAfterTheEncode.flatMap(_ -> switchStream).ifPresent(mayLive::add);
-      queuedRecoveries.forEach(work -> mayLive.add(work.retired()));
+      queuedRecoveries.forEach(retirement -> mayLive.add(retirement.retired()));
       return mayLive;
     }
 
