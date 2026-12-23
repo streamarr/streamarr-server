@@ -234,8 +234,8 @@ record PlaybackSessionState(
     return Optional.empty();
   }
 
-  /** The stream session that the current format attempt waits for. */
-  Optional<PlannedStreamSession> awaited() {
+  // The stream session that the current format attempt waits for.
+  private Optional<PlannedStreamSession> awaited() {
     if (current instanceof CurrentFormatAttempt.Pending pending) {
       return Optional.of(pending.planned());
     }
@@ -665,8 +665,8 @@ record PlaybackSessionState(
         .isPresent();
   }
 
-  /** {@code next} takes the current format attempt's place and waits for its stream session. */
-  PlaybackSessionState awaiting(@NonNull CurrentFormatAttempt.Pending next) {
+  // The next format attempt takes the current one's place and waits for its stream session.
+  private PlaybackSessionState awaiting(CurrentFormatAttempt.Pending next) {
     var waiting = withStreamSession(next.registration()).followedBy(next);
     var counted = waiting.with(waiting.decisions.startingAnother());
     if (!next.planned().spendsAFormatAttempt()) {
@@ -676,9 +676,8 @@ record PlaybackSessionState(
     return counted.with(counted.formatFailureHistory.withASpentFormatAttempt());
   }
 
-  /** The pending format attempt while it waits for stream session {@code registration}. */
-  Optional<CurrentFormatAttempt.Pending> pendingOn(
-      @NonNull StreamSessionRegistration registration) {
+  // The pending format attempt while it waits for that stream session.
+  private Optional<CurrentFormatAttempt.Pending> pendingOn(StreamSessionRegistration registration) {
     if (!isClosed()
         && current instanceof CurrentFormatAttempt.Pending pending
         && pending.registration().equals(registration)) {
@@ -1004,8 +1003,7 @@ record PlaybackSessionState(
         .filter(_ -> failure.returnsAStartingTrackSwitch());
   }
 
-  /** Playback ended with {@code reason}. */
-  PlaybackSessionState failing(@NonNull PlaybackSessionFailure reason) {
+  private PlaybackSessionState failing(PlaybackSessionFailure reason) {
     return followedBy(
         new CurrentFormatAttempt.Failed(current.registration(), reason, current.choice()));
   }
@@ -1327,14 +1325,10 @@ record PlaybackSessionState(
     return rendition.named().or(viewerChoices::chosenRendition);
   }
 
-  /**
-   * Switch {@code id} to {@code track} starts the stream session {@code next}. A worker with one
-   * transcode slot refuses an encode beside another, so an encode ends before its replacement.
-   */
-  PlaybackSessionState opening(
-      @NonNull TrackSwitchId id,
-      @NonNull ChosenTrack track,
-      @NonNull StreamSessionRegistration next) {
+  // A worker with one transcode slot refuses an encode beside another, so an encode ends before its
+  // replacement.
+  private PlaybackSessionState opening(
+      TrackSwitchId id, ChosenTrack track, StreamSessionRegistration next) {
     var output = StreamSessionOutput.of(playing().orElseThrow());
     var before = knowingTheEndThatTheCopyFound();
     var opened = before.openedOnTheEarlierChoices(id, track);
@@ -1379,8 +1373,8 @@ record PlaybackSessionState(
         .with(trackSwitches.opening(trackSwitch, current));
   }
 
-  /** Every later format attempt plays {@code track} from the viewer's position. */
-  PlaybackSessionState choosing(@NonNull ChosenTrack track) {
+  // Every later format attempt plays the track from the viewer's position.
+  private PlaybackSessionState choosing(ChosenTrack track) {
     var chosen =
         switch (track) {
           case ChosenTrack.Audio(var trackPosition, var position, _) ->
@@ -1449,19 +1443,19 @@ record PlaybackSessionState(
     return toBuilder().current(changed).build();
   }
 
-  PlaybackSessionState with(@NonNull ViewerChoices changed) {
+  private PlaybackSessionState with(ViewerChoices changed) {
     return toBuilder().viewerChoices(changed).build();
   }
 
-  PlaybackSessionState with(@NonNull KnownMediaEnds changed) {
+  private PlaybackSessionState with(KnownMediaEnds changed) {
     return toBuilder().knownMediaEnds(changed).build();
   }
 
-  PlaybackSessionState with(@NonNull FormatFailureHistory changed) {
+  private PlaybackSessionState with(FormatFailureHistory changed) {
     return toBuilder().formatFailureHistory(changed).build();
   }
 
-  PlaybackSessionState with(@NonNull FormatAttemptDecisions changed) {
+  private PlaybackSessionState with(FormatAttemptDecisions changed) {
     return toBuilder().decisions(changed).build();
   }
 
@@ -1597,7 +1591,7 @@ record PlaybackSessionState(
         .orElse(this);
   }
 
-  /** What the next format attempt starts from. */
+  // What the next format attempt starts from.
   FormatAttemptBasis basis() {
     return FormatAttemptBasis.builder()
         .command(origin.command().orElseThrow())
