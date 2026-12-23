@@ -211,7 +211,7 @@ public class PlaybackSessionService implements AutoCloseable {
   // lock of the new playback session comes inside it, and is free because nobody can see it yet.
   private Optional<PlaybackSession> hold(PlaybackSession playback) {
     var holder = Optional.ofNullable(sessions.get(playback.id()));
-    if (holder.isPresent() && !holder.get().hasClosed()) {
+    if (holder.isPresent() && holder.get().isOpen()) {
       return Optional.empty();
     }
 

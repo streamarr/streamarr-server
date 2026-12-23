@@ -31,8 +31,7 @@ class PlaybackSession {
   // The live stream sessions behind the state's ready format attempts, for readers and for what
   // each stream session finds as it plays.
   private final Map<StreamSessionRegistration, StreamSession> liveStreamSessions = new HashMap<>();
-  // Volatile, because hasClosed() reads it without the lock.
-  private volatile PlaybackSessionState state;
+  private PlaybackSessionState state;
   private Instant lastAccessedAt;
 
   /** A playback session whose first format attempt, {@code first}, is pending. */
@@ -248,14 +247,6 @@ class PlaybackSession {
   // Waits for an end in progress, which first removes the stream session and then closes.
   boolean isOpen() {
     return locked(() -> !isClosed());
-  }
-
-  /**
-   * Whether the playback session has closed, without waiting for its lock. Every start asks it
-   * under the start lock.
-   */
-  boolean hasClosed() {
-    return isClosed();
   }
 
   private boolean isClosed() {
