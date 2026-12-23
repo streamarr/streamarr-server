@@ -392,9 +392,11 @@ record PlaybackSessionState(
     }
 
     var output = beside.map(OpenTrackSwitch.StartingBeside::replacedOutput);
-    // Recovery can play the chosen track in another format unless that track already ended.
-    // In that case keep the refusal and play the earlier track at the viewer's position.
-    if (failure instanceof ReplacementFailure.AudioTrackEnded) {
+    // Recovery can play the chosen track in another format unless that track already ended or the
+    // stored extraction lost it. In that case keep the refusal and play the earlier track at the
+    // viewer's position.
+    if (failure instanceof ReplacementFailure.AudioTrackEnded
+        || failure instanceof ReplacementFailure.TrackNotServed) {
       return abandoned
           .startingLaterFormatAttemptsAt(trackSwitch.track().position())
           .recovering(heldBack.get(), output, next);

@@ -1031,6 +1031,32 @@ class SubtitleTrackSwitchTest {
     assertThat(liveStreamSessions()).containsExactly(streamIdOf(recovered));
   }
 
+  // The stored extraction lost the track, so no format attempt after the failed copy plays it.
+  @Test
+  @DisplayName(
+      "Should refuse the switch and recover on the earlier subtitle choice when the replaced copy"
+          + " fails while a replacement without the chosen track starts")
+  void shouldRecoverOnTheEarlierChoiceWhenTheReplacementOfAFailedCopyLacksTheTrack() {
+    var started = acceptedPlayback(playback.start(command));
+    storeExtraction(ENGLISH, FRENCH);
+    whileTheNextStreamSessionStarts =
+        () -> {
+          storeExtraction(ENGLISH);
+          failTheCopyOf(started);
+        };
+
+    var outcome = switchTo(started, OptionalInt.of(1));
+
+    assertThat(rejectionOf(outcome))
+        .isEqualTo(new SubtitleTrackSwitchRejection.SubtitleTrackNotExtracted());
+    assertThat(creations.getLast().videoFormatConstraint())
+        .isEqualTo(VideoFormatConstraint.ENCODE_ONLY);
+    assertThat(creations.getLast().subtitleTrackChoice())
+        .isEqualTo(new SubtitleTrackChoice.LanguagePreferences());
+    assertThat(creations.getLast().startPosition()).contains(VIEWER_POSITION);
+    assertThat(liveStreamSessions()).containsExactly(streamIdOf(current(started)));
+  }
+
   // A transcode slot holds one encode. The replacement of an encode encodes too, so on a worker
   // with one slot it could never start beside the stream session that it replaces.
   @Test
