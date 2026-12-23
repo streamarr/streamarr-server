@@ -202,13 +202,15 @@ public class ProducerLifecycleService {
   }
 
   // Stops another stream session's left variant with no session mutex held, then runs the next
-  // step under this stream session's lock, which learns whether a left variant stopped.
+  // step under this stream session's lock, which learns whether a left variant stopped. A stream
+  // session that ended since the look at the job slots needs no room.
   private <T> T withSessionVariantsAfterReclaim(
       StreamSessionRegistration registration,
       SlotShortage shortage,
       BiFunction<Boolean, SessionVariantsLookup, T> next) {
     var stopped =
         shortage.any()
+            && runtimeRegistry.find(registration).isPresent()
             && stopLeftVariantOfAnotherStreamSession(registration.streamSessionId(), shortage);
     return withSessionVariants(registration, lookup -> next.apply(stopped, lookup));
   }
