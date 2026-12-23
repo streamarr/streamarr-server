@@ -1,7 +1,7 @@
 package com.streamarr.server.services.streaming.playbacksession;
 
 import com.streamarr.server.domain.streaming.ShortCopy;
-import com.streamarr.server.domain.streaming.StreamSession;
+import com.streamarr.server.domain.streaming.StreamSessionFacts;
 import java.time.Duration;
 import java.util.Optional;
 import java.util.OptionalInt;
@@ -19,19 +19,18 @@ record KnownMediaEnds(@NonNull Optional<Duration> chosenEnd, @NonNull Optional<D
   }
 
   /** The end that the stream session that became current fixed for its audio track. */
-  KnownMediaEnds withTheChosenEndOf(@NonNull StreamSession current) {
-    return new KnownMediaEnds(current.getFixedMediaEnd(), foundEnd);
+  KnownMediaEnds withTheChosenEndOf(@NonNull StreamSessionFacts current) {
+    return new KnownMediaEnds(current.fixedMediaEnd(), foundEnd);
   }
 
   /** The end that a failed stream session fixed, when no end is chosen yet. */
-  KnownMediaEnds orTheChosenEndOf(@NonNull StreamSession failed) {
-    return new KnownMediaEnds(chosenEnd.or(failed::getFixedMediaEnd), foundEnd);
+  KnownMediaEnds orTheChosenEndOf(@NonNull StreamSessionFacts failed) {
+    return new KnownMediaEnds(chosenEnd.or(failed::fixedMediaEnd), foundEnd);
   }
 
-  /** Where every source stream of the replaced stream session ended, once its copy found it. */
-  KnownMediaEnds withEndsFoundBy(@NonNull StreamSession replaced) {
-    var found =
-        replaced.getShortCopy().filter(ShortCopy::everySourceStreamEnded).map(ShortCopy::mediaEnd);
+  /** Where every source stream ended, once the replaced stream session's copy found it. */
+  KnownMediaEnds withTheEndFoundBy(@NonNull Optional<ShortCopy> shortCopy) {
+    var found = shortCopy.filter(ShortCopy::everySourceStreamEnded).map(ShortCopy::mediaEnd);
     return new KnownMediaEnds(chosenEnd, found.or(() -> foundEnd));
   }
 
@@ -45,18 +44,18 @@ record KnownMediaEnds(@NonNull Optional<Duration> chosenEnd, @NonNull Optional<D
   }
 
   /** An encoded rendition plays to the end of its group, including any silence (ADR 0043). */
-  KnownMediaEnds forTheEncodedRendition(@NonNull StreamSession playing) {
-    return new KnownMediaEnds(Optional.of(playing.getMediaEnd()), foundEnd);
+  KnownMediaEnds forTheEncodedRendition(@NonNull StreamSessionFacts playing) {
+    return new KnownMediaEnds(Optional.of(playing.mediaEnd()), foundEnd);
   }
 
   /** A new default without a chosen encode chooses its own end (ADR 0064). */
-  KnownMediaEnds forTheRenditionAudioTrack(@NonNull StreamSession playing, int trackPosition) {
-    var sessionTrack = playing.getMediaProbe().sessionAudioTrackPosition();
+  KnownMediaEnds forTheRenditionAudioTrack(@NonNull StreamSessionFacts playing, int trackPosition) {
+    var sessionTrack = playing.mediaProbe().sessionAudioTrackPosition();
     if (!sessionTrack.equals(OptionalInt.of(trackPosition))) {
       return new KnownMediaEnds(Optional.empty(), foundEnd);
     }
 
-    return new KnownMediaEnds(playing.getFixedMediaEnd(), foundEnd);
+    return new KnownMediaEnds(playing.fixedMediaEnd(), foundEnd);
   }
 
   /** A failed audio switch's earlier track takes back its chosen end. The found end stays. */

@@ -1,8 +1,11 @@
 package com.streamarr.server.services.streaming;
 
+import static com.streamarr.server.fixtures.StreamSessionFixture.defaultLadderSessionBuilder;
+import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 import com.streamarr.server.domain.streaming.VideoRange;
+import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
@@ -13,6 +16,7 @@ import java.util.function.UnaryOperator;
 import java.util.stream.Stream;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Tag;
+import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.MethodSource;
 
@@ -39,6 +43,19 @@ class PlaybackDecisionTest {
     assertThatThrownBy(decision::build)
         .isInstanceOf(NullPointerException.class)
         .hasMessageContaining(omitted);
+  }
+
+  @Test
+  @DisplayName(
+      "Should name the largest variant of the start when the caller's list of variants changes")
+  void shouldNameTheLargestVariantOfTheStartWhenTheCallersListOfVariantsChanges() {
+    var ladder = new ArrayList<>(defaultLadderSessionBuilder().build().getVariants());
+    var atTheStart = defaultLadderSessionBuilder().variants(ladder).build().facts();
+
+    ladder.removeIf(variant -> variant.width() > 1280);
+
+    var decision = PlaybackDecision.of(1, atTheStart, Optional.empty());
+    assertThat(decision.video().output().width()).isEqualTo(1920);
   }
 
   static Stream<String> requiredLists() {

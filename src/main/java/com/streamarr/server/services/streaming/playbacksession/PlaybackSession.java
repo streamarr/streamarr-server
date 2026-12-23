@@ -3,7 +3,6 @@ package com.streamarr.server.services.streaming.playbacksession;
 import com.streamarr.server.domain.streaming.AudioMode;
 import com.streamarr.server.domain.streaming.AudioRendition;
 import com.streamarr.server.domain.streaming.BurnedInSubtitle;
-import com.streamarr.server.domain.streaming.CompatibleBase;
 import com.streamarr.server.domain.streaming.DecisionReason;
 import com.streamarr.server.domain.streaming.DynamicRangeChoice;
 import com.streamarr.server.domain.streaming.EncodeFormat;
@@ -13,7 +12,6 @@ import com.streamarr.server.domain.streaming.StreamDelivery;
 import com.streamarr.server.domain.streaming.StreamInfo;
 import com.streamarr.server.domain.streaming.StreamSession;
 import com.streamarr.server.domain.streaming.StreamSessionRegistration;
-import com.streamarr.server.domain.streaming.TranscodeDecision;
 import com.streamarr.server.domain.streaming.VideoQuality;
 import com.streamarr.server.domain.streaming.VideoRange;
 import com.streamarr.server.services.auth.AuthenticatedIdentity;
@@ -26,6 +24,7 @@ import com.streamarr.server.services.streaming.SubtitleTrackChoice;
 import com.streamarr.server.services.streaming.decision.QualityLadderService;
 import com.streamarr.server.services.streaming.decision.SoftwareContinuation;
 import com.streamarr.server.services.streaming.decision.ViewerLimits;
+import com.streamarr.server.services.streaming.playbacksession.FailedFormatAttempt.StreamSessionOutput;
 import java.time.Clock;
 import java.time.Duration;
 import java.time.Instant;
@@ -362,10 +361,11 @@ class PlaybackSession {
 
   private void adopt(StreamSession session, PlayingChoice choiceWhenEncoding) {
     current = new PlaybackFormatAttempt.Ready(session);
-    knownMediaEnds = knownMediaEnds.withTheChosenEndOf(session);
+    knownMediaEnds = knownMediaEnds.withTheChosenEndOf(session.facts());
     keepAdmittedRendition(session);
     readyAttempts.add(session);
-    decisions.add(PlaybackDecision.of(startedFormatAttempts, session, pendingStart.cause()));
+    decisions.add(
+        PlaybackDecision.of(startedFormatAttempts, session.facts(), pendingStart.cause()));
     // A direct-play stream session sends the source as it is and holds no transcode decision.
     if (session.getDelivery() == StreamDelivery.HLS
         && !session.getTranscodeDecision().transcodeMode().copiesVideo()) {
@@ -404,7 +404,7 @@ class PlaybackSession {
         .filter(change -> viewerChoices.chooses(change.track()))
         .ifPresent(change -> trackSwitches.replace(change.withAdmittedRendition(encoded)));
     viewerChoices = viewerChoices.toBuilder().chosenRendition(encoded).build();
-    knownMediaEnds = knownMediaEnds.forTheEncodedRendition(session);
+    knownMediaEnds = knownMediaEnds.forTheEncodedRendition(session.facts());
   }
 
   // A failed switch names no format change (ADR 0106), so the format attempt after it takes back
@@ -673,7 +673,7 @@ class PlaybackSession {
     var decision = decisions.get(index);
     var fetched =
         readyAttemptOf(registration)
-            .flatMap(session -> decision.withFetchedAudioTrack(session, streamIndex));
+            .flatMap(session -> decision.withFetchedAudioTrack(session.facts(), streamIndex));
     if (fetched.isEmpty() || fetched.get().equals(decision)) {
       return false;
     }
@@ -827,7 +827,8 @@ class PlaybackSession {
       return Optional.empty();
     }
 
-    return reserveOrHoldBack(failure, reported.session().map(PlaybackSession::outputOf));
+    return reserveOrHoldBack(
+        failure, reported.session().map(StreamSession::facts).map(StreamSessionOutput::of));
   }
 
   // A hardware encoder can fail before the playback session adopts the stream session whose encode
@@ -842,7 +843,8 @@ class PlaybackSession {
 
     var encode =
         failedStreamSession
-            .map(PlaybackSession::outputOf)
+            .map(StreamSession::facts)
+            .map(StreamSessionOutput::of)
             .filter(FailedFormatAttempt.Encode.class::isInstance)
             .map(FailedFormatAttempt.Encode.class::cast);
     if (encode.isEmpty()) {
@@ -865,7 +867,7 @@ class PlaybackSession {
     pendingStart = pendingStart.withoutTheFailedHardwareEncoderOf(registration);
     return reserveAfter(
         new StreamSessionFailure.RequestedVariantHardwareEncoderFailed(registration),
-        Optional.of(outputOf(adopted)));
+        Optional.of(StreamSessionOutput.of(adopted.facts())));
   }
 
   // Keep the end before reserving recovery: creation can return and retire the old session while
@@ -878,7 +880,7 @@ class PlaybackSession {
 
     failedStreamSession
         .filter(this::playsTheChosenAudio)
-        .ifPresent(session -> knownMediaEnds = knownMediaEnds.orTheChosenEndOf(session));
+        .ifPresent(session -> knownMediaEnds = knownMediaEnds.orTheChosenEndOf(session.facts()));
   }
 
   // Recovery keeps the end of a failed stream session only for the audio track that it played.
@@ -949,7 +951,8 @@ class PlaybackSession {
       StreamSessionFailure failure, Optional<StreamSession> starting) {
     return failure instanceof StreamSessionFailure.RequestedVariantHardwareEncoderFailed
         && starting
-            .map(PlaybackSession::outputOf)
+            .map(StreamSession::facts)
+            .map(StreamSessionOutput::of)
             .filter(FailedFormatAttempt.Encode.class::isInstance)
             .isEmpty();
   }
@@ -957,8 +960,7 @@ class PlaybackSession {
   // A failure that the playback session ignores outside a replacement changes nothing during one,
   // so the replacement does not hold that failure back.
   private Optional<FormatAttemptReservation> reserveOrHoldBack(
-      StreamSessionFailure failure,
-      Optional<FailedFormatAttempt.StreamSessionOutput> failedOutput) {
+      StreamSessionFailure failure, Optional<StreamSessionOutput> failedOutput) {
     var retired = Optional.ofNullable(retiredStreamSessions.get(failure.registration()));
     if (retired.isPresent()) {
       learnTheLateFailure(retired.get(), failure);
@@ -1025,7 +1027,7 @@ class PlaybackSession {
     retiredStreamSessions.put(
         replacedRegistration,
         RetiredStreamSession.builder()
-            .output(outputOf(replaced))
+            .output(StreamSessionOutput.of(replaced.facts()))
             .playing(choice)
             .startingTrackSwitch(startingTrackSwitchOf(replacedRegistration).isPresent())
             .build());
@@ -1045,8 +1047,7 @@ class PlaybackSession {
   }
 
   private Optional<FormatAttemptReservation> reserveAfter(
-      StreamSessionFailure failure,
-      Optional<FailedFormatAttempt.StreamSessionOutput> failedOutput) {
+      StreamSessionFailure failure, Optional<StreamSessionOutput> failedOutput) {
     if (isIgnored(failure)) {
       return Optional.empty();
     }
@@ -1114,7 +1115,7 @@ class PlaybackSession {
   // The failed format attempt that a failure names, given the output of the failed stream session
   // when it was ready.
   private static Optional<FailedFormatAttempt> failedFormatAttemptOf(
-      StreamSessionFailure failure, Optional<FailedFormatAttempt.StreamSessionOutput> readyOutput) {
+      StreamSessionFailure failure, Optional<StreamSessionOutput> readyOutput) {
     return switch (failure) {
       case StreamSessionFailure.ClientReportedFormatError(var _, var reason) ->
           Optional.of(
@@ -1139,9 +1140,9 @@ class PlaybackSession {
     };
   }
 
-  private Optional<FailedFormatAttempt.StreamSessionOutput> outputOfTheReadyAttempt() {
+  private Optional<StreamSessionOutput> outputOfTheReadyAttempt() {
     if (current instanceof PlaybackFormatAttempt.Ready(var session)) {
-      return Optional.of(outputOf(session));
+      return Optional.of(StreamSessionOutput.of(session.facts()));
     }
 
     return Optional.empty();
@@ -1202,8 +1203,7 @@ class PlaybackSession {
   }
 
   private FormatAttemptReservation reserveAfterCopiedStreamsWithoutSamples(
-      StreamSessionRegistration failedRegistration,
-      Optional<FailedFormatAttempt.StreamSessionOutput> failedOutput) {
+      StreamSessionRegistration failedRegistration, Optional<StreamSessionOutput> failedOutput) {
     var exhausted = recoveryPolicy.exhaustedBy(formatFailureHistory.formatAttemptsSpent());
     if (exhausted.isPresent()) {
       return failPlayback(failedRegistration, exhausted.get());
@@ -1218,7 +1218,7 @@ class PlaybackSession {
   // The playback session holds its ready stream session, and the streaming service holds a pending
   // one from before its job starts. A pending one that it no longer holds keeps the encode choice.
   private PlannedStreamSession planAfterCopiedStreamsWithoutSamples(
-      Optional<FailedFormatAttempt.StreamSessionOutput> found) {
+      Optional<StreamSessionOutput> found) {
     var next = StreamSessionRegistration.forNewStreamSession();
     var state = stateOf();
     if (outputOfTheReadyAttempt().or(() -> found).filter(PlaybackSession::isACopy).isEmpty()) {
@@ -1228,7 +1228,7 @@ class PlaybackSession {
     return FormatAttemptPlanner.planAfterCopiedStreamsWithoutSamplesInACopy(next, state);
   }
 
-  private static boolean isACopy(FailedFormatAttempt.StreamSessionOutput output) {
+  private static boolean isACopy(StreamSessionOutput output) {
     return switch (output) {
       case FailedFormatAttempt.Copy _, FailedFormatAttempt.DolbyVisionCopyOnAnHdrBase _ -> true;
       case FailedFormatAttempt.DirectPlay _, FailedFormatAttempt.Encode _ -> false;
@@ -1258,7 +1258,7 @@ class PlaybackSession {
 
   private Optional<FailedFormatAttempt.Encode> encodeOfTheCurrentAttempt() {
     if (current instanceof PlaybackFormatAttempt.Ready(var session)
-        && outputOf(session) instanceof FailedFormatAttempt.Encode encode) {
+        && StreamSessionOutput.of(session.facts()) instanceof FailedFormatAttempt.Encode encode) {
       return Optional.of(encode);
     }
 
@@ -1279,46 +1279,17 @@ class PlaybackSession {
   // Dolby Vision conversion failure only from a profile 7 copy on a PQ base (#651), so that report
   // names a Dolby Vision copy on an HDR base.
   private static FailedFormatAttempt failedAttempt(
-      Optional<FailedFormatAttempt.StreamSessionOutput> readyOutput,
-      PlaybackSessionFailure reason) {
+      Optional<StreamSessionOutput> readyOutput, PlaybackSessionFailure reason) {
     return new FailedFormatAttempt(
         reason, readyOutput.orElseGet(() -> outputOfAPendingCopy(reason)));
   }
 
-  private static FailedFormatAttempt.StreamSessionOutput outputOfAPendingCopy(
-      PlaybackSessionFailure reason) {
+  private static StreamSessionOutput outputOfAPendingCopy(PlaybackSessionFailure reason) {
     if (reason instanceof PlaybackSessionFailure.DolbyVisionConversionFailed) {
       return new FailedFormatAttempt.DolbyVisionCopyOnAnHdrBase();
     }
 
     return new FailedFormatAttempt.Copy();
-  }
-
-  private static FailedFormatAttempt.StreamSessionOutput outputOf(StreamSession session) {
-    if (session.getDelivery() == StreamDelivery.DIRECT_PLAY) {
-      return new FailedFormatAttempt.DirectPlay();
-    }
-
-    var decision = session.getTranscodeDecision();
-    if (!decision.transcodeMode().copiesVideo()) {
-      return new FailedFormatAttempt.Encode(
-          decision.videoCodecFamily(), decision.videoEncodeFormat());
-    }
-
-    if (keepsDolbyVisionOnAnHdrBase(decision)) {
-      return new FailedFormatAttempt.DolbyVisionCopyOnAnHdrBase();
-    }
-
-    return new FailedFormatAttempt.Copy();
-  }
-
-  // Profiles 5 and 10.0 have no compatible base, so their copy has no stripped copy to fall back
-  // to.
-  private static boolean keepsDolbyVisionOnAnHdrBase(TranscodeDecision decision) {
-    return decision
-        .videoDolbyVisionOutput()
-        .filter(output -> output.profile().compatibleBase() != CompatibleBase.NONE)
-        .isPresent();
   }
 
   // A track switch's format attempt in place of the stream session that ended, which starts at the
@@ -1493,8 +1464,8 @@ class PlaybackSession {
       return new TrackSwitch.NewPlaybackSessionNeeded();
     }
 
-    knownMediaEnds = knownMediaEnds.withEndsFoundBy(replaced);
-    if (!(outputOf(replaced) instanceof FailedFormatAttempt.Encode)) {
+    knownMediaEnds = knownMediaEnds.withTheEndFoundBy(replaced.getShortCopy());
+    if (!(StreamSessionOutput.of(replaced.facts()) instanceof FailedFormatAttempt.Encode)) {
       return new TrackSwitch.StartsBeside(reserveReplacement(replaced, track));
     }
 
@@ -1755,7 +1726,7 @@ class PlaybackSession {
   private boolean audioReplacementEnded(
       StreamSession session, ChosenTrack.Audio track, Optional<StreamInfo> subtitle) {
     var source = session.getMediaProbe().withSessionAudioTrackAt(track.trackPosition());
-    var ends = knownMediaEnds.withEndsFoundBy(session);
+    var ends = knownMediaEnds.withTheEndFoundBy(session.getShortCopy());
     var position = track.position();
     if (position.compareTo(source.mediaEnd()) >= 0 || ends.sourceEndedAtOrBefore(position)) {
       return true;
@@ -1791,9 +1762,9 @@ class PlaybackSession {
     viewerChoices = viewerChoices.withAudioTrack(trackPosition);
     if (encoded.isPresent()) {
       viewerChoices = viewerChoices.toBuilder().chosenRendition(encoded).build();
-      knownMediaEnds = knownMediaEnds.forTheEncodedRendition(playing);
+      knownMediaEnds = knownMediaEnds.forTheEncodedRendition(playing.facts());
     } else {
-      knownMediaEnds = knownMediaEnds.forTheRenditionAudioTrack(playing, trackPosition);
+      knownMediaEnds = knownMediaEnds.forTheRenditionAudioTrack(playing.facts(), trackPosition);
     }
   }
 
@@ -1809,7 +1780,7 @@ class PlaybackSession {
             .planned(planned)
             .stage(
                 OpenTrackSwitch.StartingBeside.builder()
-                    .replacedOutput(outputOf(replaced))
+                    .replacedOutput(StreamSessionOutput.of(replaced.facts()))
                     .heldBackFailure(Optional.empty())
                     .streamSessionStatus(OpenTrackSwitch.StreamSessionStatus.STARTING)
                     .build())
@@ -1831,7 +1802,7 @@ class PlaybackSession {
 
     // A copy can find where every source stream ended after the switch reserved its replacement.
     if (current instanceof PlaybackFormatAttempt.Ready(var playing)) {
-      knownMediaEnds = knownMediaEnds.withEndsFoundBy(playing);
+      knownMediaEnds = knownMediaEnds.withTheEndFoundBy(playing.getShortCopy());
     }
 
     var trackSwitch = taken.get();
@@ -1920,7 +1891,7 @@ class PlaybackSession {
   private static boolean repeatsTheFailedOutput(
       OpenTrackSwitch.StartingBeside beside, StreamSession replacement) {
     return beside.heldBackFailure().isPresent()
-        && outputOf(replacement).equals(beside.replacedOutput());
+        && StreamSessionOutput.of(replacement.facts()).equals(beside.replacedOutput());
   }
 
   private boolean serves(StreamSession replacement, ChosenTrack track) {
