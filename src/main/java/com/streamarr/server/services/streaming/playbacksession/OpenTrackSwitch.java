@@ -40,8 +40,24 @@ record OpenTrackSwitch(
       boolean hardwareEncoderFailed)
       implements Stage {
 
+    static StartingBeside of(@NonNull FailedFormatAttempt.StreamSessionOutput replacedOutput) {
+      return builder()
+          .replacedOutput(replacedOutput)
+          .heldBackFailure(Optional.empty())
+          .streamSessionStatus(StreamSessionStatus.STARTING)
+          .build();
+    }
+
     boolean failed() {
       return streamSessionStatus == StreamSessionStatus.FAILED;
+    }
+
+    /**
+     * A failure of the replaced stream session that the switch held back fails the switch too only
+     * when it plays the same output: the same delivery, kind of copy, or encode.
+     */
+    boolean repeatsTheFailedOutput(@NonNull FailedFormatAttempt.StreamSessionOutput started) {
+      return heldBackFailure.isPresent() && started.equals(replacedOutput);
     }
 
     // A later failure of the replaced stream session changes nothing, as it does without a switch.
