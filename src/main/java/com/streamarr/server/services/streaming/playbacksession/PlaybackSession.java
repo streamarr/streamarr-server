@@ -39,7 +39,6 @@ import java.util.Set;
 import java.util.UUID;
 import java.util.concurrent.locks.ReentrantLock;
 import java.util.function.Supplier;
-import java.util.stream.IntStream;
 import lombok.Builder;
 import lombok.NonNull;
 
@@ -83,9 +82,6 @@ class PlaybackSession {
   private List<VideoQuality> offeredChoices = List.of();
   private List<ImageSubtitleTrack> imageSubtitleTracks = List.of();
 
-  // Numbers each decision. It counts a track switch's format attempt (ADR 0043) and a software
-  // continuation (ADR 0044), which the format-failure history does not count against the budget.
-  private int startedFormatAttempts = 1;
   private FormatFailureHistory formatFailureHistory = FormatFailureHistory.none();
 
   private final Set<StreamSessionRegistration> streamSessions = new HashSet<>();
@@ -95,8 +91,7 @@ class PlaybackSession {
       new HashMap<>();
   // A retired format attempt can still take a timeline report until its stream session ends.
   private final List<StreamSession> readyAttempts = new ArrayList<>();
-  private final List<PlaybackDecision> decisions = new ArrayList<>();
-  private UnplayedDecisions unplayedDecisions = UnplayedDecisions.none();
+  private FormatAttemptDecisions decisions = FormatAttemptDecisions.ofTheFirstFormatAttempt();
   private OpenTrackSwitches trackSwitches = OpenTrackSwitches.none();
   // Volatile, because hasClosed() reads it without the lock.
   private volatile Status status = Status.SHOWS_ACTIVITY;
@@ -314,7 +309,7 @@ class PlaybackSession {
       return Optional.empty();
     }
 
-    startedFormatAttempts--;
+    decisions = decisions.givingOneBack();
     if (pendingStart.budgetUse() == PlannedStreamSession.BudgetUse.SPENDS_A_FORMAT_ATTEMPT) {
       formatFailureHistory = formatFailureHistory.withAFormatAttemptGivenBack();
     }
@@ -364,8 +359,7 @@ class PlaybackSession {
     knownMediaEnds = knownMediaEnds.withTheChosenEndOf(session.facts());
     keepAdmittedRendition(session);
     readyAttempts.add(session);
-    decisions.add(
-        PlaybackDecision.of(startedFormatAttempts, session.facts(), pendingStart.cause()));
+    decisions = decisions.adding(session.facts(), pendingStart.cause());
     // A direct-play stream session sends the source as it is and holds no transcode decision.
     if (session.getDelivery() == StreamDelivery.HLS
         && !session.getTranscodeDecision().transcodeMode().copiesVideo()) {
@@ -422,13 +416,13 @@ class PlaybackSession {
   // The adopted format attempt plays SDR of a source whose base is PQ, HLG or none, although the
   // viewer chose HDR in a fixed quality or an earlier format attempt played PQ or HLG (ADR 0106).
   private boolean playsSdrWhereHdrWasKept() {
-    var video = decisions.getLast().video();
+    var video = decisions.inOrder().getLast().video();
     if (video.output().videoRange() != VideoRange.SDR
         || video.source().videoRange() == VideoRange.SDR) {
       return false;
     }
 
-    return viewerChoseHdr() || anEarlierFormatAttemptPlayedHdr();
+    return viewerChoseHdr() || decisions.anEarlierFormatAttemptPlayedHdr();
   }
 
   private boolean viewerChoseHdr() {
@@ -437,13 +431,6 @@ class PlaybackSession {
         .flatMap(ViewerLimits::dynamicRangeChoice)
         .filter(DynamicRangeChoice.HDR::equals)
         .isPresent();
-  }
-
-  private boolean anEarlierFormatAttemptPlayedHdr() {
-    return IntStream.range(0, decisions.size() - 1)
-        .filter(position -> !unplayedDecisions.contains(position))
-        .anyMatch(
-            position -> decisions.get(position).video().output().videoRange() != VideoRange.SDR);
   }
 
   /** The command that starts {@code planned} on what the playback session holds now. */
@@ -643,11 +630,11 @@ class PlaybackSession {
 
   // A decision belongs to the current format attempt only while that attempt is ready.
   private Optional<PlaybackDecision> lastDecision() {
-    if (!(current instanceof PlaybackFormatAttempt.Ready) || decisions.isEmpty()) {
+    if (!(current instanceof PlaybackFormatAttempt.Ready) || decisions.inOrder().isEmpty()) {
       return Optional.empty();
     }
 
-    return Optional.of(decisions.getLast());
+    return Optional.of(decisions.inOrder().getLast());
   }
 
   /**
@@ -666,32 +653,20 @@ class PlaybackSession {
       return false;
     }
 
-    var position = positionOfDecision(registration);
-    if (position.isEmpty()) {
+    var decision = decisions.of(registration.streamSessionId());
+    if (decision.isEmpty()) {
       return false;
     }
 
-    var index = position.getAsInt();
-    var decision = decisions.get(index);
     var fetched =
         readyAttemptOf(registration)
-            .flatMap(session -> decision.withFetchedAudioTrack(session.facts(), streamIndex));
-    if (fetched.isEmpty() || fetched.get().equals(decision)) {
+            .flatMap(session -> decision.get().withFetchedAudioTrack(session.facts(), streamIndex));
+    if (fetched.isEmpty() || fetched.equals(decision)) {
       return false;
     }
 
-    decisions.set(index, fetched.get());
+    decisions = decisions.replacing(fetched.get());
     return true;
-  }
-
-  private OptionalInt positionOfDecision(StreamSessionRegistration registration) {
-    for (var position = 0; position < decisions.size(); position++) {
-      if (decisions.get(position).streamSessionId().equals(registration.streamSessionId())) {
-        return OptionalInt.of(position);
-      }
-    }
-
-    return OptionalInt.empty();
   }
 
   private Optional<StreamSession> readyAttemptOf(StreamSessionRegistration registration) {
@@ -1307,8 +1282,7 @@ class PlaybackSession {
     returnToTheEarlierTrack(trackSwitch);
     pendingStart =
         pendingStart.withHdrNotKeptNeverPlayed(namedHdrNotKeptSinceItOpened(trackSwitch));
-    unplayedDecisions =
-        unplayedDecisions.withThoseSince(trackSwitch.earlierDecisionCount(), decisions.size());
+    decisions = decisions.unplayedSince(trackSwitch.earlierDecisionCount());
     startLaterFormatAttemptsAt(trackSwitch.track().position());
     return reserveAtTheViewersPosition(
         endedRegistration,
@@ -1385,7 +1359,7 @@ class PlaybackSession {
       formatFailureHistory = formatFailureHistory.withASpentFormatAttempt();
     }
 
-    startedFormatAttempts++;
+    decisions = decisions.startingAnother();
     streamSessions.add(registration);
     streamOwners.remove(failedRegistration, this);
     streamOwners.add(registration, this);
@@ -1498,7 +1472,7 @@ class PlaybackSession {
         .earlierChoices(viewerChoices)
         .earlierEnds(knownMediaEnds)
         .earlierFormatChange(choice.formatChange())
-        .earlierDecisionCount(decisions.size());
+        .earlierDecisionCount(decisions.inOrder().size());
   }
 
   // The subtitle track a stream session like this one would show for the choice once it plays the
@@ -1819,7 +1793,7 @@ class PlaybackSession {
     var track = trackSwitch.track();
     keepChosenTrack(track);
     pendingStart = pendingStart.followedBy(trackSwitch.planned(), causeOf(track));
-    startedFormatAttempts++;
+    decisions = decisions.startingAnother();
     lastAccessedAt = clock.instant();
     retireTheReplacedStreamSession();
     streamOwners.remove(trackSwitch.replaced(), this);
@@ -2028,7 +2002,7 @@ class PlaybackSession {
                 ? viewerChoices.audioTrackPosition()
                 : OptionalInt.empty())
         .currentFormatAttempt(current)
-        .decisions(List.copyOf(decisions))
+        .decisions(decisions.inOrder())
         .trackSwitchFailure(trackSwitches.trackSwitchFailure(current))
         .build();
   }

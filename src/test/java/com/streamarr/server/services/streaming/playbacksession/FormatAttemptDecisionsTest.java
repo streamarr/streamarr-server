@@ -1,0 +1,108 @@
+package com.streamarr.server.services.streaming.playbacksession;
+
+import static com.streamarr.server.fixtures.StreamSessionFixture.defaultSessionBuilder;
+import static com.streamarr.server.fixtures.StreamSessionFixture.fullTranscodeDecisionBuilder;
+import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatIllegalArgumentException;
+
+import com.streamarr.server.domain.streaming.DecisionReason;
+import com.streamarr.server.domain.streaming.EncodeFormat;
+import com.streamarr.server.domain.streaming.StreamSessionFacts;
+import com.streamarr.server.domain.streaming.VideoRange;
+import com.streamarr.server.services.streaming.PlaybackDecision;
+import java.util.List;
+import java.util.Optional;
+import java.util.Set;
+import org.junit.jupiter.api.DisplayName;
+import org.junit.jupiter.api.Tag;
+import org.junit.jupiter.api.Test;
+
+@Tag("UnitTest")
+@DisplayName("Format Attempt Decisions Tests")
+class FormatAttemptDecisionsTest {
+  private static final Optional<DecisionReason> NO_CAUSE = Optional.empty();
+
+  private final FormatAttemptDecisions first = FormatAttemptDecisions.ofTheFirstFormatAttempt();
+
+  @Test
+  @DisplayName("Should number each decision with its format attempt when format attempts start")
+  void shouldNumberEachDecisionWithItsFormatAttemptWhenFormatAttemptsStart() {
+    var decisions =
+        first
+            .adding(encodeOf(VideoRange.SDR), NO_CAUSE)
+            .startingAnother()
+            .startingAnother()
+            .adding(encodeOf(VideoRange.SDR), Optional.of(DecisionReason.ENCODE_FAILED));
+
+    assertThat(decisions.inOrder())
+        .extracting(PlaybackDecision::formatAttempt)
+        .containsExactly(1, 3);
+    assertThat(decisions.inOrder().getLast().reasons()).contains(DecisionReason.ENCODE_FAILED);
+  }
+
+  @Test
+  @DisplayName("Should give the next format attempt the number of one that never started")
+  void shouldGiveTheNextFormatAttemptTheNumberOfOneThatNeverStarted() {
+    var decisions =
+        first
+            .startingAnother()
+            .givingOneBack()
+            .startingAnother()
+            .adding(encodeOf(VideoRange.SDR), NO_CAUSE);
+
+    assertThat(decisions.inOrder()).extracting(PlaybackDecision::formatAttempt).containsExactly(2);
+  }
+
+  @Test
+  @DisplayName("Should find that an earlier format attempt played HDR when it was not the last")
+  void shouldFindThatAnEarlierFormatAttemptPlayedHdrWhenItWasNotTheLast() {
+    var hdr = first.adding(encodeOf(VideoRange.PQ), NO_CAUSE);
+    var thenSdr = hdr.startingAnother().adding(encodeOf(VideoRange.SDR), NO_CAUSE);
+
+    assertThat(hdr.anEarlierFormatAttemptPlayedHdr()).isFalse();
+    assertThat(thenSdr.anEarlierFormatAttemptPlayedHdr()).isTrue();
+  }
+
+  @Test
+  @DisplayName("Should not count the HDR of a failed switch when its decision never played")
+  void shouldNotCountTheHdrOfAFailedSwitchWhenItsDecisionNeverPlayed() {
+    var decisions =
+        first
+            .adding(encodeOf(VideoRange.SDR), NO_CAUSE)
+            .startingAnother()
+            .adding(encodeOf(VideoRange.PQ), NO_CAUSE)
+            .unplayedSince(1)
+            .startingAnother()
+            .adding(encodeOf(VideoRange.SDR), NO_CAUSE);
+
+    assertThat(decisions.anEarlierFormatAttemptPlayedHdr()).isFalse();
+  }
+
+  @Test
+  @DisplayName("Should refuse a decision numbered past the format attempts that started")
+  void shouldRefuseADecisionNumberedPastTheFormatAttemptsThatStarted() {
+    var second = first.startingAnother().adding(encodeOf(VideoRange.SDR), NO_CAUSE).inOrder();
+    var unplayed = UnplayedDecisions.none();
+
+    assertThatIllegalArgumentException()
+        .isThrownBy(() -> new FormatAttemptDecisions(1, second, unplayed));
+  }
+
+  @Test
+  @DisplayName("Should refuse an unplayed position without a decision")
+  void shouldRefuseAnUnplayedPositionWithoutADecision() {
+    var decisions = List.<PlaybackDecision>of();
+    var unplayed = new UnplayedDecisions(Set.of(0));
+
+    assertThatIllegalArgumentException()
+        .isThrownBy(() -> new FormatAttemptDecisions(1, decisions, unplayed));
+  }
+
+  private static StreamSessionFacts encodeOf(VideoRange range) {
+    var format = range == VideoRange.SDR ? EncodeFormat.SDR_8_BIT : EncodeFormat.hdr(range);
+    return defaultSessionBuilder()
+        .transcodeDecision(fullTranscodeDecisionBuilder("hevc").videoEncodeFormat(format).build())
+        .build()
+        .facts();
+  }
+}
