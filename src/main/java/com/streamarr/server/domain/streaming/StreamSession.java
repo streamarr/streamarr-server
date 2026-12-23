@@ -122,6 +122,18 @@ public class StreamSession {
     return registration.streamSessionId();
   }
 
+  /** What stays true of this start until the stream session ends. */
+  public StreamSessionFacts facts() {
+    return StreamSessionFacts.builder()
+        .registration(registration)
+        .delivery(delivery)
+        .mediaProbe(mediaProbe)
+        .transcodeDecision(transcodeDecision)
+        .fixedMediaEnd(fixedMediaEnd)
+        .variants(variants)
+        .build();
+  }
+
   public Optional<SourceContainer> getSourceContainer() {
     return Optional.ofNullable(sourceContainer);
   }
@@ -168,16 +180,9 @@ public class StreamSession {
         .findFirst();
   }
 
-  /**
-   * Where the media the stream session delivers ends (ADR 0094). An HLS session's fixed media end,
-   * such as the end of the segment holding its copied audio's last sample (ADR 0064), replaces the
-   * probe's.
-   */
+  /** Where the media the stream session delivers ends, as {@link StreamSessionFacts} says. */
   public Duration getMediaEnd() {
-    return switch (delivery) {
-      case HLS -> fixedMediaEnd.orElseGet(mediaProbe::mediaEnd);
-      case DIRECT_PLAY -> mediaProbe.directPlayMediaEnd();
-    };
+    return facts().mediaEnd();
   }
 
   /** The HLS rendition with this exact playlist NAME. */
