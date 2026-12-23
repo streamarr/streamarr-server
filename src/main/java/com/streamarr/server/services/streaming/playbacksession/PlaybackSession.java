@@ -8,7 +8,6 @@ import com.streamarr.server.domain.streaming.VideoQuality;
 import com.streamarr.server.services.auth.AuthenticatedIdentity;
 import com.streamarr.server.services.mutation.Outcome;
 import com.streamarr.server.services.streaming.CreateStreamSessionCommand;
-import com.streamarr.server.services.streaming.StreamingService;
 import java.time.Clock;
 import java.time.Duration;
 import java.time.Instant;
@@ -28,7 +27,6 @@ class PlaybackSession {
   private final PlaybackSessionOrigin origin;
   private final Clock clock;
   private final StreamSessionOwners streamOwners;
-  private final StreamingService streamingService;
   private final ReentrantLock lock = new ReentrantLock();
   // The live stream sessions behind the state's ready format attempts, for readers and for what
   // each stream session finds as it plays.
@@ -46,10 +44,8 @@ class PlaybackSession {
       @NonNull PlannedStreamSession first,
       @NonNull Clock clock,
       @NonNull FormatRecoveryPolicy recoveryPolicy,
-      @NonNull StreamingService streamingService,
       @NonNull StreamSessionOwners streamOwners) {
     this.clock = clock;
-    this.streamingService = streamingService;
     this.streamOwners = streamOwners;
     lastAccessedAt = clock.instant();
     origin =
@@ -81,10 +77,8 @@ class PlaybackSession {
       @NonNull StreamSession playing,
       @NonNull Clock clock,
       @NonNull FormatRecoveryPolicy recoveryPolicy,
-      @NonNull StreamingService streamingService,
       @NonNull StreamSessionOwners streamOwners) {
     this.clock = clock;
-    this.streamingService = streamingService;
     this.streamOwners = streamOwners;
     lastAccessedAt = clock.instant();
     origin =
@@ -118,19 +112,7 @@ class PlaybackSession {
 
   /** The viewer asks for another track. A refusal tells what plays in the same step. */
   NextStep request(@NonNull TrackSwitchRequest request) {
-    return locked(() -> {
-      var asked =
-          request instanceof TrackSwitchRequest.Audio audio
-              ? knowingWhereTheCopiedAudioEnds(audio)
-              : request;
-      return applyNow(new PlaybackSessionEvent.TrackSwitchRequested(asked, shown()));
-    });
-  }
-
-  private TrackSwitchRequest knowingWhereTheCopiedAudioEnds(TrackSwitchRequest.Audio request) {
-    var end =
-        state.copiedAudioEndQueryFor(request).flatMap(query -> query.askedOf(streamingService));
-    return request.toBuilder().copiedAudioEnd(end).build();
+    return locked(() -> applyNow(new PlaybackSessionEvent.TrackSwitchRequested(request, shown())));
   }
 
   private NextStep applyNow(PlaybackSessionEvent event) {
@@ -269,8 +251,8 @@ class PlaybackSession {
   }
 
   /**
-   * Whether the playback session has closed, without waiting for its lock. A track switch keeps
-   * that lock while it waits for the workers.
+   * Whether the playback session has closed, without waiting for its lock. Every start asks it
+   * under the start lock.
    */
   boolean hasClosed() {
     return isClosed();

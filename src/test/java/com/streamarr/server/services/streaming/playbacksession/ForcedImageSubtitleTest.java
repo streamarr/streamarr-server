@@ -573,6 +573,52 @@ class ForcedImageSubtitleTest {
 
   @Test
   @DisplayName(
+      "Should recover English when its copy fails while the server looks up where French ends")
+  void shouldRecoverEnglishWhenItsCopyFailsWhileTheServerLooksUpWhereFrenchEnds() {
+    var english = start(scannedTrueHd(130, 70));
+    whileTheServerLooksUpWhereTheCopiedAudioEnds(() -> reportCopyFailureOnAnotherThread(english));
+
+    var outcome = switchToFrenchTrueHdRendition(english, Duration.ofMillis(71_999));
+
+    var recovered = current(english);
+    assertThat(rejectionOf(outcome))
+        .isEqualTo(new AudioTrackSwitchRejection.StreamSessionReplaced(recovered));
+    assertThat(readySession(recovered).getMediaProbe().sessionAudioTrackPosition())
+        .hasValue(ENGLISH_AUDIO);
+    assertThat(recovered.formatAttemptCount()).isEqualTo(2);
+    assertThat(rig.streamingService().getAllSessions()).containsExactly(readySession(recovered));
+  }
+
+  @Test
+  @DisplayName(
+      "Should play French when the English copy finds its end while the server looks up where"
+          + " French ends")
+  void shouldPlayFrenchWhenTheEnglishCopyFindsItsEndWhileTheServerLooksUpWhereFrenchEnds() {
+    var english = start(scannedTrueHd(130, 70));
+    var end = new ShortCopy(15, Duration.ofSeconds(96), true);
+    whileTheServerLooksUpWhereTheCopiedAudioEnds(() -> readySession(english).tryMarkShortCopy(end));
+
+    var french = accepted(switchToFrenchTrueHdRendition(english, Duration.ofMillis(71_999)));
+
+    assertFrenchCopyAt(french, Duration.ofMillis(71_999));
+  }
+
+  @Test
+  @DisplayName("Should answer closed when the viewer stops while the server looks up the end")
+  void shouldAnswerClosedWhenTheViewerStopsWhileTheServerLooksUpTheEnd() {
+    var english = start(scannedTrueHd(130, 70));
+    whileTheServerLooksUpWhereTheCopiedAudioEnds(() -> playback.close(requestFor(english)));
+
+    var outcome = switchToFrenchTrueHdRendition(english, Duration.ofMillis(71_999));
+
+    assertThat(rejectionOf(outcome))
+        .isEqualTo(new AudioTrackSwitchRejection.PlaybackSessionClosed());
+    assertThat(rig.streamingService().getAllSessions()).isEmpty();
+    assertThat(rig.transcodeExecutor().getRunningCount()).isZero();
+  }
+
+  @Test
+  @DisplayName(
       "Should add and remove the forced image when switching before the shorter track ends")
   void shouldAddAndRemoveTheForcedImageWhenSwitchingBeforeTheShorterTrackEnds() {
     var english = start(scannedTrueHd(100, 100));
@@ -1198,6 +1244,11 @@ class ForcedImageSubtitleTest {
   private void failCopyAndLoseRenditions(PlaybackSessionSnapshot snapshot) {
     reportCopyFailureOnAnotherThread(snapshot);
     rig.transcodeExecutor().setDeliversAudioRenditions(false);
+  }
+
+  // The look-up reads what the workers encode before anything else in the switch does.
+  private void whileTheServerLooksUpWhereTheCopiedAudioEnds(Runnable event) {
+    rig.transcodeExecutor().changeWorkersAroundNextVerifiedFamiliesRead(event, () -> {});
   }
 
   private void reportCopyFailureOnAnotherThread(PlaybackSessionSnapshot english) {

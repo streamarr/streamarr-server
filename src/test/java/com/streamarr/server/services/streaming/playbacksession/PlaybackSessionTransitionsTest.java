@@ -29,7 +29,6 @@ import com.streamarr.server.domain.streaming.SubtitleRendition;
 import com.streamarr.server.domain.streaming.VideoFormatConstraint;
 import com.streamarr.server.domain.streaming.VideoQuality;
 import com.streamarr.server.domain.streaming.VideoRange;
-import com.streamarr.server.fakes.FakeStreamingService;
 import com.streamarr.server.services.mutation.Outcome;
 import com.streamarr.server.services.streaming.CreateStreamSessionCommand;
 import com.streamarr.server.services.streaming.CreateStreamSessionRejection;
@@ -621,6 +620,18 @@ class PlaybackSessionTransitionsTest {
     assertThat(orders).isEqualTo(2240 + 280);
   }
 
+  // The service looks up where the copied audio of the switch ends without the lock too.
+  @ParameterizedTest(name = "{0}")
+  @MethodSource("aroundOneTrackSwitchFromHls")
+  @DisplayName(
+      "Should keep one current format attempt, every failed format attempt and every stream session"
+          + " named when an event arrives while the server looks up where the switch's audio ends")
+  void shouldKeepOneCurrentFormatAttemptWhenAnEventArrivesDuringTheLookUp(Scenario scenario) {
+    var orders = runEveryOrder(scenario, and(Event.LOOKED_UP, AROUND_A_SWITCH));
+
+    assertThat(orders).isEqualTo(1680 + 210);
+  }
+
   // The streaming service creates a recovery's stream session without the lock too.
   @ParameterizedTest(name = "{0}")
   @MethodSource("aroundOneTrackSwitchWithSlowRecoveries")
@@ -675,6 +686,12 @@ class PlaybackSessionTransitionsTest {
         .filter(scenario -> scenario.replacedFailure().output() == Output.ENCODE);
   }
 
+  // Only HLS chooses an end, so a switch from direct play looks nothing up.
+  private static Stream<Scenario> aroundOneTrackSwitchFromHls() {
+    return aroundOneTrackSwitch()
+        .filter(scenario -> scenario.replacedFailure().output() != Output.DIRECT_PLAY);
+  }
+
   private static Stream<Scenario> aroundOneTrackSwitchWithSlowRecoveries() {
     return aroundOneTrackSwitch()
         .map(scenario ->
@@ -725,6 +742,7 @@ class PlaybackSessionTransitionsTest {
 
     return events.stream()
         .filter(event -> !event.followsTheRequest() || !events.contains(Event.REQUEST))
+        .filter(event -> !event.followsTheLookUp() || !events.contains(Event.LOOKED_UP))
         .filter(event -> !event.followsTheEncodesEnd() || !events.contains(Event.ENCODE_ENDED))
         .filter(event -> event != Event.ANSWER || !events.contains(Event.SWITCH_RESULT))
         .flatMap(event -> ordersOf(without(events, event)).stream().map(later -> and(event, later)))
@@ -810,7 +828,7 @@ class PlaybackSessionTransitionsTest {
         .streamSessionId(playingStreamSessionId)
         .selection(new SwitchPlaybackAudioTrackCommand.AtPosition(audioTrackPosition))
         .position(VIEWER_POSITION)
-        .copiedAudioEnd(Optional.empty())
+        .lookedUp(List.of())
         .next(StreamSessionRegistration.forNewStreamSession())
         .build();
   }
@@ -861,7 +879,6 @@ class PlaybackSessionTransitionsTest {
         .first(FormatAttemptPlanner.planTheFirstFormatAttempt(first, VideoQuality.AUTO))
         .clock(Clock.fixed(STARTED_AT, ZoneOffset.UTC))
         .recoveryPolicy(new FormatRecoveryPolicy(3))
-        .streamingService(new FakeStreamingService())
         .streamOwners(owners)
         .build();
   }
@@ -873,7 +890,6 @@ class PlaybackSessionTransitionsTest {
         .playing(playing)
         .clock(Clock.fixed(STARTED_AT, ZoneOffset.UTC))
         .recoveryPolicy(new FormatRecoveryPolicy(3))
-        .streamingService(new FakeStreamingService())
         .streamOwners(new StreamSessionOwners())
         .build();
   }
@@ -1065,6 +1081,7 @@ class PlaybackSessionTransitionsTest {
 
   enum Event {
     REQUEST,
+    LOOKED_UP,
     ENCODE_ENDED,
     SWITCH_RESULT,
     ANSWER,
@@ -1075,12 +1092,18 @@ class PlaybackSessionTransitionsTest {
     CLOSE;
 
     boolean followsTheRequest() {
-      return this == ENCODE_ENDED
+      return this == LOOKED_UP
+          || this == ENCODE_ENDED
           || this == SWITCH_RESULT
           || this == ANSWER
           || this == SWITCH_FAILS
           || this == FIRST_SEGMENT
           || this == SECOND_REQUEST;
+    }
+
+    // The switch has a stream session only after the look-up.
+    boolean followsTheLookUp() {
+      return this == SWITCH_RESULT || this == SWITCH_FAILS || this == FIRST_SEGMENT;
     }
 
     boolean followsTheEncodesEnd() {
@@ -1117,6 +1140,7 @@ class PlaybackSessionTransitionsTest {
     private final Scenario scenario;
     private final List<Event> order;
     private final ExpectedPlayback expected;
+    private Optional<TrackSwitchRequest.Audio> requestLookedUp = Optional.empty();
     private Optional<TrackSwitchId> switchBeside = Optional.empty();
     private Optional<TrackSwitchId> switchWhileTheEncodeEnds = Optional.empty();
     private Optional<TrackSwitchId> switchAfterTheEncode = Optional.empty();
@@ -1148,7 +1172,8 @@ class PlaybackSessionTransitionsTest {
       var reservedBefore = queuedRecoveries.size();
       var startingBefore = startingRecoveries.size();
       switch (event) {
-        case REQUEST -> requestTheSwitch();
+        case REQUEST -> requestTheSwitch(request(FRENCH_AUDIO));
+        case LOOKED_UP -> requestTheSwitchAgain();
         case ENCODE_ENDED -> switchWhileTheEncodeEnds.ifPresent(this::startAfterTheEncode);
         case SWITCH_RESULT -> endTheSwitch();
         case ANSWER -> answerTheSwitch();
@@ -1178,22 +1203,40 @@ class PlaybackSessionTransitionsTest {
       assertOneCurrentFormatAttemptAndEveryFailure(event);
     }
 
-    private void requestTheSwitch() {
-      var request = request(FRENCH_AUDIO);
+    private void requestTheSwitch(TrackSwitchRequest.Audio request) {
       switch (announced(session.request(request))) {
         case NextStep.DoNothing(), NextStep.AnnounceChange() ->
-            assertThatNothingStarted(request.id(), "the request");
+            assertThatNothingStarted(request, "the request");
+        case NextStep.LookUpWhereTheCopiedAudioEnds(var asking, var query) ->
+            lookUp(asking.with(new CopiedAudioEnd(query, Optional.empty())));
         case NextStep.StartStreamSession(var beside) -> openBeside(request.id(), beside);
         case NextStep.StopStreamSessions(_, _, var encode) ->
             openAfterTheEncode(request.id(), encode.orElseThrow());
       }
     }
 
+    // The service asks without the lock. An order without that event answers at once, and so does
+    // a second look-up.
+    private void lookUp(TrackSwitchRequest.Audio answered) {
+      requestLookedUp = Optional.of(answered);
+      if (!order.contains(Event.LOOKED_UP) || answered.lookedUp().size() > 1) {
+        requestTheSwitchAgain();
+      }
+    }
+
+    private void requestTheSwitchAgain() {
+      var answered = requestLookedUp;
+      requestLookedUp = Optional.empty();
+      answered.ifPresent(this::requestTheSwitch);
+    }
+
     private void requestASecondSwitch() {
       var request = request(ENGLISH_AUDIO);
       switch (announced(session.request(request))) {
         case NextStep.DoNothing(), NextStep.AnnounceChange() ->
-            assertThatNothingStarted(request.id(), "the second request");
+            assertThatNothingStarted(request, "the second request");
+        case NextStep.LookUpWhereTheCopiedAudioEnds _ ->
+            throw new AssertionError(described("the source gives English no end"));
         case NextStep.StartStreamSession(var beside) -> {
           expected.secondSwitchStarts();
           create(beside, Output.ENCODE);
@@ -1213,11 +1256,13 @@ class PlaybackSessionTransitionsTest {
     }
 
     // A request that starts no stream session leaves the current format attempt as it is. What
-    // plays is its answer, or what ended playback before the request.
-    private void assertThatNothingStarted(TrackSwitchId id, String request) {
+    // plays is its answer, unless playback ended or left the stream session that it names.
+    private void assertThatNothingStarted(TrackSwitchRequest.Audio named, String request) {
+      var id = named.id();
       var snapshot = session.snapshot();
       var expected =
           whatEndedPlayback(snapshot)
+              .or(() -> whatReplaced(named.streamSessionId(), snapshot.orElseThrow()))
               .<Outcome<PlaybackSessionSnapshot, TrackSwitchError>>map(Outcome::rejected)
               .orElseGet(() -> Outcome.accepted(snapshot.orElseThrow()));
       assertThat(session.answerTo(id)).as(described(request)).isEqualTo(expected);
@@ -1226,6 +1271,13 @@ class PlaybackSessionTransitionsTest {
           assertThat(now.currentFormatAttempt())
               .as(described(request))
               .isEqualTo(last.currentFormatAttempt()));
+    }
+
+    private static Optional<TrackSwitchError> whatReplaced(
+        UUID named, PlaybackSessionSnapshot now) {
+      return now.currentFormatAttempt().streamSessionId().equals(named)
+          ? Optional.empty()
+          : Optional.of(new TrackSwitchError.StreamSessionReplaced(now));
     }
 
     private static Optional<TrackSwitchError> whatEndedPlayback(
@@ -1402,8 +1454,8 @@ class PlaybackSessionTransitionsTest {
         case NextStep.DoNothing(), NextStep.AnnounceChange() -> {
           // No stream session starts or ends.
         }
-        case NextStep.StartStreamSession(var beside) ->
-            throw new AssertionError(described("only a request starts " + beside));
+        case NextStep.LookUpWhereTheCopiedAudioEnds _, NextStep.StartStreamSession _ ->
+            throw new AssertionError(described("only a request leads to " + step));
         case NextStep.StopStreamSessions(var registrations, _, var retirement) -> {
           registrations.forEach(this::name);
           retirement.ifPresent(this::retire);
@@ -1428,7 +1480,10 @@ class PlaybackSessionTransitionsTest {
         case NextStep.AnnounceChange() -> true;
         case NextStep.StopStreamSessions(_, var announcement, _) ->
             announcement != Announcement.NONE;
-        case NextStep.DoNothing(), NextStep.StartStreamSession _ -> false;
+        case NextStep.DoNothing(),
+            NextStep.LookUpWhereTheCopiedAudioEnds _,
+            NextStep.StartStreamSession _ ->
+            false;
       };
     }
 

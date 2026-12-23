@@ -1,5 +1,6 @@
 package com.streamarr.server.services.streaming.playbacksession;
 
+import static com.streamarr.server.fixtures.ProbeFixture.audioStreamBuilder;
 import static com.streamarr.server.fixtures.StreamSessionFixture.copySessionBuilder;
 import static com.streamarr.server.fixtures.StreamSessionFixture.defaultPlaybackAuthorityBuilder;
 import static com.streamarr.server.fixtures.StreamSessionFixture.defaultProbeBuilder;
@@ -7,7 +8,11 @@ import static com.streamarr.server.fixtures.StreamSessionFixture.identityFor;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatIllegalArgumentException;
 
+import com.streamarr.server.domain.streaming.AudioDecision;
+import com.streamarr.server.domain.streaming.AudioRendition;
+import com.streamarr.server.domain.streaming.MediaProbe;
 import com.streamarr.server.domain.streaming.RenditionName;
+import com.streamarr.server.domain.streaming.SessionAudioDelivery;
 import com.streamarr.server.domain.streaming.ShortCopy;
 import com.streamarr.server.domain.streaming.StreamSessionFacts;
 import com.streamarr.server.domain.streaming.StreamSessionRegistration;
@@ -72,6 +77,24 @@ class PlaybackSessionStateTest {
                   .name(new RenditionName("English", Set.of()))
                   .languageTag(Optional.empty())
                   .build()));
+  private static final ShortCopy LATE_END = new ShortCopy(20, Duration.ofSeconds(120), true);
+  private static final MediaProbe ENGLISH_AND_SHORT_FRENCH =
+      defaultProbeBuilder()
+          .duration(Duration.ofSeconds(130))
+          .streams(
+              List.of(
+                  audioStreamBuilder("ac3").index(1).build(),
+                  audioStreamBuilder("ac3").index(2).endTime(Optional.of(VIEWER_POSITION)).build()))
+          .build();
+  private static final TrackSwitchRequest.Audio REQUEST_FOR_FRENCH =
+      TrackSwitchRequest.Audio.builder()
+          .id(TrackSwitchId.random())
+          .streamSessionId(PLAYING.streamSessionId())
+          .selection(new SwitchPlaybackAudioTrackCommand.AtPosition(1))
+          .position(VIEWER_POSITION)
+          .lookedUp(List.of())
+          .next(NEXT)
+          .build();
 
   @ParameterizedTest(name = "{0}")
   @MethodSource("statesThatNoPlaybackSessionReaches")
@@ -174,6 +197,44 @@ class PlaybackSessionStateTest {
   }
 
   @Test
+  @DisplayName("Should ask again where the copied audio ends when the question changed meanwhile")
+  void shouldAskAgainWhereTheCopiedAudioEndsWhenTheQuestionChangedMeanwhile() {
+    var playing = starting().after(startOf(aCopyOf(ENGLISH_AND_SHORT_FRENCH))).state();
+    var first = lookUpIn(playing.after(asking(REQUEST_FOR_FRENCH)));
+    var knowingAnEnd =
+        playing.after(new PlaybackSessionEvent.StreamSessionsFound(Optional.of(LATE_END), false));
+
+    var second =
+        lookUpIn(
+            knowingAnEnd
+                .state()
+                .after(asking(first.request().with(endedAtTheViewer(first.query())))));
+
+    assertThat(second.query()).isNotEqualTo(first.query());
+    assertThat(
+            knowingAnEnd
+                .state()
+                .after(asking(second.request().with(endedAtTheViewer(second.query())))))
+        .extracting(refused -> refused.state().failureOf(REQUEST_FOR_FRENCH.id()))
+        .isEqualTo(Optional.of(new TrackSwitchError.AudioTrackEnded()));
+  }
+
+  @Test
+  @DisplayName("Should start the switch when both answers belong to an earlier question")
+  void shouldStartTheSwitchWhenBothAnswersBelongToAnEarlierQuestion() {
+    var playing = starting().after(startOf(aCopyOf(ENGLISH_AND_SHORT_FRENCH))).state();
+    var earlier = lookUpIn(playing.after(asking(REQUEST_FOR_FRENCH))).query();
+    var knowingAnEnd =
+        playing.after(new PlaybackSessionEvent.StreamSessionsFound(Optional.of(LATE_END), false));
+    var answered =
+        REQUEST_FOR_FRENCH.with(endedAtTheViewer(earlier)).with(endedAtTheViewer(earlier));
+
+    var step = knowingAnEnd.state().after(asking(answered)).step();
+
+    assertThat(step).isEqualTo(new NextStep.StartStreamSession(NEXT));
+  }
+
+  @Test
   @DisplayName("Should follow both stream sessions when a switch starts beside the playing one")
   void shouldFollowBothStreamSessionsWhenASwitchStartsBesideThePlayingOne() {
     assertThat(switching().followed()).containsExactlyInAnyOrder(PLAYING, NEXT);
@@ -241,6 +302,18 @@ class PlaybackSessionStateTest {
   // The viewer switches to a subtitle track that the copy does not serve.
   private static PlaybackSessionState switching() {
     return playing().after(aSwitchToEnglishSubtitles()).state();
+  }
+
+  private static NextStep.LookUpWhereTheCopiedAudioEnds lookUpIn(Transition transition) {
+    if (transition.step() instanceof NextStep.LookUpWhereTheCopiedAudioEnds lookUp) {
+      return lookUp;
+    }
+
+    throw new AssertionError("The server looks nothing up: " + transition.step());
+  }
+
+  private static CopiedAudioEnd endedAtTheViewer(CopiedAudioEndQuery query) {
+    return new CopiedAudioEnd(query, Optional.of(VIEWER_POSITION));
   }
 
   private static PlaybackSessionState playing() {
@@ -314,6 +387,10 @@ class PlaybackSessionStateTest {
             .track(new ChosenTrack.Subtitle(new SubtitleTrackChoice.AtPosition(0), VIEWER_POSITION))
             .next(NEXT)
             .build();
+    return asking(request);
+  }
+
+  private static TrackSwitchRequested asking(TrackSwitchRequest request) {
     return new TrackSwitchRequested(request, SHOWN);
   }
 
@@ -333,6 +410,24 @@ class PlaybackSessionStateTest {
     return copySessionBuilder(defaultProbeBuilder().build())
         .registration(registration)
         .subtitles(ENGLISH_SUBTITLES)
+        .build()
+        .facts();
+  }
+
+  // It plays the first audio track, and a switch to the other one starts a stream session.
+  private static StreamSessionFacts aCopyOf(MediaProbe probe) {
+    var remux = copySessionBuilder(probe).build().getTranscodeDecision();
+    var english = probe.audioStreamsInStreamOrder().getFirst().index();
+    var french = probe.audioStreamsInStreamOrder().getLast().index();
+    var audio =
+        SessionAudioDelivery.Renditions.builder()
+            .defaultTrackStreamIndex(english)
+            .renditions(List.of(new AudioRendition(english, AudioDecision.stereoAac())))
+            .replacementAudioTrackStreamIndexes(List.of(french))
+            .build();
+    return copySessionBuilder(probe)
+        .registration(PLAYING)
+        .transcodeDecision(remux.toBuilder().audioDelivery(audio).build())
         .build()
         .facts();
   }
