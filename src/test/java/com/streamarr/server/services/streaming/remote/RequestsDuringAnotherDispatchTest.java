@@ -374,7 +374,9 @@ class RequestsDuringAnotherDispatchTest {
             lifecycle.recoverResolved(
                 lifecycle.prepareRequestedVariant(
                     session.getSessionId(), "480p", "480p/segment0.m4s")))) {
-      await().atMost(BOUND).until(recovery::isDone);
+      recovery.await(BOUND);
+    } catch (Exception e) {
+      throw new AssertionError("The recovery on another thread failed", e);
     }
   }
 
