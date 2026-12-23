@@ -189,7 +189,7 @@ class AudioRenditionDeliveryTest {
   // attempt's upload does.
   private void uploadRendition(UUID sessionId, int streamIndex, String segmentName) {
     storeRendition(sessionId, streamIndex, segmentName);
-    transcodeExecutor.heldSegmentRequests().wakeAudioRendition(sessionId, streamIndex);
+    transcodeExecutor.heldSegmentRequests().wakeAudioRendition(reg(sessionId), streamIndex);
   }
 
   // Stores the video segment, credits it to the job attempt that runs the variant, then wakes the
@@ -201,7 +201,7 @@ class AudioRenditionDeliveryTest {
         .findById(sessionId)
         .flatMap(session -> publishedByRunningJobAttempt(session, segmentName, transcodeExecutor))
         .ifPresent(publications::onMediaSegmentPublished);
-    transcodeExecutor.heldSegmentRequests().wakeVariant(sessionId, variantLabel);
+    transcodeExecutor.heldSegmentRequests().wakeVariant(reg(sessionId), variantLabel);
   }
 
   private static String videoName(String variantLabel, int segmentIndex) {
@@ -390,7 +390,7 @@ class AudioRenditionDeliveryTest {
     var older = relocatingAudio(sessionId, OTHER_TRACK, "segment50.m4s");
 
     var newer = startingVideo(sessionId, FIRST_LISTED_VARIANT, 200);
-    transcodeExecutor.heldSegmentRequests().wakeAudioRendition(sessionId, OTHER_TRACK);
+    transcodeExecutor.heldSegmentRequests().wakeAudioRendition(reg(sessionId), OTHER_TRACK);
 
     assertThat(answer(older)).isInstanceOf(SegmentDelivery.Unrecoverable.class);
     uploadVideo(sessionId, FIRST_LISTED_VARIANT, 200);

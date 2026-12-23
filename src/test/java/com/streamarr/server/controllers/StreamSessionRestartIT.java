@@ -241,7 +241,7 @@ class StreamSessionRestartIT extends AbstractIntegrationTest {
     FAKE_EXECUTOR.awaitStartedRequestCount(jobsBefore + 1);
     var job = FAKE_EXECUTOR.getStartedRequests().getLast();
     segmentStore.storeSegment(job.registration(), storedName(job, 30), SEGMENT_BYTES);
-    heldSegmentRequests.wakeVariant(playing.streamSessionId(), job.variantLabel());
+    heldSegmentRequests.wakeVariant(job.registration(), job.variantLabel());
 
     var response = answer.get(ANSWER_TIMEOUT.toSeconds(), TimeUnit.SECONDS);
     assertThat(response.statusCode()).isEqualTo(200);
@@ -350,7 +350,7 @@ class StreamSessionRestartIT extends AbstractIntegrationTest {
     var restartedJob = FAKE_EXECUTOR.getStartedRequests().getLast();
     segmentStore.storeSegment(
         restartedJob.registration(), storedName(restartedJob, 0), SEGMENT_BYTES);
-    heldSegmentRequests.wakeVariant(playing.streamSessionId(), restartedJob.variantLabel());
+    heldSegmentRequests.wakeVariant(restartedJob.registration(), restartedJob.variantLabel());
 
     assertThat(answer.get(ANSWER_TIMEOUT.toSeconds(), TimeUnit.SECONDS).statusCode())
         .isEqualTo(200);
@@ -728,7 +728,7 @@ class StreamSessionRestartIT extends AbstractIntegrationTest {
         SegmentNames.storedAudioRenditionSegmentName(
             streamIndex, SegmentNames.mediaSegmentName(30)),
         SEGMENT_BYTES);
-    heldSegmentRequests.wakeAudioRendition(playing.streamSessionId(), streamIndex);
+    heldSegmentRequests.wakeAudioRendition(job.registration(), streamIndex);
 
     var response = answer.get(ANSWER_TIMEOUT.toSeconds(), TimeUnit.SECONDS);
     assertThat(response.statusCode()).isEqualTo(200);
@@ -997,7 +997,7 @@ class StreamSessionRestartIT extends AbstractIntegrationTest {
     FAKE_EXECUTOR.awaitStartedRequestCount(jobsBefore + 1);
     var job = FAKE_EXECUTOR.getStartedRequests().getLast();
     segmentStore.storeSegment(job.registration(), storedName(job, 0), SEGMENT_BYTES);
-    heldSegmentRequests.wakeVariant(job.sessionId(), job.variantLabel());
+    heldSegmentRequests.wakeVariant(job.registration(), job.variantLabel());
     assertThat(answer.get(ANSWER_TIMEOUT.toSeconds(), TimeUnit.SECONDS).statusCode())
         .isEqualTo(200);
     return job;

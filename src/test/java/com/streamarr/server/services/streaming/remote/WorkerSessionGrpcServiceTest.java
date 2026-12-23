@@ -569,7 +569,7 @@ class WorkerSessionGrpcServiceTest {
                         sessionsHolder
                             .get()
                             .heldSegmentRequests()
-                            .nextAudioRenditionWake(completion.streamSessionId(), 2));
+                            .nextAudioRenditionWake(completion.registration(), 2));
                   }
                 }));
     var sessions = listener.sessions();

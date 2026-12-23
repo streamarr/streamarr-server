@@ -10156,7 +10156,7 @@ class HlsStreamingServiceTest {
   // Stores the segment, then wakes the requests held on its variant, as a worker's upload does.
   private void upload(StreamSession session, String variantLabel, String segmentName) {
     segmentStore.addSegment(session.getRegistration(), segmentName, new byte[] {1});
-    transcodeExecutor.heldSegmentRequests().wakeVariant(session.getSessionId(), variantLabel);
+    transcodeExecutor.heldSegmentRequests().wakeVariant(session.getRegistration(), variantLabel);
   }
 
   // Fails once, saving a stream session whose first job attempt the worker accepted and whose

@@ -30,10 +30,10 @@ class AudioRenditionWakeListenerTest {
           + " other stream session's request, when the session's requested variant changes")
   void shouldWakeOnlyTheStreamSessionsAudioRenditionRequestsWhenItsRequestedVariantChanges()
       throws Exception {
-    var firstTrack = heldRequests.nextAudioRenditionWake(sessionId, 1);
-    var secondTrack = heldRequests.nextAudioRenditionWake(sessionId, 2);
-    var video = heldRequests.nextWake(sessionId, "720p");
-    var otherSession = heldRequests.nextAudioRenditionWake(UUID.randomUUID(), 2);
+    var firstTrack = heldRequests.nextAudioRenditionWake(reg(sessionId), 1);
+    var secondTrack = heldRequests.nextAudioRenditionWake(reg(sessionId), 2);
+    var video = heldRequests.nextWake(reg(sessionId), "720p");
+    var otherSession = heldRequests.nextAudioRenditionWake(reg(UUID.randomUUID()), 2);
 
     listener.onRequestedVariantChanged(new RequestedVariantChangedEvent(reg(sessionId)));
 

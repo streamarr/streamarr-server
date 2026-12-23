@@ -1,6 +1,7 @@
 package com.streamarr.server.services.streaming.delivery;
 
 import static com.streamarr.server.fixtures.HlsStreamingServiceFixture.hlsStreamingServiceBuilder;
+import static com.streamarr.server.fixtures.MediaSegmentUploadFixture.publishedByRunningJobAttempt;
 import static com.streamarr.server.fixtures.StreamSessionFixture.defaultLadderSessionBuilder;
 import static com.streamarr.server.fixtures.StreamSessionFixture.defaultProbeBuilder;
 import static com.streamarr.server.fixtures.StreamSessionFixture.fullTranscodeDecision;
@@ -16,12 +17,14 @@ import com.streamarr.server.fakes.FakePlaybackAuthorityGate;
 import com.streamarr.server.fakes.FakeRuntimeStreamSessionRegistry;
 import com.streamarr.server.fakes.FakeSegmentStore;
 import com.streamarr.server.fakes.FakeTranscodeExecutor;
+import com.streamarr.server.fakes.FakeTranscodeExecutor.Yield;
 import com.streamarr.server.fakes.PausingMutexFactory;
 import com.streamarr.server.fixtures.StoredSegments;
 import com.streamarr.server.fixtures.StreamingRigFixture;
 import com.streamarr.server.properties.StreamingProperties;
 import com.streamarr.server.services.streaming.segment.SegmentNames;
 import com.streamarr.server.services.streaming.streamsession.HlsStreamingService;
+import com.streamarr.server.services.streaming.streamsession.MediaSegmentPublicationListener;
 import com.streamarr.server.services.streaming.streamsession.ProducerLifecycleService;
 import com.streamarr.server.support.BoundedTask;
 import java.time.Duration;
@@ -66,6 +69,7 @@ class SegmentRequestAfterARestartTest {
   private final UUID streamSessionId = UUID.randomUUID();
   private SegmentDeliveryCoordinator coordinator;
   private ProducerLifecycleService lifecycle;
+  private MediaSegmentPublicationListener publications;
   private HlsStreamingService streaming;
 
   @BeforeEach
@@ -81,6 +85,7 @@ class SegmentRequestAfterARestartTest {
             .build();
     coordinator = rig.coordinator();
     lifecycle = rig.lifecycle();
+    publications = rig.mediaSegmentPublications();
     streaming =
         hlsStreamingServiceBuilder()
             .transcodeExecutor(workers)
@@ -113,7 +118,7 @@ class SegmentRequestAfterARestartTest {
         playing.set(play(restarted.get()));
         restarted.get().setLastAccessedAt(Instant.EPOCH);
       });
-      wake(requested);
+      wake(requested, ended);
     });
 
     try (var request = request(requested, ended, 5)) {
@@ -322,6 +327,68 @@ class SegmentRequestAfterARestartTest {
     assertThat(restarted.get().getVariantHandles()).isEmpty();
   }
 
+  // The restart's job attempt leads its viewer, at segment 0, by 54 s, so a seek can pause it.
+  @Test
+  @DisplayName(
+      "Should pause the restarted stream session's job attempt for another stream session's seek"
+          + " while an audio request from before the restart still ends")
+  void shouldPauseTheRestartsJobAttemptForASeekWhileAnAudioRequestFromBeforeTheRestartStillEnds()
+      throws Exception {
+    var ended = started();
+    play(ended);
+    var seeking = started(UUID.randomUUID());
+    play(seeking);
+    var playing = new AtomicReference<TranscodeHandle>();
+    var pausedMeanwhile = new AtomicReference<List<Yield>>();
+    segments.afterNextMiss(() -> {
+      segments.afterNextMiss(() -> {
+        var restarted = startAgain();
+        playing.set(play(restarted));
+        publishSegments(restarted, 9);
+        watchFirstSegment(restarted);
+        seek(seeking, () -> pausedMeanwhile.set(workers.yields()));
+      });
+      wake(Requested.AUDIO_RENDITION, ended);
+    });
+
+    try (var request = request(Requested.AUDIO_RENDITION, ended, 5)) {
+      assertThat(request.await(BOUND)).isInstanceOf(SegmentDelivery.SessionEnded.class);
+    }
+
+    assertThat(pausedMeanwhile.get())
+        .flatExtracting(Yield::jobAttemptIds)
+        .containsExactly(playing.get().attemptId());
+  }
+
+  private void publishSegments(StreamSession session, int lastSegmentIndex) {
+    for (var index = 0; index <= lastSegmentIndex; index++) {
+      var name = "480p/segment" + index + ".m4s";
+      segments.addSegment(session.getRegistration(), name, new byte[] {1});
+      publishedByRunningJobAttempt(session, name, workers)
+          .ifPresent(publications::onMediaSegmentPublished);
+    }
+  }
+
+  private void watchFirstSegment(StreamSession session) {
+    StoredSegments.bytes(
+        coordinator.deliver(session.getRegistration(), "480p", "480p/segment0.m4s"));
+  }
+
+  // The action runs once the seek has paused other job attempts and waits for its segment, which
+  // is stored after the action.
+  private void seek(StreamSession session, Runnable meanwhile) {
+    var registration = session.getRegistration();
+    segments.afterNextMiss(() -> {
+      segments.afterNextMiss(() -> {
+        meanwhile.run();
+        segments.addSegment(registration, "480p/segment100.m4s", new byte[] {1});
+        wake(Requested.VIDEO, session);
+      });
+      wake(Requested.VIDEO, session);
+    });
+    StoredSegments.bytes(coordinator.deliver(registration, "480p", "480p/segment100.m4s"));
+  }
+
   // The request's thread takes the mutex once to look at its variant and once to recover it. It
   // then knows that the worker is full, and holds no mutex.
   private SegmentDelivery deliverPausedBeforeItMakesRoom(StreamSession session, Runnable meanwhile)
@@ -410,11 +477,12 @@ class SegmentRequestAfterARestartTest {
     };
   }
 
-  private void wake(Requested requested) {
+  private void wake(Requested requested, StreamSession session) {
+    var registration = session.getRegistration();
     switch (requested) {
-      case VIDEO -> workers.heldSegmentRequests().wakeVariant(streamSessionId, "480p");
+      case VIDEO -> workers.heldSegmentRequests().wakeVariant(registration, "480p");
       case AUDIO_RENDITION ->
-          workers.heldSegmentRequests().wakeAudioRendition(streamSessionId, OTHER_TRACK);
+          workers.heldSegmentRequests().wakeAudioRendition(registration, OTHER_TRACK);
     }
   }
 

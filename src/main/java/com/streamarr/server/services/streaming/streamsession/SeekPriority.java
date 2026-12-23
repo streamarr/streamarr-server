@@ -356,9 +356,9 @@ public class SeekPriority {
       return List.of();
     }
 
-    var sessionId = session.getSessionId();
+    var registration = session.getRegistration();
     return session.getVariantHandles().entrySet().stream()
-        .filter(entry -> !heldRequests.holdsRequestsOn(sessionId, entry.getKey()))
+        .filter(entry -> !heldRequests.holdsRequestsOn(registration, entry.getKey()))
         .flatMap(entry ->
             attemptLead(session, entry.getKey(), entry.getValue(), viewerSegment.getAsInt())
                 .stream())
@@ -463,9 +463,10 @@ public class SeekPriority {
     }
 
     var sessionId = session.getSessionId();
+    var registration = session.getRegistration();
     return session.getVariantHandles().entrySet().stream()
         .filter(entry -> !hasSeekOn(target, sessionId, entry.getKey()))
-        .filter(entry -> !heldRequests.holdsRequestsOn(sessionId, entry.getKey()))
+        .filter(entry -> !heldRequests.holdsRequestsOn(registration, entry.getKey()))
         .filter(entry ->
             uploadTarget(session, entry.getKey(), entry.getValue())
                 .filter(target::equals)

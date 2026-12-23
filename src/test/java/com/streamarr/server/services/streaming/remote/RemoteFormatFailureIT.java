@@ -116,7 +116,7 @@ class RemoteFormatFailureIT {
         var waiting =
             rig.sessions
                 .heldSegmentRequests()
-                .nextWake(rig.session.getSessionId(), StreamSession.defaultVariant())) {
+                .nextWake(rig.session.getRegistration(), StreamSession.defaultVariant())) {
       rig.executor.start(rig.requestBuilder().build());
       worker.fail(worker.nextJob());
 
@@ -338,7 +338,7 @@ class RemoteFormatFailureIT {
       var delivery = tasks.submit(rig::deliver);
       var recovered = worker.nextJob();
       rig.segments.storeSegment(rig.session.getRegistration(), "init.mp4", new byte[] {1});
-      rig.sessions.heldSegmentRequests().wakeSession(rig.session.getSessionId());
+      rig.sessions.heldSegmentRequests().wakeSession(rig.session.getRegistration());
 
       assertThat(delivery.get(5, TimeUnit.SECONDS)).isInstanceOf(SegmentDelivery.Ready.class);
       assertThat(worker.jobs).hasSize(2);
@@ -476,7 +476,7 @@ class RemoteFormatFailureIT {
       var delivery = tasks.submit(rig::deliver);
       var recovered = worker.nextJob();
       rig.segments.storeSegment(rig.session.getRegistration(), "init.mp4", new byte[] {1});
-      rig.sessions.heldSegmentRequests().wakeSession(rig.session.getSessionId());
+      rig.sessions.heldSegmentRequests().wakeSession(rig.session.getRegistration());
 
       assertThat(delivery.get(5, TimeUnit.SECONDS)).isInstanceOf(SegmentDelivery.Ready.class);
       assertThat(List.of(failed, recovered))

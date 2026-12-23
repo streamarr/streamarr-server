@@ -14,7 +14,6 @@ import com.streamarr.server.services.streaming.streamsession.ProducerLifecycleSe
 import com.streamarr.server.services.streaming.streamsession.RecoveryResult;
 import java.util.Optional;
 import java.util.OptionalInt;
-import java.util.UUID;
 import java.util.concurrent.ConcurrentHashMap;
 import lombok.Builder;
 import lombok.NonNull;
@@ -57,7 +56,7 @@ public class SegmentDeliveryCoordinator implements SessionDeliveryCleanup {
 
     var request =
         producerLifecycle.prepareRequestedVariant(registration, variantLabel, segmentName);
-    return deliverUntilStored(request, new VideoHold(registration.streamSessionId(), variantLabel));
+    return deliverUntilStored(request, new VideoHold(registration, variantLabel));
   }
 
   /**
@@ -243,11 +242,10 @@ public class SegmentDeliveryCoordinator implements SessionDeliveryCleanup {
   /** Drops recovery state after session destruction and wakes the session's held requests. */
   @Override
   public void forgetSession(@NonNull StreamSessionRegistration registration) {
-    var sessionId = registration.streamSessionId();
     fetchedAudioTracks.remove(registration);
     passedOverAudioSegments.forgetSession(registration);
     producerLifecycle.forgetRecovery(registration);
-    heldRequests.wakeSession(sessionId);
+    heldRequests.wakeSession(registration);
   }
 
   private SegmentDelivery tryRead(SegmentRequest request) {
@@ -334,17 +332,17 @@ public class SegmentDeliveryCoordinator implements SessionDeliveryCleanup {
 
   private final class VideoHold implements HeldRequest {
 
-    private final UUID sessionId;
+    private final StreamSessionRegistration registration;
     private final String variantLabel;
 
-    private VideoHold(UUID sessionId, String variantLabel) {
-      this.sessionId = sessionId;
+    private VideoHold(StreamSessionRegistration registration, String variantLabel) {
+      this.registration = registration;
       this.variantLabel = variantLabel;
     }
 
     @Override
     public HeldSegmentRequests.Wake nextWake() {
-      return heldRequests.nextWake(sessionId, variantLabel);
+      return heldRequests.nextWake(registration, variantLabel);
     }
 
     @Override
@@ -368,21 +366,19 @@ public class SegmentDeliveryCoordinator implements SessionDeliveryCleanup {
   private final class AudioRenditionHold implements HeldRequest {
 
     private final StreamSessionRegistration registration;
-    private final UUID sessionId;
     private final int streamIndex;
     private String demanded;
 
     private AudioRenditionHold(int streamIndex, SegmentRequest arrived) {
       this.registration = arrived.registration();
-      this.sessionId = registration.streamSessionId();
       this.streamIndex = streamIndex;
       this.demanded = arrived.variantLabel();
-      heldRequests.holdRenditionDemand(sessionId, this.demanded);
+      heldRequests.holdRenditionDemand(registration, this.demanded);
     }
 
     @Override
     public HeldSegmentRequests.Wake nextWake() {
-      return heldRequests.nextAudioRenditionWake(sessionId, streamIndex);
+      return heldRequests.nextAudioRenditionWake(registration, streamIndex);
     }
 
     @Override
@@ -391,9 +387,9 @@ public class SegmentDeliveryCoordinator implements SessionDeliveryCleanup {
         return;
       }
 
-      heldRequests.releaseRenditionDemand(sessionId, demanded);
+      heldRequests.releaseRenditionDemand(registration, demanded);
       demanded = examined.variantLabel();
-      heldRequests.holdRenditionDemand(sessionId, demanded);
+      heldRequests.holdRenditionDemand(registration, demanded);
     }
 
     // No variant switch completes with a rendition's segment (ADR 0043).
@@ -413,7 +409,7 @@ public class SegmentDeliveryCoordinator implements SessionDeliveryCleanup {
 
     @Override
     public void close() {
-      heldRequests.releaseRenditionDemand(sessionId, demanded);
+      heldRequests.releaseRenditionDemand(registration, demanded);
     }
 
     // Destruction removes the session from the registry before forgetSession drops its entry, so

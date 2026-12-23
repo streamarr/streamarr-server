@@ -535,7 +535,7 @@ class AudioRenditionProducerDemandTest {
       throw new IllegalStateException("Simulated recovery failure");
     });
 
-    transcodeExecutor.heldSegmentRequests().wakeVariant(seeking, FIRST_LISTED_VARIANT);
+    transcodeExecutor.heldSegmentRequests().wakeVariant(reg(seeking), FIRST_LISTED_VARIANT);
 
     assertThatThrownBy(() -> seek.await(BOUND)).isInstanceOf(IllegalStateException.class);
     assertThat(lastYield()).isEmpty();
@@ -570,7 +570,7 @@ class AudioRenditionProducerDemandTest {
     var yieldFailure = new IllegalStateException("Simulated yield failure");
     transcodeExecutor.failNextYield(yieldFailure);
 
-    transcodeExecutor.heldSegmentRequests().wakeVariant(seeking, FIRST_LISTED_VARIANT);
+    transcodeExecutor.heldSegmentRequests().wakeVariant(reg(seeking), FIRST_LISTED_VARIANT);
 
     assertThatThrownBy(() -> seek.await(BOUND))
         .isSameAs(recoveryFailure)
@@ -677,7 +677,7 @@ class AudioRenditionProducerDemandTest {
         .pollInterval(Duration.ofMillis(1))
         .atMost(BOUND)
         .until(() ->
-            !transcodeExecutor.heldSegmentRequests().holdsRequestsOn(sessionId, variantLabel));
+            !transcodeExecutor.heldSegmentRequests().holdsRequestsOn(reg(sessionId), variantLabel));
   }
 
   private static void assertDelivers(BoundedTask<SegmentDelivery> request) throws Exception {
@@ -722,7 +722,7 @@ class AudioRenditionProducerDemandTest {
         .findById(sessionId)
         .flatMap(session -> publishedByRunningJobAttempt(session, segmentName, transcodeExecutor))
         .ifPresent(publications::onMediaSegmentPublished);
-    transcodeExecutor.heldSegmentRequests().wakeVariant(sessionId, variantLabel);
+    transcodeExecutor.heldSegmentRequests().wakeVariant(reg(sessionId), variantLabel);
   }
 
   private void uploadAudio(UUID sessionId, String variantLabel, int segmentIndex) {
@@ -744,7 +744,7 @@ class AudioRenditionProducerDemandTest {
             .streamIndex(OTHER_TRACK)
             .segmentName(segmentName)
             .build());
-    transcodeExecutor.heldSegmentRequests().wakeAudioRendition(sessionId, OTHER_TRACK);
+    transcodeExecutor.heldSegmentRequests().wakeAudioRendition(reg(sessionId), OTHER_TRACK);
   }
 
   private static String videoName(String variantLabel, int segmentIndex) {

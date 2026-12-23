@@ -148,7 +148,7 @@ class SegmentDeliveryCoordinatorTest {
         .findById(sessionId)
         .flatMap(session -> publishedByRunningJobAttempt(session, segmentName, transcodeExecutor))
         .ifPresent(publications::onMediaSegmentPublished);
-    heldRequests().wakeVariant(sessionId, variantOf(segmentName));
+    heldRequests().wakeVariant(reg(sessionId), variantOf(segmentName));
   }
 
   private static String variantOf(String segmentName) {
@@ -164,7 +164,7 @@ class SegmentDeliveryCoordinatorTest {
   // again at the new time, as the end of their wait at the stall deadline does.
   private void advanceClockThenWake(UUID sessionId, Duration duration) {
     clock.advance(duration);
-    heldRequests().wakeVariant(sessionId, StreamSession.defaultVariant());
+    heldRequests().wakeVariant(reg(sessionId), StreamSession.defaultVariant());
   }
 
   // Wakes the requests held on the default variant, then waits until one has looked again. A
@@ -175,7 +175,7 @@ class SegmentDeliveryCoordinatorTest {
 
   private void awaitNextLook(UUID sessionId, String variantLabel) {
     var looks = transcodeExecutor.livenessChecks();
-    heldRequests().wakeVariant(sessionId, variantLabel);
+    heldRequests().wakeVariant(reg(sessionId), variantLabel);
     transcodeExecutor.awaitLivenessCheckCount(looks + 1);
   }
 
@@ -1259,7 +1259,7 @@ class SegmentDeliveryCoordinatorTest {
       assertThat(transcodeExecutor.getStartedRequests()).hasSize(startsBefore + 1);
 
       clock.advance(Duration.ofMillis(1));
-      heldRequests().wakeVariant(sessionId, "1080p");
+      heldRequests().wakeVariant(reg(sessionId), "1080p");
       transcodeExecutor.awaitStartedRequestCount(startsBefore + 2);
       upload(sessionId, "1080p/segment20.m4s", new byte[] {20});
 
@@ -1491,7 +1491,7 @@ class SegmentDeliveryCoordinatorTest {
                 .deliver(reg(sessionId), StreamSession.defaultVariant(), "segment50.m4s"));
     transcodeExecutor.awaitStartedTargetCount(targetedStartsBefore + 1);
     trapStore.addSegment(reg(sessionId), "segment50.m4s", new byte[] {1});
-    heldRequests().wakeVariant(sessionId, StreamSession.defaultVariant());
+    heldRequests().wakeVariant(reg(sessionId), StreamSession.defaultVariant());
 
     assertThat(recovered.get(2, TimeUnit.SECONDS)).isInstanceOf(SegmentDelivery.Ready.class);
   }

@@ -358,8 +358,8 @@ class WorkerSessionServerIT {
       var one = variantJob();
       var two = variantJob();
       var held = sessions.heldSegmentRequests();
-      try (var firstWake = held.nextWake(fromProto(one.getStreamSessionId()), "720p");
-          var secondWake = held.nextWake(fromProto(two.getStreamSessionId()), "720p")) {
+      try (var firstWake = held.nextWake(reg(fromProto(one.getStreamSessionId())), "720p");
+          var secondWake = held.nextWake(reg(fromProto(two.getStreamSessionId())), "720p")) {
         var firstDispatch = started(dispatch(busy, one));
         var secondDispatch = started(dispatch(busy, two));
         var firstWon = firstDispatch.get(5, TimeUnit.SECONDS);
@@ -1661,7 +1661,7 @@ class WorkerSessionServerIT {
 
     // The end of a job attempt wakes the requests held on its variant once the server handled it.
     private void end(RunningJob running, JobAttemptFailure failure) throws InterruptedException {
-      try (var wake = sessions.heldSegmentRequests().nextWake(session.getSessionId(), VARIANT)) {
+      try (var wake = sessions.heldSegmentRequests().nextWake(session.getRegistration(), VARIANT)) {
         running.worker().reportFailed(running.job(), failure);
         assertThat(wake.await(Duration.ofSeconds(5))).isTrue();
       }
