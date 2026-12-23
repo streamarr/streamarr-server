@@ -183,7 +183,7 @@ public class HlsStreamingService implements StreamingService {
     startAtTheStartSegment(session);
     // A refused stream ID must leave its earlier stream session's state and producers alone.
     producerLifecycle.registerHls(session);
-    unservedSegments.streamSessionStarts(sessionId);
+    unservedSegments.streamSessionStarts(session.getRegistration());
     try {
       session = producerLifecycle.startFirstListedVariant(session);
     } catch (NoFreeJobSlotException _) {
@@ -227,7 +227,7 @@ public class HlsStreamingService implements StreamingService {
       return false;
     }
 
-    unservedSegments.streamSessionStarts(sessionId);
+    unservedSegments.streamSessionStarts(session.getRegistration());
     log.info("Started streaming session {} again from its signed decisions", sessionId);
     return true;
   }
@@ -371,7 +371,7 @@ public class HlsStreamingService implements StreamingService {
   private void cleanUpAfter(
       Consumer<StreamSession> closeOwningPlaybackSession,
       StreamSession removed,
-      Consumer<UUID> countUnservedSegments) {
+      Consumer<StreamSessionRegistration> countUnservedSegments) {
     try {
       closeOwningPlaybackSession.accept(removed);
     } finally {
@@ -380,7 +380,8 @@ public class HlsStreamingService implements StreamingService {
   }
 
   private void cleanUpDestroyed(
-      StreamSessionRegistration registration, Consumer<UUID> countUnservedSegments) {
+      StreamSessionRegistration registration,
+      Consumer<StreamSessionRegistration> countUnservedSegments) {
     var failures = tearDown(registration, countUnservedSegments);
     if (!failures.isEmpty()) {
       var first = failures.getFirst();
@@ -394,12 +395,12 @@ public class HlsStreamingService implements StreamingService {
   // The session is already unreachable, so every step runs even after an earlier one fails: a
   // failed stop must not orphan its segments. Returns the failures in step order.
   private List<RuntimeException> tearDown(
-      StreamSessionRegistration registration, Consumer<UUID> countUnservedSegments) {
-    var sessionId = registration.streamSessionId();
+      StreamSessionRegistration registration,
+      Consumer<StreamSessionRegistration> countUnservedSegments) {
     var failures = new ArrayList<RuntimeException>();
     runCollectingFailure(failures, () -> producerLifecycle.stopForDestroy(registration));
     runCollectingFailure(failures, () -> segmentStore.deleteSession(registration));
-    runCollectingFailure(failures, () -> countUnservedSegments.accept(sessionId));
+    runCollectingFailure(failures, () -> countUnservedSegments.accept(registration));
     runCollectingFailure(failures, () -> deliveryCoordinator.forgetSession(registration));
     return failures;
   }
