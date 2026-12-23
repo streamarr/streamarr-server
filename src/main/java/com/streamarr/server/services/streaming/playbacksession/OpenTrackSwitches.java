@@ -47,6 +47,14 @@ record OpenTrackSwitches(@NonNull List<OpenTrackSwitch> switches) {
     return first(trackSwitch -> trackSwitch.startsOn(registration));
   }
 
+  /** The switch that waits on what plays, although {@code played} lacks the track it chose. */
+  Optional<OpenTrackSwitch> waitingForATrackThatIsNotIn(PlayedMedia played, ViewerChoices choices) {
+    return first(trackSwitch ->
+        trackSwitch.waitsOnWhatPlays()
+            && choices.chooses(trackSwitch.track())
+            && !played.includes(trackSwitch.track()));
+  }
+
   /** The track of the switch whose return plays now (ADR 0106). */
   Optional<SwitchedTrack> trackSwitchFailure(CurrentFormatAttempt current) {
     return first(trackSwitch -> trackSwitch.namesItsReturnDuring(current))

@@ -325,9 +325,13 @@ class PlaybackSession {
     return locked(() -> state.trackSwitches().startingOn(registration).isPresent());
   }
 
-  /** The call of switch {@code id} read its answer. */
+  /** The call of switch {@code id} ended, also when it threw before it read an answer. */
   void answered(TrackSwitchId id) {
-    runLocked(() -> state = state.with(state.trackSwitches().answered(id, state.current())));
+    runLocked(() -> markAsAnswered(id));
+  }
+
+  private void markAsAnswered(TrackSwitchId id) {
+    state = state.with(state.trackSwitches().answered(id, state.current()));
   }
 
   /** A switch whose stream session stored its first media segment keeps its track (ADR 0106). */
@@ -363,24 +367,14 @@ class PlaybackSession {
     });
   }
 
-  /** The answer of switch {@code id} after its encode ended and its stream session started. */
-  Outcome<PlaybackSessionSnapshot, ReplacementFailure> answerAfterTheEncode(TrackSwitchId id) {
-    return locked(() -> {
-      var trackSwitch = state.trackSwitches().find(id).orElseThrow();
-      if (state.playsWithoutTheTrackOf(trackSwitch)) {
-        state = state.withTheEarlierTrackOf(trackSwitch);
-        return Outcome.rejected(new ReplacementFailure.TrackNotServed());
-      }
-
-      return answerUnless(state.failureOf(trackSwitch));
-    });
-  }
-
-  // The answer and the snapshot that it carries come from one critical section, so a return to
-  // the earlier choice cannot fall between them (ADR 0106).
+  // The answer, the snapshot that it carries and the mark that its call read it come from one
+  // critical section, so no return to the earlier choice falls between them (ADR 0106).
   Outcome<PlaybackSessionSnapshot, ReplacementFailure> answerOf(TrackSwitchId id) {
-    return locked(
-        () -> answerUnless(state.failureOf(state.trackSwitches().find(id).orElseThrow())));
+    return locked(() -> {
+      var answer = answerUnless(state.failureOf(state.trackSwitches().find(id).orElseThrow()));
+      markAsAnswered(id);
+      return answer;
+    });
   }
 
   /** The snapshot as the answer of a track switch, or the close when the service discarded it. */

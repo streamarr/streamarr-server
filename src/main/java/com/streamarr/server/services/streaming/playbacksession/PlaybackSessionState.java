@@ -248,12 +248,24 @@ record PlaybackSessionState(
       return offered.refusing(ended.get(), new ReplacementFailure.AudioTrackEnded(), next);
     }
 
-    var adopted = offered.adopting(started, pending.get());
+    var adopted = offered.adopting(started, pending.get()).keepingWhatItServes(started);
     if (!pending.get().hardwareEncoderFailed()) {
       return adopted;
     }
 
     return adopted.continuingInSoftwareAsItStarted(started, next);
+  }
+
+  // The stored extraction can change after its tracks were listed, so a switch's stream session or
+  // a recovery of it can lack the named track. It plays on, and later format attempts keep the
+  // earlier choice. No message takes back a switch that answered, so that one keeps its track.
+  private PlaybackSessionState keepingWhatItServes(StreamSessionFacts started) {
+    return trackSwitches
+        .waitingForATrackThatIsNotIn(mediaPlayedBy(started), viewerChoices)
+        .map(trackSwitch ->
+            withTheEarlierTrackOf(trackSwitch)
+                .with(trackSwitches.replacing(trackSwitch.withoutItsTrack())))
+        .orElse(this);
   }
 
   // The first stream session fixes the offer, even when a recovery replaced it.
@@ -378,9 +390,11 @@ record PlaybackSessionState(
     }
 
     var output = beside.map(OpenTrackSwitch.StartingBeside::replacedOutput);
-    // Recovery can play the chosen track in another format unless that track already ended.
-    // In that case keep the refusal and play the earlier track at the viewer's position.
-    if (failure instanceof ReplacementFailure.AudioTrackEnded) {
+    // Recovery can play the chosen track in another format unless that track already ended or the
+    // stored extraction lost it. In that case keep the refusal and play the earlier track at the
+    // viewer's position.
+    if (failure instanceof ReplacementFailure.AudioTrackEnded
+        || failure instanceof ReplacementFailure.TrackNotServed) {
       return abandoned
           .startingLaterFormatAttemptsAt(trackSwitch.track().position())
           .recovering(heldBack.get(), output, next);
@@ -1219,6 +1233,8 @@ record PlaybackSessionState(
           failureThatEndedPlayback().or(() -> Optional.of(rejection));
       case OpenTrackSwitch.Abandoned(var failure) ->
           failureThatEndedPlayback().or(() -> Optional.of(failure));
+      case OpenTrackSwitch.Starting _, OpenTrackSwitch.Started _ when trackSwitch.trackMissing() ->
+          whatEndedPlayback().or(() -> Optional.of(new ReplacementFailure.TrackNotServed()));
       case OpenTrackSwitch.StartingBeside _,
           OpenTrackSwitch.Starting _,
           OpenTrackSwitch.Started _,
@@ -1256,23 +1272,10 @@ record PlaybackSessionState(
   }
 
   /**
-   * The stored extraction can change after its tracks were listed, so the stream session of {@code
-   * trackSwitch} may lack the track that the viewer named, although it plays.
-   */
-  boolean playsWithoutTheTrackOf(@NonNull OpenTrackSwitch trackSwitch) {
-    return !isClosed()
-        && playing()
-            .filter(playing ->
-                trackSwitch.formatAttemptRegistration().equals(Optional.of(playing.registration())))
-            .filter(playing -> !mediaPlayedBy(playing).includes(trackSwitch.track()))
-            .isPresent();
-  }
-
-  /**
    * A failed switch puts back only the track that it switched, and only while the viewer still
    * chooses that track.
    */
-  PlaybackSessionState withTheEarlierTrackOf(@NonNull OpenTrackSwitch trackSwitch) {
+  private PlaybackSessionState withTheEarlierTrackOf(OpenTrackSwitch trackSwitch) {
     return trackSwitch
         .earlierChoicesInPlaceOf(viewerChoices)
         .map(earlier -> with(earlier).with(trackSwitch.earlierEndsInPlaceOf(knownMediaEnds)))

@@ -22,6 +22,8 @@ record OpenTrackSwitch(
     @NonNull StreamSessionRegistration replaced,
     @NonNull PlannedStreamSession planned,
     @NonNull Stage stage,
+    // Its stream session started without the track, although it plays.
+    boolean trackMissing,
     boolean answered) {
 
   /** Where the switch is. Each stage holds only what the switch has there. */
@@ -134,6 +136,10 @@ record OpenTrackSwitch(
     };
   }
 
+  OpenTrackSwitch withoutItsTrack() {
+    return toBuilder().trackMissing(true).build();
+  }
+
   OpenTrackSwitch answeredByItsCall() {
     return toBuilder().answered(true).build();
   }
@@ -150,12 +156,11 @@ record OpenTrackSwitch(
     return stage instanceof Starting && plans(registration);
   }
 
-  /** The switch's stream session once it is a format attempt of the playback session. */
-  Optional<StreamSessionRegistration> formatAttemptRegistration() {
+  /** Its call still waits, and what plays is its answer: its stream session or a recovery of it. */
+  boolean waitsOnWhatPlays() {
     return switch (stage) {
-      case Starting _, Started _ -> Optional.of(planned.registration());
-      case StartingBeside _, Returned _, Refused _, Abandoned _, GaveWayToTheRecovery _ ->
-          Optional.empty();
+      case Starting _, Started _ -> !answered;
+      case StartingBeside _, Returned _, Refused _, Abandoned _, GaveWayToTheRecovery _ -> false;
     };
   }
 
