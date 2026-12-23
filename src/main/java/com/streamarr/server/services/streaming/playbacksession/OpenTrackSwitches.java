@@ -2,6 +2,7 @@ package com.streamarr.server.services.streaming.playbacksession;
 
 import com.streamarr.server.domain.streaming.StreamSessionRegistration;
 import com.streamarr.server.services.streaming.playbacksession.PlaybackSessionEvent.NotStarted;
+import com.streamarr.server.services.streaming.playbacksession.PlaybackSessionEvent.StreamSessionNotStarted;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
@@ -77,24 +78,14 @@ record OpenTrackSwitches(
         trackSwitch.plans(registration) && !trackSwitch.planned().continuesInSoftware());
   }
 
-  /**
-   * Keeps why the stream session {@code registration} of a switch did not start. The refusal is the
-   * switch's answer also once a failure returned the earlier track.
-   */
-  OpenTrackSwitches afterNoStartOf(StreamSessionRegistration registration, NotStarted cause) {
-    var beside = besideOn(registration);
-    if (beside.isPresent()) {
-      return replacing(beside.get().abandoned(TrackSwitchError.after(cause)));
+  /** The switch that waits for a refused stream session, with the refusal as its answer. */
+  Optional<OpenTrackSwitch> refusedBy(StreamSessionNotStarted event) {
+    if (!(event.cause() instanceof NotStarted.Refused(var rejection))) {
+      return Optional.empty();
     }
 
-    if (!(cause instanceof NotStarted.Refused(var rejection))) {
-      return this;
-    }
-
-    return waitingFor(registration)
-        .map(change -> change.refused(new TrackSwitchError.StreamSessionRefused(rejection)))
-        .map(this::replacing)
-        .orElse(this);
+    return waitingFor(event.registration())
+        .map(change -> change.refused(new TrackSwitchError.StreamSessionRefused(rejection)));
   }
 
   /** The track of the switch whose return plays now (ADR 0106). */
