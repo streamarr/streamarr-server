@@ -152,6 +152,15 @@ record PlaybackSessionState(
     return status == Status.CLOSED;
   }
 
+  /** The stream session of the current format attempt once that is ready. */
+  Optional<StreamSessionFacts> playing() {
+    if (current instanceof CurrentFormatAttempt.Ready ready) {
+      return Optional.of(ready.streamSession());
+    }
+
+    return Optional.empty();
+  }
+
   /** The stream sessions whose events reach the playback session: what plays and what starts. */
   Set<StreamSessionRegistration> followed() {
     if (isClosed()) {
@@ -281,6 +290,12 @@ record PlaybackSessionState(
         .flatMap(ViewerLimits::dynamicRangeChoice)
         .filter(DynamicRangeChoice.HDR::equals)
         .isPresent();
+  }
+
+  /** The tracks that {@code streamSession} plays to the playback session's client. */
+  PlayedMedia mediaPlayedBy(@NonNull StreamSessionFacts streamSession) {
+    return new PlayedMedia(
+        streamSession, origin.command().map(StartPlaybackSessionCommand::capabilityDeclaration));
   }
 
   PlaybackSessionState withStreamSession(@NonNull StreamSessionRegistration started) {

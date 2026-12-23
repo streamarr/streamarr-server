@@ -2,7 +2,6 @@ package com.streamarr.server.services.streaming.playbacksession;
 
 import com.streamarr.server.domain.streaming.AudioMode;
 import com.streamarr.server.domain.streaming.AudioRendition;
-import com.streamarr.server.domain.streaming.BurnedInSubtitle;
 import com.streamarr.server.domain.streaming.DecisionReason;
 import com.streamarr.server.domain.streaming.EncodeFormat;
 import com.streamarr.server.domain.streaming.SessionAudioDelivery;
@@ -18,7 +17,6 @@ import com.streamarr.server.services.streaming.CreateStreamSessionCommand;
 import com.streamarr.server.services.streaming.CreateStreamSessionRejection;
 import com.streamarr.server.services.streaming.PlaybackDecision;
 import com.streamarr.server.services.streaming.StreamingService;
-import com.streamarr.server.services.streaming.SubtitleTrackChoice;
 import com.streamarr.server.services.streaming.decision.QualityLadderService;
 import com.streamarr.server.services.streaming.playbacksession.FailedFormatAttempt.StreamSessionOutput;
 import com.streamarr.server.services.streaming.playbacksession.PlaybackSessionState.Status;
@@ -1010,11 +1008,7 @@ class PlaybackSession {
   }
 
   private Optional<StreamSessionOutput> outputOfTheReadyAttempt() {
-    if (state.current() instanceof CurrentFormatAttempt.Ready playing) {
-      return Optional.of(StreamSessionOutput.of(playing.streamSession()));
-    }
-
-    return Optional.empty();
+    return state.playing().map(StreamSessionOutput::of);
   }
 
   private boolean isIgnored(StreamSessionFailure failure) {
@@ -1294,8 +1288,9 @@ class PlaybackSession {
       return Outcome.accepted(new TrackSwitch.NewPlaybackSessionNeeded());
     }
 
-    var session = ready.streamSession();
-    if (plays(session, track.choice())) {
+    if (state
+        .mediaPlayedBy(ready.streamSession())
+        .shows(track.choice(), state.viewerChoices().audioTrackPosition())) {
       state = state.with(state.viewerChoices().withSubtitleTrack(track.choice()));
       return Outcome.accepted(new TrackSwitch.Unchanged());
     }
@@ -1354,56 +1349,10 @@ class PlaybackSession {
         .earlierDecisionCount(state.decisions().inOrder().size());
   }
 
-  // The subtitle track a stream session like this one would show for the choice once it plays the
-  // audio track at that position, as SessionMediaChooser chooses it. A starting text rendition
-  // replaces the forced track.
-  private static Optional<StreamInfo> subtitleTrackFor(
-      StreamSessionFacts session, SubtitleTrackChoice choice, OptionalInt audioTrackPosition) {
-    var probe = session.mediaProbe();
-    if (audioTrackPosition.isPresent()) {
-      probe = probe.withSessionAudioTrackAt(audioTrackPosition.getAsInt());
-    }
-
-    return switch (choice) {
-      case SubtitleTrackChoice.AtPosition(var position) -> probe.subtitleTrackAt(position);
-      case SubtitleTrackChoice.Off _ ->
-          SubtitleTrackChoice.forcedImageTrack(probe, session.subtitles().modeAfterOff());
-      case SubtitleTrackChoice.LanguagePreferences _
-          when session.subtitles().startingRendition().isPresent() ->
-          Optional.<StreamInfo>empty();
-      case SubtitleTrackChoice.LanguagePreferences _ ->
-          SubtitleTrackChoice.forcedImageTrack(probe, session.subtitles().mode());
-    };
-  }
-
-  // The client's subtitle layer draws its formats itself, so the server burns in no such track
-  // (ADR 0097).
-  private Optional<BurnedInSubtitle> burnedInBy(Optional<StreamInfo> track) {
-    return origin
-        .command()
-        .flatMap(started -> track.flatMap(started.capabilityDeclaration()::burnedInSubtitleOf));
-  }
-
   // The declaration decides which image track a stream session burns in, so a playback session
   // started again answers a switch only for a source without one (ADR 0119).
   private boolean burnsInWithoutTheDeclaration() {
     return startedAgain() && !state.offer().imageSubtitleTracks().isEmpty();
-  }
-
-  // The player shows and hides a text rendition itself, so a choice that the stream session
-  // already plays changes only the track that later format attempts start on.
-  private boolean plays(StreamSessionFacts session, SubtitleTrackChoice choice) {
-    return switch (choice) {
-      case SubtitleTrackChoice.Off _ ->
-          session
-              .burnedInSubtitle()
-              .equals(
-                  burnedInBy(
-                      subtitleTrackFor(
-                          session, choice, state.viewerChoices().audioTrackPosition())));
-      case SubtitleTrackChoice.AtPosition(var position) -> playsTrackAt(session, position);
-      case SubtitleTrackChoice.LanguagePreferences _ -> false;
-    };
   }
 
   private Outcome<PlaybackSessionSnapshot, ReplacementFailure> answer(TrackSwitchId id) {
@@ -1468,7 +1417,7 @@ class PlaybackSession {
     if (isClosed()
         || !(state.current() instanceof CurrentFormatAttempt.Ready ready)
         || !trackSwitch.formatAttemptRegistration().equals(Optional.of(ready.registration()))
-        || serves(ready.streamSession(), trackSwitch.track())) {
+        || state.mediaPlayedBy(ready.streamSession()).includes(trackSwitch.track())) {
       return false;
     }
 
@@ -1543,10 +1492,11 @@ class PlaybackSession {
     return reserveHlsAudioReplacement(
         playing,
         track,
-        subtitleTrackFor(
-            session,
-            state.viewerChoices().subtitleTrackChoice(),
-            OptionalInt.of(track.trackPosition())));
+        state
+            .mediaPlayedBy(session)
+            .subtitleTrackFor(
+                state.viewerChoices().subtitleTrackChoice(),
+                OptionalInt.of(track.trackPosition())));
   }
 
   // The player switches renditions itself unless the forced image track burned into the video
@@ -1555,9 +1505,10 @@ class PlaybackSession {
       CurrentFormatAttempt.Ready playing, ChosenTrack.Audio track, Optional<AudioRendition> named) {
     var session = playing.streamSession();
     var chosenAudio = OptionalInt.of(track.trackPosition());
+    var tracks = state.mediaPlayedBy(session);
     var subtitle =
-        subtitleTrackFor(session, state.viewerChoices().subtitleTrackChoice(), chosenAudio);
-    if (session.burnedInSubtitle().equals(burnedInBy(subtitle))) {
+        tracks.subtitleTrackFor(state.viewerChoices().subtitleTrackChoice(), chosenAudio);
+    if (tracks.draws(subtitle)) {
       var alreadyChosen = state.viewerChoices().audioTrackPosition().equals(chosenAudio);
       keepRenditionAudioTrack(session, track.trackPosition(), named);
       return Outcome.accepted(
@@ -1677,10 +1628,14 @@ class PlaybackSession {
       return endWithoutCompleting(trackSwitch, failure.get());
     }
 
-    var track = trackSwitch.track();
-    keepChosenTrack(track);
+    var cause =
+        state
+            .playing()
+            .flatMap(
+                playing -> state.mediaPlayedBy(playing).whyDirectPlayLacks(trackSwitch.track()));
+    keepChosenTrack(trackSwitch.track());
     var start =
-        CurrentFormatAttempt.Pending.of(trackSwitch.planned(), causeOf(track)).toBuilder()
+        CurrentFormatAttempt.Pending.of(trackSwitch.planned(), cause).toBuilder()
             .hardwareEncoderFailed(trackSwitch.beside().orElseThrow().hardwareEncoderFailed())
             .build();
     lastAccessedAt = clock.instant();
@@ -1737,7 +1692,7 @@ class PlaybackSession {
       return Optional.of(new ReplacementFailure.AudioTrackEnded());
     }
 
-    if (!serves(replacement, trackSwitch.track())) {
+    if (!state.mediaPlayedBy(replacement).includes(trackSwitch.track())) {
       return Optional.of(new ReplacementFailure.TrackNotServed());
     }
 
@@ -1762,29 +1717,6 @@ class PlaybackSession {
         && StreamSessionOutput.of(replacement).equals(beside.replacedOutput());
   }
 
-  private boolean serves(StreamSessionFacts replacement, ChosenTrack track) {
-    return switch (track) {
-      case ChosenTrack.Subtitle(SubtitleTrackChoice.AtPosition(var trackPosition), var _) ->
-          playsTrackAt(replacement, trackPosition);
-      case ChosenTrack.Audio _, ChosenTrack.Subtitle _ -> true;
-    };
-  }
-
-  // An image track plays drawn into the video, or in the client's subtitle layer while the video
-  // carries no other track. A text track plays as a rendition of an HLS stream session that draws
-  // no other track over it.
-  private boolean playsTrackAt(StreamSessionFacts session, int trackPosition) {
-    var imageTrack = session.mediaProbe().burnedInSubtitleAt(trackPosition);
-    if (imageTrack.isPresent()) {
-      return burnedInBy(session.mediaProbe().subtitleTrackAt(trackPosition))
-          .equals(session.burnedInSubtitle());
-    }
-
-    return session.delivery() instanceof StreamSessionFacts.Hls
-        && session.burnedInSubtitle().isEmpty()
-        && session.servesSubtitleTrackAt(trackPosition);
-  }
-
   private void keepChosenTrack(ChosenTrack track) {
     switch (track) {
       case ChosenTrack.Audio(var trackPosition, var position, _) ->
@@ -1797,30 +1729,6 @@ class PlaybackSession {
     }
 
     forgetWhatEarlierFormatAttemptsReported();
-  }
-
-  // Why the replaced stream session could not play the track itself, which only direct play
-  // names. Direct play draws no text track; an encode names an image track's reason itself.
-  private Optional<DecisionReason> causeOf(ChosenTrack track) {
-    return switch (track) {
-      case ChosenTrack.Audio _ ->
-          Optional.of(DecisionReason.DIRECT_PLAY_AUDIO_TRACK_NOT_SELECTABLE)
-              .filter(_ -> playsTheSourceDirectly());
-      case ChosenTrack.Subtitle(SubtitleTrackChoice.AtPosition(var trackPosition), var _)
-          when playsTheSourceDirectly() && isTextTrackAt(trackPosition) ->
-          Optional.of(DecisionReason.DIRECT_PLAY_SUBTITLE_TRACK_NOT_DRAWN);
-      case ChosenTrack.Subtitle _ -> Optional.empty();
-    };
-  }
-
-  private boolean isTextTrackAt(int trackPosition) {
-    return state.current() instanceof CurrentFormatAttempt.Ready playing
-        && playing.streamSession().mediaProbe().burnedInSubtitleAt(trackPosition).isEmpty();
-  }
-
-  private boolean playsTheSourceDirectly() {
-    return state.current() instanceof CurrentFormatAttempt.Ready playing
-        && playing.streamSession().delivery() instanceof StreamSessionFacts.DirectPlay;
   }
 
   private Optional<OpenTrackSwitch> takeReplacement(TrackSwitchId id) {
