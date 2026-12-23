@@ -123,7 +123,7 @@ final class MeshMediaHandler implements HttpHandler {
     try {
       return segments.awaitFirstDecodableMedia(sessionId);
     } finally {
-      executor.stop(sessionId);
+      executor.stop(reg(sessionId));
       segments.deleteSession(sessionId);
     }
   }

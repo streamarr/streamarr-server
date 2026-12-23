@@ -225,7 +225,7 @@ class RemotePlaybackIT {
     executor.start(transcodeRequest(streamSessionId, mediaFile));
     await()
         .atMost(5, TimeUnit.SECONDS)
-        .until(() -> !executor.isRunning(streamSessionId, StreamSession.defaultVariant()));
+        .until(() -> !executor.isRunning(reg(streamSessionId), StreamSession.defaultVariant()));
 
     assertThat(segmentStore.segmentExists(streamSessionId, "init.mp4"))
         .as("An unfinished initialization segment must never become available to playback")
@@ -324,7 +324,7 @@ class RemotePlaybackIT {
           .atMost(2, TimeUnit.SECONDS)
           .until(() -> worker.commandFor(handle.attemptId()).isPresent());
       commands.put(request, worker.commandFor(handle.attemptId()).orElseThrow());
-      executor.stop(request.sessionId());
+      executor.stop(request.registration());
       await()
           .atMost(5, TimeUnit.SECONDS)
           .until(() -> sessions.availableSlots(SOURCE_NAMESPACE_ID) == 1);
@@ -367,7 +367,7 @@ class RemotePlaybackIT {
     assertThat(segmentStore.publication(streamSessionId, "segment0.m4s"))
         .as("first segment transcoded from the Unicode source")
         .succeedsWithin(Duration.ofSeconds(30));
-    executor.stop(streamSessionId);
+    executor.stop(reg(streamSessionId));
   }
 
   @Test
@@ -448,7 +448,7 @@ class RemotePlaybackIT {
         .succeedsWithin(Duration.ofSeconds(60));
     await()
         .atMost(Duration.ofSeconds(60))
-        .until(() -> !executor.isRunning(streamSessionId, StreamSession.defaultVariant()));
+        .until(() -> !executor.isRunning(reg(streamSessionId), StreamSession.defaultVariant()));
     assertThat(encoderBackendMismatches.count() - encoderBackendMismatchesBefore)
         .as("job attempts stopped because the worker ran another encoder backend")
         .isZero();

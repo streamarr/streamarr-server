@@ -4,6 +4,7 @@ import static com.streamarr.server.fixtures.AuthenticatedIdentityFixture.account
 import static com.streamarr.server.fixtures.PlaybackSessionFixture.acceptedPlayback;
 import static com.streamarr.server.fixtures.PlaybackSessionFixture.playbackServiceBuilder;
 import static com.streamarr.server.fixtures.PlaybackSessionFixture.startPlaybackBuilder;
+import static com.streamarr.server.fixtures.Registrations.reg;
 import static com.streamarr.server.fixtures.StreamSessionFixture.playbackRequest;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatNoException;
@@ -525,7 +526,7 @@ class SessionReaperTest {
     reaperBuilder().build().reapSessions();
 
     assertThat(executor.getStopped()).isEmpty();
-    assertThat(executor.isRunning(sessionId, StreamSession.defaultVariant())).isTrue();
+    assertThat(executor.isRunning(reg(sessionId), StreamSession.defaultVariant())).isTrue();
     assertThat(session.getHandle().orElseThrow().attemptId()).isEqualTo(runningAttempt);
     assertThat(session.getHandle().orElseThrow().status()).isEqualTo(TranscodeStatus.ACTIVE);
   }
@@ -588,7 +589,8 @@ class SessionReaperTest {
     }
 
     assertThat(executor.getStopped()).containsExactly(session.getSessionId());
-    assertThat(executor.isRunning(session.getSessionId(), StreamSession.defaultVariant())).isTrue();
+    assertThat(executor.isRunning(session.getRegistration(), StreamSession.defaultVariant()))
+        .isTrue();
     assertThat(session.getHandle().orElseThrow().attemptId()).isNotEqualTo(stoppedAttempt);
     assertThat(session.getHandle().orElseThrow().status()).isEqualTo(TranscodeStatus.ACTIVE);
   }

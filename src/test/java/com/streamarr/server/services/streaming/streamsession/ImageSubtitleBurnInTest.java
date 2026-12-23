@@ -387,7 +387,7 @@ class ImageSubtitleBurnInTest {
     assertThat(session.getTranscodeDecision().burnedInSubtitle()).isPresent();
     assertThat(
             workers.runningExecutionTarget(
-                session.getSessionId(), session.getVariants().getFirst().label()))
+                session.getRegistration(), session.getVariants().getFirst().label()))
         .contains(burningIn);
   }
 
@@ -428,7 +428,7 @@ class ImageSubtitleBurnInTest {
     assertThat(session.getTranscodeDecision().burnedInSubtitle()).isPresent();
     assertThat(
             workers.runningExecutionTarget(
-                session.getSessionId(), session.getVariants().getFirst().label()))
+                session.getRegistration(), session.getVariants().getFirst().label()))
         .contains(burningIn);
   }
 

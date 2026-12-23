@@ -241,7 +241,8 @@ class HlsRecoveryContinuitySmokeTest {
     await()
         .atMost(10, TimeUnit.SECONDS)
         .until(() ->
-            !transcodeExecutor.isRunning(session.getSessionId(), StreamSession.defaultVariant()));
+            !transcodeExecutor.isRunning(
+                session.getRegistration(), StreamSession.defaultVariant()));
 
     var sessionFolder = StreamSessionFolders.onlyIn(segmentFolder);
     for (var index = firstMissingIndex; index < 16; index++) {

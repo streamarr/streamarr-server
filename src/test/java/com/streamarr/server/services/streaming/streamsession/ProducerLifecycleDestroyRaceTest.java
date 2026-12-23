@@ -69,7 +69,7 @@ class ProducerLifecycleDestroyRaceTest {
       destroy.get(5, TimeUnit.SECONDS);
     }
 
-    assertThat(transcodeExecutor.isRunning(session.getSessionId(), "1080p"))
+    assertThat(transcodeExecutor.isRunning(session.getRegistration(), "1080p"))
         .as("a destroyed session must not retain an orphaned producer")
         .isFalse();
   }

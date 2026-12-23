@@ -271,7 +271,7 @@ class CopiedTrackAudioStepIT {
             .build());
     await()
         .atMost(Duration.ofSeconds(60))
-        .until(() -> !executor.isRunning(sessionId, StreamSession.defaultVariant()));
+        .until(() -> !executor.isRunning(reg(sessionId), StreamSession.defaultVariant()));
     var media = new ByteArrayOutputStream();
     media.writeBytes(
         StoredSegments.bytes(segmentStore, sessionId, SegmentNames.INITIALIZATION_SEGMENT_NAME));

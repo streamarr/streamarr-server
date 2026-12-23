@@ -6,6 +6,7 @@ import static com.streamarr.server.fixtures.ClientCapabilityDeclarationFixture.h
 import static com.streamarr.server.fixtures.ClientCapabilityDeclarationFixture.hevcEntryBuilder;
 import static com.streamarr.server.fixtures.HlsStreamingServiceFixture.hlsStreamingServiceBuilder;
 import static com.streamarr.server.fixtures.PlaybackProbeServiceFixture.playbackProbeServiceBuilder;
+import static com.streamarr.server.fixtures.Registrations.reg;
 import static com.streamarr.server.fixtures.StreamSessionFixture.createStreamSessionCommandBuilder;
 import static com.streamarr.server.fixtures.SyntheticHdrSource.CONTENT_LIGHT_LEVEL;
 import static com.streamarr.server.fixtures.SyntheticHdrSource.MASTERING_DISPLAY;
@@ -1613,7 +1614,7 @@ class HdrStreamCopySmokeTest {
     workerFixture.worker().killProducer(session.getHandle().orElseThrow().attemptId());
     await()
         .atMost(Duration.ofSeconds(10))
-        .until(() -> !transcodeExecutor.isRunning(sessionId, StreamSession.defaultVariant()));
+        .until(() -> !transcodeExecutor.isRunning(reg(sessionId), StreamSession.defaultVariant()));
     var sessionFolder = StreamSessionFolders.onlyIn(segmentFolder);
     Files.delete(sessionFolder.resolve(SegmentNames.INITIALIZATION_SEGMENT_NAME));
     Files.delete(sessionFolder.resolve(SegmentNames.mediaSegmentName(REPLACED_SEGMENT)));

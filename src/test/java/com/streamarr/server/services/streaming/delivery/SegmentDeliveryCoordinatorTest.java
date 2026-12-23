@@ -337,7 +337,8 @@ class SegmentDeliveryCoordinatorTest {
     var delivery = coordinator.deliver(session.getSessionId(), "1080p", "1080p/segment0.m4s");
 
     assertThat(delivery).isInstanceOf(SegmentDelivery.SessionEnded.class);
-    assertThat(transcodeExecutor.isRunning(session.getSessionId(), StreamSession.defaultVariant()))
+    assertThat(
+            transcodeExecutor.isRunning(session.getRegistration(), StreamSession.defaultVariant()))
         .isTrue();
   }
 
@@ -578,7 +579,8 @@ class SegmentDeliveryCoordinatorTest {
     var delivery = deliverAsync(session.getSessionId(), "foo.m4s");
 
     assertThat(delivery.get(2, TimeUnit.SECONDS)).isInstanceOf(SegmentDelivery.SessionEnded.class);
-    assertThat(transcodeExecutor.isRunning(session.getSessionId(), StreamSession.defaultVariant()))
+    assertThat(
+            transcodeExecutor.isRunning(session.getRegistration(), StreamSession.defaultVariant()))
         .isTrue();
     assertThat(transcodeExecutor.getStoppedVariants()).isEmpty();
   }
@@ -601,7 +603,7 @@ class SegmentDeliveryCoordinatorTest {
     assertThat(transcodeExecutor.getStopped()).isEmpty();
     assertThat(
             transcodeExecutor.isRunning(
-                sixtySecondSession.getSessionId(), StreamSession.defaultVariant()))
+                sixtySecondSession.getRegistration(), StreamSession.defaultVariant()))
         .isTrue();
   }
 
@@ -1206,7 +1208,8 @@ class SegmentDeliveryCoordinatorTest {
       advanceClockThenWake(sessionId, startupBudget.minusMillis(1));
       transcodeExecutor.awaitLivenessCheckCount(looks + 1);
       assertThat(delivery).isNotDone();
-      assertThat(transcodeExecutor.isRunning(sessionId, StreamSession.defaultVariant())).isTrue();
+      assertThat(transcodeExecutor.isRunning(reg(sessionId), StreamSession.defaultVariant()))
+          .isTrue();
 
       advanceClockThenWake(sessionId, Duration.ofMillis(1));
 
@@ -1214,7 +1217,8 @@ class SegmentDeliveryCoordinatorTest {
           .isInstanceOf(SegmentDelivery.Unrecoverable.class);
       assertThat(transcodeExecutor.getStartedRequests()).hasSize(startsBefore + 1);
       assertThat(session.getHandle().orElseThrow().status()).isEqualTo(TranscodeStatus.FAILED);
-      assertThat(transcodeExecutor.isRunning(sessionId, StreamSession.defaultVariant())).isFalse();
+      assertThat(transcodeExecutor.isRunning(reg(sessionId), StreamSession.defaultVariant()))
+          .isFalse();
     } finally {
       destroy(sessionId);
       delivery.get(2, TimeUnit.SECONDS);
@@ -1354,7 +1358,8 @@ class SegmentDeliveryCoordinatorTest {
     assertThat(outcome.get()).isInstanceOf(SegmentDelivery.Cancelled.class);
     assertThat(interruptRestored).isTrue();
     assertThat(transcodeExecutor.getStopped()).isEmpty();
-    assertThat(transcodeExecutor.isRunning(session.getSessionId(), StreamSession.defaultVariant()))
+    assertThat(
+            transcodeExecutor.isRunning(session.getRegistration(), StreamSession.defaultVariant()))
         .isTrue();
   }
 
@@ -1555,7 +1560,7 @@ class SegmentDeliveryCoordinatorTest {
   private List<String> runningVariants(StreamSession session) {
     return session.getVariants().stream()
         .map(QualityVariant::label)
-        .filter(label -> transcodeExecutor.isRunning(session.getSessionId(), label))
+        .filter(label -> transcodeExecutor.isRunning(session.getRegistration(), label))
         .toList();
   }
 
@@ -1960,7 +1965,7 @@ class SegmentDeliveryCoordinatorTest {
       throws Exception {
     var session = defaultLadderSessionBuilder().build();
     var sessionId = session.getSessionId();
-    var gate = new SwitchGate(() -> !transcodeExecutor.isRunning(sessionId, "480p"));
+    var gate = new SwitchGate(() -> !transcodeExecutor.isRunning(reg(sessionId), "480p"));
     var rig =
         StreamingRigFixture.streamingRigBuilder()
             .transcodeExecutor(transcodeExecutor)
@@ -2517,7 +2522,7 @@ class SegmentDeliveryCoordinatorTest {
 
     assertThat(recovery.get(2, TimeUnit.SECONDS)).isInstanceOf(SegmentDelivery.Unrecoverable.class);
     assertThat(transcodeExecutor.getStartedRequests()).hasSize(startedBefore);
-    assertThat(transcodeExecutor.isRunning(full.otherId(), "480p")).isTrue();
+    assertThat(transcodeExecutor.isRunning(reg(full.otherId()), "480p")).isTrue();
   }
 
   @Test
@@ -2537,7 +2542,7 @@ class SegmentDeliveryCoordinatorTest {
     assertThat(repeated.get(2, TimeUnit.SECONDS)).isInstanceOf(SegmentDelivery.Unrecoverable.class);
     assertThat(transcodeExecutor.jobSlotRefusals()).isGreaterThan(refusalsBefore);
     assertThat(transcodeExecutor.getStartedRequests()).hasSize(startedBefore);
-    assertThat(transcodeExecutor.isRunning(full.otherId(), "480p")).isTrue();
+    assertThat(transcodeExecutor.isRunning(reg(full.otherId()), "480p")).isTrue();
   }
 
   @Test
@@ -2611,7 +2616,7 @@ class SegmentDeliveryCoordinatorTest {
     assertThat(recovery.get(2, TimeUnit.SECONDS)).isInstanceOf(SegmentDelivery.Ready.class);
     assertThat(transcodeExecutor.getStartedTargets()).containsExactly(TARGET_B);
     assertThat(runningVariants(switching.session())).containsExactly("1080p");
-    assertThat(transcodeExecutor.isRunning(playingId, "480p")).isTrue();
+    assertThat(transcodeExecutor.isRunning(reg(playingId), "480p")).isTrue();
     deliverSwitch(switching);
   }
 
@@ -2912,7 +2917,7 @@ class SegmentDeliveryCoordinatorTest {
           throws Exception {
     transcodeExecutor.setExecutionTargets(List.of(TARGET_A, TARGET_B));
     var switching = switchingTo1080p(startedCopyLadderSession());
-    assertThat(transcodeExecutor.runningExecutionTarget(switching.sessionId(), "480p"))
+    assertThat(transcodeExecutor.runningExecutionTarget(reg(switching.sessionId()), "480p"))
         .contains(TARGET_A);
     transcodeExecutor.setExecutionTargets(List.of(TARGET_B, TARGET_A));
     transcodeExecutor.limitCopies(TARGET_B, 1);
@@ -3253,7 +3258,7 @@ class SegmentDeliveryCoordinatorTest {
 
   private Optional<ExecutionTargetId> runningCopyTarget(StreamSession copy) {
     return transcodeExecutor.runningExecutionTarget(
-        copy.getSessionId(), StreamSession.defaultVariant());
+        copy.getRegistration(), StreamSession.defaultVariant());
   }
 
   private record SwitchingSession(
@@ -3353,7 +3358,7 @@ class SegmentDeliveryCoordinatorTest {
           throws Exception {
     var session = sessionPlaying1080pOnTargetBWith480pPinnedToTargetA(1);
     var other = startedLadderSession();
-    assertThat(transcodeExecutor.runningExecutionTarget(other.getSessionId(), "480p"))
+    assertThat(transcodeExecutor.runningExecutionTarget(other.getRegistration(), "480p"))
         .contains(TARGET_A);
 
     var switched = deliverAsync(session.getSessionId(), "480p", "480p/segment5.m4s");
@@ -3371,7 +3376,7 @@ class SegmentDeliveryCoordinatorTest {
           throws Exception {
     var session = sessionPlaying1080pOnTargetBWith480pPinnedToTargetA(3);
     var switching = switchingLadderSession();
-    assertThat(transcodeExecutor.runningExecutionTarget(switching.sessionId(), "480p"))
+    assertThat(transcodeExecutor.runningExecutionTarget(reg(switching.sessionId()), "480p"))
         .contains(TARGET_A);
     assertThat(
             transcodeExecutor.availableSlots(
@@ -3383,7 +3388,7 @@ class SegmentDeliveryCoordinatorTest {
     transcodeExecutor.awaitStartedRequestCount(startedBefore + 1);
 
     assertThat(runningVariants(switching.session())).containsExactly("1080p");
-    assertThat(transcodeExecutor.runningExecutionTarget(session.getSessionId(), "480p"))
+    assertThat(transcodeExecutor.runningExecutionTarget(session.getRegistration(), "480p"))
         .contains(TARGET_A);
     upload(session.getSessionId(), "480p/segment5.m4s", new byte[] {5});
     assertThat(switched.get(2, TimeUnit.SECONDS)).isInstanceOf(SegmentDelivery.Ready.class);
@@ -3413,7 +3418,7 @@ class SegmentDeliveryCoordinatorTest {
 
     assertThat(switched.get(2, TimeUnit.SECONDS)).isInstanceOf(SegmentDelivery.Unrecoverable.class);
     assertThat(runningVariants(session)).containsExactly("1080p");
-    assertThat(transcodeExecutor.runningExecutionTarget(other.getSessionId(), "480p"))
+    assertThat(transcodeExecutor.runningExecutionTarget(other.getRegistration(), "480p"))
         .contains(TARGET_A);
   }
 
@@ -3443,7 +3448,8 @@ class SegmentDeliveryCoordinatorTest {
     upload(sessionId, "1080p/segment3.m4s", new byte[] {3});
     assertThat(switched.get(2, TimeUnit.SECONDS)).isInstanceOf(SegmentDelivery.Ready.class);
     assertThat(runningVariants(session)).containsExactly("1080p");
-    assertThat(transcodeExecutor.runningExecutionTarget(sessionId, "1080p")).contains(TARGET_B);
+    assertThat(transcodeExecutor.runningExecutionTarget(reg(sessionId), "1080p"))
+        .contains(TARGET_B);
     return session;
   }
 

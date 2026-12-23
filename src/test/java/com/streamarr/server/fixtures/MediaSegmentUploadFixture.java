@@ -21,7 +21,7 @@ public final class MediaSegmentUploadFixture {
     var variantLabel = variantOf(storedSegmentName);
     var index = SegmentNames.indexOf(storedSegmentName);
     var attempt = session.getVariantHandle(variantLabel);
-    var worker = transcodeExecutor.runningExecutionTarget(session.getSessionId(), variantLabel);
+    var worker = transcodeExecutor.runningExecutionTarget(session.getRegistration(), variantLabel);
     if (index.isEmpty() || attempt.isEmpty() || worker.isEmpty()) {
       return Optional.empty();
     }

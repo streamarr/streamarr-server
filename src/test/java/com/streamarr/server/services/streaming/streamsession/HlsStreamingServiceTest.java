@@ -15,6 +15,7 @@ import static com.streamarr.server.fixtures.ClientCapabilityDeclarationFixture.h
 import static com.streamarr.server.fixtures.HlsStreamingServiceFixture.hlsStreamingServiceBuilder;
 import static com.streamarr.server.fixtures.PlaybackLanguagePreferencesFixture.noLanguagePreferences;
 import static com.streamarr.server.fixtures.PlaybackProbeServiceFixture.playbackProbeServiceBuilder;
+import static com.streamarr.server.fixtures.Registrations.reg;
 import static com.streamarr.server.fixtures.StreamSessionFixture.createStreamSessionCommand;
 import static com.streamarr.server.fixtures.StreamSessionFixture.createStreamSessionCommandBuilder;
 import static com.streamarr.server.fixtures.StreamSessionFixture.defaultLadderSessionBuilder;
@@ -3796,7 +3797,7 @@ class HlsStreamingServiceTest {
               TranscodeRequest::pinnedEncoder,
               TranscodeRequest::encoderPreset)
           .containsExactly("1080p", Optional.of(libx264()), Optional.of(EncoderPreset.FASTER));
-      assertThat(transcodeExecutor.runningExecutionTarget(session.getSessionId(), "1080p"))
+      assertThat(transcodeExecutor.runningExecutionTarget(session.getRegistration(), "1080p"))
           .contains(H264_WORKER);
     }
 
@@ -3813,7 +3814,7 @@ class HlsStreamingServiceTest {
       assertThat(session.getVariantEncoders().values())
           .extracting(VariantEncoder::encoder)
           .containsOnly(h264Nvenc());
-      assertThat(transcodeExecutor.runningExecutionTarget(session.getSessionId(), "480p"))
+      assertThat(transcodeExecutor.runningExecutionTarget(session.getRegistration(), "480p"))
           .contains(NVENC_WORKER);
     }
 
@@ -3831,7 +3832,7 @@ class HlsStreamingServiceTest {
       assertThat(session.getVariantEncoders().values())
           .extracting(VariantEncoder::encoder)
           .containsOnly(libx264());
-      assertThat(transcodeExecutor.runningExecutionTarget(session.getSessionId(), "480p"))
+      assertThat(transcodeExecutor.runningExecutionTarget(session.getRegistration(), "480p"))
           .contains(H264_WORKER);
     }
 
@@ -6459,7 +6460,8 @@ class HlsStreamingServiceTest {
     var session = createSession(file.getId(), UUID.randomUUID(), defaultOptions());
 
     assertThat(transcodeExecutor.getStarted()).contains(session.getSessionId());
-    assertThat(transcodeExecutor.isRunning(session.getSessionId(), StreamSession.defaultVariant()))
+    assertThat(
+            transcodeExecutor.isRunning(session.getRegistration(), StreamSession.defaultVariant()))
         .isTrue();
   }
 
@@ -7981,7 +7983,8 @@ class HlsStreamingServiceTest {
 
     assertThat(accessSession(session)).isEmpty();
     assertThat(transcodeExecutor.getStopped()).contains(session.getSessionId());
-    assertThat(transcodeExecutor.isRunning(session.getSessionId(), StreamSession.defaultVariant()))
+    assertThat(
+            transcodeExecutor.isRunning(session.getRegistration(), StreamSession.defaultVariant()))
         .isFalse();
   }
 
@@ -8000,7 +8003,7 @@ class HlsStreamingServiceTest {
 
     assertThat(accessSession(session)).isEmpty();
     assertThat(segmentStore.segmentExists(session.getSessionId(), "segment0.m4s")).isFalse();
-    assertThat(transcodeExecutor.terminalFailure(sessionId)).isEmpty();
+    assertThat(transcodeExecutor.terminalFailure(reg(sessionId))).isEmpty();
   }
 
   @Test
@@ -8089,7 +8092,7 @@ class HlsStreamingServiceTest {
         .allSatisfy(session ->
             assertThat(
                     transcodeExecutor.isRunning(
-                        session.getSessionId(), StreamSession.defaultVariant()))
+                        session.getRegistration(), StreamSession.defaultVariant()))
                 .isTrue());
   }
 
@@ -8109,7 +8112,7 @@ class HlsStreamingServiceTest {
     var remux = createSession(seedMediaFile().getId(), UUID.randomUUID(), defaultOptions());
 
     assertThat(remux.getTranscodeDecision().transcodeMode()).isEqualTo(TranscodeMode.REMUX);
-    assertThat(transcodeExecutor.isRunning(remux.getSessionId(), StreamSession.defaultVariant()))
+    assertThat(transcodeExecutor.isRunning(remux.getRegistration(), StreamSession.defaultVariant()))
         .isTrue();
     assertThat(capacityRefusals("no_free_worker_slot")).isZero();
   }
@@ -8687,7 +8690,7 @@ class HlsStreamingServiceTest {
     assertThat(runtimeRegistry.findById(sessionId)).isEmpty();
     assertThat(executor.getRunningCount()).isZero();
     assertThat(segmentStore.segmentExists(sessionId, "startup.m4s")).isFalse();
-    assertThat(executor.terminalFailure(sessionId)).isEmpty();
+    assertThat(executor.terminalFailure(reg(sessionId))).isEmpty();
   }
 
   @Test
@@ -8906,7 +8909,7 @@ class HlsStreamingServiceTest {
 
     assertThat(admitted.getVariantHandles()).containsOnlyKeys("480p");
     assertThat(switching.getVariantHandles()).containsOnlyKeys("1080p");
-    assertThat(transcodeExecutor.isRunning(other.getSessionId(), "480p")).isTrue();
+    assertThat(transcodeExecutor.isRunning(other.getRegistration(), "480p")).isTrue();
     assertThat(capacityRefusals("no_free_worker_slot")).isZero();
   }
 
@@ -9342,7 +9345,7 @@ class HlsStreamingServiceTest {
 
     assertThat(rejectionOf(outcome))
         .isInstanceOf(CreateStreamSessionRejection.TranscodeCapacityUnavailable.class);
-    assertThat(transcodeExecutor.isRunning(switchingId, "480p")).isTrue();
+    assertThat(transcodeExecutor.isRunning(reg(switchingId), "480p")).isTrue();
     assertThat(switching.getVariantHandles()).containsOnlyKeys("480p", "1080p");
   }
 
@@ -9371,7 +9374,7 @@ class HlsStreamingServiceTest {
 
     assertThat(rejectionOf(outcome))
         .isInstanceOf(CreateStreamSessionRejection.TranscodeCapacityUnavailable.class);
-    assertThat(transcodeExecutor.isRunning(switchingId, "480p")).isTrue();
+    assertThat(transcodeExecutor.isRunning(reg(switchingId), "480p")).isTrue();
     assertThat(switching.getVariantHandles()).containsOnlyKeys("480p", "1080p");
   }
 
@@ -9406,9 +9409,10 @@ class HlsStreamingServiceTest {
     assertThat(started.transcodeDecision().videoEncodeFormat()).isEqualTo(EncodeFormat.SDR_8_BIT);
     assertThat(started.transcodeDecision().softwareEncoder()).isTrue();
     assertThat(
-            transcodeExecutor.runningExecutionTarget(started.sessionId(), started.variantLabel()))
+            transcodeExecutor.runningExecutionTarget(
+                started.registration(), started.variantLabel()))
         .contains(AV1_WORKER);
-    assertThat(transcodeExecutor.isRunning(switchingId, "480p")).isFalse();
+    assertThat(transcodeExecutor.isRunning(reg(switchingId), "480p")).isFalse();
   }
 
   // The AV1 worker's software encoder writes 8-bit SDR alone, and the busy PQ worker's writes PQ.
@@ -9503,9 +9507,10 @@ class HlsStreamingServiceTest {
     var started = transcodeExecutor.getStartedRequests().getLast();
     assertThat(started.sessionId()).isEqualTo(session.getSessionId());
     assertThat(
-            transcodeExecutor.runningExecutionTarget(started.sessionId(), started.variantLabel()))
+            transcodeExecutor.runningExecutionTarget(
+                started.registration(), started.variantLabel()))
         .contains(AV1_WORKER);
-    assertThat(transcodeExecutor.isRunning(switchingId, "480p")).isFalse();
+    assertThat(transcodeExecutor.isRunning(reg(switchingId), "480p")).isFalse();
   }
 
   // A worker runs a software encode only on a software encoder of its codec family (ADR 0044). The
@@ -9714,7 +9719,7 @@ class HlsStreamingServiceTest {
 
     assertThat(rejectionOf(outcome))
         .isInstanceOf(CreateStreamSessionRejection.TranscodeCapacityUnavailable.class);
-    assertThat(transcodeExecutor.isRunning(switchingId, "480p")).isTrue();
+    assertThat(transcodeExecutor.isRunning(reg(switchingId), "480p")).isTrue();
     assertThat(switching.getVariantHandles()).containsOnlyKeys("480p", "1080p");
   }
 
@@ -9768,7 +9773,7 @@ class HlsStreamingServiceTest {
                 .createSession(createCommandDeclaring(defaultDeclarationBuilder().build())));
 
     assertThat(session.getTranscodeDecision().videoCodecFamily()).isEqualTo("h264");
-    assertThat(executor.isRunning(session.getSessionId(), "480p")).isTrue();
+    assertThat(executor.isRunning(session.getRegistration(), "480p")).isTrue();
     assertThat(executor.getRunningCount()).isOne();
     assertThat(capacityRefusals("no_encoder_with_free_slot")).isZero();
   }
@@ -9925,7 +9930,7 @@ class HlsStreamingServiceTest {
 
     private List<String> runningVariants() {
       return Stream.of("480p", "1080p")
-          .filter(label -> transcodeExecutor.isRunning(session.getSessionId(), label))
+          .filter(label -> transcodeExecutor.isRunning(session.getRegistration(), label))
           .toList();
     }
 

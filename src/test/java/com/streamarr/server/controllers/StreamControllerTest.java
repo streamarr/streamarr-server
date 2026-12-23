@@ -482,7 +482,8 @@ class StreamControllerTest {
         .andExpect(ANSWERED_BY_THE_CONTROLLER);
 
     assertThat(transcodeExecutor.getStoppedVariants()).isEmpty();
-    assertThat(transcodeExecutor.isRunning(SESSION_ID, StreamSession.defaultVariant())).isTrue();
+    assertThat(transcodeExecutor.isRunning(reg(SESSION_ID), StreamSession.defaultVariant()))
+        .isTrue();
   }
 
   @Test

@@ -261,14 +261,14 @@ class CurrentProbeVersionWorkerIT extends AbstractIntegrationTest {
           .hasSize(OVERSIZED_STREAM_COUNT)
           .containsOnly(Optional.of("x".repeat(OVERSIZED_LANGUAGE_BYTES)));
       awaitSegment(sessionId, segmentsBefore);
-      assertThat(executor.isRunning(sessionId, StreamSession.defaultVariant()))
+      assertThat(executor.isRunning(reg(sessionId), StreamSession.defaultVariant()))
           .as("the job attempt keeps running")
           .isTrue();
       assertThat(sessions.hasConnectedWorker(SOURCE_NAMESPACE_ID))
           .as("the worker keeps its session")
           .isTrue();
     } finally {
-      executor.stop(sessionId);
+      executor.stop(reg(sessionId));
     }
   }
 
@@ -563,7 +563,7 @@ class CurrentProbeVersionWorkerIT extends AbstractIntegrationTest {
           Fmp4Fixture.withInitializationSegment(
               segmentStore, sessionId, SegmentNames.mediaSegmentName(index)));
     } finally {
-      executor.stop(sessionId);
+      executor.stop(reg(sessionId));
     }
   }
 

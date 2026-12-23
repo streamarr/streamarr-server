@@ -1,6 +1,7 @@
 package com.streamarr.server.services.streaming.delivery;
 
 import static com.streamarr.server.fixtures.MediaSegmentUploadFixture.publishedByRunningJobAttempt;
+import static com.streamarr.server.fixtures.Registrations.reg;
 import static com.streamarr.server.fixtures.StreamSessionFixture.defaultLadderSessionBuilder;
 import static com.streamarr.server.fixtures.StreamSessionFixture.defaultSessionBuilder;
 import static com.streamarr.server.fixtures.StreamSessionFixture.fullTranscodeDecision;
@@ -207,7 +208,7 @@ class AudioRenditionProducerDemandTest {
     transcodeExecutor.failOnStopVariant(sessionId);
     var switchedAttempt = attemptOf(sessionId, SWITCHED_VARIANT);
     deliveredStoredVideo(sessionId, SWITCHED_VARIANT, 1);
-    assertThat(transcodeExecutor.isRunning(sessionId, FIRST_LISTED_VARIANT)).isTrue();
+    assertThat(transcodeExecutor.isRunning(reg(sessionId), FIRST_LISTED_VARIANT)).isTrue();
     assertThat(lastHoldBack()).containsKey(switchedAttempt);
 
     segmentStore.releaseReads(1);
@@ -243,7 +244,7 @@ class AudioRenditionProducerDemandTest {
         .atMost(BOUND)
         .until(() -> !lastHoldBack().containsKey(switchedAttempt));
     assertThat(audio.isDone()).isFalse();
-    assertThat(transcodeExecutor.isRunning(sessionId, FIRST_LISTED_VARIANT)).isTrue();
+    assertThat(transcodeExecutor.isRunning(reg(sessionId), FIRST_LISTED_VARIANT)).isTrue();
     assertThat(starts(sessionId)).containsExactly("480p@0", "1080p@1");
   }
 
@@ -472,7 +473,7 @@ class AudioRenditionProducerDemandTest {
 
     deliveredStoredVideo(seeking, FIRST_LISTED_VARIANT, 0);
 
-    assertThat(transcodeExecutor.isRunning(seeking, FIRST_LISTED_VARIANT)).isTrue();
+    assertThat(transcodeExecutor.isRunning(reg(seeking), FIRST_LISTED_VARIANT)).isTrue();
     assertThat(lastYield()).isEmpty();
   }
 
