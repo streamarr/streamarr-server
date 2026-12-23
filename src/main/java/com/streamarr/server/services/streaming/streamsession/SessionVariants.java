@@ -18,14 +18,21 @@ import java.util.stream.Collectors;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 
-/** Sibling coordination under one stream mutex. Only the published selection is read without it. */
+/**
+ * What the lock of one stream session guards for one start: its variants and its variant switches.
+ * Only the variant switches are read without the lock.
+ */
 @RequiredArgsConstructor
 @Slf4j
 final class SessionVariants {
   private final Map<String, VariantLifecycle> variants = new HashMap<>();
   private final VariantDispatcher dispatch;
   private final Clock clock;
-  private final VariantSwitches switches;
+  private final VariantSwitches switches = new VariantSwitches();
+
+  VariantSwitches switches() {
+    return switches;
+  }
 
   VariantLifecycle lifecycle(VariantMedia media) {
     return variants.computeIfAbsent(
@@ -43,7 +50,7 @@ final class SessionVariants {
 
   private Optional<String> leftVariant(StreamSession session) {
     return switches
-        .selection(session.getRegistration())
+        .selection()
         .flatMap(
             state -> state.playingLabel().filter(label -> !label.equals(state.requestedLabel())))
         .filter(label -> session.getVariantHandle(label).isPresent());
@@ -54,7 +61,7 @@ final class SessionVariants {
     kept.add(requested.label());
     var playing =
         switches
-            .selection(requested.registration())
+            .selection()
             .flatMap(VariantSwitchState::playingLabel)
             .filter(label -> !label.equals(requested.label()))
             .map(requested::sibling);
@@ -62,9 +69,9 @@ final class SessionVariants {
         .filter(sibling -> lifecycle(sibling).canProduceWithoutRelocation(sibling, index))
         .ifPresent(sibling -> kept.add(sibling.label()));
     if (kept.size() > 1) {
-      switches.keepCandidate(requested.registration());
+      switches.keepCandidate();
     } else {
-      switches.dropCandidate(requested.registration());
+      switches.dropCandidate();
     }
 
     // A suspended variant holds no job slot. Until the requested variant has a job attempt, whose
@@ -125,7 +132,7 @@ final class SessionVariants {
   boolean stopLeft(VariantMedia requested, RoomSearch search) {
     var left = leftVariant(requested.session());
     if (left.isEmpty()) {
-      switches.dropCandidate(requested.registration());
+      switches.dropCandidate();
       return false;
     }
 
@@ -159,7 +166,7 @@ final class SessionVariants {
       return false;
     }
 
-    switches.dropCandidate(media.registration());
+    switches.dropCandidate();
     dispatch.getRegistry().save(media.session());
     log.info(
         "Stopped left variant {} of session {} to free a slot for another stream session",
@@ -187,7 +194,7 @@ final class SessionVariants {
             .collect(Collectors.toSet());
     var stopped = stopExcept(requested, kept);
     if (leftVariant(requested.session()).isEmpty()) {
-      switches.dropCandidate(requested.registration());
+      switches.dropCandidate();
     }
 
     if (stopped.isEmpty()) {
@@ -230,7 +237,7 @@ final class SessionVariants {
       return Optional.empty();
     }
 
-    var index = media.requestedIndex(request.segmentName(), switches.latest(media.registration()));
+    var index = media.requestedIndex(request.segmentName(), switches.latest());
     var shortage =
         dispatch.shortage(VariantDispatcher.requirements(media.session(), media.label()));
     var refusal = variant.startOnDemand(media, request, index);
