@@ -1015,26 +1015,52 @@ class SubtitleTrackSwitchTest {
     assertThat(liveStreamSessions()).containsExactly(streamIdOf(started));
   }
 
-  // The replacement ends because it lacks the chosen track, and its worker can report until then.
   @Test
   @DisplayName(
       "Should start the next stream session on another encoder when the hardware encoder of a"
           + " replacement without the chosen track fails while the replacement ends")
   void shouldAvoidTheHardwareEncoderThatFailedWhileAReplacementWithoutTheTrackEnded() {
+    var started =
+        refuseASwitchWhileTheWorkerFailsItsEndingReplacement(this::failTheHardwareEncoderOf);
+
+    reportTheFormatFailureOf(started, streamIdOf(started));
+
+    assertThat(creations).hasSize(3);
+    assertThat(creations.getLast().excludedHardwareEncodeCodecFamilies()).containsExactly("h264");
+  }
+
+  // ADR 0106: the replacement never played, so its failure rules out no format.
+  @Test
+  @DisplayName(
+      "Should start the next stream session in any format when the worker fails a replacement"
+          + " without the chosen track while the replacement ends")
+  void shouldRuleOutNoFormatWhenTheWorkerFailsAReplacementWithoutTheTrackWhileItEnds() {
+    var started =
+        refuseASwitchWhileTheWorkerFailsItsEndingReplacement(replacement ->
+            playback.onTerminalTranscodeFailure(invalidSpecificationOf(replacement)));
+
+    reportTheFormatFailureOf(started, streamIdOf(started));
+
+    assertThat(creations).hasSize(3);
+    assertThat(creations.getLast().excludedEncodeCodecFamilies()).isEmpty();
+    assertThat(creations.getLast().excludedEncodeFormats()).isEmpty();
+  }
+
+  // The replacement ends because it lacks the chosen track, and its worker can report until then.
+  private PlaybackSessionSnapshot refuseASwitchWhileTheWorkerFailsItsEndingReplacement(
+      Consumer<StreamSessionRegistration> workersReport) {
     storeExtraction(ENGLISH, FRENCH);
     nextShape = AS_DIRECT_PLAY;
     var started = acceptedPlayback(playback.start(command));
     storeExtraction(ENGLISH);
     nextShape = session -> session.transcodeDecision(fullTranscodeDecision("h264"));
-    streams.beforeNextDestroy(() -> failTheHardwareEncoderOf(creations.getLast().registration()));
-    var outcome = switchTo(started, OptionalInt.of(1));
+    streams.beforeNextDestroy(() -> workersReport.accept(creations.getLast().registration()));
 
-    reportTheFormatFailureOf(started, streamIdOf(started));
+    var outcome = switchTo(started, OptionalInt.of(1));
 
     assertThat(rejectionOf(outcome))
         .isEqualTo(new SubtitleTrackSwitchRejection.SubtitleTrackNotExtracted());
-    assertThat(creations).hasSize(3);
-    assertThat(creations.getLast().excludedHardwareEncodeCodecFamilies()).containsExactly("h264");
+    return started;
   }
 
   @Test
