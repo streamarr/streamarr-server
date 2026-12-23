@@ -2,6 +2,7 @@ package com.streamarr.server.services.streaming.streamsession;
 
 import static com.streamarr.server.domain.streaming.EncoderInventory.Scope.FREE_NOW;
 import static com.streamarr.server.fixtures.AuthenticatedIdentityFixture.accountScopedBuilder;
+import static com.streamarr.server.fixtures.Registrations.reg;
 import static com.streamarr.server.fixtures.SeekPriorityFixture.seekPriorityBuilder;
 import static com.streamarr.server.fixtures.StreamSessionFixture.defaultProbeBuilder;
 import static com.streamarr.server.fixtures.StreamSessionFixture.defaultSessionBuilder;
@@ -134,7 +135,7 @@ class EncoderPresetSmokeTest {
     }
 
     workerFixture.stopStreamSessionsAndClose(
-        runtimeRegistry.findAll().stream().map(StreamSession::getSessionId).toList());
+        runtimeRegistry.findAll().stream().map(StreamSession::getRegistration).toList());
   }
 
   // Automatic resolves to faster for libx264. The options are x264's own definitions of faster and
@@ -172,7 +173,7 @@ class EncoderPresetSmokeTest {
         Files.write(
             temporaryDirectory.resolve("produced.mp4"),
             Fmp4Fixture.withInitializationSegment(
-                segmentStore, session.getSessionId(), firstMediaSegment(session)));
+                segmentStore, session.getRegistration(), firstMediaSegment(session)));
     var produced = workerFixture.worker().videoPacketHashes(producedMedia);
     var command = workerCommand(session);
     assertThat(produced).as("the served segment's encoded video packets").isNotEmpty();
@@ -228,7 +229,7 @@ class EncoderPresetSmokeTest {
     var sessionId = session.getSessionId();
     await()
         .atMost(60, TimeUnit.SECONDS)
-        .until(() -> segmentStore.segmentExists(sessionId, FIRST_MEDIA_SEGMENT));
+        .until(() -> segmentStore.segmentExists(reg(sessionId), FIRST_MEDIA_SEGMENT));
     return StoredSegments.bytes(segmentStore, sessionId, FIRST_MEDIA_SEGMENT);
   }
 

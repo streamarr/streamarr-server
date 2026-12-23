@@ -353,19 +353,18 @@ class HevcEncodeSmokeTest {
 
   // The variant's initialization segment and first media segment as one decodable file.
   private Path firstMediaSegment(StreamSession session, QualityVariant variant) throws Exception {
-    var sessionId = session.getSessionId();
     var segment = SegmentNames.storedSegmentName(variant.label(), SegmentNames.mediaSegmentName(0));
     await("the first media segment of " + variant.label())
         .atMost(DELIVERY_LIMIT)
-        .until(() -> segmentStore.segmentExists(sessionId, segment));
+        .until(() -> segmentStore.segmentExists(session.getRegistration(), segment));
     var media = new ByteArrayOutputStream();
     media.writeBytes(
         StoredSegments.bytes(
             segmentStore,
-            sessionId,
+            session.getRegistration(),
             SegmentNames.storedSegmentName(
                 variant.label(), SegmentNames.INITIALIZATION_SEGMENT_NAME)));
-    media.writeBytes(StoredSegments.bytes(segmentStore, sessionId, segment));
+    media.writeBytes(StoredSegments.bytes(segmentStore, session.getRegistration(), segment));
     return Files.write(
         temporaryDirectory.resolve("decodable-" + variant.label() + ".mp4"), media.toByteArray());
   }
@@ -393,8 +392,8 @@ class HevcEncodeSmokeTest {
     coordinator.deliver(sessionId, label, SegmentNames.mediaSegmentName(0));
     await("the initialization segment of " + label)
         .atMost(DELIVERY_LIMIT)
-        .until(() -> segmentStore.segmentExists(sessionId, initialization));
-    return StoredSegments.bytes(segmentStore, sessionId, initialization);
+        .until(() -> segmentStore.segmentExists(session.getRegistration(), initialization));
+    return StoredSegments.bytes(segmentStore, session.getRegistration(), initialization);
   }
 
   // Runs the variant's worker command again with the image's own FFmpeg for a few frames, without

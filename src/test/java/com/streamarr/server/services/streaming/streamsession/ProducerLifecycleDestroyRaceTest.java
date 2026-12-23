@@ -5,6 +5,7 @@ import static com.streamarr.server.fixtures.StreamSessionFixture.defaultSessionB
 import static com.streamarr.server.fixtures.StreamSessionFixture.defaultVariantBuilder;
 import static org.assertj.core.api.Assertions.assertThat;
 
+import com.streamarr.server.domain.streaming.StreamSessionRegistration;
 import com.streamarr.server.domain.streaming.TranscodeHandle;
 import com.streamarr.server.domain.streaming.TranscodeRequest;
 import com.streamarr.server.fakes.CapturingEventPublisher;
@@ -61,7 +62,7 @@ class ProducerLifecycleDestroyRaceTest {
 
       var destroy =
           executor.submit(
-              () -> raceGate.runDestroy(() -> lifecycle.stopForDestroy(session.getSessionId())));
+              () -> raceGate.runDestroy(() -> lifecycle.stopForDestroy(session.getRegistration())));
       raceGate.awaitDestroyReady();
 
       transcodeExecutor.releaseStart();
@@ -69,7 +70,7 @@ class ProducerLifecycleDestroyRaceTest {
       destroy.get(5, TimeUnit.SECONDS);
     }
 
-    assertThat(transcodeExecutor.isRunning(session.getSessionId(), "1080p"))
+    assertThat(transcodeExecutor.isRunning(session.getRegistration(), "1080p"))
         .as("a destroyed session must not retain an orphaned producer")
         .isFalse();
   }
@@ -121,8 +122,8 @@ class ProducerLifecycleDestroyRaceTest {
     }
 
     @Override
-    public void stop(UUID sessionId) {
-      super.stop(sessionId);
+    public void stop(StreamSessionRegistration registration) {
+      super.stop(registration);
       raceGate.destroyStoppedProducers();
     }
 

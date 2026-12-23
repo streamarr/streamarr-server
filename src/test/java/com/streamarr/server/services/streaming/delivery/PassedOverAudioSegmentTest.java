@@ -2,6 +2,7 @@ package com.streamarr.server.services.streaming.delivery;
 
 import static com.streamarr.server.fixtures.MediaSegmentUploadFixture.publishedByRunningJobAttempt;
 import static com.streamarr.server.fixtures.ProbeFixture.audioStreamBuilder;
+import static com.streamarr.server.fixtures.Registrations.reg;
 import static com.streamarr.server.fixtures.StreamSessionFixture.defaultLadderSessionBuilder;
 import static com.streamarr.server.fixtures.StreamSessionFixture.defaultProbeBuilder;
 import static com.streamarr.server.fixtures.StreamSessionFixture.defaultSessionBuilder;
@@ -637,7 +638,7 @@ class PassedOverAudioSegmentTest {
 
   private void storeCopiedVideo(UUID sessionId, int count) {
     for (var index = 0; index < count; index++) {
-      segmentStore.addSegment(sessionId, SegmentNames.mediaSegmentName(index), new byte[] {1});
+      segmentStore.addSegment(reg(sessionId), SegmentNames.mediaSegmentName(index), new byte[] {1});
     }
   }
 
@@ -727,7 +728,7 @@ class PassedOverAudioSegmentTest {
 
   private void uploadVideo(UUID sessionId, int segmentIndex) {
     var segmentName = videoName(segmentIndex);
-    segmentStore.addSegment(sessionId, segmentName, new byte[] {1});
+    segmentStore.addSegment(reg(sessionId), segmentName, new byte[] {1});
     runtimeRegistry
         .findById(sessionId)
         .flatMap(session -> publishedByRunningJobAttempt(session, segmentName, transcodeExecutor))
@@ -741,7 +742,7 @@ class PassedOverAudioSegmentTest {
     var attempt = runningAttempt(sessionId);
     passedOverAudioSegments.onAudioRenditionSegmentStored(
         AudioRenditionSegmentStoredEvent.builder()
-            .streamSessionId(sessionId)
+            .registration(reg(sessionId))
             .jobAttemptId(attempt.attemptId())
             .startSequenceNumber(attempt.startSequenceNumber())
             .streamIndex(streamIndex)
@@ -752,7 +753,7 @@ class PassedOverAudioSegmentTest {
 
   private void storeAndWake(UUID sessionId, String segmentName) {
     segmentStore.addSegment(
-        sessionId,
+        reg(sessionId),
         SegmentNames.storedAudioRenditionSegmentName(OTHER_TRACK, segmentName),
         "track %d %s".formatted(OTHER_TRACK, segmentName).getBytes());
     transcodeExecutor.heldSegmentRequests().wakeAudioRendition(sessionId, OTHER_TRACK);
@@ -761,7 +762,7 @@ class PassedOverAudioSegmentTest {
   private void storeRendition(UUID sessionId, int streamIndex, int segmentIndex) {
     var segmentName = SegmentNames.mediaSegmentName(segmentIndex);
     segmentStore.addSegment(
-        sessionId,
+        reg(sessionId),
         SegmentNames.storedAudioRenditionSegmentName(streamIndex, segmentName),
         "track %d %s".formatted(streamIndex, segmentName).getBytes());
   }
@@ -770,7 +771,7 @@ class PassedOverAudioSegmentTest {
   private static AudioRenditionSegmentStoredEvent storedBy(
       TranscodeHandle attempt, UUID sessionId, String segmentName) {
     return AudioRenditionSegmentStoredEvent.builder()
-        .streamSessionId(sessionId)
+        .registration(reg(sessionId))
         .jobAttemptId(attempt.attemptId())
         .startSequenceNumber(attempt.startSequenceNumber())
         .streamIndex(OTHER_TRACK)
@@ -781,7 +782,7 @@ class PassedOverAudioSegmentTest {
   // The 480p job attempt's completion at the advertised media end, which reports no early end.
   private static JobAttemptCompletedEvent completionOf(TranscodeHandle attempt, UUID sessionId) {
     return JobAttemptCompletedEvent.builder()
-        .streamSessionId(sessionId)
+        .registration(reg(sessionId))
         .jobAttemptId(attempt.attemptId())
         .variantLabel(VARIANT)
         .startSequenceNumber(attempt.startSequenceNumber())

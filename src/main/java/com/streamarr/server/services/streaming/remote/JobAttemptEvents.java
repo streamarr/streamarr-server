@@ -18,8 +18,6 @@ import com.streamarr.transcode.v1.JobAttemptCompleted;
 import com.streamarr.transcode.v1.JobAttemptFailed;
 import com.streamarr.transcode.v1.JobAttemptProgress;
 import com.streamarr.transcode.v1.JobAttemptStarted;
-import com.streamarr.transcode.v1.Uuid;
-import com.streamarr.transcode.v1.VariantJob;
 import io.micrometer.core.instrument.Counter;
 import io.micrometer.core.instrument.MeterRegistry;
 import java.time.Duration;
@@ -72,16 +70,17 @@ final class JobAttemptEvents {
     var report = registry.failJobAttempt(workerId, workerSessionId, failed);
     countIfUnknown(report.end());
     if (report instanceof FailureReport.Released(var end, var failure)) {
-      publishFailure(end.job(), failure);
+      publishFailure(end.attempt(), failure);
     }
 
     return report.end();
   }
 
-  private void publishFailure(VariantJob job, JobFailure failure) {
+  private void publishFailure(ActiveJobAttempt attempt, JobFailure failure) {
     switch (failure) {
-      case JobFailure.Terminal terminal -> publishTerminalFailure(job, terminal);
-      case JobFailure.Recovery.HARDWARE_ENCODER_FAILED -> publishHardwareEncoderFailedEvent(job);
+      case JobFailure.Terminal terminal -> publishTerminalFailure(attempt, terminal);
+      case JobFailure.Recovery.HARDWARE_ENCODER_FAILED ->
+          publishHardwareEncoderFailedEvent(attempt);
       case JobFailure.Recovery.RETRY,
           JobFailure.Recovery.COPY_CAP_REACHED,
           JobFailure.Recovery.ENCODE_CAP_REACHED -> {
@@ -90,23 +89,25 @@ final class JobAttemptEvents {
     }
   }
 
-  private void publishHardwareEncoderFailedEvent(VariantJob job) {
+  private void publishHardwareEncoderFailedEvent(ActiveJobAttempt attempt) {
+    var job = attempt.job;
     eventPublisher.publishEvent(
         HardwareEncoderFailedEvent.builder()
-            .streamSessionId(fromProto(job.getStreamSessionId()))
+            .registration(attempt.registration)
             .jobAttemptId(fromProto(job.getJobAttemptId()))
             .variantLabel(job.getVariant().getVariantLabel())
             .build());
   }
 
-  private void publishTerminalFailure(VariantJob job, JobFailure.Terminal failure) {
+  private void publishTerminalFailure(ActiveJobAttempt attempt, JobFailure.Terminal failure) {
+    var job = attempt.job;
     meterRegistry
         .counter(
             TERMINAL_JOB_ATTEMPT_FAILURES_METRIC,
             "reason",
             failure.reason().name().toLowerCase(Locale.ROOT))
         .increment();
-    var streamSessionId = fromProto(job.getStreamSessionId());
+    var registration = attempt.registration;
     var jobAttemptId = fromProto(job.getJobAttemptId());
     var variantLabel = job.getVariant().getVariantLabel();
     log.warn(
@@ -114,19 +115,19 @@ final class JobAttemptEvents {
             + " attempt would repeat",
         jobAttemptId,
         variantLabel,
-        streamSessionId,
+        registration.streamSessionId(),
         failure.reason());
     switch (failure) {
       case JobFailure.Copy.OUTPUT_MISMATCH ->
           eventPublisher.publishEvent(
-              new VideoCopyOutputMismatchEvent(streamSessionId, jobAttemptId, variantLabel));
+              new VideoCopyOutputMismatchEvent(registration, jobAttemptId, variantLabel));
       case JobFailure.Copy.DOLBY_VISION_CONVERSION_FAILED ->
           eventPublisher.publishEvent(
-              new DolbyVisionConversionFailedEvent(streamSessionId, jobAttemptId, variantLabel));
+              new DolbyVisionConversionFailedEvent(registration, jobAttemptId, variantLabel));
       case JobFailure.MissingSamples(var indexes, var videoOrMultiplexed) ->
           eventPublisher.publishEvent(
               CopiedStreamsWithoutSamplesEvent.builder()
-                  .streamSessionId(streamSessionId)
+                  .registration(registration)
                   .jobAttemptId(jobAttemptId)
                   .variantLabel(variantLabel)
                   .streamIndexes(indexes)
@@ -135,7 +136,7 @@ final class JobAttemptEvents {
       case JobFailure.General(var reason) ->
           eventPublisher.publishEvent(
               TerminalTranscodeFailureEvent.builder()
-                  .streamSessionId(streamSessionId)
+                  .registration(registration)
                   .jobAttemptId(jobAttemptId)
                   .variantLabel(variantLabel)
                   .failure(reason)
@@ -171,7 +172,7 @@ final class JobAttemptEvents {
         registry
             .currentConnection(workerId, workerSessionId)
             .flatMap(connection -> jobAttempts.activeAttempt(connection, jobAttemptId));
-    attempt.ifPresent(active -> publishCompletion(active.job, completed));
+    attempt.ifPresent(active -> publishCompletion(active, completed));
     var end =
         registry
             .currentConnection(workerId, workerSessionId)
@@ -181,7 +182,7 @@ final class JobAttemptEvents {
     // A seek can stop the job attempt while its completion is published, so its end wakes no
     // request; the completion still answers held audio rendition requests (ADR 0043).
     attempt.ifPresent(
-        active -> heldRequests.wakeAudioRenditions(fromProto(active.job.getStreamSessionId())));
+        active -> heldRequests.wakeAudioRenditions(active.registration.streamSessionId()));
     return end;
   }
 
@@ -195,31 +196,28 @@ final class JobAttemptEvents {
         .currentConnection(workerId, workerSessionId)
         .flatMap(connection ->
             jobAttempts.activeAttempt(connection, fromProto(progress.getJobAttemptId())))
-        .map(attempt -> attempt.job)
-        .ifPresent(job ->
-            publishProgress(
-                job.getStreamSessionId(),
-                job.getJobAttemptId(),
-                job.getVariant().getVariantLabel()));
+        .ifPresent(this::publishProgress);
   }
 
   // A held request's pass re-measures its stall deadline and counts as an access of the stream
   // session, so progress on a long merged segment wakes the requests held on the variant. The
   // synchronous event restarts the stall clock first, so a woken pass never sees the old deadline.
-  void publishProgress(Uuid streamSessionId, Uuid jobAttemptId, String variantLabel) {
+  void publishProgress(ActiveJobAttempt attempt) {
+    var variantLabel = attempt.job.getVariant().getVariantLabel();
     eventPublisher.publishEvent(
         JobAttemptProgressedEvent.builder()
-            .streamSessionId(fromProto(streamSessionId))
-            .jobAttemptId(fromProto(jobAttemptId))
+            .registration(attempt.registration)
+            .jobAttemptId(attempt.id)
             .variantLabel(variantLabel)
             .build());
-    heldRequests.wakeVariant(fromProto(streamSessionId), variantLabel);
+    heldRequests.wakeVariant(attempt.registration.streamSessionId(), variantLabel);
   }
 
-  private void publishCompletion(VariantJob job, JobAttemptCompleted completed) {
+  private void publishCompletion(ActiveJobAttempt attempt, JobAttemptCompleted completed) {
+    var job = attempt.job;
     eventPublisher.publishEvent(
         JobAttemptCompletedEvent.builder()
-            .streamSessionId(fromProto(job.getStreamSessionId()))
+            .registration(attempt.registration)
             .jobAttemptId(fromProto(job.getJobAttemptId()))
             .variantLabel(job.getVariant().getVariantLabel())
             .startSequenceNumber(job.getExecution().getStartSequenceNumber())
@@ -273,8 +271,8 @@ final class JobAttemptEvents {
         // The attempt runs its pinned encoder, or no encoder was withdrawn.
       }
       case StartReportFollowUp.WarnOfMissingEncoders _ -> connection.warnIfMissingEncoders();
-      case StartReportFollowUp.PublishHardwareEncoderFailure(var job) ->
-          publishHardwareEncoderFailedEvent(job);
+      case StartReportFollowUp.PublishHardwareEncoderFailure(var attempt) ->
+          publishHardwareEncoderFailedEvent(attempt);
     }
   }
 }

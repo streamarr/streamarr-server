@@ -1145,8 +1145,7 @@ class ForcedImageSubtitleTest {
 
   private void storeFirstSegment(PlaybackSessionSnapshot french) {
     playback.onMediaSegmentStored(
-        new MediaSegmentStoredEvent(
-            french.currentFormatAttempt().streamSessionId(), "segment0.m4s"));
+        new MediaSegmentStoredEvent(readySession(french).getRegistration(), "segment0.m4s"));
   }
 
   private PlaybackSessionSnapshot startingPaddedFrench() {
@@ -1861,7 +1860,7 @@ class ForcedImageSubtitleTest {
   private void failTheCopyOf(PlaybackSessionSnapshot snapshot) {
     playback.onVideoCopyOutputMismatch(
         new VideoCopyOutputMismatchEvent(
-            snapshot.currentFormatAttempt().streamSessionId(), UUID.randomUUID(), "default"));
+            readySession(snapshot).getRegistration(), UUID.randomUUID(), "default"));
   }
 
   private PlaybackSessionSnapshot pickingTheFrenchRenditionAfterTheCopyFoundTheEnd(
@@ -1880,7 +1879,7 @@ class ForcedImageSubtitleTest {
   private void failTheSpecificationOf(PlaybackSessionSnapshot snapshot) {
     playback.onTerminalTranscodeFailure(
         TerminalTranscodeFailureEvent.builder()
-            .streamSessionId(snapshot.currentFormatAttempt().streamSessionId())
+            .registration(readySession(snapshot).getRegistration())
             .jobAttemptId(UUID.randomUUID())
             .variantLabel("default")
             .failure(TranscodeFailure.INVALID_SPECIFICATION)

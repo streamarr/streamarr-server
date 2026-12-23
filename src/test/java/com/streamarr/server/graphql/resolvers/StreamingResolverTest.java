@@ -17,6 +17,7 @@ import static com.streamarr.server.fixtures.PlaybackSessionEventBridgeFixture.un
 import static com.streamarr.server.fixtures.PlaybackSubtitleBroadcasterFixture.OPERATION_BUFFER;
 import static com.streamarr.server.fixtures.PlaybackSubtitleBroadcasterFixture.broadcasterDeliveringThrough;
 import static com.streamarr.server.fixtures.ProbeFixture.audioStreamBuilder;
+import static com.streamarr.server.fixtures.Registrations.reg;
 import static com.streamarr.server.fixtures.ServerSettingsFixture.defaultServerSettings;
 import static com.streamarr.server.fixtures.StreamSessionFixture.defaultPlaybackAuthorityBuilder;
 import static com.streamarr.server.fixtures.StreamSessionFixture.fullTranscodeDecision;
@@ -3045,7 +3046,7 @@ class StreamingResolverTest {
     STUB_SERVICE.duringNextCreate(command ->
         playbackSessions.onTerminalTranscodeFailure(
             TerminalTranscodeFailureEvent.builder()
-                .streamSessionId(command.streamSessionId())
+                .registration(reg(command.streamSessionId()))
                 .jobAttemptId(UUID.randomUUID())
                 .variantLabel("default")
                 .failure(TranscodeFailure.INVALID_SPECIFICATION)
@@ -3295,7 +3296,7 @@ class StreamingResolverTest {
     var created = createdPlayback(startPlayback(VideoQuality.AUTO));
     playbackSessions.onTerminalTranscodeFailure(
         TerminalTranscodeFailureEvent.builder()
-            .streamSessionId(UUID.fromString(created.streamSessionId()))
+            .registration(reg(UUID.fromString(created.streamSessionId())))
             .jobAttemptId(UUID.randomUUID())
             .variantLabel("default")
             .failure(failure)
@@ -3880,7 +3881,7 @@ class StreamingResolverTest {
 
     playbackSessions.onTerminalTranscodeFailure(
         TerminalTranscodeFailureEvent.builder()
-            .streamSessionId(UUID.fromString(streamId))
+            .registration(reg(UUID.fromString(streamId)))
             .jobAttemptId(UUID.randomUUID())
             .variantLabel("default")
             .failure(failure)
@@ -4205,7 +4206,7 @@ class StreamingResolverTest {
 
   private static TerminalTranscodeFailureEvent invalidSpecificationOf(String streamSessionId) {
     return TerminalTranscodeFailureEvent.builder()
-        .streamSessionId(UUID.fromString(streamSessionId))
+        .registration(reg(UUID.fromString(streamSessionId)))
         .jobAttemptId(UUID.randomUUID())
         .variantLabel("default")
         .failure(TranscodeFailure.INVALID_SPECIFICATION)
@@ -4829,7 +4830,7 @@ class StreamingResolverTest {
           var childId =
               UUID.fromString(parameters.getClaims().getClaim(TokenClaims.STREAM_SESSION_ID));
           playbackSessions.onVideoCopyOutputMismatch(
-              new VideoCopyOutputMismatchEvent(childId, UUID.randomUUID(), "default"));
+              new VideoCopyOutputMismatchEvent(reg(childId), UUID.randomUUID(), "default"));
           throw new JwtEncodingException("Token signing unavailable");
         };
 
@@ -5247,7 +5248,7 @@ class StreamingResolverTest {
   private static StreamSession.StreamSessionBuilder sessionBuilderLike(StreamSession session) {
     return StreamSession.builder()
         .playbackSessionId(UUID.randomUUID())
-        .sessionId(session.getSessionId())
+        .registration(session.getRegistration())
         .authority(session.getAuthority())
         .mediaFileId(session.getMediaFileId())
         .sourcePath(session.getSourcePath())
@@ -5261,7 +5262,7 @@ class StreamingResolverTest {
   private StreamSession buildSessionOwnedBy(UUID sessionId, UUID profileId) {
     return StreamSession.builder()
         .playbackSessionId(UUID.randomUUID())
-        .sessionId(sessionId)
+        .registration(reg(sessionId))
         .authority(
             defaultPlaybackAuthorityBuilder()
                 .accountId(TestIdentityConstants.ACCOUNT_ID)
@@ -5933,7 +5934,7 @@ class StreamingResolverTest {
       var session =
           StreamSession.builder()
               .playbackSessionId(command.playbackSessionId())
-              .sessionId(command.streamSessionId())
+              .registration(reg(command.streamSessionId()))
               .mediaFileId(command.mediaFileId())
               .authority(nextResult.getAuthority())
               .sourcePath(nextResult.getSourcePath())

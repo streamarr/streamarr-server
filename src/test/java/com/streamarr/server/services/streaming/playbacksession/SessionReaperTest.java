@@ -4,12 +4,14 @@ import static com.streamarr.server.fixtures.AuthenticatedIdentityFixture.account
 import static com.streamarr.server.fixtures.PlaybackSessionFixture.acceptedPlayback;
 import static com.streamarr.server.fixtures.PlaybackSessionFixture.playbackServiceBuilder;
 import static com.streamarr.server.fixtures.PlaybackSessionFixture.startPlaybackBuilder;
+import static com.streamarr.server.fixtures.Registrations.reg;
 import static com.streamarr.server.fixtures.StreamSessionFixture.playbackRequest;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatNoException;
 
 import com.streamarr.server.domain.streaming.EncoderPreset;
 import com.streamarr.server.domain.streaming.StreamSession;
+import com.streamarr.server.domain.streaming.StreamSessionRegistration;
 import com.streamarr.server.domain.streaming.StreamingOptions;
 import com.streamarr.server.domain.streaming.TranscodeHandle;
 import com.streamarr.server.domain.streaming.TranscodeRequest;
@@ -147,7 +149,7 @@ class SessionReaperTest {
     var retained = acceptedPlayback(playback.start(unrelated));
     var childId = initial.currentFormatAttempt().streamSessionId();
     playback.onVideoCopyOutputMismatch(
-        new VideoCopyOutputMismatchEvent(childId, UUID.randomUUID(), "default"));
+        new VideoCopyOutputMismatchEvent(reg(childId), UUID.randomUUID(), "default"));
     streamingService.destroySession(childId);
     assertThat(
             playback
@@ -181,7 +183,7 @@ class SessionReaperTest {
         .setLastAccessedAt(clock.instant().minus(Duration.ofHours(25)));
     streamingService.afterNextSnapshot(() ->
         playback.onVideoCopyOutputMismatch(
-            new VideoCopyOutputMismatchEvent(oldChildId, UUID.randomUUID(), "default")));
+            new VideoCopyOutputMismatchEvent(reg(oldChildId), UUID.randomUUID(), "default")));
 
     reaperBuilder().build().reapSessions();
 
@@ -210,7 +212,7 @@ class SessionReaperTest {
         .setLastAccessedAt(clock.instant().minus(Duration.ofHours(25)));
     streamingService.beforeNextDestroy(() ->
         playback.onVideoCopyOutputMismatch(
-            new VideoCopyOutputMismatchEvent(childId, UUID.randomUUID(), "default")));
+            new VideoCopyOutputMismatchEvent(reg(childId), UUID.randomUUID(), "default")));
 
     reaper.reapSessions();
     work.forEach(Runnable::run);
@@ -455,7 +457,7 @@ class SessionReaperTest {
 
     executor.start(
         TranscodeRequest.builder()
-            .sessionId(session.getSessionId())
+            .registration(session.getRegistration())
             .sourcePath(Path.of("/media/movie.mkv"))
             .targetSegmentDuration(6)
             .transcodeDecision(session.getTranscodeDecision())
@@ -525,7 +527,7 @@ class SessionReaperTest {
     reaperBuilder().build().reapSessions();
 
     assertThat(executor.getStopped()).isEmpty();
-    assertThat(executor.isRunning(sessionId, StreamSession.defaultVariant())).isTrue();
+    assertThat(executor.isRunning(reg(sessionId), StreamSession.defaultVariant())).isTrue();
     assertThat(session.getHandle().orElseThrow().attemptId()).isEqualTo(runningAttempt);
     assertThat(session.getHandle().orElseThrow().status()).isEqualTo(TranscodeStatus.ACTIVE);
   }
@@ -546,17 +548,17 @@ class SessionReaperTest {
     executor =
         new FakeTranscodeExecutor() {
           @Override
-          public void stop(UUID sessionId) {
+          public void stop(StreamSessionRegistration registration) {
             sweepStopsTheJobAttempt.countDown();
             awaitWithinBound(sessionMutex.contended);
-            super.stop(sessionId);
+            super.stop(registration);
           }
 
           @Override
           public TranscodeHandle start(TranscodeRequest request) {
             var handle = super.start(request);
             var firstSegment = SegmentNames.mediaSegmentName(request.startSequenceNumber());
-            store.addSegment(request.sessionId(), firstSegment, new byte[] {1});
+            store.addSegment(request.registration(), firstSegment, new byte[] {1});
             heldRequests.wakeVariant(request.sessionId(), request.variantLabel());
             return handle;
           }
@@ -588,7 +590,8 @@ class SessionReaperTest {
     }
 
     assertThat(executor.getStopped()).containsExactly(session.getSessionId());
-    assertThat(executor.isRunning(session.getSessionId(), StreamSession.defaultVariant())).isTrue();
+    assertThat(executor.isRunning(session.getRegistration(), StreamSession.defaultVariant()))
+        .isTrue();
     assertThat(session.getHandle().orElseThrow().attemptId()).isNotEqualTo(stoppedAttempt);
     assertThat(session.getHandle().orElseThrow().status()).isEqualTo(TranscodeStatus.ACTIVE);
   }
@@ -654,7 +657,7 @@ class SessionReaperTest {
 
     executor.start(
         TranscodeRequest.builder()
-            .sessionId(session.getSessionId())
+            .registration(session.getRegistration())
             .sourcePath(Path.of("/media/movie.mkv"))
             .targetSegmentDuration(6)
             .transcodeDecision(session.getTranscodeDecision())
@@ -666,7 +669,7 @@ class SessionReaperTest {
             .build());
     executor.start(
         TranscodeRequest.builder()
-            .sessionId(session.getSessionId())
+            .registration(session.getRegistration())
             .sourcePath(Path.of("/media/movie.mkv"))
             .targetSegmentDuration(6)
             .transcodeDecision(session.getTranscodeDecision())

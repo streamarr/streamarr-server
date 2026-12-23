@@ -234,12 +234,12 @@ final class WorkerSessionEvents {
 
     private void reportFailedJobAttempt(JobAttemptFailed failed) {
       switch (reports.failJobAttempt(authenticatedWorkerId, workerSessionId, failed)) {
-        case ReportedJobAttemptEnd.Released(var job) ->
+        case ReportedJobAttemptEnd.Released(var attempt) ->
             log.warn(
                 "Worker {} failed variant {} of stream session {}: {}",
                 authenticatedWorkerId,
-                job.getVariant().getVariantLabel(),
-                fromProto(job.getStreamSessionId()),
+                attempt.job.getVariant().getVariantLabel(),
+                attempt.registration.streamSessionId(),
                 failed.getFailure());
         case ReportedJobAttemptEnd.StoppedByServer() ->
             log.debug(
@@ -273,13 +273,13 @@ final class WorkerSessionEvents {
 
     private void logReportedEnd(ReportedJobAttemptEnd end, UUID attemptId, String detail) {
       switch (end) {
-        case ReportedJobAttemptEnd.Released(var job) ->
+        case ReportedJobAttemptEnd.Released(var attempt) ->
             log.debug(
                 "Worker {} ended job attempt {} for stream session {} variant {} ({})",
                 authenticatedWorkerId,
                 attemptId,
-                fromProto(job.getStreamSessionId()),
-                job.getVariant().getVariantLabel(),
+                attempt.registration.streamSessionId(),
+                attempt.job.getVariant().getVariantLabel(),
                 detail);
         case ReportedJobAttemptEnd.StoppedByServer() ->
             log.debug(

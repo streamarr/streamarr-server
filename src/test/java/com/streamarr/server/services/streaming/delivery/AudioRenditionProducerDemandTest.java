@@ -1,6 +1,7 @@
 package com.streamarr.server.services.streaming.delivery;
 
 import static com.streamarr.server.fixtures.MediaSegmentUploadFixture.publishedByRunningJobAttempt;
+import static com.streamarr.server.fixtures.Registrations.reg;
 import static com.streamarr.server.fixtures.StreamSessionFixture.defaultLadderSessionBuilder;
 import static com.streamarr.server.fixtures.StreamSessionFixture.defaultSessionBuilder;
 import static com.streamarr.server.fixtures.StreamSessionFixture.fullTranscodeDecision;
@@ -207,7 +208,7 @@ class AudioRenditionProducerDemandTest {
     transcodeExecutor.failOnStopVariant(sessionId);
     var switchedAttempt = attemptOf(sessionId, SWITCHED_VARIANT);
     deliveredStoredVideo(sessionId, SWITCHED_VARIANT, 1);
-    assertThat(transcodeExecutor.isRunning(sessionId, FIRST_LISTED_VARIANT)).isTrue();
+    assertThat(transcodeExecutor.isRunning(reg(sessionId), FIRST_LISTED_VARIANT)).isTrue();
     assertThat(lastHoldBack()).containsKey(switchedAttempt);
 
     segmentStore.releaseReads(1);
@@ -243,7 +244,7 @@ class AudioRenditionProducerDemandTest {
         .atMost(BOUND)
         .until(() -> !lastHoldBack().containsKey(switchedAttempt));
     assertThat(audio.isDone()).isFalse();
-    assertThat(transcodeExecutor.isRunning(sessionId, FIRST_LISTED_VARIANT)).isTrue();
+    assertThat(transcodeExecutor.isRunning(reg(sessionId), FIRST_LISTED_VARIANT)).isTrue();
     assertThat(starts(sessionId)).containsExactly("480p@0", "1080p@1");
   }
 
@@ -251,7 +252,7 @@ class AudioRenditionProducerDemandTest {
   // the variant whose media segments it fetched last.
   private void startedByItsInitializationSegment(UUID sessionId, String variantLabel) {
     var initialization = SegmentNames.storedSegmentName(variantLabel, "init.mp4");
-    segmentStore.addSegment(sessionId, initialization, new byte[] {1});
+    segmentStore.addSegment(reg(sessionId), initialization, new byte[] {1});
 
     assertThat(coordinator.deliver(sessionId, variantLabel, initialization))
         .isInstanceOf(SegmentDelivery.Ready.class);
@@ -472,7 +473,7 @@ class AudioRenditionProducerDemandTest {
 
     deliveredStoredVideo(seeking, FIRST_LISTED_VARIANT, 0);
 
-    assertThat(transcodeExecutor.isRunning(seeking, FIRST_LISTED_VARIANT)).isTrue();
+    assertThat(transcodeExecutor.isRunning(reg(seeking), FIRST_LISTED_VARIANT)).isTrue();
     assertThat(lastYield()).isEmpty();
   }
 
@@ -715,7 +716,7 @@ class AudioRenditionProducerDemandTest {
 
   private void uploadVideo(UUID sessionId, String variantLabel, int segmentIndex) {
     var segmentName = videoName(variantLabel, segmentIndex);
-    segmentStore.addSegment(sessionId, segmentName, new byte[] {1});
+    segmentStore.addSegment(reg(sessionId), segmentName, new byte[] {1});
     runtimeRegistry
         .findById(sessionId)
         .flatMap(session -> publishedByRunningJobAttempt(session, segmentName, transcodeExecutor))
@@ -731,12 +732,12 @@ class AudioRenditionProducerDemandTest {
             .orElseThrow();
     var segmentName = SegmentNames.mediaSegmentName(segmentIndex);
     segmentStore.addSegment(
-        sessionId,
+        reg(sessionId),
         SegmentNames.storedAudioRenditionSegmentName(OTHER_TRACK, segmentName),
         new byte[] {1});
     passedOverAudioSegments.onAudioRenditionSegmentStored(
         AudioRenditionSegmentStoredEvent.builder()
-            .streamSessionId(sessionId)
+            .registration(reg(sessionId))
             .jobAttemptId(attempt.attemptId())
             .startSequenceNumber(attempt.startSequenceNumber())
             .streamIndex(OTHER_TRACK)

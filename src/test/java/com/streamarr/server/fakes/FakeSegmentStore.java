@@ -2,6 +2,7 @@ package com.streamarr.server.fakes;
 
 import static org.awaitility.Awaitility.await;
 
+import com.streamarr.server.domain.streaming.StreamSessionRegistration;
 import com.streamarr.server.services.streaming.SegmentPublication;
 import com.streamarr.server.services.streaming.SegmentStore;
 import com.streamarr.server.services.streaming.StoredSegment;
@@ -224,7 +225,8 @@ public class FakeSegmentStore implements SegmentStore {
     sessions.remove(sessionId);
   }
 
-  public void addSegment(UUID sessionId, String segmentName, byte[] data) {
+  public void addSegment(StreamSessionRegistration registration, String segmentName, byte[] data) {
+    var sessionId = registration.streamSessionId();
     sessions.computeIfAbsent(sessionId, id -> new ConcurrentHashMap<>()).put(segmentName, data);
     segmentStored(sessionId, segmentName, data);
   }

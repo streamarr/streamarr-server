@@ -1,5 +1,6 @@
 package com.streamarr.server.controllers;
 
+import static com.streamarr.server.fixtures.Registrations.reg;
 import static com.streamarr.server.support.GraphQlResults.firstErrorCode;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.junit.jupiter.api.Named.named;
@@ -906,7 +907,7 @@ class PlaybackSessionIdIT extends AbstractIntegrationTest {
   private void holdStreamSessionOf(String playbackSessionId) {
     runtimeRegistry.save(
         StreamSessionFixture.defaultSessionBuilder()
-            .sessionId(HELD_STREAM_SESSION_ID)
+            .registration(reg(HELD_STREAM_SESSION_ID))
             .playbackSessionId(UUID.fromString(playbackSessionId))
             .mediaFileId(mediaFile.getId())
             .authority(StreamSessionFixture.playbackAuthorityFor(identity.profile().getId()))

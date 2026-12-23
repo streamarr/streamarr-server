@@ -4,6 +4,7 @@ import static com.streamarr.server.fixtures.PlaybackSessionFixture.acceptedPlayb
 import static com.streamarr.server.fixtures.PlaybackSessionFixture.playbackRequest;
 import static com.streamarr.server.fixtures.PlaybackSessionFixture.playbackServiceBuilder;
 import static com.streamarr.server.fixtures.PlaybackSessionFixture.startPlaybackBuilder;
+import static com.streamarr.server.fixtures.Registrations.reg;
 import static com.streamarr.server.fixtures.RemovedMediaFileSessionsFixture.removedMediaFileSessionsBuilder;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatCode;
@@ -73,7 +74,7 @@ class StreamingSessionCleanupListenerTest {
     var retained = acceptedPlayback(playback.start(unrelated));
     var oldChildId = initial.currentFormatAttempt().streamSessionId();
     playback.onVideoCopyOutputMismatch(
-        new VideoCopyOutputMismatchEvent(oldChildId, UUID.randomUUID(), "default"));
+        new VideoCopyOutputMismatchEvent(reg(oldChildId), UUID.randomUUID(), "default"));
     streams.destroySession(oldChildId);
     assertThat(
             playback.access(playbackRequest(initial, removed)).orElseThrow().currentFormatAttempt())

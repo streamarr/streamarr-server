@@ -331,10 +331,10 @@ class HlsStreamingSmokeTest {
 
     await()
         .atMost(Duration.ofSeconds(30))
-        .until(() -> segmentStore.segmentExists(session.getSessionId(), "segment0.m4s"));
+        .until(() -> segmentStore.segmentExists(session.getRegistration(), "segment0.m4s"));
 
-    var initialization = StoredSegments.bytes(segmentStore, session.getSessionId(), "init.mp4");
-    var segmentData = StoredSegments.bytes(segmentStore, session.getSessionId(), "segment0.m4s");
+    var initialization = StoredSegments.bytes(segmentStore, session.getRegistration(), "init.mp4");
+    var segmentData = StoredSegments.bytes(segmentStore, session.getRegistration(), "segment0.m4s");
     assertThat(Fmp4Fixture.firstBoxType(initialization)).isEqualTo("ftyp");
     assertThat(Fmp4Fixture.firstBoxType(segmentData)).isEqualTo("moof");
   }
@@ -404,19 +404,19 @@ class HlsStreamingSmokeTest {
     await()
         .atMost(Duration.ofSeconds(30))
         .until(() ->
-            segmentStore.segmentExists(session.getSessionId(), segments.getLast())
+            segmentStore.segmentExists(session.getRegistration(), segments.getLast())
                 && segmentStore.segmentExists(
-                    session.getSessionId(),
+                    session.getRegistration(),
                     SegmentNames.storedAudioRenditionSegmentName(audio, segments.getLast())));
 
     // RFC 8216 4.3.4.2: BANDWIDTH bounds the variant's segment with the audio rendition's.
     long highestDeliveredBitrate = 0;
     for (var index = 0; index < segments.size(); index++) {
       var bytes =
-          StoredSegments.bytes(segmentStore, session.getSessionId(), segments.get(index)).length
+          StoredSegments.bytes(segmentStore, session.getRegistration(), segments.get(index)).length
               + StoredSegments.bytes(
                       segmentStore,
-                      session.getSessionId(),
+                      session.getRegistration(),
                       SegmentNames.storedAudioRenditionSegmentName(audio, segments.get(index)))
                   .length;
       var bitrate = (long) Math.ceil(bytes * 8.0 / durations.get(index));
@@ -548,7 +548,6 @@ class HlsStreamingSmokeTest {
                 createStreamSessionCommandBuilder(file.getId(), UUID.randomUUID())
                     .startPosition(Optional.of(startPosition))
                     .build()));
-    var sessionId = session.getSessionId();
     var extinfDurations =
         playlistService
             .generateMediaPlaylist(session, StreamSession.defaultVariant(), "smoke-token")
@@ -567,11 +566,12 @@ class HlsStreamingSmokeTest {
         .untilAsserted(() -> {
           assertThat(
                   segmentStore.segmentExists(
-                      sessionId, SegmentNames.mediaSegmentName(expectedFirstSegment)))
+                      session.getRegistration(),
+                      SegmentNames.mediaSegmentName(expectedFirstSegment)))
               .isTrue();
           assertThat(workerFixture.worker().processRunning(handle.attemptId())).isFalse();
         });
-    assertThat(segmentStore.segmentExists(sessionId, "segment0.m4s")).isFalse();
+    assertThat(segmentStore.segmentExists(session.getRegistration(), "segment0.m4s")).isFalse();
   }
 
   // The segment that a player starts in: the first whose summed EXTINF durations pass the position.
@@ -600,7 +600,7 @@ class HlsStreamingSmokeTest {
 
     await()
         .atMost(Duration.ofSeconds(30))
-        .until(() -> segmentStore.segmentExists(sessionId, "segment0.m4s"));
+        .until(() -> segmentStore.segmentExists(session.getRegistration(), "segment0.m4s"));
 
     var handle = session.getHandle().orElseThrow();
     assertThat(handle.status()).isEqualTo(TranscodeStatus.ACTIVE);
@@ -625,7 +625,7 @@ class HlsStreamingSmokeTest {
 
     await()
         .atMost(Duration.ofSeconds(30))
-        .until(() -> segmentStore.segmentExists(sessionId, "segment0.m4s"));
+        .until(() -> segmentStore.segmentExists(session.getRegistration(), "segment0.m4s"));
 
     streamingService.destroySession(sessionId);
 
@@ -644,8 +644,10 @@ class HlsStreamingSmokeTest {
     await()
         .atMost(Duration.ofSeconds(30))
         .untilAsserted(() -> {
-          assertThat(segmentStore.segmentExists(session.getSessionId(), "segment0.m4s")).isTrue();
-          assertThat(segmentStore.segmentExists(session.getSessionId(), "segment1.m4s")).isTrue();
+          assertThat(segmentStore.segmentExists(session.getRegistration(), "segment0.m4s"))
+              .isTrue();
+          assertThat(segmentStore.segmentExists(session.getRegistration(), "segment1.m4s"))
+              .isTrue();
           assertThat(workerFixture.worker().processRunning(attemptId)).isFalse();
         });
   }
@@ -672,12 +674,12 @@ class HlsStreamingSmokeTest {
             renditionsOf(session).defaultTrackStreamIndex(), SegmentNames.mediaSegmentName(0));
     await()
         .atMost(Duration.ofSeconds(30))
-        .until(() -> segmentStore.segmentExists(session.getSessionId(), firstSegment));
+        .until(() -> segmentStore.segmentExists(session.getRegistration(), firstSegment));
     var sent =
         Files.write(
             temporaryDirectory.resolve("sent.mp4"),
             Fmp4Fixture.withInitializationSegmentBeside(
-                segmentStore, session.getSessionId(), firstSegment));
+                segmentStore, session.getRegistration(), firstSegment));
     assertThat(workerFixture.worker().decodedAudio(source).channelLayout())
         .as("the file's first audio track")
         .isEqualTo("stereo");
@@ -796,12 +798,12 @@ class HlsStreamingSmokeTest {
     var segment = SegmentNames.storedAudioRenditionSegmentName(surround.index(), "segment0.m4s");
     await()
         .atMost(Duration.ofSeconds(30))
-        .until(() -> segmentStore.segmentExists(session.getSessionId(), segment));
+        .until(() -> segmentStore.segmentExists(session.getRegistration(), segment));
     var sent =
         Files.write(
             temporaryDirectory.resolve("surround.mp4"),
             Fmp4Fixture.withInitializationSegmentBeside(
-                segmentStore, session.getSessionId(), segment));
+                segmentStore, session.getRegistration(), segment));
     var decoded = workerFixture.worker().decodedAudio(sent);
 
     assertThat(decoded.channelLayout()).isEqualTo("6.1(back)");

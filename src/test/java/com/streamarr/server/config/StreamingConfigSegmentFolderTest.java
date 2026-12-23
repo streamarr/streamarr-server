@@ -1,5 +1,6 @@
 package com.streamarr.server.config;
 
+import static com.streamarr.server.fixtures.Registrations.reg;
 import static org.assertj.core.api.Assertions.assertThat;
 
 import com.streamarr.server.fixtures.StreamSessionFolders;
@@ -31,7 +32,7 @@ class StreamingConfigSegmentFolderTest {
         StreamingProperties.builder().segmentBasePath(segmentFolder.toString()).build();
     var sessionId = UUID.randomUUID();
     var storeOfEarlierProcess = config.segmentStore(properties);
-    try (var stored = storeOfEarlierProcess.prepareSegment(sessionId, "720p/segment0.m4s")) {
+    try (var stored = storeOfEarlierProcess.prepareSegment(reg(sessionId), "720p/segment0.m4s")) {
       stored.append(ByteBuffer.wrap(SEGMENT));
       stored.publish();
     }
@@ -39,7 +40,8 @@ class StreamingConfigSegmentFolderTest {
     var sessionFolder = StreamSessionFolders.onlyIn(segmentFolder);
 
     // Still open: the process ended before it published or discarded the upload.
-    try (var unpublished = storeOfEarlierProcess.prepareSegment(sessionId, "720p/segment1.m4s")) {
+    try (var unpublished =
+        storeOfEarlierProcess.prepareSegment(reg(sessionId), "720p/segment1.m4s")) {
       unpublished.append(ByteBuffer.wrap(SEGMENT));
       config.segmentStore(properties);
 

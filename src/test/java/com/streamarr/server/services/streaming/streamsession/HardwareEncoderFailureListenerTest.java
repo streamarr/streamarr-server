@@ -100,7 +100,7 @@ class HardwareEncoderFailureListenerTest {
 
   private static HardwareEncoderFailedEvent failureOf(StreamSession session, String variantLabel) {
     return HardwareEncoderFailedEvent.builder()
-        .streamSessionId(session.getSessionId())
+        .registration(session.getRegistration())
         .jobAttemptId(UUID.randomUUID())
         .variantLabel(variantLabel)
         .build();

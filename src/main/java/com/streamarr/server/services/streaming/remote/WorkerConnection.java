@@ -1,7 +1,6 @@
 package com.streamarr.server.services.streaming.remote;
 
 import static com.streamarr.server.services.streaming.remote.WorkerEncoders.encodesVideo;
-import static com.streamarr.server.services.streaming.remote.protocol.ProtoUuid.fromProto;
 
 import com.streamarr.server.domain.media.ProbeVersion;
 import com.streamarr.server.domain.streaming.EncoderBackend;
@@ -90,10 +89,12 @@ final class WorkerConnection extends JobAttemptRoute implements WorkerCapacityMe
   // The encoder is chosen under this monitor, so an encoder change cannot come between the
   // choice and the start command.
   synchronized JobDispatch tryDispatch(
-      VariantJob job, Optional<WorkerVerifiedEncoder> pinnedEncoder) {
+      StreamSessionJob streamSessionJob, Optional<WorkerVerifiedEncoder> pinnedEncoder) {
+    var registration = streamSessionJob.registration();
+    var job = streamSessionJob.job();
     var dispatch = match(job.getDecision(), pinnedEncoder);
     if (dispatch.isEmpty()
-        || jobAttempts.terminalFailure(fromProto(job.getStreamSessionId())).isPresent()
+        || jobAttempts.terminalFailure(registration).isPresent()
         || !canAccessSource(job)) {
       return new JobDispatch.Refused(StartRefusal.INCOMPATIBLE);
     }
@@ -103,7 +104,7 @@ final class WorkerConnection extends JobAttemptRoute implements WorkerCapacityMe
     }
 
     var sent = withSoftwareEncoderFlag(job, dispatch.get());
-    return jobAttempts.start(this, sent, dispatch.get());
+    return jobAttempts.start(this, new StreamSessionJob(registration, sent), dispatch.get());
   }
 
   // A job on a software encoder asks for it even where the worker counts it: the worker may offer

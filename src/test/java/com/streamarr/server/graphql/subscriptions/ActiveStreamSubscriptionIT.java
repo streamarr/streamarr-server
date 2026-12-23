@@ -1,5 +1,6 @@
 package com.streamarr.server.graphql.subscriptions;
 
+import static com.streamarr.server.fixtures.Registrations.reg;
 import static com.streamarr.server.fixtures.StreamSessionFixture.defaultSessionBuilder;
 import static com.streamarr.server.support.GraphQlResults.firstErrorCode;
 import static com.streamarr.server.support.PostgresLockTestSupport.awaitBlockedBackendPid;
@@ -182,7 +183,7 @@ class ActiveStreamSubscriptionIT extends AbstractIntegrationTest {
         CreateStreamSessionCommand command) {
       var session =
           defaultSessionBuilder()
-              .sessionId(command.streamSessionId())
+              .registration(reg(command.streamSessionId()))
               .playbackSessionId(command.playbackSessionId())
               .mediaFileId(command.mediaFileId())
               .authority(command.identity().playbackAuthority())
@@ -250,7 +251,7 @@ class ActiveStreamSubscriptionIT extends AbstractIntegrationTest {
     var viewerBearer = authTestSupport.profileBearer(viewer);
     openPlaybacks.forEach(
         id -> http.executeForPlaybackSession(viewerBearer, id, destroyMutation(id)));
-    streamsWithSegments.forEach(segmentStore::deleteSession);
+    streamsWithSegments.forEach(id -> segmentStore.deleteSession(reg(id)));
     sockets.forEach(GraphQlTransportWsTestClient::close);
     http.close();
     activeSubscriptions.awaitNoneActive();
@@ -358,7 +359,7 @@ class ActiveStreamSubscriptionIT extends AbstractIntegrationTest {
             playback.path("currentFormatAttempt").path("streamSession").path("id").asString());
 
     storeMediaSegments(streamId, 0);
-    eventPublisher.publishEvent(new MediaSegmentStoredEvent(streamId, "segment0.m4s"));
+    eventPublisher.publishEvent(new MediaSegmentStoredEvent(reg(streamId), "segment0.m4s"));
 
     var produced = nextChange(socket, playbackId).path("activeStream");
     assertProducedRange("subscription", produced.path("producedRange"), 0, 6);
@@ -376,7 +377,7 @@ class ActiveStreamSubscriptionIT extends AbstractIntegrationTest {
     streamsWithSegments.add(streamSessionId);
     for (var index : mediaSegmentIndexes) {
       segmentStore.storeSegment(
-          streamSessionId, SegmentNames.mediaSegmentName(index), new byte[] {1});
+          reg(streamSessionId), SegmentNames.mediaSegmentName(index), new byte[] {1});
     }
   }
 

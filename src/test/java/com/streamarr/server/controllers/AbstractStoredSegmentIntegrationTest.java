@@ -84,12 +84,12 @@ abstract class AbstractStoredSegmentIntegrationTest extends AbstractIntegrationT
       segmentBytes[index] = (byte) (index % 251);
     }
 
-    STORE.storeSegment(session.getSessionId(), "segment0.m4s", segmentBytes);
+    STORE.storeSegment(session.getRegistration(), "segment0.m4s", segmentBytes);
   }
 
   @AfterEach
   void deleteStoredSession() {
-    STORE.deleteSession(session.getSessionId());
+    STORE.deleteSession(session.getRegistration());
     authTestSupport.deleteIdentity(identity);
   }
 

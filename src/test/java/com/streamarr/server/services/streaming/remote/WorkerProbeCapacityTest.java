@@ -2,6 +2,7 @@ package com.streamarr.server.services.streaming.remote;
 
 import static com.streamarr.server.fixtures.RemoteWorkerFixtures.SOURCE_NAMESPACE_ID;
 import static com.streamarr.server.fixtures.RemoteWorkerFixtures.WORKER_ID;
+import static com.streamarr.server.services.streaming.remote.LiveWorkerConnectionRegistryFixture.registered;
 import static com.streamarr.server.services.streaming.remote.LiveWorkerConnectionRegistryFixture.report;
 import static com.streamarr.server.services.streaming.remote.LiveWorkerConnectionRegistryFixture.reportingSession;
 import static com.streamarr.server.services.streaming.remote.protocol.ProtoUuid.toProto;
@@ -133,7 +134,7 @@ class WorkerProbeCapacityTest {
   @DisplayName("Should dispatch probes up to their capacities when every playback slot is in use")
   void shouldDispatchProbesUpToTheirCapacitiesWhenEveryPlaybackSlotIsInUse() {
     register(Worker.builder().backgroundProbeCapacity(2).playbackSlots(1).build());
-    assertThat(sessions.dispatch(jobAttempt(), Optional.empty())).isPresent();
+    assertThat(sessions.dispatch(registered(jobAttempt()), Optional.empty())).isPresent();
     assertThat(sessions.availableSlots(SOURCE_NAMESPACE_ID)).isZero();
 
     assertThat(dispatchProbes(2)).allSatisfy(this::assertDispatched);
@@ -151,7 +152,7 @@ class WorkerProbeCapacityTest {
     assertDispatched(sessions.dispatchProbe(scan().build()));
 
     assertThat(sessions.availableSlots(SOURCE_NAMESPACE_ID)).isEqualTo(1);
-    assertThat(sessions.dispatch(jobAttempt(), Optional.empty())).isPresent();
+    assertThat(sessions.dispatch(registered(jobAttempt()), Optional.empty())).isPresent();
   }
 
   @Test
@@ -289,7 +290,7 @@ class WorkerProbeCapacityTest {
     assertThat(sessions.dispatchProbe(scan().build()))
         .isEqualTo(new ProbeDispatch.Refused(ProbeRefusal.WORKERS_BUSY));
     assertDispatched(sessions.dispatchProbe(probe().build()));
-    assertThat(sessions.dispatch(jobAttempt(), Optional.empty())).isPresent();
+    assertThat(sessions.dispatch(registered(jobAttempt()), Optional.empty())).isPresent();
   }
 
   @Test
@@ -489,7 +490,8 @@ class WorkerProbeCapacityTest {
 
     // The server sends a job attempt's start under the worker's registration monitor.
     try (var executor = Executors.newVirtualThreadPerTaskExecutor()) {
-      var dispatching = executor.submit(() -> sessions.dispatch(jobAttempt(), Optional.empty()));
+      var dispatching =
+          executor.submit(() -> sessions.dispatch(registered(jobAttempt()), Optional.empty()));
       try {
         assertThat(sendReached.await(5, TimeUnit.SECONDS)).isTrue();
         var gauges =

@@ -3,6 +3,7 @@ package com.streamarr.server.services.streaming.streamsession;
 import com.streamarr.server.domain.streaming.MediaSegmentTimeline;
 import com.streamarr.server.domain.streaming.MediaTimeRange;
 import com.streamarr.server.domain.streaming.StreamSession;
+import com.streamarr.server.domain.streaming.StreamSessionRegistration;
 import com.streamarr.server.domain.streaming.TranscodeHandle;
 import com.streamarr.server.properties.StreamingProperties;
 import com.streamarr.server.services.streaming.RuntimeStreamSessionRegistry;
@@ -52,6 +53,10 @@ record VariantMedia(@NonNull StreamSession session, @NonNull String label, @NonN
     return session.getSessionId();
   }
 
+  StreamSessionRegistration registration() {
+    return session.getRegistration();
+  }
+
   Optional<VariantMedia> refresh(RuntimeStreamSessionRegistry registry) {
     return registry
         .findById(id())
@@ -84,7 +89,7 @@ record VariantMedia(@NonNull StreamSession session, @NonNull String label, @NonN
   }
 
   boolean stored(String name) {
-    return source.store().segmentExists(session.getSessionId(), name);
+    return source.store().segmentExists(registration(), name);
   }
 
   boolean unadvertised(String name) {
@@ -160,7 +165,7 @@ record VariantMedia(@NonNull StreamSession session, @NonNull String label, @NonN
     return source
         .store()
         .segmentExists(
-            session.getSessionId(),
+            registration(),
             SegmentNames.storedSegmentName(label, SegmentNames.mediaSegmentName(index)));
   }
 
@@ -223,7 +228,7 @@ record VariantMedia(@NonNull StreamSession session, @NonNull String label, @NonN
             source
                 .store()
                 .segmentExists(
-                    session.getSessionId(),
+                    registration(),
                     SegmentNames.storedAudioRenditionSegmentName(
                         streamIndex, SegmentNames.mediaSegmentName(index))));
   }

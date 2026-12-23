@@ -658,7 +658,7 @@ class ImageSubtitleTrackSwitchTest {
   private void failTheCopyOf(PlaybackSessionSnapshot snapshot) {
     playback.onVideoCopyOutputMismatch(
         new VideoCopyOutputMismatchEvent(
-            snapshot.currentFormatAttempt().streamSessionId(), UUID.randomUUID(), "default"));
+            readySession(snapshot).getRegistration(), UUID.randomUUID(), "default"));
   }
 
   private void failTheHardwareEncoderOf(PlaybackSessionSnapshot snapshot) {

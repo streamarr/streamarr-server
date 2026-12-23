@@ -1,5 +1,6 @@
 package com.streamarr.server.services.streaming.events;
 
+import com.streamarr.server.domain.streaming.StreamSessionRegistration;
 import java.util.UUID;
 import lombok.Builder;
 import lombok.NonNull;
@@ -10,4 +11,10 @@ import lombok.NonNull;
  */
 @Builder
 public record HardwareEncoderFailedEvent(
-    @NonNull UUID streamSessionId, @NonNull UUID jobAttemptId, @NonNull String variantLabel) {}
+    @NonNull StreamSessionRegistration registration,
+    @NonNull UUID jobAttemptId,
+    @NonNull String variantLabel) {
+  public UUID streamSessionId() {
+    return registration.streamSessionId();
+  }
+}

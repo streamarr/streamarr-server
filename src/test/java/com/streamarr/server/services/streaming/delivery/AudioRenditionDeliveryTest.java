@@ -1,6 +1,7 @@
 package com.streamarr.server.services.streaming.delivery;
 
 import static com.streamarr.server.fixtures.MediaSegmentUploadFixture.publishedByRunningJobAttempt;
+import static com.streamarr.server.fixtures.Registrations.reg;
 import static com.streamarr.server.fixtures.StreamSessionFixture.defaultLadderSessionBuilder;
 import static com.streamarr.server.fixtures.StreamSessionFixture.fullTranscodeDecision;
 import static org.assertj.core.api.Assertions.assertThat;
@@ -178,7 +179,7 @@ class AudioRenditionDeliveryTest {
 
   private void storeRendition(UUID sessionId, int streamIndex, String segmentName) {
     segmentStore.addSegment(
-        sessionId,
+        reg(sessionId),
         "audio/%d/%s".formatted(streamIndex, segmentName),
         renditionBytes(streamIndex, segmentName));
   }
@@ -194,7 +195,7 @@ class AudioRenditionDeliveryTest {
   // requests held on the variant, as a worker's upload does.
   private void uploadVideo(UUID sessionId, String variantLabel, int segmentIndex) {
     var segmentName = videoName(variantLabel, segmentIndex);
-    segmentStore.addSegment(sessionId, segmentName, new byte[] {1});
+    segmentStore.addSegment(reg(sessionId), segmentName, new byte[] {1});
     runtimeRegistry
         .findById(sessionId)
         .flatMap(session -> publishedByRunningJobAttempt(session, segmentName, transcodeExecutor))
@@ -350,14 +351,14 @@ class AudioRenditionDeliveryTest {
     assertThat(coordinator.deliver(sessionId, FIRST_LISTED_VARIANT, "480p/segment0.m4s"))
         .isInstanceOf(SegmentDelivery.Ready.class);
     startingVideo(sessionId, OTHER_VARIANT, 1);
-    assertThat(transcodeExecutor.isRunning(sessionId, FIRST_LISTED_VARIANT)).isTrue();
+    assertThat(transcodeExecutor.isRunning(reg(sessionId), FIRST_LISTED_VARIANT)).isTrue();
     storeRendition(sessionId, OTHER_TRACK, "segment1.m4s");
 
     var delivery = coordinator.deliverAudioRendition(sessionId, OTHER_TRACK, "segment1.m4s");
 
     assertThat(delivery).isInstanceOf(SegmentDelivery.Ready.class);
-    assertThat(transcodeExecutor.isRunning(sessionId, FIRST_LISTED_VARIANT)).isTrue();
-    assertThat(transcodeExecutor.isRunning(sessionId, OTHER_VARIANT)).isTrue();
+    assertThat(transcodeExecutor.isRunning(reg(sessionId), FIRST_LISTED_VARIANT)).isTrue();
+    assertThat(transcodeExecutor.isRunning(reg(sessionId), OTHER_VARIANT)).isTrue();
   }
 
   @Test
@@ -445,7 +446,7 @@ class AudioRenditionDeliveryTest {
     var video = startingVideo(sessionId, OTHER_VARIANT, 0);
     uploadVideo(sessionId, OTHER_VARIANT, 0);
     assertThat(answer(video)).isInstanceOf(SegmentDelivery.Ready.class);
-    assertThat(transcodeExecutor.isRunning(sessionId, FIRST_LISTED_VARIANT)).isFalse();
+    assertThat(transcodeExecutor.isRunning(reg(sessionId), FIRST_LISTED_VARIANT)).isFalse();
 
     uploadRendition(sessionId, OTHER_TRACK, "segment1.m4s");
 
@@ -466,7 +467,7 @@ class AudioRenditionDeliveryTest {
     var video = startingVideo(sessionId, OTHER_VARIANT, 0);
     uploadVideo(sessionId, OTHER_VARIANT, 0);
     assertThat(answer(video)).isInstanceOf(SegmentDelivery.Ready.class);
-    assertThat(transcodeExecutor.isRunning(sessionId, FIRST_LISTED_VARIANT)).isFalse();
+    assertThat(transcodeExecutor.isRunning(reg(sessionId), FIRST_LISTED_VARIANT)).isFalse();
     var looks = transcodeExecutor.livenessChecks(sessionId, OTHER_VARIANT);
 
     segmentStore.releaseReads(1);
@@ -493,7 +494,7 @@ class AudioRenditionDeliveryTest {
     var audio = heldAudio(sessionId, OTHER_TRACK, "segment1.m4s");
     var video = startingVideo(sessionId, OTHER_VARIANT, 1);
     transcodeExecutor.awaitLivenessCheckCount(sessionId, OTHER_VARIANT, 1);
-    assertThat(transcodeExecutor.isRunning(sessionId, FIRST_LISTED_VARIANT)).isTrue();
+    assertThat(transcodeExecutor.isRunning(reg(sessionId), FIRST_LISTED_VARIANT)).isTrue();
     var looks = transcodeExecutor.livenessChecks(sessionId, OTHER_VARIANT);
 
     transcodeExecutor.markDead(sessionId, FIRST_LISTED_VARIANT);
@@ -683,7 +684,7 @@ class AudioRenditionDeliveryTest {
             coordinator.deliver(
                 sessionId, FIRST_LISTED_VARIANT, videoName(FIRST_LISTED_VARIANT, 1)))
         .isInstanceOf(SegmentDelivery.Ready.class);
-    transcodeExecutor.stop(otherId);
+    transcodeExecutor.stop(reg(otherId));
     var startsBefore = starts(sessionId).size();
     var audio = relocatingAudio(sessionId, DEFAULT_TRACK, "segment1.m4s");
     uploadRendition(sessionId, DEFAULT_TRACK, "segment1.m4s");
@@ -698,7 +699,7 @@ class AudioRenditionDeliveryTest {
   // the variant whose media segments it fetched last.
   private void startedByItsInitializationSegment(UUID sessionId, String variantLabel) {
     var initialization = SegmentNames.storedSegmentName(variantLabel, "init.mp4");
-    segmentStore.addSegment(sessionId, initialization, new byte[] {1});
+    segmentStore.addSegment(reg(sessionId), initialization, new byte[] {1});
 
     assertThat(coordinator.deliver(sessionId, variantLabel, initialization))
         .isInstanceOf(SegmentDelivery.Ready.class);

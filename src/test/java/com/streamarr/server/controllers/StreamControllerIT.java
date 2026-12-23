@@ -163,7 +163,7 @@ class StreamControllerIT extends AbstractIntegrationTest {
     var session = StreamSessionFixture.buildActiveSession();
     STUB_SERVICE.addSession(session);
     FAKE_SEGMENT_STORE.addSegment(
-        session.getSessionId(), "segment0.ts", new byte[] {0x47, 0x00, 0x11, 0x10});
+        session.getRegistration(), "segment0.ts", new byte[] {0x47, 0x00, 0x11, 0x10});
 
     mockMvc
         .perform(
@@ -194,7 +194,7 @@ class StreamControllerIT extends AbstractIntegrationTest {
     var session = StreamSessionFixture.buildActiveSession();
     var segmentData = new byte[] {0x47, 0x00, 0x11, 0x10};
     STUB_SERVICE.addSession(session);
-    FAKE_SEGMENT_STORE.addSegment(session.getSessionId(), "segment0.m4s", segmentData);
+    FAKE_SEGMENT_STORE.addSegment(session.getRegistration(), "segment0.m4s", segmentData);
     var token = playbackToken(session.getSessionId());
 
     mockMvc
@@ -215,7 +215,7 @@ class StreamControllerIT extends AbstractIntegrationTest {
     var session = StreamSessionFixture.buildActiveSession();
     var segmentData = new byte[] {0x47, 0x00, 0x11, 0x10};
     STUB_SERVICE.addSession(session);
-    FAKE_SEGMENT_STORE.addSegment(session.getSessionId(), "segment0.m4s", segmentData);
+    FAKE_SEGMENT_STORE.addSegment(session.getRegistration(), "segment0.m4s", segmentData);
 
     mockMvc
         .perform(
@@ -233,7 +233,7 @@ class StreamControllerIT extends AbstractIntegrationTest {
     var session = StreamSessionFixture.buildActiveSession();
     STUB_SERVICE.addSession(session);
     FAKE_SEGMENT_STORE.addSegment(
-        session.getSessionId(), "segment0.m4s", new byte[] {0x47, 0x00, 0x11, 0x10});
+        session.getRegistration(), "segment0.m4s", new byte[] {0x47, 0x00, 0x11, 0x10});
 
     mockMvc
         .perform(
@@ -290,7 +290,7 @@ class StreamControllerIT extends AbstractIntegrationTest {
     var session = StreamSessionFixture.buildActiveSession();
     var segmentData = new byte[] {0x47, 0x00, 0x11, 0x10};
     STUB_SERVICE.addSession(session);
-    FAKE_SEGMENT_STORE.addSegment(session.getSessionId(), "segment0.m4s", segmentData);
+    FAKE_SEGMENT_STORE.addSegment(session.getRegistration(), "segment0.m4s", segmentData);
 
     // Browsers attach the stale Path=/ access cookie to every segment fetch; stream paths must
     // ignore headers and cookies entirely or playback dies mid-movie.

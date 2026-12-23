@@ -227,7 +227,7 @@ class StreamSessionRestartIT extends AbstractIntegrationTest {
     var answer = client.sendAsync(HttpRequest.newBuilder(segment).GET().build(), ofByteArray());
     FAKE_EXECUTOR.awaitStartedRequestCount(jobsBefore + 1);
     var job = FAKE_EXECUTOR.getStartedRequests().getLast();
-    segmentStore.storeSegment(playing.streamSessionId(), storedName(job, 30), SEGMENT_BYTES);
+    segmentStore.storeSegment(job.registration(), storedName(job, 30), SEGMENT_BYTES);
     heldSegmentRequests.wakeVariant(playing.streamSessionId(), job.variantLabel());
 
     var response = answer.get(ANSWER_TIMEOUT.toSeconds(), TimeUnit.SECONDS);
@@ -261,7 +261,7 @@ class StreamSessionRestartIT extends AbstractIntegrationTest {
     FAKE_EXECUTOR.awaitStartedRequestCount(jobsBeforeRestart + 1);
     var restartedJob = FAKE_EXECUTOR.getStartedRequests().getLast();
     segmentStore.storeSegment(
-        playing.streamSessionId(), storedName(restartedJob, 0), SEGMENT_BYTES);
+        restartedJob.registration(), storedName(restartedJob, 0), SEGMENT_BYTES);
     heldSegmentRequests.wakeVariant(playing.streamSessionId(), restartedJob.variantLabel());
 
     assertThat(answer.get(ANSWER_TIMEOUT.toSeconds(), TimeUnit.SECONDS).statusCode())
@@ -270,6 +270,7 @@ class StreamSessionRestartIT extends AbstractIntegrationTest {
         .usingRecursiveComparison()
         .ignoringFields(
             "attemptId",
+            "registration.id",
             "transcodeDecision.reasons",
             "transcodeDecision.videoCapabilityEntryRefusals",
             "transcodeDecision.dynamicRangeChoice")
@@ -635,7 +636,7 @@ class StreamSessionRestartIT extends AbstractIntegrationTest {
     FAKE_EXECUTOR.awaitStartedRequestCount(jobsBefore + 1);
     var job = FAKE_EXECUTOR.getStartedRequests().getLast();
     segmentStore.storeSegment(
-        playing.streamSessionId(),
+        job.registration(),
         SegmentNames.storedAudioRenditionSegmentName(
             streamIndex, SegmentNames.mediaSegmentName(30)),
         SEGMENT_BYTES);
@@ -767,7 +768,7 @@ class StreamSessionRestartIT extends AbstractIntegrationTest {
     var answer = client.sendAsync(HttpRequest.newBuilder(segment).GET().build(), ofByteArray());
     FAKE_EXECUTOR.awaitStartedRequestCount(jobsBefore + 1);
     var job = FAKE_EXECUTOR.getStartedRequests().getLast();
-    segmentStore.storeSegment(playing.streamSessionId(), storedName(job, 0), SEGMENT_BYTES);
+    segmentStore.storeSegment(job.registration(), storedName(job, 0), SEGMENT_BYTES);
     heldSegmentRequests.wakeVariant(playing.streamSessionId(), job.variantLabel());
     assertThat(answer.get(ANSWER_TIMEOUT.toSeconds(), TimeUnit.SECONDS).statusCode())
         .isEqualTo(200);
@@ -879,7 +880,7 @@ class StreamSessionRestartIT extends AbstractIntegrationTest {
     FAKE_EXECUTOR.failTerminally(job.sessionId(), TranscodeFailure.OUTPUT_MISMATCH);
     eventPublisher.publishEvent(
         TerminalTranscodeFailureEvent.builder()
-            .streamSessionId(job.sessionId())
+            .registration(job.registration())
             .jobAttemptId(job.attemptId())
             .variantLabel(job.variantLabel())
             .failure(TranscodeFailure.OUTPUT_MISMATCH)

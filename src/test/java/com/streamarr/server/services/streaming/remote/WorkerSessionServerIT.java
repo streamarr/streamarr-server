@@ -2,6 +2,7 @@ package com.streamarr.server.services.streaming.remote;
 
 import static com.streamarr.server.domain.streaming.EncoderInventory.Scope.FREE_NOW;
 import static com.streamarr.server.domain.streaming.EncoderInventory.Scope.VERIFIED;
+import static com.streamarr.server.fixtures.Registrations.reg;
 import static com.streamarr.server.fixtures.RemoteWorkerFixtures.awaitExposedWorker;
 import static com.streamarr.server.fixtures.RemoteWorkerFixtures.dispatched;
 import static com.streamarr.server.fixtures.RemoteWorkerFixtures.keyframeVerifiedHardwareEncoder;
@@ -11,6 +12,7 @@ import static com.streamarr.server.fixtures.RemoteWorkerFixtures.softwareEncoder
 import static com.streamarr.server.fixtures.RemoteWorkerFixtures.streamCopyDecision;
 import static com.streamarr.server.fixtures.SegmentRequestFixture.earliestArrivingSegmentRequestBuilder;
 import static com.streamarr.server.fixtures.WorkerSubtitleReportCall.attemptFailure;
+import static com.streamarr.server.services.streaming.remote.LiveWorkerConnectionRegistryFixture.registered;
 import static com.streamarr.server.services.streaming.remote.LiveWorkerConnectionRegistryFixture.startBlocked;
 import static com.streamarr.server.services.streaming.remote.SegmentUploadRefusals.statusDetails;
 import static com.streamarr.server.services.streaming.remote.protocol.ProtoUuid.fromProto;
@@ -31,6 +33,7 @@ import com.streamarr.server.domain.streaming.Fraction;
 import com.streamarr.server.domain.streaming.Presence;
 import com.streamarr.server.domain.streaming.ProbedCodecFamily;
 import com.streamarr.server.domain.streaming.StreamSession;
+import com.streamarr.server.domain.streaming.StreamSessionRegistration;
 import com.streamarr.server.domain.streaming.SubtitleDecision;
 import com.streamarr.server.domain.streaming.SubtitleMode;
 import com.streamarr.server.domain.streaming.TranscodeDecision;
@@ -201,7 +204,7 @@ class WorkerSessionServerIT {
         var worker = connectProbeWorker(sessions, channel, identity);
         var session = worker.nextResponse().getSessionAccepted();
         var job = variantJob();
-        assertThat(sessions.dispatch(job, Optional.empty())).isPresent();
+        assertThat(sessions.dispatch(registered(job), Optional.empty())).isPresent();
         assertThat(worker.nextResponse().hasStartVariant()).isTrue();
         var request =
             ProbeRequest.newBuilder()
@@ -278,7 +281,7 @@ class WorkerSessionServerIT {
       second = LoopbackWorker.registrar(sessions).register(secondChannel, otherId, 2);
       busy = first.target();
       free = second.target();
-      assertThat(sessions.dispatchTo(busy, publishing, Optional.empty()))
+      assertThat(sessions.dispatchTo(busy, registered(publishing), Optional.empty()))
           .isInstanceOf(JobDispatch.Dispatched.class);
       assertThat(first.nextResponse().getStartVariant().getJob()).isEqualTo(publishing);
       upload = first.uploadMediaSegment(publishing, 0);
@@ -308,7 +311,7 @@ class WorkerSessionServerIT {
 
       store.release.countDown();
       upload.get(5, TimeUnit.SECONDS);
-      assertThat(store.segmentExists(fromProto(publishing.getStreamSessionId()), PUBLISHED))
+      assertThat(store.segmentExists(reg(fromProto(publishing.getStreamSessionId())), PUBLISHED))
           .isTrue();
     }
 
@@ -322,7 +325,7 @@ class WorkerSessionServerIT {
           startBlocked(
               new FutureTask<>(() ->
                   sessions.stopVariant(
-                      fromProto(publishing.getStreamSessionId()),
+                      reg(fromProto(publishing.getStreamSessionId())),
                       publishing.getVariant().getVariantLabel(),
                       fromProto(publishing.getJobAttemptId()))));
       try {
@@ -368,10 +371,11 @@ class WorkerSessionServerIT {
         assertThat(secondWake.await(Duration.ZERO)).isEqualTo(!firstWon);
       }
 
-      assertThatThrownBy(() -> sessions.dispatchTo(free, variantJob(), Optional.empty()))
+      var afterClose = registered(variantJob());
+      assertThatThrownBy(() -> sessions.dispatchTo(free, afterClose, Optional.empty()))
           .isInstanceOf(IllegalStateException.class);
       sessions.start();
-      assertThat(sessions.dispatchTo(busy, variantJob(), Optional.empty()))
+      assertThat(sessions.dispatchTo(busy, registered(variantJob()), Optional.empty()))
           .isInstanceOf(JobDispatch.Refused.class);
     }
 
@@ -390,8 +394,9 @@ class WorkerSessionServerIT {
       assertStreamCleanup(sessions::destroyStreamSession);
     }
 
-    private void assertStreamCleanup(Consumer<UUID> endStream) throws Exception {
-      var session = fromProto(publishing.getStreamSessionId());
+    private void assertStreamCleanup(Consumer<StreamSessionRegistration> endStream)
+        throws Exception {
+      var session = reg(fromProto(publishing.getStreamSessionId()));
       var lower =
           variantJob().toBuilder()
               .setStreamSessionId(publishing.getStreamSessionId())
@@ -415,7 +420,7 @@ class WorkerSessionServerIT {
       assertThat(commands).extracting(c -> c.getStartVariant().getJob()).contains(other);
       assertThat(sessions.isRunning(session, "720p")).isFalse();
       assertThat(sessions.isRunning(session, "480p")).isFalse();
-      assertThat(sessions.isRunning(fromProto(other.getStreamSessionId()), "720p")).isTrue();
+      assertThat(sessions.isRunning(reg(fromProto(other.getStreamSessionId())), "720p")).isTrue();
     }
 
     private void assertDeliveredToSecondWorker(VariantJob job) throws Exception {
@@ -429,7 +434,8 @@ class WorkerSessionServerIT {
 
     private FutureTask<Boolean> dispatch(ExecutionTargetId target, VariantJob job) {
       return new FutureTask<>(() ->
-          sessions.dispatchTo(target, job, Optional.empty()) instanceof JobDispatch.Dispatched);
+          sessions.dispatchTo(target, registered(job), Optional.empty())
+              instanceof JobDispatch.Dispatched);
     }
 
     private static <T> FutureTask<T> started(FutureTask<T> task) {
@@ -492,13 +498,14 @@ class WorkerSessionServerIT {
         var streamSessionId = fromProto(ownJob.getStreamSessionId());
         var label = ownJob.getVariant().getVariantLabel();
 
-        assertThat(own.stopVariant(streamSessionId, label, fromProto(otherJob.getJobAttemptId())))
+        assertThat(
+                own.stopVariant(reg(streamSessionId), label, fromProto(otherJob.getJobAttemptId())))
             .isFalse();
-        own.stopStreamSession(streamSessionId);
+        own.stopStreamSession(reg(streamSessionId));
 
         assertThat(ownWorker.nextResponse().getStopVariant().getJobAttemptId())
             .isEqualTo(ownJob.getJobAttemptId());
-        assertThat(other.isRunning(streamSessionId, label)).isTrue();
+        assertThat(other.isRunning(reg(streamSessionId), label)).isTrue();
         dispatchTo(other, otherWorker, variantJob());
       } finally {
         shutdown(ownChannel);
@@ -509,7 +516,7 @@ class WorkerSessionServerIT {
     // The worker's next command shows that no other command, such as a stop, came before it.
     private void dispatchTo(WorkerSessions sessions, LoopbackWorker worker, VariantJob job)
         throws InterruptedException {
-      assertThat(sessions.dispatchTo(worker.target(), job, Optional.empty()))
+      assertThat(sessions.dispatchTo(worker.target(), registered(job), Optional.empty()))
           .isInstanceOf(JobDispatch.Dispatched.class);
       assertThat(worker.nextResponse().getStartVariant().getJob()).isEqualTo(job);
     }
@@ -662,7 +669,7 @@ class WorkerSessionServerIT {
         var worker = connectProbeWorker(sessions, channel, identity);
         var session = worker.nextResponse().getSessionAccepted();
         var job = variantJob();
-        assertThat(sessions.dispatch(job, Optional.empty())).isPresent();
+        assertThat(sessions.dispatch(registered(job), Optional.empty())).isPresent();
         assertThat(worker.nextResponse().hasStartVariant()).isTrue();
         var request =
             ProbeRequest.newBuilder()
@@ -720,7 +727,7 @@ class WorkerSessionServerIT {
           var worker = connectProbeWorker(sessions, channel, identity)) {
         var session = worker.nextResponse().getSessionAccepted();
         var job = variantJob();
-        assertThat(sessions.dispatch(job, Optional.empty())).isPresent();
+        assertThat(sessions.dispatch(registered(job), Optional.empty())).isPresent();
         assertThat(worker.nextResponse().hasStartVariant()).isTrue();
         var request = probeRequest();
         var pending = dispatched(sessions.dispatchProbe(request));
@@ -756,7 +763,7 @@ class WorkerSessionServerIT {
 
         upload.get(5, TimeUnit.SECONDS);
         assertThat(sessions.probeCapacity(SOURCE_NAMESPACE_ID, 1).runningProbes()).isZero();
-        assertThat(sessions.isRunning(fromProto(job.getStreamSessionId()), "720p")).isTrue();
+        assertThat(sessions.isRunning(reg(fromProto(job.getStreamSessionId())), "720p")).isTrue();
         assertThat(worker.responses()).isEmpty();
       } finally {
         segmentStore.release.countDown();
@@ -868,7 +875,7 @@ class WorkerSessionServerIT {
         var accepted = worker.nextResponse();
         assertThat(accepted.hasSessionAccepted()).isTrue();
         var job = variantJob();
-        assertThat(sessions.dispatch(job, Optional.empty())).isPresent();
+        assertThat(sessions.dispatch(registered(job), Optional.empty())).isPresent();
         assertThat(worker.nextResponse().hasStartVariant()).isTrue();
         var request =
             ProbeRequest.newBuilder()
@@ -1162,7 +1169,7 @@ class WorkerSessionServerIT {
         assertThat(worker.nextResponse().hasSessionAccepted()).isTrue();
         var job = variantJob();
 
-        assertThat(sessions.dispatch(job, Optional.empty())).isPresent();
+        assertThat(sessions.dispatch(registered(job), Optional.empty())).isPresent();
 
         var command = worker.nextResponse().getStartVariant();
         assertThat(command.getTarget().getWorkerId()).isEqualTo(toProto(AUTHENTICATED_WORKER_ID));
@@ -1253,7 +1260,7 @@ class WorkerSessionServerIT {
                     new DolbyVision.Present(Optional.empty(), Presence.PRESENT)))
             .build();
     return TranscodeRequest.builder()
-        .sessionId(UUID.randomUUID())
+        .registration(reg(UUID.randomUUID()))
         .sourcePath(Path.of("/media/movie.mkv"))
         .encoderPreset(Optional.of(EncoderPreset.FASTER))
         .transcodeDecision(
@@ -1283,7 +1290,7 @@ class WorkerSessionServerIT {
             .build();
     var request =
         TranscodeRequest.builder()
-            .sessionId(UUID.randomUUID())
+            .registration(reg(UUID.randomUUID()))
             .sourcePath(Path.of("/media/movie.mkv"))
             .transcodeDecision(decision)
             .encoderPreset(Optional.of(EncoderPreset.FASTER))
@@ -1308,7 +1315,7 @@ class WorkerSessionServerIT {
       throws Exception {
     var request =
         TranscodeRequest.builder()
-            .sessionId(UUID.randomUUID())
+            .registration(reg(UUID.randomUUID()))
             .sourcePath(Path.of("/media/movie.mkv"))
             .transcodeDecision(fullTranscodeH264Decision().build())
             .targetSegmentDuration(6)
@@ -1378,7 +1385,7 @@ class WorkerSessionServerIT {
         worker.close();
         worker.awaitClosed();
 
-        assertThat(sessions.dispatch(variantJob(), Optional.empty())).isEmpty();
+        assertThat(sessions.dispatch(registered(variantJob()), Optional.empty())).isEmpty();
       } finally {
         shutdown(channel);
       }
@@ -1403,7 +1410,7 @@ class WorkerSessionServerIT {
         assertUploadRejected(first::awaitClosed, Status.Code.ABORTED);
         var job = variantJob();
 
-        assertThat(sessions.dispatch(job, Optional.empty())).isPresent();
+        assertThat(sessions.dispatch(registered(job), Optional.empty())).isPresent();
         assertThat(replacement.nextResponse().getStartVariant().getJob()).isEqualTo(job);
         replacement.close();
       } finally {
@@ -1525,7 +1532,7 @@ class WorkerSessionServerIT {
           await()
               .atMost(5, TimeUnit.SECONDS)
               .until(() ->
-                  !executor.isRunning(session.getSessionId(), StreamSession.defaultVariant()));
+                  !executor.isRunning(session.getRegistration(), StreamSession.defaultVariant()));
 
           var recovery =
               lifecycle
@@ -1660,7 +1667,8 @@ class WorkerSessionServerIT {
     }
 
     private RunningJob running() throws InterruptedException {
-      var target = executor.runningExecutionTarget(session.getSessionId(), VARIANT).orElseThrow();
+      var target =
+          executor.runningExecutionTarget(session.getRegistration(), VARIANT).orElseThrow();
       var worker =
           workers.stream().filter(each -> each.target().equals(target)).findFirst().orElseThrow();
       var job = worker.nextJobs(1).getFirst();
@@ -1696,7 +1704,7 @@ class WorkerSessionServerIT {
             new RemoteTranscodeExecutor(sessions, SOURCE_NAMESPACE_ID, Path.of("/media"));
         var pinnedRequest =
             TranscodeRequest.builder()
-                .sessionId(UUID.randomUUID())
+                .registration(reg(UUID.randomUUID()))
                 .sourcePath(Path.of("/media/movie.mkv"))
                 .transcodeDecision(fullTranscodeH264Decision().build())
                 .encoderPreset(Optional.of(EncoderPreset.FASTER))
@@ -1721,7 +1729,7 @@ class WorkerSessionServerIT {
   private static TranscodeRequest encodeRequest(
       TranscodeDecision.TranscodeDecisionBuilder decision) {
     return TranscodeRequest.builder()
-        .sessionId(UUID.randomUUID())
+        .registration(reg(UUID.randomUUID()))
         .sourcePath(Path.of("/media/movie.mkv"))
         .transcodeDecision(decision.build())
         .encoderPreset(Optional.of(EncoderPreset.FASTER))
@@ -1737,13 +1745,13 @@ class WorkerSessionServerIT {
     try (var sessions = sessions()) {
       sessions.start();
 
-      assertThat(sessions.dispatch(variantJob(), Optional.empty())).isEmpty();
+      assertThat(sessions.dispatch(registered(variantJob()), Optional.empty())).isEmpty();
       var channel = workerChannel(server.port());
       try (var worker = connect(sessions, channel, AUTHENTICATED_WORKER_ID)) {
         assertThat(worker.nextResponse().hasSessionAccepted()).isTrue();
         var job = variantJob();
 
-        assertThat(sessions.dispatch(job, Optional.empty())).isPresent();
+        assertThat(sessions.dispatch(registered(job), Optional.empty())).isPresent();
         assertThat(worker.nextResponse().getStartVariant().getJob()).isEqualTo(job);
       } finally {
         shutdown(channel);
@@ -1770,7 +1778,7 @@ class WorkerSessionServerIT {
         assertThat(executor.isHealthy()).isFalse();
         assertThat(executor.availableSlots()).isZero();
 
-        assertThat(sessions.dispatch(variantJob(), Optional.empty())).isEmpty();
+        assertThat(sessions.dispatch(registered(variantJob()), Optional.empty())).isEmpty();
       } finally {
         shutdown(channel);
       }
@@ -1910,8 +1918,8 @@ class WorkerSessionServerIT {
         assertThat(worker.nextResponse().hasSessionAccepted()).isTrue();
         assertThat(sessions.availableSlots(SOURCE_NAMESPACE_ID)).isEqualTo(1);
         var first = variantJob();
-        var second = variantJob();
-        assertThat(sessions.dispatch(first, Optional.empty())).isPresent();
+        var second = registered(variantJob());
+        assertThat(sessions.dispatch(registered(first), Optional.empty())).isPresent();
         assertThat(worker.nextResponse().getStartVariant().getJob()).isEqualTo(first);
         assertThat(sessions.availableSlots(SOURCE_NAMESPACE_ID)).isZero();
 
@@ -1927,7 +1935,7 @@ class WorkerSessionServerIT {
             .atMost(5, TimeUnit.SECONDS)
             .until(() -> sessions.availableSlots(SOURCE_NAMESPACE_ID) == 1);
         assertThat(sessions.dispatch(second, Optional.empty())).isPresent();
-        assertThat(worker.nextResponse().getStartVariant().getJob()).isEqualTo(second);
+        assertThat(worker.nextResponse().getStartVariant().getJob()).isEqualTo(second.job());
       } finally {
         shutdown(channel);
       }
@@ -1947,16 +1955,19 @@ class WorkerSessionServerIT {
       var identity = workerIdentity(UUID.randomUUID());
       try (var worker = connect(sessions, channel, identity)) {
         var workerSession = worker.nextResponse().getSessionAccepted();
-        assertThat(sessions.stopVariant(UUID.randomUUID(), "720p", UUID.randomUUID())).isFalse();
+        assertThat(sessions.stopVariant(reg(UUID.randomUUID()), "720p", UUID.randomUUID()))
+            .isFalse();
         assertThat(
-                sessions.dispatch(variantJob().toBuilder().clearSource().build(), Optional.empty()))
+                sessions.dispatch(
+                    registered(variantJob().toBuilder().clearSource().build()), Optional.empty()))
             .isEmpty();
-        assertThat(sessions.isRunning(UUID.randomUUID(), "720p")).isFalse();
+        assertThat(sessions.isRunning(reg(UUID.randomUUID()), "720p")).isFalse();
 
         var job = variantJob();
-        assertThat(sessions.dispatch(job, Optional.empty())).isPresent();
+        assertThat(sessions.dispatch(registered(job), Optional.empty())).isPresent();
         assertThat(worker.nextResponse().getStartVariant().getJob()).isEqualTo(job);
-        assertThat(sessions.isRunning(fromProto(job.getStreamSessionId()), "missing")).isFalse();
+        assertThat(sessions.isRunning(reg(fromProto(job.getStreamSessionId())), "missing"))
+            .isFalse();
         var metadata =
             segmentMetadata(workerSession, identity, job).setContentLengthBytes(1).build();
         var unownedMetadata =
@@ -1973,7 +1984,7 @@ class WorkerSessionServerIT {
                 upload(channel, unowned, new byte[] {1}), Status.Code.PERMISSION_DENIED));
         assertThat(
                 segmentStore.segmentExists(
-                    fromProto(job.getStreamSessionId()), "720p/segment0.m4s"))
+                    reg(fromProto(job.getStreamSessionId())), "720p/segment0.m4s"))
             .isFalse();
       } finally {
         shutdown(channel);
@@ -1996,7 +2007,7 @@ class WorkerSessionServerIT {
         var first = connect(sessions, channel, firstIdentity);
         var firstSession = first.nextResponse().getSessionAccepted();
         var job = variantJob();
-        assertThat(sessions.dispatch(job, Optional.empty())).isPresent();
+        assertThat(sessions.dispatch(registered(job), Optional.empty())).isPresent();
         assertThat(first.nextResponse().getStartVariant().getJob()).isEqualTo(job);
 
         var replacement = connect(sessions, channel, workerIdentity(UUID.randomUUID()));
@@ -2011,7 +2022,7 @@ class WorkerSessionServerIT {
         assertUploadRejected(upload(channel, metadata, segmentData), Status.Code.PERMISSION_DENIED);
         assertThat(
                 segmentStore.segmentExists(
-                    fromProto(job.getStreamSessionId()), "720p/segment0.m4s"))
+                    reg(fromProto(job.getStreamSessionId())), "720p/segment0.m4s"))
             .isFalse();
         replacement.close();
       } finally {
@@ -2039,7 +2050,7 @@ class WorkerSessionServerIT {
         var workerSession = worker.nextResponse().getSessionAccepted();
         var initial = variantJob();
         var streamSessionId = fromProto(initial.getStreamSessionId());
-        assertThat(sessions.dispatch(initial, Optional.empty())).isPresent();
+        assertThat(sessions.dispatch(registered(initial), Optional.empty())).isPresent();
         assertThat(worker.nextResponse().getStartVariant().getJob()).isEqualTo(initial);
         var initialUpload = segmentMetadata(workerSession, identity, initial);
         upload(
@@ -2061,9 +2072,9 @@ class WorkerSessionServerIT {
                 .build());
         await()
             .atMost(5, TimeUnit.SECONDS)
-            .until(() -> !sessions.isRunning(streamSessionId, "720p"));
+            .until(() -> !sessions.isRunning(reg(streamSessionId), "720p"));
         var replacement = initial.toBuilder().setJobAttemptId(toProto(UUID.randomUUID())).build();
-        assertThat(sessions.dispatch(replacement, Optional.empty())).isPresent();
+        assertThat(sessions.dispatch(registered(replacement), Optional.empty())).isPresent();
         assertThat(worker.nextResponse().getStartVariant().getJob()).isEqualTo(replacement);
 
         var refused =
@@ -2078,7 +2089,7 @@ class WorkerSessionServerIT {
         assertUploadRejected(refused, Status.Code.FAILED_PRECONDITION);
         assertThat(worker.nextResponse().getStopVariant().getJobAttemptId())
             .isEqualTo(replacement.getJobAttemptId());
-        assertThat(sessions.isRunning(streamSessionId, "720p")).isFalse();
+        assertThat(sessions.isRunning(reg(streamSessionId), "720p")).isFalse();
         assertThat(sessions.availableSlots(SOURCE_NAMESPACE_ID)).isEqualTo(1);
         assertThat(InitializationSegmentMismatchMetric.count(meterRegistry)).isEqualTo(1);
         var laterMediaSegment = "moof mdat of segment 1".getBytes();
@@ -2095,7 +2106,7 @@ class WorkerSessionServerIT {
             .isEqualTo(storedInitialization);
         assertThat(StoredSegments.bytes(segmentStore, streamSessionId, "720p/segment0.m4s"))
             .isEqualTo(firstMediaSegment);
-        assertThat(segmentStore.segmentExists(streamSessionId, "720p/segment1.m4s")).isFalse();
+        assertThat(segmentStore.segmentExists(reg(streamSessionId), "720p/segment1.m4s")).isFalse();
       } finally {
         shutdown(channel);
       }
@@ -2115,7 +2126,7 @@ class WorkerSessionServerIT {
         var worker = connect(sessions, channel, identity);
         var workerSession = worker.nextResponse().getSessionAccepted();
         var job = variantJob();
-        assertThat(sessions.dispatch(job, Optional.empty())).isPresent();
+        assertThat(sessions.dispatch(registered(job), Optional.empty())).isPresent();
         assertThat(worker.nextResponse().getStartVariant().getJob()).isEqualTo(job);
         var segmentData = "partial segment".getBytes();
         var metadata =
@@ -2126,7 +2137,7 @@ class WorkerSessionServerIT {
         assertUploadRejected(upload(channel, metadata, segmentData), Status.Code.INVALID_ARGUMENT);
         assertThat(
                 segmentStore.segmentExists(
-                    fromProto(job.getStreamSessionId()), "720p/segment0.m4s"))
+                    reg(fromProto(job.getStreamSessionId())), "720p/segment0.m4s"))
             .isFalse();
         worker.close();
       } finally {
@@ -2149,7 +2160,7 @@ class WorkerSessionServerIT {
       try (var worker = connect(sessions, channel, identity)) {
         var workerSession = worker.nextResponse().getSessionAccepted();
         var job = variantJob();
-        assertThat(sessions.dispatch(job, Optional.empty())).isPresent();
+        assertThat(sessions.dispatch(registered(job), Optional.empty())).isPresent();
         assertThat(worker.nextResponse().getStartVariant().getJob()).isEqualTo(job);
         var metadata =
             segmentMetadata(workerSession, identity, job).setContentLengthBytes(1).build();
@@ -2203,7 +2214,7 @@ class WorkerSessionServerIT {
             Status.Code.INVALID_ARGUMENT);
         assertThat(
                 segmentStore.segmentExists(
-                    fromProto(job.getStreamSessionId()), "720p/segment0.m4s"))
+                    reg(fromProto(job.getStreamSessionId())), "720p/segment0.m4s"))
             .isFalse();
       } finally {
         shutdown(channel);
@@ -2225,7 +2236,7 @@ class WorkerSessionServerIT {
       try (var worker = connect(sessions, channel, identity)) {
         var workerSession = worker.nextResponse().getSessionAccepted();
         var job = variantJob();
-        assertThat(sessions.dispatch(job, Optional.empty())).isPresent();
+        assertThat(sessions.dispatch(registered(job), Optional.empty())).isPresent();
         assertThat(worker.nextResponse().getStartVariant().getJob()).isEqualTo(job);
         var segmentData = new byte[128 * 1024];
         var metadata =
@@ -2237,7 +2248,7 @@ class WorkerSessionServerIT {
             upload(channel, metadata, segmentData), Status.Code.RESOURCE_EXHAUSTED);
         assertThat(
                 segmentStore.segmentExists(
-                    fromProto(job.getStreamSessionId()), "720p/segment0.m4s"))
+                    reg(fromProto(job.getStreamSessionId())), "720p/segment0.m4s"))
             .isFalse();
 
         var validSegment = "complete segment".getBytes();
@@ -2303,7 +2314,7 @@ class WorkerSessionServerIT {
       try (var worker = connect(sessions, channel, identity)) {
         var workerSession = worker.nextResponse().getSessionAccepted();
         var job = variantJob();
-        assertThat(sessions.dispatch(job, Optional.empty())).isPresent();
+        assertThat(sessions.dispatch(registered(job), Optional.empty())).isPresent();
         assertThat(worker.nextResponse().getStartVariant().getJob()).isEqualTo(job);
         var metadata =
             segmentMetadata(workerSession, identity, job).setContentLengthBytes(1).build();
@@ -2330,7 +2341,7 @@ class WorkerSessionServerIT {
             assertUploadRejectedAsInvalidMetadata(upload(channel, unsafe, new byte[] {1})));
         assertThat(
                 sessions.stopVariant(
-                    fromProto(job.getStreamSessionId()),
+                    reg(fromProto(job.getStreamSessionId())),
                     job.getVariant().getVariantLabel(),
                     fromProto(job.getJobAttemptId())))
             .isTrue();
@@ -2341,7 +2352,7 @@ class WorkerSessionServerIT {
               variantJob().toBuilder()
                   .setVariant(VariantSpec.newBuilder().setVariantLabel(unsafeName))
                   .build();
-          assertThat(sessions.dispatch(unsafeJob, Optional.empty())).isPresent();
+          assertThat(sessions.dispatch(registered(unsafeJob), Optional.empty())).isPresent();
           assertThat(worker.nextResponse().getStartVariant().getJob()).isEqualTo(unsafeJob);
           var unsafe =
               segmentMetadata(workerSession, identity, unsafeJob).setContentLengthBytes(1).build();
@@ -2349,7 +2360,7 @@ class WorkerSessionServerIT {
           assertUploadRejectedAsInvalidMetadata(upload(channel, unsafe, new byte[] {1}));
           assertThat(
                   sessions.stopVariant(
-                      fromProto(unsafeJob.getStreamSessionId()),
+                      reg(fromProto(unsafeJob.getStreamSessionId())),
                       unsafeJob.getVariant().getVariantLabel(),
                       fromProto(unsafeJob.getJobAttemptId())))
               .isTrue();
@@ -2357,10 +2368,11 @@ class WorkerSessionServerIT {
         }
         assertThat(
                 segmentStore.segmentExists(
-                    fromProto(job.getStreamSessionId()), "720p/segment0.m4s"))
+                    reg(fromProto(job.getStreamSessionId())), "720p/segment0.m4s"))
             .isFalse();
         assertThat(
-                segmentStore.segmentExists(fromProto(job.getStreamSessionId()), "720p/segment0.ts"))
+                segmentStore.segmentExists(
+                    reg(fromProto(job.getStreamSessionId())), "720p/segment0.ts"))
             .isFalse();
       } finally {
         shutdown(channel);
@@ -2381,7 +2393,7 @@ class WorkerSessionServerIT {
       try (var worker = connect(sessions, channel, identity)) {
         var workerSession = worker.nextResponse().getSessionAccepted();
         var job = variantJob();
-        assertThat(sessions.dispatch(job, Optional.empty())).isPresent();
+        assertThat(sessions.dispatch(registered(job), Optional.empty())).isPresent();
         assertThat(worker.nextResponse().getStartVariant().getJob()).isEqualTo(job);
         var data = "segment".getBytes();
         var metadata =
@@ -2411,7 +2423,7 @@ class WorkerSessionServerIT {
         var worker = connect(sessions, channel, identity);
         var workerSession = worker.nextResponse().getSessionAccepted();
         var job = variantJob();
-        assertThat(sessions.dispatch(job, Optional.empty())).isPresent();
+        assertThat(sessions.dispatch(registered(job), Optional.empty())).isPresent();
         assertThat(worker.nextResponse().getStartVariant().getJob()).isEqualTo(job);
         var segmentData = ByteString.copyFromUtf8("in flight");
         var upload = beginSegmentUpload(channel);
@@ -2433,7 +2445,7 @@ class WorkerSessionServerIT {
         assertUploadRejected(upload.response(), Status.Code.PERMISSION_DENIED);
         assertThat(
                 segmentStore.segmentExists(
-                    fromProto(job.getStreamSessionId()), "720p/segment0.m4s"))
+                    reg(fromProto(job.getStreamSessionId())), "720p/segment0.m4s"))
             .isFalse();
         replacement.close();
       } finally {
@@ -2456,7 +2468,7 @@ class WorkerSessionServerIT {
       try (var worker = connect(sessions, channel, identity)) {
         var workerSession = worker.nextResponse().getSessionAccepted();
         var job = variantJob();
-        assertThat(sessions.dispatch(job, Optional.empty())).isPresent();
+        assertThat(sessions.dispatch(registered(job), Optional.empty())).isPresent();
         assertThat(worker.nextResponse().getStartVariant().getJob()).isEqualTo(job);
         var data = "segment".getBytes();
         var metadata =
@@ -2468,7 +2480,7 @@ class WorkerSessionServerIT {
 
         assertThat(
                 sessions.stopVariant(
-                    fromProto(job.getStreamSessionId()),
+                    reg(fromProto(job.getStreamSessionId())),
                     job.getVariant().getVariantLabel(),
                     fromProto(job.getJobAttemptId())))
             .isTrue();
@@ -2478,7 +2490,7 @@ class WorkerSessionServerIT {
         assertUploadRejected(upload, Status.Code.PERMISSION_DENIED);
         assertThat(
                 segmentStore.segmentExists(
-                    fromProto(job.getStreamSessionId()), "720p/segment0.m4s"))
+                    reg(fromProto(job.getStreamSessionId())), "720p/segment0.m4s"))
             .isFalse();
       } finally {
         segmentStore.continuePreparation();
@@ -2516,9 +2528,11 @@ class WorkerSessionServerIT {
         var job = variantJob();
         assertThat(
                 sessions.dispatchTo(
-                    new ExecutionTargetId(UUID.randomUUID().toString()), job, Optional.empty()))
+                    new ExecutionTargetId(UUID.randomUUID().toString()),
+                    registered(job),
+                    Optional.empty()))
             .isEqualTo(new JobDispatch.Refused(StartRefusal.INCOMPATIBLE));
-        assertThat(sessions.dispatchTo(expectedTarget, job, Optional.empty()))
+        assertThat(sessions.dispatchTo(expectedTarget, registered(job), Optional.empty()))
             .isInstanceOf(JobDispatch.Dispatched.class);
         assertThat(worker.nextResponse().getStartVariant().getJob()).isEqualTo(job);
       } finally {
@@ -2534,7 +2548,7 @@ class WorkerSessionServerIT {
       throws Exception {
     var request =
         TranscodeRequest.builder()
-            .sessionId(UUID.randomUUID())
+            .registration(reg(UUID.randomUUID()))
             .sourcePath(Path.of("/media/movie.mkv"))
             .targetSegmentDuration(6)
             .transcodeDecision(StreamSessionFixture.remuxDecision())
@@ -2568,7 +2582,7 @@ class WorkerSessionServerIT {
         var workerSession = worker.nextResponse().getSessionAccepted();
         var job = variantJob();
         var streamSessionId = fromProto(job.getStreamSessionId());
-        assertThat(sessions.dispatch(job, Optional.empty())).isPresent();
+        assertThat(sessions.dispatch(registered(job), Optional.empty())).isPresent();
         assertThat(worker.nextResponse().getStartVariant().getJob()).isEqualTo(job);
 
         worker.send(
@@ -2580,7 +2594,7 @@ class WorkerSessionServerIT {
                 .build());
         await()
             .atMost(5, TimeUnit.SECONDS)
-            .until(() -> !sessions.isRunning(streamSessionId, "720p"));
+            .until(() -> !sessions.isRunning(reg(streamSessionId), "720p"));
 
         // The failed attempt no longer authorizes uploads: its data plane is fenced too.
         var stale = "stale".getBytes();
@@ -2589,7 +2603,7 @@ class WorkerSessionServerIT {
                 .setContentLengthBytes(stale.length)
                 .build();
         assertUploadRejected(upload(channel, metadata, stale), Status.Code.PERMISSION_DENIED);
-        assertThat(segmentStore.segmentExists(streamSessionId, "720p/segment0.m4s")).isFalse();
+        assertThat(segmentStore.segmentExists(reg(streamSessionId), "720p/segment0.m4s")).isFalse();
       } finally {
         shutdown(channel);
       }
@@ -2610,11 +2624,11 @@ class WorkerSessionServerIT {
         assertThat(worker.nextResponse().hasSessionAccepted()).isTrue();
         var stoppedJob = variantJob();
         var stoppedSession = fromProto(stoppedJob.getStreamSessionId());
-        assertThat(sessions.dispatch(stoppedJob, Optional.empty())).isPresent();
+        assertThat(sessions.dispatch(registered(stoppedJob), Optional.empty())).isPresent();
         assertThat(worker.nextResponse().getStartVariant().getJob()).isEqualTo(stoppedJob);
         assertThat(
                 sessions.stopVariant(
-                    stoppedSession, "720p", fromProto(stoppedJob.getJobAttemptId())))
+                    reg(stoppedSession), "720p", fromProto(stoppedJob.getJobAttemptId())))
             .isTrue();
         assertThat(worker.nextResponse().getStopVariant().getJobAttemptId())
             .isEqualTo(stoppedJob.getJobAttemptId());
@@ -2627,7 +2641,7 @@ class WorkerSessionServerIT {
         // The server reads the completion after the late stop confirmation on the same stream.
         var completedJob = variantJob();
         var completedSession = fromProto(completedJob.getStreamSessionId());
-        assertThat(sessions.dispatch(completedJob, Optional.empty())).isPresent();
+        assertThat(sessions.dispatch(registered(completedJob), Optional.empty())).isPresent();
         assertThat(worker.nextResponse().getStartVariant().getJob()).isEqualTo(completedJob);
         worker.send(
             EstablishWorkerSessionRequest.newBuilder()
@@ -2637,12 +2651,12 @@ class WorkerSessionServerIT {
                 .build());
         await()
             .atMost(5, TimeUnit.SECONDS)
-            .until(() -> !sessions.isRunning(completedSession, "720p"));
+            .until(() -> !sessions.isRunning(reg(completedSession), "720p"));
 
         var laterJob = variantJob();
-        assertThat(sessions.dispatch(laterJob, Optional.empty())).isPresent();
+        assertThat(sessions.dispatch(registered(laterJob), Optional.empty())).isPresent();
         assertThat(worker.nextResponse().getStartVariant().getJob()).isEqualTo(laterJob);
-        assertThat(sessions.isRunning(stoppedSession, "720p")).isFalse();
+        assertThat(sessions.isRunning(reg(stoppedSession), "720p")).isFalse();
       } finally {
         shutdown(channel);
       }
@@ -2661,14 +2675,14 @@ class WorkerSessionServerIT {
         assertThat(worker.nextResponse().hasSessionAccepted()).isTrue();
         var job = variantJob();
         var streamSessionId = fromProto(job.getStreamSessionId());
-        assertThat(sessions.dispatch(job, Optional.empty())).isPresent();
+        assertThat(sessions.dispatch(registered(job), Optional.empty())).isPresent();
         assertThat(worker.nextResponse().getStartVariant().getJob()).isEqualTo(job);
 
         worker.close();
 
         await()
             .atMost(5, TimeUnit.SECONDS)
-            .until(() -> !sessions.isRunning(streamSessionId, "720p"));
+            .until(() -> !sessions.isRunning(reg(streamSessionId), "720p"));
       } finally {
         shutdown(channel);
       }

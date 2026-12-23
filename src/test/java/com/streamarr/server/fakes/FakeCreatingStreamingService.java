@@ -1,5 +1,6 @@
 package com.streamarr.server.fakes;
 
+import static com.streamarr.server.fixtures.Registrations.reg;
 import static com.streamarr.server.fixtures.StreamSessionFixture.defaultSessionBuilder;
 import static com.streamarr.server.fixtures.StreamSessionFixture.fullTranscodeDecision;
 import static com.streamarr.server.fixtures.StreamSessionFixture.remuxDecision;
@@ -119,7 +120,7 @@ public final class FakeCreatingStreamingService implements StreamingService {
             .apply(
                 command,
                 defaultSessionBuilder()
-                    .sessionId(command.streamSessionId())
+                    .registration(reg(command.streamSessionId()))
                     .playbackSessionId(command.playbackSessionId())
                     .mediaFileId(command.mediaFileId())
                     .authority(command.identity().playbackAuthority())

@@ -10,6 +10,7 @@ import static com.streamarr.server.fixtures.ClientCapabilityDeclarationFixture.h
 import static com.streamarr.server.fixtures.ClientCapabilityDeclarationFixture.hevcEntryBuilder;
 import static com.streamarr.server.fixtures.PlaybackSessionFixture.underANewPlaybackSessionId;
 import static com.streamarr.server.fixtures.ProbeFixture.audioStreamBuilder;
+import static com.streamarr.server.fixtures.Registrations.reg;
 import static com.streamarr.server.fixtures.StreamSessionFixture.defaultPlaybackAuthorityBuilder;
 import static com.streamarr.server.fixtures.StreamSessionFixture.defaultProbeBuilder;
 import static com.streamarr.server.fixtures.StreamSessionFixture.defaultSessionBuilder;
@@ -470,7 +471,7 @@ class PlaybackSessionServiceTest {
     assertThat(replacement.currentFormatAttempt().streamSessionId()).isNotEqualTo(retired);
     events.clear();
 
-    service.onShortCopyEndedNormally(new ShortCopyEndedNormallyEvent(retired));
+    service.onShortCopyEndedNormally(new ShortCopyEndedNormallyEvent(reg(retired)));
 
     assertThat(events.getEventsOfType(PlaybackSessionChangedEvent.class)).isEmpty();
     assertThat(service.observe(request(initial, command))).contains(replacement);
@@ -526,7 +527,7 @@ class PlaybackSessionServiceTest {
     var replacement = streams.createdCommands.getLast().streamSessionId();
     events.clear();
 
-    service.onMediaSegmentStored(new MediaSegmentStoredEvent(replacement, "segment0.m4s"));
+    service.onMediaSegmentStored(new MediaSegmentStoredEvent(reg(replacement), "segment0.m4s"));
 
     assertThat(events.getEventsOfType(ProducedRangeMayHaveMovedEvent.class))
         .containsExactly(new ProducedRangeMayHaveMovedEvent(initial.playbackSessionId()));
@@ -543,8 +544,9 @@ class PlaybackSessionServiceTest {
     service.reportFormatFailure(report(initial, command).build()).orElseThrow();
     events.clear();
 
-    service.onMediaSegmentStored(new MediaSegmentStoredEvent(retired, "segment0.m4s"));
-    service.onMediaSegmentStored(new MediaSegmentStoredEvent(UUID.randomUUID(), "segment0.m4s"));
+    service.onMediaSegmentStored(new MediaSegmentStoredEvent(reg(retired), "segment0.m4s"));
+    service.onMediaSegmentStored(
+        new MediaSegmentStoredEvent(reg(UUID.randomUUID()), "segment0.m4s"));
 
     assertThat(events.getEventsOfType(ProducedRangeMayHaveMovedEvent.class)).isEmpty();
   }
@@ -557,8 +559,8 @@ class PlaybackSessionServiceTest {
     var playback = accepted(service.start(startCommand().build()));
     var stream = playback.currentFormatAttempt().streamSessionId();
 
-    service.onRequestedVariantChanged(new RequestedVariantChangedEvent(stream));
-    service.onRequestedVariantChanged(new RequestedVariantChangedEvent(UUID.randomUUID()));
+    service.onRequestedVariantChanged(new RequestedVariantChangedEvent(reg(stream)));
+    service.onRequestedVariantChanged(new RequestedVariantChangedEvent(reg(UUID.randomUUID())));
 
     assertThat(events.getEventsOfType(ProducedRangeMayHaveMovedEvent.class))
         .containsExactly(new ProducedRangeMayHaveMovedEvent(playback.playbackSessionId()));
@@ -698,7 +700,7 @@ class PlaybackSessionServiceTest {
         creation ->
             service.onVideoCopyOutputMismatch(
                 new VideoCopyOutputMismatchEvent(
-                    creation.streamSessionId(), UUID.randomUUID(), "default"));
+                    reg(creation.streamSessionId()), UUID.randomUUID(), "default"));
     var command = startCommand().startPosition(Optional.of(Duration.ofSeconds(600))).build();
 
     accepted(service.start(command));
@@ -1014,7 +1016,7 @@ class PlaybackSessionServiceTest {
           initialId.set(command.streamSessionId());
           service.onVideoCopyOutputMismatch(
               new VideoCopyOutputMismatchEvent(
-                  command.streamSessionId(), UUID.randomUUID(), "default"));
+                  reg(command.streamSessionId()), UUID.randomUUID(), "default"));
         };
     var command = startCommand().build();
 
@@ -1045,7 +1047,7 @@ class PlaybackSessionServiceTest {
           streams.fixedMediaEnd = Optional.of(Duration.ofSeconds(12));
           service.onVideoCopyOutputMismatch(
               new VideoCopyOutputMismatchEvent(
-                  command.streamSessionId(), UUID.randomUUID(), "default"));
+                  reg(command.streamSessionId()), UUID.randomUUID(), "default"));
         };
 
     var snapshot = accepted(service.start(startCommand().build()));
@@ -1111,7 +1113,7 @@ class PlaybackSessionServiceTest {
 
     service.onVideoCopyOutputMismatch(
         new VideoCopyOutputMismatchEvent(
-            initial.currentFormatAttempt().streamSessionId(), UUID.randomUUID(), "default"));
+            reg(initial.currentFormatAttempt().streamSessionId()), UUID.randomUUID(), "default"));
 
     assertThatTheFixedQualityPlaysAnEncodeAfterItsCopyFailed(
         service.access(request(initial, command)).orElseThrow(), quality);
@@ -1175,7 +1177,7 @@ class PlaybackSessionServiceTest {
     var snapshot = accepted(service.start(command));
     var retiredId = snapshot.currentFormatAttempt().streamSessionId();
     service.onVideoCopyOutputMismatch(
-        new VideoCopyOutputMismatchEvent(retiredId, UUID.randomUUID(), "default"));
+        new VideoCopyOutputMismatchEvent(reg(retiredId), UUID.randomUUID(), "default"));
 
     service.onTerminalTranscodeFailure(
         terminalFailure(retiredId, TranscodeFailure.INVALID_SPECIFICATION));
@@ -2201,7 +2203,7 @@ class PlaybackSessionServiceTest {
     var playedSdr = service.access(request(pq, command)).orElseThrow();
     service.onMediaSegmentStored(
         new MediaSegmentStoredEvent(
-            playedSdr.currentFormatAttempt().streamSessionId(), "segment0.m4s"));
+            reg(playedSdr.currentFormatAttempt().streamSessionId()), "segment0.m4s"));
     playEnglishAudioIn(EncodeFormat.hdr(VideoRange.PQ));
 
     service.switchAudioTrack(audioSwitch(playedSdr, command, 0));
@@ -2380,7 +2382,7 @@ class PlaybackSessionServiceTest {
         child ->
             playback.onVideoCopyOutputMismatch(
                 new VideoCopyOutputMismatchEvent(
-                    child.streamSessionId(), UUID.randomUUID(), "default"));
+                    reg(child.streamSessionId()), UUID.randomUUID(), "default"));
 
     playback.reportFormatFailure(report(sdr, command).build());
     drain(work);
@@ -3181,7 +3183,8 @@ class PlaybackSessionServiceTest {
     streams.duringNextCreation =
         _ -> {
           service.reportFormatFailure(report(switched, command).build());
-          service.onMediaSegmentStored(new MediaSegmentStoredEvent(switchedId, "segment0.m4s"));
+          service.onMediaSegmentStored(
+              new MediaSegmentStoredEvent(reg(switchedId), "segment0.m4s"));
         };
 
     service.switchAudioTrack(audioSwitch(switched, command, 0));
@@ -3234,7 +3237,7 @@ class PlaybackSessionServiceTest {
     var recovered = playback.access(request(copy, command)).orElseThrow();
     playback.onVideoCopyOutputMismatch(
         new VideoCopyOutputMismatchEvent(
-            copy.currentFormatAttempt().streamSessionId(), UUID.randomUUID(), "default"));
+            reg(copy.currentFormatAttempt().streamSessionId()), UUID.randomUUID(), "default"));
 
     playback.onCopiedStreamsWithoutSamples(withoutSamples(recovered, Set.of(1)));
 
@@ -3383,7 +3386,7 @@ class PlaybackSessionServiceTest {
   private static CopiedStreamsWithoutSamplesEvent.CopiedStreamsWithoutSamplesEventBuilder
       eventWithoutSamples(UUID streamSessionId, Set<Integer> streamIndexes) {
     return CopiedStreamsWithoutSamplesEvent.builder()
-        .streamSessionId(streamSessionId)
+        .registration(reg(streamSessionId))
         .jobAttemptId(UUID.randomUUID())
         .variantLabel("default")
         .streamIndexes(streamIndexes);
@@ -3417,7 +3420,7 @@ class PlaybackSessionServiceTest {
   private static TerminalTranscodeFailureEvent terminalFailure(
       UUID streamSessionId, TranscodeFailure failure) {
     return TerminalTranscodeFailureEvent.builder()
-        .streamSessionId(streamSessionId)
+        .registration(reg(streamSessionId))
         .jobAttemptId(UUID.randomUUID())
         .variantLabel("default")
         .failure(failure)
@@ -3448,7 +3451,7 @@ class PlaybackSessionServiceTest {
         child ->
             playback.onVideoCopyOutputMismatch(
                 new VideoCopyOutputMismatchEvent(
-                    child.streamSessionId(), UUID.randomUUID(), "default"));
+                    reg(child.streamSessionId()), UUID.randomUUID(), "default"));
     var command = startCommand().options(qualityOptions(VideoQuality.HIGH_720P)).build();
 
     var pending = accepted(playback.start(command));
@@ -3612,7 +3615,7 @@ class PlaybackSessionServiceTest {
 
     service.onVideoCopyOutputMismatch(
         new VideoCopyOutputMismatchEvent(
-            initial.currentFormatAttempt().streamSessionId(), UUID.randomUUID(), "default"));
+            reg(initial.currentFormatAttempt().streamSessionId()), UUID.randomUUID(), "default"));
 
     assertThatOriginalPlaysAnEncodeInAutoAfterItsCopyFailed(
         service.access(request(initial, command)).orElseThrow());
@@ -3630,7 +3633,7 @@ class PlaybackSessionServiceTest {
         child ->
             playback.onVideoCopyOutputMismatch(
                 new VideoCopyOutputMismatchEvent(
-                    child.streamSessionId(), UUID.randomUUID(), "default"));
+                    reg(child.streamSessionId()), UUID.randomUUID(), "default"));
     var command = startCommand().options(qualityOptions(VideoQuality.ORIGINAL)).build();
 
     var pending = accepted(playback.start(command));
@@ -4032,7 +4035,8 @@ class PlaybackSessionServiceTest {
     var directPlay = startDirectPlayOfTwoAudioTracks(playback, command);
     var copy = accepted(playback.switchAudioTrack(audioSwitch(directPlay, command, 1)));
     playback.onMediaSegmentStored(
-        new MediaSegmentStoredEvent(copy.currentFormatAttempt().streamSessionId(), "segment0.m4s"));
+        new MediaSegmentStoredEvent(
+            reg(copy.currentFormatAttempt().streamSessionId()), "segment0.m4s"));
 
     var encode = playback.reportFormatFailure(report(copy, command).build()).orElseThrow();
 
@@ -4091,7 +4095,8 @@ class PlaybackSessionServiceTest {
     var directPlay = startDirectPlayOfTwoAudioTracks(playback, command);
     var copy = accepted(playback.switchAudioTrack(audioSwitch(directPlay, command, 1)));
     playback.onMediaSegmentStored(
-        new MediaSegmentStoredEvent(copy.currentFormatAttempt().streamSessionId(), "segment0.m4s"));
+        new MediaSegmentStoredEvent(
+            reg(copy.currentFormatAttempt().streamSessionId()), "segment0.m4s"));
 
     var encode = playback.reportFormatFailure(report(copy, command).build()).orElseThrow();
 
@@ -4223,7 +4228,8 @@ class PlaybackSessionServiceTest {
             (BiConsumer<PlaybackSessionService, UUID>)
                 (playback, streamId) ->
                     playback.onVideoCopyOutputMismatch(
-                        new VideoCopyOutputMismatchEvent(streamId, UUID.randomUUID(), "default"))));
+                        new VideoCopyOutputMismatchEvent(
+                            reg(streamId), UUID.randomUUID(), "default"))));
   }
 
   // A direct-play failure during a switch waits for the switch, whose stream session already moves
@@ -4568,7 +4574,7 @@ class PlaybackSessionServiceTest {
 
     service.onVideoCopyOutputMismatch(
         new VideoCopyOutputMismatchEvent(
-            kept.currentFormatAttempt().streamSessionId(), UUID.randomUUID(), "default"));
+            reg(kept.currentFormatAttempt().streamSessionId()), UUID.randomUUID(), "default"));
 
     var recovery = streams.createdCommands.getLast();
     assertThat(recovery.audioTrackPosition()).hasValue(1);
@@ -4609,7 +4615,7 @@ class PlaybackSessionServiceTest {
         _ ->
             service.onVideoCopyOutputMismatch(
                 new VideoCopyOutputMismatchEvent(
-                    english.currentFormatAttempt().streamSessionId(),
+                    reg(english.currentFormatAttempt().streamSessionId()),
                     UUID.randomUUID(),
                     "default"));
 
@@ -4781,7 +4787,7 @@ class PlaybackSessionServiceTest {
         child ->
             playback.onDolbyVisionConversionFailed(
                 new DolbyVisionConversionFailedEvent(
-                    child.streamSessionId(), UUID.randomUUID(), "default"));
+                    reg(child.streamSessionId()), UUID.randomUUID(), "default"));
     var command = startCommand().options(qualityOptions(quality)).build();
 
     var stripped = accepted(playback.start(command));
@@ -4857,7 +4863,7 @@ class PlaybackSessionServiceTest {
     BiConsumer<PlaybackSessionService, UUID> mismatch =
         (playback, copyId) ->
             playback.onVideoCopyOutputMismatch(
-                new VideoCopyOutputMismatchEvent(copyId, UUID.randomUUID(), "default"));
+                new VideoCopyOutputMismatchEvent(reg(copyId), UUID.randomUUID(), "default"));
     BiConsumer<PlaybackSessionService, UUID> runShort =
         (playback, copyId) -> playback.onCopiedVariantRanShort(ranShort(copyId));
     var copyFailed = Optional.of(PlaybackFormatChange.COPY_FAILED);
@@ -5221,7 +5227,8 @@ class PlaybackSessionServiceTest {
                 "copy output mismatch",
                 (playback, streamId) ->
                     playback.onVideoCopyOutputMismatch(
-                        new VideoCopyOutputMismatchEvent(streamId, UUID.randomUUID(), "default")))),
+                        new VideoCopyOutputMismatchEvent(
+                            reg(streamId), UUID.randomUUID(), "default")))),
         Arguments.of(
             Named.<BiConsumer<PlaybackSessionService, UUID>>of(
                 "invalid specification",
@@ -5330,7 +5337,7 @@ class PlaybackSessionServiceTest {
     assertThat(playback.reportFormatFailure(report(initial, command).build())).contains(result);
     playback.onVideoCopyOutputMismatch(
         new VideoCopyOutputMismatchEvent(
-            initial.currentFormatAttempt().streamSessionId(), UUID.randomUUID(), "default"));
+            reg(initial.currentFormatAttempt().streamSessionId()), UUID.randomUUID(), "default"));
     assertThat(playback.access(request(initial, command))).contains(result);
     assertThat(streams.getActiveSessionCount()).isEqualTo(1);
   }
@@ -5357,7 +5364,7 @@ class PlaybackSessionServiceTest {
             "copy output mismatch",
             (playback, streamId) ->
                 playback.onVideoCopyOutputMismatch(
-                    new VideoCopyOutputMismatchEvent(streamId, UUID.randomUUID(), "default"))),
+                    new VideoCopyOutputMismatchEvent(reg(streamId), UUID.randomUUID(), "default"))),
         Named.of(
             "copy that runs short while a source stream still has media",
             (playback, streamId) -> playback.onCopiedVariantRanShort(ranShort(streamId))));
@@ -5365,7 +5372,7 @@ class PlaybackSessionServiceTest {
 
   private static CopiedVariantRanShortEvent ranShort(UUID streamSessionId) {
     return CopiedVariantRanShortEvent.builder()
-        .streamSessionId(streamSessionId)
+        .registration(reg(streamSessionId))
         .jobAttemptId(UUID.randomUUID())
         .variantLabel("default")
         .build();
@@ -5638,7 +5645,7 @@ class PlaybackSessionServiceTest {
           switch (closing) {
             case "stream" ->
                 service.closeOwningStream(
-                    defaultSessionBuilder().sessionId(command.streamSessionId()).build());
+                    defaultSessionBuilder().registration(reg(command.streamSessionId())).build());
             case "media" -> service.closeMediaFiles(Set.of(command.mediaFileId()));
             case "shutdown" -> service.closeAll();
             default -> throw new AssertionError(closing);
@@ -6071,7 +6078,7 @@ class PlaybackSessionServiceTest {
     service.closeOwningStream(readySession(initial));
     service.onVideoCopyOutputMismatch(
         new VideoCopyOutputMismatchEvent(
-            initial.currentFormatAttempt().streamSessionId(), UUID.randomUUID(), "default"));
+            reg(initial.currentFormatAttempt().streamSessionId()), UUID.randomUUID(), "default"));
     assertThat(service.reportFormatFailure(report(initial, command).build())).isEmpty();
     assertThat(service.access(request(initial, command))).isEmpty();
     assertThat(streams.getAllSessions()).isEmpty();
@@ -6127,7 +6134,7 @@ class PlaybackSessionServiceTest {
 
     service.onVideoCopyOutputMismatch(
         new VideoCopyOutputMismatchEvent(
-            initial.currentFormatAttempt().streamSessionId(), UUID.randomUUID(), "default"));
+            reg(initial.currentFormatAttempt().streamSessionId()), UUID.randomUUID(), "default"));
     authority.allow();
     assertThat(service.access(request(initial, command))).isEmpty();
     assertThat(streams.getAllSessions()).isEmpty();
@@ -6199,7 +6206,7 @@ class PlaybackSessionServiceTest {
           streams.fixedMediaEnd = Optional.of(Duration.ofSeconds(12));
           playback.onVideoCopyOutputMismatch(
               new VideoCopyOutputMismatchEvent(
-                  child.streamSessionId(), UUID.randomUUID(), "default"));
+                  reg(child.streamSessionId()), UUID.randomUUID(), "default"));
         };
     var command = startCommand().build();
     var pending = accepted(playback.start(command));
@@ -6414,7 +6421,7 @@ class PlaybackSessionServiceTest {
 
       var session =
           sessionFor(command)
-              .sessionId(command.streamSessionId())
+              .registration(reg(command.streamSessionId()))
               .playbackSessionId(command.playbackSessionId())
               .mediaFileId(command.mediaFileId())
               .authority(command.identity().playbackAuthority())

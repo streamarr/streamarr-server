@@ -70,7 +70,7 @@ class ShortCopyListenerTest {
     listener.onJobAttemptCompleted(completion);
 
     assertThat(events.getEventsOfType(ShortCopyEndedNormallyEvent.class))
-        .containsExactly(new ShortCopyEndedNormallyEvent(copy.getSessionId()));
+        .containsExactly(new ShortCopyEndedNormallyEvent(copy.getRegistration()));
     assertThat(events.getEventsOfType(CopiedVariantRanShortEvent.class)).isEmpty();
   }
 
@@ -104,7 +104,7 @@ class ShortCopyListenerTest {
     assertThat(events.getEventsOfType(CopiedVariantRanShortEvent.class))
         .containsExactly(
             CopiedVariantRanShortEvent.builder()
-                .streamSessionId(completion.streamSessionId())
+                .registration(completion.registration())
                 .jobAttemptId(completion.jobAttemptId())
                 .variantLabel(completion.variantLabel())
                 .build());
@@ -187,11 +187,11 @@ class ShortCopyListenerTest {
     var encode = started(defaultLadderSessionBuilder().build());
     var variant = encode.getVariants().getFirst().label();
     segmentStore.addSegment(
-        encode.getSessionId(), variant + "/" + SegmentNames.mediaSegmentName(0), new byte[] {1});
+        encode.getRegistration(), variant + "/" + SegmentNames.mediaSegmentName(0), new byte[] {1});
 
     listener.onJobAttemptCompleted(
         JobAttemptCompletedEvent.builder()
-            .streamSessionId(encode.getSessionId())
+            .registration(encode.getRegistration())
             .jobAttemptId(encode.getVariantHandle(variant).orElseThrow().attemptId())
             .variantLabel(variant)
             .build());
@@ -355,7 +355,7 @@ class ShortCopyListenerTest {
   private void storeSegments(StreamSession session, int count) {
     for (var index = 0; index < count; index++) {
       segmentStore.addSegment(
-          session.getSessionId(), SegmentNames.mediaSegmentName(index), new byte[] {1});
+          session.getRegistration(), SegmentNames.mediaSegmentName(index), new byte[] {1});
     }
   }
 
@@ -363,7 +363,7 @@ class ShortCopyListenerTest {
   private static JobAttemptCompletedEvent.JobAttemptCompletedEventBuilder completionBuilderOf(
       StreamSession session) {
     return JobAttemptCompletedEvent.builder()
-        .streamSessionId(session.getSessionId())
+        .registration(session.getRegistration())
         .jobAttemptId(session.getHandle().orElseThrow().attemptId())
         .variantLabel(StreamSession.defaultVariant());
   }

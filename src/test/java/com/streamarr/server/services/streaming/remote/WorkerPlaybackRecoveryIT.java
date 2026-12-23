@@ -173,7 +173,7 @@ class WorkerPlaybackRecoveryIT {
       assertThat(replacement.getSessionId()).isNotEqualTo(mismatch.streamSessionId());
       assertThat(replacement.getTranscodeDecision().transcodeMode().copiesVideo()).isFalse();
       assertThat(playback.streams.getAllSessions()).containsExactly(replacement);
-      assertThat(segments.segmentExists(mismatch.streamSessionId(), "init.mp4")).isFalse();
+      assertThat(segments.segmentExists(mismatch.registration(), "init.mp4")).isFalse();
       var variant = replacement.getVariants().getFirst().label();
       var initialization = playback.deliver(replacement, variant, "init.mp4");
       var media = playback.deliver(replacement, variant, "segment0.m4s");

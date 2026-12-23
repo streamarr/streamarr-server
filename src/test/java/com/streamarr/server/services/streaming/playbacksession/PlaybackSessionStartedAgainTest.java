@@ -289,7 +289,7 @@ class PlaybackSessionStartedAgainTest {
     events.clear();
 
     service.onVideoCopyOutputMismatch(
-        new VideoCopyOutputMismatchEvent(playing.getSessionId(), UUID.randomUUID(), "default"));
+        new VideoCopyOutputMismatchEvent(playing.getRegistration(), UUID.randomUUID(), "default"));
 
     assertThatThePlaybackSessionStillPlays(playing);
     assertThat(events.getEventsOfType(PlaybackSessionChangedEvent.class)).isEmpty();
@@ -305,7 +305,7 @@ class PlaybackSessionStartedAgainTest {
 
     service.onTerminalTranscodeFailure(
         TerminalTranscodeFailureEvent.builder()
-            .streamSessionId(playing.getSessionId())
+            .registration(playing.getRegistration())
             .jobAttemptId(UUID.randomUUID())
             .variantLabel("default")
             .failure(TranscodeFailure.OUTPUT_MISMATCH)

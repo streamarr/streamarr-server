@@ -2,6 +2,7 @@ package com.streamarr.server.services.streaming.remote.variant;
 
 import com.streamarr.server.domain.streaming.EncoderInventory;
 import com.streamarr.server.domain.streaming.ExecutionTargetId;
+import com.streamarr.server.domain.streaming.StreamSessionRegistration;
 import com.streamarr.server.domain.streaming.TranscodeDecision;
 import com.streamarr.server.domain.streaming.TranscodeFailure;
 import com.streamarr.server.domain.streaming.TranscodeHandle;
@@ -14,6 +15,7 @@ import com.streamarr.server.services.streaming.VariantRequirements;
 import com.streamarr.server.services.streaming.WorkerVerifiedCodecFamilies;
 import com.streamarr.server.services.streaming.decision.WorkerVideoCopySupport;
 import com.streamarr.server.services.streaming.remote.JobDispatch;
+import com.streamarr.server.services.streaming.remote.StreamSessionJob;
 import com.streamarr.server.services.streaming.remote.WorkerSessions;
 import java.nio.file.Path;
 import java.time.Duration;
@@ -38,7 +40,7 @@ public final class RemoteTranscodeExecutor implements TranscodeExecutor {
 
   @Override
   public TranscodeHandle start(TranscodeRequest request) {
-    var job = jobMapper.map(request);
+    var job = new StreamSessionJob(request.registration(), jobMapper.map(request));
     return sessions
         .dispatch(job, request.pinnedEncoder())
         .map(accepted -> handleFor(accepted, request))
@@ -48,7 +50,7 @@ public final class RemoteTranscodeExecutor implements TranscodeExecutor {
 
   @Override
   public TargetedStart start(TranscodeRequest request, ExecutionTargetId target) {
-    var job = jobMapper.map(request);
+    var job = new StreamSessionJob(request.registration(), jobMapper.map(request));
     return switch (sessions.dispatchTo(target, job, request.pinnedEncoder())) {
       case JobDispatch.Dispatched accepted ->
           new TargetedStart.Accepted(handleFor(accepted, request));
@@ -63,18 +65,19 @@ public final class RemoteTranscodeExecutor implements TranscodeExecutor {
   }
 
   @Override
-  public void stop(UUID sessionId) {
-    sessions.stopStreamSession(sessionId);
+  public void stop(@NonNull StreamSessionRegistration registration) {
+    sessions.stopStreamSession(registration);
   }
 
   @Override
-  public void destroySession(UUID sessionId) {
-    sessions.destroyStreamSession(sessionId);
+  public void destroySession(@NonNull StreamSessionRegistration registration) {
+    sessions.destroyStreamSession(registration);
   }
 
   @Override
-  public void stopVariant(UUID sessionId, String variantLabel, UUID attemptId) {
-    sessions.stopVariant(sessionId, variantLabel, attemptId);
+  public void stopVariant(
+      @NonNull StreamSessionRegistration registration, String variantLabel, UUID attemptId) {
+    sessions.stopVariant(registration, variantLabel, attemptId);
   }
 
   @Override
@@ -92,23 +95,26 @@ public final class RemoteTranscodeExecutor implements TranscodeExecutor {
   }
 
   @Override
-  public boolean isRunning(UUID sessionId, String variantLabel) {
-    return sessions.isRunning(sessionId, variantLabel);
+  public boolean isRunning(@NonNull StreamSessionRegistration registration, String variantLabel) {
+    return sessions.isRunning(registration, variantLabel);
   }
 
   @Override
-  public Optional<ExecutionTargetId> runningExecutionTarget(UUID sessionId, String variantLabel) {
-    return sessions.runningExecutionTarget(sessionId, variantLabel);
+  public Optional<ExecutionTargetId> runningExecutionTarget(
+      @NonNull StreamSessionRegistration registration, String variantLabel) {
+    return sessions.runningExecutionTarget(registration, variantLabel);
   }
 
   @Override
-  public Optional<TranscodeFailure> terminalFailure(UUID sessionId) {
-    return sessions.terminalFailure(sessionId);
+  public Optional<TranscodeFailure> terminalFailure(
+      @NonNull StreamSessionRegistration registration) {
+    return sessions.terminalFailure(registration);
   }
 
   @Override
-  public boolean hasHardwareEncoderFailed(UUID sessionId, String variantLabel) {
-    return sessions.hasHardwareEncoderFailed(sessionId, variantLabel);
+  public boolean hasHardwareEncoderFailed(
+      @NonNull StreamSessionRegistration registration, String variantLabel) {
+    return sessions.hasHardwareEncoderFailed(registration, variantLabel);
   }
 
   @Override

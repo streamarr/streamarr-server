@@ -4,6 +4,7 @@ import static com.streamarr.server.fixtures.PlaybackSessionFixture.acceptedPlayb
 import static com.streamarr.server.fixtures.PlaybackSessionFixture.playbackRequest;
 import static com.streamarr.server.fixtures.PlaybackSessionFixture.playbackServiceBuilder;
 import static com.streamarr.server.fixtures.PlaybackSessionFixture.startPlaybackBuilder;
+import static com.streamarr.server.fixtures.Registrations.reg;
 import static com.streamarr.server.fixtures.StreamSessionFixture.defaultPlaybackAuthorityBuilder;
 import static com.streamarr.server.fixtures.StreamSessionFixture.defaultProbeBuilder;
 import static com.streamarr.server.fixtures.StreamSessionFixture.defaultVariantBuilder;
@@ -361,7 +362,7 @@ class ActiveStreamServiceTest {
     playbackSessions.close(playbackRequest(endedSnapshot, ended));
     playbackSessions.onTerminalTranscodeFailure(
         TerminalTranscodeFailureEvent.builder()
-            .streamSessionId(failing.currentFormatAttempt().streamSessionId())
+            .registration(reg(failing.currentFormatAttempt().streamSessionId()))
             .jobAttemptId(UUID.randomUUID())
             .variantLabel(StreamSession.defaultVariant())
             .failure(TranscodeFailure.INVALID_SPECIFICATION)
@@ -576,7 +577,7 @@ class ActiveStreamServiceTest {
     var start =
         executor.start(
             TranscodeRequest.builder()
-                .sessionId(session.getSessionId())
+                .registration(session.getRegistration())
                 .sourcePath(session.getSourcePath())
                 .transcodeDecision(session.getTranscodeDecision())
                 .encoderPreset(Optional.of(EncoderPreset.FASTER))
@@ -589,7 +590,7 @@ class ActiveStreamServiceTest {
   private void store(StreamSession session, String variantLabel, int... mediaSegmentIndexes) {
     for (var index : mediaSegmentIndexes) {
       segments.storeSegment(
-          session.getSessionId(),
+          session.getRegistration(),
           SegmentNames.storedSegmentName(variantLabel, SegmentNames.mediaSegmentName(index)),
           new byte[] {1});
     }

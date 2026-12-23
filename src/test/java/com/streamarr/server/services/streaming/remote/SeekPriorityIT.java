@@ -291,7 +291,9 @@ class SeekPriorityIT {
     assertThat(yieldsUntilTheSteadyAttemptStops(steadyWorker, steady)).isEmpty();
     assertThat(
             sessions.stopVariant(
-                seeking.sessionId(), "480p", ProtoUuid.fromProto(seekJob.getJobAttemptId())))
+                registry.registrationOf(seeking.sessionId()),
+                "480p",
+                ProtoUuid.fromProto(seekJob.getJobAttemptId())))
         .isTrue();
     assertThat(
             seekWorker.responsesThrough(EstablishWorkerSessionResponse::hasStopVariant).stream()
@@ -516,12 +518,15 @@ class SeekPriorityIT {
     departing.close();
     await()
         .atMost(REQUEST_LIMIT)
-        .until(() -> !transcodeExecutor.isRunning(replaced.sessionId(), "480p"));
+        .until(() ->
+            !transcodeExecutor.isRunning(registry.registrationOf(replaced.sessionId()), "480p"));
     assertThat(storeAndAwait(seek(remaining, replaced, 10)))
         .isInstanceOf(SegmentDelivery.Ready.class);
     segmentStore.releasePublication();
     lateUpload.handle((_, _) -> null).get(REQUEST_LIMIT.toSeconds(), TimeUnit.SECONDS);
-    assertThat(storedSegments.segmentExists(replaced.sessionId(), segmentName(41)))
+    assertThat(
+            storedSegments.segmentExists(
+                registry.registrationOf(replaced.sessionId()), segmentName(41)))
         .as("the authorized upload stored its segment after the replacement started")
         .isTrue();
     var steady = startPlaying(remaining);
@@ -860,7 +865,7 @@ class SeekPriorityIT {
       LoopbackWorker worker, Playing steady) throws InterruptedException {
     assertThat(
             sessions.stopVariant(
-                steady.sessionId(),
+                registry.registrationOf(steady.sessionId()),
                 steady.job().getVariant().getVariantLabel(),
                 ProtoUuid.fromProto(steady.job().getJobAttemptId())))
         .isTrue();
@@ -931,16 +936,17 @@ class SeekPriorityIT {
   // Stores the media segment as an upload of the variant's running job attempt does, which credits
   // the segment to that job attempt.
   private void storeAsUpload(UUID sessionId, String variantLabel, int index) {
-    storedSegments.addSegment(sessionId, segmentName(variantLabel, index), SEGMENT_BYTES);
-    var target = transcodeExecutor.runningExecutionTarget(sessionId, variantLabel);
-    registry
-        .findById(sessionId)
-        .flatMap(session -> session.getVariantHandle(variantLabel))
+    var session = registry.findById(sessionId).orElseThrow();
+    var registration = session.getRegistration();
+    storedSegments.addSegment(registration, segmentName(variantLabel, index), SEGMENT_BYTES);
+    var target = transcodeExecutor.runningExecutionTarget(registration, variantLabel);
+    session
+        .getVariantHandle(variantLabel)
         .filter(_ -> target.isPresent())
         .ifPresent(handle ->
             publications.onMediaSegmentPublished(
                 MediaSegmentPublishedEvent.builder()
-                    .streamSessionId(sessionId)
+                    .registration(registration)
                     .jobAttemptId(handle.attemptId())
                     .variantLabel(variantLabel)
                     .segmentIndex(index)

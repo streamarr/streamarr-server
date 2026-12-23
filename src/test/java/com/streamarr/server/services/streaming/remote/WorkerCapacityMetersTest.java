@@ -2,6 +2,7 @@ package com.streamarr.server.services.streaming.remote;
 
 import static com.streamarr.server.fixtures.RemoteWorkerFixtures.WORKER_ID;
 import static com.streamarr.server.fixtures.RemoteWorkerFixtures.softwareEncoder;
+import static com.streamarr.server.services.streaming.remote.LiveWorkerConnectionRegistryFixture.registered;
 import static com.streamarr.server.services.streaming.remote.LiveWorkerConnectionRegistryFixture.registration;
 import static com.streamarr.server.services.streaming.remote.LiveWorkerConnectionRegistryFixture.variantJob;
 import static org.assertj.core.api.Assertions.assertThat;
@@ -129,7 +130,7 @@ class WorkerCapacityMetersTest {
 
   private VariantJob dispatchedJob() {
     var job = variantJob();
-    assertThat(listener.sessions().dispatch(job, Optional.empty())).isPresent();
+    assertThat(listener.sessions().dispatch(registered(job), Optional.empty())).isPresent();
     return job;
   }
 

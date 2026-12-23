@@ -133,7 +133,7 @@ class CopiedAudioWithoutSamplesRecoveryTest {
     assertThat(next.getTranscodeDecision().transcodeMode().copiesVideo()).isTrue();
     assertThat(renditionModes(next)).containsExactly(AudioMode.COPY, AudioMode.TRANSCODE);
     var delivery = audioAsync(next.getSessionId());
-    uploadRendition(next.getSessionId());
+    uploadRendition(next);
     assertThat(StoredSegments.bytes(answer(delivery))).isEqualTo(renditionBytes());
   }
 
@@ -161,7 +161,7 @@ class CopiedAudioWithoutSamplesRecoveryTest {
   private static CopiedStreamsWithoutSamplesEvent withoutSamples(
       StreamSession session, Set<Integer> streamIndexes) {
     return CopiedStreamsWithoutSamplesEvent.builder()
-        .streamSessionId(session.getSessionId())
+        .registration(session.getRegistration())
         .jobAttemptId(UUID.randomUUID())
         .variantLabel(StreamSession.defaultVariant())
         .streamIndexes(streamIndexes)
@@ -198,9 +198,10 @@ class CopiedAudioWithoutSamplesRecoveryTest {
     return task;
   }
 
-  private void uploadRendition(UUID sessionId) {
-    segments.addSegment(sessionId, "audio/%d/%s".formatted(OTHER_TRACK, SEGMENT), renditionBytes());
-    workers.heldSegmentRequests().wakeAudioRendition(sessionId, OTHER_TRACK);
+  private void uploadRendition(StreamSession session) {
+    segments.addSegment(
+        session.getRegistration(), "audio/%d/%s".formatted(OTHER_TRACK, SEGMENT), renditionBytes());
+    workers.heldSegmentRequests().wakeAudioRendition(session.getSessionId(), OTHER_TRACK);
   }
 
   private static byte[] renditionBytes() {

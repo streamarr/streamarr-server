@@ -141,7 +141,7 @@ class AudioRenditionDecisionTest {
     assertThat(
             rig.transcodeExecutor()
                 .runningExecutionTarget(
-                    session.getSessionId(), session.getVariants().getFirst().label()))
+                    session.getRegistration(), session.getVariants().getFirst().label()))
         .contains(RENDITIONS_WORKER);
   }
 

@@ -214,7 +214,7 @@ class HdrFormatRecoveryTest {
 
     playback.onDolbyVisionConversionFailed(
         new DolbyVisionConversionFailedEvent(
-            converted.currentFormatAttempt().streamSessionId(), UUID.randomUUID(), "default"));
+            sessionOf(converted).getRegistration(), UUID.randomUUID(), "default"));
 
     var stripped =
         playback
@@ -258,9 +258,7 @@ class HdrFormatRecoveryTest {
 
     playback.onDolbyVisionConversionFailed(
         new DolbyVisionConversionFailedEvent(
-            dolbyVisionCopy.currentFormatAttempt().streamSessionId(),
-            UUID.randomUUID(),
-            "default"));
+            sessionOf(dolbyVisionCopy).getRegistration(), UUID.randomUUID(), "default"));
 
     var stripped =
         playback

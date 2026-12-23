@@ -178,7 +178,8 @@ class LateUploadAfterStreamSessionEndIT {
     assertThat(statusOf(lateUpload)).isEqualTo(Status.Code.PERMISSION_DENIED);
     assertThat(StreamSessionFolders.in(segmentFolder)).isEmpty();
     worker.uploadMediaSegment(job, 0).get(LIMIT.toSeconds(), TimeUnit.SECONDS);
-    assertThat(segmentStore.segmentExists(sessionId, storedName(job))).isTrue();
+    assertThat(segmentStore.segmentExists(registry.registrationOf(sessionId), storedName(job)))
+        .isTrue();
   }
 
   @Test
@@ -212,7 +213,9 @@ class LateUploadAfterStreamSessionEndIT {
     worker.close();
     await()
         .atMost(LIMIT)
-        .until(() -> !transcodeExecutor.isRunning(sessionId, job.getVariant().getVariantLabel()));
+        .until(() ->
+            !transcodeExecutor.isRunning(
+                registry.registrationOf(sessionId), job.getVariant().getVariantLabel()));
     return upload;
   }
 

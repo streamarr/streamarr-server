@@ -4,6 +4,7 @@ import static com.streamarr.server.domain.streaming.EncoderInventory.Scope.FREE_
 import static com.streamarr.server.fixtures.ClientCapabilityDeclarationFixture.aacEntryBuilder;
 import static com.streamarr.server.fixtures.ClientCapabilityDeclarationFixture.audioEntryBuilder;
 import static com.streamarr.server.fixtures.ClientCapabilityDeclarationFixture.defaultDeclarationBuilder;
+import static com.streamarr.server.fixtures.Registrations.reg;
 import static com.streamarr.server.fixtures.RemoteWorkerFixtures.serverConfigurationBuilder;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.within;
@@ -258,7 +259,7 @@ class CopiedTrackAudioStepIT {
     var timeline = new MediaSegmentTimeline.PlainGrid(probe.duration(), SEGMENT_DURATION);
     executor.start(
         TranscodeRequest.builder()
-            .sessionId(sessionId)
+            .registration(reg(sessionId))
             .sourcePath(source)
             .targetSegmentDuration(timeline.targetSegmentDurationSeconds())
             .mediaSegmentCount(timeline.mediaSegmentCount())
@@ -270,7 +271,7 @@ class CopiedTrackAudioStepIT {
             .build());
     await()
         .atMost(Duration.ofSeconds(60))
-        .until(() -> !executor.isRunning(sessionId, StreamSession.defaultVariant()));
+        .until(() -> !executor.isRunning(reg(sessionId), StreamSession.defaultVariant()));
     var media = new ByteArrayOutputStream();
     media.writeBytes(
         StoredSegments.bytes(segmentStore, sessionId, SegmentNames.INITIALIZATION_SEGMENT_NAME));

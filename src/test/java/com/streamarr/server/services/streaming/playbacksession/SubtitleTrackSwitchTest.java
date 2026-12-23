@@ -6,6 +6,7 @@ import static com.streamarr.server.fixtures.PlaybackSessionFixture.playbackReque
 import static com.streamarr.server.fixtures.PlaybackSessionFixture.playbackServiceBuilder;
 import static com.streamarr.server.fixtures.PlaybackSessionFixture.startPlaybackBuilder;
 import static com.streamarr.server.fixtures.ProbeFixture.audioStreamBuilder;
+import static com.streamarr.server.fixtures.Registrations.reg;
 import static com.streamarr.server.fixtures.StreamSessionFixture.defaultPlaybackAuthorityBuilder;
 import static com.streamarr.server.fixtures.StreamSessionFixture.defaultProbeBuilder;
 import static com.streamarr.server.fixtures.StreamSessionFixture.fullTranscodeDecision;
@@ -1417,7 +1418,7 @@ class SubtitleTrackSwitchTest {
                     (service, id) ->
                         service.onTerminalTranscodeFailure(
                             TerminalTranscodeFailureEvent.builder()
-                                .streamSessionId(id)
+                                .registration(reg(id))
                                 .jobAttemptId(UUID.randomUUID())
                                 .variantLabel("default")
                                 .failure(failure)
@@ -1428,17 +1429,18 @@ class SubtitleTrackSwitchTest {
                 "a copy that the worker could not make",
                 (service, id) ->
                     service.onVideoCopyOutputMismatch(
-                        new VideoCopyOutputMismatchEvent(id, UUID.randomUUID(), "default"))),
+                        new VideoCopyOutputMismatchEvent(reg(id), UUID.randomUUID(), "default"))),
             jobFailure(
                 "a copy that ran short",
                 (service, id) ->
                     service.onCopiedVariantRanShort(
-                        new CopiedVariantRanShortEvent(id, UUID.randomUUID(), "default"))),
+                        new CopiedVariantRanShortEvent(reg(id), UUID.randomUUID(), "default"))),
             jobFailure(
                 "a Dolby Vision conversion that failed",
                 (service, id) ->
                     service.onDolbyVisionConversionFailed(
-                        new DolbyVisionConversionFailedEvent(id, UUID.randomUUID(), "default"))));
+                        new DolbyVisionConversionFailedEvent(
+                            reg(id), UUID.randomUUID(), "default"))));
     return Stream.concat(terminalFailures, copyFailures);
   }
 
@@ -2144,7 +2146,7 @@ class SubtitleTrackSwitchTest {
 
   private void storeTheFirstMediaSegmentOf(PlaybackSessionSnapshot snapshot) {
     playback.onMediaSegmentStored(
-        new MediaSegmentStoredEvent(streamIdOf(snapshot), "segment0.m4s"));
+        new MediaSegmentStoredEvent(reg(streamIdOf(snapshot)), "segment0.m4s"));
   }
 
   private Optional<PlaybackSessionSnapshot> reportTheFormatFailureOf(
@@ -2170,12 +2172,12 @@ class SubtitleTrackSwitchTest {
 
   private void failTheCopyOf(PlaybackSessionSnapshot snapshot) {
     playback.onVideoCopyOutputMismatch(
-        new VideoCopyOutputMismatchEvent(streamIdOf(snapshot), UUID.randomUUID(), "default"));
+        new VideoCopyOutputMismatchEvent(reg(streamIdOf(snapshot)), UUID.randomUUID(), "default"));
   }
 
   private static TerminalTranscodeFailureEvent invalidSpecificationOf(UUID streamSessionId) {
     return TerminalTranscodeFailureEvent.builder()
-        .streamSessionId(streamSessionId)
+        .registration(reg(streamSessionId))
         .jobAttemptId(UUID.randomUUID())
         .variantLabel("default")
         .failure(TranscodeFailure.INVALID_SPECIFICATION)

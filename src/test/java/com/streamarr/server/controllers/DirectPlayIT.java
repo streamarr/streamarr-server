@@ -243,7 +243,10 @@ class DirectPlayIT extends AbstractIntegrationTest {
     assertThat(List.of(mediaPlaylistUrl.getPath(), segmentUrl.getPath()))
         .allMatch(path -> path.startsWith(sessionRoot));
     segmentStore.storeSegment(
-        UUID.fromString(streamSession.read("$.id")),
+        runtimeRegistry
+            .findById(UUID.fromString(streamSession.read("$.id")))
+            .orElseThrow()
+            .getRegistration(),
         segmentUrl.getPath().substring(sessionRoot.length()),
         SEGMENT_BYTES);
     var segment = client.send(HttpRequest.newBuilder(segmentUrl).GET().build(), ofByteArray());

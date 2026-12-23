@@ -3,6 +3,7 @@ package com.streamarr.server.services.streaming.remote;
 import static com.streamarr.server.domain.streaming.EncoderInventory.Scope.FREE_NOW;
 import static com.streamarr.server.fixtures.ClientCapabilityDeclarationFixture.declarationBuilderFor;
 import static com.streamarr.server.fixtures.ClientCapabilityDeclarationFixture.defaultDeclarationBuilder;
+import static com.streamarr.server.fixtures.Registrations.reg;
 import static com.streamarr.server.fixtures.RemoteWorkerFixtures.serverConfigurationBuilder;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
@@ -224,9 +225,9 @@ class RemotePlaybackIT {
     executor.start(transcodeRequest(streamSessionId, mediaFile));
     await()
         .atMost(5, TimeUnit.SECONDS)
-        .until(() -> !executor.isRunning(streamSessionId, StreamSession.defaultVariant()));
+        .until(() -> !executor.isRunning(reg(streamSessionId), StreamSession.defaultVariant()));
 
-    assertThat(segmentStore.segmentExists(streamSessionId, "init.mp4"))
+    assertThat(segmentStore.segmentExists(reg(streamSessionId), "init.mp4"))
         .as("An unfinished initialization segment must never become available to playback")
         .isFalse();
   }
@@ -265,7 +266,7 @@ class RemotePlaybackIT {
     var servedMedia =
         Files.write(
             tempDir.resolve("served-first-segment.mp4"),
-            Fmp4Fixture.withInitializationSegment(segmentStore, streamSessionId, served));
+            Fmp4Fixture.withInitializationSegment(segmentStore, reg(streamSessionId), served));
     assertThat(worker.decodedVideoFrameCount(servedMedia)).isPositive();
   }
 
@@ -294,7 +295,7 @@ class RemotePlaybackIT {
   private TranscodeRequest.TranscodeRequestBuilder executableRequestBuilder(
       SharedWorker shared, Path mediaFile) {
     return TranscodeRequest.builder()
-        .sessionId(shared.newStreamSessionId())
+        .registration(reg(shared.newStreamSessionId()))
         .sourcePath(mediaFile)
         .targetSegmentDuration(4)
         .width(1920)
@@ -323,7 +324,7 @@ class RemotePlaybackIT {
           .atMost(2, TimeUnit.SECONDS)
           .until(() -> worker.commandFor(handle.attemptId()).isPresent());
       commands.put(request, worker.commandFor(handle.attemptId()).orElseThrow());
-      executor.stop(request.sessionId());
+      executor.stop(request.registration());
       await()
           .atMost(5, TimeUnit.SECONDS)
           .until(() -> sessions.availableSlots(SOURCE_NAMESPACE_ID) == 1);
@@ -366,7 +367,7 @@ class RemotePlaybackIT {
     assertThat(segmentStore.publication(streamSessionId, "segment0.m4s"))
         .as("first segment transcoded from the Unicode source")
         .succeedsWithin(Duration.ofSeconds(30));
-    executor.stop(streamSessionId);
+    executor.stop(reg(streamSessionId));
   }
 
   @Test
@@ -424,7 +425,7 @@ class RemotePlaybackIT {
     var chosen = free.preferredFor(decision);
     executor.start(
         TranscodeRequest.builder()
-            .sessionId(streamSessionId)
+            .registration(reg(streamSessionId))
             .sourcePath(mediaFile)
             .targetSegmentDuration(timeline.targetSegmentDurationSeconds())
             .mediaSegmentCount(timeline.mediaSegmentCount())
@@ -447,7 +448,7 @@ class RemotePlaybackIT {
         .succeedsWithin(Duration.ofSeconds(60));
     await()
         .atMost(Duration.ofSeconds(60))
-        .until(() -> !executor.isRunning(streamSessionId, StreamSession.defaultVariant()));
+        .until(() -> !executor.isRunning(reg(streamSessionId), StreamSession.defaultVariant()));
     assertThat(encoderBackendMismatches.count() - encoderBackendMismatchesBefore)
         .as("job attempts stopped because the worker ran another encoder backend")
         .isZero();
@@ -515,7 +516,7 @@ class RemotePlaybackIT {
 
     executor.start(
         TranscodeRequest.builder()
-            .sessionId(streamSessionId)
+            .registration(reg(streamSessionId))
             .sourcePath(mediaFile)
             .targetSegmentDuration(timeline.targetSegmentDurationSeconds())
             .mediaSegmentCount(timeline.mediaSegmentCount())
@@ -695,7 +696,7 @@ class RemotePlaybackIT {
     var session =
         StreamSession.builder()
             .playbackSessionId(UUID.randomUUID())
-            .sessionId(configuration.streamSessionId())
+            .registration(reg(configuration.streamSessionId()))
             .mediaFileId(UUID.randomUUID())
             .authority(StreamSessionFixture.playbackAuthorityFor(UUID.randomUUID()))
             .sourcePath(configuration.sourcePath())
@@ -744,7 +745,7 @@ class RemotePlaybackIT {
 
   private TranscodeRequest transcodeRequest(UUID streamSessionId, Path mediaFile) {
     return TranscodeRequest.builder()
-        .sessionId(streamSessionId)
+        .registration(reg(streamSessionId))
         .sourcePath(mediaFile)
         .targetSegmentDuration(CLIP_TIMELINE.targetSegmentDurationSeconds())
         .mediaSegmentCount(CLIP_TIMELINE.mediaSegmentCount())
@@ -946,7 +947,7 @@ class RemotePlaybackIT {
     // Once stopped, a job attempt of an earlier test can neither upload nor hold the worker's one
     // slot in the next test. A copy holds no slot, so the slot wait cannot see a running one.
     private void reset() throws IOException {
-      streamSessionIds.forEach(sessions::destroyStreamSession);
+      streamSessionIds.forEach(id -> sessions.destroyStreamSession(reg(id)));
       streamSessionIds.clear();
       await()
           .pollDelay(Duration.ZERO)

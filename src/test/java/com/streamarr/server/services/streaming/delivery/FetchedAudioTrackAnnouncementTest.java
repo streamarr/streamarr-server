@@ -1,5 +1,6 @@
 package com.streamarr.server.services.streaming.delivery;
 
+import static com.streamarr.server.fixtures.Registrations.reg;
 import static com.streamarr.server.fixtures.StreamSessionFixture.defaultLadderSessionBuilder;
 import static com.streamarr.server.fixtures.StreamSessionFixture.fullTranscodeDecision;
 import static org.assertj.core.api.Assertions.assertThat;
@@ -310,7 +311,9 @@ class FetchedAudioTrackAnnouncementTest {
 
   private void storeRendition(UUID sessionId, int streamIndex, String segmentName) {
     segmentStore.addSegment(
-        sessionId, storedName(streamIndex, segmentName), renditionBytes(streamIndex, segmentName));
+        reg(sessionId),
+        storedName(streamIndex, segmentName),
+        renditionBytes(streamIndex, segmentName));
   }
 
   private static String storedName(int streamIndex, String segmentName) {

@@ -1,5 +1,6 @@
 package com.streamarr.server.services.streaming.streamsession;
 
+import static com.streamarr.server.fixtures.Registrations.reg;
 import static com.streamarr.server.fixtures.SeekPriorityFixture.seekPriorityBuilder;
 import static com.streamarr.server.fixtures.StreamSessionFixture.defaultSessionBuilder;
 import static com.streamarr.server.fixtures.StreamSessionFixture.mintHandle;
@@ -102,12 +103,12 @@ class SeekPriorityTest {
     var handle = TranscodeHandle.remoteDispatch(UUID.randomUUID(), TranscodeStatus.ACTIVE, 10);
     session.setHandle(handle);
     runtimeRegistry.save(session);
-    segmentStore.addSegment(sessionId, "segment9.m4s", new byte[] {1});
+    segmentStore.addSegment(reg(sessionId), "segment9.m4s", new byte[] {1});
     seekPriority.jobAttemptStarted(session, StreamSession.defaultVariant(), handle);
-    segmentStore.addSegment(sessionId, "segment10.m4s", new byte[] {1});
+    segmentStore.addSegment(reg(sessionId), "segment10.m4s", new byte[] {1});
     seekPriority.mediaSegmentPublished(
         MediaSegmentPublishedEvent.builder()
-            .streamSessionId(sessionId)
+            .registration(reg(sessionId))
             .jobAttemptId(handle.attemptId())
             .variantLabel(StreamSession.defaultVariant())
             .segmentIndex(10)
@@ -136,7 +137,7 @@ class SeekPriorityTest {
     var sessionId = session.getSessionId();
     session.setHandle(TranscodeHandle.remoteDispatch(UUID.randomUUID(), TranscodeStatus.ACTIVE, 0));
     runtimeRegistry.save(session);
-    segmentStore.addSegment(sessionId, "segment10.m4s", new byte[] {1});
+    segmentStore.addSegment(reg(sessionId), "segment10.m4s", new byte[] {1});
     var replacement = TranscodeHandle.remoteDispatch(UUID.randomUUID(), TranscodeStatus.ACTIVE, 20);
     seekPriority.jobAttemptStarted(session, StreamSession.defaultVariant(), replacement);
 

@@ -1,6 +1,8 @@
 package com.streamarr.server.services.streaming.remote;
 
+import static com.streamarr.server.fixtures.Registrations.reg;
 import static com.streamarr.server.fixtures.RemoteWorkerFixtures.SOURCE_NAMESPACE_ID;
+import static com.streamarr.server.services.streaming.remote.LiveWorkerConnectionRegistryFixture.registered;
 import static com.streamarr.server.services.streaming.remote.LiveWorkerConnectionRegistryFixture.registration;
 import static com.streamarr.server.services.streaming.remote.LiveWorkerConnectionRegistryFixture.startBlocked;
 import static com.streamarr.server.services.streaming.remote.LiveWorkerConnectionRegistryFixture.variantJob;
@@ -95,7 +97,8 @@ class StreamSessionEndTest {
         store.awaitPausedPublication();
         var end =
             startBlocked(
-                new FutureTask<Void>(() -> sessions.destroyStreamSession(streamSessionId), null));
+                new FutureTask<Void>(
+                    () -> sessions.destroyStreamSession(reg(streamSessionId)), null));
 
         assertThat(executor.submit(() -> event.happen(this, worker, other)))
             .as("%s while the end waits", event)
@@ -122,12 +125,12 @@ class StreamSessionEndTest {
     transport.worker = ReportingWorker.connect(listener, registration(), transport);
     start(job, transport.worker);
 
-    sessions.destroyStreamSession(streamSessionId);
+    sessions.destroyStreamSession(reg(streamSessionId));
 
     assertThat(events.getEventsOfType(TerminalTranscodeFailureEvent.class))
         .as("the server accepted the failure before the stop took effect")
         .hasSize(1);
-    assertThat(sessions.terminalFailure(streamSessionId)).isEmpty();
+    assertThat(sessions.terminalFailure(reg(streamSessionId))).isEmpty();
   }
 
   @Test
@@ -150,7 +153,7 @@ class StreamSessionEndTest {
 
     try (var report = BoundedTask.start(() -> worker.reportFailed(failed))) {
       assertThat(classifying.await(BOUND.toSeconds(), TimeUnit.SECONDS)).isTrue();
-      try (var end = BoundedTask.start(() -> sessions.destroyStreamSession(streamSessionId))) {
+      try (var end = BoundedTask.start(() -> sessions.destroyStreamSession(reg(streamSessionId)))) {
         try {
           await().atMost(BOUND).until(() -> end.isBlockedOnAMonitor() || end.isDone());
         } finally {
@@ -165,7 +168,7 @@ class StreamSessionEndTest {
     assertThat(events.getEventsOfType(TerminalTranscodeFailureEvent.class))
         .as("the server accepted the failure before the end")
         .hasSize(1);
-    assertThat(sessions.terminalFailure(streamSessionId)).isEmpty();
+    assertThat(sessions.terminalFailure(reg(streamSessionId))).isEmpty();
   }
 
   private ReportingWorker connect() {
@@ -179,7 +182,7 @@ class StreamSessionEndTest {
   }
 
   private void start(VariantJob started, ReportingWorker worker) {
-    assertThat(sessions.dispatchTo(worker.executionTarget(), started, Optional.empty()))
+    assertThat(sessions.dispatchTo(worker.executionTarget(), registered(started), Optional.empty()))
         .isInstanceOf(JobDispatch.Dispatched.class);
   }
 

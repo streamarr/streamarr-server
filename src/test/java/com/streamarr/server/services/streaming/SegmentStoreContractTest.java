@@ -1,7 +1,9 @@
 package com.streamarr.server.services.streaming;
 
+import static com.streamarr.server.fixtures.Registrations.reg;
 import static org.assertj.core.api.Assertions.assertThat;
 
+import com.streamarr.server.domain.streaming.StreamSessionRegistration;
 import com.streamarr.server.fakes.FakeSegmentStore;
 import com.streamarr.server.fakes.ThrowingFileSystemWrapper;
 import com.streamarr.server.fakes.ThrowingFileSystemWrapper.Hooks;
@@ -36,6 +38,8 @@ class SegmentStoreContractTest {
   @TempDir Path segmentFolder;
 
   private final UUID sessionId = UUID.randomUUID();
+  private final StreamSessionRegistration restarted =
+      StreamSessionRegistration.forStartOf(sessionId);
   private final AtomicReference<Runnable> duringNextRead = new AtomicReference<>();
   private final AtomicReference<SegmentPublication> latePublication = new AtomicReference<>();
 
@@ -77,13 +81,13 @@ class SegmentStoreContractTest {
       Function<Path, SegmentStore> newStore) {
     var store = newStore.apply(segmentFolder);
     try (var late = prepared(store, EARLIER)) {
-      store.deleteSession(sessionId);
+      store.deleteSession(reg(sessionId));
 
       assertThat(late.publish()).isEqualTo(SegmentPublication.STREAM_SESSION_ENDED);
     }
 
-    assertThat(store.segmentExists(sessionId, MEDIA_SEGMENT)).isFalse();
-    assertThat(store.openSegment(sessionId, MEDIA_SEGMENT)).isEmpty();
+    assertThat(store.segmentExists(reg(sessionId), MEDIA_SEGMENT)).isFalse();
+    assertThat(store.openSegment(reg(sessionId), MEDIA_SEGMENT)).isEmpty();
   }
 
   @ParameterizedTest(name = "{0}")
@@ -95,16 +99,16 @@ class SegmentStoreContractTest {
       Function<Path, SegmentStore> newStore) {
     var store = newStore.apply(segmentFolder);
     try (var late = prepared(store, EARLIER)) {
-      store.deleteSession(sessionId);
-      try (var current = prepared(store, LATER)) {
+      store.deleteSession(reg(sessionId));
+      try (var current = prepared(store, restarted, LATER)) {
         assertThat(late.publish()).isEqualTo(SegmentPublication.STREAM_SESSION_ENDED);
-        assertThat(store.segmentExists(sessionId, MEDIA_SEGMENT)).isFalse();
+        assertThat(store.segmentExists(restarted, MEDIA_SEGMENT)).isFalse();
 
         assertThat(current.publish()).isEqualTo(SegmentPublication.PUBLISHED);
       }
     }
 
-    assertThat(StoredSegments.bytes(store, sessionId, MEDIA_SEGMENT)).isEqualTo(LATER);
+    assertThat(StoredSegments.bytes(store, restarted, MEDIA_SEGMENT)).isEqualTo(LATER);
   }
 
   @ParameterizedTest(name = "{0}")
@@ -118,7 +122,7 @@ class SegmentStoreContractTest {
     try (var late = prepared(store, EARLIER)) {
       duringNextRead.set(() -> restartThenPublish(store, late));
 
-      assertThat(store.openSegment(sessionId, MEDIA_SEGMENT)).isEmpty();
+      assertThat(store.openSegment(reg(sessionId), MEDIA_SEGMENT)).isEmpty();
     }
 
     assertThat(latePublication).hasValue(SegmentPublication.STREAM_SESSION_ENDED);
@@ -135,7 +139,7 @@ class SegmentStoreContractTest {
     try (var late = prepared(store, EARLIER)) {
       duringNextRead.set(() -> restartThenPublish(store, late));
 
-      assertThat(store.segmentExists(sessionId, MEDIA_SEGMENT)).isFalse();
+      assertThat(store.segmentExists(reg(sessionId), MEDIA_SEGMENT)).isFalse();
     }
 
     assertThat(latePublication).hasValue(SegmentPublication.STREAM_SESSION_ENDED);
@@ -146,13 +150,18 @@ class SegmentStoreContractTest {
   }
 
   private void restartThenPublish(SegmentStore store, PreparedSegment late) {
-    store.deleteSession(sessionId);
-    store.storeSegment(sessionId, NEXT_MEDIA_SEGMENT, LATER);
+    store.deleteSession(reg(sessionId));
+    store.storeSegment(restarted, NEXT_MEDIA_SEGMENT, LATER);
     latePublication.set(late.publish());
   }
 
   private PreparedSegment prepared(SegmentStore store, byte[] data) {
-    var prepared = store.prepareSegment(sessionId, MEDIA_SEGMENT);
+    return prepared(store, reg(sessionId), data);
+  }
+
+  private static PreparedSegment prepared(
+      SegmentStore store, StreamSessionRegistration registration, byte[] data) {
+    var prepared = store.prepareSegment(registration, MEDIA_SEGMENT);
     prepared.append(ByteBuffer.wrap(data));
     return prepared;
   }

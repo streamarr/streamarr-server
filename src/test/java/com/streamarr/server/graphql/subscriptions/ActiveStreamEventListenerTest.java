@@ -4,6 +4,7 @@ import static com.streamarr.server.fixtures.PlaybackSessionFixture.acceptedPlayb
 import static com.streamarr.server.fixtures.PlaybackSessionFixture.playbackRequest;
 import static com.streamarr.server.fixtures.PlaybackSessionFixture.playbackServiceBuilder;
 import static com.streamarr.server.fixtures.PlaybackSessionFixture.startPlaybackBuilder;
+import static com.streamarr.server.fixtures.Registrations.reg;
 import static com.streamarr.server.fixtures.StreamSessionFixture.defaultPlaybackAuthorityBuilder;
 import static com.streamarr.server.fixtures.StreamSessionFixture.identityFor;
 import static com.streamarr.server.support.PostgresLockTestSupport.awaitLatch;
@@ -597,7 +598,7 @@ class ActiveStreamEventListenerTest {
 
   private void store(PlaybackSessionSnapshot playback, int index) {
     segments.storeSegment(
-        playback.currentFormatAttempt().streamSessionId(),
+        reg(playback.currentFormatAttempt().streamSessionId()),
         SegmentNames.mediaSegmentName(index),
         new byte[] {1});
   }

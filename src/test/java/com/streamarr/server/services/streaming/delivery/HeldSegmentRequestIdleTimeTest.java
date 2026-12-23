@@ -3,6 +3,7 @@ package com.streamarr.server.services.streaming.delivery;
 import static com.streamarr.server.fixtures.MediaSegmentUploadFixture.publishedByRunningJobAttempt;
 import static com.streamarr.server.fixtures.PlaybackSessionFixture.playbackServiceBuilder;
 import static com.streamarr.server.fixtures.ProbeFixture.keyframesAt;
+import static com.streamarr.server.fixtures.Registrations.reg;
 import static com.streamarr.server.fixtures.ServerSettingsFixture.defaultServerSettings;
 import static com.streamarr.server.fixtures.StoredSegments.bytes;
 import static com.streamarr.server.fixtures.StreamSessionFixture.copySessionBuilder;
@@ -229,7 +230,7 @@ class HeldSegmentRequestIdleTimeTest {
           () -> {
             clock.advance(Duration.ofMillis(80));
             restartTheStreamSession();
-            segmentStore.addSegment(sessionId(), FIRST_SEGMENT, new byte[] {1});
+            segmentStore.addSegment(session.getRegistration(), FIRST_SEGMENT, new byte[] {1});
           });
       clock.advance(Duration.ofSeconds(1));
       assertThat(bytes(request.await(BOUND))).containsExactly(1);
@@ -237,14 +238,14 @@ class HeldSegmentRequestIdleTimeTest {
       clock.advance(Duration.ofMillis(1_931));
       reaper.reapSessions();
 
-      assertThat(worker.isRunning(sessionId(), ONLY_VARIANT)).isTrue();
+      assertThat(worker.isRunning(session.getRegistration(), ONLY_VARIANT)).isTrue();
     }
   }
 
   private void restartTheStreamSession() {
     var restarted = encodeSessionBuilder().sessionId(sessionId()).build();
     registry.removeById(sessionId());
-    worker.destroySession(sessionId());
+    worker.destroySession(session.getRegistration());
     coordinator.forgetSession(sessionId());
     register(restarted);
   }
@@ -272,7 +273,7 @@ class HeldSegmentRequestIdleTimeTest {
 
         segmentStore.releaseReads(1);
         awaitHeld(audio);
-        segmentStore.addSegment(sessionId(), MISSING_AUDIO, new byte[] {1});
+        segmentStore.addSegment(reg(sessionId()), MISSING_AUDIO, new byte[] {1});
         worker.heldSegmentRequests().wakeAudioRendition(sessionId(), OTHER_TRACK);
         assertThat(bytes(audio.await(BOUND))).containsExactly(1);
       }
@@ -387,7 +388,7 @@ class HeldSegmentRequestIdleTimeTest {
   private void uploadVideo(int firstSegmentIndex, int lastSegmentIndex) {
     for (var index = firstSegmentIndex; index <= lastSegmentIndex; index++) {
       var segmentName = videoName(FIRST_VARIANT, index);
-      segmentStore.addSegment(sessionId(), segmentName, new byte[] {1});
+      segmentStore.addSegment(reg(sessionId()), segmentName, new byte[] {1});
       publishedByRunningJobAttempt(session, segmentName, worker)
           .ifPresent(publications::onMediaSegmentPublished);
       worker.heldSegmentRequests().wakeVariant(sessionId(), FIRST_VARIANT);
@@ -397,7 +398,7 @@ class HeldSegmentRequestIdleTimeTest {
   private void storeDefaultAudioThrough(int lastSegmentIndex) {
     for (var index = 0; index <= lastSegmentIndex; index++) {
       segmentStore.addSegment(
-          sessionId(),
+          reg(sessionId()),
           SegmentNames.storedAudioRenditionSegmentName(
               DEFAULT_TRACK, SegmentNames.mediaSegmentName(index)),
           new byte[] {1});

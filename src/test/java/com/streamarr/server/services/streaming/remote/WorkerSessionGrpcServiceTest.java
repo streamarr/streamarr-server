@@ -1,10 +1,12 @@
 package com.streamarr.server.services.streaming.remote;
 
+import static com.streamarr.server.fixtures.Registrations.reg;
 import static com.streamarr.server.fixtures.RemoteWorkerFixtures.dispatched;
 import static com.streamarr.server.fixtures.RemoteWorkerFixtures.hardwareEncoder;
 import static com.streamarr.server.fixtures.RemoteWorkerFixtures.keyframeVerifiedHardwareEncoder;
 import static com.streamarr.server.fixtures.RemoteWorkerFixtures.softwareEncoder;
 import static com.streamarr.server.fixtures.RemoteWorkerFixtures.streamCopyDecision;
+import static com.streamarr.server.services.streaming.remote.LiveWorkerConnectionRegistryFixture.registered;
 import static com.streamarr.server.services.streaming.remote.LiveWorkerConnectionRegistryFixture.softwareEncoderAskedFor;
 import static com.streamarr.server.services.streaming.remote.SegmentUploadRefusals.statusDetails;
 import static com.streamarr.server.services.streaming.remote.protocol.ProtoUuid.fromProto;
@@ -226,7 +228,7 @@ class WorkerSessionGrpcServiceTest {
             .build());
 
     var job = variantJob(sourceNamespaceId).toBuilder().setDecision(h264Encode()).build();
-    assertThat(sessions.dispatch(job, Optional.empty())).isPresent();
+    assertThat(sessions.dispatch(registered(job), Optional.empty())).isPresent();
     assertThat(responses.getLast().getStartVariant().getJob())
         .isEqualTo(softwareEncoderAskedFor(job));
   }
@@ -351,7 +353,8 @@ class WorkerSessionGrpcServiceTest {
 
     try (var executor = Executors.newVirtualThreadPerTaskExecutor()) {
       var dispatch =
-          executor.submit(() -> sessions.dispatch(variantJob(namespace), Optional.empty()));
+          executor.submit(
+              () -> sessions.dispatch(registered(variantJob(namespace)), Optional.empty()));
       var hold = new FutureTask<Void>(() -> sessions.holdBack(target, Map.of()), null);
       var completion = new FutureTask<Void>(session::onCompleted, null);
       try {
@@ -428,10 +431,10 @@ class WorkerSessionGrpcServiceTest {
             .setRegistration(registration(worker(workerId), sourceNamespaceId))
             .build());
     var job = variantJob(sourceNamespaceId);
-    assertThat(sessions.dispatch(job, Optional.empty())).isPresent();
+    assertThat(sessions.dispatch(registered(job), Optional.empty())).isPresent();
     var streamSessionId = fromProto(job.getStreamSessionId());
     var variantLabel = job.getVariant().getVariantLabel();
-    assertThat(sessions.isRunning(streamSessionId, variantLabel)).isTrue();
+    assertThat(sessions.isRunning(reg(streamSessionId), variantLabel)).isTrue();
 
     session.onNext(
         EstablishWorkerSessionRequest.newBuilder()
@@ -441,7 +444,7 @@ class WorkerSessionGrpcServiceTest {
                     .setFailure(JobAttemptFailure.JOB_ATTEMPT_FAILURE_TRANSCODE_FAILED))
             .build());
 
-    assertThat(sessions.isRunning(streamSessionId, variantLabel)).isFalse();
+    assertThat(sessions.isRunning(reg(streamSessionId), variantLabel)).isFalse();
   }
 
   @Test
@@ -461,7 +464,7 @@ class WorkerSessionGrpcServiceTest {
             .setRegistration(registration(worker(workerId), sourceNamespaceId))
             .build());
     var job = variantJob(sourceNamespaceId);
-    assertThat(sessions.dispatch(job, Optional.empty())).isPresent();
+    assertThat(sessions.dispatch(registered(job), Optional.empty())).isPresent();
     var streamSessionId = fromProto(job.getStreamSessionId());
 
     session.onNext(
@@ -476,7 +479,8 @@ class WorkerSessionGrpcServiceTest {
             .build());
 
     assertThat(sessions.hasConnectedWorker(sourceNamespaceId)).isTrue();
-    assertThat(sessions.isRunning(streamSessionId, job.getVariant().getVariantLabel())).isTrue();
+    assertThat(sessions.isRunning(reg(streamSessionId), job.getVariant().getVariantLabel()))
+        .isTrue();
     assertThat(sessions.availableSlots(sourceNamespaceId)).isZero();
   }
 
@@ -499,7 +503,7 @@ class WorkerSessionGrpcServiceTest {
                     runningAtCompletion.add(
                         sessionsHolder
                             .get()
-                            .isRunning(completion.streamSessionId(), completion.variantLabel()));
+                            .isRunning(completion.registration(), completion.variantLabel()));
                   }
                 }));
     var sessions = listener.sessions();
@@ -516,7 +520,7 @@ class WorkerSessionGrpcServiceTest {
         variantJob(sourceNamespaceId).toBuilder()
             .setExecution(TranscodeExecution.newBuilder().setStartSequenceNumber(7))
             .build();
-    assertThat(sessions.dispatch(job, Optional.empty())).isPresent();
+    assertThat(sessions.dispatch(registered(job), Optional.empty())).isPresent();
 
     session.onNext(
         EstablishWorkerSessionRequest.newBuilder()
@@ -527,7 +531,7 @@ class WorkerSessionGrpcServiceTest {
     assertThat(completions)
         .containsExactly(
             JobAttemptCompletedEvent.builder()
-                .streamSessionId(fromProto(job.getStreamSessionId()))
+                .registration(reg(fromProto(job.getStreamSessionId())))
                 .jobAttemptId(fromProto(job.getJobAttemptId()))
                 .variantLabel(job.getVariant().getVariantLabel())
                 .startSequenceNumber(7)
@@ -535,7 +539,7 @@ class WorkerSessionGrpcServiceTest {
     assertThat(runningAtCompletion).containsExactly(true);
     assertThat(
             sessions.isRunning(
-                fromProto(job.getStreamSessionId()), job.getVariant().getVariantLabel()))
+                reg(fromProto(job.getStreamSessionId())), job.getVariant().getVariantLabel()))
         .isFalse();
   }
 
@@ -555,7 +559,7 @@ class WorkerSessionGrpcServiceTest {
                     sessionsHolder
                         .get()
                         .stopVariant(
-                            completion.streamSessionId(),
+                            completion.registration(),
                             completion.variantLabel(),
                             completion.jobAttemptId());
                     heldAfterTheSeek.set(
@@ -577,7 +581,7 @@ class WorkerSessionGrpcServiceTest {
             .setRegistration(registration(worker(workerId), sourceNamespaceId))
             .build());
     var job = variantJob(sourceNamespaceId);
-    assertThat(sessions.dispatch(job, Optional.empty())).isPresent();
+    assertThat(sessions.dispatch(registered(job), Optional.empty())).isPresent();
 
     session.onNext(
         EstablishWorkerSessionRequest.newBuilder()
@@ -609,7 +613,7 @@ class WorkerSessionGrpcServiceTest {
             .setRegistration(registration(worker(workerId), sourceNamespaceId))
             .build());
     var job = variantJob(sourceNamespaceId);
-    assertThat(sessions.dispatch(job, Optional.empty())).isPresent();
+    assertThat(sessions.dispatch(registered(job), Optional.empty())).isPresent();
 
     session.onNext(
         EstablishWorkerSessionRequest.newBuilder()
@@ -648,7 +652,7 @@ class WorkerSessionGrpcServiceTest {
             .setRegistration(registration(worker(workerId), sourceNamespaceId))
             .build());
     var job = variantJob(sourceNamespaceId);
-    assertThat(sessions.dispatch(job, Optional.empty())).isPresent();
+    assertThat(sessions.dispatch(registered(job), Optional.empty())).isPresent();
 
     session.onNext(
         EstablishWorkerSessionRequest.newBuilder()
@@ -711,10 +715,10 @@ class WorkerSessionGrpcServiceTest {
             .setRegistration(registration(worker(workerId), sourceNamespaceId))
             .build());
     var job = variantJob(sourceNamespaceId);
-    assertThat(sessions.dispatch(job, Optional.empty())).isPresent();
+    assertThat(sessions.dispatch(registered(job), Optional.empty())).isPresent();
     assertThat(
             sessions.stopVariant(
-                fromProto(job.getStreamSessionId()),
+                reg(fromProto(job.getStreamSessionId())),
                 job.getVariant().getVariantLabel(),
                 fromProto(job.getJobAttemptId())))
         .isTrue();
@@ -741,7 +745,7 @@ class WorkerSessionGrpcServiceTest {
             started
                 .sessions()
                 .stopVariant(
-                    fromProto(job.getStreamSessionId()),
+                    reg(fromProto(job.getStreamSessionId())),
                     job.getVariant().getVariantLabel(),
                     fromProto(job.getJobAttemptId())))
         .isTrue();
@@ -770,7 +774,7 @@ class WorkerSessionGrpcServiceTest {
     started
         .sessions()
         .stopVariant(
-            fromProto(job.getStreamSessionId()),
+            reg(fromProto(job.getStreamSessionId())),
             job.getVariant().getVariantLabel(),
             fromProto(job.getJobAttemptId()));
     var stopReport =
@@ -806,7 +810,7 @@ class WorkerSessionGrpcServiceTest {
             started
                 .sessions()
                 .stopVariant(
-                    fromProto(job.getStreamSessionId()),
+                    reg(fromProto(job.getStreamSessionId())),
                     job.getVariant().getVariantLabel(),
                     fromProto(job.getJobAttemptId())))
         .isTrue();
@@ -829,7 +833,7 @@ class WorkerSessionGrpcServiceTest {
     started
         .sessions()
         .stopVariant(
-            fromProto(job.getStreamSessionId()),
+            reg(fromProto(job.getStreamSessionId())),
             job.getVariant().getVariantLabel(),
             fromProto(job.getJobAttemptId()));
     var failureReport = failureReport(job.getJobAttemptId());
@@ -855,9 +859,11 @@ class WorkerSessionGrpcServiceTest {
     started
         .sessions()
         .stopVariant(
-            streamSessionId, job.getVariant().getVariantLabel(), fromProto(job.getJobAttemptId()));
+            reg(streamSessionId),
+            job.getVariant().getVariantLabel(),
+            fromProto(job.getJobAttemptId()));
     var replacement = job.toBuilder().setJobAttemptId(toProto(UUID.randomUUID())).build();
-    assertThat(started.sessions().dispatch(replacement, Optional.empty())).isPresent();
+    assertThat(started.sessions().dispatch(registered(replacement), Optional.empty())).isPresent();
 
     started
         .session()
@@ -870,7 +876,7 @@ class WorkerSessionGrpcServiceTest {
                 .build());
 
     assertThat(started.isRunning()).isTrue();
-    assertThat(started.sessions().terminalFailure(streamSessionId)).isEmpty();
+    assertThat(started.sessions().terminalFailure(reg(streamSessionId))).isEmpty();
   }
 
   @Test
@@ -944,7 +950,8 @@ class WorkerSessionGrpcServiceTest {
                 .build());
 
     assertThat(started.isRunning()).isFalse();
-    assertThat(started.sessions().terminalFailure(fromProto(job.getStreamSessionId()))).isEmpty();
+    assertThat(started.sessions().terminalFailure(reg(fromProto(job.getStreamSessionId()))))
+        .isEmpty();
     assertThat(started.sessions().refusedCopyStart(fromProto(job.getJobAttemptId()))).isEmpty();
   }
 
@@ -956,7 +963,7 @@ class WorkerSessionGrpcServiceTest {
     started.session().onNext(failureReport(attemptId, JOB_ATTEMPT_FAILURE_COPY_CAP_REACHED));
     assertThat(started.sessions().refusedCopyStart(fromProto(attemptId))).isPresent();
 
-    started.sessions().destroyStreamSession(fromProto(started.job().getStreamSessionId()));
+    started.sessions().destroyStreamSession(reg(fromProto(started.job().getStreamSessionId())));
 
     assertThat(started.sessions().refusedCopyStart(fromProto(attemptId))).isEmpty();
   }
@@ -976,7 +983,8 @@ class WorkerSessionGrpcServiceTest {
             failureReport(started.job().getJobAttemptId(), JOB_ATTEMPT_FAILURE_ENCODE_CAP_REACHED));
 
     assertThat(started.isRunning()).isFalse();
-    assertThat(started.sessions().terminalFailure(fromProto(started.job().getStreamSessionId())))
+    assertThat(
+            started.sessions().terminalFailure(reg(fromProto(started.job().getStreamSessionId()))))
         .isEmpty();
     assertThat(started.sessions().takeRefusedEncodeStart(attemptId))
         .contains(new ExecutionTargetId(started.workerSessionId().toString()));
@@ -991,7 +999,7 @@ class WorkerSessionGrpcServiceTest {
     var attemptId = started.job().getJobAttemptId();
     started.session().onNext(failureReport(attemptId, JOB_ATTEMPT_FAILURE_ENCODE_CAP_REACHED));
 
-    started.sessions().destroyStreamSession(fromProto(started.job().getStreamSessionId()));
+    started.sessions().destroyStreamSession(reg(fromProto(started.job().getStreamSessionId())));
 
     assertThat(started.sessions().takeRefusedEncodeStart(fromProto(attemptId))).isEmpty();
   }
@@ -1013,7 +1021,7 @@ class WorkerSessionGrpcServiceTest {
             .build();
     session.onNext(registration);
     var job = variantJob(sourceNamespaceId);
-    assertThat(sessions.dispatch(job, Optional.empty())).isPresent();
+    assertThat(sessions.dispatch(registered(job), Optional.empty())).isPresent();
     var streamSessionId = fromProto(job.getStreamSessionId());
     var establishedWorkers =
         sessions.eligibleWorkers(sourceNamespaceId, streamCopyDecision(), Optional.empty());
@@ -1023,7 +1031,8 @@ class WorkerSessionGrpcServiceTest {
     // A re-registration would mint a new worker session and abandon the job it was running.
     assertThat(sessions.eligibleWorkers(sourceNamespaceId, streamCopyDecision(), Optional.empty()))
         .isEqualTo(establishedWorkers);
-    assertThat(sessions.isRunning(streamSessionId, job.getVariant().getVariantLabel())).isTrue();
+    assertThat(sessions.isRunning(reg(streamSessionId), job.getVariant().getVariantLabel()))
+        .isTrue();
   }
 
   @Test
@@ -1115,7 +1124,7 @@ class WorkerSessionGrpcServiceTest {
         .session()
         .onNext(jobAttemptStarted(started.job(), ReportedEncoderBackend.DIFFERENT.backend()));
 
-    assertThat(started.sessions().dispatch(nextEncode, Optional.empty())).isEmpty();
+    assertThat(started.sessions().dispatch(registered(nextEncode), Optional.empty())).isEmpty();
     assertThat(started.responses()).noneMatch(response -> isStartOf(response, nextEncode));
   }
 
@@ -1289,13 +1298,13 @@ class WorkerSessionGrpcServiceTest {
             .setRegistration(registration(worker(workerId), sourceNamespaceId))
             .build());
     var job = variantJob(sourceNamespaceId).toBuilder().setDecision(streamCopyDecision()).build();
-    assertThat(sessions.dispatch(job, Optional.empty())).isPresent();
+    assertThat(sessions.dispatch(registered(job), Optional.empty())).isPresent();
 
     session.onNext(jobAttemptStarted(job, Optional.empty()));
 
     assertThat(
             sessions.isRunning(
-                fromProto(job.getStreamSessionId()), job.getVariant().getVariantLabel()))
+                reg(fromProto(job.getStreamSessionId())), job.getVariant().getVariantLabel()))
         .isTrue();
   }
 
@@ -1433,7 +1442,7 @@ class WorkerSessionGrpcServiceTest {
                 listener, registration(worker, sourceNamespaceId), new IgnoringResponseObserver())
             .workerSessionId();
     var job = variantJob(sourceNamespaceId);
-    assertThat(sessions.dispatch(job, Optional.empty())).isPresent();
+    assertThat(sessions.dispatch(registered(job), Optional.empty())).isPresent();
     var service = listener.service();
     var metadata =
         metadataBuilder(workerSessionId, worker, job)
@@ -1485,7 +1494,7 @@ class WorkerSessionGrpcServiceTest {
                 listener, registration(worker, sourceNamespaceId), new IgnoringResponseObserver())
             .workerSessionId();
     var job = variantJob(sourceNamespaceId);
-    assertThat(sessions.dispatch(job, Optional.empty())).isPresent();
+    assertThat(sessions.dispatch(registered(job), Optional.empty())).isPresent();
     var service = listener.service();
     var response = new SuccessfulUploadResponseObserver();
     var segmentData = new byte[segmentBytes];
@@ -1531,7 +1540,7 @@ class WorkerSessionGrpcServiceTest {
     started.upload().onError(Status.CANCELLED.asRuntimeException());
 
     assertThat(segmentFolder).isEmptyDirectory();
-    assertThat(segmentStore.segmentExists(started.streamSessionId(), started.segmentName()))
+    assertThat(segmentStore.segmentExists(reg(started.streamSessionId()), started.segmentName()))
         .isFalse();
   }
 
@@ -1628,7 +1637,7 @@ class WorkerSessionGrpcServiceTest {
                 listener, registration(worker, sourceNamespaceId), new IgnoringResponseObserver())
             .workerSessionId();
     var job = variantJob(sourceNamespaceId);
-    assertThat(sessions.dispatch(job, Optional.empty())).isPresent();
+    assertThat(sessions.dispatch(registered(job), Optional.empty())).isPresent();
     var upload = upload(listener.service(), workerId, response);
     upload.onNext(
         UploadSegmentRequest.newBuilder()
@@ -1703,7 +1712,7 @@ class WorkerSessionGrpcServiceTest {
     assertThat(result.response().error()).isNotNull();
     assertThat(Status.fromThrowable(result.response().error()).getCode())
         .isEqualTo(Status.Code.PERMISSION_DENIED);
-    assertThat(segmentStore.segmentExists(result.streamSessionId(), result.segmentName()))
+    assertThat(segmentStore.segmentExists(reg(result.streamSessionId()), result.segmentName()))
         .isFalse();
   }
 
@@ -1737,7 +1746,7 @@ class WorkerSessionGrpcServiceTest {
             listener, registration(worker, sourceNamespaceId), new IgnoringResponseObserver());
     var workerSessionId = reportingWorker.workerSessionId();
     var job = variantJob(sourceNamespaceId);
-    assertThat(sessions.dispatch(job, Optional.empty())).isPresent();
+    assertThat(sessions.dispatch(registered(job), Optional.empty())).isPresent();
     var service = listener.service();
     var response = new RecordingUploadResponseObserver();
     var segmentData = ByteString.copyFromUtf8("segment");
@@ -1847,7 +1856,7 @@ class WorkerSessionGrpcServiceTest {
     session.onNext(
         EstablishWorkerSessionRequest.newBuilder().setRegistration(registration).build());
     var job = variantJob(sourceNamespaceId).toBuilder().setDecision(decision).build();
-    assertThat(sessions.dispatch(job, Optional.empty())).isPresent();
+    assertThat(sessions.dispatch(registered(job), Optional.empty())).isPresent();
     return StartedJob.builder()
         .sessions(sessions)
         .service(service)
@@ -1875,7 +1884,7 @@ class WorkerSessionGrpcServiceTest {
 
     private boolean isRunning() {
       return sessions.isRunning(
-          fromProto(job.getStreamSessionId()), job.getVariant().getVariantLabel());
+          reg(fromProto(job.getStreamSessionId())), job.getVariant().getVariantLabel());
     }
 
     private void uploadInitializationSegment(StreamObserver<UploadSegmentResponse> response)
@@ -1895,7 +1904,7 @@ class WorkerSessionGrpcServiceTest {
 
     private boolean hasStoredInitializationSegment() {
       return segmentStore.segmentExists(
-          fromProto(job.getStreamSessionId()),
+          reg(fromProto(job.getStreamSessionId())),
           job.getVariant().getVariantLabel() + "/" + SegmentNames.INITIALIZATION_SEGMENT_NAME);
     }
   }
@@ -1918,7 +1927,7 @@ class WorkerSessionGrpcServiceTest {
             .setRegistration(registration(worker(workerId), sourceNamespaceId))
             .build());
     var job = variantJob(sourceNamespaceId).toBuilder().setDecision(streamCopyDecision()).build();
-    assertThat(sessions.dispatch(job, Optional.empty())).isPresent();
+    assertThat(sessions.dispatch(registered(job), Optional.empty())).isPresent();
     oldConnection.onError(Status.CANCELLED.asRuntimeException());
     if (reconnected) {
       var current = workerSession(service, workerId, new IgnoringResponseObserver());
@@ -1926,7 +1935,7 @@ class WorkerSessionGrpcServiceTest {
           EstablishWorkerSessionRequest.newBuilder()
               .setRegistration(registration(worker(workerId), sourceNamespaceId))
               .build());
-      assertThat(sessions.dispatch(job, Optional.empty())).isPresent();
+      assertThat(sessions.dispatch(registered(job), Optional.empty())).isPresent();
     }
 
     oldConnection.onNext(
@@ -1937,11 +1946,11 @@ class WorkerSessionGrpcServiceTest {
                     .setFailure(JobAttemptFailure.JOB_ATTEMPT_FAILURE_OUTPUT_MISMATCH))
             .build());
 
-    assertThat(sessions.terminalFailure(fromProto(job.getStreamSessionId()))).isEmpty();
+    assertThat(sessions.terminalFailure(reg(fromProto(job.getStreamSessionId())))).isEmpty();
     assertThat(events.getEventsOfType(VideoCopyOutputMismatchEvent.class)).isEmpty();
     assertThat(
             sessions.isRunning(
-                fromProto(job.getStreamSessionId()), job.getVariant().getVariantLabel()))
+                reg(fromProto(job.getStreamSessionId())), job.getVariant().getVariantLabel()))
         .isEqualTo(reconnected);
   }
 
@@ -1974,7 +1983,7 @@ class WorkerSessionGrpcServiceTest {
             .build());
     var job = variantJob(sourceNamespaceId).toBuilder().setDecision(streamCopyDecision()).build();
     if (running) {
-      assertThat(sessions.dispatch(job, Optional.empty())).isPresent();
+      assertThat(sessions.dispatch(registered(job), Optional.empty())).isPresent();
     }
 
     connection.onNext(
@@ -1986,7 +1995,7 @@ class WorkerSessionGrpcServiceTest {
 
     var progressed =
         JobAttemptProgressedEvent.builder()
-            .streamSessionId(fromProto(job.getStreamSessionId()))
+            .registration(reg(fromProto(job.getStreamSessionId())))
             .jobAttemptId(fromProto(job.getJobAttemptId()))
             .variantLabel(job.getVariant().getVariantLabel())
             .build();
@@ -2032,7 +2041,7 @@ class WorkerSessionGrpcServiceTest {
                 listener, registration(worker, sourceNamespaceId), new IgnoringResponseObserver())
             .workerSessionId();
     var job = variantJob(sourceNamespaceId);
-    assertThat(sessions.dispatch(job, Optional.empty())).isPresent();
+    assertThat(sessions.dispatch(registered(job), Optional.empty())).isPresent();
     var service = listener.service();
 
     for (var segmentName : List.of("init.mp4", "segment0.m4s", "segment1.m4s")) {
@@ -2054,12 +2063,12 @@ class WorkerSessionGrpcServiceTest {
     var streamSessionId = fromProto(job.getStreamSessionId());
     assertThat(events.getEventsOfType(MediaSegmentStoredEvent.class))
         .containsExactly(
-            new MediaSegmentStoredEvent(streamSessionId, "720p/segment0.m4s"),
-            new MediaSegmentStoredEvent(streamSessionId, "720p/segment1.m4s"))
+            new MediaSegmentStoredEvent(reg(streamSessionId), "720p/segment0.m4s"),
+            new MediaSegmentStoredEvent(reg(streamSessionId), "720p/segment1.m4s"))
         .allSatisfy(announced ->
             assertThat(
                     segmentStore.segmentExists(
-                        announced.streamSessionId(), announced.storedSegmentName()))
+                        announced.registration(), announced.storedSegmentName()))
                 .as("the segment store keeps %s", announced.storedSegmentName())
                 .isTrue());
   }
@@ -2084,7 +2093,7 @@ class WorkerSessionGrpcServiceTest {
                 listener, registration(worker, sourceNamespaceId), new IgnoringResponseObserver())
             .workerSessionId();
     var job = variantJob(sourceNamespaceId);
-    assertThat(sessions.dispatch(job, Optional.empty())).isPresent();
+    assertThat(sessions.dispatch(registered(job), Optional.empty())).isPresent();
     var service = listener.service();
 
     for (var segmentBytes : List.of(new byte[] {1}, new byte[] {2})) {
@@ -2129,7 +2138,7 @@ class WorkerSessionGrpcServiceTest {
             listener, registration(worker, sourceNamespaceId), new IgnoringResponseObserver());
     var workerSessionId = reportingWorker.workerSessionId();
     var job = variantJob(sourceNamespaceId);
-    assertThat(sessions.dispatch(job, Optional.empty())).isPresent();
+    assertThat(sessions.dispatch(registered(job), Optional.empty())).isPresent();
     var service = listener.service();
     var upload = upload(service, workerId, new RecordingUploadResponseObserver());
     upload.onNext(
@@ -2148,7 +2157,7 @@ class WorkerSessionGrpcServiceTest {
 
     var progressed =
         JobAttemptProgressedEvent.builder()
-            .streamSessionId(fromProto(job.getStreamSessionId()))
+            .registration(reg(fromProto(job.getStreamSessionId())))
             .jobAttemptId(fromProto(job.getJobAttemptId()))
             .variantLabel(job.getVariant().getVariantLabel())
             .build();
@@ -2181,7 +2190,7 @@ class WorkerSessionGrpcServiceTest {
             .setRegistration(registration(worker(workerId), sourceNamespaceId))
             .build());
     var job = variantJob(sourceNamespaceId).toBuilder().setDecision(streamCopyDecision()).build();
-    assertThat(sessions.dispatch(job, Optional.empty())).isPresent();
+    assertThat(sessions.dispatch(registered(job), Optional.empty())).isPresent();
 
     sessions.close();
     connection.onNext(

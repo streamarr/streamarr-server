@@ -10,7 +10,7 @@ import lombok.NonNull;
 
 @Builder
 public record TranscodeRequest(
-    @NonNull UUID sessionId,
+    @NonNull StreamSessionRegistration registration,
     UUID attemptId,
     @NonNull Path sourcePath,
     @NonNull Optional<Duration> keyframeSeekPosition,
@@ -51,6 +51,10 @@ public record TranscodeRequest(
     if (attemptId == null) {
       attemptId = UUID.randomUUID();
     }
+  }
+
+  public UUID sessionId() {
+    return registration.streamSessionId();
   }
 
   /**

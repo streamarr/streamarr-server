@@ -5,6 +5,7 @@ import com.streamarr.server.domain.streaming.MediaTimeRange;
 import com.streamarr.server.domain.streaming.ShortCopy;
 import com.streamarr.server.domain.streaming.StreamDelivery;
 import com.streamarr.server.domain.streaming.StreamSession;
+import com.streamarr.server.domain.streaming.StreamSessionRegistration;
 import com.streamarr.server.domain.streaming.TranscodeDecision;
 import com.streamarr.server.domain.streaming.TranscodeHandle;
 import com.streamarr.server.domain.streaming.TranscodeStatus;
@@ -434,7 +435,8 @@ public class ProducerLifecycleService {
   }
 
   private void requestMedia(SegmentRequest request, int index, SessionVariantsLookup lookup) {
-    if (offered(request).isEmpty()) {
+    var found = offered(request);
+    if (found.isEmpty()) {
       return;
     }
 
@@ -446,7 +448,7 @@ public class ProducerLifecycleService {
     }
 
     if (switches.requested(request)) {
-      eventPublisher.publishEvent(new RequestedVariantChangedEvent(sessionId));
+      eventPublisher.publishEvent(new RequestedVariantChangedEvent(found.get().registration()));
     }
 
     offered(request).ifPresent(variant -> owner.get().keepForSwitchBack(variant, index));
@@ -657,7 +659,7 @@ public class ProducerLifecycleService {
       return false;
     }
 
-    dispatch.getExecutor().stop(session.getSessionId());
+    dispatch.getExecutor().stop(session.getRegistration());
     switches.dropCandidate(sessionId);
     session.suspendActiveVariants();
     runtimeRegistry.save(session);
@@ -669,12 +671,12 @@ public class ProducerLifecycleService {
   }
 
   /**
-   * Removes the session from the registry under the session mutex, so an in-flight replace either
-   * completes (and its saved session is removed here) or observes the removal — a destroyed session
-   * can never be resurrected by a racing save.
+   * Removes the session from the registry under the session mutex and returns it, so an in-flight
+   * replace either completes (and its saved session is removed here) or observes the removal — a
+   * destroyed session can never be resurrected by a racing save.
    */
-  public boolean removeSession(UUID sessionId) {
-    return retire(sessionId, () -> runtimeRegistry.removeById(sessionId)).isPresent();
+  public Optional<StreamSession> removeSession(UUID sessionId) {
+    return retire(sessionId, () -> runtimeRegistry.removeById(sessionId));
   }
 
   /** {@link #removeSession}, but only when no request reached the session since the cutoff. */
@@ -701,12 +703,13 @@ public class ProducerLifecycleService {
    * Stops every producer of a session already removed from the registry. Taking the mutex closes
    * the window where a concurrent replace could start a producer for a destroyed session.
    */
-  public void stopForDestroy(UUID sessionId) {
+  public void stopForDestroy(@NonNull StreamSessionRegistration registration) {
+    var sessionId = registration.streamSessionId();
     withSessionLock(
         sessionId,
         () -> {
           try {
-            dispatch.getExecutor().destroySession(sessionId);
+            dispatch.getExecutor().destroySession(registration);
           } finally {
             // Seek state belongs to the stopped attempts. Delivery cleanup can outlive this
             // registration.
@@ -788,8 +791,15 @@ public class ProducerLifecycleService {
         });
   }
 
+  // Two threads that each hold one stream session's mutex and wait for the other's wait forever.
   private <T> T withSessionLock(UUID sessionId, Supplier<T> action) {
     var lock = sessionMutex.getMutex(sessionId);
+    if (!lock.isHeldByCurrentThread() && sessionMutex.isAnyMutexHeldByCurrentThread()) {
+      throw new IllegalStateException(
+          "Another stream session's mutex is held while taking the mutex of stream session "
+              + sessionId);
+    }
+
     lock.lock();
     try {
       return action.get();

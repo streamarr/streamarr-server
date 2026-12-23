@@ -1,5 +1,6 @@
 package com.streamarr.server.services.streaming.remote;
 
+import static com.streamarr.server.fixtures.Registrations.reg;
 import static com.streamarr.server.fixtures.RemoteWorkerFixtures.SOURCE_NAMESPACE_ID;
 import static com.streamarr.server.fixtures.RemoteWorkerFixtures.keyframeVerifiedHardwareEncoder;
 import static com.streamarr.server.fixtures.RemoteWorkerFixtures.softwareEncoder;
@@ -129,7 +130,7 @@ class DispatchToNextWorkerTest {
 
   private static TranscodeRequest h264Encode() {
     return TranscodeRequest.builder()
-        .sessionId(UUID.randomUUID())
+        .registration(reg(UUID.randomUUID()))
         .sourcePath(Path.of("/media/movie.mkv"))
         .transcodeDecision(StreamSessionFixture.fullTranscodeDecision("h264"))
         .build();
@@ -137,7 +138,7 @@ class DispatchToNextWorkerTest {
 
   private static JobAttemptProgressedEvent progressOf(VariantJob job) {
     return JobAttemptProgressedEvent.builder()
-        .streamSessionId(fromProto(job.getStreamSessionId()))
+        .registration(reg(fromProto(job.getStreamSessionId())))
         .jobAttemptId(fromProto(job.getJobAttemptId()))
         .variantLabel(job.getVariant().getVariantLabel())
         .build();

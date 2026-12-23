@@ -70,7 +70,7 @@ abstract sealed class VariantLifecycle permits CopyVariantLifecycle, EncodeVaria
     if (media.session().isFinishedResume()
         || media.handle().isPresent()
         || media.unadvertised(name)
-        || executor().hasHardwareEncoderFailed(media.id(), media.label())) {
+        || executor().hasHardwareEncoderFailed(media.registration(), media.label())) {
       return false;
     }
 
@@ -111,7 +111,7 @@ abstract sealed class VariantLifecycle permits CopyVariantLifecycle, EncodeVaria
 
   // A producer can already have ended. Only its own handle may be retired or replaced.
   private boolean stopAndCheckCurrentAttempt(VariantMedia media, UUID expected) {
-    executor().stopVariant(media.id(), media.label(), expected);
+    executor().stopVariant(media.registration(), media.label(), expected);
     return media.current(expected).isPresent();
   }
 
@@ -166,7 +166,7 @@ abstract sealed class VariantLifecycle permits CopyVariantLifecycle, EncodeVaria
 
   final boolean canProduceWithoutRelocation(VariantMedia media, int index) {
     return media.handle().isPresent()
-        && executor().isRunning(media.id(), media.label())
+        && executor().isRunning(media.registration(), media.label())
         && media.attemptToRelocate(SegmentNames.mediaSegmentName(index)).isEmpty();
   }
 
@@ -291,12 +291,12 @@ abstract sealed class VariantLifecycle permits CopyVariantLifecycle, EncodeVaria
       return new Finished(end.get());
     }
 
-    if (executor().terminalFailure(media.id()).isPresent()) {
+    if (executor().terminalFailure(media.registration()).isPresent()) {
       media.handle().ifPresent(handle -> exhaust(media, handle.attemptId()));
       return new Finished(RecoveryResult.EXHAUSTED);
     }
 
-    if (executor().hasHardwareEncoderFailed(media.id(), media.label())) {
+    if (executor().hasHardwareEncoderFailed(media.registration(), media.label())) {
       return new Finished(RecoveryResult.HARDWARE_ENCODER_FAILED);
     }
 
@@ -359,7 +359,7 @@ abstract sealed class VariantLifecycle permits CopyVariantLifecycle, EncodeVaria
 
     var handle = media.handle().orElseThrow();
     delivery.syncProgress(handle, media::stored, clock.instant());
-    var running = executor().isRunning(media.id(), media.label());
+    var running = executor().isRunning(media.registration(), media.label());
     var reason = replacementReason(running, pending.positioning(), media.session());
     if (runsWithoutStall(running, media) || !isReplaceableStatus(handle, media.session(), reason)) {
       return new Finished(RecoveryResult.WAITING);
@@ -494,7 +494,7 @@ abstract sealed class VariantLifecycle permits CopyVariantLifecycle, EncodeVaria
     // Only an observed stall licenses stopping a live producer.
     return reason == ReplacementReason.STALLED
         ? stopAndCheckCurrentAttempt(media, observed)
-        : !executor().isRunning(media.id(), media.label());
+        : !executor().isRunning(media.registration(), media.label());
   }
 
   private Optional<StartRefusal> dispatchReplacementAttempt(ReplacementAttempt attempt) {

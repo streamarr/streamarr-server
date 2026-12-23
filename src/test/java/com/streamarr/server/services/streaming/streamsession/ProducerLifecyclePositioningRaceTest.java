@@ -80,7 +80,9 @@ class ProducerLifecyclePositioningRaceTest {
           executor.submit(() -> raceGate.blockAtLock(() -> recover(session, "segment100.m4s")));
       try {
         raceGate.awaitBlocked();
-        assertThat(lifecycle.removeSession(session.getSessionId())).isTrue();
+        assertThat(lifecycle.removeSession(session.getSessionId()))
+            .map(StreamSession::getRegistration)
+            .contains(session.getRegistration());
       } finally {
         raceGate.release();
       }
@@ -104,7 +106,7 @@ class ProducerLifecyclePositioningRaceTest {
           executor.submit(() -> raceGate.blockAtLock(() -> recover(session, "segment100.m4s")));
       try {
         raceGate.awaitBlocked();
-        segmentStore.addSegment(session.getSessionId(), "segment100.m4s", new byte[] {0x47});
+        segmentStore.addSegment(session.getRegistration(), "segment100.m4s", new byte[] {0x47});
       } finally {
         raceGate.release();
       }
@@ -112,7 +114,7 @@ class ProducerLifecyclePositioningRaceTest {
     }
 
     assertThat(transcodeExecutor.getStartedRequests()).hasSize(startsBefore);
-    assertThat(StoredSegments.bytes(segmentStore, session.getSessionId(), "segment100.m4s"))
+    assertThat(StoredSegments.bytes(segmentStore, session.getRegistration(), "segment100.m4s"))
         .containsExactly(0x47);
   }
 
@@ -130,7 +132,7 @@ class ProducerLifecyclePositioningRaceTest {
           executor.submit(() -> raceGate.blockAtLock(() -> recover(session, "segment100.m4s")));
       try {
         raceGate.awaitBlocked();
-        segmentStore.addSegment(session.getSessionId(), "segment96.m4s", new byte[] {0x47});
+        segmentStore.addSegment(session.getRegistration(), "segment96.m4s", new byte[] {0x47});
         publishedByRunningJobAttempt(session, "segment96.m4s", transcodeExecutor)
             .ifPresent(publications::onMediaSegmentPublished);
       } finally {
@@ -178,7 +180,9 @@ class ProducerLifecyclePositioningRaceTest {
           executor.submit(() -> raceGate.blockAtLock(() -> recover(session, "segment5.m4s")));
       try {
         raceGate.awaitBlocked();
-        assertThat(lifecycle.removeSession(session.getSessionId())).isTrue();
+        assertThat(lifecycle.removeSession(session.getSessionId()))
+            .map(StreamSession::getRegistration)
+            .contains(session.getRegistration());
       } finally {
         raceGate.release();
       }

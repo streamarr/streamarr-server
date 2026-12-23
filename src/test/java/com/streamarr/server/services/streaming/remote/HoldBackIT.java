@@ -409,7 +409,9 @@ class HoldBackIT {
     publications.awaitPausedPublication();
     var attemptId = ProtoUuid.fromProto(playing.job().getJobAttemptId());
     try (var waitingStop =
-        BoundedTask.start(() -> sessions.stopVariant(playing.sessionId(), "480p", attemptId))) {
+        BoundedTask.start(() ->
+            sessions.stopVariant(
+                registry.registrationOf(playing.sessionId()), "480p", attemptId))) {
       await().atMost(REQUEST_LIMIT).until(waitingStop::isBlockedOnAMonitor);
 
       var delivery = request(playing.sessionId(), segmentName(6)).await(Duration.ofSeconds(2));

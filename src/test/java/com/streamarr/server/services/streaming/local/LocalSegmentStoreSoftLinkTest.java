@@ -1,5 +1,6 @@
 package com.streamarr.server.services.streaming.local;
 
+import static com.streamarr.server.fixtures.Registrations.reg;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.assertj.core.api.Assertions.catchThrowable;
@@ -48,12 +49,12 @@ class LocalSegmentStoreSoftLinkTest {
       throws IOException {
     var store = new LocalSegmentStore(segmentFolder);
     var sessionId = UUID.randomUUID();
-    store.storeSegment(sessionId, "segment0.m4s", "segment".getBytes());
+    store.storeSegment(reg(sessionId), "segment0.m4s", "segment".getBytes());
     var sessionDirectory = StreamSessionFolders.onlyIn(segmentFolder);
     var outsideFile = Files.write(outside.resolve("movie.mkv"), "media".getBytes());
     Files.createSymbolicLink(sessionDirectory.resolve("link"), outside);
 
-    store.deleteSession(sessionId);
+    store.deleteSession(reg(sessionId));
 
     assertThat(outsideFile).exists();
     assertThat(sessionDirectory).doesNotExist();
@@ -107,7 +108,7 @@ class LocalSegmentStoreSoftLinkTest {
       var store = new LocalSegmentStore(linkingVolume.getPath("/segments"));
       var sessionId = UUID.randomUUID();
 
-      store.storeSegment(sessionId, "segment0.m4s", UPLOAD);
+      store.storeSegment(reg(sessionId), "segment0.m4s", UPLOAD);
 
       assertThat(mediaFile)
           .as("the media file that the soft link points to")
@@ -134,7 +135,7 @@ class LocalSegmentStoreSoftLinkTest {
       var store = new LocalSegmentStore(linkingVolume.getPath("/segments"));
       var sessionId = UUID.randomUUID();
 
-      store.storeSegment(sessionId, "segment0.m4s", UPLOAD);
+      store.storeSegment(reg(sessionId), "segment0.m4s", UPLOAD);
 
       assertThat(mediaFile)
           .as("the media file that the soft link points to")
@@ -165,9 +166,9 @@ class LocalSegmentStoreSoftLinkTest {
               placingSoftLinksAtFreeNamesDirectlyInside(
                   volume.getPath("/segments"), mediaFile, Integer.MAX_VALUE));
       var store = new LocalSegmentStore(linkingVolume.getPath("/segments"));
-      var sessionId = UUID.randomUUID();
+      var registration = reg(UUID.randomUUID());
 
-      assertThatThrownBy(() -> store.prepareSegment(sessionId, "segment0.m4s"))
+      assertThatThrownBy(() -> store.prepareSegment(registration, "segment0.m4s"))
           .isInstanceOf(UncheckedIOException.class);
 
       assertThat(mediaFile)
@@ -195,7 +196,7 @@ class LocalSegmentStoreSoftLinkTest {
       var sessionId = UUID.randomUUID();
 
       var failure =
-          catchThrowable(() -> store.storeSegment(sessionId, "720p/segment0.m4s", UPLOAD));
+          catchThrowable(() -> store.storeSegment(reg(sessionId), "720p/segment0.m4s", UPLOAD));
 
       assertThat(library).as("the folder that the soft link points to").isEmptyDirectory();
       assertThat(failure).isInstanceOf(UncheckedIOException.class);
@@ -214,11 +215,12 @@ class LocalSegmentStoreSoftLinkTest {
       throws IOException {
     var store = new LocalSegmentStore(segmentFolder);
     var sessionId = UUID.randomUUID();
-    store.storeSegment(sessionId, "init.mp4", "ftyp moov".getBytes());
+    store.storeSegment(reg(sessionId), "init.mp4", "ftyp moov".getBytes());
     var sessionFolder = StreamSessionFolders.onlyIn(segmentFolder);
     Files.createSymbolicLink(sessionFolder.resolve("720p"), outside);
 
-    var failure = catchThrowable(() -> store.storeSegment(sessionId, "720p/segment0.m4s", UPLOAD));
+    var failure =
+        catchThrowable(() -> store.storeSegment(reg(sessionId), "720p/segment0.m4s", UPLOAD));
 
     assertThat(outside).as("the folder that the soft link points to").isEmptyDirectory();
     assertThat(failure).isInstanceOf(UncheckedIOException.class);
@@ -235,12 +237,12 @@ class LocalSegmentStoreSoftLinkTest {
       throws IOException {
     var store = new LocalSegmentStore(segmentFolder);
     var sessionId = UUID.randomUUID();
-    store.storeSegment(sessionId, "init.mp4", "ftyp moov".getBytes());
+    store.storeSegment(reg(sessionId), "init.mp4", "ftyp moov".getBytes());
     var sessionFolder = StreamSessionFolders.onlyIn(segmentFolder);
     Files.createSymbolicLink(sessionFolder.resolve("audio"), outside);
 
     var failure =
-        catchThrowable(() -> store.storeSegment(sessionId, "audio/2/segment0.m4s", UPLOAD));
+        catchThrowable(() -> store.storeSegment(reg(sessionId), "audio/2/segment0.m4s", UPLOAD));
 
     assertThat(outside).as("the folder that the soft link points to").isEmptyDirectory();
     assertThat(failure).isInstanceOf(UncheckedIOException.class);
@@ -257,12 +259,13 @@ class LocalSegmentStoreSoftLinkTest {
       throws IOException {
     var store = new LocalSegmentStore(segmentFolder);
     var sessionId = UUID.randomUUID();
-    store.storeSegment(sessionId, "init.mp4", "ftyp moov".getBytes());
+    store.storeSegment(reg(sessionId), "init.mp4", "ftyp moov".getBytes());
     var sessionFolder = StreamSessionFolders.onlyIn(segmentFolder);
     MoreFiles.deleteRecursively(sessionFolder);
     Files.createSymbolicLink(sessionFolder, outside);
 
-    var failure = catchThrowable(() -> store.storeSegment(sessionId, "720p/segment0.m4s", UPLOAD));
+    var failure =
+        catchThrowable(() -> store.storeSegment(reg(sessionId), "720p/segment0.m4s", UPLOAD));
 
     assertThat(outside).as("the folder that the soft link points to").isEmptyDirectory();
     assertThat(failure).isInstanceOf(UncheckedIOException.class);

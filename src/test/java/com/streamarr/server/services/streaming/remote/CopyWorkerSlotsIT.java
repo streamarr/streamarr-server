@@ -59,6 +59,7 @@ class CopyWorkerSlotsIT {
 
   private static final Path SOURCE_ROOT = Path.of("/media");
 
+  private final FakeRuntimeStreamSessionRegistry registry = new FakeRuntimeStreamSessionRegistry();
   private final FakeMediaFileRepository mediaFiles = new FakeMediaFileRepository();
   private final FakeMediaFileContainerInfoRepository probeResults =
       new FakeMediaFileContainerInfoRepository();
@@ -87,7 +88,6 @@ class CopyWorkerSlotsIT {
     var properties =
         StreamingProperties.builder().targetSegmentDuration(Duration.ofSeconds(6)).build();
     var transcodeExecutor = new RemoteTranscodeExecutor(sessions, SOURCE_NAMESPACE_ID, SOURCE_ROOT);
-    var registry = new FakeRuntimeStreamSessionRegistry();
     var rig =
         StreamingRigFixture.streamingRigBuilder()
             .transcodeExecutor(transcodeExecutor)
@@ -158,7 +158,8 @@ class CopyWorkerSlotsIT {
         .allSatisfy(job ->
             assertThat(
                     sessions.isRunning(
-                        fromProto(job.getStreamSessionId()), job.getVariant().getVariantLabel()))
+                        registry.registrationOf(fromProto(job.getStreamSessionId())),
+                        job.getVariant().getVariantLabel()))
                 .isTrue());
     assertThat(rejectionOf(secondEncode))
         .isInstanceOf(CreateStreamSessionRejection.TranscodeCapacityUnavailable.class);

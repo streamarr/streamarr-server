@@ -152,7 +152,7 @@ class HlsEncodedEndSmokeTest {
     }
 
     workerFixture.stopStreamSessionsAndClose(
-        runtimeRegistry.findAll().stream().map(StreamSession::getSessionId).toList());
+        runtimeRegistry.findAll().stream().map(StreamSession::getRegistration).toList());
   }
 
   // 288 frames at 23.976 fps end the video at 12.012 s, and no frame starts after 12 s.
@@ -222,7 +222,7 @@ class HlsEncodedEndSmokeTest {
           .isInstanceOf(SegmentDelivery.Ready.class);
       // AAC carries 1,024 samples per packet; interval boundaries can split one packet.
       var media =
-          Fmp4Fixture.withInitializationSegment(segmentStore, session.getSessionId(), segment);
+          Fmp4Fixture.withInitializationSegment(segmentStore, session.getRegistration(), segment);
       assertThat(Fmp4Fixture.audioSampleCount(media) * 1_024.0 / 48_000)
           .as("seconds of audio in %s", segment)
           .isCloseTo(6.0, within(1_024.0 / 48_000));
@@ -402,7 +402,7 @@ class HlsEncodedEndSmokeTest {
         Files.write(
             temporaryDirectory.resolve("decodable-" + segmentName + ".mp4"),
             Fmp4Fixture.withInitializationSegment(
-                segmentStore, session.getSessionId(), segmentName));
+                segmentStore, session.getRegistration(), segmentName));
     return workerFixture.worker().decodedVideoFrameCount(media);
   }
 
@@ -411,7 +411,7 @@ class HlsEncodedEndSmokeTest {
         Files.write(
             temporaryDirectory.resolve("audible-" + segmentName + ".mp4"),
             Fmp4Fixture.withInitializationSegment(
-                segmentStore, session.getSessionId(), segmentName));
+                segmentStore, session.getRegistration(), segmentName));
     return workerFixture.worker().audioPacketHashes(media).size();
   }
 
