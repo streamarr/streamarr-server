@@ -23,7 +23,19 @@ sealed interface NextStep {
       @NonNull Set<StreamSessionRegistration> registrations,
       @NonNull Announcement announcement,
       @NonNull Optional<Retirement> retirement)
-      implements NextStep {}
+      implements NextStep {
+
+    public StopStreamSessions {
+      if (registrations.isEmpty() && retirement.isEmpty()) {
+        throw new IllegalArgumentException("A step that stops stream sessions names one");
+      }
+
+      if (announcement == Announcement.NONE && retirement.isPresent()) {
+        throw new IllegalArgumentException(
+            "Subscribers hear that another format attempt follows or that playback ended");
+      }
+    }
+  }
 
   /**
    * Stops {@code retired}, which can hold the transcode slot that its {@code successor} needs, and
