@@ -10,8 +10,8 @@ import lombok.NonNull;
 import lombok.With;
 
 /**
- * What the failures of a playback session taught it, and what follows one (ADR 0052). It knows no
- * track switch: the playback session first decides whether a failure belongs to one.
+ * What the failures of a playback session taught it, and what follows one (ADR 0052). It sees no
+ * open track switch: the playback session first decides whether a failure belongs to one.
  */
 @With(AccessLevel.PRIVATE)
 record FormatRecovery(@NonNull FormatRecoveryPolicy policy, @NonNull FormatFailureHistory history) {
@@ -86,8 +86,9 @@ record FormatRecovery(@NonNull FormatRecoveryPolicy policy, @NonNull FormatFailu
   }
 
   /**
-   * What follows {@code failure} of {@code current}. The streaming service {@code found} what a
-   * pending stream session plays, and {@code next} registers the one that can follow.
+   * What follows {@code failure} of {@code current}. Call it only for a failure that playback does
+   * not ignore. The streaming service {@code found} what a pending stream session plays, and {@code
+   * next} registers the one that can follow.
    */
   Outcome after(
       @NonNull StreamSessionFailure failure,
