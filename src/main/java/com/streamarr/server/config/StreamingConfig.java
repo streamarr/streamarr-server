@@ -96,14 +96,12 @@ public class StreamingConfig {
   @Bean
   public SeekPriority seekPriority(
       TranscodeExecutor transcodeExecutor,
-      SegmentStore segmentStore,
       StreamingProperties properties,
       RuntimeStreamSessionRegistry runtimeRegistry,
       HeldSegmentRequests heldSegmentRequests,
       MeterRegistry meterRegistry) {
     return SeekPriority.builder()
         .transcodeExecutor(transcodeExecutor)
-        .segmentStore(segmentStore)
         .properties(properties)
         .runtimeRegistry(runtimeRegistry)
         .heldRequests(heldSegmentRequests)

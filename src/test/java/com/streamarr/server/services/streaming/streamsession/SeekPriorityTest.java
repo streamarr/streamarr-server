@@ -11,9 +11,9 @@ import static org.assertj.core.api.Assertions.assertThatNullPointerException;
 import com.streamarr.server.domain.streaming.ExecutionTargetId;
 import com.streamarr.server.domain.streaming.StreamSession;
 import com.streamarr.server.domain.streaming.TranscodeHandle;
+import com.streamarr.server.domain.streaming.TranscodeRequest;
 import com.streamarr.server.domain.streaming.TranscodeStatus;
 import com.streamarr.server.fakes.FakeRuntimeStreamSessionRegistry;
-import com.streamarr.server.fakes.FakeSegmentStore;
 import com.streamarr.server.fakes.FakeTranscodeExecutor;
 import com.streamarr.server.properties.StreamingProperties;
 import com.streamarr.server.services.streaming.SegmentRequest;
@@ -34,13 +34,11 @@ class SeekPriorityTest {
   private static final Duration BOUND = Duration.ofSeconds(2);
 
   private final FakeTranscodeExecutor transcodeExecutor = new FakeTranscodeExecutor();
-  private final FakeSegmentStore segmentStore = new FakeSegmentStore();
   private final FakeRuntimeStreamSessionRegistry runtimeRegistry =
       new FakeRuntimeStreamSessionRegistry();
   private final SeekPriority seekPriority =
       seekPriorityBuilder()
           .transcodeExecutor(transcodeExecutor)
-          .segmentStore(segmentStore)
           .runtimeRegistry(runtimeRegistry)
           .properties(StreamingProperties.builder().build())
           .build();
@@ -103,17 +101,9 @@ class SeekPriorityTest {
     var handle = TranscodeHandle.remoteDispatch(UUID.randomUUID(), TranscodeStatus.ACTIVE, 10);
     session.setHandle(handle);
     runtimeRegistry.save(session);
-    segmentStore.addSegment(reg(sessionId), "segment9.m4s", new byte[] {1});
+    publish(sessionId, UUID.randomUUID(), 9, 9);
     seekPriority.jobAttemptStarted(session, StreamSession.defaultVariant(), handle);
-    segmentStore.addSegment(reg(sessionId), "segment10.m4s", new byte[] {1});
-    seekPriority.mediaSegmentPublished(
-        MediaSegmentPublishedEvent.builder()
-            .registration(reg(sessionId))
-            .jobAttemptId(handle.attemptId())
-            .variantLabel(StreamSession.defaultVariant())
-            .segmentIndex(10)
-            .executionTarget(new ExecutionTargetId("worker-a"))
-            .build());
+    publish(sessionId, handle.attemptId(), 10, 10);
 
     var storedSegmentBeforeItsFirst =
         seekPriority.runningJobAttemptHasStored(session, StreamSession.defaultVariant(), 9);
@@ -137,7 +127,7 @@ class SeekPriorityTest {
     var sessionId = session.getSessionId();
     session.setHandle(TranscodeHandle.remoteDispatch(UUID.randomUUID(), TranscodeStatus.ACTIVE, 0));
     runtimeRegistry.save(session);
-    segmentStore.addSegment(reg(sessionId), "segment10.m4s", new byte[] {1});
+    publish(sessionId, UUID.randomUUID(), 10, 10);
     var replacement = TranscodeHandle.remoteDispatch(UUID.randomUUID(), TranscodeStatus.ACTIVE, 20);
     seekPriority.jobAttemptStarted(session, StreamSession.defaultVariant(), replacement);
 
@@ -161,5 +151,61 @@ class SeekPriorityTest {
     assertThatNullPointerException()
         .isThrownBy(() -> seekPriority.runningJobAttemptHasStored(session, null, 0))
         .withMessageContaining("variantLabel");
+  }
+
+  @Test
+  @DisplayName(
+      "Should name a job attempt whose first uploads arrive before its start is noted when a seek"
+          + " needs its CPU")
+  void shouldNameAJobAttemptWhoseFirstUploadsArriveBeforeItsStartIsNotedWhenASeekNeedsItsCpu() {
+    var steady = playingFrom(20);
+    var attemptId = steady.getHandle().orElseThrow().attemptId();
+    seekPriority.mediaSegmentRequested(steady.getSessionId(), 20);
+    publish(steady.getSessionId(), attemptId, 20, 21);
+    seekPriority.jobAttemptStarted(
+        steady, StreamSession.defaultVariant(), steady.getHandle().orElseThrow());
+    publish(steady.getSessionId(), attemptId, 22, 30);
+
+    seek();
+
+    assertThat(transcodeExecutor.yields().getLast().jobAttemptIds()).containsExactly(attemptId);
+  }
+
+  private void seek() {
+    var seeking = playingFrom(100);
+    seekPriority.seekStarted(
+        SegmentRequest.builder()
+            .sessionId(seeking.getSessionId())
+            .variantLabel(StreamSession.defaultVariant())
+            .segmentName("segment100.m4s")
+            .build());
+    seekPriority.variantChanged(seeking, StreamSession.defaultVariant());
+  }
+
+  private StreamSession playingFrom(int startSequenceNumber) {
+    var session = defaultSessionBuilder().build();
+    session.setHandle(
+        transcodeExecutor.start(
+            TranscodeRequest.builder()
+                .registration(session.getRegistration())
+                .sourcePath(session.getSourcePath())
+                .transcodeDecision(session.getTranscodeDecision())
+                .startSequenceNumber(startSequenceNumber)
+                .build()));
+    runtimeRegistry.save(session);
+    return session;
+  }
+
+  private void publish(UUID sessionId, UUID attemptId, int firstSegment, int lastSegment) {
+    for (var index = firstSegment; index <= lastSegment; index++) {
+      seekPriority.mediaSegmentPublished(
+          MediaSegmentPublishedEvent.builder()
+              .registration(reg(sessionId))
+              .jobAttemptId(attemptId)
+              .variantLabel(StreamSession.defaultVariant())
+              .segmentIndex(index)
+              .executionTarget(ExecutionTargetId.LOCAL)
+              .build());
+    }
   }
 }

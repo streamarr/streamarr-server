@@ -11,7 +11,6 @@ import com.streamarr.server.properties.StreamingProperties;
 import com.streamarr.server.services.streaming.HeldRequestQuery;
 import com.streamarr.server.services.streaming.RuntimeStreamSessionRegistry;
 import com.streamarr.server.services.streaming.SegmentRequest;
-import com.streamarr.server.services.streaming.SegmentStore;
 import com.streamarr.server.services.streaming.TranscodeExecutor;
 import com.streamarr.server.services.streaming.events.MediaSegmentPublishedEvent;
 import com.streamarr.server.services.streaming.segment.MediaSegmentTimelines;
@@ -52,7 +51,6 @@ public class SeekPriority {
       "streamarr.streaming.seek_yielded_job_attempts";
 
   private final TranscodeExecutor transcodeExecutor;
-  private final SegmentStore segmentStore;
   private final RuntimeStreamSessionRegistry runtimeRegistry;
   private final HeldRequestQuery heldRequests;
   private final StreamingProperties properties;
@@ -67,19 +65,17 @@ public class SeekPriority {
   private final Map<UUID, Integer> newestRequestedSegments = new HashMap<>();
   private final Map<UUID, Instant> latestSeeks = new HashMap<>();
   private final Map<ExecutionTargetId, Set<UUID>> yielding = new HashMap<>();
-  private final Map<VariantKey, OwnOutput> ownOutputs = new HashMap<>();
+  private final Map<VariantKey, VariantOutput> outputs = new HashMap<>();
 
   @Builder
   private SeekPriority(
       @NonNull TranscodeExecutor transcodeExecutor,
-      @NonNull SegmentStore segmentStore,
       @NonNull RuntimeStreamSessionRegistry runtimeRegistry,
       @NonNull HeldRequestQuery heldRequests,
       @NonNull StreamingProperties properties,
       @NonNull MeterRegistry meterRegistry,
       Clock clock) {
     this.transcodeExecutor = transcodeExecutor;
-    this.segmentStore = segmentStore;
     this.runtimeRegistry = runtimeRegistry;
     this.heldRequests = heldRequests;
     this.properties = properties;
@@ -97,6 +93,15 @@ public class SeekPriority {
   }
 
   private record VariantKey(UUID sessionId, String variantLabel) {}
+
+  // The segments that uploads of any of the variant's job attempts stored, and its newest job
+  // attempt's own output, unknown while the first uploads come before that attempt's start is
+  // noted.
+  private static final class VariantOutput {
+
+    private final Set<Integer> stored = new HashSet<>();
+    private Optional<OwnOutput> newest = Optional.empty();
+  }
 
   // A job attempt's own output: the segments its uploads stored, from its start through
   // storedThrough, short of nextStored, past which lies media found stored beyond a gap. Another
@@ -284,23 +289,32 @@ public class SeekPriority {
       @NonNull StreamSession session,
       @NonNull String variantLabel,
       @NonNull TranscodeHandle handle) {
-    ownOutputs.put(
-        new VariantKey(session.getSessionId(), variantLabel),
-        ownOutputAtStart(session, variantLabel, handle));
+    var output = outputOf(new VariantKey(session.getSessionId(), variantLabel));
+    output.newest = Optional.of(ownOutputAtStart(session, variantLabel, handle));
+  }
+
+  private VariantOutput outputOf(VariantKey key) {
+    return outputs.computeIfAbsent(key, _ -> new VariantOutput());
   }
 
   /** A job attempt's upload stored the media segment, which counts as that job attempt's output. */
   synchronized void mediaSegmentPublished(@NonNull MediaSegmentPublishedEvent published) {
-    ownOutputs.computeIfPresent(
-        new VariantKey(published.streamSessionId(), published.variantLabel()),
-        (_, output) -> output.storedBy(published));
-    reconsiderHoldBacks(published.streamSessionId());
+    var sessionId = published.streamSessionId();
+    // An upload can end after its stream session, which has left the registry before it is
+    // forgotten here.
+    if (runtimeRegistry.findById(sessionId).isPresent()) {
+      var output = outputOf(new VariantKey(sessionId, published.variantLabel()));
+      output.stored.add(published.segmentIndex());
+      output.newest = output.newest.map(own -> own.storedBy(published));
+    }
+
+    reconsiderHoldBacks(sessionId);
   }
 
   /**
    * Whether the variant's running job attempt stored the segment itself, uploading in order from
    * its first segment; a segment only another attempt stored says nothing of its progress (ADR
-   * 0019).
+   * 0019). It does not say whether the segment store still holds the segment.
    */
   synchronized boolean runningJobAttemptHasStored(
       @NonNull StreamSession session, @NonNull String variantLabel, int segmentIndex) {
@@ -309,7 +323,6 @@ public class SeekPriority {
         .filter(handle -> handle.startSequenceNumber() <= segmentIndex)
         .flatMap(handle -> ownOutput(session, variantLabel, handle))
         .filter(output -> segmentIndex <= output.storedThrough())
-        .filter(_ -> isStored(session, variantLabel, segmentIndex))
         .isPresent();
   }
 
@@ -401,7 +414,7 @@ public class SeekPriority {
     holdBack.forget(sessionId);
     highestRequestedSegments.remove(sessionId);
     newestRequestedSegments.remove(sessionId);
-    ownOutputs.keySet().removeIf(key -> key.sessionId().equals(sessionId));
+    outputs.keySet().removeIf(key -> key.sessionId().equals(sessionId));
     latestSeeks.remove(sessionId);
     endSeeks((key, _) -> key.sessionId().equals(sessionId));
   }
@@ -501,7 +514,8 @@ public class SeekPriority {
   // Guarded by this monitor. Empty once the variant has started another job attempt.
   private Optional<OwnOutput> ownOutput(
       StreamSession session, String variantLabel, TranscodeHandle handle) {
-    return Optional.ofNullable(ownOutputs.get(new VariantKey(session.getSessionId(), variantLabel)))
+    return Optional.ofNullable(outputs.get(new VariantKey(session.getSessionId(), variantLabel)))
+        .flatMap(output -> output.newest)
         .filter(output -> output.attemptId().equals(handle.attemptId()));
   }
 
@@ -557,10 +571,12 @@ public class SeekPriority {
     return index -> output.get().includes(index) && isStored(session, variantLabel, index);
   }
 
+  // Guarded by this monitor. Uploads tell it what the segment store holds, because a disk that
+  // answers slowly for one stream session must not hold up the others here.
   private boolean isStored(StreamSession session, String variantLabel, int index) {
-    return segmentStore.segmentExists(
-        session.getRegistration(),
-        SegmentNames.storedSegmentName(variantLabel, SegmentNames.mediaSegmentName(index)));
+    return Optional.ofNullable(outputs.get(new VariantKey(session.getSessionId(), variantLabel)))
+        .filter(output -> output.stored.contains(index))
+        .isPresent();
   }
 
   // The farther of the reported position and the highest requested segment: a seek within stored

@@ -1136,7 +1136,7 @@ class ProducerLifecycleServiceTest {
         steady.getSessionId(), StreamSession.defaultVariant(), "segment0.m4s");
     var relocated = startedSession();
     var sessionId = relocated.getSessionId();
-    storeDefaultSegments(relocated, 21, 31);
+    publishDefaultSegments(relocated, 21, 31);
     var older =
         lifecycle.prepareRequestedVariant(
             sessionId, StreamSession.defaultVariant(), "segment20.m4s");
@@ -1190,7 +1190,7 @@ class ProducerLifecycleServiceTest {
         steady.getSessionId(), StreamSession.defaultVariant(), "segment0.m4s");
     var relocated = startedSession();
     var sessionId = relocated.getSessionId();
-    storeDefaultSegments(relocated, 21, 31);
+    publishDefaultSegments(relocated, 21, 31);
     var older =
         lifecycle.prepareRequestedVariant(
             sessionId, StreamSession.defaultVariant(), "segment20.m4s");
@@ -1237,6 +1237,50 @@ class ProducerLifecycleServiceTest {
     assertThat(replaced.getHandle().orElseThrow().attemptId()).isNotEqualTo(earlierAttempt);
     assertThat(transcodeExecutor.yields().getLast().jobAttemptIds())
         .containsExactly(steady.getHandle().orElseThrow().attemptId());
+  }
+
+  @Test
+  @DisplayName(
+      "Should name a restarted stream session's job attempt for a seek when a late upload arrived"
+          + " between its end and its restart")
+  void
+      shouldNameARestartedStreamSessionsJobAttemptForASeekWhenALateUploadArrivedBetweenItsEndAndItsRestart() {
+    var ended = startedSession();
+    var sessionId = ended.getSessionId();
+    var lateUpload = published(ended, ended.getHandle().orElseThrow().attemptId(), 5);
+    lifecycle.removeSession(sessionId);
+    lifecycle.stopForDestroy(ended.getRegistration());
+    lifecycle.forgetRecovery(sessionId);
+    publications.onMediaSegmentPublished(lateUpload);
+    var restarted = defaultSessionBuilder().sessionId(sessionId).build();
+    lifecycle.registerHls(restarted);
+    lifecycle.startFirstListedVariant(restarted);
+    publishDefaultSegments(restarted, 1, 9);
+    lifecycle.prepareRequestedVariant(sessionId, StreamSession.defaultVariant(), "segment0.m4s");
+    var seeking = startedSession();
+
+    recoverAt(seeking.getSessionId(), StreamSession.defaultVariant(), "segment100.m4s");
+
+    assertThat(transcodeExecutor.yields().getLast().jobAttemptIds())
+        .containsExactly(restarted.getHandle().orElseThrow().attemptId());
+  }
+
+  @Test
+  @DisplayName(
+      "Should relocate when the segment store lost the media segment that the running job attempt"
+          + " stored one relocation gap before the request")
+  void
+      shouldRelocateWhenTheSegmentStoreLostTheMediaSegmentThatTheRunningJobAttemptStoredOneRelocationGapBeforeTheRequest() {
+    var session = startedSession();
+    var sessionId = session.getSessionId();
+    publishDefaultSegments(session, 96, 97);
+    segmentStore.deleteSession(sessionId);
+
+    recoverAt(sessionId, StreamSession.defaultVariant(), "segment101.m4s");
+
+    assertThat(transcodeExecutor.getStartedRequests())
+        .extracting(TranscodeRequest::startSequenceNumber)
+        .containsExactly(0, 101);
   }
 
   @Test

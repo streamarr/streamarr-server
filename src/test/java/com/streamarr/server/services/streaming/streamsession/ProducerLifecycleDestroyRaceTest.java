@@ -93,7 +93,6 @@ class ProducerLifecycleDestroyRaceTest {
         .seekPriority(
             seekPriorityBuilder()
                 .transcodeExecutor(transcodeExecutor)
-                .segmentStore(new FakeSegmentStore())
                 .runtimeRegistry(runtimeRegistry)
                 .properties(StreamingProperties.builder().build())
                 .build())

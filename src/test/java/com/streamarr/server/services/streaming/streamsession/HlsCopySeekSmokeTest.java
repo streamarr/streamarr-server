@@ -207,7 +207,6 @@ class HlsCopySeekSmokeTest {
     var seekPriority =
         seekPriorityBuilder()
             .transcodeExecutor(transcodeExecutor)
-            .segmentStore(segmentStore)
             .runtimeRegistry(sessionRegistry)
             .properties(properties)
             .build();

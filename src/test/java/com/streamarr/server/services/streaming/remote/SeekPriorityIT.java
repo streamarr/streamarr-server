@@ -11,10 +11,12 @@ import static com.streamarr.server.fixtures.StreamSessionFixture.defaultProbeBui
 import static com.streamarr.server.fixtures.StreamSessionFixture.directPlaySessionBuilder;
 import static com.streamarr.server.support.OutcomeTestSupport.accepted;
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatCode;
 import static org.awaitility.Awaitility.await;
 
 import com.streamarr.server.domain.media.MediaFile;
 import com.streamarr.server.domain.media.MediaFileStatus;
+import com.streamarr.server.domain.streaming.ExecutionTargetId;
 import com.streamarr.server.domain.streaming.KeyframeKnowledge;
 import com.streamarr.server.domain.streaming.KeyframePosition;
 import com.streamarr.server.domain.streaming.KeyframePositionSource;
@@ -22,6 +24,7 @@ import com.streamarr.server.domain.streaming.KeyframePositions;
 import com.streamarr.server.domain.streaming.MediaProbe;
 import com.streamarr.server.domain.streaming.PlaybackState;
 import com.streamarr.server.domain.streaming.StreamingOptions;
+import com.streamarr.server.domain.streaming.TranscodeHandle;
 import com.streamarr.server.domain.streaming.VideoQuality;
 import com.streamarr.server.fakes.AdvanceableSystemClock;
 import com.streamarr.server.fakes.FakeMediaFileContainerInfoRepository;
@@ -75,6 +78,7 @@ import org.junit.jupiter.api.Test;
 @DisplayName("Seek Priority Integration Tests")
 class SeekPriorityIT {
 
+  private static final ExecutionTargetId DEPARTED_WORKER = new ExecutionTargetId("departed-worker");
   private static final Path SOURCE_ROOT = Path.of("/media");
   private static final byte[] SEGMENT_BYTES = {1};
   private static final UUID OTHER_WORKER_ID =
@@ -170,6 +174,7 @@ class SeekPriorityIT {
 
   @AfterEach
   void tearDown() throws Exception {
+    segmentStore.answerEveryCheck();
     for (var request : requests) {
       request.close();
     }
@@ -740,6 +745,68 @@ class SeekPriorityIT {
     assertThat(yieldsUntilTheSteadyAttemptStops(worker, steady)).isEmpty();
   }
 
+  @Test
+  @DisplayName(
+      "Should deliver a segment request when an upload for another stream session arrives while"
+          + " that stream session's disk does not answer")
+  void shouldDeliverASegmentRequestWhenAnUploadArrivesForAStreamSessionWhoseDiskDoesNotAnswer()
+      throws Exception {
+    var worker = registerWorker(WORKER_ID, 8);
+    var stuck = startPlaying(worker);
+    deliverAhead(stuck, 9);
+    var other = startPlaying(worker);
+    deliverAhead(other, 3);
+    segmentStore.stopAnsweringFor(stuck.sessionId());
+
+    try (var upload = BoundedTask.start(() -> storeAsUpload(stuck.sessionId(), "480p", 10))) {
+      await().atMost(REQUEST_LIMIT).until(() -> upload.isDone() || segmentStore.hasAWaitingCheck());
+
+      assertThat(request(other.sessionId(), segmentName(1)).delivery().await(REQUEST_LIMIT))
+          .isInstanceOf(SegmentDelivery.Ready.class);
+      assertThatCode(() -> upload.await(REQUEST_LIMIT)).doesNotThrowAnyException();
+    }
+  }
+
+  @Test
+  @DisplayName(
+      "Should take an upload when another stream session's segment request waits for a disk that"
+          + " does not answer")
+  void shouldTakeAnUploadWhenAnotherStreamSessionsRequestWaitsForADiskThatDoesNotAnswer()
+      throws Exception {
+    var worker = registerWorker(WORKER_ID, 8);
+    var stuck = startPlaying(worker);
+    deliverAhead(stuck, 9);
+    var other = startPlaying(worker);
+    segmentStore.stopAnsweringFor(stuck.sessionId());
+    request(stuck.sessionId(), segmentName(10));
+    await().atMost(REQUEST_LIMIT).until(segmentStore::hasAWaitingCheck);
+
+    try (var upload = BoundedTask.start(() -> storeAsUpload(other.sessionId(), "480p", 1))) {
+      assertThatCode(() -> upload.await(REQUEST_LIMIT)).doesNotThrowAnyException();
+    }
+  }
+
+  @Test
+  @DisplayName(
+      "Should name another stream session's job attempt for a seek when that stream session's disk"
+          + " does not answer")
+  void shouldNameAnotherStreamSessionsJobAttemptForASeekWhenItsDiskDoesNotAnswer()
+      throws Exception {
+    var worker = registerWorker(WORKER_ID, 8);
+    var stuck = startPlaying(worker);
+    deliverAhead(stuck, 9);
+    var seeking = startPlaying(worker);
+    segmentStore.stopAnsweringFor(stuck.sessionId());
+
+    var seek = seek(worker, seeking);
+
+    assertThat(nextYield(worker).getPause().getJobAttemptIdsList())
+        .containsExactly(stuck.job().getJobAttemptId());
+    try (var delivery = BoundedTask.start(() -> storeAndAwait(seek))) {
+      assertThat(delivery.await(REQUEST_LIMIT)).isInstanceOf(SegmentDelivery.Ready.class);
+    }
+  }
+
   private LoopbackWorker registerWorker(UUID workerId, int availableSlots)
       throws InterruptedException {
     var channel = plaintextChannelBuilder(server.port(), workerId).build();
@@ -934,24 +1001,23 @@ class SeekPriorityIT {
   }
 
   // Stores the media segment as an upload of the variant's running job attempt does, which credits
-  // the segment to that job attempt.
+  // the segment to that job attempt. Without one, the upload of an earlier job attempt stores it.
   private void storeAsUpload(UUID sessionId, String variantLabel, int index) {
     var session = registry.findById(sessionId).orElseThrow();
     var registration = session.getRegistration();
     storedSegments.addSegment(registration, segmentName(variantLabel, index), SEGMENT_BYTES);
-    var target = transcodeExecutor.runningExecutionTarget(registration, variantLabel);
-    session
-        .getVariantHandle(variantLabel)
-        .filter(_ -> target.isPresent())
-        .ifPresent(handle ->
-            publications.onMediaSegmentPublished(
-                MediaSegmentPublishedEvent.builder()
-                    .registration(registration)
-                    .jobAttemptId(handle.attemptId())
-                    .variantLabel(variantLabel)
-                    .segmentIndex(index)
-                    .executionTarget(target.get())
-                    .build()));
+    var uploader = session.getVariantHandle(variantLabel);
+    publications.onMediaSegmentPublished(
+        MediaSegmentPublishedEvent.builder()
+            .registration(registration)
+            .jobAttemptId(uploader.map(TranscodeHandle::attemptId).orElseGet(UUID::randomUUID))
+            .variantLabel(variantLabel)
+            .segmentIndex(index)
+            .executionTarget(
+                transcodeExecutor
+                    .runningExecutionTarget(registration, variantLabel)
+                    .orElse(DEPARTED_WORKER))
+            .build());
   }
 
   // A real upload's publication reaches seek priority as the application's event does.

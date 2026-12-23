@@ -46,11 +46,9 @@ public final class StreamingRigFixture {
     var seekPriority =
         seekPriorityClock == null
             ? new StreamingConfig()
-                .seekPriority(
-                    transcodeExecutor, segmentStore, properties, runtimeRegistry, held, meters)
+                .seekPriority(transcodeExecutor, properties, runtimeRegistry, held, meters)
             : SeekPriority.builder()
                 .transcodeExecutor(transcodeExecutor)
-                .segmentStore(segmentStore)
                 .runtimeRegistry(runtimeRegistry)
                 .properties(properties)
                 .heldRequests(held)
