@@ -279,7 +279,7 @@ public final class WorkerSessions
   }
 
   // Not under this monitor: a request that only waits for the job attempt must not wait for another
-  // stream session's dispatch. A failure is recorded before its job attempt stops running.
+  // stream session's dispatch. A reported failure is recorded before its job attempt stops running.
   public boolean isRunningWithoutFailure(
       @NonNull StreamSessionRegistration registration, String variantLabel) {
     requireStarted();

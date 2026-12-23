@@ -1280,9 +1280,9 @@ class SegmentDeliveryCoordinatorTest {
     var second = deliverAsync(sessionId, "segment0.m4s");
     transcodeExecutor.awaitStartedRequestCount(startsBefore + 1);
     // Give the losing waiter its own recovery pass before publishing, so "exactly one start" covers
-    // its attempt too. The winner looks at the producer twice, finding it dead and confirming
-    // before replacing it; the loser looks once and finds the replacement running.
-    transcodeExecutor.awaitLivenessCheckCount(looksBefore + 3);
+    // its attempt too. The winner looks at the producer three times: twice it finds it dead, and
+    // it confirms before it replaces it. The loser looks once and finds the replacement running.
+    transcodeExecutor.awaitLivenessCheckCount(looksBefore + 4);
     upload(sessionId, "segment0.m4s", new byte[] {1});
 
     assertThat(first.get(2, TimeUnit.SECONDS)).isInstanceOf(SegmentDelivery.Ready.class);

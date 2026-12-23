@@ -6,6 +6,7 @@ import static com.streamarr.server.fixtures.RemoteWorkerFixtures.softwareEncoder
 import static com.streamarr.server.fixtures.StreamSessionFixture.defaultLadderSessionBuilder;
 import static com.streamarr.server.services.streaming.remote.LiveWorkerConnectionRegistryFixture.registration;
 import static com.streamarr.server.services.streaming.remote.protocol.ProtoUuid.toProto;
+import static com.streamarr.transcode.v1.JobAttemptFailure.JOB_ATTEMPT_FAILURE_ENCODE_CAP_REACHED;
 import static com.streamarr.transcode.v1.JobAttemptFailure.JOB_ATTEMPT_FAILURE_HARDWARE_ENCODER_FAILED;
 import static com.streamarr.transcode.v1.JobAttemptFailure.JOB_ATTEMPT_FAILURE_OUTPUT_MISMATCH;
 import static com.streamarr.transcode.v1.JobAttemptFailure.JOB_ATTEMPT_FAILURE_STARTUP_FAILED;
@@ -13,6 +14,7 @@ import static com.streamarr.transcode.v1.VideoCodecFamily.VIDEO_CODEC_FAMILY_H26
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.awaitility.Awaitility.await;
 
+import com.streamarr.server.domain.streaming.ExecutionTargetId;
 import com.streamarr.server.domain.streaming.StreamSession;
 import com.streamarr.server.fakes.CapturingEventPublisher;
 import com.streamarr.server.fakes.FakeRuntimeStreamSessionRegistry;
@@ -333,6 +335,51 @@ class RequestsDuringAnotherDispatchTest {
     failDuringTheSwitchTo1080p(worker, session);
 
     assertThatTheSwitchBackStarts480p(session);
+  }
+
+  // While the first request looks for room, a second one starts 480p on a new worker. The first
+  // request then finds that job attempt running, after its own stop made room on the full worker.
+  @Test
+  @DisplayName(
+      "Should start on the worker where a stop made room when the worker that took over refuses the"
+          + " job attempt as full too")
+  void shouldStartOnTheWorkerWhereAStopMadeRoomWhenTheWorkerThatTookOverRefusesAsFullToo() {
+    var full = ReportingWorker.connect(listener, softwareWorker(3));
+    var switching = switchingFrom480pTo1080p();
+    var session = watching480p();
+    var request =
+        lifecycle.prepareRequestedVariant(session.getSessionId(), "480p", "480p/segment0.m4s");
+    reportFailed(full, attemptOf(session, "480p"), JOB_ATTEMPT_FAILURE_ENCODE_CAP_REACHED);
+    var tookOver = new AtomicReference<ReportingWorker>();
+    streamSessions.beforeNextLookupOf(
+        switching.getSessionId(),
+        () -> {
+          tookOver.set(ReportingWorker.connect(listener, softwareWorker(1)));
+          recoverOnAnotherThread(session);
+        });
+
+    assertThat(lifecycle.recoverResolved(request).result()).isEqualTo(RecoveryResult.WAITING);
+    assertThat(isRunning(switching, "480p")).isFalse();
+    assertThat(workerOf(session, "480p")).contains(tookOver.get().executionTarget());
+    reportFailed(
+        tookOver.get(), attemptOf(session, "480p"), JOB_ATTEMPT_FAILURE_ENCODE_CAP_REACHED);
+
+    assertThat(lifecycle.recoverResolved(request).result()).isEqualTo(RecoveryResult.WAITING);
+    assertThat(workerOf(session, "480p")).contains(full.executionTarget());
+  }
+
+  private void recoverOnAnotherThread(StreamSession session) {
+    try (var recovery =
+        BoundedTask.start(() ->
+            lifecycle.recoverResolved(
+                lifecycle.prepareRequestedVariant(
+                    session.getSessionId(), "480p", "480p/segment0.m4s")))) {
+      await().atMost(BOUND).until(recovery::isDone);
+    }
+  }
+
+  private Optional<ExecutionTargetId> workerOf(StreamSession session, String variantLabel) {
+    return workerSessions.runningExecutionTarget(session.getRegistration(), variantLabel);
   }
 
   private void failDuringTheSwitchTo1080p(ReportingWorker worker, StreamSession session)
