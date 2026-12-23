@@ -600,6 +600,27 @@ class PlaybackSessionServiceTest {
     assertThat(service.activity(snapshot.playbackSessionId())).isEmpty();
   }
 
+  @Test
+  @DisplayName("Should show no decision when the next format attempt still starts")
+  void shouldShowNoDecisionWhenTheNextFormatAttemptStillStarts() {
+    var work = new ConcurrentLinkedQueue<Runnable>();
+    var playback = serviceRunning(work::add).maximumFormatAttempts(2).build();
+    var command = startCommand().options(qualityOptions(VideoQuality.ORIGINAL)).build();
+    var directPlay = startDirectPlay(playback, command);
+
+    playback.reportFormatFailure(report(directPlay, command).build());
+
+    assertThat(playback.activity(directPlay.playbackSessionId()))
+        .hasValueSatisfying(starting -> {
+          assertThat(starting.currentFormatAttempt())
+              .isInstanceOf(PlaybackFormatAttempt.Pending.class);
+          assertThat(starting.decision()).isEmpty();
+        });
+    drain(work);
+    assertThat(playback.activity(directPlay.playbackSessionId()))
+        .hasValueSatisfying(ready -> assertThat(ready.decision()).isPresent());
+  }
+
   private long changesOf(PlaybackSessionSnapshot snapshot) {
     return events.getEventsOfType(PlaybackSessionChangedEvent.class).stream()
         .filter(event -> event.playbackSessionId().equals(snapshot.playbackSessionId()))
@@ -3106,6 +3127,35 @@ class PlaybackSessionServiceTest {
         });
   }
 
+  // The encode was the switch's own until its software continuation took its place (ADR 0106).
+  @Test
+  @DisplayName(
+      "Should rule out no output when a format error of a switch's encode arrives after that encode"
+          + " continues in software")
+  void shouldRuleOutNoOutputWhenAFormatErrorOfASwitchsEncodeArrivesAfterItContinuesInSoftware() {
+    streams.sourceProbe = probeWithTwoAudioTracks();
+    streams.audioDelivery = aReplacementAudioTrackBeside(1, 2);
+    var command = startCommand().build();
+    var copy = accepted(service.start(command));
+    streams.audioDelivery = aReplacementAudioTrackBeside(2, 1);
+    streams.copiesTheSource = false;
+    var encoding = accepted(service.switchAudioTrack(audioSwitch(copy, command, 1)));
+    service.onRequestedVariantHardwareEncoderFailed(
+        hardwareEncoderFailure(encoding.currentFormatAttempt().registration()));
+    var continued = service.access(request(copy, command)).orElseThrow();
+    service.reportFormatFailure(report(encoding, command).build());
+
+    accepted(service.switchAudioTrack(audioSwitch(continued, command, 0)));
+
+    assertThat(streams.createdCommands)
+        .hasSize(4)
+        .last()
+        .satisfies(next -> {
+          assertThat(next.videoFormatConstraint()).isEqualTo(VideoFormatConstraint.COPY_OR_ENCODE);
+          assertThat(next.excludedEncodeCodecFamilies()).isEmpty();
+        });
+  }
+
   // ADR 0106 keeps only the failures that return to the earlier track out of the history.
   @Test
   @DisplayName(
@@ -3396,6 +3446,14 @@ class PlaybackSessionServiceTest {
                 new AudioRendition(
                     defaultStreamIndex, remuxDecisionBuilder().build().audioDecision())))
         .replacementAudioTrackStreamIndexes(List.of(replacementStreamIndex))
+        .build();
+  }
+
+  private static SessionAudioDelivery anEncodedRendition() {
+    return SessionAudioDelivery.Renditions.builder()
+        .defaultTrackStreamIndex(1)
+        .renditions(List.of(new AudioRendition(1, fullTranscodeDecision("h264").audioDecision())))
+        .replacementAudioTrackStreamIndexes(List.of())
         .build();
   }
 
@@ -4530,6 +4588,23 @@ class PlaybackSessionServiceTest {
     var replacement = streams.createdCommands.getLast();
     assertThat(replacement.audioTrackPosition()).hasValue(1);
     assertThat(replacement.fixedMediaEnd()).isEmpty();
+  }
+
+  // An encoded rendition plays to the end of its group, including any silence (ADR 0043).
+  @Test
+  @DisplayName(
+      "Should keep the media end of the stream session when a copy with an encoded audio rendition"
+          + " fails")
+  void shouldKeepTheMediaEndOfTheStreamSessionWhenACopyWithAnEncodedAudioRenditionFails() {
+    var command = startCommand().build();
+    streams.audioDelivery = anEncodedRendition();
+    var copy = accepted(service.start(command));
+    assertThat(readySession(copy).getFixedMediaEnd()).isEmpty();
+
+    service.reportFormatFailure(report(copy, command).build()).orElseThrow();
+
+    assertThat(streams.createdCommands.getLast().fixedMediaEnd())
+        .contains(readySession(copy).getMediaEnd());
   }
 
   // The stream session that plays on keeps its own end, and the next format attempt chooses one
