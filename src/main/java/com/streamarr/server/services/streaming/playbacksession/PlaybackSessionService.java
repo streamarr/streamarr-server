@@ -248,7 +248,7 @@ public class PlaybackSessionService implements AutoCloseable {
   // No subscriber saw this playback session start, so it leaves without a change. A close that
   // came first still ends the stream session, so only that close frees this ID.
   private void forgetQuietly(PlaybackSession playback) {
-    if (!streamsToEndOf(playback.apply(new PlaybackSessionEvent.Closed())).isEmpty()) {
+    if (playback.apply(new PlaybackSessionEvent.Closed()) instanceof NextStep.StopStreamSessions) {
       sessions.remove(playback.id(), playback);
     }
   }
@@ -988,15 +988,17 @@ public class PlaybackSessionService implements AutoCloseable {
     }
   }
 
-  // Nothing succeeds a stream session when its change could not be announced.
+  // When a change could not be announced, nothing succeeds its stream session, and only the call
+  // that started it stops it.
   private void stop(PlaybackSession playback, NextStep.StopStreamSessions step) {
     Runnable stops = () -> streamingService.destroySessions(step.registrations());
     Runnable announcement = () -> changed(playback);
     Runnable retirement = () -> step.retirement().ifPresent(retiring -> retire(playback, retiring));
     switch (step.announcement()) {
-      case NONE -> runBoth(stops, retirement);
+      case NONE -> stops.run();
       case BEFORE_THE_STOPS -> {
-        runBoth(announcement, stops);
+        announcement.run();
+        stops.run();
         retirement.run();
       }
       case AFTER_THE_STOPS ->

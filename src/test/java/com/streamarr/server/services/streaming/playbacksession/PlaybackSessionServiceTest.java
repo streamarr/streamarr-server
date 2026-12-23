@@ -6047,6 +6047,61 @@ class PlaybackSessionServiceTest {
                 refused, new PlaybackSessionFailure.CreationRejected(streams.rejection)));
   }
 
+  @Test
+  @DisplayName("Should stop a refused format attempt once when a listener of its refusal throws")
+  void shouldStopARefusedFormatAttemptOnceWhenAListenerOfItsRefusalThrows() {
+    var command = startCommand().build();
+    var initial = accepted(service.start(command));
+    refuseTheNextFormatAttemptTo(() -> {
+      throw new IllegalStateException("The subscriptions are unavailable");
+    });
+
+    service.reportFormatFailure(report(initial, command).build());
+
+    var refused = streams.createdCommands.getLast().registration();
+    assertThat(streams.stopped)
+        .containsExactly(initial.currentFormatAttempt().registration(), refused);
+  }
+
+  @Test
+  @DisplayName(
+      "Should keep a listener's failure when the stop of the refused format attempt fails too")
+  void shouldKeepAListenersFailureWhenTheStopOfTheRefusedFormatAttemptFailsToo() {
+    var command = startCommand().build();
+    var initial = accepted(service.start(command));
+    var listenerFailure = new IllegalStateException("The subscriptions are unavailable");
+    var stopFailure = new IllegalStateException("The stop failed");
+    refuseTheNextFormatAttemptTo(() -> {
+      streams.destroyFailure = stopFailure;
+      throw listenerFailure;
+    });
+
+    service.reportFormatFailure(report(initial, command).build());
+
+    assertThat(listenerFailure.getSuppressed()).containsExactly(stopFailure);
+  }
+
+  @Test
+  @DisplayName("Should stop nothing more when a listener of a refusal throws an Error")
+  void shouldStopNothingMoreWhenAListenerOfARefusalThrowsAnError() {
+    var command = startCommand().build();
+    var initial = accepted(service.start(command));
+    var failure = new StackOverflowError("A listener of the refusal recurses");
+    refuseTheNextFormatAttemptTo(() -> {
+      throw failure;
+    });
+    var report = report(initial, command).build();
+
+    assertThatThrownBy(() -> service.reportFormatFailure(report)).isSameAs(failure);
+
+    assertThat(streams.stopped).containsExactly(initial.currentFormatAttempt().registration());
+  }
+
+  private void refuseTheNextFormatAttemptTo(Runnable listener) {
+    streams.nextRejections.add(new CreateStreamSessionRejection.TranscodeCapacityUnavailable());
+    streams.beforeNextCreation = _ -> events.whilePublishing(_ -> listener.run());
+  }
+
   @ParameterizedTest
   @ValueSource(booleans = {true, false})
   @DisplayName("Should discard a late replacement when its playback closes during creation")
@@ -6534,6 +6589,7 @@ class PlaybackSessionServiceTest {
   private static class ChildStreams implements StreamingService {
     private final ConcurrentHashMap<UUID, StreamSession> sessions = new ConcurrentHashMap<>();
     private final List<CreateStreamSessionCommand> createdCommands = new CopyOnWriteArrayList<>();
+    private final List<StreamSessionRegistration> stopped = new CopyOnWriteArrayList<>();
     private Consumer<CreateStreamSessionCommand> duringNextCreation;
     private Consumer<CreateStreamSessionCommand> beforeNextCreation;
     private CreateStreamSessionRejection rejection;
@@ -6687,6 +6743,7 @@ class PlaybackSessionServiceTest {
         return;
       }
 
+      stopped.addAll(registrations);
       registrations.forEach(registration -> sessions.remove(registration.streamSessionId()));
       if (afterNextDestroy != null) {
         var callback = afterNextDestroy;
