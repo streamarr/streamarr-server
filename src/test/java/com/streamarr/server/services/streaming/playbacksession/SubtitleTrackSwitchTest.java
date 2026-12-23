@@ -109,6 +109,7 @@ class SubtitleTrackSwitchTest {
   private final List<CreateStreamSessionCommand> creations = new ArrayList<>();
   private Executor laterFormatAttempts = Runnable::run;
   private final List<PlaybackFormatAttempt> readAtEachChange = new ArrayList<>();
+  private final List<List<UUID>> liveAtEachChange = new ArrayList<>();
   private Optional<Runnable> onceTheLastStreamSessionIsReady = Optional.empty();
   private final PlaybackSessionService playback =
       playbackServiceBuilder(streams)
@@ -156,6 +157,19 @@ class SubtitleTrackSwitchTest {
         .isEqualTo(new SubtitleTrackChoice.AtPosition(1));
     assertThat(creations.getLast().startPosition()).contains(VIEWER_POSITION);
     assertThat(liveStreamSessions()).containsExactly(replacement.getSessionId());
+  }
+
+  @Test
+  @DisplayName(
+      "Should announce a subtitle switch only after the replaced stream session ended when the"
+          + " replacement starts")
+  void shouldAnnounceASwitchOnlyAfterTheReplacedStreamSessionEndedWhenTheReplacementStarts() {
+    var started = acceptedPlayback(playback.start(command));
+    storeExtraction(ENGLISH);
+
+    var switched = accepted(switchTo(started, OptionalInt.of(0)));
+
+    assertThat(liveAtEachChange.getLast()).containsExactly(streamIdOf(switched));
   }
 
   // The fixture allows two format attempts, so a switch that spent one would leave none for the
@@ -913,6 +927,22 @@ class SubtitleTrackSwitchTest {
     assertThat(recovered.formatAttemptCount()).isEqualTo(2);
     assertThat(recovered.formatChange()).contains(PlaybackFormatChange.COPY_FAILED);
     assertThat(liveStreamSessions()).containsExactly(streamIdOf(recovered));
+  }
+
+  @Test
+  @DisplayName(
+      "Should announce the recovery of the replaced copy only after the failed replacement ended"
+          + " when the copy fails while the replacement starts")
+  void shouldAnnounceTheRecoveryOnlyAfterTheFailedReplacementEndedWhenTheReplacedCopyFails() {
+    var started = acceptedPlayback(playback.start(command));
+    storeExtraction(ENGLISH);
+    laterFormatAttempts = new ArrayDeque<Runnable>()::add;
+    whileTheNextStreamSessionStarts = () -> failTheCopyOf(started);
+
+    switchTo(started, OptionalInt.of(0));
+
+    assertThat(readAtEachChange.getLast()).isInstanceOf(PlaybackFormatAttempt.Pending.class);
+    assertThat(liveAtEachChange.getLast()).containsExactly(streamIdOf(started));
   }
 
   // The recovery is reserved before the failed replacement's stream session is destroyed, so a
@@ -2360,6 +2390,7 @@ class SubtitleTrackSwitchTest {
           .observe(requestFor(changedId))
           .map(PlaybackSessionSnapshot::currentFormatAttempt)
           .ifPresent(readAtEachChange::add);
+      liveAtEachChange.add(liveStreamSessions());
     }
 
     if (onceTheLastStreamSessionIsReady.isEmpty()
