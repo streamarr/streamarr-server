@@ -68,6 +68,7 @@ import com.streamarr.server.services.subtitle.SubtitleAttemptFolder;
 import com.streamarr.server.services.subtitle.SubtitleDocumentStore;
 import com.streamarr.server.support.AuthTestSupport;
 import com.streamarr.server.support.BoundedTask;
+import com.streamarr.server.support.HangingCleanup;
 import io.micrometer.core.instrument.MeterRegistry;
 import java.net.URI;
 import java.net.http.HttpClient;
@@ -336,7 +337,8 @@ class StreamSessionRestartIT extends AbstractIntegrationTest {
     var ended = registrationOf(playing);
     var jobsBefore = FAKE_EXECUTOR.getStartedRequests().size();
 
-    try (var cleanup = HangingCleanup.of(() -> end.of(this, playing))) {
+    try (var cleanup =
+        HangingCleanup.of(FAKE_EXECUTOR::duringNextDestruction, () -> end.of(this, playing))) {
       var answers = List.of(segmentRequest(segment), segmentRequest(segment));
       FAKE_EXECUTOR.awaitStartedRequestCount(jobsBefore + 1);
       var job = FAKE_EXECUTOR.getStartedRequests().getLast();
@@ -367,7 +369,9 @@ class StreamSessionRestartIT extends AbstractIntegrationTest {
     var playing = play(VideoQuality.ORIGINAL);
     var ended = registrationOf(playing);
 
-    try (var cleanup = HangingCleanup.of(() -> End.RETENTION.of(this, playing))) {
+    try (var cleanup =
+        HangingCleanup.of(
+            FAKE_EXECUTOR::duringNextDestruction, () -> End.RETENTION.of(this, playing))) {
       FAKE_EXECUTOR.setHealthy(false);
 
       var response =
@@ -397,7 +401,9 @@ class StreamSessionRestartIT extends AbstractIntegrationTest {
     var segment = firstSegmentOf(playing, 0);
     var jobsBefore = FAKE_EXECUTOR.getStartedRequests().size();
 
-    try (var cleanup = HangingCleanup.of(() -> End.RETENTION.of(this, playing))) {
+    try (var cleanup =
+        HangingCleanup.of(
+            FAKE_EXECUTOR::duringNextDestruction, () -> End.RETENTION.of(this, playing))) {
       var refused = get(segment);
 
       assertThat(refused.statusCode()).isEqualTo(503);
@@ -490,35 +496,6 @@ class StreamSessionRestartIT extends AbstractIntegrationTest {
     };
 
     abstract void of(StreamSessionRestartIT test, Playing playing);
-  }
-
-  /** An end whose cleanup hangs in the stop of the job attempt until the test finishes it. */
-  private record HangingCleanup(BoundedTask<Void> ending, CountDownLatch mayGoOn)
-      implements AutoCloseable {
-
-    private static HangingCleanup of(BoundedTask.Action end) {
-      var reached = new CountDownLatch(1);
-      var mayGoOn = new CountDownLatch(1);
-      FAKE_EXECUTOR.duringNextDestruction(() -> {
-        reached.countDown();
-        awaitWithinTheTimeout(mayGoOn);
-      });
-      var cleanup = new HangingCleanup(BoundedTask.start(end), mayGoOn);
-      awaitWithinTheTimeout(reached);
-      return cleanup;
-    }
-
-    private void finish() throws Exception {
-      assertThat(ending.isDone()).as("the cleanup still hangs").isFalse();
-      mayGoOn.countDown();
-      ending.await(ANSWER_TIMEOUT);
-    }
-
-    @Override
-    public void close() {
-      mayGoOn.countDown();
-      ending.close();
-    }
   }
 
   // A request looks for its stream session once to start a missing one, and once to access it.
