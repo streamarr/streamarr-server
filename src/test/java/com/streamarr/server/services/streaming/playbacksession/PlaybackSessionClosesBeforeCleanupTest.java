@@ -29,6 +29,7 @@ import com.streamarr.server.services.streaming.streamsession.HlsStreamingService
 import com.streamarr.server.support.BoundedTask;
 import io.micrometer.core.instrument.simple.SimpleMeterRegistry;
 import java.time.Duration;
+import java.util.ArrayList;
 import java.util.List;
 import java.util.Set;
 import java.util.UUID;
@@ -153,6 +154,44 @@ class PlaybackSessionClosesBeforeCleanupTest {
     assertThatThePlaybackSessionPlays(playing);
     assertThat(playback.holds(playbackSessionId)).isTrue();
     assertThat(segments.deletions).isEmpty();
+  }
+
+  @ParameterizedTest(name = "{0}")
+  @EnumSource(
+      value = End.class,
+      names = {"RETENTION", "SHORT_DISK"})
+  @DisplayName(
+      "Should refuse no request when it finds the stream session ended before the sweep closed the"
+          + " playback session")
+  void shouldRefuseNoRequestWhenItFindsTheStreamSessionEndedBeforeTheSweepClosedPlayback(End sweep)
+      throws Exception {
+    var ended = ownedSession(StreamSessionRegistration.forNewStreamSession());
+    play(ended);
+    segments.release();
+    var found = new CopyOnWriteArrayList<Boolean>();
+    var refused = new CopyOnWriteArrayList<Boolean>();
+    var requests = new ArrayList<Thread>();
+    registry.afterNextConditionalRemoval(() -> {
+      var request =
+          Thread.ofPlatform()
+              .start(() -> {
+                found.add(streams.findSession(ended.getSessionId()).isPresent());
+                refused.add(playback.holds(playbackSessionId));
+              });
+      requests.add(request);
+      await()
+          .atMost(BOUND)
+          .until(() -> !refused.isEmpty() || request.getState() == Thread.State.WAITING);
+    });
+
+    sweep.of(this, ended);
+
+    for (var request : requests) {
+      request.join(BOUND);
+    }
+
+    assertThat(found).containsExactly(false);
+    assertThat(refused).containsExactly(false);
   }
 
   @RequiredArgsConstructor

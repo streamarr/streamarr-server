@@ -11,7 +11,6 @@ import java.time.Instant;
 import java.util.Collection;
 import java.util.Optional;
 import java.util.UUID;
-import java.util.function.Consumer;
 
 public interface StreamingService {
 
@@ -61,19 +60,15 @@ public interface StreamingService {
 
   /**
    * System destroy of a start that no request reached since the cutoff; returns whether it did.
-   * {@code closeOwningPlaybackSession} closes the playback session of the session that it gets, and
-   * finishes that before it returns, because the stream ID can start again soon after.
+   * {@code close} closes its playback session in the step that removes the stream session, so no
+   * request finds the one ended and the other open.
    */
   boolean endSessionIfLastAccessedBefore(
-      StreamSessionRegistration registration,
-      Instant cutoff,
-      Consumer<StreamSession> closeOwningPlaybackSession);
+      StreamSessionRegistration registration, Instant cutoff, PlaybackSessionClose close);
 
   /** {@link #endSessionIfLastAccessedBefore}, to free space in the segment folder. */
   boolean evictSessionIfLastAccessedBefore(
-      StreamSessionRegistration registration,
-      Instant cutoff,
-      Consumer<StreamSession> closeOwningPlaybackSession);
+      StreamSessionRegistration registration, Instant cutoff, PlaybackSessionClose close);
 
   Collection<StreamSession> getAllSessions();
 

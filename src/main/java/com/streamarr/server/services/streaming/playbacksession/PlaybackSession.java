@@ -683,18 +683,25 @@ class PlaybackSession {
   }
 
   /**
-   * Closes the playback session while {@code ended} is its current format attempt's. The playback
+   * Runs {@code removal} of the stream session {@code ending}, and closes the playback session in
+   * the same step when that took the stream session of its current format attempt. The playback
    * session of a later start of the same stream session stays open.
    */
-  Set<StreamSessionRegistration> closeIfCurrent(StreamSessionRegistration ended) {
+  RemovalOutcome closeInOneStepWith(
+      StreamSessionRegistration ending, Supplier<Optional<StreamSession>> removal) {
     return locked(() -> {
-      if (!current.registration().equals(ended)) {
-        return Set.of();
+      var removed = removal.get();
+      if (removed.isEmpty() || !current.registration().equals(ending)) {
+        return new RemovalOutcome(removed, Set.of());
       }
 
-      return closeNow();
+      return new RemovalOutcome(removed, closeNow());
     });
   }
+
+  /** {@code streamsToEnd} names every stream session of the closed playback session. */
+  record RemovalOutcome(
+      Optional<StreamSession> removed, Set<StreamSessionRegistration> streamsToEnd) {}
 
   /**
    * Closes the playback session when it started {@code started}, also after a later format attempt

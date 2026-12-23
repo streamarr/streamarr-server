@@ -14,6 +14,7 @@ import com.streamarr.server.services.mutation.Outcome;
 import com.streamarr.server.services.streaming.CreateStreamSessionCommand;
 import com.streamarr.server.services.streaming.CreateStreamSessionRejection;
 import com.streamarr.server.services.streaming.PlaybackAuthorityGate;
+import com.streamarr.server.services.streaming.PlaybackSessionClose;
 import com.streamarr.server.services.streaming.StartPlaybackSessionRejection;
 import com.streamarr.server.services.streaming.StreamUrlLimit;
 import com.streamarr.server.services.streaming.StreamingService;
@@ -52,6 +53,7 @@ import java.util.function.Function;
 import java.util.function.Supplier;
 import lombok.Builder;
 import lombok.NonNull;
+import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.context.event.EventListener;
@@ -662,15 +664,40 @@ public class PlaybackSessionService implements AutoCloseable {
     }
   }
 
-  /** Closes the playback session that plays {@code ended}, which the caller has removed. */
-  public void closeOwningStream(@NonNull StreamSession ended) {
-    var owner = streamOwners.ownerOf(ended.getRegistration());
-    if (owner.isEmpty()) {
-      return;
+  /** Closes the playback session that plays {@code ending} in the step that removes it. */
+  public PlaybackSessionClose closeOf(@NonNull StreamSessionRegistration ending) {
+    return streamOwners
+        .ownerOf(ending)
+        .<PlaybackSessionClose>map(playback -> new CloseWithItsStreamSession(ending, playback))
+        .orElse(_ -> {});
+  }
+
+  @RequiredArgsConstructor
+  private final class CloseWithItsStreamSession implements PlaybackSessionClose {
+
+    private final StreamSessionRegistration ending;
+    private final PlaybackSession playback;
+    private Set<StreamSessionRegistration> streamsToEnd = Set.of();
+
+    @Override
+    public Optional<StreamSession> inOneStepWith(Supplier<Optional<StreamSession>> removal) {
+      var outcome = playback.closeInOneStepWith(ending, removal);
+      streamsToEnd = outcome.streamsToEnd();
+      return outcome.removed();
     }
 
-    var playback = owner.get();
-    endClosed(playback, playback.closeIfCurrent(ended.getRegistration()));
+    // A failure here must not stop the cleanup of the removed stream session.
+    @Override
+    public void afterTheRemovalOf(StreamSession removed) {
+      try {
+        endClosed(playback, streamsToEnd);
+      } catch (RuntimeException failure) {
+        log.warn(
+            "Failed to close logical playback for expired stream {}",
+            removed.getSessionId(),
+            failure);
+      }
+    }
   }
 
   public void closeMediaFiles(@NonNull Set<UUID> mediaFileIds) {

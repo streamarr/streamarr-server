@@ -12,6 +12,7 @@ import com.streamarr.server.services.mutation.Outcome;
 import com.streamarr.server.services.streaming.CreateStreamSessionCommand;
 import com.streamarr.server.services.streaming.CreateStreamSessionRejection;
 import com.streamarr.server.services.streaming.PlaybackRequest;
+import com.streamarr.server.services.streaming.PlaybackSessionClose;
 import com.streamarr.server.services.streaming.StreamSessionAccess;
 import com.streamarr.server.services.streaming.StreamingService;
 import java.time.Instant;
@@ -22,9 +23,10 @@ import java.util.Set;
 import java.util.UUID;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.function.BiFunction;
-import java.util.function.Consumer;
+import java.util.function.Supplier;
 import java.util.function.UnaryOperator;
 import lombok.NonNull;
+import lombok.RequiredArgsConstructor;
 
 public final class FakeCreatingStreamingService implements StreamingService {
   private final FakeRuntimeStreamSessionRegistry registry;
@@ -187,26 +189,38 @@ public final class FakeCreatingStreamingService implements StreamingService {
   public boolean endSessionIfLastAccessedBefore(
       @NonNull StreamSessionRegistration registration,
       @NonNull Instant cutoff,
-      @NonNull Consumer<StreamSession> closeOwningPlaybackSession) {
+      @NonNull PlaybackSessionClose close) {
     return streams.endSessionIfLastAccessedBefore(
-        registration,
-        cutoff,
-        removed -> {
-          try {
-            closeOwningPlaybackSession.accept(removed);
-          } finally {
-            runBeforeNextDestroy();
-            failCleanupIfAsked(registration.streamSessionId());
-          }
-        });
+        registration, cutoff, new CloseBeforeTheCleanup(close));
+  }
+
+  @RequiredArgsConstructor
+  private final class CloseBeforeTheCleanup implements PlaybackSessionClose {
+
+    private final PlaybackSessionClose close;
+
+    @Override
+    public Optional<StreamSession> inOneStepWith(Supplier<Optional<StreamSession>> removal) {
+      return close.inOneStepWith(removal);
+    }
+
+    @Override
+    public void afterTheRemovalOf(StreamSession removed) {
+      try {
+        close.afterTheRemovalOf(removed);
+      } finally {
+        runBeforeNextDestroy();
+        failCleanupIfAsked(removed.getSessionId());
+      }
+    }
   }
 
   @Override
   public boolean evictSessionIfLastAccessedBefore(
       @NonNull StreamSessionRegistration registration,
       @NonNull Instant cutoff,
-      @NonNull Consumer<StreamSession> closeOwningPlaybackSession) {
-    return endSessionIfLastAccessedBefore(registration, cutoff, closeOwningPlaybackSession);
+      @NonNull PlaybackSessionClose close) {
+    return endSessionIfLastAccessedBefore(registration, cutoff, close);
   }
 
   @Override

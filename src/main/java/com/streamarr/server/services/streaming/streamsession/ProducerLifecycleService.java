@@ -13,6 +13,7 @@ import com.streamarr.server.exceptions.SessionNotFoundException;
 import com.streamarr.server.properties.StreamingProperties;
 import com.streamarr.server.services.concurrency.MutexFactory;
 import com.streamarr.server.services.events.library.UnmeasuredCopyStartedEvent;
+import com.streamarr.server.services.streaming.PlaybackSessionClose;
 import com.streamarr.server.services.streaming.RuntimeStreamSessionRegistry;
 import com.streamarr.server.services.streaming.SegmentRequest;
 import com.streamarr.server.services.streaming.SegmentStore;
@@ -740,11 +741,17 @@ public class ProducerLifecycleService {
     return retire(registration, () -> runtimeRegistry.remove(registration));
   }
 
-  /** {@link #removeSession}, but only when no request reached the session since the cutoff. */
+  /**
+   * {@link #removeSession}, but only when no request reached the session since the cutoff. Its
+   * playback session closes under the same mutex.
+   */
   Optional<StreamSession> removeSessionIfLastAccessedBefore(
-      StreamSessionRegistration registration, Instant cutoff) {
+      StreamSessionRegistration registration, Instant cutoff, PlaybackSessionClose close) {
     return retire(
-        registration, () -> runtimeRegistry.removeIfLastAccessedBefore(registration, cutoff));
+        registration,
+        () ->
+            close.inOneStepWith(
+                () -> runtimeRegistry.removeIfLastAccessedBefore(registration, cutoff)));
   }
 
   private Optional<StreamSession> retire(

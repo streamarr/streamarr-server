@@ -1,10 +1,10 @@
 package com.streamarr.server.services.streaming.playbacksession;
 
+import static com.streamarr.server.fixtures.PlaybackSessionFixture.endBySweep;
 import static com.streamarr.server.fixtures.PlaybackSessionFixture.playbackServiceBuilder;
 import static com.streamarr.server.fixtures.PlaybackSessionFixture.startPlaybackBuilder;
 import static com.streamarr.server.fixtures.StreamSessionFixture.defaultSessionBuilder;
 import static org.assertj.core.api.Assertions.assertThat;
-import static org.assertj.core.api.Assertions.assertThatCode;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 import com.streamarr.server.domain.streaming.StreamSession;
@@ -15,7 +15,6 @@ import com.streamarr.server.fakes.FakePlaybackAuthorityGate;
 import com.streamarr.server.fakes.MutableClock;
 import com.streamarr.server.services.streaming.events.PlaybackSessionChangedEvent;
 import java.time.Duration;
-import java.time.Instant;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Optional;
@@ -182,13 +181,7 @@ class PlaybackSessionRestartDuringCloseTest {
                     test.start.playbackSessionId(), current.getRegistration())),
         Named.of(
             "expired stream session",
-            (test, current) ->
-                test.streams.endSessionIfLastAccessedBefore(
-                    current.getRegistration(),
-                    Instant.MAX,
-                    ended ->
-                        assertThatCode(() -> test.service.closeOwningStream(ended))
-                            .doesNotThrowAnyException())),
+            (test, current) -> endBySweep(test.streams, test.service, current)),
         Named.of(
             "expired playback session",
             (test, current) -> {

@@ -19,10 +19,11 @@ import com.streamarr.server.support.BoundedTask;
 import java.time.Duration;
 import java.time.Instant;
 import java.util.ArrayList;
+import java.util.Optional;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.TimeUnit;
 import java.util.function.BiFunction;
-import java.util.function.Consumer;
+import java.util.function.Supplier;
 import java.util.stream.Stream;
 import lombok.RequiredArgsConstructor;
 import org.junit.jupiter.api.DisplayName;
@@ -97,6 +98,35 @@ class IdleSessionEndTest {
 
     assertThat(answersBeforeTheCleanup).containsExactly(true);
     assertThat(service.findSession(ended.getSessionId())).containsSame(startedAgain);
+  }
+
+  @ParameterizedTest(name = "{0}, {1}")
+  @MethodSource("causesInEachImplementation")
+  @DisplayName("Should remove the stream session in the step that closes its playback session")
+  void shouldRemoveTheStreamSessionInTheStepThatClosesItsPlaybackSession(
+      Implementation implementation, Cause cause) {
+    var service = holdingTheEndedSession(implementation);
+    var heldAroundTheRemoval = new ArrayList<Boolean>();
+
+    cause.end(
+        service,
+        ended.getRegistration(),
+        new PlaybackSessionClose() {
+          @Override
+          public Optional<StreamSession> inOneStepWith(Supplier<Optional<StreamSession>> removal) {
+            heldAroundTheRemoval.add(service.findSession(ended.getRegistration()).isPresent());
+            var removed = removal.get();
+            heldAroundTheRemoval.add(service.findSession(ended.getRegistration()).isPresent());
+            return removed;
+          }
+
+          @Override
+          public void afterTheRemovalOf(StreamSession removed) {
+            assertThat(removed).isSameAs(ended);
+          }
+        });
+
+    assertThat(heldAroundTheRemoval).containsExactly(true, false);
   }
 
   @ParameterizedTest(name = "{0}, {1}")
@@ -182,9 +212,8 @@ class IdleSessionEndTest {
     private void end(
         StreamingService service,
         StreamSessionRegistration registration,
-        Consumer<StreamSession> closeOwningPlaybackSession) {
-      assertThat(conditionalEnd.end(service, registration, Instant.MAX, closeOwningPlaybackSession))
-          .isTrue();
+        PlaybackSessionClose close) {
+      assertThat(conditionalEnd.end(service, registration, Instant.MAX, close)).isTrue();
     }
   }
 
@@ -193,7 +222,7 @@ class IdleSessionEndTest {
         StreamingService service,
         StreamSessionRegistration registration,
         Instant cutoff,
-        Consumer<StreamSession> closeOwningPlaybackSession);
+        PlaybackSessionClose close);
   }
 
   private static StreamingService streamingService(
