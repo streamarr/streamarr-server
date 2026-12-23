@@ -188,10 +188,10 @@ public class HlsStreamingService implements StreamingService {
       session = producerLifecycle.startFirstListedVariant(session);
     } catch (NoFreeJobSlotException _) {
       // Another start took the room after this decision, so nothing was dispatched.
-      discardRefusedStartup(sessionId);
+      discardRefusedStartup(session.getRegistration());
       return Outcome.rejected(startDecider.refuseWhenNoEligibleWorkerHasRoom());
     } catch (RuntimeException startupFailure) {
-      rollbackFailedStartup(sessionId, startupFailure);
+      rollbackFailedStartup(session.getRegistration(), startupFailure);
       throw startupFailure;
     }
     log.info(
@@ -291,18 +291,19 @@ public class HlsStreamingService implements StreamingService {
         .createdAt(Instant.now());
   }
 
-  private void discardRefusedStartup(UUID sessionId) {
+  private void discardRefusedStartup(StreamSessionRegistration registration) {
     producerLifecycle
-        .removeSession(sessionId)
+        .removeSession(registration)
         .ifPresent(removed ->
             cleanUpDestroyed(
                 removed.getRegistration(), unservedSegments::countAfterSessionStartFailed));
   }
 
-  private void rollbackFailedStartup(UUID sessionId, RuntimeException startupFailure) {
+  private void rollbackFailedStartup(
+      StreamSessionRegistration registration, RuntimeException startupFailure) {
     try {
       producerLifecycle
-          .removeSession(sessionId)
+          .removeSession(registration)
           .map(removed ->
               tearDown(removed.getRegistration(), unservedSegments::countAfterSessionStartFailed))
           .ifPresent(failures -> failures.forEach(startupFailure::addSuppressed));
