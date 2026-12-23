@@ -513,7 +513,7 @@ record PlaybackSessionState(
       return recovered;
     }
 
-    return recovered.withTrackSwitch(trackSwitch.gaveWayToTheRecovery());
+    return recovered.withTrackSwitches(recovered.trackSwitches.without(trackSwitch.id()));
   }
 
   private PlaybackSessionState givingUp(OpenTrackSwitch trackSwitch, TrackSwitchError failure) {
@@ -910,7 +910,7 @@ record PlaybackSessionState(
     return before.startingBeside(
         opened
             .planned(FormatAttemptPlanner.planForATrackSwitch(next, before.basis(), track))
-            .stage(OpenTrackSwitch.StartingBeside.of(output))
+            .stage(OpenTrackSwitch.StartingBeside.starting())
             .build());
   }
 

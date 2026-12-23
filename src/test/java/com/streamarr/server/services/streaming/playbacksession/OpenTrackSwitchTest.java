@@ -214,18 +214,6 @@ class OpenTrackSwitchTest {
   }
 
   @Test
-  @DisplayName("Should give way to the recovery when the failure that it held back recovers")
-  void shouldGiveWayToTheRecoveryWhenTheFailureThatItHeldBackRecovers() {
-    var ended =
-        besideTheReplacedCopy()
-            .holdingBack(REPLACED_COPY_FAILED)
-            .abandoned(new TrackSwitchError.TrackNotServed())
-            .gaveWayToTheRecovery();
-
-    assertThat(ended.stage()).isEqualTo(new OpenTrackSwitch.GaveWayToTheRecovery());
-  }
-
-  @Test
   @DisplayName("Should name its return while the return is the current format attempt")
   void shouldNameItsReturnWhileTheReturnIsTheCurrentFormatAttempt() {
     var returned = starting().returnedTo(RETURN);
@@ -325,13 +313,6 @@ class OpenTrackSwitchTest {
 
     assertThat(besideTheReplacedCopy().abandoned(failure).staysAfterItsAnswer(onTheReplaced))
         .isFalse();
-    assertThat(
-            besideTheReplacedCopy()
-                .holdingBack(REPLACED_COPY_FAILED)
-                .abandoned(failure)
-                .gaveWayToTheRecovery()
-                .staysAfterItsAnswer(onTheReplaced))
-        .isFalse();
   }
 
   @Test
@@ -416,11 +397,10 @@ class OpenTrackSwitchTest {
 
   private static Stream<OpenTrackSwitch.Stage> stagesThatWhatPlaysDoesNotAnswer() {
     return Stream.of(
-        besideACopy(),
+        OpenTrackSwitch.StartingBeside.starting(),
         new OpenTrackSwitch.Returned(RETURN),
         new OpenTrackSwitch.Refused(NO_CAPACITY, Optional.empty()),
-        new OpenTrackSwitch.Abandoned(new TrackSwitchError.TrackNotServed()),
-        new OpenTrackSwitch.GaveWayToTheRecovery());
+        new OpenTrackSwitch.Abandoned(new TrackSwitchError.TrackNotServed()));
   }
 
   private static Stream<OpenTrackSwitch.Stage> stagesAfterItsStreamSessionStarted() {
@@ -428,12 +408,12 @@ class OpenTrackSwitchTest {
         new OpenTrackSwitch.Started(),
         new OpenTrackSwitch.Returned(RETURN),
         new OpenTrackSwitch.Refused(NO_CAPACITY, Optional.of(RETURN)),
-        new OpenTrackSwitch.Abandoned(new TrackSwitchError.TrackNotServed()),
-        new OpenTrackSwitch.GaveWayToTheRecovery());
+        new OpenTrackSwitch.Abandoned(new TrackSwitchError.TrackNotServed()));
   }
 
   private static Stream<OpenTrackSwitch.Stage> stagesOutsideItsStart() {
-    return Stream.concat(Stream.of(besideACopy()), stagesAfterItsStreamSessionStarted());
+    return Stream.concat(
+        Stream.of(OpenTrackSwitch.StartingBeside.starting()), stagesAfterItsStreamSessionStarted());
   }
 
   private static Stream<Arguments> stagesBeforeAndAfterTheRecoveryOfTheReturn() {
@@ -452,12 +432,11 @@ class OpenTrackSwitchTest {
 
   private static Stream<OpenTrackSwitch.Stage> stagesWithoutAReturn() {
     return Stream.of(
-        besideACopy(),
+        OpenTrackSwitch.StartingBeside.starting(),
         new OpenTrackSwitch.Starting(),
         new OpenTrackSwitch.Started(),
         new OpenTrackSwitch.Refused(NO_CAPACITY, Optional.empty()),
-        new OpenTrackSwitch.Abandoned(new TrackSwitchError.TrackNotServed()),
-        new OpenTrackSwitch.GaveWayToTheRecovery());
+        new OpenTrackSwitch.Abandoned(new TrackSwitchError.TrackNotServed()));
   }
 
   @Test
@@ -470,15 +449,7 @@ class OpenTrackSwitchTest {
   }
 
   private OpenTrackSwitch besideTheReplacedCopy() {
-    return audioSwitch().stage(besideACopy()).build();
-  }
-
-  private static OpenTrackSwitch.StartingBeside besideACopy() {
-    return OpenTrackSwitch.StartingBeside.builder()
-        .replacedOutput(new FailedFormatAttempt.Copy())
-        .heldBackFailure(Optional.empty())
-        .streamSessionStatus(OpenTrackSwitch.StreamSessionStatus.STARTING)
-        .build();
+    return audioSwitch().stage(OpenTrackSwitch.StartingBeside.starting()).build();
   }
 
   private OpenTrackSwitch starting() {

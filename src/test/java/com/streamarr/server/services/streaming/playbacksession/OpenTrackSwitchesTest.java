@@ -167,6 +167,22 @@ class OpenTrackSwitchesTest {
   }
 
   @Test
+  @DisplayName("Should answer a switch as playback does when a recovery took its place")
+  void shouldAnswerASwitchAsPlaybackDoesWhenARecoveryTookItsPlace() {
+    var starting = besideTheReplaced().completed();
+    var beside = besideTheReplaced();
+    switches = switches.opening(starting, onTheSwitch);
+    switches = switches.opening(beside, onTheSwitch);
+    var closed = Optional.<TrackSwitchError>of(new TrackSwitchError.PlaybackSessionClosed());
+
+    switches = switches.without(beside.id());
+
+    assertThat(switches.failureOf(beside.id(), onTheSwitch, Optional.empty())).isEmpty();
+    assertThat(switches.failureOf(beside.id(), onTheSwitch, closed)).isEqualTo(closed);
+    assertThat(switches.find(starting.id())).contains(starting);
+  }
+
+  @Test
   @DisplayName(
       "Should forget why it refused a switch at once only when the call of that switch read it")
   void shouldForgetWhyItRefusedASwitchAtOnceOnlyWhenTheCallOfThatSwitchReadIt() {
@@ -212,12 +228,7 @@ class OpenTrackSwitchesTest {
         .earlierDecisions(FormatAttemptDecisions.ofTheFirstFormatAttempt())
         .replaced(replaced)
         .planned(planned(switchStream))
-        .stage(
-            OpenTrackSwitch.StartingBeside.builder()
-                .replacedOutput(new FailedFormatAttempt.Copy())
-                .heldBackFailure(Optional.empty())
-                .streamSessionStatus(OpenTrackSwitch.StreamSessionStatus.STARTING)
-                .build())
+        .stage(OpenTrackSwitch.StartingBeside.starting())
         .build();
   }
 

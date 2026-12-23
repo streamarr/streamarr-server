@@ -943,12 +943,6 @@ class PlaybackSessionStateTest {
   }
 
   private static OpenTrackSwitches aSwitchBeside(StreamSessionRegistration replaced) {
-    var beside =
-        OpenTrackSwitch.StartingBeside.builder()
-            .replacedOutput(new FailedFormatAttempt.Copy())
-            .heldBackFailure(Optional.empty())
-            .streamSessionStatus(OpenTrackSwitch.StreamSessionStatus.STARTING)
-            .build();
     var trackSwitch =
         OpenTrackSwitch.builder()
             .id(TrackSwitchId.random())
@@ -961,7 +955,7 @@ class PlaybackSessionStateTest {
             .earlierDecisions(FormatAttemptDecisions.ofTheFirstFormatAttempt())
             .replaced(replaced)
             .planned(planned(NEXT))
-            .stage(beside)
+            .stage(OpenTrackSwitch.StartingBeside.starting())
             .build();
     return OpenTrackSwitches.none().opening(trackSwitch, pendingOn(replaced));
   }

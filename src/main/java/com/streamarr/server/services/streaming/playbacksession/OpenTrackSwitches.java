@@ -99,6 +99,12 @@ record OpenTrackSwitches(
         .map(OpenTrackSwitch::switchedTrack);
   }
 
+  /** Switch {@code id} ended, and playback answers its call. */
+  OpenTrackSwitches without(TrackSwitchId id) {
+    var others = switches.stream().filter(trackSwitch -> !trackSwitch.id().equals(id)).toList();
+    return new OpenTrackSwitches(others, refusedAtOnce);
+  }
+
   OpenTrackSwitches replacing(OpenTrackSwitch changed) {
     return changing(trackSwitch -> trackSwitch.id().equals(changed.id()) ? changed : trackSwitch);
   }
