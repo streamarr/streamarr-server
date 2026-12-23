@@ -11,6 +11,7 @@ import static org.assertj.core.api.Assertions.assertThatNoException;
 
 import com.streamarr.server.domain.streaming.EncoderPreset;
 import com.streamarr.server.domain.streaming.StreamSession;
+import com.streamarr.server.domain.streaming.StreamSessionRegistration;
 import com.streamarr.server.domain.streaming.StreamingOptions;
 import com.streamarr.server.domain.streaming.TranscodeHandle;
 import com.streamarr.server.domain.streaming.TranscodeRequest;
@@ -547,10 +548,10 @@ class SessionReaperTest {
     executor =
         new FakeTranscodeExecutor() {
           @Override
-          public void stop(UUID sessionId) {
+          public void stop(StreamSessionRegistration registration) {
             sweepStopsTheJobAttempt.countDown();
             awaitWithinBound(sessionMutex.contended);
-            super.stop(sessionId);
+            super.stop(registration);
           }
 
           @Override

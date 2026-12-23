@@ -3,6 +3,7 @@ package com.streamarr.server.fakes;
 import com.streamarr.server.domain.streaming.EncoderBackend;
 import com.streamarr.server.domain.streaming.EncoderInventory;
 import com.streamarr.server.domain.streaming.ExecutionTargetId;
+import com.streamarr.server.domain.streaming.StreamSessionRegistration;
 import com.streamarr.server.domain.streaming.TranscodeDecision;
 import com.streamarr.server.domain.streaming.TranscodeFailure;
 import com.streamarr.server.domain.streaming.TranscodeHandle;
@@ -314,7 +315,8 @@ public class FakeTranscodeExecutor implements TranscodeExecutor {
   }
 
   @Override
-  public void stop(UUID sessionId) {
+  public void stop(StreamSessionRegistration registration) {
+    var sessionId = registration.streamSessionId();
     if (failingOnStop.contains(sessionId)) {
       throw new TranscodeException("Simulated stop failure for session: " + sessionId);
     }
@@ -324,9 +326,10 @@ public class FakeTranscodeExecutor implements TranscodeExecutor {
   }
 
   @Override
-  public void destroySession(UUID sessionId) {
+  public void destroySession(StreamSessionRegistration registration) {
+    var sessionId = registration.streamSessionId();
     try {
-      stop(sessionId);
+      stop(registration);
     } finally {
       terminalFailures.remove(sessionId);
       hardwareEncoderFailures.removeIf(key -> key.sessionId().equals(sessionId));
@@ -336,7 +339,9 @@ public class FakeTranscodeExecutor implements TranscodeExecutor {
   }
 
   @Override
-  public synchronized void stopVariant(UUID sessionId, String variantLabel, UUID attemptId) {
+  public synchronized void stopVariant(
+      StreamSessionRegistration registration, String variantLabel, UUID attemptId) {
+    var sessionId = registration.streamSessionId();
     var key = new ProcessKey(sessionId, variantLabel);
     if (!attemptId.equals(running.get(key))) {
       return;
@@ -435,8 +440,8 @@ public class FakeTranscodeExecutor implements TranscodeExecutor {
   }
 
   @Override
-  public boolean isRunning(UUID sessionId, String variantLabel) {
-    var key = new ProcessKey(sessionId, variantLabel);
+  public boolean isRunning(StreamSessionRegistration registration, String variantLabel) {
+    var key = new ProcessKey(registration.streamSessionId(), variantLabel);
     livenessChecks.incrementAndGet();
     livenessChecksByVariant.computeIfAbsent(key, _ -> new AtomicLong()).incrementAndGet();
     var result = running.containsKey(key);
@@ -457,13 +462,14 @@ public class FakeTranscodeExecutor implements TranscodeExecutor {
   }
 
   @Override
-  public Optional<ExecutionTargetId> runningExecutionTarget(UUID sessionId, String variantLabel) {
+  public Optional<ExecutionTargetId> runningExecutionTarget(
+      StreamSessionRegistration registration, String variantLabel) {
     var before = beforeNextRunningExecutionTargetRead.getAndSet(null);
     if (before != null) {
       before.run();
     }
 
-    var key = new ProcessKey(sessionId, variantLabel);
+    var key = new ProcessKey(registration.streamSessionId(), variantLabel);
     if (!running.containsKey(key)) {
       return Optional.empty();
     }
@@ -556,9 +562,9 @@ public class FakeTranscodeExecutor implements TranscodeExecutor {
   }
 
   @Override
-  public Optional<TranscodeFailure> terminalFailure(UUID sessionId) {
+  public Optional<TranscodeFailure> terminalFailure(StreamSessionRegistration registration) {
     Optional.ofNullable(beforeNextTerminalFailureRead.getAndSet(null)).ifPresent(Runnable::run);
-    return Optional.ofNullable(terminalFailures.get(sessionId));
+    return Optional.ofNullable(terminalFailures.get(registration.streamSessionId()));
   }
 
   /** Runs once just before recovery next reads a terminal failure, as a worker's report would. */
@@ -572,8 +578,10 @@ public class FakeTranscodeExecutor implements TranscodeExecutor {
   }
 
   @Override
-  public boolean hasHardwareEncoderFailed(UUID sessionId, String variantLabel) {
-    return hardwareEncoderFailures.contains(new ProcessKey(sessionId, variantLabel));
+  public boolean hasHardwareEncoderFailed(
+      StreamSessionRegistration registration, String variantLabel) {
+    return hardwareEncoderFailures.contains(
+        new ProcessKey(registration.streamSessionId(), variantLabel));
   }
 
   /** Ends the variant's job attempt as a worker whose hardware encoder failed does. */

@@ -40,6 +40,7 @@ import com.streamarr.server.domain.streaming.SourceEndedEarly;
 import com.streamarr.server.domain.streaming.SourceStreamEnd;
 import com.streamarr.server.domain.streaming.StreamInfo;
 import com.streamarr.server.domain.streaming.StreamSession;
+import com.streamarr.server.domain.streaming.StreamSessionRegistration;
 import com.streamarr.server.domain.streaming.SubtitleDecision;
 import com.streamarr.server.domain.streaming.TranscodeDecision;
 import com.streamarr.server.domain.streaming.TranscodeFailure;
@@ -921,8 +922,9 @@ class ProducerLifecycleServiceTest {
           }
 
           @Override
-          public void stopVariant(UUID sessionId, String label, UUID attemptId) {
-            super.stopVariant(sessionId, label, attemptId);
+          public void stopVariant(
+              StreamSessionRegistration registration, String label, UUID attemptId) {
+            super.stopVariant(registration, label, attemptId);
             setExecutionTargets(List.of(LIBX264_WORKER, ExecutionTargetId.LOCAL));
           }
         };
@@ -2051,12 +2053,14 @@ class ProducerLifecycleServiceTest {
     transcodeExecutor =
         new FakeTranscodeExecutor() {
           @Override
-          public void stopVariant(UUID sessionId, String label, UUID attemptId) {
+          public void stopVariant(
+              StreamSessionRegistration registration, String label, UUID attemptId) {
+            var sessionId = registration.streamSessionId();
             var session = runtimeRegistry.findById(sessionId).orElseThrow();
             markDead(sessionId, label);
             var replacement =
                 TranscodeRequest.builder()
-                    .registration(reg(sessionId))
+                    .registration(registration)
                     .variantLabel(label)
                     .attemptId(newer)
                     .sourcePath(session.getSourcePath())
@@ -2064,7 +2068,7 @@ class ProducerLifecycleServiceTest {
                     .encoderPreset(Optional.of(EncoderPreset.FASTER))
                     .build();
             session.setVariantHandle(label, start(replacement));
-            super.stopVariant(sessionId, label, attemptId);
+            super.stopVariant(registration, label, attemptId);
           }
         };
     lifecycle = lifecycleWith(new MutexFactory<>());
@@ -2163,7 +2167,7 @@ class ProducerLifecycleServiceTest {
     transcodeExecutor =
         new FakeTranscodeExecutor() {
           @Override
-          public boolean isRunning(UUID sessionId, String variantLabel) {
+          public boolean isRunning(StreamSessionRegistration registration, String variantLabel) {
             return observations.remove();
           }
         };

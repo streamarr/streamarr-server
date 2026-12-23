@@ -8,6 +8,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 
 import com.streamarr.server.domain.streaming.ExecutionTargetId;
 import com.streamarr.server.domain.streaming.StreamSession;
+import com.streamarr.server.domain.streaming.StreamSessionRegistration;
 import com.streamarr.server.domain.streaming.TranscodeRequest;
 import com.streamarr.server.domain.streaming.TranscodeStatus;
 import com.streamarr.server.fakes.CapturingEventPublisher;
@@ -424,8 +425,9 @@ class SegmentRecoveryConcurrencyTest {
       }
 
       @Override
-      public boolean isRunning(UUID sessionId, String variantLabel) {
-        var running = super.isRunning(sessionId, variantLabel);
+      public boolean isRunning(StreamSessionRegistration registration, String variantLabel) {
+        var sessionId = registration.streamSessionId();
+        var running = super.isRunning(registration, variantLabel);
         if (running && !getStartedTargets().isEmpty() && Thread.currentThread() == second) {
           continueRecovery.countDown();
           awaitUnserializedWaiter();
