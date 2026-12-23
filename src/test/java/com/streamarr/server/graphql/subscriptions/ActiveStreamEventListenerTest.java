@@ -4,7 +4,6 @@ import static com.streamarr.server.fixtures.PlaybackSessionFixture.acceptedPlayb
 import static com.streamarr.server.fixtures.PlaybackSessionFixture.playbackRequest;
 import static com.streamarr.server.fixtures.PlaybackSessionFixture.playbackServiceBuilder;
 import static com.streamarr.server.fixtures.PlaybackSessionFixture.startPlaybackBuilder;
-import static com.streamarr.server.fixtures.Registrations.reg;
 import static com.streamarr.server.fixtures.StreamSessionFixture.defaultPlaybackAuthorityBuilder;
 import static com.streamarr.server.fixtures.StreamSessionFixture.identityFor;
 import static com.streamarr.server.support.PostgresLockTestSupport.awaitLatch;
@@ -37,6 +36,7 @@ import com.streamarr.server.services.streaming.activestream.ActiveStreamState;
 import com.streamarr.server.services.streaming.events.ActiveStreamSnapshotChangedEvent;
 import com.streamarr.server.services.streaming.events.PlaybackSessionChangedEvent;
 import com.streamarr.server.services.streaming.events.ProducedRangeMayHaveMovedEvent;
+import com.streamarr.server.services.streaming.playbacksession.PlaybackFormatAttempt;
 import com.streamarr.server.services.streaming.playbacksession.PlaybackSessionService;
 import com.streamarr.server.services.streaming.playbacksession.PlaybackSessionSnapshot;
 import com.streamarr.server.services.streaming.segment.SegmentNames;
@@ -598,10 +598,9 @@ class ActiveStreamEventListenerTest {
   }
 
   private void store(PlaybackSessionSnapshot playback, int index) {
+    var playing = (PlaybackFormatAttempt.Ready) playback.currentFormatAttempt();
     segments.storeSegment(
-        reg(playback.currentFormatAttempt().streamSessionId()),
-        SegmentNames.mediaSegmentName(index),
-        new byte[] {1});
+        playing.session().getRegistration(), SegmentNames.mediaSegmentName(index), new byte[] {1});
   }
 
   private MediaTimeRangeDto producedRangeOf(ActiveStreamDto.ChangeDto change) {

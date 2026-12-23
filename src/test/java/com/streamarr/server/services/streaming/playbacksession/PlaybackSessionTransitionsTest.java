@@ -105,7 +105,7 @@ class PlaybackSessionTransitionsTest {
   private final StreamSessionOwners owners = new StreamSessionOwners();
   private final UUID firstId = UUID.randomUUID();
   private final PlannedStreamSession first =
-      FormatAttemptPlanner.planTheFirstFormatAttempt(firstId, VideoQuality.AUTO);
+      FormatAttemptPlanner.planTheFirstFormatAttempt(reg(firstId), VideoQuality.AUTO);
   private final PlaybackSession playback = startOn(first, owners);
 
   @BeforeEach
@@ -122,7 +122,7 @@ class PlaybackSessionTransitionsTest {
         .isEqualTo(new PlaybackFormatAttempt.Pending(firstId));
     assertThat(snapshot.decisions()).isEmpty();
     assertThat(playback.isPending(firstId)).isTrue();
-    assertThat(playback.commandFor(first).streamSessionId()).isEqualTo(firstId);
+    assertThat(playback.commandFor(first).registration().streamSessionId()).isEqualTo(firstId);
     assertThat(playback.activity().orElseThrow().decision()).isEmpty();
   }
 
@@ -516,7 +516,7 @@ class PlaybackSessionTransitionsTest {
       Function<UUID, StreamSession> nextOutput) {
     var next = reservationAfter(failure, failed).next().orElseThrow();
     var command = playback.commandFor(next);
-    var started = nextOutput.apply(command.streamSessionId());
+    var started = nextOutput.apply(command.registration().streamSessionId());
     assertThat(playback.streamSessionStarted(started, next.playsWhenEncoding())).isEqualTo(ADOPTED);
     return started;
   }
@@ -544,7 +544,7 @@ class PlaybackSessionTransitionsTest {
   }
 
   private UUID streamSessionBeside(TrackSwitchId id) {
-    return playback.commandBeside(id).streamSessionId();
+    return playback.commandBeside(id).registration().streamSessionId();
   }
 
   private Optional<FormatAttemptReservation> report(
@@ -636,16 +636,16 @@ class PlaybackSessionTransitionsTest {
   // An h264 encode of the command's audio track as its rendition, with the other track as a
   // replacement audio track that a switch starts a stream session for.
   private static StreamSession encodeFor(CreateStreamSessionCommand command) {
-    return encodeBuilder(command.streamSessionId())
+    return encodeBuilder(command.registration().streamSessionId())
         .transcodeDecision(
             fullTranscodeDecision("h264").toBuilder().audioDelivery(renditionsFor(command)).build())
         .build();
   }
 
   private static StreamSession copyFor(CreateStreamSessionCommand command) {
-    var remux = copyOf(command.streamSessionId()).getTranscodeDecision();
+    var remux = copyOf(command.registration().streamSessionId()).getTranscodeDecision();
     return copySessionBuilder(PROBE)
-        .registration(reg(command.streamSessionId()))
+        .registration(command.registration())
         .playbackSessionId(command.playbackSessionId())
         .transcodeDecision(remux.toBuilder().audioDelivery(renditionsFor(command)).build())
         .build();
@@ -679,7 +679,7 @@ class PlaybackSessionTransitionsTest {
 
     StreamSession of(CreateStreamSessionCommand command) {
       return switch (this) {
-        case DIRECT_PLAY -> directPlayOf(command.streamSessionId());
+        case DIRECT_PLAY -> directPlayOf(command.registration().streamSessionId());
         case COPY -> copyFor(command);
         case ENCODE -> encodeFor(command);
       };
@@ -787,7 +787,7 @@ class PlaybackSessionTransitionsTest {
     private final StreamSessionOwners runOwners = new StreamSessionOwners();
     private final UUID firstStreamId = UUID.randomUUID();
     private final PlannedStreamSession firstAttempt =
-        FormatAttemptPlanner.planTheFirstFormatAttempt(firstStreamId, VideoQuality.AUTO);
+        FormatAttemptPlanner.planTheFirstFormatAttempt(reg(firstStreamId), VideoQuality.AUTO);
     private final PlaybackSession session = startOn(firstAttempt, runOwners);
     private final Map<UUID, StreamSession> created = new HashMap<>();
     private final Set<UUID> planned = new HashSet<>();
@@ -861,7 +861,7 @@ class PlaybackSessionTransitionsTest {
             TrackSwitch.NewPlaybackSessionNeeded() ->
             assertTheFormatAttemptStays("the second request");
         case TrackSwitch.StartsBeside(var id) -> {
-          var besideId = commandBeside(id, Output.ENCODE).streamSessionId();
+          var besideId = commandBeside(id, Output.ENCODE).registration().streamSessionId();
           end(session.replacementStarted(id, created.get(besideId)));
           answer(id);
         }
@@ -909,7 +909,7 @@ class PlaybackSessionTransitionsTest {
     // A stream session that starts exists before the switch hears of it, so its failure and its
     // first segment can reach the playback session first.
     private void openBeside(TrackSwitchId id) {
-      var besideId = commandBeside(id, switchOutput()).streamSessionId();
+      var besideId = commandBeside(id, switchOutput()).registration().streamSessionId();
       switchBeside = Optional.of(id);
       switchStreamId = Optional.of(besideId);
       if (scenario.switchEnd().result() != SwitchResult.STARTS) {
@@ -1082,8 +1082,8 @@ class PlaybackSessionTransitionsTest {
 
     private CreateStreamSessionCommand commandBeside(TrackSwitchId id, Output output) {
       var command = remember(session.commandBeside(id));
-      planned.add(command.streamSessionId());
-      created.put(command.streamSessionId(), output.of(command));
+      planned.add(command.registration().streamSessionId());
+      created.put(command.registration().streamSessionId(), output.of(command));
       return command;
     }
 
@@ -1103,16 +1103,16 @@ class PlaybackSessionTransitionsTest {
     private CreateStreamSessionCommand remember(CreateStreamSessionCommand command) {
       lastCommand.ifPresent(earlier -> {
         assertThat(command.excludedEncodeCodecFamilies())
-            .as(described("the command of " + command.streamSessionId()))
+            .as(described("the command of " + command.registration().streamSessionId()))
             .containsAll(earlier.excludedEncodeCodecFamilies());
         assertThat(command.excludedEncodeFormats())
-            .as(described("the command of " + command.streamSessionId()))
+            .as(described("the command of " + command.registration().streamSessionId()))
             .containsAll(earlier.excludedEncodeFormats());
         assertThat(command.excludedHardwareEncodeCodecFamilies())
-            .as(described("the command of " + command.streamSessionId()))
+            .as(described("the command of " + command.registration().streamSessionId()))
             .containsAll(earlier.excludedHardwareEncodeCodecFamilies());
         assertThat(command.streamsEndingEarly())
-            .as(described("the command of " + command.streamSessionId()))
+            .as(described("the command of " + command.registration().streamSessionId()))
             .containsAll(earlier.streamsEndingEarly());
       });
       lastCommand = Optional.of(command);

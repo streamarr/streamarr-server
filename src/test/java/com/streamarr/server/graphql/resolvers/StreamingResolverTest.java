@@ -375,8 +375,8 @@ class StreamingResolverTest {
   @DisplayName("Should return a typed closed payload when playback closes during initial creation")
   void shouldReturnATypedClosedPayloadWhenPlaybackClosesDuringInitialCreation() {
     STUB_SERVICE.setNextResult(buildSession(UUID.randomUUID()));
-    STUB_SERVICE.duringNextCreate(
-        command -> playbackSessions.closeOwningStream(buildSession(command.streamSessionId())));
+    STUB_SERVICE.duringNextCreate(command ->
+        playbackSessions.closeOwningStream(buildSession(command.registration().streamSessionId())));
 
     var result = startPlayback(VideoQuality.AUTO);
 
@@ -3047,7 +3047,7 @@ class StreamingResolverTest {
     STUB_SERVICE.duringNextCreate(command ->
         playbackSessions.onTerminalTranscodeFailure(
             TerminalTranscodeFailureEvent.builder()
-                .registration(reg(command.streamSessionId()))
+                .registration(command.registration())
                 .jobAttemptId(UUID.randomUUID())
                 .variantLabel("default")
                 .failure(TranscodeFailure.INVALID_SPECIFICATION)
@@ -3458,7 +3458,7 @@ class StreamingResolverTest {
     STUB_SERVICE.duringNextCreate(command ->
         STUB_SERVICE
             .sessions
-            .get(command.streamSessionId())
+            .get(command.registration().streamSessionId())
             .tryMarkShortCopy(
                 new ShortCopy(205, Duration.ofMillis(1_234_500), everySourceStreamEnded)));
 
@@ -5935,7 +5935,7 @@ class StreamingResolverTest {
       var session =
           StreamSession.builder()
               .playbackSessionId(command.playbackSessionId())
-              .registration(reg(command.streamSessionId()))
+              .registration(command.registration())
               .mediaFileId(command.mediaFileId())
               .authority(nextResult.getAuthority())
               .sourcePath(nextResult.getSourcePath())
