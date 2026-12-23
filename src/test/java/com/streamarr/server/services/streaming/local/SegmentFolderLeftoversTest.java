@@ -1,6 +1,7 @@
 package com.streamarr.server.services.streaming.local;
 
 import static com.streamarr.server.fixtures.Registrations.reg;
+import static com.streamarr.server.fixtures.StoredSegments.startedStreamSessionIn;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatNoException;
 import static org.assertj.core.api.Assertions.assertThatNullPointerException;
@@ -323,9 +324,9 @@ class SegmentFolderLeftoversTest {
 
   private static Path leftoverIn(Path segmentFolder) {
     var store = new LocalSegmentStore(segmentFolder);
+    var registration = reg(startedStreamSessionIn(store));
     return StreamSessionFolders.createdBy(
-        segmentFolder,
-        () -> store.storeSegment(reg(UUID.randomUUID()), VARIANT_MEDIA_SEGMENT, SEGMENT));
+        segmentFolder, () -> store.storeSegment(registration, VARIANT_MEDIA_SEGMENT, SEGMENT));
   }
 
   private Path firstListedDirectory() throws IOException {

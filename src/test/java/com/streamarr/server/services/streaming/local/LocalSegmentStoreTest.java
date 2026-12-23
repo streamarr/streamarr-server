@@ -1,6 +1,7 @@
 package com.streamarr.server.services.streaming.local;
 
 import static com.streamarr.server.fixtures.Registrations.reg;
+import static com.streamarr.server.fixtures.StoredSegments.startedStreamSessionIn;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatNoException;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
@@ -72,7 +73,7 @@ class LocalSegmentStoreTest {
       "Should create the stream session's folder when the stream session publishes its first"
           + " segment")
   void shouldCreateStreamSessionsFolderWhenStreamSessionPublishesItsFirstSegment() {
-    var sessionId = UUID.randomUUID();
+    var sessionId = startedStreamSessionIn(store);
 
     store.storeSegment(reg(sessionId), "segment0.m4s", "segment data".getBytes());
 
@@ -87,7 +88,7 @@ class LocalSegmentStoreTest {
           + " segments")
   void shouldKeepOneFolderForStreamSessionWhenStreamSessionPublishesSeveralSegments()
       throws IOException {
-    var sessionId = UUID.randomUUID();
+    var sessionId = startedStreamSessionIn(store);
 
     store.storeSegment(reg(sessionId), "init.mp4", "ftyp moov".getBytes());
     store.storeSegment(reg(sessionId), "segment0.m4s", "moof mdat".getBytes());
@@ -99,7 +100,7 @@ class LocalSegmentStoreTest {
   @Test
   @DisplayName("Should read segment data when the segment was published")
   void shouldReadSegmentDataWhenSegmentWasPublished() {
-    var sessionId = UUID.randomUUID();
+    var sessionId = startedStreamSessionIn(store);
     var expectedBytes = "segment data".getBytes();
     store.storeSegment(reg(sessionId), "segment0.m4s", expectedBytes);
 
@@ -111,7 +112,7 @@ class LocalSegmentStoreTest {
   @Test
   @DisplayName("Should find no segment when opening a name that was never published")
   void shouldFindNoSegmentWhenOpeningNameThatWasNeverPublished() {
-    var sessionId = UUID.randomUUID();
+    var sessionId = startedStreamSessionIn(store);
     store.storeSegment(reg(sessionId), "segment0.m4s", "segment data".getBytes());
 
     assertThat(store.openSegment(reg(sessionId), "segment1.m4s")).isEmpty();
@@ -124,9 +125,10 @@ class LocalSegmentStoreTest {
   }
 
   @Test
-  @DisplayName("Should read each stream of an opened segment from its first byte")
-  void shouldReadEachStreamOfOpenedSegmentFromItsFirstByte() throws IOException {
-    var sessionId = UUID.randomUUID();
+  @DisplayName(
+      "Should read from the first byte when a second stream of an opened segment is opened")
+  void shouldReadFromTheFirstByteWhenASecondStreamOfAnOpenedSegmentIsOpened() throws IOException {
+    var sessionId = startedStreamSessionIn(store);
     store.storeSegment(reg(sessionId), "segment0.m4s", new byte[] {7, 8, 9});
 
     try (var opened = store.openSegment(reg(sessionId), "segment0.m4s").orElseThrow();
@@ -142,7 +144,7 @@ class LocalSegmentStoreTest {
   @Test
   @DisplayName("Should fail the read past the remaining byte when an opened segment shrinks")
   void shouldFailTheReadPastTheRemainingByteWhenAnOpenedSegmentShrinks() throws IOException {
-    var sessionId = UUID.randomUUID();
+    var sessionId = startedStreamSessionIn(store);
     var name = "segment0.m4s";
     store.storeSegment(reg(sessionId), name, new byte[] {-1, 2, 3, 4});
     var path = sessionFolder().resolve(name);
@@ -160,7 +162,7 @@ class LocalSegmentStoreTest {
   @Test
   @DisplayName("Should read from the byte after the skipped ones when a stream skips ahead")
   void shouldReadFromByteAfterSkippedOnesWhenStreamSkipsAhead() throws IOException {
-    var sessionId = UUID.randomUUID();
+    var sessionId = startedStreamSessionIn(store);
     store.storeSegment(reg(sessionId), "segment0.m4s", new byte[] {7, 8, 9, 10});
 
     try (var opened = store.openSegment(reg(sessionId), "segment0.m4s").orElseThrow();
@@ -174,7 +176,7 @@ class LocalSegmentStoreTest {
   @Test
   @DisplayName("Should skip ahead without reading the stored bytes when a stream skips")
   void shouldSkipAheadWithoutReadingStoredBytesWhenStreamSkips() throws IOException {
-    var sessionId = UUID.randomUUID();
+    var sessionId = startedStreamSessionIn(store);
     store.storeSegment(reg(sessionId), "segment0.m4s", new byte[] {7, 8, 9, 10});
 
     try (var opened = store.openSegment(reg(sessionId), "segment0.m4s").orElseThrow();
@@ -190,7 +192,7 @@ class LocalSegmentStoreTest {
   @Test
   @DisplayName("Should skip only the remaining bytes when a stream skips past the segment's end")
   void shouldSkipOnlyRemainingBytesWhenStreamSkipsPastSegmentEnd() throws IOException {
-    var sessionId = UUID.randomUUID();
+    var sessionId = startedStreamSessionIn(store);
     store.storeSegment(reg(sessionId), "segment0.m4s", new byte[] {7, 8, 9, 10});
 
     try (var opened = store.openSegment(reg(sessionId), "segment0.m4s").orElseThrow();
@@ -204,7 +206,7 @@ class LocalSegmentStoreTest {
   @Test
   @DisplayName("Should keep an opened segment readable when its session is deleted")
   void shouldKeepOpenedSegmentReadableWhenItsSessionIsDeleted() {
-    var sessionId = UUID.randomUUID();
+    var sessionId = startedStreamSessionIn(store);
     var segmentData = "remote segment".getBytes();
     store.storeSegment(reg(sessionId), "segment0.m4s", segmentData);
 
@@ -219,7 +221,7 @@ class LocalSegmentStoreTest {
   @Test
   @DisplayName("Should delete directory and contents when session is deleted")
   void shouldDeleteDirectoryAndContentsWhenSessionIsDeleted() {
-    var sessionId = UUID.randomUUID();
+    var sessionId = startedStreamSessionIn(store);
     store.storeSegment(reg(sessionId), "segment0.m4s", "data".getBytes());
     store.storeSegment(reg(sessionId), VARIANT_MEDIA_SEGMENT, "data".getBytes());
 
@@ -241,7 +243,7 @@ class LocalSegmentStoreTest {
   @Test
   @DisplayName("Should report a missing segment when session has no output directory")
   void shouldReportMissingSegmentWhenSessionHasNoOutputDirectory() {
-    var sessionId = UUID.randomUUID();
+    var sessionId = startedStreamSessionIn(store);
 
     // In remote mode nothing creates the directory until a worker's first upload; the miss must
     // read as "not yet present", never as an error.
@@ -251,7 +253,7 @@ class LocalSegmentStoreTest {
   @Test
   @DisplayName("Should reject segment name when path traversal is attempted")
   void shouldRejectSegmentNameWhenPathTraversalIsAttempted() {
-    var registration = reg(UUID.randomUUID());
+    var registration = reg(startedStreamSessionIn(store));
     store.storeSegment(registration, "segment0.m4s", "data".getBytes());
 
     assertThatThrownBy(() -> store.openSegment(registration, "../../etc/passwd.m4s"))
@@ -261,7 +263,7 @@ class LocalSegmentStoreTest {
   @Test
   @DisplayName("Should read segment when name includes valid subdirectory")
   void shouldReadSegmentWhenNameIncludesValidSubdirectory() {
-    var sessionId = UUID.randomUUID();
+    var sessionId = startedStreamSessionIn(store);
     store.storeSegment(reg(sessionId), "segment0.m4s", "default variant".getBytes());
     store.storeSegment(reg(sessionId), VARIANT_MEDIA_SEGMENT, "720p variant".getBytes());
 
@@ -273,7 +275,7 @@ class LocalSegmentStoreTest {
   @Test
   @DisplayName("Should store a complete segment when a remote upload is published")
   void shouldStoreCompleteSegmentWhenRemoteUploadIsPublished() {
-    var sessionId = UUID.randomUUID();
+    var sessionId = startedStreamSessionIn(store);
     var segmentData = "remote segment".getBytes();
     var segmentName = "720p/segment0.m4s";
 
@@ -291,7 +293,7 @@ class LocalSegmentStoreTest {
           + " POSIX permissions")
   void shouldLetOnlyServersUserReadAndWritePublishedSegmentWhenVolumeHasPosixPermissions()
       throws IOException {
-    var sessionId = UUID.randomUUID();
+    var sessionId = startedStreamSessionIn(store);
 
     store.storeSegment(reg(sessionId), "segment0.m4s", "moof mdat".getBytes());
 
@@ -303,7 +305,7 @@ class LocalSegmentStoreTest {
   @Test
   @DisplayName("Should keep the stored media segment when its name is published again")
   void shouldKeepStoredMediaSegmentWhenItsNameIsPublishedAgain() {
-    var sessionId = UUID.randomUUID();
+    var sessionId = startedStreamSessionIn(store);
     var stored = "moof mdat from the first job attempt".getBytes();
     store.storeSegment(reg(sessionId), "720p/segment0.m4s", stored);
 
@@ -319,7 +321,7 @@ class LocalSegmentStoreTest {
   @DisplayName(
       "Should keep the stored initialization segment when a different one is published for the variant")
   void shouldKeepStoredInitializationSegmentWhenDifferentOneIsPublishedForVariant() {
-    var sessionId = UUID.randomUUID();
+    var sessionId = startedStreamSessionIn(store);
     var stored = "ftyp moov from encoder A".getBytes();
     store.storeSegment(reg(sessionId), "720p/init.mp4", stored);
 
@@ -334,7 +336,7 @@ class LocalSegmentStoreTest {
   @DisplayName(
       "Should publish an initialization segment when it matches the one stored for the variant")
   void shouldPublishInitializationSegmentWhenItMatchesOneStoredForVariant() {
-    var sessionId = UUID.randomUUID();
+    var sessionId = startedStreamSessionIn(store);
     var stored = "ftyp moov from encoder A".getBytes();
     store.storeSegment(reg(sessionId), "init.mp4", stored);
 
@@ -358,7 +360,7 @@ class LocalSegmentStoreTest {
       throws IOException {
     try (var volume = volumeWithoutHardLinks()) {
       var linklessStore = new LocalSegmentStore(volume.getPath("/segments"));
-      var sessionId = UUID.randomUUID();
+      var sessionId = startedStreamSessionIn(linklessStore);
       var initialization = "ftyp moov from encoder A".getBytes();
 
       var publication =
@@ -392,7 +394,7 @@ class LocalSegmentStoreTest {
 
   private static void assertExactlyOneContenderStoredPerRace(SegmentStore store) {
     for (var round = 0; round < RACE_ROUNDS; round++) {
-      var sessionId = UUID.randomUUID();
+      var sessionId = startedStreamSessionIn(store);
 
       var stored = contendersStoredByConcurrentPublication(store, sessionId);
 
@@ -423,7 +425,7 @@ class LocalSegmentStoreTest {
       "Should never change a stored media segment when differing ones are published concurrently")
   void shouldNeverChangeStoredMediaSegmentWhenDifferingOnesArePublishedConcurrently() {
     for (var round = 0; round < MEDIA_RACE_ROUNDS; round++) {
-      var sessionId = UUID.randomUUID();
+      var sessionId = startedStreamSessionIn(store);
 
       var readsAfterPublication = readsAfterConcurrentMediaPublication(sessionId);
 
@@ -495,7 +497,7 @@ class LocalSegmentStoreTest {
   @Test
   @DisplayName("Should store the appended chunks in order when a prepared segment is published")
   void shouldStoreAppendedChunksInOrderWhenPreparedSegmentIsPublished() {
-    var sessionId = UUID.randomUUID();
+    var sessionId = startedStreamSessionIn(store);
 
     try (var prepared = store.prepareSegment(reg(sessionId), "720p/segment0.m4s")) {
       prepared.append(ByteBuffer.wrap("remote ".getBytes()));
@@ -515,7 +517,7 @@ class LocalSegmentStoreTest {
   @Test
   @DisplayName("Should not expose a prepared segment when publication has not occurred")
   void shouldNotExposePreparedSegmentWhenPublicationHasNotOccurred() {
-    var sessionId = UUID.randomUUID();
+    var sessionId = startedStreamSessionIn(store);
     var segmentData = "remote segment".getBytes();
 
     try (var prepared =
@@ -532,7 +534,7 @@ class LocalSegmentStoreTest {
   @Test
   @DisplayName("Should discard a prepared segment when it is closed without publication")
   void shouldDiscardPreparedSegmentWhenClosedWithoutPublication() {
-    var sessionId = UUID.randomUUID();
+    var sessionId = startedStreamSessionIn(store);
 
     try (var _ =
         appended(
@@ -549,7 +551,7 @@ class LocalSegmentStoreTest {
   void shouldTranslateCleanupIoFailureWhenPreparedSegmentIsClosed() throws Exception {
     var prepared =
         appended(
-            store.prepareSegment(reg(UUID.randomUUID()), "720p/segment0.m4s"),
+            store.prepareSegment(reg(startedStreamSessionIn(store)), "720p/segment0.m4s"),
             "remote segment".getBytes());
     Path temporary;
     try (var files = Files.list(tempDir)) {
@@ -570,7 +572,7 @@ class LocalSegmentStoreTest {
   @DisplayName(
       "Should escalate an I/O failure when a media segment's stored state cannot be determined")
   void shouldEscalateIoFailureWhenMediaSegmentStoredStateCannotBeDetermined() throws Exception {
-    var registration = reg(UUID.randomUUID());
+    var registration = reg(startedStreamSessionIn(store));
     plantUnresolvableLink(registration.streamSessionId(), "segment0.m4s");
 
     assertThatThrownBy(() -> store.storeSegment(registration, "segment0.m4s", new byte[] {0x47}))
@@ -583,7 +585,7 @@ class LocalSegmentStoreTest {
       "Should escalate an I/O failure when an initialization segment's stored state cannot be determined")
   void shouldEscalateIoFailureWhenInitializationSegmentStoredStateCannotBeDetermined()
       throws Exception {
-    var registration = reg(UUID.randomUUID());
+    var registration = reg(startedStreamSessionIn(store));
     plantUnresolvableLink(registration.streamSessionId(), "init.mp4");
 
     assertThatThrownBy(() -> store.storeSegment(registration, "init.mp4", new byte[] {0x47}))
@@ -602,7 +604,6 @@ class LocalSegmentStoreTest {
   @Test
   @DisplayName("Should escalate an I/O failure when the session path is not a directory")
   void shouldEscalateIoFailureWhenSessionPathIsNotDirectory() throws Exception {
-    var registration = reg(UUID.randomUUID());
     try (var volume = Jimfs.newFileSystem(Configuration.unix())) {
       // A plain file that takes the folder's name first makes every write fail as real IO.
       var occupiedVolume =
@@ -613,6 +614,7 @@ class LocalSegmentStoreTest {
                       writingAFileAtEachNewEntryDirectlyInside(volume.getPath("/segments")))
                   .build());
       var occupiedStore = new LocalSegmentStore(occupiedVolume.getPath("/segments"));
+      var registration = reg(startedStreamSessionIn(occupiedStore));
 
       // Deliberately NOT TranscodeException: the delivery loop swallows that type as a destroy
       // race, so a genuine storage failure must surface as UncheckedIOException instead.
@@ -640,7 +642,7 @@ class LocalSegmentStoreTest {
   @Test
   @DisplayName("Should reject a stored segment when its path escapes the session directory")
   void shouldRejectStoredSegmentWhenPathEscapesSessionDirectory() {
-    var registration = reg(UUID.randomUUID());
+    var registration = reg(startedStreamSessionIn(store));
     var segmentData = "data".getBytes();
 
     assertThatThrownBy(() -> store.storeSegment(registration, "../../escaped.m4s", segmentData))
@@ -652,7 +654,7 @@ class LocalSegmentStoreTest {
       "Should store a variant's segment in a folder named by the variant's label when the segment"
           + " is published")
   void shouldStoreVariantsSegmentInFolderNamedByVariantsLabelWhenSegmentIsPublished() {
-    var sessionId = UUID.randomUUID();
+    var sessionId = startedStreamSessionIn(store);
     var segmentData = "720p segment".getBytes();
 
     store.storeSegment(reg(sessionId), VARIANT_MEDIA_SEGMENT, segmentData);
@@ -669,7 +671,7 @@ class LocalSegmentStoreTest {
       "Should store an audio rendition's segment in folders named by its stream index when the"
           + " segment is published")
   void shouldStoreARenditionsSegmentInFoldersNamedByItsStreamIndexWhenTheSegmentIsPublished() {
-    var sessionId = UUID.randomUUID();
+    var sessionId = startedStreamSessionIn(store);
     var segmentData = "moof mdat of the 5.1 track".getBytes();
 
     store.storeSegment(reg(sessionId), "audio/2/segment0.m4s", segmentData);

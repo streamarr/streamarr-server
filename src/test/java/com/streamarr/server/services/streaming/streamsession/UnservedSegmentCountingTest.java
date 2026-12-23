@@ -7,8 +7,10 @@ import static com.streamarr.server.fixtures.PlaybackSessionFixture.playbackServi
 import static com.streamarr.server.fixtures.PlaybackSessionFixture.startPlaybackBuilder;
 import static com.streamarr.server.fixtures.ServerSettingsFixture.defaultServerSettings;
 import static com.streamarr.server.fixtures.StreamSessionFixture.createStreamSessionCommandBuilder;
+import static com.streamarr.server.fixtures.StreamSessionFixture.defaultLadderSessionBuilder;
 import static com.streamarr.server.fixtures.StreamSessionFixture.defaultPlaybackAuthorityBuilder;
 import static com.streamarr.server.fixtures.StreamSessionFixture.defaultProbeBuilder;
+import static com.streamarr.server.fixtures.StreamSessionFixture.directPlaySessionBuilder;
 import static com.streamarr.server.fixtures.StreamSessionFixture.identityFor;
 import static com.streamarr.server.fixtures.StreamSessionFixture.newStreamSessionCommandBuilder;
 import static com.streamarr.server.support.OutcomeTestSupport.accepted;
@@ -18,8 +20,10 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import com.streamarr.server.domain.media.MediaFile;
 import com.streamarr.server.domain.media.MediaFileStatus;
 import com.streamarr.server.domain.streaming.StreamSession;
+import com.streamarr.server.domain.streaming.StreamSessionRegistration;
 import com.streamarr.server.domain.streaming.TranscodeHandle;
 import com.streamarr.server.domain.streaming.TranscodeRequest;
+import com.streamarr.server.exceptions.SessionNotFoundException;
 import com.streamarr.server.exceptions.TranscodeException;
 import com.streamarr.server.fakes.FakeMediaFileContainerInfoRepository;
 import com.streamarr.server.fakes.FakeMediaFileRepository;
@@ -28,13 +32,16 @@ import com.streamarr.server.fakes.FakeRuntimeStreamSessionRegistry;
 import com.streamarr.server.fakes.FakeSegmentStore;
 import com.streamarr.server.fakes.FakeTranscodeExecutor;
 import com.streamarr.server.fakes.MutableClock;
+import com.streamarr.server.fakes.PausingMutexFactory;
 import com.streamarr.server.fixtures.StoredSegments;
 import com.streamarr.server.fixtures.StreamingRigFixture;
 import com.streamarr.server.properties.StreamingProperties;
 import com.streamarr.server.services.streaming.ContainedFailureMetrics;
+import com.streamarr.server.services.streaming.StoredSegment;
 import com.streamarr.server.services.streaming.UnservedSegments;
 import com.streamarr.server.services.streaming.decision.QualityLadderService;
 import com.streamarr.server.services.streaming.decision.TranscodeDecisionService;
+import com.streamarr.server.services.streaming.delivery.SegmentDelivery;
 import com.streamarr.server.services.streaming.delivery.SegmentDeliveryCoordinator;
 import com.streamarr.server.services.streaming.events.MediaSegmentStoredEvent;
 import com.streamarr.server.services.streaming.playbacksession.SessionReaper;
@@ -44,7 +51,9 @@ import io.micrometer.core.instrument.simple.SimpleMeterRegistry;
 import java.io.IOException;
 import java.io.UncheckedIOException;
 import java.time.Duration;
+import java.util.Optional;
 import java.util.UUID;
+import java.util.concurrent.atomic.AtomicReference;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Tag;
@@ -62,6 +71,7 @@ class UnservedSegmentCountingTest {
   private FakeTranscodeExecutor transcodeExecutor = new FakeTranscodeExecutor();
   private FakeSegmentStore segmentStore = new FakeSegmentStore();
   private final FakeRuntimeStreamSessionRegistry registry = new FakeRuntimeStreamSessionRegistry();
+  private final PausingMutexFactory mutexes = new PausingMutexFactory();
   private StreamingProperties properties;
   private ProducerLifecycleService lifecycle;
   private SegmentDeliveryCoordinator coordinator;
@@ -86,6 +96,7 @@ class UnservedSegmentCountingTest {
             .segmentStore(segmentStore)
             .properties(properties)
             .runtimeRegistry(registry)
+            .sessionMutex(mutexes)
             .heldRequests(transcodeExecutor.heldSegmentRequests())
             .meterRegistry(meters)
             .build();
@@ -337,6 +348,132 @@ class UnservedSegmentCountingTest {
     assertThat(unservedSegments("server_shutdown")).isZero();
   }
 
+  @Test
+  @DisplayName(
+      "Should count no unserved segment for a restarted stream session when a media segment from"
+          + " before the restart is announced late")
+  void shouldCountNothingForARestartWhenASegmentFromBeforeItIsAnnouncedLate() {
+    var ended = startStreamSession();
+    service.destroySession(ended.getSessionId());
+    startAgain(ended);
+
+    announceStored(ended, storedName(ended, 0));
+    service.destroySession(ended.getSessionId());
+
+    assertThat(unservedSegments("session_ended")).isZero();
+  }
+
+  @Test
+  @DisplayName(
+      "Should count a restarted stream session's segment as unserved when only a request from"
+          + " before the restart asked for it")
+  void shouldCountARestartsSegmentWhenOnlyARequestFromBeforeTheRestartAskedForIt() {
+    var ended = startStreamSession();
+    registry.afterNextLookUp(() -> {
+      service.destroySession(ended.getSessionId());
+      store(startAgain(ended), 0);
+    });
+
+    var delivery =
+        coordinator.deliver(ended.getRegistration(), firstVariant(ended), storedName(ended, 0));
+    assertThat(delivery).isInstanceOf(SegmentDelivery.SessionEnded.class);
+    service.destroySession(ended.getSessionId());
+
+    assertThat(unservedSegments("session_ended")).isEqualTo(1);
+  }
+
+  @Test
+  @DisplayName(
+      "Should count no unserved segment for a restarted stream session when it serves the segment"
+          + " that a request from before the restart did not get")
+  void shouldCountNothingForARestartWhenItServesTheSegmentThatAnEarlierRequestDidNotGet() {
+    var ended = startStreamSession();
+    service.destroySession(ended.getSessionId());
+    var restarted = startAgain(ended);
+    store(restarted, 0);
+    coordinator.deliver(ended.getRegistration(), firstVariant(ended), storedName(ended, 0));
+
+    serve(restarted, 0);
+    service.destroySession(restarted.getSessionId());
+
+    assertThat(unservedSegments("session_ended")).isZero();
+  }
+
+  @Test
+  @DisplayName(
+      "Should count a restarted stream session's segment as unserved when a request from before"
+          + " the restart read its own segment and was answered only after the restart")
+  void shouldCountARestartsSegmentWhenAnEarlierRequestIsAnsweredWithItsOwnSegmentAfterTheRestart() {
+    var store = new ReadPausingSegmentStore();
+    segmentStore = store;
+    startServer();
+    var ended = startStreamSession();
+    store(ended, 0);
+    store.afterNextRead(() -> {
+      service.destroySession(ended.getSessionId());
+      store(startAgain(ended), 0);
+    });
+
+    serve(ended, 0);
+    var countedForTheEndedStart = unservedSegments("session_ended");
+    service.destroySession(ended.getSessionId());
+
+    assertThat(unservedSegments("session_ended") - countedForTheEndedStart).isEqualTo(1);
+  }
+
+  @Test
+  @DisplayName(
+      "Should count nothing when a direct-play stream session starts again and ends, although a"
+          + " media segment was announced for it")
+  void shouldCountNothingWhenADirectPlaySessionStartsAgainAndEnds() {
+    var session = directPlaySessionBuilder().build();
+    assertThat(service.startAgain(session)).isTrue();
+
+    announceStored(session, "segment0.m4s");
+    service.destroySession(session.getSessionId());
+
+    assertThat(unservedSegments("session_ended")).isZero();
+  }
+
+  @Test
+  @DisplayName(
+      "Should count nothing at the server's shutdown when a stream session ended right after its"
+          + " restart registered it and a media segment of it is announced late")
+  void shouldCountNothingAtShutdownWhenASessionEndedRightAfterItsRestartRegisteredIt() {
+    var session = defaultLadderSessionBuilder().build();
+    mutexes.afterThisThreadsNextUnlock(() -> service.destroySession(session.getSessionId()));
+    assertThat(service.startAgain(session)).isTrue();
+
+    announceStored(session, storedName(session, 0));
+    unservedSegments.serverShutsDown();
+
+    assertThat(unservedSegments("server_shutdown")).isZero();
+  }
+
+  @Test
+  @DisplayName(
+      "Should count nothing at the server's shutdown when a stream session ended right after its"
+          + " first start registered it and a media segment of it is announced late")
+  void shouldCountNothingAtShutdownWhenASessionEndedRightAfterItsFirstStartRegisteredIt() {
+    var ended = new AtomicReference<StreamSession>();
+    var streamSessionId = UUID.randomUUID();
+    var command =
+        createStreamSessionCommandBuilder(seedMediaFile().getId(), UUID.randomUUID())
+            .streamSessionId(streamSessionId)
+            .build();
+    mutexes.afterThisThreadsNextUnlock(() -> {
+      ended.set(registry.findById(streamSessionId).orElseThrow());
+      service.destroySession(streamSessionId);
+    });
+    assertThatThrownBy(() -> service.createSession(command))
+        .isInstanceOf(SessionNotFoundException.class);
+
+    announceStored(ended.get(), storedName(ended.get(), 0));
+    unservedSegments.serverShutsDown();
+
+    assertThat(unservedSegments("server_shutdown")).isZero();
+  }
+
   private double unservedSegments(String cause) {
     return meters.counter("streamarr.streaming.unserved_segments", "cause", cause).count();
   }
@@ -346,6 +483,16 @@ class UnservedSegmentCountingTest {
     var command =
         createStreamSessionCommandBuilder(seedMediaFile().getId(), UUID.randomUUID()).build();
     return accepted(service.createSession(command));
+  }
+
+  private StreamSession startAgain(StreamSession ended) {
+    var restarted =
+        defaultLadderSessionBuilder()
+            .registration(StreamSessionRegistration.forStartOf(ended.getSessionId()))
+            .variants(ended.getVariants())
+            .build();
+    assertThat(service.startAgain(restarted)).isTrue();
+    return restarted;
   }
 
   private MediaFile seedMediaFile() {
@@ -411,8 +558,26 @@ class UnservedSegmentCountingTest {
   private static final class DeletionFailingSegmentStore extends FakeSegmentStore {
 
     @Override
-    public void deleteSession(UUID sessionId) {
+    public void deleteSession(StreamSessionRegistration registration) {
       throw new UncheckedIOException(new IOException("The segment folder is read-only"));
+    }
+  }
+
+  // Runs the callback after a read found a segment, before the request is answered with it.
+  private static final class ReadPausingSegmentStore extends FakeSegmentStore {
+
+    private final AtomicReference<Runnable> afterNextRead = new AtomicReference<>();
+
+    private void afterNextRead(Runnable callback) {
+      afterNextRead.set(callback);
+    }
+
+    @Override
+    public Optional<StoredSegment> openSegment(
+        StreamSessionRegistration registration, String segmentName) {
+      var opened = super.openSegment(registration, segmentName);
+      Optional.ofNullable(afterNextRead.getAndSet(null)).ifPresent(Runnable::run);
+      return opened;
     }
   }
 

@@ -3743,15 +3743,16 @@ class SegmentDeliveryCoordinatorTest {
     }
 
     @Override
-    public boolean segmentExists(UUID sessionId, String segmentName) {
+    public boolean segmentExists(StreamSessionRegistration registration, String segmentName) {
       trapArmedThread();
-      return super.segmentExists(sessionId, segmentName);
+      return super.segmentExists(registration, segmentName);
     }
 
     @Override
-    public Optional<StoredSegment> openSegment(UUID sessionId, String segmentName) {
+    public Optional<StoredSegment> openSegment(
+        StreamSessionRegistration registration, String segmentName) {
       trapArmedThread();
-      return super.openSegment(sessionId, segmentName);
+      return super.openSegment(registration, segmentName);
     }
 
     private void trapArmedThread() {
@@ -3797,8 +3798,9 @@ class SegmentDeliveryCoordinatorTest {
     }
 
     @Override
-    public Optional<StoredSegment> openSegment(UUID sessionId, String segmentName) {
-      var opened = super.openSegment(sessionId, segmentName);
+    public Optional<StoredSegment> openSegment(
+        StreamSessionRegistration registration, String segmentName) {
+      var opened = super.openSegment(registration, segmentName);
       if (opened.isPresent()
           && segmentName.equals(trappedSegmentName)
           && tripped.compareAndSet(false, true)) {

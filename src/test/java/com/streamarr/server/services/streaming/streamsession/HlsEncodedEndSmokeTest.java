@@ -120,6 +120,7 @@ class HlsEncodedEndSmokeTest {
     lifecycle =
         ProducerLifecycleService.builder()
             .transcodeExecutor(transcodeExecutor)
+            .unservedSegments(UnservedSegmentsFixture.unservedSegments())
             .eventPublisher(new CapturingEventPublisher())
             .segmentStore(segmentStore)
             .properties(properties)
@@ -540,6 +541,7 @@ class HlsEncodedEndSmokeTest {
             .variantEncoders(Map.of(StreamSession.defaultVariant(), chosen))
             .build();
     runtimeRegistry.save(session);
+    segmentStore.startSession(session.getRegistration());
     lifecycle.startFirstListedVariant(session);
     return session;
   }

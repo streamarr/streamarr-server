@@ -18,7 +18,6 @@ import java.util.Arrays;
 import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
-import java.util.UUID;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.atomic.AtomicBoolean;
@@ -29,23 +28,29 @@ public class FakeSegmentStore implements SegmentStore {
 
   private static final Duration READ_TIMEOUT = Duration.ofSeconds(5);
 
-  private final Map<UUID, Map<String, byte[]>> sessions = new ConcurrentHashMap<>();
+  // In the place of an ended start's segments, so that one look at the map tells both.
+  private static final Map<String, byte[]> ENDED = Map.of();
+
+  private final Map<StreamSessionRegistration, Map<String, byte[]>> sessions =
+      new ConcurrentHashMap<>();
   private final Set<StoredSegment> openSegments = ConcurrentHashMap.newKeySet();
   private final Set<String> heldReadNames = ConcurrentHashMap.newKeySet();
   private final AtomicInteger heldReaders = new AtomicInteger();
   private final AtomicInteger releasedReaders = new AtomicInteger();
   private volatile CountDownLatch readRelease = new CountDownLatch(0);
   private final AtomicReference<Runnable> duringNextRead = new AtomicReference<>();
+  private final AtomicReference<Runnable> duringNextPreparation = new AtomicReference<>();
   private final AtomicReference<Runnable> afterNextMiss = new AtomicReference<>();
 
   @Override
-  public Optional<StoredSegment> openSegment(UUID sessionId, String segmentName) {
+  public Optional<StoredSegment> openSegment(
+      StreamSessionRegistration registration, String segmentName) {
     var held = heldReadNames.contains(segmentName);
     if (held) {
       awaitReadRelease();
     }
 
-    var segment = storedBytes(sessionId, segmentName).map(this::opened);
+    var segment = storedBytes(registration, segmentName).map(this::opened);
     if (held) {
       releasedReaders.incrementAndGet();
     }
@@ -58,15 +63,15 @@ public class FakeSegmentStore implements SegmentStore {
   }
 
   // An upload that is refused has already put its bytes into the ended stream session's map.
-  private Optional<byte[]> storedBytes(UUID sessionId, String segmentName) {
-    var session = sessions.get(sessionId);
-    if (session == null) {
+  private Optional<byte[]> storedBytes(StreamSessionRegistration registration, String segmentName) {
+    var session = sessions.getOrDefault(registration, ENDED);
+    if (session == ENDED) {
       return Optional.empty();
     }
 
     runOnce(duringNextRead);
     var stored = Optional.ofNullable(session.get(segmentName));
-    return sessions.get(sessionId) == session ? stored : Optional.empty();
+    return sessions.get(registration) == session ? stored : Optional.empty();
   }
 
   private static void runOnce(AtomicReference<Runnable> callback) {
@@ -76,6 +81,11 @@ public class FakeSegmentStore implements SegmentStore {
   /** Runs once in the next read, after it found the stream session and before the segment. */
   public void duringNextRead(Runnable callback) {
     duringNextRead.set(callback);
+  }
+
+  /** Runs once in the next preparation, after it found the stream session. */
+  public void duringNextPreparation(Runnable callback) {
+    duringNextPreparation.set(callback);
   }
 
   /** Runs once right after the next read that finds nothing, as uploads that land then would. */
@@ -179,14 +189,28 @@ public class FakeSegmentStore implements SegmentStore {
   }
 
   @Override
-  public boolean segmentExists(UUID sessionId, String segmentName) {
-    return storedBytes(sessionId, segmentName).isPresent();
+  public boolean segmentExists(StreamSessionRegistration registration, String segmentName) {
+    return storedBytes(registration, segmentName).isPresent();
   }
 
   @Override
-  public PreparedSegment prepareSegment(UUID sessionId, String segmentName) {
+  public void startSession(StreamSessionRegistration registration) {
+    sessions.compute(
+        registration,
+        (_, stored) -> stored == null || stored == ENDED ? new ConcurrentHashMap<>() : stored);
+  }
+
+  // Worker tests upload for stream sessions that they never start, so only an ended one is refused.
+  private Map<String, byte[]> sessionToStoreInto(StreamSessionRegistration registration) {
+    return sessions.computeIfAbsent(registration, _ -> new ConcurrentHashMap<>());
+  }
+
+  @Override
+  public PreparedSegment prepareSegment(
+      StreamSessionRegistration registration, String segmentName) {
     var appended = new ByteArrayOutputStream();
-    var session = sessions.computeIfAbsent(sessionId, _ -> new ConcurrentHashMap<>());
+    var session = sessionToStoreInto(registration);
+    runOnce(duringNextPreparation);
     return new PreparedSegment() {
       @Override
       public void append(ByteBuffer bytes) {
@@ -197,14 +221,18 @@ public class FakeSegmentStore implements SegmentStore {
 
       @Override
       public SegmentPublication publish() {
+        if (session == ENDED) {
+          return SegmentPublication.STREAM_SESSION_ENDED;
+        }
+
         var data = appended.toByteArray();
         var stored = session.putIfAbsent(segmentName, data);
-        if (sessions.get(sessionId) != session) {
+        if (sessions.get(registration) != session) {
           return SegmentPublication.STREAM_SESSION_ENDED;
         }
 
         if (stored == null) {
-          segmentStored(sessionId, segmentName, data);
+          segmentStored(registration, segmentName, data);
           return SegmentPublication.PUBLISHED;
         }
 
@@ -221,18 +249,25 @@ public class FakeSegmentStore implements SegmentStore {
   }
 
   @Override
-  public void deleteSession(UUID sessionId) {
-    sessions.remove(sessionId);
+  public void deleteSession(StreamSessionRegistration registration) {
+    sessions.put(registration, ENDED);
   }
 
   public void addSegment(StreamSessionRegistration registration, String segmentName, byte[] data) {
-    var sessionId = registration.streamSessionId();
-    sessions.computeIfAbsent(sessionId, id -> new ConcurrentHashMap<>()).put(segmentName, data);
-    segmentStored(sessionId, segmentName, data);
+    var session = sessionToStoreInto(registration);
+    if (session == ENDED) {
+      return;
+    }
+
+    session.put(segmentName, data);
+    if (sessions.get(registration) == session) {
+      segmentStored(registration, segmentName, data);
+    }
   }
 
   /** Runs after each segment that the running stream session stored. */
-  protected void segmentStored(UUID sessionId, String segmentName, byte[] data) {
+  protected void segmentStored(
+      StreamSessionRegistration registration, String segmentName, byte[] data) {
     // This store tells nobody. A subclass overrides the method to wait for a segment.
   }
 }

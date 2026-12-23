@@ -784,8 +784,9 @@ class WorkerSessionServerIT {
     private final CountDownLatch release = new CountDownLatch(1);
 
     @Override
-    public PreparedSegment prepareSegment(UUID sessionId, String segmentName) {
-      var prepared = super.prepareSegment(sessionId, segmentName);
+    public PreparedSegment prepareSegment(
+        StreamSessionRegistration registration, String segmentName) {
+      var prepared = super.prepareSegment(registration, segmentName);
       return new ForwardingPreparedSegment(prepared) {
         @Override
         public SegmentPublication publish() {
@@ -2050,6 +2051,7 @@ class WorkerSessionServerIT {
         var workerSession = worker.nextResponse().getSessionAccepted();
         var initial = variantJob();
         var streamSessionId = fromProto(initial.getStreamSessionId());
+        segmentStore.startSession(registered(initial).registration());
         assertThat(sessions.dispatch(registered(initial), Optional.empty())).isPresent();
         assertThat(worker.nextResponse().getStartVariant().getJob()).isEqualTo(initial);
         var initialUpload = segmentMetadata(workerSession, identity, initial);
@@ -2944,7 +2946,8 @@ class WorkerSessionServerIT {
   private static final class FailingSegmentStore extends FakeSegmentStore {
 
     @Override
-    public PreparedSegment prepareSegment(UUID sessionId, String segmentName) {
+    public PreparedSegment prepareSegment(
+        StreamSessionRegistration registration, String segmentName) {
       throw new IllegalStateException("Storage unavailable");
     }
   }

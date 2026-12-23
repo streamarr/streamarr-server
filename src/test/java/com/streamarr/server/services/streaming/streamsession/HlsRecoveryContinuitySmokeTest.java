@@ -116,6 +116,7 @@ class HlsRecoveryContinuitySmokeTest {
     lifecycle =
         ProducerLifecycleService.builder()
             .transcodeExecutor(transcodeExecutor)
+            .unservedSegments(UnservedSegmentsFixture.unservedSegments())
             .eventPublisher(new CapturingEventPublisher())
             .segmentStore(segmentStore)
             .properties(properties)
@@ -228,6 +229,7 @@ class HlsRecoveryContinuitySmokeTest {
                 remuxDecisionBuilder().videoSource(mediaProbe.videoPlaybackFacts()).build())
             .build();
     runtimeRegistry.save(session);
+    segmentStore.startSession(session.getRegistration());
     lifecycle.startFirstListedVariant(session);
     return session;
   }

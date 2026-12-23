@@ -12,6 +12,7 @@ import com.streamarr.server.fakes.CapturingEventPublisher;
 import com.streamarr.server.fakes.FakeRuntimeStreamSessionRegistry;
 import com.streamarr.server.fakes.FakeSegmentStore;
 import com.streamarr.server.fakes.FakeTranscodeExecutor;
+import com.streamarr.server.fixtures.UnservedSegmentsFixture;
 import com.streamarr.server.properties.StreamingProperties;
 import com.streamarr.server.services.concurrency.MutexFactory;
 import java.time.Duration;
@@ -81,6 +82,7 @@ class ProducerLifecycleDestroyRaceTest {
       FakeRuntimeStreamSessionRegistry runtimeRegistry) {
     return ProducerLifecycleService.builder()
         .transcodeExecutor(transcodeExecutor)
+        .unservedSegments(UnservedSegmentsFixture.unservedSegments())
         .eventPublisher(new CapturingEventPublisher())
         .segmentStore(new FakeSegmentStore())
         .properties(

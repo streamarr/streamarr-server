@@ -12,6 +12,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatCode;
 
 import com.streamarr.server.domain.media.MediaFile;
+import com.streamarr.server.domain.streaming.StreamSessionRegistration;
 import com.streamarr.server.fakes.CapturingEventPublisher;
 import com.streamarr.server.fakes.FakeAuthSessionRepository;
 import com.streamarr.server.fakes.FakeAuthorizationService;
@@ -680,12 +681,12 @@ class ActiveStreamEventListenerTest {
     }
 
     @Override
-    public boolean segmentExists(UUID sessionId, String segmentName) {
+    public boolean segmentExists(StreamSessionRegistration registration, String segmentName) {
       if (failing) {
         throw new IllegalStateException("The segment store is unavailable.");
       }
 
-      var exists = super.segmentExists(sessionId, segmentName);
+      var exists = super.segmentExists(registration, segmentName);
       var lookup = parking;
       if (lookup != null && segmentName.equals(lookup.segmentName())) {
         parking = null;

@@ -4,6 +4,7 @@ import static com.streamarr.server.support.StreamPaths.resourceOf;
 import static org.assertj.core.api.Assertions.assertThat;
 
 import com.streamarr.server.AbstractIntegrationTest;
+import com.streamarr.server.domain.streaming.StreamSessionRegistration;
 import com.streamarr.server.fakes.FakeRuntimeStreamSessionRegistry;
 import com.streamarr.server.fakes.FakeStreamingService;
 import com.streamarr.server.fakes.FakeTranscodeExecutor;
@@ -185,22 +186,29 @@ class StreamErrorResponseIT extends AbstractIntegrationTest {
   private static final class UnreachableSegmentStore implements SegmentStore {
 
     @Override
-    public Optional<StoredSegment> openSegment(UUID sessionId, String segmentName) {
+    public Optional<StoredSegment> openSegment(
+        StreamSessionRegistration registration, String segmentName) {
       throw new IllegalStateException(FAILURE_DETAIL);
     }
 
     @Override
-    public boolean segmentExists(UUID sessionId, String segmentName) {
+    public boolean segmentExists(StreamSessionRegistration registration, String segmentName) {
       throw new IllegalStateException(FAILURE_DETAIL);
     }
 
     @Override
-    public PreparedSegment prepareSegment(UUID sessionId, String segmentName) {
+    public void startSession(StreamSessionRegistration registration) {
+      // Nothing is stored.
+    }
+
+    @Override
+    public PreparedSegment prepareSegment(
+        StreamSessionRegistration registration, String segmentName) {
       throw new IllegalStateException(FAILURE_DETAIL);
     }
 
     @Override
-    public void deleteSession(UUID sessionId) {
+    public void deleteSession(StreamSessionRegistration registration) {
       // Nothing is stored.
     }
   }

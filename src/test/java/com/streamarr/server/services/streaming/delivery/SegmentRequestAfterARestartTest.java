@@ -182,6 +182,30 @@ class SegmentRequestAfterARestartTest {
     assertThat(restarted.get().getVariantHandles()).isEmpty();
   }
 
+  @ParameterizedTest(name = "{0}")
+  @EnumSource(Requested.class)
+  @DisplayName(
+      "Should end a request from before a restart without its segment when only the restarted"
+          + " stream session stored that segment")
+  void shouldEndARequestFromBeforeTheRestartWhenOnlyTheRestartStoredItsSegment(Requested requested)
+      throws Exception {
+    var ended = started();
+    var restarted = new AtomicReference<StreamSession>();
+    registry.afterNextLookUp(() -> {
+      restarted.set(startAgain());
+      segments.addSegment(
+          restarted.get().getRegistration(), storedName(requested, 5), new byte[] {1});
+    });
+
+    try (var request = request(requested, ended, 5)) {
+      assertThat(request.await(BOUND)).isInstanceOf(SegmentDelivery.SessionEnded.class);
+    }
+
+    try (var ofTheRestart = request(requested, restarted.get(), 5)) {
+      assertThat(StoredSegments.bytes(ofTheRestart.await(BOUND))).containsExactly(1);
+    }
+  }
+
   // Two free job slots run both variants of the restart, so the request needs no room any more.
   @Test
   @DisplayName(

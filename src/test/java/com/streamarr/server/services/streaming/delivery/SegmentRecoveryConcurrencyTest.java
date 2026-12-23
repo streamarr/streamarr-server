@@ -235,6 +235,7 @@ class SegmentRecoveryConcurrencyTest {
             .properties(properties)
             .runtimeRegistry(registry)
             .sessionMutex(race.mutexFactory())
+            .unservedSegments(UnservedSegmentsFixture.unservedSegments())
             .clock(clock)
             .seekPriority(
                 seekPriorityBuilder()

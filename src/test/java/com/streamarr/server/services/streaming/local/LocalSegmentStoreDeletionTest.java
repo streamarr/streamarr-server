@@ -1,6 +1,7 @@
 package com.streamarr.server.services.streaming.local;
 
 import static com.streamarr.server.fixtures.Registrations.reg;
+import static com.streamarr.server.fixtures.StoredSegments.startedStreamSessionIn;
 import static org.assertj.core.api.Assertions.assertThat;
 
 import com.google.common.jimfs.Configuration;
@@ -76,6 +77,7 @@ class LocalSegmentStoreDeletionTest {
     store =
         new LocalSegmentStore(
             ThrowingFileSystemWrapper.withHooks(volume, hooks).getPath("/segments"));
+    store.startSession(reg(sessionId));
   }
 
   @AfterEach
@@ -154,9 +156,52 @@ class LocalSegmentStoreDeletionTest {
     }
 
     assertThat(segmentFolder).isEmptyDirectory();
+    store.startSession(restarted);
     assertThat(store.storeSegment(restarted, MEDIA_SEGMENT, LATER))
         .isEqualTo(SegmentPublication.PUBLISHED);
     assertThat(StoredSegments.bytes(store, restarted, MEDIA_SEGMENT)).isEqualTo(LATER);
+  }
+
+  // A lost worker connection ends the job attempt while its upload is still published. Another
+  // upload that the server allowed before is prepared only now.
+  @Test
+  @DisplayName(
+      "Should store nothing when another upload is prepared between the deletion and an earlier"
+          + " upload's first folder")
+  void shouldStoreNothingWhenAnotherUploadIsPreparedBetweenTheDeletionAndAnEarlierUploadsFolder()
+      throws Exception {
+    newEntries.hold(path -> segmentFolder.equals(path.getParent()));
+    try (var late = BoundedTask.start(this::storeMediaSegment)) {
+      newEntries.awaitReached();
+      deleteSessionWithinItsBound();
+      prepared(NEXT_MEDIA_SEGMENT).close();
+
+      newEntries.release();
+
+      assertThat(late.await(BOUND)).isEqualTo(SegmentPublication.STREAM_SESSION_ENDED);
+    }
+
+    assertThat(store.openSegment(reg(sessionId), MEDIA_SEGMENT)).isEmpty();
+    assertThat(segmentFolder).isEmptyDirectory();
+  }
+
+  // A disk that stopped answering must not hold the server's shutdown for a start that ended.
+  @Test
+  @DisplayName(
+      "Should shut down without the disk of an ended stream session when uploads of it were"
+          + " prepared after its deletion")
+  void shouldShutDownWithoutTheDiskOfAnEndedSessionWhenUploadsWerePreparedAfterItsDeletion()
+      throws Exception {
+    var running = startedStreamSessionIn(store);
+    storeMediaSegmentOf(running);
+    var runningFolder = StreamSessionFolders.onlyIn(segmentFolder);
+    store.deleteSession(reg(sessionId));
+    prepared(MEDIA_SEGMENT).close();
+    reads.hold(path -> segmentFolder.equals(path.getParent()) && !runningFolder.equals(path));
+
+    BoundedTask.runWithin(BOUND, store::shutdown);
+
+    assertThat(runningFolder).doesNotExist();
   }
 
   // The server ends its stream sessions one after the other within one budget (ADR 0072).
@@ -167,9 +212,9 @@ class LocalSegmentStoreDeletionTest {
   void shouldShutDownWithinTheBoundOfOneDeletionWhenTheMovesOfSeveralSessionsHaveNotEnded()
       throws Exception {
     newEntries.hold(3, path -> path.endsWith(MEDIA_SEGMENT));
-    try (var first = BoundedTask.start(() -> storeMediaSegmentOf(UUID.randomUUID()));
-        var second = BoundedTask.start(() -> storeMediaSegmentOf(UUID.randomUUID()));
-        var third = BoundedTask.start(() -> storeMediaSegmentOf(UUID.randomUUID()))) {
+    try (var first = BoundedTask.start(() -> storeMediaSegmentOf(startedStreamSessionIn(store)));
+        var second = BoundedTask.start(() -> storeMediaSegmentOf(startedStreamSessionIn(store)));
+        var third = BoundedTask.start(() -> storeMediaSegmentOf(startedStreamSessionIn(store)))) {
       newEntries.awaitReached();
       assertThat(StreamSessionFolders.in(segmentFolder)).hasSize(3);
 
@@ -193,6 +238,7 @@ class LocalSegmentStoreDeletionTest {
     try (var late = BoundedTask.start(this::storeMediaSegment)) {
       newEntries.awaitReached();
       deleteSessionLeavingTheFolderOf(MEDIA_SEGMENT);
+      store.startSession(restarted);
       store.storeSegment(restarted, NEXT_MEDIA_SEGMENT, LATER);
       deletes.hold(path -> path.endsWith(MEDIA_SEGMENT));
 
@@ -218,6 +264,7 @@ class LocalSegmentStoreDeletionTest {
     try (var late = BoundedTask.start(this::storeMediaSegment)) {
       newEntries.awaitReached();
       deleteSessionLeavingTheFolderOf(MEDIA_SEGMENT);
+      store.startSession(restarted);
 
       BoundedTask.runWithin(BOUND, () -> store.storeSegment(restarted, MEDIA_SEGMENT, LATER));
 
@@ -427,6 +474,7 @@ class LocalSegmentStoreDeletionTest {
   private void restartKeepingTheFileOf(String fileName) {
     undeletable.set(fileName);
     store.deleteSession(reg(sessionId));
+    store.startSession(restarted);
     assertThat(store.storeSegment(restarted, NEXT_MEDIA_SEGMENT, LATER))
         .isEqualTo(SegmentPublication.PUBLISHED);
   }
