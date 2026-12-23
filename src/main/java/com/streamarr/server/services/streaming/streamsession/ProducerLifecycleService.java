@@ -26,7 +26,6 @@ import java.time.Duration;
 import java.time.Instant;
 import java.util.Optional;
 import java.util.OptionalInt;
-import java.util.Set;
 import java.util.UUID;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.atomic.AtomicLong;
@@ -55,7 +54,12 @@ public class ProducerLifecycleService {
   private final Duration timeBetweenAccesses;
   private final AtomicLong requestArrivals = new AtomicLong();
   private final ConcurrentHashMap<UUID, SessionVariants> sessions = new ConcurrentHashMap<>();
-  private final Set<UUID> awaitingCleanup = ConcurrentHashMap.newKeySet();
+
+  // The start that holds a stream session identifier, until its delivery cleanup has run. No later
+  // start gets the identifier before that (ADR 0129).
+  private final ConcurrentHashMap<UUID, StreamSessionRegistration> holders =
+      new ConcurrentHashMap<>();
+
   private final VariantSwitches switches = new VariantSwitches();
 
   @Builder
@@ -272,9 +276,23 @@ public class ProducerLifecycleService {
   // Refuses a stream ID until its earlier stream session's delivery cleanup has run, so no
   // lifecycle state of one registration reaches the next.
   boolean tryRegister(@NonNull StreamSession session) {
+    return withSessionLock(session.getSessionId(), () -> registerAsHolder(session));
+  }
+
+  // The identifier has its holder before the registry shows the stream session, so a report of an
+  // earlier start never finds the new one without its holder.
+  private boolean registerAsHolder(StreamSession session) {
     var id = session.getSessionId();
-    return withSessionLock(
-        id, () -> !awaitingCleanup.contains(id) && runtimeRegistry.register(session));
+    if (holders.putIfAbsent(id, session.getRegistration()) != null) {
+      return false;
+    }
+
+    if (runtimeRegistry.register(session)) {
+      return true;
+    }
+
+    holders.remove(id);
+    return false;
   }
 
   public void forgetRecovery(UUID sessionId) {
@@ -284,7 +302,7 @@ public class ProducerLifecycleService {
   private void forget(UUID id) {
     sessions.remove(id);
     switches.forget(id);
-    awaitingCleanup.remove(id);
+    holders.remove(id);
   }
 
   /**
@@ -609,13 +627,22 @@ public class ProducerLifecycleService {
 
   /**
    * Whether the variant is the one that the player requests: the variant of the stream session's
-   * newest media-segment request, or any variant before the player requests a media segment.
+   * newest media-segment request, or any variant before the player requests a media segment. No
+   * variant of an earlier start is, while a later start holds the stream session identifier.
    */
-  public boolean isRequestedVariant(UUID sessionId, String variantLabel) {
-    return switches
-        .selection(sessionId)
-        .map(state -> state.requestedLabel().equals(variantLabel))
-        .orElse(true);
+  public boolean isRequestedVariant(
+      @NonNull StreamSessionRegistration registration, String variantLabel) {
+    var requested =
+        switches
+            .selection(registration.streamSessionId())
+            .map(state -> state.requestedLabel().equals(variantLabel))
+            .orElse(true);
+    return requested && !anotherStartHoldsTheIdentifierOf(registration);
+  }
+
+  private boolean anotherStartHoldsTheIdentifierOf(StreamSessionRegistration registration) {
+    var holder = holders.get(registration.streamSessionId());
+    return holder != null && !holder.equals(registration);
   }
 
   /**
@@ -686,10 +713,10 @@ public class ProducerLifecycleService {
         id,
         () -> {
           var removed = removal.get();
-          removed.ifPresent(_ -> {
+          removed.ifPresent(session -> {
             sessions.remove(id);
             switches.dropCandidate(id);
-            awaitingCleanup.add(id);
+            holders.put(id, session.getRegistration());
           });
           return removed;
         });

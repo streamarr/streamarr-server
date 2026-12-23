@@ -1010,7 +1010,7 @@ class ProducerLifecycleServiceTest {
         .hasMessageContaining(otherId.toString());
 
     assertThat(mutexes.isAnyMutexHeldByCurrentThread()).isFalse();
-    assertThat(lifecycle.isRequestedVariant(session.getSessionId(), "1080p")).isTrue();
+    assertThat(lifecycle.isRequestedVariant(registration, "1080p")).isTrue();
     assertThat(session.getVariantHandles()).containsOnlyKeys("480p");
     assertThat(transcodeExecutor.isRunning(registration, "480p")).isTrue();
     assertThat(transcodeExecutor.isRunning(registration, "1080p")).isFalse();
@@ -1664,7 +1664,7 @@ class ProducerLifecycleServiceTest {
     lifecycle.restartStallClock(id, "480p", reuse.earlierAttempt());
 
     assertThat(lifecycle.timeUntilStall(id, "480p")).isEqualTo(Duration.ofSeconds(16));
-    assertThat(lifecycle.isRequestedVariant(id, "1080p")).isTrue();
+    assertThat(lifecycle.isRequestedVariant(reuse.next().getRegistration(), "1080p")).isTrue();
   }
 
   @Test
@@ -2134,7 +2134,7 @@ class ProducerLifecycleServiceTest {
     runtimeRegistry.beforeNextRemoval(() -> runtimeRegistry.touch(id, clock.instant()));
 
     assertThat(lifecycle.removeSessionIfLastAccessedBefore(id, cutoff)).isEmpty();
-    assertThat(lifecycle.isRequestedVariant(id, "480p")).isFalse();
+    assertThat(lifecycle.isRequestedVariant(reg(id), "480p")).isFalse();
     assertThat(lifecycle.timeUntilStall(id, "1080p")).isEqualTo(Duration.ofSeconds(19));
   }
 

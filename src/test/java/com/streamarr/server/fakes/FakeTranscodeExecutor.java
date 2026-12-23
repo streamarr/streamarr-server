@@ -101,6 +101,7 @@ public class FakeTranscodeExecutor implements TranscodeExecutor {
       new AtomicReference<>();
   private final AtomicReference<Runnable> beforeNextTerminalFailureRead = new AtomicReference<>();
   private final AtomicReference<Runnable> beforeNextDecisionEncoderRead = new AtomicReference<>();
+  private final AtomicReference<Runnable> duringNextDestruction = new AtomicReference<>();
   private final AtomicReference<RuntimeException> nextYieldFailure = new AtomicReference<>();
   private final AtomicReference<WorkerChange> workerChangeAroundNextVerifiedFamiliesRead =
       new AtomicReference<>();
@@ -327,6 +328,7 @@ public class FakeTranscodeExecutor implements TranscodeExecutor {
 
   @Override
   public void destroySession(StreamSessionRegistration registration) {
+    Optional.ofNullable(duringNextDestruction.getAndSet(null)).ifPresent(Runnable::run);
     var sessionId = registration.streamSessionId();
     try {
       stop(registration);
@@ -336,6 +338,11 @@ public class FakeTranscodeExecutor implements TranscodeExecutor {
       refusedCopyStarts.values().removeIf(refusal -> refusal.sessionId().equals(sessionId));
       refusedEncodeStarts.values().removeIf(refusal -> refusal.sessionId().equals(sessionId));
     }
+  }
+
+  /** Runs once while the server cleans up the next stream session that ended. */
+  public void duringNextDestruction(Runnable callback) {
+    duringNextDestruction.set(callback);
   }
 
   @Override
