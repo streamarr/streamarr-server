@@ -1,9 +1,12 @@
 package com.streamarr.server.services.parsers.show;
 
 import com.streamarr.server.services.parsers.MetadataParser;
+import java.util.Arrays;
 import java.util.List;
+import java.util.Locale;
 import java.util.Optional;
 import java.util.OptionalInt;
+import java.util.regex.Pattern;
 import lombok.Builder;
 import org.springframework.stereotype.Service;
 
@@ -12,6 +15,14 @@ public class SeasonPathMetadataParser implements MetadataParser<SeasonPathMetada
 
   private static final List<String> SEASON_FOLDER_NAMES =
       List.of("season", "sæson", "temporada", "saison", "staffel", "series", "сезон", "stagione");
+  private static final Pattern TITLED_SEASON =
+      Pattern.compile(
+          "(?:"
+              + String.join("|", SEASON_FOLDER_NAMES)
+              + ")\\s*+\\d++\\s++(?:-\\s++\\S.*|\\(\\d{4}\\))");
+
+  private static final Pattern EPISODE_RELEASE =
+      Pattern.compile("s\\d++[._ -]*+e(?:p(?:isode)?+[._ -]*+)?+\\d");
 
   public record Result(OptionalInt seasonNumber, boolean isSeasonFolder) {
     @Builder
@@ -29,7 +40,7 @@ public class SeasonPathMetadataParser implements MetadataParser<SeasonPathMetada
   }
 
   private Result getSeasonNumberFromFolderName(String folderName) {
-    var directoryName = folderName.toLowerCase();
+    var directoryName = folderName.toLowerCase(Locale.ROOT);
 
     var specialAliasResult = evaluatePathForSpecialAliases(directoryName);
 
@@ -51,15 +62,14 @@ public class SeasonPathMetadataParser implements MetadataParser<SeasonPathMetada
 
     var folderEvaluationResult = evaluatePathUsingFolderNames(directoryName);
 
-    if (folderEvaluationResult.isPresent()) {
+    if (folderEvaluationResult.isPresent() && folderEvaluationResult.get().isSeasonFolder()) {
       return folderEvaluationResult.get();
     }
 
-    var parts = directoryName.split("[._ -]", -1);
-    var partsEvaluationResult = evaluatePathUsingParts(parts);
-
-    return partsEvaluationResult.orElseGet(
-        () -> Result.builder().seasonNumber(OptionalInt.empty()).isSeasonFolder(false).build());
+    return evaluatePathUsingParts(directoryName)
+        .or(() -> folderEvaluationResult)
+        .orElseGet(
+            () -> Result.builder().seasonNumber(OptionalInt.empty()).isSeasonFolder(false).build());
   }
 
   private Optional<Result> evaluatePathForSpecialAliases(String path) {
@@ -108,21 +118,11 @@ public class SeasonPathMetadataParser implements MetadataParser<SeasonPathMetada
   }
 
   private Optional<Result> evaluatePathUsingFolderNames(String path) {
-    for (var name : SEASON_FOLDER_NAMES) {
-      if (!path.contains(name)) {
-        continue;
-      }
-
-      var result = getSeasonNumberFromPathSubstring(path.replace(name, " "));
-
-      if (result.isEmpty()) {
-        continue;
-      }
-
-      return result;
+    if (SEASON_FOLDER_NAMES.stream().noneMatch(path::contains)) {
+      return Optional.empty();
     }
 
-    return Optional.empty();
+    return getSeasonNumberFromPathSubstring(path);
   }
 
   private Optional<Result> getSeasonNumberFromPathSubstring(String path) {
@@ -141,7 +141,7 @@ public class SeasonPathMetadataParser implements MetadataParser<SeasonPathMetada
       return Optional.of(
           Result.builder()
               .seasonNumber(optionalSeasonNumber)
-              .isSeasonFolder(numericEnd == path.length())
+              .isSeasonFolder(numericEnd == path.length() || TITLED_SEASON.matcher(path).matches())
               .build());
     }
 
@@ -180,18 +180,23 @@ public class SeasonPathMetadataParser implements MetadataParser<SeasonPathMetada
     return end;
   }
 
-  private Optional<Result> evaluatePathUsingParts(String[] parts) {
-    for (var part : parts) {
-      var seasonNumber = tryGetSeasonNumberFromPart(part);
-
-      if (seasonNumber.isEmpty()) {
-        continue;
-      }
-
-      return Optional.of(Result.builder().seasonNumber(seasonNumber).isSeasonFolder(true).build());
+  private Optional<Result> evaluatePathUsingParts(String path) {
+    if (EPISODE_RELEASE.matcher(path).find()) {
+      return Optional.empty();
     }
 
-    return Optional.empty();
+    var seasons =
+        Arrays.stream(path.split("[._ -]", -1))
+            .map(this::tryGetSeasonNumberFromPart)
+            .flatMapToInt(OptionalInt::stream)
+            .distinct()
+            .limit(2)
+            .toArray();
+    if (seasons.length != 1) {
+      return Optional.empty();
+    }
+
+    return Optional.of(new Result(OptionalInt.of(seasons[0]), true));
   }
 
   private OptionalInt tryGetSeasonNumberFromPart(String part) {

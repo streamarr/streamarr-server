@@ -458,7 +458,7 @@ The fastest frame rate still comes first; at the same frame rate an HDR encode b
 When a stream session starts, the server chooses each encoded variant's encoder backend and preset from the workers that can run the session, such as one that delivers its audio renditions: a hardware backend that lists every needed feature first, on a worker with a free slot first (#1211).
 Every job attempt of the variant may run on any worker with that backend whose encoder lists the features that the attempt's output needs.
 H.264 encodes stay 8-bit SDR, and every encode is 4:2:0.
-A stream session request can carry the viewer's HDR choice, and only a fixed quality takes it: SDR plays an HDR source as an SDR encode, and the decision names the choice (https://github.com/streamarr/streamarr-adr/blob/main/adr/0013-stream-decision-architecture.adoc#hdr-choice[ADR 0013]).
+A stream session request can carry the viewer's HDR choice, and only a fixed quality takes it: SDR plays an HDR source as an SDR encode, and the decision names the choice (https://github.com/streamarr/streamarr-adr/blob/main/adr/0086-an-encode-keeps-the-sources-hdr-range-or-10-bits-when-allowed.adoc[ADR 0086]).
 
 https://github.com/streamarr/streamarr-adr/blob/main/adr/0033-transcode-worker-is-a-separate-service.adoc[ADR 0033] requires workers for probing, transcoding, and remuxing.
 Each worker opens an outbound, long-lived gRPC `WorkerSession` over the server's single plaintext listener.

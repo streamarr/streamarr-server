@@ -23,7 +23,7 @@ import com.streamarr.server.services.nats.ConditionalOnNats;
 import com.streamarr.server.services.nats.NatsMessaging;
 import com.streamarr.server.services.nats.NatsSubject;
 import com.streamarr.server.services.nats.ServerInstance;
-import com.streamarr.server.services.streaming.RemovedMediaFileSessions;
+import com.streamarr.server.services.streaming.playbacksession.RemovedMediaFileSessions;
 import java.util.UUID;
 import lombok.Builder;
 import lombok.NonNull;

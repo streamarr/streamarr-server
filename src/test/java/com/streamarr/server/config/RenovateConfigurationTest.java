@@ -36,7 +36,7 @@ class RenovateConfigurationTest {
   private static final Pattern PROPERTY_REFERENCE = Pattern.compile("\\$\\{(?<name>[^}]+)}");
   // Renovate's Maven manager reads a <version> only inside these elements.
   private static final Set<String> COORDINATES =
-      Set.of("dependency", "plugin", "extension", "parent");
+      Set.of("dependency", "plugin", "extension", "parent", "path");
 
   @Test
   @DisplayName("Should follow the shared Streamarr policy when Renovate proposes updates")
@@ -56,6 +56,17 @@ class RenovateConfigurationTest {
     assertThat(references)
         .isNotEmpty()
         .allSatisfy(line -> assertThat(line).matches(TRACKED_SHARED_WORKFLOW));
+  }
+
+  @Test
+  @DisplayName("Should update pip requirements when the shared policy ignores test folders")
+  void shouldUpdatePipRequirementsWhenTheSharedPolicyIgnoresTestFolders() throws IOException {
+    var mapper = new ObjectMapper();
+    var renovate = mapper.readTree(Files.readString(Path.of("renovate.json")));
+
+    assertThat(renovate.at("/pip_requirements/ignorePaths"))
+        .as("paths where Renovate ignores a pip requirements file")
+        .isEqualTo(mapper.createArrayNode());
   }
 
   @Test

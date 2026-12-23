@@ -4,6 +4,7 @@ import static com.streamarr.server.services.parsers.ParserPatterns.EXTERNAL_ID_T
 
 import com.streamarr.server.domain.ExternalSourceType;
 import com.streamarr.server.services.parsers.MetadataParser;
+import java.util.Locale;
 import java.util.Optional;
 import org.apache.commons.lang3.StringUtils;
 import org.springframework.core.annotation.Order;
@@ -29,7 +30,8 @@ public class ExternalIdVideoFileMetadataParser implements MetadataParser<VideoFi
     return Optional.of(
         VideoFileParserResult.builder()
             .externalId(matcher.group("id"))
-            .externalSource(ExternalSourceType.valueOf(matcher.group("source").toUpperCase()))
+            .externalSource(
+                ExternalSourceType.valueOf(matcher.group("source").toUpperCase(Locale.ROOT)))
             .build());
   }
 }

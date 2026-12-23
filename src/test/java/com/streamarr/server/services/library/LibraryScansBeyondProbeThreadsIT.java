@@ -29,7 +29,7 @@ import com.streamarr.server.repositories.media.MovieRepository;
 import com.streamarr.server.services.filepath.FilepathCodec;
 import com.streamarr.server.services.mutation.Outcome;
 import com.streamarr.server.services.probe.PersistedProbeReader;
-import com.streamarr.server.services.streaming.FfprobeService;
+import com.streamarr.server.services.streaming.probe.FfprobeService;
 import com.streamarr.server.support.ArtworkSchedulerStarter;
 import com.streamarr.server.support.LibraryOperationDriver;
 import com.streamarr.server.support.LibraryOperationSchedulerStarter;

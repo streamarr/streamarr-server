@@ -20,7 +20,7 @@ import com.streamarr.server.repositories.media.MediaFileContainerInfoRepository;
 import com.streamarr.server.services.filepath.FilepathCodec;
 import com.streamarr.server.services.library.events.KeyframePacketScanPublishedEvent;
 import com.streamarr.server.services.probe.PersistedProbeReader;
-import com.streamarr.server.services.streaming.KeyframePacketScanner;
+import com.streamarr.server.services.streaming.probe.KeyframePacketScanner;
 import io.micrometer.core.instrument.MeterRegistry;
 import java.io.IOException;
 import java.nio.file.FileSystem;

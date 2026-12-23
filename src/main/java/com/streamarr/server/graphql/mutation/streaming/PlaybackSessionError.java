@@ -2,7 +2,7 @@ package com.streamarr.server.graphql.mutation.streaming;
 
 import com.streamarr.server.graphql.mutation.InputMutationError;
 import com.streamarr.server.graphql.mutation.MutationError;
-import com.streamarr.server.services.streaming.PlaybackFormatFailure;
+import com.streamarr.server.services.streaming.playbacksession.PlaybackFormatFailure;
 import java.util.List;
 import lombok.NonNull;
 

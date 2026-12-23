@@ -7,5 +7,7 @@ public enum SegmentPublication {
    * The variant already stores a different initialization segment. Every attempt of a variant must
    * produce the same one, so the stored segment stays untouched and the new bytes are never served.
    */
-  INITIALIZATION_SEGMENT_DIFFERS
+  INITIALIZATION_SEGMENT_DIFFERS,
+  /** The stream session that the segment was prepared for has ended, so the segment is refused. */
+  STREAM_SESSION_ENDED
 }

@@ -10,7 +10,7 @@ import com.streamarr.server.domain.media.MediaFileStatus;
 import com.streamarr.server.fixtures.LibraryFixtureCreator;
 import com.streamarr.server.repositories.LibraryRepository;
 import com.streamarr.server.repositories.media.MediaFileRepository;
-import com.streamarr.server.services.streaming.PlaybackSessionService;
+import com.streamarr.server.services.streaming.playbacksession.PlaybackSessionService;
 import com.streamarr.server.support.AuthTestSupport;
 import java.util.ArrayList;
 import java.util.List;

@@ -9,13 +9,14 @@ import java.util.Optional;
  * protobuf enum's prefix, as {@code KEYFRAMES_UNKNOWN} pairs with {@code
  * DECISION_REASON_KEYFRAMES_UNKNOWN}.
  */
-final class ProtobufEnums {
+public final class ProtobufEnums {
 
   private static final String UNSPECIFIED = "UNSPECIFIED";
 
   private ProtobufEnums() {}
 
-  static <P extends Enum<P> & ProtocolMessageEnum> P toProtobuf(Enum<?> constant, Class<P> type) {
+  public static <P extends Enum<P> & ProtocolMessageEnum> P toProtobuf(
+      Enum<?> constant, Class<P> type) {
     return Enum.valueOf(type, prefixOf(type.getEnumConstants()[0]) + constant.name());
   }
 
@@ -24,8 +25,8 @@ final class ProtobufEnums {
    *
    * @throws IllegalArgumentException for a value that this server instance does not know
    */
-  static <P extends Enum<P> & ProtocolMessageEnum, E extends Enum<E>> Optional<E> fromProtobuf(
-      P value, Class<E> type) {
+  public static <P extends Enum<P> & ProtocolMessageEnum, E extends Enum<E>>
+      Optional<E> fromProtobuf(P value, Class<E> type) {
     var prefix = prefixOf(value);
     var constant =
         EnumSet.allOf(type).stream()
@@ -38,7 +39,7 @@ final class ProtobufEnums {
     throw unknown(value, type);
   }
 
-  static <P extends Enum<P> & ProtocolMessageEnum, E extends Enum<E>> E requiredFromProtobuf(
+  public static <P extends Enum<P> & ProtocolMessageEnum, E extends Enum<E>> E requiredFromProtobuf(
       P value, Class<E> type) {
     return fromProtobuf(value, type).orElseThrow(() -> unknown(value, type));
   }

@@ -14,14 +14,14 @@ import com.streamarr.server.services.filepath.FilepathCodec;
 import com.streamarr.server.services.mutation.Outcome;
 import com.streamarr.server.services.streaming.MissingStreamSessions;
 import com.streamarr.server.services.streaming.PlaybackAuthorityGate;
-import com.streamarr.server.services.streaming.PlaybackProbeService;
-import com.streamarr.server.services.streaming.PlaybackSessionService;
-import com.streamarr.server.services.streaming.StartPlaybackSessionAgainCommand;
 import com.streamarr.server.services.streaming.StreamRequestUrl;
 import com.streamarr.server.services.streaming.StreamingService;
 import com.streamarr.server.services.streaming.SubtitleRenditionSource;
 import com.streamarr.server.services.streaming.TranscodeExecutor;
 import com.streamarr.server.services.streaming.delivery.HeldSegmentRequests;
+import com.streamarr.server.services.streaming.playbacksession.PlaybackSessionService;
+import com.streamarr.server.services.streaming.playbacksession.StartPlaybackSessionAgainCommand;
+import com.streamarr.server.services.streaming.probe.PlaybackProbeService;
 import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
@@ -67,7 +67,7 @@ public class StreamSessionRestarts implements MissingStreamSessions {
   /**
    * Holds the stream session on return unless its signed decisions or live authority refuse it.
    * Throws {@link AuthorizationUnavailableException} without PostgreSQL and {@link
-   * StreamSessionStartsLaterException} before a worker session opens.
+   * StreamSessionStartsLaterException} before a worker session opens or if it waits at shutdown.
    */
   @Override
   public void startIfMissing(
@@ -95,14 +95,19 @@ public class StreamSessionRestarts implements MissingStreamSessions {
     }
   }
 
-  // Takes the wake before it looks, so a start that ends meanwhile still wakes it.
+  // Takes the wake before it looks, so a start that ends or a shutdown that begins meanwhile still
+  // wakes it. A shutdown ends the request even when the start ended first (ADR 0019).
   private void awaitTheStart(UUID streamSessionId) {
     try (var wake = heldRequests.nextWake(streamSessionId, START_WAKE)) {
-      if (starting.containsKey(streamSessionId)) {
+      if (starting.containsKey(streamSessionId) && !heldRequests.isShuttingDown()) {
         wake.await();
       }
     } catch (InterruptedException _) {
       Thread.currentThread().interrupt();
+      throw new StreamSessionStartsLaterException();
+    }
+
+    if (heldRequests.isShuttingDown()) {
       throw new StreamSessionStartsLaterException();
     }
   }

@@ -12,7 +12,7 @@ import static com.streamarr.transcode.v1.VideoEncodeFeature.VIDEO_ENCODE_FEATURE
 import static com.streamarr.transcode.v1.VideoEncodeFeature.VIDEO_ENCODE_FEATURE_PQ;
 import static com.streamarr.transcode.v1.VideoEncodeFeature.VIDEO_ENCODE_FEATURE_TEN_BIT;
 
-import com.streamarr.server.services.streaming.PlannedEncodeSession;
+import com.streamarr.server.services.streaming.streamsession.PlannedEncodeSession;
 import com.streamarr.transcode.v1.CompatibleBase;
 import com.streamarr.transcode.v1.VideoEncodeFeature;
 import java.util.List;

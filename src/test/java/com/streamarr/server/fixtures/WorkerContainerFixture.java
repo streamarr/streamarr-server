@@ -40,6 +40,7 @@ public final class WorkerContainerFixture implements AutoCloseable {
   private final int availableSlots;
   private final Integer backgroundProbeCapacity;
   private final String filenameLocale;
+  private final HelmChartWorker helmChart;
   private final UUID workerId = UUID.randomUUID();
   private GenericContainer<?> container;
 
@@ -52,7 +53,8 @@ public final class WorkerContainerFixture implements AutoCloseable {
       String ffprobeScript,
       int availableSlots,
       Integer backgroundProbeCapacity,
-      String filenameLocale) {
+      String filenameLocale,
+      HelmChartWorker helmChart) {
     this.server = server;
     this.sourceNamespaceId = sourceNamespaceId;
     this.sourceRoot = sourceRoot;
@@ -61,6 +63,7 @@ public final class WorkerContainerFixture implements AutoCloseable {
     this.availableSlots = availableSlots == 0 ? 1 : availableSlots;
     this.backgroundProbeCapacity = backgroundProbeCapacity;
     this.filenameLocale = filenameLocale;
+    this.helmChart = helmChart;
   }
 
   public void start() throws IOException {
@@ -91,13 +94,12 @@ public final class WorkerContainerFixture implements AutoCloseable {
         new GenericContainer<>(image)
             .withLogConsumer(new Slf4jLogConsumer(log).withPrefix("worker-" + workerId))
             .withExposedPorts(9091)
+            .withEnv(slotsAndJvmSettings())
             .withEnv("TRANSCODE_WORKER_CONTROL_PLANE_HOST", "host.testcontainers.internal")
             .withEnv("TRANSCODE_WORKER_CONTROL_PLANE_PORT", String.valueOf(server.port()))
             .withEnv("TRANSCODE_WORKER_ID", workerId.toString())
             .withEnv("TRANSCODE_WORKER_SOURCE_NAMESPACE_ID", sourceNamespaceId.toString())
             .withEnv("TRANSCODE_WORKER_SOURCE_ROOT", "/media")
-            .withEnv("TRANSCODE_WORKER_SLOTS", String.valueOf(availableSlots))
-            .withEnv("BPL_JVM_THREAD_COUNT", "100")
             .withFileSystemBind(
                 sourceRoot.toAbsolutePath().toString(), "/media", BindMode.READ_ONLY)
             .waitingFor(Wait.forHttp("/actuator/health/readiness").forPort(9091))
@@ -107,6 +109,14 @@ public final class WorkerContainerFixture implements AutoCloseable {
     var script =
         """
         #!/bin/bash
+        # For a scripted body: the job attempt stays on the worker until the worker stops it.
+        run_ffmpeg_and_wait_for_stop() {
+          ffmpeg "$@" || exit $?
+          while IFS= read -r -n 1 input; do
+            if [[ "$input" == q ]]; then exit 0; fi
+          done
+          exit 0
+        }
         if [[ -z ${STREAMARR_JOB_ATTEMPT_ID:-} || ${*: -3} == "-f framecrc pipe:"[12] ]]; then
           exec ffmpeg "$@"
         fi
@@ -149,7 +159,27 @@ public final class WorkerContainerFixture implements AutoCloseable {
       container.withEnv("LC_ALL", filenameLocale);
     }
 
+    // The same limit for memory and swap leaves the container no swap, as in Kubernetes.
+    if (helmChart != null) {
+      container.withCreateContainerCmdModifier(command ->
+          command
+              .getHostConfig()
+              .withMemory(helmChart.memoryLimit().toBytes())
+              .withMemorySwap(helmChart.memoryLimit().toBytes()));
+    }
+
     container.start();
+  }
+
+  // The chart's variables replace the fixture's slots and thread count. The fixture still sets the
+  // server's address, the source namespace and the worker's identity.
+  private Map<String, String> slotsAndJvmSettings() {
+    if (helmChart != null) {
+      return helmChart.environment();
+    }
+
+    return Map.of(
+        "TRANSCODE_WORKER_SLOTS", String.valueOf(availableSlots), "BPL_JVM_THREAD_COUNT", "100");
   }
 
   private void makeMediaReadable() throws IOException {

@@ -9,7 +9,10 @@ import com.google.common.jimfs.Feature;
 import com.google.common.jimfs.Jimfs;
 import com.streamarr.server.exceptions.FileShrankException;
 import com.streamarr.server.exceptions.InvalidSegmentPathException;
+import com.streamarr.server.fakes.ThrowingFileSystemWrapper;
+import com.streamarr.server.fakes.ThrowingFileSystemWrapper.Hooks;
 import com.streamarr.server.fixtures.StoredSegments;
+import com.streamarr.server.fixtures.StreamSessionFolders;
 import com.streamarr.server.services.streaming.SegmentPublication;
 import com.streamarr.server.services.streaming.SegmentStore;
 import java.io.IOException;
@@ -18,6 +21,7 @@ import java.nio.ByteBuffer;
 import java.nio.channels.FileChannel;
 import java.nio.file.FileSystem;
 import java.nio.file.Files;
+import java.nio.file.NotDirectoryException;
 import java.nio.file.Path;
 import java.nio.file.StandardOpenOption;
 import java.nio.file.attribute.PosixFilePermission;
@@ -27,6 +31,7 @@ import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.Executors;
 import java.util.concurrent.TimeUnit;
+import java.util.function.Consumer;
 import java.util.function.Function;
 import java.util.stream.IntStream;
 import org.junit.jupiter.api.AfterEach;
@@ -70,7 +75,7 @@ class LocalSegmentStoreTest {
 
     store.storeSegment(sessionId, "segment0.m4s", "segment data".getBytes());
 
-    assertThat(sessionFolder(sessionId).resolve("segment0.m4s"))
+    assertThat(sessionFolder().resolve("segment0.m4s"))
         .isRegularFile()
         .hasBinaryContent("segment data".getBytes());
   }
@@ -86,9 +91,8 @@ class LocalSegmentStoreTest {
     store.storeSegment(sessionId, "init.mp4", "ftyp moov".getBytes());
     store.storeSegment(sessionId, "segment0.m4s", "moof mdat".getBytes());
 
-    assertThat(entryNames(tempDir)).containsExactly(sessionId.toString());
-    assertThat(entryNames(sessionFolder(sessionId)))
-        .containsExactlyInAnyOrder("init.mp4", "segment0.m4s");
+    assertThat(entryNames(tempDir)).hasSize(1);
+    assertThat(entryNames(sessionFolder())).containsExactlyInAnyOrder("init.mp4", "segment0.m4s");
   }
 
   @Test
@@ -140,7 +144,7 @@ class LocalSegmentStoreTest {
     var sessionId = UUID.randomUUID();
     var name = "segment0.m4s";
     store.storeSegment(sessionId, name, new byte[] {-1, 2, 3, 4});
-    var path = sessionFolder(sessionId).resolve(name);
+    var path = sessionFolder().resolve(name);
 
     try (var opened = store.openSegment(sessionId, name).orElseThrow();
         var stream = opened.newInputStream();
@@ -176,7 +180,7 @@ class LocalSegmentStoreTest {
         var stream = opened.newInputStream()) {
       // With the file emptied under the opened segment, a skip that read the bytes it passes
       // over would find none and skip nothing.
-      Files.write(sessionFolder(sessionId).resolve("segment0.m4s"), new byte[0]);
+      Files.write(sessionFolder().resolve("segment0.m4s"), new byte[0]);
 
       assertThat(stream.skip(3)).isEqualTo(3);
     }
@@ -218,9 +222,11 @@ class LocalSegmentStoreTest {
     store.storeSegment(sessionId, "segment0.m4s", "data".getBytes());
     store.storeSegment(sessionId, VARIANT_MEDIA_SEGMENT, "data".getBytes());
 
+    var sessionFolder = sessionFolder();
+
     store.deleteSession(sessionId);
 
-    assertThat(sessionFolder(sessionId)).doesNotExist();
+    assertThat(sessionFolder).doesNotExist();
   }
 
   @Test
@@ -288,7 +294,7 @@ class LocalSegmentStoreTest {
 
     store.storeSegment(sessionId, "segment0.m4s", "moof mdat".getBytes());
 
-    var published = tempDir.resolve(sessionId.toString()).resolve("segment0.m4s");
+    var published = sessionFolder().resolve("segment0.m4s");
     assertThat(Files.getPosixFilePermissions(published))
         .containsExactlyInAnyOrder(PosixFilePermission.OWNER_READ, PosixFilePermission.OWNER_WRITE);
   }
@@ -511,7 +517,7 @@ class LocalSegmentStoreTest {
 
     try (var prepared =
         appended(store.prepareSegment(sessionId, "720p/segment0.m4s"), segmentData)) {
-      assertThat(sessionFolder(sessionId)).doesNotExist();
+      assertThat(StreamSessionFolders.in(tempDir)).isEmpty();
       assertThat(store.segmentExists(sessionId, "720p/segment0.m4s")).isFalse();
 
       prepared.publish();
@@ -528,7 +534,7 @@ class LocalSegmentStoreTest {
     try (var _ =
         appended(
             store.prepareSegment(sessionId, "720p/segment0.m4s"), "remote segment".getBytes())) {
-      assertThat(sessionFolder(sessionId)).doesNotExist();
+      assertThat(StreamSessionFolders.in(tempDir)).isEmpty();
     }
 
     assertThat(tempDir).isEmptyDirectory();
@@ -584,7 +590,8 @@ class LocalSegmentStoreTest {
   // A soft link that names itself: looking the name up fails, so the file system can say neither
   // that a segment is stored there nor that none is.
   private void plantUnresolvableLink(UUID sessionId, String segmentName) throws IOException {
-    var link = Files.createDirectories(sessionFolder(sessionId)).resolve(segmentName);
+    store.storeSegment(sessionId, "segment1.m4s", "moof mdat".getBytes());
+    var link = sessionFolder().resolve(segmentName);
     Files.createSymbolicLink(link, link.getFileName());
   }
 
@@ -592,15 +599,38 @@ class LocalSegmentStoreTest {
   @DisplayName("Should escalate an I/O failure when the session path is not a directory")
   void shouldEscalateIoFailureWhenSessionPathIsNotDirectory() throws Exception {
     var sessionId = UUID.randomUUID();
-    // A plain file squatting on the session directory path makes every write fail as real IO.
-    Files.createDirectories(tempDir);
-    Files.writeString(sessionFolder(sessionId), "not a directory");
+    try (var volume = Jimfs.newFileSystem(Configuration.unix())) {
+      // A plain file that takes the folder's name first makes every write fail as real IO.
+      var occupiedVolume =
+          ThrowingFileSystemWrapper.withHooks(
+              volume,
+              Hooks.builder()
+                  .beforeNewEntry(
+                      writingAFileAtEachNewEntryDirectlyInside(volume.getPath("/segments")))
+                  .build());
+      var occupiedStore = new LocalSegmentStore(occupiedVolume.getPath("/segments"));
 
-    // Deliberately NOT TranscodeException: the delivery loop swallows that type as a destroy
-    // race, so a genuine storage failure must surface as UncheckedIOException instead.
-    assertThatThrownBy(() -> store.storeSegment(sessionId, "segment0.m4s", new byte[] {0x47}))
-        .isInstanceOf(UncheckedIOException.class)
-        .hasMessageContaining("session directory");
+      // Deliberately NOT TranscodeException: the delivery loop swallows that type as a destroy
+      // race, so a genuine storage failure must surface as UncheckedIOException instead.
+      assertThatThrownBy(
+              () -> occupiedStore.storeSegment(sessionId, "segment0.m4s", new byte[] {0x47}))
+          .isInstanceOf(UncheckedIOException.class)
+          .hasRootCauseInstanceOf(NotDirectoryException.class);
+    }
+  }
+
+  private static Consumer<Path> writingAFileAtEachNewEntryDirectlyInside(Path folder) {
+    return entry -> {
+      if (!folder.equals(entry.getParent())) {
+        return;
+      }
+
+      try {
+        Files.writeString(entry, "not a directory");
+      } catch (IOException e) {
+        throw new UncheckedIOException(e);
+      }
+    };
   }
 
   @Test
@@ -623,7 +653,7 @@ class LocalSegmentStoreTest {
 
     store.storeSegment(sessionId, VARIANT_MEDIA_SEGMENT, segmentData);
 
-    assertThat(sessionFolder(sessionId).resolve("720p").resolve("segment0.m4s"))
+    assertThat(sessionFolder().resolve("720p").resolve("segment0.m4s"))
         .isRegularFile()
         .hasBinaryContent(segmentData);
     assertThat(StoredSegments.bytes(store, sessionId, VARIANT_MEDIA_SEGMENT))
@@ -640,14 +670,13 @@ class LocalSegmentStoreTest {
 
     store.storeSegment(sessionId, "audio/2/segment0.m4s", segmentData);
 
-    assertThat(sessionFolder(sessionId).resolve("audio").resolve("2").resolve("segment0.m4s"))
+    assertThat(sessionFolder().resolve("audio").resolve("2").resolve("segment0.m4s"))
         .isRegularFile()
         .hasBinaryContent(segmentData);
   }
 
-  // The folder layout on disk is a fixed contract: the start's leftover cleanup reads it.
-  private Path sessionFolder(UUID sessionId) {
-    return tempDir.resolve(sessionId.toString());
+  private Path sessionFolder() {
+    return StreamSessionFolders.onlyIn(tempDir);
   }
 
   private static List<String> entryNames(Path folder) throws IOException {

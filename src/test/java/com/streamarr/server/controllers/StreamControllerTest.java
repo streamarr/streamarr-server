@@ -46,18 +46,19 @@ import com.streamarr.server.fakes.FakeServerSettingsRepository;
 import com.streamarr.server.fakes.FakeStreamingService;
 import com.streamarr.server.fakes.FakeTranscodeExecutor;
 import com.streamarr.server.fixtures.JobAttemptCompletionFixture;
+import com.streamarr.server.fixtures.StreamSessionFolders;
 import com.streamarr.server.fixtures.StreamingRigFixture;
 import com.streamarr.server.fixtures.StreamingRigFixture.StreamingRig;
 import com.streamarr.server.properties.RemoteTranscodeProperties;
 import com.streamarr.server.properties.StreamingProperties;
 import com.streamarr.server.properties.SubtitleProperties;
 import com.streamarr.server.services.auth.AuthenticatedIdentity;
-import com.streamarr.server.services.streaming.DirectPlayMetrics;
-import com.streamarr.server.services.streaming.DirectPlaySourceService;
 import com.streamarr.server.services.streaming.FileBackedStoredSegment;
 import com.streamarr.server.services.streaming.MissingStreamSessions;
 import com.streamarr.server.services.streaming.SegmentStore;
 import com.streamarr.server.services.streaming.StoredSegment;
+import com.streamarr.server.services.streaming.directplay.DirectPlayMetrics;
+import com.streamarr.server.services.streaming.directplay.DirectPlaySourceService;
 import com.streamarr.server.services.streaming.local.LocalSegmentStore;
 import com.streamarr.server.services.streaming.playlist.HlsPlaylistService;
 import com.streamarr.server.services.streaming.subtitle.SubtitleLayerFiles;
@@ -1647,7 +1648,7 @@ class StreamControllerTest {
     assertThat(result.getResponse().getHeader(HttpHeaders.CONTENT_LENGTH)).isEqualTo("5");
     assertThat(result.getResponse().getContentAsByteArray()).isEmpty();
     assertThat(result.getRequest().getAttribute(Globals.SENDFILE_FILENAME_ATTR))
-        .isEqualTo(segmentFolder.resolve(SESSION_ID.toString()).resolve("segment0.m4s").toString());
+        .isEqualTo(StreamSessionFolders.onlyIn(segmentFolder).resolve("segment0.m4s").toString());
     assertThat(result.getRequest().getAttribute(Globals.SENDFILE_FILE_START_ATTR)).isEqualTo(0L);
     assertThat(result.getRequest().getAttribute(Globals.SENDFILE_FILE_END_ATTR)).isEqualTo(5L);
   }

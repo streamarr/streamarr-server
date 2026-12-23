@@ -24,7 +24,8 @@ record SampleCheck(
           .anchor("server-dolby-vision-kept")
           .title("Server copy that keeps Dolby Vision")
           .repository("streamarr/streamarr-server")
-          .path("src/test/java/com/streamarr/server/services/streaming/HdrStreamCopySmokeTest.java")
+          .path(
+              "src/test/java/com/streamarr/server/services/streaming/streamsession/HdrStreamCopySmokeTest.java")
           .method(
               "shouldAnnounceTheNormalizedRecordAndSampleEntryThatTheCopyDeliversWhenTheClientDeclares")
           .description(
@@ -43,7 +44,8 @@ record SampleCheck(
           .anchor("server-dolby-vision-stripped")
           .title("Server copy that strips Dolby Vision")
           .repository("streamarr/streamarr-server")
-          .path("src/test/java/com/streamarr/server/services/streaming/HdrStreamCopySmokeTest.java")
+          .path(
+              "src/test/java/com/streamarr/server/services/streaming/streamsession/HdrStreamCopySmokeTest.java")
           .method("shouldDeliverNoRpuEnhancementLayerUnitOrRecordWhenTheClientDeclaresOnlyTheBase")
           .description(
               "A profile 8.1 source from libx265 with a synthetic RPU and NAL units of type 63 on both"
@@ -59,7 +61,8 @@ record SampleCheck(
           .anchor("server-hdr10-plus-stripped")
           .title("Server copy that keeps Dolby Vision and strips HDR10+")
           .repository("streamarr/streamarr-server")
-          .path("src/test/java/com/streamarr/server/services/streaming/HdrStreamCopySmokeTest.java")
+          .path(
+              "src/test/java/com/streamarr/server/services/streaming/streamsession/HdrStreamCopySmokeTest.java")
           .method(
               "shouldDeliverNoHdr10PlusMessageAndEachRpuWhenTheClientDeclaresTheDolbyVisionButNotHdr10Plus")
           .description(
@@ -76,7 +79,8 @@ record SampleCheck(
           .anchor("server-sdr-base-kept")
           .title("Server copy of profile 8.2")
           .repository("streamarr/streamarr-server")
-          .path("src/test/java/com/streamarr/server/services/streaming/HdrStreamCopySmokeTest.java")
+          .path(
+              "src/test/java/com/streamarr/server/services/streaming/streamsession/HdrStreamCopySmokeTest.java")
           .method("shouldDeliverEachPicturesOwnRpuUnderHvc1WhenTheCopiedSourceIsProfile82")
           .description(
               "A profile 8.2 source from libx265 with BT.709 colours, a profile 8 record with"
@@ -94,7 +98,8 @@ record SampleCheck(
           .anchor("server-both-stripped")
           .title("Server copy that strips Dolby Vision and HDR10+")
           .repository("streamarr/streamarr-server")
-          .path("src/test/java/com/streamarr/server/services/streaming/HdrStreamCopySmokeTest.java")
+          .path(
+              "src/test/java/com/streamarr/server/services/streaming/streamsession/HdrStreamCopySmokeTest.java")
           .method("shouldDeliverNoHdr10PlusMessageOrDolbyVisionWhenTheClientDeclaresOnlyPq")
           .description(
               "The profile 8.1 source with a constructed HDR10+ message for each picture and NAL units of"
@@ -110,7 +115,8 @@ record SampleCheck(
           .anchor("server-hdr10-plus-kept")
           .title("Server copy that strips Dolby Vision and keeps HDR10+")
           .repository("streamarr/streamarr-server")
-          .path("src/test/java/com/streamarr/server/services/streaming/HdrStreamCopySmokeTest.java")
+          .path(
+              "src/test/java/com/streamarr/server/services/streaming/streamsession/HdrStreamCopySmokeTest.java")
           .method(
               "shouldDeliverEachHdr10PlusMessageWithoutDolbyVisionWhenTheClientDeclaresPqAndHdr10Plus")
           .description(
@@ -130,7 +136,8 @@ record SampleCheck(
           .anchor("server-profile-5-kept")
           .title("Server copy of profile 5 under dvh1")
           .repository("streamarr/streamarr-server")
-          .path("src/test/java/com/streamarr/server/services/streaming/HdrStreamCopySmokeTest.java")
+          .path(
+              "src/test/java/com/streamarr/server/services/streaming/streamsession/HdrStreamCopySmokeTest.java")
           .method("shouldDeliverEachPicturesOwnRpuUnderDvh1WhenTheClientDeclaresProfile5")
           .description(
               "A profile 5 source from libx265 without a colour description, under hvc1 with a profile 5"
@@ -150,7 +157,8 @@ record SampleCheck(
           .anchor("server-profile-8-1-without-a-record-stripped")
           .title("Server copy that strips Dolby Vision from profile 8.1 without a record")
           .repository("streamarr/streamarr-server")
-          .path("src/test/java/com/streamarr/server/services/streaming/HdrStreamCopySmokeTest.java")
+          .path(
+              "src/test/java/com/streamarr/server/services/streaming/streamsession/HdrStreamCopySmokeTest.java")
           .method(
               "shouldDeliverNoRpuOrRecordWhenTheClientDeclaresTheBaseOfAProfile81SourceWithoutARecord")
           .description(
@@ -167,7 +175,8 @@ record SampleCheck(
           .anchor("server-dual-track-stripped")
           .title("Server copy of a dual-track source")
           .repository("streamarr/streamarr-server")
-          .path("src/test/java/com/streamarr/server/services/streaming/HdrStreamCopySmokeTest.java")
+          .path(
+              "src/test/java/com/streamarr/server/services/streaming/streamsession/HdrStreamCopySmokeTest.java")
           .method(
               "shouldDeliverTheBaseLayerTrackWithoutARecordOrRpuWhenTheClientDeclaresThePqBaseOfADualTrackSource")
           .description(
@@ -187,7 +196,8 @@ record SampleCheck(
           .anchor("server-profile-9-kept")
           .title("Server copy of profile 9 under avc1")
           .repository("streamarr/streamarr-server")
-          .path("src/test/java/com/streamarr/server/services/streaming/HdrStreamCopySmokeTest.java")
+          .path(
+              "src/test/java/com/streamarr/server/services/streaming/streamsession/HdrStreamCopySmokeTest.java")
           .method("shouldDeliverEachPicturesOwnRpuUnderAvc1WhenTheCopiedSourceIsProfile9")
           .description(
               "A profile 9 source from libx264's High profile with BT.709 colours, a profile 9 record"
@@ -204,7 +214,8 @@ record SampleCheck(
           .anchor("server-av1-kept")
           .title("Server copy that keeps AV1 Dolby Vision")
           .repository("streamarr/streamarr-server")
-          .path("src/test/java/com/streamarr/server/services/streaming/HdrStreamCopySmokeTest.java")
+          .path(
+              "src/test/java/com/streamarr/server/services/streaming/streamsession/HdrStreamCopySmokeTest.java")
           .method("shouldDeliverEachTemporalUnitsOwnRpuUnderAv01WhenTheClientDeclaresTheProfile10")
           .description(
               "SVT-AV1 PQ and HLG sources with a profile 10 record and, in front of each temporal"
@@ -222,7 +233,8 @@ record SampleCheck(
           .anchor("server-av1-stripped")
           .title("Server copy that strips AV1 Dolby Vision")
           .repository("streamarr/streamarr-server")
-          .path("src/test/java/com/streamarr/server/services/streaming/HdrStreamCopySmokeTest.java")
+          .path(
+              "src/test/java/com/streamarr/server/services/streaming/streamsession/HdrStreamCopySmokeTest.java")
           .method(
               "shouldDeliverNoDolbyVisionMetadataObuOrRecordWhenTheClientDeclaresOnlyTheAv1Base")
           .description(
@@ -238,7 +250,8 @@ record SampleCheck(
           .anchor("server-disagreeing-compatibility-encoded")
           .title("Server encode of a stream whose compatibility disagrees with its transfer")
           .repository("streamarr/streamarr-server")
-          .path("src/test/java/com/streamarr/server/services/streaming/HdrStreamCopySmokeTest.java")
+          .path(
+              "src/test/java/com/streamarr/server/services/streaming/streamsession/HdrStreamCopySmokeTest.java")
           .method(
               "shouldDeliverAnSdrEncodeWhenTheRecordsCompatibilityClaimsPqButTheStreamSignalsBt709")
           .description(
@@ -256,7 +269,8 @@ record SampleCheck(
           .anchor("server-encode")
           .title("Server encode of a Dolby Vision source")
           .repository("streamarr/streamarr-server")
-          .path("src/test/java/com/streamarr/server/services/streaming/HdrStreamCopySmokeTest.java")
+          .path(
+              "src/test/java/com/streamarr/server/services/streaming/streamsession/HdrStreamCopySmokeTest.java")
           .method("shouldDeliverNoDolbyVisionOrHdr10PlusWhenTheServerEncodesADolbyVisionSource")
           .description(
               "Encodes with libx265 and SVT-AV1 in PQ, HLG and SDR from libx265 profile 8.1, 8.2 and 8.4"

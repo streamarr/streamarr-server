@@ -2,6 +2,7 @@ package com.streamarr.server.config;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
+import com.streamarr.server.fixtures.StreamSessionFolders;
 import com.streamarr.server.properties.StreamingProperties;
 import java.nio.ByteBuffer;
 import java.nio.file.Path;
@@ -35,12 +36,14 @@ class StreamingConfigSegmentFolderTest {
       stored.publish();
     }
 
+    var sessionFolder = StreamSessionFolders.onlyIn(segmentFolder);
+
     // Still open: the process ended before it published or discarded the upload.
     try (var unpublished = storeOfEarlierProcess.prepareSegment(sessionId, "720p/segment1.m4s")) {
       unpublished.append(ByteBuffer.wrap(SEGMENT));
       config.segmentStore(properties);
 
-      assertThat(segmentFolder.resolve(sessionId.toString())).doesNotExist();
+      assertThat(sessionFolder).doesNotExist();
       assertThat(segmentFolder).isDirectoryNotContaining("glob:**/.upload-*");
     }
   }

@@ -5,7 +5,7 @@ import static org.assertj.core.api.Assertions.assertThatNoException;
 import static org.assertj.core.api.Assertions.assertThatNullPointerException;
 import static org.junit.jupiter.api.Assumptions.assumeFalse;
 
-import com.streamarr.server.services.streaming.SegmentStore;
+import com.streamarr.server.fixtures.StreamSessionFolders;
 import java.io.IOException;
 import java.nio.ByteBuffer;
 import java.nio.channels.FileChannel;
@@ -34,11 +34,11 @@ class SegmentFolderLeftoversTest {
   @DisplayName("Should delete a stream session's directory when an earlier store left it")
   void shouldDeleteAStreamSessionsDirectoryWhenAnEarlierStoreLeftIt() {
     new SegmentFolderLeftovers(segmentFolder).delete();
-    var sessionId = leftover(earlierStore());
+    var sessionFolder = leftoverIn(segmentFolder);
 
     new SegmentFolderLeftovers(segmentFolder).delete();
 
-    assertThat(segmentFolder.resolve(sessionId.toString())).doesNotExist();
+    assertThat(sessionFolder).doesNotExist();
   }
 
   @Test
@@ -62,11 +62,11 @@ class SegmentFolderLeftoversTest {
   void shouldDeleteLeftoversWhenItCreatedTheSegmentFolder() {
     var created = segmentFolder.resolve("server").resolve("segments");
     new SegmentFolderLeftovers(created).delete();
-    var sessionId = leftover(new LocalSegmentStore(created));
+    var sessionFolder = leftoverIn(created);
 
     new SegmentFolderLeftovers(created).delete();
 
-    assertThat(created.resolve(sessionId.toString())).doesNotExist();
+    assertThat(sessionFolder).doesNotExist();
   }
 
   @Test
@@ -97,11 +97,11 @@ class SegmentFolderLeftoversTest {
       throws IOException {
     Files.createFile(segmentFolder.resolve(MARK_NAME));
     new SegmentFolderLeftovers(segmentFolder).delete();
-    var sessionId = leftover(earlierStore());
+    var sessionFolder = leftoverIn(segmentFolder);
 
     new SegmentFolderLeftovers(segmentFolder).delete();
 
-    assertThat(segmentFolder.resolve(sessionId.toString())).doesNotExist();
+    assertThat(sessionFolder).doesNotExist();
   }
 
   // Bytes that are no UTF-8 text cannot be read as a folder's path.
@@ -110,11 +110,11 @@ class SegmentFolderLeftoversTest {
   void shouldDeleteLeftoversWhenTheFolderHeldOnlyAMarkThatIsNotText() throws IOException {
     Files.write(segmentFolder.resolve(MARK_NAME), new byte[] {(byte) 0xC3, 0x28});
     new SegmentFolderLeftovers(segmentFolder).delete();
-    var sessionId = leftover(earlierStore());
+    var sessionFolder = leftoverIn(segmentFolder);
 
     new SegmentFolderLeftovers(segmentFolder).delete();
 
-    assertThat(segmentFolder.resolve(sessionId.toString())).doesNotExist();
+    assertThat(sessionFolder).doesNotExist();
   }
 
   // A file of more than Integer.MAX_VALUE bytes cannot be read into memory. This one is sparse,
@@ -132,11 +132,11 @@ class SegmentFolderLeftoversTest {
     }
 
     new SegmentFolderLeftovers(segmentFolder).delete();
-    var sessionId = leftover(earlierStore());
+    var sessionFolder = leftoverIn(segmentFolder);
 
     new SegmentFolderLeftovers(segmentFolder).delete();
 
-    assertThat(segmentFolder.resolve(sessionId.toString())).doesNotExist();
+    assertThat(sessionFolder).doesNotExist();
   }
 
   @Test
@@ -148,12 +148,12 @@ class SegmentFolderLeftoversTest {
     var outsideFile = Files.write(outside.resolve("movie.mkv"), "media".getBytes());
     Files.createSymbolicLink(segmentFolder.resolve(MARK_NAME), outsideFile);
     new SegmentFolderLeftovers(segmentFolder).delete();
-    var sessionId = leftover(earlierStore());
+    var sessionFolder = leftoverIn(segmentFolder);
 
     new SegmentFolderLeftovers(segmentFolder).delete();
 
     assertThat(outsideFile).hasBinaryContent("media".getBytes());
-    assertThat(segmentFolder.resolve(sessionId.toString())).doesNotExist();
+    assertThat(sessionFolder).doesNotExist();
   }
 
   // Copying a segment folder's entries into another folder brings the mark along.
@@ -249,7 +249,7 @@ class SegmentFolderLeftoversTest {
   void shouldKeepAFolderOutsideTheSegmentFolderWhenALeftoverStreamSessionsDirectoryLinksToIt()
       throws IOException {
     new SegmentFolderLeftovers(segmentFolder).delete();
-    var sessionDirectory = segmentFolder.resolve(leftover(earlierStore()).toString());
+    var sessionDirectory = leftoverIn(segmentFolder);
     var outsideFile = Files.write(outside.resolve("movie.mkv"), "media".getBytes());
     Files.createSymbolicLink(sessionDirectory.resolve("link"), outside);
 
@@ -263,10 +263,9 @@ class SegmentFolderLeftoversTest {
   @DisplayName("Should delete the other leftovers when it cannot delete one")
   void shouldDeleteTheOtherLeftoversWhenItCannotDeleteOne() throws IOException {
     new SegmentFolderLeftovers(segmentFolder).delete();
-    var store = earlierStore();
-    leftover(store);
-    leftover(store);
-    leftover(store);
+    leftoverIn(segmentFolder);
+    leftoverIn(segmentFolder);
+    leftoverIn(segmentFolder);
     // The leftover that a listing returns first, so a delete that stopped at its first failure
     // would keep the two after it.
     var undeletable = firstListedDirectory();
@@ -292,9 +291,8 @@ class SegmentFolderLeftoversTest {
   @DisplayName("Should delete every leftover when the segment folder holds hundreds of them")
   void shouldDeleteEveryLeftoverWhenTheSegmentFolderHoldsHundredsOfThem() {
     new SegmentFolderLeftovers(segmentFolder).delete();
-    var store = earlierStore();
     for (var i = 0; i < 300; i++) {
-      leftover(store);
+      leftoverIn(segmentFolder);
     }
 
     new SegmentFolderLeftovers(segmentFolder).delete();
@@ -322,10 +320,10 @@ class SegmentFolderLeftoversTest {
     return new LocalSegmentStore(segmentFolder);
   }
 
-  private static UUID leftover(SegmentStore store) {
-    var sessionId = UUID.randomUUID();
-    store.storeSegment(sessionId, VARIANT_MEDIA_SEGMENT, SEGMENT);
-    return sessionId;
+  private static Path leftoverIn(Path segmentFolder) {
+    var store = new LocalSegmentStore(segmentFolder);
+    return StreamSessionFolders.createdBy(
+        segmentFolder, () -> store.storeSegment(UUID.randomUUID(), VARIANT_MEDIA_SEGMENT, SEGMENT));
   }
 
   private Path firstListedDirectory() throws IOException {

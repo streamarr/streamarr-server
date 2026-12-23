@@ -52,7 +52,7 @@ import com.streamarr.server.services.probe.PlaybackProbeClaims;
 import com.streamarr.server.services.probe.ProbeTaskRequests;
 import com.streamarr.server.services.scheduler.SchedulerChecks;
 import com.streamarr.server.services.scheduler.ServerScheduler;
-import com.streamarr.server.services.streaming.PlaybackProbeService;
+import com.streamarr.server.services.streaming.probe.PlaybackProbeService;
 import io.micrometer.core.instrument.search.Search;
 import io.micrometer.core.instrument.simple.SimpleMeterRegistry;
 import io.nats.client.Connection;

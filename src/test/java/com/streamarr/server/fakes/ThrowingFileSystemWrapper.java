@@ -32,11 +32,12 @@ import java.util.concurrent.ConcurrentHashMap;
 import java.util.function.Consumer;
 import java.util.function.Function;
 import java.util.function.Supplier;
-import lombok.With;
+import lombok.Builder;
 
 /**
  * Throws the configured exception after each directory stream returns one entry, because Jimfs
- * cannot simulate permission errors, and runs a hook before each access check or open by path.
+ * cannot simulate permission errors, and runs a hook before each access check, open by path, new
+ * entry or delete.
  */
 public class ThrowingFileSystemWrapper extends FileSystem {
 
@@ -91,8 +92,7 @@ public class ThrowingFileSystemWrapper extends FileSystem {
    */
   public static ThrowingFileSystemWrapper runningBeforeEachAccessCheck(
       FileSystem delegate, Consumer<Path> beforeAccessCheck) {
-    return new ThrowingFileSystemWrapper(
-        delegate, Hooks.NONE.withBeforeAccessCheck(beforeAccessCheck));
+    return withHooks(delegate, Hooks.builder().beforeAccessCheck(beforeAccessCheck).build());
   }
 
   /**
@@ -102,7 +102,12 @@ public class ThrowingFileSystemWrapper extends FileSystem {
    */
   public static ThrowingFileSystemWrapper runningBeforeEachFileOpens(
       FileSystem delegate, Consumer<Path> beforeFileOpens) {
-    return new ThrowingFileSystemWrapper(delegate, Hooks.NONE.withBeforeFileOpens(beforeFileOpens));
+    return withHooks(delegate, Hooks.builder().beforeFileOpens(beforeFileOpens).build());
+  }
+
+  /** Returns a wrapper that never fails by itself and runs the hooks. */
+  public static ThrowingFileSystemWrapper withHooks(FileSystem delegate, Hooks hooks) {
+    return new ThrowingFileSystemWrapper(delegate, hooks);
   }
 
   private ThrowingFileSystemWrapper(FileSystem delegate, Hooks hooks) {
@@ -124,7 +129,12 @@ public class ThrowingFileSystemWrapper extends FileSystem {
       Supplier<RuntimeException> exceptionSupplier,
       int entriesBeforeFailure,
       Function<Path, Optional<IOException>> laterAttributeReadFailure) {
-    this(delegate, exceptionSupplier, entriesBeforeFailure, laterAttributeReadFailure, Hooks.NONE);
+    this(
+        delegate,
+        exceptionSupplier,
+        entriesBeforeFailure,
+        laterAttributeReadFailure,
+        Hooks.builder().build());
   }
 
   private ThrowingFileSystemWrapper(
@@ -141,10 +151,28 @@ public class ThrowingFileSystemWrapper extends FileSystem {
     this.throwingProvider = new ThrowingFileSystemProvider(delegate.provider(), this);
   }
 
-  @With
-  private record Hooks(Consumer<Path> beforeAccessCheck, Consumer<Path> beforeFileOpens) {
+  /** What runs around the file system's operations. A hook that is not set does nothing. */
+  @Builder
+  public static final class Hooks {
 
-    private static final Hooks NONE = new Hooks(_ -> {}, _ -> {});
+    @Builder.Default private final Consumer<Path> beforeAccessCheck = _ -> {};
+    @Builder.Default private final Consumer<Path> beforeFileOpens = _ -> {};
+
+    /** Gets each file that {@link FileChannel#open} opened. */
+    @Builder.Default private final Consumer<FileChannel> afterFileOpens = _ -> {};
+
+    /** Runs before a folder is created or a file moves to the path. */
+    @Builder.Default private final Consumer<Path> beforeNewEntry = _ -> {};
+
+    /** Runs before each delete, by path or through a secure directory stream. */
+    @Builder.Default private final BeforeDelete beforeDelete = _ -> {};
+  }
+
+  /** The delete fails with what the hook throws. */
+  @FunctionalInterface
+  public interface BeforeDelete {
+
+    void accept(Path path) throws IOException;
   }
 
   private void throwIfALaterAttributeReadFails(Path path) throws IOException {
@@ -374,7 +402,7 @@ public class ThrowingFileSystemWrapper extends FileSystem {
         Path dir, DirectoryStream.Filter<? super Path> filter) throws IOException {
       var delegateStream = delegate.newDirectoryStream(unwrap(dir), filter);
       if (delegateStream instanceof SecureDirectoryStream<Path> secureStream) {
-        return new ThrowingSecureDirectoryStream(secureStream, fileSystem);
+        return new ThrowingSecureDirectoryStream(secureStream, unwrap(dir), fileSystem);
       }
 
       return new ThrowingDirectoryStream(delegateStream, fileSystem);
@@ -404,7 +432,7 @@ public class ThrowingFileSystemWrapper extends FileSystem {
     public SeekableByteChannel newByteChannel(
         Path path, Set<? extends OpenOption> options, FileAttribute<?>... attrs)
         throws IOException {
-      fileSystem.hooks.beforeFileOpens().accept(unwrap(path));
+      fileSystem.hooks.beforeFileOpens.accept(unwrap(path));
       return delegate.newByteChannel(unwrap(path), options, attrs);
     }
 
@@ -412,17 +440,21 @@ public class ThrowingFileSystemWrapper extends FileSystem {
     public FileChannel newFileChannel(
         Path path, Set<? extends OpenOption> options, FileAttribute<?>... attrs)
         throws IOException {
-      fileSystem.hooks.beforeFileOpens().accept(unwrap(path));
-      return delegate.newFileChannel(unwrap(path), options, attrs);
+      fileSystem.hooks.beforeFileOpens.accept(unwrap(path));
+      var opened = delegate.newFileChannel(unwrap(path), options, attrs);
+      fileSystem.hooks.afterFileOpens.accept(opened);
+      return opened;
     }
 
     @Override
     public void createDirectory(Path dir, FileAttribute<?>... attrs) throws IOException {
+      fileSystem.hooks.beforeNewEntry.accept(unwrap(dir));
       delegate.createDirectory(unwrap(dir), attrs);
     }
 
     @Override
     public void delete(Path path) throws IOException {
+      fileSystem.hooks.beforeDelete.accept(unwrap(path));
       delegate.delete(unwrap(path));
     }
 
@@ -433,6 +465,7 @@ public class ThrowingFileSystemWrapper extends FileSystem {
 
     @Override
     public void move(Path source, Path target, CopyOption... options) throws IOException {
+      fileSystem.hooks.beforeNewEntry.accept(unwrap(target));
       delegate.move(unwrap(source), unwrap(target), options);
     }
 
@@ -453,7 +486,7 @@ public class ThrowingFileSystemWrapper extends FileSystem {
 
     @Override
     public void checkAccess(Path path, AccessMode... modes) throws IOException {
-      fileSystem.hooks.beforeAccessCheck().accept(unwrap(path));
+      fileSystem.hooks.beforeAccessCheck.accept(unwrap(path));
       delegate.checkAccess(unwrap(path), modes);
     }
 
@@ -510,21 +543,23 @@ public class ThrowingFileSystemWrapper extends FileSystem {
       implements SecureDirectoryStream<Path> {
 
     private final SecureDirectoryStream<Path> secureDelegate;
+    private final Path folder;
     private final ThrowingFileSystemWrapper wrapper;
 
     ThrowingSecureDirectoryStream(
-        SecureDirectoryStream<Path> delegate, ThrowingFileSystemWrapper fileSystem) {
+        SecureDirectoryStream<Path> delegate, Path folder, ThrowingFileSystemWrapper fileSystem) {
       super(delegate, fileSystem);
       this.secureDelegate = delegate;
+      this.folder = folder;
       this.wrapper = fileSystem;
     }
 
     @Override
     public SecureDirectoryStream<Path> newDirectoryStream(Path path, LinkOption... options)
         throws IOException {
+      var entry = ThrowingFileSystemProvider.unwrap(path);
       return new ThrowingSecureDirectoryStream(
-          secureDelegate.newDirectoryStream(ThrowingFileSystemProvider.unwrap(path), options),
-          wrapper);
+          secureDelegate.newDirectoryStream(entry, options), folder.resolve(entry), wrapper);
     }
 
     @Override
@@ -536,12 +571,16 @@ public class ThrowingFileSystemWrapper extends FileSystem {
 
     @Override
     public void deleteFile(Path path) throws IOException {
-      secureDelegate.deleteFile(ThrowingFileSystemProvider.unwrap(path));
+      var entry = ThrowingFileSystemProvider.unwrap(path);
+      wrapper.hooks.beforeDelete.accept(folder.resolve(entry));
+      secureDelegate.deleteFile(entry);
     }
 
     @Override
     public void deleteDirectory(Path path) throws IOException {
-      secureDelegate.deleteDirectory(ThrowingFileSystemProvider.unwrap(path));
+      var entry = ThrowingFileSystemProvider.unwrap(path);
+      wrapper.hooks.beforeDelete.accept(folder.resolve(entry));
+      secureDelegate.deleteDirectory(entry);
     }
 
     @Override

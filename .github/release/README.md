@@ -60,12 +60,12 @@ The shared Renovate preset enables semantic commits. Production Maven dependency
 ## Verification and recovery
 
 ```sh
-./mvnw -Dtest=ReleaseWorkflowTest,PackBuildActionTest,PackagedConfigurationTest,CiPipelineWorkflowTest test
+./mvnw -Dtest=ReleaseWorkflowTest,PreviewWorkflowTest,PackBuildActionTest,PackagedConfigurationTest,CiPipelineWorkflowTest test
 python3 -m unittest discover -s .github/actions/pack-build/test -p 'test_*.py'
 ```
 
 Local tests cover workflow inputs and gates, build-before-push behavior, and native digest receipts. The shared repository tests snapshot-only auto-merge, pending-release recovery, release validation, and final image publication safeguards.
-Reusable workflows and shared actions are pinned to a reviewed commit followed by `# main`, so Renovate proposes each new commit on the shared `main` in one PR that a person merges. Merge the shared workflow change before adopting its commit here. The shared repository pins the official Release Please action; upstream owns the Maven engine and its tests.
+Reusable workflows and shared actions are pinned to a reviewed commit followed by `# main`, so Renovate proposes each new commit on the shared `main` in one PR that a person merges. Merge the shared workflow change before adopting its commit here. Snapshot publication, stable release validation and publication, and the three preview calls must pin the same commit, and `PreviewWorkflowTest` fails when any of them differs. The shared repository pins the official Release Please action; upstream owns the Maven engine and its tests.
 The action's documented `skip-github-pull-request` and `skip-github-release` inputs separate publication from PR preparation. Between those phases, **Verify merged releases were processed** checks for merged PRs still labeled `autorelease: pending` and fails with recovery instructions.
 
 Re-run **Release Please** with `workflow_dispatch` after an API failure; it reconciles already merged PRs and pending releases.

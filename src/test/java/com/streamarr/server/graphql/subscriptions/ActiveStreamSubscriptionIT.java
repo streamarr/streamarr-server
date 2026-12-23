@@ -35,7 +35,7 @@ import com.streamarr.server.services.streaming.RuntimeStreamSessionRegistry;
 import com.streamarr.server.services.streaming.SegmentStore;
 import com.streamarr.server.services.streaming.StreamingService;
 import com.streamarr.server.services.streaming.events.MediaSegmentStoredEvent;
-import com.streamarr.server.services.streaming.playlist.SegmentNames;
+import com.streamarr.server.services.streaming.segment.SegmentNames;
 import com.streamarr.server.support.ActiveSubscriptions;
 import com.streamarr.server.support.AuthTestSupport;
 import com.streamarr.server.support.BoundedTask;
@@ -52,6 +52,7 @@ import java.util.Locale;
 import java.util.Optional;
 import java.util.Set;
 import java.util.UUID;
+import java.util.function.Consumer;
 import java.util.stream.Stream;
 import javax.sql.DataSource;
 import org.junit.jupiter.api.AfterEach;
@@ -207,8 +208,17 @@ class ActiveStreamSubscriptionIT extends AbstractIntegrationTest {
     }
 
     @Override
-    public boolean evictSessionIfLastAccessedBefore(UUID sessionId, Instant cutoff) {
-      return registry.removeIfLastAccessedBefore(sessionId, cutoff);
+    public boolean endSessionIfLastAccessedBefore(
+        UUID sessionId, Instant cutoff, Consumer<StreamSession> closeOwningPlaybackSession) {
+      var removed = registry.removeIfLastAccessedBefore(sessionId, cutoff);
+      removed.ifPresent(closeOwningPlaybackSession);
+      return removed.isPresent();
+    }
+
+    @Override
+    public boolean evictSessionIfLastAccessedBefore(
+        UUID sessionId, Instant cutoff, Consumer<StreamSession> closeOwningPlaybackSession) {
+      return endSessionIfLastAccessedBefore(sessionId, cutoff, closeOwningPlaybackSession);
     }
 
     @Override

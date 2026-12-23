@@ -20,6 +20,7 @@ import com.streamarr.server.domain.streaming.SessionAudioDelivery;
 import com.streamarr.server.domain.streaming.StreamDelivery;
 import com.streamarr.server.domain.streaming.StreamInfo;
 import com.streamarr.server.domain.streaming.StreamSession;
+import com.streamarr.server.domain.streaming.StreamSessionRegistration;
 import com.streamarr.server.domain.streaming.StreamSessionSubtitles;
 import com.streamarr.server.domain.streaming.StreamingOptions;
 import com.streamarr.server.domain.streaming.SubtitleDecision;
@@ -71,7 +72,7 @@ final class StreamSessionReplay {
 
     var session =
         StreamSession.builder()
-            .sessionId(decisions.streamSessionId())
+            .registration(StreamSessionRegistration.forStartOf(decisions.streamSessionId()))
             .playbackSessionId(decisions.playbackSessionId())
             .mediaFileId(decisions.mediaFileId())
             .authority(stored.authority())

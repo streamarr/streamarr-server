@@ -6,6 +6,7 @@ import com.streamarr.server.domain.media.ImageType;
 import com.streamarr.server.domain.metadata.Company;
 import com.streamarr.server.domain.metadata.Genre;
 import com.streamarr.server.domain.metadata.Person;
+import com.streamarr.server.services.metadata.tmdb.TmdbAlternativeTitle;
 import com.streamarr.server.services.metadata.tmdb.TmdbApiException;
 import com.streamarr.server.services.metadata.tmdb.TmdbCredit;
 import com.streamarr.server.services.metadata.tmdb.TmdbGenre;
@@ -15,6 +16,7 @@ import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Optional;
 import java.util.Set;
 import java.util.stream.Collectors;
 import org.apache.commons.lang3.StringUtils;
@@ -104,6 +106,13 @@ public final class TmdbMetadataMapper {
     return genres.stream()
         .map(g -> Genre.builder().sourceId(String.valueOf(g.getId())).name(g.getName()).build())
         .collect(Collectors.toSet());
+  }
+
+  public static List<String> mapAlternativeTitles(List<TmdbAlternativeTitle> alternativeTitles) {
+    return Optional.ofNullable(alternativeTitles).orElse(List.of()).stream()
+        .map(TmdbAlternativeTitle::getTitle)
+        .filter(StringUtils::isNotBlank)
+        .toList();
   }
 
   private static void addPersonImageSource(

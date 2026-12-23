@@ -43,8 +43,8 @@ class StreamSessionTest {
   }
 
   @Test
-  @DisplayName("Should reject construction when the session id is missing")
-  void shouldRejectConstructionWhenTheSessionIdIsMissing() {
+  @DisplayName("Should reject construction when the registration is missing")
+  void shouldRejectConstructionWhenTheRegistrationIsMissing() {
     var builder =
         StreamSession.builder()
             .playbackSessionId(UUID.randomUUID())
@@ -53,7 +53,42 @@ class StreamSessionTest {
 
     assertThatThrownBy(builder::build)
         .isInstanceOf(NullPointerException.class)
-        .hasMessageContaining("sessionId");
+        .hasMessageContaining("registration");
+  }
+
+  @Test
+  @DisplayName("Should belong to a new registration when a stream session starts again")
+  void shouldBelongToANewRegistrationWhenAStreamSessionStartsAgain() {
+    var sessionId = UUID.randomUUID();
+    var first = defaultSessionBuilder().sessionId(sessionId).build();
+
+    var restarted = defaultSessionBuilder().sessionId(sessionId).build();
+
+    assertThat(restarted.getSessionId()).isEqualTo(sessionId);
+    assertThat(restarted.getRegistration()).isNotEqualTo(first.getRegistration());
+  }
+
+  @Test
+  @DisplayName("Should keep the registration when a stream session is built for it")
+  void shouldKeepTheRegistrationWhenAStreamSessionIsBuiltForIt() {
+    var registration = StreamSessionRegistration.forStartOf(UUID.randomUUID());
+
+    var session = defaultSessionBuilder().registration(registration).build();
+
+    assertThat(session.getRegistration()).isEqualTo(registration);
+    assertThat(session.getSessionId()).isEqualTo(registration.streamSessionId());
+  }
+
+  @Test
+  @DisplayName("Should drop an earlier registration when the builder gets another identifier")
+  void shouldDropAnEarlierRegistrationWhenTheBuilderGetsAnotherIdentifier() {
+    var earlier = StreamSessionRegistration.forStartOf(UUID.randomUUID());
+    var sessionId = UUID.randomUUID();
+
+    var session = defaultSessionBuilder().registration(earlier).sessionId(sessionId).build();
+
+    assertThat(session.getSessionId()).isEqualTo(sessionId);
+    assertThat(session.getRegistration().id()).isNotEqualTo(earlier.id());
   }
 
   @Test
