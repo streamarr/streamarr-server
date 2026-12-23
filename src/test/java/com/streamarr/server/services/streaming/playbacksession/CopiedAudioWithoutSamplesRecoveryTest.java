@@ -3,7 +3,6 @@ package com.streamarr.server.services.streaming.playbacksession;
 import static com.streamarr.server.fixtures.ClientCapabilityDeclarationFixture.defaultDeclarationBuilder;
 import static com.streamarr.server.fixtures.HlsStreamingServiceFixture.hlsStreamingServiceBuilder;
 import static com.streamarr.server.fixtures.PlaybackProbeServiceFixture.playbackProbeServiceBuilder;
-import static com.streamarr.server.fixtures.Registrations.reg;
 import static com.streamarr.server.fixtures.StreamSessionFixture.defaultPlaybackAuthorityBuilder;
 import static com.streamarr.server.fixtures.StreamSessionFixture.defaultProbeBuilder;
 import static com.streamarr.server.fixtures.StreamSessionFixture.identityFor;
@@ -134,7 +133,7 @@ class CopiedAudioWithoutSamplesRecoveryTest {
     assertThat(next.getTranscodeDecision().transcodeMode().copiesVideo()).isTrue();
     assertThat(renditionModes(next)).containsExactly(AudioMode.COPY, AudioMode.TRANSCODE);
     var delivery = audioAsync(next.getSessionId());
-    uploadRendition(next.getSessionId());
+    uploadRendition(next);
     assertThat(StoredSegments.bytes(answer(delivery))).isEqualTo(renditionBytes());
   }
 
@@ -199,10 +198,10 @@ class CopiedAudioWithoutSamplesRecoveryTest {
     return task;
   }
 
-  private void uploadRendition(UUID sessionId) {
+  private void uploadRendition(StreamSession session) {
     segments.addSegment(
-        reg(sessionId), "audio/%d/%s".formatted(OTHER_TRACK, SEGMENT), renditionBytes());
-    workers.heldSegmentRequests().wakeAudioRendition(sessionId, OTHER_TRACK);
+        session.getRegistration(), "audio/%d/%s".formatted(OTHER_TRACK, SEGMENT), renditionBytes());
+    workers.heldSegmentRequests().wakeAudioRendition(session.getSessionId(), OTHER_TRACK);
   }
 
   private static byte[] renditionBytes() {

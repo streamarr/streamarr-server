@@ -7,7 +7,6 @@ import static com.streamarr.server.fixtures.ClientCapabilityDeclarationFixture.h
 import static com.streamarr.server.fixtures.ClientCapabilityDeclarationFixture.hevcEntryBuilder;
 import static com.streamarr.server.fixtures.HlsStreamingServiceFixture.hlsStreamingServiceBuilder;
 import static com.streamarr.server.fixtures.PlaybackProbeServiceFixture.playbackProbeServiceBuilder;
-import static com.streamarr.server.fixtures.Registrations.reg;
 import static com.streamarr.server.fixtures.StreamSessionFixture.defaultPlaybackAuthorityBuilder;
 import static com.streamarr.server.fixtures.StreamSessionFixture.defaultProbeBuilder;
 import static com.streamarr.server.fixtures.StreamSessionFixture.identityFor;
@@ -215,7 +214,7 @@ class HdrFormatRecoveryTest {
 
     playback.onDolbyVisionConversionFailed(
         new DolbyVisionConversionFailedEvent(
-            reg(converted.currentFormatAttempt().streamSessionId()), UUID.randomUUID(), "default"));
+            sessionOf(converted).getRegistration(), UUID.randomUUID(), "default"));
 
     var stripped =
         playback
@@ -259,9 +258,7 @@ class HdrFormatRecoveryTest {
 
     playback.onDolbyVisionConversionFailed(
         new DolbyVisionConversionFailedEvent(
-            reg(dolbyVisionCopy.currentFormatAttempt().streamSessionId()),
-            UUID.randomUUID(),
-            "default"));
+            sessionOf(dolbyVisionCopy).getRegistration(), UUID.randomUUID(), "default"));
 
     var stripped =
         playback

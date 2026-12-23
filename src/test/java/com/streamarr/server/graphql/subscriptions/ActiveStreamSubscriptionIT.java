@@ -251,7 +251,7 @@ class ActiveStreamSubscriptionIT extends AbstractIntegrationTest {
     var viewerBearer = authTestSupport.profileBearer(viewer);
     openPlaybacks.forEach(
         id -> http.executeForPlaybackSession(viewerBearer, id, destroyMutation(id)));
-    streamsWithSegments.forEach(segmentStore::deleteSession);
+    streamsWithSegments.forEach(id -> segmentStore.deleteSession(reg(id)));
     sockets.forEach(GraphQlTransportWsTestClient::close);
     http.close();
     activeSubscriptions.awaitNoneActive();
