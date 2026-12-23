@@ -307,9 +307,9 @@ class PlaybackSessionTransitionsTest {
 
   // The client plays on with what the refusal names, so a later change must not reach it.
   @ParameterizedTest(name = "{0}")
-  @MethodSource("switchesThatNameAReplacedStreamSession")
+  @MethodSource("switchesThatNameAnotherStreamSession")
   @DisplayName(
-      "Should refuse a switch that names a replaced stream session with what played at its request"
+      "Should refuse a switch that names another stream session with what played at its request"
           + " when the playback session closes before the call reads the answer")
   void shouldRefuseASwitchWithWhatPlayedAtItsRequestWhenThePlaybackSessionClosesBeforeTheAnswer(
       TrackSwitchRequest request) {
@@ -323,7 +323,7 @@ class PlaybackSessionTransitionsTest {
         .isEqualTo(Outcome.rejected(new TrackSwitchError.StreamSessionReplaced(played)));
   }
 
-  static Stream<Named<TrackSwitchRequest>> switchesThatNameAReplacedStreamSession() {
+  static Stream<Named<TrackSwitchRequest>> switchesThatNameAnotherStreamSession() {
     return Stream.of(
         Named.of("an audio track", requestFor(FRENCH_AUDIO, UUID.randomUUID())),
         Named.of(

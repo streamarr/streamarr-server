@@ -831,7 +831,7 @@ record PlaybackSessionState(
 
   private Transition afterTheRequest(TrackSwitchRequest request, PlaybackFormatAttempt shown) {
     var id = request.id();
-    if (namesAReplacedStreamSession(request.streamSessionId())) {
+    if (namesAnotherStreamSession(request.streamSessionId())) {
       var replaced = new TrackSwitchError.StreamSessionReplaced(snapshot(shown));
       return refusingAtOnce(id, replaced).countingAsAccess();
     }
@@ -866,9 +866,9 @@ record PlaybackSessionState(
         : Transition.announcing(withChosenMedia(media));
   }
 
-  // A switch that names a replaced stream session is refused, or the client would take the answer
-  // for success and lose the viewer's choice. Playback that failed answers as it is.
-  private boolean namesAReplacedStreamSession(UUID streamSessionId) {
+  // A switch that names another stream session is refused, or the client would take the answer for
+  // success and lose the viewer's choice. Playback that failed answers as it is.
+  private boolean namesAnotherStreamSession(UUID streamSessionId) {
     return !(current instanceof CurrentFormatAttempt.Failed)
         && !current.registration().streamSessionId().equals(streamSessionId);
   }

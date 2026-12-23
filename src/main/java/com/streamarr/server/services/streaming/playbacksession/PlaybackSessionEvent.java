@@ -77,7 +77,7 @@ sealed interface PlaybackSessionEvent {
 
   /**
    * The viewer asked for another track. {@code shown} is what readers get for the current format
-   * attempt then, which the refusal of a switch that names a replaced stream session tells.
+   * attempt then, which the refusal of a switch that names another stream session tells.
    */
   record TrackSwitchRequested(
       @NonNull TrackSwitchRequest request, @NonNull PlaybackFormatAttempt shown)

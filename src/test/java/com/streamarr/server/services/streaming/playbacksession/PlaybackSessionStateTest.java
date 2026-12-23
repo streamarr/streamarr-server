@@ -465,8 +465,8 @@ class PlaybackSessionStateTest {
   }
 
   @Test
-  @DisplayName("Should count as an access when a switch names a replaced stream session")
-  void shouldCountAsAnAccessWhenASwitchNamesAReplacedStreamSession() {
+  @DisplayName("Should count as an access when a switch names another stream session")
+  void shouldCountAsAnAccessWhenASwitchNamesAnotherStreamSession() {
     var playing = playing();
     var request = aSwitchDuring(LATER);
 
