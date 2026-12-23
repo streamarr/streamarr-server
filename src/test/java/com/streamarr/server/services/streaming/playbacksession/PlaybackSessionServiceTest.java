@@ -6102,6 +6102,26 @@ class PlaybackSessionServiceTest {
     streams.beforeNextCreation = _ -> events.whilePublishing(_ -> listener.run());
   }
 
+  @Test
+  @DisplayName(
+      "Should keep playback failed when the stream session whose failure ended it cannot be"
+          + " stopped")
+  void shouldKeepPlaybackFailedWhenTheStreamSessionWhoseFailureEndedItCannotBeStopped() {
+    var command = startCommand().build();
+    var initial = accepted(service.start(command));
+    var failing = initial.currentFormatAttempt().registration();
+    streams.failDestroy = true;
+
+    service.onTerminalTranscodeFailure(
+        terminalFailure(failing, TranscodeFailure.INVALID_SPECIFICATION));
+
+    assertThat(service.access(request(initial, command)))
+        .map(PlaybackSessionSnapshot::currentFormatAttempt)
+        .contains(
+            new PlaybackFormatAttempt.Failed(
+                failing, new PlaybackSessionFailure.InvalidSpecification()));
+  }
+
   @ParameterizedTest
   @ValueSource(booleans = {true, false})
   @DisplayName("Should discard a late replacement when its playback closes during creation")

@@ -828,17 +828,10 @@ public class PlaybackSessionService implements AutoCloseable {
   // A stop that fails joins the failure of the start in the log. A listener's failure leaves the
   // call, as after any other event.
   private void carryOutAfter(RuntimeException failure, PlaybackSession playback, NextStep step) {
-    if (!(step instanceof NextStep.StopStreamSessions stop)) {
-      carryOut(playback, step);
-      return;
-    }
-
-    if (stop.announcement() != NextStep.Announcement.NONE) {
-      changed(playback);
-    }
-
-    cleaningUpAfter(failure, () -> streamingService.destroySessions(stop.registrations()));
-    stop.retirement().ifPresent(retiring -> retire(playback, retiring));
+    carryOut(
+        playback,
+        step,
+        ended -> cleaningUpAfter(failure, () -> streamingService.destroySessions(ended)));
   }
 
   private NextStep endingTheSuccessorAfter(
@@ -981,34 +974,40 @@ public class PlaybackSessionService implements AutoCloseable {
 
   /** Carries out what the state of {@code playback} decided, without its lock. */
   private void carryOut(PlaybackSession playback, NextStep step) {
+    carryOut(playback, step, streamingService::destroySessions);
+  }
+
+  private void carryOut(
+      PlaybackSession playback, NextStep step, Consumer<Set<StreamSessionRegistration>> stops) {
     switch (step) {
       case NextStep.DoNothing() -> {
         // Nothing changed that a subscriber or a stream session must hear of.
       }
       case NextStep.AnnounceChange() -> changed(playback);
       case NextStep.StartStreamSession(var registration) -> startBeside(playback, registration);
-      case NextStep.StopStreamSessions stop -> stop(playback, stop);
+      case NextStep.StopStreamSessions stop -> stop(playback, stop, stops);
     }
   }
 
   // When a change could not be announced, nothing succeeds its stream session, and only the call
   // that started it stops it.
-  private void stop(PlaybackSession playback, NextStep.StopStreamSessions step) {
-    Runnable stops = () -> streamingService.destroySessions(step.registrations());
-    Runnable announcement = () -> changed(playback);
+  private void stop(
+      PlaybackSession playback,
+      NextStep.StopStreamSessions step,
+      Consumer<Set<StreamSessionRegistration>> stops) {
     Runnable retirement = () -> step.retirement().ifPresent(retiring -> retire(playback, retiring));
     switch (step.announcement()) {
-      case NONE -> stops.run();
+      case NONE -> stops.accept(step.registrations());
       case BEFORE_THE_STOPS -> {
-        announcement.run();
-        stops.run();
+        changed(playback);
+        stops.accept(step.registrations());
         retirement.run();
       }
       case AFTER_THE_STOPS ->
           runBoth(
-              stops,
+              () -> stops.accept(step.registrations()),
               () -> {
-                announcement.run();
+                changed(playback);
                 retirement.run();
               });
     }
