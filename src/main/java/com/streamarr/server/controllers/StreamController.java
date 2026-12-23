@@ -103,7 +103,7 @@ public class StreamController {
   @ApiResponse(responseCode = "404", description = "Stream resource not found", content = @Content)
   @ApiResponse(responseCode = "503", description = "Authorization unavailable", content = @Content)
   public ResponseEntity<String> getMultivariantPlaylist(@PathVariable UUID sessionId) {
-    var session = findSession(sessionId);
+    var session = accessStreamSession(sessionId);
     if (session.isEmpty()) {
       return ResponseEntity.notFound().build();
     }
@@ -118,7 +118,7 @@ public class StreamController {
   @ApiResponse(responseCode = "404", description = "Stream resource not found", content = @Content)
   @ApiResponse(responseCode = "503", description = "Authorization unavailable", content = @Content)
   public ResponseEntity<String> getMediaPlaylist(@PathVariable UUID sessionId) {
-    var session = findSession(sessionId);
+    var session = accessStreamSession(sessionId);
     if (session.isEmpty()) {
       return ResponseEntity.notFound().build();
     }
@@ -147,7 +147,7 @@ public class StreamController {
       content = @Content)
   @ApiResponse(responseCode = "503", description = "Segment unavailable", content = @Content)
   public ResponseEntity<Resource> getInitSegment(@PathVariable UUID sessionId) {
-    var session = findSession(sessionId);
+    var session = accessStreamSession(sessionId);
     if (session.isEmpty()) {
       return ResponseEntity.notFound().build();
     }
@@ -178,7 +178,7 @@ public class StreamController {
   public ResponseEntity<Resource> getSegment(
       @PathVariable UUID sessionId, @PathVariable String segmentName) {
     validatePathSegment(segmentName);
-    var session = findSession(sessionId);
+    var session = accessStreamSession(sessionId);
     if (session.isEmpty()) {
       return ResponseEntity.notFound().build();
     }
@@ -195,7 +195,7 @@ public class StreamController {
   public ResponseEntity<String> getVariantMediaPlaylist(
       @PathVariable UUID sessionId, @PathVariable String variantLabel) {
     validatePathSegment(variantLabel);
-    var session = findSession(sessionId);
+    var session = accessStreamSession(sessionId);
     if (session.isEmpty()) {
       return ResponseEntity.notFound().build();
     }
@@ -230,7 +230,7 @@ public class StreamController {
   public ResponseEntity<Resource> getVariantInitSegment(
       @PathVariable UUID sessionId, @PathVariable String variantLabel) {
     validatePathSegment(variantLabel);
-    var session = findSession(sessionId);
+    var session = accessStreamSession(sessionId);
     if (session.isEmpty()) {
       return ResponseEntity.notFound().build();
     }
@@ -269,7 +269,7 @@ public class StreamController {
       @PathVariable String segmentName) {
     validatePathSegment(variantLabel);
     validatePathSegment(segmentName);
-    var session = findSession(sessionId);
+    var session = accessStreamSession(sessionId);
     if (session.isEmpty()) {
       return ResponseEntity.notFound().build();
     }
@@ -293,7 +293,7 @@ public class StreamController {
   public ResponseEntity<String> getAudioRenditionPlaylist(
       @PathVariable UUID sessionId, @PathVariable int streamIndex) {
     var session =
-        findSession(sessionId)
+        accessStreamSession(sessionId)
             .filter(found -> found.getTranscodeDecision().deliversAudioRendition(streamIndex));
     if (session.isEmpty()) {
       return ResponseEntity.notFound().build();
@@ -353,7 +353,7 @@ public class StreamController {
 
   private ResponseEntity<Resource> serveAudioRendition(
       UUID sessionId, int streamIndex, String segmentName) {
-    var session = findSession(sessionId);
+    var session = accessStreamSession(sessionId);
     if (session.isEmpty()) {
       return ResponseEntity.notFound().build();
     }
@@ -378,7 +378,7 @@ public class StreamController {
   public ResponseEntity<String> getSubtitlePlaylist(
       @PathVariable UUID sessionId, @PathVariable int trackNumber) {
     var session =
-        findSession(sessionId)
+        accessStreamSession(sessionId)
             .filter(found -> found.findSubtitleRendition(trackNumber).isPresent());
     if (session.isEmpty()) {
       return ResponseEntity.notFound().build();
@@ -397,7 +397,7 @@ public class StreamController {
   @ApiResponse(responseCode = "404", description = "Stream resource not found", content = @Content)
   public ResponseEntity<String> getSubtitleSegment(
       @PathVariable UUID sessionId, @PathVariable int trackNumber, @PathVariable int segmentIndex) {
-    var session = findSession(sessionId);
+    var session = accessStreamSession(sessionId);
     if (session.isEmpty()) {
       return ResponseEntity.notFound().build();
     }
@@ -442,7 +442,7 @@ public class StreamController {
       content = @Content)
   public ResponseEntity<Resource> getOriginalDocument(
       @PathVariable UUID sessionId, @PathVariable int trackNumber) {
-    return findSession(sessionId, SUBTITLE_LAYER_DELIVERIES)
+    return accessStreamSession(sessionId, SUBTITLE_LAYER_DELIVERIES)
         .flatMap(session -> subtitleLayerFiles.openOriginalDocument(session, trackNumber))
         .map(document -> layerFileAnswer(document.file(), mediaTypeOf(document.format())))
         .orElseGet(() -> ResponseEntity.notFound().build());
@@ -477,7 +477,7 @@ public class StreamController {
       content = @Content)
   public ResponseEntity<Resource> getFont(
       @PathVariable UUID sessionId, @PathVariable int attachmentIndex) {
-    return findSession(sessionId, SUBTITLE_LAYER_DELIVERIES)
+    return accessStreamSession(sessionId, SUBTITLE_LAYER_DELIVERIES)
         .flatMap(session -> subtitleLayerFiles.openFont(session, attachmentIndex))
         .map(font -> layerFileAnswer(font.file(), fontMediaTypeOf(font.mediaType())))
         .orElseGet(() -> ResponseEntity.notFound().build());
@@ -640,7 +640,8 @@ public class StreamController {
 
   private Optional<DirectPlaySource> openSource(UUID sessionId, String extension) {
     var source =
-        findSession(sessionId, Set.of(StreamDelivery.DIRECT_PLAY)).flatMap(directPlaySources::open);
+        accessStreamSession(sessionId, Set.of(StreamDelivery.DIRECT_PLAY))
+            .flatMap(directPlaySources::open);
     source.ifPresent(opened -> closeWhenRequestCompletes(DirectPlaySource.class, opened::close));
     return source.filter(opened -> opened.container().getExtension().equals(extension));
   }
@@ -725,13 +726,14 @@ public class StreamController {
     return authorizationService.currentTokenValue();
   }
 
-  private Optional<StreamSession> findSession(UUID sessionId) {
-    return findSession(sessionId, Set.of(StreamDelivery.HLS));
+  private Optional<StreamSession> accessStreamSession(UUID sessionId) {
+    return accessStreamSession(sessionId, Set.of(StreamDelivery.HLS));
   }
 
   // A stream session that the process lacks starts again from the URL's signed decisions (ADR
   // 0119), once more when it ends before the request accesses it. A refusal starts nothing.
-  private Optional<StreamSession> findSession(UUID sessionId, Set<StreamDelivery> deliveries) {
+  private Optional<StreamSession> accessStreamSession(
+      UUID sessionId, Set<StreamDelivery> deliveries) {
     var request =
         PlaybackRequest.builder()
             .streamSessionId(sessionId)

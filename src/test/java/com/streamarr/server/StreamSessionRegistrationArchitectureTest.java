@@ -50,7 +50,7 @@ class StreamSessionRegistrationArchitectureTest {
   // registration start from its identifier, and a restart gives a known one a new registration.
   private static final Set<Call> EDGES =
       Set.of(
-          new Call(StreamController.class, "findSession", "accessSession"),
+          new Call(StreamController.class, "accessStreamSession", "accessSession"),
           new Call(HlsStreamingService.class, "accessSession", "access"),
           new Call(StreamSessionRestarts.class, "holds", "findSession"),
           new Call(HlsStreamingService.class, "findSession", "findById"),
