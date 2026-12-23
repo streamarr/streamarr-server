@@ -128,13 +128,13 @@ class RequestsDuringAnotherDispatchTest {
         BoundedTask.start(() -> worker.upload(worker.segmentOf(endingJob, "segment0.m4s")))) {
       store.awaitPausedPublication();
       try (var end =
-              BoundedTask.start(() -> {
-                workerSessions.destroyStreamSession(ending.getRegistration());
-                return true;
-              });
-          var recovery = BoundedTask.start(() -> lifecycle.recoverResolved(request).result())) {
+          BoundedTask.start(() -> {
+            workerSessions.destroyStreamSession(ending.getRegistration());
+            return true;
+          })) {
         try {
           await().atMost(BOUND).until(end::isBlockedOnAMonitor);
+          var recovery = BoundedTask.start(() -> lifecycle.recoverResolved(request).result());
 
           assertThat(recovery.await(BOUND)).isEqualTo(RecoveryResult.WAITING);
           assertThat(end.isDone()).isFalse();
