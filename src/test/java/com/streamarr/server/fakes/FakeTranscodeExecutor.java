@@ -48,9 +48,12 @@ public class FakeTranscodeExecutor implements TranscodeExecutor {
 
   private record ProcessKey(UUID sessionId, String variantLabel) {}
 
+  // As a worker session does, the executor tells the starts of one stream session apart.
+  private record RunningJob(StreamSessionRegistration registration, UUID attemptId) {}
+
   private record RefusedStart(UUID sessionId, ExecutionTargetId target) {}
 
-  private final Map<ProcessKey, UUID> running = new ConcurrentHashMap<>();
+  private final Map<ProcessKey, RunningJob> running = new ConcurrentHashMap<>();
   private final Map<ProcessKey, ExecutionTargetId> runningTargets = new ConcurrentHashMap<>();
   // The running job attempts that copy the video, which take no job slot.
   private final Set<ProcessKey> runningCopies = ConcurrentHashMap.newKeySet();
@@ -180,9 +183,8 @@ public class FakeTranscodeExecutor implements TranscodeExecutor {
 
     var start = doStart(request, Optional.of(target));
     // A recorded start names a job that already runs, so a test that awaits it can end the job.
-    if (request
-        .attemptId()
-        .equals(running.get(new ProcessKey(request.sessionId(), request.variantLabel())))) {
+    var job = running.get(new ProcessKey(request.sessionId(), request.variantLabel()));
+    if (job != null && job.attemptId().equals(request.attemptId())) {
       startedTargets.add(target);
     }
 
@@ -321,7 +323,11 @@ public class FakeTranscodeExecutor implements TranscodeExecutor {
     if (failingOnStop.contains(sessionId)) {
       throw new TranscodeException("Simulated stop failure for session: " + sessionId);
     }
-    endAll(sessionId);
+    running.entrySet().stream()
+        .filter(entry -> entry.getValue().registration().equals(registration))
+        .map(Map.Entry::getKey)
+        .toList()
+        .forEach(this::end);
     stopCounts.merge(sessionId, 1, Integer::sum);
     signalObservation();
   }
@@ -350,7 +356,7 @@ public class FakeTranscodeExecutor implements TranscodeExecutor {
       StreamSessionRegistration registration, String variantLabel, UUID attemptId) {
     var sessionId = registration.streamSessionId();
     var key = new ProcessKey(sessionId, variantLabel);
-    if (!attemptId.equals(running.get(key))) {
+    if (!new RunningJob(registration, attemptId).equals(running.get(key))) {
       return;
     }
 
@@ -451,7 +457,7 @@ public class FakeTranscodeExecutor implements TranscodeExecutor {
     var key = new ProcessKey(registration.streamSessionId(), variantLabel);
     livenessChecks.incrementAndGet();
     livenessChecksByVariant.computeIfAbsent(key, _ -> new AtomicLong()).incrementAndGet();
-    var result = running.containsKey(key);
+    var result = runs(registration, key);
     if (endingAfterNextLivenessCheck.remove(key)) {
       end(key);
     }
@@ -466,6 +472,11 @@ public class FakeTranscodeExecutor implements TranscodeExecutor {
     return isRunning(registration, variantLabel)
         && terminalFailure(registration).isEmpty()
         && !hasHardwareEncoderFailed(registration, variantLabel);
+  }
+
+  private boolean runs(StreamSessionRegistration registration, ProcessKey key) {
+    var job = running.get(key);
+    return job != null && job.registration().equals(registration);
   }
 
   /**
@@ -485,7 +496,7 @@ public class FakeTranscodeExecutor implements TranscodeExecutor {
     }
 
     var key = new ProcessKey(registration.streamSessionId(), variantLabel);
-    if (!running.containsKey(key)) {
+    if (!runs(registration, key)) {
       return Optional.empty();
     }
 
@@ -718,7 +729,7 @@ public class FakeTranscodeExecutor implements TranscodeExecutor {
       runningCopies.remove(key);
     }
 
-    running.put(key, request.attemptId());
+    running.put(key, new RunningJob(request.registration(), request.attemptId()));
     runningTarget.ifPresentOrElse(
         target -> runningTargets.put(key, target), () -> runningTargets.remove(key));
     return true;

@@ -162,7 +162,7 @@ final class ActiveJobAttempt {
   }
 
   boolean belongsTo(StreamSessionRegistration candidate) {
-    return registration.streamSessionId().equals(candidate.streamSessionId());
+    return registration.equals(candidate);
   }
 
   boolean matches(StreamSessionRegistration candidate, String variantLabel) {

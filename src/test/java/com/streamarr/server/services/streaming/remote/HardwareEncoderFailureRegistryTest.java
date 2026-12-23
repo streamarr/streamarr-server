@@ -15,6 +15,7 @@ import static org.mockito.Mockito.when;
 
 import com.streamarr.server.domain.streaming.EncodeCodecProfile;
 import com.streamarr.server.domain.streaming.EncoderBackend;
+import com.streamarr.server.domain.streaming.StreamSessionRegistration;
 import com.streamarr.server.domain.streaming.WorkerVerifiedEncoder;
 import com.streamarr.server.fakes.CapturingEventPublisher;
 import com.streamarr.server.fixtures.StreamSessionFixture;
@@ -482,6 +483,24 @@ class HardwareEncoderFailureRegistryTest {
     assertThat(sessions.hasHardwareEncoderFailed(reg(fromProto(job.getStreamSessionId())), "720p"))
         .isFalse();
     assertThat(events.getEventsOfType(HardwareEncoderFailedEvent.class)).isEmpty();
+  }
+
+  @Test
+  @DisplayName(
+      "Should know no hardware encoder failure of the restarted stream session when a hardware"
+          + " encode of the earlier start fails")
+  void shouldKnowNoHardwareEncoderFailureOfTheRestartWhenAnEncodeOfTheEarlierStartFails() {
+    var worker =
+        ReportingWorker.connect(
+            listener, nvencWorker(UUID.randomUUID(), 1), collecting(new CopyOnWriteArrayList<>()));
+    var earlier = registered(h264Encode(false));
+    sessions.dispatch(earlier, Optional.empty());
+
+    worker.reportFailed(hardwareFailure(earlier.job()));
+
+    var restart = StreamSessionRegistration.forStartOf(earlier.registration().streamSessionId());
+    assertThat(sessions.hasHardwareEncoderFailed(earlier.registration(), "720p")).isTrue();
+    assertThat(sessions.hasHardwareEncoderFailed(restart, "720p")).isFalse();
   }
 
   private static JobAttemptStarted startedOn(VariantJob job, WorkerVerifiedVideoEncoder encoder) {

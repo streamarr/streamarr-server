@@ -33,9 +33,11 @@ final class JobAttempts {
       "streamarr.streaming.encoder_backend_mismatches";
 
   private final Map<UUID, ActiveJobAttempt> assignments = new ConcurrentHashMap<>();
-  private final Map<UUID, TranscodeFailure> terminalFailures = new ConcurrentHashMap<>();
+  private final Map<StreamSessionRegistration, TranscodeFailure> terminalFailures =
+      new ConcurrentHashMap<>();
   // The labels of each stream session's variants whose hardware encoder failed (ADR 0044).
-  private final Map<UUID, Set<String>> hardwareEncoderFailures = new ConcurrentHashMap<>();
+  private final Map<StreamSessionRegistration, Set<String>> hardwareEncoderFailures =
+      new ConcurrentHashMap<>();
   // Keyed by job attempt. Each entry lasts until its stream session is destroyed.
   private final Map<UUID, RefusedStart> refusedCopyStarts = new ConcurrentHashMap<>();
   // Keyed by job attempt. Each entry lasts until recovery takes it or its stream session is
@@ -170,7 +172,7 @@ final class JobAttempts {
   }
 
   private void rememberFailure(ActiveJobAttempt attempt, JobFailure failure) {
-    var stream = attempt.registration.streamSessionId();
+    var stream = attempt.registration;
     switch (failure) {
       case JobFailure.Terminal terminal -> terminalFailures.put(stream, terminal.reason());
       case JobFailure.Recovery.HARDWARE_ENCODER_FAILED -> markHardwareEncoderFailure(attempt);
@@ -190,18 +192,16 @@ final class JobAttempts {
     var job = attempt.job;
     attempt.route.encoders.recordHardwareFailure(job.getDecision().getVideo().getCodecFamily());
     hardwareEncoderFailures
-        .computeIfAbsent(attempt.registration.streamSessionId(), _ -> ConcurrentHashMap.newKeySet())
+        .computeIfAbsent(attempt.registration, _ -> ConcurrentHashMap.newKeySet())
         .add(job.getVariant().getVariantLabel());
   }
 
   Optional<TranscodeFailure> terminalFailure(StreamSessionRegistration registration) {
-    return Optional.ofNullable(terminalFailures.get(registration.streamSessionId()));
+    return Optional.ofNullable(terminalFailures.get(registration));
   }
 
   boolean hasHardwareEncoderFailed(StreamSessionRegistration registration, String variantLabel) {
-    return hardwareEncoderFailures
-        .getOrDefault(registration.streamSessionId(), Set.of())
-        .contains(variantLabel);
+    return hardwareEncoderFailures.getOrDefault(registration, Set.of()).contains(variantLabel);
   }
 
   Optional<ExecutionTargetId> refusedCopyStart(UUID jobAttemptId) {
@@ -212,18 +212,13 @@ final class JobAttempts {
     return Optional.ofNullable(refusedEncodeStarts.remove(jobAttemptId)).map(RefusedStart::target);
   }
 
-  private record RefusedStart(UUID streamSessionId, ExecutionTargetId target) {}
+  private record RefusedStart(StreamSessionRegistration registration, ExecutionTargetId target) {}
 
   void forgetFailures(StreamSessionRegistration registration) {
-    var streamSessionId = registration.streamSessionId();
-    terminalFailures.remove(streamSessionId);
-    hardwareEncoderFailures.remove(streamSessionId);
-    refusedCopyStarts
-        .values()
-        .removeIf(refusal -> refusal.streamSessionId().equals(streamSessionId));
-    refusedEncodeStarts
-        .values()
-        .removeIf(refusal -> refusal.streamSessionId().equals(streamSessionId));
+    terminalFailures.remove(registration);
+    hardwareEncoderFailures.remove(registration);
+    refusedCopyStarts.values().removeIf(refusal -> refusal.registration().equals(registration));
+    refusedEncodeStarts.values().removeIf(refusal -> refusal.registration().equals(registration));
   }
 
   void clearFailures() {
