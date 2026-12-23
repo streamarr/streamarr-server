@@ -1,7 +1,6 @@
 package com.streamarr.server.services.streaming.playbacksession;
 
 import com.streamarr.server.domain.streaming.MediaProbe;
-import com.streamarr.server.domain.streaming.StreamDelivery;
 import com.streamarr.server.domain.streaming.StreamSession;
 import com.streamarr.server.domain.streaming.StreamSessionRegistration;
 import com.streamarr.server.domain.streaming.VideoQuality;
@@ -15,7 +14,6 @@ import com.streamarr.server.services.mutation.Outcome;
 import com.streamarr.server.services.streaming.CreateStreamSessionCommand;
 import com.streamarr.server.services.streaming.CreateStreamSessionRejection;
 import com.streamarr.server.services.streaming.PlaybackAuthorityGate;
-import com.streamarr.server.services.streaming.PlaybackRequest;
 import com.streamarr.server.services.streaming.StartPlaybackSessionRejection;
 import com.streamarr.server.services.streaming.StreamUrlLimit;
 import com.streamarr.server.services.streaming.StreamingService;
@@ -779,10 +777,11 @@ public class PlaybackSessionService implements AutoCloseable {
     var playback = owner.get();
     try {
       if (allowsRecovery(playback)) {
+        var failed = streamingService.findSession(failedRegistration);
         var reported =
             ReportedStreamSession.builder()
-                .session(findFailedStreamSession(playback, failedRegistration))
-                .endedNormally(endedNormally(failedRegistration))
+                .session(failed)
+                .endedNormally(failed.flatMap(StreamSession::getNormalEnd).isPresent())
                 .build();
         playback.workerReportedAFailure(failure, reported).ifPresent(this::scheduleAfterChange);
       }
@@ -802,10 +801,6 @@ public class PlaybackSessionService implements AutoCloseable {
       @NonNull RequestedVariantHardwareEncoderFailedEvent event) {
     handleJobFailure(
         new StreamSessionFailure.RequestedVariantHardwareEncoderFailed(event.registration()));
-  }
-
-  private boolean endedNormally(StreamSessionRegistration reported) {
-    return streamingService.findSession(reported).flatMap(StreamSession::getNormalEnd).isPresent();
   }
 
   // The reservation changed the current format attempt, so listeners hear of it before the next
@@ -956,19 +951,6 @@ public class PlaybackSessionService implements AutoCloseable {
     if (playback.streamSessionFailedToStart(registration)) {
       changed(playback);
     }
-  }
-
-  // Find the failed stream session before the lock, because the access check can call the
-  // authorization service.
-  private Optional<StreamSession> findFailedStreamSession(
-      PlaybackSession playback, StreamSessionRegistration failedRegistration) {
-    var request =
-        PlaybackRequest.builder()
-            .streamSessionId(failedRegistration.streamSessionId())
-            .identity(playback.identity())
-            .delivery(StreamDelivery.HLS)
-            .build();
-    return streamingService.accessSession(request).granted();
   }
 
   private boolean allowsRecovery(PlaybackSession playback) {
