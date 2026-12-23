@@ -5,7 +5,7 @@ import static com.streamarr.server.fixtures.ClientCapabilityDeclarationFixture.d
 import static com.streamarr.server.fixtures.ClientCapabilityDeclarationFixture.defaultDeclarationBuilder;
 import static com.streamarr.server.fixtures.Registrations.reg;
 import static com.streamarr.server.fixtures.RemoteWorkerFixtures.serverConfigurationBuilder;
-import static com.streamarr.server.fixtures.StoredSegments.startedStreamSessionIn;
+import static com.streamarr.server.fixtures.StoredSegments.acceptedStreamSessionIn;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.awaitility.Awaitility.await;
@@ -944,7 +944,7 @@ class RemotePlaybackIT {
 
     // reset() stops every job attempt that a test starts for this stream session.
     private UUID newStreamSessionId() {
-      var streamSessionId = startedStreamSessionIn(segmentStore);
+      var streamSessionId = acceptedStreamSessionIn(segmentStore);
       streamSessionIds.add(streamSessionId);
       return streamSessionId;
     }

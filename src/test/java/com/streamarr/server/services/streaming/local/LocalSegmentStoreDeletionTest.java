@@ -2,7 +2,7 @@ package com.streamarr.server.services.streaming.local;
 
 import static com.streamarr.server.fixtures.HlsStreamingServiceFixture.hlsStreamingServiceBuilder;
 import static com.streamarr.server.fixtures.Registrations.reg;
-import static com.streamarr.server.fixtures.StoredSegments.startedStreamSessionIn;
+import static com.streamarr.server.fixtures.StoredSegments.acceptedStreamSessionIn;
 import static com.streamarr.server.fixtures.StreamSessionFixture.defaultLadderSessionBuilder;
 import static org.assertj.core.api.Assertions.assertThat;
 
@@ -202,7 +202,7 @@ class LocalSegmentStoreDeletionTest {
           + " prepared after its deletion")
   void shouldShutDownWithoutTheDiskOfAnEndedSessionWhenUploadsWerePreparedAfterItsDeletion()
       throws Exception {
-    var running = startedStreamSessionIn(store);
+    var running = acceptedStreamSessionIn(store);
     storeMediaSegmentOf(running);
     var runningFolder = StreamSessionFolders.onlyIn(segmentFolder);
     store.deleteSegmentsOf(reg(sessionId));
@@ -222,9 +222,9 @@ class LocalSegmentStoreDeletionTest {
   void shouldShutDownWithinTheBoundOfOneDeletionWhenTheMovesOfSeveralSessionsHaveNotEnded()
       throws Exception {
     newEntries.hold(3, path -> path.endsWith(MEDIA_SEGMENT));
-    try (var first = BoundedTask.start(() -> storeMediaSegmentOf(startedStreamSessionIn(store)));
-        var second = BoundedTask.start(() -> storeMediaSegmentOf(startedStreamSessionIn(store)));
-        var third = BoundedTask.start(() -> storeMediaSegmentOf(startedStreamSessionIn(store)))) {
+    try (var first = BoundedTask.start(() -> storeMediaSegmentOf(acceptedStreamSessionIn(store)));
+        var second = BoundedTask.start(() -> storeMediaSegmentOf(acceptedStreamSessionIn(store)));
+        var third = BoundedTask.start(() -> storeMediaSegmentOf(acceptedStreamSessionIn(store)))) {
       newEntries.awaitReached();
       assertThat(StreamSessionFolders.in(segmentFolder)).hasSize(3);
 

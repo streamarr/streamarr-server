@@ -1,7 +1,7 @@
 package com.streamarr.server.services.streaming.local;
 
 import static com.streamarr.server.fixtures.Registrations.reg;
-import static com.streamarr.server.fixtures.StoredSegments.startedStreamSessionIn;
+import static com.streamarr.server.fixtures.StoredSegments.acceptedStreamSessionIn;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.assertj.core.api.Assertions.catchThrowable;
@@ -48,7 +48,7 @@ class LocalSegmentStoreSoftLinkTest {
   void shouldKeepAFolderOutsideTheSegmentFolderWhenTheDirectoryOfDeletedSegmentsLinksToIt()
       throws IOException {
     var store = new LocalSegmentStore(segmentFolder);
-    var sessionId = startedStreamSessionIn(store);
+    var sessionId = acceptedStreamSessionIn(store);
     store.storeSegment(reg(sessionId), "segment0.m4s", "segment".getBytes());
     var sessionDirectory = StreamSessionFolders.onlyIn(segmentFolder);
     var outsideFile = Files.write(outside.resolve("movie.mkv"), "media".getBytes());
@@ -106,7 +106,7 @@ class LocalSegmentStoreSoftLinkTest {
           ThrowingFileSystemWrapper.runningBeforeEachFileOpens(
               volume, replacingEachFileDirectlyInsideWithASoftLink(segments, mediaFile));
       var store = new LocalSegmentStore(linkingVolume.getPath("/segments"));
-      var sessionId = startedStreamSessionIn(store);
+      var sessionId = acceptedStreamSessionIn(store);
 
       store.storeSegment(reg(sessionId), "segment0.m4s", UPLOAD);
 
@@ -133,7 +133,7 @@ class LocalSegmentStoreSoftLinkTest {
           ThrowingFileSystemWrapper.runningBeforeEachFileOpens(
               volume, placingSoftLinksAtFreeNamesDirectlyInside(segments, mediaFile, 1));
       var store = new LocalSegmentStore(linkingVolume.getPath("/segments"));
-      var sessionId = startedStreamSessionIn(store);
+      var sessionId = acceptedStreamSessionIn(store);
 
       store.storeSegment(reg(sessionId), "segment0.m4s", UPLOAD);
 
@@ -166,7 +166,7 @@ class LocalSegmentStoreSoftLinkTest {
               placingSoftLinksAtFreeNamesDirectlyInside(
                   volume.getPath("/segments"), mediaFile, Integer.MAX_VALUE));
       var store = new LocalSegmentStore(linkingVolume.getPath("/segments"));
-      var registration = reg(startedStreamSessionIn(store));
+      var registration = reg(acceptedStreamSessionIn(store));
 
       assertThatThrownBy(() -> store.prepareSegment(registration, "segment0.m4s"))
           .isInstanceOf(UncheckedIOException.class);
@@ -193,7 +193,7 @@ class LocalSegmentStoreSoftLinkTest {
                   .beforeNewEntry(placingASoftLinkAtEachNewEntryDirectlyInside(segments, library))
                   .build());
       var store = new LocalSegmentStore(linkingVolume.getPath("/segments"));
-      var sessionId = startedStreamSessionIn(store);
+      var sessionId = acceptedStreamSessionIn(store);
 
       var failure =
           catchThrowable(() -> store.storeSegment(reg(sessionId), "720p/segment0.m4s", UPLOAD));
@@ -214,7 +214,7 @@ class LocalSegmentStoreSoftLinkTest {
   void shouldStoreNoSegmentInTheFolderASoftLinkPointsToWhenItSitsAtAVariantFolder()
       throws IOException {
     var store = new LocalSegmentStore(segmentFolder);
-    var sessionId = startedStreamSessionIn(store);
+    var sessionId = acceptedStreamSessionIn(store);
     store.storeSegment(reg(sessionId), "init.mp4", "ftyp moov".getBytes());
     var sessionFolder = StreamSessionFolders.onlyIn(segmentFolder);
     Files.createSymbolicLink(sessionFolder.resolve("720p"), outside);
@@ -236,7 +236,7 @@ class LocalSegmentStoreSoftLinkTest {
   void shouldStoreNoSegmentInTheFolderASoftLinkPointsToWhenItSitsAtTheAudioRenditionsFolder()
       throws IOException {
     var store = new LocalSegmentStore(segmentFolder);
-    var sessionId = startedStreamSessionIn(store);
+    var sessionId = acceptedStreamSessionIn(store);
     store.storeSegment(reg(sessionId), "init.mp4", "ftyp moov".getBytes());
     var sessionFolder = StreamSessionFolders.onlyIn(segmentFolder);
     Files.createSymbolicLink(sessionFolder.resolve("audio"), outside);
@@ -258,7 +258,7 @@ class LocalSegmentStoreSoftLinkTest {
   void shouldStoreNoVariantSegmentInTheFolderASoftLinkPointsToWhenItReplacesAStreamSessionsFolder()
       throws IOException {
     var store = new LocalSegmentStore(segmentFolder);
-    var sessionId = startedStreamSessionIn(store);
+    var sessionId = acceptedStreamSessionIn(store);
     store.storeSegment(reg(sessionId), "init.mp4", "ftyp moov".getBytes());
     var sessionFolder = StreamSessionFolders.onlyIn(segmentFolder);
     MoreFiles.deleteRecursively(sessionFolder);

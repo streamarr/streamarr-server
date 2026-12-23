@@ -201,7 +201,7 @@ public class FakeSegmentStore implements SegmentStore {
         (_, stored) -> stored == null || stored == ENDED ? new ConcurrentHashMap<>() : stored);
   }
 
-  // Worker tests upload for stream sessions that they never start, so only an ended one is refused.
+  // Worker tests upload without calling acceptSegmentsOf, so only an ended start is refused.
   private Map<String, byte[]> sessionToStoreInto(StreamSessionRegistration registration) {
     return sessions.computeIfAbsent(registration, _ -> new ConcurrentHashMap<>());
   }

@@ -6,7 +6,7 @@ import static com.streamarr.server.fixtures.ClientCapabilityDeclarationFixture.a
 import static com.streamarr.server.fixtures.ClientCapabilityDeclarationFixture.defaultDeclarationBuilder;
 import static com.streamarr.server.fixtures.Registrations.reg;
 import static com.streamarr.server.fixtures.RemoteWorkerFixtures.serverConfigurationBuilder;
-import static com.streamarr.server.fixtures.StoredSegments.startedStreamSessionIn;
+import static com.streamarr.server.fixtures.StoredSegments.acceptedStreamSessionIn;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.within;
 import static org.awaitility.Awaitility.await;
@@ -256,7 +256,7 @@ class CopiedTrackAudioStepIT {
   private static Path encode(MediaProbe probe, Path source, TranscodeDecision decision)
       throws Exception {
     var executor = new RemoteTranscodeExecutor(sessions, SOURCE_NAMESPACE_ID, mediaRoot);
-    var sessionId = startedStreamSessionIn(segmentStore);
+    var sessionId = acceptedStreamSessionIn(segmentStore);
     var timeline = new MediaSegmentTimeline.PlainGrid(probe.duration(), SEGMENT_DURATION);
     executor.start(
         TranscodeRequest.builder()
