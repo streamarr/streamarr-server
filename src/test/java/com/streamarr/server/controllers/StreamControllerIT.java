@@ -191,7 +191,7 @@ class StreamControllerIT extends AbstractIntegrationTest {
     var sessionId = session.getSessionId();
     STUB_SERVICE.addSession(session);
     STUB_SERVICE.beforeNextAccess(
-        () -> REGISTRY.afterNextLookUp(() -> REGISTRY.removeById(sessionId)));
+        () -> REGISTRY.afterNextLookUp(() -> REGISTRY.remove(session.getRegistration())));
 
     mockMvc
         .perform(

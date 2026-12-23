@@ -87,7 +87,7 @@ class SegmentStorageOfAStartTest {
           + " restart arrive after the restart")
   void shouldStoreOnlyTheRestartsSegmentWhenUploadsOfBothStartsArriveAfterTheRestart() {
     var ended = started();
-    streaming.destroySession(streamSessionId);
+    streaming.destroySession(ended.getRegistration());
     var restarted = started();
 
     assertThat(upload(ended, EARLIER)).isEqualTo(SegmentPublication.STREAM_SESSION_ENDED);
@@ -101,8 +101,9 @@ class SegmentStorageOfAStartTest {
   @DisplayName(
       "Should store nothing when the stream session ended right after its start registered it")
   void shouldStoreNothingWhenTheStreamSessionEndedRightAfterItsStartRegisteredIt() {
-    mutexes.afterThisThreadsNextUnlock(() -> streaming.destroySession(streamSessionId));
-    var ended = started();
+    var ended = nextStart();
+    mutexes.afterThisThreadsNextUnlock(() -> streaming.destroySession(ended.getRegistration()));
+    assertThat(streaming.startAgain(ended)).isTrue();
 
     assertThat(upload(ended, EARLIER)).isEqualTo(SegmentPublication.STREAM_SESSION_ENDED);
 
@@ -155,12 +156,15 @@ class SegmentStorageOfAStartTest {
   }
 
   private StreamSession started() {
-    var session =
-        defaultSessionBuilder()
-            .registration(StreamSessionRegistration.forStartOf(streamSessionId))
-            .build();
+    var session = nextStart();
     assertThat(streaming.startAgain(session)).isTrue();
     return session;
+  }
+
+  private StreamSession nextStart() {
+    return defaultSessionBuilder()
+        .registration(StreamSessionRegistration.forStartOf(streamSessionId))
+        .build();
   }
 
   private FileSystem diskThatCanStopAnswering() {

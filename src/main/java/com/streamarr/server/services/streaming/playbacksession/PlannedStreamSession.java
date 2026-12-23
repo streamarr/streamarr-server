@@ -4,7 +4,6 @@ import com.streamarr.server.domain.streaming.StreamSessionRegistration;
 import com.streamarr.server.domain.streaming.VideoFormatConstraint;
 import com.streamarr.server.services.streaming.decision.SoftwareContinuation;
 import java.util.Optional;
-import java.util.UUID;
 import lombok.Builder;
 import lombok.NonNull;
 
@@ -21,10 +20,6 @@ record PlannedStreamSession(
     @NonNull PlayingChoice playsWhenCopying,
     @NonNull PlayingChoice playsWhenEncoding,
     @NonNull BudgetUse budgetUse) {
-
-  UUID streamSessionId() {
-    return registration.streamSessionId();
-  }
 
   /** Whether the stream session counts against the playback session's format-attempt budget. */
   enum BudgetUse {

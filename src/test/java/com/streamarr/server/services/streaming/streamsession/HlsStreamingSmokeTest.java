@@ -221,7 +221,7 @@ class HlsStreamingSmokeTest {
       if (streamingService != null) {
         streamingService
             .getAllSessions()
-            .forEach(session -> streamingService.destroySession(session.getSessionId()));
+            .forEach(session -> streamingService.destroySession(session.getRegistration()));
       }
     } finally {
       if (workerFixture != null) {
@@ -596,7 +596,6 @@ class HlsStreamingSmokeTest {
     var options = StreamingOptions.builder().quality(VideoQuality.AUTO).build();
 
     var session = createSession(file.getId(), UUID.randomUUID(), options);
-    var sessionId = session.getSessionId();
 
     await()
         .atMost(Duration.ofSeconds(30))
@@ -606,7 +605,7 @@ class HlsStreamingSmokeTest {
     assertThat(handle.status()).isEqualTo(TranscodeStatus.ACTIVE);
     assertThat(workerFixture.worker().processRunning(handle.attemptId())).isTrue();
 
-    streamingService.destroySession(sessionId);
+    streamingService.destroySession(session.getRegistration());
 
     await()
         .atMost(Duration.ofSeconds(30))
@@ -621,13 +620,12 @@ class HlsStreamingSmokeTest {
     var options = StreamingOptions.builder().quality(VideoQuality.AUTO).build();
 
     var session = createSession(file.getId(), UUID.randomUUID(), options);
-    var sessionId = session.getSessionId();
 
     await()
         .atMost(Duration.ofSeconds(30))
         .until(() -> segmentStore.segmentExists(session.getRegistration(), "segment0.m4s"));
 
-    streamingService.destroySession(sessionId);
+    streamingService.destroySession(session.getRegistration());
 
     assertThat(streamingService.accessSession(playbackRequest(session)).granted()).isEmpty();
   }

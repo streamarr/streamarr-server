@@ -99,7 +99,7 @@ class ShortCopyListenerTest {
         completionBuilderOf(earlier)
             .sourceEndedEarly(Optional.of(new SourceEndedEarly(3, List.of(1))))
             .build();
-    rig.streamingService().destroySession(earlier.getSessionId());
+    rig.streamingService().destroySession(earlier.getRegistration());
     var restarted = started(defaultSessionBuilder().sessionId(earlier.getSessionId()).build());
     storeSegments(restarted, 4);
 
@@ -303,7 +303,7 @@ class ShortCopyListenerTest {
     var copy = started(defaultSessionBuilder().build());
     storeSegments(copy, 4);
     var completion = completionBuilderOf(copy).build();
-    runtimeRegistry.removeById(copy.getSessionId());
+    runtimeRegistry.remove(copy.getRegistration());
 
     listener.onJobAttemptCompleted(completion);
 

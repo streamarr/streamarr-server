@@ -59,7 +59,7 @@ class HardwareEncoderFailureListenerTest {
     assertThat(events.getEventsOfType(RequestedVariantHardwareEncoderFailedEvent.class))
         .containsExactly(
             RequestedVariantHardwareEncoderFailedEvent.builder()
-                .streamSessionId(failure.streamSessionId())
+                .registration(failure.registration())
                 .variantLabel("480p")
                 .build());
   }
@@ -94,7 +94,7 @@ class HardwareEncoderFailureListenerTest {
           + " stream session ends")
   void shouldNotContinueInSoftwareWhenALeftVariantsHardwareEncoderFailsWhileTheStreamSessionEnds() {
     var session = sessionThatLeft480pFor1080p();
-    lifecycle.removeSession(session.getSessionId());
+    lifecycle.removeSession(session.getRegistration());
 
     listener.onHardwareEncoderFailed(failureOf(session, "480p"));
 

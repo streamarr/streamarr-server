@@ -3,6 +3,7 @@ package com.streamarr.server.services.streaming;
 import com.streamarr.server.domain.streaming.MediaProbe;
 import com.streamarr.server.domain.streaming.StreamInfo;
 import com.streamarr.server.domain.streaming.StreamSession;
+import com.streamarr.server.domain.streaming.StreamSessionRegistration;
 import com.streamarr.server.exceptions.AuthorizationUnavailableException;
 import com.streamarr.server.services.mutation.Outcome;
 import java.time.Duration;
@@ -46,26 +47,33 @@ public interface StreamingService {
         .findFirst();
   }
 
-  /** System destroy — no caller identity; reserved for the reaper, cleanup, and shutdown. */
-  void destroySession(UUID sessionId);
+  /** The stream session of this start, or empty once it ended, also after it started again. */
+  default Optional<StreamSession> findSession(StreamSessionRegistration registration) {
+    return findSession(registration.streamSessionId())
+        .filter(session -> session.getRegistration().equals(registration));
+  }
 
   /**
-   * System destroy of a session that no request reached since the cutoff; returns whether it did.
+   * System destroy of one start, which leaves a later start of the same stream session playing. It
+   * takes no caller identity; playback sessions, the reaper, cleanup and shutdown use it.
+   */
+  void destroySession(StreamSessionRegistration registration);
+
+  /**
+   * System destroy of a start that no request reached since the cutoff; returns whether it did.
    * {@code closeOwningPlaybackSession} closes the playback session of the session that it gets, and
    * finishes that before it returns, because the stream ID can start again soon after.
    */
   boolean endSessionIfLastAccessedBefore(
-      UUID sessionId, Instant cutoff, Consumer<StreamSession> closeOwningPlaybackSession);
+      StreamSessionRegistration registration,
+      Instant cutoff,
+      Consumer<StreamSession> closeOwningPlaybackSession);
 
   /** {@link #endSessionIfLastAccessedBefore}, to free space in the segment folder. */
   boolean evictSessionIfLastAccessedBefore(
-      UUID sessionId, Instant cutoff, Consumer<StreamSession> closeOwningPlaybackSession);
-
-  /**
-   * Owner-checked destroy. A wrong-owner call is a silent no-op by design: an unowned session must
-   * be indistinguishable from a missing one to conceal its existence.
-   */
-  void destroySession(UUID sessionId, UUID profileId);
+      StreamSessionRegistration registration,
+      Instant cutoff,
+      Consumer<StreamSession> closeOwningPlaybackSession);
 
   Collection<StreamSession> getAllSessions();
 

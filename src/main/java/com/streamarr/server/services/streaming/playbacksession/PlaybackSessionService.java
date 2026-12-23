@@ -1,7 +1,6 @@
 package com.streamarr.server.services.streaming.playbacksession;
 
 import com.streamarr.server.domain.streaming.MediaProbe;
-import com.streamarr.server.domain.streaming.StreamDelivery;
 import com.streamarr.server.domain.streaming.StreamSession;
 import com.streamarr.server.domain.streaming.StreamSessionRegistration;
 import com.streamarr.server.domain.streaming.VideoQuality;
@@ -15,7 +14,6 @@ import com.streamarr.server.services.mutation.Outcome;
 import com.streamarr.server.services.streaming.CreateStreamSessionCommand;
 import com.streamarr.server.services.streaming.CreateStreamSessionRejection;
 import com.streamarr.server.services.streaming.PlaybackAuthorityGate;
-import com.streamarr.server.services.streaming.PlaybackRequest;
 import com.streamarr.server.services.streaming.StartPlaybackSessionRejection;
 import com.streamarr.server.services.streaming.StreamUrlLimit;
 import com.streamarr.server.services.streaming.StreamingService;
@@ -71,7 +69,7 @@ public class PlaybackSessionService implements AutoCloseable {
   private final ApplicationEventPublisher eventPublisher;
   private final ConcurrentHashMap<UUID, PlaybackSession> sessions = new ConcurrentHashMap<>();
   private final StreamSessionOwners streamOwners = new StreamSessionOwners();
-  private final Object registration = new Object();
+  private final Object startLock = new Object();
   private boolean closed;
 
   @Builder
@@ -132,7 +130,7 @@ public class PlaybackSessionService implements AutoCloseable {
       var outcome = createStreamSession(playback.commandFor(first));
       return switch (outcome) {
         case Outcome.Accepted(var session) when !holdsTheNamedSubtitleTrack(command, session) -> {
-          streamingService.destroySession(session.getSessionId());
+          streamingService.destroySession(session.getRegistration());
           discard(playback);
           yield Outcome.rejected(new StartPlaybackSessionRejection.SubtitleTrackNotExtracted());
         }
@@ -158,7 +156,7 @@ public class PlaybackSessionService implements AutoCloseable {
       CreateStreamSessionCommand command) {
     var outcome = streamingService.createSession(command);
     if (outcome instanceof Outcome.Accepted(var session) && !streamUrlLimit.admits(session)) {
-      streamingService.destroySession(session.getSessionId());
+      streamingService.destroySession(session.getRegistration());
       return Outcome.rejected(new CreateStreamSessionRejection.StreamUrlTooLong());
     }
 
@@ -186,7 +184,7 @@ public class PlaybackSessionService implements AutoCloseable {
   // The client chooses the playback session ID (ADR 0119), so a start can name one already in use.
   private Optional<PlaybackSession> register(
       StartPlaybackSessionCommand command, PlannedStreamSession first) {
-    synchronized (registration) {
+    synchronized (startLock) {
       if (closed) {
         throw new PlaybackSessionClosedException();
       }
@@ -203,13 +201,21 @@ public class PlaybackSessionService implements AutoCloseable {
               .streamingService(streamingService)
               .streamOwners(streamOwners)
               .build();
-      if (sessions.putIfAbsent(playback.id(), playback) != null) {
-        return Optional.empty();
-      }
-
-      streamOwners.add(first.streamSessionId(), playback);
-      return Optional.of(playback);
+      return hold(playback, first.registration());
     }
+  }
+
+  // The owner entry comes first, because a close removes it. After a close between the two steps,
+  // an entry added later would stay for good.
+  private Optional<PlaybackSession> hold(
+      PlaybackSession playback, StreamSessionRegistration registration) {
+    streamOwners.add(registration, playback);
+    if (sessions.putIfAbsent(playback.id(), playback) != null) {
+      streamOwners.remove(registration, playback);
+      return Optional.empty();
+    }
+
+    return Optional.of(playback);
   }
 
   /**
@@ -239,7 +245,7 @@ public class PlaybackSessionService implements AutoCloseable {
   }
 
   // No subscriber saw this playback session start, so it leaves without a change. A close that
-  // came first still ends the stream session by its ID, so only that close frees this ID.
+  // came first still ends the stream session, so only that close frees this ID.
   private void forgetQuietly(PlaybackSession playback) {
     if (!playback.close().isEmpty()) {
       sessions.remove(playback.id(), playback);
@@ -248,7 +254,7 @@ public class PlaybackSessionService implements AutoCloseable {
 
   // Two stream sessions of one playback session can start again at once, and only one plays.
   private Optional<PlaybackSession> registerAgain(StartPlaybackSessionAgainCommand command) {
-    synchronized (registration) {
+    synchronized (startLock) {
       if (closed) {
         throw new StreamSessionStartsLaterException();
       }
@@ -268,9 +274,7 @@ public class PlaybackSessionService implements AutoCloseable {
               .streamingService(streamingService)
               .streamOwners(streamOwners)
               .build();
-      sessions.put(playback.id(), playback);
-      streamOwners.add(playing.getSessionId(), playback);
-      return Optional.of(playback);
+      return hold(playback, playing.getRegistration());
     }
   }
 
@@ -342,9 +346,7 @@ public class PlaybackSessionService implements AutoCloseable {
         .filter(playback -> !playback.startedAgain())
         .flatMap(playback -> {
           playback
-              .clientReportedAFormatError(
-                  new StreamSessionFailure.ClientReportedFormatError(
-                      command.streamSessionId(), command.reason()))
+              .clientReportedAFormatError(command.streamSessionId(), command.reason())
               .ifPresent(this::scheduleAfterChange);
           return playback.snapshot();
         });
@@ -356,7 +358,7 @@ public class PlaybackSessionService implements AutoCloseable {
     var source = session.getMediaProbe();
     var chosen =
         streamOwners
-            .ownerOf(session.getSessionId())
+            .ownerOf(session.getRegistration())
             .map(owner -> owner.chosenAudioFor(session))
             .orElseGet(OptionalInt::empty);
     return chosen.isPresent() ? source.withSessionAudioTrackAt(chosen.getAsInt()) : source;
@@ -558,16 +560,16 @@ public class PlaybackSessionService implements AutoCloseable {
   private Outcome<PlaybackSessionSnapshot, ReplacementFailure> completeReplacement(
       PlaybackSession playback, TrackSwitchId id, StreamSession session) {
     switch (playback.replacementStarted(id, session)) {
-      case EndedReplacement.Completed(var replacedId, var continuation) -> {
+      case EndedReplacement.Completed(var replaced, var continuation) -> {
         // Adoption is final even when retirement fails. A continuation announces its own change.
         try {
-          streamingService.destroySession(replacedId);
+          streamingService.destroySession(replaced);
         } finally {
           continuation.ifPresentOrElse(this::scheduleAfterChange, () -> changed(playback));
         }
       }
-      case EndedReplacement.Abandoned(var streamSessionId, var recovery) ->
-          destroyThenStartTheRecovery(streamSessionId, recovery);
+      case EndedReplacement.Abandoned(var registration, var recovery) ->
+          destroyThenStartTheRecovery(registration, recovery);
     }
 
     return playback.answerOf(id);
@@ -579,15 +581,15 @@ public class PlaybackSessionService implements AutoCloseable {
   private void abandonReplacement(
       PlaybackSession playback, TrackSwitchId id, ReplacementFailure failure) {
     var abandoned = playback.replacementFailed(id, failure);
-    destroyThenStartTheRecovery(abandoned.streamSessionId(), abandoned.recovery());
+    destroyThenStartTheRecovery(abandoned.registration(), abandoned.recovery());
   }
 
   // The replacement's stream session can hold the transcode slot that the recovery needs, so it
   // goes first. The recovery is reserved already, so it starts even when that cleanup throws.
   private void destroyThenStartTheRecovery(
-      UUID streamSessionId, Optional<FormatAttemptReservation> recovery) {
+      StreamSessionRegistration registration, Optional<FormatAttemptReservation> recovery) {
     try {
-      streamingService.destroySession(streamSessionId);
+      streamingService.destroySession(registration);
     } finally {
       recovery.ifPresent(this::scheduleAfterChange);
     }
@@ -625,14 +627,18 @@ public class PlaybackSessionService implements AutoCloseable {
     return Optional.of(playback);
   }
 
-  /** Rolls back an unpublished start, including any format attempt already reserved. */
-  public void abandonStart(@NonNull UUID playbackSessionId) {
+  /**
+   * Rolls back the unpublished start whose format attempt {@code started} the caller received,
+   * including any format attempt reserved since. A playback session that started again stays open.
+   */
+  public void abandonStart(
+      @NonNull UUID playbackSessionId, @NonNull StreamSessionRegistration started) {
     var playback = sessions.get(playbackSessionId);
     if (playback == null) {
       return;
     }
 
-    discard(playback);
+    endClosed(playback, playback.closeIfItStarted(started));
   }
 
   @Override
@@ -659,13 +665,13 @@ public class PlaybackSessionService implements AutoCloseable {
 
   /** Closes the playback session that plays {@code ended}, which the caller has removed. */
   public void closeOwningStream(@NonNull StreamSession ended) {
-    var owner = streamOwners.ownerOf(ended.getSessionId());
+    var owner = streamOwners.ownerOf(ended.getRegistration());
     if (owner.isEmpty()) {
       return;
     }
 
     var playback = owner.get();
-    endClosed(playback, playback.closeIfCurrent(ended));
+    endClosed(playback, playback.closeIfCurrent(ended.getRegistration()));
   }
 
   public void closeMediaFiles(@NonNull Set<UUID> mediaFileIds) {
@@ -679,7 +685,7 @@ public class PlaybackSessionService implements AutoCloseable {
   }
 
   void closeAll() {
-    synchronized (registration) {
+    synchronized (startLock) {
       closed = true;
     }
 
@@ -690,14 +696,14 @@ public class PlaybackSessionService implements AutoCloseable {
   public void onVideoCopyOutputMismatch(@NonNull VideoCopyOutputMismatchEvent event) {
     handleJobFailure(
         new StreamSessionFailure.CopyFailed(
-            event.streamSessionId(), new PlaybackSessionFailure.OutputMismatch()));
+            event.registration(), new PlaybackSessionFailure.OutputMismatch()));
   }
 
   @EventListener
   public void onShortCopyEndedNormally(@NonNull ShortCopyEndedNormallyEvent event) {
     streamOwners
-        .ownerOf(event.streamSessionId())
-        .filter(playback -> playback.playsToNormalEnd(event.streamSessionId()))
+        .ownerOf(event.registration())
+        .filter(playback -> playback.playsToNormalEnd(event.registration()))
         .ifPresent(this::changed);
   }
 
@@ -706,7 +712,7 @@ public class PlaybackSessionService implements AutoCloseable {
   public void onCopiedVariantRanShort(@NonNull CopiedVariantRanShortEvent event) {
     handleJobFailure(
         new StreamSessionFailure.CopyFailed(
-            event.streamSessionId(), new PlaybackSessionFailure.OutputMismatch()));
+            event.registration(), new PlaybackSessionFailure.OutputMismatch()));
   }
 
   /**
@@ -717,7 +723,7 @@ public class PlaybackSessionService implements AutoCloseable {
   public void onCopiedStreamsWithoutSamples(@NonNull CopiedStreamsWithoutSamplesEvent event) {
     handleJobFailure(
         new StreamSessionFailure.CopiedStreamsWithoutSamples(
-            event.streamSessionId(),
+            event.registration(),
             event.streamIndexes(),
             event.namesCopiedVideoOrMultiplexedTrack()));
   }
@@ -731,7 +737,7 @@ public class PlaybackSessionService implements AutoCloseable {
   public void onDolbyVisionConversionFailed(@NonNull DolbyVisionConversionFailedEvent event) {
     handleJobFailure(
         new StreamSessionFailure.CopyFailed(
-            event.streamSessionId(), new PlaybackSessionFailure.DolbyVisionConversionFailed()));
+            event.registration(), new PlaybackSessionFailure.DolbyVisionConversionFailed()));
   }
 
   /**
@@ -745,29 +751,29 @@ public class PlaybackSessionService implements AutoCloseable {
   }
 
   private static StreamSessionFailure failureOf(TerminalTranscodeFailureEvent event) {
-    var failedId = event.streamSessionId();
+    var failedRegistration = event.registration();
     return switch (event.failure()) {
       case OUTPUT_MISMATCH ->
           new StreamSessionFailure.TranscodeFailedTerminally(
-              failedId, new PlaybackSessionFailure.OutputMismatch());
+              failedRegistration, new PlaybackSessionFailure.OutputMismatch());
       case INVALID_SPECIFICATION ->
           new StreamSessionFailure.TranscodeFailedTerminally(
-              failedId, new PlaybackSessionFailure.InvalidSpecification());
+              failedRegistration, new PlaybackSessionFailure.InvalidSpecification());
       case DOLBY_VISION_CONVERSION_FAILED ->
           new StreamSessionFailure.TranscodeFailedTerminally(
-              failedId, new PlaybackSessionFailure.DolbyVisionConversionFailed());
+              failedRegistration, new PlaybackSessionFailure.DolbyVisionConversionFailed());
       case SEGMENT_CAP_EXCEEDED, COPIED_STREAMS_WITHOUT_SAMPLES ->
           new StreamSessionFailure.CopyFailed(
-              failedId, new PlaybackSessionFailure.OutputMismatch());
+              failedRegistration, new PlaybackSessionFailure.OutputMismatch());
       case FIRST_SEGMENT_OPENED_LATE ->
           new StreamSessionFailure.TranscodeFailedTerminally(
-              failedId, new PlaybackSessionFailure.FirstSegmentOpenedLate());
+              failedRegistration, new PlaybackSessionFailure.FirstSegmentOpenedLate());
     };
   }
 
   private void handleJobFailure(StreamSessionFailure failure) {
-    var failedId = failure.streamSessionId();
-    var owner = streamOwners.ownerOfAFailedStreamSession(failedId);
+    var failedRegistration = failure.registration();
+    var owner = streamOwners.ownerOfAFailedStreamSession(failedRegistration);
     if (owner.isEmpty()) {
       return;
     }
@@ -775,10 +781,11 @@ public class PlaybackSessionService implements AutoCloseable {
     var playback = owner.get();
     try {
       if (allowsRecovery(playback)) {
+        var failed = streamingService.findSession(failedRegistration);
         var reported =
             ReportedStreamSession.builder()
-                .session(findFailedStreamSession(playback, failedId))
-                .endedNormally(endedNormally(failedId))
+                .session(failed)
+                .endedNormally(failed.flatMap(StreamSession::getNormalEnd).isPresent())
                 .build();
         playback.workerReportedAFailure(failure, reported).ifPresent(this::scheduleAfterChange);
       }
@@ -797,14 +804,7 @@ public class PlaybackSessionService implements AutoCloseable {
   public void onRequestedVariantHardwareEncoderFailed(
       @NonNull RequestedVariantHardwareEncoderFailedEvent event) {
     handleJobFailure(
-        new StreamSessionFailure.RequestedVariantHardwareEncoderFailed(event.streamSessionId()));
-  }
-
-  private boolean endedNormally(UUID reportedStreamId) {
-    return streamingService
-        .findSession(reportedStreamId)
-        .flatMap(StreamSession::getNormalEnd)
-        .isPresent();
+        new StreamSessionFailure.RequestedVariantHardwareEncoderFailed(event.registration()));
   }
 
   // The reservation changed the current format attempt, so listeners hear of it before the next
@@ -824,32 +824,31 @@ public class PlaybackSessionService implements AutoCloseable {
 
   private void startFormatAttempt(FormatAttemptReservation work) {
     var playback = work.playback();
-    var switchStreamSessionId = switchStreamSessionOf(work);
+    var switchStreamSession = switchStreamSessionOf(work);
     try {
       if (!allowsRecovery(playback)) {
         return;
       }
 
-      streamingService.destroySession(work.retiredStreamId());
+      streamingService.destroySession(work.retired());
       var pendingAttempt =
-          work.next().filter(attempt -> playback.isPending(attempt.streamSessionId()));
+          work.next().filter(attempt -> playback.isPending(attempt.registration()));
       if (pendingAttempt.isEmpty()) {
         return;
       }
 
       var next = pendingAttempt.orElseThrow();
-      var streamId = next.streamSessionId();
       var outcome = createStreamSession(playback.commandFor(next));
       switch (outcome) {
         case Outcome.Accepted(var session) -> settle(playback, session, next.playsWhenEncoding());
         case Outcome.Rejected(var rejections) -> {
-          refused(work, switchStreamSessionId, rejections.getFirst());
-          streamingService.destroySession(streamId);
+          refused(work, switchStreamSession, rejections.getFirst());
+          streamingService.destroySession(next.registration());
         }
       }
     } catch (RuntimeException failure) {
       if (failure instanceof TranscodeException startFailure
-          && recoveredFromAFailedStart(work, switchStreamSessionId, startFailure)) {
+          && recoveredFromAFailedStart(work, switchStreamSession, startFailure)) {
         return;
       }
 
@@ -861,16 +860,16 @@ public class PlaybackSessionService implements AutoCloseable {
   // PQ, HLG or 10-bit SDR fails as when the streaming service refuses it (ADR 0100).
   private boolean recoveredFromAFailedStart(
       FormatAttemptReservation work,
-      Optional<UUID> switchStreamSessionId,
+      Optional<StreamSessionRegistration> switchStreamSession,
       TranscodeException failure) {
     var playback = work.playback();
-    if (returnedToTheEarlierChoice(playback, switchStreamSessionId)) {
+    if (returnedToTheEarlierChoice(playback, switchStreamSession)) {
       return true;
     }
 
     var afterTheFailedEncode =
         work.next()
-            .map(PlannedStreamSession::streamSessionId)
+            .map(PlannedStreamSession::registration)
             .flatMap(playback::softwareContinuationFailedToStart);
     if (afterTheFailedEncode.isEmpty()) {
       return false;
@@ -883,19 +882,20 @@ public class PlaybackSessionService implements AutoCloseable {
 
   // The stream session of a switch whose encode ended, or of a switch's software continuation, that
   // fails to start returns the earlier choices (ADR 0106).
-  private static Optional<UUID> switchStreamSessionOf(FormatAttemptReservation work) {
-    var nextId = work.next().map(PlannedStreamSession::streamSessionId);
+  private static Optional<StreamSessionRegistration> switchStreamSessionOf(
+      FormatAttemptReservation work) {
+    var next = work.next().map(PlannedStreamSession::registration);
     if (work.trackSwitch().isPresent()) {
-      return nextId;
+      return next;
     }
 
-    return nextId.filter(work.playback()::startsATrackSwitch);
+    return next.filter(work.playback()::startsATrackSwitch);
   }
 
   // The refusal of a switch's stream session after its encode ended belongs to that switch.
   private void refused(
       FormatAttemptReservation work,
-      Optional<UUID> switchStreamSessionId,
+      Optional<StreamSessionRegistration> switchStreamSession,
       CreateStreamSessionRejection rejection) {
     var playback = work.playback();
     if (work.trackSwitch().isPresent()) {
@@ -903,25 +903,25 @@ public class PlaybackSessionService implements AutoCloseable {
       return;
     }
 
-    if (returnedToTheEarlierChoice(playback, switchStreamSessionId)) {
+    if (returnedToTheEarlierChoice(playback, switchStreamSession)) {
       return;
     }
 
-    var refusedId = work.next().orElseThrow().streamSessionId();
-    var afterTheFailedEncode = playback.softwareContinuationRefused(refusedId, rejection);
+    var refusedRegistration = work.next().orElseThrow().registration();
+    var afterTheFailedEncode = playback.softwareContinuationRefused(refusedRegistration, rejection);
     if (afterTheFailedEncode.isPresent()) {
       scheduleAfterChange(afterTheFailedEncode.get());
       return;
     }
 
-    if (playback.streamSessionRefused(refusedId, rejection)) {
+    if (playback.streamSessionRefused(refusedRegistration, rejection)) {
       changed(playback);
     }
   }
 
   private boolean returnedToTheEarlierChoice(
-      PlaybackSession playback, Optional<UUID> switchStreamSessionId) {
-    var returned = switchStreamSessionId.flatMap(playback::trackSwitchFailedToStart);
+      PlaybackSession playback, Optional<StreamSessionRegistration> switchStreamSession) {
+    var returned = switchStreamSession.flatMap(playback::trackSwitchFailedToStart);
     returned.ifPresent(this::startReturn);
     return returned.isPresent();
   }
@@ -934,12 +934,12 @@ public class PlaybackSessionService implements AutoCloseable {
 
   private void failFormatAttempt(
       FormatAttemptReservation work, RuntimeException failure, boolean retireOld) {
-    var nextId = work.next().map(PlannedStreamSession::streamSessionId);
-    nextId.ifPresent(id -> failedToStart(work.playback(), id));
-    var children = new HashSet<UUID>();
-    nextId.ifPresent(children::add);
+    var next = work.next().map(PlannedStreamSession::registration);
+    next.ifPresent(registration -> failedToStart(work.playback(), registration));
+    var children = new HashSet<StreamSessionRegistration>();
+    next.ifPresent(children::add);
     if (retireOld) {
-      children.add(work.retiredStreamId());
+      children.add(work.retired());
     }
 
     try {
@@ -951,22 +951,10 @@ public class PlaybackSessionService implements AutoCloseable {
     log.warn("Format attempt failed for playback session {}", work.playback().id(), failure);
   }
 
-  private void failedToStart(PlaybackSession playback, UUID streamSessionId) {
-    if (playback.streamSessionFailedToStart(streamSessionId)) {
+  private void failedToStart(PlaybackSession playback, StreamSessionRegistration registration) {
+    if (playback.streamSessionFailedToStart(registration)) {
       changed(playback);
     }
-  }
-
-  // Find the failed stream session before the lock, because the access check can call the
-  // authorization service.
-  private Optional<StreamSession> findFailedStreamSession(PlaybackSession playback, UUID streamId) {
-    var request =
-        PlaybackRequest.builder()
-            .streamSessionId(streamId)
-            .identity(playback.identity())
-            .delivery(StreamDelivery.HLS)
-            .build();
-    return streamingService.accessSession(request).granted();
   }
 
   private boolean allowsRecovery(PlaybackSession playback) {
@@ -1002,15 +990,15 @@ public class PlaybackSessionService implements AutoCloseable {
   }
 
   // All of them close before the first cleanup, so a slow one leaves no other open meanwhile.
-  private void discardEach(Function<PlaybackSession, Set<UUID>> close) {
-    var streamsToEnd = new HashMap<PlaybackSession, Set<UUID>>();
+  private void discardEach(Function<PlaybackSession, Set<StreamSessionRegistration>> close) {
+    var streamsToEnd = new HashMap<PlaybackSession, Set<StreamSessionRegistration>>();
     sessions.values().forEach(playback -> streamsToEnd.put(playback, close.apply(playback)));
     attemptEach(streamsToEnd.entrySet(), ended -> endClosed(ended.getKey(), ended.getValue()));
   }
 
-  // A closed playback session keeps its ID until its stream sessions ended. Otherwise a request
-  // could start one again before this close ends it by ID. Only the call that closed it frees it.
-  private void endClosed(PlaybackSession playback, Set<UUID> streamsToEnd) {
+  // A closed playback session keeps its ID until its stream sessions ended, so that no request
+  // starts one of them again meanwhile. Only the call that closed it frees its ID.
+  private void endClosed(PlaybackSession playback, Set<StreamSessionRegistration> streamsToEnd) {
     if (streamsToEnd.isEmpty()) {
       return;
     }
@@ -1023,7 +1011,7 @@ public class PlaybackSessionService implements AutoCloseable {
     }
   }
 
-  private void destroyChildren(Set<UUID> children) {
+  private void destroyChildren(Set<StreamSessionRegistration> children) {
     attemptEach(children, streamingService::destroySession);
   }
 
@@ -1059,7 +1047,7 @@ public class PlaybackSessionService implements AutoCloseable {
     var settled = playback.streamSessionStarted(session, choiceWhenEncoding);
     if (!settled.adopted()) {
       settled.continuation().ifPresent(this::startReturn);
-      streamingService.destroySession(session.getSessionId());
+      streamingService.destroySession(session.getRegistration());
       return;
     }
 
@@ -1103,7 +1091,7 @@ public class PlaybackSessionService implements AutoCloseable {
   @EventListener
   public void onStreamSessionTimelineReported(@NonNull StreamSessionTimelineReportedEvent event) {
     streamOwners
-        .ownerOf(event.streamSessionId())
+        .ownerOf(event.registration())
         .ifPresent(playback ->
             eventPublisher.publishEvent(
                 new PlaybackSessionChangedEvent(
@@ -1116,25 +1104,25 @@ public class PlaybackSessionService implements AutoCloseable {
    */
   @EventListener
   public void onMediaSegmentStored(@NonNull MediaSegmentStoredEvent event) {
-    clearTheStartingSwitch(event.streamSessionId());
-    announceProducedRangeMayHaveMoved(event.streamSessionId());
+    clearTheStartingSwitch(event.registration());
+    announceProducedRangeMayHaveMoved(event.registration());
   }
 
   // A switch's new stream session stores its first media segment, so it counts as started and a
   // later failure of it no longer returns to the earlier track (ADR 0106).
-  private void clearTheStartingSwitch(UUID streamSessionId) {
-    var owner = streamOwners.ownerOf(streamSessionId);
+  private void clearTheStartingSwitch(StreamSessionRegistration registration) {
+    var owner = streamOwners.ownerOf(registration);
     if (owner.isEmpty()) {
       return;
     }
 
-    owner.get().firstMediaSegmentStored(streamSessionId);
+    owner.get().firstMediaSegmentStored(registration);
   }
 
   /** The requested variant of a playback session's stream session changed. */
   @EventListener
   public void onRequestedVariantChanged(@NonNull RequestedVariantChangedEvent event) {
-    announceProducedRangeMayHaveMoved(event.streamSessionId());
+    announceProducedRangeMayHaveMoved(event.registration());
   }
 
   /**
@@ -1143,20 +1131,20 @@ public class PlaybackSessionService implements AutoCloseable {
    */
   @EventListener
   public void onFetchedAudioTrackChanged(@NonNull FetchedAudioTrackChangedEvent event) {
-    var owner = streamOwners.ownerOf(event.streamSessionId());
+    var owner = streamOwners.ownerOf(event.registration());
     if (owner.isEmpty()) {
       return;
     }
 
     var playback = owner.get();
-    if (playback.fetchedAudioTrackChanged(event.streamSessionId(), event.streamIndex())) {
+    if (playback.fetchedAudioTrackChanged(event.registration(), event.streamIndex())) {
       changed(playback);
     }
   }
 
-  private void announceProducedRangeMayHaveMoved(UUID streamSessionId) {
+  private void announceProducedRangeMayHaveMoved(StreamSessionRegistration registration) {
     streamOwners
-        .ownerOf(streamSessionId)
+        .ownerOf(registration)
         .ifPresent(playback ->
             eventPublisher.publishEvent(new ProducedRangeMayHaveMovedEvent(playback.id())));
   }

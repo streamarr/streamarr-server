@@ -88,7 +88,7 @@ class AudioRenditionDeliveryTest {
   @AfterEach
   void tearDown() {
     sessionIds.forEach(sessionId -> {
-      runtimeRegistry.removeById(sessionId);
+      runtimeRegistry.remove(reg(sessionId));
       coordinator.forgetSession(reg(sessionId));
     });
     requests.forEach(BoundedTask::close);
@@ -656,7 +656,7 @@ class AudioRenditionDeliveryTest {
     assertThat(events.getEventsOfType(RequestedVariantHardwareEncoderFailedEvent.class))
         .containsExactly(
             RequestedVariantHardwareEncoderFailedEvent.builder()
-                .streamSessionId(sessionId)
+                .registration(reg(sessionId))
                 .variantLabel(OTHER_VARIANT)
                 .build());
   }

@@ -143,7 +143,7 @@ class LearnedStreamEndListenerTest {
   @DisplayName("Should store nothing when the attempt's stream session has ended")
   void shouldStoreNothingWhenTheAttemptsStreamSessionHasEnded() {
     var session = savedSession(probeOf(Optional.of(probedSnapshot)));
-    runtimeRegistry.removeById(session.getSessionId());
+    runtimeRegistry.remove(session.getRegistration());
 
     learnFromCompletion(completion(session, AUDIO_END));
 
@@ -155,7 +155,7 @@ class LearnedStreamEndListenerTest {
   @DisplayName("Should store nothing when the stream session started again before the report")
   void shouldStoreNothingWhenTheStreamSessionStartedAgainBeforeTheReport() {
     var session = savedSession(probeOf(Optional.of(probedSnapshot)));
-    runtimeRegistry.removeById(session.getSessionId());
+    runtimeRegistry.remove(session.getRegistration());
     runtimeRegistry.save(
         defaultSessionBuilder()
             .sessionId(session.getSessionId())
@@ -350,7 +350,7 @@ class LearnedStreamEndListenerTest {
 
     @EventListener
     public void onJobAttemptCompleted(JobAttemptCompletedEvent event) {
-      runtimeRegistry.removeById(event.streamSessionId());
+      runtimeRegistry.remove(event.registration());
     }
   }
 

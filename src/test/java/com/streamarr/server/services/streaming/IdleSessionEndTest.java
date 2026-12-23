@@ -6,6 +6,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 import com.streamarr.server.domain.streaming.StreamSession;
+import com.streamarr.server.domain.streaming.StreamSessionRegistration;
 import com.streamarr.server.fakes.FakeCreatingStreamingService;
 import com.streamarr.server.fakes.FakeRuntimeStreamSessionRegistry;
 import com.streamarr.server.fakes.FakeSegmentStore;
@@ -56,7 +57,7 @@ class IdleSessionEndTest {
 
     cause.end(
         service,
-        ended.getSessionId(),
+        ended.getRegistration(),
         _ -> answersWhileClosing.add(service.startAgain(startedAgain)));
 
     assertThat(answersWhileClosing).containsExactly(false);
@@ -89,7 +90,7 @@ class IdleSessionEndTest {
         mutexes.afterThisThreadsNextUnlock(() -> answerOf(request));
       });
 
-      cause.end(service, ended.getSessionId(), _ -> answersWhileClosing.add(answerOf(request)));
+      cause.end(service, ended.getRegistration(), _ -> answersWhileClosing.add(answerOf(request)));
     }
 
     assertThat(answersWhileClosing).containsExactly(false);
@@ -102,11 +103,12 @@ class IdleSessionEndTest {
   void shouldKeepTheStreamSessionWhenNoStepClosesItsPlaybackSession(
       Implementation implementation, Cause cause) {
     var service = holdingTheEndedSession(implementation);
-    var id = ended.getSessionId();
+    var registration = ended.getRegistration();
 
-    assertThatThrownBy(() -> cause.end(service, id, null)).isInstanceOf(NullPointerException.class);
+    assertThatThrownBy(() -> cause.end(service, registration, null))
+        .isInstanceOf(NullPointerException.class);
 
-    assertThat(service.findSession(id)).containsSame(ended);
+    assertThat(service.findSession(registration)).containsSame(ended);
   }
 
   @ParameterizedTest(name = "{0}, {1}")
@@ -120,7 +122,7 @@ class IdleSessionEndTest {
     assertThatThrownBy(() ->
             cause.end(
                 service,
-                ended.getSessionId(),
+                ended.getRegistration(),
                 _ -> {
                   throw failure;
                 }))
@@ -176,9 +178,9 @@ class IdleSessionEndTest {
 
     private void end(
         StreamingService service,
-        UUID sessionId,
+        StreamSessionRegistration registration,
         Consumer<StreamSession> closeOwningPlaybackSession) {
-      assertThat(conditionalEnd.end(service, sessionId, Instant.MAX, closeOwningPlaybackSession))
+      assertThat(conditionalEnd.end(service, registration, Instant.MAX, closeOwningPlaybackSession))
           .isTrue();
     }
   }
@@ -186,7 +188,7 @@ class IdleSessionEndTest {
   private interface ConditionalEnd {
     boolean end(
         StreamingService service,
-        UUID sessionId,
+        StreamSessionRegistration registration,
         Instant cutoff,
         Consumer<StreamSession> closeOwningPlaybackSession);
   }

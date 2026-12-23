@@ -202,7 +202,8 @@ class SeekPriorityIT {
     var worker = registerWorker(WORKER_ID, 8);
     var steady = startPlaying(worker);
     deliverAhead(steady, 9);
-    registry.updatePlaybackState(steady.sessionId(), 0, PlaybackState.PLAYING);
+    registry.updatePlaybackState(
+        registry.registrationOf(steady.sessionId()), 0, PlaybackState.PLAYING);
     var seeking = startPlaying(worker);
 
     var seek = request(seeking.sessionId(), segmentName(SEEK_SEGMENT));
@@ -229,7 +230,8 @@ class SeekPriorityIT {
     var steady = startPlaying(worker);
     deliverAhead(steady, 9);
     // 36 s lies in segment 6, three segments behind the last delivered one.
-    registry.updatePlaybackState(steady.sessionId(), 36, PlaybackState.PLAYING);
+    registry.updatePlaybackState(
+        registry.registrationOf(steady.sessionId()), 36, PlaybackState.PLAYING);
     var seeking = startPlaying(worker);
 
     var seek = seek(worker, seeking);
@@ -284,7 +286,8 @@ class SeekPriorityIT {
     var steadyWorker = registerWorker(WORKER_ID, 1);
     var steady = startPlaying(steadyWorker);
     deliverAhead(steady, 9);
-    registry.updatePlaybackState(steady.sessionId(), 0, PlaybackState.PLAYING);
+    registry.updatePlaybackState(
+        registry.registrationOf(steady.sessionId()), 0, PlaybackState.PLAYING);
     var seekWorker = registerWorker(OTHER_WORKER_ID, 8);
     var seeking = startPlaying(seekWorker);
 
@@ -316,11 +319,12 @@ class SeekPriorityIT {
     var worker = registerWorker(WORKER_ID, 8);
     var steady = startPlaying(worker);
     deliverAhead(steady, 9);
-    registry.updatePlaybackState(steady.sessionId(), 0, PlaybackState.PLAYING);
+    registry.updatePlaybackState(
+        registry.registrationOf(steady.sessionId()), 0, PlaybackState.PLAYING);
     // As the streaming service builds it: no job attempt, so no transcode decision.
     var directPlay = directPlaySessionBuilder().transcodeDecision(null).build();
     registry.save(directPlay);
-    registry.updatePlaybackState(directPlay.getSessionId(), 30, PlaybackState.PLAYING);
+    registry.updatePlaybackState(directPlay.getRegistration(), 30, PlaybackState.PLAYING);
     var seeking = startPlaying(worker);
 
     seek(worker, seeking);
@@ -337,7 +341,8 @@ class SeekPriorityIT {
       throws Exception {
     var worker = registerWorker(WORKER_ID, 8);
     var steady = startPlaying(worker);
-    registry.updatePlaybackState(steady.sessionId(), 0, PlaybackState.PLAYING);
+    registry.updatePlaybackState(
+        registry.registrationOf(steady.sessionId()), 0, PlaybackState.PLAYING);
     var steadySeek = request(steady.sessionId(), segmentName(50));
     var relocated = new Playing(steady.sessionId(), worker.nextJobs(1).getFirst());
     assertThat(storeAndAwait(steadySeek)).isInstanceOf(SegmentDelivery.Ready.class);
@@ -361,7 +366,8 @@ class SeekPriorityIT {
     var worker = registerWorker(WORKER_ID, 8);
     var steady = startPlaying(worker);
     deliverAhead(steady, 9);
-    registry.updatePlaybackState(steady.sessionId(), 0, PlaybackState.PLAYING);
+    registry.updatePlaybackState(
+        registry.registrationOf(steady.sessionId()), 0, PlaybackState.PLAYING);
     request(steady.sessionId(), "720p", "720p/segment100.m4s");
     var onDemand = new Playing(steady.sessionId(), worker.nextJobs(1).getFirst());
     var seeking = startPlaying(worker);
@@ -380,7 +386,8 @@ class SeekPriorityIT {
     var worker = registerWorker(WORKER_ID, 8);
     var steady = startPlaying(worker);
     deliverAhead(steady, 9);
-    registry.updatePlaybackState(steady.sessionId(), 0, PlaybackState.PLAYING);
+    registry.updatePlaybackState(
+        registry.registrationOf(steady.sessionId()), 0, PlaybackState.PLAYING);
     request(steady.sessionId(), segmentName(10));
     await()
         .atMost(Duration.ofSeconds(5))
@@ -402,7 +409,8 @@ class SeekPriorityIT {
     var worker = registerWorker(WORKER_ID, 8);
     var steady = startPlaying(worker);
     deliverAhead(steady, 9);
-    registry.updatePlaybackState(steady.sessionId(), 0, PlaybackState.PLAYING);
+    registry.updatePlaybackState(
+        registry.registrationOf(steady.sessionId()), 0, PlaybackState.PLAYING);
     var seeking = startPlaying(worker);
     seek(worker, seeking);
     assertThat(nextYield(worker).getPause().getJobAttemptIdsList())
@@ -438,7 +446,8 @@ class SeekPriorityIT {
     var worker = registerWorker(WORKER_ID, 8);
     var steady = startPlaying(worker);
     deliverAhead(steady, 9);
-    registry.updatePlaybackState(steady.sessionId(), 0, PlaybackState.PLAYING);
+    registry.updatePlaybackState(
+        registry.registrationOf(steady.sessionId()), 0, PlaybackState.PLAYING);
     var reproducing = startPlaying(worker);
     storeSegments(reproducing, 21, 40);
     assertThat(storeAndAwait(seek(worker, reproducing, 20)))
@@ -464,7 +473,8 @@ class SeekPriorityIT {
     var worker = registerWorker(WORKER_ID, 8);
     var steady = startPlaying(worker);
     deliverAhead(steady, 9);
-    registry.updatePlaybackState(steady.sessionId(), 0, PlaybackState.PLAYING);
+    registry.updatePlaybackState(
+        registry.registrationOf(steady.sessionId()), 0, PlaybackState.PLAYING);
     var reaching = startPlaying(worker);
     storeSegments(reaching, 31, 35);
     assertThat(storeAndAwait(seek(worker, reaching, 20))).isInstanceOf(SegmentDelivery.Ready.class);
@@ -487,7 +497,8 @@ class SeekPriorityIT {
     var worker = registerWorker(WORKER_ID, 8);
     var steady = startPlaying(worker);
     deliverAhead(steady, 9);
-    registry.updatePlaybackState(steady.sessionId(), 0, PlaybackState.PLAYING);
+    registry.updatePlaybackState(
+        registry.registrationOf(steady.sessionId()), 0, PlaybackState.PLAYING);
     var switching = startPlaying(worker);
     storeSegments(switching, "720p", 21, 40);
     var switched = request(switching.sessionId(), "720p", segmentName("720p", 20));
@@ -536,7 +547,8 @@ class SeekPriorityIT {
         .isTrue();
     var steady = startPlaying(remaining);
     deliverAhead(steady, 9);
-    registry.updatePlaybackState(steady.sessionId(), 0, PlaybackState.PLAYING);
+    registry.updatePlaybackState(
+        registry.registrationOf(steady.sessionId()), 0, PlaybackState.PLAYING);
     var seeking = startPlaying(remaining);
 
     seek(remaining, seeking);
@@ -554,7 +566,8 @@ class SeekPriorityIT {
     var worker = registerWorker(WORKER_ID, 8);
     var steady = startPlaying(worker);
     deliverAhead(steady, 9);
-    registry.updatePlaybackState(steady.sessionId(), 0, PlaybackState.PLAYING);
+    registry.updatePlaybackState(
+        registry.registrationOf(steady.sessionId()), 0, PlaybackState.PLAYING);
     var seeking = startPlaying(worker);
     var earlierSeek = seek(worker, seeking);
     assertThat(nextYield(worker).getPause().getJobAttemptIdsList())
@@ -587,7 +600,8 @@ class SeekPriorityIT {
     var worker = registerWorker(WORKER_ID, 8);
     var steady = startPlaying(worker);
     deliverAhead(steady, 9);
-    registry.updatePlaybackState(steady.sessionId(), 0, PlaybackState.PLAYING);
+    registry.updatePlaybackState(
+        registry.registrationOf(steady.sessionId()), 0, PlaybackState.PLAYING);
     var seeking = startPlaying(worker);
     seek(worker, seeking);
     assertThat(nextYield(worker).getPause().getJobAttemptIdsList())
@@ -610,10 +624,12 @@ class SeekPriorityIT {
     var worker = registerWorker(WORKER_ID, 8);
     var steady = startPlaying(worker);
     deliverAhead(steady, 9);
-    registry.updatePlaybackState(steady.sessionId(), 0, PlaybackState.PLAYING);
+    registry.updatePlaybackState(
+        registry.registrationOf(steady.sessionId()), 0, PlaybackState.PLAYING);
     var skipping = startPlaying(worker);
     deliverAhead(skipping, 9);
-    registry.updatePlaybackState(skipping.sessionId(), 0, PlaybackState.PLAYING);
+    registry.updatePlaybackState(
+        registry.registrationOf(skipping.sessionId()), 0, PlaybackState.PLAYING);
     // A forward seek within the stored media relocates nothing, and its report is still to come.
     assertThat(request(skipping.sessionId(), segmentName(8)).delivery().await(REQUEST_LIMIT))
         .isInstanceOf(SegmentDelivery.Ready.class);
@@ -634,7 +650,8 @@ class SeekPriorityIT {
     var worker = registerWorker(WORKER_ID, 8);
     var steady = startPlaying(worker);
     deliverAhead(steady, 9);
-    registry.updatePlaybackState(steady.sessionId(), 0, PlaybackState.PLAYING);
+    registry.updatePlaybackState(
+        registry.registrationOf(steady.sessionId()), 0, PlaybackState.PLAYING);
     var seeking = startPlaying(worker);
     seek(worker, seeking);
     assertThat(nextYield(worker).getPause().getJobAttemptIdsList())
@@ -652,7 +669,8 @@ class SeekPriorityIT {
     var worker = registerWorker(WORKER_ID, 8);
     var steady = startPlaying(worker);
     deliverAhead(steady, 7);
-    registry.updatePlaybackState(steady.sessionId(), 0, PlaybackState.PLAYING);
+    registry.updatePlaybackState(
+        registry.registrationOf(steady.sessionId()), 0, PlaybackState.PLAYING);
     // 24 s later the viewer plays segment 4, three segments behind the last delivered one.
     clock.advance(Duration.ofSeconds(24));
     var seeking = startPlaying(worker);
@@ -669,7 +687,8 @@ class SeekPriorityIT {
     var worker = registerWorker(WORKER_ID, 8);
     var steady = startPlaying(worker);
     deliverAhead(steady, 7);
-    registry.updatePlaybackState(steady.sessionId(), 0, PlaybackState.PAUSED);
+    registry.updatePlaybackState(
+        registry.registrationOf(steady.sessionId()), 0, PlaybackState.PAUSED);
     clock.advance(Duration.ofSeconds(24));
     var seeking = startPlaying(worker);
 
@@ -690,7 +709,8 @@ class SeekPriorityIT {
     var steady = startPlaying(worker);
     deliverAhead(steady, 8);
     // Extrapolated, the report would place the viewer in segment 5, three segments behind.
-    registry.updatePlaybackState(steady.sessionId(), 0, PlaybackState.PLAYING);
+    registry.updatePlaybackState(
+        registry.registrationOf(steady.sessionId()), 0, PlaybackState.PLAYING);
     clock.advance(Duration.ofSeconds(31));
     var seeking = startPlaying(worker);
 
@@ -712,7 +732,8 @@ class SeekPriorityIT {
     var steady = startPlayingTheFirstVariant(worker);
     // Segments 1 to 4 hold 24 s, and the next one, segment 5, runs on to the keyframe at 120 s.
     deliverAhead(steady, 4);
-    registry.updatePlaybackState(steady.sessionId(), 0, PlaybackState.PLAYING);
+    registry.updatePlaybackState(
+        registry.registrationOf(steady.sessionId()), 0, PlaybackState.PLAYING);
     probeResults.setDefaultProbe(encodedProbe());
     var seeking = startPlaying(worker);
 
@@ -735,7 +756,8 @@ class SeekPriorityIT {
     // Segments 1 to 5 hold 30 s, enough for the next 6 s segment; segment 7 runs from 42 s to the
     // keyframe at 132 s, so a run of seeks could pause the job attempt until it comes too late.
     deliverAhead(steady, 5);
-    registry.updatePlaybackState(steady.sessionId(), 0, PlaybackState.PLAYING);
+    registry.updatePlaybackState(
+        registry.registrationOf(steady.sessionId()), 0, PlaybackState.PLAYING);
     probeResults.setDefaultProbe(encodedProbe());
     var seeking = startPlaying(worker);
 

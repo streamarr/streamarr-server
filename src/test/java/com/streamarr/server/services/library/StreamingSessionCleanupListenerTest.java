@@ -4,12 +4,12 @@ import static com.streamarr.server.fixtures.PlaybackSessionFixture.acceptedPlayb
 import static com.streamarr.server.fixtures.PlaybackSessionFixture.playbackRequest;
 import static com.streamarr.server.fixtures.PlaybackSessionFixture.playbackServiceBuilder;
 import static com.streamarr.server.fixtures.PlaybackSessionFixture.startPlaybackBuilder;
-import static com.streamarr.server.fixtures.Registrations.reg;
 import static com.streamarr.server.fixtures.RemovedMediaFileSessionsFixture.removedMediaFileSessionsBuilder;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatCode;
 
 import com.streamarr.server.domain.streaming.StreamSession;
+import com.streamarr.server.domain.streaming.StreamSessionRegistration;
 import com.streamarr.server.fakes.FakeCreatingStreamingService;
 import com.streamarr.server.fixtures.StreamSessionFixture;
 import com.streamarr.server.services.events.library.LibraryRemovedEvent;
@@ -72,10 +72,10 @@ class StreamingSessionCleanupListenerTest {
     var initial = acceptedPlayback(playback.start(removed));
     var unrelated = startPlaybackBuilder().build();
     var retained = acceptedPlayback(playback.start(unrelated));
-    var oldChildId = initial.currentFormatAttempt().streamSessionId();
+    var oldChild = initial.currentFormatAttempt().registration();
     playback.onVideoCopyOutputMismatch(
-        new VideoCopyOutputMismatchEvent(reg(oldChildId), UUID.randomUUID(), "default"));
-    streams.destroySession(oldChildId);
+        new VideoCopyOutputMismatchEvent(oldChild, UUID.randomUUID(), "default"));
+    streams.destroySession(oldChild);
     assertThat(
             playback.access(playbackRequest(initial, removed)).orElseThrow().currentFormatAttempt())
         .isInstanceOf(PlaybackFormatAttempt.Pending.class);
@@ -188,24 +188,23 @@ class StreamingSessionCleanupListenerTest {
     }
 
     @Override
-    public void destroySession(UUID sessionId) {
-      sessions.remove(sessionId);
+    public void destroySession(StreamSessionRegistration registration) {
+      sessions.remove(registration.streamSessionId());
     }
 
     @Override
     public boolean endSessionIfLastAccessedBefore(
-        UUID sessionId, Instant cutoff, Consumer<StreamSession> closeOwningPlaybackSession) {
+        StreamSessionRegistration registration,
+        Instant cutoff,
+        Consumer<StreamSession> closeOwningPlaybackSession) {
       throw new UnsupportedOperationException();
     }
 
     @Override
     public boolean evictSessionIfLastAccessedBefore(
-        UUID sessionId, Instant cutoff, Consumer<StreamSession> closeOwningPlaybackSession) {
-      throw new UnsupportedOperationException();
-    }
-
-    @Override
-    public void destroySession(UUID sessionId, UUID profileId) {
+        StreamSessionRegistration registration,
+        Instant cutoff,
+        Consumer<StreamSession> closeOwningPlaybackSession) {
       throw new UnsupportedOperationException();
     }
 

@@ -408,7 +408,7 @@ class ProducerLifecycleServiceTest {
   void shouldResumeOnlyTheRequestedVariantWhenASuspendedStreamSessionWithALadderIsResumed() {
     var session = startedLadderSession();
     var suspendedAttempt = session.getVariantHandle("480p").orElseThrow().attemptId();
-    lifecycle.suspendIfLastAccessedBefore(session.getSessionId(), Instant.MAX);
+    lifecycle.suspendIfLastAccessedBefore(session.getRegistration(), Instant.MAX);
     var startedBefore = transcodeExecutor.getStartedRequests().size();
 
     recoverAt(session.getSessionId(), "480p", "480p/segment5.m4s");
@@ -1102,7 +1102,7 @@ class ProducerLifecycleServiceTest {
       "Should answer that the session is gone when recovering a variant that the stream session does not offer")
   void shouldAnswerThatTheSessionIsGoneWhenRecoveringAVariantThatTheStreamSessionDoesNotOffer() {
     var session = startedLadderSession();
-    lifecycle.suspendIfLastAccessedBefore(session.getSessionId(), Instant.MAX);
+    lifecycle.suspendIfLastAccessedBefore(session.getRegistration(), Instant.MAX);
     var startedBefore = transcodeExecutor.getStartedRequests().size();
 
     var result = recoverAt(session.getSessionId(), "2160p", "2160p/segment5.m4s");
@@ -1300,7 +1300,7 @@ class ProducerLifecycleServiceTest {
   }
 
   private void end(StreamSession session) {
-    lifecycle.removeSession(session.getSessionId());
+    lifecycle.removeSession(session.getRegistration());
     lifecycle.stopForDestroy(session.getRegistration());
     lifecycle.forgetRecovery(session.getRegistration());
   }
@@ -1398,7 +1398,8 @@ class ProducerLifecycleServiceTest {
   void shouldStopProducersAndMarkActiveHandlesSuspendedWhenSuspending() {
     var session = startedSession();
 
-    assertThat(lifecycle.suspendIfLastAccessedBefore(session.getSessionId(), Instant.MAX)).isTrue();
+    assertThat(lifecycle.suspendIfLastAccessedBefore(session.getRegistration(), Instant.MAX))
+        .isTrue();
 
     assertThat(transcodeExecutor.getStopped()).contains(session.getSessionId());
     assertThat(session.getHandle().orElseThrow().status()).isEqualTo(TranscodeStatus.SUSPENDED);
@@ -1410,7 +1411,7 @@ class ProducerLifecycleServiceTest {
     var session = startedSession();
     var cutoff = session.getLastAccessedAt();
 
-    assertThat(lifecycle.suspendIfLastAccessedBefore(session.getSessionId(), cutoff)).isFalse();
+    assertThat(lifecycle.suspendIfLastAccessedBefore(session.getRegistration(), cutoff)).isFalse();
 
     assertThat(transcodeExecutor.getStopped()).isEmpty();
     assertThat(session.getHandle().orElseThrow().status()).isEqualTo(TranscodeStatus.ACTIVE);
@@ -1421,10 +1422,11 @@ class ProducerLifecycleServiceTest {
   void shouldNotResurrectDestroyedSessionWhenSuspending() {
     var session = startedSession();
     var sessionId = session.getSessionId();
-    lifecycle.removeSession(sessionId);
+    lifecycle.removeSession(session.getRegistration());
 
     // The reaper iterates a snapshot, so it can still hold a reference to a destroyed session.
-    assertThat(lifecycle.suspendIfLastAccessedBefore(sessionId, Instant.MAX)).isFalse();
+    assertThat(lifecycle.suspendIfLastAccessedBefore(session.getRegistration(), Instant.MAX))
+        .isFalse();
 
     assertThat(runtimeRegistry.findById(sessionId)).isEmpty();
   }
@@ -1435,7 +1437,7 @@ class ProducerLifecycleServiceTest {
     var session = startedSession();
     var attemptId = session.getHandle().orElseThrow().attemptId();
 
-    lifecycle.suspendIfLastAccessedBefore(session.getSessionId(), Instant.MAX);
+    lifecycle.suspendIfLastAccessedBefore(session.getRegistration(), Instant.MAX);
 
     assertThat(session.getHandle().orElseThrow().attemptId()).isEqualTo(attemptId);
     assertThat(session.getHandle().orElseThrow().status()).isEqualTo(TranscodeStatus.SUSPENDED);
@@ -1472,13 +1474,11 @@ class ProducerLifecycleServiceTest {
     var session = midTimelineSession();
     var id = session.getSessionId();
     if (status == TranscodeStatus.SUSPENDED) {
-      lifecycle.suspendIfLastAccessedBefore(id, Instant.MAX);
+      lifecycle.suspendIfLastAccessedBefore(session.getRegistration(), Instant.MAX);
     }
 
     beforeLookup.add(() -> {
-      assertThat(lifecycle.removeSession(id))
-          .map(StreamSession::getRegistration)
-          .contains(session.getRegistration());
+      assertThat(lifecycle.removeSession(session.getRegistration())).containsSame(session);
       lifecycle.stopForDestroy(session.getRegistration());
       lifecycle.forgetRecovery(session.getRegistration());
     });
@@ -1698,6 +1698,18 @@ class ProducerLifecycleServiceTest {
     assertThat(next.getVariantHandles()).containsOnlyKeys("480p");
   }
 
+  // The reaper found the ended start idle, and the stream session started again before it acted.
+  @Test
+  @DisplayName("Should keep the restart's job running when the ended start is suspended after it")
+  void shouldKeepTheRestartsJobRunningWhenTheEndedStartIsSuspendedAfterIt() {
+    var reuse = reuseAfterCleanup();
+    var ended = reuse.earlierRequest().registration();
+
+    assertThat(lifecycle.suspendIfLastAccessedBefore(ended, Instant.MAX)).isFalse();
+
+    assertThat(reuse.next().hasActiveTranscodes()).isTrue();
+  }
+
   private record ReusedStreamId(
       StreamSession next, SegmentRequest earlierRequest, UUID earlierAttempt) {}
 
@@ -1708,9 +1720,7 @@ class ProducerLifecycleServiceTest {
     var earlier = lifecycle.prepareRequestedVariant(reg(id), "480p", "480p/segment0.m4s");
     recover(earlier);
     var attempt = first.getVariantHandle("480p").orElseThrow().attemptId();
-    assertThat(lifecycle.removeSession(id))
-        .map(StreamSession::getRegistration)
-        .contains(first.getRegistration());
+    assertThat(lifecycle.removeSession(first.getRegistration())).containsSame(first);
     lifecycle.stopForDestroy(first.getRegistration());
     lifecycle.forgetRecovery(first.getRegistration());
     clock.advance(Duration.ofMinutes(1));
@@ -2078,7 +2088,7 @@ class ProducerLifecycleServiceTest {
     var label = StreamSession.defaultVariant();
     var older = lifecycle.prepareRequestedVariant(reg(id), label, "segment101.m4s");
     recover(lifecycle.prepareRequestedVariant(reg(id), label, "segment100.m4s"));
-    lifecycle.suspendIfLastAccessedBefore(id, Instant.MAX);
+    lifecycle.suspendIfLastAccessedBefore(session.getRegistration(), Instant.MAX);
     var suspended = session.getHandle().orElseThrow();
 
     assertThat(recover(older)).isEqualTo(RecoveryResult.SUPERSEDED);
@@ -2134,7 +2144,7 @@ class ProducerLifecycleServiceTest {
     clock.advance(Duration.ofSeconds(3));
     runtimeRegistry.beforeNextRemoval(() -> runtimeRegistry.touch(reg(id), clock.instant()));
 
-    assertThat(lifecycle.removeSessionIfLastAccessedBefore(id, cutoff)).isEmpty();
+    assertThat(lifecycle.removeSessionIfLastAccessedBefore(reg(id), cutoff)).isEmpty();
     assertThat(lifecycle.isRequestedVariant(reg(id), "480p")).isFalse();
     assertThat(lifecycle.timeUntilStall(reg(id), "1080p")).isEqualTo(Duration.ofSeconds(19));
   }
@@ -2265,7 +2275,7 @@ class ProducerLifecycleServiceTest {
     lifecycle = lifecycleWith(new MutexFactory<>());
     var session = startedSession();
     if (status == TranscodeStatus.SUSPENDED) {
-      lifecycle.suspendIfLastAccessedBefore(session.getSessionId(), Instant.MAX);
+      lifecycle.suspendIfLastAccessedBefore(session.getRegistration(), Instant.MAX);
       transcodeExecutor.failUntargetedStarts();
     }
 
@@ -2557,7 +2567,7 @@ class ProducerLifecycleServiceTest {
   @DisplayName("Should recover on an execution target when a suspended session cannot resume")
   void shouldRecoverOnExecutionTargetWhenSuspendedSessionCannotResume() {
     var session = startedSession();
-    lifecycle.suspendIfLastAccessedBefore(session.getSessionId(), Instant.MAX);
+    lifecycle.suspendIfLastAccessedBefore(session.getRegistration(), Instant.MAX);
     transcodeExecutor.failUntargetedStarts();
 
     assertThat(recover(session)).isEqualTo(RecoveryResult.WAITING);
@@ -2589,7 +2599,7 @@ class ProducerLifecycleServiceTest {
       "Should exhaust a suspended session when neither resume nor recovery can start a producer")
   void shouldExhaustSuspendedSessionWhenNeitherResumeNorRecoveryCanStartProducer() {
     var session = startedSession();
-    lifecycle.suspendIfLastAccessedBefore(session.getSessionId(), Instant.MAX);
+    lifecycle.suspendIfLastAccessedBefore(session.getRegistration(), Instant.MAX);
     transcodeExecutor.failUntargetedStarts();
     transcodeExecutor.refuseTarget(ExecutionTargetId.LOCAL);
 
@@ -2765,7 +2775,7 @@ class ProducerLifecycleServiceTest {
         lifecycle.prepareRequestedVariant(
             reg(sessionId), StreamSession.defaultVariant(), "segment100.m4s");
     recover(older);
-    lifecycle.suspendIfLastAccessedBefore(sessionId, Instant.MAX);
+    lifecycle.suspendIfLastAccessedBefore(session.getRegistration(), Instant.MAX);
     transcodeExecutor.failUntargetedStarts();
     var newer =
         lifecycle.prepareRequestedVariant(
@@ -2883,7 +2893,7 @@ class ProducerLifecycleServiceTest {
   @DisplayName("Should report session gone when recovery follows destruction")
   void shouldReportSessionGoneWhenRecoveryFollowsDestruction() {
     var session = startedSession();
-    lifecycle.removeSession(session.getSessionId());
+    lifecycle.removeSession(session.getRegistration());
 
     assertThat(recover(session)).isEqualTo(RecoveryResult.SESSION_GONE);
   }
@@ -3020,7 +3030,7 @@ class ProducerLifecycleServiceTest {
   @DisplayName("Should carry the chosen encoder and preset when a suspended stream session resumes")
   void shouldCarryTheChosenEncoderAndPresetWhenASuspendedStreamSessionResumes() {
     var session = sessionChoosingLibx264(abrSessionBuilder());
-    lifecycle.suspendIfLastAccessedBefore(session.getSessionId(), Instant.MAX);
+    lifecycle.suspendIfLastAccessedBefore(session.getRegistration(), Instant.MAX);
     var startedBefore = transcodeExecutor.getStartedRequests().size();
 
     recoverAt(session.getSessionId(), "1080p", "1080p/segment5.m4s");
@@ -3161,7 +3171,7 @@ class ProducerLifecycleServiceTest {
       "Should resume a suspended variant on its chosen encoder backend when another backend is listed first")
   void shouldResumeASuspendedVariantOnItsChosenEncoderBackendWhenAnotherBackendIsListedFirst() {
     var session = sessionChoosingLibx264(defaultSessionBuilder());
-    lifecycle.suspendIfLastAccessedBefore(session.getSessionId(), Instant.MAX);
+    lifecycle.suspendIfLastAccessedBefore(session.getRegistration(), Instant.MAX);
     transcodeExecutor.setExecutionTargets(List.of(NVENC_WORKER, LIBX264_WORKER));
 
     recoverAt(session.getSessionId(), StreamSession.defaultVariant(), "segment5.m4s");
@@ -3178,7 +3188,7 @@ class ProducerLifecycleServiceTest {
       "Should exhaust recovery of a suspended variant when no worker has its chosen encoder backend")
   void shouldExhaustRecoveryOfSuspendedVariantWhenNoWorkerHasItsChosenEncoderBackend() {
     var session = sessionChoosingLibx264(defaultSessionBuilder());
-    lifecycle.suspendIfLastAccessedBefore(session.getSessionId(), Instant.MAX);
+    lifecycle.suspendIfLastAccessedBefore(session.getRegistration(), Instant.MAX);
     transcodeExecutor.setExecutionTargets(List.of(NVENC_WORKER));
 
     assertThat(recover(session)).isEqualTo(RecoveryResult.EXHAUSTED);

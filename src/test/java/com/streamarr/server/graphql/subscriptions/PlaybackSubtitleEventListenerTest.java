@@ -5,7 +5,6 @@ import static com.streamarr.server.fixtures.PlaybackSessionFixture.acceptedPlayb
 import static com.streamarr.server.fixtures.PlaybackSessionFixture.playbackServiceBuilder;
 import static com.streamarr.server.fixtures.PlaybackSessionFixture.startPlaybackBuilder;
 import static com.streamarr.server.fixtures.PlaybackSubtitleBroadcasterFixture.broadcasterDeliveringAtOnce;
-import static com.streamarr.server.fixtures.Registrations.reg;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
@@ -29,8 +28,8 @@ import org.springframework.beans.factory.support.StaticListableBeanFactory;
 @DisplayName("Playback Subtitle Event Listener Tests")
 class PlaybackSubtitleEventListenerTest {
 
-  private final PlaybackSessionService playbackSessions =
-      playbackServiceBuilder(new FakeCreatingStreamingService()).build();
+  private final FakeCreatingStreamingService streams = new FakeCreatingStreamingService();
+  private final PlaybackSessionService playbackSessions = playbackServiceBuilder(streams).build();
   private final StaticListableBeanFactory bridges = new StaticListableBeanFactory();
   private final FinishedSubtitleExtractions extractions =
       new FinishedSubtitleExtractions(
@@ -110,9 +109,9 @@ class PlaybackSubtitleEventListenerTest {
         playback.playbackSessionId(), playback.currentFormatAttempt().streamSessionId());
   }
 
-  private static TerminalTranscodeFailureEvent invalidSpecificationOf(UUID streamSessionId) {
+  private TerminalTranscodeFailureEvent invalidSpecificationOf(UUID streamSessionId) {
     return TerminalTranscodeFailureEvent.builder()
-        .registration(reg(streamSessionId))
+        .registration(streams.findSession(streamSessionId).orElseThrow().getRegistration())
         .jobAttemptId(UUID.randomUUID())
         .variantLabel("default")
         .failure(TranscodeFailure.INVALID_SPECIFICATION)

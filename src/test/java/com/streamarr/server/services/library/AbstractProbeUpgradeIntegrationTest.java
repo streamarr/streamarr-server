@@ -121,7 +121,7 @@ abstract class AbstractProbeUpgradeIntegrationTest extends AbstractIntegrationTe
     try {
       return session.getMediaProbe();
     } finally {
-      streaming.destroySession(session.getSessionId());
+      streaming.destroySession(session.getRegistration());
     }
   }
 

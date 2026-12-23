@@ -153,7 +153,7 @@ class LateUploadAfterStreamSessionEndIT {
       throws Exception {
     var sessionId = UUID.randomUUID();
     var upload = holdUploadOfADisconnectedWorker(sessionId);
-    streamingService.destroySession(sessionId);
+    streamingService.destroySession(registry.registrationOf(sessionId));
 
     segmentStore.releasePublication();
 
@@ -169,7 +169,7 @@ class LateUploadAfterStreamSessionEndIT {
       throws Exception {
     var sessionId = UUID.randomUUID();
     var lateUpload = holdUploadOfADisconnectedWorker(sessionId);
-    streamingService.destroySession(sessionId);
+    streamingService.destroySession(registry.registrationOf(sessionId));
     var worker = registerWorker(UUID.randomUUID());
     startStreamSession(sessionId);
     var job = startedJob(worker);
@@ -194,7 +194,9 @@ class LateUploadAfterStreamSessionEndIT {
     startStreamSession(sessionId);
     var upload = holdUpload(worker, startedJob(worker));
 
-    try (var end = BoundedTask.start(() -> streamingService.destroySession(sessionId))) {
+    try (var end =
+        BoundedTask.start(
+            () -> streamingService.destroySession(registry.registrationOf(sessionId)))) {
       await().atMost(LIMIT).until(() -> streamingService.findSession(sessionId).isEmpty());
       segmentStore.releasePublication();
       end.await(LIMIT);

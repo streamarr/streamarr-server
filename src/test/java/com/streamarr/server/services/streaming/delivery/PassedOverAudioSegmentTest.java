@@ -704,7 +704,9 @@ class PassedOverAudioSegmentTest {
   // Destroyed as the streaming service destroys a session: the registry forgets it first.
   private void destroy(UUID sessionId) {
     runtimeRegistry
-        .removeById(sessionId)
+        .findById(sessionId)
+        .map(StreamSession::getRegistration)
+        .flatMap(runtimeRegistry::remove)
         .map(StreamSession::getRegistration)
         .ifPresent(coordinator::forgetSession);
   }

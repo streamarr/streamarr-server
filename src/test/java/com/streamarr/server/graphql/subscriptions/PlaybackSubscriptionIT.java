@@ -209,8 +209,9 @@ class PlaybackSubscriptionIT extends AbstractIntegrationTest {
         });
   }
 
-  // An outsider's delivery would start before the owner's second one is broadcast, so the owner's
-  // second message and the outsider's ping bound the wait for a message that must not come.
+  // An outsider's delivery would start before the notice is broadcast again for the owner's later
+  // operation, so that operation's message and the outsider's ping bound the wait for a message
+  // that must not come.
   @ParameterizedTest(name = "{0}")
   @EnumSource(Outsider.class)
   @DisplayName(
@@ -231,10 +232,12 @@ class PlaybackSubscriptionIT extends AbstractIntegrationTest {
     var first = owner.nextMessageFor(OPERATION);
     var streamSessionId =
         first.at("/payload/data/" + FIELD + "/currentFormatAttempt/streamSession/id").asString();
+    var ownersLaterOperation = subscribe(authTestSupport.profileBearer(viewer), playbackId);
+    activeSubscriptions.awaitCount(FIELD, 4);
     eventPublisher.publishEvent(
         new PlaybackSubtitleExtractionFinishedEvent(
             UUID.fromString(playbackId), UUID.fromString(streamSessionId)));
-    var second = owner.nextMessageFor(OPERATION);
+    var second = ownersLaterOperation.nextMessageFor(OPERATION);
     outsiderSocket.awaitSentMessagesHandled();
 
     assertThat(List.of(first, second))
@@ -244,7 +247,7 @@ class PlaybackSubscriptionIT extends AbstractIntegrationTest {
     assertThat(outsiderSocket.receivedMessages())
         .extracting(message -> message.path("type").asString())
         .containsExactly("connection_ack", "pong");
-    assertThat(activeSubscriptions.count(FIELD)).isEqualTo(3);
+    assertThat(activeSubscriptions.count(FIELD)).isEqualTo(4);
   }
 
   enum Outsider {
@@ -315,7 +318,7 @@ class PlaybackSubscriptionIT extends AbstractIntegrationTest {
             () ->
                 eventPublisher.publishEvent(
                     new RequestedVariantHardwareEncoderFailedEvent(
-                        stream, StreamSession.defaultVariant())));
+                        registrationOf(stream), StreamSession.defaultVariant())));
 
     var continued = nextState(socket);
     assertThat(continued).isEqualTo(currentState(id));
@@ -360,7 +363,10 @@ class PlaybackSubscriptionIT extends AbstractIntegrationTest {
           .isNotEqualTo(original.toString());
       assertThat(nextState(socket)).isEqualTo(adopted);
     } finally {
-      streams.destroySession(original);
+      streams
+          .findSession(original)
+          .map(StreamSession::getRegistration)
+          .ifPresent(streams::destroySession);
     }
   }
 
@@ -505,7 +511,7 @@ class PlaybackSubscriptionIT extends AbstractIntegrationTest {
     var socket = observe(id);
     var stream = currentStream(id);
 
-    eventPublisher.publishEvent(new StreamSessionTimelineReportedEvent(stream));
+    eventPublisher.publishEvent(new StreamSessionTimelineReportedEvent(registrationOf(stream)));
     eventPublisher.publishEvent(
         new MediaSegmentStoredEvent(registrationOf(stream), "segment0.m4s"));
     eventPublisher.publishEvent(new RequestedVariantChangedEvent(registrationOf(stream)));

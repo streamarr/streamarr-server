@@ -14,6 +14,7 @@ import com.streamarr.server.domain.media.Movie;
 import com.streamarr.server.domain.media.Season;
 import com.streamarr.server.domain.media.Series;
 import com.streamarr.server.domain.streaming.StreamSession;
+import com.streamarr.server.domain.streaming.StreamSessionRegistration;
 import com.streamarr.server.fixtures.LibraryFixtureCreator;
 import com.streamarr.server.repositories.LibraryRepository;
 import com.streamarr.server.repositories.auth.UserAccountRepository;
@@ -97,7 +98,7 @@ class WatchStateSubscriptionIT extends AbstractIntegrationTest {
 
   private final List<AuthTestSupport.TestIdentity> identities = new ArrayList<>();
   private final List<GraphQlTransportWsTestClient> sockets = new ArrayList<>();
-  private final List<UUID> streamSessionIds = new ArrayList<>();
+  private final List<StreamSessionRegistration> streamSessions = new ArrayList<>();
   private ActiveSubscriptions activeSubscriptions;
   private GraphQlHttpTestClient http;
 
@@ -112,7 +113,7 @@ class WatchStateSubscriptionIT extends AbstractIntegrationTest {
     sockets.forEach(GraphQlTransportWsTestClient::close);
     http.close();
     activeSubscriptions.awaitNoneActive();
-    streamSessionIds.forEach(runtimeRegistry::removeById);
+    streamSessions.forEach(runtimeRegistry::remove);
     identities.forEach(authTestSupport::deleteIdentity);
   }
 
@@ -575,7 +576,7 @@ class WatchStateSubscriptionIT extends AbstractIntegrationTest {
             .authority(playbackAuthorityFor(identity.profile().getId()))
             .build();
     runtimeRegistry.save(session);
-    streamSessionIds.add(session.getSessionId());
+    streamSessions.add(session.getRegistration());
     return session;
   }
 

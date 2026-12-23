@@ -456,9 +456,10 @@ class StreamControllerTest {
   @Test
   @DisplayName("Should return 404 when the runtime session has ended and the segment is missing")
   void shouldReturn404WhenTheRuntimeSessionHasEndedAndTheSegmentIsMissing() throws Exception {
-    streamingService.setSession(buildSession());
-    streamingService.beforeNextAccess(
-        () -> runtimeRegistry.afterNextLookUp(() -> runtimeRegistry.removeById(SESSION_ID)));
+    var session = buildSession();
+    streamingService.setSession(session);
+    streamingService.beforeNextAccess(() ->
+        runtimeRegistry.afterNextLookUp(() -> runtimeRegistry.remove(session.getRegistration())));
 
     mockMvc
         .perform(get(STREAM_SESSION + "/segment0.m4s", SESSION_ID))
@@ -558,7 +559,7 @@ class StreamControllerTest {
       throws Exception {
     restart = () -> startSessionServing(path);
     restart.run();
-    streamingService.beforeNextAccess(() -> streamingService.destroySession(SESSION_ID));
+    streamingService.beforeNextAccess(this::endTheRunningStart);
 
     mockMvc.perform(get(STREAM_SESSION + "/" + path, SESSION_ID)).andExpect(status().isOk());
   }
@@ -590,6 +591,10 @@ class StreamControllerTest {
         .andExpect(ANSWERED_BY_THE_CONTROLLER);
   }
 
+  private void endTheRunningStart() {
+    streamingService.destroySession(runtimeRegistry.registrationOf(SESSION_ID));
+  }
+
   @Test
   @DisplayName(
       "Should answer 404 when the missing stream session may not start again and a second try"
@@ -612,8 +617,8 @@ class StreamControllerTest {
     restart = () -> startSessionServing("multivariant.m3u8");
     restart.run();
     streamingService.beforeNextAccess(() -> {
-      streamingService.destroySession(SESSION_ID);
-      streamingService.beforeNextAccess(() -> streamingService.destroySession(SESSION_ID));
+      endTheRunningStart();
+      streamingService.beforeNextAccess(this::endTheRunningStart);
     });
 
     mockMvc

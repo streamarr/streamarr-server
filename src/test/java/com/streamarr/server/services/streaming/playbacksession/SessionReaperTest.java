@@ -147,10 +147,10 @@ class SessionReaperTest {
     var initial = acceptedPlayback(playback.start(command));
     var unrelated = startPlaybackBuilder().build();
     var retained = acceptedPlayback(playback.start(unrelated));
-    var childId = initial.currentFormatAttempt().streamSessionId();
+    var child = initial.currentFormatAttempt().registration();
     playback.onVideoCopyOutputMismatch(
-        new VideoCopyOutputMismatchEvent(reg(childId), UUID.randomUUID(), "default"));
-    streamingService.destroySession(childId);
+        new VideoCopyOutputMismatchEvent(child, UUID.randomUUID(), "default"));
+    streamingService.destroySession(child);
     assertThat(
             playback
                 .access(PlaybackSessionFixture.playbackRequest(initial, command))
@@ -175,7 +175,7 @@ class SessionReaperTest {
     playback = playbackServiceBuilder(streamingService).build();
     var command = startPlaybackBuilder().build();
     var initial = acceptedPlayback(playback.start(command));
-    var oldChildId = initial.currentFormatAttempt().streamSessionId();
+    var oldChild = initial.currentFormatAttempt().registration();
     streamingService
         .getAllSessions()
         .iterator()
@@ -183,7 +183,7 @@ class SessionReaperTest {
         .setLastAccessedAt(clock.instant().minus(Duration.ofHours(25)));
     streamingService.afterNextSnapshot(() ->
         playback.onVideoCopyOutputMismatch(
-            new VideoCopyOutputMismatchEvent(reg(oldChildId), UUID.randomUUID(), "default")));
+            new VideoCopyOutputMismatchEvent(oldChild, UUID.randomUUID(), "default")));
 
     reaperBuilder().build().reapSessions();
 
@@ -193,7 +193,7 @@ class SessionReaperTest {
             .orElseThrow()
             .currentFormatAttempt();
     assertThat(current).isInstanceOf(PlaybackFormatAttempt.Ready.class);
-    assertThat(current.streamSessionId()).isNotEqualTo(oldChildId);
+    assertThat(current.streamSessionId()).isNotEqualTo(oldChild.streamSessionId());
     assertThat(streamingService.getAllSessions())
         .extracting(StreamSession::getSessionId)
         .containsExactly(current.streamSessionId());
@@ -204,7 +204,7 @@ class SessionReaperTest {
   void shouldCloseLogicalPlaybackBeforeAnExpiredChildReportsAFormatMismatch() {
     var command = startPlaybackBuilder().build();
     var initial = acceptedPlayback(playback.start(command));
-    var childId = initial.currentFormatAttempt().streamSessionId();
+    var child = initial.currentFormatAttempt().registration();
     streamingService
         .getAllSessions()
         .iterator()
@@ -212,7 +212,7 @@ class SessionReaperTest {
         .setLastAccessedAt(clock.instant().minus(Duration.ofHours(25)));
     streamingService.beforeNextDestroy(() ->
         playback.onVideoCopyOutputMismatch(
-            new VideoCopyOutputMismatchEvent(reg(childId), UUID.randomUUID(), "default")));
+            new VideoCopyOutputMismatchEvent(child, UUID.randomUUID(), "default")));
 
     reaper.reapSessions();
     work.forEach(Runnable::run);
@@ -322,7 +322,7 @@ class SessionReaperTest {
     playback = playbackServiceBuilder(streamingService).clock(clock).build();
     var command = startPlaybackBuilder().build();
     var initial = acceptedPlayback(playback.start(command));
-    streamingService.destroySession(initial.currentFormatAttempt().streamSessionId());
+    streamingService.destroySession(initial.currentFormatAttempt().registration());
     clock.advance(Duration.ofMinutes(61));
 
     reaperBuilder().build().reapSessions();

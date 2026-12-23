@@ -194,7 +194,8 @@ class HardwareEncoderFailureAfterARestartTest {
           + " again")
   void shouldReportTheFailureWhenTheStreamSessionEndedAndDidNotStartAgain(FoundBy foundBy)
       throws Exception {
-    var failure = lateFailureOf(startAgain(), foundBy);
+    var ended = startAgain();
+    var failure = lateFailureOf(ended, foundBy);
     endPlayback();
 
     failure.arrives();
@@ -202,7 +203,7 @@ class HardwareEncoderFailureAfterARestartTest {
     assertThat(events.getEventsOfType(RequestedVariantHardwareEncoderFailedEvent.class))
         .containsExactly(
             RequestedVariantHardwareEncoderFailedEvent.builder()
-                .streamSessionId(streamSessionId)
+                .registration(ended.getRegistration())
                 .variantLabel(VARIANT)
                 .build());
   }

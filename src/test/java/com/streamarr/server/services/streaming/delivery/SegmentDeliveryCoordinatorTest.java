@@ -197,7 +197,7 @@ class SegmentDeliveryCoordinatorTest {
         .deliveryCoordinator(coordinator)
         .unservedSegments(UnservedSegmentsFixture.unservedSegments())
         .build()
-        .destroySession(sessionId);
+        .destroySession(reg(sessionId));
   }
 
   // Completes the copy's job attempt after the default probe's streams, which state no end time,
@@ -319,7 +319,7 @@ class SegmentDeliveryCoordinatorTest {
     var session = defaultSessionBuilder().build();
     runtimeRegistry.save(session);
     rig.lifecycle().startFirstListedVariant(session);
-    runtimeRegistry.removeById(session.getSessionId());
+    runtimeRegistry.remove(session.getRegistration());
     rig.coordinator().forgetSession(session.getRegistration());
 
     var delivery =
@@ -357,7 +357,7 @@ class SegmentDeliveryCoordinatorTest {
     runtimeRegistry.save(session);
     rig.lifecycle().startFirstListedVariant(session);
     destroyRaceRegistry.destroyAfterNextLookup(() -> {
-      runtimeRegistry.removeById(sessionId);
+      runtimeRegistry.remove(session.getRegistration());
       rig.coordinator().forgetSession(reg(sessionId));
     });
 
@@ -888,7 +888,7 @@ class SegmentDeliveryCoordinatorTest {
 
     // Let the delivery reach its wait loop, then suspend the session out from under it.
     var delivery = heldDelivery(session.getSessionId(), "segment2.m4s");
-    lifecycle.suspendIfLastAccessedBefore(session.getSessionId(), Instant.MAX);
+    lifecycle.suspendIfLastAccessedBefore(session.getRegistration(), Instant.MAX);
     transcodeExecutor.awaitStartedRequestCount(startsBefore + 1);
     upload(session.getSessionId(), "segment2.m4s", new byte[] {2});
 
@@ -1396,7 +1396,7 @@ class SegmentDeliveryCoordinatorTest {
   void shouldRecoverThroughExecutionTargetsWhenSuspendedSessionFailsToResume() throws Exception {
     var session = startedSession();
     var sessionId = session.getSessionId();
-    lifecycle.suspendIfLastAccessedBefore(session.getSessionId(), Instant.MAX);
+    lifecycle.suspendIfLastAccessedBefore(session.getRegistration(), Instant.MAX);
     transcodeExecutor.failUntargetedStarts();
 
     var delivery = deliverAsync(sessionId, "segment1.m4s");
@@ -1412,7 +1412,7 @@ class SegmentDeliveryCoordinatorTest {
   @DisplayName("Should exhaust to unrecoverable when a failed resume has no willing target")
   void shouldExhaustToUnrecoverableWhenFailedResumeHasNoWillingTarget() {
     var session = startedSession();
-    lifecycle.suspendIfLastAccessedBefore(session.getSessionId(), Instant.MAX);
+    lifecycle.suspendIfLastAccessedBefore(session.getRegistration(), Instant.MAX);
     transcodeExecutor.failUntargetedStarts();
     transcodeExecutor.refuseTarget(ExecutionTargetId.LOCAL);
 
@@ -1535,7 +1535,7 @@ class SegmentDeliveryCoordinatorTest {
     // The replace's dispatch holds the session mutex, so the destroy waits for it there.
     var destroy =
         CompletableFuture.runAsync(
-            () -> streamingService.destroySession(sessionId), Thread::startVirtualThread);
+            () -> streamingService.destroySession(reg(sessionId)), Thread::startVirtualThread);
     try {
       sessionMutex.awaitContention();
     } finally {
@@ -1743,7 +1743,7 @@ class SegmentDeliveryCoordinatorTest {
       shouldStartTheRequestedVariantAndDropTheSuspendedVariantWhenASuspendedStreamSessionReceivesAMediaRequestForAnotherVariant()
           throws Exception {
     var session = startedLadderSession();
-    lifecycle.suspendIfLastAccessedBefore(session.getSessionId(), Instant.MAX);
+    lifecycle.suspendIfLastAccessedBefore(session.getRegistration(), Instant.MAX);
     var startedBefore = transcodeExecutor.getStartedRequests().size();
 
     var delivery = deliverAsync(session.getSessionId(), "1080p", "1080p/segment4.m4s");
@@ -1950,7 +1950,7 @@ class SegmentDeliveryCoordinatorTest {
   private static RequestedVariantHardwareEncoderFailedEvent softwareContinuationOf(
       UUID sessionId, String variantLabel) {
     return RequestedVariantHardwareEncoderFailedEvent.builder()
-        .streamSessionId(sessionId)
+        .registration(reg(sessionId))
         .variantLabel(variantLabel)
         .build();
   }
@@ -2184,7 +2184,7 @@ class SegmentDeliveryCoordinatorTest {
     var session = ladderSessionPlayingFirstListedVariant(3);
     var sessionId = session.getSessionId();
     lifecycle.prepareRequestedVariant(reg(sessionId), "1080p", "1080p/segment3.m4s");
-    lifecycle.suspendIfLastAccessedBefore(sessionId, Instant.MAX);
+    lifecycle.suspendIfLastAccessedBefore(session.getRegistration(), Instant.MAX);
     var startedBefore = transcodeExecutor.getStartedRequests().size();
 
     var resumed = deliverAsync(sessionId, "1080p", "1080p/segment3.m4s");
@@ -2208,7 +2208,7 @@ class SegmentDeliveryCoordinatorTest {
     var session = ladderSessionPlayingFirstListedVariant(3);
     var sessionId = session.getSessionId();
     lifecycle.prepareRequestedVariant(reg(sessionId), "1080p", "1080p/segment3.m4s");
-    lifecycle.suspendIfLastAccessedBefore(sessionId, Instant.MAX);
+    lifecycle.suspendIfLastAccessedBefore(session.getRegistration(), Instant.MAX);
     assertThat(session.getVariantHandles().values())
         .extracting(TranscodeHandle::status)
         .containsOnly(TranscodeStatus.SUSPENDED)
@@ -3237,10 +3237,9 @@ class SegmentDeliveryCoordinatorTest {
 
     try (var recovery = BoundedTask.start(() -> lifecycle.recoverResolved(request).result())) {
       holding.awaitHeldStop();
-      try (var removal = BoundedTask.start(() -> lifecycle.removeSession(id))) {
-        assertThat(removal.await(Duration.ofSeconds(2)))
-            .map(StreamSession::getRegistration)
-            .contains(refused.getRegistration());
+      try (var removal =
+          BoundedTask.start(() -> lifecycle.removeSession(refused.getRegistration()))) {
+        assertThat(removal.await(Duration.ofSeconds(2))).containsSame(refused);
         lifecycle.stopForDestroy(refused.getRegistration());
         coordinator.forgetSession(reg(id));
       } finally {
@@ -3311,7 +3310,7 @@ class SegmentDeliveryCoordinatorTest {
   private StreamSession suspended(StreamSession session) {
     runtimeRegistry.save(session);
     lifecycle.startFirstListedVariant(session);
-    lifecycle.suspendIfLastAccessedBefore(session.getSessionId(), Instant.MAX);
+    lifecycle.suspendIfLastAccessedBefore(session.getRegistration(), Instant.MAX);
     return session;
   }
 

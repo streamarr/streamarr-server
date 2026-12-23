@@ -19,6 +19,7 @@ import com.streamarr.server.domain.streaming.PlaybackState;
 import com.streamarr.server.domain.streaming.SessionProgress;
 import com.streamarr.server.domain.streaming.StreamInfo;
 import com.streamarr.server.domain.streaming.StreamSession;
+import com.streamarr.server.domain.streaming.StreamSessionRegistration;
 import com.streamarr.server.domain.streaming.WatchStatus;
 import com.streamarr.server.exceptions.SessionNotFoundException;
 import com.streamarr.server.fakes.CapturingEventPublisher;
@@ -193,6 +194,35 @@ class SessionProgressServiceTest {
   @Nested
   @DisplayName("Timeline Reporting")
   class TimelineReporting {
+
+    @Test
+    @DisplayName(
+        "Should leave the restarted stream session alone when it started again while an earlier"
+            + " report was handled")
+    void shouldLeaveTheRestartedStreamSessionAloneWhenItStartedAgainWhileAReportWasHandled() {
+      var ended = addSession();
+      var restarted =
+          StreamSessionFixture.defaultSessionBuilder()
+              .registration(StreamSessionRegistration.forStartOf(ended.getSessionId()))
+              .authority(ended.getAuthority())
+              .build();
+      restarted.setLastAccessedAt(Instant.EPOCH);
+      runtimeRegistry.afterNextLookUp(() -> {
+        runtimeRegistry.remove(ended.getRegistration());
+        runtimeRegistry.register(restarted);
+      });
+
+      service.reportStreamSessionTimeline(
+          IDENTITY, ended.getSessionId(), 3600, PlaybackState.PAUSED);
+
+      assertThat(restarted.getLatestTimelineReport()).isEmpty();
+      assertThat(restarted.getLastAccessedAt()).isEqualTo(Instant.EPOCH);
+      assertThat(eventPublisher.getEventsOfType(StreamSessionTimelineReportedEvent.class))
+          .containsExactly(new StreamSessionTimelineReportedEvent(ended.getRegistration()));
+      assertThat(sessionProgressRepository.findBySessionId(ended.getSessionId()))
+          .map(SessionProgress::getPositionSeconds)
+          .contains(3600);
+    }
 
     @Test
     @DisplayName("Should update session snapshot position when timeline reported")
@@ -1032,7 +1062,7 @@ class SessionProgressServiceTest {
           IDENTITY, session.getSessionId(), 3600, PlaybackState.PLAYING);
 
       // Session destroyed without STOPPED report (client crash)
-      runtimeRegistry.removeById(session.getSessionId());
+      runtimeRegistry.remove(session.getRegistration());
 
       var progress =
           sessionProgressRepository.findBySessionId(session.getSessionId()).orElseThrow();

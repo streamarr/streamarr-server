@@ -72,6 +72,7 @@ import com.streamarr.server.domain.streaming.SourceContainer;
 import com.streamarr.server.domain.streaming.StreamDelivery;
 import com.streamarr.server.domain.streaming.StreamInfo;
 import com.streamarr.server.domain.streaming.StreamSession;
+import com.streamarr.server.domain.streaming.StreamSessionRegistration;
 import com.streamarr.server.domain.streaming.StreamSessionSubtitles;
 import com.streamarr.server.domain.streaming.StreamingOptions;
 import com.streamarr.server.domain.streaming.SubtitleDecision;
@@ -137,6 +138,7 @@ import com.streamarr.server.services.streaming.playbacksession.PlaybackSessionFa
 import com.streamarr.server.services.streaming.playbacksession.PlaybackSessionRequest;
 import com.streamarr.server.services.streaming.playbacksession.PlaybackSessionService;
 import com.streamarr.server.services.streaming.playbacksession.ReplacementSubtitleTracks;
+import com.streamarr.server.services.streaming.playbacksession.StartPlaybackSessionAgainCommand;
 import com.streamarr.server.services.streaming.playbacksession.StartPlaybackSessionCommand;
 import com.streamarr.server.services.streaming.playbacksession.SubtitleTrackSwitcher;
 import com.streamarr.server.services.streaming.signed.SignedDecisionsService;
@@ -152,9 +154,11 @@ import com.streamarr.server.support.security.TestIdentityConstants;
 import com.streamarr.server.support.security.WithAccountContext;
 import com.streamarr.server.support.security.WithProfileContext;
 import graphql.ExecutionResult;
+import graphql.Scalars;
 import graphql.execution.DataFetcherResult;
 import graphql.schema.DataFetchingEnvironment;
 import graphql.schema.DataFetchingEnvironmentImpl;
+import graphql.schema.DataFetchingFieldSelectionSetImpl;
 import java.nio.file.Path;
 import java.time.Clock;
 import java.time.Duration;
@@ -174,6 +178,7 @@ import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.concurrent.LinkedBlockingQueue;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicBoolean;
+import java.util.concurrent.atomic.AtomicReference;
 import java.util.function.Consumer;
 import java.util.function.Function;
 import java.util.function.UnaryOperator;
@@ -253,8 +258,12 @@ class StreamingResolverTest {
   private static final String DELIVERED_REPLACEMENT_TRACKS =
       DELIVERED_STREAM_SESSION + ".replacementSubtitleTracks";
   // The field of a subscription that a test opens on the resolver, outside any GraphQL execution.
+  // An ID has no fields, so this field selects none.
   private static final DataFetchingEnvironment UNEXECUTED =
-      DataFetchingEnvironmentImpl.newDataFetchingEnvironment().build();
+      DataFetchingEnvironmentImpl.newDataFetchingEnvironment()
+          .selectionSet(
+              DataFetchingFieldSelectionSetImpl.newCollector(null, Scalars.GraphQLID, null))
+          .build();
 
   // One H.264 entry and one stereo AAC entry, both for HLS, as a client declares them.
   private static final String CAPABILITIES =
@@ -376,7 +385,8 @@ class StreamingResolverTest {
   void shouldReturnATypedClosedPayloadWhenPlaybackClosesDuringInitialCreation() {
     STUB_SERVICE.setNextResult(buildSession(UUID.randomUUID()));
     STUB_SERVICE.duringNextCreate(command ->
-        playbackSessions.closeOwningStream(buildSession(command.registration().streamSessionId())));
+        playbackSessions.closeOwningStream(
+            STUB_SERVICE.findSession(command.registration().streamSessionId()).orElseThrow()));
 
     var result = startPlayback(VideoQuality.AUTO);
 
@@ -1300,6 +1310,24 @@ class StreamingResolverTest {
                       [{"position": 0, "name": "English", "language": "en", "forced": false}]
                       """));
         });
+    assertThat(operation.isOpen()).isTrue();
+  }
+
+  // A stream session keeps its ID when it starts again, and the server tells each start of it.
+  @Test
+  @DisplayName(
+      "Should deliver a stream session's finished extraction once when the server tells it again"
+          + " after a restart")
+  void shouldDeliverAFinishedExtractionOnceWhenTheServerTellsTheStreamSessionAgain() {
+    var notice = noticeForANewPlaybackSession();
+    var operation = subscribeToTheFinishedExtractionOf(notice.playbackSessionId());
+
+    broadcast(notice);
+    broadcast(notice);
+
+    assertThat(operation.delivered)
+        .extracting(delivery -> delivery.getData().id())
+        .containsExactly(notice.playbackSessionId().toString());
     assertThat(operation.isOpen()).isTrue();
   }
 
@@ -3297,7 +3325,7 @@ class StreamingResolverTest {
     var created = createdPlayback(startPlayback(VideoQuality.AUTO));
     playbackSessions.onTerminalTranscodeFailure(
         TerminalTranscodeFailureEvent.builder()
-            .registration(reg(UUID.fromString(created.streamSessionId())))
+            .registration(registrationOf(created.streamSessionId()))
             .jobAttemptId(UUID.randomUUID())
             .variantLabel("default")
             .failure(failure)
@@ -3882,7 +3910,7 @@ class StreamingResolverTest {
 
     playbackSessions.onTerminalTranscodeFailure(
         TerminalTranscodeFailureEvent.builder()
-            .registration(reg(UUID.fromString(streamId)))
+            .registration(registrationOf(streamId))
             .jobAttemptId(UUID.randomUUID())
             .variantLabel("default")
             .failure(failure)
@@ -4205,9 +4233,16 @@ class StreamingResolverTest {
         .read(READ_PLAYBACK + ".currentFormatAttempt.streamSession.id", String.class);
   }
 
+  private static StreamSessionRegistration registrationOf(String streamSessionId) {
+    return STUB_SERVICE
+        .findSession(UUID.fromString(streamSessionId))
+        .orElseThrow()
+        .getRegistration();
+  }
+
   private static TerminalTranscodeFailureEvent invalidSpecificationOf(String streamSessionId) {
     return TerminalTranscodeFailureEvent.builder()
-        .registration(reg(UUID.fromString(streamSessionId)))
+        .registration(registrationOf(streamSessionId))
         .jobAttemptId(UUID.randomUUID())
         .variantLabel("default")
         .failure(TranscodeFailure.INVALID_SPECIFICATION)
@@ -4828,10 +4863,10 @@ class StreamingResolverTest {
     STUB_SERVICE.setNextResult(buildSession(UUID.randomUUID()));
     beforeTokenEncoding =
         parameters -> {
-          var childId =
-              UUID.fromString(parameters.getClaims().getClaim(TokenClaims.STREAM_SESSION_ID));
+          String childId = parameters.getClaims().getClaim(TokenClaims.STREAM_SESSION_ID);
           playbackSessions.onVideoCopyOutputMismatch(
-              new VideoCopyOutputMismatchEvent(reg(childId), UUID.randomUUID(), "default"));
+              new VideoCopyOutputMismatchEvent(
+                  registrationOf(childId), UUID.randomUUID(), "default"));
           throw new JwtEncodingException("Token signing unavailable");
         };
 
@@ -4841,6 +4876,42 @@ class StreamingResolverTest {
     assertThat(REPLACEMENT_TASKS).hasSize(1);
     REPLACEMENT_TASKS.remove().run();
     assertThat(STUB_SERVICE.getAllSessions()).isEmpty();
+  }
+
+  @Test
+  @DisplayName(
+      "Should keep the restarted playback when the first start cannot be signed after a client"
+          + " stop")
+  void shouldKeepTheRestartedPlaybackWhenTheFirstStartCannotBeSignedAfterAClientStop() {
+    STUB_SERVICE.setNextResult(buildSession(UUID.randomUUID()));
+    var restarted = new AtomicReference<StreamSession>();
+    beforeTokenEncoding =
+        parameters -> {
+          restarted.set(stoppedAndStartedAgain(parameters));
+          throw new JwtEncodingException("Token signing unavailable");
+        };
+
+    assertThatThrownBy(() -> startPlayback(VideoQuality.AUTO))
+        .hasMessageContaining("Token signing unavailable");
+
+    assertThat(STUB_SERVICE.getAllSessions()).containsExactly(restarted.get());
+    assertThat(playbackSessions.holds(restarted.get().getPlaybackSessionId())).isTrue();
+  }
+
+  // As a client does that stops playback and then requests the stream URL again.
+  private StreamSession stoppedAndStartedAgain(JwtEncoderParameters signing) {
+    String streamSessionId = signing.getClaims().getClaim(TokenClaims.STREAM_SESSION_ID);
+    var played = STUB_SERVICE.findSession(UUID.fromString(streamSessionId)).orElseThrow();
+    var playbackId = played.getPlaybackSessionId();
+    var caller = authorizationService.currentIdentity();
+    var again =
+        sessionBuilderLike(played)
+            .playbackSessionId(playbackId)
+            .registration(StreamSessionRegistration.forStartOf(played.getSessionId()))
+            .build();
+    playbackSessions.close(new PlaybackSessionRequest(playbackId, caller));
+    playbackSessions.startAgain(new StartPlaybackSessionAgainCommand(playbackId, caller, again));
+    return again;
   }
 
   @ParameterizedTest(name = "{1}")
@@ -5968,29 +6039,28 @@ class StreamingResolverTest {
 
     @Override
     public boolean startAgain(StreamSession session) {
-      throw new UnsupportedOperationException();
+      return sessions.putIfAbsent(session.getSessionId(), session) == null;
     }
 
     @Override
-    public void destroySession(UUID sessionId) {
-      sessions.remove(sessionId);
+    public void destroySession(StreamSessionRegistration registration) {
+      findSession(registration).ifPresent(ended -> sessions.remove(ended.getSessionId()));
     }
 
     @Override
     public boolean endSessionIfLastAccessedBefore(
-        UUID sessionId, Instant cutoff, Consumer<StreamSession> closeOwningPlaybackSession) {
+        StreamSessionRegistration registration,
+        Instant cutoff,
+        Consumer<StreamSession> closeOwningPlaybackSession) {
       throw new UnsupportedOperationException();
     }
 
     @Override
     public boolean evictSessionIfLastAccessedBefore(
-        UUID sessionId, Instant cutoff, Consumer<StreamSession> closeOwningPlaybackSession) {
+        StreamSessionRegistration registration,
+        Instant cutoff,
+        Consumer<StreamSession> closeOwningPlaybackSession) {
       throw new UnsupportedOperationException();
-    }
-
-    @Override
-    public void destroySession(UUID sessionId, UUID profileId) {
-      destroySession(sessionId);
     }
 
     @Override

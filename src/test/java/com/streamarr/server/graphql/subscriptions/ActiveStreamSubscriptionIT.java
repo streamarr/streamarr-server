@@ -205,27 +205,26 @@ class ActiveStreamSubscriptionIT extends AbstractIntegrationTest {
     }
 
     @Override
-    public void destroySession(UUID sessionId) {
-      registry.removeById(sessionId);
+    public void destroySession(StreamSessionRegistration registration) {
+      registry.remove(registration);
     }
 
     @Override
     public boolean endSessionIfLastAccessedBefore(
-        UUID sessionId, Instant cutoff, Consumer<StreamSession> closeOwningPlaybackSession) {
-      var removed = registry.removeIfLastAccessedBefore(sessionId, cutoff);
+        StreamSessionRegistration registration,
+        Instant cutoff,
+        Consumer<StreamSession> closeOwningPlaybackSession) {
+      var removed = registry.removeIfLastAccessedBefore(registration, cutoff);
       removed.ifPresent(closeOwningPlaybackSession);
       return removed.isPresent();
     }
 
     @Override
     public boolean evictSessionIfLastAccessedBefore(
-        UUID sessionId, Instant cutoff, Consumer<StreamSession> closeOwningPlaybackSession) {
-      return endSessionIfLastAccessedBefore(sessionId, cutoff, closeOwningPlaybackSession);
-    }
-
-    @Override
-    public void destroySession(UUID sessionId, UUID profileId) {
-      destroySession(sessionId);
+        StreamSessionRegistration registration,
+        Instant cutoff,
+        Consumer<StreamSession> closeOwningPlaybackSession) {
+      return endSessionIfLastAccessedBefore(registration, cutoff, closeOwningPlaybackSession);
     }
 
     @Override

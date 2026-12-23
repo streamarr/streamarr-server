@@ -365,7 +365,7 @@ class FetchedAudioTrackDetailsTest {
   private static FetchedAudioTrackChangedEvent fetched(
       PlaybackSessionSnapshot playback, int streamIndex) {
     return new FetchedAudioTrackChangedEvent(
-        reg(playback.currentFormatAttempt().streamSessionId()), streamIndex);
+        playback.currentFormatAttempt().registration(), streamIndex);
   }
 
   private PlaybackDecision.TrackDelivery<AudioFormat> audioOf(PlaybackSessionSnapshot playback) {

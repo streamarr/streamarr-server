@@ -2,7 +2,6 @@ package com.streamarr.server.graphql.subscriptions;
 
 import static com.streamarr.server.fixtures.PlaybackSessionDetailsFixture.hlsStreamSessionDetailsBuilder;
 import static com.streamarr.server.fixtures.PlaybackSessionDetailsFixture.playbackSessionDetailsBuilder;
-import static com.streamarr.server.fixtures.Registrations.reg;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.awaitility.Awaitility.await;
 
@@ -161,7 +160,7 @@ class NatsPlaybackSessionsIT extends AbstractIntegrationTest {
     flush();
     var playbackId = startPlayback(savedMovieFile());
     var playbackSessionId = UUID.fromString(playbackId);
-    var stream = parse(nextReadyMessageOf(published, playbackId).getData()).getPlaybackSession();
+    nextReadyMessageOf(published, playbackId);
 
     events.publishEvent(
         new PlaybackSessionChangedEvent(
@@ -170,7 +169,7 @@ class NatsPlaybackSessionsIT extends AbstractIntegrationTest {
       events.publishEvent(new PlaybackSessionChangedEvent(playbackSessionId));
       transaction.setRollbackOnly();
     });
-    fail(UUID.fromString(stream.getReady().getId()));
+    failTheStreamSessionOf(playbackSessionId);
 
     var first = parse(nextMessageOf(published, playbackId).getData());
     assertThat(first.getPlaybackSession().hasFailed())
@@ -482,10 +481,12 @@ class NatsPlaybackSessionsIT extends AbstractIntegrationTest {
             .formatted(playbackId));
   }
 
-  private void fail(UUID streamSessionId) {
+  private void failTheStreamSessionOf(UUID playbackSessionId) {
+    var playing =
+        playbackSessions.held(playbackSessionId).orElseThrow().snapshot().currentFormatAttempt();
     events.publishEvent(
         TerminalTranscodeFailureEvent.builder()
-            .registration(reg(streamSessionId))
+            .registration(playing.registration())
             .jobAttemptId(UUID.randomUUID())
             .variantLabel("default")
             .failure(TranscodeFailure.INVALID_SPECIFICATION)

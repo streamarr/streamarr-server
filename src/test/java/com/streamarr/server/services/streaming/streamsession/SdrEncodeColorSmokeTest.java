@@ -134,7 +134,7 @@ class SdrEncodeColorSmokeTest {
       if (streamingService != null) {
         streamingService
             .getAllSessions()
-            .forEach(session -> streamingService.destroySession(session.getSessionId()));
+            .forEach(session -> streamingService.destroySession(session.getRegistration()));
       }
     } finally {
       if (workerFixture != null) {

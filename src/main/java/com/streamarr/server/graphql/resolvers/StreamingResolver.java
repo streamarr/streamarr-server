@@ -115,7 +115,8 @@ public class StreamingResolver {
     try {
       return toPlaybackDto(session);
     } catch (RuntimeException exception) {
-      playbackSessions.abandonStart(session.playbackSessionId());
+      playbackSessions.abandonStart(
+          session.playbackSessionId(), session.currentFormatAttempt().registration());
       throw exception;
     }
   }
@@ -477,21 +478,16 @@ public class StreamingResolver {
       @InputArgument String playbackSessionId, DataFetchingEnvironment field) {
     var request = subscriptionRequest(playbackSessionId);
     var deliveries = new FinishedExtractionDeliveries(request, field);
-    if (!finishedSubtitleExtractions.crossesServerInstances()) {
-      return noticesHeldHere(request)
-          .handle((notice, delivery) -> deliveries.each(notice).ifPresent(delivery::next));
-    }
-
-    return finishedSubtitleExtractions
-        .owned(request.playbackSessionId(), request.identity().playbackAuthority())
+    return noticesFor(request)
         .handle((notice, delivery) -> deliveries.once(notice).ifPresent(delivery::next));
   }
 
-  // Only the playback session's own caller registers for its notices. Any other operation is
-  // open and registered under no key, so no notice can end it and tell its caller that the
-  // playback session exists.
-  private Flux<FinishedSubtitleExtractions.Notice> noticesHeldHere(PlaybackSessionRequest request) {
-    if (playbackSessions.access(request).isEmpty()) {
+  // Without NATS, only the playback session's own caller registers for its notices. Any other
+  // operation is open and registered under no key, so no notice can end it and tell its caller that
+  // the playback session exists.
+  private Flux<FinishedSubtitleExtractions.Notice> noticesFor(PlaybackSessionRequest request) {
+    if (!finishedSubtitleExtractions.crossesServerInstances()
+        && playbackSessions.access(request).isEmpty()) {
       return finishedSubtitleExtractions.unowned();
     }
 
@@ -516,13 +512,9 @@ public class StreamingResolver {
     private final DataFetchingEnvironment field;
     private final Set<UUID> delivered = new HashSet<>();
 
-    private Optional<DataFetcherResult<PlaybackSessionDto>> each(
-        FinishedSubtitleExtractions.Notice notice) {
-      return read(notice, UnaryOperator.identity());
-    }
-
-    // A stream session can be told again: by another server instance after a move (ADR 0119), or
-    // here once its publication failed. It counts once a delivery reads without errors.
+    // A stream session can be told again: when it starts again, by another server instance after a
+    // move (ADR 0119), or here once its publication failed. It counts once a delivery reads without
+    // errors.
     private Optional<DataFetcherResult<PlaybackSessionDto>> once(
         FinishedSubtitleExtractions.Notice notice) {
       var told = notice.streamSessionId();

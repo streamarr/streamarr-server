@@ -479,7 +479,7 @@ class HeldSegmentRequestConcurrencyIT {
       assertThat(deliveryEvents.getEventsOfType(RequestedVariantHardwareEncoderFailedEvent.class))
           .containsExactly(
               RequestedVariantHardwareEncoderFailedEvent.builder()
-                  .streamSessionId(session.getSessionId())
+                  .registration(session.getRegistration())
                   .variantLabel("480p")
                   .build());
     }
@@ -511,7 +511,7 @@ class HeldSegmentRequestConcurrencyIT {
 
   // Removes the session and forgets it, as destroying the session does.
   private void destroy(UUID sessionId) {
-    registry.removeById(sessionId);
+    registry.remove(reg(sessionId));
     rig.coordinator().forgetSession(reg(sessionId));
   }
 
