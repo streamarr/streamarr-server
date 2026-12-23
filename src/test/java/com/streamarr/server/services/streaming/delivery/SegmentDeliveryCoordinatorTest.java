@@ -3219,7 +3219,7 @@ class SegmentDeliveryCoordinatorTest {
       holding.awaitHeldStop();
       try (var removal = BoundedTask.start(() -> lifecycle.removeSession(id))) {
         assertThat(removal.await(Duration.ofSeconds(2))).isPresent();
-        lifecycle.stopForDestroy(id);
+        lifecycle.stopForDestroy(reg(id));
         coordinator.forgetSession(id);
       } finally {
         holding.releaseHeldStop();

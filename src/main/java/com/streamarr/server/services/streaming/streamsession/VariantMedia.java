@@ -3,6 +3,7 @@ package com.streamarr.server.services.streaming.streamsession;
 import com.streamarr.server.domain.streaming.MediaSegmentTimeline;
 import com.streamarr.server.domain.streaming.MediaTimeRange;
 import com.streamarr.server.domain.streaming.StreamSession;
+import com.streamarr.server.domain.streaming.StreamSessionRegistration;
 import com.streamarr.server.domain.streaming.TranscodeHandle;
 import com.streamarr.server.properties.StreamingProperties;
 import com.streamarr.server.services.streaming.RuntimeStreamSessionRegistry;
@@ -50,6 +51,10 @@ record VariantMedia(@NonNull StreamSession session, @NonNull String label, @NonN
 
   UUID id() {
     return session.getSessionId();
+  }
+
+  StreamSessionRegistration registration() {
+    return session.getRegistration();
   }
 
   Optional<VariantMedia> refresh(RuntimeStreamSessionRegistry registry) {

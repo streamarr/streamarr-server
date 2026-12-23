@@ -273,7 +273,7 @@ public class SeekPriority {
       return Optional.empty();
     }
 
-    return transcodeExecutor.runningExecutionTarget(session.getSessionId(), variantLabel);
+    return transcodeExecutor.runningExecutionTarget(session.getRegistration(), variantLabel);
   }
 
   /**

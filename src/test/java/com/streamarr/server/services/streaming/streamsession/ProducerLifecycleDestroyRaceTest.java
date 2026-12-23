@@ -61,7 +61,7 @@ class ProducerLifecycleDestroyRaceTest {
 
       var destroy =
           executor.submit(
-              () -> raceGate.runDestroy(() -> lifecycle.stopForDestroy(session.getSessionId())));
+              () -> raceGate.runDestroy(() -> lifecycle.stopForDestroy(session.getRegistration())));
       raceGate.awaitDestroyReady();
 
       transcodeExecutor.releaseStart();

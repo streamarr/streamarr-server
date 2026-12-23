@@ -1387,7 +1387,7 @@ class ProducerLifecycleServiceTest {
 
     beforeLookup.add(() -> {
       assertThat(lifecycle.removeSession(id)).isPresent();
-      lifecycle.stopForDestroy(id);
+      lifecycle.stopForDestroy(reg(id));
       lifecycle.forgetRecovery(id);
     });
 
@@ -1615,7 +1615,7 @@ class ProducerLifecycleServiceTest {
     recover(earlier);
     var attempt = first.getVariantHandle("480p").orElseThrow().attemptId();
     assertThat(lifecycle.removeSession(id)).isPresent();
-    lifecycle.stopForDestroy(id);
+    lifecycle.stopForDestroy(reg(id));
     lifecycle.forgetRecovery(id);
     clock.advance(Duration.ofMinutes(1));
     var next = defaultLadderSessionBuilder().sessionId(id).build();
@@ -2906,7 +2906,7 @@ class ProducerLifecycleServiceTest {
   void shouldStopEveryProducerUnderTheSessionMutexWhenDestroying() {
     var session = startedSession();
 
-    lifecycle.stopForDestroy(session.getSessionId());
+    lifecycle.stopForDestroy(session.getRegistration());
 
     assertThat(transcodeExecutor.getStopped()).contains(session.getSessionId());
     assertThat(transcodeExecutor.isRunning(session.getSessionId(), StreamSession.defaultVariant()))
