@@ -1,14 +1,17 @@
 package com.streamarr.server.services.streaming.playbacksession;
 
+import com.streamarr.server.services.streaming.playbacksession.FailedFormatAttempt.StreamSessionOutput;
+import java.util.Optional;
 import lombok.Builder;
 import lombok.NonNull;
 
 /**
- * A stream session that a track switch or a recovery replaced: the output it played, on the choice
- * it played, and whether it was a switch's stream session that stored no media segment.
+ * A stream session whose place another format attempt took: the output and the choice that it
+ * played, and whether it was a switch's stream session that stored no media segment.
  */
 @Builder
 record RetiredStreamSession(
-    @NonNull FailedFormatAttempt.StreamSessionOutput output,
+    // Empty while it still started. The worker's report of a failure then brings the output.
+    @NonNull Optional<StreamSessionOutput> output,
     @NonNull PlayingChoice playing,
     boolean startingTrackSwitch) {}

@@ -1951,6 +1951,30 @@ class SubtitleTrackSwitchTest {
     assertThatTheEarlierSubtitleChoicePlaysAgain(encoding);
   }
 
+  // The worker still runs the replacement until its creation returns, so it can report the hardware
+  // encoder after the client's report and before the earlier choice starts.
+  @Test
+  @DisplayName(
+      "Should start the earlier subtitle choice on another encoder when the replacement's hardware"
+          + " encoder fails after the client reported that the replacement failed while it starts")
+  void shouldStartTheEarlierChoiceOnAnotherEncoderWhenTheEncoderFailsAfterTheClientsReport() {
+    var encoding = startEncodingAfterAFailedCopy();
+    storeExtraction(ENGLISH);
+    var queued = new ArrayDeque<Runnable>();
+    laterFormatAttempts = queued::add;
+    streams.whileNextSessionStarts(() -> {
+      var replacement = creations.getLast().registration();
+      reportTheFormatFailureOf(encoding, replacement.streamSessionId());
+      failTheHardwareEncoderOf(replacement);
+    });
+
+    switchTo(encoding, OptionalInt.of(0));
+    queued.forEach(Runnable::run);
+
+    assertThatTheEarlierSubtitleChoicePlaysAgain(encoding);
+    assertThat(creations.getLast().excludedHardwareEncodeCodecFamilies()).containsExactly("h264");
+  }
+
   // The announcement names the replacement while the encode that it replaces still ends.
   @Test
   @DisplayName(

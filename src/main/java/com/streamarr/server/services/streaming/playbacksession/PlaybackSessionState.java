@@ -49,8 +49,8 @@ record PlaybackSessionState(
     @NonNull List<StreamSessionFacts> readyAttempts,
     // Every stream session that a close ends.
     @NonNull Set<StreamSessionRegistration> streamSessions,
-    // Each stream session that a track switch or a recovery replaced while it played. A failure
-    // report reaches the playback session through it until the playback session closes.
+    // Each stream session that a track switch or a recovery replaced while it played or started. A
+    // failure report reaches the playback session through it until the playback session closes.
     @NonNull Map<StreamSessionRegistration, RetiredStreamSession> retired) {
 
   enum Status {
@@ -206,23 +206,33 @@ record PlaybackSessionState(
   }
 
   /**
-   * {@code next} takes the place of the current format attempt. A stream session that played until
-   * then retires, unless it found its normal end (ADR 0107).
+   * {@code next} takes the place of the current format attempt. A stream session that played or
+   * started until then retires, unless it found its normal end (ADR 0107).
    */
   PlaybackSessionState followedBy(@NonNull CurrentFormatAttempt next) {
-    if (!(current instanceof CurrentFormatAttempt.Ready replaced) || replaced.endedNormally()) {
+    if (!retiresFor(next)) {
       return toBuilder().current(next).build();
     }
 
     var withTheReplaced = new HashMap<>(retired);
     withTheReplaced.put(
-        replaced.registration(),
+        current.registration(),
         RetiredStreamSession.builder()
-            .output(StreamSessionOutput.of(replaced.streamSession()))
-            .playing(replaced.choice())
-            .startingTrackSwitch(trackSwitches.startingOn(replaced.registration()).isPresent())
+            .output(outputOfTheReadyAttempt())
+            .playing(current.choice())
+            .startingTrackSwitch(trackSwitches.startingOn(current.registration()).isPresent())
             .build());
     return toBuilder().current(next).retired(withTheReplaced).build();
+  }
+
+  // A pending format attempt that starts or fails keeps its stream session.
+  private boolean retiresFor(CurrentFormatAttempt next) {
+    return switch (current) {
+      case CurrentFormatAttempt.Ready playing -> !playing.endedNormally();
+      case CurrentFormatAttempt.Pending pending ->
+          !pending.registration().equals(next.registration());
+      case CurrentFormatAttempt.Failed _ -> false;
+    };
   }
 
   /**
@@ -641,7 +651,7 @@ record PlaybackSessionState(
       @NonNull StreamSessionRegistration next) {
     var late = Optional.ofNullable(retired.get(failure.registration()));
     if (late.isPresent()) {
-      return learningTheLateFailure(late.get(), failure);
+      return learningTheLateFailure(failure, late.get(), late.get().output().or(() -> output));
     }
 
     // What the playback session ignores outside a switch changes nothing during one either.
@@ -662,20 +672,23 @@ record PlaybackSessionState(
   // The failure of a retired stream session enters the history and starts no format attempt. A
   // failure that returns a switch's stream session before its first segment adds none (ADR 0106).
   private PlaybackSessionState learningTheLateFailure(
-      RetiredStreamSession late, StreamSessionFailure failure) {
+      StreamSessionFailure failure,
+      RetiredStreamSession late,
+      Optional<StreamSessionOutput> output) {
     var history = formatFailureHistory.withStreamsEndingEarly(failure.streamsWithoutSamples());
+    var encode = encodeIn(output);
     if (failure instanceof StreamSessionFailure.RequestedVariantHardwareEncoderFailed
-        && late.output() instanceof FailedFormatAttempt.Encode encode) {
-      history = history.withFailedHardwareEncoder(encode.codecFamily());
+        && encode.isPresent()) {
+      history = history.withFailedHardwareEncoder(encode.get().codecFamily());
     }
 
     var learned = with(history);
-    if (late.startingTrackSwitch() && failure.returnsAStartingTrackSwitch()) {
+    if (output.isEmpty() || (late.startingTrackSwitch() && failure.returnsAStartingTrackSwitch())) {
       return learned;
     }
 
     return failure
-        .failedFormatAttempt(Optional.of(late.output()))
+        .failedFormatAttempt(output)
         .map(failed -> learned.learning(failed, late.playing()))
         .orElse(learned);
   }

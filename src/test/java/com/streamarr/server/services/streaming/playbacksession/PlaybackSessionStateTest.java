@@ -41,6 +41,8 @@ class PlaybackSessionStateTest {
       StreamSessionRegistration.forNewStreamSession();
   private static final StreamSessionRegistration NEXT =
       StreamSessionRegistration.forNewStreamSession();
+  private static final StreamSessionRegistration LATER =
+      StreamSessionRegistration.forNewStreamSession();
   private static final ShortCopy EVERY_SOURCE_STREAM_ENDED =
       new ShortCopy(4, Duration.ofSeconds(24), true);
 
@@ -98,13 +100,36 @@ class PlaybackSessionStateTest {
   }
 
   @Test
-  @DisplayName("Should retire no stream session when the replaced format attempt never started")
-  void shouldRetireNoStreamSessionWhenTheReplacedFormatAttemptNeverStarted() {
+  @DisplayName("Should follow the late failures of a start when another format attempt replaced it")
+  void shouldFollowTheLateFailuresOfAStartWhenAnotherFormatAttemptReplacedIt() {
     var next =
         playing().with(pendingOn(PLAYING)).withStreamSession(NEXT).followedBy(pendingOn(NEXT));
 
-    assertThat(next.retired()).isEmpty();
     assertThat(next.followed()).containsExactly(NEXT);
+    assertThat(next.followedForAFailure()).containsExactly(PLAYING);
+  }
+
+  @Test
+  @DisplayName("Should retire no stream session when the pending format attempt fails")
+  void shouldRetireNoStreamSessionWhenThePendingFormatAttemptFails() {
+    var failed = playing().with(pendingOn(PLAYING)).followedBy(failedOn(PLAYING));
+
+    assertThat(failed.retired()).isEmpty();
+  }
+
+  @Test
+  @DisplayName(
+      "Should learn nothing when the client reports a replaced start that no worker reported")
+  void shouldLearnNothingWhenTheClientReportsAReplacedStartThatNoWorkerReported() {
+    var next =
+        playing().with(pendingOn(PLAYING)).withStreamSession(NEXT).followedBy(pendingOn(NEXT));
+    var report =
+        new StreamSessionFailure.ClientReportedFormatError(
+            PLAYING, PlaybackFormatFailure.DECODE_ERROR);
+
+    var after = next.recoveringOrHoldingBack(report, Optional.empty(), LATER);
+
+    assertThat(after).isEqualTo(next);
   }
 
   @Test
@@ -199,7 +224,7 @@ class PlaybackSessionStateTest {
 
   private static RetiredStreamSession aRetiredCopy() {
     return RetiredStreamSession.builder()
-        .output(new FailedFormatAttempt.Copy())
+        .output(Optional.of(new FailedFormatAttempt.Copy()))
         .playing(AUTO)
         .build();
   }
