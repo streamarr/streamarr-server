@@ -106,16 +106,15 @@ record PlayedMedia(
                     new AudioTrackNeed.AnotherRendition(track, Optional.of(named.rendition())),
                     subtitle);
               })
-              .orElseGet(() ->
-                  new AudioTrackNeed.Refused(
-                      new AudioTrackSwitchRejection.AudioRenditionNotFound()));
+              .orElseGet(
+                  () -> new AudioTrackNeed.Refused(new TrackSwitchError.AudioRenditionNotFound()));
     };
   }
 
   private AudioTrackNeed needOfTheTrack(ChosenTrack.Audio track, SubtitleTrackChoice subtitle) {
     var trackPosition = track.trackPosition();
     if (trackPosition < 0 || trackPosition >= streamSession.mediaProbe().audioStreams().size()) {
-      return new AudioTrackNeed.Refused(new AudioTrackSwitchRejection.AudioTrackNotInFile());
+      return new AudioTrackNeed.Refused(new TrackSwitchError.AudioTrackNotInFile());
     }
 
     if (streamSession.delivery() instanceof StreamSessionFacts.DirectPlay(var playing)

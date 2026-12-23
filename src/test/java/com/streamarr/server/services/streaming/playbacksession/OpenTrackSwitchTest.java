@@ -41,8 +41,8 @@ class OpenTrackSwitchTest {
       StreamSessionRegistration.forNewStreamSession();
   private static final StreamSessionRegistration RECOVERY =
       StreamSessionRegistration.forNewStreamSession();
-  private static final ReplacementFailure.Refusal NO_CAPACITY =
-      new ReplacementFailure.StreamSessionRefused(
+  private static final TrackSwitchError.Refusal NO_CAPACITY =
+      new TrackSwitchError.StreamSessionRefused(
           new CreateStreamSessionRejection.TranscodeCapacityUnavailable());
   private static final StreamSessionFailure REPLACED_COPY_FAILED =
       new StreamSessionFailure.CopyFailed(
@@ -194,7 +194,7 @@ class OpenTrackSwitchTest {
   @Test
   @DisplayName("Should end with its own failure when a failure that it held back recovers nothing")
   void shouldEndWithItsOwnFailureWhenAFailureThatItHeldBackRecoversNothing() {
-    var trackNotServed = new ReplacementFailure.TrackNotServed();
+    var trackNotServed = new TrackSwitchError.TrackNotServed();
 
     var ended = besideTheReplacedCopy().holdingBack(REPLACED_COPY_FAILED).abandoned(trackNotServed);
 
@@ -207,7 +207,7 @@ class OpenTrackSwitchTest {
     var ended =
         besideTheReplacedCopy()
             .holdingBack(REPLACED_COPY_FAILED)
-            .abandoned(new ReplacementFailure.TrackNotServed())
+            .abandoned(new TrackSwitchError.TrackNotServed())
             .gaveWayToTheRecovery();
 
     assertThat(ended.stage()).isEqualTo(new OpenTrackSwitch.GaveWayToTheRecovery());
@@ -309,7 +309,7 @@ class OpenTrackSwitchTest {
   @DisplayName("Should leave after its answer when it ended beside the replaced stream session")
   void shouldLeaveAfterItsAnswerWhenItEndedBesideTheReplacedStreamSession() {
     var onTheReplaced = pendingOn(replaced);
-    var failure = new ReplacementFailure.StreamSessionFailed();
+    var failure = new TrackSwitchError.StreamSessionFailed();
 
     assertThat(besideTheReplacedCopy().abandoned(failure).staysAfterItsAnswer(onTheReplaced))
         .isFalse();
@@ -407,7 +407,7 @@ class OpenTrackSwitchTest {
         besideACopy(),
         new OpenTrackSwitch.Returned(RETURN),
         new OpenTrackSwitch.Refused(NO_CAPACITY, Optional.empty()),
-        new OpenTrackSwitch.Abandoned(new ReplacementFailure.TrackNotServed()),
+        new OpenTrackSwitch.Abandoned(new TrackSwitchError.TrackNotServed()),
         new OpenTrackSwitch.GaveWayToTheRecovery());
   }
 
@@ -416,7 +416,7 @@ class OpenTrackSwitchTest {
         new OpenTrackSwitch.Started(),
         new OpenTrackSwitch.Returned(RETURN),
         new OpenTrackSwitch.Refused(NO_CAPACITY, Optional.of(RETURN)),
-        new OpenTrackSwitch.Abandoned(new ReplacementFailure.TrackNotServed()),
+        new OpenTrackSwitch.Abandoned(new TrackSwitchError.TrackNotServed()),
         new OpenTrackSwitch.GaveWayToTheRecovery());
   }
 
@@ -444,7 +444,7 @@ class OpenTrackSwitchTest {
         new OpenTrackSwitch.Starting(),
         new OpenTrackSwitch.Started(),
         new OpenTrackSwitch.Refused(NO_CAPACITY, Optional.empty()),
-        new OpenTrackSwitch.Abandoned(new ReplacementFailure.TrackNotServed()),
+        new OpenTrackSwitch.Abandoned(new TrackSwitchError.TrackNotServed()),
         new OpenTrackSwitch.GaveWayToTheRecovery());
   }
 

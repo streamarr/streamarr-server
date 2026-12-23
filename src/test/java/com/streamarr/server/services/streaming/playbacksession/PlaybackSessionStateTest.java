@@ -7,18 +7,29 @@ import static com.streamarr.server.fixtures.StreamSessionFixture.identityFor;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatIllegalArgumentException;
 
+import com.streamarr.server.domain.streaming.RenditionName;
 import com.streamarr.server.domain.streaming.ShortCopy;
 import com.streamarr.server.domain.streaming.StreamSessionFacts;
 import com.streamarr.server.domain.streaming.StreamSessionRegistration;
+import com.streamarr.server.domain.streaming.StreamSessionSubtitles;
+import com.streamarr.server.domain.streaming.SubtitleRendition;
 import com.streamarr.server.domain.streaming.VideoFormatConstraint;
 import com.streamarr.server.domain.streaming.VideoQuality;
 import com.streamarr.server.fixtures.PlaybackSessionFixture;
 import com.streamarr.server.services.auth.AuthenticatedIdentity;
+import com.streamarr.server.services.streaming.CreateStreamSessionCommand;
+import com.streamarr.server.services.streaming.CreateStreamSessionRejection;
 import com.streamarr.server.services.streaming.SubtitleTrackChoice;
 import com.streamarr.server.services.streaming.playbacksession.PlannedStreamSession.BudgetUse;
+import com.streamarr.server.services.streaming.playbacksession.PlaybackSessionEvent.NotStarted;
+import com.streamarr.server.services.streaming.playbacksession.PlaybackSessionEvent.StreamSessionNotStarted;
+import com.streamarr.server.services.streaming.playbacksession.PlaybackSessionEvent.StreamSessionStarted;
+import com.streamarr.server.services.streaming.playbacksession.PlaybackSessionEvent.TrackSwitchRequested;
+import com.streamarr.server.services.streaming.playbacksession.PlaybackSessionEvent.WorkerReportedFailure;
 import com.streamarr.server.services.streaming.playbacksession.PlaybackSessionState.PlaybackSessionStateBuilder;
 import com.streamarr.server.services.streaming.playbacksession.PlaybackSessionState.Status;
 import java.time.Duration;
+import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
@@ -41,8 +52,26 @@ class PlaybackSessionStateTest {
       StreamSessionRegistration.forNewStreamSession();
   private static final StreamSessionRegistration NEXT =
       StreamSessionRegistration.forNewStreamSession();
+  private static final StreamSessionRegistration LATER =
+      StreamSessionRegistration.forNewStreamSession();
+  private static final CreateStreamSessionRejection NO_CAPACITY =
+      new CreateStreamSessionRejection.TranscodeCapacityUnavailable();
+  // What readers get for the format attempt that plays.
+  private static final PlaybackFormatAttempt SHOWN =
+      new PlaybackFormatAttempt.Ready(
+          copySessionBuilder(defaultProbeBuilder().build()).registration(PLAYING).build());
   private static final ShortCopy EVERY_SOURCE_STREAM_ENDED =
       new ShortCopy(4, Duration.ofSeconds(24), true);
+  private static final Duration VIEWER_POSITION = Duration.ofSeconds(95);
+  private static final StreamSessionSubtitles ENGLISH_SUBTITLES =
+      StreamSessionSubtitles.of(
+          UUID.randomUUID(),
+          List.of(
+              SubtitleRendition.builder()
+                  .trackNumber(0)
+                  .name(new RenditionName("English", Set.of()))
+                  .languageTag(Optional.empty())
+                  .build()));
 
   @ParameterizedTest(name = "{0}")
   @MethodSource("statesThatNoPlaybackSessionReaches")
@@ -78,9 +107,10 @@ class PlaybackSessionStateTest {
   @Test
   @DisplayName("Should retire the stream session that played when another format attempt follows")
   void shouldRetireTheStreamSessionThatPlayedWhenAnotherFormatAttemptFollows() {
-    var next = playing().withStreamSession(NEXT).followedBy(pendingOn(NEXT));
+    var next = playing().after(aFailedCopyOn(PLAYING, NEXT)).state();
 
-    assertThat(next.current()).isEqualTo(pendingOn(NEXT));
+    assertThat(next.current()).isInstanceOf(CurrentFormatAttempt.Pending.class);
+    assertThat(next.current().registration()).isEqualTo(NEXT);
     assertThat(next.retired()).isEqualTo(Map.of(PLAYING, aRetiredCopy()));
     assertThat(next.followed()).containsExactly(NEXT);
     assertThat(next.followedForAFailure()).containsExactly(PLAYING);
@@ -90,36 +120,75 @@ class PlaybackSessionStateTest {
   @Test
   @DisplayName("Should retire no stream session when the one that played ended normally")
   void shouldRetireNoStreamSessionWhenTheOneThatPlayedEndedNormally() {
-    var ended = playing().with(readyOn(PLAYING).knowing(Optional.of(EVERY_SOURCE_STREAM_ENDED)));
+    var ended =
+        switching()
+            .after(
+                new PlaybackSessionEvent.StreamSessionsFound(
+                    Optional.of(EVERY_SOURCE_STREAM_ENDED), false))
+            .state();
 
-    var next = ended.withStreamSession(NEXT).followedBy(pendingOn(NEXT));
+    var next = ended.after(startOf(aCopyWithEnglishSubtitles(NEXT))).state();
 
+    assertThat(next.current().registration()).isEqualTo(NEXT);
     assertThat(next.retired()).isEmpty();
   }
 
   @Test
   @DisplayName("Should retire no stream session when the replaced format attempt never started")
   void shouldRetireNoStreamSessionWhenTheReplacedFormatAttemptNeverStarted() {
-    var next =
-        playing().with(pendingOn(PLAYING)).withStreamSession(NEXT).followedBy(pendingOn(NEXT));
+    var next = starting().after(aFailedCopyOn(PLAYING, NEXT)).state();
 
     assertThat(next.retired()).isEmpty();
     assertThat(next.followed()).containsExactly(NEXT);
   }
 
   @Test
+  @DisplayName("Should count as an access when the stream session of a track switch starts")
+  void shouldCountAsAnAccessWhenTheStreamSessionOfATrackSwitchStarts() {
+    var completed = switching().after(startOf(aCopyWithEnglishSubtitles(NEXT)));
+
+    assertThat(completed.state().current().registration()).isEqualTo(NEXT);
+    assertThat(completed.countsAsAccess()).isTrue();
+  }
+
+  @Test
+  @DisplayName("Should count as an access when a switch names a replaced stream session")
+  void shouldCountAsAnAccessWhenASwitchNamesAReplacedStreamSession() {
+    var playing = playing();
+    var request = aSwitchDuring(LATER);
+
+    var refused = playing.after(request);
+
+    assertThat(refused.state().failureOf(request.request().id()))
+        .contains(new TrackSwitchError.StreamSessionReplaced(playing.snapshot(SHOWN)));
+    assertThat(refused.countsAsAccess()).isTrue();
+  }
+
+  @Test
+  @DisplayName("Should count no access when the streaming service refuses a format attempt")
+  void shouldCountNoAccessWhenTheStreamingServiceRefusesAFormatAttempt() {
+    var ended = starting().after(aRefusalOf(PLAYING, NEXT));
+
+    assertThat(ended.state().current()).isInstanceOf(CurrentFormatAttempt.Failed.class);
+    assertThat(ended.countsAsAccess()).isFalse();
+  }
+
+  @Test
   @DisplayName("Should follow both stream sessions when a switch starts beside the playing one")
   void shouldFollowBothStreamSessionsWhenASwitchStartsBesideThePlayingOne() {
-    var switching = playing().withStreamSession(NEXT).with(aSwitchBeside(PLAYING));
-
-    assertThat(switching.followed()).containsExactlyInAnyOrder(PLAYING, NEXT);
+    assertThat(switching().followed()).containsExactlyInAnyOrder(PLAYING, NEXT);
   }
 
   @Test
   @DisplayName("Should follow only the late failures when playback failed")
   void shouldFollowOnlyTheLateFailuresWhenPlaybackFailed() {
-    var failed = playing().followedBy(failedOn(PLAYING));
+    var failure =
+        new StreamSessionFailure.TranscodeFailedTerminally(
+            PLAYING, new PlaybackSessionFailure.InvalidSpecification());
 
+    var failed = playing().after(aReportOf(failure, aCopy(PLAYING), NEXT)).state();
+
+    assertThat(failed.current()).isInstanceOf(CurrentFormatAttempt.Failed.class);
     assertThat(failed.followed()).isEmpty();
     assertThat(failed.followedForAFailure()).containsExactly(PLAYING);
   }
@@ -127,17 +196,58 @@ class PlaybackSessionStateTest {
   @Test
   @DisplayName("Should follow no stream session when the playback session closed")
   void shouldFollowNoStreamSessionWhenThePlaybackSessionClosed() {
-    var closed =
-        playing().withStreamSession(NEXT).followedBy(pendingOn(NEXT)).toBuilder()
-            .status(Status.CLOSED)
-            .build();
+    var recovering = playing().after(aFailedCopyOn(PLAYING, NEXT)).state();
+
+    var closed = recovering.after(new PlaybackSessionEvent.Closed()).state();
 
     assertThat(closed.followed()).isEmpty();
     assertThat(closed.followedForAFailure()).isEmpty();
     assertThat(closed.streamSessions()).containsExactlyInAnyOrder(PLAYING, NEXT);
   }
 
+  // Every call into the playback session brings these findings.
+  @Test
+  @DisplayName("Should stay the same state when its stream sessions found nothing new")
+  void shouldStayTheSameStateWhenItsStreamSessionsFoundNothingNew() {
+    var findings =
+        new PlaybackSessionEvent.StreamSessionsFound(Optional.of(EVERY_SOURCE_STREAM_ENDED), true);
+    var knowing = playing().after(findings).state();
+
+    assertThat(knowing.after(findings).state()).isSameAs(knowing);
+  }
+
+  @Test
+  @DisplayName("Should change nothing when it starts again while it already shows its activity")
+  void shouldChangeNothingWhenItStartsAgainWhileItAlreadyShowsItsActivity() {
+    var showing = startedAgain().after(new PlaybackSessionEvent.StartedAgain()).state();
+
+    var after = showing.after(new PlaybackSessionEvent.StartedAgain());
+
+    assertThat(after).isEqualTo(Transition.quiet(showing));
+  }
+
+  // The switch's answer then says why its stream session did not start.
+  @Test
+  @DisplayName(
+      "Should give a switch beside what plays its command when the playback session closed")
+  void shouldGiveASwitchBesideWhatPlaysItsCommandWhenThePlaybackSessionClosed() {
+    var closed = switching().after(new PlaybackSessionEvent.Closed()).state();
+
+    assertThat(closed.commandFor(NEXT))
+        .map(CreateStreamSessionCommand::registration)
+        .contains(NEXT);
+  }
+
+  // The viewer switches to a subtitle track that the copy does not serve.
+  private static PlaybackSessionState switching() {
+    return playing().after(aSwitchToEnglishSubtitles()).state();
+  }
+
   private static PlaybackSessionState playing() {
+    return starting().after(startOf(aCopy(PLAYING))).state();
+  }
+
+  private static PlaybackSessionState starting() {
     var command = PlaybackSessionFixture.startPlaybackBuilder().identity(VIEWER).build();
     return PlaybackSessionState.startingBuilder()
         .first(planned(PLAYING))
@@ -146,8 +256,7 @@ class PlaybackSessionStateTest {
                 new SubtitleTrackChoice.LanguagePreferences(), Optional.empty()))
         .origin(originBuilder().command(Optional.of(command)).build())
         .recoveryPolicy(new FormatRecoveryPolicy(3))
-        .build()
-        .with(readyOn(PLAYING));
+        .build();
   }
 
   private static PlaybackSessionState startedAgain() {
@@ -166,22 +275,64 @@ class PlaybackSessionStateTest {
         .firstStreamSession(PLAYING);
   }
 
-  private static CurrentFormatAttempt.Ready readyOn(StreamSessionRegistration registration) {
-    return CurrentFormatAttempt.Ready.playing(aCopy(registration), planned(registration));
+  private static StreamSessionStarted startOf(StreamSessionFacts streamSession) {
+    return new StreamSessionStarted(streamSession, true, LATER);
+  }
+
+  private static StreamSessionNotStarted aRefusalOf(
+      StreamSessionRegistration registration, StreamSessionRegistration next) {
+    return new StreamSessionNotStarted(registration, new NotStarted.Refused(NO_CAPACITY), next);
+  }
+
+  private static WorkerReportedFailure aFailedCopyOn(
+      StreamSessionRegistration registration, StreamSessionRegistration next) {
+    var failure =
+        new StreamSessionFailure.CopyFailed(
+            registration, new PlaybackSessionFailure.OutputMismatch());
+    return aReportOf(failure, aCopy(registration), next);
+  }
+
+  private static WorkerReportedFailure aReportOf(
+      StreamSessionFailure failure, StreamSessionFacts failed, StreamSessionRegistration next) {
+    var reported =
+        ReportedStreamSession.builder()
+            .streamSession(Optional.of(failed))
+            .endedNormally(false)
+            .build();
+    return new WorkerReportedFailure(failure, reported, next);
+  }
+
+  private static TrackSwitchRequested aSwitchToEnglishSubtitles() {
+    return aSwitchDuring(PLAYING);
+  }
+
+  private static TrackSwitchRequested aSwitchDuring(StreamSessionRegistration named) {
+    var request =
+        TrackSwitchRequest.Subtitle.builder()
+            .id(TrackSwitchId.random())
+            .streamSessionId(named.streamSessionId())
+            .track(new ChosenTrack.Subtitle(new SubtitleTrackChoice.AtPosition(0), VIEWER_POSITION))
+            .next(NEXT)
+            .build();
+    return new TrackSwitchRequested(request, SHOWN);
   }
 
   private static CurrentFormatAttempt pendingOn(StreamSessionRegistration registration) {
     return CurrentFormatAttempt.Pending.of(planned(registration), Optional.empty());
   }
 
-  private static CurrentFormatAttempt failedOn(StreamSessionRegistration registration) {
-    return new CurrentFormatAttempt.Failed(
-        registration, new PlaybackSessionFailure.InvalidSpecification(), AUTO);
-  }
-
   private static StreamSessionFacts aCopy(StreamSessionRegistration registration) {
     return copySessionBuilder(defaultProbeBuilder().build())
         .registration(registration)
+        .build()
+        .facts();
+  }
+
+  private static StreamSessionFacts aCopyWithEnglishSubtitles(
+      StreamSessionRegistration registration) {
+    return copySessionBuilder(defaultProbeBuilder().build())
+        .registration(registration)
+        .subtitles(ENGLISH_SUBTITLES)
         .build()
         .facts();
   }
@@ -214,7 +365,7 @@ class PlaybackSessionStateTest {
     var trackSwitch =
         OpenTrackSwitch.builder()
             .id(TrackSwitchId.random())
-            .track(new ChosenTrack.Audio(1, Duration.ofSeconds(95)))
+            .track(new ChosenTrack.Audio(1, VIEWER_POSITION))
             .earlierChoices(
                 ViewerChoices.startingOn(
                     new SubtitleTrackChoice.LanguagePreferences(), Optional.empty()))

@@ -27,6 +27,13 @@ record PlannedStreamSession(
     SPENDS_NO_FORMAT_ATTEMPT
   }
 
+  /**
+   * Whether it continues an encode whose hardware encoder failed, which only encodes (ADR 0044).
+   */
+  boolean continuesInSoftware() {
+    return widestVideoFormatConstraint == VideoFormatConstraint.ENCODE_ONLY;
+  }
+
   boolean spendsAFormatAttempt() {
     return budgetUse == BudgetUse.SPENDS_A_FORMAT_ATTEMPT;
   }

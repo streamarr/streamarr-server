@@ -22,5 +22,5 @@ sealed interface AudioTrackNeed {
   /** A playback session started again decides no other stream session (ADR 0119). */
   record AnotherPlaybackSession() implements AudioTrackNeed {}
 
-  record Refused(@NonNull AudioTrackSwitchRejection rejection) implements AudioTrackNeed {}
+  record Refused(@NonNull TrackSwitchError failure) implements AudioTrackNeed {}
 }

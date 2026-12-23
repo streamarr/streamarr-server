@@ -188,6 +188,11 @@ public final class FakeCreatingStreamingService implements StreamingService {
 
   @Override
   public void destroySessions(Collection<StreamSessionRegistration> registrations) {
+    // The real service ends nothing then.
+    if (registrations.isEmpty()) {
+      return;
+    }
+
     runBeforeNextDestroy();
     failCleanupsAsked(registrations.stream().filter(streams::removeSession).toList());
   }
