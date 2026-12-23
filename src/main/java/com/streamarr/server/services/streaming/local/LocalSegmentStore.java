@@ -24,7 +24,6 @@ import java.nio.file.attribute.BasicFileAttributes;
 import java.util.ArrayDeque;
 import java.util.Deque;
 import java.util.Optional;
-import java.util.UUID;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.function.Function;
 import lombok.NonNull;
@@ -42,7 +41,7 @@ public class LocalSegmentStore implements SegmentStore {
   private final MutexFactory<Path> publicationLocks = new MutexFactory<>();
 
   // Each start of a stream session gets a folder of its own, so a file that an upload of an ended
-  // start moves late lands where no reader looks.
+  // start moves late lands where no restart reads.
   private record SessionFolder(
       @NonNull StreamSessionRegistration registration, @NonNull Path path) {
 
@@ -135,10 +134,9 @@ public class LocalSegmentStore implements SegmentStore {
   // Only names the folder. An upload creates it outside the map, so that no deletion waits here for
   // an upload's disk. A start that the map does not hold gets a folder that is never current.
   private SessionFolder folderForAnUploadOf(StreamSessionRegistration registration) {
-    var unused = new SessionFolder(registration, baseDir.resolve(UUID.randomUUID().toString()));
-    sessionFolders.computeIfPresent(
-        registration, (_, folder) -> folder.or(() -> Optional.of(unused)));
-    return folderOf(registration).orElse(unused);
+    var named = new SessionFolder(registration, baseDir.resolve(registration.id().toString()));
+    sessionFolders.computeIfPresent(registration, (_, _) -> Optional.of(named));
+    return named;
   }
 
   @RequiredArgsConstructor
