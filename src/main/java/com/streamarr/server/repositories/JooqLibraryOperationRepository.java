@@ -14,6 +14,7 @@ import com.streamarr.server.domain.LibraryOperationStopRejection;
 import com.streamarr.server.domain.LibraryStatus;
 import com.streamarr.server.domain.NewLibraryOperation;
 import com.streamarr.server.domain.media.ImageRefreshMode;
+import com.streamarr.server.jooq.generated.enums.FirstScanPeriod;
 import com.streamarr.server.jooq.generated.tables.records.LibraryOperationRecord;
 import jakarta.persistence.EntityManager;
 import java.time.Duration;
@@ -252,7 +253,7 @@ public class JooqLibraryOperationRepository implements LibraryOperationRepositor
 
     if (operation.kind() == LibraryOperationKind.SCAN
         && conclusion == LibraryOperationConclusion.FINISHED) {
-      update = update.set(LIBRARY.FIRST_SCAN_COMPLETE, true);
+      update = update.set(LIBRARY.FIRST_SCAN_PERIOD, FirstScanPeriod.CLOSED);
     }
 
     update.where(LIBRARY.ID.eq(libraryId.get())).execute();

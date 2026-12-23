@@ -36,9 +36,9 @@ class AddedTimeMigrationIT extends AbstractIntegrationTest {
   void shouldDateExistingLibrariesFromStoredArrivalsWhenUpgrading() throws SQLException {
     try (var db = connection();
         var sql = db.createStatement()) {
-      try (var libraries = sql.executeQuery("SELECT first_scan_complete FROM library")) {
+      try (var libraries = sql.executeQuery("SELECT first_scan_period FROM library")) {
         assertThat(libraries.next()).isTrue();
-        assertThat(libraries.getBoolean(1)).isTrue();
+        assertThat(libraries.getString(1)).isEqualTo("CLOSED");
       }
 
       try (var items =
@@ -77,9 +77,9 @@ class AddedTimeMigrationIT extends AbstractIntegrationTest {
     try (var db = connection();
         var sql = db.createStatement();
         var added =
-            sql.executeQuery("INSERT INTO library DEFAULT VALUES RETURNING first_scan_complete")) {
+            sql.executeQuery("INSERT INTO library DEFAULT VALUES RETURNING first_scan_period")) {
       assertThat(added.next()).isTrue();
-      assertThat(added.getBoolean(1)).isFalse();
+      assertThat(added.getString(1)).isEqualTo("OPEN");
     }
   }
 

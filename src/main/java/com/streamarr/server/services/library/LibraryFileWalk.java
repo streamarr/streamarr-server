@@ -1,5 +1,6 @@
 package com.streamarr.server.services.library;
 
+import com.streamarr.server.domain.FirstScanPeriod;
 import com.streamarr.server.domain.Library;
 import com.streamarr.server.domain.SkippedFile;
 import com.streamarr.server.domain.SkippedFileReason;
@@ -287,7 +288,9 @@ public class LibraryFileWalk {
     if (!isAlreadyMatched(mediaFile)) {
       mediaFile.setDiscoveredAt(found);
       mediaFile.setModifiedAt(
-          library.isFirstScanComplete() ? null : initialArrival(path, listed, found));
+          library.getFirstScanPeriod() == FirstScanPeriod.CLOSED
+              ? null
+              : initialArrival(path, listed, found));
     }
 
     listed.ifPresentOrElse(

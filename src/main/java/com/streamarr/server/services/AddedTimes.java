@@ -3,6 +3,7 @@ package com.streamarr.server.services;
 import com.google.common.base.Ascii;
 import com.streamarr.server.domain.BaseCollectable;
 import com.streamarr.server.domain.ExternalSourceType;
+import com.streamarr.server.domain.FirstScanPeriod;
 import com.streamarr.server.domain.media.Departure;
 import com.streamarr.server.domain.media.Episode;
 import com.streamarr.server.domain.media.MediaFile;
@@ -92,7 +93,7 @@ public class AddedTimes {
   private static void includeVersion(BaseCollectable<?> item, Instant modified) {
     if (modified != null
         && !item.isReturned()
-        && !item.getLibrary().isFirstScanComplete()
+        && item.getLibrary().getFirstScanPeriod() == FirstScanPeriod.OPEN
         && modified.isBefore(item.getAddedAt())) {
       item.setAddedAt(modified);
     }

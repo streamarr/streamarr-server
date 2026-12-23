@@ -5,6 +5,7 @@ package com.streamarr.server.jooq.generated.tables.records;
 
 
 import com.streamarr.server.jooq.generated.enums.ExternalAgentStrategy;
+import com.streamarr.server.jooq.generated.enums.FirstScanPeriod;
 import com.streamarr.server.jooq.generated.enums.LibraryBackend;
 import com.streamarr.server.jooq.generated.enums.LibraryStatus;
 import com.streamarr.server.jooq.generated.enums.MediaType;
@@ -208,17 +209,17 @@ public class LibraryRecord extends UpdatableRecordImpl<LibraryRecord> {
     }
 
     /**
-     * Setter for <code>public.library.first_scan_complete</code>.
+     * Setter for <code>public.library.first_scan_period</code>.
      */
-    public void setFirstScanComplete(Boolean value) {
+    public void setFirstScanPeriod(FirstScanPeriod value) {
         set(13, value);
     }
 
     /**
-     * Getter for <code>public.library.first_scan_complete</code>.
+     * Getter for <code>public.library.first_scan_period</code>.
      */
-    public Boolean getFirstScanComplete() {
-        return (Boolean) get(13);
+    public FirstScanPeriod getFirstScanPeriod() {
+        return (FirstScanPeriod) get(13);
     }
 
     // -------------------------------------------------------------------------
@@ -244,7 +245,7 @@ public class LibraryRecord extends UpdatableRecordImpl<LibraryRecord> {
     /**
      * Create a detached, initialised LibraryRecord
      */
-    public LibraryRecord(UUID id, OffsetDateTime createdOn, UUID createdBy, OffsetDateTime lastModifiedOn, UUID lastModifiedBy, String filepathUri, String name, OffsetDateTime scanStartedOn, OffsetDateTime scanCompletedOn, LibraryStatus status, LibraryBackend backend, MediaType type, ExternalAgentStrategy externalAgentStrategy, Boolean firstScanComplete) {
+    public LibraryRecord(UUID id, OffsetDateTime createdOn, UUID createdBy, OffsetDateTime lastModifiedOn, UUID lastModifiedBy, String filepathUri, String name, OffsetDateTime scanStartedOn, OffsetDateTime scanCompletedOn, LibraryStatus status, LibraryBackend backend, MediaType type, ExternalAgentStrategy externalAgentStrategy, FirstScanPeriod firstScanPeriod) {
         super(Library.LIBRARY);
 
         setId(id);
@@ -260,7 +261,7 @@ public class LibraryRecord extends UpdatableRecordImpl<LibraryRecord> {
         setBackend(backend);
         setType(type);
         setExternalAgentStrategy(externalAgentStrategy);
-        setFirstScanComplete(firstScanComplete);
+        setFirstScanPeriod(firstScanPeriod);
         resetTouchedOnNotNull();
     }
 }

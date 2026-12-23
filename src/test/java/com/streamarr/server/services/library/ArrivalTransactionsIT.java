@@ -6,6 +6,7 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import com.streamarr.server.AbstractIntegrationTest;
 import com.streamarr.server.domain.ExternalIdentifier;
 import com.streamarr.server.domain.ExternalSourceType;
+import com.streamarr.server.domain.FirstScanPeriod;
 import com.streamarr.server.domain.Library;
 import com.streamarr.server.domain.media.Departure;
 import com.streamarr.server.domain.media.Episode;
@@ -132,7 +133,9 @@ class ArrivalTransactionsIT extends AbstractIntegrationTest {
     var clock = new MutableClock();
     var complete =
         libraries.saveAndFlush(
-            LibraryFixtureCreator.buildFakeLibrary().toBuilder().firstScanComplete(true).build());
+            LibraryFixtureCreator.buildFakeLibrary().toBuilder()
+                .firstScanPeriod(FirstScanPeriod.CLOSED)
+                .build());
     var scanning = libraries.saveAndFlush(LibraryFixtureCreator.buildFakeLibrary());
     var boundary = clock.instant().minus(Duration.ofDays(1));
     var expired = boundary.minusNanos(1000);
@@ -263,7 +266,7 @@ class ArrivalTransactionsIT extends AbstractIntegrationTest {
     var library =
         libraries.saveAndFlush(
             LibraryFixtureCreator.buildFakeSeriesLibrary().toBuilder()
-                .firstScanComplete(true)
+                .firstScanPeriod(FirstScanPeriod.CLOSED)
                 .build());
     var show = series.saveAndFlush(Series.builder().library(library).title("North").build());
     var season =
@@ -566,7 +569,9 @@ class ArrivalTransactionsIT extends AbstractIntegrationTest {
   void shouldUseTheClockWhenAMigratedFilelessMovieReturnsAfterRefresh() throws IOException {
     var library =
         libraries.saveAndFlush(
-            LibraryFixtureCreator.buildFakeLibrary().toBuilder().firstScanComplete(true).build());
+            LibraryFixtureCreator.buildFakeLibrary().toBuilder()
+                .firstScanPeriod(FirstScanPeriod.CLOSED)
+                .build());
     var movie = movies.saveAndFlush(matchedMovie(library));
     upgradeFilelessItem(movie.getId());
 

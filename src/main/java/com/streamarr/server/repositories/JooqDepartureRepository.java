@@ -4,6 +4,7 @@ import static com.streamarr.server.jooq.generated.tables.DepartedTitle.DEPARTED_
 import static com.streamarr.server.jooq.generated.tables.Library.LIBRARY;
 
 import com.streamarr.server.domain.media.Departure;
+import com.streamarr.server.jooq.generated.enums.FirstScanPeriod;
 import java.time.Instant;
 import java.time.ZoneOffset;
 import java.util.Optional;
@@ -47,7 +48,7 @@ public class JooqDepartureRepository implements DepartureRepository {
     dsl.deleteFrom(DEPARTED_TITLE)
         .using(LIBRARY)
         .where(DEPARTED_TITLE.LIBRARY_ID.eq(LIBRARY.ID))
-        .and(LIBRARY.FIRST_SCAN_COMPLETE.isTrue())
+        .and(LIBRARY.FIRST_SCAN_PERIOD.eq(FirstScanPeriod.CLOSED))
         .and(DEPARTED_TITLE.LEFT_AT.lt(cutoff.atOffset(ZoneOffset.UTC)))
         .execute();
   }

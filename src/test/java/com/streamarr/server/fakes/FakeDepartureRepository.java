@@ -1,6 +1,6 @@
 package com.streamarr.server.fakes;
 
-import com.streamarr.server.domain.Library;
+import com.streamarr.server.domain.FirstScanPeriod;
 import com.streamarr.server.domain.media.Departure;
 import com.streamarr.server.repositories.DepartureRepository;
 import com.streamarr.server.repositories.LibraryRepository;
@@ -37,7 +37,7 @@ public class FakeDepartureRepository implements DepartureRepository {
             departure.leftAt().isBefore(cutoff)
                 && libraries
                     .findById(departure.key().libraryId())
-                    .map(Library::isFirstScanComplete)
+                    .map(library -> library.getFirstScanPeriod() == FirstScanPeriod.CLOSED)
                     .orElse(true));
   }
 }

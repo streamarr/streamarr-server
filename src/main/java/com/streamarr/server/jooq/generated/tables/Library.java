@@ -8,6 +8,7 @@ import com.streamarr.server.jooq.generated.Indexes;
 import com.streamarr.server.jooq.generated.Keys;
 import com.streamarr.server.jooq.generated.Public;
 import com.streamarr.server.jooq.generated.enums.ExternalAgentStrategy;
+import com.streamarr.server.jooq.generated.enums.FirstScanPeriod;
 import com.streamarr.server.jooq.generated.enums.LibraryBackend;
 import com.streamarr.server.jooq.generated.enums.LibraryStatus;
 import com.streamarr.server.jooq.generated.enums.MediaType;
@@ -138,9 +139,9 @@ public class Library extends TableImpl<LibraryRecord> {
     public final TableField<LibraryRecord, ExternalAgentStrategy> EXTERNAL_AGENT_STRATEGY = createField(DSL.name("external_agent_strategy"), SQLDataType.VARCHAR.nullable(false).defaultValue(DSL.field(DSL.raw("'TMDB'::external_agent_strategy"), SQLDataType.VARCHAR)).asEnumDataType(ExternalAgentStrategy.class), this, "");
 
     /**
-     * The column <code>public.library.first_scan_complete</code>.
+     * The column <code>public.library.first_scan_period</code>.
      */
-    public final TableField<LibraryRecord, Boolean> FIRST_SCAN_COMPLETE = createField(DSL.name("first_scan_complete"), SQLDataType.BOOLEAN.nullable(false).defaultValue(DSL.field(DSL.raw("false"), SQLDataType.BOOLEAN)), this, "");
+    public final TableField<LibraryRecord, FirstScanPeriod> FIRST_SCAN_PERIOD = createField(DSL.name("first_scan_period"), SQLDataType.VARCHAR.nullable(false).defaultValue(DSL.field(DSL.raw("'OPEN'::first_scan_period"), SQLDataType.VARCHAR)).asEnumDataType(FirstScanPeriod.class), this, "");
 
     private Library(Name alias, Table<LibraryRecord> aliased) {
         this(alias, aliased, (Field<?>[]) null, null);

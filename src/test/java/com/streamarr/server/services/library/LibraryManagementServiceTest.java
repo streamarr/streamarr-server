@@ -18,6 +18,7 @@ import com.google.common.jimfs.PathNormalization;
 import com.streamarr.server.domain.ExternalAgentStrategy;
 import com.streamarr.server.domain.ExternalIdentifier;
 import com.streamarr.server.domain.ExternalSourceType;
+import com.streamarr.server.domain.FirstScanPeriod;
 import com.streamarr.server.domain.Library;
 import com.streamarr.server.domain.LibraryBackend;
 import com.streamarr.server.domain.LibraryOperationKind;
@@ -1500,7 +1501,7 @@ class LibraryManagementServiceTest {
       var original = Instant.parse("2012-05-12T00:00:00Z");
       var file = harborVersion(root, "1080p", original);
       amberHarborService().processDiscoveredFile(savedLibraryId, file);
-      library.setFirstScanComplete(true);
+      library.setFirstScanPeriod(FirstScanPeriod.CLOSED);
       removeFile(library, file);
       assertThat(libraryManagementService.removeLibrary(identity, savedLibraryId))
           .isEqualTo(Outcome.accepted(savedLibraryId));
@@ -2822,7 +2823,10 @@ class LibraryManagementServiceTest {
         .extracting(Movie::getAddedAt)
         .containsExactly(earliest);
 
-    fakeLibraryRepository.findById(savedLibraryId).orElseThrow().setFirstScanComplete(true);
+    fakeLibraryRepository
+        .findById(savedLibraryId)
+        .orElseThrow()
+        .setFirstScanPeriod(FirstScanPeriod.CLOSED);
     Files.setLastModifiedTime(first, FileTime.from(earliest.minusSeconds(5)));
     service.processDiscoveredFile(savedLibraryId, first);
     service.processDiscoveredFile(
@@ -2923,7 +2927,7 @@ class LibraryManagementServiceTest {
     var original = Instant.parse("2017-01-01T00:00:00Z");
     var first = relayFile(library, "S01E01", original);
     service.processDiscoveredFile(library.getId(), first);
-    library.setFirstScanComplete(true);
+    library.setFirstScanPeriod(FirstScanPeriod.CLOSED);
     removeFile(library, first);
 
     probeClock.advance(Duration.ofDays(1));
@@ -2951,14 +2955,16 @@ class LibraryManagementServiceTest {
     var first = harborVersion(root, "1080p", original);
     var service = amberHarborService();
     service.processDiscoveredFile(savedLibraryId, first);
-    library.setFirstScanComplete(true);
+    library.setFirstScanPeriod(FirstScanPeriod.CLOSED);
     removeFile(library, first);
     assertThat(fakeMovieRepository.findAll()).isEmpty();
 
     probeClock.advance(Duration.ofDays(1));
     var other =
         fakeLibraryRepository.save(
-            LibraryFixtureCreator.buildFakeLibrary().toBuilder().firstScanComplete(true).build());
+            LibraryFixtureCreator.buildFakeLibrary().toBuilder()
+                .firstScanPeriod(FirstScanPeriod.CLOSED)
+                .build());
     var otherRoot = FilepathCodec.decode(fileSystem, other.getFilepathUri());
     amberHarborService(other)
         .processDiscoveredFile(other.getId(), harborVersion(otherRoot, "1080p", original));
@@ -2984,7 +2990,7 @@ class LibraryManagementServiceTest {
   @DisplayName("Should use discovery time when a migrated movie has no known departure")
   void shouldUseDiscoveryTimeWhenAMigratedMovieHasNoKnownDeparture() throws IOException {
     var library = fakeLibraryRepository.findById(savedLibraryId).orElseThrow();
-    library.setFirstScanComplete(true);
+    library.setFirstScanPeriod(FirstScanPeriod.CLOSED);
     var original = Instant.parse("2018-05-03T00:00:00Z");
     var movie =
         fakeMovieRepository.save(
@@ -3025,7 +3031,7 @@ class LibraryManagementServiceTest {
     var second = harborVersion(root, "720p", original.minusSeconds(1));
     service.processDiscoveredFile(savedLibraryId, second);
     assertThat(recentlyAddedMediaChanges()).containsExactly(event, event);
-    library.setFirstScanComplete(true);
+    library.setFirstScanPeriod(FirstScanPeriod.CLOSED);
     var last = harborVersion(root, "2160p", original.minusSeconds(2));
     service.processDiscoveredFile(savedLibraryId, last);
     removeFile(library, first);
@@ -3088,7 +3094,7 @@ class LibraryManagementServiceTest {
     var second = first.plusSeconds(120);
     service.processDiscoveredFile(library.getId(), relayFile(library, "S01E01", first));
     service.processDiscoveredFile(library.getId(), relayFile(library, "S02E01", second));
-    library.setFirstScanComplete(true);
+    library.setFirstScanPeriod(FirstScanPeriod.CLOSED);
     var id = matchedSeries.findAll().getFirst().getId();
     capturingEventPublisher.clear();
 
@@ -3164,9 +3170,9 @@ class LibraryManagementServiceTest {
   }
 
   @ParameterizedTest
-  @ValueSource(booleans = {false, true})
+  @EnumSource(FirstScanPeriod.class)
   @DisplayName("Should date unmatched movies afresh when a title returns after deletion")
-  void shouldDateUnmatchedMoviesAfreshWhenATitleReturnsAfterDeletion(boolean completed) {
+  void shouldDateUnmatchedMoviesAfreshWhenATitleReturnsAfterDeletion(FirstScanPeriod period) {
     var library = fakeLibraryRepository.findById(savedLibraryId).orElseThrow();
     var original = Instant.parse("2015-01-01T00:00:00Z");
     var first =
@@ -3178,8 +3184,9 @@ class LibraryManagementServiceTest {
                 .modifiedAt(original)
                 .build());
     assertThat(movieService.tryDeleteMovieById(first.getId())).isTrue();
-    library.setFirstScanComplete(completed);
+    library.setFirstScanPeriod(period);
     var discovered = original.plusSeconds(60);
+    var closed = period == FirstScanPeriod.CLOSED;
 
     var returned =
         movieService.saveMovieWithMediaFile(
@@ -3187,10 +3194,10 @@ class LibraryManagementServiceTest {
             MediaFile.builder()
                 .libraryId(savedLibraryId)
                 .filepathUri("file:///library/unknown.mkv")
-                .modifiedAt(completed ? null : discovered)
+                .modifiedAt(closed ? null : discovered)
                 .build());
 
-    assertThat(returned.getAddedAt()).isEqualTo(completed ? probeClock.instant() : discovered);
+    assertThat(returned.getAddedAt()).isEqualTo(closed ? probeClock.instant() : discovered);
     assertThat(returned.getId()).isNotEqualTo(first.getId());
   }
 
@@ -3288,7 +3295,10 @@ class LibraryManagementServiceTest {
     assertThat(fakeMediaFileRepository.findAll())
         .extracting(MediaFile::getStatus)
         .containsExactly(MediaFileStatus.METADATA_NOT_FOUND);
-    fakeLibraryRepository.findById(savedLibraryId).orElseThrow().setFirstScanComplete(true);
+    fakeLibraryRepository
+        .findById(savedLibraryId)
+        .orElseThrow()
+        .setFirstScanPeriod(FirstScanPeriod.CLOSED);
     probeClock.advance(Duration.ofDays(2));
 
     amberHarborService().processDiscoveredFile(savedLibraryId, path);

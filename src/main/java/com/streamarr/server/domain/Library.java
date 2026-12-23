@@ -10,6 +10,7 @@ import java.time.Instant;
 import java.util.HashSet;
 import java.util.Set;
 import lombok.AllArgsConstructor;
+import lombok.Builder;
 import lombok.Getter;
 import lombok.NoArgsConstructor;
 import lombok.Setter;
@@ -29,7 +30,10 @@ public class Library extends BaseAuditableEntity<Library> {
 
   private String name;
 
-  private boolean firstScanComplete;
+  @Enumerated(EnumType.STRING)
+  @JdbcTypeCode(SqlTypes.NAMED_ENUM)
+  @Builder.Default
+  private FirstScanPeriod firstScanPeriod = FirstScanPeriod.OPEN;
 
   private Instant scanStartedOn;
 

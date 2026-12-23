@@ -1,7 +1,9 @@
 SELECT set_config('streamarr.actor_id', 'b634c755-3c6a-4ff1-a0a7-3e812d0ed1b9', true);
 
-ALTER TABLE library ADD COLUMN first_scan_complete BOOLEAN NOT NULL DEFAULT TRUE;
-ALTER TABLE library ALTER COLUMN first_scan_complete SET DEFAULT FALSE;
+CREATE TYPE first_scan_period AS ENUM ('OPEN', 'CLOSED');
+
+ALTER TABLE library ADD COLUMN first_scan_period first_scan_period NOT NULL DEFAULT 'CLOSED';
+ALTER TABLE library ALTER COLUMN first_scan_period SET DEFAULT 'OPEN';
 
 DROP INDEX idx_base_collectable_library_created_id;
 
