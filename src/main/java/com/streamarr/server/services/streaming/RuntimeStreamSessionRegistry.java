@@ -2,11 +2,17 @@ package com.streamarr.server.services.streaming;
 
 import com.streamarr.server.domain.streaming.PlaybackState;
 import com.streamarr.server.domain.streaming.StreamSession;
+import com.streamarr.server.domain.streaming.StreamSessionRegistration;
 import java.time.Instant;
 import java.util.Collection;
 import java.util.Optional;
 import java.util.UUID;
 
+/**
+ * The stream sessions of this server instance, one start of each at a time (ADR 0129). A method
+ * that takes a registration finds and changes nothing once that start has ended, also after the
+ * stream session started again.
+ */
 public interface RuntimeStreamSessionRegistry {
 
   /**
@@ -24,6 +30,9 @@ public interface RuntimeStreamSessionRegistry {
    */
   void touch(UUID sessionId, Instant accessedAt);
 
+  /** {@link #touch(UUID, Instant)} of one start, which answers whether it is still registered. */
+  boolean touch(StreamSessionRegistration registration, Instant accessedAt);
+
   /**
    * Records a player's timeline report, which also counts as an access, on a still-registered
    * session. Like {@link #touch}, it never adds a key, and it is one step with conditional removal.
@@ -31,6 +40,8 @@ public interface RuntimeStreamSessionRegistry {
   void updatePlaybackState(UUID sessionId, int positionSeconds, PlaybackState state);
 
   Optional<StreamSession> findById(UUID sessionId);
+
+  Optional<StreamSession> find(StreamSessionRegistration registration);
 
   Optional<StreamSession> removeById(UUID sessionId);
 

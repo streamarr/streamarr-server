@@ -33,8 +33,9 @@ public interface StreamingService {
   boolean startAgain(StreamSession session);
 
   /**
-   * Empty when the stream session is missing or live playback authority denies it; throws {@link
-   * AuthorizationUnavailableException} when no authority decision could be made.
+   * Empty when the stream session is missing, ends before the request counts as an access of it, or
+   * live playback authority denies it. Throws {@link AuthorizationUnavailableException} when no
+   * authority decision could be made.
    */
   Optional<StreamSession> accessSession(PlaybackRequest request);
 

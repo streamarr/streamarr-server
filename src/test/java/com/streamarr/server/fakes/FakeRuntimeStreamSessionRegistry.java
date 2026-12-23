@@ -8,13 +8,20 @@ import java.util.Map;
 import java.util.Optional;
 import java.util.UUID;
 import java.util.concurrent.ConcurrentHashMap;
+import java.util.concurrent.atomic.AtomicReference;
 
 /** The in-memory registry, with callbacks at the moments that a test needs to interleave. */
 public class FakeRuntimeStreamSessionRegistry extends InMemoryStreamSessionRegistry {
 
+  private final AtomicReference<Runnable> afterNextLookUp = new AtomicReference<>();
   private Runnable beforeNextRemoval = () -> {};
   private Runnable afterNextConditionalRemoval = () -> {};
   private final Map<UUID, Runnable> beforeNextLookup = new ConcurrentHashMap<>();
+
+  /** Runs once after the next look-up, before its caller uses what it found. */
+  public void afterNextLookUp(Runnable callback) {
+    afterNextLookUp.set(callback);
+  }
 
   /** Runs once just before the next removal decides, as a request that arrives then would. */
   public void beforeNextRemoval(Runnable callback) {
@@ -39,7 +46,9 @@ public class FakeRuntimeStreamSessionRegistry extends InMemoryStreamSessionRegis
   @Override
   public Optional<StreamSession> findById(UUID sessionId) {
     Optional.ofNullable(beforeNextLookup.remove(sessionId)).ifPresent(Runnable::run);
-    return super.findById(sessionId);
+    var found = super.findById(sessionId);
+    Optional.ofNullable(afterNextLookUp.getAndSet(null)).ifPresent(Runnable::run);
+    return found;
   }
 
   @Override
