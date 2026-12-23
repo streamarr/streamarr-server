@@ -6,16 +6,17 @@ import static com.streamarr.server.fixtures.RemoteWorkerFixtures.WORKER_ID;
 import static com.streamarr.server.fixtures.RemoteWorkerFixtures.keyframeVerifiedHardwareEncoder;
 import static com.streamarr.server.fixtures.RemoteWorkerFixtures.streamCopyDecision;
 import static com.streamarr.server.services.streaming.remote.LiveWorkerConnectionRegistryFixture.collecting;
-import static com.streamarr.server.services.streaming.remote.LiveWorkerConnectionRegistryFixture.registered;
 import static com.streamarr.server.services.streaming.remote.LiveWorkerConnectionRegistryFixture.registration;
 import static com.streamarr.server.services.streaming.remote.protocol.ProtoUuid.fromProto;
 import static com.streamarr.server.services.streaming.remote.protocol.ProtoUuid.toProto;
 import static com.streamarr.transcode.v1.JobAttemptFailure.JOB_ATTEMPT_FAILURE_COPY_CAP_REACHED;
+import static com.streamarr.transcode.v1.JobAttemptFailure.JOB_ATTEMPT_FAILURE_ENCODE_CAP_REACHED;
 import static com.streamarr.transcode.v1.JobAttemptFailure.JOB_ATTEMPT_FAILURE_HARDWARE_ENCODER_FAILED;
 import static com.streamarr.transcode.v1.JobAttemptFailure.JOB_ATTEMPT_FAILURE_OUTPUT_MISMATCH;
 import static com.streamarr.transcode.v1.VideoCodecFamily.VIDEO_CODEC_FAMILY_H264;
 import static org.assertj.core.api.Assertions.assertThat;
 
+import com.streamarr.server.domain.streaming.StreamSessionRegistration;
 import com.streamarr.server.domain.streaming.TranscodeFailure;
 import com.streamarr.server.fakes.CapturingEventPublisher;
 import com.streamarr.server.services.events.streaming.WorkerCapacityGrantedEvent;
@@ -41,12 +42,23 @@ import java.util.concurrent.TimeUnit;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.EnumSource;
 
 @Tag("UnitTest")
 @DisplayName("Job Failure Registry Tests")
 class JobFailureRegistryTest {
 
   private static final String VARIANT = "720p";
+  private static final TranscodeDecision HARDWARE_ENCODE =
+      TranscodeDecision.newBuilder()
+          .setMode(TranscodeMode.TRANSCODE_MODE_FULL_TRANSCODE)
+          .setVideo(
+              VideoDecision.newBuilder()
+                  .setMode(VideoMode.VIDEO_MODE_ENCODE)
+                  .setCodecFamily(VIDEO_CODEC_FAMILY_H264))
+          .build();
+
   private final UUID session = UUID.randomUUID();
   private final SimpleMeterRegistry meters = new SimpleMeterRegistry();
   private final CapturingEventPublisher events = new CapturingEventPublisher();
@@ -111,15 +123,7 @@ class JobFailureRegistryTest {
   @Test
   @DisplayName("Should expose the hardware failure to held requests when publication is blocked")
   void shouldExposeTheHardwareFailureToHeldRequestsWhenPublicationIsBlocked() throws Exception {
-    var job =
-        start(
-            TranscodeDecision.newBuilder()
-                .setMode(TranscodeMode.TRANSCODE_MODE_FULL_TRANSCODE)
-                .setVideo(
-                    VideoDecision.newBuilder()
-                        .setMode(VideoMode.VIDEO_MODE_ENCODE)
-                        .setCodecFamily(VIDEO_CODEC_FAMILY_H264))
-                .build());
+    var job = start(HARDWARE_ENCODE);
     try (var wake = sessions.heldSegmentRequests().nextWake(session, VARIANT);
         var executor = Executors.newVirtualThreadPerTaskExecutor()) {
       var reporting = executor.submit(() -> fail(job, JOB_ATTEMPT_FAILURE_HARDWARE_ENCODER_FAILED));
@@ -154,6 +158,64 @@ class JobFailureRegistryTest {
     assertThat(sessions.terminalFailure(reg(session))).isEmpty();
   }
 
+  enum RecordedFailure {
+    TERMINAL(streamCopyDecision(), JOB_ATTEMPT_FAILURE_OUTPUT_MISMATCH) {
+      @Override
+      boolean isRecorded(WorkerSessions sessions, VariantJob job) {
+        return sessions.terminalFailure(streamSessionOf(job)).isPresent();
+      }
+    },
+    HARDWARE_ENCODER(HARDWARE_ENCODE, JOB_ATTEMPT_FAILURE_HARDWARE_ENCODER_FAILED) {
+      @Override
+      boolean isRecorded(WorkerSessions sessions, VariantJob job) {
+        return sessions.hasHardwareEncoderFailed(streamSessionOf(job), VARIANT);
+      }
+    },
+    REFUSED_COPY(streamCopyDecision(), JOB_ATTEMPT_FAILURE_COPY_CAP_REACHED) {
+      @Override
+      boolean isRecorded(WorkerSessions sessions, VariantJob job) {
+        return sessions.refusedCopyStart(fromProto(job.getJobAttemptId())).isPresent();
+      }
+    },
+    REFUSED_ENCODE(HARDWARE_ENCODE, JOB_ATTEMPT_FAILURE_ENCODE_CAP_REACHED) {
+      @Override
+      boolean isRecorded(WorkerSessions sessions, VariantJob job) {
+        return sessions.takeRefusedEncodeStart(fromProto(job.getJobAttemptId())).isPresent();
+      }
+    };
+
+    private final TranscodeDecision decision;
+    private final JobAttemptFailure report;
+
+    RecordedFailure(TranscodeDecision decision, JobAttemptFailure report) {
+      this.decision = decision;
+      this.report = report;
+    }
+
+    abstract boolean isRecorded(WorkerSessions sessions, VariantJob job);
+
+    private static StreamSessionRegistration streamSessionOf(VariantJob job) {
+      return reg(fromProto(job.getStreamSessionId()));
+    }
+  }
+
+  @ParameterizedTest(name = "{0}")
+  @EnumSource(RecordedFailure.class)
+  @DisplayName(
+      "Should keep the failure of the restarted stream session when the start before it ends")
+  void shouldKeepTheFailureOfTheRestartedStreamSessionWhenTheStartBeforeItEnds(
+      RecordedFailure failure) {
+    resume.complete(null);
+    var earlierStart = StreamSessionRegistration.forStartOf(session);
+    fail(start(earlierStart, failure.decision), failure.report);
+    var restartedJob = start(failure.decision);
+    fail(restartedJob, failure.report);
+
+    sessions.destroyStreamSession(earlierStart);
+
+    assertThat(failure.isRecorded(sessions, restartedJob)).isTrue();
+  }
+
   @Test
   @DisplayName(
       "Should acknowledge only once and leave the replacement alone when a stopped job fails")
@@ -177,6 +239,10 @@ class JobFailureRegistryTest {
   }
 
   private VariantJob start(TranscodeDecision decision) {
+    return start(reg(session), decision);
+  }
+
+  private VariantJob start(StreamSessionRegistration registration, TranscodeDecision decision) {
     var job =
         VariantJob.newBuilder()
             .setJobAttemptId(toProto(UUID.randomUUID()))
@@ -186,7 +252,8 @@ class JobFailureRegistryTest {
             .setVariant(VariantSpec.newBuilder().setVariantLabel(VARIANT))
             .setDecision(decision)
             .build();
-    assertThat(sessions.dispatch(registered(job), Optional.empty())).isPresent();
+    assertThat(sessions.dispatch(new StreamSessionJob(registration, job), Optional.empty()))
+        .isPresent();
     return job;
   }
 

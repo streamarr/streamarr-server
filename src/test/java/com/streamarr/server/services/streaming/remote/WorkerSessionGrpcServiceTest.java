@@ -31,6 +31,7 @@ import com.streamarr.server.fakes.FakeSegmentStore;
 import com.streamarr.server.fakes.ForwardingPreparedSegment;
 import com.streamarr.server.fixtures.StoredSegments;
 import com.streamarr.server.services.streaming.SegmentStore;
+import com.streamarr.server.services.streaming.StoredSegment;
 import com.streamarr.server.services.streaming.WorkerVerifiedCodecFamilies;
 import com.streamarr.server.services.streaming.delivery.HeldSegmentRequests;
 import com.streamarr.server.services.streaming.events.JobAttemptCompletedEvent;
@@ -88,6 +89,7 @@ import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
 import java.util.UUID;
+import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.ExecutionException;
@@ -2080,7 +2082,7 @@ class WorkerSessionGrpcServiceTest {
           + " when job attempts of two starts upload")
   void shouldStoreEachUploadForTheStartOfItsJobAttemptWhenJobAttemptsOfTwoStartsUpload()
       throws Exception {
-    var segmentStore = new RegistrationRecordingSegmentStore();
+    var segmentStore = new SegmentStoreByRegistration();
     var listener =
         InProcessListener.serving(InProcessListener.defaultSessions().segmentStore(segmentStore));
     var workerId = UUID.randomUUID();
@@ -2104,22 +2106,26 @@ class WorkerSessionGrpcServiceTest {
       assertThat(listener.sessions().dispatch(job, Optional.empty())).isPresent();
     }
 
-    for (var uploading : List.of(earlier, restarted)) {
+    var uploads = Map.of(earlier, new byte[] {1}, restarted, new byte[] {2});
+    for (var uploaded : uploads.entrySet()) {
+      var segment = uploaded.getValue();
       var response = new SuccessfulUploadResponseObserver();
       var upload = upload(listener.service(), workerId, response);
       upload.onNext(
           UploadSegmentRequest.newBuilder()
               .setMetadata(
-                  metadataBuilder(workerSessionId, worker, uploading.job())
-                      .setContentLengthBytes(1))
+                  metadataBuilder(workerSessionId, worker, uploaded.getKey().job())
+                      .setContentLengthBytes(segment.length))
               .build());
-      upload.onNext(dataFrame(new byte[] {1}));
+      upload.onNext(dataFrame(segment));
       upload.onCompleted();
       assertThat(response.completed()).isTrue();
     }
 
-    assertThat(segmentStore.prepared())
-        .containsExactly(earlier.registration(), restarted.registration());
+    assertThat(StoredSegments.bytes(segmentStore, earlier.registration(), "720p/segment0.m4s"))
+        .containsExactly(1);
+    assertThat(StoredSegments.bytes(segmentStore, restarted.registration(), "720p/segment0.m4s"))
+        .containsExactly(2);
   }
 
   @Test
@@ -2350,19 +2356,25 @@ class WorkerSessionGrpcServiceTest {
         .setContentType(SegmentContentType.SEGMENT_CONTENT_TYPE_VIDEO_MP4);
   }
 
-  private static final class RegistrationRecordingSegmentStore extends FakeSegmentStore {
+  // Keeps the segments of two starts apart, which share a stream session identifier.
+  private static final class SegmentStoreByRegistration extends FakeSegmentStore {
 
-    private final List<StreamSessionRegistration> prepared = new CopyOnWriteArrayList<>();
-
-    private List<StreamSessionRegistration> prepared() {
-      return List.copyOf(prepared);
-    }
+    private final Map<StreamSessionRegistration, SegmentStore> stores = new ConcurrentHashMap<>();
 
     @Override
     public PreparedSegment prepareSegment(
         StreamSessionRegistration registration, String segmentName) {
-      prepared.add(registration);
-      return super.prepareSegment(registration, segmentName);
+      return storeOf(registration).prepareSegment(registration, segmentName);
+    }
+
+    @Override
+    public Optional<StoredSegment> openSegment(
+        StreamSessionRegistration registration, String segmentName) {
+      return storeOf(registration).openSegment(registration, segmentName);
+    }
+
+    private SegmentStore storeOf(StreamSessionRegistration registration) {
+      return stores.computeIfAbsent(registration, _ -> new FakeSegmentStore());
     }
   }
 
