@@ -8,7 +8,6 @@ import com.streamarr.server.domain.streaming.DolbyVision;
 import com.streamarr.server.domain.streaming.MediaProbe;
 import com.streamarr.server.domain.streaming.QualityVariant;
 import com.streamarr.server.domain.streaming.SessionAudioDelivery;
-import com.streamarr.server.domain.streaming.StreamDelivery;
 import com.streamarr.server.domain.streaming.StreamInfo;
 import com.streamarr.server.domain.streaming.StreamSessionFacts;
 import com.streamarr.server.domain.streaming.TranscodeDecision;
@@ -61,16 +60,15 @@ public record PlaybackDecision(
       int formatAttempt,
       @NonNull StreamSessionFacts session,
       @NonNull Optional<DecisionReason> cause) {
-    var source = session.mediaProbe();
-    if (session.delivery() == StreamDelivery.DIRECT_PLAY) {
+    if (!(session.delivery() instanceof StreamSessionFacts.Hls(var decision, var variants))) {
       return directPlay(formatAttempt, session, cause);
     }
 
-    var decision = session.transcodeDecision();
+    var source = session.mediaProbe();
     return PlaybackDecision.builder()
         .formatAttempt(formatAttempt)
         .streamSessionId(session.streamSessionId())
-        .video(video(source, decision, session.variants()))
+        .video(video(source, decision, variants))
         .audio(defaultTrackDelivery(source, decision))
         .reasons(Stream.concat(cause.stream(), decision.reasons().stream()).toList())
         .videoCapabilityEntryRefusals(decision.videoCapabilityEntryRefusals())
@@ -78,15 +76,13 @@ public record PlaybackDecision(
   }
 
   // This decision with the audio rendition the client last fetched as its audio track (ADR 0043).
-  // A direct-play session holds no transcode decision, so its delivery is checked first.
   public Optional<PlaybackDecision> withFetchedAudioTrack(
       @NonNull StreamSessionFacts session, int streamIndex) {
-    if (session.delivery() != StreamDelivery.HLS) {
+    if (!(session.delivery() instanceof StreamSessionFacts.Hls(var decision, _))) {
       return Optional.empty();
     }
 
     var source = session.mediaProbe();
-    var decision = session.transcodeDecision();
     return switch (decision.audioDelivery()) {
       case SessionAudioDelivery.Multiplexed _ -> Optional.empty();
       case SessionAudioDelivery.Renditions renditions
