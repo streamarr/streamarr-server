@@ -6,12 +6,14 @@ import static com.streamarr.server.fixtures.PlaybackSessionFixture.playbackReque
 import static com.streamarr.server.fixtures.PlaybackSessionFixture.playbackServiceBuilder;
 import static com.streamarr.server.fixtures.PlaybackSessionFixture.startPlaybackBuilder;
 import static com.streamarr.server.fixtures.PlaybackSessionFixture.underANewPlaybackSessionId;
+import static com.streamarr.server.fixtures.StreamSessionFixture.defaultSessionBuilder;
 import static org.assertj.core.api.Assertions.assertThat;
 
 import com.streamarr.server.domain.streaming.RenditionName;
 import com.streamarr.server.domain.streaming.SourceContainer;
 import com.streamarr.server.domain.streaming.StreamDelivery;
 import com.streamarr.server.domain.streaming.StreamSession;
+import com.streamarr.server.domain.streaming.StreamSessionRegistration;
 import com.streamarr.server.domain.streaming.StreamSessionSubtitles;
 import com.streamarr.server.domain.streaming.SubtitleRendition;
 import com.streamarr.server.domain.streaming.TranscodeFailure;
@@ -33,6 +35,7 @@ import java.util.Set;
 import java.util.UUID;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.atomic.AtomicInteger;
+import java.util.concurrent.atomic.AtomicReference;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Tag;
@@ -155,6 +158,39 @@ class SubtitleExtractionNoticeTest {
         new PlaybackSessionChangedEvent(started.playbackSessionId()));
 
     assertThat(toldPlaybackSessions()).containsExactly(started.playbackSessionId());
+  }
+
+  // A stream request starts the playback session again before the listeners hear that it closed,
+  // so the announcer still knows what it told the ended start.
+  @Test
+  @DisplayName(
+      "Should tell a stream session again when it started again on the decisions of a start that"
+          + " was told")
+  void shouldTellAStreamSessionAgainWhenItStartedAgainOnTheDecisionsOfAStartThatWasTold() {
+    var command = startPlaybackBuilder().build();
+    var started = acceptedPlayback(playback.start(command));
+    finishExtraction(command.mediaFileId(), ENGLISH);
+    var restarted =
+        defaultSessionBuilder()
+            .registration(
+                StreamSessionRegistration.forStartOf(
+                    started.currentFormatAttempt().streamSessionId()))
+            .mediaFileId(command.mediaFileId())
+            .build();
+    var startAgain =
+        StartPlaybackSessionAgainCommand.builder()
+            .playbackSessionId(command.playbackSessionId())
+            .identity(command.identity())
+            .streamSession(restarted)
+            .build();
+    var beforeTheClose = new AtomicReference<Runnable>(() -> playback.startAgain(startAgain));
+    events.whilePublishing(
+        _ -> Optional.ofNullable(beforeTheClose.getAndSet(null)).ifPresent(Runnable::run));
+
+    playback.close(playbackRequest(started, command));
+
+    assertThat(streams.getAllSessions()).containsExactly(restarted);
+    assertThat(told()).containsExactly(noticeFor(started), noticeFor(started));
   }
 
   // A playback session changes with every timeline report, so a change must not read the store
