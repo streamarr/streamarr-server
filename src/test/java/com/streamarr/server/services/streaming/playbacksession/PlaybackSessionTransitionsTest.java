@@ -1173,7 +1173,7 @@ class PlaybackSessionTransitionsTest {
       var startingBefore = startingRecoveries.size();
       switch (event) {
         case REQUEST -> requestTheSwitch(request(FRENCH_AUDIO));
-        case LOOKED_UP -> requestTheSwitchAgain();
+        case LOOKED_UP -> tellWhatTheServerLookedUp();
         case ENCODE_ENDED -> switchWhileTheEncodeEnds.ifPresent(this::startAfterTheEncode);
         case SWITCH_RESULT -> endTheSwitch();
         case ANSWER -> answerTheSwitch();
@@ -1215,13 +1215,22 @@ class PlaybackSessionTransitionsTest {
       }
     }
 
-    // The service asks without the lock. An order without that event answers at once, and so does
-    // a second look-up.
+    // The service asks without the lock. An order without that event answers at once.
     private void lookUp(TrackSwitchRequest.Audio answered) {
+      assertThat(answered.lookedUp()).as(described("the look-ups of one request")).hasSize(1);
       requestLookedUp = Optional.of(answered);
-      if (!order.contains(Event.LOOKED_UP) || answered.lookedUp().size() > 1) {
+      if (!order.contains(Event.LOOKED_UP)) {
         requestTheSwitchAgain();
       }
+    }
+
+    // A request that comes after another event can find nothing that plays.
+    private void tellWhatTheServerLookedUp() {
+      if (order.getFirst() == Event.REQUEST) {
+        assertThat(requestLookedUp).as(described("the look-up of the request")).isPresent();
+      }
+
+      requestTheSwitchAgain();
     }
 
     private void requestTheSwitchAgain() {
