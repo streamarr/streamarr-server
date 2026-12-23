@@ -20,6 +20,10 @@ public record StreamSessionFacts(
     @NonNull Optional<Duration> fixedMediaEnd,
     @NonNull List<QualityVariant> variants) {
 
+  public StreamSessionFacts {
+    variants = List.copyOf(variants);
+  }
+
   public UUID streamSessionId() {
     return registration.streamSessionId();
   }
