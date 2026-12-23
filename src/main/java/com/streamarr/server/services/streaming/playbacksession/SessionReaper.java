@@ -74,11 +74,9 @@ public class SessionReaper {
     }
   }
 
-  // The playback session closes before the stream ID can start again, so the sweep never closes one
-  // that a request just started again.
   private void end(StreamSessionRegistration registration, Instant lastAccessCutoff) {
     if (streamingService.endSessionIfLastAccessedBefore(
-        registration, lastAccessCutoff, this::closePlaybackSession)) {
+        registration, lastAccessCutoff, playbackSessionService.closeOf(registration))) {
       log.info("Ended expired session {}", registration.streamSessionId());
     }
   }
@@ -131,7 +129,7 @@ public class SessionReaper {
     try {
       // The removal is one step with request access, so a session a player resumed stays.
       if (streamingService.evictSessionIfLastAccessedBefore(
-          registration, lastAccessCutoff, this::closePlaybackSession)) {
+          registration, lastAccessCutoff, playbackSessionService.closeOf(registration))) {
         log.info("Evicted idle session {} to free disk space", sessionId);
         meterRegistry.counter(EVICTION_METRIC).increment();
       }
@@ -145,15 +143,6 @@ public class SessionReaper {
       playbackSessionService.reapExpired(now, retention);
     } catch (RuntimeException failure) {
       log.warn("Failed to reap expired logical playback sessions", failure);
-    }
-  }
-
-  private void closePlaybackSession(StreamSession ended) {
-    try {
-      playbackSessionService.closeOwningStream(ended);
-    } catch (RuntimeException failure) {
-      log.warn(
-          "Failed to close logical playback for expired stream {}", ended.getSessionId(), failure);
     }
   }
 

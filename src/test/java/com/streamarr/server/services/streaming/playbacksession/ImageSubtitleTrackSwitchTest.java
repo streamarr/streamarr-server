@@ -1,6 +1,7 @@
 package com.streamarr.server.services.streaming.playbacksession;
 
 import static com.streamarr.server.fixtures.PlaybackLanguagePreferencesFixture.noLanguagePreferenceBuilder;
+import static com.streamarr.server.fixtures.PlaybackSessionFixture.endBySweep;
 import static com.streamarr.server.fixtures.StreamSessionFixture.defaultPlaybackAuthorityBuilder;
 import static com.streamarr.server.fixtures.StreamSessionFixture.identityFor;
 import static com.streamarr.server.services.streaming.streamsession.ImageSubtitleSessions.EVERY_BURN_IN_FORMAT;
@@ -229,7 +230,7 @@ class ImageSubtitleTrackSwitchTest {
     var copy = start(fileWith(subtitleTrack("hdmv_pgs_subtitle")));
     var burnedIn = accepted(switcher.switchSubtitleTrack(switchingTo(copy, 0)));
 
-    playback.closeOwningStream(readySession(copy));
+    endBySweep(rig.streamingService(), playback, readySession(copy));
 
     assertThat(current(burnedIn).currentFormatAttempt().streamSessionId())
         .isEqualTo(burnedIn.currentFormatAttempt().streamSessionId());

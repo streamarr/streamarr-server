@@ -17,6 +17,7 @@ import com.streamarr.server.services.mutation.Outcome;
 import com.streamarr.server.services.streaming.CreateStreamSessionCommand;
 import com.streamarr.server.services.streaming.CreateStreamSessionRejection;
 import com.streamarr.server.services.streaming.PlaybackRequest;
+import com.streamarr.server.services.streaming.PlaybackSessionClose;
 import com.streamarr.server.services.streaming.StreamSessionAccess;
 import com.streamarr.server.services.streaming.StreamingService;
 import com.streamarr.server.services.streaming.events.VideoCopyOutputMismatchEvent;
@@ -27,7 +28,6 @@ import java.util.Collection;
 import java.util.Set;
 import java.util.UUID;
 import java.util.concurrent.ConcurrentHashMap;
-import java.util.function.Consumer;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
@@ -194,17 +194,13 @@ class StreamingSessionCleanupListenerTest {
 
     @Override
     public boolean endSessionIfLastAccessedBefore(
-        StreamSessionRegistration registration,
-        Instant cutoff,
-        Consumer<StreamSession> closeOwningPlaybackSession) {
+        StreamSessionRegistration registration, Instant cutoff, PlaybackSessionClose close) {
       throw new UnsupportedOperationException();
     }
 
     @Override
     public boolean evictSessionIfLastAccessedBefore(
-        StreamSessionRegistration registration,
-        Instant cutoff,
-        Consumer<StreamSession> closeOwningPlaybackSession) {
+        StreamSessionRegistration registration, Instant cutoff, PlaybackSessionClose close) {
       throw new UnsupportedOperationException();
     }
 

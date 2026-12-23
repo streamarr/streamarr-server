@@ -300,11 +300,21 @@ class PlaybackSessionTransitionsTest {
   @Test
   @DisplayName("Should close when the ended stream session is current")
   void shouldCloseWhenTheEndedStreamSessionIsCurrent() {
-    assertThat(playback.closeIfCurrent(StreamSessionRegistration.forNewStreamSession())).isEmpty();
+    assertThat(streamsToEndAfter(StreamSessionRegistration.forNewStreamSession())).isEmpty();
     assertThat(playback.isOpen()).isTrue();
 
-    assertThat(playback.closeIfCurrent(firstRegistration)).containsExactly(firstRegistration);
+    assertThat(streamsToEndAfter(firstRegistration)).containsExactly(firstRegistration);
     assertThat(playback.isOpen()).isFalse();
+  }
+
+  @Test
+  @DisplayName("Should stay open when its current stream session stays because a request used it")
+  void shouldStayOpenWhenItsCurrentStreamSessionStaysBecauseARequestUsedIt() {
+    var outcome = playback.closeInOneStepWith(firstRegistration, Optional::empty);
+
+    assertThat(outcome.removed()).isEmpty();
+    assertThat(outcome.streamsToEnd()).isEmpty();
+    assertThat(playback.isOpen()).isTrue();
   }
 
   @Test
@@ -314,10 +324,10 @@ class PlaybackSessionTransitionsTest {
     var earlier = StreamSessionRegistration.forStartOf(firstRegistration.streamSessionId());
     playback.streamSessionStarted(copyOf(firstRegistration), first.playsWhenEncoding());
 
-    assertThat(playback.closeIfCurrent(earlier)).isEmpty();
+    assertThat(streamsToEndAfter(earlier)).isEmpty();
     assertThat(playback.isOpen()).isTrue();
 
-    assertThat(playback.closeIfCurrent(firstRegistration)).containsExactly(firstRegistration);
+    assertThat(streamsToEndAfter(firstRegistration)).containsExactly(firstRegistration);
     assertThat(playback.isOpen()).isFalse();
   }
 
@@ -625,6 +635,10 @@ class PlaybackSessionTransitionsTest {
 
   private static StreamSession directPlayOf(StreamSessionRegistration registration) {
     return directPlaySessionBuilder().registration(registration).mediaProbe(PROBE).build();
+  }
+
+  private Set<StreamSessionRegistration> streamsToEndAfter(StreamSessionRegistration ended) {
+    return playback.closeInOneStepWith(ended, () -> Optional.of(copyOf(ended))).streamsToEnd();
   }
 
   private static StreamSession copyOf(StreamSessionRegistration registration) {

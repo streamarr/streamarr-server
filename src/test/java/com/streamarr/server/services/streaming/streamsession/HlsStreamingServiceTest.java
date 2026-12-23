@@ -160,6 +160,7 @@ import com.streamarr.server.services.streaming.CreateStreamSessionCommand;
 import com.streamarr.server.services.streaming.CreateStreamSessionRejection;
 import com.streamarr.server.services.streaming.PlaybackLanguagePreferences;
 import com.streamarr.server.services.streaming.PlaybackRequest;
+import com.streamarr.server.services.streaming.PlaybackSessionClose;
 import com.streamarr.server.services.streaming.RuntimeStreamSessionRegistry;
 import com.streamarr.server.services.streaming.StreamSessionAccess;
 import com.streamarr.server.services.streaming.VariantRequirements;
@@ -8158,11 +8159,11 @@ class HlsStreamingServiceTest {
 
   static Stream<Arguments> endsOfAnIdleSession() {
     EndOfAnIdleSession retention =
-        (service, registration, closeOwner) ->
-            service.endSessionIfLastAccessedBefore(registration, Instant.MAX, closeOwner);
+        (service, registration, close) ->
+            service.endSessionIfLastAccessedBefore(registration, Instant.MAX, close);
     EndOfAnIdleSession diskPressure =
-        (service, registration, closeOwner) ->
-            service.evictSessionIfLastAccessedBefore(registration, Instant.MAX, closeOwner);
+        (service, registration, close) ->
+            service.evictSessionIfLastAccessedBefore(registration, Instant.MAX, close);
     return Stream.of(
         Arguments.of("retention", retention), Arguments.of("disk pressure", diskPressure));
   }
@@ -8171,7 +8172,7 @@ class HlsStreamingServiceTest {
     void end(
         HlsStreamingService service,
         StreamSessionRegistration registration,
-        Consumer<StreamSession> closeOwningPlaybackSession);
+        PlaybackSessionClose close);
   }
 
   // Several server instances send encodes to the same workers, so only a worker counts them.

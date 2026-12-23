@@ -32,6 +32,7 @@ import com.streamarr.server.services.mutation.Outcome;
 import com.streamarr.server.services.streaming.CreateStreamSessionCommand;
 import com.streamarr.server.services.streaming.CreateStreamSessionRejection;
 import com.streamarr.server.services.streaming.PlaybackRequest;
+import com.streamarr.server.services.streaming.PlaybackSessionClose;
 import com.streamarr.server.services.streaming.RuntimeStreamSessionRegistry;
 import com.streamarr.server.services.streaming.SegmentStore;
 import com.streamarr.server.services.streaming.StreamSessionAccess;
@@ -53,7 +54,6 @@ import java.util.List;
 import java.util.Locale;
 import java.util.Set;
 import java.util.UUID;
-import java.util.function.Consumer;
 import java.util.stream.Stream;
 import javax.sql.DataSource;
 import org.junit.jupiter.api.AfterEach;
@@ -211,20 +211,17 @@ class ActiveStreamSubscriptionIT extends AbstractIntegrationTest {
 
     @Override
     public boolean endSessionIfLastAccessedBefore(
-        StreamSessionRegistration registration,
-        Instant cutoff,
-        Consumer<StreamSession> closeOwningPlaybackSession) {
-      var removed = registry.removeIfLastAccessedBefore(registration, cutoff);
-      removed.ifPresent(closeOwningPlaybackSession);
+        StreamSessionRegistration registration, Instant cutoff, PlaybackSessionClose close) {
+      var removed =
+          close.inOneStepWith(() -> registry.removeIfLastAccessedBefore(registration, cutoff));
+      removed.ifPresent(close::afterTheRemovalOf);
       return removed.isPresent();
     }
 
     @Override
     public boolean evictSessionIfLastAccessedBefore(
-        StreamSessionRegistration registration,
-        Instant cutoff,
-        Consumer<StreamSession> closeOwningPlaybackSession) {
-      return endSessionIfLastAccessedBefore(registration, cutoff, closeOwningPlaybackSession);
+        StreamSessionRegistration registration, Instant cutoff, PlaybackSessionClose close) {
+      return endSessionIfLastAccessedBefore(registration, cutoff, close);
     }
 
     @Override

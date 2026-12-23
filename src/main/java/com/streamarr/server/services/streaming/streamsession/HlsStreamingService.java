@@ -19,6 +19,7 @@ import com.streamarr.server.services.streaming.CreateStreamSessionCommand;
 import com.streamarr.server.services.streaming.CreateStreamSessionRejection;
 import com.streamarr.server.services.streaming.PlaybackAuthorityGate;
 import com.streamarr.server.services.streaming.PlaybackRequest;
+import com.streamarr.server.services.streaming.PlaybackSessionClose;
 import com.streamarr.server.services.streaming.RuntimeStreamSessionRegistry;
 import com.streamarr.server.services.streaming.SegmentStore;
 import com.streamarr.server.services.streaming.SessionDeliveryCleanup;
@@ -344,11 +345,10 @@ public class HlsStreamingService implements StreamingService {
   public boolean endSessionIfLastAccessedBefore(
       @NonNull StreamSessionRegistration registration,
       @NonNull Instant cutoff,
-      @NonNull Consumer<StreamSession> closeOwningPlaybackSession) {
-    var removed = producerLifecycle.removeSessionIfLastAccessedBefore(registration, cutoff);
-    removed.ifPresent(session ->
-        cleanUpAfter(
-            closeOwningPlaybackSession, session, unservedSegments::countAfterSessionEnded));
+      @NonNull PlaybackSessionClose close) {
+    var removed = producerLifecycle.removeSessionIfLastAccessedBefore(registration, cutoff, close);
+    removed.ifPresent(
+        session -> cleanUpAfter(close, session, unservedSegments::countAfterSessionEnded));
     return removed.isPresent();
   }
 
@@ -356,20 +356,19 @@ public class HlsStreamingService implements StreamingService {
   public boolean evictSessionIfLastAccessedBefore(
       @NonNull StreamSessionRegistration registration,
       @NonNull Instant cutoff,
-      @NonNull Consumer<StreamSession> closeOwningPlaybackSession) {
-    var removed = producerLifecycle.removeSessionIfLastAccessedBefore(registration, cutoff);
-    removed.ifPresent(session ->
-        cleanUpAfter(
-            closeOwningPlaybackSession, session, unservedSegments::countAfterDiskPressureEviction));
+      @NonNull PlaybackSessionClose close) {
+    var removed = producerLifecycle.removeSessionIfLastAccessedBefore(registration, cutoff, close);
+    removed.ifPresent(
+        session -> cleanUpAfter(close, session, unservedSegments::countAfterDiskPressureEviction));
     return removed.isPresent();
   }
 
   private void cleanUpAfter(
-      Consumer<StreamSession> closeOwningPlaybackSession,
+      PlaybackSessionClose close,
       StreamSession removed,
       Consumer<StreamSessionRegistration> countUnservedSegments) {
     try {
-      closeOwningPlaybackSession.accept(removed);
+      close.afterTheRemovalOf(removed);
     } finally {
       cleanUpDestroyed(removed.getRegistration(), countUnservedSegments);
     }

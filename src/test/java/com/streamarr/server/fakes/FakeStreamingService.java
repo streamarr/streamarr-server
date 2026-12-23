@@ -6,6 +6,7 @@ import com.streamarr.server.services.mutation.Outcome;
 import com.streamarr.server.services.streaming.CreateStreamSessionCommand;
 import com.streamarr.server.services.streaming.CreateStreamSessionRejection;
 import com.streamarr.server.services.streaming.PlaybackRequest;
+import com.streamarr.server.services.streaming.PlaybackSessionClose;
 import com.streamarr.server.services.streaming.StreamSessionAccess;
 import com.streamarr.server.services.streaming.StreamingService;
 import java.time.Instant;
@@ -15,7 +16,6 @@ import java.util.Map;
 import java.util.UUID;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.CopyOnWriteArrayList;
-import java.util.function.Consumer;
 import lombok.NonNull;
 
 public final class FakeStreamingService implements StreamingService {
@@ -118,16 +118,16 @@ public final class FakeStreamingService implements StreamingService {
   public boolean endSessionIfLastAccessedBefore(
       @NonNull StreamSessionRegistration registration,
       @NonNull Instant cutoff,
-      @NonNull Consumer<StreamSession> closeOwningPlaybackSession) {
-    var removed = registry.removeIfLastAccessedBefore(registration, cutoff);
-    removed.ifPresent(session -> cleanUpAfter(closeOwningPlaybackSession, session));
+      @NonNull PlaybackSessionClose close) {
+    var removed =
+        close.inOneStepWith(() -> registry.removeIfLastAccessedBefore(registration, cutoff));
+    removed.ifPresent(session -> cleanUpAfter(close, session));
     return removed.isPresent();
   }
 
-  private void cleanUpAfter(
-      Consumer<StreamSession> closeOwningPlaybackSession, StreamSession removed) {
+  private void cleanUpAfter(PlaybackSessionClose close, StreamSession removed) {
     try {
-      closeOwningPlaybackSession.accept(removed);
+      close.afterTheRemovalOf(removed);
     } finally {
       destroyedIds.add(removed.getSessionId());
     }
@@ -137,8 +137,8 @@ public final class FakeStreamingService implements StreamingService {
   public boolean evictSessionIfLastAccessedBefore(
       @NonNull StreamSessionRegistration registration,
       @NonNull Instant cutoff,
-      @NonNull Consumer<StreamSession> closeOwningPlaybackSession) {
-    return endSessionIfLastAccessedBefore(registration, cutoff, closeOwningPlaybackSession);
+      @NonNull PlaybackSessionClose close) {
+    return endSessionIfLastAccessedBefore(registration, cutoff, close);
   }
 
   @Override
