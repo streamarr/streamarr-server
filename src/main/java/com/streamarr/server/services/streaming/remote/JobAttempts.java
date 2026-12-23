@@ -311,8 +311,7 @@ final class JobAttempts {
   }
 
   private void wakeHeldRequests(ActiveJobAttempt attempt) {
-    heldRequests.wakeVariant(
-        attempt.registration.streamSessionId(), attempt.job.getVariant().getVariantLabel());
+    heldRequests.wakeVariant(attempt.registration, attempt.job.getVariant().getVariantLabel());
   }
 
   // No registration monitor or operation lock here: a disconnect must not wait for a publication

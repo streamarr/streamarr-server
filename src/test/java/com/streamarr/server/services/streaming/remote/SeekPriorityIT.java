@@ -391,7 +391,10 @@ class SeekPriorityIT {
     request(steady.sessionId(), segmentName(10));
     await()
         .atMost(Duration.ofSeconds(5))
-        .until(() -> sessions.heldSegmentRequests().holdsRequestsOn(steady.sessionId(), "480p"));
+        .until(() ->
+            sessions
+                .heldSegmentRequests()
+                .holdsRequestsOn(registry.registrationOf(steady.sessionId()), "480p"));
     var seeking = startPlaying(worker);
 
     var seek = seek(worker, seeking);
@@ -1021,7 +1024,9 @@ class SeekPriorityIT {
         pending.sessionId(),
         pending.variantLabel(),
         SegmentNames.indexOf(pending.segmentName()).orElseThrow());
-    sessions.heldSegmentRequests().wakeVariant(pending.sessionId(), pending.variantLabel());
+    sessions
+        .heldSegmentRequests()
+        .wakeVariant(registry.registrationOf(pending.sessionId()), pending.variantLabel());
     return pending.delivery().await(REQUEST_LIMIT);
   }
 

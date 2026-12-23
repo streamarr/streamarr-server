@@ -209,7 +209,8 @@ class LiveWorkerConnectionRegistryTest {
     wake.set(
         sessions
             .heldSegmentRequests()
-            .nextWake(fromProto(job.getStreamSessionId()), job.getVariant().getVariantLabel()));
+            .nextWake(
+                reg(fromProto(job.getStreamSessionId())), job.getVariant().getVariantLabel()));
     var worker = ReportingWorker.connect(listener, registration());
     assertThat(sessions.dispatch(registered(job), Optional.empty())).isPresent();
 
@@ -282,7 +283,7 @@ class LiveWorkerConnectionRegistryTest {
     var replacement = first.toBuilder().setJobAttemptId(toProto(UUID.randomUUID())).build();
     assertThat(sessions.dispatch(registered(replacement), Optional.empty())).isPresent();
 
-    try (var wake = held.nextWake(sessionId, label)) {
+    try (var wake = held.nextWake(reg(sessionId), label)) {
       assertThat(sessions.stopVariant(reg(sessionId), label, firstId)).isFalse();
       var replacementId = fromProto(replacement.getJobAttemptId());
       assertThat(sessions.stopVariant(reg(UUID.randomUUID()), label, replacementId)).isFalse();
@@ -418,7 +419,7 @@ class LiveWorkerConnectionRegistryTest {
     private HeldSegmentRequests.Wake nextWake() {
       return sessions
           .heldSegmentRequests()
-          .nextWake(sessionId(), job.getVariant().getVariantLabel());
+          .nextWake(reg(sessionId()), job.getVariant().getVariantLabel());
     }
 
     private boolean isRunning() {
@@ -926,7 +927,7 @@ class LiveWorkerConnectionRegistryTest {
                     .build()));
 
     try (var executor = Executors.newVirtualThreadPerTaskExecutor();
-        var wake = held.nextWake(fromProto(job.getStreamSessionId()), "720p")) {
+        var wake = held.nextWake(reg(fromProto(job.getStreamSessionId())), "720p")) {
       var pending =
           executor.submit(() -> sessions.dispatchTo(old, registered(job), Optional.empty()));
       assertThat(observer.dispatchReached.await(5, TimeUnit.SECONDS)).isTrue();
@@ -999,7 +1000,7 @@ class LiveWorkerConnectionRegistryTest {
     var variant = job.getVariant().getVariantLabel();
     var bound = Duration.ofSeconds(5);
 
-    try (var wake = held.nextWake(stream, variant);
+    try (var wake = held.nextWake(reg(stream), variant);
         var sending =
             BoundedTask.start(() -> sessions.dispatch(registered(job), Optional.empty()))) {
       try {
@@ -1019,7 +1020,7 @@ class LiveWorkerConnectionRegistryTest {
 
     var replacement = job.toBuilder().setJobAttemptId(toProto(UUID.randomUUID())).build();
     assertThat(sessions.dispatch(registered(replacement), Optional.empty())).isPresent();
-    try (var wake = held.nextWake(stream, variant)) {
+    try (var wake = held.nextWake(reg(stream), variant)) {
       oldWorker.reportStopped(job.getJobAttemptId());
       assertThat(wake.await(Duration.ZERO)).isFalse();
       assertThat(sessions.isRunning(reg(stream), variant)).isTrue();
@@ -3406,7 +3407,9 @@ class LiveWorkerConnectionRegistryTest {
     // The upload's bytes wake the variant, so the wake is taken after them.
     var upload = encode.uploadInitializationSegment(published);
     try (var wake =
-            sessions.heldSegmentRequests().nextWake(stream, job.getVariant().getVariantLabel());
+            sessions
+                .heldSegmentRequests()
+                .nextWake(reg(stream), job.getVariant().getVariantLabel());
         var publication = BoundedTask.start(upload::complete)) {
       await().atMost(bound).until(publication::isWaiting);
       var failed = mock(JobAttemptFailed.class);

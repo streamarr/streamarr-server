@@ -508,7 +508,7 @@ public class ProducerLifecycleService {
       return;
     }
 
-    seekPriority.mediaSegmentRequested(request.sessionId(), index);
+    seekPriority.mediaSegmentRequested(request.registration(), index);
     var owner = lookup.find();
     if (owner.isEmpty()) {
       return;
@@ -784,16 +784,15 @@ public class ProducerLifecycleService {
    * the window where a concurrent replace could start a producer for a destroyed session.
    */
   public void stopForDestroy(@NonNull StreamSessionRegistration registration) {
-    var sessionId = registration.streamSessionId();
     withSessionLock(
-        sessionId,
+        registration.streamSessionId(),
         () -> {
           try {
             dispatch.getExecutor().destroySession(registration);
           } finally {
             // Seek state belongs to the stopped attempts. Delivery cleanup can outlive this
             // registration.
-            seekPriority.forgetSession(sessionId);
+            seekPriority.forgetSession(registration);
           }
         });
   }

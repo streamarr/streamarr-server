@@ -447,7 +447,7 @@ class SegmentRecoveryConcurrencyTest {
       // Stores segment 0, then wakes the requests held on its variant, as a worker's upload does.
       private void uploadFirstSegment(UUID sessionId, String variantLabel) {
         store.addSegment(reg(sessionId), "segment0.m4s", new byte[] {0x47});
-        heldSegmentRequests().wakeVariant(sessionId, variantLabel);
+        heldSegmentRequests().wakeVariant(reg(sessionId), variantLabel);
       }
 
       private void awaitUnserializedWaiter() {

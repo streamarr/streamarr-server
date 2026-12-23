@@ -163,7 +163,7 @@ class FetchedAudioTrackAnnouncementTest {
     assertThat(announcements()).isEmpty();
 
     storeRendition(sessionId, OTHER_TRACK, "segment1.m4s");
-    transcodeExecutor.heldSegmentRequests().wakeAudioRendition(sessionId, OTHER_TRACK);
+    transcodeExecutor.heldSegmentRequests().wakeAudioRendition(reg(sessionId), OTHER_TRACK);
 
     assertThat(StoredSegments.bytes(held.await(BOUND)))
         .isEqualTo(renditionBytes(OTHER_TRACK, "segment1.m4s"));

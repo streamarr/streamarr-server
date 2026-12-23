@@ -277,7 +277,7 @@ class HeldSegmentRequestIdleTimeTest {
         segmentStore.releaseReads(1);
         awaitHeld(audio);
         segmentStore.addSegment(reg(sessionId()), MISSING_AUDIO, new byte[] {1});
-        worker.heldSegmentRequests().wakeAudioRendition(sessionId(), OTHER_TRACK);
+        worker.heldSegmentRequests().wakeAudioRendition(reg(sessionId()), OTHER_TRACK);
         assertThat(bytes(audio.await(BOUND))).containsExactly(1);
       }
     }
@@ -396,7 +396,7 @@ class HeldSegmentRequestIdleTimeTest {
       segmentStore.addSegment(reg(sessionId()), segmentName, new byte[] {1});
       publishedByRunningJobAttempt(session, segmentName, worker)
           .ifPresent(publications::onMediaSegmentPublished);
-      worker.heldSegmentRequests().wakeVariant(sessionId(), FIRST_VARIANT);
+      worker.heldSegmentRequests().wakeVariant(reg(sessionId()), FIRST_VARIANT);
     }
   }
 

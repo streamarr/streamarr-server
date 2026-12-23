@@ -131,7 +131,7 @@ class SupersededSegmentRequestTest {
         .findById(sessionId)
         .flatMap(session -> publishedByRunningJobAttempt(session, segmentName, transcodeExecutor))
         .ifPresent(publications::onMediaSegmentPublished);
-    transcodeExecutor.heldSegmentRequests().wakeVariant(sessionId, VARIANT);
+    transcodeExecutor.heldSegmentRequests().wakeVariant(reg(sessionId), VARIANT);
   }
 
   // Looks run one at a time under the session lock, so a second look after this call begins only
@@ -185,7 +185,7 @@ class SupersededSegmentRequestTest {
             .daemon()
             .start(() -> {
               while (waking.get()) {
-                transcodeExecutor.heldSegmentRequests().wakeVariant(sessionId, VARIANT);
+                transcodeExecutor.heldSegmentRequests().wakeVariant(reg(sessionId), VARIANT);
                 Thread.yield();
               }
             });

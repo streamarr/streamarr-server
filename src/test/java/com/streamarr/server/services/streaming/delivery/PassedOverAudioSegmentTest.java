@@ -594,7 +594,9 @@ class PassedOverAudioSegmentTest {
                 restarted.getRegistration(), OTHER_TRACK, SegmentNames.mediaSegmentName(3)))) {
       transcodeExecutor.awaitLivenessCheckCount(looks + 1);
       storeRendition(restarted.getRegistration(), OTHER_TRACK, 3);
-      transcodeExecutor.heldSegmentRequests().wakeAudioRendition(sessionId, OTHER_TRACK);
+      transcodeExecutor
+          .heldSegmentRequests()
+          .wakeAudioRendition(restarted.getRegistration(), OTHER_TRACK);
 
       assertThat(StoredSegments.bytes(delivery.await(Duration.ofSeconds(5))))
           .isEqualTo("track 2 segment3.m4s".getBytes());
@@ -776,7 +778,7 @@ class PassedOverAudioSegmentTest {
         .findById(sessionId)
         .flatMap(session -> publishedByRunningJobAttempt(session, segmentName, transcodeExecutor))
         .ifPresent(rig.mediaSegmentPublications()::onMediaSegmentPublished);
-    transcodeExecutor.heldSegmentRequests().wakeVariant(sessionId, VARIANT);
+    transcodeExecutor.heldSegmentRequests().wakeVariant(reg(sessionId), VARIANT);
   }
 
   // As a worker's upload does: the store, then the announcement, then the rendition's wake.
@@ -791,7 +793,7 @@ class PassedOverAudioSegmentTest {
             .streamIndex(streamIndex)
             .segmentName(SegmentNames.mediaSegmentName(segmentIndex))
             .build());
-    transcodeExecutor.heldSegmentRequests().wakeAudioRendition(sessionId, streamIndex);
+    transcodeExecutor.heldSegmentRequests().wakeAudioRendition(reg(sessionId), streamIndex);
   }
 
   private void storeAndWake(UUID sessionId, String segmentName) {
@@ -799,7 +801,7 @@ class PassedOverAudioSegmentTest {
         reg(sessionId),
         SegmentNames.storedAudioRenditionSegmentName(OTHER_TRACK, segmentName),
         "track %d %s".formatted(OTHER_TRACK, segmentName).getBytes());
-    transcodeExecutor.heldSegmentRequests().wakeAudioRendition(sessionId, OTHER_TRACK);
+    transcodeExecutor.heldSegmentRequests().wakeAudioRendition(reg(sessionId), OTHER_TRACK);
   }
 
   private void storeRendition(UUID sessionId, int streamIndex, int segmentIndex) {

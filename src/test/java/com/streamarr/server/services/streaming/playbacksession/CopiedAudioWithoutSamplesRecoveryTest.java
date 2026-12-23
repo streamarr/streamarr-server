@@ -202,7 +202,7 @@ class CopiedAudioWithoutSamplesRecoveryTest {
   private void uploadRendition(StreamSession session) {
     segments.addSegment(
         session.getRegistration(), "audio/%d/%s".formatted(OTHER_TRACK, SEGMENT), renditionBytes());
-    workers.heldSegmentRequests().wakeAudioRendition(session.getSessionId(), OTHER_TRACK);
+    workers.heldSegmentRequests().wakeAudioRendition(session.getRegistration(), OTHER_TRACK);
   }
 
   private static byte[] renditionBytes() {

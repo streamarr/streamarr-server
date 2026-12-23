@@ -144,6 +144,26 @@ class StreamSessionRestartsTest {
     }
   }
 
+  @Test
+  @DisplayName(
+      "Should wake a waiting request when the other request's restart ends without a stream session")
+  void shouldWakeAWaitingRequestWhenTheOtherRequestsRestartEndsWithoutAStreamSession()
+      throws Exception {
+    var missing = missingSessionThatDelivers(StreamDelivery.HLS);
+
+    try (var starting = request(missing)) {
+      awaitAuthorityCheck();
+
+      try (var waiting = request(missing)) {
+        awaitHeld(waiting);
+
+        letItEnd(starting);
+
+        assertThat(waiting.await(BOUND)).isFalse();
+      }
+    }
+  }
+
   private void awaitAuthorityCheck() throws InterruptedException {
     assertThat(checksAuthority.await(BOUND.toSeconds(), TimeUnit.SECONDS)).isTrue();
   }
@@ -152,7 +172,7 @@ class StreamSessionRestartsTest {
     await().atMost(BOUND).until(request::isAwaitingALatchWithoutDeadline);
   }
 
-  private BoundedTask<?> request(StreamSession missing) {
+  private BoundedTask<Boolean> request(StreamSession missing) {
     var url =
         new StreamRequestUrl(
             missing.getSessionId(),
