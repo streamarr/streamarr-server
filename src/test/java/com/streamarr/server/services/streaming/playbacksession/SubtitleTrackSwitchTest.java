@@ -1015,6 +1015,28 @@ class SubtitleTrackSwitchTest {
     assertThat(liveStreamSessions()).containsExactly(streamIdOf(started));
   }
 
+  // The replacement ends because it lacks the chosen track, and its worker can report until then.
+  @Test
+  @DisplayName(
+      "Should start the next stream session on another encoder when the hardware encoder of a"
+          + " replacement without the chosen track fails while the replacement ends")
+  void shouldAvoidTheHardwareEncoderThatFailedWhileAReplacementWithoutTheTrackEnded() {
+    storeExtraction(ENGLISH, FRENCH);
+    nextShape = AS_DIRECT_PLAY;
+    var started = acceptedPlayback(playback.start(command));
+    storeExtraction(ENGLISH);
+    nextShape = session -> session.transcodeDecision(fullTranscodeDecision("h264"));
+    streams.beforeNextDestroy(() -> failTheHardwareEncoderOf(creations.getLast().registration()));
+    var outcome = switchTo(started, OptionalInt.of(1));
+
+    reportTheFormatFailureOf(started, streamIdOf(started));
+
+    assertThat(rejectionOf(outcome))
+        .isEqualTo(new SubtitleTrackSwitchRejection.SubtitleTrackNotExtracted());
+    assertThat(creations).hasSize(3);
+    assertThat(creations.getLast().excludedHardwareEncodeCodecFamilies()).containsExactly("h264");
+  }
+
   @Test
   @DisplayName(
       "Should recover from the worker's failure with the chosen track when the replacement is"

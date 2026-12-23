@@ -49,8 +49,9 @@ record PlaybackSessionState(
     @NonNull List<StreamSessionFacts> readyAttempts,
     // Every stream session that a close ends.
     @NonNull Set<StreamSessionRegistration> streamSessions,
-    // Each stream session that a track switch or a recovery replaced while it played or started. A
-    // failure report reaches the playback session through it until the playback session closes.
+    // Each stream session that a track switch or a recovery replaced while it played or started, or
+    // whose switch was given up. A failure report reaches the playback session through it until the
+    // playback session closes.
     @NonNull Map<StreamSessionRegistration, RetiredStreamSession> retired) {
 
   enum Status {
@@ -210,19 +211,25 @@ record PlaybackSessionState(
    * started until then retires, unless it found its normal end (ADR 0107).
    */
   PlaybackSessionState followedBy(@NonNull CurrentFormatAttempt next) {
+    var following = toBuilder().current(next).build();
     if (!retiresFor(next)) {
-      return toBuilder().current(next).build();
+      return following;
     }
 
-    var withTheReplaced = new HashMap<>(retired);
-    withTheReplaced.put(
+    return following.retiring(
         current.registration(),
         RetiredStreamSession.builder()
             .output(outputOfTheReadyAttempt())
             .playing(current.choice())
             .startingTrackSwitch(trackSwitches.startingOn(current.registration()).isPresent())
             .build());
-    return toBuilder().current(next).retired(withTheReplaced).build();
+  }
+
+  private PlaybackSessionState retiring(
+      StreamSessionRegistration ended, RetiredStreamSession retiredAs) {
+    var withIt = new HashMap<>(retired);
+    withIt.put(ended, retiredAs);
+    return toBuilder().retired(withIt).build();
   }
 
   // A pending format attempt that starts or fails keeps its stream session.
@@ -390,8 +397,10 @@ record PlaybackSessionState(
       @NonNull OpenTrackSwitch trackSwitch,
       @NonNull ReplacementFailure failure,
       @NonNull StreamSessionRegistration next) {
+    var givenUp = trackSwitch.planned().registration();
     var abandoned =
-        withoutStreamSession(trackSwitch.planned().registration())
+        withoutStreamSession(givenUp)
+            .retiring(givenUp, RetiredStreamSession.ofAGivenUpSwitch(current.choice()))
             .with(trackSwitches.replacing(trackSwitch.abandoned(failure)));
     var beside = trackSwitch.beside().filter(_ -> !isClosed());
     var heldBack = beside.flatMap(OpenTrackSwitch.StartingBeside::heldBackFailure);
