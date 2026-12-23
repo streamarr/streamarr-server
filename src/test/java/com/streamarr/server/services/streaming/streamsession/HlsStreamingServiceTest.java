@@ -6815,19 +6815,11 @@ class HlsStreamingServiceTest {
   void shouldPreserveDirectPlayWhenItFinishesBeforeARestartCanWrite() {
     probeResults.setDefaultProbe(directPlayableProbeBuilder().build());
     var command = directPlayCommand(seedMediaFile().getId()).build();
-    var directPlay = new AtomicReference<StreamSession>();
-    var beforeNextRegistration =
-        new AtomicReference<Runnable>(
-            () -> directPlay.set(accepted(service.createSession(command))));
-    runtimeRegistry =
-        new FakeRuntimeStreamSessionRegistry() {
-          @Override
-          public boolean register(StreamSession session) {
-            Optional.ofNullable(beforeNextRegistration.getAndSet(null)).ifPresent(Runnable::run);
-            return super.register(session);
-          }
-        };
+    var mutex = new PausingMutexFactory();
+    sessionMutex = mutex;
     service = serviceWith(transcodeExecutor, runtimeRegistry);
+    var directPlay = new AtomicReference<StreamSession>();
+    mutex.beforeThisThreadsNextLock(() -> directPlay.set(accepted(service.createSession(command))));
     var restart =
         directPlaySessionBuilder().sessionId(command.registration().streamSessionId()).build();
 
@@ -6836,6 +6828,26 @@ class HlsStreamingServiceTest {
     assertThat(directPlay.get().getDelivery()).isEqualTo(StreamDelivery.DIRECT_PLAY);
     assertThat(runtimeRegistry.findById(command.registration().streamSessionId()))
         .containsSame(directPlay.get());
+  }
+
+  @ParameterizedTest
+  @EnumSource(EarlierStreamSession.class)
+  @DisplayName("Should refuse direct play when the stream ID is still in use")
+  void shouldRefuseDirectPlayWhenTheStreamIdIsStillInUse(EarlierStreamSession earlier) {
+    probeResults.setDefaultProbe(directPlayableProbeBuilder().build());
+    var command = directPlayCommand(seedMediaFile().getId()).build();
+    var first = accepted(service.createSession(command));
+    assertThat(first.getDelivery()).isEqualTo(StreamDelivery.DIRECT_PLAY);
+    if (earlier == EarlierStreamSession.AWAITING_CLEANUP) {
+      assertThat(producerLifecycle.removeSession(first.getRegistration())).containsSame(first);
+    }
+
+    assertThatThrownBy(() -> service.createSession(command))
+        .isInstanceOf(IllegalStateException.class);
+
+    assertThat(runtimeRegistry.findById(first.getSessionId()))
+        .isEqualTo(
+            earlier == EarlierStreamSession.REGISTERED ? Optional.of(first) : Optional.empty());
   }
 
   @Test

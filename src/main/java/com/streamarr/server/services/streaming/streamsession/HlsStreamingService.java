@@ -266,7 +266,7 @@ public class HlsStreamingService implements StreamingService {
       return Outcome.rejected(refusal.get());
     }
 
-    runtimeRegistry.save(session);
+    producerLifecycle.register(session);
     log.info(
         "Created direct-play streaming session {} for media file {}",
         session.getSessionId(),
