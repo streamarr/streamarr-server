@@ -120,6 +120,21 @@ class WorkerSessionsTest {
   }
 
   @Test
+  @DisplayName("Should refuse a question about a job attempt when the registration is missing")
+  void shouldRefuseAQuestionAboutAJobAttemptWhenTheRegistrationIsMissing() {
+    var sessions = unstartedSessions();
+
+    assertRefusesAMissingRegistration(() -> sessions.isRunning(null, "720p"));
+    assertRefusesAMissingRegistration(() -> sessions.runningExecutionTarget(null, "720p"));
+    assertRefusesAMissingRegistration(() -> sessions.terminalFailure(null));
+    assertRefusesAMissingRegistration(() -> sessions.hasHardwareEncoderFailed(null, "720p"));
+  }
+
+  private static void assertRefusesAMissingRegistration(ThrowingCallable question) {
+    assertThatNullPointerException().isThrownBy(question).withMessageContaining("registration");
+  }
+
+  @Test
   @DisplayName("Should reject worker sessions when their event publisher is missing")
   void shouldRejectWorkerSessionsWhenTheirEventPublisherIsMissing() {
     var configuration = WorkerSessionServerConfiguration.builder().port(0).build();

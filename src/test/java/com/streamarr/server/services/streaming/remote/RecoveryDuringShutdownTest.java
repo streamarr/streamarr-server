@@ -70,13 +70,13 @@ class RecoveryDuringShutdownTest {
           .build();
 
   enum EndOfTheJobAttempt {
-    ITS_WORKER_LEFT {
+    ITS_WORKER_LEFT("eligibleWorkers") {
       @Override
       void happen(ReportingWorker worker, TranscodeHandle handle) {
         worker.disconnect();
       }
     },
-    IT_FAILED_TERMINALLY {
+    IT_FAILED_TERMINALLY("stopVariant") {
       @Override
       void happen(ReportingWorker worker, TranscodeHandle handle) {
         worker.reportFailed(
@@ -86,6 +86,13 @@ class RecoveryDuringShutdownTest {
                 .build());
       }
     };
+
+    // The first call of the recovery that needs the monitor, which the close holds.
+    private final String callThatWaits;
+
+    EndOfTheJobAttempt(String callThatWaits) {
+      this.callThatWaits = callThatWaits;
+    }
 
     abstract void happen(ReportingWorker worker, TranscodeHandle handle);
   }
@@ -108,7 +115,7 @@ class RecoveryDuringShutdownTest {
     try (var close = BoundedTask.start(workerSessions::close)) {
       try {
         listener.awaitClose();
-        assertRefusedOnceClosed(session);
+        assertRefusedOnceClosed(session, end);
       } finally {
         listener.releaseClose();
       }
@@ -127,11 +134,13 @@ class RecoveryDuringShutdownTest {
     assertThat(counts()).isEqualTo(counted);
   }
 
-  private void assertRefusedOnceClosed(StreamSession session) {
+  private void assertRefusedOnceClosed(StreamSession session, EndOfTheJobAttempt end) {
     try (var request =
         BoundedTask.start(
             () -> rig.coordinator().deliver(session.getSessionId(), VARIANT, "segment0.m4s"))) {
-      await().atMost(BOUND).until(() -> request.isBlockedOnAMonitor() || request.isDone());
+      await()
+          .atMost(BOUND)
+          .until(() -> request.isBlockedEntering(WorkerSessions.class, end.callThatWaits));
       listener.releaseClose();
 
       assertThatThrownBy(() -> request.await(BOUND))

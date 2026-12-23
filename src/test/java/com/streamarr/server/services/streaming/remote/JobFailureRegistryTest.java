@@ -16,10 +16,10 @@ import static com.streamarr.transcode.v1.JobAttemptFailure.JOB_ATTEMPT_FAILURE_H
 import static com.streamarr.transcode.v1.JobAttemptFailure.JOB_ATTEMPT_FAILURE_OUTPUT_MISMATCH;
 import static com.streamarr.transcode.v1.VideoCodecFamily.VIDEO_CODEC_FAMILY_H264;
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.mockito.AdditionalAnswers.delegatesTo;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.when;
 
-import com.streamarr.server.domain.streaming.StreamSessionRegistration;
 import com.streamarr.server.domain.streaming.TranscodeFailure;
 import com.streamarr.server.fakes.CapturingEventPublisher;
 import com.streamarr.server.services.events.streaming.WorkerCapacityGrantedEvent;
@@ -48,8 +48,6 @@ import java.util.concurrent.TimeUnit;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
-import org.junit.jupiter.params.ParameterizedTest;
-import org.junit.jupiter.params.provider.EnumSource;
 
 @Tag("UnitTest")
 @DisplayName("Job Failure Registry Tests")
@@ -134,7 +132,8 @@ class JobFailureRegistryTest {
     try (var wake = sessions.heldSegmentRequests().nextWake(session, VARIANT);
         var executor = Executors.newVirtualThreadPerTaskExecutor()) {
       var reporting = executor.submit(() -> fail(job, JOB_ATTEMPT_FAILURE_HARDWARE_ENCODER_FAILED));
-      assertThat(wake.await(Duration.ofSeconds(5))).isTrue();
+      published.get(5, TimeUnit.SECONDS);
+      assertThat(wake.await(Duration.ZERO)).isTrue();
       assertThat(sessions.hasHardwareEncoderFailed(reg(session), VARIANT)).isTrue();
       assertThat(sessions.terminalFailure(reg(session))).isEmpty();
       resume.complete(null);
@@ -165,84 +164,60 @@ class JobFailureRegistryTest {
     assertThat(sessions.terminalFailure(reg(session))).isEmpty();
   }
 
-  enum RecordedFailure {
-    TERMINAL(streamCopyDecision(), JOB_ATTEMPT_FAILURE_OUTPUT_MISMATCH) {
-      @Override
-      boolean isRecorded(WorkerSessions sessions, VariantJob job) {
-        return sessions.terminalFailure(streamSessionOf(job)).isPresent();
-      }
-    },
-    HARDWARE_ENCODER(HARDWARE_ENCODE, JOB_ATTEMPT_FAILURE_HARDWARE_ENCODER_FAILED) {
-      @Override
-      boolean isRecorded(WorkerSessions sessions, VariantJob job) {
-        return sessions.hasHardwareEncoderFailed(streamSessionOf(job), VARIANT);
-      }
-    },
-    REFUSED_COPY(streamCopyDecision(), JOB_ATTEMPT_FAILURE_COPY_CAP_REACHED) {
-      @Override
-      boolean isRecorded(WorkerSessions sessions, VariantJob job) {
-        return sessions.refusedCopyStart(fromProto(job.getJobAttemptId())).isPresent();
-      }
-    },
-    REFUSED_ENCODE(HARDWARE_ENCODE, JOB_ATTEMPT_FAILURE_ENCODE_CAP_REACHED) {
-      @Override
-      boolean isRecorded(WorkerSessions sessions, VariantJob job) {
-        return sessions.takeRefusedEncodeStart(fromProto(job.getJobAttemptId())).isPresent();
-      }
-    };
-
-    private final TranscodeDecision decision;
-    private final JobAttemptFailure report;
-
-    RecordedFailure(TranscodeDecision decision, JobAttemptFailure report) {
-      this.decision = decision;
-      this.report = report;
-    }
-
-    abstract boolean isRecorded(WorkerSessions sessions, VariantJob job);
-
-    private static StreamSessionRegistration streamSessionOf(VariantJob job) {
-      return reg(fromProto(job.getStreamSessionId()));
+  @Test
+  @DisplayName(
+      "Should expose the refusing target to held requests when an encode reaches the worker's cap")
+  void shouldExposeTheRefusingTargetToHeldRequestsWhenAnEncodeReachesTheWorkersCap()
+      throws Exception {
+    var job = start(HARDWARE_ENCODE);
+    try (var wake = sessions.heldSegmentRequests().nextWake(session, VARIANT);
+        var report = BoundedTask.start(() -> fail(job, JOB_ATTEMPT_FAILURE_ENCODE_CAP_REACHED))) {
+      assertThat(wake.await(BOUND)).isTrue();
+      assertThat(sessions.takeRefusedEncodeStart(fromProto(job.getJobAttemptId())))
+          .contains(worker.executionTarget());
+      report.await(BOUND);
     }
   }
 
-  @ParameterizedTest(name = "{0}")
-  @EnumSource(RecordedFailure.class)
+  // The server reads the codec family of the failed job attempt to record the failure.
+  @Test
   @DisplayName(
-      "Should keep the variant running and its requests held until the failure is recorded when a"
-          + " worker reports a failure")
-  void shouldKeepTheVariantRunningAndItsRequestsHeldUntilTheFailureIsRecordedWhenAWorkerReportsOne(
-      RecordedFailure failure) throws Exception {
-    var job = start(failure.decision);
-    var classifying = new CountDownLatch(1);
-    var classified = new CountDownLatch(1);
-    var failed = mock(JobAttemptFailed.class);
-    when(failed.getJobAttemptId()).thenReturn(job.getJobAttemptId());
-    when(failed.getFailure())
+      "Should keep the variant running and its requests held when the server has not yet recorded"
+          + " its hardware failure")
+  void shouldKeepTheVariantRunningAndItsRequestsHeldWhenItsHardwareFailureIsNotYetRecorded()
+      throws Exception {
+    var video = mock(VideoDecision.class, delegatesTo(HARDWARE_ENCODE.getVideo()));
+    var job = start(HARDWARE_ENCODE.toBuilder().setVideo(video).build());
+    var recording = new CountDownLatch(1);
+    var mayRecord = new CountDownLatch(1);
+    when(video.getCodecFamily())
         .thenAnswer(_ -> {
-          classifying.countDown();
-          assertThat(classified.await(BOUND.toSeconds(), TimeUnit.SECONDS)).isTrue();
-          return failure.report;
+          recording.countDown();
+          assertThat(mayRecord.await(BOUND.toSeconds(), TimeUnit.SECONDS)).isTrue();
+          return VIDEO_CODEC_FAMILY_H264;
         });
     resume.complete(null);
 
     try (var wake = sessions.heldSegmentRequests().nextWake(session, VARIANT);
-        var report = BoundedTask.start(() -> worker.reportFailed(failed))) {
+        var report =
+            BoundedTask.start(() -> fail(job, JOB_ATTEMPT_FAILURE_HARDWARE_ENCODER_FAILED))) {
       try {
-        assertThat(classifying.await(BOUND.toSeconds(), TimeUnit.SECONDS)).isTrue();
-        assertThat(failure.isRecorded(sessions, job)).isFalse();
+        assertThat(recording.await(BOUND.toSeconds(), TimeUnit.SECONDS)).isTrue();
+        assertThat(sessions.hasHardwareEncoderFailed(reg(session), VARIANT)).isFalse();
         assertThat(sessions.isRunning(reg(session), VARIANT)).isTrue();
         assertThat(wake.await(Duration.ZERO)).isFalse();
         assertThat(published).isNotDone();
       } finally {
-        classified.countDown();
+        mayRecord.countDown();
       }
 
-      assertThat(wake.await(BOUND)).isTrue();
-      assertThat(failure.isRecorded(sessions, job)).isTrue();
-      assertThat(sessions.isRunning(reg(session), VARIANT)).isFalse();
       report.await(BOUND);
+      assertThat(wake.await(BOUND)).isTrue();
     }
+
+    assertThat(sessions.hasHardwareEncoderFailed(reg(session), VARIANT)).isTrue();
+    assertThat(sessions.isRunning(reg(session), VARIANT)).isFalse();
+    assertThat(published).isDone();
   }
 
   @Test

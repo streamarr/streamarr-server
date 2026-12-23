@@ -1,21 +1,17 @@
 package com.streamarr.server.services.streaming.remote;
 
-import static com.streamarr.server.fixtures.Registrations.reg;
 import static com.streamarr.server.fixtures.RemoteWorkerFixtures.keyframeVerifiedHardwareEncoder;
 import static com.streamarr.server.fixtures.RemoteWorkerFixtures.streamCopyDecision;
 import static com.streamarr.server.services.streaming.remote.LiveWorkerConnectionRegistryFixture.registered;
 import static com.streamarr.server.services.streaming.remote.LiveWorkerConnectionRegistryFixture.registration;
-import static com.streamarr.server.services.streaming.remote.LiveWorkerConnectionRegistryFixture.startBlocked;
 import static com.streamarr.server.services.streaming.remote.LiveWorkerConnectionRegistryFixture.variantJob;
 import static com.streamarr.server.services.streaming.remote.protocol.ProtoUuid.fromProto;
-import static com.streamarr.server.services.streaming.remote.protocol.ProtoUuid.toProto;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import static org.awaitility.Awaitility.await;
 
-import com.streamarr.server.domain.streaming.StreamSessionRegistration;
 import com.streamarr.server.domain.streaming.TranscodeFailure;
 import com.streamarr.server.fakes.FakeSegmentStore;
-import com.streamarr.server.services.streaming.remote.LiveWorkerConnectionRegistryFixture.GatedDispatchObserver;
 import com.streamarr.server.services.streaming.remote.PausingSegmentStore.PublicationPause;
 import com.streamarr.server.support.BoundedTask;
 import com.streamarr.transcode.v1.JobAttemptFailed;
@@ -28,15 +24,15 @@ import com.streamarr.transcode.v1.VideoDecision;
 import com.streamarr.transcode.v1.VideoMode;
 import com.streamarr.transcode.v1.WorkerRegistration;
 import java.time.Duration;
+import java.util.ArrayList;
+import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
-import java.util.concurrent.CompletableFuture;
-import java.util.concurrent.FutureTask;
-import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicInteger;
+import java.util.stream.Stream;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Tag;
-import org.junit.jupiter.params.ParameterizedTest;
-import org.junit.jupiter.params.provider.EnumSource;
+import org.junit.jupiter.api.Test;
 
 // A caller asks under its stream session's lock. If its question waited for another stream
 // session's dispatch or stop, its player would wait too.
@@ -61,168 +57,77 @@ class JobAttemptQuestionsTest {
   private final InProcessListener listener =
       InProcessListener.serving(InProcessListener.defaultSessions().segmentStore(store));
   private final WorkerSessions sessions = listener.sessions();
-  private final ReportingWorker worker =
-      ReportingWorker.connect(
-          listener,
-          registration(
-              UUID.randomUUID(),
-              keyframeVerifiedHardwareEncoder(
-                  VideoCodecFamily.VIDEO_CODEC_FAMILY_H264, "h264_nvenc")));
-  private final VariantJob refusedEncode =
-      failed(HARDWARE_ENCODE, JobAttemptFailure.JOB_ATTEMPT_FAILURE_ENCODE_CAP_REACHED);
-  private final VariantJob hardwareFailure =
-      failed(HARDWARE_ENCODE, JobAttemptFailure.JOB_ATTEMPT_FAILURE_HARDWARE_ENCODER_FAILED);
-  private final VariantJob refusedCopy =
-      failed(streamCopyDecision(), JobAttemptFailure.JOB_ATTEMPT_FAILURE_COPY_CAP_REACHED);
-  private final VariantJob mismatch =
-      failed(streamCopyDecision(), JobAttemptFailure.JOB_ATTEMPT_FAILURE_OUTPUT_MISMATCH);
-  private final VariantJob running = started(worker, variantJob());
+  private final ReportingWorker worker = ReportingWorker.connect(listener, hardwareWorker());
+  private final StreamSessionJob refusedEncode =
+      failed(worker, HARDWARE_ENCODE, JobAttemptFailure.JOB_ATTEMPT_FAILURE_ENCODE_CAP_REACHED);
+  private final StreamSessionJob hardwareFailure =
+      failed(
+          worker, HARDWARE_ENCODE, JobAttemptFailure.JOB_ATTEMPT_FAILURE_HARDWARE_ENCODER_FAILED);
+  private final StreamSessionJob refusedCopy =
+      failed(worker, streamCopyDecision(), JobAttemptFailure.JOB_ATTEMPT_FAILURE_COPY_CAP_REACHED);
+  private final StreamSessionJob mismatch =
+      failed(worker, streamCopyDecision(), JobAttemptFailure.JOB_ATTEMPT_FAILURE_OUTPUT_MISMATCH);
+  private final StreamSessionJob running = started(worker, variantJob());
 
-  enum Question {
-    IS_THE_VARIANT_RUNNING {
-      @Override
-      Object ask(JobAttemptQuestionsTest test) {
-        return test.sessions.isRunning(streamSessionOf(test.running), VARIANT);
-      }
-
-      @Override
-      Object answer(JobAttemptQuestionsTest test) {
-        return true;
-      }
-    },
-    WHICH_WORKER_RUNS_THE_VARIANT {
-      @Override
-      Object ask(JobAttemptQuestionsTest test) {
-        return test.sessions.runningExecutionTarget(streamSessionOf(test.running), VARIANT);
-      }
-
-      @Override
-      Object answer(JobAttemptQuestionsTest test) {
-        return Optional.of(test.worker.executionTarget());
-      }
-    },
-    WHICH_FAILURE_IS_TERMINAL {
-      @Override
-      Object ask(JobAttemptQuestionsTest test) {
-        return test.sessions.terminalFailure(streamSessionOf(test.mismatch));
-      }
-
-      @Override
-      Object answer(JobAttemptQuestionsTest test) {
-        return Optional.of(TranscodeFailure.OUTPUT_MISMATCH);
-      }
-    },
-    HAS_THE_HARDWARE_ENCODER_FAILED {
-      @Override
-      Object ask(JobAttemptQuestionsTest test) {
-        return test.sessions.hasHardwareEncoderFailed(
-            streamSessionOf(test.hardwareFailure), VARIANT);
-      }
-
-      @Override
-      Object answer(JobAttemptQuestionsTest test) {
-        return true;
-      }
-    },
-    WHICH_WORKER_REFUSED_THE_COPY {
-      @Override
-      Object ask(JobAttemptQuestionsTest test) {
-        return test.sessions.refusedCopyStart(fromProto(test.refusedCopy.getJobAttemptId()));
-      }
-
-      @Override
-      Object answer(JobAttemptQuestionsTest test) {
-        return Optional.of(test.worker.executionTarget());
-      }
-    },
-    WHICH_WORKER_REFUSED_THE_ENCODE {
-      @Override
-      Object ask(JobAttemptQuestionsTest test) {
-        return test.sessions.takeRefusedEncodeStart(
-            fromProto(test.refusedEncode.getJobAttemptId()));
-      }
-
-      @Override
-      Object answer(JobAttemptQuestionsTest test) {
-        return Optional.of(test.worker.executionTarget());
-      }
-    };
-
-    abstract Object ask(JobAttemptQuestionsTest test);
-
-    abstract Object answer(JobAttemptQuestionsTest test);
-  }
-
-  @ParameterizedTest(name = "{0}")
-  @EnumSource(Question.class)
+  @Test
   @DisplayName(
-      "Should answer a question about a job attempt when another stream session's dispatch is"
+      "Should answer every question about a job attempt when another stream session's dispatch is"
           + " sending its start")
-  void shouldAnswerWhenAnotherStreamSessionsDispatchIsSendingItsStart(Question question)
+  void shouldAnswerEveryQuestionWhenAnotherStreamSessionsDispatchIsSendingItsStart()
       throws Exception {
-    var otherNamespace = UUID.randomUUID();
-    var gate = new GatedDispatchObserver();
-    ReportingWorker.connect(listener, workerOf(otherNamespace), gate);
-    var job = jobIn(otherNamespace);
+    try (var dispatch = GatedDispatch.sending(listener)) {
+      assertAnswersEveryQuestion();
 
-    try (var dispatch =
-        BoundedTask.start(() -> sessions.dispatch(registered(job), Optional.empty()))) {
-      try {
-        assertThat(gate.dispatchReached.await(BOUND.toSeconds(), TimeUnit.SECONDS)).isTrue();
-        assertAnswers(question);
-        assertThat(dispatch.isDone()).as("the dispatch is still sending").isFalse();
-      } finally {
-        gate.dispatchRelease.countDown();
-      }
-
-      assertThat(dispatch.await(BOUND)).isPresent();
+      assertThat(dispatch.isSending()).isTrue();
+      dispatch.release();
     }
   }
 
-  @ParameterizedTest(name = "{0}")
-  @EnumSource(Question.class)
+  @Test
   @DisplayName(
-      "Should answer a question about a job attempt when the end of another stream session waits"
-          + " for a segment publication")
-  void shouldAnswerWhenTheEndOfAnotherStreamSessionWaitsForASegmentPublication(Question question)
+      "Should answer every question about a job attempt when the end of another stream session"
+          + " waits for a segment publication")
+  void shouldAnswerEveryQuestionWhenTheEndOfAnotherStreamSessionWaitsForASegmentPublication()
       throws Exception {
     var other = ReportingWorker.connect(listener, registration(UUID.randomUUID(), 1));
     var ending = started(other, variantJob());
     store.pauseNextPublication(PublicationPause.BEFORE_THE_SEGMENT_IS_READABLE);
 
     try (var upload =
-        BoundedTask.start(() -> other.upload(other.segmentOf(ending, "segment0.m4s")))) {
-      FutureTask<Void> end;
+            BoundedTask.start(() -> other.upload(other.segmentOf(ending.job(), "segment0.m4s")));
+        var end = endOnceThePublicationPauses(ending)) {
       try {
-        store.awaitPausedPublication();
-        end =
-            startBlocked(
-                new FutureTask<>(
-                    () -> sessions.destroyStreamSession(streamSessionOf(ending)), null));
-        assertAnswers(question);
-        assertThat(end).as("the end still waits for the publication").isNotDone();
+        await().atMost(BOUND).until(end::isBlockedOnAMonitor);
+        assertAnswersEveryQuestion();
+        assertThat(end.isDone()).as("the end still waits for the publication").isFalse();
       } finally {
         store.releasePublication();
       }
 
-      assertThat(end).succeedsWithin(BOUND);
+      end.await(BOUND);
       upload.await(BOUND);
     }
   }
 
-  @ParameterizedTest(name = "{0}")
-  @EnumSource(Question.class)
+  private BoundedTask<Void> endOnceThePublicationPauses(StreamSessionJob ending) {
+    return BoundedTask.start(() -> {
+      store.awaitPausedPublication();
+      sessions.destroyStreamSession(ending.registration());
+    });
+  }
+
+  @Test
   @DisplayName(
-      "Should answer a question about a job attempt until the sessions have closed when their"
+      "Should answer every question about a job attempt until the sessions have closed when their"
           + " close waits for the workers' calls")
-  void shouldAnswerUntilTheSessionsHaveClosedWhenTheirCloseWaitsForTheWorkersCalls(
-      Question question) throws Exception {
+  void shouldAnswerEveryQuestionUntilTheSessionsHaveClosedWhenTheirCloseWaitsForTheWorkersCalls()
+      throws Exception {
     listener.holdClose();
 
     try (var close = BoundedTask.start(sessions::close)) {
       try {
         listener.awaitClose();
-        assertAnswers(question);
+        assertAnswersEveryQuestion();
         assertThat(close.isDone()).as("the close still waits").isFalse();
       } finally {
         listener.releaseClose();
@@ -231,50 +136,103 @@ class JobAttemptQuestionsTest {
       close.await(BOUND);
     }
 
-    assertThatThrownBy(() -> question.ask(this))
+    assertThatThrownBy(() -> sessions.isRunning(running.registration(), VARIANT))
         .isInstanceOf(IllegalStateException.class)
         .hasMessageContaining("not started");
   }
 
-  private void assertAnswers(Question question) {
-    assertThat(CompletableFuture.supplyAsync(() -> question.ask(this)))
-        .as("%s", question)
-        .succeedsWithin(BOUND)
-        .isEqualTo(question.answer(this));
+  // Two callers seldom meet on one refusal, so they take many refusals in step.
+  @Test
+  @DisplayName(
+      "Should name the worker that refused an encode to only one of two callers when both take the"
+          + " refusal at once")
+  void shouldNameTheRefusingWorkerToOnlyOneOfTwoCallersWhenBothTakeTheRefusalAtOnce()
+      throws Exception {
+    var full = ReportingWorker.connect(listener, hardwareWorker());
+    var refusals =
+        Stream.generate(() ->
+                failed(
+                    full,
+                    HARDWARE_ENCODE,
+                    JobAttemptFailure.JOB_ATTEMPT_FAILURE_ENCODE_CAP_REACHED))
+            .limit(1_000)
+            .map(JobAttemptQuestionsTest::attemptId)
+            .toList();
+    var arrivals = new AtomicInteger();
+
+    try (var first = BoundedTask.start(() -> takeInStep(refusals, arrivals));
+        var second = BoundedTask.start(() -> takeInStep(refusals, arrivals))) {
+      assertThat(Stream.of(first.await(BOUND), second.await(BOUND)).flatMap(List::stream))
+          .containsExactlyInAnyOrderElementsOf(refusals);
+    }
   }
 
-  private VariantJob failed(TranscodeDecision decision, JobAttemptFailure failure) {
-    var job = started(worker, variantJob().toBuilder().setDecision(decision).build());
-    worker.reportFailed(
+  private List<UUID> takeInStep(List<UUID> refusals, AtomicInteger arrivals)
+      throws InterruptedException {
+    var taken = new ArrayList<UUID>();
+    for (var refusal : refusals) {
+      arriveWithTheOther(arrivals);
+      sessions.takeRefusedEncodeStart(refusal).ifPresent(_ -> taken.add(refusal));
+    }
+
+    return taken;
+  }
+
+  // A parked thread would wake too late to meet the other one.
+  private static void arriveWithTheOther(AtomicInteger arrivals) throws InterruptedException {
+    var bothArrived = (arrivals.getAndIncrement() / 2 + 1) * 2;
+    while (arrivals.get() < bothArrived) {
+      if (Thread.interrupted()) {
+        throw new InterruptedException("The other caller did not arrive");
+      }
+
+      Thread.yield();
+    }
+  }
+
+  // The last answer can be taken only once.
+  private void assertAnswersEveryQuestion() throws Exception {
+    var target = worker.executionTarget();
+    BoundedTask.runWithin(
+        BOUND,
+        () -> {
+          assertThat(sessions.isRunning(running.registration(), VARIANT)).isTrue();
+          assertThat(sessions.runningExecutionTarget(running.registration(), VARIANT))
+              .contains(target);
+          assertThat(sessions.terminalFailure(mismatch.registration()))
+              .contains(TranscodeFailure.OUTPUT_MISMATCH);
+          assertThat(sessions.hasHardwareEncoderFailed(hardwareFailure.registration(), VARIANT))
+              .isTrue();
+          assertThat(sessions.refusedCopyStart(attemptId(refusedCopy))).contains(target);
+          assertThat(sessions.takeRefusedEncodeStart(attemptId(refusedEncode))).contains(target);
+        });
+  }
+
+  private StreamSessionJob failed(
+      ReportingWorker target, TranscodeDecision decision, JobAttemptFailure failure) {
+    var started = started(target, variantJob().toBuilder().setDecision(decision).build());
+    target.reportFailed(
         JobAttemptFailed.newBuilder()
-            .setJobAttemptId(job.getJobAttemptId())
+            .setJobAttemptId(started.job().getJobAttemptId())
             .setFailure(failure)
             .build());
-    return job;
+    return started;
   }
 
-  private VariantJob started(ReportingWorker target, VariantJob job) {
-    assertThat(sessions.dispatchTo(target.executionTarget(), registered(job), Optional.empty()))
+  private StreamSessionJob started(ReportingWorker target, VariantJob job) {
+    var dispatched = registered(job);
+    assertThat(sessions.dispatchTo(target.executionTarget(), dispatched, Optional.empty()))
         .isInstanceOf(JobDispatch.Dispatched.class);
-    return job;
+    return dispatched;
   }
 
-  private static StreamSessionRegistration streamSessionOf(VariantJob job) {
-    return reg(fromProto(job.getStreamSessionId()));
+  private static WorkerRegistration hardwareWorker() {
+    return registration(
+        UUID.randomUUID(),
+        keyframeVerifiedHardwareEncoder(VideoCodecFamily.VIDEO_CODEC_FAMILY_H264, "h264_nvenc"));
   }
 
-  private static WorkerRegistration workerOf(UUID sourceNamespaceId) {
-    var registration = registration(UUID.randomUUID(), 1).toBuilder();
-    registration
-        .getCapabilitiesBuilder()
-        .clearSourceNamespaceIds()
-        .addSourceNamespaceIds(toProto(sourceNamespaceId));
-    return registration.build();
-  }
-
-  private static VariantJob jobIn(UUID sourceNamespaceId) {
-    var job = variantJob().toBuilder();
-    job.getSourceBuilder().setSourceNamespaceId(toProto(sourceNamespaceId));
-    return job.build();
+  private static UUID attemptId(StreamSessionJob dispatched) {
+    return fromProto(dispatched.job().getJobAttemptId());
   }
 }
