@@ -7423,14 +7423,15 @@ class HlsStreamingServiceTest {
   @EnumSource(EarlierStreamSession.class)
   @DisplayName("Should refuse registration when the stream ID is still in use")
   void shouldRefuseRegistrationWhenTheStreamIdIsStillInUse(EarlierStreamSession earlier) {
-    var command =
+    var commandBuilder =
         newStreamSessionCommandBuilder()
             .mediaFileId(seedMediaFile().getId())
             .identity(identityFor(defaultPlaybackAuthorityBuilder().build()))
-            .options(defaultOptions())
-            .build();
+            .options(defaultOptions());
+    var command = commandBuilder.build();
     var first = accepted(service.createSession(command));
     var id = command.registration().streamSessionId();
+    var again = commandBuilder.registration(StreamSessionRegistration.forStartOf(id)).build();
     if (earlier == EarlierStreamSession.AWAITING_CLEANUP) {
       assertThat(producerLifecycle.removeSession(id))
           .map(StreamSession::getRegistration)
@@ -7439,7 +7440,7 @@ class HlsStreamingServiceTest {
 
     var started = transcodeExecutor.getStartedRequests().size();
 
-    assertThatThrownBy(() -> service.createSession(command))
+    assertThatThrownBy(() -> service.createSession(again))
         .isInstanceOf(IllegalStateException.class);
     assertThat(transcodeExecutor.getStartedRequests()).hasSize(started);
     assertThat(transcodeExecutor.getRunningCount()).isOne();
@@ -7488,13 +7489,14 @@ class HlsStreamingServiceTest {
     var mutex = new ContendedLock();
     sessionMutex = mutex.factory();
     service = serviceWith(transcodeExecutor, registry);
-    var command =
+    var commandBuilder =
         newStreamSessionCommandBuilder()
             .mediaFileId(seedMediaFile().getId())
             .identity(identityFor(defaultPlaybackAuthorityBuilder().build()))
-            .options(defaultOptions())
-            .build();
+            .options(defaultOptions());
+    var command = commandBuilder.build();
     var id = command.registration().streamSessionId();
+    var again = commandBuilder.registration(StreamSessionRegistration.forStartOf(id)).build();
 
     try (var threads = Executors.newVirtualThreadPerTaskExecutor()) {
       Future<Outcome<StreamSession, CreateStreamSessionRejection>> parked;
@@ -7502,7 +7504,7 @@ class HlsStreamingServiceTest {
       try {
         parked = threads.submit(() -> service.createSession(command));
         assertThat(registry.parked.await(2, TimeUnit.SECONDS)).isTrue();
-        contending = threads.submit(() -> service.createSession(command));
+        contending = threads.submit(() -> service.createSession(again));
         // The parked creation holds the session mutex, so the other one waits for it there.
         assertThat(mutex.contended.await(2, TimeUnit.SECONDS)).isTrue();
       } finally {
@@ -8726,12 +8728,12 @@ class HlsStreamingServiceTest {
     var failingExecutor = new FailingStartupTranscodeExecutor(segmentStore);
     failingExecutor.failOnStop();
     service = serviceWith(failingExecutor, runtimeRegistry);
-    var command =
+    var commandBuilder =
         newStreamSessionCommandBuilder()
             .mediaFileId(seedMediaFile().getId())
             .identity(identityFor(defaultPlaybackAuthorityBuilder().build()))
-            .options(defaultOptions())
-            .build();
+            .options(defaultOptions());
+    var command = commandBuilder.build();
 
     var startupFailure = catchThrowable(() -> service.createSession(command));
 
@@ -8741,7 +8743,12 @@ class HlsStreamingServiceTest {
         .containsExactly(
             "Simulated rollback cleanup failure", "Simulated segment deletion failure");
     // The last cleanup step ran too: it released the stream ID, so the next start can fail anew.
-    assertThatThrownBy(() -> service.createSession(command))
+    var again =
+        commandBuilder
+            .registration(
+                StreamSessionRegistration.forStartOf(command.registration().streamSessionId()))
+            .build();
+    assertThatThrownBy(() -> service.createSession(again))
         .hasMessage("Simulated transcode startup failure");
   }
 
@@ -8751,12 +8758,12 @@ class HlsStreamingServiceTest {
   void shouldReleaseTheStreamIdAndTheSeekCreditWhenSavingAnAcceptedStartupFails() {
     var registry = new FailingAcceptedStartupSave();
     service = serviceWith(transcodeExecutor, registry);
-    var command =
+    var commandBuilder =
         newStreamSessionCommandBuilder()
             .mediaFileId(seedMediaFile().getId())
             .identity(identityFor(defaultPlaybackAuthorityBuilder().build()))
-            .options(defaultOptions())
-            .build();
+            .options(defaultOptions());
+    var command = commandBuilder.build();
 
     assertThatThrownBy(() -> service.createSession(command))
         .hasMessage("Simulated registry save failure");
@@ -8766,8 +8773,13 @@ class HlsStreamingServiceTest {
     segmentStore.addSegment(failed.getRegistration(), "segment0.m4s", new byte[] {1});
     assertThat(seekPriority.runningJobAttemptHasStored(failed, StreamSession.defaultVariant(), 0))
         .isFalse();
-    assertThat(accepted(service.createSession(command)).getSessionId())
-        .isEqualTo(command.registration().streamSessionId());
+    var again =
+        commandBuilder
+            .registration(
+                StreamSessionRegistration.forStartOf(command.registration().streamSessionId()))
+            .build();
+    assertThat(accepted(service.createSession(again)).getRegistration())
+        .isEqualTo(again.registration());
   }
 
   private void assertStartupRolledBack(FailingStartupTranscodeExecutor executor) {
