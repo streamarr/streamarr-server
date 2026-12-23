@@ -138,6 +138,7 @@ import com.streamarr.server.services.streaming.playbacksession.PlaybackSessionFa
 import com.streamarr.server.services.streaming.playbacksession.PlaybackSessionRequest;
 import com.streamarr.server.services.streaming.playbacksession.PlaybackSessionService;
 import com.streamarr.server.services.streaming.playbacksession.ReplacementSubtitleTracks;
+import com.streamarr.server.services.streaming.playbacksession.StartPlaybackSessionAgainCommand;
 import com.streamarr.server.services.streaming.playbacksession.StartPlaybackSessionCommand;
 import com.streamarr.server.services.streaming.playbacksession.SubtitleTrackSwitcher;
 import com.streamarr.server.services.streaming.signed.SignedDecisionsService;
@@ -177,6 +178,7 @@ import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.concurrent.LinkedBlockingQueue;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicBoolean;
+import java.util.concurrent.atomic.AtomicReference;
 import java.util.function.Consumer;
 import java.util.function.Function;
 import java.util.function.UnaryOperator;
@@ -4876,6 +4878,42 @@ class StreamingResolverTest {
     assertThat(STUB_SERVICE.getAllSessions()).isEmpty();
   }
 
+  @Test
+  @DisplayName(
+      "Should keep the restarted playback when the first start cannot be signed after a client"
+          + " stop")
+  void shouldKeepTheRestartedPlaybackWhenTheFirstStartCannotBeSignedAfterAClientStop() {
+    STUB_SERVICE.setNextResult(buildSession(UUID.randomUUID()));
+    var restarted = new AtomicReference<StreamSession>();
+    beforeTokenEncoding =
+        parameters -> {
+          restarted.set(stoppedAndStartedAgain(parameters));
+          throw new JwtEncodingException("Token signing unavailable");
+        };
+
+    assertThatThrownBy(() -> startPlayback(VideoQuality.AUTO))
+        .hasMessageContaining("Token signing unavailable");
+
+    assertThat(STUB_SERVICE.getAllSessions()).containsExactly(restarted.get());
+    assertThat(playbackSessions.holds(restarted.get().getPlaybackSessionId())).isTrue();
+  }
+
+  // As a client does that stops playback and then requests the stream URL again.
+  private StreamSession stoppedAndStartedAgain(JwtEncoderParameters signing) {
+    String streamSessionId = signing.getClaims().getClaim(TokenClaims.STREAM_SESSION_ID);
+    var played = STUB_SERVICE.findSession(UUID.fromString(streamSessionId)).orElseThrow();
+    var playbackId = played.getPlaybackSessionId();
+    var caller = authorizationService.currentIdentity();
+    var again =
+        sessionBuilderLike(played)
+            .playbackSessionId(playbackId)
+            .registration(StreamSessionRegistration.forStartOf(played.getSessionId()))
+            .build();
+    playbackSessions.close(new PlaybackSessionRequest(playbackId, caller));
+    playbackSessions.startAgain(new StartPlaybackSessionAgainCommand(playbackId, caller, again));
+    return again;
+  }
+
   @ParameterizedTest(name = "{1}")
   @MethodSource("watchStateItems")
   @DisplayName("Should return the marked item when the service accepts markWatched")
@@ -6001,12 +6039,12 @@ class StreamingResolverTest {
 
     @Override
     public boolean startAgain(StreamSession session) {
-      throw new UnsupportedOperationException();
+      return sessions.putIfAbsent(session.getSessionId(), session) == null;
     }
 
     @Override
     public void destroySession(StreamSessionRegistration registration) {
-      sessions.remove(registration.streamSessionId());
+      findSession(registration).ifPresent(ended -> sessions.remove(ended.getSessionId()));
     }
 
     @Override
