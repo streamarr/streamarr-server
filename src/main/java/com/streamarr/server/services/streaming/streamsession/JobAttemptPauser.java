@@ -295,11 +295,11 @@ public class JobAttemptPauser {
 
   /** A job attempt's upload stored the media segment, which counts as that job attempt's output. */
   void mediaSegmentPublished(@NonNull MediaSegmentPublishedEvent published) {
-    withPauseLock(() -> noteStored(published));
+    withPauseLock(() -> recordSegmentStored(published));
   }
 
   // An upload can end after its stream session, which may have started again since.
-  private void noteStored(MediaSegmentPublishedEvent published) {
+  private void recordSegmentStored(MediaSegmentPublishedEvent published) {
     evidenceToChange(published.registration())
         .ifPresent(known -> {
           known.segmentStored(published);
