@@ -41,8 +41,8 @@ public interface AuthSessionRepositoryCustom {
 
   /**
    * Persists only the remembered context Household and selected Profile when the session is still
-   * live. Returns false when the session is missing or revoked; revocation fields are never written
-   * from the supplied entity.
+   * live. Returns false when the session is missing or revoked. The written entity is detached, so
+   * neither its revocation fields nor anything else on it is written.
    */
   boolean updateSelectionIfLive(AuthSession session);
 
@@ -58,4 +58,10 @@ public interface AuthSessionRepositoryCustom {
    * on the session row — a successor can never be inserted onto a just-revoked session.
    */
   Optional<AuthSession> lockById(UUID sessionId);
+
+  /** The session's stored selection, read without a lock and past Hibernate's first-level cache. */
+  Optional<UUID> findSelectedProfileId(UUID sessionId);
+
+  /** Locks every session of the Account, revoked ones too, in PostgreSQL {@code uuid} order. */
+  void lockAllByAccountId(UUID accountId);
 }

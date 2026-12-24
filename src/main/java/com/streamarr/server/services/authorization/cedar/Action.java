@@ -1,6 +1,7 @@
 package com.streamarr.server.services.authorization.cedar;
 
 import com.cedarpolicy.value.EntityUID;
+import java.util.Collections;
 import java.util.EnumSet;
 import java.util.Set;
 
@@ -468,7 +469,7 @@ enum Action {
     this.resourceKind = resourceKind;
     this.authorizes = authorizes;
     this.freshReauthentication = freshReauthentication;
-    this.facts = Set.copyOf(EnumSet.of(first, rest));
+    this.facts = Collections.unmodifiableSet(EnumSet.of(first, rest));
   }
 
   String cedarName() {
@@ -483,7 +484,7 @@ enum Action {
     return CedarIds.uid(ACTION_TYPE, cedarName);
   }
 
-  /** Facts the slice must carry for this action. */
+  /** Facts the slice must carry for this action, in the order that a write locks their rows. */
   Set<FactRequirement> facts() {
     return facts;
   }

@@ -31,10 +31,10 @@ import com.streamarr.server.services.mutation.ConstraintViolationTranslator;
 import java.time.Clock;
 import java.time.Instant;
 import java.util.List;
-import java.util.Objects;
 import java.util.Optional;
 import java.util.Set;
 import java.util.UUID;
+import java.util.stream.Stream;
 import lombok.Builder;
 import lombok.NonNull;
 import lombok.RequiredArgsConstructor;
@@ -168,8 +168,8 @@ public class AccountInvitationService {
   private AcceptedInvitation acceptPendingInvitation(
       AcceptInvitationCommand command, AccountInvitation invitation, String passwordHash) {
     invitationRepository.lockInvitationIssuanceForRecipientEmail(invitation.getRecipientEmail());
-    lockLocalManager(invitation);
     lockLinkProfile(invitation);
+    lockLocalManager(invitation);
     consumeInvitation(invitation);
     requireTargetHousehold(invitation);
     var account =
@@ -313,17 +313,22 @@ public class AccountInvitationService {
       throw new InvalidOneTimeCodeException();
     }
 
-    var recordedReoffers = reofferRepository.findByInvitationId(invitation.getId());
-    profileRepository.lockProfileTransitionAcrossHouseholds(
-        profileId,
-        recordedReoffers.stream()
-            .map(AccountInvitationReoffer::getHouseholdId)
-            .filter(Objects::nonNull)
-            .toList());
-    var reofferTargets =
-        recordedReoffers.stream()
-            .filter(recorded -> isProfileShareOfferTarget(recorded, invitation))
+    var reofferTargets = profileShareOfferTargetsAtDecision(invitation);
+    var affectedHouseholdIds =
+        Stream.concat(
+                shareRepository.findByProfileId(profileId).stream()
+                    .map(ProfileHouseholdShare::getHouseholdId),
+                reofferTargets.stream().map(AccountInvitationReoffer::getHouseholdId))
             .toList();
+    var now = clock.instant();
+    invitationRepository.invalidatePendingByProfileId(profileId, PROFILE_LINKED_REASON, now);
+    profileManagerInvitationRepository.invalidatePendingByProfileId(
+        profileId, PROFILE_LINKED_REASON, now);
+    shareRepository.ensureActiveMembershipShare(profileId, householdId, now);
+    endCurrentVisits(profileId, householdId, now);
+    shareRepository.invalidatePendingByProfileId(profileId, PROFILE_LINKED_REASON, now);
+
+    profileRepository.lockProfileTransitionAcrossHouseholds(profileId, affectedHouseholdIds);
     var role =
         userAccountRepository
             .roleForNewAccount(householdId, invitation.getHouseholdRole())
@@ -344,13 +349,6 @@ public class AccountInvitationService {
                 .personalProfileId(profileId)
                 .enabled(true)
                 .build());
-    var now = clock.instant();
-    invitationRepository.invalidatePendingByProfileId(profileId, PROFILE_LINKED_REASON, now);
-    profileManagerInvitationRepository.invalidatePendingByProfileId(
-        profileId, PROFILE_LINKED_REASON, now);
-    shareRepository.ensureActiveMembershipShare(profileId, householdId, now);
-    endCurrentVisits(profileId, householdId, now);
-    shareRepository.invalidatePendingByProfileId(profileId, PROFILE_LINKED_REASON, now);
     var reofferAccountId =
         profile.isRestricted() ? invitation.getIssuerAccountId() : account.getId();
     reoffer(

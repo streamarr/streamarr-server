@@ -135,6 +135,7 @@ import com.streamarr.server.fakes.FakeMediaFileContainerInfoRepository;
 import com.streamarr.server.fakes.FakeMediaFileRepository;
 import com.streamarr.server.fakes.FakeMovieRepository;
 import com.streamarr.server.fakes.FakePlaybackAuthorityGate;
+import com.streamarr.server.fakes.FakeProfileRepository;
 import com.streamarr.server.fakes.FakeRuntimeStreamSessionRegistry;
 import com.streamarr.server.fakes.FakeSeasonRepository;
 import com.streamarr.server.fakes.FakeSegmentStore;
@@ -3342,6 +3343,7 @@ class StreamSessionServiceTest {
       languages =
           new LanguagePreferenceService(
               new FakeAuthorizationService(viewer),
+              new FakeProfileRepository(),
               new FakeLanguagePreferenceRepository(movies, seriesRepository, seasons, episodes),
               movies,
               seriesRepository,

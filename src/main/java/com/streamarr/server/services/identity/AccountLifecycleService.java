@@ -39,6 +39,7 @@ public class AccountLifecycleService {
   private static final String CHK_RESTRICTED_AUTHORITY =
       "chk_restricted_account_holds_no_authority";
   private static final String FK_ACCOUNT_HOUSEHOLD = "fk_user_account_household";
+  private static final String FK_MANAGER_ACCOUNT = "fk_profile_manager_account";
   private static final String ACCOUNT_ID = "accountId";
 
   private final AuthorizationService authorizationService;
@@ -276,6 +277,8 @@ public class AccountLifecycleService {
       case CHK_SERVER_ADMIN_REMAINS -> Optional.of(new TransferRejections.LastServerAdmin());
       case CHK_ELIGIBLE_MANAGER -> Optional.of(new TransferRejections.EligibleManagerRequired());
       case CHK_HOSTING_ADMIN -> Optional.of(new TransferRejections.NoEligibleAdmin());
+      // The replacement manager's Account was deleted after the eligibility check.
+      case FK_MANAGER_ACCOUNT -> Optional.of(new TransferRejections.ReplacementManagerNotFound());
       default -> Optional.empty();
     };
   }

@@ -284,7 +284,7 @@ public final class PostgresLockTestSupport {
   private record BlockedBackend(int blockerPid, String waitEvent, String queryPattern) {}
 
   /** The row to lock; rows are addressed by {@code id} unless {@code keyColumn} says otherwise. */
-  @Builder
+  @Builder(toBuilder = true)
   public record RowLockTarget(
       @NonNull DataSource dataSource,
       @NonNull String table,

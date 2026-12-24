@@ -38,6 +38,15 @@ public interface ProfileRepositoryCustom {
   /** Locks the Profile row so relationship writes and permanent deletion have one winner. */
   boolean lockById(UUID profileId);
 
+  /** Locks the Profile and the Account's Personal Profile, in PostgreSQL {@code uuid} order. */
+  void lockWithPersonalProfileOf(UUID profileId, UUID accountId);
+
+  /**
+   * Locks every Profile whose home is the Household and the Personal Profiles of the Accounts, all
+   * in one PostgreSQL {@code uuid} order.
+   */
+  void lockHomeProfilesWithPersonalProfilesOf(UUID householdId, List<UUID> accountIds);
+
   /**
    * Shares the Profile's availability guards across its home Household and every active visit,
    * acquiring locks in PostgreSQL UUID order. The caller holds the Profile row lock, so this
@@ -46,8 +55,8 @@ public interface ProfileRepositoryCustom {
   void lockProfileAvailabilityAcrossHouseholds(UUID profileId);
 
   /**
-   * Exclusively locks every guard a Profile link transition may write: home, active and pending
-   * shares, plus the invitation's explicit reoffer Households.
+   * Exclusively locks every guard a Profile link or transfer may write: home, active and pending
+   * shares, plus the given Households. It comes after the locks of every other row.
    */
   void lockProfileTransitionAcrossHouseholds(UUID profileId, List<UUID> additionalHouseholdIds);
 

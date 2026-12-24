@@ -9,6 +9,7 @@ import com.streamarr.server.domain.language.TitleKind;
 import com.streamarr.server.domain.language.TitleLineage;
 import com.streamarr.server.domain.media.MediaFile;
 import com.streamarr.server.exceptions.ProfileRequiredException;
+import com.streamarr.server.repositories.auth.ProfileRepository;
 import com.streamarr.server.repositories.language.LanguagePreferenceRepository;
 import com.streamarr.server.repositories.media.EpisodeRepository;
 import com.streamarr.server.repositories.media.MovieRepository;
@@ -43,6 +44,7 @@ public class LanguagePreferenceService implements PlaybackLanguagePreferences {
   private static final TitleLineage NO_TITLE = new TitleLineage(List.of());
 
   private final AuthorizationService authorizationService;
+  private final ProfileRepository profileRepository;
   private final LanguagePreferenceRepository languagePreferenceRepository;
   private final MovieRepository movieRepository;
   private final SeriesRepository seriesRepository;
@@ -172,6 +174,8 @@ public class LanguagePreferenceService implements PlaybackLanguagePreferences {
 
   private UUID requireMayChangeLanguages(AuthenticatedIdentity identity) {
     var profileId = authorizationService.requireProfile(identity);
+    // The decision locks the Account and the write locks the Profile, which has to come first.
+    profileRepository.lockById(profileId);
     authorizationService.requireAllowed(identity, new Intent.SetLanguagePreferences(profileId));
     return profileId;
   }
