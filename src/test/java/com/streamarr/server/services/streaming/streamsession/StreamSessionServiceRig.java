@@ -4,6 +4,7 @@ import static com.streamarr.server.fixtures.PlaybackLanguagePreferencesFixture.n
 import static com.streamarr.server.fixtures.PlaybackProbeServiceFixture.playbackProbeServiceBuilder;
 import static com.streamarr.server.fixtures.StreamSessionFixture.createStreamSessionCommand;
 import static com.streamarr.server.fixtures.StreamSessionFixture.defaultProbeBuilder;
+import static com.streamarr.server.fixtures.StreamSessionFixture.playbackRequest;
 import static com.streamarr.server.fixtures.StreamSessionServiceFixture.streamSessionServiceBuilder;
 import static com.streamarr.server.support.OutcomeTestSupport.accepted;
 
@@ -28,6 +29,7 @@ import com.streamarr.server.services.streaming.decision.TranscodeDecisionService
 import com.streamarr.server.services.streaming.subtitle.SessionMediaChooser;
 import io.micrometer.core.instrument.simple.SimpleMeterRegistry;
 import java.time.Duration;
+import java.util.Optional;
 import java.util.OptionalDouble;
 import java.util.UUID;
 import lombok.Builder;
@@ -46,6 +48,7 @@ final class StreamSessionServiceRig {
   private final FakeTranscodeExecutor transcodeExecutor;
   private final FakeRuntimeStreamSessionRegistry runtimeRegistry;
   private final MutexFactory<StreamSessionRegistration> sessionMutex;
+  private final FakePlaybackAuthorityGate authorityGate;
   private final StreamSessionService service;
 
   @Builder(toBuilder = true)
@@ -55,13 +58,15 @@ final class StreamSessionServiceRig {
       @NonNull FakeMediaFileContainerInfoRepository probeResults,
       @NonNull FakeTranscodeExecutor transcodeExecutor,
       @NonNull FakeRuntimeStreamSessionRegistry runtimeRegistry,
-      @NonNull MutexFactory<StreamSessionRegistration> sessionMutex) {
+      @NonNull MutexFactory<StreamSessionRegistration> sessionMutex,
+      @NonNull FakePlaybackAuthorityGate authorityGate) {
     this.languagePreferences = languagePreferences;
     this.mediaFiles = mediaFiles;
     this.probeResults = probeResults;
     this.transcodeExecutor = transcodeExecutor;
     this.runtimeRegistry = runtimeRegistry;
     this.sessionMutex = sessionMutex;
+    this.authorityGate = authorityGate;
     var segmentStore = new FakeSegmentStore();
     var meters = new SimpleMeterRegistry();
     var properties =
@@ -87,7 +92,7 @@ final class StreamSessionServiceRig {
             .transcodeDecisionService(new TranscodeDecisionService(properties, meters))
             .qualityLadderService(new QualityLadderService())
             .properties(properties)
-            .authorityGate(new FakePlaybackAuthorityGate())
+            .authorityGate(authorityGate)
             .runtimeRegistry(runtimeRegistry)
             .producerLifecycle(rig.lifecycle())
             .deliveryCoordinator(rig.coordinator())
@@ -119,6 +124,10 @@ final class StreamSessionServiceRig {
     return runtimeRegistry;
   }
 
+  FakePlaybackAuthorityGate authorityGate() {
+    return authorityGate;
+  }
+
   /** Saves a matched media file that belongs to no title. */
   MediaFile seedMediaFile() {
     return mediaFiles.save(
@@ -135,6 +144,11 @@ final class StreamSessionServiceRig {
         service.createSession(createStreamSessionCommand(mediaFileId, profileId, options)));
   }
 
+  /** The stream session, when the server grants the request of the Profile that started it. */
+  Optional<StreamSession> accessSession(StreamSession session) {
+    return service.accessSession(playbackRequest(session)).granted();
+  }
+
   // Lombok builder defaults — its generated setters assign them
   @SuppressWarnings("java:S1068")
   static class StreamSessionServiceRigBuilder {
@@ -145,6 +159,7 @@ final class StreamSessionServiceRig {
     private FakeRuntimeStreamSessionRegistry runtimeRegistry =
         new FakeRuntimeStreamSessionRegistry();
     private MutexFactory<StreamSessionRegistration> sessionMutex = new MutexFactory<>();
+    private FakePlaybackAuthorityGate authorityGate = new FakePlaybackAuthorityGate();
 
     private static FakeMediaFileContainerInfoRepository probeResultsWithADefaultProbe() {
       var probeResults = new FakeMediaFileContainerInfoRepository();
