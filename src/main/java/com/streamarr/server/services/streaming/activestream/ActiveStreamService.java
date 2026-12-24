@@ -17,7 +17,7 @@ import com.streamarr.server.repositories.media.MovieRepository;
 import com.streamarr.server.services.auth.AuthenticatedIdentity;
 import com.streamarr.server.services.authorization.AuthorizationService;
 import com.streamarr.server.services.authorization.Intent;
-import com.streamarr.server.services.streaming.TranscodeExecutor;
+import com.streamarr.server.services.streaming.JobAttemptControl;
 import com.streamarr.server.services.streaming.playbacksession.PlaybackFormatAttempt;
 import com.streamarr.server.services.streaming.playbacksession.PlaybackSessionActivity;
 import com.streamarr.server.services.streaming.playbacksession.PlaybackSessionService;
@@ -51,7 +51,7 @@ public class ActiveStreamService {
   private final AuthorizationService authorizationService;
   private final PlaybackSessionService playbackSessions;
   private final ActiveStreamSnapshots snapshots;
-  private final TranscodeExecutor transcodeExecutor;
+  private final JobAttemptControl jobAttemptControl;
   private final ProducerLifecycleService producerLifecycle;
   private final ProfileRepository profileRepository;
   private final AuthSessionRepository authSessionRepository;
@@ -236,7 +236,7 @@ public class ActiveStreamService {
   private List<String> workersOf(StreamSession session) {
     return session.getVariantHandles().keySet().stream()
         .sorted()
-        .map(label -> transcodeExecutor.runningExecutionTarget(session.getRegistration(), label))
+        .map(label -> jobAttemptControl.runningExecutionTarget(session.getRegistration(), label))
         .flatMap(Optional::stream)
         .map(ExecutionTargetId::value)
         .distinct()

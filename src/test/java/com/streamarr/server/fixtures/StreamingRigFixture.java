@@ -6,9 +6,11 @@ import com.streamarr.server.fakes.CapturingEventPublisher;
 import com.streamarr.server.properties.StreamingProperties;
 import com.streamarr.server.services.concurrency.MutexFactory;
 import com.streamarr.server.services.concurrency.NanoClock;
+import com.streamarr.server.services.streaming.ConnectedWorkers;
+import com.streamarr.server.services.streaming.JobAttemptControl;
+import com.streamarr.server.services.streaming.JobAttemptPauseCommands;
 import com.streamarr.server.services.streaming.RuntimeStreamSessionRegistry;
 import com.streamarr.server.services.streaming.SegmentStore;
-import com.streamarr.server.services.streaming.TranscodeExecutor;
 import com.streamarr.server.services.streaming.UnservedSegments;
 import com.streamarr.server.services.streaming.delivery.AnsweredWithoutSegmentMetrics;
 import com.streamarr.server.services.streaming.delivery.HeldSegmentRequests;
@@ -29,7 +31,9 @@ public final class StreamingRigFixture {
 
   @Builder(builderMethodName = "streamingRigBuilder")
   public static StreamingRig streamingRig(
-      TranscodeExecutor transcodeExecutor,
+      ConnectedWorkers connectedWorkers,
+      JobAttemptControl jobAttemptControl,
+      JobAttemptPauseCommands pauseCommands,
       SegmentStore segmentStore,
       StreamingProperties properties,
       RuntimeStreamSessionRegistry runtimeRegistry,
@@ -47,10 +51,10 @@ public final class StreamingRigFixture {
         jobAttemptPauserClock == null
             ? new StreamingConfig()
                 .jobAttemptPauser(
-                    transcodeExecutor, transcodeExecutor, properties, runtimeRegistry, held, meters)
+                    jobAttemptControl, pauseCommands, properties, runtimeRegistry, held, meters)
             : JobAttemptPauser.builder()
-                .jobAttemptControl(transcodeExecutor)
-                .pauseCommands(transcodeExecutor)
+                .jobAttemptControl(jobAttemptControl)
+                .pauseCommands(pauseCommands)
                 .runtimeRegistry(runtimeRegistry)
                 .properties(properties)
                 .heldRequests(held)
@@ -59,7 +63,8 @@ public final class StreamingRigFixture {
                 .build();
     var lifecycle =
         ProducerLifecycleService.builder()
-            .transcodeExecutor(transcodeExecutor)
+            .connectedWorkers(connectedWorkers)
+            .jobAttemptControl(jobAttemptControl)
             .segmentStore(segmentStore)
             .properties(properties)
             .runtimeRegistry(runtimeRegistry)
@@ -90,6 +95,17 @@ public final class StreamingRigFixture {
         .passedOverAudioSegments(passedOverAudioSegments)
         .jobAttemptPauser(jobAttemptPauser)
         .build();
+  }
+
+  public static class StreamingRigBuilder {
+
+    /** One executor that serves the three interfaces, as the server's does. */
+    public <E extends ConnectedWorkers & JobAttemptControl & JobAttemptPauseCommands>
+        StreamingRigBuilder transcodeExecutor(E transcodeExecutor) {
+      return connectedWorkers(transcodeExecutor)
+          .jobAttemptControl(transcodeExecutor)
+          .pauseCommands(transcodeExecutor);
+    }
   }
 
   /**

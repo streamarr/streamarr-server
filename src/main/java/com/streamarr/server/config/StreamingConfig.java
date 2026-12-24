@@ -15,7 +15,6 @@ import com.streamarr.server.services.streaming.RuntimeStreamSessionRegistry;
 import com.streamarr.server.services.streaming.SegmentFolderSpace;
 import com.streamarr.server.services.streaming.SegmentStore;
 import com.streamarr.server.services.streaming.StreamingService;
-import com.streamarr.server.services.streaming.TranscodeExecutor;
 import com.streamarr.server.services.streaming.UnservedSegments;
 import com.streamarr.server.services.streaming.decision.QualityLadderService;
 import com.streamarr.server.services.streaming.decision.TranscodeDecisionService;
@@ -116,7 +115,8 @@ public class StreamingConfig {
 
   @Bean
   public ProducerLifecycleService producerLifecycleService(
-      TranscodeExecutor transcodeExecutor,
+      ConnectedWorkers connectedWorkers,
+      JobAttemptControl jobAttemptControl,
       SegmentStore segmentStore,
       StreamingProperties properties,
       RuntimeStreamSessionRegistry runtimeRegistry,
@@ -125,7 +125,8 @@ public class StreamingConfig {
       JobAttemptPauser jobAttemptPauser,
       UnservedSegments unservedSegments) {
     return ProducerLifecycleService.builder()
-        .transcodeExecutor(transcodeExecutor)
+        .connectedWorkers(connectedWorkers)
+        .jobAttemptControl(jobAttemptControl)
         .segmentStore(segmentStore)
         .properties(properties)
         .runtimeRegistry(runtimeRegistry)

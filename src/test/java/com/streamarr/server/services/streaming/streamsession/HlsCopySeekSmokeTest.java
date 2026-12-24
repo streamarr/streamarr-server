@@ -214,7 +214,8 @@ class HlsCopySeekSmokeTest {
     var unservedSegments = UnservedSegmentsFixture.unservedSegments();
     var producerLifecycle =
         ProducerLifecycleService.builder()
-            .transcodeExecutor(transcodeExecutor)
+            .connectedWorkers(transcodeExecutor)
+            .jobAttemptControl(transcodeExecutor)
             .unservedSegments(unservedSegments)
             .eventPublisher(new CapturingEventPublisher())
             .segmentStore(segmentStore)

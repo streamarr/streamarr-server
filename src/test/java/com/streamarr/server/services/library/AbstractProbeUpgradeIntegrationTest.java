@@ -20,11 +20,11 @@ import com.streamarr.server.fixtures.ProbeFixture;
 import com.streamarr.server.fixtures.UpgradeDatabase;
 import com.streamarr.server.repositories.media.MediaFileContainerInfoRepository;
 import com.streamarr.server.services.events.library.ScanEndedEvent;
+import com.streamarr.server.services.streaming.JobAttemptControl;
 import com.streamarr.server.services.streaming.PlaybackAuthorityDecision;
 import com.streamarr.server.services.streaming.PlaybackAuthorityGate;
 import com.streamarr.server.services.streaming.SegmentStore;
 import com.streamarr.server.services.streaming.StreamingService;
-import com.streamarr.server.services.streaming.TranscodeExecutor;
 import com.streamarr.server.services.streaming.probe.ProbeCapacitySource;
 import java.sql.SQLException;
 import java.time.Clock;
@@ -61,7 +61,7 @@ abstract class AbstractProbeUpgradeIntegrationTest extends AbstractIntegrationTe
   @Autowired private Clock clock;
 
   @TestBean ProbeCapacitySource probeCapacitySource;
-  @TestBean TranscodeExecutor transcodeExecutor;
+  @TestBean JobAttemptControl jobAttemptControl;
   @TestBean SegmentStore segmentStore;
   @TestBean PlaybackAuthorityGate authorityGate;
 
@@ -69,7 +69,7 @@ abstract class AbstractProbeUpgradeIntegrationTest extends AbstractIntegrationTe
     return ProbeSchedulerStarter.FAKE_WORKERS;
   }
 
-  static TranscodeExecutor transcodeExecutor() {
+  static JobAttemptControl jobAttemptControl() {
     return new FakeTranscodeExecutor();
   }
 

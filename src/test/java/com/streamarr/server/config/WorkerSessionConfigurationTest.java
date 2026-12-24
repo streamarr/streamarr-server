@@ -6,8 +6,8 @@ import com.streamarr.server.domain.media.ProbeVersion;
 import com.streamarr.server.fakes.FakeSegmentStore;
 import com.streamarr.server.fixtures.LoopbackProbeWorker;
 import com.streamarr.server.properties.WorkerSessionProperties;
+import com.streamarr.server.services.streaming.ConnectedWorkers;
 import com.streamarr.server.services.streaming.SegmentStore;
-import com.streamarr.server.services.streaming.TranscodeExecutor;
 import com.streamarr.server.services.streaming.remote.WorkerSessionServer;
 import com.streamarr.server.services.streaming.remote.WorkerSessions;
 import com.streamarr.server.services.streaming.remote.variant.RemoteTranscodeExecutor;
@@ -290,7 +290,7 @@ class WorkerSessionConfigurationTest {
         .run(context -> {
           assertThat(context).hasNotFailed();
           assertThat(context).hasSingleBean(WorkerSessionServer.class);
-          assertThat(context.getBean(TranscodeExecutor.class))
+          assertThat(context.getBean(ConnectedWorkers.class))
               .isInstanceOf(RemoteTranscodeExecutor.class);
           assertThat(context.getBean(WorkerSessionServer.class).port()).isPositive();
         });

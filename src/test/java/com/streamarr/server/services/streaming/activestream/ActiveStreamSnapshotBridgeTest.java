@@ -102,7 +102,7 @@ class ActiveStreamSnapshotBridgeTest {
                 ActiveStreamService.builder()
                     .playbackSessions(playback)
                     .snapshots(snapshots)
-                    .transcodeExecutor(workers)
+                    .jobAttemptControl(workers)
                     .producerLifecycle(rig.lifecycle())
                     .build())
             .snapshots(snapshots)

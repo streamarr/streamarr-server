@@ -5,8 +5,8 @@ import com.streamarr.server.AbstractWireMockIntegrationTest;
 import com.streamarr.server.fakes.FakeFfprobeService;
 import com.streamarr.server.fakes.FakeSegmentStore;
 import com.streamarr.server.fakes.FakeTranscodeExecutor;
+import com.streamarr.server.services.streaming.JobAttemptControl;
 import com.streamarr.server.services.streaming.SegmentStore;
-import com.streamarr.server.services.streaming.TranscodeExecutor;
 import com.streamarr.server.services.streaming.probe.FfprobeService;
 import java.time.Clock;
 import org.junit.jupiter.api.AfterEach;
@@ -18,7 +18,7 @@ import org.springframework.test.context.bean.override.convention.TestBean;
 
 abstract class AbstractScanningIntegrationTest extends AbstractWireMockIntegrationTest {
 
-  @TestBean TranscodeExecutor transcodeExecutor;
+  @TestBean JobAttemptControl jobAttemptControl;
   @TestBean FfprobeService ffprobeService;
   @TestBean SegmentStore segmentStore;
 
@@ -26,7 +26,7 @@ abstract class AbstractScanningIntegrationTest extends AbstractWireMockIntegrati
 
   private ProbeSchedulerStarter.StartedProbeScheduler probeScheduler;
 
-  static TranscodeExecutor transcodeExecutor() {
+  static JobAttemptControl jobAttemptControl() {
     return new FakeTranscodeExecutor();
   }
 

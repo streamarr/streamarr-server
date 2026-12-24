@@ -9,11 +9,11 @@ import com.streamarr.server.domain.streaming.TranscodeHandle;
 import com.streamarr.server.domain.streaming.TranscodeStatus;
 import com.streamarr.server.exceptions.SessionNotFoundException;
 import com.streamarr.server.exceptions.TranscodeException;
+import com.streamarr.server.services.streaming.JobAttemptControl;
 import com.streamarr.server.services.streaming.LeftVariantStop;
 import com.streamarr.server.services.streaming.RuntimeStreamSessionRegistry;
 import com.streamarr.server.services.streaming.SegmentRequest;
 import com.streamarr.server.services.streaming.StartRefusal;
-import com.streamarr.server.services.streaming.TranscodeExecutor;
 import com.streamarr.server.services.streaming.segment.SegmentNames;
 import java.time.Clock;
 import java.time.Duration;
@@ -49,8 +49,8 @@ abstract sealed class VariantLifecycle permits CopyVariantLifecycle, EncodeVaria
   abstract Optional<Settled> waitForCopyPlace(
       UUID attempt, RecoveryRequest request, StreamSession session);
 
-  final TranscodeExecutor executor() {
-    return dispatch.getExecutor();
+  final JobAttemptControl jobAttemptControl() {
+    return dispatch.getJobAttemptControl();
   }
 
   final RuntimeStreamSessionRegistry registry() {
@@ -71,7 +71,7 @@ abstract sealed class VariantLifecycle permits CopyVariantLifecycle, EncodeVaria
     if (media.session().startsAtOrPastMediaEnd()
         || media.handle().isPresent()
         || media.unadvertised(name)
-        || executor().hasHardwareEncoderFailed(media.registration(), media.label())) {
+        || jobAttemptControl().hasHardwareEncoderFailed(media.registration(), media.label())) {
       return false;
     }
 
@@ -101,13 +101,13 @@ abstract sealed class VariantLifecycle permits CopyVariantLifecycle, EncodeVaria
   }
 
   final boolean stop(VariantMedia media, UUID attemptId) {
-    executor().stopVariant(media.registration(), media.label(), attemptId);
+    jobAttemptControl().stopVariant(media.registration(), media.label(), attemptId);
     return retire(media, attemptId);
   }
 
   /** As {@link #stop}, but only while the start that lacks room still needs it (ADR 0089). */
   final boolean stopLeft(VariantMedia media, LeftVariantStop stop) {
-    return executor().stopLeftVariant(stop) && retire(media, stop.attemptId());
+    return jobAttemptControl().stopLeftVariant(stop) && retire(media, stop.attemptId());
   }
 
   private static boolean retire(VariantMedia media, UUID attemptId) {
@@ -122,7 +122,7 @@ abstract sealed class VariantLifecycle permits CopyVariantLifecycle, EncodeVaria
 
   // A producer can already have ended. Only its own handle may be retired or replaced.
   private boolean stopAndCheckCurrentAttempt(VariantMedia media, UUID expected) {
-    executor().stopVariant(media.registration(), media.label(), expected);
+    jobAttemptControl().stopVariant(media.registration(), media.label(), expected);
     return media.current(expected).isPresent();
   }
 
@@ -177,7 +177,7 @@ abstract sealed class VariantLifecycle permits CopyVariantLifecycle, EncodeVaria
 
   final boolean canProduceWithoutRelocation(VariantMedia media, int index) {
     return media.handle().isPresent()
-        && executor().isRunning(media.registration(), media.label())
+        && jobAttemptControl().isRunning(media.registration(), media.label())
         && media.attemptToRelocate(SegmentNames.mediaSegmentName(index)).isEmpty();
   }
 
@@ -311,16 +311,17 @@ abstract sealed class VariantLifecycle permits CopyVariantLifecycle, EncodeVaria
     // dispatch. A wake that the request took before this answer tells it when the job attempt ends.
     if (asksForNoChange
         && runsWithoutStall(
-            executor().isRunningWithoutKnownFailure(media.registration(), media.label()), media)) {
+            jobAttemptControl().isRunningWithoutKnownFailure(media.registration(), media.label()),
+            media)) {
       return new Finished(RecoveryResult.WAITING);
     }
 
-    if (executor().terminalFailure(media.registration()).isPresent()) {
+    if (jobAttemptControl().terminalFailure(media.registration()).isPresent()) {
       media.handle().ifPresent(handle -> exhaust(media, handle.attemptId()));
       return new Finished(RecoveryResult.EXHAUSTED);
     }
 
-    if (executor().hasHardwareEncoderFailed(media.registration(), media.label())) {
+    if (jobAttemptControl().hasHardwareEncoderFailed(media.registration(), media.label())) {
       return new Finished(RecoveryResult.HARDWARE_ENCODER_FAILED);
     }
 
@@ -391,7 +392,7 @@ abstract sealed class VariantLifecycle permits CopyVariantLifecycle, EncodeVaria
 
     var handle = media.handle().orElseThrow();
     delivery.syncProgress(handle, media::stored, clock.instant());
-    var running = executor().isRunning(media.registration(), media.label());
+    var running = jobAttemptControl().isRunning(media.registration(), media.label());
     var reason = replacementReason(running, pending.positioning(), media.session());
     if (runsWithoutStall(running, media) || !isReplaceableStatus(handle, media.session(), reason)) {
       return new Finished(RecoveryResult.WAITING);
@@ -413,7 +414,7 @@ abstract sealed class VariantLifecycle permits CopyVariantLifecycle, EncodeVaria
     // A worker that runs its maximum number of encodes refused the job attempt as full (ADR 0089).
     delivery.observeRefusal(
         handle.attemptId(),
-        executor().takeRefusedEncodeStart(media.registration(), handle.attemptId()));
+        jobAttemptControl().takeRefusedEncodeStart(media.registration(), handle.attemptId()));
     delivery.fullTargets().stream().filter(eligible::contains).forEach(pending.fullTargets()::add);
     var target =
         retryTarget
@@ -527,7 +528,7 @@ abstract sealed class VariantLifecycle permits CopyVariantLifecycle, EncodeVaria
     // Only an observed stall licenses stopping a live producer.
     return reason == ReplacementReason.STALLED
         ? stopAndCheckCurrentAttempt(media, observed)
-        : !executor().isRunning(media.registration(), media.label());
+        : !jobAttemptControl().isRunning(media.registration(), media.label());
   }
 
   private Optional<StartRefusal> dispatchReplacementAttempt(ReplacementAttempt attempt) {

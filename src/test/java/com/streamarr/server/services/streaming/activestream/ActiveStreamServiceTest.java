@@ -506,7 +506,7 @@ class ActiveStreamServiceTest {
   private ActiveStreamService.ActiveStreamServiceBuilder serviceBuilder() {
     return ActiveStreamService.builder()
         .authorizationService(authorization)
-        .transcodeExecutor(executor)
+        .jobAttemptControl(executor)
         .producerLifecycle(producerLifecycle)
         .profileRepository(profiles)
         .authSessionRepository(authSessions)
