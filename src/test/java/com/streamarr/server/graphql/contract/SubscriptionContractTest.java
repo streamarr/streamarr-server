@@ -233,8 +233,8 @@ class SubscriptionContractTest {
             .distinct()
             .toList();
 
-    assertThat(edgeTypes).contains("MediaEdge", "ContinueWatchingEdge", "ProfileShareEdge");
     assertThat(edgeTypes)
+        .contains("MediaEdge", "ContinueWatchingEdge", "ProfileShareEdge")
         .allSatisfy(name ->
             assertThat(objectType(name).getImplements())
                 .extracting(SubscriptionContractTest::typeName)
