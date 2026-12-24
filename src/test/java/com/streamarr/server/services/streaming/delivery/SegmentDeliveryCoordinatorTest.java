@@ -4025,11 +4025,6 @@ class SegmentDeliveryCoordinatorTest {
               ? lock
               : super.getMutex(registration);
         }
-
-        @Override
-        public boolean isAnyMutexHeldByCurrentThread() {
-          return lock.isHeldByCurrentThread() || super.isAnyMutexHeldByCurrentThread();
-        }
       };
     }
 

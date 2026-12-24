@@ -18,9 +18,4 @@ public class MutexFactory<K> {
   public ReentrantLock getMutex(@NonNull K key) {
     return map.computeIfAbsent(key, _ -> new ReentrantLock());
   }
-
-  /** Whether the current thread holds one of this factory's mutexes. */
-  public boolean isAnyMutexHeldByCurrentThread() {
-    return map.values().stream().anyMatch(ReentrantLock::isHeldByCurrentThread);
-  }
 }

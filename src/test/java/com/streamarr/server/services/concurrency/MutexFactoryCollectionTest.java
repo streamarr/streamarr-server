@@ -67,14 +67,6 @@ class MutexFactoryCollectionTest {
   }
 
   @Test
-  @DisplayName(
-      "Should answer that the current thread holds a mutex when soft references are cleared while"
-          + " it holds one")
-  void shouldAnswerThatTheCurrentThreadHoldsAMutexWhenSoftReferencesAreClearedWhileItHoldsOne() {
-    assertThat(report).contains("holderSeenAsHolding=true");
-  }
-
-  @Test
   @DisplayName("Should let a mutex be collected when no caller references it")
   void shouldLetAMutexBeCollectedWhenNoCallerReferencesIt() {
     assertThat(report).contains("unreferencedMutexCollected=true");
