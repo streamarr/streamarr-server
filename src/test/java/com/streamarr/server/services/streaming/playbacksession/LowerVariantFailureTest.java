@@ -397,12 +397,13 @@ class LowerVariantFailureTest {
           + " track switch starts beside it")
   void shouldStartTheCopyAloneAfterARefusedSwitchWhenALowerVariantFailsBesideTheSwitch() {
     var first = accepted(playback.start(start));
+    var toFrench = switchOf(first, FRENCH_AUDIO);
     streams.whileNextSessionStarts(() -> {
       playback.onTerminalTranscodeFailure(terminalFailureOf(LOWER_VARIANT, sessionOf(first)));
       throw new IllegalStateException("The worker connection dropped");
     });
 
-    assertThatThrownBy(() -> playback.switchAudioTrack(switchOf(first, FRENCH_AUDIO)))
+    assertThatThrownBy(() -> playback.switchAudioTrack(toFrench))
         .isInstanceOf(IllegalStateException.class);
 
     assertThat(commands)
