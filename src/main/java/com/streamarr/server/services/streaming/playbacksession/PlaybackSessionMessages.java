@@ -281,7 +281,10 @@ public final class PlaybackSessionMessages {
         .mediaEnd(duration(required(message.hasMediaEnd(), message::getMediaEnd, "media end")))
         .signedDecisions(nonBlank(message.getSignedDecisions(), "signed decisions"))
         .videoRange(requiredFromProtobuf(message.getVideoRange(), VideoRange.class))
-        .uploadBudgetUse(requiredFromProtobuf(message.getUploadBudgetUse(), UploadBudgetUse.class))
+        // A server instance without an upload budget leaves it out (ADR 0120).
+        .uploadBudgetUse(
+            fromProtobuf(message.getUploadBudgetUse(), UploadBudgetUse.class)
+                .orElse(UploadBudgetUse.BUDGET_OFF))
         .startPosition(
             optional(message.hasStartPosition(), () -> duration(message.getStartPosition())))
         .subtitleTracks(each(message.getSubtitleTracksList(), PlaybackSessionMessages::subtitle))
