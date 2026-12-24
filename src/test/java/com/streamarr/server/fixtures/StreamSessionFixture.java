@@ -66,8 +66,10 @@ public final class StreamSessionFixture {
         .sourcePath(Path.of("/media/movie.mp4"));
   }
 
+  /** An encoding session whose ladder lists 1080p, then 720p. */
   public static StreamSession.StreamSessionBuilder abrSessionBuilder() {
     return defaultSessionBuilder()
+        .transcodeDecision(fullTranscodeDecision("h264"))
         .variants(
             List.of(
                 defaultVariantBuilder()

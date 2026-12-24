@@ -13,11 +13,11 @@ import com.streamarr.server.domain.streaming.RenditionLanguage;
 import com.streamarr.server.domain.streaming.SessionAudioDelivery;
 import com.streamarr.server.domain.streaming.StreamSession;
 import com.streamarr.server.domain.streaming.SubtitleRendition;
+import com.streamarr.server.domain.streaming.TranscodeDecision;
 import com.streamarr.server.domain.streaming.VideoEncodeDecision;
 import com.streamarr.server.domain.streaming.VideoRange;
 import com.streamarr.server.domain.streaming.VideoStreamCopy;
 import com.streamarr.server.properties.StreamingProperties;
-import com.streamarr.server.services.streaming.segment.CountedAudioRendition;
 import com.streamarr.server.services.streaming.segment.ExtinfDurations;
 import com.streamarr.server.services.streaming.segment.MediaSegmentTimelines;
 import com.streamarr.server.services.streaming.segment.SegmentNames;
@@ -58,9 +58,6 @@ public class HlsPlaylistService {
 
   public String generateMultivariantPlaylist(StreamSession session, String token) {
     var query = StreamUrlQuery.of(session, token);
-    var audio = session.getTranscodeDecision().defaultTrackAudio();
-    var hasAudio = audio.mode() != AudioMode.NONE;
-    var renditions = VariantBandwidth.countedRenditions(session, properties);
 
     var sb = new StringBuilder();
     sb.append(HEADER_TAG);
@@ -69,52 +66,58 @@ public class HlsPlaylistService {
     }
 
     appendStart(sb, session);
-    if (hasAudio) {
+    if (hasAudio(session)) {
       appendAudioRenditions(sb, session, query);
     }
     appendSubtitleRenditions(sb, session.getSubtitles().renditions(), query);
 
-    // Only a copy runs without a ladder. It keeps the source's video bitrate, the displayed source
-    // dimensions and, when it is known, the source's frame rate.
+    // Only a copy runs without a ladder.
     if (session.getVariants().isEmpty()) {
-      var probe = session.getMediaProbe();
-      var size = probe.displayedSize();
-      var codecs = codecs(copiedVideoCodecString(session), renditions);
-      appendStreamInf(
-          sb,
-          VariantBandwidth.ofCopy(session, properties),
-          size.width(),
-          size.height(),
-          codecs,
-          hasAudio);
-      appendCopiedFrameRate(sb, probe);
-      appendVideoRange(sb, session);
-      appendSupplementalCodecs(sb, session);
-      appendSubtitleGroupReference(sb, session);
-      appendClosedCaptions(sb, session);
-      sb.append("\n");
-      sb.append("stream.m3u8?").append(query).append("\n");
+      appendCopyEntry(sb, session, query);
       return sb.toString();
     }
 
     var withheld = uploadBudget.withholdFromPlaylist(session);
-    var listed =
-        session.getVariants().stream()
-            .filter(variant -> !withheld.contains(variant.label()))
-            .toList();
-    for (var variant : listed) {
-      var bandwidth = VariantBandwidth.ofEncoded(session, variant, properties);
-      var codecs = codecs(encodedVideoCodecString(session, variant), renditions);
-      appendStreamInf(sb, bandwidth, variant.width(), variant.height(), codecs, hasAudio);
-      appendFrameRate(sb, variant);
-      appendVideoRange(sb, session);
-      appendSubtitleGroupReference(sb, session);
-      appendClosedCaptions(sb, session);
-      sb.append("\n");
-      sb.append(variant.label()).append(MEDIA_PLAYLIST_BEFORE_QUERY).append(query).append("\n");
-    }
-
+    session.getVariants().stream()
+        .filter(variant -> !withheld.contains(variant.label()))
+        .forEach(variant -> appendEncodedEntry(sb, session, variant, query));
     return sb.toString();
+  }
+
+  private static boolean hasAudio(StreamSession session) {
+    return session.getTranscodeDecision().defaultTrackAudio().mode() != AudioMode.NONE;
+  }
+
+  // A copy keeps the source's video bitrate, the displayed source dimensions and, when it is
+  // known, the source's frame rate.
+  private void appendCopyEntry(StringBuilder sb, StreamSession session, String query) {
+    var probe = session.getMediaProbe();
+    var size = probe.displayedSize();
+    appendStreamInf(sb, VariantBandwidth.ofCopy(session, properties), size.width(), size.height());
+    appendCodecs(sb, session, copiedVideoCodecString(session));
+    appendAudioGroupReference(sb, session);
+    appendCopiedFrameRate(sb, probe);
+    appendVideoRange(sb, session.getTranscodeDecision());
+    appendSupplementalCodecs(sb, session);
+    appendSubtitleGroupReference(sb, session);
+    appendClosedCaptions(sb, session);
+    sb.append("\n");
+    sb.append("stream.m3u8?").append(query).append("\n");
+  }
+
+  private void appendEncodedEntry(
+      StringBuilder sb, StreamSession session, QualityVariant variant, String query) {
+    var decision = session.decisionOf(variant.label());
+    var bandwidth = VariantBandwidth.ofEncoded(session, variant, properties);
+    appendStreamInf(sb, bandwidth, variant.width(), variant.height());
+    appendCodecs(sb, session, encodedVideoCodecString(decision, variant));
+    appendAudioGroupReference(sb, session);
+    appendFrameRate(sb, variant);
+    appendVideoRange(sb, decision);
+    appendSubtitleGroupReference(sb, session);
+    appendClosedCaptions(sb, session);
+    sb.append("\n");
+    sb.append(variant.label()).append(MEDIA_PLAYLIST_BEFORE_QUERY).append(query).append("\n");
   }
 
   // RFC 8216bis section 4.4.2.2: the player starts at the start position, in the segment that holds
@@ -131,18 +134,27 @@ public class HlsPlaylistService {
 
   // RFC 8216 section 4.3.4.2: CODECS lists the format of every rendition that the variant
   // references, so it lists each audio rendition's codec string once, the default track's first.
-  private static String codecs(String videoCodecString, List<CountedAudioRendition> renditions) {
-    return Stream.concat(
-            Stream.of(videoCodecString),
-            renditions.stream().map(rendition -> rendition.decision().hlsCodecString()))
-        .filter(codecString -> !codecString.isEmpty())
-        .distinct()
-        .collect(Collectors.joining(","));
+  private void appendCodecs(StringBuilder sb, StreamSession session, String videoCodecString) {
+    var codecs =
+        Stream.concat(
+                Stream.of(videoCodecString),
+                VariantBandwidth.countedRenditions(session, properties).stream()
+                    .map(rendition -> rendition.decision().hlsCodecString()))
+            .filter(codecString -> !codecString.isEmpty())
+            .distinct()
+            .collect(Collectors.joining(","));
+    sb.append(",CODECS=\"").append(codecs).append("\"");
+  }
+
+  private static void appendAudioGroupReference(StringBuilder sb, StreamSession session) {
+    if (hasAudio(session)) {
+      sb.append(",AUDIO=\"").append(AUDIO_GROUP_ID).append("\"");
+    }
   }
 
   // An encoded variant advertises the codec string that its job attempts force.
-  private static String encodedVideoCodecString(StreamSession session, QualityVariant variant) {
-    var decision = session.getTranscodeDecision();
+  private static String encodedVideoCodecString(
+      TranscodeDecision decision, QualityVariant variant) {
     return VideoEncodeDecision.of(
             EncodedVideoOutput.builder()
                 .codecFamily(decision.videoCodecFamily())
@@ -294,21 +306,12 @@ public class HlsPlaylistService {
     }
   }
 
-  private void appendStreamInf(
-      StringBuilder sb,
-      VariantBandwidth bandwidth,
-      int width,
-      int height,
-      String codecs,
-      boolean hasAudio) {
+  private static void appendStreamInf(
+      StringBuilder sb, VariantBandwidth bandwidth, int width, int height) {
     sb.append("#EXT-X-STREAM-INF:");
     sb.append("BANDWIDTH=").append(bandwidth.peak());
     sb.append(",AVERAGE-BANDWIDTH=").append(bandwidth.average());
     sb.append(",RESOLUTION=").append(width).append("x").append(height);
-    sb.append(",CODECS=\"").append(codecs).append("\"");
-    if (hasAudio) {
-      sb.append(",AUDIO=\"").append(AUDIO_GROUP_ID).append("\"");
-    }
   }
 
   // RFC 8216 section 4.3.4.2 gives FRAME-RATE as the maximum rate, to three decimals. An encoded
@@ -349,8 +352,7 @@ public class HlsPlaylistService {
   // The playlist announces the planned output's range (ADR 0013). A copy that keeps Dolby Vision
   // under an SDR compatible base declares its SDR base layer explicitly and announces no Dolby
   // Vision (ADR 0036). Every other SDR output announces none, which HLS reads as SDR.
-  private static void appendVideoRange(StringBuilder sb, StreamSession session) {
-    var decision = session.getTranscodeDecision();
+  private static void appendVideoRange(StringBuilder sb, TranscodeDecision decision) {
     var range = decision.videoRange();
     if (range != VideoRange.SDR) {
       sb.append(",VIDEO-RANGE=").append(range.name());
