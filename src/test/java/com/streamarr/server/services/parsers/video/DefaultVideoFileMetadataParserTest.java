@@ -49,6 +49,19 @@ class DefaultVideoFileMetadataParserTest {
                 .isEqualTo(filename));
   }
 
+  @ParameterizedTest
+  @ValueSource(strings = {"{", "("})
+  @DisplayName("Should parse promptly when brackets repeat without a provider id")
+  void shouldParsePromptlyWhenBracketsRepeatWithoutProviderId(String bracket) {
+    var filename = bracket.repeat(30_000);
+
+    assertTimeoutPreemptively(
+        Duration.ofMillis(500),
+        () ->
+            assertThat(defaultVideoFileMetadataParser.parse(filename).orElseThrow().title())
+                .isEqualTo(filename));
+  }
+
   @Test
   @DisplayName("Should keep the title and release year when a provider id looks like a later year")
   void shouldKeepTitleAndReleaseYearWhenProviderIdLooksLikeALaterYear() {
@@ -83,6 +96,7 @@ class DefaultVideoFileMetadataParserTest {
     "Harbor [[tmdb-1997]].mkv, Harbor",
     "Harbor {{tmdb-1997}}.mkv, Harbor",
     "Harbor ({tmdb-1997}).mkv, Harbor",
+    "'Harbor, {tmdb-1997}.mkv', Harbor",
     "[Group] Harbor {tmdb-1997}.mkv, Harbor",
     "{tmdb-1997} Harbor [imdb-tt7654321].mkv, Harbor"
   })
@@ -105,6 +119,10 @@ class DefaultVideoFileMetadataParserTest {
         "Harbor {tmdb-2024} Extended (1987).mkv",
         "[tmdb-2024] Harbor (1987).mkv",
         "{tmdb-2024}.Harbor.1987.1080p.mkv",
+        "Harbor.[tmdb-2024].(1987)",
+        "Harbor.{tmdb-2024}.1987",
+        "{tmdb-2024} - Harbor (1987).mkv",
+        "( {tmdb-2024} ) Harbor (1987).mkv",
         "{{tmdb-2024}} Harbor (1987).mkv"
       })
   @DisplayName(
@@ -115,6 +133,20 @@ class DefaultVideoFileMetadataParserTest {
     assertThat(result)
         .extracting(VideoFileParserResult::title, VideoFileParserResult::year)
         .containsExactly("Harbor", "1987");
+  }
+
+  @ParameterizedTest
+  @CsvSource({
+    "[tmdb-2024].avi, [tmdb-2024]",
+    "{tmdb-2024}.mkv, {tmdb-2024}",
+    "([tmdb-2024]).mp4, [tmdb-2024]"
+  })
+  @DisplayName("Should use the provider id as the title when the filename has no other text")
+  void shouldUseProviderIdAsTitleWhenFilenameHasNoOtherText(String filename, String title) {
+    var result = defaultVideoFileMetadataParser.parse(filename).orElseThrow();
+
+    assertThat(result.title()).isEqualTo(title);
+    assertThat(result.year()).isNull();
   }
 
   @Test
