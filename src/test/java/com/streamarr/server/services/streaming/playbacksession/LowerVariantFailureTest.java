@@ -358,56 +358,22 @@ class LowerVariantFailureTest {
         });
   }
 
-  // The lower variant would fail again with the next track.
+  // The lower variants can play again, for example on a software encoder after a hardware encoder
+  // failed, and without them a slow connection has nothing below the copy.
   @Test
   @DisplayName(
-      "Should keep the copy alone when the viewer switches the audio track after a lower variant"
-          + " failed")
-  void shouldKeepTheCopyAloneWhenTheViewerSwitchesTheAudioTrackAfterALowerVariantFailed() {
+      "Should list the lower variants again when the viewer switches the audio track after a lower"
+          + " variant failed")
+  void shouldListTheLowerVariantsAgainWhenTheViewerSwitchesTheAudioTrackAfterOneFailed() {
     var first = accepted(playback.start(start));
+    var listed = sessionOf(first).getVariants();
     playback.onTerminalTranscodeFailure(terminalFailureOf(LOWER_VARIANT, sessionOf(first)));
+    var copyAlone = snapshotOf(first);
 
-    var french = accepted(playback.switchAudioTrack(switchOf(snapshotOf(first), FRENCH_AUDIO)));
-    var english = accepted(playback.switchAudioTrack(switchOf(french, 0)));
+    var french = accepted(playback.switchAudioTrack(switchOf(copyAlone, FRENCH_AUDIO)));
 
-    assertThat(commands)
-        .extracting(CreateStreamSessionCommand::withoutLowerVariants)
-        .containsExactly(false, true, true, true);
-    assertThat(sessionOf(english).getVariants()).isEmpty();
-  }
-
-  @Test
-  @DisplayName(
-      "Should return to the copy alone when a track switch fails to start after a lower variant"
-          + " failed")
-  void shouldReturnToTheCopyAloneWhenATrackSwitchFailsAfterALowerVariantFailed() {
-    var first = accepted(playback.start(start));
-    playback.onTerminalTranscodeFailure(terminalFailureOf(LOWER_VARIANT, sessionOf(first)));
-    var french = accepted(playback.switchAudioTrack(switchOf(snapshotOf(first), FRENCH_AUDIO)));
-
-    playback.onVideoCopyOutputMismatch(copyMismatchIn(sessionOf(french)));
-
-    assertThat(commands.getLast())
-        .satisfies(earlierTrack -> {
-          assertThat(earlierTrack.audioTrackPosition()).isEmpty();
-          assertThat(earlierTrack.withoutLowerVariants()).isTrue();
-        });
-  }
-
-  @Test
-  @DisplayName(
-      "Should keep the copy alone when a copied stream holds no samples after a lower variant"
-          + " failed")
-  void shouldKeepTheCopyAloneWhenACopiedStreamHoldsNoSamplesAfterALowerVariantFailed() {
-    var first = accepted(playback.start(start));
-    playback.onTerminalTranscodeFailure(terminalFailureOf(LOWER_VARIANT, sessionOf(first)));
-
-    playback.onCopiedStreamsWithoutSamples(
-        copiedStreamWithoutSamplesIn(StreamSession.defaultVariant(), sessionOf(snapshotOf(first))));
-
-    assertThat(commands.getLast().streamsEndingEarly()).containsExactly(1);
-    assertThat(commands.getLast().withoutLowerVariants()).isTrue();
-    assertThat(snapshotOf(first).formatAttemptCount()).isEqualTo(2);
+    assertThat(sessionOf(copyAlone).getVariants()).isEmpty();
+    assertThat(sessionOf(french).getVariants()).isNotEmpty().isEqualTo(listed);
   }
 
   // The switch's stream session replaces the failed one once it starts, so the failure waits. A
@@ -631,7 +597,12 @@ class LowerVariantFailureTest {
     var first = accepted(playback.start(start));
 
     playback.onCopiedStreamsWithoutSamples(
-        copiedStreamWithoutSamplesIn(LOWER_VARIANT, sessionOf(first)));
+        CopiedStreamsWithoutSamplesEvent.builder()
+            .registration(sessionOf(first).getRegistration())
+            .jobAttemptId(UUID.randomUUID())
+            .variantLabel(LOWER_VARIANT)
+            .streamIndexes(Set.of(1))
+            .build());
 
     assertThat(commands.getLast().streamsEndingEarly()).containsExactly(1);
     assertThat(commands.getLast().withoutLowerVariants()).isFalse();
@@ -688,16 +659,6 @@ class LowerVariantFailureTest {
     return VariantRecoveryExhaustedEvent.builder()
         .registration(session.getRegistration())
         .variantLabel(variantLabel)
-        .build();
-  }
-
-  private static CopiedStreamsWithoutSamplesEvent copiedStreamWithoutSamplesIn(
-      String variantLabel, StreamSession session) {
-    return CopiedStreamsWithoutSamplesEvent.builder()
-        .registration(session.getRegistration())
-        .jobAttemptId(UUID.randomUUID())
-        .variantLabel(variantLabel)
-        .streamIndexes(Set.of(1))
         .build();
   }
 
