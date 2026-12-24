@@ -100,7 +100,8 @@ class ProducerLifecycleEndRaceTest {
         .sessionMutex(sessionMutex)
         .jobAttemptPauser(
             jobAttemptPauserBuilder()
-                .transcodeExecutor(transcodeExecutor)
+                .jobAttemptControl(transcodeExecutor)
+                .pauseCommands(transcodeExecutor)
                 .runtimeRegistry(runtimeRegistry)
                 .properties(StreamingProperties.builder().build())
                 .build())

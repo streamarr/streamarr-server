@@ -206,7 +206,8 @@ class HlsCopySeekSmokeTest {
     var sessionRegistry = new InMemoryStreamSessionRegistry();
     var jobAttemptPauser =
         jobAttemptPauserBuilder()
-            .transcodeExecutor(transcodeExecutor)
+            .jobAttemptControl(transcodeExecutor)
+            .pauseCommands(transcodeExecutor)
             .runtimeRegistry(sessionRegistry)
             .properties(properties)
             .build();

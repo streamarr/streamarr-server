@@ -240,7 +240,8 @@ class SegmentRecoveryConcurrencyTest {
             .clock(clock)
             .jobAttemptPauser(
                 jobAttemptPauserBuilder()
-                    .transcodeExecutor(race.executor)
+                    .jobAttemptControl(race.executor)
+                    .pauseCommands(race.executor)
                     .runtimeRegistry(registry)
                     .properties(properties)
                     .build())

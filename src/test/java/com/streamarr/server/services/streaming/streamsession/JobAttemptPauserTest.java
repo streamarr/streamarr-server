@@ -48,7 +48,8 @@ class JobAttemptPauserTest {
       new FakeRuntimeStreamSessionRegistry();
   private final JobAttemptPauser jobAttemptPauser =
       jobAttemptPauserBuilder()
-          .transcodeExecutor(transcodeExecutor)
+          .jobAttemptControl(transcodeExecutor)
+          .pauseCommands(transcodeExecutor)
           .runtimeRegistry(runtimeRegistry)
           .properties(StreamingProperties.builder().build())
           .meterRegistry(meters)

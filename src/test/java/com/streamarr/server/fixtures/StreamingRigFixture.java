@@ -46,9 +46,11 @@ public final class StreamingRigFixture {
     var jobAttemptPauser =
         jobAttemptPauserClock == null
             ? new StreamingConfig()
-                .jobAttemptPauser(transcodeExecutor, properties, runtimeRegistry, held, meters)
+                .jobAttemptPauser(
+                    transcodeExecutor, transcodeExecutor, properties, runtimeRegistry, held, meters)
             : JobAttemptPauser.builder()
-                .transcodeExecutor(transcodeExecutor)
+                .jobAttemptControl(transcodeExecutor)
+                .pauseCommands(transcodeExecutor)
                 .runtimeRegistry(runtimeRegistry)
                 .properties(properties)
                 .heldRequests(held)

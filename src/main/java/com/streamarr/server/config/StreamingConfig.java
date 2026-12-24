@@ -8,6 +8,8 @@ import com.streamarr.server.services.concurrency.NanoClock;
 import com.streamarr.server.services.serversettings.ServerSettingsService;
 import com.streamarr.server.services.streaming.ConnectedWorkers;
 import com.streamarr.server.services.streaming.ContainedFailureMetrics;
+import com.streamarr.server.services.streaming.JobAttemptControl;
+import com.streamarr.server.services.streaming.JobAttemptPauseCommands;
 import com.streamarr.server.services.streaming.PlaybackAuthorityGate;
 import com.streamarr.server.services.streaming.RuntimeStreamSessionRegistry;
 import com.streamarr.server.services.streaming.SegmentFolderSpace;
@@ -96,13 +98,15 @@ public class StreamingConfig {
 
   @Bean
   public JobAttemptPauser jobAttemptPauser(
-      TranscodeExecutor transcodeExecutor,
+      JobAttemptControl jobAttemptControl,
+      JobAttemptPauseCommands pauseCommands,
       StreamingProperties properties,
       RuntimeStreamSessionRegistry runtimeRegistry,
       HeldSegmentRequests heldSegmentRequests,
       MeterRegistry meterRegistry) {
     return JobAttemptPauser.builder()
-        .transcodeExecutor(transcodeExecutor)
+        .jobAttemptControl(jobAttemptControl)
+        .pauseCommands(pauseCommands)
         .properties(properties)
         .runtimeRegistry(runtimeRegistry)
         .heldRequests(heldSegmentRequests)
