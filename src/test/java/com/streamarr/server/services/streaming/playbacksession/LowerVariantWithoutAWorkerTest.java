@@ -15,7 +15,9 @@ import com.streamarr.server.domain.streaming.StreamSessionRegistration;
 import com.streamarr.server.fakes.FakeTranscodeExecutor;
 import com.streamarr.server.fixtures.StreamingRigFixture.StreamingRig;
 import com.streamarr.server.services.streaming.delivery.SegmentDelivery;
+import java.util.ArrayList;
 import java.util.List;
+import java.util.concurrent.atomic.AtomicReference;
 import java.util.stream.Stream;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
@@ -107,6 +109,35 @@ class LowerVariantWithoutAWorkerTest {
     assertThat(refused).containsOnly(UNAVAILABLE);
     assertThatNothingReplaced(copy);
     full.makeRoomOn(workers, ExecutionTargetId.LOCAL);
+    assertThatTheNextRequestStartsTheLowerVariantOn(ExecutionTargetId.LOCAL, copy);
+  }
+
+  // The copy is first in its playlist and plays, so an initialization request for a variant below
+  // it stops no variant of another viewer (ADR 0089).
+  @Test
+  @DisplayName(
+      "Should keep the copy and another viewer's left variant when a viewer whose copy plays asks"
+          + " for a lower variant's initialization segment and the only worker is full")
+  void shouldKeepTheCopyAndAnotherViewersLeftVariantWhenALowerVariantsInitFindsTheWorkerFull() {
+    var other =
+        registrationOf(
+            server.startAnHdr10CopyBesideLowerVariants(
+                server.startAuto(clientThatPlaysEveryRange())));
+    var copy = server.startAnHdr10CopyBesideLowerVariants(command);
+    workers.limitEncodes(ExecutionTargetId.LOCAL, 2);
+    var refused = new AtomicReference<SegmentDelivery>();
+    var othersVariants = new ArrayList<String>();
+
+    switchFrom480pTo360p(
+        other,
+        () -> {
+          refused.set(rig.coordinator().deliver(registrationOf(copy), "720p", "720p/init.mp4"));
+          othersVariants.addAll(server.runningVariants(other));
+        });
+
+    assertThat(refused.get()).isEqualTo(UNAVAILABLE);
+    assertThat(othersVariants).containsExactly("480p", "360p");
+    assertThatNothingReplaced(copy);
     assertThatTheNextRequestStartsTheLowerVariantOn(ExecutionTargetId.LOCAL, copy);
   }
 
@@ -276,6 +307,25 @@ class LowerVariantWithoutAWorkerTest {
   private void startTheLowerVariantOf(PlaybackSessionSnapshot copy) {
     rig.lifecycle().prepareRequestedVariant(registrationOf(copy), "720p", SEGMENT);
     assertThat(workers.isRunning(registrationOf(copy), "720p")).isTrue();
+  }
+
+  // While the request for 360p finds no segment, the stream session keeps 480p as its left variant.
+  private void switchFrom480pTo360p(StreamSessionRegistration viewer, Runnable whileBothRun) {
+    var segments = server.getSegments();
+    rig.lifecycle().prepareRequestedVariant(viewer, "480p", "480p/segment0.m4s");
+    segments.addSegment(viewer, "480p/segment0.m4s", new byte[] {1});
+    assertThatTheSegmentIsDelivered(viewer, "480p", "480p/segment0.m4s");
+    segments.afterNextMiss(() -> {
+      whileBothRun.run();
+      segments.addSegment(viewer, "360p/segment1.m4s", new byte[] {1});
+    });
+    assertThatTheSegmentIsDelivered(viewer, "360p", "360p/segment1.m4s");
+  }
+
+  private void assertThatTheSegmentIsDelivered(
+      StreamSessionRegistration viewer, String variant, String segment) {
+    assertThat(rig.coordinator().deliver(viewer, variant, segment))
+        .isInstanceOfSatisfying(SegmentDelivery.Ready.class, ready -> ready.segment().close());
   }
 
   private void disconnectEveryWorker(PlaybackSessionSnapshot copy) {

@@ -9286,25 +9286,6 @@ class StreamSessionServiceTest {
 
   @Test
   @DisplayName(
-      "Should keep another stream session's left variant when a new viewer whose copy started asks"
-          + " for a lower variant's initialization segment")
-  void shouldKeepAnotherLeftVariantWhenAViewerWhoseCopyStartedAsksForALowerVariantsInit() {
-    // The copy is first in its playlist and runs, so 720p's initialization request is no reason to
-    // stop a variant. Another viewer's left 480p and requested 1080p fill the worker.
-    transcodeExecutor.limitEncodes(ExecutionTargetId.LOCAL, 2);
-    var copy = createSession(seedMediaFile().getId(), UUID.randomUUID(), defaultOptions());
-    probeResults.setDefaultProbe(encodedSourceProbe());
-    var switching = switchTo1080p(createLocalNetworkSession());
-    storeFirstSegmentsAsEachLadderVariantStarts();
-
-    var delivery = coordinator.deliver(copy.getRegistration(), "720p", "720p/init.mp4");
-
-    assertThat(delivery).isInstanceOf(SegmentDelivery.Unrecoverable.class);
-    assertThat(switching.runningVariants()).containsExactly("480p", "1080p");
-  }
-
-  @Test
-  @DisplayName(
       "Should start the variant whose initialization segment the player requests in the place of"
           + " the variant that a playlist served again started when no job slot is free")
   void shouldStartTheRequestedInitVariantInThePlaylistsVariantsPlaceWhenNoJobSlotIsFree() {
