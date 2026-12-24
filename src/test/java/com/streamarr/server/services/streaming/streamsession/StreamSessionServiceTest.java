@@ -7,6 +7,8 @@ import static com.streamarr.server.domain.streaming.ProbedCodecFamily.H264;
 import static com.streamarr.server.domain.streaming.ProbedCodecFamily.HEVC;
 import static com.streamarr.server.fixtures.ClientCapabilityDeclarationFixture.aacEntryBuilder;
 import static com.streamarr.server.fixtures.ClientCapabilityDeclarationFixture.audioEntryBuilder;
+import static com.streamarr.server.fixtures.ClientCapabilityDeclarationFixture.av1AndH264Declaration;
+import static com.streamarr.server.fixtures.ClientCapabilityDeclarationFixture.av1Declaration;
 import static com.streamarr.server.fixtures.ClientCapabilityDeclarationFixture.av1EntryBuilder;
 import static com.streamarr.server.fixtures.ClientCapabilityDeclarationFixture.declarationBuilderFor;
 import static com.streamarr.server.fixtures.ClientCapabilityDeclarationFixture.defaultDeclarationBuilder;
@@ -17,6 +19,9 @@ import static com.streamarr.server.fixtures.PlaybackLanguagePreferencesFixture.n
 import static com.streamarr.server.fixtures.PlaybackProbeServiceFixture.playbackProbeServiceBuilder;
 import static com.streamarr.server.fixtures.ProbeFixture.directPlayableProbeBuilder;
 import static com.streamarr.server.fixtures.ProbeFixture.directPlayableProbeWithAudioIn;
+import static com.streamarr.server.fixtures.ProbeFixture.encodedSourceProbeBuilder;
+import static com.streamarr.server.fixtures.ProbeFixture.hdr10HevcProbe;
+import static com.streamarr.server.fixtures.ProbeFixture.hevcMain10Probe;
 import static com.streamarr.server.fixtures.Registrations.reg;
 import static com.streamarr.server.fixtures.StreamSessionFixture.createStreamSessionCommand;
 import static com.streamarr.server.fixtures.StreamSessionFixture.createStreamSessionCommandBuilder;
@@ -111,13 +116,11 @@ import com.streamarr.server.domain.streaming.TranscodeRequest;
 import com.streamarr.server.domain.streaming.VariantEncoder;
 import com.streamarr.server.domain.streaming.VideoCodecProfile;
 import com.streamarr.server.domain.streaming.VideoCodecProfileCapability;
-import com.streamarr.server.domain.streaming.VideoCodecTier;
 import com.streamarr.server.domain.streaming.VideoDynamicRange;
 import com.streamarr.server.domain.streaming.VideoEncodeFeature;
 import com.streamarr.server.domain.streaming.VideoFormatConstraint;
 import com.streamarr.server.domain.streaming.VideoQuality;
 import com.streamarr.server.domain.streaming.VideoRange;
-import com.streamarr.server.domain.streaming.VideoStreamProperties;
 import com.streamarr.server.domain.streaming.WorkerVerifiedEncoder;
 import com.streamarr.server.domain.task.KeyframePacketScanPublication;
 import com.streamarr.server.domain.task.ProbePublication;
@@ -4637,43 +4640,6 @@ class StreamSessionServiceTest {
         .build();
   }
 
-  // A 1920x1080 HDR10 HEVC Main 10 source that probe version 5 described, with its mastering
-  // display and content light level.
-  private static MediaProbe hdr10HevcProbe() {
-    return hdr10HevcProbe(Presence.ABSENT);
-  }
-
-  private static MediaProbe hdr10HevcProbe(Presence hdr10Plus) {
-    return hevcMain10Probe(
-        new VideoDynamicRange(CompatibleBase.PQ, hdr10Plus, new DolbyVision.Absent()));
-  }
-
-  private static MediaProbe hevcMain10Probe(VideoDynamicRange range) {
-    return defaultProbeBuilder()
-        .videoCodec("hevc")
-        .videoPlaybackFacts(
-            Optional.of(
-                VideoPlaybackFactsFixture.sdrH264FactsBuilder()
-                    .streamIndex(0)
-                    .codecFamily(Optional.of(ProbedCodecFamily.HEVC))
-                    .codecString(Optional.of("hvc1.2.4.L150.90"))
-                    .bitDepth(OptionalInt.of(10))
-                    .dynamicRange(range)
-                    .frameRateRule(VideoPlaybackFactsFixture.declaredRateRule(new Fraction(24, 1)))
-                    .videoProperties(
-                        Optional.of(
-                            VideoStreamProperties.builder()
-                                .codecProfile(Optional.of(VideoCodecProfile.HEVC_MAIN_10))
-                                .codecLevel(OptionalInt.of(50))
-                                .codecTier(Optional.of(VideoCodecTier.MAIN))
-                                .firstFramesRead(true)
-                                .build()))
-                    .masteringDisplay(Optional.of(VideoPlaybackFactsFixture.MASTERING_DISPLAY))
-                    .contentLightLevel(Optional.of(VideoPlaybackFactsFixture.CONTENT_LIGHT_LEVEL))
-                    .build()))
-        .build();
-  }
-
   // A 3840x1920 HEVC source at 49 Mb/s whose keyframes open every interval, beside a copyable
   // stereo AAC track, and an HEVC entry listing only Main 10: no encode forces Main 10, so the
   // entry takes an HEVC copy whose probe names no codec profile, but no encode.
@@ -5377,10 +5343,6 @@ class StreamSessionServiceTest {
         .identity(identityFor(defaultPlaybackAuthorityBuilder().build()))
         .options(defaultOptions())
         .capabilityDeclaration(defaultDeclarationBuilder().build());
-  }
-
-  private static ClientCapabilityDeclaration av1AndH264Declaration() {
-    return declarationBuilderFor(AV1, H264).build();
   }
 
   private MediaFile seedMediaFile() {
@@ -8727,23 +8689,9 @@ class StreamSessionServiceTest {
     transcodeExecutor.limitJobSlots(PQ_WORKER, 1);
   }
 
-  // A source that no client of these tests plays without an encode.
-  private static MediaProbe.MediaProbeBuilder encodedSourceProbeBuilder() {
-    return defaultProbeBuilder()
-        .framerate(OptionalDouble.of(23.976))
-        .videoCodec("hevc")
-        .bitrate(8_000_000L);
-  }
-
   // A new stream session keeps 480p as its left variant while it switches to 1080p.
   private HeldSwitch keepALeftVariant(ClientCapabilityDeclaration declaration) {
     return switchTo1080p(createSession(seedMediaFile().getId(), declaration));
-  }
-
-  private static ClientCapabilityDeclaration av1Declaration(List<CompatibleBase> compatibleBases) {
-    return declarationBuilderFor(AV1)
-        .video(List.of(av1EntryBuilder().compatibleBases(compatibleBases).build()))
-        .build();
   }
 
   @Test
