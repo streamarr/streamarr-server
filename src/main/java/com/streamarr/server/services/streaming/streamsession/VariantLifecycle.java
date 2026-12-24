@@ -404,9 +404,9 @@ abstract sealed class VariantLifecycle permits CopyVariantLifecycle, EncodeVaria
             media.requestedIndex(request.segment().segmentName(), request.latest()),
             positioning,
             new HashSet<>());
-    if (handle.status() == TranscodeStatus.FAILED
-        && !state.reopenForUntriedTarget(dispatch.targets(media), handle, clock.instant())) {
-      return new Finished(RecoveryResult.EXHAUSTED);
+    var ended = resultUnlessReopened(media, handle);
+    if (ended.isPresent()) {
+      return new Finished(ended.get());
     }
 
     if (request.reclaim().madeRoom()) {
@@ -460,10 +460,14 @@ abstract sealed class VariantLifecycle permits CopyVariantLifecycle, EncodeVaria
     }
 
     if (target.isEmpty()) {
-      return exhausted(
-          media,
-          handle.attemptId(),
-          "every eligible execution target in " + delivery.attemptedTargets() + " was tried");
+      log.warn(
+          "Recovery of session {} variant {} has no untried execution target: tried {}, eligible {}",
+          media.id(),
+          media.label(),
+          delivery.attemptedTargets(),
+          eligible);
+      return endingWithoutAReplacement(
+          media, handle.attemptId(), resultWithoutAnUntriedTarget(eligible));
     }
 
     var start =
@@ -519,16 +523,38 @@ abstract sealed class VariantLifecycle permits CopyVariantLifecycle, EncodeVaria
     }
 
     // Each full worker keeps its try, so the next request tries it again (ADR 0019).
-    return exhausted(media, attemptId, "no job slot is free on " + pending.fullTargets());
+    log.warn(
+        "Recovery of session {} variant {} found no free job slot on {}",
+        media.id(),
+        media.label(),
+        pending.fullTargets());
+    return endingWithoutAReplacement(media, attemptId, RecoveryResult.NO_WORKER_AVAILABLE);
   }
 
-  private Settled exhausted(VariantMedia media, UUID attemptId, String reason) {
-    if (!exhaust(media, attemptId)) {
-      return new Finished(RecoveryResult.WAITING);
+  // A failed variant reopens only for a connected worker that has a try left.
+  private Optional<RecoveryResult> resultUnlessReopened(
+      VariantMedia media, TranscodeHandle handle) {
+    if (handle.status() != TranscodeStatus.FAILED) {
+      return Optional.empty();
     }
 
-    log.warn("Recovery exhausted for session {} variant {}: {}", media.id(), media.label(), reason);
-    return new Finished(RecoveryResult.EXHAUSTED);
+    var eligible = dispatch.targets(media);
+    if (tracking().reopenForUntriedTarget(eligible, handle, clock.instant())) {
+      return Optional.empty();
+    }
+
+    return Optional.of(resultWithoutAnUntriedTarget(eligible));
+  }
+
+  private RecoveryResult resultWithoutAnUntriedTarget(Set<ExecutionTargetId> eligible) {
+    return delivery.failedOnEvery(eligible)
+        ? RecoveryResult.EXHAUSTED
+        : RecoveryResult.NO_WORKER_AVAILABLE;
+  }
+
+  private Settled endingWithoutAReplacement(
+      VariantMedia media, UUID attemptId, RecoveryResult result) {
+    return new Finished(exhaust(media, attemptId) ? result : RecoveryResult.WAITING);
   }
 
   // Until the newest positioning request is stored a replacement attempt must be able to serve
@@ -606,7 +632,7 @@ abstract sealed class VariantLifecycle permits CopyVariantLifecycle, EncodeVaria
       return observe(media, pending, Optional.empty());
     }
 
-    delivery.markRefused(attempt.target());
+    delivery.markRefused(attempt.target(), reason);
     return observe(media, pending, Optional.empty());
   }
 

@@ -2,8 +2,10 @@ package com.streamarr.server.services.streaming.streamsession;
 
 import com.streamarr.server.domain.streaming.ExecutionTargetId;
 import com.streamarr.server.domain.streaming.TranscodeHandle;
+import com.streamarr.server.services.streaming.StartRefusal;
 import java.time.Duration;
 import java.time.Instant;
+import java.util.Collections;
 import java.util.HashSet;
 import java.util.LinkedHashSet;
 import java.util.List;
@@ -21,6 +23,8 @@ final class VariantDeliveryState {
   private Instant lastProgressAt = Instant.EPOCH;
   private boolean reportedProgress;
   private final Set<ExecutionTargetId> attemptedSinceProgress = new LinkedHashSet<>();
+  // The attempted targets that the start may not have reached, so none of them failed the variant.
+  private final Set<ExecutionTargetId> unreachedSinceProgress = new HashSet<>();
   // The targets eligible at replacement attempts since progress. One that joins later goes first.
   private final Set<ExecutionTargetId> knownSinceProgress = new HashSet<>();
   // The workers that refused the job attempts since the last one that no worker refused as full.
@@ -60,6 +64,7 @@ final class VariantDeliveryState {
 
   private void forgetTargets() {
     attemptedSinceProgress.clear();
+    unreachedSinceProgress.clear();
     knownSinceProgress.clear();
     retryFullTargets();
   }
@@ -116,8 +121,22 @@ final class VariantDeliveryState {
     frontier = Math.max(frontier, firstUnstoredSegment);
   }
 
-  void markRefused(ExecutionTargetId target) {
+  /** Uses the target's try. A start that could not be sent says nothing about the variant. */
+  void markRefused(ExecutionTargetId target, StartRefusal reason) {
     attemptedSinceProgress.add(target);
+    if (reason == StartRefusal.SEND_FAILED) {
+      unreachedSinceProgress.add(target);
+    }
+  }
+
+  /**
+   * Whether a connected target can run the variant and every such target failed it. A target that
+   * left no longer counts, and one that is full has not failed it (ADR 0089).
+   */
+  boolean failedOnEvery(Set<ExecutionTargetId> eligible) {
+    return !eligible.isEmpty()
+        && attemptedSinceProgress.containsAll(eligible)
+        && Collections.disjoint(unreachedSinceProgress, eligible);
   }
 
   /**
