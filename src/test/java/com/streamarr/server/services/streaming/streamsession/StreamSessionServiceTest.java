@@ -8559,6 +8559,26 @@ class StreamSessionServiceTest {
     assertThat(transcodeExecutor.isRunning(registration, "480p")).isTrue();
   }
 
+  @Test
+  @DisplayName(
+      "Should stop the variant that a playlist served again started when the player switches to it"
+          + " and then to a third variant")
+  void shouldStopThePlaylistsStartedVariantWhenThePlayerSwitchesToItAndThenToAThirdVariant() {
+    storeFirstSegmentsAsEachLadderVariantStarts();
+    var session = playFirstListedEncodeBesideAnActiveCopy();
+    var registration = session.getRegistration();
+    setInternetUploadMegabitsPerSecond(8);
+    assertThat(listedVariants(session)).first().isEqualTo("360p/stream.m3u8");
+    assertThat(coordinator.deliver(registration, "360p", "360p/segment1.m4s"))
+        .isInstanceOf(SegmentDelivery.Ready.class);
+
+    var delivery = coordinator.deliver(registration, "720p", "720p/segment2.m4s");
+
+    assertThat(delivery).isInstanceOf(SegmentDelivery.Ready.class);
+    assertThat(transcodeExecutor.isRunning(registration, "360p")).isFalse();
+    assertThat(transcodeExecutor.isRunning(registration, "720p")).isTrue();
+  }
+
   // The player plays 480p, and another encode takes one of the workers' 3 job slots. The playlist
   // starts 360p in the last one, and the player's initialization request then starts 720p there.
   private StreamSessionRegistration playWhile720pTakesThePlaceOfAPlaylists360pInTheLastJobSlot() {
@@ -8580,20 +8600,20 @@ class StreamSessionServiceTest {
       "Should keep the variant that the upload budget started for another stream session when a"
           + " player requests an initialization segment and no job slot is free")
   void shouldKeepAnotherSessionsStartedVariantWhenAnInitializationRequestFindsNoFreeJobSlot() {
-    // The budget leaves room for 360p alone, so creation starts it for each of two viewers. An
-    // encode over the local network takes the last of the workers' 3 job slots.
+    // The budget leaves room for 360p alone, so creation starts it for one viewer. The asking
+    // viewer's first-listed 480p, over the local network, takes the last of the 2 job slots.
     storeFirstSegmentsAsEachLadderVariantStarts();
-    transcodeExecutor.limitJobSlots(3);
+    transcodeExecutor.limitJobSlots(2);
     createSession(seedMediaFile().getId(), UUID.randomUUID(), defaultOptions());
     setInternetUploadMegabitsPerSecond(8);
     var other = createEncodeSession();
-    var registration = createEncodeSession().getRegistration();
-    accepted(service.createSession(localNetworkEncode()));
+    var registration = createLocalNetworkSession().getRegistration();
+    assertThat(transcodeExecutor.availableSlots()).isZero();
 
     var delivery = coordinator.deliver(registration, "720p", "720p/init.mp4");
 
-    assertThat(delivery).isInstanceOf(SegmentDelivery.Ready.class);
-    assertThat(transcodeExecutor.isRunning(registration, "360p")).isFalse();
+    assertThat(delivery).isInstanceOf(SegmentDelivery.Unrecoverable.class);
+    assertThat(transcodeExecutor.isRunning(registration, "480p")).isTrue();
     assertThat(transcodeExecutor.isRunning(other.getRegistration(), "360p")).isTrue();
   }
 
