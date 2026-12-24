@@ -50,7 +50,6 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.assertj.core.api.Assertions.catchThrowable;
 import static org.assertj.core.api.Assertions.tuple;
 import static org.assertj.core.api.SoftAssertions.assertSoftly;
-import static org.awaitility.Awaitility.await;
 
 import com.streamarr.server.domain.ServerSettings;
 import com.streamarr.server.domain.language.Language;
@@ -7759,8 +7758,10 @@ class StreamSessionServiceTest {
     // The other player downloads 360p (0.925 Mb/s), so 80% of 4 Mb/s leaves 2.275 Mb/s, room for
     // 480p (1.625 Mb/s). Counted at its first-listed 480p, the other stream session would leave
     // 1.575 Mb/s, and only 360p would stay.
+    storeFirstSegmentsAsEachLadderVariantStarts();
     var other = createEncodeSession();
-    requestAndDeliver(other, "360p", "360p/segment0.m4s");
+    assertThat(coordinator.deliver(other.getRegistration(), "360p", "360p/segment0.m4s"))
+        .isInstanceOf(SegmentDelivery.Ready.class);
     setInternetUploadMegabitsPerSecond(4);
 
     var session = createEncodeSession();
@@ -8924,17 +8925,6 @@ class StreamSessionServiceTest {
         .filter(line -> !line.startsWith("#"))
         .map(line -> line.substring(0, line.indexOf('?')))
         .toList();
-  }
-
-  private void requestAndDeliver(StreamSession session, String variantLabel, String segmentName) {
-    var delivery =
-        CompletableFuture.supplyAsync(
-            () -> coordinator.deliver(session.getRegistration(), variantLabel, segmentName));
-    await()
-        .atMost(Duration.ofSeconds(5))
-        .until(() -> transcodeExecutor.isRunning(session.getRegistration(), variantLabel));
-    upload(session, variantLabel, segmentName);
-    assertThat(delivery.join()).isInstanceOf(SegmentDelivery.Ready.class);
   }
 
   @Test
