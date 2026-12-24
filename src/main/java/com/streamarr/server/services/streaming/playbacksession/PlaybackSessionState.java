@@ -274,7 +274,7 @@ record PlaybackSessionState(
     withTheReplaced.put(
         replaced.registration(),
         RetiredStreamSession.builder()
-            .output(StreamSessionOutput.of(replaced.streamSession()))
+            .streamSession(replaced.streamSession())
             .playing(replaced.choice())
             .startingTrackSwitch(startingTrackSwitch().isPresent())
             .build());
