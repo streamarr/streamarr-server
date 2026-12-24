@@ -496,7 +496,7 @@ class ForcedImageSubtitleTest {
     var english = start(scannedTrueHd(videoSeconds, frenchSeconds));
     var jobs = rig.transcodeExecutor().getStartedRequests().size();
     var position = Duration.ofMillis(positionMillis);
-    assertThat(readySession(english).getReplacementAudioTracks()).hasSize(1);
+    assertThat(readySession(english).facts().replacementAudioTracks()).hasSize(1);
 
     var rendition = switchToFrenchTrueHdRendition(english, position);
     var copy = switchToFrenchCopy(english, position);
@@ -651,7 +651,7 @@ class ForcedImageSubtitleTest {
   void shouldRefuseABurnInForARenditionAloneWhenTheCopyFoundTheEndAtTheViewer(
       boolean byName, boolean duringStartup) {
     var english = startRenditionsWith(forcedFrenchPgs());
-    assertThat(readySession(english).getReplacementAudioTracks()).isEmpty();
+    assertThat(readySession(english).facts().replacementAudioTracks()).isEmpty();
     Runnable report =
         () -> readySession(english).tryMarkShortCopy(new ShortCopy(14, VIEWER_POSITION, true));
     if (duringStartup) {
@@ -820,7 +820,7 @@ class ForcedImageSubtitleTest {
 
     var copy = accepted(switchToFrenchCopy(chosen, position));
 
-    assertThat(readySession(chosen).getReplacementAudioTracks())
+    assertThat(readySession(chosen).facts().replacementAudioTracks())
         .extracting(track -> track.position())
         .contains(FRENCH_AUDIO);
     assertThat(readySession(copy)).isNotSameAs(readySession(chosen));

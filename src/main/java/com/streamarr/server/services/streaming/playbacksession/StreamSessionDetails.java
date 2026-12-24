@@ -84,7 +84,7 @@ public record StreamSessionDetails(
       case HLS ->
           Hls.builder()
               .transcodeMode(session.getTranscodeDecision().transcodeMode())
-              .replacementAudioTracks(session.getReplacementAudioTracks())
+              .replacementAudioTracks(session.facts().replacementAudioTracks())
               .normalEnd(session.getNormalEnd())
               .startingSubtitleRendition(
                   session.getStartingSubtitleRendition().map(SubtitleTrack::of))
