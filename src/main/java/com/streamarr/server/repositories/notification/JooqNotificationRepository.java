@@ -153,7 +153,7 @@ public class JooqNotificationRepository implements NotificationRepository {
   @Override
   public List<Row<StoredNotification>> rowsOfRecipient(RecipientReference recipient, Seek seek) {
     return NEWEST_FIRST
-        .rowsBeyond(dsl.selectFrom(NOTIFICATION), ofRecipient(recipient), seek)
+        .rowsBeyond(dsl.selectFrom(NOTIFICATION), readableOf(recipient), seek)
         .fetch(this::rowOf);
   }
 
@@ -165,14 +165,14 @@ public class JooqNotificationRepository implements NotificationRepository {
     }
 
     return dsl.selectFrom(NOTIFICATION)
-        .where(ofRecipient(recipient))
+        .where(readableOf(recipient))
         .and(NOTIFICATION.ID.in(notificationIds))
         .fetch(this::rowOf);
   }
 
   @Override
   public int countUnread(RecipientReference recipient, Instant now) {
-    return dsl.fetchCount(NOTIFICATION, ofRecipient(recipient).and(unreadAt(now)));
+    return dsl.fetchCount(NOTIFICATION, readableOf(recipient).and(unreadAt(now)));
   }
 
   @Override
@@ -267,6 +267,11 @@ public class JooqNotificationRepository implements NotificationRepository {
           row(NOTIFICATION.SUBJECT_TYPE, NOTIFICATION.SUBJECT_ID)
               .in(subjects.stream().map(subject -> row(subject.type(), subject.id())).toList());
     };
+  }
+
+  // While servers are upgraded one by one, a newer one may store a kind that this one cannot read.
+  private Condition readableOf(RecipientReference recipient) {
+    return ofRecipient(recipient).and(NOTIFICATION.KIND.in(kinds.names()));
   }
 
   private static Condition ofRecipient(RecipientReference recipient) {

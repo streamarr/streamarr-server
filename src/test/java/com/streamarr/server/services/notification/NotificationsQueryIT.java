@@ -35,6 +35,8 @@ import com.streamarr.server.services.mutation.Outcome;
 import com.streamarr.server.support.AuthTestSupport;
 import com.streamarr.server.support.AuthTestSupport.TestIdentity;
 import com.streamarr.server.support.ShareSteps;
+import com.streamarr.server.support.SpecifiedOnlyNotificationKinds;
+import com.streamarr.server.support.SpecifiedOnlyNotificationKinds.HouseholdNewsSnapshot;
 import com.streamarr.server.support.StoredNotificationRows;
 import java.time.Duration;
 import java.time.Instant;
@@ -230,6 +232,30 @@ class NotificationsQueryIT extends AbstractIntegrationTest {
         .andExpect(
             jsonPath("$.data.notifications.edges[0].node.message")
                 .value("The offer of “Kai” to your Household was declined."));
+  }
+
+  @Test
+  @DisplayName(
+      "Should list and count only the kinds it knows when a newer server instance stored another")
+  void shouldListAndCountOnlyTheKindsItKnowsWhenANewerServerInstanceStoredAnother()
+      throws Exception {
+    var known = tellNews(riversideAdmin, aShare(), Instant.now());
+    publish(
+        TellNotificationEvent.builder()
+            .kind(SpecifiedOnlyNotificationKinds.HOUSEHOLD_NEWS)
+            .subject(SubjectReference.household(riverside.household().getId()))
+            .recipients(Set.of(accountOf(riversideAdmin)))
+            .snapshot(new HouseholdNewsSnapshot("Riverside"))
+            .at(Instant.now())
+            .build());
+
+    mockMvc
+        .perform(graphqlRequest(authTestSupport.accountBearer(riversideAdmin), NOTIFICATIONS))
+        .andExpect(status().isOk())
+        .andExpect(jsonPath("$.errors").doesNotExist())
+        .andExpect(jsonPath("$.data.unreadNotificationCount").value(1))
+        .andExpect(jsonPath("$.data.notifications.edges", hasSize(1)))
+        .andExpect(jsonPath("$.data.notifications.edges[0].node.id").value(known.toString()));
   }
 
   @Test
