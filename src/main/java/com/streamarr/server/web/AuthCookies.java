@@ -1,10 +1,12 @@
 package com.streamarr.server.web;
 
+import java.util.UUID;
+
 public final class AuthCookies {
 
-  public static final String LOGIN_PROOF_COOKIE = "streamarr_login_proof";
   public static final String ACCESS_COOKIE = "streamarr_access";
   public static final String REFRESH_COOKIE = "streamarr_refresh";
+  public static final String KNOWN_CLIENT_COOKIE_PREFIX = "streamarr_known_client_";
 
   // The double-submit cookie, not a credential: the page reads it and echoes X-XSRF-TOKEN. Secure
   // deployments use the host-bound name; explicitly insecure development cannot use __Host-.
@@ -21,4 +23,12 @@ public final class AuthCookies {
   public static final String LOGIN_PATH = AUTH_PATH + "login";
 
   private AuthCookies() {}
+
+  public static String knownClientCookie(UUID accountId) {
+    return KNOWN_CLIENT_COOKIE_PREFIX + accountId;
+  }
+
+  public static boolean isKnownClientCookie(String name) {
+    return name.startsWith(KNOWN_CLIENT_COOKIE_PREFIX);
+  }
 }

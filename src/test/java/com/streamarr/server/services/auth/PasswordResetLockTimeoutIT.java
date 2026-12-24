@@ -70,7 +70,7 @@ class PasswordResetLockTimeoutIT extends AbstractIntegrationTest {
         contention = catchThrowable(() -> passwordResetService.recover(request));
       }
 
-      assertThat(passwordResetService.recover(request).loginProof()).isNotBlank();
+      assertThat(passwordResetService.recover(request).recoveryCode()).isNotBlank();
       assertThat(contention).isInstanceOf(ResourceBusyException.class);
       assertThat(
               jdbc.queryForList(

@@ -570,7 +570,7 @@ class SecurityFilterChainIT extends AbstractIntegrationTest {
     var renewedCsrfCookie = refreshResponse.getCookie(AuthCookies.CSRF_COOKIE);
     assertThat(renewedCsrfCookie).isNotNull();
     assertThat(renewedCsrfCookie.getValue()).isEqualTo(csrfCookie.getValue());
-    assertThat(renewedCsrfCookie.getMaxAge()).isEqualTo(refreshCookie.getMaxAge());
+    assertThat(renewedCsrfCookie.getMaxAge()).isEqualTo(csrfCookie.getMaxAge());
   }
 
   private Cookie freshCsrfCookie() throws Exception {

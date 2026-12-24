@@ -23,6 +23,7 @@ import com.streamarr.server.fakes.MutableClock;
 import com.streamarr.server.fakes.PlainPasswordEncoder;
 import com.streamarr.server.fixtures.AccountFixture;
 import com.streamarr.server.properties.CredentialCodeProperties;
+import com.streamarr.server.support.TokenTestSupport;
 import java.time.Duration;
 import java.time.Instant;
 import java.util.concurrent.atomic.AtomicReference;
@@ -62,6 +63,7 @@ class PasswordResetServiceTest {
           audit,
           credentialAttempts.gate(clock),
           new PlainPasswordEncoder(),
+          TokenTestSupport.knownClientTokens(clock),
           new TransactionTemplate(new FakeTransactionManager()),
           CredentialCodeProperties.builder()
               .invitationTtl(Duration.ofDays(7))

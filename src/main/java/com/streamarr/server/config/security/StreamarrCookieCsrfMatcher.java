@@ -3,6 +3,7 @@ package com.streamarr.server.config.security;
 import com.streamarr.server.web.AuthCookiePolicy;
 import com.streamarr.server.web.AuthCookies;
 import com.streamarr.server.web.StreamarrBearerTokenResolver;
+import jakarta.servlet.http.Cookie;
 import jakarta.servlet.http.HttpServletRequest;
 import java.util.Arrays;
 import java.util.Set;
@@ -23,7 +24,6 @@ final class StreamarrCookieCsrfMatcher implements RequestMatcher {
   StreamarrCookieCsrfMatcher(AuthCookiePolicy cookiePolicy) {
     streamarrCookies =
         Set.of(
-            AuthCookies.LOGIN_PROOF_COOKIE,
             AuthCookies.ACCESS_COOKIE,
             AuthCookies.REFRESH_COOKIE,
             cookiePolicy.getCsrfCookieName());
@@ -55,6 +55,10 @@ final class StreamarrCookieCsrfMatcher implements RequestMatcher {
       return false;
     }
 
-    return Arrays.stream(cookies).anyMatch(cookie -> streamarrCookies.contains(cookie.getName()));
+    return Arrays.stream(cookies).map(Cookie::getName).anyMatch(this::isStreamarrCookie);
+  }
+
+  private boolean isStreamarrCookie(String name) {
+    return streamarrCookies.contains(name) || AuthCookies.isKnownClientCookie(name);
   }
 }

@@ -627,6 +627,7 @@ class DeviceBindingEndpointsIT extends AbstractIntegrationTest {
                     .content("{\"deviceCode\": \"%s\"}".formatted(deviceCode)))
             .andExpect(status().isOk())
             .andExpect(jsonPath("$.accessToken").isNotEmpty())
+            .andExpect(jsonPath("$.knownClientToken").doesNotExist())
             .andReturn()
             .getResponse()
             .getContentAsString();

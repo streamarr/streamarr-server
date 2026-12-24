@@ -47,6 +47,9 @@
             "format": "date-time",
             "type": "string"
           },
+          "knownClientToken": {
+            "type": "string"
+          },
           "recoveryCode": {
             "type": "string"
           },
@@ -275,7 +278,7 @@
             "minLength": 1,
             "type": "string"
           },
-          "loginProof": {
+          "knownClientToken": {
             "type": "string"
           },
           "password": {
@@ -315,7 +318,7 @@
       },
       "RecoveryResponse": {
         "properties": {
-          "loginProof": {
+          "knownClientToken": {
             "type": "string"
           },
           "recoveryCode": {

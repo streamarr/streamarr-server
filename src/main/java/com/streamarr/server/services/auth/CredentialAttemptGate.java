@@ -14,7 +14,6 @@ import com.streamarr.server.exceptions.TooManyDeviceAttemptsException;
 import com.streamarr.server.exceptions.TooManyLoginAttemptsException;
 import com.streamarr.server.repositories.auth.CredentialAttemptRepository;
 import java.time.Duration;
-import java.util.UUID;
 import java.util.function.Function;
 import java.util.function.Supplier;
 import lombok.RequiredArgsConstructor;
@@ -32,18 +31,8 @@ public class CredentialAttemptGate {
   private final CredentialAttemptPolicyProvider policies;
 
   public CredentialAttemptReservation reserve(CredentialAttemptMetadata metadata) {
-    return reserve(metadata, null);
-  }
-
-  void protectLogin(UUID accountId, String proof) {
-    repository.protectLogin(
-        accountId, OpaqueOneTimeCodes.digestOf(proof), PasswordResetService.PROOF_LIFETIME);
-  }
-
-  CredentialAttemptReservation reserve(CredentialAttemptMetadata metadata, String loginProof) {
-    var digest = loginProof == null ? null : OpaqueOneTimeCodes.digestOf(loginProof);
     try {
-      return switch (repository.reserve(metadata, policies.policyFor(metadata.kind()), digest)) {
+      return switch (repository.reserve(metadata, policies.policyFor(metadata.kind()))) {
         case CredentialAttemptAdmission.Reserved(var reservation) -> reservation;
         case CredentialAttemptAdmission.Blocked(var retryAfter) ->
             throw blocked(metadata, retryAfter);
@@ -72,11 +61,7 @@ public class CredentialAttemptGate {
    */
   public <V, T> T attempt(
       CredentialAttemptMetadata metadata, Supplier<V> verification, Function<V, T> mutation) {
-    return attempt(reserve(metadata), verification, mutation);
-  }
-
-  <V, T> T attempt(
-      CredentialAttemptReservation reservation, Supplier<V> verification, Function<V, T> mutation) {
+    var reservation = reserve(metadata);
     return verify(
         reservation,
         () -> {

@@ -5,6 +5,7 @@ import static com.streamarr.server.jooq.generated.tables.CredentialAttempt.CREDE
 import static com.streamarr.server.jooq.generated.tables.ServerBootstrap.SERVER_BOOTSTRAP;
 import static com.streamarr.server.jooq.generated.tables.UserAccount.USER_ACCOUNT;
 import static com.streamarr.server.support.AuthTestSupport.remoteAddr;
+import static com.streamarr.server.support.KnownClientCookieMatchers.csrfCookieLivesAsLongAsKnownClientCookie;
 import static com.streamarr.server.support.PostgresLockTestSupport.lockRow;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
@@ -32,6 +33,7 @@ import com.streamarr.server.repositories.auth.ProfileRepository;
 import com.streamarr.server.repositories.auth.ServerBootstrapRepository;
 import com.streamarr.server.repositories.auth.UserAccountRepository;
 import com.streamarr.server.services.auth.AccessTokenIssuer;
+import com.streamarr.server.services.auth.KnownClientTokenService;
 import com.streamarr.server.services.auth.RefreshTokenService;
 import com.streamarr.server.services.auth.TokenClaims;
 import com.streamarr.server.services.auth.TokenContext;
@@ -52,6 +54,8 @@ import java.util.Optional;
 import java.util.UUID;
 import java.util.function.Consumer;
 import javax.sql.DataSource;
+import org.hamcrest.CustomTypeSafeMatcher;
+import org.hamcrest.Matcher;
 import org.jooq.DSLContext;
 import org.jooq.impl.DSL;
 import org.junit.jupiter.api.AfterEach;
@@ -114,6 +118,7 @@ class AuthEndpointsIT extends AbstractIntegrationTest {
   @Autowired private ServerBootstrapRepository serverBootstrapRepository;
 
   @Autowired private AuthTestSupport authTestSupport;
+  @Autowired private KnownClientTokenService knownClientTokens;
 
   @Autowired private TransactionTemplate transactionTemplate;
 
@@ -451,8 +456,23 @@ class AuthEndpointsIT extends AbstractIntegrationTest {
         .andExpect(status().isCreated())
         .andExpect(jsonPath("$.accessToken").isNotEmpty())
         .andExpect(jsonPath("$.refreshToken").isNotEmpty())
+        .andExpect(jsonPath("$.knownClientToken").value(knowsPasswordOf(setupEmail)))
         .andExpect(cookie().doesNotExist("streamarr_access"))
         .andExpect(cookie().doesNotExist("streamarr_refresh"));
+  }
+
+  /** Matches a known-client token for the password that the Account has now. */
+  private Matcher<String> knowsPasswordOf(String email) {
+    return new CustomTypeSafeMatcher<>("a known-client token for the current password") {
+      @Override
+      protected boolean matchesSafely(String token) {
+        var current = userAccountRepository.findByEmailIgnoreCase(email).orElseThrow();
+        return knownClientTokens
+            .verify(token)
+            .filter(it -> it.knowsPasswordOf(current))
+            .isPresent();
+      }
+    };
   }
 
   @Test
@@ -1161,6 +1181,8 @@ class AuthEndpointsIT extends AbstractIntegrationTest {
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.accessToken").isNotEmpty())
                 .andExpect(jsonPath("$.refreshToken").isNotEmpty())
+                .andExpect(
+                    jsonPath("$.knownClientToken").value(knowsPasswordOf(account.getEmail())))
                 .andExpect(jsonPath("$.scope").value("account"))
                 .andReturn()
                 .getResponse()
@@ -1208,8 +1230,11 @@ class AuthEndpointsIT extends AbstractIntegrationTest {
             .andExpect(status().isOk())
             .andExpect(cookie().exists("streamarr_access"))
             .andExpect(cookie().exists("streamarr_refresh"))
+            .andExpect(cookie().exists(AuthCookies.knownClientCookie(account.getId())))
+            .andExpect(csrfCookieLivesAsLongAsKnownClientCookie())
             .andExpect(jsonPath("$.accessToken").doesNotExist())
             .andExpect(jsonPath("$.refreshToken").doesNotExist())
+            .andExpect(jsonPath("$.knownClientToken").doesNotExist())
             .andReturn()
             .getResponse();
 
@@ -1981,7 +2006,7 @@ class AuthEndpointsIT extends AbstractIntegrationTest {
             .perform(recover(code))
             .andExpect(status().isOk())
             .andExpect(jsonPath("$.recoveryCode").isNotEmpty())
-            .andExpect(jsonPath("$.loginProof").isNotEmpty())
+            .andExpect(jsonPath("$.knownClientToken").isNotEmpty())
             .andExpect(jsonPath("$.accessToken").doesNotExist())
             .andExpect(jsonPath("$.refreshToken").doesNotExist())
             .andReturn()
@@ -2026,7 +2051,7 @@ class AuthEndpointsIT extends AbstractIntegrationTest {
           .andExpect(status().isServiceUnavailable())
           .andExpect(jsonPath("$.code").value("RESOURCE_BUSY"))
           .andExpect(jsonPath("$.recoveryCode").doesNotExist())
-          .andExpect(cookie().doesNotExist(AuthCookies.LOGIN_PROOF_COOKIE))
+          .andExpect(cookie().doesNotExist(AuthCookies.knownClientCookie(account.getId())))
           .andExpect(cookie().doesNotExist(AuthCookies.ACCESS_COOKIE))
           .andExpect(cookie().doesNotExist(AuthCookies.REFRESH_COOKIE));
     }
@@ -2088,7 +2113,7 @@ class AuthEndpointsIT extends AbstractIntegrationTest {
             .perform(issueRecoveryCode(bearer, password))
             .andExpect(status().isOk())
             .andExpect(jsonPath("$.recoveryCode").isNotEmpty())
-            .andExpect(jsonPath("$.loginProof").doesNotExist())
+            .andExpect(jsonPath("$.knownClientToken").doesNotExist())
             .andReturn()
             .getResponse();
     assertThat(response.getHeader(HttpHeaders.CACHE_CONTROL)).contains("no-store");
@@ -2147,15 +2172,17 @@ class AuthEndpointsIT extends AbstractIntegrationTest {
                     .content(setupBody(setupEmail, true)))
             .andExpect(status().isCreated())
             .andExpect(jsonPath("$.recoveryCode").isNotEmpty())
-            .andExpect(jsonPath("$.loginProof").doesNotExist())
+            .andExpect(jsonPath("$.knownClientToken").doesNotExist())
             .andExpect(jsonPath("$.accessToken").doesNotExist())
             .andExpect(jsonPath("$.refreshToken").doesNotExist())
             .andExpect(cookie().exists(AuthCookies.ACCESS_COOKIE))
             .andExpect(cookie().exists(AuthCookies.REFRESH_COOKIE))
-            .andExpect(cookie().doesNotExist(AuthCookies.LOGIN_PROOF_COOKIE))
+            .andExpect(csrfCookieLivesAsLongAsKnownClientCookie())
             .andReturn()
             .getResponse();
     assertUncacheable(response);
+    var admin = userAccountRepository.findByEmailIgnoreCase(setupEmail).orElseThrow();
+    assertThat(response.getCookie(AuthCookies.knownClientCookie(admin.getId()))).isNotNull();
 
     var csrf = response.getCookie(AuthCookies.CSRF_COOKIE);
     mockMvc
@@ -2169,15 +2196,16 @@ class AuthEndpointsIT extends AbstractIntegrationTest {
 
   @Test
   @DisplayName(
-      "Should require CSRF and return only a proof cookie and a new code when a browser recovers")
-  void shouldRequireCsrfAndReturnOnlyProofCookieAndNewCodeWhenBrowserRecovers() throws Exception {
+      "Should require CSRF and return a known-client cookie and a new code when a browser recovers")
+  void shouldRequireCsrfAndReturnKnownClientCookieAndNewCodeWhenBrowserRecovers() throws Exception {
     seedSingleProfileIdentity();
+    var knownClientCookie = AuthCookies.knownClientCookie(account.getId());
     var code = replaceCode(authTestSupport.accountBearer(identity));
     var csrf = cookieModeLogin().getCookie(AuthCookies.CSRF_COOKIE);
     mockMvc
         .perform(recover(code, true).cookie(csrf))
         .andExpect(status().isForbidden())
-        .andExpect(cookie().doesNotExist(AuthCookies.LOGIN_PROOF_COOKIE));
+        .andExpect(cookie().doesNotExist(knownClientCookie));
 
     var response =
         mockMvc
@@ -2185,21 +2213,16 @@ class AuthEndpointsIT extends AbstractIntegrationTest {
                 recover(code, true).cookie(csrf).header(AuthCookies.CSRF_HEADER, csrf.getValue()))
             .andExpect(status().isOk())
             .andExpect(jsonPath("$.recoveryCode").isNotEmpty())
-            .andExpect(jsonPath("$.loginProof").doesNotExist())
+            .andExpect(jsonPath("$.knownClientToken").doesNotExist())
             .andExpect(jsonPath("$.accessToken").doesNotExist())
             .andExpect(jsonPath("$.refreshToken").doesNotExist())
             .andExpect(cookie().doesNotExist(AuthCookies.ACCESS_COOKIE))
             .andExpect(cookie().doesNotExist(AuthCookies.REFRESH_COOKIE))
-            .andExpect(cookie().httpOnly(AuthCookies.LOGIN_PROOF_COOKIE, true))
-            .andExpect(cookie().secure(AuthCookies.LOGIN_PROOF_COOKIE, true))
-            .andExpect(cookie().path(AuthCookies.LOGIN_PROOF_COOKIE, "/api/auth/login"))
-            .andExpect(cookie().maxAge(AuthCookies.LOGIN_PROOF_COOKIE, 300))
+            .andExpect(cookie().exists(knownClientCookie))
+            .andExpect(csrfCookieLivesAsLongAsKnownClientCookie())
             .andReturn()
             .getResponse();
     assertUncacheable(response);
-    var proof = response.getCookie(AuthCookies.LOGIN_PROOF_COOKIE);
-    assertThat(sameSiteOf(proof)).isEqualTo("Strict");
-    assertThat(proof.getValue()).isNotBlank();
   }
 
   @Test

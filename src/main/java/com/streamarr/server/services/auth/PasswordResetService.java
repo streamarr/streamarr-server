@@ -13,7 +13,6 @@ import com.streamarr.server.repositories.auth.PasswordResetCodeRepository;
 import com.streamarr.server.repositories.auth.SecurityAuditEventRepository;
 import com.streamarr.server.repositories.auth.UserAccountRepository;
 import java.time.Clock;
-import java.time.Duration;
 import java.util.Set;
 import java.util.UUID;
 import lombok.RequiredArgsConstructor;
@@ -38,31 +37,33 @@ public class PasswordResetService {
   private final SecurityAuditEventRepository audit;
   private final CredentialAttemptGate credentialAttempts;
   private final PasswordEncoder passwordEncoder;
+  private final KnownClientTokenService knownClientTokens;
   private final TransactionTemplate transactionTemplate;
   private final CredentialCodeProperties properties;
   private final Clock clock;
 
-  public static final Duration PROOF_LIFETIME = Duration.ofMinutes(5);
-
-  public String redeem(RedeemPasswordResetCommand command) {
+  public KnownClientToken redeem(RedeemPasswordResetCommand command) {
     var code = resolvePending(command.code(), command.ipAddress());
     var newPasswordHash = passwordEncoder.encode(command.newPassword());
 
-    return transactionTemplate.execute(_ -> {
-      lockAccount(code.getAccountId());
-      if (!resetCodeRepository.markRedeemedIfPendingAndUnexpired(code.getId(), clock.instant())) {
-        throw new InvalidOneTimeCodeException();
-      }
+    var passwordRevision =
+        transactionTemplate.execute(_ -> {
+          lockAccount(code.getAccountId());
+          if (!resetCodeRepository.markRedeemedIfPendingAndUnexpired(
+              code.getId(), clock.instant())) {
+            throw new InvalidOneTimeCodeException();
+          }
 
-      var proof = replacePassword(code.getAccountId(), newPasswordHash);
-      audit.append(
-          SecurityAuditEntry.builder()
-              .actorAccountId(code.getAccountId())
-              .operation("redeemPasswordReset")
-              .resource("accountId", code.getAccountId())
-              .build());
-      return proof;
-    });
+          var revision = replacePassword(code.getAccountId(), newPasswordHash);
+          audit.append(
+              SecurityAuditEntry.builder()
+                  .actorAccountId(code.getAccountId())
+                  .operation("redeemPasswordReset")
+                  .resource("accountId", code.getAccountId())
+                  .build());
+          return revision;
+        });
+    return knownClientTokens.issue(code.getAccountId(), passwordRevision);
   }
 
   public RecoveryResult recover(RedeemPasswordResetCommand command) {
@@ -95,13 +96,14 @@ public class PasswordResetService {
               .findRecoveryCode(presented.publicId())
               .filter(current -> current.id().equals(code.id()))
               .orElseThrow(InvalidOneTimeCodeException::new);
-          var proof = replacePassword(code.accountId(), hash);
+          var revision = replacePassword(code.accountId(), hash);
           return new RecoveryResult(
-              proof, recoveryCodes.issue(code.accountId(), "recoverPassword"));
+              knownClientTokens.issue(code.accountId(), revision),
+              recoveryCodes.issue(code.accountId(), "recoverPassword"));
         });
   }
 
-  public record RecoveryResult(String loginProof, String recoveryCode) {
+  public record RecoveryResult(KnownClientToken knownClientToken, String recoveryCode) {
     @Override
     public String toString() {
       return "RecoveryResult[REDACTED]";
@@ -116,13 +118,11 @@ public class PasswordResetService {
     }
   }
 
-  private String replacePassword(UUID accountId, String hash) {
-    userAccountRepository.replacePassword(accountId, hash);
-    var proof = opaqueCodes.issue().code();
-    credentialAttempts.protectLogin(accountId, proof);
+  private UUID replacePassword(UUID accountId, String hash) {
+    var revision = userAccountRepository.replacePassword(accountId, hash);
     authSessionRepository.revokeAllForAccount(
         accountId, SessionRevocationReason.PASSWORD_CHANGE, clock.instant());
-    return proof;
+    return revision;
   }
 
   private PasswordResetCode resolvePending(String rawCode, String ipAddress) {

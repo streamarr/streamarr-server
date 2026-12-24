@@ -2,6 +2,7 @@ package com.streamarr.server.services.auth;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import static org.assertj.core.api.Assertions.catchThrowableOfType;
 
 import com.streamarr.server.config.security.PasswordEncoderConfig;
 import com.streamarr.server.domain.auth.CredentialAttemptMetadata;
@@ -18,9 +19,12 @@ import com.streamarr.server.fakes.MutableClock;
 import com.streamarr.server.fixtures.AccountFixture;
 import com.streamarr.server.properties.Argon2Properties;
 import com.streamarr.server.properties.AuthTokenProperties;
+import com.streamarr.server.support.TokenTestSupport;
 import java.time.Duration;
 import java.time.Instant;
+import java.util.List;
 import java.util.Locale;
+import java.util.UUID;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.concurrent.atomic.AtomicReference;
 import java.util.stream.IntStream;
@@ -66,13 +70,17 @@ class LoginServiceTest {
           new TokenReuseRevoker(
               new TokenReuseRevocationWriter(sessionRepository, tokenRepository)));
 
+  private final KnownClientTokenService knownClientTokens =
+      TokenTestSupport.knownClientTokens(clock);
+
   private final LoginService loginService =
       new LoginService(
           userAccountRepository,
           new LoginCompletionService(userAccountRepository, refreshTokenService),
           countingEncoder,
           credentialAttempts.gate(clock),
-          timingEqualizer);
+          timingEqualizer,
+          knownClientTokens);
 
   @Test
   @DisplayName("Should refuse the login when the journal blocks the attempt")
@@ -326,7 +334,8 @@ class LoginServiceTest {
             refusingCompletion,
             countingEncoder,
             credentialAttempts.gate(clock),
-            timingEqualizer);
+            timingEqualizer,
+            knownClientTokens);
     var attempt = commandBuilder(account.getEmail()).password(CORRECT_PASSWORD).build();
 
     assertThatThrownBy(() -> service.login(attempt))
@@ -421,7 +430,8 @@ class LoginServiceTest {
             new LoginCompletionService(userAccountRepository, refreshTokenService),
             outageEncoder,
             credentialAttempts.gate(clock),
-            new PasswordTimingEqualizer(outageEncoder));
+            new PasswordTimingEqualizer(outageEncoder),
+            knownClientTokens);
     var command = commandBuilder(account.getEmail()).password(CORRECT_PASSWORD).build();
     for (var i = 0; i < 5; i++) {
       assertThatThrownBy(() -> unavailableLogin.login(command))
@@ -598,5 +608,164 @@ class LoginServiceTest {
         .isInstanceOfSatisfying(
             TooManyLoginAttemptsException.class,
             blocked -> assertThat(blocked.retryAfterSeconds()).isEqualTo(30));
+  }
+
+  @Test
+  @DisplayName("Should admit a known client when guesses have used up the public limit")
+  void shouldAdmitKnownClientWhenGuessesHaveUsedUpPublicLimit() {
+    var account = seedAccount(serviceEncoder.encode(CORRECT_PASSWORD));
+    var token = tokenFor(account);
+    useUpLimit(commandBuilder(account.getEmail()));
+
+    assertThat(loginService.login(knownClientLogin(account, token)).account().getId())
+        .isEqualTo(account.getId());
+    var publicLogin = commandBuilder(account.getEmail()).password(CORRECT_PASSWORD).build();
+    assertThatThrownBy(() -> loginService.login(publicLogin))
+        .as("a known client's success clears its own limit only")
+        .isInstanceOf(TooManyLoginAttemptsException.class);
+  }
+
+  @Test
+  @DisplayName(
+      "Should refuse a known client and admit public login when the client's limit is used")
+  void shouldRefuseKnownClientAndAdmitPublicLoginWhenClientsLimitIsUsed() {
+    var account = seedAccount(serviceEncoder.encode(CORRECT_PASSWORD));
+    var token = tokenFor(account);
+    useUpLimit(commandBuilder(account.getEmail()).knownClientTokens(List.of(token)));
+    var knownClient = knownClientLogin(account, token);
+
+    assertThatThrownBy(() -> loginService.login(knownClient))
+        .isInstanceOfSatisfying(
+            TooManyLoginAttemptsException.class,
+            blocked -> assertThat(blocked.retryAfterSeconds()).isEqualTo(30));
+    loginService.login(commandBuilder(account.getEmail()).password(CORRECT_PASSWORD).build());
+    assertThatThrownBy(() -> loginService.login(knownClient))
+        .as("a public success clears the public limit only")
+        .isInstanceOf(TooManyLoginAttemptsException.class);
+  }
+
+  @Test
+  @DisplayName("Should find the Account's own limit when a browser presents several tokens")
+  void shouldFindAccountsOwnLimitWhenBrowserPresentsSeveralTokens() {
+    var account = seedAccount(serviceEncoder.encode(CORRECT_PASSWORD));
+    var other = seedAccount(serviceEncoder.encode(CORRECT_PASSWORD));
+    useUpLimit(commandBuilder(account.getEmail()));
+
+    var result =
+        loginService.login(
+            commandBuilder(account.getEmail())
+                .password(CORRECT_PASSWORD)
+                .knownClientTokens(List.of("not a token", tokenFor(other), tokenFor(account)))
+                .build());
+
+    assertThat(result.account().getId()).isEqualTo(account.getId());
+  }
+
+  @Test
+  @DisplayName("Should apply the public limit when a valid token names another Account")
+  void shouldApplyPublicLimitWhenValidTokenNamesAnotherAccount() {
+    var account = seedAccount(serviceEncoder.encode(CORRECT_PASSWORD));
+    // The revision is right, so only the comparison of the Accounts can refuse this token.
+    var token = knownClientTokens.issue(UUID.randomUUID(), account.getPasswordRevision()).value();
+
+    assertThat(knownClientTokens.verify(token)).isPresent();
+    assertPublicLimitApplies(account, token);
+  }
+
+  @Test
+  @DisplayName("Should apply the public limit when a valid token knows an earlier password")
+  void shouldApplyPublicLimitWhenValidTokenKnowsEarlierPassword() {
+    var account = seedAccount(serviceEncoder.encode("an earlier password"));
+    var token = tokenFor(account);
+    userAccountRepository.replacePassword(account.getId(), serviceEncoder.encode(CORRECT_PASSWORD));
+
+    assertThat(knownClientTokens.verify(token)).isPresent();
+    assertPublicLimitApplies(account, token);
+  }
+
+  @Test
+  @DisplayName("Should apply the public limit when the token has expired")
+  void shouldApplyPublicLimitWhenTokenHasExpired() {
+    var account = seedAccount(serviceEncoder.encode(CORRECT_PASSWORD));
+    var token = tokenFor(account);
+    clock.advance(TokenTestSupport.tokenProperties().knownClientTokenTtl());
+
+    assertPublicLimitApplies(account, token);
+  }
+
+  @Test
+  @DisplayName("Should apply the public limit when the token's signature is wrong")
+  void shouldApplyPublicLimitWhenTokensSignatureIsWrong() {
+    var account = seedAccount(serviceEncoder.encode(CORRECT_PASSWORD));
+    var token = tokenFor(account);
+    var signatureOfAnother = tokenFor(account).substring(token.lastIndexOf('.'));
+
+    assertPublicLimitApplies(
+        account, token.substring(0, token.lastIndexOf('.')) + signatureOfAnother);
+  }
+
+  @Test
+  @DisplayName("Should apply the limit of the unknown email when a valid token comes with it")
+  void shouldApplyLimitOfUnknownEmailWhenValidTokenComesWithIt() {
+    var token = tokenFor(seedAccount(serviceEncoder.encode(CORRECT_PASSWORD)));
+    useUpLimit(commandBuilder("ghost@example.com"));
+
+    var withToken =
+        commandBuilder("ghost@example.com")
+            .password(CORRECT_PASSWORD)
+            .knownClientTokens(List.of(token))
+            .build();
+    assertThatThrownBy(() -> loginService.login(withToken))
+        .isInstanceOf(TooManyLoginAttemptsException.class);
+  }
+
+  @Test
+  @DisplayName("Should keep recognizing the client when a login only strengthens the hash")
+  void shouldKeepRecognizingClientWhenLoginOnlyStrengthensHash() {
+    var weakHash = weakEncoder.encode(CORRECT_PASSWORD);
+    var account = seedAccount(weakHash);
+    var token = tokenFor(account);
+    loginService.login(commandBuilder(account.getEmail()).password(CORRECT_PASSWORD).build());
+    assertThat(userAccountRepository.findById(account.getId()).orElseThrow().getPasswordHash())
+        .isNotEqualTo(weakHash);
+    clock.advance(Duration.ofSeconds(1));
+    useUpLimit(commandBuilder(account.getEmail()));
+
+    assertThat(loginService.login(knownClientLogin(account, token)).account().getId())
+        .isEqualTo(account.getId());
+  }
+
+  private void assertPublicLimitApplies(UserAccount account, String token) {
+    useUpLimit(commandBuilder(account.getEmail()));
+    var publicLogin = commandBuilder(account.getEmail()).password(CORRECT_PASSWORD);
+    var refusal =
+        catchThrowableOfType(
+            TooManyLoginAttemptsException.class, () -> loginService.login(publicLogin.build()));
+
+    var withToken = publicLogin.knownClientTokens(List.of(token)).build();
+    assertThatThrownBy(() -> loginService.login(withToken))
+        .isInstanceOfSatisfying(
+            TooManyLoginAttemptsException.class,
+            blocked ->
+                assertThat(blocked.retryAfterSeconds()).isEqualTo(refusal.retryAfterSeconds()));
+  }
+
+  private void useUpLimit(LoginCommand.LoginCommandBuilder login) {
+    var wrong = login.password("wrong").build();
+    for (var i = 0; i < 5; i++) {
+      assertThatThrownBy(() -> loginService.login(wrong))
+          .isInstanceOf(InvalidCredentialsException.class);
+    }
+  }
+
+  private String tokenFor(UserAccount account) {
+    return knownClientTokens.issueFor(account).value();
+  }
+
+  private LoginCommand knownClientLogin(UserAccount account, String token) {
+    return commandBuilder(account.getEmail())
+        .password(CORRECT_PASSWORD)
+        .knownClientTokens(List.of(token))
+        .build();
   }
 }

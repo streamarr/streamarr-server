@@ -7,6 +7,8 @@ import com.nimbusds.jose.proc.SecurityContext;
 import com.nimbusds.jwt.proc.DefaultJWTProcessor;
 import com.streamarr.server.config.security.TokenCryptoConfig;
 import com.streamarr.server.properties.AuthTokenProperties;
+import com.streamarr.server.services.auth.KnownClientTokenService;
+import java.time.Clock;
 import java.time.Duration;
 import java.util.List;
 import org.springframework.security.oauth2.jwt.Jwt;
@@ -27,6 +29,14 @@ public final class TokenTestSupport {
         .refreshTokenTtl(Duration.ofDays(30))
         .rotationGrace(Duration.ofSeconds(30))
         .build();
+  }
+
+  /** Signs and verifies known-client tokens with the test key; the clock sets their age. */
+  public static KnownClientTokenService knownClientTokens(Clock clock) {
+    var crypto = new TokenCryptoConfig();
+    var properties = tokenProperties();
+    var keys = crypto.tokenSigningKeys(properties);
+    return new KnownClientTokenService(crypto.jwtEncoder(keys), keys, properties, clock);
   }
 
   public static NimbusJwtDecoder decoder(AuthTokenProperties properties) {

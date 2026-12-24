@@ -5,6 +5,7 @@ import com.streamarr.server.services.auth.AccountInvitationService;
 import com.streamarr.server.services.auth.AccountInvitationService.AcceptInvitationCommand;
 import com.streamarr.server.services.auth.AccountInvitationService.InvitationCodeCommand;
 import com.streamarr.server.services.auth.DeviceName;
+import com.streamarr.server.services.auth.KnownClientTokenService;
 import com.streamarr.server.services.auth.TokenContext;
 import com.streamarr.server.web.ClientIpAddressResolver;
 import io.swagger.v3.oas.annotations.responses.ApiResponse;
@@ -31,6 +32,7 @@ public class InvitationController {
 
   private final AccountInvitationService invitationService;
   private final AccessTokenIssuer accessTokenIssuer;
+  private final KnownClientTokenService knownClientTokens;
   private final AuthTokenResponseWriter tokenResponseWriter;
   private final ClientIpAddressResolver clientIpAddress;
 
@@ -65,6 +67,7 @@ public class InvitationController {
             .status(HttpStatus.CREATED)
             .accessToken(accessToken)
             .rawRefreshToken(accepted.rawRefreshToken())
+            .knownClientToken(knownClientTokens.issueFor(accepted.account()))
             .cookieMode(request.cookieMode())
             .build());
   }

@@ -16,6 +16,7 @@ import com.nimbusds.jose.proc.SecurityContext;
 import com.nimbusds.jwt.JWTClaimsSet;
 import com.nimbusds.jwt.proc.DefaultJWTClaimsVerifier;
 import com.nimbusds.jwt.proc.DefaultJWTProcessor;
+import com.streamarr.server.domain.auth.UserAccount;
 import com.streamarr.server.properties.AuthTokenProperties;
 import java.text.ParseException;
 import java.time.Clock;
@@ -56,6 +57,11 @@ public class KnownClientTokenService {
         new JWSVerificationKeySelector<>(
             JWSAlgorithm.ES256, new ImmutableJWKSet<>(keys.verificationKeys())));
     processor.setJWTClaimsSetVerifier(claimsVerifier(properties.issuer(), clock));
+  }
+
+  /** For an Account read or written in the transaction that accepted its password. */
+  public KnownClientToken issueFor(UserAccount account) {
+    return issue(account.getId(), account.getPasswordRevision());
   }
 
   /** Makes the client that receives the token a new known client of the Account. */

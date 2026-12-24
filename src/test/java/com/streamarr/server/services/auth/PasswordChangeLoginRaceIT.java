@@ -357,7 +357,7 @@ class PasswordChangeLoginRaceIT extends AbstractIntegrationTest {
               .newPassword("second replacement")
               .ipAddress(recoverySource.address())
               .build();
-      assertThat(passwordReset.recover(next).loginProof()).isNotEmpty();
+      assertThat(passwordReset.recover(next).recoveryCode()).isNotBlank();
     }
   }
 
@@ -374,15 +374,6 @@ class PasswordChangeLoginRaceIT extends AbstractIntegrationTest {
     assertThat(passwordEncoder.matches(authTestSupport.password(), unchanged.getPasswordHash()))
         .isTrue();
     assertThat(unchanged.getPasswordRevision()).isEqualTo(account.getPasswordRevision());
-    assertThat(
-            jdbcTemplate.queryForObject(
-                """
-                SELECT num_nonnulls(login_proof_digest, login_proof_revision, login_proof_expires_at)
-                FROM user_account WHERE id = ?
-                """,
-                Integer.class,
-                account.getId()))
-        .isZero();
     assertThat(
             authSessionRepository.findById(caller.session().getId()).orElseThrow().getRevokedAt())
         .isNull();
@@ -402,7 +393,7 @@ class PasswordChangeLoginRaceIT extends AbstractIntegrationTest {
                 recoverySource.address()))
         .singleElement()
         .isNull();
-    assertThat(passwordReset.recover(command).loginProof()).isNotBlank();
+    assertThat(passwordReset.recover(command).recoveryCode()).isNotBlank();
   }
 
   private void blockRecoveryCompletion(RedeemPasswordResetCommand command) throws Exception {
@@ -796,13 +787,13 @@ class PasswordChangeLoginRaceIT extends AbstractIntegrationTest {
           .hasCauseInstanceOf(AuthenticationRequiredException.class);
     }
 
-    assertThat(passwordReset.recover(redemption(original)).loginProof()).isNotEmpty();
+    assertThat(passwordReset.recover(redemption(original)).recoveryCode()).isNotBlank();
   }
 
   @Test
   @DisplayName(
-      "Should refuse an unused recovery proof when a signed-in password change follows recovery")
-  void shouldRefuseUnusedRecoveryProofWhenSignedInPasswordChangeFollowsRecovery() {
+      "Should apply the public limit when a password change follows the recovery that gave the token")
+  void shouldApplyPublicLimitWhenPasswordChangeFollowsRecoveryThatGaveToken() {
     var caller = authTestSupport.createIdentity();
     account = caller.account();
     var code = issueCode(authTestSupport.identityOf(caller));
@@ -818,8 +809,9 @@ class PasswordChangeLoginRaceIT extends AbstractIntegrationTest {
           .isInstanceOf(InvalidCredentialsException.class);
     }
 
-    var withOldProof = login.password("changed password").loginProof(recovery.loginProof()).build();
-    assertThatThrownBy(() -> loginService.login(withOldProof))
+    var outdated = List.of(recovery.knownClientToken().value());
+    var withOutdatedToken = login.password("changed password").knownClientTokens(outdated).build();
+    assertThatThrownBy(() -> loginService.login(withOutdatedToken))
         .isInstanceOf(TooManyLoginAttemptsException.class);
   }
 
@@ -860,7 +852,7 @@ class PasswordChangeLoginRaceIT extends AbstractIntegrationTest {
 
     assertRecoveryRefusedDuringHashing(saved, () -> replacement.set(issueCode(identity)));
 
-    assertThat(passwordReset.recover(redemption(replacement.get())).loginProof()).isNotBlank();
+    assertThat(passwordReset.recover(redemption(replacement.get())).recoveryCode()).isNotBlank();
   }
 
   private String issueCode(AuthenticatedIdentity identity) {

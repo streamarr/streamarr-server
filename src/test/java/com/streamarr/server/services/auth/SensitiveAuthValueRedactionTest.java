@@ -23,6 +23,7 @@ import com.streamarr.server.repositories.auth.DeviceAuthorizationInsertCommand;
 import com.streamarr.server.services.identity.SelectProfileCommand;
 import com.streamarr.server.services.identity.TokenRefreshService;
 import java.time.Instant;
+import java.util.List;
 import java.util.UUID;
 import java.util.stream.Stream;
 import org.junit.jupiter.api.DisplayName;
@@ -78,9 +79,14 @@ class SensitiveAuthValueRedactionTest {
             loginRequest().build(),
             new PasswordResetController.RecoveryCodeRequest(SECRET_MARKER),
             new PasswordResetController.RecoveryResponse(SECRET_MARKER, SECRET_MARKER),
-            new PasswordResetService.RecoveryResult(SECRET_MARKER, SECRET_MARKER),
-            LoginCommand.builder().loginProof(SECRET_MARKER),
-            LoginCommand.builder().loginProof(SECRET_MARKER).ipAddress("192.0.2.3").build(),
+            new PasswordResetService.RecoveryResult(
+                new KnownClientToken(UUID.randomUUID(), SECRET_MARKER), SECRET_MARKER),
+            LoginCommand.builder().knownClientTokens(List.of(SECRET_MARKER)),
+            LoginCommand.builder()
+                .knownClientTokens(List.of(SECRET_MARKER))
+                .ipAddress("192.0.2.3")
+                .build(),
+            new KnownClientToken(UUID.randomUUID(), SECRET_MARKER),
             SetupResult.builder().recoveryCode(SECRET_MARKER),
             SetupResult.builder().recoveryCode(SECRET_MARKER).build(),
             new SetupRequest("user@example.com", "User", SECRET_MARKER, "Home", "Profile", false),
@@ -218,7 +224,7 @@ class SensitiveAuthValueRedactionTest {
         .email("user@example.com")
         .password(SECRET_MARKER)
         .deviceName("device")
-        .loginProof(SECRET_MARKER)
+        .knownClientToken(SECRET_MARKER)
         .cookieMode(false);
   }
 }

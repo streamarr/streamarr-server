@@ -9,7 +9,7 @@ public record LoginRequest(
     @NotBlank String email,
     @NotBlank String password,
     String deviceName,
-    String loginProof,
+    String knownClientToken,
     @Schema(defaultValue = "false") Boolean cookieMode) {
 
   public LoginRequest {

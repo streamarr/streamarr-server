@@ -13,11 +13,7 @@ import com.streamarr.server.domain.auth.CredentialAttemptReservation;
 import com.streamarr.server.domain.auth.CredentialAttemptResult;
 import com.streamarr.server.domain.auth.CredentialKind;
 import com.streamarr.server.exceptions.CredentialAttemptNotPendingException;
-import com.streamarr.server.exceptions.InvalidCredentialsException;
-import com.streamarr.server.exceptions.TooManyLoginAttemptsException;
 import com.streamarr.server.repositories.PostgresTransactionLocks;
-import com.streamarr.server.services.auth.LoginCommand;
-import com.streamarr.server.services.auth.LoginService;
 import com.streamarr.server.services.auth.PasswordResetService;
 import com.streamarr.server.services.auth.ReauthenticationCommand;
 import com.streamarr.server.services.auth.RecoveryCodeService;
@@ -47,7 +43,6 @@ import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.Arguments;
-import org.junit.jupiter.params.provider.CsvSource;
 import org.junit.jupiter.params.provider.EnumSource;
 import org.junit.jupiter.params.provider.MethodSource;
 import org.junit.jupiter.params.provider.ValueSource;
@@ -75,7 +70,6 @@ class JooqCredentialAttemptRepositoryIT extends AbstractIntegrationTest {
   @Autowired private AuthTestSupport identities;
   @Autowired private RecoveryCodeService recoveryCodes;
   @Autowired private PasswordResetService passwordReset;
-  @Autowired private LoginService login;
   @Autowired private TestCredentialAttemptClock journalClock;
   @Autowired private JdbcTemplate jdbcTemplate;
   @Autowired private DSLContext dsl;
@@ -373,10 +367,10 @@ class JooqCredentialAttemptRepositoryIT extends AbstractIntegrationTest {
     var policy = new StandardCredentialAttemptPolicyProvider().policyFor(kind);
     transactionTemplate.executeWithoutResult(_ -> {
       var journal = new JooqCredentialAttemptRepository(recording, transactionLocks, journalClock);
-      journal.reserve(metadata, policy, null);
+      journal.reserve(metadata, policy);
       if (kind == CredentialKind.ACCOUNT_LOGIN) {
-        journal.reserve(revisedPassword(), policy, null);
-        journal.reserve(knownClientOf(revisedPassword()), policy, null);
+        journal.reserve(revisedPassword(), policy);
+        journal.reserve(knownClientOf(revisedPassword()), policy);
       }
     });
 
@@ -497,7 +491,7 @@ class JooqCredentialAttemptRepositoryIT extends AbstractIntegrationTest {
   private CredentialAttemptAdmission admit(
       CredentialAttemptMetadata metadata, CredentialAttemptPolicy policy, Instant attemptedAt) {
     journalClock.set(attemptedAt);
-    return repository.reserve(metadata, policy, null);
+    return repository.reserve(metadata, policy);
   }
 
   private void completeAt(
@@ -678,31 +672,6 @@ class JooqCredentialAttemptRepositoryIT extends AbstractIntegrationTest {
     }
   }
 
-  @ParameterizedTest(name = "At {0} seconds the proof should be accepted: {1}")
-  @CsvSource({"299, true", "300, false"})
-  @DisplayName("Should enforce the public wait when a recovery proof expires at five minutes")
-  void shouldEnforcePublicWaitWhenRecoveryProofExpiresAtFiveMinutes(int seconds, boolean accepted) {
-    var identity = identities.createIdentity();
-    try {
-      journalClock.set(NOW);
-      var recovery = recover(identity);
-      journalClock.set(NOW.plusSeconds(298));
-      var loginRequest = loginDuringWait(identity.account().getEmail());
-
-      journalClock.set(NOW.plusSeconds(seconds));
-      var correct = loginRequest.password("replacement").loginProof(recovery.loginProof()).build();
-      if (accepted) {
-        assertThat(login.login(correct).session().getAccountId())
-            .isEqualTo(identity.account().getId());
-      } else {
-        assertThatThrownBy(() -> login.login(correct))
-            .isInstanceOf(TooManyLoginAttemptsException.class);
-      }
-    } finally {
-      identities.deleteIdentity(identity);
-    }
-  }
-
   @Test
   @DisplayName(
       "Should admit another login when the oldest of five failures is exactly 24 hours old")
@@ -820,8 +789,8 @@ class JooqCredentialAttemptRepositoryIT extends AbstractIntegrationTest {
   }
 
   @Test
-  @DisplayName("Should persist only digests of the new secrets when a saved code is redeemed")
-  void shouldPersistOnlyDigestsOfNewSecretsWhenSavedCodeIsRedeemed() throws Exception {
+  @DisplayName("Should store only a digest of the new saved code when a saved code is redeemed")
+  void shouldStoreOnlyDigestOfNewSavedCodeWhenSavedCodeIsRedeemed() throws Exception {
     var identity = identities.createIdentity();
     try {
       var result = recover(identity);
@@ -838,56 +807,9 @@ class JooqCredentialAttemptRepositoryIT extends AbstractIntegrationTest {
                   sha256.digest(parts[1].getBytes(StandardCharsets.UTF_8))))
           .as("digest of the saved secret")
           .isTrue();
-      assertThat(
-              MessageDigest.isEqual(
-                  row.getLoginProofDigest(),
-                  sha256.digest(result.loginProof().getBytes(StandardCharsets.UTF_8))))
-          .as("digest of the short-lived login proof")
-          .isTrue();
     } finally {
       identities.deleteIdentity(identity);
     }
-  }
-
-  @ParameterizedTest(name = "The other email belongs to an Account: {0}")
-  @ValueSource(booleans = {true, false})
-  @DisplayName(
-      "Should preserve the owner's protected login when the proof accompanies a different email")
-  void shouldPreserveOwnersProtectedLoginWhenProofAccompaniesDifferentEmail(boolean known) {
-    var owner = identities.createIdentity();
-    var other = identities.createIdentity();
-    try {
-      journalClock.set(NOW);
-      var proof = recover(owner).loginProof();
-      var email =
-          known ? other.account().getEmail() : "missing-" + UUID.randomUUID() + "@example.com";
-      var wrongAccount =
-          loginDuringWait(email).password(identities.password()).loginProof(proof).build();
-      assertThatThrownBy(() -> login.login(wrongAccount))
-          .isInstanceOf(TooManyLoginAttemptsException.class);
-
-      var protectedLogin =
-          loginDuringWait(owner.account().getEmail())
-              .password("replacement")
-              .loginProof(proof)
-              .build();
-      assertThat(login.login(protectedLogin).session().getAccountId())
-          .isEqualTo(owner.account().getId());
-    } finally {
-      identities.deleteIdentity(other);
-      identities.deleteIdentity(owner);
-    }
-  }
-
-  private LoginCommand.LoginCommandBuilder loginDuringWait(String email) {
-    var request = LoginCommand.builder().email(email).ipAddress(IP_ADDRESS);
-    var wrong = request.password("wrong").build();
-    for (var i = 0; i < 5; i++) {
-      assertThatThrownBy(() -> login.login(wrong)).isInstanceOf(InvalidCredentialsException.class);
-    }
-
-    assertThatThrownBy(() -> login.login(wrong)).isInstanceOf(TooManyLoginAttemptsException.class);
-    return request;
   }
 
   private PasswordResetService.RecoveryResult recover(AuthTestSupport.TestIdentity identity) {

@@ -85,7 +85,7 @@ public class SecurityConfig {
 
   private CsrfFilter cookieScopedCsrfFilter() {
     var tokenRepository =
-        new StreamarrCookieCsrfTokenRepository(tokenProperties.refreshTokenTtl(), cookiePolicy);
+        new StreamarrCookieCsrfTokenRepository(tokenProperties.knownClientTokenTtl(), cookiePolicy);
 
     var filter = new CsrfFilter(tokenRepository);
     filter.setRequireCsrfProtectionMatcher(new StreamarrCookieCsrfMatcher(cookiePolicy));

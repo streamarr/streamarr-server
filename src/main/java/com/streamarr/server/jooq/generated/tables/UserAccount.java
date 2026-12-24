@@ -145,21 +145,6 @@ public class UserAccount extends TableImpl<UserAccountRecord> {
     public final TableField<UserAccountRecord, UUID> PASSWORD_REVISION = createField(DSL.name("password_revision"), SQLDataType.UUID.nullable(false).defaultValue(DSL.field(DSL.raw("gen_random_uuid()"), SQLDataType.UUID)), this, "");
 
     /**
-     * The column <code>public.user_account.login_proof_revision</code>.
-     */
-    public final TableField<UserAccountRecord, UUID> LOGIN_PROOF_REVISION = createField(DSL.name("login_proof_revision"), SQLDataType.UUID, this, "");
-
-    /**
-     * The column <code>public.user_account.login_proof_digest</code>.
-     */
-    public final TableField<UserAccountRecord, byte[]> LOGIN_PROOF_DIGEST = createField(DSL.name("login_proof_digest"), SQLDataType.BLOB, this, "");
-
-    /**
-     * The column <code>public.user_account.login_proof_expires_at</code>.
-     */
-    public final TableField<UserAccountRecord, OffsetDateTime> LOGIN_PROOF_EXPIRES_AT = createField(DSL.name("login_proof_expires_at"), SQLDataType.TIMESTAMPWITHTIMEZONE(6), this, "");
-
-    /**
      * The column <code>public.user_account.recovery_id</code>.
      */
     public final TableField<UserAccountRecord, UUID> RECOVERY_ID = createField(DSL.name("recovery_id"), SQLDataType.UUID, this, "");

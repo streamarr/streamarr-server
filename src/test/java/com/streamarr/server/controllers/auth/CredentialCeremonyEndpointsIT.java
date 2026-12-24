@@ -5,6 +5,7 @@ import static com.streamarr.server.jooq.generated.tables.SecurityAuditEvent.SECU
 import static com.streamarr.server.jooq.generated.tables.UserAccount.USER_ACCOUNT;
 import static com.streamarr.server.support.AuthTestSupport.remoteAddr;
 import static com.streamarr.server.support.GraphQlTestSupport.graphqlRequest;
+import static com.streamarr.server.support.KnownClientCookieMatchers.csrfCookieLivesAsLongAsKnownClientCookie;
 import static com.streamarr.server.support.PostgresLockTestSupport.lockRow;
 import static com.streamarr.server.support.PostgresLockTestSupport.waitersBehind;
 import static org.assertj.core.api.Assertions.assertThat;
@@ -54,6 +55,7 @@ import com.streamarr.server.repositories.auth.UserAccountRepository;
 import com.streamarr.server.repositories.media.MovieRepository;
 import com.streamarr.server.repositories.streaming.SessionProgressRepository;
 import com.streamarr.server.repositories.streaming.WatchHistoryRepository;
+import com.streamarr.server.services.auth.KnownClientTokenService;
 import com.streamarr.server.services.auth.PasswordResetService;
 import com.streamarr.server.services.auth.RedeemPasswordResetCommand;
 import com.streamarr.server.services.pagination.ListIdentity;
@@ -122,6 +124,7 @@ class CredentialCeremonyEndpointsIT extends AbstractIntegrationTest {
   @Autowired private WatchHistoryRepository watchHistoryRepository;
   @Autowired private TransactionTemplate transactionTemplate;
   @Autowired private PasswordResetService resets;
+  @Autowired private KnownClientTokenService knownClientTokens;
   @Autowired private DSLContext dsl;
   @Autowired private PositionCursorCodec positionCursors;
   @Autowired private DataSource dataSource;
@@ -161,16 +164,24 @@ class CredentialCeremonyEndpointsIT extends AbstractIntegrationTest {
         .andExpect(jsonPath("$.householdName").value(serverAdmin.household().getName()))
         .andExpect(jsonPath("$.profileName").value("Invitee"));
 
-    mockMvc
-        .perform(acceptWithBodyTokensRequest(code, "Invitee"))
-        .andExpect(status().isCreated())
-        .andExpect(jsonPath("$.accessToken").isNotEmpty())
-        .andExpect(jsonPath("$.refreshToken").isNotEmpty())
-        .andExpect(jsonPath("$.scope").value("account"));
+    var accepted =
+        mockMvc
+            .perform(acceptWithBodyTokensRequest(code, "Invitee"))
+            .andExpect(status().isCreated())
+            .andExpect(jsonPath("$.accessToken").isNotEmpty())
+            .andExpect(jsonPath("$.refreshToken").isNotEmpty())
+            .andExpect(jsonPath("$.scope").value("account"))
+            .andReturn()
+            .getResponse()
+            .getContentAsString();
 
     var created = userAccountRepository.findByEmailIgnoreCase("invitee@example.com");
     assertThat(created).isPresent();
     assertThat(created.get().getHouseholdId()).isEqualTo(serverAdmin.household().getId());
+    var token = objectMapper.readTree(accepted).path("knownClientToken").asString();
+    assertThat(knownClientTokens.verify(token))
+        .hasValueSatisfying(client ->
+            assertThat(client.knowsPasswordOf(created.get())).as("current password").isTrue());
 
     // The consumed code answers exactly like an unknown one.
     mockMvc
@@ -665,6 +676,8 @@ class CredentialCeremonyEndpointsIT extends AbstractIntegrationTest {
             .andExpect(status().isCreated())
             .andExpect(jsonPath("$.accessToken").doesNotExist())
             .andExpect(jsonPath("$.refreshToken").doesNotExist())
+            .andExpect(jsonPath("$.knownClientToken").doesNotExist())
+            .andExpect(csrfCookieLivesAsLongAsKnownClientCookie())
             .andReturn()
             .getResponse();
     assertThat(response.getCookie("streamarr_access")).isNotNull();
@@ -1675,8 +1688,8 @@ class CredentialCeremonyEndpointsIT extends AbstractIntegrationTest {
   }
 
   @Test
-  @DisplayName("Should protect one password check when public login is exhausted after reset")
-  void shouldProtectOnePasswordCheckWhenPublicLoginIsExhaustedAfterReset() throws Exception {
+  @DisplayName("Should admit the client that reset the password when public login is used up")
+  void shouldAdmitClientThatResetPasswordWhenPublicLoginIsUsedUp() throws Exception {
     var target = authTestSupport.createIdentity();
     try {
       var email = target.account().getEmail();
@@ -1686,35 +1699,35 @@ class CredentialCeremonyEndpointsIT extends AbstractIntegrationTest {
               .andExpect(status().isOk())
               .andExpect(jsonPath("$.accessToken").doesNotExist())
               .andExpect(jsonPath("$.recoveryCode").doesNotExist())
-              .andExpect(jsonPath("$.loginProof").isNotEmpty())
+              .andExpect(jsonPath("$.knownClientToken").isNotEmpty())
               .andReturn()
               .getResponse();
-      var proof =
-          objectMapper.readTree(response.getContentAsString()).path("loginProof").asString();
+      var token =
+          objectMapper.readTree(response.getContentAsString()).path("knownClientToken").asString();
 
       exhaustPublicLogin(email);
-      mockMvc.perform(protectedLogin(email, proof + "x")).andExpect(status().isTooManyRequests());
-      mockMvc.perform(protectedLogin(email, proof)).andExpect(status().isOk());
-      exhaustPublicLogin(email);
-      mockMvc.perform(protectedLogin(email, proof)).andExpect(status().isTooManyRequests());
+      mockMvc.perform(knownClientLogin(email, token + "x")).andExpect(status().isTooManyRequests());
+      mockMvc.perform(knownClientLogin(email, token)).andExpect(status().isOk());
+      mockMvc.perform(knownClientLogin(email, token)).andExpect(status().isOk());
+      mockMvc.perform(passwordLogin(email, "wrong")).andExpect(status().isTooManyRequests());
     } finally {
       authTestSupport.deleteIdentity(target);
     }
   }
 
-  private static MockHttpServletRequestBuilder protectedLogin(String email, String proof) {
+  private static MockHttpServletRequestBuilder knownClientLogin(String email, String token) {
     return post("/api/auth/login")
         .contentType(MediaType.APPLICATION_JSON)
         .content(
             """
-            {"email":"%s","password":"a brand new passphrase","loginProof":"%s"}
+            {"email":"%s","password":"a brand new passphrase","knownClientToken":"%s"}
             """
-                .formatted(email, proof));
+                .formatted(email, token));
   }
 
   @Test
-  @DisplayName("Should require CSRF and spend the browser proof when the password is wrong")
-  void shouldRequireCsrfAndSpendBrowserProofWhenPasswordIsWrong() throws Exception {
+  @DisplayName("Should require CSRF and count under its own limit when a known browser signs in")
+  void shouldRequireCsrfAndCountUnderItsOwnLimitWhenKnownBrowserSignsIn() throws Exception {
     var target = authTestSupport.createIdentity();
     try {
       var email = target.account().getEmail();
@@ -1729,35 +1742,33 @@ class CredentialCeremonyEndpointsIT extends AbstractIntegrationTest {
                           """
                               .formatted(code)))
               .andExpect(status().isOk())
-              .andExpect(jsonPath("$.loginProof").doesNotExist())
+              .andExpect(jsonPath("$.knownClientToken").doesNotExist())
               .andExpect(cookie().doesNotExist(AuthCookies.ACCESS_COOKIE))
               .andExpect(cookie().doesNotExist(AuthCookies.REFRESH_COOKIE))
+              .andExpect(csrfCookieLivesAsLongAsKnownClientCookie())
               .andReturn()
               .getResponse();
       assertThat(response.getHeader(HttpHeaders.CACHE_CONTROL)).contains("no-store");
-      var proof = response.getCookie(AuthCookies.LOGIN_PROOF_COOKIE);
-      assertThat(proof).isNotNull();
-      assertThat(proof.isHttpOnly()).isTrue();
-      assertThat(proof.getSecure()).isTrue();
-      assertThat(proof.getPath()).isEqualTo("/api/auth/login");
-      assertThat(proof.getMaxAge()).isEqualTo(300);
-      assertThat(proof.getAttribute("SameSite")).isEqualTo("Strict");
+      var knownClient = response.getCookie(AuthCookies.knownClientCookie(target.account().getId()));
+      assertThat(knownClient).isNotNull();
 
       exhaustPublicLogin(email);
       var csrf = response.getCookie("__Host-XSRF-TOKEN");
-      mockMvc.perform(browserLogin(email, "wrong").cookie(proof)).andExpect(status().isForbidden());
+      mockMvc
+          .perform(browserLogin(email, "replacement").cookie(knownClient))
+          .andExpect(status().isForbidden());
       mockMvc
           .perform(
               browserLogin(email, "wrong")
-                  .cookie(proof, csrf)
+                  .cookie(knownClient, csrf)
                   .header("X-XSRF-TOKEN", csrf.getValue()))
           .andExpect(status().isUnauthorized());
       mockMvc
           .perform(
               browserLogin(email, "replacement")
-                  .cookie(proof, csrf)
+                  .cookie(knownClient, csrf)
                   .header("X-XSRF-TOKEN", csrf.getValue()))
-          .andExpect(status().isTooManyRequests());
+          .andExpect(status().isOk());
     } finally {
       authTestSupport.deleteIdentity(target);
     }
@@ -1791,13 +1802,15 @@ class CredentialCeremonyEndpointsIT extends AbstractIntegrationTest {
 
       var discarded =
           transactionTemplate.execute(status -> {
-            var proof = resets.redeem(command);
+            var token = resets.redeem(command);
             status.setRollbackOnly();
-            return proof;
+            return token;
           });
 
       assertThat(redeemedResetsFor(target.account().getId())).isZero();
-      mockMvc.perform(protectedLogin(email, discarded)).andExpect(status().isTooManyRequests());
+      mockMvc
+          .perform(knownClientLogin(email, discarded.value()))
+          .andExpect(status().isTooManyRequests());
       mockMvc
           .perform(
               post("/api/auth/refresh")
