@@ -269,6 +269,25 @@ class PasswordChangeLockOrderIT extends AbstractIntegrationTest {
 
   @Test
   @DisplayName(
+      "Should change the password when the Account is issuing a LINK invitation for its selected"
+          + " Profile")
+  void shouldChangePasswordWhenAccountIsIssuingLinkInvitationForItsSelectedProfile()
+      throws Exception {
+    var unlinked = unlinkedProfileManagedBy(administrator);
+    select(administrator, unlinked.getId());
+
+    var ended =
+        race(
+            rowOf("profile", unlinked.getId()),
+            () -> issueLinkInvitationFor(unlinked),
+            changePasswordOf(administrator));
+
+    invitations.deleteById(ended.first().get());
+    assertThat(ended.second().get().session().getSelectedProfileId()).isEqualTo(unlinked.getId());
+  }
+
+  @Test
+  @DisplayName(
       "Should cancel an offer of the caller's own Profile when the caller changes the password")
   void shouldCancelOfferOfCallersOwnProfileWhenCallerChangesPassword() throws Exception {
     var offer =

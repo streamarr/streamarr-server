@@ -46,11 +46,14 @@ import com.streamarr.server.support.AuthTestSupport;
 import com.streamarr.server.support.AuthTestSupport.TestIdentity;
 import com.streamarr.server.support.PostgresLockTestSupport.RowLockTarget;
 import com.streamarr.server.support.WriterRace;
+import java.util.Comparator;
+import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
 import java.util.concurrent.Callable;
 import java.util.concurrent.ExecutionException;
 import java.util.concurrent.Future;
+import java.util.stream.Stream;
 import javax.sql.DataSource;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
@@ -61,6 +64,7 @@ import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.EnumSource;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.security.access.AccessDeniedException;
 import org.springframework.transaction.support.TransactionTemplate;
 
 /** Account deletion and transfer against each other and against the writers of a session. */
@@ -250,14 +254,11 @@ class AccountRemovalLockOrderIT extends AbstractIntegrationTest {
   void shouldTransferTwoAccountsWhenEachHasSelectedTheOthersProfile() throws Exception {
     var other = authTestSupport.createHouseholdMemberIdentity(resident);
     var otherDestination = authTestSupport.createIdentity();
-    select(leaver, resident.profile().getId());
-    var laterSession =
-        authTestSupport.signInAgain(leaver.toBuilder().profile(other.profile()).build());
-    select(other, leaver.profile().getId());
+    var sharedSessionIds = sessionsSelectingEachOthersProfile(leaver, other);
     try {
       var ended =
           race(
-              rowOf("auth_session", leaver.session().getId()),
+              rowOf("auth_session", sharedSessionIds.get(1)),
               transferOf(leaver, SourceHouseholdAccess.END),
               transferTo(otherDestination, other));
 
@@ -267,8 +268,9 @@ class AccountRemovalLockOrderIT extends AbstractIntegrationTest {
           .isEqualTo(administrator.household().getId());
       assertThat(storedAccountOf(other).getHouseholdId())
           .isEqualTo(otherDestination.household().getId());
-      assertThat(storedSessionOf(laterSession).getSelectedProfileId()).isNull();
-      assertThat(storedSessionOf(other).getSelectedProfileId()).isNull();
+      assertThat(sessions.findAllById(sharedSessionIds))
+          .hasSize(3)
+          .allSatisfy(session -> assertThat(session.getSelectedProfileId()).isNull());
     } finally {
       authTestSupport.deleteIdentity(otherDestination);
     }
@@ -315,13 +317,11 @@ class AccountRemovalLockOrderIT extends AbstractIntegrationTest {
   @DisplayName("Should delete two Accounts when each has selected the other's Profile")
   void shouldDeleteTwoAccountsWhenEachHasSelectedTheOthersProfile() throws Exception {
     var other = authTestSupport.createHouseholdMemberIdentity(resident);
-    select(leaver, other.profile().getId());
-    select(other, leaver.profile().getId());
-    var invitation = invitationIssuedBy(leaver);
+    var sharedSessionIds = sessionsSelectingEachOthersProfile(leaver, other);
 
     var ended =
         race(
-            rowOf("account_invitation", invitation.getId()),
+            rowOf("auth_session", sharedSessionIds.get(1)),
             deletionOf(leaver, Deletion.ERASING_PROFILE),
             deletionOf(other, Deletion.ERASING_PROFILE));
 
@@ -374,9 +374,10 @@ class AccountRemovalLockOrderIT extends AbstractIntegrationTest {
   void shouldRefuseSelectionWhenDeletionOfItsHouseholdCameFirst(HouseholdClosing closing)
       throws Exception {
     var last = authTestSupport.createIdentity();
+    var registration = registrationAuthorizedBy(last);
     var held =
         closing == HouseholdClosing.TRANSFERRING_ACCOUNT
-            ? rowOf("device_registration", registrationAuthorizedBy(last).getId())
+            ? rowOf("device_registration", registration.getId())
             : rowOf("account_invitation", invitationIssuedBy(last).getId());
     try {
       var ended = race(held, closingOf(last, closing), () -> select(last, last.profile().getId()));
@@ -384,6 +385,7 @@ class AccountRemovalLockOrderIT extends AbstractIntegrationTest {
       assertThat(accepted(ended.first().get())).isEqualTo(last.household().getId());
       assertFailedWith(ended.second(), ProfileAccessDeniedException.class);
     } finally {
+      registrations.deleteById(registration.getId());
       authTestSupport.deleteIdentity(last);
     }
   }
@@ -420,6 +422,7 @@ class AccountRemovalLockOrderIT extends AbstractIntegrationTest {
 
     ended.first().get();
     assertDeleted(leaver, deletion);
+    assertFailedWith(ended.second(), AccessDeniedException.class);
   }
 
   @ParameterizedTest(name = "{0}")
@@ -457,6 +460,25 @@ class AccountRemovalLockOrderIT extends AbstractIntegrationTest {
         .second(second)
         .build()
         .run();
+  }
+
+  // Three sessions that the removal of either Account locks, in the order of PostgreSQL. A race
+  // that holds the middle one stops both removals at a session: the first one has locked the
+  // lowest by then, and the second one waits for it.
+  private List<UUID> sessionsSelectingEachOthersProfile(TestIdentity one, TestIdentity other) {
+    return Stream.of(
+            sessionSelectingProfileOf(one, other),
+            sessionSelectingProfileOf(one, other),
+            sessionSelectingProfileOf(other, one))
+        .sorted(Comparator.comparing(UUID::toString))
+        .toList();
+  }
+
+  private UUID sessionSelectingProfileOf(TestIdentity identity, TestIdentity selected) {
+    return authTestSupport
+        .signInAgain(identity.toBuilder().profile(selected.profile()).build())
+        .session()
+        .getId();
   }
 
   private UUID select(TestIdentity identity, UUID profileId) {

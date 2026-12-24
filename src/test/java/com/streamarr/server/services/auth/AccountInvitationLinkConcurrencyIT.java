@@ -508,6 +508,7 @@ class AccountInvitationLinkConcurrencyIT extends AbstractIntegrationTest {
                     .build())
             .first(() -> invitationService.accept(acceptCommand(code)))
             .second(() -> sessionContextService.saveProfileSelection(visitedIdentity, ownProfileId))
+            .secondFinishesWithoutWaiting(true)
             .build()
             .run();
 
