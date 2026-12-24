@@ -35,6 +35,18 @@ public class ClientCapabilityDeclarationFixture {
                 .toList());
   }
 
+  /** The default declaration with an AV1 and an H.264 video entry, in that order. */
+  public static ClientCapabilityDeclaration av1AndH264Declaration() {
+    return declarationBuilderFor(ProbedCodecFamily.AV1, ProbedCodecFamily.H264).build();
+  }
+
+  /** The default declaration with one AV1 video entry that accepts the compatible bases. */
+  public static ClientCapabilityDeclaration av1Declaration(List<CompatibleBase> compatibleBases) {
+    return declarationBuilderFor(ProbedCodecFamily.AV1)
+        .video(List.of(av1EntryBuilder().compatibleBases(compatibleBases).build()))
+        .build();
+  }
+
   /** The entries of the default declaration, which also direct-play from Matroska. */
   public static ClientCapabilityDeclaration.ClientCapabilityDeclarationBuilder
       directPlayDeclarationBuilder() {

@@ -4,6 +4,8 @@ import static com.streamarr.server.fixtures.StreamSessionFixture.defaultProbeBui
 
 import com.streamarr.server.domain.streaming.AudioStreamProperties;
 import com.streamarr.server.domain.streaming.ChosenVideoStream;
+import com.streamarr.server.domain.streaming.CompatibleBase;
+import com.streamarr.server.domain.streaming.DolbyVision;
 import com.streamarr.server.domain.streaming.Fraction;
 import com.streamarr.server.domain.streaming.FrameRateRule;
 import com.streamarr.server.domain.streaming.KeyframeKnowledge;
@@ -13,10 +15,16 @@ import com.streamarr.server.domain.streaming.KeyframePositionSource;
 import com.streamarr.server.domain.streaming.KeyframePositions;
 import com.streamarr.server.domain.streaming.KeyframesUnavailableReason;
 import com.streamarr.server.domain.streaming.MediaProbe;
+import com.streamarr.server.domain.streaming.Presence;
 import com.streamarr.server.domain.streaming.ProbeContainer;
 import com.streamarr.server.domain.streaming.ProbeOutcome;
+import com.streamarr.server.domain.streaming.ProbedCodecFamily;
 import com.streamarr.server.domain.streaming.StreamInfo;
+import com.streamarr.server.domain.streaming.VideoCodecProfile;
+import com.streamarr.server.domain.streaming.VideoCodecTier;
+import com.streamarr.server.domain.streaming.VideoDynamicRange;
 import com.streamarr.server.domain.streaming.VideoPlaybackFacts;
+import com.streamarr.server.domain.streaming.VideoStreamProperties;
 import java.time.Duration;
 import java.util.ArrayList;
 import java.util.Arrays;
@@ -102,6 +110,53 @@ public class ProbeFixture {
     }
 
     return directPlayableProbeBuilder().streams(streams).build();
+  }
+
+  /** An HEVC source, which a client without an HEVC entry plays only after an encode. */
+  public static MediaProbe.MediaProbeBuilder encodedSourceProbeBuilder() {
+    return defaultProbeBuilder()
+        .framerate(OptionalDouble.of(23.976))
+        .videoCodec("hevc")
+        .bitrate(8_000_000L);
+  }
+
+  /**
+   * A 1920x1080 HDR10 HEVC Main 10 source that probe version 5 described, with its mastering
+   * display and content light level.
+   */
+  public static MediaProbe hdr10HevcProbe() {
+    return hdr10HevcProbe(Presence.ABSENT);
+  }
+
+  public static MediaProbe hdr10HevcProbe(Presence hdr10Plus) {
+    return hevcMain10Probe(
+        new VideoDynamicRange(CompatibleBase.PQ, hdr10Plus, new DolbyVision.Absent()));
+  }
+
+  public static MediaProbe hevcMain10Probe(VideoDynamicRange range) {
+    return defaultProbeBuilder()
+        .videoCodec("hevc")
+        .videoPlaybackFacts(
+            Optional.of(
+                VideoPlaybackFactsFixture.sdrH264FactsBuilder()
+                    .streamIndex(0)
+                    .codecFamily(Optional.of(ProbedCodecFamily.HEVC))
+                    .codecString(Optional.of("hvc1.2.4.L150.90"))
+                    .bitDepth(OptionalInt.of(10))
+                    .dynamicRange(range)
+                    .frameRateRule(VideoPlaybackFactsFixture.declaredRateRule(new Fraction(24, 1)))
+                    .videoProperties(
+                        Optional.of(
+                            VideoStreamProperties.builder()
+                                .codecProfile(Optional.of(VideoCodecProfile.HEVC_MAIN_10))
+                                .codecLevel(OptionalInt.of(50))
+                                .codecTier(Optional.of(VideoCodecTier.MAIN))
+                                .firstFramesRead(true)
+                                .build()))
+                    .masteringDisplay(Optional.of(VideoPlaybackFactsFixture.MASTERING_DISPLAY))
+                    .contentLightLevel(Optional.of(VideoPlaybackFactsFixture.CONTENT_LIGHT_LEVEL))
+                    .build()))
+        .build();
   }
 
   /**
