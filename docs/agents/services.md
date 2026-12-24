@@ -30,21 +30,26 @@ blocking a merge.
 
 ## Take playback locks in order
 
-A thread that holds one of these four locks takes only those of the other three that
-its row names.
+Playback has four locks:
 
-| Lock | Guards | May then take |
-| --- | --- | --- |
-| Session mutex in `ProducerLifecycleService`, one per `StreamSessionRegistration` | variants, variant switches, removal from the registry | each lock below |
-| Playback session's lock, `PlaybackSession.lock` | its state, live stream sessions, last access | none of these |
-| Pause lock, the `JobAttemptPauser` monitor | pauses and their evidence | none of these |
-| `WorkerSessions` monitor | `dispatch`, stops, most questions about job attempts | none of these |
+| Lock | Guards |
+| --- | --- |
+| Session mutex in `ProducerLifecycleService`, one per `StreamSessionRegistration` | variants, variant switches, removal from the registry |
+| Playback session's lock, `PlaybackSession.lock` | its state, live stream sessions, last access |
+| Pause lock, the `JobAttemptPauser` monitor | pauses and their evidence |
+| `WorkerSessions` monitor | `dispatch`, stops, most questions about job attempts |
 
-- Never hold two session mutexes. `withSessionLock` throws when a thread tries.
+One rule covers their order: take another of the four only inside a session mutex, and
+never a second session mutex. `PlaybackLock` states the rule and throws before a thread
+takes a lock in any other order. A thread may always take a lock again that it holds.
+
+- Take one of the four only in a method that asks `PlaybackLock` first. Two methods of
+  `ProducerLifecycleService` take a session mutex. Each of the other three locks has one
+  such method. The check knows no lock besides these four.
 - `WorkerSessions.dispatchTo` starts a job attempt on a named worker. It takes only the
   `lifecycle` read lock, so it can run beside another dispatch or a stop.
-- Never wait for the `WorkerSessions` monitor under the pause lock. A stop can hold
-  the monitor while a segment publication writes its file.
+- A stop can hold the `WorkerSessions` monitor while a segment publication writes its
+  file. Learn what you need from `WorkerSessions` before you take the pause lock.
 - Under the playback session's lock, only change memory. `PlaybackSession` returns a
   `NextStep`, which `PlaybackSessionService.carryOut` does after the lock is free.
 - No single lock guards `KnownFailures`. Replace the record in one `compute` of its map.

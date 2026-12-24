@@ -15,6 +15,7 @@ import com.streamarr.server.services.concurrency.MutexFactory;
 import com.streamarr.server.services.events.library.UnmeasuredCopyStartedEvent;
 import com.streamarr.server.services.streaming.ConnectedWorkers;
 import com.streamarr.server.services.streaming.JobAttemptControl;
+import com.streamarr.server.services.streaming.PlaybackLock;
 import com.streamarr.server.services.streaming.PlaybackSessionClose;
 import com.streamarr.server.services.streaming.RuntimeStreamSessionRegistry;
 import com.streamarr.server.services.streaming.SegmentRequest;
@@ -600,8 +601,8 @@ public class ProducerLifecycleService {
 
   /**
    * Stops another stream session's left variant when no slot is free for a producer with this
-   * decision, as a left variant never keeps a session from playing (ADR 0089). The caller holds no
-   * session mutex. Answers whether it stopped one.
+   * decision, as a left variant never keeps a session from playing (ADR 0089). The caller holds
+   * none of the four playback locks. Answers whether it stopped one.
    */
   boolean stopLeftVariantOfAnotherStreamSession(UUID sessionId, TranscodeDecision decision) {
     var shortage = dispatch.shortage(VariantRequirements.initial(decision));
@@ -612,11 +613,7 @@ public class ProducerLifecycleService {
   // free, so it never waits on another stream session's work. A caller that held its own mutex
   // would keep two stream sessions that look for room at once from taking each other's mutex.
   private boolean stopLeftVariantOfAnotherStreamSession(RoomSearch search) {
-    if (sessionMutex.isAnyMutexHeldByCurrentThread()) {
-      throw new IllegalStateException(
-          "A stream session mutex is held while stopping another stream session's left variant");
-    }
-
+    PlaybackLock.STREAM_SESSION.requireMayTakeAnother();
     if (!search.shortage().any()) {
       return false;
     }
@@ -640,12 +637,13 @@ public class ProducerLifecycleService {
 
   private boolean tryStopLeftVariant(StreamSessionRegistration registration, RoomSearch search) {
     var lock = sessionMutex.getMutex(registration);
+    var holding = PlaybackLock.STREAM_SESSION.beforeTaking(lock);
     if (!lock.tryLock()) {
       return false;
     }
 
     try {
-      return doStopLeftVariant(registration, search);
+      return holding.call(() -> doStopLeftVariant(registration, search));
     } finally {
       lock.unlock();
     }
@@ -868,17 +866,12 @@ public class ProducerLifecycleService {
         });
   }
 
-  // Two threads that each hold one start's mutex and wait for the other's wait forever.
   private <T> T withSessionLock(StreamSessionRegistration registration, Supplier<T> action) {
     var lock = sessionMutex.getMutex(registration);
-    if (!lock.isHeldByCurrentThread() && sessionMutex.isAnyMutexHeldByCurrentThread()) {
-      throw new IllegalStateException(
-          "The mutex of another start is held while taking the mutex of " + registration);
-    }
-
+    var holding = PlaybackLock.STREAM_SESSION.beforeTaking(lock);
     lock.lock();
     try {
-      return action.get();
+      return holding.call(action::get);
     } finally {
       lock.unlock();
     }

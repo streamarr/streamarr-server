@@ -8,6 +8,7 @@ import com.streamarr.server.domain.streaming.VideoQuality;
 import com.streamarr.server.services.auth.AuthenticatedIdentity;
 import com.streamarr.server.services.mutation.Outcome;
 import com.streamarr.server.services.streaming.CreateStreamSessionCommand;
+import com.streamarr.server.services.streaming.PlaybackLock;
 import java.time.Clock;
 import java.time.Duration;
 import java.time.Instant;
@@ -142,9 +143,18 @@ class PlaybackSession {
     });
   }
 
-  // What the stream sessions found so far stays the same for the whole lock section.
   private <T> T locked(Supplier<T> action) {
+    var holding = PlaybackLock.PLAYBACK_SESSION.beforeTaking(lock);
     lock.lock();
+    try {
+      return holding.call(() -> withTheFindingsOfItsStreamSessions(action));
+    } finally {
+      lock.unlock();
+    }
+  }
+
+  // What the stream sessions found so far stays the same for the whole lock section.
+  private <T> T withTheFindingsOfItsStreamSessions(Supplier<T> action) {
     var before = state;
     try {
       applyNow(
@@ -153,7 +163,6 @@ class PlaybackSession {
       return action.get();
     } finally {
       streamOwners.follow(this, before, state);
-      lock.unlock();
     }
   }
 

@@ -8,6 +8,7 @@ import com.streamarr.server.domain.streaming.WorkerVerifiedEncoder;
 import com.streamarr.server.exceptions.NoFreeJobSlotException;
 import com.streamarr.server.services.streaming.ContainedFailureMetrics;
 import com.streamarr.server.services.streaming.LeftVariantStop;
+import com.streamarr.server.services.streaming.PlaybackLock;
 import com.streamarr.server.services.streaming.SegmentStore;
 import com.streamarr.server.services.streaming.WorkerVerifiedCodecFamilies;
 import com.streamarr.server.services.streaming.decision.WorkerVideoCopySupport;
@@ -381,8 +382,9 @@ public final class WorkerSessions
 
   // The only place that takes this monitor.
   private <T, X extends Exception> T withMonitor(ScopedValue.CallableOp<T, X> action) throws X {
+    var holding = PlaybackLock.WORKER_SESSIONS.beforeTaking(this);
     synchronized (this) {
-      return action.call();
+      return holding.call(action);
     }
   }
 
