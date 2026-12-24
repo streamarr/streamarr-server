@@ -194,6 +194,7 @@ class KnownClientLoginIT extends AbstractIntegrationTest {
         mockMvc
             .perform(
                 withCsrf(post("/api/auth/reauth"), csrf)
+                    .with(remoteAddr(source.address()))
                     .contentType(MediaType.APPLICATION_JSON)
                     .cookie(signedIn.getCookie(AuthCookies.ACCESS_COOKIE))
                     .content(
