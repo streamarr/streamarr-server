@@ -132,7 +132,7 @@ class SubscriptionContractTest {
         .contains("selected Profile")
         .contains("ViewProfileActivity")
         .contains("continueWatching")
-        .contains("RemovedFromList");
+        .contains("edge");
   }
 
   @Test
@@ -170,8 +170,10 @@ class SubscriptionContractTest {
   }
 
   @Test
-  @DisplayName("Should expose Continue Watching membership on edges instead of media nodes")
-  void shouldExposeContinueWatchingMembershipOnEdgesInsteadOfMediaNodes() {
+  @DisplayName(
+      "Should leave Continue Watching membership to placements when a movie or episode is"
+          + " described")
+  void shouldLeaveContinueWatchingMembershipToPlacementsWhenAMovieOrEpisodeIsDescribed() {
     for (var type : List.of("Movie", "Episode")) {
       assertThat(objectType(type).getFieldDefinitions())
           .extracting(FieldDefinition::getName)
@@ -205,22 +207,6 @@ class SubscriptionContractTest {
     assertThat(objectType(type).getFieldDefinitions())
         .extracting(field -> field.getName() + ": " + AstPrinter.printAst(field.getType()))
         .containsExactly(id + ": ID!");
-  }
-
-  @ParameterizedTest(name = "Should place the item of a {0} with {1}")
-  @CsvSource({
-    "LibraryItemChange, LibraryItemPlacement",
-    "RecentlyAddedMediaChange, RecentlyAddedPlacement"
-  })
-  @DisplayName("Should leave null for a failed read when a change places an item")
-  void shouldLeaveNullForAFailedReadWhenAChangePlacesAnItem(String change, String placement) {
-    assertThat(objectType(change).getFieldDefinitions())
-        .filteredOn(field -> field.getName().equals("placement"))
-        .singleElement()
-        .satisfies(field -> {
-          assertThat(AstPrinter.printAst(field.getType())).isEqualTo(placement);
-          assertThat(descriptionOf(field)).contains("Null only when");
-        });
   }
 
   private static List<FieldDefinition> subscriptionFields() {

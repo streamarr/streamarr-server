@@ -110,8 +110,7 @@ class ActiveStreamEventListenerTest {
 
     var playbackId = playback.playbackSessionId().toString();
     assertThat(delivered).hasSize(2);
-    assertThat(delivered.getFirst().playbackSessionId()).isEqualTo(playbackId);
-    assertThat(delivered.getFirst().playbackSessionId()).isEqualTo(playbackId);
+    assertThat(streamIn(delivered.getFirst()).playbackSessionId()).isEqualTo(playbackId);
     assertThat(delivered.getLast()).isEqualTo(new EndedActiveStreamDto(playbackId));
   }
 
@@ -210,7 +209,7 @@ class ActiveStreamEventListenerTest {
 
       var playbackId = playback.playbackSessionId().toString();
       assertThat(delivered).hasSize(2);
-      assertThat(delivered.getFirst().playbackSessionId()).isEqualTo(playbackId);
+      assertThat(streamIn(delivered.getFirst()).playbackSessionId()).isEqualTo(playbackId);
       assertThat(delivered.getLast()).isEqualTo(new EndedActiveStreamDto(playbackId));
     }
   }
