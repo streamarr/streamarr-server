@@ -8702,16 +8702,75 @@ class StreamSessionServiceTest {
       "Should list the first-listed variant when the top kept variant has a job attempt that does"
           + " not run as the playlist is served")
   void shouldListTheFirstListedVariantWhenTheTopKeptVariantHasAJobAttemptThatDoesNotRun() {
-    // The suspension ends the job attempt that the first playlist started, and recovery replaces
-    // it, not a start. So the playlist served again lists every variant.
+    // The job attempt that creation started ends, and recovery replaces it, not a start. So the
+    // playlist served again lists every variant.
     createSession(seedMediaFile().getId(), UUID.randomUUID(), defaultOptions());
     setInternetUploadMegabitsPerSecond(8);
     var session = createEncodeSession();
     assertThat(listedVariants(session)).first().isEqualTo("360p/stream.m3u8");
 
-    producerLifecycle.suspendIfLastAccessedBefore(session.getRegistration(), Instant.MAX);
+    transcodeExecutor.markDead(session.getStreamSessionId(), "360p");
 
     assertThat(listedVariants(session)).first().isEqualTo("480p/stream.m3u8");
+  }
+
+  // ADR 0104: a suspended stream session does not count, so the budget leaves its playlist whole.
+  @Test
+  @DisplayName(
+      "Should list every variant and start none when the stream session is suspended and its"
+          + " first-listed variant does not fit the upload budget")
+  void shouldListEveryVariantAndStartNoneWhenASuspendedSessionsFirstListedVariantDoesNotFit() {
+    // The budget leaves room for 360p alone, which has had no job attempt.
+    var session = playFirstListedEncodeBesideAnActiveCopy();
+    producerLifecycle.suspendIfLastAccessedBefore(session.getRegistration(), Instant.MAX);
+    setInternetUploadMegabitsPerSecond(8);
+
+    assertThat(listedVariants(session))
+        .containsExactly(
+            "480p/stream.m3u8", "1080p/stream.m3u8", "720p/stream.m3u8", "360p/stream.m3u8");
+
+    assertThat(session.isSuspended()).isTrue();
+    assertThat(transcodeExecutor.isRunning(session.getRegistration(), "360p")).isFalse();
+  }
+
+  @Test
+  @DisplayName(
+      "Should list every variant when the stream session is suspended and only variants above its"
+          + " first-listed variant do not fit the upload budget")
+  void shouldListEveryVariantWhenOnlyVariantsAboveASuspendedSessionsFirstListedOneDoNotFit() {
+    // The budget leaves room for the first-listed 480p, and not for 720p or 1080p.
+    var session = playFirstListedEncodeBesideAnActiveCopy();
+    producerLifecycle.suspendIfLastAccessedBefore(session.getRegistration(), Instant.MAX);
+    setInternetUploadMegabitsPerSecond(10);
+
+    assertThat(listedVariants(session))
+        .containsExactly(
+            "480p/stream.m3u8", "1080p/stream.m3u8", "720p/stream.m3u8", "360p/stream.m3u8");
+
+    assertThat(withheldVariants()).isZero();
+  }
+
+  @Test
+  @DisplayName(
+      "Should list every variant and start none when a suspension comes after the upload budget"
+          + " left variants out and before the top kept variant starts")
+  void shouldListEveryVariantAndStartNoneWhenASuspensionComesBeforeTheTopKeptVariantStarts() {
+    // Serving the playlist first takes the session mutex to start 360p.
+    var mutex = new PausingMutexFactory();
+    sessionMutex = mutex;
+    service = serviceWith(transcodeExecutor, runtimeRegistry);
+    var session = playFirstListedEncodeBesideAnActiveCopy();
+    var registration = session.getRegistration();
+    setInternetUploadMegabitsPerSecond(8);
+    mutex.beforeThisThreadsNextLock(
+        () -> producerLifecycle.suspendIfLastAccessedBefore(registration, Instant.MAX));
+
+    assertThat(listedVariants(session))
+        .containsExactly(
+            "480p/stream.m3u8", "1080p/stream.m3u8", "720p/stream.m3u8", "360p/stream.m3u8");
+
+    assertThat(session.isSuspended()).isTrue();
+    assertThat(transcodeExecutor.isRunning(registration, "360p")).isFalse();
   }
 
   @ParameterizedTest
