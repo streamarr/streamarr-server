@@ -92,6 +92,7 @@ preferences and the issue of a LINK invitation follow this order, with these exc
 - Account deletion takes the full lock on its Account after the Devices.
 - Account deletion that keeps the Profile grants the replacement manager before it locks
   its Account.
+- The same deletion locks some invitations, managers and guards that it does not change.
 - Account transfer that ends access revokes Devices after it locked sessions.
 - Password change and the issue of a LINK invitation lock a Household late, through the
   foreign key of a row that they insert.
