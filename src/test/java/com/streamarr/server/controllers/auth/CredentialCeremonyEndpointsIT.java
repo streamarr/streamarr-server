@@ -680,6 +680,8 @@ class CredentialCeremonyEndpointsIT extends AbstractIntegrationTest {
             .getResponse();
     assertThat(response.getCookie("streamarr_access")).isNotNull();
     assertThat(response.getCookie("streamarr_refresh")).isNotNull();
+    var created = userAccountRepository.findByEmailIgnoreCase("invitee@example.com").orElseThrow();
+    assertThat(response.getCookie(AuthCookies.knownClientCookie(created.getId()))).isNotNull();
   }
 
   @Test
