@@ -12,6 +12,7 @@ import com.streamarr.server.domain.streaming.DecisionReason;
 import com.streamarr.server.domain.streaming.ExecutionTargetId;
 import com.streamarr.server.domain.streaming.StreamSession;
 import com.streamarr.server.domain.streaming.StreamSessionRegistration;
+import com.streamarr.server.domain.streaming.WorkerVerifiedEncoder;
 import com.streamarr.server.fakes.FakeTranscodeExecutor;
 import com.streamarr.server.fixtures.StreamingRigFixture.StreamingRig;
 import com.streamarr.server.services.streaming.delivery.SegmentDelivery;
@@ -40,6 +41,8 @@ class LowerVariantWithoutAWorkerTest {
   private static final ExecutionTargetId SECOND_WORKER = new ExecutionTargetId("second-worker");
   // A worker that connects again is a new execution target.
   private static final ExecutionTargetId CONNECTED_AGAIN = new ExecutionTargetId("connected-again");
+  private static final List<WorkerVerifiedEncoder> ENCODERS =
+      List.of(x265(EVERY_ENCODE_FEATURE), encoder("h264", "libx264"));
 
   private final LowerVariantPlayback server = new LowerVariantPlayback();
   private final FakeTranscodeExecutor workers = server.getWorkers();
@@ -49,9 +52,7 @@ class LowerVariantWithoutAWorkerTest {
   @BeforeEach
   void setUp() {
     Stream.of(SECOND_WORKER, CONNECTED_AGAIN)
-        .forEach(worker ->
-            workers.setTargetEncoders(
-                worker, List.of(x265(EVERY_ENCODE_FEATURE), encoder("h264", "libx264"))));
+        .forEach(worker -> workers.setTargetEncoders(worker, ENCODERS));
   }
 
   private enum FullWorker {
@@ -198,6 +199,47 @@ class LowerVariantWithoutAWorkerTest {
     var refused = requestThreeTimes(registrationOf(copy));
 
     assertThat(refused).containsOnly(UNAVAILABLE);
+    assertThatNothingReplaced(copy);
+    workers.setExecutionTargets(List.of(CONNECTED_AGAIN));
+    assertThatTheNextRequestStartsTheLowerVariantOn(CONNECTED_AGAIN, copy);
+  }
+
+  // The worker reports its encoders without the lower variant's just before the start reaches it.
+  @Test
+  @DisplayName(
+      "Should keep the copy and start the lower variant on the same worker when that worker offers"
+          + " its withdrawn encoder again")
+  void shouldKeepTheCopyAndStartTheLowerVariantWhenTheWorkerOffersItsWithdrawnEncoderAgain() {
+    var copy = server.startAnHdr10CopyBesideLowerVariants(command);
+    startTheLowerVariantOf(copy);
+    workers.markDead(registrationOf(copy).streamSessionId(), "720p");
+    workers.beforeNextTargetedStart(
+        () -> workers.setTargetEncoders(ExecutionTargetId.LOCAL, List.of()));
+
+    var refused = requestThreeTimes(registrationOf(copy));
+
+    assertThat(refused).containsOnly(UNAVAILABLE);
+    assertThatNothingReplaced(copy);
+    workers.setTargetEncoders(ExecutionTargetId.LOCAL, ENCODERS);
+    assertThatTheNextRequestStartsTheLowerVariantOn(ExecutionTargetId.LOCAL, copy);
+  }
+
+  // The first worker lost its job attempt. The second one refuses the start, so it ran none.
+  @Test
+  @DisplayName(
+      "Should keep the copy when one worker failed the lower variant and the other one refuses to"
+          + " start it")
+  void shouldKeepTheCopyWhenOneWorkerFailedTheLowerVariantAndTheOtherRefusesToStartIt() {
+    var copy = server.startAnHdr10CopyBesideLowerVariants(command);
+    var full = FullWorker.HAS_NO_FREE_JOB_SLOT;
+    var lostOn = failOnTheFirstWorkerWhileTheSecondIsFull(copy, full);
+    full.makeRoomOn(workers, SECOND_WORKER);
+    workers.refuseTarget(SECOND_WORKER);
+
+    var refused = requestThreeTimes(registrationOf(copy));
+
+    assertThat(refused).containsOnly(UNAVAILABLE);
+    assertThat(lostOn).containsExactly(ExecutionTargetId.LOCAL);
     assertThatNothingReplaced(copy);
     workers.setExecutionTargets(List.of(CONNECTED_AGAIN));
     assertThatTheNextRequestStartsTheLowerVariantOn(CONNECTED_AGAIN, copy);
