@@ -38,7 +38,7 @@ public class PasswordResetController {
                 .newPassword(request.newPassword())
                 .ipAddress(clientIpAddress.resolve())
                 .build());
-    if (!request.cookieMode()) {
+    if (!Boolean.TRUE.equals(request.cookieMode())) {
       return ResponseEntity.ok(new PasswordResetResponse(knownClientToken.value()));
     }
 

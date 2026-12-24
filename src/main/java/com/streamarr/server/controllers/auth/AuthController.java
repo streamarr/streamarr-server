@@ -221,7 +221,7 @@ public class AuthController {
 
   private List<String> presentedKnownClientTokens(
       LoginRequest request, HttpServletRequest httpRequest) {
-    if (request.cookieMode()) {
+    if (Boolean.TRUE.equals(request.cookieMode())) {
       return knownClientCookies.tokensIn(httpRequest);
     }
 
