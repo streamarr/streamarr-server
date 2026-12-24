@@ -9,6 +9,7 @@ import static com.streamarr.server.fixtures.StreamSessionFixture.defaultProbeBui
 import static com.streamarr.server.fixtures.StreamSessionServiceFixture.streamSessionServiceBuilder;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.catchThrowable;
+import static org.awaitility.Awaitility.await;
 
 import com.streamarr.server.domain.ServerSettings;
 import com.streamarr.server.domain.media.MediaFile;
@@ -34,8 +35,10 @@ import com.streamarr.server.services.streaming.decision.QualityLadderService;
 import com.streamarr.server.services.streaming.decision.TranscodeDecisionService;
 import com.streamarr.server.services.streaming.playlist.HlsPlaylistService;
 import com.streamarr.server.services.streaming.streamsession.ServerUploadBudget;
+import com.streamarr.server.support.BoundedTask;
 import io.micrometer.core.instrument.simple.SimpleMeterRegistry;
 import java.time.Duration;
+import java.util.ArrayList;
 import java.util.List;
 import java.util.Optional;
 import java.util.concurrent.atomic.AtomicReference;
@@ -53,6 +56,8 @@ import org.junit.jupiter.params.provider.EnumSource;
 @Tag("UnitTest")
 @DisplayName("Upload Budget Of Overlapping Starts Tests")
 class UploadBudgetOfOverlappingStartsTest {
+
+  private static final Duration BOUND = Duration.ofSeconds(5);
 
   private final StreamingProperties properties =
       StreamingProperties.builder()
@@ -197,12 +202,6 @@ class UploadBudgetOfOverlappingStartsTest {
       void during(UploadBudgetOfOverlappingStartsTest server, Runnable shutdown) {
         server.settings.beforeNextRead(shutdown);
       }
-    },
-    AFTER_THE_JOB_ATTEMPT_STARTS {
-      @Override
-      void during(UploadBudgetOfOverlappingStartsTest server, Runnable shutdown) {
-        server.executor.afterEachStart(_ -> shutdown.run());
-      }
     };
 
     abstract void during(UploadBudgetOfOverlappingStartsTest server, Runnable shutdown);
@@ -216,7 +215,33 @@ class UploadBudgetOfOverlappingStartsTest {
 
     assertThat(catchThrowable(this::startWatching))
         .isInstanceOf(PlaybackSessionClosedException.class);
+    assertThatNothingCounts();
+  }
 
+  @Test
+  @DisplayName(
+      "Should count nothing for a start when the server shuts down between the start of its job"
+          + " attempt and the end of the start")
+  void shouldCountNothingForAStartWhenTheServerShutsDownAfterItsJobAttemptStarts()
+      throws Exception {
+    // The start holds its session mutex here, so the shutdown waits before it ends the stream
+    // session.
+    var shutdown = new AtomicReference<BoundedTask<Void>>();
+    var registeredWhileItWaits = new ArrayList<StreamSession>();
+    executor.afterEachStart(_ -> {
+      shutdown.set(BoundedTask.start(playback::closeAll));
+      await().atMost(BOUND).until(shutdown.get()::isWaiting);
+      registeredWhileItWaits.addAll(registry.findAll());
+    });
+
+    assertThat(catchThrowable(this::startWatching))
+        .isInstanceOf(PlaybackSessionClosedException.class);
+    shutdown.get().await(BOUND);
+    assertThat(registeredWhileItWaits).hasSize(1);
+    assertThatNothingCounts();
+  }
+
+  private void assertThatNothingCounts() {
     assertThat(internetStreamsBitrate()).isZero();
     assertThat(registry.findAll()).isEmpty();
     assertThat(executor.getRunningCount()).isZero();
