@@ -159,7 +159,8 @@ A client keeps the operation running through these messages:
 * The client applies the rest of the change.
 It skips a `null` subscription field and each `null` item, and keeps its previous value for each field that an error names.
 * The client applies a list's edge as a whole.
-It skips an edge with a field that an error names, so the item keeps its place and its previous fields.
+It skips an edge with a field that an error names, so that edge changes neither the item's place nor its fields.
+The usable `items` of the same message still apply.
 
 A later change may not repeat a value that failed, so the client's state can stay stale until that value changes again.
 After a message that carries `errors`, the client runs its queries again through the same recovery path it uses after a reconnect.
