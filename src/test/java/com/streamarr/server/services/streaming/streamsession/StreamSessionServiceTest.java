@@ -8544,6 +8544,74 @@ class StreamSessionServiceTest {
 
   @Test
   @DisplayName(
+      "Should start a third variant whose initialization segment the player requests in the place"
+          + " of the variant that took the place of a playlist's variant")
+  void shouldStartAThirdVariantInThePlaceOfTheVariantThatTookThePlaylistsPlace() {
+    var registration = playWhile720pTakesThePlaceOfAPlaylists360pInTheLastJobSlot();
+
+    var delivery = coordinator.deliver(registration, "1080p", "1080p/init.mp4");
+
+    assertThat(delivery).isInstanceOf(SegmentDelivery.Ready.class);
+    assertThat(transcodeExecutor.isRunning(registration, "720p")).isFalse();
+    assertThat(transcodeExecutor.isRunning(registration, "480p")).isTrue();
+  }
+
+  @Test
+  @DisplayName(
+      "Should keep the variant that took the place of a playlist's variant when the player asks for"
+          + " a third variant's initialization segment after it requested a media segment of the"
+          + " variant that took the place")
+  void shouldKeepTheVariantThatTookThePlaylistsPlaceOnceThePlayerRequestedItsMediaSegment() {
+    var registration = playWhile720pTakesThePlaceOfAPlaylists360pInTheLastJobSlot();
+    producerLifecycle.prepareRequestedVariant(registration, "720p", "720p/segment1.m4s");
+
+    var delivery = coordinator.deliver(registration, "1080p", "1080p/init.mp4");
+
+    assertThat(delivery).isInstanceOf(SegmentDelivery.Unrecoverable.class);
+    assertThat(transcodeExecutor.isRunning(registration, "720p")).isTrue();
+    assertThat(transcodeExecutor.isRunning(registration, "480p")).isTrue();
+  }
+
+  // The player plays 480p, and another encode takes one of the workers' 3 job slots. The playlist
+  // starts 360p in the last one, and the player's initialization request then starts 720p there.
+  private StreamSessionRegistration playWhile720pTakesThePlaceOfAPlaylists360pInTheLastJobSlot() {
+    storeFirstSegmentsAsEachLadderVariantStarts();
+    transcodeExecutor.limitJobSlots(3);
+    var session = playFirstListedEncodeBesideAnActiveCopy();
+    var registration = session.getRegistration();
+    accepted(service.createSession(localNetworkEncode()));
+    setInternetUploadMegabitsPerSecond(8);
+    assertThat(listedVariants(session)).first().isEqualTo("360p/stream.m3u8");
+    assertThat(coordinator.deliver(registration, "720p", "720p/init.mp4"))
+        .isInstanceOf(SegmentDelivery.Ready.class);
+    assertThat(transcodeExecutor.availableSlots()).isZero();
+    return registration;
+  }
+
+  @Test
+  @DisplayName(
+      "Should keep the variant that the upload budget started for another stream session when a"
+          + " player requests an initialization segment and no job slot is free")
+  void shouldKeepAnotherSessionsStartedVariantWhenAnInitializationRequestFindsNoFreeJobSlot() {
+    // The budget leaves room for 360p alone, so creation starts it for each of two viewers. An
+    // encode over the local network takes the last of the workers' 3 job slots.
+    storeFirstSegmentsAsEachLadderVariantStarts();
+    transcodeExecutor.limitJobSlots(3);
+    createSession(seedMediaFile().getId(), UUID.randomUUID(), defaultOptions());
+    setInternetUploadMegabitsPerSecond(8);
+    var other = createEncodeSession();
+    var registration = createEncodeSession().getRegistration();
+    accepted(service.createSession(localNetworkEncode()));
+
+    var delivery = coordinator.deliver(registration, "720p", "720p/init.mp4");
+
+    assertThat(delivery).isInstanceOf(SegmentDelivery.Ready.class);
+    assertThat(transcodeExecutor.isRunning(registration, "360p")).isFalse();
+    assertThat(transcodeExecutor.isRunning(other.getRegistration(), "360p")).isTrue();
+  }
+
+  @Test
+  @DisplayName(
       "Should keep the played variant running when the player asks for another variant's"
           + " initialization segment after it switched to the running variant that a playlist"
           + " served again lists first")
