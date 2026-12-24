@@ -15,9 +15,9 @@ public interface UploadBudget {
   Set<String> withholdFromPlaylist(StreamSession session);
 
   /**
-   * The variant that the stream session's multivariant playlist would list first now, without
-   * serving it: the first-listed variant, or the top variant that stays when the budget leaves the
-   * first-listed variant out.
+   * The variant that creation starts: the first-listed one, or the top variant that stays when the
+   * budget leaves that one out. It asks for no free job slot, because creation can still make room
+   * (ADR 0089).
    */
   String topKeptVariant(StreamSession session);
 

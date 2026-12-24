@@ -13,6 +13,7 @@ import static org.assertj.core.api.Assertions.catchThrowable;
 import com.streamarr.server.domain.ServerSettings;
 import com.streamarr.server.domain.media.MediaFile;
 import com.streamarr.server.domain.media.MediaFileStatus;
+import com.streamarr.server.domain.streaming.NetworkRoute;
 import com.streamarr.server.domain.streaming.StreamSession;
 import com.streamarr.server.domain.streaming.TranscodeRequest;
 import com.streamarr.server.exceptions.PlaybackSessionClosedException;
@@ -28,6 +29,7 @@ import com.streamarr.server.fixtures.StreamingRigFixture;
 import com.streamarr.server.fixtures.StreamingRigFixture.StreamingRig;
 import com.streamarr.server.properties.StreamingProperties;
 import com.streamarr.server.services.serversettings.ServerSettingsService;
+import com.streamarr.server.services.streaming.SegmentRequest;
 import com.streamarr.server.services.streaming.decision.QualityLadderService;
 import com.streamarr.server.services.streaming.decision.TranscodeDecisionService;
 import com.streamarr.server.services.streaming.playlist.HlsPlaylistService;
@@ -46,7 +48,7 @@ import org.junit.jupiter.params.provider.EnumSource;
 
 /**
  * Each viewer plays an Auto encode that lists 480p first (1.625 Mb/s with audio), then 1080p, 720p
- * and 360p (0.925 Mb/s). 80% of 4 Mb/s holds 480p beside 360p, and not 480p twice.
+ * (3.125 Mb/s) and 360p (0.925 Mb/s). 80% of 4 Mb/s holds 480p beside 360p, and not 480p twice.
  */
 @Tag("UnitTest")
 @DisplayName("Upload Budget Of Overlapping Starts Tests")
@@ -64,7 +66,7 @@ class UploadBudgetOfOverlappingStartsTest {
   private final FakeMediaFileRepository mediaFiles = new FakeMediaFileRepository();
   private final FakeMediaFileContainerInfoRepository probes =
       new FakeMediaFileContainerInfoRepository();
-  private final UploadBudgetOfFourMegabits settings = new UploadBudgetOfFourMegabits();
+  private final UploadBudgetSettings settings = new UploadBudgetSettings();
   private final StreamingRig rig =
       StreamingRigFixture.streamingRigBuilder()
           .transcodeExecutor(executor)
@@ -135,6 +137,46 @@ class UploadBudgetOfOverlappingStartsTest {
                 .containsExactly("480p/stream.m3u8", "360p/stream.m3u8"));
   }
 
+  @Test
+  @DisplayName(
+      "Should start and list only 360p for both viewers when their overlapping starts share the last"
+          + " free job slot and a third viewer keeps a left variant")
+  void shouldStartAndListOnly360pForBothWhenTheyShareTheLastJobSlotBesideALeftVariant() {
+    // 80% of 3 Mb/s holds 360p twice, and not 480p beside 360p. The viewer on the local network
+    // does not count. The second start takes the last slot, and the first one the left variant's.
+    settings.enterMegabitsPerSecond(3);
+    executor.limitJobSlots(3);
+    var atHome = startWatchingOver(NetworkRoute.LOCAL_NETWORK);
+    play480p(atHome);
+    switchTo720p(atHome);
+
+    var both = startASecondViewerBeforeTheFirstStartReadsTheUploadBudget();
+
+    assertThat(both)
+        .hasSize(2)
+        .allSatisfy(session -> {
+          assertThat(startedVariantsOf(session)).containsExactly("360p");
+          assertThat(listedVariants(session)).containsExactly("360p/stream.m3u8");
+        });
+  }
+
+  @Test
+  @DisplayName(
+      "Should start and list only 360p when another viewer's switch to 720p takes the last free job"
+          + " slot before the start reads the upload budget")
+  void shouldStartAndListOnly360pWhenAnotherViewersSwitchTakesTheLastJobSlotDuringTheStart() {
+    // The start takes the job slot of the 480p that the other viewer leaves.
+    executor.limitJobSlots(2);
+    var switching = startWatching();
+    play480p(switching);
+    settings.beforeNextRead(() -> switchTo720p(switching));
+
+    var session = startWatching();
+
+    assertThat(startedVariantsOf(session)).containsExactly("360p");
+    assertThat(listedVariants(session)).containsExactly("360p/stream.m3u8");
+  }
+
   private List<StreamSession> startASecondViewerBeforeTheFirstStartReadsTheUploadBudget() {
     var second = new AtomicReference<StreamSession>();
     settings.beforeNextRead(() -> second.set(startWatching()));
@@ -181,6 +223,10 @@ class UploadBudgetOfOverlappingStartsTest {
   }
 
   private StreamSession startWatching() {
+    return startWatchingOver(NetworkRoute.INTERNET);
+  }
+
+  private StreamSession startWatchingOver(NetworkRoute route) {
     var file =
         mediaFiles.save(
             MediaFile.builder()
@@ -189,13 +235,27 @@ class UploadBudgetOfOverlappingStartsTest {
                 .status(MediaFileStatus.MATCHED)
                 .size(1_000_000L)
                 .build());
-    var command = startPlaybackBuilder().mediaFileId(file.getId()).build();
+    var command = startPlaybackBuilder().mediaFileId(file.getId()).networkRoute(route).build();
     var attempt = acceptedPlayback(playback.start(command)).currentFormatAttempt();
     return ((PlaybackFormatAttempt.Ready) attempt).session();
   }
 
   private void play360p(StreamSession session) {
-    rig.lifecycle().prepareRequestedVariant(session.getRegistration(), "360p", "360p/segment0.m4s");
+    request(session, "360p", "360p/segment0.m4s");
+  }
+
+  private void play480p(StreamSession session) {
+    rig.lifecycle().completeVariantSwitch(request(session, "480p", "480p/segment0.m4s"));
+  }
+
+  // The player left 480p, which runs until it receives a 720p segment (ADR 0089).
+  private void switchTo720p(StreamSession session) {
+    request(session, "720p", "720p/segment1.m4s");
+    assertThat(session.getVariantHandles()).containsOnlyKeys("480p", "720p");
+  }
+
+  private SegmentRequest request(StreamSession session, String variant, String segment) {
+    return rig.lifecycle().prepareRequestedVariant(session.getRegistration(), variant, segment);
   }
 
   private List<String> startedVariantsOf(StreamSession session) {
@@ -218,13 +278,17 @@ class UploadBudgetOfOverlappingStartsTest {
     return meters.get("streamarr.streaming.internet_streams_bitrate").gauge().value();
   }
 
-  /** Only the upload budget reads these settings. */
-  private static final class UploadBudgetOfFourMegabits extends FakeServerSettingsRepository {
+  /** Only the upload budget reads these settings, which start at 4 Mb/s. */
+  private static final class UploadBudgetSettings extends FakeServerSettingsRepository {
 
     private final AtomicReference<Runnable> beforeNextRead = new AtomicReference<>();
 
-    private UploadBudgetOfFourMegabits() {
-      super.findAll().getFirst().setInternetUploadMegabitsPerSecond(4);
+    private UploadBudgetSettings() {
+      enterMegabitsPerSecond(4);
+    }
+
+    private void enterMegabitsPerSecond(int uploadSpeed) {
+      super.findAll().getFirst().setInternetUploadMegabitsPerSecond(uploadSpeed);
     }
 
     private void beforeNextRead(Runnable callback) {

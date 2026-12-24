@@ -100,9 +100,9 @@ public class ServerUploadBudget implements UploadBudget {
 
   @Override
   public String topKeptVariant(StreamSession session) {
-    var withheld = variantsWithheldFrom(session);
+    var overTheShare = variantsOverTheShare(session);
     return listedVariantAverages(session).keySet().stream()
-        .filter(variant -> !withheld.contains(variant))
+        .filter(variant -> !overTheShare.contains(variant))
         .findFirst()
         .orElseThrow();
   }
