@@ -1,6 +1,5 @@
 package com.streamarr.server.fakes;
 
-import com.streamarr.server.domain.media.Episode;
 import com.streamarr.server.domain.media.MatchingFailure;
 import com.streamarr.server.domain.media.MediaFile;
 import com.streamarr.server.domain.media.MediaFileStatus;
@@ -144,9 +143,14 @@ public class FakeMediaFileRepository extends FakeJpaRepository<MediaFile>
   }
 
   @Override
-  public MediaFileStatus attachToEpisode(MediaFile file, Episode episode, String filenameTitle) {
-    episode.attachFile(file, filenameTitle);
-    return save(file).getStatus();
+  public void lockItemsForFileRemoval(Collection<UUID> itemIds) {
+    // ArrivalTransactionsIT proves the removal lock against PostgreSQL.
+  }
+
+  @Override
+  public List<MediaFile> lockUnmovedFiles(Collection<MediaFile> files) {
+    // ArrivalTransactionsIT proves the file lock against PostgreSQL.
+    return files.stream().filter(file -> database.containsKey(file.getId())).toList();
   }
 
   @Override

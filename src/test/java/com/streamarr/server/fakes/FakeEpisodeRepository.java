@@ -3,15 +3,25 @@ package com.streamarr.server.fakes;
 import static java.util.Comparator.comparingInt;
 
 import com.streamarr.server.domain.media.Episode;
+import com.streamarr.server.domain.media.EpisodeGroup;
 import com.streamarr.server.domain.media.EpisodeListing;
 import com.streamarr.server.repositories.media.EpisodeRepository;
+import com.streamarr.server.repositories.media.MediaFileRepository;
+import java.time.Instant;
 import java.util.Collection;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 import java.util.UUID;
+import java.util.function.BinaryOperator;
 import java.util.stream.Collectors;
+import java.util.stream.Stream;
+import lombok.NoArgsConstructor;
+import lombok.RequiredArgsConstructor;
+import org.springframework.dao.DataIntegrityViolationException;
 
+@RequiredArgsConstructor
+@NoArgsConstructor(force = true)
 public class FakeEpisodeRepository extends FakeJpaRepository<Episode> implements EpisodeRepository {
 
   @Override
@@ -73,5 +83,67 @@ public class FakeEpisodeRepository extends FakeJpaRepository<Episode> implements
         .filter(episode ->
             inSeasons(episode, List.of(seasonId)) && episode.getEpisodeNumber() == episodeNumber)
         .findFirst();
+  }
+
+  private final MediaFileRepository files;
+
+  @Override
+  public List<Episode> findWithSeriesByIdIn(Collection<UUID> episodeIds) {
+    // PostgreSQL's protocol binds at most 65,535 parameters to one query.
+    if (episodeIds.size() > 65_535) {
+      throw new DataIntegrityViolationException("Too many parameters");
+    }
+
+    return findAllById(episodeIds);
+  }
+
+  @Override
+  public Optional<Episode> findForUpdateById(UUID id) {
+    return findById(id);
+  }
+
+  @Override
+  public void lockSeriesOf(Collection<UUID> episodeIds) {
+    // ArrivalTransactionsIT proves the series lock against PostgreSQL.
+  }
+
+  private Stream<Episode> playable(Collection<UUID> seriesIds) {
+    return database.values().stream()
+        .filter(e -> seriesIds.contains(e.getSeason().getSeries().getId()))
+        .filter(e ->
+            files == null ? !e.getFiles().isEmpty() : !files.findByMediaId(e.getId()).isEmpty());
+  }
+
+  @Override
+  public Map<UUID, Map<UUID, Instant>> newestBySeason(Collection<UUID> seriesIds) {
+    return playable(seriesIds)
+        .collect(
+            Collectors.groupingBy(
+                episode -> episode.getSeason().getSeries().getId(),
+                Collectors.toMap(
+                    episode -> episode.getSeason().getId(),
+                    Episode::getAddedAt,
+                    BinaryOperator.maxBy(Instant::compareTo))));
+  }
+
+  @Override
+  public Map<UUID, EpisodeGroup> arrivalGroups(Map<UUID, Instant> starts) {
+    return playable(starts.keySet())
+        .filter(e -> !e.getAddedAt().isBefore(starts.get(e.getSeason().getSeries().getId())))
+        .collect(
+            Collectors.groupingBy(
+                episode -> episode.getSeason().getSeries().getId(),
+                Collectors.collectingAndThen(
+                    Collectors.toList(), FakeEpisodeRepository::summarize)));
+  }
+
+  private static EpisodeGroup summarize(List<Episode> group) {
+    var seasonIds = group.stream().map(e -> e.getSeason().getId()).distinct().toList();
+    return EpisodeGroup.builder()
+        .addedAt(group.stream().map(Episode::getAddedAt).max(Instant::compareTo).orElseThrow())
+        .episodeCount(group.size())
+        .onlyEpisodeId(group.size() == 1 ? group.getFirst().getId() : null)
+        .onlySeasonId(seasonIds.size() == 1 ? seasonIds.getFirst() : null)
+        .build();
   }
 }

@@ -11,9 +11,11 @@ import com.streamarr.identity.v1.Passport;
 import com.streamarr.profile.v1.ProfileEvent;
 import com.streamarr.profile.v1.WatchStateChanged;
 import com.streamarr.server.AbstractIntegrationTest;
+import com.streamarr.server.fixtures.LibraryFixtureCreator;
 import com.streamarr.server.fixtures.NatsTraffic;
 import com.streamarr.server.fixtures.ProxiedNatsServer;
 import com.streamarr.server.graphql.dto.WatchStateChange;
+import com.streamarr.server.repositories.LibraryRepository;
 import com.streamarr.server.services.nats.NatsMessaging;
 import com.streamarr.server.services.streaming.events.PlaybackSessionChangedEvent;
 import com.streamarr.server.services.streaming.playbacksession.PlaybackSessionService;
@@ -232,5 +234,34 @@ class NatsReconnectIT extends AbstractIntegrationTest {
                 .setPassport(passport)
                 .addItemIds(UUID.randomUUID().toString()))
         .build();
+  }
+
+  @Autowired private LibraryRepository libraryRepository;
+
+  @Test
+  @DisplayName("Should end the shelf with overflow when NATS reconnects")
+  void shouldEndTheShelfWithOverflowWhenNatsReconnects() throws InterruptedException {
+    var viewer = auth.createIdentity();
+    identities.add(viewer);
+    var library = libraryRepository.saveAndFlush(LibraryFixtureCreator.buildFakeLibrary());
+    var socket = GraphQlTransportWsTestClient.connectWithBearer(port, auth.profileBearer(viewer));
+    sockets.add(socket);
+    socket.subscribe(
+        "recently-added",
+        """
+        subscription { recentlyAddedMediaChanged(libraryId:"%s") { movieOrSeriesId } }
+        """
+            .formatted(library.getId()));
+    var active = new ActiveSubscriptions(meterRegistry);
+    active.awaitCount("recentlyAddedMediaChanged", 1);
+    var reconnected = reconnection();
+
+    NATS.restartServer();
+    awaitReconnection(reconnected);
+
+    var ended = socket.nextMessageFor("recently-added");
+    assertThat(ended.path("type").asString()).isEqualTo("error");
+    assertThat(ended.at("/payload/0/extensions/code").asString())
+        .isEqualTo("SUBSCRIPTION_OVERFLOW");
   }
 }

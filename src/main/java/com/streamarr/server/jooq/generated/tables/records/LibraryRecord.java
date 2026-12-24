@@ -5,6 +5,7 @@ package com.streamarr.server.jooq.generated.tables.records;
 
 
 import com.streamarr.server.jooq.generated.enums.ExternalAgentStrategy;
+import com.streamarr.server.jooq.generated.enums.FirstScanPeriod;
 import com.streamarr.server.jooq.generated.enums.LibraryBackend;
 import com.streamarr.server.jooq.generated.enums.LibraryStatus;
 import com.streamarr.server.jooq.generated.enums.MediaType;
@@ -207,6 +208,20 @@ public class LibraryRecord extends UpdatableRecordImpl<LibraryRecord> {
         return (ExternalAgentStrategy) get(12);
     }
 
+    /**
+     * Setter for <code>public.library.first_scan_period</code>.
+     */
+    public void setFirstScanPeriod(FirstScanPeriod value) {
+        set(13, value);
+    }
+
+    /**
+     * Getter for <code>public.library.first_scan_period</code>.
+     */
+    public FirstScanPeriod getFirstScanPeriod() {
+        return (FirstScanPeriod) get(13);
+    }
+
     // -------------------------------------------------------------------------
     // Primary key information
     // -------------------------------------------------------------------------
@@ -230,7 +245,7 @@ public class LibraryRecord extends UpdatableRecordImpl<LibraryRecord> {
     /**
      * Create a detached, initialised LibraryRecord
      */
-    public LibraryRecord(UUID id, OffsetDateTime createdOn, UUID createdBy, OffsetDateTime lastModifiedOn, UUID lastModifiedBy, String filepathUri, String name, OffsetDateTime scanStartedOn, OffsetDateTime scanCompletedOn, LibraryStatus status, LibraryBackend backend, MediaType type, ExternalAgentStrategy externalAgentStrategy) {
+    public LibraryRecord(UUID id, OffsetDateTime createdOn, UUID createdBy, OffsetDateTime lastModifiedOn, UUID lastModifiedBy, String filepathUri, String name, OffsetDateTime scanStartedOn, OffsetDateTime scanCompletedOn, LibraryStatus status, LibraryBackend backend, MediaType type, ExternalAgentStrategy externalAgentStrategy, FirstScanPeriod firstScanPeriod) {
         super(Library.LIBRARY);
 
         setId(id);
@@ -246,6 +261,7 @@ public class LibraryRecord extends UpdatableRecordImpl<LibraryRecord> {
         setBackend(backend);
         setType(type);
         setExternalAgentStrategy(externalAgentStrategy);
+        setFirstScanPeriod(firstScanPeriod);
         resetTouchedOnNotNull();
     }
 }

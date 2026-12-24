@@ -24,6 +24,10 @@ import org.hibernate.type.SqlTypes;
 
 @Entity
 @NamedEntityGraph(
+    name = "Episode.series",
+    attributeNodes = @NamedAttributeNode(value = "season", subgraph = "season"),
+    subgraphs = @NamedSubgraph(name = "season", attributeNodes = @NamedAttributeNode("series")))
+@NamedEntityGraph(
     name = "Episode.seriesExternalIds",
     attributeNodes = @NamedAttributeNode(value = "season", subgraph = "season"),
     subgraphs = {

@@ -2,6 +2,7 @@ package com.streamarr.server.services.library;
 
 import com.streamarr.server.domain.Library;
 import com.streamarr.server.domain.media.MediaFile;
+import com.streamarr.server.domain.media.MediaType;
 import com.streamarr.server.repositories.media.MediaFileRepository;
 import com.streamarr.server.services.MovieService;
 import com.streamarr.server.services.events.library.CollectablesChangedEvent;
@@ -16,6 +17,7 @@ import java.util.Set;
 import java.util.UUID;
 import java.util.stream.Collectors;
 import java.util.stream.Gatherers;
+import lombok.Builder;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.context.ApplicationEventPublisher;
@@ -23,6 +25,7 @@ import org.springframework.stereotype.Service;
 
 @Slf4j
 @Service
+@Builder
 @RequiredArgsConstructor
 public class OrphanedMediaFileCleanupService {
 
@@ -33,6 +36,7 @@ public class OrphanedMediaFileCleanupService {
   private final MovieService movieService;
   private final FileSystem fileSystem;
   private final ApplicationEventPublisher events;
+  private final EpisodeArrivals episodeArrivals;
 
   /**
    * Returns the ids of the library's media files that no longer exist on disk. A media file whose
@@ -47,7 +51,8 @@ public class OrphanedMediaFileCleanupService {
 
   /**
    * Removes the given missing media files of the library, in the caller's transaction, and deletes
-   * each movie that has no media file left. A media file that is already gone is skipped.
+   * each movie that has no media file left. Skips a media file that is already gone, and leaves one
+   * that arrived in the meantime to the next cleanup.
    */
   public void removeMissingMediaFiles(Library library, List<UUID> missingMediaFileIds) {
     var orphanedFiles =
@@ -60,23 +65,33 @@ public class OrphanedMediaFileCleanupService {
       return;
     }
 
-    var affectedMovieIds =
-        orphanedFiles.stream()
-            .map(MediaFile::getMediaId)
-            .filter(Objects::nonNull)
-            .collect(Collectors.toSet());
+    if (library.getType() == MediaType.SERIES) {
+      var removed = episodeArrivals.remove(orphanedFiles);
+      reportRemovedFiles(library, removed, itemIds(removed));
+      return;
+    }
 
-    mediaFileRepository.deleteAll(orphanedFiles);
+    mediaFileRepository.lockItemsForFileRemoval(itemIds(orphanedFiles));
+    var removed = mediaFileRepository.lockUnmovedFiles(orphanedFiles);
+    mediaFileRepository.deleteAll(removed);
+    reportRemovedFiles(library, removed, deleteMoviesWithNoRemainingFiles(itemIds(removed)));
+  }
 
-    var changedItemIds = deleteMoviesWithNoRemainingFiles(affectedMovieIds);
+  private void reportRemovedFiles(
+      Library library, List<MediaFile> removed, Set<UUID> changedItemIds) {
     if (!changedItemIds.isEmpty()) {
       events.publishEvent(new CollectablesChangedEvent(changedItemIds));
     }
 
     log.info(
-        "Removed {} orphaned media file(s) from {} library.",
-        orphanedFiles.size(),
-        library.getName());
+        "Removed {} orphaned media file(s) from {} library.", removed.size(), library.getName());
+  }
+
+  private static Set<UUID> itemIds(List<MediaFile> files) {
+    return files.stream()
+        .map(MediaFile::getMediaId)
+        .filter(Objects::nonNull)
+        .collect(Collectors.toSet());
   }
 
   private boolean isFileStillOnDisk(MediaFile file) {

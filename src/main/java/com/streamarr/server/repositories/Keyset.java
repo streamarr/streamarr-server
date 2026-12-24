@@ -1,5 +1,6 @@
 package com.streamarr.server.repositories;
 
+import static com.streamarr.server.jooq.generated.Routines.libraryAddedOrder;
 import static org.jooq.impl.DSL.field;
 import static org.jooq.impl.DSL.inline;
 import static org.jooq.impl.DSL.noCondition;
@@ -15,6 +16,8 @@ import com.streamarr.server.domain.pagination.Row;
 import com.streamarr.server.domain.pagination.Seek;
 import com.streamarr.server.domain.pagination.SortDirection;
 import com.streamarr.server.domain.pagination.SortValue;
+import java.math.BigDecimal;
+import java.time.OffsetDateTime;
 import java.time.ZoneOffset;
 import java.util.LinkedHashMap;
 import java.util.List;
@@ -36,11 +39,13 @@ import org.jooq.impl.SQLDataType;
 
 /** The columns a list sorts by, and the query that reads its rows beyond a position. */
 @Builder
-public record Keyset<V>(@NonNull Field<V> sortValue, @NonNull Field<UUID> itemId) {
+public record Keyset<V>(
+    @NonNull Field<V> sortValue, @NonNull Field<UUID> itemId, Field<String> tieTitle) {
 
   /** The name a query gives the sort value it selects beside an entity's columns. */
   public static final String SELECTED_SORT_VALUE = "keyset_sort_value";
 
+  public static final String SELECTED_TITLE = "keyset_title";
   private static final String SCOPE_RANK = "keyset_scope_rank";
 
   /**
@@ -124,6 +129,12 @@ public record Keyset<V>(@NonNull Field<V> sortValue, @NonNull Field<UUID> itemId
 
   private List<SortField<?>> readingOrder(ListOrder order, PaginationDirection direction) {
     var ascending = isAscending(order, direction);
+    if (tieTitle != null) {
+      var forward = direction == PaginationDirection.FORWARD;
+      return List.of(
+          sort(addedOrder(order), forward), sort(tieTitle, forward), sort(itemId, forward));
+    }
+
     if (order.absentValues() == AbsentValuePlacement.NOT_ALLOWED) {
       return List.of(sort(sortValue, ascending), sort(itemId, ascending));
     }
@@ -140,6 +151,10 @@ public record Keyset<V>(@NonNull Field<V> sortValue, @NonNull Field<UUID> itemId
     }
 
     var position = seek.position().orElseThrow();
+    if (position.value() instanceof SortValue.Added added) {
+      return beyondAdded(position, seek, added);
+    }
+
     if (seek.order().absentValues() == AbsentValuePlacement.NOT_ALLOWED) {
       return row(List.of(sortValue, itemId))
           .compare(beyondComparator(seek), row(List.of(boundValue(position), boundId(position))));
@@ -203,7 +218,11 @@ public record Keyset<V>(@NonNull Field<V> sortValue, @NonNull Field<UUID> itemId
 
   // Rows beyond a position compare greater in ascending reading order and less in descending.
   private static Comparator beyondComparator(Seek seek) {
-    if (isAscending(seek)) {
+    return beyondComparator(seek, isAscending(seek));
+  }
+
+  private static Comparator beyondComparator(Seek seek, boolean ascending) {
+    if (ascending) {
       return seek.includingPosition() ? Comparator.GREATER_OR_EQUAL : Comparator.GREATER;
     }
 
@@ -235,11 +254,29 @@ public record Keyset<V>(@NonNull Field<V> sortValue, @NonNull Field<UUID> itemId
   private static Object bindValue(SortValue value) {
     return switch (value) {
       case SortValue.OfText(var text) -> text;
+      case SortValue.Added _ -> throw new IllegalStateException("Added has its own keyset bound.");
       case SortValue.OfInstant(var instant) -> instant.atOffset(ZoneOffset.UTC);
       case SortValue.OfDate(var date) -> date;
       case SortValue.OfNumber(var number) -> number;
       case SortValue.Absent _ ->
           throw new IllegalStateException("A seek past an absent value has no keyset bound.");
     };
+  }
+
+  private Field<BigDecimal> addedOrder(ListOrder order) {
+    return libraryAddedOrder(
+        sortValue.coerce(OffsetDateTime.class), inline(order.direction() == SortDirection.DESC));
+  }
+
+  private Condition beyondAdded(Position position, Seek seek, SortValue.Added added) {
+    var time = added.time() == null ? null : added.time().atOffset(ZoneOffset.UTC);
+    var bound =
+        libraryAddedOrder(
+            val(time, SQLDataType.TIMESTAMPWITHTIMEZONE),
+            inline(seek.order().direction() == SortDirection.DESC));
+    return row(addedOrder(seek.order()), tieTitle, itemId)
+        .compare(
+            beyondComparator(seek, seek.direction() == PaginationDirection.FORWARD),
+            row(bound, val(added.title(), tieTitle), boundId(position)));
   }
 }

@@ -1,0 +1,118 @@
+package com.streamarr.server.graphql.resolvers;
+
+import com.netflix.graphql.dgs.DgsComponent;
+import com.netflix.graphql.dgs.DgsData;
+import com.netflix.graphql.dgs.DgsSubscription;
+import com.netflix.graphql.dgs.DgsTypeResolver;
+import com.netflix.graphql.dgs.InputArgument;
+import com.streamarr.server.domain.Library;
+import com.streamarr.server.domain.media.Episode;
+import com.streamarr.server.domain.media.Movie;
+import com.streamarr.server.domain.media.Season;
+import com.streamarr.server.domain.media.Series;
+import com.streamarr.server.domain.pagination.OrderMediaBy;
+import com.streamarr.server.domain.pagination.Position;
+import com.streamarr.server.domain.pagination.SortDirection;
+import com.streamarr.server.exceptions.LibraryNotFoundException;
+import com.streamarr.server.graphql.Ids;
+import com.streamarr.server.graphql.cursor.ConnectionArguments;
+import com.streamarr.server.graphql.cursor.PositionCursorCodec;
+import com.streamarr.server.graphql.cursor.RelayConnectionAdapter;
+import com.streamarr.server.graphql.dto.OrderedEdge;
+import com.streamarr.server.graphql.subscriptions.LibraryContentsBroadcasters;
+import com.streamarr.server.services.authorization.AuthorizationService;
+import com.streamarr.server.services.events.library.RecentlyAddedMediaChangedEvent;
+import com.streamarr.server.services.library.LibraryContentsService;
+import com.streamarr.server.services.library.RecentlyAddedMedia;
+import com.streamarr.server.services.library.RecentlyAddedService;
+import com.streamarr.server.services.pagination.ListIdentity;
+import com.streamarr.server.services.pagination.MediaOrder;
+import com.streamarr.server.services.pagination.PaginationService;
+import graphql.relay.Connection;
+import graphql.schema.DataFetchingEnvironment;
+import java.util.List;
+import java.util.Optional;
+import java.util.UUID;
+import java.util.concurrent.CompletableFuture;
+import lombok.RequiredArgsConstructor;
+import org.reactivestreams.Publisher;
+import org.springframework.dao.DataAccessException;
+import org.springframework.transaction.TransactionException;
+
+@DgsComponent
+@RequiredArgsConstructor
+public class RecentlyAddedResolver {
+  private final RecentlyAddedService shelf;
+  private final LibraryContentsService contents;
+  private final LibraryContentsBroadcasters broadcasters;
+  private final AuthorizationService authorization;
+  private final PaginationService pagination;
+  private final PositionCursorCodec cursors;
+  private final RelayConnectionAdapter connections;
+
+  @DgsData(parentType = "Library")
+  public Connection<RecentlyAddedMedia> recentlyAdded(DataFetchingEnvironment environment) {
+    Library library = environment.getSource();
+    var list = listOf(library.getId(), authorization.requireProfile());
+    var options = ConnectionArguments.paginationOptions(pagination, environment, 20);
+    var page =
+        shelf.page(authorization.currentIdentity(), library, cursors.pageRequest(list, options));
+    return connections.toOrderedConnection(page, list, RecentlyAddedResolver::orderAt);
+  }
+
+  private static ListIdentity listOf(UUID libraryId, UUID profileId) {
+    return new ListIdentity("recently-added", List.of(libraryId, profileId));
+  }
+
+  @DgsTypeResolver(name = "RecentlyAddedItem")
+  public String itemType(Object item) {
+    return switch (item) {
+      case Movie _ -> "Movie";
+      case Episode _ -> "Episode";
+      case Season _ -> "Season";
+      case Series _ -> "Series";
+      default -> throw new IllegalArgumentException("Unknown Recently added item");
+    };
+  }
+
+  @DgsSubscription
+  public Publisher<RecentlyAddedMediaChange> recentlyAddedMediaChanged(
+      @InputArgument String libraryId) {
+    var identity = authorization.currentIdentity();
+    var profile = contents.requireSubscriptionProfile(identity);
+    var id = Ids.parseUuid(libraryId);
+
+    var list = listOf(id, profile);
+    return broadcasters
+        .getRecentlyAddedMediaChanges()
+        .register(id, () -> contents.findLibrary(id).isPresent())
+        .map(change -> {
+          // A read that cannot begin would decide nothing, so access is decided before the read.
+          var viewer = contents.requireSubscriptionProfile(identity);
+          return new RecentlyAddedMediaChange(
+              id, change.itemId(), currentEdge(viewer, change, list));
+        })
+        .onErrorComplete(LibraryNotFoundException.class);
+  }
+
+  /** A failed read becomes a field error, so the operation still delivers later changes. */
+  private CompletableFuture<Optional<OrderedEdge<RecentlyAddedMedia>>> currentEdge(
+      UUID profileId, RecentlyAddedMediaChangedEvent change, ListIdentity list) {
+    try {
+      var row = shelf.changedRow(profileId, change);
+      return CompletableFuture.completedFuture(
+          row.map(shown -> connections.toEdge(shown, list, RecentlyAddedResolver::orderAt)));
+    } catch (DataAccessException | TransactionException failure) {
+      return CompletableFuture.failedFuture(failure);
+    }
+  }
+
+  private static MediaOrder orderAt(Position position) {
+    return MediaOrder.at(OrderMediaBy.ADDED, SortDirection.DESC, position);
+  }
+
+  public record RecentlyAddedMediaChange(
+      UUID libraryId,
+      UUID movieOrSeriesId,
+      CompletableFuture<Optional<OrderedEdge<RecentlyAddedMedia>>> edge) {}
+}

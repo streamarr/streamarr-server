@@ -147,6 +147,48 @@ public class BaseCollectableRecord extends UpdatableRecordImpl<BaseCollectableRe
         return (String) get(8);
     }
 
+    /**
+     * Setter for <code>public.base_collectable.added_at</code>.
+     */
+    public void setAddedAt(OffsetDateTime value) {
+        set(9, value);
+    }
+
+    /**
+     * Getter for <code>public.base_collectable.added_at</code>.
+     */
+    public OffsetDateTime getAddedAt() {
+        return (OffsetDateTime) get(9);
+    }
+
+    /**
+     * Setter for <code>public.base_collectable.lost_files_at</code>.
+     */
+    public void setLostFilesAt(OffsetDateTime value) {
+        set(10, value);
+    }
+
+    /**
+     * Getter for <code>public.base_collectable.lost_files_at</code>.
+     */
+    public OffsetDateTime getLostFilesAt() {
+        return (OffsetDateTime) get(10);
+    }
+
+    /**
+     * Setter for <code>public.base_collectable.returned</code>.
+     */
+    public void setReturned(Boolean value) {
+        set(11, value);
+    }
+
+    /**
+     * Getter for <code>public.base_collectable.returned</code>.
+     */
+    public Boolean getReturned() {
+        return (Boolean) get(11);
+    }
+
     // -------------------------------------------------------------------------
     // Primary key information
     // -------------------------------------------------------------------------
@@ -170,7 +212,7 @@ public class BaseCollectableRecord extends UpdatableRecordImpl<BaseCollectableRe
     /**
      * Create a detached, initialised BaseCollectableRecord
      */
-    public BaseCollectableRecord(UUID id, OffsetDateTime createdOn, UUID createdBy, OffsetDateTime lastModifiedOn, UUID lastModifiedBy, String title, UUID libraryId, String originalTitle, String titleSort) {
+    public BaseCollectableRecord(UUID id, OffsetDateTime createdOn, UUID createdBy, OffsetDateTime lastModifiedOn, UUID lastModifiedBy, String title, UUID libraryId, String originalTitle, String titleSort, OffsetDateTime addedAt, OffsetDateTime lostFilesAt, Boolean returned) {
         super(BaseCollectable.BASE_COLLECTABLE);
 
         setId(id);
@@ -182,6 +224,9 @@ public class BaseCollectableRecord extends UpdatableRecordImpl<BaseCollectableRe
         setLibraryId(libraryId);
         setOriginalTitle(originalTitle);
         setTitleSort(titleSort);
+        setAddedAt(addedAt);
+        setLostFilesAt(lostFilesAt);
+        setReturned(returned);
         resetTouchedOnNotNull();
     }
 }

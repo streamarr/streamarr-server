@@ -3,6 +3,7 @@ type Library {
     name: String
     backend: LibraryBackend!
     type: MediaType!
+    recentlyAdded(first: Int, after: String): RecentlyAddedConnection
     items(
         "The page size forward from after, or from the start. Not with last or before."
         first: Int

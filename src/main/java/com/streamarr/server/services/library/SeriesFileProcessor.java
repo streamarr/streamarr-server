@@ -36,6 +36,7 @@ import java.util.Objects;
 import java.util.Optional;
 import java.util.Set;
 import java.util.UUID;
+import lombok.Builder;
 import lombok.NonNull;
 import lombok.extern.slf4j.Slf4j;
 import org.apache.commons.lang3.StringUtils;
@@ -56,7 +57,9 @@ public class SeriesFileProcessor {
   private final SeasonRepository seasonRepository;
   private final EpisodeRepository episodeRepository;
   private final ApplicationEventPublisher events;
+  private final EpisodeArrivals arrivals;
 
+  @Builder
   public SeriesFileProcessor(
       EpisodePathMetadataParser episodePathMetadataParser,
       SeasonPathMetadataParser seasonPathMetadataParser,
@@ -67,7 +70,9 @@ public class SeriesFileProcessor {
       MediaFileRepository mediaFileRepository,
       SeasonRepository seasonRepository,
       EpisodeRepository episodeRepository,
-      ApplicationEventPublisher events) {
+      ApplicationEventPublisher events,
+      EpisodeArrivals arrivals) {
+    this.arrivals = arrivals;
     this.episodePathMetadataParser = episodePathMetadataParser;
     this.seasonPathMetadataParser = seasonPathMetadataParser;
     this.seriesFolderNameParser = seriesFolderNameParser;
@@ -511,8 +516,7 @@ public class SeriesFileProcessor {
   }
 
   private MatchingOutcome attachFile(MediaFile mediaFile, Episode episode, String title) {
-    var status = mediaFileRepository.attachToEpisode(mediaFile, episode, title);
-    events.publishEvent(new CollectablesChangedEvent(Set.of(episode.getId())));
+    var status = arrivals.attach(episode.getId(), mediaFile, title);
     return status == MediaFileStatus.MATCHED
         ? new MatchingOutcome.Matched()
         : new MatchingOutcome.NotMatched(MatchingFailure.of(status));

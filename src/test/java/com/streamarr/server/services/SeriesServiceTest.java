@@ -28,6 +28,7 @@ import com.streamarr.server.domain.pagination.MediaFilter;
 import com.streamarr.server.domain.pagination.OrderMediaBy;
 import com.streamarr.server.domain.pagination.PaginationDirection;
 import com.streamarr.server.domain.pagination.SortDirection;
+import com.streamarr.server.fakes.FakeDeletedItemRepository;
 import com.streamarr.server.fakes.FakeEpisodeRepository;
 import com.streamarr.server.fakes.FakeImageRepository;
 import com.streamarr.server.fakes.FakeMediaFileRepository;
@@ -46,6 +47,7 @@ import com.streamarr.server.services.metadata.MetadataResult;
 import com.streamarr.server.services.metadata.series.SeasonDetails;
 import com.streamarr.server.services.parsers.show.EpisodePathMetadataParser;
 import com.streamarr.server.services.parsers.show.regex.EpisodeRegexFixtures;
+import java.time.Clock;
 import java.time.LocalDate;
 import java.util.List;
 import java.util.Map;
@@ -93,20 +95,19 @@ class SeriesServiceTest {
     var imageService =
         imageServiceBuilder().imageRepository(imageRepository).fileSystem(fileSystem).build();
     seriesService =
-        new SeriesService(
-            seriesRepository,
-            CreditServiceFixture.creditServiceBuilder().build(),
-            new LibrarySeriesList(seriesRepository),
-            artworkRequestService,
-            imageService,
-            seasonRepository,
-            episodeRepository,
-            new FakeMediaFileRepository(),
-            null,
-            null,
-            null,
-            new EpisodePathMetadataParser(new EpisodeRegexFixtures()),
-            _ -> {});
+        SeriesService.builder()
+            .seriesRepository(seriesRepository)
+            .creditService(CreditServiceFixture.creditServiceBuilder().build())
+            .librarySeriesList(new LibrarySeriesList(seriesRepository))
+            .artworkRequestService(artworkRequestService)
+            .imageService(imageService)
+            .seasonRepository(seasonRepository)
+            .episodeRepository(episodeRepository)
+            .mediaFileRepository(new FakeMediaFileRepository())
+            .episodeParser(new EpisodePathMetadataParser(new EpisodeRegexFixtures()))
+            .events(_ -> {})
+            .addedTimes(new AddedTimes(new FakeDeletedItemRepository(), Clock.systemUTC()))
+            .build();
   }
 
   @AfterEach

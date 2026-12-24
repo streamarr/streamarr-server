@@ -1,6 +1,7 @@
 type Movie implements BaseCollectable {
     id: ID!
     createdBy: String
+    addedAt: String!
     createdOn: String!
     lastModifiedBy: String
     lastModifiedOn: String!

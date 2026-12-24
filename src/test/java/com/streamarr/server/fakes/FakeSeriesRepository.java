@@ -2,6 +2,7 @@ package com.streamarr.server.fakes;
 
 import com.streamarr.server.domain.ExternalSourceType;
 import com.streamarr.server.domain.media.Series;
+import com.streamarr.server.domain.pagination.MediaFileFilter;
 import com.streamarr.server.domain.pagination.MediaFilter;
 import com.streamarr.server.domain.pagination.OrderMediaBy;
 import com.streamarr.server.domain.pagination.Position;
@@ -11,6 +12,7 @@ import com.streamarr.server.domain.pagination.SortValue;
 import com.streamarr.server.repositories.media.SeriesRepository;
 import java.util.Collection;
 import java.util.List;
+import java.util.Objects;
 import java.util.Optional;
 import java.util.Set;
 import java.util.UUID;
@@ -34,20 +36,32 @@ public class FakeSeriesRepository extends FakeJpaRepository<Series> implements S
   }
 
   private Stream<Series> listed(MediaFilter filter) {
-    return filterByStartLetter(filterByLibrary(filter), filter);
+    return filterByStartLetter(filterByLibrary(filter), filter)
+        .filter(series -> passes(filter.getFileFilter(), series));
+  }
+
+  private static boolean passes(MediaFileFilter fileFilter, Series series) {
+    return switch (fileFilter) {
+      case ANY -> true;
+      case WITH_FILES -> series.getAddedAt() != null;
+    };
   }
 
   private static Position positionOf(Series item, MediaFilter filter) {
     var value =
         switch (filter.getSortBy()) {
           case TITLE -> FakeFilterHelper.titleSortValue(item.getTitleSort());
-          case ADDED -> item.getCreatedOn();
+          case ADDED ->
+              new SortValue.Added(
+                  item.getAddedAt(),
+                  FakeFilterHelper.titleSortValue(Objects.toString(item.getTitleSort(), "")));
           case RELEASE_DATE -> item.getFirstAirDate();
           case RUNTIME -> item.getRuntime();
           case LAST_WATCHED ->
               throw new UnsupportedOperationException("Last watched is tested against PostgreSQL");
         };
-    return new Position(SortValue.of(value), item.getId());
+    return new Position(
+        value instanceof SortValue.Added added ? added : SortValue.of(value), item.getId());
   }
 
   @Override
@@ -151,5 +165,10 @@ public class FakeSeriesRepository extends FakeJpaRepository<Series> implements S
     }
 
     return stream;
+  }
+
+  @Override
+  public Optional<Series> findForUpdateById(UUID id) {
+    return findById(id);
   }
 }

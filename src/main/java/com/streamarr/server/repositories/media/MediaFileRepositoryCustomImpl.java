@@ -1,11 +1,8 @@
 package com.streamarr.server.repositories.media;
 
 import static com.streamarr.server.jooq.generated.tables.BaseCollectable.BASE_COLLECTABLE;
-import static com.streamarr.server.jooq.generated.tables.Episode.EPISODE;
 import static com.streamarr.server.jooq.generated.tables.MediaFile.MEDIA_FILE;
 
-import com.streamarr.server.domain.media.Episode;
-import com.streamarr.server.domain.media.EpisodeListing;
 import com.streamarr.server.domain.media.MatchingFailure;
 import com.streamarr.server.domain.media.MediaFile;
 import com.streamarr.server.domain.media.MediaFileStatus;
@@ -20,6 +17,7 @@ import java.util.EnumMap;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
+import java.util.Objects;
 import java.util.Optional;
 import java.util.Set;
 import java.util.UUID;
@@ -78,7 +76,7 @@ public class MediaFileRepositoryCustomImpl implements MediaFileRepositoryCustom 
     var query =
         dsl.selectDistinct(MEDIA_FILE.MEDIA_ID)
             .from(MEDIA_FILE)
-            .where(MEDIA_FILE.MEDIA_ID.in(mediaIds));
+            .where(MEDIA_FILE.MEDIA_ID.eq(DSL.any(mediaIds.toArray(UUID[]::new))));
 
     return new HashSet<>(JooqQueryHelper.nativeQuery(entityManager, query, UUID.class));
   }
@@ -122,42 +120,29 @@ public class MediaFileRepositoryCustomImpl implements MediaFileRepositoryCustom 
   }
 
   @Override
-  @Transactional
-  public MediaFileStatus attachToEpisode(MediaFile file, Episode episode, String filenameTitle) {
-    var current =
-        dsl.select(EPISODE.LISTING, BASE_COLLECTABLE.TITLE)
-            .from(BASE_COLLECTABLE)
-            .join(EPISODE)
-            .on(EPISODE.ID.eq(BASE_COLLECTABLE.ID))
-            .where(EPISODE.ID.eq(episode.getId()))
-            .forUpdate()
-            .fetchSingle();
-    var listing = EpisodeListing.valueOf(current.get(EPISODE.LISTING).name());
-    if (listing == EpisodeListing.NOT_LISTED) {
-      updateUnlistedTitle(episode, current.get(BASE_COLLECTABLE.TITLE), filenameTitle);
-    }
-
-    var status = listing.matchStatus();
-    dsl.update(MEDIA_FILE)
-        .set(MEDIA_FILE.MEDIA_ID, episode.getId())
-        .set(MEDIA_FILE.STATUS, toJooq(status))
-        .setNull(MEDIA_FILE.FAILURE_REASON)
-        .where(MEDIA_FILE.ID.eq(file.getId()))
-        .returningResult(MEDIA_FILE.ID)
-        .fetchSingle();
-    return status;
+  public void lockItemsForFileRemoval(Collection<UUID> itemIds) {
+    dsl.select(BASE_COLLECTABLE.ID)
+        .from(BASE_COLLECTABLE)
+        .where(BASE_COLLECTABLE.ID.in(itemIds))
+        .orderBy(BASE_COLLECTABLE.ID)
+        .forNoKeyUpdate()
+        .fetch();
   }
 
-  private void updateUnlistedTitle(Episode episode, String current, String filenameTitle) {
-    var title = episode.preferredTitle(current, filenameTitle);
-    if (title.equals(current)) {
-      return;
-    }
-
-    dsl.update(BASE_COLLECTABLE)
-        .set(BASE_COLLECTABLE.TITLE, title)
-        .where(BASE_COLLECTABLE.ID.eq(episode.getId()))
-        .execute();
+  @Override
+  public List<MediaFile> lockUnmovedFiles(Collection<MediaFile> files) {
+    var ids = files.stream().map(MediaFile::getId).toArray(UUID[]::new);
+    var itemIds =
+        dsl.select(MEDIA_FILE.ID, MEDIA_FILE.MEDIA_ID)
+            .from(MEDIA_FILE)
+            .where(MEDIA_FILE.ID.eq(DSL.any(ids)))
+            .orderBy(MEDIA_FILE.ID)
+            .forUpdate()
+            .fetchMap(MEDIA_FILE.ID, MEDIA_FILE.MEDIA_ID);
+    return files.stream()
+        .filter(file -> itemIds.containsKey(file.getId()))
+        .filter(file -> Objects.equals(itemIds.get(file.getId()), file.getMediaId()))
+        .toList();
   }
 
   @Override

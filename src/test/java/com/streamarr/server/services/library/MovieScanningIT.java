@@ -42,7 +42,9 @@ import com.streamarr.server.support.LibraryOperationDriver;
 import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.nio.file.attribute.FileTime;
 import java.time.Duration;
+import java.time.Instant;
 import java.time.OffsetDateTime;
 import java.util.UUID;
 import java.util.concurrent.CompletableFuture;
@@ -229,6 +231,42 @@ class MovieScanningIT extends AbstractScanningIntegrationTest {
           assertThat(movie.getSummary()).isEqualTo("A thief returns for one last job.");
           assertThat(movie.getLastModifiedBy()).isEqualTo(SystemActor.ID);
         });
+  }
+
+  @Test
+  @DisplayName(
+      "Should restore the added time when a movie returns under an alternative title within a day")
+  void shouldRestoreTheAddedTimeWhenAMovieReturnsUnderAnAlternativeTitleWithinADay()
+      throws IOException {
+    var library = createLibraryWithMatchingMovieFile();
+    var original = Instant.parse("2013-06-01T12:00:00Z");
+    Files.setLastModifiedTime(library.movieFile(), FileTime.from(original));
+    stubTmdbMovieMetadata("27205", "Inception");
+    startProbeScheduler();
+    libraryOperationDriver.scanToEnd(library.id());
+    assertThat(movieRepository.findByLibrary_Id(library.id()))
+        .extracting(Movie::getAddedAt)
+        .containsExactly(original);
+
+    Files.delete(library.movieFile());
+    libraryOperationDriver.scanToEnd(library.id());
+    assertThat(movieRepository.findByLibrary_Id(library.id())).isEmpty();
+
+    stubTmdbMovieSearch("Origine");
+    wireMock.stubFor(
+        get(urlPathEqualTo("/movie/27205/alternative_titles"))
+            .willReturn(
+                okJson(
+                    """
+                    {"id":27205,"titles":[{"iso_3166_1":"CA","title":"Origine","type":""}]}
+                    """)));
+    var replacement = createMovieFile("Origine (2010)", "Origine (2010).mkv");
+    libraryManagementService.processDiscoveredFile(library.id(), replacement);
+
+    assertThat(movieRepository.findByLibrary_Id(library.id()))
+        .singleElement()
+        .extracting(Movie::getTitle, Movie::getAddedAt)
+        .containsExactly("Inception", original);
   }
 
   @Test
@@ -571,9 +609,13 @@ class MovieScanningIT extends AbstractScanningIntegrationTest {
   }
 
   private void stubTmdbMovieSearch() {
+    stubTmdbMovieSearch("Inception");
+  }
+
+  private void stubTmdbMovieSearch(String query) {
     wireMock.stubFor(
         get(urlPathEqualTo("/search/movie"))
-            .withQueryParam("query", equalTo("Inception"))
+            .withQueryParam("query", equalTo(query))
             .willReturn(
                 aResponse()
                     .withStatus(200)

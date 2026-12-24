@@ -1,6 +1,8 @@
 package com.streamarr.server.repositories.media;
 
 import static com.streamarr.server.jooq.generated.tables.BaseCollectable.BASE_COLLECTABLE;
+import static org.jooq.impl.DSL.coalesce;
+import static org.jooq.impl.DSL.inline;
 
 import com.streamarr.server.domain.BaseCollectable;
 import com.streamarr.server.domain.pagination.Row;
@@ -8,6 +10,7 @@ import com.streamarr.server.domain.pagination.Seek;
 import com.streamarr.server.repositories.JooqQueryHelper;
 import com.streamarr.server.repositories.Keyset;
 import jakarta.persistence.EntityManager;
+import java.time.OffsetDateTime;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.List;
@@ -51,6 +54,10 @@ record LibraryItemRows<E extends BaseCollectable<E>>(
     Arrays.stream(kindTable.fields()).filter(field -> !field.equals(kindId)).forEach(columns::add);
     columns.add(BASE_COLLECTABLE.asterisk());
     columns.add(keyset.selectedSortValue());
+    if (keyset.tieTitle() != null) {
+      columns.add(keyset.tieTitle().as(Keyset.SELECTED_TITLE));
+    }
+
     return dsl.select(columns)
         .from(kindTable)
         .innerJoin(BASE_COLLECTABLE)
@@ -63,5 +70,13 @@ record LibraryItemRows<E extends BaseCollectable<E>>(
    */
   static <V> Keyset<V> keyset(Field<V> sortValue, Field<UUID> itemId) {
     return Keyset.<V>builder().sortValue(sortValue).itemId(itemId).build();
+  }
+
+  static Keyset<OffsetDateTime> added() {
+    return Keyset.<OffsetDateTime>builder()
+        .sortValue(BASE_COLLECTABLE.ADDED_AT)
+        .tieTitle(coalesce(JooqQueryHelper.titleSortField(), inline("")))
+        .itemId(BASE_COLLECTABLE.ID)
+        .build();
   }
 }

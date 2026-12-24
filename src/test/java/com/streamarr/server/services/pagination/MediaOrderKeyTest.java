@@ -15,6 +15,7 @@ import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.CsvSource;
 
 @Tag("UnitTest")
+@DisplayName("Media Order Key Tests")
 class MediaOrderKeyTest {
   @Test
   @DisplayName("Should order prefixes, Unicode and ID ties when sorting in either direction")
@@ -43,9 +44,9 @@ class MediaOrderKeyTest {
 
   @ParameterizedTest
   @CsvSource({
-    "ADDED,1969-12-31T23:59:59.999999999Z,1970-01-01T00:00:00.000000001Z",
     "RELEASE_DATE,1969-12-31,1970-01-01",
     "RUNTIME,-1,0",
+    "LAST_WATCHED,1969-12-31T23:59:59.999999999Z,1970-01-01T00:00:00.000000001Z",
     "LAST_WATCHED,2026-01-01T00:00:00.000000001Z,2026-01-01T00:00:00.000000002Z"
   })
   @DisplayName("Should keep nulls last when ordering scalar sorts")
@@ -62,8 +63,7 @@ class MediaOrderKeyTest {
           MediaOrderKey.encode(
               MediaOrder.builder().by(by).direction(direction).itemId(id).value(null).build());
       assertThat(first.compareTo(second) < 0).isEqualTo(direction == SortDirection.ASC);
-      assertThat(missing.compareTo(first) > 0)
-          .isEqualTo(by != OrderMediaBy.ADDED || direction == SortDirection.ASC);
+      assertThat(missing).isGreaterThan(first).isGreaterThan(second);
     }
   }
 }

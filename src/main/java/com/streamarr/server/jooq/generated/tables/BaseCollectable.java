@@ -113,6 +113,21 @@ public class BaseCollectable extends TableImpl<BaseCollectableRecord> {
      */
     public final TableField<BaseCollectableRecord, String> TITLE_SORT = createField(DSL.name("title_sort"), SQLDataType.CLOB, this, "");
 
+    /**
+     * The column <code>public.base_collectable.added_at</code>.
+     */
+    public final TableField<BaseCollectableRecord, OffsetDateTime> ADDED_AT = createField(DSL.name("added_at"), SQLDataType.TIMESTAMPWITHTIMEZONE(6), this, "");
+
+    /**
+     * The column <code>public.base_collectable.lost_files_at</code>.
+     */
+    public final TableField<BaseCollectableRecord, OffsetDateTime> LOST_FILES_AT = createField(DSL.name("lost_files_at"), SQLDataType.TIMESTAMPWITHTIMEZONE(6), this, "");
+
+    /**
+     * The column <code>public.base_collectable.returned</code>.
+     */
+    public final TableField<BaseCollectableRecord, Boolean> RETURNED = createField(DSL.name("returned"), SQLDataType.BOOLEAN.nullable(false).defaultValue(DSL.field(DSL.raw("false"), SQLDataType.BOOLEAN)), this, "");
+
     private BaseCollectable(Name alias, Table<BaseCollectableRecord> aliased) {
         this(alias, aliased, (Field<?>[]) null, null);
     }
@@ -182,7 +197,7 @@ public class BaseCollectable extends TableImpl<BaseCollectableRecord> {
 
     @Override
     public List<Index> getIndexes() {
-        return Arrays.asList(Indexes.IDX_BASE_COLLECTABLE_LIBRARY_CREATED_ID, Indexes.IDX_BASE_COLLECTABLE_LIBRARY_ID, Indexes.IDX_BASE_COLLECTABLE_LIBRARY_TITLE_ID);
+        return Arrays.asList(Indexes.IDX_BASE_COLLECTABLE_LIBRARY_ID, Indexes.IDX_BASE_COLLECTABLE_LIBRARY_TITLE_ID);
     }
 
     @Override

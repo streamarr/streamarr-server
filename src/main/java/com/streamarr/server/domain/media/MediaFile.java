@@ -4,6 +4,8 @@ import com.streamarr.server.domain.BaseAuditableEntity;
 import jakarta.persistence.Entity;
 import jakarta.persistence.EnumType;
 import jakarta.persistence.Enumerated;
+import jakarta.persistence.Transient;
+import java.time.Instant;
 import java.util.UUID;
 import lombok.AllArgsConstructor;
 import lombok.Getter;
@@ -20,6 +22,10 @@ import org.hibernate.type.SqlTypes;
 @NoArgsConstructor
 @AllArgsConstructor
 public class MediaFile extends BaseAuditableEntity<MediaFile> {
+
+  @Transient private Instant discoveredAt;
+
+  @Transient private Instant modifiedAt;
 
   private UUID mediaId;
 

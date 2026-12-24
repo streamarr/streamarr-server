@@ -38,4 +38,23 @@ public record MediaTitleCredits(
     mediaTitle.setGenres(genres);
     mediaTitle.setStudios(studios);
   }
+
+  // Replacing an unchanged managed collection deletes and reinserts its join rows.
+  void refresh(@NonNull CreditedMediaTitle title) {
+    if (!cast.equals(title.getCast())) {
+      title.setCast(cast);
+    }
+
+    if (!directors.equals(title.getDirectors())) {
+      title.setDirectors(directors);
+    }
+
+    if (!genres.equals(title.getGenres())) {
+      title.setGenres(genres);
+    }
+
+    if (!studios.equals(title.getStudios())) {
+      title.setStudios(studios);
+    }
+  }
 }

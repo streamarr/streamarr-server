@@ -16,8 +16,12 @@ import com.streamarr.library.v1.LibraryItemRemoved;
 import com.streamarr.library.v1.LibraryItemUpdated;
 import com.streamarr.library.v1.LibraryRemoved;
 import com.streamarr.library.v1.LibraryStatusChanged;
+import com.streamarr.library.v1.RecentlyAddedMediaChanged;
 import com.streamarr.server.AbstractIntegrationTest;
+import com.streamarr.server.domain.media.MediaFile;
+import com.streamarr.server.domain.media.MediaFileStatus;
 import com.streamarr.server.domain.media.MediaType;
+import com.streamarr.server.domain.media.Movie;
 import com.streamarr.server.domain.streaming.StreamSession;
 import com.streamarr.server.fakes.FakeCreatingStreamingService;
 import com.streamarr.server.fixtures.LibraryFixtureCreator;
@@ -25,6 +29,7 @@ import com.streamarr.server.fixtures.NatsServerContainer;
 import com.streamarr.server.graphql.dto.RemovedLibrary;
 import com.streamarr.server.repositories.LibraryRepository;
 import com.streamarr.server.repositories.media.MediaFileRepository;
+import com.streamarr.server.repositories.media.MovieRepository;
 import com.streamarr.server.services.events.library.LibraryAddedEvent;
 import com.streamarr.server.services.events.library.LibraryItemAddedEvent;
 import com.streamarr.server.services.events.library.LibraryItemAudience;
@@ -33,6 +38,7 @@ import com.streamarr.server.services.events.library.LibraryItemRemovedEvent;
 import com.streamarr.server.services.events.library.LibraryItemUpdatedEvent;
 import com.streamarr.server.services.events.library.LibraryRemovedEvent;
 import com.streamarr.server.services.events.library.LibraryStatusChangedEvent;
+import com.streamarr.server.services.events.library.RecentlyAddedMediaChangedEvent;
 import com.streamarr.server.services.library.LibraryAdministrationService;
 import com.streamarr.server.services.library.LibraryQueryService;
 import com.streamarr.server.services.mutation.Outcome;
@@ -48,6 +54,7 @@ import io.micrometer.core.instrument.MeterRegistry;
 import io.nats.client.Connection;
 import io.nats.client.Subscription;
 import java.time.Duration;
+import java.time.Instant;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Optional;
@@ -371,6 +378,15 @@ class NatsLibraryEventsIT extends AbstractIntegrationTest {
                             .setItemId(ids.item().toString())
                             .setKind(MEDIA_TYPE_MOVIE))),
         new BridgedEvent(
+            "recently added media changed",
+            ids -> new RecentlyAddedMediaChangedEvent(ids.library(), ids.item()),
+            ids ->
+                LibraryEvent.newBuilder()
+                    .setRecentlyAddedMediaChanged(
+                        RecentlyAddedMediaChanged.newBuilder()
+                            .setLibraryId(ids.library().toString())
+                            .setItemId(ids.item().toString()))),
+        new BridgedEvent(
             "library item count changed",
             ids -> new LibraryItemCountChangedEvent(ids.library()),
             ids -> itemCountChanged(ids.library())));
@@ -463,5 +479,56 @@ class NatsLibraryEventsIT extends AbstractIntegrationTest {
     subscribers.add(subscriber);
     registration.subscribe(subscriber);
     return subscriber;
+  }
+
+  @Autowired private MovieRepository movies;
+
+  @Test
+  @DisplayName("Should send Recently added media when another instance publishes an arrival")
+  void shouldSendRecentlyAddedMediaWhenAnotherInstancePublishesAnArrival() {
+    var viewer = auth.createIdentity();
+    identities.add(viewer);
+    var library = libraries.saveAndFlush(LibraryFixtureCreator.buildFakeLibrary());
+    libraryIds.add(library.getId());
+    var movie =
+        movies.saveAndFlush(
+            Movie.builder()
+                .library(library)
+                .title("Sunrise")
+                .addedAt(Instant.parse("2018-01-01T00:00:00Z"))
+                .build());
+    mediaFiles.saveAndFlush(
+        MediaFile.builder()
+            .mediaId(movie.getId())
+            .libraryId(library.getId())
+            .filepathUri("file:///" + UUID.randomUUID() + "/Sunrise.mkv")
+            .filename("Sunrise.mkv")
+            .status(MediaFileStatus.MATCHED)
+            .build());
+    var active = new ActiveSubscriptions(meterRegistry);
+    try (var socket =
+        GraphQlTransportWsTestClient.connectWithBearer(port, auth.profileBearer(viewer))) {
+      socket.subscribe(
+          "arrival",
+          """
+          subscription { recentlyAddedMediaChanged(libraryId:"%s"){movieOrSeriesId edge {node {id item {... on Movie {title}}}}} }
+          """
+              .formatted(library.getId()));
+      active.awaitCount("recentlyAddedMediaChanged", 1);
+      otherInstance
+          .getBridge()
+          .onRecentlyAddedMediaChanged(
+              new RecentlyAddedMediaChangedEvent(library.getId(), movie.getId()));
+      var message = socket.nextMessageFor("arrival").path("payload");
+      assertThat(message.has("errors")).as(message.toPrettyString()).isFalse();
+      var change = message.at("/data/recentlyAddedMediaChanged");
+      assertThat(change.path("movieOrSeriesId").asString()).isEqualTo(movie.getId().toString());
+      assertThat(change.at("/edge/node/item/title").asString()).isEqualTo("Sunrise");
+      assertThat(change.at("/edge/node/id").asString()).isEqualTo(movie.getId().toString());
+    } finally {
+      movies.deleteById(movie.getId());
+    }
+
+    active.awaitNoneActive();
   }
 }

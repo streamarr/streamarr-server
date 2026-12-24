@@ -4,10 +4,14 @@ import static org.assertj.core.api.Assertions.assertThat;
 
 import com.streamarr.server.AbstractIntegrationTest;
 import com.streamarr.server.domain.media.ImageRefreshMode;
+import com.streamarr.server.domain.media.MediaType;
 import com.streamarr.server.domain.media.Movie;
 import com.streamarr.server.domain.media.Series;
+import com.streamarr.server.domain.metadata.Company;
+import com.streamarr.server.domain.metadata.Genre;
 import com.streamarr.server.domain.metadata.Person;
 import com.streamarr.server.fixtures.LibraryFixtureCreator;
+import com.streamarr.server.fixtures.MetadataFixture;
 import com.streamarr.server.repositories.LibraryRepository;
 import com.streamarr.server.repositories.PersonRepository;
 import com.streamarr.server.repositories.media.MovieRepository;
@@ -15,13 +19,18 @@ import com.streamarr.server.repositories.media.SeriesRepository;
 import com.streamarr.server.services.artwork.ArtworkRequestService;
 import com.streamarr.server.services.metadata.MetadataResult;
 import jakarta.persistence.EntityManager;
+import java.sql.SQLException;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 import java.util.UUID;
+import javax.sql.DataSource;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.transaction.support.TransactionTemplate;
 
 @Tag("IntegrationTest")
 @DisplayName("Metadata Refresh Ordering Integration Tests")
@@ -35,6 +44,9 @@ class MetadataRefreshOrderingIT extends AbstractIntegrationTest {
   @Autowired private LibraryRepository libraryRepository;
   @Autowired private PersonRepository personRepository;
   @Autowired private EntityManager entityManager;
+  @Autowired private DataSource dataSource;
+  @Autowired private JdbcTemplate jdbc;
+  @Autowired private TransactionTemplate transactions;
 
   @Test
   @DisplayName(
@@ -240,5 +252,108 @@ class MetadataRefreshOrderingIT extends AbstractIntegrationTest {
 
   private static Person snapshot(Person person) {
     return Person.builder().name(person.getName()).sourceId(person.getSourceId()).build();
+  }
+
+  @Test
+  @DisplayName(
+      "Should refresh movie metadata without rewriting credits when another transaction reads them")
+  void shouldRefreshMovieMetadataWithoutRewritingCreditsWhenAnotherTransactionReadsThem()
+      throws SQLException {
+    var library =
+        libraryRepository.saveAndFlush(
+            LibraryFixtureCreator.buildFakeLibrary().toBuilder().type(MediaType.MOVIE).build());
+    try (var run = artworkRequestService.openRun("refresh", ImageRefreshMode.PRESERVE)) {
+      var movie =
+          movieRepository.saveAndFlush(Movie.builder().library(library).title("Arrival").build());
+      var fresh = Movie.builder().title("Arrival").build();
+      credits().copyTo(fresh);
+      var metadata = MetadataFixture.<Movie>metadataResultBuilder().entity(fresh).build();
+      movieService.refreshMovieMetadata(movie, metadata, run);
+      fresh.setSummary("Revised");
+
+      withCreditReader(
+          MediaType.MOVIE, () -> movieService.refreshMovieMetadata(movie, metadata, run));
+
+      assertThat(movieService.findById(movie.getId()).orElseThrow().getSummary())
+          .isEqualTo("Revised");
+      assertThat(movieService.findCast(movie.getId()))
+          .extracting(Person::getName)
+          .containsExactly("Ari");
+      assertThat(movieService.findDirectors(movie.getId()))
+          .extracting(Person::getName)
+          .containsExactly("Bo");
+      assertThat(movieService.findGenres(movie.getId()))
+          .extracting(Genre::getName)
+          .containsExactly("Crime");
+      assertThat(movieService.findStudios(movie.getId()))
+          .extracting(Company::getName)
+          .containsExactly("Snow");
+    }
+  }
+
+  @Test
+  @DisplayName(
+      "Should refresh series metadata without rewriting credits when another transaction reads them")
+  void shouldRefreshSeriesMetadataWithoutRewritingCreditsWhenAnotherTransactionReadsThem()
+      throws SQLException {
+    var library =
+        libraryRepository.saveAndFlush(
+            LibraryFixtureCreator.buildFakeLibrary().toBuilder().type(MediaType.SERIES).build());
+    try (var run = artworkRequestService.openRun("refresh", ImageRefreshMode.PRESERVE)) {
+      var show =
+          seriesRepository.saveAndFlush(Series.builder().library(library).title("Arrival").build());
+      var fresh = Series.builder().title("Arrival").build();
+      credits().copyTo(fresh);
+      var metadata = MetadataFixture.<Series>metadataResultBuilder().entity(fresh).build();
+      seriesService.refreshSeriesMetadata(show, metadata, run);
+      fresh.setSummary("Revised");
+
+      withCreditReader(
+          MediaType.SERIES, () -> seriesService.refreshSeriesMetadata(show, metadata, run));
+
+      assertThat(seriesService.findById(show.getId()).orElseThrow().getSummary())
+          .isEqualTo("Revised");
+      assertThat(seriesService.findCast(show.getId()))
+          .extracting(Person::getName)
+          .containsExactly("Ari");
+      assertThat(seriesService.findDirectors(show.getId()))
+          .extracting(Person::getName)
+          .containsExactly("Bo");
+      assertThat(seriesService.findGenres(show.getId()))
+          .extracting(Genre::getName)
+          .containsExactly("Crime");
+      assertThat(seriesService.findStudios(show.getId()))
+          .extracting(Company::getName)
+          .containsExactly("Snow");
+    }
+  }
+
+  private static MediaTitleCredits credits() {
+    var source = UUID.randomUUID().toString();
+    return MediaTitleCredits.builder()
+        .cast(List.of(Person.builder().name("Ari").sourceId("actor-" + source).build()))
+        .directors(List.of(Person.builder().name("Bo").sourceId("director-" + source).build()))
+        .genres(Set.of(Genre.builder().name("Crime").sourceId("genre-" + source).build()))
+        .studios(Set.of(Company.builder().name("Snow").sourceId("studio-" + source).build()))
+        .build();
+  }
+
+  private void withCreditReader(MediaType type, Runnable refresh) throws SQLException {
+    try (var reader = dataSource.getConnection();
+        var lock = reader.createStatement()) {
+      reader.setAutoCommit(false);
+      lock.execute(
+          type == MediaType.MOVIE
+              ? "LOCK TABLE movie_person, movie_director, movie_genre, movie_company IN SHARE MODE"
+              : "LOCK TABLE series_person, series_director, series_genre, series_company IN SHARE MODE");
+      try {
+        transactions.executeWithoutResult(_ -> {
+          jdbc.execute("SET LOCAL lock_timeout = '1s'");
+          refresh.run();
+        });
+      } finally {
+        reader.rollback();
+      }
+    }
   }
 }

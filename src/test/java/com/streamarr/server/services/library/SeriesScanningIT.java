@@ -38,6 +38,8 @@ import io.micrometer.core.instrument.MeterRegistry;
 import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.nio.file.attribute.FileTime;
+import java.time.Instant;
 import java.util.List;
 import java.util.UUID;
 import org.junit.jupiter.api.AfterEach;
@@ -353,11 +355,15 @@ class SeriesScanningIT extends AbstractScanningIntegrationTest {
   }
 
   @Test
-  @DisplayName("Should match the series when an episode is in a release folder under its season")
-  void shouldMatchTheSeriesWhenAnEpisodeIsInAReleaseFolderUnderItsSeason() throws IOException {
+  @DisplayName(
+      "Should keep the earliest episode date when the first scan finds another nested release")
+  void shouldKeepTheEarliestEpisodeDateWhenTheFirstScanFindsAnotherNestedRelease()
+      throws IOException {
     var library = createSeriesLibrary();
+    var firstModified = Instant.parse("2015-01-01T00:00:00Z");
     var release = "Breaking.Bad.S01E01.1080p.WEB-DL-GRP";
     var file = createSeriesFile("Breaking Bad (2008)", "Season 01/" + release, release + ".mkv");
+    Files.setLastModifiedTime(file, FileTime.from(firstModified));
     stubTmdbSearch("Breaking Bad", "1396", "Breaking Bad");
     stubTmdbSeriesMetadata("1396", "Breaking Bad");
     stubTmdbSeasonDetails("1396", 1, buildSeason1Response());
@@ -366,7 +372,22 @@ class SeriesScanningIT extends AbstractScanningIntegrationTest {
 
     var episodeFile = fileOf(file);
     assertThat(episodeFile.getStatus()).isEqualTo(MediaFileStatus.MATCHED);
-    assertThat(episodeFile.getMediaId()).isEqualTo(episodeIdOf(onlySeriesIn(library), 1, 1));
+    var series = onlySeriesIn(library);
+    assertThat(series.getAddedAt()).isEqualTo(firstModified);
+    var episodeId = episodeIdOf(series, 1, 1);
+    assertThat(episodeFile.getMediaId()).isEqualTo(episodeId);
+
+    var earliest = Instant.parse("2012-03-04T05:06:07Z");
+    var olderRelease = "Breaking.Bad.S01E01.720p.WEB-DL-GRP";
+    var olderFile =
+        createSeriesFile("Breaking Bad (2008)", "Season 01/" + olderRelease, olderRelease + ".mkv");
+    Files.setLastModifiedTime(olderFile, FileTime.from(earliest));
+    scanEachToEnd(library);
+
+    assertThat(fileOf(olderFile).getMediaId()).isEqualTo(episodeId);
+    assertThat(episodeRepository.findById(episodeId).orElseThrow().getAddedAt())
+        .isEqualTo(earliest);
+    assertThat(onlySeriesIn(library).getAddedAt()).isEqualTo(earliest);
   }
 
   @Test

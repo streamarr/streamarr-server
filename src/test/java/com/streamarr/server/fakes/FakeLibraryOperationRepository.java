@@ -1,5 +1,6 @@
 package com.streamarr.server.fakes;
 
+import com.streamarr.server.domain.FirstScanPeriod;
 import com.streamarr.server.domain.Library;
 import com.streamarr.server.domain.LibraryOperation;
 import com.streamarr.server.domain.LibraryOperationConclusion;
@@ -177,6 +178,11 @@ public class FakeLibraryOperationRepository implements LibraryOperationRepositor
     library.setStatus(conclusion.libraryStatus(operation.statusBeforeOperation()));
     if (operation.kind() == LibraryOperationKind.SCAN) {
       library.setScanCompletedOn(end.endedAt());
+    }
+
+    if (operation.kind() == LibraryOperationKind.SCAN
+        && conclusion == LibraryOperationConclusion.FINISHED) {
+      library.setFirstScanPeriod(FirstScanPeriod.CLOSED);
     }
 
     libraries.save(library);

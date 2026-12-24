@@ -8,10 +8,12 @@ import com.streamarr.server.jooq.generated.Indexes;
 import com.streamarr.server.jooq.generated.Keys;
 import com.streamarr.server.jooq.generated.Public;
 import com.streamarr.server.jooq.generated.enums.ExternalAgentStrategy;
+import com.streamarr.server.jooq.generated.enums.FirstScanPeriod;
 import com.streamarr.server.jooq.generated.enums.LibraryBackend;
 import com.streamarr.server.jooq.generated.enums.LibraryStatus;
 import com.streamarr.server.jooq.generated.enums.MediaType;
 import com.streamarr.server.jooq.generated.tables.BaseCollectable.BaseCollectablePath;
+import com.streamarr.server.jooq.generated.tables.DeletedItem.DeletedItemPath;
 import com.streamarr.server.jooq.generated.tables.FileProcessingTask.FileProcessingTaskPath;
 import com.streamarr.server.jooq.generated.tables.LibraryMetadata.LibraryMetadataPath;
 import com.streamarr.server.jooq.generated.tables.LibraryOperation.LibraryOperationPath;
@@ -136,6 +138,11 @@ public class Library extends TableImpl<LibraryRecord> {
      */
     public final TableField<LibraryRecord, ExternalAgentStrategy> EXTERNAL_AGENT_STRATEGY = createField(DSL.name("external_agent_strategy"), SQLDataType.VARCHAR.nullable(false).defaultValue(DSL.field(DSL.raw("'TMDB'::external_agent_strategy"), SQLDataType.VARCHAR)).asEnumDataType(ExternalAgentStrategy.class), this, "");
 
+    /**
+     * The column <code>public.library.first_scan_period</code>.
+     */
+    public final TableField<LibraryRecord, FirstScanPeriod> FIRST_SCAN_PERIOD = createField(DSL.name("first_scan_period"), SQLDataType.VARCHAR.nullable(false).defaultValue(DSL.field(DSL.raw("'OPEN'::first_scan_period"), SQLDataType.VARCHAR)).asEnumDataType(FirstScanPeriod.class), this, "");
+
     private Library(Name alias, Table<LibraryRecord> aliased) {
         this(alias, aliased, (Field<?>[]) null, null);
     }
@@ -211,6 +218,19 @@ public class Library extends TableImpl<LibraryRecord> {
     @Override
     public UniqueKey<LibraryRecord> getPrimaryKey() {
         return Keys.LIBRARY_PKEY;
+    }
+
+    private transient DeletedItemPath _deletedItem;
+
+    /**
+     * Get the implicit to-many join path to the
+     * <code>public.deleted_item</code> table
+     */
+    public DeletedItemPath deletedItem() {
+        if (_deletedItem == null)
+            _deletedItem = new DeletedItemPath(this, null, Keys.DELETED_ITEM__DELETED_ITEM_LIBRARY_ID_FKEY.getInverseKey());
+
+        return _deletedItem;
     }
 
     private transient BaseCollectablePath _baseCollectable;

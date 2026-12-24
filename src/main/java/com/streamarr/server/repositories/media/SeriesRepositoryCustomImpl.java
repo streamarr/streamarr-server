@@ -19,6 +19,7 @@ import static org.jooq.impl.DSL.select;
 import static org.jooq.impl.DSL.selectOne;
 
 import com.streamarr.server.domain.media.Series;
+import com.streamarr.server.domain.pagination.MediaFileFilter;
 import com.streamarr.server.domain.pagination.MediaFilter;
 import com.streamarr.server.domain.pagination.Row;
 import com.streamarr.server.domain.pagination.Seek;
@@ -73,7 +74,16 @@ public class SeriesRepositoryCustomImpl implements SeriesRepositoryCustom {
     return JooqQueryHelper.libraryCondition(filter.getLibraryId())
         .and(
             JooqQueryHelper.startLetterFilterCondition(filter.getStartLetter(), filter.getSortBy()))
+        .and(fileCondition(filter.getFileFilter()))
         .and(filterConditions(filter));
+  }
+
+  // A series has an added time exactly while one of its episodes has a file (ADR 0124).
+  private static Condition fileCondition(MediaFileFilter fileFilter) {
+    return switch (fileFilter) {
+      case ANY -> noCondition();
+      case WITH_FILES -> BASE_COLLECTABLE.ADDED_AT.isNotNull();
+    };
   }
 
   @Override
@@ -217,7 +227,7 @@ public class SeriesRepositoryCustomImpl implements SeriesRepositoryCustom {
   private Keyset<?> keysetOf(MediaFilter filter) {
     return switch (filter.getSortBy()) {
       case TITLE -> LibraryItemRows.keyset(JooqQueryHelper.titleSortField(), BASE_COLLECTABLE.ID);
-      case ADDED -> LibraryItemRows.keyset(BASE_COLLECTABLE.CREATED_ON, BASE_COLLECTABLE.ID);
+      case ADDED -> LibraryItemRows.added();
       case RELEASE_DATE -> LibraryItemRows.keyset(SERIES.FIRST_AIR_DATE, SERIES.ID);
       case RUNTIME -> LibraryItemRows.keyset(SERIES.RUNTIME, SERIES.ID);
       case LAST_WATCHED -> LibraryItemRows.keyset(lastWatchedAt(filter), BASE_COLLECTABLE.ID);

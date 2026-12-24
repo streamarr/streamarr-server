@@ -87,8 +87,12 @@ class FinishingStepsDiskSweepIT extends AbstractIntegrationTest {
             .libraryRepository(libraryRepository)
             .libraryFolderCheck(libraryFolderCheck)
             .orphanedMediaFileCleanupService(
-                new OrphanedMediaFileCleanupService(
-                    mediaFileRepository, movieService, sweepFileSystem, events))
+                OrphanedMediaFileCleanupService.builder()
+                    .mediaFileRepository(mediaFileRepository)
+                    .movieService(movieService)
+                    .fileSystem(sweepFileSystem)
+                    .events(events)
+                    .build())
             .transactionManager(transactionManager)
             .build();
   }

@@ -7,7 +7,8 @@ import lombok.NonNull;
 
 /** The value a list sorts an item by, typed so cursors and seeks never parse it again. */
 public sealed interface SortValue
-    permits SortValue.OfText,
+    permits SortValue.Added,
+        SortValue.OfText,
         SortValue.OfInstant,
         SortValue.OfDate,
         SortValue.OfNumber,
@@ -39,4 +40,6 @@ public sealed interface SortValue
               "Unsupported sort value type: " + value.getClass().getName());
     };
   }
+
+  record Added(Instant time, @NonNull String title) implements SortValue {}
 }

@@ -1,6 +1,5 @@
 package com.streamarr.server.repositories.media;
 
-import com.streamarr.server.domain.media.Episode;
 import com.streamarr.server.domain.media.MatchingFailure;
 import com.streamarr.server.domain.media.MediaFile;
 import com.streamarr.server.domain.media.MediaFileStatus;
@@ -36,8 +35,14 @@ public interface MediaFileRepositoryCustom {
   /** Counts the listed media files that still exist by their matching status. */
   Map<MediaFileStatus, Long> countStatuses(Collection<UUID> mediaFileIds);
 
-  /** Attaches the file using the episode's current listing, serialized with metadata refresh. */
-  MediaFileStatus attachToEpisode(MediaFile file, Episode episode, String filenameTitle);
+  /** Serializes last-file removal with version attachment in the caller's transaction. */
+  void lockItemsForFileRemoval(Collection<UUID> itemIds);
+
+  /**
+   * Locks the files in the caller's transaction and returns those that still belong to the item
+   * they had when they were read. Lock the items first, as an attachment does.
+   */
+  List<MediaFile> lockUnmovedFiles(Collection<MediaFile> files);
 
   List<Row<MediaFile>> unlistedEpisodeFilesBeyond(UUID libraryId, Seek seek);
 }

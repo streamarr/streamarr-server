@@ -10,6 +10,7 @@ import lombok.Builder;
 import lombok.EqualsAndHashCode;
 import lombok.Getter;
 import lombok.NoArgsConstructor;
+import lombok.NonNull;
 
 @Getter
 @EqualsAndHashCode
@@ -20,6 +21,7 @@ public class MediaFilter {
 
   @Builder.Default private final OrderMediaBy sortBy = OrderMediaBy.TITLE;
   @Builder.Default private final SortDirection sortDirection = SortDirection.ASC;
+  @NonNull @Builder.Default private final MediaFileFilter fileFilter = MediaFileFilter.ANY;
 
   private UUID libraryId;
   private UUID profileId;

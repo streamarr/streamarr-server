@@ -18,6 +18,7 @@ import com.streamarr.server.jooq.generated.routines.AssertRestrictedAccountHolds
 import com.streamarr.server.jooq.generated.routines.AssertRestrictedSharesSupervised;
 import com.streamarr.server.jooq.generated.routines.BumpHouseholdGuards;
 import com.streamarr.server.jooq.generated.routines.EsnIsBlocked;
+import com.streamarr.server.jooq.generated.routines.LibraryAddedOrder;
 import com.streamarr.server.jooq.generated.routines.UuidGenerateV1;
 import com.streamarr.server.jooq.generated.routines.UuidGenerateV1mc;
 import com.streamarr.server.jooq.generated.routines.UuidGenerateV3;
@@ -29,6 +30,8 @@ import com.streamarr.server.jooq.generated.routines.UuidNsOid;
 import com.streamarr.server.jooq.generated.routines.UuidNsUrl;
 import com.streamarr.server.jooq.generated.routines.UuidNsX500;
 
+import java.math.BigDecimal;
+import java.time.OffsetDateTime;
 import java.util.UUID;
 
 import org.jooq.Configuration;
@@ -291,6 +294,50 @@ public class Routines {
         EsnIsBlocked f = new EsnIsBlocked();
         f.setCandidateEsn(candidateEsn);
         f.setCandidateHouseholdId(candidateHouseholdId);
+
+        return f.asField();
+    }
+
+    /**
+     * Call <code>public.library_added_order</code>
+     */
+    public static BigDecimal libraryAddedOrder(
+          Configuration configuration
+        , OffsetDateTime arrival
+        , Boolean newestFirst
+    ) {
+        LibraryAddedOrder f = new LibraryAddedOrder();
+        f.setArrival(arrival);
+        f.setNewestFirst(newestFirst);
+
+        f.execute(configuration);
+        return f.getReturnValue();
+    }
+
+    /**
+     * Get <code>public.library_added_order</code> as a field.
+     */
+    public static Field<BigDecimal> libraryAddedOrder(
+          OffsetDateTime arrival
+        , Boolean newestFirst
+    ) {
+        LibraryAddedOrder f = new LibraryAddedOrder();
+        f.setArrival(arrival);
+        f.setNewestFirst(newestFirst);
+
+        return f.asField();
+    }
+
+    /**
+     * Get <code>public.library_added_order</code> as a field.
+     */
+    public static Field<BigDecimal> libraryAddedOrder(
+          Field<OffsetDateTime> arrival
+        , Field<Boolean> newestFirst
+    ) {
+        LibraryAddedOrder f = new LibraryAddedOrder();
+        f.setArrival(arrival);
+        f.setNewestFirst(newestFirst);
 
         return f.asField();
     }
