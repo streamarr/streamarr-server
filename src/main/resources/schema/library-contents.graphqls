@@ -4,9 +4,9 @@ state; these operations have no snapshot or readiness handshake. Selectable fiel
 are read at delivery and may reflect a later commit. Operations do not establish a
 global event order. See Subscription for transport errors, completion and recovery.
 
-On field errors, clients may treat the selected item and its edge as one atomic
+On field errors, clients may treat the selected item and its placement as one atomic
 update: preserve both cached entity fields and membership until shared query recovery
-succeeds, even if the edge is usable. This avoids writing failure-null fields or
+succeeds, even if the placement is usable. This avoids writing failure-null fields or
 inserting an incomplete card, at the cost of delaying a usable move or removal.
 Normal payloads still update entity and membership without a follow-up query.
 """
@@ -14,25 +14,28 @@ type LibraryItemChange {
     libraryId: ID!
     itemId: ID!
     kind: MediaType!
-    "Current selectable movie or series fields; null if the item has since been removed."
+    """
+    The current fields of the movie or series. Null when the server has none to give, as after a
+    failed read or a deletion before delivery. Null alone never says that the item was deleted.
+    libraryItemRemoved does.
+    """
     item: Media
     """
-    Current edge using the same sort and filter as the displayed
-    Library.items connection. TITLE startLetter is a seek anchor, not a membership
-    filter. Normalize item fields and reconcile edges
-    by itemId without rereading the query. In-range additions grow the window;
-    removals shrink it without backfilling.
+    Where the item is in the Library.items list with this sort and filter. Pass the arguments of
+    the displayed connection. TITLE startLetter is a seek anchor, not a membership
+    filter. Normalize item fields and place the item without rereading the query.
+    In-range additions grow the window; RemovedFromList shrinks it without backfilling.
     Preserve pagination anchors when a partial window becomes empty.
 
-    Null means the item is not in this view, unless this change has a field error.
-    Remove membership only for an explicitly resolved null edge with no error whose
-    response path starts at this change, including aliases and list indices. A
-    non-null edge with a null node is never a removal. An errored change preserves
-    cached entity fields and membership until shared query recovery succeeds.
-    Leaving a view does not evict the entity; only a deletion receipt does.
+    Null only when the server could not read the placement, and then the change has an
+    error. Keep the item where it is, as for a MediaEdge with a null node, until shared query
+    recovery succeeds.
     """
-    edge(sort: MediaSort, filter: MediaFilter): MediaEdge
+    placement(sort: MediaSort, filter: MediaFilter): LibraryItemPlacement
 }
+
+"The item's edge in the list, or RemovedFromList."
+union LibraryItemPlacement = MediaEdge | RemovedFromList
 
 extend type Subscription {
     """
@@ -46,7 +49,7 @@ extend type Subscription {
     affected movie or parent series. Watch-state changes reach only the authenticated
     connection's selected Profile; other changes reach all subscribed Profiles, with
     watch-state fields resolved for each subscriber. Update the initially queried
-    Library.items state using item and edge. Requires a selected Profile and
+    Library.items state using item and placement. Requires a selected Profile and
     ViewProfileActivity permission for that Profile, as libraryItemAdded does.
     """
     libraryItemUpdated(libraryId: ID!): LibraryItemChange

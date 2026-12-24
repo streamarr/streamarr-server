@@ -235,6 +235,16 @@ interface OrderedEdge {
     orderKey: String!
 }
 
+"""
+The item is not in the list now. Remove it from the list and keep its cached fields. The server
+does not know what a client shows, so this can also name an item that was never in the list. Only
+libraryItemRemoved and libraryRemoved say that the server deleted something.
+"""
+type RemovedFromList {
+    "The id of the item, which its edge in the list carries as node.id."
+    nodeId: ID!
+}
+
 type MediaEdge implements OrderedEdge {
     "Server ordering key. Compare bytewise ascending within the same sort and filter, including DESC sorts."
     orderKey: String!

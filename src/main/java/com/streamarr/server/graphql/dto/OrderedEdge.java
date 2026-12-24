@@ -7,7 +7,7 @@ import lombok.NonNull;
 
 public record OrderedEdge<T>(
     @NonNull T node, @NonNull ConnectionCursor cursor, @NonNull MediaOrder order)
-    implements Edge<T> {
+    implements Edge<T>, ListPlacement {
   @Override
   public T getNode() {
     return node;

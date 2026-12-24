@@ -17,12 +17,10 @@ public record ActiveStreamDto(
     String state,
     PlaybackDecisionDto decision,
     MediaTimeRangeDto producedRange,
-    List<String> workers) {
+    List<String> workers)
+    implements ActiveStreamChangeDto {
 
   public record ProfileDto(String id, String name) {}
-
-  /** {@code activeStream} is null once the stream ended or failed. */
-  public record ChangeDto(String playbackSessionId, ActiveStreamDto activeStream) {}
 
   public static ActiveStreamDto from(ActiveStream stream) {
     var timeline = stream.timeline();

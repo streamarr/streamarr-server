@@ -123,13 +123,11 @@
             "i01"
           ]
         },
-        "change": {
-          "itemId": "i01",
-          "edge": {
-            "orderKey": "90",
-            "node": {
-              "id": "i01"
-            }
+        "placement": {
+          "__typename": "ContinueWatchingEdge",
+          "orderKey": "90",
+          "node": {
+            "id": "i01"
           }
         }
       },
@@ -173,13 +171,11 @@
             "i20"
           ]
         },
-        "change": {
-          "itemId": "head",
-          "edge": {
-            "orderKey": "00",
-            "node": {
-              "id": "head"
-            }
+        "placement": {
+          "__typename": "ContinueWatchingEdge",
+          "orderKey": "00",
+          "node": {
+            "id": "head"
           }
         }
       },
@@ -223,13 +219,11 @@
             "i20"
           ]
         },
-        "change": {
-          "itemId": "head",
-          "edge": {
-            "orderKey": "00",
-            "node": {
-              "id": "head"
-            }
+        "placement": {
+          "__typename": "ContinueWatchingEdge",
+          "orderKey": "00",
+          "node": {
+            "id": "head"
           }
         }
       },
@@ -273,13 +267,11 @@
             "i20"
           ]
         },
-        "change": {
-          "itemId": "tail",
-          "edge": {
-            "orderKey": "99",
-            "node": {
-              "id": "tail"
-            }
+        "placement": {
+          "__typename": "ContinueWatchingEdge",
+          "orderKey": "99",
+          "node": {
+            "id": "tail"
           }
         }
       },
@@ -321,9 +313,9 @@
             "i20"
           ]
         },
-        "change": {
-          "itemId": "i05",
-          "edge": null
+        "placement": {
+          "__typename": "RemovedFromList",
+          "nodeId": "i05"
         }
       },
       {
@@ -366,13 +358,11 @@
             "tail"
           ]
         },
-        "change": {
-          "itemId": "tail",
-          "edge": {
-            "orderKey": "99",
-            "node": {
-              "id": "tail"
-            }
+        "placement": {
+          "__typename": "ContinueWatchingEdge",
+          "orderKey": "99",
+          "node": {
+            "id": "tail"
           }
         }
       },
@@ -414,9 +404,9 @@
             "tail"
           ]
         },
-        "change": {
-          "itemId": "head",
-          "edge": null
+        "placement": {
+          "__typename": "RemovedFromList",
+          "nodeId": "head"
         }
       }
     ]
@@ -602,10 +592,10 @@
   "edgeCases": [
     {
       "name": "explicit nonmembership removes only the named item",
-      "changes": [
+      "placements": [
         {
-          "itemId": "a",
-          "edge": null
+          "__typename": "RemovedFromList",
+          "nodeId": "a"
         }
       ],
       "errorPaths": [],
@@ -614,15 +604,12 @@
       ]
     },
     {
-      "name": "a failed edge preserves membership while its sibling leaves",
-      "changes": [
+      "name": "a failed placement preserves membership while its sibling leaves",
+      "placements": [
+        null,
         {
-          "itemId": "a",
-          "edge": null
-        },
-        {
-          "itemId": "b",
-          "edge": null
+          "__typename": "RemovedFromList",
+          "nodeId": "b"
         }
       ],
       "errorPaths": [
@@ -630,7 +617,6 @@
           "watchStateChanged",
           "continueWatching",
           0,
-          "edge",
           "orderKey"
         ]
       ],
@@ -640,17 +626,15 @@
     },
     {
       "name": "a null node is not a removal",
-      "changes": [
+      "placements": [
         {
-          "itemId": "a",
-          "edge": {
-            "orderKey": "10",
-            "node": null
-          }
+          "__typename": "ContinueWatchingEdge",
+          "orderKey": "10",
+          "node": null
         },
         {
-          "itemId": "b",
-          "edge": null
+          "__typename": "RemovedFromList",
+          "nodeId": "b"
         }
       ],
       "errorPaths": [],
@@ -659,8 +643,22 @@
       ]
     },
     {
-      "name": "failed change list preserves the shelf and usable items",
-      "changes": null,
+      "name": "a null placement is not a removal, even when no error names it",
+      "placements": [
+        null,
+        {
+          "__typename": "RemovedFromList",
+          "nodeId": "b"
+        }
+      ],
+      "errorPaths": [],
+      "expected": [
+        "a"
+      ]
+    },
+    {
+      "name": "a failed list of placements preserves the shelf and usable items",
+      "placements": null,
       "errorPaths": [
         [
           "watchStateChanged",
@@ -673,34 +671,45 @@
       ]
     },
     {
-      "name": "ancestor error protects all changes",
-      "changes": [
+      "name": "an edge whose card lost a field keeps the item's place while its sibling applies",
+      "placements": [
         {
-          "itemId": "a",
-          "edge": null
+          "__typename": "ContinueWatchingEdge",
+          "orderKey": "z",
+          "node": {
+            "id": "a",
+            "selectedProfileState": null
+          }
         },
         {
-          "itemId": "b",
-          "edge": null
+          "__typename": "ContinueWatchingEdge",
+          "orderKey": "aa",
+          "node": {
+            "id": "c"
+          }
         }
       ],
       "errorPaths": [
         [
           "watchStateChanged",
-          "continueWatching"
+          "continueWatching",
+          0,
+          "node",
+          "selectedProfileState"
         ]
       ],
       "expected": [
         "a",
+        "c",
         "b"
       ]
     },
     {
       "name": "an item error does not block usable membership",
-      "changes": [
+      "placements": [
         {
-          "itemId": "a",
-          "edge": null
+          "__typename": "RemovedFromList",
+          "nodeId": "a"
         }
       ],
       "errorPaths": [

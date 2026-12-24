@@ -448,7 +448,7 @@ class LibraryContentsSubscriptionIT extends AbstractScanningIntegrationTest {
             "libraryItemRemoved",
             "itemId",
             "recentlyAddedMediaChanged",
-            "movieOrSeriesId",
+            "libraryId",
             "libraryItemCountChanged",
             "id");
     fields.forEach((field, selection) -> {
@@ -712,7 +712,7 @@ class LibraryContentsSubscriptionIT extends AbstractScanningIntegrationTest {
         """
         subscription { libraryItemUpdated(libraryId: "%s") {
           itemId item { ... on Series { seasons { episodes { id files { id } } } } }
-          edge(sort:{by:ADDED,direction:DESC}) {orderKey node {... on Series {addedAt}}}
+          placement(sort:{by:ADDED,direction:DESC}) {... on MediaEdge {orderKey node {... on Series {addedAt}}}}
         } }
         """
             .formatted(library.getId()));
@@ -732,22 +732,24 @@ class LibraryContentsSubscriptionIT extends AbstractScanningIntegrationTest {
 
     var arrival =
         mediaSocket.nextMessageFor("recently-added").at("/payload/data/recentlyAddedMediaChanged");
-    assertThat(arrival.at("/edge/node/id").asString()).isEqualTo(series.getId().toString());
-    assertThat(arrival.at("/edge/node/item/__typename").asString()).isEqualTo("Episode");
-    var edge = added.at("/payload/data/libraryItemUpdated/edge");
+    assertThat(arrival.at("/placement/node/id").asString()).isEqualTo(series.getId().toString());
+    assertThat(arrival.at("/placement/node/item/__typename").asString()).isEqualTo("Episode");
+    var edge = added.at("/payload/data/libraryItemUpdated/placement");
     assertThat(edge.at("/node/addedAt").asString())
-        .isEqualTo(arrival.at("/edge/node/addedAt").asString());
-    assertThat(edge.path("orderKey").asString()).isEqualTo(arrival.at("/edge/orderKey").asString());
+        .isEqualTo(arrival.at("/placement/node/addedAt").asString());
+    assertThat(edge.path("orderKey").asString())
+        .isEqualTo(arrival.at("/placement/orderKey").asString());
     Files.delete(file);
     operations.scanToEnd(library.getId());
 
     var lost = mediaSocket.nextMessageFor("recently-added").path("payload");
     assertThat(lost.has("errors")).as(lost.toPrettyString()).isFalse();
     var change = lost.at("/data/recentlyAddedMediaChanged");
-    assertThat(change.path("movieOrSeriesId").asString()).isEqualTo(series.getId().toString());
-    assertThat(change.path("edge").isNull()).isTrue();
+    assertThat(change.at("/placement/__typename").asString()).isEqualTo("RemovedFromList");
+    assertThat(change.at("/placement/nodeId").asString()).isEqualTo(series.getId().toString());
     var removed = socket.nextMessageFor("episodes");
-    assertThat(removed.at("/payload/data/libraryItemUpdated/edge/node/addedAt").isNull()).isTrue();
+    assertThat(removed.at("/payload/data/libraryItemUpdated/placement/node/addedAt").isNull())
+        .isTrue();
     assertThat(removed.at("/payload/data/libraryItemUpdated/itemId").asString())
         .isEqualTo(series.getId().toString());
     assertThat(removed.at("/payload/data/libraryItemUpdated/item/seasons")).isEmpty();
@@ -896,7 +898,7 @@ class LibraryContentsSubscriptionIT extends AbstractScanningIntegrationTest {
   private static String identifierOf(String field) {
     return switch (field) {
       case "libraryItemCountChanged" -> "id";
-      case "recentlyAddedMediaChanged" -> "movieOrSeriesId";
+      case "recentlyAddedMediaChanged" -> "libraryId";
       default -> "itemId";
     };
   }
@@ -991,19 +993,20 @@ class LibraryContentsSubscriptionIT extends AbstractScanningIntegrationTest {
     var movie = movies.findByLibrary_Id(library.getId()).getFirst();
     assertThat(change.path("__typename").asString()).isEqualTo("RecentlyAddedMediaChange");
     assertThat(change.path("libraryId").asString()).isEqualTo(library.getId().toString());
-    assertThat(change.path("movieOrSeriesId").asString()).isEqualTo(movie.getId().toString());
-    assertThat(change.at("/edge/node/item/__typename").asString()).isEqualTo("Movie");
+    assertThat(change.at("/placement/node/id").asString()).isEqualTo(movie.getId().toString());
+    assertThat(change.at("/placement/node/item/__typename").asString()).isEqualTo("Movie");
     try (var http =
         new GraphQlHttpTestClient(URI.create("http://localhost:%d/graphql".formatted(port)))) {
       var result =
           http.execute(
               auth.profileBearer(identity),
               """
-              { library(id:"%s"){recentlyAdded(first:1){edges{cursor orderKey node{id addedAt episodeCount item{__typename}} }}}}
+              { library(id:"%s"){recentlyAdded(first:1){edges{__typename cursor orderKey node{id addedAt episodeCount item{__typename}} }}}}
               """
                   .formatted(library.getId()));
       assertThat(result.has("errors")).as(result.toPrettyString()).isFalse();
-      assertThat(change.path("edge")).isEqualTo(result.at("/data/library/recentlyAdded/edges/0"));
+      assertThat(change.path("placement"))
+          .isEqualTo(result.at("/data/library/recentlyAdded/edges/0"));
     }
   }
 
@@ -1015,8 +1018,12 @@ class LibraryContentsSubscriptionIT extends AbstractScanningIntegrationTest {
         "recently-added",
         """
         subscription {recentlyAddedMediaChanged(libraryId:"%s") {
-          __typename libraryId movieOrSeriesId
-          edge {cursor orderKey node {id addedAt episodeCount item {__typename}}}
+          __typename libraryId
+          placement {
+            __typename
+            ... on RecentlyAddedEdge {cursor orderKey node {id addedAt episodeCount item {__typename}}}
+            ... on RemovedFromList {nodeId}
+          }
         }}
         """
             .formatted(library.getId()));
@@ -1080,7 +1087,7 @@ class LibraryContentsSubscriptionIT extends AbstractScanningIntegrationTest {
     socket.subscribe(
         "invalid",
         """
-        subscription { recentlyAddedMediaChanged(libraryId: "not-a-uuid") { movieOrSeriesId } }
+        subscription { recentlyAddedMediaChanged(libraryId: "not-a-uuid") { libraryId } }
         """);
 
     var refusal = socket.nextMessageFor("invalid");

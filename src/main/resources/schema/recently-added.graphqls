@@ -22,14 +22,16 @@ union RecentlyAddedItem = Movie | Series | Season | Episode
 
 type RecentlyAddedMediaChange {
     libraryId: ID!
-    movieOrSeriesId: ID!
     """
-    The current query edge. An explicit null edge without errors removes only shelf
-    membership. Preserve cached state on field errors or a null node. Only
-    libraryItemRemoved evicts the movie or series.
+    Where the media is in the library's recentlyAdded list. Null only when the server could not
+    read the placement, and then the change has an error. Keep the media where it is, as for a
+    RecentlyAddedEdge with a null node, until shared query recovery succeeds.
     """
-    edge: RecentlyAddedEdge
+    placement: RecentlyAddedPlacement
 }
+
+"The media's edge in the list, or RemovedFromList."
+union RecentlyAddedPlacement = RecentlyAddedEdge | RemovedFromList
 
 extend type Subscription {
     "Committed changes for a selected Profile with ViewProfileActivity. Library removal completes the operation."

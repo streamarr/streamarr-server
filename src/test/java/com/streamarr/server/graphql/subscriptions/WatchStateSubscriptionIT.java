@@ -63,7 +63,11 @@ class WatchStateSubscriptionIT extends AbstractIntegrationTest {
       subscription {
         watchStateChanged {
           continueWatching {
-            itemId edge { cursor orderKey node { ... on Movie { id title } ... on Episode { id title } } }
+            __typename
+            ... on ContinueWatchingEdge {
+              cursor orderKey node { ... on Movie { id title } ... on Episode { id title } }
+            }
+            ... on RemovedFromList { nodeId }
           }
           items {
             __typename
@@ -133,14 +137,13 @@ class WatchStateSubscriptionIT extends AbstractIntegrationTest {
     var changes = added.path("continueWatching");
     assertThat(changes.isArray()).isTrue();
     assertThat(changes.size()).isEqualTo(1);
-    assertThat(changes.get(0).path("itemId").asString()).isEqualTo(episode.getId().toString());
-    var edge = changes.get(0).path("edge");
+    var edge = changes.get(0);
     assertThat(edge.path("orderKey").asString()).isNotBlank();
     assertThat(edge.at("/node/id").asString()).isEqualTo(episode.getId().toString());
     var query =
         """
         { continueWatching(first: 12) {
-          edges { cursor orderKey node { ... on Episode { id title } } }
+          edges { __typename cursor orderKey node { ... on Episode { id title } } }
         } }
         """;
     var shelf = http.execute(reporter, query);
@@ -160,9 +163,10 @@ class WatchStateSubscriptionIT extends AbstractIntegrationTest {
                 .at("/selectedProfileState/watchState/watchStatus")
                 .asString())
         .isEqualTo("WATCHED");
-    assertThat(removed.at("/continueWatching/0/itemId").asString())
+    assertThat(removed.at("/continueWatching/0/__typename").asString())
+        .isEqualTo("RemovedFromList");
+    assertThat(removed.at("/continueWatching/0/nodeId").asString())
         .isEqualTo(episode.getId().toString());
-    assertThat(removed.at("/continueWatching/0/edge").isNull()).isTrue();
     var afterRemoval = http.execute(reporter, query);
     assertThat(afterRemoval.path("errors").isMissingNode()).isTrue();
     assertThat(afterRemoval.at("/data/continueWatching/edges").isArray()).isTrue();

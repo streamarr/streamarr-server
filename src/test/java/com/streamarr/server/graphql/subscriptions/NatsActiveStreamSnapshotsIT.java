@@ -117,14 +117,14 @@ class NatsActiveStreamSnapshotsIT extends AbstractIntegrationTest {
     try (var socket = GraphQlTransportWsTestClient.connectWithBearer(port, admin)) {
       socket.subscribe(
           "streams",
-          "subscription { activeStreamsChanged { playbackSessionId activeStream { %s } } }"
+          "subscription { activeStreamsChanged { ... on ActiveStream { %s } } }"
               .formatted(STREAM_FIELDS));
       activeSubscriptions.awaitCount("activeStreamsChanged", 1);
       // The other instance publishes its snapshot again every interval until this one lists it.
       NatsTraffic.publishUntil(
           otherProcess, SUBJECT, snapshot, () -> listed(admin, playbackId).isPresent());
 
-      var started = nextChange(socket, playbackId).path("activeStream");
+      var started = nextChange(socket, playbackId);
       var stream = listed(admin, playbackId).orElseThrow();
 
       assertThat(started).isEqualTo(stream);

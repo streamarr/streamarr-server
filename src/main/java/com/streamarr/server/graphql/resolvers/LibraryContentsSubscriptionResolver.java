@@ -3,13 +3,16 @@ package com.streamarr.server.graphql.resolvers;
 import com.netflix.graphql.dgs.DgsComponent;
 import com.netflix.graphql.dgs.DgsData;
 import com.netflix.graphql.dgs.DgsSubscription;
+import com.netflix.graphql.dgs.DgsTypeResolver;
 import com.netflix.graphql.dgs.InputArgument;
 import com.streamarr.server.domain.BaseCollectable;
 import com.streamarr.server.domain.Library;
 import com.streamarr.server.exceptions.InvalidIdException;
 import com.streamarr.server.graphql.cursor.LibraryItemCursors;
 import com.streamarr.server.graphql.cursor.RelayConnectionAdapter;
+import com.streamarr.server.graphql.dto.ListPlacement;
 import com.streamarr.server.graphql.dto.OrderedEdge;
+import com.streamarr.server.graphql.dto.RemovedFromList;
 import com.streamarr.server.graphql.inputs.MediaFilterInput;
 import com.streamarr.server.graphql.inputs.MediaFilterMapper;
 import com.streamarr.server.graphql.inputs.MediaFilterRequest;
@@ -51,7 +54,7 @@ public class LibraryContentsSubscriptionResolver {
   }
 
   @DgsData(parentType = "LibraryItemChange")
-  public Optional<OrderedEdge<BaseCollectable<?>>> edge(
+  public ListPlacement placement(
       @InputArgument MediaSortInput sort,
       @InputArgument MediaFilterInput filter,
       DataFetchingEnvironment environment) {
@@ -66,11 +69,20 @@ public class LibraryContentsSubscriptionResolver {
                 .build());
     return contents
         .findMatchingRow(change, effectiveFilter)
-        .map(row ->
+        .<ListPlacement>map(row ->
             connections.toEdge(
                 row,
                 LibraryItemCursors.listOf(effectiveFilter),
-                LibraryItemCursors.orderOf(effectiveFilter)));
+                LibraryItemCursors.orderOf(effectiveFilter)))
+        .orElseGet(() -> new RemovedFromList(change.itemId()));
+  }
+
+  @DgsTypeResolver(name = "LibraryItemPlacement")
+  public String placementType(ListPlacement placement) {
+    return switch (placement) {
+      case OrderedEdge<?> _ -> "MediaEdge";
+      case RemovedFromList _ -> "RemovedFromList";
+    };
   }
 
   @DgsSubscription

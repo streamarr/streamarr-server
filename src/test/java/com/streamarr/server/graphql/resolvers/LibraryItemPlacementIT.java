@@ -124,7 +124,7 @@ class LibraryItemPlacementIT extends AbstractIntegrationTest {
         "minute",
         """
         subscription { libraryItemUpdated(libraryId: "%s") {
-          itemId edge(%s) { cursor orderKey node { ... on Movie { id } ... on Series { id } } }
+          itemId placement(%s) { ... on MediaEdge { cursor orderKey node { ... on Movie { id } ... on Series { id } } } }
         } }
         """
             .formatted(change.libraryId(), arguments));
@@ -134,9 +134,9 @@ class LibraryItemPlacementIT extends AbstractIntegrationTest {
     assertThat(message.at("/payload").has("errors")).as(message.toPrettyString()).isFalse();
     assertThat(message.at("/payload/data/libraryItemUpdated/itemId").asString())
         .isEqualTo(change.itemId().toString());
-    assertThat(message.at("/payload/data/libraryItemUpdated/edge/node/id").asString())
+    assertThat(message.at("/payload/data/libraryItemUpdated/placement/node/id").asString())
         .isEqualTo(change.itemId().toString());
-    return message.at("/payload/data/libraryItemUpdated/edge");
+    return message.at("/payload/data/libraryItemUpdated/placement");
   }
 
   @ParameterizedTest
@@ -265,7 +265,7 @@ class LibraryItemPlacementIT extends AbstractIntegrationTest {
           "hash",
           """
           subscription { libraryItemUpdated(libraryId: "%s") {
-            edge(%s) { cursor orderKey node { ... on Movie { id } ... on Series { id } } }
+            placement(%s) { ... on MediaEdge { cursor orderKey node { ... on Movie { id } ... on Series { id } } } }
           } }
           """
               .formatted(library.getId(), arguments));
@@ -281,7 +281,7 @@ class LibraryItemPlacementIT extends AbstractIntegrationTest {
 
       var message = socket.nextMessageFor("hash");
       assertThat(message.at("/payload").has("errors")).as(message.toPrettyString()).isFalse();
-      var edge = message.at("/payload/data/libraryItemUpdated/edge");
+      var edge = message.at("/payload/data/libraryItemUpdated/placement");
       assertThat(edge.path("orderKey").asString())
           .isLessThan(landing.at("/data/library/items/edges/0/orderKey").asString());
       var above =
@@ -448,10 +448,10 @@ class LibraryItemPlacementIT extends AbstractIntegrationTest {
           """
           subscription { libraryItemUpdated(libraryId: "%s") {
             itemId item { ... on Movie { title } }
-            edge(sort: {by: TITLE, direction: ASC}, filter: {unmatched: true}) {
-              cursor orderKey node { ... on Movie { id title } }
+            placement(sort: {by: TITLE, direction: ASC}, filter: {unmatched: true}) {
+              ... on MediaEdge { cursor orderKey node { ... on Movie { id title } } }
             }
-            excluded: edge(filter: {years: [1900]}) { cursor orderKey node { ... on Movie { id title } } }
+            excluded: placement(filter: {years: [1900]}) { __typename ... on RemovedFromList { nodeId } }
           } }
           """
               .formatted(library.getId()));
@@ -468,12 +468,13 @@ class LibraryItemPlacementIT extends AbstractIntegrationTest {
       var message = socket.nextMessageFor("placement");
       assertThat(message.path("payload").has("errors")).as(message.toPrettyString()).isFalse();
       var update = message.at("/payload/data/libraryItemUpdated");
-      var edge = update.path("edge");
+      var edge = update.path("placement");
       assertThat(edge.at("/node/id").asString()).isEqualTo(changed.getId().toString());
       assertThat(edge.at("/node/title").asString()).isEqualTo("Bravo");
       assertThat(update.at("/item/title").asString()).isEqualTo("Bravo");
       assertThat(edge.path("orderKey").asString()).isGreaterThan(firstKey);
-      assertThat(update.path("excluded").isNull()).isTrue();
+      assertThat(update.at("/excluded/__typename").asString()).isEqualTo("RemovedFromList");
+      assertThat(update.at("/excluded/nodeId").asString()).isEqualTo(changed.getId().toString());
       var after =
           http.execute(
               bearer,
@@ -650,10 +651,10 @@ class LibraryItemPlacementIT extends AbstractIntegrationTest {
           """
           subscription { libraryItemUpdated(libraryId: "%s") {
             itemId kind item { ... on Series { selectedProfileState { watchState { watchStatus lastWatchedAt } } } }
-            edge(sort: {by: LAST_WATCHED, direction: DESC}, filter: {watchStatus: WATCHED}) {
-              cursor orderKey node { ... on Series { id } }
+            placement(sort: {by: LAST_WATCHED, direction: DESC}, filter: {watchStatus: WATCHED}) {
+              ... on MediaEdge { cursor orderKey node { ... on Series { id } } }
             }
-            excluded: edge(filter: {watchStatus: UNWATCHED}) { cursor }
+            excluded: placement(filter: {watchStatus: UNWATCHED}) { __typename ... on RemovedFromList { nodeId } }
           } }
           """
               .formatted(library.getId()));
@@ -671,8 +672,9 @@ class LibraryItemPlacementIT extends AbstractIntegrationTest {
       var change = message.at("/payload/data/libraryItemUpdated");
       assertThat(change.path("itemId").asString()).isEqualTo(series.getId().toString());
       assertThat(change.path("kind").asString()).isEqualTo("SERIES");
-      assertThat(change.at("/edge/node/id").asString()).isEqualTo(series.getId().toString());
-      assertThat(change.path("excluded").isNull()).isTrue();
+      assertThat(change.at("/placement/node/id").asString()).isEqualTo(series.getId().toString());
+      assertThat(change.at("/excluded/__typename").asString()).isEqualTo("RemovedFromList");
+      assertThat(change.at("/excluded/nodeId").asString()).isEqualTo(series.getId().toString());
       assertThat(change.at("/item/selectedProfileState/watchState/watchStatus").asString())
           .isEqualTo("WATCHED");
       var query =
@@ -687,7 +689,7 @@ class LibraryItemPlacementIT extends AbstractIntegrationTest {
       assertThat(query.has("errors")).as(query.toPrettyString()).isFalse();
       assertThat(query.at("/data/library/items/edges/0/node/id").asString())
           .isEqualTo(series.getId().toString());
-      assertThat(query.at("/data/library/items/edges/0")).isEqualTo(change.at("/edge"));
+      assertThat(query.at("/data/library/items/edges/0")).isEqualTo(change.at("/placement"));
     } finally {
       new ActiveSubscriptions(metrics).awaitNoneActive();
       auth.deleteIdentity(identity);

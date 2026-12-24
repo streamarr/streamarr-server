@@ -8,17 +8,15 @@ import graphql.language.FieldDefinition;
 import graphql.language.NonNullType;
 import graphql.language.ObjectTypeDefinition;
 import graphql.language.TypeName;
-import graphql.schema.idl.SchemaParser;
+import graphql.language.UnionTypeDefinition;
 import graphql.schema.idl.TypeDefinitionRegistry;
-import java.io.IOException;
-import java.nio.file.Files;
-import java.nio.file.Path;
 import java.util.List;
 import java.util.stream.Stream;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.CsvSource;
 import org.junit.jupiter.params.provider.MethodSource;
 
 /** The subscription schema contract from ADR 0042. */
@@ -26,7 +24,7 @@ import org.junit.jupiter.params.provider.MethodSource;
 @DisplayName("Subscription Contract Tests")
 class SubscriptionContractTest {
 
-  private static final TypeDefinitionRegistry SCHEMA = loadSchema();
+  private static final TypeDefinitionRegistry SCHEMA = ServerSchema.load();
   private static final List<String> SERVER_ADMIN_FIELDS =
       List.of("libraryStatusChanged", "activeStreamsChanged");
   private static final List<String> PLAYBACK_FIELDS =
@@ -139,7 +137,8 @@ class SubscriptionContractTest {
   void shouldDeliverNonNullListOfNullableItemsWhenWatchStateChangeIsDelivered() {
     assertThat(objectType("WatchStateChange").getFieldDefinitions())
         .extracting(field -> field.getName() + ": " + AstPrinter.printAst(field.getType()))
-        .containsExactly("items: [WatchStateItem]!", "continueWatching: [ContinueWatchingChange]");
+        .containsExactly(
+            "items: [WatchStateItem]!", "continueWatching: [ContinueWatchingPlacement]");
   }
 
   @Test
@@ -167,20 +166,42 @@ class SubscriptionContractTest {
   }
 
   @Test
-  @DisplayName("Should expose Continue Watching membership on edges instead of media nodes")
-  void shouldExposeContinueWatchingMembershipOnEdgesInsteadOfMediaNodes() {
+  @DisplayName(
+      "Should leave Continue Watching membership to placements when a movie or episode is"
+          + " described")
+  void shouldLeaveContinueWatchingMembershipToPlacementsWhenAMovieOrEpisodeIsDescribed() {
     for (var type : List.of("Movie", "Episode")) {
       assertThat(objectType(type).getFieldDefinitions())
           .extracting(FieldDefinition::getName)
-          .doesNotContain("continueWatchingPosition");
+          .filteredOn(name -> name.startsWith("continueWatching"))
+          .isEmpty();
     }
+  }
 
-    assertThat(SCHEMA.getType("ContinueWatchingPosition")).isEmpty();
-    assertThat(objectType("ContinueWatchingChange").getFieldDefinitions())
-        .filteredOn(field -> field.getName().equals("edge"))
-        .singleElement()
-        .satisfies(field ->
-            assertThat(AstPrinter.printAst(field.getType())).isEqualTo("ContinueWatchingEdge"));
+  @ParameterizedTest(name = "Should let {0} be only {1}")
+  @CsvSource(
+      delimiter = '|',
+      textBlock =
+          """
+          ActiveStreamChange        | ActiveStream, EndedActiveStream
+          ContinueWatchingPlacement | ContinueWatchingEdge, RemovedFromList
+          LibraryItemPlacement      | MediaEdge, RemovedFromList
+          RecentlyAddedPlacement    | RecentlyAddedEdge, RemovedFromList
+          """)
+  @DisplayName("Should give a removal its own type when a change can remove an item")
+  void shouldGiveARemovalItsOwnTypeWhenAChangeCanRemoveAnItem(String union, String members) {
+    assertThat(unionType(union).getMemberTypes())
+        .extracting(AstPrinter::printAst)
+        .containsExactly(members.split(", "));
+  }
+
+  @ParameterizedTest(name = "Should name what is gone by {1} in {0}")
+  @CsvSource({"EndedActiveStream, playbackSessionId", "RemovedFromList, nodeId"})
+  @DisplayName("Should name what is gone by its id alone when a change removes an item")
+  void shouldNameWhatIsGoneByItsIdAloneWhenAChangeRemovesAnItem(String type, String id) {
+    assertThat(objectType(type).getFieldDefinitions())
+        .extracting(field -> field.getName() + ": " + AstPrinter.printAst(field.getType()))
+        .containsExactly(id + ": ID!");
   }
 
   private static List<FieldDefinition> subscriptionFields() {
@@ -204,6 +225,12 @@ class SubscriptionContractTest {
         .orElseThrow(() -> new AssertionError(name + " is not in the schema"));
   }
 
+  private static UnionTypeDefinition unionType(String name) {
+    return SCHEMA
+        .getType(name, UnionTypeDefinition.class)
+        .orElseThrow(() -> new AssertionError(name + " is not a union in the schema"));
+  }
+
   private static String descriptionOf(ObjectTypeDefinition type) {
     return textOf(type.getDescription());
   }
@@ -215,28 +242,5 @@ class SubscriptionContractTest {
   private static String textOf(Description description) {
     assertThat(description).as("a description").isNotNull();
     return description.getContent();
-  }
-
-  private static TypeDefinitionRegistry loadSchema() {
-    var registry = new TypeDefinitionRegistry();
-    var parser = new SchemaParser();
-    try (Stream<Path> files = Files.list(Path.of("src/main/resources/schema"))) {
-      files
-          .filter(file -> file.toString().endsWith(".graphqls"))
-          .sorted()
-          .forEach(file -> registry.merge(parser.parse(read(file))));
-    } catch (IOException e) {
-      throw new IllegalStateException("schema directory is unreadable", e);
-    }
-
-    return registry;
-  }
-
-  private static String read(Path file) {
-    try {
-      return Files.readString(file);
-    } catch (IOException e) {
-      throw new IllegalStateException("schema file is unreadable: " + file, e);
-    }
   }
 }

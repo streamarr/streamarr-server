@@ -44,6 +44,7 @@ import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Named;
 import org.junit.jupiter.api.Tag;
+import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.Arguments;
 import org.junit.jupiter.params.provider.MethodSource;
@@ -170,11 +171,36 @@ class RecentlyAddedResolverTest {
       var failed = subscriber.delivered.getFirst();
       assertThat(failed.getErrors())
           .extracting(error -> error.getPath().getLast())
-          .containsExactly("edge");
-      assertThat(changeIn(failed)).containsEntry("movieOrSeriesId", id).containsEntry("edge", null);
+          .containsExactly("placement");
+      assertThat(changeIn(failed)).containsEntry("placement", null);
       var current = subscriber.delivered.getLast();
       assertThat(current.getErrors()).isEmpty();
-      assertThat(changeIn(current)).containsEntry("edge", Map.of("node", Map.of("id", id)));
+      assertThat(changeIn(current))
+          .containsEntry(
+              "placement", Map.of("__typename", "RecentlyAddedEdge", "node", Map.of("id", id)));
+    }
+  }
+
+  @Test
+  @DisplayName("Should remove a movie from the list when its last file is gone")
+  void shouldRemoveAMovieFromTheListWhenItsLastFileIsGone() {
+    var library = LIBRARIES.save(LibraryFixtureCreator.buildFakeLibrary());
+    var movie = playableMovie(library);
+
+    try (var subscriber = subscribe(library)) {
+      movie.getFiles().clear();
+      MOVIES.save(movie);
+      announceChange(library, movie);
+
+      assertThat(subscriber.delivered)
+          .singleElement()
+          .satisfies(change -> {
+            assertThat(change.getErrors()).isEmpty();
+            assertThat(changeIn(change))
+                .containsEntry(
+                    "placement",
+                    Map.of("__typename", "RemovedFromList", "nodeId", movie.getId().toString()));
+          });
     }
   }
 
@@ -217,8 +243,11 @@ class RecentlyAddedResolverTest {
             """
             subscription {
               recentlyAddedMediaChanged(libraryId: "%s") {
-                movieOrSeriesId
-                edge { node { id } }
+                placement {
+                  __typename
+                  ... on RecentlyAddedEdge { node { id } }
+                  ... on RemovedFromList { nodeId }
+                }
               }
             }
             """
