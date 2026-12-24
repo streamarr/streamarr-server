@@ -15,7 +15,7 @@ import reactor.core.scheduler.Scheduler;
  * Routes one subscription field's values to the operations registered for one key, such as a
  * Profile id, as {@link SubscriptionBroadcaster} does. The field's gauge is never tagged by key.
  */
-public final class KeyedSubscriptionBroadcaster<K, T> {
+public final class KeyedSubscriptionBroadcaster<K, T> implements NatsFedOperations {
 
   private final Map<K, Set<FluxSink<T>>> registrationsByKey = new ConcurrentHashMap<>();
   private final Set<FluxSink<T>> registrationsWithoutKey = ConcurrentHashMap.newKeySet();
@@ -96,6 +96,7 @@ public final class KeyedSubscriptionBroadcaster<K, T> {
    * Ends the operations of every key with an overflow, because they may have missed changes. An
    * operation registered under no key receives nothing, so it keeps running.
    */
+  @Override
   public void endForMissedChanges() {
     registrationsByKey
         .values()
