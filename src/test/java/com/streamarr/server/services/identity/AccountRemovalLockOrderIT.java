@@ -261,18 +261,20 @@ class AccountRemovalLockOrderIT extends AbstractIntegrationTest {
     var other = authTestSupport.createHouseholdMemberIdentity(resident);
     var otherDestination = authTestSupport.createIdentity();
     var sharedSessionIds = sessionsSelectingEachOthersProfile(leaver, other);
+    var ownerFirst = ownerFirst(sharedSessionIds.get(1), leaver, other);
     try {
+      // Without early locks, a transfer first reaches the sessions that selected its Profile.
       var ended =
           race(
               rowOf("auth_session", sharedSessionIds.get(1)),
-              transferOf(leaver, SourceHouseholdAccess.END),
-              transferTo(otherDestination, other));
+              transferTo(administrator, ownerFirst.getLast()),
+              transferTo(otherDestination, ownerFirst.getFirst()));
 
       ended.first().get();
       ended.second().get();
-      assertThat(storedAccountOf(leaver).getHouseholdId())
+      assertThat(storedAccountOf(ownerFirst.getLast()).getHouseholdId())
           .isEqualTo(administrator.household().getId());
-      assertThat(storedAccountOf(other).getHouseholdId())
+      assertThat(storedAccountOf(ownerFirst.getFirst()).getHouseholdId())
           .isEqualTo(otherDestination.household().getId());
       assertThat(sessions.findAllById(sharedSessionIds))
           .hasSize(3)
@@ -324,12 +326,14 @@ class AccountRemovalLockOrderIT extends AbstractIntegrationTest {
   void shouldDeleteTwoAccountsWhenEachHasSelectedTheOthersProfile() throws Exception {
     var other = authTestSupport.createHouseholdMemberIdentity(resident);
     var sharedSessionIds = sessionsSelectingEachOthersProfile(leaver, other);
+    var ownerFirst = ownerFirst(sharedSessionIds.get(1), leaver, other);
 
+    // Without early locks, a deletion first reaches the sessions of its own Account.
     var ended =
         race(
             rowOf("auth_session", sharedSessionIds.get(1)),
-            deletionOf(leaver, Deletion.ERASING_PROFILE),
-            deletionOf(other, Deletion.ERASING_PROFILE));
+            deletionOf(ownerFirst.getFirst(), Deletion.ERASING_PROFILE),
+            deletionOf(ownerFirst.getLast(), Deletion.ERASING_PROFILE));
 
     ended.first().get();
     ended.second().get();
@@ -615,6 +619,11 @@ class AccountRemovalLockOrderIT extends AbstractIntegrationTest {
         .signInAgain(identity.toBuilder().profile(selected.profile()).build())
         .session()
         .getId();
+  }
+
+  private List<TestIdentity> ownerFirst(UUID sessionId, TestIdentity one, TestIdentity other) {
+    var ownerId = sessions.findById(sessionId).orElseThrow().getAccountId();
+    return one.account().getId().equals(ownerId) ? List.of(one, other) : List.of(other, one);
   }
 
   private UUID select(TestIdentity identity, UUID profileId) {
