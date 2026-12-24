@@ -249,7 +249,7 @@ class NatsReconnectIT extends AbstractIntegrationTest {
     socket.subscribe(
         "recently-added",
         """
-        subscription { recentlyAddedMediaChanged(libraryId:"%s") { movieOrSeriesId } }
+        subscription { recentlyAddedMediaChanged(libraryId:"%s") { libraryId } }
         """
             .formatted(library.getId()));
     var active = new ActiveSubscriptions(meterRegistry);

@@ -12,7 +12,9 @@ import com.streamarr.server.domain.pagination.Position;
 import com.streamarr.server.graphql.cursor.ConnectionArguments;
 import com.streamarr.server.graphql.cursor.PositionCursorCodec;
 import com.streamarr.server.graphql.cursor.RelayConnectionAdapter;
-import com.streamarr.server.graphql.dto.ContinueWatchingChange;
+import com.streamarr.server.graphql.dto.ListPlacement;
+import com.streamarr.server.graphql.dto.NotInList;
+import com.streamarr.server.graphql.dto.OrderedEdge;
 import com.streamarr.server.graphql.dto.WatchStateChange;
 import com.streamarr.server.services.authorization.AuthorizationService;
 import com.streamarr.server.services.pagination.ListIdentity;
@@ -51,19 +53,26 @@ public class ContinueWatchingResolver {
   }
 
   @DgsData(parentType = "WatchStateChange", field = "continueWatching")
-  public List<ContinueWatchingChange> changes(DataFetchingEnvironment dfe) {
+  public List<ListPlacement> placements(DataFetchingEnvironment dfe) {
     WatchStateChange change = dfe.getSource();
     var profileId = authorizationService.requireProfile();
     var rows = continueWatchingService.findMatchingItems(profileId, change.itemIds());
     var list = listOf(profileId);
     return change.itemIds().stream()
         .map(id ->
-            new ContinueWatchingChange(
-                id,
-                Optional.ofNullable(rows.get(id))
-                    .map(row -> connections.toEdge(row, list, ContinueWatchingResolver::orderOf))
-                    .orElse(null)))
+            Optional.ofNullable(rows.get(id))
+                .<ListPlacement>map(
+                    row -> connections.toEdge(row, list, ContinueWatchingResolver::orderOf))
+                .orElseGet(() -> new NotInList(id)))
         .toList();
+  }
+
+  @DgsTypeResolver(name = "ContinueWatchingPlacement")
+  public String placementType(ListPlacement placement) {
+    return switch (placement) {
+      case OrderedEdge<?> _ -> "ContinueWatchingEdge";
+      case NotInList _ -> "NotInList";
+    };
   }
 
   private static ListIdentity listOf(UUID profileId) {

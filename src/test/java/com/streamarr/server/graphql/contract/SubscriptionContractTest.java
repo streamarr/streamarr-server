@@ -8,6 +8,7 @@ import graphql.language.FieldDefinition;
 import graphql.language.NonNullType;
 import graphql.language.ObjectTypeDefinition;
 import graphql.language.TypeName;
+import graphql.language.UnionTypeDefinition;
 import graphql.schema.idl.SchemaParser;
 import graphql.schema.idl.TypeDefinitionRegistry;
 import java.io.IOException;
@@ -19,6 +20,7 @@ import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.CsvSource;
 import org.junit.jupiter.params.provider.MethodSource;
 
 /** The subscription schema contract from ADR 0042. */
@@ -130,7 +132,7 @@ class SubscriptionContractTest {
         .contains("selected Profile")
         .contains("ViewProfileActivity")
         .contains("continueWatching")
-        .contains("edge");
+        .contains("NotInList");
   }
 
   @Test
@@ -139,7 +141,8 @@ class SubscriptionContractTest {
   void shouldDeliverNonNullListOfNullableItemsWhenWatchStateChangeIsDelivered() {
     assertThat(objectType("WatchStateChange").getFieldDefinitions())
         .extracting(field -> field.getName() + ": " + AstPrinter.printAst(field.getType()))
-        .containsExactly("items: [WatchStateItem]!", "continueWatching: [ContinueWatchingChange]");
+        .containsExactly(
+            "items: [WatchStateItem]!", "continueWatching: [ContinueWatchingPlacement]");
   }
 
   @Test
@@ -176,11 +179,47 @@ class SubscriptionContractTest {
     }
 
     assertThat(SCHEMA.getType("ContinueWatchingPosition")).isEmpty();
-    assertThat(objectType("ContinueWatchingChange").getFieldDefinitions())
-        .filteredOn(field -> field.getName().equals("edge"))
+  }
+
+  @ParameterizedTest(name = "Should let {0} be only {1}")
+  @CsvSource(
+      delimiter = '|',
+      textBlock =
+          """
+          ContinueWatchingPlacement | ContinueWatchingEdge, NotInList
+          LibraryItemPlacement      | MediaEdge, NotInList
+          RecentlyAddedPlacement    | RecentlyAddedEdge, NotInList
+          """)
+  @DisplayName("Should give a removal its own type when a change can remove an item")
+  void shouldGiveARemovalItsOwnTypeWhenAChangeCanRemoveAnItem(String union, String members) {
+    assertThat(unionType(union).getMemberTypes())
+        .extracting(AstPrinter::printAst)
+        .containsExactly(members.split(", "));
+  }
+
+  @ParameterizedTest(name = "Should name what is gone by {1} in {0}")
+  @CsvSource("NotInList, nodeId")
+  @DisplayName("Should name what is gone by its id alone when a change removes an item")
+  void shouldNameWhatIsGoneByItsIdAloneWhenAChangeRemovesAnItem(String type, String id) {
+    assertThat(objectType(type).getFieldDefinitions())
+        .extracting(field -> field.getName() + ": " + AstPrinter.printAst(field.getType()))
+        .containsExactly(id + ": ID!");
+  }
+
+  @ParameterizedTest(name = "Should place the item of a {0} with {1}")
+  @CsvSource({
+    "LibraryItemChange, LibraryItemPlacement",
+    "RecentlyAddedMediaChange, RecentlyAddedPlacement"
+  })
+  @DisplayName("Should leave null for a failed read when a change places an item")
+  void shouldLeaveNullForAFailedReadWhenAChangePlacesAnItem(String change, String placement) {
+    assertThat(objectType(change).getFieldDefinitions())
+        .filteredOn(field -> field.getName().equals("placement"))
         .singleElement()
-        .satisfies(field ->
-            assertThat(AstPrinter.printAst(field.getType())).isEqualTo("ContinueWatchingEdge"));
+        .satisfies(field -> {
+          assertThat(AstPrinter.printAst(field.getType())).isEqualTo(placement);
+          assertThat(descriptionOf(field)).contains("Null only when");
+        });
   }
 
   private static List<FieldDefinition> subscriptionFields() {
@@ -202,6 +241,12 @@ class SubscriptionContractTest {
     return SCHEMA
         .getType(name, ObjectTypeDefinition.class)
         .orElseThrow(() -> new AssertionError(name + " is not in the schema"));
+  }
+
+  private static UnionTypeDefinition unionType(String name) {
+    return SCHEMA
+        .getType(name, UnionTypeDefinition.class)
+        .orElseThrow(() -> new AssertionError(name + " is not a union in the schema"));
   }
 
   private static String descriptionOf(ObjectTypeDefinition type) {

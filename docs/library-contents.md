@@ -5,7 +5,7 @@ Library queries supply initial state. Four independent operations on the shared
 
 | Subscription | Payload |
 | --- | --- |
-| `libraryItemAdded(libraryId)` | `LibraryItemChange`: library ID, item ID, kind, selectable `Movie` or `Series`, and `edge(sort, filter)` |
+| `libraryItemAdded(libraryId)` | `LibraryItemChange`: library ID, item ID, kind, selectable `Movie` or `Series`, and `placement(sort, filter)` |
 | `libraryItemUpdated(libraryId)` | The same payload, including changes to a series' seasons or episodes |
 | `libraryItemRemoved(libraryId)` | Library ID, item ID and kind, which remain meaningful after deletion |
 | `libraryItemCountChanged(libraryId)` | A selectable `Library`, including authoritative `itemCount` and `alphabetIndex` |
@@ -28,10 +28,11 @@ selected watch-state fields still resolve for each subscriber's own Profile.
 
 ## Placement and pagination
 
-Select `orderKey` on ordinary `MediaEdge` results. Select `edge` with the **same sort
-and filter** on addition and update payloads. `MediaEdge` and `ContinueWatchingEdge` both
-implement `OrderedEdge { cursor orderKey }`, so one fragment and one merge routine can
-serve every server-ordered list:
+Select `orderKey` on ordinary `MediaEdge` results. Select `placement` with the **same sort
+and filter** on addition and update payloads. The placement is the item's `MediaEdge` in that
+list, or `NotInList` with the item's ID. `MediaEdge`, `ContinueWatchingEdge` and
+`RecentlyAddedEdge` all implement `OrderedEdge { cursor orderKey }`, so one fragment and one
+merge routine can serve every server-ordered list:
 
 ```graphql
 subscription LibraryAdditions($id: ID!, $sort: MediaSort, $filter: MediaFilter) {
@@ -44,13 +45,16 @@ subscription LibraryAdditions($id: ID!, $sort: MediaSort, $filter: MediaFilter) 
       ... on Movie { id title }
       ... on Series { id title }
     }
-    edge(sort: $sort, filter: $filter) {
-      cursor
-      orderKey
-      node {
-        ... on Movie { id title }
-        ... on Series { id title }
+    placement(sort: $sort, filter: $filter) {
+      ... on MediaEdge {
+        cursor
+        orderKey
+        node {
+          ... on Movie { id title }
+          ... on Series { id title }
+        }
       }
+      ... on NotInList { nodeId }
     }
   }
 }
@@ -61,15 +65,16 @@ needed by their screens, including images, credits, genres, watch state and nest
 seasons/episodes. The server evaluates membership with the query's filter predicates;
 clients do not reconstruct filters from a partially selected entity.
 
-- A present `edge` is the same `MediaEdge` shape as `Library.items`, with its cursor,
+- A `MediaEdge` is the same edge that `Library.items` returns, with its cursor,
   order key and selectable node. Query pages and changes share edge construction.
-- An explicitly resolved `edge: null` means the item is not in this view, including
-  an item deleted before delivery. Remove an existing edge without backfilling only
-  if no error response path starts at this change's path (aliases and list indices
-  included). An edge with `node: null` never means removal. Preserve an errored
-  change's entity and membership until shared query recovery succeeds.
+- `NotInList` means that the item is not in this view, including an item deleted before
+  delivery. Remove its edge, if the view holds one, without backfilling.
+- A null `placement`, or an edge with `node: null`, means that the server could not read
+  the value. The change carries an error. Preserve the change's entity and membership
+  until shared query recovery succeeds.
 - Leaving a filtered view does not evict the entity. Only deletion receipts do.
-- `item` may be null when a later commit has already removed it.
+- `item` is null when a later commit has already deleted the movie or series. There are no
+  fields to update then. `libraryItemRemoved` reports the deletion.
 - Compare keys as **ascending ASCII strings**, even for a descending sort. Do not use
   locale-aware comparison. Keys include the ID tie-breaker and encode null placement.
   Treat their representation as opaque; only compare keys from the same view.
@@ -157,9 +162,9 @@ foreground or online return, silently revalidate desired queries through the sha
 connection/recovery mechanism.
 
 The explicit contents operations coexist with `watchStateChanged`. The latter can update
-normalized watch fields and Continue Watching; a connection using `LibraryItemChange.edge`
-must have one owner for library membership so the two consumers cannot invent competing
-edges or cursors.
+normalized watch fields and Continue Watching; a connection using
+`LibraryItemChange.placement` must have one owner for library membership so the two
+consumers cannot invent competing edges or cursors.
 
 Single-title refresh and rematch (#429 and #430) own their future publish points. When
 those workflows add observable status/failure fields to `Movie` or `Series`, clients can

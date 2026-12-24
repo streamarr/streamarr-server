@@ -235,6 +235,16 @@ interface OrderedEdge {
     orderKey: String!
 }
 
+"""
+The list does not hold this item now. The item left the list, was never in it, or no longer
+exists. Remove the item from the list and keep its cached fields. Only libraryItemRemoved and
+libraryRemoved say that the server deleted something.
+"""
+type NotInList {
+    "The id of the item, which its edge in the list carries as node.id."
+    nodeId: ID!
+}
+
 type MediaEdge implements OrderedEdge {
     "Server ordering key. Compare bytewise ascending within the same sort and filter, including DESC sorts."
     orderKey: String!

@@ -18,6 +18,8 @@ import com.streamarr.server.graphql.Ids;
 import com.streamarr.server.graphql.cursor.ConnectionArguments;
 import com.streamarr.server.graphql.cursor.PositionCursorCodec;
 import com.streamarr.server.graphql.cursor.RelayConnectionAdapter;
+import com.streamarr.server.graphql.dto.ListPlacement;
+import com.streamarr.server.graphql.dto.NotInList;
 import com.streamarr.server.graphql.dto.OrderedEdge;
 import com.streamarr.server.graphql.subscriptions.LibraryContentsBroadcasters;
 import com.streamarr.server.services.authorization.AuthorizationService;
@@ -31,7 +33,6 @@ import com.streamarr.server.services.pagination.PaginationService;
 import graphql.relay.Connection;
 import graphql.schema.DataFetchingEnvironment;
 import java.util.List;
-import java.util.Optional;
 import java.util.UUID;
 import java.util.concurrent.CompletableFuture;
 import lombok.RequiredArgsConstructor;
@@ -89,22 +90,31 @@ public class RecentlyAddedResolver {
         .map(change -> {
           // A read that cannot begin would decide nothing, so access is decided before the read.
           var viewer = contents.requireSubscriptionProfile(identity);
-          return new RecentlyAddedMediaChange(
-              id, change.itemId(), currentEdge(viewer, change, list));
+          return new RecentlyAddedMediaChange(id, currentPlacement(viewer, change, list));
         })
         .onErrorComplete(LibraryNotFoundException.class);
   }
 
   /** A failed read becomes a field error, so the operation still delivers later changes. */
-  private CompletableFuture<Optional<OrderedEdge<RecentlyAddedMedia>>> currentEdge(
+  private CompletableFuture<ListPlacement> currentPlacement(
       UUID profileId, RecentlyAddedMediaChangedEvent change, ListIdentity list) {
     try {
       var row = shelf.changedRow(profileId, change);
       return CompletableFuture.completedFuture(
-          row.map(shown -> connections.toEdge(shown, list, RecentlyAddedResolver::orderAt)));
+          row.<ListPlacement>map(
+                  shown -> connections.toEdge(shown, list, RecentlyAddedResolver::orderAt))
+              .orElseGet(() -> new NotInList(change.itemId())));
     } catch (DataAccessException | TransactionException failure) {
       return CompletableFuture.failedFuture(failure);
     }
+  }
+
+  @DgsTypeResolver(name = "RecentlyAddedPlacement")
+  public String placementType(ListPlacement placement) {
+    return switch (placement) {
+      case OrderedEdge<?> _ -> "RecentlyAddedEdge";
+      case NotInList _ -> "NotInList";
+    };
   }
 
   private static MediaOrder orderAt(Position position) {
@@ -112,7 +122,5 @@ public class RecentlyAddedResolver {
   }
 
   public record RecentlyAddedMediaChange(
-      UUID libraryId,
-      UUID movieOrSeriesId,
-      CompletableFuture<Optional<OrderedEdge<RecentlyAddedMedia>>> edge) {}
+      UUID libraryId, CompletableFuture<ListPlacement> placement) {}
 }

@@ -68,7 +68,7 @@ class WatchStateFailureIsolationTest {
             """
             subscription { event: watchStateChanged {
               items { ... on Movie { id } }
-              shelf: continueWatching { itemId }
+              shelf: continueWatching { ... on NotInList { nodeId } }
             } }
             """);
     assertThat(result.getErrors()).isEmpty();
