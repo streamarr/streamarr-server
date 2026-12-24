@@ -15,6 +15,7 @@ import com.streamarr.server.fakes.FakeAuthorizationService;
 import com.streamarr.server.fakes.FakeEpisodeRepository;
 import com.streamarr.server.fakes.FakeLanguagePreferenceRepository;
 import com.streamarr.server.fakes.FakeMovieRepository;
+import com.streamarr.server.fakes.FakeProfileRepository;
 import com.streamarr.server.fakes.FakeSeasonRepository;
 import com.streamarr.server.fakes.FakeSeriesRepository;
 import com.streamarr.server.services.language.LanguagePreferenceService;
@@ -42,7 +43,13 @@ class LanguagePreferenceDataLoaderTest {
       new FakeAuthorizationService(profileScopedBuilder().build());
   private final LanguagePreferenceService service =
       new LanguagePreferenceService(
-          authorization, repository, movies, seriesRepository, seasons, episodes);
+          authorization,
+          new FakeProfileRepository(),
+          repository,
+          movies,
+          seriesRepository,
+          seasons,
+          episodes);
   private final LanguagePreferenceDataLoader loader = new LanguagePreferenceDataLoader(service);
 
   @Test

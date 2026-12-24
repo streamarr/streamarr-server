@@ -19,6 +19,7 @@ import com.streamarr.server.fakes.FakeAuthorizationService;
 import com.streamarr.server.fakes.FakeEpisodeRepository;
 import com.streamarr.server.fakes.FakeLanguagePreferenceRepository;
 import com.streamarr.server.fakes.FakeMovieRepository;
+import com.streamarr.server.fakes.FakeProfileRepository;
 import com.streamarr.server.fakes.FakeSeasonRepository;
 import com.streamarr.server.fakes.FakeSeriesRepository;
 import com.streamarr.server.graphql.StreamarrDataFetcherExceptionHandler;
@@ -132,6 +133,7 @@ class LanguagePreferenceResolverTest {
         FakeEpisodeRepository episodes) {
       return new LanguagePreferenceService(
           authorizationService,
+          new FakeProfileRepository(),
           new FakeLanguagePreferenceRepository(movies, seriesRepository, seasons, episodes),
           movies,
           seriesRepository,

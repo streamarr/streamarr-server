@@ -276,8 +276,9 @@ public class CredentialIssuanceService {
     return mutationTransactions.write(
         () -> {
           invitationRepository.lockInvitationIssuanceForRecipientEmail(recipientEmail);
+          lockLinkProfile(command);
           requireIssuerStillAllowed(identity);
-          var profile = lockLinkProfile(mode, command);
+          var profile = requireLinkableProfile(mode, command);
           if (userAccountRepository.findByEmailIgnoreCase(recipientEmail).isPresent()) {
             throw new MutationRejection(new CredentialRejections.EmailAlreadyUsed());
           }
@@ -318,13 +319,16 @@ public class CredentialIssuanceService {
         _ -> Optional.empty());
   }
 
-  private Profile lockLinkProfile(AccountInvitationMode mode, IssueInvitationCommand command) {
+  private void lockLinkProfile(IssueInvitationCommand command) {
+    if (command.profileId() != null) {
+      profileRepository.lockById(command.profileId());
+    }
+  }
+
+  private Profile requireLinkableProfile(
+      AccountInvitationMode mode, IssueInvitationCommand command) {
     if (mode == AccountInvitationMode.CREATE) {
       return null;
-    }
-
-    if (!profileRepository.lockById(command.profileId())) {
-      throw new MutationRejection(new CredentialRejections.LinkProfileNotFound());
     }
 
     var rejection = linkRejection(mode, command);
