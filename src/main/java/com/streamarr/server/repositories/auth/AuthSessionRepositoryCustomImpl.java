@@ -92,13 +92,21 @@ public class AuthSessionRepositoryCustomImpl implements AuthSessionRepositoryCus
 
   @Override
   public boolean updateSelectionIfLive(AuthSession session) {
-    return dsl.update(AUTH_SESSION)
-            .set(AUTH_SESSION.CONTEXT_HOUSEHOLD_ID, session.getContextHouseholdId())
-            .set(AUTH_SESSION.SELECTED_PROFILE_ID, session.getSelectedProfileId())
-            .where(AUTH_SESSION.ID.eq(session.getId()))
-            .and(AUTH_SESSION.REVOKED_AT.isNull())
-            .execute()
-        > 0;
+    var updated =
+        dsl.update(AUTH_SESSION)
+                .set(AUTH_SESSION.CONTEXT_HOUSEHOLD_ID, session.getContextHouseholdId())
+                .set(AUTH_SESSION.SELECTED_PROFILE_ID, session.getSelectedProfileId())
+                .where(AUTH_SESSION.ID.eq(session.getId()))
+                .and(AUTH_SESSION.REVOKED_AT.isNull())
+                .execute()
+            > 0;
+    // A flush would write the row again. PostgreSQL then checks every foreign key of the row once
+    // more, and the check locks the Account after the session.
+    if (updated) {
+      entityManager.detach(session);
+    }
+
+    return updated;
   }
 
   @Override

@@ -41,8 +41,8 @@ public interface AuthSessionRepositoryCustom {
 
   /**
    * Persists only the remembered context Household and selected Profile when the session is still
-   * live. Returns false when the session is missing or revoked; revocation fields are never written
-   * from the supplied entity.
+   * live. Returns false when the session is missing or revoked. The written entity is detached, so
+   * neither its revocation fields nor anything else on it is written.
    */
   boolean updateSelectionIfLive(AuthSession session);
 
