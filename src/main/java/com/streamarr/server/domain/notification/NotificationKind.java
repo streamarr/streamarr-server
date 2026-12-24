@@ -38,6 +38,8 @@ public record NotificationKind(
   }
 
   /** A kind's later news replaces the stored snapshot unless the kind says otherwise. */
+  // Lombok builder defaults — its generated setters assign them
+  @SuppressWarnings({"java:S1068", "java:S9438"})
   public static class NotificationKindBuilder {
     private NewsUpdate newsUpdate = NewsUpdate.REPLACE;
   }

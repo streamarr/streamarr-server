@@ -43,6 +43,8 @@ public record ResolveRequestsEvent(
   }
 
   /** Leaves the answer empty unless the resolution names one. */
+  // Lombok builder defaults — its generated setters assign them
+  @SuppressWarnings({"java:S1068", "java:S9438"})
   public static class ResolveRequestsEventBuilder {
     private Optional<RequestAnswer> answer = Optional.empty();
   }

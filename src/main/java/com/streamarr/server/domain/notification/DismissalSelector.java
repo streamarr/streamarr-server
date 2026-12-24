@@ -71,6 +71,8 @@ public record DismissalSelector(
   }
 
   /** Narrows to nothing unless the selector says so: every recipient, kind and form. */
+  // Lombok builder defaults — its generated setters assign them
+  @SuppressWarnings({"java:S1068", "java:S9438"})
   public static class DismissalSelectorBuilder {
     private Optional<RecipientReference> recipient = Optional.empty();
     private Set<NotificationKind> kinds = Set.of();

@@ -38,6 +38,8 @@ public record ProfileShareChangedEvent(
   /**
    * A change that tells neither side anything and took no instant, unless the builder names them.
    */
+  // Lombok builder defaults — its generated setters assign them
+  @SuppressWarnings({"java:S1068", "java:S9438"})
   public static class ProfileShareChangedEventBuilder {
     private ShareAction action = new ShareAction.Other();
     private Optional<Instant> changedAt = Optional.empty();

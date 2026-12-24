@@ -32,6 +32,8 @@ public record ChangedShare(
   }
 
   /** A share that no Account offered and that never expires, unless the builder names them. */
+  // Lombok builder defaults — its generated setters assign them
+  @SuppressWarnings({"java:S1068", "java:S9438"})
   public static class ChangedShareBuilder {
     private Optional<UUID> offeredByAccountId = Optional.empty();
     private Optional<Instant> expiresAt = Optional.empty();

@@ -49,6 +49,8 @@ public record TellNotificationEvent(
   }
 
   /** Leaves the subject's expiry empty unless the tell names one. */
+  // Lombok builder defaults — its generated setters assign them
+  @SuppressWarnings({"java:S1068", "java:S9438"})
   public static class TellNotificationEventBuilder {
     private Optional<Instant> subjectExpiresAt = Optional.empty();
   }

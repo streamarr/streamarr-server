@@ -609,8 +609,7 @@ class NotificationsSubscriptionIT extends AbstractIntegrationTest {
   @DisplayName(
       "Should deliver one change to each recipient, with null edges for only its own Notifications,"
           + " when deleting a Profile dismisses what was said about it and its shares")
-  void shouldDeliverOneChangeToEachRecipientWhenDeletingAProfileDismissesWhatWasSaidAboutIt()
-      throws Exception {
+  void shouldDeliverOneChangeToEachRecipientWhenDeletingAProfileDismissesWhatWasSaidAboutIt() {
     var kai = kai();
     var ended = steps.accept(riverside, steps.offer(sam, kai, riverside));
     sharing.endProfileShare(authTestSupport.identityOf(riversideAdmin), ended.getId());
@@ -639,7 +638,7 @@ class NotificationsSubscriptionIT extends AbstractIntegrationTest {
   @DisplayName(
       "Should push no Share ended news, only the dismissal of what the offering side was told, when"
           + " deleting a Household ends its shares")
-  void shouldPushNoShareEndedNewsWhenDeletingAHouseholdEndsItsShares() throws Exception {
+  void shouldPushNoShareEndedNewsWhenDeletingAHouseholdEndsItsShares() {
     var lakeside = track(authTestSupport.createIdentity());
     var share = steps.accept(lakeside, steps.offer(sam, kai(), lakeside));
     var told = requestFor(sam, share).id().toString();
@@ -666,7 +665,7 @@ class NotificationsSubscriptionIT extends AbstractIntegrationTest {
   @DisplayName(
       "Should push no Share ended news, only the dismissal of what each side was told, when"
           + " deleting a Profile ends its shares")
-  void shouldPushNoShareEndedNewsWhenDeletingAProfileEndsItsShares() throws Exception {
+  void shouldPushNoShareEndedNewsWhenDeletingAProfileEndsItsShares() {
     var kai = kai();
     var share = steps.accept(riverside, steps.offer(sam, kai, riverside));
     var toldOfferingSide = requestFor(sam, share).id().toString();
@@ -715,7 +714,7 @@ class NotificationsSubscriptionIT extends AbstractIntegrationTest {
   @Test
   @DisplayName(
       "Should deliver the dismissal of its waiting request when a HouseholdAdmin is demoted")
-  void shouldDeliverTheDismissalWhenAHouseholdAdminIsDemoted() throws Exception {
+  void shouldDeliverTheDismissalWhenAHouseholdAdminIsDemoted() {
     var offer = steps.offer(sam, kai(), riverside);
     var request = requestFor(riversideAdmin, offer);
     var serverAdmin = track(authTestSupport.createAdminIdentity());
@@ -738,8 +737,7 @@ class NotificationsSubscriptionIT extends AbstractIntegrationTest {
   @DisplayName(
       "Should deliver the dismissal of its waiting request when a HouseholdAdmin's Account moves to"
           + " another Household")
-  void shouldDeliverTheDismissalWhenAHouseholdAdminsAccountMovesToAnotherHousehold()
-      throws Exception {
+  void shouldDeliverTheDismissalWhenAHouseholdAdminsAccountMovesToAnotherHousehold() {
     var offer = steps.offer(sam, kai(), riverside);
     var request = requestFor(riversideAdmin, offer);
     var serverAdmin = track(authTestSupport.createAdminIdentity());
