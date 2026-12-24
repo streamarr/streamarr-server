@@ -77,6 +77,79 @@ Other ports inherit their existing authentication and authorization policies.
 
 # Nightly Kubernetes suite
 
+Use an isolated, disposable Linux amd64 runner with Docker's **classic image store**.
+Prepare it before any pulls, builds, tags or cluster startup. This is a kind test prerequisite only.
+Fresh [Docker Engine 29 installs](https://docs.docker.com/engine/storage/containerd/) default to the containerd store.
+For the server, worker and watcher, kind 0.33.0 [saves the tagged images](https://github.com/kubernetes-sigs/kind/blob/v0.33.0/pkg/cmd/kind/load/docker-image/docker-image.go)
+and [imports all platforms](https://github.com/kubernetes-sigs/kind/blob/v0.33.0/pkg/cluster/nodeutils/util.go).
+An index with only the local platform cached can leave that import missing content.
+
+Start with a prepared runner or provision a fresh disposable VM following the
+[hosted setup](../../../.github/actions/pack-build/action.yml).
+Its [helper](../../../.github/actions/pack-build/use-classic-image-store.sh) edits the daemon configuration
+and restarts Docker. Switching stores hides existing images and containers.
+**Never run the helper on a shared or production host.** Check the runner read-only with Bash and jq.
+If this check fails, stop and use a prepared runner.
+
+```bash
+status=$(docker info --format '{{json .DriverStatus}}') &&
+  jq -e 'type == "array" and (tostring | contains("io.containerd.snapshotter") | not)' \
+    <<< "$status" >/dev/null || {
+      echo "Use a runner with the classic Docker image store" >&2
+      false
+    }
+```
+
+For a stable deployment pair, follow the [Helm release checks](../../../docs/distributed-transcoding.adoc#_kubernetes)
+and run `check_helm_release kind` before preparing the local tags.
+
+The workflow reads [web-image.json](../../../web-image.json) from the same commit as the chart.
+A stable release record is the complete Streamarr-web `images.json` with `webImage`, `webRevision`,
+`serverRevision` and `serverManifest`. Use the Docker Hub index `streamarr/streamarr-web@sha256:…` for
+`webImage`. The Linux amd64 runner uses the pinned amd64 tools for the full kind suite. The node
+pulls the index directly through its container runtime. The suite checks both Linux platform
+descriptors, the index and native manifest digests, the imported configuration and its revision
+label. It deploys the index reference and runs the browser tests from the matching web commit.
+A separate Linux arm64 runner checks the native image and revision and runs the web static serving
+tests. The chart leaves the choice of architecture to Kubernetes.
+
+Only the nightly selector accepts a record containing just `testWebRevision`. The workflow builds
+that exact source as a local test image and imports it into the temporary node by digest.
+A missing, malformed or mixed record fails. Replace the entire file with the published record
+when moving to the first stable release. No repository variables or image publication are needed.
+
+For a local development run, export the settings from the server checkout in Bash.
+Skip this block for a release pair and keep the settings from `check_helm_release kind`.
+Stop if selection fails. Use the same shell for the suite.
+
+```bash
+unset WEB_VALUES STREAMARR_WEB_IMAGE STREAMARR_TEST_WEB_IMAGE STREAMARR_WEB_REVISION STREAMARR_WEB_DIR
+settings=$(python3 deploy/kubernetes/web-release.py --nightly) &&
+  while IFS= read -r setting; do export "$setting"; done <<< "$settings" &&
+  export STREAMARR_WEB_DIR=/absolute/path/to/streamarr-web || {
+    echo "Cannot select the web client for the browser suite" >&2
+    false
+  }
+```
+
+Use a clean web checkout at `STREAMARR_WEB_REVISION`, Node 24, OpenSSL, Chromium and NSS tools.
+In the web checkout run `npm ci --ignore-scripts`, `npm run build` and
+`node_modules/.bin/playwright install --with-deps chromium`. For a fixture, load the local
+image under `STREAMARR_TEST_WEB_IMAGE` with the matching revision label. For a release,
+`STREAMARR_WEB_IMAGE` names the published digest.
+
+The host must resolve `streamarr.localhost` to loopback. Choose an unused
+`STREAMARR_GATEWAY_PORT` (default 18080). The suite generates a private test CA and an Istio
+gateway TLS Secret. It exercises playback over HTTPS and WSS. After playback it stops all workers,
+points every server instance at a fresh database and runs the matching web deployment suite
+against the same origin. It checks health and discovery, API errors, reserved paths, CSP, setup,
+renewal, subscription delivery, Origin and CSRF rejection and device pairing. While the web service
+is scaled to zero it checks that only the web app is unavailable. After recovery it checks the policy
+against the release build. The private client directory holds the CA key, kubeconfig and client state
+and is deleted on exit.
+
+For the non-browser HTTP run leave all web variables unset.
+
 `run-nightly-suite.sh` installs the chart on a disposable kind cluster with three server instances,
 two standalone workers, the library watcher and the NATS subchart. The harness runs one PostgreSQL Pod
 and a TMDB stub as fixtures. `nightly-values.yaml` holds the chart values, and the script adds the images.
@@ -84,10 +157,11 @@ The PostgreSQL Pod allows 160 connections, and the values pass the same limit to
 needs 128 for three server pods and the rolling update's new pod, and the rest covers a replaced pod
 that still holds its pool. `test_chart.py` keeps the two limits equal. A Job writes the library with the worker image's FFmpeg: a ten-minute film
 with two audio tracks and a text subtitle track. Every GraphQL and HLS request goes through the Istio
-ingress gateway, which kind maps to `127.0.0.1:18080`.
+ingress gateway, which kind maps to a loopback port.
 
 The `Nightly Kubernetes` workflow runs the suite every night and on demand. To run it locally, pass the
-three images by local tags and the same tool binaries as the mesh validation:
+three images by local tags and the same tool binaries as the mesh validation. Replace the example
+tags with those of the images you are checking.
 
 ```sh
 STREAMARR_SERVER_IMAGE=streamarr-server:nightly \
@@ -99,7 +173,7 @@ STREAMARR_SERVER_IMAGE=streamarr-server:nightly \
   bash deploy/kubernetes/test/run-nightly-suite.sh
 ```
 
-The suite checks these scenarios one after another on one cluster:
+Both modes check these playback and mesh scenarios on one cluster:
 
 1. A viewer plays. Its playback GraphQL requests and its stream requests carry one `ps`, and the gateway
    access log shows one upstream host for all of them.
@@ -126,5 +200,4 @@ failure fails the suite. Each wait has a bound, and the suite repeats no scenari
 
 The script prints the evidence directory. It holds `results.txt` with each scenario's result and run
 time, each viewer's requests, the gateway access log, the job attempts and every Pod's logs. The client's
-tokens stay in a separate directory that the script deletes, and the saved logs show each URL without its
-playback token.
+tokens stay in a separate directory that the script deletes, and the saved logs omit playback tokens and signed decisions.

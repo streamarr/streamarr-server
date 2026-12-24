@@ -48,6 +48,13 @@ class AccessLogTests(unittest.TestCase):
         self.assertEqual(redacted["path"], f"/api/stream/s/d/360p/segment1.m4s?ps={PS}&t=REDACTED")
         self.assertEqual((redacted["upstream_host"], redacted["response_code"]), ("10.0.0.2:8080", 200))
 
+    def test_saved_logs_remove_signed_decisions_as_well_as_playback_tokens(self):
+        path = f"/api/stream/session/eyJhbGciOiJFUzI1NiJ9.payload.signature/init.mp4?t=private&ps={PS}"
+
+        redacted = nightly_suite.redact(json.dumps({"path": path}))
+
+        self.assertEqual(json.loads(redacted)["path"], f"/api/stream/session/REDACTED/init.mp4?t=REDACTED&ps={PS}")
+
     def test_same_upstream_fails_without_both_request_kinds(self):
         for lines in ([entry(f"/graphql?ps={PS}")], [entry(stream())]):
             with self.subTest(lines=lines), self.assertRaisesRegex(Failure, "lacks"):

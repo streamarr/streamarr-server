@@ -444,17 +444,44 @@ It replaces each dot in a metric name with an underscore and adds the unit and t
 
 == Kubernetes
 
-link:../deploy/kubernetes/streamarr[The Helm chart] runs several server instances, two transcode workers, one library watcher and NATS behind the Istio ingress gateway.
-The chart needs Helm 4.
-It creates the namespace you install it into, with sidecar injection enabled, and one ServiceAccount each for the server, the worker and the library watcher.
-It requires:
+link:../deploy/kubernetes/streamarr[The Helm chart] runs Streamarr-web, several server instances, two transcode workers, one library watcher and NATS behind the Istio ingress gateway.
+The chart creates the namespace you install it into, with sidecar injection enabled, and one ServiceAccount each for the web container, the server, the worker and the library watcher.
+Use Helm 4 from a Git checkout of the server release.
+The install and upgrade commands download the NATS version pinned in `Chart.yaml` and stop if `Chart.lock` differs from the release.
+They work without a configured NATS chart repository.
+For a browser installation, prepare the following.
 
 * an installed Istio sidecar control plane with the `cluster.local` trust domain and an ingress gateway labeled `istio: ingressgateway`
+* a public DNS name and a trusted TLS certificate for it
+* a Linux amd64 or arm64 node for Streamarr-web and the server release's `web-image.json`, a copy of the `images.json` asset from a compatible https://github.com/streamarr/streamarr-web/releases[stable Streamarr-web release]
 * a PostgreSQL database outside the chart
 * a PersistentVolumeClaim named `streamarr-media` for the media library, which pods on every node can mount read-only
 * a storage class that provisions `ReadWriteMany` volumes that the server's group (`1000`) can write
 * a `streamarr-postgresql` Secret with `username` and `password` entries
 * a `streamarr-token-signing-key` Secret with a `token-signing-key` entry
+
+If the namespace already has an Istio allow policy, allow the ingress gateway to reach both `streamarr-web` and `streamarr-server` on TCP port 8080.
+Otherwise the gateway can return 403 for pages while the API still works.
+
+Until the first stable web image is available, an existing API-only installation can upgrade without enabling the web client.
+Keep its HTTPS hostname, TLS Secret in the ingress gateway's namespace and existing site values, including storage and database settings.
+Replace the example host and Secret name with the existing ones.
+
+[source,bash]
+----
+helm dependency update deploy/kubernetes/streamarr &&
+git diff --exit-code HEAD -- deploy/kubernetes/streamarr/Chart.lock &&
+helm upgrade streamarr deploy/kubernetes/streamarr -n streamarr -f site.yaml \
+  --set web.enabled=false --set 'gateway.hosts={api.example.org}' --set gateway.credentialName=existing-tls || {
+    echo "Check the chart dependencies and API-only upgrade" >&2
+    false
+  }
+----
+
+With `web.enabled=false`, the gateway keeps routing directly to the server.
+`gateway.hosts` and `gateway.credentialName` still apply. The chart ignores `publicUrl`, `web.image` and `web.revision` and leaves `STREAMARR_BASE_URL` unset.
+Reserve the wildcard host and empty credential name for the isolated HTTP-only test fixture.
+When the release is available, follow the release checks and the browser upgrade below.
 
 The server mounts `token-signing-key` as its token signing key file and refuses to start without it.
 Every server instance mounts the same Secret, so tokens stay valid on every instance and across restarts.
@@ -468,7 +495,7 @@ Create the namespace first:
 kubectl create namespace streamarr
 ----
 
-Every Streamarr pod mounts the library claim, so the claim has to exist in that namespace.
+The server, workers and library watcher mount the library claim in that namespace.
 Create `streamarr-media` there, or check that it exists:
 
 [source,bash]
@@ -476,31 +503,183 @@ Create `streamarr-media` there, or check that it exists:
 kubectl -n streamarr get pvc streamarr-media
 ----
 
-Then create both Secrets and install the chart into the namespace.
+Use the checked-in link:../web-image.json[`web-image.json`] from the server release.
+`webImage` pins the Docker Hub index as `streamarr/streamarr-web@sha256:<64 lowercase hexadecimal digits>`.
+Kubernetes selects the Linux amd64 or arm64 image for each node. Keep the index digest even when all your nodes have the same architecture.
+A stable Git tag `vX.Y.Z` corresponds to the Docker tag `X.Y.Z`. Tags, previews and snapshots cannot serve as release pins.
+`webRevision` identifies the web source. `serverRevision` identifies the earlier server contract commit used to test that web release.
+`serverManifest` records the tested server manifest digest (amd64 when platform manifests differ). Use the release artifacts for other platforms.
+Select the production server image separately.
+To select another release, replace that record as a whole in your deployment checkout. Retain the previous record for rollback.
+Set `SERVER_IMAGE` to the full digest reference of the server image you plan to deploy.
+Use a clean checkout of that server commit with Bash, Python 3, jq, Git and Docker.
+The function below checks the revision labels and prepares the Helm values. It allows a separate stable `web-image.json`.
+
+For the disposable kind test only, prepare an isolated Linux amd64 runner with Docker's classic image store *before any pulls, tags or cluster startup*.
+Follow the link:../deploy/kubernetes/test/README.md#nightly-kubernetes-suite[runner instructions].
+The hosted setup helper changes daemon settings and restarts Docker. Never run it on a shared or production host.
+Production clusters have no such store requirement.
+
+[source#kubernetes-release,bash]
+----
+check_helm_release() {
+  unset WEB_VALUES STREAMARR_TEST_WEB_IMAGE STREAMARR_WEB_IMAGE STREAMARR_WEB_REVISION
+  local status label values file web_image web_revision contract_revision image_revision server_revision checkout changes
+  case ${1:-} in
+    kind)
+      status=$(docker info --format '{{json .DriverStatus}}') &&
+        jq -e 'type == "array" and (tostring | contains("io.containerd.snapshotter") | not)' \
+          <<< "$status" >/dev/null || {
+            echo "Use an isolated Linux amd64 runner with the classic Docker image store" >&2
+            return 1
+          } ;;
+    install) ;;
+    *) echo "Choose install or kind" >&2; return 1 ;;
+  esac
+
+  [[ ${SERVER_IMAGE:-} =~ ^[^@[:space:]]+@sha256:[0-9a-f]{64}$ ]] || {
+    echo "Pin SERVER_IMAGE by digest" >&2
+    return 1
+  }
+  label='{{index .Config.Labels "org.opencontainers.image.revision"}}'
+  values=$(python3 deploy/kubernetes/web-release.py) &&
+  web_image=$(jq -er .web.image <<< "$values") &&
+  web_revision=$(jq -er .web.revision <<< "$values") &&
+  contract_revision=$(jq -er .serverRevision web-image.json) &&
+  docker pull "$web_image" &&
+  image_revision=$(docker image inspect "$web_image" --format "$label") &&
+  test "$image_revision" = "$web_revision" &&
+  docker pull "$SERVER_IMAGE" &&
+  server_revision=$(docker image inspect "$SERVER_IMAGE" --format "$label") &&
+  [[ $server_revision =~ ^[0-9a-f]{40}$ ]] || {
+    echo "Check the release record, image pulls and revision labels" >&2
+    return 1
+  }
+  checkout=$(git rev-parse HEAD) &&
+  test "$checkout" = "$server_revision" &&
+  changes=$(git status --porcelain -- deploy/kubernetes) &&
+  test -z "$changes" || {
+    echo "Use a clean chart checkout at $server_revision" >&2
+    return 1
+  }
+  printf 'Selected server %s, server tested by the web release %s\n' "$server_revision" "$contract_revision"
+  file=$(mktemp) && printf '%s\n' "$values" > "$file" || {
+    echo "Cannot write Helm values" >&2
+    return 1
+  }
+  WEB_VALUES=$file
+  export STREAMARR_WEB_IMAGE="$web_image" STREAMARR_WEB_REVISION="$web_revision"
+}
+----
+
+For an installation, run `check_helm_release install`. On a disposable test runner use `check_helm_release kind` instead.
+The latter checks the store with a read-only `docker info` before pulling either image.
+If the command fails, stop and correct the input before creating Secrets, running tests or installing the chart.
+In strict scripts run the check as a separate command so a failure stops the script.
+The server commit that includes the web record normally comes after the contract commit. Comparing those commits cannot establish whether the deployment pair works.
+Look for a successful https://github.com/streamarr/streamarr-server/actions/workflows/nightly-kubernetes.yml[Nightly Kubernetes run] at the printed server release commit.
+Compare `web-image.json` at that commit with the stable release's `images.json` and your selected record. All four fields must match.
+The hosted suite builds the server from that commit on Linux amd64. It leaves the published server digest and a full arm64 deployment unverified.
+Release maintainers should run the suite at that exact server release commit and record the result and run link with the release.
+The daily schedule can miss a release commit.
+
+If that evidence is missing, run the link:../deploy/kubernetes/test/README.md#nightly-kubernetes-suite[full HTTPS suite] before rollout.
+On the prepared classic-store runner, put the documented tools on `PATH`, define the function above and run `check_helm_release kind`.
+Only after it succeeds, prepare the local tags and continue in the same shell. The separate arm64 job checks static serving only.
+Export `STREAMARR_WEB_DIR` with the path to a clean, built checkout of `STREAMARR_WEB_REVISION`.
+Pull the worker and watcher by digest from the selected server release.
+Use `STREAMARR_WORKER_IMAGE` from link:../worker-image.env[`worker-image.env`] and `LIBRARY_WATCHER_IMAGE` from link:../.github/workflows/nightly-kubernetes.yml[`nightly-kubernetes.yml`].
+Tag those exact images and the selected server locally. Stop if any pull or tag fails.
+Export `STREAMARR_SERVER_IMAGE`, `STREAMARR_WORKER_IMAGE` and `STREAMARR_LIBRARY_WATCHER_IMAGE` with the new local tags.
+
+[source#kubernetes-release-fallback,bash]
+----
+(
+  set -u
+  : "${STREAMARR_WEB_IMAGE:?Run the release checks first}"
+  checkout=$(git -C "$STREAMARR_WEB_DIR" rev-parse HEAD) &&
+  test "$checkout" = "$STREAMARR_WEB_REVISION" &&
+  server_id=$(docker image inspect "$SERVER_IMAGE" --format '{{.Id}}') &&
+  local_id=$(docker image inspect "$STREAMARR_SERVER_IMAGE" --format '{{.Id}}') &&
+  test "$local_id" = "$server_id" &&
+  bash deploy/kubernetes/test/run-nightly-suite.sh || {
+    echo "Check the selected checkout, local server tag and HTTPS suite result" >&2
+    false
+  }
+)
+----
+
+Require a pass for playback, first-run setup, renewal, subscriptions and device pairing. Discard the test database afterwards.
+
+For a registry mirror, keep the release record unchanged.
+Verify the mirror serves the same index digest and revision, then add `--set-string web.image="mirror.example/$STREAMARR_WEB_IMAGE"` to the Helm command.
+The chart accepts a DNS registry name before the same repository path and digest. The release selector and nightly suite require the unprefixed Docker Hub reference.
+
+Use a single public HTTPS origin with a lower-case DNS hostname and no path or trailing slash.
+The gateway listens on port 443. If the public port is 8443, forward it to 443 and set `publicUrl=https://streamarr.example.com:8443`.
+Every server instance uses that origin for device pairing at `/link` and WebSocket origin checks.
+The chart omits an explicit `:443` from `STREAMARR_BASE_URL` to match the browser's Origin.
+
+Create the TLS Secret in the ingress gateway's namespace (here `istio-system`) from the PEM chain and its matching key.
+Then create the two application Secrets and install the chart.
 `--take-ownership` lets the chart adopt the namespace and turn on sidecar injection.
-Production sets `Secure` cookies, which browsers reject over plain HTTP, so name the gateway's host and its TLS Secret.
-Create that Secret in the ingress gateway's namespace.
 Name a `ReadWriteMany` storage class for the shared volume.
 NATS requests a 10 GiB `ReadWriteOnce` JetStream volume from the default storage class. Name a class for it when the cluster has no default.
 Helm reports success before any pod is ready, so wait for the server instances.
 Then check that the library claim is `Bound`. A storage class with `WaitForFirstConsumer` binding leaves the claim `Pending` until a pod that mounts it is scheduled.
 
+Keep any correctly configured Secrets prepared earlier or retained after a previous attempt or uninstall, especially the token signing key, and omit each corresponding `kubectl create secret` command in full.
+
 [source,bash]
 ----
+helm dependency update deploy/kubernetes/streamarr &&
+git diff --exit-code HEAD -- deploy/kubernetes/streamarr/Chart.lock &&
+kubectl -n istio-system create secret tls streamarr-tls --cert=fullchain.pem --key=privkey.pem &&
 kubectl -n streamarr create secret generic streamarr-postgresql \
-  --from-literal=username="$POSTGRES_USER" --from-literal=password="$POSTGRES_PASSWORD"
+  --from-literal=username="$POSTGRES_USER" --from-literal=password="$POSTGRES_PASSWORD" &&
 kubectl -n streamarr create secret generic streamarr-token-signing-key \
   --from-literal=token-signing-key="$(openssl genpkey -algorithm EC -pkeyopt ec_paramgen_curve:P-256 \
-    | openssl pkcs8 -topk8 -nocrypt -outform DER | openssl base64 -A)"
-helm dependency update deploy/kubernetes/streamarr
+    | openssl pkcs8 -topk8 -nocrypt -outform DER | openssl base64 -A)" &&
 helm install streamarr deploy/kubernetes/streamarr --namespace streamarr --take-ownership \
   --set postgresql.url=jdbc:postgresql://postgresql.example:5432/streamarr \
+  --set-string server.image="$SERVER_IMAGE" --set-string publicUrl=https://streamarr.example.com \
+  -f "$WEB_VALUES" \
   --set 'gateway.hosts={streamarr.example.com}' --set gateway.credentialName=streamarr-tls \
   --set sharedStorage.storageClassName=nfs-client \
-  --set nats.config.jetstream.fileStore.pvc.storageClassName=standard
-kubectl -n streamarr rollout status deployment/streamarr-server --timeout=10m
-kubectl -n streamarr get pvc streamarr-media
+  --set nats.config.jetstream.fileStore.pvc.storageClassName=standard &&
+kubectl -n streamarr rollout status deployment/streamarr-server --timeout=10m &&
+kubectl -n streamarr rollout status deployment/streamarr-web &&
+curl --fail https://streamarr.example.com/actuator/health/readiness &&
+kubectl -n streamarr get pvc streamarr-media || {
+  echo "Check the chart dependencies, installation and readiness" >&2
+  false
+}
 ----
+
+For an existing installation, create or check the gateway Secret and keep the application Secrets, storage and signing key.
+Use the installation's values file (shown as `site.yaml`) to retain its database, storage and workload settings.
+Review `helm history streamarr -n streamarr` before upgrading.
+
+[source,bash]
+----
+helm dependency update deploy/kubernetes/streamarr &&
+git diff --exit-code HEAD -- deploy/kubernetes/streamarr/Chart.lock &&
+helm upgrade streamarr deploy/kubernetes/streamarr -n streamarr -f site.yaml \
+  --set-string server.image="$SERVER_IMAGE" --set web.enabled=true --set-string publicUrl=https://streamarr.example.com \
+  --set 'gateway.hosts={streamarr.example.com}' --set gateway.credentialName=streamarr-tls \
+  -f "$WEB_VALUES" &&
+kubectl -n streamarr rollout status deployment/streamarr-web &&
+kubectl -n streamarr rollout status deployment/streamarr-server --timeout=10m || {
+  echo "Check the chart dependencies, upgrade and rollout status" >&2
+  false
+}
+----
+
+Open `https://streamarr.example.com/` for setup and check a direct visit to `/link`.
+To update just the web client or roll it back, repeat the release checks and the upgrade with the new or previous record and the same chart and site settings.
+The image serves the client and its Content Security Policy together. Reload open tabs after an update.
+For a whole chart rollback, check database compatibility first, then use `helm rollback streamarr "$REVISION" -n streamarr`.
+A revision from before the web deployment restores its original API-only gateway.
 
 `helm uninstall` keeps the namespace, the Secrets in it, the shared volume and the NATS JetStream volume.
 PostgreSQL names the artwork and subtitle files on the shared volume, so a reinstall into the namespace reuses the `streamarr-data` claim and its files.
@@ -542,11 +721,20 @@ These values configure the chart:
 |`sharedStorage.storageClassName`, `sharedStorage.size`
 |The storage class and size of the `ReadWriteMany` volume for artwork, subtitle documents and fonts. The cluster's default storage class applies when the class is empty. Default size: `10Gi`.
 
+|`web.enabled`
+|Serve Streamarr-web by default. Set to `false` for an API-only upgrade or an isolated non-browser test.
+
+|`web.image`, `web.revision`
+|The full registry reference with its SHA-256 digest and the full source commit from one release. Both are required with the web client.
+
+|`publicUrl`
+|The public HTTPS origin required with the web client.
+
 |`gateway.hosts`
-|The host names that the ingress gateway serves. Default: every host.
+|With the web client, set exactly one entry matching the public hostname, without the port. Use the wildcard default only for isolated HTTP tests.
 
 |`gateway.credentialName`
-|A TLS Secret in the ingress gateway's namespace. When set, the gateway serves HTTPS on port 443. Otherwise it serves HTTP on port 80.
+|The TLS Secret in the ingress gateway's namespace for HTTPS on port 443. Required with the web client. Keep it for an API-only HTTPS upgrade. An empty name selects HTTP on port 80.
 
 |`nats`
 |Settings for the official NATS chart. Streamarr turns on JetStream and turns off the NATS toolbox.
@@ -555,6 +743,13 @@ These values configure the chart:
 The server, the workers and the library watcher mount the media library read-only at `/media`.
 Each server pod keeps its segment folder on its own `emptyDir` volume.
 The volume keeps its files when the server container restarts in its pod, so the server deletes the leftovers at its next start.
+
+The gateway sends `/api` and its descendants, `/graphql` (HTTP and WebSocket), `/.well-known/jwks.json` and `/actuator/health` and its descendants directly to the server.
+The web container serves pages and assets in static mode. It can restart without interrupting the API.
+Other management paths stay private. The gateway passes the status and JSON media type of public health checks through unchanged.
+For example, `/actuator/health/transcoding` reports HTTP 503 and `DOWN` when no server instance has a worker.
+Internal pod probes still use the server's liveness and readiness groups on port 8080, independently of the web container and workers.
+Disable logging of request URLs and queries or redact them at the gateway and any upstream proxy. Stream URLs contain playback tokens.
 
 The gateway routes the playback requests of one playback session to one server instance.
 Clients send the playback session identifier in the `ps` query parameter.

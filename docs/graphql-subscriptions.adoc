@@ -390,3 +390,23 @@ A reverse proxy in front of the server must pass WebSocket upgrades on `/graphql
 * Set `STREAMARR_BASE_URL` to the public URL, or forward `Host` and `X-Forwarded-Proto` and set `SERVER_REQUEST_HEADER_FORWARDED_STRATEGY=web-server`.
 
 Without the last step, browsers send a public `Origin` that the server rejects with 403.
+
+=== Kubernetes with Istio
+
+Use the same public HTTPS origin for Streamarr-web and every server instance.
+Create the TLS Secret in the ingress gateway's namespace and supply the web release as described in the link:distributed-transcoding.adoc#_kubernetes[Helm installation guide].
+Set the host and Secret name in the chart values for this origin.
+
+[source,yaml]
+----
+publicUrl: https://streamarr.example.com
+gateway:
+  hosts: [streamarr.example.com]
+  credentialName: streamarr-tls
+----
+
+The chart sets `STREAMARR_BASE_URL` on every server instance.
+The gateway terminates TLS and sends both HTTP and WebSocket requests on `/graphql` directly to the server Service.
+The browser opens `wss://streamarr.example.com/graphql` with `Origin: https://streamarr.example.com`.
+Omit port 443. Include any nonstandard public port in `publicUrl` and both browser addresses.
+Keep the Origin check and secure cookies enabled. No CORS configuration is needed.
