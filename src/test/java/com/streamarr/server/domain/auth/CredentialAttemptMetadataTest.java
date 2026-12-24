@@ -69,6 +69,7 @@ class CredentialAttemptMetadataTest {
     var metadata =
         CredentialAttemptMetadata.builder()
             .kind(CredentialKind.ACCOUNT_PASSWORD_VERIFICATION)
+            .credentialId(CREDENTIAL_ID)
             .ipAddress(IP_ADDRESS);
     assertThatThrownBy(metadata::build)
         .isInstanceOf(IllegalArgumentException.class)
@@ -133,22 +134,7 @@ class CredentialAttemptMetadataTest {
 
     assertThatThrownBy(metadata::build)
         .isInstanceOf(IllegalArgumentException.class)
-        .hasMessage("A known client requires accountId and credentialId");
-  }
-
-  @Test
-  @DisplayName("Should reject a known client when a login names no password")
-  void shouldRejectKnownClientWhenLoginNamesNoPassword() {
-    var metadata =
-        CredentialAttemptMetadata.builder()
-            .kind(CredentialKind.ACCOUNT_LOGIN)
-            .accountId(ACCOUNT_ID)
-            .knownClientId(KNOWN_CLIENT_ID)
-            .ipAddress(IP_ADDRESS);
-
-    assertThatThrownBy(metadata::build)
-        .isInstanceOf(IllegalArgumentException.class)
-        .hasMessage("A known client requires accountId and credentialId");
+        .hasMessage("A known client requires accountId");
   }
 
   @ParameterizedTest(name = "{0}")
@@ -164,14 +150,29 @@ class CredentialAttemptMetadataTest {
   }
 
   @Test
-  @DisplayName("Should accept login metadata when the Account is unresolved")
-  void shouldAcceptLoginMetadataWhenAccountIsUnresolved() {
+  @DisplayName("Should accept a login without an Account when the email is unknown")
+  void shouldAcceptLoginWithoutAccountWhenEmailIsUnknown() {
     var metadata =
         CredentialAttemptMetadata.builder()
             .kind(CredentialKind.ACCOUNT_LOGIN)
+            .credentialId(CREDENTIAL_ID)
             .ipAddress(IP_ADDRESS);
 
     assertThatCode(metadata::build).doesNotThrowAnyException();
+  }
+
+  @ParameterizedTest(name = "{0}")
+  @EnumSource(
+      value = CredentialKind.class,
+      names = {"ACCOUNT_LOGIN", "ACCOUNT_PASSWORD_VERIFICATION"})
+  @DisplayName("Should require the password's revision when the kind checks an Account password")
+  void shouldRequirePasswordRevisionWhenKindChecksAccountPassword(CredentialKind kind) {
+    var metadata =
+        CredentialAttemptMetadata.builder().kind(kind).accountId(ACCOUNT_ID).ipAddress(IP_ADDRESS);
+
+    assertThatThrownBy(metadata::build)
+        .isInstanceOf(IllegalArgumentException.class)
+        .hasMessage(kind + " target requires credentialId");
   }
 
   @Test
@@ -267,6 +268,7 @@ class CredentialAttemptMetadataTest {
                 .kind(CredentialKind.ACCOUNT_PASSWORD_VERIFICATION)
                 .accountId(ACCOUNT_ID)
                 .profileId(PROFILE_ID)
+                .credentialId(CREDENTIAL_ID)
                 .ipAddress(IP_ADDRESS)),
         Arguments.of(
             CredentialKind.PROFILE_PIN,

@@ -26,8 +26,8 @@ public record CredentialAttemptMetadata(
       throw new IllegalArgumentException(kind + " target must not carry knownClientId");
     }
 
-    if (knownClientId != null && (accountId == null || credentialId == null)) {
-      throw new IllegalArgumentException("A known client requires accountId and credentialId");
+    if (knownClientId != null && accountId == null) {
+      throw new IllegalArgumentException("A known client requires accountId");
     }
   }
 
@@ -56,9 +56,9 @@ public record CredentialAttemptMetadata(
 
     static Shape of(CredentialKind kind) {
       return switch (kind) {
-        case ACCOUNT_LOGIN -> new Shape(Presence.OPTIONAL, Presence.ABSENT, Presence.OPTIONAL);
+        case ACCOUNT_LOGIN -> new Shape(Presence.OPTIONAL, Presence.ABSENT, Presence.REQUIRED);
         case ACCOUNT_PASSWORD_VERIFICATION ->
-            new Shape(Presence.REQUIRED, Presence.ABSENT, Presence.OPTIONAL);
+            new Shape(Presence.REQUIRED, Presence.ABSENT, Presence.REQUIRED);
         case DEVICE_PAIRING_CODE -> new Shape(Presence.REQUIRED, Presence.ABSENT, Presence.ABSENT);
         case PROFILE_PIN -> new Shape(Presence.REQUIRED, Presence.REQUIRED, Presence.ABSENT);
         case ACCOUNT_INVITATION_CODE, PASSWORD_RESET_CODE, PROFILE_MANAGER_INVITATION_CODE ->

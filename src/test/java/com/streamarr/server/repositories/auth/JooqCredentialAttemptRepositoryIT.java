@@ -35,7 +35,6 @@ import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.Arguments;
-import org.junit.jupiter.params.provider.EnumSource;
 import org.junit.jupiter.params.provider.MethodSource;
 import org.junit.jupiter.params.provider.ValueSource;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -231,14 +230,9 @@ class JooqCredentialAttemptRepositoryIT extends AbstractIntegrationTest {
   @Test
   @DisplayName("Should keep login failures out of password verification when they share an Account")
   void shouldKeepLoginFailuresOutOfPasswordVerificationWhenTheyShareAnAccount() {
-    var accountId = UUID.randomUUID();
-    completeFailures(loginMetadata(accountId), NOW, 5);
-    var passwordVerification =
-        CredentialAttemptMetadata.builder()
-            .kind(CredentialKind.ACCOUNT_PASSWORD_VERIFICATION)
-            .accountId(accountId)
-            .ipAddress(IP_ADDRESS)
-            .build();
+    var password = passwordLogin();
+    completeFailures(password.build(), NOW, 5);
+    var passwordVerification = password.kind(CredentialKind.ACCOUNT_PASSWORD_VERIFICATION).build();
 
     assertThat(admit(passwordVerification, LIMITED_POLICY, NOW.plusSeconds(8)))
         .isInstanceOf(CredentialAttemptAdmission.Reserved.class);
@@ -289,11 +283,11 @@ class JooqCredentialAttemptRepositoryIT extends AbstractIntegrationTest {
   }
 
   @ParameterizedTest(name = "{0}")
-  @EnumSource(CredentialKind.class)
+  @MethodSource("targetsOfEveryKind")
   @DisplayName(
       "Should serve every admission query from the target indexes when sequential scans are disabled")
   void shouldServeEveryAdmissionQueryFromTheTargetIndexesWhenSequentialScansAreDisabled(
-      CredentialKind kind) {
+      CredentialAttemptMetadata target, String indexColumn) {
     var statements = new ArrayList<String>();
     var recordingListener =
         new ExecuteListener() {
@@ -308,35 +302,10 @@ class JooqCredentialAttemptRepositoryIT extends AbstractIntegrationTest {
     var recording =
         DSL.using(
             dsl.configuration().derive(new DefaultExecuteListenerProvider(recordingListener)));
-    var builder = CredentialAttemptMetadata.builder().kind(kind).ipAddress(IP_ADDRESS);
-    var indexColumn =
-        switch (kind) {
-          case ACCOUNT_LOGIN, ACCOUNT_PASSWORD_VERIFICATION, DEVICE_PAIRING_CODE -> {
-            builder.accountId(UUID.randomUUID());
-            yield "account_id";
-          }
-
-          case PROFILE_PIN -> {
-            builder.accountId(UUID.randomUUID()).profileId(UUID.randomUUID());
-            yield "profile_id";
-          }
-
-          case ACCOUNT_INVITATION_CODE, PASSWORD_RESET_CODE, PROFILE_MANAGER_INVITATION_CODE -> {
-            builder.credentialId(UUID.randomUUID());
-            yield "credential_id";
-          }
-        };
-
-    var metadata = builder.build();
-    var policy = new StandardCredentialAttemptPolicyProvider().policyFor(kind);
-    transactionTemplate.executeWithoutResult(_ -> {
-      var journal = new JooqCredentialAttemptRepository(recording, transactionLocks, journalClock);
-      journal.reserve(metadata, policy);
-      if (kind == CredentialKind.ACCOUNT_LOGIN) {
-        journal.reserve(revisedPassword(), policy);
-        journal.reserve(knownClientOf(revisedPassword()), policy);
-      }
-    });
+    var policy = new StandardCredentialAttemptPolicyProvider().policyFor(target.kind());
+    transactionTemplate.executeWithoutResult(_ ->
+        new JooqCredentialAttemptRepository(recording, transactionLocks, journalClock)
+            .reserve(target, policy));
 
     var admissionQueries =
         statements.stream()
@@ -357,6 +326,46 @@ class JooqCredentialAttemptRepositoryIT extends AbstractIntegrationTest {
             .containsPattern("Index Cond: \\(.*known_client_id ");
       }
     });
+  }
+
+  private static Stream<Arguments> targetsOfEveryKind() {
+    return Stream.of(CredentialKind.values())
+        .flatMap(JooqCredentialAttemptRepositoryIT::targetsWithTheirIndexColumn);
+  }
+
+  private static Stream<Arguments> targetsWithTheirIndexColumn(CredentialKind kind) {
+    var target = CredentialAttemptMetadata.builder().kind(kind).ipAddress(IP_ADDRESS);
+    return switch (kind) {
+      case ACCOUNT_LOGIN ->
+          Stream.of(
+              Arguments.of(named("a login", passwordLogin().build()), "account_id"),
+              Arguments.of(
+                  named("a known client's login", knownClientOf(passwordLogin().build())),
+                  "account_id"),
+              Arguments.of(
+                  named("an unknown email's login", passwordLogin().accountId(null).build()),
+                  "credential_id"));
+      case ACCOUNT_PASSWORD_VERIFICATION ->
+          Stream.of(
+              Arguments.of(
+                  named("a password verification", passwordLogin().kind(kind).build()),
+                  "account_id"));
+      case DEVICE_PAIRING_CODE ->
+          Stream.of(
+              Arguments.of(
+                  named("a pairing code", target.accountId(UUID.randomUUID()).build()),
+                  "account_id"));
+      case PROFILE_PIN ->
+          Stream.of(
+              Arguments.of(
+                  named("a Profile PIN", pinMetadata(UUID.randomUUID(), UUID.randomUUID())),
+                  "profile_id"));
+      case ACCOUNT_INVITATION_CODE, PASSWORD_RESET_CODE, PROFILE_MANAGER_INVITATION_CODE ->
+          Stream.of(
+              Arguments.of(
+                  named(kind.name(), target.credentialId(UUID.randomUUID()).build()),
+                  "credential_id"));
+    };
   }
 
   // With few rows, every index costs the same and PostgreSQL may read any of them.
@@ -432,15 +441,15 @@ class JooqCredentialAttemptRepositoryIT extends AbstractIntegrationTest {
   }
 
   private static CredentialAttemptMetadata resolvedTarget() {
-    return loginMetadata(UUID.randomUUID());
+    return passwordLogin().build();
   }
 
-  private static CredentialAttemptMetadata loginMetadata(UUID accountId) {
+  private static CredentialAttemptMetadata.CredentialAttemptMetadataBuilder passwordLogin() {
     return CredentialAttemptMetadata.builder()
         .kind(CredentialKind.ACCOUNT_LOGIN)
-        .accountId(accountId)
-        .ipAddress(IP_ADDRESS)
-        .build();
+        .accountId(UUID.randomUUID())
+        .credentialId(UUID.randomUUID())
+        .ipAddress(IP_ADDRESS);
   }
 
   private static CredentialAttemptMetadata pinMetadata(UUID accountId, UUID profileId) {
@@ -492,14 +501,9 @@ class JooqCredentialAttemptRepositoryIT extends AbstractIntegrationTest {
   @Test
   @DisplayName("Should block the target when the same Account fails from another address")
   void shouldBlockTargetWhenSameAccountFailsFromAnotherAddress() {
-    var accountId = UUID.randomUUID();
-    completeFailures(loginMetadata(accountId), NOW, 5);
-    var fromElsewhere =
-        CredentialAttemptMetadata.builder()
-            .kind(CredentialKind.ACCOUNT_LOGIN)
-            .accountId(accountId)
-            .ipAddress("198.51.100.9")
-            .build();
+    var login = passwordLogin();
+    completeFailures(login.build(), NOW, 5);
+    var fromElsewhere = login.ipAddress("198.51.100.9").build();
 
     // The address is observational (ADR 0028): it is never part of the throttle key.
     assertThat(admit(fromElsewhere, LIMITED_POLICY, NOW.plusSeconds(5)))
@@ -640,7 +644,7 @@ class JooqCredentialAttemptRepositoryIT extends AbstractIntegrationTest {
   @DisplayName(
       "Should admit another login when the oldest of five failures is exactly 24 hours old")
   void shouldAdmitAnotherLoginWhenOldestOfFiveFailuresIsExactly24HoursOld() {
-    var target = revisedPassword();
+    var target = resolvedTarget();
     var dayLater = NOW.plus(Duration.ofDays(1));
     completeFailures(target, NOW, 4);
     completeAt(reserve(target, dayLater), CredentialAttemptResult.FAILED, dayLater);
@@ -655,7 +659,7 @@ class JooqCredentialAttemptRepositoryIT extends AbstractIntegrationTest {
   @DisplayName(
       "Should finish the thirty-second wait when the oldest login failure ages out during it")
   void shouldFinishThirtySecondWaitWhenOldestLoginFailureAgesOutDuringIt() {
-    var target = revisedPassword();
+    var target = resolvedTarget();
     var dayLater = NOW.plus(Duration.ofDays(1));
     completeFailures(target, NOW, 4);
     var fifth = dayLater.minusSeconds(1);
@@ -667,15 +671,6 @@ class JooqCredentialAttemptRepositoryIT extends AbstractIntegrationTest {
         .isEqualTo(new CredentialAttemptAdmission.Blocked(Duration.ofSeconds(28)));
     assertThat(admit(target, policy, fifth.plusSeconds(30)))
         .isInstanceOf(CredentialAttemptAdmission.Reserved.class);
-  }
-
-  private static CredentialAttemptMetadata revisedPassword() {
-    return CredentialAttemptMetadata.builder()
-        .kind(CredentialKind.ACCOUNT_LOGIN)
-        .accountId(UUID.randomUUID())
-        .credentialId(UUID.randomUUID())
-        .ipAddress(IP_ADDRESS)
-        .build();
   }
 
   private static CredentialAttemptMetadata knownClientOf(CredentialAttemptMetadata publicLogin) {
@@ -728,7 +723,7 @@ class JooqCredentialAttemptRepositoryIT extends AbstractIntegrationTest {
   }
 
   private static Stream<Arguments> loginLimitsOfOneAccount() {
-    var publicLogin = revisedPassword();
+    var publicLogin = resolvedTarget();
     var knownClient = named("a known client", knownClientOf(publicLogin));
     return Stream.of(
         Arguments.of(named("public login", publicLogin), knownClient),
@@ -745,7 +740,7 @@ class JooqCredentialAttemptRepositoryIT extends AbstractIntegrationTest {
       })
   @DisplayName("Should refuse a known client when the row is not a login to a known password")
   void shouldRefuseKnownClientWhenRowIsNotLoginToKnownPassword(String update) {
-    var reservationId = reserve(knownClientOf(revisedPassword()), NOW).id();
+    var reservationId = reserve(knownClientOf(resolvedTarget()), NOW).id();
 
     assertThatThrownBy(() -> jdbcTemplate.update(update, reservationId))
         .isInstanceOf(DataIntegrityViolationException.class)

@@ -32,11 +32,14 @@ class CredentialAttemptGateTest {
 
   private static final Instant NOW = Instant.parse("2026-08-26T12:00:00Z");
   private static final UUID ACCOUNT_ID = UUID.fromString("10000000-0000-0000-0000-000000000001");
+  private static final UUID PASSWORD_REVISION =
+      UUID.fromString("30000000-0000-0000-0000-000000000001");
   private static final String CLIENT_ADDRESS = "192.0.2.30";
   private static final CredentialAttemptMetadata LOGIN_METADATA =
       CredentialAttemptMetadata.builder()
           .kind(CredentialKind.ACCOUNT_LOGIN)
           .accountId(ACCOUNT_ID)
+          .credentialId(PASSWORD_REVISION)
           .ipAddress(CLIENT_ADDRESS)
           .build();
 
