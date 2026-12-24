@@ -10,31 +10,19 @@ import java.time.Instant;
 import java.time.LocalDate;
 import java.util.Arrays;
 import java.util.HexFormat;
+import java.util.UUID;
 import java.util.function.Function;
 
 public final class MediaOrderKey {
   private MediaOrderKey() {}
 
   public static String encode(MediaOrder order) {
-    var bytes = new ByteArrayOutputStream();
-    if (order.value() instanceof SortValue.Added(var time, var title)) {
-      bytes.write(time == null ? 1 : 0);
-      bytes.writeBytes(addedTime(time, order.direction()));
-      bytes.writeBytes(terminatedTitle(title));
-    } else {
-      bytes.writeBytes(valueBytes(order));
-    }
-
-    bytes.writeBytes(
-        ByteBuffer.allocate(16)
-            .putLong(order.itemId().getMostSignificantBits())
-            .putLong(order.itemId().getLeastSignificantBits())
-            .array());
-    var payload = bytes.toByteArray();
-    if (order.value() instanceof SortValue.Added) {
+    if (order.value() instanceof SortValue.Added added) {
+      var payload = withItemId(addedBytes(added, order.direction()), order.itemId());
       return "2:" + HexFormat.of().formatHex(payload);
     }
 
+    var payload = withItemId(valueBytes(order), order.itemId());
     if (order.direction() == SortDirection.DESC) {
       invert(payload);
     }
@@ -42,6 +30,22 @@ public final class MediaOrderKey {
     var nullsFirst = order.direction() == SortDirection.DESC && order.by() == OrderMediaBy.TITLE;
     var prefix = (order.value() == null) == nullsFirst ? "0" : "1";
     return "1:" + prefix + HexFormat.of().formatHex(payload);
+  }
+
+  private static byte[] withItemId(byte[] value, UUID itemId) {
+    return ByteBuffer.allocate(value.length + 16)
+        .put(value)
+        .putLong(itemId.getMostSignificantBits())
+        .putLong(itemId.getLeastSignificantBits())
+        .array();
+  }
+
+  private static byte[] addedBytes(SortValue.Added added, SortDirection direction) {
+    var bytes = new ByteArrayOutputStream();
+    bytes.write(added.time() == null ? 1 : 0);
+    bytes.writeBytes(addedTime(added.time(), direction));
+    bytes.writeBytes(terminatedTitle(added.title()));
+    return bytes.toByteArray();
   }
 
   private static byte[] valueBytes(MediaOrder order) {

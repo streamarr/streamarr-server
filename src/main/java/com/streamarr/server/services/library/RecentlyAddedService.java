@@ -24,10 +24,10 @@ import com.streamarr.server.services.events.library.RecentlyAddedMediaChangedEve
 import com.streamarr.server.services.pagination.LibraryItemPager;
 import com.streamarr.server.services.pagination.ListPage;
 import com.streamarr.server.services.pagination.PageRequest;
-import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Objects;
 import java.util.Optional;
 import java.util.UUID;
 import lombok.Builder;
@@ -64,20 +64,16 @@ public class RecentlyAddedService {
   private Map<UUID, RecentlyAddedMedia> mediaBySeriesId(List<Row<Series>> rows) {
     var shows = rows.stream().map(Row::item).toList();
     var groups = episodes.arrivalGroups(EpisodeGroup.windowStarts(shows));
+    var episodeIds =
+        groups.values().stream().map(EpisodeGroup::onlyEpisodeId).filter(Objects::nonNull).toList();
+    var seasonIds =
+        groups.values().stream()
+            .filter(group -> group.onlyEpisodeId() == null)
+            .map(EpisodeGroup::onlySeasonId)
+            .filter(Objects::nonNull)
+            .toList();
     var targets = new HashMap<UUID, BaseCollectable<?>>();
-    var episodeIds = new ArrayList<UUID>();
-    var seasonIds = new ArrayList<UUID>();
-    for (var show : shows) {
-      var group = groups.get(show.getId());
-      if (group.onlyEpisodeId() != null) {
-        episodeIds.add(group.onlyEpisodeId());
-      } else if (group.onlySeasonId() != null) {
-        seasonIds.add(group.onlySeasonId());
-      } else {
-        targets.put(show.getId(), show);
-      }
-    }
-
+    shows.forEach(show -> targets.put(show.getId(), show));
     episodes.findAllById(episodeIds).forEach(episode -> targets.put(episode.getId(), episode));
     seasons.findAllById(seasonIds).forEach(season -> targets.put(season.getId(), season));
     var bySeriesId = new HashMap<UUID, RecentlyAddedMedia>();

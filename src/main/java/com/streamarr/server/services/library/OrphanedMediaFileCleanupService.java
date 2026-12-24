@@ -65,18 +65,20 @@ public class OrphanedMediaFileCleanupService {
       return;
     }
 
-    List<MediaFile> removed;
-    Set<UUID> changedItemIds;
     if (library.getType() == MediaType.SERIES) {
-      removed = episodeArrivals.remove(orphanedFiles);
-      changedItemIds = itemIds(removed);
-    } else {
-      mediaFileRepository.lockItemsForFileRemoval(itemIds(orphanedFiles));
-      removed = mediaFileRepository.lockUnmovedFiles(orphanedFiles);
-      mediaFileRepository.deleteAll(removed);
-      changedItemIds = deleteMoviesWithNoRemainingFiles(itemIds(removed));
+      var removed = episodeArrivals.remove(orphanedFiles);
+      reportRemovedFiles(library, removed, itemIds(removed));
+      return;
     }
 
+    mediaFileRepository.lockItemsForFileRemoval(itemIds(orphanedFiles));
+    var removed = mediaFileRepository.lockUnmovedFiles(orphanedFiles);
+    mediaFileRepository.deleteAll(removed);
+    reportRemovedFiles(library, removed, deleteMoviesWithNoRemainingFiles(itemIds(removed)));
+  }
+
+  private void reportRemovedFiles(
+      Library library, List<MediaFile> removed, Set<UUID> changedItemIds) {
     if (!changedItemIds.isEmpty()) {
       events.publishEvent(new CollectablesChangedEvent(changedItemIds));
     }
