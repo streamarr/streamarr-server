@@ -30,12 +30,11 @@ blocking a merge.
 
 ## Take playback locks in order
 
-A thread that holds one of these five locks takes only those of the other four that
+A thread that holds one of these four locks takes only those of the other three that
 its row names.
 
 | Lock | Guards | May then take |
 | --- | --- | --- |
-| Start lock, `PlaybackSessionService.startLock` | which playback session holds an ID | playback session's lock |
 | Session mutex in `ProducerLifecycleService`, one per `StreamSessionRegistration` | variants, variant switches, removal from the registry | each lock below |
 | Playback session's lock, `PlaybackSession.lock` | its state, live stream sessions, last access | none of these |
 | Pause lock, the `JobAttemptPauser` monitor | pauses and their evidence | none of these |
@@ -50,7 +49,7 @@ its row names.
   `NextStep`, which `PlaybackSessionService.carryOut` does after the lock is free.
 - No single lock guards `KnownFailures`. Replace the record in one `compute` of its map.
 - `FetchedAudioTrack` publishes its event under a monitor of its own, and the listener
-  takes the playback session's lock. Hold none of the five locks when you call it.
+  takes the playback session's lock. Hold none of the four locks when you call it.
 
 ## Virtual threads and audit identity
 

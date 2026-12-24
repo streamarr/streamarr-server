@@ -111,6 +111,32 @@ class PlaybackSessionStartDuringShutdownTest {
     assertThatNothingIsLeft();
   }
 
+  // The start began before the shutdown, and the shutdown goes past its ID before it is free.
+  @ParameterizedTest(name = "{0}")
+  @EnumSource(PlaybackStart.class)
+  @DisplayName(
+      "Should refuse a start and leave nothing behind when the shutdown begins while the start"
+          + " waits for the end of the playback session that holds its ID")
+  void shouldRefuseAStartAndLeaveNothingBehindWhenTheShutdownBeginsWhileTheStartWaitsForItsId(
+      PlaybackStart start) throws Exception {
+    var holder = playUnder(FIRST_ID);
+
+    try (var end = endThatHoldsThePlaybackSessionOf(holder);
+        var starting = BoundedTask.start(() -> answerTo(start, FIRST_ID))) {
+      await().atMost(BOUND).until(starting::isWaiting);
+
+      try (var shutdown = BoundedTask.start(service::closeAll)) {
+        await().atMost(BOUND).until(shutdown::isWaiting);
+        end.finish();
+        shutdown.await(BOUND);
+      }
+
+      assertThatItNamesTheShutdown(starting.await(BOUND), start);
+    }
+
+    assertThatNothingIsLeft();
+  }
+
   private StreamSession playUnder(UUID playbackSessionId) {
     service.start(startPlaybackBuilder().playbackSessionId(playbackSessionId).build());
     return streams.getAllSessions().stream()

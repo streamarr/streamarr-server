@@ -72,8 +72,7 @@ public class PlaybackSessionService implements AutoCloseable {
   private final ApplicationEventPublisher eventPublisher;
   private final ConcurrentHashMap<UUID, PlaybackSession> sessions = new ConcurrentHashMap<>();
   private final StreamSessionOwners streamOwners = new StreamSessionOwners();
-  private final Object startLock = new Object();
-  private boolean closed;
+  private volatile boolean closed;
 
   @Builder
   PlaybackSessionService(
@@ -187,36 +186,42 @@ public class PlaybackSessionService implements AutoCloseable {
   // The client chooses the playback session ID (ADR 0119), so a start can name one already in use.
   private Optional<PlaybackSession> register(
       StartPlaybackSessionCommand command, PlannedStreamSession first) {
-    synchronized (startLock) {
-      if (closed) {
-        throw new PlaybackSessionClosedException();
-      }
-
-      var playback =
-          PlaybackSession.builder()
-              .command(command)
-              .requestedChoice(requestedQuality(command))
-              .viewerChoices(
-                  ViewerChoices.startingOn(startingChoiceOf(command), command.startPosition()))
-              .first(first)
-              .clock(clock)
-              .recoveryPolicy(recoveryPolicy)
-              .streamOwners(streamOwners)
-              .build();
-      return tryRegister(playback);
-    }
+    var playback =
+        PlaybackSession.builder()
+            .command(command)
+            .requestedChoice(requestedQuality(command))
+            .viewerChoices(
+                ViewerChoices.startingOn(startingChoiceOf(command), command.startPosition()))
+            .first(first)
+            .clock(clock)
+            .recoveryPolicy(recoveryPolicy)
+            .streamOwners(streamOwners)
+            .build();
+    return tryRegister(playback, PlaybackSessionClosedException::new);
   }
 
-  // Only for a caller that holds the start lock, so no other start takes the ID in between. The
-  // lock of the new playback session comes inside it, and is free because nobody can see it yet.
-  private Optional<PlaybackSession> tryRegister(PlaybackSession playback) {
-    var holder = Optional.ofNullable(sessions.get(playback.id()));
-    if (holder.isPresent() && holder.get().isOpen()) {
-      return Optional.empty();
+  // A shutdown marks the service as closed and then closes all that the map holds. A start looks
+  // for the mark only after it claimed its ID, so one of the two always sees the other.
+  private Optional<PlaybackSession> tryRegister(
+      PlaybackSession playback, Supplier<RuntimeException> shutdownAnswer) {
+    var claimed = tryClaimId(playback);
+    if (closed) {
+      forgetQuietly(playback);
+      throw shutdownAnswer.get();
     }
 
-    playback.registerIn(sessions);
-    return Optional.of(playback);
+    return claimed ? Optional.of(playback) : Optional.empty();
+  }
+
+  // Asks the holder without the lock of the new playback session, so no thread holds two of them.
+  private boolean tryClaimId(PlaybackSession playback) {
+    var holder = playback.registerIn(sessions);
+    while (holder.isPresent() && !holder.get().isOpen()) {
+      remove(holder.get());
+      holder = playback.registerIn(sessions);
+    }
+
+    return holder.isEmpty();
   }
 
   /**
@@ -254,23 +259,16 @@ public class PlaybackSessionService implements AutoCloseable {
 
   // Two stream sessions of one playback session can start again at once, and only one plays.
   private Optional<PlaybackSession> registerAgain(StartPlaybackSessionAgainCommand command) {
-    synchronized (startLock) {
-      if (closed) {
-        throw new StreamSessionStartsLaterException();
-      }
-
-      var playing = command.streamSession();
-      var playback =
-          PlaybackSession.startedAgainBuilder()
-              .id(command.playbackSessionId())
-              .identity(command.identity())
-              .playing(playing)
-              .clock(clock)
-              .recoveryPolicy(recoveryPolicy)
-              .streamOwners(streamOwners)
-              .build();
-      return tryRegister(playback);
-    }
+    var playback =
+        PlaybackSession.startedAgainBuilder()
+            .id(command.playbackSessionId())
+            .identity(command.identity())
+            .playing(command.streamSession())
+            .clock(clock)
+            .recoveryPolicy(recoveryPolicy)
+            .streamOwners(streamOwners)
+            .build();
+    return tryRegister(playback, StreamSessionStartsLaterException::new);
   }
 
   /**
@@ -645,10 +643,7 @@ public class PlaybackSessionService implements AutoCloseable {
   }
 
   void closeAll() {
-    synchronized (startLock) {
-      closed = true;
-    }
-
+    closed = true;
     discardEach(playback -> playback.apply(new PlaybackSessionEvent.Closed()));
   }
 
