@@ -123,6 +123,7 @@ public class FakeTranscodeExecutor implements ConnectedWorkers, JobAttemptContro
   private final AtomicReference<Runnable> beforeNextDecisionEncoderRead = new AtomicReference<>();
   private final AtomicReference<Runnable> beforeNextSlotCount = new AtomicReference<>();
   private final AtomicReference<Runnable> beforeNextStart = new AtomicReference<>();
+  private final AtomicReference<Runnable> beforeNextTargetedStart = new AtomicReference<>();
   private final AtomicReference<Runnable> duringNextStreamSessionEnd = new AtomicReference<>();
   private final AtomicReference<Runnable> afterNextVariantStop = new AtomicReference<>();
   private final AtomicReference<RuntimeException> nextViewerStatusFailure = new AtomicReference<>();
@@ -227,6 +228,7 @@ public class FakeTranscodeExecutor implements ConnectedWorkers, JobAttemptContro
 
   @Override
   public TargetedStart start(TranscodeRequest request, ExecutionTargetId target) {
+    Optional.ofNullable(beforeNextTargetedStart.getAndSet(null)).ifPresent(Runnable::run);
     if (refusingTargets.contains(target)
         || !canRun(target, request.transcodeDecision())
         || !request.pinnedEncoder().map(pinned -> advertises(target, pinned)).orElse(true)) {
@@ -429,6 +431,11 @@ public class FakeTranscodeExecutor implements ConnectedWorkers, JobAttemptContro
    */
   public HeldSegmentRequests heldSegmentRequests() {
     return heldRequests;
+  }
+
+  /** Runs once before the next targeted start, as a report that a worker sends just before it. */
+  public void beforeNextTargetedStart(Runnable action) {
+    beforeNextTargetedStart.set(action);
   }
 
   /** Runs after each job attempt starts, as a worker's first output follows its start. */

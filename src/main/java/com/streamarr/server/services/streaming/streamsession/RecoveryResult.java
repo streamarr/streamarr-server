@@ -10,8 +10,8 @@ public enum RecoveryResult {
   // Every connected worker that can run the variant failed it, or every job attempt would repeat
   // its failure (ADR 0019).
   EXHAUSTED,
-  // No connected worker can take the variant now: each one that did not fail it is full or out of
-  // reach, or none is connected. A later request tries again (ADR 0019, ADR 0089).
+  // No connected worker can take the variant now: each one that did not fail it is full or refused
+  // the start, or none is connected. A later request tries again (ADR 0019, ADR 0089).
   NO_WORKER_AVAILABLE,
   SESSION_GONE,
   SEGMENT_NOT_ADVERTISED,
