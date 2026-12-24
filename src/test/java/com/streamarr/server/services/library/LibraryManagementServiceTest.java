@@ -230,7 +230,7 @@ class LibraryManagementServiceTest {
 
   private final MovieFileProcessor movieFileProcessor =
       new MovieFileProcessor(
-          new DefaultVideoFileMetadataParser(),
+          new DefaultVideoFileMetadataParser(new VideoExtensionValidator()),
           new ExternalIdVideoFileMetadataParser(),
           fakeMovieMetadataProviderResolver,
           movieService,
@@ -461,7 +461,8 @@ class LibraryManagementServiceTest {
     "Harbor (1987) {tmdb-1950}/movie {tmdb-2024}.mkv, Harbor, 1987",
     "Harbor.[tmdb-1950].(1987)/movie {tmdb-2024}.mkv, Harbor, 1987",
     "Harbor (1987)/Harbor {tmdb-2024}2000kbps.mkv, Harbor, 1987",
-    "[Group] - {tmdb-2024} Harbor (1987).mkv, Harbor, 1987"
+    "[Group] - {tmdb-2024} Harbor (1987).mkv, Harbor, 1987",
+    "Festival 2020/Dusk/{tmdb-2024}.Dusk.mkv, Dusk.mkv,"
   })
   @DisplayName(
       "Should search with the TMDB id and the movie's own title when the id looks like a year")
@@ -2674,7 +2675,7 @@ class LibraryManagementServiceTest {
 
   private MovieFileProcessor movieFileProcessorWith(MetadataProvider<Movie> metadataProvider) {
     return new MovieFileProcessor(
-        new DefaultVideoFileMetadataParser(),
+        new DefaultVideoFileMetadataParser(new VideoExtensionValidator()),
         new ExternalIdVideoFileMetadataParser(),
         new MovieMetadataProviderResolver(List.of(metadataProvider)),
         movieService,

@@ -4,6 +4,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 
 import com.streamarr.server.domain.ExternalSourceType;
 import com.streamarr.server.services.parsers.MetadataParser;
+import com.streamarr.server.services.validation.VideoExtensionValidator;
 import java.util.List;
 import java.util.Optional;
 import org.junit.jupiter.api.DisplayName;
@@ -53,6 +54,8 @@ class VideoFileMetadataParserFactoryTest {
 
   private VideoFileMetadataParserFactory parserFactoryWithProductionParsers() {
     return new VideoFileMetadataParserFactory(
-        List.of(new ExternalIdVideoFileMetadataParser(), new DefaultVideoFileMetadataParser()));
+        List.of(
+            new ExternalIdVideoFileMetadataParser(),
+            new DefaultVideoFileMetadataParser(new VideoExtensionValidator())));
   }
 }

@@ -3,25 +3,26 @@ package com.streamarr.server.services.parsers.video;
 import static com.streamarr.server.services.parsers.ParserPatterns.EXTERNAL_ID_TAG;
 
 import com.streamarr.server.services.parsers.MetadataParser;
+import com.streamarr.server.services.validation.VideoExtensionValidator;
 import java.util.Optional;
 import java.util.regex.Pattern;
 import java.util.stream.IntStream;
+import lombok.RequiredArgsConstructor;
 import org.apache.commons.lang3.StringUtils;
 import org.springframework.core.annotation.Order;
 import org.springframework.stereotype.Service;
 
 @Service
 @Order(100)
+@RequiredArgsConstructor
 public class DefaultVideoFileMetadataParser implements MetadataParser<VideoFileParserResult> {
 
   private static final String TRAILING_SYMBOLS = "-–—";
   private static final String PREFERRED_YEAR_SEPARATORS = "_.()[]-";
   private static final String SUPPORTED_YEAR_SEPARATORS = " _.()[]-";
   private static final String INVALID_TITLE_ENDINGS = "_,.-";
-  private static final String CLOSING_BRACKETS = "]})";
   private static final String TEXT_BEFORE_ID_ENDINGS = " _,.-–—[{(";
-  private static final String TEXT_AFTER_ID_STARTS = " _,.-–—" + CLOSING_BRACKETS;
-  private static final Pattern EXTENSION_REGEX = Pattern.compile("[a-zA-Z][a-zA-Z0-9]{1,3}");
+  private static final String TEXT_AFTER_ID_STARTS = " _,.-–—]})";
   private static final Pattern ID_TAG_OR_YEAR_REGEX =
       Pattern.compile("(?:" + EXTERNAL_ID_TAG.pattern() + ")|(?<year>(?:19|20)\\d{2})");
   private static final Pattern LEADING_YEAR_REGEX =
@@ -34,6 +35,8 @@ public class DefaultVideoFileMetadataParser implements MetadataParser<VideoFileP
       Pattern.compile(
           "[ _,.()\\[\\]\\-](3d|sbs|tab|hsbs|htab|mvc|HDR|HDC|UHD|UltraHD|4k|ac3|dts|custom|dc|divx|divx5|dsr|dsrip|dutch|dvd|dvdrip|dvdscr|dvdscreener|screener|dvdivx|cam|fragment|fs|hdtv|hdrip|hdtvrip|internal|limited|multisubs|ntsc|ogg|ogm|pal|pdtv|proper|repack|rerip|retail|cd[1-9]|r3|r5|bd5|bd|se|svcd|swedish|german|read.nfo|nfofix|unrated|ws|telesync|ts|telecine|tc|brrip|bdrip|480p|480i|576p|576i|720p|720i|1080p|1080i|2160p|hrhd|hrhdtv|hddvd|bluray|blu-ray|x264|x265|h264|xvid|xvidvd|xxx|www.www|AAC|\\[.*])([ _,.()\\[\\]\\-]|$)",
           Pattern.CASE_INSENSITIVE);
+
+  private final VideoExtensionValidator videoExtensionValidator;
 
   public Optional<VideoFileParserResult> parse(String filename) {
 
@@ -53,14 +56,14 @@ public class DefaultVideoFileMetadataParser implements MetadataParser<VideoFileP
 
   // Otherwise the extension would be the only text left, and become the title.
   private String withoutExtensionAfterId(String filename) {
-    if (!EXTENSION_REGEX.matcher(StringUtils.substringAfterLast(filename, ".")).matches()) {
+    if (!videoExtensionValidator.validate(StringUtils.substringAfterLast(filename, "."))) {
       return filename;
     }
 
     var stem = StringUtils.substringBeforeLast(filename, ".");
     var parts = EXTERNAL_ID_TAG.split(stem, -1);
     var endsWithId =
-        parts.length > 1 && StringUtils.containsOnly(parts[parts.length - 1], CLOSING_BRACKETS);
+        parts.length > 1 && StringUtils.containsOnly(parts[parts.length - 1], TEXT_AFTER_ID_STARTS);
 
     return endsWithId ? stem : filename;
   }
