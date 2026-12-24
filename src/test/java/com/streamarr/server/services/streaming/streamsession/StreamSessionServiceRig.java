@@ -1,0 +1,111 @@
+package com.streamarr.server.services.streaming.streamsession;
+
+import static com.streamarr.server.fixtures.PlaybackLanguagePreferencesFixture.noLanguagePreferences;
+import static com.streamarr.server.fixtures.PlaybackProbeServiceFixture.playbackProbeServiceBuilder;
+import static com.streamarr.server.fixtures.StreamSessionFixture.defaultProbeBuilder;
+import static com.streamarr.server.fixtures.StreamSessionServiceFixture.streamSessionServiceBuilder;
+
+import com.streamarr.server.domain.media.MediaFile;
+import com.streamarr.server.domain.media.MediaFileStatus;
+import com.streamarr.server.domain.streaming.StreamSessionSubtitles;
+import com.streamarr.server.fakes.FakeMediaFileContainerInfoRepository;
+import com.streamarr.server.fakes.FakeMediaFileRepository;
+import com.streamarr.server.fakes.FakePlaybackAuthorityGate;
+import com.streamarr.server.fakes.FakeRuntimeStreamSessionRegistry;
+import com.streamarr.server.fakes.FakeSegmentStore;
+import com.streamarr.server.fakes.FakeTranscodeExecutor;
+import com.streamarr.server.fixtures.StreamingRigFixture;
+import com.streamarr.server.properties.StreamingProperties;
+import com.streamarr.server.services.streaming.PlaybackLanguagePreferences;
+import com.streamarr.server.services.streaming.decision.QualityLadderService;
+import com.streamarr.server.services.streaming.decision.TranscodeDecisionService;
+import com.streamarr.server.services.streaming.subtitle.SessionMediaChooser;
+import io.micrometer.core.instrument.simple.SimpleMeterRegistry;
+import java.time.Duration;
+import java.util.OptionalDouble;
+import lombok.Builder;
+import lombok.NonNull;
+
+/**
+ * A stream session service over fakes, for tests that write their own media files, probes and
+ * commands. Segments last 6 s, and every media file has the default probe at 23.976 fps until a
+ * test stores another outcome.
+ */
+final class StreamSessionServiceRig {
+
+  private final FakeMediaFileRepository mediaFiles = new FakeMediaFileRepository();
+  private final FakeMediaFileContainerInfoRepository probeResults =
+      new FakeMediaFileContainerInfoRepository();
+  private final StreamSessionService service;
+
+  @Builder
+  private StreamSessionServiceRig(@NonNull PlaybackLanguagePreferences languagePreferences) {
+    probeResults.setDefaultProbe(
+        defaultProbeBuilder().framerate(OptionalDouble.of(23.976)).build());
+    var transcodeExecutor = new FakeTranscodeExecutor();
+    var segmentStore = new FakeSegmentStore();
+    var runtimeRegistry = new FakeRuntimeStreamSessionRegistry();
+    var meters = new SimpleMeterRegistry();
+    var properties =
+        StreamingProperties.builder()
+            .targetSegmentDuration(Duration.ofSeconds(6))
+            .sessionTimeout(Duration.ofSeconds(60))
+            .build();
+    var rig =
+        StreamingRigFixture.streamingRigBuilder()
+            .transcodeExecutor(transcodeExecutor)
+            .segmentStore(segmentStore)
+            .properties(properties)
+            .runtimeRegistry(runtimeRegistry)
+            .heldRequests(transcodeExecutor.heldSegmentRequests())
+            .build();
+    service =
+        streamSessionServiceBuilder()
+            .mediaFileRepository(mediaFiles)
+            .connectedWorkers(transcodeExecutor)
+            .segmentStore(segmentStore)
+            .playbackProbeService(playbackProbeServiceBuilder(probeResults).build())
+            .transcodeDecisionService(new TranscodeDecisionService(properties, meters))
+            .qualityLadderService(new QualityLadderService())
+            .properties(properties)
+            .authorityGate(new FakePlaybackAuthorityGate())
+            .runtimeRegistry(runtimeRegistry)
+            .producerLifecycle(rig.lifecycle())
+            .deliveryCoordinator(rig.coordinator())
+            .unservedSegments(rig.unservedSegments())
+            .meterRegistry(meters)
+            .sessionMedia(
+                new SessionMediaChooser(
+                    languagePreferences, (_, _) -> StreamSessionSubtitles.none()))
+            .build();
+  }
+
+  StreamSessionService service() {
+    return service;
+  }
+
+  FakeMediaFileRepository mediaFiles() {
+    return mediaFiles;
+  }
+
+  FakeMediaFileContainerInfoRepository probeResults() {
+    return probeResults;
+  }
+
+  /** Saves a matched media file that belongs to no title. */
+  MediaFile seedMediaFile() {
+    return mediaFiles.save(
+        MediaFile.builder()
+            .filepathUri("file:///media/movies/test.mkv")
+            .filename("test.mkv")
+            .status(MediaFileStatus.MATCHED)
+            .size(1_000_000L)
+            .build());
+  }
+
+  // Lombok builder defaults — its generated setters assign them
+  @SuppressWarnings("java:S1068")
+  static class StreamSessionServiceRigBuilder {
+    private PlaybackLanguagePreferences languagePreferences = noLanguagePreferences();
+  }
+}
