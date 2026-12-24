@@ -14,6 +14,7 @@ import com.streamarr.server.services.streaming.playlist.architecturefixture.Play
 import com.streamarr.server.services.streaming.remote.architecturefixture.AllowedWorkerProtocolFixture;
 import com.streamarr.server.services.streaming.segment.architecturefixture.SegmentFixture;
 import com.streamarr.server.services.streaming.streamcopy.architecturefixture.StreamCopyFixture;
+import com.streamarr.server.services.streaming.streamsession.architecturefixture.UsesJobAttemptControl;
 import com.tngtech.archunit.base.DescribedPredicate;
 import com.tngtech.archunit.core.domain.JavaClass;
 import com.tngtech.archunit.core.importer.ClassFileImporter;
@@ -69,15 +70,16 @@ class StreamingPlanningArchitectureTest {
       cannotStartOrStopJobAttempts(
           belongTo(resideInAPackage(STREAM_SESSION).and(simpleName("StartDecider"))));
 
-  // Assignable, so that no implementation and no wider interface gets around the rule.
+  // Transitive, so that no helper, implementation or wider interface gets around the rule.
   private static ArchRule cannotStartOrStopJobAttempts(
       DescribedPredicate<JavaClass> choosesFormat) {
     return noClasses()
         .that(choosesFormat)
         .should()
-        .dependOnClassesThat()
+        .transitivelyDependOnClassesThat()
         .areAssignableTo(JobAttemptControl.class)
-        .because("a class that chooses a format only asks what the connected workers can run");
+        .because(
+            "a class that chooses a format does not depend on the interface that starts and stops job attempts");
   }
 
   @ParameterizedTest
@@ -151,6 +153,23 @@ class StreamingPlanningArchitectureTest {
     assertThat(
             decisionsCannotStartOrStopJobAttempts.evaluate(classes).getFailureReport().getDetails())
         .anySatisfy(detail -> assertThat(detail).contains(origin.getName()));
+  }
+
+  @Test
+  @DisplayName(
+      "Should reject a decision when it reaches what starts and stops job attempts through another class")
+  void shouldRejectADecisionWhenItReachesWhatStartsAndStopsJobAttemptsThroughAnotherClass() {
+    var origin = DecisionFixture.ReachesJobAttemptControl.class;
+    var classes = new ClassFileImporter().importClasses(origin, UsesJobAttemptControl.class);
+
+    assertThat(
+            decisionsCannotStartOrStopJobAttempts.evaluate(classes).getFailureReport().getDetails())
+        .anySatisfy(detail ->
+            assertThat(detail)
+                .contains(
+                    origin.getName(),
+                    UsesJobAttemptControl.class.getName(),
+                    JobAttemptControl.class.getName()));
   }
 
   @Test
