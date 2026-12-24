@@ -82,8 +82,9 @@ public record SignedDecisions(
   }
 
   /**
-   * The video decision that every variant shares. The encode profile gives an encode's codec
-   * family, and the probe gives a copy's codec family and any assumed source matrix.
+   * The video decision. The probe gives a copy's codec family and any assumed source matrix. The
+   * encode is the ladder's: the stream session's own, whose codec family its profile gives, or the
+   * one that a copy's lower variants run (ADR 0050).
    */
   @Builder
   public record Video(
