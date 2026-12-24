@@ -683,6 +683,21 @@ class LibraryContentsSubscriptionIT extends AbstractScanningIntegrationTest {
                      "first_air_date":"2020-01-01","popularity":100,"vote_count":1000,"vote_average":8}],
                      "total_results":1,"total_pages":1}
                     """)));
+    wireMock.stubFor(
+        get(urlPathEqualTo("/tv/123"))
+            .willReturn(
+                okJson(
+                    """
+                    {"id":123,"name":"Example","seasons":[{"season_number":1,"episode_count":1}]}
+                    """)));
+    wireMock.stubFor(
+        get(urlPathEqualTo("/tv/123/season/1"))
+            .willReturn(
+                okJson(
+                    """
+                    {"id":456,"season_number":1,"name":"Season 1",
+                     "episodes":[{"id":789,"episode_number":1,"name":"Pilot"}]}
+                    """)));
     var identity = auth.createIdentity();
     identities.add(identity);
     var socket = GraphQlTransportWsTestClient.connectWithBearer(port, auth.profileBearer(identity));

@@ -280,7 +280,14 @@ public class LibraryRefreshService {
       return new SeriesOutcome.Unsaved(seasonListFailure(tmdbId, seasonList));
     }
 
-    var seasonsToRefresh = seasonsWithoutResult(refresh, seasonNumbers);
+    var stored = seriesService.findSeasons(refresh.series().getId());
+    for (var season : stored) {
+      if (!seasonNumbers.contains(season.getSeasonNumber())) {
+        seriesService.repairLegacyPlaceholders(refresh.series(), season.getSeasonNumber());
+      }
+    }
+
+    var seasonsToRefresh = seasonsWithoutResult(refresh, seasonNumbers, stored);
     if (seasonsToRefresh.isEmpty()) {
       return new SeriesOutcome.Unsaved(new ItemOutcome.Succeeded());
     }
@@ -304,9 +311,10 @@ public class LibraryRefreshService {
     return new SeriesOutcome.Unsaved(seasonFailures.getFirst());
   }
 
-  private List<Integer> seasonsWithoutResult(SeriesToRefresh refresh, List<Integer> seasonNumbers) {
+  private List<Integer> seasonsWithoutResult(
+      SeriesToRefresh refresh, List<Integer> seasonNumbers, List<Season> stored) {
     var refreshedSeasonNumbers =
-        seriesService.findSeasons(refresh.series().getId()).stream()
+        stored.stream()
             .filter(season -> refresh.refreshedItemIds().contains(season.getId()))
             .map(Season::getSeasonNumber)
             .collect(Collectors.toSet());
@@ -346,7 +354,10 @@ public class LibraryRefreshService {
                 .build());
         yield Optional.empty();
       }
-      case MetadataFetchOutcome.NotFound<?> _ -> Optional.of(seasonNotFound(tmdbId, seasonNumber));
+      case MetadataFetchOutcome.NotFound<?> _ -> {
+        seriesService.repairLegacyPlaceholders(refresh.series(), seasonNumber);
+        yield Optional.of(seasonNotFound(tmdbId, seasonNumber));
+      }
       case MetadataFetchOutcome.Failed<?> failed ->
           Optional.of(seasonFailure(tmdbId, seasonNumber, failed));
     };

@@ -3,6 +3,7 @@ package com.streamarr.server.fakes;
 import static java.util.Comparator.comparingInt;
 
 import com.streamarr.server.domain.media.Episode;
+import com.streamarr.server.domain.media.EpisodeListing;
 import com.streamarr.server.repositories.media.EpisodeRepository;
 import java.util.Collection;
 import java.util.List;
@@ -13,8 +14,31 @@ import java.util.stream.Collectors;
 
 public class FakeEpisodeRepository extends FakeJpaRepository<Episode> implements EpisodeRepository {
 
+  @Override
+  public void lockSeasonForRefresh(UUID seasonId) {
+    // LibraryWriteConflictIT exercises the refresh lock against a competing PostgreSQL insert.
+  }
+
+  @Override
+  public void lockSeasonForEpisodeInsert(UUID seasonId) {
+    // The fake has no foreign key locks. LibraryWriteConflictIT checks their acquisition order.
+  }
+
   private static boolean inSeasons(Episode episode, Collection<UUID> seasonIds) {
     return episode.getSeason() != null && seasonIds.contains(episode.getSeason().getId());
+  }
+
+  @Override
+  public List<Episode> findByLibrary_IdAndListingAndAirDateIsNullAndOverviewIsNullAndRuntimeIsNull(
+      UUID libraryId, EpisodeListing listing) {
+    return database.values().stream()
+        .filter(episode -> episode.getLibrary().getId().equals(libraryId))
+        .filter(episode ->
+            episode.getListing() == listing
+                && episode.getOverview() == null
+                && episode.getRuntime() == null
+                && episode.getAirDate() == null)
+        .toList();
   }
 
   @Override

@@ -6,11 +6,14 @@ import com.streamarr.server.services.parsers.show.regex.EpisodeRegexFixtures;
 import java.time.LocalDate;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Locale;
 import java.util.Optional;
 import java.util.OptionalInt;
+import java.util.Set;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 import lombok.RequiredArgsConstructor;
+import org.apache.commons.io.FilenameUtils;
 import org.apache.commons.lang3.StringUtils;
 import org.springframework.core.annotation.Order;
 import org.springframework.stereotype.Service;
@@ -24,7 +27,55 @@ public class EpisodePathMetadataParser implements MetadataParser<EpisodePathResu
   // TV broadcast was in 1928, so anything below that in the ambiguous range is rejected.
   public static final int EARLIEST_TV_BROADCAST_YEAR = 1928;
 
+  private static final String ENDING_EPISODE_NUMBER = "endingepnumber";
+  private static final Pattern EXTRA_EPISODE = Pattern.compile("(?i)\\G(?: *- *)?(?:s\\d+)?e\\d+");
+  private static final Pattern RANGE_OR_VERSION =
+      Pattern.compile("(?i)\\G(?:-\\d{1,3}(?:x\\d{1,3})?|v\\d+)\\b");
+  private static final Pattern YEAR_ONLY = Pattern.compile("\\(\\d{4}\\)");
+  private static final Pattern RELEASE_GROUP = Pattern.compile("^-[A-Z0-9]{2}[a-zA-Z0-9]*$");
+  private static final List<Pattern> RELEASE_TAGS =
+      List.of(
+          Pattern.compile("[\\[{]"),
+          Pattern.compile("(?i)\\b(?:\\d{3,4}[pi]|\\d+bit|4k)\\b"),
+          Pattern.compile("(?i)\\b(?:web-?dl|webrip|blu-?ray|dvdrip|b[rd]rip)\\b"),
+          Pattern.compile("(?i)\\b(?:[xh]\\.?26[45]|hevc|xvid|aac\\d*)\\b"),
+          Pattern.compile("(?i)\\b(?:ddp\\d+|hdr10)\\b"),
+          Pattern.compile("(?i)\\b(?:[hs]dtv|dvd|raw-hd)(?=$|[-)])"));
+  private static final Pattern LAST_WORD =
+      Pattern.compile("(?i)\\b(dolby vision|[a-z0-9]+)[ .-]*$");
+  private static final Set<String> RELEASE_QUALIFIERS =
+      Set.of(
+          "amzn",
+          "nf",
+          "dsnp",
+          "hmax",
+          "atvp",
+          "pcok",
+          "pmtp",
+          "hulu",
+          "subbed",
+          "dv",
+          "web",
+          "repack",
+          "proper",
+          "internal",
+          "real",
+          "french",
+          "german",
+          "ita",
+          "eng",
+          "multi",
+          "dl",
+          "dolby vision",
+          "hdr",
+          "hdtv");
+
   private final EpisodeRegexFixtures episodeRegexFixtures;
+
+  // "05 Episode Title" needs a season prefix. Keep unrelated folder text out of episode patterns.
+  public Optional<EpisodePathResult> parseInSeason(String filename, int seasonNumber) {
+    return parse("Season " + seasonNumber + "/" + filename);
+  }
 
   public Optional<EpisodePathResult> parse(String filename) {
     var optionalResult =
@@ -109,11 +160,14 @@ public class EpisodePathMetadataParser implements MetadataParser<EpisodePathResu
     var seasonNumber = getIntFromGroup(match, "seasonnumber");
     var endingEpisodeNumber = getAndValidateEndingEpisodeNumber(filename, episodeNumber, match);
     var seriesName = getSeriesName(match);
+    var lastNumber = endingEpisodeNumber.isPresent() ? ENDING_EPISODE_NUMBER : "epnumber";
 
     return Optional.of(
         EpisodePathResult.builder()
             .seasonNumber(seasonNumber)
             .episodeNumber(episodeNumber)
+            .episodeTitle(
+                episodeNumber.isPresent() ? episodeTitle(filename, match.end(lastNumber)) : null)
             .endingEpisodeNumber(endingEpisodeNumber)
             .seriesName(seriesName)
             .success(isValidResult(episodeNumber, seasonNumber))
@@ -134,13 +188,63 @@ public class EpisodePathMetadataParser implements MetadataParser<EpisodePathResu
         EpisodePathResult.builder()
             .seasonNumber(seasonNumber)
             .episodeNumber(episodeNumber)
+            .episodeTitle(episodeTitle(filename, match.end(2)))
             .success(isValidResult(episodeNumber, seasonNumber))
             .build());
   }
 
+  private static String episodeTitle(String filename, int start) {
+    if (start <= FilenameUtils.indexOfLastSeparator(filename)) {
+      return "";
+    }
+
+    var suffix = FilenameUtils.removeExtension(filename.substring(start)).replace('_', ' ');
+    suffix = EXTRA_EPISODE.matcher(suffix).replaceAll("");
+    suffix = RANGE_OR_VERSION.matcher(suffix).replaceAll("");
+    if (RELEASE_GROUP.matcher(suffix).matches()) {
+      return "";
+    }
+
+    int end = suffix.length();
+    for (var pattern : RELEASE_TAGS) {
+      var tag = pattern.matcher(suffix);
+      if (tag.find()) {
+        end = Math.min(end, tag.start());
+      }
+    }
+
+    var title = suffix.substring(0, end);
+    if (end < suffix.length()) {
+      title = stripReleaseQualifiers(title);
+    }
+
+    var cleaned = StringUtils.normalizeSpace(StringUtils.strip(title.replace('.', ' '), " -"));
+    if (YEAR_ONLY.matcher(cleaned).matches()
+        || cleaned.codePoints().noneMatch(Character::isLetterOrDigit)) {
+      return "";
+    }
+
+    return cleaned;
+  }
+
+  private static String stripReleaseQualifiers(String title) {
+    int opening = title.lastIndexOf('(');
+    if (opening > title.lastIndexOf(')')) {
+      title = title.substring(0, opening);
+    }
+
+    var word = LAST_WORD.matcher(title.replace('.', ' '));
+    while (word.find() && RELEASE_QUALIFIERS.contains(word.group(1).toLowerCase(Locale.ROOT))) {
+      word.region(0, word.start());
+    }
+
+    var prefix = title.substring(0, word.regionEnd());
+    return StringUtils.strip(prefix, " -").isEmpty() || prefix.endsWith(".") ? prefix : title;
+  }
+
   private OptionalInt getAndValidateEndingEpisodeNumber(
       String filename, OptionalInt episodeNumber, Matcher match) {
-    var endingEpisodeNumber = getIntFromGroup(match, "endingepnumber");
+    var endingEpisodeNumber = getIntFromGroup(match, ENDING_EPISODE_NUMBER);
 
     if (endingEpisodeNumber.isEmpty()) {
       return endingEpisodeNumber;
@@ -150,7 +254,7 @@ public class EpisodePathMetadataParser implements MetadataParser<EpisodePathResu
       return OptionalInt.empty();
     }
 
-    var endingNumberGroupEndIndex = match.end("endingepnumber");
+    var endingNumberGroupEndIndex = match.end(ENDING_EPISODE_NUMBER);
 
     // An ending number followed by digits, 'p' or 'i' is a resolution, so "s09e14-1080p.mkv" is not
     // a multi-episode from E14 to E108.

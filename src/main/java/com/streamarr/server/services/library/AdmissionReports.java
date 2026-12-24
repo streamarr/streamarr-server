@@ -17,6 +17,7 @@ final class AdmissionReports {
   static AdmittedTaskReport forMatching(MatchingOutcome outcome) {
     return switch (outcome) {
       case MatchingOutcome.Matched _ -> AdmittedTaskReport.LATENCY;
+      case MatchingOutcome.CheckedSeason(var result) -> forRefresh(result);
       case MatchingOutcome.Skipped _ -> AdmittedTaskReport.IGNORED;
       case MatchingOutcome.NotMatched(var failure) -> forMatchingFailure(failure);
     };
@@ -33,7 +34,7 @@ final class AdmissionReports {
     return switch (failure.status()) {
       // A file whose name could not be parsed never reached the metadata provider.
       case METADATA_PARSING_FAILED -> AdmittedTaskReport.IGNORED;
-      case METADATA_NOT_FOUND -> AdmittedTaskReport.LATENCY;
+      case METADATA_NOT_FOUND, EPISODE_NOT_LISTED -> AdmittedTaskReport.LATENCY;
       case METADATA_UNAVAILABLE, ENRICHMENT_FAILED -> forFailureReason(failure.reason());
       case UNMATCHED, MATCHED ->
           throw new IllegalStateException("A matching failure cannot end in " + failure.status());

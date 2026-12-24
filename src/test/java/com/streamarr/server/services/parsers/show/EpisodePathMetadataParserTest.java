@@ -14,6 +14,9 @@ import org.junit.jupiter.api.Nested;
 import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.TestFactory;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.CsvSource;
+import org.junit.jupiter.params.provider.ValueSource;
 
 @Tag("UnitTest")
 @DisplayName("Episode Path Metadata Parsing Tests")
@@ -22,6 +25,100 @@ class EpisodePathMetadataParserTest {
   private final EpisodeRegexFixtures episodeRegexFixtures = new EpisodeRegexFixtures();
   private final MetadataParser<EpisodePathResult> episodePathExtractionService =
       new EpisodePathMetadataParser(episodeRegexFixtures);
+
+  @ParameterizedTest
+  @ValueSource(
+      strings = {
+        " (1080p).mkv",
+        " (HDTV).mkv",
+        " (2010).mkv",
+        "v2.1080p.mkv",
+        " - REPACK WEBDL-1080p.mkv",
+        ".WEB.h264-GRP.mkv",
+        ".AMZN.WEB-DL.DDP5.1.H.264-GRP.mkv",
+        ".REPACK.1080p.mkv",
+        ".PROPER.720p.HDTV.mkv",
+        ".HEVC.x265-GRP.mkv",
+        ".FRENCH.1080p.mkv",
+        ".NF.WEBRip.mkv",
+        ".DVDRip.XviD-GRP.avi",
+        ".DSNP.WEB-DL.mkv",
+        ".HMAX.WEB-DL.mkv",
+        ".ATVP.WEB-DL.DDP5.1.H.264-GRP.mkv",
+        ".iNTERNAL.1080p.mkv",
+        ".REAL.PROPER.1080p.mkv",
+        ".ITA.ENG.1080p.mkv",
+        ".GERMAN.DL.1080p.mkv",
+        ".Dolby.Vision.2160p.mkv",
+        " Dolby Vision 2160p.mkv",
+        ".PCOK.WEB-DL.mkv",
+        ".PMTP.WEB-DL.mkv",
+        ".HULU.WEB-DL.mkv",
+        ".DDP5.1.Atmos.mkv",
+        ".HDR10.2160p.mkv",
+        ".DV.HDR.2160p.mkv",
+        ".SUBBED.1080p.mkv",
+        ".10bit.HEVC.mkv",
+        ".AAC2.0.mkv",
+        "-NTb.mkv",
+        "-GRP.mkv"
+      })
+  @DisplayName("Should leave the title blank when only release tags follow the episode number")
+  void shouldLeaveTheTitleBlankWhenOnlyReleaseTagsFollowTheEpisodeNumber(String suffix) {
+    var episode = episodePathExtractionService.parse("/media/Harbor.Relay.S01E10" + suffix);
+
+    assertThat(episode.orElseThrow().getEpisodeTitle()).isBlank();
+  }
+
+  @ParameterizedTest
+  @CsvSource({
+    "S01E10 - The Crossing (1080p BluRay x265 GRP).mkv, The Crossing",
+    "S01E10 - The Crossing (Part One) (1080p).mkv, The Crossing (Part One)",
+    "S01E10-S01E11 - The Crossing.mkv, The Crossing",
+    "S01E10 - S01E11 - The Crossing.mkv, The Crossing",
+    "S01E10 - E11 - The Crossing.mkv, The Crossing",
+    "S01E10 - The Crossing (HDTV).mkv, The Crossing",
+    "S01E10-12 - The Crossing.mkv, The Crossing",
+    "1x10-1x11 - The Crossing.mkv, The Crossing",
+    "S01E10E11E12.The.Crossing.mkv, The Crossing",
+    "S01E10 - The Crossing WEBDL-1080p.mkv, The Crossing",
+    "S01E10 - Charlotte's Web WEBDL-1080p.mkv, Charlotte's Web",
+    "S01E10 - Keeping It Real WEBDL-1080p.mkv, Keeping It Real",
+    "S01E10 - The French HDTV-720p.mkv, The French",
+    "S01E10 - Something Proper Bluray-1080p.mkv, Something Proper",
+    "S01E10.The.Crossing.PCOK.WEB-DL.mkv, The Crossing",
+    "S01E10 - The Crossing SDTV.mkv, The Crossing",
+    "S01E10 - The Crossing DVD.mkv, The Crossing",
+    "S01E10 - The Crossing Raw-HD.mkv, The Crossing",
+    "S01E10 - Escape from HDTV Land.mkv, Escape from HDTV Land",
+    "S01E10 - HDR.mkv, HDR",
+    "S01E10E11.The.Crossing.mkv, The Crossing",
+    "S01E10-E11 - The Crossing.mkv, The Crossing",
+    "S01E10 - Mr. Robot.mkv, Mr Robot",
+    "S01E10 - The Web.mkv, The Web",
+    "S01E10.French.Connection.1080p.mkv, French Connection"
+  })
+  @DisplayName("Should keep the title when release tags or additional episode numbers are present")
+  void shouldKeepTheTitleWhenReleaseTagsOrAdditionalEpisodeNumbersArePresent(
+      String name, String expected) {
+    var episode = episodePathExtractionService.parse("/media/Harbor Relay - " + name);
+
+    assertThat(episode.orElseThrow().getEpisodeTitle()).isEqualTo(expected);
+  }
+
+  @ParameterizedTest
+  @ValueSource(
+      strings = {
+        "[Grp] Harbor Relay - 10 (1080p) [ABCD1234].mkv",
+        "[Grp] Harbor Relay - 10v2 (1080p) [ABCD1234].mkv",
+        "Harbor Relay (2010-2015)/Season 1/Pilot.mkv"
+      })
+  @DisplayName("Should leave the title blank when the episode number has no title in the filename")
+  void shouldLeaveTheTitleBlankWhenTheEpisodeNumberHasNoTitleInTheFilename(String path) {
+    var episode = episodePathExtractionService.parse("/media/" + path);
+
+    assertThat(episode.orElseThrow().getEpisodeTitle()).isBlank();
+  }
 
   @Nested
   @DisplayName("Complete Episode Metadata Extraction Tests")

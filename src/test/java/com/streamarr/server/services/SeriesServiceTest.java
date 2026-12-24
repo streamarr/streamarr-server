@@ -30,6 +30,7 @@ import com.streamarr.server.domain.pagination.PaginationDirection;
 import com.streamarr.server.domain.pagination.SortDirection;
 import com.streamarr.server.fakes.FakeEpisodeRepository;
 import com.streamarr.server.fakes.FakeImageRepository;
+import com.streamarr.server.fakes.FakeMediaFileRepository;
 import com.streamarr.server.fakes.FakeSeasonRepository;
 import com.streamarr.server.fakes.FakeSeriesRepository;
 import com.streamarr.server.fakes.FakeTmdbHttpService;
@@ -43,6 +44,8 @@ import com.streamarr.server.services.artwork.ArtworkRunSummary;
 import com.streamarr.server.services.artwork.FinishedImageCounts;
 import com.streamarr.server.services.metadata.MetadataResult;
 import com.streamarr.server.services.metadata.series.SeasonDetails;
+import com.streamarr.server.services.parsers.show.EpisodePathMetadataParser;
+import com.streamarr.server.services.parsers.show.regex.EpisodeRegexFixtures;
 import java.time.LocalDate;
 import java.util.List;
 import java.util.Map;
@@ -98,10 +101,11 @@ class SeriesServiceTest {
             imageService,
             seasonRepository,
             episodeRepository,
+            new FakeMediaFileRepository(),
             null,
             null,
             null,
-            null,
+            new EpisodePathMetadataParser(new EpisodeRegexFixtures()),
             _ -> {});
   }
 

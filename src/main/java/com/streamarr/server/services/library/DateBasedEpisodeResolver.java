@@ -14,7 +14,7 @@ public class DateBasedEpisodeResolver {
 
   private final SeriesMetadataProviderResolver seriesMetadataProviderResolver;
 
-  public record DateResolution(int seasonNumber, int episodeNumber) {}
+  public record DateResolution(int seasonNumber, int episodeNumber, SeasonDetails details) {}
 
   /**
    * Finds the episode that aired on the date in that year's season, or else the previous year's. A
@@ -48,7 +48,7 @@ public class DateBasedEpisodeResolver {
         .findFirst()
         .<MetadataFetchOutcome<DateResolution>>map(episode ->
             new MetadataFetchOutcome.Found<>(
-                new DateResolution(seasonNumber, episode.episodeNumber())))
+                new DateResolution(seasonNumber, episode.episodeNumber(), seasonDetails)))
         .orElseGet(MetadataFetchOutcome.NotFound::new);
   }
 }

@@ -32,6 +32,7 @@ import com.streamarr.server.services.metadata.MetadataSearchOutcome.Found;
 import com.streamarr.server.services.metadata.MetadataSearchOutcome.NotFound;
 import com.streamarr.server.services.metadata.MetadataSearchOutcome.TemporarilyUnavailable;
 import com.streamarr.server.services.metadata.RemoteSearchResult;
+import com.streamarr.server.services.metadata.series.SeasonDetails;
 import com.streamarr.server.services.metadata.series.SeriesMetadataProvider;
 import com.streamarr.server.services.metadata.series.SeriesMetadataProviderResolver;
 import com.streamarr.server.services.metadata.tmdb.TmdbApiException;
@@ -401,7 +402,7 @@ class SeriesFileProcessorTest {
         new FakeMediaFileRepository() {
           @Override
           public <S extends MediaFile> S save(S entity) {
-            if (entity.getStatus() == MediaFileStatus.MATCHED) {
+            if (entity.getMediaId() != null) {
               throw new DataAccessResourceFailureException("file association failed");
             }
 
@@ -421,6 +422,10 @@ class SeriesFileProcessorTest {
     stubSearchFound("Breaking Bad", "1396");
     when(seriesService.findInLibraryByTmdbId(library.getId(), "1396"))
         .thenReturn(Optional.of(series));
+    when(seriesMetadataProvider.getSeasonDetails(isNull(), eq("1396"), eq(1)))
+        .thenReturn(
+            new MetadataFetchOutcome.Found<>(
+                SeasonDetails.builder().seasonNumber(1).episodes(List.of()).build()));
     var events = new ArrayList<Object>();
     var processor =
         new SeriesFileProcessor(

@@ -5,6 +5,7 @@ import com.streamarr.server.domain.SkippedFile;
 import com.streamarr.server.domain.SkippedFileReason;
 import com.streamarr.server.domain.media.MediaFile;
 import com.streamarr.server.domain.media.MediaFileStatus;
+import com.streamarr.server.domain.media.MediaType;
 import com.streamarr.server.domain.media.SourceFileSnapshot;
 import com.streamarr.server.exceptions.LibraryScanFailedException;
 import com.streamarr.server.repositories.SkippedFileRepository;
@@ -99,10 +100,14 @@ public class LibraryFileWalk {
               .takeWhile(walk::admits)
               .flatMap(entry -> walk.regularFile(entry).stream())
               .iterator();
+      var listings =
+          library.getType() == MediaType.SERIES
+              ? seriesFileProcessor.legacyListings(library)
+              : discovery.listings();
       var failures =
           admission.forkAdmittedTasks(
               walk.untilReached(files),
-              listed -> processAdmittedFile(discovery, listed),
+              listed -> processAdmittedFile(discovery, listed, listings),
               SystemWork.newThreadFactoryRunningAsSystemActor("library-scan-file-"));
       throwIfAnyFileFailed(library, failures);
 
@@ -233,10 +238,14 @@ public class LibraryFileWalk {
 
   // The task keeps its admission until the primary artwork it requested has recorded results, so
   // its latency includes that artwork.
-  private AdmittedTaskReport processAdmittedFile(FileDiscovery discovery, ListedFile listed)
+  private AdmittedTaskReport processAdmittedFile(
+      FileDiscovery discovery, ListedFile listed, SeasonListings listings)
       throws InterruptedException {
     var taskDiscovery =
-        discovery.toBuilder().artworkRun(discovery.artworkRun().openTaskRun()).build();
+        discovery.toBuilder()
+            .artworkRun(discovery.artworkRun().openTaskRun())
+            .listings(listings)
+            .build();
     MatchingOutcome outcome;
     try (taskDiscovery) {
       outcome = processListedFile(taskDiscovery, listed);
@@ -283,8 +292,16 @@ public class LibraryFileWalk {
     var mediaFile = libraryMediaFile.get();
     requestProbe.accept(mediaFile.getId());
 
+    if (mediaFile.getStatus() == MediaFileStatus.EPISODE_NOT_LISTED) {
+      return new MatchingOutcome.SkippedAsUnlisted();
+    }
+
     if (isAlreadyMatched(mediaFile)) {
-      return new MatchingOutcome.SkippedAsMatched();
+      return discovery
+          .listings()
+          .legacySeason(mediaFile.getMediaId())
+          .map(season -> seriesFileProcessor.checkLegacySeason(discovery, season))
+          .orElseGet(MatchingOutcome.SkippedAsMatched::new);
     }
 
     return switch (library.getType()) {
@@ -360,6 +377,6 @@ public class LibraryFileWalk {
   }
 
   private boolean isAlreadyMatched(MediaFile file) {
-    return file.getStatus().equals(MediaFileStatus.MATCHED);
+    return file.getStatus() == MediaFileStatus.MATCHED;
   }
 }

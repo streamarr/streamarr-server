@@ -12,8 +12,11 @@ import com.streamarr.server.domain.ExternalIdentifier;
 import com.streamarr.server.domain.ExternalSourceType;
 import com.streamarr.server.domain.Library;
 import com.streamarr.server.domain.LibraryBackend;
+import com.streamarr.server.domain.LibraryOperationKind;
 import com.streamarr.server.domain.LibraryOperationRejection;
 import com.streamarr.server.domain.LibraryStatus;
+import com.streamarr.server.domain.media.Episode;
+import com.streamarr.server.domain.media.EpisodeListing;
 import com.streamarr.server.domain.media.ItemFailureReason;
 import com.streamarr.server.domain.media.MediaFile;
 import com.streamarr.server.domain.media.MediaFileStatus;
@@ -30,6 +33,8 @@ import com.streamarr.server.services.filepath.FilepathCodec;
 import com.streamarr.server.services.mutation.Outcome;
 import com.streamarr.server.support.AuthTestSupport;
 import com.streamarr.server.support.LibraryOperationDriver;
+import io.micrometer.core.instrument.Counter;
+import io.micrometer.core.instrument.MeterRegistry;
 import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
@@ -44,6 +49,8 @@ import org.junit.jupiter.api.io.TempDir;
 import org.junit.jupiter.api.parallel.Isolated;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.CsvSource;
+import org.junit.jupiter.params.provider.EnumSource;
+import org.junit.jupiter.params.provider.ValueSource;
 import org.springframework.beans.factory.annotation.Autowired;
 
 @Isolated
@@ -60,6 +67,7 @@ class SeriesScanningIT extends AbstractScanningIntegrationTest {
   @Autowired private LibraryOperationDriver libraryOperationDriver;
   @Autowired private SessionProgressRepository sessionProgressRepository;
   @Autowired private AuthTestSupport authTestSupport;
+  @Autowired private MeterRegistry meterRegistry;
 
   @TempDir Path tempDir;
 
@@ -437,31 +445,446 @@ class SeriesScanningIT extends AbstractScanningIntegrationTest {
   }
 
   @Test
-  @DisplayName("Should create minimal episode when episode not in TMDB data")
-  void shouldCreateMinimalEpisodeWhenEpisodeNotInTmdbData() throws IOException {
+  @DisplayName("Should keep the file playable with a reason when TMDB omits its episode")
+  void shouldKeepTheFilePlayableWithAReasonWhenTmdbOmitsItsEpisode() throws IOException {
     var library = createSeriesLibrary();
     var file = createSeriesFile("Breaking Bad", "Season 01", "breaking.bad.s01e99.mkv");
 
     stubTmdbSearch("Breaking Bad", "1396", "Breaking Bad");
-    stubTmdbSeriesMetadata("1396");
+    stubTmdbSeriesMetadata("1396", "Breaking Bad");
     stubTmdbSeasonDetails("1396", 1, buildSeason1Response());
 
     libraryManagementService.processDiscoveredFile(library.getId(), file);
 
+    var mediaFile = fileOf(file);
+    assertThat(mediaFile.getStatus()).isEqualTo(MediaFileStatus.EPISODE_NOT_LISTED);
+    var episodeId = episodeIdOf(onlySeriesIn(library), 1, 99);
+    assertThat(mediaFile.getMediaId()).isEqualTo(episodeId);
+    var episode = episodeRepository.findById(episodeId).orElseThrow();
+    assertThat(episode.getListing()).isEqualTo(EpisodeListing.NOT_LISTED);
+    assertThat(episode.getTitle()).isEqualTo("Episode 99");
+    assertThat(episode.getOverview()).isNull();
+  }
+
+  @ParameterizedTest
+  @ValueSource(strings = {"S01E02.mkv", "Breaking Bad - 2008-01-27.mkv"})
+  @DisplayName("Should match a newly listed episode when the stored season predates it")
+  void shouldMatchANewlyListedEpisodeWhenTheStoredSeasonPredatesIt(String filename)
+      throws IOException {
+    var library = createSeriesLibrary();
+    var first = createSeriesFile("Breaking Bad", "Season 01", "S01E01.mkv");
+    stubTmdbSearch("Breaking Bad", "1396", "Breaking Bad");
+    stubTmdbSeriesMetadataWithSeasons(
+        "1396",
+        "Breaking Bad",
+        """
+        [{"id": 3572, "season_number": 1, "name": "Season 1", "air_date": "2008-01-20", "episode_count": 2}]
+        """);
+    stubTmdbSeasonDetails("1396", 1, buildMinimalSeasonResponse(1, 1));
+    libraryManagementService.processDiscoveredFile(library.getId(), first);
+
+    stubTmdbSeasonDetails("1396", 1, buildSeason1Response());
+    var next = createSeriesFile("Breaking Bad", "Season 01", filename);
+    scanEachToEnd(library);
+
+    var found = fileOf(next);
+    assertThat(found.getStatus()).isEqualTo(MediaFileStatus.MATCHED);
+    var episode = episodeRepository.findById(found.getMediaId()).orElseThrow();
+    assertThat(episode.getTitle()).isEqualTo("Cat's in the Bag...");
+    assertThat(episode.getOverview()).isEqualTo("Walt and Jesse attempt to tie up loose ends.");
+  }
+
+  @Test
+  @DisplayName("Should leave other episodes alone when the watcher discovers an unlisted number")
+  void shouldLeaveOtherEpisodesAloneWhenTheWatcherDiscoversAnUnlistedNumber() throws IOException {
+    var library = createSeriesLibrary();
+    var pilot = createSeriesFile("Breaking Bad", "Season 01", "S01E01.mkv");
+    stubFirstSeasonSummary(2);
+    stubTmdbSeasonDetails("1396", 1, buildSeason1Response());
+    libraryManagementService.processDiscoveredFile(library.getId(), pilot);
+    var pilotId = fileOf(pilot).getMediaId();
+
+    stubTmdbSeasonDetails("1396", 1, buildMinimalSeasonResponse(1, 1));
+    var extra = createSeriesFile("Breaking Bad", "Season 01", "S01E10.mkv");
+    libraryManagementService.processDiscoveredFile(library.getId(), extra);
+
+    assertThat(fileOf(extra).getStatus()).isEqualTo(MediaFileStatus.EPISODE_NOT_LISTED);
+    assertThat(episodeRepository.findById(pilotId).orElseThrow().getTitle()).isEqualTo("Pilot");
+  }
+
+  @Test
+  @DisplayName("Should keep a new file playable when TMDB no longer lists its stored season")
+  void shouldKeepANewFilePlayableWhenTmdbNoLongerListsItsStoredSeason() throws IOException {
+    var library = createSeriesLibrary();
+    var first = createSeriesFile("Breaking Bad", "Season 01", "S01E01.mkv");
+    stubFirstSeasonSummary(1);
+    stubTmdbSeasonDetails("1396", 1, buildMinimalSeasonResponse(1, 1));
+    libraryManagementService.processDiscoveredFile(library.getId(), first);
+    wireMock.stubFor(
+        get(urlPathEqualTo("/tv/1396/season/1")).willReturn(aResponse().withStatus(404)));
+
+    var second = createSeriesFile("Breaking Bad", "Season 01", "S01E02 - The Crossing.mkv");
+    libraryManagementService.processDiscoveredFile(library.getId(), second);
+
+    var found = fileOf(second);
+    assertThat(found.getStatus()).isEqualTo(MediaFileStatus.EPISODE_NOT_LISTED);
+    assertThat(found.getMediaId()).isEqualTo(episodeIdOf(onlySeriesIn(library), 1, 2));
+    assertThat(episodeRepository.findById(found.getMediaId()).orElseThrow().getTitle())
+        .isEqualTo("The Crossing");
+    assertThat(fileOf(first).getStatus()).isEqualTo(MediaFileStatus.MATCHED);
+  }
+
+  @Test
+  @DisplayName("Should skip the legacy check when the series has no TMDB identifier")
+  void shouldSkipTheLegacyCheckWhenTheSeriesHasNoTmdbIdentifier() throws IOException {
+    var library = createSeriesLibrary();
+    var original = legacyFile(library);
+    var series = seriesRepository.findWithExternalIdsByLibrary_Id(library.getId()).getFirst();
+    series.getExternalIds().stream()
+        .filter(id -> id.getExternalSourceType() == ExternalSourceType.TMDB)
+        .findFirst()
+        .orElseThrow()
+        .setExternalSourceType(ExternalSourceType.TVDB);
+    seriesRepository.saveAndFlush(series);
+    var ignored = scanReports("ignored");
+
+    scanEachToEnd(library);
+
+    assertThat(scanReports("ignored") - ignored).isEqualTo(1);
+    assertThat(episodeRepository.findById(fileOf(original).getMediaId()).orElseThrow().getListing())
+        .isEqualTo(EpisodeListing.UNCHECKED);
+  }
+
+  private enum LegacyCheck {
+    SCAN,
+    REFRESH,
+    WATCHER
+  }
+
+  @ParameterizedTest
+  @EnumSource(LegacyCheck.class)
+  @DisplayName("Should repair only legacy placeholders when TMDB lists a season without episodes")
+  void shouldRepairOnlyLegacyPlaceholdersWhenTmdbListsASeasonWithoutEpisodes(LegacyCheck check)
+      throws IOException {
+    var library = createSeriesLibrary();
+    var original = legacyFile(library);
+    var pilot = createSeriesFile("Breaking Bad", "Season 01", "S01E01.mkv");
+    libraryManagementService.processDiscoveredFile(library.getId(), pilot);
+    stubTmdbSeasonDetails("1396", 1, buildMinimalSeasonResponse(1, 0));
+
+    switch (check) {
+      case SCAN -> scanEachToEnd(library);
+      case REFRESH -> libraryOperationDriver.refreshToEnd(library.getId());
+      case WATCHER -> {
+        var version = createSeriesFile("Breaking Bad", "Season 01", "S01E10.1080p.mkv");
+        libraryManagementService.processDiscoveredFile(library.getId(), version);
+        assertThat(fileOf(version).getStatus()).isEqualTo(MediaFileStatus.EPISODE_NOT_LISTED);
+        assertThat(fileOf(version).getMediaId()).isEqualTo(fileOf(original).getMediaId());
+      }
+    }
+
+    assertThat(fileOf(original).getStatus()).isEqualTo(MediaFileStatus.EPISODE_NOT_LISTED);
+    assertThat(fileOf(pilot).getStatus()).isEqualTo(MediaFileStatus.MATCHED);
+  }
+
+  @ParameterizedTest
+  @CsvSource({"SCAN, false", "REFRESH, false", "REFRESH, true"})
+  @DisplayName(
+      "Should repair the legacy file and attach another version when TMDB removes the season")
+  void shouldRepairTheLegacyFileAndAttachAnotherVersionWhenTmdbRemovesTheSeason(
+      LibraryOperationKind operation, boolean omittedFromSummary) throws IOException {
+    var library = createSeriesLibrary();
+    var original = legacyFile(library);
+    var episode = episodeRepository.findById(fileOf(original).getMediaId()).orElseThrow();
+    if (omittedFromSummary) {
+      stubTmdbSeriesMetadataWithSeasons("1396", "Breaking Bad", "[]");
+    } else {
+      wireMock.stubFor(
+          get(urlPathEqualTo("/tv/1396/season/1")).willReturn(aResponse().withStatus(404)));
+    }
+
+    var version = createSeriesFile("Breaking Bad", "Season 01", "S01E10 - The Crossing.mkv");
+
+    switch (operation) {
+      case SCAN -> scanEachToEnd(library);
+      case REFRESH -> {
+        libraryOperationDriver.refreshToEnd(library.getId());
+        assertThat(fileOf(original).getStatus()).isEqualTo(MediaFileStatus.EPISODE_NOT_LISTED);
+        libraryManagementService.processDiscoveredFile(library.getId(), version);
+      }
+    }
+
+    assertThat(List.of(fileOf(original), fileOf(version)))
+        .allSatisfy(file -> {
+          assertThat(file.getMediaId()).isEqualTo(episode.getId());
+          assertThat(file.getStatus()).isEqualTo(MediaFileStatus.EPISODE_NOT_LISTED);
+        });
+    var repaired = episodeRepository.findById(episode.getId()).orElseThrow();
+    assertThat(repaired.getListing()).isEqualTo(EpisodeListing.NOT_LISTED);
+    assertThat(repaired.getTitle()).isEqualTo("The Crossing");
+  }
+
+  @Test
+  @DisplayName("Should match every version when refresh finds the episode on TMDB")
+  void shouldMatchEveryVersionWhenRefreshFindsTheEpisodeOnTmdb() throws IOException {
+    var library = createSeriesLibrary();
+    var first = createSeriesFile("Breaking Bad", "Season 01", "S01E02 - Early Title.mkv");
+    var second = createSeriesFile("Breaking Bad", "Season 01", "S01E02.1080p.mkv");
+    stubFirstSeasonSummary(1);
+    stubTmdbSeasonDetails("1396", 1, buildMinimalSeasonResponse(1, 1));
+    libraryManagementService.processDiscoveredFile(library.getId(), first);
+    libraryManagementService.processDiscoveredFile(library.getId(), second);
+    var original = fileOf(first);
+    assertThat(original.getStatus()).isEqualTo(MediaFileStatus.EPISODE_NOT_LISTED);
+
+    stubTmdbSeasonDetails("1396", 1, buildSeason1Response());
+    libraryOperationDriver.refreshToEnd(library.getId());
+
+    var episode = episodeRepository.findById(original.getMediaId()).orElseThrow();
+    assertThat(episode.getTitle()).isEqualTo("Cat's in the Bag...");
+    assertThat(episode.getOverview()).isEqualTo("Walt and Jesse attempt to tie up loose ends.");
+    assertThat(episode.getAirDate()).isEqualTo("2008-01-27");
+    assertThat(episode.getListing()).isEqualTo(EpisodeListing.LISTED);
+    assertThat(List.of(fileOf(first), fileOf(second)))
+        .allSatisfy(file -> {
+          assertThat(file.getMediaId()).isEqualTo(original.getMediaId());
+          assertThat(file.getStatus()).isEqualTo(MediaFileStatus.MATCHED);
+        });
+  }
+
+  @ParameterizedTest
+  @EnumSource(LibraryOperationKind.class)
+  @DisplayName("Should repair legacy placeholders when revisiting a season")
+  void shouldRepairLegacyPlaceholdersWhenRevisitingASeason(LibraryOperationKind operation)
+      throws IOException {
+    var library = createSeriesLibrary();
+    var path = createSeriesFile("Breaking Bad", "Season 01", "S01E10 - The Crossing.mkv");
+    var listed = createSeriesFile("Breaking Bad", "Season 01", "S01E01.mkv");
+    stubFirstSeasonSummary(1);
+    stubTmdbSeasonDetails(
+        "1396",
+        1,
+        """
+        {"id": 3572, "season_number": 1, "name": "Season 1",
+         "episodes": [{"id": 62085, "episode_number": 1, "name": "Episode 1"}]}
+        """);
+    libraryManagementService.processDiscoveredFile(library.getId(), listed);
     var season = seasonRepository.findAll().getFirst();
-    var episodes = episodeRepository.findBySeasonIdOrderByEpisodeNumber(season.getId());
-    assertThat(episodes).hasSize(8);
+    var sparse = episodeRepository.findById(fileOf(listed).getMediaId()).orElseThrow();
+    sparse.setListing(EpisodeListing.UNCHECKED);
+    episodeRepository.saveAndFlush(sparse);
+    var legacy =
+        episodeRepository.saveAndFlush(
+            Episode.builder()
+                .season(season)
+                .library(library)
+                .episodeNumber(10)
+                .title("Episode 10")
+                .build());
+    mediaFileRepository.saveAndFlush(
+        MediaFile.builder()
+            .libraryId(library.getId())
+            .filepathUri(FilepathCodec.encode(path))
+            .filename(path.getFileName().toString())
+            .mediaId(legacy.getId())
+            .status(MediaFileStatus.MATCHED)
+            .build());
 
-    var ep99 = episodeRepository.findBySeasonIdAndEpisodeNumber(season.getId(), 99);
-    assertThat(ep99).isPresent();
-    assertThat(ep99.get().getTitle()).isEqualTo("Episode 99");
-    assertThat(ep99.get().getOverview()).isNull();
+    switch (operation) {
+      case SCAN -> {
+        var latency = scanReports("latency");
+        var ignored = scanReports("ignored");
+        scanEachToEnd(library);
+        assertThat(scanReports("latency") - latency).isEqualTo(1);
+        assertThat(scanReports("ignored") - ignored).isEqualTo(1);
+      }
+      case REFRESH -> libraryOperationDriver.refreshToEnd(library.getId());
+    }
 
-    var mediaFile =
-        mediaFileRepository.findFirstByFilepathUri(file.toAbsolutePath().toUri().toString());
-    assertThat(mediaFile).isPresent();
-    assertThat(mediaFile.get().getStatus()).isEqualTo(MediaFileStatus.MATCHED);
-    assertThat(mediaFile.get().getMediaId()).isEqualTo(ep99.get().getId());
+    assertThat(fileOf(path).getStatus()).isEqualTo(MediaFileStatus.EPISODE_NOT_LISTED);
+    assertThat(fileOf(path).getMediaId()).isEqualTo(legacy.getId());
+    var repaired = episodeRepository.findById(legacy.getId()).orElseThrow();
+    assertThat(repaired.getListing()).isEqualTo(EpisodeListing.NOT_LISTED);
+    assertThat(repaired.getTitle()).isEqualTo("The Crossing");
+    assertThat(fileOf(listed).getStatus()).isEqualTo(MediaFileStatus.MATCHED);
+  }
+
+  @ParameterizedTest
+  @ValueSource(ints = {200, 503})
+  @DisplayName("Should finish the scan when a legacy episode check fails")
+  void shouldFinishTheScanWhenALegacyEpisodeCheckFails(int responseStatus) throws IOException {
+    var library = createSeriesLibrary();
+    var path = createSeriesFile("Breaking Bad", "Season 01", "S01E01.mkv");
+    stubFirstSeasonSummary(1);
+    stubTmdbSeasonDetails(
+        "1396",
+        1,
+        """
+        {"id": 3572, "season_number": 1, "name": "Season 1",
+         "episodes": [{"id": 62085, "episode_number": 1, "name": "Episode 1"}]}
+        """);
+    libraryManagementService.processDiscoveredFile(library.getId(), path);
+    var legacy = episodeRepository.findById(fileOf(path).getMediaId()).orElseThrow();
+    legacy.setListing(EpisodeListing.UNCHECKED);
+    episodeRepository.saveAndFlush(legacy);
+    stubFailedSeasonCheck(responseStatus);
+    var drops = scanReports("drop");
+
+    scanEachToEnd(library);
+
+    assertThat(scanReports("drop") - drops).isEqualTo(1);
+    assertThat(libraryRepository.findById(library.getId()).orElseThrow().getStatus())
+        .isEqualTo(LibraryStatus.HEALTHY);
+    assertThat(fileOf(path).getMediaId()).isEqualTo(legacy.getId());
+    assertThat(episodeRepository.findById(legacy.getId()).orElseThrow().getListing())
+        .isEqualTo(EpisodeListing.UNCHECKED);
+  }
+
+  @ParameterizedTest
+  @ValueSource(ints = {200, 503})
+  @DisplayName("Should keep another version playable when the legacy season check fails")
+  void shouldKeepAnotherVersionPlayableWhenTheLegacySeasonCheckFails(int responseStatus)
+      throws IOException {
+    var library = createSeriesLibrary();
+    var original = legacyFile(library);
+    var episodeId = fileOf(original).getMediaId();
+    stubFailedSeasonCheck(responseStatus);
+    var version = createSeriesFile("Breaking Bad", "Season 01", "S01E10.1080p.mkv");
+
+    libraryManagementService.processDiscoveredFile(library.getId(), version);
+
+    assertThat(fileOf(version).getMediaId()).isEqualTo(episodeId);
+    assertThat(episodeRepository.findById(episodeId).orElseThrow().getListing())
+        .isEqualTo(EpisodeListing.UNCHECKED);
+  }
+
+  @Test
+  @DisplayName("Should repair a legacy placeholder when its file was renamed before the scan")
+  void shouldRepairALegacyPlaceholderWhenItsFileWasRenamedBeforeTheScan() throws IOException {
+    var library = createSeriesLibrary();
+    var original = legacyFile(library);
+    var legacy = episodeRepository.findById(fileOf(original).getMediaId()).orElseThrow();
+    var renamed = Files.move(original, original.resolveSibling("S01E10 - The Crossing.mkv"));
+
+    scanEachToEnd(library);
+
+    var found = fileOf(renamed);
+    assertThat(found.getMediaId()).isEqualTo(legacy.getId());
+    assertThat(found.getStatus()).isEqualTo(MediaFileStatus.EPISODE_NOT_LISTED);
+    assertThat(episodeRepository.findById(legacy.getId()).orElseThrow().getTitle())
+        .isEqualTo("The Crossing");
+  }
+
+  @ParameterizedTest
+  @ValueSource(strings = {"S01E10.2160p.mkv", "S01E10.ABC.WEB-DL.mkv"})
+  @DisplayName("Should keep the filename title when only one version names an unlisted episode")
+  void shouldKeepTheFilenameTitleWhenOnlyOneVersionNamesAnUnlistedEpisode(String otherVersion)
+      throws IOException {
+    var library = createSeriesLibrary();
+    var first = createSeriesFile("Breaking Bad", "Season 01", otherVersion);
+    var named = createSeriesFile("Breaking Bad", "Season 01", "S01E10 - The Crossing.mkv");
+    stubFirstSeasonSummary(1);
+    stubTmdbSeasonDetails("1396", 1, buildMinimalSeasonResponse(1, 1));
+    libraryManagementService.processDiscoveredFile(library.getId(), first);
+    var episodeId = fileOf(first).getMediaId();
+
+    libraryManagementService.processDiscoveredFile(library.getId(), named);
+
+    assertThat(episodeRepository.findById(episodeId).orElseThrow().getTitle())
+        .isEqualTo("The Crossing");
+    scanEachToEnd(library);
+    assertThat(fileOf(first).getStatus()).isEqualTo(MediaFileStatus.EPISODE_NOT_LISTED);
+    libraryOperationDriver.refreshToEnd(library.getId());
+    assertThat(episodeRepository.findById(episodeId).orElseThrow().getTitle())
+        .isEqualTo("The Crossing");
+    assertThat(fileOf(named).getStatus()).isEqualTo(MediaFileStatus.EPISODE_NOT_LISTED);
+  }
+
+  @ParameterizedTest
+  @CsvSource({
+    "Season 1 - The Beginning, 10 The Crossing.mkv, The Crossing",
+    "'', 1001.mkv, Episode 1001"
+  })
+  @DisplayName("Should keep the discovered title when a refresh reads the filename again")
+  void shouldKeepTheDiscoveredTitleWhenARefreshReadsTheFilenameAgain(
+      String seasonFolder, String filename, String title) throws IOException {
+    var library = createSeriesLibrary();
+    var file = createSeriesFile("Breaking Bad", seasonFolder, filename);
+    stubFirstSeasonSummary(1);
+    stubTmdbSeasonDetails("1396", 1, buildMinimalSeasonResponse(1, 1));
+    libraryManagementService.processDiscoveredFile(library.getId(), file);
+    var episodeId = fileOf(file).getMediaId();
+    assertThat(episodeRepository.findById(episodeId).orElseThrow().getTitle()).isEqualTo(title);
+
+    libraryOperationDriver.refreshToEnd(library.getId());
+
+    assertThat(episodeRepository.findById(episodeId).orElseThrow().getTitle()).isEqualTo(title);
+  }
+
+  @Test
+  @DisplayName("Should keep the alphabetically first title when unlisted versions disagree")
+  void shouldKeepTheAlphabeticallyFirstTitleWhenUnlistedVersionsDisagree() throws IOException {
+    var library = createSeriesLibrary();
+    var west = createSeriesFile("Breaking Bad", "Season 01", "S01E10 - West.mkv");
+    var east = createSeriesFile("Breaking Bad", "Season 01", "S01E10 - East.mkv");
+    stubFirstSeasonSummary(1);
+    stubTmdbSeasonDetails("1396", 1, buildMinimalSeasonResponse(1, 1));
+
+    libraryManagementService.processDiscoveredFile(library.getId(), west);
+    libraryManagementService.processDiscoveredFile(library.getId(), east);
+
+    var episodeId = fileOf(west).getMediaId();
+    assertThat(episodeRepository.findById(episodeId).orElseThrow().getTitle()).isEqualTo("East");
+    libraryOperationDriver.refreshToEnd(library.getId());
+    assertThat(episodeRepository.findById(episodeId).orElseThrow().getTitle()).isEqualTo("East");
+  }
+
+  @ParameterizedTest
+  @ValueSource(
+      strings = {
+        "{\"id\": 3572, \"season_number\": 1, \"name\": \"Season 1\"}",
+        "{\"id\": 3572, \"season_number\": 1, \"name\": \"Season 1\", \"episodes\": []}"
+      })
+  @DisplayName("Should preserve matches when a season refresh returns no episode data")
+  void shouldPreserveMatchesWhenASeasonRefreshReturnsNoEpisodeData(String response)
+      throws IOException {
+    var library = createSeriesLibrary();
+    var file = createSeriesFile("Breaking Bad", "Season 01", "S01E02.mkv");
+    stubFirstSeasonSummary(2);
+    stubTmdbSeasonDetails("1396", 1, buildSeason1Response());
+    libraryManagementService.processDiscoveredFile(library.getId(), file);
+    var episodeId = fileOf(file).getMediaId();
+
+    stubTmdbSeasonDetails("1396", 1, response);
+    libraryOperationDriver.refreshToEnd(library.getId());
+
+    assertThat(fileOf(file).getStatus()).isEqualTo(MediaFileStatus.MATCHED);
+    var episode = episodeRepository.findById(episodeId).orElseThrow();
+    assertThat(episode.getListing()).isEqualTo(EpisodeListing.LISTED);
+    assertThat(episode.getTitle()).isEqualTo("Cat's in the Bag...");
+    assertThat(episode.getRuntime()).isEqualTo(49);
+  }
+
+  @Test
+  @DisplayName("Should use the filename when refresh no longer lists an episode")
+  void shouldUseTheFilenameWhenRefreshNoLongerListsAnEpisode() throws IOException {
+    var library = createSeriesLibrary();
+    var file = createSeriesFile("Breaking Bad", "Season 01", "S01E02 - The Crossing.mkv");
+    stubFirstSeasonSummary(2);
+    stubTmdbSeasonDetails("1396", 1, buildSeason1Response());
+    libraryManagementService.processDiscoveredFile(library.getId(), file);
+    assertThat(fileOf(file).getStatus()).isEqualTo(MediaFileStatus.MATCHED);
+
+    stubTmdbSeasonDetails("1396", 1, buildMinimalSeasonResponse(1, 1));
+    libraryOperationDriver.refreshToEnd(library.getId());
+
+    var unlisted = fileOf(file);
+    assertThat(unlisted.getStatus()).isEqualTo(MediaFileStatus.EPISODE_NOT_LISTED);
+    var episode = episodeRepository.findById(unlisted.getMediaId()).orElseThrow();
+    assertThat(episode.getTitle()).isEqualTo("The Crossing");
+    assertThat(episode.getOverview()).isNull();
+    assertThat(episode.getAirDate()).isNull();
+    assertThat(episode.getRuntime()).isNull();
   }
 
   @Test
@@ -1076,6 +1499,54 @@ class SeriesScanningIT extends AbstractScanningIntegrationTest {
                         }
                         """
                             .formatted(tmdbId, name, name, seasonsJson, tmdbId))));
+  }
+
+  private void stubFailedSeasonCheck(int responseStatus) {
+    wireMock.stubFor(
+        get(urlPathEqualTo("/tv/1396/season/1"))
+            .willReturn(
+                aResponse()
+                    .withStatus(responseStatus)
+                    .withHeader("Content-Type", "application/json")
+                    .withBody(
+                        """
+                        {"id": 3572, "season_number": 1, "name": "Season 1", "air_date": "invalid"}
+                        """)));
+  }
+
+  private Path legacyFile(Library library) throws IOException {
+    var original = createSeriesFile("Breaking Bad", "Season 01", "S01E10.mkv");
+    stubFirstSeasonSummary(1);
+    stubTmdbSeasonDetails("1396", 1, buildMinimalSeasonResponse(1, 1));
+    libraryManagementService.processDiscoveredFile(library.getId(), original);
+    var stored = fileOf(original);
+    var episode = episodeRepository.findById(stored.getMediaId()).orElseThrow();
+    episode.setListing(EpisodeListing.UNCHECKED);
+    episodeRepository.saveAndFlush(episode);
+    stored.setStatus(MediaFileStatus.MATCHED);
+    mediaFileRepository.saveAndFlush(stored);
+    return original;
+  }
+
+  private double scanReports(String report) {
+    return meterRegistry
+        .find("streamarr.library.admission.reports")
+        .tags("operation", "scan", "report", report)
+        .counters()
+        .stream()
+        .mapToDouble(Counter::count)
+        .sum();
+  }
+
+  private void stubFirstSeasonSummary(int episodeCount) {
+    stubTmdbSearch("Breaking Bad", "1396", "Breaking Bad");
+    stubTmdbSeriesMetadataWithSeasons(
+        "1396",
+        "Breaking Bad",
+        """
+        [{"id": 3572, "season_number": 1, "name": "Season 1", "episode_count": %d}]
+        """
+            .formatted(episodeCount));
   }
 
   private void stubTmdbSeasonDetails(String tmdbId, int seasonNumber, String body) {

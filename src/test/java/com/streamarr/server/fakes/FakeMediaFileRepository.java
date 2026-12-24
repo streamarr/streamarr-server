@@ -1,8 +1,13 @@
 package com.streamarr.server.fakes;
 
+import com.streamarr.server.domain.media.Episode;
 import com.streamarr.server.domain.media.MatchingFailure;
 import com.streamarr.server.domain.media.MediaFile;
 import com.streamarr.server.domain.media.MediaFileStatus;
+import com.streamarr.server.domain.pagination.Position;
+import com.streamarr.server.domain.pagination.Row;
+import com.streamarr.server.domain.pagination.Seek;
+import com.streamarr.server.domain.pagination.SortValue;
 import com.streamarr.server.repositories.media.MediaFileRepository;
 import java.util.Collection;
 import java.util.EnumMap;
@@ -117,7 +122,9 @@ public class FakeMediaFileRepository extends FakeJpaRepository<MediaFile>
     }
 
     var mediaFile = database.get(mediaFileId);
-    if (mediaFile == null || mediaFile.getStatus() == MediaFileStatus.MATCHED) {
+    if (mediaFile == null
+        || mediaFile.getStatus() == MediaFileStatus.MATCHED
+        || mediaFile.getStatus() == MediaFileStatus.EPISODE_NOT_LISTED) {
       return false;
     }
 
@@ -134,5 +141,23 @@ public class FakeMediaFileRepository extends FakeJpaRepository<MediaFile>
         .filter(Objects::nonNull)
         .forEach(mediaFile -> counts.merge(mediaFile.getStatus(), 1L, Long::sum));
     return counts;
+  }
+
+  @Override
+  public MediaFileStatus attachToEpisode(MediaFile file, Episode episode, String filenameTitle) {
+    episode.attachFile(file, filenameTitle);
+    return save(file).getStatus();
+  }
+
+  @Override
+  public List<Row<MediaFile>> unlistedEpisodeFilesBeyond(UUID libraryId, Seek seek) {
+    var rows =
+        findByLibraryId(libraryId).stream()
+            .filter(file -> file.getStatus() == MediaFileStatus.EPISODE_NOT_LISTED)
+            .map(file ->
+                new Row<>(
+                    file, new Position(new SortValue.OfText(file.getFilepathUri()), file.getId())))
+            .toList();
+    return InMemoryKeyset.rowsBeyond(rows, seek);
   }
 }

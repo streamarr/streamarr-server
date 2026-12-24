@@ -22,7 +22,8 @@ public record FileDiscovery(
     @NonNull Library library,
     @NonNull ArtworkRun artworkRun,
     @NonNull ProbeRun probeRun,
-    @NonNull SeriesFolderEvidence seriesFolders)
+    @NonNull SeriesFolderEvidence seriesFolders,
+    @NonNull SeasonListings listings)
     implements AutoCloseable {
 
   private static final Set<String> SUPPLEMENTAL_FOLDERS =

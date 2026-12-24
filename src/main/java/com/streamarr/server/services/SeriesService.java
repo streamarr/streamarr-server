@@ -2,6 +2,7 @@ package com.streamarr.server.services;
 
 import com.streamarr.server.domain.media.ArtworkSources;
 import com.streamarr.server.domain.media.Episode;
+import com.streamarr.server.domain.media.EpisodeListing;
 import com.streamarr.server.domain.media.ImageEntityType;
 import com.streamarr.server.domain.media.ImageRefreshMode;
 import com.streamarr.server.domain.media.MediaFile;
@@ -25,10 +26,13 @@ import com.streamarr.server.services.artwork.ImageService;
 import com.streamarr.server.services.events.library.LibraryItemAddedEvent;
 import com.streamarr.server.services.events.library.LibraryItemRemovedEvent;
 import com.streamarr.server.services.events.library.LibraryItemUpdatedEvent;
+import com.streamarr.server.services.filepath.FilepathCodec;
 import com.streamarr.server.services.metadata.MetadataResult;
 import com.streamarr.server.services.pagination.LibraryItemPager;
 import com.streamarr.server.services.pagination.ListPage;
 import com.streamarr.server.services.pagination.PageRequest;
+import com.streamarr.server.services.parsers.show.EpisodePathMetadataParser;
+import com.streamarr.server.services.parsers.show.EpisodePathResult;
 import java.util.Collection;
 import java.util.List;
 import java.util.Optional;
@@ -55,6 +59,7 @@ public class SeriesService {
   private final PersonRepository personRepository;
   private final GenreRepository genreRepository;
   private final CompanyRepository companyRepository;
+  private final EpisodePathMetadataParser episodeParser;
   private final ApplicationEventPublisher events;
 
   @Transactional
@@ -130,6 +135,7 @@ public class SeriesService {
                 Episode.builder()
                     .title(ep.name())
                     .episodeNumber(ep.episodeNumber())
+                    .listing(EpisodeListing.LISTED)
                     .overview(ep.overview())
                     .airDate(ep.airDate())
                     .runtime(ep.runtime())
@@ -192,6 +198,7 @@ public class SeriesService {
     season.setAirDate(details.airDate());
 
     var savedSeason = seasonRepository.saveAndFlush(season);
+    episodeRepository.lockSeasonForRefresh(savedSeason.getId());
     artworkRequestService.requestPrimaryArtwork(
         request.artworkRun(),
         ArtworkSources.builder()
@@ -200,31 +207,101 @@ public class SeriesService {
             .sources(details.imageSources())
             .build());
 
+    if (details.episodes().isEmpty()) {
+      markLegacyPlaceholdersUnlisted(savedSeason.getId());
+    } else {
+      refreshEpisodes(savedSeason, request);
+    }
+
+    events.publishEvent(LibraryItemUpdatedEvent.forEveryProfile(series, MediaType.SERIES));
+    return savedSeason;
+  }
+
+  private void refreshEpisodes(Season savedSeason, SeasonWithEpisodesRequest request) {
+    var details = request.details();
+    var library = request.library();
+    var stored = episodeRepository.findBySeasonIdOrderByEpisodeNumber(savedSeason.getId());
+    var remaining =
+        stored.stream().collect(Collectors.toMap(Episode::getEpisodeNumber, episode -> episode));
     var episodes =
         details.episodes().stream()
             .map(epDetails -> {
               var episode =
-                  episodeRepository
-                      .findBySeasonIdAndEpisodeNumber(
-                          savedSeason.getId(), epDetails.episodeNumber())
+                  Optional.ofNullable(remaining.remove(epDetails.episodeNumber()))
                       .orElseGet(
                           () -> Episode.builder().season(savedSeason).library(library).build());
-
+              episode.setListing(EpisodeListing.LISTED);
               episode.setTitle(epDetails.name());
               episode.setEpisodeNumber(epDetails.episodeNumber());
               episode.setOverview(epDetails.overview());
               episode.setAirDate(epDetails.airDate());
               episode.setRuntime(epDetails.runtime());
-
               return episode;
             })
             .toList();
 
+    remaining
+        .values()
+        .forEach(episode -> {
+          episode.setListing(EpisodeListing.NOT_LISTED);
+          episode.setTitle("Episode " + episode.getEpisodeNumber());
+          episode.setOverview(null);
+          episode.setAirDate(null);
+          episode.setRuntime(null);
+        });
     var savedEpisodes = episodeRepository.saveAllAndFlush(episodes);
+    updateEpisodeFiles(stored);
     requestEpisodeArtwork(savedEpisodes, request);
+  }
 
-    events.publishEvent(LibraryItemUpdatedEvent.forEveryProfile(series, MediaType.SERIES));
-    return savedSeason;
+  @Transactional
+  public void repairLegacyPlaceholders(Series series, int seasonNumber) {
+    var season = seasonRepository.findBySeriesIdAndSeasonNumber(series.getId(), seasonNumber);
+    if (season.isEmpty()) {
+      return;
+    }
+
+    var seasonId = season.get().getId();
+    episodeRepository.lockSeasonForRefresh(seasonId);
+    if (markLegacyPlaceholdersUnlisted(seasonId)) {
+      events.publishEvent(LibraryItemUpdatedEvent.forEveryProfile(series, MediaType.SERIES));
+    }
+  }
+
+  private boolean markLegacyPlaceholdersUnlisted(UUID seasonId) {
+    var placeholders =
+        episodeRepository.findBySeasonIdOrderByEpisodeNumber(seasonId).stream()
+            .filter(Episode::isLegacyPlaceholder)
+            .toList();
+    if (placeholders.isEmpty()) {
+      return false;
+    }
+
+    placeholders.forEach(episode -> episode.setListing(EpisodeListing.NOT_LISTED));
+    episodeRepository.flush();
+    updateEpisodeFiles(placeholders);
+    return true;
+  }
+
+  private void updateEpisodeFiles(List<Episode> stored) {
+    var episodes = stored.stream().collect(Collectors.toMap(Episode::getId, episode -> episode));
+    var files = mediaFileRepository.findByMediaIdIn(episodes.keySet());
+    for (var file : files) {
+      var episode = episodes.get(file.getMediaId());
+      var title =
+          episode.getListing() == EpisodeListing.NOT_LISTED ? filenameTitle(file, episode) : null;
+      episode.attachFile(file, title);
+    }
+  }
+
+  // Discovery adds the season only for a file in a season folder, so try the filename alone first.
+  private String filenameTitle(MediaFile file, Episode episode) {
+    var filename = FilepathCodec.filenameOf(file.getFilepathUri());
+    return episodeParser
+        .parse("/" + filename)
+        .or(() -> episodeParser.parseInSeason(filename, episode.getSeason().getSeasonNumber()))
+        .map(EpisodePathResult::getEpisodeTitle)
+        .orElse(null);
   }
 
   private void requestEpisodeArtwork(
