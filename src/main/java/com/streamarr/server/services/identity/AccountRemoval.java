@@ -7,6 +7,7 @@ import com.streamarr.server.domain.auth.SourceHouseholdAccess;
 import com.streamarr.server.domain.auth.UserAccount;
 import com.streamarr.server.exceptions.AccountRemovalConflictException;
 import com.streamarr.server.repositories.auth.AccountInvitationRepository;
+import com.streamarr.server.repositories.auth.AccountTransferLockCommand;
 import com.streamarr.server.repositories.auth.AuthSessionRepository;
 import com.streamarr.server.repositories.auth.PasswordResetCodeRepository;
 import com.streamarr.server.repositories.auth.ProfileHouseholdShareRepository;
@@ -16,6 +17,7 @@ import com.streamarr.server.repositories.auth.ProfileRepository;
 import com.streamarr.server.repositories.auth.UserAccountRepository;
 import com.streamarr.server.services.auth.DeviceRegistrationLifecycle;
 import java.time.Instant;
+import java.util.List;
 import java.util.UUID;
 import lombok.Builder;
 import lombok.NonNull;
@@ -51,6 +53,7 @@ class AccountRemoval {
     var profileId = transfer.profileId();
     var destinationHouseholdId = transfer.destinationHouseholdId();
     var now = transfer.now();
+    profileRepository.lockById(profileId);
     var destinationRole = destinationRole(destinationHouseholdId);
     if (!userAccountRepository.tryTransfer(
         transfer.accountId(), sourceHouseholdId, destinationHouseholdId, destinationRole)) {
@@ -58,9 +61,19 @@ class AccountRemoval {
     }
 
     profileRepository.rehomePersonalProfile(profileId, sourceHouseholdId, destinationHouseholdId);
+    userAccountRepository.lockSharesAndSessions(
+        AccountTransferLockCommand.builder()
+            .accountId(transfer.accountId())
+            .personalProfileId(profileId)
+            .sourceHouseholdId(sourceHouseholdId)
+            .destinationHouseholdId(destinationHouseholdId)
+            .sourceHouseholdAccess(transfer.sourceHouseholdAccess())
+            .build());
 
     updateSourceHouseholdAccess(transfer);
     shareRepository.ensureActiveMembershipShare(profileId, destinationHouseholdId, now);
+    profileRepository.lockProfileTransitionAcrossHouseholds(
+        profileId, List.of(sourceHouseholdId, destinationHouseholdId));
   }
 
   private HouseholdRole destinationRole(UUID householdId) {
@@ -90,6 +103,7 @@ class AccountRemoval {
   void erase(Deletion deletion) {
     var account = deletion.account();
     var now = deletion.now();
+    lockRows(deletion);
     registrationLifecycle.revokeAllByAccount(account.getId(), "Account deleted", now);
     authSessionRepository.revokeAllForAccount(
         account.getId(), SessionRevocationReason.ADMIN_REVOCATION, now);
@@ -108,19 +122,35 @@ class AccountRemoval {
         deleteAccountRow(account);
         deleteProfile(account.getPersonalProfileId(), now);
       }
-      case PreservePersonalProfile(var managerId, var destinationHouseholdId) ->
-          preserveProfile(deletion, managerId, destinationHouseholdId);
+      case PreservePersonalProfile(_, var destinationHouseholdId) ->
+          preserveProfile(deletion, destinationHouseholdId);
     }
   }
 
-  private void preserveProfile(
-      Deletion deletion, UUID replacementManagerAccountId, UUID destinationHouseholdId) {
+  private void lockRows(Deletion deletion) {
+    var account = deletion.account();
+    var profileId = account.getPersonalProfileId();
+    switch (deletion.profileDisposition()) {
+      case ErasePersonalProfile() -> {
+        profileRepository.lockById(profileId);
+        userAccountRepository.lockForDeletionWithProfile(account.getId(), profileId);
+      }
+      case PreservePersonalProfile(var managerId, var destinationHouseholdId) -> {
+        profileRepository.lockWithPersonalProfileOf(profileId, managerId);
+        // The preserved Profile needs its replacement anchor before the person leaves it behind,
+        // and the grant's foreign key checks the manager's Account before this one is locked.
+        profileManagerRepository.tryGrantDirectManagement(managerId, profileId);
+        userAccountRepository.lockForDeletionKeepingProfile(
+            account.getId(), profileId, List.of(account.getHouseholdId(), destinationHouseholdId));
+      }
+    }
+  }
+
+  private void preserveProfile(Deletion deletion, UUID destinationHouseholdId) {
     var account = deletion.account();
     var profileId = account.getPersonalProfileId();
     var sourceHouseholdId = account.getHouseholdId();
     var now = deletion.now();
-    // The preserved Profile needs its replacement anchor before the person leaves it behind.
-    profileManagerRepository.tryGrantDirectManagement(replacementManagerAccountId, profileId);
     shareRepository.convertMembershipShareToVisitorShare(profileId, sourceHouseholdId);
     deleteAccountRow(account);
     if (sourceHouseholdId.equals(destinationHouseholdId)) {

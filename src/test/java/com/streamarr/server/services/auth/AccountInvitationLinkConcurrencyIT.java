@@ -10,6 +10,7 @@ import com.streamarr.server.domain.auth.AccountInvitation;
 import com.streamarr.server.domain.auth.AccountInvitationMode;
 import com.streamarr.server.domain.auth.AccountInvitationReoffer;
 import com.streamarr.server.domain.auth.AccountInvitationStatus;
+import com.streamarr.server.domain.auth.AuthSession;
 import com.streamarr.server.domain.auth.HouseholdRole;
 import com.streamarr.server.domain.auth.Profile;
 import com.streamarr.server.domain.auth.ProfileHouseholdShare;
@@ -38,7 +39,9 @@ import com.streamarr.server.services.identity.ProfileSharingService;
 import com.streamarr.server.services.identity.SessionContextService;
 import com.streamarr.server.services.pagination.PageRequest;
 import com.streamarr.server.support.AuthTestSupport;
+import com.streamarr.server.support.PostgresLockTestSupport.RowLockTarget;
 import com.streamarr.server.support.TestFixtureWork;
+import com.streamarr.server.support.WriterRace;
 import java.sql.Connection;
 import java.time.Duration;
 import java.time.Instant;
@@ -55,6 +58,7 @@ import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.transaction.support.TransactionTemplate;
 
 @Tag("IntegrationTest")
@@ -91,6 +95,7 @@ class AccountInvitationLinkConcurrencyIT extends AbstractIntegrationTest {
   @Autowired private OpaqueOneTimeCodes opaqueCodes;
   @Autowired private TransactionTemplate transactions;
   @Autowired private DataSource dataSource;
+  @Autowired private JdbcTemplate jdbcTemplate;
 
   private AuthTestSupport.TestIdentity sourceAdmin;
   private AuthTestSupport.TestIdentity targetAdmin;
@@ -477,6 +482,41 @@ class AccountInvitationLinkConcurrencyIT extends AbstractIntegrationTest {
                   .getSelectedProfileId())
           .isNull();
     }
+  }
+
+  @Test
+  @DisplayName(
+      "Should link the visiting Profile when a session that selected it selects another meanwhile")
+  void shouldLinkVisitingProfileWhenSessionThatSelectedItSelectsAnotherMeanwhile()
+      throws Exception {
+    targetAdmin = authTestSupport.createIdentity();
+    var orphan = orphanAtHome();
+    var visit = activeShare(orphan, targetAdmin.household().getId());
+    var visitedIdentity = accountIdentity(targetAdmin);
+    var ownProfileId = targetAdmin.profile().getId();
+    sessionContextService.saveProfileSelection(visitedIdentity, orphan.getId());
+    var code = pendingLinkInvitation(orphan, SHARE_RACE_EMAIL);
+
+    var ended =
+        WriterRace.<AcceptedInvitation, TokenContext>builder()
+            .jdbc(jdbcTemplate)
+            .heldRow(
+                RowLockTarget.builder()
+                    .dataSource(dataSource)
+                    .table("profile_household_share")
+                    .rowId(visit.getId())
+                    .build())
+            .first(() -> invitationService.accept(acceptCommand(code)))
+            .second(() -> sessionContextService.saveProfileSelection(visitedIdentity, ownProfileId))
+            .secondFinishesWithoutWaiting(true)
+            .build()
+            .run();
+
+    assertThat(ended.first().get()).isNotNull();
+    assertThat(ended.second().get()).isNotNull();
+    assertThat(sessionRepository.findById(targetAdmin.session().getId()).orElseThrow())
+        .extracting(AuthSession::getSelectedProfileId)
+        .isEqualTo(ownProfileId);
   }
 
   @Test

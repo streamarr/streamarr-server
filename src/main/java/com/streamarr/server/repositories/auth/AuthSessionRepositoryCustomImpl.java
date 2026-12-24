@@ -92,13 +92,21 @@ public class AuthSessionRepositoryCustomImpl implements AuthSessionRepositoryCus
 
   @Override
   public boolean updateSelectionIfLive(AuthSession session) {
-    return dsl.update(AUTH_SESSION)
-            .set(AUTH_SESSION.CONTEXT_HOUSEHOLD_ID, session.getContextHouseholdId())
-            .set(AUTH_SESSION.SELECTED_PROFILE_ID, session.getSelectedProfileId())
-            .where(AUTH_SESSION.ID.eq(session.getId()))
-            .and(AUTH_SESSION.REVOKED_AT.isNull())
-            .execute()
-        > 0;
+    var updated =
+        dsl.update(AUTH_SESSION)
+                .set(AUTH_SESSION.CONTEXT_HOUSEHOLD_ID, session.getContextHouseholdId())
+                .set(AUTH_SESSION.SELECTED_PROFILE_ID, session.getSelectedProfileId())
+                .where(AUTH_SESSION.ID.eq(session.getId()))
+                .and(AUTH_SESSION.REVOKED_AT.isNull())
+                .execute()
+            > 0;
+    // A flush would write the row again. PostgreSQL then checks every foreign key of the row once
+    // more, and the check locks the Account after the session.
+    if (updated) {
+      entityManager.detach(session);
+    }
+
+    return updated;
   }
 
   @Override
@@ -133,5 +141,23 @@ public class AuthSessionRepositoryCustomImpl implements AuthSessionRepositoryCus
 
     return JooqQueryHelper.nativeQuery(entityManager, query, AuthSession.class).stream()
         .findFirst();
+  }
+
+  @Override
+  public Optional<UUID> findSelectedProfileId(UUID sessionId) {
+    return dsl.select(AUTH_SESSION.SELECTED_PROFILE_ID)
+        .from(AUTH_SESSION)
+        .where(AUTH_SESSION.ID.eq(sessionId))
+        .fetchOptional(AUTH_SESSION.SELECTED_PROFILE_ID);
+  }
+
+  @Override
+  public void lockAllByAccountId(UUID accountId) {
+    dsl.select(AUTH_SESSION.ID)
+        .from(AUTH_SESSION)
+        .where(AUTH_SESSION.ACCOUNT_ID.eq(accountId))
+        .orderBy(AUTH_SESSION.ID)
+        .forUpdate()
+        .fetch();
   }
 }

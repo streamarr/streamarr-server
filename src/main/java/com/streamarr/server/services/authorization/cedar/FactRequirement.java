@@ -1,7 +1,12 @@
 package com.streamarr.server.services.authorization.cedar;
 
-/** A fact family an action needs in its entity slice; each has exactly one contributor. */
+/**
+ * A fact family an action needs in its entity slice; each has exactly one contributor. A write
+ * locks the rows in this order: a Profile before an Account, and both before managers and shares.
+ */
 enum FactRequirement {
+  /** The resource Share's structural flag and the principal's relationships to it, read live. */
+  SHARE_FACTS,
   /** The principal's live {@code enabled} and {@code serverAdmin} attributes from PostgreSQL. */
   LIVE_PRINCIPAL_AUTHORITY,
   /**
@@ -26,8 +31,6 @@ enum FactRequirement {
   PROFILE_SUPERVISION,
   /** The resource Profile's deletability facts: linkage, shares, and the sole-manager rule. */
   PROFILE_DELETION,
-  /** The resource Share's structural flag and the principal's relationships to it, read live. */
-  SHARE_FACTS,
   /** The resource manager invitation's parties relative to the principal, read live. */
   MANAGER_INVITATION_FACTS,
   /** The resource Device registration's Household relative to the principal, read live. */

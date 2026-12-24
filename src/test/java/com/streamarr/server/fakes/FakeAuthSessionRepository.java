@@ -36,6 +36,16 @@ public class FakeAuthSessionRepository extends FakeJpaRepository<AuthSession>
   }
 
   @Override
+  public Optional<UUID> findSelectedProfileId(UUID sessionId) {
+    return findById(sessionId).map(AuthSession::getSelectedProfileId);
+  }
+
+  @Override
+  public void lockAllByAccountId(UUID accountId) {
+    // Row-lock ordering is a PostgreSQL concern and has no in-memory fake equivalent.
+  }
+
+  @Override
   public boolean revoke(UUID sessionId, SessionRevocationReason reason, Instant now) {
     return findById(sessionId)
         .filter(session -> session.getRevokedAt() == null)

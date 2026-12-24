@@ -54,6 +54,52 @@ the hash stable. The corresponding entity tests specify these contracts.
 3. Prove contention behavior with real PostgreSQL integration tests. See
    [ADR 0031](https://github.com/streamarr/streamarr-adr/blob/main/adr/0031-transaction-scoped-artwork-replacement-locking.adoc).
 
+### Lock order of the identity rows
+
+Two transactions that take the same rows in a different order can end with
+`deadlock detected`. A transaction that writes identity rows locks them in this order:
+
+1. Advisory locks
+2. Profiles
+3. Accounts
+4. Households
+5. Account invitations, then password reset codes, then ProfileManager invitations
+6. ProfileManagers, then Profile shares
+7. Device registrations
+8. Sessions, then their refresh tokens
+9. Household guards in one statement, then `server_bootstrap`
+
+Rules for the next writer:
+
+- Lock several rows of one table in one statement with `ORDER BY` the id. Take the
+  strongest lock you need at once, because a later upgrade can deadlock.
+- Lock early what a later statement locks for you, and no other row: an extra lock can
+  make a safe pair unsafe. A foreign key check locks the parent row. A delete locks the
+  rows that it cascades to or clears. The deferred checks lock Household guards at
+  commit, one event at a time.
+- Hold the Profile before you write its ProfileManagers, their invitations or its shares.
+- Lock first, then read what you decide on. The guards keep the Profiles that are
+  available in a Household unchanged, so read those after you hold the guards.
+- Write a row once in a transaction. PostgreSQL checks every foreign key again when it
+  updates a row that the same transaction wrote, and so locks the parents late.
+  `AuthSessionRepositoryCustomImpl.updateSelectionIfLive` detaches the entity for this.
+- Test each pair of writers in both arrival orders with `WriterRace`
+  (`AccountRemovalLockOrderIT`, `PasswordChangeLockOrderIT`).
+
+Profile selection, password change, Account transfer, Account deletion, language
+preferences and the issue of a LINK invitation follow this order, with these exceptions:
+
+- Account deletion takes the full lock on its Account after the Devices.
+- Account deletion that keeps the Profile grants the replacement manager before it locks
+  its Account.
+- The same deletion locks some invitations, managers and guards that it does not change.
+- Account transfer that ends access revokes Devices after it locked sessions.
+- Password change and the issue of a LINK invitation lock a Household late, through the
+  foreign key of a row that they insert.
+
+No other identity writer follows it yet. Two of them, or one of them and a writer above,
+can still deadlock.
+
 ## Flyway and audit columns
 
 1. Choose a version above the base branch's highest. Use `V<digits>__<description>.sql`

@@ -1,29 +1,24 @@
 package com.streamarr.server.services.identity;
 
-import static com.streamarr.server.support.PostgresLockTestSupport.awaitWaitersBehind;
-import static com.streamarr.server.support.PostgresLockTestSupport.lockRow;
 import static org.assertj.core.api.Assertions.assertThat;
-import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 import com.streamarr.server.AbstractIntegrationTest;
 import com.streamarr.server.domain.auth.PasswordResetCode;
-import com.streamarr.server.exceptions.AuthenticationRequiredException;
 import com.streamarr.server.repositories.auth.AuthSessionRepository;
 import com.streamarr.server.repositories.auth.PasswordResetCodeRepository;
 import com.streamarr.server.repositories.auth.UserAccountRepository;
 import com.streamarr.server.services.auth.OpaqueOneTimeCodes;
 import com.streamarr.server.services.auth.PasswordResetService;
 import com.streamarr.server.services.auth.RedeemPasswordResetCommand;
+import com.streamarr.server.services.auth.TokenContext;
 import com.streamarr.server.support.AuthTestSupport;
 import com.streamarr.server.support.AuthTestSupport.TestIdentity;
 import com.streamarr.server.support.CredentialAttemptSource;
 import com.streamarr.server.support.PostgresLockTestSupport.RowLockTarget;
-import com.streamarr.server.support.TestFixtureWork;
+import com.streamarr.server.support.WriterRace;
 import java.time.Duration;
 import java.time.Instant;
 import java.util.UUID;
-import java.util.concurrent.ExecutionException;
-import java.util.concurrent.TimeUnit;
 import javax.sql.DataSource;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
@@ -35,8 +30,8 @@ import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.jdbc.core.JdbcTemplate;
 
 /**
- * Profile selection locks the Profile, then the Household, then the session. A credential write
- * locks the session, so waiting for either of the other two would deadlock.
+ * Profile selection locks the Profile, then the session, then the Household. A credential write
+ * that waited for the Profile or the Household while it held the session would deadlock.
  */
 @Tag("IntegrationTest")
 @DisplayName("Profile Selection During Credential Write Integration Tests")
@@ -77,21 +72,18 @@ class ProfileSelectionDuringCredentialWriteIT extends AbstractIntegrationTest {
     var profileId = profileIdOf(selected);
     var redemption = redemptionOf(issueServerAdminsCode());
 
-    try (var executor = TestFixtureWork.newExecutorRunningAsTestFixtureActor();
-        var household = lockRow(householdOfCaller())) {
-      var selecting =
-          executor.submit(() -> sessionContext.saveProfileSelection(identity, profileId));
-      awaitWaitersBehind(jdbc, household.backendPid(), 1);
+    // The selection holds the Profile and the session when it waits for the Household.
+    var ended =
+        WriterRace.<TokenContext, Object>builder()
+            .jdbc(jdbc)
+            .heldRow(householdOfCaller())
+            .first(() -> sessionContext.saveProfileSelection(identity, profileId))
+            .second(() -> passwordReset.redeem(redemption))
+            .build()
+            .run();
 
-      // The selection holds the Profile now and takes the session as soon as it gets the Household.
-      executor.submit(() -> passwordReset.redeem(redemption)).get(10, TimeUnit.SECONDS);
-      household.release();
-
-      assertThatThrownBy(() -> selecting.get(10, TimeUnit.SECONDS))
-          .isInstanceOf(ExecutionException.class)
-          .hasCauseInstanceOf(AuthenticationRequiredException.class);
-    }
-
+    assertThat(ended.first().get().profileId()).contains(profileId);
+    ended.second().get();
     assertThat(accounts.findById(caller.account().getId()).orElseThrow().getPasswordRevision())
         .isNotEqualTo(caller.account().getPasswordRevision());
     assertThat(sessions.findById(caller.session().getId()).orElseThrow().getRevokedAt())

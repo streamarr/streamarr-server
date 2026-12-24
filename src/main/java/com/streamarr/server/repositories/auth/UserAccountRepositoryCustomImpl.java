@@ -3,9 +3,15 @@ package com.streamarr.server.repositories.auth;
 import static com.streamarr.server.jooq.generated.enums.HouseholdRole.ADMIN;
 import static com.streamarr.server.jooq.generated.enums.HouseholdRole.MEMBER;
 import static com.streamarr.server.jooq.generated.enums.HouseholdRole.valueOf;
+import static com.streamarr.server.jooq.generated.tables.AccountInvitation.ACCOUNT_INVITATION;
+import static com.streamarr.server.jooq.generated.tables.AuthSession.AUTH_SESSION;
+import static com.streamarr.server.jooq.generated.tables.DeviceRegistration.DEVICE_REGISTRATION;
 import static com.streamarr.server.jooq.generated.tables.HouseholdGuard.HOUSEHOLD_GUARD;
+import static com.streamarr.server.jooq.generated.tables.PasswordResetCode.PASSWORD_RESET_CODE;
 import static com.streamarr.server.jooq.generated.tables.Profile.PROFILE;
 import static com.streamarr.server.jooq.generated.tables.ProfileHouseholdShare.PROFILE_HOUSEHOLD_SHARE;
+import static com.streamarr.server.jooq.generated.tables.ProfileManager.PROFILE_MANAGER;
+import static com.streamarr.server.jooq.generated.tables.ProfileManagerInvitation.PROFILE_MANAGER_INVITATION;
 import static com.streamarr.server.jooq.generated.tables.ServerSettings.SERVER_SETTINGS;
 import static com.streamarr.server.jooq.generated.tables.UserAccount.USER_ACCOUNT;
 import static org.jooq.impl.DSL.lower;
@@ -15,6 +21,7 @@ import com.streamarr.server.domain.auth.AccountAuthorityFacts;
 import com.streamarr.server.domain.auth.AccountShareFacts;
 import com.streamarr.server.domain.auth.HouseholdRole;
 import com.streamarr.server.domain.auth.ProfileManagerEligibility;
+import com.streamarr.server.domain.auth.SourceHouseholdAccess;
 import com.streamarr.server.domain.auth.UserAccount;
 import com.streamarr.server.domain.pagination.Row;
 import com.streamarr.server.domain.pagination.Seek;
@@ -43,6 +50,7 @@ import org.jooq.Condition;
 import org.jooq.DSLContext;
 import org.jooq.Record1;
 import org.jooq.Record2;
+import org.jooq.Select;
 import org.jooq.SelectConditionStep;
 import org.jooq.TableField;
 import org.jooq.impl.DSL;
@@ -274,6 +282,132 @@ public class UserAccountRepositoryCustomImpl implements UserAccountRepositoryCus
             .and(USER_ACCOUNT.HOUSEHOLD_ID.eq(expectedHouseholdId))
             .execute()
         > 0;
+  }
+
+  @Override
+  public void lockSharesAndSessions(AccountTransferLockCommand transfer) {
+    var profileId = transfer.personalProfileId();
+    var sourceHouseholdId = transfer.sourceHouseholdId();
+    var householdIds = List.of(sourceHouseholdId, transfer.destinationHouseholdId());
+    lockInOrder(PROFILE_HOUSEHOLD_SHARE.ID, sharesInto(householdIds, profileId));
+
+    var selectsProfile = AUTH_SESSION.SELECTED_PROFILE_ID.eq(profileId);
+    var changed =
+        transfer.sourceHouseholdAccess() == SourceHouseholdAccess.END
+            ? selectsProfile.or(AUTH_SESSION.ACCOUNT_ID.eq(transfer.accountId()))
+            : selectsProfile;
+    lockInOrder(
+        AUTH_SESSION.ID,
+        changed
+            .and(AUTH_SESSION.CONTEXT_HOUSEHOLD_ID.eq(sourceHouseholdId))
+            .and(AUTH_SESSION.REVOKED_AT.isNull()));
+  }
+
+  private static Condition sharesInto(List<UUID> householdIds, UUID profileId) {
+    return PROFILE_HOUSEHOLD_SHARE
+        .PROFILE_ID
+        .eq(profileId)
+        .and(PROFILE_HOUSEHOLD_SHARE.HOUSEHOLD_ID.in(householdIds));
+  }
+
+  @Override
+  public void lockForDeletionWithProfile(UUID accountId, UUID personalProfileId) {
+    lockForDeletion(
+        accountId,
+        personalProfileId,
+        new ProfileRows(
+            PROFILE_HOUSEHOLD_SHARE.PROFILE_ID.eq(personalProfileId),
+            AUTH_SESSION.SELECTED_PROFILE_ID.eq(personalProfileId)));
+  }
+
+  @Override
+  public void lockForDeletionKeepingProfile(
+      UUID accountId, UUID personalProfileId, List<UUID> householdIds) {
+    lockForDeletion(
+        accountId,
+        personalProfileId,
+        new ProfileRows(sharesInto(householdIds, personalProfileId), DSL.falseCondition()));
+  }
+
+  /** The Profile's shares and other people's sessions that the deletion changes. */
+  private record ProfileRows(Condition shares, Condition sessions) {}
+
+  private void lockForDeletion(UUID accountId, UUID personalProfileId, ProfileRows profileRows) {
+    // A Device revocation holds the Device while its foreign key checks the acting Account, so the
+    // full lock on the Account comes after the Devices.
+    dsl.select(USER_ACCOUNT.ID)
+        .from(USER_ACCOUNT)
+        .where(USER_ACCOUNT.ID.eq(accountId))
+        .forNoKeyUpdate()
+        .fetch();
+    lockInOrder(
+        ACCOUNT_INVITATION.ID,
+        ACCOUNT_INVITATION
+            .ISSUER_ACCOUNT_ID
+            .eq(accountId)
+            .or(ACCOUNT_INVITATION.LOCAL_MANAGER_ACCOUNT_ID.eq(accountId))
+            .or(ACCOUNT_INVITATION.PROFILE_ID.eq(personalProfileId)));
+    lockInOrder(
+        PASSWORD_RESET_CODE.ID,
+        PASSWORD_RESET_CODE
+            .ACCOUNT_ID
+            .eq(accountId)
+            .or(PASSWORD_RESET_CODE.ISSUER_ACCOUNT_ID.eq(accountId)));
+    lockInOrder(
+        PROFILE_MANAGER_INVITATION.ID,
+        PROFILE_MANAGER_INVITATION
+            .INVITER_ACCOUNT_ID
+            .eq(accountId)
+            .or(PROFILE_MANAGER_INVITATION.RECIPIENT_ACCOUNT_ID.eq(accountId))
+            .or(PROFILE_MANAGER_INVITATION.PROFILE_ID.eq(personalProfileId)));
+    lockInOrder(
+        PROFILE_MANAGER.ID,
+        PROFILE_MANAGER
+            .ACCOUNT_ID
+            .eq(accountId)
+            .or(PROFILE_MANAGER.PROFILE_ID.eq(personalProfileId)));
+    var offeredShares = PROFILE_HOUSEHOLD_SHARE.OFFERED_BY_ACCOUNT_ID.eq(accountId);
+    lockInOrder(PROFILE_HOUSEHOLD_SHARE.ID, profileRows.shares().or(offeredShares));
+    lockInOrder(
+        DEVICE_REGISTRATION.ID,
+        DEVICE_REGISTRATION
+            .AUTHORIZING_ACCOUNT_ID
+            .eq(accountId)
+            .or(DEVICE_REGISTRATION.REVOKED_BY_ACCOUNT_ID.eq(accountId)));
+    lockInOrder(USER_ACCOUNT.ID, USER_ACCOUNT.ID.eq(accountId));
+    lockInOrder(AUTH_SESSION.ID, profileRows.sessions().or(AUTH_SESSION.ACCOUNT_ID.eq(accountId)));
+
+    var householdIds =
+        DSL.select(PROFILE_HOUSEHOLD_SHARE.HOUSEHOLD_ID)
+            .from(PROFILE_HOUSEHOLD_SHARE)
+            .where(PROFILE_HOUSEHOLD_SHARE.PROFILE_ID.eq(personalProfileId).or(offeredShares))
+            .union(managedHomes(accountId, personalProfileId))
+            .union(managersHouseholds(accountId, personalProfileId));
+    lockInOrder(HOUSEHOLD_GUARD.HOUSEHOLD_ID, HOUSEHOLD_GUARD.HOUSEHOLD_ID.in(householdIds));
+  }
+
+  private static Select<Record1<UUID>> managedHomes(UUID accountId, UUID personalProfileId) {
+    var managedProfileIds =
+        DSL.select(PROFILE_MANAGER.PROFILE_ID)
+            .from(PROFILE_MANAGER)
+            .where(PROFILE_MANAGER.ACCOUNT_ID.eq(accountId));
+    return DSL.select(PROFILE.HOUSEHOLD_ID)
+        .from(PROFILE)
+        .where(PROFILE.ID.eq(personalProfileId).or(PROFILE.ID.in(managedProfileIds)));
+  }
+
+  private static Select<Record1<UUID>> managersHouseholds(UUID accountId, UUID personalProfileId) {
+    var managerIds =
+        DSL.select(PROFILE_MANAGER.ACCOUNT_ID)
+            .from(PROFILE_MANAGER)
+            .where(PROFILE_MANAGER.PROFILE_ID.eq(personalProfileId));
+    return DSL.select(USER_ACCOUNT.HOUSEHOLD_ID)
+        .from(USER_ACCOUNT)
+        .where(USER_ACCOUNT.ID.eq(accountId).or(USER_ACCOUNT.ID.in(managerIds)));
+  }
+
+  private void lockInOrder(TableField<?, UUID> id, Condition condition) {
+    dsl.select(id).from(id.getTable()).where(condition).orderBy(id).forUpdate().fetch();
   }
 
   @Override

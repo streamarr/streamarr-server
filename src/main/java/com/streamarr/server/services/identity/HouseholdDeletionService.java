@@ -30,9 +30,11 @@ import com.streamarr.server.services.pagination.ServerScope;
 import java.time.Clock;
 import java.time.Instant;
 import java.util.List;
+import java.util.Objects;
 import java.util.Optional;
 import java.util.Set;
 import java.util.UUID;
+import java.util.stream.Stream;
 import lombok.Builder;
 import lombok.NonNull;
 import lombok.RequiredArgsConstructor;
@@ -161,6 +163,7 @@ public class HouseholdDeletionService {
   private UUID deleteHouseholdWithinTransaction(
       AuthenticatedIdentity identity, HouseholdDeletionRequest request, Instant now) {
     lockHouseholds(request);
+    lockProfiles(request);
     lockReplacementManager(request.finalAccount());
 
     var residents = userAccountRepository.findByHouseholdId(request.householdId());
@@ -213,6 +216,16 @@ public class HouseholdDeletionService {
     if (!locked.containsAll(householdIds)) {
       throw new MutationRejection(new HouseholdDeletionRejections.DestinationNotFound());
     }
+  }
+
+  private void lockProfiles(HouseholdDeletionRequest request) {
+    var replacementManagerIds =
+        Stream.ofNullable(request.finalAccount())
+            .map(FinalAccountDisposition::replacementManagerAccountId)
+            .filter(Objects::nonNull)
+            .toList();
+    profileRepository.lockHomeProfilesWithPersonalProfilesOf(
+        request.householdId(), replacementManagerIds);
   }
 
   private void lockReplacementManager(FinalAccountDisposition disposition) {

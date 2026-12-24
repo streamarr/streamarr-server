@@ -1,6 +1,5 @@
 package com.streamarr.server.services.identity;
 
-import static com.streamarr.server.fixtures.AccountInvitationFixture.pendingInvitationBuilder;
 import static com.streamarr.server.support.PostgresLockTestSupport.lockRow;
 import static com.streamarr.server.support.PostgresLockTestSupport.waitersBehind;
 import static org.assertj.core.api.Assertions.assertThat;
@@ -20,7 +19,6 @@ import com.streamarr.server.exceptions.AccountRemovalConflictException;
 import com.streamarr.server.exceptions.ResourceBusyException;
 import com.streamarr.server.fixtures.AccountFixture;
 import com.streamarr.server.fixtures.ProfileFixture;
-import com.streamarr.server.repositories.auth.AccountInvitationRepository;
 import com.streamarr.server.repositories.auth.AuthSessionRepository;
 import com.streamarr.server.repositories.auth.DeviceRegistrationRepository;
 import com.streamarr.server.repositories.auth.ProfileHouseholdShareRepository;
@@ -43,6 +41,7 @@ import java.time.Duration;
 import java.time.Instant;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Objects;
 import java.util.Optional;
 import java.util.UUID;
 import java.util.concurrent.Callable;
@@ -64,13 +63,13 @@ class LifecycleConcurrencyIT extends AbstractIntegrationTest {
 
   private static final String ACCOUNT_TRANSFER = "%update%user_account%household_id%";
   private static final String PROFILE_ROW_LOCK = "%from%profile%for update%";
-  private static final String ISSUED_INVITATION_INVALIDATION =
-      "%update%account_invitation%issuer_account_id%";
-  private static final String SESSION_REVOCATION = "%update%auth_session%revoked_at%";
-  private static final String REGISTRATION_REVOCATION = "%update%device_registration%revoked_at%";
+  private static final String SESSION_ROW_LOCK = "%from%auth_session%for update%";
+  // pg_stat_activity cuts a statement off after 1,024 bytes, before the "for update" of this one.
+  private static final String HOUSEHOLD_GUARD_LOCK = "select%from%household_guard%";
   private static final String COMMIT = "commit";
 
   @Autowired private AccountLifecycleService accountLifecycleService;
+  @Autowired private AccountRemoval accountRemoval;
   @Autowired private ProfileLifecycleService profileLifecycleService;
   @Autowired private AuthTestSupport authTestSupport;
   @Autowired private UserAccountRepository accountRepository;
@@ -78,7 +77,6 @@ class LifecycleConcurrencyIT extends AbstractIntegrationTest {
   @Autowired private ProfileHouseholdShareRepository shareRepository;
   @Autowired private AuthSessionRepository sessionRepository;
   @Autowired private ProfileManagerRepository managerRepository;
-  @Autowired private AccountInvitationRepository invitationRepository;
   @Autowired private DeviceRegistrationRepository registrationRepository;
   @Autowired private TransactionTemplate transactionTemplate;
   @Autowired private DataSource dataSource;
@@ -156,35 +154,34 @@ class LifecycleConcurrencyIT extends AbstractIntegrationTest {
             .accountId(destination.account().getId())
             .profileId(mover.getPersonalProfileId())
             .build());
-    var invitation =
-        invitationRepository.saveAndFlush(
-            pendingInvitationBuilder()
-                .householdId(source.household().getId())
-                .householdName(source.household().getName())
-                .issuerAccountId(mover.getId())
-                .build());
     try {
-      var deletion =
-          commitCompetitorWhileOperationWaitsOnHeldRow(
-              HeldRowRace.builder()
-                  .heldRow(rowOf("account_invitation", invitation.getId()))
-                  .operation(() ->
-                      accountLifecycleService.administrativelyDeleteAccount(
-                          authenticated(actor),
-                          AdministrativelyDeleteAccountCommand.builder()
-                              .accountId(mover.getId())
-                              .profileCleanup(ProfileCleanup.PRESERVE_PROFILE)
-                              .replacementManagerAccountId(source.account().getId())
-                              .reason("departed")
-                              .build()))
-                  .blockedStatement(ISSUED_INVITATION_INVALIDATION)
-                  .competitor(() ->
-                      assertThat(
-                              accountLifecycleService.transferAccount(
-                                  authenticated(actor), transferTo(mover, destination)))
-                          .isInstanceOf(Outcome.Accepted.class))
+      // The deletion passes every check, then waits for the Profile that the transfer holds.
+      var attempts =
+          releaseHeldRowOnceContendersQueue(
+              QueuedRace.builder()
+                  .heldRow(householdGuardOf(source.household().getId()))
+                  .contenders(
+                      List.of(
+                          new Contender(
+                              HOUSEHOLD_GUARD_LOCK,
+                              () ->
+                                  accountLifecycleService.transferAccount(
+                                      authenticated(actor), transferTo(mover, destination))),
+                          new Contender(
+                              PROFILE_ROW_LOCK,
+                              () ->
+                                  accountLifecycleService.administrativelyDeleteAccount(
+                                      authenticated(actor),
+                                      AdministrativelyDeleteAccountCommand.builder()
+                                          .accountId(mover.getId())
+                                          .profileCleanup(ProfileCleanup.PRESERVE_PROFILE)
+                                          .replacementManagerAccountId(source.account().getId())
+                                          .reason("departed")
+                                          .build()))))
                   .build());
+      var deletion = attempts.getLast();
 
+      assertThat(attempts.getFirst()).isInstanceOf(Outcome.Accepted.class);
       assertThat(deletion).isInstanceOf(Outcome.Rejected.class);
       assertThat(((Outcome.Rejected<?, ?>) deletion).rejections())
           .singleElement()
@@ -200,7 +197,6 @@ class LifecycleConcurrencyIT extends AbstractIntegrationTest {
                   destination.account().getId(), mover.getPersonalProfileId()))
           .isTrue();
     } finally {
-      invitationRepository.deleteById(invitation.getId());
       authTestSupport.deleteIdentity(destination);
       authTestSupport.deleteIdentity(source);
       authTestSupport.deleteIdentity(actor);
@@ -441,12 +437,12 @@ class LifecycleConcurrencyIT extends AbstractIntegrationTest {
                   .contenders(
                       List.of(
                           new Contender(
-                              COMMIT,
+                              HOUSEHOLD_GUARD_LOCK,
                               () ->
                                   accountLifecycleService.administrativelyDeleteAccount(
                                       authenticated(actor), erase(household.account().getId()))),
                           new Contender(
-                              COMMIT,
+                              HOUSEHOLD_GUARD_LOCK,
                               () ->
                                   accountLifecycleService.administrativelyDeleteAccount(
                                       authenticated(actor), erase(second.getId())))))
@@ -506,7 +502,7 @@ class LifecycleConcurrencyIT extends AbstractIntegrationTest {
                   .heldRow(rowOf("auth_session", household.session().getId()))
                   .operation(() ->
                       accountLifecycleService.deleteMyAccount(authenticated(household), "DELETE"))
-                  .blockedStatement(SESSION_REVOCATION)
+                  .blockedStatement(SESSION_ROW_LOCK)
                   .competitor(() ->
                       assertThat(
                               accountLifecycleService.administrativelyDeleteAccount(
@@ -545,26 +541,23 @@ class LifecycleConcurrencyIT extends AbstractIntegrationTest {
     var registration = registrationAuthorizedBy(self);
     try {
       assertThatThrownBy(() ->
-              commitCompetitorWhileOperationWaitsOnHeldRow(
-                  HeldRowRace.builder()
-                      .heldRow(rowOf("device_registration", registration.getId()))
+              commitCompetitorWhileOperationWaits(
+                  CompetitorHoldsRows.builder()
+                      .competitorWrite(() -> profileRepository.lockById(self.profile().getId()))
                       .operation(() ->
                           accountLifecycleService.deleteMyAccount(authenticated(self), "DELETE"))
-                      .blockedStatement(REGISTRATION_REVOCATION)
-                      .competitor(() ->
-                          assertThat(
-                                  accountLifecycleService.transferAccount(
-                                      authenticated(actor),
-                                      // END would also wait to revoke the held
-                                      // registration.
-                                      TransferAccountCommand.builder()
-                                          .accountId(self.account().getId())
-                                          .destinationHouseholdId(destination.household().getId())
-                                          .sourceHouseholdAccess(
-                                              SourceHouseholdAccess.KEEP_AS_VISITOR)
-                                          .reason("relocated")
-                                          .build()))
-                              .isInstanceOf(Outcome.Accepted.class))
+                      .blockedStatement(PROFILE_ROW_LOCK)
+                      .writeOnceOperationWaits(() ->
+                          accountRemoval.move(
+                              // END would revoke the registration too.
+                              AccountRemoval.Transfer.builder()
+                                  .accountId(self.account().getId())
+                                  .profileId(self.profile().getId())
+                                  .sourceHouseholdId(source.household().getId())
+                                  .destinationHouseholdId(destination.household().getId())
+                                  .sourceHouseholdAccess(SourceHouseholdAccess.KEEP_AS_VISITOR)
+                                  .now(Instant.now())
+                                  .build()))
                       .build()))
           .isInstanceOf(ExecutionException.class)
           .cause()
@@ -604,13 +597,13 @@ class LifecycleConcurrencyIT extends AbstractIntegrationTest {
                   .contenders(
                       List.of(
                           new Contender(
-                              COMMIT,
+                              HOUSEHOLD_GUARD_LOCK,
                               () ->
                                   accountLifecycleService.transferAccount(
                                       authenticated(actor),
                                       transferTo(source.account(), firstDestination))),
                           new Contender(
-                              COMMIT,
+                              HOUSEHOLD_GUARD_LOCK,
                               () ->
                                   accountLifecycleService.transferAccount(
                                       authenticated(actor),
@@ -682,7 +675,7 @@ class LifecycleConcurrencyIT extends AbstractIntegrationTest {
                                   accountLifecycleService.transferAccount(
                                       authenticated(actor), transferTo(mover, firstDestination))),
                           new Contender(
-                              ACCOUNT_TRANSFER,
+                              PROFILE_ROW_LOCK,
                               () ->
                                   accountLifecycleService.transferAccount(
                                       authenticated(actor), transferTo(mover, secondDestination)))))
@@ -747,6 +740,7 @@ class LifecycleConcurrencyIT extends AbstractIntegrationTest {
                     assertThat(waitersBehind(observer, competitorPid, race.blockedStatement()))
                         .as("the operation waits for the competitor's write")
                         .isOne());
+            race.writeOnceOperationWaits().run();
             return pending;
           });
       return operation.get(10, TimeUnit.SECONDS);
@@ -803,8 +797,8 @@ class LifecycleConcurrencyIT extends AbstractIntegrationTest {
     }
   }
 
-  // Account, Profile, manager and share writes lock their Households' guards in deferred checks at
-  // commit, so holding a guard parks such a write at its COMMIT, after every statement it runs.
+  // Account deletion and transfer lock their Households' guards last. Other Profile, manager and
+  // share writes do so in deferred checks. Holding a guard parks both after everything they write.
   private RowLockTarget householdGuardOf(UUID householdId) {
     return RowLockTarget.builder()
         .dataSource(dataSource)
@@ -927,11 +921,19 @@ class LifecycleConcurrencyIT extends AbstractIntegrationTest {
 
   /**
    * A competitor write that holds row locks in the test's transaction, and an operation that waits
-   * on them at {@code blockedStatement} (ILIKE).
+   * on them at {@code blockedStatement} (ILIKE). The competitor may write more during that wait.
    */
   @Builder
   private record CompetitorHoldsRows(
-      Runnable competitorWrite, Callable<Outcome<?, ?>> operation, String blockedStatement) {}
+      Runnable competitorWrite,
+      Callable<Outcome<?, ?>> operation,
+      String blockedStatement,
+      Runnable writeOnceOperationWaits) {
+
+    private CompetitorHoldsRows {
+      writeOnceOperationWaits = Objects.requireNonNullElse(writeOnceOperationWaits, () -> {});
+    }
+  }
 
   /**
    * An operation that waits on {@code heldRow} at {@code blockedStatement} (ILIKE), and a

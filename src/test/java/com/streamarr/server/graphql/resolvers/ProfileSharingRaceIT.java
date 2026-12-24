@@ -61,9 +61,12 @@ class ProfileSharingRaceIT extends AbstractIntegrationTest {
       "SELECT id FROM profile_household_share WHERE id = ? FOR UPDATE";
   private static final String LOCK_SESSION_ROW =
       "SELECT id FROM auth_session WHERE id = ? FOR UPDATE";
+  private static final String LOCK_HOUSEHOLD_GUARD =
+      "SELECT household_id FROM household_guard WHERE household_id = ? FOR UPDATE";
   private static final String WAITING_SHARE_TRANSITION = "update%profile_household_share";
   private static final String WAITING_SESSION_LOCK = "auth_session%for update";
   private static final String WAITING_PROFILE_LOCK = "profile%for share";
+  private static final String WAITING_GUARD_LOCK = "household_guard%for share";
   private static final String WAITING_COMMIT = "COMMIT";
   private static final Duration BOUND = Duration.ofSeconds(10);
 
@@ -98,22 +101,29 @@ class ProfileSharingRaceIT extends AbstractIntegrationTest {
 
   // ---- Selection versus share termination.
 
+  /** The selection holds the guard of its own Household when it waits for that of the visit. */
   @Test
   @DisplayName("Should serialize a Kid share activation when a selection is in flight")
   void shouldSerializeKidShareActivationWhenSelectionIsInFlight() throws Exception {
+    makeHostsHouseholdTheFirstToLock();
+    shareRepository.saveAndFlush(
+        ProfileHouseholdShare.builder()
+            .profileId(host.profile().getId())
+            .householdId(owner.household().getId())
+            .status(ProfileShareStatus.ACTIVE)
+            .build());
     var kid = managedKid();
     var shareId = offerAsOwner(kid, host.household().getId());
     var hostBearer = authTestSupport.accountBearer(host);
 
     var racedSelectionStatus =
         whileRowLocked(
-            LOCK_SESSION_ROW,
-            host.session().getId(),
+            LOCK_HOUSEHOLD_GUARD,
+            owner.household().getId(),
             held -> {
               var selection =
                   held.executor().submit(() -> selectProfile(hostBearer, host.profile().getId()));
-              awaitWaitingOn(
-                  WAITING_SESSION_LOCK, "selection should wait after its authorization decision");
+              awaitWaitingOn(WAITING_GUARD_LOCK, "selection should wait for the second guard");
 
               var activation =
                   held.executor()
@@ -138,9 +148,37 @@ class ProfileSharingRaceIT extends AbstractIntegrationTest {
         .isEqualTo(HttpStatus.OK.value());
   }
 
+  @Test
+  @DisplayName("Should refuse the selection when a Kid share activates before it holds the guards")
+  void shouldRefuseSelectionWhenKidShareActivatesBeforeItHoldsGuards() throws Exception {
+    var kid = managedKid();
+    var shareId = offerAsOwner(kid, host.household().getId());
+    var hostBearer = authTestSupport.accountBearer(host);
+
+    var racedSelectionStatus =
+        whileRowLocked(
+            LOCK_SESSION_ROW,
+            host.session().getId(),
+            held -> {
+              var selection =
+                  held.executor().submit(() -> selectProfile(hostBearer, host.profile().getId()));
+              awaitWaitingOn(
+                  WAITING_SESSION_LOCK, "selection should wait after its authorization decision");
+
+              accept(host, shareId);
+
+              held.release().run();
+              return outcomeOf(selection, "selection after release");
+            });
+
+    assertThat(racedSelectionStatus)
+        .as("the selection must read the available Profiles after it holds the guards")
+        .isEqualTo(HttpStatus.CONFLICT.value());
+  }
+
   /**
-   * Selection pins the Profile, its Household guards, and its ACTIVE share before it locks the
-   * session, so a concurrent end waits and then clears the committed selection.
+   * Selection pins the Profile and its ACTIVE share before it locks the session, so a concurrent
+   * end waits and then clears the committed selection.
    */
   @Test
   @DisplayName(
@@ -364,6 +402,17 @@ class ProfileSharingRaceIT extends AbstractIntegrationTest {
     assertThat(removalCommittedBeforeTransition && ended)
         .as("a share transition must not commit after its authorizing manager grant is removed")
         .isFalse();
+  }
+
+  // Guards are locked in PostgreSQL's uuid order, which is the order of the text form.
+  private void makeHostsHouseholdTheFirstToLock() {
+    if (host.household().getId().toString().compareTo(owner.household().getId().toString()) < 0) {
+      return;
+    }
+
+    var formerHost = host;
+    host = owner;
+    owner = formerHost;
   }
 
   private int selectProfile(String bearer, UUID profileId) throws Exception {
