@@ -32,7 +32,7 @@ import org.springframework.transaction.annotation.Transactional;
 public class EpisodeArrivals {
 
   // PostgreSQL's protocol binds at most 65,535 parameters to one query.
-  private static final int EPISODES_PER_QUERY = 10_000;
+  private static final int MAX_EPISODE_IDS_PER_CLEANUP_QUERY = 10_000;
 
   private final EpisodeRepository episodes;
   private final MediaFileRepository files;
@@ -63,7 +63,7 @@ public class EpisodeArrivals {
     var itemIds = itemIds(removed);
     var affected =
         itemIds.stream()
-            .gather(Gatherers.windowFixed(EPISODES_PER_QUERY))
+            .gather(Gatherers.windowFixed(MAX_EPISODE_IDS_PER_CLEANUP_QUERY))
             .flatMap(batch -> episodes.findWithSeriesByIdIn(batch).stream())
             .toList();
     var shows =
