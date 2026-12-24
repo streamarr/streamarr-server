@@ -189,7 +189,7 @@ Null means that the server could not read the value, as <<Field errors>> describ
 
 |`activeStreamsChanged`
 |`EndedActiveStream { playbackSessionId }`
-|The stream ended or failed.
+|The stream ended or failed, or its server instance sent no snapshot for 15 seconds.
 
 |`libraryItemRemoved`
 |`RemovedLibraryItem { libraryId itemId kind }`
@@ -307,7 +307,7 @@ It also lists the season and the series of each such episode, because their aggr
 Each item appears once in a change.
 The server reads the values when it delivers the change, so they are current values, not differences.
 A client applies a change by item id, and applying a change twice changes nothing.
-An item removed after the write is left out of the change.
+An item removed after the write is left out of `items`.
 
 Marking a series watched lists every episode of the series.
 A client keeps its subscription fragments lean, because a large selection can exceed `GRAPHQL_SUBSCRIPTION_CONNECTION_SEND_BUFFER` and close the socket with 4101.
@@ -334,7 +334,9 @@ It needs no follow-up query.
 * *Continue Watching* queries `continueWatching(first, after) { edges { cursor orderKey node { ... } } pageInfo { ... } }`.
 The existing watch-state subscription carries `items` for independent entity updates and `continueWatching { ... on ContinueWatchingEdge { cursor orderKey node { ... } } ... on RemovedFromList { nodeId } }` for list changes.
 The change list places every touched movie or episode, with `RemovedFromList` for an item that does not belong.
-A null change list, or a null placement in it, means membership is unknown: preserve the shelf and still apply usable `items`.
+A null change list means that the membership of every touched item is unknown: preserve the shelf.
+A null placement in the list means that for one item only: keep that item where it is, and apply the other placements.
+In both cases, still apply usable `items`.
 Continuation work is bounded by the selected Profile: the query groups that Profile's progress before applying the cursor, so it does not promise an index seek directly to the next shelf page.
 The connection and event edges share counted-resume-position membership and last-watched ordering, including the descending ID tie-breaker.
 Clients select full card fields on event nodes, merge eligible edges by ID, compare opaque `orderKey` values as ascending ASCII strings, and retain at most their shelf cap.

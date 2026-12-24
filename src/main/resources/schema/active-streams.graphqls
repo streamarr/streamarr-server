@@ -33,7 +33,11 @@ extend type Subscription {
 "The stream after a change, or its end."
 union ActiveStreamChange = ActiveStream | EndedActiveStream
 
-"An active stream that ended or failed. The server keeps no history of it."
+"""
+An active stream that ended or failed, or whose server instance sent no snapshot for 15 seconds. The server
+keeps no history of it. The stream arrives as an ActiveStream again once its server instance sends
+snapshots again.
+"""
 type EndedActiveStream {
     playbackSessionId: ID!
 }
