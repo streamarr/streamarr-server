@@ -1,8 +1,11 @@
 package com.streamarr.server.services.parsers.video;
 
+import static com.streamarr.server.services.parsers.ParserPatterns.EXTERNAL_ID_TAG;
+
 import com.streamarr.server.services.parsers.MetadataParser;
 import java.util.Optional;
 import java.util.regex.Pattern;
+import java.util.stream.IntStream;
 import org.apache.commons.lang3.StringUtils;
 import org.springframework.core.annotation.Order;
 import org.springframework.stereotype.Service;
@@ -15,7 +18,12 @@ public class DefaultVideoFileMetadataParser implements MetadataParser<VideoFileP
   private static final String PREFERRED_YEAR_SEPARATORS = "_.()[]-";
   private static final String SUPPORTED_YEAR_SEPARATORS = " _.()[]-";
   private static final String INVALID_TITLE_ENDINGS = "_,.-";
-  private static final Pattern YEAR_REGEX = Pattern.compile("(?:19|20)\\d{2}");
+  private static final String CLOSING_BRACKETS = "]})";
+  private static final String TEXT_BEFORE_ID_ENDINGS = " _,.-–—[{(";
+  private static final String TEXT_AFTER_ID_STARTS = " _,.-–—" + CLOSING_BRACKETS;
+  private static final Pattern EXTENSION_REGEX = Pattern.compile("[a-zA-Z][a-zA-Z0-9]{1,3}");
+  private static final Pattern ID_TAG_OR_YEAR_REGEX =
+      Pattern.compile("(?:" + EXTERNAL_ID_TAG.pattern() + ")|(?<year>(?:19|20)\\d{2})");
   private static final Pattern LEADING_YEAR_REGEX =
       Pattern.compile("^\\((?<year>(?:19|20)\\d{2})\\) +(?<title>\\S.*)$", Pattern.DOTALL);
   private static final Pattern INVALID_YEAR_SUFFIX_REGEX =
@@ -33,13 +41,28 @@ public class DefaultVideoFileMetadataParser implements MetadataParser<VideoFileP
       return Optional.empty();
     }
 
-    var extractedMetadata = extractTitleAndYear(filename);
+    var name = withoutExtensionAfterId(filename);
+    var extractedMetadata = extractTitleAndYear(name);
 
     if (extractedMetadata.isPresent()) {
       return resultFromTitleAndYear(extractedMetadata.orElseThrow());
     }
 
-    return resultFromFilenameAsTitle(filename);
+    return resultFromFilenameAsTitle(name);
+  }
+
+  // Otherwise the extension would be the only text left, and become the title.
+  private String withoutExtensionAfterId(String filename) {
+    if (!EXTENSION_REGEX.matcher(StringUtils.substringAfterLast(filename, ".")).matches()) {
+      return filename;
+    }
+
+    var stem = StringUtils.substringBeforeLast(filename, ".");
+    var parts = EXTERNAL_ID_TAG.split(stem, -1);
+    var endsWithId =
+        parts.length > 1 && StringUtils.containsOnly(parts[parts.length - 1], CLOSING_BRACKETS);
+
+    return endsWithId ? stem : filename;
   }
 
   private Optional<VideoFileParserResult> resultFromTitleAndYear(ExtractedMetadata metadata) {
@@ -104,11 +127,11 @@ public class DefaultVideoFileMetadataParser implements MetadataParser<VideoFileP
 
   private Optional<ExtractedMetadata> findLastYear(
       String filename, YearSeparatorMode separatorMode) {
-    var yearMatcher = YEAR_REGEX.matcher(filename);
+    var yearMatcher = ID_TAG_OR_YEAR_REGEX.matcher(filename);
     ExtractedMetadata lastMatch = null;
 
     while (yearMatcher.find()) {
-      if (hasInvalidYearSuffix(filename, yearMatcher.end())) {
+      if (yearMatcher.group("year") == null || hasInvalidYearSuffix(filename, yearMatcher.end())) {
         continue;
       }
 
@@ -171,7 +194,42 @@ public class DefaultVideoFileMetadataParser implements MetadataParser<VideoFileP
   }
 
   private String cleanTitle(String rawTitle) {
-    var cleanTitle = rawTitle.trim();
+    var parts = EXTERNAL_ID_TAG.split(rawTitle, -1);
+
+    if (parts.length == 1) {
+      return cleanTitlePart(rawTitle);
+    }
+
+    return IntStream.range(0, parts.length)
+        .mapToObj(index -> cleanTextAroundIds(parts, index))
+        .filter(StringUtils::isNotBlank)
+        .findFirst()
+        .orElseGet(() -> idTagIn(rawTitle));
+  }
+
+  private String cleanTextAroundIds(String[] parts, int index) {
+    var title = cleanTitlePart(parts[index]);
+
+    if (index > 0) {
+      title = StringUtils.stripStart(title, TEXT_AFTER_ID_STARTS);
+    }
+
+    if (index < parts.length - 1) {
+      title = StringUtils.stripEnd(title, TEXT_BEFORE_ID_ENDINGS);
+    }
+
+    return title;
+  }
+
+  // A result without a title would skip the direct id lookup.
+  private String idTagIn(String rawTitle) {
+    var idMatcher = EXTERNAL_ID_TAG.matcher(rawTitle);
+
+    return idMatcher.find() ? idMatcher.group() : "";
+  }
+
+  private String cleanTitlePart(String titlePart) {
+    var cleanTitle = titlePart.trim();
 
     cleanTitle = removeExclusions(cleanTitle);
     cleanTitle = removeTags(cleanTitle);
