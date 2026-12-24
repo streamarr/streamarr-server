@@ -124,7 +124,8 @@ class DefaultVideoFileMetadataParserTest {
         "Harbor.{tmdb-2024}.1987",
         "{tmdb-2024} - Harbor (1987).mkv",
         "( {tmdb-2024} ) Harbor (1987).mkv",
-        "{{tmdb-2024}} Harbor (1987).mkv"
+        "{{tmdb-2024}} Harbor (1987).mkv",
+        "{{tmdb-2024}} [Group] Harbor (1987).mkv"
       })
   @DisplayName(
       "Should keep the title and release year when a provider id sits anywhere around them")
@@ -152,6 +153,23 @@ class DefaultVideoFileMetadataParserTest {
 
     assertThat(result.title()).isEqualTo("[tmdb-2024]");
     assertThat(result.year()).isNull();
+  }
+
+  @ParameterizedTest
+  @CsvSource({
+    "[REC].[tmdb-2024].1987.mkv, [REC]",
+    "[REC]_[tmdb-2024] (1987).mkv, [REC]",
+    "{tmdb-2024}.[REC].1987.mkv, [REC]",
+    "{tmdb-2024}.Cam.1987.mkv, Cam",
+    "{tmdb-2024}_Cam_(1987).mkv, Cam"
+  })
+  @DisplayName("Should keep the title when it looks like a release tag beside a provider id")
+  void shouldKeepTitleWhenItLooksLikeReleaseTagBesideProviderId(String filename, String title) {
+    var result = defaultVideoFileMetadataParser.parse(filename).orElseThrow();
+
+    assertThat(result)
+        .extracting(VideoFileParserResult::title, VideoFileParserResult::year)
+        .containsExactly(title, "1987");
   }
 
   @ParameterizedTest

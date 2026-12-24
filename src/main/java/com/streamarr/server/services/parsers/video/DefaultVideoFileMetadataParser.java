@@ -4,9 +4,11 @@ import static com.streamarr.server.services.parsers.ParserPatterns.EXTERNAL_ID_T
 
 import com.streamarr.server.services.parsers.MetadataParser;
 import com.streamarr.server.services.validation.VideoExtensionValidator;
+import java.util.Arrays;
 import java.util.Optional;
 import java.util.regex.Pattern;
 import java.util.stream.IntStream;
+import java.util.stream.Stream;
 import lombok.RequiredArgsConstructor;
 import org.apache.commons.lang3.StringUtils;
 import org.springframework.core.annotation.Order;
@@ -22,6 +24,7 @@ public class DefaultVideoFileMetadataParser implements MetadataParser<VideoFileP
   private static final String SUPPORTED_YEAR_SEPARATORS = " _.()[]-";
   private static final String INVALID_TITLE_ENDINGS = "_,.-";
   private static final String TEXT_BEFORE_ID_ENDINGS = " _,.-–—[{(";
+  private static final String TITLE_BEFORE_ID_ENDINGS = " _,.[{(";
   private static final String TEXT_AFTER_ID_STARTS = " _,.-–—]})";
   private static final Pattern ID_TAG_OR_YEAR_REGEX =
       Pattern.compile("(?:" + EXTERNAL_ID_TAG.pattern() + ")|(?<year>(?:19|20)\\d{2})");
@@ -75,13 +78,13 @@ public class DefaultVideoFileMetadataParser implements MetadataParser<VideoFileP
 
     return Optional.of(
         VideoFileParserResult.builder()
-            .title(cleanTitle(metadata.rawTitle()))
+            .title(cleanTitle(metadata))
             .year(cleanYear(metadata.year()))
             .build());
   }
 
   private Optional<VideoFileParserResult> resultFromFilenameAsTitle(String filename) {
-    var cleanedInput = cleanTitle(filename);
+    var cleanedInput = cleanTitle(new ExtractedMetadata(filename, null, false));
 
     if (StringUtils.isBlank(cleanedInput)) {
       return Optional.empty();
@@ -125,7 +128,7 @@ public class DefaultVideoFileMetadataParser implements MetadataParser<VideoFileP
       return Optional.empty();
     }
 
-    return Optional.of(new ExtractedMetadata(matcher.group("title"), matcher.group("year")));
+    return Optional.of(new ExtractedMetadata(matcher.group("title"), matcher.group("year"), false));
   }
 
   private Optional<ExtractedMetadata> findLastYear(
@@ -141,7 +144,7 @@ public class DefaultVideoFileMetadataParser implements MetadataParser<VideoFileP
       var rawTitle = rawTitleBeforeYear(filename.substring(0, yearMatcher.start()), separatorMode);
 
       if (rawTitle.isPresent()) {
-        lastMatch = new ExtractedMetadata(rawTitle.orElseThrow(), yearMatcher.group());
+        lastMatch = new ExtractedMetadata(rawTitle.orElseThrow(), yearMatcher.group(), true);
       }
     }
 
@@ -196,18 +199,34 @@ public class DefaultVideoFileMetadataParser implements MetadataParser<VideoFileP
     return INVALID_YEAR_SUFFIX_REGEX.matcher(filename.substring(yearEnd)).lookingAt();
   }
 
-  private String cleanTitle(String rawTitle) {
+  private String cleanTitle(ExtractedMetadata metadata) {
+    var rawTitle = metadata.rawTitle();
     var parts = EXTERNAL_ID_TAG.split(rawTitle, -1);
 
     if (parts.length == 1) {
       return cleanTitlePart(rawTitle);
     }
 
+    // With no year behind it, the text after the last id can be release information such as 1080p.
+    var titleParts = metadata.endsAtYear() ? parts.length : parts.length - 1;
+
     return IntStream.range(0, parts.length)
         .mapToObj(index -> cleanTextAroundIds(parts, index))
         .filter(StringUtils::isNotBlank)
         .findFirst()
+        .or(() -> titleLikeReleaseTag(Arrays.stream(parts, 0, titleParts)))
         .orElseGet(() -> idTagIn(rawTitle));
+  }
+
+  // Beside an id, titles such as [REC] and Cam look like release tags. A dash still marks a group.
+  private Optional<String> titleLikeReleaseTag(Stream<String> titleParts) {
+    return titleParts
+        .map(text -> StringUtils.stripStart(text, TEXT_AFTER_ID_STARTS))
+        .map(text -> StringUtils.stripEnd(text, TITLE_BEFORE_ID_ENDINGS))
+        .map(this::cleanTitlePart)
+        .map(title -> StringUtils.stripEnd(title, TEXT_BEFORE_ID_ENDINGS))
+        .filter(StringUtils::isNotBlank)
+        .findFirst();
   }
 
   private String cleanTextAroundIds(String[] parts, int index) {
@@ -275,7 +294,7 @@ public class DefaultVideoFileMetadataParser implements MetadataParser<VideoFileP
     return year.trim();
   }
 
-  private record ExtractedMetadata(String rawTitle, String year) {}
+  private record ExtractedMetadata(String rawTitle, String year, boolean endsAtYear) {}
 
   private enum YearSeparatorMode {
     PREFERRED,
