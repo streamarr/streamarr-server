@@ -328,8 +328,7 @@ record PlaybackSessionState(
     }
 
     var adopted = adopting(started, pending).revertingIfTrackMissing(started);
-    var continued =
-        pending.hardwareEncoderFailed() ? adopted.continuingInSoftwareAsItStarted(event) : adopted;
+    var continued = adopted.continuingAsItStarted(pending, event);
     return retiringFor(continued, Place.ON_THE_EXECUTOR, Transition::announcing);
   }
 
@@ -462,13 +461,28 @@ record PlaybackSessionState(
   private PlaybackSessionState continuingAsItCompleted(
       OpenTrackSwitch.StartingBeside stage, StreamSessionStarted event) {
     if (stage.lowerVariantFailed()) {
-      return recovering(
-          new StreamSessionFailure.LowerVariantFailed(current.registration()),
-          Optional.empty(),
-          event.next());
+      return playingTheCopyAloneAsItStarted(event);
     }
 
     return stage.hardwareEncoderFailed() ? continuingInSoftwareAsItStarted(event) : this;
+  }
+
+  // As for a switch, but the playback session waited for the stream session.
+  private PlaybackSessionState continuingAsItStarted(
+      CurrentFormatAttempt.Pending pending, StreamSessionStarted event) {
+    if (pending.lowerVariantFailed()) {
+      return playingTheCopyAloneAsItStarted(event);
+    }
+
+    return pending.hardwareEncoderFailed() ? continuingInSoftwareAsItStarted(event) : this;
+  }
+
+  // A lower variant of the stream session failed before the playback session adopted it.
+  private PlaybackSessionState playingTheCopyAloneAsItStarted(StreamSessionStarted event) {
+    return recovering(
+        new StreamSessionFailure.LowerVariantFailed(current.registration()),
+        Optional.empty(),
+        event.next());
   }
 
   // The hardware encoder of the stream session failed before the playback session adopted it.
@@ -734,8 +748,8 @@ record PlaybackSessionState(
   }
 
   // The streaming service {@code found} what the stream session played, also before the playback
-  // session adopted it. A hardware encoder can fail then too. That failure counts at once, and the
-  // encode continues in software later (ADR 0100).
+  // session adopted it. The failure of a hardware encoder counts at once. What follows it, or a
+  // failed lower variant, waits for the start, which tells what the source offers (ADR 0100).
   private PlaybackSessionState afterAFailureOf(
       StreamSessionFailure failure,
       Optional<StreamSessionOutput> found,
@@ -749,6 +763,9 @@ record PlaybackSessionState(
               .map(learned ->
                   learned.withCurrent(pending.toBuilder().hardwareEncoderFailed(true).build()))
               .orElse(this);
+      case CurrentFormatAttempt.Pending pending
+          when failure instanceof StreamSessionFailure.LowerVariantFailed ->
+          withCurrent(pending.toBuilder().lowerVariantFailed(true).build());
       case CurrentFormatAttempt.Pending _, CurrentFormatAttempt.Ready _ ->
           recoveringOrHoldingBack(failure, found, next);
       case RetiredStreamSession late ->

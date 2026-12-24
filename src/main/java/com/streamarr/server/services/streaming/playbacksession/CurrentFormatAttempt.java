@@ -53,7 +53,9 @@ sealed interface CurrentFormatAttempt {
       // SDR never played. The next one that starts keeps the name only if it plays SDR too.
       boolean hdrNotKeptNeverPlayed,
       // Its encode continues in software once the playback session adopts it (ADR 0100).
-      boolean hardwareEncoderFailed)
+      boolean hardwareEncoderFailed,
+      // Its copy alone replaces it once the playback session adopts it (ADR 0086).
+      boolean lowerVariantFailed)
       implements CurrentFormatAttempt, StreamSessionRole {
 
     public Pending {
