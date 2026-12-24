@@ -95,6 +95,7 @@ class AccountRemoval {
   void erase(Deletion deletion) {
     var account = deletion.account();
     var now = deletion.now();
+    lockRows(deletion);
     registrationLifecycle.revokeAllByAccount(account.getId(), "Account deleted", now);
     authSessionRepository.revokeAllForAccount(
         account.getId(), SessionRevocationReason.ADMIN_REVOCATION, now);
@@ -113,19 +114,32 @@ class AccountRemoval {
         deleteAccountRow(account);
         deleteProfile(account.getPersonalProfileId(), now);
       }
-      case PreservePersonalProfile(var managerId, var destinationHouseholdId) ->
-          preserveProfile(deletion, managerId, destinationHouseholdId);
+      case PreservePersonalProfile(_, var destinationHouseholdId) ->
+          preserveProfile(deletion, destinationHouseholdId);
     }
   }
 
-  private void preserveProfile(
-      Deletion deletion, UUID replacementManagerAccountId, UUID destinationHouseholdId) {
+  private void lockRows(Deletion deletion) {
+    var account = deletion.account();
+    var profileId = account.getPersonalProfileId();
+    switch (deletion.profileDisposition()) {
+      case ErasePersonalProfile() -> profileRepository.lockById(profileId);
+      case PreservePersonalProfile(var managerId, _) -> {
+        profileRepository.lockWithPersonalProfileOf(profileId, managerId);
+        // The preserved Profile needs its replacement anchor before the person leaves it behind,
+        // and the grant's foreign key checks the manager's Account before this one is locked.
+        profileManagerRepository.tryGrantDirectManagement(managerId, profileId);
+      }
+    }
+
+    userAccountRepository.lockForDeletion(account.getId(), profileId);
+  }
+
+  private void preserveProfile(Deletion deletion, UUID destinationHouseholdId) {
     var account = deletion.account();
     var profileId = account.getPersonalProfileId();
     var sourceHouseholdId = account.getHouseholdId();
     var now = deletion.now();
-    // The preserved Profile needs its replacement anchor before the person leaves it behind.
-    profileManagerRepository.tryGrantDirectManagement(replacementManagerAccountId, profileId);
     shareRepository.convertMembershipShareToVisitorShare(profileId, sourceHouseholdId);
     deleteAccountRow(account);
     if (sourceHouseholdId.equals(destinationHouseholdId)) {

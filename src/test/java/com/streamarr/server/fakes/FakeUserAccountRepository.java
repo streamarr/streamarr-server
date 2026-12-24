@@ -211,6 +211,11 @@ public class FakeUserAccountRepository extends FakeJpaRepository<UserAccount>
   }
 
   @Override
+  public void lockForDeletion(UUID accountId, UUID personalProfileId) {
+    // Row-lock ordering is a PostgreSQL concern and has no in-memory fake equivalent.
+  }
+
+  @Override
   public boolean tryDelete(UUID accountId, UUID expectedHouseholdId) {
     var account = findById(accountId).filter(a -> expectedHouseholdId.equals(a.getHouseholdId()));
     account.ifPresent(a -> deleteById(a.getId()));

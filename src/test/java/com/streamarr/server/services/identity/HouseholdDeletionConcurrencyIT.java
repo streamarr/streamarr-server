@@ -56,9 +56,8 @@ import org.springframework.transaction.support.TransactionTemplate;
 class HouseholdDeletionConcurrencyIT extends AbstractIntegrationTest {
 
   private static final String ACCOUNT_TRANSFER = "%update%user_account%household_id%";
-  private static final String ACCOUNT_DELETION = "%delete%from%user_account%";
+  private static final String ACCOUNT_ROW_LOCK = "%from%user_account%for no key update%";
   private static final String PROFILE_ROW_LOCK = "%from%profile%for update%";
-  private static final String SESSION_REVOCATION = "%update%auth_session%revoked_at%";
 
   @Autowired private HouseholdDeletionService service;
   @Autowired private AccountLifecycleService accountLifecycle;
@@ -511,7 +510,6 @@ class HouseholdDeletionConcurrencyIT extends AbstractIntegrationTest {
                               .destinationHouseholdId(destinationId)
                               .reason("close source")
                               .build()))
-                  .deletionStatement(PROFILE_ROW_LOCK)
                   .build());
 
       assertThat(outcomes.competitor())
@@ -559,7 +557,7 @@ class HouseholdDeletionConcurrencyIT extends AbstractIntegrationTest {
                               .profileCleanup(ProfileCleanup.ERASE_PROFILE)
                               .reason("stale deletion")
                               .build()))
-                  .competitorStatement(ACCOUNT_DELETION)
+                  .competitorStatement(ACCOUNT_ROW_LOCK)
                   .departure(() ->
                       accountLifecycle.transferAccount(
                           identity,
@@ -575,9 +573,6 @@ class HouseholdDeletionConcurrencyIT extends AbstractIntegrationTest {
                               .replacementManagerAccountId(admin.account().getId())
                               .reason("preserve Profile")
                               .build()))
-                  // Both revoke the Account's sessions before deleting it, so deletion waits on
-                  // the session row the competitor has already revoked.
-                  .deletionStatement(SESSION_REVOCATION)
                   .build());
 
       assertThat(outcomes.competitor())
@@ -657,8 +652,8 @@ class HouseholdDeletionConcurrencyIT extends AbstractIntegrationTest {
   }
 
   // The competitor counts two residents, then waits on the final Account's held row. The other
-  // resident then leaves, so deletion counts one and queues behind the competitor. Releasing the
-  // row lets the competitor finish first.
+  // resident then leaves, and deletion queues behind the competitor, which holds the Profile.
+  // Releasing the row lets the competitor finish first, and deletion then counts one.
   private RaceOutcomes raceStaleRemovalAgainstDeletion(StaleRemovalRace race) throws Exception {
     try (var executor = TestFixtureWork.newExecutorRunningAsTestFixtureActor();
         var held = PostgresLockTestSupport.lockRow(accountRowOf(race.finalAccountId()));
@@ -671,7 +666,7 @@ class HouseholdDeletionConcurrencyIT extends AbstractIntegrationTest {
           .isInstanceOf(Outcome.Accepted.class);
 
       var deletion = executor.submit(race.deletion());
-      awaitWaiterBehind(competitorPid, race.deletionStatement());
+      awaitWaiterBehind(competitorPid, PROFILE_ROW_LOCK);
       held.release();
       return new RaceOutcomes(
           competitor.get(10, TimeUnit.SECONDS), deletion.get(10, TimeUnit.SECONDS));
@@ -711,7 +706,8 @@ class HouseholdDeletionConcurrencyIT extends AbstractIntegrationTest {
 
   /**
    * A competitor that removes the final Account after counting two residents, the other resident's
-   * departure, and a Household deletion that then counts one. Each waits at its statement (ILIKE).
+   * departure, and a Household deletion that then counts one. The competitor waits at its statement
+   * (ILIKE).
    */
   @Builder
   private record StaleRemovalRace(
@@ -719,8 +715,7 @@ class HouseholdDeletionConcurrencyIT extends AbstractIntegrationTest {
       Callable<Outcome<?, ?>> competitor,
       String competitorStatement,
       Callable<Outcome<?, ?>> departure,
-      Callable<Outcome<?, ?>> deletion,
-      String deletionStatement) {}
+      Callable<Outcome<?, ?>> deletion) {}
 
   private record RaceOutcomes(Outcome<?, ?> competitor, Outcome<?, ?> deletion) {}
 

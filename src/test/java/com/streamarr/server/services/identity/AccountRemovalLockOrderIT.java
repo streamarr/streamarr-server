@@ -1,27 +1,44 @@
 package com.streamarr.server.services.identity;
 
 import static com.streamarr.server.support.OutcomeTestSupport.accepted;
+import static com.streamarr.server.support.OutcomeTestSupport.rejectionOf;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 import com.streamarr.server.AbstractIntegrationTest;
+import com.streamarr.server.domain.auth.AccountInvitation;
 import com.streamarr.server.domain.auth.AuthSession;
 import com.streamarr.server.domain.auth.DeviceRegistration;
+import com.streamarr.server.domain.auth.Profile;
+import com.streamarr.server.domain.auth.ProfileHouseholdShare;
+import com.streamarr.server.domain.auth.ProfileManager;
+import com.streamarr.server.domain.auth.ProfileShareStatus;
 import com.streamarr.server.domain.auth.SourceHouseholdAccess;
 import com.streamarr.server.domain.auth.UserAccount;
 import com.streamarr.server.domain.language.Language;
 import com.streamarr.server.domain.language.LanguageOverrideChange;
 import com.streamarr.server.domain.language.OverrideFieldChange;
 import com.streamarr.server.domain.media.Movie;
+import com.streamarr.server.exceptions.AuthenticationRequiredException;
 import com.streamarr.server.exceptions.ProfileAccessDeniedException;
+import com.streamarr.server.fixtures.AccountInvitationFixture;
 import com.streamarr.server.fixtures.LibraryFixtureCreator;
+import com.streamarr.server.fixtures.ProfileFixture;
 import com.streamarr.server.repositories.LibraryRepository;
+import com.streamarr.server.repositories.auth.AccountInvitationRepository;
 import com.streamarr.server.repositories.auth.AuthSessionRepository;
 import com.streamarr.server.repositories.auth.DeviceRegistrationRepository;
 import com.streamarr.server.repositories.auth.ProfileHouseholdShareRepository;
+import com.streamarr.server.repositories.auth.ProfileManagerRepository;
+import com.streamarr.server.repositories.auth.ProfileRepository;
 import com.streamarr.server.repositories.auth.UserAccountRepository;
 import com.streamarr.server.repositories.media.MovieRepository;
+import com.streamarr.server.services.identity.AccountLifecycleService.AdministrativelyDeleteAccountCommand;
+import com.streamarr.server.services.identity.AccountLifecycleService.ProfileCleanup;
 import com.streamarr.server.services.identity.AccountLifecycleService.TransferAccountCommand;
+import com.streamarr.server.services.identity.HouseholdDeletionService.DeleteLastAccountAndHouseholdCommand;
+import com.streamarr.server.services.identity.HouseholdDeletionService.DeleteLastAccountAndHouseholdPreservingPersonalProfileCommand;
+import com.streamarr.server.services.identity.HouseholdDeletionService.TransferLastAccountAndDeleteHouseholdCommand;
 import com.streamarr.server.services.language.LanguagePreferenceService;
 import com.streamarr.server.services.language.SetLanguageOverrideCommand;
 import com.streamarr.server.services.mutation.Outcome;
@@ -44,22 +61,29 @@ import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.EnumSource;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.transaction.support.TransactionTemplate;
 
-/** Account transfer against itself and against the writers of the Profile and the session. */
+/** Account deletion and transfer against each other and against the writers of a session. */
 @Tag("IntegrationTest")
 @DisplayName("Account Removal Lock Order Integration Tests")
 class AccountRemovalLockOrderIT extends AbstractIntegrationTest {
 
   @Autowired private AccountLifecycleService accountLifecycle;
+  @Autowired private HouseholdDeletionService householdDeletion;
   @Autowired private SessionContextService sessionContext;
   @Autowired private LanguagePreferenceService languagePreferences;
+  @Autowired private DeviceAdministrationService deviceAdministration;
   @Autowired private AuthSessionRepository sessions;
   @Autowired private UserAccountRepository accounts;
+  @Autowired private ProfileRepository profiles;
+  @Autowired private ProfileManagerRepository managers;
   @Autowired private ProfileHouseholdShareRepository shares;
+  @Autowired private AccountInvitationRepository invitations;
   @Autowired private DeviceRegistrationRepository registrations;
   @Autowired private LibraryRepository libraries;
   @Autowired private MovieRepository movies;
   @Autowired private AuthTestSupport authTestSupport;
+  @Autowired private TransactionTemplate transactions;
   @Autowired private DataSource dataSource;
   @Autowired private JdbcTemplate jdbc;
 
@@ -76,8 +100,110 @@ class AccountRemovalLockOrderIT extends AbstractIntegrationTest {
 
   @AfterEach
   void deleteHouseholds() {
+    invitations.deleteAll(
+        invitations.findAll().stream()
+            .filter(
+                invitation -> resident.household().getName().equals(invitation.getHouseholdName()))
+            .toList());
     authTestSupport.deleteIdentity(resident);
     authTestSupport.deleteIdentity(administrator);
+  }
+
+  @ParameterizedTest(name = "{0}")
+  @EnumSource(Deletion.class)
+  @DisplayName("Should delete an Account when it selects its own Profile first")
+  void shouldDeleteAccountWhenItSelectsItsOwnProfileFirst(Deletion deletion) throws Exception {
+    var ended =
+        race(
+            guardOf(resident),
+            () -> select(leaver, leaver.profile().getId()),
+            deletionOf(leaver, deletion));
+
+    ended.first().get();
+    ended.second().get();
+    assertDeleted(leaver, deletion);
+  }
+
+  @ParameterizedTest(name = "{0}")
+  @EnumSource(Deletion.class)
+  @DisplayName(
+      "Should refuse an Account's selection of its own Profile when its deletion came first")
+  void shouldRefuseAccountsSelectionOfItsOwnProfileWhenItsDeletionCameFirst(Deletion deletion)
+      throws Exception {
+    var managed = managementOfAnotherProfileBy(leaver);
+
+    var ended =
+        race(
+            rowOf("profile_manager", managed.getId()),
+            deletionOf(leaver, deletion),
+            () -> select(leaver, leaver.profile().getId()));
+
+    ended.first().get();
+    assertDeleted(leaver, deletion);
+    assertFailedWith(
+        ended.second(),
+        deletion == Deletion.ERASING_PROFILE
+            ? ProfileAccessDeniedException.class
+            : AuthenticationRequiredException.class);
+  }
+
+  @ParameterizedTest(name = "{0}")
+  @EnumSource(Deletion.class)
+  @DisplayName("Should delete an Account when a housemate selects its Profile again first")
+  void shouldDeleteAccountWhenHousemateSelectsItsProfileAgainFirst(Deletion deletion)
+      throws Exception {
+    select(resident, leaver.profile().getId());
+
+    var ended =
+        race(
+            guardOf(resident),
+            () -> select(resident, leaver.profile().getId()),
+            deletionOf(leaver, deletion));
+
+    ended.first().get();
+    ended.second().get();
+    assertDeleted(leaver, deletion);
+    assertThat(storedSessionOf(resident).getSelectedProfileId())
+        .isEqualTo(deletion == Deletion.ERASING_PROFILE ? null : leaver.profile().getId());
+  }
+
+  @ParameterizedTest(name = "{0}")
+  @EnumSource(Deletion.class)
+  @DisplayName(
+      "Should let a housemate select a kept Profile only when its Account's deletion came first")
+  void shouldLetHousemateSelectOnlyKeptProfileWhenItsAccountsDeletionCameFirst(Deletion deletion)
+      throws Exception {
+    var managed = managementOfAnotherProfileBy(leaver);
+
+    var ended =
+        race(
+            rowOf("profile_manager", managed.getId()),
+            deletionOf(leaver, deletion),
+            () -> select(resident, leaver.profile().getId()));
+
+    ended.first().get();
+    assertDeleted(leaver, deletion);
+    if (deletion == Deletion.ERASING_PROFILE) {
+      assertFailedWith(ended.second(), ProfileAccessDeniedException.class);
+      return;
+    }
+
+    assertThat(ended.second().get()).isEqualTo(leaver.profile().getId());
+  }
+
+  @ParameterizedTest(name = "{0}")
+  @EnumSource(Deletion.class)
+  @DisplayName("Should delete an Account when it selects a housemate's Profile first")
+  void shouldDeleteAccountWhenItSelectsHousematesProfileFirst(Deletion deletion) throws Exception {
+    var ended =
+        race(
+            guardOf(resident),
+            () -> select(leaver, resident.profile().getId()),
+            deletionOf(leaver, deletion));
+
+    ended.first().get();
+    ended.second().get();
+    assertDeleted(leaver, deletion);
   }
 
   @ParameterizedTest(name = "{0}")
@@ -148,6 +274,120 @@ class AccountRemovalLockOrderIT extends AbstractIntegrationTest {
     }
   }
 
+  @ParameterizedTest(name = "{0}")
+  @EnumSource(Deletion.class)
+  @DisplayName("Should answer AccountNotFound to a transfer when the Account's deletion came first")
+  void shouldAnswerAccountNotFoundToTransferWhenAccountsDeletionCameFirst(Deletion deletion)
+      throws Exception {
+    var invitation = invitationIssuedBy(leaver);
+
+    var ended =
+        race(
+            rowOf("account_invitation", invitation.getId()),
+            deletionOf(leaver, deletion),
+            () -> tryTransfer(leaver, administrator));
+
+    ended.first().get();
+    assertDeleted(leaver, deletion);
+    assertThat(rejectionOf(ended.second().get()))
+        .isInstanceOf(TransferRejections.AccountNotFound.class);
+  }
+
+  @ParameterizedTest(name = "{0}")
+  @EnumSource(Deletion.class)
+  @DisplayName("Should answer AccountNotFound to a deletion when the Account's transfer came first")
+  void shouldAnswerAccountNotFoundToDeletionWhenAccountsTransferCameFirst(Deletion deletion)
+      throws Exception {
+    var ended =
+        race(
+            rowOf("profile_household_share", homeShareOf(leaver).getId()),
+            transferOf(leaver, SourceHouseholdAccess.END),
+            () -> tryDelete(leaver, deletion));
+
+    ended.first().get();
+    assertThat(rejectionOf(ended.second().get()))
+        .isInstanceOf(TransferRejections.AccountNotFound.class);
+    assertThat(storedAccountOf(leaver).getHouseholdId())
+        .isEqualTo(administrator.household().getId());
+  }
+
+  @Test
+  @DisplayName("Should delete two Accounts when each has selected the other's Profile")
+  void shouldDeleteTwoAccountsWhenEachHasSelectedTheOthersProfile() throws Exception {
+    var other = authTestSupport.createHouseholdMemberIdentity(resident);
+    select(leaver, other.profile().getId());
+    select(other, leaver.profile().getId());
+    var invitation = invitationIssuedBy(leaver);
+
+    var ended =
+        race(
+            rowOf("account_invitation", invitation.getId()),
+            deletionOf(leaver, Deletion.ERASING_PROFILE),
+            deletionOf(other, Deletion.ERASING_PROFILE));
+
+    ended.first().get();
+    ended.second().get();
+    assertDeleted(leaver, Deletion.ERASING_PROFILE);
+    assertDeleted(other, Deletion.ERASING_PROFILE);
+  }
+
+  @Test
+  @DisplayName(
+      "Should answer ReplacementManagerNotFound when two deletions name each other's Account as"
+          + " replacement manager")
+  void shouldAnswerReplacementManagerNotFoundWhenTwoDeletionsNameEachOthersAccount()
+      throws Exception {
+    var other = authTestSupport.createHouseholdMemberIdentity(resident);
+
+    var ended =
+        race(
+            rowOf("profile_household_share", homeShareOf(leaver).getId()),
+            () -> tryDelete(leaver, other),
+            () -> tryDelete(other, leaver));
+
+    assertThat(accepted(ended.first().get())).isEqualTo(leaver.account().getId());
+    assertThat(rejectionOf(ended.second().get()))
+        .isInstanceOf(TransferRejections.ReplacementManagerNotFound.class);
+    assertThat(accounts.findById(other.account().getId())).isPresent();
+  }
+
+  @ParameterizedTest(name = "{0}")
+  @EnumSource(HouseholdClosing.class)
+  @DisplayName("Should delete a Household when its last Account selects a Profile first")
+  void shouldDeleteHouseholdWhenItsLastAccountSelectsProfileFirst(HouseholdClosing closing)
+      throws Exception {
+    var last = authTestSupport.createIdentity();
+    try {
+      var ended =
+          race(guardOf(last), () -> select(last, last.profile().getId()), closingOf(last, closing));
+
+      ended.first().get();
+      assertThat(accepted(ended.second().get())).isEqualTo(last.household().getId());
+    } finally {
+      authTestSupport.deleteIdentity(last);
+    }
+  }
+
+  @ParameterizedTest(name = "{0}")
+  @EnumSource(HouseholdClosing.class)
+  @DisplayName("Should refuse a selection when the deletion of its Household came first")
+  void shouldRefuseSelectionWhenDeletionOfItsHouseholdCameFirst(HouseholdClosing closing)
+      throws Exception {
+    var last = authTestSupport.createIdentity();
+    var held =
+        closing == HouseholdClosing.TRANSFERRING_ACCOUNT
+            ? rowOf("device_registration", registrationAuthorizedBy(last).getId())
+            : rowOf("account_invitation", invitationIssuedBy(last).getId());
+    try {
+      var ended = race(held, closingOf(last, closing), () -> select(last, last.profile().getId()));
+
+      assertThat(accepted(ended.first().get())).isEqualTo(last.household().getId());
+      assertFailedWith(ended.second(), ProfileAccessDeniedException.class);
+    } finally {
+      authTestSupport.deleteIdentity(last);
+    }
+  }
+
   @Test
   @DisplayName(
       "Should save a language override when the Profile's Account transfers at the same time")
@@ -164,6 +404,50 @@ class AccountRemovalLockOrderIT extends AbstractIntegrationTest {
     assertThat(ended.second().get()).isEqualTo(movie.getId());
   }
 
+  @ParameterizedTest(name = "{0}")
+  @EnumSource(Deletion.class)
+  @DisplayName(
+      "Should delete an Account when its Profile saves a language override at the same time")
+  void shouldDeleteAccountWhenItsProfileSavesLanguageOverrideAtTheSameTime(Deletion deletion)
+      throws Exception {
+    var movie = savedMovie();
+
+    var ended =
+        race(
+            rowOf("profile", leaver.profile().getId()),
+            deletionOf(leaver, deletion),
+            () -> overrideAudioLanguage(leaver, movie));
+
+    ended.first().get();
+    assertDeleted(leaver, deletion);
+  }
+
+  @ParameterizedTest(name = "{0}")
+  @EnumSource(Deletion.class)
+  @DisplayName("Should delete an Account when it revokes a Device first")
+  void shouldDeleteAccountWhenItRevokesDeviceFirst(Deletion deletion) throws Exception {
+    transactions.executeWithoutResult(
+        _ -> accounts.tryPromoteToHouseholdAdmin(leaver.account().getId()));
+    var registration = registrationAuthorizedBy(leaver);
+    var identity = authTestSupport.freshIdentityOf(leaver);
+    try {
+      var ended =
+          race(
+              rowOf("device_registration", registration.getId()),
+              () ->
+                  accepted(
+                      deviceAdministration.revokeDeviceRegistration(
+                          identity, registration.getId())),
+              deletionOf(leaver, deletion));
+
+      ended.first().get();
+      ended.second().get();
+      assertDeleted(leaver, deletion);
+    } finally {
+      registrations.deleteById(registration.getId());
+    }
+  }
+
   private <A, B> WriterRace.Ended<A, B> race(
       RowLockTarget heldRow, Callable<A> first, Callable<B> second) throws Exception {
     return WriterRace.<A, B>builder()
@@ -178,6 +462,45 @@ class AccountRemovalLockOrderIT extends AbstractIntegrationTest {
   private UUID select(TestIdentity identity, UUID profileId) {
     sessionContext.saveProfileSelection(authTestSupport.identityOf(identity), profileId);
     return profileId;
+  }
+
+  private Callable<UUID> deletionOf(TestIdentity identity, Deletion deletion) {
+    if (deletion == Deletion.KEEPING_PROFILE_WITH_PRESENT_MANAGER) {
+      managers.saveAndFlush(managerOf(identity.profile().getId(), resident));
+    }
+
+    return () -> accepted(tryDelete(identity, deletion));
+  }
+
+  private Outcome<UUID, TransferRejections.AdministrativelyDeleteAccount> tryDelete(
+      TestIdentity identity, Deletion deletion) {
+    return delete(
+        commandBuilder(identity)
+            .profileCleanup(deletion.cleanup)
+            .replacementManagerAccountId(resident.account().getId())
+            .build());
+  }
+
+  private Outcome<UUID, TransferRejections.AdministrativelyDeleteAccount> tryDelete(
+      TestIdentity identity, TestIdentity replacementManager) {
+    return delete(
+        commandBuilder(identity)
+            .profileCleanup(ProfileCleanup.PRESERVE_PROFILE)
+            .replacementManagerAccountId(replacementManager.account().getId())
+            .build());
+  }
+
+  private static AdministrativelyDeleteAccountCommand.AdministrativelyDeleteAccountCommandBuilder
+      commandBuilder(TestIdentity identity) {
+    return AdministrativelyDeleteAccountCommand.builder()
+        .accountId(identity.account().getId())
+        .reason("departed");
+  }
+
+  private Outcome<UUID, TransferRejections.AdministrativelyDeleteAccount> delete(
+      AdministrativelyDeleteAccountCommand command) {
+    return accountLifecycle.administrativelyDeleteAccount(
+        authTestSupport.freshIdentityOf(administrator), command);
   }
 
   private Callable<UserAccount> transferOf(TestIdentity identity, SourceHouseholdAccess access) {
@@ -216,6 +539,42 @@ class AccountRemovalLockOrderIT extends AbstractIntegrationTest {
         authTestSupport.freshIdentityOf(administrator), command);
   }
 
+  private Callable<Outcome<UUID, HouseholdDeletionRejections.Delete>> closingOf(
+      TestIdentity last, HouseholdClosing closing) {
+    var identity = authTestSupport.freshIdentityOf(administrator);
+    var householdId = last.household().getId();
+    var destinationId = administrator.household().getId();
+    return switch (closing) {
+      case TRANSFERRING_ACCOUNT ->
+          () ->
+              householdDeletion.transferLastAccountAndDeleteHousehold(
+                  identity,
+                  TransferLastAccountAndDeleteHouseholdCommand.builder()
+                      .householdId(householdId)
+                      .destinationHouseholdId(destinationId)
+                      .reason("closing")
+                      .build());
+      case ERASING_PROFILE ->
+          () ->
+              householdDeletion.deleteLastAccountAndHousehold(
+                  identity,
+                  DeleteLastAccountAndHouseholdCommand.builder()
+                      .householdId(householdId)
+                      .reason("closing")
+                      .build());
+      case KEEPING_PROFILE ->
+          () ->
+              householdDeletion.deleteLastAccountAndHouseholdPreservingPersonalProfile(
+                  identity,
+                  DeleteLastAccountAndHouseholdPreservingPersonalProfileCommand.builder()
+                      .householdId(householdId)
+                      .destinationHouseholdId(destinationId)
+                      .replacementManagerAccountId(administrator.account().getId())
+                      .reason("closing")
+                      .build());
+    };
+  }
+
   private UUID overrideAudioLanguage(TestIdentity identity, Movie movie) {
     var change =
         LanguageOverrideChange.builder()
@@ -234,6 +593,40 @@ class AccountRemovalLockOrderIT extends AbstractIntegrationTest {
         Movie.builder().title("Movie").titleSort("Movie").library(library).build());
   }
 
+  // Another Profile of the same Household, which the resident manages too.
+  private ProfileManager managementOfAnotherProfileBy(TestIdentity identity) {
+    return transactions.execute(_ -> {
+      var householdId = identity.household().getId();
+      var profile =
+          profiles.saveAndFlush(
+              ProfileFixture.defaultProfileBuilder().householdId(householdId).build());
+      shares.saveAndFlush(
+          ProfileHouseholdShare.builder()
+              .profileId(profile.getId())
+              .householdId(householdId)
+              .status(ProfileShareStatus.ACTIVE)
+              .build());
+      managers.saveAndFlush(managerOf(profile.getId(), resident));
+      return managers.saveAndFlush(managerOf(profile.getId(), identity));
+    });
+  }
+
+  private static ProfileManager managerOf(UUID profileId, TestIdentity manager) {
+    return ProfileManager.builder()
+        .accountId(manager.account().getId())
+        .profileId(profileId)
+        .build();
+  }
+
+  private AccountInvitation invitationIssuedBy(TestIdentity identity) {
+    return invitations.saveAndFlush(
+        AccountInvitationFixture.pendingInvitationBuilder()
+            .householdId(resident.household().getId())
+            .householdName(resident.household().getName())
+            .issuerAccountId(identity.account().getId())
+            .build());
+  }
+
   private DeviceRegistration registrationAuthorizedBy(TestIdentity identity) {
     return registrations.saveAndFlush(
         DeviceRegistration.builder()
@@ -244,12 +637,28 @@ class AccountRemovalLockOrderIT extends AbstractIntegrationTest {
             .build());
   }
 
+  private ProfileHouseholdShare homeShareOf(TestIdentity identity) {
+    return shares
+        .findByProfileIdAndHouseholdIdAndStatus(
+            identity.profile().getId(), identity.household().getId(), ProfileShareStatus.ACTIVE)
+        .orElseThrow();
+  }
+
   private UserAccount storedAccountOf(TestIdentity identity) {
     return accounts.findById(identity.account().getId()).orElseThrow();
   }
 
   private AuthSession storedSessionOf(TestIdentity identity) {
     return sessions.findById(identity.session().getId()).orElseThrow();
+  }
+
+  private void assertDeleted(TestIdentity identity, Deletion deletion) {
+    assertThat(accounts.findById(identity.account().getId())).isEmpty();
+    assertThat(profiles.findById(identity.profile().getId()).map(Profile::getId))
+        .isEqualTo(
+            deletion == Deletion.ERASING_PROFILE
+                ? Optional.empty()
+                : Optional.of(identity.profile().getId()));
   }
 
   private static void assertFailedWith(Future<?> writer, Class<? extends Throwable> cause) {
@@ -266,5 +675,23 @@ class AccountRemovalLockOrderIT extends AbstractIntegrationTest {
 
   private RowLockTarget rowOf(String table, UUID rowId) {
     return RowLockTarget.builder().dataSource(dataSource).table(table).rowId(rowId).build();
+  }
+
+  private enum Deletion {
+    ERASING_PROFILE(ProfileCleanup.ERASE_PROFILE),
+    KEEPING_PROFILE_WITH_NEW_MANAGER(ProfileCleanup.PRESERVE_PROFILE),
+    KEEPING_PROFILE_WITH_PRESENT_MANAGER(ProfileCleanup.PRESERVE_PROFILE);
+
+    private final ProfileCleanup cleanup;
+
+    Deletion(ProfileCleanup cleanup) {
+      this.cleanup = cleanup;
+    }
+  }
+
+  private enum HouseholdClosing {
+    TRANSFERRING_ACCOUNT,
+    ERASING_PROFILE,
+    KEEPING_PROFILE
   }
 }

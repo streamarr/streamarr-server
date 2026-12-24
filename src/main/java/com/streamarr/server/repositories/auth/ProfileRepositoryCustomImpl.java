@@ -104,6 +104,27 @@ public class ProfileRepositoryCustomImpl implements ProfileRepositoryCustom {
   }
 
   @Override
+  public void lockWithPersonalProfileOf(UUID profileId, UUID accountId) {
+    lockInOrder(PROFILE.ID.eq(profileId).or(personalProfileOf(List.of(accountId))));
+  }
+
+  @Override
+  public void lockHomeProfilesWithPersonalProfilesOf(UUID householdId, List<UUID> accountIds) {
+    lockInOrder(PROFILE.HOUSEHOLD_ID.eq(householdId).or(personalProfileOf(accountIds)));
+  }
+
+  private static Condition personalProfileOf(List<UUID> accountIds) {
+    return PROFILE.ID.in(
+        DSL.select(USER_ACCOUNT.PERSONAL_PROFILE_ID)
+            .from(USER_ACCOUNT)
+            .where(USER_ACCOUNT.ID.in(accountIds)));
+  }
+
+  private void lockInOrder(Condition condition) {
+    dsl.select(PROFILE.ID).from(PROFILE).where(condition).orderBy(PROFILE.ID).forUpdate().fetch();
+  }
+
+  @Override
   public void lockProfileAvailabilityAcrossHouseholds(UUID profileId) {
     var householdIds =
         profileHouseholdIds(

@@ -126,6 +126,13 @@ public interface UserAccountRepositoryCustom {
    */
   void lockSharesAndSessions(UUID accountId, UUID personalProfileId);
 
+  /**
+   * Locks every row that deleting the Account changes or cascades to, in the order of {@code
+   * docs/agents/persistence.md}. The caller holds the Personal Profile and has written the grant of
+   * a replacement manager, whose Household this includes.
+   */
+  void lockForDeletion(UUID accountId, UUID personalProfileId);
+
   /** Deletes only while the Account still belongs to the Household used for the decision. */
   boolean tryDelete(UUID accountId, UUID expectedHouseholdId);
 

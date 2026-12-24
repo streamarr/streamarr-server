@@ -3,10 +3,15 @@ package com.streamarr.server.repositories.auth;
 import static com.streamarr.server.jooq.generated.enums.HouseholdRole.ADMIN;
 import static com.streamarr.server.jooq.generated.enums.HouseholdRole.MEMBER;
 import static com.streamarr.server.jooq.generated.enums.HouseholdRole.valueOf;
+import static com.streamarr.server.jooq.generated.tables.AccountInvitation.ACCOUNT_INVITATION;
 import static com.streamarr.server.jooq.generated.tables.AuthSession.AUTH_SESSION;
+import static com.streamarr.server.jooq.generated.tables.DeviceRegistration.DEVICE_REGISTRATION;
 import static com.streamarr.server.jooq.generated.tables.HouseholdGuard.HOUSEHOLD_GUARD;
+import static com.streamarr.server.jooq.generated.tables.PasswordResetCode.PASSWORD_RESET_CODE;
 import static com.streamarr.server.jooq.generated.tables.Profile.PROFILE;
 import static com.streamarr.server.jooq.generated.tables.ProfileHouseholdShare.PROFILE_HOUSEHOLD_SHARE;
+import static com.streamarr.server.jooq.generated.tables.ProfileManager.PROFILE_MANAGER;
+import static com.streamarr.server.jooq.generated.tables.ProfileManagerInvitation.PROFILE_MANAGER_INVITATION;
 import static com.streamarr.server.jooq.generated.tables.ServerSettings.SERVER_SETTINGS;
 import static com.streamarr.server.jooq.generated.tables.UserAccount.USER_ACCOUNT;
 import static org.jooq.impl.DSL.lower;
@@ -44,6 +49,7 @@ import org.jooq.Condition;
 import org.jooq.DSLContext;
 import org.jooq.Record1;
 import org.jooq.Record2;
+import org.jooq.Select;
 import org.jooq.SelectConditionStep;
 import org.jooq.TableField;
 import org.jooq.impl.DSL;
@@ -282,6 +288,85 @@ public class UserAccountRepositoryCustomImpl implements UserAccountRepositoryCus
     lockInOrder(
         PROFILE_HOUSEHOLD_SHARE.ID, PROFILE_HOUSEHOLD_SHARE.PROFILE_ID.eq(personalProfileId));
     lockSessions(accountId, personalProfileId);
+  }
+
+  @Override
+  public void lockForDeletion(UUID accountId, UUID personalProfileId) {
+    // A Device revocation holds the Device while its foreign key checks the acting Account, so the
+    // full lock on the Account comes after the Devices.
+    dsl.select(USER_ACCOUNT.ID)
+        .from(USER_ACCOUNT)
+        .where(USER_ACCOUNT.ID.eq(accountId))
+        .forNoKeyUpdate()
+        .fetch();
+    lockInOrder(
+        ACCOUNT_INVITATION.ID,
+        ACCOUNT_INVITATION
+            .ISSUER_ACCOUNT_ID
+            .eq(accountId)
+            .or(ACCOUNT_INVITATION.LOCAL_MANAGER_ACCOUNT_ID.eq(accountId))
+            .or(ACCOUNT_INVITATION.PROFILE_ID.eq(personalProfileId)));
+    lockInOrder(
+        PASSWORD_RESET_CODE.ID,
+        PASSWORD_RESET_CODE
+            .ACCOUNT_ID
+            .eq(accountId)
+            .or(PASSWORD_RESET_CODE.ISSUER_ACCOUNT_ID.eq(accountId)));
+    lockInOrder(
+        PROFILE_MANAGER_INVITATION.ID,
+        PROFILE_MANAGER_INVITATION
+            .INVITER_ACCOUNT_ID
+            .eq(accountId)
+            .or(PROFILE_MANAGER_INVITATION.RECIPIENT_ACCOUNT_ID.eq(accountId))
+            .or(PROFILE_MANAGER_INVITATION.PROFILE_ID.eq(personalProfileId)));
+    lockInOrder(
+        PROFILE_MANAGER.ID,
+        PROFILE_MANAGER
+            .ACCOUNT_ID
+            .eq(accountId)
+            .or(PROFILE_MANAGER.PROFILE_ID.eq(personalProfileId)));
+    var shares =
+        PROFILE_HOUSEHOLD_SHARE
+            .PROFILE_ID
+            .eq(personalProfileId)
+            .or(PROFILE_HOUSEHOLD_SHARE.OFFERED_BY_ACCOUNT_ID.eq(accountId));
+    lockInOrder(PROFILE_HOUSEHOLD_SHARE.ID, shares);
+    lockInOrder(
+        DEVICE_REGISTRATION.ID,
+        DEVICE_REGISTRATION
+            .AUTHORIZING_ACCOUNT_ID
+            .eq(accountId)
+            .or(DEVICE_REGISTRATION.REVOKED_BY_ACCOUNT_ID.eq(accountId)));
+    lockInOrder(USER_ACCOUNT.ID, USER_ACCOUNT.ID.eq(accountId));
+    lockSessions(accountId, personalProfileId);
+
+    var householdIds =
+        DSL.select(PROFILE_HOUSEHOLD_SHARE.HOUSEHOLD_ID)
+            .from(PROFILE_HOUSEHOLD_SHARE)
+            .where(shares)
+            .union(managedHomes(accountId, personalProfileId))
+            .union(managersHouseholds(accountId, personalProfileId));
+    lockInOrder(HOUSEHOLD_GUARD.HOUSEHOLD_ID, HOUSEHOLD_GUARD.HOUSEHOLD_ID.in(householdIds));
+  }
+
+  private static Select<Record1<UUID>> managedHomes(UUID accountId, UUID personalProfileId) {
+    var managedProfileIds =
+        DSL.select(PROFILE_MANAGER.PROFILE_ID)
+            .from(PROFILE_MANAGER)
+            .where(PROFILE_MANAGER.ACCOUNT_ID.eq(accountId));
+    return DSL.select(PROFILE.HOUSEHOLD_ID)
+        .from(PROFILE)
+        .where(PROFILE.ID.eq(personalProfileId).or(PROFILE.ID.in(managedProfileIds)));
+  }
+
+  private static Select<Record1<UUID>> managersHouseholds(UUID accountId, UUID personalProfileId) {
+    var managerIds =
+        DSL.select(PROFILE_MANAGER.ACCOUNT_ID)
+            .from(PROFILE_MANAGER)
+            .where(PROFILE_MANAGER.PROFILE_ID.eq(personalProfileId));
+    return DSL.select(USER_ACCOUNT.HOUSEHOLD_ID)
+        .from(USER_ACCOUNT)
+        .where(USER_ACCOUNT.ID.eq(accountId).or(USER_ACCOUNT.ID.in(managerIds)));
   }
 
   private void lockSessions(UUID accountId, UUID profileId) {
