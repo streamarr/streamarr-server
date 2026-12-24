@@ -2,13 +2,17 @@ package com.streamarr.server.services.streaming.streamsession;
 
 import static com.streamarr.server.fixtures.PlaybackLanguagePreferencesFixture.noLanguagePreferences;
 import static com.streamarr.server.fixtures.PlaybackProbeServiceFixture.playbackProbeServiceBuilder;
+import static com.streamarr.server.fixtures.StreamSessionFixture.createStreamSessionCommand;
 import static com.streamarr.server.fixtures.StreamSessionFixture.defaultProbeBuilder;
 import static com.streamarr.server.fixtures.StreamSessionServiceFixture.streamSessionServiceBuilder;
+import static com.streamarr.server.support.OutcomeTestSupport.accepted;
 
 import com.streamarr.server.domain.media.MediaFile;
 import com.streamarr.server.domain.media.MediaFileStatus;
+import com.streamarr.server.domain.streaming.StreamSession;
 import com.streamarr.server.domain.streaming.StreamSessionRegistration;
 import com.streamarr.server.domain.streaming.StreamSessionSubtitles;
+import com.streamarr.server.domain.streaming.StreamingOptions;
 import com.streamarr.server.fakes.FakeMediaFileContainerInfoRepository;
 import com.streamarr.server.fakes.FakeMediaFileRepository;
 import com.streamarr.server.fakes.FakePlaybackAuthorityGate;
@@ -25,6 +29,7 @@ import com.streamarr.server.services.streaming.subtitle.SessionMediaChooser;
 import io.micrometer.core.instrument.simple.SimpleMeterRegistry;
 import java.time.Duration;
 import java.util.OptionalDouble;
+import java.util.UUID;
 import lombok.Builder;
 import lombok.NonNull;
 
@@ -123,6 +128,11 @@ final class StreamSessionServiceRig {
             .status(MediaFileStatus.MATCHED)
             .size(1_000_000L)
             .build());
+  }
+
+  StreamSession createSession(UUID mediaFileId, UUID profileId, StreamingOptions options) {
+    return accepted(
+        service.createSession(createStreamSessionCommand(mediaFileId, profileId, options)));
   }
 
   // Lombok builder defaults — its generated setters assign them
