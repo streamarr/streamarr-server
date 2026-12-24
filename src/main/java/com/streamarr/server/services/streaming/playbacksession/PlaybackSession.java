@@ -1,7 +1,6 @@
 package com.streamarr.server.services.streaming.playbacksession;
 
 import com.streamarr.server.domain.streaming.ShortCopy;
-import com.streamarr.server.domain.streaming.StreamDelivery;
 import com.streamarr.server.domain.streaming.StreamSession;
 import com.streamarr.server.domain.streaming.StreamSessionRegistration;
 import com.streamarr.server.domain.streaming.VideoQuality;
@@ -96,9 +95,10 @@ class PlaybackSession {
     keepWhatCountsWith(playing);
   }
 
+  // Direct play and a copy alone have no ladder. In Auto, a copy lists lower variants beside it
+  // (ADR 0050).
   private static boolean playsTheSourceVideo(StreamSession session) {
-    return session.getDelivery() == StreamDelivery.DIRECT_PLAY
-        || session.getTranscodeDecision().transcodeMode().copiesVideo();
+    return session.getVariants().isEmpty();
   }
 
   /** Whether a stream request started the playback session again, as after a restart. */

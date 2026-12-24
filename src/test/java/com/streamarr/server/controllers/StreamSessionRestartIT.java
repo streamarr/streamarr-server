@@ -414,7 +414,7 @@ class StreamSessionRestartIT extends AbstractIntegrationTest {
       cleanup.finish();
     }
 
-    restartWith(segment);
+    jobServing(segment);
   }
 
   @Test
@@ -428,7 +428,7 @@ class StreamSessionRestartIT extends AbstractIntegrationTest {
     var restart = new CompletableFuture<TranscodeRequest>();
     REGISTRY.afterNextLookUp(() -> {
       End.SHORT_DISK.of(this, playing);
-      restart.complete(restartWith(segment));
+      restart.complete(jobServing(segment));
     });
 
     var response = segmentRequest(segment).get(ANSWER_TIMEOUT.toSeconds(), TimeUnit.SECONDS);
@@ -542,6 +542,12 @@ class StreamSessionRestartIT extends AbstractIntegrationTest {
 
     assertThat(answer.get(ANSWER_TIMEOUT.toSeconds(), TimeUnit.SECONDS).statusCode())
         .isEqualTo(200);
+    assertThatTheWorkerSeesTheSameJob(restartedJob, firstJob);
+    assertThat(playlistsOf(playing)).isEqualTo(playlists);
+  }
+
+  private static void assertThatTheWorkerSeesTheSameJob(
+      TranscodeRequest restartedJob, TranscodeRequest firstJob) {
     assertThat(restartedJob)
         .usingRecursiveComparison()
         .ignoringFields(
@@ -551,7 +557,26 @@ class StreamSessionRestartIT extends AbstractIntegrationTest {
             "transcodeDecision.videoCapabilityEntryRefusals",
             "transcodeDecision.dynamicRangeChoice")
         .isEqualTo(firstJob);
-    assertThat(playlistsOf(playing)).isEqualTo(playlists);
+  }
+
+  @Test
+  @DisplayName(
+      "Should encode the same lower variant beside the copy when the stream session starts again")
+  void shouldEncodeTheSameLowerVariantBesideTheCopyWhenTheStreamSessionStartsAgain()
+      throws Exception {
+    var jobsBefore = FAKE_EXECUTOR.getStartedRequests().size();
+    var playing = play(VideoQuality.AUTO);
+    FAKE_EXECUTOR.awaitStartedRequestCount(jobsBefore + 1);
+    var segment = segmentOf(playing, "720p", 0);
+    var firstJob = jobServing(segment);
+    stop(playing);
+    // The stream session keeps the preset that the server signed (ADR 0098).
+    changeEncoderPreset("VERYSLOW");
+
+    var restartedJob = jobServing(segment);
+
+    assertThat(firstJob.transcodeDecision().transcodeMode().copiesVideo()).isFalse();
+    assertThatTheWorkerSeesTheSameJob(restartedJob, firstJob);
   }
 
   @ParameterizedTest
@@ -981,7 +1006,7 @@ class StreamSessionRestartIT extends AbstractIntegrationTest {
   }
 
   @ParameterizedTest
-  @CsvSource({"AUTO, ORIGINAL", "HIGH_720P, AUTO"})
+  @CsvSource({"AUTO, AUTO", "ORIGINAL, ORIGINAL", "HIGH_720P, AUTO"})
   @DisplayName(
       "Should answer a playback session that plays the stream session at its URL when a stream"
           + " request started both again")
@@ -1096,7 +1121,7 @@ class StreamSessionRestartIT extends AbstractIntegrationTest {
     var segment = firstSegmentOf(playing, 0);
     stop(playing);
     var jobsBefore = FAKE_EXECUTOR.getStartedRequests().size();
-    var job = restartWith(segment);
+    var job = jobServing(segment);
     var stopsBefore = FAKE_EXECUTOR.stopCount(playing.streamSessionId());
 
     failTerminally(job);
@@ -1122,7 +1147,7 @@ class StreamSessionRestartIT extends AbstractIntegrationTest {
     var segment = firstSegmentOf(playing, 0);
     stop(playing);
     var jobsBefore = FAKE_EXECUTOR.getStartedRequests().size();
-    var job = restartWith(segment);
+    var job = jobServing(segment);
     var lateFailure =
         HardwareEncoderFailedEvent.builder()
             .registration(beforeTheRestart)
@@ -1241,8 +1266,9 @@ class StreamSessionRestartIT extends AbstractIntegrationTest {
             "http://localhost:%d%s".formatted(port, answer.read(streamSession + ".streamUrl"))));
   }
 
-  // Starts the stream session again with a request for its first segment, and serves the segment.
-  private TranscodeRequest restartWith(URI firstSegment) {
+  // Requests a first segment that no job writes yet, and serves it from the job that the request
+  // starts.
+  private TranscodeRequest jobServing(URI firstSegment) {
     var jobsBefore = FAKE_EXECUTOR.getStartedRequests().size();
     var answer = segmentRequest(firstSegment);
     FAKE_EXECUTOR.awaitStartedRequestCount(jobsBefore + 1);
@@ -1407,18 +1433,16 @@ class StreamSessionRestartIT extends AbstractIntegrationTest {
     return segmentIn(mediaPlaylist, index);
   }
 
-  // A copy lists its one media playlist beside the multivariant playlist, an encode below its
-  // label.
+  // An encode lists its media playlist below its label. A copy lists its own first, beside the
+  // multivariant playlist.
   private URI segmentOf(Playing playing, String variantLabel, int index) throws Exception {
-    var paths =
-        Set.of(
-            playing.streamUrl().resolve("stream.m3u8").getPath(),
-            playing.streamUrl().resolve(variantLabel + "/stream.m3u8").getPath());
+    var below = playing.streamUrl().resolve(variantLabel + "/stream.m3u8").getPath();
+    var mediaPlaylists = urisIn(playing.streamUrl(), get(playing.streamUrl()).body());
     var mediaPlaylist =
-        urisIn(playing.streamUrl(), get(playing.streamUrl()).body()).stream()
-            .filter(uri -> paths.contains(uri.getPath()))
+        mediaPlaylists.stream()
+            .filter(uri -> uri.getPath().equals(below))
             .findFirst()
-            .orElseThrow();
+            .orElseGet(mediaPlaylists::getFirst);
     return segmentIn(mediaPlaylist, index);
   }
 
