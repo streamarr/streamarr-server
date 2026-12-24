@@ -117,7 +117,7 @@ class OpenTrackSwitchesTest {
             .budgetUse(PlannedStreamSession.BudgetUse.SPENDS_NO_FORMAT_ATTEMPT)
             .build();
 
-    switches = switches.continuedInSoftware(switchStream, continuation);
+    switches = switches.continuedOn(switchStream, continuation);
     switches = switches.answered(starting.id(), onTheContinuation);
 
     assertThat(switches.startingOn(continued)).map(OpenTrackSwitch::id).contains(starting.id());
