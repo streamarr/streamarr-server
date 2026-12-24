@@ -481,7 +481,7 @@ public class TranscodeDecisionService {
             new LowerVariantEncode(
                 encode.codecProfile(),
                 encode.format(),
-                request.encodesInSoftware(encode.codecProfile().codecFamilyName())));
+                withVerifiedEncoders.encodesInSoftware(encode.codecProfile().codecFamilyName())));
   }
 
   // Every decision about the audio reads the source's first audio stream, the session's.
