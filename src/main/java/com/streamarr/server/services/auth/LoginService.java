@@ -6,6 +6,7 @@ import com.streamarr.server.domain.auth.UserAccount;
 import com.streamarr.server.exceptions.InvalidCredentialsException;
 import com.streamarr.server.repositories.auth.UserAccountRepository;
 import java.util.List;
+import java.util.Objects;
 import java.util.Optional;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
@@ -93,13 +94,14 @@ public class LoginService {
   }
 
   /**
-   * A blank or malformed address is looked up as typed so it fails exactly like an unknown one:
+   * A missing or malformed address is looked up as typed so it fails exactly like an unknown one:
    * throttled, burned, InvalidCredentials — never a distinguishable early rejection.
    */
   private static String lookupEmail(String typed) {
     return switch (EmailAddressValidator.validate(typed)) {
       case EmailAddressValidator.Valid(var address) -> address;
-      case EmailAddressValidator.Blank _, EmailAddressValidator.Malformed _ -> typed;
+      case EmailAddressValidator.Blank _, EmailAddressValidator.Malformed _ ->
+          Objects.requireNonNullElse(typed, "");
     };
   }
 

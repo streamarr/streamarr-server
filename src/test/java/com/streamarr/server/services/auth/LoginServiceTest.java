@@ -192,6 +192,21 @@ class LoginServiceTest {
   }
 
   @Test
+  @DisplayName("Should fail like an unknown email when a login has no email")
+  void shouldFailLikeUnknownEmailWhenLoginHasNoEmail() {
+    var attempt = commandBuilder(null).password(CORRECT_PASSWORD).build();
+
+    assertThatThrownBy(() -> loginService.login(attempt))
+        .isInstanceOf(InvalidCredentialsException.class);
+
+    assertThat(timingEqualizer.burns()).isEqualTo(1);
+    assertThat(credentialAttempts.attempts())
+        .singleElement()
+        .extracting(FakeCredentialAttemptRepository.AttemptSnapshot::result)
+        .isEqualTo(CredentialAttemptResult.FAILED);
+  }
+
+  @Test
   @DisplayName("Should reject login when account disabled")
   void shouldRejectLoginWhenAccountDisabled() {
     var account =

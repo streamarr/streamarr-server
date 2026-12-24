@@ -152,6 +152,7 @@ class KnownClientTokenServiceTest {
   }
 
   @ParameterizedTest(name = "\"{0}\"")
+  @NullSource
   @ValueSource(strings = {"", "not-a-token", "a.b.c", "eyJhbGciOiJub25lIn0.e30."})
   @DisplayName("Should refuse the text when it is no signed token")
   void shouldRefuseTextWhenItIsNoSignedToken(String text) {

@@ -81,8 +81,12 @@ public class KnownClientTokenService {
     return new KnownClientToken(accountId, jwt.getTokenValue());
   }
 
-  /** Empty for any text that is not an unexpired known-client token of this server. */
+  /** Empty for null and for any text that is not an unexpired known-client token of this server. */
   public Optional<KnownClient> verify(String token) {
+    if (token == null) {
+      return Optional.empty();
+    }
+
     try {
       return Optional.of(clientIn(processor.process(token, null)));
     } catch (ParseException | BadJOSEException | JOSEException | IllegalArgumentException _) {
