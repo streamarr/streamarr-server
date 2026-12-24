@@ -52,6 +52,7 @@ import com.streamarr.server.support.ProfileConnections;
 import com.streamarr.server.support.ShareSteps;
 import com.streamarr.server.support.SpecifiedOnlyNotificationKinds;
 import com.streamarr.server.support.SpecifiedOnlyNotificationKinds.HouseholdNewsSnapshot;
+import com.streamarr.server.support.SpecifiedOnlyNotificationKinds.UnmatchedItemsSnapshot;
 import com.streamarr.server.support.StatementCount;
 import com.streamarr.server.support.StoredNotificationRows;
 import com.streamarr.server.support.StoredNotificationRows.Row;
@@ -982,6 +983,35 @@ class NotificationsSubscriptionIT extends AbstractIntegrationTest {
     assertThat(change.path("unreadNotificationCount").asInt()).isEqualTo(1);
     assertThat(onlyChange(change).path("edge").path("cursor").asString()).isNotEmpty();
     assertThat(nodeOf(change).isNull()).isTrue();
+  }
+
+  @Test
+  @DisplayName(
+      "Should null the edge with an error at its path when a newer server instance stored the"
+          + " Notification with a kind this one does not know")
+  void shouldNullTheEdgeWithAnErrorWhenANewerServerInstanceStoredAKindThisOneDoesNotKnow() {
+    var socket = subscribedSocket(authTestSupport.accountBearer(theo));
+
+    publish(
+        TellNotificationEvent.builder()
+            .kind(SpecifiedOnlyNotificationKinds.UNMATCHED_ITEMS)
+            .subject(
+                new SubjectReference(SpecifiedOnlyNotificationKinds.LIBRARY, UUID.randomUUID()))
+            .recipients(Set.of(accountOf(theo)))
+            .snapshot(new UnmatchedItemsSnapshot("Documentaries", 3))
+            .at(Instant.now())
+            .build());
+
+    var pushed = socket.nextMessageFor(OPERATION).path("payload");
+    assertThat(pushed.path("errors").valueStream())
+        .as("errors in %s", pushed)
+        .singleElement()
+        .satisfies(error ->
+            assertThat(error.path("path").valueStream().map(JsonNode::asString))
+                .containsExactly(FIELD, "notifications", "0", "edge"));
+    var change = pushed.path("data").path(FIELD);
+    assertThat(onlyChange(change).path("edge").isNull()).isTrue();
+    assertThat(change.path("unreadNotificationCount").asInt()).isZero();
   }
 
   @Test

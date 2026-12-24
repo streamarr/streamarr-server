@@ -28,6 +28,8 @@ import com.streamarr.server.services.identity.ProfileSharingService;
 import com.streamarr.server.support.AuthTestSupport;
 import com.streamarr.server.support.AuthTestSupport.TestIdentity;
 import com.streamarr.server.support.ShareSteps;
+import com.streamarr.server.support.SpecifiedOnlyNotificationKinds;
+import com.streamarr.server.support.SpecifiedOnlyNotificationKinds.UnmatchedItemsSnapshot;
 import com.streamarr.server.support.StoredNotificationRows;
 import com.streamarr.server.support.StoredNotificationRows.Row;
 import com.streamarr.server.support.TestFixtureWork;
@@ -172,6 +174,31 @@ class NotificationMarksIT extends AbstractIntegrationTest {
                 .value("notificationIds"));
 
     assertThat(stored(news).readAt()).isEmpty();
+  }
+
+  @Test
+  @DisplayName(
+      "Should leave a Notification unread when a newer server instance stored it with a kind this"
+          + " one does not know")
+  void shouldLeaveANotificationUnreadWhenANewerServerInstanceStoredItWithAKindThisOneDoesNotKnow()
+      throws Exception {
+    var library = new SubjectReference(SpecifiedOnlyNotificationKinds.LIBRARY, UUID.randomUUID());
+    transactionTemplate.executeWithoutResult(_ ->
+        eventPublisher.publishEvent(
+            TellNotificationEvent.builder()
+                .kind(SpecifiedOnlyNotificationKinds.UNMATCHED_ITEMS)
+                .subject(library)
+                .recipients(Set.of(accountOf(theo)))
+                .snapshot(new UnmatchedItemsSnapshot("Documentaries", 3))
+                .at(Instant.now())
+                .build()));
+    var unknown = rows.about(library).getFirst();
+
+    mark(theo, unknown.id())
+        .andExpect(jsonPath("$.errors").doesNotExist())
+        .andExpect(jsonPath("$.data.markNotificationsRead.userErrors").isEmpty());
+
+    assertThat(stored(unknown).readAt()).isEmpty();
   }
 
   @Test

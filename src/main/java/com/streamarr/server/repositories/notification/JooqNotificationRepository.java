@@ -160,8 +160,9 @@ public class JooqNotificationRepository implements NotificationRepository {
   @Override
   public List<Row<StoredNotification>> rowsOfRecipientWithIds(
       RecipientReference recipient, Collection<UUID> notificationIds) {
+    // Not only the kinds this server knows: a Notification left out here reads as dismissed.
     return dsl.selectFrom(NOTIFICATION)
-        .where(readableOf(recipient))
+        .where(ofRecipient(recipient))
         .and(NOTIFICATION.ID.in(notificationIds))
         .fetch(this::rowOf);
   }
@@ -176,7 +177,7 @@ public class JooqNotificationRepository implements NotificationRepository {
       RecipientReference recipient, Collection<UUID> notificationIds, Instant now) {
     return dsl.update(NOTIFICATION)
         .set(NOTIFICATION.READ_AT, now.atOffset(ZoneOffset.UTC))
-        .where(ofRecipient(recipient))
+        .where(readableOf(recipient))
         .and(NOTIFICATION.ID.in(notificationIds))
         .and(unreadAt(now))
         .returningResult(NOTIFICATION.ID, NOTIFICATION.RECIPIENT_TYPE, NOTIFICATION.RECIPIENT_ID)
