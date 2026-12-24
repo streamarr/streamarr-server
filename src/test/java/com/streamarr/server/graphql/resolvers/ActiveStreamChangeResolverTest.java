@@ -16,16 +16,16 @@ import com.streamarr.server.services.authorization.AuthorizationService;
 import com.streamarr.server.services.streaming.activestream.ActiveStreamService;
 import graphql.ExecutionResult;
 import io.micrometer.core.instrument.simple.SimpleMeterRegistry;
-import java.time.Duration;
 import java.util.Map;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
 import org.reactivestreams.Publisher;
 import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.boot.context.properties.bind.Binder;
+import org.springframework.boot.context.properties.source.MapConfigurationPropertySource;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.test.context.bean.override.convention.TestBean;
-import org.springframework.util.unit.DataSize;
 import reactor.core.scheduler.Schedulers;
 
 @Tag("UnitTest")
@@ -52,10 +52,17 @@ class ActiveStreamChangeResolverTest {
   }
 
   static ActiveStreamBroadcaster broadcaster() {
+    var settings =
+        Map.of(
+            "graphql.subscriptions.operation-buffer", "2",
+            "graphql.subscriptions.max-operations-per-connection", "10",
+            "graphql.subscriptions.connection-send-buffer", "64KB",
+            "graphql.subscriptions.delivery-fetch-timeout", "5s");
     return new ActiveStreamBroadcaster(
         new SimpleMeterRegistry(),
         Schedulers.immediate(),
-        new SubscriptionProperties(64, 32, DataSize.ofMegabytes(1), Duration.ofSeconds(10)));
+        new Binder(new MapConfigurationPropertySource(settings))
+            .bindOrCreate("graphql.subscriptions", SubscriptionProperties.class));
   }
 
   @Test
@@ -72,21 +79,22 @@ class ActiveStreamChangeResolverTest {
     var withoutProfile = ActiveStreamDto.builder().playbackSessionId("unreadable").build();
 
     broadcaster.getChanges().broadcast(withoutProfile);
-    broadcaster.getChanges().broadcast(readable);
-    broadcaster.getChanges().broadcast(new EndedActiveStreamDto("playing"));
-
     var failed = delivered.take();
     assertThat(changeIn(failed)).isNull();
     assertThat(failed.getErrors())
         .singleElement()
         .satisfies(error ->
             assertThat(error.getPath()).containsExactly("activeStreamsChanged", "profile"));
+
+    broadcaster.getChanges().broadcast(readable);
     assertThat(changeIn(delivered.take()))
         .isEqualTo(
             Map.of(
                 "__typename", "ActiveStream",
                 "playbackSessionId", "playing",
                 "profile", Map.of("id", "viewer")));
+
+    broadcaster.getChanges().broadcast(new EndedActiveStreamDto("playing"));
     assertThat(changeIn(delivered.take()))
         .isEqualTo(Map.of("__typename", "EndedActiveStream", "playbackSessionId", "playing"));
   }

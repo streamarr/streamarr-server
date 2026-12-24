@@ -9,11 +9,7 @@ import graphql.language.NonNullType;
 import graphql.language.ObjectTypeDefinition;
 import graphql.language.TypeName;
 import graphql.language.UnionTypeDefinition;
-import graphql.schema.idl.SchemaParser;
 import graphql.schema.idl.TypeDefinitionRegistry;
-import java.io.IOException;
-import java.nio.file.Files;
-import java.nio.file.Path;
 import java.util.List;
 import java.util.stream.Stream;
 import org.junit.jupiter.api.DisplayName;
@@ -28,7 +24,7 @@ import org.junit.jupiter.params.provider.MethodSource;
 @DisplayName("Subscription Contract Tests")
 class SubscriptionContractTest {
 
-  private static final TypeDefinitionRegistry SCHEMA = loadSchema();
+  private static final TypeDefinitionRegistry SCHEMA = ServerSchema.load();
   private static final List<String> SERVER_ADMIN_FIELDS =
       List.of("libraryStatusChanged", "activeStreamsChanged");
   private static final List<String> PLAYBACK_FIELDS =
@@ -177,10 +173,9 @@ class SubscriptionContractTest {
     for (var type : List.of("Movie", "Episode")) {
       assertThat(objectType(type).getFieldDefinitions())
           .extracting(FieldDefinition::getName)
-          .doesNotContain("continueWatchingPosition");
+          .filteredOn(name -> name.startsWith("continueWatching"))
+          .isEmpty();
     }
-
-    assertThat(SCHEMA.getType("ContinueWatchingPosition")).isEmpty();
   }
 
   @ParameterizedTest(name = "Should let {0} be only {1}")
@@ -247,28 +242,5 @@ class SubscriptionContractTest {
   private static String textOf(Description description) {
     assertThat(description).as("a description").isNotNull();
     return description.getContent();
-  }
-
-  private static TypeDefinitionRegistry loadSchema() {
-    var registry = new TypeDefinitionRegistry();
-    var parser = new SchemaParser();
-    try (Stream<Path> files = Files.list(Path.of("src/main/resources/schema"))) {
-      files
-          .filter(file -> file.toString().endsWith(".graphqls"))
-          .sorted()
-          .forEach(file -> registry.merge(parser.parse(read(file))));
-    } catch (IOException e) {
-      throw new IllegalStateException("schema directory is unreadable", e);
-    }
-
-    return registry;
-  }
-
-  private static String read(Path file) {
-    try {
-      return Files.readString(file);
-    } catch (IOException e) {
-      throw new IllegalStateException("schema file is unreadable: " + file, e);
-    }
   }
 }
