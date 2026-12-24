@@ -15,6 +15,7 @@ import java.net.http.HttpTimeoutException;
 import java.nio.charset.StandardCharsets;
 import java.time.Duration;
 import java.time.Instant;
+import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
@@ -25,42 +26,44 @@ import tools.jackson.databind.ObjectMapper;
 /** Calls the server in the Compose project the way the web client does, over its published port. */
 final class StreamarrClient implements AutoCloseable {
 
-  static final int PORT = 8080;
-  static final URI SERVER = URI.create("http://localhost:" + PORT);
+  static final URI SERVER = URI.create(System.getenv("STREAMARR_BASE_URL"));
 
   private static final ObjectMapper JSON = new ObjectMapper();
   // A player gives up on a request after this long and requests the segment again.
   private static final Duration REQUEST_BOUND = Duration.ofSeconds(20);
   private static final Duration SCAN_BOUND = Duration.ofMinutes(2);
-  private static final Map<String, Object> CAPABILITIES =
-      Map.of(
-          "video",
-          List.of(
-              Map.of(
-                  "codecFamily",
-                  "H264",
-                  "codecProfiles",
-                  List.of(Map.of("profile", "H264_HIGH", "maxLevel", 51)),
-                  "maxBitDepth",
-                  8,
-                  "maxWidth",
-                  1920,
-                  "maxHeight",
-                  1080,
-                  "maxFrameRate",
-                  60,
-                  "compatibleBases",
-                  List.of("SDR"),
-                  "dolbyVisionProfiles",
-                  List.of(),
-                  "hdr10Plus",
-                  false,
-                  "hls",
-                  true)),
-          "audio",
-          List.of(Map.of("codec", "AAC", "maxChannels", 2, "hls", true)),
-          "selectsAudioTrackInDirectPlay",
-          false);
+
+  enum Delivery {
+    HLS,
+    DIRECT_PLAY
+  }
+
+  private static Map<String, Object> capabilities(Delivery delivery) {
+    var video = new HashMap<String, Object>();
+    video.put("codecFamily", "H264");
+    var profile = delivery == Delivery.DIRECT_PLAY ? "H264_CONSTRAINED_BASELINE" : "H264_HIGH";
+    video.put("codecProfiles", List.of(Map.of("profile", profile, "maxLevel", 51)));
+    video.put("maxBitDepth", 8);
+    video.put("maxWidth", 1920);
+    video.put("maxHeight", 1080);
+    video.put("maxFrameRate", 60);
+    video.put("compatibleBases", List.of("SDR"));
+    video.put("dolbyVisionProfiles", List.of());
+    video.put("hdr10Plus", false);
+    video.put("hls", true);
+    var audio = new HashMap<String, Object>();
+    audio.put("codec", "AAC");
+    audio.put("maxChannels", 2);
+    audio.put("hls", true);
+    if (delivery == Delivery.DIRECT_PLAY) {
+      video.put("directPlayContainers", List.of("MP4"));
+      video.put("directPlaySampleEntries", List.of("AVC1"));
+      audio.put("directPlayContainers", List.of("MP4"));
+    }
+
+    return Map.of(
+        "video", List.of(video), "audio", List.of(audio), "selectsAudioTrackInDirectPlay", false);
+  }
 
   private final HttpClient http =
       HttpClient.newBuilder().connectTimeout(Duration.ofSeconds(5)).build();
@@ -243,21 +246,30 @@ final class StreamarrClient implements AutoCloseable {
     return Optional.of(file.asString()).filter(id -> !id.isEmpty());
   }
 
-  Playback startPlayback(String mediaFileId) {
+  Playback startPlayback(String mediaFileId, Delivery delivery) {
     var playbackSessionId = UUID.randomUUID().toString();
-    var session = createPlaybackSession(playbackSessionId, mediaFileId);
+    var session = createPlaybackSession(playbackSessionId, mediaFileId, delivery);
     assertThat(session.path("userErrors").values()).as("errors starting playback").isEmpty();
-    var streamUrl = session.at("/playbackSession/currentFormatAttempt/streamSession/streamUrl");
+    var stream = session.at("/playbackSession/currentFormatAttempt/streamSession");
+    if (delivery == Delivery.DIRECT_PLAY) {
+      assertThat(stream.path("__typename").asString())
+          .as("direct play refused for %s", session.at("/playbackSession/decisions/0/reasons"))
+          .isEqualTo("DirectPlayStreamSession");
+    }
+
+    var streamUrl = stream.path("streamUrl");
     assertThat(streamUrl.asString()).as("stream URL of the playback session").isNotEmpty();
     return new Playback(playbackSessionId, streamUrl.asString());
   }
 
   /** The type names of the errors that refuse playback of the file, when the server refuses it. */
   List<String> refusedPlayback(String mediaFileId) {
-    return errorTypes(createPlaybackSession(UUID.randomUUID().toString(), mediaFileId));
+    return errorTypes(
+        createPlaybackSession(UUID.randomUUID().toString(), mediaFileId, Delivery.HLS));
   }
 
-  private JsonNode createPlaybackSession(String playbackSessionId, String mediaFileId) {
+  private JsonNode createPlaybackSession(
+      String playbackSessionId, String mediaFileId, Delivery delivery) {
     return playbackGraphql(
             playbackSessionId,
             """
@@ -265,17 +277,20 @@ final class StreamarrClient implements AutoCloseable {
               $playbackSessionId: ID!
               $mediaFileId: ID!
               $capabilities: ClientCapabilityDeclarationInput!
+              $quality: VideoQuality!
             ) {
               createPlaybackSession(
                 input: {
                   playbackSessionId: $playbackSessionId
                   mediaFileId: $mediaFileId
                   capabilities: $capabilities
+                  options: { quality: $quality }
                 }
               ) {
                 playbackSession {
+                  decisions { reasons }
                   currentFormatAttempt {
-                    ... on ReadyPlaybackFormatAttempt { streamSession { streamUrl } }
+                    ... on ReadyPlaybackFormatAttempt { streamSession { __typename streamUrl } }
                   }
                 }
                 userErrors { __typename }
@@ -283,9 +298,14 @@ final class StreamarrClient implements AutoCloseable {
             }
             """,
             Map.of(
-                "playbackSessionId", playbackSessionId,
-                "mediaFileId", mediaFileId,
-                "capabilities", CAPABILITIES))
+                "playbackSessionId",
+                playbackSessionId,
+                "mediaFileId",
+                mediaFileId,
+                "quality",
+                delivery == Delivery.DIRECT_PLAY ? "ORIGINAL" : "AUTO",
+                "capabilities",
+                capabilities(delivery)))
         .path("createPlaybackSession");
   }
 
@@ -311,6 +331,10 @@ final class StreamarrClient implements AutoCloseable {
   /** The body of a request that the server must answer with HTTP 200. */
   String text(URI uri) {
     return new String(content(uri), StandardCharsets.UTF_8);
+  }
+
+  HttpResponse<byte[]> range(String streamUrl, String range) throws IOException {
+    return send(HttpRequest.newBuilder(SERVER.resolve(streamUrl)).header("Range", range));
   }
 
   byte[] content(URI uri) {

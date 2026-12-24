@@ -1,6 +1,6 @@
 = Distributed Transcoding
 
-The default Compose deployment starts one server, one colocated worker and one library watcher.
+The default Compose deployment starts one server instance, a web container, one colocated worker and one library watcher.
 Workers perform all transcoding, remuxing, and background media probes.
 The server does not execute FFmpeg.
 
@@ -366,6 +366,307 @@ The worker treats the key as literal filename text and never percent-decodes it,
 
 == Docker Compose
 
+=== One HTTPS address
+
+IMPORTANT: Existing installations should keep their current working deployment until the server includes a verified, published web release.
+Do not switch clients or remove the existing entry point before confirming the new release is available.
+
+Use Docker Compose 2.24.4 or newer with Buildx on Linux amd64 or arm64.
+The web container serves Streamarr-web and Caddy forwards API and playback requests to `streamarr-server:8080` on the Compose network.
+Only the web container publishes the application port.
+Choose a DNS name that resolves to this host and a certificate for that name from a CA your clients trust.
+Start with `cp .env.example .env` on a new installation. Keep an existing `.env` and its database and storage settings.
+Set the database credentials, media folder and these settings in `.env`.
+
+[source,sh]
+----
+STREAMARR_BASE_URL=https://media.example.org
+STREAMARR_TLS_DIR=/etc/streamarr/tls
+----
+
+Use an HTTPS origin with a specific lowercase DNS hostname, no path or trailing slash and no explicit `:443`.
+To publish on another port, set both `STREAMARR_HTTPS_PORT=9443` and `STREAMARR_BASE_URL=https://media.example.org:9443`.
+Caddy listens on TCP 8443 in the container.
+Place the PEM certificate chain in `tls.crt` and its matching unencrypted PEM private key in `tls.key` under `STREAMARR_TLS_DIR`.
+Compose mounts both files read-only. The image runs as UID and GID 1000.
+Keep the directory and key owned by root with modes 0750 and 0640 respectively.
+Use a dedicated TLS group and add its numeric GID to `web.group_add` in a local Compose override.
+For example, use `group_add: ["12345"]` if 12345 is that group's GID and include the override on every Compose command.
+Using GID 1000 on the host may let a local user read the private key.
+After renewal, restore those permissions and run `up -d --no-deps --force-recreate web` with the same Compose options so that even atomically replaced files are mounted again.
+Missing certificates never enable plain HTTP.
+
+=== Select a release
+
+The server's `web-image.json` selects the same web release for Compose and Helm.
+Before deploying, compare that file with `images.json` from the matching https://github.com/streamarr/streamarr-web/releases[stable web release].
+Require a published Docker Hub index of the form `streamarr/streamarr-web@sha256:<digest>` with Linux amd64 and arm64 images.
+Use the exact `webImage` from that record on both platforms. Never substitute a platform digest, a preview, a snapshot or a tag such as `latest`.
+If the file lacks a complete published release, stop here.
+The link:dev-setup.adoc#_running_postgresql[database-only developer setup] remains available.
+
+For an existing installation, start in the live checkout in Bash.
+Use `docker ps --filter label=com.docker.compose.service=streamarr-server` to identify your running server.
+Set `SERVER_CONTAINER` to its ID. List the overrides in startup order, for example `overrides=(site.yml)`,
+`overrides=(deploy/compose/proxy.yml site.yml)` for a private proxy or `overrides=()` for none.
+Include any automatically loaded override. Use the same shell throughout and stop on any error.
+
+[source,bash]
+----
+unset COMPOSE_PROJECT_NAME
+project=$(docker inspect --format '{{index .Config.Labels "com.docker.compose.project"}}' "${SERVER_CONTAINER:?Choose the running server}") &&
+  [[ $project =~ ^[a-z0-9][a-z0-9_-]*$ ]] &&
+  export COMPOSE_PROJECT_NAME="$project"
+: "${COMPOSE_PROJECT_NAME:?Could not identify the current project}"
+export COMPOSE_FILE=docker-compose.yml
+for file in "${overrides[@]}"; do
+  COMPOSE_FILE+=":$file"
+done
+----
+
+Check `echo "$COMPOSE_PROJECT_NAME"` against the current project before continuing.
+Keep it exported for every Compose command, including rollback. In a new shell restore it and the file list, or pass
+`-p` with that exact project name and the corresponding `-f` options every time.
+Otherwise the directory name can select a new project with empty volumes.
+Use the same environment files as at startup to inspect the running images.
+
+==== Record the running media directory
+
+Record the running server's actual media directory privately. A previous inline or exported
+`STREAMARR_MEDIA_PATH` can be missing from both the old and new configurations.
+
+[source,bash]
+----
+media_source=$(docker inspect --format '{{json .Mounts}}' "$SERVER_CONTAINER" | python3 -c '
+import json, sys
+for mount in json.load(sys.stdin):
+    if mount["Type"] == "bind" and mount["Destination"] == "/media":
+        print(mount["Source"])
+')
+printf 'Media directory %s\n' "${media_source:?Expected a bind mount at /media}"
+----
+
+Save this absolute path with the release settings. If the server is down, use the recorded path for that release.
+For a pre-web deployment inspect only `streamarr-server` and omit the web environment file.
+
+[source,bash]
+----
+(
+  set -eu
+  for service in streamarr-server web; do
+    id=$(docker compose --env-file worker-image.env --env-file .env --env-file target/web.env ps -q "$service")
+    ref=$(docker inspect --format '{{.Config.Image}}' "$id")
+    image=$(docker inspect --format '{{.Image}}' "$id")
+    revision=$(docker inspect --format '{{index .Config.Labels "org.opencontainers.image.revision"}}' "$id")
+    printf '%s runs %s (%s), revision %s\n' "$service" "$ref" "$image" "$revision"
+    docker image inspect --format '{{range .RepoDigests}}{{println .}}{{end}}' "$image"
+  done
+)
+----
+
+Use the configured digest if pinned. For an old tag, use the repository digest associated with the running image ID.
+Check that `docker image inspect --format '{{.Id}}' "$SERVER_IMAGE"` returns that same ID before a web-only change.
+A tag can now point to another image. If you cannot identify the running digest, stop before replacing it.
+Use a separate protected backup directory outside the checkout for each release pair. Save both running references,
+revisions and the platform. Keep the working stable record as `images.json` and a copy of `target/web.env` as `web.env`.
+Keep the previous checkout, worker pin, overrides and a protected copy of `.env`. Back up the database before a server change.
+
+==== Prepare a combined upgrade
+
+If you edited tracked deployment files, preserve the original checkout and all local edits.
+First prepare a clean, separate checkout of the *running server's commit* using the copy step below with the original override list.
+In that copy, express local Compose changes as root-level overrides such as <<_docker_compose_gpus,`site.yml` for GPU encoding>>.
+Add the files to `overrides` and `COMPOSE_FILE` in the intended order before checking the result.
+For example, with the bundled proxy followed by site settings, use `overrides=(deploy/compose/proxy.yml site.yml)`
+and `export COMPOSE_FILE=docker-compose.yml:deploy/compose/proxy.yml:site.yml`.
+
+Preserve restrictions on published ports. The https://docs.docker.com/reference/compose-file/merge/[Compose merge rules]
+distinguish ports by host IP, target, published port and protocol. Adding a loopback mapping alone leaves the inherited
+all-interface mapping in place. For example, to retain a loopback-only PostgreSQL binding alongside the GPU reservation,
+replace the entire list with `!override` (Compose 2.24.4+) in a private root-level `ports.yml`.
+
+[source#compose-loopback-postgres,yaml]
+----
+services:
+  postgres:
+    ports: !override ["127.0.0.1:5432:5432"]
+----
+
+For direct HTTPS use `overrides=(site.yml ports.yml)` and `export COMPOSE_FILE=docker-compose.yml:site.yml:ports.yml`.
+With the bundled proxy, put `deploy/compose/proxy.yml` before both site files in both lists.
+
+For each copy, set `RELEASE_DIR` to the absolute path of a *separate*, clean checkout of the desired commit.
+Start in the live checkout for the first copy. If you prepared a clean copy of the running commit,
+start the subsequent copy to the new release from that verified directory with its corrected settings and overrides.
+Keep the running checkout intact for recovery.
+This example uses private override files in the repository root. Keep them out of Git.
+Use the new release's Compose file, bundled proxy override and worker pin.
+The copy requires GNU `install`. Do not copy the old `target` directory.
+
+[source,bash]
+----
+(
+  set -euo pipefail
+  : "${COMPOSE_PROJECT_NAME:?Identify the current project}" "${RELEASE_DIR:?Select a separate release directory}"
+  for file in .env "${overrides[@]}"; do
+    [[ $file == deploy/compose/proxy.yml ]] && continue
+    [[ $file != */* && ! -e "$RELEASE_DIR/$file" && ! -L "$RELEASE_DIR/$file" ]] ||
+      { echo "Check the destination for $file before copying"; exit 1; }
+    install -m 600 -- "$file" "$RELEASE_DIR/$file"
+  done
+)
+----
+
+Change to `"$RELEASE_DIR"` only after copying succeeds. In the copies, replace relative host paths with the absolute
+paths they resolved to in the old project. Check `STREAMARR_DATA_PATH`, `STREAMARR_MEDIA_PATH`, `STREAMARR_TLS_DIR`
+(including the default `./tls`) and any paths in overrides. Keep named volumes named.
+For example, if the first Compose file was in `/srv/streamarr/old`, change `./tls` to `/srv/streamarr/old/tls`.
+Review settings previously passed inline or exported. In each prepared `.env`, set `STREAMARR_MEDIA_PATH` to the
+recorded absolute directory, including for later restarts after a web-only change and for rollback.
+If the active checkout lacks these settings, use a separate copy of the same commit for a web-only change too.
+Check for an old `STREAMARR_WORKER_IMAGE` override. Remove it from the new copy to use the new release's worker pin,
+or explicitly verify the intended override. Preserve the previous worker selection for rollback.
+Move intended overrides into the protected copies before clearing the corresponding shell variables.
+Never source an environment file to transfer these settings.
+
+Before changing releases, compare the *full* configuration of the original and clean checkouts of the same commit.
+Use the same project, profiles and pins, with each directory's ordered overrides.
+Reproduce the original startup environment for the original checkout. In the clean copy, after saving the intended settings,
+run `unset STREAMARR_MEDIA_PATH STREAMARR_DATA_PATH STREAMARR_TLS_DIR STREAMARR_WORKER_IMAGE`.
+This clears only those four overrides. Account for other exported settings such as the HTTPS port, profiles and credentials
+before rendering or starting the stack. They can still hide missing settings in the copy.
+The output can contain secrets. Choose a distinct new private file outside the checkout as `CONFIG_FILE` for each render.
+Set `BACKUP_DIR` to the absolute backup directory of the running pair. In each directory run
+`(umask 077 && docker compose --env-file worker-image.env --env-file .env --env-file "$BACKUP_DIR/web.env" config > "$CONFIG_FILE")`.
+Omit the last environment file for a pre-web installation.
+Compare locally, keep both files and any differences out of logs and artifacts, then remove the temporary files.
+Verify every published host IP, port, target and protocol. Stop on any unintended difference, including an extra binding.
+Keep the verified clean copy for web-only changes and rollback. Retain any directory still supplying bind mounts.
+
+==== Stage a pair
+
+Use a clean checkout of the selected server release for its Compose file and worker pin.
+Keep the same Compose project name and storage when changing checkout directories.
+For a new install, use the release's checked-in `web-image.json` and `export COMPOSE_FILE=docker-compose.yml`.
+Append any chosen overrides explicitly in startup order, separated by colons.
+For a web-only change, use the prepared checkout of the running server commit and set `WEB_RELEASE` to the absolute path of the new or saved stable record.
+Unset `WEB_RELEASE` to return to the checked-in record.
+
+Set the Bash variable `SERVER_IMAGE` to the full distributable server reference pinned by digest.
+For a new image, `docker buildx imagetools inspect streamarr/streamarr-server:X.Y.Z` shows the index digest for that release.
+For web-only changes, use the running digest above.
+Leave the live `.env` and `target/web.env` unchanged during verification.
+
+`serverRevision` names the earlier server source commit used to test the web client's API contract.
+The server release carrying that record normally has a different commit.
+`serverManifest` identifies the unpublished test server built by the web project, using the amd64 digest when platforms differ.
+Neither field selects a distributable server image.
+
+Run the following in Bash from the selected server checkout with Python 3, Git, `cmp` and Docker.
+Sign in to the GitHub CLI (`gh`) for the hosted evidence lookup.
+The GitHub CLI looks for a successful https://github.com/streamarr/streamarr-server/actions/workflows/nightly-compose.yml[Compose nightly] at the image's source commit with the identical stable web record.
+The hosted run builds the server from that commit on Linux amd64. It does not test a published server digest or an arm64 deployment.
+Use unmodified release files. Check site-specific overrides separately before rollout. A hosted run covers only the supplied configuration.
+
+[source,bash]
+----
+unset STREAMARR_WEB_IMAGE STREAMARR_WEB_REVISION STREAMARR_SERVER_IMAGE DOCKER_DEFAULT_PLATFORM candidate
+mkdir -p target && candidate=$(mktemp -d target/pair.XXXXXXXX) && (
+  set -euo pipefail
+  [[ ${SERVER_IMAGE:-} =~ ^[^[:space:]]+@sha256:[0-9a-f]{64}$ ]] || { echo 'Set SERVER_IMAGE to a pinned digest'; exit 1; }
+  docker pull "$SERVER_IMAGE"
+  revision=$(docker image inspect --format '{{index .Config.Labels "org.opencontainers.image.revision"}}' "$SERVER_IMAGE")
+  [[ $revision =~ ^[0-9a-f]{40}$ ]] || { echo 'Missing server source revision'; exit 1; }
+  [[ $(git rev-parse HEAD) = "$revision" ]] || { echo "Use a clean checkout of $revision"; exit 1; }
+  git diff --quiet HEAD -- || { echo 'Use an unmodified release checkout'; exit 1; }
+  platform=$(docker image inspect --format '{{.Os}}/{{.Architecture}}' "$SERVER_IMAGE")
+  cp "${WEB_RELEASE:-web-image.json}" "$candidate/images.json"
+  python3 deploy/compose/web-release.py < "$candidate/images.json" > "$candidate/staging.env"
+  printf 'STREAMARR_SERVER_IMAGE=%s\n' "$SERVER_IMAGE" >> "$candidate/staging.env"
+  mv "$candidate/staging.env" "$candidate/web.env"
+  printf 'Candidate %s, server revision %s on %s\n' "$candidate" "$revision" "$platform"
+  cat "$candidate/web.env"
+  if [[ $platform != linux/amd64 ]]; then
+    echo "Test this pair on $platform"
+  elif ! git show "${revision}:web-image.json" | cmp -s - "$candidate/images.json"; then
+    echo 'The nightly record differs from the selected release'
+  elif ! run=$(gh run list --repo streamarr/streamarr-server --workflow nightly-compose.yml \
+      --commit "$revision" --status success --limit 1 --json url --jq '.[0].url // empty'); then
+    echo 'Could not check hosted evidence. Check gh auth status and network access.'
+  elif [[ -z $run ]]; then
+    echo "No successful Compose nightly found for $revision"
+  else
+    printf 'Matching Compose nightly for %s at %s\n' "$revision" "$run"
+    mv "$candidate/web.env" "$candidate/verified.env"
+  fi
+)
+----
+
+Stop on any command error. If the server checkout differs, fetch the release with `git fetch origin --tags`, check out the printed commit in a separate directory and repeat the check.
+A different commit, web release or source fixture cannot verify this pair.
+If the checks printed the candidate but no matching nightly, link:agents/testing.md#verify-a-compose-release-pair[run the full HTTPS suite on a disposable host] of the deployment's architecture.
+Use the printed server digest and a copy of `$candidate/images.json`.
+Only after that suite succeeds for this pair, run `mv "$candidate/web.env" "$candidate/verified.env"`.
+If verification fails, leave the live settings unchanged and postpone startup or the upgrade.
+
+==== Check the prepared settings
+
+Before activation, including either rollback, compare the project, published ports, volumes, bind sources and device reservations
+with the settings saved for that deployment. Set `media_source` to the recorded absolute path (the intended directory
+for a new install). Keep the same project and ordered overrides. This check prints only deployment details.
+
+[source,bash]
+----
+unset STREAMARR_MEDIA_PATH STREAMARR_DATA_PATH STREAMARR_TLS_DIR STREAMARR_WORKER_IMAGE
+(
+  set -euo pipefail
+  docker compose --env-file worker-image.env --env-file .env --env-file "$candidate/verified.env" config --format json |
+    python3 -c '
+import json, sys
+config = json.load(sys.stdin)
+print("Project", config["name"])
+services = config["services"]
+for name in ("streamarr-server", "transcode-worker", "library-watcher"):
+    mounts = [m for m in services[name]["volumes"] if m["target"] == "/media"]
+    if len(mounts) != 1 or mounts[0]["type"] != "bind" or mounts[0]["source"] != sys.argv[1]:
+        sys.exit(f"Check the /media mount for {name}")
+for name, service in services.items():
+    for port in service.get("ports", []):
+        print("Port", name, port.get("host_ip") or "all interfaces", port.get("published") or "dynamic",
+              "->", port["target"], port["protocol"])
+    for mount in service.get("volumes", []):
+        source = mount.get("source")
+        if mount["type"] == "volume" and source:
+            source = config["volumes"][source]["name"]
+        print(name, mount["target"], source)
+worker = services["transcode-worker"]
+print("Worker", worker["image"])
+for device in worker.get("deploy", {}).get("resources", {}).get("reservations", {}).get("devices", []):
+    print("Device", device.get("driver"), device.get("capabilities"))
+' "${media_source:?Specify the expected media directory}"
+)
+----
+
+Check each host IP, published port, target and protocol against the saved restrictions.
+Stop on an unexpected binding, especially `all interfaces` where you expect loopback.
+If you use GPU encoding, expect the NVIDIA device and its video capability. Stop on a mismatch.
+Correct only the prepared settings and check again before switching.
+
+==== Activate the verified pair
+
+Save a copy of `$candidate/images.json` alongside the server digest in the new pair's own backup directory.
+In the same shell, replace both pins together before running the startup or upgrade command.
+
+[source,bash]
+----
+mv "${candidate:?Stage a pair first}/verified.env" target/web.env
+----
+
+If this fails, stop. Keep a protected copy of the verified `target/web.env` and its record outside the checkout.
+If you clean the build directory, follow <<_roll_back_either_upgrade>> to recover the same pair before restarting.
+
+=== Storage and worker
+
 Compose keeps the database in `postgres-data`, the JetStream messages of NATS in `nats-data`, artwork in `artwork`, and extracted subtitle documents and fonts in `subtitles`.
 By default these are named volumes. The `prepare-storage` service makes the two server volumes writable on startup.
 `docker compose down` keeps these volumes. `docker compose down -v` deletes them.
@@ -378,7 +679,7 @@ Deleting the volume invalidates the tokens signed with its key unless `AUTH_TOKE
 `AUTH_TOKEN_SIGNING_KEY` in `.env` overrides the file.
 Run `chmod 600 .env` before putting a private key there: a copy of `.env.example` is usually readable by every local user.
 To change the key without invalidating tokens, follow the link:architecture.adoc#token-signing-key-rotation[rotation procedure] with its `AUTH_TOKEN_SIGNING_KEY` and `AUTH_TOKEN_VERIFICATION_KEYS` values in `.env`.
-After each edit, run `docker compose --env-file worker-image.env --env-file .env up -d`; `docker compose restart` keeps the old values.
+After each edit, run `docker compose --env-file worker-image.env --env-file .env --env-file target/web.env up -d`; `docker compose restart` keeps the old values.
 
 To choose another disk, set `STREAMARR_DATA_PATH=/srv/streamarr` in `.env` with an absolute path on that disk.
 Compose uses the same four names as subfolders there. PostgreSQL manages `postgres-data`, and NATS manages `nats-data`.
@@ -399,15 +700,24 @@ Load the checked-in image from `worker-image.env` and set `STREAMARR_MEDIA_PATH`
 The pin file contains one unquoted `STREAMARR_WORKER_IMAGE=<image>@sha256:<digest>` assignment.
 Blank lines and full-line comments are allowed. Do not add an `export` prefix or other assignments.
 Set `STREAMARR_WORKER_IMAGE` in `.env` or the shell to override the pin.
-The server image defaults to the tag of the checked-in Maven version. Set `STREAMARR_SERVER_IMAGE` in `.env` or the shell to run another build; see link:dev-setup.adoc#_container_images[Container Images].
+The full stack reads both verified image pins from the last environment file, `target/web.env`.
+Unset shell overrides for `STREAMARR_SERVER_IMAGE`, `STREAMARR_WEB_IMAGE` and `STREAMARR_WEB_REVISION` before every Compose command.
 The server, the worker and the library watcher mount the media directory read-only at `/media`, which is the library root inside the server.
 `STREAMARR_WORKER_ID` and `STREAMARR_SOURCE_NAMESPACE_ID` override the example UUIDs.
 
 [source,bash]
 ----
-STREAMARR_MEDIA_PATH=/absolute/path/to/media docker compose \
-  --env-file worker-image.env --env-file .env up -d
+docker compose --env-file worker-image.env --env-file .env --env-file target/web.env up -d
 ----
+
+Detached startup can return before Caddy is ready.
+Use `docker compose ps` and `docker compose logs web` with the same environment files and overrides to diagnose a restarting container.
+A missing `scratch` image means the worker or web image setting is absent. Check the environment files and the release validation step.
+If startup fails, verify the origin, certificate chain, key match and read permissions.
+Open the public root to set up the first ServerAdmin. Device pairing uses `/link` on the same origin.
+Check `https://media.example.org/actuator/health/readiness` and `/actuator/health/transcoding` there.
+Health responses use JSON, including media types ending in `+json`. With no worker connected, transcoding health returns HTTP 503 and `DOWN`.
+Other management endpoints stay private.
 
 The worker uses its own Spring Boot image and normal entrypoint.
 The server image contains neither the worker application nor FFmpeg.
@@ -441,6 +751,77 @@ It replaces each dot in a metric name with an underscore and adds the unit and t
 * `jvm.memory.used`, in bytes, becomes `jvm_memory_used_bytes`.
 * A counter ends in `_total`, for example `streamarr_streaming_encoder_backend_mismatches_total`.
 * A timer or distribution summary becomes a histogram, for example `streamarr_playback_probe_queue_latency_milliseconds_bucket`, `_count` and `_sum`, with its largest recent value in `streamarr_playback_probe_queue_latency_max_milliseconds`.
+
+=== Existing HTTPS proxy
+
+Keep `STREAMARR_BASE_URL` set to the external HTTPS origin, including a nonstandard public port.
+Include `deploy/compose/proxy.yml` after `docker-compose.yml` in `COMPOSE_FILE` for every command, including updates.
+Alternatively pass `-f docker-compose.yml -f deploy/compose/proxy.yml` and any subsequent site files explicitly.
+Using `-f` replaces the file list from `COMPOSE_FILE`.
+The override removes both TLS mounts and the web port mapping. Only the proxy needs the certificate.
+Join the proxy to the dedicated `<project>_proxy` network and send every path to `http://web:8080`.
+Keep the proxy off `<project>_default`, which carries backend connections.
+For a proxy running on the host, add a final local override with `ports: ["127.0.0.1:18080:8080"]` under `services.web` and forward to `http://127.0.0.1:18080`.
+Never publish this HTTP listener on all interfaces.
+In both modes the server records the web container as the peer in the credential-attempt journal. It ignores forwarded client IP headers.
+Preserve the public Host with its port, Origin, cookies, authorization, WebSocket upgrades, paths, query strings and Range requests.
+Disable response buffering for streaming. See link:graphql-subscriptions.adoc#_docker_compose[subscriptions].
+Caddy uses the release's Content Security Policy. Leave that policy unchanged and keep cross-origin access disabled.
+Caddy suppresses request logs. Disable or redact access and error logs at the outer proxy because stream URLs contain playback tokens.
+
+=== Upgrade and rollback
+
+When moving from a server that published port 8080, save its Compose file, image references and settings.
+Back up the database and keep the same project, media path, storage and token signing key.
+Configure HTTPS and verify the web release above before running the full startup command.
+Include `--env-file target/web.env` even on the first upgrade. The old command can remove port 8080 before the web container starts.
+Move clients, proxies and health monitors from HTTP on port 8080 to the public HTTPS address.
+The internal server and worker connections and Prometheus endpoint stay the same.
+To reverse that migration, take down the new stack with `down` without `-v`, restore the previous files and images and, if required by a database migration, the matching backup.
+Restore the old clients and monitor settings and restrict the old plain HTTP listener to trusted networks before starting it.
+
+For a combined upgrade, follow <<_select_a_release>> including the separate checkout.
+Activate the verified pair there, then run the full startup command with the original project name and the copied settings.
+Check the public page and health endpoints. Keep the previous checkout and backup.
+
+For a web-only upgrade, repeat <<_select_a_release>> with the running server digest and the new published record.
+After activating the verified pair, run the following command.
+Check the public page and health endpoints after each change.
+This replaces the client, both worker scripts and their policy together. Open tabs may need a reload and active connections can briefly drop.
+
+[source,bash]
+----
+docker compose --env-file worker-image.env --env-file .env --env-file target/web.env up -d --no-deps web
+----
+
+==== Roll back either upgrade
+
+Before stopping anything or replacing pins, return to the clean checkout prepared for the previous server commit
+with its protected settings, original project name and ordered overrides. For a web-only rollback use the same
+server commit and recorded media path as the running server.
+Set `BACKUP_DIR` to the absolute backup directory, `SERVER_IMAGE` to the saved server digest reference
+and `WEB_RELEASE="$BACKUP_DIR/images.json"`. Do not source `web.env`.
+
+Repeat <<_stage_a_pair>> even if you still have the saved pins. The web service uses `pull_policy: never`.
+Staging pulls the pinned server and web images, restores a missing digest and verifies the web index and revision label.
+Keep any cached images. If a pull or verification fails, stop the rollback and leave the current deployment untouched.
+Reuse a successful test only for the same server and web digests, revisions and platform.
+When using that recorded result instead of another disposable run, promote the matching candidate with
+`mv "$candidate/web.env" "$candidate/verified.env"` only if the hosted check has not already done so.
+
+Repeat <<_check_the_prepared_settings>> with the previous pair's saved media path.
+For rollback use this activation command. It requires both verified pins to match the backup exactly.
+
+[source,bash]
+----
+cmp "${BACKUP_DIR:?Select the backup}/web.env" "${candidate:?Stage the saved pair first}/verified.env" &&
+  mv "$candidate/verified.env" target/web.env
+----
+
+If either command fails, stop. For a web-only rollback, rerun the web-only command above.
+For a combined rollback, stop the newer stack from its checkout without deleting volumes.
+Restore the matching database backup if required by a migration. Run the full startup command from the previous
+checkout with its protected settings, overrides and the same project name. Check the public page and health again.
 
 == Kubernetes
 
@@ -882,7 +1263,10 @@ The worker uses `compute` and `video`. The `utility` capability adds `nvidia-smi
 
 === Docker Compose GPUs
 
-Add a GPU reservation to the `transcode-worker` service in your Compose file:
+Save this reservation in a private `site.yml` at the checkout root. Leave the tracked `docker-compose.yml` unchanged.
+Include `site.yml` in the ordered overrides for every command, including staging and rollback.
+For example, use `export COMPOSE_FILE=docker-compose.yml:site.yml` with direct HTTPS.
+If you already customized the tracked file, follow <<_prepare_a_combined_upgrade>> before staging.
 
 [source#compose-nvidia-gpu,yaml]
 ----

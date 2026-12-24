@@ -73,7 +73,7 @@ final class ComposeProject {
 
   /** Replaces the services' containers with new containers from the same images. */
   void recreate(String... services) {
-    var arguments = new ArrayList<>(List.of("up", "--detach", "--force-recreate"));
+    var arguments = new ArrayList<>(List.of("up", "--detach", "--no-deps", "--force-recreate"));
     arguments.addAll(List.of(services));
     run(arguments.toArray(String[]::new));
   }

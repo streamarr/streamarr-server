@@ -1,0 +1,12 @@
+{
+  admin off
+  persist_config off
+  auto_https off
+  log default {
+    exclude http.log http.handlers.reverse_proxy
+  }
+}
+https://:8443 {
+  tls /tls/tls.crt /tls/tls.key
+  reverse_proxy web:8080
+}
