@@ -49,11 +49,11 @@ import com.streamarr.server.services.artwork.ImageService;
 import com.streamarr.server.services.auth.AuthenticatedIdentity;
 import com.streamarr.server.services.authorization.AuthorizationService;
 import com.streamarr.server.services.mutation.Outcome;
+import com.streamarr.server.services.streaming.JobAttemptControl;
 import com.streamarr.server.services.streaming.PlaybackAuthorityDecision;
 import com.streamarr.server.services.streaming.PlaybackAuthorityGate;
 import com.streamarr.server.services.streaming.SegmentStore;
 import com.streamarr.server.services.streaming.StreamingService;
-import com.streamarr.server.services.streaming.TranscodeExecutor;
 import com.streamarr.server.services.streaming.probe.FfprobeService;
 import jakarta.persistence.EntityManager;
 import java.io.IOException;
@@ -114,7 +114,7 @@ class LibraryManagementServiceRemoveIT extends AbstractIntegrationTest {
   @Autowired private EntityManager entityManager;
   @Autowired private PlatformTransactionManager transactionManager;
 
-  @TestBean TranscodeExecutor transcodeExecutor;
+  @TestBean JobAttemptControl jobAttemptControl;
   @TestBean FfprobeService ffprobeService;
   @TestBean SegmentStore segmentStore;
   @TestBean PlaybackAuthorityGate authorityGate;
@@ -124,7 +124,7 @@ class LibraryManagementServiceRemoveIT extends AbstractIntegrationTest {
   private static final FakeFfprobeService FAKE_FFPROBE = new FakeFfprobeService();
   private static final FakeSegmentStore FAKE_SEGMENT_STORE = new FakeSegmentStore();
 
-  static TranscodeExecutor transcodeExecutor() {
+  static JobAttemptControl jobAttemptControl() {
     return FAKE_EXECUTOR;
   }
 

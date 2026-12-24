@@ -120,7 +120,8 @@ class HlsEncodedEndSmokeTest {
             .build();
     lifecycle =
         ProducerLifecycleService.builder()
-            .transcodeExecutor(transcodeExecutor)
+            .connectedWorkers(transcodeExecutor)
+            .jobAttemptControl(transcodeExecutor)
             .unservedSegments(UnservedSegmentsFixture.unservedSegments())
             .eventPublisher(new CapturingEventPublisher())
             .segmentStore(segmentStore)

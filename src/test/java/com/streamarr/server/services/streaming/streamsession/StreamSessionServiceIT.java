@@ -49,11 +49,11 @@ import com.streamarr.server.services.library.MediaProbeTask;
 import com.streamarr.server.services.mutation.Outcome;
 import com.streamarr.server.services.probe.ProbeTaskRequests;
 import com.streamarr.server.services.streaming.CreateStreamSessionRejection;
+import com.streamarr.server.services.streaming.JobAttemptControl;
 import com.streamarr.server.services.streaming.PlaybackAuthorityDecision;
 import com.streamarr.server.services.streaming.PlaybackAuthorityGate;
 import com.streamarr.server.services.streaming.SegmentStore;
 import com.streamarr.server.services.streaming.StreamingService;
-import com.streamarr.server.services.streaming.TranscodeExecutor;
 import com.streamarr.server.services.streaming.events.MediaSegmentStoredEvent;
 import com.streamarr.server.services.streaming.playlist.HlsPlaylistService;
 import com.streamarr.server.services.streaming.probe.FfprobeService;
@@ -103,7 +103,7 @@ class StreamSessionServiceIT extends AbstractIntegrationTest {
 
   @TempDir Path directory;
 
-  @TestBean TranscodeExecutor transcodeExecutor;
+  @TestBean JobAttemptControl jobAttemptControl;
   @TestBean FfprobeService ffprobeService;
   @TestBean SegmentStore segmentStore;
   @TestBean PlaybackAuthorityGate authorityGate;
@@ -111,7 +111,7 @@ class StreamSessionServiceIT extends AbstractIntegrationTest {
   private static final FakeTranscodeExecutor FAKE_EXECUTOR = new FakeTranscodeExecutor();
   private static final FakeSegmentStore FAKE_SEGMENT_STORE = new FakeSegmentStore();
 
-  static TranscodeExecutor transcodeExecutor() {
+  static JobAttemptControl jobAttemptControl() {
     return FAKE_EXECUTOR;
   }
 

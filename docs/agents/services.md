@@ -93,8 +93,9 @@ with `CapturingEventPublisher` and invoke listeners directly in tests.
   replaceable through configuration. Compose's env files do not populate host Maven.
   Follow [Running the Server](../dev-setup.adoc#_running_the_server) with a trusted
   shell-compatible `.env`.
-- Keep processes stateless and local streaming state behind `SegmentStore` and
-  `TranscodeExecutor` so it can move out of process. Preserve fast startup and graceful
-  shutdown. The server closes worker sessions. Workers stop FFmpeg and clean up files.
+- Keep processes stateless and local streaming state behind `SegmentStore`,
+  `ConnectedWorkers`, `JobAttemptControl` and `JobAttemptPauseCommands` so it can move out
+  of process. Preserve fast startup and graceful shutdown. The server closes worker
+  sessions. Workers stop FFmpeg and clean up files.
 - Stream structured logs through OTel and use readable dev console output.
   Never write application logs to files.

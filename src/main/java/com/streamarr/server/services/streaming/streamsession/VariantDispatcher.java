@@ -6,10 +6,11 @@ import com.streamarr.server.domain.streaming.TranscodeHandle;
 import com.streamarr.server.domain.streaming.TranscodeRequest;
 import com.streamarr.server.domain.streaming.VariantEncoder;
 import com.streamarr.server.exceptions.TranscodeException;
+import com.streamarr.server.services.streaming.ConnectedWorkers;
+import com.streamarr.server.services.streaming.JobAttemptControl;
 import com.streamarr.server.services.streaming.RuntimeStreamSessionRegistry;
 import com.streamarr.server.services.streaming.StartRefusal;
 import com.streamarr.server.services.streaming.TargetedStart;
-import com.streamarr.server.services.streaming.TranscodeExecutor;
 import com.streamarr.server.services.streaming.VariantRequirements;
 import java.util.Optional;
 import java.util.Set;
@@ -21,16 +22,17 @@ import lombok.extern.slf4j.Slf4j;
 @Slf4j
 @Builder
 final class VariantDispatcher {
-  @Getter private final TranscodeExecutor executor;
+  private final ConnectedWorkers connectedWorkers;
+  @Getter private final JobAttemptControl jobAttemptControl;
   @Getter private final RuntimeStreamSessionRegistry registry;
   private final VariantJobRequests requests;
 
   SlotShortage shortage(VariantRequirements requirements) {
-    if (executor.availableSlots(requirements) > 0) {
+    if (connectedWorkers.availableSlots(requirements) > 0) {
       return SlotShortage.NONE;
     }
 
-    return SlotShortage.workerJobSlots(executor.executionTargets(requirements));
+    return SlotShortage.workerJobSlots(connectedWorkers.executionTargets(requirements));
   }
 
   static VariantRequirements requirements(StreamSession session, String label) {
@@ -40,18 +42,18 @@ final class VariantDispatcher {
   }
 
   Set<ExecutionTargetId> targets(VariantMedia media) {
-    return executor.executionTargets(requirements(media.session(), media.label()));
+    return connectedWorkers.executionTargets(requirements(media.session(), media.label()));
   }
 
   void start(VariantMedia media, int index) {
-    install(media, executor.start(newAttempt(media, index)));
+    install(media, jobAttemptControl.start(newAttempt(media, index)));
   }
 
   // Failures after acceptance must escape, never consume this target as a refusal.
   Optional<StartRefusal> replace(VariantMedia media, int index, ExecutionTargetId target) {
     TargetedStart start;
     try {
-      start = executor.start(newAttempt(media, index), target);
+      start = jobAttemptControl.start(newAttempt(media, index), target);
     } catch (TranscodeException failure) {
       // The target refuses a job attempt that cannot be built, as for an unmappable source.
       log.warn(

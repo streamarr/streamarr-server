@@ -641,7 +641,7 @@ class ActiveStreamEventListenerTest {
                     identityFor(defaultPlaybackAuthorityBuilder().build())))
             .playbackSessions(playbackSessions)
             .snapshots(snapshots)
-            .transcodeExecutor(executor)
+            .jobAttemptControl(executor)
             .producerLifecycle(producerLifecycle)
             .profileRepository(new FakeProfileRepository())
             .authSessionRepository(new FakeAuthSessionRepository())

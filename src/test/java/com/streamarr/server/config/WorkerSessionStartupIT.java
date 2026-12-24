@@ -10,7 +10,7 @@ import com.streamarr.server.AbstractIntegrationTest;
 import com.streamarr.server.domain.streaming.ProbeExecutionRequest;
 import com.streamarr.server.domain.streaming.ProbePriority;
 import com.streamarr.server.exceptions.ProbeWorkersBusyException;
-import com.streamarr.server.services.streaming.TranscodeExecutor;
+import com.streamarr.server.services.streaming.ConnectedWorkers;
 import com.streamarr.server.services.streaming.probe.FfprobeService;
 import com.streamarr.server.services.streaming.remote.WorkerSessionServer;
 import com.streamarr.server.services.streaming.remote.WorkerSessions;
@@ -47,7 +47,7 @@ class WorkerSessionStartupIT extends AbstractIntegrationTest {
   @Test
   @DisplayName("Should start with worker probing when no workers are connected")
   void shouldStartWithWorkerProbingWhenNoWorkersAreConnected() {
-    assertThat(context.getBeansOfType(TranscodeExecutor.class).values())
+    assertThat(context.getBeansOfType(ConnectedWorkers.class).values())
         .singleElement()
         .isInstanceOf(RemoteTranscodeExecutor.class);
     assertThat(context.getBeansOfType(FfprobeService.class).values())
@@ -69,7 +69,7 @@ class WorkerSessionStartupIT extends AbstractIntegrationTest {
   @Test
   @DisplayName("Should keep server liveness and readiness up when no workers are connected")
   void shouldKeepServerLivenessAndReadinessUpWhenNoWorkersAreConnected() throws Exception {
-    assertThat(context.getBean(TranscodeExecutor.class).isHealthy()).isFalse();
+    assertThat(context.getBean(ConnectedWorkers.class).isHealthy()).isFalse();
     mockMvc
         .perform(get("/actuator/health"))
         .andExpect(status().isServiceUnavailable())

@@ -87,7 +87,8 @@ class ProducerLifecycleEndRaceTest {
       MutexFactory<StreamSessionRegistration> sessionMutex,
       FakeRuntimeStreamSessionRegistry runtimeRegistry) {
     return ProducerLifecycleService.builder()
-        .transcodeExecutor(transcodeExecutor)
+        .connectedWorkers(transcodeExecutor)
+        .jobAttemptControl(transcodeExecutor)
         .unservedSegments(UnservedSegmentsFixture.unservedSegments())
         .eventPublisher(new CapturingEventPublisher())
         .segmentStore(new FakeSegmentStore())

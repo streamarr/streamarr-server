@@ -50,12 +50,12 @@ import com.streamarr.server.services.filepath.FilepathCodec;
 import com.streamarr.server.services.mutation.Outcome;
 import com.streamarr.server.services.serversettings.ServerSettingsService;
 import com.streamarr.server.services.streaming.ContainedFailureMetrics;
+import com.streamarr.server.services.streaming.JobAttemptControl;
 import com.streamarr.server.services.streaming.RuntimeStreamSessionRegistry;
 import com.streamarr.server.services.streaming.SegmentFolderSpace;
 import com.streamarr.server.services.streaming.SegmentStore;
 import com.streamarr.server.services.streaming.StreamingService;
 import com.streamarr.server.services.streaming.SubtitleRenditionSource;
-import com.streamarr.server.services.streaming.TranscodeExecutor;
 import com.streamarr.server.services.streaming.delivery.HeldSegmentRequests;
 import com.streamarr.server.services.streaming.events.HardwareEncoderFailedEvent;
 import com.streamarr.server.services.streaming.events.TerminalTranscodeFailureEvent;
@@ -187,7 +187,7 @@ class StreamSessionRestartIT extends AbstractIntegrationTest {
   @Autowired private SubtitleDocumentStore subtitleDocuments;
   @Autowired private ApplicationEventPublisher eventPublisher;
 
-  @TestBean TranscodeExecutor transcodeExecutor;
+  @TestBean JobAttemptControl jobAttemptControl;
   @TestBean SubtitleRenditionSource subtitleRenditionSource;
   @TestBean RuntimeStreamSessionRegistry runtimeStreamSessionRegistry;
   @TestBean MutexFactoryProvider mutexFactoryProvider;
@@ -200,7 +200,7 @@ class StreamSessionRestartIT extends AbstractIntegrationTest {
   private Path sourcePath;
   private MediaFile mediaFile;
 
-  static TranscodeExecutor transcodeExecutor() {
+  static JobAttemptControl jobAttemptControl() {
     return FAKE_EXECUTOR;
   }
 

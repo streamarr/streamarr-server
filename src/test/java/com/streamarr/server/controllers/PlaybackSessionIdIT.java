@@ -28,10 +28,10 @@ import com.streamarr.server.repositories.media.MediaFileRepository;
 import com.streamarr.server.repositories.media.MovieRepository;
 import com.streamarr.server.services.auth.AuthenticatedIdentity;
 import com.streamarr.server.services.filepath.FilepathCodec;
+import com.streamarr.server.services.streaming.JobAttemptControl;
 import com.streamarr.server.services.streaming.RuntimeStreamSessionRegistry;
 import com.streamarr.server.services.streaming.StreamRequestUrl;
 import com.streamarr.server.services.streaming.StreamingService;
-import com.streamarr.server.services.streaming.TranscodeExecutor;
 import com.streamarr.server.services.streaming.playbacksession.PlaybackSessionService;
 import com.streamarr.server.services.streaming.signed.SignedDecisionsService;
 import com.streamarr.server.services.streaming.signed.SignedDecisionsVerification;
@@ -122,7 +122,7 @@ class PlaybackSessionIdIT extends AbstractIntegrationTest {
   @Autowired private JwtDecoder jwtDecoder;
   @Autowired private WatchStatusService watchStatusService;
 
-  @TestBean TranscodeExecutor transcodeExecutor;
+  @TestBean JobAttemptControl jobAttemptControl;
 
   @TempDir private Path directory;
 
@@ -132,7 +132,7 @@ class PlaybackSessionIdIT extends AbstractIntegrationTest {
   private AuthTestSupport.TestIdentity identity;
   private MediaFile mediaFile;
 
-  static TranscodeExecutor transcodeExecutor() {
+  static JobAttemptControl jobAttemptControl() {
     return new FakeTranscodeExecutor();
   }
 
