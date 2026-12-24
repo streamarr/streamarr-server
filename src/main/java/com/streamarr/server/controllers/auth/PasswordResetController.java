@@ -12,6 +12,7 @@ import com.streamarr.server.services.authorization.AuthorizationService;
 import com.streamarr.server.web.ClientIpAddressResolver;
 import jakarta.validation.Valid;
 import jakarta.validation.constraints.NotBlank;
+import java.util.function.Function;
 import lombok.RequiredArgsConstructor;
 import org.springframework.http.HttpHeaders;
 import org.springframework.http.ResponseEntity;
@@ -22,8 +23,8 @@ import org.springframework.web.bind.annotation.RestController;
 
 /**
  * Redeeming a password-reset code (ADR 0024 §Account): a REST operation authenticated by the code,
- * allowed while the Account is disabled. It changes the password, revokes every refresh session,
- * and creates no session — the person signs in fresh, or stays disabled until re-enabled.
+ * allowed while the Account is disabled. It changes the password, revokes every refresh session and
+ * makes the client a known client, but creates no session.
  */
 @RestController
 @RequestMapping("/api/auth")
@@ -64,17 +65,20 @@ public class PasswordResetController {
   }
 
   @PostMapping(value = "/password-reset/redeem", consumes = APPLICATION_JSON_VALUE)
-  public ResponseEntity<RecoveryResponse> redeem(
+  public ResponseEntity<PasswordResetResponse> redeem(
       @Valid @RequestBody RedeemPasswordResetRequest request) {
     var knownClientToken = passwordResetService.redeem(command(request));
-    return response(request.cookieMode(), knownClientToken, null);
+    return carrying(knownClientToken, request.cookieMode(), PasswordResetResponse::new);
   }
 
   @PostMapping(value = "/recovery-code/redeem", consumes = APPLICATION_JSON_VALUE)
   public ResponseEntity<RecoveryResponse> recover(
       @Valid @RequestBody RedeemPasswordResetRequest request) {
     var result = passwordResetService.recover(command(request));
-    return response(request.cookieMode(), result.knownClientToken(), result.recoveryCode());
+    return carrying(
+        result.knownClientToken(),
+        request.cookieMode(),
+        token -> new RecoveryResponse(token, result.recoveryCode()));
   }
 
   private RedeemPasswordResetCommand command(RedeemPasswordResetRequest request) {
@@ -85,14 +89,15 @@ public class PasswordResetController {
         .build();
   }
 
-  private ResponseEntity<RecoveryResponse> response(
-      boolean cookieMode, KnownClientToken knownClientToken, String replacement) {
+  /** Sends the token to a browser as a cookie and to any other client in the body. */
+  private <T> ResponseEntity<T> carrying(
+      KnownClientToken token, boolean cookieMode, Function<String, T> body) {
     if (cookieMode) {
       return ResponseEntity.ok()
-          .header(HttpHeaders.SET_COOKIE, cookies.knownClientCookie(knownClientToken).toString())
-          .body(new RecoveryResponse(null, replacement));
+          .header(HttpHeaders.SET_COOKIE, cookies.knownClientCookie(token).toString())
+          .body(body.apply(null));
     }
 
-    return ResponseEntity.ok(new RecoveryResponse(knownClientToken.value(), replacement));
+    return ResponseEntity.ok(body.apply(token.value()));
   }
 }

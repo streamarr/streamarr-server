@@ -6,6 +6,7 @@ import com.streamarr.server.controllers.auth.AuthTokensResponse;
 import com.streamarr.server.controllers.auth.ChangePasswordRequest;
 import com.streamarr.server.controllers.auth.LoginRequest;
 import com.streamarr.server.controllers.auth.PasswordResetController;
+import com.streamarr.server.controllers.auth.PasswordResetResponse;
 import com.streamarr.server.controllers.auth.ReauthRequest;
 import com.streamarr.server.controllers.auth.RefreshRequest;
 import com.streamarr.server.controllers.auth.SelectProfileRequest;
@@ -78,6 +79,7 @@ class SensitiveAuthValueRedactionTest {
             loginRequest(),
             loginRequest().build(),
             new PasswordResetController.RecoveryCodeRequest(SECRET_MARKER),
+            new PasswordResetResponse(SECRET_MARKER),
             new PasswordResetController.RecoveryResponse(SECRET_MARKER, SECRET_MARKER),
             new PasswordResetService.RecoveryResult(
                 new KnownClientToken(UUID.randomUUID(), SECRET_MARKER), SECRET_MARKER),

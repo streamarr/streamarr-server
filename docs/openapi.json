@@ -292,6 +292,14 @@
         ],
         "type": "object"
       },
+      "PasswordResetResponse": {
+        "properties": {
+          "knownClientToken": {
+            "type": "string"
+          }
+        },
+        "type": "object"
+      },
       "ReauthRequest": {
         "properties": {
           "password": {
@@ -334,6 +342,7 @@
             "type": "string"
           },
           "cookieMode": {
+            "default": false,
             "type": "boolean"
           },
           "newPassword": {
@@ -869,7 +878,7 @@
             "content": {
               "*/*": {
                 "schema": {
-                  "$ref": "#/components/schemas/RecoveryResponse"
+                  "$ref": "#/components/schemas/PasswordResetResponse"
                 }
               }
             },
