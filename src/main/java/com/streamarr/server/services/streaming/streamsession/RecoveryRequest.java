@@ -30,7 +30,10 @@ record RecoveryRequest(
       return makesRoomForReplacementAttempt();
     }
 
-    var started = switches.playlistPlaceHolder().orElseGet(() -> VariantMedia.firstListed(session));
+    var started =
+        switches
+            .startedBeforeTheFirstMediaRequest()
+            .orElseGet(() -> VariantMedia.firstListed(session));
     return !segment.isAudioRendition() && segment.variantLabel().equals(started);
   }
 }
