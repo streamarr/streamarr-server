@@ -248,8 +248,8 @@ final class SessionVariants {
 
   /**
    * Starts the first of the variants that a served playlist lists, unless a listed one runs, and
-   * answers whether one runs afterward. A first variant whose job attempt does not run, as a
-   * suspended one, waits for recovery and holds no place (ADR 0104).
+   * answers whether one runs afterward. A first variant whose job attempt waits for recovery holds
+   * no place (ADR 0104).
    */
   boolean startTopListedUnlessOneRuns(VariantMedia top, List<String> listed) {
     var session = top.session();
@@ -259,7 +259,7 @@ final class SessionVariants {
       return true;
     }
 
-    if (session.startsAtOrPastMediaEnd() || top.handle().isPresent()) {
+    if (session.startsAtOrPastMediaEnd() || waitsForRecovery(top)) {
       return false;
     }
 
@@ -277,6 +277,12 @@ final class SessionVariants {
 
     switches.holdPlaylistPlace(top.label());
     return true;
+  }
+
+  // Recovery replaces a job attempt for a request of its variant. A variant that stays suspended
+  // after the player resumed another one may never get a request, so it does not wait.
+  private static boolean waitsForRecovery(VariantMedia media) {
+    return media.handle().isPresent() && (media.session().isSuspended() || !isSuspended(media));
   }
 
   private boolean runs(VariantMedia media) {
