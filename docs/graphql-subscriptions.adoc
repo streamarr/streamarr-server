@@ -209,6 +209,9 @@ When the item is in the list, the change carries the edge that the list's query 
 The edge's `node.id` is the id that `RemovedFromList.nodeId` would carry.
 When `node` is null, the server could not read the item, and the client keeps the item where it is.
 
+The server reads an active stream before it sends the change.
+When that read fails, no change arrives, and the stream's next change carries its latest state.
+
 https://github.com/streamarr/streamarr-adr/blob/main/adr/0136-null-in-a-subscription-payload-never-means-that-something-is-gone.adoc[ADR 0136] records the decision.
 
 == Playback session changes
@@ -336,7 +339,8 @@ The existing watch-state subscription carries `items` for independent entity upd
 The change list places every touched movie or episode, with `RemovedFromList` for an item that does not belong.
 A null change list means that the membership of every touched item is unknown: preserve the shelf.
 A null placement in the list means that for one item only: keep that item where it is, and apply the other placements.
-In both cases, still apply usable `items`.
+Do the same for an edge with a null node or with a field that an error names, because a client applies an edge as a whole.
+In every case, still apply usable `items`.
 Continuation work is bounded by the selected Profile: the query groups that Profile's progress before applying the cursor, so it does not promise an index seek directly to the next shelf page.
 The connection and event edges share counted-resume-position membership and last-watched ordering, including the descending ID tie-breaker.
 Clients select full card fields on event nodes, merge eligible edges by ID, compare opaque `orderKey` values as ascending ASCII strings, and retain at most their shelf cap.

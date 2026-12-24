@@ -107,7 +107,8 @@ type WatchStateChange {
     Where every touched movie or episode is in the selected Profile's Continue Watching list,
     independent of the client's shelf cap. The list or one of its placements is null only when the
     server could not read it, and then the change has an error. Keep the affected items where
-    they are, as for a ContinueWatchingEdge with a null node, until shared recovery succeeds. Still
+    they are until shared recovery succeeds. Do the same for a ContinueWatchingEdge with a null
+    node or with a field that an error names, because a client applies an edge as a whole. Still
     apply the other placements and the usable entity updates through items.
     """
     continueWatching: [ContinueWatchingPlacement]

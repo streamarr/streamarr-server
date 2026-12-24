@@ -14,7 +14,8 @@ extend type Subscription {
     """
     An active stream started, changed its format attempt, playing state, position or produced range, or ended.
     Delivers the stream as the server reads it after the change, or EndedActiveStream once it ended or failed.
-    Null only when the server could not read the stream, and then the change has an error.
+    A null change has an error and never means that a stream ended. When the server cannot read a stream after
+    a change, no change arrives, and the stream's next change carries its latest state.
     Requires a ServerAdmin. Every other caller gets FORBIDDEN, and so does a ServerAdmin's device-bound session.
 
     To build current state, subscribe first, then query activeStreams, and apply each change by
