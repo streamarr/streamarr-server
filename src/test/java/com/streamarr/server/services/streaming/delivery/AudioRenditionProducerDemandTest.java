@@ -149,7 +149,7 @@ class AudioRenditionProducerDemandTest {
 
     awaitSettled(audio(refused, "init.mp4"));
 
-    assertThat(transcodeExecutor.getStoppedVariants()).doesNotContain(variantKey(switching, COPY));
+    assertThat(transcodeExecutor.isRunning(reg(switching), COPY)).isTrue();
     assertThat(starts(refused)).isEmpty();
   }
 
@@ -170,7 +170,7 @@ class AudioRenditionProducerDemandTest {
 
     awaitSettled(audio(recovering, "segment1.m4s"));
 
-    assertThat(transcodeExecutor.getStoppedVariants()).doesNotContain(variantKey(switching, COPY));
+    assertThat(transcodeExecutor.isRunning(reg(switching), COPY)).isTrue();
     assertThat(starts(recovering)).containsExactly(COPY + "@0");
   }
 

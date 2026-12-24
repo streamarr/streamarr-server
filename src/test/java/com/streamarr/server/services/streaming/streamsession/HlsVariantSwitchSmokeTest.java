@@ -451,6 +451,7 @@ class HlsVariantSwitchSmokeTest {
             "each held frame repeats the picture before it, where the smallest change between two"
                 + " source pictures of that segment is %s",
             smallestSourceChange)
+        .isNotEmpty()
         .allSatisfy(change -> assertThat(change).isLessThan(smallestSourceChange / 4));
     assertEverySourceAudioPacketPlaysOnce(playback);
   }
@@ -509,6 +510,7 @@ class HlsVariantSwitchSmokeTest {
     assertThat(playback.playedFrom(Variant.ENCODED))
         .flatExtracting(ReadMedia::pictures)
         .as("the segments played from the 360p variant decode to none of the source's pictures")
+        .isNotEmpty()
         .doesNotContainAnyElementsOf(source.pictures());
     assertThat(played)
         .extracting(ReadMedia::videoCodecs)

@@ -314,18 +314,23 @@ class LowerVariantWithoutAWorkerTest {
     var segments = server.getSegments();
     rig.lifecycle().prepareRequestedVariant(viewer, "480p", "480p/segment0.m4s");
     segments.addSegment(viewer, "480p/segment0.m4s", new byte[] {1});
-    assertThatTheSegmentIsDelivered(viewer, "480p", "480p/segment0.m4s");
+    assertThatASegmentIsIn(rig.coordinator().deliver(viewer, "480p", "480p/segment0.m4s"));
     segments.afterNextMiss(() -> {
       whileBothRun.run();
       segments.addSegment(viewer, "360p/segment1.m4s", new byte[] {1});
     });
-    assertThatTheSegmentIsDelivered(viewer, "360p", "360p/segment1.m4s");
+    assertThatASegmentIsIn(rig.coordinator().deliver(viewer, "360p", "360p/segment1.m4s"));
   }
 
-  private void assertThatTheSegmentIsDelivered(
-      StreamSessionRegistration viewer, String variant, String segment) {
-    assertThat(rig.coordinator().deliver(viewer, variant, segment))
-        .isInstanceOfSatisfying(SegmentDelivery.Ready.class, ready -> ready.segment().close());
+  private static void assertThatASegmentIsIn(SegmentDelivery delivery) {
+    assertThat(delivery)
+        .isInstanceOfSatisfying(
+            SegmentDelivery.Ready.class,
+            ready -> {
+              try (var segment = ready.segment()) {
+                assertThat(segment.length()).isPositive();
+              }
+            });
   }
 
   private void disconnectEveryWorker(PlaybackSessionSnapshot copy) {
@@ -361,8 +366,7 @@ class LowerVariantWithoutAWorkerTest {
 
     var delivered = request(registration);
 
-    assertThat(delivered)
-        .isInstanceOfSatisfying(SegmentDelivery.Ready.class, ready -> ready.segment().close());
+    assertThatASegmentIsIn(delivered);
     assertThat(workers.runningExecutionTarget(registration, "720p")).contains(worker);
     assertThatNothingReplaced(playing);
   }
