@@ -82,7 +82,7 @@ class SessionReaperRetentionTest {
     streams =
         streamSessionServiceBuilder()
             .mediaFileRepository(new FakeMediaFileRepository())
-            .transcodeExecutor(executor)
+            .connectedWorkers(executor)
             .segmentStore(segmentStore)
             .playbackProbeService(
                 playbackProbeServiceBuilder(new FakeMediaFileContainerInfoRepository()).build())

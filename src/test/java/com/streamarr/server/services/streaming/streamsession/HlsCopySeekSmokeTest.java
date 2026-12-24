@@ -242,7 +242,7 @@ class HlsCopySeekSmokeTest {
         streamSessionServiceBuilder()
             .meterRegistry(new SimpleMeterRegistry())
             .mediaFileRepository(mediaFileRepository)
-            .transcodeExecutor(transcodeExecutor)
+            .connectedWorkers(transcodeExecutor)
             .segmentStore(segmentStore)
             .playbackProbeService(playbackProbeServiceBuilder(probeRepository).build())
             .transcodeDecisionService(

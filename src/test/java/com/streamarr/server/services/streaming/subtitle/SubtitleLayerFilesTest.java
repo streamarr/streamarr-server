@@ -690,7 +690,7 @@ class SubtitleLayerFilesTest {
             .build();
     return streamSessionServiceBuilder()
         .mediaFileRepository(mediaFiles)
-        .transcodeExecutor(workers)
+        .connectedWorkers(workers)
         .segmentStore(segmentStore)
         .playbackProbeService(playbackProbeServiceBuilder(probes).build())
         .transcodeDecisionService(new TranscodeDecisionService(PROPERTIES, meters))

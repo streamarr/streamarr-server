@@ -95,7 +95,7 @@ class PlaybackSessionClosesBeforeCleanupTest {
     streams =
         streamSessionServiceBuilder()
             .mediaFileRepository(new FakeMediaFileRepository())
-            .transcodeExecutor(executor)
+            .connectedWorkers(executor)
             .segmentStore(segments)
             .playbackProbeService(
                 playbackProbeServiceBuilder(new FakeMediaFileContainerInfoRepository()).build())

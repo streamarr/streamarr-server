@@ -89,7 +89,7 @@ class StreamRequestActivityTest {
     streamingService =
         streamSessionServiceBuilder()
             .mediaFileRepository(mediaFileRepository)
-            .transcodeExecutor(worker)
+            .connectedWorkers(worker)
             .segmentStore(segmentStore)
             .playbackProbeService(playbackProbeServiceBuilder(probeResults).build())
             .transcodeDecisionService(new TranscodeDecisionService(properties, meters))

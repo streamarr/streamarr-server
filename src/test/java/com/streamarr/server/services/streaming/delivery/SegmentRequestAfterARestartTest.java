@@ -91,7 +91,7 @@ class SegmentRequestAfterARestartTest {
     publications = rig.mediaSegmentPublications();
     streaming =
         streamSessionServiceBuilder()
-            .transcodeExecutor(workers)
+            .connectedWorkers(workers)
             .segmentStore(segments)
             .properties(PROPERTIES)
             .authorityGate(new FakePlaybackAuthorityGate())
