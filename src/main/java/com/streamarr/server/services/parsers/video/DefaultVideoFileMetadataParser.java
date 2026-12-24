@@ -34,10 +34,20 @@ public class DefaultVideoFileMetadataParser implements MetadataParser<VideoFileP
       Pattern.compile("\\d|[xX]\\d{3}|\\W\\d{2}\\W\\d{2}");
   private static final Pattern TAG_REGEX =
       Pattern.compile("^\\s*\\[[^]]+](?!\\.\\w+$)\\s*(?<cleaned>.+)");
+  private static final String WORD_SEPARATOR = "[ _,.()\\[\\]\\-]";
+  private static final String TECHNICAL_WORDS =
+      "3d|sbs|tab|hsbs|htab|mvc|HDR|HDC|UHD|UltraHD|4k|ac3|dts|dc|divx|divx5|dsr|dsrip|dvd|dvdrip|dvdscr|dvdscreener|screener|dvdivx|fs|hdtv|hdrip|hdtvrip|multisubs|ntsc|ogg|ogm|pdtv|repack|rerip|cd[1-9]|r3|r5|bd5|bd|se|svcd|read.nfo|nfofix|ws|telesync|ts|telecine|tc|brrip|bdrip|480p|480i|576p|576i|720p|720i|1080p|1080i|2160p|hrhd|hrhdtv|hddvd|bluray|blu-ray|x264|x265|h264|xvid|xvidvd|www.www|AAC";
+  private static final String WORDS_ALSO_USED_AS_TITLES =
+      "custom|dutch|cam|fragment|internal|limited|pal|proper|retail|swedish|german|unrated|xxx|\\[.*]";
   private static final Pattern KNOWN_WORD_EXCLUSIONS_REGEX =
       Pattern.compile(
-          "[ _,.()\\[\\]\\-](3d|sbs|tab|hsbs|htab|mvc|HDR|HDC|UHD|UltraHD|4k|ac3|dts|custom|dc|divx|divx5|dsr|dsrip|dutch|dvd|dvdrip|dvdscr|dvdscreener|screener|dvdivx|cam|fragment|fs|hdtv|hdrip|hdtvrip|internal|limited|multisubs|ntsc|ogg|ogm|pal|pdtv|proper|repack|rerip|retail|cd[1-9]|r3|r5|bd5|bd|se|svcd|swedish|german|read.nfo|nfofix|unrated|ws|telesync|ts|telecine|tc|brrip|bdrip|480p|480i|576p|576i|720p|720i|1080p|1080i|2160p|hrhd|hrhdtv|hddvd|bluray|blu-ray|x264|x265|h264|xvid|xvidvd|xxx|www.www|AAC|\\[.*])([ _,.()\\[\\]\\-]|$)",
+          "%s(%s|%s)(%s|$)"
+              .formatted(
+                  WORD_SEPARATOR, TECHNICAL_WORDS, WORDS_ALSO_USED_AS_TITLES, WORD_SEPARATOR),
           Pattern.CASE_INSENSITIVE);
+  private static final Pattern LEADING_TECHNICAL_WORD_REGEX =
+      Pattern.compile(
+          "^(%s)(%s|$)".formatted(TECHNICAL_WORDS, WORD_SEPARATOR), Pattern.CASE_INSENSITIVE);
 
   private final VideoExtensionValidator videoExtensionValidator;
 
@@ -78,13 +88,13 @@ public class DefaultVideoFileMetadataParser implements MetadataParser<VideoFileP
 
     return Optional.of(
         VideoFileParserResult.builder()
-            .title(cleanTitle(metadata))
+            .title(cleanTitle(metadata.rawTitle(), metadata.endsAtYear()))
             .year(cleanYear(metadata.year()))
             .build());
   }
 
   private Optional<VideoFileParserResult> resultFromFilenameAsTitle(String filename) {
-    var cleanedInput = cleanTitle(new ExtractedMetadata(filename, null, false));
+    var cleanedInput = cleanTitle(filename, false);
 
     if (StringUtils.isBlank(cleanedInput)) {
       return Optional.empty();
@@ -199,8 +209,7 @@ public class DefaultVideoFileMetadataParser implements MetadataParser<VideoFileP
     return INVALID_YEAR_SUFFIX_REGEX.matcher(filename.substring(yearEnd)).lookingAt();
   }
 
-  private String cleanTitle(ExtractedMetadata metadata) {
-    var rawTitle = metadata.rawTitle();
+  private String cleanTitle(String rawTitle, boolean endsAtYear) {
     var parts = EXTERNAL_ID_TAG.split(rawTitle, -1);
 
     if (parts.length == 1) {
@@ -208,7 +217,7 @@ public class DefaultVideoFileMetadataParser implements MetadataParser<VideoFileP
     }
 
     // With no year behind it, the text after the last id can be release information such as 1080p.
-    var titleParts = metadata.endsAtYear() ? parts.length : parts.length - 1;
+    var titleParts = endsAtYear ? parts.length : parts.length - 1;
 
     return IntStream.range(0, parts.length)
         .mapToObj(index -> cleanTextAroundIds(parts, index))
@@ -223,7 +232,9 @@ public class DefaultVideoFileMetadataParser implements MetadataParser<VideoFileP
     return titleParts
         .map(text -> StringUtils.stripStart(text, TEXT_AFTER_ID_STARTS))
         .map(text -> StringUtils.stripEnd(text, TITLE_BEFORE_ID_ENDINGS))
+        .filter(text -> !LEADING_TECHNICAL_WORD_REGEX.matcher(text).find())
         .map(this::cleanTitlePart)
+        .map(title -> StringUtils.stripStart(title, TEXT_AFTER_ID_STARTS))
         .map(title -> StringUtils.stripEnd(title, TEXT_BEFORE_ID_ENDINGS))
         .filter(StringUtils::isNotBlank)
         .findFirst();

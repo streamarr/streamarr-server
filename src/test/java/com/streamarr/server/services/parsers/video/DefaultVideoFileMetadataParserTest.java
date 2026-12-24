@@ -125,7 +125,8 @@ class DefaultVideoFileMetadataParserTest {
         "{tmdb-2024} - Harbor (1987).mkv",
         "( {tmdb-2024} ) Harbor (1987).mkv",
         "{{tmdb-2024}} Harbor (1987).mkv",
-        "{{tmdb-2024}} [Group] Harbor (1987).mkv"
+        "{{tmdb-2024}} [Group] Harbor (1987).mkv",
+        "{tmdb-2024} - [Group] - Harbor (1987).mkv"
       })
   @DisplayName(
       "Should keep the title and release year when a provider id sits anywhere around them")
@@ -161,7 +162,8 @@ class DefaultVideoFileMetadataParserTest {
     "[REC]_[tmdb-2024] (1987).mkv, [REC]",
     "{tmdb-2024}.[REC].1987.mkv, [REC]",
     "{tmdb-2024}.Cam.1987.mkv, Cam",
-    "{tmdb-2024}_Cam_(1987).mkv, Cam"
+    "{tmdb-2024}_Cam_(1987).mkv, Cam",
+    "{tmdb-2024}.xXx.1987.1080p.mkv, xXx"
   })
   @DisplayName("Should keep the title when it looks like a release tag beside a provider id")
   void shouldKeepTitleWhenItLooksLikeReleaseTagBesideProviderId(String filename, String title) {
