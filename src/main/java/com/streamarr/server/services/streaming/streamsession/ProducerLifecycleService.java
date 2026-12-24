@@ -570,7 +570,7 @@ public class ProducerLifecycleService {
           var request =
               SegmentRequest.builder()
                   .registration(registration)
-                  .variantLabel(requestedVariantOr(registration))
+                  .variantLabel(variantForAudio(registration))
                   .segmentName(storedName)
                   .audioRenditionStreamIndex(OptionalInt.of(streamIndex))
                   .arrival(requestArrivals.incrementAndGet())
@@ -602,20 +602,30 @@ public class ProducerLifecycleService {
 
     return SegmentRequest.builder()
         .registration(request.registration())
-        .variantLabel(requestedVariantOr(request.registration()))
+        .variantLabel(variantForAudio(request.registration()))
         .segmentName(request.segmentName())
         .audioRenditionStreamIndex(request.audioRenditionStreamIndex())
         .arrival(request.arrival())
         .build();
   }
 
-  // The requested variant of the session, or the default variant once the session is gone, so a
+  // Before the first media-segment request, the variant that the server started under the upload
+  // budget. Otherwise the requested variant, or the default variant once the session is gone, so a
   // stored rendition segment still serves and recovery then answers SESSION_GONE.
-  private String requestedVariantOr(StreamSessionRegistration registration) {
+  private String variantForAudio(StreamSessionRegistration registration) {
     return runtimeRegistry
         .find(registration)
-        .map(this::requestedVariant)
+        .map(session ->
+            startedBeforeTheFirstMediaRequest(registration)
+                .orElseGet(() -> requestedVariant(session)))
         .orElse(StreamSession.defaultVariant());
+  }
+
+  private Optional<String> startedBeforeTheFirstMediaRequest(
+      StreamSessionRegistration registration) {
+    return switchesOf(registration)
+        .filter(switches -> switches.selection().isEmpty())
+        .flatMap(VariantSwitches::playlistPlaceHolder);
   }
 
   /**

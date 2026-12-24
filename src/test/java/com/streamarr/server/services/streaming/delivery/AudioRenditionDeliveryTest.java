@@ -4,7 +4,6 @@ import static com.streamarr.server.fixtures.MediaSegmentUploadFixture.publishedB
 import static com.streamarr.server.fixtures.MediaSegmentUploadFixture.reportProgressBefore;
 import static com.streamarr.server.fixtures.Registrations.reg;
 import static com.streamarr.server.fixtures.StreamSessionFixture.defaultLadderSessionBuilder;
-import static com.streamarr.server.fixtures.StreamSessionFixture.firstListedVariant;
 import static com.streamarr.server.fixtures.StreamSessionFixture.fullTranscodeDecision;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
@@ -96,9 +95,14 @@ class AudioRenditionDeliveryTest {
     requests.forEach(BoundedTask::close);
   }
 
-  // A ladder session whose audio tracks 1 and 2 are audio renditions, and whose first-listed
-  // variant, 480p, runs from segment 0.
+  // The first-listed variant, 480p, runs from segment 0.
   private UUID startedRenditionsSession() {
+    return startedRenditionsSession("480p");
+  }
+
+  // A ladder session whose audio tracks 1 and 2 are audio renditions, and whose variant with this
+  // label runs from segment 0.
+  private UUID startedRenditionsSession(String variantLabel) {
     var session =
         defaultLadderSessionBuilder()
             .transcodeDecision(
@@ -106,7 +110,7 @@ class AudioRenditionDeliveryTest {
             .build();
     runtimeRegistry.register(session);
     sessionIds.add(session.getStreamSessionId());
-    lifecycle.startListedVariant(session, firstListedVariant(session));
+    lifecycle.startListedVariant(session, variantLabel);
     return session.getStreamSessionId();
   }
 
@@ -309,6 +313,23 @@ class AudioRenditionDeliveryTest {
 
     assertThat(answer(delivery)).isInstanceOf(SegmentDelivery.Ready.class);
     assertThat(starts(sessionId)).containsExactly("480p@0", "480p@100");
+  }
+
+  // The upload budget left the first-listed 480p out, so creation started 360p (ADR 0104).
+  @Test
+  @DisplayName(
+      "Should relocate the variant that creation started under the upload budget, and start no other"
+          + " variant, when an audio rendition's segment lies far ahead of its job attempt and the"
+          + " player has requested no video segment")
+  void shouldRelocateTheVariantThatTheBudgetStartedToAFarAudioSegmentBeforeAnyVideoRequest()
+      throws Exception {
+    var sessionId = startedRenditionsSession("360p");
+
+    var delivery = relocatingAudio(sessionId, OTHER_TRACK, "segment100.m4s");
+    uploadRendition(sessionId, OTHER_TRACK, "segment100.m4s");
+
+    assertThat(answer(delivery)).isInstanceOf(SegmentDelivery.Ready.class);
+    assertThat(starts(sessionId)).containsExactly("360p@0", "360p@100");
   }
 
   @Test
