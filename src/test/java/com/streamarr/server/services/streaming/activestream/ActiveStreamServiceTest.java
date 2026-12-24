@@ -450,6 +450,21 @@ class ActiveStreamServiceTest {
     assertThat(stream.producedRange()).contains(rangeOf(24, 54));
   }
 
+  // The upload budget left the first-listed 1080p out, so creation started 720p (ADR 0104).
+  @Test
+  @DisplayName(
+      "Should report the produced range of the variant that creation started under the upload"
+          + " budget when the player has requested no media segment")
+  void shouldReportTheRangeOfTheVariantThatTheBudgetStartedWhenThePlayerRequestedNoMediaSegment() {
+    var session = playingLadderSessionWithStoredSegments();
+    producerLifecycle.startListedVariant(
+        registry.find(session.registration()).orElseThrow(), "720p");
+
+    var stream = service.activeStream(session.playbackSessionId()).orElseThrow();
+
+    assertThat(stream.producedRange()).contains(rangeOf(24, 54));
+  }
+
   private record PlayingSession(UUID playbackSessionId, StreamSessionRegistration registration) {}
 
   // 1080p, listed first, holds only media segment 6; 720p holds media segments 4 to 8.

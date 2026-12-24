@@ -861,9 +861,9 @@ public class ProducerLifecycleService {
   }
 
   /**
-   * The media time the requested variant's stored segments cover without a gap around the position;
-   * the requested variant is the newest media-segment request's, else the first listed. Empty for
-   * direct play and when the segment holding the position is not stored.
+   * The media time that the stored segments of one variant cover without a gap around the position:
+   * the requested variant, or before the first media-segment request the one that the upload budget
+   * started. Empty for direct play and when the segment holding the position is not stored.
    */
   public Optional<MediaTimeRange> producedRangeAround(
       @NonNull StreamSession session, @NonNull Duration position) {
@@ -871,7 +871,7 @@ public class ProducerLifecycleService {
       return Optional.empty();
     }
 
-    return media.of(session, requestedVariant(session)).producedRangeAround(position);
+    return media.of(session, startedOrRequestedVariant(session)).producedRangeAround(position);
   }
 
   /**
