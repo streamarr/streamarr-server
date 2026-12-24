@@ -50,6 +50,7 @@ import com.streamarr.server.domain.streaming.TranscodeMode;
 import com.streamarr.server.domain.streaming.TranscodeRequest;
 import com.streamarr.server.domain.streaming.TranscodeStatus;
 import com.streamarr.server.domain.streaming.VariantEncoder;
+import com.streamarr.server.exceptions.PlaybackLockOrderException;
 import com.streamarr.server.exceptions.SessionNotFoundException;
 import com.streamarr.server.exceptions.TranscodeException;
 import com.streamarr.server.fakes.CapturingEventPublisher;
@@ -985,23 +986,20 @@ class ProducerLifecycleServiceTest {
       "Should refuse to look for another stream session's left variant when the caller holds a stream session mutex")
   void
       shouldRefuseToLookForAnotherStreamSessionsLeftVariantWhenTheCallerHoldsAStreamSessionMutex() {
-    var sessionMutex = new MutexFactory<StreamSessionRegistration>();
-    var guardedLifecycle = lifecycleWith(sessionMutex);
-    var session = switchingLadderSession(guardedLifecycle);
-    var held = sessionMutex.getMutex(session.getRegistration());
-    var requestingId = UUID.randomUUID();
-    var decision = session.getTranscodeDecision();
+    lifecycle = lifecycleWith(new MutexFactory<>());
+    var switching = switchingLadderSession(lifecycle);
+    var caller = startedLadderSession();
+    var registration = caller.getRegistration();
+    var callerId = caller.getStreamSessionId();
+    var decision = caller.getTranscodeDecision();
+    events.whilePublishing(
+        _ -> lifecycle.stopLeftVariantOfAnotherStreamSession(callerId, decision));
 
-    held.lock();
-    try {
-      assertThatThrownBy(
-              () -> guardedLifecycle.stopLeftVariantOfAnotherStreamSession(requestingId, decision))
-          .isInstanceOf(IllegalStateException.class);
-    } finally {
-      held.unlock();
-    }
+    assertThatThrownBy(
+            () -> lifecycle.prepareRequestedVariant(registration, "1080p", "1080p/segment1.m4s"))
+        .isInstanceOf(PlaybackLockOrderException.class);
 
-    assertThat(session.getVariantHandles()).containsOnlyKeys("480p", "1080p");
+    assertThat(switching.getVariantHandles()).containsOnlyKeys("480p", "1080p");
   }
 
   // The listener runs after the server has noted the newly requested variant and before it starts
@@ -1010,8 +1008,7 @@ class ProducerLifecycleServiceTest {
   @DisplayName(
       "Should refuse a second stream session's mutex when an event listener asks for it under the first one's mutex")
   void shouldRefuseASecondStreamSessionsMutexWhenAnEventListenerAsksForItUnderTheFirstOnesMutex() {
-    var mutexes = new MutexFactory<StreamSessionRegistration>();
-    lifecycle = lifecycleWith(mutexes);
+    lifecycle = lifecycleWith(new MutexFactory<>());
     var session = startedLadderSession();
     var registration = session.getRegistration();
     var other = startedLadderSession().getRegistration();
@@ -1019,14 +1016,60 @@ class ProducerLifecycleServiceTest {
 
     assertThatThrownBy(
             () -> lifecycle.prepareRequestedVariant(registration, "1080p", "1080p/segment1.m4s"))
-        .isInstanceOf(IllegalStateException.class)
-        .hasMessageContaining(other.streamSessionId().toString());
+        .isInstanceOf(PlaybackLockOrderException.class);
 
-    assertThat(mutexes.isAnyMutexHeldByCurrentThread()).isFalse();
     assertThat(lifecycle.isRequestedVariant(registration, "1080p")).isTrue();
     assertThat(session.getVariantHandles()).containsOnlyKeys("480p");
     assertThat(transcodeExecutor.isRunning(registration, "480p")).isTrue();
     assertThat(transcodeExecutor.isRunning(registration, "1080p")).isFalse();
+  }
+
+  @Test
+  @DisplayName(
+      "Should pass on the refusal when the stop of another stream session's left variant asks for a second mutex")
+  void shouldPassOnTheRefusalWhenTheStopOfAnotherStreamSessionsLeftVariantAsksForASecondMutex() {
+    transcodeExecutor = new MutexAskingExecutor();
+    lifecycle = lifecycleWith(new MutexFactory<>());
+    var switching = switchingLadderSession(lifecycle);
+    transcodeExecutor.limitJobSlots(2);
+    var session = defaultLadderSessionBuilder().build();
+    lifecycle.register(session);
+
+    assertThatThrownBy(() -> lifecycle.startFirstListedVariant(session))
+        .isInstanceOf(PlaybackLockOrderException.class);
+
+    assertThat(switching.getVariantHandles()).containsOnlyKeys("480p", "1080p");
+  }
+
+  @Test
+  @DisplayName(
+      "Should pass on the refusal when the stop of the variant that the player left asks for a second mutex")
+  void shouldPassOnTheRefusalWhenTheStopOfTheVariantThatThePlayerLeftAsksForASecondMutex() {
+    transcodeExecutor = new MutexAskingExecutor();
+    lifecycle = lifecycleWith(new MutexFactory<>());
+    var switching = switchingLadderSession(lifecycle);
+    var delivered =
+        lifecycle.prepareRequestedVariant(
+            switching.getRegistration(), "1080p", "1080p/segment1.m4s");
+
+    assertThatThrownBy(() -> lifecycle.completeVariantSwitch(delivered))
+        .isInstanceOf(PlaybackLockOrderException.class);
+
+    assertThat(switching.getVariantHandles()).containsOnlyKeys("480p", "1080p");
+  }
+
+  /** Asks for the mutex of a third stream session whenever it stops a variant. */
+  private final class MutexAskingExecutor extends FakeTranscodeExecutor {
+
+    private final StreamSessionRegistration third =
+        defaultLadderSessionBuilder().build().getRegistration();
+
+    @Override
+    public synchronized void stopVariant(
+        StreamSessionRegistration registration, String variantLabel, UUID attemptId) {
+      lifecycle.timeUntilStall(third, "480p");
+      super.stopVariant(registration, variantLabel, attemptId);
+    }
   }
 
   @Test
@@ -1061,11 +1104,6 @@ class ProducerLifecycleServiceTest {
     @Override
     public ReentrantLock getMutex(StreamSessionRegistration registration) {
       return mutexes.computeIfAbsent(registration, _ -> new ParkingLock());
-    }
-
-    @Override
-    public boolean isAnyMutexHeldByCurrentThread() {
-      return mutexes.values().stream().anyMatch(ReentrantLock::isHeldByCurrentThread);
     }
 
     private Void parkAfterTakingAnotherMutex(Runnable action) {

@@ -78,6 +78,11 @@ public final class FakeCreatingStreamingService implements StreamingService {
     whileNextSessionStarts = callback;
   }
 
+  /** Every later start of a stream session again runs {@code action} before it registers. */
+  public void whileStartingAgain(Runnable action) {
+    streams.whileStartingAgain(action);
+  }
+
   /** The stream session leaves, then its cleanup throws, as in the streaming service. */
   public void failNextEnd(UUID sessionId) {
     failingEnds.add(sessionId);

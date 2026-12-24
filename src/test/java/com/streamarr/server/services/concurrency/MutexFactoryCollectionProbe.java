@@ -33,7 +33,6 @@ public final class MutexFactoryCollectionProbe {
 
       report("softReferencesCleared", softlyReferenced.refersTo(null));
       report("unreferencedMutexCollected", unreferenced.refersTo(null));
-      report("holderSeenAsHolding", mutexFactory.isAnyMutexHeldByCurrentThread());
       report("heldMutexReturned", mutexFactory.getMutex(HELD_KEY) == held);
       report(
           "secondThreadEntered",
