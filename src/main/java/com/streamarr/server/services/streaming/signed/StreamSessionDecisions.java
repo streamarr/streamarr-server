@@ -98,11 +98,12 @@ final class StreamSessionDecisions {
   }
 
   private static SignedDecisions.Video videoOf(TranscodeDecision decision) {
+    var encode = decision.lowerVariantDecision().orElse(decision);
     return SignedDecisions.Video.builder()
-        .encodeCodecProfile(decision.encodeCodecProfile())
-        .encodeRange(decision.videoEncodeFormat().range())
-        .encodeBitDepth(decision.videoEncodeFormat().bitDepth())
-        .softwareEncoder(decision.softwareEncoder())
+        .encodeCodecProfile(encode.encodeCodecProfile())
+        .encodeRange(encode.videoEncodeFormat().range())
+        .encodeBitDepth(encode.videoEncodeFormat().bitDepth())
+        .softwareEncoder(encode.softwareEncoder())
         .bitstreamRewrites(decision.videoBitstreamRewrites())
         .dolbyVisionOutput(
             decision
