@@ -671,25 +671,36 @@
       ]
     },
     {
-      "name": "an ancestor error protects every placement",
+      "name": "an edge whose card lost a field keeps the item's place while its sibling applies",
       "placements": [
         {
-          "__typename": "RemovedFromList",
-          "nodeId": "a"
+          "__typename": "ContinueWatchingEdge",
+          "orderKey": "z",
+          "node": {
+            "id": "a",
+            "selectedProfileState": null
+          }
         },
         {
-          "__typename": "RemovedFromList",
-          "nodeId": "b"
+          "__typename": "ContinueWatchingEdge",
+          "orderKey": "aa",
+          "node": {
+            "id": "c"
+          }
         }
       ],
       "errorPaths": [
         [
           "watchStateChanged",
-          "continueWatching"
+          "continueWatching",
+          0,
+          "node",
+          "selectedProfileState"
         ]
       ],
       "expected": [
         "a",
+        "c",
         "b"
       ]
     },
