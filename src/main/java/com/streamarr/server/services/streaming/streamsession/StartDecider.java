@@ -164,7 +164,7 @@ final class StartDecider {
     var candidate =
         transcodeDecisionService
             .decide(request)
-            .or(() -> finishedEncodeCandidate(command, request));
+            .or(() -> encodeCandidateAtOrPastMediaEnd(command, request));
     if (candidate.isPresent()) {
       return decideWith(command, request, candidate.get());
     }
@@ -240,7 +240,7 @@ final class StartDecider {
 
   private StartDecision decideAdmitted(
       CreateStreamSessionCommand command, TranscodeDecisionRequest request, Admission admission) {
-    if (resumesPastMediaEnd(command, request, admission.decision())) {
+    if (startsAtOrPastMediaEnd(command, request, admission.decision())) {
       return plan(command, request, admission);
     }
 
@@ -332,7 +332,7 @@ final class StartDecider {
 
   // Every playlist of an HLS stream session ends at its media end, which can lie before or after
   // the duration that the container header states.
-  private boolean resumesPastMediaEnd(
+  private boolean startsAtOrPastMediaEnd(
       CreateStreamSessionCommand command,
       TranscodeDecisionRequest request,
       TranscodeDecision decision) {
@@ -342,7 +342,7 @@ final class StartDecider {
 
   // A start at or past the media end needs a compatible format's grid, but no free encoder and no
   // room.
-  private Optional<TranscodeDecision> finishedEncodeCandidate(
+  private Optional<TranscodeDecision> encodeCandidateAtOrPastMediaEnd(
       CreateStreamSessionCommand command, TranscodeDecisionRequest request) {
     if (command.startPosition().isEmpty()) {
       return Optional.empty();
@@ -351,7 +351,7 @@ final class StartDecider {
     return verifiedEncodeCandidate(request)
         .filter(decision ->
             playableAdmission(request, decision)
-                .filter(admitted -> resumesPastMediaEnd(command, request, admitted.decision()))
+                .filter(admitted -> startsAtOrPastMediaEnd(command, request, admitted.decision()))
                 .isPresent());
   }
 
@@ -532,8 +532,8 @@ final class StartDecider {
   }
 
   // Every ladder variant runs the encoder a new variant would run now on a free worker that can run
-  // the session. A resume past the media end starts no job (ADR 0064), so a busy such worker's or
-  // one the decision read also serves. The setting gives the preset (ADR 0098).
+  // the session. A start at or past the media end starts no job (ADR 0064), so a busy such worker's
+  // or one the decision read also serves. The setting gives the preset (ADR 0098).
   private Optional<Map<String, VariantEncoder>> chooseVariantEncoders(
       CreateStreamSessionCommand command, TranscodeDecisionRequest request, Admission admission) {
     var decision = admission.decision();
@@ -543,7 +543,7 @@ final class StartDecider {
     }
 
     var encoder = transcodeExecutor.encoders(FREE_NOW, decision).preferredFor(decision);
-    if (resumesPastMediaEnd(command, request, decision)) {
+    if (startsAtOrPastMediaEnd(command, request, decision)) {
       encoder =
           encoder
               .or(() -> transcodeExecutor.encoders(VERIFIED, decision).preferredFor(decision))
