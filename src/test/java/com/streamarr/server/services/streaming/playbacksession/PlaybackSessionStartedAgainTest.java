@@ -521,15 +521,39 @@ class PlaybackSessionStartedAgainTest {
 
   @Test
   @DisplayName(
-      "Should leave no stream session when the server shuts down before the stream session"
-          + " registers again")
-  void shouldLeaveNoStreamSessionWhenTheServerShutsDownBeforeTheStreamSessionRegistersAgain() {
+      "Should start the stream session later and leave nothing behind when the server shuts down"
+          + " before it registers again")
+  void shouldStartItLaterAndLeaveNothingBehindWhenTheServerShutsDownBeforeItRegistersAgain() {
+    var refused = copy(defaultProbeBuilder().build());
+    var command = startAgain(refused);
     streams.whileStartingAgain(service::closeAll);
 
-    service.startAgain(startAgain(copy(defaultProbeBuilder().build())));
+    assertThatThrownBy(() -> service.startAgain(command))
+        .isInstanceOf(StreamSessionStartsLaterException.class);
 
+    service.onStreamSessionTimelineReported(
+        new StreamSessionTimelineReportedEvent(refused.getRegistration()));
     assertThat(service.holds(playbackSessionId)).isFalse();
     assertThat(streams.getAllSessions()).isEmpty();
+    assertThat(events.getEventsOfType(PlaybackSessionChangedEvent.class))
+        .containsExactly(new PlaybackSessionChangedEvent(playbackSessionId));
+  }
+
+  @Test
+  @DisplayName(
+      "Should start the stream session later and name the failure when its start fails during a"
+          + " shutdown")
+  void shouldStartTheStreamSessionLaterAndNameTheFailureWhenItsStartFailsDuringAShutdown() {
+    var command = startAgain(copy(defaultProbeBuilder().build()));
+    var failure = new IllegalStateException("The segment folder is gone");
+    streams.whileStartingAgain(() -> {
+      service.closeAll();
+      throw failure;
+    });
+
+    assertThatThrownBy(() -> service.startAgain(command))
+        .isInstanceOf(StreamSessionStartsLaterException.class)
+        .hasCause(failure);
   }
 
   @Test

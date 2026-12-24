@@ -12,6 +12,7 @@ import static com.streamarr.server.services.streaming.streamsession.ImageSubtitl
 import static com.streamarr.server.support.OutcomeTestSupport.accepted;
 import static com.streamarr.server.support.OutcomeTestSupport.rejectionOf;
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 import com.streamarr.server.domain.language.Language;
 import com.streamarr.server.domain.language.LanguagePreference;
@@ -29,6 +30,7 @@ import com.streamarr.server.domain.streaming.StreamSession;
 import com.streamarr.server.domain.streaming.StreamSessionSubtitles;
 import com.streamarr.server.domain.streaming.SubtitleLayerFormat;
 import com.streamarr.server.domain.streaming.SubtitleRendition;
+import com.streamarr.server.exceptions.PlaybackSessionClosedException;
 import com.streamarr.server.fakes.CapturingEventPublisher;
 import com.streamarr.server.fakes.FakePlaybackAuthorityGate;
 import com.streamarr.server.fakes.MutableClock;
@@ -212,21 +214,34 @@ class StartingSubtitleTrackTest {
     assertThat(playback.activity()).isEmpty();
   }
 
-  // The close ends the playback session's stream sessions before the first one exists.
-  @ParameterizedTest(name = "{0}")
-  @ValueSource(strings = {"its media file closes", "the server shuts down"})
+  // Each close ends the playback session's stream sessions before the first one exists.
+  @Test
   @DisplayName(
-      "Should leave no session open when the start is refused after the playback session closes"
-          + " while its first stream session starts")
-  void shouldLeaveNoStreamSessionWhenTheStartIsRefusedAfterThePlaybackSessionCloses(
-      String closing) {
+      "Should leave no session open when the start is refused after its media file closes while its"
+          + " first stream session starts")
+  void shouldLeaveNoStreamSessionWhenTheStartIsRefusedAfterItsMediaFileCloses() {
     var file = fileWith(subtitleTrack("hdmv_pgs_subtitle"));
     var mediaFileId = rig.storeFile(file.build());
-    whileTheNextStreamSessionStarts = () -> close(closing, mediaFileId);
+    whileTheNextStreamSessionStarts = () -> playback.closeMediaFiles(Set.of(mediaFileId));
 
     var outcome = startOn(file, OptionalInt.of(1));
 
     assertThat(rejectionOf(outcome)).isEqualTo(SUBTITLE_TRACK_NOT_EXTRACTED);
+    assertThat(rig.streamingService().getAllSessions()).isEmpty();
+    assertThat(playback.activity()).isEmpty();
+  }
+
+  @Test
+  @DisplayName(
+      "Should name the shutdown and leave no session open when the server shuts down while a start"
+          + " that names no subtitle track of the file runs")
+  void shouldNameTheShutdownAndLeaveNoStreamSessionWhenTheServerShutsDownDuringARefusedStart() {
+    var file = fileWith(subtitleTrack("hdmv_pgs_subtitle"));
+    whileTheNextStreamSessionStarts = playback::closeAll;
+
+    assertThatThrownBy(() -> startOn(file, OptionalInt.of(1)))
+        .isInstanceOf(PlaybackSessionClosedException.class);
+
     assertThat(rig.streamingService().getAllSessions()).isEmpty();
     assertThat(playback.activity()).isEmpty();
   }
@@ -341,14 +356,6 @@ class StartingSubtitleTrackTest {
     whileTheNextStreamSessionStarts = () -> {};
     interleaved.run();
     return preference;
-  }
-
-  private void close(String closing, UUID mediaFileId) {
-    switch (closing) {
-      case "its media file closes" -> playback.closeMediaFiles(Set.of(mediaFileId));
-      case "the server shuts down" -> playback.closeAll();
-      default -> throw new AssertionError(closing);
-    }
   }
 
   private void failTheCopyOf(PlaybackSessionSnapshot snapshot) {

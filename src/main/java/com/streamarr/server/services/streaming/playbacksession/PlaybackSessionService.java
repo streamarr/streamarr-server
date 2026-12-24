@@ -127,7 +127,19 @@ public class PlaybackSessionService implements AutoCloseable {
       return Outcome.rejected(new StartPlaybackSessionRejection.PlaybackSessionIdInUse());
     }
 
-    var playback = registered.get();
+    var outcome = startTheFirstFormatAttempt(registered.get(), first, command);
+    if (closed) {
+      throw new PlaybackSessionClosedException();
+    }
+
+    return outcome;
+  }
+
+  private Outcome<PlaybackSessionSnapshot, StartPlaybackSessionRejection>
+      startTheFirstFormatAttempt(
+          PlaybackSession playback,
+          PlannedStreamSession first,
+          StartPlaybackSessionCommand command) {
     try {
       var outcome = createStreamSession(playback.commandFor(first));
       return switch (outcome) {
@@ -148,7 +160,7 @@ public class PlaybackSessionService implements AutoCloseable {
       };
     } catch (RuntimeException failure) {
       discardAfterFailure(playback, failure);
-      throw failure;
+      throw closed ? new PlaybackSessionClosedException(failure) : failure;
     }
   }
 
@@ -201,7 +213,8 @@ public class PlaybackSessionService implements AutoCloseable {
   }
 
   // A shutdown marks the service as closed and then closes all that the map holds. A start looks
-  // for the mark only after it claimed its ID, so one of the two always sees the other.
+  // for the mark after it claimed its ID, so one of the two always sees the other, and again at its
+  // end, because a shutdown that began meanwhile ends whatever the start came to.
   private Optional<PlaybackSession> tryRegister(
       PlaybackSession playback, Supplier<RuntimeException> shutdownAnswer) {
     var claimed = tryClaimId(playback);
@@ -227,7 +240,7 @@ public class PlaybackSessionService implements AutoCloseable {
   /**
    * Holds the playback session of a stream session that a stream request rebuilt, then starts that
    * stream session as its ready format attempt (ADR 0119). Starts nothing while this process holds
-   * either, and throws {@link StreamSessionStartsLaterException} once it closed.
+   * either, and throws {@link StreamSessionStartsLaterException} if a shutdown interrupts it.
    */
   public void startAgain(@NonNull StartPlaybackSessionAgainCommand command) {
     var registered = registerAgain(command);
@@ -235,15 +248,21 @@ public class PlaybackSessionService implements AutoCloseable {
       return;
     }
 
-    var playback = registered.get();
+    playAgain(registered.get(), command.streamSession());
+    if (closed) {
+      throw new StreamSessionStartsLaterException();
+    }
+  }
+
+  private void playAgain(PlaybackSession playback, StreamSession session) {
     try {
-      if (!streamingService.startAgain(command.streamSession())) {
+      if (!streamingService.startAgain(session)) {
         forgetQuietly(playback);
         return;
       }
     } catch (RuntimeException failure) {
       discardAfterFailure(playback, failure);
-      throw failure;
+      throw closed ? new StreamSessionStartsLaterException(failure) : failure;
     }
 
     carryOut(playback, playback.apply(new PlaybackSessionEvent.StartedAgain()));

@@ -9,10 +9,12 @@ import static org.awaitility.Awaitility.await;
 
 import com.streamarr.server.domain.streaming.StreamSession;
 import com.streamarr.server.exceptions.PlaybackSessionClosedException;
+import com.streamarr.server.exceptions.SessionNotFoundException;
 import com.streamarr.server.exceptions.StreamSessionStartsLaterException;
 import com.streamarr.server.fakes.CapturingEventPublisher;
 import com.streamarr.server.fakes.FakeCreatingStreamingService;
 import com.streamarr.server.fakes.FakeRuntimeStreamSessionRegistry;
+import com.streamarr.server.services.streaming.CreateStreamSessionRejection;
 import com.streamarr.server.services.streaming.events.PlaybackSessionChangedEvent;
 import com.streamarr.server.support.BoundedTask;
 import com.streamarr.server.support.HangingCleanup;
@@ -21,6 +23,7 @@ import java.util.UUID;
 import java.util.concurrent.atomic.AtomicReference;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Tag;
+import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.EnumSource;
 
@@ -137,6 +140,62 @@ class PlaybackSessionStartDuringShutdownTest {
     assertThatNothingIsLeft();
   }
 
+  @ParameterizedTest(name = "{0}")
+  @EnumSource(PlaybackStart.class)
+  @DisplayName(
+      "Should refuse a start and leave nothing behind when the shutdown begins as the start ends"
+          + " and has yet to close the started playback session")
+  void shouldRefuseAStartAndLeaveNothingBehindWhenTheShutdownBeginsAsTheStartEnds(
+      PlaybackStart start) throws Exception {
+    var first = playUnder(FIRST_ID);
+
+    try (var end = endThatHoldsThePlaybackSessionOf(first)) {
+      var shutdown = shutdownThatBeginsAtTheNextChange();
+
+      assertThatItNamesTheShutdown(answerTo(start, SECOND_ID), start);
+
+      assertThat(service.holds(SECOND_ID)).isTrue();
+      end.finish();
+      shutdown.get().await(BOUND);
+    }
+
+    assertThatNothingIsLeft();
+  }
+
+  // The streaming service throws this when a stream session ends before its first job starts.
+  @Test
+  @DisplayName(
+      "Should name the shutdown when it ends the client's stream session before the first job"
+          + " starts")
+  void shouldNameTheShutdownWhenItEndsTheClientsStreamSessionBeforeTheFirstJobStarts() {
+    var ended = new SessionNotFoundException(UUID.randomUUID());
+    streams.whileNextSessionStarts(() -> {
+      service.closeAll();
+      throw ended;
+    });
+
+    assertThat(answerTo(PlaybackStart.BY_THE_CLIENT, FIRST_ID))
+        .isInstanceOf(PlaybackSessionClosedException.class)
+        .hasCause(ended);
+    assertThatNothingIsLeft();
+  }
+
+  @Test
+  @DisplayName(
+      "Should name the shutdown and not the lack of capacity when the workers leave during the"
+          + " client's start")
+  void shouldNameTheShutdownAndNotTheLackOfCapacityWhenTheWorkersLeaveDuringTheClientsStart() {
+    streams.shapeSessions(session -> {
+      service.closeAll();
+      return session;
+    });
+    streams.rejectNextCreation(new CreateStreamSessionRejection.TranscodeCapacityUnavailable());
+
+    assertThat(answerTo(PlaybackStart.BY_THE_CLIENT, FIRST_ID))
+        .isInstanceOf(PlaybackSessionClosedException.class);
+    assertThatNothingIsLeft();
+  }
+
   private StreamSession playUnder(UUID playbackSessionId) {
     service.start(startPlaybackBuilder().playbackSessionId(playbackSessionId).build());
     return streams.getAllSessions().stream()
@@ -150,6 +209,18 @@ class PlaybackSessionStartDuringShutdownTest {
   private HangingCleanup endThatHoldsThePlaybackSessionOf(StreamSession session) {
     return HangingCleanup.of(
         registry::afterNextConditionalRemoval, () -> endBySweep(streams, service, session));
+  }
+
+  // A start announces its change last. The shutdown then marks the service as closed, and waits for
+  // the first playback session that it closes.
+  private AtomicReference<BoundedTask<?>> shutdownThatBeginsAtTheNextChange() {
+    var shutdown = new AtomicReference<BoundedTask<?>>();
+    events.whilePublishing(_ -> {
+      events.whilePublishing(_ -> {});
+      shutdown.set(BoundedTask.start(service::closeAll));
+      await().atMost(BOUND).until(shutdown.get()::isWaiting);
+    });
+    return shutdown;
   }
 
   private Throwable answerTo(PlaybackStart start, UUID playbackSessionId) {

@@ -2,28 +2,48 @@ package com.streamarr.server.services.streaming.signed;
 
 import static com.streamarr.server.fixtures.PlaybackProbeServiceFixture.playbackProbeServiceBuilder;
 import static com.streamarr.server.fixtures.PlaybackSessionFixture.playbackServiceBuilder;
+import static com.streamarr.server.fixtures.StreamSessionFixture.defaultProbeBuilder;
 import static com.streamarr.server.fixtures.StreamSessionFixture.defaultSessionBuilder;
 import static com.streamarr.server.fixtures.StreamSessionFixture.directPlaySessionBuilder;
+import static com.streamarr.server.fixtures.StreamSessionFixture.identityFor;
 import static com.streamarr.server.support.TokenTestSupport.tokenProperties;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.awaitility.Awaitility.await;
 
 import com.streamarr.server.config.security.TokenCryptoConfig;
+import com.streamarr.server.domain.media.MediaFile;
+import com.streamarr.server.domain.media.ProbeVersion;
+import com.streamarr.server.domain.media.SourceFileSnapshot;
+import com.streamarr.server.domain.streaming.SourceContainer;
 import com.streamarr.server.domain.streaming.StreamDelivery;
 import com.streamarr.server.domain.streaming.StreamSession;
+import com.streamarr.server.domain.streaming.StreamSessionSubtitles;
+import com.streamarr.server.domain.task.ProbePublication;
 import com.streamarr.server.exceptions.StreamSessionStartsLaterException;
+import com.streamarr.server.fakes.CapturingEventPublisher;
 import com.streamarr.server.fakes.FakeCreatingStreamingService;
 import com.streamarr.server.fakes.FakeMediaFileContainerInfoRepository;
 import com.streamarr.server.fakes.FakeMediaFileRepository;
 import com.streamarr.server.fakes.FakePlaybackAuthorityGate;
 import com.streamarr.server.fakes.FakeTranscodeExecutor;
 import com.streamarr.server.fixtures.AuthenticatedIdentityFixture;
+import com.streamarr.server.fixtures.ProbeFixture;
 import com.streamarr.server.properties.StreamingProperties;
 import com.streamarr.server.services.auth.AuthenticatedIdentity;
+import com.streamarr.server.services.filepath.FilepathCodec;
+import com.streamarr.server.services.mutation.Outcome;
 import com.streamarr.server.services.streaming.StreamRequestUrl;
 import com.streamarr.server.services.streaming.delivery.HeldSegmentRequests;
+import com.streamarr.server.services.streaming.events.PlaybackSessionChangedEvent;
+import com.streamarr.server.services.streaming.playbacksession.PlaybackSessionRequest;
+import com.streamarr.server.services.streaming.playbacksession.PlaybackSessionService;
+import com.streamarr.server.services.streaming.probe.PlaybackProbeService;
 import com.streamarr.server.support.BoundedTask;
+import java.io.IOException;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.nio.file.attribute.BasicFileAttributes;
 import java.time.Clock;
 import java.time.Duration;
 import java.util.Optional;
@@ -33,6 +53,7 @@ import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.io.TempDir;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.EnumSource;
 
@@ -45,7 +66,16 @@ class StreamSessionRestartsTest {
   private final CountDownLatch checksAuthority = new CountDownLatch(1);
   private final CountDownLatch authorityAnswers = new CountDownLatch(1);
 
+  private final CapturingEventPublisher events = new CapturingEventPublisher();
+  private final FakeMediaFileRepository mediaFiles = new FakeMediaFileRepository();
+  private final FakeMediaFileContainerInfoRepository probeResults =
+      new FakeMediaFileContainerInfoRepository();
+  private final PlaybackProbeService probes = playbackProbeServiceBuilder(probeResults).build();
+
+  @TempDir private Path directory;
+
   private FakeCreatingStreamingService streams;
+  private PlaybackSessionService playbackSessions;
   private HeldSegmentRequests heldRequests;
   private SignedDecisionsService signedDecisions;
   private StreamSessionRestarts restarts;
@@ -59,17 +89,16 @@ class StreamSessionRestartsTest {
     signedDecisions = signedDecisionsService(properties);
     var authorityGate = new FakePlaybackAuthorityGate();
     authorityGate.onNextCheck(this::holdAuthorityCheck);
+    playbackSessions = playbackServiceBuilder(streams).eventPublisher(events).build();
     restarts =
         new StreamSessionRestarts(
             signedDecisions,
             streams,
-            playbackServiceBuilder(streams).build(),
+            playbackSessions,
             authorityGate,
-            new FakeMediaFileRepository(),
-            playbackProbeServiceBuilder(new FakeMediaFileContainerInfoRepository()).build(),
-            (_, _) -> {
-              throw new AssertionError("No restart reaches the subtitles");
-            },
+            mediaFiles,
+            probes,
+            (_, _) -> StreamSessionSubtitles.none(),
             executor,
             heldRequests,
             properties,
@@ -164,6 +193,70 @@ class StreamSessionRestartsTest {
     }
   }
 
+  @ParameterizedTest(name = "{0}")
+  @EnumSource(RestartMoment.class)
+  @DisplayName(
+      "Should let the request retry and leave nothing behind when the server shuts down during its"
+          + " restart")
+  void shouldLetTheRequestRetryAndLeaveNothingBehindWhenTheServerShutsDownDuringItsRestart(
+      RestartMoment moment) throws Exception {
+    var missing = missingSessionWithAStoredSource();
+    atThe(moment, playbackSessions::close);
+
+    try (var restarting = request(missing)) {
+      authorityAnswers.countDown();
+
+      assertThatThrownBy(() -> restarting.await(BOUND))
+          .isInstanceOf(StreamSessionStartsLaterException.class);
+    }
+
+    assertThatItStartedAndLeftNothingBehind(missing);
+  }
+
+  @ParameterizedTest(name = "{0}")
+  @EnumSource(RestartMoment.class)
+  @DisplayName(
+      "Should refuse the request and leave nothing behind when the client stops the playback"
+          + " session during its restart")
+  void shouldRefuseTheRequestAndLeaveNothingBehindWhenTheClientStopsPlaybackDuringItsRestart(
+      RestartMoment moment) throws Exception {
+    var missing = missingSessionWithAStoredSource();
+    var stopped =
+        new PlaybackSessionRequest(
+            missing.getPlaybackSessionId(), identityFor(missing.getAuthority()));
+    atThe(moment, () -> playbackSessions.close(stopped));
+
+    try (var restarting = request(missing)) {
+      authorityAnswers.countDown();
+
+      assertThat(restarting.await(BOUND)).isFalse();
+    }
+
+    assertThatItStartedAndLeftNothingBehind(missing);
+  }
+
+  private enum RestartMoment {
+    BEFORE_THE_STREAM_SESSION_REGISTERS,
+    WHEN_THE_RESTART_IS_ANNOUNCED
+  }
+
+  private void atThe(RestartMoment moment, Runnable action) {
+    switch (moment) {
+      case BEFORE_THE_STREAM_SESSION_REGISTERS -> streams.whileStartingAgain(action);
+      case WHEN_THE_RESTART_IS_ANNOUNCED -> events.whilePublishing(_ -> action.run());
+    }
+  }
+
+  // Only a playback session that the restart held announces a change.
+  private void assertThatItStartedAndLeftNothingBehind(StreamSession missing) {
+    assertThat(events.getEventsOfType(PlaybackSessionChangedEvent.class))
+        .isNotEmpty()
+        .containsOnly(new PlaybackSessionChangedEvent(missing.getPlaybackSessionId()));
+    assertThat(playbackSessions.holds(missing.getPlaybackSessionId())).isFalse();
+    assertThat(playbackSessions.activity()).isEmpty();
+    assertThat(streams.getAllSessions()).isEmpty();
+  }
+
   private void awaitAuthorityCheck() throws InterruptedException {
     assertThat(checksAuthority.await(BOUND.toSeconds(), TimeUnit.SECONDS)).isTrue();
   }
@@ -207,8 +300,37 @@ class StreamSessionRestartsTest {
     var authority = session.getAuthority();
     return AuthenticatedIdentityFixture.defaultIdentityBuilder()
         .accountId(authority.accountId())
+        .authSessionId(authority.authSessionId())
+        .householdId(authority.householdId())
+        .contextHouseholdId(authority.householdId())
         .profileId(authority.profileId())
         .streamSessionId(session.getStreamSessionId())
+        .build();
+  }
+
+  // Its signed decisions name the source file as it is stored, so it can start again.
+  private StreamSession missingSessionWithAStoredSource() throws IOException {
+    var source = Files.write(directory.resolve("movie.mkv"), new byte[] {1, 2, 3, 4});
+    var mediaFile =
+        mediaFiles.save(MediaFile.builder().filepathUri(FilepathCodec.encode(source)).build());
+    var probe = defaultProbeBuilder().containerFormat(Optional.of("matroska,webm")).build();
+    probeResults.publish(
+        ProbePublication.builder()
+            .mediaFileId(mediaFile.getId())
+            .snapshot(
+                SourceFileSnapshot.of(Files.readAttributes(source, BasicFileAttributes.class)))
+            .probeVersion(ProbeVersion.CURRENT)
+            .outcome(ProbeFixture.completeProbe(probe))
+            .build());
+    if (!(probes.read(mediaFile.getId()) instanceof Outcome.Accepted(var stored))) {
+      throw new AssertionError("The stored probe does not play");
+    }
+
+    return directPlaySessionBuilder()
+        .mediaFileId(mediaFile.getId())
+        .sourcePath(source)
+        .sourceContainer(SourceContainer.MATROSKA)
+        .mediaProbe(stored)
         .build();
   }
 
