@@ -32,11 +32,14 @@ import com.streamarr.server.services.streaming.events.TerminalTranscodeFailureEv
 import com.streamarr.server.services.streaming.events.VariantRecoveryExhaustedEvent;
 import com.streamarr.server.services.streaming.events.VideoCopyOutputMismatchEvent;
 import java.time.Duration;
+import java.util.ArrayDeque;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Optional;
 import java.util.Set;
 import java.util.UUID;
+import java.util.concurrent.Executor;
+import java.util.concurrent.atomic.AtomicReference;
 import java.util.function.BiConsumer;
 import java.util.stream.Stream;
 import org.junit.jupiter.api.BeforeEach;
@@ -68,9 +71,10 @@ class LowerVariantFailureTest {
 
   private final FakeCreatingStreamingService streams = new FakeCreatingStreamingService();
   private final List<CreateStreamSessionCommand> commands = new ArrayList<>();
-  private final PlaybackSessionService playback =
-      playbackServiceBuilder(streams).maximumFormatAttempts(4).build();
   private final StartPlaybackSessionCommand start = startPlaybackBuilder().build();
+  // What a subscriber reads at each change that the server announces.
+  private final List<PlaybackSessionSnapshot> observed = new ArrayList<>();
+  private final PlaybackSessionService playback = playbackOn(Runnable::run);
   private boolean copiesTheSource = true;
 
   @BeforeEach
@@ -87,6 +91,23 @@ class LowerVariantFailureTest {
                   .build())
           .variants(decided.getVariants());
     });
+  }
+
+  // Each start that no call waits for runs on the executor.
+  private PlaybackSessionService playbackOn(Executor formatAttempts) {
+    var service = new AtomicReference<PlaybackSessionService>();
+    var subscription =
+        PlaybackSessionRequest.builder()
+            .playbackSessionId(start.playbackSessionId())
+            .identity(start.identity())
+            .build();
+    service.set(
+        playbackServiceBuilder(streams)
+            .executor(formatAttempts)
+            .eventPublisher(_ -> service.get().observe(subscription).ifPresent(observed::add))
+            .maximumFormatAttempts(4)
+            .build());
+    return service.get();
   }
 
   // Auto copies the source beside H.264 lower variants, unless the command rules them or the copy
@@ -437,6 +458,76 @@ class LowerVariantFailureTest {
     assertThat(after.formatAttemptCount()).isEqualTo(1);
     assertThat(after.decisions().getLast().reasons())
         .containsExactly(DecisionReason.LOWER_VARIANT_FAILED);
+  }
+
+  // The first stream session tells what the source offers, and a subscriber reads the playback
+  // session again only at a change.
+  @ParameterizedTest(name = "{0}")
+  @MethodSource("failuresOfALowerVariant")
+  @DisplayName(
+      "Should show the source's choices at every change when a lower variant fails before the"
+          + " stream session is ready")
+  void shouldShowTheSourcesChoicesAtEveryChangeWhenALowerVariantFailsBeforeTheStreamSessionIsReady(
+      BiConsumer<PlaybackSessionService, StreamSession> failure) {
+    streams.whileNextSessionStarts(() -> failure.accept(playback, startingSession()));
+
+    var answer = accepted(playback.start(start));
+
+    assertThat(answer.offeredChoices()).isNotEmpty();
+    assertThat(observed)
+        .isNotEmpty()
+        .allSatisfy(
+            change -> assertThat(change.offeredChoices()).isEqualTo(answer.offeredChoices()));
+    assertThatTheLastChangeShowsTheCopyAlone();
+  }
+
+  @ParameterizedTest(name = "{0}")
+  @MethodSource("failuresOfALowerVariant")
+  @DisplayName(
+      "Should answer with the copy alone that still starts and announce it once it is ready when a"
+          + " lower variant fails before the stream session is ready")
+  void shouldAnswerWithTheCopyAloneThatStillStartsWhenALowerVariantFailsBeforeTheAnswer(
+      BiConsumer<PlaybackSessionService, StreamSession> failure) {
+    var formatAttempts = new ArrayDeque<Runnable>();
+    var queueing = playbackOn(formatAttempts::add);
+    streams.whileNextSessionStarts(() -> failure.accept(queueing, startingSession()));
+
+    var answer = accepted(queueing.start(start));
+    var commandsAtTheAnswer = List.copyOf(commands);
+    formatAttempts.remove().run();
+
+    assertThat(answer.currentFormatAttempt()).isInstanceOf(PlaybackFormatAttempt.Pending.class);
+    assertThat(commandsAtTheAnswer).hasSize(1);
+    assertThat(commands.getLast().registration())
+        .isEqualTo(answer.currentFormatAttempt().registration());
+    assertThatTheLastChangeShowsTheCopyAlone();
+  }
+
+  @ParameterizedTest(name = "{0}")
+  @MethodSource("failuresOfALowerVariant")
+  @DisplayName(
+      "Should announce the copy alone when a lower variant fails after the client got the answer"
+          + " that names the stream session")
+  void shouldAnnounceTheCopyAloneWhenALowerVariantFailsAfterTheClientGotItsAnswer(
+      BiConsumer<PlaybackSessionService, StreamSession> failure) {
+    var answer = accepted(playback.start(start));
+    observed.clear();
+
+    failure.accept(playback, sessionOf(answer));
+
+    assertThat(sessionOf(answer).getVariants()).isNotEmpty();
+    assertThatTheLastChangeShowsTheCopyAlone();
+  }
+
+  private void assertThatTheLastChangeShowsTheCopyAlone() {
+    assertThat(observed)
+        .last()
+        .satisfies(change -> {
+          assertThat(sessionOf(change).getVariants()).isEmpty();
+          assertThat(sessionOf(change).getTranscodeDecision().transcodeMode().copiesVideo())
+              .isTrue();
+          assertThat(change.formatAttemptCount()).isEqualTo(1);
+        });
   }
 
   // The copy can still play the chosen track, so the failure does not fail the switch.
