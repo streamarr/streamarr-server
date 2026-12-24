@@ -785,11 +785,6 @@ class LowerVariantsInTheCopysRangeTest {
     workers.setTargetEncoders(ExecutionTargetId.LOCAL, List.of(encoders));
   }
 
-  // A software AV1 encoder that lists every encode feature.
-  private static WorkerVerifiedEncoder svtAv1() {
-    return encoder("av1", "libsvtav1", EVERY_ENCODE_FEATURE);
-  }
-
   // A hardware AV1 encoder that lists every encode feature, which the codec preference puts first
   // (ADR 0009).
   private static WorkerVerifiedEncoder hardwareAv1() {
