@@ -131,6 +131,7 @@ final class FormatAttemptPlanner {
         .registration(registration)
         .widestVideoFormatConstraint(WIDEST_AFTER_THE_FIRST_FORMAT_ATTEMPT)
         .softwareContinuation(current.softwareContinuation())
+        .withoutLowerVariants(current.withoutLowerVariants())
         .playsWhenCopying(current.choice())
         .budgetUse(BudgetUse.SPENDS_A_FORMAT_ATTEMPT);
   }
@@ -146,6 +147,7 @@ final class FormatAttemptPlanner {
         .registration(registration)
         .widestVideoFormatConstraint(WIDEST_AFTER_THE_FIRST_FORMAT_ATTEMPT)
         .softwareContinuation(basis.softwareContinuation())
+        .withoutLowerVariants(basis.withoutLowerVariants())
         .playsWhenCopying(basis.playing())
         .playsWhenEncoding(encodeChoiceAfter(basis.playing(), track))
         .budgetUse(BudgetUse.SPENDS_NO_FORMAT_ATTEMPT)

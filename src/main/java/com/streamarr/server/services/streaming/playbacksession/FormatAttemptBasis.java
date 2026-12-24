@@ -7,7 +7,7 @@ import lombok.NonNull;
 
 /**
  * What a playback session holds when it plans a stream session and when it starts one. The software
- * continuation and the encode choice are the current attempt's.
+ * continuation, the encode choice and the copy without lower variants are the current attempt's.
  */
 @Builder(toBuilder = true)
 record FormatAttemptBasis(
@@ -15,6 +15,7 @@ record FormatAttemptBasis(
     @NonNull PlayingChoice playing,
     @NonNull PlayingChoice encodeChoice,
     @NonNull Optional<SoftwareContinuation> softwareContinuation,
+    boolean withoutLowerVariants,
     @NonNull ChosenMedia chosenMedia,
     @NonNull FormatFailureHistory formatFailureHistory) {
 
@@ -24,6 +25,7 @@ record FormatAttemptBasis(
         .command(origin.command().orElseThrow())
         .playing(current.choice())
         .encodeChoice(current.encodeChoice())
-        .softwareContinuation(current.softwareContinuation());
+        .softwareContinuation(current.softwareContinuation())
+        .withoutLowerVariants(current.withoutLowerVariants());
   }
 }
