@@ -4035,7 +4035,7 @@ class StreamSessionServiceTest {
     jobAttemptPauser = rig.jobAttemptPauser();
     return streamSessionServiceBuilder()
         .mediaFileRepository(mediaFileRepository)
-        .transcodeExecutor(executor)
+        .connectedWorkers(executor)
         .segmentStore(segmentStore)
         .playbackProbeService(
             playbackProbeServiceBuilder(probeResults)

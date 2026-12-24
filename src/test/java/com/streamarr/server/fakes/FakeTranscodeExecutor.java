@@ -12,6 +12,7 @@ import com.streamarr.server.domain.streaming.TranscodeStatus;
 import com.streamarr.server.domain.streaming.WorkerVerifiedEncoder;
 import com.streamarr.server.exceptions.NoFreeJobSlotException;
 import com.streamarr.server.exceptions.TranscodeException;
+import com.streamarr.server.services.streaming.ConnectedWorkers;
 import com.streamarr.server.services.streaming.LeftVariantStop;
 import com.streamarr.server.services.streaming.StartRefusal;
 import com.streamarr.server.services.streaming.TargetedStart;
@@ -95,8 +96,8 @@ public class FakeTranscodeExecutor implements TranscodeExecutor {
   private final SimpleMeterRegistry heldRequestsMetrics = new SimpleMeterRegistry();
   private final HeldSegmentRequests heldRequests = new HeldSegmentRequests(heldRequestsMetrics);
   private final Object observationMonitor = new Object();
-  private int availableSlots = TranscodeExecutor.UNBOUNDED_SLOTS;
-  private volatile int jobSlots = TranscodeExecutor.UNBOUNDED_SLOTS;
+  private int availableSlots = ConnectedWorkers.UNBOUNDED_SLOTS;
+  private volatile int jobSlots = ConnectedWorkers.UNBOUNDED_SLOTS;
   private final Map<ExecutionTargetId, Integer> jobSlotsByTarget = new ConcurrentHashMap<>();
   private final Map<ExecutionTargetId, Integer> copiesByTarget = new ConcurrentHashMap<>();
   private final Set<ExecutionTargetId> targetsWithoutAudioRenditions =

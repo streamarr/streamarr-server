@@ -84,7 +84,7 @@ class ActiveStreamSnapshotBridgeTest {
     coordinator = rig.coordinator();
     var streaming =
         streamSessionServiceBuilder()
-            .transcodeExecutor(workers)
+            .connectedWorkers(workers)
             .segmentStore(segments)
             .properties(properties)
             .runtimeRegistry(registry)

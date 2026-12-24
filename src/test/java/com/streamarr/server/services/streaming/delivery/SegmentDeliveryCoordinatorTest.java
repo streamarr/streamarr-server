@@ -1644,7 +1644,7 @@ class SegmentDeliveryCoordinatorTest {
     var streamingService =
         streamSessionServiceBuilder()
             .meterRegistry(new SimpleMeterRegistry())
-            .transcodeExecutor(gatingExecutor)
+            .connectedWorkers(gatingExecutor)
             .segmentStore(segmentStore)
             .properties(properties)
             .runtimeRegistry(runtimeRegistry)

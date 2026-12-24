@@ -462,7 +462,7 @@ class AdversarialPlaybackTest {
       return streamSessionServiceBuilder()
           .meterRegistry(new SimpleMeterRegistry())
           .mediaFileRepository(files)
-          .transcodeExecutor(executor)
+          .connectedWorkers(executor)
           .segmentStore(segments)
           .playbackProbeService(
               playbackProbeServiceBuilder(outcomes).eventPublisher(events).build())

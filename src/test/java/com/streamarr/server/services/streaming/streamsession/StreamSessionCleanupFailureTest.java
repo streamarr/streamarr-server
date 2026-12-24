@@ -55,7 +55,7 @@ class StreamSessionCleanupFailureTest {
     coordinator = rig.coordinator();
     streaming =
         streamSessionServiceBuilder()
-            .transcodeExecutor(workers)
+            .connectedWorkers(workers)
             .segmentStore(segments)
             .properties(properties)
             .runtimeRegistry(registry)

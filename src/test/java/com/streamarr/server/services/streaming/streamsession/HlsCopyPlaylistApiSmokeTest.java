@@ -215,7 +215,7 @@ class HlsCopyPlaylistApiSmokeTest {
         streamSessionServiceBuilder()
             .meterRegistry(new SimpleMeterRegistry())
             .mediaFileRepository(mediaFiles)
-            .transcodeExecutor(transcodeExecutor)
+            .connectedWorkers(transcodeExecutor)
             .segmentStore(segmentStore)
             .playbackProbeService(playbackProbeServiceBuilder(probeOutcomes).build())
             .transcodeDecisionService(

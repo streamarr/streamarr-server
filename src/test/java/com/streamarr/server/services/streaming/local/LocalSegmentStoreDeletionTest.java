@@ -591,7 +591,7 @@ class LocalSegmentStoreDeletionTest {
             .build();
     var streaming =
         streamSessionServiceBuilder()
-            .transcodeExecutor(workers)
+            .connectedWorkers(workers)
             .segmentStore(store)
             .properties(properties)
             .runtimeRegistry(registry)

@@ -1143,7 +1143,7 @@ class HdrFormatRecoveryTest {
             .build();
     return streamSessionServiceBuilder()
         .mediaFileRepository(mediaFiles)
-        .transcodeExecutor(workers)
+        .connectedWorkers(workers)
         .segmentStore(segments)
         .playbackProbeService(playbackProbeServiceBuilder(probes).build())
         .transcodeDecisionService(new TranscodeDecisionService(PROPERTIES, meters))

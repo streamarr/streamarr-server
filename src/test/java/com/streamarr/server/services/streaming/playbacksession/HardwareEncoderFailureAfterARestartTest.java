@@ -99,7 +99,7 @@ class HardwareEncoderFailureAfterARestartTest {
     coordinator = rig.coordinator();
     streaming =
         streamSessionServiceBuilder()
-            .transcodeExecutor(workers)
+            .connectedWorkers(workers)
             .segmentStore(segments)
             .properties(PROPERTIES)
             .authorityGate(authorityGate)
