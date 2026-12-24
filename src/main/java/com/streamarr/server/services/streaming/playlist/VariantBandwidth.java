@@ -101,15 +101,22 @@ public record VariantBandwidth(long peak, long average) {
     var average = averageOfEncoded(variant, renditions);
     var losslessPeak =
         largestPeakBesideLossless(
-            renditions,
-            () ->
-                CopyMediaPlaylist.ofEncode(
-                    session.getMediaProbe(), MediaSegmentTimelines.gridOf(session, properties)));
+            renditions, () -> playlistOfTheEncodedVariants(session, properties));
     if (losslessPeak.isEmpty()) {
       return withHeadroom(average);
     }
 
     return besideLossless(variant.videoBitrate(), losslessPeak.getAsLong(), average);
+  }
+
+  // An encoded lower variant beside a copy lists the copy's segments, and so does every rendition
+  // (ADR 0050).
+  private static CopyMediaPlaylist playlistOfTheEncodedVariants(
+      StreamSession session, StreamingProperties properties) {
+    var probe = session.getMediaProbe();
+    return session.getTranscodeDecision().transcodeMode().copiesVideo()
+        ? CopyMediaPlaylist.of(probe, properties)
+        : CopyMediaPlaylist.ofEncode(probe, MediaSegmentTimelines.gridOf(session, properties));
   }
 
   /**
@@ -158,7 +165,7 @@ public record VariantBandwidth(long peak, long average) {
   }
 
   // The largest rendition peak that a variant adds beside a FLAC or ALAC encode, empty without one
-  // (#503). A copied rendition's measured peak reads the encode's segments, which it lists.
+  // (#503). A copied rendition's measured peak reads the segments that it lists.
   private static OptionalLong largestPeakBesideLossless(
       List<CountedAudioRendition> renditions, Supplier<CopyMediaPlaylist> copyPlaylist) {
     if (!CountedAudioRendition.anyLossless(renditions)) {
