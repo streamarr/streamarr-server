@@ -111,8 +111,6 @@ public class ProfileManagerAdministrationService {
             .map(UserAccount::getDisplayName)
             .orElse("");
     var issued = opaqueCodes.issue();
-    // To the microsecond PostgreSQL keeps, so the answer's expiry is the one every read shows.
-    var now = clock.instant().truncatedTo(ChronoUnit.MICROS);
     return mutationTransactions.write(
         () -> {
           // With the invitee's own Profile, in one global order: two Accounts may invite each
@@ -126,6 +124,9 @@ public class ProfileManagerAdministrationService {
             throw new MutationRejection(currentRefusal.get());
           }
 
+          // To the microsecond PostgreSQL keeps, so the answer's expiry is the one every read
+          // shows, and read after the wait for the Profile, in which an invitation may expire.
+          var now = clock.instant().truncatedTo(ChronoUnit.MICROS);
           // Counted under the Profile's lock, which every invitation to it takes first.
           if (invitationRepository.countLivePendingForProfileExceptTo(profileId, address, now)
               >= PENDING_INVITATIONS_PER_PROFILE) {
@@ -222,8 +223,8 @@ public class ProfileManagerAdministrationService {
     }
 
     var invitation = found.get();
-    var now = clock.instant();
-    if (invitation.statusToItsAccountAt(now) != ProfileManagerInvitationStatus.PENDING) {
+    if (invitation.statusToItsAccountAt(clock.instant())
+        != ProfileManagerInvitationStatus.PENDING) {
       return Outcome.rejected(new ManagerRejections.InvitationNotPending());
     }
 
@@ -235,6 +236,8 @@ public class ProfileManagerAdministrationService {
         mutationTransactions.write(
             () -> {
               lockAcceptanceProfiles(invitation);
+              // Read after the wait for the Profiles, in which the invitation may expire.
+              var now = clock.instant();
               if (!stillProposable(invitation)) {
                 invitationLifecycle.tryInvalidatePending(
                     invitation.getId(), LeavingManagerProposals.INVITER_LEFT_REASON, now);

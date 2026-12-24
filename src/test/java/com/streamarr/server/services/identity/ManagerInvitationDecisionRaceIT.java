@@ -1,5 +1,6 @@
 package com.streamarr.server.services.identity;
 
+import static com.streamarr.server.support.PostgresLockTestSupport.awaitWaitersBehind;
 import static com.streamarr.server.support.PostgresLockTestSupport.lockRow;
 import static com.streamarr.server.support.PostgresLockTestSupport.waitersBehind;
 import static org.assertj.core.api.Assertions.assertThat;
@@ -29,6 +30,7 @@ import java.util.List;
 import java.util.UUID;
 import java.util.concurrent.Callable;
 import java.util.concurrent.TimeUnit;
+import java.util.stream.IntStream;
 import javax.sql.DataSource;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
@@ -158,6 +160,42 @@ class ManagerInvitationDecisionRaceIT extends AbstractIntegrationTest {
 
   @Test
   @DisplayName(
+      "Should grant no management when the invitation expires while its acceptance waits for the"
+          + " Profile")
+  void shouldGrantNoManagementWhenTheInvitationExpiresWhileItsAcceptanceWaits() throws Exception {
+    var invitation = invite(mara.account().getEmail());
+
+    var outcome =
+        pastTheExpiryOf(
+            invitation,
+            () -> managerService.acceptManagerInvitation(identity(mara), invitation.getId()));
+
+    assertThat(outcome).isEqualTo(Outcome.rejected(new ManagerRejections.InvitationNotPending()));
+    assertThat(maraManagesAlex()).isFalse();
+  }
+
+  @Test
+  @DisplayName(
+      "Should issue an invitation when one of the ten that wait expires while the invite waits for"
+          + " the Profile")
+  void shouldIssueAnInvitationWhenOneOfTheTenThatWaitExpiresWhileTheInviteWaits() throws Exception {
+    var waiting =
+        IntStream.range(0, 10)
+            .mapToObj(person -> invite("person.%d@example.com".formatted(person)))
+            .toList();
+
+    var outcome =
+        pastTheExpiryOf(
+            waiting.getFirst(),
+            () ->
+                managerService.inviteProfileManager(
+                    identity(sam), alex.getId(), mara.account().getEmail()));
+
+    assertThat(outcome).isInstanceOf(Outcome.Accepted.class);
+  }
+
+  @Test
+  @DisplayName(
       "Should keep one pending invitation when two invites to the same address arrive at once")
   void shouldKeepOnePendingInvitationWhenTwoInvitesToTheSameAddressArriveAtOnce() throws Exception {
     var outcomes =
@@ -216,6 +254,23 @@ class ManagerInvitationDecisionRaceIT extends AbstractIntegrationTest {
         .filteredOn(invitation -> kit.getId().equals(invitation.getProfileId()))
         .extracting(ProfileManagerInvitation::getStatus)
         .containsExactly(ProfileManagerInvitationStatus.PENDING);
+  }
+
+  /**
+   * Starts the write while the invitation is live and holds it at the Profile's row until the clock
+   * has passed the invitation's expiry, which no sweep stores.
+   */
+  private Outcome<?, ?> pastTheExpiryOf(
+      ProfileManagerInvitation invitation, Callable<Outcome<?, ?>> write) throws Exception {
+    try (var executor = TestFixtureWork.newExecutorRunningAsTestFixtureActor();
+        var profileLock = lockRow(row("profile", alex.getId()))) {
+      var writing = executor.submit(write);
+      awaitWaitersBehind(jdbcTemplate, profileLock.backendPid(), 1);
+      clock.advance(Duration.between(clock.instant(), invitation.getExpiresAt().plusSeconds(1)));
+
+      profileLock.release();
+      return writing.get(10, TimeUnit.SECONDS);
+    }
   }
 
   /** Runs both writes while the row is held, waits until both wait behind it, then releases it. */
