@@ -162,12 +162,13 @@ public class ServerUploadBudget implements UploadBudget {
     return averages;
   }
 
-  // Each other playback session counts once, at the highest average bitrate that a player requests
-  // from one of its counted stream sessions. The session's own playback session does not count
-  // (ADR 0104).
+  // Each other playback session counts once against a budget that is on, at the highest average
+  // bitrate that a player requests from one of its counted stream sessions. The session's own
+  // playback session does not count (ADR 0104).
   private long countedBeside(StreamSession session) {
     var averages =
-        countedSessions()
+        runtimeRegistry.findAll().stream()
+            .filter(other -> useOf(other, true) == UploadBudgetUse.COUNTED)
             .filter(other -> !other.getPlaybackSessionId().equals(session.getPlaybackSessionId()))
             .collect(
                 Collectors.toMap(
@@ -183,12 +184,6 @@ public class ServerUploadBudget implements UploadBudget {
     return runtimeRegistry.findAll().stream()
         .filter(session -> !session.isSuspended())
         .filter(session -> session.getNetworkRoute() == route);
-  }
-
-  private Stream<StreamSession> countedSessions() {
-    var on = isOn();
-    return runtimeRegistry.findAll().stream()
-        .filter(session -> useOf(session, on) == UploadBudgetUse.COUNTED);
   }
 
   // The attested route comes first, because it keeps the stream session out whether or not the
