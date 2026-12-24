@@ -55,7 +55,6 @@ public final class ShareErrors {
     };
   }
 
-  /** The share code lifetime and the invitation lifetime refuse a change in the same words. */
   public static ShareCodeLimitOutOfRangeError toShareCodeLimitError(
       ChangeShareCodeLimitRejection rejection) {
     return switch (rejection) {
@@ -68,6 +67,7 @@ public final class ShareErrors {
     };
   }
 
+  /** The share code lifetime and the invitation lifetime refuse a change in the same words. */
   public static LifetimeOutOfRangeError toLifetimeError(ChangeLifetimeRejection rejection) {
     return switch (rejection) {
       case ChangeLifetimeRejection.OutOfRange _ ->
