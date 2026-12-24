@@ -17,6 +17,7 @@ import java.util.EnumMap;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
+import java.util.Objects;
 import java.util.Optional;
 import java.util.Set;
 import java.util.UUID;
@@ -126,6 +127,22 @@ public class MediaFileRepositoryCustomImpl implements MediaFileRepositoryCustom 
         .orderBy(BASE_COLLECTABLE.ID)
         .forNoKeyUpdate()
         .fetch();
+  }
+
+  @Override
+  public List<MediaFile> lockUnmovedFiles(Collection<MediaFile> files) {
+    var ids = files.stream().map(MediaFile::getId).toArray(UUID[]::new);
+    var itemIds =
+        dsl.select(MEDIA_FILE.ID, MEDIA_FILE.MEDIA_ID)
+            .from(MEDIA_FILE)
+            .where(MEDIA_FILE.ID.eq(DSL.any(ids)))
+            .orderBy(MEDIA_FILE.ID)
+            .forUpdate()
+            .fetchMap(MEDIA_FILE.ID, MEDIA_FILE.MEDIA_ID);
+    return files.stream()
+        .filter(file -> itemIds.containsKey(file.getId()))
+        .filter(file -> Objects.equals(itemIds.get(file.getId()), file.getMediaId()))
+        .toList();
   }
 
   @Override

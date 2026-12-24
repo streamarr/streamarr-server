@@ -38,5 +38,11 @@ public interface MediaFileRepositoryCustom {
   /** Serializes last-file removal with version attachment in the caller's transaction. */
   void lockItemsForFileRemoval(Collection<UUID> itemIds);
 
+  /**
+   * Locks the files in the caller's transaction and returns those that still belong to the item
+   * they had when they were read. Lock the items first, as an attachment does.
+   */
+  List<MediaFile> lockUnmovedFiles(Collection<MediaFile> files);
+
   List<Row<MediaFile>> unlistedEpisodeFilesBeyond(UUID libraryId, Seek seek);
 }

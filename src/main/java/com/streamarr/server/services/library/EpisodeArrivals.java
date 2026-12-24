@@ -50,15 +50,17 @@ public class EpisodeArrivals {
     return file.getStatus();
   }
 
+  /** Returns the removed files. A file that arrived since it was read stays. */
   @Transactional(propagation = Propagation.MANDATORY)
-  public void remove(List<MediaFile> missing, Set<UUID> itemIds) {
+  public List<MediaFile> remove(List<MediaFile> missing, Set<UUID> itemIds) {
     episodes.lockSeriesOf(itemIds);
+    var removed = files.lockUnmovedFiles(missing);
     var affected = episodes.findWithSeriesByIdIn(itemIds);
     var shows =
         affected.stream().map(episode -> episode.getSeason().getSeries()).distinct().toList();
     var before = episodes.arrivalGroups(EpisodeGroup.windowStarts(shows));
 
-    files.deleteAll(missing);
+    files.deleteAll(removed);
     files.flush();
     var remaining = files.findDistinctMediaIdsByMediaIdIn(itemIds);
     var now = clock.instant();
@@ -66,6 +68,7 @@ public class EpisodeArrivals {
     left.forEach(item -> item.setLeftAt(now));
     updateParents(
         left.stream().collect(Collectors.groupingBy(item -> item.getSeason().getSeries())), before);
+    return removed;
   }
 
   private void updateParents(Map<Series, List<Episode>> changed, Map<UUID, EpisodeGroup> before) {

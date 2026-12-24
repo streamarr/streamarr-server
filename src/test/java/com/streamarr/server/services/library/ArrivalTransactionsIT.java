@@ -53,6 +53,7 @@ import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.CsvSource;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.core.io.ClassPathResource;
+import org.springframework.dao.OptimisticLockingFailureException;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.transaction.IllegalTransactionStateException;
 import org.springframework.transaction.support.TransactionTemplate;
@@ -817,6 +818,61 @@ class ArrivalTransactionsIT extends AbstractIntegrationTest {
         .isEqualTo(date);
     assertThat(seriesService.findById(season.getSeries().getId()).orElseThrow().getAddedAt())
         .isEqualTo(date);
+  }
+
+  @Test
+  @DisplayName("Should keep an episode's file when it arrives while cleanup removes it as missing")
+  void shouldKeepAnEpisodesFileWhenItArrivesWhileCleanupRemovesItAsMissing() throws Exception {
+    var library = libraries.saveAndFlush(LibraryFixtureCreator.buildFakeSeriesLibrary());
+    var episode = matchedEpisode(library);
+    var date = Instant.parse("2020-06-01T12:00:00Z");
+    var returned = file(library, date);
+
+    overlapArrival(
+        () -> arrivals.attach(episode.getId(), returned, null),
+        () -> removeMissing(library, returned));
+
+    assertThat(files.findById(returned.getId()).orElseThrow().getMediaId())
+        .isEqualTo(episode.getId());
+    assertThat(episodes.findById(episode.getId()).orElseThrow().getAddedAt()).isEqualTo(date);
+  }
+
+  @Test
+  @DisplayName("Should keep a movie's file when it arrives while cleanup removes it as missing")
+  void shouldKeepAMoviesFileWhenItArrivesWhileCleanupRemovesItAsMissing() throws Exception {
+    var library = libraries.saveAndFlush(LibraryFixtureCreator.buildFakeLibrary());
+    var date = Instant.parse("2020-06-01T12:00:00Z");
+    var returned = file(library, date);
+
+    overlapArrival(
+        () -> movieService.saveMovieWithMediaFile(matchedMovie(library), returned),
+        () -> removeMissing(library, returned));
+
+    var movie = movies.findInLibraryByTmdbId(library.getId(), "914").orElseThrow();
+    assertThat(movieService.findMediaFiles(movie.getId()))
+        .extracting(MediaFile::getId)
+        .containsExactly(returned.getId());
+  }
+
+  private void removeMissing(Library library, MediaFile file) {
+    transactions.executeWithoutResult(
+        _ -> cleanup.removeMissingMediaFiles(library, List.of(file.getId())));
+  }
+
+  @Test
+  @DisplayName("Should refuse an episode's file when cleanup already removed it")
+  void shouldRefuseAnEpisodesFileWhenCleanupAlreadyRemovedIt() {
+    var library = libraries.saveAndFlush(LibraryFixtureCreator.buildFakeSeriesLibrary());
+    var episode = matchedEpisode(library);
+    var removed = file(library, Instant.parse("2020-06-01T12:00:00Z"));
+    removeMissing(library, removed);
+    var episodeId = episode.getId();
+
+    assertThatThrownBy(() -> arrivals.attach(episodeId, removed, null))
+        .isInstanceOf(OptimisticLockingFailureException.class);
+
+    assertThat(files.findByLibraryId(library.getId())).isEmpty();
+    assertThat(episodes.findById(episodeId).orElseThrow().getAddedAt()).isNull();
   }
 
   private void overlapArrival(Runnable arrival, Runnable concurrentWork) throws Exception {

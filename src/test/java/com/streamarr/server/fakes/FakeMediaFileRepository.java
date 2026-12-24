@@ -148,6 +148,12 @@ public class FakeMediaFileRepository extends FakeJpaRepository<MediaFile>
   }
 
   @Override
+  public List<MediaFile> lockUnmovedFiles(Collection<MediaFile> files) {
+    // ArrivalTransactionsIT proves the file lock against PostgreSQL.
+    return files.stream().filter(file -> database.containsKey(file.getId())).toList();
+  }
+
+  @Override
   public List<Row<MediaFile>> unlistedEpisodeFilesBeyond(UUID libraryId, Seek seek) {
     var rows =
         findByLibraryId(libraryId).stream()
