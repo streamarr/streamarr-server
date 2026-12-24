@@ -4,6 +4,7 @@ import static com.streamarr.server.fakes.TestImages.createTestImage;
 import static com.streamarr.server.fixtures.AuthenticatedIdentityFixture.defaultIdentityBuilder;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.catchThrowable;
+import static org.assertj.core.api.Assertions.tuple;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assumptions.assumeFalse;
 import static org.junit.jupiter.api.Assumptions.assumeTrue;
@@ -448,6 +449,42 @@ class LibraryManagementServiceTest {
                 .externalSource(ExternalSourceType.IMDB)
                 .externalId("tt7654321")
                 .build());
+  }
+
+  @ParameterizedTest
+  @CsvSource({
+    "Lantern Quorum (1987) {tmdb-2024}.mkv, Lantern Quorum, 1987",
+    "Festival 2020/Harbor/Harbor_{tmdb-2024}.mkv, Harbor,",
+    "Festival 2020/Harbor/Harbor [[tmdb-2024]].mkv, Harbor,",
+    "Harbor (1987) {tmdb-1950}/movie {tmdb-2024}.mkv, Harbor, 1987"
+  })
+  @DisplayName(
+      "Should search with the TMDB id and the movie's own title when the id looks like a year")
+  void shouldSearchWithTmdbIdAndMoviesOwnTitleWhenIdLooksLikeYear(
+      String path, String title, String year) throws IOException {
+    assertThat(movieSearchesFor(path))
+        .containsExactly(
+            VideoFileParserResult.builder()
+                .title(title)
+                .year(year)
+                .externalSource(ExternalSourceType.TMDB)
+                .externalId("2024")
+                .build());
+  }
+
+  @ParameterizedTest
+  @ValueSource(
+      strings = {
+        "[imdb-tt7654321] (2001).mkv",
+        "{imdb-tt7654321} - 1917.mkv",
+        "[Group] - {imdb-tt7654321} Harbor.mkv",
+        "[Group] - {imdb-tt7654321} Harbor (1987).mkv"
+      })
+  @DisplayName("Should search with the IMDb id when no title precedes it")
+  void shouldSearchWithImdbIdWhenNoTitlePrecedesIt(String filename) throws IOException {
+    assertThat(movieSearchesFor(filename))
+        .extracting(VideoFileParserResult::externalSource, VideoFileParserResult::externalId)
+        .containsExactly(tuple(ExternalSourceType.IMDB, "tt7654321"));
   }
 
   @Test

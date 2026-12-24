@@ -75,7 +75,14 @@ class DefaultVideoFileMetadataParserTest {
     "Harbor {tmdb-1997}.mkv, Harbor",
     "Harbor (tvdb-1997).mkv, Harbor",
     "Harbor[tmdb-1997].mkv, Harbor",
-    "Harbor [tmdb-1997] Extended.mkv, Harbor"
+    "Harbor {tmdb-1997}1080p.mkv, Harbor",
+    "Harbor [tmdb-1997] Extended.mkv, Harbor",
+    "Night.Harbor.[imdb-tt7654321].mkv, Night.Harbor",
+    "Night_Harbor_{tmdb-1997}.mkv, Night_Harbor",
+    "Harbor [[tmdb-1997]].mkv, Harbor",
+    "Harbor ({tmdb-1997}).mkv, Harbor",
+    "[Group] Harbor {tmdb-1997}.mkv, Harbor",
+    "{tmdb-1997} Harbor [imdb-tt7654321].mkv, Harbor"
   })
   @DisplayName("Should end the title at the provider id when the filename has no year")
   void shouldEndTitleAtProviderIdWhenFilenameHasNoYear(String filename, String title) {
@@ -83,6 +90,26 @@ class DefaultVideoFileMetadataParserTest {
 
     assertThat(result.title()).isEqualTo(title);
     assertThat(result.year()).isNull();
+  }
+
+  @ParameterizedTest
+  @ValueSource(
+      strings = {
+        "(1987) Harbor {tmdb-2024}.mkv",
+        "Harbor.1987[imdb-tt7654321]1080p.mkv",
+        "Harbor 1987{tmdb-2024}x264.mkv",
+        "Harbor - [tmdb-2024] - (1987).mkv",
+        "Harbor {tmdb-2024} Extended (1987).mkv",
+        "[tmdb-2024] Harbor (1987).mkv"
+      })
+  @DisplayName(
+      "Should keep the title and release year when a provider id sits anywhere around them")
+  void shouldKeepTitleAndReleaseYearWhenProviderIdSitsAnywhereAroundThem(String filename) {
+    var result = defaultVideoFileMetadataParser.parse(filename).orElseThrow();
+
+    assertThat(result)
+        .extracting(VideoFileParserResult::title, VideoFileParserResult::year)
+        .containsExactly("Harbor", "1987");
   }
 
   @Test

@@ -17,6 +17,8 @@ public class DefaultVideoFileMetadataParser implements MetadataParser<VideoFileP
   private static final String PREFERRED_YEAR_SEPARATORS = "_.()[]-";
   private static final String SUPPORTED_YEAR_SEPARATORS = " _.()[]-";
   private static final String INVALID_TITLE_ENDINGS = "_,.-";
+  private static final Pattern UNSEPARATED_ID_TAG =
+      Pattern.compile("(?<=[^ _,.()\\[\\]\\-])" + EXTERNAL_ID_TAG.pattern());
   private static final Pattern YEAR_REGEX = Pattern.compile("(?:19|20)\\d{2}");
   private static final Pattern LEADING_YEAR_REGEX =
       Pattern.compile("^\\((?<year>(?:19|20)\\d{2})\\) +(?<title>\\S.*)$", Pattern.DOTALL);
@@ -35,24 +37,27 @@ public class DefaultVideoFileMetadataParser implements MetadataParser<VideoFileP
       return Optional.empty();
     }
 
-    var filenameWithoutIds = EXTERNAL_ID_TAG.matcher(filename).replaceAll("");
-    var extractedMetadata = extractTitleAndYear(filenameWithoutIds);
+    return parseTitleAndYear(maskIds(filename))
+        .filter(result -> StringUtils.isNotEmpty(result.title()))
+        .or(() -> parseTitleAndYear(filename));
+  }
+
+  // An id can look like a year, and the title rules only end a title at a tag in square brackets
+  // with separators around it.
+  private String maskIds(String filename) {
+    var separated = UNSEPARATED_ID_TAG.matcher(filename).replaceAll(" [${source}] ");
+
+    return EXTERNAL_ID_TAG.matcher(separated).replaceAll("[${source}] ");
+  }
+
+  private Optional<VideoFileParserResult> parseTitleAndYear(String filename) {
+    var extractedMetadata = extractTitleAndYear(filename);
 
     if (extractedMetadata.isPresent()) {
       return resultFromTitleAndYear(extractedMetadata.orElseThrow());
     }
 
-    return resultFromFilenameAsTitle(textBeforeId(filename).orElse(filenameWithoutIds));
-  }
-
-  private Optional<String> textBeforeId(String filename) {
-    var idMatcher = EXTERNAL_ID_TAG.matcher(filename);
-
-    if (!idMatcher.find()) {
-      return Optional.empty();
-    }
-
-    return Optional.of(filename.substring(0, idMatcher.start())).filter(StringUtils::isNotBlank);
+    return resultFromFilenameAsTitle(filename);
   }
 
   private Optional<VideoFileParserResult> resultFromTitleAndYear(ExtractedMetadata metadata) {
