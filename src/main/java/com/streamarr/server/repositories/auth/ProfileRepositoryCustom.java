@@ -39,6 +39,12 @@ public interface ProfileRepositoryCustom {
   boolean lockById(UUID profileId);
 
   /**
+   * Like {@link #lockById}, but other transactions may still insert rows that refer to the Profile.
+   * For a caller that only needs the Profile and its shares to stay as they are.
+   */
+  boolean lockAllowingReferencesById(UUID profileId);
+
+  /**
    * Shares the Profile's availability guards across its home Household and every active visit,
    * acquiring locks in PostgreSQL UUID order. The caller holds the Profile row lock, so this
    * Household set cannot change before commit.
