@@ -54,6 +54,7 @@ class LiveListContractTest {
 
       value = step.isNumber() ? value.path(step.asInt()) : value.path(step.asString());
     }
+
     return value;
   }
 }

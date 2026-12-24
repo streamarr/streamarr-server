@@ -111,7 +111,6 @@ class LibraryItemPlacementResolverTest {
 
     MOVIES.nextFailure = new QueryTimeoutException("Timed out");
     announceUpdate(library, movie.getId());
-    announceUpdate(library, movie.getId());
 
     var failed = delivered.take();
     assertThat(failed.getErrors())
@@ -121,6 +120,9 @@ class LibraryItemPlacementResolverTest {
     assertThat(changeIn(failed))
         .containsEntry("item", Map.of("id", id))
         .containsEntry("placement", null);
+
+    announceUpdate(library, movie.getId());
+
     var current = delivered.take();
     assertThat(current.getErrors()).isEmpty();
     assertThat(changeIn(current))
