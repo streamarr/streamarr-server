@@ -26,6 +26,7 @@ import java.util.Set;
 import java.util.UUID;
 import java.util.concurrent.locks.ReadWriteLock;
 import java.util.concurrent.locks.ReentrantReadWriteLock;
+import java.util.function.Supplier;
 import lombok.Builder;
 import lombok.Locked;
 import lombok.NonNull;
@@ -141,8 +142,15 @@ public final class WorkerSessions
             .build();
   }
 
+  public void start() throws IOException {
+    withMonitor(() -> {
+      startServing();
+      return null;
+    });
+  }
+
   @Locked.Write("lifecycle")
-  public synchronized void start() throws IOException {
+  private void startServing() throws IOException {
     if (state() == State.STARTED) {
       throw new IllegalStateException("Worker session server is already started");
     }
@@ -172,10 +180,9 @@ public final class WorkerSessions
    * {@link NoFreeJobSlotException} instead when every worker that could run the job has no free job
    * slot.
    */
-  public synchronized Optional<JobDispatch.Dispatched> dispatch(
+  public Optional<JobDispatch.Dispatched> dispatch(
       @NonNull StreamSessionJob job, @NonNull Optional<WorkerVerifiedEncoder> pinnedEncoder) {
-    requireStarted();
-    return placement.dispatch(job, pinnedEncoder);
+    return whileStarted(() -> placement.dispatch(job, pinnedEncoder));
   }
 
   /**
@@ -183,9 +190,8 @@ public final class WorkerSessions
    * a refusal if no worker accepts. The first report message ends the probe deadline. Cancelling
    * requests a stop. Grace expiry fences the session even if the write stalls.
    */
-  public synchronized ProbeDispatch dispatchProbe(ProbeRequest request) {
-    requireStarted();
-    return probes.dispatchProbe(request);
+  public ProbeDispatch dispatchProbe(ProbeRequest request) {
+    return whileStarted(() -> probes.dispatchProbe(request));
   }
 
   /**
@@ -235,23 +241,21 @@ public final class WorkerSessions
   }
 
   @SuppressWarnings("checkstyle:fullyQualifiedName")
-  public synchronized Set<ExecutionTargetId> eligibleWorkers(
+  public Set<ExecutionTargetId> eligibleWorkers(
       UUID sourceNamespaceId,
       @NonNull com.streamarr.transcode.v1.TranscodeDecision decision,
       @NonNull Optional<WorkerVerifiedEncoder> pinnedEncoder) {
-    requireStarted();
-    return placement.eligibleWorkers(sourceNamespaceId, decision, pinnedEncoder);
+    return whileStarted(
+        () -> placement.eligibleWorkers(sourceNamespaceId, decision, pinnedEncoder));
   }
 
-  public synchronized boolean stopVariant(
+  public boolean stopVariant(
       @NonNull StreamSessionRegistration registration, String variantLabel, UUID attemptId) {
-    requireStarted();
-    return control.stopVariant(registration, variantLabel, attemptId);
+    return whileStarted(() -> control.stopVariant(registration, variantLabel, attemptId));
   }
 
-  public synchronized boolean stopLeftVariant(@NonNull LeftVariantStop stop) {
-    requireStarted();
-    return control.stopLeftVariant(stop);
+  public boolean stopLeftVariant(@NonNull LeftVariantStop stop) {
+    return whileStarted(() -> control.stopLeftVariant(stop));
   }
 
   // Not under this monitor: a stop can hold it while it waits for a segment publication, which
@@ -268,21 +272,16 @@ public final class WorkerSessions
     control.holdBack(target, releaseAfterByJobAttempt);
   }
 
-  public synchronized void stopStreamSession(@NonNull StreamSessionRegistration registration) {
-    requireStarted();
-    control.stopStreamSession(registration);
+  public void stopStreamSession(@NonNull StreamSessionRegistration registration) {
+    whileStarted(() -> control.stopStreamSession(registration));
   }
 
-  public synchronized void stopStreamSessionAndForgetFailures(
-      @NonNull StreamSessionRegistration registration) {
-    requireStarted();
-    control.stopStreamSessionAndForgetFailures(registration);
+  public void stopStreamSessionAndForgetFailures(@NonNull StreamSessionRegistration registration) {
+    whileStarted(() -> control.stopStreamSessionAndForgetFailures(registration));
   }
 
-  public synchronized boolean isRunning(
-      @NonNull StreamSessionRegistration registration, String variantLabel) {
-    requireStarted();
-    return control.isRunning(registration, variantLabel);
+  public boolean isRunning(@NonNull StreamSessionRegistration registration, String variantLabel) {
+    return whileStarted(() -> control.isRunning(registration, variantLabel));
   }
 
   // Not under this monitor: a request that only waits for the job attempt must not wait for another
@@ -295,91 +294,96 @@ public final class WorkerSessions
         && !jobs.hasHardwareEncoderFailed(registration, variantLabel);
   }
 
-  public synchronized Optional<ExecutionTargetId> runningExecutionTarget(
+  public Optional<ExecutionTargetId> runningExecutionTarget(
       @NonNull StreamSessionRegistration registration, String variantLabel) {
-    requireStarted();
-    return control.runningExecutionTarget(registration, variantLabel);
+    return whileStarted(() -> control.runningExecutionTarget(registration, variantLabel));
   }
 
-  public synchronized Optional<TranscodeFailure> terminalFailure(
+  public Optional<TranscodeFailure> terminalFailure(
       @NonNull StreamSessionRegistration registration) {
-    requireStarted();
-    return jobs.terminalFailure(registration);
+    return whileStarted(() -> jobs.terminalFailure(registration));
   }
 
-  public synchronized boolean hasHardwareEncoderFailed(
+  public boolean hasHardwareEncoderFailed(
       @NonNull StreamSessionRegistration registration, String variantLabel) {
-    requireStarted();
-    return jobs.hasHardwareEncoderFailed(registration, variantLabel);
+    return whileStarted(() -> jobs.hasHardwareEncoderFailed(registration, variantLabel));
   }
 
-  public synchronized Optional<ExecutionTargetId> refusedCopyStart(
+  public Optional<ExecutionTargetId> refusedCopyStart(
       @NonNull StreamSessionRegistration registration, UUID jobAttemptId) {
-    requireStarted();
-    return jobs.refusedCopyStart(registration, jobAttemptId);
+    return whileStarted(() -> jobs.refusedCopyStart(registration, jobAttemptId));
   }
 
-  public synchronized Optional<ExecutionTargetId> takeRefusedEncodeStart(
+  public Optional<ExecutionTargetId> takeRefusedEncodeStart(
       @NonNull StreamSessionRegistration registration, UUID jobAttemptId) {
-    requireStarted();
-    return jobs.takeRefusedEncodeStart(registration, jobAttemptId);
+    return whileStarted(() -> jobs.takeRefusedEncodeStart(registration, jobAttemptId));
   }
 
-  public synchronized boolean hasConnectedWorker(UUID sourceNamespaceId) {
-    requireStarted();
-    return placement.hasConnectedWorker(sourceNamespaceId);
+  public boolean hasConnectedWorker(UUID sourceNamespaceId) {
+    return whileStarted(() -> placement.hasConnectedWorker(sourceNamespaceId));
   }
 
-  public synchronized List<WorkerVerifiedCodecFamilies> verifiedVideoCodecFamiliesByWorker(
+  public List<WorkerVerifiedCodecFamilies> verifiedVideoCodecFamiliesByWorker(
       UUID sourceNamespaceId) {
-    requireStarted();
-    return placement.verifiedVideoCodecFamiliesByWorker(sourceNamespaceId);
+    return whileStarted(() -> placement.verifiedVideoCodecFamiliesByWorker(sourceNamespaceId));
   }
 
-  public synchronized List<WorkerVideoCopySupport> videoCopySupportByWorker(
-      UUID sourceNamespaceId) {
-    requireStarted();
-    return placement.videoCopySupportByWorker(sourceNamespaceId);
+  public List<WorkerVideoCopySupport> videoCopySupportByWorker(UUID sourceNamespaceId) {
+    return whileStarted(() -> placement.videoCopySupportByWorker(sourceNamespaceId));
   }
 
-  public synchronized boolean deliversAudioRenditions(@NonNull UUID sourceNamespaceId) {
-    requireStarted();
-    return placement.deliversAudioRenditions(sourceNamespaceId);
+  public boolean deliversAudioRenditions(@NonNull UUID sourceNamespaceId) {
+    return whileStarted(() -> placement.deliversAudioRenditions(sourceNamespaceId));
   }
 
-  public synchronized EncoderInventory encoders(
-      UUID sourceNamespaceId, @NonNull EncoderInventory.Scope scope) {
-    requireStarted();
-    return placement.encoders(sourceNamespaceId, scope);
+  public EncoderInventory encoders(UUID sourceNamespaceId, @NonNull EncoderInventory.Scope scope) {
+    return whileStarted(() -> placement.encoders(sourceNamespaceId, scope));
   }
 
   @SuppressWarnings("checkstyle:fullyQualifiedName")
-  public synchronized EncoderInventory encoders(
+  public EncoderInventory encoders(
       UUID sourceNamespaceId,
       @NonNull EncoderInventory.Scope scope,
       @NonNull com.streamarr.transcode.v1.TranscodeDecision decision) {
-    requireStarted();
-    return placement.encoders(sourceNamespaceId, scope, decision);
+    return whileStarted(() -> placement.encoders(sourceNamespaceId, scope, decision));
   }
 
   /** Whether a connected worker can read the source namespace and probe at the version. */
-  public synchronized boolean hasProbeWorker(UUID sourceNamespaceId, int probeVersion) {
-    requireStarted();
-    return probes.hasProbeWorker(sourceNamespaceId, probeVersion);
+  public boolean hasProbeWorker(UUID sourceNamespaceId, int probeVersion) {
+    return whileStarted(() -> probes.hasProbeWorker(sourceNamespaceId, probeVersion));
   }
 
-  public synchronized int availableSlots(UUID sourceNamespaceId) {
-    requireStarted();
-    return placement.availableSlots(sourceNamespaceId);
+  public int availableSlots(UUID sourceNamespaceId) {
+    return whileStarted(() -> placement.availableSlots(sourceNamespaceId));
   }
 
   @SuppressWarnings("checkstyle:fullyQualifiedName")
-  public synchronized int availableSlots(
+  public int availableSlots(
       UUID sourceNamespaceId,
       @NonNull com.streamarr.transcode.v1.TranscodeDecision decision,
       @NonNull Optional<WorkerVerifiedEncoder> pinnedEncoder) {
-    requireStarted();
-    return placement.availableSlots(sourceNamespaceId, decision, pinnedEncoder);
+    return whileStarted(() -> placement.availableSlots(sourceNamespaceId, decision, pinnedEncoder));
+  }
+
+  private void whileStarted(Runnable action) {
+    whileStarted(() -> {
+      action.run();
+      return null;
+    });
+  }
+
+  private <T> T whileStarted(Supplier<T> action) {
+    return withMonitor(() -> {
+      requireStarted();
+      return action.get();
+    });
+  }
+
+  // The only place that takes this monitor.
+  private <T, X extends Exception> T withMonitor(ScopedValue.CallableOp<T, X> action) throws X {
+    synchronized (this) {
+      return action.call();
+    }
   }
 
   private void requireStarted() {
@@ -412,8 +416,15 @@ public final class WorkerSessions
   }
 
   @Override
+  public void close() {
+    withMonitor(() -> {
+      stopServing();
+      return null;
+    });
+  }
+
   @Locked.Write("lifecycle")
-  public synchronized void close() {
+  private void stopServing() {
     listener.close();
     connections.close();
     moveTo(State.STOPPED);
