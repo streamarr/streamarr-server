@@ -34,9 +34,10 @@ public interface DeviceAuthorizationRepositoryCustom {
   int countOutstanding(Instant now);
 
   /**
-   * Counts and inserts under an advisory lock, so the outstanding cap is a hard limit: a count in
-   * Java, or an {@code INSERT ... SELECT} whose subquery sees no in-flight insert, lets every
-   * concurrent caller insert. The result carries the count observed under the lock.
+   * Counts and inserts under one advisory lock, since no single statement sees the inserts still in
+   * flight and callers could pass the cap together. The result carries the count under the lock.
+   *
+   * @throws org.springframework.dao.PessimisticLockingFailureException past the bounded lock wait
    */
   DeviceAuthorizationInsertResult tryInsertWithinCap(DeviceAuthorizationInsertCommand command);
 

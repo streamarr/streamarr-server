@@ -7,6 +7,7 @@ import com.streamarr.server.jooq.generated.enums.DeviceAuthorizationStatus;
 import com.streamarr.server.repositories.JooqQueryHelper;
 import com.streamarr.server.repositories.PostgresTransactionLocks;
 import jakarta.persistence.EntityManager;
+import java.time.Duration;
 import java.time.Instant;
 import java.time.OffsetDateTime;
 import java.time.ZoneOffset;
@@ -26,6 +27,10 @@ public class DeviceAuthorizationRepositoryCustomImpl
 
   /** Arbitrary but fixed: only issuance takes this lock, so it contends with nothing else. */
   private static final long ISSUANCE_LOCK_KEY = 0x5354524D_44455601L;
+
+  // The lock covers one count and one insert, so a longer wait means a stuck transaction. Requests
+  // that wait keep a pooled connection, and nobody has to sign in to ask for a code.
+  private static final Duration ISSUANCE_LOCK_TIMEOUT = Duration.ofSeconds(5);
 
   private static final String DEVICE_CODE_UNIQUE_CONSTRAINT =
       "uq_device_authorization_device_code_digest";
@@ -96,6 +101,8 @@ public class DeviceAuthorizationRepositoryCustomImpl
   @Transactional(propagation = Propagation.REQUIRES_NEW)
   public DeviceAuthorizationInsertResult tryInsertWithinCap(
       DeviceAuthorizationInsertCommand command) {
+    transactionLocks.limitLockWait(ISSUANCE_LOCK_TIMEOUT);
+
     // Held until this transaction ends, and shared across instances because it lives in the
     // database. Every issuance passes through here, so the count below cannot go stale under it.
     transactionLocks.lock(ISSUANCE_LOCK_KEY);
