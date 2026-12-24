@@ -456,7 +456,10 @@ class LibraryManagementServiceTest {
     "Lantern Quorum (1987) {tmdb-2024}.mkv, Lantern Quorum, 1987",
     "Festival 2020/Harbor/Harbor_{tmdb-2024}.mkv, Harbor,",
     "Festival 2020/Harbor/Harbor [[tmdb-2024]].mkv, Harbor,",
-    "Harbor (1987) {tmdb-1950}/movie {tmdb-2024}.mkv, Harbor, 1987"
+    "Festival 2020/Harbor/Harbor {{tmdb-2024}}.mkv, Harbor,",
+    "Harbor (1987) {tmdb-1950}/movie {tmdb-2024}.mkv, Harbor, 1987",
+    "Harbor (1987)/Harbor {tmdb-2024}2000kbps.mkv, Harbor, 1987",
+    "[Group] - {tmdb-2024} Harbor (1987).mkv, Harbor, 1987"
   })
   @DisplayName(
       "Should search with the TMDB id and the movie's own title when the id looks like a year")
@@ -473,18 +476,22 @@ class LibraryManagementServiceTest {
   }
 
   @ParameterizedTest
-  @ValueSource(
-      strings = {
-        "[imdb-tt7654321] (2001).mkv",
-        "{imdb-tt7654321} - 1917.mkv",
-        "[Group] - {imdb-tt7654321} Harbor.mkv",
-        "[Group] - {imdb-tt7654321} Harbor (1987).mkv"
-      })
-  @DisplayName("Should search with the IMDb id when no title precedes it")
-  void shouldSearchWithImdbIdWhenNoTitlePrecedesIt(String filename) throws IOException {
+  @CsvSource({
+    "[tmdb-2024] (2001).mkv, 2001",
+    "{tmdb-2024} - 1917.mkv, 1917",
+    "[Group] - {tmdb-2024} (2001).mkv, 2001",
+    "[Group] - [tmdb-2024].1080p.mkv,",
+    "[tmdb-2024].mkv,"
+  })
+  @DisplayName("Should search with the TMDB id when the filename has no title")
+  void shouldSearchWithTmdbIdWhenFilenameHasNoTitle(String filename, String year)
+      throws IOException {
     assertThat(movieSearchesFor(filename))
-        .extracting(VideoFileParserResult::externalSource, VideoFileParserResult::externalId)
-        .containsExactly(tuple(ExternalSourceType.IMDB, "tt7654321"));
+        .extracting(
+            VideoFileParserResult::externalSource,
+            VideoFileParserResult::externalId,
+            VideoFileParserResult::year)
+        .containsExactly(tuple(ExternalSourceType.TMDB, "2024", year));
   }
 
   @Test
