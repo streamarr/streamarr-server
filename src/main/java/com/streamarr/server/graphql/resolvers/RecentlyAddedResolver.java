@@ -11,6 +11,7 @@ import com.streamarr.server.domain.media.Movie;
 import com.streamarr.server.domain.media.Season;
 import com.streamarr.server.domain.media.Series;
 import com.streamarr.server.domain.pagination.OrderMediaBy;
+import com.streamarr.server.domain.pagination.Position;
 import com.streamarr.server.domain.pagination.SortDirection;
 import com.streamarr.server.exceptions.LibraryNotFoundException;
 import com.streamarr.server.graphql.Ids;
@@ -19,7 +20,9 @@ import com.streamarr.server.graphql.cursor.PositionCursorCodec;
 import com.streamarr.server.graphql.cursor.RelayConnectionAdapter;
 import com.streamarr.server.graphql.dto.OrderedEdge;
 import com.streamarr.server.graphql.subscriptions.LibraryContentsBroadcasters;
+import com.streamarr.server.services.auth.AuthenticatedIdentity;
 import com.streamarr.server.services.authorization.AuthorizationService;
+import com.streamarr.server.services.events.library.RecentlyAddedMediaChangedEvent;
 import com.streamarr.server.services.library.LibraryContentsService;
 import com.streamarr.server.services.library.RecentlyAddedMedia;
 import com.streamarr.server.services.library.RecentlyAddedService;
@@ -31,8 +34,11 @@ import graphql.schema.DataFetchingEnvironment;
 import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
+import java.util.concurrent.CompletableFuture;
 import lombok.RequiredArgsConstructor;
 import org.reactivestreams.Publisher;
+import org.springframework.dao.DataAccessException;
+import org.springframework.transaction.TransactionException;
 
 @DgsComponent
 @RequiredArgsConstructor
@@ -52,8 +58,7 @@ public class RecentlyAddedResolver {
     var options = ConnectionArguments.paginationOptions(pagination, environment, 20);
     var page =
         shelf.page(authorization.currentIdentity(), library, cursors.pageRequest(list, options));
-    return connections.toOrderedConnection(
-        page, list, position -> MediaOrder.at(OrderMediaBy.ADDED, SortDirection.DESC, position));
+    return connections.toOrderedConnection(page, list, RecentlyAddedResolver::orderAt);
   }
 
   private static ListIdentity listOf(UUID libraryId, UUID profileId) {
@@ -82,25 +87,33 @@ public class RecentlyAddedResolver {
     return broadcasters
         .getRecentlyAddedMediaChanges()
         .register(id, () -> contents.findLibrary(id).isPresent())
-        .map(change -> {
-          var edge =
-              shelf
-                  .changedRow(identity, change)
-                  .map(row ->
-                      connections.toEdge(
-                          row,
-                          list,
-                          position ->
-                              MediaOrder.at(OrderMediaBy.ADDED, SortDirection.DESC, position)));
-          return new RecentlyAddedMediaChange(id, change.itemId(), edge.orElse(null));
-        })
+        .map(change ->
+            new RecentlyAddedMediaChange(id, change.itemId(), currentEdge(identity, change, list)))
         .onErrorComplete(LibraryNotFoundException.class);
   }
 
+  /** A failed read becomes a field error, so the operation still delivers later changes. */
+  private CompletableFuture<Optional<OrderedEdge<RecentlyAddedMedia>>> currentEdge(
+      AuthenticatedIdentity identity, RecentlyAddedMediaChangedEvent change, ListIdentity list) {
+    try {
+      var row = shelf.changedRow(identity, change);
+      return CompletableFuture.completedFuture(
+          row.map(shown -> connections.toEdge(shown, list, RecentlyAddedResolver::orderAt)));
+    } catch (DataAccessException | TransactionException failure) {
+      return CompletableFuture.failedFuture(failure);
+    }
+  }
+
+  private static MediaOrder orderAt(Position position) {
+    return MediaOrder.at(OrderMediaBy.ADDED, SortDirection.DESC, position);
+  }
+
   public record RecentlyAddedMediaChange(
-      UUID libraryId, UUID itemId, OrderedEdge<RecentlyAddedMedia> edge) {
-    public Optional<RecentlyAddedMedia> media() {
-      return Optional.ofNullable(edge).map(OrderedEdge::node);
+      UUID libraryId,
+      UUID itemId,
+      CompletableFuture<Optional<OrderedEdge<RecentlyAddedMedia>>> edge) {
+    public CompletableFuture<Optional<RecentlyAddedMedia>> media() {
+      return edge.thenApply(shown -> shown.map(OrderedEdge::node));
     }
   }
 }
