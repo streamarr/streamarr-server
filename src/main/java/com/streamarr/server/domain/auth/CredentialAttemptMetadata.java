@@ -4,12 +4,17 @@ import java.util.UUID;
 import lombok.Builder;
 import lombok.NonNull;
 
+/**
+ * One credential check's target and source. Every identifier belongs to the target that a limit
+ * counts, and the address does not. A login by a known client counts toward that client's limit.
+ */
 @Builder
 public record CredentialAttemptMetadata(
     @NonNull CredentialKind kind,
     UUID accountId,
     UUID profileId,
     UUID credentialId,
+    UUID knownClientId,
     @NonNull String ipAddress) {
 
   public CredentialAttemptMetadata {
@@ -17,6 +22,13 @@ public record CredentialAttemptMetadata(
     shape.account().check(kind, accountId, "accountId");
     shape.profile().check(kind, profileId, "profileId");
     shape.credential().check(kind, credentialId, "credentialId");
+    if (knownClientId != null && kind != CredentialKind.ACCOUNT_LOGIN) {
+      throw new IllegalArgumentException(kind + " target must not carry knownClientId");
+    }
+
+    if (knownClientId != null && (accountId == null || credentialId == null)) {
+      throw new IllegalArgumentException("A known client requires accountId and credentialId");
+    }
   }
 
   public boolean isResolved() {

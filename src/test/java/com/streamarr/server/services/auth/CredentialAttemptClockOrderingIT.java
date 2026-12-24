@@ -79,7 +79,7 @@ class CredentialAttemptClockOrderingIT extends AbstractIntegrationTest {
     try (var statement =
         holder.prepareStatement(
             "SELECT pg_advisory_xact_lock(hashtextextended('credential-attempt:' || lower(?), 0))")) {
-      statement.setString(1, "ACCOUNT_LOGIN:" + accountId + ":null:null");
+      statement.setString(1, "ACCOUNT_LOGIN:" + accountId + ":null:null:null");
       statement.execute();
     }
   }

@@ -3,6 +3,7 @@ package com.streamarr.server.repositories.auth;
 import static com.streamarr.server.jooq.generated.tables.UserAccount.USER_ACCOUNT;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import static org.junit.jupiter.api.Named.named;
 
 import com.streamarr.server.AbstractIntegrationTest;
 import com.streamarr.server.domain.auth.CredentialAttemptAdmission;
@@ -34,6 +35,7 @@ import java.util.Locale;
 import java.util.UUID;
 import java.util.concurrent.atomic.AtomicReference;
 import java.util.stream.IntStream;
+import java.util.stream.Stream;
 import org.jooq.DSLContext;
 import org.jooq.ExecuteContext;
 import org.jooq.ExecuteListener;
@@ -44,8 +46,10 @@ import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.Arguments;
 import org.junit.jupiter.params.provider.CsvSource;
 import org.junit.jupiter.params.provider.EnumSource;
+import org.junit.jupiter.params.provider.MethodSource;
 import org.junit.jupiter.params.provider.ValueSource;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.TestConfiguration;
@@ -372,6 +376,7 @@ class JooqCredentialAttemptRepositoryIT extends AbstractIntegrationTest {
       journal.reserve(metadata, policy, null);
       if (kind == CredentialKind.ACCOUNT_LOGIN) {
         journal.reserve(revisedPassword(), policy, null);
+        journal.reserve(knownClientOf(revisedPassword()), policy, null);
       }
     });
 
@@ -390,7 +395,8 @@ class JooqCredentialAttemptRepositoryIT extends AbstractIntegrationTest {
         assertThat(plan)
             .as(sql)
             .doesNotContain("Seq Scan")
-            .containsPattern("Index Cond: \\(.*" + indexColumn + " = ");
+            .containsPattern("Index Cond: \\(.*" + indexColumn + " = ")
+            .containsPattern("Index Cond: \\(.*known_client_id ");
       }
     });
   }
@@ -630,6 +636,7 @@ class JooqCredentialAttemptRepositoryIT extends AbstractIntegrationTest {
             "account_id",
             "profile_id",
             "credential_id",
+            "known_client_id",
             "ip_address",
             "attempted_at",
             "completed_at",
@@ -736,6 +743,80 @@ class JooqCredentialAttemptRepositoryIT extends AbstractIntegrationTest {
         .credentialId(UUID.randomUUID())
         .ipAddress(IP_ADDRESS)
         .build();
+  }
+
+  private static CredentialAttemptMetadata knownClientOf(CredentialAttemptMetadata publicLogin) {
+    return CredentialAttemptMetadata.builder()
+        .kind(CredentialKind.ACCOUNT_LOGIN)
+        .accountId(publicLogin.accountId())
+        .credentialId(publicLogin.credentialId())
+        .knownClientId(UUID.randomUUID())
+        .ipAddress(IP_ADDRESS)
+        .build();
+  }
+
+  @ParameterizedTest(name = "{0}, then {1}")
+  @MethodSource("loginLimitsOfOneAccount")
+  @DisplayName("Should admit the other login limit when one limit of the Account is used up")
+  void shouldAdmitOtherLoginLimitWhenOneLimitOfAccountIsUsedUp(
+      CredentialAttemptMetadata first, CredentialAttemptMetadata other) {
+    completeFailures(first, NOW, 5);
+
+    assertThat(admit(first, LIMITED_POLICY, NOW.plusSeconds(5)))
+        .isInstanceOf(CredentialAttemptAdmission.Blocked.class);
+    assertThat(admit(other, LIMITED_POLICY, NOW.plusSeconds(5)))
+        .isInstanceOf(CredentialAttemptAdmission.Reserved.class);
+  }
+
+  @ParameterizedTest(name = "{0}, then {1}")
+  @MethodSource("loginLimitsOfOneAccount")
+  @DisplayName("Should clear only its own failures when a login succeeds under one limit")
+  void shouldClearOnlyItsOwnFailuresWhenLoginSucceedsUnderOneLimit(
+      CredentialAttemptMetadata first, CredentialAttemptMetadata other) {
+    completeFailures(first, NOW, 5);
+    var succeededAt = NOW.plusSeconds(5);
+    completeAt(reserve(other, succeededAt), CredentialAttemptResult.SUCCEEDED, succeededAt);
+
+    assertThat(admit(first, LIMITED_POLICY, NOW.plusSeconds(6)))
+        .isInstanceOf(CredentialAttemptAdmission.Blocked.class);
+  }
+
+  @ParameterizedTest(name = "{0}, then {1}")
+  @MethodSource("loginLimitsOfOneAccount")
+  @DisplayName("Should admit the other login limit at once when a login holds one limit's lock")
+  void shouldAdmitOtherLoginLimitAtOnceWhenLoginHoldsOneLimitsLock(
+      CredentialAttemptMetadata first, CredentialAttemptMetadata other) {
+    var holding = reserve(first, NOW);
+
+    // The mutation runs under the first limit's lock, so a shared lock would time this call out.
+    var admission = repository.completeWith(holding, () -> admit(other, LIMITED_POLICY, NOW));
+
+    assertThat(admission).isInstanceOf(CredentialAttemptAdmission.Reserved.class);
+  }
+
+  private static Stream<Arguments> loginLimitsOfOneAccount() {
+    var publicLogin = revisedPassword();
+    var knownClient = named("a known client", knownClientOf(publicLogin));
+    return Stream.of(
+        Arguments.of(named("public login", publicLogin), knownClient),
+        Arguments.of(knownClient, named("public login", publicLogin)),
+        Arguments.of(knownClient, named("another known client", knownClientOf(publicLogin))));
+  }
+
+  @ParameterizedTest(name = "{0}")
+  @ValueSource(
+      strings = {
+        "UPDATE credential_attempt SET credential_kind = 'ACCOUNT_PASSWORD_VERIFICATION' WHERE id = ?",
+        "UPDATE credential_attempt SET account_id = NULL WHERE id = ?",
+        "UPDATE credential_attempt SET credential_id = NULL WHERE id = ?"
+      })
+  @DisplayName("Should refuse a known client when the row is not a login to a known password")
+  void shouldRefuseKnownClientWhenRowIsNotLoginToKnownPassword(String update) {
+    var reservationId = reserve(knownClientOf(revisedPassword()), NOW).id();
+
+    assertThatThrownBy(() -> jdbcTemplate.update(update, reservationId))
+        .isInstanceOf(DataIntegrityViolationException.class)
+        .hasMessageContaining("chk_credential_attempt_known_client");
   }
 
   @Test

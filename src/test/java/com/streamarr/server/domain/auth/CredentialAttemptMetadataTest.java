@@ -20,6 +20,8 @@ class CredentialAttemptMetadataTest {
   private static final UUID ACCOUNT_ID = UUID.fromString("10000000-0000-0000-0000-000000000001");
   private static final UUID PROFILE_ID = UUID.fromString("20000000-0000-0000-0000-000000000001");
   private static final UUID CREDENTIAL_ID = UUID.fromString("30000000-0000-0000-0000-000000000001");
+  private static final UUID KNOWN_CLIENT_ID =
+      UUID.fromString("40000000-0000-0000-0000-000000000001");
   private static final String IP_ADDRESS = "192.0.2.30";
 
   @Test
@@ -111,6 +113,62 @@ class CredentialAttemptMetadataTest {
   }
 
   @Test
+  @DisplayName("Should accept a known client when a login names an Account and its password")
+  void shouldAcceptKnownClientWhenLoginNamesAccountAndItsPassword() {
+    var metadata =
+        CredentialAttemptMetadata.builder()
+            .kind(CredentialKind.ACCOUNT_LOGIN)
+            .accountId(ACCOUNT_ID)
+            .credentialId(CREDENTIAL_ID)
+            .knownClientId(KNOWN_CLIENT_ID)
+            .ipAddress(IP_ADDRESS);
+
+    assertThatCode(metadata::build).doesNotThrowAnyException();
+  }
+
+  @Test
+  @DisplayName("Should reject a known client when a login names no Account")
+  void shouldRejectKnownClientWhenLoginNamesNoAccount() {
+    var metadata =
+        CredentialAttemptMetadata.builder()
+            .kind(CredentialKind.ACCOUNT_LOGIN)
+            .credentialId(CREDENTIAL_ID)
+            .knownClientId(KNOWN_CLIENT_ID)
+            .ipAddress(IP_ADDRESS);
+
+    assertThatThrownBy(metadata::build)
+        .isInstanceOf(IllegalArgumentException.class)
+        .hasMessage("A known client requires accountId and credentialId");
+  }
+
+  @Test
+  @DisplayName("Should reject a known client when a login names no password")
+  void shouldRejectKnownClientWhenLoginNamesNoPassword() {
+    var metadata =
+        CredentialAttemptMetadata.builder()
+            .kind(CredentialKind.ACCOUNT_LOGIN)
+            .accountId(ACCOUNT_ID)
+            .knownClientId(KNOWN_CLIENT_ID)
+            .ipAddress(IP_ADDRESS);
+
+    assertThatThrownBy(metadata::build)
+        .isInstanceOf(IllegalArgumentException.class)
+        .hasMessage("A known client requires accountId and credentialId");
+  }
+
+  @ParameterizedTest(name = "{0}")
+  @MethodSource("shapesOtherThanLogin")
+  @DisplayName("Should reject a known client when the attempt is not a login")
+  void shouldRejectKnownClientWhenAttemptIsNotLogin(
+      CredentialKind kind, CredentialAttemptMetadata.CredentialAttemptMetadataBuilder metadata) {
+    metadata.knownClientId(KNOWN_CLIENT_ID);
+
+    assertThatThrownBy(metadata::build)
+        .isInstanceOf(IllegalArgumentException.class)
+        .hasMessage(kind + " target must not carry knownClientId");
+  }
+
+  @Test
   @DisplayName("Should accept login metadata when the Account is unresolved")
   void shouldAcceptLoginMetadataWhenAccountIsUnresolved() {
     var metadata =
@@ -138,6 +196,10 @@ class CredentialAttemptMetadataTest {
   void shouldAcceptResolvedMetadataWhenIdentifiersMatchKind(
       CredentialKind kind, CredentialAttemptMetadata.CredentialAttemptMetadataBuilder metadata) {
     assertThatCode(metadata::build).doesNotThrowAnyException();
+  }
+
+  private static Stream<Arguments> shapesOtherThanLogin() {
+    return resolvedShapes().filter(shape -> shape.get()[0] != CredentialKind.ACCOUNT_LOGIN);
   }
 
   private static Stream<Arguments> resolvedShapes() {
