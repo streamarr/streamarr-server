@@ -49,6 +49,7 @@ import com.streamarr.server.support.AuthTestSupport.TestIdentity;
 import com.streamarr.server.support.GraphQlTransportWsTestClient;
 import com.streamarr.server.support.ProfileConnections;
 import com.streamarr.server.support.ShareSteps;
+import com.streamarr.server.support.StatementCount;
 import com.streamarr.server.support.StoredNotificationRows;
 import com.streamarr.server.support.StoredNotificationRows.Row;
 import io.micrometer.core.instrument.MeterRegistry;
@@ -161,6 +162,7 @@ class NotificationsSubscriptionIT extends AbstractIntegrationTest {
   @Autowired private AuthTestSupport authTestSupport;
   @Autowired private TransactionTemplate transactionTemplate;
   @Autowired private MeterRegistry meterRegistry;
+  @Autowired private StatementCount statementCount;
 
   @Autowired private UnreadCountFailures unreadCountFailures;
 
@@ -819,6 +821,22 @@ class NotificationsSubscriptionIT extends AbstractIntegrationTest {
   }
 
   @Test
+  @DisplayName(
+      "Should run as many statements for one Notification as for three when pushing one change")
+  void shouldRunAsManyStatementsForOneNotificationAsForThreeWhenPushingOneChange()
+      throws Exception {
+    var kai = newsFor(theo, "Kai");
+    var ollie = newsFor(theo, "Ollie");
+    var ash = newsFor(theo, "Ash");
+    var socket = subscribedSocket(authTestSupport.accountBearer(theo));
+
+    var forOne = statementCount.statementsWhile(() -> assertPushed(socket, kai));
+    var forThree = statementCount.statementsWhile(() -> assertPushed(socket, kai, ollie, ash));
+
+    assertThat(forThree).isEqualTo(forOne);
+  }
+
+  @Test
   @DisplayName("Should deliver nothing when no Notification among the ids becomes read")
   void shouldDeliverNothingWhenNoNotificationAmongTheIdsBecomesRead() throws Exception {
     var kai = newsFor(theo, "Kai");
@@ -923,6 +941,20 @@ class NotificationsSubscriptionIT extends AbstractIntegrationTest {
     assertThat(firstErrorCode(refusal.path("payload"))).isEqualTo("FORBIDDEN");
     assertThat(socket.nextMessageFor(OPERATION).path("type").asString()).isEqualTo("complete");
     assertThat(activeSubscriptions.count(FIELD)).isZero();
+  }
+
+  /** Announces a change of Theo's Notifications, and reads each one's edge from the push. */
+  private void assertPushed(GraphQlTransportWsTestClient socket, Row... changed) {
+    var ids = Stream.of(changed).map(notification -> notification.id().toString()).toList();
+    publish(
+        new NotificationsChangedEvent(
+            Stream.of(changed)
+                .map(notification -> new ChangedNotification(notification.id(), accountOf(theo)))
+                .toList()));
+
+    assertThat(nextChange(socket).path("notifications").valueStream())
+        .extracting(change -> change.path("edge").path("node").path("id").asString())
+        .containsExactlyElementsOf(ids);
   }
 
   private Profile kai() {

@@ -14,8 +14,11 @@ import com.streamarr.server.services.pagination.PageRequest;
 import com.streamarr.server.services.pagination.Pager;
 import java.time.Clock;
 import java.util.List;
-import java.util.Optional;
+import java.util.Map;
+import java.util.Set;
 import java.util.UUID;
+import java.util.function.Function;
+import java.util.stream.Collectors;
 import lombok.NonNull;
 import lombok.RequiredArgsConstructor;
 import org.springframework.context.ApplicationEventPublisher;
@@ -93,18 +96,17 @@ public class NotificationService {
   }
 
   /**
-   * One Notification of a committed change as the Account reads it now, at its place in the list,
-   * or empty once it no longer exists. It decides nothing: the Account's access to its
-   * Notifications was decided when it began to follow them.
+   * The Notifications of a committed change as the Account reads them now, by id, each at its place
+   * in the list. One that no longer exists is left out. It decides nothing: the Account's access to
+   * its Notifications was decided when it began to follow them.
    */
   @Transactional(readOnly = true)
-  public Optional<Row<StoredNotification>> changedNotification(
-      @NonNull AuthenticatedIdentity identity, @NonNull UUID notificationId) {
+  public Map<UUID, Row<StoredNotification>> changedNotifications(
+      @NonNull AuthenticatedIdentity identity, @NonNull Set<UUID> notificationIds) {
     return notificationRepository
-        .rowsOfRecipientWithIds(
-            RecipientReference.account(identity.accountId()), List.of(notificationId))
+        .rowsOfRecipientWithIds(RecipientReference.account(identity.accountId()), notificationIds)
         .stream()
-        .findFirst();
+        .collect(Collectors.toMap(row -> row.item().id(), Function.identity()));
   }
 
   /**
