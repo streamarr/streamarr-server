@@ -5,6 +5,7 @@ import static org.assertj.core.api.Assertions.as;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.InstanceOfAssertFactories.THROWABLE;
 import static org.junit.jupiter.api.Named.named;
+import static org.junit.jupiter.params.provider.Arguments.arguments;
 
 import com.netflix.graphql.dgs.DgsQueryExecutor;
 import com.netflix.graphql.dgs.test.EnableDgsTest;
@@ -13,6 +14,7 @@ import com.streamarr.server.domain.media.MediaFile;
 import com.streamarr.server.domain.media.Movie;
 import com.streamarr.server.domain.pagination.MediaFilter;
 import com.streamarr.server.domain.pagination.Row;
+import com.streamarr.server.exceptions.AuthorizationUnavailableException;
 import com.streamarr.server.fakes.FakeAuthorizationService;
 import com.streamarr.server.fakes.FakeLibraryRepository;
 import com.streamarr.server.fakes.FakeMovieRepository;
@@ -24,6 +26,7 @@ import com.streamarr.server.graphql.cursor.RelayConnectionAdapter;
 import com.streamarr.server.graphql.subscriptions.LibraryContentsBroadcasters;
 import com.streamarr.server.properties.SubscriptionProperties;
 import com.streamarr.server.services.authorization.AuthorizationService;
+import com.streamarr.server.services.authorization.Decision.FailureCause;
 import com.streamarr.server.services.events.library.RecentlyAddedMediaChangedEvent;
 import com.streamarr.server.services.library.LibraryContentsService;
 import com.streamarr.server.services.library.RecentlyAddedService;
@@ -37,12 +40,12 @@ import java.util.Optional;
 import java.util.UUID;
 import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.stream.Stream;
-import org.junit.jupiter.api.AfterEach;
+import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Named;
 import org.junit.jupiter.api.Tag;
-import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.Arguments;
 import org.junit.jupiter.params.provider.MethodSource;
 import org.reactivestreams.Publisher;
 import org.springframework.aop.framework.ProxyFactory;
@@ -130,6 +133,13 @@ class RecentlyAddedResolverTest {
             .bindOrCreate("graphql.subscriptions", SubscriptionProperties.class));
   }
 
+  @BeforeEach
+  void resetSharedState() {
+    AUTHORIZATION.allowAll();
+    TRANSACTIONS.failNextBeginWith(null);
+    MOVIES.nextFailure = null;
+  }
+
   static Stream<Named<Runnable>> databaseFailures() {
     return Stream.of(
         named(
@@ -170,15 +180,28 @@ class RecentlyAddedResolverTest {
     }
   }
 
-  @Test
+  static Stream<Arguments> lostAccess() {
+    return Stream.of(
+        arguments(
+            named("a refusal", (Runnable) AUTHORIZATION::denyAll), AccessDeniedException.class),
+        arguments(
+            named(
+                "no decision",
+                (Runnable) () -> AUTHORIZATION.failWith(FailureCause.ENGINE_FAILURE)),
+            AuthorizationUnavailableException.class));
+  }
+
+  @ParameterizedTest
+  @MethodSource("lostAccess")
   @DisplayName(
       "Should end without delivering a change when access ends while no connection is free")
-  void shouldEndWithoutDeliveringAChangeWhenAccessEndsWhileNoConnectionIsFree() {
+  void shouldEndWithoutDeliveringAChangeWhenAccessEndsWhileNoConnectionIsFree(
+      Runnable loseAccess, Class<? extends Throwable> cause) {
     var library = LIBRARIES.save(LibraryFixtureCreator.buildFakeLibrary());
     var movie = playableMovie(library);
 
     try (var subscriber = subscribe(library)) {
-      AUTHORIZATION.denyAll();
+      loseAccess.run();
       useEveryConnection();
       announceChange(library, movie);
 
@@ -186,13 +209,8 @@ class RecentlyAddedResolverTest {
       assertThat(subscriber.endings)
           .singleElement()
           .extracting(Signal::getThrowable, as(THROWABLE))
-          .hasCauseInstanceOf(AccessDeniedException.class);
+          .hasCauseInstanceOf(cause);
     }
-  }
-
-  @AfterEach
-  void allowAccess() {
-    AUTHORIZATION.allowAll();
   }
 
   private Subscriber subscribe(Library library) {
