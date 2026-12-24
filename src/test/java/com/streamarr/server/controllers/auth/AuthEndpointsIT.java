@@ -434,8 +434,8 @@ class AuthEndpointsIT extends AbstractIntegrationTest {
   }
 
   @Test
-  @DisplayName("Should return both tokens in the body when setup omits cookie mode")
-  void shouldReturnBothTokensInBodyWhenSetupOmitsCookieMode() throws Exception {
+  @DisplayName("Should return every token in the body when setup omits cookie mode")
+  void shouldReturnEveryTokenInBodyWhenSetupOmitsCookieMode() throws Exception {
     setupEmail = "setup-" + UUID.randomUUID() + "@example.com";
 
     mockMvc

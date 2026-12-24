@@ -23,6 +23,7 @@ import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.test.web.server.LocalServerPort;
 import org.springframework.http.HttpHeaders;
+import org.springframework.jdbc.core.JdbcTemplate;
 
 @Tag("IntegrationTest")
 @DisplayName("Known Client Request Size Integration Tests")
@@ -36,6 +37,7 @@ class KnownClientRequestSizeIT extends AbstractIntegrationTest {
 
   @Autowired private AuthTestSupport authTestSupport;
   @Autowired private KnownClientTokenService knownClientTokens;
+  @Autowired private JdbcTemplate jdbcTemplate;
 
   private TestIdentity identity;
 
@@ -45,7 +47,9 @@ class KnownClientRequestSizeIT extends AbstractIntegrationTest {
   }
 
   @AfterEach
-  void deleteIdentity() {
+  void deleteIdentityAndItsAttempts() {
+    jdbcTemplate.update(
+        "DELETE FROM credential_attempt WHERE account_id = ?", identity.account().getId());
     authTestSupport.deleteIdentity(identity);
   }
 

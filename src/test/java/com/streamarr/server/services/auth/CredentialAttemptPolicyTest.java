@@ -27,20 +27,32 @@ class CredentialAttemptPolicyTest {
   @Test
   @DisplayName("Should wait thirty seconds when a fifth login failure completes")
   void shouldWaitThirtySecondsWhenFifthLoginFailureCompletes() {
-    var policy =
-        (CredentialAttemptPolicy.Limited)
-            new StandardCredentialAttemptPolicyProvider().policyFor(CredentialKind.ACCOUNT_LOGIN);
     var history = new CredentialAttemptHistory(failuresAt(NOW, 5), List.of());
 
-    assertThat(policy.retryAfter(history, NOW.plusSeconds(4))).contains(Duration.ofSeconds(30));
-    assertThat(policy.retryAfter(history, NOW.plusSeconds(34))).isEmpty();
+    assertThat(LOGIN.retryAfter(history, NOW.plusSeconds(4))).contains(Duration.ofSeconds(30));
+    assertThat(LOGIN.retryAfter(history, NOW.plusSeconds(34))).isEmpty();
+  }
+
+  @Test
+  @DisplayName("Should admit another login when the oldest of five failures is exactly a day old")
+  void shouldAdmitAnotherLoginWhenOldestOfFiveFailuresIsExactlyDayOld() {
+    var dayLater = NOW.plus(Duration.ofDays(1));
+    var justBefore = dayLater.minusNanos(1);
+
+    assertThat(LOGIN.retryAfter(fourFailuresThenOneAt(dayLater), dayLater)).isEmpty();
+    assertThat(LOGIN.retryAfter(fourFailuresThenOneAt(justBefore), justBefore))
+        .contains(Duration.ofSeconds(30));
+  }
+
+  private static CredentialAttemptHistory fourFailuresThenOneAt(Instant fifth) {
+    return new CredentialAttemptHistory(List.of(NOW, NOW, NOW, NOW, fifth), List.of());
   }
 
   @ParameterizedTest(name = "{0}")
   @EnumSource(value = CredentialKind.class, mode = EnumSource.Mode.EXCLUDE, names = "ACCOUNT_LOGIN")
   @DisplayName(
-      "Should provide the standard limited policy when a credential other than public login is requested")
-  void shouldProvideStandardLimitedPolicyWhenCredentialOtherThanPublicLoginIsRequested(
+      "Should provide the standard limited policy when a credential other than a password login is requested")
+  void shouldProvideStandardLimitedPolicyWhenCredentialOtherThanPasswordLoginIsRequested(
       CredentialKind kind) {
     var provider = new StandardCredentialAttemptPolicyProvider();
 
@@ -98,6 +110,9 @@ class CredentialAttemptPolicyTest {
   }
 
   private static final Instant NOW = Instant.parse("2026-08-26T12:00:00Z");
+  private static final CredentialAttemptPolicy.Limited LOGIN =
+      (CredentialAttemptPolicy.Limited)
+          new StandardCredentialAttemptPolicyProvider().policyFor(CredentialKind.ACCOUNT_LOGIN);
   private static final CredentialAttemptPolicy.Limited STANDARD =
       CredentialAttemptPolicy.Limited.builder()
           .maximumFailures(5)
@@ -217,16 +232,13 @@ class CredentialAttemptPolicyTest {
   @Test
   @DisplayName("Should hold a single slot without escalating when a login retry is pending")
   void shouldHoldSingleSlotWithoutEscalatingWhenLoginRetryIsPending() {
-    var policy =
-        (CredentialAttemptPolicy.Limited)
-            new StandardCredentialAttemptPolicyProvider().policyFor(CredentialKind.ACCOUNT_LOGIN);
     var failures = failuresAt(NOW, 5);
     var pending = new CredentialAttemptHistory(failures, List.of(NOW.plusSeconds(334)));
 
-    assertThat(policy.retryAfter(pending, NOW.plusSeconds(35))).contains(Duration.ofSeconds(1));
-    assertThat(policy.retryAfter(pending, NOW.plusSeconds(36))).contains(Duration.ofSeconds(1));
+    assertThat(LOGIN.retryAfter(pending, NOW.plusSeconds(35))).contains(Duration.ofSeconds(1));
+    assertThat(LOGIN.retryAfter(pending, NOW.plusSeconds(36))).contains(Duration.ofSeconds(1));
     assertThat(
-            policy.retryAfter(
+            LOGIN.retryAfter(
                 new CredentialAttemptHistory(failures, List.of()), NOW.plusSeconds(334)))
         .isEmpty();
   }

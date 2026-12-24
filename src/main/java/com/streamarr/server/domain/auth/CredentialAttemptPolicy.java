@@ -43,7 +43,7 @@ public sealed interface CredentialAttemptPolicy {
         return Optional.of(Duration.between(now, end.get()));
       }
 
-      // Public login can recheck a pending verification well before it would be abandoned.
+      // Password login can recheck a pending verification well before it would be abandoned.
       return capacityFreesAt(history, now)
           .map(freesAt -> progressive ? Duration.ofSeconds(1) : Duration.between(now, freesAt));
     }

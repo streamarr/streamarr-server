@@ -16,6 +16,8 @@ import com.streamarr.server.repositories.auth.CredentialAttemptRepository;
 import com.streamarr.server.repositories.auth.UserAccountRepository;
 import com.streamarr.server.support.AuthTestSupport;
 import com.streamarr.server.support.TestFixtureWork;
+import java.sql.Connection;
+import java.sql.SQLException;
 import java.time.Duration;
 import java.util.List;
 import java.util.UUID;
@@ -73,21 +75,9 @@ class CredentialAdmissionConcurrencyIT extends AbstractIntegrationTest {
     var failedIds =
         jdbc.queryForList(
             "SELECT id FROM credential_attempt WHERE account_id = ?", UUID.class, account.getId());
-    var admittedOrBlocked = new CountDownLatch(2);
-    var releaseVerification = new CountDownLatch(1);
-    var probe = new PausedPasswordEncoder(encoder, admittedOrBlocked, releaseVerification);
-    var first = instance(probe);
-    var second = instance(probe);
-    var correct = command(fixtures.password());
-
     try (var executor = TestFixtureWork.newExecutorRunningAsTestFixtureActor();
         var holder = dataSource.getConnection()) {
-      holder.setAutoCommit(false);
-      try (var statement = holder.createStatement()) {
-        // SHARE permits history reads but parks the insert before it can consume the final slot.
-        statement.execute("LOCK TABLE credential_attempt IN SHARE MODE");
-      }
-
+      lockJournal(holder);
       var holderPid = backendPid(holder);
       // The scheduled sweep can fire while the lock is held, and its DELETE queues behind it too.
       // At least one: the scheduled run may queue beside this one.
@@ -95,31 +85,9 @@ class CredentialAdmissionConcurrencyIT extends AbstractIntegrationTest {
       await()
           .atMost(Duration.ofSeconds(5))
           .until(() -> waitersBehind(jdbc, holderPid, RETENTION_DELETE) >= 1);
-      var one = executor.submit(() -> tryLogin(first, correct, admittedOrBlocked));
-      var two = executor.submit(() -> tryLogin(second, correct, admittedOrBlocked));
-      try {
-        // Release before the contenders' two-second lock timeout ends either wait.
-        await().atMost(Duration.ofSeconds(5)).until(() -> contendersParked(holderPid));
-        holder.rollback();
-        awaitLatch(admittedOrBlocked);
-        assertThat(
-                jdbc.queryForObject(
-                    "SELECT count(*) FROM credential_attempt WHERE account_id = ?",
-                    Integer.class,
-                    account.getId()))
-            .isEqualTo(5);
-        assertThat(
-                jdbc.queryForObject(
-                    "SELECT count(*) FROM credential_attempt WHERE account_id = ? AND result IS NULL",
-                    Integer.class,
-                    account.getId()))
-            .isEqualTo(1);
-      } finally {
-        holder.rollback();
-        releaseVerification.countDown();
-      }
 
-      assertThat(one.get(10, TimeUnit.SECONDS)).isNotEqualTo(two.get(10, TimeUnit.SECONDS));
+      assertOneOfTwoInstancesLogsIn(command(fixtures.password()), holder);
+
       sweep.get(10, TimeUnit.SECONDS);
     }
 
@@ -131,12 +99,54 @@ class CredentialAdmissionConcurrencyIT extends AbstractIntegrationTest {
                 account.getId()))
         .hasSize(5)
         .containsAll(failedIds);
-    assertThat(
-            jdbc.queryForList(
-                "SELECT result::text FROM credential_attempt WHERE account_id = ? ORDER BY attempted_at",
-                String.class,
-                account.getId()))
+    assertThat(attemptResults())
         .containsExactly("FAILED", "FAILED", "FAILED", "FAILED", "SUCCEEDED");
+  }
+
+  private static void lockJournal(Connection holder) throws SQLException {
+    holder.setAutoCommit(false);
+    try (var statement = holder.createStatement()) {
+      // SHARE permits history reads but parks the insert before it can consume the final slot.
+      statement.execute("LOCK TABLE credential_attempt IN SHARE MODE");
+    }
+  }
+
+  /** The holder's journal lock parks both logins. It ends here, when both of them have started. */
+  private void assertOneOfTwoInstancesLogsIn(LoginCommand correct, Connection holder)
+      throws Exception {
+    var admittedOrBlocked = new CountDownLatch(2);
+    var releaseVerification = new CountDownLatch(1);
+    var probe = new PausedPasswordEncoder(encoder, admittedOrBlocked, releaseVerification);
+    var first = instance(probe);
+    var second = instance(probe);
+    var holderPid = backendPid(holder);
+    try (var executor = TestFixtureWork.newExecutorRunningAsTestFixtureActor()) {
+      var one = executor.submit(() -> tryLogin(first, correct, admittedOrBlocked));
+      var two = executor.submit(() -> tryLogin(second, correct, admittedOrBlocked));
+      try {
+        // Release before the contenders' two-second lock timeout ends either wait.
+        await().atMost(Duration.ofSeconds(5)).until(() -> contendersParked(holderPid));
+        holder.rollback();
+        awaitLatch(admittedOrBlocked);
+        assertThat(attemptResults())
+            .as("one login holds the last slot while its password is checked")
+            .containsExactly("FAILED", "FAILED", "FAILED", "FAILED", null);
+      } finally {
+        holder.rollback();
+        releaseVerification.countDown();
+      }
+
+      assertThat(List.of(one.get(10, TimeUnit.SECONDS), two.get(10, TimeUnit.SECONDS)))
+          .as("one login takes the last slot and the other is refused")
+          .containsExactlyInAnyOrder(true, false);
+    }
+  }
+
+  private List<String> attemptResults() {
+    return jdbc.queryForList(
+        "SELECT result::text FROM credential_attempt WHERE account_id = ? ORDER BY attempted_at",
+        String.class,
+        account.getId());
   }
 
   private boolean contendersParked(int holderPid) {
@@ -205,34 +215,9 @@ class CredentialAdmissionConcurrencyIT extends AbstractIntegrationTest {
     }
 
     var correct = commandBuilder(fixtures.password()).knownClientTokens(token).build();
-    var admittedOrBlocked = new CountDownLatch(2);
-    var releaseVerification = new CountDownLatch(1);
-    var probe = new PausedPasswordEncoder(encoder, admittedOrBlocked, releaseVerification);
-    var first = instance(probe);
-    var second = instance(probe);
-    try (var executor = TestFixtureWork.newExecutorRunningAsTestFixtureActor();
-        var holder = dataSource.getConnection()) {
-      holder.setAutoCommit(false);
-      try (var statement = holder.createStatement()) {
-        statement.execute("LOCK TABLE credential_attempt IN SHARE MODE");
-      }
-
-      var holderPid = backendPid(holder);
-      var one = executor.submit(() -> tryLogin(first, correct, admittedOrBlocked));
-      var two = executor.submit(() -> tryLogin(second, correct, admittedOrBlocked));
-      try {
-        // One contender holds the token's advisory lock and the other waits for it.
-        await().atMost(Duration.ofSeconds(5)).until(() -> contendersParked(holderPid));
-        holder.rollback();
-        awaitLatch(admittedOrBlocked);
-      } finally {
-        holder.rollback();
-        releaseVerification.countDown();
-      }
-
-      assertThat(List.of(one.get(10, TimeUnit.SECONDS), two.get(10, TimeUnit.SECONDS)))
-          .as("one login takes the last slot and the other is refused")
-          .containsExactlyInAnyOrder(true, false);
+    try (var holder = dataSource.getConnection()) {
+      lockJournal(holder);
+      assertOneOfTwoInstancesLogsIn(correct, holder);
     }
 
     assertThat(

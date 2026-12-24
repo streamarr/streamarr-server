@@ -642,21 +642,6 @@ class JooqCredentialAttemptRepositoryIT extends AbstractIntegrationTest {
 
   @Test
   @DisplayName(
-      "Should admit another login when the oldest of five failures is exactly 24 hours old")
-  void shouldAdmitAnotherLoginWhenOldestOfFiveFailuresIsExactly24HoursOld() {
-    var target = resolvedTarget();
-    var dayLater = NOW.plus(Duration.ofDays(1));
-    completeFailures(target, NOW, 4);
-    completeAt(reserve(target, dayLater), CredentialAttemptResult.FAILED, dayLater);
-
-    var policy =
-        new StandardCredentialAttemptPolicyProvider().policyFor(CredentialKind.ACCOUNT_LOGIN);
-    assertThat(admit(target, policy, dayLater))
-        .isInstanceOf(CredentialAttemptAdmission.Reserved.class);
-  }
-
-  @Test
-  @DisplayName(
       "Should finish the thirty-second wait when the oldest login failure ages out during it")
   void shouldFinishThirtySecondWaitWhenOldestLoginFailureAgesOutDuringIt() {
     var target = resolvedTarget();

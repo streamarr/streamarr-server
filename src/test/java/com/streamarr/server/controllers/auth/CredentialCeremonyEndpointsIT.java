@@ -1675,14 +1675,15 @@ class CredentialCeremonyEndpointsIT extends AbstractIntegrationTest {
     mockMvc.perform(passwordLogin(email, "wrong")).andExpect(status().isTooManyRequests());
   }
 
-  private static MockHttpServletRequestBuilder passwordLogin(String email, String password) {
+  private MockHttpServletRequestBuilder passwordLogin(String email, String password) {
+    return loginRequest(LoginRequest.builder().email(email).password(password));
+  }
+
+  private MockHttpServletRequestBuilder loginRequest(LoginRequest.LoginRequestBuilder login) {
     return post("/api/auth/login")
+        .with(remoteAddr(attemptSource.address()))
         .contentType(MediaType.APPLICATION_JSON)
-        .content(
-            """
-            {"email":"%s","password":"%s"}
-            """
-                .formatted(email, password));
+        .content(objectMapper.writeValueAsString(login.build()));
   }
 
   @Test
@@ -1712,14 +1713,12 @@ class CredentialCeremonyEndpointsIT extends AbstractIntegrationTest {
     }
   }
 
-  private static MockHttpServletRequestBuilder knownClientLogin(String email, String token) {
-    return post("/api/auth/login")
-        .contentType(MediaType.APPLICATION_JSON)
-        .content(
-            """
-            {"email":"%s","password":"a brand new passphrase","knownClientToken":"%s"}
-            """
-                .formatted(email, token));
+  private MockHttpServletRequestBuilder knownClientLogin(String email, String token) {
+    return loginRequest(
+        LoginRequest.builder()
+            .email(email)
+            .password("a brand new passphrase")
+            .knownClientToken(token));
   }
 
   @Test
@@ -1749,7 +1748,7 @@ class CredentialCeremonyEndpointsIT extends AbstractIntegrationTest {
       assertThat(knownClient).isNotNull();
 
       exhaustPublicLogin(email);
-      var csrf = response.getCookie("__Host-XSRF-TOKEN");
+      var csrf = response.getCookie(AuthCookies.CSRF_COOKIE);
       mockMvc
           .perform(browserLogin(email, "replacement").cookie(knownClient))
           .andExpect(status().isForbidden());
@@ -1757,27 +1756,21 @@ class CredentialCeremonyEndpointsIT extends AbstractIntegrationTest {
           .perform(
               browserLogin(email, "wrong")
                   .cookie(knownClient, csrf)
-                  .header("X-XSRF-TOKEN", csrf.getValue()))
+                  .header(AuthCookies.CSRF_HEADER, csrf.getValue()))
           .andExpect(status().isUnauthorized());
       mockMvc
           .perform(
               browserLogin(email, "replacement")
                   .cookie(knownClient, csrf)
-                  .header("X-XSRF-TOKEN", csrf.getValue()))
+                  .header(AuthCookies.CSRF_HEADER, csrf.getValue()))
           .andExpect(status().isOk());
     } finally {
       authTestSupport.deleteIdentity(target);
     }
   }
 
-  private static MockHttpServletRequestBuilder browserLogin(String email, String password) {
-    return post("/api/auth/login")
-        .contentType(MediaType.APPLICATION_JSON)
-        .content(
-            """
-            {"email":"%s","password":"%s","cookieMode":true}
-            """
-                .formatted(email, password));
+  private MockHttpServletRequestBuilder browserLogin(String email, String password) {
+    return loginRequest(LoginRequest.builder().email(email).password(password).cookieMode(true));
   }
 
   @Test

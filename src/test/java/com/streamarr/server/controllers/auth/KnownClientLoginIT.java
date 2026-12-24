@@ -73,7 +73,8 @@ class KnownClientLoginIT extends AbstractIntegrationTest {
   }
 
   private KnownClient signInApp() throws Exception {
-    var response = login(appLogin(null)).andExpect(status().isOk()).andReturn().getResponse();
+    var response =
+        login(appLoginFor(identity)).andExpect(status().isOk()).andReturn().getResponse();
 
     assertThat(knownClientCookiesIn(response)).isEmpty();
     var token = objectMapper.readTree(response.getContentAsString()).path("knownClientToken");
@@ -104,7 +105,7 @@ class KnownClientLoginIT extends AbstractIntegrationTest {
 
   private Cookie signInBrowser(TestIdentity person) throws Exception {
     var response =
-        login(browserLogin(person, null))
+        login(browserLoginFor(person))
             .andExpect(status().isOk())
             .andExpect(jsonPath("$.knownClientToken").doesNotExist())
             .andReturn()
@@ -121,10 +122,15 @@ class KnownClientLoginIT extends AbstractIntegrationTest {
     var csrf = csrfCookie();
     useUpPublicLimit();
 
-    login(browserLogin(identity, token)).andExpect(status().isTooManyRequests());
-    login(withCsrf(appLogin(null), csrf).cookie(stored)).andExpect(status().isTooManyRequests());
-    login(appLogin(token)).andExpect(status().isOk());
-    login(withCsrf(browserLogin(identity, null), csrf).cookie(stored)).andExpect(status().isOk());
+    login(browserLoginFor(identity).knownClientToken(token))
+        .andExpect(status().isTooManyRequests());
+    mockMvc
+        .perform(withCsrf(requestFor(appLoginFor(identity)), csrf).cookie(stored))
+        .andExpect(status().isTooManyRequests());
+    login(appLoginFor(identity).knownClientToken(token)).andExpect(status().isOk());
+    mockMvc
+        .perform(withCsrf(requestFor(browserLoginFor(identity)), csrf).cookie(stored))
+        .andExpect(status().isOk());
   }
 
   @Test
@@ -135,20 +141,23 @@ class KnownClientLoginIT extends AbstractIntegrationTest {
     useUpPublicLimit();
 
     var csrf =
-        login(browserLogin(identity, null).cookie(stored))
+        mockMvc
+            .perform(requestFor(browserLoginFor(identity)).cookie(stored))
             .andExpect(status().isForbidden())
             .andExpect(jsonPath("$.code").value("CSRF_TOKEN_REQUIRED"))
             .andReturn()
             .getResponse()
             .getCookie(AuthCookies.CSRF_COOKIE);
-    login(withCsrf(browserLogin(identity, null), csrf).cookie(stored)).andExpect(status().isOk());
+    mockMvc
+        .perform(withCsrf(requestFor(browserLoginFor(identity)), csrf).cookie(stored))
+        .andExpect(status().isOk());
   }
 
   @Test
   @DisplayName("Should keep the browser known when it signs out")
   void shouldKeepBrowserKnownWhenItSignsOut() throws Exception {
     var response =
-        login(browserLogin(identity, null)).andExpect(status().isOk()).andReturn().getResponse();
+        login(browserLoginFor(identity)).andExpect(status().isOk()).andReturn().getResponse();
     var csrf = response.getCookie(AuthCookies.CSRF_COOKIE);
 
     var signedOut =
@@ -168,7 +177,7 @@ class KnownClientLoginIT extends AbstractIntegrationTest {
   @DisplayName("Should give no known-client token when a session is refreshed or reauthenticated")
   void shouldGiveNoKnownClientTokenWhenSessionIsRefreshedOrReauthenticated() throws Exception {
     var signedIn =
-        login(browserLogin(identity, null)).andExpect(status().isOk()).andReturn().getResponse();
+        login(browserLoginFor(identity)).andExpect(status().isOk()).andReturn().getResponse();
     var csrf = signedIn.getCookie(AuthCookies.CSRF_COOKIE);
 
     var refreshed =
@@ -225,12 +234,17 @@ class KnownClientLoginIT extends AbstractIntegrationTest {
     var csrf = csrfCookie();
 
     var refused =
-        login(withCsrf(browserLogin(identity, null, "wrong"), csrf).cookie(valid, unreadable))
+        mockMvc
+            .perform(
+                withCsrf(requestFor(browserLoginFor(identity).password("wrong")), csrf)
+                    .cookie(valid, unreadable))
             .andExpect(status().isUnauthorized())
             .andReturn()
             .getResponse();
     var signedIn =
-        login(withCsrf(browserLogin(identity, null), csrf).cookie(valid, unreadable))
+        mockMvc
+            .perform(
+                withCsrf(requestFor(browserLoginFor(identity)), csrf).cookie(valid, unreadable))
             .andExpect(status().isOk())
             .andExpect(cookie().maxAge(unreadable.getName(), 0))
             .andExpect(cookie().path(unreadable.getName(), "/api/auth/login"))
@@ -246,44 +260,31 @@ class KnownClientLoginIT extends AbstractIntegrationTest {
 
   private void useUpPublicLimit() throws Exception {
     for (var i = 0; i < 5; i++) {
-      login(browserLogin(identity, null, "wrong")).andExpect(status().isUnauthorized());
+      login(browserLoginFor(identity).password("wrong")).andExpect(status().isUnauthorized());
     }
 
-    login(browserLogin(identity, null)).andExpect(status().isTooManyRequests());
+    login(browserLoginFor(identity)).andExpect(status().isTooManyRequests());
   }
 
-  private ResultActions login(MockHttpServletRequestBuilder request) throws Exception {
-    return mockMvc.perform(request.with(remoteAddr(source.address())));
+  private ResultActions login(LoginRequest.LoginRequestBuilder login) throws Exception {
+    return mockMvc.perform(requestFor(login));
   }
 
-  private MockHttpServletRequestBuilder appLogin(String knownClientToken) {
-    return loginRequest(
-        LoginRequest.builder()
-            .email(identity.account().getEmail())
-            .password(authTestSupport.password())
-            .knownClientToken(knownClientToken)
-            .build());
-  }
-
-  private MockHttpServletRequestBuilder browserLogin(TestIdentity person, String bodyToken) {
-    return browserLogin(person, bodyToken, authTestSupport.password());
-  }
-
-  private MockHttpServletRequestBuilder browserLogin(
-      TestIdentity person, String bodyToken, String password) {
-    return loginRequest(
-        LoginRequest.builder()
-            .email(person.account().getEmail())
-            .password(password)
-            .knownClientToken(bodyToken)
-            .cookieMode(true)
-            .build());
-  }
-
-  private MockHttpServletRequestBuilder loginRequest(LoginRequest request) {
+  private MockHttpServletRequestBuilder requestFor(LoginRequest.LoginRequestBuilder login) {
     return post("/api/auth/login")
+        .with(remoteAddr(source.address()))
         .contentType(MediaType.APPLICATION_JSON)
-        .content(objectMapper.writeValueAsString(request));
+        .content(objectMapper.writeValueAsString(login.build()));
+  }
+
+  private LoginRequest.LoginRequestBuilder browserLoginFor(TestIdentity person) {
+    return appLoginFor(person).cookieMode(true);
+  }
+
+  private LoginRequest.LoginRequestBuilder appLoginFor(TestIdentity person) {
+    return LoginRequest.builder()
+        .email(person.account().getEmail())
+        .password(authTestSupport.password());
   }
 
   private Cookie knownClientCookie(String token) {
