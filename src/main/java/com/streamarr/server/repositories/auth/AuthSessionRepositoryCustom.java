@@ -58,4 +58,10 @@ public interface AuthSessionRepositoryCustom {
    * on the session row — a successor can never be inserted onto a just-revoked session.
    */
   Optional<AuthSession> lockById(UUID sessionId);
+
+  /** The session's stored selection, read without a lock and past Hibernate's first-level cache. */
+  Optional<UUID> findSelectedProfileId(UUID sessionId);
+
+  /** Locks every session of the Account, revoked ones too, in PostgreSQL {@code uuid} order. */
+  void lockAllByAccountId(UUID accountId);
 }

@@ -142,4 +142,22 @@ public class AuthSessionRepositoryCustomImpl implements AuthSessionRepositoryCus
     return JooqQueryHelper.nativeQuery(entityManager, query, AuthSession.class).stream()
         .findFirst();
   }
+
+  @Override
+  public Optional<UUID> findSelectedProfileId(UUID sessionId) {
+    return dsl.select(AUTH_SESSION.SELECTED_PROFILE_ID)
+        .from(AUTH_SESSION)
+        .where(AUTH_SESSION.ID.eq(sessionId))
+        .fetchOptional(AUTH_SESSION.SELECTED_PROFILE_ID);
+  }
+
+  @Override
+  public void lockAllByAccountId(UUID accountId) {
+    dsl.select(AUTH_SESSION.ID)
+        .from(AUTH_SESSION)
+        .where(AUTH_SESSION.ACCOUNT_ID.eq(accountId))
+        .orderBy(AUTH_SESSION.ID)
+        .forUpdate()
+        .fetch();
+  }
 }

@@ -16,6 +16,7 @@ import com.streamarr.server.exceptions.TooManyCredentialAttemptsException;
 import com.streamarr.server.exceptions.TooManyLoginAttemptsException;
 import com.streamarr.server.fakes.FakeAuthSessionRepository;
 import com.streamarr.server.fakes.FakeCredentialAttemptRepository;
+import com.streamarr.server.fakes.FakeProfileRepository;
 import com.streamarr.server.fakes.FakeRefreshTokenRepository;
 import com.streamarr.server.fakes.FakeUserAccountRepository;
 import com.streamarr.server.fixtures.AccountFixture;
@@ -61,7 +62,12 @@ class PasswordChangeServiceTest {
               new TokenReuseRevocationWriter(sessionRepository, tokenRepository)));
   private final PasswordChangeCompletionService completionService =
       new PasswordChangeCompletionService(
-          accountRepository, sessionRepository, tokenRepository, refreshTokenService, clock);
+          accountRepository,
+          new FakeProfileRepository(),
+          sessionRepository,
+          tokenRepository,
+          refreshTokenService,
+          clock);
   private final PasswordChangeService service = serviceHashingWith(passwordEncoder);
   private final KnownClientTokenService knownClientTokens =
       TokenTestSupport.knownClientTokens(clock);
@@ -152,6 +158,22 @@ class PasswordChangeServiceTest {
     assertThat(after.getPasswordRevision()).isEqualTo(revisionBefore);
     assertThat(sessionRepository.findAll()).hasSize(1);
     assertThat(tokenRepository.findAll()).isEmpty();
+  }
+
+  @Test
+  @DisplayName("Should keep the selected Profile when the password changes")
+  void shouldKeepSelectedProfileWhenPasswordChanges() {
+    var account = saveAccountWithPassword("current password");
+    var profileId = UUID.randomUUID();
+    var caller =
+        sessionRepository.save(
+            AuthSession.builder().accountId(account.getId()).selectedProfileId(profileId).build());
+    var command = commandBuilder().currentPassword("current password").build();
+
+    var result = service.changePassword(identity(account.getId(), caller.getId()), command);
+
+    assertThat(result.session().getId()).isNotEqualTo(caller.getId());
+    assertThat(result.session().getSelectedProfileId()).isEqualTo(profileId);
   }
 
   @Test
