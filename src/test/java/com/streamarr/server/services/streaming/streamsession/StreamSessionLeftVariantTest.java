@@ -95,8 +95,8 @@ class StreamSessionLeftVariantTest {
   private final FakeTranscodeExecutor transcodeExecutor = rig.transcodeExecutor();
   private final FakeSegmentStore segmentStore = rig.segmentStore();
   private final FakeRuntimeStreamSessionRegistry runtimeRegistry = rig.runtimeRegistry();
-  private final SegmentDeliveryCoordinator coordinator = rig.coordinator();
   private final List<HeldSwitch> heldSwitches = new ArrayList<>();
+  private SegmentDeliveryCoordinator coordinator = rig.coordinator();
 
   // Runs after a failed test too. A switch that cannot finish does not keep the next one held.
   @AfterEach
@@ -887,7 +887,9 @@ class StreamSessionLeftVariantTest {
 
   private StreamSessionService serviceWith(
       FakeTranscodeExecutor executor, FakeRuntimeStreamSessionRegistry registry) {
-    return rig.toBuilder().transcodeExecutor(executor).runtimeRegistry(registry).build().service();
+    var second = rig.toBuilder().transcodeExecutor(executor).runtimeRegistry(registry).build();
+    coordinator = second.coordinator();
+    return second.service();
   }
 
   private MediaFile seedMediaFile() {
