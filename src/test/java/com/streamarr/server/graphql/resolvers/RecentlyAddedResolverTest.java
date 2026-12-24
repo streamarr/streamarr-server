@@ -1,7 +1,10 @@
 package com.streamarr.server.graphql.resolvers;
 
 import static com.streamarr.server.fixtures.AuthenticatedIdentityFixture.profileScopedBuilder;
+import static org.assertj.core.api.Assertions.as;
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.InstanceOfAssertFactories.THROWABLE;
+import static org.junit.jupiter.api.Named.named;
 
 import com.netflix.graphql.dgs.DgsQueryExecutor;
 import com.netflix.graphql.dgs.test.EnableDgsTest;
@@ -13,6 +16,7 @@ import com.streamarr.server.domain.pagination.Row;
 import com.streamarr.server.fakes.FakeAuthorizationService;
 import com.streamarr.server.fakes.FakeLibraryRepository;
 import com.streamarr.server.fakes.FakeMovieRepository;
+import com.streamarr.server.fakes.FakeTransactionManager;
 import com.streamarr.server.fixtures.LibraryFixtureCreator;
 import com.streamarr.server.graphql.StreamarrDataFetcherExceptionHandler;
 import com.streamarr.server.graphql.cursor.PositionCursorCodec;
@@ -27,25 +31,36 @@ import com.streamarr.server.services.pagination.PaginationService;
 import graphql.ExecutionResult;
 import io.micrometer.core.instrument.simple.SimpleMeterRegistry;
 import java.time.Instant;
+import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 import java.util.UUID;
 import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.stream.Stream;
+import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.DisplayName;
+import org.junit.jupiter.api.Named;
 import org.junit.jupiter.api.Tag;
+import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.MethodSource;
 import org.reactivestreams.Publisher;
+import org.springframework.aop.framework.ProxyFactory;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.context.properties.bind.Binder;
 import org.springframework.boot.context.properties.source.MapConfigurationPropertySource;
 import org.springframework.boot.jackson.autoconfigure.JacksonAutoConfiguration;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.dao.DataAccessResourceFailureException;
+import org.springframework.security.access.AccessDeniedException;
 import org.springframework.test.context.bean.override.convention.TestBean;
 import org.springframework.transaction.CannotCreateTransactionException;
+import org.springframework.transaction.TransactionManager;
+import org.springframework.transaction.annotation.AnnotationTransactionAttributeSource;
+import org.springframework.transaction.interceptor.TransactionInterceptor;
+import reactor.core.Disposable;
 import reactor.core.publisher.Flux;
+import reactor.core.publisher.Signal;
 import reactor.core.scheduler.Schedulers;
 
 @Tag("UnitTest")
@@ -63,6 +78,7 @@ import reactor.core.scheduler.Schedulers;
 class RecentlyAddedResolverTest {
 
   private static final UnreliableMovies MOVIES = new UnreliableMovies();
+  private static final FakeTransactionManager TRANSACTIONS = new FakeTransactionManager();
   private static final FakeLibraryRepository LIBRARIES = new FakeLibraryRepository();
   private static final FakeAuthorizationService AUTHORIZATION =
       new FakeAuthorizationService(profileScopedBuilder().build());
@@ -79,11 +95,18 @@ class RecentlyAddedResolverTest {
   }
 
   static RecentlyAddedService shelf() {
-    return RecentlyAddedService.builder()
-        .libraries(LIBRARIES)
-        .movies(MOVIES)
-        .authorization(AUTHORIZATION)
-        .build();
+    var shelf =
+        RecentlyAddedService.builder()
+            .libraries(LIBRARIES)
+            .movies(MOVIES)
+            .authorization(AUTHORIZATION)
+            .build();
+    var transactional = new ProxyFactory(shelf);
+    transactional.setProxyTargetClass(true);
+    transactional.addAdvice(
+        new TransactionInterceptor(
+            (TransactionManager) TRANSACTIONS, new AnnotationTransactionAttributeSource()));
+    return (RecentlyAddedService) transactional.getProxy();
   }
 
   static LibraryContentsService contents() {
@@ -107,20 +130,72 @@ class RecentlyAddedResolverTest {
             .bindOrCreate("graphql.subscriptions", SubscriptionProperties.class));
   }
 
-  static Stream<RuntimeException> databaseFailures() {
+  static Stream<Named<Runnable>> databaseFailures() {
     return Stream.of(
-        new DataAccessResourceFailureException("The database closed the connection"),
-        new CannotCreateTransactionException("No connection is free"));
+        named(
+            "the database closes the connection",
+            () -> MOVIES.nextFailure = new DataAccessResourceFailureException("Closed")),
+        named("no connection is free", RecentlyAddedResolverTest::useEveryConnection));
+  }
+
+  private static void useEveryConnection() {
+    TRANSACTIONS.failNextBeginWith(new CannotCreateTransactionException("No connection is free"));
   }
 
   @ParameterizedTest
   @MethodSource("databaseFailures")
   @DisplayName("Should deliver the next change when the database fails during a change")
-  void shouldDeliverTheNextChangeWhenTheDatabaseFailsDuringAChange(RuntimeException failure) {
+  void shouldDeliverTheNextChangeWhenTheDatabaseFailsDuringAChange(Runnable failDatabase) {
     var library = LIBRARIES.save(LibraryFixtureCreator.buildFakeLibrary());
     var movie = playableMovie(library);
-    var delivered = new CopyOnWriteArrayList<ExecutionResult>();
-    var endings = new CopyOnWriteArrayList<String>();
+
+    try (var subscriber = subscribe(library)) {
+      failDatabase.run();
+      announceChange(library, movie);
+      announceChange(library, movie);
+
+      assertThat(subscriber.endings).isEmpty();
+      assertThat(subscriber.delivered).hasSize(2);
+      var id = movie.getId().toString();
+      var failed = subscriber.delivered.getFirst();
+      assertThat(failed.getErrors())
+          .extracting(error -> error.getPath().getLast())
+          .containsExactlyInAnyOrder("media", "edge");
+      assertThat(changeIn(failed)).containsEntry("itemId", id).containsEntry("edge", null);
+      var current = subscriber.delivered.getLast();
+      assertThat(current.getErrors()).isEmpty();
+      assertThat(changeIn(current))
+          .containsEntry("media", Map.of("id", id))
+          .containsEntry("edge", Map.of("node", Map.of("id", id)));
+    }
+  }
+
+  @Test
+  @DisplayName(
+      "Should end without delivering a change when access ends while no connection is free")
+  void shouldEndWithoutDeliveringAChangeWhenAccessEndsWhileNoConnectionIsFree() {
+    var library = LIBRARIES.save(LibraryFixtureCreator.buildFakeLibrary());
+    var movie = playableMovie(library);
+
+    try (var subscriber = subscribe(library)) {
+      AUTHORIZATION.denyAll();
+      useEveryConnection();
+      announceChange(library, movie);
+
+      assertThat(subscriber.delivered).isEmpty();
+      assertThat(subscriber.endings)
+          .singleElement()
+          .extracting(Signal::getThrowable, as(THROWABLE))
+          .hasCauseInstanceOf(AccessDeniedException.class);
+    }
+  }
+
+  @AfterEach
+  void allowAccess() {
+    AUTHORIZATION.allowAll();
+  }
+
+  private Subscriber subscribe(Library library) {
     var opened =
         graphQl.execute(
             """
@@ -134,34 +209,7 @@ class RecentlyAddedResolverTest {
             """
                 .formatted(library.getId()));
     assertThat(opened.getErrors()).isEmpty();
-    var operation =
-        Flux.from(opened.<Publisher<ExecutionResult>>getData())
-            .subscribe(
-                delivered::add,
-                error -> endings.add(error.toString()),
-                () -> endings.add("completed"));
-
-    try {
-      MOVIES.nextFailure = failure;
-      announceChange(library, movie);
-      announceChange(library, movie);
-    } finally {
-      operation.dispose();
-    }
-
-    assertThat(endings).isEmpty();
-    assertThat(delivered).hasSize(2);
-    var id = movie.getId().toString();
-    var failed = delivered.getFirst();
-    assertThat(failed.getErrors())
-        .extracting(error -> error.getPath().getLast())
-        .containsExactlyInAnyOrder("media", "edge");
-    assertThat(changeIn(failed)).containsEntry("itemId", id).containsEntry("edge", null);
-    var current = delivered.getLast();
-    assertThat(current.getErrors()).isEmpty();
-    assertThat(changeIn(current))
-        .containsEntry("media", Map.of("id", id))
-        .containsEntry("edge", Map.of("node", Map.of("id", id)));
+    return new Subscriber(opened.getData());
   }
 
   private static Movie playableMovie(Library library) {
@@ -186,6 +234,26 @@ class RecentlyAddedResolverTest {
 
   private static Map<String, Object> changeIn(ExecutionResult result) {
     return result.<Map<String, Map<String, Object>>>getData().get("recentlyAddedMediaChanged");
+  }
+
+  private static final class Subscriber implements AutoCloseable {
+    private final List<ExecutionResult> delivered = new CopyOnWriteArrayList<>();
+    private final List<Signal<?>> endings = new CopyOnWriteArrayList<>();
+    private final Disposable operation;
+
+    private Subscriber(Publisher<ExecutionResult> changes) {
+      operation =
+          Flux.from(changes)
+              .subscribe(
+                  delivered::add,
+                  error -> endings.add(Signal.error(error)),
+                  () -> endings.add(Signal.complete()));
+    }
+
+    @Override
+    public void close() {
+      operation.dispose();
+    }
   }
 
   private static final class UnreliableMovies extends FakeMovieRepository {

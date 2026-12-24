@@ -15,6 +15,7 @@ public final class FakeTransactionManager extends AbstractPlatformTransactionMan
 
   private final AtomicInteger commits = new AtomicInteger();
   private final AtomicInteger rollbacks = new AtomicInteger();
+  private final AtomicReference<RuntimeException> nextBeginFailure = new AtomicReference<>();
   private final AtomicReference<RuntimeException> nextCommitFailure = new AtomicReference<>();
   private final ThreadLocal<TransactionState> transaction =
       ThreadLocal.withInitial(TransactionState::new);
@@ -25,6 +26,11 @@ public final class FakeTransactionManager extends AbstractPlatformTransactionMan
 
   public int rollbacks() {
     return rollbacks.get();
+  }
+
+  /** Fails the next begin with the failure, as a pool without a free connection does. */
+  public void failNextBeginWith(RuntimeException failure) {
+    nextBeginFailure.set(failure);
   }
 
   /** Fails the next commit with the failure, as a database that refuses the commit does. */
@@ -44,6 +50,11 @@ public final class FakeTransactionManager extends AbstractPlatformTransactionMan
 
   @Override
   protected void doBegin(Object transaction, TransactionDefinition definition) {
+    var failure = nextBeginFailure.getAndSet(null);
+    if (failure != null) {
+      throw failure;
+    }
+
     var state = (TransactionState) transaction;
     state.active = true;
     state.rollbackOnly = false;

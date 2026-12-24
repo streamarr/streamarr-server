@@ -96,11 +96,11 @@ public class RecentlyAddedService {
         .build();
   }
 
+  /** The changed title's row, for a Profile that the caller authorized for this change. */
   @Transactional(readOnly = true, isolation = Isolation.REPEATABLE_READ)
   public Optional<Row<RecentlyAddedMedia>> changedRow(
-      AuthenticatedIdentity identity, RecentlyAddedMediaChangedEvent change) {
-    var scope =
-        filter(change.libraryId(), authorization.requireViewProfileActivity(identity)).listScope();
+      UUID profileId, RecentlyAddedMediaChangedEvent change) {
+    var scope = filter(change.libraryId(), profileId).listScope();
     var id = change.itemId();
     var library =
         libraries

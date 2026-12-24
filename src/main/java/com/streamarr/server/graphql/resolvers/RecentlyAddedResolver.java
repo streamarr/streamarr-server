@@ -20,7 +20,6 @@ import com.streamarr.server.graphql.cursor.PositionCursorCodec;
 import com.streamarr.server.graphql.cursor.RelayConnectionAdapter;
 import com.streamarr.server.graphql.dto.OrderedEdge;
 import com.streamarr.server.graphql.subscriptions.LibraryContentsBroadcasters;
-import com.streamarr.server.services.auth.AuthenticatedIdentity;
 import com.streamarr.server.services.authorization.AuthorizationService;
 import com.streamarr.server.services.events.library.RecentlyAddedMediaChangedEvent;
 import com.streamarr.server.services.library.LibraryContentsService;
@@ -87,16 +86,20 @@ public class RecentlyAddedResolver {
     return broadcasters
         .getRecentlyAddedMediaChanges()
         .register(id, () -> contents.findLibrary(id).isPresent())
-        .map(change ->
-            new RecentlyAddedMediaChange(id, change.itemId(), currentEdge(identity, change, list)))
+        .map(change -> {
+          // A read that cannot begin would decide nothing, so access is decided before the read.
+          var viewer = contents.requireSubscriptionProfile(identity);
+          return new RecentlyAddedMediaChange(
+              id, change.itemId(), currentEdge(viewer, change, list));
+        })
         .onErrorComplete(LibraryNotFoundException.class);
   }
 
   /** A failed read becomes a field error, so the operation still delivers later changes. */
   private CompletableFuture<Optional<OrderedEdge<RecentlyAddedMedia>>> currentEdge(
-      AuthenticatedIdentity identity, RecentlyAddedMediaChangedEvent change, ListIdentity list) {
+      UUID profileId, RecentlyAddedMediaChangedEvent change, ListIdentity list) {
     try {
-      var row = shelf.changedRow(identity, change);
+      var row = shelf.changedRow(profileId, change);
       return CompletableFuture.completedFuture(
           row.map(shown -> connections.toEdge(shown, list, RecentlyAddedResolver::orderAt)));
     } catch (DataAccessException | TransactionException failure) {
