@@ -565,6 +565,29 @@ class TranscodeDecisionServiceTest {
         .contains(new LowerVariantEncode(EncodeCodecProfile.H264_HIGH, EncodeFormat.SDR_8_BIT));
   }
 
+  // The lower variants continue no encode. A codec family runs in software once its hardware
+  // encoder
+  // failed, which the request names apart from the continuation (ADR 0086).
+  @Test
+  @DisplayName(
+      "Should let the lower variants use a hardware encoder when the request continues an encode of"
+          + " the copy's codec family in software and names no failed hardware encoder")
+  void shouldLetTheLowerVariantsUseAHardwareEncoderWhenOnlyAContinuationNamesTheirCodecFamily() {
+    var decision =
+        service
+            .decide(
+                h264CopyBesideAPreferredAv1Encoder()
+                    .softwareContinuation(
+                        Optional.of(new SoftwareContinuation("h264", EncodeFormat.SDR_8_BIT)))
+                    .build())
+            .orElseThrow();
+
+    assertThat(decision.transcodeMode()).isEqualTo(TranscodeMode.REMUX);
+    assertThat(decision.lowerVariantEncode())
+        .map(LowerVariantEncode::softwareEncoder)
+        .contains(false);
+  }
+
   // A codec family that failed earlier in the playback session stays out, and no other takes its
   // place beside the copy.
   @Test
