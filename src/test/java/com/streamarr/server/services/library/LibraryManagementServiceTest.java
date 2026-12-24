@@ -230,7 +230,7 @@ class LibraryManagementServiceTest {
 
   private final MovieFileProcessor movieFileProcessor =
       new MovieFileProcessor(
-          new DefaultVideoFileMetadataParser(),
+          new DefaultVideoFileMetadataParser(new VideoExtensionValidator()),
           new ExternalIdVideoFileMetadataParser(),
           fakeMovieMetadataProviderResolver,
           movieService,
@@ -461,7 +461,11 @@ class LibraryManagementServiceTest {
     "Harbor (1987) {tmdb-1950}/movie {tmdb-2024}.mkv, Harbor, 1987",
     "Harbor.[tmdb-1950].(1987)/movie {tmdb-2024}.mkv, Harbor, 1987",
     "Harbor (1987)/Harbor {tmdb-2024}2000kbps.mkv, Harbor, 1987",
-    "[Group] - {tmdb-2024} Harbor (1987).mkv, Harbor, 1987"
+    "[Group] - {tmdb-2024} Harbor (1987).mkv, Harbor, 1987",
+    "Festival 2020/Dusk/{tmdb-2024}.Dusk.mkv, Dusk.mkv,",
+    "Festival 2020/{tmdb-1950}.Dusk/Dusk {tmdb-2024}.mkv, Dusk,",
+    "[REC].[tmdb-2024].mkv, [REC],",
+    "[Group].{tmdb-2024}.Harbor.1987.mkv, Harbor, 1987"
   })
   @DisplayName(
       "Should search with the TMDB id and the movie's own title when the id looks like a year")
@@ -482,8 +486,13 @@ class LibraryManagementServiceTest {
     "[tmdb-2024] (2001).mkv, [tmdb-2024], 2001",
     "{tmdb-2024} - 1917.mkv, {tmdb-2024}, 1917",
     "(1987) {tmdb-2024}.mkv, {tmdb-2024}, 1987",
+    "(1987) {tmdb-2024}.1080p.mkv, {tmdb-2024}, 1987",
     "[Group] - {tmdb-2024} (2001).mkv, {tmdb-2024}, 2001",
     "[Group] - [tmdb-2024].1080p.mkv, [tmdb-2024],",
+    "[Group].-.[tmdb-2024].1080p.mkv, [tmdb-2024],",
+    "{tmdb-2024}.1080p.1987.mkv, {tmdb-2024}, 1987",
+    "{tmdb-2024} - BluRay (1987).mkv, {tmdb-2024}, 1987",
+    "-1080p.{tmdb-2024}.mkv, {tmdb-2024},",
     "[tmdb-2024].mkv, [tmdb-2024],"
   })
   @DisplayName("Should search with the TMDB id as the title when the filename has no title")
@@ -2674,7 +2683,7 @@ class LibraryManagementServiceTest {
 
   private MovieFileProcessor movieFileProcessorWith(MetadataProvider<Movie> metadataProvider) {
     return new MovieFileProcessor(
-        new DefaultVideoFileMetadataParser(),
+        new DefaultVideoFileMetadataParser(new VideoExtensionValidator()),
         new ExternalIdVideoFileMetadataParser(),
         new MovieMetadataProviderResolver(List.of(metadataProvider)),
         movieService,

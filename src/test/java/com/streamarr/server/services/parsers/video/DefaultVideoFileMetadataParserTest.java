@@ -4,6 +4,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.junit.jupiter.api.Assertions.assertTimeoutPreemptively;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
+import com.streamarr.server.services.validation.VideoExtensionValidator;
 import java.time.Duration;
 import java.util.stream.Stream;
 import lombok.Builder;
@@ -23,7 +24,7 @@ import org.junit.jupiter.params.provider.ValueSource;
 class DefaultVideoFileMetadataParserTest {
 
   private final DefaultVideoFileMetadataParser defaultVideoFileMetadataParser =
-      new DefaultVideoFileMetadataParser();
+      new DefaultVideoFileMetadataParser(new VideoExtensionValidator());
 
   @Test
   @DisplayName("Should parse promptly when a dash run is not trailing")
@@ -123,7 +124,9 @@ class DefaultVideoFileMetadataParserTest {
         "Harbor.{tmdb-2024}.1987",
         "{tmdb-2024} - Harbor (1987).mkv",
         "( {tmdb-2024} ) Harbor (1987).mkv",
-        "{{tmdb-2024}} Harbor (1987).mkv"
+        "{{tmdb-2024}} Harbor (1987).mkv",
+        "{{tmdb-2024}} [Group] Harbor (1987).mkv",
+        "{tmdb-2024} - [Group] - Harbor (1987).mkv"
       })
   @DisplayName(
       "Should keep the title and release year when a provider id sits anywhere around them")
@@ -136,7 +139,15 @@ class DefaultVideoFileMetadataParserTest {
   }
 
   @ParameterizedTest
-  @ValueSource(strings = {"[tmdb-2024].avi", "([tmdb-2024]).mp4", "{[tmdb-2024]}.mkv"})
+  @ValueSource(
+      strings = {
+        "[tmdb-2024].avi",
+        "[tmdb-2024].MKV",
+        "[tmdb-2024] .mkv",
+        "([tmdb-2024]).mp4",
+        "( [tmdb-2024] ).mkv",
+        "{[tmdb-2024]}.mkv"
+      })
   @DisplayName("Should use the provider id as the title when the filename has no other text")
   void shouldUseProviderIdAsTitleWhenFilenameHasNoOtherText(String filename) {
     var result = defaultVideoFileMetadataParser.parse(filename).orElseThrow();
@@ -145,12 +156,31 @@ class DefaultVideoFileMetadataParserTest {
     assertThat(result.year()).isNull();
   }
 
-  @Test
-  @DisplayName("Should keep the title after the provider id when the filename starts with the id")
-  void shouldKeepTitleAfterProviderIdWhenFilenameStartsWithTheId() {
-    var result = defaultVideoFileMetadataParser.parse("{tmdb-1997} Harbor").orElseThrow();
+  @ParameterizedTest
+  @CsvSource({
+    "[REC].[tmdb-2024].1987.mkv, [REC]",
+    "[REC]_[tmdb-2024] (1987).mkv, [REC]",
+    "{tmdb-2024}.[REC].1987.mkv, [REC]",
+    "{tmdb-2024}.Cam.1987.mkv, Cam",
+    "{tmdb-2024}_Cam_(1987).mkv, Cam",
+    "{tmdb-2024}.xXx.1987.1080p.mkv, xXx"
+  })
+  @DisplayName("Should keep the title when it looks like a release tag beside a provider id")
+  void shouldKeepTitleWhenItLooksLikeReleaseTagBesideProviderId(String filename, String title) {
+    var result = defaultVideoFileMetadataParser.parse(filename).orElseThrow();
 
-    assertThat(result.title()).isEqualTo("Harbor");
+    assertThat(result)
+        .extracting(VideoFileParserResult::title, VideoFileParserResult::year)
+        .containsExactly(title, "1987");
+  }
+
+  @ParameterizedTest
+  @ValueSource(strings = {"Harbor", "Dusk", "Her", "Up"})
+  @DisplayName("Should keep the title after the provider id when a folder name starts with the id")
+  void shouldKeepTitleAfterProviderIdWhenFolderNameStartsWithTheId(String title) {
+    var result = defaultVideoFileMetadataParser.parse("{tmdb-1997}." + title).orElseThrow();
+
+    assertThat(result.title()).isEqualTo(title);
     assertThat(result.year()).isNull();
   }
 

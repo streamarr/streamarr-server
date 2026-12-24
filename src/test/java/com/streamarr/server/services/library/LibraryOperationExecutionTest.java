@@ -214,7 +214,7 @@ class LibraryOperationExecutionTest {
 
   private final MovieFileProcessor movieFileProcessor =
       new MovieFileProcessor(
-          new DefaultVideoFileMetadataParser(),
+          new DefaultVideoFileMetadataParser(new VideoExtensionValidator()),
           new ExternalIdVideoFileMetadataParser(),
           fakeMovieMetadataProviderResolver,
           movieService,
@@ -1873,7 +1873,7 @@ class LibraryOperationExecutionTest {
             fileWalkBuilder()
                 .movieFileProcessor(
                     new MovieFileProcessor(
-                        new DefaultVideoFileMetadataParser(),
+                        new DefaultVideoFileMetadataParser(new VideoExtensionValidator()),
                         new ExternalIdVideoFileMetadataParser(),
                         fakeMovieMetadataProviderResolver,
                         artworkMovieService,
