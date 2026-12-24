@@ -5,7 +5,6 @@ import static com.streamarr.server.jooq.generated.tables.CredentialAttempt.CREDE
 import static com.streamarr.server.jooq.generated.tables.ServerBootstrap.SERVER_BOOTSTRAP;
 import static com.streamarr.server.jooq.generated.tables.UserAccount.USER_ACCOUNT;
 import static com.streamarr.server.support.AuthTestSupport.remoteAddr;
-import static com.streamarr.server.support.KnownClientCookieMatchers.csrfCookieLivesAsLongAsKnownClientCookie;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
@@ -1227,7 +1226,6 @@ class AuthEndpointsIT extends AbstractIntegrationTest {
             .andExpect(cookie().exists("streamarr_access"))
             .andExpect(cookie().exists("streamarr_refresh"))
             .andExpect(cookie().exists(AuthCookies.knownClientCookie(account.getId())))
-            .andExpect(csrfCookieLivesAsLongAsKnownClientCookie())
             .andExpect(jsonPath("$.accessToken").doesNotExist())
             .andExpect(jsonPath("$.refreshToken").doesNotExist())
             .andExpect(jsonPath("$.knownClientToken").doesNotExist())
@@ -2012,7 +2010,6 @@ class AuthEndpointsIT extends AbstractIntegrationTest {
             .andExpect(jsonPath("$.refreshToken").doesNotExist())
             .andExpect(cookie().exists(AuthCookies.ACCESS_COOKIE))
             .andExpect(cookie().exists(AuthCookies.REFRESH_COOKIE))
-            .andExpect(csrfCookieLivesAsLongAsKnownClientCookie())
             .andReturn()
             .getResponse();
 

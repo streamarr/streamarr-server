@@ -102,7 +102,7 @@ final class StreamarrCookieCsrfTokenRepository implements CsrfTokenRepository {
         if (generated) {
           token = generateToken(request);
         }
-        // Re-saving a loaded token renews it, so it outlives every cookie that the browser gets.
+        // Re-saving loaded tokens renews their Max-Age alongside the rotating auth-cookie family.
         saveToken(token, request, response);
       }
     };

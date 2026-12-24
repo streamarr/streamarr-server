@@ -1,7 +1,6 @@
 package com.streamarr.server.controllers.auth;
 
 import static com.streamarr.server.support.AuthTestSupport.remoteAddr;
-import static com.streamarr.server.support.KnownClientCookieMatchers.csrfCookieLivesAsLongAsKnownClientCookie;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
@@ -108,7 +107,6 @@ class KnownClientLoginIT extends AbstractIntegrationTest {
         login(browserLogin(person, null))
             .andExpect(status().isOk())
             .andExpect(jsonPath("$.knownClientToken").doesNotExist())
-            .andExpect(csrfCookieLivesAsLongAsKnownClientCookie())
             .andReturn()
             .getResponse();
     assertThat(knownClientCookiesIn(response)).hasSize(1);
@@ -132,14 +130,17 @@ class KnownClientLoginIT extends AbstractIntegrationTest {
   @Test
   @DisplayName("Should sign in a known browser when its CSRF cookie is gone")
   void shouldSignInKnownBrowserWhenItsCsrfCookieIsGone() throws Exception {
-    // A browser can drop one cookie and keep the other. Loading the login page restores this one.
+    // The CSRF cookie expires first when a person stays away for longer than a session lives.
     var stored = knownClientCookie(knownClientTokens.issueFor(identity.account()).value());
     useUpPublicLimit();
 
-    login(browserLogin(identity, null).cookie(stored))
-        .andExpect(status().isForbidden())
-        .andExpect(jsonPath("$.code").value("CSRF_TOKEN_REQUIRED"));
-    var csrf = csrfCookie();
+    var csrf =
+        login(browserLogin(identity, null).cookie(stored))
+            .andExpect(status().isForbidden())
+            .andExpect(jsonPath("$.code").value("CSRF_TOKEN_REQUIRED"))
+            .andReturn()
+            .getResponse()
+            .getCookie(AuthCookies.CSRF_COOKIE);
     login(withCsrf(browserLogin(identity, null), csrf).cookie(stored)).andExpect(status().isOk());
   }
 

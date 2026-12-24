@@ -5,7 +5,6 @@ import static com.streamarr.server.jooq.generated.tables.SecurityAuditEvent.SECU
 import static com.streamarr.server.jooq.generated.tables.UserAccount.USER_ACCOUNT;
 import static com.streamarr.server.support.AuthTestSupport.remoteAddr;
 import static com.streamarr.server.support.GraphQlTestSupport.graphqlRequest;
-import static com.streamarr.server.support.KnownClientCookieMatchers.csrfCookieLivesAsLongAsKnownClientCookie;
 import static com.streamarr.server.support.PostgresLockTestSupport.lockRow;
 import static com.streamarr.server.support.PostgresLockTestSupport.waitersBehind;
 import static org.assertj.core.api.Assertions.assertThat;
@@ -677,7 +676,6 @@ class CredentialCeremonyEndpointsIT extends AbstractIntegrationTest {
             .andExpect(jsonPath("$.accessToken").doesNotExist())
             .andExpect(jsonPath("$.refreshToken").doesNotExist())
             .andExpect(jsonPath("$.knownClientToken").doesNotExist())
-            .andExpect(csrfCookieLivesAsLongAsKnownClientCookie())
             .andReturn()
             .getResponse();
     assertThat(response.getCookie("streamarr_access")).isNotNull();
@@ -1744,7 +1742,6 @@ class CredentialCeremonyEndpointsIT extends AbstractIntegrationTest {
               .andExpect(jsonPath("$.knownClientToken").doesNotExist())
               .andExpect(cookie().doesNotExist(AuthCookies.ACCESS_COOKIE))
               .andExpect(cookie().doesNotExist(AuthCookies.REFRESH_COOKIE))
-              .andExpect(csrfCookieLivesAsLongAsKnownClientCookie())
               .andReturn()
               .getResponse();
       assertThat(response.getHeader(HttpHeaders.CACHE_CONTROL)).contains("no-store");

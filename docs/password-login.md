@@ -132,8 +132,9 @@ Browsers:
   It is Secure, HttpOnly and SameSite=Strict, goes only to `/api/auth/login` and lives as
   long as the token. Signing out keeps it.
 - Echo the CSRF cookie in `X-XSRF-TOKEN` on unsafe requests, including sign-in and
-  password reset. The CSRF cookie lives as long as a known-client token. If the browser has
-  lost it, load `/api/auth/status` first: the response sets a new one.
+  password reset. The CSRF cookie lives as long as a refresh token, so a known browser can
+  lose it first. `GET /api/auth/status` sets a new one, and so does the 403
+  `CSRF_TOKEN_REQUIRED` response. After that response, send the request once more.
 - After a login, the server deletes known-client cookies that no longer verify. For
   other Accounts, it keeps the newest eight.
 

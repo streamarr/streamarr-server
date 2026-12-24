@@ -41,7 +41,7 @@ import org.springframework.web.context.support.AnnotationConfigWebApplicationCon
 @DisplayName("Security Configuration Tests")
 class SecurityConfigTest {
 
-  private static final Duration TEST_KNOWN_CLIENT_TOKEN_TTL = Duration.ofHours(8);
+  private static final Duration TEST_REFRESH_TOKEN_TTL = Duration.ofHours(7);
 
   private AnnotationConfigWebApplicationContext context;
   private MockMvc mockMvc;
@@ -154,8 +154,8 @@ class SecurityConfigTest {
   }
 
   @Test
-  @DisplayName("Should use known-client token lifetime when issuing csrf cookie")
-  void shouldUseKnownClientTokenLifetimeWhenIssuingCsrfCookie() throws Exception {
+  @DisplayName("Should use refresh token lifetime when issuing csrf cookie")
+  void shouldUseRefreshTokenLifetimeWhenIssuingCsrfCookie() throws Exception {
     var tokenCookie =
         mockMvc
             .perform(get("/api/auth/login"))
@@ -164,7 +164,7 @@ class SecurityConfigTest {
             .getCookie(AuthCookies.CSRF_COOKIE);
 
     assertThat(tokenCookie).isNotNull();
-    assertThat(tokenCookie.getMaxAge()).isEqualTo(TEST_KNOWN_CLIENT_TOKEN_TTL.toSeconds());
+    assertThat(tokenCookie.getMaxAge()).isEqualTo(TEST_REFRESH_TOKEN_TTL.toSeconds());
   }
 
   @Test
@@ -255,8 +255,7 @@ class SecurityConfigTest {
     AuthTokenProperties authTokenProperties() {
       return AuthTokenProperties.builder()
           .accessTokenTtl(Duration.ofMinutes(10))
-          .refreshTokenTtl(Duration.ofHours(7))
-          .knownClientTokenTtl(TEST_KNOWN_CLIENT_TOKEN_TTL)
+          .refreshTokenTtl(TEST_REFRESH_TOKEN_TTL)
           .rotationGrace(Duration.ofSeconds(30))
           .build();
     }
