@@ -66,7 +66,8 @@ class PlaybackLockOrderTest {
   private final FakeCreatingStreamingService streams =
       new FakeCreatingStreamingService(streamSessions);
   private final InProcessListener listener =
-      InProcessListener.serving(InProcessListener.defaultSessions().segmentStore(store));
+      InProcessListener.serving(
+          InProcessListener.defaultSessions().segmentStore(store).meterRegistry(meters));
   private final WorkerSessions workerSessions = listener.sessions();
   private final PlaybackSessionService playback =
       playbackServiceBuilder(streams).clock(playbackClock).build();
@@ -250,7 +251,7 @@ class PlaybackLockOrderTest {
         workerSessions.isRunning(watching.registration(), "480p"));
   }
 
-  /** Takes a lock for a viewer, and keeps the failure and how often that took the pause lock. */
+  /** Takes a lock for a viewer, and keeps the failure and the lock waits that this recorded. */
   private final class Attempt implements Runnable {
 
     private final String name;
@@ -258,6 +259,7 @@ class PlaybackLockOrderTest {
     private final Viewer watching;
     private Throwable failure;
     private long pauseLockTaken;
+    private long workerSessionsLockTaken;
 
     private Attempt(Wanted wanted, String circumstances, Viewer watching) {
       this.name = wanted + " " + circumstances;
@@ -267,13 +269,15 @@ class PlaybackLockOrderTest {
 
     @Override
     public void run() {
-      var takenBefore = timesThePauseLockWasTaken();
+      var pausesBefore = waitsFor("pause_lock_wait");
+      var workerSessionsBefore = waitsFor("worker_sessions_lock_wait");
       failure = catchThrowable(() -> wanted.take(PlaybackLockOrderTest.this, watching));
-      pauseLockTaken = timesThePauseLockWasTaken() - takenBefore;
+      pauseLockTaken = waitsFor("pause_lock_wait") - pausesBefore;
+      workerSessionsLockTaken = waitsFor("worker_sessions_lock_wait") - workerSessionsBefore;
     }
 
-    private long timesThePauseLockWasTaken() {
-      return meters.get("streamarr.streaming.pause_lock_wait").timer().count();
+    private long waitsFor(String lock) {
+      return meters.get("streamarr.streaming." + lock).timer().count();
     }
 
     private void assertTaken() {
@@ -292,6 +296,9 @@ class PlaybackLockOrderTest {
           .as("viewer after the refusal of %s", name)
           .isEqualTo(State.WATCHING);
       assertThat(pauseLockTaken).as("pause locks taken by the refused %s", name).isZero();
+      assertThat(workerSessionsLockTaken)
+          .as("worker sessions locks taken by the refused %s", name)
+          .isZero();
     }
   }
 

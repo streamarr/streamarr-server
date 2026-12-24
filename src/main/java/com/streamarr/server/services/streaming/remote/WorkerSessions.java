@@ -18,6 +18,7 @@ import com.streamarr.server.services.subtitle.SubtitleExtractionCapacity;
 import com.streamarr.transcode.v1.ProbeRequest;
 import com.streamarr.transcode.v1.SubtitleExtractionRequest;
 import io.micrometer.core.instrument.MeterRegistry;
+import io.micrometer.core.instrument.Timer;
 import java.io.IOException;
 import java.time.Duration;
 import java.util.List;
@@ -49,6 +50,8 @@ public final class WorkerSessions
     void close();
   }
 
+  private static final String LOCK_WAIT_METRIC = "streamarr.streaming.worker_sessions_lock_wait";
+
   private final WorkerSessionServerConfiguration configuration;
   private final SegmentStore segmentStore;
   private final Listener listener;
@@ -60,6 +63,8 @@ public final class WorkerSessions
   private final WorkerProbes probes;
   private final SubtitleExtractionAttempts subtitles;
   private final WorkerSessionGrpcService.Routes routes;
+  private final MeterRegistry meterRegistry;
+  private final Timer lockWaits;
 
   // Start and close take this monitor first. Named dispatch takes only the read lock
   // through the membership check, so one slow worker cannot hold up another. Fairness keeps
@@ -88,6 +93,11 @@ public final class WorkerSessions
     this.configuration = configuration;
     this.listener = listener;
     this.segmentStore = segmentStore;
+    this.meterRegistry = meterRegistry;
+    lockWaits =
+        Timer.builder(LOCK_WAIT_METRIC)
+            .description("How long a thread waited for the lock around all worker sessions")
+            .register(meterRegistry);
     heldSegmentRequests = new HeldSegmentRequests(meterRegistry);
     jobs = new JobAttempts(heldSegmentRequests, meterRegistry);
     var probeAttempts = new ProbeAttempts(meterRegistry, eventPublisher);
@@ -383,7 +393,9 @@ public final class WorkerSessions
   // The only place that takes this monitor.
   private <T, X extends Exception> T withMonitor(ScopedValue.CallableOp<T, X> action) throws X {
     var holding = PlaybackLock.WORKER_SESSIONS.beforeTaking(this);
+    var wait = Timer.start(meterRegistry);
     synchronized (this) {
+      wait.stop(lockWaits);
       return holding.call(action);
     }
   }

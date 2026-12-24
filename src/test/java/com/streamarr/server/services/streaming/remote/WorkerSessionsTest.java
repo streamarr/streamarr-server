@@ -13,6 +13,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatNoException;
 import static org.assertj.core.api.Assertions.assertThatNullPointerException;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import static org.awaitility.Awaitility.await;
 
 import com.streamarr.server.domain.media.ProbeVersion;
 import com.streamarr.server.domain.streaming.ExecutionTargetId;
@@ -25,6 +26,10 @@ import com.streamarr.server.services.streaming.remote.LiveWorkerConnectionRegist
 import com.streamarr.server.support.BoundedTask;
 import com.streamarr.transcode.v1.ProbeRequest;
 import com.streamarr.transcode.v1.VariantJob;
+import io.micrometer.core.instrument.MeterRegistry;
+import io.micrometer.core.instrument.MockClock;
+import io.micrometer.core.instrument.Timer;
+import io.micrometer.core.instrument.simple.SimpleConfig;
 import io.micrometer.core.instrument.simple.SimpleMeterRegistry;
 import java.time.Duration;
 import java.util.List;
@@ -47,6 +52,8 @@ import org.junit.jupiter.params.provider.MethodSource;
 @Tag("UnitTest")
 @DisplayName("Worker Sessions Tests")
 class WorkerSessionsTest {
+
+  private static final Duration BOUND = Duration.ofSeconds(5);
 
   @Test
   @DisplayName("Should reject worker sessions when their configuration is missing")
@@ -303,6 +310,59 @@ class WorkerSessionsTest {
           sessions.close();
           sessions.close();
         });
+  }
+
+  @Test
+  @DisplayName(
+      "Should record how long a thread waited for the lock around all worker sessions when another"
+          + " thread sends a job under it")
+  void shouldRecordHowLongAThreadWaitedForTheLockWhenAnotherThreadSendsAJobUnderIt()
+      throws Exception {
+    var time = new MockClock();
+    var meters = new SimpleMeterRegistry(SimpleConfig.DEFAULT, time);
+    var listener = listenerWith(meters);
+
+    try (var dispatch = GatedDispatch.sending(listener)) {
+      // The dispatch holds the lock a second longer than the other thread waits for it.
+      time.add(Duration.ofSeconds(1));
+      try (var question =
+          BoundedTask.start(() -> listener.sessions().hasConnectedWorker(SOURCE_NAMESPACE_ID))) {
+        await().atMost(BOUND).until(question::isBlockedOnAMonitor);
+        time.add(Duration.ofSeconds(3));
+        dispatch.release();
+        question.await(BOUND);
+      }
+    }
+
+    assertThat(lockWaits(meters).totalTime(TimeUnit.SECONDS)).isEqualTo(3);
+  }
+
+  @Test
+  @DisplayName(
+      "Should count a thread that takes the lock around all worker sessions without a wait when it"
+          + " works long under the lock")
+  void shouldCountAThreadThatTakesTheLockWithoutAWaitWhenItWorksLongUnderTheLock()
+      throws Exception {
+    var time = new MockClock();
+    var meters = new SimpleMeterRegistry(SimpleConfig.DEFAULT, time);
+    var listener = listenerWith(meters);
+    var takenBefore = lockWaits(meters).count();
+
+    try (var dispatch = GatedDispatch.sending(listener)) {
+      time.add(Duration.ofSeconds(5));
+      dispatch.release();
+    }
+
+    assertThat(lockWaits(meters).count()).isEqualTo(takenBefore + 1);
+    assertThat(lockWaits(meters).totalTime(TimeUnit.SECONDS)).isZero();
+  }
+
+  private static InProcessListener listenerWith(MeterRegistry meters) {
+    return InProcessListener.serving(InProcessListener.defaultSessions().meterRegistry(meters));
+  }
+
+  private static Timer lockWaits(MeterRegistry meters) {
+    return meters.get("streamarr.streaming.worker_sessions_lock_wait").timer();
   }
 
   enum DispatchKind {
