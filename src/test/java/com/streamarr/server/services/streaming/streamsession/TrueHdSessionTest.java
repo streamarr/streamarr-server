@@ -115,7 +115,7 @@ class TrueHdSessionTest {
             tuple(AC3_STREAM, AudioMode.TRANSCODE, "flac", 6, Optional.of(16)));
     assertThat(encodedLayouts(session))
         .isEqualTo(Map.of(TRUEHD_STREAM, "7.1", AC3_STREAM, "5.1(side)"));
-    assertThat(session.getReplacementAudioTracks()).isEmpty();
+    assertThat(session.facts().replacementAudioTracks()).isEmpty();
   }
 
   @ParameterizedTest(name = "{0}")
@@ -246,7 +246,7 @@ class TrueHdSessionTest {
     assertThat(defaultStream(copy)).isEqualTo(TRUEHD_STREAM);
     assertThat(renditions(copy))
         .containsExactly(tuple(TRUEHD_STREAM, AudioMode.COPY, "truehd", 8, Optional.empty()));
-    assertThat(copy.getReplacementAudioTracks())
+    assertThat(copy.facts().replacementAudioTracks())
         .containsExactly(
             ReplacementAudioTrack.builder()
                 .position(AC3_POSITION)
@@ -285,7 +285,7 @@ class TrueHdSessionTest {
 
     var switched = accepted(playback.switchAudioTrack(switchingTo(started, AC3_POSITION)));
 
-    assertThat(readySession(switched).getReplacementAudioTracks())
+    assertThat(readySession(switched).facts().replacementAudioTracks())
         .containsExactly(
             ReplacementAudioTrack.builder()
                 .position(TRUEHD_POSITION)
@@ -324,7 +324,7 @@ class TrueHdSessionTest {
     var name = "English · TrueHD 7.1";
     assertThat(playlists.generateMultivariantPlaylist(playing, "t"))
         .contains(",NAME=\"" + name + "\",");
-    assertThat(playing.getReplacementAudioTracks())
+    assertThat(playing.facts().replacementAudioTracks())
         .extracting(ReplacementAudioTrack::position)
         .containsExactly(TRUEHD_POSITION);
 
@@ -340,7 +340,7 @@ class TrueHdSessionTest {
   void shouldRefuseTheReplacementNameWhenTheSameTrackAlsoHasARendition() {
     var started = start(file(englishAc3()).declaration(declaringTrueHd()));
     var ac3 = accepted(playback.switchAudioTrack(switchingTo(started, AC3_POSITION)));
-    var replacement = readySession(ac3).getReplacementAudioTracks().getFirst();
+    var replacement = readySession(ac3).facts().replacementAudioTracks().getFirst();
 
     var outcome =
         playback.switchAudioTrack(
@@ -376,7 +376,7 @@ class TrueHdSessionTest {
         .containsExactly(
             tuple(TRUEHD_STREAM, AudioMode.TRANSCODE, "ac3"),
             tuple(AC3_STREAM, AudioMode.COPY, "ac3"));
-    assertThat(session.getReplacementAudioTracks())
+    assertThat(session.facts().replacementAudioTracks())
         .extracting(ReplacementAudioTrack::position)
         .containsExactly(TRUEHD_POSITION);
   }
@@ -411,7 +411,7 @@ class TrueHdSessionTest {
         .containsExactly(
             tuple(TRUEHD_STREAM, AudioMode.COPY, "truehd", 8, Optional.empty()),
             tuple(AC3_STREAM, AudioMode.COPY, "truehd", 8, Optional.empty()));
-    assertThat(session.getReplacementAudioTracks()).isEmpty();
+    assertThat(session.facts().replacementAudioTracks()).isEmpty();
   }
 
   @Test
@@ -429,7 +429,7 @@ class TrueHdSessionTest {
         .containsExactly(
             tuple(TRUEHD_STREAM, AudioMode.TRANSCODE, "ac3", 6, Optional.empty()),
             tuple(AC3_STREAM, AudioMode.COPY, "ac3", 6, Optional.empty()));
-    assertThat(session.getReplacementAudioTracks()).isEmpty();
+    assertThat(session.facts().replacementAudioTracks()).isEmpty();
   }
 
   // ADR 0043 lists a track whose copy a capability entry accepts, whatever the viewer's limits.
@@ -441,7 +441,7 @@ class TrueHdSessionTest {
     var session = rig.createSession(trueHdOverTheMaximumBesideAc3());
 
     assertThat(defaultStream(session)).isEqualTo(AC3_STREAM);
-    assertThat(session.getReplacementAudioTracks())
+    assertThat(session.facts().replacementAudioTracks())
         .extracting(ReplacementAudioTrack::position)
         .containsExactly(TRUEHD_POSITION);
   }
@@ -481,7 +481,7 @@ class TrueHdSessionTest {
                 .declaration(declaring(upTo(AudioCodec.TRUEHD, 8), upTo(AudioCodec.AC3, 6))));
 
     assertThat(defaultStream(session)).isEqualTo(AC3_STREAM);
-    assertThat(session.getReplacementAudioTracks()).isEmpty();
+    assertThat(session.facts().replacementAudioTracks()).isEmpty();
   }
 
   // Beside the video copy's 5,000 kb/s, the TrueHD copy's 4,000 kb/s exceeds the 6,000 kb/s
@@ -510,7 +510,7 @@ class TrueHdSessionTest {
     assertThat(session.getTranscodeDecision().audioDecision())
         .extracting(AudioDecision::mode, AudioDecision::codec)
         .containsExactly(AudioMode.TRANSCODE, "eac3");
-    assertThat(session.getReplacementAudioTracks()).isEmpty();
+    assertThat(session.facts().replacementAudioTracks()).isEmpty();
   }
 
   @Test
