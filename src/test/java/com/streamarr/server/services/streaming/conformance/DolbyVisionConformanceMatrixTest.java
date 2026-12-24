@@ -82,6 +82,7 @@ class DolbyVisionConformanceMatrixTest {
 
     assertThat(cell.streamInfs()).as("the variants of the multivariant playlist").isNotEmpty();
     assertThat(entriesOfThePlannedOutput(cell, "CODECS"))
+        .isNotEmpty()
         .allSatisfy(codecs ->
             assertThat(codecs)
                 .hasValueSatisfying(value ->
