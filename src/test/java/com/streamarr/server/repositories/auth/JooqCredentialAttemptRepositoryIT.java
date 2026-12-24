@@ -25,6 +25,7 @@ import com.streamarr.server.services.auth.StandardCredentialAttemptPolicyProvide
 import com.streamarr.server.support.AuthTestSupport;
 import java.nio.charset.StandardCharsets;
 import java.security.MessageDigest;
+import java.sql.Timestamp;
 import java.time.Duration;
 import java.time.Instant;
 import java.time.OffsetDateTime;
@@ -380,8 +381,9 @@ class JooqCredentialAttemptRepositoryIT extends AbstractIntegrationTest {
             .filter(sql -> sql.contains("credential_attempt"))
             .toList();
     assertThat(admissionQueries).isNotEmpty();
-    transactionTemplate.executeWithoutResult(_ -> {
-      // A tiny table would otherwise be scanned on cost alone; the index must be usable.
+    transactionTemplate.executeWithoutResult(transaction -> {
+      transaction.setRollbackOnly();
+      fillJournalWithRecentAttempts();
       jdbcTemplate.execute("SET LOCAL enable_seqscan = off");
       for (var sql : admissionQueries) {
         var plan = String.join("\n", jdbcTemplate.queryForList("EXPLAIN " + sql, String.class));
@@ -391,6 +393,24 @@ class JooqCredentialAttemptRepositoryIT extends AbstractIntegrationTest {
             .containsPattern("Index Cond: \\(.*" + indexColumn + " = ");
       }
     });
+  }
+
+  // With few rows, every index costs the same and PostgreSQL may read any of them.
+  private void fillJournalWithRecentAttempts() {
+    jdbcTemplate.update(
+        """
+        INSERT INTO credential_attempt
+            (id, credential_kind, account_id, ip_address, attempted_at, completed_at, result)
+        SELECT gen_random_uuid(), 'ACCOUNT_LOGIN', gen_random_uuid(), ?::inet, ?::timestamptz,
+               completion.completed_at, completion.result
+          FROM generate_series(1, 1000),
+               (VALUES (NULL::timestamptz, NULL::credential_attempt_result),
+                       (?::timestamptz, 'FAILED')) AS completion (completed_at, result)
+        """,
+        IP_ADDRESS,
+        Timestamp.from(NOW),
+        Timestamp.from(NOW));
+    jdbcTemplate.execute("ANALYZE credential_attempt");
   }
 
   @Test
