@@ -14,6 +14,7 @@ import com.streamarr.server.exceptions.ResourceBusyException;
 import com.streamarr.server.exceptions.SetupAlreadyCompletedException;
 import com.streamarr.server.exceptions.TooManyCredentialAttemptsException;
 import com.streamarr.server.exceptions.TooManyLoginAttemptsException;
+import com.streamarr.server.support.LogCapture;
 import java.time.Duration;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Tag;
@@ -22,12 +23,16 @@ import org.springframework.dao.CannotAcquireLockException;
 import org.springframework.dao.InvalidDataAccessApiUsageException;
 import org.springframework.http.HttpHeaders;
 import org.springframework.http.HttpStatus;
+import org.springframework.util.ReflectionUtils;
+import org.springframework.web.method.HandlerMethod;
 
 @Tag("UnitTest")
 @DisplayName("Auth Exception Handler Tests")
 class AuthExceptionHandlerTest {
 
   private final AuthExceptionHandler handler = new AuthExceptionHandler();
+  private final HandlerMethod endpoint =
+      new HandlerMethod(this, ReflectionUtils.findMethod(getClass(), "toString"));
 
   @Test
   @DisplayName("Should respond 409 setup already completed when server claimed")
@@ -136,9 +141,10 @@ class AuthExceptionHandlerTest {
   }
 
   @Test
-  @DisplayName("Should respond 503 resource busy when a row lock wait runs out")
-  void shouldRespond503ResourceBusyWhenRowLockWaitRunsOut() {
-    var response = handler.handleLockContention(new CannotAcquireLockException("lock timeout"));
+  @DisplayName("Should respond 503 resource busy when a lock wait runs out")
+  void shouldRespond503ResourceBusyWhenLockWaitRunsOut() {
+    var response =
+        handler.handleLockContention(new CannotAcquireLockException("lock timeout"), endpoint);
 
     assertThat(response.getStatusCode()).isEqualTo(HttpStatus.SERVICE_UNAVAILABLE);
     assertThat(response.getBody())
@@ -152,10 +158,33 @@ class AuthExceptionHandlerTest {
   void shouldRespond503ResourceBusyWhenMutationReportsContention() {
     var response =
         handler.handleLockContention(
-            new ResourceBusyException(new CannotAcquireLockException("lock timeout")));
+            new ResourceBusyException(new CannotAcquireLockException("lock timeout")), endpoint);
 
     assertThat(response.getStatusCode()).isEqualTo(HttpStatus.SERVICE_UNAVAILABLE);
     assertThat(response.getBody().code()).isEqualTo("RESOURCE_BUSY");
+  }
+
+  @Test
+  @DisplayName("Should keep a device code digest out of the log when the lock failure quotes it")
+  void shouldKeepDeviceCodeDigestOutOfLogWhenLockFailureQuotesIt() {
+    // PostgreSQL adds the parameters when log_parameter_max_length_on_error is set.
+    var digest = "7qVH6KTyTw_-bVZzXlz4wkdikA5RcvwWR0GQJ8XmBuk";
+    var failure =
+        new CannotAcquireLockException(
+            """
+            ERROR: canceling statement due to lock timeout
+              Where: while locking tuple (1,27) in relation "device_authorization"
+            unnamed portal with parameters: $1 = '%s'
+            """
+                .formatted(digest));
+
+    try (var logs = LogCapture.forClass(AuthExceptionHandlerSupport.class)) {
+      handler.handleLockContention(failure, endpoint);
+
+      assertThat(logs.renderedEvents())
+          .isNotEmpty()
+          .allSatisfy(event -> assertThat(event).doesNotContain(digest));
+    }
   }
 
   @Test

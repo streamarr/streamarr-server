@@ -4,6 +4,9 @@ import static com.streamarr.server.support.PostgresLockTestSupport.awaitBlockedB
 import static com.streamarr.server.support.PostgresLockTestSupport.backendPid;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
 import com.streamarr.server.AbstractIntegrationTest;
 import com.streamarr.server.exceptions.TooManyDeviceAttemptsException;
@@ -32,6 +35,8 @@ import org.junit.jupiter.api.parallel.ResourceLock;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.context.annotation.Import;
 import org.springframework.dao.PessimisticLockingFailureException;
+import org.springframework.http.MediaType;
+import org.springframework.test.web.servlet.MockMvc;
 
 /**
  * The outstanding-code cap is advertised as a hard global limit, and it is the only thing bounding
@@ -43,6 +48,8 @@ import org.springframework.dao.PessimisticLockingFailureException;
 @Import(AuthTestSupportConfig.class)
 @DisplayName("Device Issuance Cap Concurrency Integration Tests")
 class DeviceIssuanceCapConcurrencyIT extends AbstractIntegrationTest {
+
+  @Autowired private MockMvc mockMvc;
 
   @Autowired private DeviceAuthorizationService deviceAuthorizationService;
 
@@ -105,6 +112,26 @@ class DeviceIssuanceCapConcurrencyIT extends AbstractIntegrationTest {
       } finally {
         holder.rollback();
       }
+
+      assertThat(authorizationRepository.countOutstanding(Instant.now())).isZero();
+    }
+  }
+
+  @Test
+  @DisplayName("Should answer busy and store no code when another issuance stays stuck")
+  void shouldAnswerBusyAndStoreNoCodeWhenAnotherIssuanceStaysStuck() throws Exception {
+    try (var holder = dataSource.getConnection()) {
+      holdIssuanceLock(holder);
+
+      mockMvc
+          .perform(
+              post("/api/auth/device/code")
+                  .contentType(MediaType.APPLICATION_JSON)
+                  .content("{\"deviceName\": \"Waiting TV\", \"esn\": \"waiting-esn\"}"))
+          .andExpect(status().isServiceUnavailable())
+          .andExpect(jsonPath("$.code").value("RESOURCE_BUSY"))
+          .andExpect(
+              jsonPath("$.message").value("Another change is in progress; try again shortly."));
 
       assertThat(authorizationRepository.countOutstanding(Instant.now())).isZero();
     }

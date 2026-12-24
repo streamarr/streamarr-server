@@ -19,9 +19,9 @@ import org.springframework.web.bind.annotation.ExceptionHandler;
 import org.springframework.web.bind.annotation.RestControllerAdvice;
 
 /**
- * Scoped to the device controller: poll states are results, not exceptions, so only the
- * lookup/decision/issuance failures land here. The existing AuthExceptionHandler is bound to
- * AuthController and does not cover this surface.
+ * Scoped to the device controller, which AuthExceptionHandler does not cover. Poll states are
+ * results, not exceptions: a poll lands here only with an unreadable body or after a lock wait that
+ * ran out.
  */
 @RestControllerAdvice(assignableTypes = DeviceAuthController.class)
 public class DeviceAuthExceptionHandler extends AuthExceptionHandlerSupport {
