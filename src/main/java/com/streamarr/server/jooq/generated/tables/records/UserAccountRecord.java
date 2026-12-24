@@ -218,48 +218,6 @@ public class UserAccountRecord extends UpdatableRecordImpl<UserAccountRecord> {
         return (UUID) get(13);
     }
 
-    /**
-     * Setter for <code>public.user_account.recovery_id</code>.
-     */
-    public void setRecoveryId(UUID value) {
-        set(14, value);
-    }
-
-    /**
-     * Getter for <code>public.user_account.recovery_id</code>.
-     */
-    public UUID getRecoveryId() {
-        return (UUID) get(14);
-    }
-
-    /**
-     * Setter for <code>public.user_account.recovery_public_id</code>.
-     */
-    public void setRecoveryPublicId(String value) {
-        set(15, value);
-    }
-
-    /**
-     * Getter for <code>public.user_account.recovery_public_id</code>.
-     */
-    public String getRecoveryPublicId() {
-        return (String) get(15);
-    }
-
-    /**
-     * Setter for <code>public.user_account.recovery_digest</code>.
-     */
-    public void setRecoveryDigest(byte[] value) {
-        set(16, value);
-    }
-
-    /**
-     * Getter for <code>public.user_account.recovery_digest</code>.
-     */
-    public byte[] getRecoveryDigest() {
-        return (byte[]) get(16);
-    }
-
     // -------------------------------------------------------------------------
     // Primary key information
     // -------------------------------------------------------------------------
@@ -283,7 +241,7 @@ public class UserAccountRecord extends UpdatableRecordImpl<UserAccountRecord> {
     /**
      * Create a detached, initialised UserAccountRecord
      */
-    public UserAccountRecord(UUID id, OffsetDateTime createdOn, UUID createdBy, OffsetDateTime lastModifiedOn, UUID lastModifiedBy, String email, String displayName, String passwordHash, Boolean enabled, Boolean serverAdmin, UUID householdId, HouseholdRole householdRole, UUID personalProfileId, UUID passwordRevision, UUID recoveryId, String recoveryPublicId, byte[] recoveryDigest) {
+    public UserAccountRecord(UUID id, OffsetDateTime createdOn, UUID createdBy, OffsetDateTime lastModifiedOn, UUID lastModifiedBy, String email, String displayName, String passwordHash, Boolean enabled, Boolean serverAdmin, UUID householdId, HouseholdRole householdRole, UUID personalProfileId, UUID passwordRevision) {
         super(UserAccount.USER_ACCOUNT);
 
         setId(id);
@@ -300,9 +258,6 @@ public class UserAccountRecord extends UpdatableRecordImpl<UserAccountRecord> {
         setHouseholdRole(householdRole);
         setPersonalProfileId(personalProfileId);
         setPasswordRevision(passwordRevision);
-        setRecoveryId(recoveryId);
-        setRecoveryPublicId(recoveryPublicId);
-        setRecoveryDigest(recoveryDigest);
         resetTouchedOnNotNull();
     }
 }

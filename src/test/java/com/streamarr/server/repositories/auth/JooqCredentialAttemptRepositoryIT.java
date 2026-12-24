@@ -1,6 +1,5 @@
 package com.streamarr.server.repositories.auth;
 
-import static com.streamarr.server.jooq.generated.tables.UserAccount.USER_ACCOUNT;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.junit.jupiter.api.Named.named;
@@ -14,14 +13,7 @@ import com.streamarr.server.domain.auth.CredentialAttemptResult;
 import com.streamarr.server.domain.auth.CredentialKind;
 import com.streamarr.server.exceptions.CredentialAttemptNotPendingException;
 import com.streamarr.server.repositories.PostgresTransactionLocks;
-import com.streamarr.server.services.auth.PasswordResetService;
-import com.streamarr.server.services.auth.ReauthenticationCommand;
-import com.streamarr.server.services.auth.RecoveryCodeService;
-import com.streamarr.server.services.auth.RedeemPasswordResetCommand;
 import com.streamarr.server.services.auth.StandardCredentialAttemptPolicyProvider;
-import com.streamarr.server.support.AuthTestSupport;
-import java.nio.charset.StandardCharsets;
-import java.security.MessageDigest;
 import java.sql.Timestamp;
 import java.time.Duration;
 import java.time.Instant;
@@ -67,9 +59,6 @@ class JooqCredentialAttemptRepositoryIT extends AbstractIntegrationTest {
           .policyFor(CredentialKind.ACCOUNT_PASSWORD_VERIFICATION);
 
   @Autowired private CredentialAttemptRepository repository;
-  @Autowired private AuthTestSupport identities;
-  @Autowired private RecoveryCodeService recoveryCodes;
-  @Autowired private PasswordResetService passwordReset;
   @Autowired private TestCredentialAttemptClock journalClock;
   @Autowired private JdbcTemplate jdbcTemplate;
   @Autowired private DSLContext dsl;
@@ -112,28 +101,6 @@ class JooqCredentialAttemptRepositoryIT extends AbstractIntegrationTest {
     completeAt(fifthSinceSuccess, CredentialAttemptResult.FAILED, NOW.plusSeconds(9));
     assertThat(admit(metadata, LIMITED_POLICY, NOW.plusSeconds(10)))
         .isInstanceOf(CredentialAttemptAdmission.Blocked.class);
-  }
-
-  @Test
-  @DisplayName("Should keep earlier failures when a saved recovery code check is cancelled")
-  void shouldKeepEarlierFailuresWhenASavedRecoveryCodeCheckIsCancelled() {
-    var target =
-        CredentialAttemptMetadata.builder()
-            .kind(CredentialKind.RECOVERY_CODE)
-            .credentialId(UUID.randomUUID())
-            .ipAddress(IP_ADDRESS)
-            .build();
-    var policy = new StandardCredentialAttemptPolicyProvider().policyFor(target.kind());
-    completeFailures(target, NOW, 4);
-    var cancelledAt = NOW.plusSeconds(4);
-    completeAt(reserve(target, cancelledAt), CredentialAttemptResult.CANCELLED, cancelledAt);
-
-    var fifthFailureAt = NOW.plusSeconds(5);
-    var retry = reserve(target, fifthFailureAt);
-    completeAt(retry, CredentialAttemptResult.FAILED, fifthFailureAt);
-
-    assertThat(admit(target, policy, fifthFailureAt))
-        .isEqualTo(new CredentialAttemptAdmission.Blocked(Duration.ofMinutes(15)));
   }
 
   @Test
@@ -354,10 +321,7 @@ class JooqCredentialAttemptRepositoryIT extends AbstractIntegrationTest {
             yield "profile_id";
           }
 
-          case ACCOUNT_INVITATION_CODE,
-              PASSWORD_RESET_CODE,
-              RECOVERY_CODE,
-              PROFILE_MANAGER_INVITATION_CODE -> {
+          case ACCOUNT_INVITATION_CODE, PASSWORD_RESET_CODE, PROFILE_MANAGER_INVITATION_CODE -> {
             builder.credentialId(UUID.randomUUID());
             yield "credential_id";
           }
@@ -786,45 +750,5 @@ class JooqCredentialAttemptRepositoryIT extends AbstractIntegrationTest {
     assertThatThrownBy(() -> jdbcTemplate.update(update, reservationId))
         .isInstanceOf(DataIntegrityViolationException.class)
         .hasMessageContaining("chk_credential_attempt_known_client");
-  }
-
-  @Test
-  @DisplayName("Should store only a digest of the new saved code when a saved code is redeemed")
-  void shouldStoreOnlyDigestOfNewSavedCodeWhenSavedCodeIsRedeemed() throws Exception {
-    var identity = identities.createIdentity();
-    try {
-      var result = recover(identity);
-      var row =
-          dsl.selectFrom(USER_ACCOUNT)
-              .where(USER_ACCOUNT.ID.eq(identity.account().getId()))
-              .fetchSingle();
-      var parts = result.recoveryCode().split("[.]", 2);
-      var sha256 = MessageDigest.getInstance("SHA-256");
-      assertThat(row.getRecoveryPublicId()).as("public lookup ID").isEqualTo(parts[0]);
-      assertThat(
-              MessageDigest.isEqual(
-                  row.getRecoveryDigest(),
-                  sha256.digest(parts[1].getBytes(StandardCharsets.UTF_8))))
-          .as("digest of the saved secret")
-          .isTrue();
-    } finally {
-      identities.deleteIdentity(identity);
-    }
-  }
-
-  private PasswordResetService.RecoveryResult recover(AuthTestSupport.TestIdentity identity) {
-    var original =
-        recoveryCodes.replace(
-            identities.identityOf(identity),
-            ReauthenticationCommand.builder()
-                .password(identities.password())
-                .ipAddress(IP_ADDRESS)
-                .build());
-    return passwordReset.recover(
-        RedeemPasswordResetCommand.builder()
-            .code(original)
-            .newPassword("replacement")
-            .ipAddress(IP_ADDRESS)
-            .build());
   }
 }

@@ -1,23 +1,4 @@
-# Password login and Account recovery
-
-## Save a recovery code
-
-Save the code shown during setup in a secure offline location, separate from your
-password and server. Anyone with this code can replace your password. Streamarr
-shows it once. Existing Accounts can issue a code while signed in by entering
-their current password. Issuing another immediately invalidates the previous one.
-A linked Device session cannot issue or replace codes.
-
-If you lose access, use the saved code and choose a new password. Save the new
-code returned by recovery and discard the old one. Then sign in with your email
-and the new password. Use the same client: the redemption made it a
-[known client](#known-clients), so nobody else's guesses can delay it.
-
-Before relying on this for the only ServerAdmin, issue and save a code. Existing
-Accounts receive no code automatically on upgrade. Without a saved code, another
-ServerAdmin may issue a separate password reset after fresh reauthentication.
-A sole ServerAdmin with no saved code, usable password or session has no built-in
-recovery path. The server never sends an email sign-in link.
+# Password login
 
 ## Login limits
 
@@ -39,9 +20,9 @@ Both limits follow this schedule:
 | 10 or more | 15 minutes |
 
 On HTTP 429, wait at least the number of seconds in `Retry-After`. The response
-does not say which limit blocked the login. Keep recovery available and show the
-same choices for every email. A refusal makes no journal entry and cannot prolong
-the wait. Failed checks leave existing sessions and the Account's enabled state alone.
+does not say which limit blocked the login. Show the same message for every email.
+A refusal makes no journal entry and cannot prolong the wait. Failed checks leave
+existing sessions and the Account's enabled state alone.
 
 All server instances count under the same limits. Pending checks hold capacity
 before password verification. After the fifth failure, the limit admits one check
@@ -59,7 +40,7 @@ A client becomes a known client of an Account when a person proves on it that th
 know the password or a code:
 
 - They sign in, finish setup, accept an invitation or change the password.
-- They redeem a code.
+- They redeem a password reset code.
 
 The server then gives the client a signed known-client token. The client sends the
 token with each later login to that Account. Guesses from other clients cannot
@@ -84,6 +65,17 @@ The server stores no token and keeps no list of known clients. The journal recor
 only the random ID of the client that attempted a login. The server therefore cannot
 end the token of one client. To end them all, change the password.
 
+## Forgotten passwords
+
+A ServerAdmin issues a password reset code for the Account (`issuePasswordReset`) and
+passes it on. The code works once. The person redeems it with a new password and then
+signs in on the same client. That client is now a [known client](#known-clients), so
+nobody else's guesses can delay it.
+
+The only ServerAdmin who forgets the password has no way back in. No other Account can
+issue a code for them, and the server sends no email. To avoid this, make a second
+person a ServerAdmin.
+
 ## Deployment
 
 Upgrade all instances together. Older servers do not understand password revisions
@@ -97,21 +89,15 @@ the next successful sign-in.
 Protect PostgreSQL and its backups, including the 30-day attempt journal and its
 client addresses. Keep PostgreSQL time synchronized. Terminate TLS at a trusted
 edge, overwrite forwarded headers there and limit requests per source across Accounts.
-Include setup, login and both recovery paths in the edge policy. Keep request and
-response bodies, cookies and authorization headers out of logs and traces.
+Include setup, login and password reset in the edge policy. Keep request and response
+bodies, cookies and authorization headers out of logs and traces.
 
 Unknown addresses get the same schedule under a pseudonymous target derived using
 a server-specific key and the normalized email. The journal records no email.
 Each code has its own limit of five failures in 15 minutes followed by a 15-minute
 wait. A wrong secret counts only against its resolved code. An unknown code
-spends no other code's allowance. The security audit distinguishes saved code
-issuance (`issueRecoveryCode`) and recovery (`recoverPassword`) from
-ServerAdmin reset issuance (`issuePasswordReset`) and redemption
-(`redeemPasswordReset`). A successful redemption records only the recovered
-Account's identifier and the operation. A saved code contains a
-256-bit random secret. Only its digest and lookup identifiers are stored.
-Treat database restores carefully because restoring an old snapshot can restore
-a previously replaced code.
+spends no other code's allowance. The security audit records who issued a reset
+(`issuePasswordReset`) and which Account redeemed it (`redeemPasswordReset`).
 
 The waits slow sustained guessing without permanently disabling a password.
 A person who knows an email can still contend for public attempts. The policy
@@ -126,24 +112,17 @@ Never cache these responses.
 
 | Endpoint | Body fields | Successful response |
 | --- | --- | --- |
-| `/setup` | Existing setup fields | 201 with the session, a known-client token and a one-time display of `recoveryCode` |
+| `/setup` | Existing setup fields | 201 with the session and a known-client token |
 | `/login` | `email`, `password`, optional `knownClientToken`, optional `cookieMode` | 200 with the session and a new known-client token |
 | `/invitation/accept` | Existing invitation fields | 201 with the session and a known-client token |
 | `/change-password` | `currentPassword`, `newPassword` and an authenticated request | 200 with the new session and a known-client token |
-| `/recovery-code` | `currentPassword` and an authenticated request | 200 with a new `recoveryCode` |
-| `/recovery-code/redeem` | `code`, `newPassword`, optional `cookieMode` | 200 with a replacement `recoveryCode` and a known-client token |
 | `/password-reset/redeem` | ServerAdmin-issued `code`, `newPassword`, optional `cookieMode` | 200 with a known-client token |
 
-After either redemption, return to sign-in. The person must enter the Account's
-email and new password. Successful redemption revokes refresh sessions. Previously
-issued access tokens can last to their normal expiry. A disabled Account stays
-disabled. An invalid code returns 404 `INVALID_CODE`, and a throttled check returns
-429 `TOO_MANY_ATTEMPTS` with `Retry-After`.
-
-If offline recovery returns 503 `RESOURCE_BUSY`, the Account was locked by another
-change. Retry with the same code after that change finishes. This cancellation
-does not use the code, add a failure or clear earlier failures. A journal outage
-or uncertain commit can leave a reservation pending for up to five minutes.
+After a redemption, return to sign-in. The person must enter the Account's email and
+new password. The redemption revokes refresh sessions. Access tokens that were issued
+before can last to their normal expiry. A disabled Account stays disabled. An invalid
+code returns 404 `INVALID_CODE`, and a throttled check returns 429 `TOO_MANY_ATTEMPTS`
+with `Retry-After`.
 
 Browsers:
 
@@ -153,7 +132,7 @@ Browsers:
   It is Secure, HttpOnly and SameSite=Strict, goes only to `/api/auth/login` and lives as
   long as the token. Signing out keeps it.
 - Echo the CSRF cookie in `X-XSRF-TOKEN` on unsafe requests, including sign-in and
-  recovery. The CSRF cookie lives as long as a known-client token. If the browser has
+  password reset. The CSRF cookie lives as long as a known-client token. If the browser has
   lost it, load `/api/auth/status` first: the response sets a new one.
 - After a login, the server deletes known-client cookies that no longer verify. For
   other Accounts, it keeps the newest eight.

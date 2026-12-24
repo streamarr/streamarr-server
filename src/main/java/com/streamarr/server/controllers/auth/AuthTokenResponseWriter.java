@@ -21,7 +21,7 @@ public class AuthTokenResponseWriter {
   private final AuthCookieWriter cookieWriter;
 
   public ResponseEntity<AuthTokensResponse> withRefreshToken(RefreshResponse response) {
-    var body = bodyOf(response.accessToken()).recoveryCode(response.recoveryCode());
+    var body = bodyOf(response.accessToken());
     if (!response.cookieMode()) {
       return ResponseEntity.status(response.status())
           .body(
@@ -79,8 +79,7 @@ public class AuthTokenResponseWriter {
       String rawRefreshToken,
       KnownClientToken knownClientToken,
       List<ResponseCookie> expiredCookies,
-      boolean cookieMode,
-      String recoveryCode) {
+      boolean cookieMode) {
 
     public RefreshResponse {
       expiredCookies = expiredCookies == null ? List.of() : List.copyOf(expiredCookies);

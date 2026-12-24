@@ -144,21 +144,6 @@ public class UserAccount extends TableImpl<UserAccountRecord> {
      */
     public final TableField<UserAccountRecord, UUID> PASSWORD_REVISION = createField(DSL.name("password_revision"), SQLDataType.UUID.nullable(false).defaultValue(DSL.field(DSL.raw("gen_random_uuid()"), SQLDataType.UUID)), this, "");
 
-    /**
-     * The column <code>public.user_account.recovery_id</code>.
-     */
-    public final TableField<UserAccountRecord, UUID> RECOVERY_ID = createField(DSL.name("recovery_id"), SQLDataType.UUID, this, "");
-
-    /**
-     * The column <code>public.user_account.recovery_public_id</code>.
-     */
-    public final TableField<UserAccountRecord, String> RECOVERY_PUBLIC_ID = createField(DSL.name("recovery_public_id"), SQLDataType.CLOB, this, "");
-
-    /**
-     * The column <code>public.user_account.recovery_digest</code>.
-     */
-    public final TableField<UserAccountRecord, byte[]> RECOVERY_DIGEST = createField(DSL.name("recovery_digest"), SQLDataType.BLOB, this, "");
-
     private UserAccount(Name alias, Table<UserAccountRecord> aliased) {
         this(alias, aliased, (Field<?>[]) null, null);
     }
@@ -238,7 +223,7 @@ public class UserAccount extends TableImpl<UserAccountRecord> {
 
     @Override
     public List<UniqueKey<UserAccountRecord>> getUniqueKeys() {
-        return Arrays.asList(Keys.UQ_USER_ACCOUNT_PERSONAL_PROFILE, Keys.USER_ACCOUNT_RECOVERY_PUBLIC_ID_KEY);
+        return Arrays.asList(Keys.UQ_USER_ACCOUNT_PERSONAL_PROFILE);
     }
 
     @Override
@@ -450,7 +435,6 @@ public class UserAccount extends TableImpl<UserAccountRecord> {
     @Override
     public List<Check<UserAccountRecord>> getChecks() {
         return Arrays.asList(
-            Internal.createCheck(this, DSL.name("chk_recovery_code"), "((num_nonnulls(recovery_id, recovery_public_id, recovery_digest) = ANY (ARRAY[0, 3])))", true),
             Internal.createCheck(this, DSL.name("chk_user_account_id_not_system_actor"), "((id <> 'b634c755-3c6a-4ff1-a0a7-3e812d0ed1b9'::uuid))", true)
         );
     }

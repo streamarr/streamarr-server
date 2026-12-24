@@ -1,6 +1,5 @@
 package com.streamarr.server.services.auth;
 
-import static com.streamarr.server.support.PostgresLockTestSupport.lockRow;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.awaitility.Awaitility.await;
@@ -9,22 +8,16 @@ import com.streamarr.server.AbstractIntegrationTest;
 import com.streamarr.server.domain.auth.SessionRevocationReason;
 import com.streamarr.server.domain.auth.UserAccount;
 import com.streamarr.server.exceptions.AuthenticationRequiredException;
-import com.streamarr.server.exceptions.CredentialAttemptUnavailableException;
 import com.streamarr.server.exceptions.InvalidCredentialsException;
-import com.streamarr.server.exceptions.InvalidOneTimeCodeException;
-import com.streamarr.server.exceptions.TooManyLoginAttemptsException;
 import com.streamarr.server.fixtures.AuthenticatedIdentityFixture;
 import com.streamarr.server.repositories.auth.AuthSessionRepository;
 import com.streamarr.server.repositories.auth.UserAccountRepository;
 import com.streamarr.server.support.AuthTestSupport;
 import com.streamarr.server.support.AuthTestSupportConfig;
-import com.streamarr.server.support.CredentialAttemptSource;
-import com.streamarr.server.support.PostgresLockTestSupport.RowLockTarget;
 import com.streamarr.server.support.TestFixtureWork;
 import java.time.Duration;
 import java.util.ArrayList;
 import java.util.List;
-import java.util.Optional;
 import java.util.UUID;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.ExecutionException;
@@ -32,7 +25,6 @@ import java.util.concurrent.Future;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicReference;
-import java.util.function.Consumer;
 import javax.sql.DataSource;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.DisplayName;
@@ -54,9 +46,6 @@ import org.springframework.transaction.support.TransactionSynchronizationManager
 class PasswordChangeLoginRaceIT extends AbstractIntegrationTest {
 
   @Autowired private LoginService loginService;
-  @Autowired private LogoutService logout;
-  @Autowired private PasswordResetService passwordReset;
-  @Autowired private RecoveryCodeService recoveryCodes;
 
   @Autowired private AuthTestSupport authTestSupport;
   @Autowired private PasswordChangeService passwordChangeService;
@@ -69,11 +58,8 @@ class PasswordChangeLoginRaceIT extends AbstractIntegrationTest {
 
   private UserAccount account;
 
-  private final CredentialAttemptSource recoverySource = new CredentialAttemptSource();
-
   @AfterEach
   void deleteAccountAndCascades() {
-    recoverySource.deleteAttempts(jdbcTemplate);
     passwordEncoder.reset();
     if (account != null) {
       authTestSupport.deleteAccount(account.getId());
@@ -111,7 +97,7 @@ class PasswordChangeLoginRaceIT extends AbstractIntegrationTest {
             builder -> builder.passwordHash(passwordEncoder.encode(oldPassword)));
     var firstCaller = refreshTokenService.createSession(account, "first-device").session();
     var secondCaller = refreshTokenService.createSession(account, "second-device").session();
-    passwordEncoder.pauseNextEncodes(2);
+    passwordEncoder.pauseNextTwoEncodes();
 
     var successes = new ArrayList<PasswordChangeResult>();
     var failures = new ArrayList<Throwable>();
@@ -123,7 +109,7 @@ class PasswordChangeLoginRaceIT extends AbstractIntegrationTest {
           executor.submit(() ->
               changePassword(secondCaller.getId(), oldPassword, UUID.randomUUID().toString()));
 
-      passwordEncoder.awaitPasswordHashes();
+      passwordEncoder.awaitBothPasswordChangesHashed();
       passwordEncoder.releasePasswordChanges();
       collect(first, successes, failures);
       collect(second, successes, failures);
@@ -330,115 +316,6 @@ class PasswordChangeLoginRaceIT extends AbstractIntegrationTest {
         });
   }
 
-  @Test
-  @DisplayName("Should rotate the saved code once when two recoveries finish hashing together")
-  void shouldRotateSavedCodeOnceWhenTwoRecoveriesFinishHashingTogether() throws Exception {
-    account = authTestSupport.createAccount();
-    var session = refreshTokenService.createSession(account, "browser").session();
-    var code = issueCode(identity(session.getId()));
-    var command = redemption(code);
-    passwordEncoder.pauseNextEncodes(2);
-
-    try (var executor = TestFixtureWork.newExecutorRunningAsTestFixtureActor()) {
-      var first = executor.submit(() -> recoverOnce(command));
-      var second = executor.submit(() -> recoverOnce(command));
-      try {
-        passwordEncoder.awaitPasswordHashes();
-      } finally {
-        passwordEncoder.releasePasswordChanges();
-      }
-
-      var results = List.of(first.get(10, TimeUnit.SECONDS), second.get(10, TimeUnit.SECONDS));
-      assertThat(results.stream().filter(Optional::isPresent).count()).isOne();
-      var winner = results.stream().flatMap(Optional::stream).findFirst().orElseThrow();
-      var next =
-          RedeemPasswordResetCommand.builder()
-              .code(winner.recoveryCode())
-              .newPassword("second replacement")
-              .ipAddress(recoverySource.address())
-              .build();
-      assertThat(passwordReset.recover(next).recoveryCode()).isNotBlank();
-    }
-  }
-
-  @Test
-  @DisplayName("Should roll back offline recovery when journal completion times out")
-  void shouldRollBackOfflineRecoveryWhenJournalCompletionTimesOut() throws Exception {
-    var caller = authTestSupport.createIdentity();
-    account = caller.account();
-    var command = redemption(issueCode(authTestSupport.identityOf(caller)));
-
-    blockRecoveryCompletion(command);
-
-    var unchanged = userAccountRepository.findById(account.getId()).orElseThrow();
-    assertThat(passwordEncoder.matches(authTestSupport.password(), unchanged.getPasswordHash()))
-        .isTrue();
-    assertThat(unchanged.getPasswordRevision()).isEqualTo(account.getPasswordRevision());
-    assertThat(
-            authSessionRepository.findById(caller.session().getId()).orElseThrow().getRevokedAt())
-        .isNull();
-    assertThat(
-            jdbcTemplate.queryForList(
-                "SELECT operation FROM security_audit_event WHERE actor_account_id = ?",
-                String.class,
-                account.getId()))
-        .containsExactly("issueRecoveryCode");
-    assertThat(
-            jdbcTemplate.queryForList(
-                """
-                SELECT result::text FROM credential_attempt
-                WHERE credential_kind = 'RECOVERY_CODE' AND ip_address = ?::inet
-                """,
-                String.class,
-                recoverySource.address()))
-        .singleElement()
-        .isNull();
-    assertThat(passwordReset.recover(command).recoveryCode()).isNotBlank();
-  }
-
-  private void blockRecoveryCompletion(RedeemPasswordResetCommand command) throws Exception {
-    passwordEncoder.pauseNextEncodes(1);
-    try (var executor = TestFixtureWork.newExecutorRunningAsTestFixtureActor()) {
-      var recovery = executor.submit(() -> passwordReset.recover(command));
-      try {
-        passwordEncoder.awaitPasswordHashes();
-        var reservation =
-            jdbcTemplate.queryForObject(
-                """
-                SELECT id FROM credential_attempt
-                WHERE credential_kind = 'RECOVERY_CODE' AND ip_address = ?::inet AND result IS NULL
-                """,
-                UUID.class,
-                recoverySource.address());
-        var target =
-            RowLockTarget.builder()
-                .dataSource(dataSource)
-                .table("credential_attempt")
-                .rowId(reservation)
-                .build();
-        try (var _ = lockRow(target)) {
-          passwordEncoder.releasePasswordChanges();
-          assertThatThrownBy(() -> recovery.get(15, TimeUnit.SECONDS))
-              .isInstanceOf(ExecutionException.class)
-              .hasCauseInstanceOf(CredentialAttemptUnavailableException.class)
-              .rootCause()
-              .hasMessageContainingAll("lock timeout", "credential_attempt");
-        }
-      } finally {
-        passwordEncoder.releasePasswordChanges();
-      }
-    }
-  }
-
-  private Optional<PasswordResetService.RecoveryResult> recoverOnce(
-      RedeemPasswordResetCommand command) {
-    try {
-      return Optional.of(passwordReset.recover(command));
-    } catch (InvalidOneTimeCodeException _) {
-      return Optional.empty();
-    }
-  }
-
   private PasswordChangeResult changePassword(
       UUID callerSessionId, String oldPassword, String newPassword) {
     return passwordChangeService.changePassword(
@@ -572,13 +449,13 @@ class PasswordChangeLoginRaceIT extends AbstractIntegrationTest {
       return encodeObservation.get();
     }
 
-    void pauseNextEncodes(int count) {
-      encodeGate.set(new EncodeGate(new CountDownLatch(count), new CountDownLatch(1)));
+    void pauseNextTwoEncodes() {
+      encodeGate.set(new EncodeGate(new CountDownLatch(2), new CountDownLatch(1)));
     }
 
-    void awaitPasswordHashes() throws InterruptedException {
+    void awaitBothPasswordChangesHashed() throws InterruptedException {
       assertThat(currentEncodeGate().encoded().await(10, TimeUnit.SECONDS))
-          .as("password hashing should finish before completion starts")
+          .as("both password changes should hash before completion starts")
           .isTrue();
     }
 
@@ -742,153 +619,5 @@ class PasswordChangeLoginRaceIT extends AbstractIntegrationTest {
   private record TransactionObservation(boolean transactionActive, boolean connectionBound) {
 
     private static final TransactionObservation NONE = new TransactionObservation(false, false);
-  }
-
-  @Test
-  @DisplayName("Should preserve the saved code when a session ends during fresh verification")
-  void shouldPreserveSavedCodeWhenSessionEndsDuringFreshVerification() throws Exception {
-    assertSavedCodeSurvives(caller -> logout.logout(caller.rawRefreshToken()));
-  }
-
-  @Test
-  @DisplayName("Should preserve the saved code when the password changes during fresh verification")
-  void shouldPreserveSavedCodeWhenPasswordChangesDuringFreshVerification() throws Exception {
-    assertSavedCodeSurvives(caller ->
-        changePassword(caller.session().getId(), authTestSupport.password(), "different password"));
-  }
-
-  private void assertSavedCodeSurvives(Consumer<AuthTestSupport.TestIdentity> duringVerification)
-      throws Exception {
-    var caller = authTestSupport.createIdentity();
-    account = caller.account();
-    var identity = authTestSupport.identityOf(caller);
-    var command =
-        ReauthenticationCommand.builder()
-            .password(authTestSupport.password())
-            .ipAddress(recoverySource.address())
-            .build();
-    var original = recoveryCodes.replace(identity, command);
-
-    try (var executor = TestFixtureWork.newExecutorRunningAsTestFixtureActor()) {
-      var replacing =
-          executor.submit(() -> {
-            passwordEncoder.pauseAfterNextSuccessfulMatch();
-            return recoveryCodes.replace(identity, command);
-          });
-      try {
-        passwordEncoder.awaitLoginVerified();
-        duringVerification.accept(caller);
-      } finally {
-        passwordEncoder.releaseLogin();
-      }
-
-      assertThatThrownBy(() -> replacing.get(10, TimeUnit.SECONDS))
-          .isInstanceOf(ExecutionException.class)
-          .hasCauseInstanceOf(AuthenticationRequiredException.class);
-    }
-
-    assertThat(passwordReset.recover(redemption(original)).recoveryCode()).isNotBlank();
-  }
-
-  @Test
-  @DisplayName(
-      "Should apply the public limit when a password change follows the recovery that gave the token")
-  void shouldApplyPublicLimitWhenPasswordChangeFollowsRecoveryThatGaveToken() {
-    var caller = authTestSupport.createIdentity();
-    account = caller.account();
-    var code = issueCode(authTestSupport.identityOf(caller));
-    var recovery = passwordReset.recover(redemption(code));
-    var login =
-        LoginCommand.builder().email(account.getEmail()).ipAddress(recoverySource.address());
-    var session = loginService.login(login.password("recovered password").build()).session();
-    changePassword(session.getId(), "recovered password", "changed password");
-
-    var wrong = login.password("wrong").build();
-    for (var i = 0; i < 5; i++) {
-      assertThatThrownBy(() -> loginService.login(wrong))
-          .isInstanceOf(InvalidCredentialsException.class);
-    }
-
-    var outdated = List.of(recovery.knownClientToken().value());
-    var withOutdatedToken = login.password("changed password").knownClientTokens(outdated).build();
-    assertThatThrownBy(() -> loginService.login(withOutdatedToken))
-        .isInstanceOf(TooManyLoginAttemptsException.class);
-  }
-
-  @Test
-  @DisplayName(
-      "Should refuse recovery without auditing success when the Account disappears during hashing")
-  void shouldRefuseRecoveryWithoutAuditingSuccessWhenAccountDisappearsDuringHashing()
-      throws Exception {
-    var caller = authTestSupport.createIdentity();
-    account = caller.account();
-    var accountId = account.getId();
-    var identity = authTestSupport.identityOf(caller);
-    var saved = issueCode(identity);
-
-    assertRecoveryRefusedDuringHashing(
-        saved,
-        () -> {
-          authTestSupport.deleteAccount(accountId);
-          account = null;
-        });
-
-    assertThat(
-            jdbcTemplate.queryForList(
-                "SELECT operation FROM security_audit_event WHERE actor_account_id = ?",
-                String.class,
-                accountId))
-        .containsExactly("issueRecoveryCode");
-  }
-
-  @Test
-  @DisplayName("Should preserve the newly issued code when it replaces a code being redeemed")
-  void shouldPreserveNewlyIssuedCodeWhenItReplacesCodeBeingRedeemed() throws Exception {
-    var caller = authTestSupport.createIdentity();
-    account = caller.account();
-    var identity = authTestSupport.identityOf(caller);
-    var saved = issueCode(identity);
-    var replacement = new AtomicReference<String>();
-
-    assertRecoveryRefusedDuringHashing(saved, () -> replacement.set(issueCode(identity)));
-
-    assertThat(passwordReset.recover(redemption(replacement.get())).recoveryCode()).isNotBlank();
-  }
-
-  private String issueCode(AuthenticatedIdentity identity) {
-    return recoveryCodes.replace(
-        identity,
-        ReauthenticationCommand.builder()
-            .password(authTestSupport.password())
-            .ipAddress(recoverySource.address())
-            .build());
-  }
-
-  private RedeemPasswordResetCommand redemption(String code) {
-    return RedeemPasswordResetCommand.builder()
-        .code(code)
-        .newPassword("recovered password")
-        .ipAddress(recoverySource.address())
-        .build();
-  }
-
-  private void assertRecoveryRefusedDuringHashing(String code, Runnable concurrentChange)
-      throws Exception {
-    var request = redemption(code);
-    passwordEncoder.pauseNextEncodes(1);
-
-    try (var executor = TestFixtureWork.newExecutorRunningAsTestFixtureActor()) {
-      var recovery = executor.submit(() -> passwordReset.recover(request));
-      try {
-        passwordEncoder.awaitPasswordHashes();
-        concurrentChange.run();
-      } finally {
-        passwordEncoder.releasePasswordChanges();
-      }
-
-      assertThatThrownBy(() -> recovery.get(10, TimeUnit.SECONDS))
-          .isInstanceOf(ExecutionException.class)
-          .hasCauseInstanceOf(InvalidOneTimeCodeException.class);
-    }
   }
 }

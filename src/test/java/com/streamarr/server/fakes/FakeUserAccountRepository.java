@@ -5,7 +5,6 @@ import com.streamarr.server.domain.auth.AccountShareFacts;
 import com.streamarr.server.domain.auth.HouseholdRole;
 import com.streamarr.server.domain.auth.ProfileManagerEligibility;
 import com.streamarr.server.domain.auth.ProfileShareStatus;
-import com.streamarr.server.domain.auth.RecoveryCode;
 import com.streamarr.server.domain.auth.UserAccount;
 import com.streamarr.server.domain.pagination.Position;
 import com.streamarr.server.domain.pagination.Row;
@@ -39,7 +38,6 @@ public class FakeUserAccountRepository extends FakeJpaRepository<UserAccount>
     return unknownLogins.computeIfAbsent(email.toLowerCase(Locale.ROOT), _ -> UUID.randomUUID());
   }
 
-  private final Map<String, RecoveryCode> recoveryCodes = new HashMap<>();
   private final FakeProfileHouseholdShareRepository shares;
   private final Predicate<UUID> unrestrictedPersonalProfile;
 
@@ -168,17 +166,6 @@ public class FakeUserAccountRepository extends FakeJpaRepository<UserAccount>
   @Override
   public boolean tryRename(UUID accountId, String displayName) {
     return transition(accountId, _ -> true, account -> account.setDisplayName(displayName));
-  }
-
-  @Override
-  public Optional<RecoveryCode> findRecoveryCode(String publicId) {
-    return Optional.ofNullable(recoveryCodes.get(publicId));
-  }
-
-  @Override
-  public void replaceRecoveryCode(UUID accountId, String publicId, byte[] digest) {
-    recoveryCodes.values().removeIf(code -> code.accountId().equals(accountId));
-    recoveryCodes.put(publicId, new RecoveryCode(accountId, UUID.randomUUID(), digest));
   }
 
   @Override

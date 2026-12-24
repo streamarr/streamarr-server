@@ -36,7 +36,6 @@ public final class StreamarrBearerTokenResolver implements BearerTokenResolver {
           "/api/auth/invitation/accept",
           "/api/auth/invitation/decline",
           "/api/auth/password-reset/redeem",
-          "/api/auth/recovery-code/redeem",
           "/.well-known/jwks.json");
 
   private static final String HEALTH_PATH = "/actuator/health";

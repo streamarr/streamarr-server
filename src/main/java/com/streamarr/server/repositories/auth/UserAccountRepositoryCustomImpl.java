@@ -15,7 +15,6 @@ import com.streamarr.server.domain.auth.AccountAuthorityFacts;
 import com.streamarr.server.domain.auth.AccountShareFacts;
 import com.streamarr.server.domain.auth.HouseholdRole;
 import com.streamarr.server.domain.auth.ProfileManagerEligibility;
-import com.streamarr.server.domain.auth.RecoveryCode;
 import com.streamarr.server.domain.auth.UserAccount;
 import com.streamarr.server.domain.pagination.Row;
 import com.streamarr.server.domain.pagination.Seek;
@@ -43,7 +42,6 @@ import org.jooq.Condition;
 import org.jooq.DSLContext;
 import org.jooq.Record1;
 import org.jooq.Record2;
-import org.jooq.Records;
 import org.jooq.SelectConditionStep;
 import org.jooq.TableField;
 import org.jooq.impl.DSL;
@@ -228,28 +226,6 @@ public class UserAccountRepositoryCustomImpl implements UserAccountRepositoryCus
   @Override
   public boolean tryRename(UUID accountId, String displayName) {
     return transition(accountId, USER_ACCOUNT.DISPLAY_NAME, displayName, DSL.trueCondition());
-  }
-
-  @Override
-  public Optional<RecoveryCode> findRecoveryCode(String publicId) {
-    return dsl.select(USER_ACCOUNT.ID, USER_ACCOUNT.RECOVERY_ID, USER_ACCOUNT.RECOVERY_DIGEST)
-        .from(USER_ACCOUNT)
-        .where(USER_ACCOUNT.RECOVERY_PUBLIC_ID.eq(publicId))
-        .fetchOptional(Records.mapping(RecoveryCode::new));
-  }
-
-  @Override
-  public void replaceRecoveryCode(UUID accountId, String publicId, byte[] digest) {
-    var updated =
-        dsl.update(USER_ACCOUNT)
-            .set(USER_ACCOUNT.RECOVERY_ID, UUID.randomUUID())
-            .set(USER_ACCOUNT.RECOVERY_PUBLIC_ID, publicId)
-            .set(USER_ACCOUNT.RECOVERY_DIGEST, digest)
-            .where(USER_ACCOUNT.ID.eq(accountId))
-            .execute();
-    if (updated != 1) {
-      throw new IllegalStateException("Recovery code write for locked Account changed no row");
-    }
   }
 
   @Override

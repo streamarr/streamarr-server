@@ -5,7 +5,6 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 import com.streamarr.server.config.security.PasswordEncoderConfig;
 import com.streamarr.server.domain.auth.HouseholdRole;
-import com.streamarr.server.domain.auth.SecurityAuditEntry;
 import com.streamarr.server.domain.auth.UserAccount;
 import com.streamarr.server.domain.streaming.WatchHistory;
 import com.streamarr.server.exceptions.InvalidEmailAddressException;
@@ -13,7 +12,6 @@ import com.streamarr.server.exceptions.SetupAlreadyCompletedException;
 import com.streamarr.server.fakes.FakeHouseholdRepository;
 import com.streamarr.server.fakes.FakeProfileHouseholdShareRepository;
 import com.streamarr.server.fakes.FakeProfileRepository;
-import com.streamarr.server.fakes.FakeSecurityAuditEventRepository;
 import com.streamarr.server.fakes.FakeServerBootstrapRepository;
 import com.streamarr.server.fakes.FakeSessionProgressRepository;
 import com.streamarr.server.fakes.FakeUserAccountRepository;
@@ -59,8 +57,6 @@ class SetupServiceTest {
               .passwordEncoder(
                   Argon2Properties.builder().memoryKib(4096).iterations(1).parallelism(1).build()));
 
-  private final FakeSecurityAuditEventRepository audit = new FakeSecurityAuditEventRepository();
-  private final OpaqueOneTimeCodes codes = new OpaqueOneTimeCodes();
   private final SetupService setupService =
       new SetupService(
           userAccountRepository,
@@ -70,7 +66,6 @@ class SetupServiceTest {
           bootstrapRepository,
           sessionProgressRepository,
           watchHistoryRepository,
-          new RecoveryCodeIssuer(userAccountRepository, audit, codes),
           passwordEncoder);
 
   @Test
@@ -204,10 +199,6 @@ class SetupServiceTest {
             bootstrapRepository,
             sessionProgressRepository,
             watchHistoryRepository,
-            new RecoveryCodeIssuer(
-                userAccountRepository,
-                new FakeSecurityAuditEventRepository(),
-                new OpaqueOneTimeCodes()),
             passwordEncoder);
 
     var command = defaultCommandBuilder().build();
@@ -287,24 +278,5 @@ class SetupServiceTest {
     private int encodeInvocations() {
       return encodeInvocations.get();
     }
-  }
-
-  @Test
-  @DisplayName(
-      "Should issue and audit a usable saved code when setup creates the first ServerAdmin")
-  void shouldIssueAndAuditUsableSavedCodeWhenSetupCreatesFirstServerAdmin() {
-    var result = setupService.setup(defaultCommandBuilder().build());
-
-    var presented = codes.parse(result.recoveryCode()).orElseThrow();
-    var saved = userAccountRepository.findRecoveryCode(presented.publicId()).orElseThrow();
-    assertThat(saved.accountId()).isEqualTo(result.admin().getId());
-    assertThat(codes.matches(presented, saved.digest())).isTrue();
-    assertThat(audit.entries())
-        .containsExactly(
-            SecurityAuditEntry.builder()
-                .operation("issueRecoveryCode")
-                .actorAccountId(result.admin().getId())
-                .resource("accountId", result.admin().getId())
-                .build());
   }
 }

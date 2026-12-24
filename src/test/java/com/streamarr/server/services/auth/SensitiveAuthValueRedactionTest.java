@@ -5,7 +5,6 @@ import static org.assertj.core.api.Assertions.assertThat;
 import com.streamarr.server.controllers.auth.AuthTokensResponse;
 import com.streamarr.server.controllers.auth.ChangePasswordRequest;
 import com.streamarr.server.controllers.auth.LoginRequest;
-import com.streamarr.server.controllers.auth.PasswordResetController;
 import com.streamarr.server.controllers.auth.PasswordResetResponse;
 import com.streamarr.server.controllers.auth.ReauthRequest;
 import com.streamarr.server.controllers.auth.RefreshRequest;
@@ -78,19 +77,13 @@ class SensitiveAuthValueRedactionTest {
     return Stream.of(
             loginRequest(),
             loginRequest().build(),
-            new PasswordResetController.RecoveryCodeRequest(SECRET_MARKER),
             new PasswordResetResponse(SECRET_MARKER),
-            new PasswordResetController.RecoveryResponse(SECRET_MARKER, SECRET_MARKER),
-            new PasswordResetService.RecoveryResult(
-                new KnownClientToken(UUID.randomUUID(), SECRET_MARKER), SECRET_MARKER),
             LoginCommand.builder().knownClientTokens(List.of(SECRET_MARKER)),
             LoginCommand.builder()
                 .knownClientTokens(List.of(SECRET_MARKER))
                 .ipAddress("192.0.2.3")
                 .build(),
             new KnownClientToken(UUID.randomUUID(), SECRET_MARKER),
-            SetupResult.builder().recoveryCode(SECRET_MARKER),
-            SetupResult.builder().recoveryCode(SECRET_MARKER).build(),
             new SetupRequest("user@example.com", "User", SECRET_MARKER, "Home", "Profile", false),
             new ChangePasswordRequest(SECRET_MARKER, SECRET_MARKER),
             new ReauthRequest(SECRET_MARKER),
@@ -172,10 +165,7 @@ class SensitiveAuthValueRedactionTest {
                 .expectedPasswordHash(SECRET_MARKER)
                 .newPasswordHash(SECRET_MARKER),
             PasswordChangeResult.builder().rawRefreshToken(SECRET_MARKER),
-            AuthTokensResponse.builder()
-                .accessToken(SECRET_MARKER)
-                .refreshToken(SECRET_MARKER)
-                .recoveryCode(SECRET_MARKER),
+            AuthTokensResponse.builder().accessToken(SECRET_MARKER).refreshToken(SECRET_MARKER),
             ChangePasswordCommand.builder()
                 .currentPassword(SECRET_MARKER)
                 .newPassword(SECRET_MARKER)
@@ -197,7 +187,6 @@ class SensitiveAuthValueRedactionTest {
                 .accessTokenExpiresAt(Instant.now())
                 .scope("account")
                 .refreshToken(SECRET_MARKER)
-                .recoveryCode(SECRET_MARKER)
                 .build())
         .map(value -> Named.of(value.getClass().getSimpleName(), value));
   }

@@ -6,14 +6,11 @@ import com.streamarr.server.config.security.PasswordEncoderConfig;
 import com.streamarr.server.fakes.FakeHouseholdRepository;
 import com.streamarr.server.fakes.FakeProfileHouseholdShareRepository;
 import com.streamarr.server.fakes.FakeProfileRepository;
-import com.streamarr.server.fakes.FakeSecurityAuditEventRepository;
 import com.streamarr.server.fakes.FakeServerBootstrapRepository;
 import com.streamarr.server.fakes.FakeSessionProgressRepository;
 import com.streamarr.server.fakes.FakeUserAccountRepository;
 import com.streamarr.server.fakes.FakeWatchHistoryRepository;
 import com.streamarr.server.properties.Argon2Properties;
-import com.streamarr.server.services.auth.OpaqueOneTimeCodes;
-import com.streamarr.server.services.auth.RecoveryCodeIssuer;
 import com.streamarr.server.services.auth.SetupService;
 import com.streamarr.server.support.LogCapture;
 import java.util.UUID;
@@ -38,10 +35,6 @@ class DevIdentitySeederTest {
           bootstrapRepository,
           new FakeSessionProgressRepository(),
           new FakeWatchHistoryRepository(),
-          new RecoveryCodeIssuer(
-              userAccountRepository,
-              new FakeSecurityAuditEventRepository(),
-              new OpaqueOneTimeCodes()),
           new PasswordEncoderConfig()
               .passwordEncoder(
                   Argon2Properties.builder().memoryKib(4096).iterations(1).parallelism(1).build()));

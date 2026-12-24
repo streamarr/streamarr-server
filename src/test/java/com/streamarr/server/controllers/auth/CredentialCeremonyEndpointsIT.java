@@ -139,11 +139,11 @@ class CredentialCeremonyEndpointsIT extends AbstractIntegrationTest {
     serverAdmin = authTestSupport.createAdminIdentity();
   }
 
-  private final CredentialAttemptSource recoverySource = new CredentialAttemptSource();
+  private final CredentialAttemptSource attemptSource = new CredentialAttemptSource();
 
   @AfterEach
   void tearDown() {
-    recoverySource.deleteAttempts(jdbcTemplate);
+    attemptSource.deleteAttempts(jdbcTemplate);
     managerInvitationRepository.deleteAll();
     invitationRepository.deleteAll();
     resetCodeRepository.deleteAll();
@@ -1537,7 +1537,7 @@ class CredentialCeremonyEndpointsIT extends AbstractIntegrationTest {
 
   private MockHttpServletRequestBuilder redeemRequest(String code) {
     return post("/api/auth/password-reset/redeem")
-        .with(remoteAddr(recoverySource.address()))
+        .with(remoteAddr(attemptSource.address()))
         .contentType(MediaType.APPLICATION_JSON)
         .content(
             """
@@ -1698,7 +1698,6 @@ class CredentialCeremonyEndpointsIT extends AbstractIntegrationTest {
               .perform(redeemRequest(issuePasswordReset(target.account().getId())))
               .andExpect(status().isOk())
               .andExpect(jsonPath("$.accessToken").doesNotExist())
-              .andExpect(jsonPath("$.recoveryCode").doesNotExist())
               .andExpect(jsonPath("$.knownClientToken").isNotEmpty())
               .andReturn()
               .getResponse();
@@ -1797,7 +1796,7 @@ class CredentialCeremonyEndpointsIT extends AbstractIntegrationTest {
           RedeemPasswordResetCommand.builder()
               .code(code)
               .newPassword("a brand new passphrase")
-              .ipAddress(recoverySource.address())
+              .ipAddress(attemptSource.address())
               .build();
 
       var discarded =

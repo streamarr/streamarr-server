@@ -3,17 +3,13 @@ package com.streamarr.server.services.auth;
 import static com.streamarr.server.support.PostgresLockTestSupport.lockAccountRow;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
-import static org.assertj.core.api.Assertions.catchThrowable;
 
 import com.streamarr.server.AbstractIntegrationTest;
 import com.streamarr.server.domain.auth.PasswordResetCode;
 import com.streamarr.server.domain.auth.PasswordResetCodeStatus;
-import com.streamarr.server.exceptions.InvalidOneTimeCodeException;
-import com.streamarr.server.exceptions.ResourceBusyException;
 import com.streamarr.server.repositories.auth.PasswordResetCodeRepository;
 import com.streamarr.server.repositories.auth.UserAccountRepository;
 import com.streamarr.server.support.AuthTestSupport;
-import com.streamarr.server.support.CredentialAttemptSource;
 import java.time.Duration;
 import java.time.Instant;
 import java.util.UUID;
@@ -27,7 +23,6 @@ import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.dao.PessimisticLockingFailureException;
-import org.springframework.jdbc.core.JdbcTemplate;
 
 /**
  * A redemption that meets a held Account row must give up within the configured lock timeout
@@ -45,65 +40,6 @@ class PasswordResetLockTimeoutIT extends AbstractIntegrationTest {
   @Autowired private AuthTestSupport authTestSupport;
   @Autowired private OpaqueOneTimeCodes opaqueCodes;
   @Autowired private DataSource dataSource;
-  @Autowired private JdbcTemplate jdbc;
-  @Autowired private RecoveryCodeService recoveryCodes;
-
-  private final CredentialAttemptSource source = new CredentialAttemptSource();
-
-  @Test
-  @DisplayName("Should keep the last check available when recovery cannot lock the Account")
-  void shouldKeepLastCheckAvailableWhenRecoveryCannotLockAccount() throws Exception {
-    var identity = authTestSupport.createIdentity();
-    try {
-      var code = issueCode(identity);
-      var wrong = redemption(code + "x");
-      for (int attempt = 0; attempt < 4; attempt++) {
-        assertThatThrownBy(() -> passwordResetService.recover(wrong))
-            .isInstanceOf(InvalidOneTimeCodeException.class);
-      }
-
-      var request = redemption(code);
-      Throwable contention;
-      try (var holder = dataSource.getConnection()) {
-        holder.setAutoCommit(false);
-        lockAccountRow(holder, identity.account().getId());
-        contention = catchThrowable(() -> passwordResetService.recover(request));
-      }
-
-      assertThat(passwordResetService.recover(request).recoveryCode()).isNotBlank();
-      assertThat(contention).isInstanceOf(ResourceBusyException.class);
-      assertThat(
-              jdbc.queryForList(
-                  """
-                  SELECT result::text FROM credential_attempt
-                  WHERE credential_kind = 'RECOVERY_CODE' AND ip_address = ?::inet
-                  """,
-                  String.class,
-                  source.address()))
-          .containsExactlyInAnyOrder(
-              "FAILED", "FAILED", "FAILED", "FAILED", "CANCELLED", "SUCCEEDED");
-    } finally {
-      source.deleteAttempts(jdbc);
-      authTestSupport.deleteIdentity(identity);
-    }
-  }
-
-  private String issueCode(AuthTestSupport.TestIdentity identity) {
-    return recoveryCodes.replace(
-        authTestSupport.identityOf(identity),
-        ReauthenticationCommand.builder()
-            .password(authTestSupport.password())
-            .ipAddress(source.address())
-            .build());
-  }
-
-  private RedeemPasswordResetCommand redemption(String code) {
-    return RedeemPasswordResetCommand.builder()
-        .code(code)
-        .newPassword(UUID.randomUUID().toString())
-        .ipAddress(source.address())
-        .build();
-  }
 
   @Test
   @DisplayName("Should give up redemption within the lock timeout when the Account row is held")

@@ -11,8 +11,7 @@ public record AuthTokensResponse(
     Instant accessTokenExpiresAt,
     String scope,
     String refreshToken,
-    String knownClientToken,
-    String recoveryCode) {
+    String knownClientToken) {
 
   public static class AuthTokensResponseBuilder {
 

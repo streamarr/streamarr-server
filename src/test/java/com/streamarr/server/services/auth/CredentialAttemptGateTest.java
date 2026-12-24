@@ -8,7 +8,6 @@ import com.streamarr.server.domain.auth.CredentialAttemptResult;
 import com.streamarr.server.domain.auth.CredentialKind;
 import com.streamarr.server.exceptions.CredentialAttemptNotPendingException;
 import com.streamarr.server.exceptions.CredentialAttemptUnavailableException;
-import com.streamarr.server.exceptions.CredentialMutationBusyException;
 import com.streamarr.server.exceptions.InvalidCredentialsException;
 import com.streamarr.server.exceptions.RetryAfterAware;
 import com.streamarr.server.exceptions.TooManyCredentialAttemptsException;
@@ -24,10 +23,8 @@ import java.util.UUID;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
-import org.springframework.dao.CannotAcquireLockException;
 import org.springframework.dao.DataAccessResourceFailureException;
 import org.springframework.transaction.CannotCreateTransactionException;
-import org.springframework.transaction.TransactionSystemException;
 
 @Tag("UnitTest")
 @DisplayName("Credential Attempt Gate Tests")
@@ -205,36 +202,6 @@ class CredentialAttemptGateTest {
         .singleElement()
         .extracting(FakeCredentialAttemptRepository.AttemptSnapshot::result)
         .isEqualTo(CredentialAttemptResult.FAILED);
-  }
-
-  @Test
-  @DisplayName("Should fail closed when the cancellation commit is uncertain")
-  void shouldFailClosedWhenCancellationCommitIsUncertain() {
-    var target =
-        CredentialAttemptMetadata.builder()
-            .kind(CredentialKind.RECOVERY_CODE)
-            .credentialId(UUID.randomUUID())
-            .ipAddress(CLIENT_ADDRESS)
-            .build();
-    var uncertain = new TransactionSystemException("commit outcome unknown");
-
-    assertThatThrownBy(() ->
-            gate.attempt(
-                target,
-                () -> "verified",
-                _ -> {
-                  repository.failWith(uncertain);
-                  throw new CredentialMutationBusyException(
-                      new CannotAcquireLockException("Account busy"));
-                }))
-        .isInstanceOf(CredentialAttemptUnavailableException.class)
-        .hasCause(uncertain);
-    assertThat(repository.attempts())
-        .singleElement()
-        .extracting(
-            FakeCredentialAttemptRepository.AttemptSnapshot::completedAt,
-            FakeCredentialAttemptRepository.AttemptSnapshot::result)
-        .containsExactly(null, null);
   }
 
   @Test

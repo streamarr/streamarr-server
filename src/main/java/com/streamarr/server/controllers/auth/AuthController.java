@@ -184,7 +184,6 @@ public class AuthController {
     return tokenResponseWriter.withRefreshToken(
         AuthTokenResponseWriter.RefreshResponse.builder()
             .status(HttpStatus.CREATED)
-            .recoveryCode(result.recoveryCode())
             .accessToken(accessToken)
             .rawRefreshToken(issued.rawToken())
             .knownClientToken(knownClientTokens.issueFor(result.admin()))

@@ -4,7 +4,6 @@ import com.streamarr.server.domain.auth.AccountAuthorityFacts;
 import com.streamarr.server.domain.auth.AccountShareFacts;
 import com.streamarr.server.domain.auth.HouseholdRole;
 import com.streamarr.server.domain.auth.ProfileManagerEligibility;
-import com.streamarr.server.domain.auth.RecoveryCode;
 import com.streamarr.server.domain.auth.UserAccount;
 import com.streamarr.server.domain.pagination.Row;
 import com.streamarr.server.domain.pagination.Seek;
@@ -21,10 +20,6 @@ public interface UserAccountRepositoryCustom {
   void refresh(UserAccount account);
 
   UUID unresolvedLoginTarget(String email);
-
-  Optional<RecoveryCode> findRecoveryCode(String publicId);
-
-  void replaceRecoveryCode(UUID accountId, String publicId, byte[] digest);
 
   /**
    * Compares under PostgreSQL's {@code lower()}, as {@code uq_user_account_email} does. Spring Data

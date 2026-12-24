@@ -29,9 +29,7 @@ public enum CredentialKind implements EnumType {
 
     PROFILE_MANAGER_INVITATION_CODE("PROFILE_MANAGER_INVITATION_CODE"),
 
-    DEVICE_PAIRING_CODE("DEVICE_PAIRING_CODE"),
-
-    RECOVERY_CODE("RECOVERY_CODE");
+    DEVICE_PAIRING_CODE("DEVICE_PAIRING_CODE");
 
     private final String literal;
 

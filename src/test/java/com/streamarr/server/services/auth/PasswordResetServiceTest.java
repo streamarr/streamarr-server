@@ -52,14 +52,12 @@ class PasswordResetServiceTest {
       new FakeCredentialAttemptRepository();
 
   private final FakeSecurityAuditEventRepository audit = new FakeSecurityAuditEventRepository();
-  private final RecoveryCodeIssuer issuer = new RecoveryCodeIssuer(accounts, audit, opaqueCodes);
   private final PasswordResetService service =
       new PasswordResetService(
           resetCodes,
           accounts,
           sessions,
           opaqueCodes,
-          issuer,
           audit,
           credentialAttempts.gate(clock),
           new PlainPasswordEncoder(),
@@ -322,61 +320,8 @@ class PasswordResetServiceTest {
   }
 
   @Test
-  @DisplayName("Should isolate each saved code when an unknown or unrelated code is refused")
-  void shouldIsolateEachSavedCodeWhenUnknownOrUnrelatedCodeIsRefused() {
-    var first = issuer.issue(account.getId(), "issueRecoveryCode");
-    var other =
-        accounts.save(AccountFixture.defaultAccountBuilder().email("other@example.com").build());
-    var second = issuer.issue(other.getId(), "issueRecoveryCode");
-    var unknown = recovery("unknown.secret");
-    var wrong = recovery(first + "x");
-
-    for (var i = 0; i < 5; i++) {
-      assertThatThrownBy(() -> service.recover(unknown))
-          .isInstanceOf(InvalidOneTimeCodeException.class);
-      assertThatThrownBy(() -> service.recover(wrong))
-          .isInstanceOf(InvalidOneTimeCodeException.class);
-    }
-
-    var throttled = recovery(first);
-    assertThatThrownBy(() -> service.recover(throttled))
-        .isInstanceOf(TooManyCredentialAttemptsException.class);
-    assertThat(service.recover(recovery(second)).recoveryCode()).isNotBlank();
-    assertThat(credentialAttempts.attempts())
-        .hasSize(11)
-        .filteredOn(attempt -> !attempt.metadata().isResolved())
-        .hasSize(5);
-    assertThat(account.getPasswordHash()).isEqualTo("old");
-    assertThat(other.getPasswordHash()).isEqualTo("hashed:replacement");
-  }
-
-  private static RedeemPasswordResetCommand recovery(String code) {
-    return RedeemPasswordResetCommand.builder()
-        .code(code)
-        .newPassword("replacement")
-        .ipAddress("192.0.2.18")
-        .build();
-  }
-
-  @Test
-  @DisplayName(
-      "Should keep the Account disabled and create no session when its saved code is redeemed")
-  void shouldKeepAccountDisabledAndCreateNoSessionWhenItsSavedCodeIsRedeemed() {
-    var saved = issuer.issue(account.getId(), "issueRecoveryCode");
-    account.setEnabled(false);
-
-    service.recover(recovery(saved));
-
-    var recovered = accounts.findById(account.getId()).orElseThrow();
-    assertThat(recovered.getPasswordHash()).isEqualTo("hashed:replacement");
-    assertThat(recovered.isEnabled()).isFalse();
-    assertThat(sessions.findByAccountId(account.getId())).isEmpty();
-  }
-
-  @Test
-  @DisplayName(
-      "Should audit only the recovered Account when a ServerAdmin-issued reset is redeemed")
-  void shouldAuditOnlyRecoveredAccountWhenServerAdminIssuedResetIsRedeemed() {
+  @DisplayName("Should audit only the redeeming Account when a password reset code is redeemed")
+  void shouldAuditOnlyRedeemingAccountWhenPasswordResetCodeIsRedeemed() {
     var issued = pendingCode();
 
     redeem(issued.code(), "a new password");
@@ -385,28 +330,6 @@ class PasswordResetServiceTest {
         .containsExactly(
             SecurityAuditEntry.builder()
                 .operation("redeemPasswordReset")
-                .actorAccountId(account.getId())
-                .resource("accountId", account.getId())
-                .build());
-  }
-
-  @Test
-  @DisplayName(
-      "Should distinguish recovery from issuance in the audit when the saved code is redeemed")
-  void shouldDistinguishRecoveryFromIssuanceInAuditWhenSavedCodeIsRedeemed() {
-    var code = issuer.issue(account.getId(), "issueRecoveryCode");
-
-    service.recover(recovery(code));
-
-    assertThat(audit.entries())
-        .containsExactly(
-            SecurityAuditEntry.builder()
-                .operation("issueRecoveryCode")
-                .actorAccountId(account.getId())
-                .resource("accountId", account.getId())
-                .build(),
-            SecurityAuditEntry.builder()
-                .operation("recoverPassword")
                 .actorAccountId(account.getId())
                 .resource("accountId", account.getId())
                 .build());

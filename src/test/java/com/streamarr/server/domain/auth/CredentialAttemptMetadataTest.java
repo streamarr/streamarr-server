@@ -78,12 +78,7 @@ class CredentialAttemptMetadataTest {
   @ParameterizedTest
   @EnumSource(
       value = CredentialKind.class,
-      names = {
-        "ACCOUNT_INVITATION_CODE",
-        "PASSWORD_RESET_CODE",
-        "RECOVERY_CODE",
-        "PROFILE_MANAGER_INVITATION_CODE"
-      })
+      names = {"ACCOUNT_INVITATION_CODE", "PASSWORD_RESET_CODE", "PROFILE_MANAGER_INVITATION_CODE"})
   @DisplayName("Should reject an Account identifier when the kind is an opaque code")
   void shouldRejectAccountIdentifierWhenKindIsOpaqueCode(CredentialKind kind) {
     var metadata =
@@ -232,12 +227,6 @@ class CredentialAttemptMetadataTest {
                 .credentialId(CREDENTIAL_ID)
                 .ipAddress(IP_ADDRESS)),
         Arguments.of(
-            CredentialKind.RECOVERY_CODE,
-            CredentialAttemptMetadata.builder()
-                .kind(CredentialKind.RECOVERY_CODE)
-                .credentialId(CREDENTIAL_ID)
-                .ipAddress(IP_ADDRESS)),
-        Arguments.of(
             CredentialKind.PASSWORD_RESET_CODE,
             CredentialAttemptMetadata.builder()
                 .kind(CredentialKind.PASSWORD_RESET_CODE)
@@ -302,14 +291,6 @@ class CredentialAttemptMetadataTest {
             CredentialAttemptMetadata.builder()
                 .kind(CredentialKind.DEVICE_PAIRING_CODE)
                 .accountId(ACCOUNT_ID)
-                .credentialId(CREDENTIAL_ID)
-                .ipAddress(IP_ADDRESS)),
-        Arguments.of(
-            CredentialKind.RECOVERY_CODE,
-            "profileId",
-            CredentialAttemptMetadata.builder()
-                .kind(CredentialKind.RECOVERY_CODE)
-                .profileId(PROFILE_ID)
                 .credentialId(CREDENTIAL_ID)
                 .ipAddress(IP_ADDRESS)),
         Arguments.of(

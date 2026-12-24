@@ -32,7 +32,6 @@ public class StandardCredentialAttemptPolicyProvider implements CredentialAttemp
           PROFILE_PIN,
           ACCOUNT_INVITATION_CODE,
           PASSWORD_RESET_CODE,
-          RECOVERY_CODE,
           PROFILE_MANAGER_INVITATION_CODE ->
           STANDARD_POLICY;
       case DEVICE_PAIRING_CODE -> PAIRING_POLICY;
