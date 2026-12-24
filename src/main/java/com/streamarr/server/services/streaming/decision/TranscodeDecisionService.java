@@ -475,7 +475,11 @@ public class TranscodeDecisionService {
         .reduce(TranscodeDecisionService::preferredEncode)
         .filter(
             encode -> encodedVariantRequest(request.source(), encode.codecProfile()).isPresent())
-        .map(encode -> new LowerVariantEncode(encode.codecProfile(), encode.format()));
+        .map(encode ->
+            new LowerVariantEncode(
+                encode.codecProfile(),
+                encode.format(),
+                request.encodesInSoftware(encode.codecProfile().codecFamilyName())));
   }
 
   // Every decision about the audio reads the source's first audio stream, the session's.

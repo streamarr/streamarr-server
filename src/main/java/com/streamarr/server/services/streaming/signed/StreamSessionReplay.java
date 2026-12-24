@@ -228,7 +228,9 @@ final class StreamSessionReplay {
       return decision
           .videoCodecFamily(probe.videoCodec())
           .lowerVariantEncode(
-              video.encodeCodecProfile().map(profile -> new LowerVariantEncode(profile, format)))
+              video
+                  .encodeCodecProfile()
+                  .map(profile -> new LowerVariantEncode(profile, format, video.softwareEncoder())))
           .build();
     }
 

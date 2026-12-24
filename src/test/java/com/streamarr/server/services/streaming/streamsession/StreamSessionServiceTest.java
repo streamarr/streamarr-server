@@ -3575,6 +3575,38 @@ class StreamSessionServiceTest {
           .containsOnly(libx264());
     }
 
+    // ADR 0086: after a hardware encoder failed, every worker encodes that codec family in software
+    // for the rest of the playback session, a copy's lower variants included.
+    @Test
+    @DisplayName(
+        "Should run a copy's lower variants on the software encoder when the hardware encoder of"
+            + " their codec family failed earlier in the playback session")
+    void shouldRunACopysLowerVariantsInSoftwareWhenTheirHardwareEncoderFailedEarlier() {
+      useWorkers(Map.entry(NVENC_WORKER, h264Nvenc()));
+      transcodeExecutor.setTargetSoftwareEncoders(NVENC_WORKER, List.of(libx264()));
+
+      var session =
+          accepted(
+              service.createSession(
+                  createStreamSessionCommandBuilder(seedMediaFile().getId(), UUID.randomUUID())
+                      .excludedHardwareEncodeCodecFamilies(Set.of("h264"))
+                      .build()));
+      producerLifecycle.prepareRequestedVariant(
+          session.getRegistration(), "720p", "720p/segment0.m4s");
+
+      assertThat(session.getTranscodeDecision().transcodeMode()).isEqualTo(TranscodeMode.REMUX);
+      assertThat(session.getVariantEncoders().values())
+          .hasSize(3)
+          .extracting(VariantEncoder::encoder)
+          .containsOnly(libx264());
+      assertThat(transcodeExecutor.getStartedRequests().getLast())
+          .satisfies(job -> {
+            assertThat(job.variantLabel()).isEqualTo("720p");
+            assertThat(job.pinnedEncoder()).contains(libx264());
+            assertThat(job.transcodeDecision().softwareEncoder()).isTrue();
+          });
+    }
+
     @Test
     @DisplayName(
         "Should start the copy alone when the worker that would encode its lower variants loses its"
