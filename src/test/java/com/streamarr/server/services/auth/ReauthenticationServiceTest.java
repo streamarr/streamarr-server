@@ -8,6 +8,7 @@ import com.streamarr.server.domain.auth.CredentialAttemptMetadata;
 import com.streamarr.server.domain.auth.CredentialAttemptResult;
 import com.streamarr.server.domain.auth.CredentialKind;
 import com.streamarr.server.domain.auth.UserAccount;
+import com.streamarr.server.exceptions.AuthenticationRequiredException;
 import com.streamarr.server.exceptions.DeviceBoundSessionException;
 import com.streamarr.server.exceptions.InvalidCredentialsException;
 import com.streamarr.server.exceptions.TooManyCredentialAttemptsException;
@@ -16,6 +17,7 @@ import com.streamarr.server.fakes.FakeCredentialAttemptRepository;
 import com.streamarr.server.fakes.FakeUserAccountRepository;
 import com.streamarr.server.fixtures.AccountFixture;
 import com.streamarr.server.fixtures.AuthenticatedIdentityFixture;
+import com.streamarr.server.fixtures.UnusableSession;
 import java.time.Clock;
 import java.time.Duration;
 import java.time.Instant;
@@ -26,6 +28,8 @@ import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.EnumSource;
 import org.springframework.security.crypto.password.PasswordEncoder;
 
 @Tag("UnitTest")
@@ -75,6 +79,22 @@ class ReauthenticationServiceTest {
 
     assertThatThrownBy(() -> service.reauthenticate(device, command))
         .isInstanceOf(DeviceBoundSessionException.class);
+    assertThat(credentialAttempts.attempts()).isEmpty();
+  }
+
+  @ParameterizedTest(name = "{0}")
+  @EnumSource(UnusableSession.class)
+  @DisplayName("Should check no password when the caller's session cannot check it")
+  void shouldCheckNoPasswordWhenCallerSessionCannotCheckIt(UnusableSession unusable) {
+    var identity =
+        AuthenticatedIdentityFixture.accountScopedBuilder()
+            .accountId(account.getId())
+            .authSessionId(unusable.saveFor(account.getId(), sessions))
+            .build();
+    var command = command(PASSWORD);
+
+    assertThatThrownBy(() -> service.reauthenticate(identity, command))
+        .isInstanceOf(AuthenticationRequiredException.class);
     assertThat(credentialAttempts.attempts()).isEmpty();
   }
 
