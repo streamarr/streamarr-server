@@ -53,6 +53,7 @@ import static org.assertj.core.api.Assertions.tuple;
 import static org.assertj.core.api.SoftAssertions.assertSoftly;
 import static org.awaitility.Awaitility.await;
 
+import com.streamarr.server.domain.ServerSettings;
 import com.streamarr.server.domain.language.Language;
 import com.streamarr.server.domain.media.LearnedStreamEnd;
 import com.streamarr.server.domain.media.MediaFile;
@@ -8254,6 +8255,49 @@ class StreamSessionServiceTest {
         .filteredOn(Gauge.class::isInstance)
         .extracting(meter -> ((Gauge) meter).value())
         .containsExactlyInAnyOrder(1.0, 0.0, 5_000_000.0);
+  }
+
+  @Test
+  @DisplayName(
+      "Should leave out variants by the upload budget that it read when a ServerAdmin turns the"
+          + " budget off while the server builds the playlist")
+  void shouldLeaveOutVariantsByTheBudgetThatItReadWhenAServerAdminTurnsItOffDuringThePlaylist() {
+    // 8 Mb/s leaves room for 360p alone beside the active copy. Without the copy's 5 Mb/s, the same
+    // 6.4 Mb/s share would hold every variant.
+    createSession(seedMediaFile().getId(), UUID.randomUUID(), defaultOptions());
+    var session = createEncodeSession();
+    uploadBudget =
+        new ServerUploadBudget(
+            new ServerSettingsService(
+                new FakeAuthorizationService(
+                    AuthenticatedIdentityFixture.accountScopedBuilder().build()),
+                new UploadBudgetTurnedOffAfterOneRead(8)),
+            runtimeRegistry,
+            producerLifecycle,
+            streamingProperties(),
+            new SimpleMeterRegistry());
+
+    assertThat(listedVariants(session)).containsExactly("360p/stream.m3u8");
+  }
+
+  private static final class UploadBudgetTurnedOffAfterOneRead
+      extends FakeServerSettingsRepository {
+
+    private boolean read;
+
+    private UploadBudgetTurnedOffAfterOneRead(int megabitsPerSecond) {
+      super.findAll().getFirst().setInternetUploadMegabitsPerSecond(megabitsPerSecond);
+    }
+
+    @Override
+    public List<ServerSettings> findAll() {
+      if (read) {
+        super.findAll().getFirst().setInternetUploadMegabitsPerSecond(null);
+      }
+
+      read = true;
+      return super.findAll();
+    }
   }
 
   @Test
