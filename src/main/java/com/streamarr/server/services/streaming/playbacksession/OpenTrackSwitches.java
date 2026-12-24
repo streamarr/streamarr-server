@@ -115,10 +115,9 @@ record OpenTrackSwitches(
         .withoutWhatNoReaderFinds(current);
   }
 
-  OpenTrackSwitches continuedInSoftware(
+  OpenTrackSwitches continuedOn(
       StreamSessionRegistration registration, PlannedStreamSession continuation) {
-    return changing(
-        trackSwitch -> trackSwitch.afterTheSoftwareContinuationOf(registration, continuation));
+    return changing(trackSwitch -> trackSwitch.afterTheContinuationOf(registration, continuation));
   }
 
   OpenTrackSwitches recovered(

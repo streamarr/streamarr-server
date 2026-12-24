@@ -776,14 +776,14 @@ record PlaybackSessionState(
       case FormatRecovery.PlaybackEnds(_, var reason) -> learned.failing(reason);
       case FormatRecovery.AnotherFormatAttempt(_, var next) -> learned.recoveringWith(next);
       case FormatRecovery.ContinueInSoftware(_, var next) ->
-          learned.recoveringWith(next).continuingASwitchInSoftware(current.registration(), next);
+          learned.recoveringWith(next).continuingASwitchOn(current.registration(), next);
     };
   }
 
   // The failed stream session retires as its starting switch's before that switch moves on.
-  private PlaybackSessionState continuingASwitchInSoftware(
+  private PlaybackSessionState continuingASwitchOn(
       StreamSessionRegistration failed, CurrentFormatAttempt.Pending continuation) {
-    return withTrackSwitches(trackSwitches.continuedInSoftware(failed, continuation.planned()));
+    return withTrackSwitches(trackSwitches.continuedOn(failed, continuation.planned()));
   }
 
   // A switch's stream session that fails before its first media segment returns to the earlier

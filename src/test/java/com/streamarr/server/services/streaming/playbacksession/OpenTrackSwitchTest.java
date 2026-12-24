@@ -163,7 +163,7 @@ class OpenTrackSwitchTest {
       "Should start on the software continuation when its stream session continues in software"
           + " before its first segment")
   void shouldStartOnTheSoftwareContinuationWhenItsStreamSessionContinuesBeforeItsFirstSegment() {
-    var continued = starting().afterTheSoftwareContinuationOf(switchStream, continuation());
+    var continued = starting().afterTheContinuationOf(switchStream, continuation());
 
     assertThat(continued.stage()).isEqualTo(new OpenTrackSwitch.Starting());
     assertThat(continued.startsOn(CONTINUATION)).isTrue();
@@ -177,8 +177,7 @@ class OpenTrackSwitchTest {
   void shouldKeepItsStreamSessionWhenAnotherStreamSessionContinuesInSoftware() {
     var starting = starting();
 
-    assertThat(starting.afterTheSoftwareContinuationOf(replaced, continuation()))
-        .isEqualTo(starting);
+    assertThat(starting.afterTheContinuationOf(replaced, continuation())).isEqualTo(starting);
   }
 
   @ParameterizedTest
@@ -190,7 +189,7 @@ class OpenTrackSwitchTest {
       OpenTrackSwitch.Stage stage) {
     var trackSwitch = audioSwitch().stage(stage).build();
 
-    assertThat(trackSwitch.afterTheSoftwareContinuationOf(switchStream, continuation()))
+    assertThat(trackSwitch.afterTheContinuationOf(switchStream, continuation()))
         .isEqualTo(trackSwitch);
   }
 
