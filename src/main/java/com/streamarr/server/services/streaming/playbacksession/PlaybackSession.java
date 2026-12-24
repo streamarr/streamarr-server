@@ -17,6 +17,7 @@ import java.util.Optional;
 import java.util.OptionalInt;
 import java.util.Set;
 import java.util.UUID;
+import java.util.concurrent.ConcurrentMap;
 import java.util.concurrent.locks.ReentrantLock;
 import java.util.function.BooleanSupplier;
 import java.util.function.Supplier;
@@ -126,13 +127,18 @@ class PlaybackSession {
 
   /**
    * Enters itself in {@code sessions} and as the owner of its first stream session in one step. A
-   * close between the two would leave the owner entry behind.
+   * close between the two would leave the owner entry behind. When another playback session holds
+   * the ID, it enters nothing and returns that one.
    */
-  void registerIn(@NonNull Map<UUID, PlaybackSession> sessions) {
-    locked(() -> {
-      streamOwners.add(origin.firstStreamSession(), this);
-      sessions.put(id(), this);
-      return null;
+  Optional<PlaybackSession> registerOrFindHolder(
+      @NonNull ConcurrentMap<UUID, PlaybackSession> sessions) {
+    return locked(() -> {
+      var holder = Optional.ofNullable(sessions.putIfAbsent(id(), this));
+      if (holder.isEmpty()) {
+        streamOwners.add(origin.firstStreamSession(), this);
+      }
+
+      return holder;
     });
   }
 

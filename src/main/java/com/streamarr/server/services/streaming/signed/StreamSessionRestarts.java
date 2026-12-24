@@ -64,7 +64,7 @@ public class StreamSessionRestarts implements MissingStreamSessions {
   /**
    * Holds the stream session on return unless its signed decisions or live authority refuse it.
    * Throws {@link AuthorizationUnavailableException} without PostgreSQL and {@link
-   * StreamSessionStartsLaterException} before a worker session opens or if it waits at shutdown.
+   * StreamSessionStartsLaterException} before a worker session opens or at a shutdown.
    */
   @Override
   public boolean ensureStreamSessionPresent(
