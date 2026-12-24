@@ -39,7 +39,7 @@ check finishes late. An automatic Argon2 parameter upgrade changes no limit.
 A client becomes a known client of an Account when a person proves on it that they
 know the password or a code:
 
-- They sign in, finish setup, accept an invitation or change the password.
+- They sign in, finish setup, accept an Account invitation or change the password.
 - They redeem a password reset code.
 
 The server then gives the client a signed known-client token. The client sends the
@@ -94,10 +94,11 @@ bodies, cookies and authorization headers out of logs and traces.
 
 Unknown addresses get the same schedule under a pseudonymous target derived using
 a server-specific key and the normalized email. The journal records no email.
-Each code has its own limit of five failures in 15 minutes followed by a 15-minute
-wait. A wrong secret counts only against its resolved code. An unknown code
-spends no other code's allowance. The security audit records who issued a reset
-(`issuePasswordReset`) and which Account redeemed it (`redeemPasswordReset`).
+
+Each password reset code has its own limit of five failures in 15 minutes followed by
+a 15-minute wait. A wrong secret counts only against its resolved code. An unknown code
+spends no other code's allowance. The security audit records who issued a password reset
+code (`issuePasswordReset`) and which Account redeemed it (`redeemPasswordReset`).
 
 The waits slow sustained guessing without permanently disabling a password.
 A person who knows an email can still contend for public attempts. The policy
@@ -113,8 +114,8 @@ Never cache these responses.
 | Endpoint | Body fields | Successful response |
 | --- | --- | --- |
 | `/setup` | Existing setup fields | 201 with the session and a known-client token |
-| `/login` | `email`, `password`, optional `knownClientToken`, optional `cookieMode` | 200 with the session and a new known-client token |
-| `/invitation/accept` | Existing invitation fields | 201 with the session and a known-client token |
+| `/login` | `email`, `password`, optional `deviceName`, `knownClientToken` and `cookieMode` | 200 with the session and a new known-client token |
+| `/invitation/accept` | Existing Account invitation fields | 201 with the session and a known-client token |
 | `/change-password` | `currentPassword`, `newPassword` and an authenticated request | 200 with the new session and a known-client token |
 | `/password-reset/redeem` | ServerAdmin-issued `code`, `newPassword`, optional `cookieMode` | 200 with a known-client token |
 
@@ -127,7 +128,8 @@ with `Retry-After`.
 Browsers:
 
 - Send `cookieMode: true`. The server then sets the known-client token as a cookie and
-  leaves it out of the response body.
+  leaves it out of the response body. `/change-password` has no `cookieMode`. It sets
+  cookies when the request signs in with the access cookie.
 - The browser stores one cookie for each Account, `streamarr_known_client_<accountId>`.
   It is Secure, HttpOnly and SameSite=Strict, goes only to `/api/auth/login` and lives as
   long as the token. Signing out keeps it.
@@ -137,6 +139,10 @@ Browsers:
   `CSRF_TOKEN_REQUIRED` response. After that response, send the request once more.
 - After a login, the server deletes known-client cookies that no longer verify. For
   other Accounts, it keeps the newest eight.
+- Setup, Account invitations and password resets add a cookie and delete none. At about
+  twelve Accounts, the cookies exceed the size of a request that the server reads, and
+  every login from that browser gets 400. The person must clear the site's cookies and
+  sign in again. Until then, the browser is no known client.
 
 Native clients:
 
