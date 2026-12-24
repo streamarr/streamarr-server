@@ -29,9 +29,9 @@ import lombok.Builder;
 import lombok.NonNull;
 
 /**
- * A stream session service over fakes. Segments last 6 s, and every media file has the default
- * probe at 23.976 fps until a test stores another outcome. {@code toBuilder} builds a second
- * service, which shares every fake that the rig exposes.
+ * A stream session service over fakes with 6 s segments. A media file has the default probe at
+ * 23.976 fps until a test stores another. {@code toBuilder} builds a second service, which shares
+ * every exposed fake but has its own coordinator and its own memory of left variants.
  */
 final class StreamSessionServiceRig {
 
