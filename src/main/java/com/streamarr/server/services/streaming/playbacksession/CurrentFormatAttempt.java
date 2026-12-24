@@ -33,12 +33,6 @@ sealed interface CurrentFormatAttempt {
   /** The software encode that it continues. A track switch keeps it while it plays (ADR 0100). */
   Optional<SoftwareContinuation> softwareContinuation();
 
-  /**
-   * Whether its copy lists no lower variants because one failed. A track switch and the recovery
-   * from a copied stream without samples keep that.
-   */
-  boolean withoutLowerVariants();
-
   /** Waits for its planned stream session, and holds what only the start or a refusal settles. */
   @Builder(toBuilder = true)
   record Pending(
@@ -107,11 +101,6 @@ sealed interface CurrentFormatAttempt {
     public Optional<SoftwareContinuation> softwareContinuation() {
       return planned.softwareContinuation();
     }
-
-    @Override
-    public boolean withoutLowerVariants() {
-      return planned.withoutLowerVariants();
-    }
   }
 
   /** Plays {@code streamSession}, whose copy ran short where {@code shortCopy} says, if it did. */
@@ -121,8 +110,7 @@ sealed interface CurrentFormatAttempt {
       @NonNull Optional<ShortCopy> shortCopy,
       @NonNull PlayingChoice choice,
       @NonNull PlayingChoice encodeChoice,
-      @NonNull Optional<SoftwareContinuation> softwareContinuation,
-      boolean withoutLowerVariants)
+      @NonNull Optional<SoftwareContinuation> softwareContinuation)
       implements CurrentFormatAttempt, StreamSessionRole {
 
     /** The {@code planned} format attempt once {@code streamSession} plays it. */
@@ -133,7 +121,6 @@ sealed interface CurrentFormatAttempt {
           .choice(encodes(streamSession) ? planned.playsWhenEncoding() : planned.playsWhenCopying())
           .encodeChoice(planned.playsWhenEncoding())
           .softwareContinuation(planned.softwareContinuation())
-          .withoutLowerVariants(planned.withoutLowerVariants())
           .build();
     }
 
@@ -192,11 +179,6 @@ sealed interface CurrentFormatAttempt {
     @Override
     public Optional<SoftwareContinuation> softwareContinuation() {
       return Optional.empty();
-    }
-
-    @Override
-    public boolean withoutLowerVariants() {
-      return false;
     }
   }
 }
