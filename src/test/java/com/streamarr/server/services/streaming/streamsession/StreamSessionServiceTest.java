@@ -9208,6 +9208,63 @@ class StreamSessionServiceTest {
 
   @Test
   @DisplayName(
+      "Should ask the full worker for room to replace the dead job attempt of the lower variant that"
+          + " creation started in place of the copy when a new viewer asks for its initialization"
+          + " segment")
+  void shouldAskForRoomForTheLowerVariantThatCreationStartedWhenItsInitIsRequested() {
+    // The budget leaves out the copy, so creation starts 720p. Its job attempt ends, and the worker
+    // then runs its maximum number of encodes.
+    var registration = createCopyThatTheUploadBudgetLeavesOut().getRegistration();
+    transcodeExecutor.markDead(registration.streamSessionId(), "720p");
+    transcodeExecutor.limitEncodes(ExecutionTargetId.LOCAL, 0);
+    transcodeExecutor.makeRoomOn(ExecutionTargetId.LOCAL);
+    storeFirstSegmentsAsEachLadderVariantStarts();
+
+    var delivery = coordinator.deliver(registration, "720p", "720p/init.mp4");
+
+    assertThat(delivery).isInstanceOf(SegmentDelivery.Ready.class);
+    assertThat(transcodeExecutor.getStartedRequests())
+        .last()
+        .extracting(TranscodeRequest::preemptionPolicy)
+        .isEqualTo(PreemptionPolicy.LEFT_VARIANT);
+  }
+
+  @Test
+  @DisplayName(
+      "Should not ask for room when a new viewer whose copy started asks for a lower variant's"
+          + " initialization segment")
+  void shouldNotAskForRoomWhenAViewerWhoseCopyStartedAsksForALowerVariantsInit() {
+    // The copy is first in its playlist and runs, so 720p's initialization request is no reason to
+    // ask the worker, which runs its maximum number of encodes.
+    var copy = createSession(seedMediaFile().getId(), UUID.randomUUID(), defaultOptions());
+    transcodeExecutor.limitEncodes(ExecutionTargetId.LOCAL, 0);
+    transcodeExecutor.makeRoomOn(ExecutionTargetId.LOCAL);
+    storeFirstSegmentsAsEachLadderVariantStarts();
+
+    var delivery = coordinator.deliver(copy.getRegistration(), "720p", "720p/init.mp4");
+
+    assertThat(delivery).isInstanceOf(SegmentDelivery.Unrecoverable.class);
+    assertThat(transcodeExecutor.isRunning(copy.getRegistration(), "720p")).isFalse();
+  }
+
+  @Test
+  @DisplayName(
+      "Should keep the lower variant that creation started when the player requests the copy's"
+          + " initialization segment and the worker holds no more copies")
+  void shouldKeepTheLowerVariantThatCreationStartedWhenTheRequestedCopyFindsNoPlace() {
+    // The budget leaves out the copy, so creation starts 720p. An encode takes no copy's place, so
+    // stopping 720p would make no room.
+    var registration = createCopyThatTheUploadBudgetLeavesOut().getRegistration();
+    transcodeExecutor.limitCopies(ExecutionTargetId.LOCAL, 0);
+
+    var delivery = coordinator.deliver(registration, StreamSession.defaultVariant(), "init.mp4");
+
+    assertThat(delivery).isInstanceOf(SegmentDelivery.Unrecoverable.class);
+    assertThat(transcodeExecutor.isRunning(registration, "720p")).isTrue();
+  }
+
+  @Test
+  @DisplayName(
       "Should start the variant whose initialization segment the player requests in the place of"
           + " the variant that a playlist served again started when no job slot is free")
   void shouldStartTheRequestedInitVariantInThePlaylistsVariantsPlaceWhenNoJobSlotIsFree() {
@@ -9917,6 +9974,38 @@ class StreamSessionServiceTest {
 
     assertThat(transcodeExecutor.isRunning(registration, "720p")).isFalse();
     assertThat(transcodeExecutor.isRunning(registration, StreamSession.defaultVariant())).isTrue();
+  }
+
+  // ADR 0089: the variant that the player leaves runs until the switch delivers, also beside a
+  // copy.
+  @ParameterizedTest(name = "from {0} to {1}")
+  @CsvSource({"default, 720p", "720p, default"})
+  @DisplayName(
+      "Should stop the variant that the player left when it receives the first segment after a"
+          + " switch between a copy and its lower variant")
+  void shouldStopTheLeftVariantWhenASwitchBetweenACopyAndItsLowerVariantDelivers(
+      String left, String next) {
+    var session = createSession(seedMediaFile().getId(), UUID.randomUUID(), defaultOptions());
+    var registration = session.getRegistration();
+    producerLifecycle.completeVariantSwitch(
+        producerLifecycle.prepareRequestedVariant(registration, left, segmentOf(left, 0)));
+    var switching =
+        producerLifecycle.prepareRequestedVariant(registration, next, segmentOf(next, 1));
+    var runningDuringTheSwitch =
+        Stream.of(left, next)
+            .filter(label -> transcodeExecutor.isRunning(registration, label))
+            .toList();
+
+    producerLifecycle.completeVariantSwitch(switching);
+
+    assertThat(runningDuringTheSwitch).containsExactly(left, next);
+    assertThat(transcodeExecutor.isRunning(registration, left)).isFalse();
+    assertThat(transcodeExecutor.isRunning(registration, next)).isTrue();
+  }
+
+  private static String segmentOf(String variantLabel, int sequenceNumber) {
+    var name = "segment" + sequenceNumber + ".m4s";
+    return variantLabel.equals(StreamSession.defaultVariant()) ? name : variantLabel + "/" + name;
   }
 
   @Test
