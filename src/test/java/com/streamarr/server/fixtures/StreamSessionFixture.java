@@ -1,5 +1,6 @@
 package com.streamarr.server.fixtures;
 
+import static com.streamarr.server.fixtures.ClientCapabilityDeclarationFixture.directPlayDeclarationBuilder;
 import static com.streamarr.server.fixtures.Registrations.reg;
 
 import com.streamarr.server.domain.streaming.AudioDecision;
@@ -19,6 +20,7 @@ import com.streamarr.server.domain.streaming.TranscodeDecision;
 import com.streamarr.server.domain.streaming.TranscodeHandle;
 import com.streamarr.server.domain.streaming.TranscodeMode;
 import com.streamarr.server.domain.streaming.TranscodeStatus;
+import com.streamarr.server.domain.streaming.VideoFormatConstraint;
 import com.streamarr.server.domain.streaming.VideoQuality;
 import com.streamarr.server.services.auth.AuthenticatedIdentity;
 import com.streamarr.server.services.auth.PlaybackTokenGrant;
@@ -146,6 +148,11 @@ public final class StreamSessionFixture {
     return defaultPlaybackAuthorityBuilder().profileId(profileId).build();
   }
 
+  /** Auto quality without viewer limits. */
+  public static StreamingOptions defaultOptions() {
+    return StreamingOptions.builder().quality(VideoQuality.AUTO).build();
+  }
+
   public static CreateStreamSessionCommand createStreamSessionCommand(
       UUID mediaFileId, UUID profileId, StreamingOptions options) {
     return createStreamSessionCommandBuilder(mediaFileId, profileId).options(options).build();
@@ -157,6 +164,15 @@ public final class StreamSessionFixture {
     return newStreamSessionCommandBuilder()
         .mediaFileId(mediaFileId)
         .identity(identityFor(playbackAuthorityFor(profileId)));
+  }
+
+  /** A command in Original that may direct-play, for a client that direct-plays Matroska. */
+  public static CreateStreamSessionCommand.CreateStreamSessionCommandBuilder directPlayCommand(
+      UUID mediaFileId) {
+    return createStreamSessionCommandBuilder(mediaFileId, UUID.randomUUID())
+        .options(StreamingOptions.builder().quality(VideoQuality.ORIGINAL).build())
+        .capabilityDeclaration(directPlayDeclarationBuilder().build())
+        .videoFormatConstraint(VideoFormatConstraint.DIRECT_PLAY_OR_COPY_OR_ENCODE);
   }
 
   /**

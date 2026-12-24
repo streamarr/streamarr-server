@@ -7,6 +7,7 @@ import static com.streamarr.server.fixtures.StreamSessionServiceFixture.streamSe
 
 import com.streamarr.server.domain.media.MediaFile;
 import com.streamarr.server.domain.media.MediaFileStatus;
+import com.streamarr.server.domain.streaming.StreamSessionRegistration;
 import com.streamarr.server.domain.streaming.StreamSessionSubtitles;
 import com.streamarr.server.fakes.FakeMediaFileContainerInfoRepository;
 import com.streamarr.server.fakes.FakeMediaFileRepository;
@@ -16,6 +17,7 @@ import com.streamarr.server.fakes.FakeSegmentStore;
 import com.streamarr.server.fakes.FakeTranscodeExecutor;
 import com.streamarr.server.fixtures.StreamingRigFixture;
 import com.streamarr.server.properties.StreamingProperties;
+import com.streamarr.server.services.concurrency.MutexFactory;
 import com.streamarr.server.services.streaming.PlaybackLanguagePreferences;
 import com.streamarr.server.services.streaming.decision.QualityLadderService;
 import com.streamarr.server.services.streaming.decision.TranscodeDecisionService;
@@ -27,24 +29,35 @@ import lombok.Builder;
 import lombok.NonNull;
 
 /**
- * A stream session service over fakes, for tests that write their own media files, probes and
- * commands. Segments last 6 s, and every media file has the default probe at 23.976 fps until a
- * test stores another outcome.
+ * A stream session service over fakes with 6 s segments. A media file has the default probe at
+ * 23.976 fps until a test stores another. {@code toBuilder} builds a second service, which shares
+ * every exposed fake but has its own coordinator and its own memory of left variants.
  */
 final class StreamSessionServiceRig {
 
-  private final FakeMediaFileRepository mediaFiles = new FakeMediaFileRepository();
-  private final FakeMediaFileContainerInfoRepository probeResults =
-      new FakeMediaFileContainerInfoRepository();
+  private final PlaybackLanguagePreferences languagePreferences;
+  private final FakeMediaFileRepository mediaFiles;
+  private final FakeMediaFileContainerInfoRepository probeResults;
+  private final FakeTranscodeExecutor transcodeExecutor;
+  private final FakeRuntimeStreamSessionRegistry runtimeRegistry;
+  private final MutexFactory<StreamSessionRegistration> sessionMutex;
   private final StreamSessionService service;
 
-  @Builder
-  private StreamSessionServiceRig(@NonNull PlaybackLanguagePreferences languagePreferences) {
-    probeResults.setDefaultProbe(
-        defaultProbeBuilder().framerate(OptionalDouble.of(23.976)).build());
-    var transcodeExecutor = new FakeTranscodeExecutor();
+  @Builder(toBuilder = true)
+  private StreamSessionServiceRig(
+      @NonNull PlaybackLanguagePreferences languagePreferences,
+      @NonNull FakeMediaFileRepository mediaFiles,
+      @NonNull FakeMediaFileContainerInfoRepository probeResults,
+      @NonNull FakeTranscodeExecutor transcodeExecutor,
+      @NonNull FakeRuntimeStreamSessionRegistry runtimeRegistry,
+      @NonNull MutexFactory<StreamSessionRegistration> sessionMutex) {
+    this.languagePreferences = languagePreferences;
+    this.mediaFiles = mediaFiles;
+    this.probeResults = probeResults;
+    this.transcodeExecutor = transcodeExecutor;
+    this.runtimeRegistry = runtimeRegistry;
+    this.sessionMutex = sessionMutex;
     var segmentStore = new FakeSegmentStore();
-    var runtimeRegistry = new FakeRuntimeStreamSessionRegistry();
     var meters = new SimpleMeterRegistry();
     var properties =
         StreamingProperties.builder()
@@ -58,6 +71,7 @@ final class StreamSessionServiceRig {
             .properties(properties)
             .runtimeRegistry(runtimeRegistry)
             .heldRequests(transcodeExecutor.heldSegmentRequests())
+            .sessionMutex(sessionMutex)
             .build();
     service =
         streamSessionServiceBuilder()
@@ -92,6 +106,14 @@ final class StreamSessionServiceRig {
     return probeResults;
   }
 
+  FakeTranscodeExecutor transcodeExecutor() {
+    return transcodeExecutor;
+  }
+
+  FakeRuntimeStreamSessionRegistry runtimeRegistry() {
+    return runtimeRegistry;
+  }
+
   /** Saves a matched media file that belongs to no title. */
   MediaFile seedMediaFile() {
     return mediaFiles.save(
@@ -107,5 +129,18 @@ final class StreamSessionServiceRig {
   @SuppressWarnings("java:S1068")
   static class StreamSessionServiceRigBuilder {
     private PlaybackLanguagePreferences languagePreferences = noLanguagePreferences();
+    private FakeMediaFileRepository mediaFiles = new FakeMediaFileRepository();
+    private FakeMediaFileContainerInfoRepository probeResults = probeResultsWithADefaultProbe();
+    private FakeTranscodeExecutor transcodeExecutor = new FakeTranscodeExecutor();
+    private FakeRuntimeStreamSessionRegistry runtimeRegistry =
+        new FakeRuntimeStreamSessionRegistry();
+    private MutexFactory<StreamSessionRegistration> sessionMutex = new MutexFactory<>();
+
+    private static FakeMediaFileContainerInfoRepository probeResultsWithADefaultProbe() {
+      var probeResults = new FakeMediaFileContainerInfoRepository();
+      probeResults.setDefaultProbe(
+          defaultProbeBuilder().framerate(OptionalDouble.of(23.976)).build());
+      return probeResults;
+    }
   }
 }
