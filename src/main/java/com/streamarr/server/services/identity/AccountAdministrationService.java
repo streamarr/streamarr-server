@@ -13,6 +13,7 @@ import com.streamarr.server.repositories.auth.SecurityAuditEventRepository;
 import com.streamarr.server.repositories.auth.UserAccountRepository;
 import com.streamarr.server.services.auth.AuthenticatedIdentity;
 import com.streamarr.server.services.auth.DeviceRegistrationLifecycle;
+import com.streamarr.server.services.auth.ProfileManagerInvitationLifecycle;
 import com.streamarr.server.services.auth.ProfileShareLifecycle;
 import com.streamarr.server.services.authorization.AuthorizationService;
 import com.streamarr.server.services.authorization.AuthorizationUnit;
@@ -48,6 +49,7 @@ public class AccountAdministrationService {
   private final PasswordResetCodeRepository passwordResetCodeRepository;
   private final ProfileHouseholdShareRepository profileHouseholdShareRepository;
   private final ProfileShareLifecycle shareLifecycle;
+  private final ProfileManagerInvitationLifecycle managerInvitationLifecycle;
   private final NotificationDismissals notificationDismissals;
   private final ShareCodeIssuerAuthority shareCodeIssuers;
   private final MutationTransactions mutationTransactions;
@@ -260,9 +262,9 @@ public class AccountAdministrationService {
   }
 
   /**
-   * A disabled issuer leaves no unexpired codes or pending offers behind, and a demotion
-   * invalidates those the issuer no longer has authority for (ADR 0024 §Invitations). For a deleted
-   * issuer, V058's triggers handle all but its share codes, which {@link AccountRemoval} handles.
+   * A disabled issuer leaves no unexpired codes, pending invitations or offers behind, and a
+   * demotion invalidates those the issuer no longer has authority for (ADR 0024 §Invitations). For
+   * a deleted issuer, {@link AccountRemoval} and V058's triggers do so.
    */
   private int invalidateIssuedCredentials(UUID issuerAccountId, IssuerAuthorityLoss authorityLoss) {
     var now = clock.instant();
@@ -275,10 +277,12 @@ public class AccountAdministrationService {
             issuerAccountId, reason, now);
     return invalidated
         + switch (authorityLoss) {
-          case ACCOUNT_DISABLED ->
-              shareLifecycle.invalidatePendingOfferedBy(
-                      issuerAccountId, ProfileShareLifecycle.OFFERER_NO_LONGER_AUTHORIZED, now)
-                  + shareCodeIssuers.afterIssuerDisabled(issuerAccountId, now);
+          case ACCOUNT_DISABLED -> {
+            managerInvitationLifecycle.invalidatePendingInvitedBy(issuerAccountId, reason, now);
+            yield shareLifecycle.invalidatePendingOfferedBy(
+                    issuerAccountId, ProfileShareLifecycle.OFFERER_NO_LONGER_AUTHORIZED, now)
+                + shareCodeIssuers.afterIssuerDisabled(issuerAccountId, now);
+          }
           case SERVER_ADMIN_REVOKED ->
               invalidateUnauthorizedProfileShareOffers(issuerAccountId, now)
                   + shareCodeIssuers.afterIssuerChanged(issuerAccountId, now);

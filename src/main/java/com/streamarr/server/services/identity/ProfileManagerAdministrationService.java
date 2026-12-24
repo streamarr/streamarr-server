@@ -644,6 +644,7 @@ public class ProfileManagerAdministrationService {
   private boolean stillProposable(UUID inviterId, UUID profileId) {
     return userAccountRepository
         .findById(inviterId)
+        .filter(UserAccount::isEnabled)
         .filter(this::isEligible)
         .filter(account -> alreadyManages(account, profileId))
         .isPresent();

@@ -78,6 +78,7 @@ class ProfileManagementNotificationsIT extends AbstractIntegrationTest {
   @Autowired private ProfileManagerInvitationRepository invitationRepository;
   @Autowired private ProfileManagerRepository profileManagerRepository;
   @Autowired private InvitationLifetime invitationLifetime;
+  @Autowired private AccountAdministrationService accountAdministration;
   @Autowired private NotificationService notificationService;
   @Autowired private AuthTestSupport authTestSupport;
   @Autowired private ProfileCastSupport cast;
@@ -108,6 +109,7 @@ class ProfileManagementNotificationsIT extends AbstractIntegrationTest {
     INVITER_STOPPED_MANAGING(ProfileManagerInvitationStatus.INVALIDATED),
     PROFILE_TRANSFERRED(ProfileManagerInvitationStatus.INVALIDATED),
     PROFILE_CONNECTED(ProfileManagerInvitationStatus.INVALIDATED),
+    INVITER_DISABLED(ProfileManagerInvitationStatus.INVALIDATED),
     INVITER_DELETED(ProfileManagerInvitationStatus.INVALIDATED);
 
     private final ProfileManagerInvitationStatus status;
@@ -687,6 +689,9 @@ class ProfileManagementNotificationsIT extends AbstractIntegrationTest {
               profileManagement.relinquishProfileManagement(identityOf(inviter), alex.getId());
           case PROFILE_TRANSFERRED -> transfer(alex);
           case PROFILE_CONNECTED -> Outcome.accepted(connections.connect(alex, serverAdmin()));
+          case INVITER_DISABLED ->
+              accountAdministration.disableAccount(
+                  authTestSupport.freshIdentityOf(serverAdmin()), inviter.account().getId());
           case INVITER_DELETED ->
               accountLifecycle.deleteMyAccount(authTestSupport.freshIdentityOf(inviter), "DELETE");
         };

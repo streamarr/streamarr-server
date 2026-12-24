@@ -534,6 +534,22 @@ class ProfileManagerAdministrationServiceTest {
   }
 
   @Test
+  @DisplayName("Should invalidate the invitation when its acceptance finds its inviter disabled")
+  void shouldInvalidateTheInvitationWhenItsAcceptanceFindsItsInviterDisabled() {
+    var issued =
+        issued(service.inviteProfileManager(identity(), orphan.getId(), recipient.getEmail()));
+    accounts.tryDisable(inviter.getId());
+
+    assertThat(
+            rejectionOf(
+                service.acceptManagerInvitation(recipientIdentity(), issued.invitation().getId())))
+        .isInstanceOf(ManagerRejections.InvitationNotPending.class);
+    assertThat(invitations.findById(issued.invitation().getId()).orElseThrow().getStatus())
+        .isEqualTo(ProfileManagerInvitationStatus.INVALIDATED);
+    assertThat(managers.existsByAccountIdAndProfileId(recipient.getId(), orphan.getId())).isFalse();
+  }
+
+  @Test
   @DisplayName(
       "Should invalidate only the stale invitation when its acceptance finds its inviter gone")
   void shouldInvalidateOnlyTheStaleInvitationWhenItsAcceptanceFindsItsInviterGone() {

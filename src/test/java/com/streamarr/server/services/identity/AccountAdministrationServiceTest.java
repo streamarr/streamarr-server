@@ -38,6 +38,7 @@ import com.streamarr.server.fixtures.AccountFixture;
 import com.streamarr.server.fixtures.AuthenticatedIdentityFixture;
 import com.streamarr.server.services.auth.AuthenticatedIdentity;
 import com.streamarr.server.services.auth.DeviceRegistrationLifecycle;
+import com.streamarr.server.services.auth.ProfileManagerInvitationLifecycle;
 import com.streamarr.server.services.auth.ProfileShareLifecycle;
 import com.streamarr.server.services.auth.ShareCodesFixture;
 import com.streamarr.server.services.authorization.AuthorizationUnit;
@@ -90,6 +91,8 @@ class AccountAdministrationServiceTest {
           resetCodes,
           shares,
           new ProfileShareLifecycle(shares, new CapturingEventPublisher()),
+          new ProfileManagerInvitationLifecycle(
+              new FakeProfileManagerInvitationRepository(), new CapturingEventPublisher()),
           new NotificationDismissals(shares, new FakeProfileManagerInvitationRepository(), events),
           new ShareCodeIssuerAuthority(shareCodes, accounts, authorization),
           new MutationTransactions(
