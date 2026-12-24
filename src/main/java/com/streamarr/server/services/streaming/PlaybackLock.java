@@ -1,5 +1,6 @@
 package com.streamarr.server.services.streaming;
 
+import com.streamarr.server.exceptions.PlaybackLockOrderException;
 import java.util.List;
 import java.util.stream.Stream;
 import lombok.NonNull;
@@ -47,7 +48,7 @@ public enum PlaybackLock {
         .filter(outer -> !outer.allowsInside(this))
         .findFirst()
         .ifPresent(outer -> {
-          throw new IllegalStateException(
+          throw new PlaybackLockOrderException(
               "Wrong order of the playback locks: a thread that holds %s may not take %s"
                   .formatted(outer, this));
         });

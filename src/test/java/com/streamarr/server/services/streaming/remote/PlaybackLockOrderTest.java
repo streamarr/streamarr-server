@@ -15,6 +15,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.catchThrowable;
 
 import com.streamarr.server.domain.streaming.StreamSessionRegistration;
+import com.streamarr.server.exceptions.PlaybackLockOrderException;
 import com.streamarr.server.fakes.FakeCreatingStreamingService;
 import com.streamarr.server.fakes.FakeRuntimeStreamSessionRegistry;
 import com.streamarr.server.fakes.FakeSegmentStore;
@@ -267,9 +268,8 @@ class PlaybackLockOrderTest {
 
     private void assertRefused() {
       assertThat(failure)
-          .isInstanceOf(IllegalStateException.class)
-          .hasMessageContaining("Wrong order of the playback locks")
-          .hasMessageContaining(wanted.name());
+          .isInstanceOf(PlaybackLockOrderException.class)
+          .hasMessageContaining("may not take " + wanted);
       assertThat(pauseLockTaken).isZero();
     }
   }
