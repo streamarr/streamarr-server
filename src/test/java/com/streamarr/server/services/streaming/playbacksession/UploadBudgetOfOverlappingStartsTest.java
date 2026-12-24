@@ -151,9 +151,9 @@ class UploadBudgetOfOverlappingStartsTest {
     // does not count. The second start takes the last slot, and the first one the left variant's.
     settings.enterMegabitsPerSecond(3);
     executor.limitJobSlots(3);
-    var atHome = startWatchingOver(NetworkRoute.LOCAL_NETWORK);
-    play480p(atHome);
-    switchTo720p(atHome);
+    var localNetworkSession = startWatchingOver(NetworkRoute.LOCAL_NETWORK);
+    play480p(localNetworkSession);
+    switchTo720p(localNetworkSession);
 
     var both = startASecondViewerBeforeTheFirstStartReadsTheUploadBudget();
 
