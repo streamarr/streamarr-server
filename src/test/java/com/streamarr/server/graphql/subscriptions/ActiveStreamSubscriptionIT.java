@@ -84,9 +84,10 @@ class ActiveStreamSubscriptionIT extends AbstractIntegrationTest {
       """
       subscription {
         activeStreamsChanged {
-          playbackSessionId
-          activeStream {
-            profile { id name } media { ... on Movie { title } } positionSeconds state workers
+          __typename
+          ... on EndedActiveStream { playbackSessionId }
+          ... on ActiveStream {
+            playbackSessionId profile { id name } media { ... on Movie { title } } positionSeconds state workers
             decision { formatAttempt video { delivery } reasons }
           }
         }
@@ -118,18 +119,18 @@ class ActiveStreamSubscriptionIT extends AbstractIntegrationTest {
           .formatted(SELECTED_PROFILE_STATE);
   private static final String SELECTED_PROFILE_STATE_SUBSCRIPTION =
       """
-      subscription { activeStreamsChanged { playbackSessionId activeStream { %s } } }
+      subscription { activeStreamsChanged { ... on ActiveStream { playbackSessionId %s } } }
       """
           .formatted(SELECTED_PROFILE_STATE_MEDIA);
   private static final String MEDIA_SUBSCRIPTION =
       """
-      subscription { activeStreamsChanged { playbackSessionId activeStream { %s } } }
+      subscription { activeStreamsChanged { ... on ActiveStream { playbackSessionId %s } } }
       """
           .formatted(MEDIA);
   private static final String PRODUCED_RANGE = "producedRange { startSeconds endSeconds }";
   private static final String PRODUCED_RANGE_SUBSCRIPTION =
       """
-      subscription { activeStreamsChanged { playbackSessionId activeStream { %s } } }
+      subscription { activeStreamsChanged { ... on ActiveStream { playbackSessionId %s } } }
       """
           .formatted(PRODUCED_RANGE);
   private static final String CAPABILITIES =
@@ -274,12 +275,12 @@ class ActiveStreamSubscriptionIT extends AbstractIntegrationTest {
     var playback = created.path("data").path("createPlaybackSession").path("playbackSession");
     var playbackId = playback.path("id").asString();
     openPlaybacks.add(playbackId);
-    var started = nextChange(socket, playbackId).path("activeStream");
+    var started = nextChange(socket, playbackId);
     var streamId =
         playback.path("currentFormatAttempt").path("streamSession").path("id").asString();
     http.executeForPlaybackSession(
         viewerBearer, playbackId, timelineMutation(streamId, 30, "PAUSED"));
-    var paused = nextChange(socket, playbackId).path("activeStream");
+    var paused = nextChange(socket, playbackId);
     var listed = http.execute(admin, "query { activeStreams { playbackSessionId state } }");
     http.executeForPlaybackSession(viewerBearer, playbackId, destroyMutation(playbackId));
     var ended = nextChange(socket, playbackId);
@@ -298,7 +299,7 @@ class ActiveStreamSubscriptionIT extends AbstractIntegrationTest {
         .filteredOn(stream -> playbackId.equals(stream.path("playbackSessionId").asString()))
         .singleElement()
         .satisfies(stream -> assertThat(stream.path("state").asString()).isEqualTo("PAUSED"));
-    assertThat(ended.path("activeStream").isNull()).isTrue();
+    assertThat(ended.path("__typename").asString()).isEqualTo("EndedActiveStream");
   }
 
   // The default probe's keyframes open every 6 s slot, so media segment N covers [6N, 6N + 6) s.
@@ -316,14 +317,14 @@ class ActiveStreamSubscriptionIT extends AbstractIntegrationTest {
     var playback = created.path("data").path("createPlaybackSession").path("playbackSession");
     var playbackId = playback.path("id").asString();
     openPlaybacks.add(playbackId);
-    var started = nextChange(socket, playbackId).path("activeStream");
+    var started = nextChange(socket, playbackId);
     var streamId =
         playback.path("currentFormatAttempt").path("streamSession").path("id").asString();
     storeMediaSegments(UUID.fromString(streamId), 0, 4, 5, 6, 7, 9);
 
     http.executeForPlaybackSession(
         viewerBearer, playbackId, timelineMutation(streamId, 40, "PLAYING"));
-    var playing = nextChange(socket, playbackId).path("activeStream");
+    var playing = nextChange(socket, playbackId);
     var listed =
         http.execute(
             admin, "query { activeStreams { playbackSessionId %s } }".formatted(PRODUCED_RANGE));
@@ -362,7 +363,7 @@ class ActiveStreamSubscriptionIT extends AbstractIntegrationTest {
     eventPublisher.publishEvent(
         new MediaSegmentStoredEvent(registrationOf(streamId), "segment0.m4s"));
 
-    var produced = nextChange(socket, playbackId).path("activeStream");
+    var produced = nextChange(socket, playbackId);
     assertProducedRange("subscription", produced.path("producedRange"), 0, 6);
   }
 
@@ -403,12 +404,11 @@ class ActiveStreamSubscriptionIT extends AbstractIntegrationTest {
     savePoster(series.getId(), ImageEntityType.SERIES);
 
     var moviePlayback = startPlayback(fileOf(movie));
-    var deliveredMovie = nextChange(socket, moviePlayback).path("activeStream").path("media");
+    var deliveredMovie = nextChange(socket, moviePlayback).path("media");
     var episodePlayback = startPlayback(savedEpisodeFile(series));
-    var deliveredEpisode = nextChange(socket, episodePlayback).path("activeStream").path("media");
+    var deliveredEpisode = nextChange(socket, episodePlayback).path("media");
     var unmatchedPlayback = startPlayback(savedUnmatchedFile(library));
-    var deliveredUnmatched =
-        nextChange(socket, unmatchedPlayback).path("activeStream").path("media");
+    var deliveredUnmatched = nextChange(socket, unmatchedPlayback).path("media");
     var listed =
         http.execute(admin, "query { activeStreams { playbackSessionId %s } }".formatted(MEDIA));
 
@@ -470,7 +470,7 @@ class ActiveStreamSubscriptionIT extends AbstractIntegrationTest {
     changeWatchState(admin, "markWatched", series.getId());
 
     var playback = startPlayback(episodeFile);
-    var delivered = nextChange(socket, playback).path("activeStream").path("media");
+    var delivered = nextChange(socket, playback).path("media");
     var listed =
         http.execute(
             admin,
@@ -508,13 +508,13 @@ class ActiveStreamSubscriptionIT extends AbstractIntegrationTest {
     var playback = created.path("data").path("createPlaybackSession").path("playbackSession");
     var playbackId = playback.path("id").asString();
     openPlaybacks.add(playbackId);
-    var started = nextChange(socket, playbackId).path("activeStream").path("media");
+    var started = nextChange(socket, playbackId).path("media");
     changeWatchState(admin, "markUnwatched", movie.getId());
     var streamId =
         playback.path("currentFormatAttempt").path("streamSession").path("id").asString();
     http.executeForPlaybackSession(
         viewerBearer, playbackId, timelineMutation(streamId, 30, "PAUSED"));
-    var paused = nextChange(socket, playbackId).path("activeStream").path("media");
+    var paused = nextChange(socket, playbackId).path("media");
 
     var adminProfileId = adminIdentity.profile().getId().toString();
     assertSelectedProfileState(started, adminProfileId, "WATCHED");
@@ -622,7 +622,7 @@ class ActiveStreamSubscriptionIT extends AbstractIntegrationTest {
       authSessionLock.rollback();
     }
 
-    var paused = nextChange(socket, playbackId).path("activeStream");
+    var paused = nextChange(socket, playbackId);
     assertThat(paused.path("positionSeconds").asInt()).isEqualTo(30);
     assertThat(paused.path("state").asString()).isEqualTo("PAUSED");
   }

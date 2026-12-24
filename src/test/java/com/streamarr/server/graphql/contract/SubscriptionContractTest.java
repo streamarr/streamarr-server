@@ -186,6 +186,7 @@ class SubscriptionContractTest {
       delimiter = '|',
       textBlock =
           """
+          ActiveStreamChange        | ActiveStream, EndedActiveStream
           ContinueWatchingPlacement | ContinueWatchingEdge, NotInList
           LibraryItemPlacement      | MediaEdge, NotInList
           RecentlyAddedPlacement    | RecentlyAddedEdge, NotInList
@@ -198,7 +199,7 @@ class SubscriptionContractTest {
   }
 
   @ParameterizedTest(name = "Should name what is gone by {1} in {0}")
-  @CsvSource("NotInList, nodeId")
+  @CsvSource({"EndedActiveStream, playbackSessionId", "NotInList, nodeId"})
   @DisplayName("Should name what is gone by its id alone when a change removes an item")
   void shouldNameWhatIsGoneByItsIdAloneWhenAChangeRemovesAnItem(String type, String id) {
     assertThat(objectType(type).getFieldDefinitions())

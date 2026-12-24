@@ -1,7 +1,9 @@
 package com.streamarr.server.graphql.subscriptions;
 
 import com.streamarr.server.domain.streaming.MediaTimeRange;
+import com.streamarr.server.graphql.dto.ActiveStreamChangeDto;
 import com.streamarr.server.graphql.dto.ActiveStreamDto;
+import com.streamarr.server.graphql.dto.EndedActiveStreamDto;
 import com.streamarr.server.services.streaming.activestream.ActiveStream;
 import com.streamarr.server.services.streaming.activestream.ActiveStreamService;
 import com.streamarr.server.services.streaming.events.ActiveStreamSnapshotChangedEvent;
@@ -265,8 +267,9 @@ public class ActiveStreamEventListener {
     try {
       var stream = activeStreams.activeStream(playbackSessionId);
       changes.broadcast(
-          new ActiveStreamDto.ChangeDto(
-              playbackSessionId.toString(), stream.map(ActiveStreamDto::from).orElse(null)));
+          stream
+              .<ActiveStreamChangeDto>map(ActiveStreamDto::from)
+              .orElseGet(() -> new EndedActiveStreamDto(playbackSessionId.toString())));
       stream.ifPresentOrElse(
           delivered -> rememberDeliveredRange(playbackSessionId, delivered),
           () -> forgetProducedRange(playbackSessionId));

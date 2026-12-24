@@ -13,7 +13,8 @@ extend type Query {
 extend type Subscription {
     """
     An active stream started, changed its format attempt, playing state, position or produced range, or ended.
-    Delivers the stream as the server reads it after the change, with activeStream null once it ended or failed.
+    Delivers the stream as the server reads it after the change, or EndedActiveStream once it ended or failed.
+    Null only when the server could not read the stream, and then the change has an error.
     Requires a ServerAdmin. Every other caller gets FORBIDDEN, and so does a ServerAdmin's device-bound session.
 
     To build current state, subscribe first, then query activeStreams, and apply each change by
@@ -29,11 +30,12 @@ extend type Subscription {
     activeStreamsChanged: ActiveStreamChange
 }
 
-"One change to the active streams."
-type ActiveStreamChange {
+"The stream after a change, or its end."
+union ActiveStreamChange = ActiveStream | EndedActiveStream
+
+"An active stream that ended or failed. The server keeps no history of it."
+type EndedActiveStream {
     playbackSessionId: ID!
-    "The stream after the change, or null once it ended or failed."
-    activeStream: ActiveStream
 }
 
 "One playback session that plays or prepares a stream now."

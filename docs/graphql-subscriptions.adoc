@@ -167,7 +167,7 @@ The subscription stays open while those queries run.
 
 == Items that are gone
 
-A change says outright that the changed item is gone, and names it by its id.
+A change says outright that the changed item or stream is gone, and names it by its id.
 Null in that place never means gone.
 Null means that the server could not read the value, as <<Field errors>> describes.
 
@@ -186,6 +186,10 @@ Null means that the server could not read the value, as <<Field errors>> describ
 |`WatchStateChange.continueWatching`
 |`NotInList { nodeId }`
 |The movie or episode is not in the Profile's Continue Watching list.
+
+|`activeStreamsChanged`
+|`EndedActiveStream { playbackSessionId }`
+|The stream ended or failed.
 
 |`libraryItemRemoved`
 |`RemovedLibraryItem { libraryId itemId kind }`

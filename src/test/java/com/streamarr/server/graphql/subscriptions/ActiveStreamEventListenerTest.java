@@ -27,7 +27,9 @@ import com.streamarr.server.fakes.FakeTaskScheduler;
 import com.streamarr.server.fakes.FakeTranscodeExecutor;
 import com.streamarr.server.fakes.MutableClock;
 import com.streamarr.server.fixtures.StreamingRigFixture;
+import com.streamarr.server.graphql.dto.ActiveStreamChangeDto;
 import com.streamarr.server.graphql.dto.ActiveStreamDto;
+import com.streamarr.server.graphql.dto.EndedActiveStreamDto;
 import com.streamarr.server.graphql.dto.MediaTimeRangeDto;
 import com.streamarr.server.properties.StreamingProperties;
 import com.streamarr.server.properties.SubscriptionProperties;
@@ -109,8 +111,8 @@ class ActiveStreamEventListenerTest {
     var playbackId = playback.playbackSessionId().toString();
     assertThat(delivered).hasSize(2);
     assertThat(delivered.getFirst().playbackSessionId()).isEqualTo(playbackId);
-    assertThat(delivered.getFirst().activeStream().playbackSessionId()).isEqualTo(playbackId);
-    assertThat(delivered.getLast()).isEqualTo(new ActiveStreamDto.ChangeDto(playbackId, null));
+    assertThat(delivered.getFirst().playbackSessionId()).isEqualTo(playbackId);
+    assertThat(delivered.getLast()).isEqualTo(new EndedActiveStreamDto(playbackId));
   }
 
   @Test
@@ -142,8 +144,8 @@ class ActiveStreamEventListenerTest {
 
     var playbackId = stream.playbackSessionId().toString();
     assertThat(delivered).hasSize(2);
-    assertThat(delivered.getFirst().activeStream().workers()).containsExactly("worker-session-2");
-    assertThat(delivered.getLast()).isEqualTo(new ActiveStreamDto.ChangeDto(playbackId, null));
+    assertThat(streamIn(delivered.getFirst()).workers()).containsExactly("worker-session-2");
+    assertThat(delivered.getLast()).isEqualTo(new EndedActiveStreamDto(playbackId));
   }
 
   @Test
@@ -183,14 +185,14 @@ class ActiveStreamEventListenerTest {
     var mediaFiles = new ParkingMediaFileRepository();
     try (var executor = Executors.newVirtualThreadPerTaskExecutor()) {
       var listener = listenerReading(mediaFiles, Schedulers.fromExecutorService(executor));
-      var delivered = new CopyOnWriteArrayList<ActiveStreamDto.ChangeDto>();
+      var delivered = new CopyOnWriteArrayList<ActiveStreamChangeDto>();
       var ended = new CountDownLatch(1);
       broadcaster
           .getChanges()
           .register()
           .subscribe(change -> {
             delivered.add(change);
-            if (change.activeStream() == null) {
+            if (change instanceof EndedActiveStreamDto) {
               ended.countDown();
             }
           });
@@ -208,8 +210,8 @@ class ActiveStreamEventListenerTest {
 
       var playbackId = playback.playbackSessionId().toString();
       assertThat(delivered).hasSize(2);
-      assertThat(delivered.getFirst().activeStream().playbackSessionId()).isEqualTo(playbackId);
-      assertThat(delivered.getLast()).isEqualTo(new ActiveStreamDto.ChangeDto(playbackId, null));
+      assertThat(delivered.getFirst().playbackSessionId()).isEqualTo(playbackId);
+      assertThat(delivered.getLast()).isEqualTo(new EndedActiveStreamDto(playbackId));
     }
   }
 
@@ -233,13 +235,13 @@ class ActiveStreamEventListenerTest {
       playbackSessions.close(playbackRequest(playback, command));
       listener.onPlaybackSessionChanged(event);
       var ended = new CountDownLatch(1);
-      var delivered = new CopyOnWriteArrayList<ActiveStreamDto.ChangeDto>();
+      var delivered = new CopyOnWriteArrayList<ActiveStreamChangeDto>();
       broadcaster
           .getChanges()
           .register()
           .subscribe(change -> {
             delivered.add(change);
-            if (change.activeStream() == null) {
+            if (change instanceof EndedActiveStreamDto) {
               ended.countDown();
             }
           });
@@ -247,7 +249,7 @@ class ActiveStreamEventListenerTest {
       awaitLatch(ended);
 
       assertThat(delivered.getLast())
-          .isEqualTo(new ActiveStreamDto.ChangeDto(playback.playbackSessionId().toString(), null));
+          .isEqualTo(new EndedActiveStreamDto(playback.playbackSessionId().toString()));
     }
   }
 
@@ -416,7 +418,7 @@ class ActiveStreamEventListenerTest {
   void shouldCheckTheProducedRangeAgainLaterInsteadOfReadingAgainWhenAReadIsInFlight()
       throws Exception {
     var mediaFiles = new ParkingMediaFileRepository();
-    var delivered = new CopyOnWriteArrayList<ActiveStreamDto.ChangeDto>();
+    var delivered = new CopyOnWriteArrayList<ActiveStreamChangeDto>();
     var playback = acceptedPlayback(playbackSessions.start(startPlaybackBuilder().build()));
     var checkedAt = clock.instant();
     List<Instant> waitingAfterTheCheck;
@@ -620,8 +622,13 @@ class ActiveStreamEventListenerTest {
         new byte[] {1});
   }
 
-  private MediaTimeRangeDto producedRangeOf(ActiveStreamDto.ChangeDto change) {
-    return change.activeStream().producedRange();
+  private static ActiveStreamDto streamIn(ActiveStreamChangeDto change) {
+    assertThat(change).isInstanceOf(ActiveStreamDto.class);
+    return (ActiveStreamDto) change;
+  }
+
+  private MediaTimeRangeDto producedRangeOf(ActiveStreamChangeDto change) {
+    return streamIn(change).producedRange();
   }
 
   private static MediaTimeRangeDto rangeOf(double startSeconds, double endSeconds) {
@@ -659,8 +666,8 @@ class ActiveStreamEventListenerTest {
         .build();
   }
 
-  private List<ActiveStreamDto.ChangeDto> subscribe() {
-    var delivered = new CopyOnWriteArrayList<ActiveStreamDto.ChangeDto>();
+  private List<ActiveStreamChangeDto> subscribe() {
+    var delivered = new CopyOnWriteArrayList<ActiveStreamChangeDto>();
     broadcaster.getChanges().register().subscribe(delivered::add);
     return delivered;
   }
