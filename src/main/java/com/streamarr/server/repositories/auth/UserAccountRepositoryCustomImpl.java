@@ -21,6 +21,7 @@ import com.streamarr.server.domain.auth.AccountAuthorityFacts;
 import com.streamarr.server.domain.auth.AccountShareFacts;
 import com.streamarr.server.domain.auth.HouseholdRole;
 import com.streamarr.server.domain.auth.ProfileManagerEligibility;
+import com.streamarr.server.domain.auth.SourceHouseholdAccess;
 import com.streamarr.server.domain.auth.UserAccount;
 import com.streamarr.server.domain.pagination.Row;
 import com.streamarr.server.domain.pagination.Seek;
@@ -284,14 +285,54 @@ public class UserAccountRepositoryCustomImpl implements UserAccountRepositoryCus
   }
 
   @Override
-  public void lockSharesAndSessions(UUID accountId, UUID personalProfileId) {
+  public void lockSharesAndSessions(AccountTransferLockCommand transfer) {
+    var profileId = transfer.personalProfileId();
+    var sourceHouseholdId = transfer.sourceHouseholdId();
+    var householdIds = List.of(sourceHouseholdId, transfer.destinationHouseholdId());
+    lockInOrder(PROFILE_HOUSEHOLD_SHARE.ID, sharesInto(householdIds, profileId));
+
+    var selectsProfile = AUTH_SESSION.SELECTED_PROFILE_ID.eq(profileId);
+    var changed =
+        transfer.sourceHouseholdAccess() == SourceHouseholdAccess.END
+            ? selectsProfile.or(AUTH_SESSION.ACCOUNT_ID.eq(transfer.accountId()))
+            : selectsProfile;
     lockInOrder(
-        PROFILE_HOUSEHOLD_SHARE.ID, PROFILE_HOUSEHOLD_SHARE.PROFILE_ID.eq(personalProfileId));
-    lockSessions(accountId, personalProfileId);
+        AUTH_SESSION.ID,
+        changed
+            .and(AUTH_SESSION.CONTEXT_HOUSEHOLD_ID.eq(sourceHouseholdId))
+            .and(AUTH_SESSION.REVOKED_AT.isNull()));
+  }
+
+  private static Condition sharesInto(List<UUID> householdIds, UUID profileId) {
+    return PROFILE_HOUSEHOLD_SHARE
+        .PROFILE_ID
+        .eq(profileId)
+        .and(PROFILE_HOUSEHOLD_SHARE.HOUSEHOLD_ID.in(householdIds));
   }
 
   @Override
-  public void lockForDeletion(UUID accountId, UUID personalProfileId) {
+  public void lockForDeletionWithProfile(UUID accountId, UUID personalProfileId) {
+    lockForDeletion(
+        accountId,
+        personalProfileId,
+        new ProfileRows(
+            PROFILE_HOUSEHOLD_SHARE.PROFILE_ID.eq(personalProfileId),
+            AUTH_SESSION.SELECTED_PROFILE_ID.eq(personalProfileId)));
+  }
+
+  @Override
+  public void lockForDeletionKeepingProfile(
+      UUID accountId, UUID personalProfileId, List<UUID> householdIds) {
+    lockForDeletion(
+        accountId,
+        personalProfileId,
+        new ProfileRows(sharesInto(householdIds, personalProfileId), DSL.falseCondition()));
+  }
+
+  /** The Profile's shares and other people's sessions that the deletion changes. */
+  private record ProfileRows(Condition shares, Condition sessions) {}
+
+  private void lockForDeletion(UUID accountId, UUID personalProfileId, ProfileRows profileRows) {
     // A Device revocation holds the Device while its foreign key checks the acting Account, so the
     // full lock on the Account comes after the Devices.
     dsl.select(USER_ACCOUNT.ID)
@@ -325,12 +366,8 @@ public class UserAccountRepositoryCustomImpl implements UserAccountRepositoryCus
             .ACCOUNT_ID
             .eq(accountId)
             .or(PROFILE_MANAGER.PROFILE_ID.eq(personalProfileId)));
-    var shares =
-        PROFILE_HOUSEHOLD_SHARE
-            .PROFILE_ID
-            .eq(personalProfileId)
-            .or(PROFILE_HOUSEHOLD_SHARE.OFFERED_BY_ACCOUNT_ID.eq(accountId));
-    lockInOrder(PROFILE_HOUSEHOLD_SHARE.ID, shares);
+    var offeredShares = PROFILE_HOUSEHOLD_SHARE.OFFERED_BY_ACCOUNT_ID.eq(accountId);
+    lockInOrder(PROFILE_HOUSEHOLD_SHARE.ID, profileRows.shares().or(offeredShares));
     lockInOrder(
         DEVICE_REGISTRATION.ID,
         DEVICE_REGISTRATION
@@ -338,12 +375,12 @@ public class UserAccountRepositoryCustomImpl implements UserAccountRepositoryCus
             .eq(accountId)
             .or(DEVICE_REGISTRATION.REVOKED_BY_ACCOUNT_ID.eq(accountId)));
     lockInOrder(USER_ACCOUNT.ID, USER_ACCOUNT.ID.eq(accountId));
-    lockSessions(accountId, personalProfileId);
+    lockInOrder(AUTH_SESSION.ID, profileRows.sessions().or(AUTH_SESSION.ACCOUNT_ID.eq(accountId)));
 
     var householdIds =
         DSL.select(PROFILE_HOUSEHOLD_SHARE.HOUSEHOLD_ID)
             .from(PROFILE_HOUSEHOLD_SHARE)
-            .where(shares)
+            .where(PROFILE_HOUSEHOLD_SHARE.PROFILE_ID.eq(personalProfileId).or(offeredShares))
             .union(managedHomes(accountId, personalProfileId))
             .union(managersHouseholds(accountId, personalProfileId));
     lockInOrder(HOUSEHOLD_GUARD.HOUSEHOLD_ID, HOUSEHOLD_GUARD.HOUSEHOLD_ID.in(householdIds));
@@ -367,12 +404,6 @@ public class UserAccountRepositoryCustomImpl implements UserAccountRepositoryCus
     return DSL.select(USER_ACCOUNT.HOUSEHOLD_ID)
         .from(USER_ACCOUNT)
         .where(USER_ACCOUNT.ID.eq(accountId).or(USER_ACCOUNT.ID.in(managerIds)));
-  }
-
-  private void lockSessions(UUID accountId, UUID profileId) {
-    lockInOrder(
-        AUTH_SESSION.ID,
-        AUTH_SESSION.ACCOUNT_ID.eq(accountId).or(AUTH_SESSION.SELECTED_PROFILE_ID.eq(profileId)));
   }
 
   private void lockInOrder(TableField<?, UUID> id, Condition condition) {

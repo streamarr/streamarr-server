@@ -7,6 +7,7 @@ import com.streamarr.server.domain.auth.SourceHouseholdAccess;
 import com.streamarr.server.domain.auth.UserAccount;
 import com.streamarr.server.exceptions.AccountRemovalConflictException;
 import com.streamarr.server.repositories.auth.AccountInvitationRepository;
+import com.streamarr.server.repositories.auth.AccountTransferLockCommand;
 import com.streamarr.server.repositories.auth.AuthSessionRepository;
 import com.streamarr.server.repositories.auth.PasswordResetCodeRepository;
 import com.streamarr.server.repositories.auth.ProfileHouseholdShareRepository;
@@ -60,7 +61,14 @@ class AccountRemoval {
     }
 
     profileRepository.rehomePersonalProfile(profileId, sourceHouseholdId, destinationHouseholdId);
-    userAccountRepository.lockSharesAndSessions(transfer.accountId(), profileId);
+    userAccountRepository.lockSharesAndSessions(
+        AccountTransferLockCommand.builder()
+            .accountId(transfer.accountId())
+            .personalProfileId(profileId)
+            .sourceHouseholdId(sourceHouseholdId)
+            .destinationHouseholdId(destinationHouseholdId)
+            .sourceHouseholdAccess(transfer.sourceHouseholdAccess())
+            .build());
 
     updateSourceHouseholdAccess(transfer);
     shareRepository.ensureActiveMembershipShare(profileId, destinationHouseholdId, now);
@@ -123,16 +131,19 @@ class AccountRemoval {
     var account = deletion.account();
     var profileId = account.getPersonalProfileId();
     switch (deletion.profileDisposition()) {
-      case ErasePersonalProfile() -> profileRepository.lockById(profileId);
-      case PreservePersonalProfile(var managerId, _) -> {
+      case ErasePersonalProfile() -> {
+        profileRepository.lockById(profileId);
+        userAccountRepository.lockForDeletionWithProfile(account.getId(), profileId);
+      }
+      case PreservePersonalProfile(var managerId, var destinationHouseholdId) -> {
         profileRepository.lockWithPersonalProfileOf(profileId, managerId);
         // The preserved Profile needs its replacement anchor before the person leaves it behind,
         // and the grant's foreign key checks the manager's Account before this one is locked.
         profileManagerRepository.tryGrantDirectManagement(managerId, profileId);
+        userAccountRepository.lockForDeletionKeepingProfile(
+            account.getId(), profileId, List.of(account.getHouseholdId(), destinationHouseholdId));
       }
     }
-
-    userAccountRepository.lockForDeletion(account.getId(), profileId);
   }
 
   private void preserveProfile(Deletion deletion, UUID destinationHouseholdId) {

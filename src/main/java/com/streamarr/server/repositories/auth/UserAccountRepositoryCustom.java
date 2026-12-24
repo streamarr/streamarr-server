@@ -121,17 +121,23 @@ public interface UserAccountRepositoryCustom {
       UUID accountId, UUID expectedHouseholdId, UUID destinationHouseholdId, HouseholdRole role);
 
   /**
-   * Locks the Personal Profile's shares, then the sessions that belong to the Account or have the
-   * Profile selected, for a transfer that already holds the Profile and the Account.
+   * Locks the shares and then the sessions that a transfer changes. The caller holds the Personal
+   * Profile, so nobody can share or select it meanwhile.
    */
-  void lockSharesAndSessions(UUID accountId, UUID personalProfileId);
+  void lockSharesAndSessions(AccountTransferLockCommand transfer);
 
   /**
-   * Locks every row that deleting the Account changes or cascades to, in the order of {@code
-   * docs/agents/persistence.md}. The caller holds the Personal Profile and has written the grant of
-   * a replacement manager, whose Household this includes.
+   * Locks every row that deleting the Account and its Personal Profile changes or cascades to, in
+   * the order of {@code docs/agents/persistence.md}. The caller holds the Profile.
    */
-  void lockForDeletion(UUID accountId, UUID personalProfileId);
+  void lockForDeletionWithProfile(UUID accountId, UUID personalProfileId);
+
+  /**
+   * Like {@link #lockForDeletionWithProfile}, but the Profile stays and only its shares into {@code
+   * householdIds} change. The caller has written the grant of the replacement manager.
+   */
+  void lockForDeletionKeepingProfile(
+      UUID accountId, UUID personalProfileId, List<UUID> householdIds);
 
   /** Deletes only while the Account still belongs to the Household used for the decision. */
   boolean tryDelete(UUID accountId, UUID expectedHouseholdId);

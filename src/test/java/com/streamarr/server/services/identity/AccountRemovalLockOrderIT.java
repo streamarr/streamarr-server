@@ -9,6 +9,7 @@ import com.streamarr.server.AbstractIntegrationTest;
 import com.streamarr.server.domain.auth.AccountInvitation;
 import com.streamarr.server.domain.auth.AuthSession;
 import com.streamarr.server.domain.auth.DeviceRegistration;
+import com.streamarr.server.domain.auth.Household;
 import com.streamarr.server.domain.auth.Profile;
 import com.streamarr.server.domain.auth.ProfileHouseholdShare;
 import com.streamarr.server.domain.auth.ProfileManager;
@@ -22,12 +23,14 @@ import com.streamarr.server.domain.media.Movie;
 import com.streamarr.server.exceptions.AuthenticationRequiredException;
 import com.streamarr.server.exceptions.ProfileAccessDeniedException;
 import com.streamarr.server.fixtures.AccountInvitationFixture;
+import com.streamarr.server.fixtures.HouseholdFixture;
 import com.streamarr.server.fixtures.LibraryFixtureCreator;
 import com.streamarr.server.fixtures.ProfileFixture;
 import com.streamarr.server.repositories.LibraryRepository;
 import com.streamarr.server.repositories.auth.AccountInvitationRepository;
 import com.streamarr.server.repositories.auth.AuthSessionRepository;
 import com.streamarr.server.repositories.auth.DeviceRegistrationRepository;
+import com.streamarr.server.repositories.auth.HouseholdRepository;
 import com.streamarr.server.repositories.auth.ProfileHouseholdShareRepository;
 import com.streamarr.server.repositories.auth.ProfileManagerRepository;
 import com.streamarr.server.repositories.auth.ProfileRepository;
@@ -36,6 +39,7 @@ import com.streamarr.server.repositories.media.MovieRepository;
 import com.streamarr.server.services.identity.AccountLifecycleService.AdministrativelyDeleteAccountCommand;
 import com.streamarr.server.services.identity.AccountLifecycleService.ProfileCleanup;
 import com.streamarr.server.services.identity.AccountLifecycleService.TransferAccountCommand;
+import com.streamarr.server.services.identity.HouseholdDeletionService.DeleteEmptyHouseholdCommand;
 import com.streamarr.server.services.identity.HouseholdDeletionService.DeleteLastAccountAndHouseholdCommand;
 import com.streamarr.server.services.identity.HouseholdDeletionService.DeleteLastAccountAndHouseholdPreservingPersonalProfileCommand;
 import com.streamarr.server.services.identity.HouseholdDeletionService.TransferLastAccountAndDeleteHouseholdCommand;
@@ -77,6 +81,8 @@ class AccountRemovalLockOrderIT extends AbstractIntegrationTest {
   @Autowired private SessionContextService sessionContext;
   @Autowired private LanguagePreferenceService languagePreferences;
   @Autowired private DeviceAdministrationService deviceAdministration;
+  @Autowired private ProfileSharingService profileSharing;
+  @Autowired private HouseholdRepository households;
   @Autowired private AuthSessionRepository sessions;
   @Autowired private UserAccountRepository accounts;
   @Autowired private ProfileRepository profiles;
@@ -392,6 +398,137 @@ class AccountRemovalLockOrderIT extends AbstractIntegrationTest {
 
   @Test
   @DisplayName(
+      "Should delete a Household and keep its Profile when a visitor selects that Profile first")
+  void shouldDeleteHouseholdAndKeepItsProfileWhenVisitorSelectsThatProfileFirst() throws Exception {
+    var last = authTestSupport.createIdentity();
+    visit(leaver.profile().getId(), last.household().getId());
+    var visitor =
+        authTestSupport.signInAgain(leaver.toBuilder().household(last.household()).build());
+    try {
+      var ended =
+          race(
+              guardOf(last),
+              () -> select(visitor, last.profile().getId()),
+              closingOf(last, HouseholdClosing.KEEPING_PROFILE));
+
+      ended.first().get();
+      assertThat(accepted(ended.second().get())).isEqualTo(last.household().getId());
+      assertThat(storedSessionOf(visitor).getContextHouseholdId()).isNull();
+    } finally {
+      authTestSupport.deleteIdentity(last);
+    }
+  }
+
+  @Test
+  @DisplayName(
+      "Should refuse a visitor's selection of a kept Profile when its Household's deletion came"
+          + " first")
+  void shouldRefuseVisitorsSelectionOfKeptProfileWhenItsHouseholdsDeletionCameFirst()
+      throws Exception {
+    var last = authTestSupport.createIdentity();
+    visit(leaver.profile().getId(), last.household().getId());
+    var visitor =
+        authTestSupport.signInAgain(leaver.toBuilder().household(last.household()).build());
+    try {
+      var ended =
+          race(
+              guardOf(last),
+              closingOf(last, HouseholdClosing.KEEPING_PROFILE),
+              () -> select(visitor, last.profile().getId()));
+
+      assertThat(accepted(ended.first().get())).isEqualTo(last.household().getId());
+      assertFailedWith(ended.second(), ProfileAccessDeniedException.class);
+    } finally {
+      authTestSupport.deleteIdentity(last);
+    }
+  }
+
+  @Test
+  @DisplayName(
+      "Should revoke a visitor's Device when the deletion of a Household that keeps its Profile"
+          + " came first")
+  void shouldRevokeVisitorsDeviceWhenDeletionOfHouseholdThatKeepsItsProfileCameFirst()
+      throws Exception {
+    var last = authTestSupport.createIdentity();
+    var device = deviceOfVisitor(leaver, last.household(), last.profile().getId());
+    var identity = authTestSupport.freshIdentityOf(administrator);
+    try {
+      var ended =
+          raceBuilder(
+                  guardOf(last),
+                  closingOf(last, HouseholdClosing.KEEPING_PROFILE),
+                  () ->
+                      accepted(
+                          deviceAdministration.revokeDeviceRegistration(identity, device.getId())))
+              .secondFinishesWithoutWaiting(true)
+              .build()
+              .run();
+
+      assertThat(ended.second().get()).isEqualTo(device.getId());
+      assertThat(accepted(ended.first().get())).isEqualTo(last.household().getId());
+    } finally {
+      registrations.deleteById(device.getId());
+      authTestSupport.deleteIdentity(last);
+    }
+  }
+
+  @ParameterizedTest(name = "{0}")
+  @EnumSource(SourceHouseholdAccess.class)
+  @DisplayName(
+      "Should transfer an Account when the deletion of an empty Household that it visits came"
+          + " first")
+  void shouldTransferAccountWhenDeletionOfEmptyHouseholdThatItVisitsCameFirst(
+      SourceHouseholdAccess access) throws Exception {
+    var visited = households.saveAndFlush(HouseholdFixture.defaultHouseholdBuilder().build());
+    var device = deviceOfVisitor(leaver, visited, leaver.profile().getId());
+    authTestSupport.signInAgain(leaver.toBuilder().household(visited).build());
+    var invitation = invitationTo(visited, administrator);
+    try {
+      var ended =
+          raceBuilder(
+                  rowOf("account_invitation", invitation.getId()),
+                  deletionOfEmpty(visited),
+                  transferOf(leaver, access))
+              .secondFinishesWithoutWaiting(true)
+              .build()
+              .run();
+
+      assertThat(accepted(ended.first().get())).isEqualTo(visited.getId());
+      assertThat(ended.second().get().getHouseholdId())
+          .isEqualTo(administrator.household().getId());
+    } finally {
+      registrations.deleteById(device.getId());
+      invitations.deleteById(invitation.getId());
+    }
+  }
+
+  @Test
+  @DisplayName(
+      "Should transfer an Account that keeps its access when the end of another Profile's share"
+          + " came first")
+  void shouldTransferAccountThatKeepsItsAccessWhenEndOfAnotherProfilesShareCameFirst()
+      throws Exception {
+    var visitingProfileId = managementOfAnotherProfileBy(administrator).getProfileId();
+    var share = visit(visitingProfileId, resident.household().getId());
+    select(leaver, visitingProfileId);
+    var hostIdentity = authTestSupport.identityOf(resident);
+
+    var ended =
+        raceBuilder(
+                rowOf("auth_session", leaver.session().getId()),
+                () -> accepted(profileSharing.endProfileShare(hostIdentity, share.getId())),
+                transferOf(leaver, SourceHouseholdAccess.KEEP_AS_VISITOR))
+            .secondFinishesWithoutWaiting(true)
+            .build()
+            .run();
+
+    assertThat(ended.second().get().getHouseholdId()).isEqualTo(administrator.household().getId());
+    assertThat(ended.first().get().getStatus()).isEqualTo(ProfileShareStatus.ENDED);
+    assertThat(storedSessionOf(leaver).getSelectedProfileId()).isNull();
+  }
+
+  @Test
+  @DisplayName(
       "Should save a language override when the Profile's Account transfers at the same time")
   void shouldSaveLanguageOverrideWhenProfilesAccountTransfersAtTheSameTime() throws Exception {
     var movie = savedMovie();
@@ -453,13 +590,12 @@ class AccountRemovalLockOrderIT extends AbstractIntegrationTest {
 
   private <A, B> WriterRace.Ended<A, B> race(
       RowLockTarget heldRow, Callable<A> first, Callable<B> second) throws Exception {
-    return WriterRace.<A, B>builder()
-        .jdbc(jdbc)
-        .heldRow(heldRow)
-        .first(first)
-        .second(second)
-        .build()
-        .run();
+    return raceBuilder(heldRow, first, second).build().run();
+  }
+
+  private <A, B> WriterRace.WriterRaceBuilder<A, B> raceBuilder(
+      RowLockTarget heldRow, Callable<A> first, Callable<B> second) {
+    return WriterRace.<A, B>builder().jdbc(jdbc).heldRow(heldRow).first(first).second(second);
   }
 
   // Three sessions that the removal of either Account locks, in the order of PostgreSQL. A race
@@ -597,6 +733,17 @@ class AccountRemovalLockOrderIT extends AbstractIntegrationTest {
     };
   }
 
+  private Callable<Outcome<UUID, HouseholdDeletionRejections.Delete>> deletionOfEmpty(
+      Household household) {
+    var identity = authTestSupport.freshIdentityOf(administrator);
+    var command =
+        DeleteEmptyHouseholdCommand.builder()
+            .householdId(household.getId())
+            .reason("closing")
+            .build();
+    return () -> householdDeletion.deleteEmptyHousehold(identity, command);
+  }
+
   private UUID overrideAudioLanguage(TestIdentity identity, Movie movie) {
     var change =
         LanguageOverrideChange.builder()
@@ -641,22 +788,54 @@ class AccountRemovalLockOrderIT extends AbstractIntegrationTest {
   }
 
   private AccountInvitation invitationIssuedBy(TestIdentity identity) {
+    return invitationTo(resident.household(), identity);
+  }
+
+  private AccountInvitation invitationTo(Household household, TestIdentity issuer) {
     return invitations.saveAndFlush(
         AccountInvitationFixture.pendingInvitationBuilder()
-            .householdId(resident.household().getId())
-            .householdName(resident.household().getName())
-            .issuerAccountId(identity.account().getId())
+            .householdId(household.getId())
+            .householdName(household.getName())
+            .issuerAccountId(issuer.account().getId())
             .build());
   }
 
   private DeviceRegistration registrationAuthorizedBy(TestIdentity identity) {
+    return registrationIn(identity.household(), identity);
+  }
+
+  private DeviceRegistration registrationIn(Household household, TestIdentity authorizer) {
     return registrations.saveAndFlush(
         DeviceRegistration.builder()
             .esn(UUID.randomUUID().toString())
             .displayName("Living room TV")
-            .householdId(identity.household().getId())
-            .authorizingAccountId(identity.account().getId())
+            .householdId(household.getId())
+            .authorizingAccountId(authorizer.account().getId())
             .build());
+  }
+
+  private ProfileHouseholdShare visit(UUID profileId, UUID householdId) {
+    return shares.saveAndFlush(
+        ProfileHouseholdShare.builder()
+            .profileId(profileId)
+            .householdId(householdId)
+            .status(ProfileShareStatus.ACTIVE)
+            .build());
+  }
+
+  private DeviceRegistration deviceOfVisitor(
+      TestIdentity visitor, Household visited, UUID selectedProfileId) {
+    visit(visitor.profile().getId(), visited.getId());
+    var registration = registrationIn(visited, visitor);
+    sessions.saveAndFlush(
+        AuthSession.builder()
+            .accountId(visitor.account().getId())
+            .deviceName(registration.getDisplayName())
+            .contextHouseholdId(visited.getId())
+            .selectedProfileId(selectedProfileId)
+            .registrationId(registration.getId())
+            .build());
+    return registration;
   }
 
   private ProfileHouseholdShare homeShareOf(TestIdentity identity) {

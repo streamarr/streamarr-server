@@ -10,6 +10,7 @@ import com.streamarr.server.domain.pagination.Position;
 import com.streamarr.server.domain.pagination.Row;
 import com.streamarr.server.domain.pagination.Seek;
 import com.streamarr.server.domain.pagination.SortValue;
+import com.streamarr.server.repositories.auth.AccountTransferLockCommand;
 import com.streamarr.server.repositories.auth.UserAccountRepository;
 import java.sql.SQLException;
 import java.time.Duration;
@@ -206,12 +207,18 @@ public class FakeUserAccountRepository extends FakeJpaRepository<UserAccount>
   }
 
   @Override
-  public void lockSharesAndSessions(UUID accountId, UUID personalProfileId) {
+  public void lockSharesAndSessions(AccountTransferLockCommand transfer) {
     // Row-lock ordering is a PostgreSQL concern and has no in-memory fake equivalent.
   }
 
   @Override
-  public void lockForDeletion(UUID accountId, UUID personalProfileId) {
+  public void lockForDeletionWithProfile(UUID accountId, UUID personalProfileId) {
+    // Row-lock ordering is a PostgreSQL concern and has no in-memory fake equivalent.
+  }
+
+  @Override
+  public void lockForDeletionKeepingProfile(
+      UUID accountId, UUID personalProfileId, List<UUID> householdIds) {
     // Row-lock ordering is a PostgreSQL concern and has no in-memory fake equivalent.
   }
 
