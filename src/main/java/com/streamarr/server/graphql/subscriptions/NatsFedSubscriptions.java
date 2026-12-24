@@ -1,6 +1,7 @@
 package com.streamarr.server.graphql.subscriptions;
 
 import com.streamarr.server.graphql.dto.WatchStateChange;
+import com.streamarr.server.services.auth.events.ProfileShareChangedEvent;
 import com.streamarr.server.services.nats.ConditionalOnNats;
 import com.streamarr.server.services.nats.NatsMessaging;
 import java.util.UUID;
@@ -28,7 +29,8 @@ class NatsFedSubscriptions {
       @NonNull
           KeyedSubscriptionBroadcaster<
                   PlaybackSessionChanges.Audience, PlaybackSessionChanges.Notice>
-              playbackSessionChangedBroadcaster) {
+              playbackSessionChangedBroadcaster,
+      @NonNull SubscriptionBroadcaster<ProfileShareChangedEvent> profileShareChangeBroadcaster) {
     nats.whenReconnected(() -> {
       libraries.getStatusChanges().endForMissedChanges();
       libraries.getAdditions().endForMissedChanges();
@@ -42,6 +44,7 @@ class NatsFedSubscriptions {
       playbackSubtitleExtractionFinishedBroadcaster.endForMissedChanges();
       activeStreams.getChanges().endForMissedChanges();
       playbackSessionChangedBroadcaster.endForMissedChanges();
+      profileShareChangeBroadcaster.endForMissedChanges();
     });
   }
 }

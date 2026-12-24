@@ -18,6 +18,7 @@ import com.streamarr.server.repositories.LibraryItemScopeRepository;
 import com.streamarr.server.repositories.LibraryRepository;
 import com.streamarr.server.repositories.media.MovieRepository;
 import com.streamarr.server.repositories.streaming.WatchHistoryRepository;
+import com.streamarr.server.services.auth.events.ProfileShareChangedEvent;
 import com.streamarr.server.services.events.watchprogress.WatchStateChangedEvent;
 import com.streamarr.server.services.library.LibraryItemChangeListener;
 import com.streamarr.server.services.nats.NatsMessaging;
@@ -80,6 +81,7 @@ class ProfileEventBridgeIT extends AbstractIntegrationTest {
   @Autowired private LibraryItemScopeRepository itemScopes;
   @Autowired private KeyedSubscriptionBroadcaster<UUID, WatchStateChange> watchStateChanges;
   @Autowired private LibraryContentsBroadcasters contentsBroadcasters;
+  @Autowired private SubscriptionBroadcaster<ProfileShareChangedEvent> profileShareChanges;
   @Autowired private MeterRegistry meterRegistry;
   @Autowired private TransactionTemplate transactions;
   @Autowired private NatsMessaging nats;
@@ -117,6 +119,7 @@ class ProfileEventBridgeIT extends AbstractIntegrationTest {
             .serverInstance(new ServerInstance())
             .watchStates(new WatchStateEventListener(otherWatchStateChanges))
             .libraryItemChanges(new LibraryItemChangeListener(itemScopes, _ -> {}))
+            .shareChanges(new ProfileShareEventListener(profileShareChanges))
             .build();
     otherNats.start();
     otherProcess = natsServer.connect();

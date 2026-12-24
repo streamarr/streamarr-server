@@ -1,6 +1,7 @@
 package com.streamarr.server.domain.auth;
 
 import java.util.UUID;
+import lombok.Builder;
 import lombok.NonNull;
 
 /**
@@ -8,6 +9,7 @@ import lombok.NonNull;
  * being written, as it is moved or deleted, carries its stored status, except that a deleted offer
  * whose time ran out carries EXPIRED.
  */
+@Builder
 public record ChangedShare(
     @NonNull UUID shareId,
     @NonNull UUID profileId,

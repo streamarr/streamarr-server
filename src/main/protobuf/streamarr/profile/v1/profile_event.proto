@@ -12,10 +12,43 @@ message ProfileEvent {
   string server_instance_id = 1;
   oneof event {
     WatchStateChanged watch_state_changed = 2;
+    ProfileShareChanged profile_share_changed = 3;
   }
 }
 
 message WatchStateChanged {
   streamarr.identity.v1.Passport passport = 1;
   repeated string item_ids = 2;
+}
+
+message ProfileShareChanged {
+  string share_id = 1;
+  string profile_id = 2;
+  string household_id = 3;
+  ShareStatus status = 4;
+  ShareLiveness liveness_before = 5;
+  ShareChangeKind kind = 6;
+}
+
+enum ShareStatus {
+  SHARE_STATUS_UNSPECIFIED = 0;
+  SHARE_STATUS_PENDING = 1;
+  SHARE_STATUS_ACTIVE = 2;
+  SHARE_STATUS_REJECTED = 3;
+  SHARE_STATUS_CANCELED = 4;
+  SHARE_STATUS_EXPIRED = 5;
+  SHARE_STATUS_INVALIDATED = 6;
+  SHARE_STATUS_ENDED = 7;
+}
+
+enum ShareLiveness {
+  SHARE_LIVENESS_UNSPECIFIED = 0;
+  SHARE_LIVENESS_LIVE = 1;
+  SHARE_LIVENESS_OVER = 2;
+}
+
+enum ShareChangeKind {
+  SHARE_CHANGE_KIND_UNSPECIFIED = 0;
+  SHARE_CHANGE_KIND_STORED = 1;
+  SHARE_CHANGE_KIND_REMOVED = 2;
 }
