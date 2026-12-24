@@ -5,6 +5,7 @@ import com.streamarr.server.domain.streaming.AudioCodec;
 import com.streamarr.server.domain.streaming.ClientCapabilityDeclaration;
 import com.streamarr.server.domain.streaming.CompatibleBase;
 import com.streamarr.server.domain.streaming.ProbedCodecFamily;
+import com.streamarr.server.domain.streaming.SourceContainer;
 import com.streamarr.server.domain.streaming.VideoCapabilityEntry;
 import com.streamarr.server.domain.streaming.VideoCodecProfile;
 import com.streamarr.server.domain.streaming.VideoCodecProfileCapability;
@@ -32,6 +33,18 @@ public class ClientCapabilityDeclarationFixture {
             Arrays.stream(codecFamilies)
                 .map(family -> videoEntryBuilderFor(family).build())
                 .toList());
+  }
+
+  /** The entries of the default declaration, which also direct-play from Matroska. */
+  public static ClientCapabilityDeclaration.ClientCapabilityDeclarationBuilder
+      directPlayDeclarationBuilder() {
+    return ClientCapabilityDeclaration.builder()
+        .video(
+            List.of(
+                h264EntryBuilder().directPlayContainers(List.of(SourceContainer.MATROSKA)).build()))
+        .audio(
+            List.of(
+                aacEntryBuilder().directPlayContainers(List.of(SourceContainer.MATROSKA)).build()));
   }
 
   /** The SDR video capability entry of this fixture for the codec family. */

@@ -1,5 +1,7 @@
 package com.streamarr.server.fixtures;
 
+import static com.streamarr.server.fixtures.StreamSessionFixture.defaultProbeBuilder;
+
 import com.streamarr.server.domain.streaming.AudioStreamProperties;
 import com.streamarr.server.domain.streaming.ChosenVideoStream;
 import com.streamarr.server.domain.streaming.Fraction;
@@ -67,6 +69,39 @@ public class ProbeFixture {
         .masteringDisplay(facts.flatMap(VideoPlaybackFacts::masteringDisplay))
         .contentLightLevel(facts.flatMap(VideoPlaybackFacts::contentLightLevel))
         .sampleEntry(facts.flatMap(VideoPlaybackFacts::sampleEntry));
+  }
+
+  /** A Matroska file with H.264 High video and stereo AAC audio. */
+  public static MediaProbe.MediaProbeBuilder directPlayableProbeBuilder() {
+    var facts =
+        VideoPlaybackFactsFixture.sdrH264FactsBuilder()
+            .streamIndex(0)
+            .videoProperties(
+                Optional.of(VideoPlaybackFactsFixture.h264HighPropertiesBuilder().build()))
+            .build();
+    return defaultProbeBuilder()
+        .containerFormat(Optional.of("matroska,webm"))
+        .audioChannels(OptionalInt.of(2))
+        .videoPlaybackFacts(Optional.of(facts));
+  }
+
+  /**
+   * The directly playable Matroska file with one stereo AAC track for each language, in stream
+   * order after the video stream.
+   */
+  public static MediaProbe directPlayableProbeWithAudioIn(String... languages) {
+    var streams = new ArrayList<StreamInfo>();
+    streams.add(videoStreamBuilder(directPlayableProbeBuilder().build()).build());
+    for (var language : languages) {
+      streams.add(
+          audioStreamBuilder("aac")
+              .index(streams.size())
+              .channels(OptionalInt.of(2))
+              .language(Optional.of(language))
+              .build());
+    }
+
+    return directPlayableProbeBuilder().streams(streams).build();
   }
 
   /**

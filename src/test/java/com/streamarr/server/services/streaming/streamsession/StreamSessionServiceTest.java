@@ -10,17 +10,22 @@ import static com.streamarr.server.fixtures.ClientCapabilityDeclarationFixture.a
 import static com.streamarr.server.fixtures.ClientCapabilityDeclarationFixture.av1EntryBuilder;
 import static com.streamarr.server.fixtures.ClientCapabilityDeclarationFixture.declarationBuilderFor;
 import static com.streamarr.server.fixtures.ClientCapabilityDeclarationFixture.defaultDeclarationBuilder;
+import static com.streamarr.server.fixtures.ClientCapabilityDeclarationFixture.directPlayDeclarationBuilder;
 import static com.streamarr.server.fixtures.ClientCapabilityDeclarationFixture.h264EntryBuilder;
 import static com.streamarr.server.fixtures.ClientCapabilityDeclarationFixture.hevcEntryBuilder;
 import static com.streamarr.server.fixtures.PlaybackLanguagePreferencesFixture.noLanguagePreferences;
 import static com.streamarr.server.fixtures.PlaybackProbeServiceFixture.playbackProbeServiceBuilder;
+import static com.streamarr.server.fixtures.ProbeFixture.directPlayableProbeBuilder;
+import static com.streamarr.server.fixtures.ProbeFixture.directPlayableProbeWithAudioIn;
 import static com.streamarr.server.fixtures.Registrations.reg;
 import static com.streamarr.server.fixtures.StreamSessionFixture.createStreamSessionCommand;
 import static com.streamarr.server.fixtures.StreamSessionFixture.createStreamSessionCommandBuilder;
 import static com.streamarr.server.fixtures.StreamSessionFixture.defaultLadderSessionBuilder;
+import static com.streamarr.server.fixtures.StreamSessionFixture.defaultOptions;
 import static com.streamarr.server.fixtures.StreamSessionFixture.defaultPlaybackAuthorityBuilder;
 import static com.streamarr.server.fixtures.StreamSessionFixture.defaultProbeBuilder;
 import static com.streamarr.server.fixtures.StreamSessionFixture.defaultSessionBuilder;
+import static com.streamarr.server.fixtures.StreamSessionFixture.directPlayCommand;
 import static com.streamarr.server.fixtures.StreamSessionFixture.directPlaySessionBuilder;
 import static com.streamarr.server.fixtures.StreamSessionFixture.identityFor;
 import static com.streamarr.server.fixtures.StreamSessionFixture.newStreamSessionCommandBuilder;
@@ -5382,10 +5387,6 @@ class StreamSessionServiceTest {
         .capabilityDeclaration(defaultDeclarationBuilder().build());
   }
 
-  private StreamingOptions defaultOptions() {
-    return StreamingOptions.builder().quality(VideoQuality.AUTO).build();
-  }
-
   private static ClientCapabilityDeclaration av1AndH264Declaration() {
     return declarationBuilderFor(AV1, H264).build();
   }
@@ -6742,22 +6743,6 @@ class StreamSessionServiceTest {
     assertThat(session.getDirectPlayAudioTrackPosition()).hasValue(2);
   }
 
-  // One stereo AAC track for each language, in stream order after the video stream.
-  private static MediaProbe directPlayableProbeWithAudioIn(String... languages) {
-    var streams = new ArrayList<StreamInfo>();
-    streams.add(ProbeFixture.videoStreamBuilder(directPlayableProbe()).build());
-    for (var language : languages) {
-      streams.add(
-          ProbeFixture.audioStreamBuilder("aac")
-              .index(streams.size())
-              .channels(OptionalInt.of(2))
-              .language(Optional.of(language))
-              .build());
-    }
-
-    return directPlayableProbeBuilder().streams(streams).build();
-  }
-
   private static MediaProbe directPlayableProbeWhoseSecondAudioTrackIsTheDefault(
       MediaProbe.MediaProbeBuilder file) {
     var video = ProbeFixture.videoStreamBuilder(file.build()).build();
@@ -6788,19 +6773,6 @@ class StreamSessionServiceTest {
     return directPlayableProbeBuilder().build();
   }
 
-  private static MediaProbe.MediaProbeBuilder directPlayableProbeBuilder() {
-    var facts =
-        VideoPlaybackFactsFixture.sdrH264FactsBuilder()
-            .streamIndex(0)
-            .videoProperties(
-                Optional.of(VideoPlaybackFactsFixture.h264HighPropertiesBuilder().build()))
-            .build();
-    return defaultProbeBuilder()
-        .containerFormat(Optional.of("matroska,webm"))
-        .audioChannels(OptionalInt.of(2))
-        .videoPlaybackFacts(Optional.of(facts));
-  }
-
   // An H.264 MP4 file stored under the avc1 sample entry, as probe version 7 reports it.
   private static MediaProbe.MediaProbeBuilder directPlayableMp4ProbeBuilder() {
     var facts =
@@ -6817,21 +6789,6 @@ class StreamSessionServiceTest {
         .videoPlaybackFacts(Optional.of(facts));
   }
 
-  private static ClientCapabilityDeclaration directPlayDeclaration() {
-    return directPlayDeclarationBuilder().build();
-  }
-
-  private static ClientCapabilityDeclaration.ClientCapabilityDeclarationBuilder
-      directPlayDeclarationBuilder() {
-    return ClientCapabilityDeclaration.builder()
-        .video(
-            List.of(
-                h264EntryBuilder().directPlayContainers(List.of(SourceContainer.MATROSKA)).build()))
-        .audio(
-            List.of(
-                aacEntryBuilder().directPlayContainers(List.of(SourceContainer.MATROSKA)).build()));
-  }
-
   private static ClientCapabilityDeclaration.ClientCapabilityDeclarationBuilder
       directPlayMp4DeclarationBuilder() {
     var mp4 = List.of(SourceContainer.MP4);
@@ -6843,14 +6800,6 @@ class StreamSessionServiceTest {
                     .directPlaySampleEntries(List.of(VideoSampleEntry.AVC1))
                     .build()))
         .audio(List.of(aacEntryBuilder().directPlayContainers(mp4).build()));
-  }
-
-  private static CreateStreamSessionCommand.CreateStreamSessionCommandBuilder directPlayCommand(
-      UUID mediaFileId) {
-    return createStreamSessionCommandBuilder(mediaFileId, UUID.randomUUID())
-        .options(StreamingOptions.builder().quality(VideoQuality.ORIGINAL).build())
-        .capabilityDeclaration(directPlayDeclaration())
-        .videoFormatConstraint(VideoFormatConstraint.DIRECT_PLAY_OR_COPY_OR_ENCODE);
   }
 
   @Test
