@@ -3,6 +3,7 @@ package com.streamarr.server.repositories.auth;
 import static com.streamarr.server.jooq.generated.enums.HouseholdRole.ADMIN;
 import static com.streamarr.server.jooq.generated.enums.HouseholdRole.MEMBER;
 import static com.streamarr.server.jooq.generated.enums.HouseholdRole.valueOf;
+import static com.streamarr.server.jooq.generated.tables.AuthSession.AUTH_SESSION;
 import static com.streamarr.server.jooq.generated.tables.HouseholdGuard.HOUSEHOLD_GUARD;
 import static com.streamarr.server.jooq.generated.tables.Profile.PROFILE;
 import static com.streamarr.server.jooq.generated.tables.ProfileHouseholdShare.PROFILE_HOUSEHOLD_SHARE;
@@ -274,6 +275,23 @@ public class UserAccountRepositoryCustomImpl implements UserAccountRepositoryCus
             .and(USER_ACCOUNT.HOUSEHOLD_ID.eq(expectedHouseholdId))
             .execute()
         > 0;
+  }
+
+  @Override
+  public void lockSharesAndSessions(UUID accountId, UUID personalProfileId) {
+    lockInOrder(
+        PROFILE_HOUSEHOLD_SHARE.ID, PROFILE_HOUSEHOLD_SHARE.PROFILE_ID.eq(personalProfileId));
+    lockSessions(accountId, personalProfileId);
+  }
+
+  private void lockSessions(UUID accountId, UUID profileId) {
+    lockInOrder(
+        AUTH_SESSION.ID,
+        AUTH_SESSION.ACCOUNT_ID.eq(accountId).or(AUTH_SESSION.SELECTED_PROFILE_ID.eq(profileId)));
+  }
+
+  private void lockInOrder(TableField<?, UUID> id, Condition condition) {
+    dsl.select(id).from(id.getTable()).where(condition).orderBy(id).forUpdate().fetch();
   }
 
   @Override

@@ -57,6 +57,7 @@ class HouseholdDeletionConcurrencyIT extends AbstractIntegrationTest {
 
   private static final String ACCOUNT_TRANSFER = "%update%user_account%household_id%";
   private static final String ACCOUNT_DELETION = "%delete%from%user_account%";
+  private static final String PROFILE_ROW_LOCK = "%from%profile%for update%";
   private static final String SESSION_REVOCATION = "%update%auth_session%revoked_at%";
 
   @Autowired private HouseholdDeletionService service;
@@ -510,7 +511,7 @@ class HouseholdDeletionConcurrencyIT extends AbstractIntegrationTest {
                               .destinationHouseholdId(destinationId)
                               .reason("close source")
                               .build()))
-                  .deletionStatement(ACCOUNT_TRANSFER)
+                  .deletionStatement(PROFILE_ROW_LOCK)
                   .build());
 
       assertThat(outcomes.competitor())

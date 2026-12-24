@@ -120,6 +120,12 @@ public interface UserAccountRepositoryCustom {
   boolean tryTransfer(
       UUID accountId, UUID expectedHouseholdId, UUID destinationHouseholdId, HouseholdRole role);
 
+  /**
+   * Locks the Personal Profile's shares, then the sessions that belong to the Account or have the
+   * Profile selected, for a transfer that already holds the Profile and the Account.
+   */
+  void lockSharesAndSessions(UUID accountId, UUID personalProfileId);
+
   /** Deletes only while the Account still belongs to the Household used for the decision. */
   boolean tryDelete(UUID accountId, UUID expectedHouseholdId);
 

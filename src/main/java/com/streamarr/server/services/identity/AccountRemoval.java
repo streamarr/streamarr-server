@@ -16,6 +16,7 @@ import com.streamarr.server.repositories.auth.ProfileRepository;
 import com.streamarr.server.repositories.auth.UserAccountRepository;
 import com.streamarr.server.services.auth.DeviceRegistrationLifecycle;
 import java.time.Instant;
+import java.util.List;
 import java.util.UUID;
 import lombok.Builder;
 import lombok.NonNull;
@@ -51,6 +52,7 @@ class AccountRemoval {
     var profileId = transfer.profileId();
     var destinationHouseholdId = transfer.destinationHouseholdId();
     var now = transfer.now();
+    profileRepository.lockById(profileId);
     var destinationRole = destinationRole(destinationHouseholdId);
     if (!userAccountRepository.tryTransfer(
         transfer.accountId(), sourceHouseholdId, destinationHouseholdId, destinationRole)) {
@@ -58,9 +60,12 @@ class AccountRemoval {
     }
 
     profileRepository.rehomePersonalProfile(profileId, sourceHouseholdId, destinationHouseholdId);
+    userAccountRepository.lockSharesAndSessions(transfer.accountId(), profileId);
 
     updateSourceHouseholdAccess(transfer);
     shareRepository.ensureActiveMembershipShare(profileId, destinationHouseholdId, now);
+    profileRepository.lockProfileTransitionAcrossHouseholds(
+        profileId, List.of(sourceHouseholdId, destinationHouseholdId));
   }
 
   private HouseholdRole destinationRole(UUID householdId) {

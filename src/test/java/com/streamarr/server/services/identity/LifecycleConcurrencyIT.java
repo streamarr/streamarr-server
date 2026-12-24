@@ -68,6 +68,7 @@ class LifecycleConcurrencyIT extends AbstractIntegrationTest {
       "%update%account_invitation%issuer_account_id%";
   private static final String SESSION_REVOCATION = "%update%auth_session%revoked_at%";
   private static final String REGISTRATION_REVOCATION = "%update%device_registration%revoked_at%";
+  private static final String HOUSEHOLD_GUARD_LOCK = "%from%household_guard%for update%";
   private static final String COMMIT = "commit";
 
   @Autowired private AccountLifecycleService accountLifecycleService;
@@ -604,13 +605,13 @@ class LifecycleConcurrencyIT extends AbstractIntegrationTest {
                   .contenders(
                       List.of(
                           new Contender(
-                              COMMIT,
+                              HOUSEHOLD_GUARD_LOCK,
                               () ->
                                   accountLifecycleService.transferAccount(
                                       authenticated(actor),
                                       transferTo(source.account(), firstDestination))),
                           new Contender(
-                              COMMIT,
+                              HOUSEHOLD_GUARD_LOCK,
                               () ->
                                   accountLifecycleService.transferAccount(
                                       authenticated(actor),
@@ -682,7 +683,7 @@ class LifecycleConcurrencyIT extends AbstractIntegrationTest {
                                   accountLifecycleService.transferAccount(
                                       authenticated(actor), transferTo(mover, firstDestination))),
                           new Contender(
-                              ACCOUNT_TRANSFER,
+                              PROFILE_ROW_LOCK,
                               () ->
                                   accountLifecycleService.transferAccount(
                                       authenticated(actor), transferTo(mover, secondDestination)))))
@@ -803,8 +804,9 @@ class LifecycleConcurrencyIT extends AbstractIntegrationTest {
     }
   }
 
-  // Account, Profile, manager and share writes lock their Households' guards in deferred checks at
-  // commit, so holding a guard parks such a write at its COMMIT, after every statement it runs.
+  // An Account transfer locks its Households' guards last. Other Account, Profile, manager and
+  // share
+  // writes do so in deferred checks. Holding a guard parks both after everything they write.
   private RowLockTarget householdGuardOf(UUID householdId) {
     return RowLockTarget.builder()
         .dataSource(dataSource)
