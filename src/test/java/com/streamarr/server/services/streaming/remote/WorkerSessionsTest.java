@@ -33,12 +33,16 @@ import java.util.UUID;
 import java.util.concurrent.ExecutionException;
 import java.util.concurrent.FutureTask;
 import java.util.concurrent.TimeUnit;
+import java.util.function.Consumer;
+import java.util.stream.Stream;
 import org.assertj.core.api.ThrowableAssert.ThrowingCallable;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.Arguments;
 import org.junit.jupiter.params.provider.EnumSource;
+import org.junit.jupiter.params.provider.MethodSource;
 
 @Tag("UnitTest")
 @DisplayName("Worker Sessions Tests")
@@ -237,6 +241,39 @@ class WorkerSessionsTest {
     assertThatNullPointerException()
         .isThrownBy(() -> sessions.eligibleWorkers(sourceNamespaceId, decision, null))
         .withMessageContaining("pinnedEncoder");
+  }
+
+  @ParameterizedTest(name = "{0} without {1}")
+  @MethodSource("callsWithAMissingArgument")
+  @DisplayName("Should name the missing argument when a call leaves it out")
+  void shouldNameTheMissingArgumentWhenACallLeavesItOut(
+      String method, String missing, Consumer<WorkerSessions> action) {
+    var sessions = unstartedSessions();
+
+    assertThatNullPointerException()
+        .as(method)
+        .isThrownBy(() -> action.accept(sessions))
+        .withMessageContaining(missing);
+  }
+
+  private static Stream<Arguments> callsWithAMissingArgument() {
+    return Stream.of(
+        call("stopLeftVariant", "stop", sessions -> sessions.stopLeftVariant(null)),
+        call("stopStreamSession", "registration", sessions -> sessions.stopStreamSession(null)),
+        call(
+            "stopStreamSessionAndForgetFailures",
+            "registration",
+            sessions -> sessions.stopStreamSessionAndForgetFailures(null)),
+        call("isRunning", "registration", sessions -> sessions.isRunning(null, "720p")),
+        call(
+            "deliversAudioRenditions",
+            "sourceNamespaceId",
+            sessions -> sessions.deliversAudioRenditions(null)),
+        call("encoders", "scope", sessions -> sessions.encoders(SOURCE_NAMESPACE_ID, null)));
+  }
+
+  private static Arguments call(String method, String missing, Consumer<WorkerSessions> action) {
+    return Arguments.of(method, missing, action);
   }
 
   @Test
