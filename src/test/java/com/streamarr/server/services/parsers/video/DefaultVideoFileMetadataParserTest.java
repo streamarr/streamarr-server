@@ -136,16 +136,12 @@ class DefaultVideoFileMetadataParserTest {
   }
 
   @ParameterizedTest
-  @CsvSource({
-    "[tmdb-2024].avi, [tmdb-2024]",
-    "{tmdb-2024}.mkv, {tmdb-2024}",
-    "([tmdb-2024]).mp4, [tmdb-2024]"
-  })
+  @ValueSource(strings = {"[tmdb-2024].avi", "([tmdb-2024]).mp4", "{[tmdb-2024]}.mkv"})
   @DisplayName("Should use the provider id as the title when the filename has no other text")
-  void shouldUseProviderIdAsTitleWhenFilenameHasNoOtherText(String filename, String title) {
+  void shouldUseProviderIdAsTitleWhenFilenameHasNoOtherText(String filename) {
     var result = defaultVideoFileMetadataParser.parse(filename).orElseThrow();
 
-    assertThat(result.title()).isEqualTo(title);
+    assertThat(result.title()).isEqualTo("[tmdb-2024]");
     assertThat(result.year()).isNull();
   }
 
