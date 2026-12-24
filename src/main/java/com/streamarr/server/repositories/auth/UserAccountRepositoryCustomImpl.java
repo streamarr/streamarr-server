@@ -18,6 +18,7 @@ import com.streamarr.server.domain.auth.ProfileManagerEligibility;
 import com.streamarr.server.domain.auth.UserAccount;
 import com.streamarr.server.domain.pagination.Row;
 import com.streamarr.server.domain.pagination.Seek;
+import com.streamarr.server.exceptions.ServerSettingsMissingException;
 import com.streamarr.server.jooq.generated.enums.ProfileShareStatus;
 import com.streamarr.server.jooq.generated.tables.records.UserAccountRecord;
 import com.streamarr.server.repositories.JooqQueryHelper;
@@ -65,7 +66,8 @@ public class UserAccountRepositoryCustomImpl implements UserAccountRepositoryCus
     var target =
         dsl.select(SERVER_SETTINGS.UNKNOWN_EMAIL_LOGIN_KEY, lower(DSL.val(email)))
             .from(SERVER_SETTINGS)
-            .fetchSingle();
+            .fetchOptional()
+            .orElseThrow(ServerSettingsMissingException::new);
     try {
       var mac = Mac.getInstance("HmacSHA256");
       mac.init(

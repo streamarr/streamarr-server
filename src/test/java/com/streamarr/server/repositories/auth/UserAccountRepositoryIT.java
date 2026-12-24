@@ -6,6 +6,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 import com.streamarr.server.AbstractIntegrationTest;
+import com.streamarr.server.exceptions.ServerSettingsMissingException;
 import com.streamarr.server.support.AuthTestSupport;
 import java.util.ArrayList;
 import java.util.List;
@@ -143,6 +144,18 @@ class UserAccountRepositoryIT extends AbstractIntegrationTest {
 
     assertThat(underAnotherKey).isNotEqualTo(target);
     assertThat(repository.unknownEmailLoginTarget("one@example.com")).isEqualTo(target);
+  }
+
+  @Test
+  @DisplayName("Should name the missing server settings when an unknown email has no server key")
+  void shouldNameMissingServerSettingsWhenUnknownEmailHasNoServerKey() {
+    transactions.executeWithoutResult(transaction -> {
+      transaction.setRollbackOnly();
+      dsl.deleteFrom(SERVER_SETTINGS).execute();
+
+      assertThatThrownBy(() -> repository.unknownEmailLoginTarget("one@example.com"))
+          .isInstanceOf(ServerSettingsMissingException.class);
+    });
   }
 
   @Test
