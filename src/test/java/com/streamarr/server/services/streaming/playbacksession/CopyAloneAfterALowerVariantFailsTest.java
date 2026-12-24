@@ -276,12 +276,13 @@ class CopyAloneAfterALowerVariantFailsTest {
     var replaced = sessionOf(copy);
     var registration = replaced.getRegistration();
     rig.lifecycle().prepareRequestedVariant(registration, "720p", "720p/segment0.m4s");
+    var lostOn = server.loseEachJobAttemptOf("720p");
     workers.markDead(registration.streamSessionId(), "720p");
-    workers.refuseTarget(ExecutionTargetId.LOCAL);
 
     var lowerVariantSegment = rig.coordinator().deliver(registration, "720p", "720p/segment0.m4s");
 
     assertThat(lowerVariantSegment).isEqualTo(new SegmentDelivery.Unrecoverable());
+    assertThat(lostOn).containsExactly(ExecutionTargetId.LOCAL);
     assertThatTheCopyAloneReplaced(server.snapshotOf(copy, command), replaced);
   }
 
