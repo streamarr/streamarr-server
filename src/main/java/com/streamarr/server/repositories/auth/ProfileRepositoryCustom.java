@@ -46,8 +46,8 @@ public interface ProfileRepositoryCustom {
   void lockProfileAvailabilityAcrossHouseholds(UUID profileId);
 
   /**
-   * Exclusively locks every guard a Profile link transition may write: home, active and pending
-   * shares, plus the invitation's explicit reoffer Households.
+   * Exclusively locks every guard a Profile link or transfer may write: home, active and pending
+   * shares, plus the given Households. It comes after the locks of every other row.
    */
   void lockProfileTransitionAcrossHouseholds(UUID profileId, List<UUID> additionalHouseholdIds);
 

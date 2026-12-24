@@ -33,9 +33,9 @@ public class SessionContextService {
   private final ProfileHouseholdShareRepository shareRepository;
 
   /**
-   * Saves an authorized selection. It locks the Profile and its Households before the share, as
-   * LINK acceptance does, so a concurrent unshare refuses or clears it, never leaving an ended
-   * Profile.
+   * Saves an authorized selection. The Profile lock makes a concurrent unshare refuse or clear it,
+   * and the Household guards come last but before the read of the other Profiles, which they keep
+   * unchanged.
    */
   @Transactional
   public TokenContext saveProfileSelection(AuthenticatedIdentity identity, UUID profileId) {
@@ -44,7 +44,6 @@ public class SessionContextService {
       throw new ProfileAccessDeniedException();
     }
 
-    profileRepository.lockProfileAvailabilityAcrossHouseholds(profileId);
     if (!shareRepository.lockActiveShare(profileId, identity.contextHouseholdId())) {
       throw new ProfileAccessDeniedException();
     }
@@ -54,6 +53,7 @@ public class SessionContextService {
       throw new ProfileAccessDeniedException();
     }
 
+    profileRepository.lockProfileAvailabilityAcrossHouseholds(profileId);
     var available = profileRepository.findAvailableInHousehold(identity.contextHouseholdId());
     if (available.stream().noneMatch(profile -> profile.getId().equals(profileId))) {
       throw new ProfileAccessDeniedException();
