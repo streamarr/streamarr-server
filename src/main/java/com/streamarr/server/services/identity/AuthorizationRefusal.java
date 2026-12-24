@@ -48,7 +48,7 @@ final class AuthorizationRefusal {
   record Response<R>(
       @NonNull BooleanSupplier mayView,
       @NonNull Supplier<? extends R> hidden,
-      @NonNull Supplier<? extends Optional<? extends R>> visible,
+      @NonNull Supplier<Optional<? extends R>> visible,
       @NonNull Optional<? extends Supplier<? extends R>> reauthenticationRequired) {
 
     static <R> Response<R> hiddenUnless(
@@ -56,7 +56,7 @@ final class AuthorizationRefusal {
       return new Response<>(mayView, hidden, Optional::empty, Optional.empty());
     }
 
-    Response<R> visibleAs(@NonNull Supplier<? extends Optional<? extends R>> explained) {
+    Response<R> visibleAs(@NonNull Supplier<Optional<? extends R>> explained) {
       return new Response<>(mayView, hidden, explained, reauthenticationRequired);
     }
 

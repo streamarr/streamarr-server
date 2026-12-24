@@ -119,8 +119,7 @@ class ProfileAuthorityRefusalIT extends AbstractIntegrationTest {
         "setProfileLanguagePreferences", ", audioLanguages: [DE], subtitleMode: OFF"),
     DELETE_PROFILE("deleteProfile", ""),
     INVITE_PROFILE_MANAGER("inviteProfileManager", ", email: \"sam@example.test\""),
-    OFFER_PROFILE_SHARE(
-        "offerProfileShare", shareCode -> ", shareCode: \"%s\"".formatted(shareCode));
+    OFFER_PROFILE_SHARE("offerProfileShare", ", shareCode: \"%s\""::formatted);
 
     private final String field;
     private final UnaryOperator<String> otherInput;

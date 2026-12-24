@@ -161,8 +161,8 @@ class ProfileReaderAuthorityParityIT extends AbstractIntegrationTest {
             .languagePreferences(reading.reader(), Set.of(profileId))
             .containsKey(profileId);
 
-    assertThat(shown).isEqualTo(kind.reads);
     assertThat(shown)
+        .isEqualTo(kind.reads)
         .as("reads the activity, as viewProfileActivity decides it")
         .isEqualTo(
             authorizationService.isAllowed(
