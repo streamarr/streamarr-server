@@ -35,8 +35,8 @@ public class UserAccount extends BaseAuditableEntity<UserAccount> {
 
   private String passwordHash;
 
-  // Null identifies the original password, including Accounts created before revision tracking.
-  private UUID passwordRevision;
+  /** Identifies the current password; a login that only upgrades the hash keeps it. */
+  @Builder.Default private UUID passwordRevision = UUID.randomUUID();
 
   @Builder.Default private boolean serverAdmin = false;
 

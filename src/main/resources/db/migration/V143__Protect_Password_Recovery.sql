@@ -1,4 +1,6 @@
-ALTER TABLE user_account ADD COLUMN password_revision UUID;
+-- Identifies the current password; a login that only upgrades the hash keeps it.
+ALTER TABLE user_account
+    ADD COLUMN password_revision UUID NOT NULL DEFAULT gen_random_uuid();
 
 ALTER TABLE user_account
     ADD COLUMN login_proof_revision UUID,

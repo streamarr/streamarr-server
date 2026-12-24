@@ -142,7 +142,7 @@ public class UserAccount extends TableImpl<UserAccountRecord> {
     /**
      * The column <code>public.user_account.password_revision</code>.
      */
-    public final TableField<UserAccountRecord, UUID> PASSWORD_REVISION = createField(DSL.name("password_revision"), SQLDataType.UUID, this, "");
+    public final TableField<UserAccountRecord, UUID> PASSWORD_REVISION = createField(DSL.name("password_revision"), SQLDataType.UUID.nullable(false).defaultValue(DSL.field(DSL.raw("gen_random_uuid()"), SQLDataType.UUID)), this, "");
 
     /**
      * The column <code>public.user_account.login_proof_revision</code>.

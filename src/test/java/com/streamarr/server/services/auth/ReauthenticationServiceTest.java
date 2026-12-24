@@ -140,6 +140,7 @@ class ReauthenticationServiceTest {
     return CredentialAttemptMetadata.builder()
         .kind(CredentialKind.ACCOUNT_PASSWORD_VERIFICATION)
         .accountId(account.getId())
+        .credentialId(account.getPasswordRevision())
         .ipAddress(IP_ADDRESS)
         .build();
   }

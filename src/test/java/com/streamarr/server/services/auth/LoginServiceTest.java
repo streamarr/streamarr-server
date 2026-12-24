@@ -549,6 +549,7 @@ class LoginServiceTest {
         CredentialAttemptMetadata.builder()
             .kind(CredentialKind.ACCOUNT_LOGIN)
             .accountId(account.getId())
+            .credentialId(account.getPasswordRevision())
             .ipAddress("192.0.2.9")
             .build();
     var pending = IntStream.range(0, 5).mapToObj(_ -> gate.reserve(old)).toList();
@@ -580,6 +581,7 @@ class LoginServiceTest {
             CredentialAttemptMetadata.builder()
                 .kind(CredentialKind.ACCOUNT_LOGIN)
                 .accountId(account.getId())
+                .credentialId(account.getPasswordRevision())
                 .ipAddress("192.0.2.22")
                 .build());
     var correct = commandBuilder(account.getEmail()).password(CORRECT_PASSWORD).build();
