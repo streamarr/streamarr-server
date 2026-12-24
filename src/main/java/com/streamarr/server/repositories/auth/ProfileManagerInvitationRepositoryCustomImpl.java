@@ -54,8 +54,11 @@ public class ProfileManagerInvitationRepositoryCustomImpl
   public List<Row<ProfileManagerInvitation>> rowsPendingForProfile(
       ProfileManagerInvitationsFilter filter, Instant now, Seek seek) {
     var ofTheProfile = PROFILE_MANAGER_INVITATION.PROFILE_ID.eq(filter.profileId());
-    return rowsPendingBeyond(
-        filter.asItsManagersReadThem() ? ofTheProfile : ofTheProfile.and(answerable()), now, seek);
+    var toSomeoneElse =
+        PROFILE_MANAGER_INVITATION.RECIPIENT_ACCOUNT_ID.isDistinctFrom(filter.readerAccountId());
+    var readAsPending =
+        filter.asItsManagersReadThem() ? answerable().or(toSomeoneElse) : answerable();
+    return rowsPendingBeyond(ofTheProfile.and(readAsPending), now, seek);
   }
 
   @Override

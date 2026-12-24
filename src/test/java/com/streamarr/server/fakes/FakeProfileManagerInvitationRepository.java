@@ -25,7 +25,9 @@ public class FakeProfileManagerInvitationRepository
     return rowsPending(
         invitation ->
             filter.profileId().equals(invitation.getProfileId())
-                && (filter.asItsManagersReadThem() || answerable(invitation)),
+                && (answerable(invitation)
+                    || (filter.asItsManagersReadThem()
+                        && !invitation.isAddressedTo(filter.readerAccountId()))),
         now,
         seek);
   }

@@ -70,7 +70,9 @@ class FakeProfileManagerInvitationRepositoryTest {
 
     var rows =
         fake.rowsPendingForProfile(
-            new ProfileManagerInvitationsFilter(profileId, true), now, firstSeek(NEWEST_FIRST, 2));
+            new ProfileManagerInvitationsFilter(profileId, UUID.randomUUID(), true),
+            now,
+            firstSeek(NEWEST_FIRST, 2));
 
     assertThat(rows).extracting(row -> row.item().getId()).containsExactly(higherId, lowerId);
   }

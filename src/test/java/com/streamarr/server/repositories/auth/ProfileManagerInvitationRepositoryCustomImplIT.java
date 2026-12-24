@@ -62,7 +62,8 @@ class ProfileManagerInvitationRepositoryCustomImplIT extends AbstractIntegration
     try {
       assertThat(
               invitationRepository.rowsPendingForProfile(
-                  new ProfileManagerInvitationsFilter(inviter.profile().getId(), true),
+                  new ProfileManagerInvitationsFilter(
+                      inviter.profile().getId(), inviter.account().getId(), true),
                   now,
                   firstSeek(NEWEST_FIRST, 10)))
           .extracting(row -> row.item().getId())

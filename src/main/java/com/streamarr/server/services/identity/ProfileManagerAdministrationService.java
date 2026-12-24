@@ -479,7 +479,8 @@ public class ProfileManagerAdministrationService {
 
     return Pager.page(
         profileManagerInvitationsList,
-        new ProfileManagerInvitationsFilter(profileId, !readsAsServerAdmin(identity)),
+        new ProfileManagerInvitationsFilter(
+            profileId, identity.accountId(), !readsAsServerAdmin(identity)),
         request);
   }
 

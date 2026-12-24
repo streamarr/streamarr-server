@@ -241,6 +241,21 @@ class ManagerInvitationAfterItsAccountChangesIT extends AbstractIntegrationTest 
         .isEmpty();
   }
 
+  @Test
+  @DisplayName(
+      "Should leave it out of the Profile's pending invitations when the Account it names reads"
+          + " them as one of the Profile's managers")
+  void shouldLeaveItOutOfTheProfilesPendingInvitationsWhenTheAccountItNamesReadsThemAsAManager()
+      throws Exception {
+    var toNobody = invite(nobody());
+    var toMara = invite(mara.account().getEmail());
+
+    change(Change.GRANTED_MANAGEMENT);
+
+    assertThat(pendingFor(mara, alex)).containsExactly(toNobody);
+    assertThat(pendingFor(sam, alex)).containsExactlyInAnyOrder(toNobody, toMara);
+  }
+
   @ParameterizedTest
   @EnumSource(
       value = Change.class,
