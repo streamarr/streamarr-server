@@ -6,6 +6,7 @@ import static com.streamarr.server.support.PostgresLockTestSupport.backendPid;
 import static org.assertj.core.api.Assertions.assertThat;
 
 import com.streamarr.server.AbstractIntegrationTest;
+import com.streamarr.server.domain.auth.Household;
 import com.streamarr.server.domain.auth.Profile;
 import com.streamarr.server.domain.auth.ProfileHouseholdShare;
 import com.streamarr.server.domain.auth.ProfileManager;
@@ -32,9 +33,9 @@ import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.transaction.support.TransactionTemplate;
 
 /**
- * A share's parties load after the page that lists the share, and the share can end in between. The
- * target Household's HouseholdAdmins see the Profile and the offerer only while the share is active
- * (ADR 0024), so nothing changed after the share ended may reach them.
+ * A share's parties load after the page that lists the share, and the share can end or its Profile
+ * be deleted in between. The target Household's HouseholdAdmins see the Profile and the offerer
+ * only while the share is active (ADR 0024), so nothing changed after it ended may reach them.
  */
 @Tag("IntegrationTest")
 @DisplayName("Profile Share Parties Snapshot Integration Tests")
@@ -122,6 +123,35 @@ class ProfileSharePartiesSnapshotIT extends AbstractIntegrationTest {
     }
   }
 
+  @Test
+  @DisplayName(
+      "Should show the Household of the other shares when the Profile on one of them is deleted"
+          + " while the Households load")
+  void shouldShowHouseholdOfOtherSharesWhenProfileOnOneOfThemIsDeletedWhileTheyLoad()
+      throws Exception {
+    var deleted = managedProfile();
+    var ofDeleted = ShareReference.of(activeShareInto(host, deleted));
+    var ofKept = ShareReference.of(activeShareInto(host, managedProfile()));
+    var reader = authTestSupport.identityOf(owner);
+
+    try (var executor = Executors.newVirtualThreadPerTaskExecutor();
+        var observer = dataSource.getConnection();
+        var writer = openTransaction()) {
+      execute(writer, "LOCK TABLE user_account IN ACCESS EXCLUSIVE MODE");
+      var loading =
+          executor.submit(() -> sharePartiesService.households(reader, Set.of(ofDeleted, ofKept)));
+      awaitBlockedBackendPidRunning(observer, backendPid(writer), "%user_account%");
+
+      delete(writer, deleted);
+      writer.commit();
+
+      assertThat(loading.get(BOUND_SECONDS, TimeUnit.SECONDS).get(ofKept))
+          .as("the Household of the share whose Profile still exists")
+          .extracting(Household::getId)
+          .isEqualTo(host.household().getId());
+    }
+  }
+
   private Profile managedProfile() {
     return transactionTemplate.execute(_ -> {
       var profile =
@@ -166,6 +196,14 @@ class ProfileSharePartiesSnapshotIT extends AbstractIntegrationTest {
                 + " WHERE id = ? AND status = 'ACTIVE'")) {
       end.setObject(1, shareId);
       assertThat(end.executeUpdate()).as("ended share %s", shareId).isEqualTo(1);
+    }
+  }
+
+  private static void delete(Connection writer, Profile profile) throws SQLException {
+    nameActorIn(writer, SystemActor.ID.toString());
+    try (var delete = writer.prepareStatement("DELETE FROM profile WHERE id = ?")) {
+      delete.setObject(1, profile.getId());
+      assertThat(delete.executeUpdate()).as("deleted Profile %s", profile.getId()).isEqualTo(1);
     }
   }
 

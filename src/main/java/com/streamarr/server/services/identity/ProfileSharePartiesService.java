@@ -104,7 +104,7 @@ public class ProfileSharePartiesService {
    * ServerAdmins. The Account of a supervised Personal Profile is not one of its managers, and
    * administering the Household is not enough.
    */
-  @Transactional(readOnly = true)
+  @Transactional(readOnly = true, isolation = Isolation.REPEATABLE_READ)
   public Map<ShareReference, Household> households(
       AuthenticatedIdentity reader, Set<ShareReference> shares) {
     var authority = new BatchAuthority(reader, shares, profilesById(shares).keySet());
