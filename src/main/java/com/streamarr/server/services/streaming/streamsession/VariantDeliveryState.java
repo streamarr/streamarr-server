@@ -2,7 +2,6 @@ package com.streamarr.server.services.streaming.streamsession;
 
 import com.streamarr.server.domain.streaming.ExecutionTargetId;
 import com.streamarr.server.domain.streaming.TranscodeHandle;
-import com.streamarr.server.services.streaming.StartRefusal;
 import java.time.Duration;
 import java.time.Instant;
 import java.util.Collections;
@@ -24,8 +23,8 @@ final class VariantDeliveryState {
   private Instant lastProgressAt = Instant.EPOCH;
   private boolean reportedProgress;
   private final Set<ExecutionTargetId> attemptedSinceProgress = new LinkedHashSet<>();
-  // The attempted targets that the start may not have reached, so none of them failed the variant.
-  private final Set<ExecutionTargetId> unreachedSinceProgress = new HashSet<>();
+  // The attempted targets that refused the start. No job attempt failed on them.
+  private final Set<ExecutionTargetId> refusedSinceProgress = new HashSet<>();
   // The targets eligible at replacement attempts since progress. One that joins later goes first.
   private final Set<ExecutionTargetId> knownSinceProgress = new HashSet<>();
   // The workers that refused the job attempts since the last one that no worker refused as full.
@@ -65,7 +64,7 @@ final class VariantDeliveryState {
 
   private void forgetTargets() {
     attemptedSinceProgress.clear();
-    unreachedSinceProgress.clear();
+    refusedSinceProgress.clear();
     knownSinceProgress.clear();
     retryFullTargets();
   }
@@ -123,22 +122,20 @@ final class VariantDeliveryState {
     frontierAtRunStart = frontier;
   }
 
-  /** Uses the target's try. A start that could not be sent says nothing about the variant. */
-  void markRefused(ExecutionTargetId target, StartRefusal reason) {
+  /** Uses the target's try. A start that it refused says nothing about the variant. */
+  void markRefused(ExecutionTargetId target) {
     attemptedSinceProgress.add(target);
-    if (reason == StartRefusal.SEND_FAILED) {
-      unreachedSinceProgress.add(target);
-    }
+    refusedSinceProgress.add(target);
   }
 
   /**
    * Whether a connected target can run the variant and every such target failed it. A target that
-   * left no longer counts, and one that is full has not failed it (ADR 0089).
+   * left no longer counts, and one that is full or refused the start has not failed it (ADR 0089).
    */
   boolean failedOnEvery(Set<ExecutionTargetId> eligible) {
     return !eligible.isEmpty()
         && attemptedSinceProgress.containsAll(eligible)
-        && Collections.disjoint(unreachedSinceProgress, eligible);
+        && Collections.disjoint(refusedSinceProgress, eligible);
   }
 
   /**

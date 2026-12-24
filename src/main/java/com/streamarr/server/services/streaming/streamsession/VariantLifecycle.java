@@ -646,7 +646,11 @@ abstract sealed class VariantLifecycle permits CopyVariantLifecycle, EncodeVaria
       return observe(media, pending, Optional.empty());
     }
 
-    delivery.markRefused(attempt.target(), reason);
+    // A worker that can no longer run the variant keeps its try until it can again.
+    if (dispatch.targets(media).contains(attempt.target())) {
+      delivery.markRefused(attempt.target());
+    }
+
     return observe(media, pending, Optional.empty());
   }
 

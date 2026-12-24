@@ -2926,7 +2926,7 @@ class ProducerLifecycleServiceTest {
     transcodeExecutor.limitEncodes(LIBX264_WORKER, 0);
     assertThat(recover(session)).isEqualTo(RecoveryResult.WAITING);
     transcodeExecutor.setExecutionTargets(List.of(ExecutionTargetId.LOCAL));
-    assertThat(recover(session)).isEqualTo(RecoveryResult.EXHAUSTED);
+    assertThat(recover(session)).isEqualTo(RecoveryResult.NO_WORKER_AVAILABLE);
     transcodeExecutor.setExecutionTargets(List.of(ExecutionTargetId.LOCAL, LIBX264_WORKER));
     transcodeExecutor.limitEncodes(LIBX264_WORKER, 1);
 
@@ -2959,7 +2959,7 @@ class ProducerLifecycleServiceTest {
     assertThat(recover(request)).isEqualTo(RecoveryResult.WAITING);
     transcodeExecutor.setExecutionTargets(List.of(ExecutionTargetId.LOCAL));
 
-    assertThat(recover(request)).isEqualTo(RecoveryResult.EXHAUSTED);
+    assertThat(recover(request)).isEqualTo(RecoveryResult.NO_WORKER_AVAILABLE);
 
     assertThat(transcodeExecutor.runningExecutionTarget(reg(switchingId), "480p"))
         .contains(LIBX264_WORKER);
@@ -3060,14 +3060,15 @@ class ProducerLifecycleServiceTest {
 
   @Test
   @DisplayName(
-      "Should exhaust a suspended session when neither resume nor recovery can start a producer")
-  void shouldExhaustSuspendedSessionWhenNeitherResumeNorRecoveryCanStartProducer() {
+      "Should find no worker available for a suspended session when neither resume nor recovery can"
+          + " start a producer")
+  void shouldFindNoWorkerAvailableWhenNeitherResumeNorRecoveryCanStartASuspendedSessionsProducer() {
     var session = startedSession();
     lifecycle.suspendIfLastAccessedBefore(session.getRegistration(), Instant.MAX);
     transcodeExecutor.failUntargetedStarts();
     transcodeExecutor.refuseTarget(ExecutionTargetId.LOCAL);
 
-    assertThat(recover(session)).isEqualTo(RecoveryResult.EXHAUSTED);
+    assertThat(recover(session)).isEqualTo(RecoveryResult.NO_WORKER_AVAILABLE);
 
     assertThat(session.getHandle().orElseThrow().status()).isEqualTo(TranscodeStatus.FAILED);
   }
@@ -3424,8 +3425,11 @@ class ProducerLifecycleServiceTest {
   void shouldReviveExhaustedVariantWhenNewTargetBecomesEligible() {
     var session = startedSession();
     transcodeExecutor.markDead(session.getStreamSessionId());
-    transcodeExecutor.refuseTarget(ExecutionTargetId.LOCAL);
+    transcodeExecutor.afterEachStart(
+        started -> transcodeExecutor.markDead(started.registration().streamSessionId()));
+    recover(session);
     assertThat(recover(session)).isEqualTo(RecoveryResult.EXHAUSTED);
+    transcodeExecutor.afterEachStart(_ -> {});
     var newTarget = new ExecutionTargetId("new-worker");
     transcodeExecutor.setExecutionTargets(List.of(newTarget));
 
