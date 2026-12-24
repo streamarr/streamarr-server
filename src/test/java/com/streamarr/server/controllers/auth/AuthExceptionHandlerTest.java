@@ -15,22 +15,29 @@ import com.streamarr.server.exceptions.SetupAlreadyCompletedException;
 import com.streamarr.server.exceptions.TooManyCredentialAttemptsException;
 import com.streamarr.server.exceptions.TooManyLoginAttemptsException;
 import com.streamarr.server.support.LogCapture;
+import java.lang.reflect.Method;
 import java.time.Duration;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
 import org.springframework.dao.CannotAcquireLockException;
+import org.springframework.dao.DeadlockLoserDataAccessException;
 import org.springframework.dao.InvalidDataAccessApiUsageException;
 import org.springframework.http.HttpHeaders;
 import org.springframework.http.HttpStatus;
 import org.springframework.util.ReflectionUtils;
 import org.springframework.web.method.HandlerMethod;
+import org.springframework.web.method.annotation.ExceptionHandlerMethodResolver;
 
 @Tag("UnitTest")
 @DisplayName("Auth Exception Handler Tests")
 class AuthExceptionHandlerTest {
 
   private final AuthExceptionHandler handler = new AuthExceptionHandler();
+  private final ExceptionHandlerMethodResolver handlers =
+      new ExceptionHandlerMethodResolver(AuthExceptionHandler.class);
   private final HandlerMethod endpoint =
       new HandlerMethod(this, ReflectionUtils.findMethod(getClass(), "toString"));
 
@@ -185,6 +192,31 @@ class AuthExceptionHandlerTest {
           .isNotEmpty()
           .allSatisfy(event -> assertThat(event).doesNotContain(digest));
     }
+  }
+
+  @ParameterizedTest
+  @ValueSource(
+      classes = {
+        CannotAcquireLockException.class,
+        DeadlockLoserDataAccessException.class,
+        ResourceBusyException.class
+      })
+  @SuppressWarnings("deprecation")
+  @DisplayName("Should pick the lock contention handler when a lock cannot be taken")
+  void shouldPickLockContentionHandlerWhenLockCannotBeTaken(Class<? extends Exception> failure) {
+    assertThat(handlers.resolveMethodByExceptionType(failure))
+        .isNotNull()
+        .extracting(Method::getName)
+        .isEqualTo("handleLockContention");
+  }
+
+  @Test
+  @DisplayName("Should pick the persistence failure handler when no lock is involved")
+  void shouldPickPersistenceFailureHandlerWhenNoLockIsInvolved() {
+    assertThat(handlers.resolveMethodByExceptionType(InvalidDataAccessApiUsageException.class))
+        .isNotNull()
+        .extracting(Method::getName)
+        .isEqualTo("handlePersistenceFailure");
   }
 
   @Test
