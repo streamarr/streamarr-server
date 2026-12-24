@@ -1,5 +1,7 @@
 package com.streamarr.server.controllers.auth.device;
 
+import static com.streamarr.server.support.PostgresLockTestSupport.cancelOnceBlocked;
+import static com.streamarr.server.support.PostgresLockTestSupport.lockRow;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.hamcrest.Matchers.containsString;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
@@ -15,6 +17,8 @@ import com.streamarr.server.services.auth.RefreshTokenService;
 import com.streamarr.server.services.auth.TokenContext;
 import com.streamarr.server.support.AuthTestSupport;
 import com.streamarr.server.support.AuthTestSupportConfig;
+import com.streamarr.server.support.PostgresLockTestSupport.RowLockTarget;
+import java.time.Duration;
 import java.time.Instant;
 import java.util.ArrayList;
 import java.util.List;
@@ -23,6 +27,7 @@ import java.util.Set;
 import java.util.UUID;
 import java.util.stream.Collectors;
 import java.util.stream.Stream;
+import javax.sql.DataSource;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
@@ -67,6 +72,8 @@ class DeviceAuthContractIT extends AbstractIntegrationTest {
   @Autowired private RefreshTokenService refreshTokenService;
 
   @Autowired private ObjectMapper objectMapper;
+
+  @Autowired private DataSource dataSource;
 
   private final List<UUID> accountIds = new ArrayList<>();
 
@@ -360,6 +367,41 @@ class DeviceAuthContractIT extends AbstractIntegrationTest {
     assertThat(body.get("deviceName").asString()).isEqualTo("Apple TV");
   }
 
+  @ParameterizedTest(name = "Should accept {0} after an unavailable answer")
+  @CsvSource({"APPROVE, APPROVED", "DENY, DENIED"})
+  @DisplayName(
+      "Should answer unavailable and accept the same decision later when authorization cannot be decided")
+  void shouldAnswerUnavailableAndAcceptSameDecisionLaterWhenAuthorizationCannotBeDecided(
+      String decision, String expectedStatus) throws Exception {
+    var issued = issueCode("Apple TV");
+    var approver = seedAccount();
+    var request = decisionRequest(approver, issued.get("userCode").asString(), decision);
+    var approverRow =
+        RowLockTarget.builder()
+            .dataSource(dataSource)
+            .table("user_account")
+            .rowId(approver.getId())
+            .build();
+
+    try (var held = lockRow(approverRow)) {
+      var authorityReadCancelled =
+          cancelOnceBlocked(dataSource, held.backendPid(), "%server_admin%for share%");
+
+      assertErrorBody(
+          readJson(
+              mockMvc
+                  .perform(request)
+                  .andExpect(status().isServiceUnavailable())
+                  .andExpect(uncacheable())),
+          "AUTHORIZATION_UNAVAILABLE",
+          "Authorization is temporarily unavailable.");
+      assertThat(authorityReadCancelled).succeedsWithin(Duration.ofSeconds(10));
+    }
+
+    var body = readJson(mockMvc.perform(request).andExpect(status().isOk()));
+    assertThat(body.get("status").asString()).isEqualTo(expectedStatus);
+  }
+
   @Test
   @DisplayName("Should reject the request before touching the code when the decision is unknown")
   void shouldRejectRequestBeforeTouchingCodeWhenDecisionUnknown() throws Exception {
@@ -600,20 +642,24 @@ class DeviceAuthContractIT extends AbstractIntegrationTest {
   }
 
   private JsonNode decide(UserAccount approver, String userCode, String decision) throws Exception {
+    return readJson(
+        mockMvc
+            .perform(decisionRequest(approver, userCode, decision))
+            .andExpect(status().isOk())
+            .andExpect(uncacheable()));
+  }
+
+  private MockHttpServletRequestBuilder decisionRequest(
+      UserAccount approver, String userCode, String decision) {
     // An approval binds the TV to a Household (ADR 0024); the approver's own is the default here.
     var body =
         "APPROVE".equals(decision)
             ? "{\"userCode\": \"%s\", \"decision\": \"%s\", \"householdId\": \"%s\"}"
                 .formatted(userCode, decision, approver.getHouseholdId())
             : decisionBody(userCode, decision);
-    return readJson(
-        mockMvc
-            .perform(
-                authenticated(approver, post("/api/auth/device/authorizations/decision"))
-                    .contentType(MediaType.APPLICATION_JSON)
-                    .content(body))
-            .andExpect(status().isOk())
-            .andExpect(uncacheable()));
+    return authenticated(approver, post("/api/auth/device/authorizations/decision"))
+        .contentType(MediaType.APPLICATION_JSON)
+        .content(body);
   }
 
   private JsonNode lookup(UserAccount approver, String userCode) throws Exception {

@@ -3,6 +3,7 @@ package com.streamarr.server.controllers.auth;
 import static org.assertj.core.api.Assertions.assertThat;
 
 import com.streamarr.server.exceptions.AuthenticationRequiredException;
+import com.streamarr.server.exceptions.AuthorizationUnavailableException;
 import com.streamarr.server.exceptions.CredentialAttemptUnavailableException;
 import com.streamarr.server.exceptions.HouseholdAccessDeniedException;
 import com.streamarr.server.exceptions.HouseholdRequiredException;
@@ -145,6 +146,18 @@ class AuthExceptionHandlerTest {
             new AuthErrorResponse(
                 "INVITATION_NOT_ACCEPTABLE",
                 "The required Profile manager is no longer eligible."));
+  }
+
+  @Test
+  @DisplayName("Should respond 503 authorization unavailable when no decision can be made")
+  void shouldRespond503AuthorizationUnavailableWhenNoDecisionCanBeMade() {
+    var response = handler.handleAuthorizationUnavailable(new AuthorizationUnavailableException());
+
+    assertThat(response.getStatusCode()).isEqualTo(HttpStatus.SERVICE_UNAVAILABLE);
+    assertThat(response.getBody())
+        .isEqualTo(
+            new AuthErrorResponse(
+                "AUTHORIZATION_UNAVAILABLE", "Authorization is temporarily unavailable."));
   }
 
   @Test
