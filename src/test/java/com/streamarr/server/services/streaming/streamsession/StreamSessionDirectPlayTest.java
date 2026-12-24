@@ -5,6 +5,7 @@ import static com.streamarr.server.fixtures.ClientCapabilityDeclarationFixture.d
 import static com.streamarr.server.fixtures.ClientCapabilityDeclarationFixture.h264EntryBuilder;
 import static com.streamarr.server.fixtures.ProbeFixture.directPlayableProbeBuilder;
 import static com.streamarr.server.fixtures.ProbeFixture.directPlayableProbeWithAudioIn;
+import static com.streamarr.server.fixtures.StreamSessionFixture.createStreamSessionCommand;
 import static com.streamarr.server.fixtures.StreamSessionFixture.defaultOptions;
 import static com.streamarr.server.fixtures.StreamSessionFixture.defaultProbeBuilder;
 import static com.streamarr.server.fixtures.StreamSessionFixture.defaultSessionBuilder;
@@ -61,12 +62,13 @@ import org.junit.jupiter.params.provider.MethodSource;
 @DisplayName("Stream Session Direct Play Tests")
 class StreamSessionDirectPlayTest {
 
-  private final StreamSessionServiceRig rig = StreamSessionServiceRig.builder().build();
+  private MutexFactory<StreamSessionRegistration> sessionMutex = new MutexFactory<>();
+  private final StreamSessionServiceRig rig =
+      StreamSessionServiceRig.builder().sessionMutex(sessionMutex).build();
   private final FakeMediaFileContainerInfoRepository probeResults = rig.probeResults();
   private final FakeTranscodeExecutor transcodeExecutor = rig.transcodeExecutor();
   private final FakeRuntimeStreamSessionRegistry runtimeRegistry = rig.runtimeRegistry();
   private StreamSessionService service = rig.service();
-  private MutexFactory<StreamSessionRegistration> sessionMutex = new MutexFactory<>();
 
   @Test
   @DisplayName(
@@ -566,6 +568,7 @@ class StreamSessionDirectPlayTest {
   }
 
   private StreamSession createSession(UUID mediaFileId, UUID profileId, StreamingOptions options) {
-    return rig.createSession(mediaFileId, profileId, options);
+    return accepted(
+        service.createSession(createStreamSessionCommand(mediaFileId, profileId, options)));
   }
 }
