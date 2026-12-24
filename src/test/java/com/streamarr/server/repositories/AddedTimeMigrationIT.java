@@ -60,12 +60,13 @@ class AddedTimeMigrationIT extends AbstractIntegrationTest {
         }
 
         assertThat(dates)
-            .hasSize(9)
+            .hasSize(10)
             .containsEntry("Movie", Instant.parse("2018-01-01T00:00:00Z"))
             .containsEntry("Playable movie", Instant.parse("2017-01-01T00:00:00Z"))
             .containsEntry("Older", Instant.parse("2021-01-01T00:00:00Z"))
             .containsEntry("Latest playable", Instant.parse("2022-01-01T00:00:00Z"))
             .containsEntry("Fileless episode", Instant.parse("2023-01-01T00:00:00Z"))
+            .containsEntry("Unplayable", Instant.parse("2025-01-01T00:00:00Z"))
             .containsEntry("Season", Instant.parse("2022-01-01T00:00:00Z"))
             .containsEntry("Newest", Instant.parse("2024-01-01T00:00:00Z"))
             .containsEntry("Later season", Instant.parse("2024-01-01T00:00:00Z"))
@@ -117,7 +118,7 @@ class AddedTimeMigrationIT extends AbstractIntegrationTest {
         departed.add(title);
       }
 
-      assertThat(departed).containsExactlyInAnyOrder("Movie", "Fileless episode");
+      assertThat(departed).containsExactlyInAnyOrder("Movie", "Fileless episode", "Unplayable");
     }
   }
 
@@ -142,14 +143,14 @@ class AddedTimeMigrationIT extends AbstractIntegrationTest {
             (5,'2022-01-01 00:00:00+00','Latest playable'),(6,'2023-01-01 00:00:00+00','Fileless episode'),
             (7,'2017-01-01 00:00:00+00','Playable movie'),(8,'2020-01-01 00:00:00+00','Later season'),
             (9,'2024-01-01 00:00:00+00','Newest'),(10,'2020-01-01 00:00:00+00','Empty series'),
-            (11,'2020-01-01 00:00:00+00','Empty season');
+            (11,'2020-01-01 00:00:00+00','Empty season'),(12,'2025-01-01 00:00:00+00','Unplayable');
           CREATE INDEX idx_base_collectable_library_created_id ON base_collectable (library_id, created_on, id);
           CREATE TRIGGER fill_audit_columns BEFORE UPDATE ON base_collectable
               FOR EACH ROW EXECUTE FUNCTION public.fill_audit_columns();
           INSERT INTO movie VALUES (1),(7);
           INSERT INTO series VALUES (2),(10);
           INSERT INTO season VALUES (3,2),(8,2),(11,10);
-          INSERT INTO episode VALUES (4,3),(5,3),(6,3),(9,8);
+          INSERT INTO episode VALUES (4,3),(5,3),(6,3),(9,8),(12,11);
           INSERT INTO media_file VALUES (4),(5),(7),(9);
           """);
       db.commit();

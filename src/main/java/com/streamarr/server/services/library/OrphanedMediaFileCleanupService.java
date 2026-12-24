@@ -68,7 +68,7 @@ public class OrphanedMediaFileCleanupService {
     List<MediaFile> removed;
     Set<UUID> changedItemIds;
     if (library.getType() == MediaType.SERIES) {
-      removed = episodeArrivals.remove(orphanedFiles, itemIds(orphanedFiles));
+      removed = episodeArrivals.remove(orphanedFiles);
       changedItemIds = itemIds(removed);
     } else {
       mediaFileRepository.lockItemsForFileRemoval(itemIds(orphanedFiles));

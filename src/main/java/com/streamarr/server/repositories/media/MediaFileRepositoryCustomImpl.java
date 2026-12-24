@@ -76,7 +76,7 @@ public class MediaFileRepositoryCustomImpl implements MediaFileRepositoryCustom 
     var query =
         dsl.selectDistinct(MEDIA_FILE.MEDIA_ID)
             .from(MEDIA_FILE)
-            .where(MEDIA_FILE.MEDIA_ID.in(mediaIds));
+            .where(MEDIA_FILE.MEDIA_ID.eq(DSL.any(mediaIds.toArray(UUID[]::new))));
 
     return new HashSet<>(JooqQueryHelper.nativeQuery(entityManager, query, UUID.class));
   }

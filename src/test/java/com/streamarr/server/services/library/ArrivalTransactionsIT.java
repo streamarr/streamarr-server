@@ -2,6 +2,7 @@ package com.streamarr.server.services.library;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import static org.assertj.core.api.Assertions.within;
 
 import com.streamarr.server.AbstractIntegrationTest;
 import com.streamarr.server.domain.ExternalIdentifier;
@@ -43,9 +44,11 @@ import java.io.IOException;
 import java.nio.charset.StandardCharsets;
 import java.time.Duration;
 import java.time.Instant;
+import java.time.temporal.ChronoUnit;
 import java.util.List;
 import java.util.Set;
 import java.util.UUID;
+import java.util.concurrent.atomic.AtomicReference;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
@@ -852,6 +855,26 @@ class ArrivalTransactionsIT extends AbstractIntegrationTest {
     assertThat(movieService.findMediaFiles(movie.getId()))
         .extracting(MediaFile::getId)
         .containsExactly(returned.getId());
+  }
+
+  @Test
+  @DisplayName("Should keep the time an episode left when two cleanups remove its file")
+  void shouldKeepTheTimeAnEpisodeLeftWhenTwoCleanupsRemoveItsFile() throws Exception {
+    var library = libraries.saveAndFlush(LibraryFixtureCreator.buildFakeSeriesLibrary());
+    var episodeId = matchedEpisode(library).getId();
+    var missing = file(library, Instant.parse("2020-06-01T12:00:00Z"));
+    arrivals.attach(episodeId, missing, null);
+    var left = new AtomicReference<Instant>();
+
+    overlapArrival(
+        () -> {
+          removeMissing(library, missing);
+          left.set(episodes.findById(episodeId).orElseThrow().getLeftAt());
+        },
+        () -> removeMissing(library, missing));
+
+    assertThat(episodes.findById(episodeId).orElseThrow().getLeftAt())
+        .isCloseTo(left.get(), within(1, ChronoUnit.MILLIS));
   }
 
   private void removeMissing(Library library, MediaFile file) {

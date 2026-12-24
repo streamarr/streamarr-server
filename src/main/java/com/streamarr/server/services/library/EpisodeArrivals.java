@@ -18,6 +18,7 @@ import java.util.Objects;
 import java.util.Set;
 import java.util.UUID;
 import java.util.stream.Collectors;
+import java.util.stream.Gatherers;
 import lombok.Builder;
 import lombok.RequiredArgsConstructor;
 import org.springframework.context.ApplicationEventPublisher;
@@ -29,6 +30,10 @@ import org.springframework.transaction.annotation.Transactional;
 @Builder
 @RequiredArgsConstructor
 public class EpisodeArrivals {
+
+  // PostgreSQL's protocol binds at most 65,535 parameters to one query.
+  private static final int EPISODES_PER_QUERY = 10_000;
+
   private final EpisodeRepository episodes;
   private final MediaFileRepository files;
   private final ApplicationEventPublisher events;
@@ -50,12 +55,17 @@ public class EpisodeArrivals {
     return file.getStatus();
   }
 
-  /** Returns the removed files. A file that arrived since it was read stays. */
+  /** Returns the removed files. A file that arrived or went since it was read changes nothing. */
   @Transactional(propagation = Propagation.MANDATORY)
-  public List<MediaFile> remove(List<MediaFile> missing, Set<UUID> itemIds) {
-    episodes.lockSeriesOf(itemIds);
+  public List<MediaFile> remove(List<MediaFile> missing) {
+    episodes.lockSeriesOf(itemIds(missing));
     var removed = files.lockUnmovedFiles(missing);
-    var affected = episodes.findWithSeriesByIdIn(itemIds);
+    var itemIds = itemIds(removed);
+    var affected =
+        itemIds.stream()
+            .gather(Gatherers.windowFixed(EPISODES_PER_QUERY))
+            .flatMap(batch -> episodes.findWithSeriesByIdIn(batch).stream())
+            .toList();
     var shows =
         affected.stream().map(episode -> episode.getSeason().getSeries()).distinct().toList();
     var before = episodes.arrivalGroups(EpisodeGroup.windowStarts(shows));
@@ -69,6 +79,13 @@ public class EpisodeArrivals {
     updateParents(
         left.stream().collect(Collectors.groupingBy(item -> item.getSeason().getSeries())), before);
     return removed;
+  }
+
+  private static Set<UUID> itemIds(List<MediaFile> files) {
+    return files.stream()
+        .map(MediaFile::getMediaId)
+        .filter(Objects::nonNull)
+        .collect(Collectors.toSet());
   }
 
   private void updateParents(Map<Series, List<Episode>> changed, Map<UUID, EpisodeGroup> before) {

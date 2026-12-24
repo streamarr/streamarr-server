@@ -18,6 +18,7 @@ import java.util.stream.Collectors;
 import java.util.stream.Stream;
 import lombok.NoArgsConstructor;
 import lombok.RequiredArgsConstructor;
+import org.springframework.dao.DataIntegrityViolationException;
 
 @RequiredArgsConstructor
 @NoArgsConstructor(force = true)
@@ -88,6 +89,11 @@ public class FakeEpisodeRepository extends FakeJpaRepository<Episode> implements
 
   @Override
   public List<Episode> findWithSeriesByIdIn(Collection<UUID> episodeIds) {
+    // PostgreSQL's protocol binds at most 65,535 parameters to one query.
+    if (episodeIds.size() > 65_535) {
+      throw new DataIntegrityViolationException("Too many parameters");
+    }
+
     return findAllById(episodeIds);
   }
 
