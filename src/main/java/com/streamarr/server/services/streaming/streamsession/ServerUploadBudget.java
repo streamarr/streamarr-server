@@ -116,7 +116,7 @@ public class ServerUploadBudget implements UploadBudget {
   // variant. While no variant that stays runs or can start, the playlist stays whole.
   private Set<String> variantsWithheldFrom(StreamSession session) {
     var share = serverSettings.uploadBudget().streamShareBitsPerSecond();
-    if (share.isEmpty() || session.getNetworkRoute() == NetworkRoute.LOCAL_NETWORK) {
+    if (share.isEmpty() || useOf(session, true) != UploadBudgetUse.COUNTED) {
       return Set.of();
     }
 
