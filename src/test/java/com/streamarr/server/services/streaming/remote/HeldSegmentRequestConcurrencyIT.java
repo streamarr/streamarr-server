@@ -615,8 +615,8 @@ class HeldSegmentRequestConcurrencyIT {
     }
 
     @Override
-    public void destroySession(StreamSessionRegistration registration) {
-      delegate.destroySession(registration);
+    public void stopAndForgetFailures(StreamSessionRegistration registration) {
+      delegate.stopAndForgetFailures(registration);
     }
 
     @Override

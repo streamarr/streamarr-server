@@ -121,7 +121,7 @@ class CopyMismatchRecoveryTest {
             UUID.randomUUID(),
             softwareEncoder(VideoCodecFamily.VIDEO_CODEC_FAMILY_H264, "libx264"));
     spare = ReportingWorker.connect(listener, worker, collecting(commands));
-    streams.beforeNextEnd(() -> workerSessions.destroyStreamSession(playing));
+    streams.beforeNextEnd(() -> workerSessions.stopStreamSessionAndForgetFailures(playing));
   }
 
   @AfterEach

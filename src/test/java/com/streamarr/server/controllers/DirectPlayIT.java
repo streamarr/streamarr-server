@@ -137,7 +137,7 @@ class DirectPlayIT extends AbstractIntegrationTest {
     mediaFile = probedSource("movie.mkv", h264ProbeBuilder().build());
   }
 
-  // Destroying a stream session stops its producers before it deletes its stored segments.
+  // Ending a stream session stops its producers before it deletes its stored segments.
   @AfterEach
   void tearDown() {
     runtimeRegistry

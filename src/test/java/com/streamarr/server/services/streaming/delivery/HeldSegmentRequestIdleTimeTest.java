@@ -252,7 +252,7 @@ class HeldSegmentRequestIdleTimeTest {
             .build();
     registry.remove(session.getRegistration());
     coordinator.wakeHeldRequests(session.getRegistration());
-    worker.destroySession(session.getRegistration());
+    worker.stopAndForgetFailures(session.getRegistration());
     coordinator.forgetSession(session.getRegistration());
     register(restarted);
   }

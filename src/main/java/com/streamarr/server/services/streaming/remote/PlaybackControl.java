@@ -74,8 +74,8 @@ final class PlaybackControl {
     }
   }
 
-  void destroyStreamSession(StreamSessionRegistration registration) {
-    registry.destroyStreamSession(registration);
+  void stopStreamSessionAndForgetFailures(StreamSessionRegistration registration) {
+    registry.stopStreamSessionAndForgetFailures(registration);
   }
 
   boolean isRunning(StreamSessionRegistration registration, String variantLabel) {

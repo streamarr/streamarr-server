@@ -9,6 +9,6 @@ public final class EndedStarts {
 
   /** Stops the job attempts of a start that {@code lifecycle} removed before. */
   public static void stopJobAttemptsOf(StreamSession removed, ProducerLifecycleService lifecycle) {
-    lifecycle.stopForDestroy(removed.getRegistration());
+    lifecycle.stopEndedStreamSession(removed.getRegistration());
   }
 }

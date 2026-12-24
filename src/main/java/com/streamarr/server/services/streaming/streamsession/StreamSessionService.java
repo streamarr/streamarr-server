@@ -413,7 +413,7 @@ public class StreamSessionService implements StreamingService {
       Consumer<StreamSessionRegistration> countUnservedSegments,
       List<Throwable> failures) {
     for (var registration : ended) {
-      runCollectingFailure(failures, () -> producerLifecycle.stopForDestroy(registration));
+      runCollectingFailure(failures, () -> producerLifecycle.stopEndedStreamSession(registration));
     }
 
     for (var registration : ended) {

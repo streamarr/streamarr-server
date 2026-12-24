@@ -37,8 +37,8 @@ final class JobAttempts {
       "streamarr.streaming.encoder_backend_mismatches";
 
   private final Map<UUID, ActiveJobAttempt> assignments = new ConcurrentHashMap<>();
-  // Each entry lasts until its stream session is destroyed. No single lock covers every thread
-  // that records or reads failures, so each change replaces the record in one step.
+  // Each entry lasts until its stream session ends. No single lock covers every thread that
+  // records or reads failures, so each change replaces the record in one step.
   private final Map<StreamSessionRegistration, KnownFailures> failures = new ConcurrentHashMap<>();
   private final Counter initializationSegmentMismatches;
   private final Counter encoderBackendMismatches;

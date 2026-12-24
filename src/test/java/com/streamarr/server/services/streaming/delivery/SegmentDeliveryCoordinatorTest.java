@@ -519,7 +519,7 @@ class SegmentDeliveryCoordinatorTest {
     rebuildRig(mutexes);
     var session = startedSession();
 
-    try (var end = new HangingCleanup(transcodeExecutor::duringNextDestruction);
+    try (var end = new HangingCleanup(transcodeExecutor::duringNextStreamSessionEnd);
         var request =
             BoundedTask.start(() -> {
               beforeThisThreadsLock(
@@ -548,7 +548,7 @@ class SegmentDeliveryCoordinatorTest {
     segmentStore.addSegment(registration, "1080p/segment1.m4s", new byte[] {1});
     StoredSegments.bytes(coordinator.deliver(registration, "480p", "480p/segment0.m4s"));
 
-    try (var end = new HangingCleanup(transcodeExecutor::duringNextDestruction);
+    try (var end = new HangingCleanup(transcodeExecutor::duringNextStreamSessionEnd);
         var request =
             BoundedTask.start(() -> {
               beforeThisThreadsLock(
@@ -589,7 +589,7 @@ class SegmentDeliveryCoordinatorTest {
               .endSessionIfLastAccessedBefore(
                   session.getRegistration(), Instant.MAX, _ -> hang.run());
       case STOP_OF_THE_JOB_ATTEMPTS -> {
-        transcodeExecutor.duringNextDestruction(hang);
+        transcodeExecutor.duringNextStreamSessionEnd(hang);
         end(session.getStreamSessionId());
       }
       case DELETION_OF_THE_SEGMENTS -> {
@@ -3353,8 +3353,10 @@ class SegmentDeliveryCoordinatorTest {
   }
 
   @Test
-  @DisplayName("Should not restart a refused copy when destruction overtakes a donor stop")
-  void shouldNotRestartARefusedCopyWhenDestructionOvertakesADonorStop() throws Exception {
+  @DisplayName(
+      "Should not restart a refused copy when the end of its stream session overtakes a donor stop")
+  void shouldNotRestartARefusedCopyWhenTheEndOfItsStreamSessionOvertakesADonorStop()
+      throws Exception {
     var holding = new StopHoldingExecutor();
     transcodeExecutor = holding;
     var rig = rigWith(holding);
@@ -4149,7 +4151,7 @@ class SegmentDeliveryCoordinatorTest {
     }
   }
 
-  /** Holds a targeted start open while session destruction races recovery. */
+  /** Holds a targeted start open while the end of its stream session races recovery. */
   private static final class EvidenceGatingExecutor extends FakeTranscodeExecutor {
 
     private volatile CountDownLatch targetedStartEntered;
