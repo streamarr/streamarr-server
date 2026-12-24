@@ -3,7 +3,7 @@ ALTER TABLE user_account
     ADD COLUMN password_revision UUID NOT NULL DEFAULT gen_random_uuid();
 
 ALTER TABLE server_settings
-    ADD COLUMN unresolved_login_key UUID NOT NULL DEFAULT gen_random_uuid();
+    ADD COLUMN unknown_email_login_key UUID NOT NULL DEFAULT gen_random_uuid();
 
 -- A known client has its own login limit, so its ID is part of an attempt's target.
 ALTER TABLE credential_attempt

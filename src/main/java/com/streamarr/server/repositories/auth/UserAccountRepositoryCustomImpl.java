@@ -60,10 +60,10 @@ public class UserAccountRepositoryCustomImpl implements UserAccountRepositoryCus
   }
 
   @Override
-  public UUID unresolvedLoginTarget(String email) {
+  public UUID unknownEmailLoginTarget(String email) {
     // Use the same case folding as the Account lookup. Only this pseudonym reaches the journal.
     var target =
-        dsl.select(SERVER_SETTINGS.UNRESOLVED_LOGIN_KEY, lower(DSL.val(email)))
+        dsl.select(SERVER_SETTINGS.UNKNOWN_EMAIL_LOGIN_KEY, lower(DSL.val(email)))
             .from(SERVER_SETTINGS)
             .fetchSingle();
     try {

@@ -98,9 +98,9 @@ public class ServerSettings extends TableImpl<ServerSettingsRecord> {
     public final TableField<ServerSettingsRecord, Integer> IDLE_SEGMENT_RETENTION_MINUTES = createField(DSL.name("idle_segment_retention_minutes"), SQLDataType.INTEGER.nullable(false).defaultValue(DSL.field(DSL.raw("60"), SQLDataType.INTEGER)), this, "");
 
     /**
-     * The column <code>public.server_settings.unresolved_login_key</code>.
+     * The column <code>public.server_settings.unknown_email_login_key</code>.
      */
-    public final TableField<ServerSettingsRecord, UUID> UNRESOLVED_LOGIN_KEY = createField(DSL.name("unresolved_login_key"), SQLDataType.UUID.nullable(false).defaultValue(DSL.field(DSL.raw("gen_random_uuid()"), SQLDataType.UUID)), this, "");
+    public final TableField<ServerSettingsRecord, UUID> UNKNOWN_EMAIL_LOGIN_KEY = createField(DSL.name("unknown_email_login_key"), SQLDataType.UUID.nullable(false).defaultValue(DSL.field(DSL.raw("gen_random_uuid()"), SQLDataType.UUID)), this, "");
 
     private ServerSettings(Name alias, Table<ServerSettingsRecord> aliased) {
         this(alias, aliased, (Field<?>[]) null, null);

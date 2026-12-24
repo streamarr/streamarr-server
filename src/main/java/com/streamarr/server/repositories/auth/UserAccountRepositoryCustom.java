@@ -19,7 +19,11 @@ public interface UserAccountRepositoryCustom {
 
   void refresh(UserAccount account);
 
-  UUID unresolvedLoginTarget(String email);
+  /**
+   * The target that a login counts toward when no Account has the email: a pseudonym that only this
+   * server's database can derive, the same for every letter case of the email.
+   */
+  UUID unknownEmailLoginTarget(String email);
 
   /**
    * Compares under PostgreSQL's {@code lower()}, as {@code uq_user_account_email} does. Spring Data

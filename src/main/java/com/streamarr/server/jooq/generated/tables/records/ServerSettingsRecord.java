@@ -136,16 +136,16 @@ public class ServerSettingsRecord extends UpdatableRecordImpl<ServerSettingsReco
     }
 
     /**
-     * Setter for <code>public.server_settings.unresolved_login_key</code>.
+     * Setter for <code>public.server_settings.unknown_email_login_key</code>.
      */
-    public void setUnresolvedLoginKey(UUID value) {
+    public void setUnknownEmailLoginKey(UUID value) {
         set(8, value);
     }
 
     /**
-     * Getter for <code>public.server_settings.unresolved_login_key</code>.
+     * Getter for <code>public.server_settings.unknown_email_login_key</code>.
      */
-    public UUID getUnresolvedLoginKey() {
+    public UUID getUnknownEmailLoginKey() {
         return (UUID) get(8);
     }
 
@@ -172,7 +172,7 @@ public class ServerSettingsRecord extends UpdatableRecordImpl<ServerSettingsReco
     /**
      * Create a detached, initialised ServerSettingsRecord
      */
-    public ServerSettingsRecord(UUID id, OffsetDateTime createdOn, UUID createdBy, OffsetDateTime lastModifiedOn, UUID lastModifiedBy, Boolean singleton, String encoderPreset, Integer idleSegmentRetentionMinutes, UUID unresolvedLoginKey) {
+    public ServerSettingsRecord(UUID id, OffsetDateTime createdOn, UUID createdBy, OffsetDateTime lastModifiedOn, UUID lastModifiedBy, Boolean singleton, String encoderPreset, Integer idleSegmentRetentionMinutes, UUID unknownEmailLoginKey) {
         super(ServerSettings.SERVER_SETTINGS);
 
         setId(id);
@@ -183,7 +183,7 @@ public class ServerSettingsRecord extends UpdatableRecordImpl<ServerSettingsReco
         setSingleton(singleton);
         setEncoderPreset(encoderPreset);
         setIdleSegmentRetentionMinutes(idleSegmentRetentionMinutes);
-        setUnresolvedLoginKey(unresolvedLoginKey);
+        setUnknownEmailLoginKey(unknownEmailLoginKey);
         resetTouchedOnNotNull();
     }
 }

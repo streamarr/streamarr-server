@@ -32,7 +32,9 @@ public class LoginService {
     var email = lookupEmail(command.email());
     var account = userAccountRepository.findByEmailIgnoreCase(email).orElse(null);
     var metadata =
-        account == null ? unresolvedLogin(command, email) : loginTo(account, command, knownClients);
+        account == null
+            ? loginWithUnknownEmail(command, email)
+            : loginTo(account, command, knownClients);
     // The completion transaction rechecks the stored hash under its row lock. A refusal rolls
     // back the transaction before the gate journals the failed attempt.
     return credentialAttempts.attempt(
@@ -64,10 +66,10 @@ public class LoginService {
         .toList();
   }
 
-  private CredentialAttemptMetadata unresolvedLogin(LoginCommand command, String email) {
+  private CredentialAttemptMetadata loginWithUnknownEmail(LoginCommand command, String email) {
     return CredentialAttemptMetadata.builder()
         .kind(CredentialKind.ACCOUNT_LOGIN)
-        .credentialId(userAccountRepository.unresolvedLoginTarget(email))
+        .credentialId(userAccountRepository.unknownEmailLoginTarget(email))
         .ipAddress(command.ipAddress())
         .build();
   }

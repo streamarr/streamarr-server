@@ -31,11 +31,12 @@ import org.springframework.dao.DataIntegrityViolationException;
 public class FakeUserAccountRepository extends FakeJpaRepository<UserAccount>
     implements UserAccountRepository {
 
-  private final Map<String, UUID> unknownLogins = new HashMap<>();
+  private final Map<String, UUID> unknownEmailTargets = new HashMap<>();
 
   @Override
-  public UUID unresolvedLoginTarget(String email) {
-    return unknownLogins.computeIfAbsent(email.toLowerCase(Locale.ROOT), _ -> UUID.randomUUID());
+  public UUID unknownEmailLoginTarget(String email) {
+    return unknownEmailTargets.computeIfAbsent(
+        email.toLowerCase(Locale.ROOT), _ -> UUID.randomUUID());
   }
 
   private final FakeProfileHouseholdShareRepository shares;
