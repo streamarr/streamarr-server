@@ -176,14 +176,15 @@ final class FormatAttemptPlanner {
 
   /**
    * The copy of {@code current} alone, after a lower variant beside it failed. It keeps what the
-   * current stream session may do and plays, and spends no format attempt (ADR 0086).
+   * current stream session may do and plays, continues no encode, and spends no format attempt (ADR
+   * 0086).
    */
   static PlannedStreamSession planTheCopyAlone(
       StreamSessionRegistration registration, CurrentFormatAttempt current) {
     return PlannedStreamSession.builder()
         .registration(registration)
         .widestVideoFormatConstraint(WIDEST_AFTER_THE_FIRST_FORMAT_ATTEMPT)
-        .softwareContinuation(current.softwareContinuation())
+        .softwareContinuation(Optional.empty())
         .withoutLowerVariants(true)
         .playsWhenCopying(current.choice())
         .playsWhenEncoding(current.encodeChoice())

@@ -105,7 +105,7 @@ final class LowerVariantPlayback {
 
   @Getter private final StreamingRig rig;
   @Getter private final PlaybackSessionService playback;
-  private final FakeMediaFileRepository mediaFiles = new FakeMediaFileRepository();
+  @Getter private final FakeMediaFileRepository mediaFiles = new FakeMediaFileRepository();
   @Getter private final FakeSegmentStore segments = new FakeSegmentStore();
 
   @Getter
@@ -353,13 +353,41 @@ final class LowerVariantPlayback {
 
   static WorkerVerifiedEncoder encoder(
       String codecFamily, String encoder, Set<VideoEncodeFeature> features) {
+    return verified(
+        EncoderBackend.builder()
+            .codecFamily(codecFamily)
+            .encoder(encoder)
+            .kind(EncoderBackend.Kind.SOFTWARE),
+        features);
+  }
+
+  // The codec preference puts a hardware AV1 encoder first (ADR 0009).
+  static WorkerVerifiedEncoder av1Nvenc() {
+    return hardwareEncoder("av1", "av1_nvenc");
+  }
+
+  static WorkerVerifiedEncoder hevcNvenc() {
+    return hardwareEncoder("hevc", "hevc_nvenc");
+  }
+
+  static WorkerVerifiedEncoder h264Nvenc() {
+    return hardwareEncoder("h264", "h264_nvenc");
+  }
+
+  // A hardware encoder that lists every encode feature.
+  private static WorkerVerifiedEncoder hardwareEncoder(String codecFamily, String encoder) {
+    return verified(
+        EncoderBackend.builder()
+            .codecFamily(codecFamily)
+            .encoder(encoder)
+            .kind(EncoderBackend.Kind.HARDWARE),
+        EVERY_ENCODE_FEATURE);
+  }
+
+  private static WorkerVerifiedEncoder verified(
+      EncoderBackend.EncoderBackendBuilder backend, Set<VideoEncodeFeature> features) {
     return WorkerVerifiedEncoder.builder()
-        .backend(
-            EncoderBackend.builder()
-                .codecFamily(codecFamily)
-                .encoder(encoder)
-                .kind(EncoderBackend.Kind.SOFTWARE)
-                .build())
+        .backend(backend.build())
         .keyframeVerified(true)
         .encodeFeatures(features)
         .build();

@@ -217,7 +217,7 @@ class FormatAttemptPlannerTest {
             .plan((registration, basis) ->
                 FormatAttemptPlanner.planTheCopyAlone(registration, currentOn(basis)))
             .constraint(FROM_THE_HISTORY)
-            .softwareContinuation(Optional.of(new SoftwareContinuation("h264", SDR)))
+            .softwareContinuation(Optional.empty())
             .withoutLowerVariants(true)
             .build(),
         EntryPoint.builder()
@@ -523,11 +523,16 @@ class FormatAttemptPlannerTest {
 
   @Test
   @DisplayName(
-      "Should keep what the copy may do and plays without lower variants, and spend no format"
-          + " attempt, when a lower variant fails")
-  void shouldKeepWhatTheCopyMayDoAndPlaysWithoutLowerVariantsWhenALowerVariantFails() {
+      "Should keep what the copy may do and plays, continue no encode and spend no format attempt"
+          + " when a lower variant fails beside a copy that followed a software continuation")
+  void shouldKeepWhatTheCopyMayDoAndPlaysAndContinueNoEncodeWhenALowerVariantFails() {
     var auto = PlayingChoice.requested(VideoQuality.AUTO);
-    var basis = basisBuilder().playing(auto).encodeChoice(auto).build();
+    var basis =
+        basisBuilder()
+            .playing(auto)
+            .encodeChoice(auto)
+            .softwareContinuation(Optional.of(new SoftwareContinuation("h264", SDR)))
+            .build();
 
     var planned = FormatAttemptPlanner.planTheCopyAlone(registration, currentOn(basis));
 

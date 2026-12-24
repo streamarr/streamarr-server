@@ -8,6 +8,7 @@ import static com.streamarr.server.fixtures.StreamSessionFixture.defaultProbeBui
 import static com.streamarr.server.services.streaming.playbacksession.LowerVariantPlayback.DOLBY_VISION_LEVEL;
 import static com.streamarr.server.services.streaming.playbacksession.LowerVariantPlayback.EVERY_ENCODE_FEATURE;
 import static com.streamarr.server.services.streaming.playbacksession.LowerVariantPlayback.EVERY_RANGE;
+import static com.streamarr.server.services.streaming.playbacksession.LowerVariantPlayback.av1Nvenc;
 import static com.streamarr.server.services.streaming.playbacksession.LowerVariantPlayback.clientThatPlaysEveryRange;
 import static com.streamarr.server.services.streaming.playbacksession.LowerVariantPlayback.clientWith;
 import static com.streamarr.server.services.streaming.playbacksession.LowerVariantPlayback.dolbyVisionSource;
@@ -31,7 +32,6 @@ import com.streamarr.server.domain.streaming.DolbyVisionRpuHeader;
 import com.streamarr.server.domain.streaming.DolbyVisionRpuPlacement;
 import com.streamarr.server.domain.streaming.EncodeCodecProfile;
 import com.streamarr.server.domain.streaming.EncodeFormat;
-import com.streamarr.server.domain.streaming.EncoderBackend;
 import com.streamarr.server.domain.streaming.ExecutionTargetId;
 import com.streamarr.server.domain.streaming.Fraction;
 import com.streamarr.server.domain.streaming.MediaProbe;
@@ -336,7 +336,7 @@ class LowerVariantsInTheCopysRangeTest {
           + " another codec family first")
   void shouldEncodeEveryLowerVariantInTheCopysCodecFamilyWhenThePreferencePutsAnotherFamilyFirst(
       CopyFamily copyFamily) {
-    workerVerifies(hardwareAv1(), x265(EVERY_ENCODE_FEATURE), encoder("h264", "libx264"));
+    workerVerifies(av1Nvenc(), x265(EVERY_ENCODE_FEATURE), encoder("h264", "libx264"));
     probes.setDefaultProbe(copyFamily.source());
 
     var copy = accepted(playback.start(server.startAuto(clientThatPlaysEveryRange())));
@@ -398,33 +398,33 @@ class LowerVariantsInTheCopysRangeTest {
     return Stream.of(
         copyAlone("an H.265 HDR10 copy beside AV1 and H.264 encoders")
             .source(hevc(CompatibleBase.PQ))
-            .encoder(hardwareAv1())
+            .encoder(av1Nvenc())
             .encoder(encoder("h264", "libx264"))
             .build(),
         copyAlone("an H.265 HDR10 copy beside an H.265 encoder without PQ")
             .source(hevc(CompatibleBase.PQ))
-            .encoder(hardwareAv1())
+            .encoder(av1Nvenc())
             .encoder(x265(without(VideoEncodeFeature.PQ)))
             .build(),
         copyAlone("an H.265 HLG copy beside an H.265 encoder without HLG")
             .source(hevc(CompatibleBase.HLG))
-            .encoder(hardwareAv1())
+            .encoder(av1Nvenc())
             .encoder(x265(without(VideoEncodeFeature.HLG)))
             .build(),
         copyAlone("a 10-bit SDR H.265 copy beside an H.265 encoder without 10 bits")
             .source(hevc(CompatibleBase.SDR))
-            .encoder(hardwareAv1())
+            .encoder(av1Nvenc())
             .encoder(x265(without(VideoEncodeFeature.TEN_BIT)))
             .build(),
         copyAlone("Dolby Vision 8.1, copied without it, beside an H.265 encoder without PQ")
             .source(dolbyVisionSource(DolbyVisionProfile.PROFILE_8_1))
             .client(clientThatPlaysNoDolbyVision())
-            .encoder(hardwareAv1())
+            .encoder(av1Nvenc())
             .encoder(x265(without(VideoEncodeFeature.PQ)))
             .build(),
         copyAlone("an H.264 SDR copy beside AV1 and H.265 encoders")
             .source(defaultProbeBuilder().audioChannels(OptionalInt.of(2)).build())
-            .encoder(hardwareAv1())
+            .encoder(av1Nvenc())
             .encoder(x265(EVERY_ENCODE_FEATURE))
             .build());
   }
@@ -436,7 +436,7 @@ class LowerVariantsInTheCopysRangeTest {
       "Should list the copy alone when no capability entry accepts an encode in the copy's codec"
           + " family")
   void shouldListTheCopyAloneWhenNoCapabilityEntryAcceptsAnEncodeInTheCopysCodecFamily() {
-    workerVerifies(hardwareAv1(), x265(EVERY_ENCODE_FEATURE), encoder("h264", "libx264"));
+    workerVerifies(av1Nvenc(), x265(EVERY_ENCODE_FEATURE), encoder("h264", "libx264"));
     probes.setDefaultProbe(
         defaultProbeBuilder()
             .audioChannels(OptionalInt.of(2))
@@ -485,7 +485,7 @@ class LowerVariantsInTheCopysRangeTest {
       "Should encode the whole ladder in the preferred codec family when the stream session copies"
           + " no video")
   void shouldEncodeTheWholeLadderInThePreferredCodecFamilyWhenTheStreamSessionCopiesNoVideo() {
-    workerVerifies(hardwareAv1(), x265(EVERY_ENCODE_FEATURE), encoder("h264", "libx264"));
+    workerVerifies(av1Nvenc(), x265(EVERY_ENCODE_FEATURE), encoder("h264", "libx264"));
     probes.setDefaultProbe(defaultProbeBuilder().audioChannels(OptionalInt.of(2)).build());
 
     var encode =
@@ -607,7 +607,7 @@ class LowerVariantsInTheCopysRangeTest {
           + " when a verified AV1 encoder writes them")
   void shouldEncodeEveryLowerVariantOfAnAv1CopyInAv1WhenAVerifiedAv1EncoderWritesItsFormat(
       Av1Copy av1Copy) {
-    workerVerifies(hardwareAv1(), x265(EVERY_ENCODE_FEATURE), encoder("h264", "libx264"));
+    workerVerifies(av1Nvenc(), x265(EVERY_ENCODE_FEATURE), encoder("h264", "libx264"));
     probes.setDefaultProbe(av1Copy.source());
 
     var copy = accepted(playback.start(server.startAuto(clientThatPlaysEveryRange())));
@@ -783,21 +783,6 @@ class LowerVariantsInTheCopysRangeTest {
                 .codecFamilies(families)
                 .build()));
     workers.setTargetEncoders(ExecutionTargetId.LOCAL, List.of(encoders));
-  }
-
-  // A hardware AV1 encoder that lists every encode feature, which the codec preference puts first
-  // (ADR 0009).
-  private static WorkerVerifiedEncoder hardwareAv1() {
-    return WorkerVerifiedEncoder.builder()
-        .backend(
-            EncoderBackend.builder()
-                .codecFamily("av1")
-                .encoder("av1_nvenc")
-                .kind(EncoderBackend.Kind.HARDWARE)
-                .build())
-        .keyframeVerified(true)
-        .encodeFeatures(EVERY_ENCODE_FEATURE)
-        .build();
   }
 
   // A single-track profile 7 source: its record names profile 7 with an enhancement layer at level

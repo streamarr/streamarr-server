@@ -453,8 +453,8 @@ public class TranscodeDecisionService {
   }
 
   // In Auto, encoded lower variants sit beside a copy, in its range, bit depth and codec family
-  // (ADR 0086). No encode writes Dolby Vision (ADR 0013). The lower variants start late, so a busy
-  // worker's verified encoder counts.
+  // (ADR 0086). They continue no encode in software. No encode writes Dolby Vision (ADR 0013). They
+  // start late, so a busy worker's verified encoder counts.
   private static Optional<LowerVariantEncode> lowerVariantEncode(
       TranscodeDecisionRequest request, CopyPlan plan) {
     if (request.withoutLowerVariants()
@@ -469,6 +469,7 @@ public class TranscodeDecisionService {
         request.toBuilder()
             .encodableVideoCodecFamilies(request.verifiedVideoCodecFamilies())
             .videoEncoders(request.verifiedVideoEncoders())
+            .softwareContinuation(Optional.empty())
             .build();
     return fittingEncodes(withVerifiedEncoders)
         .filter(encode -> copyFormat.filter(encode.format()::equals).isPresent())
