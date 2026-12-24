@@ -3,6 +3,7 @@ package com.streamarr.server.services.streaming.streamsession;
 import static com.streamarr.server.fixtures.PlaybackLanguagePreferencesFixture.noLanguagePreferences;
 import static com.streamarr.server.fixtures.PlaybackProbeServiceFixture.playbackProbeServiceBuilder;
 import static com.streamarr.server.fixtures.StreamSessionFixture.createStreamSessionCommand;
+import static com.streamarr.server.fixtures.StreamSessionFixture.createStreamSessionCommandBuilder;
 import static com.streamarr.server.fixtures.StreamSessionFixture.defaultProbeBuilder;
 import static com.streamarr.server.fixtures.StreamSessionFixture.playbackRequest;
 import static com.streamarr.server.fixtures.StreamSessionServiceFixture.streamSessionServiceBuilder;
@@ -10,6 +11,7 @@ import static com.streamarr.server.support.OutcomeTestSupport.accepted;
 
 import com.streamarr.server.domain.media.MediaFile;
 import com.streamarr.server.domain.media.MediaFileStatus;
+import com.streamarr.server.domain.streaming.ClientCapabilityDeclaration;
 import com.streamarr.server.domain.streaming.StreamSession;
 import com.streamarr.server.domain.streaming.StreamSessionRegistration;
 import com.streamarr.server.domain.streaming.StreamSessionSubtitles;
@@ -23,9 +25,11 @@ import com.streamarr.server.fakes.FakeTranscodeExecutor;
 import com.streamarr.server.fixtures.StreamingRigFixture;
 import com.streamarr.server.properties.StreamingProperties;
 import com.streamarr.server.services.concurrency.MutexFactory;
+import com.streamarr.server.services.streaming.CreateStreamSessionCommand;
 import com.streamarr.server.services.streaming.PlaybackLanguagePreferences;
 import com.streamarr.server.services.streaming.decision.QualityLadderService;
 import com.streamarr.server.services.streaming.decision.TranscodeDecisionService;
+import com.streamarr.server.services.streaming.delivery.SegmentDeliveryCoordinator;
 import com.streamarr.server.services.streaming.subtitle.SessionMediaChooser;
 import io.micrometer.core.instrument.simple.SimpleMeterRegistry;
 import java.time.Duration;
@@ -46,9 +50,12 @@ final class StreamSessionServiceRig {
   private final FakeMediaFileRepository mediaFiles;
   private final FakeMediaFileContainerInfoRepository probeResults;
   private final FakeTranscodeExecutor transcodeExecutor;
+  private final FakeSegmentStore segmentStore;
   private final FakeRuntimeStreamSessionRegistry runtimeRegistry;
   private final MutexFactory<StreamSessionRegistration> sessionMutex;
   private final FakePlaybackAuthorityGate authorityGate;
+  private final SimpleMeterRegistry meters;
+  private final SegmentDeliveryCoordinator coordinator;
   private final StreamSessionService service;
 
   @Builder(toBuilder = true)
@@ -57,18 +64,20 @@ final class StreamSessionServiceRig {
       @NonNull FakeMediaFileRepository mediaFiles,
       @NonNull FakeMediaFileContainerInfoRepository probeResults,
       @NonNull FakeTranscodeExecutor transcodeExecutor,
+      @NonNull FakeSegmentStore segmentStore,
       @NonNull FakeRuntimeStreamSessionRegistry runtimeRegistry,
       @NonNull MutexFactory<StreamSessionRegistration> sessionMutex,
-      @NonNull FakePlaybackAuthorityGate authorityGate) {
+      @NonNull FakePlaybackAuthorityGate authorityGate,
+      @NonNull SimpleMeterRegistry meters) {
     this.languagePreferences = languagePreferences;
     this.mediaFiles = mediaFiles;
     this.probeResults = probeResults;
     this.transcodeExecutor = transcodeExecutor;
+    this.segmentStore = segmentStore;
     this.runtimeRegistry = runtimeRegistry;
     this.sessionMutex = sessionMutex;
     this.authorityGate = authorityGate;
-    var segmentStore = new FakeSegmentStore();
-    var meters = new SimpleMeterRegistry();
+    this.meters = meters;
     var properties =
         StreamingProperties.builder()
             .targetSegmentDuration(Duration.ofSeconds(6))
@@ -83,6 +92,7 @@ final class StreamSessionServiceRig {
             .heldRequests(transcodeExecutor.heldSegmentRequests())
             .sessionMutex(sessionMutex)
             .build();
+    coordinator = rig.coordinator();
     service =
         streamSessionServiceBuilder()
             .mediaFileRepository(mediaFiles)
@@ -95,7 +105,7 @@ final class StreamSessionServiceRig {
             .authorityGate(authorityGate)
             .runtimeRegistry(runtimeRegistry)
             .producerLifecycle(rig.lifecycle())
-            .deliveryCoordinator(rig.coordinator())
+            .deliveryCoordinator(coordinator)
             .unservedSegments(rig.unservedSegments())
             .meterRegistry(meters)
             .sessionMedia(
@@ -120,12 +130,30 @@ final class StreamSessionServiceRig {
     return transcodeExecutor;
   }
 
+  FakeSegmentStore segmentStore() {
+    return segmentStore;
+  }
+
   FakeRuntimeStreamSessionRegistry runtimeRegistry() {
     return runtimeRegistry;
   }
 
   FakePlaybackAuthorityGate authorityGate() {
     return authorityGate;
+  }
+
+  SegmentDeliveryCoordinator coordinator() {
+    return coordinator;
+  }
+
+  double capacityRefusals(String cause) {
+    var counter =
+        meters.find("streamarr.streaming.capacity_refusals").tag("cause", cause).counter();
+    if (counter == null) {
+      return 0;
+    }
+
+    return counter.count();
   }
 
   /** Saves a matched media file that belongs to no title. */
@@ -144,6 +172,21 @@ final class StreamSessionServiceRig {
         service.createSession(createStreamSessionCommand(mediaFileId, profileId, options)));
   }
 
+  StreamSession createSession(UUID mediaFileId, ClientCapabilityDeclaration declaration) {
+    return accepted(
+        service.createSession(
+            createStreamSessionCommandBuilder(mediaFileId, UUID.randomUUID())
+                .capabilityDeclaration(declaration)
+                .build()));
+  }
+
+  /** A command for a media file and a Profile of its own. */
+  CreateStreamSessionCommand createCommandDeclaring(ClientCapabilityDeclaration declaration) {
+    return createStreamSessionCommandBuilder(seedMediaFile().getId(), UUID.randomUUID())
+        .capabilityDeclaration(declaration)
+        .build();
+  }
+
   /** The stream session, when the server grants the request of the Profile that started it. */
   Optional<StreamSession> accessSession(StreamSession session) {
     return service.accessSession(playbackRequest(session)).granted();
@@ -156,10 +199,12 @@ final class StreamSessionServiceRig {
     private FakeMediaFileRepository mediaFiles = new FakeMediaFileRepository();
     private FakeMediaFileContainerInfoRepository probeResults = probeResultsWithADefaultProbe();
     private FakeTranscodeExecutor transcodeExecutor = new FakeTranscodeExecutor();
+    private FakeSegmentStore segmentStore = new FakeSegmentStore();
     private FakeRuntimeStreamSessionRegistry runtimeRegistry =
         new FakeRuntimeStreamSessionRegistry();
     private MutexFactory<StreamSessionRegistration> sessionMutex = new MutexFactory<>();
     private FakePlaybackAuthorityGate authorityGate = new FakePlaybackAuthorityGate();
+    private SimpleMeterRegistry meters = new SimpleMeterRegistry();
 
     private static FakeMediaFileContainerInfoRepository probeResultsWithADefaultProbe() {
       var probeResults = new FakeMediaFileContainerInfoRepository();
