@@ -24,7 +24,7 @@ type LibraryItemChange {
     Where the item is in the Library.items list with this sort and filter. Pass the arguments of
     the displayed connection. TITLE startLetter is a seek anchor, not a membership
     filter. Normalize item fields and place the item without rereading the query.
-    In-range additions grow the window; NotInList shrinks it without backfilling.
+    In-range additions grow the window; RemovedFromList shrinks it without backfilling.
     Preserve pagination anchors when a partial window becomes empty.
 
     Null only when the server could not read the placement, and then the change has an
@@ -34,8 +34,8 @@ type LibraryItemChange {
     placement(sort: MediaSort, filter: MediaFilter): LibraryItemPlacement
 }
 
-"The item's edge in the list, or NotInList."
-union LibraryItemPlacement = MediaEdge | NotInList
+"The item's edge in the list, or RemovedFromList."
+union LibraryItemPlacement = MediaEdge | RemovedFromList
 
 extend type Subscription {
     """

@@ -30,7 +30,7 @@ selected watch-state fields still resolve for each subscriber's own Profile.
 
 Select `orderKey` on ordinary `MediaEdge` results. Select `placement` with the **same sort
 and filter** on addition and update payloads. The placement is the item's `MediaEdge` in that
-list, or `NotInList` with the item's ID. `MediaEdge`, `ContinueWatchingEdge` and
+list, or `RemovedFromList` with the item's ID. `MediaEdge`, `ContinueWatchingEdge` and
 `RecentlyAddedEdge` all implement `OrderedEdge { cursor orderKey }`, so one fragment and one
 merge routine can serve every server-ordered list:
 
@@ -54,7 +54,7 @@ subscription LibraryAdditions($id: ID!, $sort: MediaSort, $filter: MediaFilter) 
           ... on Series { id title }
         }
       }
-      ... on NotInList { nodeId }
+      ... on RemovedFromList { nodeId }
     }
   }
 }
@@ -67,7 +67,7 @@ clients do not reconstruct filters from a partially selected entity.
 
 - A `MediaEdge` is the same edge that `Library.items` returns, with its cursor,
   order key and selectable node. Query pages and changes share edge construction.
-- `NotInList` means that the item is not in this view, including an item deleted before
+- `RemovedFromList` means that the item is not in this view, including an item deleted before
   delivery. Remove its edge, if the view holds one, without backfilling.
 - A null `placement`, or an edge with `node: null`, means that the server could not read
   the value. The change carries an error. Preserve the change's entity and membership

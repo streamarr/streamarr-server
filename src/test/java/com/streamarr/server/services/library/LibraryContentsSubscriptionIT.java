@@ -745,7 +745,7 @@ class LibraryContentsSubscriptionIT extends AbstractScanningIntegrationTest {
     var lost = mediaSocket.nextMessageFor("recently-added").path("payload");
     assertThat(lost.has("errors")).as(lost.toPrettyString()).isFalse();
     var change = lost.at("/data/recentlyAddedMediaChanged");
-    assertThat(change.at("/placement/__typename").asString()).isEqualTo("NotInList");
+    assertThat(change.at("/placement/__typename").asString()).isEqualTo("RemovedFromList");
     assertThat(change.at("/placement/nodeId").asString()).isEqualTo(series.getId().toString());
     var removed = socket.nextMessageFor("episodes");
     assertThat(removed.at("/payload/data/libraryItemUpdated/placement/node/addedAt").isNull())
@@ -1022,7 +1022,7 @@ class LibraryContentsSubscriptionIT extends AbstractScanningIntegrationTest {
           placement {
             __typename
             ... on RecentlyAddedEdge {cursor orderKey node {id addedAt episodeCount item {__typename}}}
-            ... on NotInList {nodeId}
+            ... on RemovedFromList {nodeId}
           }
         }}
         """

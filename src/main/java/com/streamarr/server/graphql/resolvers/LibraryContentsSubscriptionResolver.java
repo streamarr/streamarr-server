@@ -11,8 +11,8 @@ import com.streamarr.server.exceptions.InvalidIdException;
 import com.streamarr.server.graphql.cursor.LibraryItemCursors;
 import com.streamarr.server.graphql.cursor.RelayConnectionAdapter;
 import com.streamarr.server.graphql.dto.ListPlacement;
-import com.streamarr.server.graphql.dto.NotInList;
 import com.streamarr.server.graphql.dto.OrderedEdge;
+import com.streamarr.server.graphql.dto.RemovedFromList;
 import com.streamarr.server.graphql.inputs.MediaFilterInput;
 import com.streamarr.server.graphql.inputs.MediaFilterMapper;
 import com.streamarr.server.graphql.inputs.MediaFilterRequest;
@@ -74,14 +74,14 @@ public class LibraryContentsSubscriptionResolver {
                 row,
                 LibraryItemCursors.listOf(effectiveFilter),
                 LibraryItemCursors.orderOf(effectiveFilter)))
-        .orElseGet(() -> new NotInList(change.itemId()));
+        .orElseGet(() -> new RemovedFromList(change.itemId()));
   }
 
   @DgsTypeResolver(name = "LibraryItemPlacement")
   public String placementType(ListPlacement placement) {
     return switch (placement) {
       case OrderedEdge<?> _ -> "MediaEdge";
-      case NotInList _ -> "NotInList";
+      case RemovedFromList _ -> "RemovedFromList";
     };
   }
 

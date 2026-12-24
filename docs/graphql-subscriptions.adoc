@@ -176,15 +176,15 @@ Null means that the server could not read the value, as <<Field errors>> describ
 |Payload |Value when gone |Meaning
 
 |`LibraryItemChange.placement(sort, filter)`
-|`NotInList { nodeId }`
+|`RemovedFromList { nodeId }`
 |The item is not in the library view with these arguments.
 
 |`RecentlyAddedMediaChange.placement`
-|`NotInList { nodeId }`
+|`RemovedFromList { nodeId }`
 |The movie or series is not in the library's Recently added list.
 
 |`WatchStateChange.continueWatching`
-|`NotInList { nodeId }`
+|`RemovedFromList { nodeId }`
 |The movie or episode is not in the Profile's Continue Watching list.
 
 |`activeStreamsChanged`
@@ -200,13 +200,13 @@ Null means that the server could not read the value, as <<Field errors>> describ
 |The server deleted the library.
 |===
 
-A `NotInList` also names an item that the list never held, because the server does not know what a client shows.
-A client that does not hold the item ignores the `NotInList`.
+A `RemovedFromList` also names an item that the list never held, because the server does not know what a client shows.
+A client that does not hold the item ignores the `RemovedFromList`.
 Otherwise the client removes the item from that list only, and keeps the item's cached fields.
 Only `RemovedLibraryItem` and `RemovedLibrary` remove cached entities.
 
 When the item is in the list, the change carries the edge that the list's query returns.
-The edge's `node.id` is the id that `NotInList.nodeId` would carry.
+The edge's `node.id` is the id that `RemovedFromList.nodeId` would carry.
 When `node` is null, the server could not read the item, and the client keeps the item where it is.
 
 https://github.com/streamarr/streamarr-adr/blob/main/adr/0136-null-in-a-subscription-payload-never-means-that-something-is-gone.adoc[ADR 0136] records the decision.
@@ -332,27 +332,27 @@ A client keeps its lists current with the same rules the server's queries use.
 It needs no follow-up query.
 
 * *Continue Watching* queries `continueWatching(first, after) { edges { cursor orderKey node { ... } } pageInfo { ... } }`.
-The existing watch-state subscription carries `items` for independent entity updates and `continueWatching { ... on ContinueWatchingEdge { cursor orderKey node { ... } } ... on NotInList { nodeId } }` for list changes.
-The change list places every touched movie or episode, with `NotInList` for an item that does not belong.
+The existing watch-state subscription carries `items` for independent entity updates and `continueWatching { ... on ContinueWatchingEdge { cursor orderKey node { ... } } ... on RemovedFromList { nodeId } }` for list changes.
+The change list places every touched movie or episode, with `RemovedFromList` for an item that does not belong.
 A null change list, or a null placement in it, means membership is unknown: preserve the shelf and still apply usable `items`.
 Continuation work is bounded by the selected Profile: the query groups that Profile's progress before applying the cursor, so it does not promise an index seek directly to the next shelf page.
 The connection and event edges share counted-resume-position membership and last-watched ordering, including the descending ID tie-breaker.
 Clients select full card fields on event nodes, merge eligible edges by ID, compare opaque `orderKey` values as ascending ASCII strings, and retain at most their shelf cap.
-`NotInList` removes the item without reading a replacement; membership is independent of the cap.
+`RemovedFromList` removes the item without reading a replacement; membership is independent of the cap.
 An existing eligible item moved to the tail remains while it fits the cap; an initially full shelf does not establish a permanent boundary.
 `pageInfo.hasNextPage` describes query-time coverage and does not change this policy or promise an exact live top-N shelf.
 Compare keys only within this Profile's Continue Watching list.
 This is the bounded shelf policy in https://github.com/streamarr/streamarr-adr/blob/main/adr/0046-home-continue-watching-keeps-a-cap-without-backfill-reads.adoc[ADR 0046].
 * *Recently added* queries `Library.recentlyAdded(first, after)` and subscribes to `recentlyAddedMediaChanged(libraryId)` and `libraryItemRemoved(libraryId)`.
-Each `RecentlyAddedMediaChange` carries `libraryId` and a `placement`: the current `RecentlyAddedEdge`, or `NotInList`.
+Each `RecentlyAddedMediaChange` carries `libraryId` and a `placement`: the current `RecentlyAddedEdge`, or `RemovedFromList`.
 Place an edge by its `node.id`, the movie or series id. It stays the same when the node's `item` changes between episode, season and series.
 Compare opaque order keys within the shelf as ascending ASCII strings and keep the query's pagination anchors.
-`NotInList` removes only the shelf entry.
+`RemovedFromList` removes only the shelf entry.
 Only `libraryItemRemoved` signals deletion. Remove the item and its shelf entry by ID.
 Preserve the cached state on field errors and use the shared recovery procedure for errors or overflow.
 * *Library views* use `placement(sort, filter)` from `libraryItemAdded` and `libraryItemUpdated`, with the same arguments as `Library.items`.
 The server supplies the same `MediaEdge` as the query, including an opaque `orderKey` and usable cursor, for watch-status filters and `LAST_WATCHED` ordering too.
-The independent `item` selection updates entity data even when the placement is `NotInList` because the item left a filtered view.
+The independent `item` selection updates entity data even when the placement is `RemovedFromList` because the item left a filtered view.
 Clients compare keys against their loaded window and reconcile by item ID; they do not reconstruct filter or sort rules from selected entity fields.
 See link:library-contents.md[Live library contents] for window boundaries, removals and recovery.
 

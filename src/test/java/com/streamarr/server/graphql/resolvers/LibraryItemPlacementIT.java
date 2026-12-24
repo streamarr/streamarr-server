@@ -451,7 +451,7 @@ class LibraryItemPlacementIT extends AbstractIntegrationTest {
             placement(sort: {by: TITLE, direction: ASC}, filter: {unmatched: true}) {
               ... on MediaEdge { cursor orderKey node { ... on Movie { id title } } }
             }
-            excluded: placement(filter: {years: [1900]}) { __typename ... on NotInList { nodeId } }
+            excluded: placement(filter: {years: [1900]}) { __typename ... on RemovedFromList { nodeId } }
           } }
           """
               .formatted(library.getId()));
@@ -473,7 +473,7 @@ class LibraryItemPlacementIT extends AbstractIntegrationTest {
       assertThat(edge.at("/node/title").asString()).isEqualTo("Bravo");
       assertThat(update.at("/item/title").asString()).isEqualTo("Bravo");
       assertThat(edge.path("orderKey").asString()).isGreaterThan(firstKey);
-      assertThat(update.at("/excluded/__typename").asString()).isEqualTo("NotInList");
+      assertThat(update.at("/excluded/__typename").asString()).isEqualTo("RemovedFromList");
       assertThat(update.at("/excluded/nodeId").asString()).isEqualTo(changed.getId().toString());
       var after =
           http.execute(
@@ -654,7 +654,7 @@ class LibraryItemPlacementIT extends AbstractIntegrationTest {
             placement(sort: {by: LAST_WATCHED, direction: DESC}, filter: {watchStatus: WATCHED}) {
               ... on MediaEdge { cursor orderKey node { ... on Series { id } } }
             }
-            excluded: placement(filter: {watchStatus: UNWATCHED}) { __typename ... on NotInList { nodeId } }
+            excluded: placement(filter: {watchStatus: UNWATCHED}) { __typename ... on RemovedFromList { nodeId } }
           } }
           """
               .formatted(library.getId()));
@@ -673,7 +673,7 @@ class LibraryItemPlacementIT extends AbstractIntegrationTest {
       assertThat(change.path("itemId").asString()).isEqualTo(series.getId().toString());
       assertThat(change.path("kind").asString()).isEqualTo("SERIES");
       assertThat(change.at("/placement/node/id").asString()).isEqualTo(series.getId().toString());
-      assertThat(change.at("/excluded/__typename").asString()).isEqualTo("NotInList");
+      assertThat(change.at("/excluded/__typename").asString()).isEqualTo("RemovedFromList");
       assertThat(change.at("/excluded/nodeId").asString()).isEqualTo(series.getId().toString());
       assertThat(change.at("/item/selectedProfileState/watchState/watchStatus").asString())
           .isEqualTo("WATCHED");

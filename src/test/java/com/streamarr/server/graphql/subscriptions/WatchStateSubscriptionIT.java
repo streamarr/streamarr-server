@@ -67,7 +67,7 @@ class WatchStateSubscriptionIT extends AbstractIntegrationTest {
             ... on ContinueWatchingEdge {
               cursor orderKey node { ... on Movie { id title } ... on Episode { id title } }
             }
-            ... on NotInList { nodeId }
+            ... on RemovedFromList { nodeId }
           }
           items {
             __typename
@@ -163,7 +163,8 @@ class WatchStateSubscriptionIT extends AbstractIntegrationTest {
                 .at("/selectedProfileState/watchState/watchStatus")
                 .asString())
         .isEqualTo("WATCHED");
-    assertThat(removed.at("/continueWatching/0/__typename").asString()).isEqualTo("NotInList");
+    assertThat(removed.at("/continueWatching/0/__typename").asString())
+        .isEqualTo("RemovedFromList");
     assertThat(removed.at("/continueWatching/0/nodeId").asString())
         .isEqualTo(episode.getId().toString());
     var afterRemoval = http.execute(reporter, query);

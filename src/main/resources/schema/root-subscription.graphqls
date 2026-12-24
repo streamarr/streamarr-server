@@ -80,10 +80,10 @@ type Subscription {
     To build current state, subscribe first, then query `continueWatching` and the library views
     the client shows. Select the same fields in the change as in those queries. For Continue
     Watching, select continueWatching { ... on ContinueWatchingEdge { cursor orderKey node { ... } }
-    ... on NotInList { nodeId } } alongside items. An edge uses the same membership and ordering
+    ... on RemovedFromList { nodeId } } alongside items. An edge uses the same membership and ordering
     as the query. Merge by ID, compare opaque orderKey values and retain the client's shelf cap
     without backfill. An eligible displayed item moved to the tail stays while it fits that cap.
-    Remove only the item that a NotInList names.
+    Remove only the item that a RemovedFromList names.
 
     A field that fails to resolve does not end the operation. The `errors` of the message name the
     path of each failed field. A failed nullable field arrives as null. A failed non-null field of
@@ -113,5 +113,5 @@ type WatchStateChange {
     continueWatching: [ContinueWatchingPlacement]
 }
 
-"The item's edge in the list, or NotInList."
-union ContinueWatchingPlacement = ContinueWatchingEdge | NotInList
+"The item's edge in the list, or RemovedFromList."
+union ContinueWatchingPlacement = ContinueWatchingEdge | RemovedFromList

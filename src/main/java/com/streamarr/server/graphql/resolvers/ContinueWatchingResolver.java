@@ -13,8 +13,8 @@ import com.streamarr.server.graphql.cursor.ConnectionArguments;
 import com.streamarr.server.graphql.cursor.PositionCursorCodec;
 import com.streamarr.server.graphql.cursor.RelayConnectionAdapter;
 import com.streamarr.server.graphql.dto.ListPlacement;
-import com.streamarr.server.graphql.dto.NotInList;
 import com.streamarr.server.graphql.dto.OrderedEdge;
+import com.streamarr.server.graphql.dto.RemovedFromList;
 import com.streamarr.server.graphql.dto.WatchStateChange;
 import com.streamarr.server.services.authorization.AuthorizationService;
 import com.streamarr.server.services.pagination.ListIdentity;
@@ -63,7 +63,7 @@ public class ContinueWatchingResolver {
             Optional.ofNullable(rows.get(id))
                 .<ListPlacement>map(
                     row -> connections.toEdge(row, list, ContinueWatchingResolver::orderOf))
-                .orElseGet(() -> new NotInList(id)))
+                .orElseGet(() -> new RemovedFromList(id)))
         .toList();
   }
 
@@ -71,7 +71,7 @@ public class ContinueWatchingResolver {
   public String placementType(ListPlacement placement) {
     return switch (placement) {
       case OrderedEdge<?> _ -> "ContinueWatchingEdge";
-      case NotInList _ -> "NotInList";
+      case RemovedFromList _ -> "RemovedFromList";
     };
   }
 

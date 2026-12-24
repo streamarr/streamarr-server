@@ -314,7 +314,7 @@
           ]
         },
         "placement": {
-          "__typename": "NotInList",
+          "__typename": "RemovedFromList",
           "nodeId": "i05"
         }
       },
@@ -405,7 +405,7 @@
           ]
         },
         "placement": {
-          "__typename": "NotInList",
+          "__typename": "RemovedFromList",
           "nodeId": "head"
         }
       }
@@ -594,7 +594,7 @@
       "name": "explicit nonmembership removes only the named item",
       "placements": [
         {
-          "__typename": "NotInList",
+          "__typename": "RemovedFromList",
           "nodeId": "a"
         }
       ],
@@ -608,7 +608,7 @@
       "placements": [
         null,
         {
-          "__typename": "NotInList",
+          "__typename": "RemovedFromList",
           "nodeId": "b"
         }
       ],
@@ -633,7 +633,7 @@
           "node": null
         },
         {
-          "__typename": "NotInList",
+          "__typename": "RemovedFromList",
           "nodeId": "b"
         }
       ],
@@ -647,7 +647,7 @@
       "placements": [
         null,
         {
-          "__typename": "NotInList",
+          "__typename": "RemovedFromList",
           "nodeId": "b"
         }
       ],
@@ -674,11 +674,11 @@
       "name": "an ancestor error protects every placement",
       "placements": [
         {
-          "__typename": "NotInList",
+          "__typename": "RemovedFromList",
           "nodeId": "a"
         },
         {
-          "__typename": "NotInList",
+          "__typename": "RemovedFromList",
           "nodeId": "b"
         }
       ],
@@ -697,7 +697,7 @@
       "name": "an item error does not block usable membership",
       "placements": [
         {
-          "__typename": "NotInList",
+          "__typename": "RemovedFromList",
           "nodeId": "a"
         }
       ],

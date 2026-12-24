@@ -182,8 +182,8 @@ class RecentlyAddedResolverTest {
   }
 
   @Test
-  @DisplayName("Should say that a movie is not in the list when its last file is gone")
-  void shouldSayThatAMovieIsNotInTheListWhenItsLastFileIsGone() {
+  @DisplayName("Should remove a movie from the list when its last file is gone")
+  void shouldRemoveAMovieFromTheListWhenItsLastFileIsGone() {
     var library = LIBRARIES.save(LibraryFixtureCreator.buildFakeLibrary());
     var movie = playableMovie(library);
 
@@ -199,7 +199,7 @@ class RecentlyAddedResolverTest {
             assertThat(changeIn(change))
                 .containsEntry(
                     "placement",
-                    Map.of("__typename", "NotInList", "nodeId", movie.getId().toString()));
+                    Map.of("__typename", "RemovedFromList", "nodeId", movie.getId().toString()));
           });
     }
   }
@@ -246,7 +246,7 @@ class RecentlyAddedResolverTest {
                 placement {
                   __typename
                   ... on RecentlyAddedEdge { node { id } }
-                  ... on NotInList { nodeId }
+                  ... on RemovedFromList { nodeId }
                 }
               }
             }

@@ -132,7 +132,7 @@ class SubscriptionContractTest {
         .contains("selected Profile")
         .contains("ViewProfileActivity")
         .contains("continueWatching")
-        .contains("NotInList");
+        .contains("RemovedFromList");
   }
 
   @Test
@@ -187,9 +187,9 @@ class SubscriptionContractTest {
       textBlock =
           """
           ActiveStreamChange        | ActiveStream, EndedActiveStream
-          ContinueWatchingPlacement | ContinueWatchingEdge, NotInList
-          LibraryItemPlacement      | MediaEdge, NotInList
-          RecentlyAddedPlacement    | RecentlyAddedEdge, NotInList
+          ContinueWatchingPlacement | ContinueWatchingEdge, RemovedFromList
+          LibraryItemPlacement      | MediaEdge, RemovedFromList
+          RecentlyAddedPlacement    | RecentlyAddedEdge, RemovedFromList
           """)
   @DisplayName("Should give a removal its own type when a change can remove an item")
   void shouldGiveARemovalItsOwnTypeWhenAChangeCanRemoveAnItem(String union, String members) {
@@ -199,7 +199,7 @@ class SubscriptionContractTest {
   }
 
   @ParameterizedTest(name = "Should name what is gone by {1} in {0}")
-  @CsvSource({"EndedActiveStream, playbackSessionId", "NotInList, nodeId"})
+  @CsvSource({"EndedActiveStream, playbackSessionId", "RemovedFromList, nodeId"})
   @DisplayName("Should name what is gone by its id alone when a change removes an item")
   void shouldNameWhatIsGoneByItsIdAloneWhenAChangeRemovesAnItem(String type, String id) {
     assertThat(objectType(type).getFieldDefinitions())

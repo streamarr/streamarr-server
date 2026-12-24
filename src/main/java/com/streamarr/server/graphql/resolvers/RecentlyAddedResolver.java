@@ -19,8 +19,8 @@ import com.streamarr.server.graphql.cursor.ConnectionArguments;
 import com.streamarr.server.graphql.cursor.PositionCursorCodec;
 import com.streamarr.server.graphql.cursor.RelayConnectionAdapter;
 import com.streamarr.server.graphql.dto.ListPlacement;
-import com.streamarr.server.graphql.dto.NotInList;
 import com.streamarr.server.graphql.dto.OrderedEdge;
+import com.streamarr.server.graphql.dto.RemovedFromList;
 import com.streamarr.server.graphql.subscriptions.LibraryContentsBroadcasters;
 import com.streamarr.server.services.authorization.AuthorizationService;
 import com.streamarr.server.services.events.library.RecentlyAddedMediaChangedEvent;
@@ -103,7 +103,7 @@ public class RecentlyAddedResolver {
       return CompletableFuture.completedFuture(
           row.<ListPlacement>map(
                   shown -> connections.toEdge(shown, list, RecentlyAddedResolver::orderAt))
-              .orElseGet(() -> new NotInList(change.itemId())));
+              .orElseGet(() -> new RemovedFromList(change.itemId())));
     } catch (DataAccessException | TransactionException failure) {
       return CompletableFuture.failedFuture(failure);
     }
@@ -113,7 +113,7 @@ public class RecentlyAddedResolver {
   public String placementType(ListPlacement placement) {
     return switch (placement) {
       case OrderedEdge<?> _ -> "RecentlyAddedEdge";
-      case NotInList _ -> "NotInList";
+      case RemovedFromList _ -> "RemovedFromList";
     };
   }
 

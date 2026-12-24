@@ -30,8 +30,8 @@ type RecentlyAddedMediaChange {
     placement: RecentlyAddedPlacement
 }
 
-"The media's edge in the list, or NotInList."
-union RecentlyAddedPlacement = RecentlyAddedEdge | NotInList
+"The media's edge in the list, or RemovedFromList."
+union RecentlyAddedPlacement = RecentlyAddedEdge | RemovedFromList
 
 extend type Subscription {
     "Committed changes for a selected Profile with ViewProfileActivity. Library removal completes the operation."
