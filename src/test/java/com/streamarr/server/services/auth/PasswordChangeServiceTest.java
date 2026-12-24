@@ -17,6 +17,7 @@ import com.streamarr.server.fakes.FakeRefreshTokenRepository;
 import com.streamarr.server.fakes.FakeUserAccountRepository;
 import com.streamarr.server.fixtures.AccountFixture;
 import com.streamarr.server.fixtures.AuthenticatedIdentityFixture;
+import com.streamarr.server.fixtures.UnusableSession;
 import com.streamarr.server.properties.AuthTokenProperties;
 import java.time.Clock;
 import java.time.Duration;
@@ -27,6 +28,8 @@ import java.util.UUID;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.EnumSource;
 import org.springframework.security.crypto.password.PasswordEncoder;
 
 @Tag("UnitTest")
@@ -103,6 +106,24 @@ class PasswordChangeServiceTest {
     assertThatThrownBy(() -> service.changePassword(identity, command))
         .isInstanceOf(AuthenticationRequiredException.class);
     assertThat(tokenRepository.findAll()).isEmpty();
+  }
+
+  @ParameterizedTest(name = "{0}")
+  @EnumSource(UnusableSession.class)
+  @DisplayName("Should check no password when the caller's session cannot change it")
+  void shouldCheckNoPasswordWhenCallerSessionCannotChangeIt(UnusableSession unusable) {
+    var currentPassword = UUID.randomUUID().toString();
+    var account =
+        accountRepository.save(
+            AccountFixture.defaultAccountBuilder()
+                .passwordHash(passwordEncoder.encode(currentPassword))
+                .build());
+    var identity = identity(account.getId(), unusable.saveFor(account.getId(), sessionRepository));
+    var command = commandBuilder().currentPassword(currentPassword).build();
+
+    assertThatThrownBy(() -> service.changePassword(identity, command))
+        .isInstanceOf(AuthenticationRequiredException.class);
+    assertThat(credentialAttempts.attempts()).isEmpty();
   }
 
   @Test
@@ -261,6 +282,7 @@ class PasswordChangeServiceTest {
   private PasswordChangeService serviceHashingWith(PasswordEncoder hashingEncoder) {
     return new PasswordChangeService(
         accountRepository,
+        sessionRepository,
         completionService,
         new AccountPasswordVerifier(
             passwordEncoder,

@@ -16,6 +16,7 @@ import com.streamarr.server.fakes.FakeUserAccountRepository;
 import com.streamarr.server.fakes.PlainPasswordEncoder;
 import com.streamarr.server.fixtures.AccountFixture;
 import com.streamarr.server.fixtures.AuthenticatedIdentityFixture;
+import com.streamarr.server.fixtures.UnusableSession;
 import java.time.Clock;
 import java.time.Instant;
 import java.time.ZoneOffset;
@@ -24,6 +25,8 @@ import java.util.UUID;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.EnumSource;
 import org.springframework.transaction.support.TransactionTemplate;
 
 @Tag("UnitTest")
@@ -35,6 +38,7 @@ class RecoveryCodeServiceTest {
   private final FakeSecurityAuditEventRepository audit = new FakeSecurityAuditEventRepository();
   private final OpaqueOneTimeCodes codes = new OpaqueOneTimeCodes();
   private final PlainPasswordEncoder encoder = new PlainPasswordEncoder();
+  private final FakeCredentialAttemptRepository journal = new FakeCredentialAttemptRepository();
   private final RecoveryCodeService service =
       new RecoveryCodeService(
           accounts,
@@ -42,8 +46,7 @@ class RecoveryCodeServiceTest {
           new AccountPasswordVerifier(
               encoder,
               new PasswordTimingEqualizer(encoder),
-              new FakeCredentialAttemptRepository()
-                  .gate(Clock.fixed(Instant.EPOCH, ZoneOffset.UTC))),
+              journal.gate(Clock.fixed(Instant.EPOCH, ZoneOffset.UTC))),
           new RecoveryCodeIssuer(accounts, audit, codes),
           new TransactionTemplate(new FakeTransactionManager()));
   private final UUID accountId =
@@ -100,32 +103,20 @@ class RecoveryCodeServiceTest {
     assertThat(audit.entries()).isEmpty();
   }
 
-  @Test
-  @DisplayName("Should refuse code issuance when the session belongs to another Account")
-  void shouldRefuseCodeIssuanceWhenSessionBelongsToAnotherAccount() {
-    var other =
-        accounts.save(AccountFixture.defaultAccountBuilder().email("other@example.com").build());
-    var session = sessions.save(AuthSession.builder().accountId(other.getId()).build());
-    var caller = identity(session).build();
+  @ParameterizedTest(name = "{0}")
+  @EnumSource(UnusableSession.class)
+  @DisplayName("Should check no password when the caller's session cannot issue a code")
+  void shouldCheckNoPasswordWhenCallerSessionCannotIssueCode(UnusableSession unusable) {
+    var caller =
+        AuthenticatedIdentityFixture.accountScopedBuilder()
+            .accountId(accountId)
+            .authSessionId(unusable.saveFor(accountId, sessions))
+            .build();
     var command = verification(PASSWORD);
 
     assertThatThrownBy(() -> service.replace(caller, command))
         .isInstanceOf(AuthenticationRequiredException.class);
-    assertThat(audit.entries()).isEmpty();
-  }
-
-  @Test
-  @DisplayName(
-      "Should refuse code issuance when the session has a Device registration absent from the token")
-  void shouldRefuseCodeIssuanceWhenSessionHasDeviceRegistrationAbsentFromToken() {
-    var session =
-        sessions.save(
-            AuthSession.builder().accountId(accountId).registrationId(UUID.randomUUID()).build());
-    var caller = identity(session).build();
-    var command = verification(PASSWORD);
-
-    assertThatThrownBy(() -> service.replace(caller, command))
-        .isInstanceOf(AuthenticationRequiredException.class);
+    assertThat(journal.attempts()).isEmpty();
     assertThat(audit.entries()).isEmpty();
   }
 

@@ -22,6 +22,10 @@ public class RecoveryCodeService {
       throw new DeviceBoundSessionException();
     }
 
+    sessions
+        .findById(identity.authSessionId())
+        .filter(session -> session.mayManagePasswordOf(identity.accountId()))
+        .orElseThrow(AuthenticationRequiredException::new);
     var account =
         accounts.findById(identity.accountId()).orElseThrow(AuthenticationRequiredException::new);
     var expectedHash = account.getPasswordHash();
@@ -33,8 +37,7 @@ public class RecoveryCodeService {
 
       sessions
           .lockById(identity.authSessionId())
-          .filter(session -> session.getAccountId().equals(identity.accountId()))
-          .filter(session -> session.getRegistrationId() == null && session.getRevokedAt() == null)
+          .filter(session -> session.mayManagePasswordOf(identity.accountId()))
           .orElseThrow(AuthenticationRequiredException::new);
       return issuer.issue(identity.accountId(), "issueRecoveryCode");
     });

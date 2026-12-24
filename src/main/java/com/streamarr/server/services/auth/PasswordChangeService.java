@@ -2,6 +2,7 @@ package com.streamarr.server.services.auth;
 
 import com.streamarr.server.exceptions.AuthenticationRequiredException;
 import com.streamarr.server.exceptions.DeviceBoundSessionException;
+import com.streamarr.server.repositories.auth.AuthSessionRepository;
 import com.streamarr.server.repositories.auth.UserAccountRepository;
 import java.util.Optional;
 import lombok.RequiredArgsConstructor;
@@ -17,6 +18,7 @@ import org.springframework.stereotype.Service;
 public class PasswordChangeService {
 
   private final UserAccountRepository userAccountRepository;
+  private final AuthSessionRepository sessionRepository;
   private final PasswordChangeCompletionService completionService;
   private final AccountPasswordVerifier passwordVerifier;
   private final PasswordEncoder passwordEncoder;
@@ -27,6 +29,10 @@ public class PasswordChangeService {
       throw new DeviceBoundSessionException();
     }
 
+    sessionRepository
+        .findById(identity.authSessionId())
+        .filter(session -> session.mayManagePasswordOf(identity.accountId()))
+        .orElseThrow(AuthenticationRequiredException::new);
     var account =
         userAccountRepository
             .findById(identity.accountId())
