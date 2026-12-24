@@ -73,9 +73,10 @@ Rules for the next writer:
 
 - Lock several rows of one table in one statement with `ORDER BY` the id. Take the
   strongest lock you need at once, because a later upgrade can deadlock.
-- Lock early what a later statement locks for you. A foreign key check locks the parent
-  row. A delete locks the rows that it cascades to or clears. The deferred checks lock
-  Household guards at commit, one event at a time.
+- Lock early what a later statement locks for you, and no other row: an extra lock can
+  make a safe pair unsafe. A foreign key check locks the parent row. A delete locks the
+  rows that it cascades to or clears. The deferred checks lock Household guards at
+  commit, one event at a time.
 - Hold the Profile before you write its ProfileManagers, their invitations or its shares.
 - Lock first, then read what you decide on. The guards keep the Profiles that are
   available in a Household unchanged, so read those after you hold the guards.
@@ -85,23 +86,18 @@ Rules for the next writer:
 - Test each pair of writers in both arrival orders with `WriterRace`
   (`AccountRemovalLockOrderIT`, `PasswordChangeLockOrderIT`).
 
-`UserAccountRepositoryCustomImpl.lockForDeletion` shows the whole order. Profile selection,
-password change, Account transfer, Account deletion, language preferences and the issue
-of a LINK invitation follow it. An Account transfer that ends access still revokes Devices
-after it locked sessions.
+Profile selection, password change, Account transfer, Account deletion, language
+preferences and the issue of a LINK invitation follow this order, with these exceptions:
 
-These writers do not follow it yet. Two of them, or one of them and a writer above, can
-still deadlock:
+- Account deletion takes the full lock on its Account after the Devices.
+- Account deletion that keeps the Profile grants the replacement manager before it locks
+  its Account.
+- Account transfer that ends access revokes Devices after it locked sessions.
+- Password change and the issue of a LINK invitation lock a Household late, through the
+  foreign key of a row that they insert.
 
-- Household deletion, which locks the Household first
-- Profile deletion, administrative Profile deletion and Profile transfer
-- Disabling, enabling and renaming an Account, and granting and revoking ServerAdmin
-- Accepting an Account invitation, except that a LINK acceptance locks the Profile first
-  and the guards after the shares
-- Inviting, accepting, granting and removing a ProfileManager, and Profile policy changes
-- Ending a Profile share
-- Issuing and redeeming a password reset code
-- Sign-out, Device pairing, Device revocation and the ESN block
+No other identity writer follows it yet. Two of them, or one of them and a writer above,
+can still deadlock.
 
 ## Flyway and audit columns
 
