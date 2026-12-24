@@ -3,6 +3,7 @@ package com.streamarr.server.services.auth;
 import static com.streamarr.server.support.PostgresLockTestSupport.awaitBlockedBackendPid;
 import static com.streamarr.server.support.PostgresLockTestSupport.backendPid;
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 import com.streamarr.server.AbstractIntegrationTest;
 import com.streamarr.server.exceptions.TooManyDeviceAttemptsException;
@@ -11,6 +12,8 @@ import com.streamarr.server.repositories.auth.DeviceAuthorizationRepository;
 import com.streamarr.server.support.AuthTestSupport;
 import com.streamarr.server.support.AuthTestSupportConfig;
 import com.streamarr.server.support.TestFixtureWork;
+import java.sql.Connection;
+import java.sql.SQLException;
 import java.time.Instant;
 import java.util.ArrayList;
 import java.util.concurrent.Callable;
@@ -28,6 +31,7 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.parallel.ResourceLock;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.context.annotation.Import;
+import org.springframework.dao.PessimisticLockingFailureException;
 
 /**
  * The outstanding-code cap is advertised as a hard global limit, and it is the only thing bounding
@@ -67,11 +71,7 @@ class DeviceIssuanceCapConcurrencyIT extends AbstractIntegrationTest {
     try (var executor = TestFixtureWork.newExecutorRunningAsTestFixtureActor();
         var holder = dataSource.getConnection();
         var observer = dataSource.getConnection()) {
-      holder.setAutoCommit(false);
-      try (var statement = holder.prepareStatement("SELECT pg_advisory_xact_lock(?)")) {
-        statement.setLong(1, 0x5354524D_44455601L);
-        statement.execute();
-      }
+      holdIssuanceLock(holder);
 
       var issuance =
           executor.submit(() -> deviceAuthorizationService.issue("Waiting TV", "waiting-esn"));
@@ -84,6 +84,29 @@ class DeviceIssuanceCapConcurrencyIT extends AbstractIntegrationTest {
 
       assertThat(issuance.get(10, TimeUnit.SECONDS).deviceCode()).isNotBlank();
       assertThat(authorizationRepository.countOutstanding(Instant.now())).isEqualTo(1);
+    }
+  }
+
+  @Test
+  @DisplayName("Should give up within the lock timeout when another issuance stays stuck")
+  void shouldGiveUpWithinLockTimeoutWhenAnotherIssuanceStaysStuck() throws Exception {
+    try (var executor = TestFixtureWork.newExecutorRunningAsTestFixtureActor();
+        var holder = dataSource.getConnection()) {
+      holdIssuanceLock(holder);
+
+      var issuance =
+          executor.submit(() -> deviceAuthorizationService.issue("Waiting TV", "waiting-esn"));
+      try {
+        // Longer than the 5 s issuance lock timeout and shorter than the server-wide 30 s.
+        assertThatThrownBy(() -> issuance.get(15, TimeUnit.SECONDS))
+            .isInstanceOf(ExecutionException.class)
+            .cause()
+            .isInstanceOf(PessimisticLockingFailureException.class);
+      } finally {
+        holder.rollback();
+      }
+
+      assertThat(authorizationRepository.countOutstanding(Instant.now())).isZero();
     }
   }
 
@@ -129,5 +152,13 @@ class DeviceIssuanceCapConcurrencyIT extends AbstractIntegrationTest {
         .allSatisfy(
             failure -> assertThat(failure).isInstanceOf(TooManyDeviceAttemptsException.class));
     assertThat(authorizationRepository.countOutstanding(Instant.now())).isEqualTo(cap);
+  }
+
+  private static void holdIssuanceLock(Connection holder) throws SQLException {
+    holder.setAutoCommit(false);
+    try (var statement = holder.prepareStatement("SELECT pg_advisory_xact_lock(?)")) {
+      statement.setLong(1, 0x5354524D_44455601L);
+      statement.execute();
+    }
   }
 }
