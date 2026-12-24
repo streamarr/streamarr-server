@@ -214,11 +214,6 @@ public class StreamSession {
         .map(RenditionName::name);
   }
 
-  /** The audio tracks that only a replacement plays, as {@link StreamSessionFacts} says. */
-  public List<ReplacementAudioTrack> getReplacementAudioTracks() {
-    return facts().replacementAudioTracks();
-  }
-
   public boolean isOwnedBy(UUID candidateProfileId) {
     return authority.profileId().equals(candidateProfileId);
   }
