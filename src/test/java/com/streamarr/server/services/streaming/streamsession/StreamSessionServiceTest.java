@@ -9262,24 +9262,6 @@ class StreamSessionServiceTest {
 
   @Test
   @DisplayName(
-      "Should not ask for room when a new viewer whose copy started asks for a lower variant's"
-          + " initialization segment")
-  void shouldNotAskForRoomWhenAViewerWhoseCopyStartedAsksForALowerVariantsInit() {
-    // The copy is first in its playlist and runs, so 720p's initialization request is no reason to
-    // ask the worker, which runs its maximum number of encodes.
-    var copy = createSession(seedMediaFile().getId(), UUID.randomUUID(), defaultOptions());
-    transcodeExecutor.limitEncodes(ExecutionTargetId.LOCAL, 0);
-    transcodeExecutor.makeRoomOn(ExecutionTargetId.LOCAL);
-    storeFirstSegmentsAsEachLadderVariantStarts();
-
-    var delivery = coordinator.deliver(copy.getRegistration(), "720p", "720p/init.mp4");
-
-    assertThat(delivery).isInstanceOf(SegmentDelivery.Unrecoverable.class);
-    assertThat(transcodeExecutor.isRunning(copy.getRegistration(), "720p")).isFalse();
-  }
-
-  @Test
-  @DisplayName(
       "Should keep the lower variant that creation started when the player requests the copy's"
           + " initialization segment and the worker holds no more copies")
   void shouldKeepTheLowerVariantThatCreationStartedWhenTheRequestedCopyFindsNoPlace() {

@@ -112,18 +112,6 @@ class OpenTrackSwitchTest {
 
   @Test
   @DisplayName(
-      "Should remember its failed lower variant only when it starts beside the replaced one")
-  void shouldRememberItsFailedLowerVariantOnlyWhenItStartsBesideTheReplacedOne() {
-    var failed = besideTheReplacedCopy().withAFailedLowerVariant();
-    var starting = starting();
-
-    assertThat(failed.beside())
-        .hasValueSatisfying(beside -> assertThat(beside.lowerVariantFailed()).isTrue());
-    assertThat(starting.withAFailedLowerVariant()).isEqualTo(starting);
-  }
-
-  @Test
-  @DisplayName(
       "Should keep its stream session failed when that stream session stores a segment afterwards")
   void shouldKeepItsStreamSessionFailedWhenThatStreamSessionStoresASegmentAfterwards() {
     var failed = besideTheReplacedCopy().failedBeside();

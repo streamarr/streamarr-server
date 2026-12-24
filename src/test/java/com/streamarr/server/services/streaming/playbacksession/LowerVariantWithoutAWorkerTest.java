@@ -110,6 +110,27 @@ class LowerVariantWithoutAWorkerTest {
     assertThatTheNextRequestStartsTheLowerVariantOn(ExecutionTargetId.LOCAL, copy);
   }
 
+  // The copy is first in its playlist and plays, so an initialization request for a variant below
+  // it asks no full worker for room (ADR 0089).
+  @Test
+  @DisplayName(
+      "Should keep the copy and not ask for room when a viewer whose copy plays asks for a lower"
+          + " variant's initialization segment and the only worker is full")
+  void shouldKeepTheCopyAndNotAskForRoomWhenALowerVariantsInitFindsTheWorkerFull() {
+    var copy = server.startAnHdr10CopyBesideLowerVariants(command);
+    var registration = registrationOf(copy);
+    workers.limitEncodes(ExecutionTargetId.LOCAL, 0);
+    workers.makeRoomOn(ExecutionTargetId.LOCAL);
+
+    var refused = rig.coordinator().deliver(registration, "720p", "720p/init.mp4");
+
+    assertThat(refused).isEqualTo(UNAVAILABLE);
+    assertThat(workers.isRunning(registration, "720p")).isFalse();
+    assertThatNothingReplaced(copy);
+    workers.limitEncodes(ExecutionTargetId.LOCAL, 1);
+    assertThatTheNextRequestStartsTheLowerVariantOn(ExecutionTargetId.LOCAL, copy);
+  }
+
   // The copy alone would play above the budget that the ServerAdmin set.
   @ParameterizedTest
   @EnumSource
