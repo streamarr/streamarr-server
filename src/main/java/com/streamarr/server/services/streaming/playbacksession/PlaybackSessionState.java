@@ -677,12 +677,10 @@ record PlaybackSessionState(
   }
 
   // The copy's own job attempts would name the same copied streams without samples, so that failure
-  // is never a lower variant's alone. No stream session can replace the one of a playback session
-  // started again, so a terminal failure ends it (ADR 0119).
+  // is never a lower variant's alone.
   private Optional<LowerVariantEncode> lowerVariantThatFailed(
       StreamSessionFailure failure, ReportedStreamSession reported) {
-    if (origin.startedAgain()
-        || failure instanceof StreamSessionFailure.CopiedStreamsWithoutSamples) {
+    if (failure instanceof StreamSessionFailure.CopiedStreamsWithoutSamples) {
       return Optional.empty();
     }
 
@@ -845,8 +843,9 @@ record PlaybackSessionState(
       return this;
     }
 
-    // Without the declaration, only a terminal failure, which no format attempt follows, changes a
-    // playback session started again. The client's own recovery starts a new one (ADR 0119).
+    // Without the declaration, only a terminal failure of the copy or the encode, which no format
+    // attempt follows, changes a playback session started again. The client's own recovery starts a
+    // new one (ADR 0119).
     if (origin.startedAgain()
         && !(failure instanceof StreamSessionFailure.TranscodeFailedTerminally)) {
       return this;
