@@ -8,6 +8,7 @@ import com.streamarr.library.v1.LibraryEvent;
 import com.streamarr.librarywatcher.v1.FileChange;
 import com.streamarr.librarywatcher.v1.LibraryListReply;
 import com.streamarr.librarywatcher.v1.LibraryListRequest;
+import com.streamarr.notification.v1.NotificationEvent;
 import com.streamarr.playback.v1.PlaybackSessionProto.PlaybackSessionChanged;
 import com.streamarr.probe.v1.ProbeEvent;
 import com.streamarr.profile.v1.ProfileEvent;
@@ -28,6 +29,8 @@ public final class NatsSubject<T extends Message> {
       new NatsSubject<>("streamarr.artwork.events", ArtworkEvent.parser());
   public static final NatsSubject<LibraryEvent> LIBRARY_EVENTS =
       new NatsSubject<>("streamarr.library.events", LibraryEvent.parser());
+  public static final NatsSubject<NotificationEvent> NOTIFICATION_EVENTS =
+      new NatsSubject<>("streamarr.notification.events", NotificationEvent.parser());
   public static final NatsSubject<ProbeEvent> PROBE_EVENTS =
       new NatsSubject<>("streamarr.probe.events", ProbeEvent.parser());
   public static final NatsSubject<ProfileEvent> PROFILE_EVENTS =

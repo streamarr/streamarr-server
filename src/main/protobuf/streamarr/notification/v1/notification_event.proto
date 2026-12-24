@@ -1,0 +1,21 @@
+syntax = "proto3";
+
+package streamarr.notification.v1;
+
+import "streamarr/identity/v1/passport.proto";
+
+option java_multiple_files = true;
+option java_outer_classname = "NotificationEventProto";
+option java_package = "com.streamarr.notification.v1";
+
+message NotificationEvent {
+  string server_instance_id = 1;
+  oneof event {
+    NotificationsChanged notifications_changed = 2;
+  }
+}
+
+message NotificationsChanged {
+  streamarr.identity.v1.Passport passport = 1;
+  repeated string notification_ids = 2;
+}
