@@ -104,15 +104,18 @@ class PlaybackSessionStartConcurrencyTest {
     }
   }
 
-  // Both found the playback session that holds the ID, and learn at the same moment that it closed.
+  // Both found the playback session that holds the ID, and each removes it once it closed. The
+  // later removal must leave the start that took the ID.
   @ParameterizedTest(name = "{0} and {1}")
   @CsvSource({
     "BY_THE_CLIENT, BY_THE_CLIENT",
     "BY_THE_CLIENT, BY_A_STREAM_REQUEST",
     "BY_A_STREAM_REQUEST, BY_A_STREAM_REQUEST"
   })
-  @DisplayName("Should play one start and refuse the other when both use the same ID at once")
-  void shouldPlayOneStartAndRefuseTheOtherWhenBothUseTheSameIdAtOnce(
+  @DisplayName(
+      "Should play one start and refuse the other when both wait for the end of the playback"
+          + " session that holds their ID")
+  void shouldPlayOneStartAndRefuseTheOtherWhenBothWaitForTheEndOfTheOneThatHoldsTheirId(
       PlaybackStart one, PlaybackStart other) throws Exception {
     var earlier = startPlaybackBuilder().build();
     service.start(earlier);

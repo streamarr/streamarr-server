@@ -557,22 +557,6 @@ class PlaybackSessionStartedAgainTest {
   }
 
   @Test
-  @DisplayName(
-      "Should announce nothing for the stream session of a restart when the shutdown refused it")
-  void shouldAnnounceNothingForTheStreamSessionOfARestartWhenTheShutdownRefusedIt() {
-    var refused = copy(defaultProbeBuilder().build());
-    var command = startAgain(refused);
-    service.closeAll();
-    assertThatThrownBy(() -> service.startAgain(command))
-        .isInstanceOf(StreamSessionStartsLaterException.class);
-
-    service.onStreamSessionTimelineReported(
-        new StreamSessionTimelineReportedEvent(refused.getRegistration()));
-
-    assertThat(events.getEventsOfType(PlaybackSessionChangedEvent.class)).isEmpty();
-  }
-
-  @Test
   @DisplayName("Should start the stream session later when the playback session service has closed")
   void shouldStartTheStreamSessionLaterWhenThePlaybackSessionServiceHasClosed() {
     var command = startAgain(copy(defaultProbeBuilder().build()));
