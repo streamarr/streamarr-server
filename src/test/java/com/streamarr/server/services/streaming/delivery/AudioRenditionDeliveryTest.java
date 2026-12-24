@@ -322,7 +322,7 @@ class AudioRenditionDeliveryTest {
       "Should relocate the variant that creation started under the upload budget, and start no other"
           + " variant, when an audio rendition's segment lies far ahead of its job attempt and the"
           + " player has requested no video segment")
-  void shouldRelocateTheVariantThatTheBudgetStartedToAFarAudioSegmentBeforeAnyVideoRequest()
+  void shouldRelocateTheVariantThatTheBudgetStartedWhenAudioLiesFarAheadBeforeAnyVideoRequest()
       throws Exception {
     var sessionId = startedRenditionsSession("360p");
 

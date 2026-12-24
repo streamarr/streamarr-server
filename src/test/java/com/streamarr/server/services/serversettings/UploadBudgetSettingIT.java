@@ -58,8 +58,8 @@ class UploadBudgetSettingIT extends AbstractIntegrationTest {
   }
 
   @Test
-  @DisplayName("Should save the budget, read it back, and record the ServerAdmin who changed it")
-  void shouldSaveTheBudgetReadItBackAndRecordTheServerAdminWhoChangedIt() throws Exception {
+  @DisplayName("Should save the budget and record who changed it when a ServerAdmin sets it")
+  void shouldSaveTheBudgetAndRecordWhoChangedItWhenAServerAdminSetsIt() throws Exception {
     var bearer = authTestSupport.accountBearer(serverAdmin);
 
     mockMvc
@@ -132,9 +132,9 @@ class UploadBudgetSettingIT extends AbstractIntegrationTest {
 
   @Test
   @DisplayName(
-      "Should reject an upload speed below the range at internetUploadMegabitsPerSecond and keep"
-          + " the budget off")
-  void shouldRejectAnUploadSpeedBelowTheRangeAndKeepTheBudgetOff() throws Exception {
+      "Should reject the change at internetUploadMegabitsPerSecond and keep the budget off when the"
+          + " upload speed is below the range")
+  void shouldRejectTheChangeAndKeepTheBudgetOffWhenTheSpeedIsBelowTheRange() throws Exception {
     mockMvc
         .perform(
             graphqlRequest(
@@ -181,8 +181,8 @@ class UploadBudgetSettingIT extends AbstractIntegrationTest {
 
   @Test
   @DisplayName(
-      "Should keep an encoder preset change that commits while a budget change waits to write")
-  void shouldKeepAnEncoderPresetChangeThatCommitsWhileABudgetChangeWaitsToWrite() throws Exception {
+      "Should keep an encoder preset change when it commits while a budget change waits to write")
+  void shouldKeepAnEncoderPresetChangeWhenItCommitsWhileABudgetChangeWaits() throws Exception {
     var bearer = authTestSupport.accountBearer(serverAdmin);
     try (var holder = dataSource.getConnection();
         var observer = dataSource.getConnection()) {
