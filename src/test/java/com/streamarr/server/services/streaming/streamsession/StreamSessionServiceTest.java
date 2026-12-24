@@ -8028,6 +8028,63 @@ class StreamSessionServiceTest {
             "480p/stream.m3u8", "1080p/stream.m3u8", "720p/stream.m3u8", "360p/stream.m3u8");
   }
 
+  // ADR 0104: the server counts only the stream session with the highest average of each playback
+  // session.
+  @Test
+  @DisplayName(
+      "Should keep a variant that fits beside the higher average of another playback session's two"
+          + " stream sessions when it does not fit beside both")
+  void shouldKeepAVariantThatFitsBesideTheHigherAverageOfAnotherPlaybackSessionsTwoStreams() {
+    // The copy's 5 Mb/s leaves 2.2 Mb/s of the 7.2 Mb/s share, room for 480p (1.625 Mb/s) and not
+    // for 720p (3.125 Mb/s). The encode's 1.625 Mb/s would leave room for 720p, and both together
+    // for 360p alone.
+    var playbackSessionId = UUID.randomUUID();
+    createSessionOf(playbackSessionId);
+    probeResults.setDefaultProbe(encodedSourceProbe());
+    createSessionOf(playbackSessionId);
+    setInternetUploadMegabitsPerSecond(9);
+
+    var session = createEncodeSession();
+
+    assertThat(listedVariants(session)).containsExactly("480p/stream.m3u8", "360p/stream.m3u8");
+  }
+
+  @Test
+  @DisplayName(
+      "Should count the running stream session of another playback session when its suspended one"
+          + " has the higher average")
+  void shouldCountTheRunningStreamOfAnotherPlaybackSessionWhenItsSuspendedOneHasTheHigherAverage() {
+    // The running encode's 1.625 Mb/s leaves 4.775 Mb/s of the 6.4 Mb/s share, room for 720p
+    // (3.125 Mb/s) and not for 1080p (5.125 Mb/s). The suspended copy's 5 Mb/s would leave room for
+    // 360p alone, and a playback session that counts nothing would leave room for 1080p.
+    var playbackSessionId = UUID.randomUUID();
+    var suspended = createSessionOf(playbackSessionId);
+    producerLifecycle.suspendIfLastAccessedBefore(suspended.getRegistration(), Instant.MAX);
+    probeResults.setDefaultProbe(encodedSourceProbe());
+    createSessionOf(playbackSessionId);
+    setInternetUploadMegabitsPerSecond(8);
+
+    var session = createEncodeSession();
+
+    assertThat(listedVariants(session))
+        .containsExactly("480p/stream.m3u8", "720p/stream.m3u8", "360p/stream.m3u8");
+  }
+
+  @Test
+  @DisplayName(
+      "Should count the streams of every other playback session together against the upload budget")
+  void shouldCountTheStreamsOfEveryOtherPlaybackSessionTogetherAgainstTheUploadBudget() {
+    // The copy's 5 Mb/s and the other encode's 1.625 Mb/s leave 2.175 Mb/s of the 8.8 Mb/s share,
+    // room for 480p (1.625 Mb/s) and not for 720p (3.125 Mb/s), which would fit beside either one.
+    createSession(seedMediaFile().getId(), UUID.randomUUID(), defaultOptions());
+    createEncodeSession();
+    setInternetUploadMegabitsPerSecond(11);
+
+    var session = createEncodeSession();
+
+    assertThat(listedVariants(session)).containsExactly("480p/stream.m3u8", "360p/stream.m3u8");
+  }
+
   private StreamSession createSessionOf(UUID playbackSessionId) {
     return accepted(
         service.createSession(

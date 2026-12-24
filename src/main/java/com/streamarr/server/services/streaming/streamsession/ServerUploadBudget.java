@@ -162,13 +162,17 @@ public class ServerUploadBudget implements UploadBudget {
     return averages;
   }
 
-  // Each other counted stream session counts at the average bitrate of the variant that its player
-  // requests. One of the same playback session does not count, as during a track switch (ADR 0104).
+  // Each other playback session counts once, at the highest average bitrate that a player requests
+  // from one of its counted stream sessions. The session's own playback session does not count
+  // (ADR 0104).
   private long countedBeside(StreamSession session) {
-    return countedSessions()
-        .filter(other -> !other.getPlaybackSessionId().equals(session.getPlaybackSessionId()))
-        .mapToLong(this::requestedAverage)
-        .sum();
+    var averages =
+        countedSessions()
+            .filter(other -> !other.getPlaybackSessionId().equals(session.getPlaybackSessionId()))
+            .collect(
+                Collectors.toMap(
+                    StreamSession::getPlaybackSessionId, this::requestedAverage, Long::max));
+    return averages.values().stream().mapToLong(Long::longValue).sum();
   }
 
   private double internetStreamsBitrate() {
