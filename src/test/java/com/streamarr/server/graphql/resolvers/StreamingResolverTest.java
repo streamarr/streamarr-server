@@ -5878,8 +5878,10 @@ class StreamingResolverTest {
 
   @ParameterizedTest
   @EnumSource(UploadBudgetUse.class)
-  @DisplayName("Should expose whether and why the stream session counts against the upload budget")
-  void shouldExposeWhetherAndWhyTheStreamSessionCountsAgainstTheUploadBudget(UploadBudgetUse use) {
+  @DisplayName(
+      "Should expose whether and why the stream session counts against the upload budget when it"
+          + " plays HLS")
+  void shouldExposeWhetherAndWhyTheStreamSessionCountsWhenItPlaysHls(UploadBudgetUse use) {
     STUB_SERVICE.setNextResult(buildSession(UUID.randomUUID()));
     STUB_BUDGET.answer(use);
 
@@ -5907,8 +5909,9 @@ class StreamingResolverTest {
 
   @Test
   @DisplayName(
-      "Should expose whether a direct-play stream session counts against the upload budget")
-  void shouldExposeWhetherADirectPlayStreamSessionCountsAgainstTheUploadBudget() {
+      "Should expose whether the stream session counts against the upload budget when it plays"
+          + " directly")
+  void shouldExposeWhetherTheStreamSessionCountsAgainstTheUploadBudgetWhenItPlaysDirectly() {
     STUB_SERVICE.setNextResult(buildDirectPlaySession(UUID.randomUUID()));
     STUB_BUDGET.answer(UploadBudgetUse.COUNTED);
 
@@ -5968,8 +5971,8 @@ class StreamingResolverTest {
 
   @ParameterizedTest
   @EnumSource(NetworkRoute.class)
-  @DisplayName("Should start the stream session with the network route that the client attests")
-  void shouldStartTheStreamSessionWithTheNetworkRouteThatTheClientAttests(NetworkRoute route) {
+  @DisplayName("Should start the stream session with a network route when the client attests it")
+  void shouldStartTheStreamSessionWithANetworkRouteWhenTheClientAttestsIt(NetworkRoute route) {
     STUB_SERVICE.setNextResult(buildSession(UUID.randomUUID()));
     var attested = new ArrayList<NetworkRoute>();
     STUB_SERVICE.duringNextCreate(command -> attested.add(command.networkRoute()));
