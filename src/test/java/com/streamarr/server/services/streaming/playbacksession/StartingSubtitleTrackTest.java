@@ -237,9 +237,10 @@ class StartingSubtitleTrackTest {
           + " that names no subtitle track of the file runs")
   void shouldNameTheShutdownAndLeaveNoStreamSessionWhenTheServerShutsDownDuringARefusedStart() {
     var file = fileWith(subtitleTrack("hdmv_pgs_subtitle"));
+    var position = OptionalInt.of(1);
     whileTheNextStreamSessionStarts = playback::closeAll;
 
-    assertThatThrownBy(() -> startOn(file, OptionalInt.of(1)))
+    assertThatThrownBy(() -> startOn(file, position))
         .isInstanceOf(PlaybackSessionClosedException.class);
 
     assertThat(rig.streamingService().getAllSessions()).isEmpty();
