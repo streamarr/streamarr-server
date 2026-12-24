@@ -4,12 +4,17 @@ import java.util.UUID;
 import lombok.Builder;
 import lombok.NonNull;
 
+/**
+ * One credential check's target and source. Every identifier belongs to the target that a limit
+ * counts, and the address does not. A login by a known client counts toward that client's limit.
+ */
 @Builder
 public record CredentialAttemptMetadata(
     @NonNull CredentialKind kind,
     UUID accountId,
     UUID profileId,
     UUID credentialId,
+    UUID knownClientId,
     @NonNull String ipAddress) {
 
   public CredentialAttemptMetadata {
@@ -17,6 +22,13 @@ public record CredentialAttemptMetadata(
     shape.account().check(kind, accountId, "accountId");
     shape.profile().check(kind, profileId, "profileId");
     shape.credential().check(kind, credentialId, "credentialId");
+    if (knownClientId != null && kind != CredentialKind.ACCOUNT_LOGIN) {
+      throw new IllegalArgumentException(kind + " target must not carry knownClientId");
+    }
+
+    if (knownClientId != null && accountId == null) {
+      throw new IllegalArgumentException("A known client requires accountId");
+    }
   }
 
   public boolean isResolved() {
@@ -44,9 +56,10 @@ public record CredentialAttemptMetadata(
 
     static Shape of(CredentialKind kind) {
       return switch (kind) {
-        case ACCOUNT_LOGIN -> new Shape(Presence.OPTIONAL, Presence.ABSENT, Presence.ABSENT);
-        case ACCOUNT_PASSWORD_VERIFICATION, DEVICE_PAIRING_CODE ->
-            new Shape(Presence.REQUIRED, Presence.ABSENT, Presence.ABSENT);
+        case ACCOUNT_LOGIN -> new Shape(Presence.OPTIONAL, Presence.ABSENT, Presence.REQUIRED);
+        case ACCOUNT_PASSWORD_VERIFICATION ->
+            new Shape(Presence.REQUIRED, Presence.ABSENT, Presence.REQUIRED);
+        case DEVICE_PAIRING_CODE -> new Shape(Presence.REQUIRED, Presence.ABSENT, Presence.ABSENT);
         case PROFILE_PIN -> new Shape(Presence.REQUIRED, Presence.REQUIRED, Presence.ABSENT);
         case ACCOUNT_INVITATION_CODE, PASSWORD_RESET_CODE, PROFILE_MANAGER_INVITATION_CODE ->
             new Shape(Presence.ABSENT, Presence.ABSENT, Presence.OPTIONAL);

@@ -9,7 +9,6 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.cookie;
-import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.header;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
@@ -32,11 +31,13 @@ import com.streamarr.server.repositories.auth.ProfileRepository;
 import com.streamarr.server.repositories.auth.ServerBootstrapRepository;
 import com.streamarr.server.repositories.auth.UserAccountRepository;
 import com.streamarr.server.services.auth.AccessTokenIssuer;
+import com.streamarr.server.services.auth.KnownClientTokenService;
 import com.streamarr.server.services.auth.RefreshTokenService;
 import com.streamarr.server.services.auth.TokenClaims;
 import com.streamarr.server.services.auth.TokenContext;
 import com.streamarr.server.support.AuthTestSupport;
 import com.streamarr.server.support.AuthTestSupportConfig;
+import com.streamarr.server.support.CredentialAttemptSource;
 import com.streamarr.server.web.AuthCookies;
 import jakarta.servlet.http.Cookie;
 import java.time.Clock;
@@ -45,9 +46,12 @@ import java.time.Instant;
 import java.time.ZoneOffset;
 import java.time.temporal.ChronoUnit;
 import java.util.List;
+import java.util.Locale;
 import java.util.Optional;
 import java.util.UUID;
 import java.util.function.Consumer;
+import org.hamcrest.CustomTypeSafeMatcher;
+import org.hamcrest.Matcher;
 import org.jooq.DSLContext;
 import org.jooq.impl.DSL;
 import org.junit.jupiter.api.AfterEach;
@@ -60,6 +64,7 @@ import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.context.annotation.Import;
 import org.springframework.http.HttpHeaders;
 import org.springframework.http.MediaType;
+import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.mock.web.MockHttpServletResponse;
 import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.security.oauth2.jose.jws.SignatureAlgorithm;
@@ -94,6 +99,7 @@ class AuthEndpointsIT extends AbstractIntegrationTest {
   @Autowired private PasswordEncoder passwordEncoder;
 
   @Autowired private DSLContext dsl;
+  @Autowired private JdbcTemplate jdbcTemplate;
 
   @Autowired private ObjectMapper objectMapper;
 
@@ -107,6 +113,7 @@ class AuthEndpointsIT extends AbstractIntegrationTest {
   @Autowired private ServerBootstrapRepository serverBootstrapRepository;
 
   @Autowired private AuthTestSupport authTestSupport;
+  @Autowired private KnownClientTokenService knownClientTokens;
 
   @Autowired private TransactionTemplate transactionTemplate;
 
@@ -121,8 +128,11 @@ class AuthEndpointsIT extends AbstractIntegrationTest {
   private String setupEmail;
   private UserAccount emailAccount;
 
+  private final CredentialAttemptSource attemptSource = new CredentialAttemptSource();
+
   @AfterEach
   void deleteIdentityGraph() {
+    attemptSource.deleteAttempts(jdbcTemplate);
     dsl.deleteFrom(SERVER_BOOTSTRAP).execute();
     if (setupEmail != null) {
       userAccountRepository
@@ -424,8 +434,8 @@ class AuthEndpointsIT extends AbstractIntegrationTest {
   }
 
   @Test
-  @DisplayName("Should return both tokens in the body when setup omits cookie mode")
-  void shouldReturnBothTokensInBodyWhenSetupOmitsCookieMode() throws Exception {
+  @DisplayName("Should return every token in the body when setup omits cookie mode")
+  void shouldReturnEveryTokenInBodyWhenSetupOmitsCookieMode() throws Exception {
     setupEmail = "setup-" + UUID.randomUUID() + "@example.com";
 
     mockMvc
@@ -441,8 +451,23 @@ class AuthEndpointsIT extends AbstractIntegrationTest {
         .andExpect(status().isCreated())
         .andExpect(jsonPath("$.accessToken").isNotEmpty())
         .andExpect(jsonPath("$.refreshToken").isNotEmpty())
+        .andExpect(jsonPath("$.knownClientToken").value(knowsPasswordOf(setupEmail)))
         .andExpect(cookie().doesNotExist("streamarr_access"))
         .andExpect(cookie().doesNotExist("streamarr_refresh"));
+  }
+
+  /** Matches a known-client token for the password that the Account has now. */
+  private Matcher<String> knowsPasswordOf(String email) {
+    return new CustomTypeSafeMatcher<>("a known-client token for the current password") {
+      @Override
+      protected boolean matchesSafely(String token) {
+        var current = userAccountRepository.findByEmailIgnoreCase(email).orElseThrow();
+        return knownClientTokens
+            .verify(token)
+            .filter(it -> it.knowsPasswordOf(current))
+            .isPresent();
+      }
+    };
   }
 
   @Test
@@ -467,7 +492,9 @@ class AuthEndpointsIT extends AbstractIntegrationTest {
                 .content(loginBody(account.getEmail(), password)))
         .andExpect(status().isTooManyRequests())
         .andExpect(jsonPath("$.code").value("TOO_MANY_ATTEMPTS"))
-        .andExpect(header().exists(HttpHeaders.RETRY_AFTER));
+        .andExpect(result ->
+            assertThat(Integer.parseInt(result.getResponse().getHeader(HttpHeaders.RETRY_AFTER)))
+                .isBetween(1, 30));
   }
 
   @Test
@@ -1149,6 +1176,8 @@ class AuthEndpointsIT extends AbstractIntegrationTest {
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.accessToken").isNotEmpty())
                 .andExpect(jsonPath("$.refreshToken").isNotEmpty())
+                .andExpect(
+                    jsonPath("$.knownClientToken").value(knowsPasswordOf(account.getEmail())))
                 .andExpect(jsonPath("$.scope").value("account"))
                 .andReturn()
                 .getResponse()
@@ -1196,8 +1225,10 @@ class AuthEndpointsIT extends AbstractIntegrationTest {
             .andExpect(status().isOk())
             .andExpect(cookie().exists("streamarr_access"))
             .andExpect(cookie().exists("streamarr_refresh"))
+            .andExpect(cookie().exists(AuthCookies.knownClientCookie(account.getId())))
             .andExpect(jsonPath("$.accessToken").doesNotExist())
             .andExpect(jsonPath("$.refreshToken").doesNotExist())
+            .andExpect(jsonPath("$.knownClientToken").doesNotExist())
             .andReturn()
             .getResponse();
 
@@ -1779,11 +1810,15 @@ class AuthEndpointsIT extends AbstractIntegrationTest {
   }
 
   private String setupBody(String email) {
+    return setupBody(email, false);
+  }
+
+  private String setupBody(String email, boolean cookieMode) {
     return """
     {"email": "%s", "displayName": "Admin", "password": "%s", \
-    "householdName": "Home", "profileName": "Andrew", "cookieMode": false}
+    "householdName": "Home", "profileName": "Andrew", "cookieMode": %s}
     """
-        .formatted(email, SETUP_PASSWORD);
+        .formatted(email, SETUP_PASSWORD, cookieMode);
   }
 
   private String loginAndReturnRefreshToken() throws Exception {
@@ -1929,5 +1964,57 @@ class AuthEndpointsIT extends AbstractIntegrationTest {
   private static void assertUncacheable(MockHttpServletResponse response) {
     assertThat(response.getHeader(HttpHeaders.CACHE_CONTROL)).contains("no-store");
     assertThat(response.getHeader(HttpHeaders.PRAGMA)).isEqualTo("no-cache");
+  }
+
+  @Test
+  @DisplayName("Should give the same retry advice when an email has no Account")
+  void shouldGiveSameRetryAdviceWhenEmailHasNoAccount() throws Exception {
+    var email = "missing-" + UUID.randomUUID() + "@example.com";
+    for (var i = 0; i < 5; i++) {
+      mockMvc
+          .perform(
+              post("/api/auth/login")
+                  .with(remoteAddr(attemptSource.address()))
+                  .contentType(MediaType.APPLICATION_JSON)
+                  .content(loginBody(email, "wrong")))
+          .andExpect(status().isUnauthorized())
+          .andExpect(jsonPath("$.code").value("INVALID_CREDENTIALS"));
+    }
+
+    mockMvc
+        .perform(
+            post("/api/auth/login")
+                .with(remoteAddr(attemptSource.address()))
+                .contentType(MediaType.APPLICATION_JSON)
+                .content(loginBody(email.toUpperCase(Locale.ROOT), "wrong")))
+        .andExpect(status().isTooManyRequests())
+        .andExpect(jsonPath("$.code").value("TOO_MANY_ATTEMPTS"))
+        .andExpect(result ->
+            assertThat(Integer.parseInt(result.getResponse().getHeader(HttpHeaders.RETRY_AFTER)))
+                .isBetween(1, 30));
+  }
+
+  @Test
+  @DisplayName("Should give a browser only cookies when it completes setup")
+  void shouldGiveBrowserOnlyCookiesWhenItCompletesSetup() throws Exception {
+    setupEmail = "browser-" + UUID.randomUUID() + "@example.com";
+    var response =
+        mockMvc
+            .perform(
+                post("/api/auth/setup")
+                    .contentType(MediaType.APPLICATION_JSON)
+                    .content(setupBody(setupEmail, true)))
+            .andExpect(status().isCreated())
+            .andExpect(jsonPath("$.knownClientToken").doesNotExist())
+            .andExpect(jsonPath("$.accessToken").doesNotExist())
+            .andExpect(jsonPath("$.refreshToken").doesNotExist())
+            .andExpect(cookie().exists(AuthCookies.ACCESS_COOKIE))
+            .andExpect(cookie().exists(AuthCookies.REFRESH_COOKIE))
+            .andReturn()
+            .getResponse();
+
+    assertUncacheable(response);
+    var admin = userAccountRepository.findByEmailIgnoreCase(setupEmail).orElseThrow();
+    assertThat(response.getCookie(AuthCookies.knownClientCookie(admin.getId()))).isNotNull();
   }
 }

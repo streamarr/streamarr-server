@@ -96,11 +96,8 @@ class LifecycleConcurrencyIT extends AbstractIntegrationTest {
       var transfer =
           commitCompetitorWhileOperationWaits(
               CompetitorHoldsRows.builder()
-                  .competitorWrite(() ->
-                      assertThat(
-                              accountRepository.trySetPasswordHash(
-                                  mover.getId(), "concurrent-password"))
-                          .isTrue())
+                  .competitorWrite(
+                      () -> accountRepository.replacePassword(mover.getId(), "concurrent-password"))
                   .operation(() ->
                       accountLifecycleService.transferAccount(
                           authenticated(actor), transferTo(mover, destination)))

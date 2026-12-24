@@ -1,10 +1,16 @@
 package com.streamarr.server.controllers.auth;
 
 import com.streamarr.server.services.auth.AccessToken;
+import com.streamarr.server.services.auth.KnownClientToken;
+import java.util.List;
+import java.util.Optional;
+import java.util.function.Function;
+import java.util.stream.Stream;
 import lombok.Builder;
 import lombok.RequiredArgsConstructor;
 import org.springframework.http.HttpHeaders;
 import org.springframework.http.HttpStatus;
+import org.springframework.http.ResponseCookie;
 import org.springframework.http.ResponseEntity;
 import org.springframework.stereotype.Component;
 
@@ -21,17 +27,29 @@ public class AuthTokenResponseWriter {
           .body(
               body.accessToken(response.accessToken().value())
                   .refreshToken(response.rawRefreshToken())
+                  .knownClientToken(
+                      Optional.ofNullable(response.knownClientToken())
+                          .map(KnownClientToken::value)
+                          .orElse(null))
                   .build());
     }
 
     return ResponseEntity.status(response.status())
         .header(
             HttpHeaders.SET_COOKIE,
-            cookieWriter.accessCookie(response.accessToken().value()).toString())
-        .header(
-            HttpHeaders.SET_COOKIE,
-            cookieWriter.refreshCookie(response.rawRefreshToken()).toString())
+            cookiesOf(response).map(ResponseCookie::toString).toArray(String[]::new))
         .body(body.build());
+  }
+
+  private Stream<ResponseCookie> cookiesOf(RefreshResponse response) {
+    var session =
+        Stream.of(
+            cookieWriter.accessCookie(response.accessToken().value()),
+            cookieWriter.refreshCookie(response.rawRefreshToken()));
+    var knownClient =
+        Stream.ofNullable(response.knownClientToken()).map(cookieWriter::knownClientCookie);
+    return Stream.of(session, knownClient, response.expiredCookies().stream())
+        .flatMap(Function.identity());
   }
 
   /** Writes only the access credential, for scope changes or a superseded refresh replay. */
@@ -56,7 +74,16 @@ public class AuthTokenResponseWriter {
   /** Carries the raw refresh token to the writer once; neither string form renders it. */
   @Builder
   public record RefreshResponse(
-      HttpStatus status, AccessToken accessToken, String rawRefreshToken, boolean cookieMode) {
+      HttpStatus status,
+      AccessToken accessToken,
+      String rawRefreshToken,
+      KnownClientToken knownClientToken,
+      List<ResponseCookie> expiredCookies,
+      boolean cookieMode) {
+
+    public RefreshResponse {
+      expiredCookies = expiredCookies == null ? List.of() : List.copyOf(expiredCookies);
+    }
 
     public static class RefreshResponseBuilder {
 

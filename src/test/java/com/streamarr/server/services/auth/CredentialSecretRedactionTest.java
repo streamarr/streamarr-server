@@ -35,6 +35,7 @@ class CredentialSecretRedactionTest {
   private static final String CODE = "public-id.raw-code-secret";
   private static final String PASSWORD = "raw-password-secret";
   private static final String REFRESH_TOKEN = "raw-refresh-token-secret";
+  private static final String KNOWN_CLIENT_TOKEN = "raw-known-client-token-secret";
 
   @ParameterizedTest(name = "Should redact {0} when its value is rendered as text")
   @MethodSource("secretBearingValues")
@@ -81,25 +82,33 @@ class CredentialSecretRedactionTest {
             .password(PASSWORD)
             .cookieMode(false)
             .build();
-    var redeemRequest = new RedeemPasswordResetRequest(CODE, PASSWORD);
+    var redeemRequest = new RedeemPasswordResetRequest(CODE, PASSWORD, false);
     var accessToken = new AccessToken("access-token-secret", Instant.now(), TokenScope.ACCOUNT);
     var refreshResponse =
         AuthTokenResponseWriter.RefreshResponse.builder()
             .status(HttpStatus.OK)
             .accessToken(accessToken)
             .rawRefreshToken(REFRESH_TOKEN)
-            .cookieMode(false)
-            .build();
+            .knownClientToken(new KnownClientToken(accountId, KNOWN_CLIENT_TOKEN))
+            .cookieMode(false);
 
     return Stream.of(
         redaction(
             "token response refresh token",
-            refreshResponse,
+            refreshResponse.build(),
             secret("rawRefreshToken=REDACTED", REFRESH_TOKEN)),
         redaction(
             "token response builder",
-            AuthTokenResponseWriter.RefreshResponse.builder().rawRefreshToken(REFRESH_TOKEN),
+            refreshResponse,
             secret("rawRefreshToken=REDACTED", REFRESH_TOKEN)),
+        redaction(
+            "token response known-client token",
+            refreshResponse.build(),
+            secret("RefreshResponse[", KNOWN_CLIENT_TOKEN)),
+        redaction(
+            "token response builder known-client token",
+            refreshResponse,
+            secret("RefreshResponseBuilder[", KNOWN_CLIENT_TOKEN)),
         redaction(
             "invitation request builder code",
             AcceptInvitationRequest.builder().code(CODE).password(PASSWORD),

@@ -9,6 +9,7 @@ import java.time.Clock;
 import java.time.Duration;
 import java.time.Instant;
 import java.time.ZoneOffset;
+import java.util.UUID;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
@@ -30,6 +31,7 @@ class CredentialRetentionSchedulingTest {
     var metadata =
         CredentialAttemptMetadata.builder()
             .kind(CredentialKind.ACCOUNT_LOGIN)
+            .credentialId(UUID.randomUUID())
             .ipAddress("192.0.2.30")
             .build();
     repository.gate(Clock.fixed(now.minus(Duration.ofDays(31)), ZoneOffset.UTC)).reserve(metadata);

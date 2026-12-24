@@ -23,6 +23,7 @@ import com.streamarr.server.domain.auth.HouseholdRole;
 import com.streamarr.server.properties.AuthTokenProperties;
 import com.streamarr.server.properties.StreamingProperties;
 import com.streamarr.server.services.auth.AuthenticatedIdentity;
+import com.streamarr.server.services.auth.KnownClientTokenService;
 import com.streamarr.server.services.auth.PlaybackTokenIssuer;
 import com.streamarr.server.services.auth.TokenClaims;
 import com.streamarr.server.services.auth.TokenIdentityValidator;
@@ -169,6 +170,18 @@ class TokenCryptoConfigTest {
     assertRejectedForItsType(jwtDecoder, signedDecisions);
   }
 
+  @Test
+  @DisplayName("Should reject a known-client token when it arrives as an access token")
+  void shouldRejectKnownClientTokenWhenItArrivesAsAccessToken() {
+    var properties = properties(KEY_A, List.of());
+    var keys = config.tokenSigningKeys(properties);
+    var knownClientTokens =
+        new KnownClientTokenService(config.jwtEncoder(keys), keys, properties, Clock.systemUTC());
+    var token = knownClientTokens.issue(accountId, UUID.randomUUID()).value();
+
+    assertRejectedForItsType(decoder(keys), token);
+  }
+
   @ParameterizedTest
   @ValueSource(strings = {"JWT", "jwt", "Jwt"})
   @DisplayName("Should verify a token when its type names a JWT in any case")
@@ -179,11 +192,12 @@ class TokenCryptoConfigTest {
     assertThat(decoder(keys).decode(token).getSubject()).isEqualTo(accountId.toString());
   }
 
-  @Test
-  @DisplayName("Should reject a token when its type names signed decisions")
-  void shouldRejectATokenWhenItsTypeNamesSignedDecisions() {
+  @ParameterizedTest
+  @ValueSource(strings = {"signed-decisions+jwt", "known-client+jwt"})
+  @DisplayName("Should reject a token when its type names another token of this server")
+  void shouldRejectTokenWhenItsTypeNamesAnotherTokenOfThisServer(String type) {
     var keys = config.tokenSigningKeys(properties(KEY_A, List.of()));
-    var token = mint(typed(config.jwtEncoder(keys), "signed-decisions+jwt"));
+    var token = mint(typed(config.jwtEncoder(keys), type));
 
     assertRejectedForItsType(decoder(keys), token);
   }

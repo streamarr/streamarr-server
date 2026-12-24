@@ -4,6 +4,7 @@ import com.streamarr.server.domain.auth.CredentialAttemptAdmission;
 import com.streamarr.server.domain.auth.CredentialAttemptMetadata;
 import com.streamarr.server.domain.auth.CredentialAttemptReservation;
 import com.streamarr.server.domain.auth.CredentialAttemptResult;
+import com.streamarr.server.domain.auth.CredentialKind;
 import com.streamarr.server.exceptions.CredentialAttemptUnavailableException;
 import com.streamarr.server.exceptions.CredentialVerificationException;
 import com.streamarr.server.exceptions.TooManyAttemptsException;
@@ -145,6 +146,11 @@ public class CredentialAttemptGate {
 
   /** Identifiers only: the client address is observational and never belongs in a log line. */
   private static String describe(CredentialAttemptMetadata metadata) {
+    if (metadata.kind() == CredentialKind.ACCOUNT_LOGIN) {
+      return "kind=ACCOUNT_LOGIN accountId=%s knownClientId=%s"
+          .formatted(metadata.accountId(), metadata.knownClientId());
+    }
+
     return "kind=%s accountId=%s profileId=%s credentialId=%s"
         .formatted(
             metadata.kind(), metadata.accountId(), metadata.profileId(), metadata.credentialId());

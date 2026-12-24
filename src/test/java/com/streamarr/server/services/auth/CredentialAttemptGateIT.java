@@ -55,10 +55,12 @@ class CredentialAttemptGateIT extends AbstractIntegrationTest {
     var before = jdbcTemplate.queryForObject("SELECT clock_timestamp()", Timestamp.class);
     assertThat(before).isNotNull();
     var accountId = UUID.randomUUID();
+    var passwordRevision = UUID.randomUUID();
     var metadata =
         CredentialAttemptMetadata.builder()
             .kind(CredentialKind.ACCOUNT_LOGIN)
             .accountId(accountId)
+            .credentialId(passwordRevision)
             .ipAddress(IP_ADDRESS)
             .build();
 
@@ -80,7 +82,7 @@ class CredentialAttemptGateIT extends AbstractIntegrationTest {
         .containsEntry("credential_kind", "ACCOUNT_LOGIN")
         .containsEntry("account_id", accountId)
         .containsEntry("profile_id", null)
-        .containsEntry("credential_id", null)
+        .containsEntry("credential_id", passwordRevision)
         .containsEntry("ip_address", IP_ADDRESS)
         .containsEntry("result", "FAILED");
     var attemptedAt = ((Timestamp) row.get("attempted_at")).toInstant();
@@ -95,6 +97,7 @@ class CredentialAttemptGateIT extends AbstractIntegrationTest {
         CredentialAttemptMetadata.builder()
             .kind(CredentialKind.ACCOUNT_LOGIN)
             .accountId(UUID.randomUUID())
+            .credentialId(UUID.randomUUID())
             .ipAddress(IPV6_ADDRESS)
             .build();
 
@@ -116,6 +119,7 @@ class CredentialAttemptGateIT extends AbstractIntegrationTest {
         CredentialAttemptMetadata.builder()
             .kind(CredentialKind.ACCOUNT_LOGIN)
             .accountId(UUID.randomUUID())
+            .credentialId(UUID.randomUUID())
             .ipAddress(IP_ADDRESS)
             .build();
 
@@ -146,11 +150,11 @@ class CredentialAttemptGateIT extends AbstractIntegrationTest {
   @DisplayName(
       "Should fail closed when the journal cannot be locked for a target that resolves to no row")
   void shouldFailClosedWhenJournalCannotBeLockedForTargetThatResolvesToNoRow() throws Exception {
-    // An unknown email or code names no row, so nothing is advisory-locked; the journal write
-    // must still stop waiting at the lock_timeout instead of holding a pooled connection.
+    // An unknown code names no row, so nothing is advisory-locked; the journal write must still
+    // stop waiting at the lock_timeout instead of holding a pooled connection.
     var metadata =
         CredentialAttemptMetadata.builder()
-            .kind(CredentialKind.ACCOUNT_LOGIN)
+            .kind(CredentialKind.PASSWORD_RESET_CODE)
             .ipAddress(IP_ADDRESS)
             .build();
 
@@ -175,7 +179,7 @@ class CredentialAttemptGateIT extends AbstractIntegrationTest {
     var reservation =
         gate.reserve(
             CredentialAttemptMetadata.builder()
-                .kind(CredentialKind.ACCOUNT_LOGIN)
+                .kind(CredentialKind.PASSWORD_RESET_CODE)
                 .ipAddress(IP_ADDRESS)
                 .build());
 
@@ -188,10 +192,12 @@ class CredentialAttemptGateIT extends AbstractIntegrationTest {
   @DisplayName("Should fail closed when the target's advisory lock is held during completion")
   void shouldFailClosedWhenTargetsAdvisoryLockIsHeldDuringCompletion() throws Exception {
     var accountId = UUID.randomUUID();
+    var passwordRevision = UUID.randomUUID();
     var metadata =
         CredentialAttemptMetadata.builder()
             .kind(CredentialKind.ACCOUNT_LOGIN)
             .accountId(accountId)
+            .credentialId(passwordRevision)
             .ipAddress(IP_ADDRESS)
             .build();
     var reservation = gate.reserve(metadata);
@@ -201,7 +207,8 @@ class CredentialAttemptGateIT extends AbstractIntegrationTest {
       try (var statement =
           holder.prepareStatement(
               "SELECT pg_advisory_xact_lock(hashtextextended('credential-attempt:' || lower(?), 0))")) {
-        statement.setString(1, "ACCOUNT_LOGIN:" + accountId + ":null:null");
+        statement.setString(
+            1, "ACCOUNT_LOGIN:%s:null:%s:null".formatted(accountId, passwordRevision));
         statement.execute();
       }
 
@@ -229,6 +236,7 @@ class CredentialAttemptGateIT extends AbstractIntegrationTest {
         CredentialAttemptMetadata.builder()
             .kind(CredentialKind.ACCOUNT_LOGIN)
             .accountId(account.getId())
+            .credentialId(account.getPasswordRevision())
             .ipAddress(IP_ADDRESS)
             .build();
     gate.complete(gate.reserve(metadata), CredentialAttemptResult.FAILED);

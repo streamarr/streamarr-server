@@ -116,6 +116,7 @@ public class JooqCredentialAttemptRepository implements CredentialAttemptReposit
             CREDENTIAL_ATTEMPT.ACCOUNT_ID,
             CREDENTIAL_ATTEMPT.PROFILE_ID,
             CREDENTIAL_ATTEMPT.CREDENTIAL_ID,
+            CREDENTIAL_ATTEMPT.KNOWN_CLIENT_ID,
             CREDENTIAL_ATTEMPT.IP_ADDRESS,
             CREDENTIAL_ATTEMPT.ATTEMPTED_AT)
         .select(
@@ -125,6 +126,7 @@ public class JooqCredentialAttemptRepository implements CredentialAttemptReposit
                 DSL.val(metadata.accountId(), CREDENTIAL_ATTEMPT.ACCOUNT_ID.getDataType()),
                 DSL.val(metadata.profileId(), CREDENTIAL_ATTEMPT.PROFILE_ID.getDataType()),
                 DSL.val(metadata.credentialId(), CREDENTIAL_ATTEMPT.CREDENTIAL_ID.getDataType()),
+                DSL.val(metadata.knownClientId(), CREDENTIAL_ATTEMPT.KNOWN_CLIENT_ID.getDataType()),
                 ipAddress,
                 DSL.val(offsetOf(attemptedAt))))
         .execute();
@@ -191,7 +193,8 @@ public class JooqCredentialAttemptRepository implements CredentialAttemptReposit
         CREDENTIAL_ATTEMPT.CREDENTIAL_KIND.eq(generatedKind(metadata)),
         identifierCondition(CREDENTIAL_ATTEMPT.ACCOUNT_ID, metadata.accountId()),
         identifierCondition(CREDENTIAL_ATTEMPT.PROFILE_ID, metadata.profileId()),
-        identifierCondition(CREDENTIAL_ATTEMPT.CREDENTIAL_ID, metadata.credentialId()));
+        identifierCondition(CREDENTIAL_ATTEMPT.CREDENTIAL_ID, metadata.credentialId()),
+        identifierCondition(CREDENTIAL_ATTEMPT.KNOWN_CLIENT_ID, metadata.knownClientId()));
   }
 
   private static Condition identifierCondition(
@@ -218,12 +221,13 @@ public class JooqCredentialAttemptRepository implements CredentialAttemptReposit
     // Reservation and completion share this lock to keep history's two reads consistent.
     // Use the same identifiers as targetCondition.
     var key =
-        "%s:%s:%s:%s"
+        "%s:%s:%s:%s:%s"
             .formatted(
                 metadata.kind(),
                 metadata.accountId(),
                 metadata.profileId(),
-                metadata.credentialId());
+                metadata.credentialId(),
+                metadata.knownClientId());
     transactionLocks.lockNormalizedKey(LOCK_NAMESPACE, key, LOCK_TIMEOUT);
   }
 

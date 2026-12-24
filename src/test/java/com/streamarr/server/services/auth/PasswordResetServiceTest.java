@@ -9,21 +9,23 @@ import com.streamarr.server.domain.auth.CredentialAttemptResult;
 import com.streamarr.server.domain.auth.CredentialKind;
 import com.streamarr.server.domain.auth.PasswordResetCode;
 import com.streamarr.server.domain.auth.PasswordResetCodeStatus;
+import com.streamarr.server.domain.auth.SecurityAuditEntry;
 import com.streamarr.server.domain.auth.UserAccount;
 import com.streamarr.server.exceptions.InvalidOneTimeCodeException;
 import com.streamarr.server.exceptions.TooManyCredentialAttemptsException;
 import com.streamarr.server.fakes.FakeAuthSessionRepository;
 import com.streamarr.server.fakes.FakeCredentialAttemptRepository;
 import com.streamarr.server.fakes.FakePasswordResetCodeRepository;
+import com.streamarr.server.fakes.FakeSecurityAuditEventRepository;
 import com.streamarr.server.fakes.FakeTransactionManager;
 import com.streamarr.server.fakes.FakeUserAccountRepository;
 import com.streamarr.server.fakes.MutableClock;
 import com.streamarr.server.fakes.PlainPasswordEncoder;
 import com.streamarr.server.fixtures.AccountFixture;
 import com.streamarr.server.properties.CredentialCodeProperties;
+import com.streamarr.server.support.TokenTestSupport;
 import java.time.Duration;
 import java.time.Instant;
-import java.util.UUID;
 import java.util.concurrent.atomic.AtomicReference;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
@@ -49,7 +51,26 @@ class PasswordResetServiceTest {
   private final FakeCredentialAttemptRepository credentialAttempts =
       new FakeCredentialAttemptRepository();
 
-  private final PasswordResetService service = serviceUsing(accounts);
+  private final FakeSecurityAuditEventRepository audit = new FakeSecurityAuditEventRepository();
+  private final KnownClientTokenService knownClientTokens =
+      TokenTestSupport.knownClientTokens(clock);
+  private final PasswordResetService service =
+      new PasswordResetService(
+          resetCodes,
+          accounts,
+          sessions,
+          opaqueCodes,
+          audit,
+          credentialAttempts.gate(clock),
+          new PlainPasswordEncoder(),
+          knownClientTokens,
+          new TransactionTemplate(new FakeTransactionManager()),
+          CredentialCodeProperties.builder()
+              .invitationTtl(Duration.ofDays(7))
+              .passwordResetTtl(Duration.ofHours(1))
+              .replacementLockTimeout(Duration.ofSeconds(5))
+              .build(),
+          clock);
 
   private UserAccount account;
 
@@ -93,15 +114,19 @@ class PasswordResetServiceTest {
   }
 
   @Test
-  @DisplayName("Should fail loudly when the locked Account rejects the password write")
-  void shouldFailLoudlyWhenLockedAccountRejectsPasswordWrite() {
-    var serviceRefusingPasswordWrite =
-        serviceUsing(new PasswordWriteRefusingUserAccountRepository());
-    var code = pendingCode().code();
+  @DisplayName("Should return a token that knows the new password when a reset is redeemed")
+  void shouldReturnTokenThatKnowsNewPasswordWhenResetIsRedeemed() {
+    var earlier = knownClientTokens.issueFor(account);
 
-    assertThatThrownBy(() -> redeem(serviceRefusingPasswordWrite, code, "new password"))
-        .isInstanceOf(IllegalStateException.class)
-        .hasMessageContaining(account.getId().toString());
+    var issued = redeem(pendingCode().code(), "a brand new passphrase");
+
+    var after = accounts.findById(account.getId()).orElseThrow();
+    assertThat(issued.accountId()).isEqualTo(account.getId());
+    assertThat(knownClientTokens.verify(issued.value()))
+        .hasValueSatisfying(client -> assertThat(client.knowsPasswordOf(after)).isTrue());
+    assertThat(knownClientTokens.verify(earlier.value()))
+        .as("an earlier token knows the earlier password only")
+        .hasValueSatisfying(client -> assertThat(client.knowsPasswordOf(after)).isFalse());
   }
 
   @Test
@@ -208,29 +233,8 @@ class PasswordResetServiceTest {
     assertThat(accounts.findById(account.getId()).orElseThrow().getPasswordHash()).isEqualTo("old");
   }
 
-  private PasswordResetService serviceUsing(FakeUserAccountRepository accountRepository) {
-    return new PasswordResetService(
-        resetCodes,
-        accountRepository,
-        sessions,
-        opaqueCodes,
-        credentialAttempts.gate(clock),
-        new PlainPasswordEncoder(),
-        new TransactionTemplate(new FakeTransactionManager()),
-        CredentialCodeProperties.builder()
-            .invitationTtl(Duration.ofDays(7))
-            .passwordResetTtl(Duration.ofHours(1))
-            .replacementLockTimeout(Duration.ofSeconds(5))
-            .build(),
-        clock);
-  }
-
-  private void redeem(String code, String newPassword) {
-    redeem(service, code, newPassword);
-  }
-
-  private static void redeem(PasswordResetService target, String code, String newPassword) {
-    target.redeem(
+  private KnownClientToken redeem(String code, String newPassword) {
+    return service.redeem(
         RedeemPasswordResetCommand.builder()
             .code(code)
             .newPassword(newPassword)
@@ -249,19 +253,6 @@ class PasswordResetServiceTest {
             .secretDigest(issued.digest())
             .build());
     return issued;
-  }
-
-  /** The row is locked two statements earlier, so a zero-row password write cannot happen. */
-  private final class PasswordWriteRefusingUserAccountRepository extends FakeUserAccountRepository {
-
-    private PasswordWriteRefusingUserAccountRepository() {
-      save(account);
-    }
-
-    @Override
-    public boolean trySetPasswordHash(UUID accountId, String passwordHash) {
-      return false;
-    }
   }
 
   @Test
@@ -344,5 +335,21 @@ class PasswordResetServiceTest {
         .isInstanceOf(InvalidOneTimeCodeException.class);
 
     assertThat(credentialAttempts.attempts()).isEmpty();
+  }
+
+  @Test
+  @DisplayName("Should audit only the redeeming Account when a password reset code is redeemed")
+  void shouldAuditOnlyRedeemingAccountWhenPasswordResetCodeIsRedeemed() {
+    var issued = pendingCode();
+
+    redeem(issued.code(), "a new password");
+
+    assertThat(audit.entries())
+        .containsExactly(
+            SecurityAuditEntry.builder()
+                .operation("redeemPasswordReset")
+                .actorAccountId(account.getId())
+                .resource("accountId", account.getId())
+                .build());
   }
 }

@@ -237,7 +237,7 @@ class ClientAddressJournalingIT extends AbstractIntegrationTest {
                     {"code": "%s", "newPassword": "a brand new passphrase"}
                     """
                         .formatted(code)))
-        .andExpect(status().isNoContent());
+        .andExpect(status().isOk());
 
     var resetCodeId =
         resetCodeRepository

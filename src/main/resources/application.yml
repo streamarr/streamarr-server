@@ -269,6 +269,8 @@ auth:
     verification-keys: ${AUTH_TOKEN_VERIFICATION_KEYS:}
     access-token-ttl: ${AUTH_ACCESS_TOKEN_TTL:10m}
     refresh-token-ttl: ${AUTH_REFRESH_TOKEN_TTL:30d}
+    # Keep it longer than the refresh token, so a client stays known after its session expires.
+    known-client-token-ttl: ${AUTH_KNOWN_CLIENT_TOKEN_TTL:365d}
     rotation-grace: ${AUTH_ROTATION_GRACE:30s}
     reauthentication-window: ${AUTH_REAUTHENTICATION_WINDOW:5m}
   argon2:

@@ -24,10 +24,36 @@ import org.junit.jupiter.params.provider.MethodSource;
 @DisplayName("Credential Attempt Policy Tests")
 class CredentialAttemptPolicyTest {
 
+  @Test
+  @DisplayName("Should wait thirty seconds when a fifth login failure completes")
+  void shouldWaitThirtySecondsWhenFifthLoginFailureCompletes() {
+    var history = new CredentialAttemptHistory(failuresAt(NOW, 5), List.of());
+
+    assertThat(LOGIN.retryAfter(history, NOW.plusSeconds(4))).contains(Duration.ofSeconds(30));
+    assertThat(LOGIN.retryAfter(history, NOW.plusSeconds(34))).isEmpty();
+  }
+
+  @Test
+  @DisplayName("Should admit another login when the oldest of five failures is exactly a day old")
+  void shouldAdmitAnotherLoginWhenOldestOfFiveFailuresIsExactlyDayOld() {
+    var dayLater = NOW.plus(Duration.ofDays(1));
+    var justBefore = dayLater.minusNanos(1);
+
+    assertThat(LOGIN.retryAfter(fourFailuresThenOneAt(dayLater), dayLater)).isEmpty();
+    assertThat(LOGIN.retryAfter(fourFailuresThenOneAt(justBefore), justBefore))
+        .contains(Duration.ofSeconds(30));
+  }
+
+  private static CredentialAttemptHistory fourFailuresThenOneAt(Instant fifth) {
+    return new CredentialAttemptHistory(List.of(NOW, NOW, NOW, NOW, fifth), List.of());
+  }
+
   @ParameterizedTest(name = "{0}")
-  @EnumSource(CredentialKind.class)
-  @DisplayName("Should provide the standard limited policy when any credential kind is requested")
-  void shouldProvideStandardLimitedPolicyWhenAnyCredentialKindIsRequested(CredentialKind kind) {
+  @EnumSource(value = CredentialKind.class, mode = EnumSource.Mode.EXCLUDE, names = "ACCOUNT_LOGIN")
+  @DisplayName(
+      "Should provide the standard limited policy when a credential other than a password login is requested")
+  void shouldProvideStandardLimitedPolicyWhenCredentialOtherThanPasswordLoginIsRequested(
+      CredentialKind kind) {
     var provider = new StandardCredentialAttemptPolicyProvider();
 
     assertThat(provider.policyFor(kind))
@@ -84,6 +110,9 @@ class CredentialAttemptPolicyTest {
   }
 
   private static final Instant NOW = Instant.parse("2026-08-26T12:00:00Z");
+  private static final CredentialAttemptPolicy.Limited LOGIN =
+      (CredentialAttemptPolicy.Limited)
+          new StandardCredentialAttemptPolicyProvider().policyFor(CredentialKind.ACCOUNT_LOGIN);
   private static final CredentialAttemptPolicy.Limited STANDARD =
       CredentialAttemptPolicy.Limited.builder()
           .maximumFailures(5)
@@ -198,5 +227,19 @@ class CredentialAttemptPolicyTest {
                 .throttleDuration(Duration.ofDays(1))
                 .build())
         .doesNotThrowAnyException();
+  }
+
+  @Test
+  @DisplayName("Should hold a single slot without escalating when a login retry is pending")
+  void shouldHoldSingleSlotWithoutEscalatingWhenLoginRetryIsPending() {
+    var failures = failuresAt(NOW, 5);
+    var pending = new CredentialAttemptHistory(failures, List.of(NOW.plusSeconds(334)));
+
+    assertThat(LOGIN.retryAfter(pending, NOW.plusSeconds(35))).contains(Duration.ofSeconds(1));
+    assertThat(LOGIN.retryAfter(pending, NOW.plusSeconds(36))).contains(Duration.ofSeconds(1));
+    assertThat(
+            LOGIN.retryAfter(
+                new CredentialAttemptHistory(failures, List.of()), NOW.plusSeconds(334)))
+        .isEmpty();
   }
 }

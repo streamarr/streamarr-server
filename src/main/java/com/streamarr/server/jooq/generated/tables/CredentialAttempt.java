@@ -112,6 +112,11 @@ public class CredentialAttempt extends TableImpl<CredentialAttemptRecord> {
      */
     public final TableField<CredentialAttemptRecord, CredentialAttemptResult> RESULT = createField(DSL.name("result"), SQLDataType.VARCHAR.asEnumDataType(CredentialAttemptResult.class), this, "");
 
+    /**
+     * The column <code>public.credential_attempt.known_client_id</code>.
+     */
+    public final TableField<CredentialAttemptRecord, UUID> KNOWN_CLIENT_ID = createField(DSL.name("known_client_id"), SQLDataType.UUID, this, "");
+
     private CredentialAttempt(Name alias, Table<CredentialAttemptRecord> aliased) {
         this(alias, aliased, (Field<?>[]) null, null);
     }
@@ -160,7 +165,8 @@ public class CredentialAttempt extends TableImpl<CredentialAttemptRecord> {
     public List<Check<CredentialAttemptRecord>> getChecks() {
         return Arrays.asList(
             Internal.createCheck(this, DSL.name("chk_credential_attempt_completion"), "(((completed_at IS NULL) = (result IS NULL)))", true),
-            Internal.createCheck(this, DSL.name("chk_credential_attempt_completion_order"), "(((completed_at IS NULL) OR (completed_at >= attempted_at)))", true)
+            Internal.createCheck(this, DSL.name("chk_credential_attempt_completion_order"), "(((completed_at IS NULL) OR (completed_at >= attempted_at)))", true),
+            Internal.createCheck(this, DSL.name("chk_credential_attempt_known_client"), "(((known_client_id IS NULL) OR ((credential_kind = 'ACCOUNT_LOGIN'::credential_kind) AND (num_nulls(account_id, credential_id) = 0))))", true)
         );
     }
 

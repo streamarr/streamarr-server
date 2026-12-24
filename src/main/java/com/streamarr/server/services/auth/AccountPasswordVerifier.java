@@ -50,6 +50,7 @@ public class AccountPasswordVerifier {
   private static CredentialAttemptMetadata passwordMetadata(UserAccount account, String ipAddress) {
     return CredentialAttemptMetadata.builder()
         .kind(CredentialKind.ACCOUNT_PASSWORD_VERIFICATION)
+        .credentialId(account.getPasswordRevision())
         .accountId(account.getId())
         .ipAddress(ipAddress)
         .build();

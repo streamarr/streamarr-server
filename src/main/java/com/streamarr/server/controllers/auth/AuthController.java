@@ -6,6 +6,7 @@ import com.streamarr.server.exceptions.InvalidRefreshTokenException;
 import com.streamarr.server.services.auth.AccessTokenIssuer;
 import com.streamarr.server.services.auth.ChangePasswordCommand;
 import com.streamarr.server.services.auth.DeviceAuthorizationService;
+import com.streamarr.server.services.auth.KnownClientTokenService;
 import com.streamarr.server.services.auth.LoginCommand;
 import com.streamarr.server.services.auth.LoginService;
 import com.streamarr.server.services.auth.LogoutService;
@@ -29,6 +30,8 @@ import jakarta.servlet.http.Cookie;
 import jakarta.servlet.http.HttpServletRequest;
 import jakarta.validation.Valid;
 import java.util.Arrays;
+import java.util.List;
+import java.util.stream.Stream;
 import lombok.RequiredArgsConstructor;
 import org.springframework.http.HttpHeaders;
 import org.springframework.http.HttpStatus;
@@ -53,11 +56,13 @@ public class AuthController {
   private final HouseholdContextService householdContextService;
   private final ProfileSelectionService profileSelectionService;
   private final AccessTokenIssuer accessTokenIssuer;
+  private final KnownClientTokenService knownClientTokens;
   private final AuthorizationService authorizationService;
   private final PasswordChangeService passwordChangeService;
   private final ReauthenticationService reauthenticationService;
   private final DeviceAuthorizationService deviceAuthorizationService;
   private final AuthCookieWriter cookieWriter;
+  private final KnownClientCookies knownClientCookies;
   private final AuthTokenResponseWriter tokenResponseWriter;
   private final ClientIpAddressResolver clientIpAddress;
 
@@ -107,6 +112,7 @@ public class AuthController {
             .status(HttpStatus.OK)
             .accessToken(accessToken)
             .rawRefreshToken(result.rawRefreshToken())
+            .knownClientToken(knownClientTokens.issueFor(result.account()))
             .cookieMode(StreamarrBearerTokenResolver.usedAccessCookie(httpRequest))
             .build());
   }
@@ -180,6 +186,7 @@ public class AuthController {
             .status(HttpStatus.CREATED)
             .accessToken(accessToken)
             .rawRefreshToken(issued.rawToken())
+            .knownClientToken(knownClientTokens.issueFor(result.admin()))
             .cookieMode(request.cookieMode())
             .build());
   }
@@ -193,19 +200,32 @@ public class AuthController {
                 .email(request.email())
                 .password(request.password())
                 .deviceName(request.deviceName())
+                .knownClientTokens(presentedKnownClientTokens(request, httpRequest))
                 .ipAddress(clientIpAddress.resolve())
                 .build());
 
     // A new session starts in the membership Household at the Profile picker (Account scope).
     var accessToken = accessTokenIssuer.issue(TokenContext.of(result.account(), result.session()));
+    var knownClientToken = knownClientTokens.issueFor(result.account());
 
     return tokenResponseWriter.withRefreshToken(
         AuthTokenResponseWriter.RefreshResponse.builder()
             .status(HttpStatus.OK)
             .accessToken(accessToken)
             .rawRefreshToken(result.rawRefreshToken())
+            .knownClientToken(knownClientToken)
+            .expiredCookies(knownClientCookies.expiredAfterLogin(httpRequest, knownClientToken))
             .cookieMode(request.cookieMode())
             .build());
+  }
+
+  private List<String> presentedKnownClientTokens(
+      LoginRequest request, HttpServletRequest httpRequest) {
+    if (Boolean.TRUE.equals(request.cookieMode())) {
+      return knownClientCookies.tokensIn(httpRequest);
+    }
+
+    return Stream.ofNullable(request.knownClientToken()).toList();
   }
 
   @PostMapping(value = "/refresh", consumes = APPLICATION_JSON_VALUE)

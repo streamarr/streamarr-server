@@ -24,6 +24,7 @@ import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.Arguments;
+import org.junit.jupiter.params.provider.CsvSource;
 import org.junit.jupiter.params.provider.MethodSource;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.context.ApplicationContext;
@@ -31,6 +32,7 @@ import org.springframework.http.HttpHeaders;
 import org.springframework.http.MediaType;
 import org.springframework.security.access.hierarchicalroles.RoleHierarchy;
 import org.springframework.test.web.servlet.MockMvc;
+import org.springframework.test.web.servlet.request.MockHttpServletRequestBuilder;
 
 /** The permit/deny matrix as executable specification — changes here are contract changes. */
 @Tag("IntegrationTest")
@@ -39,6 +41,7 @@ class SecurityFilterChainIT extends AbstractIntegrationTest {
 
   private static final String ACCOUNT_QUERY = "{\"query\": \"{ me { accountId } }\"}";
   private static final String CSRF_HEADER = AuthCookies.CSRF_HEADER;
+  private static final String PASSWORD_RESET = "/api/auth/password-reset/redeem";
 
   @Autowired private MockMvc mockMvc;
 
@@ -415,6 +418,38 @@ class SecurityFilterChainIT extends AbstractIntegrationTest {
         .andExpect(jsonPath("$.code").value("CSRF_TOKEN_REQUIRED"));
   }
 
+  @ParameterizedTest(name = "{0}: {1}")
+  @CsvSource({"X-XSRF-TOKEN, not-the-token", "Authorization, Bearer not-a-real-token"})
+  @DisplayName("Should reject a password reset when a header does not prove its csrf cookie")
+  void shouldRejectPasswordResetWhenHeaderDoesNotProveItsCsrfCookie(String header, String value)
+      throws Exception {
+    mockMvc
+        .perform(passwordReset().cookie(freshCsrfCookie()).header(header, value))
+        .andExpect(status().isForbidden())
+        .andExpect(jsonPath("$.code").value("CSRF_TOKEN_REQUIRED"));
+  }
+
+  @Test
+  @DisplayName("Should check the code of a password reset when the csrf cookie is echoed")
+  void shouldCheckCodeOfPasswordResetWhenCsrfCookieIsEchoed() throws Exception {
+    var csrfCookie = freshCsrfCookie();
+
+    mockMvc
+        .perform(passwordReset().cookie(csrfCookie).header(CSRF_HEADER, csrfCookie.getValue()))
+        .andExpect(status().isNotFound())
+        .andExpect(jsonPath("$.code").value("INVALID_CODE"));
+  }
+
+  /** The code is malformed, so the server refuses it without a journal row to clean up. */
+  private static MockHttpServletRequestBuilder passwordReset() {
+    return post(PASSWORD_RESET)
+        .contentType(MediaType.APPLICATION_JSON)
+        .content(
+            """
+            {"code": "malformed", "newPassword": "a brand new passphrase", "cookieMode": true}
+            """);
+  }
+
   @Test
   @DisplayName("Should permit cookie-mode login when csrf accompanies a stale access cookie")
   void shouldPermitCookieModeLoginWhenCsrfAccompaniesStaleAccessCookie() throws Exception {
@@ -601,7 +636,10 @@ class SecurityFilterChainIT extends AbstractIntegrationTest {
         Arguments.of("/api/auth/login", MediaType.MULTIPART_FORM_DATA, "not-a-multipart-body"),
         Arguments.of("/api/auth/refresh", MediaType.TEXT_PLAIN, "not-json"),
         Arguments.of("/api/auth/refresh", MediaType.APPLICATION_FORM_URLENCODED, "token=a"),
-        Arguments.of("/api/auth/refresh", MediaType.MULTIPART_FORM_DATA, "not-a-multipart-body"));
+        Arguments.of("/api/auth/refresh", MediaType.MULTIPART_FORM_DATA, "not-a-multipart-body"),
+        Arguments.of(PASSWORD_RESET, MediaType.TEXT_PLAIN, "not-json"),
+        Arguments.of(PASSWORD_RESET, MediaType.APPLICATION_FORM_URLENCODED, "code=a"),
+        Arguments.of(PASSWORD_RESET, MediaType.MULTIPART_FORM_DATA, "not-a-multipart-body"));
   }
 
   private String playbackBearer(UUID streamSessionId) {

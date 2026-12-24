@@ -20,6 +20,12 @@ public interface UserAccountRepositoryCustom {
   void refresh(UserAccount account);
 
   /**
+   * The target that a login counts toward when no Account has the email: a pseudonym that only this
+   * server's database can derive, the same for every letter case of the email.
+   */
+  UUID unknownEmailLoginTarget(String email);
+
+  /**
    * Compares under PostgreSQL's {@code lower()}, as {@code uq_user_account_email} does. Spring Data
    * derives {@code IgnoreCase} with {@code upper()}, which folds U+0130 and U+0131 differently.
    */
@@ -125,8 +131,9 @@ public interface UserAccountRepositoryCustom {
   boolean tryRename(UUID accountId, String displayName);
 
   /**
-   * Writes the password hash and the audit columns, nothing else; a reset must not overwrite
-   * unrelated concurrent changes.
+   * Stores a new password's hash, starts its password revision and returns that revision. Every
+   * other column stays, and so does the revision when login only upgrades the hash of the same
+   * password. Fails when the Account does not exist.
    */
-  boolean trySetPasswordHash(UUID accountId, String passwordHash);
+  UUID replacePassword(UUID accountId, String passwordHash);
 }

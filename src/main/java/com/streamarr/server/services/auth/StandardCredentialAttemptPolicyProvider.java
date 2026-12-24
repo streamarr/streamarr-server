@@ -26,8 +26,9 @@ public class StandardCredentialAttemptPolicyProvider implements CredentialAttemp
   @Override
   public CredentialAttemptPolicy policyFor(CredentialKind kind) {
     return switch (kind) {
-      case ACCOUNT_LOGIN,
-          ACCOUNT_PASSWORD_VERIFICATION,
+      case ACCOUNT_LOGIN ->
+          STANDARD_POLICY.toBuilder().failureWindow(Duration.ofDays(1)).progressive(true).build();
+      case ACCOUNT_PASSWORD_VERIFICATION,
           PROFILE_PIN,
           ACCOUNT_INVITATION_CODE,
           PASSWORD_RESET_CODE,

@@ -44,4 +44,9 @@ public class AuthSession extends BaseAuditableEntity<AuthSession> {
   private SessionRevocationReason revokedReason;
 
   private Instant lastUsedAt;
+
+  /** Only a live session of the Account that no Device holds may check or change its password. */
+  public boolean mayManagePasswordOf(UUID accountId) {
+    return accountId.equals(this.accountId) && revokedAt == null && registrationId == null;
+  }
 }

@@ -204,6 +204,20 @@ public class UserAccountRecord extends UpdatableRecordImpl<UserAccountRecord> {
         return (UUID) get(12);
     }
 
+    /**
+     * Setter for <code>public.user_account.password_revision</code>.
+     */
+    public void setPasswordRevision(UUID value) {
+        set(13, value);
+    }
+
+    /**
+     * Getter for <code>public.user_account.password_revision</code>.
+     */
+    public UUID getPasswordRevision() {
+        return (UUID) get(13);
+    }
+
     // -------------------------------------------------------------------------
     // Primary key information
     // -------------------------------------------------------------------------
@@ -227,7 +241,7 @@ public class UserAccountRecord extends UpdatableRecordImpl<UserAccountRecord> {
     /**
      * Create a detached, initialised UserAccountRecord
      */
-    public UserAccountRecord(UUID id, OffsetDateTime createdOn, UUID createdBy, OffsetDateTime lastModifiedOn, UUID lastModifiedBy, String email, String displayName, String passwordHash, Boolean enabled, Boolean serverAdmin, UUID householdId, HouseholdRole householdRole, UUID personalProfileId) {
+    public UserAccountRecord(UUID id, OffsetDateTime createdOn, UUID createdBy, OffsetDateTime lastModifiedOn, UUID lastModifiedBy, String email, String displayName, String passwordHash, Boolean enabled, Boolean serverAdmin, UUID householdId, HouseholdRole householdRole, UUID personalProfileId, UUID passwordRevision) {
         super(UserAccount.USER_ACCOUNT);
 
         setId(id);
@@ -243,6 +257,7 @@ public class UserAccountRecord extends UpdatableRecordImpl<UserAccountRecord> {
         setHouseholdId(householdId);
         setHouseholdRole(householdRole);
         setPersonalProfileId(personalProfileId);
+        setPasswordRevision(passwordRevision);
         resetTouchedOnNotNull();
     }
 }

@@ -34,12 +34,11 @@ public class PasswordChangeCompletionService {
     var callerSession =
         sessionRepository
             .lockById(command.sessionId())
-            .filter(session -> session.getAccountId().equals(command.accountId()))
-            .filter(session -> session.getRevokedAt() == null)
+            .filter(session -> session.mayManagePasswordOf(command.accountId()))
             .orElseThrow(AuthenticationRequiredException::new);
 
-    account.setPasswordHash(command.newPasswordHash());
-    accountRepository.save(account);
+    accountRepository.replacePassword(account.getId(), command.newPasswordHash());
+    accountRepository.refresh(account);
 
     var changedAt = clock.instant();
     sessionRepository

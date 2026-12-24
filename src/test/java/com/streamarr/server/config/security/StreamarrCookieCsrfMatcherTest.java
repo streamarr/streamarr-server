@@ -5,6 +5,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 import com.streamarr.server.web.AuthCookiePolicy;
 import com.streamarr.server.web.AuthCookies;
 import jakarta.servlet.http.Cookie;
+import java.util.UUID;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
@@ -57,6 +58,15 @@ class StreamarrCookieCsrfMatcherTest {
   void shouldRequireCsrfWhenStaleAccessCookieRidesALogin() {
     var request = new MockHttpServletRequest("POST", "/api/auth/login");
     request.setCookies(new Cookie(AuthCookies.ACCESS_COOKIE, "stale-access-token"));
+
+    assertThat(matcher.matches(request)).isTrue();
+  }
+
+  @Test
+  @DisplayName("Should require csrf when only a known-client cookie rides a login")
+  void shouldRequireCsrfWhenOnlyKnownClientCookieRidesALogin() {
+    var request = new MockHttpServletRequest("POST", "/api/auth/login");
+    request.setCookies(new Cookie("streamarr_known_client_" + UUID.randomUUID(), "token"));
 
     assertThat(matcher.matches(request)).isTrue();
   }
