@@ -226,12 +226,10 @@ class LowerVariantWithoutAWorkerTest {
   void shouldKeepTheCopyWhenTheWorkerThatFailedTheLowerVariantDisconnectedAndNoOtherIs() {
     var copy = server.startAnHdr10CopyBesideLowerVariants(command);
     failOnTheFirstWorkerWhileTheSecondIsFull(copy, FullWorker.HAS_NO_FREE_JOB_SLOT);
-    var refusedWhileConnected = requestThreeTimes(registrationOf(copy));
     workers.setExecutionTargets(List.of());
 
     var refused = requestThreeTimes(registrationOf(copy));
 
-    assertThat(refusedWhileConnected).containsOnly(UNAVAILABLE);
     assertThat(refused).containsOnly(UNAVAILABLE);
     assertThatNothingReplaced(copy);
     workers.setExecutionTargets(List.of(CONNECTED_AGAIN));
@@ -247,7 +245,6 @@ class LowerVariantWithoutAWorkerTest {
       FullWorker full) {
     var copy = server.startAnHdr10CopyBesideLowerVariants(command);
     failOnTheFirstWorkerWhileTheSecondIsFull(copy, full);
-    assertThat(requestThreeTimes(registrationOf(copy))).containsOnly(UNAVAILABLE);
     workers.setExecutionTargets(List.of(CONNECTED_AGAIN));
     full.takeRoomOn(workers, CONNECTED_AGAIN);
 
@@ -266,13 +263,13 @@ class LowerVariantWithoutAWorkerTest {
           + " the other worker failed before")
   void shouldPlayTheCopyAloneWhenTheFullWorkerGetsRoomAndFailsTheLowerVariantToo(FullWorker full) {
     var copy = server.startAnHdr10CopyBesideLowerVariants(command);
-    failOnTheFirstWorkerWhileTheSecondIsFull(copy, full);
-    assertThat(requestThreeTimes(registrationOf(copy))).containsOnly(UNAVAILABLE);
-    workers.refuseTarget(SECOND_WORKER);
+    var lostOn = failOnTheFirstWorkerWhileTheSecondIsFull(copy, full);
+    full.makeRoomOn(workers, SECOND_WORKER);
 
     var refused = request(registrationOf(copy));
 
     assertThat(refused).isEqualTo(UNAVAILABLE);
+    assertThat(lostOn).containsExactly(ExecutionTargetId.LOCAL, SECOND_WORKER);
     assertThatTheCopyAloneReplaced(copy);
   }
 
@@ -285,7 +282,6 @@ class LowerVariantWithoutAWorkerTest {
       FullWorker full) {
     var copy = server.startAnHdr10CopyBesideLowerVariants(command);
     failOnTheFirstWorkerWhileTheSecondIsFull(copy, full);
-    assertThat(requestThreeTimes(registrationOf(copy))).containsOnly(UNAVAILABLE);
     workers.setExecutionTargets(List.of(ExecutionTargetId.LOCAL));
 
     var refused = request(registrationOf(copy));
@@ -294,14 +290,18 @@ class LowerVariantWithoutAWorkerTest {
     assertThatTheCopyAloneReplaced(copy);
   }
 
-  // The first worker ends the lower variant's job attempt and then refuses each new one for good.
-  private void failOnTheFirstWorkerWhileTheSecondIsFull(
+  // The first worker loses the lower variant's job attempt and the replacement attempt too. The
+  // list names the worker of each job attempt that is lost from then on.
+  private List<ExecutionTargetId> failOnTheFirstWorkerWhileTheSecondIsFull(
       PlaybackSessionSnapshot copy, FullWorker full) {
     startTheLowerVariantOf(copy);
     workers.setExecutionTargets(List.of(ExecutionTargetId.LOCAL, SECOND_WORKER));
     full.takeRoomOn(workers, SECOND_WORKER);
+    var lostOn = server.loseEachJobAttemptOf("720p");
     workers.markDead(registrationOf(copy).streamSessionId(), "720p");
-    workers.refuseTarget(ExecutionTargetId.LOCAL);
+    assertThat(request(registrationOf(copy))).isEqualTo(UNAVAILABLE);
+    assertThat(lostOn).containsExactly(ExecutionTargetId.LOCAL);
+    return lostOn;
   }
 
   private void startTheLowerVariantOf(PlaybackSessionSnapshot copy) {

@@ -76,6 +76,7 @@ import java.util.Optional;
 import java.util.OptionalInt;
 import java.util.Set;
 import java.util.UUID;
+import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.concurrent.Executor;
 import java.util.stream.Stream;
 import lombok.Getter;
@@ -271,6 +272,20 @@ final class LowerVariantPlayback {
     return Stream.of(StreamSession.defaultVariant(), "720p", "480p", "360p")
         .filter(label -> workers.isRunning(registration, label))
         .toList();
+  }
+
+  // Each later job attempt of the variant ends right after its start, before it stores a segment.
+  // The list names the worker of each such job attempt.
+  List<ExecutionTargetId> loseEachJobAttemptOf(String variantLabel) {
+    var lostOn = new CopyOnWriteArrayList<ExecutionTargetId>();
+    workers.afterEachStart(started -> {
+      var registration = started.registration();
+      if (started.variantLabel().equals(variantLabel)) {
+        lostOn.add(workers.runningExecutionTarget(registration, variantLabel).orElseThrow());
+        workers.markDead(registration.streamSessionId(), variantLabel);
+      }
+    });
+    return lostOn;
   }
 
   PlaybackSessionSnapshot rejectCurrentFormatAttempt(
