@@ -205,6 +205,7 @@ public record TranscodeDecision(
             .videoCodecFamily(encode.codecProfile().codecFamilyName())
             .encodeCodecProfile(Optional.of(encode.codecProfile()))
             .videoEncodeFormat(encode.format())
+            .softwareEncoder(encode.softwareEncoder())
             .videoBitstreamRewrites(List.of())
             .videoDolbyVisionOutput(Optional.empty())
             .lowerVariantEncode(Optional.empty())
