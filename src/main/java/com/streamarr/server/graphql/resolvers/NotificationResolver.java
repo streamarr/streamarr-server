@@ -134,13 +134,9 @@ public class NotificationResolver {
     return MediaOrder.at(OrderMediaBy.ADDED, NotificationsList.NEWEST_FIRST.direction(), position);
   }
 
-  // Each kind the server sends has its concrete type. A kind with none fails its own node alone.
+  // Each kind the server sends has its concrete type. A kind with none has no type here, so GraphQL
+  // nulls its own node alone, with an error at its path; an exception would end the operation.
   private static String typeOf(NotificationKind kind) {
-    var type = TYPES.get(kind.name());
-    if (type == null) {
-      throw new IllegalStateException("No schema type shows the %s kind".formatted(kind.name()));
-    }
-
-    return type;
+    return TYPES.get(kind.name());
   }
 }

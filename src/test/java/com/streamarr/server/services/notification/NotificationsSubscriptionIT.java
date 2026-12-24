@@ -12,6 +12,7 @@ import com.streamarr.server.domain.auth.ProfileHouseholdShare;
 import com.streamarr.server.domain.auth.SourceHouseholdAccess;
 import com.streamarr.server.domain.notification.ChangedNotification;
 import com.streamarr.server.domain.notification.DismissalSelector;
+import com.streamarr.server.domain.notification.NotificationKind;
 import com.streamarr.server.domain.notification.NotificationTell;
 import com.streamarr.server.domain.notification.RecipientReference;
 import com.streamarr.server.domain.notification.RequestSettlement;
@@ -49,6 +50,8 @@ import com.streamarr.server.support.AuthTestSupport.TestIdentity;
 import com.streamarr.server.support.GraphQlTransportWsTestClient;
 import com.streamarr.server.support.ProfileConnections;
 import com.streamarr.server.support.ShareSteps;
+import com.streamarr.server.support.SpecifiedOnlyNotificationKinds;
+import com.streamarr.server.support.SpecifiedOnlyNotificationKinds.HouseholdNewsSnapshot;
 import com.streamarr.server.support.StatementCount;
 import com.streamarr.server.support.StoredNotificationRows;
 import com.streamarr.server.support.StoredNotificationRows.Row;
@@ -58,6 +61,7 @@ import java.util.ArrayList;
 import java.util.Collection;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 import java.util.UUID;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.stream.Collectors;
@@ -78,6 +82,7 @@ import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Primary;
 import org.springframework.dao.DataAccessResourceFailureException;
 import org.springframework.test.web.servlet.MockMvc;
+import org.springframework.transaction.TransactionDefinition;
 import org.springframework.transaction.support.TransactionTemplate;
 import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.ObjectMapper;
@@ -887,6 +892,27 @@ class NotificationsSubscriptionIT extends AbstractIntegrationTest {
   }
 
   @Test
+  @DisplayName(
+      "Should deliver what each transaction changed on its own when one suspends the other")
+  void shouldDeliverWhatEachTransactionChangedOnItsOwnWhenOneSuspendsTheOther() {
+    var kai = newsFor(theo, "Kai");
+    var ollie = newsFor(theo, "Ollie");
+    var ash = newsFor(theo, "Ash");
+    var socket = subscribedSocket(authTestSupport.accountBearer(theo));
+    var inner = new TransactionTemplate(transactionTemplate.getTransactionManager());
+    inner.setPropagationBehavior(TransactionDefinition.PROPAGATION_REQUIRES_NEW);
+
+    transactionTemplate.executeWithoutResult(_ -> {
+      eventPublisher.publishEvent(changeOf(kai));
+      inner.executeWithoutResult(_ -> eventPublisher.publishEvent(changeOf(ollie)));
+      eventPublisher.publishEvent(changeOf(ash));
+    });
+
+    assertNextNames(socket, ollie);
+    assertNextNames(socket, kai, ash);
+  }
+
+  @Test
   @DisplayName("Should deliver nothing when a change is announced with no transaction behind it")
   void shouldDeliverNothingWhenAChangeIsAnnouncedWithNoTransactionBehindIt() {
     var kai = newsFor(theo, "Kai");
@@ -930,6 +956,35 @@ class NotificationsSubscriptionIT extends AbstractIntegrationTest {
   }
 
   @Test
+  @DisplayName(
+      "Should null the node alone, with an error at its path, when the schema has no type for its"
+          + " kind")
+  void shouldNullTheNodeAloneWhenTheSchemaHasNoTypeForItsKind() {
+    var socket = subscribedSocket(authTestSupport.accountBearer(theo));
+
+    publish(
+        TellNotificationEvent.builder()
+            .kind(SpecifiedOnlyNotificationKinds.HOUSEHOLD_NEWS)
+            .subject(SubjectReference.household(sam.household().getId()))
+            .recipients(Set.of(accountOf(theo)))
+            .snapshot(new HouseholdNewsSnapshot("Brook House"))
+            .at(Instant.now())
+            .build());
+
+    var pushed = socket.nextMessageFor(OPERATION).path("payload");
+    assertThat(pushed.path("errors").valueStream())
+        .as("errors in %s", pushed)
+        .singleElement()
+        .satisfies(error ->
+            assertThat(error.path("path").valueStream().map(JsonNode::asString))
+                .containsExactly(FIELD, "notifications", "0", "edge", "node"));
+    var change = pushed.path("data").path(FIELD);
+    assertThat(change.path("unreadNotificationCount").asInt()).isEqualTo(1);
+    assertThat(onlyChange(change).path("edge").path("cursor").asString()).isNotEmpty();
+    assertThat(nodeOf(change).isNull()).isTrue();
+  }
+
+  @Test
   @DisplayName("Should refuse notificationsChanged with FORBIDDEN when the session is device-bound")
   void shouldRefuseNotificationsChangedWithForbiddenWhenTheSessionIsDeviceBound() {
     var socket = connect(authTestSupport.deviceBoundProfileBearer(riversideAdmin));
@@ -945,13 +1000,21 @@ class NotificationsSubscriptionIT extends AbstractIntegrationTest {
 
   /** Announces a change of Theo's Notifications, and reads each one's edge from the push. */
   private void assertPushed(GraphQlTransportWsTestClient socket, Row... changed) {
-    var ids = Stream.of(changed).map(notification -> notification.id().toString()).toList();
-    publish(
-        new NotificationsChangedEvent(
-            Stream.of(changed)
-                .map(notification -> new ChangedNotification(notification.id(), accountOf(theo)))
-                .toList()));
+    publish(changeOf(changed));
 
+    assertNextNames(socket, changed);
+  }
+
+  private static NotificationsChangedEvent changeOf(Row... changed) {
+    return new NotificationsChangedEvent(
+        Stream.of(changed)
+            .map(notification ->
+                new ChangedNotification(notification.id(), notification.recipient()))
+            .toList());
+  }
+
+  private static void assertNextNames(GraphQlTransportWsTestClient socket, Row... changed) {
+    var ids = Stream.of(changed).map(notification -> notification.id().toString()).toList();
     assertThat(nextChange(socket).path("notifications").valueStream())
         .extracting(change -> change.path("edge").path("node").path("id").asString())
         .containsExactlyElementsOf(ids);
@@ -1115,6 +1178,12 @@ class NotificationsSubscriptionIT extends AbstractIntegrationTest {
 
   @TestConfiguration(proxyBeanMethods = false)
   static class UnreadCountFailureConfiguration {
+
+    /** A kind that the module reads and no schema type shows. */
+    @Bean
+    NotificationKind householdNews() {
+      return SpecifiedOnlyNotificationKinds.HOUSEHOLD_NEWS;
+    }
 
     @Bean
     @Primary
