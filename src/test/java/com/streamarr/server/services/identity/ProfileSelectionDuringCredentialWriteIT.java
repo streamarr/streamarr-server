@@ -11,9 +11,7 @@ import com.streamarr.server.exceptions.AuthenticationRequiredException;
 import com.streamarr.server.repositories.auth.AuthSessionRepository;
 import com.streamarr.server.repositories.auth.PasswordResetCodeRepository;
 import com.streamarr.server.repositories.auth.UserAccountRepository;
-import com.streamarr.server.services.auth.ChangePasswordCommand;
 import com.streamarr.server.services.auth.OpaqueOneTimeCodes;
-import com.streamarr.server.services.auth.PasswordChangeService;
 import com.streamarr.server.services.auth.PasswordResetService;
 import com.streamarr.server.services.auth.RedeemPasswordResetCommand;
 import com.streamarr.server.support.AuthTestSupport;
@@ -46,7 +44,6 @@ class ProfileSelectionDuringCredentialWriteIT extends AbstractIntegrationTest {
 
   @Autowired private SessionContextService sessionContext;
   @Autowired private PasswordResetService passwordReset;
-  @Autowired private PasswordChangeService passwordChange;
   @Autowired private OpaqueOneTimeCodes opaqueCodes;
   @Autowired private PasswordResetCodeRepository resetCodes;
   @Autowired private AuthSessionRepository sessions;
@@ -99,48 +96,6 @@ class ProfileSelectionDuringCredentialWriteIT extends AbstractIntegrationTest {
         .isNotEqualTo(caller.account().getPasswordRevision());
     assertThat(sessions.findById(caller.session().getId()).orElseThrow().getRevokedAt())
         .isNotNull();
-  }
-
-  @ParameterizedTest(name = "{0}")
-  @EnumSource(SelectedProfile.class)
-  @DisplayName("Should change the password when another session is selecting the caller's Profile")
-  void shouldChangePasswordWhenAnotherSessionIsSelectingCallersProfile(SelectedProfile selected)
-      throws Exception {
-    var profileId = profileIdOf(selected);
-    var identity = authTestSupport.identityOf(caller);
-    sessionContext.saveProfileSelection(identity, profileId);
-    var otherSession = authTestSupport.signInAgain(caller);
-    var otherIdentity = authTestSupport.identityOf(otherSession);
-
-    try (var executor = TestFixtureWork.newExecutorRunningAsTestFixtureActor();
-        var household = lockRow(householdOfCaller())) {
-      var selecting =
-          executor.submit(() -> sessionContext.saveProfileSelection(otherIdentity, profileId));
-      awaitWaitersBehind(jdbc, household.backendPid(), 1);
-
-      // The selection holds the Profile now, and the caller's new session refers to that Profile.
-      var changed =
-          executor
-              .submit(() -> passwordChange.changePassword(identity, passwordChangeCommand()))
-              .get(10, TimeUnit.SECONDS);
-      household.release();
-
-      assertThatThrownBy(() -> selecting.get(10, TimeUnit.SECONDS))
-          .isInstanceOf(ExecutionException.class)
-          .hasCauseInstanceOf(AuthenticationRequiredException.class);
-      assertThat(changed.session().getSelectedProfileId()).isEqualTo(profileId);
-    }
-
-    assertThat(sessions.findById(otherSession.session().getId()).orElseThrow().getRevokedAt())
-        .isNotNull();
-  }
-
-  private ChangePasswordCommand passwordChangeCommand() {
-    return ChangePasswordCommand.builder()
-        .currentPassword(authTestSupport.password())
-        .newPassword("a brand new passphrase")
-        .ipAddress(source.address())
-        .build();
   }
 
   private String issueServerAdminsCode() {

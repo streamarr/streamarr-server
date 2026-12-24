@@ -104,16 +104,6 @@ public class ProfileRepositoryCustomImpl implements ProfileRepositoryCustom {
   }
 
   @Override
-  public boolean lockAllowingReferencesById(UUID profileId) {
-    return dsl.select(PROFILE.ID)
-        .from(PROFILE)
-        .where(PROFILE.ID.eq(profileId))
-        .forNoKeyUpdate()
-        .fetchOptional()
-        .isPresent();
-  }
-
-  @Override
   public void lockProfileAvailabilityAcrossHouseholds(UUID profileId) {
     var householdIds =
         profileHouseholdIds(

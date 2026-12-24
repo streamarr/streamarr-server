@@ -40,7 +40,7 @@ public class SessionContextService {
   @Transactional
   public TokenContext saveProfileSelection(AuthenticatedIdentity identity, UUID profileId) {
     var account = liveSessions.loadAccount(identity.accountId());
-    if (!profileRepository.lockAllowingReferencesById(profileId)) {
+    if (!profileRepository.lockById(profileId)) {
       throw new ProfileAccessDeniedException();
     }
 
