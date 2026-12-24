@@ -112,9 +112,22 @@ public class ServerUploadBudget implements UploadBudget {
     return useOf(session, isOn());
   }
 
-  // The lowest variant always stays, so the budget never leaves out a copy, which lists no other
-  // variant. While no variant that stays runs or can start, the playlist stays whole.
+  // While no variant that stays runs or can start, the playlist stays whole.
   private Set<String> variantsWithheldFrom(StreamSession session) {
+    var overTheShare = variantsOverTheShare(session);
+    if (overTheShare.isEmpty()) {
+      return overTheShare;
+    }
+
+    var anyPlayable =
+        keptVariants(session, overTheShare).stream()
+            .anyMatch(variant -> producerLifecycle.isRunningOrStartable(session, variant));
+    return anyPlayable ? overTheShare : Set.of();
+  }
+
+  // The lowest variant always stays, so the budget never leaves out a copy, which lists no other
+  // variant.
+  private Set<String> variantsOverTheShare(StreamSession session) {
     var share = serverSettings.uploadBudget().streamShareBitsPerSecond();
     if (share.isEmpty() || useOf(session, true) != UploadBudgetUse.COUNTED) {
       return Set.of();
@@ -122,30 +135,18 @@ public class ServerUploadBudget implements UploadBudget {
 
     var remaining = share.getAsLong() - countedBeside(session);
     var averages = listedVariantAverages(session);
-    var withheld =
+    var overTheShare =
         averages.entrySet().stream()
             .filter(variant -> variant.getValue() > remaining)
             .map(Map.Entry::getKey)
             .collect(Collectors.toSet());
-    if (withheld.isEmpty()) {
-      return withheld;
-    }
-
-    if (withheld.size() == averages.size()) {
+    if (overTheShare.size() == averages.size()) {
       var lowest =
           averages.entrySet().stream().min(Map.Entry.comparingByValue()).orElseThrow().getKey();
-      withheld.remove(lowest);
+      overTheShare.remove(lowest);
     }
 
-    var anyPlayable =
-        averages.keySet().stream()
-            .filter(variant -> !withheld.contains(variant))
-            .anyMatch(variant -> producerLifecycle.isRunningOrStartable(session, variant));
-    if (!anyPlayable) {
-      return Set.of();
-    }
-
-    return withheld;
+    return overTheShare;
   }
 
   // In the order that the playlist lists the variants.
