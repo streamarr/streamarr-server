@@ -43,12 +43,13 @@ One rule covers their order: take another of the four only inside a session mute
 never a second session mutex. `PlaybackLock` states the rule and throws before a thread
 takes a lock in any other order. A thread may always take a lock again that it holds.
 
-- Take each lock only in the method that asks `PlaybackLock` first. The check knows no
-  lock besides these four.
+- Take one of the four only in a method that asks `PlaybackLock` first. Two methods of
+  `ProducerLifecycleService` take a session mutex. Each of the other three locks has one
+  such method. The check knows no lock besides these four.
 - `WorkerSessions.dispatchTo` starts a job attempt on a named worker. It takes only the
   `lifecycle` read lock, so it can run beside another dispatch or a stop.
 - A stop can hold the `WorkerSessions` monitor while a segment publication writes its
-  file. Learn what you need from it before you take the pause lock.
+  file. Learn what you need from `WorkerSessions` before you take the pause lock.
 - Under the playback session's lock, only change memory. `PlaybackSession` returns a
   `NextStep`, which `PlaybackSessionService.carryOut` does after the lock is free.
 - No single lock guards `KnownFailures`. Replace the record in one `compute` of its map.

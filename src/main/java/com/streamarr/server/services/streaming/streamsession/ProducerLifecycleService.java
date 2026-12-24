@@ -601,8 +601,8 @@ public class ProducerLifecycleService {
 
   /**
    * Stops another stream session's left variant when no slot is free for a producer with this
-   * decision, as a left variant never keeps a session from playing (ADR 0089). The caller holds no
-   * session mutex. Answers whether it stopped one.
+   * decision, as a left variant never keeps a session from playing (ADR 0089). The caller holds
+   * none of the four playback locks. Answers whether it stopped one.
    */
   boolean stopLeftVariantOfAnotherStreamSession(UUID sessionId, TranscodeDecision decision) {
     var shortage = dispatch.shortage(VariantRequirements.initial(decision));
