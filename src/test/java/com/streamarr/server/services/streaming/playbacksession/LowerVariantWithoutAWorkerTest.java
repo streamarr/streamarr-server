@@ -1,0 +1,336 @@
+package com.streamarr.server.services.streaming.playbacksession;
+
+import static com.streamarr.server.services.streaming.playbacksession.LowerVariantPlayback.EVERY_ENCODE_FEATURE;
+import static com.streamarr.server.services.streaming.playbacksession.LowerVariantPlayback.clientThatPlaysEveryRange;
+import static com.streamarr.server.services.streaming.playbacksession.LowerVariantPlayback.encoder;
+import static com.streamarr.server.services.streaming.playbacksession.LowerVariantPlayback.sessionOf;
+import static com.streamarr.server.services.streaming.playbacksession.LowerVariantPlayback.x265;
+import static com.streamarr.server.support.OutcomeTestSupport.accepted;
+import static org.assertj.core.api.Assertions.assertThat;
+
+import com.streamarr.server.domain.streaming.DecisionReason;
+import com.streamarr.server.domain.streaming.ExecutionTargetId;
+import com.streamarr.server.domain.streaming.StreamSession;
+import com.streamarr.server.domain.streaming.StreamSessionRegistration;
+import com.streamarr.server.fakes.FakeTranscodeExecutor;
+import com.streamarr.server.fixtures.StreamingRigFixture.StreamingRig;
+import com.streamarr.server.services.streaming.delivery.SegmentDelivery;
+import java.util.List;
+import java.util.stream.Stream;
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.DisplayName;
+import org.junit.jupiter.api.Tag;
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.EnumSource;
+
+/**
+ * A worker without room, or without a connection, has not failed a lower variant (ADR 0089). Its
+ * segment requests answer 503 until a worker can take it, and the copy plays on beside it. Only a
+ * failure on every connected worker that can run it gives the copy alone (ADR 0086).
+ */
+@Tag("UnitTest")
+@DisplayName("Lower Variant Without A Worker Tests")
+class LowerVariantWithoutAWorkerTest {
+
+  private static final String SEGMENT = "720p/segment0.m4s";
+  private static final SegmentDelivery UNAVAILABLE = new SegmentDelivery.Unrecoverable();
+  private static final ExecutionTargetId SECOND_WORKER = new ExecutionTargetId("second-worker");
+  // A worker that connects again is a new execution target.
+  private static final ExecutionTargetId CONNECTED_AGAIN = new ExecutionTargetId("connected-again");
+
+  private final LowerVariantPlayback server = new LowerVariantPlayback();
+  private final FakeTranscodeExecutor workers = server.getWorkers();
+  private final StreamingRig rig = server.getRig();
+  private final StartPlaybackSessionCommand command = server.startAuto(clientThatPlaysEveryRange());
+
+  @BeforeEach
+  void setUp() {
+    Stream.of(SECOND_WORKER, CONNECTED_AGAIN)
+        .forEach(worker ->
+            workers.setTargetEncoders(
+                worker, List.of(x265(EVERY_ENCODE_FEATURE), encoder("h264", "libx264"))));
+  }
+
+  private enum FullWorker {
+    RUNS_ITS_MAXIMUM_NUMBER_OF_ENCODES,
+    HAS_NO_FREE_JOB_SLOT;
+
+    void takeRoomOn(FakeTranscodeExecutor workers, ExecutionTargetId worker) {
+      limit(workers, worker, 0);
+    }
+
+    void makeRoomOn(FakeTranscodeExecutor workers, ExecutionTargetId worker) {
+      limit(workers, worker, 1);
+    }
+
+    private void limit(FakeTranscodeExecutor workers, ExecutionTargetId worker, int encodes) {
+      switch (this) {
+        case RUNS_ITS_MAXIMUM_NUMBER_OF_ENCODES -> workers.limitEncodes(worker, encodes);
+        case HAS_NO_FREE_JOB_SLOT -> workers.limitJobSlots(worker, encodes);
+      }
+    }
+  }
+
+  @ParameterizedTest
+  @EnumSource
+  @DisplayName(
+      "Should keep the copy and start the lower variant once a worker has room when the only worker"
+          + " is full at each request")
+  void shouldKeepTheCopyAndStartTheLowerVariantOnceAWorkerHasRoomWhenTheOnlyWorkerIsFull(
+      FullWorker full) {
+    var copy = server.startAnHdr10CopyBesideLowerVariants(command);
+    full.takeRoomOn(workers, ExecutionTargetId.LOCAL);
+
+    var refused = requestThreeTimes(registrationOf(copy));
+
+    assertThat(refused).containsOnly(UNAVAILABLE);
+    assertThatNothingReplaced(copy);
+    full.makeRoomOn(workers, ExecutionTargetId.LOCAL);
+    assertThatTheNextRequestStartsTheLowerVariantOn(ExecutionTargetId.LOCAL, copy);
+  }
+
+  @ParameterizedTest
+  @EnumSource
+  @DisplayName(
+      "Should keep the copy when a lower variant's job attempt dies and its worker has no room for"
+          + " another one")
+  void shouldKeepTheCopyWhenALowerVariantsJobAttemptDiesAndItsWorkerHasNoRoomForAnother(
+      FullWorker full) {
+    var copy = server.startAnHdr10CopyBesideLowerVariants(command);
+    startTheLowerVariantOf(copy);
+    workers.markDead(registrationOf(copy).streamSessionId(), "720p");
+    full.takeRoomOn(workers, ExecutionTargetId.LOCAL);
+
+    var refused = requestThreeTimes(registrationOf(copy));
+
+    assertThat(refused).containsOnly(UNAVAILABLE);
+    assertThatNothingReplaced(copy);
+    full.makeRoomOn(workers, ExecutionTargetId.LOCAL);
+    assertThatTheNextRequestStartsTheLowerVariantOn(ExecutionTargetId.LOCAL, copy);
+  }
+
+  // The copy alone would play above the budget that the ServerAdmin set.
+  @ParameterizedTest
+  @EnumSource
+  @DisplayName(
+      "Should not bring back the copy that the upload budget leaves out when the lower variant's"
+          + " worker is full")
+  void shouldNotBringBackTheCopyThatTheUploadBudgetLeavesOutWhenTheLowerVariantsWorkerIsFull(
+      FullWorker full) {
+    server.startAPlaybackThatLeavesNoRoomForTheNextCopy();
+    var second = accepted(server.getPlayback().start(command));
+    var registration = registrationOf(second);
+    var servedFirst = server.listedPlaylists(second);
+    workers.markDead(registration.streamSessionId(), "720p");
+    full.takeRoomOn(workers, ExecutionTargetId.LOCAL);
+
+    var refused = requestThreeTimes(registration);
+
+    assertThat(refused).containsOnly(UNAVAILABLE);
+    assertThatNothingReplaced(second);
+    assertThat(server.runningVariants(registration)).isEmpty();
+    full.makeRoomOn(workers, ExecutionTargetId.LOCAL);
+    assertThatTheNextRequestStartsTheLowerVariantOn(ExecutionTargetId.LOCAL, second);
+    assertThat(server.listedPlaylists(second))
+        .isEqualTo(servedFirst)
+        .containsExactly("720p/stream.m3u8", "480p/stream.m3u8", "360p/stream.m3u8");
+  }
+
+  @Test
+  @DisplayName(
+      "Should keep the copy and start the lower variant again once a worker connects when the only"
+          + " worker disconnected")
+  void shouldKeepTheCopyAndStartTheLowerVariantAgainOnceAWorkerConnectsWhenTheOnlyOneLeft() {
+    var copy = server.startAnHdr10CopyBesideLowerVariants(command);
+    startTheLowerVariantOf(copy);
+    disconnectEveryWorker(copy);
+
+    var refused = requestThreeTimes(registrationOf(copy));
+
+    assertThat(refused).containsOnly(UNAVAILABLE);
+    assertThatNothingReplaced(copy);
+    workers.setExecutionTargets(List.of(CONNECTED_AGAIN));
+    assertThatTheNextRequestStartsTheLowerVariantOn(CONNECTED_AGAIN, copy);
+  }
+
+  // The start cannot be sent to a worker whose connection broke before the server noticed.
+  @Test
+  @DisplayName(
+      "Should keep the copy when a replacement job attempt cannot be sent to the only worker")
+  void shouldKeepTheCopyWhenAReplacementJobAttemptCannotBeSentToTheOnlyWorker() {
+    var copy = server.startAnHdr10CopyBesideLowerVariants(command);
+    startTheLowerVariantOf(copy);
+    workers.markDead(registrationOf(copy).streamSessionId(), "720p");
+    workers.failNextSend(ExecutionTargetId.LOCAL);
+
+    var refused = requestThreeTimes(registrationOf(copy));
+
+    assertThat(refused).containsOnly(UNAVAILABLE);
+    assertThatNothingReplaced(copy);
+    workers.setExecutionTargets(List.of(CONNECTED_AGAIN));
+    assertThatTheNextRequestStartsTheLowerVariantOn(CONNECTED_AGAIN, copy);
+  }
+
+  @ParameterizedTest
+  @EnumSource
+  @DisplayName(
+      "Should keep the copy when one worker failed the lower variant and the other one is full")
+  void shouldKeepTheCopyWhenOneWorkerFailedTheLowerVariantAndTheOtherOneIsFull(FullWorker full) {
+    var copy = server.startAnHdr10CopyBesideLowerVariants(command);
+    failOnTheFirstWorkerWhileTheSecondIsFull(copy, full);
+
+    var refused = requestThreeTimes(registrationOf(copy));
+
+    assertThat(refused).containsOnly(UNAVAILABLE);
+    assertThatNothingReplaced(copy);
+    full.makeRoomOn(workers, SECOND_WORKER);
+    assertThatTheNextRequestStartsTheLowerVariantOn(SECOND_WORKER, copy);
+  }
+
+  @Test
+  @DisplayName(
+      "Should keep the copy when the worker that failed the lower variant disconnected and no other"
+          + " one is connected")
+  void shouldKeepTheCopyWhenTheWorkerThatFailedTheLowerVariantDisconnectedAndNoOtherIs() {
+    var copy = server.startAnHdr10CopyBesideLowerVariants(command);
+    failOnTheFirstWorkerWhileTheSecondIsFull(copy, FullWorker.HAS_NO_FREE_JOB_SLOT);
+    var refusedWhileConnected = requestThreeTimes(registrationOf(copy));
+    workers.setExecutionTargets(List.of());
+
+    var refused = requestThreeTimes(registrationOf(copy));
+
+    assertThat(refusedWhileConnected).containsOnly(UNAVAILABLE);
+    assertThat(refused).containsOnly(UNAVAILABLE);
+    assertThatNothingReplaced(copy);
+    workers.setExecutionTargets(List.of(CONNECTED_AGAIN));
+    assertThatTheNextRequestStartsTheLowerVariantOn(CONNECTED_AGAIN, copy);
+  }
+
+  @ParameterizedTest
+  @EnumSource
+  @DisplayName(
+      "Should keep the copy when every worker that failed the lower variant left and a new one is"
+          + " full")
+  void shouldKeepTheCopyWhenEveryWorkerThatFailedTheLowerVariantLeftAndANewOneIsFull(
+      FullWorker full) {
+    var copy = server.startAnHdr10CopyBesideLowerVariants(command);
+    failOnTheFirstWorkerWhileTheSecondIsFull(copy, full);
+    assertThat(requestThreeTimes(registrationOf(copy))).containsOnly(UNAVAILABLE);
+    workers.setExecutionTargets(List.of(CONNECTED_AGAIN));
+    full.takeRoomOn(workers, CONNECTED_AGAIN);
+
+    var refused = requestThreeTimes(registrationOf(copy));
+
+    assertThat(refused).containsOnly(UNAVAILABLE);
+    assertThatNothingReplaced(copy);
+    full.makeRoomOn(workers, CONNECTED_AGAIN);
+    assertThatTheNextRequestStartsTheLowerVariantOn(CONNECTED_AGAIN, copy);
+  }
+
+  @ParameterizedTest
+  @EnumSource
+  @DisplayName(
+      "Should play the copy alone when the full worker gets room and fails the lower variant that"
+          + " the other worker failed before")
+  void shouldPlayTheCopyAloneWhenTheFullWorkerGetsRoomAndFailsTheLowerVariantToo(FullWorker full) {
+    var copy = server.startAnHdr10CopyBesideLowerVariants(command);
+    failOnTheFirstWorkerWhileTheSecondIsFull(copy, full);
+    assertThat(requestThreeTimes(registrationOf(copy))).containsOnly(UNAVAILABLE);
+    workers.refuseTarget(SECOND_WORKER);
+
+    var refused = request(registrationOf(copy));
+
+    assertThat(refused).isEqualTo(UNAVAILABLE);
+    assertThatTheCopyAloneReplaced(copy);
+  }
+
+  @ParameterizedTest
+  @EnumSource
+  @DisplayName(
+      "Should play the copy alone when the full worker leaves and the only connected worker failed"
+          + " the lower variant before")
+  void shouldPlayTheCopyAloneWhenTheFullWorkerLeavesAndTheOnlyConnectedOneFailedTheVariant(
+      FullWorker full) {
+    var copy = server.startAnHdr10CopyBesideLowerVariants(command);
+    failOnTheFirstWorkerWhileTheSecondIsFull(copy, full);
+    assertThat(requestThreeTimes(registrationOf(copy))).containsOnly(UNAVAILABLE);
+    workers.setExecutionTargets(List.of(ExecutionTargetId.LOCAL));
+
+    var refused = request(registrationOf(copy));
+
+    assertThat(refused).isEqualTo(UNAVAILABLE);
+    assertThatTheCopyAloneReplaced(copy);
+  }
+
+  // The first worker ends the lower variant's job attempt and then refuses each new one for good.
+  private void failOnTheFirstWorkerWhileTheSecondIsFull(
+      PlaybackSessionSnapshot copy, FullWorker full) {
+    startTheLowerVariantOf(copy);
+    workers.setExecutionTargets(List.of(ExecutionTargetId.LOCAL, SECOND_WORKER));
+    full.takeRoomOn(workers, SECOND_WORKER);
+    workers.markDead(registrationOf(copy).streamSessionId(), "720p");
+    workers.refuseTarget(ExecutionTargetId.LOCAL);
+  }
+
+  private void startTheLowerVariantOf(PlaybackSessionSnapshot copy) {
+    rig.lifecycle().prepareRequestedVariant(registrationOf(copy), "720p", SEGMENT);
+    assertThat(workers.isRunning(registrationOf(copy), "720p")).isTrue();
+  }
+
+  private void disconnectEveryWorker(PlaybackSessionSnapshot copy) {
+    server
+        .runningVariants(registrationOf(copy))
+        .forEach(label -> workers.markDead(registrationOf(copy).streamSessionId(), label));
+    workers.setExecutionTargets(List.of());
+  }
+
+  private List<SegmentDelivery> requestThreeTimes(StreamSessionRegistration registration) {
+    return Stream.generate(() -> request(registration)).limit(3).toList();
+  }
+
+  private SegmentDelivery request(StreamSessionRegistration registration) {
+    return rig.coordinator().deliver(registration, "720p", SEGMENT);
+  }
+
+  private void assertThatNothingReplaced(PlaybackSessionSnapshot before) {
+    var now = server.snapshotOf(before, command);
+    assertThat(sessionOf(now).getRegistration()).isEqualTo(registrationOf(before));
+    assertThat(now.decisions()).isEqualTo(before.decisions());
+    assertThat(now.formatAttemptCount()).isEqualTo(before.formatAttemptCount());
+  }
+
+  // The worker stores the segment as soon as it starts, so the request that started it gets it.
+  private void assertThatTheNextRequestStartsTheLowerVariantOn(
+      ExecutionTargetId worker, PlaybackSessionSnapshot playing) {
+    var registration = registrationOf(playing);
+    workers.afterEachStart(started -> {
+      server.getSegments().addSegment(started.registration(), SEGMENT, new byte[] {1});
+      workers.heldSegmentRequests().wakeVariant(started.registration(), started.variantLabel());
+    });
+
+    var delivered = request(registration);
+
+    assertThat(delivered)
+        .isInstanceOfSatisfying(SegmentDelivery.Ready.class, ready -> ready.segment().close());
+    assertThat(workers.runningExecutionTarget(registration, "720p")).contains(worker);
+    assertThatNothingReplaced(playing);
+  }
+
+  private void assertThatTheCopyAloneReplaced(PlaybackSessionSnapshot before) {
+    var now = server.snapshotOf(before, command);
+    var copyAlone = sessionOf(now);
+    assertThat(copyAlone.getRegistration()).isNotEqualTo(registrationOf(before));
+    assertThat(copyAlone.getVariants()).isEmpty();
+    assertThat(server.runningVariants(copyAlone.getRegistration()))
+        .containsExactly(StreamSession.defaultVariant());
+    assertThat(now.formatAttemptCount()).isEqualTo(1);
+    assertThat(now.decisions().getLast().reasons())
+        .first()
+        .isEqualTo(DecisionReason.LOWER_VARIANT_FAILED);
+  }
+
+  private static StreamSessionRegistration registrationOf(PlaybackSessionSnapshot snapshot) {
+    return sessionOf(snapshot).getRegistration();
+  }
+}

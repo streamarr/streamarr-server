@@ -106,7 +106,7 @@ final class LowerVariantPlayback {
   @Getter private final StreamingRig rig;
   @Getter private final PlaybackSessionService playback;
   private final FakeMediaFileRepository mediaFiles = new FakeMediaFileRepository();
-  private final FakeSegmentStore segments = new FakeSegmentStore();
+  @Getter private final FakeSegmentStore segments = new FakeSegmentStore();
 
   @Getter
   private final FakeRuntimeStreamSessionRegistry streamSessions =
