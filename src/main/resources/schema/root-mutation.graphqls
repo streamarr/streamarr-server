@@ -109,7 +109,7 @@ type Mutation {
     Creates a Profile in a Household and makes it available there. A HouseholdAdmin of that
     Household whose own Personal Profile is an unrestricted Adult, or a ServerAdmin. The creator
     becomes its first manager; only a ServerAdmin may also name another Account as a manager with
-    localManagerAccountId. profileCreationPreview first says which Profiles it would lock; the
+    profileManagerAccountId. profileCreationPreview first says which Profiles it would lock; the
     creation is never refused for that. A caller who may read the Household's administration but may
     not create a Profile there gets FORBIDDEN; everyone else, a device-bound session included, gets
     HouseholdNotFoundError.
@@ -250,7 +250,7 @@ type Mutation {
     Ends an active share, so the Profile is no longer available in that Household. A HouseholdAdmin
     of that Household, a direct manager of the Profile who is a member of that Household, or the
     Account whose own unrestricted Adult Personal Profile it is. A share that an Account's
-    membership requires cannot end (StructuralShareCannotEndError). A caller who may read the
+    membership requires cannot end (MembershipShareCannotEndError). A caller who may read the
     Profile's or the Household's administration but may not end it gets FORBIDDEN; everyone else, a
     device-bound session included, gets ShareNotFoundError.
     """
@@ -258,7 +258,7 @@ type Mutation {
     """
     Ends an active share as a ServerAdmin override, with a recent password
     (ReauthenticationRequiredError). A share that an Account's membership requires cannot end
-    (StructuralShareCannotEndError). A caller who may read the Profile's or the Household's
+    (MembershipShareCannotEndError). A caller who may read the Profile's or the Household's
     administration but may not end it gets FORBIDDEN; everyone else, a device-bound session
     included, gets ShareNotFoundError.
     """
@@ -321,9 +321,10 @@ type Mutation {
     a code up, but only the Account the invitation names gets the invitation: a code that does not
     work and a code for an invitation that names another Account both get
     ManagerInvitationNotFoundError. A device-bound session and a disabled Account get FORBIDDEN.
-    Every lookup counts as a credential attempt by the Account that presents the code. After too
-    many failures the request ends with TOO_MANY_CREDENTIAL_ATTEMPTS and retryAfterSeconds. It is a
-    mutation because each lookup is recorded, and so that the code never travels in a URL.
+    Every lookup counts as a credential attempt against the invitation, whoever presents the code,
+    and one with a wrong secret counts as a failure. After too many failures the request ends with
+    TOO_MANY_CREDENTIAL_ATTEMPTS and retryAfterSeconds. It is a mutation because each lookup is
+    recorded, and so that the code never travels in a URL.
     """
     lookUpManagerInvitationCode(input: LookUpManagerInvitationCodeInput!): LookUpManagerInvitationCodePayload
     """
