@@ -74,10 +74,11 @@ public class EpisodeArrivals {
     files.flush();
     var remaining = files.findDistinctMediaIdsByMediaIdIn(itemIds);
     var now = clock.instant();
-    var left = affected.stream().filter(item -> !remaining.contains(item.getId())).toList();
-    left.forEach(item -> item.setLeftAt(now));
+    var withoutFiles = affected.stream().filter(item -> !remaining.contains(item.getId())).toList();
+    withoutFiles.forEach(item -> item.setLostFilesAt(now));
     updateParents(
-        left.stream().collect(Collectors.groupingBy(item -> item.getSeason().getSeries())), before);
+        withoutFiles.stream().collect(Collectors.groupingBy(item -> item.getSeason().getSeries())),
+        before);
     return removed;
   }
 

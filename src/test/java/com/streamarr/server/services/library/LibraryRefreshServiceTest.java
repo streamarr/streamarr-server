@@ -43,7 +43,7 @@ import com.streamarr.server.domain.metadata.Person;
 import com.streamarr.server.exceptions.LibraryRefreshFailedException;
 import com.streamarr.server.exceptions.UnsupportedMediaTypeException;
 import com.streamarr.server.fakes.CountingSleeper;
-import com.streamarr.server.fakes.FakeDeletedItemAddedTimeRepository;
+import com.streamarr.server.fakes.FakeDeletedItemRepository;
 import com.streamarr.server.fakes.FakeEpisodeRepository;
 import com.streamarr.server.fakes.FakeImageRepository;
 import com.streamarr.server.fakes.FakeItemResultRepository;
@@ -163,7 +163,7 @@ class LibraryRefreshServiceTest {
             .mediaFileRepository(new FakeMediaFileRepository())
             .episodeParser(new EpisodePathMetadataParser(new EpisodeRegexFixtures()))
             .events(_ -> {})
-            .addedTimes(new AddedTimes(new FakeDeletedItemAddedTimeRepository(), Clock.systemUTC()))
+            .addedTimes(new AddedTimes(new FakeDeletedItemRepository(), Clock.systemUTC()))
             .build();
 
     var movieService =
@@ -174,8 +174,7 @@ class LibraryRefreshServiceTest {
             .artworkRequestService(artworkRequestService)
             .imageService(imageService)
             .events(_ -> {})
-            .addedTimes(
-                new AddedTimes(new FakeDeletedItemAddedTimeRepository(), new MutableClock()))
+            .addedTimes(new AddedTimes(new FakeDeletedItemRepository(), new MutableClock()))
             .build();
 
     return LibraryRefreshService.builder()

@@ -39,7 +39,7 @@ import com.streamarr.server.exceptions.LibraryOperationNotScheduledException;
 import com.streamarr.server.exceptions.LibraryOperationNotStartedException;
 import com.streamarr.server.fakes.CapturingEventPublisher;
 import com.streamarr.server.fakes.CountingSleeper;
-import com.streamarr.server.fakes.FakeDeletedItemAddedTimeRepository;
+import com.streamarr.server.fakes.FakeDeletedItemRepository;
 import com.streamarr.server.fakes.FakeEpisodeRepository;
 import com.streamarr.server.fakes.FakeImageRepository;
 import com.streamarr.server.fakes.FakeLibraryMetadataRepository;
@@ -224,7 +224,7 @@ class LibraryManagementServiceTest {
   private final FileSystem fileSystem = Jimfs.newFileSystem(Configuration.unix());
   private final MutableClock probeClock = new MutableClock();
   private final AddedTimes addedTimes =
-      new AddedTimes(new FakeDeletedItemAddedTimeRepository(fakeLibraryRepository), probeClock);
+      new AddedTimes(new FakeDeletedItemRepository(fakeLibraryRepository), probeClock);
   private final MovieService movieService =
       MovieService.builder()
           .movieRepository(fakeMovieRepository)
@@ -3113,8 +3113,8 @@ class LibraryManagementServiceTest {
   }
 
   @Test
-  @DisplayName("Should use discovery time when a migrated movie has no known departure")
-  void shouldUseDiscoveryTimeWhenAMigratedMovieHasNoKnownDeparture() throws IOException {
+  @DisplayName("Should use discovery time when a migrated movie has no known file loss time")
+  void shouldUseDiscoveryTimeWhenAMigratedMovieHasNoKnownFileLossTime() throws IOException {
     var library = fakeLibraryRepository.findById(savedLibraryId).orElseThrow();
     library.setFirstScanPeriod(FirstScanPeriod.CLOSED);
     var original = Instant.parse("2018-05-03T00:00:00Z");
@@ -3130,7 +3130,7 @@ class LibraryManagementServiceTest {
                             .externalSourceType(ExternalSourceType.TMDB)
                             .build()))
                 .addedAt(original)
-                .leftAt(probeClock.instant().minus(Duration.ofDays(2)))
+                .lostFilesAt(probeClock.instant().minus(Duration.ofDays(2)))
                 .build());
 
     amberHarborService()
@@ -3138,7 +3138,7 @@ class LibraryManagementServiceTest {
             savedLibraryId, harborVersion(createRootLibraryDirectory(), "720p", original));
 
     assertThat(movie.getAddedAt()).isEqualTo(probeClock.instant());
-    assertThat(movie.getLeftAt()).isNull();
+    assertThat(movie.getLostFilesAt()).isNull();
   }
 
   @Test
@@ -3338,7 +3338,7 @@ class LibraryManagementServiceTest {
     service.processDiscoveredFile(savedLibraryId, first);
     removeFile(library, first);
     probeClock.advance(Duration.ofDays(1).plusSeconds(1));
-    addedTimes.purgeExpiredDeletedItemAddedTimes();
+    addedTimes.purgeExpiredDeletedItems();
 
     service.processDiscoveredFile(
         savedLibraryId, harborVersion(root, "720p", original.minusSeconds(5)));
@@ -3391,8 +3391,8 @@ class LibraryManagementServiceTest {
   }
 
   @Test
-  @DisplayName("Should keep the original departure when deleting an already fileless episode")
-  void shouldKeepTheOriginalDepartureWhenDeletingAnAlreadyFilelessEpisode() throws IOException {
+  @DisplayName("Should keep the original file loss time when deleting an already fileless episode")
+  void shouldKeepTheOriginalFileLossTimeWhenDeletingAnAlreadyFilelessEpisode() throws IOException {
     var library = fakeLibraryRepository.save(LibraryFixtureCreator.buildFakeSeriesLibrary());
     var service = relayService();
     var original = Instant.parse("2016-05-01T00:00:00Z");

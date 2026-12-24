@@ -15,7 +15,7 @@ import com.streamarr.server.domain.NewLibraryOperation;
 import com.streamarr.server.domain.media.ImageRefreshMode;
 import com.streamarr.server.domain.media.MediaFile;
 import com.streamarr.server.domain.media.MediaFileStatus;
-import com.streamarr.server.fakes.FakeDeletedItemAddedTimeRepository;
+import com.streamarr.server.fakes.FakeDeletedItemRepository;
 import com.streamarr.server.fakes.FakeLibraryOperationRepository;
 import com.streamarr.server.fakes.FakeLibraryRepository;
 import com.streamarr.server.fakes.FakeMediaFileRepository;
@@ -71,7 +71,7 @@ class LibraryOperationFinishingStepsRunnerTest {
           .movieRepository(new FakeMovieRepository())
           .imageService(mock(ImageService.class))
           .events(_ -> {})
-          .addedTimes(new AddedTimes(new FakeDeletedItemAddedTimeRepository(), new MutableClock()))
+          .addedTimes(new AddedTimes(new FakeDeletedItemRepository(), new MutableClock()))
           .build();
   private final FileSystem fileSystem = Jimfs.newFileSystem(Configuration.unix());
   private final SimpleMeterRegistry meterRegistry = new SimpleMeterRegistry();

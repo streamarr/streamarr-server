@@ -383,7 +383,7 @@ class RecentlyAddedQueryIT extends AbstractIntegrationTest {
             .season(season)
             .episodeNumber(2)
             .addedAt(time.minusSeconds(60))
-            .leftAt(time.plusSeconds(60))
+            .lostFilesAt(time.plusSeconds(60))
             .build());
 
     var edges = shelfEdges(library);

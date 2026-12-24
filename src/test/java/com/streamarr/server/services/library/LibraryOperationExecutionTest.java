@@ -36,7 +36,7 @@ import com.streamarr.server.domain.media.Movie;
 import com.streamarr.server.exceptions.LibraryScanFailedException;
 import com.streamarr.server.fakes.CapturingEventPublisher;
 import com.streamarr.server.fakes.CountingSleeper;
-import com.streamarr.server.fakes.FakeDeletedItemAddedTimeRepository;
+import com.streamarr.server.fakes.FakeDeletedItemRepository;
 import com.streamarr.server.fakes.FakeEpisodeRepository;
 import com.streamarr.server.fakes.FakeImageRepository;
 import com.streamarr.server.fakes.FakeItemResultRepository;
@@ -205,7 +205,7 @@ class LibraryOperationExecutionTest {
           .creditService(creditService)
           .artworkRequestService(artworkRequestService)
           .events(_ -> {})
-          .addedTimes(new AddedTimes(new FakeDeletedItemAddedTimeRepository(), new MutableClock()))
+          .addedTimes(new AddedTimes(new FakeDeletedItemRepository(), new MutableClock()))
           .build();
   private final FileSystem fileSystem = Jimfs.newFileSystem(Configuration.unix());
 
@@ -227,7 +227,7 @@ class LibraryOperationExecutionTest {
           .mediaFileRepository(fakeMediaFileRepository)
           .episodeParser(new EpisodePathMetadataParser(new EpisodeRegexFixtures()))
           .events(_ -> {})
-          .addedTimes(new AddedTimes(new FakeDeletedItemAddedTimeRepository(), Clock.systemUTC()))
+          .addedTimes(new AddedTimes(new FakeDeletedItemRepository(), Clock.systemUTC()))
           .build();
   private final SeriesMetadataProviderResolver seriesMetadataProviderResolver =
       new SeriesMetadataProviderResolver(List.of());
@@ -245,8 +245,7 @@ class LibraryOperationExecutionTest {
           .events(_ -> {})
           .arrivals(
               EpisodeArrivals.builder()
-                  .addedTimes(
-                      new AddedTimes(new FakeDeletedItemAddedTimeRepository(), Clock.systemUTC()))
+                  .addedTimes(new AddedTimes(new FakeDeletedItemRepository(), Clock.systemUTC()))
                   .episodes(new FakeEpisodeRepository())
                   .files(fakeMediaFileRepository)
                   .events(capturingEventPublisher)
@@ -1863,8 +1862,7 @@ class LibraryOperationExecutionTest {
             .creditService(creditService)
             .artworkRequestService(artwork.artworkRequestService())
             .events(_ -> {})
-            .addedTimes(
-                new AddedTimes(new FakeDeletedItemAddedTimeRepository(), new MutableClock()))
+            .addedTimes(new AddedTimes(new FakeDeletedItemRepository(), new MutableClock()))
             .build();
     var artworkFileDiscoveryRuns = fileDiscoveryRunsWith(artwork);
     return serviceBuilder()

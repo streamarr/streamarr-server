@@ -8,7 +8,7 @@ import com.streamarr.server.domain.ExternalIdentifier;
 import com.streamarr.server.domain.ExternalSourceType;
 import com.streamarr.server.domain.FirstScanPeriod;
 import com.streamarr.server.domain.Library;
-import com.streamarr.server.domain.media.DeletedItemAddedTime;
+import com.streamarr.server.domain.media.DeletedItem;
 import com.streamarr.server.domain.media.Episode;
 import com.streamarr.server.domain.media.EpisodeListing;
 import com.streamarr.server.domain.media.ImageRefreshMode;
@@ -21,7 +21,7 @@ import com.streamarr.server.fakes.CapturingEventPublisher;
 import com.streamarr.server.fakes.MutableClock;
 import com.streamarr.server.fixtures.LibraryFixtureCreator;
 import com.streamarr.server.fixtures.MetadataFixture;
-import com.streamarr.server.repositories.DeletedItemAddedTimeRepository;
+import com.streamarr.server.repositories.DeletedItemRepository;
 import com.streamarr.server.repositories.LibraryRepository;
 import com.streamarr.server.repositories.media.EpisodeRepository;
 import com.streamarr.server.repositories.media.MediaFileRepository;
@@ -71,7 +71,7 @@ class ArrivalTransactionsIT extends AbstractIntegrationTest {
   @Autowired private EpisodeArrivals arrivals;
   @Autowired private TransactionTemplate transactions;
   @Autowired private JdbcTemplate jdbc;
-  @Autowired private DeletedItemAddedTimeRepository deletedItemAddedTimes;
+  @Autowired private DeletedItemRepository deletedItems;
   @Autowired private MovieService movieService;
   @Autowired private MovieRepository movies;
   @Autowired private SeriesService seriesService;
@@ -146,24 +146,24 @@ class ArrivalTransactionsIT extends AbstractIntegrationTest {
     var scanning = libraries.saveAndFlush(LibraryFixtureCreator.buildFakeLibrary());
     var boundary = clock.instant().minus(Duration.ofDays(1));
     var expired = boundary.minusNanos(1000);
-    var old = new DeletedItemAddedTime.Key(complete.getId(), "42");
-    var pending = new DeletedItemAddedTime.Key(scanning.getId(), "42");
-    var recent = new DeletedItemAddedTime.Key(complete.getId(), "43");
+    var old = new DeletedItem.Key(complete.getId(), "42");
+    var pending = new DeletedItem.Key(scanning.getId(), "42");
+    var recent = new DeletedItem.Key(complete.getId(), "43");
     transactions.executeWithoutResult(status -> {
-      deletedItemAddedTimes.save(new DeletedItemAddedTime(old, Instant.EPOCH, expired));
-      deletedItemAddedTimes.save(new DeletedItemAddedTime(pending, Instant.EPOCH, expired));
-      deletedItemAddedTimes.save(new DeletedItemAddedTime(recent, Instant.EPOCH, boundary));
-      new AddedTimes(deletedItemAddedTimes, clock).purgeExpiredDeletedItemAddedTimes();
+      deletedItems.save(new DeletedItem(old, Instant.EPOCH, expired));
+      deletedItems.save(new DeletedItem(pending, Instant.EPOCH, expired));
+      deletedItems.save(new DeletedItem(recent, Instant.EPOCH, boundary));
+      new AddedTimes(deletedItems, clock).purgeExpiredDeletedItems();
 
-      assertThat(deletedItemAddedTimes.consume(old)).isEmpty();
-      assertThat(deletedItemAddedTimes.consume(recent))
-          .contains(new DeletedItemAddedTime(recent, Instant.EPOCH, boundary));
-      assertThat(deletedItemAddedTimes.consume(pending))
-          .contains(new DeletedItemAddedTime(pending, Instant.EPOCH, expired));
+      assertThat(deletedItems.consume(old)).isEmpty();
+      assertThat(deletedItems.consume(recent))
+          .contains(new DeletedItem(recent, Instant.EPOCH, boundary));
+      assertThat(deletedItems.consume(pending))
+          .contains(new DeletedItem(pending, Instant.EPOCH, expired));
       status.setRollbackOnly();
     });
 
-    assertThat(deletedItemAddedTimes.consume(recent)).isEmpty();
+    assertThat(deletedItems.consume(recent)).isEmpty();
   }
 
   @Test
@@ -292,7 +292,7 @@ class ArrivalTransactionsIT extends AbstractIntegrationTest {
             .episodes(episodes)
             .files(files)
             .events(new CapturingEventPublisher())
-            .addedTimes(new AddedTimes(deletedItemAddedTimes, clock))
+            .addedTimes(new AddedTimes(deletedItems, clock))
             .clock(clock)
             .build();
     var version = file(library, old);
@@ -300,7 +300,7 @@ class ArrivalTransactionsIT extends AbstractIntegrationTest {
 
     var restored = episodes.findById(episode.getId()).orElseThrow();
     assertThat(restored.getAddedAt()).isEqualTo(clock.instant());
-    assertThat(restored.getLeftAt()).isNull();
+    assertThat(restored.getLostFilesAt()).isNull();
     assertThat(series.findById(show.getId()).orElseThrow().getAddedAt()).isEqualTo(clock.instant());
   }
 
@@ -643,7 +643,7 @@ class ArrivalTransactionsIT extends AbstractIntegrationTest {
       jdbc.execute(
           """
           SET LOCAL search_path TO public;
-          UPDATE public.base_collectable item SET added_at = upgraded.added_at, left_at = upgraded.left_at
+          UPDATE public.base_collectable item SET added_at = upgraded.added_at, lost_files_at = upgraded.lost_files_at
           FROM arrival_upgrade.base_collectable upgraded WHERE item.id = upgraded.id;
           DROP SCHEMA arrival_upgrade CASCADE;
           """);
@@ -679,12 +679,12 @@ class ArrivalTransactionsIT extends AbstractIntegrationTest {
 
     var returned = movieService.addMediaFileToMovieByTmdbId("914", replacement).orElseThrow();
     assertThat(returned.getAddedAt()).isEqualTo(discovered);
-    assertThat(returned.getLeftAt()).isNull();
+    assertThat(returned.getLostFilesAt()).isNull();
   }
 
   @Test
-  @DisplayName("Should leave an unknown departure expired when deleting a migrated movie")
-  void shouldLeaveAnUnknownDepartureExpiredWhenDeletingAMigratedMovie() throws IOException {
+  @DisplayName("Should leave an unknown file loss time expired when deleting a migrated movie")
+  void shouldLeaveAnUnknownFileLossTimeExpiredWhenDeletingAMigratedMovie() throws IOException {
     var library = libraries.saveAndFlush(LibraryFixtureCreator.buildFakeLibrary());
     var movie = movies.saveAndFlush(matchedMovie(library));
     upgradeFilelessItem(movie.getId());
@@ -700,8 +700,8 @@ class ArrivalTransactionsIT extends AbstractIntegrationTest {
   }
 
   @Test
-  @DisplayName("Should leave an unknown departure expired when deleting a migrated series")
-  void shouldLeaveAnUnknownDepartureExpiredWhenDeletingAMigratedSeries() throws IOException {
+  @DisplayName("Should leave an unknown file loss time expired when deleting a migrated series")
+  void shouldLeaveAnUnknownFileLossTimeExpiredWhenDeletingAMigratedSeries() throws IOException {
     var library = libraries.saveAndFlush(LibraryFixtureCreator.buildFakeSeriesLibrary());
     var episode = matchedEpisode(library);
     upgradeFilelessItem(episode.getId());
@@ -748,15 +748,15 @@ class ArrivalTransactionsIT extends AbstractIntegrationTest {
   void shouldPreserveTheReturnDateWhenMovieVersionsArriveInSeparateTransactions(
       Duration absence, Instant first, Instant second, Instant expected) {
     var library = libraries.saveAndFlush(LibraryFixtureCreator.buildFakeLibrary());
-    var left = Instant.parse("2026-01-01T00:00:00Z");
+    var lostFilesAt = Instant.parse("2026-01-01T00:00:00Z");
     var deleted =
-        new DeletedItemAddedTime(
-            new DeletedItemAddedTime.Key(library.getId(), "914"),
+        new DeletedItem(
+            new DeletedItem.Key(library.getId(), "914"),
             Instant.parse("2021-02-01T00:00:00Z"),
-            left);
-    transactions.executeWithoutResult(_ -> deletedItemAddedTimes.save(deleted));
+            lostFilesAt);
+    transactions.executeWithoutResult(_ -> deletedItems.save(deleted));
     var replacement = file(library, first);
-    replacement.setDiscoveredAt(left.plus(absence));
+    replacement.setDiscoveredAt(lostFilesAt.plus(absence));
     var returned = movieService.saveMovieWithMediaFile(matchedMovie(library), replacement);
 
     movieService.addMediaFileToMovieByTmdbId("914", file(library, second)).orElseThrow();
@@ -779,10 +779,10 @@ class ArrivalTransactionsIT extends AbstractIntegrationTest {
         _ -> cleanup.removeMissingMediaFiles(library, List.of(first.getId())));
     assertThat(series.findById(season.getSeries().getId()).orElseThrow().getAddedAt()).isNull();
 
-    var departed = episodes.findById(episode.getId()).orElseThrow();
-    assertThat(departed.getLeftAt()).isNotNull();
+    var fileless = episodes.findById(episode.getId()).orElseThrow();
+    assertThat(fileless.getLostFilesAt()).isNotNull();
     var returned = file(library, original.minusSeconds(10));
-    returned.setDiscoveredAt(departed.getLeftAt().plus(Duration.ofDays(1)));
+    returned.setDiscoveredAt(fileless.getLostFilesAt().plus(Duration.ofDays(1)));
     arrivals.attach(episode.getId(), returned, null);
     arrivals.attach(episode.getId(), file(library, original.minusSeconds(20)), null);
 
@@ -855,22 +855,22 @@ class ArrivalTransactionsIT extends AbstractIntegrationTest {
   }
 
   @Test
-  @DisplayName("Should keep the time an episode left when two cleanups remove its file")
-  void shouldKeepTheTimeAnEpisodeLeftWhenTwoCleanupsRemoveItsFile() throws Exception {
+  @DisplayName("Should keep the time an episode lost its file when two cleanups remove the file")
+  void shouldKeepTheTimeAnEpisodeLostItsFileWhenTwoCleanupsRemoveTheFile() throws Exception {
     var library = libraries.saveAndFlush(LibraryFixtureCreator.buildFakeSeriesLibrary());
     var episodeId = matchedEpisode(library).getId();
     var missing = file(library, Instant.parse("2020-06-01T12:00:00Z"));
     arrivals.attach(episodeId, missing, null);
-    var left = Instant.parse("2020-06-02T12:00:00Z");
+    var lostFilesAt = Instant.parse("2020-06-02T12:00:00Z");
 
     overlapArrival(
         () -> {
           removeMissing(library, missing);
-          episodes.findById(episodeId).orElseThrow().setLeftAt(left);
+          episodes.findById(episodeId).orElseThrow().setLostFilesAt(lostFilesAt);
         },
         () -> removeMissing(library, missing));
 
-    assertThat(episodes.findById(episodeId).orElseThrow().getLeftAt()).isEqualTo(left);
+    assertThat(episodes.findById(episodeId).orElseThrow().getLostFilesAt()).isEqualTo(lostFilesAt);
   }
 
   private void removeMissing(Library library, MediaFile file) {
@@ -983,46 +983,44 @@ class ArrivalTransactionsIT extends AbstractIntegrationTest {
             matchedMovie(library), file(library, original.plusSeconds(120)));
 
     assertThat(returned.getAddedAt()).isEqualTo(original);
-    assertNoSavedAddedTimes(library);
+    assertNoDeletedItems(library);
   }
 
   @Test
   @DisplayName("Should restore the latest deleted movie's date when its title was deleted twice")
   void shouldRestoreTheLatestDeletedMoviesDateWhenItsTitleWasDeletedTwice() {
     var library = libraries.saveAndFlush(LibraryFixtureCreator.buildFakeLibrary());
-    var key = new DeletedItemAddedTime.Key(library.getId(), "914");
+    var key = new DeletedItem.Key(library.getId(), "914");
     var added = Instant.parse("2021-02-01T00:00:00Z");
-    var left = Instant.parse("2026-01-01T00:00:00Z");
+    var lostFilesAt = Instant.parse("2026-01-01T00:00:00Z");
     transactions.executeWithoutResult(_ -> {
-      deletedItemAddedTimes.save(
-          new DeletedItemAddedTime(key, added.minusSeconds(60), left.minus(Duration.ofHours(1))));
-      deletedItemAddedTimes.save(new DeletedItemAddedTime(key, added, left));
+      deletedItems.save(
+          new DeletedItem(key, added.minusSeconds(60), lostFilesAt.minus(Duration.ofHours(1))));
+      deletedItems.save(new DeletedItem(key, added, lostFilesAt));
     });
     var replacement = file(library, added.minusSeconds(120));
-    replacement.setDiscoveredAt(left.plus(Duration.ofDays(1)));
+    replacement.setDiscoveredAt(lostFilesAt.plus(Duration.ofDays(1)));
 
     var returned = movieService.saveMovieWithMediaFile(matchedMovie(library), replacement);
 
     assertThat(returned.getAddedAt()).isEqualTo(added);
-    assertNoSavedAddedTimes(library);
+    assertNoDeletedItems(library);
   }
 
   @Test
   @DisplayName("Should give a deleted movie's date to one return when two returns overlap")
   void shouldGiveADeletedMoviesDateToOneReturnWhenTwoReturnsOverlap() throws Exception {
     var library = libraries.saveAndFlush(LibraryFixtureCreator.buildFakeLibrary());
-    var key = new DeletedItemAddedTime.Key(library.getId(), "914");
+    var key = new DeletedItem.Key(library.getId(), "914");
     var added = Instant.parse("2021-02-01T00:00:00Z");
-    var deleted = new DeletedItemAddedTime(key, added, added.plusSeconds(60));
-    transactions.executeWithoutResult(_ -> deletedItemAddedTimes.save(deleted));
+    var deleted = new DeletedItem(key, added, added.plusSeconds(60));
+    transactions.executeWithoutResult(_ -> deletedItems.save(deleted));
 
     try (var second =
         transactions.execute(_ -> {
-          assertThat(deletedItemAddedTimes.consume(key)).contains(deleted);
+          assertThat(deletedItems.consume(key)).contains(deleted);
           var pid = jdbc.queryForObject("SELECT pg_backend_pid()", Integer.class);
-          var other =
-              BoundedTask.start(
-                  () -> transactions.execute(_ -> deletedItemAddedTimes.consume(key)));
+          var other = BoundedTask.start(() -> transactions.execute(_ -> deletedItems.consume(key)));
           PostgresLockTestSupport.awaitWaitersBehind(jdbc, pid, 1);
           return other;
         })) {
@@ -1030,10 +1028,10 @@ class ArrivalTransactionsIT extends AbstractIntegrationTest {
     }
   }
 
-  private void assertNoSavedAddedTimes(Library library) {
+  private void assertNoDeletedItems(Library library) {
     assertThat(
             jdbc.queryForList(
-                "SELECT provider_id FROM deleted_item_added_time WHERE library_id = ?",
+                "SELECT provider_id FROM deleted_item WHERE library_id = ?",
                 String.class,
                 library.getId()))
         .isEmpty();
@@ -1062,7 +1060,7 @@ class ArrivalTransactionsIT extends AbstractIntegrationTest {
     }
 
     assertThat(libraries.findById(removed.getId())).isEmpty();
-    assertNoSavedAddedTimes(removed);
+    assertNoDeletedItems(removed);
     var returned =
         movieService.saveMovieWithMediaFile(
             matchedMovie(kept), file(kept, original.plusSeconds(120)));

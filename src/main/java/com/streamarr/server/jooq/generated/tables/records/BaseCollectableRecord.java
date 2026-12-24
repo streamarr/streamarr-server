@@ -162,16 +162,16 @@ public class BaseCollectableRecord extends UpdatableRecordImpl<BaseCollectableRe
     }
 
     /**
-     * Setter for <code>public.base_collectable.left_at</code>.
+     * Setter for <code>public.base_collectable.lost_files_at</code>.
      */
-    public void setLeftAt(OffsetDateTime value) {
+    public void setLostFilesAt(OffsetDateTime value) {
         set(10, value);
     }
 
     /**
-     * Getter for <code>public.base_collectable.left_at</code>.
+     * Getter for <code>public.base_collectable.lost_files_at</code>.
      */
-    public OffsetDateTime getLeftAt() {
+    public OffsetDateTime getLostFilesAt() {
         return (OffsetDateTime) get(10);
     }
 
@@ -212,7 +212,7 @@ public class BaseCollectableRecord extends UpdatableRecordImpl<BaseCollectableRe
     /**
      * Create a detached, initialised BaseCollectableRecord
      */
-    public BaseCollectableRecord(UUID id, OffsetDateTime createdOn, UUID createdBy, OffsetDateTime lastModifiedOn, UUID lastModifiedBy, String title, UUID libraryId, String originalTitle, String titleSort, OffsetDateTime addedAt, OffsetDateTime leftAt, Boolean returned) {
+    public BaseCollectableRecord(UUID id, OffsetDateTime createdOn, UUID createdBy, OffsetDateTime lastModifiedOn, UUID lastModifiedBy, String title, UUID libraryId, String originalTitle, String titleSort, OffsetDateTime addedAt, OffsetDateTime lostFilesAt, Boolean returned) {
         super(BaseCollectable.BASE_COLLECTABLE);
 
         setId(id);
@@ -225,7 +225,7 @@ public class BaseCollectableRecord extends UpdatableRecordImpl<BaseCollectableRe
         setOriginalTitle(originalTitle);
         setTitleSort(titleSort);
         setAddedAt(addedAt);
-        setLeftAt(leftAt);
+        setLostFilesAt(lostFilesAt);
         setReturned(returned);
         resetTouchedOnNotNull();
     }

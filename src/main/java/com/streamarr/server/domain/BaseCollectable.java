@@ -32,7 +32,7 @@ public abstract class BaseCollectable<T extends BaseCollectable<T>> extends Base
 
   private Instant addedAt;
 
-  private Instant leftAt;
+  private Instant lostFilesAt;
 
   private boolean returned;
 

@@ -13,7 +13,7 @@ import com.streamarr.server.jooq.generated.enums.LibraryBackend;
 import com.streamarr.server.jooq.generated.enums.LibraryStatus;
 import com.streamarr.server.jooq.generated.enums.MediaType;
 import com.streamarr.server.jooq.generated.tables.BaseCollectable.BaseCollectablePath;
-import com.streamarr.server.jooq.generated.tables.DeletedItemAddedTime.DeletedItemAddedTimePath;
+import com.streamarr.server.jooq.generated.tables.DeletedItem.DeletedItemPath;
 import com.streamarr.server.jooq.generated.tables.FileProcessingTask.FileProcessingTaskPath;
 import com.streamarr.server.jooq.generated.tables.LibraryMetadata.LibraryMetadataPath;
 import com.streamarr.server.jooq.generated.tables.LibraryOperation.LibraryOperationPath;
@@ -220,17 +220,17 @@ public class Library extends TableImpl<LibraryRecord> {
         return Keys.LIBRARY_PKEY;
     }
 
-    private transient DeletedItemAddedTimePath _deletedItemAddedTime;
+    private transient DeletedItemPath _deletedItem;
 
     /**
      * Get the implicit to-many join path to the
-     * <code>public.deleted_item_added_time</code> table
+     * <code>public.deleted_item</code> table
      */
-    public DeletedItemAddedTimePath deletedItemAddedTime() {
-        if (_deletedItemAddedTime == null)
-            _deletedItemAddedTime = new DeletedItemAddedTimePath(this, null, Keys.DELETED_ITEM_ADDED_TIME__DELETED_ITEM_ADDED_TIME_LIBRARY_ID_FKEY.getInverseKey());
+    public DeletedItemPath deletedItem() {
+        if (_deletedItem == null)
+            _deletedItem = new DeletedItemPath(this, null, Keys.DELETED_ITEM__DELETED_ITEM_LIBRARY_ID_FKEY.getInverseKey());
 
-        return _deletedItemAddedTime;
+        return _deletedItem;
     }
 
     private transient BaseCollectablePath _baseCollectable;

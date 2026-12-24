@@ -6,7 +6,7 @@ import com.streamarr.server.domain.media.Episode;
 import com.streamarr.server.domain.media.MediaFile;
 import com.streamarr.server.domain.media.Season;
 import com.streamarr.server.domain.media.Series;
-import com.streamarr.server.fakes.FakeDeletedItemAddedTimeRepository;
+import com.streamarr.server.fakes.FakeDeletedItemRepository;
 import com.streamarr.server.fakes.FakeEpisodeRepository;
 import com.streamarr.server.fakes.FakeMediaFileRepository;
 import com.streamarr.server.fakes.MutableClock;
@@ -31,7 +31,7 @@ class EpisodeArrivalsTest {
           .files(files)
           .events(_ -> {})
           .clock(clock)
-          .addedTimes(new AddedTimes(new FakeDeletedItemAddedTimeRepository(), clock))
+          .addedTimes(new AddedTimes(new FakeDeletedItemRepository(), clock))
           .build();
 
   @Test
@@ -57,6 +57,8 @@ class EpisodeArrivalsTest {
 
     assertThat(removed).hasSameSizeAs(missing);
     assertThat(files.findAll()).isEmpty();
-    assertThat(episodes.findAll()).extracting(Episode::getLeftAt).containsOnly(clock.instant());
+    assertThat(episodes.findAll())
+        .extracting(Episode::getLostFilesAt)
+        .containsOnly(clock.instant());
   }
 }

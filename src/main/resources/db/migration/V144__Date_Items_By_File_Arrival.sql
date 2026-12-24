@@ -9,14 +9,15 @@ DROP INDEX idx_base_collectable_library_created_id;
 
 ALTER TABLE base_collectable
     ADD COLUMN added_at TIMESTAMPTZ,
-    ADD COLUMN left_at TIMESTAMPTZ,
+    ADD COLUMN lost_files_at TIMESTAMPTZ,
     ADD COLUMN returned BOOLEAN NOT NULL DEFAULT FALSE;
 
--- Unknown departures predate the grace window. Use a finite timestamp that Hibernate can bind on refresh.
+-- Items that already lack files lost them at an unknown time, so date the loss before the grace window.
+-- Use a finite timestamp that Hibernate can bind on refresh.
 UPDATE base_collectable item
 SET added_at = created_on,
-    left_at = CASE WHEN NOT EXISTS (SELECT FROM media_file WHERE media_id = item.id)
-                   THEN TIMESTAMPTZ '0001-01-01 00:00:00+00' END
+    lost_files_at = CASE WHEN NOT EXISTS (SELECT FROM media_file WHERE media_id = item.id)
+                         THEN TIMESTAMPTZ '0001-01-01 00:00:00+00' END
 WHERE id IN (SELECT id FROM movie UNION ALL SELECT id FROM episode);
 
 WITH arrivals AS (
@@ -34,15 +35,15 @@ WITH arrivals AS (
 UPDATE base_collectable item SET added_at = parents.newest
 FROM parents WHERE item.id = parents.id;
 
-CREATE TABLE deleted_item_added_time (
+CREATE TABLE deleted_item (
     library_id UUID NOT NULL REFERENCES library ON DELETE CASCADE,
     provider_id TEXT NOT NULL,
     added_at TIMESTAMPTZ NOT NULL,
-    left_at TIMESTAMPTZ NOT NULL,
+    lost_files_at TIMESTAMPTZ NOT NULL,
     PRIMARY KEY (library_id, provider_id)
 );
 
-CREATE INDEX deleted_item_added_time_left_at ON deleted_item_added_time (left_at);
+CREATE INDEX idx_deleted_item_lost_files_at ON deleted_item (lost_files_at);
 
 -- Both directions seek on an ascending tuple. Negate only the exact epoch seconds for newest first.
 -- Infinity sorts missing dates after every finite date while leaving the title and ID comparable.

@@ -28,7 +28,7 @@ import com.streamarr.server.domain.pagination.MediaFilter;
 import com.streamarr.server.domain.pagination.OrderMediaBy;
 import com.streamarr.server.domain.pagination.PaginationDirection;
 import com.streamarr.server.domain.pagination.SortDirection;
-import com.streamarr.server.fakes.FakeDeletedItemAddedTimeRepository;
+import com.streamarr.server.fakes.FakeDeletedItemRepository;
 import com.streamarr.server.fakes.FakeEpisodeRepository;
 import com.streamarr.server.fakes.FakeImageRepository;
 import com.streamarr.server.fakes.FakeMediaFileRepository;
@@ -106,7 +106,7 @@ class SeriesServiceTest {
             .mediaFileRepository(new FakeMediaFileRepository())
             .episodeParser(new EpisodePathMetadataParser(new EpisodeRegexFixtures()))
             .events(_ -> {})
-            .addedTimes(new AddedTimes(new FakeDeletedItemAddedTimeRepository(), Clock.systemUTC()))
+            .addedTimes(new AddedTimes(new FakeDeletedItemRepository(), Clock.systemUTC()))
             .build();
   }
 

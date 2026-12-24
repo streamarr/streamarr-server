@@ -119,9 +119,9 @@ public class BaseCollectable extends TableImpl<BaseCollectableRecord> {
     public final TableField<BaseCollectableRecord, OffsetDateTime> ADDED_AT = createField(DSL.name("added_at"), SQLDataType.TIMESTAMPWITHTIMEZONE(6), this, "");
 
     /**
-     * The column <code>public.base_collectable.left_at</code>.
+     * The column <code>public.base_collectable.lost_files_at</code>.
      */
-    public final TableField<BaseCollectableRecord, OffsetDateTime> LEFT_AT = createField(DSL.name("left_at"), SQLDataType.TIMESTAMPWITHTIMEZONE(6), this, "");
+    public final TableField<BaseCollectableRecord, OffsetDateTime> LOST_FILES_AT = createField(DSL.name("lost_files_at"), SQLDataType.TIMESTAMPWITHTIMEZONE(6), this, "");
 
     /**
      * The column <code>public.base_collectable.returned</code>.

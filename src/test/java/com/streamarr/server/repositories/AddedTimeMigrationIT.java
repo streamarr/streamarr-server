@@ -104,21 +104,21 @@ class AddedTimeMigrationIT extends AbstractIntegrationTest {
   }
 
   @Test
-  @DisplayName("Should expire unknown departures when existing items are fileless")
-  void shouldExpireUnknownDeparturesWhenExistingItemsAreFileless() throws SQLException {
+  @DisplayName("Should expire unknown file loss times when existing items are fileless")
+  void shouldExpireUnknownFileLossTimesWhenExistingItemsAreFileless() throws SQLException {
     try (var db = connection();
         var sql = db.createStatement();
         var items =
             sql.executeQuery(
-                "SELECT title_sort, left_at < now() - interval '24 hours' AS expired FROM base_collectable WHERE left_at IS NOT NULL")) {
-      var departed = new HashSet<String>();
+                "SELECT title_sort, lost_files_at < now() - interval '24 hours' AS expired FROM base_collectable WHERE lost_files_at IS NOT NULL")) {
+      var fileless = new HashSet<String>();
       while (items.next()) {
         var title = items.getString("title_sort");
         assertThat(items.getBoolean("expired")).as(title).isTrue();
-        departed.add(title);
+        fileless.add(title);
       }
 
-      assertThat(departed).containsExactlyInAnyOrder("Movie", "Fileless episode", "Unplayable");
+      assertThat(fileless).containsExactlyInAnyOrder("Movie", "Fileless episode", "Unplayable");
     }
   }
 

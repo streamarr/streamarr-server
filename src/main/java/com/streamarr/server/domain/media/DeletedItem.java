@@ -4,7 +4,7 @@ import java.time.Instant;
 import java.util.UUID;
 import lombok.NonNull;
 
-public record DeletedItemAddedTime(
-    @NonNull Key key, @NonNull Instant addedAt, @NonNull Instant leftAt) {
+public record DeletedItem(
+    @NonNull Key key, @NonNull Instant addedAt, @NonNull Instant lostFilesAt) {
   public record Key(@NonNull UUID libraryId, @NonNull String providerId) {}
 }

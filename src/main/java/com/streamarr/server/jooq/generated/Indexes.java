@@ -9,7 +9,7 @@ import com.streamarr.server.jooq.generated.tables.ArtworkRequest;
 import com.streamarr.server.jooq.generated.tables.AuthSession;
 import com.streamarr.server.jooq.generated.tables.BaseCollectable;
 import com.streamarr.server.jooq.generated.tables.CredentialAttempt;
-import com.streamarr.server.jooq.generated.tables.DeletedItemAddedTime;
+import com.streamarr.server.jooq.generated.tables.DeletedItem;
 import com.streamarr.server.jooq.generated.tables.DeviceAuthorization;
 import com.streamarr.server.jooq.generated.tables.DeviceRegistration;
 import com.streamarr.server.jooq.generated.tables.Episode;
@@ -66,7 +66,6 @@ public class Indexes {
     public static final Index ARTWORK_REQUEST_PERSON_ID_IDX = Internal.createIndex(DSL.name("artwork_request_person_id_idx"), ArtworkRequest.ARTWORK_REQUEST, new OrderField[] { ArtworkRequest.ARTWORK_REQUEST.PERSON_ID }, false);
     public static final Index ARTWORK_REQUEST_SEASON_ID_IDX = Internal.createIndex(DSL.name("artwork_request_season_id_idx"), ArtworkRequest.ARTWORK_REQUEST, new OrderField[] { ArtworkRequest.ARTWORK_REQUEST.SEASON_ID }, false);
     public static final Index ARTWORK_REQUEST_SERIES_ID_IDX = Internal.createIndex(DSL.name("artwork_request_series_id_idx"), ArtworkRequest.ARTWORK_REQUEST, new OrderField[] { ArtworkRequest.ARTWORK_REQUEST.SERIES_ID }, false);
-    public static final Index DELETED_ITEM_ADDED_TIME_LEFT_AT = Internal.createIndex(DSL.name("deleted_item_added_time_left_at"), DeletedItemAddedTime.DELETED_ITEM_ADDED_TIME, new OrderField[] { DeletedItemAddedTime.DELETED_ITEM_ADDED_TIME.LEFT_AT }, false);
     public static final Index EXTERNAL_IDENTIFIER_ID_IDX = Internal.createIndex(DSL.name("external_identifier_id_idx"), ExternalIdentifier.EXTERNAL_IDENTIFIER, new OrderField[] { ExternalIdentifier.EXTERNAL_IDENTIFIER.ID }, true);
     public static final Index EXTERNAL_IDENTIFIER_LIBRARY_TMDB_ID_KEY = Internal.createIndex(DSL.name("external_identifier_library_tmdb_id_key"), ExternalIdentifier.EXTERNAL_IDENTIFIER, new OrderField[] { ExternalIdentifier.EXTERNAL_IDENTIFIER.LIBRARY_ID, ExternalIdentifier.EXTERNAL_IDENTIFIER.EXTERNAL_ID }, true);
     public static final Index FILE_PROCESSING_TASK_CLAIMABLE_IDX = Internal.createIndex(DSL.name("file_processing_task_claimable_idx"), FileProcessingTask.FILE_PROCESSING_TASK, new OrderField[] { FileProcessingTask.FILE_PROCESSING_TASK.STATUS }, false);
@@ -81,6 +80,7 @@ public class Indexes {
     public static final Index IDX_CREDENTIAL_ATTEMPT_ATTEMPTED_AT = Internal.createIndex(DSL.name("idx_credential_attempt_attempted_at"), CredentialAttempt.CREDENTIAL_ATTEMPT, new OrderField[] { CredentialAttempt.CREDENTIAL_ATTEMPT.ATTEMPTED_AT }, false);
     public static final Index IDX_CREDENTIAL_ATTEMPT_TARGET_COMPLETED = Internal.createIndex(DSL.name("idx_credential_attempt_target_completed"), CredentialAttempt.CREDENTIAL_ATTEMPT, new OrderField[] { CredentialAttempt.CREDENTIAL_ATTEMPT.CREDENTIAL_KIND, CredentialAttempt.CREDENTIAL_ATTEMPT.ACCOUNT_ID, CredentialAttempt.CREDENTIAL_ATTEMPT.PROFILE_ID, CredentialAttempt.CREDENTIAL_ATTEMPT.CREDENTIAL_ID, CredentialAttempt.CREDENTIAL_ATTEMPT.COMPLETED_AT.desc() }, false);
     public static final Index IDX_CREDENTIAL_ATTEMPT_TARGET_PENDING = Internal.createIndex(DSL.name("idx_credential_attempt_target_pending"), CredentialAttempt.CREDENTIAL_ATTEMPT, new OrderField[] { CredentialAttempt.CREDENTIAL_ATTEMPT.CREDENTIAL_KIND, CredentialAttempt.CREDENTIAL_ATTEMPT.ACCOUNT_ID, CredentialAttempt.CREDENTIAL_ATTEMPT.PROFILE_ID, CredentialAttempt.CREDENTIAL_ATTEMPT.CREDENTIAL_ID, CredentialAttempt.CREDENTIAL_ATTEMPT.ATTEMPTED_AT.desc() }, false);
+    public static final Index IDX_DELETED_ITEM_LOST_FILES_AT = Internal.createIndex(DSL.name("idx_deleted_item_lost_files_at"), DeletedItem.DELETED_ITEM, new OrderField[] { DeletedItem.DELETED_ITEM.LOST_FILES_AT }, false);
     public static final Index IDX_DEVICE_AUTHORIZATION_EXPIRES_AT = Internal.createIndex(DSL.name("idx_device_authorization_expires_at"), DeviceAuthorization.DEVICE_AUTHORIZATION, new OrderField[] { DeviceAuthorization.DEVICE_AUTHORIZATION.EXPIRES_AT }, false);
     public static final Index IDX_DEVICE_REGISTRATION_ACCOUNT = Internal.createIndex(DSL.name("idx_device_registration_account"), DeviceRegistration.DEVICE_REGISTRATION, new OrderField[] { DeviceRegistration.DEVICE_REGISTRATION.AUTHORIZING_ACCOUNT_ID }, false);
     public static final Index IDX_DEVICE_REGISTRATION_HOUSEHOLD_CREATED_ID = Internal.createIndex(DSL.name("idx_device_registration_household_created_id"), DeviceRegistration.DEVICE_REGISTRATION, new OrderField[] { DeviceRegistration.DEVICE_REGISTRATION.HOUSEHOLD_ID, DeviceRegistration.DEVICE_REGISTRATION.CREATED_ON.desc(), DeviceRegistration.DEVICE_REGISTRATION.ID }, false);
