@@ -16,6 +16,7 @@ import com.streamarr.library.v1.LibraryItemRemoved;
 import com.streamarr.library.v1.LibraryItemUpdated;
 import com.streamarr.library.v1.LibraryRemoved;
 import com.streamarr.library.v1.LibraryStatusChanged;
+import com.streamarr.library.v1.RecentlyAddedMediaChanged;
 import com.streamarr.server.AbstractIntegrationTest;
 import com.streamarr.server.domain.media.MediaFile;
 import com.streamarr.server.domain.media.MediaFileStatus;
@@ -376,6 +377,15 @@ class NatsLibraryEventsIT extends AbstractIntegrationTest {
                             .setLibraryId(ids.library().toString())
                             .setItemId(ids.item().toString())
                             .setKind(MEDIA_TYPE_MOVIE))),
+        new BridgedEvent(
+            "recently added media changed",
+            ids -> new RecentlyAddedMediaChangedEvent(ids.library(), ids.item()),
+            ids ->
+                LibraryEvent.newBuilder()
+                    .setRecentlyAddedMediaChanged(
+                        RecentlyAddedMediaChanged.newBuilder()
+                            .setLibraryId(ids.library().toString())
+                            .setItemId(ids.item().toString()))),
         new BridgedEvent(
             "library item count changed",
             ids -> new LibraryItemCountChangedEvent(ids.library()),
