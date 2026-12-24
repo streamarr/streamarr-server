@@ -384,7 +384,7 @@ class StreamSessionDirectPlayTest {
         .isEqualTo(DecisionReason.DIRECT_PLAY_AUDIO_TRACK_NOT_SELECTABLE);
   }
 
-  static Stream<Arguments> audioTracksThatANonSelectingPlayerWouldNotStartOn() {
+  private static Stream<Arguments> audioTracksThatANonSelectingPlayerWouldNotStartOn() {
     return Stream.of(
         Arguments.of(
             "a later track is chosen",
