@@ -338,7 +338,7 @@ class StreamSessionRestartIT extends AbstractIntegrationTest {
     var jobsBefore = FAKE_EXECUTOR.getStartedRequests().size();
 
     try (var cleanup =
-        HangingCleanup.of(FAKE_EXECUTOR::duringNextDestruction, () -> end.of(this, playing))) {
+        HangingCleanup.of(FAKE_EXECUTOR::duringNextStreamSessionEnd, () -> end.of(this, playing))) {
       var answers = List.of(segmentRequest(segment), segmentRequest(segment));
       FAKE_EXECUTOR.awaitStartedRequestCount(jobsBefore + 1);
       var job = FAKE_EXECUTOR.getStartedRequests().getLast();
@@ -371,7 +371,7 @@ class StreamSessionRestartIT extends AbstractIntegrationTest {
 
     try (var cleanup =
         HangingCleanup.of(
-            FAKE_EXECUTOR::duringNextDestruction, () -> End.RETENTION.of(this, playing))) {
+            FAKE_EXECUTOR::duringNextStreamSessionEnd, () -> End.RETENTION.of(this, playing))) {
       FAKE_EXECUTOR.setHealthy(false);
 
       var response =
@@ -403,7 +403,7 @@ class StreamSessionRestartIT extends AbstractIntegrationTest {
 
     try (var cleanup =
         HangingCleanup.of(
-            FAKE_EXECUTOR::duringNextDestruction, () -> End.RETENTION.of(this, playing))) {
+            FAKE_EXECUTOR::duringNextStreamSessionEnd, () -> End.RETENTION.of(this, playing))) {
       var refused = get(segment);
 
       assertThat(refused.statusCode()).isEqualTo(503);
@@ -1091,7 +1091,7 @@ class StreamSessionRestartIT extends AbstractIntegrationTest {
             .jobAttemptId(UUID.randomUUID())
             .variantLabel(job.variantLabel())
             .build();
-    FAKE_EXECUTOR.duringNextDestruction(
+    FAKE_EXECUTOR.duringNextStreamSessionEnd(
         () -> whileLiveAuthorityRefuses(() -> eventPublisher.publishEvent(lateFailure)));
     var stopsBefore = FAKE_EXECUTOR.stopCount(playing.streamSessionId());
 

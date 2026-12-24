@@ -38,8 +38,8 @@ public interface TranscodeExecutor {
 
   void stop(StreamSessionRegistration registration);
 
-  /** Stops the stream's producers and discards retained outcomes when its session is destroyed. */
-  void destroySession(StreamSessionRegistration registration);
+  /** Stops the job attempts of a stream session that has ended, and forgets their failures. */
+  void stopAndForgetFailures(StreamSessionRegistration registration);
 
   /** Stops only the named attempt if it still runs for this stream session and variant. */
   void stopVariant(StreamSessionRegistration registration, String variantLabel, UUID attemptId);
@@ -80,22 +80,19 @@ public interface TranscodeExecutor {
   Optional<ExecutionTargetId> runningExecutionTarget(
       StreamSessionRegistration registration, String variantLabel);
 
-  /**
-   * Remains available until the stream session is destroyed, including before its handle is
-   * installed.
-   */
+  /** Remains available until the stream session ends, including before its handle is installed. */
   Optional<TranscodeFailure> terminalFailure(StreamSessionRegistration registration);
 
   /**
    * Whether the hardware encoder of one of the variant's job attempts failed (ADR 0044). Remains
-   * true until the stream session is destroyed, and is true before the failure wakes the variant's
-   * held segment requests.
+   * true until the stream session ends, and is true before the failure wakes the variant's held
+   * segment requests.
    */
   boolean hasHardwareEncoderFailed(StreamSessionRegistration registration, String variantLabel);
 
   /**
    * The execution target whose worker refused this job attempt of a copy because its copy cap was
-   * full. Empty for any other job attempt, and once the stream session is destroyed.
+   * full. Empty for any other job attempt, and once the stream session ends.
    */
   Optional<ExecutionTargetId> refusedCopyStart(
       StreamSessionRegistration registration, UUID jobAttemptId);

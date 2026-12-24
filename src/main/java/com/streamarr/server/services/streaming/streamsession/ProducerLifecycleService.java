@@ -776,9 +776,9 @@ public class ProducerLifecycleService {
    * removal held the session mutex, and under it no later action starts a producer of a start that
    * is gone. This takes no session mutex, because a stop can hang and nobody may wait for it.
    */
-  void stopForDestroy(@NonNull StreamSessionRegistration registration) {
+  void stopEndedStreamSession(@NonNull StreamSessionRegistration registration) {
     try {
-      dispatch.getExecutor().destroySession(registration);
+      dispatch.getExecutor().stopAndForgetFailures(registration);
     } finally {
       // Seek state belongs to the stopped attempts. Delivery cleanup can outlive this
       // registration.

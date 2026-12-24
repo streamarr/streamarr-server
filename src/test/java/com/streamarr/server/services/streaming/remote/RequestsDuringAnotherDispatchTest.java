@@ -132,7 +132,7 @@ class RequestsDuringAnotherDispatchTest {
       store.awaitPausedPublication();
       try (var end =
           BoundedTask.start(() -> {
-            workerSessions.destroyStreamSession(ending.getRegistration());
+            workerSessions.stopStreamSessionAndForgetFailures(ending.getRegistration());
             return true;
           })) {
         try {

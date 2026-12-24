@@ -85,7 +85,7 @@ class CleanupDuringATrackSwitchTest {
           + " stream session and the stop of its job attempt hangs")
   void shouldRefuseTheTrackSwitchAndPlayOnWhenASweepEndedItsStreamSessionAndTheStopHangs()
       throws Exception {
-    try (var sweep = new HangingCleanup(rig.transcodeExecutor()::duringNextDestruction)) {
+    try (var sweep = new HangingCleanup(rig.transcodeExecutor()::duringNextStreamSessionEnd)) {
       whileTheSwitchIsOpen = started -> sweep.begin(() -> endBySweep(streams, playback, started));
       try (var trackSwitch = BoundedTask.start(this::switchToTheLateTrack)) {
         assertThat(trackSwitch.await(BOUND))
@@ -106,7 +106,7 @@ class CleanupDuringATrackSwitchTest {
           + " during a track switch and the stop of a job attempt hangs")
   void shouldEndBothStreamSessionsWhenThePlaybackSessionEndsDuringATrackSwitchAndAStopHangs(
       End end) {
-    try (var cleanup = new HangingCleanup(rig.transcodeExecutor()::duringNextDestruction)) {
+    try (var cleanup = new HangingCleanup(rig.transcodeExecutor()::duringNextStreamSessionEnd)) {
       whileTheSwitchIsOpen =
           started -> {
             try (var ofTheEarlier = heldRequestOf(earlier);

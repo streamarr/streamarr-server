@@ -100,7 +100,7 @@ class StreamSessionEndTest {
         var end =
             startBlocked(
                 new FutureTask<Void>(
-                    () -> sessions.destroyStreamSession(reg(streamSessionId)), null));
+                    () -> sessions.stopStreamSessionAndForgetFailures(reg(streamSessionId)), null));
 
         assertThat(executor.submit(() -> event.happen(this, worker, other)))
             .as("%s while the end waits", event)
@@ -127,7 +127,7 @@ class StreamSessionEndTest {
     transport.worker = ReportingWorker.connect(listener, registration(), transport);
     start(job, transport.worker);
 
-    sessions.destroyStreamSession(reg(streamSessionId));
+    sessions.stopStreamSessionAndForgetFailures(reg(streamSessionId));
 
     assertThat(events.getEventsOfType(TerminalTranscodeFailureEvent.class))
         .as("the server accepted the failure before the stop took effect")
@@ -155,7 +155,9 @@ class StreamSessionEndTest {
 
     try (var report = BoundedTask.start(() -> worker.reportFailed(failed))) {
       assertThat(classifying.await(BOUND.toSeconds(), TimeUnit.SECONDS)).isTrue();
-      try (var end = BoundedTask.start(() -> sessions.destroyStreamSession(reg(streamSessionId)))) {
+      try (var end =
+          BoundedTask.start(
+              () -> sessions.stopStreamSessionAndForgetFailures(reg(streamSessionId)))) {
         try {
           await().atMost(BOUND).until(() -> end.isBlockedOnAMonitor() || end.isDone());
         } finally {
@@ -182,7 +184,7 @@ class StreamSessionEndTest {
     connectAndStart(job);
     var restart = startAgain();
 
-    sessions.destroyStreamSession(reg(streamSessionId));
+    sessions.stopStreamSessionAndForgetFailures(reg(streamSessionId));
 
     assertThat(sessions.isRunning(reg(streamSessionId), VARIANT)).isFalse();
     assertThat(sessions.isRunning(restart, VARIANT)).isTrue();

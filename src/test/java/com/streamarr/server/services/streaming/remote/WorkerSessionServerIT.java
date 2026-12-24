@@ -388,10 +388,10 @@ class WorkerSessionServerIT {
 
     @Test
     @DisplayName(
-        "Should destroy only the selected stream when another stream starts on a second worker")
-    void shouldDestroyOnlyTheSelectedStreamWhenAnotherStreamStartsOnASecondWorker()
+        "Should end only the selected stream session when another stream starts on a second worker")
+    void shouldEndOnlyTheSelectedStreamSessionWhenAnotherStreamStartsOnASecondWorker()
         throws Exception {
-      assertStreamCleanup(sessions::destroyStreamSession);
+      assertStreamCleanup(sessions::stopStreamSessionAndForgetFailures);
     }
 
     private void assertStreamCleanup(Consumer<StreamSessionRegistration> endStream)

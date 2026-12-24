@@ -1061,15 +1061,15 @@ class SessionProgressServiceTest {
   class ProgressRetention {
 
     @Test
-    @DisplayName("Should retain last progress when session destroyed without stopped")
-    void shouldRetainLastProgressWhenSessionDestroyedWithoutStopped() {
+    @DisplayName("Should retain last progress when stream session ends without stopped")
+    void shouldRetainLastProgressWhenStreamSessionEndsWithoutStopped() {
       var session = addSession();
 
       // Report PLAYING at 50%
       service.reportStreamSessionTimeline(
           IDENTITY, session.getStreamSessionId(), 3600, PlaybackState.PLAYING);
 
-      // Session destroyed without STOPPED report (client crash)
+      // The stream session ends without a STOPPED report (client crash)
       runtimeRegistry.remove(session.getRegistration());
 
       var progress =

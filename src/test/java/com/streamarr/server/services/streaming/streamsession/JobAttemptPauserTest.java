@@ -413,7 +413,7 @@ class JobAttemptPauserTest {
 
   private StreamSession restartedFrom(StreamSession ended, int startSequenceNumber) {
     runtimeRegistry.remove(ended.getRegistration());
-    transcodeExecutor.destroySession(ended.getRegistration());
+    transcodeExecutor.stopAndForgetFailures(ended.getRegistration());
     return playingFrom(
         defaultSessionBuilder()
             .registration(StreamSessionRegistration.forStartOf(ended.getStreamSessionId()))

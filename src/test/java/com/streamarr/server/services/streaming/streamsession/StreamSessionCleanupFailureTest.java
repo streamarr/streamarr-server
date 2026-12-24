@@ -133,7 +133,7 @@ class StreamSessionCleanupFailureTest {
   private void failNext(Step step, Failure failure) {
     switch (step) {
       case WAKE_OF_THE_HELD_REQUESTS -> duringNextWake = failure.thrower;
-      case STOP_OF_THE_JOB_ATTEMPT -> workers.duringNextDestruction(failure.thrower);
+      case STOP_OF_THE_JOB_ATTEMPT -> workers.duringNextStreamSessionEnd(failure.thrower);
       case DELETION_OF_THE_SEGMENTS -> segments.duringNextDeletion(failure.thrower);
     }
   }

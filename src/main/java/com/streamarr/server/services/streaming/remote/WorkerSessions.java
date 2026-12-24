@@ -273,9 +273,10 @@ public final class WorkerSessions
     control.stopStreamSession(registration);
   }
 
-  public synchronized void destroyStreamSession(@NonNull StreamSessionRegistration registration) {
+  public synchronized void stopStreamSessionAndForgetFailures(
+      @NonNull StreamSessionRegistration registration) {
     requireStarted();
-    control.destroyStreamSession(registration);
+    control.stopStreamSessionAndForgetFailures(registration);
   }
 
   public synchronized boolean isRunning(

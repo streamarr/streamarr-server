@@ -71,8 +71,8 @@ public final class RemoteTranscodeExecutor implements TranscodeExecutor {
   }
 
   @Override
-  public void destroySession(@NonNull StreamSessionRegistration registration) {
-    sessions.destroyStreamSession(registration);
+  public void stopAndForgetFailures(@NonNull StreamSessionRegistration registration) {
+    sessions.stopStreamSessionAndForgetFailures(registration);
   }
 
   @Override

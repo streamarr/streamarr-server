@@ -44,7 +44,7 @@ public final class FakeCreatingStreamingService implements StreamingService {
           StreamSession.StreamSessionBuilder,
           StreamSession.StreamSessionBuilder>
       sessionShape = (_, session) -> session;
-  private final Set<UUID> failingDestructions = ConcurrentHashMap.newKeySet();
+  private final Set<UUID> failingEnds = ConcurrentHashMap.newKeySet();
   private Optional<CreateStreamSessionRejection> nextRejection = Optional.empty();
   private int transcodeSlots = Integer.MAX_VALUE;
 
@@ -80,7 +80,7 @@ public final class FakeCreatingStreamingService implements StreamingService {
 
   /** The stream session leaves, then its cleanup throws, as in the streaming service. */
   public void failNextEnd(UUID sessionId) {
-    failingDestructions.add(sessionId);
+    failingEnds.add(sessionId);
   }
 
   /** Changes every stream session that this service creates from now on. */
@@ -202,7 +202,7 @@ public final class FakeCreatingStreamingService implements StreamingService {
     var failures =
         ended.stream()
             .map(StreamSessionRegistration::streamSessionId)
-            .filter(failingDestructions::remove)
+            .filter(failingEnds::remove)
             .map(_ -> new IllegalStateException("Child cleanup failed"))
             .toList();
     if (failures.isEmpty()) {

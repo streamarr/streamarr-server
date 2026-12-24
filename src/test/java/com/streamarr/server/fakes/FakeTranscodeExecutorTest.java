@@ -30,7 +30,7 @@ class FakeTranscodeExecutorTest {
     executor.failTerminally(restarted, TranscodeFailure.OUTPUT_MISMATCH);
     executor.failHardwareEncoder(restarted, VARIANT);
 
-    executor.destroySession(ended);
+    executor.stopAndForgetFailures(ended);
 
     assertThat(executor.terminalFailure(restarted)).contains(TranscodeFailure.OUTPUT_MISMATCH);
     assertThat(executor.hasHardwareEncoderFailed(restarted, VARIANT)).isTrue();

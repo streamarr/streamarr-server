@@ -200,7 +200,7 @@ class WorkerSessionsTest {
     assertNotStarted(() -> sessions.isRunningWithoutKnownFailure(reg(UUID.randomUUID()), "720p"));
     assertNotStarted(() -> sessions.terminalFailure(reg(UUID.randomUUID())));
     assertNotStarted(() -> sessions.refusedCopyStart(reg(UUID.randomUUID()), UUID.randomUUID()));
-    assertNotStarted(() -> sessions.destroyStreamSession(reg(UUID.randomUUID())));
+    assertNotStarted(() -> sessions.stopStreamSessionAndForgetFailures(reg(UUID.randomUUID())));
   }
 
   @Test
