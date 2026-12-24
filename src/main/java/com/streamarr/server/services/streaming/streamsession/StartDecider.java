@@ -3,6 +3,7 @@ package com.streamarr.server.services.streaming.streamsession;
 import static com.streamarr.server.domain.streaming.EncoderInventory.Scope.FREE_NOW;
 import static com.streamarr.server.domain.streaming.EncoderInventory.Scope.VERIFIED;
 
+import com.streamarr.server.domain.streaming.AudioSteps;
 import com.streamarr.server.domain.streaming.DecisionReason;
 import com.streamarr.server.domain.streaming.EncodeCodecProfile;
 import com.streamarr.server.domain.streaming.EncodeFormat;
@@ -366,8 +367,7 @@ final class StartDecider {
   // 0050); a copy's decision already holds the step beside the copy.
   private Outcome<Admission, CreateStreamSessionRejection> admission(
       TranscodeDecisionRequest request, TranscodeDecision decision) {
-    var profile = decision.encodeCodecProfile();
-    if (profile.isEmpty()) {
+    if (decision.encodeCodecProfile().isEmpty()) {
       return Outcome.accepted(new Admission(decision, List.of()));
     }
 
@@ -375,7 +375,7 @@ final class StartDecider {
       return Outcome.rejected(new CreateStreamSessionRejection.FrameRateUnknown());
     }
 
-    var ladder = encodedLadder(request, decision, profile.get());
+    var ladder = encodedLadder(request, decision);
     if (ladder.variants().isEmpty()) {
       return Outcome.rejected(new CreateStreamSessionRejection.InvalidPictureSize());
     }
@@ -561,26 +561,29 @@ final class StartDecider {
   // Every encode runs as a variant of the ladder; a copy keeps the source and the session's audio
   // and has no ladder.
   private QualityLadder encodedLadder(
-      TranscodeDecisionRequest decisionRequest,
-      TranscodeDecision decision,
-      EncodeCodecProfile codecProfile) {
-    var declaration = decisionRequest.capabilityDeclaration();
+      TranscodeDecisionRequest decisionRequest, TranscodeDecision decision) {
     var request =
-        QualityLadderRequest.builder()
-            .probe(decisionRequest.source())
-            .viewerLimits(decisionRequest.viewerLimits().forEncodedLadder())
-            .capabilityDeclaration(declaration)
-            .codecProfile(codecProfile)
-            .encodeFormat(decision.videoEncodeFormat())
-            // The stream session refuses an encode without an output frame rate before it sizes a
-            // variant.
-            .frameRate(decision.outputFrameRate().orElseThrow())
-            .audioSteps(transcodeDecisionService.audioSteps(decisionRequest, decision))
-            .stepCost(
-                step -> transcodeDecisionService.audioStepCost(decisionRequest, decision, step))
-            .build();
+        ladderRequest(
+            decisionRequest,
+            decision,
+            transcodeDecisionService.audioSteps(decisionRequest, decision));
     var ladder = qualityLadderService.generateVariants(request);
     return ladder.inPlaylistOrder(request.stepCost().applyAsLong(ladder.audio()));
+  }
+
+  // The stream session refuses an encode without an output frame rate before it sizes a variant.
+  private QualityLadderRequest ladderRequest(
+      TranscodeDecisionRequest decisionRequest, TranscodeDecision encode, AudioSteps audioSteps) {
+    return QualityLadderRequest.builder()
+        .probe(decisionRequest.source())
+        .viewerLimits(decisionRequest.viewerLimits().forEncodedLadder())
+        .capabilityDeclaration(decisionRequest.capabilityDeclaration())
+        .codecProfile(encode.encodeCodecProfile().orElseThrow())
+        .encodeFormat(encode.videoEncodeFormat())
+        .frameRate(encode.outputFrameRate().orElseThrow())
+        .audioSteps(audioSteps)
+        .stepCost(step -> transcodeDecisionService.audioStepCost(decisionRequest, encode, step))
+        .build();
   }
 
   // Creating a stream session starts one job attempt, so a session needs one free slot whatever
