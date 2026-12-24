@@ -54,6 +54,55 @@ the hash stable. The corresponding entity tests specify these contracts.
 3. Prove contention behavior with real PostgreSQL integration tests. See
    [ADR 0031](https://github.com/streamarr/streamarr-adr/blob/main/adr/0031-transaction-scoped-artwork-replacement-locking.adoc).
 
+### Lock order of the identity rows
+
+Two transactions that take the same rows in a different order can end with
+`deadlock detected`. A transaction that writes identity rows locks them in this order:
+
+1. Advisory locks
+2. Profiles
+3. Accounts
+4. Households
+5. Account invitations, then password reset codes, then ProfileManager invitations
+6. ProfileManagers, then Profile shares
+7. Device registrations
+8. Sessions, then their refresh tokens
+9. Household guards in one statement, then `server_bootstrap`
+
+Rules for the next writer:
+
+- Lock several rows of one table in one statement with `ORDER BY` the id. Take the
+  strongest lock you need at once, because a later upgrade can deadlock.
+- Lock early what a later statement locks for you. A foreign key check locks the parent
+  row. A delete locks the rows that it cascades to or clears. The deferred checks lock
+  Household guards at commit, one event at a time.
+- Hold the Profile before you write its ProfileManagers, their invitations or its shares.
+- Lock first, then read what you decide on. The guards keep the Profiles that are
+  available in a Household unchanged, so read those after you hold the guards.
+- Write a row once in a transaction. PostgreSQL checks every foreign key again when it
+  updates a row that the same transaction wrote, and so locks the parents late.
+  `AuthSessionRepositoryCustomImpl.updateSelectionIfLive` detaches the entity for this.
+- Test each pair of writers in both arrival orders with `WriterRace`
+  (`AccountRemovalLockOrderIT`, `PasswordChangeLockOrderIT`).
+
+`UserAccountRepositoryCustomImpl.lockForDeletion` shows the whole order. Profile selection,
+password change, Account transfer, Account deletion, language preferences and the issue
+of a LINK invitation follow it. An Account transfer that ends access still revokes Devices
+after it locked sessions.
+
+These writers do not follow it yet. Two of them, or one of them and a writer above, can
+still deadlock:
+
+- Household deletion, which locks the Household first
+- Profile deletion, administrative Profile deletion and Profile transfer
+- Disabling, enabling and renaming an Account, and granting and revoking ServerAdmin
+- Accepting an Account invitation, except that a LINK acceptance locks the Profile first
+  and the guards after the shares
+- Inviting, accepting, granting and removing a ProfileManager, and Profile policy changes
+- Ending a Profile share
+- Issuing and redeeming a password reset code
+- Sign-out, Device pairing, Device revocation and the ESN block
+
 ## Flyway and audit columns
 
 1. Choose a version above the base branch's highest. Use `V<digits>__<description>.sql`
