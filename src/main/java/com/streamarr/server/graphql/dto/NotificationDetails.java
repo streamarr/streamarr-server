@@ -58,7 +58,7 @@ public record NotificationDetails(
   }
 
   private static UUID shareIdOf(SubjectReference subject) {
-    if (!SubjectReference.PROFILE_SHARE.equals(subject.type())) {
+    if (!SubjectReference.PROFILE_SHARE_TYPE.equals(subject.type())) {
       return null;
     }
 

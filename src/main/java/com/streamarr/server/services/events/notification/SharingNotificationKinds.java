@@ -16,7 +16,7 @@ public final class SharingNotificationKinds {
       NotificationKind.builder()
           .name("PROFILE_SHARE_OFFERED")
           .form(NotificationForm.REQUEST)
-          .subjectType(SubjectReference.PROFILE_SHARE)
+          .subjectType(SubjectReference.PROFILE_SHARE_TYPE)
           .snapshotType(ProfileShareOfferedSnapshot.class)
           .build();
 
@@ -25,7 +25,7 @@ public final class SharingNotificationKinds {
       NotificationKind.builder()
           .name("PROFILE_SHARE_ANSWERED")
           .form(NotificationForm.NEWS)
-          .subjectType(SubjectReference.PROFILE_SHARE)
+          .subjectType(SubjectReference.PROFILE_SHARE_TYPE)
           .snapshotType(ProfileShareAnsweredSnapshot.class)
           .build();
 
@@ -34,7 +34,7 @@ public final class SharingNotificationKinds {
       NotificationKind.builder()
           .name("PROFILE_SHARE_ENDED")
           .form(NotificationForm.NEWS)
-          .subjectType(SubjectReference.PROFILE_SHARE)
+          .subjectType(SubjectReference.PROFILE_SHARE_TYPE)
           .snapshotType(ProfileShareEndedSnapshot.class)
           .build();
 

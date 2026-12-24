@@ -29,7 +29,7 @@ public final class SpecifiedOnlyNotificationKinds {
       NotificationKind.builder()
           .name("PROFILE_MANAGEMENT_REMOVED")
           .form(NotificationForm.NEWS)
-          .subjectType(SubjectReference.PROFILE)
+          .subjectType(SubjectReference.PROFILE_TYPE)
           .snapshotType(ManagementRemovedSnapshot.class)
           .build();
 
@@ -38,7 +38,7 @@ public final class SpecifiedOnlyNotificationKinds {
       NotificationKind.builder()
           .name("PROFILE_MANAGER_INVITATION_RECEIVED")
           .form(NotificationForm.REQUEST)
-          .subjectType(SubjectReference.PROFILE_MANAGER_INVITATION)
+          .subjectType(SubjectReference.PROFILE_MANAGER_INVITATION_TYPE)
           .snapshotType(InvitationReceivedSnapshot.class)
           .build();
 
@@ -69,7 +69,7 @@ public final class SpecifiedOnlyNotificationKinds {
       NotificationKind.builder()
           .name("TEST_HOUSEHOLD_NEWS")
           .form(NotificationForm.NEWS)
-          .subjectType(SubjectReference.HOUSEHOLD)
+          .subjectType(SubjectReference.HOUSEHOLD_TYPE)
           .snapshotType(HouseholdNewsSnapshot.class)
           .build();
 

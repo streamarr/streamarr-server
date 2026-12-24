@@ -51,7 +51,8 @@ public class NotificationEventListener {
 
   private void push(List<ChangedNotification> changed) {
     changed.stream()
-        .filter(notification -> RecipientReference.ACCOUNT.equals(notification.recipient().type()))
+        .filter(
+            notification -> RecipientReference.ACCOUNT_TYPE.equals(notification.recipient().type()))
         .collect(
             Collectors.groupingBy(
                 notification -> notification.recipient().id(),

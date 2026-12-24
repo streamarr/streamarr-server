@@ -11,30 +11,30 @@ import lombok.NonNull;
 public record SubjectReference(@NonNull String type, @NonNull UUID id) {
 
   /** One Profile share, from the pending offer to the ended share. */
-  public static final String PROFILE_SHARE = "PROFILE_SHARE";
+  public static final String PROFILE_SHARE_TYPE = "PROFILE_SHARE";
 
   /** One Profile. */
-  public static final String PROFILE = "PROFILE";
+  public static final String PROFILE_TYPE = "PROFILE";
 
   /** One Household. */
-  public static final String HOUSEHOLD = "HOUSEHOLD";
+  public static final String HOUSEHOLD_TYPE = "HOUSEHOLD";
 
   /** One ProfileManager invitation. */
-  public static final String PROFILE_MANAGER_INVITATION = "PROFILE_MANAGER_INVITATION";
+  public static final String PROFILE_MANAGER_INVITATION_TYPE = "PROFILE_MANAGER_INVITATION";
 
   public static SubjectReference profileShare(UUID shareId) {
-    return new SubjectReference(PROFILE_SHARE, shareId);
+    return new SubjectReference(PROFILE_SHARE_TYPE, shareId);
   }
 
   public static SubjectReference profile(UUID profileId) {
-    return new SubjectReference(PROFILE, profileId);
+    return new SubjectReference(PROFILE_TYPE, profileId);
   }
 
   public static SubjectReference household(UUID householdId) {
-    return new SubjectReference(HOUSEHOLD, householdId);
+    return new SubjectReference(HOUSEHOLD_TYPE, householdId);
   }
 
   public static SubjectReference profileManagerInvitation(UUID invitationId) {
-    return new SubjectReference(PROFILE_MANAGER_INVITATION, invitationId);
+    return new SubjectReference(PROFILE_MANAGER_INVITATION_TYPE, invitationId);
   }
 }

@@ -10,9 +10,9 @@ import lombok.NonNull;
  */
 public record RecipientReference(@NonNull String type, @NonNull UUID id) {
 
-  public static final String ACCOUNT = "ACCOUNT";
+  public static final String ACCOUNT_TYPE = "ACCOUNT";
 
   public static RecipientReference account(UUID accountId) {
-    return new RecipientReference(ACCOUNT, accountId);
+    return new RecipientReference(ACCOUNT_TYPE, accountId);
   }
 }
