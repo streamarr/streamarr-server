@@ -27,6 +27,7 @@ import com.streamarr.server.services.streaming.streamsession.MediaSegmentPublica
 import com.streamarr.server.services.streaming.streamsession.ProducerLifecycleService;
 import com.streamarr.server.support.BoundedTask;
 import java.time.Duration;
+import java.time.Instant;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Set;
@@ -330,6 +331,23 @@ class AudioRenditionDeliveryTest {
 
     assertThat(answer(delivery)).isInstanceOf(SegmentDelivery.Ready.class);
     assertThat(starts(sessionId)).containsExactly("360p@0", "360p@100");
+  }
+
+  @Test
+  @DisplayName(
+      "Should resume the variant that creation started under the upload budget, and start no other"
+          + " variant, when an audio rendition's request follows a suspension and the player has"
+          + " requested no video segment")
+  void shouldResumeTheVariantThatTheBudgetStartedWhenAudioFollowsASuspensionBeforeAnyVideoRequest()
+      throws Exception {
+    var sessionId = startedRenditionsSession("360p");
+    lifecycle.suspendIfLastAccessedBefore(reg(sessionId), Instant.MAX);
+
+    var delivery = relocatingAudio(sessionId, OTHER_TRACK, "segment1.m4s");
+    uploadRendition(sessionId, OTHER_TRACK, "segment1.m4s");
+
+    assertThat(answer(delivery)).isInstanceOf(SegmentDelivery.Ready.class);
+    assertThat(starts(sessionId)).containsExactly("360p@0", "360p@1");
   }
 
   @Test

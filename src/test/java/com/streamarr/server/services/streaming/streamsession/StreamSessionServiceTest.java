@@ -8640,6 +8640,28 @@ class StreamSessionServiceTest {
     assertThat(listedVariants(session)).first().isEqualTo("480p/stream.m3u8");
   }
 
+  @ParameterizedTest
+  @ValueSource(strings = {"480p/init.mp4", "480p/segment1.m4s"})
+  @DisplayName(
+      "Should start the top kept variant again when the player resumes only the played variant"
+          + " after a suspension")
+  void shouldStartTheTopKeptVariantAgainWhenThePlayerResumesOnlyThePlayedVariant(String resuming) {
+    // The budget leaves room for 360p alone. The suspension ends the job attempts of the played
+    // 480p and of the 360p that the playlist started, and the player's request resumes only 480p.
+    var session = playFirstListedEncodeBesideAnActiveCopy();
+    var registration = session.getRegistration();
+    setInternetUploadMegabitsPerSecond(8);
+    assertThat(listedVariants(session)).containsExactly("360p/stream.m3u8");
+    producerLifecycle.suspendIfLastAccessedBefore(registration, Instant.MAX);
+    storeFirstSegmentsAsEachLadderVariantStarts();
+    assertThat(coordinator.deliver(registration, "480p", resuming))
+        .isInstanceOf(SegmentDelivery.Ready.class);
+
+    assertThat(listedVariants(session)).containsExactly("360p/stream.m3u8");
+
+    assertThat(transcodeExecutor.isRunning(registration, "360p")).isTrue();
+  }
+
   @Test
   @DisplayName(
       "Should start no variant when it serves a playlist that the upload budget leaves whole")
@@ -8802,6 +8824,9 @@ class StreamSessionServiceTest {
           request.registration(),
           variant + "segment" + request.startSequenceNumber() + ".m4s",
           new byte[] {1});
+      transcodeExecutor
+          .heldSegmentRequests()
+          .wakeVariant(request.registration(), request.variantLabel());
     });
   }
 
