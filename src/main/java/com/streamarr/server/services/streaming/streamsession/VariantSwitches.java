@@ -50,6 +50,14 @@ final class VariantSwitches {
     return Optional.ofNullable(playlistPlaceHolder);
   }
 
+  /**
+   * The variant that the server started under the upload budget, until the player requests its
+   * first media segment, whichever variant that request names.
+   */
+  Optional<String> startedBeforeTheFirstMediaRequest() {
+    return latest().isPresent() ? Optional.empty() : playlistPlaceHolder();
+  }
+
   /** Whether the request, for an initialization segment, may stop the holder (ADR 0089). */
   boolean mayTakePlaylistPlace(SegmentRequest request) {
     return !request.isAudioRendition()

@@ -617,23 +617,21 @@ public class ProducerLifecycleService {
         .build();
   }
 
-  // Before the first media-segment request, the variant that the server started under the upload
-  // budget. Otherwise the requested variant, or the default variant once the session is gone, so a
-  // stored rendition segment still serves and recovery then answers SESSION_GONE.
+  // The default variant once the session is gone, so a stored rendition segment still serves and
+  // recovery then answers SESSION_GONE.
   private String variantForAudio(StreamSessionRegistration registration) {
     return runtimeRegistry
         .find(registration)
-        .map(session ->
-            startedBeforeTheFirstMediaRequest(registration)
-                .orElseGet(() -> requestedVariant(session)))
+        .map(this::startedOrRequestedVariant)
         .orElse(StreamSession.defaultVariant());
   }
 
-  private Optional<String> startedBeforeTheFirstMediaRequest(
-      StreamSessionRegistration registration) {
-    return switchesOf(registration)
-        .filter(switches -> switches.selection().isEmpty())
-        .flatMap(VariantSwitches::playlistPlaceHolder);
+  // Before the first media-segment request, the variant that the server started under the upload
+  // budget. Otherwise the requested variant.
+  private String startedOrRequestedVariant(StreamSession session) {
+    return switchesOf(session.getRegistration())
+        .flatMap(VariantSwitches::startedBeforeTheFirstMediaRequest)
+        .orElseGet(() -> requestedVariant(session));
   }
 
   /**
