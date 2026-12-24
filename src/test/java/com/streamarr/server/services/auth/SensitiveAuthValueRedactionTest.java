@@ -63,6 +63,7 @@ class SensitiveAuthValueRedactionTest {
             .accessTokenExpiresAt(expiresAt)
             .scope("profile")
             .refreshToken(SECRET_MARKER)
+            .knownClientToken(SECRET_MARKER)
             .build();
 
     assertThat(response.toString())
@@ -165,7 +166,10 @@ class SensitiveAuthValueRedactionTest {
                 .expectedPasswordHash(SECRET_MARKER)
                 .newPasswordHash(SECRET_MARKER),
             PasswordChangeResult.builder().rawRefreshToken(SECRET_MARKER),
-            AuthTokensResponse.builder().accessToken(SECRET_MARKER).refreshToken(SECRET_MARKER),
+            AuthTokensResponse.builder()
+                .accessToken(SECRET_MARKER)
+                .refreshToken(SECRET_MARKER)
+                .knownClientToken(SECRET_MARKER),
             ChangePasswordCommand.builder()
                 .currentPassword(SECRET_MARKER)
                 .newPassword(SECRET_MARKER)
@@ -187,6 +191,7 @@ class SensitiveAuthValueRedactionTest {
                 .accessTokenExpiresAt(Instant.now())
                 .scope("account")
                 .refreshToken(SECRET_MARKER)
+                .knownClientToken(SECRET_MARKER)
                 .build())
         .map(value -> Named.of(value.getClass().getSimpleName(), value));
   }

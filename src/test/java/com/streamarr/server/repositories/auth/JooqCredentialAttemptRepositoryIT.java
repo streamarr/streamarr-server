@@ -728,7 +728,19 @@ class JooqCredentialAttemptRepositoryIT extends AbstractIntegrationTest {
     return Stream.of(
         Arguments.of(named("public login", publicLogin), knownClient),
         Arguments.of(knownClient, named("public login", publicLogin)),
-        Arguments.of(knownClient, named("another known client", knownClientOf(publicLogin))));
+        Arguments.of(knownClient, named("another known client", knownClientOf(publicLogin))),
+        Arguments.of(
+            named("public login", publicLogin),
+            named("public login with another password", withAnotherPassword(publicLogin))));
+  }
+
+  private static CredentialAttemptMetadata withAnotherPassword(CredentialAttemptMetadata login) {
+    return CredentialAttemptMetadata.builder()
+        .kind(CredentialKind.ACCOUNT_LOGIN)
+        .accountId(login.accountId())
+        .credentialId(UUID.randomUUID())
+        .ipAddress(IP_ADDRESS)
+        .build();
   }
 
   @ParameterizedTest(name = "{0}")

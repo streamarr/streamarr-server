@@ -52,6 +52,8 @@ class PasswordResetServiceTest {
       new FakeCredentialAttemptRepository();
 
   private final FakeSecurityAuditEventRepository audit = new FakeSecurityAuditEventRepository();
+  private final KnownClientTokenService knownClientTokens =
+      TokenTestSupport.knownClientTokens(clock);
   private final PasswordResetService service =
       new PasswordResetService(
           resetCodes,
@@ -61,7 +63,7 @@ class PasswordResetServiceTest {
           audit,
           credentialAttempts.gate(clock),
           new PlainPasswordEncoder(),
-          TokenTestSupport.knownClientTokens(clock),
+          knownClientTokens,
           new TransactionTemplate(new FakeTransactionManager()),
           CredentialCodeProperties.builder()
               .invitationTtl(Duration.ofDays(7))
@@ -109,6 +111,22 @@ class PasswordResetServiceTest {
                       .build());
           assertThat(attempt.result()).isEqualTo(CredentialAttemptResult.SUCCEEDED);
         });
+  }
+
+  @Test
+  @DisplayName("Should return a token that knows the new password when a reset is redeemed")
+  void shouldReturnTokenThatKnowsNewPasswordWhenResetIsRedeemed() {
+    var earlier = knownClientTokens.issueFor(account);
+
+    var issued = redeem(pendingCode().code(), "a brand new passphrase");
+
+    var after = accounts.findById(account.getId()).orElseThrow();
+    assertThat(issued.accountId()).isEqualTo(account.getId());
+    assertThat(knownClientTokens.verify(issued.value()))
+        .hasValueSatisfying(client -> assertThat(client.knowsPasswordOf(after)).isTrue());
+    assertThat(knownClientTokens.verify(earlier.value()))
+        .as("an earlier token knows the earlier password only")
+        .hasValueSatisfying(client -> assertThat(client.knowsPasswordOf(after)).isFalse());
   }
 
   @Test
@@ -215,8 +233,8 @@ class PasswordResetServiceTest {
     assertThat(accounts.findById(account.getId()).orElseThrow().getPasswordHash()).isEqualTo("old");
   }
 
-  private void redeem(String code, String newPassword) {
-    service.redeem(
+  private KnownClientToken redeem(String code, String newPassword) {
+    return service.redeem(
         RedeemPasswordResetCommand.builder()
             .code(code)
             .newPassword(newPassword)

@@ -44,15 +44,8 @@ class ReauthenticationServiceTest {
   private final PasswordEncoder encoder = new PlainEncoder();
   private final FakeCredentialAttemptRepository credentialAttempts =
       new FakeCredentialAttemptRepository();
-  private final ReauthenticationService service =
-      new ReauthenticationService(
-          accounts,
-          sessions,
-          new AccountPasswordVerifier(
-              encoder,
-              new PasswordTimingEqualizer(encoder),
-              credentialAttempts.gate(
-                  Clock.fixed(Instant.parse("2026-08-26T12:00:00Z"), ZoneOffset.UTC))));
+  private final Clock clock = Clock.fixed(Instant.parse("2026-08-26T12:00:00Z"), ZoneOffset.UTC);
+  private final ReauthenticationService service = serviceCheckingWith(encoder);
 
   private UserAccount account;
   private AuthSession session;
@@ -144,16 +137,51 @@ class ReauthenticationServiceTest {
   @DisplayName("Should refuse the correct password when five wrong passwords precede it")
   void shouldRefuseCorrectPasswordWhenFiveWrongPasswordsPrecedeIt() {
     var identity = identity();
-    for (var attempt = 0; attempt < 5; attempt++) {
-      var wrong = command("wrong-" + attempt);
-      assertThatThrownBy(() -> service.reauthenticate(identity, wrong))
-          .isInstanceOf(InvalidCredentialsException.class);
-    }
+    useUpLimit(identity);
 
     var correct = command(PASSWORD);
 
     assertThatThrownBy(() -> service.reauthenticate(identity, correct))
         .isInstanceOf(TooManyCredentialAttemptsException.class);
+  }
+
+  @Test
+  @DisplayName("Should keep the new password's wait when a check of the old password succeeds late")
+  void shouldKeepNewPasswordsWaitWhenCheckOfOldPasswordSucceedsLate() {
+    var identity = identity();
+    var replacingDuringCheck =
+        new PlainEncoder() {
+          @Override
+          public boolean matches(CharSequence rawPassword, String encodedPassword) {
+            accounts.replacePassword(account.getId(), encode("a new password"));
+            useUpLimit(identity);
+            return super.matches(rawPassword, encodedPassword);
+          }
+        };
+
+    serviceCheckingWith(replacingDuringCheck).reauthenticate(identity, command(PASSWORD));
+
+    var correct = command("a new password");
+    assertThatThrownBy(() -> service.reauthenticate(identity, correct))
+        .isInstanceOf(TooManyCredentialAttemptsException.class);
+  }
+
+  private void useUpLimit(AuthenticatedIdentity identity) {
+    for (var attempt = 0; attempt < 5; attempt++) {
+      var wrong = command("wrong-" + attempt);
+      assertThatThrownBy(() -> service.reauthenticate(identity, wrong))
+          .isInstanceOf(InvalidCredentialsException.class);
+    }
+  }
+
+  private ReauthenticationService serviceCheckingWith(PasswordEncoder checkingEncoder) {
+    return new ReauthenticationService(
+        accounts,
+        sessions,
+        new AccountPasswordVerifier(
+            checkingEncoder,
+            new PasswordTimingEqualizer(checkingEncoder),
+            credentialAttempts.gate(clock)));
   }
 
   private CredentialAttemptMetadata passwordMetadata() {
@@ -176,7 +204,7 @@ class ReauthenticationServiceTest {
         .build();
   }
 
-  private static final class PlainEncoder implements PasswordEncoder {
+  private static class PlainEncoder implements PasswordEncoder {
 
     @Override
     public String encode(CharSequence rawPassword) {
