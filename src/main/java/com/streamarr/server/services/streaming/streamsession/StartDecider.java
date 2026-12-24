@@ -18,11 +18,11 @@ import com.streamarr.server.domain.streaming.WorkerVerifiedEncoder;
 import com.streamarr.server.properties.StreamingProperties;
 import com.streamarr.server.services.mutation.Outcome;
 import com.streamarr.server.services.serversettings.ServerSettingsService;
+import com.streamarr.server.services.streaming.ConnectedWorkers;
 import com.streamarr.server.services.streaming.CreateStreamSessionCommand;
 import com.streamarr.server.services.streaming.CreateStreamSessionRejection;
 import com.streamarr.server.services.streaming.StreamingService;
 import com.streamarr.server.services.streaming.SubtitleTrackChoice;
-import com.streamarr.server.services.streaming.TranscodeExecutor;
 import com.streamarr.server.services.streaming.VariantRequirements;
 import com.streamarr.server.services.streaming.decision.DirectPlayChoice;
 import com.streamarr.server.services.streaming.decision.DirectPlayRequest;
@@ -58,7 +58,7 @@ final class StartDecider {
   private static final String MISSING_ENCODER_SESSIONS_METRIC =
       "streamarr.streaming.missing_encoder_sessions";
 
-  private final TranscodeExecutor transcodeExecutor;
+  private final ConnectedWorkers connectedWorkers;
   private final TranscodeDecisionService transcodeDecisionService;
   private final QualityLadderService qualityLadderService;
   private final ServerSettingsService serverSettings;
@@ -115,7 +115,7 @@ final class StartDecider {
       Optional<StreamInfo> selectedSubtitle) {
     // A playing encode can hold the only slot. Read worker-verified encoders without freeing a slot
     // or stopping a variant. The ladder can change a copy to an encode that pads the audio.
-    var workers = transcodeExecutor.verifiedVideoCodecFamiliesByWorker();
+    var workers = connectedWorkers.verifiedVideoCodecFamiliesByWorker();
     var request =
         withWorkerSupport(command.decisionFor(source, workers).selectedSubtitle(selectedSubtitle));
     return transcodeDecisionService
@@ -148,7 +148,7 @@ final class StartDecider {
       List<DecisionReason> directPlayRefusals) {
     // Without a connected worker no encoder is verified. That moment must not read as faulty
     // workers and admit a copy over the viewer's limits once a worker connects.
-    var verifiedWorkers = transcodeExecutor.verifiedVideoCodecFamiliesByWorker();
+    var verifiedWorkers = connectedWorkers.verifiedVideoCodecFamiliesByWorker();
     if (verifiedWorkers.isEmpty()) {
       return new StartDecision.Refused(
           refuseForLackOfCapacity(CapacityRefusal.NO_CONNECTED_WORKER));
@@ -164,7 +164,7 @@ final class StartDecider {
     var candidate =
         transcodeDecisionService
             .decide(request)
-            .or(() -> finishedEncodeCandidate(command, request));
+            .or(() -> encodeCandidateAtOrPastMediaEnd(command, request));
     if (candidate.isPresent()) {
       return decideWith(command, request, candidate.get());
     }
@@ -240,7 +240,7 @@ final class StartDecider {
 
   private StartDecision decideAdmitted(
       CreateStreamSessionCommand command, TranscodeDecisionRequest request, Admission admission) {
-    if (resumesPastMediaEnd(command, request, admission.decision())) {
+    if (startsAtOrPastMediaEnd(command, request, admission.decision())) {
       return plan(command, request, admission);
     }
 
@@ -300,15 +300,15 @@ final class StartDecider {
 
   private TranscodeDecisionRequest withWorkerSupport(
       TranscodeDecisionRequest.TranscodeDecisionRequestBuilder builder) {
-    var freeNow = transcodeExecutor.encoders(FREE_NOW);
+    var freeNow = connectedWorkers.encoders(FREE_NOW);
     var request =
         builder
             .encodableVideoCodecFamilies(freeNow.codecFamilies())
             .hardwareEncodableVideoCodecFamilies(freeNow.hardwareCodecFamilies())
-            .videoCopySupport(transcodeExecutor.videoCopySupportByWorker())
-            .audioRenditionsDeliverable(transcodeExecutor.deliversAudioRenditions())
+            .videoCopySupport(connectedWorkers.videoCopySupportByWorker())
+            .audioRenditionsDeliverable(connectedWorkers.deliversAudioRenditions())
             .build();
-    var verified = transcodeExecutor.encoders(VERIFIED);
+    var verified = connectedWorkers.encoders(VERIFIED);
     return request.toBuilder()
         .videoEncoders(freeNow.offersFor(request::encodesInSoftware))
         .verifiedVideoEncoders(verified.offersFor(request::encodesInSoftware))
@@ -332,7 +332,7 @@ final class StartDecider {
 
   // Every playlist of an HLS stream session ends at its media end, which can lie before or after
   // the duration that the container header states.
-  private boolean resumesPastMediaEnd(
+  private boolean startsAtOrPastMediaEnd(
       CreateStreamSessionCommand command,
       TranscodeDecisionRequest request,
       TranscodeDecision decision) {
@@ -342,7 +342,7 @@ final class StartDecider {
 
   // A start at or past the media end needs a compatible format's grid, but no free encoder and no
   // room.
-  private Optional<TranscodeDecision> finishedEncodeCandidate(
+  private Optional<TranscodeDecision> encodeCandidateAtOrPastMediaEnd(
       CreateStreamSessionCommand command, TranscodeDecisionRequest request) {
     if (command.startPosition().isEmpty()) {
       return Optional.empty();
@@ -351,7 +351,7 @@ final class StartDecider {
     return verifiedEncodeCandidate(request)
         .filter(decision ->
             playableAdmission(request, decision)
-                .filter(admitted -> resumesPastMediaEnd(command, request, admitted.decision()))
+                .filter(admitted -> startsAtOrPastMediaEnd(command, request, admitted.decision()))
                 .isPresent());
   }
 
@@ -425,7 +425,7 @@ final class StartDecider {
 
   // The request as the workers' encoders with a free slot stand now.
   private TranscodeDecisionRequest withEncodersFreeNow(TranscodeDecisionRequest request) {
-    var freeNow = transcodeExecutor.encoders(FREE_NOW);
+    var freeNow = connectedWorkers.encoders(FREE_NOW);
     return request.toBuilder()
         .encodableVideoCodecFamilies(freeNow.codecFamilies())
         .hardwareEncodableVideoCodecFamilies(freeNow.hardwareCodecFamilies())
@@ -435,7 +435,7 @@ final class StartDecider {
 
   // The best encode outside the excluded codec families; an encode no worker can run stops nothing.
   private Optional<TranscodeDecision> busyEncodeCandidate(RoomSearch search) {
-    if (!transcodeExecutor.isHealthy()) {
+    if (!connectedWorkers.isHealthy()) {
       return Optional.empty();
     }
 
@@ -446,7 +446,7 @@ final class StartDecider {
   }
 
   private CreateStreamSessionRejection unavailableVideoFormat(TranscodeDecisionRequest request) {
-    if (!transcodeExecutor.isHealthy()) {
+    if (!connectedWorkers.isHealthy()) {
       return refuseForLackOfCapacity(CapacityRefusal.NO_CONNECTED_WORKER);
     }
 
@@ -507,7 +507,7 @@ final class StartDecider {
     return encodeCandidate(
         request.toBuilder()
             .hardwareEncodableVideoCodecFamilies(
-                transcodeExecutor.encoders(VERIFIED).hardwareCodecFamilies())
+                connectedWorkers.encoders(VERIFIED).hardwareCodecFamilies())
             .videoEncoders(request.verifiedVideoEncoders())
             .build(),
         request.verifiedVideoCodecFamilies());
@@ -532,8 +532,8 @@ final class StartDecider {
   }
 
   // Every ladder variant runs the encoder a new variant would run now on a free worker that can run
-  // the session. A resume past the media end starts no job (ADR 0064), so a busy such worker's or
-  // one the decision read also serves. The setting gives the preset (ADR 0098).
+  // the session. A start at or past the media end starts no job (ADR 0064), so a busy such worker's
+  // or one the decision read also serves. The setting gives the preset (ADR 0098).
   private Optional<Map<String, VariantEncoder>> chooseVariantEncoders(
       CreateStreamSessionCommand command, TranscodeDecisionRequest request, Admission admission) {
     var decision = admission.decision();
@@ -542,11 +542,11 @@ final class StartDecider {
       return Optional.of(Map.of());
     }
 
-    var encoder = transcodeExecutor.encoders(FREE_NOW, decision).preferredFor(decision);
-    if (resumesPastMediaEnd(command, request, decision)) {
+    var encoder = connectedWorkers.encoders(FREE_NOW, decision).preferredFor(decision);
+    if (startsAtOrPastMediaEnd(command, request, decision)) {
       encoder =
           encoder
-              .or(() -> transcodeExecutor.encoders(VERIFIED, decision).preferredFor(decision))
+              .or(() -> connectedWorkers.encoders(VERIFIED, decision).preferredFor(decision))
               .or(() -> EncoderInventory.preferredAmong(request.verifiedVideoEncoders(), decision));
     }
 
@@ -586,11 +586,11 @@ final class StartDecider {
   // Creating a stream session starts one job attempt, so a session needs one free slot whatever
   // the size of its ladder.
   private Optional<CapacityRefusal> capacityRefusalFor(TranscodeDecision decision) {
-    if (!transcodeExecutor.isHealthy()) {
+    if (!connectedWorkers.isHealthy()) {
       return Optional.of(CapacityRefusal.NO_CONNECTED_WORKER);
     }
 
-    if (transcodeExecutor.availableSlots(VariantRequirements.initial(decision)) <= 0) {
+    if (connectedWorkers.availableSlots(VariantRequirements.initial(decision)) <= 0) {
       return Optional.of(CapacityRefusal.NO_FREE_WORKER_SLOT);
     }
 

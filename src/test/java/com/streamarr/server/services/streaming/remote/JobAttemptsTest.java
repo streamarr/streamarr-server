@@ -193,17 +193,19 @@ class JobAttemptsTest {
 
   @Test
   @DisplayName(
-      "Should destroy a stream session after its publication ends when it is destroyed during it")
-  void shouldDestroyAStreamSessionAfterItsPublicationEndsWhenItIsDestroyedDuringIt()
+      "Should stop a job attempt after its publication ends when its stream session ends during it")
+  void shouldStopAJobAttemptAfterItsPublicationEndsWhenItsStreamSessionEndsDuringIt()
       throws Exception {
     var publishing = PublishingAttempt.dispatch();
-    var destroy =
+    var end =
         new FutureTask<Void>(
-            () -> publishing.sessions().destroyStreamSession(reg(publishing.stream())), null);
+            () ->
+                publishing.sessions().stopStreamSessionAndForgetFailures(reg(publishing.stream())),
+            null);
 
-    publishing.publishWhileWaiting(destroy);
+    publishing.publishWhileWaiting(end);
 
-    destroy.get(BOUND.toSeconds(), TimeUnit.SECONDS);
+    end.get(BOUND.toSeconds(), TimeUnit.SECONDS);
     assertThat(publishing.responses().getLast().getStopVariant().getJobAttemptId())
         .isEqualTo(publishing.job().getJobAttemptId());
     assertThat(publishing.isRunning()).isFalse();

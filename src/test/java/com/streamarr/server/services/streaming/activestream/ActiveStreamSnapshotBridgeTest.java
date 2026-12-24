@@ -84,7 +84,7 @@ class ActiveStreamSnapshotBridgeTest {
     coordinator = rig.coordinator();
     var streaming =
         streamSessionServiceBuilder()
-            .transcodeExecutor(workers)
+            .connectedWorkers(workers)
             .segmentStore(segments)
             .properties(properties)
             .runtimeRegistry(registry)
@@ -102,7 +102,7 @@ class ActiveStreamSnapshotBridgeTest {
                 ActiveStreamService.builder()
                     .playbackSessions(playback)
                     .snapshots(snapshots)
-                    .transcodeExecutor(workers)
+                    .jobAttemptControl(workers)
                     .producerLifecycle(rig.lifecycle())
                     .build())
             .snapshots(snapshots)

@@ -95,7 +95,7 @@ class PlaybackSessionClosesBeforeCleanupTest {
     streams =
         streamSessionServiceBuilder()
             .mediaFileRepository(new FakeMediaFileRepository())
-            .transcodeExecutor(executor)
+            .connectedWorkers(executor)
             .segmentStore(segments)
             .playbackProbeService(
                 playbackProbeServiceBuilder(new FakeMediaFileContainerInfoRepository()).build())
@@ -217,7 +217,7 @@ class PlaybackSessionClosesBeforeCleanupTest {
     var restarted = ownedSession(StreamSessionRegistration.forNewStreamSession());
     segments.release();
 
-    try (var stop = new HangingCleanup(executor::duringNextDestruction);
+    try (var stop = new HangingCleanup(executor::duringNextStreamSessionEnd);
         var restart =
             BoundedTask.start(() -> {
               mutexes.afterThisThreadsNextUnlock(

@@ -35,9 +35,11 @@ import com.streamarr.server.fixtures.StoredSegments;
 import com.streamarr.server.fixtures.StreamingRigFixture;
 import com.streamarr.server.fixtures.StreamingRigFixture.StreamingRig;
 import com.streamarr.server.properties.StreamingProperties;
+import com.streamarr.server.services.streaming.ConnectedWorkers;
+import com.streamarr.server.services.streaming.JobAttemptControl;
+import com.streamarr.server.services.streaming.JobAttemptPauseCommands;
 import com.streamarr.server.services.streaming.LeftVariantStop;
 import com.streamarr.server.services.streaming.TargetedStart;
-import com.streamarr.server.services.streaming.TranscodeExecutor;
 import com.streamarr.server.services.streaming.VariantRequirements;
 import com.streamarr.server.services.streaming.WorkerVerifiedCodecFamilies;
 import com.streamarr.server.services.streaming.decision.WorkerVideoCopySupport;
@@ -547,13 +549,14 @@ class HeldSegmentRequestConcurrencyIT {
    * The remote executor, counting each look that recovery takes at a producer's liveness. A look
    * counts before the executor answers, and an armed action runs after it answers.
    */
-  private static final class LookingTranscodeExecutor implements TranscodeExecutor {
+  private static final class LookingTranscodeExecutor
+      implements ConnectedWorkers, JobAttemptControl, JobAttemptPauseCommands {
 
-    private final TranscodeExecutor delegate;
+    private final RemoteTranscodeExecutor delegate;
     private final Semaphore looks = new Semaphore(0);
     private final AtomicReference<Runnable> afterNextLook = new AtomicReference<>();
 
-    private LookingTranscodeExecutor(TranscodeExecutor delegate) {
+    private LookingTranscodeExecutor(RemoteTranscodeExecutor delegate) {
       this.delegate = delegate;
     }
 
@@ -615,8 +618,8 @@ class HeldSegmentRequestConcurrencyIT {
     }
 
     @Override
-    public void destroySession(StreamSessionRegistration registration) {
-      delegate.destroySession(registration);
+    public void stopAndForgetFailures(StreamSessionRegistration registration) {
+      delegate.stopAndForgetFailures(registration);
     }
 
     @Override

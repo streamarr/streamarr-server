@@ -6,8 +6,11 @@ import static com.streamarr.server.jooq.generated.tables.MediaFile.MEDIA_FILE;
 import com.streamarr.server.domain.media.MatchingFailure;
 import com.streamarr.server.domain.media.MediaFile;
 import com.streamarr.server.domain.media.MediaFileStatus;
+import com.streamarr.server.domain.pagination.Row;
+import com.streamarr.server.domain.pagination.Seek;
 import com.streamarr.server.jooq.generated.enums.ItemResultFailureReason;
 import com.streamarr.server.repositories.JooqQueryHelper;
+import com.streamarr.server.repositories.Keyset;
 import jakarta.persistence.EntityManager;
 import java.util.Collection;
 import java.util.EnumMap;
@@ -89,7 +92,9 @@ public class MediaFileRepositoryCustomImpl implements MediaFileRepositoryCustom 
             .set(MEDIA_FILE.STATUS, toJooq(failure.status()))
             .set(MEDIA_FILE.FAILURE_REASON, reason)
             .where(MEDIA_FILE.ID.eq(mediaFileId))
-            .and(MEDIA_FILE.STATUS.ne(toJooq(MediaFileStatus.MATCHED)))
+            .and(
+                MEDIA_FILE.STATUS.notIn(
+                    toJooq(MediaFileStatus.MATCHED), toJooq(MediaFileStatus.EPISODE_NOT_LISTED)))
             .execute()
         > 0;
   }
@@ -121,5 +126,18 @@ public class MediaFileRepositoryCustomImpl implements MediaFileRepositoryCustom 
         .orderBy(BASE_COLLECTABLE.ID)
         .forNoKeyUpdate()
         .fetch();
+  }
+
+  @Override
+  public List<Row<MediaFile>> unlistedEpisodeFilesBeyond(UUID libraryId, Seek seek) {
+    var keyset =
+        Keyset.<String>builder().sortValue(MEDIA_FILE.FILEPATH_URI).itemId(MEDIA_FILE.ID).build();
+    var scope =
+        MEDIA_FILE
+            .LIBRARY_ID
+            .eq(libraryId)
+            .and(MEDIA_FILE.STATUS.eq(DSL.inline(toJooq(MediaFileStatus.EPISODE_NOT_LISTED))));
+    var query = keyset.rowsBeyond(keyset.selectFrom(dsl, MEDIA_FILE), scope, seek);
+    return JooqQueryHelper.nativeRows(entityManager, query, MediaFile.class, keyset);
   }
 }

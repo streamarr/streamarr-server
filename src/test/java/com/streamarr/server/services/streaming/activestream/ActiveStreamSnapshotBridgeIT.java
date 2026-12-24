@@ -61,7 +61,7 @@ class ActiveStreamSnapshotBridgeIT {
       ActiveStreamService.builder()
           .playbackSessions(playbackSessions)
           .snapshots(snapshots)
-          .transcodeExecutor(executor)
+          .jobAttemptControl(executor)
           .producerLifecycle(
               StreamingRigFixture.streamingRigBuilder()
                   .transcodeExecutor(executor)

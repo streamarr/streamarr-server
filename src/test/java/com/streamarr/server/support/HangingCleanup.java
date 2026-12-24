@@ -15,7 +15,7 @@ public final class HangingCleanup implements AutoCloseable {
 
   private static final Duration BOUND = Duration.ofSeconds(10);
 
-  // Hands a callback to the fake that runs it once in the step, as duringNextDestruction does.
+  // Hands a callback to the fake that runs it once in the step, as duringNextStreamSessionEnd does.
   private final Consumer<Runnable> duringTheStep;
   private final CountDownLatch reached = new CountDownLatch(1);
   private final CountDownLatch mayGoOn = new CountDownLatch(1);

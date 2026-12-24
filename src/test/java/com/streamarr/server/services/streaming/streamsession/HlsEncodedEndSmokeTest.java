@@ -113,13 +113,15 @@ class HlsEncodedEndSmokeTest {
             .build();
     var jobAttemptPauser =
         jobAttemptPauserBuilder()
-            .transcodeExecutor(transcodeExecutor)
+            .jobAttemptControl(transcodeExecutor)
+            .pauseCommands(transcodeExecutor)
             .runtimeRegistry(runtimeRegistry)
             .properties(properties)
             .build();
     lifecycle =
         ProducerLifecycleService.builder()
-            .transcodeExecutor(transcodeExecutor)
+            .connectedWorkers(transcodeExecutor)
+            .jobAttemptControl(transcodeExecutor)
             .unservedSegments(UnservedSegmentsFixture.unservedSegments())
             .eventPublisher(new CapturingEventPublisher())
             .segmentStore(segmentStore)

@@ -12,12 +12,12 @@ import com.streamarr.server.repositories.media.MediaFileRepository;
 import com.streamarr.server.services.auth.AuthenticatedIdentity;
 import com.streamarr.server.services.filepath.FilepathCodec;
 import com.streamarr.server.services.mutation.Outcome;
+import com.streamarr.server.services.streaming.ConnectedWorkers;
 import com.streamarr.server.services.streaming.MissingStreamSessions;
 import com.streamarr.server.services.streaming.PlaybackAuthorityGate;
 import com.streamarr.server.services.streaming.StreamRequestUrl;
 import com.streamarr.server.services.streaming.StreamingService;
 import com.streamarr.server.services.streaming.SubtitleRenditionSource;
-import com.streamarr.server.services.streaming.TranscodeExecutor;
 import com.streamarr.server.services.streaming.delivery.HeldSegmentRequests;
 import com.streamarr.server.services.streaming.playbacksession.PlaybackSessionService;
 import com.streamarr.server.services.streaming.playbacksession.StartPlaybackSessionAgainCommand;
@@ -54,7 +54,7 @@ public class StreamSessionRestarts implements MissingStreamSessions {
   @NonNull private final MediaFileRepository mediaFiles;
   @NonNull private final PlaybackProbeService probes;
   @NonNull private final SubtitleRenditionSource subtitleRenditions;
-  @NonNull private final TranscodeExecutor transcodeExecutor;
+  @NonNull private final ConnectedWorkers connectedWorkers;
   @NonNull private final HeldSegmentRequests heldRequests;
   @NonNull private final StreamingProperties properties;
   @NonNull private final Clock clock;
@@ -126,7 +126,7 @@ public class StreamSessionRestarts implements MissingStreamSessions {
       return;
     }
 
-    if (decisions.delivery() instanceof SignedDecisions.Hls && !transcodeExecutor.isHealthy()) {
+    if (decisions.delivery() instanceof SignedDecisions.Hls && !connectedWorkers.isHealthy()) {
       throw new StreamSessionStartsLaterException();
     }
 
@@ -173,7 +173,7 @@ public class StreamSessionRestarts implements MissingStreamSessions {
         .sourceFile(snapshotOf(sourcePath))
         .probe(probe)
         .subtitles(sessionProbe -> subtitleRenditions.subtitlesOf(mediaFile, sessionProbe))
-        .verifiedEncoders(decision -> transcodeExecutor.encoders(Scope.VERIFIED, decision))
+        .verifiedEncoders(decision -> connectedWorkers.encoders(Scope.VERIFIED, decision))
         .targetSegmentDuration(properties.targetSegmentDuration())
         .now(clock.instant())
         .build();

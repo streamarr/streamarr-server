@@ -209,7 +209,7 @@ class LibraryScanProbeCapacityIT extends AbstractScanningIntegrationTest {
         streamSessionServiceBuilder()
             .meterRegistry(new SimpleMeterRegistry())
             .mediaFileRepository(mediaFiles)
-            .transcodeExecutor(transcodeExecutor)
+            .connectedWorkers(transcodeExecutor)
             .segmentStore(segmentStore)
             .playbackProbeService(playbackProbeServiceBuilder(probeResults).build())
             .transcodeDecisionService(

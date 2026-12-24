@@ -64,7 +64,7 @@ final class LiveWorkerConnectionRegistry {
 
   // The stop can wait for a publication, so it runs without this monitor. A failure report that
   // claimed a job attempt before the stop holds the monitor, so the forget comes after its record.
-  void destroyStreamSession(StreamSessionRegistration registration) {
+  void stopStreamSessionAndForgetFailures(StreamSessionRegistration registration) {
     try {
       stopStreamSession(registration);
     } finally {

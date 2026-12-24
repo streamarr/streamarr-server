@@ -44,6 +44,7 @@ import com.streamarr.server.services.metadata.tmdb.TmdbApiException;
 import com.streamarr.server.services.parsers.video.DefaultVideoFileMetadataParser;
 import com.streamarr.server.services.parsers.video.ExternalIdVideoFileMetadataParser;
 import com.streamarr.server.services.parsers.video.VideoFileParserResult;
+import com.streamarr.server.services.validation.VideoExtensionValidator;
 import java.io.IOException;
 import java.nio.file.FileSystems;
 import java.util.List;
@@ -337,7 +338,7 @@ class MovieFileProcessorTest {
             .build();
 
     return new MovieFileProcessor(
-        new DefaultVideoFileMetadataParser(),
+        new DefaultVideoFileMetadataParser(new VideoExtensionValidator()),
         new ExternalIdVideoFileMetadataParser(),
         movieMetadataProviderResolver,
         movieService,

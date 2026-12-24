@@ -3,7 +3,7 @@ package com.streamarr.server.services.streaming.streamsession;
 import com.streamarr.server.domain.streaming.ExecutionTargetId;
 import com.streamarr.server.domain.streaming.StreamSessionRegistration;
 import com.streamarr.server.properties.StreamingProperties;
-import com.streamarr.server.services.streaming.TranscodeExecutor;
+import com.streamarr.server.services.streaming.JobAttemptPauseCommands;
 import io.micrometer.core.instrument.Counter;
 import io.micrometer.core.instrument.MeterRegistry;
 import io.micrometer.core.instrument.Timer;
@@ -35,7 +35,7 @@ final class HoldBack {
   private static final String HOLDS_METRIC = "streamarr.streaming.hold_backs";
   private static final String RELEASES_METRIC = "streamarr.streaming.hold_back_releases";
 
-  private final TranscodeExecutor transcodeExecutor;
+  private final JobAttemptPauseCommands pauseCommands;
   private final StreamingProperties properties;
   private final Clock clock;
   private final Counter holdsStarted;
@@ -44,11 +44,11 @@ final class HoldBack {
   private final Map<ExecutionTargetId, Map<UUID, Hold>> holds = new HashMap<>();
 
   HoldBack(
-      @NonNull TranscodeExecutor transcodeExecutor,
+      @NonNull JobAttemptPauseCommands pauseCommands,
       @NonNull StreamingProperties properties,
       @NonNull Clock clock,
       @NonNull MeterRegistry meterRegistry) {
-    this.transcodeExecutor = transcodeExecutor;
+    this.pauseCommands = pauseCommands;
     this.properties = properties;
     this.clock = clock;
     holdsStarted =
@@ -215,6 +215,6 @@ final class HoldBack {
                 Collectors.toMap(
                     Map.Entry::getKey,
                     entry -> Duration.between(now, entry.getValue().releaseAt())));
-    sends.record(() -> transcodeExecutor.holdBack(target, releaseAfter));
+    sends.record(() -> pauseCommands.holdBack(target, releaseAfter));
   }
 }

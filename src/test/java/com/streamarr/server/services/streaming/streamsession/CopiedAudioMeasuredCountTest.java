@@ -527,7 +527,7 @@ class CopiedAudioMeasuredCountTest {
             .build();
     return streamSessionServiceBuilder()
         .mediaFileRepository(mediaFileRepository)
-        .transcodeExecutor(transcodeExecutor)
+        .connectedWorkers(transcodeExecutor)
         .segmentStore(segmentStore)
         .playbackProbeService(
             playbackProbeServiceBuilder(probeResults)

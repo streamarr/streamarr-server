@@ -1,8 +1,11 @@
 package com.streamarr.server.services.library;
 
+import com.streamarr.server.domain.ExternalSourceType;
 import com.streamarr.server.domain.Library;
 import com.streamarr.server.domain.media.Episode;
+import com.streamarr.server.domain.media.EpisodeListing;
 import com.streamarr.server.domain.media.ItemFailureReason;
+import com.streamarr.server.domain.media.ItemOutcome;
 import com.streamarr.server.domain.media.MatchingFailure;
 import com.streamarr.server.domain.media.MediaFile;
 import com.streamarr.server.domain.media.MediaFileStatus;
@@ -20,16 +23,19 @@ import com.streamarr.server.services.metadata.MetadataSearchOutcome.Found;
 import com.streamarr.server.services.metadata.MetadataSearchOutcome.NotFound;
 import com.streamarr.server.services.metadata.MetadataSearchOutcome.TemporarilyUnavailable;
 import com.streamarr.server.services.metadata.RemoteSearchResult;
+import com.streamarr.server.services.metadata.series.SeasonDetails;
 import com.streamarr.server.services.metadata.series.SeriesMetadataProviderResolver;
 import com.streamarr.server.services.parsers.show.EpisodePathMetadataParser;
 import com.streamarr.server.services.parsers.show.EpisodePathResult;
 import com.streamarr.server.services.parsers.show.SeasonPathMetadataParser;
 import com.streamarr.server.services.parsers.show.SeriesFolderNameParser;
 import com.streamarr.server.services.parsers.video.VideoFileParserResult;
+import java.util.HashMap;
 import java.util.List;
 import java.util.Objects;
 import java.util.Optional;
 import java.util.Set;
+import java.util.UUID;
 import lombok.Builder;
 import lombok.NonNull;
 import lombok.extern.slf4j.Slf4j;
@@ -77,6 +83,56 @@ public class SeriesFileProcessor {
     this.seasonRepository = seasonRepository;
     this.episodeRepository = episodeRepository;
     this.events = events;
+  }
+
+  // Only old placeholders need a provider check. A real episode can also be named "Episode N".
+  SeasonListings legacyListings(Library library) {
+    var seasons = new HashMap<UUID, Season>();
+    for (var episode :
+        episodeRepository
+            .findByLibrary_IdAndListingAndAirDateIsNullAndOverviewIsNullAndRuntimeIsNull(
+                library.getId(), EpisodeListing.UNCHECKED)) {
+      if (episode.isLegacyPlaceholder()) {
+        seasons.put(episode.getId(), episode.getSeason());
+      }
+    }
+
+    return new SeasonListings(seasons);
+  }
+
+  MatchingOutcome checkLegacySeason(FileDiscovery discovery, Season season) {
+    var series = season.getSeries();
+    var tmdb =
+        series.getExternalIds().stream()
+            .filter(id -> id.getExternalSourceType() == ExternalSourceType.TMDB)
+            .findFirst();
+    if (tmdb.isEmpty()) {
+      return new MatchingOutcome.SkippedAsMatched();
+    }
+
+    return checkStoredSeason(
+        discovery,
+        new RequestedSeason(series, tmdb.get().getExternalId(), season.getSeasonNumber()),
+        season);
+  }
+
+  private MatchingOutcome checkStoredSeason(
+      FileDiscovery discovery, RequestedSeason requested, Season season) {
+    try {
+      var lookup = loadSeason(discovery, requested, Optional.of(season), null);
+      if (!lookup.loaded()) {
+        return new MatchingOutcome.SkippedAsMatched();
+      }
+
+      return new MatchingOutcome.CheckedSeason(
+          lookup.outcome() instanceof MetadataFetchOutcome.Failed<?> failed
+              ? failed.toItemOutcome()
+              : new ItemOutcome.Succeeded());
+    } catch (RuntimeException failure) {
+      log.warn("Could not check legacy episode listings for season {}", season.getId(), failure);
+      return new MatchingOutcome.CheckedSeason(
+          ItemOutcome.Failed.of(ItemFailureReason.TEMPORARY, failure));
+    }
   }
 
   public MatchingOutcome process(FileDiscovery discovery, MediaFile mediaFile) {
@@ -185,7 +241,12 @@ public class SeriesFileProcessor {
 
         yield markIfNotMatched(
             mediaFile,
-            enrichSeriesMetadata(discovery, mediaFile, searchResult, seasonNumber, episodeNumber));
+            enrichSeriesMetadata(
+                discovery,
+                mediaFile,
+                searchResult,
+                seasonNumber,
+                new EpisodeToMatch(episodeNumber, parsed.getEpisodeTitle(), null)));
       }
     };
   }
@@ -223,7 +284,8 @@ public class SeriesFileProcessor {
             mediaFile,
             searchResult,
             resolution.seasonNumber(),
-            resolution.episodeNumber()));
+            new EpisodeToMatch(
+                resolution.episodeNumber(), parseResult.getEpisodeTitle(), resolution.details())));
   }
 
   private record SeasonFolder(int number, int index) {}
@@ -245,10 +307,10 @@ public class SeriesFileProcessor {
         .filter(SeasonPathMetadataParser.Result::isSeasonFolder);
   }
 
-  // "05 Episode Title" needs a season prefix. Keep unrelated folder text out of episode patterns.
   private Optional<EpisodePathResult> parseEpisode(String filename, Optional<SeasonFolder> season) {
-    var prefix = season.map(folder -> "Season " + folder.number()).orElse("");
-    return episodePathMetadataParser.parse(prefix + "/" + filename);
+    return season
+        .map(folder -> episodePathMetadataParser.parseInSeason(filename, folder.number()))
+        .orElseGet(() -> episodePathMetadataParser.parse("/" + filename));
   }
 
   private Optional<VideoFileParserResult> seriesAtLibraryRoot(
@@ -400,12 +462,16 @@ public class SeriesFileProcessor {
     return seriesFolderNameParser.parse(name.replace('.', ' '));
   }
 
+  private record EpisodeToMatch(int number, String title, SeasonDetails details) {}
+
+  private record RequestedSeason(Series series, String tmdbId, int number) {}
+
   private MatchingOutcome enrichSeriesMetadata(
       FileDiscovery discovery,
       MediaFile mediaFile,
       RemoteSearchResult searchResult,
       int seasonNumber,
-      int episodeNumber) {
+      EpisodeToMatch episodeToMatch) {
 
     try {
       var seriesOutcome = findOrCreateSeries(discovery, searchResult);
@@ -429,26 +495,31 @@ public class SeriesFileProcessor {
             seasonRepository.findBySeriesIdAndSeasonNumber(series.getId(), effectiveSeasonNumber);
       }
 
-      var seasonOutcome =
-          seasonOpt
-              .<MetadataFetchOutcome<Season>>map(MetadataFetchOutcome.Found::new)
-              .orElseGet(() ->
-                  createSeasonWithEpisodes(
-                      discovery, searchResult.externalId(), effectiveSeasonNumber, series));
-
-      if (!(seasonOutcome instanceof MetadataFetchOutcome.Found(var season))) {
-        return new MatchingOutcome.NotMatched(matchingFailureOf(mediaFile, seasonOutcome));
+      var requested = new RequestedSeason(series, searchResult.externalId(), effectiveSeasonNumber);
+      var outcome = episodeFor(discovery, requested, seasonOpt, episodeToMatch);
+      if (!(outcome instanceof MetadataFetchOutcome.Found(var episode))) {
+        return new MatchingOutcome.NotMatched(matchingFailureOf(mediaFile, outcome));
       }
 
-      var episode = findOrCreateEpisode(season, discovery.library(), episodeNumber);
+      if (episode.isLegacyPlaceholder()) {
+        var check = checkStoredSeason(discovery, requested, episode.getSeason());
+        var attached = attachFile(mediaFile, episode, episodeToMatch.title());
+        return check instanceof MatchingOutcome.CheckedSeason ? check : attached;
+      }
 
-      arrivals.attach(episode.getId(), mediaFile);
-      return new MatchingOutcome.Matched();
+      return attachFile(mediaFile, episode, episodeToMatch.title());
     } catch (Exception ex) {
       log.error("Failure enriching series metadata for MediaFile id: {}", mediaFile.getId(), ex);
       return new MatchingOutcome.NotMatched(
           new MatchingFailure(MediaFileStatus.ENRICHMENT_FAILED, ItemFailureReason.TEMPORARY));
     }
+  }
+
+  private MatchingOutcome attachFile(MediaFile mediaFile, Episode episode, String title) {
+    var status = arrivals.attach(episode.getId(), mediaFile, title);
+    return status == MediaFileStatus.MATCHED
+        ? new MatchingOutcome.Matched()
+        : new MatchingOutcome.NotMatched(MatchingFailure.of(status));
   }
 
   private MetadataFetchOutcome<Integer> resolveEffectiveSeasonNumber(
@@ -471,23 +542,43 @@ public class SeriesFileProcessor {
     return resolved;
   }
 
-  private Episode findOrCreateEpisode(Season season, Library library, int episodeNumber) {
-    return episodeRepository
-        .findBySeasonIdAndEpisodeNumber(season.getId(), episodeNumber)
-        .orElseGet(() ->
-            UniqueRows.createOrUseStored(
-                () -> createEpisode(season, library, episodeNumber),
-                () ->
-                    episodeRepository.findBySeasonIdAndEpisodeNumber(
-                        season.getId(), episodeNumber)));
+  private MetadataFetchOutcome<Episode> episodeFor(
+      FileDiscovery discovery,
+      RequestedSeason requested,
+      Optional<Season> stored,
+      EpisodeToMatch target) {
+    var existing =
+        stored.flatMap(season ->
+            episodeRepository.findBySeasonIdAndEpisodeNumber(season.getId(), target.number()));
+    if (existing.isPresent()
+        && (target.details() == null || existing.get().getListing() == EpisodeListing.LISTED)) {
+      return new MetadataFetchOutcome.Found<>(existing.get());
+    }
+
+    return loadSeason(discovery, requested, stored, target)
+        .outcome()
+        .map(season -> findOrCreateEpisode(season, discovery.library(), target));
   }
 
-  private Episode createEpisode(Season season, Library library, int episodeNumber) {
+  private Episode findOrCreateEpisode(Season season, Library library, EpisodeToMatch requested) {
+    return episodeRepository
+        .findBySeasonIdAndEpisodeNumber(season.getId(), requested.number())
+        .orElseGet(() ->
+            UniqueRows.createOrUseStored(
+                () -> createEpisode(season, library, requested),
+                () ->
+                    episodeRepository.findBySeasonIdAndEpisodeNumber(
+                        season.getId(), requested.number())));
+  }
+
+  private Episode createEpisode(Season season, Library library, EpisodeToMatch requested) {
     var episode =
-        episodeRepository.saveAndFlush(
+        episodeRepository.insertPlaceholder(
             Episode.builder()
-                .title("Episode " + episodeNumber)
-                .episodeNumber(episodeNumber)
+                .title(
+                    StringUtils.defaultIfBlank(requested.title(), "Episode " + requested.number()))
+                .listing(EpisodeListing.NOT_LISTED)
+                .episodeNumber(requested.number())
                 .season(season)
                 .library(library)
                 .build());
@@ -515,22 +606,67 @@ public class SeriesFileProcessor {
                         discovery.library().getId(), searchResult.externalId())));
   }
 
-  private MetadataFetchOutcome<Season> createSeasonWithEpisodes(
-      FileDiscovery discovery, String seriesExternalId, int seasonNumber, Series series) {
-    return seriesMetadataProviderResolver
-        .getSeasonDetails(discovery.library(), seriesExternalId, seasonNumber)
-        .map(seasonDetails ->
-            UniqueRows.createOrUseStored(
-                () ->
-                    seriesService.createSeasonWithEpisodes(
-                        SeasonWithEpisodesRequest.builder()
-                            .series(series)
-                            .details(seasonDetails)
-                            .library(discovery.library())
-                            .artworkRun(discovery.artworkRun())
-                            .build()),
-                () ->
-                    seasonRepository.findBySeriesIdAndSeasonNumber(series.getId(), seasonNumber)));
+  private SeasonListings.Lookup loadSeason(
+      FileDiscovery discovery,
+      RequestedSeason requested,
+      Optional<Season> stored,
+      EpisodeToMatch target) {
+    return discovery
+        .listings()
+        .once(
+            requested.series().getId(),
+            requested.number(),
+            () -> {
+              var listing = seasonDetails(discovery.library(), requested, target);
+              if (listing instanceof MetadataFetchOutcome.NotFound<?> && stored.isPresent()) {
+                seriesService.repairLegacyPlaceholders(requested.series(), requested.number());
+                return new MetadataFetchOutcome.Found<>(stored.get());
+              }
+
+              return listing.map(details -> {
+                if (stored.isPresent() && unlistedWatcherFile(discovery, target, details)) {
+                  return stored.get();
+                }
+
+                return saveSeason(
+                    SeasonWithEpisodesRequest.builder()
+                        .series(requested.series())
+                        .details(details)
+                        .library(discovery.library())
+                        .artworkRun(discovery.artworkRun())
+                        .build(),
+                    stored.isPresent());
+              });
+            });
+  }
+
+  private MetadataFetchOutcome<SeasonDetails> seasonDetails(
+      Library library, RequestedSeason requested, EpisodeToMatch target) {
+    if (target != null && target.details() != null) {
+      return new MetadataFetchOutcome.Found<>(target.details());
+    }
+
+    return seriesMetadataProviderResolver.getSeasonDetails(
+        library, requested.tmdbId(), requested.number());
+  }
+
+  private static boolean unlistedWatcherFile(
+      FileDiscovery discovery, EpisodeToMatch target, SeasonDetails details) {
+    return target != null
+        && discovery.artworkRun().libraryOperationId().isEmpty()
+        && details.episodes().stream().noneMatch(ep -> ep.episodeNumber() == target.number());
+  }
+
+  private Season saveSeason(SeasonWithEpisodesRequest request, boolean stored) {
+    if (stored) {
+      return seriesService.refreshSeasonWithEpisodes(request);
+    }
+
+    return UniqueRows.createOrUseStored(
+        () -> seriesService.createSeasonWithEpisodes(request),
+        () ->
+            seasonRepository.findBySeriesIdAndSeasonNumber(
+                request.series().getId(), request.details().seasonNumber()));
   }
 
   private static MatchingFailure matchingFailureOf(
@@ -548,7 +684,8 @@ public class SeriesFileProcessor {
   }
 
   private MatchingOutcome markIfNotMatched(MediaFile mediaFile, MatchingOutcome outcome) {
-    if (outcome instanceof MatchingOutcome.NotMatched(var failure)) {
+    if (outcome instanceof MatchingOutcome.NotMatched(var failure)
+        && failure.status() != MediaFileStatus.EPISODE_NOT_LISTED) {
       mediaFileRepository.tryMarkMatchingFailed(mediaFile.getId(), failure);
     }
 

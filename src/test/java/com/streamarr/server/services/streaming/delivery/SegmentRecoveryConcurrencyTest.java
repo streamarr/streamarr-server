@@ -230,7 +230,8 @@ class SegmentRecoveryConcurrencyTest {
     var race = new RecoveryRace(store);
     var lifecycle =
         ProducerLifecycleService.builder()
-            .transcodeExecutor(race.executor)
+            .connectedWorkers(race.executor)
+            .jobAttemptControl(race.executor)
             .eventPublisher(new CapturingEventPublisher())
             .segmentStore(store)
             .properties(properties)
@@ -240,7 +241,8 @@ class SegmentRecoveryConcurrencyTest {
             .clock(clock)
             .jobAttemptPauser(
                 jobAttemptPauserBuilder()
-                    .transcodeExecutor(race.executor)
+                    .jobAttemptControl(race.executor)
+                    .pauseCommands(race.executor)
                     .runtimeRegistry(registry)
                     .properties(properties)
                     .build())

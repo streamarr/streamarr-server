@@ -47,6 +47,7 @@ import com.streamarr.server.fakes.FakeDeletedItemAddedTimeRepository;
 import com.streamarr.server.fakes.FakeEpisodeRepository;
 import com.streamarr.server.fakes.FakeImageRepository;
 import com.streamarr.server.fakes.FakeItemResultRepository;
+import com.streamarr.server.fakes.FakeMediaFileRepository;
 import com.streamarr.server.fakes.FakeMovieRepository;
 import com.streamarr.server.fakes.FakeSeasonRepository;
 import com.streamarr.server.fakes.FakeSeriesRepository;
@@ -71,6 +72,8 @@ import com.streamarr.server.services.metadata.movie.MovieMetadataProviderResolve
 import com.streamarr.server.services.metadata.series.SeasonDetails;
 import com.streamarr.server.services.metadata.series.SeriesMetadataProviderResolver;
 import com.streamarr.server.services.metadata.tmdb.TmdbApiException;
+import com.streamarr.server.services.parsers.show.EpisodePathMetadataParser;
+import com.streamarr.server.services.parsers.show.regex.EpisodeRegexFixtures;
 import com.streamarr.server.support.BoundedTask;
 import io.micrometer.core.instrument.Counter;
 import io.micrometer.core.instrument.simple.SimpleMeterRegistry;
@@ -157,6 +160,8 @@ class LibraryRefreshServiceTest {
             .imageService(imageService)
             .seasonRepository(seasonRepository)
             .episodeRepository(episodeRepository)
+            .mediaFileRepository(new FakeMediaFileRepository())
+            .episodeParser(new EpisodePathMetadataParser(new EpisodeRegexFixtures()))
             .events(_ -> {})
             .addedTimes(new AddedTimes(new FakeDeletedItemAddedTimeRepository(), Clock.systemUTC()))
             .build();

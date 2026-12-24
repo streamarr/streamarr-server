@@ -10,11 +10,11 @@ import com.streamarr.server.fakes.FakeRuntimeStreamSessionRegistry;
 import com.streamarr.server.fakes.FakeStreamingService;
 import com.streamarr.server.fakes.FakeTranscodeExecutor;
 import com.streamarr.server.fixtures.StreamSessionFixture;
+import com.streamarr.server.services.streaming.JobAttemptControl;
 import com.streamarr.server.services.streaming.RuntimeStreamSessionRegistry;
 import com.streamarr.server.services.streaming.SegmentStore;
 import com.streamarr.server.services.streaming.StoredSegment;
 import com.streamarr.server.services.streaming.StreamingService;
-import com.streamarr.server.services.streaming.TranscodeExecutor;
 import com.streamarr.server.services.streaming.local.LocalSegmentStore;
 import com.streamarr.server.support.AuthTestSupport;
 import java.io.IOException;
@@ -52,7 +52,7 @@ abstract class AbstractStoredSegmentIntegrationTest extends AbstractIntegrationT
   @TestBean StreamingService streamingService;
   @TestBean RuntimeStreamSessionRegistry streamSessionRegistry;
   @TestBean SegmentStore segmentStore;
-  @TestBean TranscodeExecutor transcodeExecutor;
+  @TestBean JobAttemptControl jobAttemptControl;
 
   StreamSession session;
   byte[] segmentBytes;
@@ -70,7 +70,7 @@ abstract class AbstractStoredSegmentIntegrationTest extends AbstractIntegrationT
     return STORE;
   }
 
-  static TranscodeExecutor transcodeExecutor() {
+  static JobAttemptControl jobAttemptControl() {
     return new FakeTranscodeExecutor();
   }
 

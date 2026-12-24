@@ -125,7 +125,7 @@ class EncoderPresetDispatchIT extends AbstractIntegrationTest {
         streamSessionServiceBuilder()
             .meterRegistry(new SimpleMeterRegistry())
             .mediaFileRepository(mediaFiles)
-            .transcodeExecutor(executor)
+            .connectedWorkers(executor)
             .segmentStore(segmentStore)
             .playbackProbeService(playbackProbeServiceBuilder(probeResults).build())
             .transcodeDecisionService(

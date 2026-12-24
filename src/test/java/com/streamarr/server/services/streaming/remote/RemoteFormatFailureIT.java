@@ -193,7 +193,8 @@ class RemoteFormatFailureIT {
               assertThat(listenerSessions.terminalFailure(mismatch.registration()))
                   .contains(TranscodeFailure.OUTPUT_MISMATCH);
               tasks
-                  .submit(() -> listenerSessions.destroyStreamSession(mismatch.registration()))
+                  .submit(() ->
+                      listenerSessions.stopStreamSessionAndForgetFailures(mismatch.registration()))
                   .get(5, TimeUnit.SECONDS);
               handled.complete(null);
             } catch (Exception failure) {
@@ -584,14 +585,14 @@ class RemoteFormatFailureIT {
   }
 
   @Test
-  @DisplayName("Should ignore a delayed output failure when its stream session was destroyed")
-  void shouldIgnoreDelayedOutputFailureWhenStreamSessionWasDestroyed() throws Exception {
+  @DisplayName("Should ignore a delayed output failure when its stream session ended")
+  void shouldIgnoreDelayedOutputFailureWhenStreamSessionEnded() throws Exception {
     var events = new CapturingEventPublisher();
     try (var rig = new FailureRig(events);
         var worker = new TestWorker(rig)) {
       rig.executor.start(rig.requestBuilder().build());
       var job = worker.nextJob();
-      rig.executor.destroySession(rig.session.getRegistration());
+      rig.executor.stopAndForgetFailures(rig.session.getRegistration());
 
       worker.fail(job);
       worker.awaitProcessed(rig.sessions);

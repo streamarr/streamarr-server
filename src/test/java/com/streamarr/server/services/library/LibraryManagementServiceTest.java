@@ -97,6 +97,7 @@ import com.streamarr.server.services.metadata.series.SeasonDetails;
 import com.streamarr.server.services.metadata.series.SeriesMetadataProvider;
 import com.streamarr.server.services.metadata.series.SeriesMetadataProviderResolver;
 import com.streamarr.server.services.metadata.series.TMDBSeriesProvider;
+import com.streamarr.server.services.metadata.tmdb.TmdbTvEpisode;
 import com.streamarr.server.services.metadata.tmdb.TmdbTvSearchResult;
 import com.streamarr.server.services.metadata.tmdb.TmdbTvSearchResults;
 import com.streamarr.server.services.metadata.tmdb.TmdbTvSeason;
@@ -240,7 +241,7 @@ class LibraryManagementServiceTest {
 
   private final MovieFileProcessor movieFileProcessor =
       new MovieFileProcessor(
-          new DefaultVideoFileMetadataParser(),
+          new DefaultVideoFileMetadataParser(new VideoExtensionValidator()),
           new ExternalIdVideoFileMetadataParser(),
           fakeMovieMetadataProviderResolver,
           movieService,
@@ -459,6 +460,63 @@ class LibraryManagementServiceTest {
                 .year(year)
                 .externalSource(ExternalSourceType.IMDB)
                 .externalId("tt7654321")
+                .build());
+  }
+
+  @ParameterizedTest
+  @CsvSource({
+    "Lantern Quorum (1987) {tmdb-2024}.mkv, Lantern Quorum, 1987",
+    "Festival 2020/Harbor/Harbor_{tmdb-2024}.mkv, Harbor,",
+    "Festival 2020/Harbor/Harbor [[tmdb-2024]].mkv, Harbor,",
+    "Festival 2020/Harbor/Harbor {{tmdb-2024}}.mkv, Harbor,",
+    "'Festival 2020/Harbor/Harbor, {tmdb-2024}.mkv', Harbor,",
+    "Harbor (1987) {tmdb-1950}/movie {tmdb-2024}.mkv, Harbor, 1987",
+    "Harbor.[tmdb-1950].(1987)/movie {tmdb-2024}.mkv, Harbor, 1987",
+    "Harbor (1987)/Harbor {tmdb-2024}2000kbps.mkv, Harbor, 1987",
+    "[Group] - {tmdb-2024} Harbor (1987).mkv, Harbor, 1987",
+    "Festival 2020/Dusk/{tmdb-2024}.Dusk.mkv, Dusk.mkv,",
+    "Festival 2020/{tmdb-1950}.Dusk/Dusk {tmdb-2024}.mkv, Dusk,",
+    "[REC].[tmdb-2024].mkv, [REC],",
+    "[Group].{tmdb-2024}.Harbor.1987.mkv, Harbor, 1987"
+  })
+  @DisplayName(
+      "Should search with the TMDB id and the movie's own title when the id looks like a year")
+  void shouldSearchWithTmdbIdAndMoviesOwnTitleWhenIdLooksLikeYear(
+      String path, String title, String year) throws IOException {
+    assertThat(movieSearchesFor(path))
+        .containsExactly(
+            VideoFileParserResult.builder()
+                .title(title)
+                .year(year)
+                .externalSource(ExternalSourceType.TMDB)
+                .externalId("2024")
+                .build());
+  }
+
+  @ParameterizedTest
+  @CsvSource({
+    "[tmdb-2024] (2001).mkv, [tmdb-2024], 2001",
+    "{tmdb-2024} - 1917.mkv, {tmdb-2024}, 1917",
+    "(1987) {tmdb-2024}.mkv, {tmdb-2024}, 1987",
+    "(1987) {tmdb-2024}.1080p.mkv, {tmdb-2024}, 1987",
+    "[Group] - {tmdb-2024} (2001).mkv, {tmdb-2024}, 2001",
+    "[Group] - [tmdb-2024].1080p.mkv, [tmdb-2024],",
+    "[Group].-.[tmdb-2024].1080p.mkv, [tmdb-2024],",
+    "{tmdb-2024}.1080p.1987.mkv, {tmdb-2024}, 1987",
+    "{tmdb-2024} - BluRay (1987).mkv, {tmdb-2024}, 1987",
+    "-1080p.{tmdb-2024}.mkv, {tmdb-2024},",
+    "[tmdb-2024].mkv, [tmdb-2024],"
+  })
+  @DisplayName("Should search with the TMDB id as the title when the filename has no title")
+  void shouldSearchWithTmdbIdAsTitleWhenFilenameHasNoTitle(
+      String filename, String title, String year) throws IOException {
+    assertThat(movieSearchesFor(filename))
+        .containsExactly(
+            VideoFileParserResult.builder()
+                .title(title)
+                .year(year)
+                .externalSource(ExternalSourceType.TMDB)
+                .externalId("2024")
                 .build());
   }
 
@@ -1232,6 +1290,59 @@ class LibraryManagementServiceTest {
           assertThat(movie.getFiles())
               .extracting(MediaFile::getId)
               .containsExactlyInAnyOrderElementsOf(files.stream().map(MediaFile::getId).toList());
+        });
+  }
+
+  @ParameterizedTest
+  @ValueSource(
+      strings = {
+        "Harbor Relay - S01E10 - The Crossing [1080p].mkv",
+        "Harbor Relay - S01E10 - The Crossing (1080p BluRay x265 GRP).mkv",
+        "Harbor.Relay.S01E10.The.Crossing.2160p.WEB-DL.mkv",
+        "1x10 - The Crossing.mp4"
+      })
+  @DisplayName("Should use the episode title from the file when TMDB omits the episode")
+  void shouldUseTheEpisodeTitleFromTheFileWhenTmdbOmitsTheEpisode(String filename)
+      throws IOException {
+    var library = fakeLibraryRepository.save(LibraryFixtureCreator.buildFakeSeriesLibrary());
+    var folder = Files.createDirectories(harborRelayFolderIn(library).resolve("Season 01"));
+    var path = Files.createFile(folder.resolve(filename));
+    var tmdb = new FakeTmdbHttpService();
+    listHarborRelaySeasonsOnTmdb(tmdb, 1);
+
+    serviceMatchingSeriesOn(tmdb, new MutableClock()).processDiscoveredFile(library.getId(), path);
+
+    var file =
+        fakeMediaFileRepository.findFirstByFilepathUri(FilepathCodec.encode(path)).orElseThrow();
+    assertThat(matchedEpisodes.findById(file.getMediaId()).orElseThrow().getTitle())
+        .isEqualTo("The Crossing");
+  }
+
+  @Test
+  @DisplayName("Should keep both versions unmatched when TMDB omits their episode")
+  void shouldKeepBothVersionsUnmatchedWhenTmdbOmitsTheirEpisode() throws IOException {
+    var library = fakeLibraryRepository.save(LibraryFixtureCreator.buildFakeSeriesLibrary());
+    var folder = Files.createDirectories(harborRelayFolderIn(library).resolve("Season 01"));
+    var first = Files.createFile(folder.resolve("Harbor.Relay.S01E10.1080p.mkv"));
+    var second = Files.createFile(folder.resolve("Harbor.Relay.S01E10.2160p.mkv"));
+    var tmdb = new FakeTmdbHttpService();
+    listHarborRelaySeasonsOnTmdb(tmdb, 1);
+    var service = serviceMatchingSeriesOn(tmdb, new MutableClock());
+
+    service.processDiscoveredFile(library.getId(), first);
+    service.processDiscoveredFile(library.getId(), second);
+
+    var files = fakeMediaFileRepository.findByLibraryId(library.getId());
+    assertThat(files)
+        .hasSize(2)
+        .extracting(MediaFile::getStatus)
+        .containsOnly(MediaFileStatus.EPISODE_NOT_LISTED);
+    assertThat(matchedEpisodes.findAll())
+        .filteredOn(episode -> episode.getEpisodeNumber() == 10)
+        .singleElement()
+        .satisfies(episode -> {
+          assertThat(episode.getTitle()).isEqualTo("Episode 10");
+          assertThat(files).extracting(MediaFile::getMediaId).containsOnly(episode.getId());
         });
   }
 
@@ -2503,7 +2614,14 @@ class LibraryManagementServiceTest {
       tmdb.setTvSeasonDetails(
           "2001",
           number,
-          TmdbTvSeason.builder().name("Season " + number).seasonNumber(number).build());
+          TmdbTvSeason.builder()
+              .name("Season " + number)
+              .seasonNumber(number)
+              .episodes(
+                  List.of(
+                      TmdbTvEpisode.builder().episodeNumber(1).name("First").build(),
+                      TmdbTvEpisode.builder().episodeNumber(2).name("Second").build()))
+              .build());
     }
   }
 
@@ -2582,7 +2700,7 @@ class LibraryManagementServiceTest {
 
   private MovieFileProcessor movieFileProcessorWith(MetadataProvider<Movie> metadataProvider) {
     return new MovieFileProcessor(
-        new DefaultVideoFileMetadataParser(),
+        new DefaultVideoFileMetadataParser(new VideoExtensionValidator()),
         new ExternalIdVideoFileMetadataParser(),
         new MovieMetadataProviderResolver(List.of(metadataProvider)),
         movieService,
@@ -2626,6 +2744,7 @@ class LibraryManagementServiceTest {
         .seasonRepository(matchedSeasons)
         .episodeRepository(matchedEpisodes)
         .mediaFileRepository(fakeMediaFileRepository)
+        .episodeParser(new EpisodePathMetadataParser(new EpisodeRegexFixtures()))
         .events(capturingEventPublisher)
         .addedTimes(addedTimes)
         .build();
@@ -2859,13 +2978,20 @@ class LibraryManagementServiceTest {
         library.getId(), relayFile(library, "S02E01", newest.plusSeconds(120)));
     service.processDiscoveredFile(library.getId(), relayFile(library, "S02E01.2160p", newest));
 
-    assertThat(matchedEpisodes.findAll())
+    assertThat(firstEpisodes())
         .extracting(Episode::getAddedAt)
         .containsExactlyInAnyOrder(first, newest);
     assertThat(matchedSeasons.findAll())
         .extracting(Season::getAddedAt)
         .containsExactlyInAnyOrder(first, newest);
     assertThat(matchedSeries.findAll()).extracting(Series::getAddedAt).containsExactly(newest);
+  }
+
+  // The provider also lists a second episode in each season, which has no file.
+  private List<Episode> firstEpisodes() {
+    return matchedEpisodes.findAll().stream()
+        .filter(episode -> episode.getEpisodeNumber() == 1)
+        .toList();
   }
 
   private Path relayFile(Library library, String numbers, Instant modified) throws IOException {
@@ -2933,12 +3059,12 @@ class LibraryManagementServiceTest {
     probeClock.advance(Duration.ofDays(1));
     var upgrade = relayFile(library, "S01E01.2160p", original);
     service.processDiscoveredFile(library.getId(), upgrade);
-    assertThat(matchedEpisodes.findAll()).extracting(Episode::getAddedAt).containsExactly(original);
+    assertThat(firstEpisodes()).extracting(Episode::getAddedAt).containsExactly(original);
     removeFile(library, upgrade);
     probeClock.advance(Duration.ofDays(1).plusNanos(1000));
     service.processDiscoveredFile(library.getId(), relayFile(library, "S01E01", original));
 
-    assertThat(matchedEpisodes.findAll())
+    assertThat(firstEpisodes())
         .extracting(Episode::getAddedAt)
         .containsExactly(probeClock.instant());
     assertThat(matchedSeries.findAll())
@@ -3108,7 +3234,7 @@ class LibraryManagementServiceTest {
     service.processDiscoveredFile(library.getId(), relayFile(library, "S01E01.2160p", second));
 
     assertThat(matchedSeries.findAll()).extracting(Series::getAddedAt).containsExactly(second);
-    assertThat(matchedEpisodes.findAll())
+    assertThat(firstEpisodes())
         .extracting(e -> e.getSeason().getSeasonNumber(), Episode::getAddedAt)
         .containsExactlyInAnyOrder(tuple(1, first), tuple(2, second));
   }
@@ -3279,7 +3405,7 @@ class LibraryManagementServiceTest {
     probeClock.advance(Duration.ofHours(2));
     service.processDiscoveredFile(library.getId(), relayFile(library, "S01E01.2160p", original));
 
-    assertThat(matchedEpisodes.findAll())
+    assertThat(firstEpisodes())
         .extracting(Episode::getAddedAt)
         .containsExactly(probeClock.instant());
   }
@@ -3353,7 +3479,7 @@ class LibraryManagementServiceTest {
     service.processDiscoveredFile(
         library.getId(), relayFile(library, "S01E01.720p", oldestFirst ? later : earlier));
 
-    assertThat(matchedEpisodes.findAll()).extracting(Episode::getAddedAt).containsExactly(expected);
+    assertThat(firstEpisodes()).extracting(Episode::getAddedAt).containsExactly(expected);
     assertThat(matchedSeasons.findAll()).extracting(Season::getAddedAt).containsExactly(expected);
     assertThat(matchedSeries.findAll()).extracting(Series::getAddedAt).containsExactly(expected);
     assertThat(recentlyAddedMediaChanges()).isEmpty();
@@ -3410,7 +3536,7 @@ class LibraryManagementServiceTest {
     var older = first.minusSeconds(60);
     service.processDiscoveredFile(library.getId(), relayFile(library, "S01E01.720p", older));
 
-    assertThat(matchedEpisodes.findAll()).extracting(Episode::getAddedAt).containsExactly(older);
+    assertThat(firstEpisodes()).extracting(Episode::getAddedAt).containsExactly(older);
     assertThat(matchedSeasons.findAll()).extracting(Season::getAddedAt).containsExactly(older);
     assertThat(matchedSeries.findAll()).extracting(Series::getAddedAt).containsExactly(older);
   }

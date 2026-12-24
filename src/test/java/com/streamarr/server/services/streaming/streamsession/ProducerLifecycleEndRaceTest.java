@@ -27,13 +27,15 @@ import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
 
 @Tag("UnitTest")
-@DisplayName("Producer Lifecycle Destroy Race Tests")
-class ProducerLifecycleDestroyRaceTest {
+@DisplayName("Producer Lifecycle End Race Tests")
+class ProducerLifecycleEndRaceTest {
 
   @Test
-  @DisplayName("Should not leave a producer running when destroy interleaves initial startup")
-  void shouldNotLeaveProducerRunningWhenDestroyInterleavesInitialStartup() throws Exception {
-    var raceGate = new DestroyRaceGate();
+  @DisplayName(
+      "Should not leave a producer running when the stream session ends during initial startup")
+  void shouldNotLeaveProducerRunningWhenTheStreamSessionEndsDuringInitialStartup()
+      throws Exception {
+    var raceGate = new EndRaceGate();
     var transcodeExecutor = new StartGatingExecutor(raceGate);
     var runtimeRegistry = new FakeRuntimeStreamSessionRegistry();
     var lifecycle = lifecycleWith(transcodeExecutor, raceGate.mutexFactory(), runtimeRegistry);
@@ -60,25 +62,24 @@ class ProducerLifecycleDestroyRaceTest {
       var start = executor.submit(() -> lifecycle.startFirstListedVariant(session));
       transcodeExecutor.awaitStart();
 
-      var destroy =
-          executor.submit(
-              () -> raceGate.runDestroy(() -> end(lifecycle, session.getRegistration())));
-      raceGate.awaitDestroyReady();
+      var end =
+          executor.submit(() -> raceGate.runEnd(() -> end(lifecycle, session.getRegistration())));
+      raceGate.awaitEndReady();
 
       transcodeExecutor.releaseStart();
       start.get(5, TimeUnit.SECONDS);
-      destroy.get(5, TimeUnit.SECONDS);
+      end.get(5, TimeUnit.SECONDS);
     }
 
     assertThat(transcodeExecutor.isRunning(session.getRegistration(), "1080p"))
-        .as("a destroyed session must not retain an orphaned producer")
+        .as("an ended stream session must not retain an orphaned producer")
         .isFalse();
   }
 
   private static void end(
       ProducerLifecycleService lifecycle, StreamSessionRegistration registration) {
     lifecycle.removeSession(registration);
-    lifecycle.stopForDestroy(registration);
+    lifecycle.stopEndedStreamSession(registration);
   }
 
   private static ProducerLifecycleService lifecycleWith(
@@ -86,7 +87,8 @@ class ProducerLifecycleDestroyRaceTest {
       MutexFactory<StreamSessionRegistration> sessionMutex,
       FakeRuntimeStreamSessionRegistry runtimeRegistry) {
     return ProducerLifecycleService.builder()
-        .transcodeExecutor(transcodeExecutor)
+        .connectedWorkers(transcodeExecutor)
+        .jobAttemptControl(transcodeExecutor)
         .unservedSegments(UnservedSegmentsFixture.unservedSegments())
         .eventPublisher(new CapturingEventPublisher())
         .segmentStore(new FakeSegmentStore())
@@ -99,7 +101,8 @@ class ProducerLifecycleDestroyRaceTest {
         .sessionMutex(sessionMutex)
         .jobAttemptPauser(
             jobAttemptPauserBuilder()
-                .transcodeExecutor(transcodeExecutor)
+                .jobAttemptControl(transcodeExecutor)
+                .pauseCommands(transcodeExecutor)
                 .runtimeRegistry(runtimeRegistry)
                 .properties(StreamingProperties.builder().build())
                 .build())
@@ -108,12 +111,12 @@ class ProducerLifecycleDestroyRaceTest {
 
   private static final class StartGatingExecutor extends FakeTranscodeExecutor {
 
-    private final DestroyRaceGate raceGate;
+    private final EndRaceGate raceGate;
     private final CountDownLatch reachedStart = new CountDownLatch(1);
     private final CountDownLatch releaseStart = new CountDownLatch(1);
     private final AtomicInteger starts = new AtomicInteger();
 
-    private StartGatingExecutor(DestroyRaceGate raceGate) {
+    private StartGatingExecutor(EndRaceGate raceGate) {
       this.raceGate = raceGate;
     }
 
@@ -130,7 +133,7 @@ class ProducerLifecycleDestroyRaceTest {
     @Override
     public void stop(StreamSessionRegistration registration) {
       super.stop(registration);
-      raceGate.destroyStoppedProducers();
+      raceGate.endStoppedProducers();
     }
 
     private void awaitStart() throws InterruptedException {
@@ -154,12 +157,12 @@ class ProducerLifecycleDestroyRaceTest {
     }
   }
 
-  /** Signals when destroy has either stopped the old producers or queued behind startup. */
-  private static final class DestroyRaceGate {
+  /** Signals when the end has either stopped the old producers or queued behind startup. */
+  private static final class EndRaceGate {
 
-    private final CountDownLatch destroyReady = new CountDownLatch(1);
-    private final DestroyAwareLock lock = new DestroyAwareLock();
-    private volatile Thread destroyThread;
+    private final CountDownLatch endReady = new CountDownLatch(1);
+    private final EndAwareLock lock = new EndAwareLock();
+    private volatile Thread endThread;
 
     private MutexFactory<StreamSessionRegistration> mutexFactory() {
       return new MutexFactory<>() {
@@ -170,26 +173,26 @@ class ProducerLifecycleDestroyRaceTest {
       };
     }
 
-    private void runDestroy(Runnable destroy) {
-      destroyThread = Thread.currentThread();
-      destroy.run();
+    private void runEnd(Runnable end) {
+      endThread = Thread.currentThread();
+      end.run();
     }
 
-    private void destroyStoppedProducers() {
-      destroyReady.countDown();
+    private void endStoppedProducers() {
+      endReady.countDown();
     }
 
-    private void awaitDestroyReady() throws InterruptedException {
-      assertThat(destroyReady.await(5, TimeUnit.SECONDS))
-          .as("destroy must stop existing producers or queue behind startup")
+    private void awaitEndReady() throws InterruptedException {
+      assertThat(endReady.await(5, TimeUnit.SECONDS))
+          .as("the end must stop existing producers or queue behind startup")
           .isTrue();
     }
 
-    private final class DestroyAwareLock extends ReentrantLock {
+    private final class EndAwareLock extends ReentrantLock {
 
       @Override
       public void lock() {
-        if (Thread.currentThread() != destroyThread) {
+        if (Thread.currentThread() != endThread) {
           super.lock();
           return;
         }
@@ -198,7 +201,7 @@ class ProducerLifecycleDestroyRaceTest {
           return;
         }
 
-        destroyReady.countDown();
+        endReady.countDown();
         super.lock();
       }
     }

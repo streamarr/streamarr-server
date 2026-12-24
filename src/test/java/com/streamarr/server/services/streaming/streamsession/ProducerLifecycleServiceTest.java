@@ -1480,7 +1480,7 @@ class ProducerLifecycleServiceTest {
 
   private void end(StreamSession session) {
     lifecycle.removeSession(session.getRegistration());
-    lifecycle.stopForDestroy(session.getRegistration());
+    lifecycle.stopEndedStreamSession(session.getRegistration());
     lifecycle.forgetRecovery(session.getRegistration());
   }
 
@@ -1660,7 +1660,7 @@ class ProducerLifecycleServiceTest {
 
     beforeLookup.add(() -> {
       assertThat(lifecycle.removeSession(session.getRegistration())).containsSame(session);
-      lifecycle.stopForDestroy(session.getRegistration());
+      lifecycle.stopEndedStreamSession(session.getRegistration());
       lifecycle.forgetRecovery(session.getRegistration());
     });
 
@@ -1908,7 +1908,7 @@ class ProducerLifecycleServiceTest {
     recover(earlier);
     var attempt = first.getVariantHandle("480p").orElseThrow().attemptId();
     assertThat(lifecycle.removeSession(first.getRegistration())).containsSame(first);
-    lifecycle.stopForDestroy(first.getRegistration());
+    lifecycle.stopEndedStreamSession(first.getRegistration());
     lifecycle.forgetRecovery(first.getRegistration());
     clock.advance(Duration.ofMinutes(1));
     var next =
@@ -3080,8 +3080,8 @@ class ProducerLifecycleServiceTest {
   }
 
   @Test
-  @DisplayName("Should report session gone when recovery follows destruction")
-  void shouldReportSessionGoneWhenRecoveryFollowsDestruction() {
+  @DisplayName("Should report session gone when recovery follows the end of the stream session")
+  void shouldReportSessionGoneWhenRecoveryFollowsTheEndOfTheStreamSession() {
     var session = startedSession();
     lifecycle.removeSession(session.getRegistration());
 
@@ -3215,7 +3215,7 @@ class ProducerLifecycleServiceTest {
     var startedBefore = transcodeExecutor.getStartedRequests().size();
 
     try (var cleanup =
-        HangingCleanup.of(transcodeExecutor::duringNextDestruction, () -> end(ended))) {
+        HangingCleanup.of(transcodeExecutor::duringNextStreamSessionEnd, () -> end(ended))) {
       BoundedTask.runWithin(Duration.ofSeconds(2), () -> late.action.accept(lifecycle, ended));
       cleanup.finish();
     }
@@ -3263,7 +3263,7 @@ class ProducerLifecycleServiceTest {
     var session = startedSession();
     lifecycle.removeSession(session.getRegistration());
 
-    lifecycle.stopForDestroy(session.getRegistration());
+    lifecycle.stopEndedStreamSession(session.getRegistration());
 
     assertThat(transcodeExecutor.getStopped()).contains(session.getStreamSessionId());
     assertThat(

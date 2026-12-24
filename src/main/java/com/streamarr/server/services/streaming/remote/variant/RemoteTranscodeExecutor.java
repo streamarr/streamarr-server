@@ -9,9 +9,11 @@ import com.streamarr.server.domain.streaming.TranscodeHandle;
 import com.streamarr.server.domain.streaming.TranscodeRequest;
 import com.streamarr.server.domain.streaming.TranscodeStatus;
 import com.streamarr.server.exceptions.TranscodeException;
+import com.streamarr.server.services.streaming.ConnectedWorkers;
+import com.streamarr.server.services.streaming.JobAttemptControl;
+import com.streamarr.server.services.streaming.JobAttemptPauseCommands;
 import com.streamarr.server.services.streaming.LeftVariantStop;
 import com.streamarr.server.services.streaming.TargetedStart;
-import com.streamarr.server.services.streaming.TranscodeExecutor;
 import com.streamarr.server.services.streaming.VariantRequirements;
 import com.streamarr.server.services.streaming.WorkerVerifiedCodecFamilies;
 import com.streamarr.server.services.streaming.decision.WorkerVideoCopySupport;
@@ -27,7 +29,8 @@ import java.util.Set;
 import java.util.UUID;
 import lombok.NonNull;
 
-public final class RemoteTranscodeExecutor implements TranscodeExecutor {
+public final class RemoteTranscodeExecutor
+    implements ConnectedWorkers, JobAttemptControl, JobAttemptPauseCommands {
 
   private final WorkerSessions sessions;
   private final UUID sourceNamespaceId;
@@ -71,8 +74,8 @@ public final class RemoteTranscodeExecutor implements TranscodeExecutor {
   }
 
   @Override
-  public void destroySession(@NonNull StreamSessionRegistration registration) {
-    sessions.destroyStreamSession(registration);
+  public void stopAndForgetFailures(@NonNull StreamSessionRegistration registration) {
+    sessions.stopStreamSessionAndForgetFailures(registration);
   }
 
   @Override

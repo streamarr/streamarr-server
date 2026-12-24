@@ -4,7 +4,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.entry;
 
 import com.streamarr.server.fakes.FakeTranscodeExecutor;
-import com.streamarr.server.services.streaming.TranscodeExecutor;
+import com.streamarr.server.services.streaming.ConnectedWorkers;
 import com.streamarr.server.services.streaming.WorkerVerifiedCodecFamilies;
 import java.util.List;
 import java.util.Set;
@@ -38,7 +38,7 @@ class TranscodeExecutorHealthIndicatorTest {
   @DisplayName("Should report unbounded capacity when executor imposes no slot limit")
   void shouldReportUnboundedCapacityWhenExecutorImposesNoSlotLimit() {
     var executor = new FakeTranscodeExecutor();
-    executor.setAvailableSlots(TranscodeExecutor.UNBOUNDED_SLOTS);
+    executor.setAvailableSlots(ConnectedWorkers.UNBOUNDED_SLOTS);
     var indicator = new TranscodeExecutorHealthIndicator(executor);
 
     var health = indicator.health();
@@ -91,7 +91,7 @@ class TranscodeExecutorHealthIndicatorTest {
       "Should report degraded when one worker lacks an encoder and another worker encodes every codec family")
   void shouldReportDegradedWhenOneWorkerLacksAnEncoderAndAnotherWorkerEncodesEveryCodecFamily() {
     var executor = new FakeTranscodeExecutor();
-    executor.setAvailableSlots(TranscodeExecutor.UNBOUNDED_SLOTS);
+    executor.setAvailableSlots(ConnectedWorkers.UNBOUNDED_SLOTS);
     executor.setVerifiedVideoCodecFamiliesByWorker(
         List.of(worker(Set.of("h264", "av1")), worker(Set.of())));
     var indicator = new TranscodeExecutorHealthIndicator(executor);

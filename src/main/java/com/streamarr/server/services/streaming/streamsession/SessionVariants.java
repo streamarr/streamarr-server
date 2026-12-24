@@ -137,9 +137,9 @@ final class SessionVariants {
     }
 
     var media = requested.sibling(left.get());
-    if (!dispatch.getExecutor().isRunning(requested.registration(), requested.label())
+    if (!dispatch.getJobAttemptControl().isRunning(requested.registration(), requested.label())
         || dispatch
-            .getExecutor()
+            .getJobAttemptControl()
             .runningExecutionTarget(media.registration(), media.label())
             .isEmpty()
         || !freesTakenSlots(media, search.shortage())) {
@@ -179,7 +179,7 @@ final class SessionVariants {
   private boolean freesTakenSlots(VariantMedia media, SlotShortage shortage) {
     return lifecycle(media).workerSlot() == shortage.workerSlot()
         && dispatch
-            .getExecutor()
+            .getJobAttemptControl()
             .runningExecutionTarget(media.registration(), media.label())
             .filter(shortage.usableTargets()::contains)
             .isPresent();

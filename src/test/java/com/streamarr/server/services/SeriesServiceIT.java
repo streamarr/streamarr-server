@@ -1270,7 +1270,8 @@ class SeriesServiceIT extends AbstractIntegrationTest {
         "Should return only series with an episode's file when the file filter asks for files")
     void shouldReturnOnlySeriesWithAnEpisodesFileWhenTheFileFilterAsksForFiles() {
       var library = libraryRepository.saveAndFlush(LibraryFixtureCreator.buildFakeSeriesLibrary());
-      episodeArrivals.attach(newEpisode(library, "Stored Show").getId(), unsavedFile(library));
+      episodeArrivals.attach(
+          newEpisode(library, "Stored Show").getId(), unsavedFile(library), null);
       newEpisode(library, "Fileless Show");
       // A file attached to the series itself belongs to none of its episodes.
       seriesService.saveSeriesWithMediaFile(

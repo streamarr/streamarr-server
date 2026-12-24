@@ -8,8 +8,8 @@ import com.streamarr.server.domain.streaming.EncoderInventory;
 import com.streamarr.server.domain.streaming.ExecutionTargetId;
 import com.streamarr.server.domain.streaming.WorkerVerifiedEncoder;
 import com.streamarr.server.exceptions.NoFreeJobSlotException;
+import com.streamarr.server.services.streaming.ConnectedWorkers;
 import com.streamarr.server.services.streaming.StartRefusal;
-import com.streamarr.server.services.streaming.TranscodeExecutor;
 import com.streamarr.server.services.streaming.WorkerVerifiedCodecFamilies;
 import com.streamarr.server.services.streaming.decision.WorkerVideoCopySupport;
 import com.streamarr.transcode.v1.TranscodeDecision;
@@ -215,7 +215,7 @@ final class WorkerPlacement {
       @NonNull Optional<WorkerVerifiedEncoder> pinnedEncoder) {
     var eligible = eligibleConnections(sourceNamespaceId, decision, pinnedEncoder);
     if (pinnedEncoder.isEmpty() && RemoteVideoCopyRequirements.copiesVideo(decision)) {
-      return eligible.findAny().isPresent() ? TranscodeExecutor.UNBOUNDED_SLOTS : 0;
+      return eligible.findAny().isPresent() ? ConnectedWorkers.UNBOUNDED_SLOTS : 0;
     }
 
     return eligible.mapToInt(WorkerConnection::availableSlots).sum();

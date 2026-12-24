@@ -211,7 +211,7 @@ class LibraryOperationExecutionTest {
 
   private final MovieFileProcessor movieFileProcessor =
       new MovieFileProcessor(
-          new DefaultVideoFileMetadataParser(),
+          new DefaultVideoFileMetadataParser(new VideoExtensionValidator()),
           new ExternalIdVideoFileMetadataParser(),
           fakeMovieMetadataProviderResolver,
           movieService,
@@ -225,6 +225,7 @@ class LibraryOperationExecutionTest {
           .seasonRepository(new FakeSeasonRepository())
           .episodeRepository(new FakeEpisodeRepository())
           .mediaFileRepository(fakeMediaFileRepository)
+          .episodeParser(new EpisodePathMetadataParser(new EpisodeRegexFixtures()))
           .events(_ -> {})
           .addedTimes(new AddedTimes(new FakeDeletedItemAddedTimeRepository(), Clock.systemUTC()))
           .build();
@@ -1871,7 +1872,7 @@ class LibraryOperationExecutionTest {
             fileWalkBuilder()
                 .movieFileProcessor(
                     new MovieFileProcessor(
-                        new DefaultVideoFileMetadataParser(),
+                        new DefaultVideoFileMetadataParser(new VideoExtensionValidator()),
                         new ExternalIdVideoFileMetadataParser(),
                         fakeMovieMetadataProviderResolver,
                         artworkMovieService,

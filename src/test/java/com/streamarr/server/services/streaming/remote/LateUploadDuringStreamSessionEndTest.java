@@ -72,7 +72,7 @@ class LateUploadDuringStreamSessionEndTest {
         var end =
             startBlocked(
                 new FutureTask<Void>(
-                    () -> sessions.destroyStreamSession(reg(streamSessionId)), null));
+                    () -> sessions.stopStreamSessionAndForgetFailures(reg(streamSessionId)), null));
         leaving.disconnect();
         stoppedStore.releasePublication();
         assertThat(end).succeedsWithin(BOUND);

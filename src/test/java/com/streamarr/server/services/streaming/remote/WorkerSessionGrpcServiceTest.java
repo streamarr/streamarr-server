@@ -959,14 +959,16 @@ class WorkerSessionGrpcServiceTest {
   }
 
   @Test
-  @DisplayName("Should forget the worker that refused a copy when its stream session is destroyed")
-  void shouldForgetTheWorkerThatRefusedACopyWhenItsStreamSessionIsDestroyed() throws Exception {
+  @DisplayName("Should forget the worker that refused a copy when its stream session ends")
+  void shouldForgetTheWorkerThatRefusedACopyWhenItsStreamSessionEnds() throws Exception {
     var started = startedJob(streamCopyDecision());
     var attemptId = started.job().getJobAttemptId();
     started.session().onNext(failureReport(attemptId, JOB_ATTEMPT_FAILURE_COPY_CAP_REACHED));
     assertThat(started.refusedCopyStart()).isPresent();
 
-    started.sessions().destroyStreamSession(reg(fromProto(started.job().getStreamSessionId())));
+    started
+        .sessions()
+        .stopStreamSessionAndForgetFailures(reg(fromProto(started.job().getStreamSessionId())));
 
     assertThat(started.refusedCopyStart()).isEmpty();
   }
@@ -992,14 +994,15 @@ class WorkerSessionGrpcServiceTest {
   }
 
   @Test
-  @DisplayName(
-      "Should forget the worker that refused an encode when its stream session is destroyed")
-  void shouldForgetTheWorkerThatRefusedAnEncodeWhenItsStreamSessionIsDestroyed() throws Exception {
+  @DisplayName("Should forget the worker that refused an encode when its stream session ends")
+  void shouldForgetTheWorkerThatRefusedAnEncodeWhenItsStreamSessionEnds() throws Exception {
     var started = startedEncode(new SimpleMeterRegistry());
     var attemptId = started.job().getJobAttemptId();
     started.session().onNext(failureReport(attemptId, JOB_ATTEMPT_FAILURE_ENCODE_CAP_REACHED));
 
-    started.sessions().destroyStreamSession(reg(fromProto(started.job().getStreamSessionId())));
+    started
+        .sessions()
+        .stopStreamSessionAndForgetFailures(reg(fromProto(started.job().getStreamSessionId())));
 
     assertThat(started.takeRefusedEncodeStart()).isEmpty();
   }

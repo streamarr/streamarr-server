@@ -9,11 +9,11 @@ import com.streamarr.server.fakes.FakeRuntimeStreamSessionRegistry;
 import com.streamarr.server.fakes.FakeStreamingService;
 import com.streamarr.server.fakes.FakeTranscodeExecutor;
 import com.streamarr.server.fixtures.StreamSessionFixture;
+import com.streamarr.server.services.streaming.JobAttemptControl;
 import com.streamarr.server.services.streaming.RuntimeStreamSessionRegistry;
 import com.streamarr.server.services.streaming.SegmentStore;
 import com.streamarr.server.services.streaming.StoredSegment;
 import com.streamarr.server.services.streaming.StreamingService;
-import com.streamarr.server.services.streaming.TranscodeExecutor;
 import com.streamarr.server.support.AuthTestSupport;
 import java.net.URI;
 import java.net.http.HttpClient;
@@ -54,7 +54,7 @@ class StreamErrorResponseIT extends AbstractIntegrationTest {
   @TestBean StreamingService streamingService;
   @TestBean RuntimeStreamSessionRegistry streamSessionRegistry;
   @TestBean SegmentStore segmentStore;
-  @TestBean TranscodeExecutor transcodeExecutor;
+  @TestBean JobAttemptControl jobAttemptControl;
 
   private AuthTestSupport.TestIdentity identity;
 
@@ -70,7 +70,7 @@ class StreamErrorResponseIT extends AbstractIntegrationTest {
     return new UnreachableSegmentStore();
   }
 
-  static TranscodeExecutor transcodeExecutor() {
+  static JobAttemptControl jobAttemptControl() {
     return FAKE_EXECUTOR;
   }
 

@@ -71,7 +71,7 @@ class SegmentStorageOfAStartTest {
     unservedSegments = rig.unservedSegments();
     streaming =
         streamSessionServiceBuilder()
-            .transcodeExecutor(workers)
+            .connectedWorkers(workers)
             .segmentStore(store)
             .properties(properties)
             .runtimeRegistry(registry)

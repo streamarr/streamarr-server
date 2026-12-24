@@ -10,6 +10,7 @@ import com.streamarr.server.domain.FirstScanPeriod;
 import com.streamarr.server.domain.Library;
 import com.streamarr.server.domain.media.DeletedItemAddedTime;
 import com.streamarr.server.domain.media.Episode;
+import com.streamarr.server.domain.media.EpisodeListing;
 import com.streamarr.server.domain.media.ImageRefreshMode;
 import com.streamarr.server.domain.media.MediaFile;
 import com.streamarr.server.domain.media.MediaFileStatus;
@@ -96,12 +97,12 @@ class ArrivalTransactionsIT extends AbstractIntegrationTest {
 
     try (var writer =
         transactions.execute(status -> {
-          arrivals.attach(first.getId(), newer);
+          arrivals.attach(first.getId(), newer, null);
           episodes.flush();
           var pid = jdbc.queryForObject("SELECT pg_backend_pid()", Integer.class);
           var other =
-              BoundedTask.start(
-                  () -> SystemWork.runAsSystemActor(() -> arrivals.attach(second.getId(), older)));
+              BoundedTask.start(() ->
+                  SystemWork.runAsSystemActor(() -> arrivals.attach(second.getId(), older, null)));
           PostgresLockTestSupport.awaitWaitersBehind(jdbc, pid, 1);
           return other;
         })) {
@@ -115,13 +116,18 @@ class ArrivalTransactionsIT extends AbstractIntegrationTest {
   }
 
   private MediaFile file(Library library, Instant modified) {
+    return file(library, modified, "episode.mkv");
+  }
+
+  private MediaFile file(Library library, Instant modified, String filename) {
     var file =
         files.saveAndFlush(
             MediaFile.builder()
                 .libraryId(library.getId())
                 .status(MediaFileStatus.UNMATCHED)
-                .filename("episode.mkv")
-                .filepathUri("file:///library/" + UUID.randomUUID() + "/episode.mkv")
+                .filename(filename)
+                .filepathUri(
+                    "file:///library/" + UUID.randomUUID() + "/" + filename.replace(" ", "%20"))
                 .build());
     file.setModifiedAt(modified);
     return file;
@@ -211,7 +217,7 @@ class ArrivalTransactionsIT extends AbstractIntegrationTest {
             Episode.builder().episodeNumber(1).library(library).season(season).build());
     var stale = seriesService.findById(show.getId()).orElseThrow();
     var date = Instant.parse("2018-01-01T00:00:00Z");
-    arrivals.attach(episode.getId(), file(library, date));
+    arrivals.attach(episode.getId(), file(library, date), null);
 
     try (var run = artwork.openRun("refresh", ImageRefreshMode.PRESERVE)) {
       seriesService.refreshSeriesMetadata(
@@ -289,7 +295,7 @@ class ArrivalTransactionsIT extends AbstractIntegrationTest {
             .clock(clock)
             .build();
     var version = file(library, old);
-    transactions.executeWithoutResult(_ -> service.attach(episode.getId(), version));
+    transactions.executeWithoutResult(_ -> service.attach(episode.getId(), version, null));
 
     var restored = episodes.findById(episode.getId()).orElseThrow();
     assertThat(restored.getAddedAt()).isEqualTo(clock.instant());
@@ -339,6 +345,83 @@ class ArrivalTransactionsIT extends AbstractIntegrationTest {
   }
 
   @Test
+  @DisplayName(
+      "Should keep the added time when a placeholder repair overlaps its episode's arrival")
+  void shouldKeepTheAddedTimeWhenAPlaceholderRepairOverlapsItsEpisodesArrival() throws Exception {
+    var library = libraries.saveAndFlush(LibraryFixtureCreator.buildFakeSeriesLibrary());
+    var episode = legacyPlaceholder(library);
+    var show = episode.getSeason().getSeries();
+    var time = Instant.parse("2016-02-01T00:00:00Z");
+    var version = file(library, time, "Zenith - S02E03 - The Long Night.mkv");
+
+    try (var repair =
+        transactions.execute(status -> {
+          arrivals.attach(episode.getId(), version, null);
+          episodes.flush();
+          var pid = jdbc.queryForObject("SELECT pg_backend_pid()", Integer.class);
+          var other =
+              BoundedTask.start(() ->
+                  SystemWork.runAsSystemActor(
+                      () -> seriesService.repairLegacyPlaceholders(show, 2)));
+          PostgresLockTestSupport.awaitWaitersBehind(jdbc, pid, 1);
+          return other;
+        })) {
+      repair.await(Duration.ofSeconds(10));
+    }
+
+    assertThat(episodes.findById(episode.getId()).orElseThrow())
+        .extracting(Episode::getAddedAt, Episode::getTitle, Episode::getListing)
+        .containsExactly(time, "The Long Night", EpisodeListing.NOT_LISTED);
+    assertThat(files.findById(version.getId()).orElseThrow().getStatus())
+        .isEqualTo(MediaFileStatus.EPISODE_NOT_LISTED);
+  }
+
+  @Test
+  @DisplayName("Should mark the file unlisted when it arrives during a placeholder repair")
+  void shouldMarkTheFileUnlistedWhenItArrivesDuringAPlaceholderRepair() throws Exception {
+    var library = libraries.saveAndFlush(LibraryFixtureCreator.buildFakeSeriesLibrary());
+    var episode = legacyPlaceholder(library);
+    var show = episode.getSeason().getSeries();
+    var time = Instant.parse("2016-02-01T00:00:00Z");
+    var version = file(library, time);
+
+    try (var arrival =
+        transactions.execute(status -> {
+          seriesService.repairLegacyPlaceholders(show, 2);
+          episodes.flush();
+          var pid = jdbc.queryForObject("SELECT pg_backend_pid()", Integer.class);
+          var other =
+              BoundedTask.start(() ->
+                  SystemWork.runAsSystemActor(
+                      () -> arrivals.attach(episode.getId(), version, "The Long Night")));
+          PostgresLockTestSupport.awaitWaitersBehind(jdbc, pid, 1);
+          return other;
+        })) {
+      arrival.await(Duration.ofSeconds(10));
+    }
+
+    assertThat(episodes.findById(episode.getId()).orElseThrow())
+        .extracting(Episode::getAddedAt, Episode::getTitle)
+        .containsExactly(time, "The Long Night");
+    assertThat(files.findById(version.getId()).orElseThrow().getStatus())
+        .isEqualTo(MediaFileStatus.EPISODE_NOT_LISTED);
+  }
+
+  private Episode legacyPlaceholder(Library library) {
+    var show = series.saveAndFlush(Series.builder().library(library).title("Zenith").build());
+    var season =
+        seasons.saveAndFlush(
+            Season.builder().series(show).library(library).seasonNumber(2).build());
+    return episodes.saveAndFlush(
+        Episode.builder()
+            .episodeNumber(3)
+            .title("Episode 3")
+            .library(library)
+            .season(season)
+            .build());
+  }
+
+  @Test
   @DisplayName("Should preserve season and episode dates when refresh overlaps attachment")
   void shouldPreserveSeasonAndEpisodeDatesWhenRefreshOverlapsAttachment() throws Exception {
     var library = libraries.saveAndFlush(LibraryFixtureCreator.buildFakeSeriesLibrary());
@@ -367,7 +450,7 @@ class ArrivalTransactionsIT extends AbstractIntegrationTest {
 
     try (var refresh =
         transactions.execute(status -> {
-          arrivals.attach(episode.getId(), version);
+          arrivals.attach(episode.getId(), version, null);
           episodes.flush();
           var pid = jdbc.queryForObject("SELECT pg_backend_pid()", Integer.class);
           var other =
@@ -405,7 +488,7 @@ class ArrivalTransactionsIT extends AbstractIntegrationTest {
 
     try (var deletion =
         transactions.execute(_ -> {
-          arrivals.attach(original.getId(), version);
+          arrivals.attach(original.getId(), version, null);
           episodes.flush();
           var pid = jdbc.queryForObject("SELECT pg_backend_pid()", Integer.class);
           var other =
@@ -419,7 +502,7 @@ class ArrivalTransactionsIT extends AbstractIntegrationTest {
 
     assertThat(series.findById(showId)).isEmpty();
     var returned = matchedEpisode(library);
-    arrivals.attach(returned.getId(), file(library, first.plusSeconds(600)));
+    arrivals.attach(returned.getId(), file(library, first.plusSeconds(600)), null);
     assertThat(episodes.findById(returned.getId()).orElseThrow().getAddedAt()).isEqualTo(first);
   }
 
@@ -629,7 +712,7 @@ class ArrivalTransactionsIT extends AbstractIntegrationTest {
     var replacement = file(library, original.minusSeconds(10));
     var discovered = original.plusSeconds(60);
     replacement.setDiscoveredAt(discovered);
-    arrivals.attach(returned.getId(), replacement);
+    arrivals.attach(returned.getId(), replacement, null);
     assertThat(episodes.findById(returned.getId()).orElseThrow().getAddedAt())
         .isEqualTo(discovered);
   }
@@ -641,7 +724,7 @@ class ArrivalTransactionsIT extends AbstractIntegrationTest {
     var episode = matchedEpisode(library);
     var added = Instant.parse("2016-02-01T00:00:00Z");
     var missing = file(library, added);
-    arrivals.attach(episode.getId(), missing);
+    arrivals.attach(episode.getId(), missing, null);
     var ids = List.of(missing.getId());
 
     assertThatThrownBy(() -> cleanup.removeMissingMediaFiles(library, ids))
@@ -690,7 +773,7 @@ class ArrivalTransactionsIT extends AbstractIntegrationTest {
     var season = episode.getSeason();
     var original = Instant.parse("2016-02-01T00:00:00Z");
     var first = file(library, original);
-    arrivals.attach(episode.getId(), first);
+    arrivals.attach(episode.getId(), first, null);
     transactions.executeWithoutResult(
         _ -> cleanup.removeMissingMediaFiles(library, List.of(first.getId())));
     assertThat(series.findById(season.getSeries().getId()).orElseThrow().getAddedAt()).isNull();
@@ -699,8 +782,8 @@ class ArrivalTransactionsIT extends AbstractIntegrationTest {
     assertThat(departed.getLeftAt()).isNotNull();
     var returned = file(library, original.minusSeconds(10));
     returned.setDiscoveredAt(departed.getLeftAt().plus(Duration.ofDays(1)));
-    arrivals.attach(episode.getId(), returned);
-    arrivals.attach(episode.getId(), file(library, original.minusSeconds(20)));
+    arrivals.attach(episode.getId(), returned, null);
+    arrivals.attach(episode.getId(), file(library, original.minusSeconds(20)), null);
 
     assertThat(episodes.findById(episode.getId()).orElseThrow().getAddedAt()).isEqualTo(original);
     assertThat(seasons.findById(season.getId()).orElseThrow().getAddedAt()).isEqualTo(original);
@@ -721,11 +804,11 @@ class ArrivalTransactionsIT extends AbstractIntegrationTest {
             Episode.builder().season(season).library(library).episodeNumber(4).build());
     var date = Instant.parse("2020-06-01T12:00:00Z");
     var missing = file(library, date.plusSeconds(60));
-    arrivals.attach(leaving.getId(), missing);
+    arrivals.attach(leaving.getId(), missing, null);
     var version = file(library, date);
 
     overlapArrival(
-        () -> arrivals.attach(arriving.getId(), version),
+        () -> arrivals.attach(arriving.getId(), version, null),
         () ->
             transactions.executeWithoutResult(
                 _ -> cleanup.removeMissingMediaFiles(library, List.of(missing.getId()))));
@@ -791,7 +874,7 @@ class ArrivalTransactionsIT extends AbstractIntegrationTest {
             .build();
 
     overlapArrival(
-        () -> arrivals.attach(episode.getId(), version),
+        () -> arrivals.attach(episode.getId(), version, null),
         () -> {
           try (var run = artwork.openRun("refresh", ImageRefreshMode.PRESERVE)) {
             seriesService.refreshSeriesMetadata(show, metadata, run);

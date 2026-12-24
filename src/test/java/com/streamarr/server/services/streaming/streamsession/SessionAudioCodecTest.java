@@ -95,7 +95,7 @@ class SessionAudioCodecTest {
     service =
         streamSessionServiceBuilder()
             .mediaFileRepository(mediaFiles)
-            .transcodeExecutor(transcodeExecutor)
+            .connectedWorkers(transcodeExecutor)
             .segmentStore(segmentStore)
             .playbackProbeService(
                 playbackProbeServiceBuilder(probeResults)

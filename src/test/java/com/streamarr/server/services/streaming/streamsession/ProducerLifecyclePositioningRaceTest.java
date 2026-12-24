@@ -47,13 +47,15 @@ class ProducerLifecyclePositioningRaceTest {
     raceGate = new PositioningRaceGate();
     var jobAttemptPauser =
         jobAttemptPauserBuilder()
-            .transcodeExecutor(transcodeExecutor)
+            .jobAttemptControl(transcodeExecutor)
+            .pauseCommands(transcodeExecutor)
             .runtimeRegistry(runtimeRegistry)
             .properties(StreamingProperties.builder().build())
             .build();
     lifecycle =
         ProducerLifecycleService.builder()
-            .transcodeExecutor(transcodeExecutor)
+            .connectedWorkers(transcodeExecutor)
+            .jobAttemptControl(transcodeExecutor)
             .unservedSegments(UnservedSegmentsFixture.unservedSegments())
             .eventPublisher(new CapturingEventPublisher())
             .segmentStore(segmentStore)

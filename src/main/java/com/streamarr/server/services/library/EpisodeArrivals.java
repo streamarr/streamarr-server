@@ -36,19 +36,18 @@ public class EpisodeArrivals {
   private final AddedTimes addedTimes;
 
   @Transactional
-  public void attach(UUID episodeId, MediaFile file) {
+  public MediaFileStatus attach(UUID episodeId, MediaFile file, String filenameTitle) {
     episodes.lockSeriesOf(Set.of(episodeId));
-    var episode = episodes.findById(episodeId).orElseThrow();
+    var episode = episodes.findForUpdateById(episodeId).orElseThrow();
     var series = episode.getSeason().getSeries();
     var before = episodes.arrivalGroups(EpisodeGroup.windowStarts(List.of(series)));
     addedTimes.arrive(episode, file);
 
-    file.setMediaId(episodeId);
-    file.setStatus(MediaFileStatus.MATCHED);
-    file.setFailureReason(null);
+    episode.attachFile(file, filenameTitle);
     files.saveAndFlush(file);
     updateParents(Map.of(series, List.of(episode)), before);
     events.publishEvent(new CollectablesChangedEvent(Set.of(episodeId)));
+    return file.getStatus();
   }
 
   @Transactional(propagation = Propagation.MANDATORY)

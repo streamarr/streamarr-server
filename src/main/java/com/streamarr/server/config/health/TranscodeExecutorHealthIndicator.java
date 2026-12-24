@@ -1,6 +1,6 @@
 package com.streamarr.server.config.health;
 
-import com.streamarr.server.services.streaming.TranscodeExecutor;
+import com.streamarr.server.services.streaming.ConnectedWorkers;
 import lombok.RequiredArgsConstructor;
 import org.springframework.boot.health.contributor.Health;
 import org.springframework.boot.health.contributor.HealthIndicator;
@@ -22,11 +22,11 @@ public class TranscodeExecutorHealthIndicator implements HealthIndicator {
           "A connected worker has no worker-verified encoder for a video codec family that the"
               + " server encodes");
 
-  private final TranscodeExecutor transcodeExecutor;
+  private final ConnectedWorkers connectedWorkers;
 
   @Override
   public Health health() {
-    if (!transcodeExecutor.isHealthy()) {
+    if (!connectedWorkers.isHealthy()) {
       return Health.down().withDetail("reason", "No transcode capacity available").build();
     }
 
@@ -35,8 +35,8 @@ public class TranscodeExecutorHealthIndicator implements HealthIndicator {
       health = Health.status(DEGRADED);
     }
 
-    var slots = transcodeExecutor.availableSlots();
-    if (slots == TranscodeExecutor.UNBOUNDED_SLOTS) {
+    var slots = connectedWorkers.availableSlots();
+    if (slots == ConnectedWorkers.UNBOUNDED_SLOTS) {
       return health.withDetail("capacity", "unbounded").build();
     }
 
@@ -44,7 +44,7 @@ public class TranscodeExecutorHealthIndicator implements HealthIndicator {
   }
 
   private boolean hasWorkerMissingAnEncoder() {
-    return transcodeExecutor.verifiedVideoCodecFamiliesByWorker().stream()
+    return connectedWorkers.verifiedVideoCodecFamiliesByWorker().stream()
         .anyMatch(worker -> !worker.missingCodecFamilies().isEmpty());
   }
 }

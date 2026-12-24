@@ -80,6 +80,10 @@ spec:
               port: http
             periodSeconds: 10
           env:
+            {{- if .Values.web.enabled }}
+            - name: STREAMARR_BASE_URL
+              value: {{ trimSuffix ":443" (.Values.publicUrl | default "") | quote }}
+            {{- end }}
             - name: SPRING_DATASOURCE_URL
               value: {{ required "Set postgresql.url to the server's JDBC URL" .Values.postgresql.url | quote }}
             - name: SPRING_DATASOURCE_USERNAME

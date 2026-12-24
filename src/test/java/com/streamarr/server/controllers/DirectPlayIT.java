@@ -25,11 +25,11 @@ import com.streamarr.server.repositories.media.MediaFileContainerInfoRepository;
 import com.streamarr.server.repositories.media.MediaFileRepository;
 import com.streamarr.server.services.auth.AuthenticatedIdentity;
 import com.streamarr.server.services.filepath.FilepathCodec;
+import com.streamarr.server.services.streaming.JobAttemptControl;
 import com.streamarr.server.services.streaming.RuntimeStreamSessionRegistry;
 import com.streamarr.server.services.streaming.SegmentStore;
 import com.streamarr.server.services.streaming.StreamRequestUrl;
 import com.streamarr.server.services.streaming.StreamingService;
-import com.streamarr.server.services.streaming.TranscodeExecutor;
 import com.streamarr.server.services.streaming.signed.SignedDecisionsService;
 import com.streamarr.server.services.streaming.signed.SignedDecisionsVerification;
 import com.streamarr.server.support.AuthTestSupport;
@@ -113,7 +113,7 @@ class DirectPlayIT extends AbstractIntegrationTest {
   @Autowired private JwtDecoder jwtDecoder;
   @Autowired private SegmentStore segmentStore;
 
-  @TestBean TranscodeExecutor transcodeExecutor;
+  @TestBean JobAttemptControl jobAttemptControl;
 
   @TempDir private Path directory;
 
@@ -122,7 +122,7 @@ class DirectPlayIT extends AbstractIntegrationTest {
   private byte[] sourceBytes;
   private MediaFile mediaFile;
 
-  static TranscodeExecutor transcodeExecutor() {
+  static JobAttemptControl jobAttemptControl() {
     return FAKE_EXECUTOR;
   }
 
@@ -137,7 +137,7 @@ class DirectPlayIT extends AbstractIntegrationTest {
     mediaFile = probedSource("movie.mkv", h264ProbeBuilder().build());
   }
 
-  // Destroying a stream session stops its producers before it deletes its stored segments.
+  // Ending a stream session stops its producers before it deletes its stored segments.
   @AfterEach
   void tearDown() {
     runtimeRegistry

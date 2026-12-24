@@ -219,7 +219,7 @@ class JobFailureRegistryTest {
     var restartedJob = start(failure.decision);
     fail(restartedJob, failure.report);
 
-    sessions.destroyStreamSession(earlierStart);
+    sessions.stopStreamSessionAndForgetFailures(earlierStart);
 
     assertThat(failure.isRecorded(sessions, restartedJob)).isTrue();
   }

@@ -36,10 +36,19 @@ postgresql:
   # Pods still shutting down in a rolling update are not counted and keep their connections until exit.
   maxConnections: 100
 
+# One HTTPS origin, including any nonstandard public port. Required when serving Streamarr-web.
+publicUrl: ""
+web:
+  enabled: true
+  # Use the Docker Hub index and source revision from one images.json. A DNS mirror may prefix the same digest reference.
+  image: ""
+  revision: ""
+
 gateway:
+  # With the web client, use only the publicUrl hostname. Reserve the wildcard for isolated HTTP tests.
   hosts:
     - "*"
-  # A Secret in the ingress gateway's namespace. When set, the gateway serves HTTPS on port 443.
+  # Required for the web client. Keep the ingress gateway's TLS Secret for API-only HTTPS upgrades too.
   credentialName: ""
 
 nats:

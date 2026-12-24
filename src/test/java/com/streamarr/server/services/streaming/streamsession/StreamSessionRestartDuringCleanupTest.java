@@ -59,7 +59,7 @@ class StreamSessionRestartDuringCleanupTest {
     coordinator = rig.coordinator();
     streaming =
         streamSessionServiceBuilder()
-            .transcodeExecutor(workers)
+            .connectedWorkers(workers)
             .segmentStore(segments)
             .properties(properties)
             .runtimeRegistry(registry)
@@ -80,7 +80,7 @@ class StreamSessionRestartDuringCleanupTest {
     play(ended);
     segments.addSegment(ended.getRegistration(), SEGMENT, EARLIER);
     assertThat(bytes(request(ended))).isEqualTo(EARLIER);
-    workers.duringNextDestruction(this::hang);
+    workers.duringNextStreamSessionEnd(this::hang);
 
     try (var ending =
         BoundedTask.start(() -> streaming.endStreamSession(ended.getRegistration()))) {

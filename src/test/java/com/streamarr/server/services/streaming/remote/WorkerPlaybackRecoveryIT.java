@@ -585,7 +585,7 @@ class WorkerPlaybackRecoveryIT {
           streamSessionServiceBuilder()
               .meterRegistry(new SimpleMeterRegistry())
               .mediaFileRepository(files)
-              .transcodeExecutor(executor)
+              .connectedWorkers(executor)
               .segmentStore(segments)
               .playbackProbeService(probeService)
               .transcodeDecisionService(

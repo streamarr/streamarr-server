@@ -29,9 +29,9 @@ import com.streamarr.server.fakes.FakeSegmentStore;
 import com.streamarr.server.fixtures.StreamSessionFixture;
 import com.streamarr.server.fixtures.VideoPlaybackFactsFixture;
 import com.streamarr.server.fixtures.WorkerVerifiedEncoderFixture;
+import com.streamarr.server.services.streaming.ConnectedWorkers;
 import com.streamarr.server.services.streaming.StartRefusal;
 import com.streamarr.server.services.streaming.TargetedStart;
-import com.streamarr.server.services.streaming.TranscodeExecutor;
 import com.streamarr.server.services.streaming.VariantRequirements;
 import com.streamarr.server.services.streaming.decision.WorkerVideoCopySupport;
 import com.streamarr.server.services.streaming.remote.variant.RemoteTranscodeExecutor;
@@ -184,9 +184,9 @@ class RemoteTranscodeExecutorTest {
         var pqCopy = VariantRequirements.initial(copyDecision(CompatibleBase.PQ));
         var sdrCopy = VariantRequirements.initial(copyDecision(CompatibleBase.SDR));
 
-        assertThat(executor.availableSlots(pqCopy)).isEqualTo(TranscodeExecutor.UNBOUNDED_SLOTS);
+        assertThat(executor.availableSlots(pqCopy)).isEqualTo(ConnectedWorkers.UNBOUNDED_SLOTS);
         assertThat(executor.executionTargets(pqCopy)).hasSize(1);
-        assertThat(executor.availableSlots(sdrCopy)).isEqualTo(TranscodeExecutor.UNBOUNDED_SLOTS);
+        assertThat(executor.availableSlots(sdrCopy)).isEqualTo(ConnectedWorkers.UNBOUNDED_SLOTS);
         assertThat(executor.executionTargets(sdrCopy))
             .hasSize(2)
             .containsAll(executor.executionTargets(pqCopy));

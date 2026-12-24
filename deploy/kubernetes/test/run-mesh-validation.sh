@@ -65,7 +65,7 @@ prepare_cluster() {
 
   "$helm_bin" dependency update deploy/kubernetes/streamarr > "$runtime/helm.log" 2>&1
   "$helm_bin" template streamarr deploy/kubernetes/streamarr --namespace streamarr \
-    --set postgresql.url=jdbc:postgresql://postgresql:5432/streamarr \
+    --set web.enabled=false --set postgresql.url=jdbc:postgresql://postgresql:5432/streamarr \
     --set-string worker.image="$worker_image" > "$runtime/deployment.yaml"
   kubectl create --dry-run=client -f "$runtime/deployment.yaml" -o json \
     > "$runtime/deployment.json"

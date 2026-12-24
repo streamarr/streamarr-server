@@ -26,6 +26,8 @@ import com.streamarr.server.domain.NewLibraryOperation;
 import com.streamarr.server.domain.SkippedFile;
 import com.streamarr.server.domain.SkippedFileReason;
 import com.streamarr.server.domain.media.ImageRefreshMode;
+import com.streamarr.server.domain.media.MediaFile;
+import com.streamarr.server.domain.media.MediaFileStatus;
 import com.streamarr.server.domain.media.MediaType;
 import com.streamarr.server.domain.media.Movie;
 import com.streamarr.server.domain.media.Series;
@@ -46,8 +48,10 @@ import com.streamarr.server.fakes.FakeAuthorizationDecider;
 import com.streamarr.server.fakes.FakeLibraryMetadataRepository;
 import com.streamarr.server.fakes.FakeLibraryOperationRepository;
 import com.streamarr.server.fakes.FakeLibraryRepository;
+import com.streamarr.server.fakes.FakeMediaFileRepository;
 import com.streamarr.server.fakes.FakeSkippedFileRepository;
 import com.streamarr.server.fakes.InMemoryPagedList;
+import com.streamarr.server.fixtures.LibraryFixtureCreator;
 import com.streamarr.server.graphql.StreamarrDataFetcherExceptionHandler;
 import com.streamarr.server.graphql.cursor.PositionCursorCodec;
 import com.streamarr.server.graphql.cursor.RelayConnectionAdapter;
@@ -59,6 +63,7 @@ import com.streamarr.server.repositories.SkippedFileRepository;
 import com.streamarr.server.repositories.auth.UserAccountRepository;
 import com.streamarr.server.repositories.media.ArtworkRequestRepository;
 import com.streamarr.server.repositories.media.LibraryProbeCountRepository;
+import com.streamarr.server.repositories.media.MediaFileRepository;
 import com.streamarr.server.services.MovieService;
 import com.streamarr.server.services.SeriesService;
 import com.streamarr.server.services.auth.AuthenticatedIdentity;
@@ -75,6 +80,7 @@ import com.streamarr.server.services.library.LibraryOperationService;
 import com.streamarr.server.services.library.LibraryPathOverlap;
 import com.streamarr.server.services.library.LibraryQueryService;
 import com.streamarr.server.services.library.LibrarySkippedFilesList;
+import com.streamarr.server.services.library.UnlistedEpisodeFilesList;
 import com.streamarr.server.services.mutation.Outcome;
 import com.streamarr.server.services.pagination.ListPage;
 import com.streamarr.server.services.pagination.PageRequest;
@@ -126,6 +132,7 @@ import org.springframework.test.context.bean.override.mockito.MockitoBean;
       LibraryItemCountDataLoader.class,
       LibraryAdministrationService.class,
       LibrarySkippedFilesList.class,
+      UnlistedEpisodeFilesList.class,
       PaginationService.class,
       RelayConnectionAdapter.class,
       PositionCursorCodec.class,
@@ -160,6 +167,12 @@ class LibraryResolverTest {
 
   static LibraryOperationRepository libraryOperationRepository() {
     return FAKE_LIBRARY_OPERATIONS;
+  }
+
+  @TestBean private MediaFileRepository mediaFiles;
+
+  static MediaFileRepository mediaFiles() {
+    return new FakeMediaFileRepository();
   }
 
   @TestBean private SkippedFileRepository skippedFileRepository;
@@ -328,6 +341,45 @@ class LibraryResolverTest {
           .containsExactly(
               Map.of("filepathUri", "file:///media/movies/B.mkv", "reason", "SOFT_LINK"));
       assertThat(secondPage.<Boolean>read("$." + skippedFiles + ".pageInfo.hasNextPage")).isFalse();
+    }
+
+    @Test
+    @DisplayName(
+        "Should return the file path and match status when a ServerAdmin asks for unlisted episode files")
+    void shouldReturnTheFilePathAndMatchStatusWhenAServerAdminAsksForUnlistedEpisodeFiles() {
+      var libraryId = UUID.randomUUID();
+      var library =
+          LibraryFixtureCreator.buildFakeSeriesLibrary().toBuilder().id(libraryId).build();
+      when(libraryRepository.findById(libraryId)).thenReturn(Optional.of(library));
+      var file =
+          mediaFiles.save(
+              MediaFile.builder()
+                  .libraryId(libraryId)
+                  .filepathUri("file:///library/S01E10.mkv")
+                  .status(MediaFileStatus.EPISODE_NOT_LISTED)
+                  .build());
+
+      var nodes =
+          dgsQueryExecutor.<List<Map<String, String>>>executeAndExtractJsonPath(
+              """
+              query($id: ID!) {
+                library(id: $id) {
+                  administration { unlistedEpisodeFiles(first: 1) { edges { node { id filepathUri matchStatus } } } }
+                }
+              }
+              """,
+              "data.library.administration.unlistedEpisodeFiles.edges[*].node",
+              Map.of("id", libraryId.toString()));
+
+      assertThat(nodes)
+          .containsExactly(
+              Map.of(
+                  "id",
+                  file.getId().toString(),
+                  "filepathUri",
+                  "file:///library/S01E10.mkv",
+                  "matchStatus",
+                  "EPISODE_NOT_LISTED"));
     }
 
     @ParameterizedTest

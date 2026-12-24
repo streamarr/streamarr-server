@@ -9,6 +9,10 @@ import java.util.UUID;
 
 public interface EpisodeRepositoryCustom {
 
+  void lockSeasonForRefresh(UUID seasonId);
+
+  void lockSeasonForEpisodeInsert(UUID seasonId);
+
   /** Episode IDs with at least one file, grouped by season. */
   Map<UUID, List<UUID>> findEpisodeIdsBySeasonIds(Collection<UUID> seasonIds);
 

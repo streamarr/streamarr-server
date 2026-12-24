@@ -1,7 +1,7 @@
 package com.streamarr.server.fixtures;
 
 import com.streamarr.server.domain.streaming.StreamSession;
-import com.streamarr.server.services.streaming.TranscodeExecutor;
+import com.streamarr.server.services.streaming.JobAttemptControl;
 import com.streamarr.server.services.streaming.events.MediaSegmentPublishedEvent;
 import com.streamarr.server.services.streaming.segment.SegmentNames;
 import java.util.Optional;
@@ -17,11 +17,11 @@ public final class MediaSegmentUploadFixture {
    * one. Empty when the name is not a media segment's or no job attempt of the variant runs.
    */
   public static Optional<MediaSegmentPublishedEvent> publishedByRunningJobAttempt(
-      StreamSession session, String storedSegmentName, TranscodeExecutor transcodeExecutor) {
+      StreamSession session, String storedSegmentName, JobAttemptControl jobAttemptControl) {
     var variantLabel = variantOf(storedSegmentName);
     var index = SegmentNames.indexOf(storedSegmentName);
     var attempt = session.getVariantHandle(variantLabel);
-    var worker = transcodeExecutor.runningExecutionTarget(session.getRegistration(), variantLabel);
+    var worker = jobAttemptControl.runningExecutionTarget(session.getRegistration(), variantLabel);
     if (index.isEmpty() || attempt.isEmpty() || worker.isEmpty()) {
       return Optional.empty();
     }

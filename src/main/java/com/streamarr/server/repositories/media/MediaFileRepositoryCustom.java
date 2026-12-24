@@ -3,6 +3,8 @@ package com.streamarr.server.repositories.media;
 import com.streamarr.server.domain.media.MatchingFailure;
 import com.streamarr.server.domain.media.MediaFile;
 import com.streamarr.server.domain.media.MediaFileStatus;
+import com.streamarr.server.domain.pagination.Row;
+import com.streamarr.server.domain.pagination.Seek;
 import java.util.Collection;
 import java.util.List;
 import java.util.Map;
@@ -25,9 +27,8 @@ public interface MediaFileRepositoryCustom {
   Set<UUID> findDistinctMediaIdsByMediaIdIn(Collection<UUID> mediaIds);
 
   /**
-   * Stores the failure status and reason unless the file has been matched since; a matched file is
-   * never reprocessed, so any failure that arrives after its match is stale. Returns {@code false}
-   * without writing when the file is matched or missing.
+   * Stores a failure unless another task already attached the file to a playable item. Returns
+   * {@code false} without writing for a missing file or a completed attachment.
    */
   boolean tryMarkMatchingFailed(UUID mediaFileId, MatchingFailure failure);
 
@@ -36,4 +37,6 @@ public interface MediaFileRepositoryCustom {
 
   /** Serializes last-file removal with version attachment in the caller's transaction. */
   void lockItemsForFileRemoval(Collection<UUID> itemIds);
+
+  List<Row<MediaFile>> unlistedEpisodeFilesBeyond(UUID libraryId, Seek seek);
 }

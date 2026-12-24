@@ -6,6 +6,7 @@ import static com.github.tomakehurst.wiremock.client.WireMock.okJson;
 import static com.github.tomakehurst.wiremock.client.WireMock.urlPathEqualTo;
 import static com.streamarr.server.support.HeldResponses.held;
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.tuple;
 import static org.awaitility.Awaitility.await;
 
 import com.github.tomakehurst.wiremock.client.MappingBuilder;
@@ -16,14 +17,17 @@ import com.streamarr.server.domain.Library;
 import com.streamarr.server.domain.LibraryBackend;
 import com.streamarr.server.domain.LibraryStatus;
 import com.streamarr.server.domain.auth.SystemActor;
+import com.streamarr.server.domain.media.ImageEntityType;
 import com.streamarr.server.domain.media.MediaFile;
 import com.streamarr.server.domain.media.MediaFileStatus;
 import com.streamarr.server.domain.media.MediaType;
 import com.streamarr.server.domain.media.Movie;
 import com.streamarr.server.domain.media.Season;
 import com.streamarr.server.domain.media.Series;
+import com.streamarr.server.fixtures.ImageFixture;
 import com.streamarr.server.repositories.LibraryRepository;
 import com.streamarr.server.repositories.media.EpisodeRepository;
+import com.streamarr.server.repositories.media.ImageRepository;
 import com.streamarr.server.repositories.media.MediaFileRepository;
 import com.streamarr.server.repositories.media.MovieRepository;
 import com.streamarr.server.repositories.media.SeasonRepository;
@@ -70,6 +74,7 @@ class LibraryWriteConflictIT extends AbstractScanningIntegrationTest {
   @Autowired private SeriesRepository seriesRepository;
   @Autowired private SeasonRepository seasonRepository;
   @Autowired private EpisodeRepository episodeRepository;
+  @Autowired private ImageRepository imageRepository;
   @Autowired private JdbcTemplate jdbcTemplate;
   @Autowired private DataSource dataSource;
 
@@ -191,8 +196,12 @@ class LibraryWriteConflictIT extends AbstractScanningIntegrationTest {
 
     var series = onlySeriesIn(library);
     var unlisted = episodeIdOf(series, 1, 99);
-    assertThat(matchedItemIds(library))
-        .containsExactlyInAnyOrder(episodeIdOf(series, 1, 1), unlisted, unlisted);
+    assertThat(mediaFileRepository.findByLibraryId(library.getId()))
+        .extracting(MediaFile::getMediaId, MediaFile::getStatus)
+        .containsExactlyInAnyOrder(
+            tuple(episodeIdOf(series, 1, 1), MediaFileStatus.MATCHED),
+            tuple(unlisted, MediaFileStatus.EPISODE_NOT_LISTED),
+            tuple(unlisted, MediaFileStatus.EPISODE_NOT_LISTED));
   }
 
   @Test
@@ -265,6 +274,163 @@ class LibraryWriteConflictIT extends AbstractScanningIntegrationTest {
           assertThat(kept.getMediaId()).isEqualTo(movie.getId());
           assertThat(kept.getFilename()).isEqualTo("Inception (2010).mkv");
         });
+  }
+
+  @Test
+  @DisplayName("Should load unrelated seasons concurrently when one scan discovers both")
+  void shouldLoadUnrelatedSeasonsConcurrentlyWhenOneScanDiscoversBoth() throws Exception {
+    var library = createLibrary(MediaType.SERIES);
+    stubSeriesSearch();
+    wireMock.stubFor(seriesMetadata());
+    // Season numbers 16 apart can share a map bucket even though the listings are independent.
+    wireMock.stubFor(held(seasonDetails(1)));
+    wireMock.stubFor(held(seasonDetails(17)));
+    createFile("Breaking Bad/Season 01/Breaking.Bad.S01E01.mkv");
+    createFile("Breaking Bad/Season 17/Breaking.Bad.S17E01.mkv");
+    startProbeScheduler();
+
+    try (var scan = BoundedTask.start(() -> libraryOperationDriver.scanToEnd(library.getId()))) {
+      try {
+        heldResponses.awaitHeldResponses(2, BOUND);
+      } finally {
+        heldResponses.release();
+      }
+
+      scan.await(BOUND);
+    }
+
+    var series = onlySeriesIn(library);
+    assertThat(matchedItemIds(library))
+        .containsExactlyInAnyOrder(episodeIdOf(series, 1, 1), episodeIdOf(series, 17, 1));
+  }
+
+  @Test
+  @DisplayName("Should match a new version when a refresh lists the episode during discovery")
+  void shouldMatchANewVersionWhenARefreshListsTheEpisodeDuringDiscovery() throws Exception {
+    var library = createLibrary(MediaType.SERIES);
+    stubSeriesSearch();
+    wireMock.stubFor(seriesMetadata());
+    wireMock.stubFor(seasonDetails(1));
+    var first = createFile("Breaking Bad/Season 01/breaking.bad.s01e99.mkv");
+    libraryManagementService.processDiscoveredFile(library.getId(), first);
+    var episodeId = episodeIdOf(onlySeriesIn(library), 1, 99);
+    var version = createFile("Breaking Bad/Season 01/breaking.bad.s01e99.1080p.mkv");
+
+    try (var refresh =
+            openHeldTransaction("UPDATE episode SET listing = 'LISTED' WHERE id = ?", episodeId);
+        var discovery = discover(library, version)) {
+      refresh.commitOnceWaiting("%", 1);
+      discovery.await(BOUND);
+    }
+
+    assertThat(mediaFileRepository.findFirstByFilepathUri(FilepathCodec.encode(version)))
+        .hasValueSatisfying(file -> {
+          assertThat(file.getMediaId()).isEqualTo(episodeId);
+          assertThat(file.getStatus()).isEqualTo(MediaFileStatus.MATCHED);
+        });
+  }
+
+  @Test
+  @DisplayName("Should match every new file when another writer adds an episode during a scan")
+  void shouldMatchEveryNewFileWhenAnotherWriterAddsAnEpisodeDuringAScan() throws Exception {
+    var library = createLibrary(MediaType.SERIES);
+    stubSeriesSearch();
+    wireMock.stubFor(seriesMetadata());
+    wireMock.stubFor(seasonDetails(1));
+    var pilot = createFile("Breaking Bad/Season 01/Breaking.Bad.S01E01.mkv");
+    libraryManagementService.processDiscoveredFile(library.getId(), pilot);
+    var series = onlySeriesIn(library);
+    var season = seasonRepository.findBySeriesIdAndSeasonNumber(series.getId(), 1).orElseThrow();
+    imageRepository.saveAndFlush(
+        ImageFixture.imageBuilder(season.getId())
+            .entityType(ImageEntityType.SEASON)
+            .path("season/poster.jpg")
+            .key("/poster.jpg")
+            .build());
+    wireMock.stubFor(
+        held(
+            get(urlPathEqualTo("/tv/1396/season/1"))
+                .willReturn(
+                    okJson(
+                        """
+                        {"id": 1, "name": "Season 1", "season_number": 1, "episodes": [
+                          {"episode_number": 1, "name": "One"}, {"episode_number": 2, "name": "Two"},
+                          {"episode_number": 3, "name": "Three"}, {"episode_number": 4, "name": "Four"}]}
+                        """))));
+    createFile("Breaking Bad/Season 01/Breaking.Bad.S01E03.mkv");
+    createFile("Breaking Bad/Season 01/Breaking.Bad.S01E04.mkv");
+    startProbeScheduler();
+
+    var third = UUID.randomUUID();
+    try (var scan = BoundedTask.start(() -> libraryOperationDriver.scanToEnd(library.getId()))) {
+      heldResponses.awaitHeldResponses(1, BOUND);
+      try (var writer =
+          openHeldTransaction(
+              """
+              WITH item AS (
+                INSERT INTO base_collectable (id, library_id, title)
+                VALUES (?, ?, 'Episode 3') RETURNING id
+              )
+              INSERT INTO episode (id, season_id, episode_number) SELECT id, ?, 3 FROM item
+              """,
+              third,
+              library.getId(),
+              season.getId())) {
+        heldResponses.release();
+        writer.commitOnceWaiting("%", 1);
+      }
+
+      scan.await(BOUND);
+    }
+
+    assertThat(matchedItemIds(library))
+        .containsExactlyInAnyOrder(episodeIdOf(series, 1, 1), third, episodeIdOf(series, 1, 4));
+    assertThat(episodeRepository.findById(third).orElseThrow().getTitle()).isEqualTo("Three");
+  }
+
+  @Test
+  @DisplayName("Should use the listed episode when refresh and the watcher insert the same number")
+  void shouldUseTheListedEpisodeWhenRefreshAndTheWatcherInsertTheSameNumber() throws Exception {
+    var library = createLibrary(MediaType.SERIES);
+    stubSeriesSearch();
+    wireMock.stubFor(seriesMetadata());
+    wireMock.stubFor(seasonDetails(1));
+    var pilot = createFile("Breaking Bad/Season 01/Breaking.Bad.S01E01.mkv");
+    libraryManagementService.processDiscoveredFile(library.getId(), pilot);
+    var series = onlySeriesIn(library);
+    var season = seasonRepository.findBySeriesIdAndSeasonNumber(series.getId(), 1).orElseThrow();
+    var third = createFile("Breaking Bad/Season 01/Breaking.Bad.S01E03.mkv");
+    var listed = UUID.randomUUID();
+
+    try (var refresh =
+            openHeldTransaction("SELECT id FROM season WHERE id = ? FOR UPDATE", season.getId());
+        var watcher = discover(library, third)) {
+      refresh.awaitWaiters("%", 1);
+      try (var insert =
+          refresh
+              .connection()
+              .prepareStatement(
+                  """
+                  WITH item AS (
+                    INSERT INTO base_collectable (id, library_id, title)
+                    VALUES (?, ?, 'Three') RETURNING id
+                  )
+                  INSERT INTO episode (id, season_id, episode_number, listing)
+                  SELECT id, ?, 3, 'LISTED' FROM item
+                  """)) {
+        insert.setObject(1, listed);
+        insert.setObject(2, library.getId());
+        insert.setObject(3, season.getId());
+        insert.execute();
+      }
+
+      refresh.connection().commit();
+      watcher.await(BOUND);
+    }
+
+    assertThat(matchedItemIds(library))
+        .containsExactlyInAnyOrder(episodeIdOf(series, 1, 1), listed);
+    assertThat(episodeIdOf(series, 1, 3)).isEqualTo(listed);
   }
 
   // --- Helpers ---

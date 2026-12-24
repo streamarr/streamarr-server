@@ -10,9 +10,10 @@ import com.streamarr.server.domain.streaming.TranscodeHandle;
 import com.streamarr.server.domain.streaming.TranscodeStatus;
 import com.streamarr.server.properties.StreamingProperties;
 import com.streamarr.server.services.streaming.HeldRequestQuery;
+import com.streamarr.server.services.streaming.JobAttemptControl;
+import com.streamarr.server.services.streaming.JobAttemptPauseCommands;
 import com.streamarr.server.services.streaming.RuntimeStreamSessionRegistry;
 import com.streamarr.server.services.streaming.SegmentRequest;
-import com.streamarr.server.services.streaming.TranscodeExecutor;
 import com.streamarr.server.services.streaming.events.MediaSegmentPublishedEvent;
 import com.streamarr.server.services.streaming.segment.MediaSegmentTimelines;
 import io.micrometer.core.instrument.Counter;
@@ -52,7 +53,8 @@ public class JobAttemptPauser {
       "streamarr.streaming.seek_yielded_job_attempts";
   private static final String LOCK_WAIT_METRIC = "streamarr.streaming.pause_lock_wait";
 
-  private final TranscodeExecutor transcodeExecutor;
+  private final JobAttemptControl jobAttemptControl;
+  private final JobAttemptPauseCommands pauseCommands;
   private final RuntimeStreamSessionRegistry runtimeRegistry;
   private final HeldRequestQuery heldRequests;
   private final StreamingProperties properties;
@@ -70,13 +72,15 @@ public class JobAttemptPauser {
 
   @Builder
   private JobAttemptPauser(
-      @NonNull TranscodeExecutor transcodeExecutor,
+      @NonNull JobAttemptControl jobAttemptControl,
+      @NonNull JobAttemptPauseCommands pauseCommands,
       @NonNull RuntimeStreamSessionRegistry runtimeRegistry,
       @NonNull HeldRequestQuery heldRequests,
       @NonNull StreamingProperties properties,
       @NonNull MeterRegistry meterRegistry,
       Clock clock) {
-    this.transcodeExecutor = transcodeExecutor;
+    this.jobAttemptControl = jobAttemptControl;
+    this.pauseCommands = pauseCommands;
     this.runtimeRegistry = runtimeRegistry;
     this.heldRequests = heldRequests;
     this.properties = properties;
@@ -96,7 +100,7 @@ public class JobAttemptPauser {
             .description("How long a thread waited for the lock that guards job attempt pauses")
             .register(meterRegistry);
     yieldSends = PauseCommand.YIELD_TO_SEEK.sendTimer(meterRegistry);
-    holdBack = new HoldBack(transcodeExecutor, properties, chosenClock, meterRegistry);
+    holdBack = new HoldBack(pauseCommands, properties, chosenClock, meterRegistry);
   }
 
   private <T> T withPauseLock(Supplier<T> action) {
@@ -274,7 +278,7 @@ public class JobAttemptPauser {
       return Optional.empty();
     }
 
-    return transcodeExecutor.runningExecutionTarget(session.getRegistration(), variantLabel);
+    return jobAttemptControl.runningExecutionTarget(session.getRegistration(), variantLabel);
   }
 
   /**
@@ -420,7 +424,7 @@ public class JobAttemptPauser {
     }
 
     yieldSends.record(
-        () -> transcodeExecutor.yieldToSeek(target, named, properties.seekPriorityHoldLimit()));
+        () -> pauseCommands.yieldToSeek(target, named, properties.seekPriorityHoldLimit()));
     yieldedAttempts.increment((double) newlyNamed);
     log.debug(
         "Sent a yield to seek to {} naming {} job attempts, {} newly",
@@ -480,7 +484,7 @@ public class JobAttemptPauser {
         .isPresent();
   }
 
-  // The worker comes from the job attempt's own uploads rather than from the executor, so that no
+  // The worker comes from the job attempt's own uploads, not from jobAttemptControl, so that no
   // request waits for a worker connection that is busy publishing a segment. A job attempt that has
   // uploaded nothing has no own lead to name it for.
   private Optional<ExecutionTargetId> uploadTarget(

@@ -414,10 +414,10 @@ class HardwareEncoderFailureRegistryTest {
 
   @Test
   @DisplayName(
-      "Should hold the variant's hardware encoder failure until its stream session is"
-          + " destroyed when its hardware encode fails")
+      "Should hold the variant's hardware encoder failure until its stream session ends when its"
+          + " hardware encode fails")
   void
-      shouldHoldTheVariantsHardwareEncoderFailureUntilItsStreamSessionIsDestroyedWhenItsHardwareEncodeFails() {
+      shouldHoldTheVariantsHardwareEncoderFailureUntilItsStreamSessionEndsWhenItsHardwareEncodeFails() {
     var workerId = UUID.randomUUID();
     var worker =
         ReportingWorker.connect(
@@ -430,7 +430,7 @@ class HardwareEncoderFailureRegistryTest {
 
     assertThat(sessions.hasHardwareEncoderFailed(reg(streamSessionId), "720p")).isTrue();
     assertThat(sessions.hasHardwareEncoderFailed(reg(streamSessionId), "480p")).isFalse();
-    sessions.destroyStreamSession(reg(streamSessionId));
+    sessions.stopStreamSessionAndForgetFailures(reg(streamSessionId));
     assertThat(sessions.hasHardwareEncoderFailed(reg(streamSessionId), "720p")).isFalse();
   }
 
@@ -638,7 +638,7 @@ class HardwareEncoderFailureRegistryTest {
                 BOUND,
                 () -> {
                   ReportingWorker.connect(listener, nvencWorker(workerId, 1));
-                  sessions.destroyStreamSession(dispatched.registration());
+                  sessions.stopStreamSessionAndForgetFailures(dispatched.registration());
                 }));
 
     worker.reportStarted(startedOn(dispatched.job(), LIBX264));
@@ -724,7 +724,8 @@ class HardwareEncoderFailureRegistryTest {
       await().atMost(BOUND).until(() -> recording.getCount() == 0 || report.isBlockedOnAMonitor());
     });
 
-    ending.complete(BoundedTask.start(() -> sessions.destroyStreamSession(reg(streamSessionId))));
+    ending.complete(
+        BoundedTask.start(() -> sessions.stopStreamSessionAndForgetFailures(reg(streamSessionId))));
 
     ending.join().await(BOUND);
     assertThat(reporting).isCompleted();

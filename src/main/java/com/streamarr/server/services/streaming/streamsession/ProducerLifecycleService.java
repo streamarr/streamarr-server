@@ -13,11 +13,12 @@ import com.streamarr.server.exceptions.SessionNotFoundException;
 import com.streamarr.server.properties.StreamingProperties;
 import com.streamarr.server.services.concurrency.MutexFactory;
 import com.streamarr.server.services.events.library.UnmeasuredCopyStartedEvent;
+import com.streamarr.server.services.streaming.ConnectedWorkers;
+import com.streamarr.server.services.streaming.JobAttemptControl;
 import com.streamarr.server.services.streaming.PlaybackSessionClose;
 import com.streamarr.server.services.streaming.RuntimeStreamSessionRegistry;
 import com.streamarr.server.services.streaming.SegmentRequest;
 import com.streamarr.server.services.streaming.SegmentStore;
-import com.streamarr.server.services.streaming.TranscodeExecutor;
 import com.streamarr.server.services.streaming.UnservedSegments;
 import com.streamarr.server.services.streaming.VariantRequirements;
 import com.streamarr.server.services.streaming.events.RequestedVariantChangedEvent;
@@ -63,7 +64,8 @@ public class ProducerLifecycleService {
 
   @Builder
   private ProducerLifecycleService(
-      TranscodeExecutor transcodeExecutor,
+      ConnectedWorkers connectedWorkers,
+      JobAttemptControl jobAttemptControl,
       SegmentStore segmentStore,
       StreamingProperties properties,
       RuntimeStreamSessionRegistry runtimeRegistry,
@@ -83,7 +85,8 @@ public class ProducerLifecycleService {
     var requests = new VariantJobRequests(session -> MediaSegmentTimelines.of(session, properties));
     this.dispatch =
         VariantDispatcher.builder()
-            .executor(transcodeExecutor)
+            .connectedWorkers(connectedWorkers)
+            .jobAttemptControl(jobAttemptControl)
             .registry(runtimeRegistry)
             .requests(requests)
             .build();
@@ -724,7 +727,7 @@ public class ProducerLifecycleService {
       return false;
     }
 
-    dispatch.getExecutor().stop(registration);
+    dispatch.getJobAttemptControl().stop(registration);
     stopKeepingLeftVariant(registration);
     session.suspendActiveVariants();
     runtimeRegistry.save(session);
@@ -776,9 +779,9 @@ public class ProducerLifecycleService {
    * removal held the session mutex, and under it no later action starts a producer of a start that
    * is gone. This takes no session mutex, because a stop can hang and nobody may wait for it.
    */
-  void stopForDestroy(@NonNull StreamSessionRegistration registration) {
+  void stopEndedStreamSession(@NonNull StreamSessionRegistration registration) {
     try {
-      dispatch.getExecutor().destroySession(registration);
+      dispatch.getJobAttemptControl().stopAndForgetFailures(registration);
     } finally {
       // Seek state belongs to the stopped attempts. Delivery cleanup can outlive this
       // registration.

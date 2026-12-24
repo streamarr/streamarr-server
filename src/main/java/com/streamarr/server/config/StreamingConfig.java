@@ -6,13 +6,15 @@ import com.streamarr.server.repositories.media.MediaFileRepository;
 import com.streamarr.server.services.concurrency.MutexFactoryProvider;
 import com.streamarr.server.services.concurrency.NanoClock;
 import com.streamarr.server.services.serversettings.ServerSettingsService;
+import com.streamarr.server.services.streaming.ConnectedWorkers;
 import com.streamarr.server.services.streaming.ContainedFailureMetrics;
+import com.streamarr.server.services.streaming.JobAttemptControl;
+import com.streamarr.server.services.streaming.JobAttemptPauseCommands;
 import com.streamarr.server.services.streaming.PlaybackAuthorityGate;
 import com.streamarr.server.services.streaming.RuntimeStreamSessionRegistry;
 import com.streamarr.server.services.streaming.SegmentFolderSpace;
 import com.streamarr.server.services.streaming.SegmentStore;
 import com.streamarr.server.services.streaming.StreamingService;
-import com.streamarr.server.services.streaming.TranscodeExecutor;
 import com.streamarr.server.services.streaming.UnservedSegments;
 import com.streamarr.server.services.streaming.decision.QualityLadderService;
 import com.streamarr.server.services.streaming.decision.TranscodeDecisionService;
@@ -95,13 +97,15 @@ public class StreamingConfig {
 
   @Bean
   public JobAttemptPauser jobAttemptPauser(
-      TranscodeExecutor transcodeExecutor,
+      JobAttemptControl jobAttemptControl,
+      JobAttemptPauseCommands pauseCommands,
       StreamingProperties properties,
       RuntimeStreamSessionRegistry runtimeRegistry,
       HeldSegmentRequests heldSegmentRequests,
       MeterRegistry meterRegistry) {
     return JobAttemptPauser.builder()
-        .transcodeExecutor(transcodeExecutor)
+        .jobAttemptControl(jobAttemptControl)
+        .pauseCommands(pauseCommands)
         .properties(properties)
         .runtimeRegistry(runtimeRegistry)
         .heldRequests(heldSegmentRequests)
@@ -111,7 +115,8 @@ public class StreamingConfig {
 
   @Bean
   public ProducerLifecycleService producerLifecycleService(
-      TranscodeExecutor transcodeExecutor,
+      ConnectedWorkers connectedWorkers,
+      JobAttemptControl jobAttemptControl,
       SegmentStore segmentStore,
       StreamingProperties properties,
       RuntimeStreamSessionRegistry runtimeRegistry,
@@ -120,7 +125,8 @@ public class StreamingConfig {
       JobAttemptPauser jobAttemptPauser,
       UnservedSegments unservedSegments) {
     return ProducerLifecycleService.builder()
-        .transcodeExecutor(transcodeExecutor)
+        .connectedWorkers(connectedWorkers)
+        .jobAttemptControl(jobAttemptControl)
         .segmentStore(segmentStore)
         .properties(properties)
         .runtimeRegistry(runtimeRegistry)
@@ -186,7 +192,7 @@ public class StreamingConfig {
   @Bean
   public StreamingService streamingService(
       MediaFileRepository mediaFileRepository,
-      TranscodeExecutor transcodeExecutor,
+      ConnectedWorkers connectedWorkers,
       SegmentStore segmentStore,
       PlaybackProbeService playbackProbeService,
       TranscodeDecisionService transcodeDecisionService,
@@ -202,7 +208,7 @@ public class StreamingConfig {
       SessionMediaChooser sessionMedia) {
     return StreamSessionService.builder()
         .mediaFileRepository(mediaFileRepository)
-        .transcodeExecutor(transcodeExecutor)
+        .connectedWorkers(connectedWorkers)
         .segmentStore(segmentStore)
         .playbackProbeService(playbackProbeService)
         .transcodeDecisionService(transcodeDecisionService)

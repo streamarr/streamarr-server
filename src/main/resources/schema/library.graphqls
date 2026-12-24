@@ -54,6 +54,8 @@ type LibraryAdministration {
         last: Int
         before: String
     ): SkippedFileConnection!
+    "Playable files whose episodes the provider does not list, in filepath order."
+    unlistedEpisodeFiles(first: Int, after: String, last: Int, before: String): LibraryFileMatchConnection!
     "The library's scan or refresh that has not ended, also while the library shows STOPPING. Null while the library is idle."
     currentOperation: LibraryOperation
 }
@@ -68,6 +70,33 @@ type LibraryOperation {
     startedOn: String!
     "What the server has stored so far for the open operation. Null once the operation ends."
     progress: LibraryOperationProgress
+}
+
+type LibraryFileMatchConnection {
+    edges: [LibraryFileMatchEdge!]!
+    pageInfo: PageInfo!
+}
+
+type LibraryFileMatchEdge {
+    node: LibraryFileMatch!
+    cursor: String!
+}
+
+type LibraryFileMatch {
+    id: ID!
+    filepathUri: String!
+    matchStatus: MediaFileMatchStatus!
+}
+
+enum MediaFileMatchStatus {
+    UNMATCHED
+    METADATA_PARSING_FAILED
+    METADATA_NOT_FOUND
+    "The provider lists the season but has no episode at this number. The file is still playable."
+    EPISODE_NOT_LISTED
+    METADATA_UNAVAILABLE
+    ENRICHMENT_FAILED
+    MATCHED
 }
 
 type LibraryOperationProgress {

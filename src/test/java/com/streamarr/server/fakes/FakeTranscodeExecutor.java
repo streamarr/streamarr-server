@@ -12,10 +12,12 @@ import com.streamarr.server.domain.streaming.TranscodeStatus;
 import com.streamarr.server.domain.streaming.WorkerVerifiedEncoder;
 import com.streamarr.server.exceptions.NoFreeJobSlotException;
 import com.streamarr.server.exceptions.TranscodeException;
+import com.streamarr.server.services.streaming.ConnectedWorkers;
+import com.streamarr.server.services.streaming.JobAttemptControl;
+import com.streamarr.server.services.streaming.JobAttemptPauseCommands;
 import com.streamarr.server.services.streaming.LeftVariantStop;
 import com.streamarr.server.services.streaming.StartRefusal;
 import com.streamarr.server.services.streaming.TargetedStart;
-import com.streamarr.server.services.streaming.TranscodeExecutor;
 import com.streamarr.server.services.streaming.VariantRequirements;
 import com.streamarr.server.services.streaming.WorkerVerifiedCodecFamilies;
 import com.streamarr.server.services.streaming.decision.WorkerVideoCopySupport;
@@ -42,7 +44,8 @@ import java.util.function.Predicate;
 import java.util.stream.Collectors;
 import java.util.stream.Stream;
 
-public class FakeTranscodeExecutor implements TranscodeExecutor {
+public class FakeTranscodeExecutor
+    implements ConnectedWorkers, JobAttemptControl, JobAttemptPauseCommands {
 
   private static final long OBSERVATION_TIMEOUT_SECONDS = 5;
   private static final UUID CONNECTED_WORKER_ID = UUID.randomUUID();
@@ -95,8 +98,8 @@ public class FakeTranscodeExecutor implements TranscodeExecutor {
   private final SimpleMeterRegistry heldRequestsMetrics = new SimpleMeterRegistry();
   private final HeldSegmentRequests heldRequests = new HeldSegmentRequests(heldRequestsMetrics);
   private final Object observationMonitor = new Object();
-  private int availableSlots = TranscodeExecutor.UNBOUNDED_SLOTS;
-  private volatile int jobSlots = TranscodeExecutor.UNBOUNDED_SLOTS;
+  private int availableSlots = ConnectedWorkers.UNBOUNDED_SLOTS;
+  private volatile int jobSlots = ConnectedWorkers.UNBOUNDED_SLOTS;
   private final Map<ExecutionTargetId, Integer> jobSlotsByTarget = new ConcurrentHashMap<>();
   private final Map<ExecutionTargetId, Integer> copiesByTarget = new ConcurrentHashMap<>();
   private final Set<ExecutionTargetId> targetsWithoutAudioRenditions =
@@ -112,7 +115,7 @@ public class FakeTranscodeExecutor implements TranscodeExecutor {
       new AtomicReference<>();
   private final AtomicReference<Runnable> beforeNextTerminalFailureRead = new AtomicReference<>();
   private final AtomicReference<Runnable> beforeNextDecisionEncoderRead = new AtomicReference<>();
-  private final AtomicReference<Runnable> duringNextDestruction = new AtomicReference<>();
+  private final AtomicReference<Runnable> duringNextStreamSessionEnd = new AtomicReference<>();
   private final AtomicReference<RuntimeException> nextYieldFailure = new AtomicReference<>();
   private final AtomicReference<WorkerChange> workerChangeAroundNextVerifiedFamiliesRead =
       new AtomicReference<>();
@@ -342,8 +345,8 @@ public class FakeTranscodeExecutor implements TranscodeExecutor {
   }
 
   @Override
-  public void destroySession(StreamSessionRegistration registration) {
-    Optional.ofNullable(duringNextDestruction.getAndSet(null)).ifPresent(Runnable::run);
+  public void stopAndForgetFailures(StreamSessionRegistration registration) {
+    Optional.ofNullable(duringNextStreamSessionEnd.getAndSet(null)).ifPresent(Runnable::run);
     try {
       stop(registration);
     } finally {
@@ -355,8 +358,8 @@ public class FakeTranscodeExecutor implements TranscodeExecutor {
   }
 
   /** Runs once while the server cleans up the next stream session that ended. */
-  public void duringNextDestruction(Runnable callback) {
-    duringNextDestruction.set(callback);
+  public void duringNextStreamSessionEnd(Runnable callback) {
+    duringNextStreamSessionEnd.set(callback);
   }
 
   @Override

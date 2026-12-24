@@ -4,6 +4,7 @@
 package com.streamarr.server.jooq.generated.tables.records;
 
 
+import com.streamarr.server.jooq.generated.enums.EpisodeListing;
 import com.streamarr.server.jooq.generated.tables.Episode;
 
 import java.time.LocalDate;
@@ -105,6 +106,20 @@ public class EpisodeRecord extends UpdatableRecordImpl<EpisodeRecord> {
         return (Integer) get(5);
     }
 
+    /**
+     * Setter for <code>public.episode.listing</code>.
+     */
+    public void setListing(EpisodeListing value) {
+        set(6, value);
+    }
+
+    /**
+     * Getter for <code>public.episode.listing</code>.
+     */
+    public EpisodeListing getListing() {
+        return (EpisodeListing) get(6);
+    }
+
     // -------------------------------------------------------------------------
     // Primary key information
     // -------------------------------------------------------------------------
@@ -128,7 +143,7 @@ public class EpisodeRecord extends UpdatableRecordImpl<EpisodeRecord> {
     /**
      * Create a detached, initialised EpisodeRecord
      */
-    public EpisodeRecord(UUID id, UUID seasonId, Integer episodeNumber, String overview, LocalDate airDate, Integer runtime) {
+    public EpisodeRecord(UUID id, UUID seasonId, Integer episodeNumber, String overview, LocalDate airDate, Integer runtime, EpisodeListing listing) {
         super(Episode.EPISODE);
 
         setId(id);
@@ -137,6 +152,7 @@ public class EpisodeRecord extends UpdatableRecordImpl<EpisodeRecord> {
         setOverview(overview);
         setAirDate(airDate);
         setRuntime(runtime);
+        setListing(listing);
         resetTouchedOnNotNull();
     }
 }

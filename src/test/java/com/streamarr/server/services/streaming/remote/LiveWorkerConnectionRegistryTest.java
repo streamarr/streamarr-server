@@ -37,9 +37,9 @@ import com.streamarr.server.exceptions.NoFreeJobSlotException;
 import com.streamarr.server.exceptions.ProbeExecutionException;
 import com.streamarr.server.fakes.CapturingEventPublisher;
 import com.streamarr.server.fixtures.WorkerVerifiedEncoderFixture;
+import com.streamarr.server.services.streaming.ConnectedWorkers;
 import com.streamarr.server.services.streaming.SegmentPublication;
 import com.streamarr.server.services.streaming.StartRefusal;
-import com.streamarr.server.services.streaming.TranscodeExecutor;
 import com.streamarr.server.services.streaming.decision.WorkerVideoCopySupport;
 import com.streamarr.server.services.streaming.delivery.HeldSegmentRequests;
 import com.streamarr.server.services.streaming.events.JobAttemptCompletedEvent;
@@ -1203,7 +1203,7 @@ class LiveWorkerConnectionRegistryTest {
     var job = audioEncodeJob(AudioChannelLayout.AUDIO_CHANNEL_LAYOUT_QUAD);
 
     assertThat(sessions.availableSlots(SOURCE_NAMESPACE_ID, job.getDecision(), Optional.empty()))
-        .isEqualTo(TranscodeExecutor.UNBOUNDED_SLOTS);
+        .isEqualTo(ConnectedWorkers.UNBOUNDED_SLOTS);
     assertThat(sessions.eligibleWorkers(SOURCE_NAMESPACE_ID, job.getDecision(), Optional.empty()))
         .hasSize(1);
     assertThat(sessions.dispatch(registered(job), Optional.empty())).isPresent();
@@ -1251,9 +1251,9 @@ class LiveWorkerConnectionRegistryTest {
     ReportingWorker.connect(listener, registrationListingProbeVersion(version7WorkerId, 7));
 
     assertThat(sessions.availableSlots(SOURCE_NAMESPACE_ID, quad, Optional.empty()))
-        .isEqualTo(TranscodeExecutor.UNBOUNDED_SLOTS);
+        .isEqualTo(ConnectedWorkers.UNBOUNDED_SLOTS);
     assertThat(sessions.availableSlots(SOURCE_NAMESPACE_ID, stereo, Optional.empty()))
-        .isEqualTo(TranscodeExecutor.UNBOUNDED_SLOTS);
+        .isEqualTo(ConnectedWorkers.UNBOUNDED_SLOTS);
     assertThat(sessions.eligibleWorkers(SOURCE_NAMESPACE_ID, quad, Optional.empty()))
         .singleElement()
         .isIn(sessions.eligibleWorkers(SOURCE_NAMESPACE_ID, stereo, Optional.empty()));
@@ -1288,7 +1288,7 @@ class LiveWorkerConnectionRegistryTest {
         collecting(listingResponses));
 
     assertThat(sessions.availableSlots(SOURCE_NAMESPACE_ID, job.getDecision(), Optional.empty()))
-        .isEqualTo(TranscodeExecutor.UNBOUNDED_SLOTS);
+        .isEqualTo(ConnectedWorkers.UNBOUNDED_SLOTS);
     assertThat(sessions.eligibleWorkers(SOURCE_NAMESPACE_ID, job.getDecision(), Optional.empty()))
         .hasSize(1);
     assertThat(sessions.dispatch(registered(job), Optional.empty())).isPresent();
@@ -1579,7 +1579,7 @@ class LiveWorkerConnectionRegistryTest {
                     .addBitstreamRewrites(BitstreamRewrite.BITSTREAM_REWRITE_STRIP_DOLBY_VISION)));
 
     assertThat(sessions.availableSlots(SOURCE_NAMESPACE_ID, stripping, Optional.empty()))
-        .isEqualTo(TranscodeExecutor.UNBOUNDED_SLOTS);
+        .isEqualTo(ConnectedWorkers.UNBOUNDED_SLOTS);
     assertThat(sessions.eligibleWorkers(SOURCE_NAMESPACE_ID, stripping, Optional.empty()))
         .containsExactly(listingSessionId.executionTarget());
   }
@@ -2033,7 +2033,7 @@ class LiveWorkerConnectionRegistryTest {
                 SOURCE_NAMESPACE_ID, encodeJob("hevc").getDecision(), Optional.empty()))
         .isZero();
     assertThat(sessions.availableSlots(SOURCE_NAMESPACE_ID, hevcCopy, Optional.empty()))
-        .isEqualTo(TranscodeExecutor.UNBOUNDED_SLOTS);
+        .isEqualTo(ConnectedWorkers.UNBOUNDED_SLOTS);
   }
 
   @Test
@@ -2074,7 +2074,7 @@ class LiveWorkerConnectionRegistryTest {
                 SOURCE_NAMESPACE_ID, encodeJob("h264").getDecision(), Optional.empty()))
         .isZero();
     assertThat(sessions.availableSlots(SOURCE_NAMESPACE_ID, streamCopyDecision(), Optional.empty()))
-        .isEqualTo(TranscodeExecutor.UNBOUNDED_SLOTS);
+        .isEqualTo(ConnectedWorkers.UNBOUNDED_SLOTS);
     assertThat(sessions.availableSlots(UUID.randomUUID(), streamCopyDecision(), Optional.empty()))
         .isZero();
   }

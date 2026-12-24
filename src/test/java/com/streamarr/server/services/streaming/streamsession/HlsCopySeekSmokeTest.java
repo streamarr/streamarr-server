@@ -206,14 +206,16 @@ class HlsCopySeekSmokeTest {
     var sessionRegistry = new InMemoryStreamSessionRegistry();
     var jobAttemptPauser =
         jobAttemptPauserBuilder()
-            .transcodeExecutor(transcodeExecutor)
+            .jobAttemptControl(transcodeExecutor)
+            .pauseCommands(transcodeExecutor)
             .runtimeRegistry(sessionRegistry)
             .properties(properties)
             .build();
     var unservedSegments = UnservedSegmentsFixture.unservedSegments();
     var producerLifecycle =
         ProducerLifecycleService.builder()
-            .transcodeExecutor(transcodeExecutor)
+            .connectedWorkers(transcodeExecutor)
+            .jobAttemptControl(transcodeExecutor)
             .unservedSegments(unservedSegments)
             .eventPublisher(new CapturingEventPublisher())
             .segmentStore(segmentStore)
@@ -242,7 +244,7 @@ class HlsCopySeekSmokeTest {
         streamSessionServiceBuilder()
             .meterRegistry(new SimpleMeterRegistry())
             .mediaFileRepository(mediaFileRepository)
-            .transcodeExecutor(transcodeExecutor)
+            .connectedWorkers(transcodeExecutor)
             .segmentStore(segmentStore)
             .playbackProbeService(playbackProbeServiceBuilder(probeRepository).build())
             .transcodeDecisionService(

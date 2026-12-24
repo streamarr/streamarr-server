@@ -268,7 +268,7 @@ class IdleSessionEndTest {
             .sessionMutex(mutexes)
             .build();
     return streamSessionServiceBuilder()
-        .transcodeExecutor(executor)
+        .connectedWorkers(executor)
         .segmentStore(segmentStore)
         .properties(properties)
         .runtimeRegistry(registry)
