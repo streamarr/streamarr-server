@@ -11,18 +11,26 @@ import static org.assertj.core.api.Assertions.assertThat;
 import com.streamarr.server.domain.streaming.AudioRendition;
 import com.streamarr.server.domain.streaming.SessionAudioDelivery;
 import com.streamarr.server.domain.streaming.StreamSession;
+import com.streamarr.server.fakes.CapturingEventPublisher;
 import com.streamarr.server.fakes.FakeCreatingStreamingService;
 import com.streamarr.server.services.mutation.Outcome;
 import com.streamarr.server.services.streaming.StartPlaybackSessionRejection;
+import com.streamarr.server.services.streaming.events.PlaybackSessionChangedEvent;
 import com.streamarr.server.support.BoundedTask;
 import java.time.Duration;
 import java.util.List;
 import java.util.Optional;
+import java.util.Set;
+import java.util.UUID;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicBoolean;
+import java.util.concurrent.atomic.AtomicReference;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.EnumSource;
 
 @Tag("UnitTest")
 @DisplayName("Playback Session Start Concurrency Tests")
@@ -31,7 +39,9 @@ class PlaybackSessionStartConcurrencyTest {
   private static final Duration BOUND = Duration.ofSeconds(5);
 
   private final FakeCreatingStreamingService streams = new FakeCreatingStreamingService();
-  private final PlaybackSessionService service = playbackServiceBuilder(streams).build();
+  private final CapturingEventPublisher events = new CapturingEventPublisher();
+  private final PlaybackSessionService service =
+      playbackServiceBuilder(streams).eventPublisher(events).build();
   private final CountDownLatch workersAsked = new CountDownLatch(1);
   private final CountDownLatch workersAnswer = new CountDownLatch(1);
 
@@ -63,6 +73,40 @@ class PlaybackSessionStartConcurrencyTest {
 
       assertThat(switching.await(BOUND)).isInstanceOf(Outcome.Accepted.class);
     }
+  }
+
+  // Both close before the first cleanup, so the second one is closed and still holds its ID when
+  // the first one's end is announced.
+  @ParameterizedTest(name = "{0}")
+  @EnumSource(PlaybackStart.class)
+  @DisplayName(
+      "Should take the place of a closed playback session with the same ID when its cleanup has yet"
+          + " to begin")
+  void shouldTakeThePlaceOfAClosedPlaybackSessionWhenItsCleanupHasYetToBegin(PlaybackStart start) {
+    var one = startPlaybackBuilder().build();
+    var other = startPlaybackBuilder().mediaFileId(one.mediaFileId()).build();
+    service.start(one);
+    service.start(other);
+    var restarted = new AtomicReference<UUID>();
+    var plays = new AtomicBoolean();
+    events.whilePublishing(event -> {
+      events.whilePublishing(_ -> {});
+      restarted.set(
+          event.equals(new PlaybackSessionChangedEvent(one.playbackSessionId()))
+              ? other.playbackSessionId()
+              : one.playbackSessionId());
+      plays.set(start.startUnder(restarted.get(), service, streams));
+    });
+
+    service.closeMediaFiles(Set.of(one.mediaFileId()));
+
+    assertThat(plays).isTrue();
+    assertThat(service.activity())
+        .extracting(PlaybackSessionActivity::playbackSessionId)
+        .containsExactly(restarted.get());
+    assertThat(streams.getAllSessions())
+        .extracting(StreamSession::getPlaybackSessionId)
+        .containsExactly(restarted.get());
   }
 
   private static SwitchPlaybackAudioTrackCommand switchToTheSecondTrackOf(StreamSession playing) {

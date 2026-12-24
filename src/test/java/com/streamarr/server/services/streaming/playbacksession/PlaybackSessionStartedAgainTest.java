@@ -27,6 +27,7 @@ import com.streamarr.server.fakes.FakePlaybackAuthorityGate;
 import com.streamarr.server.fakes.FakeStreamingService;
 import com.streamarr.server.fakes.MutableClock;
 import com.streamarr.server.services.auth.AuthenticatedIdentity;
+import com.streamarr.server.services.events.watchprogress.StreamSessionTimelineReportedEvent;
 import com.streamarr.server.services.mutation.Outcome;
 import com.streamarr.server.services.streaming.PlaybackDecision;
 import com.streamarr.server.services.streaming.events.FetchedAudioTrackChangedEvent;
@@ -163,6 +164,22 @@ class PlaybackSessionStartedAgainTest {
 
     assertThat(streams.getAllSessions()).containsExactly(first);
     assertThat(snapshot().currentFormatAttempt()).isEqualTo(new PlaybackFormatAttempt.Ready(first));
+  }
+
+  @Test
+  @DisplayName(
+      "Should announce nothing for the stream session of a refused restart when this process"
+          + " already holds the playback session")
+  void shouldAnnounceNothingForTheStreamSessionOfARefusedRestartWhenItHoldsThePlaybackSession() {
+    service.startAgain(startAgain(copy(defaultProbeBuilder().build())));
+    var refused = copy(defaultProbeBuilder().build());
+    service.startAgain(startAgain(refused));
+    events.clear();
+
+    service.onStreamSessionTimelineReported(
+        new StreamSessionTimelineReportedEvent(refused.getRegistration()));
+
+    assertThat(events.getEventsOfType(PlaybackSessionChangedEvent.class)).isEmpty();
   }
 
   @Test
@@ -500,6 +517,35 @@ class PlaybackSessionStartedAgainTest {
     assertThat(streams.getAllSessions()).isEmpty();
     assertThat(events.getEventsOfType(PlaybackSessionChangedEvent.class))
         .containsExactly(new PlaybackSessionChangedEvent(playbackSessionId));
+  }
+
+  @Test
+  @DisplayName(
+      "Should leave no stream session when the server shuts down before the stream session"
+          + " registers again")
+  void shouldLeaveNoStreamSessionWhenTheServerShutsDownBeforeTheStreamSessionRegistersAgain() {
+    streams.whileStartingAgain(service::closeAll);
+
+    service.startAgain(startAgain(copy(defaultProbeBuilder().build())));
+
+    assertThat(service.holds(playbackSessionId)).isFalse();
+    assertThat(streams.getAllSessions()).isEmpty();
+  }
+
+  @Test
+  @DisplayName(
+      "Should announce nothing for the stream session of a restart when the shutdown refused it")
+  void shouldAnnounceNothingForTheStreamSessionOfARestartWhenTheShutdownRefusedIt() {
+    var refused = copy(defaultProbeBuilder().build());
+    var command = startAgain(refused);
+    service.closeAll();
+    assertThatThrownBy(() -> service.startAgain(command))
+        .isInstanceOf(StreamSessionStartsLaterException.class);
+
+    service.onStreamSessionTimelineReported(
+        new StreamSessionTimelineReportedEvent(refused.getRegistration()));
+
+    assertThat(events.getEventsOfType(PlaybackSessionChangedEvent.class)).isEmpty();
   }
 
   @Test
