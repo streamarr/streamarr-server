@@ -937,10 +937,7 @@ class PlaybackSessionStateTest {
   }
 
   private static RetiredStreamSession aRetiredCopy() {
-    return RetiredStreamSession.builder()
-        .output(new FailedFormatAttempt.Copy())
-        .playing(AUTO)
-        .build();
+    return RetiredStreamSession.builder().streamSession(aCopy(PLAYING)).playing(AUTO).build();
   }
 
   private static OpenTrackSwitches aSwitchBeside(StreamSessionRegistration replaced) {
