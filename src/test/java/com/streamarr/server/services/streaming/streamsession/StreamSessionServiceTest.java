@@ -7876,6 +7876,96 @@ class StreamSessionServiceTest {
     assertThat(listedVariants(session)).first().isEqualTo(firstListed);
   }
 
+  // ADR 0104: the stream sessions of one playback session do not compete for the upload budget.
+  @Test
+  @DisplayName(
+      "Should start and list the variants that fit beside no other stream when an audio track switch"
+          + " replaces a direct play that would leave room for the lowest variant alone")
+  void shouldStartAndListTheVariantsThatFitAloneWhenATrackSwitchReplacesADirectPlay() {
+    // 80% of 8 Mb/s holds every variant, but only 360p fits beside the direct play's 5 Mb/s. The
+    // second audio track runs past the video, so HLS encodes the video up to that track's end.
+    probeResults.setDefaultProbe(directPlayableProbeWhoseSecondAudioTrackRunsPastTheVideo());
+    setInternetUploadMegabitsPerSecond(8);
+    var playback = logicalPlayback();
+    var command =
+        logicalStart()
+            .options(StreamingOptions.builder().quality(VideoQuality.ORIGINAL).build())
+            .capabilityDeclaration(
+                directPlayDeclarationBuilder().selectsAudioTrackInDirectPlay(false).build())
+            .build();
+    var directPlay = accepted(playback.start(command));
+    assertThat(directPlay.currentFormatAttempt())
+        .isInstanceOfSatisfying(
+            PlaybackFormatAttempt.Ready.class,
+            ready ->
+                assertThat(ready.session().getDelivery()).isEqualTo(StreamDelivery.DIRECT_PLAY));
+
+    var switched =
+        accepted(
+            playback.switchAudioTrack(
+                SwitchPlaybackAudioTrackCommand.builder()
+                    .playbackSessionId(directPlay.playbackSessionId())
+                    .streamSessionId(directPlay.currentFormatAttempt().streamSessionId())
+                    .identity(command.identity())
+                    .audioTrackPosition(1)
+                    .position(Duration.ZERO)
+                    .build()));
+
+    assertThat(transcodeExecutor.getStartedRequests())
+        .extracting(TranscodeRequest::variantLabel)
+        .containsExactly("480p");
+    assertThat(switched.currentFormatAttempt())
+        .isInstanceOfSatisfying(
+            PlaybackFormatAttempt.Ready.class,
+            ready ->
+                assertThat(listedVariants(ready.session()))
+                    .containsExactly(
+                        "480p/stream.m3u8",
+                        "1080p/stream.m3u8",
+                        "720p/stream.m3u8",
+                        "360p/stream.m3u8"));
+  }
+
+  private static MediaProbe directPlayableProbeWhoseSecondAudioTrackRunsPastTheVideo() {
+    var videoEnd = Duration.ofMinutes(120);
+    var lastEnd = videoEnd.plusSeconds(20);
+    var ends = List.of(videoEnd, videoEnd, lastEnd);
+    var streams =
+        directPlayableProbeWithAudioIn("eng", "fra").streams().stream()
+            .map(
+                stream -> stream.toBuilder().endTime(Optional.of(ends.get(stream.index()))).build())
+            .toList();
+    return directPlayableProbeBuilder().duration(lastEnd).streams(streams).build();
+  }
+
+  @Test
+  @DisplayName(
+      "Should list every variant when only another stream session of the same playback session would"
+          + " take the streams over the upload budget")
+  void shouldListEveryVariantWhenOnlyTheSamePlaybackSessionsOtherStreamWouldExceedTheBudget() {
+    // A track switch keeps the replaced stream session until the new one started. The player can
+    // read the old one's playlist again meanwhile. 80% of 8 Mb/s holds each of the two alone.
+    var playbackSessionId = UUID.randomUUID();
+    probeResults.setDefaultProbe(encodedSourceProbe());
+    var replaced = createSessionOf(playbackSessionId);
+    probeResults.setDefaultProbe(defaultProbeBuilder().build());
+    createSessionOf(playbackSessionId);
+
+    setInternetUploadMegabitsPerSecond(8);
+
+    assertThat(listedVariants(replaced))
+        .containsExactly(
+            "480p/stream.m3u8", "1080p/stream.m3u8", "720p/stream.m3u8", "360p/stream.m3u8");
+  }
+
+  private StreamSession createSessionOf(UUID playbackSessionId) {
+    return accepted(
+        service.createSession(
+            createStreamSessionCommandBuilder(seedMediaFile().getId(), UUID.randomUUID())
+                .playbackSessionId(playbackSessionId)
+                .build()));
+  }
+
   @Test
   @DisplayName(
       "Should start the top variant that the upload budget keeps when it creates a stream session"
