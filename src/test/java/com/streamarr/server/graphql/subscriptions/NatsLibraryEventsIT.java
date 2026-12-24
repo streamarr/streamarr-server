@@ -511,7 +511,7 @@ class NatsLibraryEventsIT extends AbstractIntegrationTest {
       socket.subscribe(
           "arrival",
           """
-          subscription { recentlyAddedMediaChanged(libraryId:"%s"){itemId media {target {... on Movie {title}}} edge {node {id} } } }
+          subscription { recentlyAddedMediaChanged(libraryId:"%s"){movieOrSeriesId edge {node {id item {... on Movie {title}}}}} }
           """
               .formatted(library.getId()));
       active.awaitCount("recentlyAddedMediaChanged", 1);
@@ -522,8 +522,8 @@ class NatsLibraryEventsIT extends AbstractIntegrationTest {
       var message = socket.nextMessageFor("arrival").path("payload");
       assertThat(message.has("errors")).as(message.toPrettyString()).isFalse();
       var change = message.at("/data/recentlyAddedMediaChanged");
-      assertThat(change.path("itemId").asString()).isEqualTo(movie.getId().toString());
-      assertThat(change.at("/media/target/title").asString()).isEqualTo("Sunrise");
+      assertThat(change.path("movieOrSeriesId").asString()).isEqualTo(movie.getId().toString());
+      assertThat(change.at("/edge/node/item/title").asString()).isEqualTo("Sunrise");
       assertThat(change.at("/edge/node/id").asString()).isEqualTo(movie.getId().toString());
     } finally {
       movies.deleteById(movie.getId());

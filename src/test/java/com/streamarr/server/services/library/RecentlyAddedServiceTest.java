@@ -94,16 +94,16 @@ class RecentlyAddedServiceTest {
     assertThat(rows).extracting(row -> row.item().id()).containsExactly(first, second, last);
     assertThat(rows)
         .allSatisfy(row -> {
-          assertThat(row.item().target()).isInstanceOf(Movie.class);
-          assertThat(row.item().target().getId()).isEqualTo(row.item().id());
+          assertThat(row.item().item()).isInstanceOf(Movie.class);
+          assertThat(row.item().item().getId()).isEqualTo(row.item().id());
           assertThat(row.item().addedAt()).isEqualTo(NOW);
           assertThat(row.item().episodeCount()).isNull();
         });
   }
 
   @Test
-  @DisplayName("Should target one episode when other arrivals are outside the day")
-  void shouldTargetOneEpisodeWhenOtherArrivalsAreOutsideTheDay() {
+  @DisplayName("Should show one episode when other arrivals are outside the day")
+  void shouldShowOneEpisodeWhenOtherArrivalsAreOutsideTheDay() {
     var latest = arrival(season, NOW);
     arrival(season, NOW.minus(Duration.ofDays(1)).minusNanos(1000));
     episodes.save(Episode.builder().season(season).addedAt(NOW).build());
@@ -113,7 +113,7 @@ class RecentlyAddedServiceTest {
 
     assertThat(media.id()).isEqualTo(show.getId());
     assertThat(media.addedAt()).isEqualTo(NOW);
-    assertThat(media.target()).isEqualTo(latest);
+    assertThat(media.item()).isEqualTo(latest);
     assertThat(media.episodeCount()).isOne();
   }
 
@@ -132,21 +132,21 @@ class RecentlyAddedServiceTest {
   }
 
   @Test
-  @DisplayName("Should target the season when two episodes are exactly one day apart")
-  void shouldTargetTheSeasonWhenTwoEpisodesAreExactlyOneDayApart() {
+  @DisplayName("Should show the season when two episodes are exactly one day apart")
+  void shouldShowTheSeasonWhenTwoEpisodesAreExactlyOneDayApart() {
     arrival(season, NOW);
     arrival(season, NOW.minus(Duration.ofDays(1)));
 
     var media = recentlyAddedSeries();
 
     assertThat(media.id()).isEqualTo(show.getId());
-    assertThat(media.target()).isEqualTo(season);
+    assertThat(media.item()).isEqualTo(season);
     assertThat(media.episodeCount()).isEqualTo(2);
   }
 
   @Test
-  @DisplayName("Should target the series when new episodes span seasons")
-  void shouldTargetTheSeriesWhenNewEpisodesSpanSeasons() {
+  @DisplayName("Should show the series when new episodes span seasons")
+  void shouldShowTheSeriesWhenNewEpisodesSpanSeasons() {
     arrival(season, NOW);
     arrival(season, NOW.minusSeconds(1));
     arrival(Season.builder().id(UUID.randomUUID()).seasonNumber(2).series(show).build(), NOW);
@@ -154,7 +154,7 @@ class RecentlyAddedServiceTest {
     var media = recentlyAddedSeries();
 
     assertThat(media.id()).isEqualTo(show.getId());
-    assertThat(media.target()).isEqualTo(show);
+    assertThat(media.item()).isEqualTo(show);
     assertThat(media.episodeCount()).isEqualTo(3);
   }
 
@@ -183,7 +183,7 @@ class RecentlyAddedServiceTest {
     var rows = shelf.page(viewer, libraries.findAll().getFirst(), firstRows(2)).rows();
 
     assertThat(rows)
-        .extracting(row -> row.item().target().getTitle())
+        .extracting(row -> row.item().item().getTitle())
         .containsExactlyInAnyOrder("Sintel", "Inception");
     assertThat(rows).extracting(row -> row.item().addedAt()).containsOnly(clock.instant());
   }
@@ -214,7 +214,7 @@ class RecentlyAddedServiceTest {
     var rows = shelf.page(viewer, library, firstRows(2)).rows();
 
     assertThat(rows)
-        .extracting(row -> row.item().target().getId())
+        .extracting(row -> row.item().item().getId())
         .containsExactly(latest.getId(), earlierSeason.getId());
     assertThat(rows).extracting(row -> row.item().episodeCount()).containsExactly(1, 2);
   }

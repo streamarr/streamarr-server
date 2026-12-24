@@ -12,17 +12,17 @@ import lombok.NonNull;
 public record RecentlyAddedMedia(
     @NonNull UUID id,
     @NonNull Instant addedAt,
-    @NonNull BaseCollectable<?> target,
+    @NonNull BaseCollectable<?> item,
     Integer episodeCount) {
   static RecentlyAddedMedia movie(Movie movie) {
-    return builder().id(movie.getId()).addedAt(movie.getAddedAt()).target(movie).build();
+    return builder().id(movie.getId()).addedAt(movie.getAddedAt()).item(movie).build();
   }
 
-  static RecentlyAddedMedia series(UUID id, EpisodeGroup group, BaseCollectable<?> target) {
+  static RecentlyAddedMedia series(UUID id, EpisodeGroup group, BaseCollectable<?> item) {
     return builder()
         .id(id)
         .addedAt(group.addedAt())
-        .target(target)
+        .item(item)
         .episodeCount(group.episodeCount())
         .build();
   }

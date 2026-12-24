@@ -21,7 +21,7 @@ public record EpisodeGroup(
             Collectors.toMap(Series::getId, show -> show.getAddedAt().minus(Duration.ofDays(1))));
   }
 
-  public UUID targetId(UUID seriesId) {
+  public UUID itemId(UUID seriesId) {
     if (onlyEpisodeId != null) {
       return onlyEpisodeId;
     }

@@ -170,13 +170,11 @@ class RecentlyAddedResolverTest {
       var failed = subscriber.delivered.getFirst();
       assertThat(failed.getErrors())
           .extracting(error -> error.getPath().getLast())
-          .containsExactlyInAnyOrder("media", "edge");
-      assertThat(changeIn(failed)).containsEntry("itemId", id).containsEntry("edge", null);
+          .containsExactly("edge");
+      assertThat(changeIn(failed)).containsEntry("movieOrSeriesId", id).containsEntry("edge", null);
       var current = subscriber.delivered.getLast();
       assertThat(current.getErrors()).isEmpty();
-      assertThat(changeIn(current))
-          .containsEntry("media", Map.of("id", id))
-          .containsEntry("edge", Map.of("node", Map.of("id", id)));
+      assertThat(changeIn(current)).containsEntry("edge", Map.of("node", Map.of("id", id)));
     }
   }
 
@@ -219,8 +217,7 @@ class RecentlyAddedResolverTest {
             """
             subscription {
               recentlyAddedMediaChanged(libraryId: "%s") {
-                itemId
-                media { id }
+                movieOrSeriesId
                 edge { node { id } }
               }
             }

@@ -10,23 +10,23 @@ type RecentlyAddedEdge implements OrderedEdge {
 }
 
 type RecentlyAddedMedia {
-    "The movie or series id, independent of the current target."
+    "The movie or series id, which stays the same whichever item is new."
     id: ID!
     addedAt: String!
-    target: RecentlyAddedTarget
+    "The movie, or the episode, season or series that holds all the new episodes."
+    item: RecentlyAddedItem
     episodeCount: Int
 }
 
-union RecentlyAddedTarget = Movie | Series | Season | Episode
+union RecentlyAddedItem = Movie | Series | Season | Episode
 
 type RecentlyAddedMediaChange {
     libraryId: ID!
-    itemId: ID!
-    media: RecentlyAddedMedia
+    movieOrSeriesId: ID!
     """
     The current query edge. An explicit null edge without errors removes only shelf
-    membership. Preserve cached state on field errors. Only libraryItemRemoved
-    evicts the item. The item id stays stable when the target changes.
+    membership. Preserve cached state on field errors or a null node. Only
+    libraryItemRemoved evicts the movie or series.
     """
     edge: RecentlyAddedEdge
 }

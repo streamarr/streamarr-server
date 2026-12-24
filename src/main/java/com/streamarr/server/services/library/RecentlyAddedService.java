@@ -72,13 +72,13 @@ public class RecentlyAddedService {
             .map(EpisodeGroup::onlySeasonId)
             .filter(Objects::nonNull)
             .toList();
-    var targets = new HashMap<UUID, BaseCollectable<?>>();
-    shows.forEach(show -> targets.put(show.getId(), show));
-    episodes.findAllById(episodeIds).forEach(episode -> targets.put(episode.getId(), episode));
-    seasons.findAllById(seasonIds).forEach(season -> targets.put(season.getId(), season));
+    var items = new HashMap<UUID, BaseCollectable<?>>();
+    shows.forEach(show -> items.put(show.getId(), show));
+    episodes.findAllById(episodeIds).forEach(episode -> items.put(episode.getId(), episode));
+    seasons.findAllById(seasonIds).forEach(season -> items.put(season.getId(), season));
     var bySeriesId = new HashMap<UUID, RecentlyAddedMedia>();
     groups.forEach((id, group) ->
-        bySeriesId.put(id, RecentlyAddedMedia.series(id, group, targets.get(group.targetId(id)))));
+        bySeriesId.put(id, RecentlyAddedMedia.series(id, group, items.get(group.itemId(id)))));
     return bySeriesId;
   }
 

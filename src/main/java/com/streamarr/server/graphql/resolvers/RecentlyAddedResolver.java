@@ -64,14 +64,14 @@ public class RecentlyAddedResolver {
     return new ListIdentity("recently-added", List.of(libraryId, profileId));
   }
 
-  @DgsTypeResolver(name = "RecentlyAddedTarget")
-  public String target(Object item) {
+  @DgsTypeResolver(name = "RecentlyAddedItem")
+  public String itemType(Object item) {
     return switch (item) {
       case Movie _ -> "Movie";
       case Episode _ -> "Episode";
       case Season _ -> "Season";
       case Series _ -> "Series";
-      default -> throw new IllegalArgumentException("Unknown Recently added target");
+      default -> throw new IllegalArgumentException("Unknown Recently added item");
     };
   }
 
@@ -113,10 +113,6 @@ public class RecentlyAddedResolver {
 
   public record RecentlyAddedMediaChange(
       UUID libraryId,
-      UUID itemId,
-      CompletableFuture<Optional<OrderedEdge<RecentlyAddedMedia>>> edge) {
-    public CompletableFuture<Optional<RecentlyAddedMedia>> media() {
-      return edge.thenApply(shown -> shown.map(OrderedEdge::node));
-    }
-  }
+      UUID movieOrSeriesId,
+      CompletableFuture<Optional<OrderedEdge<RecentlyAddedMedia>>> edge) {}
 }

@@ -126,7 +126,7 @@ class RecentlyAddedQueryIT extends AbstractIntegrationTest {
       var query =
           """
           { library(id:"%s") { recentlyAdded(first:1, after:%s) {
-            edges { cursor orderKey node { __typename id addedAt episodeCount target { ... on Movie {id addedAt} } } }
+            edges { cursor orderKey node { __typename id addedAt episodeCount item { ... on Movie {id addedAt} } } }
             pageInfo { hasNextPage }
           } } }
           """;
@@ -137,8 +137,8 @@ class RecentlyAddedQueryIT extends AbstractIntegrationTest {
       assertThat(edge.at("/node/__typename").asString()).isEqualTo("RecentlyAddedMedia");
       assertThat(edge.at("/node/id").asString()).isEqualTo(movie.getId().toString());
       assertThat(edge.at("/node/addedAt").asString()).isEqualTo(time.toString());
-      assertThat(edge.at("/node/target/addedAt").asString()).isEqualTo(time.toString());
-      assertThat(edge.at("/node/target/id").asString()).isEqualTo(movie.getId().toString());
+      assertThat(edge.at("/node/item/addedAt").asString()).isEqualTo(time.toString());
+      assertThat(edge.at("/node/item/id").asString()).isEqualTo(movie.getId().toString());
       assertThat(edge.at("/node/episodeCount").isNull()).isTrue();
       assertThat(edge.path("orderKey").asString()).isNotBlank();
       assertThat(result.at("/data/library/recentlyAdded/pageInfo/hasNextPage").asBoolean())
@@ -174,7 +174,7 @@ class RecentlyAddedQueryIT extends AbstractIntegrationTest {
               auth.profileBearer(identity),
               """
               { library(id:"%s") { recentlyAdded(first:2) {
-                edges { node { id addedAt episodeCount target { ... on Episode {id addedAt season {addedAt series {addedAt}}} } } }
+                edges { node { id addedAt episodeCount item { ... on Episode {id addedAt season {addedAt series {addedAt}}} } } }
               } } }
               """
                   .formatted(library.getId()));
@@ -182,8 +182,8 @@ class RecentlyAddedQueryIT extends AbstractIntegrationTest {
       var media = result.at("/data/library/recentlyAdded/edges/0/node");
       assertThat(media.path("id").asString()).isEqualTo(show.getId().toString());
       assertThat(media.path("episodeCount").asInt()).isOne();
-      assertThat(media.at("/target/id").asString()).isEqualTo(episode.getId().toString());
-      for (var parent : List.of("", "/target", "/target/season", "/target/season/series")) {
+      assertThat(media.at("/item/id").asString()).isEqualTo(episode.getId().toString());
+      for (var parent : List.of("", "/item", "/item/season", "/item/season/series")) {
         assertThat(media.at(parent + "/addedAt").asString()).as(parent).isEqualTo(time.toString());
       }
     } finally {
@@ -215,8 +215,8 @@ class RecentlyAddedQueryIT extends AbstractIntegrationTest {
   }
 
   @Test
-  @DisplayName("Should page Season and Series targets by title and ID when arrival times tie")
-  void shouldPageSeasonAndSeriesTargetsByTitleAndIdWhenArrivalTimesTie() {
+  @DisplayName("Should page Season and Series items by title and ID when arrival times tie")
+  void shouldPageSeasonAndSeriesItemsByTitleAndIdWhenArrivalTimesTie() {
     var library = libraries.saveAndFlush(LibraryFixtureCreator.buildFakeSeriesLibrary());
     var time = Instant.parse("2020-06-01T12:00:00Z");
     var last = newSeries(library, "Zulu", time);
@@ -240,7 +240,7 @@ class RecentlyAddedQueryIT extends AbstractIntegrationTest {
       var query =
           """
           { library(id:"%s") { recentlyAdded(first:1, after:%s) {
-            edges { cursor orderKey node { id episodeCount target {
+            edges { cursor orderKey node { id episodeCount item {
               __typename ... on Season {id} ... on Series {id}
             } } }
             pageInfo { hasNextPage }
@@ -248,20 +248,20 @@ class RecentlyAddedQueryIT extends AbstractIntegrationTest {
           """;
       var after = "null";
       var keys = new ArrayList<String>();
-      for (var target : expected) {
+      for (var item : expected) {
         var result = http.execute(bearer, query.formatted(library.getId(), after));
         assertThat(result.has("errors")).as(result.toPrettyString()).isFalse();
         var page = result.at("/data/library/recentlyAdded");
         assertThat(page.path("edges")).hasSize(1);
         var edge = page.at("/edges/0");
-        var show = target instanceof Season season ? season.getSeries() : last;
+        var show = item instanceof Season season ? season.getSeries() : last;
         assertThat(edge.at("/node/id").asString()).isEqualTo(show.getId().toString());
         assertThat(edge.at("/node/episodeCount").asInt()).isEqualTo(2);
-        assertThat(edge.at("/node/target/__typename").asString())
-            .isEqualTo(target instanceof Season ? "Season" : "Series");
-        assertThat(edge.at("/node/target/id").asString()).isEqualTo(target.getId().toString());
+        assertThat(edge.at("/node/item/__typename").asString())
+            .isEqualTo(item instanceof Season ? "Season" : "Series");
+        assertThat(edge.at("/node/item/id").asString()).isEqualTo(item.getId().toString());
         assertThat(page.at("/pageInfo/hasNextPage").asBoolean())
-            .isEqualTo(!target.equals(expected.getLast()));
+            .isEqualTo(!item.equals(expected.getLast()));
         keys.add(edge.path("orderKey").asString());
         after = edge.path("cursor").toString();
       }
@@ -342,7 +342,7 @@ class RecentlyAddedQueryIT extends AbstractIntegrationTest {
 
     var edges = shelfEdges(library);
 
-    assertThat(edges.valueStream().map(edge -> edge.at("/node/target/id").asString()))
+    assertThat(edges.valueStream().map(edge -> edge.at("/node/item/id").asString()))
         .containsExactly(second.getId().toString(), first.getId().toString());
     assertThat(edges.valueStream().map(edge -> edge.at("/node/episodeCount").asInt()))
         .containsExactly(1, 1);
@@ -357,7 +357,7 @@ class RecentlyAddedQueryIT extends AbstractIntegrationTest {
               auth.profileBearer(identity),
               """
               { library(id:"%s") { recentlyAdded(first:2) {
-                edges { node { episodeCount target {
+                edges { node { episodeCount item {
                   ... on Episode { id } ... on Season { id } ... on Series { id }
                 } } }
               } } }
@@ -371,8 +371,8 @@ class RecentlyAddedQueryIT extends AbstractIntegrationTest {
   }
 
   @Test
-  @DisplayName("Should target the only playable episode when its neighbor lost its last file")
-  void shouldTargetTheOnlyPlayableEpisodeWhenItsNeighborLostItsLastFile() {
+  @DisplayName("Should show the only playable episode when its neighbor lost its last file")
+  void shouldShowTheOnlyPlayableEpisodeWhenItsNeighborLostItsLastFile() {
     var library = libraries.saveAndFlush(LibraryFixtureCreator.buildFakeSeriesLibrary());
     var time = Instant.parse("2020-06-01T12:00:00Z");
     var season = newSeason(newSeries(library, "Night", time), 1);
@@ -390,6 +390,6 @@ class RecentlyAddedQueryIT extends AbstractIntegrationTest {
 
     assertThat(edges.size()).isOne();
     assertThat(edges.at("/0/node/episodeCount").asInt()).isOne();
-    assertThat(edges.at("/0/node/target/id").asString()).isEqualTo(playable.getId().toString());
+    assertThat(edges.at("/0/node/item/id").asString()).isEqualTo(playable.getId().toString());
   }
 }
