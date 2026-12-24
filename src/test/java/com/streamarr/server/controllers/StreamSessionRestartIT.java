@@ -24,6 +24,7 @@ import com.streamarr.server.domain.streaming.EncoderBackend;
 import com.streamarr.server.domain.streaming.ExecutionTargetId;
 import com.streamarr.server.domain.streaming.MediaProbe;
 import com.streamarr.server.domain.streaming.NetworkRoute;
+import com.streamarr.server.domain.streaming.StreamSession;
 import com.streamarr.server.domain.streaming.StreamSessionRegistration;
 import com.streamarr.server.domain.streaming.StreamSessionSubtitles;
 import com.streamarr.server.domain.streaming.TranscodeFailure;
@@ -600,6 +601,33 @@ class StreamSessionRestartIT extends AbstractIntegrationTest {
         .extracting(URI::getPath)
         .isEqualTo(copyAlone.streamUrl().resolve("stream.m3u8").getPath());
     assertThat(playlistsAfterTheRestart).isEqualTo(playlists);
+  }
+
+  // The client recovers in a new playback session once its request for the lower variant fails.
+  @Test
+  @DisplayName(
+      "Should serve the copy and refuse the lower variant when the lower variant fails for good"
+          + " after the stream session started again")
+  void shouldServeTheCopyWhenALowerVariantFailsForGoodAfterTheStreamSessionStartedAgain()
+      throws Exception {
+    var playing = play(VideoQuality.AUTO);
+    var copy = segmentOf(playing, StreamSession.defaultVariant(), 0);
+    var lowerVariant = segmentOf(playing, "720p", 0);
+    var laterInTheLowerVariant = segmentOf(playing, "720p", 1);
+    stop(playing);
+    var failedJob = jobServing(lowerVariant);
+
+    failTerminally(failedJob);
+
+    assertThat(segmentRequest(laterInTheLowerVariant))
+        .succeedsWithin(ANSWER_TIMEOUT)
+        .extracting(HttpResponse::statusCode)
+        .isEqualTo(503);
+    assertThat(jobServing(copy))
+        .satisfies(copyJob -> {
+          assertThat(copyJob.registration()).isEqualTo(failedJob.registration());
+          assertThat(copyJob.transcodeDecision().transcodeMode().copiesVideo()).isTrue();
+        });
   }
 
   @ParameterizedTest
@@ -1365,7 +1393,8 @@ class StreamSessionRestartIT extends AbstractIntegrationTest {
 
   // A worker's report of a terminal failure, as the worker session receives it.
   private void failTerminally(TranscodeRequest job) {
-    FAKE_EXECUTOR.failTerminally(job.registration(), TranscodeFailure.OUTPUT_MISMATCH);
+    FAKE_EXECUTOR.failTerminally(
+        job.registration(), job.variantLabel(), TranscodeFailure.OUTPUT_MISMATCH);
     eventPublisher.publishEvent(
         TerminalTranscodeFailureEvent.builder()
             .registration(job.registration())
