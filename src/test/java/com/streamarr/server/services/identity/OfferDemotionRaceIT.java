@@ -217,6 +217,41 @@ class OfferDemotionRaceIT extends AbstractIntegrationTest {
   }
 
   /**
+   * The disable holds the issuer's Account and waits on the issuer's session, before it invalidates
+   * the issuer's codes. An offer that held the code while it waits for the Account would deadlock
+   * with it.
+   */
+  @Test
+  @DisplayName("Should refuse the offer when the issuer of its code is disabled first")
+  void shouldRefuseTheOfferWhenTheIssuerOfItsCodeIsDisabledFirst() throws Exception {
+    var kai = steps.profileManagedBy("Kai", sam, sam);
+    var code = authTestSupport.shareCodeFor(riversideAdmin);
+    var sessionOfTheIssuer =
+        RowLockTarget.builder()
+            .dataSource(dataSource)
+            .table("auth_session")
+            .rowId(riversideAdmin.session().getId())
+            .build();
+
+    Outcome<?, ?> disabled;
+    Outcome<ProfileHouseholdShare, ShareRejections.Offer> offered;
+    try (var executor = TestFixtureWork.newExecutorRunningAsTestFixtureActor();
+        var session = lockRow(sessionOfTheIssuer)) {
+      var disabling = executor.submit(() -> disable(riversideAdmin));
+      awaitWaitersBehind(jdbcTemplate, session.backendPid(), 1);
+      var offering = executor.submit(() -> tryOffer(kai, code));
+      awaitWaitersBehind(jdbcTemplate, session.backendPid(), 2);
+
+      session.release();
+      disabled = disabling.get(10, TimeUnit.SECONDS);
+      offered = offering.get(10, TimeUnit.SECONDS);
+    }
+
+    assertThat(disabled).isInstanceOf(Outcome.Accepted.class);
+    assertThat(offered).isEqualTo(Outcome.rejected(new ShareCodeRejections.ShareCodeRefused()));
+  }
+
+  /**
    * The Account's move makes it Lakeside's HouseholdAdmin and waits on its Personal Profile. The
    * test's SHARE lock on the Account table holds the demotion's write behind the move, so the offer
    * tells the Account and commits before the demotion changes the role, now in Lakeside.
@@ -272,16 +307,25 @@ class OfferDemotionRaceIT extends AbstractIntegrationTest {
 
   /** Sam offers the Profile with the code, to the Household the code is for. */
   private ProfileHouseholdShare offer(Profile profile, String code) {
-    return sharing
-        .offerProfileShare(
-            authTestSupport.identityOf(sam),
-            profile.getId(),
-            ShareCodeCommand.builder().code(code).ipAddress(ShareSteps.IP_ADDRESS).build())
+    return tryOffer(profile, code)
         .fold(
             share -> share,
             rejection -> {
               throw new IllegalStateException("The offer was refused: " + rejection);
             });
+  }
+
+  private Outcome<ProfileHouseholdShare, ShareRejections.Offer> tryOffer(
+      Profile profile, String code) {
+    return sharing.offerProfileShare(
+        authTestSupport.identityOf(sam),
+        profile.getId(),
+        ShareCodeCommand.builder().code(code).ipAddress(ShareSteps.IP_ADDRESS).build());
+  }
+
+  private Outcome<?, ?> disable(TestIdentity account) {
+    return accountAdministration.disableAccount(
+        authTestSupport.freshIdentityOf(serverAdmin), account.account().getId());
   }
 
   /** A ServerAdmin moves the Account to Lakeside; it keeps a visitor share where it was. */
