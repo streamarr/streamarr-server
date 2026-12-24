@@ -132,8 +132,9 @@ public interface UserAccountRepositoryCustom {
   boolean tryRename(UUID accountId, String displayName);
 
   /**
-   * Writes the password hash and the audit columns, nothing else; a reset must not overwrite
-   * unrelated concurrent changes.
+   * Stores a new password's hash, starts its password revision and returns that revision. Every
+   * other column stays, and so does the revision when login only upgrades the hash of the same
+   * password. Fails when the Account does not exist.
    */
-  boolean trySetPasswordHash(UUID accountId, String passwordHash);
+  UUID replacePassword(UUID accountId, String passwordHash);
 }

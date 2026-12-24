@@ -182,14 +182,15 @@ public class FakeUserAccountRepository extends FakeJpaRepository<UserAccount>
   }
 
   @Override
-  public boolean trySetPasswordHash(UUID accountId, String passwordHash) {
-    return transition(
-        accountId,
-        _ -> true,
-        account -> {
-          account.setPasswordHash(passwordHash);
-          account.setPasswordRevision(UUID.randomUUID());
-        });
+  public UUID replacePassword(UUID accountId, String passwordHash) {
+    var account =
+        findById(accountId)
+            .orElseThrow(() ->
+                new IllegalStateException(
+                    "Password write for Account %s changed no row".formatted(accountId)));
+    account.setPasswordHash(passwordHash);
+    account.setPasswordRevision(UUID.randomUUID());
+    return account.getPasswordRevision();
   }
 
   private boolean transition(

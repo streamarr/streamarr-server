@@ -6,7 +6,6 @@ import com.streamarr.server.repositories.auth.AuthSessionRepository;
 import com.streamarr.server.repositories.auth.RefreshTokenRepository;
 import com.streamarr.server.repositories.auth.UserAccountRepository;
 import java.time.Clock;
-import java.util.UUID;
 import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -38,9 +37,8 @@ public class PasswordChangeCompletionService {
             .filter(session -> session.mayManagePasswordOf(command.accountId()))
             .orElseThrow(AuthenticationRequiredException::new);
 
-    account.setPasswordHash(command.newPasswordHash());
-    account.setPasswordRevision(UUID.randomUUID());
-    accountRepository.save(account);
+    accountRepository.replacePassword(account.getId(), command.newPasswordHash());
+    accountRepository.refresh(account);
 
     var changedAt = clock.instant();
     sessionRepository

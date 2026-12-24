@@ -117,11 +117,7 @@ public class PasswordResetService {
   }
 
   private String replacePassword(UUID accountId, String hash) {
-    if (!userAccountRepository.trySetPasswordHash(accountId, hash)) {
-      throw new IllegalStateException(
-          "Password write for locked Account %s changed no row".formatted(accountId));
-    }
-
+    userAccountRepository.replacePassword(accountId, hash);
     var proof = opaqueCodes.issue().code();
     credentialAttempts.protectLogin(accountId, proof);
     authSessionRepository.revokeAllForAccount(

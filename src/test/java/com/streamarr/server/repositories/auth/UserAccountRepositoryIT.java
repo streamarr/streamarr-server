@@ -1,16 +1,19 @@
 package com.streamarr.server.repositories.auth;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 import com.streamarr.server.AbstractIntegrationTest;
 import java.util.List;
 import java.util.Map;
+import java.util.UUID;
 import org.jooq.DSLContext;
 import org.jooq.impl.DSL;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.dao.InvalidDataAccessApiUsageException;
 
 @Tag("IntegrationTest")
 @DisplayName("User Account Repository Integration Tests")
@@ -23,6 +26,16 @@ class UserAccountRepositoryIT extends AbstractIntegrationTest {
   @DisplayName("Should read no Accounts when no Households are requested")
   void shouldReadNoAccountsWhenNoHouseholdsAreRequested() {
     assertThat(repository.rowsBeyond(Map.of())).isEmpty();
+  }
+
+  @Test
+  @DisplayName("Should fail without a new password revision when the Account does not exist")
+  void shouldFailWithoutNewPasswordRevisionWhenAccountDoesNotExist() {
+    var missing = UUID.randomUUID();
+
+    assertThatThrownBy(() -> repository.replacePassword(missing, "hash"))
+        .isInstanceOf(InvalidDataAccessApiUsageException.class)
+        .hasMessageContaining(missing.toString());
   }
 
   @Test

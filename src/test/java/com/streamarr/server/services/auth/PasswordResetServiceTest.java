@@ -25,7 +25,6 @@ import com.streamarr.server.fixtures.AccountFixture;
 import com.streamarr.server.properties.CredentialCodeProperties;
 import java.time.Duration;
 import java.time.Instant;
-import java.util.UUID;
 import java.util.concurrent.atomic.AtomicReference;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
@@ -53,7 +52,23 @@ class PasswordResetServiceTest {
 
   private final FakeSecurityAuditEventRepository audit = new FakeSecurityAuditEventRepository();
   private final RecoveryCodeIssuer issuer = new RecoveryCodeIssuer(accounts, audit, opaqueCodes);
-  private final PasswordResetService service = serviceUsing(accounts);
+  private final PasswordResetService service =
+      new PasswordResetService(
+          resetCodes,
+          accounts,
+          sessions,
+          opaqueCodes,
+          issuer,
+          audit,
+          credentialAttempts.gate(clock),
+          new PlainPasswordEncoder(),
+          new TransactionTemplate(new FakeTransactionManager()),
+          CredentialCodeProperties.builder()
+              .invitationTtl(Duration.ofDays(7))
+              .passwordResetTtl(Duration.ofHours(1))
+              .replacementLockTimeout(Duration.ofSeconds(5))
+              .build(),
+          clock);
 
   private UserAccount account;
 
@@ -94,18 +109,6 @@ class PasswordResetServiceTest {
                       .build());
           assertThat(attempt.result()).isEqualTo(CredentialAttemptResult.SUCCEEDED);
         });
-  }
-
-  @Test
-  @DisplayName("Should fail loudly when the locked Account rejects the password write")
-  void shouldFailLoudlyWhenLockedAccountRejectsPasswordWrite() {
-    var serviceRefusingPasswordWrite =
-        serviceUsing(new PasswordWriteRefusingUserAccountRepository());
-    var code = pendingCode().code();
-
-    assertThatThrownBy(() -> redeem(serviceRefusingPasswordWrite, code, "new password"))
-        .isInstanceOf(IllegalStateException.class)
-        .hasMessageContaining(account.getId().toString());
   }
 
   @Test
@@ -212,31 +215,8 @@ class PasswordResetServiceTest {
     assertThat(accounts.findById(account.getId()).orElseThrow().getPasswordHash()).isEqualTo("old");
   }
 
-  private PasswordResetService serviceUsing(FakeUserAccountRepository accountRepository) {
-    return new PasswordResetService(
-        resetCodes,
-        accountRepository,
-        sessions,
-        opaqueCodes,
-        new RecoveryCodeIssuer(accountRepository, audit, opaqueCodes),
-        audit,
-        credentialAttempts.gate(clock),
-        new PlainPasswordEncoder(),
-        new TransactionTemplate(new FakeTransactionManager()),
-        CredentialCodeProperties.builder()
-            .invitationTtl(Duration.ofDays(7))
-            .passwordResetTtl(Duration.ofHours(1))
-            .replacementLockTimeout(Duration.ofSeconds(5))
-            .build(),
-        clock);
-  }
-
   private void redeem(String code, String newPassword) {
-    redeem(service, code, newPassword);
-  }
-
-  private static void redeem(PasswordResetService target, String code, String newPassword) {
-    target.redeem(
+    service.redeem(
         RedeemPasswordResetCommand.builder()
             .code(code)
             .newPassword(newPassword)
@@ -255,19 +235,6 @@ class PasswordResetServiceTest {
             .secretDigest(issued.digest())
             .build());
     return issued;
-  }
-
-  /** The row is locked two statements earlier, so a zero-row password write cannot happen. */
-  private final class PasswordWriteRefusingUserAccountRepository extends FakeUserAccountRepository {
-
-    private PasswordWriteRefusingUserAccountRepository() {
-      save(account);
-    }
-
-    @Override
-    public boolean trySetPasswordHash(UUID accountId, String passwordHash) {
-      return false;
-    }
   }
 
   @Test

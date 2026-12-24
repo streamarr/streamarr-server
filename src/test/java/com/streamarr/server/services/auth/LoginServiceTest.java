@@ -554,10 +554,7 @@ class LoginServiceTest {
     var pending = IntStream.range(0, 5).mapToObj(_ -> gate.reserve(old)).toList();
 
     var replacement = "the newly verified passphrase";
-    assertThat(
-            userAccountRepository.trySetPasswordHash(
-                account.getId(), serviceEncoder.encode(replacement)))
-        .isTrue();
+    userAccountRepository.replacePassword(account.getId(), serviceEncoder.encode(replacement));
     pending.forEach(attempt -> gate.complete(attempt, CredentialAttemptResult.FAILED));
 
     var result =

@@ -41,6 +41,7 @@ import javax.crypto.spec.SecretKeySpec;
 import lombok.RequiredArgsConstructor;
 import org.jooq.Condition;
 import org.jooq.DSLContext;
+import org.jooq.Record1;
 import org.jooq.Record2;
 import org.jooq.Records;
 import org.jooq.SelectConditionStep;
@@ -252,13 +253,16 @@ public class UserAccountRepositoryCustomImpl implements UserAccountRepositoryCus
   }
 
   @Override
-  public boolean trySetPasswordHash(UUID accountId, String passwordHash) {
+  public UUID replacePassword(UUID accountId, String passwordHash) {
     return dsl.update(USER_ACCOUNT)
-            .set(USER_ACCOUNT.PASSWORD_HASH, passwordHash)
-            .set(USER_ACCOUNT.PASSWORD_REVISION, UUID.randomUUID())
-            .where(USER_ACCOUNT.ID.eq(accountId))
-            .execute()
-        == 1;
+        .set(USER_ACCOUNT.PASSWORD_HASH, passwordHash)
+        .set(USER_ACCOUNT.PASSWORD_REVISION, UUID.randomUUID())
+        .where(USER_ACCOUNT.ID.eq(accountId))
+        .returningResult(USER_ACCOUNT.PASSWORD_REVISION)
+        .fetchOptional(Record1::value1)
+        .orElseThrow(() ->
+            new IllegalStateException(
+                "Password write for Account %s changed no row".formatted(accountId)));
   }
 
   private <V> boolean transition(
