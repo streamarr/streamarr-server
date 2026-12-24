@@ -3,11 +3,13 @@ package com.streamarr.server.services.auth;
 import com.streamarr.server.domain.auth.CredentialAttemptMetadata;
 import com.streamarr.server.domain.auth.CredentialKind;
 import com.streamarr.server.domain.auth.PasswordResetCode;
+import com.streamarr.server.domain.auth.SecurityAuditEntry;
 import com.streamarr.server.domain.auth.SessionRevocationReason;
 import com.streamarr.server.exceptions.InvalidOneTimeCodeException;
 import com.streamarr.server.properties.CredentialCodeProperties;
 import com.streamarr.server.repositories.auth.AuthSessionRepository;
 import com.streamarr.server.repositories.auth.PasswordResetCodeRepository;
+import com.streamarr.server.repositories.auth.SecurityAuditEventRepository;
 import com.streamarr.server.repositories.auth.UserAccountRepository;
 import java.time.Clock;
 import java.util.Set;
@@ -28,39 +30,46 @@ public class PasswordResetService {
   private final UserAccountRepository userAccountRepository;
   private final AuthSessionRepository authSessionRepository;
   private final OpaqueOneTimeCodes opaqueCodes;
+  private final SecurityAuditEventRepository audit;
   private final CredentialAttemptGate credentialAttempts;
   private final PasswordEncoder passwordEncoder;
+  private final KnownClientTokenService knownClientTokens;
   private final TransactionTemplate transactionTemplate;
   private final CredentialCodeProperties properties;
   private final Clock clock;
 
-  public void redeem(RedeemPasswordResetCommand command) {
+  public KnownClientToken redeem(RedeemPasswordResetCommand command) {
     var code = resolvePending(command.code(), command.ipAddress());
     var newPasswordHash = passwordEncoder.encode(command.newPassword());
 
-    transactionTemplate.executeWithoutResult(_ -> {
-      var locked =
-          userAccountRepository.lockByIds(
-              Set.of(code.getAccountId()), properties.replacementLockTimeout());
-      if (!locked.contains(code.getAccountId())) {
-        // The code row is deleted with its Account, so the code itself is gone too.
-        throw new InvalidOneTimeCodeException();
-      }
+    var passwordRevision =
+        transactionTemplate.execute(_ -> {
+          var locked =
+              userAccountRepository.lockByIds(
+                  Set.of(code.getAccountId()), properties.replacementLockTimeout());
+          if (!locked.contains(code.getAccountId())) {
+            // The code row is deleted with its Account, so the code itself is gone too.
+            throw new InvalidOneTimeCodeException();
+          }
 
-      var now = clock.instant();
-      if (!resetCodeRepository.markRedeemedIfPendingAndUnexpired(code.getId(), now)) {
-        throw new InvalidOneTimeCodeException();
-      }
+          var now = clock.instant();
+          if (!resetCodeRepository.markRedeemedIfPendingAndUnexpired(code.getId(), now)) {
+            throw new InvalidOneTimeCodeException();
+          }
 
-      if (!userAccountRepository.trySetPasswordHash(code.getAccountId(), newPasswordHash)) {
-        // The Account row is held FOR UPDATE two statements earlier; zero rows is a defect.
-        throw new IllegalStateException(
-            "Password write for locked Account %s changed no row".formatted(code.getAccountId()));
-      }
-
-      authSessionRepository.revokeAllForAccount(
-          code.getAccountId(), SessionRevocationReason.PASSWORD_CHANGE, now);
-    });
+          var revision =
+              userAccountRepository.replacePassword(code.getAccountId(), newPasswordHash);
+          authSessionRepository.revokeAllForAccount(
+              code.getAccountId(), SessionRevocationReason.PASSWORD_CHANGE, now);
+          audit.append(
+              SecurityAuditEntry.builder()
+                  .actorAccountId(code.getAccountId())
+                  .operation("redeemPasswordReset")
+                  .resource("accountId", code.getAccountId())
+                  .build());
+          return revision;
+        });
+    return knownClientTokens.issue(code.getAccountId(), passwordRevision);
   }
 
   private PasswordResetCode resolvePending(String rawCode, String ipAddress) {

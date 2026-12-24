@@ -352,7 +352,8 @@ class PasswordChangeLoginRaceIT extends AbstractIntegrationTest {
     try (var connection = dataSource.getConnection();
         var statement = connection.createStatement()) {
       connection.setAutoCommit(false);
-      statement.execute("LOCK TABLE auth_session IN ACCESS EXCLUSIVE MODE");
+      // SHARE parks the login's insert and still lets the password change read its session.
+      statement.execute("LOCK TABLE auth_session IN SHARE MODE");
       tableLocked.countDown();
       if (!releaseTable.await(10, TimeUnit.SECONDS)) {
         throw new AssertionError("racing login did not release the auth-session table lock");

@@ -47,6 +47,9 @@
             "format": "date-time",
             "type": "string"
           },
+          "knownClientToken": {
+            "type": "string"
+          },
           "refreshToken": {
             "type": "string"
           },
@@ -272,6 +275,9 @@
             "minLength": 1,
             "type": "string"
           },
+          "knownClientToken": {
+            "type": "string"
+          },
           "password": {
             "minLength": 1,
             "type": "string"
@@ -281,6 +287,14 @@
           "email",
           "password"
         ],
+        "type": "object"
+      },
+      "PasswordResetResponse": {
+        "properties": {
+          "knownClientToken": {
+            "type": "string"
+          }
+        },
         "type": "object"
       },
       "ReauthRequest": {
@@ -300,6 +314,10 @@
           "code": {
             "minLength": 1,
             "type": "string"
+          },
+          "cookieMode": {
+            "default": false,
+            "type": "boolean"
           },
           "newPassword": {
             "minLength": 1,
@@ -830,8 +848,15 @@
           "required": true
         },
         "responses": {
-          "204": {
-            "description": "No Content"
+          "200": {
+            "content": {
+              "*/*": {
+                "schema": {
+                  "$ref": "#/components/schemas/PasswordResetResponse"
+                }
+              }
+            },
+            "description": "OK"
           },
           "default": {
             "content": {

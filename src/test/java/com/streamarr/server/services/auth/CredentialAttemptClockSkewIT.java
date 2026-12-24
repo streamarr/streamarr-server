@@ -56,6 +56,7 @@ class CredentialAttemptClockSkewIT extends AbstractIntegrationTest {
         CredentialAttemptMetadata.builder()
             .kind(CredentialKind.ACCOUNT_LOGIN)
             .accountId(UUID.randomUUID())
+            .credentialId(UUID.randomUUID())
             .ipAddress("192.0.2.98")
             .build();
     gate.attempt(metadata, () -> "verified");

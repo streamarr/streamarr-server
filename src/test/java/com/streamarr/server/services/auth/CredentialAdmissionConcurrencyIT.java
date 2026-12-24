@@ -16,7 +16,10 @@ import com.streamarr.server.repositories.auth.CredentialAttemptRepository;
 import com.streamarr.server.repositories.auth.UserAccountRepository;
 import com.streamarr.server.support.AuthTestSupport;
 import com.streamarr.server.support.TestFixtureWork;
+import java.sql.Connection;
+import java.sql.SQLException;
 import java.time.Duration;
+import java.util.List;
 import java.util.UUID;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.TimeUnit;
@@ -38,6 +41,7 @@ class CredentialAdmissionConcurrencyIT extends AbstractIntegrationTest {
 
   @Autowired private AuthTestSupport fixtures;
   @Autowired private LoginService login;
+  @Autowired private KnownClientTokenService knownClientTokens;
   @Autowired private LoginCompletionService completion;
   @Autowired private UserAccountRepository accounts;
   @Autowired private AuthSessionRepository sessions;
@@ -71,21 +75,9 @@ class CredentialAdmissionConcurrencyIT extends AbstractIntegrationTest {
     var failedIds =
         jdbc.queryForList(
             "SELECT id FROM credential_attempt WHERE account_id = ?", UUID.class, account.getId());
-    var admittedOrBlocked = new CountDownLatch(2);
-    var releaseVerification = new CountDownLatch(1);
-    var probe = new PausedPasswordEncoder(encoder, admittedOrBlocked, releaseVerification);
-    var first = instance(probe);
-    var second = instance(probe);
-    var correct = command(fixtures.password());
-
     try (var executor = TestFixtureWork.newExecutorRunningAsTestFixtureActor();
         var holder = dataSource.getConnection()) {
-      holder.setAutoCommit(false);
-      try (var statement = holder.createStatement()) {
-        // SHARE permits history reads but parks the insert before it can consume the final slot.
-        statement.execute("LOCK TABLE credential_attempt IN SHARE MODE");
-      }
-
+      lockJournal(holder);
       var holderPid = backendPid(holder);
       // The scheduled sweep can fire while the lock is held, and its DELETE queues behind it too.
       // At least one: the scheduled run may queue beside this one.
@@ -93,31 +85,9 @@ class CredentialAdmissionConcurrencyIT extends AbstractIntegrationTest {
       await()
           .atMost(Duration.ofSeconds(5))
           .until(() -> waitersBehind(jdbc, holderPid, RETENTION_DELETE) >= 1);
-      var one = executor.submit(() -> tryLogin(first, correct, admittedOrBlocked));
-      var two = executor.submit(() -> tryLogin(second, correct, admittedOrBlocked));
-      try {
-        // Release before the contenders' two-second lock timeout ends either wait.
-        await().atMost(Duration.ofSeconds(5)).until(() -> contendersParked(holderPid));
-        holder.rollback();
-        awaitLatch(admittedOrBlocked);
-        assertThat(
-                jdbc.queryForObject(
-                    "SELECT count(*) FROM credential_attempt WHERE account_id = ?",
-                    Integer.class,
-                    account.getId()))
-            .isEqualTo(5);
-        assertThat(
-                jdbc.queryForObject(
-                    "SELECT count(*) FROM credential_attempt WHERE account_id = ? AND result IS NULL",
-                    Integer.class,
-                    account.getId()))
-            .isEqualTo(1);
-      } finally {
-        holder.rollback();
-        releaseVerification.countDown();
-      }
 
-      assertThat(one.get(10, TimeUnit.SECONDS)).isNotEqualTo(two.get(10, TimeUnit.SECONDS));
+      assertOneOfTwoInstancesLogsIn(command(fixtures.password()), holder);
+
       sweep.get(10, TimeUnit.SECONDS);
     }
 
@@ -129,12 +99,54 @@ class CredentialAdmissionConcurrencyIT extends AbstractIntegrationTest {
                 account.getId()))
         .hasSize(5)
         .containsAll(failedIds);
-    assertThat(
-            jdbc.queryForList(
-                "SELECT result::text FROM credential_attempt WHERE account_id = ? ORDER BY attempted_at",
-                String.class,
-                account.getId()))
+    assertThat(attemptResults())
         .containsExactly("FAILED", "FAILED", "FAILED", "FAILED", "SUCCEEDED");
+  }
+
+  private static void lockJournal(Connection holder) throws SQLException {
+    holder.setAutoCommit(false);
+    try (var statement = holder.createStatement()) {
+      // SHARE permits history reads but parks the insert before it can consume the final slot.
+      statement.execute("LOCK TABLE credential_attempt IN SHARE MODE");
+    }
+  }
+
+  /** The holder's journal lock parks both logins. It ends here, when both of them have started. */
+  private void assertOneOfTwoInstancesLogsIn(LoginCommand correct, Connection holder)
+      throws Exception {
+    var admittedOrBlocked = new CountDownLatch(2);
+    var releaseVerification = new CountDownLatch(1);
+    var probe = new PausedPasswordEncoder(encoder, admittedOrBlocked, releaseVerification);
+    var first = instance(probe);
+    var second = instance(probe);
+    var holderPid = backendPid(holder);
+    try (var executor = TestFixtureWork.newExecutorRunningAsTestFixtureActor()) {
+      var one = executor.submit(() -> tryLogin(first, correct, admittedOrBlocked));
+      var two = executor.submit(() -> tryLogin(second, correct, admittedOrBlocked));
+      try {
+        // Release before the contenders' two-second lock timeout ends either wait.
+        await().atMost(Duration.ofSeconds(5)).until(() -> contendersParked(holderPid));
+        holder.rollback();
+        awaitLatch(admittedOrBlocked);
+        assertThat(attemptResults())
+            .as("one login holds the last slot while its password is checked")
+            .containsExactly("FAILED", "FAILED", "FAILED", "FAILED", null);
+      } finally {
+        holder.rollback();
+        releaseVerification.countDown();
+      }
+
+      assertThat(List.of(one.get(10, TimeUnit.SECONDS), two.get(10, TimeUnit.SECONDS)))
+          .as("one login takes the last slot and the other is refused")
+          .containsExactlyInAnyOrder(true, false);
+    }
+  }
+
+  private List<String> attemptResults() {
+    return jdbc.queryForList(
+        "SELECT result::text FROM credential_attempt WHERE account_id = ? ORDER BY attempted_at",
+        String.class,
+        account.getId());
   }
 
   private boolean contendersParked(int holderPid) {
@@ -148,16 +160,20 @@ class CredentialAdmissionConcurrencyIT extends AbstractIntegrationTest {
         completion,
         passwordEncoder,
         new CredentialAttemptGate(attempts, new StandardCredentialAttemptPolicyProvider()),
-        new PasswordTimingEqualizer(passwordEncoder));
+        new PasswordTimingEqualizer(passwordEncoder),
+        knownClientTokens);
   }
 
   private LoginCommand command(String password) {
+    return commandBuilder(password).build();
+  }
+
+  private LoginCommand.LoginCommandBuilder commandBuilder(String password) {
     return LoginCommand.builder()
         .email(account.getEmail())
         .password(password)
         .deviceName("contender")
-        .ipAddress("192.0.2.37")
-        .build();
+        .ipAddress("192.0.2.37");
   }
 
   private static boolean tryLogin(
@@ -185,5 +201,33 @@ class CredentialAdmissionConcurrencyIT extends AbstractIntegrationTest {
       awaitLatch(release);
       return delegate.matches(rawPassword, encodedPassword);
     }
+  }
+
+  @Test
+  @DisplayName(
+      "Should admit one login when two instances contend for a known client's last attempt slot")
+  void shouldAdmitOneLoginWhenTwoInstancesContendForKnownClientsLastAttemptSlot() throws Exception {
+    account = fixtures.createAccount();
+    var token = List.of(knownClientTokens.issueFor(account).value());
+    var wrong = commandBuilder("wrong").knownClientTokens(token).build();
+    for (var i = 0; i < 4; i++) {
+      assertThatThrownBy(() -> login.login(wrong)).isInstanceOf(InvalidCredentialsException.class);
+    }
+
+    var correct = commandBuilder(fixtures.password()).knownClientTokens(token).build();
+    try (var holder = dataSource.getConnection()) {
+      lockJournal(holder);
+      assertOneOfTwoInstancesLogsIn(correct, holder);
+    }
+
+    assertThat(
+            jdbc.queryForList(
+                """
+                SELECT result::text FROM credential_attempt
+                WHERE account_id = ? AND known_client_id IS NOT NULL ORDER BY attempted_at
+                """,
+                String.class,
+                account.getId()))
+        .containsExactly("FAILED", "FAILED", "FAILED", "FAILED", "SUCCEEDED");
   }
 }

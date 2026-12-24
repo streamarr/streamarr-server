@@ -1,5 +1,6 @@
 package com.streamarr.server.properties;
 
+import jakarta.validation.constraints.AssertTrue;
 import jakarta.validation.constraints.NotNull;
 import java.time.Duration;
 import java.util.List;
@@ -24,6 +25,7 @@ public record AuthTokenProperties(
     @NotNull @DurationMin(seconds = 0, inclusive = false) @DurationMax(minutes = 15)
         Duration accessTokenTtl,
     @NotNull @DurationMin(seconds = 0, inclusive = false) Duration refreshTokenTtl,
+    @NotNull Duration knownClientTokenTtl,
     @NotNull @DurationMin Duration rotationGrace,
     @DurationMin(seconds = 0, inclusive = false) @DurationMax(minutes = 15)
         Duration reauthenticationWindow) {
@@ -32,10 +34,15 @@ public record AuthTokenProperties(
   private static final String DEFAULT_AUDIENCE = "streamarr";
 
   private static final Duration DEFAULT_REAUTHENTICATION_WINDOW = Duration.ofMinutes(5);
+  private static final Duration DEFAULT_KNOWN_CLIENT_TOKEN_TTL = Duration.ofDays(365);
 
   public AuthTokenProperties {
     if (issuer == null || issuer.isBlank()) {
       issuer = DEFAULT_ISSUER;
+    }
+
+    if (knownClientTokenTtl == null) {
+      knownClientTokenTtl = DEFAULT_KNOWN_CLIENT_TOKEN_TTL;
     }
 
     if (reauthenticationWindow == null) {
@@ -47,18 +54,24 @@ public record AuthTokenProperties(
     }
   }
 
+  /** A client whose session ended by expiry must still be known when its owner signs in again. */
+  @AssertTrue(message = "known-client-token-ttl must be longer than the refresh token's lifetime")
+  boolean isKnownClientLongerThanSession() {
+    return refreshTokenTtl == null || knownClientTokenTtl.compareTo(refreshTokenTtl) > 0;
+  }
+
   public static class AuthTokenPropertiesBuilder {
 
     @Override
     public String toString() {
-      return "AuthTokenPropertiesBuilder[signingKey=[REDACTED], accessTokenTtl=%s, refreshTokenTtl=%s, rotationGrace=%s]"
-          .formatted(accessTokenTtl, refreshTokenTtl, rotationGrace);
+      return "AuthTokenPropertiesBuilder[signingKey=[REDACTED], accessTokenTtl=%s, refreshTokenTtl=%s, knownClientTokenTtl=%s, rotationGrace=%s]"
+          .formatted(accessTokenTtl, refreshTokenTtl, knownClientTokenTtl, rotationGrace);
     }
   }
 
   @Override
   public String toString() {
-    return "AuthTokenProperties[signingKey=[REDACTED], accessTokenTtl=%s, refreshTokenTtl=%s, rotationGrace=%s]"
-        .formatted(accessTokenTtl, refreshTokenTtl, rotationGrace);
+    return "AuthTokenProperties[signingKey=[REDACTED], accessTokenTtl=%s, refreshTokenTtl=%s, knownClientTokenTtl=%s, rotationGrace=%s]"
+        .formatted(accessTokenTtl, refreshTokenTtl, knownClientTokenTtl, rotationGrace);
   }
 }

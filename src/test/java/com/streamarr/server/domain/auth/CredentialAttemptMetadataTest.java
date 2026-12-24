@@ -20,6 +20,8 @@ class CredentialAttemptMetadataTest {
   private static final UUID ACCOUNT_ID = UUID.fromString("10000000-0000-0000-0000-000000000001");
   private static final UUID PROFILE_ID = UUID.fromString("20000000-0000-0000-0000-000000000001");
   private static final UUID CREDENTIAL_ID = UUID.fromString("30000000-0000-0000-0000-000000000001");
+  private static final UUID KNOWN_CLIENT_ID =
+      UUID.fromString("40000000-0000-0000-0000-000000000001");
   private static final String IP_ADDRESS = "192.0.2.30";
 
   @Test
@@ -67,6 +69,7 @@ class CredentialAttemptMetadataTest {
     var metadata =
         CredentialAttemptMetadata.builder()
             .kind(CredentialKind.ACCOUNT_PASSWORD_VERIFICATION)
+            .credentialId(CREDENTIAL_ID)
             .ipAddress(IP_ADDRESS);
     assertThatThrownBy(metadata::build)
         .isInstanceOf(IllegalArgumentException.class)
@@ -97,6 +100,7 @@ class CredentialAttemptMetadataTest {
         CredentialAttemptMetadata.builder()
             .kind(CredentialKind.ACCOUNT_LOGIN)
             .accountId(ACCOUNT_ID)
+            .credentialId(CREDENTIAL_ID)
             .profileId(PROFILE_ID)
             .ipAddress(IP_ADDRESS);
     assertThatThrownBy(metadata::build)
@@ -105,14 +109,70 @@ class CredentialAttemptMetadataTest {
   }
 
   @Test
-  @DisplayName("Should accept login metadata when the Account is unresolved")
-  void shouldAcceptLoginMetadataWhenAccountIsUnresolved() {
+  @DisplayName("Should accept a known client when a login names an Account and its password")
+  void shouldAcceptKnownClientWhenLoginNamesAccountAndItsPassword() {
     var metadata =
         CredentialAttemptMetadata.builder()
             .kind(CredentialKind.ACCOUNT_LOGIN)
+            .accountId(ACCOUNT_ID)
+            .credentialId(CREDENTIAL_ID)
+            .knownClientId(KNOWN_CLIENT_ID)
             .ipAddress(IP_ADDRESS);
 
     assertThatCode(metadata::build).doesNotThrowAnyException();
+  }
+
+  @Test
+  @DisplayName("Should reject a known client when a login names no Account")
+  void shouldRejectKnownClientWhenLoginNamesNoAccount() {
+    var metadata =
+        CredentialAttemptMetadata.builder()
+            .kind(CredentialKind.ACCOUNT_LOGIN)
+            .credentialId(CREDENTIAL_ID)
+            .knownClientId(KNOWN_CLIENT_ID)
+            .ipAddress(IP_ADDRESS);
+
+    assertThatThrownBy(metadata::build)
+        .isInstanceOf(IllegalArgumentException.class)
+        .hasMessage("A known client requires accountId");
+  }
+
+  @ParameterizedTest(name = "{0}")
+  @MethodSource("shapesOtherThanLogin")
+  @DisplayName("Should reject a known client when the attempt is not a login")
+  void shouldRejectKnownClientWhenAttemptIsNotLogin(
+      CredentialKind kind, CredentialAttemptMetadata.CredentialAttemptMetadataBuilder metadata) {
+    metadata.knownClientId(KNOWN_CLIENT_ID);
+
+    assertThatThrownBy(metadata::build)
+        .isInstanceOf(IllegalArgumentException.class)
+        .hasMessage(kind + " target must not carry knownClientId");
+  }
+
+  @Test
+  @DisplayName("Should accept a login without an Account when the email is unknown")
+  void shouldAcceptLoginWithoutAccountWhenEmailIsUnknown() {
+    var metadata =
+        CredentialAttemptMetadata.builder()
+            .kind(CredentialKind.ACCOUNT_LOGIN)
+            .credentialId(CREDENTIAL_ID)
+            .ipAddress(IP_ADDRESS);
+
+    assertThatCode(metadata::build).doesNotThrowAnyException();
+  }
+
+  @ParameterizedTest(name = "{0}")
+  @EnumSource(
+      value = CredentialKind.class,
+      names = {"ACCOUNT_LOGIN", "ACCOUNT_PASSWORD_VERIFICATION"})
+  @DisplayName("Should require the password's revision when the kind checks an Account password")
+  void shouldRequirePasswordRevisionWhenKindChecksAccountPassword(CredentialKind kind) {
+    var metadata =
+        CredentialAttemptMetadata.builder().kind(kind).accountId(ACCOUNT_ID).ipAddress(IP_ADDRESS);
+
+    assertThatThrownBy(metadata::build)
+        .isInstanceOf(IllegalArgumentException.class)
+        .hasMessage(kind + " target requires credentialId");
   }
 
   @Test
@@ -134,6 +194,10 @@ class CredentialAttemptMetadataTest {
     assertThatCode(metadata::build).doesNotThrowAnyException();
   }
 
+  private static Stream<Arguments> shapesOtherThanLogin() {
+    return resolvedShapes().filter(shape -> shape.get()[0] != CredentialKind.ACCOUNT_LOGIN);
+  }
+
   private static Stream<Arguments> resolvedShapes() {
     return Stream.of(
         Arguments.of(
@@ -141,12 +205,14 @@ class CredentialAttemptMetadataTest {
             CredentialAttemptMetadata.builder()
                 .kind(CredentialKind.ACCOUNT_LOGIN)
                 .accountId(ACCOUNT_ID)
+                .credentialId(CREDENTIAL_ID)
                 .ipAddress(IP_ADDRESS)),
         Arguments.of(
             CredentialKind.ACCOUNT_PASSWORD_VERIFICATION,
             CredentialAttemptMetadata.builder()
                 .kind(CredentialKind.ACCOUNT_PASSWORD_VERIFICATION)
                 .accountId(ACCOUNT_ID)
+                .credentialId(CREDENTIAL_ID)
                 .ipAddress(IP_ADDRESS)),
         Arguments.of(
             CredentialKind.PROFILE_PIN,
@@ -196,27 +262,12 @@ class CredentialAttemptMetadataTest {
   private static Stream<Arguments> forbiddenIdentifiers() {
     return Stream.of(
         Arguments.of(
-            CredentialKind.ACCOUNT_LOGIN,
-            "credentialId",
-            CredentialAttemptMetadata.builder()
-                .kind(CredentialKind.ACCOUNT_LOGIN)
-                .accountId(ACCOUNT_ID)
-                .credentialId(CREDENTIAL_ID)
-                .ipAddress(IP_ADDRESS)),
-        Arguments.of(
             CredentialKind.ACCOUNT_PASSWORD_VERIFICATION,
             "profileId",
             CredentialAttemptMetadata.builder()
                 .kind(CredentialKind.ACCOUNT_PASSWORD_VERIFICATION)
                 .accountId(ACCOUNT_ID)
                 .profileId(PROFILE_ID)
-                .ipAddress(IP_ADDRESS)),
-        Arguments.of(
-            CredentialKind.ACCOUNT_PASSWORD_VERIFICATION,
-            "credentialId",
-            CredentialAttemptMetadata.builder()
-                .kind(CredentialKind.ACCOUNT_PASSWORD_VERIFICATION)
-                .accountId(ACCOUNT_ID)
                 .credentialId(CREDENTIAL_ID)
                 .ipAddress(IP_ADDRESS)),
         Arguments.of(

@@ -1,6 +1,7 @@
 package com.streamarr.server.controllers.auth;
 
 import com.streamarr.server.properties.AuthTokenProperties;
+import com.streamarr.server.services.auth.KnownClientToken;
 import com.streamarr.server.web.AuthCookiePolicy;
 import com.streamarr.server.web.AuthCookies;
 import java.time.Duration;
@@ -33,12 +34,25 @@ public class AuthCookieWriter {
         REFRESH_COOKIE, rawRefreshToken, REFRESH_PATH, properties.refreshTokenTtl());
   }
 
+  /** Lives as long as its token and outlives a logout, so the next login stays recognized. */
+  public ResponseCookie knownClientCookie(KnownClientToken token) {
+    return withDefaults(
+        AuthCookies.knownClientCookie(token.accountId()),
+        token.value(),
+        AuthCookies.LOGIN_PATH,
+        properties.knownClientTokenTtl());
+  }
+
   public ResponseCookie expiredAccessCookie() {
     return withDefaults(ACCESS_COOKIE, "", "/", Duration.ZERO);
   }
 
   public ResponseCookie expiredRefreshCookie() {
     return withDefaults(REFRESH_COOKIE, "", REFRESH_PATH, Duration.ZERO);
+  }
+
+  public ResponseCookie expiredKnownClientCookie(String name) {
+    return withDefaults(name, "", AuthCookies.LOGIN_PATH, Duration.ZERO);
   }
 
   private ResponseCookie withDefaults(String name, String value, String path, Duration maxAge) {

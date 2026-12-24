@@ -6,6 +6,7 @@ import static com.streamarr.server.jooq.generated.enums.HouseholdRole.valueOf;
 import static com.streamarr.server.jooq.generated.tables.HouseholdGuard.HOUSEHOLD_GUARD;
 import static com.streamarr.server.jooq.generated.tables.Profile.PROFILE;
 import static com.streamarr.server.jooq.generated.tables.ProfileHouseholdShare.PROFILE_HOUSEHOLD_SHARE;
+import static com.streamarr.server.jooq.generated.tables.ServerSettings.SERVER_SETTINGS;
 import static com.streamarr.server.jooq.generated.tables.UserAccount.USER_ACCOUNT;
 import static org.jooq.impl.DSL.lower;
 import static org.jooq.impl.DSL.row;
@@ -17,12 +18,16 @@ import com.streamarr.server.domain.auth.ProfileManagerEligibility;
 import com.streamarr.server.domain.auth.UserAccount;
 import com.streamarr.server.domain.pagination.Row;
 import com.streamarr.server.domain.pagination.Seek;
+import com.streamarr.server.exceptions.ServerSettingsMissingException;
 import com.streamarr.server.jooq.generated.enums.ProfileShareStatus;
 import com.streamarr.server.jooq.generated.tables.records.UserAccountRecord;
 import com.streamarr.server.repositories.JooqQueryHelper;
 import com.streamarr.server.repositories.Keyset;
 import com.streamarr.server.repositories.PostgresTransactionLocks;
 import jakarta.persistence.EntityManager;
+import java.nio.ByteBuffer;
+import java.nio.charset.StandardCharsets;
+import java.security.GeneralSecurityException;
 import java.time.Duration;
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
@@ -31,9 +36,12 @@ import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
 import java.util.UUID;
+import javax.crypto.Mac;
+import javax.crypto.spec.SecretKeySpec;
 import lombok.RequiredArgsConstructor;
 import org.jooq.Condition;
 import org.jooq.DSLContext;
+import org.jooq.Record1;
 import org.jooq.Record2;
 import org.jooq.SelectConditionStep;
 import org.jooq.TableField;
@@ -50,6 +58,26 @@ public class UserAccountRepositoryCustomImpl implements UserAccountRepositoryCus
   @Override
   public void refresh(UserAccount account) {
     entityManager.refresh(account);
+  }
+
+  @Override
+  public UUID unknownEmailLoginTarget(String email) {
+    // Use the same case folding as the Account lookup. Only this pseudonym reaches the journal.
+    var target =
+        dsl.select(SERVER_SETTINGS.UNKNOWN_EMAIL_LOGIN_KEY, lower(DSL.val(email)))
+            .from(SERVER_SETTINGS)
+            .fetchOptional()
+            .orElseThrow(ServerSettingsMissingException::new);
+    try {
+      var mac = Mac.getInstance("HmacSHA256");
+      mac.init(
+          new SecretKeySpec(
+              target.value1().toString().getBytes(StandardCharsets.UTF_8), mac.getAlgorithm()));
+      var bytes = ByteBuffer.wrap(mac.doFinal(target.value2().getBytes(StandardCharsets.UTF_8)));
+      return new UUID(bytes.getLong(), bytes.getLong());
+    } catch (GeneralSecurityException e) {
+      throw new IllegalStateException("HMAC-SHA256 is required but unavailable.", e);
+    }
   }
 
   @Override
@@ -203,8 +231,16 @@ public class UserAccountRepositoryCustomImpl implements UserAccountRepositoryCus
   }
 
   @Override
-  public boolean trySetPasswordHash(UUID accountId, String passwordHash) {
-    return transition(accountId, USER_ACCOUNT.PASSWORD_HASH, passwordHash, DSL.trueCondition());
+  public UUID replacePassword(UUID accountId, String passwordHash) {
+    return dsl.update(USER_ACCOUNT)
+        .set(USER_ACCOUNT.PASSWORD_HASH, passwordHash)
+        .set(USER_ACCOUNT.PASSWORD_REVISION, UUID.randomUUID())
+        .where(USER_ACCOUNT.ID.eq(accountId))
+        .returningResult(USER_ACCOUNT.PASSWORD_REVISION)
+        .fetchOptional(Record1::value1)
+        .orElseThrow(() ->
+            new IllegalStateException(
+                "Password write for Account %s changed no row".formatted(accountId)));
   }
 
   private <V> boolean transition(

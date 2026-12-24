@@ -161,6 +161,20 @@ public class CredentialAttemptRecord extends UpdatableRecordImpl<CredentialAttem
         return (CredentialAttemptResult) get(8);
     }
 
+    /**
+     * Setter for <code>public.credential_attempt.known_client_id</code>.
+     */
+    public void setKnownClientId(UUID value) {
+        set(9, value);
+    }
+
+    /**
+     * Getter for <code>public.credential_attempt.known_client_id</code>.
+     */
+    public UUID getKnownClientId() {
+        return (UUID) get(9);
+    }
+
     // -------------------------------------------------------------------------
     // Primary key information
     // -------------------------------------------------------------------------
@@ -184,7 +198,7 @@ public class CredentialAttemptRecord extends UpdatableRecordImpl<CredentialAttem
     /**
      * Create a detached, initialised CredentialAttemptRecord
      */
-    public CredentialAttemptRecord(UUID id, CredentialKind credentialKind, UUID accountId, UUID profileId, UUID credentialId, Object ipAddress, OffsetDateTime attemptedAt, OffsetDateTime completedAt, CredentialAttemptResult result) {
+    public CredentialAttemptRecord(UUID id, CredentialKind credentialKind, UUID accountId, UUID profileId, UUID credentialId, Object ipAddress, OffsetDateTime attemptedAt, OffsetDateTime completedAt, CredentialAttemptResult result, UUID knownClientId) {
         super(CredentialAttempt.CREDENTIAL_ATTEMPT);
 
         setId(id);
@@ -196,6 +210,7 @@ public class CredentialAttemptRecord extends UpdatableRecordImpl<CredentialAttem
         setAttemptedAt(attemptedAt);
         setCompletedAt(completedAt);
         setResult(result);
+        setKnownClientId(knownClientId);
         resetTouchedOnNotNull();
     }
 }

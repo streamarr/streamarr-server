@@ -5,28 +5,36 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 import com.streamarr.server.domain.auth.AuthSession;
 import com.streamarr.server.domain.auth.CredentialAttemptMetadata;
+import com.streamarr.server.domain.auth.CredentialAttemptResult;
 import com.streamarr.server.domain.auth.CredentialKind;
 import com.streamarr.server.domain.auth.SessionRevocationReason;
+import com.streamarr.server.domain.auth.UserAccount;
 import com.streamarr.server.exceptions.AuthenticationRequiredException;
 import com.streamarr.server.exceptions.DeviceBoundSessionException;
 import com.streamarr.server.exceptions.InvalidCredentialsException;
 import com.streamarr.server.exceptions.TooManyCredentialAttemptsException;
+import com.streamarr.server.exceptions.TooManyLoginAttemptsException;
 import com.streamarr.server.fakes.FakeAuthSessionRepository;
 import com.streamarr.server.fakes.FakeCredentialAttemptRepository;
 import com.streamarr.server.fakes.FakeRefreshTokenRepository;
 import com.streamarr.server.fakes.FakeUserAccountRepository;
 import com.streamarr.server.fixtures.AccountFixture;
 import com.streamarr.server.fixtures.AuthenticatedIdentityFixture;
+import com.streamarr.server.fixtures.UnusableSession;
 import com.streamarr.server.properties.AuthTokenProperties;
+import com.streamarr.server.support.TokenTestSupport;
 import java.time.Clock;
 import java.time.Duration;
 import java.time.Instant;
 import java.time.ZoneOffset;
+import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.EnumSource;
 import org.springframework.security.crypto.password.PasswordEncoder;
 
 @Tag("UnitTest")
@@ -55,6 +63,16 @@ class PasswordChangeServiceTest {
       new PasswordChangeCompletionService(
           accountRepository, sessionRepository, tokenRepository, refreshTokenService, clock);
   private final PasswordChangeService service = serviceHashingWith(passwordEncoder);
+  private final KnownClientTokenService knownClientTokens =
+      TokenTestSupport.knownClientTokens(clock);
+  private final LoginService loginService =
+      new LoginService(
+          accountRepository,
+          new LoginCompletionService(accountRepository, refreshTokenService),
+          passwordEncoder,
+          credentialAttempts.gate(clock),
+          new PasswordTimingEqualizer(passwordEncoder),
+          knownClientTokens);
 
   @Test
   @DisplayName("Should reject a password change when the identity is device-bound")
@@ -72,62 +90,126 @@ class PasswordChangeServiceTest {
   @Test
   @DisplayName("Should fail closed without issuing a token when account is missing")
   void shouldFailClosedWithoutIssuingTokenWhenAccountMissing() {
-    var identity = identity(UUID.randomUUID(), UUID.randomUUID());
+    var missing = UUID.randomUUID();
+    var caller = sessionRepository.save(AuthSession.builder().accountId(missing).build());
+    var identity = identity(missing, caller.getId());
     var command = commandBuilder().build();
 
     assertThatThrownBy(() -> service.changePassword(identity, command))
         .isInstanceOf(AuthenticationRequiredException.class);
+    assertThat(credentialAttempts.attempts()).isEmpty();
     assertThat(tokenRepository.findAll()).isEmpty();
   }
 
-  @Test
-  @DisplayName("Should fail closed without issuing a token when caller session is revoked")
-  void shouldFailClosedWithoutIssuingTokenWhenCallerSessionRevoked() {
+  @ParameterizedTest(name = "{0}")
+  @EnumSource(UnusableSession.class)
+  @DisplayName("Should check no password when the caller's session cannot change it")
+  void shouldCheckNoPasswordWhenCallerSessionCannotChangeIt(UnusableSession unusable) {
     var currentPassword = UUID.randomUUID().toString();
     var account =
         accountRepository.save(
             AccountFixture.defaultAccountBuilder()
                 .passwordHash(passwordEncoder.encode(currentPassword))
                 .build());
-    var caller =
-        sessionRepository.save(
-            AuthSession.builder()
-                .accountId(account.getId())
-                .deviceName("revoked-caller")
-                .revokedAt(clock.instant())
-                .revokedReason(SessionRevocationReason.LOGOUT)
-                .build());
-    var identity = identity(account.getId(), caller.getId());
+    var identity = identity(account.getId(), unusable.saveFor(account.getId(), sessionRepository));
     var command = commandBuilder().currentPassword(currentPassword).build();
 
     assertThatThrownBy(() -> service.changePassword(identity, command))
         .isInstanceOf(AuthenticationRequiredException.class);
+    assertThat(credentialAttempts.attempts()).isEmpty();
+  }
+
+  @Test
+  @DisplayName("Should change nothing when the caller's session ends during the password check")
+  void shouldChangeNothingWhenCallersSessionEndsDuringPasswordCheck() {
+    var account = saveAccountWithPassword("current password");
+    var caller = sessionRepository.save(AuthSession.builder().accountId(account.getId()).build());
+    var hashBefore = account.getPasswordHash();
+    var revisionBefore = account.getPasswordRevision();
+    var signingOutDuringCheck =
+        new TestPasswordEncoder() {
+          @Override
+          public boolean matches(CharSequence rawPassword, String encodedPassword) {
+            sessionRepository.revoke(
+                caller.getId(), SessionRevocationReason.LOGOUT, clock.instant());
+            return super.matches(rawPassword, encodedPassword);
+          }
+        };
+    var interrupted = serviceCheckingWith(signingOutDuringCheck);
+    var identity = identity(account.getId(), caller.getId());
+    var command = commandBuilder().currentPassword("current password").build();
+
+    assertThatThrownBy(() -> interrupted.changePassword(identity, command))
+        .isInstanceOf(AuthenticationRequiredException.class);
+
+    assertThat(credentialAttempts.attempts())
+        .as("the password itself was right")
+        .singleElement()
+        .extracting(FakeCredentialAttemptRepository.AttemptSnapshot::result)
+        .isEqualTo(CredentialAttemptResult.SUCCEEDED);
+    var after = accountRepository.findById(account.getId()).orElseThrow();
+    assertThat(after.getPasswordHash()).isEqualTo(hashBefore);
+    assertThat(after.getPasswordRevision()).isEqualTo(revisionBefore);
+    assertThat(sessionRepository.findAll()).hasSize(1);
     assertThat(tokenRepository.findAll()).isEmpty();
   }
 
   @Test
-  @DisplayName("Should reject a password change when the caller session belongs to another account")
-  void shouldRejectPasswordChangeWhenCallerSessionBelongsToAnotherAccount() {
-    var currentPassword = UUID.randomUUID().toString();
-    var originalPasswordHash = passwordEncoder.encode(currentPassword);
-    var account =
-        accountRepository.save(
-            AccountFixture.defaultAccountBuilder().passwordHash(originalPasswordHash).build());
-    var otherAccount = accountRepository.save(AccountFixture.defaultAccountBuilder().build());
-    var otherAccountSession =
-        sessionRepository.save(
-            AuthSession.builder()
-                .accountId(otherAccount.getId())
-                .deviceName("another-account")
-                .build());
-    var identity = identity(account.getId(), otherAccountSession.getId());
-    var command = commandBuilder().currentPassword(currentPassword).build();
+  @DisplayName("Should admit a login at once when the password changes after five failed logins")
+  void shouldAdmitLoginAtOnceWhenPasswordChangesAfterFiveFailedLogins() {
+    var account = saveAccountWithPassword("current password");
+    var wrong = loginTo(account).password("wrong").build();
+    useUpLoginLimit(wrong);
+    assertThatThrownBy(() -> loginService.login(wrong))
+        .isInstanceOf(TooManyLoginAttemptsException.class);
 
-    assertThatThrownBy(() -> service.changePassword(identity, command))
-        .isInstanceOf(AuthenticationRequiredException.class);
-    assertThat(accountRepository.findById(account.getId()).orElseThrow().getPasswordHash())
-        .isEqualTo(originalPasswordHash);
-    assertThat(tokenRepository.findAll()).isEmpty();
+    changePassword(account, "a new password");
+
+    var correct = loginTo(account).password("a new password").build();
+    assertThat(loginService.login(correct).account().getId()).isEqualTo(account.getId());
+  }
+
+  @Test
+  @DisplayName("Should end earlier known-client tokens when the password changes")
+  void shouldEndEarlierKnownClientTokensWhenPasswordChanges() {
+    var account = saveAccountWithPassword("current password");
+    var earlier = knownClientTokens.issueFor(account).value();
+
+    var changed = changePassword(account, "a new password");
+
+    var current = knownClientTokens.issueFor(changed.account()).value();
+    useUpLoginLimit(loginTo(account).password("wrong").build());
+    var correct = loginTo(account).password("a new password");
+    var withEarlier = correct.knownClientTokens(List.of(earlier)).build();
+    var withCurrent = correct.knownClientTokens(List.of(current)).build();
+    assertThatThrownBy(() -> loginService.login(withEarlier))
+        .isInstanceOf(TooManyLoginAttemptsException.class);
+    assertThat(loginService.login(withCurrent).account().getId()).isEqualTo(account.getId());
+  }
+
+  private UserAccount saveAccountWithPassword(String password) {
+    return accountRepository.save(
+        AccountFixture.defaultAccountBuilder()
+            .passwordHash(passwordEncoder.encode(password))
+            .build());
+  }
+
+  private PasswordChangeResult changePassword(UserAccount account, String newPassword) {
+    var caller = sessionRepository.save(AuthSession.builder().accountId(account.getId()).build());
+    var command =
+        commandBuilder().currentPassword("current password").newPassword(newPassword).build();
+    return service.changePassword(identity(account.getId(), caller.getId()), command);
+  }
+
+  private static LoginCommand.LoginCommandBuilder loginTo(UserAccount account) {
+    return LoginCommand.builder().email(account.getEmail()).ipAddress("192.0.2.22");
+  }
+
+  private void useUpLoginLimit(LoginCommand wrong) {
+    for (var i = 0; i < 5; i++) {
+      assertThatThrownBy(() -> loginService.login(wrong))
+          .isInstanceOf(InvalidCredentialsException.class);
+    }
   }
 
   @Test
@@ -209,12 +291,7 @@ class PasswordChangeServiceTest {
     var identity = identity(account.getId(), caller.getId());
     var reauthentication =
         new ReauthenticationService(
-            accountRepository,
-            sessionRepository,
-            new AccountPasswordVerifier(
-                passwordEncoder,
-                new PasswordTimingEqualizer(passwordEncoder),
-                credentialAttempts.gate(clock)));
+            accountRepository, sessionRepository, verifierUsing(passwordEncoder));
     var wrongReauth =
         ReauthenticationCommand.builder().password("wrong").ipAddress("192.0.2.22").build();
     for (var i = 0; i < 2; i++) {
@@ -258,18 +335,30 @@ class PasswordChangeServiceTest {
         .build();
   }
 
+  private PasswordChangeService serviceCheckingWith(PasswordEncoder checkingEncoder) {
+    return new PasswordChangeService(
+        accountRepository,
+        sessionRepository,
+        completionService,
+        verifierUsing(checkingEncoder),
+        passwordEncoder);
+  }
+
   private PasswordChangeService serviceHashingWith(PasswordEncoder hashingEncoder) {
     return new PasswordChangeService(
         accountRepository,
+        sessionRepository,
         completionService,
-        new AccountPasswordVerifier(
-            passwordEncoder,
-            new PasswordTimingEqualizer(passwordEncoder),
-            credentialAttempts.gate(clock)),
+        verifierUsing(passwordEncoder),
         hashingEncoder);
   }
 
-  private static final class TestPasswordEncoder implements PasswordEncoder {
+  private AccountPasswordVerifier verifierUsing(PasswordEncoder encoder) {
+    return new AccountPasswordVerifier(
+        encoder, new PasswordTimingEqualizer(encoder), credentialAttempts.gate(clock));
+  }
+
+  private static class TestPasswordEncoder implements PasswordEncoder {
 
     @Override
     public String encode(CharSequence rawPassword) {
@@ -327,6 +416,7 @@ class PasswordChangeServiceTest {
                     CredentialAttemptMetadata.builder()
                         .kind(CredentialKind.ACCOUNT_PASSWORD_VERIFICATION)
                         .accountId(account.getId())
+                        .credentialId(account.getPasswordRevision())
                         .ipAddress("192.0.2.22")
                         .build()));
   }

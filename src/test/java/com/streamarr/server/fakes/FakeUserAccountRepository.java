@@ -14,6 +14,7 @@ import com.streamarr.server.repositories.auth.UserAccountRepository;
 import java.sql.SQLException;
 import java.time.Duration;
 import java.util.ArrayList;
+import java.util.HashMap;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Locale;
@@ -29,6 +30,14 @@ import org.springframework.dao.DataIntegrityViolationException;
 
 public class FakeUserAccountRepository extends FakeJpaRepository<UserAccount>
     implements UserAccountRepository {
+
+  private final Map<String, UUID> unknownEmailTargets = new HashMap<>();
+
+  @Override
+  public UUID unknownEmailLoginTarget(String email) {
+    return unknownEmailTargets.computeIfAbsent(
+        email.toLowerCase(Locale.ROOT), _ -> UUID.randomUUID());
+  }
 
   private final FakeProfileHouseholdShareRepository shares;
   private final Predicate<UUID> unrestrictedPersonalProfile;
@@ -161,8 +170,15 @@ public class FakeUserAccountRepository extends FakeJpaRepository<UserAccount>
   }
 
   @Override
-  public boolean trySetPasswordHash(UUID accountId, String passwordHash) {
-    return transition(accountId, _ -> true, account -> account.setPasswordHash(passwordHash));
+  public UUID replacePassword(UUID accountId, String passwordHash) {
+    var account =
+        findById(accountId)
+            .orElseThrow(() ->
+                new IllegalStateException(
+                    "Password write for Account %s changed no row".formatted(accountId)));
+    account.setPasswordHash(passwordHash);
+    account.setPasswordRevision(UUID.randomUUID());
+    return account.getPasswordRevision();
   }
 
   private boolean transition(

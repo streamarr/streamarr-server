@@ -33,10 +33,12 @@ class CredentialAttemptClockOrderingIT extends AbstractIntegrationTest {
   @Autowired private JdbcTemplate jdbcTemplate;
 
   private final UUID accountId = UUID.randomUUID();
+  private final UUID passwordRevision = UUID.randomUUID();
   private final CredentialAttemptMetadata metadata =
       CredentialAttemptMetadata.builder()
           .kind(CredentialKind.ACCOUNT_LOGIN)
           .accountId(accountId)
+          .credentialId(passwordRevision)
           .ipAddress("192.0.2.100")
           .build();
 
@@ -79,7 +81,8 @@ class CredentialAttemptClockOrderingIT extends AbstractIntegrationTest {
     try (var statement =
         holder.prepareStatement(
             "SELECT pg_advisory_xact_lock(hashtextextended('credential-attempt:' || lower(?), 0))")) {
-      statement.setString(1, "ACCOUNT_LOGIN:" + accountId + ":null:null");
+      statement.setString(
+          1, "ACCOUNT_LOGIN:%s:null:%s:null".formatted(accountId, passwordRevision));
       statement.execute();
     }
   }

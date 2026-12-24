@@ -20,9 +20,13 @@ import java.time.Duration;
 import java.time.Instant;
 import java.time.ZoneOffset;
 import java.util.UUID;
+import java.util.stream.Stream;
 import org.junit.jupiter.api.DisplayName;
+import org.junit.jupiter.api.Named;
 import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.MethodSource;
 import org.springframework.dao.DataAccessResourceFailureException;
 import org.springframework.transaction.CannotCreateTransactionException;
 
@@ -32,11 +36,14 @@ class CredentialAttemptGateTest {
 
   private static final Instant NOW = Instant.parse("2026-08-26T12:00:00Z");
   private static final UUID ACCOUNT_ID = UUID.fromString("10000000-0000-0000-0000-000000000001");
+  private static final UUID PASSWORD_REVISION =
+      UUID.fromString("30000000-0000-0000-0000-000000000001");
   private static final String CLIENT_ADDRESS = "192.0.2.30";
   private static final CredentialAttemptMetadata LOGIN_METADATA =
       CredentialAttemptMetadata.builder()
           .kind(CredentialKind.ACCOUNT_LOGIN)
           .accountId(ACCOUNT_ID)
+          .credentialId(PASSWORD_REVISION)
           .ipAddress(CLIENT_ADDRESS)
           .build();
 
@@ -114,6 +121,35 @@ class CredentialAttemptGateTest {
           .isNotEmpty()
           .allSatisfy(event -> assertThat(event).doesNotContain(CLIENT_ADDRESS));
     }
+  }
+
+  @ParameterizedTest(name = "{0}")
+  @MethodSource("loginTargets")
+  @DisplayName(
+      "Should keep the password's or the email's ID out of the log when a login is refused")
+  void shouldKeepPasswordsOrEmailsIdOutOfLogWhenLoginIsRefused(CredentialAttemptMetadata login) {
+    repository.rejectReservations(Duration.ofSeconds(42));
+
+    try (var logs = LogCapture.forClass(CredentialAttemptGate.class)) {
+      assertThatThrownBy(() -> gate.reserve(login))
+          .isInstanceOf(TooManyLoginAttemptsException.class);
+
+      assertThat(logs.renderedEvents())
+          .isNotEmpty()
+          .allSatisfy(event -> assertThat(event).doesNotContain(login.credentialId().toString()));
+    }
+  }
+
+  private static Stream<Named<CredentialAttemptMetadata>> loginTargets() {
+    return Stream.of(
+        Named.of("a password revision", LOGIN_METADATA),
+        Named.of(
+            "the pseudonym of an unknown email",
+            CredentialAttemptMetadata.builder()
+                .kind(CredentialKind.ACCOUNT_LOGIN)
+                .credentialId(UUID.fromString("40000000-0000-0000-0000-000000000001"))
+                .ipAddress(CLIENT_ADDRESS)
+                .build()));
   }
 
   @Test

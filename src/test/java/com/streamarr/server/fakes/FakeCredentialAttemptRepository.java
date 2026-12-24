@@ -161,7 +161,8 @@ public class FakeCredentialAttemptRepository implements CredentialAttemptReposit
     return left.kind() == right.kind()
         && Objects.equals(left.accountId(), right.accountId())
         && Objects.equals(left.profileId(), right.profileId())
-        && Objects.equals(left.credentialId(), right.credentialId());
+        && Objects.equals(left.credentialId(), right.credentialId())
+        && Objects.equals(left.knownClientId(), right.knownClientId());
   }
 
   private void failIfArmed() {

@@ -27,6 +27,11 @@ class CookieModeRequestTest {
       "code": "invitation-code", "displayName": "Invitee", "password": "correct-horse"\
       """;
 
+  private static final String PASSWORD_RESET =
+      """
+      "code": "password-reset-code", "newPassword": "correct-horse"\
+      """;
+
   private final JsonMapper mapper = new JsonMapper();
 
   @Test
@@ -86,6 +91,37 @@ class CookieModeRequestTest {
     var request =
         mapper.readValue(
             "{%s, \"cookieMode\": true}".formatted(INVITATION), AcceptInvitationRequest.class);
+
+    assertThat(request.cookieMode()).isTrue();
+  }
+
+  @Test
+  @DisplayName("Should choose body delivery when a password reset omits cookie mode")
+  void shouldChooseBodyDeliveryWhenPasswordResetOmitsCookieMode() {
+    var request =
+        mapper.readValue("{%s}".formatted(PASSWORD_RESET), RedeemPasswordResetRequest.class);
+
+    assertThat(request.cookieMode()).isFalse();
+  }
+
+  @Test
+  @DisplayName("Should choose body delivery when a password reset sends a null cookie mode")
+  void shouldChooseBodyDeliveryWhenPasswordResetSendsNullCookieMode() {
+    var request =
+        mapper.readValue(
+            "{%s, \"cookieMode\": null}".formatted(PASSWORD_RESET),
+            RedeemPasswordResetRequest.class);
+
+    assertThat(request.cookieMode()).isFalse();
+  }
+
+  @Test
+  @DisplayName("Should choose cookie delivery when a password reset asks for cookie mode")
+  void shouldChooseCookieDeliveryWhenPasswordResetAsksForCookieMode() {
+    var request =
+        mapper.readValue(
+            "{%s, \"cookieMode\": true}".formatted(PASSWORD_RESET),
+            RedeemPasswordResetRequest.class);
 
     assertThat(request.cookieMode()).isTrue();
   }

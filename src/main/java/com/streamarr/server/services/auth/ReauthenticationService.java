@@ -27,7 +27,7 @@ public class ReauthenticationService {
     var session =
         authSessionRepository
             .findById(identity.authSessionId())
-            .filter(live -> live.getRevokedAt() == null)
+            .filter(live -> live.mayManagePasswordOf(identity.accountId()))
             .orElseThrow(AuthenticationRequiredException::new);
     var account =
         userAccountRepository

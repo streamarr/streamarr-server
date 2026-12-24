@@ -8,6 +8,7 @@ import com.streamarr.server.domain.auth.CredentialAttemptMetadata;
 import com.streamarr.server.domain.auth.CredentialAttemptResult;
 import com.streamarr.server.domain.auth.CredentialKind;
 import com.streamarr.server.domain.auth.UserAccount;
+import com.streamarr.server.exceptions.AuthenticationRequiredException;
 import com.streamarr.server.exceptions.DeviceBoundSessionException;
 import com.streamarr.server.exceptions.InvalidCredentialsException;
 import com.streamarr.server.exceptions.TooManyCredentialAttemptsException;
@@ -16,6 +17,7 @@ import com.streamarr.server.fakes.FakeCredentialAttemptRepository;
 import com.streamarr.server.fakes.FakeUserAccountRepository;
 import com.streamarr.server.fixtures.AccountFixture;
 import com.streamarr.server.fixtures.AuthenticatedIdentityFixture;
+import com.streamarr.server.fixtures.UnusableSession;
 import java.time.Clock;
 import java.time.Duration;
 import java.time.Instant;
@@ -26,6 +28,8 @@ import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.EnumSource;
 import org.springframework.security.crypto.password.PasswordEncoder;
 
 @Tag("UnitTest")
@@ -40,15 +44,8 @@ class ReauthenticationServiceTest {
   private final PasswordEncoder encoder = new PlainEncoder();
   private final FakeCredentialAttemptRepository credentialAttempts =
       new FakeCredentialAttemptRepository();
-  private final ReauthenticationService service =
-      new ReauthenticationService(
-          accounts,
-          sessions,
-          new AccountPasswordVerifier(
-              encoder,
-              new PasswordTimingEqualizer(encoder),
-              credentialAttempts.gate(
-                  Clock.fixed(Instant.parse("2026-08-26T12:00:00Z"), ZoneOffset.UTC))));
+  private final Clock clock = Clock.fixed(Instant.parse("2026-08-26T12:00:00Z"), ZoneOffset.UTC);
+  private final ReauthenticationService service = serviceCheckingWith(encoder);
 
   private UserAccount account;
   private AuthSession session;
@@ -75,6 +72,22 @@ class ReauthenticationServiceTest {
 
     assertThatThrownBy(() -> service.reauthenticate(device, command))
         .isInstanceOf(DeviceBoundSessionException.class);
+    assertThat(credentialAttempts.attempts()).isEmpty();
+  }
+
+  @ParameterizedTest(name = "{0}")
+  @EnumSource(UnusableSession.class)
+  @DisplayName("Should check no password when the caller's session cannot check it")
+  void shouldCheckNoPasswordWhenCallerSessionCannotCheckIt(UnusableSession unusable) {
+    var identity =
+        AuthenticatedIdentityFixture.accountScopedBuilder()
+            .accountId(account.getId())
+            .authSessionId(unusable.saveFor(account.getId(), sessions))
+            .build();
+    var command = command(PASSWORD);
+
+    assertThatThrownBy(() -> service.reauthenticate(identity, command))
+        .isInstanceOf(AuthenticationRequiredException.class);
     assertThat(credentialAttempts.attempts()).isEmpty();
   }
 
@@ -124,11 +137,7 @@ class ReauthenticationServiceTest {
   @DisplayName("Should refuse the correct password when five wrong passwords precede it")
   void shouldRefuseCorrectPasswordWhenFiveWrongPasswordsPrecedeIt() {
     var identity = identity();
-    for (var attempt = 0; attempt < 5; attempt++) {
-      var wrong = command("wrong-" + attempt);
-      assertThatThrownBy(() -> service.reauthenticate(identity, wrong))
-          .isInstanceOf(InvalidCredentialsException.class);
-    }
+    useUpLimit(identity);
 
     var correct = command(PASSWORD);
 
@@ -136,10 +145,50 @@ class ReauthenticationServiceTest {
         .isInstanceOf(TooManyCredentialAttemptsException.class);
   }
 
+  @Test
+  @DisplayName("Should keep the new password's wait when a check of the old password succeeds late")
+  void shouldKeepNewPasswordsWaitWhenCheckOfOldPasswordSucceedsLate() {
+    var identity = identity();
+    var replacingDuringCheck =
+        new PlainEncoder() {
+          @Override
+          public boolean matches(CharSequence rawPassword, String encodedPassword) {
+            accounts.replacePassword(account.getId(), encode("a new password"));
+            useUpLimit(identity);
+            return super.matches(rawPassword, encodedPassword);
+          }
+        };
+
+    serviceCheckingWith(replacingDuringCheck).reauthenticate(identity, command(PASSWORD));
+
+    var correct = command("a new password");
+    assertThatThrownBy(() -> service.reauthenticate(identity, correct))
+        .isInstanceOf(TooManyCredentialAttemptsException.class);
+  }
+
+  private void useUpLimit(AuthenticatedIdentity identity) {
+    for (var attempt = 0; attempt < 5; attempt++) {
+      var wrong = command("wrong-" + attempt);
+      assertThatThrownBy(() -> service.reauthenticate(identity, wrong))
+          .isInstanceOf(InvalidCredentialsException.class);
+    }
+  }
+
+  private ReauthenticationService serviceCheckingWith(PasswordEncoder checkingEncoder) {
+    return new ReauthenticationService(
+        accounts,
+        sessions,
+        new AccountPasswordVerifier(
+            checkingEncoder,
+            new PasswordTimingEqualizer(checkingEncoder),
+            credentialAttempts.gate(clock)));
+  }
+
   private CredentialAttemptMetadata passwordMetadata() {
     return CredentialAttemptMetadata.builder()
         .kind(CredentialKind.ACCOUNT_PASSWORD_VERIFICATION)
         .accountId(account.getId())
+        .credentialId(account.getPasswordRevision())
         .ipAddress(IP_ADDRESS)
         .build();
   }
@@ -155,7 +204,7 @@ class ReauthenticationServiceTest {
         .build();
   }
 
-  private static final class PlainEncoder implements PasswordEncoder {
+  private static class PlainEncoder implements PasswordEncoder {
 
     @Override
     public String encode(CharSequence rawPassword) {

@@ -35,6 +35,9 @@ public class UserAccount extends BaseAuditableEntity<UserAccount> {
 
   private String passwordHash;
 
+  /** Identifies the current password; a login that only upgrades the hash keeps it. */
+  @Builder.Default private UUID passwordRevision = UUID.randomUUID();
+
   @Builder.Default private boolean serverAdmin = false;
 
   /** memberOf: the Account's one Household. */
