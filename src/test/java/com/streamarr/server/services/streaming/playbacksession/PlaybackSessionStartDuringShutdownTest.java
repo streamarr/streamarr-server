@@ -19,6 +19,7 @@ import com.streamarr.server.services.streaming.events.PlaybackSessionChangedEven
 import com.streamarr.server.support.BoundedTask;
 import com.streamarr.server.support.HangingCleanup;
 import java.time.Duration;
+import java.time.Instant;
 import java.util.UUID;
 import java.util.concurrent.atomic.AtomicReference;
 import org.junit.jupiter.api.DisplayName;
@@ -103,7 +104,7 @@ class PlaybackSessionStartDuringShutdownTest {
     try (var end = endThatHoldsThePlaybackSessionOf(first);
         var shutdown = BoundedTask.start(service::closeAll)) {
       await().atMost(BOUND).until(shutdown::isWaiting);
-      assertThat(service.holds(SECOND_ID)).isTrue();
+      assertThat(service.activity(SECOND_ID)).isPresent();
 
       assertThatItNamesTheShutdown(answerTo(start, SECOND_ID), start);
 
@@ -114,7 +115,33 @@ class PlaybackSessionStartDuringShutdownTest {
     assertThatNothingIsLeft();
   }
 
-  // The start began before the shutdown, and the shutdown goes past its ID before it is free.
+  @ParameterizedTest(name = "{0}")
+  @EnumSource(PlaybackStart.class)
+  @DisplayName(
+      "Should refuse a start at once and publish nothing for it when the shutdown already began and"
+          + " the playback session with that ID cannot answer")
+  void shouldRefuseAStartAtOnceWhenTheShutdownAlreadyBeganAndTheHolderOfItsIdCannotAnswer(
+      PlaybackStart start) throws Exception {
+    var holder = playUnder(FIRST_ID);
+    events.clear();
+
+    try (var end = endThatHoldsThePlaybackSessionOf(holder);
+        var shutdown = BoundedTask.start(service::closeAll)) {
+      await().atMost(BOUND).until(shutdown::isWaiting);
+
+      try (var starting = BoundedTask.start(() -> answerTo(start, FIRST_ID))) {
+        assertThatItNamesTheShutdown(starting.await(BOUND), start);
+      }
+
+      end.finish();
+      shutdown.await(BOUND);
+    }
+
+    assertThatNothingIsLeft();
+    assertThat(events.getEventsOfType(PlaybackSessionChangedEvent.class))
+        .containsExactly(new PlaybackSessionChangedEvent(FIRST_ID));
+  }
+
   @ParameterizedTest(name = "{0}")
   @EnumSource(PlaybackStart.class)
   @DisplayName(
@@ -122,21 +149,26 @@ class PlaybackSessionStartDuringShutdownTest {
           + " waits for the end of the playback session that holds its ID")
   void shouldRefuseAStartAndLeaveNothingBehindWhenTheShutdownBeginsWhileTheStartWaitsForItsId(
       PlaybackStart start) throws Exception {
-    var holder = playUnder(FIRST_ID);
+    var ending = endThatHoldsThePlaybackSessionOf(playUnder(FIRST_ID));
 
-    try (var end = endThatHoldsThePlaybackSessionOf(holder);
-        var starting = BoundedTask.start(() -> answerTo(start, FIRST_ID))) {
-      await().atMost(BOUND).until(starting::isWaiting);
+    var answer = answerToAStartThatAsksTheHolderAsTheShutdownBegins(start, ending);
 
-      try (var shutdown = BoundedTask.start(service::closeAll)) {
-        await().atMost(BOUND).until(shutdown::isWaiting);
-        end.finish();
-        shutdown.await(BOUND);
-      }
+    assertThatItNamesTheShutdown(answer, start);
+    assertThatNothingIsLeft();
+  }
 
-      assertThatItNamesTheShutdown(starting.await(BOUND), start);
-    }
+  @ParameterizedTest(name = "{0}")
+  @EnumSource(PlaybackStart.class)
+  @DisplayName(
+      "Should name the shutdown and not the ID in use when the shutdown begins while the start asks"
+          + " the playback session that keeps its ID")
+  void shouldNameTheShutdownWhenItBeginsWhileTheStartAsksThePlaybackSessionThatKeepsItsId(
+      PlaybackStart start) throws Exception {
+    var sweep = sweepThatHoldsAndKeepsThePlaybackSessionOf(playUnder(FIRST_ID));
 
+    var answer = answerToAStartThatAsksTheHolderAsTheShutdownBegins(start, sweep);
+
+    assertThatItNamesTheShutdown(answer, start);
     assertThatNothingIsLeft();
   }
 
@@ -154,7 +186,7 @@ class PlaybackSessionStartDuringShutdownTest {
 
       assertThatItNamesTheShutdown(answerTo(start, SECOND_ID), start);
 
-      assertThat(service.holds(SECOND_ID)).isTrue();
+      assertThat(service.activity(SECOND_ID)).isPresent();
       end.finish();
       shutdown.get().await(BOUND);
     }
@@ -204,11 +236,38 @@ class PlaybackSessionStartDuringShutdownTest {
         .orElseThrow();
   }
 
+  // The start asks first, so it gets its answer before the shutdown closes the holder.
+  private Throwable answerToAStartThatAsksTheHolderAsTheShutdownBegins(
+      PlaybackStart start, HangingCleanup stepThatHoldsTheHolder) throws Exception {
+    try (stepThatHoldsTheHolder;
+        var starting = BoundedTask.start(() -> answerTo(start, FIRST_ID))) {
+      await().atMost(BOUND).until(starting::isWaiting);
+
+      try (var shutdown = BoundedTask.start(service::closeAll)) {
+        await().atMost(BOUND).until(shutdown::isWaiting);
+        stepThatHoldsTheHolder.finish();
+        shutdown.await(BOUND);
+      }
+
+      return starting.await(BOUND);
+    }
+  }
+
   // The sweep ends the stream session and closes the playback session in one step, so whatever asks
   // that playback session anything waits until the test lets the step go on.
   private HangingCleanup endThatHoldsThePlaybackSessionOf(StreamSession session) {
     return HangingCleanup.of(
         registry::afterNextConditionalRemoval, () -> endBySweep(streams, service, session));
+  }
+
+  // No access is as old as the cutoff, so the sweep ends nothing.
+  private HangingCleanup sweepThatHoldsAndKeepsThePlaybackSessionOf(StreamSession session) {
+    var registration = session.getRegistration();
+    return HangingCleanup.of(
+        registry::beforeNextRemoval,
+        () ->
+            streams.endSessionIfLastAccessedBefore(
+                registration, Instant.MIN, service.closeOf(registration)));
   }
 
   // A start announces its change last. The shutdown then marks the service as closed, and waits for

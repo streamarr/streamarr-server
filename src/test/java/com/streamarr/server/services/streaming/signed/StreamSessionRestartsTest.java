@@ -1,7 +1,9 @@
 package com.streamarr.server.services.streaming.signed;
 
 import static com.streamarr.server.fixtures.PlaybackProbeServiceFixture.playbackProbeServiceBuilder;
+import static com.streamarr.server.fixtures.PlaybackSessionFixture.endBySweep;
 import static com.streamarr.server.fixtures.PlaybackSessionFixture.playbackServiceBuilder;
+import static com.streamarr.server.fixtures.PlaybackSessionFixture.startPlaybackBuilder;
 import static com.streamarr.server.fixtures.StreamSessionFixture.defaultProbeBuilder;
 import static com.streamarr.server.fixtures.StreamSessionFixture.defaultSessionBuilder;
 import static com.streamarr.server.fixtures.StreamSessionFixture.directPlaySessionBuilder;
@@ -26,6 +28,7 @@ import com.streamarr.server.fakes.FakeCreatingStreamingService;
 import com.streamarr.server.fakes.FakeMediaFileContainerInfoRepository;
 import com.streamarr.server.fakes.FakeMediaFileRepository;
 import com.streamarr.server.fakes.FakePlaybackAuthorityGate;
+import com.streamarr.server.fakes.FakeRuntimeStreamSessionRegistry;
 import com.streamarr.server.fakes.FakeTranscodeExecutor;
 import com.streamarr.server.fixtures.AuthenticatedIdentityFixture;
 import com.streamarr.server.fixtures.ProbeFixture;
@@ -40,6 +43,7 @@ import com.streamarr.server.services.streaming.playbacksession.PlaybackSessionRe
 import com.streamarr.server.services.streaming.playbacksession.PlaybackSessionService;
 import com.streamarr.server.services.streaming.probe.PlaybackProbeService;
 import com.streamarr.server.support.BoundedTask;
+import com.streamarr.server.support.HangingCleanup;
 import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
@@ -47,6 +51,7 @@ import java.nio.file.attribute.BasicFileAttributes;
 import java.time.Clock;
 import java.time.Duration;
 import java.util.Optional;
+import java.util.UUID;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.TimeUnit;
 import org.junit.jupiter.api.BeforeEach;
@@ -63,6 +68,10 @@ class StreamSessionRestartsTest {
 
   private static final Duration BOUND = Duration.ofSeconds(5);
 
+  // The map returns these IDs in this order, so a shutdown closes the first one first.
+  private static final UUID FIRST_ID = new UUID(0, 0);
+  private static final UUID SECOND_ID = new UUID(0, 1);
+
   private final CountDownLatch checksAuthority = new CountDownLatch(1);
   private final CountDownLatch authorityAnswers = new CountDownLatch(1);
 
@@ -74,6 +83,7 @@ class StreamSessionRestartsTest {
 
   @TempDir private Path directory;
 
+  private final FakeRuntimeStreamSessionRegistry registry = new FakeRuntimeStreamSessionRegistry();
   private FakeCreatingStreamingService streams;
   private PlaybackSessionService playbackSessions;
   private HeldSegmentRequests heldRequests;
@@ -82,7 +92,7 @@ class StreamSessionRestartsTest {
 
   @BeforeEach
   void setUp() {
-    streams = new FakeCreatingStreamingService();
+    streams = new FakeCreatingStreamingService(registry);
     var executor = new FakeTranscodeExecutor();
     heldRequests = executor.heldSegmentRequests();
     var properties = StreamingProperties.builder().build();
@@ -200,7 +210,7 @@ class StreamSessionRestartsTest {
           + " restart")
   void shouldLetTheRequestRetryAndLeaveNothingBehindWhenTheServerShutsDownDuringItsRestart(
       RestartMoment moment) throws Exception {
-    var missing = missingSessionWithAStoredSource();
+    var missing = missingSessionWithAStoredSource().build();
     atThe(moment, playbackSessions::close);
 
     try (var restarting = request(missing)) {
@@ -220,7 +230,7 @@ class StreamSessionRestartsTest {
           + " session during its restart")
   void shouldRefuseTheRequestAndLeaveNothingBehindWhenTheClientStopsPlaybackDuringItsRestart(
       RestartMoment moment) throws Exception {
-    var missing = missingSessionWithAStoredSource();
+    var missing = missingSessionWithAStoredSource().build();
     var stopped =
         new PlaybackSessionRequest(
             missing.getPlaybackSessionId(), identityFor(missing.getAuthority()));
@@ -233,6 +243,41 @@ class StreamSessionRestartsTest {
     }
 
     assertThatItStartedAndLeftNothingBehind(missing);
+  }
+
+  // The shutdown marks the service as closed, and then waits for the first playback session.
+  @Test
+  @DisplayName(
+      "Should let the request retry when the shutdown has yet to close the playback session that"
+          + " replaced the stream session")
+  void shouldLetTheRequestRetryWhenTheShutdownHasYetToCloseThePlaybackSessionThatReplacedIt()
+      throws Exception {
+    playUnder(FIRST_ID);
+    var closedFirst = streams.getAllSessions().iterator().next();
+    playUnder(SECOND_ID);
+    var replaced = missingSessionWithAStoredSource().playbackSessionId(SECOND_ID).build();
+    authorityAnswers.countDown();
+
+    try (var end =
+            HangingCleanup.of(
+                registry::afterNextConditionalRemoval,
+                () -> endBySweep(streams, playbackSessions, closedFirst));
+        var shutdown = BoundedTask.start(() -> playbackSessions.close())) {
+      await().atMost(BOUND).until(shutdown::isWaiting);
+      assertThat(playbackSessions.activity(SECOND_ID)).isPresent();
+
+      try (var request = request(replaced)) {
+        assertThatThrownBy(() -> request.await(BOUND))
+            .isInstanceOf(StreamSessionStartsLaterException.class);
+      }
+
+      end.finish();
+      shutdown.await(BOUND);
+    }
+  }
+
+  private void playUnder(UUID playbackSessionId) {
+    playbackSessions.start(startPlaybackBuilder().playbackSessionId(playbackSessionId).build());
   }
 
   private enum RestartMoment {
@@ -309,7 +354,7 @@ class StreamSessionRestartsTest {
   }
 
   // Its signed decisions name the source file as it is stored, so it can start again.
-  private StreamSession missingSessionWithAStoredSource() throws IOException {
+  private StreamSession.StreamSessionBuilder missingSessionWithAStoredSource() throws IOException {
     var source = Files.write(directory.resolve("movie.mkv"), new byte[] {1, 2, 3, 4});
     var mediaFile =
         mediaFiles.save(MediaFile.builder().filepathUri(FilepathCodec.encode(source)).build());
@@ -330,8 +375,7 @@ class StreamSessionRestartsTest {
         .mediaFileId(mediaFile.getId())
         .sourcePath(source)
         .sourceContainer(SourceContainer.MATROSKA)
-        .mediaProbe(stored)
-        .build();
+        .mediaProbe(stored);
   }
 
   private static StreamSession missingSessionThatDelivers(StreamDelivery delivery) {

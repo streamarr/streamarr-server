@@ -130,7 +130,8 @@ class PlaybackSession {
    * close between the two would leave the owner entry behind. When another playback session holds
    * the ID, it enters nothing and returns that one.
    */
-  Optional<PlaybackSession> registerIn(@NonNull ConcurrentMap<UUID, PlaybackSession> sessions) {
+  Optional<PlaybackSession> registerOrFindHolder(
+      @NonNull ConcurrentMap<UUID, PlaybackSession> sessions) {
     return locked(() -> {
       var holder = Optional.ofNullable(sessions.putIfAbsent(id(), this));
       if (holder.isEmpty()) {

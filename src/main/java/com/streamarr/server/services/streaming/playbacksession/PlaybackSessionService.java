@@ -128,6 +128,7 @@ public class PlaybackSessionService implements AutoCloseable {
     }
 
     var outcome = startTheFirstFormatAttempt(registered.get(), first, command);
+    // A shutdown that began meanwhile ends whatever the start came to.
     if (closed) {
       throw new PlaybackSessionClosedException();
     }
@@ -212,29 +213,39 @@ public class PlaybackSessionService implements AutoCloseable {
     return tryRegister(playback, PlaybackSessionClosedException::new);
   }
 
-  // A shutdown marks the service as closed and then closes all that the map holds. A start looks
-  // for the mark after it claimed its ID, so one of the two always sees the other, and again at its
-  // end, because a shutdown that began meanwhile ends whatever the start came to.
+  // A shutdown marks the service as closed and then closes all that the map holds. The look after
+  // the registration makes one of the two always see the other. The look before it only keeps a
+  // late start out of the map and from waiting for a holder.
   private Optional<PlaybackSession> tryRegister(
       PlaybackSession playback, Supplier<RuntimeException> shutdownAnswer) {
-    var claimed = tryClaimId(playback);
-    if (closed) {
-      forgetQuietly(playback);
-      throw shutdownAnswer.get();
+    var registered = registerUnlessAnOpenOneHoldsItsId(playback);
+    if (!closed) {
+      return registered ? Optional.of(playback) : Optional.empty();
     }
 
-    return claimed ? Optional.of(playback) : Optional.empty();
+    if (registered) {
+      forgetQuietly(playback);
+    }
+
+    throw shutdownAnswer.get();
   }
 
   // Asks the holder without the lock of the new playback session, so no thread holds two of them.
-  private boolean tryClaimId(PlaybackSession playback) {
-    var holder = playback.registerIn(sessions);
-    while (holder.isPresent() && !holder.get().isOpen()) {
+  private boolean registerUnlessAnOpenOneHoldsItsId(PlaybackSession playback) {
+    while (!closed) {
+      var holder = playback.registerOrFindHolder(sessions);
+      if (holder.isEmpty()) {
+        return true;
+      }
+
+      if (holder.get().isOpen()) {
+        return false;
+      }
+
       remove(holder.get());
-      holder = playback.registerIn(sessions);
     }
 
-    return holder.isEmpty();
+    return false;
   }
 
   /**
@@ -269,7 +280,7 @@ public class PlaybackSessionService implements AutoCloseable {
   }
 
   // No subscriber saw this playback session start, so it leaves without a change. A close that
-  // came first still ends the stream session, so only that close frees this ID.
+  // came first ends whatever it started, so only that close frees this ID.
   private void forgetQuietly(PlaybackSession playback) {
     if (playback.apply(new PlaybackSessionEvent.Closed()) instanceof NextStep.EndStreamSessions) {
       remove(playback);
@@ -300,12 +311,13 @@ public class PlaybackSessionService implements AutoCloseable {
 
   /**
    * Whether this process holds the playback session and it is open, also after its playback failed.
-   * No stream session of an open one starts again.
+   * No stream session of an open one starts again. A shutdown ends them all, so none counts then.
    */
   public boolean holds(@NonNull UUID playbackSessionId) {
-    return Optional.ofNullable(sessions.get(playbackSessionId))
-        .filter(PlaybackSession::isOpen)
-        .isPresent();
+    return !closed
+        && Optional.ofNullable(sessions.get(playbackSessionId))
+            .filter(PlaybackSession::isOpen)
+            .isPresent();
   }
 
   public Optional<PlaybackSessionSnapshot> access(@NonNull PlaybackSessionRequest request) {
