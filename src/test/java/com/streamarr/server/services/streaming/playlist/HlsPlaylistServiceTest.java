@@ -1496,8 +1496,10 @@ class HlsPlaylistServiceTest {
               .build();
 
       assertThat(service.generateMultivariantPlaylist(session, "test-token").lines())
+          .isNotEmpty()
           .doesNotContain(INDEPENDENT_SEGMENTS);
       assertThat(mediaPlaylist(session, StreamSession.defaultVariant()).lines())
+          .isNotEmpty()
           .doesNotContain(INDEPENDENT_SEGMENTS);
       assertThat(mediaPlaylist(session, "720p").lines()).contains(INDEPENDENT_SEGMENTS);
     }

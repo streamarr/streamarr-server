@@ -299,6 +299,17 @@ class LowerVariantWithoutAWorkerTest {
     assertThat(workers.isRunning(registrationOf(copy), "720p")).isTrue();
   }
 
+  private static void assertThatASegmentIsIn(SegmentDelivery delivery) {
+    assertThat(delivery)
+        .isInstanceOfSatisfying(
+            SegmentDelivery.Ready.class,
+            ready -> {
+              try (var segment = ready.segment()) {
+                assertThat(segment.length()).isPositive();
+              }
+            });
+  }
+
   private void disconnectEveryWorker(PlaybackSessionSnapshot copy) {
     server
         .runningVariants(registrationOf(copy))
@@ -332,8 +343,7 @@ class LowerVariantWithoutAWorkerTest {
 
     var delivered = request(registration);
 
-    assertThat(delivered)
-        .isInstanceOfSatisfying(SegmentDelivery.Ready.class, ready -> ready.segment().close());
+    assertThatASegmentIsIn(delivered);
     assertThat(workers.runningExecutionTarget(registration, "720p")).contains(worker);
     assertThatNothingReplaced(playing);
   }
