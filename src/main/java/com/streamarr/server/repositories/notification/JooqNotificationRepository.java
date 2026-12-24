@@ -160,10 +160,6 @@ public class JooqNotificationRepository implements NotificationRepository {
   @Override
   public List<Row<StoredNotification>> rowsOfRecipientWithIds(
       RecipientReference recipient, Collection<UUID> notificationIds) {
-    if (notificationIds.isEmpty()) {
-      return List.of();
-    }
-
     return dsl.selectFrom(NOTIFICATION)
         .where(readableOf(recipient))
         .and(NOTIFICATION.ID.in(notificationIds))
@@ -178,10 +174,6 @@ public class JooqNotificationRepository implements NotificationRepository {
   @Override
   public List<ChangedNotification> markRead(
       RecipientReference recipient, Collection<UUID> notificationIds, Instant now) {
-    if (notificationIds.isEmpty()) {
-      return List.of();
-    }
-
     return dsl.update(NOTIFICATION)
         .set(NOTIFICATION.READ_AT, now.atOffset(ZoneOffset.UTC))
         .where(ofRecipient(recipient))
