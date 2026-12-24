@@ -11,8 +11,10 @@ import lombok.NonNull;
  * a second session mutex. Whoever takes one of these locks asks here first.
  */
 public enum PlaybackLock {
-  /** One for each start of a stream session, in {@code ProducerLifecycleService}. */
-  SESSION_MUTEX,
+  /**
+   * The session mutex, one for each start of a stream session, in {@code ProducerLifecycleService}.
+   */
+  STREAM_SESSION,
   /** One for each playback session, in {@code PlaybackSession}. */
   PLAYBACK_SESSION,
   /** One for the pauses of all job attempts, in {@code JobAttemptPauser}. */
@@ -36,13 +38,13 @@ public enum PlaybackLock {
       return ScopedValue.where(HELD_BY_THIS_THREAD, held);
     }
 
-    requireInOrder();
+    requireMayTakeAnother();
     var withThisLock = Stream.concat(held.stream(), Stream.of(new Held(this, lock))).toList();
     return ScopedValue.where(HELD_BY_THIS_THREAD, withThisLock);
   }
 
   /** Throws when this thread may not take a lock of this kind that it does not hold yet. */
-  public void requireInOrder() {
+  public void requireMayTakeAnother() {
     heldByThisThread().stream()
         .map(Held::kind)
         .filter(outer -> !outer.allowsInside(this))
@@ -55,7 +57,7 @@ public enum PlaybackLock {
   }
 
   private boolean allowsInside(PlaybackLock inner) {
-    return this == SESSION_MUTEX && inner != SESSION_MUTEX;
+    return this == STREAM_SESSION && inner != STREAM_SESSION;
   }
 
   private static List<Held> heldByThisThread() {

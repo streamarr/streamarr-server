@@ -132,7 +132,7 @@ class PlaybackLockOrderTest {
 
   /** The locks that a thread holds while an action runs, one or two. */
   private enum Held {
-    SESSION_MUTEX {
+    STREAM_SESSION {
       @Override
       void whileHeld(PlaybackLockOrderTest server, Viewer viewer, Runnable action) {
         server.lifecycleClock.beforeNextRead(action);
@@ -153,7 +153,7 @@ class PlaybackLockOrderTest {
         server.lifecycle.segmentRequestWaits(viewer.request());
       }
     },
-    SESSION_MUTEX_AND_PAUSES {
+    STREAM_SESSION_AND_PAUSES {
       @Override
       void whileHeld(PlaybackLockOrderTest server, Viewer viewer, Runnable action) {
         server.pauseClock.beforeNextRead(action);
@@ -182,7 +182,7 @@ class PlaybackLockOrderTest {
 
   /** A lock that a public method takes, and what that method changes for the viewer under it. */
   private enum Wanted {
-    SESSION_MUTEX {
+    STREAM_SESSION {
       @Override
       void take(PlaybackLockOrderTest server, Viewer viewer) {
         server.lifecycle.removeSession(viewer.registration());
@@ -371,18 +371,18 @@ class PlaybackLockOrderTest {
 
   @ParameterizedTest(name = "{1} inside {0}")
   @CsvSource({
-    "SESSION_MUTEX, SESSION_MUTEX",
-    "PLAYBACK_SESSION, SESSION_MUTEX",
+    "STREAM_SESSION, STREAM_SESSION",
+    "PLAYBACK_SESSION, STREAM_SESSION",
     "PLAYBACK_SESSION, PLAYBACK_SESSION",
     "PLAYBACK_SESSION, PAUSES",
     "PLAYBACK_SESSION, WORKER_SESSIONS",
-    "PAUSES, SESSION_MUTEX",
+    "PAUSES, STREAM_SESSION",
     "PAUSES, PLAYBACK_SESSION",
     "PAUSES, WORKER_SESSIONS",
-    "SESSION_MUTEX_AND_PAUSES, SESSION_MUTEX",
-    "SESSION_MUTEX_AND_PAUSES, PLAYBACK_SESSION",
-    "SESSION_MUTEX_AND_PAUSES, WORKER_SESSIONS",
-    "WORKER_SESSIONS, SESSION_MUTEX",
+    "STREAM_SESSION_AND_PAUSES, STREAM_SESSION",
+    "STREAM_SESSION_AND_PAUSES, PLAYBACK_SESSION",
+    "STREAM_SESSION_AND_PAUSES, WORKER_SESSIONS",
+    "WORKER_SESSIONS, STREAM_SESSION",
     "WORKER_SESSIONS, PLAYBACK_SESSION",
     "WORKER_SESSIONS, PAUSES"
   })
@@ -411,9 +411,9 @@ class PlaybackLockOrderTest {
 
   @ParameterizedTest(name = "{1} inside {0}")
   @CsvSource({
-    "SESSION_MUTEX, PLAYBACK_SESSION",
-    "SESSION_MUTEX, PAUSES",
-    "SESSION_MUTEX, WORKER_SESSIONS"
+    "STREAM_SESSION, PLAYBACK_SESSION",
+    "STREAM_SESSION, PAUSES",
+    "STREAM_SESSION, WORKER_SESSIONS"
   })
   @DisplayName("Should take another lock when the thread holds only a session mutex")
   void shouldTakeAnotherLockWhenTheThreadHoldsOnlyASessionMutex(Held held, Wanted wanted) {
@@ -426,11 +426,11 @@ class PlaybackLockOrderTest {
 
   @ParameterizedTest(name = "{1} inside {0}")
   @CsvSource({
-    "SESSION_MUTEX, SESSION_MUTEX",
+    "STREAM_SESSION, STREAM_SESSION",
     "PLAYBACK_SESSION, PLAYBACK_SESSION",
     "PAUSES, PAUSES",
-    "SESSION_MUTEX_AND_PAUSES, PAUSES",
-    "SESSION_MUTEX_AND_PAUSES, SESSION_MUTEX",
+    "STREAM_SESSION_AND_PAUSES, PAUSES",
+    "STREAM_SESSION_AND_PAUSES, STREAM_SESSION",
     "WORKER_SESSIONS, WORKER_SESSIONS"
   })
   @DisplayName("Should take a lock again when the thread already holds it")
@@ -447,7 +447,7 @@ class PlaybackLockOrderTest {
     "PLAYBACK_SESSION, PLAYBACK_SESSION, PAUSES",
     "PAUSES, PAUSES, WORKER_SESSIONS",
     "WORKER_SESSIONS, WORKER_SESSIONS, PAUSES",
-    "SESSION_MUTEX_AND_PAUSES, SESSION_MUTEX, WORKER_SESSIONS"
+    "STREAM_SESSION_AND_PAUSES, STREAM_SESSION, WORKER_SESSIONS"
   })
   @DisplayName("Should still refuse another lock when the thread took a lock again that it holds")
   void shouldStillRefuseAnotherLockWhenTheThreadTookALockAgainThatItHolds(
@@ -463,7 +463,7 @@ class PlaybackLockOrderTest {
   @EnumSource(Held.class)
   @DisplayName("Should take every lock when the thread was refused a lock before")
   void shouldTakeEveryLockWhenTheThreadWasRefusedALockBefore(Held held) throws Exception {
-    var refused = new Attempt(Wanted.SESSION_MUTEX, "inside " + held, other);
+    var refused = new Attempt(Wanted.STREAM_SESSION, "inside " + held, other);
 
     held.whileHeld(this, viewer, refused);
 
@@ -509,7 +509,7 @@ class PlaybackLockOrderTest {
     var failure = new StackOverflowError("The mutex was not locked");
     mutexes.failNextLock(failure);
 
-    assertThat(catchThrowable(() -> Wanted.SESSION_MUTEX.take(this, viewer))).isSameAs(failure);
+    assertThat(catchThrowable(() -> Wanted.STREAM_SESSION.take(this, viewer))).isSameAs(failure);
 
     assertThatThisThreadAndAnotherTakeEveryLockAfter("the failure to lock a mutex");
   }

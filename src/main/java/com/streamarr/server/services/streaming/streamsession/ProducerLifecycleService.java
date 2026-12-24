@@ -613,7 +613,7 @@ public class ProducerLifecycleService {
   // free, so it never waits on another stream session's work. A caller that held its own mutex
   // would keep two stream sessions that look for room at once from taking each other's mutex.
   private boolean stopLeftVariantOfAnotherStreamSession(RoomSearch search) {
-    PlaybackLock.SESSION_MUTEX.requireInOrder();
+    PlaybackLock.STREAM_SESSION.requireMayTakeAnother();
     if (!search.shortage().any()) {
       return false;
     }
@@ -637,7 +637,7 @@ public class ProducerLifecycleService {
 
   private boolean tryStopLeftVariant(StreamSessionRegistration registration, RoomSearch search) {
     var lock = sessionMutex.getMutex(registration);
-    var holding = PlaybackLock.SESSION_MUTEX.beforeTaking(lock);
+    var holding = PlaybackLock.STREAM_SESSION.beforeTaking(lock);
     if (!lock.tryLock()) {
       return false;
     }
@@ -868,7 +868,7 @@ public class ProducerLifecycleService {
 
   private <T> T withSessionLock(StreamSessionRegistration registration, Supplier<T> action) {
     var lock = sessionMutex.getMutex(registration);
-    var holding = PlaybackLock.SESSION_MUTEX.beforeTaking(lock);
+    var holding = PlaybackLock.STREAM_SESSION.beforeTaking(lock);
     lock.lock();
     try {
       return holding.call(action::get);
