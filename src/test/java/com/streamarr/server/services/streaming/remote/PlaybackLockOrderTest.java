@@ -7,9 +7,7 @@ import static com.streamarr.server.fixtures.PlaybackSessionFixture.startPlayback
 import static com.streamarr.server.fixtures.RemoteWorkerFixtures.SOURCE_NAMESPACE_ID;
 import static com.streamarr.server.fixtures.RemoteWorkerFixtures.softwareEncoder;
 import static com.streamarr.server.fixtures.StreamSessionFixture.defaultLadderSessionBuilder;
-import static com.streamarr.server.services.streaming.remote.LiveWorkerConnectionRegistryFixture.registered;
 import static com.streamarr.server.services.streaming.remote.LiveWorkerConnectionRegistryFixture.registration;
-import static com.streamarr.server.services.streaming.remote.LiveWorkerConnectionRegistryFixture.variantJob;
 import static com.streamarr.transcode.v1.VideoCodecFamily.VIDEO_CODEC_FAMILY_H264;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.catchThrowable;
@@ -23,20 +21,18 @@ import com.streamarr.server.fakes.MutableClock;
 import com.streamarr.server.fixtures.StreamingRigFixture;
 import com.streamarr.server.properties.StreamingProperties;
 import com.streamarr.server.services.concurrency.MutexFactory;
+import com.streamarr.server.services.streaming.LeftVariantStop;
 import com.streamarr.server.services.streaming.SegmentRequest;
 import com.streamarr.server.services.streaming.playbacksession.PlaybackSessionRequest;
 import com.streamarr.server.services.streaming.playbacksession.PlaybackSessionService;
 import com.streamarr.server.services.streaming.remote.variant.RemoteTranscodeExecutor;
 import com.streamarr.server.services.streaming.streamsession.ProducerLifecycleService;
 import com.streamarr.server.support.BoundedTask;
-import com.streamarr.transcode.v1.EstablishWorkerSessionResponse;
-import io.grpc.stub.StreamObserver;
 import io.micrometer.core.instrument.MeterRegistry;
 import io.micrometer.core.instrument.simple.SimpleMeterRegistry;
 import java.nio.file.Path;
 import java.time.Duration;
 import java.time.Instant;
-import java.util.Optional;
 import java.util.UUID;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.TimeUnit;
@@ -50,7 +46,7 @@ import org.junit.jupiter.params.provider.CsvSource;
 import org.junit.jupiter.params.provider.EnumSource;
 
 /**
- * One server with two viewers. A clock or the worker's connection runs an action while the server
+ * One server with two viewers. A clock or the condition of a stop runs an action while the server
  * holds a lock, and the action calls a public method that takes another lock.
  */
 @Tag("UnitTest")
@@ -62,7 +58,6 @@ class PlaybackLockOrderTest {
   private final CallbackClock lifecycleClock = new CallbackClock();
   private final CallbackClock playbackClock = new CallbackClock();
   private final CallbackClock pauseClock = new CallbackClock();
-  private final CallbackTransport workerConnection = new CallbackTransport();
   private final FailingMutexes mutexes = new FailingMutexes();
   private final MeterRegistry meters = new SimpleMeterRegistry();
   private final FakeSegmentStore store = new FakeSegmentStore();
@@ -98,8 +93,7 @@ class PlaybackLockOrderTest {
         registration(UUID.randomUUID(), softwareEncoder(VIDEO_CODEC_FAMILY_H264, "libx264"))
             .toBuilder()
             .setAvailableSlots(4)
-            .build(),
-        workerConnection);
+            .build());
     var ladder = defaultLadderSessionBuilder().build();
     streams.shapeSessions(session ->
         session.transcodeDecision(ladder.getTranscodeDecision()).variants(ladder.getVariants()));
@@ -126,6 +120,14 @@ class PlaybackLockOrderTest {
         started,
         registration,
         lifecycle.prepareRequestedVariant(registration, "480p", "480p/segment0.m4s"));
+  }
+
+  private UUID attemptIdOf(Viewer watching) {
+    return streamSessions
+        .find(watching.registration())
+        .flatMap(session -> session.getVariantHandle("480p"))
+        .orElseThrow()
+        .attemptId();
   }
 
   /** The locks that a thread holds while an action runs, one or two. */
@@ -162,8 +164,16 @@ class PlaybackLockOrderTest {
     WORKER_SESSIONS {
       @Override
       void whileHeld(PlaybackLockOrderTest server, Viewer viewer, Runnable action) {
-        server.workerConnection.beforeNextCommand(action);
-        server.workerSessions.dispatch(registered(variantJob()), Optional.empty());
+        server.workerSessions.stopLeftVariant(
+            LeftVariantStop.builder()
+                .registration(viewer.registration())
+                .leftLabel("480p")
+                .attemptId(server.attemptIdOf(viewer))
+                .roomStillNeeded(() -> {
+                  action.run();
+                  return false;
+                })
+                .build());
       }
     };
 
@@ -228,7 +238,10 @@ class PlaybackLockOrderTest {
 
   /** What a test can see of a viewer without the pause lock, which has a count of its own. */
   private record State(
-      boolean streamSessionRegistered, boolean playbackSessionOpen, boolean jobAttemptRunning) {}
+      boolean streamSessionRegistered, boolean playbackSessionOpen, boolean jobAttemptRunning) {
+
+    private static final State WATCHING = new State(true, true, true);
+  }
 
   private State stateOf(Viewer watching) {
     return new State(
@@ -240,21 +253,23 @@ class PlaybackLockOrderTest {
   /** Takes a lock for a viewer, and keeps the failure and how often that took the pause lock. */
   private final class Attempt implements Runnable {
 
+    private final String name;
     private final Wanted wanted;
     private final Viewer watching;
     private Throwable failure;
     private long pauseLockTaken;
 
-    private Attempt(Wanted wanted, Viewer watching) {
+    private Attempt(Wanted wanted, String circumstances, Viewer watching) {
+      this.name = wanted + " " + circumstances;
       this.wanted = wanted;
       this.watching = watching;
     }
 
     @Override
     public void run() {
-      var before = timesThePauseLockWasTaken();
+      var takenBefore = timesThePauseLockWasTaken();
       failure = catchThrowable(() -> wanted.take(PlaybackLockOrderTest.this, watching));
-      pauseLockTaken = timesThePauseLockWasTaken() - before;
+      pauseLockTaken = timesThePauseLockWasTaken() - takenBefore;
     }
 
     private long timesThePauseLockWasTaken() {
@@ -262,15 +277,21 @@ class PlaybackLockOrderTest {
     }
 
     private void assertTaken() {
-      assertThat(failure).as("%s", wanted).isNull();
-      assertThat(wanted.tookEffect(stateOf(watching), pauseLockTaken)).as("%s", wanted).isTrue();
+      assertThat(failure).as("failure to take %s", name).isNull();
+      assertThat(wanted.tookEffect(stateOf(watching), pauseLockTaken))
+          .as("effect of taking %s", name)
+          .isTrue();
     }
 
     private void assertRefused() {
       assertThat(failure)
+          .as("refusal of %s", name)
           .isInstanceOf(PlaybackLockOrderException.class)
           .hasMessageContaining("may not take " + wanted);
-      assertThat(pauseLockTaken).isZero();
+      assertThat(stateOf(watching))
+          .as("viewer after the refusal of %s", name)
+          .isEqualTo(State.WATCHING);
+      assertThat(pauseLockTaken).as("pause locks taken by the refused %s", name).isZero();
     }
   }
 
@@ -324,32 +345,6 @@ class PlaybackLockOrderTest {
     }
   }
 
-  private static final class CallbackTransport
-      implements StreamObserver<EstablishWorkerSessionResponse> {
-
-    private static final Runnable NOTHING = () -> {};
-    private final AtomicReference<Runnable> beforeNextCommand = new AtomicReference<>(NOTHING);
-
-    private void beforeNextCommand(Runnable action) {
-      beforeNextCommand.set(action);
-    }
-
-    @Override
-    public void onNext(EstablishWorkerSessionResponse command) {
-      beforeNextCommand.getAndSet(NOTHING).run();
-    }
-
-    @Override
-    public void onError(Throwable failure) {
-      // The worker never leaves in these tests.
-    }
-
-    @Override
-    public void onCompleted() {
-      // The worker never leaves in these tests.
-    }
-  }
-
   private static final class FailingMutexes extends MutexFactory<StreamSessionRegistration> {
 
     private final AtomicReference<Error> nextFailure = new AtomicReference<>();
@@ -396,8 +391,7 @@ class PlaybackLockOrderTest {
           + " allows none inside")
   void shouldRefuseAnotherLockWithoutWaitingForItAndChangeNothingWhenTheHeldLockAllowsNoneInside(
       Held held, Wanted wanted) throws Exception {
-    var before = stateOf(other);
-    var attempt = new Attempt(wanted, other);
+    var attempt = new Attempt(wanted, "inside " + held, other);
 
     try (var holder = new Holder(wanted.asHeld())) {
       BoundedTask.runWithin(
@@ -413,7 +407,6 @@ class PlaybackLockOrderTest {
     }
 
     attempt.assertRefused();
-    assertThat(stateOf(other)).isEqualTo(before);
   }
 
   @ParameterizedTest(name = "{1} inside {0}")
@@ -424,7 +417,7 @@ class PlaybackLockOrderTest {
   })
   @DisplayName("Should take another lock when the thread holds only a session mutex")
   void shouldTakeAnotherLockWhenTheThreadHoldsOnlyASessionMutex(Held held, Wanted wanted) {
-    var attempt = new Attempt(wanted, other);
+    var attempt = new Attempt(wanted, "inside " + held, other);
 
     held.whileHeld(this, viewer, attempt);
 
@@ -442,7 +435,7 @@ class PlaybackLockOrderTest {
   })
   @DisplayName("Should take a lock again when the thread already holds it")
   void shouldTakeALockAgainWhenTheThreadAlreadyHoldsIt(Held held, Wanted wanted) {
-    var attempt = new Attempt(wanted, viewer);
+    var attempt = new Attempt(wanted, "again inside " + held, viewer);
 
     held.whileHeld(this, viewer, attempt);
 
@@ -459,7 +452,7 @@ class PlaybackLockOrderTest {
   @DisplayName("Should still refuse another lock when the thread took a lock again that it holds")
   void shouldStillRefuseAnotherLockWhenTheThreadTookALockAgainThatItHolds(
       Held held, Held heldAgain, Wanted wanted) {
-    var attempt = new Attempt(wanted, other);
+    var attempt = new Attempt(wanted, "inside %s inside %s".formatted(heldAgain, held), other);
 
     held.whileHeld(this, viewer, () -> heldAgain.whileHeld(this, viewer, attempt));
 
@@ -470,12 +463,12 @@ class PlaybackLockOrderTest {
   @EnumSource(Held.class)
   @DisplayName("Should take every lock when the thread was refused a lock before")
   void shouldTakeEveryLockWhenTheThreadWasRefusedALockBefore(Held held) throws Exception {
-    var refused = new Attempt(Wanted.SESSION_MUTEX, other);
+    var refused = new Attempt(Wanted.SESSION_MUTEX, "inside " + held, other);
 
     held.whileHeld(this, viewer, refused);
 
     refused.assertRefused();
-    assertThatThisThreadAndAnotherTakeEveryLock();
+    assertThatThisThreadAndAnotherTakeEveryLockAfter("the refusal inside " + held);
   }
 
   @ParameterizedTest(name = "{0}")
@@ -484,13 +477,14 @@ class PlaybackLockOrderTest {
   void shouldTakeEveryLockWhenAnActionUnderALockThrewAnExceptionBefore(Held held) throws Exception {
     var failure = new IllegalArgumentException("The action failed");
 
-    failWhileHeld(
+    assertThatTheFailureLeaves(
         held,
+        failure,
         () -> {
           throw failure;
         });
 
-    assertThatThisThreadAndAnotherTakeEveryLock();
+    assertThatThisThreadAndAnotherTakeEveryLockAfter("the exception inside " + held);
   }
 
   @ParameterizedTest(name = "{0}")
@@ -499,13 +493,14 @@ class PlaybackLockOrderTest {
   void shouldTakeEveryLockWhenAnActionUnderALockThrewAnErrorBefore(Held held) throws Exception {
     var failure = new StackOverflowError("The action failed");
 
-    failWhileHeld(
+    assertThatTheFailureLeaves(
         held,
+        failure,
         () -> {
           throw failure;
         });
 
-    assertThatThisThreadAndAnotherTakeEveryLock();
+    assertThatThisThreadAndAnotherTakeEveryLockAfter("the error inside " + held);
   }
 
   @Test
@@ -516,33 +511,27 @@ class PlaybackLockOrderTest {
 
     assertThat(catchThrowable(() -> Wanted.SESSION_MUTEX.take(this, viewer))).isSameAs(failure);
 
-    assertThatThisThreadAndAnotherTakeEveryLock();
+    assertThatThisThreadAndAnotherTakeEveryLockAfter("the failure to lock a mutex");
   }
 
-  // Some callers hide a failure, as the send of a command does.
-  private void failWhileHeld(Held held, Runnable failing) {
-    var ran = new CountDownLatch(1);
-    catchThrowable(() ->
-        held.whileHeld(
-            this,
-            viewer,
-            () -> {
-              ran.countDown();
-              failing.run();
-            }));
-    assertThat(ran.getCount()).as("the action ran under the lock").isZero();
+  // A caller that hid the failure would let the lock's owner return normally.
+  private void assertThatTheFailureLeaves(Held held, Throwable failure, Runnable failing) {
+    assertThat(catchThrowable(() -> held.whileHeld(this, viewer, failing)))
+        .as("failure that leaves the action under %s", held)
+        .isSameAs(failure);
   }
 
   // The other thread takes the locks of the viewer for whom this thread held one.
-  private void assertThatThisThreadAndAnotherTakeEveryLock() throws Exception {
-    assertThatEveryLockIsTakenFor(other);
-    BoundedTask.runWithin(BOUND, () -> assertThatEveryLockIsTakenFor(viewer));
+  private void assertThatThisThreadAndAnotherTakeEveryLockAfter(String event) throws Exception {
+    assertThatEveryLockIsTaken("on the same thread after " + event, other);
+    BoundedTask.runWithin(
+        BOUND, () -> assertThatEveryLockIsTaken("on another thread after " + event, viewer));
   }
 
-  private void assertThatEveryLockIsTakenFor(Viewer watching) {
+  private void assertThatEveryLockIsTaken(String circumstances, Viewer watching) {
     assertThat(Wanted.values())
         .allSatisfy(wanted -> {
-          var attempt = new Attempt(wanted, watching);
+          var attempt = new Attempt(wanted, circumstances, watching);
           attempt.run();
           attempt.assertTaken();
         });
