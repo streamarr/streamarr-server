@@ -12,6 +12,7 @@ import com.streamarr.server.properties.StreamingProperties;
 import com.streamarr.server.services.streaming.HeldRequestQuery;
 import com.streamarr.server.services.streaming.JobAttemptControl;
 import com.streamarr.server.services.streaming.JobAttemptPauseCommands;
+import com.streamarr.server.services.streaming.PlaybackLock;
 import com.streamarr.server.services.streaming.RuntimeStreamSessionRegistry;
 import com.streamarr.server.services.streaming.SegmentRequest;
 import com.streamarr.server.services.streaming.events.MediaSegmentPublishedEvent;
@@ -104,10 +105,11 @@ public class JobAttemptPauser {
   }
 
   private <T> T withPauseLock(Supplier<T> action) {
+    var holding = PlaybackLock.PAUSES.beforeTaking(this);
     var wait = Timer.start(meterRegistry);
     synchronized (this) {
       wait.stop(lockWaits);
-      return action.get();
+      return holding.call(action::get);
     }
   }
 

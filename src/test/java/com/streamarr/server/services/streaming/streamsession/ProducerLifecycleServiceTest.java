@@ -16,7 +16,9 @@ import static com.streamarr.server.fixtures.WorkerVerifiedEncoderFixture.libx264
 import static com.streamarr.server.fixtures.WorkerVerifiedEncoderFixture.libx264NotKeyframeVerified;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import static org.assertj.core.api.Assertions.catchThrowable;
 import static org.assertj.core.api.Assertions.tuple;
+import static org.assertj.core.api.InstanceOfAssertFactories.STRING;
 
 import com.streamarr.server.domain.media.LearnedStreamEnd;
 import com.streamarr.server.domain.media.SourceFileSnapshot;
@@ -64,6 +66,7 @@ import com.streamarr.server.fixtures.StreamingRigFixture;
 import com.streamarr.server.fixtures.VideoPlaybackFactsFixture;
 import com.streamarr.server.properties.StreamingProperties;
 import com.streamarr.server.services.concurrency.MutexFactory;
+import com.streamarr.server.services.streaming.LeftVariantStop;
 import com.streamarr.server.services.streaming.SegmentRequest;
 import com.streamarr.server.services.streaming.StartRefusal;
 import com.streamarr.server.services.streaming.TargetedStart;
@@ -985,23 +988,21 @@ class ProducerLifecycleServiceTest {
       "Should refuse to look for another stream session's left variant when the caller holds a stream session mutex")
   void
       shouldRefuseToLookForAnotherStreamSessionsLeftVariantWhenTheCallerHoldsAStreamSessionMutex() {
-    var sessionMutex = new MutexFactory<StreamSessionRegistration>();
-    var guardedLifecycle = lifecycleWith(sessionMutex);
-    var session = switchingLadderSession(guardedLifecycle);
-    var held = sessionMutex.getMutex(session.getRegistration());
-    var requestingId = UUID.randomUUID();
-    var decision = session.getTranscodeDecision();
+    lifecycle = lifecycleWith(new MutexFactory<>());
+    var switching = switchingLadderSession(lifecycle);
+    var caller = startedLadderSession();
+    var registration = caller.getRegistration();
+    var callerId = caller.getStreamSessionId();
+    var decision = caller.getTranscodeDecision();
+    events.whilePublishing(
+        _ -> lifecycle.stopLeftVariantOfAnotherStreamSession(callerId, decision));
 
-    held.lock();
-    try {
-      assertThatThrownBy(
-              () -> guardedLifecycle.stopLeftVariantOfAnotherStreamSession(requestingId, decision))
-          .isInstanceOf(IllegalStateException.class);
-    } finally {
-      held.unlock();
-    }
+    assertThatThrownBy(
+            () -> lifecycle.prepareRequestedVariant(registration, "1080p", "1080p/segment1.m4s"))
+        .isInstanceOf(IllegalStateException.class)
+        .hasMessageContaining("Wrong order of the playback locks");
 
-    assertThat(session.getVariantHandles()).containsOnlyKeys("480p", "1080p");
+    assertThat(switching.getVariantHandles()).containsOnlyKeys("480p", "1080p");
   }
 
   // The listener runs after the server has noted the newly requested variant and before it starts
@@ -1010,8 +1011,7 @@ class ProducerLifecycleServiceTest {
   @DisplayName(
       "Should refuse a second stream session's mutex when an event listener asks for it under the first one's mutex")
   void shouldRefuseASecondStreamSessionsMutexWhenAnEventListenerAsksForItUnderTheFirstOnesMutex() {
-    var mutexes = new MutexFactory<StreamSessionRegistration>();
-    lifecycle = lifecycleWith(mutexes);
+    lifecycle = lifecycleWith(new MutexFactory<>());
     var session = startedLadderSession();
     var registration = session.getRegistration();
     var other = startedLadderSession().getRegistration();
@@ -1020,13 +1020,42 @@ class ProducerLifecycleServiceTest {
     assertThatThrownBy(
             () -> lifecycle.prepareRequestedVariant(registration, "1080p", "1080p/segment1.m4s"))
         .isInstanceOf(IllegalStateException.class)
-        .hasMessageContaining(other.streamSessionId().toString());
+        .hasMessageContaining("Wrong order of the playback locks");
 
-    assertThat(mutexes.isAnyMutexHeldByCurrentThread()).isFalse();
     assertThat(lifecycle.isRequestedVariant(registration, "1080p")).isTrue();
     assertThat(session.getVariantHandles()).containsOnlyKeys("480p");
     assertThat(transcodeExecutor.isRunning(registration, "480p")).isTrue();
     assertThat(transcodeExecutor.isRunning(registration, "1080p")).isFalse();
+  }
+
+  @Test
+  @DisplayName(
+      "Should refuse a second stream session's mutex when it stops another stream session's left variant")
+  void shouldRefuseASecondStreamSessionsMutexWhenItStopsAnotherStreamSessionsLeftVariant() {
+    var third = defaultLadderSessionBuilder().build().getRegistration();
+    var failures = new ArrayDeque<Throwable>();
+    transcodeExecutor =
+        new FakeTranscodeExecutor() {
+          @Override
+          public boolean stopLeftVariant(LeftVariantStop stop) {
+            failures.add(catchThrowable(() -> lifecycle.timeUntilStall(third, "480p")));
+            return super.stopLeftVariant(stop);
+          }
+        };
+    lifecycle = lifecycleWith(new MutexFactory<>());
+    var switching = switchingLadderSession(lifecycle);
+    transcodeExecutor.limitJobSlots(2);
+    var session = defaultLadderSessionBuilder().build();
+    lifecycle.register(session);
+
+    lifecycle.startFirstListedVariant(session);
+
+    assertThat(failures)
+        .singleElement()
+        .isInstanceOf(IllegalStateException.class)
+        .extracting(Throwable::getMessage, STRING)
+        .contains("Wrong order of the playback locks");
+    assertThat(switching.getVariantHandles()).containsOnlyKeys("1080p");
   }
 
   @Test
@@ -1061,11 +1090,6 @@ class ProducerLifecycleServiceTest {
     @Override
     public ReentrantLock getMutex(StreamSessionRegistration registration) {
       return mutexes.computeIfAbsent(registration, _ -> new ParkingLock());
-    }
-
-    @Override
-    public boolean isAnyMutexHeldByCurrentThread() {
-      return mutexes.values().stream().anyMatch(ReentrantLock::isHeldByCurrentThread);
     }
 
     private Void parkAfterTakingAnotherMutex(Runnable action) {
