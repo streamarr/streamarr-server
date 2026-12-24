@@ -7775,8 +7775,9 @@ class StreamSessionServiceTest {
 
   @Test
   @DisplayName(
-      "Should leave out every variant that would take the active streams over the upload budget")
-  void shouldLeaveOutEveryVariantThatWouldTakeTheActiveStreamsOverTheUploadBudget() {
+      "Should leave out every variant that does not fit the upload budget when another stream is"
+          + " active")
+  void shouldLeaveOutEveryVariantThatDoesNotFitTheUploadBudgetWhenAnotherStreamIsActive() {
     // 80% of 10 Mb/s leaves 3 Mb/s beside the active copy's 5 Mb/s average: 480p (1.625 Mb/s
     // average) fits, and 720p (3.125 Mb/s) and 1080p (5.125 Mb/s) do not.
     createSession(seedMediaFile().getId(), UUID.randomUUID(), defaultOptions());
@@ -7822,9 +7823,9 @@ class StreamSessionServiceTest {
 
   @Test
   @DisplayName(
-      "Should count the variant that another stream session's player requests against the upload"
-          + " budget")
-  void shouldCountTheVariantThatAnotherStreamSessionsPlayerRequestsAgainstTheUploadBudget() {
+      "Should count another stream session at the variant that its player requests when that is not"
+          + " its first-listed variant")
+  void shouldCountAnotherStreamAtItsRequestedVariantWhenThatIsNotItsFirstListedVariant() {
     // The other player downloads 360p (0.925 Mb/s), so 80% of 4 Mb/s leaves 2.275 Mb/s, room for
     // 480p (1.625 Mb/s). Counted at its first-listed 480p, the other stream session would leave
     // 1.575 Mb/s, and only 360p would stay.
@@ -7857,8 +7858,10 @@ class StreamSessionServiceTest {
   }
 
   @Test
-  @DisplayName("Should not count a suspended stream session against the upload budget")
-  void shouldNotCountASuspendedStreamSessionAgainstTheUploadBudget() {
+  @DisplayName(
+      "Should count no other stream against the upload budget when the only other stream session is"
+          + " suspended")
+  void shouldCountNoOtherStreamAgainstTheUploadBudgetWhenTheOnlyOtherOneIsSuspended() {
     var suspended = createSession(seedMediaFile().getId(), UUID.randomUUID(), defaultOptions());
     // 80% of 7 Mb/s is 5.6 Mb/s, room for 480p's 1.625 Mb/s average only while the suspended
     // copy's 5 Mb/s counts nothing.
@@ -7895,9 +7898,9 @@ class StreamSessionServiceTest {
 
   @Test
   @DisplayName(
-      "Should not count a stream session that its client reached over the local network against"
-          + " the upload budget")
-  void shouldNotCountALocalNetworkStreamSessionAgainstTheUploadBudget() {
+      "Should count no other stream against the upload budget when the client of the only other"
+          + " stream session reached the server over the local network")
+  void shouldCountNoOtherStreamAgainstTheBudgetWhenTheOnlyOtherClientUsesTheLocalNetwork() {
     // 80% of 7 Mb/s is 5.6 Mb/s, room for 480p's 1.625 Mb/s average only while the other copy's
     // 5 Mb/s counts nothing.
     accepted(
@@ -7914,9 +7917,9 @@ class StreamSessionServiceTest {
 
   @Test
   @DisplayName(
-      "Should not count a direct-play stream session that its client reached over the local"
-          + " network against the upload budget")
-  void shouldNotCountALocalNetworkDirectPlayStreamSessionAgainstTheUploadBudget() {
+      "Should count no other stream against the upload budget when the only other stream session is"
+          + " a direct play over the local network")
+  void shouldCountNoOtherStreamAgainstTheBudgetWhenTheOnlyOtherOneIsALocalNetworkDirectPlay() {
     // The direct play's 5 Mb/s source would leave 0.6 Mb/s of the 5.6 Mb/s share if it counted,
     // less than 480p's 1.625 Mb/s average.
     probeResults.setDefaultProbe(directPlayableProbe());
@@ -7935,8 +7938,9 @@ class StreamSessionServiceTest {
   @ParameterizedTest
   @CsvSource({"LOCAL_NETWORK, 480p/stream.m3u8", "INTERNET, 360p/stream.m3u8"})
   @DisplayName(
-      "Should count a stream session that starts again by the network route that its client attested")
-  void shouldCountAStreamSessionThatStartsAgainByTheNetworkRouteThatItsClientAttested(
+      "Should count a stream session by the network route that its client attested when it starts"
+          + " again")
+  void shouldCountAStreamSessionByItsAttestedNetworkRouteWhenItStartsAgain(
       NetworkRoute route, String firstListed) {
     // 80% of 7 Mb/s is 5.6 Mb/s, room for 480p's 1.625 Mb/s average only while the other copy's
     // 5 Mb/s counts nothing.
@@ -8036,7 +8040,7 @@ class StreamSessionServiceTest {
   @DisplayName(
       "Should keep a variant that fits beside the higher average of another playback session's two"
           + " stream sessions when it does not fit beside both")
-  void shouldKeepAVariantThatFitsBesideTheHigherAverageOfAnotherPlaybackSessionsTwoStreams() {
+  void shouldKeepAVariantThatFitsBesideTheHigherOfTwoAveragesWhenItDoesNotFitBesideBoth() {
     // The copy's 5 Mb/s leaves 2.2 Mb/s of the 7.2 Mb/s share, room for 480p (1.625 Mb/s) and not
     // for 720p (3.125 Mb/s). The encode's 1.625 Mb/s would leave room for 720p, and both together
     // for 360p alone.
@@ -8074,8 +8078,9 @@ class StreamSessionServiceTest {
 
   @Test
   @DisplayName(
-      "Should count the streams of every other playback session together against the upload budget")
-  void shouldCountTheStreamsOfEveryOtherPlaybackSessionTogetherAgainstTheUploadBudget() {
+      "Should count the streams of the other playback sessions together against the upload budget"
+          + " when more than one plays")
+  void shouldCountTheOtherPlaybackSessionsStreamsTogetherWhenMoreThanOnePlays() {
     // The copy's 5 Mb/s and the other encode's 1.625 Mb/s leave 2.175 Mb/s of the 8.8 Mb/s share,
     // room for 480p (1.625 Mb/s) and not for 720p (3.125 Mb/s), which would fit beside either one.
     createSession(seedMediaFile().getId(), UUID.randomUUID(), defaultOptions());
@@ -8160,16 +8165,18 @@ class StreamSessionServiceTest {
   }
 
   @Test
-  @DisplayName("Should report that no stream session counts while the upload budget is off")
-  void shouldReportThatNoStreamSessionCountsWhileTheUploadBudgetIsOff() {
+  @DisplayName("Should report that no stream session counts when the upload budget is off")
+  void shouldReportThatNoStreamSessionCountsWhenTheUploadBudgetIsOff() {
     var session = createSession(seedMediaFile().getId(), UUID.randomUUID(), defaultOptions());
 
     assertThat(uploadBudget.useOf(session)).isEqualTo(UploadBudgetUse.BUDGET_OFF);
   }
 
   @Test
-  @DisplayName("Should report that an active stream session over the internet counts")
-  void shouldReportThatAnActiveStreamSessionOverTheInternetCounts() {
+  @DisplayName(
+      "Should report that an active stream session over the internet counts when the upload budget"
+          + " is on")
+  void shouldReportThatAnActiveInternetStreamSessionCountsWhenTheUploadBudgetIsOn() {
     setInternetUploadMegabitsPerSecond(20);
 
     var session = createSession(seedMediaFile().getId(), UUID.randomUUID(), defaultOptions());
@@ -8179,9 +8186,9 @@ class StreamSessionServiceTest {
 
   @Test
   @DisplayName(
-      "Should report that a stream session reached over the local network does not count, even"
-          + " while the upload budget is off")
-  void shouldReportThatALocalNetworkStreamSessionDoesNotCountEvenWhileTheBudgetIsOff() {
+      "Should report that a stream session reached over the local network does not count, even when"
+          + " the upload budget is off")
+  void shouldReportThatALocalNetworkStreamSessionDoesNotCountEvenWhenTheBudgetIsOff() {
     var session =
         accepted(
             service.createSession(
@@ -8193,8 +8200,8 @@ class StreamSessionServiceTest {
   }
 
   @Test
-  @DisplayName("Should report that a suspended stream session does not count")
-  void shouldReportThatASuspendedStreamSessionDoesNotCount() {
+  @DisplayName("Should report that a stream session does not count when it is suspended")
+  void shouldReportThatAStreamSessionDoesNotCountWhenItIsSuspended() {
     setInternetUploadMegabitsPerSecond(20);
     var session = createSession(seedMediaFile().getId(), UUID.randomUUID(), defaultOptions());
 
@@ -8205,9 +8212,9 @@ class StreamSessionServiceTest {
 
   @Test
   @DisplayName(
-      "Should report the active stream sessions by network route and the internet streams' total"
-          + " average bitrate whether the upload budget is on or off")
-  void shouldReportActiveStreamsByNetworkRouteAndTheInternetBitrateWhetherTheBudgetIsOnOrOff() {
+      "Should report the same active stream sessions by network route and the same total average"
+          + " bitrate of the internet streams when the upload budget turns on")
+  void shouldReportTheSameActiveStreamsAndInternetBitrateWhenTheUploadBudgetTurnsOn() {
     createSession(seedMediaFile().getId(), UUID.randomUUID(), defaultOptions());
     accepted(
         service.createSession(
@@ -8231,8 +8238,8 @@ class StreamSessionServiceTest {
   }
 
   @Test
-  @DisplayName("Should report every upload budget gauge without reading the server settings")
-  void shouldReportEveryUploadBudgetGaugeWithoutReadingTheServerSettings() {
+  @DisplayName("Should report every upload budget gauge when the server settings cannot be read")
+  void shouldReportEveryUploadBudgetGaugeWhenTheServerSettingsCannotBeRead() {
     createSession(seedMediaFile().getId(), UUID.randomUUID(), defaultOptions());
     var withoutStoredSettings = new FakeServerSettingsRepository();
     withoutStoredSettings.deleteAll();
@@ -8302,8 +8309,10 @@ class StreamSessionServiceTest {
   }
 
   @Test
-  @DisplayName("Should count each variant that the upload budget leaves out of a served playlist")
-  void shouldCountEachVariantThatTheUploadBudgetLeavesOutOfAServedPlaylist() {
+  @DisplayName(
+      "Should count each variant that the upload budget leaves out when the server serves a"
+          + " playlist")
+  void shouldCountEachVariantThatTheUploadBudgetLeavesOutWhenTheServerServesAPlaylist() {
     // 80% of 10 Mb/s leaves 3 Mb/s beside the active copy, which leaves out 1080p and 720p.
     createSession(seedMediaFile().getId(), UUID.randomUUID(), defaultOptions());
     setInternetUploadMegabitsPerSecond(10);
@@ -8571,7 +8580,7 @@ class StreamSessionServiceTest {
       "Should stop another stream session's left variant to replace the dead job attempt of the"
           + " first-listed variant that took the place of the variant that creation started when a"
           + " new viewer asks for its initialization segment again")
-  void shouldStopAnotherSessionsLeftVariantToReplaceTheVariantThatTookCreationsPlaceOnInitRetry() {
+  void shouldStopAnotherLeftVariantToReplaceTheVariantThatTookCreationsPlaceWhenInitIsRetried() {
     // Creation starts 360p, but the first playlist lists 480p first again. Another viewer's two
     // variants take the rest of the worker's 3 job slots, so 480p starts in 360p's place. 480p's
     // job attempt ends, and the worker then refuses a third encode at its maximum.
@@ -8598,8 +8607,8 @@ class StreamSessionServiceTest {
   @Test
   @DisplayName(
       "Should start the variant whose initialization segment the player requests in the place of"
-          + " the variant that a playlist served again started")
-  void shouldStartTheRequestedInitializationVariantInThePlaceOfARefetchedPlaylistsVariant() {
+          + " the variant that a playlist served again started when no job slot is free")
+  void shouldStartTheRequestedInitVariantInThePlaylistsVariantsPlaceWhenNoJobSlotIsFree() {
     storeFirstSegmentsAsEachLadderVariantStarts();
     // 360p takes the last of the workers' 3 job slots after the player played 480p. From the
     // playlist it read before the budget was on, the player picks 720p instead.
@@ -8647,8 +8656,8 @@ class StreamSessionServiceTest {
   @Test
   @DisplayName(
       "Should start a third variant whose initialization segment the player requests in the place"
-          + " of the variant that took the place of a playlist's variant")
-  void shouldStartAThirdVariantInThePlaceOfTheVariantThatTookThePlaylistsPlace() {
+          + " of the variant that took the place of a playlist's variant when no job slot is free")
+  void shouldStartAThirdVariantInThePlaceOfTheOneThatTookThePlaylistsPlaceWhenNoSlotIsFree() {
     var registration = playWhile720pTakesThePlaceOfAPlaylists360pInTheLastJobSlot();
 
     var delivery = coordinator.deliver(registration, "1080p", "1080p/init.mp4");
@@ -8663,7 +8672,7 @@ class StreamSessionServiceTest {
       "Should keep the variant that took the place of a playlist's variant when the player asks for"
           + " a third variant's initialization segment after it requested a media segment of the"
           + " variant that took the place")
-  void shouldKeepTheVariantThatTookThePlaylistsPlaceOnceThePlayerRequestedItsMediaSegment() {
+  void shouldKeepTheVariantThatTookThePlaylistsPlaceWhenThePlayerRequestedItsMediaSegment() {
     var registration = playWhile720pTakesThePlaceOfAPlaylists360pInTheLastJobSlot();
     producerLifecycle.prepareRequestedVariant(registration, "720p", "720p/segment1.m4s");
 

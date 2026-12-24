@@ -272,8 +272,9 @@ class ServerSettingsServiceTest {
 
   @Test
   @DisplayName(
-      "Should refuse a caller who is not a ServerAdmin before checking the upload speed's range")
-  void shouldRefuseACallerWhoIsNotAServerAdminBeforeCheckingTheUploadSpeedsRange() {
+      "Should refuse the caller before checking the upload speed's range when the caller is not a"
+          + " ServerAdmin")
+  void shouldRefuseBeforeCheckingTheUploadSpeedsRangeWhenTheCallerIsNotAServerAdmin() {
     authorizationService.denyAll();
     var outOfRange = Optional.of(0);
 
