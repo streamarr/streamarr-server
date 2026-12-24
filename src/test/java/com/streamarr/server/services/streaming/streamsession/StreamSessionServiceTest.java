@@ -7870,6 +7870,37 @@ class StreamSessionServiceTest {
         .containsExactly("480p", "360p");
   }
 
+  // The 1080p tier's bitrate is far below this copy's, but a second 1080p picture gives the player
+  // nothing smaller to switch to (ADR 0050).
+  @Test
+  @DisplayName(
+      "Should leave out an encoded variant of the copy's own picture size when the copy's bitrate"
+          + " exceeds that variant's")
+  void shouldLeaveOutAVariantOfTheCopysOwnPictureSizeWhenTheCopysBitrateExceedsIt() {
+    probeResults.setDefaultProbe(defaultProbeBuilder().bitrate(20_000_000L).build());
+
+    var session = createSession(seedMediaFile().getId(), UUID.randomUUID(), defaultOptions());
+
+    assertThat(session.getVariants())
+        .extracting(QualityVariant::label)
+        .containsExactly("720p", "480p", "360p");
+  }
+
+  // The stream URLs sign the decision, so it names no encode that the stream session never runs.
+  @Test
+  @DisplayName(
+      "Should plan no lower variant encode beside a copy when no quality tier is smaller than the"
+          + " source")
+  void shouldPlanNoLowerVariantEncodeBesideACopyWhenNoQualityTierIsSmallerThanTheSource() {
+    probeResults.setDefaultProbe(defaultProbeBuilder().width(640).height(360).build());
+
+    var session = createSession(seedMediaFile().getId(), UUID.randomUUID(), defaultOptions());
+
+    assertThat(session.getTranscodeDecision().transcodeMode()).isEqualTo(TranscodeMode.REMUX);
+    assertThat(session.getVariants()).isEmpty();
+    assertThat(session.getTranscodeDecision().lowerVariantEncode()).isEmpty();
+  }
+
   @Test
   @DisplayName("Should list the copy first and each lower variant's encode below it")
   void shouldListTheCopyFirstAndEachLowerVariantsEncodeBelowIt() {
