@@ -754,6 +754,17 @@ public class ProducerLifecycleService {
         .flatMap(session -> session.switches().played());
   }
 
+  /** Whether an encoded lower variant runs beside the stream session's copy (ADR 0050). */
+  public boolean runsALowerVariant(@NonNull StreamSessionRegistration registration) {
+    var jobAttempts = dispatch.getJobAttemptControl();
+    return runtimeRegistry.find(registration).stream()
+        .flatMap(session ->
+            session.getVariants().stream()
+                .filter(
+                    variant -> session.facts().lowerVariantEncodeOf(variant.label()).isPresent()))
+        .anyMatch(variant -> jobAttempts.isRunning(registration, variant.label()));
+  }
+
   /**
    * Whether the variant is the one that the player requests: the variant of the stream session's
    * newest media-segment request, or any variant before the player requests a media segment.

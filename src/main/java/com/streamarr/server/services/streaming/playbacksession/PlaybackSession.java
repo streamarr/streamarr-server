@@ -111,9 +111,14 @@ class PlaybackSession {
     return locked(() -> applyNow(event));
   }
 
-  /** The viewer asks for another track. A refusal tells what plays in the same step. */
-  NextStep request(@NonNull TrackSwitchRequest request) {
-    return locked(() -> applyNow(new PlaybackSessionEvent.TrackSwitchRequested(request, shown())));
+  /**
+   * The viewer asks for another track, while an encoded lower variant runs beside the copy when
+   * {@code lowerVariantRuns}. A refusal tells what plays in the same step.
+   */
+  NextStep request(@NonNull TrackSwitchRequest request, boolean lowerVariantRuns) {
+    return locked(() ->
+        applyNow(
+            new PlaybackSessionEvent.TrackSwitchRequested(request, shown(), lowerVariantRuns)));
   }
 
   private NextStep applyNow(PlaybackSessionEvent event) {

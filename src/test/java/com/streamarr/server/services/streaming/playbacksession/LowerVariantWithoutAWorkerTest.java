@@ -3,21 +3,28 @@ package com.streamarr.server.services.streaming.playbacksession;
 import static com.streamarr.server.services.streaming.playbacksession.LowerVariantPlayback.EVERY_ENCODE_FEATURE;
 import static com.streamarr.server.services.streaming.playbacksession.LowerVariantPlayback.clientThatPlaysEveryRange;
 import static com.streamarr.server.services.streaming.playbacksession.LowerVariantPlayback.encoder;
+import static com.streamarr.server.services.streaming.playbacksession.LowerVariantPlayback.hevc;
 import static com.streamarr.server.services.streaming.playbacksession.LowerVariantPlayback.sessionOf;
+import static com.streamarr.server.services.streaming.playbacksession.LowerVariantPlayback.withAnImageTrack;
 import static com.streamarr.server.services.streaming.playbacksession.LowerVariantPlayback.x265;
 import static com.streamarr.server.support.OutcomeTestSupport.accepted;
 import static org.assertj.core.api.Assertions.assertThat;
 
+import com.streamarr.server.domain.streaming.CompatibleBase;
 import com.streamarr.server.domain.streaming.DecisionReason;
 import com.streamarr.server.domain.streaming.ExecutionTargetId;
 import com.streamarr.server.domain.streaming.StreamSession;
 import com.streamarr.server.domain.streaming.StreamSessionRegistration;
+import com.streamarr.server.domain.streaming.VideoEncodeFeature;
 import com.streamarr.server.domain.streaming.WorkerVerifiedEncoder;
 import com.streamarr.server.fakes.FakeTranscodeExecutor;
 import com.streamarr.server.fixtures.StreamingRigFixture.StreamingRig;
+import com.streamarr.server.services.mutation.Outcome;
 import com.streamarr.server.services.streaming.delivery.SegmentDelivery;
 import java.util.ArrayList;
+import java.util.EnumSet;
 import java.util.List;
+import java.util.OptionalInt;
 import java.util.concurrent.atomic.AtomicReference;
 import java.util.stream.Stream;
 import org.junit.jupiter.api.BeforeEach;
@@ -354,6 +361,55 @@ class LowerVariantWithoutAWorkerTest {
 
     assertThat(refused).isEqualTo(UNAVAILABLE);
     assertThatTheCopyAloneReplaced(copy);
+  }
+
+  // The copy takes no job slot, so the only one is the lower variant's (ADR 0050).
+  @Test
+  @DisplayName(
+      "Should burn a subtitle in when the lower variant that the viewer plays takes the only job"
+          + " slot")
+  void shouldBurnASubtitleInWhenTheLowerVariantThatTheViewerPlaysTakesTheOnlyJobSlot() {
+    workers.setTargetEncoders(
+        ExecutionTargetId.LOCAL,
+        List.of(x265(EVERY_ENCODE_FEATURE), encoder("h264", "libx264", EVERY_ENCODE_FEATURE)));
+    workers.limitJobSlots(ExecutionTargetId.LOCAL, 1);
+    server.getProbes().setDefaultProbe(withAnImageTrack(hevc(CompatibleBase.PQ)));
+    var copy = accepted(server.getPlayback().start(command));
+    startTheLowerVariantOf(copy);
+
+    var burnedIn = server.switchSubtitle(copy, command, OptionalInt.of(0));
+
+    var encode = sessionOf(burnedIn);
+    assertThat(encode.getBurnedInSubtitleTrackPosition()).hasValue(0);
+    assertThat(server.runningVariants(encode.getRegistration())).hasSize(1);
+    assertThat(server.runningVariants(registrationOf(copy))).isEmpty();
+  }
+
+  // The switch ends the lower variant first, and no encoder burns the subtitle in.
+  @Test
+  @DisplayName(
+      "Should play the copy beside its lower variants again when no worker can burn in the subtitle"
+          + " that the viewer turned on while a lower variant ran")
+  void shouldPlayTheCopyBesideItsLowerVariantsAgainWhenNoWorkerCanBurnTheSubtitleIn() {
+    server.getProbes().setDefaultProbe(withAnImageTrack(hevc(CompatibleBase.PQ)));
+    workers.setTargetEncoders(
+        ExecutionTargetId.LOCAL,
+        List.of(
+            encoder(
+                "hevc",
+                "libx265",
+                EnumSet.complementOf(EnumSet.of(VideoEncodeFeature.BURN_IN_PGS)))));
+    var copy = accepted(server.getPlayback().start(command));
+    var listedBefore = server.listedPlaylists(copy);
+    startTheLowerVariantOf(copy);
+
+    var refused = server.trySwitchingSubtitle(copy, command, OptionalInt.of(0));
+
+    assertThat(refused).isInstanceOf(Outcome.Rejected.class);
+    var now = server.snapshotOf(copy, command);
+    assertThat(server.listedPlaylists(now)).isEqualTo(listedBefore);
+    assertThat(server.runningVariants(registrationOf(now)))
+        .containsExactly(StreamSession.defaultVariant());
   }
 
   // The first worker loses the lower variant's job attempt and the replacement attempt too. The
