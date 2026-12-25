@@ -63,6 +63,30 @@ class SegmentCapFailureRegistryTest {
           .addAllSegmentStartTicks(List.of(0L, 7L, 19L))
           .setSegmentStartTimeBase(Fraction.newBuilder().setNumerator(1).setDenominator(1))
           .build();
+  // A video of one frame every two seconds counts its keyframe ticks in the time base 2/1. These
+  // open segments at 0, 12 and 24 s, although the ticks alone read like the plain grid's seconds.
+  private static final TranscodeExecution TWO_SECOND_KEYFRAME_TICKS =
+      TranscodeExecution.newBuilder()
+          .setTargetSegmentDurationSeconds(6)
+          .setMediaSegmentCount(3)
+          .addAllSegmentStartTicks(List.of(0L, 6L, 12L))
+          .setSegmentStartTimeBase(Fraction.newBuilder().setNumerator(2).setDenominator(1))
+          .build();
+  // A source with one keyframe opens one segment, which holds the whole media. Its start reads like
+  // the plain grid's too.
+  private static final TranscodeExecution ONLY_KEYFRAME_START =
+      TranscodeExecution.newBuilder()
+          .setTargetSegmentDurationSeconds(6)
+          .setMediaSegmentCount(1)
+          .addSegmentStartTicks(0L)
+          .setSegmentStartTimeBase(Fraction.newBuilder().setNumerator(1).setDenominator(1_000))
+          .build();
+  // The attempts carry no list when the plain grid merges no slot (ADR 0093).
+  private static final TranscodeExecution UNMERGED_PLAIN_GRID =
+      TranscodeExecution.newBuilder()
+          .setTargetSegmentDurationSeconds(6)
+          .setMediaSegmentCount(3)
+          .build();
   private static final TranscodeExecution MERGED_PLAIN_GRID_TICKS =
       TranscodeExecution.newBuilder()
           .setTargetSegmentDurationSeconds(6)
@@ -115,13 +139,34 @@ class SegmentCapFailureRegistryTest {
         .isEmpty();
   }
 
+  @ParameterizedTest
+  @EnumSource(
+      value = TranscodeMode.class,
+      names = {"TRANSCODE_MODE_VIDEO_TRANSCODE", "TRANSCODE_MODE_FULL_TRANSCODE"})
+  @DisplayName(
+      "Should keep ordinary recovery when an encode on a plain grid without a merged segment passes"
+          + " the segment cap")
+  void shouldKeepOrdinaryRecoveryWhenAnEncodeOnAnUnmergedPlainGridPassesTheSegmentCap(
+      TranscodeMode mode) {
+    var job = jobRunning(mode, VideoMode.VIDEO_MODE_ENCODE, UNMERGED_PLAIN_GRID);
+    var replacement = job.toBuilder().setJobAttemptId(toProto(UUID.randomUUID())).build();
+
+    failOverTheCap(job);
+
+    assertThat(sessions.terminalFailure(reg(fromProto(job.getStreamSessionId())), "720p"))
+        .isEmpty();
+    assertThat(sessions.dispatch(registered(replacement), Optional.empty())).isPresent();
+  }
+
   // In Auto, an encoded lower variant beside a copy carries the copy's keyframe-merged starts
   // (ADR 0050), so every replacement attempt cuts the same oversized segment.
   static Stream<Arguments> lowerVariantsOnACopysSegmentList() {
     return Stream.of(
         Arguments.of(TranscodeMode.TRANSCODE_MODE_VIDEO_TRANSCODE, EXACT_STARTS),
         Arguments.of(TranscodeMode.TRANSCODE_MODE_FULL_TRANSCODE, EXACT_STARTS),
-        Arguments.of(TranscodeMode.TRANSCODE_MODE_VIDEO_TRANSCODE, WHOLE_SECOND_KEYFRAME_STARTS));
+        Arguments.of(TranscodeMode.TRANSCODE_MODE_VIDEO_TRANSCODE, WHOLE_SECOND_KEYFRAME_STARTS),
+        Arguments.of(TranscodeMode.TRANSCODE_MODE_VIDEO_TRANSCODE, TWO_SECOND_KEYFRAME_TICKS),
+        Arguments.of(TranscodeMode.TRANSCODE_MODE_VIDEO_TRANSCODE, ONLY_KEYFRAME_START));
   }
 
   @ParameterizedTest
