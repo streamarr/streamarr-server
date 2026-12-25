@@ -146,6 +146,7 @@ import com.streamarr.server.fixtures.HardwareEncodedFamiliesAndExpectedEncode;
 import com.streamarr.server.fixtures.ProbeFixture;
 import com.streamarr.server.fixtures.StreamMeasurementFixture;
 import com.streamarr.server.fixtures.StreamingRigFixture;
+import com.streamarr.server.fixtures.SubtitleProbeFixture;
 import com.streamarr.server.fixtures.UploadBudgetFixture;
 import com.streamarr.server.fixtures.VideoPlaybackFactsFixture;
 import com.streamarr.server.properties.StreamingProperties;
@@ -8531,6 +8532,144 @@ class StreamSessionServiceTest {
         .isInstanceOf(SegmentDelivery.Ready.class);
   }
 
+  @Test
+  @DisplayName(
+      "Should deliver the playlist's variant when another encode takes the job slot that it gave up"
+          + " for a requested initialization segment")
+  void shouldDeliverThePlaylistsVariantWhenAnotherEncodeTakesTheJobSlotThatItGaveUp() {
+    // Another server instance's encode takes 360p's slot before 720p starts, so the workers have 2
+    // slots left for this instance's encodes. 720p does not start.
+    storeFirstSegmentsAsEachLadderVariantStarts();
+    var session = playWhileAPlaylistStarts360pInTheLastJobSlot();
+    var registration = session.getRegistration();
+    transcodeExecutor.afterNextVariantStop(() -> transcodeExecutor.limitJobSlots(2));
+    assertThat(coordinator.deliver(registration, "720p", "720p/init.mp4"))
+        .isInstanceOf(SegmentDelivery.Unrecoverable.class);
+
+    var delivery = coordinator.deliver(registration, "360p", "360p/segment1.m4s");
+
+    assertThat(delivery).isInstanceOf(SegmentDelivery.Ready.class);
+  }
+
+  @Test
+  @DisplayName(
+      "Should keep the playlist's variant when the player requests another variant's initialization"
+          + " segment and the playlist's variant runs on a worker that takes no more job attempts")
+  void shouldKeepThePlaylistsVariantWhenAnInitRequestCouldNotUseItsWorkersJobSlot() {
+    // 360p's worker ends its job attempts without taking more, and a full one joins. The slot that
+    // 360p would give up starts no 720p.
+    storeFirstSegmentsAsEachLadderVariantStarts();
+    var session = playWhileAPlaylistStarts360pInTheLastJobSlot();
+    var registration = session.getRegistration();
+    transcodeExecutor.setExecutionTargets(List.of(H264_WORKER));
+
+    var delivery = coordinator.deliver(registration, "720p", "720p/init.mp4");
+
+    assertThat(delivery).isInstanceOf(SegmentDelivery.Unrecoverable.class);
+    assertThat(transcodeExecutor.isRunning(registration, "360p")).isTrue();
+  }
+
+  @Test
+  @DisplayName(
+      "Should keep the played variant when the player requests another variant's initialization"
+          + " segment after the playlist's variant ended and no job slot is free")
+  void shouldKeepThePlayedVariantWhenAnInitRequestComesAfterThePlaylistsVariantEnded() {
+    storeFirstSegmentsAsEachLadderVariantStarts();
+    var session = playWhileAPlaylistStarts360pInTheLastJobSlot();
+    var registration = session.getRegistration();
+    transcodeExecutor.markDead(registration.streamSessionId(), "360p");
+    accepted(service.createSession(localNetworkEncode()));
+
+    var delivery = coordinator.deliver(registration, "720p", "720p/init.mp4");
+
+    assertThat(delivery).isInstanceOf(SegmentDelivery.Unrecoverable.class);
+    assertThat(transcodeExecutor.isRunning(registration, "480p")).isTrue();
+  }
+
+  @Test
+  @DisplayName(
+      "Should keep the played variant when the player asks again for the initialization segment of"
+          + " a variant whose job attempt ended, as the playlist's variant did, and no job slot is"
+          + " free")
+  void shouldKeepThePlayedVariantWhenAnInitIsRetriedAfterThePlaylistsVariantEnded() {
+    // 480p plays in one of the workers' 2 job slots. 720p ends without its initialization segment,
+    // then 360p, which the playlist started. Another encode takes the free slot.
+    transcodeExecutor.limitJobSlots(2);
+    var session = playFirstListedEncodeBesideAnActiveCopy();
+    var registration = session.getRegistration();
+    producerLifecycle.prepareRequestedVariant(registration, "720p", "720p/init.mp4");
+    transcodeExecutor.markDead(registration.streamSessionId(), "720p");
+    setInternetUploadMegabitsPerSecond(8);
+    assertThat(listedVariants(session)).first().isEqualTo("360p/stream.m3u8");
+    transcodeExecutor.markDead(registration.streamSessionId(), "360p");
+    accepted(service.createSession(localNetworkEncode()));
+    storeFirstSegmentsAsEachLadderVariantStarts();
+
+    var delivery = coordinator.deliver(registration, "720p", "720p/init.mp4");
+
+    assertThat(delivery).isInstanceOf(SegmentDelivery.Unrecoverable.class);
+    assertThat(transcodeExecutor.isRunning(registration, "480p")).isTrue();
+  }
+
+  @Test
+  @DisplayName(
+      "Should keep the variant that the player plays when a playlist lists it during a switch and"
+          + " the player requests a third variant's initialization segment")
+  void shouldKeepThePlayedVariantWhenAPlaylistListsItDuringASwitchAndAThirdInitIsRequested() {
+    // The player plays 360p, which creation started, and switches to 480p from a playlist that it
+    // read before the budget was on. Another encode takes the last of the workers' 3 job slots.
+    storeFirstSegmentsAsEachLadderVariantStarts();
+    transcodeExecutor.limitJobSlots(3);
+    createSession(seedMediaFile().getId(), UUID.randomUUID(), defaultOptions());
+    setInternetUploadMegabitsPerSecond(8);
+    var session = createEncodeSession();
+    var registration = session.getRegistration();
+    assertThat(coordinator.deliver(registration, "360p", "360p/segment0.m4s"))
+        .isInstanceOf(SegmentDelivery.Ready.class);
+    producerLifecycle.prepareRequestedVariant(registration, "480p", "480p/segment1.m4s");
+    accepted(service.createSession(localNetworkEncode()));
+    assertThat(listedVariants(session)).first().isEqualTo("360p/stream.m3u8");
+
+    var delivery = coordinator.deliver(registration, "720p", "720p/init.mp4");
+
+    assertThat(delivery).isInstanceOf(SegmentDelivery.Unrecoverable.class);
+    assertThat(transcodeExecutor.isRunning(registration, "360p")).isTrue();
+  }
+
+  @Test
+  @DisplayName(
+      "Should list every variant and start none when the stream session starts past the media end"
+          + " and the budget would leave the first-listed variant out")
+  void shouldListEveryVariantAndStartNoneWhenTheStreamSessionStartsPastTheMediaEnd() {
+    createSession(seedMediaFile().getId(), UUID.randomUUID(), defaultOptions());
+    setInternetUploadMegabitsPerSecond(8);
+    probeResults.setDefaultProbe(encodedSourceProbe());
+    var pastTheEnd =
+        createStreamSessionCommandBuilder(seedMediaFile().getId(), UUID.randomUUID())
+            .startPosition(Optional.of(Duration.ofDays(1)))
+            .build();
+    var session = accepted(service.createSession(pastTheEnd));
+
+    assertThat(listedVariants(session)).first().isEqualTo("480p/stream.m3u8");
+
+    assertThat(transcodeExecutor.isRunning(session.getRegistration(), "360p")).isFalse();
+  }
+
+  @Test
+  @DisplayName(
+      "Should list every variant and start none when the stream session ends while the server"
+          + " builds a playlist that would leave the first-listed variant out")
+  void shouldListEveryVariantAndStartNoneWhenTheStreamSessionEndsDuringItsPlaylist() {
+    createSession(seedMediaFile().getId(), UUID.randomUUID(), defaultOptions());
+    setInternetUploadMegabitsPerSecond(8);
+    var session = createEncodeSession();
+    service.endStreamSession(session.getRegistration());
+
+    assertThat(listedVariants(session)).first().isEqualTo("480p/stream.m3u8");
+
+    assertThat(transcodeExecutor.isRunning(session.getRegistration(), "360p")).isFalse();
+  }
+
   // The player plays 480p, and other encodes take the rest of the workers' 3 job slots.
   private StreamSession playWhileAPlaylistStarts360pInTheLastJobSlot() {
     transcodeExecutor.limitJobSlots(3);
@@ -9022,21 +9161,63 @@ class StreamSessionServiceTest {
       "Should count a direct-play stream session at its container bitrate when the bitrate scan did"
           + " not measure every video stream")
   void shouldCountADirectPlayAtItsContainerBitrateWhenTheScanDidNotMeasureEveryVideoStream() {
-    // The scan did not measure the second video stream that direct play also sends, so the direct
-    // play counts at its 10 Mb/s container bitrate, and 80% of 11 Mb/s leaves nothing beside it.
-    // Counted at the 5 Mb/s that the scan measured, it would leave room for 720p.
-    var source =
-        directPlayableProbeBuilder()
-            .bitrate(10_000_000L)
-            .streams(
-                List.of(
-                    ProbeFixture.videoStreamBuilder(directPlayableProbe()).build(),
-                    ProbeFixture.audioStreamBuilder("aac")
-                        .index(1)
-                        .channels(OptionalInt.of(2))
-                        .build(),
-                    ProbeFixture.videoStreamBuilder(directPlayableProbe()).index(2).build()))
-            .build();
+    // Direct play also sends the second video stream. Counted at its 10 Mb/s container bitrate, it
+    // leaves nothing of 80% of 11 Mb/s.
+    var unmeasured = ProbeFixture.videoStreamBuilder(directPlayableProbe()).index(2).build();
+    directPlayWithTwoMeasuredStreams(measuredStreamsAnd(unmeasured).build());
+    setInternetUploadMegabitsPerSecond(11);
+
+    var session = createEncodeSession();
+
+    assertThat(listedVariants(session)).containsExactly("360p/stream.m3u8");
+  }
+
+  @Test
+  @DisplayName(
+      "Should count a direct-play stream session at its measured average when the bitrate scan"
+          + " measured every video stream but no subtitle stream")
+  void shouldCountADirectPlayAtItsMeasuredAverageWhenTheScanMeasuredNoSubtitleStream() {
+    // ADR 0104 asks for measurements of every video stream. Counted at the measured 5 Mb/s, the
+    // direct play leaves 3.8 Mb/s of 80% of 11 Mb/s.
+    directPlayWithTwoMeasuredStreams(
+        measuredStreamsAnd(SubtitleProbeFixture.subtitleStream(2, "subrip", "en")).build());
+    setInternetUploadMegabitsPerSecond(11);
+
+    var session = createEncodeSession();
+
+    assertThat(listedVariants(session))
+        .containsExactly("480p/stream.m3u8", "720p/stream.m3u8", "360p/stream.m3u8");
+  }
+
+  @Test
+  @DisplayName(
+      "Should count a direct-play stream session at its container bitrate when its source lasts"
+          + " less than a millisecond")
+  void shouldCountADirectPlayAtItsContainerBitrateWhenItsSourceLastsLessThanAMillisecond() {
+    // The measured average divides by whole milliseconds. A failed count would fail the playlists
+    // of every other viewer.
+    var subtitles = SubtitleProbeFixture.subtitleStream(2, "subrip", "en");
+    directPlayWithTwoMeasuredStreams(
+        measuredStreamsAnd(subtitles).duration(Duration.ofNanos(500_000)).build());
+    setInternetUploadMegabitsPerSecond(11);
+
+    var session = createEncodeSession();
+
+    assertThat(listedVariants(session)).containsExactly("360p/stream.m3u8");
+  }
+
+  private static MediaProbe.MediaProbeBuilder measuredStreamsAnd(StreamInfo third) {
+    return directPlayableProbeBuilder()
+        .bitrate(10_000_000L)
+        .streams(
+            List.of(
+                ProbeFixture.videoStreamBuilder(directPlayableProbe()).build(),
+                ProbeFixture.audioStreamBuilder("aac").index(1).channels(OptionalInt.of(2)).build(),
+                third));
+  }
+
+  // The scan measured 4.5 Mb/s of video and 0.5 Mb/s of audio in the source's first two streams.
+  private void directPlayWithTwoMeasuredStreams(MediaProbe source) {
     probeResults.setDefaultOutcome(
         ProbeFixture.completeProbeBuilder(source)
             .streamMeasurements(
@@ -9053,12 +9234,7 @@ class StreamSessionServiceTest {
             .build());
     var directPlay =
         accepted(service.createSession(directPlayCommand(seedMediaFile().getId()).build()));
-    setInternetUploadMegabitsPerSecond(11);
-
-    var session = createEncodeSession();
-
     assertThat(directPlay.getDelivery()).isEqualTo(StreamDelivery.DIRECT_PLAY);
-    assertThat(listedVariants(session)).containsExactly("360p/stream.m3u8");
   }
 
   // A 1080p HEVC source that the H.264 client cannot play, so Auto encodes it. Its playlist lists
