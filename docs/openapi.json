@@ -1223,6 +1223,9 @@
           "500": {
             "description": "Image could not be read"
           },
+          "503": {
+            "description": "Authorization unavailable"
+          },
           "default": {
             "content": {
               "application/json": {
