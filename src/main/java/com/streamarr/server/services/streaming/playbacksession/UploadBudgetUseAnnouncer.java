@@ -2,7 +2,7 @@ package com.streamarr.server.services.streaming.playbacksession;
 
 import com.streamarr.server.domain.streaming.NetworkRoute;
 import com.streamarr.server.domain.streaming.StreamSessionRegistration;
-import com.streamarr.server.services.events.serversettings.UploadBudgetChangedEvent;
+import com.streamarr.server.services.events.serversettings.ServerSettingChangedEvent;
 import com.streamarr.server.services.serversettings.ServerSettingsService;
 import com.streamarr.server.services.streaming.ContainedFailureMetrics;
 import com.streamarr.server.services.streaming.events.PlaybackSessionChangedEvent;
@@ -48,11 +48,11 @@ public class UploadBudgetUseAnnouncer {
         announcementExecutor == null ? Thread::startVirtualThread : announcementExecutor;
   }
 
-  @TransactionalEventListener(
-      classes = UploadBudgetChangedEvent.class,
-      phase = TransactionPhase.AFTER_COMMIT)
-  public void onUploadBudgetChanged() {
-    announceAfterASettingChange();
+  @TransactionalEventListener(phase = TransactionPhase.AFTER_COMMIT)
+  public void onServerSettingChanged(@NonNull ServerSettingChangedEvent event) {
+    switch (event.setting()) {
+      case UPLOAD_BUDGET -> announceAfterASettingChange();
+    }
   }
 
   /** Announces the playback session that plays the stream session now, while the budget is on. */

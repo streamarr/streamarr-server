@@ -14,7 +14,7 @@ import com.streamarr.server.fakes.FakeAuthorizationService;
 import com.streamarr.server.fakes.FakeServerSettingsRepository;
 import com.streamarr.server.services.auth.AuthenticatedIdentity;
 import com.streamarr.server.services.authorization.Intent;
-import com.streamarr.server.services.events.serversettings.UploadBudgetChangedEvent;
+import com.streamarr.server.services.events.serversettings.ServerSettingChangedEvent;
 import java.time.Duration;
 import java.util.Optional;
 import org.junit.jupiter.api.DisplayName;
@@ -279,7 +279,9 @@ class ServerSettingsServiceTest {
   void shouldAnnounceTheChangeWhenAServerAdminSavesTheUploadBudget() {
     accepted(serverSettingsService.changeUploadBudget(identity, Optional.of(20)));
 
-    assertThat(events.getEventsOfType(UploadBudgetChangedEvent.class)).hasSize(1);
+    assertThat(events.getEventsOfType(ServerSettingChangedEvent.class))
+        .containsExactly(
+            new ServerSettingChangedEvent(ServerSettingChangedEvent.Setting.UPLOAD_BUDGET));
   }
 
   @Test

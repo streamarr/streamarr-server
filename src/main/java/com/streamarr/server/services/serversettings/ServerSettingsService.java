@@ -8,7 +8,7 @@ import com.streamarr.server.repositories.ServerSettingsRepository;
 import com.streamarr.server.services.auth.AuthenticatedIdentity;
 import com.streamarr.server.services.authorization.AuthorizationService;
 import com.streamarr.server.services.authorization.Intent;
-import com.streamarr.server.services.events.serversettings.UploadBudgetChangedEvent;
+import com.streamarr.server.services.events.serversettings.ServerSettingChangedEvent;
 import com.streamarr.server.services.mutation.Outcome;
 import java.time.Duration;
 import java.util.Optional;
@@ -115,7 +115,8 @@ public class ServerSettingsService {
     var settings = storedSettings();
     settings.setInternetUploadMegabitsPerSecond(internetUploadMegabitsPerSecond.orElse(null));
     serverSettingsRepository.save(settings);
-    eventPublisher.publishEvent(new UploadBudgetChangedEvent());
+    eventPublisher.publishEvent(
+        new ServerSettingChangedEvent(ServerSettingChangedEvent.Setting.UPLOAD_BUDGET));
     return Outcome.accepted(new UploadBudgetSetting(internetUploadMegabitsPerSecond));
   }
 

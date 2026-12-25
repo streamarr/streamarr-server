@@ -17,7 +17,7 @@ import com.streamarr.server.fakes.CapturingEventPublisher;
 import com.streamarr.server.fakes.FakeAuthorizationService;
 import com.streamarr.server.fakes.FakeCreatingStreamingService;
 import com.streamarr.server.fakes.FakeServerSettingsRepository;
-import com.streamarr.server.services.events.serversettings.UploadBudgetChangedEvent;
+import com.streamarr.server.services.events.serversettings.ServerSettingChangedEvent;
 import com.streamarr.server.services.mutation.Outcome;
 import com.streamarr.server.services.serversettings.ServerSettingsService;
 import com.streamarr.server.services.streaming.ContainedFailureMetrics;
@@ -242,8 +242,8 @@ class UploadBudgetUseAnnouncerTest {
   }
 
   private void commit(Object event) {
-    if (event instanceof UploadBudgetChangedEvent) {
-      announcer.onUploadBudgetChanged();
+    if (event instanceof ServerSettingChangedEvent changed) {
+      announcer.onServerSettingChanged(changed);
     }
   }
 
