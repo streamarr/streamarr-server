@@ -3,8 +3,9 @@
 # TV. A change applies to what is issued after it.
 
 """
-How long a share code stays live after it is issued, unless an offer spends it or it is withdrawn
-first. Only a ServerAdmin reads or changes it. A change applies to codes issued after it.
+How long a share code stays live after it is issued, unless a share request spends it or someone
+withdraws it first. Only a ServerAdmin reads or changes it. A change applies to codes issued after
+it.
 """
 type ShareCodeLifetimeSetting {
     "The same for every read and change, so a client cache can update the setting in place."
@@ -35,9 +36,9 @@ type ChangeShareCodeLifetimePayload {
 union ChangeShareCodeLifetimeError = LifetimeOutOfRangeError
 
 """
-How long an Account invitation, a ProfileManager invitation, or an offer of a Profile waits for its
-answer after it is made. Only a ServerAdmin reads or changes it. A change applies to what is issued
-after it.
+How long an Account invitation, a ProfileManager invitation, or a share request waits for its answer
+after it is sent. Only a ServerAdmin reads or changes it. A change applies to what is issued after
+it.
 """
 type InvitationLifetimeSetting {
     "The same for every read and change, so a client cache can update the setting in place."

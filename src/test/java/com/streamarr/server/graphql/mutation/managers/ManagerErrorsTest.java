@@ -96,11 +96,11 @@ class ManagerErrorsTest {
     assertThat(ManagerErrors.toInviteError(new ManagerRejections.EmailRequired()))
         .isInstanceOfSatisfying(
             EmailRequiredError.class,
-            error -> assertThat(error.inputPath()).containsExactly("email"));
+            error -> assertThat(error.inputPath()).containsExactly("recipientEmail"));
     assertThat(ManagerErrors.toInviteError(new ManagerRejections.EmailInvalid()))
         .isInstanceOfSatisfying(
             EmailInvalidError.class,
-            error -> assertThat(error.inputPath()).containsExactly("email"));
+            error -> assertThat(error.inputPath()).containsExactly("recipientEmail"));
   }
 
   @Test

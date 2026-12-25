@@ -104,11 +104,11 @@ public class FakeProfileHouseholdShareRepository extends FakeJpaRepository<Profi
   private boolean isKeptIntoHousehold(HouseholdShareFilter filter, ProfileHouseholdShare share) {
     return share.getHouseholdId().equals(filter.householdId())
         && keeps(filter.statuses(), share)
-        && (!filter.visitorsOnly() || ofVisitor(share));
+        && (!filter.visitingProfilesOnly() || ofVisitingProfile(share));
   }
 
   // As the real query reads it: a share whose Profile belongs to another Household.
-  private boolean ofVisitor(ProfileHouseholdShare share) {
+  private boolean ofVisitingProfile(ProfileHouseholdShare share) {
     return householdOfProfile
         .apply(share.getProfileId())
         .filter(home -> !home.equals(share.getHouseholdId()))
@@ -318,7 +318,8 @@ public class FakeProfileHouseholdShareRepository extends FakeJpaRepository<Profi
   }
 
   @Override
-  public List<ChangedShare> convertMembershipShareToVisitorShare(UUID profileId, UUID householdId) {
+  public List<ChangedShare> convertMembershipShareToVisitingProfileShare(
+      UUID profileId, UUID householdId) {
     var membership =
         database.values().stream()
             .filter(share -> share.getProfileId().equals(profileId))

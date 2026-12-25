@@ -18,7 +18,7 @@ public final class ShareErrors {
 
   private ShareErrors() {}
 
-  public static OfferProfileShareError toOfferError(ShareRejections.Offer rejection) {
+  public static RequestProfileShareError toRequestError(ShareRejections.Offer rejection) {
     return switch (rejection) {
       case ShareRejections.ProfileNotFound _ ->
           new ProfileNotFoundError("No such Profile.", InputPath.of(PROFILE_ID));
@@ -89,10 +89,10 @@ public final class ShareErrors {
   public static AcceptProfileShareError toAcceptError(ShareRejections.Accept rejection) {
     return switch (rejection) {
       case ShareRejections.ShareNotFound _ -> shareNotFound();
-      case ShareRejections.ShareNotPending _ -> shareNotPending("accepted");
+      case ShareRejections.ShareRequestNotPending _ -> shareNotPending("accepted");
       // The stored reason is written for the Profile's managers, who read it on the Sharing page.
-      case ShareRejections.OfferInvalidated _ ->
-          new OfferInvalidatedError(
+      case ShareRejections.ShareRequestInvalidated _ ->
+          new ShareRequestInvalidatedError(
               "This share request is no longer valid and can't be accepted. Reload the page to see"
                   + " what changed.",
               InputPath.of(SHARE_ID));
@@ -107,14 +107,14 @@ public final class ShareErrors {
   public static DeclineProfileShareError toDeclineError(ShareRejections.Decline rejection) {
     return switch (rejection) {
       case ShareRejections.ShareNotFound _ -> shareNotFound();
-      case ShareRejections.ShareNotPending _ -> shareNotPending("declined");
+      case ShareRejections.ShareRequestNotPending _ -> shareNotPending("declined");
     };
   }
 
   public static CancelProfileShareError toCancelError(ShareRejections.Cancel rejection) {
     return switch (rejection) {
       case ShareRejections.ShareNotFound _ -> shareNotFound();
-      case ShareRejections.ShareNotPending _ -> shareNotPending("canceled");
+      case ShareRejections.ShareRequestNotPending _ -> shareNotPending("canceled");
     };
   }
 
@@ -143,8 +143,8 @@ public final class ShareErrors {
     return new ShareNotFoundError("No such share.", InputPath.of(SHARE_ID));
   }
 
-  private static ShareNotPendingError shareNotPending(String refusedAction) {
-    return new ShareNotPendingError(
+  private static ShareRequestNotPendingError shareNotPending(String refusedAction) {
+    return new ShareRequestNotPendingError(
         "This share request can't be %s anymore. Reload the page to see what changed."
             .formatted(refusedAction),
         InputPath.of(SHARE_ID));

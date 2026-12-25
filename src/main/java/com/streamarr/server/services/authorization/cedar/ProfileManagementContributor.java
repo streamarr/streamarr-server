@@ -30,7 +30,7 @@ class ProfileManagementContributor implements FactContributor {
   static final String DIRECTLY_MANAGED_BY_PRINCIPAL = "directlyManagedByPrincipal";
   static final String SOVEREIGN_PERSONAL_PROFILE_OF_PRINCIPAL =
       "sovereignPersonalProfileOfPrincipal";
-  static final String OFFERABLE_BY_PRINCIPAL = "offerableByPrincipal";
+  static final String SHAREABLE_BY_PRINCIPAL = "shareableByPrincipal";
   static final String AVAILABLE_IN_PRINCIPAL_HOUSEHOLD = "availableInPrincipalHousehold";
 
   private final ProfileRepository profileRepository;
@@ -118,7 +118,7 @@ class ProfileManagementContributor implements FactContributor {
     // §Profile sharing): acceptance admits the person, so a retained direct manager cannot offer
     // it.
     slice.resourceAttribute(
-        OFFERABLE_BY_PRINCIPAL,
+        SHAREABLE_BY_PRINCIPAL,
         new PrimBool(facts.sovereignPersonal() ? selfManaged : directManager));
     slice.resourceAttribute(
         AVAILABLE_IN_PRINCIPAL_HOUSEHOLD, new PrimBool(facts.availableInPrincipalHousehold()));

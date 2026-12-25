@@ -58,9 +58,9 @@ class ProfileSharePartiesIT extends AbstractIntegrationTest {
       """
       edges { node { id status householdId
         profile { id name picture kind personalProfile restricted }
-        visitor
-        offeredByDisplayName
-        offeredByReader
+        visitingProfile
+        requestedByDisplayName
+        requestedByReader
         household { id name } } }
       """;
 
@@ -109,7 +109,7 @@ class ProfileSharePartiesIT extends AbstractIntegrationTest {
     assertThat(share.path("profile").path("kind").asString()).isEqualTo("ADULT");
     assertThat(share.path("profile").path("personalProfile").asBoolean()).isFalse();
     assertThat(share.path("profile").path("restricted").asBoolean()).isFalse();
-    assertThat(share.path("offeredByDisplayName").asString())
+    assertThat(share.path("requestedByDisplayName").asString())
         .isEqualTo(owner.account().getDisplayName());
     // The Household's name on a share is for the Profile's managers and ServerAdmins.
     assertThat(share.path("household").isNull()).isTrue();
@@ -213,7 +213,7 @@ class ProfileSharePartiesIT extends AbstractIntegrationTest {
     var share = onlyShare(householdShares(serverAdmin, host, "[PENDING]"));
 
     assertThat(share.path("profile").isObject()).isTrue();
-    assertThat(share.path("offeredByDisplayName").asString())
+    assertThat(share.path("requestedByDisplayName").asString())
         .isEqualTo(owner.account().getDisplayName());
     assertThat(share.path("household").path("name").asString())
         .isEqualTo(host.household().getName());
@@ -233,7 +233,7 @@ class ProfileSharePartiesIT extends AbstractIntegrationTest {
         .isEqualTo(host.household().getName());
     assertThat(share.path("profile").path("name").asString()).isEqualTo(orphan.getName());
     // The offerer's name belongs to the target side.
-    assertThat(share.path("offeredByDisplayName").isNull()).isTrue();
+    assertThat(share.path("requestedByDisplayName").isNull()).isTrue();
   }
 
   @Test
@@ -287,7 +287,7 @@ class ProfileSharePartiesIT extends AbstractIntegrationTest {
     var share = shareWithId(householdShares(host, host, "[ACTIVE]"), shareId);
 
     assertThat(share.path("profile").path("name").asString()).isEqualTo(orphan.getName());
-    assertThat(share.path("offeredByDisplayName").asString())
+    assertThat(share.path("requestedByDisplayName").asString())
         .isEqualTo(owner.account().getDisplayName());
     assertThat(share.path("household").isNull()).isTrue();
   }
@@ -311,7 +311,7 @@ class ProfileSharePartiesIT extends AbstractIntegrationTest {
     var withdrawnQuery =
         """
         query { householdShares(householdId: "%s", statuses: [INVALIDATED]) {
-          edges { node { id invalidationReason offeredByDisplayName } } } }
+          edges { node { id invalidationReason requestedByDisplayName } } } }
         """
             .formatted(host.household().getId());
 
@@ -320,7 +320,7 @@ class ProfileSharePartiesIT extends AbstractIntegrationTest {
     // Account status and roles are for the Account's own HouseholdAdmins and ServerAdmins.
     assertThat(withdrawn.path("invalidationReason").asString())
         .isEqualTo("requester can no longer share this Profile");
-    assertThat(withdrawn.path("offeredByDisplayName").asString())
+    assertThat(withdrawn.path("requestedByDisplayName").asString())
         .isEqualTo(owner.account().getDisplayName());
     // The target Household's HouseholdAdmins list only live shares; the change told them.
     assertThat(edges(query(host, withdrawnQuery, "householdShares"))).isEmpty();
@@ -342,10 +342,10 @@ class ProfileSharePartiesIT extends AbstractIntegrationTest {
 
     assertThat(share.path("status").asString()).isEqualTo(status.name());
     assertThat(share.path("profile").path("name").asString()).isEqualTo(orphan.getName());
-    assertThat(share.path("visitor").asBoolean()).isTrue();
-    assertThat(share.path("offeredByDisplayName").asString())
+    assertThat(share.path("visitingProfile").asBoolean()).isTrue();
+    assertThat(share.path("requestedByDisplayName").asString())
         .isEqualTo(owner.account().getDisplayName());
-    assertThat(offeredByReader(share)).isFalse();
+    assertThat(requestedByReader(share)).isFalse();
     assertThat(share.path("household").isNull()).isTrue();
   }
 
@@ -376,14 +376,14 @@ class ProfileSharePartiesIT extends AbstractIntegrationTest {
     assertThat(edges(forHostByStatus)).isEmpty();
     assertThat(forServerAdmin.path("status").asString()).isEqualTo(status.name());
     assertThat(forServerAdmin.path("profile").path("name").asString()).isEqualTo(orphan.getName());
-    assertThat(forServerAdmin.path("offeredByDisplayName").asString())
+    assertThat(forServerAdmin.path("requestedByDisplayName").asString())
         .isEqualTo(owner.account().getDisplayName());
     assertThat(forServerAdmin.path("household").path("name").asString())
         .isEqualTo(host.household().getName());
     assertThat(forManager.path("profile").path("name").asString()).isEqualTo(orphan.getName());
     assertThat(forManager.path("household").path("name").asString())
         .isEqualTo(host.household().getName());
-    assertThat(forManager.path("offeredByDisplayName").isNull()).isTrue();
+    assertThat(forManager.path("requestedByDisplayName").isNull()).isTrue();
   }
 
   @Test
@@ -393,7 +393,7 @@ class ProfileSharePartiesIT extends AbstractIntegrationTest {
             authTestSupport.accountBearer(owner),
             """
             query { householdShares(householdId: "%s", statuses: [ACTIVE]) {
-              edges { node { requiredByAccountMembership offeredByDisplayName
+              edges { node { requiredByAccountMembership requestedByDisplayName
                 profile { personalProfile } household { name } } } } }
             """
                 .formatted(owner.household().getId()))
@@ -403,7 +403,7 @@ class ProfileSharePartiesIT extends AbstractIntegrationTest {
             jsonPath("$.data.householdShares.edges[0].node.requiredByAccountMembership")
                 .value(true))
         .andExpect(
-            jsonPath("$.data.householdShares.edges[0].node.offeredByDisplayName")
+            jsonPath("$.data.householdShares.edges[0].node.requestedByDisplayName")
                 .value(nullValue()))
         .andExpect(
             jsonPath("$.data.householdShares.edges[0].node.profile.personalProfile").value(true))
@@ -423,9 +423,9 @@ class ProfileSharePartiesIT extends AbstractIntegrationTest {
     var share = shareWithId(profileShares(owner, orphan, "[%s]".formatted(status)), shareId);
 
     assertThat(share.path("status").asString()).isEqualTo(status.name());
-    assertThat(offeredByReader(share)).isTrue();
+    assertThat(requestedByReader(share)).isTrue();
     // The offerer's name is for the target Household's side, the offerer reading its own included.
-    assertThat(share.path("offeredByDisplayName").isNull()).isTrue();
+    assertThat(share.path("requestedByDisplayName").isNull()).isTrue();
   }
 
   @Test
@@ -440,10 +440,10 @@ class ProfileSharePartiesIT extends AbstractIntegrationTest {
     var forCoManager = shareWithId(profileShares(coManager, orphan, "[PENDING]"), shareId);
     var forOwner = shareWithId(profileShares(owner, orphan, "[PENDING]"), shareId);
 
-    assertThat(offeredByReader(forCoManager)).isFalse();
-    assertThat(offeredByReader(forOwner)).isTrue();
+    assertThat(requestedByReader(forCoManager)).isFalse();
+    assertThat(requestedByReader(forOwner)).isTrue();
     // ADR 0024 names the offerer to the target Household's HouseholdAdmins and ServerAdmins alone.
-    assertThat(forCoManager.path("offeredByDisplayName").isNull()).isTrue();
+    assertThat(forCoManager.path("requestedByDisplayName").isNull()).isTrue();
   }
 
   @Test
@@ -453,22 +453,22 @@ class ProfileSharePartiesIT extends AbstractIntegrationTest {
     graphql(
             authTestSupport.accountBearer(owner),
             """
-            mutation { offerProfileShare(input: {profileId: "%s", shareCode: "%s"}) {
-              share { offeredByReader offeredByDisplayName } userErrors { __typename } } }
+            mutation { requestProfileShare(input: {profileId: "%s", shareCode: "%s"}) {
+              share { requestedByReader requestedByDisplayName } userErrors { __typename } } }
             """
                 .formatted(owner.profile().getId(), authTestSupport.shareCodeFor(host)))
         .andExpect(status().isOk())
         .andExpect(jsonPath("$.errors").doesNotExist())
-        .andExpect(jsonPath("$.data.offerProfileShare.share.offeredByReader").value(true))
+        .andExpect(jsonPath("$.data.requestProfileShare.share.requestedByReader").value(true))
         .andExpect(
-            jsonPath("$.data.offerProfileShare.share.offeredByDisplayName").value(nullValue()));
+            jsonPath("$.data.requestProfileShare.share.requestedByDisplayName").value(nullValue()));
 
     var forOwner = onlyShare(profileShares(owner, owner.profile(), "[PENDING]"));
     var forHost = onlyShare(householdShares(host, host, "[PENDING]"));
 
-    assertThat(offeredByReader(forOwner)).isTrue();
-    assertThat(offeredByReader(forHost)).isFalse();
-    assertThat(forHost.path("offeredByDisplayName").asString())
+    assertThat(requestedByReader(forOwner)).isTrue();
+    assertThat(requestedByReader(forHost)).isFalse();
+    assertThat(forHost.path("requestedByDisplayName").asString())
         .isEqualTo(owner.account().getDisplayName());
   }
 
@@ -486,12 +486,12 @@ class ProfileSharePartiesIT extends AbstractIntegrationTest {
     var forOtherAdmin = shareWithId(householdShares(otherAdmin, host, "[PENDING]"), shareId);
     var forOwner = shareWithId(profileShares(owner, orphan, "[PENDING]"), shareId);
 
-    assertThat(offeredByReader(forHost)).isTrue();
-    assertThat(offeredByReader(forOtherAdmin)).isFalse();
-    assertThat(offeredByReader(forOwner)).isFalse();
-    assertThat(forOtherAdmin.path("offeredByDisplayName").asString())
+    assertThat(requestedByReader(forHost)).isTrue();
+    assertThat(requestedByReader(forOtherAdmin)).isFalse();
+    assertThat(requestedByReader(forOwner)).isFalse();
+    assertThat(forOtherAdmin.path("requestedByDisplayName").asString())
         .isEqualTo(host.account().getDisplayName());
-    assertThat(forOwner.path("offeredByDisplayName").isNull()).isTrue();
+    assertThat(forOwner.path("requestedByDisplayName").isNull()).isTrue();
   }
 
   @Test
@@ -506,11 +506,11 @@ class ProfileSharePartiesIT extends AbstractIntegrationTest {
     var forServerAdmin = householdShares(serverAdmin, host, "[PENDING]");
     var forManager = shareWithId(profileShares(owner, otherOrphan, "[PENDING]"), serverAdminsOffer);
 
-    assertThat(offeredByReader(shareWithId(forServerAdmin, serverAdminsOffer))).isTrue();
-    assertThat(offeredByReader(shareWithId(forServerAdmin, ownersOffer))).isFalse();
+    assertThat(requestedByReader(shareWithId(forServerAdmin, serverAdminsOffer))).isTrue();
+    assertThat(requestedByReader(shareWithId(forServerAdmin, ownersOffer))).isFalse();
     // The manager learns that it did not make the offer, and not who did.
-    assertThat(offeredByReader(forManager)).isFalse();
-    assertThat(forManager.path("offeredByDisplayName").isNull()).isTrue();
+    assertThat(requestedByReader(forManager)).isFalse();
+    assertThat(forManager.path("requestedByDisplayName").isNull()).isTrue();
   }
 
   @Test
@@ -523,8 +523,8 @@ class ProfileSharePartiesIT extends AbstractIntegrationTest {
 
     assertThat(forOwner.path("profile").path("id").asString())
         .isEqualTo(owner.profile().getId().toString());
-    assertThat(offeredByReader(forOwner)).isFalse();
-    assertThat(offeredByReader(forServerAdmin)).isFalse();
+    assertThat(requestedByReader(forOwner)).isFalse();
+    assertThat(requestedByReader(forServerAdmin)).isFalse();
   }
 
   @ParameterizedTest(name = "{0}")
@@ -538,9 +538,9 @@ class ProfileSharePartiesIT extends AbstractIntegrationTest {
             bearerOf(outsider),
             """
             query {
-              profileShares(profileId: "%s", statuses: []) { edges { node { id offeredByReader } } }
+              profileShares(profileId: "%s", statuses: []) { edges { node { id requestedByReader } } }
               householdShares(householdId: "%s", statuses: []) {
-                edges { node { id offeredByReader } } } }
+                edges { node { id requestedByReader } } } }
             """
                 .formatted(orphan.getId(), host.household().getId()))
         .andExpect(status().isOk())
@@ -575,7 +575,7 @@ class ProfileSharePartiesIT extends AbstractIntegrationTest {
     var query =
         """
         query { profileShares(profileId: "%s", statuses: [PENDING]) {
-          edges { node { id offeredByReader } } } }
+          edges { node { id requestedByReader } } } }
         """
             .formatted(orphan.getId());
     query(owner, query, "profileShares");
@@ -585,7 +585,7 @@ class ProfileSharePartiesIT extends AbstractIntegrationTest {
     offer(coManager, orphan, identity());
 
     assertThat(edges(query(owner, query, "profileShares")))
-        .extracting(ProfileSharePartiesIT::offeredByReader)
+        .extracting(ProfileSharePartiesIT::requestedByReader)
         .containsExactlyInAnyOrder(true, true, false, false);
     assertThat(statementCount.statementsWhile(() -> query(owner, query, "profileShares")))
         .isEqualTo(forTwoOffers);
@@ -649,7 +649,7 @@ class ProfileSharePartiesIT extends AbstractIntegrationTest {
     var query =
         """
         query { profileShares(profileId: "%s", statuses: [PENDING]) {
-          edges { node { id profile { name personalProfile } offeredByDisplayName
+          edges { node { id profile { name personalProfile } requestedByDisplayName
             household { name } } } } }
         """
             .formatted(orphan.getId());
@@ -707,14 +707,15 @@ class ProfileSharePartiesIT extends AbstractIntegrationTest {
   private static Map<String, String> visitorById(JsonNode connection) {
     var visitors = new HashMap<String, String>();
     edges(connection)
-        .forEach(node -> visitors.put(node.path("id").asString(), node.path("visitor").toString()));
+        .forEach(node ->
+            visitors.put(node.path("id").asString(), node.path("visitingProfile").toString()));
     return visitors;
   }
 
   // A missing or null answer fails, so a false is the server's own.
-  private static boolean offeredByReader(JsonNode share) {
-    var made = share.path("offeredByReader");
-    assertThat(made.isBoolean()).as("offeredByReader of %s", share).isTrue();
+  private static boolean requestedByReader(JsonNode share) {
+    var made = share.path("requestedByReader");
+    assertThat(made.isBoolean()).as("requestedByReader of %s", share).isTrue();
     return made.asBoolean();
   }
 
@@ -763,20 +764,20 @@ class ProfileSharePartiesIT extends AbstractIntegrationTest {
         graphql(
                 authTestSupport.accountBearer(offerer),
                 """
-                mutation { offerProfileShare(input: {profileId: "%s", shareCode: "%s"}) {
+                mutation { requestProfileShare(input: {profileId: "%s", shareCode: "%s"}) {
                   share { id status } userErrors { __typename } } }
                 """
                     .formatted(profile.getId(), authTestSupport.shareCodeFor(target)))
             .andExpect(status().isOk())
             .andExpect(jsonPath("$.errors").doesNotExist())
-            .andExpect(jsonPath("$.data.offerProfileShare.share.status").value("PENDING"))
+            .andExpect(jsonPath("$.data.requestProfileShare.share.status").value("PENDING"))
             .andReturn()
             .getResponse()
             .getContentAsString();
     return objectMapper
         .readTree(response)
         .path("data")
-        .path("offerProfileShare")
+        .path("requestProfileShare")
         .path("share")
         .path("id")
         .asString();

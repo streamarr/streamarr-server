@@ -85,7 +85,7 @@ public class ProfileSharingService {
    * does not work is refused without naming any Household. The offer spends the code in its own
    * transaction, so a refused offer leaves the code live, and one code admits exactly one offer.
    */
-  public Outcome<ProfileHouseholdShare, ShareRejections.Offer> offerProfileShare(
+  public Outcome<ProfileHouseholdShare, ShareRejections.Offer> requestProfileShare(
       AuthenticatedIdentity identity, UUID profileId, ShareCodeCommand shareCode) {
     var presented = shareCodeService.presentedShareCode(identity, shareCode);
     if (presented.isEmpty()) {
@@ -109,7 +109,7 @@ public class ProfileSharingService {
     Optional<ShareRejections.Offer> refusal =
         refusalOf(
             identity,
-            new Intent.OfferProfileShare(profileId),
+            new Intent.RequestProfileShare(profileId),
             AuthorizationRefusal.Response.<ShareRejections.Offer>hiddenUnless(
                     () -> mayViewProfile(identity, profileId), ShareRejections.ProfileNotFound::new)
                 .visibleAs(() -> authorityExplanation.managersOnly(identity, profileId)));
@@ -258,7 +258,7 @@ public class ProfileSharingService {
       return Optional.empty();
     }
 
-    var decision = authorizationService.decide(identity, new Intent.OfferProfileShare(profileId));
+    var decision = authorizationService.decide(identity, new Intent.RequestProfileShare(profileId));
     if (decision instanceof Decision.Failed<AuthorizationUnit>) {
       throw new AuthorizationUnavailableException();
     }
@@ -291,7 +291,7 @@ public class ProfileSharingService {
         offer.getRequestedByAccountId() != null
             && switch (authorizationService.decideForAccount(
                 offer.getRequestedByAccountId(),
-                new Intent.OfferProfileShare(offer.getProfileId()))) {
+                new Intent.RequestProfileShare(offer.getProfileId()))) {
               case Decision.Allowed<AuthorizationUnit> _ -> true;
               case Decision.Denied<AuthorizationUnit> _ -> false;
               case Decision.Failed<AuthorizationUnit> _ ->
@@ -312,7 +312,7 @@ public class ProfileSharingService {
     requireShare(identity, shareId);
     requireAllowed(identity, new Intent.DeclineProfileShare(shareId), shareId);
     if (!shareLifecycle.tryDeclinePending(shareId, identity.accountId(), clock.instant())) {
-      throw lifecycleRefusal(identity, shareId, ShareRejections.ShareNotPending::new);
+      throw lifecycleRefusal(identity, shareId, ShareRejections.ShareRequestNotPending::new);
     }
 
     return shareRepository.findByIdAndReloadFromDatabase(shareId).orElseThrow();
@@ -322,7 +322,7 @@ public class ProfileSharingService {
     requireShare(identity, shareId);
     requireAllowed(identity, new Intent.CancelProfileShare(shareId), shareId);
     if (!shareLifecycle.tryCancelPending(shareId, clock.instant())) {
-      throw lifecycleRefusal(identity, shareId, ShareRejections.ShareNotPending::new);
+      throw lifecycleRefusal(identity, shareId, ShareRejections.ShareRequestNotPending::new);
     }
 
     return shareRepository.findByIdAndReloadFromDatabase(shareId).orElseThrow();
@@ -343,16 +343,16 @@ public class ProfileSharingService {
         .findByIdAndReloadFromDatabase(shareId)
         .flatMap(ProfileSharingService::withdrawal)
         .<ShareRejections.Accept>map(withdrawn -> withdrawn)
-        .orElseGet(ShareRejections.ShareNotPending::new);
+        .orElseGet(ShareRejections.ShareRequestNotPending::new);
   }
 
-  private static Optional<ShareRejections.OfferInvalidated> withdrawal(
+  private static Optional<ShareRejections.ShareRequestInvalidated> withdrawal(
       ProfileHouseholdShare share) {
     if (share.getStatus() != ProfileShareStatus.INVALIDATED) {
       return Optional.empty();
     }
 
-    return Optional.of(new ShareRejections.OfferInvalidated());
+    return Optional.of(new ShareRejections.ShareRequestInvalidated());
   }
 
   /**
@@ -482,8 +482,7 @@ public class ProfileSharingService {
   private boolean mayViewProfileShares(AuthenticatedIdentity identity, UUID profileId) {
     return profileRepository.findById(profileId).isPresent()
         && isAllowed(
-            authorizationService.decide(
-                identity, new Intent.ViewProfileShareHouseholds(profileId)));
+            authorizationService.decide(identity, new Intent.ViewProfileShares(profileId)));
   }
 
   private boolean mayViewHousehold(AuthenticatedIdentity identity, UUID householdId) {
@@ -544,7 +543,7 @@ public class ProfileSharingService {
    * #householdShares} lists kept to PENDING; a Household whose shares the reader may not list
    * counts none.
    */
-  public Map<UUID, Integer> pendingOfferCounts(
+  public Map<UUID, Integer> pendingShareRequestCounts(
       AuthenticatedIdentity identity, Set<UUID> householdIds) {
     var listed = householdsWhoseSharesReaderLists(identity, householdIds);
     var counts =

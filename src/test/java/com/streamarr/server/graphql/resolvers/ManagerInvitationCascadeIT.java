@@ -230,12 +230,12 @@ class ManagerInvitationCascadeIT extends AbstractIntegrationTest {
         graphql(
                 authTestSupport.accountBearer(cam),
                 """
-                mutation { offerProfileShare(input: {profileId: "%s", shareCode: "%s"}) {
+                mutation { requestProfileShare(input: {profileId: "%s", shareCode: "%s"}) {
                   share { id } userErrors { __typename } } }
                 """
                     .formatted(cam.profile().getId(), authTestSupport.shareCodeFor(host)),
-                "/data/offerProfileShare/userErrors")
-            .at("/data/offerProfileShare/share/id")
+                "/data/requestProfileShare/userErrors")
+            .at("/data/requestProfileShare/share/id")
             .asString();
 
     graphql(
@@ -342,7 +342,7 @@ class ManagerInvitationCascadeIT extends AbstractIntegrationTest {
         graphql(
             authTestSupport.accountBearer(inviter),
             """
-            mutation { inviteProfileManager(input: {profileId: "%s", email: "%s"}) {
+            mutation { inviteProfileManager(input: {profileId: "%s", recipientEmail: "%s"}) {
               issued { invitation { id } } userErrors { __typename } } }
             """
                 .formatted(profileId, invitee.account().getEmail()),

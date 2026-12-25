@@ -323,7 +323,7 @@ class AccountInvitationLinkConcurrencyIT extends AbstractIntegrationTest {
         var executor = TestFixtureWork.newExecutorRunningAsTestFixtureActor()) {
       var offer =
           executor.submit(() ->
-              profileSharingService.offerProfileShare(
+              profileSharingService.requestProfileShare(
                   accountIdentity(sourceAdmin), orphan.getId(), shareCode));
       var blockerPid = backendPid(insertBarrier);
       await().atMost(Duration.ofSeconds(5)).until(() -> blockedConnectionCount(blockerPid) == 1);

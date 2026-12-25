@@ -159,7 +159,7 @@ class ManagerInvitationAfterItsAccountChangesIT extends AbstractIntegrationTest 
         graphql(
                 authTestSupport.accountBearer(sam),
                 """
-                mutation { inviteProfileManager(input: {profileId: "%s", email: "%s"}) {
+                mutation { inviteProfileManager(input: {profileId: "%s", recipientEmail: "%s"}) {
                   userErrors { __typename } } }
                 """
                     .formatted(alex.getId(), nobody()))

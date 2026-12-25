@@ -23,14 +23,14 @@ type HouseholdAdministration {
         before: String
     ): AccountAdministrationConnection!
     """
-    How many offers into this Household wait for its decision: the offers householdShares lists
-    with [PENDING], so none past its expiry, counted from the offers themselves. An Account that
-    becomes a HouseholdAdmin counts the offers made before it did. For the Household's
-    HouseholdAdmins and for ServerAdmins, who may list those offers. Only they reach this
-    Household's HouseholdAdministration, so nobody else reads a count: householdAdministration
-    answers anyone else null.
+    How many share requests wait for this Household's answer: the ones that householdShares lists
+    with [PENDING], so none past its expiry. They are counted from the share requests, not from
+    Notifications, so a new HouseholdAdmin also counts the ones sent before they became one. For the
+    Household's HouseholdAdmins and for ServerAdmins, who may list those share requests. Only they
+    reach this Household's HouseholdAdministration, so nobody else reads a count:
+    householdAdministration answers anyone else null.
     """
-    pendingOfferCount: Int!
+    pendingShareRequestCount: Int!
 }
 
 type HouseholdAdministrationConnection {

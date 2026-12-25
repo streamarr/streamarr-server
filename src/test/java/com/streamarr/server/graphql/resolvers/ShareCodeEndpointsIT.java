@@ -116,7 +116,7 @@ class ShareCodeEndpointsIT extends AbstractIntegrationTest {
   private static final String OFFER =
       """
       mutation Offer($profileId: ID!, $shareCode: String!) {
-        offerProfileShare(input: { profileId: $profileId, shareCode: $shareCode }) {
+        requestProfileShare(input: { profileId: $profileId, shareCode: $shareCode }) {
           share { id }
           userErrors { __typename }
         }
@@ -637,7 +637,7 @@ class ShareCodeEndpointsIT extends AbstractIntegrationTest {
         executeAllowingErrors(
             authTestSupport.accountBearer(identity()),
             """
-            mutation { offerProfileShare(input: { shareCode: "%s" }) { share { id } } }
+            mutation { requestProfileShare(input: { shareCode: "%s" }) { share { id } } }
             """
                 .formatted(code),
             Map.of());

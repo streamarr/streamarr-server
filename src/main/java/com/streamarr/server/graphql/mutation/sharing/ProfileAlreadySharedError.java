@@ -4,4 +4,4 @@ import com.streamarr.server.graphql.mutation.InputMutationError;
 import java.util.List;
 
 public record ProfileAlreadySharedError(String message, List<String> inputPath)
-    implements OfferProfileShareError, InputMutationError {}
+    implements RequestProfileShareError, InputMutationError {}

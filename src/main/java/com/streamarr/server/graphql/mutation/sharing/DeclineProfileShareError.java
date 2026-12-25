@@ -7,4 +7,4 @@ import com.streamarr.server.graphql.mutation.MutationError;
  * by.
  */
 public sealed interface DeclineProfileShareError extends MutationError
-    permits ShareNotFoundError, ShareNotPendingError {}
+    permits ShareNotFoundError, ShareRequestNotPendingError {}

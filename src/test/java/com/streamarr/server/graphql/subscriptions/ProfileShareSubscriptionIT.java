@@ -73,8 +73,8 @@ class ProfileShareSubscriptionIT extends AbstractIntegrationTest {
           share {
             __typename
             ... on ProfileShare {
-              id status profileId householdId invalidationReason offeredByReader
-              profile { id name } visitor offeredByDisplayName household { id name }
+              id status profileId householdId invalidationReason requestedByReader
+              profile { id name } visitingProfile requestedByDisplayName household { id name }
             }
             ... on RemovedProfileShare { shareId }
           }
@@ -88,7 +88,7 @@ class ProfileShareSubscriptionIT extends AbstractIntegrationTest {
         profileShareChanged {
           shareId
           share { ... on ProfileShare { id status } }
-          householdSharesPlacement(statuses: [ACTIVE], visitorsOnly: true) {
+          householdSharesPlacement(statuses: [ACTIVE], visitingProfilesOnly: true) {
             ... on ProfileShareEdge { cursor orderKey node { id } }
           }
         }
@@ -118,12 +118,12 @@ class ProfileShareSubscriptionIT extends AbstractIntegrationTest {
       }
       """;
 
-  private static final String PENDING_OFFER_COUNT =
+  private static final String PENDING_SHARE_REQUEST_COUNT =
       """
       subscription {
         profileShareChanged {
           shareId
-          pendingOfferCount(householdId: "%s")
+          pendingShareRequestCount(householdId: "%s")
         }
       }
       """;
@@ -182,7 +182,7 @@ class ProfileShareSubscriptionIT extends AbstractIntegrationTest {
     var socket =
         subscribedSocket(
             authTestSupport.accountBearer(host),
-            PENDING_OFFER_COUNT.formatted(host.household().getId()));
+            PENDING_SHARE_REQUEST_COUNT.formatted(host.household().getId()));
 
     var offered = offer(managedProfile());
     var withOffer = changesUntil(socket, offered).getLast();
@@ -194,7 +194,7 @@ class ProfileShareSubscriptionIT extends AbstractIntegrationTest {
     var withAnotherOffer = changesUntil(socket, another).getLast();
 
     assertThat(List.of(withOffer, withAcceptance, withCancellation, withAnotherOffer))
-        .extracting(change -> change.path("pendingOfferCount").asInt())
+        .extracting(change -> change.path("pendingShareRequestCount").asInt())
         .containsExactly(2, 1, 0, 1);
   }
 
@@ -206,11 +206,12 @@ class ProfileShareSubscriptionIT extends AbstractIntegrationTest {
     var socket =
         subscribedSocket(
             authTestSupport.accountBearer(owner),
-            PENDING_OFFER_COUNT.formatted(host.household().getId()));
+            PENDING_SHARE_REQUEST_COUNT.formatted(host.household().getId()));
 
     var offered = offer(managedProfile());
 
-    assertThat(changesUntil(socket, offered).getLast().path("pendingOfferCount").asInt()).isZero();
+    assertThat(changesUntil(socket, offered).getLast().path("pendingShareRequestCount").asInt())
+        .isZero();
   }
 
   @Test
@@ -241,7 +242,7 @@ class ProfileShareSubscriptionIT extends AbstractIntegrationTest {
         .hasSize(2)
         .allSatisfy(share -> {
           assertThat(share.path("profile").path("name").asString()).isEqualTo(orphan.getName());
-          assertThat(share.path("offeredByDisplayName").asString())
+          assertThat(share.path("requestedByDisplayName").asString())
               .isEqualTo(owner.account().getDisplayName());
         });
     // The Household's name belongs to the Profile's managers and ServerAdmins.
@@ -255,15 +256,15 @@ class ProfileShareSubscriptionIT extends AbstractIntegrationTest {
           assertThat(share.path("household").path("name").asString())
               .isEqualTo(host.household().getName());
           // The offerer's name belongs to the target side, as in the share queries.
-          assertThat(share.path("offeredByDisplayName").isNull()).isTrue();
+          assertThat(share.path("requestedByDisplayName").isNull()).isTrue();
         });
     // The Profile's side is told whether it made the offer at every change; the Household's side
     // only while the offer waits or the share is active.
     assertThat(List.of(offeredToOwner, acceptedForOwner, endedForOwner))
-        .extracting(share -> share.path("offeredByReader").toString())
+        .extracting(share -> share.path("requestedByReader").toString())
         .containsOnly("true");
     assertThat(List.of(offeredToHost, acceptedForHost))
-        .extracting(share -> share.path("offeredByReader").toString())
+        .extracting(share -> share.path("requestedByReader").toString())
         .containsOnly("false");
   }
 
@@ -279,11 +280,11 @@ class ProfileShareSubscriptionIT extends AbstractIntegrationTest {
         http.execute(
             authTestSupport.accountBearer(host),
             """
-            mutation { offerProfileShare(input: {profileId: "%s", shareCode: "%s"}) {
+            mutation { requestProfileShare(input: {profileId: "%s", shareCode: "%s"}) {
               share { id } userErrors { __typename } } }
             """
                 .formatted(profile.getId(), authTestSupport.shareCodeFor(host)));
-    var shareId = offered.at("/data/offerProfileShare/share/id").asString();
+    var shareId = offered.at("/data/requestProfileShare/share/id").asString();
     var offeredWhileManaging = nextShare(hostSocket, shareId);
 
     var relinquished =
@@ -299,7 +300,7 @@ class ProfileShareSubscriptionIT extends AbstractIntegrationTest {
     assertThat(relinquished.at("/data/relinquishProfileManagement/userErrors").isEmpty())
         .as("relinquish in %s", relinquished)
         .isTrue();
-    assertThat(offeredWhileManaging.path("offeredByReader").asBoolean()).isTrue();
+    assertThat(offeredWhileManaging.path("requestedByReader").asBoolean()).isTrue();
     assertThat(withdrawn.path("status").asString()).isEqualTo("INVALIDATED");
     // The admin made the offer as a manager, and hears the end only as the Household's admin.
     assertPartiesHidden(withdrawn);
@@ -322,11 +323,11 @@ class ProfileShareSubscriptionIT extends AbstractIntegrationTest {
     assertThat(List.of(visitForHost, visitForOwner, ownForHost))
         .hasSize(3)
         .allSatisfy(share -> assertThat(share.path("profile").isObject()).isTrue());
-    assertThat(visitForHost.path("visitor").isBoolean()).isTrue();
-    assertThat(visitForHost.path("visitor").asBoolean()).isTrue();
-    assertThat(visitForOwner.path("visitor").asBoolean()).isTrue();
-    assertThat(ownForHost.path("visitor").isBoolean()).isTrue();
-    assertThat(ownForHost.path("visitor").asBoolean()).isFalse();
+    assertThat(visitForHost.path("visitingProfile").isBoolean()).isTrue();
+    assertThat(visitForHost.path("visitingProfile").asBoolean()).isTrue();
+    assertThat(visitForOwner.path("visitingProfile").asBoolean()).isTrue();
+    assertThat(ownForHost.path("visitingProfile").isBoolean()).isTrue();
+    assertThat(ownForHost.path("visitingProfile").asBoolean()).isFalse();
   }
 
   @Test
@@ -531,7 +532,7 @@ class ProfileShareSubscriptionIT extends AbstractIntegrationTest {
 
     assertThat(accepted.at("/data/acceptProfileShare/userErrors/0/__typename").asString())
         .as("acceptance in %s", accepted)
-        .isEqualTo("OfferInvalidatedError");
+        .isEqualTo("ShareRequestInvalidatedError");
     assertThat(withdrawn.path("status").asString()).isEqualTo("INVALIDATED");
     assertPartiesHidden(withdrawn);
   }
@@ -641,7 +642,7 @@ class ProfileShareSubscriptionIT extends AbstractIntegrationTest {
         .doesNotContain(shareId);
     assertThat(declinedForServerAdmin.path("profile").path("name").asString())
         .isEqualTo(orphan.getName());
-    assertThat(declinedForServerAdmin.path("offeredByDisplayName").asString())
+    assertThat(declinedForServerAdmin.path("requestedByDisplayName").asString())
         .isEqualTo(owner.account().getDisplayName());
     assertThat(removal.path("shareId").asString()).isEqualTo(shareId);
     assertThat(changesUntil(ownerSocket, laterId))
@@ -1248,11 +1249,11 @@ class ProfileShareSubscriptionIT extends AbstractIntegrationTest {
         http.execute(
             authTestSupport.accountBearer(offerer),
             """
-            mutation { offerProfileShare(input: {profileId: "%s", shareCode: "%s"}) {
+            mutation { requestProfileShare(input: {profileId: "%s", shareCode: "%s"}) {
               share { id status } userErrors { __typename } } }
             """
                 .formatted(profile.getId(), shareCode));
-    var share = response.at("/data/offerProfileShare/share");
+    var share = response.at("/data/requestProfileShare/share");
     assertThat(share.path("status").asString()).as("offer in %s", response).isEqualTo("PENDING");
     return share.path("id").asString();
   }
@@ -1564,7 +1565,7 @@ class ProfileShareSubscriptionIT extends AbstractIntegrationTest {
         http.execute(
             authTestSupport.accountBearer(host),
             """
-            query { householdShares(householdId: "%s", statuses: [ACTIVE], visitorsOnly: true,
+            query { householdShares(householdId: "%s", statuses: [ACTIVE], visitingProfilesOnly: true,
               first: %d) { edges { cursor orderKey node { id } } } }
             """
                 .formatted(host.household().getId(), first));
@@ -1599,9 +1600,11 @@ class ProfileShareSubscriptionIT extends AbstractIntegrationTest {
   private static void assertPartiesHidden(JsonNode share) {
     assertThat(share.path("id").asString()).as("id in %s", share).isNotEmpty();
     assertThat(share.path("profile").isNull()).as("profile in %s", share).isTrue();
-    assertThat(share.path("visitor").isNull()).as("visitor in %s", share).isTrue();
-    assertThat(share.path("offeredByDisplayName").isNull()).as("offerer in %s", share).isTrue();
-    assertThat(share.path("offeredByReader").isNull()).as("offeredByReader in %s", share).isTrue();
+    assertThat(share.path("visitingProfile").isNull()).as("visitor in %s", share).isTrue();
+    assertThat(share.path("requestedByDisplayName").isNull()).as("offerer in %s", share).isTrue();
+    assertThat(share.path("requestedByReader").isNull())
+        .as("requestedByReader in %s", share)
+        .isTrue();
     assertThat(share.path("household").isNull()).as("household in %s", share).isTrue();
     assertThat(share.path("invalidationReason").isNull()).as("reason in %s", share).isTrue();
   }

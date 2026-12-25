@@ -52,7 +52,7 @@ public class ProfileAdministrationResolver {
   public ProfileAdministration profileAdministration(@InputArgument String profileId) {
     return administrationQueryService
         .profileAdministration(authorizationService.currentIdentity(), Ids.parseUuid(profileId))
-        .map(details -> ProfileAdministration.from(details.profile(), details.linked()))
+        .map(details -> ProfileAdministration.from(details.profile(), details.personalProfile()))
         .orElse(null);
   }
 
@@ -208,6 +208,6 @@ public class ProfileAdministrationResolver {
 
   private ProfileAdministration toDto(Profile profile) {
     var details = administrationQueryService.profileAdministrationDetails(profile);
-    return ProfileAdministration.from(details.profile(), details.linked());
+    return ProfileAdministration.from(details.profile(), details.personalProfile());
   }
 }

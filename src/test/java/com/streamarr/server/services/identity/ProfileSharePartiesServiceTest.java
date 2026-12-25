@@ -252,8 +252,8 @@ class ProfileSharePartiesServiceTest {
     var shown = service.profiles(reader(), Set.of(share, ownShare));
 
     assertThat(offered.getHouseholdId()).isNotEqualTo(target.getId());
-    assertThat(shown.get(share).visitor()).isTrue();
-    assertThat(shown.get(ownShare).visitor()).isFalse();
+    assertThat(shown.get(share).visitingProfile()).isTrue();
+    assertThat(shown.get(ownShare).visitingProfile()).isFalse();
   }
 
   @Test
@@ -281,7 +281,7 @@ class ProfileSharePartiesServiceTest {
   void shouldNotNameOffererWhenReaderIsOnOfferingSideOnly() {
     allowOnly(intent ->
         intent.equals(new Intent.ViewProfileAdministration(offered.getId()))
-            || intent.equals(new Intent.ViewProfileShareHouseholds(offered.getId())));
+            || intent.equals(new Intent.ViewProfileShares(offered.getId())));
 
     assertThat(service.offererNames(reader(), Set.of(share))).isEmpty();
   }
@@ -301,7 +301,7 @@ class ProfileSharePartiesServiceTest {
   @Test
   @DisplayName("Should show the Household when the reader is on the offering side")
   void shouldShowHouseholdWhenReaderIsOnOfferingSide() {
-    allowOnly(intent -> intent.equals(new Intent.ViewProfileShareHouseholds(offered.getId())));
+    allowOnly(intent -> intent.equals(new Intent.ViewProfileShares(offered.getId())));
 
     assertThat(service.households(reader(), Set.of(share)).get(share).getName())
         .isEqualTo("Lakeside");
@@ -352,8 +352,7 @@ class ProfileSharePartiesServiceTest {
     var intoElsewhere = liveShare(offered.getId(), elsewhere.getId(), Optional.of(offerer.getId()));
     var otherIntoTarget = liveShare(other.getId(), target.getId(), Optional.of(offerer.getId()));
     allowOnly(intent ->
-        administersTarget(intent)
-            || intent.equals(new Intent.ViewProfileShareHouseholds(other.getId())));
+        administersTarget(intent) || intent.equals(new Intent.ViewProfileShares(other.getId())));
 
     var names = service.offererNames(reader(), Set.of(share, intoElsewhere, otherIntoTarget));
     var shown = service.households(reader(), Set.of(share, intoElsewhere, otherIntoTarget));
@@ -382,7 +381,7 @@ class ProfileSharePartiesServiceTest {
   }
 
   private boolean offeringSide(Intent.UnitIntent intent) {
-    return intent.equals(new Intent.ViewProfileShareHouseholds(offered.getId()));
+    return intent.equals(new Intent.ViewProfileShares(offered.getId()));
   }
 
   private ShareReference liveShare(UUID profileId, UUID householdId, Optional<UUID> offeredBy) {
@@ -424,7 +423,7 @@ class ProfileSharePartiesServiceTest {
   private void failOnProfileSide() {
     authorization.decideUnitWith(intent ->
         intent instanceof Intent.ViewProfileAdministration
-                || intent instanceof Intent.ViewProfileShareHouseholds
+                || intent instanceof Intent.ViewProfileShares
             ? new Decision.Failed<>(Decision.FailureCause.INVALID_SLICE)
             : new Decision.Denied<>(Decision.DenialReason.POLICY));
   }

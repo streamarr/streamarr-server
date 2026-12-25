@@ -63,17 +63,17 @@ interface RequestNotification implements Notification {
 }
 
 enum RequestResolution {
-    "Someone with the authority accepted, rejected or declined the subject."
+    "Someone with the authority accepted or declined the subject."
     DECIDED
-    "The proposer canceled the subject, a newer proposal replaced it, or the server invalidated it."
+    "Someone canceled the share request or the invitation, a newer one replaced it, or the server withdrew it."
     WITHDRAWN
     "The subject's expiry passed with no decision."
     EXPIRED
 }
 
 """
-A Profile was offered to the Household that the recipient administered. Recipients: the
-Household's HouseholdAdmins when the offer was made, except the Account that made the offer.
+Someone sent a share request to the Household that the recipient administered. Recipients: the
+Household's HouseholdAdmins when the share request was sent, except the Account that sent it.
 """
 type ProfileShareRequestedNotification implements RequestNotification & Notification {
     id: ID!
@@ -85,21 +85,21 @@ type ProfileShareRequestedNotification implements RequestNotification & Notifica
     resolution: RequestResolution
     resolvedAt: String
     """
-    The id of the offer's ProfileShare, for the share queries. They answer by the share's own read
-    rule, so once the offer is over they answer the Household's HouseholdAdmins that it does not
-    exist.
+    The id of the share request's ProfileShare, for the share queries. Those queries keep to the
+    share's own read rule. Once the share request no longer waits and the share is not active, they
+    tell the Household's HouseholdAdmins that it does not exist.
     """
     shareId: ID!
-    "The Profile's name when the offer was made. A later rename does not change it."
+    "The Profile's name when the share request was sent. A later rename does not change it."
     profileName: String!
-    "Whether the offer was accepted or declined, once resolution is DECIDED. Null otherwise."
+    "Whether the share request was accepted or declined, once resolution is DECIDED. Null otherwise."
     answer: ProfileShareAnswer
 }
 
 """
-A Household accepted or declined an offer of a Profile on whose offering side the recipient
-stood. Recipients: the offering side when the offer was answered, except the Account that
-answered. Its latestEventAt is when the offer was answered.
+A Household accepted or declined a share request, and the recipient was on the Profile's side.
+Recipients: the Profile's side when the share request was answered, except the Account that
+answered. Its latestEventAt is when the share request was answered.
 """
 type ProfileShareAnsweredNotification implements Notification {
     id: ID!
@@ -107,9 +107,9 @@ type ProfileShareAnsweredNotification implements Notification {
     createdAt: String!
     latestEventAt: String!
     unread: Boolean!
-    "The id of the offer's ProfileShare, for the share queries."
+    "The id of the share request's ProfileShare, for the share queries."
     shareId: ID!
-    "The Profile's name when the offer was answered. A later rename does not change it."
+    "The Profile's name when the share request was answered. A later rename does not change it."
     profileName: String!
     answer: ProfileShareAnswer!
 }

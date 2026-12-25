@@ -324,7 +324,7 @@ class OfferDemotionRaceIT extends AbstractIntegrationTest {
 
   private Outcome<ProfileHouseholdShare, ShareRejections.Offer> tryOffer(
       Profile profile, String code) {
-    return sharing.offerProfileShare(
+    return sharing.requestProfileShare(
         authTestSupport.identityOf(sam),
         profile.getId(),
         ShareCodeCommand.builder().code(code).ipAddress(ShareSteps.IP_ADDRESS).build());

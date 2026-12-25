@@ -429,7 +429,7 @@ class ShareCodeIssuerAuthorityIT extends AbstractIntegrationTest {
 
   private Outcome<ProfileHouseholdShare, ShareRejections.Offer> offerOwnProfile(
       AuthTestSupport.TestIdentity offerer, String code) {
-    return profileSharingService.offerProfileShare(
+    return profileSharingService.requestProfileShare(
         authTestSupport.identityOf(offerer), offerer.profile().getId(), presenting(code));
   }
 

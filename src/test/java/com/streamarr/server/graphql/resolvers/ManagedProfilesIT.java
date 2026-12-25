@@ -33,7 +33,7 @@ class ManagedProfilesIT extends AbstractIntegrationTest {
       """
       query { me { managedProfiles {
         edges { node { available
-          profile { id name kind linked readerAuthority household { id name } } } } } } }
+          profile { id name kind personalProfile readerAuthority household { id name } } } } } } }
       """;
 
   @Autowired private MockMvc mockMvc;
@@ -85,7 +85,7 @@ class ManagedProfilesIT extends AbstractIntegrationTest {
         .isEqualTo(cabin.household().getName());
     assertThat(nodeFor(nodes, alex.getId().toString()).path("household").path("name").asString())
         .isEqualTo(sam.household().getName());
-    assertThat(nodeFor(nodes, sam.profile().getId().toString()).path("linked").asBoolean())
+    assertThat(nodeFor(nodes, sam.profile().getId().toString()).path("personalProfile").asBoolean())
         .isTrue();
   }
 

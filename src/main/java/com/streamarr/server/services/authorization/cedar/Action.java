@@ -128,7 +128,7 @@ enum Action {
       FactRequirement.LIVE_PRINCIPAL_AUTHORITY,
       FactRequirement.MANAGER_INVITATION_FACTS),
   VIEW_PROFILE_SHARE_HOUSEHOLDS(
-      "viewProfileShareHouseholds",
+      "viewProfileShares",
       ResourceKind.PROFILE,
       Authorizes.READ,
       FactRequirement.LIVE_PRINCIPAL_AUTHORITY,
@@ -281,8 +281,8 @@ enum Action {
       Authorizes.WRITE,
       FreshReauthentication.REQUIRED,
       FactRequirement.LIVE_PRINCIPAL_AUTHORITY),
-  OFFER_PROFILE_SHARE(
-      "offerProfileShare",
+  REQUEST_PROFILE_SHARE(
+      "requestProfileShare",
       ResourceKind.PROFILE,
       Authorizes.WRITE,
       FactRequirement.LIVE_PRINCIPAL_AUTHORITY,

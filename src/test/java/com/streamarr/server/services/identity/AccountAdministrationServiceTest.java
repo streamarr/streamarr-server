@@ -556,7 +556,7 @@ class AccountAdministrationServiceTest {
     var outcome = service.revokeServerAdmin(identity(), target.getId(), "rotation");
 
     assertThat(outcome).isInstanceOf(Outcome.Accepted.class);
-    assertOfferInvalidated(offer.getId());
+    assertShareRequestInvalidated(offer.getId());
   }
 
   @Test
@@ -583,7 +583,7 @@ class AccountAdministrationServiceTest {
     var outcome = service.disableAccount(identity(), target.getId());
 
     assertThat(outcome).isInstanceOf(Outcome.Accepted.class);
-    assertOfferInvalidated(offer.getId());
+    assertShareRequestInvalidated(offer.getId());
   }
 
   private void liveShareCodeIssuedBy(UUID issuerAccountId, UUID householdId) {
@@ -619,7 +619,7 @@ class AccountAdministrationServiceTest {
   }
 
   // The target Household may read the reason, so it names no fact about the offerer's Account.
-  private void assertOfferInvalidated(UUID shareId) {
+  private void assertShareRequestInvalidated(UUID shareId) {
     var stored = shares.findById(shareId).orElseThrow();
     assertThat(stored.getStatus()).isEqualTo(ProfileShareStatus.INVALIDATED);
     assertThat(stored.getInvalidationReason())

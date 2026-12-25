@@ -45,12 +45,12 @@ class HouseholdPendingOfferCountIT extends AbstractIntegrationTest {
 
   private static final String HOUSEHOLD_ADMINISTRATION =
       """
-      query { householdAdministration(householdId: "%s") { id pendingOfferCount } }
+      query { householdAdministration(householdId: "%s") { id pendingShareRequestCount } }
       """;
 
   private static final String HOUSEHOLDS =
       """
-      query { households(first: 500) { edges { node { id pendingOfferCount } } } }
+      query { households(first: 500) { edges { node { id pendingShareRequestCount } } } }
       """;
 
   private static final String PENDING_OFFERS =
@@ -95,7 +95,7 @@ class HouseholdPendingOfferCountIT extends AbstractIntegrationTest {
     var lodge = track(authTestSupport.createIdentity());
     offer(cabin, cast.profileManagedBy(cabin, ProfileFixture.kidProfileBuilder()), lodge);
 
-    assertThat(pendingOfferCount(smith, smith)).isEqualTo(3);
+    assertThat(pendingShareRequestCount(smith, smith)).isEqualTo(3);
     assertThat(pendingOffers(authTestSupport.accountBearer(smith), smith)).hasSize(3);
   }
 
@@ -113,7 +113,7 @@ class HouseholdPendingOfferCountIT extends AbstractIntegrationTest {
       perform(answer.by(), answer.mutation(), "{shareId: \"%s\"}".formatted(answered));
     }
 
-    assertThat(pendingOfferCount(smith, smith)).isEqualTo(1);
+    assertThat(pendingShareRequestCount(smith, smith)).isEqualTo(1);
     assertThat(pendingOffers(authTestSupport.accountBearer(smith), smith)).hasSize(1);
   }
 
@@ -130,7 +130,7 @@ class HouseholdPendingOfferCountIT extends AbstractIntegrationTest {
             ProfileShareLifecycle.OFFERER_NO_LONGER_AUTHORIZED,
             Instant.now()));
 
-    assertThat(pendingOfferCount(smith, smith)).isEqualTo(1);
+    assertThat(pendingShareRequestCount(smith, smith)).isEqualTo(1);
   }
 
   @Test
@@ -143,12 +143,12 @@ class HouseholdPendingOfferCountIT extends AbstractIntegrationTest {
 
     lapse(UUID.fromString(lapsed));
 
-    assertThat(pendingOfferCount(smith, smith)).isEqualTo(1);
+    assertThat(pendingShareRequestCount(smith, smith)).isEqualTo(1);
     assertThat(pendingOffers(authTestSupport.accountBearer(smith), smith)).hasSize(1);
 
     transactionTemplate.executeWithoutResult(_ -> shareLifecycle.expireLapsedOffers(Instant.now()));
 
-    assertThat(pendingOfferCount(smith, smith)).isEqualTo(1);
+    assertThat(pendingShareRequestCount(smith, smith)).isEqualTo(1);
   }
 
   @Test
@@ -163,7 +163,7 @@ class HouseholdPendingOfferCountIT extends AbstractIntegrationTest {
 
     perform(serverAdmin, "grantHouseholdAdmin", accountInput(member));
 
-    assertThat(pendingOfferCount(asItIsNow(member), smith)).isEqualTo(2);
+    assertThat(pendingShareRequestCount(asItIsNow(member), smith)).isEqualTo(2);
   }
 
   @Test
@@ -174,8 +174,8 @@ class HouseholdPendingOfferCountIT extends AbstractIntegrationTest {
     offer(cabin, cabin.profile(), smith);
     offer(smith, smith.profile(), cabin);
 
-    assertThat(pendingOfferCount(serverAdmin, smith)).isEqualTo(2);
-    assertThat(pendingOfferCounts(serverAdmin))
+    assertThat(pendingShareRequestCount(serverAdmin, smith)).isEqualTo(2);
+    assertThat(pendingShareRequestCounts(serverAdmin))
         .containsEntry(idOf(smith), 2)
         .containsEntry(idOf(cabin), 1)
         .containsEntry(idOf(serverAdmin), 0);
@@ -191,8 +191,9 @@ class HouseholdPendingOfferCountIT extends AbstractIntegrationTest {
     offer(cabin, cabin.profile(), smith);
     offer(smith, smith.profile(), cabin);
     // The first request fills caches that later requests skip.
-    pendingOfferCounts(serverAdmin);
-    var forTwoWithOffers = statementCount.statementsWhile(() -> pendingOfferCounts(serverAdmin));
+    pendingShareRequestCounts(serverAdmin);
+    var forTwoWithOffers =
+        statementCount.statementsWhile(() -> pendingShareRequestCounts(serverAdmin));
 
     var lodge = track(authTestSupport.createIdentity());
     var barn = track(authTestSupport.createIdentity());
@@ -200,10 +201,10 @@ class HouseholdPendingOfferCountIT extends AbstractIntegrationTest {
     offer(barn, barn.profile(), lodge);
     offer(cabin, cast.profileManagedBy(cabin, ProfileFixture.defaultProfileBuilder()), barn);
 
-    assertThat(pendingOfferCounts(serverAdmin))
+    assertThat(pendingShareRequestCounts(serverAdmin))
         .containsEntry(idOf(lodge), 1)
         .containsEntry(idOf(barn), 2);
-    assertThat(statementCount.statementsWhile(() -> pendingOfferCounts(serverAdmin)))
+    assertThat(statementCount.statementsWhile(() -> pendingShareRequestCounts(serverAdmin)))
         .isEqualTo(forTwoWithOffers);
   }
 
@@ -270,19 +271,20 @@ class HouseholdPendingOfferCountIT extends AbstractIntegrationTest {
 
   private record Answer(TestIdentity by, String mutation) {}
 
-  private int pendingOfferCount(TestIdentity reader, TestIdentity of) throws Exception {
+  private int pendingShareRequestCount(TestIdentity reader, TestIdentity of) throws Exception {
     var count =
         data(
                 authTestSupport.accountBearer(reader),
                 HOUSEHOLD_ADMINISTRATION.formatted(of.household().getId()))
             .path("householdAdministration")
-            .path("pendingOfferCount");
+            .path("pendingShareRequestCount");
     assertThat(count.isInt()).as("a count of %s's offers", of.household().getName()).isTrue();
     return count.asInt();
   }
 
   /** Each Household's count, by its id, as a ServerAdmin's list of Households reads them. */
-  private Map<String, Integer> pendingOfferCounts(TestIdentity serverAdmin) throws Exception {
+  private Map<String, Integer> pendingShareRequestCounts(TestIdentity serverAdmin)
+      throws Exception {
     var counts = new HashMap<String, Integer>();
     data(authTestSupport.accountBearer(serverAdmin), HOUSEHOLDS)
         .path("households")
@@ -290,7 +292,7 @@ class HouseholdPendingOfferCountIT extends AbstractIntegrationTest {
         .forEach(edge ->
             counts.put(
                 edge.path("node").path("id").asString(),
-                edge.path("node").path("pendingOfferCount").asInt()));
+                edge.path("node").path("pendingShareRequestCount").asInt()));
     return counts;
   }
 
@@ -310,20 +312,20 @@ class HouseholdPendingOfferCountIT extends AbstractIntegrationTest {
                 graphqlRequest(
                     authTestSupport.accountBearer(offerer),
                     """
-                    mutation { offerProfileShare(input: {profileId: "%s", shareCode: "%s"}) {
+                    mutation { requestProfileShare(input: {profileId: "%s", shareCode: "%s"}) {
                       share { id status } userErrors { __typename } } }
                     """
                         .formatted(profile.getId(), authTestSupport.shareCodeFor(into))))
             .andExpect(status().isOk())
             .andExpect(jsonPath("$.errors").doesNotExist())
-            .andExpect(jsonPath("$.data.offerProfileShare.share.status").value("PENDING"))
+            .andExpect(jsonPath("$.data.requestProfileShare.share.status").value("PENDING"))
             .andReturn()
             .getResponse()
             .getContentAsString();
     return objectMapper
         .readTree(body)
         .path("data")
-        .path("offerProfileShare")
+        .path("requestProfileShare")
         .path("share")
         .path("id")
         .asString();

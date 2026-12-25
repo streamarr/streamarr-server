@@ -179,11 +179,11 @@ public class ProfileHouseholdShareRepositoryCustomImpl
         .HOUSEHOLD_ID
         .eq(filter.householdId())
         .and(keptBy(filter.statuses()))
-        .and(filter.visitorsOnly() ? ofVisitor() : DSL.noCondition());
+        .and(filter.visitingProfilesOnly() ? ofVisitingProfile() : DSL.noCondition());
   }
 
   /** A share of a Profile that belongs to another Household than the one the share is into. */
-  private static Condition ofVisitor() {
+  private static Condition ofVisitingProfile() {
     return DSL.exists(
         DSL.selectOne()
             .from(PROFILE)
@@ -396,7 +396,8 @@ public class ProfileHouseholdShareRepositoryCustomImpl
   }
 
   @Override
-  public List<ChangedShare> convertMembershipShareToVisitorShare(UUID profileId, UUID householdId) {
+  public List<ChangedShare> convertMembershipShareToVisitingProfileShare(
+      UUID profileId, UUID householdId) {
     return changed(
         dsl.update(PROFILE_HOUSEHOLD_SHARE)
             .set(PROFILE_HOUSEHOLD_SHARE.STRUCTURAL, false)

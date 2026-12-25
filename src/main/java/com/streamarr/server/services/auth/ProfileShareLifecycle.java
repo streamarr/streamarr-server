@@ -129,10 +129,13 @@ public class ProfileShareLifecycle {
         shareRepository.invalidatePendingByHouseholdId(householdId, reason, now), now);
   }
 
-  /** Turns the Profile's structural share into the Household into an ordinary visitor share. */
-  public void convertMembershipShareToVisitorShare(UUID profileId, UUID householdId) {
+  /**
+   * Turns the Profile's structural share into the Household into the ordinary share of a visiting
+   * Profile.
+   */
+  public void convertMembershipShareToVisitingProfileShare(UUID profileId, UUID householdId) {
     shareRepository
-        .convertMembershipShareToVisitorShare(profileId, householdId)
+        .convertMembershipShareToVisitingProfileShare(profileId, householdId)
         .forEach(this::announce);
   }
 
@@ -161,7 +164,7 @@ public class ProfileShareLifecycle {
 
   /**
    * Announces the Profile's shares into the Households it moves between. Whether the Profile is a
-   * visitor there changes with the move, even for a share the move does not write.
+   * visiting Profile there changes with the move, even for a share the move does not write.
    */
   public void announceMove(UUID profileId, UUID sourceHouseholdId, UUID destinationHouseholdId) {
     shareRepository.findByProfileId(profileId).stream()

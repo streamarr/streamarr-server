@@ -118,8 +118,8 @@ class ProfileAuthorityRefusalIT extends AbstractIntegrationTest {
     SET_PROFILE_LANGUAGE_PREFERENCES(
         "setProfileLanguagePreferences", ", audioLanguages: [DE], subtitleMode: OFF"),
     DELETE_PROFILE("deleteProfile", ""),
-    INVITE_PROFILE_MANAGER("inviteProfileManager", ", email: \"sam@example.test\""),
-    OFFER_PROFILE_SHARE("offerProfileShare", ", shareCode: \"%s\""::formatted);
+    INVITE_PROFILE_MANAGER("inviteProfileManager", ", recipientEmail: \"sam@example.test\""),
+    REQUEST_PROFILE_SHARE("requestProfileShare", ", shareCode: \"%s\""::formatted);
 
     private final String field;
     private final UnaryOperator<String> otherInput;
@@ -151,7 +151,7 @@ class ProfileAuthorityRefusalIT extends AbstractIntegrationTest {
         "SET_PROFILE_LANGUAGE_PREFERENCES",
         "DELETE_PROFILE",
         "INVITE_PROFILE_MANAGER",
-        "OFFER_PROFILE_SHARE"
+        "REQUEST_PROFILE_SHARE"
       })
   @DisplayName(
       "Should say the caller no longer manages the Profile when a ServerAdmin removed its grant and"
@@ -257,7 +257,7 @@ class ProfileAuthorityRefusalIT extends AbstractIntegrationTest {
 
   // A caller that presents no share code is refused the offer before any Profile is looked up.
   private static String missingProfileRefusal(Outsider outsider, ProfileMutation mutation) {
-    if (mutation == ProfileMutation.OFFER_PROFILE_SHARE && !outsider.presentsShareCodes()) {
+    if (mutation == ProfileMutation.REQUEST_PROFILE_SHARE && !outsider.presentsShareCodes()) {
       return "FORBIDDEN";
     }
 
@@ -306,13 +306,13 @@ class ProfileAuthorityRefusalIT extends AbstractIntegrationTest {
         perform(
             authTestSupport.accountBearer(smith),
             "inviteProfileManager",
-            "{profileId: \"%s\", email: \"noor@example.test\"}".formatted(kid.getId()));
+            "{profileId: \"%s\", recipientEmail: \"noor@example.test\"}".formatted(kid.getId()));
         yield new Asking(authTestSupport.accountBearer(invited), kid.getId());
       }
       case TARGET_HOUSEHOLD_ADMIN_OF_A_WAITING_OFFER -> {
         perform(
             authTestSupport.accountBearer(smith),
-            "offerProfileShare",
+            "requestProfileShare",
             "{profileId: \"%s\", shareCode: \"%s\"}"
                 .formatted(kid.getId(), authTestSupport.shareCodeFor(cabin)));
         yield new Asking(authTestSupport.accountBearer(cabin), kid.getId());
@@ -480,7 +480,9 @@ class ProfileAuthorityRefusalIT extends AbstractIntegrationTest {
     cast.grant(cabin, robin.profile());
 
     assertForbidden(
-        authTestSupport.accountBearer(cabin), ProfileMutation.OFFER_PROFILE_SHARE, robin.profile());
+        authTestSupport.accountBearer(cabin),
+        ProfileMutation.REQUEST_PROFILE_SHARE,
+        robin.profile());
   }
 
   private void assertForbidden(String bearer, ProfileMutation mutation, Profile profile)

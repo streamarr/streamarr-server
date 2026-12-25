@@ -9,7 +9,7 @@ enum ProfileManagerInvitationStatus {
     ACCEPTED
     "The named Account declined it."
     DECLINED
-    "The Account that sent it, or a ServerAdmin, withdrew it."
+    "The Account that sent it, or a ServerAdmin, canceled it."
     CANCELED
     "Its time ran out before the named Account answered it."
     EXPIRED
@@ -119,7 +119,7 @@ input InviteProfileManagerInput {
     The email address of the person to invite. Spaces around it are ignored, and its case does not
     matter, as at sign-in.
     """
-    email: String!
+    recipientEmail: String!
 }
 
 "The code appears here once and never again."
@@ -161,7 +161,7 @@ type ManagerInvitationLimitReachedError implements MutationError {
 
 "What cancelManagerInvitation takes."
 input CancelManagerInvitationInput {
-    "The invitation to withdraw."
+    "The invitation to cancel."
     invitationId: ID!
 }
 

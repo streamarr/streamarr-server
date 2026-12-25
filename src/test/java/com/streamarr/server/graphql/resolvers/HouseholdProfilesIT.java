@@ -33,7 +33,7 @@ class HouseholdProfilesIT extends AbstractIntegrationTest {
   private static final String HOUSEHOLD_PROFILES =
       """
       query { householdProfiles(householdId: "%s") {
-        edges { node { visitor locked available
+        edges { node { visitingProfile locked available
           profile { id name kind pinConfigured readerAuthority household { id name } } } } } }
       """;
 
@@ -81,7 +81,7 @@ class HouseholdProfilesIT extends AbstractIntegrationTest {
         .containsExactlyInAnyOrder(
             idOf(alex), idOf(mara), idOf(otherAdmin.profile()), idOf(smith.profile()), idOf(theo));
     assertThat(rows)
-        .filteredOn(row -> row.path("visitor").asBoolean())
+        .filteredOn(row -> row.path("visitingProfile").asBoolean())
         .extracting(row -> row.path("profile").path("id").asString())
         .as("the visitors: Mara alone belongs to another Household")
         .containsExactly(idOf(mara));

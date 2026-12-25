@@ -533,7 +533,7 @@ class ProfileLanguagePreferencesIT extends AbstractIntegrationTest {
             graphqlRequest(
                 authTestSupport.accountBearer(smith),
                 """
-                mutation { inviteProfileManager(input: {profileId: "%s", email: "%s"}) {
+                mutation { inviteProfileManager(input: {profileId: "%s", recipientEmail: "%s"}) {
                   userErrors { __typename } } }
                 """
                     .formatted(kid.getId(), email)))
@@ -548,13 +548,13 @@ class ProfileLanguagePreferencesIT extends AbstractIntegrationTest {
             graphqlRequest(
                 authTestSupport.accountBearer(smith),
                 """
-                mutation { offerProfileShare(input: {profileId: "%s", shareCode: "%s"}) {
+                mutation { requestProfileShare(input: {profileId: "%s", shareCode: "%s"}) {
                   share { status } userErrors { __typename } } }
                 """
                     .formatted(kid.getId(), authTestSupport.shareCodeFor(household))))
         .andExpect(status().isOk())
         .andExpect(jsonPath("$.errors").doesNotExist())
-        .andExpect(jsonPath("$.data.offerProfileShare.share.status").value("PENDING"));
+        .andExpect(jsonPath("$.data.requestProfileShare.share.status").value("PENDING"));
   }
 
   private JsonNode profileAdministration(String bearer, Profile profile) throws Exception {

@@ -129,16 +129,16 @@ class ProfileSharingEndpointsIT extends AbstractIntegrationTest {
     graphql(
             authTestSupport.accountBearer(owner),
             """
-            mutation { offerProfileShare(input: {profileId: "%s", shareCode: "%s"}) {
+            mutation { requestProfileShare(input: {profileId: "%s", shareCode: "%s"}) {
               share { id } userErrors { __typename ... on InputMutationError { inputPath } } } }
             """
                 .formatted(orphan.getId(), code))
         .andExpect(status().isOk())
         .andExpect(
-            jsonPath("$.data.offerProfileShare.userErrors[0].__typename")
+            jsonPath("$.data.requestProfileShare.userErrors[0].__typename")
                 .value("ProfileAlreadySharedError"))
         .andExpect(
-            jsonPath("$.data.offerProfileShare.userErrors[0].inputPath[0]").value("profileId"));
+            jsonPath("$.data.requestProfileShare.userErrors[0].inputPath[0]").value("profileId"));
 
     // The refused offer rolled back, so it spent nothing: the code still makes another offer.
     offer(managedOrphan(), code);
@@ -150,18 +150,18 @@ class ProfileSharingEndpointsIT extends AbstractIntegrationTest {
     graphql(
             authTestSupport.accountBearer(owner),
             """
-            mutation { offerProfileShare(input: {profileId: "%s", shareCode: "%s"}) {
+            mutation { requestProfileShare(input: {profileId: "%s", shareCode: "%s"}) {
               share { status householdId household { id name } } userErrors { __typename } } }
             """
                 .formatted(managedOrphan().getId(), authTestSupport.shareCodeFor(host)))
         .andExpect(status().isOk())
         .andExpect(jsonPath("$.errors").doesNotExist())
-        .andExpect(jsonPath("$.data.offerProfileShare.share.status").value("PENDING"))
+        .andExpect(jsonPath("$.data.requestProfileShare.share.status").value("PENDING"))
         .andExpect(
-            jsonPath("$.data.offerProfileShare.share.householdId")
+            jsonPath("$.data.requestProfileShare.share.householdId")
                 .value(host.household().getId().toString()))
         .andExpect(
-            jsonPath("$.data.offerProfileShare.share.household.name")
+            jsonPath("$.data.requestProfileShare.share.household.name")
                 .value(host.household().getName()));
   }
 
@@ -229,7 +229,7 @@ class ProfileSharingEndpointsIT extends AbstractIntegrationTest {
         graphql(
                 authTestSupport.accountBearer(owner),
                 """
-                mutation { offerProfileShare(input: {profileId: "%s", shareCode: "%s"}) {
+                mutation { requestProfileShare(input: {profileId: "%s", shareCode: "%s"}) {
                   share { id }
                   userErrors {
                     __typename ... on InputMutationError { message inputPath } } } }
@@ -237,12 +237,13 @@ class ProfileSharingEndpointsIT extends AbstractIntegrationTest {
                     .formatted(managedOrphan().getId(), code))
             .andExpect(status().isOk())
             .andExpect(jsonPath("$.errors").doesNotExist())
-            .andExpect(jsonPath("$.data.offerProfileShare.share").doesNotExist())
+            .andExpect(jsonPath("$.data.requestProfileShare.share").doesNotExist())
             .andExpect(
-                jsonPath("$.data.offerProfileShare.userErrors[0].__typename")
+                jsonPath("$.data.requestProfileShare.userErrors[0].__typename")
                     .value("ShareCodeRefusedError"))
             .andExpect(
-                jsonPath("$.data.offerProfileShare.userErrors[0].inputPath[0]").value("shareCode"))
+                jsonPath("$.data.requestProfileShare.userErrors[0].inputPath[0]")
+                    .value("shareCode"))
             .andReturn()
             .getResponse()
             .getContentAsString();
@@ -263,7 +264,7 @@ class ProfileSharingEndpointsIT extends AbstractIntegrationTest {
     graphql(
             authTestSupport.deviceBoundProfileBearer(owner),
             """
-            mutation { offerProfileShare(input: {profileId: "%s", shareCode: "%s"}) {
+            mutation { requestProfileShare(input: {profileId: "%s", shareCode: "%s"}) {
               share { id } userErrors { __typename } } }
             """
                 .formatted(owner.profile().getId(), code))
@@ -283,13 +284,13 @@ class ProfileSharingEndpointsIT extends AbstractIntegrationTest {
     graphql(
             authTestSupport.accountBearer(owner),
             """
-            mutation { offerProfileShare(input: {profileId: "%s", shareCode: "%s"}) {
+            mutation { requestProfileShare(input: {profileId: "%s", shareCode: "%s"}) {
               share { id status } userErrors { __typename } } }
             """
                 .formatted(orphan.getId(), authTestSupport.shareCodeFor(host)))
         .andExpect(status().isOk())
         .andExpect(jsonPath("$.errors").doesNotExist())
-        .andExpect(jsonPath("$.data.offerProfileShare.share.status").value("PENDING"));
+        .andExpect(jsonPath("$.data.requestProfileShare.share.status").value("PENDING"));
 
     assertThat(shareRepository.findById(UUID.fromString(firstShareId)).orElseThrow().getStatus())
         .isEqualTo(ProfileShareStatus.CANCELED);
@@ -309,13 +310,13 @@ class ProfileSharingEndpointsIT extends AbstractIntegrationTest {
     graphql(
             authTestSupport.accountBearer(owner),
             """
-            mutation { offerProfileShare(input: {profileId: "%s", shareCode: "%s"}) {
+            mutation { requestProfileShare(input: {profileId: "%s", shareCode: "%s"}) {
               share { id status } userErrors { __typename } } }
             """
                 .formatted(orphan.getId(), authTestSupport.shareCodeFor(host)))
         .andExpect(status().isOk())
         .andExpect(jsonPath("$.errors").doesNotExist())
-        .andExpect(jsonPath("$.data.offerProfileShare.share.status").value("PENDING"));
+        .andExpect(jsonPath("$.data.requestProfileShare.share.status").value("PENDING"));
 
     assertThat(shareRepository.findById(firstShareId).orElseThrow().getStatus())
         .isEqualTo(ProfileShareStatus.EXPIRED);
@@ -331,13 +332,13 @@ class ProfileSharingEndpointsIT extends AbstractIntegrationTest {
           graphql(
                   authTestSupport.accountBearer(serverAdmin),
                   """
-                  mutation { offerProfileShare(input: {profileId: "%s", shareCode: "%s"}) {
+                  mutation { requestProfileShare(input: {profileId: "%s", shareCode: "%s"}) {
                     share { id status } userErrors { __typename } } }
                   """
                       .formatted(orphan.getId(), authTestSupport.shareCodeFor(host)))
               .andExpect(status().isOk())
               .andExpect(jsonPath("$.errors").doesNotExist())
-              .andExpect(jsonPath("$.data.offerProfileShare.share.status").value("PENDING"))
+              .andExpect(jsonPath("$.data.requestProfileShare.share.status").value("PENDING"))
               .andReturn()
               .getResponse()
               .getContentAsString();
@@ -346,7 +347,7 @@ class ProfileSharingEndpointsIT extends AbstractIntegrationTest {
               objectMapper
                   .readTree(response)
                   .path("data")
-                  .path("offerProfileShare")
+                  .path("requestProfileShare")
                   .path("share")
                   .path("id")
                   .asString());
@@ -366,7 +367,7 @@ class ProfileSharingEndpointsIT extends AbstractIntegrationTest {
           .andExpect(status().isOk())
           .andExpect(
               jsonPath("$.data.acceptProfileShare.userErrors[0].__typename")
-                  .value("OfferInvalidatedError"))
+                  .value("ShareRequestInvalidatedError"))
           .andExpect(
               jsonPath("$.data.acceptProfileShare.userErrors[0].message")
                   .value(
@@ -454,13 +455,13 @@ class ProfileSharingEndpointsIT extends AbstractIntegrationTest {
           graphql(
                   authTestSupport.accountBearer(offerer),
                   """
-                  mutation { offerProfileShare(input: {profileId: "%s", shareCode: "%s"}) {
+                  mutation { requestProfileShare(input: {profileId: "%s", shareCode: "%s"}) {
                     share { id status } userErrors { __typename } } }
                   """
                       .formatted(orphan.getId(), authTestSupport.shareCodeFor(host)))
               .andExpect(status().isOk())
               .andExpect(jsonPath("$.errors").doesNotExist())
-              .andExpect(jsonPath("$.data.offerProfileShare.share.status").value("PENDING"))
+              .andExpect(jsonPath("$.data.requestProfileShare.share.status").value("PENDING"))
               .andReturn()
               .getResponse()
               .getContentAsString();
@@ -469,7 +470,7 @@ class ProfileSharingEndpointsIT extends AbstractIntegrationTest {
               objectMapper
                   .readTree(response)
                   .path("data")
-                  .path("offerProfileShare")
+                  .path("requestProfileShare")
                   .path("share")
                   .path("id")
                   .asString());
@@ -491,7 +492,7 @@ class ProfileSharingEndpointsIT extends AbstractIntegrationTest {
           .andExpect(jsonPath("$.errors").doesNotExist())
           .andExpect(
               jsonPath("$.data.acceptProfileShare.userErrors[0].__typename")
-                  .value("ShareNotPendingError"));
+                  .value("ShareRequestNotPendingError"));
 
       var stored = shareRepository.findById(shareId).orElseThrow();
       assertThat(stored.getStatus()).isEqualTo(ProfileShareStatus.PENDING);
@@ -784,7 +785,7 @@ class ProfileSharingEndpointsIT extends AbstractIntegrationTest {
         .andExpect(status().isOk())
         .andExpect(
             jsonPath("$.data.cancelProfileShare.userErrors[0].__typename")
-                .value("ShareNotPendingError"))
+                .value("ShareRequestNotPendingError"))
         .andExpect(
             jsonPath("$.data.cancelProfileShare.userErrors[0].message")
                 .value(
@@ -840,7 +841,9 @@ class ProfileSharingEndpointsIT extends AbstractIntegrationTest {
         .filteredOn(result -> !result.accepted())
         .extracting(MutationResult::errorType)
         .containsExactly(
-            decided == ProfileShareStatus.ACTIVE ? "ShareNotPendingError" : "ShareNotFoundError");
+            decided == ProfileShareStatus.ACTIVE
+                ? "ShareRequestNotPendingError"
+                : "ShareNotFoundError");
   }
 
   @Test
@@ -1410,10 +1413,10 @@ class ProfileSharingEndpointsIT extends AbstractIntegrationTest {
             authTestSupport.accountBearer(host),
             """
             query {
-              visitors: householdShares(householdId: "%1$s", visitorsOnly: true) {
-                edges { node { id visitor } } }
-              every: householdShares(householdId: "%1$s", visitorsOnly: false) {
-                edges { node { id visitor } } }
+              visitors: householdShares(householdId: "%1$s", visitingProfilesOnly: true) {
+                edges { node { id visitingProfile } } }
+              every: householdShares(householdId: "%1$s", visitingProfilesOnly: false) {
+                edges { node { id visitingProfile } } }
               unfiltered: householdShares(householdId: "%1$s") { edges { node { id } } }
             }
             """
@@ -1421,12 +1424,13 @@ class ProfileSharingEndpointsIT extends AbstractIntegrationTest {
         .andExpect(status().isOk())
         .andExpect(jsonPath("$.errors").doesNotExist())
         .andExpect(jsonPath("$.data.visitors.edges[*].node.id", contains(visitId)))
-        .andExpect(jsonPath("$.data.visitors.edges[*].node.visitor", contains(true)))
+        .andExpect(jsonPath("$.data.visitors.edges[*].node.visitingProfile", contains(true)))
         .andExpect(
             jsonPath("$.data.every.edges[*].node.id", containsInAnyOrder(visitId, hostsOwnId)))
         .andExpect(
             jsonPath(
-                "$.data.every.edges[?(@.node.id == '%s')].node.visitor".formatted(hostsOwnId),
+                "$.data.every.edges[?(@.node.id == '%s')].node.visitingProfile"
+                    .formatted(hostsOwnId),
                 contains(false)))
         .andExpect(
             jsonPath(
@@ -1444,7 +1448,7 @@ class ProfileSharingEndpointsIT extends AbstractIntegrationTest {
         graphql(
                 authTestSupport.accountBearer(host),
                 """
-                query { householdShares(householdId: "%s", visitorsOnly: true) {
+                query { householdShares(householdId: "%s", visitingProfilesOnly: true) {
                   edges { cursor } } }
                 """
                     .formatted(host.household().getId()))
@@ -1785,20 +1789,20 @@ class ProfileSharingEndpointsIT extends AbstractIntegrationTest {
         graphql(
                 authTestSupport.accountBearer(owner),
                 """
-                mutation { offerProfileShare(input: {profileId: "%s", shareCode: "%s"}) {
+                mutation { requestProfileShare(input: {profileId: "%s", shareCode: "%s"}) {
                   share { id status } userErrors { __typename } } }
                 """
                     .formatted(profile.getId(), shareCode))
             .andExpect(status().isOk())
             .andExpect(jsonPath("$.errors").doesNotExist())
-            .andExpect(jsonPath("$.data.offerProfileShare.share.status").value("PENDING"))
+            .andExpect(jsonPath("$.data.requestProfileShare.share.status").value("PENDING"))
             .andReturn()
             .getResponse()
             .getContentAsString();
     return objectMapper
         .readTree(response)
         .path("data")
-        .path("offerProfileShare")
+        .path("requestProfileShare")
         .path("share")
         .path("id")
         .asString();
@@ -1893,14 +1897,14 @@ class ProfileSharingEndpointsIT extends AbstractIntegrationTest {
       graphql(
               authTestSupport.accountBearer(serverAdmin),
               """
-              mutation { offerProfileShare(input: {profileId: "%s", shareCode: "%s"}) {
+              mutation { requestProfileShare(input: {profileId: "%s", shareCode: "%s"}) {
                 share { id } userErrors { __typename } } }
               """
                   .formatted(UUID.randomUUID(), authTestSupport.shareCodeFor(host)))
           .andExpect(status().isOk())
           .andExpect(jsonPath("$.errors").doesNotExist())
           .andExpect(
-              jsonPath("$.data.offerProfileShare.userErrors[0].__typename")
+              jsonPath("$.data.requestProfileShare.userErrors[0].__typename")
                   .value("ProfileNotFoundError"));
     } finally {
       authTestSupport.deleteIdentity(serverAdmin);
@@ -1957,12 +1961,12 @@ class ProfileSharingEndpointsIT extends AbstractIntegrationTest {
           graphql(
                   authTestSupport.accountBearer(offerer),
                   """
-                  mutation { offerProfileShare(input: {profileId: "%s", shareCode: "%s"}) {
+                  mutation { requestProfileShare(input: {profileId: "%s", shareCode: "%s"}) {
                     share { id status } userErrors { __typename } } }
                   """
                       .formatted(orphan.getId(), authTestSupport.shareCodeFor(host)))
               .andExpect(status().isOk())
-              .andExpect(jsonPath("$.data.offerProfileShare.share.status").value("PENDING"))
+              .andExpect(jsonPath("$.data.requestProfileShare.share.status").value("PENDING"))
               .andReturn()
               .getResponse()
               .getContentAsString();
@@ -1971,7 +1975,7 @@ class ProfileSharingEndpointsIT extends AbstractIntegrationTest {
               objectMapper
                   .readTree(response)
                   .path("data")
-                  .path("offerProfileShare")
+                  .path("requestProfileShare")
                   .path("share")
                   .path("id")
                   .asString());

@@ -1,19 +1,19 @@
 # Share codes (ADR 0024 §Share codes; ADR 0026 shapes). A HouseholdAdmin, or a ServerAdmin, issues a
-# share code for one Household so that whoever holds it can offer a Profile to that Household. The
+# share code for one Household so that whoever holds it can send that Household a share request. The
 # code appears once, in the answer to issuing it, and nothing shows it again.
 
 enum ShareCodeStatus {
-    "The code still works: an offer may present it until it expires."
+    "The code still works: one share request may use it until it expires."
     LIVE
-    "An offer presented the code. A code admits one offer."
+    "A share request used the code. A code admits one share request."
     SPENT
     "Withdrawn by a HouseholdAdmin of the Household or by a ServerAdmin."
     WITHDRAWN
-    "Timed out before an offer presented it."
+    "Expired before a share request used it."
     EXPIRED
     """
-    Withdrawn by the system because the Account that issued it may no longer issue a share code for
-    the Household, as a HouseholdAdmin of it or as ServerAdmin, or was disabled or deleted.
+    The server ended it because the Account that issued it may no longer issue a share code for the
+    Household, as a HouseholdAdmin of it or as ServerAdmin, or was disabled or deleted.
     """
     INVALIDATED
 }

@@ -82,7 +82,7 @@ public sealed interface Intent {
    * its ProfileManagers and live ServerAdmin. The Account of a self-managed Personal Profile is one
    * of its ProfileManagers; the Account of a supervised one is not.
    */
-  record ViewProfileShareHouseholds(UUID profileId) implements UnitIntent {}
+  record ViewProfileShares(UUID profileId) implements UnitIntent {}
 
   /**
    * A Household's share history, as ServerAdmin inspects it: every share into the Household at
@@ -198,7 +198,7 @@ public sealed interface Intent {
    * or, for a self-managed Personal Profile, only its own Account or ServerAdmin, because
    * acceptance admits the person.
    */
-  record OfferProfileShare(UUID profileId) implements UnitIntent {}
+  record RequestProfileShare(UUID profileId) implements UnitIntent {}
 
   /** Target HouseholdAdmin (live) or ServerAdmin decides a pending offer. */
   record AcceptProfileShare(UUID shareId) implements UnitIntent {}

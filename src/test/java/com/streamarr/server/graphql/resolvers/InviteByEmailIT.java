@@ -48,7 +48,7 @@ class InviteByEmailIT extends AbstractIntegrationTest {
 
   private static final String INVITE =
       """
-      mutation { inviteProfileManager(input: {profileId: "%s", email: "%s"}) {
+      mutation { inviteProfileManager(input: {profileId: "%s", recipientEmail: "%s"}) {
         issued { invitation { %s } code }
         userErrors { __typename ... on MutationError { message } } } }
       """;

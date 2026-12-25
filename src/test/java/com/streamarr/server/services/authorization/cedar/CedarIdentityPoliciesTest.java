@@ -939,7 +939,7 @@ class CedarIdentityPoliciesTest {
         "Should authorize a share offer when the caller has manager or sovereign authority")
     void shouldAuthorizeShareOfferWhenCallerHasManagerOrSovereignAuthority() {
       // The principal's own unrestricted Adult Personal Profile: offerable by itself.
-      assertThat(decide(atHome(), new Intent.OfferProfileShare(personal.getId())))
+      assertThat(decide(atHome(), new Intent.RequestProfileShare(personal.getId())))
           .isEqualTo(ALLOWED);
 
       // A retained direct manager of someone ELSE's sovereign Personal Profile cannot offer it.
@@ -952,28 +952,30 @@ class CedarIdentityPoliciesTest {
               .accountId(account.getId())
               .profileId(otherPersonal.getId())
               .build());
-      assertThat(decide(atHome(), new Intent.OfferProfileShare(otherPersonal.getId())))
+      assertThat(decide(atHome(), new Intent.RequestProfileShare(otherPersonal.getId())))
           .isEqualTo(DENIED);
 
       // An unlinked Profile is offered by any direct manager — and, apart from ServerAdmin, nobody
       // else.
       var orphan = profiles.save(ProfileFixture.defaultProfileBuilder().build());
-      assertThat(decide(atHome(), new Intent.OfferProfileShare(orphan.getId()))).isEqualTo(DENIED);
+      assertThat(decide(atHome(), new Intent.RequestProfileShare(orphan.getId())))
+          .isEqualTo(DENIED);
       managers.save(
           ProfileManager.builder().accountId(account.getId()).profileId(orphan.getId()).build());
-      assertThat(decide(atHome(), new Intent.OfferProfileShare(orphan.getId()))).isEqualTo(ALLOWED);
+      assertThat(decide(atHome(), new Intent.RequestProfileShare(orphan.getId())))
+          .isEqualTo(ALLOWED);
     }
 
     @Test
     @DisplayName(
         "Should show a Profile's share Households when the caller manages it or is ServerAdmin")
     void shouldShowProfileShareHouseholdsWhenCallerManagesItOrIsServerAdmin() {
-      assertThat(decide(atHome(), new Intent.ViewProfileShareHouseholds(personal.getId())))
+      assertThat(decide(atHome(), new Intent.ViewProfileShares(personal.getId())))
           .isEqualTo(ALLOWED);
 
       // Hosting a Profile does not tell a HouseholdAdmin where else it is offered.
       var orphan = profiles.save(ProfileFixture.defaultProfileBuilder().build());
-      var view = new Intent.ViewProfileShareHouseholds(orphan.getId());
+      var view = new Intent.ViewProfileShares(orphan.getId());
       shares.share(orphan.getId(), account.getHouseholdId(), false);
       assertThat(decide(atHome(), view)).isEqualTo(DENIED);
 
@@ -997,7 +999,7 @@ class CedarIdentityPoliciesTest {
         "Should not show a Profile's share Households when the caller's own Personal Profile is"
             + " supervised")
     void shouldNotShowProfileShareHouseholdsWhenCallersOwnPersonalProfileIsSupervised() {
-      var view = new Intent.ViewProfileShareHouseholds(personal.getId());
+      var view = new Intent.ViewProfileShares(personal.getId());
       assertThat(decide(member(), view)).isEqualTo(ALLOWED);
 
       // A supervised person is not a ProfileManager of their own Profile (ADR 0024).
@@ -1587,7 +1589,8 @@ class CedarIdentityPoliciesTest {
       assertThat(decide(device, new Intent.SetProfileLanguagePreferences(personal.getId())))
           .isEqualTo(DENIED);
       assertThat(decide(device, new Intent.IssueAccountInvitation())).isEqualTo(DENIED);
-      assertThat(decide(device, new Intent.OfferProfileShare(personal.getId()))).isEqualTo(DENIED);
+      assertThat(decide(device, new Intent.RequestProfileShare(personal.getId())))
+          .isEqualTo(DENIED);
       assertThat(decide(device, new Intent.IssueShareCode(account.getHouseholdId())))
           .isEqualTo(DENIED);
       assertThat(decide(device, new Intent.InviteProfileManager(personal.getId())))
@@ -1984,11 +1987,11 @@ class CedarIdentityPoliciesTest {
       var kid = profiles.save(ProfileFixture.kidProfileBuilder().build());
       var reads =
           Set.<Intent.UnitIntent>of(
-              new Intent.ViewProfileShareHouseholds(personal.getId()),
-              new Intent.ViewProfileShareHouseholds(managed.getId()),
-              new Intent.ViewProfileShareHouseholds(managedKid.getId()),
-              new Intent.ViewProfileShareHouseholds(hosted.getId()),
-              new Intent.ViewProfileShareHouseholds(kid.getId()),
+              new Intent.ViewProfileShares(personal.getId()),
+              new Intent.ViewProfileShares(managed.getId()),
+              new Intent.ViewProfileShares(managedKid.getId()),
+              new Intent.ViewProfileShares(hosted.getId()),
+              new Intent.ViewProfileShares(kid.getId()),
               new Intent.ViewProfileAdministration(hosted.getId()),
               new Intent.ViewProfileAdministration(kid.getId()),
               new Intent.ViewManagerInvitations(personal.getId()),
@@ -2005,13 +2008,13 @@ class CedarIdentityPoliciesTest {
                   .filter(read -> authorizationService.isAllowed(atHome(), read))
                   .collect(Collectors.toSet()))
           .contains(
-              new Intent.ViewProfileShareHouseholds(personal.getId()),
-              new Intent.ViewProfileShareHouseholds(managedKid.getId()),
+              new Intent.ViewProfileShares(personal.getId()),
+              new Intent.ViewProfileShares(managedKid.getId()),
               new Intent.ViewProfileAdministration(hosted.getId()),
               new Intent.ViewHouseholdAdministration(account.getHouseholdId()))
           .doesNotContain(
-              new Intent.ViewProfileShareHouseholds(hosted.getId()),
-              new Intent.ViewProfileShareHouseholds(kid.getId()),
+              new Intent.ViewProfileShares(hosted.getId()),
+              new Intent.ViewProfileShares(kid.getId()),
               new Intent.ViewProfileAdministration(kid.getId()),
               new Intent.ViewHouseholdAdministration(visitedHouseholdId),
               new Intent.ViewHouseholdShareHistory(account.getHouseholdId()));
@@ -2024,8 +2027,7 @@ class CedarIdentityPoliciesTest {
     void shouldNotCountSupervisedPersonalProfileAsManagedInBatchWhenItsOwnAccountAsks() {
       personal.setKind(ProfileKind.KID);
       profiles.save(personal);
-      var reads =
-          Set.<Intent.UnitIntent>of(new Intent.ViewProfileShareHouseholds(personal.getId()));
+      var reads = Set.<Intent.UnitIntent>of(new Intent.ViewProfileShares(personal.getId()));
 
       assertThat(authorizationService.allowedAmong(member(), reads)).isEmpty();
     }
@@ -2035,8 +2037,8 @@ class CedarIdentityPoliciesTest {
     void shouldFailWholeBatchClosedWhenOneOfItsProfilesDoesNotExist() {
       var reads =
           Set.<Intent.UnitIntent>of(
-              new Intent.ViewProfileShareHouseholds(personal.getId()),
-              new Intent.ViewProfileShareHouseholds(UUID.randomUUID()));
+              new Intent.ViewProfileShares(personal.getId()),
+              new Intent.ViewProfileShares(UUID.randomUUID()));
       var identity = atHome();
 
       assertThatThrownBy(() -> authorizationService.allowedAmong(identity, reads))
@@ -2048,8 +2050,8 @@ class CedarIdentityPoliciesTest {
     void shouldFailWholeBatchClosedWhenWriteIsAmongItsReads() {
       var batch =
           Set.<Intent.UnitIntent>of(
-              new Intent.ViewProfileShareHouseholds(personal.getId()),
-              new Intent.OfferProfileShare(personal.getId()));
+              new Intent.ViewProfileShares(personal.getId()),
+              new Intent.RequestProfileShare(personal.getId()));
       var identity = atHome();
 
       assertThatThrownBy(() -> authorizationService.allowedAmong(identity, batch))

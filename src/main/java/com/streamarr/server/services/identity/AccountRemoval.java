@@ -110,7 +110,7 @@ class AccountRemoval {
 
     var profileId = transfer.profileId();
     var sourceHouseholdId = transfer.sourceHouseholdId();
-    shareLifecycle.convertMembershipShareToVisitorShare(profileId, sourceHouseholdId);
+    shareLifecycle.convertMembershipShareToVisitingProfileShare(profileId, sourceHouseholdId);
     authSessionRepository.clearProfileSelectionFromLiveSessions(profileId, sourceHouseholdId);
   }
 
@@ -176,7 +176,7 @@ class AccountRemoval {
     // An invitation to the new manager must not outlive the grant (ADR 0024 §Invitations).
     managerInvitationLifecycle.invalidatePendingByProfileIdAndRecipientAccountId(
         profileId, replacementManagerAccountId, "named Account became a manager", now);
-    shareLifecycle.convertMembershipShareToVisitorShare(profileId, sourceHouseholdId);
+    shareLifecycle.convertMembershipShareToVisitingProfileShare(profileId, sourceHouseholdId);
     deleteAccountRow(account);
     if (sourceHouseholdId.equals(destinationHouseholdId)) {
       return;
@@ -190,7 +190,7 @@ class AccountRemoval {
         .ifPresent(
             share -> shareLifecycle.tryEndActive(share.getId(), deletion.sourceShareEnding(), now));
     shareLifecycle.ensureActiveMembershipShare(profileId, destinationHouseholdId, now);
-    shareLifecycle.convertMembershipShareToVisitorShare(profileId, destinationHouseholdId);
+    shareLifecycle.convertMembershipShareToVisitingProfileShare(profileId, destinationHouseholdId);
     invalidateWaitingProposalsOfMovedProfile(profileId, now);
   }
 

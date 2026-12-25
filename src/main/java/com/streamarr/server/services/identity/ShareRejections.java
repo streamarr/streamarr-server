@@ -13,11 +13,15 @@ public final class ShareRejections {
           AlreadyShared {}
 
   public sealed interface Accept
-      permits ShareNotFound, ShareNotPending, OfferInvalidated, NoEligibleAdmin, NameConflict {}
+      permits ShareNotFound,
+          ShareRequestNotPending,
+          ShareRequestInvalidated,
+          NoEligibleAdmin,
+          NameConflict {}
 
-  public sealed interface Decline permits ShareNotFound, ShareNotPending {}
+  public sealed interface Decline permits ShareNotFound, ShareRequestNotPending {}
 
-  public sealed interface Cancel permits ShareNotFound, ShareNotPending {}
+  public sealed interface Cancel permits ShareNotFound, ShareRequestNotPending {}
 
   public sealed interface End permits ShareNotFound, ShareNotActive, StructuralShareCannotEnd {}
 
@@ -38,13 +42,13 @@ public final class ShareRejections {
 
   public record ShareNotFound() implements Accept, Decline, Cancel, End, AdministrativelyEnd {}
 
-  public record ShareNotPending() implements Accept, Decline, Cancel {}
+  public record ShareRequestNotPending() implements Accept, Decline, Cancel {}
 
   /**
    * The system withdrew the offer. Why is not part of the refusal: the share's invalidation reason
    * is for the Profile's side and ServerAdmins, and the target Household's HouseholdAdmins accept.
    */
-  public record OfferInvalidated() implements Accept {}
+  public record ShareRequestInvalidated() implements Accept {}
 
   /** A Household hosting a restricted Profile holds an eligible HouseholdAdmin. */
   public record NoEligibleAdmin() implements Accept {}

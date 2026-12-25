@@ -192,7 +192,7 @@ class ProfileDeletionOfferRaceIT extends AbstractIntegrationTest {
   /** A ServerAdmin offers the Profile to Riverside with a code that Riverside issued. */
   private ProfileHouseholdShare offer(Profile profile, String code) {
     return sharing
-        .offerProfileShare(
+        .requestProfileShare(
             authTestSupport.identityOf(serverAdmin),
             profile.getId(),
             ShareCodeCommand.builder().code(code).ipAddress(ShareSteps.IP_ADDRESS).build())

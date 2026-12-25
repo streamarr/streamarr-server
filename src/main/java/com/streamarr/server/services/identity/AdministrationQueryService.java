@@ -76,25 +76,26 @@ public class AdministrationQueryService {
 
   /** The details carry the live Account linkage the entity alone cannot answer. */
   public ProfileAdministrationDetails profileAdministrationDetails(Profile profile) {
-    var linked = userAccountRepository.findByPersonalProfileId(profile.getId()).isPresent();
-    return new ProfileAdministrationDetails(profile, linked);
+    var personalProfile =
+        userAccountRepository.findByPersonalProfileId(profile.getId()).isPresent();
+    return new ProfileAdministrationDetails(profile, personalProfile);
   }
 
   /** The details of each Profile of a page, with their Account linkage read in one statement. */
   public ListPage<ProfileAdministrationDetails> profileAdministrationDetails(
       ListPage<Profile> page) {
     var profileIds = page.rows().stream().map(row -> row.item().getId()).toList();
-    var linked =
+    var personalProfile =
         profileIds.isEmpty()
             ? Set.<UUID>of()
             : userAccountRepository.findByPersonalProfileIdIn(profileIds).stream()
                 .map(UserAccount::getPersonalProfileId)
                 .collect(Collectors.toSet());
-    return page.map(
-        profile -> new ProfileAdministrationDetails(profile, linked.contains(profile.getId())));
+    return page.map(profile ->
+        new ProfileAdministrationDetails(profile, personalProfile.contains(profile.getId())));
   }
 
-  public record ProfileAdministrationDetails(Profile profile, boolean linked) {}
+  public record ProfileAdministrationDetails(Profile profile, boolean personalProfile) {}
 
   /** A page of every invitation, newest first, then by ID descending. */
   public ListPage<AccountInvitation> accountInvitations(

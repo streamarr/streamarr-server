@@ -523,7 +523,7 @@ class ProfileManagerEndpointsIT extends AbstractIntegrationTest {
                 authTestSupport.accountBearer(owner),
                 """
                 mutation { inviteProfileManager(input: {profileId: "%s",
-                  email: "%s"}) {
+                  recipientEmail: "%s"}) {
                   issued { code invitation { id } } userErrors { __typename } } }
                 """
                     .formatted(orphan.getId(), recipient.account().getEmail()))
@@ -604,7 +604,7 @@ class ProfileManagerEndpointsIT extends AbstractIntegrationTest {
                 authTestSupport.accountBearer(owner),
                 """
                 mutation { inviteProfileManager(input: {profileId: "%s",
-                  email: "%s"}) {
+                  recipientEmail: "%s"}) {
                   issued { code invitation { id } } userErrors { __typename } } }
                 """
                     .formatted(owner.profile().getId(), recipient.account().getEmail()))
@@ -712,7 +712,7 @@ class ProfileManagerEndpointsIT extends AbstractIntegrationTest {
             authTestSupport.accountBearer(owner),
             """
             mutation { inviteProfileManager(input: {profileId: "%s",
-              email: "%s"}) {
+              recipientEmail: "%s"}) {
               issued { invitation { id status } } userErrors { __typename } } }
             """
                 .formatted(orphan.getId(), recipient.account().getEmail()));
@@ -752,7 +752,7 @@ class ProfileManagerEndpointsIT extends AbstractIntegrationTest {
                             authTestSupport.accountBearer(owner),
                             """
                             mutation { inviteProfileManager(input: {profileId: "%s",
-                              email: "%s"}) {
+                              recipientEmail: "%s"}) {
                               issued { invitation { id } }
                               userErrors { __typename } } }
                             """
@@ -1187,7 +1187,7 @@ class ProfileManagerEndpointsIT extends AbstractIntegrationTest {
               answer(
                   authTestSupport.accountBearer(coManager),
                   """
-                  mutation { inviteProfileManager(input: {profileId: "%s", email: "%s"}) {
+                  mutation { inviteProfileManager(input: {profileId: "%s", recipientEmail: "%s"}) {
                     issued { invitation { status } } userErrors { __typename } } }
                   """
                       .formatted(alex.getId(), owner.account().getEmail())));
@@ -1226,7 +1226,7 @@ class ProfileManagerEndpointsIT extends AbstractIntegrationTest {
         graphql(
                 authTestSupport.accountBearer(inviter),
                 """
-                mutation { inviteProfileManager(input: {profileId: "%s", email: "%s"}) {
+                mutation { inviteProfileManager(input: {profileId: "%s", recipientEmail: "%s"}) {
                   issued { invitation { status } } userErrors { __typename } } }
                 """
                     .formatted(inviter.profile().getId(), invitee.account().getEmail()))
@@ -1406,7 +1406,7 @@ class ProfileManagerEndpointsIT extends AbstractIntegrationTest {
                 authTestSupport.accountBearer(owner),
                 """
                 mutation { inviteProfileManager(input: {profileId: "%s",
-                  email: "%s"}) {
+                  recipientEmail: "%s"}) {
                   issued { code invitation { id profileName status } }
                   userErrors { __typename } } }
                 """

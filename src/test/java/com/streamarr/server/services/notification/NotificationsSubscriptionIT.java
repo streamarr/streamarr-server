@@ -308,7 +308,7 @@ class NotificationsSubscriptionIT extends AbstractIntegrationTest {
 
     var outcome = sharing.acceptProfileShare(authTestSupport.identityOf(riverside), offer.getId());
 
-    assertThat(outcome).isEqualTo(Outcome.rejected(new ShareRejections.OfferInvalidated()));
+    assertThat(outcome).isEqualTo(Outcome.rejected(new ShareRejections.ShareRequestInvalidated()));
     assertWithdrawn(nextChange(socket), riversideAdmin, offer);
   }
 

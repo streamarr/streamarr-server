@@ -33,13 +33,13 @@ public class ProfileSharePartiesResolver {
     return fromSharedProfile(dfe, ProfileSummary::from);
   }
 
-  @DgsData(parentType = "ProfileShare", field = "visitor")
-  public CompletableFuture<Boolean> visitor(DataFetchingEnvironment dfe) {
-    return fromSharedProfile(dfe, SharedProfile::visitor);
+  @DgsData(parentType = "ProfileShare", field = "visitingProfile")
+  public CompletableFuture<Boolean> visitingProfile(DataFetchingEnvironment dfe) {
+    return fromSharedProfile(dfe, SharedProfile::visitingProfile);
   }
 
-  @DgsData(parentType = "ProfileShare", field = "offeredByDisplayName")
-  public CompletableFuture<String> offeredByDisplayName(DataFetchingEnvironment dfe) {
+  @DgsData(parentType = "ProfileShare", field = "requestedByDisplayName")
+  public CompletableFuture<String> requestedByDisplayName(DataFetchingEnvironment dfe) {
     DataLoader<ReaderLoaderKey<ShareReference>, String> loader =
         dfe.getDataLoader(ShareOffererNameDataLoader.NAME);
     return loader.load(keyOf(dfe));
@@ -47,8 +47,8 @@ public class ProfileSharePartiesResolver {
 
   // Whether the reader made the offer is still about who was asking, so it goes to the readers of
   // the share's Profile: the target Household's side stops hearing it once the share is over.
-  @DgsData(parentType = "ProfileShare", field = "offeredByReader")
-  public CompletableFuture<Boolean> offeredByReader(DataFetchingEnvironment dfe) {
+  @DgsData(parentType = "ProfileShare", field = "requestedByReader")
+  public CompletableFuture<Boolean> requestedByReader(DataFetchingEnvironment dfe) {
     ProfileShareDetails share = dfe.getSource();
     var reader = authorizationService.currentIdentity().accountId();
     var madeByReader = share.parties().offeredBy().map(reader::equals).orElse(false);

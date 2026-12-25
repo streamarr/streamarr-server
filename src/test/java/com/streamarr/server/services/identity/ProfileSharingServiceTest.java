@@ -144,7 +144,8 @@ class ProfileSharingServiceTest {
       "Should create a pending offer with its offerer and expiry when an offer is authorized")
   void shouldCreatePendingOfferWithOffererAndExpiryWhenOfferIsAuthorized() {
     var offered =
-        service.offerProfileShare(identity(), profile.getId(), presenting(shareCodeFor(household)));
+        service.requestProfileShare(
+            identity(), profile.getId(), presenting(shareCodeFor(household)));
 
     assertThat(offered).isInstanceOf(Outcome.Accepted.class);
     var share = acceptedShare(offered);
@@ -160,7 +161,7 @@ class ProfileSharingServiceTest {
     var code = shareCodeFor(elsewhere);
 
     var share =
-        acceptedShare(service.offerProfileShare(identity(), profile.getId(), presenting(code)));
+        acceptedShare(service.requestProfileShare(identity(), profile.getId(), presenting(code)));
 
     assertThat(share.getHouseholdId()).isEqualTo(elsewhere.getId());
     assertThat(storedCode(code).getStatus()).isEqualTo(ShareCodeStatus.SPENT);
@@ -179,9 +180,10 @@ class ProfileSharingServiceTest {
   void shouldRefuseOfferWhenItPresentsCodeAlreadySpent() {
     var code = shareCodeFor(household);
     var other = profiles.save(ProfileFixture.defaultProfileBuilder().name("Other").build());
-    acceptedShare(service.offerProfileShare(identity(), profile.getId(), presenting(code)));
+    acceptedShare(service.requestProfileShare(identity(), profile.getId(), presenting(code)));
 
-    assertThat(rejectionOf(service.offerProfileShare(identity(), other.getId(), presenting(code))))
+    assertThat(
+            rejectionOf(service.requestProfileShare(identity(), other.getId(), presenting(code))))
         .isEqualTo(new ShareCodeRejections.ShareCodeRefused());
     assertThat(shares.findAll())
         .extracting(ProfileHouseholdShare::getProfileId)
@@ -198,10 +200,11 @@ class ProfileSharingServiceTest {
     var code = shareCodeFor(household);
     var other = profiles.save(ProfileFixture.defaultProfileBuilder().name("Other").build());
     var offer =
-        acceptedShare(service.offerProfileShare(identity(), profile.getId(), presenting(code)));
+        acceptedShare(service.requestProfileShare(identity(), profile.getId(), presenting(code)));
     assertThat(ending.end(service, identity(), offer.getId())).isInstanceOf(Outcome.Accepted.class);
 
-    assertThat(rejectionOf(service.offerProfileShare(identity(), other.getId(), presenting(code))))
+    assertThat(
+            rejectionOf(service.requestProfileShare(identity(), other.getId(), presenting(code))))
         .isEqualTo(new ShareCodeRejections.ShareCodeRefused());
     assertThat(shares.findAll())
         .extracting(ProfileHouseholdShare::getProfileId)
@@ -215,7 +218,7 @@ class ProfileSharingServiceTest {
     var code = shareCodeFor(household);
     // Another offer spends the code after this one presented it and before it writes.
     authorization.decideUnitWith(intent -> {
-      if (intent instanceof Intent.OfferProfileShare) {
+      if (intent instanceof Intent.RequestProfileShare) {
         shareCodes.trySpend(storedCode(code).getId(), NOW);
       }
 
@@ -223,7 +226,7 @@ class ProfileSharingServiceTest {
     });
 
     assertThat(
-            rejectionOf(service.offerProfileShare(identity(), profile.getId(), presenting(code))))
+            rejectionOf(service.requestProfileShare(identity(), profile.getId(), presenting(code))))
         .isEqualTo(new ShareCodeRejections.ShareCodeRefused());
     assertThat(shares.findAll()).isEmpty();
   }
@@ -236,7 +239,7 @@ class ProfileSharingServiceTest {
         intent -> intent instanceof Intent.ViewShareCodeHousehold ? allowed() : denied());
 
     assertThat(
-            rejectionOf(service.offerProfileShare(identity(), profile.getId(), presenting(code))))
+            rejectionOf(service.requestProfileShare(identity(), profile.getId(), presenting(code))))
         .isInstanceOf(ShareRejections.ProfileNotFound.class);
     assertThat(storedCode(code).statusAt(NOW)).isEqualTo(ShareCodeStatus.LIVE);
     assertThat(shares.findAll()).isEmpty();
@@ -247,7 +250,8 @@ class ProfileSharingServiceTest {
   void shouldRefuseInOneWayAndOfferNothingWhenCodeWasNeverIssued() {
     assertThat(
             rejectionOf(
-                service.offerProfileShare(identity(), profile.getId(), presenting(unissuedCode()))))
+                service.requestProfileShare(
+                    identity(), profile.getId(), presenting(unissuedCode()))))
         .isEqualTo(new ShareCodeRejections.ShareCodeRefused());
     assertThat(shares.findAll()).isEmpty();
     assertThat(attempts.attempts())
@@ -264,7 +268,7 @@ class ProfileSharingServiceTest {
         intent -> intent instanceof Intent.ViewShareCodeHousehold ? denied() : allowed());
 
     assertThatThrownBy(
-            () -> service.offerProfileShare(identity(), profile.getId(), presenting(code)))
+            () -> service.requestProfileShare(identity(), profile.getId(), presenting(code)))
         .isInstanceOf(AccessDeniedException.class);
     assertThat(attempts.attempts()).isEmpty();
     assertThat(storedCode(code).statusAt(NOW)).isEqualTo(ShareCodeStatus.LIVE);
@@ -281,9 +285,9 @@ class ProfileSharingServiceTest {
         .isEqualTo(ProfileShareStatus.ACTIVE);
 
     assertThat(rejectionOf(service.declineProfileShare(identity(), offer.getId())))
-        .isInstanceOf(ShareRejections.ShareNotPending.class);
+        .isInstanceOf(ShareRejections.ShareRequestNotPending.class);
     assertThat(rejectionOf(service.cancelProfileShare(identity(), offer.getId())))
-        .isInstanceOf(ShareRejections.ShareNotPending.class);
+        .isInstanceOf(ShareRejections.ShareRequestNotPending.class);
   }
 
   @Test
@@ -303,7 +307,7 @@ class ProfileSharingServiceTest {
     authorization.decideUnitWith(ProfileSharingServiceTest::denyInsideMutationTransaction);
 
     assertThat(
-            rejectionOf(service.offerProfileShare(identity(), profile.getId(), presenting(code))))
+            rejectionOf(service.requestProfileShare(identity(), profile.getId(), presenting(code))))
         .isInstanceOf(ShareRejections.ProfileNotFound.class);
   }
 
@@ -358,7 +362,7 @@ class ProfileSharingServiceTest {
     offer.setExpiresAt(NOW.minusSeconds(1));
 
     assertThat(rejectionOf(service.acceptProfileShare(identity(), offer.getId())))
-        .isInstanceOf(ShareRejections.ShareNotPending.class);
+        .isInstanceOf(ShareRejections.ShareRequestNotPending.class);
   }
 
   @Test
@@ -391,11 +395,11 @@ class ProfileSharingServiceTest {
         intent -> intent instanceof Intent.ViewHouseholdShareHistory ? denied() : allowed());
     var forProfileSide = rejectionOf(service.cancelProfileShare(identity(), declined.getId()));
     authorization.decideUnitWith(
-        intent -> intent instanceof Intent.ViewProfileShareHouseholds ? denied() : allowed());
+        intent -> intent instanceof Intent.ViewProfileShares ? denied() : allowed());
     var forHistoryReader = rejectionOf(service.declineProfileShare(identity(), declined.getId()));
 
-    assertThat(forProfileSide).isInstanceOf(ShareRejections.ShareNotPending.class);
-    assertThat(forHistoryReader).isInstanceOf(ShareRejections.ShareNotPending.class);
+    assertThat(forProfileSide).isInstanceOf(ShareRejections.ShareRequestNotPending.class);
+    assertThat(forHistoryReader).isInstanceOf(ShareRejections.ShareRequestNotPending.class);
   }
 
   @Test
@@ -647,7 +651,7 @@ class ProfileSharingServiceTest {
     sharesOfEveryOutcomeInto(other);
 
     var counts =
-        service.pendingOfferCounts(
+        service.pendingShareRequestCounts(
             identity(), Set.of(household.getId(), other.getId(), quiet.getId()));
 
     assertThat(counts)
@@ -664,7 +668,8 @@ class ProfileSharingServiceTest {
     sharesOfEveryOutcomeInto(other);
     administerHouseholdOnly();
 
-    var counts = service.pendingOfferCounts(identity(), Set.of(household.getId(), other.getId()));
+    var counts =
+        service.pendingShareRequestCounts(identity(), Set.of(household.getId(), other.getId()));
 
     assertThat(counts)
         .containsExactlyInAnyOrderEntriesOf(Map.of(household.getId(), 1, other.getId(), 0));
@@ -676,7 +681,7 @@ class ProfileSharingServiceTest {
     pendingShare();
     authorization.denyAll();
 
-    var counts = service.pendingOfferCounts(identity(), Set.of(household.getId()));
+    var counts = service.pendingShareRequestCounts(identity(), Set.of(household.getId()));
 
     assertThat(counts).containsExactlyInAnyOrderEntriesOf(Map.of(household.getId(), 0));
   }
@@ -688,7 +693,7 @@ class ProfileSharingServiceTest {
     var identity = identity();
     var householdIds = Set.of(household.getId());
 
-    assertThatThrownBy(() -> service.pendingOfferCounts(identity, householdIds))
+    assertThatThrownBy(() -> service.pendingShareRequestCounts(identity, householdIds))
         .isInstanceOf(AuthorizationUnavailableException.class);
   }
 
@@ -857,7 +862,7 @@ class ProfileSharingServiceTest {
     authorization.decideForAccountWith(_ -> new Decision.Denied<>(Decision.DenialReason.POLICY));
 
     assertThat(rejectionOf(service.acceptProfileShare(identity(), offer.getId())))
-        .isEqualTo(new ShareRejections.OfferInvalidated());
+        .isEqualTo(new ShareRejections.ShareRequestInvalidated());
     var withdrawn = shares.findById(offer.getId()).orElseThrow();
     assertThat(withdrawn.getStatus()).isEqualTo(ProfileShareStatus.INVALIDATED);
     assertThat(withdrawn.getInvalidationReason())
@@ -872,7 +877,7 @@ class ProfileSharingServiceTest {
     shares.tryInvalidatePending(offer.getId(), "issuer disabled", NOW);
 
     assertThat(rejectionOf(service.acceptProfileShare(identity(), offer.getId())))
-        .isEqualTo(new ShareRejections.OfferInvalidated());
+        .isEqualTo(new ShareRejections.ShareRequestInvalidated());
   }
 
   @Test
@@ -1107,7 +1112,7 @@ class ProfileSharingServiceTest {
     assertThat(preflight.nameConflict()).isTrue();
 
     authorization.decideUnitWith(
-        intent -> intent instanceof Intent.OfferProfileShare ? denied() : allowed());
+        intent -> intent instanceof Intent.RequestProfileShare ? denied() : allowed());
     assertThat(service.sharePreflight(identity(), profile.getId(), presenting(code))).isEmpty();
   }
 
@@ -1347,7 +1352,7 @@ class ProfileSharingServiceTest {
 
     for (var alsoReads :
         List.of(
-            new Intent.ViewProfileShareHouseholds(profile.getId()),
+            new Intent.ViewProfileShares(profile.getId()),
             new Intent.ViewHouseholdShareHistory(household.getId()))) {
       authorization.decideUnitWith(intent ->
           intent instanceof Intent.ViewProfileShareChanges
@@ -1394,8 +1399,7 @@ class ProfileSharingServiceTest {
     authorization.decideUnitWith(intent ->
         switch (intent) {
           case Intent.ViewProfileShareChanges _ -> allowed();
-          case Intent.ViewProfileShareHouseholds(var id) when id.equals(profile.getId()) ->
-              allowed();
+          case Intent.ViewProfileShares(var id) when id.equals(profile.getId()) -> allowed();
           default -> denied();
         });
 
@@ -1410,8 +1414,7 @@ class ProfileSharingServiceTest {
     authorization.decideUnitWith(intent ->
         switch (intent) {
           case Intent.ViewProfileShareChanges _ -> allowed();
-          case Intent.ViewProfileShareHouseholds(var id) when id.equals(profile.getId()) ->
-              allowed();
+          case Intent.ViewProfileShares(var id) when id.equals(profile.getId()) -> allowed();
           default -> denied();
         });
 
@@ -1459,7 +1462,7 @@ class ProfileSharingServiceTest {
     authorization.decideUnitWith(intent ->
         switch (intent) {
           case Intent.ViewProfileShareChanges _ -> allowed();
-          case Intent.ViewProfileAdministration _, Intent.ViewProfileShareHouseholds _ ->
+          case Intent.ViewProfileAdministration _, Intent.ViewProfileShares _ ->
               new Decision.Failed<>(Decision.FailureCause.INVALID_SLICE);
           default -> denied();
         });
@@ -1468,7 +1471,7 @@ class ProfileSharingServiceTest {
 
     authorization.decideUnitWith(intent ->
         intent instanceof Intent.ViewProfileAdministration
-                || intent instanceof Intent.ViewProfileShareHouseholds
+                || intent instanceof Intent.ViewProfileShares
             ? new Decision.Failed<>(Decision.FailureCause.INVALID_SLICE)
             : allowed());
     assertThat(service.shareChange(identity(), removed))
@@ -1622,7 +1625,7 @@ class ProfileSharingServiceTest {
   // The two authorities that still read a share once it is over (ADR 0024 §Read authorization).
   private static boolean readsSharesThatAreOver(Intent.UnitIntent intent) {
     return intent instanceof Intent.ViewHouseholdShareHistory
-        || intent instanceof Intent.ViewProfileShareHouseholds;
+        || intent instanceof Intent.ViewProfileShares;
   }
 
   // Every authority that reads a share: those above and its Household's HouseholdAdmins.
@@ -1637,7 +1640,8 @@ class ProfileSharingServiceTest {
     var code = shareCodeFor(household);
 
     assertThat(
-            rejectionOf(service.offerProfileShare(identity(), UUID.randomUUID(), presenting(code))))
+            rejectionOf(
+                service.requestProfileShare(identity(), UUID.randomUUID(), presenting(code))))
         .isInstanceOf(ShareRejections.ProfileNotFound.class);
     assertThat(storedCode(code).statusAt(NOW)).isEqualTo(ShareCodeStatus.LIVE);
   }

@@ -578,13 +578,13 @@ class ProfileSharingRaceIT extends AbstractIntegrationTest {
         graphql(
                 bearer,
                 """
-                mutation { offerProfileShare(input: {profileId: "%s", shareCode: "%s"}) {
+                mutation { requestProfileShare(input: {profileId: "%s", shareCode: "%s"}) {
                   share { id status } userErrors { __typename } } }
                 """
                     .formatted(profile.getId(), authTestSupport.shareCodeFor(target)))
             .andExpect(status().isOk())
             .andExpect(jsonPath("$.errors").doesNotExist())
-            .andExpect(jsonPath("$.data.offerProfileShare.share.status").value("PENDING"))
+            .andExpect(jsonPath("$.data.requestProfileShare.share.status").value("PENDING"))
             .andReturn()
             .getResponse()
             .getContentAsString();
@@ -592,7 +592,7 @@ class ProfileSharingRaceIT extends AbstractIntegrationTest {
         objectMapper
             .readTree(response)
             .path("data")
-            .path("offerProfileShare")
+            .path("requestProfileShare")
             .path("share")
             .path("id")
             .asString());

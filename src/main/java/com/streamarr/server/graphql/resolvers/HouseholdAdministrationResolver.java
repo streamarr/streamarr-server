@@ -11,7 +11,7 @@ import com.streamarr.server.graphql.cursor.ConnectionArguments;
 import com.streamarr.server.graphql.cursor.PositionCursorCodec;
 import com.streamarr.server.graphql.cursor.RelayConnectionAdapter;
 import com.streamarr.server.graphql.dataloaders.AdministrationAccountsLoaderKey;
-import com.streamarr.server.graphql.dataloaders.PendingOfferCountDataLoader;
+import com.streamarr.server.graphql.dataloaders.PendingShareRequestCountDataLoader;
 import com.streamarr.server.graphql.dataloaders.ReaderLoaderKey;
 import com.streamarr.server.graphql.dto.AccountAdministration;
 import com.streamarr.server.graphql.dto.HouseholdAdministration;
@@ -84,11 +84,11 @@ public class HouseholdAdministrationResolver {
             page -> relayConnectionAdapter.toConnection(page, list, AccountAdministration::from));
   }
 
-  @DgsData(parentType = "HouseholdAdministration", field = "pendingOfferCount")
-  public CompletableFuture<Integer> pendingOfferCount(DataFetchingEnvironment dfe) {
+  @DgsData(parentType = "HouseholdAdministration", field = "pendingShareRequestCount")
+  public CompletableFuture<Integer> pendingShareRequestCount(DataFetchingEnvironment dfe) {
     HouseholdAdministration household = dfe.getSource();
     DataLoader<ReaderLoaderKey<UUID>, Integer> loader =
-        dfe.getDataLoader(PendingOfferCountDataLoader.NAME);
+        dfe.getDataLoader(PendingShareRequestCountDataLoader.NAME);
     return loader.load(
         new ReaderLoaderKey<>(authorizationService.currentIdentity(), household.id()));
   }

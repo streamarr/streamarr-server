@@ -40,7 +40,7 @@ public final class ShareSteps {
   public ProfileHouseholdShare offer(TestIdentity offerer, Profile profile, TestIdentity target) {
     var code = auth.shareCodeFor(target);
     return sharing
-        .offerProfileShare(
+        .requestProfileShare(
             auth.identityOf(offerer),
             profile.getId(),
             ShareCodeCommand.builder().code(code).ipAddress(IP_ADDRESS).build())

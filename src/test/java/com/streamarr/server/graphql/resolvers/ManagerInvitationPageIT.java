@@ -259,7 +259,7 @@ class ManagerInvitationPageIT extends AbstractIntegrationTest {
     return graphql(
             authTestSupport.accountBearer(inviter),
             """
-            mutation { inviteProfileManager(input: {profileId: "%s", email: "%s"}) {
+            mutation { inviteProfileManager(input: {profileId: "%s", recipientEmail: "%s"}) {
               issued { invitation { %s } } userErrors { __typename } } }
             """
                 .formatted(profile.getId(), invitee.account().getEmail(), FIELDS))

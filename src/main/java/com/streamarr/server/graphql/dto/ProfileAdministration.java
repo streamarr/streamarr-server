@@ -14,9 +14,9 @@ public record ProfileAdministration(
     String picture,
     boolean pinConfigured,
     boolean restricted,
-    boolean linked) {
+    boolean personalProfile) {
 
-  public static ProfileAdministration from(Profile profile, boolean linked) {
+  public static ProfileAdministration from(Profile profile, boolean personalProfile) {
     return ProfileAdministration.builder()
         .id(profile.getId())
         .name(profile.getName())
@@ -25,7 +25,7 @@ public record ProfileAdministration(
         .picture(profile.getPicture())
         .pinConfigured(profile.hasEffectivePin())
         .restricted(profile.isRestricted())
-        .linked(linked)
+        .personalProfile(personalProfile)
         .build();
   }
 }

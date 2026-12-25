@@ -10,7 +10,7 @@ import lombok.NonNull;
  * share its package, and DGS resolves the schema type by the record name.
  */
 public record ProfileManagersOnlyError(String message, ProfileRejections.ManagersOnlyReason reason)
-    implements OfferProfileShareError {
+    implements RequestProfileShareError {
 
   static ProfileManagersOnlyError of(@NonNull ProfileRejections.ManagersOnly refusal) {
     return new ProfileManagersOnlyError(

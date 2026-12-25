@@ -253,9 +253,9 @@ class SharingNotificationsIT extends AbstractIntegrationTest {
         UUID.fromString(
             graphql(
                 sam,
-                "$.data.offerProfileShare.share.id",
+                "$.data.requestProfileShare.share.id",
                 """
-                mutation { offerProfileShare(input: {profileId: "%s", shareCode: "%s"}) {
+                mutation { requestProfileShare(input: {profileId: "%s", shareCode: "%s"}) {
                   share { id } userErrors { __typename } } }
                 """
                     .formatted(sam.profile().getId(), authTestSupport.shareCodeFor(riverside))));

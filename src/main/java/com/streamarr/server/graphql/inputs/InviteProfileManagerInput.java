@@ -1,3 +1,3 @@
 package com.streamarr.server.graphql.inputs;
 
-public record InviteProfileManagerInput(String profileId, String email) {}
+public record InviteProfileManagerInput(String profileId, String recipientEmail) {}

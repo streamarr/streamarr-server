@@ -43,9 +43,9 @@ public class ProfileSharePartiesService {
   private final Clock clock;
 
   /**
-   * The Profile on each share, and whether it is a visitor in the share's Household, for the
-   * offering side at every status: the Profile's managers and ServerAdmins. The target Household's
-   * HouseholdAdmins see it only while the offer is pending or the share is active.
+   * The Profile on each share, and whether it is a visiting Profile in the share's Household, for
+   * the offering side at every status: the Profile's managers and ServerAdmins. The target
+   * Household's HouseholdAdmins see it only while the offer is pending or the share is active.
    */
   @Transactional(readOnly = true, isolation = Isolation.REPEATABLE_READ)
   public Map<ShareReference, SharedProfile> profiles(
@@ -67,7 +67,7 @@ public class ProfileSharePartiesService {
           SharedProfile.builder()
               .profile(profile)
               .personalProfile(personal.contains(share.profileId()))
-              .visitor(!share.householdId().equals(profile.getHouseholdId()))
+              .visitingProfile(!share.householdId().equals(profile.getHouseholdId()))
               .build());
     });
     return profiles;
@@ -211,7 +211,7 @@ public class ProfileSharePartiesService {
     private Optional<Intent.UnitIntent> profileSide(ShareReference share) {
       return Optional.of(share.profileId())
           .filter(existingProfiles::contains)
-          .map(Intent.ViewProfileShareHouseholds::new);
+          .map(Intent.ViewProfileShares::new);
     }
   }
 }

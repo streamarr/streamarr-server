@@ -72,7 +72,7 @@ final class IntentPlanner {
           unitPlan(
               AuthorizationCheck.onManagerInvitation(
                   Action.VIEW_RECEIVED_MANAGER_INVITATION, invitationId));
-      case Intent.ViewProfileShareHouseholds(var profileId) ->
+      case Intent.ViewProfileShares(var profileId) ->
           unitPlan(AuthorizationCheck.onProfile(Action.VIEW_PROFILE_SHARE_HOUSEHOLDS, profileId));
       case Intent.ViewHouseholdShareHistory(var householdId) ->
           unitPlan(
@@ -125,8 +125,8 @@ final class IntentPlanner {
           unitPlan(AuthorizationCheck.onServer(Action.VIEW_ACCOUNT_INVITATIONS));
       case Intent.IssuePasswordReset(var accountId) ->
           unitPlan(AuthorizationCheck.onAccount(Action.ISSUE_PASSWORD_RESET, accountId));
-      case Intent.OfferProfileShare(var profileId) ->
-          unitPlan(AuthorizationCheck.onProfile(Action.OFFER_PROFILE_SHARE, profileId));
+      case Intent.RequestProfileShare(var profileId) ->
+          unitPlan(AuthorizationCheck.onProfile(Action.REQUEST_PROFILE_SHARE, profileId));
       case Intent.AcceptProfileShare(var shareId) ->
           unitPlan(AuthorizationCheck.onShare(Action.ACCEPT_PROFILE_SHARE, shareId));
       case Intent.DeclineProfileShare(var shareId) ->

@@ -111,7 +111,7 @@ class AuthorizationServiceTest {
     var currentRelationships = new CurrentRelationshipDecider(householdId);
     var liveAuthorizationService =
         new SecurityContextAuthorizationService(currentRelationships, accounts);
-    var intent = new Intent.OfferProfileShare(UUID.randomUUID());
+    var intent = new Intent.RequestProfileShare(UUID.randomUUID());
 
     var currentDecision = liveAuthorizationService.decideForAccount(account.getId(), intent);
 
@@ -130,7 +130,7 @@ class AuthorizationServiceTest {
   void shouldDenyStoredProposalWhenItsAccountNoLongerExists() {
     var decision =
         authorizationService.decideForAccount(
-            UUID.randomUUID(), new Intent.OfferProfileShare(UUID.randomUUID()));
+            UUID.randomUUID(), new Intent.RequestProfileShare(UUID.randomUUID()));
 
     assertThat(decision).isEqualTo(new Decision.Denied<>(Decision.DenialReason.POLICY));
     assertThat(decider.recordedIntents()).isEmpty();

@@ -154,7 +154,7 @@ class HouseholdDeletionAnswerRaceIT extends AbstractIntegrationTest {
   private ProfileHouseholdShare offerToLakeside(Profile profile) {
     var code = authTestSupport.shareCodeFor(serverAdmin, lakeside.getId());
     return sharing
-        .offerProfileShare(
+        .requestProfileShare(
             authTestSupport.identityOf(sam),
             profile.getId(),
             ShareCodeCommand.builder().code(code).ipAddress(ShareSteps.IP_ADDRESS).build())

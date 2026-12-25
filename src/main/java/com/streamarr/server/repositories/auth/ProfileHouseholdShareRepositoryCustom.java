@@ -111,10 +111,10 @@ public interface ProfileHouseholdShareRepositoryCustom {
   List<ChangedShare> invalidatePendingByHouseholdId(UUID householdId, String reason, Instant now);
 
   /**
-   * KEEP_AS_VISITOR and PRESERVE_PROFILE cleanup turn the old structural availability into an
-   * ordinary visitor share instead of ending it.
+   * KEEP_AS_VISITOR and PRESERVE_PROFILE cleanup turn the old structural availability into the
+   * ordinary share of a visiting Profile instead of ending it.
    */
-  List<ChangedShare> convertMembershipShareToVisitorShare(UUID profileId, UUID householdId);
+  List<ChangedShare> convertMembershipShareToVisitingProfileShare(UUID profileId, UUID householdId);
 
   /** The leaving manager's own PENDING shares of the Profile become INVALIDATED. */
   List<ChangedShare> invalidatePendingOffersByProfileIdAndOffererAccountId(

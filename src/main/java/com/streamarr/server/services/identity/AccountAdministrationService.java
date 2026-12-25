@@ -311,7 +311,7 @@ public class AccountAdministrationService {
 
   private boolean mayStillOfferProfile(UUID accountId, UUID profileId) {
     return switch (authorizationService.decideForAccount(
-        accountId, new Intent.OfferProfileShare(profileId))) {
+        accountId, new Intent.RequestProfileShare(profileId))) {
       case Decision.Allowed<AuthorizationUnit> _ -> true;
       case Decision.Denied<AuthorizationUnit> _ -> false;
       case Decision.Failed<AuthorizationUnit> _ -> throw new AuthorizationUnavailableException();

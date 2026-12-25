@@ -25,7 +25,7 @@ class ShareCodeInputTest {
   @DisplayName("Should leave the typed code out when the offer input is rendered")
   void shouldLeaveTypedCodeOutWhenOfferInputIsRendered() {
     var profileId = UUID.randomUUID().toString();
-    var input = new OfferProfileShareInput(profileId, CODE);
+    var input = new RequestProfileShareInput(profileId, CODE);
 
     assertThat(input.toString())
         .contains("shareCode=REDACTED", "profileId=" + profileId)
