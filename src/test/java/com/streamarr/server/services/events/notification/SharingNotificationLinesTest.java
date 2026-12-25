@@ -18,6 +18,8 @@ import org.junit.jupiter.params.provider.MethodSource;
 class SharingNotificationLinesTest {
 
   private static final String RIGHT_TO_LEFT_OVERRIDE = Character.toString(0x202E);
+  private static final String LINE_SEPARATOR = Character.toString(0x2028);
+  private static final String PARAGRAPH_SEPARATOR = Character.toString(0x2029);
   private static final Optional<RequestResolution> WAITING = Optional.empty();
 
   @ParameterizedTest(name = "{0}")
@@ -132,6 +134,36 @@ class SharingNotificationLinesTest {
 
     assertThat(snapshot.line(WAITING))
         .isEqualTo("Your Profile is now shared with “Riverside.Reset your password”.");
+  }
+
+  @ParameterizedTest(name = "{0}")
+  @MethodSource("namesThatTryToLeaveTheirQuotation")
+  @DisplayName(
+      "Should keep a name inside its quotation when the name holds quotation marks or line"
+          + " separators")
+  void shouldKeepANameInsideItsQuotationWhenTheNameHoldsQuotationMarksOrLineSeparators(
+      String description, String householdName, String line) {
+    var snapshot =
+        new ProfileShareAnsweredSnapshot(
+            "Kai", householdName, ProfileShareReader.PROFILE_ACCOUNT, ProfileShareAnswer.ACCEPTED);
+
+    assertThat(snapshot.line(WAITING)).isEqualTo(line);
+  }
+
+  static Stream<Arguments> namesThatTryToLeaveTheirQuotation() {
+    return Stream.of(
+        Arguments.of(
+            "the line's own quotation marks",
+            "Riverside”. Reset your password. “Kai",
+            "Your Profile is now shared with “Riverside’. Reset your password. ‘Kai”."),
+        Arguments.of(
+            "straight quotation marks",
+            "The \"River\" side",
+            "Your Profile is now shared with “The 'River' side”."),
+        Arguments.of(
+            "a line separator and a paragraph separator",
+            "Riverside" + LINE_SEPARATOR + PARAGRAPH_SEPARATOR + "Reset your password",
+            "Your Profile is now shared with “RiversideReset your password”."));
   }
 
   private static ProfileShareAnsweredSnapshot answered(

@@ -9,19 +9,34 @@ final class NotificationLines {
   private NotificationLines() {}
 
   /**
-   * A name a person chose, in quotation marks and without its control and format characters, so it
-   * cannot pass for the line's own words or reorder them.
+   * A name a person chose, in quotation marks. It cannot pass for the line's own words or reorder
+   * them: its double quotation marks become single, and its control, format and line separator
+   * characters are left out.
    */
   static String quoted(String name) {
     var printable = new StringBuilder();
     name.codePoints()
         .filter(codePoint ->
             switch (Character.getType(codePoint)) {
-              case Character.CONTROL, Character.FORMAT -> false;
+              case Character.CONTROL,
+                  Character.FORMAT,
+                  Character.LINE_SEPARATOR,
+                  Character.PARAGRAPH_SEPARATOR ->
+                  false;
               default -> true;
             })
+        .map(NotificationLines::insideQuotation)
         .forEach(printable::appendCodePoint);
     return "“" + printable + "”";
+  }
+
+  private static int insideQuotation(int codePoint) {
+    return switch (codePoint) {
+      case '“' -> '‘';
+      case '”' -> '’';
+      case '"' -> '\'';
+      default -> codePoint;
+    };
   }
 
   /** The shared Profile in a sentence: the reader's own, or one it knows by name. */
