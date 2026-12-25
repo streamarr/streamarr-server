@@ -777,6 +777,58 @@ class SharingNotificationsIT extends AbstractIntegrationTest {
 
   @Test
   @DisplayName(
+      "Should tell an Account on both sides as the Household's when another ProfileManager ends the"
+          + " share")
+  void shouldTellAnAccountOnBothSidesAsTheHouseholdsWhenAnotherProfileManagerEndsTheShare() {
+    var rowan = track(authTestSupport.createHouseholdMemberIdentity(riverside));
+    var ollie = steps.profileManagedBy("Ollie", sam, sam, rowan, riversideAdmin);
+    var share = steps.accept(riverside, steps.offer(sam, ollie, riverside));
+
+    var outcome = sharing.endProfileShare(identityOf(rowan), share.getId());
+
+    assertThat(outcome).isInstanceOf(Outcome.Accepted.class);
+    var told =
+        endedInRiverside(
+            ollie, ProfileShareReader.HOUSEHOLD_ADMIN, ProfileShareEndedBy.OFFERING_SIDE);
+    assertThat(endingsAbout(share))
+        .extracting(Row::recipient, Row::snapshot)
+        .containsExactlyInAnyOrder(
+            tuple(account(riverside), told), tuple(account(riversideAdmin), told));
+  }
+
+  @Test
+  @DisplayName("Should tell each kind of reader in its own words when a ServerAdmin ends the share")
+  void shouldTellEachKindOfReaderInItsOwnWordsWhenAServerAdminEndsTheShare() {
+    var serverAdmin = track(authTestSupport.createAdminIdentity());
+    var theo = track(authTestSupport.createHouseholdMemberIdentity(sam));
+    steps.addManager(sam.profile(), theo);
+    var share = steps.accept(riverside, steps.offer(sam, sam.profile(), riverside));
+
+    var outcome =
+        sharing.administrativelyEndProfileShare(
+            authTestSupport.freshIdentityOf(serverAdmin), share.getId(), "requested by Sam");
+
+    assertThat(outcome).isInstanceOf(Outcome.Accepted.class);
+    var household =
+        endedInRiverside(
+            sam.profile(), ProfileShareReader.HOUSEHOLD_ADMIN, ProfileShareEndedBy.SERVER);
+    assertThat(endingsAbout(share))
+        .extracting(Row::recipient, Row::snapshot)
+        .containsExactlyInAnyOrder(
+            tuple(
+                account(sam),
+                endedInRiverside(
+                    sam.profile(), ProfileShareReader.PROFILE_ACCOUNT, ProfileShareEndedBy.SERVER)),
+            tuple(
+                account(theo),
+                endedInRiverside(
+                    sam.profile(), ProfileShareReader.PROFILE_MANAGER, ProfileShareEndedBy.SERVER)),
+            tuple(account(riverside), household),
+            tuple(account(riversideAdmin), household));
+  }
+
+  @Test
+  @DisplayName(
       "Should tell the former offerer nothing when it stopped managing the Profile before the share"
           + " ended")
   void shouldTellTheFormerOffererNothingWhenItStoppedManagingTheProfileBeforeTheShareEnded() {

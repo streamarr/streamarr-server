@@ -98,6 +98,16 @@ class SharingNotificationLinesTest {
             WAITING,
             "The Profile “Kai” is no longer shared with your Household."),
         Arguments.of(
+            "an end by the server, to the Profile's own Account",
+            ended(ProfileShareReader.PROFILE_ACCOUNT, ProfileShareEndedBy.SERVER),
+            WAITING,
+            "Your Profile is no longer shared with “Riverside”."),
+        Arguments.of(
+            "an end by the server, to a manager of the Profile",
+            ended(ProfileShareReader.PROFILE_MANAGER, ProfileShareEndedBy.SERVER),
+            WAITING,
+            "The Profile “Kai” is no longer shared with “Riverside”."),
+        Arguments.of(
             "an end by the server, to a HouseholdAdmin",
             ended(ProfileShareReader.HOUSEHOLD_ADMIN, ProfileShareEndedBy.SERVER),
             WAITING,

@@ -169,10 +169,7 @@ class SharingNotifications {
                     .build()));
   }
 
-  /**
-   * The side that did not end the share, or both sides when the server ended it. An Account on both
-   * sides is one recipient, so it is told once, as the Profile's side is.
-   */
+  /** The side that did not end the share, or both sides when the server ended it. */
   private Map<UUID, ProfileShareReader> toldOfEnd(ChangedShare share, ProfileShareEndedBy endedBy) {
     return switch (endedBy) {
       case HOUSEHOLD_SIDE -> readersOnTheProfilesSide(share);
@@ -181,6 +178,7 @@ class SharingNotifications {
     };
   }
 
+  // An Account on both sides is one recipient, so it is told once, as the Profile's side is.
   private Map<UUID, ProfileShareReader> readersOnBothSides(ChangedShare share) {
     var both = readersOnTheHouseholdsSide(share);
     both.putAll(readersOnTheProfilesSide(share));
