@@ -350,10 +350,7 @@ final class SessionVariants {
     }
 
     var media = holder.get();
-    if (!lifecycle(media).stop(media, media.handle().orElseThrow().attemptId())) {
-      return false;
-    }
-
+    lifecycle(media).stop(media, media.handle().orElseThrow().attemptId());
     switches.holdPlaylistPlace(requested.label());
     dispatch.getRegistry().save(requested.session());
     log.info(
