@@ -4684,23 +4684,10 @@ class StreamSessionServiceTest {
                 .plannedOutput(true)
                 .bitstreamRewrites(Set.of(BitstreamRewrite.NORMALIZE_DOLBY_VISION_RECORD))
                 .build()));
-    var profile81 =
-        declarationBuilderFor(H264)
-            .video(
-                List.of(
-                    h264EntryBuilder().build(),
-                    hevcEntryBuilder()
-                        .compatibleBases(List.of(CompatibleBase.SDR, CompatibleBase.PQ))
-                        .dolbyVisionProfiles(
-                            List.of(
-                                DolbyVisionProfileCapability.builder()
-                                    .profile(DolbyVisionProfile.PROFILE_8_1)
-                                    .maxLevel(6)
-                                    .build()))
-                        .build()))
-            .build();
 
-    var session = accepted(createSessionDeclaring(profile81, StreamingOptions.builder().build()));
+    var session =
+        accepted(
+            createSessionDeclaring(profile81Declaration(), StreamingOptions.builder().build()));
 
     assertThat(transcodeExecutor.getStartedRequests())
         .singleElement()
@@ -4737,6 +4724,24 @@ class StreamSessionServiceTest {
                         .rpu(true)
                         .build()),
                 Presence.PRESENT)));
+  }
+
+  // HEVC with a PQ base and Dolby Vision profile 8.1 beside H.264, and stereo AAC.
+  private static ClientCapabilityDeclaration profile81Declaration() {
+    return declarationBuilderFor(H264)
+        .video(
+            List.of(
+                h264EntryBuilder().build(),
+                hevcEntryBuilder()
+                    .compatibleBases(List.of(CompatibleBase.SDR, CompatibleBase.PQ))
+                    .dolbyVisionProfiles(
+                        List.of(
+                            DolbyVisionProfileCapability.builder()
+                                .profile(DolbyVisionProfile.PROFILE_8_1)
+                                .maxLevel(6)
+                                .build()))
+                    .build()))
+        .build();
   }
 
   // HEVC with a PQ base beside H.264, and stereo AAC.
@@ -10149,6 +10154,188 @@ class StreamSessionServiceTest {
         .filter(line -> !line.startsWith("#"))
         .map(line -> line.substring(0, line.indexOf('?')))
         .toList();
+  }
+
+  @ParameterizedTest(name = "{0}")
+  @MethodSource("copiesWithoutLowerVariants")
+  @DisplayName(
+      "Should copy the video alone when an Auto copy without lower variants fits what the upload"
+          + " budget leaves")
+  void shouldCopyTheVideoAloneWhenAnAutoCopyWithoutLowerVariantsFitsTheRemainingShare(
+      LoneCopy lone) {
+    // 80% of 20 Mb/s leaves 11 Mb/s beside the active copy's 5 Mb/s average, room for this copy's
+    // 5 Mb/s average.
+    playACopyUnderAnUploadBudgetOf(20);
+
+    var session = createLoneCopySession(lone, VideoQuality.AUTO);
+
+    assertThatItCopiesTheVideoAlone(session);
+  }
+
+  @Test
+  @DisplayName(
+      "Should copy the video alone when an Auto copy without lower variants equals what the upload"
+          + " budget leaves")
+  void shouldCopyTheVideoAloneWhenAnAutoCopyWithoutLowerVariantsEqualsTheRemainingShare() {
+    // 80% of 10 Mb/s leaves 3 Mb/s beside the active copy's 5 Mb/s average, exactly this copy's.
+    playACopyUnderAnUploadBudgetOf(10);
+    var lone =
+        new LoneCopy(
+            "a 3 Mb/s HDR10 copy",
+            hdr10HevcProbe().toBuilder().bitrate(3_000_000).build(),
+            pqDeclaration());
+
+    var session = createLoneCopySession(lone, VideoQuality.AUTO);
+
+    assertThatItCopiesTheVideoAlone(session);
+  }
+
+  // ADR 0104: the budget never replaces the copy in Original, and a copy in a fixed quality plays
+  // over the budget.
+  @ParameterizedTest(name = "{0}")
+  @EnumSource(
+      value = VideoQuality.class,
+      names = {"ORIGINAL", "FULL_HD_1080P"})
+  @DisplayName(
+      "Should copy the video over the upload budget when the viewer chose Original or a fixed"
+          + " quality")
+  void shouldCopyTheVideoOverTheUploadBudgetWhenTheViewerChoseOriginalOrAFixedQuality(
+      VideoQuality chosen) {
+    playACopyUnderAnUploadBudgetThatLeavesNoRoomForAnother();
+
+    var session = createLoneCopySession(hdr10Copy(), chosen);
+
+    assertThatItCopiesTheVideoAlone(session);
+    assertThat(listedVariants(session)).containsExactly("stream.m3u8");
+  }
+
+  @Test
+  @DisplayName(
+      "Should copy the video alone when the client of an Auto copy without lower variants reached"
+          + " the server over the local network")
+  void shouldCopyTheVideoAloneWhenAnAutoCopyWithoutLowerVariantsPlaysOnTheLocalNetwork() {
+    playACopyUnderAnUploadBudgetThatLeavesNoRoomForAnother();
+
+    var session =
+        accepted(
+            service.createSession(
+                loneCopyCommand(hdr10Copy()).networkRoute(NetworkRoute.LOCAL_NETWORK).build()));
+
+    assertThatItCopiesTheVideoAlone(session);
+  }
+
+  @Test
+  @DisplayName(
+      "Should copy the video beside its lower variants when the upload budget leaves no room for an"
+          + " Auto copy that lists them")
+  void shouldCopyTheVideoBesideItsLowerVariantsWhenTheBudgetLeavesNoRoomForTheCopy() {
+    playACopyUnderAnUploadBudgetThatLeavesNoRoomForAnother();
+
+    var session = createSession(seedMediaFile().getId(), UUID.randomUUID(), defaultOptions());
+
+    assertThat(session.getTranscodeDecision().transcodeMode().copiesVideo()).isTrue();
+    assertThat(session.getVariants())
+        .extracting(QualityVariant::label)
+        .containsExactly("720p", "480p", "360p");
+  }
+
+  // An encode needs a known output frame rate (#446), so no encode can take this copy's place.
+  @Test
+  @DisplayName(
+      "Should copy the video over the upload budget when the source of an Auto copy without lower"
+          + " variants states no frame rate")
+  void shouldCopyTheVideoOverTheUploadBudgetWhenTheSourceStatesNoFrameRate() {
+    playACopyUnderAnUploadBudgetThatLeavesNoRoomForAnother();
+    probeResults.setDefaultProbe(defaultProbeBuilder().framerate(OptionalDouble.empty()).build());
+
+    var session = createSession(seedMediaFile().getId(), UUID.randomUUID(), defaultOptions());
+
+    assertThatItCopiesTheVideoAlone(session);
+  }
+
+  @Test
+  @DisplayName(
+      "Should copy the video and start no job attempt when an Auto copy without lower variants over"
+          + " the upload budget starts at its media end")
+  void shouldCopyTheVideoAndStartNothingWhenACopyOverTheBudgetStartsAtItsMediaEnd() {
+    playACopyUnderAnUploadBudgetThatLeavesNoRoomForAnother();
+    var lone = hdr10Copy();
+
+    var session =
+        accepted(
+            service.createSession(
+                loneCopyCommand(lone)
+                    .startPosition(Optional.of(lone.source().mediaEnd()))
+                    .build()));
+
+    assertThatItCopiesTheVideoAlone(session);
+    assertThat(startedVariantsOf(session)).isEmpty();
+  }
+
+  private void assertThatItCopiesTheVideoAlone(StreamSession session) {
+    assertThat(session.getTranscodeDecision().transcodeMode().copiesVideo()).isTrue();
+    assertThat(session.getVariants()).isEmpty();
+  }
+
+  private List<String> startedVariantsOf(StreamSession session) {
+    return transcodeExecutor.getStartedRequests().stream()
+        .filter(started -> started.registration().equals(session.getRegistration()))
+        .map(TranscodeRequest::variantLabel)
+        .toList();
+  }
+
+  // 80% of 8 Mb/s leaves 1.4 Mb/s beside the active copy's 5 Mb/s average: too little for another
+  // 5 Mb/s copy, and enough for an encode's 360p (0.925 Mb/s average).
+  private void playACopyUnderAnUploadBudgetThatLeavesNoRoomForAnother() {
+    playACopyUnderAnUploadBudgetOf(8);
+  }
+
+  private void playACopyUnderAnUploadBudgetOf(int megabitsPerSecond) {
+    createSession(seedMediaFile().getId(), UUID.randomUUID(), defaultOptions());
+    setInternetUploadMegabitsPerSecond(megabitsPerSecond);
+  }
+
+  // Copies of a 5 Mb/s HDR10 source that Auto lists without lower variants: no encoder here writes
+  // H.265 in PQ, and no encode writes Dolby Vision (ADR 0013).
+  static Stream<LoneCopy> copiesWithoutLowerVariants() {
+    return Stream.of(hdr10Copy(), dolbyVisionCopy());
+  }
+
+  private static LoneCopy hdr10Copy() {
+    return new LoneCopy("an HDR10 copy", hdr10HevcProbe(), pqDeclaration());
+  }
+
+  private static LoneCopy dolbyVisionCopy() {
+    return new LoneCopy("a Dolby Vision copy", profile81HevcProbe(), profile81Declaration());
+  }
+
+  private record LoneCopy(String name, MediaProbe source, ClientCapabilityDeclaration declaration) {
+
+    @Override
+    public String toString() {
+      return name;
+    }
+  }
+
+  private StreamSession createLoneCopySession(LoneCopy lone, VideoQuality quality) {
+    return accepted(
+        service.createSession(
+            loneCopyCommand(lone)
+                .options(StreamingOptions.builder().quality(quality).build())
+                .build()));
+  }
+
+  private CreateStreamSessionCommand.CreateStreamSessionCommandBuilder loneCopyCommand(
+      LoneCopy lone) {
+    probeResults.setDefaultProbe(lone.source());
+    transcodeExecutor.setVideoCopySupportByWorker(
+        List.of(
+            WorkerVideoCopySupport.builder()
+                .plannedOutput(true)
+                .bitstreamRewrites(Set.of(BitstreamRewrite.NORMALIZE_DOLBY_VISION_RECORD))
+                .build()));
+    return createStreamSessionCommandBuilder(seedMediaFile().getId(), UUID.randomUUID())
+        .capabilityDeclaration(lone.declaration());
   }
 
   // The copy stores its segments at the stream session's root, not under its label. Its segment 0
