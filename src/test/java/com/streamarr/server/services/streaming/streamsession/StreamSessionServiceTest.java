@@ -7859,8 +7859,8 @@ class StreamSessionServiceTest {
   }
 
   @Test
-  @DisplayName("Should leave out a lower variant whose bitrate the copy does not exceed")
-  void shouldLeaveOutALowerVariantWhoseBitrateTheCopyDoesNotExceed() {
+  @DisplayName("Should leave out a lower variant when the copy's bitrate does not exceed it")
+  void shouldLeaveOutALowerVariantWhenTheCopysBitrateDoesNotExceedIt() {
     probeResults.setDefaultProbe(defaultProbeBuilder().bitrate(2_000_000L).build());
 
     var session = createSession(seedMediaFile().getId(), UUID.randomUUID(), defaultOptions());
@@ -7902,8 +7902,9 @@ class StreamSessionServiceTest {
   }
 
   @Test
-  @DisplayName("Should list the copy first and each lower variant's encode below it")
-  void shouldListTheCopyFirstAndEachLowerVariantsEncodeBelowIt() {
+  @DisplayName(
+      "Should list the copy first and each lower variant below it when Auto copies the video")
+  void shouldListTheCopyFirstAndEachLowerVariantBelowItWhenAutoCopiesTheVideo() {
     var session = createSession(seedMediaFile().getId(), UUID.randomUUID(), defaultOptions());
 
     var playlist =
@@ -7938,9 +7939,8 @@ class StreamSessionServiceTest {
 
   @Test
   @DisplayName(
-      "Should run a lower variant's encode on the copy's segments and seek it like an encode when"
-          + " it starts after segment 0")
-  void shouldRunALowerVariantsEncodeOnTheCopysSegmentsAndSeekItLikeAnEncode() {
+      "Should run a lower variant on the copy's segments when it starts after segment zero")
+  void shouldRunALowerVariantOnTheCopysSegmentsWhenItStartsAfterSegmentZero() {
     // A keyframe every 2 s up to 118 s leaves the last 6 s slot, 120 s to 121 s, without one, so
     // the copy lists 20 segments where the grid has 21.
     probeResults.setDefaultProbe(
@@ -7981,9 +7981,9 @@ class StreamSessionServiceTest {
   // opens at 7 s, so the encode reads from 5.8 s, half a second or more before it.
   @Test
   @DisplayName(
-      "Should seek a lower variant's encode from the last keyframe at least half a second before"
-          + " the copy's exact start of its first segment when that start lies inside its slot")
-  void shouldSeekALowerVariantsEncodeFromTheKeyframeBeforeTheCopysExactStartInsideASlot() {
+      "Should seek a lower variant from the keyframe before the copy's start when that start lies"
+          + " inside its slot")
+  void shouldSeekALowerVariantFromTheKeyframeBeforeTheCopysStartWhenThatStartLiesInsideItsSlot() {
     probeResults.setDefaultProbe(
         defaultProbeBuilder()
             .duration(Duration.ofSeconds(24))
@@ -8001,9 +8001,8 @@ class StreamSessionServiceTest {
   // skips less than one output frame (ADR 0050).
   @Test
   @DisplayName(
-      "Should carry the copy's exact segment starts in a lower variant's job when the player"
-          + " requests one of its segments")
-  void shouldCarryTheCopysExactSegmentStartsInALowerVariantsJob() {
+      "Should carry the copy's exact segment starts when the player requests a lower variant")
+  void shouldCarryTheCopysExactSegmentStartsWhenThePlayerRequestsALowerVariant() {
     probeResults.setDefaultProbe(
         defaultProbeBuilder()
             .duration(Duration.ofSeconds(50))
