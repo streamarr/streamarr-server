@@ -82,10 +82,10 @@ public class UploadBudgetUseAnnouncer {
         .forEach(this::announce);
   }
 
-  // A suspension changes the use only while the budget is on. A resume shows it in any case, as the
-  // setting can have changed while no server instance announced the suspended stream session.
+  // A suspension changes the use only while the budget is on. The player's return shows it in any
+  // case, as the setting can have changed while no server instance announced the stream session.
   private boolean showsAnotherUse(StreamSession session) {
-    return !session.isSuspended()
+    return !session.waitsForItsPlayer()
         || serverSettings.uploadBudget().internetUploadMegabitsPerSecond().isPresent();
   }
 
@@ -115,6 +115,6 @@ public class UploadBudgetUseAnnouncer {
   // The gateway can move a playback session, and the server instance that it left then keeps the
   // suspended stream session. Its change would show viewers that one, not the one that plays.
   private boolean mayHaveMoved(StreamSession session) {
-    return session.isSuspended() && otherHolders.hold(session.getPlaybackSessionId());
+    return session.waitsForItsPlayer() && otherHolders.hold(session.getPlaybackSessionId());
   }
 }

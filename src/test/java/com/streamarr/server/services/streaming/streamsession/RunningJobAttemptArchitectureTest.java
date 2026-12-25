@@ -49,7 +49,7 @@ class RunningJobAttemptArchitectureTest {
           new Call(VariantDispatcher.class, "install", "installAcceptedAttempt"),
           new Call(VariantLifecycle.class, "exhaust", "markFailed"),
           new Call(VariantLifecycle.class, "retire", "removeIfCurrent"),
-          new Call(ProducerLifecycleService.class, "doSuspend", "suspendActiveVariants"),
+          new Call(ProducerLifecycleService.class, "doSuspend", "suspend"),
           new Call(ProducerLifecycleService.class, "keepSuspended", "keepSuspended"),
           new Call(
               MediaSegmentPublicationListener.class,
@@ -185,7 +185,7 @@ class RunningJobAttemptArchitectureTest {
 
   private record SuspendsTheStreamSession(StreamSession session) {
     void suspend() {
-      session.suspendActiveVariants();
+      session.suspend();
     }
   }
 

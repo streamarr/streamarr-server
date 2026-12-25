@@ -171,7 +171,7 @@ class StreamSessionTest {
     session.setVariantHandle("1080p", other);
     var handles = session.getVariantHandles();
 
-    session.suspendActiveVariants();
+    session.suspend();
 
     assertThat(handles).containsEntry("720p", active.withStatus(TranscodeStatus.SUSPENDED));
     assertThat(handles.get("1080p")).isSameAs(other);

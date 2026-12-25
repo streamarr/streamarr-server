@@ -4,6 +4,7 @@ import java.util.Collections;
 import java.util.Map;
 import java.util.Optional;
 import java.util.concurrent.ConcurrentHashMap;
+import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.function.Function;
 import lombok.NonNull;
@@ -20,6 +21,10 @@ abstract class RunningJobAttempts {
   private final Function<String, RunningJobAttempt> newOwner;
   private final Map<String, TranscodeHandle> readOnlyHandles;
   private final AtomicInteger currentSegment = new AtomicInteger();
+
+  // The statuses of the variants do not show this. The player can play stored segments while every
+  // variant is suspended, and it can leave a stream session that has no job attempt.
+  private final AtomicBoolean waitsForItsPlayer = new AtomicBoolean();
 
   RunningJobAttempts() {
     var handles = new ConcurrentHashMap<String, TranscodeHandle>();
@@ -63,10 +68,18 @@ abstract class RunningJobAttempts {
       @NonNull String variantLabel, @NonNull TranscodeHandle handle) {
     runningJobAttempt(variantLabel).accept(handle);
     setCurrentSegment(handle.startSequenceNumber());
+    waitsForItsPlayer.set(false);
   }
 
-  public void suspendActiveVariants() {
+  /** Suspends each active variant and waits for the player, also when no variant is active. */
+  public void suspend() {
     getVariantHandles().keySet().forEach(label -> runningJobAttempt(label).suspend());
+    waitsForItsPlayer.set(true);
+  }
+
+  /** The player requested a segment, whether the server stores it or has to produce it. */
+  public void playerRequestedASegment() {
+    waitsForItsPlayer.set(false);
   }
 
   /**
@@ -81,9 +94,12 @@ abstract class RunningJobAttempts {
                 status -> status == TranscodeStatus.SUSPENDED || status == TranscodeStatus.FAILED);
   }
 
-  public boolean hasActiveTranscodes() {
-    return getVariantHandles().values().stream()
-        .anyMatch(h -> h.status() == TranscodeStatus.ACTIVE);
+  /**
+   * Whether the server suspended the stream session and its player has requested no segment since.
+   * Such a stream session sends nothing and counts nothing against the upload budget (ADR 0104).
+   */
+  public boolean waitsForItsPlayer() {
+    return waitsForItsPlayer.get();
   }
 
   /**

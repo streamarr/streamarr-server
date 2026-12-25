@@ -4,7 +4,6 @@ import static com.streamarr.server.fixtures.AuthenticatedIdentityFixture.account
 import static com.streamarr.server.fixtures.PlaybackSessionFixture.acceptedPlayback;
 import static com.streamarr.server.fixtures.PlaybackSessionFixture.playbackServiceBuilder;
 import static com.streamarr.server.fixtures.PlaybackSessionFixture.startPlaybackBuilder;
-import static com.streamarr.server.fixtures.StreamSessionFixture.mintHandle;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.awaitility.Awaitility.await;
 
@@ -12,7 +11,6 @@ import com.streamarr.server.domain.ServerSettings;
 import com.streamarr.server.domain.streaming.NetworkRoute;
 import com.streamarr.server.domain.streaming.StreamSession;
 import com.streamarr.server.domain.streaming.TranscodeFailure;
-import com.streamarr.server.domain.streaming.TranscodeStatus;
 import com.streamarr.server.fakes.CapturingEventPublisher;
 import com.streamarr.server.fakes.FakeAuthorizationService;
 import com.streamarr.server.fakes.FakeCreatingStreamingService;
@@ -257,7 +255,7 @@ class UploadBudgetUseAnnouncerTest {
   }
 
   private void suspend(UUID playbackSessionId) {
-    streamSessionOf(playbackSessionId).setHandle(mintHandle(1L, TranscodeStatus.SUSPENDED));
+    streamSessionOf(playbackSessionId).suspend();
   }
 
   private void fail(UUID playbackSessionId) {
