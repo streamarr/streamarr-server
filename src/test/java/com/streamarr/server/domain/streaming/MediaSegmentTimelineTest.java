@@ -209,6 +209,26 @@ class MediaSegmentTimelineTest {
     assertThat(timeline.mediaSegmentIndexBefore(index, distance)).isEqualTo(expectedIndex);
   }
 
+  // Keyframes every 10 s open the copy's segments in slots 0, 1, 3, 5, 6, 8, 10 and 11 of 6 s.
+  @Test
+  @DisplayName(
+      "Should place each segment in the copy's merged slots when an encoded lower variant lists the"
+          + " copy's segments")
+  void shouldPlaceEachSegmentInTheCopysMergedSlotsWhenALowerVariantListsTheCopysSegments() {
+    var positions = millisecondPositions(0, 10_000, 20_000, 30_000, 40_000, 50_000, 60_000, 70_000);
+    var grid = new MediaSegmentTimeline.PlainGrid(Duration.ofSeconds(72), SIX_SECONDS);
+    var lowerVariant =
+        new MediaSegmentTimeline.EncodeOnCopyList(
+            grid.openedAt(positions, everyKeyframeOf(positions)),
+            new MediaSegmentTimeline.KeyframeSeekingGrid(
+                grid, positions, DemuxerSeekTime.DECODE_TIME));
+
+    assertThat(IntStream.range(0, 8).map(lowerVariant::mediaSegmentStartSlot))
+        .containsExactly(0, 1, 3, 5, 6, 8, 10, 11);
+    assertThat(lowerVariant.mediaSegmentIndexBefore(6, Duration.ofSeconds(24))).isEqualTo(3);
+    assertThat(lowerVariant.slotSpan(4, 2)).isEqualTo(Duration.ofSeconds(24));
+  }
+
   // Keyframes 30 s apart open segments in slots 0, 5 and 10. Segment 0 runs 30 s, so no segment
   // ends 24 s before segment 1 opens, and a request for segment 1 never waits on segment 0.
   @ParameterizedTest
