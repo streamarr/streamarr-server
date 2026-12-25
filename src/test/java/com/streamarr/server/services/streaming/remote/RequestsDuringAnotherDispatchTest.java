@@ -46,11 +46,14 @@ import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 import java.util.UUID;
+import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicReference;
 import java.util.function.Predicate;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
 
 // Another stream session's dispatch holds the monitor of the worker sessions. A request for which
 // nothing starts or stops passes it, and every other request decides again when it has the monitor.
@@ -69,7 +72,8 @@ class RequestsDuringAnotherDispatchTest {
 
   private final CapturingEventPublisher events = new CapturingEventPublisher();
   private final MutableClock clock = new MutableClock();
-  private final PausingSegmentStore store = new PausingSegmentStore(new FakeSegmentStore());
+  private final FakeSegmentStore segments = new FakeSegmentStore();
+  private final PausingSegmentStore store = new PausingSegmentStore(segments);
   private final InProcessListener listener =
       InProcessListener.serving(InProcessListener.defaultSessions().segmentStore(store));
   private final WorkerSessions workerSessions = listener.sessions();
@@ -165,7 +169,8 @@ class RequestsDuringAnotherDispatchTest {
         lifecycle.prepareRequestedVariant(session.getRegistration(), "480p", "480p/segment1.m4s");
     assertThat(isRunning(session, "480p")).isTrue();
 
-    assertThat(lifecycle.recoverResolved(back).result()).isEqualTo(RecoveryResult.EXHAUSTED);
+    assertThat(lifecycle.recoverResolved(back).result())
+        .isEqualTo(RecoveryResult.FAILED_TERMINALLY);
   }
 
   // The report of the failure and the dispatch of the replacement can pass each other.
@@ -188,6 +193,32 @@ class RequestsDuringAnotherDispatchTest {
 
     assertThat(lifecycle.recoverResolved(request).result())
         .isEqualTo(RecoveryResult.HARDWARE_ENCODER_FAILED);
+  }
+
+  // Recovery looks at the segment store before and after it reads the known failure. Once the
+  // worker reported it, every worker refuses the job attempt for the seek.
+  @ParameterizedTest(name = "at look {0}")
+  @ValueSource(ints = {1, 2, 3, 4})
+  @DisplayName("Should answer the final failure when its report arrives while a seek recovers")
+  void shouldAnswerTheFinalFailureWhenItsReportArrivesWhileASeekRecovers(int look) {
+    var worker = ReportingWorker.connect(listener, softwareWorker(1));
+    var session = watching480p();
+    segments.acceptSegmentsOf(session.getRegistration());
+    var seek =
+        lifecycle.prepareRequestedVariant(session.getRegistration(), "480p", "480p/segment100.m4s");
+    var attempt = attemptOf(session, "480p");
+    var reported = new AtomicBoolean();
+    atLook(
+        look,
+        () -> {
+          reportFailed(worker, attempt, JOB_ATTEMPT_FAILURE_OUTPUT_MISMATCH);
+          reported.set(true);
+        });
+
+    var recovery = lifecycle.recoverResolved(seek);
+
+    assertThat(reported).isTrue();
+    assertThat(recovery.result()).isEqualTo(RecoveryResult.FAILED_TERMINALLY);
   }
 
   // The two variants take both job slots, so the new viewer's start looks for a left variant.
@@ -527,6 +558,10 @@ class RequestsDuringAnotherDispatchTest {
   private static void reportStartupFailed(
       ReportingWorker worker, StreamSession session, String variantLabel) {
     reportFailed(worker, attemptOf(session, variantLabel), JOB_ATTEMPT_FAILURE_STARTUP_FAILED);
+  }
+
+  private void atLook(int look, Runnable action) {
+    segments.duringNextRead(look == 1 ? action : () -> atLook(look - 1, action));
   }
 
   private static void reportFailed(

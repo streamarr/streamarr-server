@@ -5,6 +5,7 @@ import static com.streamarr.server.services.streaming.playbacksession.LowerVaria
 import static com.streamarr.server.services.streaming.playbacksession.LowerVariantPlayback.encoder;
 import static com.streamarr.server.services.streaming.playbacksession.LowerVariantPlayback.hevc;
 import static com.streamarr.server.services.streaming.playbacksession.LowerVariantPlayback.sessionOf;
+import static com.streamarr.server.services.streaming.playbacksession.LowerVariantPlayback.terminalFailure;
 import static com.streamarr.server.services.streaming.playbacksession.LowerVariantPlayback.withAnImageTrack;
 import static com.streamarr.server.services.streaming.playbacksession.LowerVariantPlayback.x265;
 import static com.streamarr.server.support.OutcomeTestSupport.accepted;
@@ -15,16 +16,20 @@ import com.streamarr.server.domain.streaming.DecisionReason;
 import com.streamarr.server.domain.streaming.ExecutionTargetId;
 import com.streamarr.server.domain.streaming.StreamSession;
 import com.streamarr.server.domain.streaming.StreamSessionRegistration;
+import com.streamarr.server.domain.streaming.TranscodeFailure;
 import com.streamarr.server.domain.streaming.VideoEncodeFeature;
 import com.streamarr.server.domain.streaming.WorkerVerifiedEncoder;
 import com.streamarr.server.fakes.FakeTranscodeExecutor;
 import com.streamarr.server.fixtures.StreamingRigFixture.StreamingRig;
 import com.streamarr.server.services.mutation.Outcome;
 import com.streamarr.server.services.streaming.delivery.SegmentDelivery;
+import com.streamarr.server.services.streaming.events.CopiedStreamsWithoutSamplesEvent;
 import java.util.ArrayList;
 import java.util.EnumSet;
 import java.util.List;
 import java.util.OptionalInt;
+import java.util.Set;
+import java.util.UUID;
 import java.util.concurrent.atomic.AtomicReference;
 import java.util.stream.Stream;
 import org.junit.jupiter.api.BeforeEach;
@@ -410,6 +415,61 @@ class LowerVariantWithoutAWorkerTest {
     assertThat(server.listedPlaylists(now)).isEqualTo(listedBefore);
     assertThat(server.runningVariants(registrationOf(now)))
         .containsExactly(StreamSession.defaultVariant());
+  }
+
+  // A segment request can read the worker's failure before the server reads the worker's report.
+  @Test
+  @DisplayName(
+      "Should list the lower variants again when a segment request for one ends before the report"
+          + " that its copied audio delivers no sample")
+  void shouldListTheLowerVariantsAgainWhenASegmentRequestEndsBeforeTheAudioIsReported() {
+    workers.setDeliversAudioRenditions(true);
+    var copy = server.startAnHdr10CopyBesideLowerVariants(command);
+    var listedBefore = server.listedPlaylists(copy);
+    startTheLowerVariantOf(copy);
+    workers.failTerminally(
+        registrationOf(copy), "720p", TranscodeFailure.COPIED_STREAMS_WITHOUT_SAMPLES);
+
+    var refused = request(registrationOf(copy));
+    server
+        .getPlayback()
+        .onCopiedStreamsWithoutSamples(
+            CopiedStreamsWithoutSamplesEvent.builder()
+                .registration(registrationOf(copy))
+                .jobAttemptId(UUID.randomUUID())
+                .variantLabel("720p")
+                .streamIndexes(Set.of(1))
+                .build());
+
+    assertThat(refused).isEqualTo(UNAVAILABLE);
+    var now = server.snapshotOf(copy, command);
+    assertThat(sessionOf(now).getRegistration()).isNotEqualTo(registrationOf(copy));
+    assertThat(server.listedPlaylists(now)).isEqualTo(listedBefore);
+  }
+
+  @Test
+  @DisplayName(
+      "Should play the copy beside its lower variants again when the encode of a switch away from a"
+          + " lower variant fails before its first media segment")
+  void shouldPlayTheCopyBesideItsLowerVariantsAgainWhenTheSwitchsEncodeFailsAsItStarts() {
+    workers.setTargetEncoders(
+        ExecutionTargetId.LOCAL,
+        List.of(x265(EVERY_ENCODE_FEATURE), encoder("h264", "libx264", EVERY_ENCODE_FEATURE)));
+    server.getProbes().setDefaultProbe(withAnImageTrack(hevc(CompatibleBase.PQ)));
+    var copy = accepted(server.getPlayback().start(command));
+    var listedBefore = server.listedPlaylists(copy);
+    startTheLowerVariantOf(copy);
+    var burnedIn = server.switchSubtitle(copy, command, OptionalInt.of(0));
+
+    server
+        .getPlayback()
+        .onTerminalTranscodeFailure(
+            terminalFailure(registrationOf(burnedIn), "480p", TranscodeFailure.OUTPUT_MISMATCH));
+
+    var now = server.snapshotOf(copy, command);
+    assertThat(sessionOf(now).getRegistration()).isNotEqualTo(registrationOf(burnedIn));
+    assertThat(now.trackSwitchFailure()).contains(SwitchedTrack.SUBTITLE);
+    assertThat(server.listedPlaylists(now)).isEqualTo(listedBefore);
   }
 
   // The first worker loses the lower variant's job attempt and the replacement attempt too. The

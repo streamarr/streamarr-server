@@ -3046,7 +3046,7 @@ class ProducerLifecycleServiceTest {
     var startedRequests = transcodeExecutor.getStartedRequests();
     transcodeExecutor.failTerminally(session.getRegistration(), TranscodeFailure.OUTPUT_MISMATCH);
 
-    assertThat(recover(session)).isEqualTo(RecoveryResult.EXHAUSTED);
+    assertThat(recover(session)).isEqualTo(RecoveryResult.FAILED_TERMINALLY);
 
     assertThat(runtimeRegistry.findById(session.getStreamSessionId()).orElseThrow().getHandle())
         .contains(session.getHandle().orElseThrow().withStatus(TranscodeStatus.FAILED));

@@ -365,9 +365,9 @@ abstract sealed class VariantLifecycle permits CopyVariantLifecycle, EncodeVaria
       return new Finished(RecoveryResult.WAITING);
     }
 
-    if (jobAttemptControl().terminalFailure(media.registration(), media.label()).isPresent()) {
+    if (failedTerminally(media)) {
       media.handle().ifPresent(handle -> exhaust(media, handle.attemptId()));
-      return new Finished(RecoveryResult.EXHAUSTED);
+      return new Finished(RecoveryResult.FAILED_TERMINALLY);
     }
 
     if (jobAttemptControl().hasHardwareEncoderFailed(media.registration(), media.label())) {
@@ -568,7 +568,13 @@ abstract sealed class VariantLifecycle permits CopyVariantLifecycle, EncodeVaria
 
   private Settled endingWithoutAReplacement(
       VariantMedia media, UUID attemptId, RecoveryResult result) {
-    return new Finished(exhaust(media, attemptId) ? result : RecoveryResult.WAITING);
+    // A worker can report a final failure meanwhile, and every worker then refuses the variant.
+    var answer = failedTerminally(media) ? RecoveryResult.FAILED_TERMINALLY : result;
+    return new Finished(exhaust(media, attemptId) ? answer : RecoveryResult.WAITING);
+  }
+
+  private boolean failedTerminally(VariantMedia media) {
+    return jobAttemptControl().terminalFailure(media.registration(), media.label()).isPresent();
   }
 
   // Until the newest positioning request is stored a replacement attempt must be able to serve
