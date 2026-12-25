@@ -11,6 +11,7 @@ import com.streamarr.server.domain.streaming.TranscodeDecision;
 import com.streamarr.server.exceptions.AuthenticationRequiredException;
 import com.streamarr.server.exceptions.AuthorizationUnavailableException;
 import com.streamarr.server.exceptions.NoFreeJobSlotException;
+import com.streamarr.server.exceptions.TranscodeException;
 import com.streamarr.server.properties.StreamingProperties;
 import com.streamarr.server.repositories.media.MediaFileRepository;
 import com.streamarr.server.services.filepath.FilepathCodec;
@@ -214,17 +215,23 @@ public class StreamSessionService implements StreamingService {
 
   // When the upload budget leaves out the first-listed variant, the top variant that it keeps holds
   // the job slot until the player reads its playlist. The budget never refuses playback, so the
-  // first-listed variant starts when another start took that slot: a copy needs none (ADR 0104).
+  // first-listed variant starts when no worker starts that one: a copy needs no encoder (ADR 0104).
   private StreamSession startTheTopVariantThatTheBudgetKeeps(StreamSession session) {
     var topKept = uploadBudget.topKeptVariant(session);
     var firstListed = VariantMedia.firstListed(session);
     try {
       return producerLifecycle.startListedVariant(session, topKept);
-    } catch (NoFreeJobSlotException refused) {
+    } catch (TranscodeException refused) {
       if (topKept.equals(firstListed)) {
         throw refused;
       }
 
+      log.info(
+          "No worker started variant {} of session {}, so variant {} starts: {}",
+          topKept,
+          session.getStreamSessionId(),
+          firstListed,
+          refused.getMessage());
       return producerLifecycle.startListedVariant(session, firstListed);
     }
   }
