@@ -118,6 +118,7 @@ public class FakeTranscodeExecutor
   private final AtomicReference<Runnable> beforeNextTerminalFailureRead = new AtomicReference<>();
   private final AtomicReference<Runnable> beforeNextDecisionEncoderRead = new AtomicReference<>();
   private final AtomicReference<Runnable> duringNextStreamSessionEnd = new AtomicReference<>();
+  private final AtomicReference<Runnable> afterNextVariantStop = new AtomicReference<>();
   private final AtomicReference<RuntimeException> nextYieldFailure = new AtomicReference<>();
   private final AtomicReference<WorkerChange> workerChangeAroundNextVerifiedFamiliesRead =
       new AtomicReference<>();
@@ -380,6 +381,12 @@ public class FakeTranscodeExecutor
 
     end(variant);
     stoppedVariants.add(sessionId + "/" + variantLabel);
+    Optional.ofNullable(afterNextVariantStop.getAndSet(null)).ifPresent(Runnable::run);
+  }
+
+  /** Runs once when the next variant's job attempt stopped and left its job slot. */
+  public void afterNextVariantStop(Runnable callback) {
+    afterNextVariantStop.set(callback);
   }
 
   @Override
