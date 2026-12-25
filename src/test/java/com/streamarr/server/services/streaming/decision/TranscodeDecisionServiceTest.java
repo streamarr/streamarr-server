@@ -526,10 +526,9 @@ class TranscodeDecisionServiceTest {
 
   @Test
   @DisplayName(
-      "Should encode the lower variants beside an Auto copy in a codec that a busy worker's"
-          + " verified encoder encodes")
-  void
-      shouldEncodeTheLowerVariantsBesideAnAutoCopyInACodecThatABusyWorkersVerifiedEncoderEncodes() {
+      "Should plan lower variants beside an Auto copy when only a busy worker has a verified"
+          + " encoder")
+  void shouldPlanLowerVariantsBesideAnAutoCopyWhenOnlyABusyWorkerHasAVerifiedEncoder() {
     var decision =
         service
             .decide(
