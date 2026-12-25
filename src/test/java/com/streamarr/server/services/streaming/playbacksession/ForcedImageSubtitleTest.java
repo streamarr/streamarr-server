@@ -174,7 +174,7 @@ class ForcedImageSubtitleTest {
                 forced("hdmv_pgs_subtitle", "eng")));
 
     var session = readySession(started);
-    assertThat(session.getBurnedInSubtitle())
+    assertThat(session.facts().burnedInSubtitle())
         .contains(new BurnedInSubtitle(4, ImageSubtitleFormat.PGS));
     assertThat(session.getBurnedInSubtitleTrackPosition()).hasValue(2);
   }
@@ -485,7 +485,7 @@ class ForcedImageSubtitleTest {
     assertThat(french.playbackSessionId()).isEqualTo(english.playbackSessionId());
     assertThat(replacement.getStreamSessionId())
         .isNotEqualTo(readySession(english).getStreamSessionId());
-    assertThat(replacement.getBurnedInSubtitle()).contains(PGS_AT_INDEX_5);
+    assertThat(replacement.facts().burnedInSubtitle()).contains(PGS_AT_INDEX_5);
   }
 
   @ParameterizedTest
@@ -553,7 +553,7 @@ class ForcedImageSubtitleTest {
     var french = accepted(switchToFrenchTrueHdRendition(english, position));
 
     assertFrenchCopyAt(french, position);
-    assertThat(readySession(french).getBurnedInSubtitle()).contains(PGS_AT_INDEX_3);
+    assertThat(readySession(french).facts().burnedInSubtitle()).contains(PGS_AT_INDEX_3);
   }
 
   @Test
@@ -565,7 +565,7 @@ class ForcedImageSubtitleTest {
         start(
             scannedTracks(
                 130, trueHdEndingAt(70), forcedFrenchPgs(), forced("hdmv_pgs_subtitle", "eng")));
-    assertThat(readySession(english).getBurnedInSubtitle()).isPresent();
+    assertThat(readySession(english).facts().burnedInSubtitle()).isPresent();
 
     var outcome = switchToFrenchTrueHdRendition(english, Duration.ofSeconds(72));
 
@@ -623,8 +623,8 @@ class ForcedImageSubtitleTest {
 
     assertThat(readySession(french).getMediaEnd()).isEqualTo(Duration.ofSeconds(100));
     assertThat(readySession(french).getStartPosition()).contains(position);
-    assertThat(readySession(french).getBurnedInSubtitle()).contains(PGS_AT_INDEX_3);
-    assertThat(readySession(back).getBurnedInSubtitle()).isEmpty();
+    assertThat(readySession(french).facts().burnedInSubtitle()).contains(PGS_AT_INDEX_3);
+    assertThat(readySession(back).facts().burnedInSubtitle()).isEmpty();
     assertThat(readySession(back).getMediaEnd()).isEqualTo(Duration.ofSeconds(130));
     assertThat(readySession(back).getStartPosition()).contains(position);
     assertThat(back.formatAttemptCount()).isEqualTo(english.formatAttemptCount());
@@ -694,7 +694,7 @@ class ForcedImageSubtitleTest {
 
     var french = accepted(playback.switchAudioTrack(choosingRendition(english, "French")));
 
-    assertThat(readySession(french).getBurnedInSubtitle()).contains(PGS_AT_INDEX_3);
+    assertThat(readySession(french).facts().burnedInSubtitle()).contains(PGS_AT_INDEX_3);
     assertThat(readySession(french).getMediaEnd()).isEqualTo(Duration.ofSeconds(130));
     assertThat(readySession(french).getNormalEnd()).isEmpty();
   }
@@ -746,7 +746,7 @@ class ForcedImageSubtitleTest {
     var recovered = current(english);
     var playing = assertLiveJobAt(recovered, ENGLISH_AUDIO, VIEWER_POSITION);
     assertThat(rejectionOf(outcome)).isEqualTo(new AudioTrackSwitchRejection.AudioTrackEnded());
-    assertThat(playing.getBurnedInSubtitle()).isEmpty();
+    assertThat(playing.facts().burnedInSubtitle()).isEmpty();
     assertThat(playing.getMediaEnd()).isEqualTo(Duration.ofSeconds(130));
     assertThat(recovered.formatAttemptCount()).isEqualTo(2);
   }
@@ -761,7 +761,7 @@ class ForcedImageSubtitleTest {
 
     var playing = assertPlayingAt(french, FRENCH_AUDIO, VIEWER_POSITION);
     assertThat(playing.getMediaEnd()).isEqualTo(Duration.ofSeconds(130));
-    assertThat(playing.getBurnedInSubtitle()).contains(PGS_AT_INDEX_3);
+    assertThat(playing.facts().burnedInSubtitle()).contains(PGS_AT_INDEX_3);
   }
 
   private static Stream<Arguments> frenchRenditionBoundaries() {
@@ -785,7 +785,7 @@ class ForcedImageSubtitleTest {
     assertThat(rejectionOf(outcome)).isEqualTo(REFUSED_FOR_NO_ELIGIBLE_VIDEO_FORMAT);
     var recovered = current(french);
     var playing = readySession(recovered);
-    assertThat(playing.getBurnedInSubtitle()).isEmpty();
+    assertThat(playing.facts().burnedInSubtitle()).isEmpty();
     assertThat(preferredAmongLateForcedTracks(playing)).hasValue(FRENCH_AUDIO);
     assertThat(recovered.formatAttemptCount()).isEqualTo(1);
     assertThat(rig.streamingService().getAllSessions()).containsExactly(playing);
@@ -873,7 +873,7 @@ class ForcedImageSubtitleTest {
 
   private void assertPgsOverFrenchRendition(PlaybackSessionSnapshot chosen, Duration position) {
     assertFrenchRenditionAt(chosen, position);
-    assertThat(readySession(chosen).getBurnedInSubtitle()).contains(PGS_AT_INDEX_5);
+    assertThat(readySession(chosen).facts().burnedInSubtitle()).contains(PGS_AT_INDEX_5);
     assertThat(chosen.formatAttemptCount()).isEqualTo(1);
   }
 
@@ -927,7 +927,7 @@ class ForcedImageSubtitleTest {
     assertFrenchRenditionAt(recovered, VIEWER_POSITION);
     assertThat(readySession(recovered).getTranscodeDecision().audioDelivery())
         .isInstanceOf(SessionAudioDelivery.Multiplexed.class);
-    assertThat(readySession(recovered).getBurnedInSubtitle()).isEmpty();
+    assertThat(readySession(recovered).facts().burnedInSubtitle()).isEmpty();
     assertThat(recovered.formatAttemptCount()).isEqualTo(2);
   }
 
@@ -956,7 +956,7 @@ class ForcedImageSubtitleTest {
     assertThat(playing.getMediaEnd()).isEqualTo(Duration.ofSeconds(130));
     assertThat(playing.getTranscodeDecision().defaultTrackAudio().mode())
         .isEqualTo(AudioMode.TRANSCODE);
-    assertThat(playing.getBurnedInSubtitle()).contains(PGS_AT_INDEX_4);
+    assertThat(playing.facts().burnedInSubtitle()).contains(PGS_AT_INDEX_4);
   }
 
   @Test
@@ -972,7 +972,7 @@ class ForcedImageSubtitleTest {
 
     var recovered = current(second);
     assertPlayingAt(recovered, 2, VIEWER_POSITION);
-    assertThat(readySession(recovered).getBurnedInSubtitle()).contains(PGS_AT_INDEX_4);
+    assertThat(readySession(recovered).facts().burnedInSubtitle()).contains(PGS_AT_INDEX_4);
   }
 
   @Test
@@ -1006,7 +1006,7 @@ class ForcedImageSubtitleTest {
 
     var recovered = current(chosen);
     assertThat(recovered.trackSwitchFailure()).contains(SwitchedTrack.SUBTITLE);
-    assertThat(readySession(recovered).getBurnedInSubtitle()).contains(PGS_AT_INDEX_4);
+    assertThat(readySession(recovered).facts().burnedInSubtitle()).contains(PGS_AT_INDEX_4);
     assertPaddedFrenchPlays(recovered, false, end);
   }
 
@@ -1044,7 +1044,7 @@ class ForcedImageSubtitleTest {
     var recovered = current(confirmed);
     assertThat(recovered.trackSwitchFailure()).contains(SwitchedTrack.AUDIO);
     assertPlayingAt(recovered, ENGLISH_AUDIO, VIEWER_POSITION);
-    assertThat(readySession(recovered).getBurnedInSubtitle()).isEmpty();
+    assertThat(readySession(recovered).facts().burnedInSubtitle()).isEmpty();
     assertThat(readySession(recovered).getMediaEnd()).isEqualTo(Duration.ofSeconds(130));
     assertThat(rig.transcodeExecutor().getStartedRequests()).hasSize(jobs + 1);
   }
@@ -1060,7 +1060,7 @@ class ForcedImageSubtitleTest {
 
     assertThat(rejectionOf(outcome)).isEqualTo(REFUSED_FOR_NO_ELIGIBLE_VIDEO_FORMAT);
     var recovered = current(french);
-    assertThat(readySession(recovered).getBurnedInSubtitle()).contains(PGS_AT_INDEX_4);
+    assertThat(readySession(recovered).facts().burnedInSubtitle()).contains(PGS_AT_INDEX_4);
     assertPaddedFrenchPlays(recovered, renditions, Duration.ofSeconds(130));
   }
 
@@ -1075,7 +1075,7 @@ class ForcedImageSubtitleTest {
 
     var chosen = choosingPgsAt(french, VIEWER_POSITION);
 
-    assertThat(readySession(chosen).getBurnedInSubtitle()).contains(PGS_AT_INDEX_5);
+    assertThat(readySession(chosen).facts().burnedInSubtitle()).contains(PGS_AT_INDEX_5);
     assertPaddedFrenchPlays(chosen, renditions, Duration.ofSeconds(130));
   }
 
@@ -1135,7 +1135,7 @@ class ForcedImageSubtitleTest {
 
     assertThat(rejectionOf(refused)).isEqualTo(new AudioTrackSwitchRejection.AudioTrackEnded());
     var recovered = current(french);
-    assertThat(readySession(recovered).getBurnedInSubtitle()).contains(PGS_AT_INDEX_4);
+    assertThat(readySession(recovered).facts().burnedInSubtitle()).contains(PGS_AT_INDEX_4);
     assertPaddedFrenchPlays(recovered, false, Duration.ofSeconds(130));
   }
 
@@ -1161,7 +1161,7 @@ class ForcedImageSubtitleTest {
     var french = playingTheProfilesFrench();
     var german = accepted(playback.switchAudioTrack(choosingRendition(french, "German")));
     assertPlayingAt(german, GERMAN_AUDIO, VIEWER_POSITION);
-    assertThat(readySession(german).getBurnedInSubtitle()).contains(PGS_AT_INDEX_5);
+    assertThat(readySession(german).facts().burnedInSubtitle()).contains(PGS_AT_INDEX_5);
     preference = noLanguagePreferenceBuilder().build();
     rig.transcodeExecutor().setDeliversAudioRenditions(false);
 
@@ -1169,7 +1169,7 @@ class ForcedImageSubtitleTest {
 
     var recovered = current(german);
     assertThat(recovered.trackSwitchFailure()).contains(SwitchedTrack.AUDIO);
-    assertThat(readySession(recovered).getBurnedInSubtitle()).contains(PGS_AT_INDEX_4);
+    assertThat(readySession(recovered).facts().burnedInSubtitle()).contains(PGS_AT_INDEX_4);
     assertPaddedFrenchPlays(recovered, false, Duration.ofSeconds(130));
   }
 
@@ -1204,7 +1204,7 @@ class ForcedImageSubtitleTest {
     var english = beforePaddedFrench();
     var french = accepted(playback.switchAudioTrack(choosingRendition(english, "French")));
     assertThat(readySession(french)).isNotSameAs(readySession(english));
-    assertThat(readySession(french).getBurnedInSubtitle()).contains(PGS_AT_INDEX_4);
+    assertThat(readySession(french).facts().burnedInSubtitle()).contains(PGS_AT_INDEX_4);
     assertPaddedFrenchPlays(french, true, Duration.ofSeconds(130));
     return french;
   }
@@ -1416,7 +1416,7 @@ class ForcedImageSubtitleTest {
 
     var french = accepted(playback.switchAudioTrack(choosingRendition(english, "French")));
 
-    assertThat(readySession(english).getBurnedInSubtitle()).contains(PGS_AT_INDEX_3);
+    assertThat(readySession(english).facts().burnedInSubtitle()).contains(PGS_AT_INDEX_3);
     assertThat(french.playbackSessionId()).isEqualTo(english.playbackSessionId());
     assertThat(readySession(french).getStreamSessionId())
         .isNotEqualTo(readySession(english).getStreamSessionId());
@@ -1805,7 +1805,7 @@ class ForcedImageSubtitleTest {
     var stale = rejectionOf(playback.switchAudioTrack(request));
 
     assertThat(competing.get().currentFormatAttempt()).isEqualTo(english.currentFormatAttempt());
-    assertThat(readySession(french).getBurnedInSubtitle()).contains(PGS_AT_INDEX_3);
+    assertThat(readySession(french).facts().burnedInSubtitle()).contains(PGS_AT_INDEX_3);
     assertThat(stale).isEqualTo(new AudioTrackSwitchRejection.StreamSessionReplaced(french));
     assertThat(rig.streamingService().getAllSessions()).containsExactly(readySession(french));
   }
