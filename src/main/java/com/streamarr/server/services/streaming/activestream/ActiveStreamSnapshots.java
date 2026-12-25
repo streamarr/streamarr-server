@@ -81,11 +81,6 @@ public class ActiveStreamSnapshots implements OtherServerInstancesStreams, Other
     return activeStream(playbackSessionId).isPresent();
   }
 
-  @Override
-  public boolean count(@NonNull UUID playbackSessionId) {
-    return countedBitrates().containsKey(playbackSessionId);
-  }
-
   Optional<ActiveStreamState> activeStream(@NonNull UUID playbackSessionId) {
     return current()
         .flatMap(kept -> Optional.ofNullable(kept.streams().get(playbackSessionId)).stream())

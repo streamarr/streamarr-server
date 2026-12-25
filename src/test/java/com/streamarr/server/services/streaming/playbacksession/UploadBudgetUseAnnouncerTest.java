@@ -217,8 +217,9 @@ class UploadBudgetUseAnnouncerTest {
       "Should count the failure when the database does not answer after a stream session was"
           + " suspended")
   void shouldCountTheFailureWhenTheDatabaseDoesNotAnswerAfterAStreamSessionWasSuspended() {
-    var playing = playOver(NetworkRoute.INTERNET);
-    var registration = streamSessionOf(playing).getRegistration();
+    var suspended = playOver(NetworkRoute.INTERNET);
+    suspend(suspended);
+    var registration = streamSessionOf(suspended).getRegistration();
     saveUploadBudget(Optional.of(20));
     events.clear();
     storedSettings.stopAnswering();
