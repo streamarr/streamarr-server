@@ -13,11 +13,14 @@ import com.streamarr.server.services.auth.TokenScope;
 import java.time.Instant;
 import java.util.UUID;
 import lombok.RequiredArgsConstructor;
+import lombok.extern.slf4j.Slf4j;
+import org.springframework.dao.DataAccessException;
 import org.springframework.security.access.AccessDeniedException;
 import org.springframework.security.core.context.SecurityContextHolder;
 import org.springframework.security.oauth2.jwt.Jwt;
 import org.springframework.stereotype.Service;
 
+@Slf4j
 @Service
 @RequiredArgsConstructor
 public class SecurityContextAuthorizationService implements AuthorizationService {
@@ -76,10 +79,16 @@ public class SecurityContextAuthorizationService implements AuthorizationService
 
   @Override
   public ContentVisibilityPolicy contentVisibility(AuthenticatedIdentity identity) {
-    return contentVisibilityFactsRepository
-        .findByProfileIdAndHouseholdId(requireProfile(identity), identity.contextHouseholdId())
-        .map(ContentVisibilityRule::policyOf)
-        .orElseGet(HideEverything::new);
+    var profileId = requireProfile(identity);
+    try {
+      return contentVisibilityFactsRepository
+          .findByProfileIdAndHouseholdId(profileId, identity.contextHouseholdId())
+          .map(ContentVisibilityRule::policyOf)
+          .orElseGet(HideEverything::new);
+    } catch (DataAccessException failure) {
+      log.error("The content policy of Profile {} could not be read", profileId, failure);
+      throw new AuthorizationUnavailableException();
+    }
   }
 
   @Override
