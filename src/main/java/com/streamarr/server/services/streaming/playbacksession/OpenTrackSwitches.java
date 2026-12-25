@@ -149,10 +149,9 @@ record OpenTrackSwitches(
   }
 
   // The switch that waits for the stream session in place of its ended encode, also once a
-  // failure returned the earlier track. A software continuation of its stream session is not that.
+  // failure returned the earlier track. What continues its stream session is not that.
   private Optional<OpenTrackSwitch> waitingFor(StreamSessionRegistration registration) {
-    return first(trackSwitch ->
-        trackSwitch.plans(registration) && !trackSwitch.planned().continuesInSoftware());
+    return first(trackSwitch -> trackSwitch.plans(registration) && !trackSwitch.continued());
   }
 
   private OpenTrackSwitches changing(UnaryOperator<OpenTrackSwitch> change) {
