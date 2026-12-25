@@ -803,8 +803,7 @@ class NotificationsSubscriptionIT extends AbstractIntegrationTest {
 
     var invitation = invitations.invite(sam, alex(), mara.account().getEmail()).invitation();
     var made = nextChange(invited);
-    assertThat(onlyChange(made).path("notificationId").asString())
-        .isEqualTo(toldAbout(mara, invitation).id().toString());
+    assertThat(changedId(made)).isEqualTo(toldAbout(mara, invitation).id().toString());
     assertThat(nodeOf(made).path("__typename").asString())
         .isEqualTo("ProfileManagerInvitationReceivedNotification");
     assertThat(made.path("unreadNotificationCount").asInt()).isEqualTo(1);
@@ -815,14 +814,12 @@ class NotificationsSubscriptionIT extends AbstractIntegrationTest {
 
     assertThat(outcome).isInstanceOf(Outcome.Accepted.class);
     var decided = nextChange(invited);
-    assertThat(onlyChange(decided).path("notificationId"))
-        .isEqualTo(onlyChange(made).path("notificationId"));
+    assertThat(changedId(decided)).isEqualTo(changedId(made));
     assertThat(nodeOf(decided).path("resolution").asString()).isEqualTo("DECIDED");
     assertThat(decided.path("unreadNotificationCount").asInt()).isZero();
     assertMatchesAFreshQuery(decided, mara);
     var answered = nextChange(inviter);
-    assertThat(onlyChange(answered).path("notificationId").asString())
-        .isEqualTo(toldAbout(sam, invitation).id().toString());
+    assertThat(changedId(answered)).isEqualTo(toldAbout(sam, invitation).id().toString());
     assertThat(nodeOf(answered).path("__typename").asString())
         .isEqualTo("ProfileManagerInvitationAnsweredNotification");
     assertThat(nodeOf(answered).path("invitationAnswer").asString()).isEqualTo("ACCEPTED");
@@ -846,14 +843,12 @@ class NotificationsSubscriptionIT extends AbstractIntegrationTest {
 
     assertThat(outcome).isInstanceOf(Outcome.Accepted.class);
     var decided = nextChange(invited);
-    assertThat(onlyChange(decided).path("notificationId").asString())
-        .isEqualTo(toldAbout(mara, invitation).id().toString());
+    assertThat(changedId(decided)).isEqualTo(toldAbout(mara, invitation).id().toString());
     assertThat(nodeOf(decided).path("resolution").asString()).isEqualTo("DECIDED");
     assertThat(decided.path("unreadNotificationCount").asInt()).isZero();
     assertMatchesAFreshQuery(decided, mara);
     var answered = nextChange(inviter);
-    assertThat(onlyChange(answered).path("notificationId").asString())
-        .isEqualTo(toldAbout(sam, invitation).id().toString());
+    assertThat(changedId(answered)).isEqualTo(toldAbout(sam, invitation).id().toString());
     assertThat(nodeOf(answered).path("invitationAnswer").asString()).isEqualTo("DECLINED");
     assertThat(answered.path("unreadNotificationCount").asInt()).isEqualTo(1);
     assertMatchesAFreshQuery(answered, sam);
@@ -898,9 +893,7 @@ class NotificationsSubscriptionIT extends AbstractIntegrationTest {
                 .path("notifications")
                 .valueStream()
                 .map(change ->
-                    tuple(
-                        change.path("notificationId").asString(),
-                        textOrNull(change.path("edge").path("node").path("resolution")))))
+                    tuple(idOf(change), textOrNull(change.path("node").path("resolution")))))
         .containsExactly(
             tuple(toldAbout(mara, older).id().toString(), "WITHDRAWN"),
             tuple(toldAbout(mara, newer).id().toString(), null));
@@ -989,8 +982,7 @@ class NotificationsSubscriptionIT extends AbstractIntegrationTest {
     invitationExpirySweeper.sweep();
 
     var expired = nextChange(socket);
-    assertThat(onlyChange(expired).path("notificationId").asString())
-        .isEqualTo(toldAbout(mara, invitation).id().toString());
+    assertThat(changedId(expired)).isEqualTo(toldAbout(mara, invitation).id().toString());
     assertThat(nodeOf(expired).path("resolution").asString()).isEqualTo("EXPIRED");
     assertThat(expired.path("unreadNotificationCount").asInt()).isZero();
     assertMatchesAFreshQuery(expired, mara);
@@ -1021,8 +1013,7 @@ class NotificationsSubscriptionIT extends AbstractIntegrationTest {
     invitations.removeManagement(serverAdmin, mara, alex);
 
     var updated = nextChange(socket);
-    assertThat(onlyChange(updated).path("notificationId"))
-        .isEqualTo(onlyChange(made).path("notificationId"));
+    assertThat(changedId(updated)).isEqualTo(changedId(made));
     assertThat(nodeOf(updated).path("profileName").asString()).isEqualTo("Alexandra");
     assertThat(updated.path("unreadNotificationCount").asInt()).isEqualTo(1);
     assertMatchesAFreshQuery(updated, mara);
@@ -1056,10 +1047,8 @@ class NotificationsSubscriptionIT extends AbstractIntegrationTest {
     assertDismissed(nextChange(invited), invitedLost);
     assertDismissed(nextChange(inviter), inviterLost);
     var sentinel = tellSentinel(mara, sam);
-    assertThat(onlyChange(nextChange(invited)).path("notificationId").asString())
-        .isEqualTo(sentinel.get(accountOf(mara)).toString());
-    assertThat(onlyChange(nextChange(inviter)).path("notificationId").asString())
-        .isEqualTo(sentinel.get(accountOf(sam)).toString());
+    assertThat(changedId(nextChange(invited))).isEqualTo(sentinel.get(accountOf(mara)).toString());
+    assertThat(changedId(nextChange(inviter))).isEqualTo(sentinel.get(accountOf(sam)).toString());
   }
 
   @Test
@@ -1353,8 +1342,7 @@ class NotificationsSubscriptionIT extends AbstractIntegrationTest {
   private void assertInvitationWithdrawn(
       JsonNode change, TestIdentity recipient, ProfileManagerInvitation invitation)
       throws Exception {
-    assertThat(onlyChange(change).path("notificationId").asString())
-        .isEqualTo(toldAbout(recipient, invitation).id().toString());
+    assertThat(changedId(change)).isEqualTo(toldAbout(recipient, invitation).id().toString());
     assertThat(nodeOf(change).path("resolution").asString()).isEqualTo("WITHDRAWN");
     assertThat(change.path("unreadNotificationCount").asInt()).isZero();
     assertMatchesAFreshQuery(change, recipient);
