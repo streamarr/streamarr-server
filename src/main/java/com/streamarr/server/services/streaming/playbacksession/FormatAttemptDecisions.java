@@ -98,19 +98,23 @@ record FormatAttemptDecisions(
 
   /**
    * The last one plays SDR of a source whose base is PQ, HLG or none, although {@code
-   * viewerChoseHdr} or an earlier format attempt played PQ or HLG (ADR 0106).
+   * viewerChoseHdr}, an earlier format attempt played PQ or HLG, or only the upload budget kept an
+   * HDR copy from playing (ADR 0106).
    */
   boolean playsSdrWhereHdrWasKept(boolean viewerChoseHdr) {
     if (inOrder.isEmpty()) {
       return false;
     }
 
-    var video = inOrder.getLast().video();
+    var last = inOrder.getLast();
+    var video = last.video();
     if (video.output().videoRange() != VideoRange.SDR
         || video.source().videoRange() == VideoRange.SDR) {
       return false;
     }
 
-    return viewerChoseHdr || hdrPlayed;
+    return viewerChoseHdr
+        || hdrPlayed
+        || last.reasons().contains(DecisionReason.BITRATE_ABOVE_UPLOAD_BUDGET);
   }
 }

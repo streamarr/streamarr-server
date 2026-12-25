@@ -503,11 +503,12 @@ enum PlaybackFormatChange {
     SUBTITLE_TRACK_SWITCHED
     """
     SDR plays, although the source's compatible base is PQ, HLG or none. The server sets it when a format
-    attempt plays SDR of such a source after the client sent dynamicRange HDR with a fixed quality, or after
-    an earlier format attempt of the playback session played PQ or HLG. The server sets it only while no
-    other value is set, so in Original or a fixed quality a failed copy whose encode plays SDR stays
-    COPY_FAILED. When a track switch's stream session set it and failed before its first media segment, that
-    SDR never played, so it clears once the earlier track plays again, unless that plays SDR as well.
+    attempt plays SDR of such a source after the client sent dynamicRange HDR with a fixed quality, after an
+    earlier format attempt of the playback session played PQ or HLG, or because in Auto an SDR encode replaced
+    an HDR copy to meet the server's upload budget, which the first format attempt can do. The server sets it
+    only while no other value is set, so in Original or a fixed quality a failed copy whose encode plays SDR
+    stays COPY_FAILED. When a track switch's stream session set it and failed before its first media segment,
+    that SDR never played, so it clears once the earlier track plays again, unless that plays SDR as well.
     """
     HDR_NOT_KEPT
 }
