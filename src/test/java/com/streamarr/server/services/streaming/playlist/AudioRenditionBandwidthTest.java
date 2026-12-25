@@ -294,9 +294,9 @@ class AudioRenditionBandwidthTest {
   @ParameterizedTest(name = "{0}")
   @MethodSource("copiesWhoseSegmentsDifferFromTheTargetDuration")
   @DisplayName(
-      "Should add a copied rendition's peak over the copy's segments to each encoded lower variant"
-          + " when it sits beside a FLAC encode")
-  void shouldAddACopiedRenditionsPeakOverTheCopysSegmentsToEachLowerVariantBesideAFlacEncode(
+      "Should add a copied rendition's peak over the copy's segments when it sits beside a FLAC"
+          + " encode")
+  void shouldAddACopiedRenditionsPeakOverTheCopysSegmentsWhenItSitsBesideAFlacEncode(
       CopySegments copy) {
     var probe = withUnmeasuredAacTrack(copy.source().probe());
     var session =
