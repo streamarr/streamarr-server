@@ -35,6 +35,15 @@ Never persist its result.
   meter `streamarr.authorization.fail_closed`. Never return diagnostics to clients.
   JaCoCo requires 100% line and branch coverage for the module.
 
+## Content Ceiling (ADR 0015)
+
+- Whatever lists, looks up or plays a title asks `AuthorizationService.contentVisibility`
+  for the Profile's policy. Look up one title with `TitleVisibilityService.mayLookUp`.
+- A hidden title answers exactly as an id that never existed: same fields, same errors,
+  same status. Compare whole answers in the test, as in `RestrictedLookupIT`.
+- `TitleSurfaceTest` fails when a field or endpoint skips the policy. Add an entry to its
+  lists only when the reason above the list holds.
+
 ## Credential checks
 
 Every check goes through `CredentialAttemptGate.attempt` (ADR 0028). Under a
