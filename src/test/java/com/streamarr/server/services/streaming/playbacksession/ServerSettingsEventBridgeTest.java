@@ -14,7 +14,7 @@ import com.streamarr.server.fakes.FakeCreatingStreamingService;
 import com.streamarr.server.fakes.FakeServerSettingsRepository;
 import com.streamarr.server.fixtures.NatsTraffic;
 import com.streamarr.server.properties.NatsProperties;
-import com.streamarr.server.services.events.serversettings.UploadBudgetChangedEvent;
+import com.streamarr.server.services.events.serversettings.ServerSettingChangedEvent;
 import com.streamarr.server.services.mutation.Outcome;
 import com.streamarr.server.services.nats.NatsMessaging;
 import com.streamarr.server.services.nats.NatsSubject;
@@ -181,9 +181,9 @@ class ServerSettingsEventBridgeTest {
     }
 
     private void commit(Object event) {
-      if (event instanceof UploadBudgetChangedEvent) {
-        announcer.onUploadBudgetChanged();
-        bridge.onUploadBudgetChanged();
+      if (event instanceof ServerSettingChangedEvent changed) {
+        announcer.onServerSettingChanged(changed);
+        bridge.onServerSettingChanged(changed);
       }
     }
 

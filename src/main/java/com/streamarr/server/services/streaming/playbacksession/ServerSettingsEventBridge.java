@@ -1,6 +1,6 @@
 package com.streamarr.server.services.streaming.playbacksession;
 
-import com.streamarr.server.services.events.serversettings.UploadBudgetChangedEvent;
+import com.streamarr.server.services.events.serversettings.ServerSettingChangedEvent;
 import com.streamarr.server.services.nats.ConditionalOnNats;
 import com.streamarr.server.services.nats.NatsMessaging;
 import com.streamarr.server.services.nats.NatsSubject;
@@ -37,11 +37,11 @@ public class ServerSettingsEventBridge {
     nats.whenReconnected(this::catchUp);
   }
 
-  @TransactionalEventListener(
-      classes = UploadBudgetChangedEvent.class,
-      phase = TransactionPhase.AFTER_COMMIT)
-  public void onUploadBudgetChanged() {
-    publishUploadBudgetChanged();
+  @TransactionalEventListener(phase = TransactionPhase.AFTER_COMMIT)
+  public void onServerSettingChanged(@NonNull ServerSettingChangedEvent event) {
+    switch (event.setting()) {
+      case UPLOAD_BUDGET -> publishUploadBudgetChanged();
+    }
   }
 
   // While it was disconnected, this instance missed the changes of the others, and they missed the
