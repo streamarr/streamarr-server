@@ -438,11 +438,17 @@ public class ProducerLifecycleService {
 
   /**
    * Whether the variant can serve its player without waiting for room: its job attempt runs or has
-   * stored its last segment, or a worker job slot is free for its start.
+   * stored its last segment, or a worker job slot is free for its start. No variant starts after
+   * its hardware encoder failed.
    */
   boolean isPlayable(StreamSession session, String variantLabel) {
-    return runsOrHasCompleted(session.getRegistration(), variantLabel)
-        || dispatch.hasRoomFor(media.of(session, variantLabel));
+    var registration = session.getRegistration();
+    if (runsOrHasCompleted(registration, variantLabel)) {
+      return true;
+    }
+
+    return !dispatch.getJobAttemptControl().hasHardwareEncoderFailed(registration, variantLabel)
+        && dispatch.hasRoomFor(media.of(session, variantLabel));
   }
 
   private boolean runsOrHasCompleted(StreamSessionRegistration registration, String variantLabel) {
