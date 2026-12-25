@@ -143,16 +143,15 @@ public class ServerUploadBudget implements UploadBudget {
   // The lowest variant always stays, so the budget never leaves out a copy without encoded lower
   // variants.
   private Set<String> variantsOverTheShare(StreamSession session) {
-    var share = serverSettings.uploadBudget().streamShareBitsPerSecond();
-    if (share.isEmpty() || useOf(session, true) != UploadBudgetUse.COUNTED) {
+    var remaining = remainingShare(session);
+    if (remaining.isEmpty()) {
       return Set.of();
     }
 
-    var remaining = share.getAsLong() - countedBeside(session);
     var averages = listedVariantAverages(session);
     var overTheShare =
         averages.entrySet().stream()
-            .filter(variant -> variant.getValue() > remaining)
+            .filter(variant -> variant.getValue() > remaining.getAsLong())
             .map(Map.Entry::getKey)
             .collect(Collectors.toSet());
     if (overTheShare.size() == averages.size()) {
@@ -162,6 +161,17 @@ public class ServerUploadBudget implements UploadBudget {
     }
 
     return overTheShare;
+  }
+
+  // The streams' share less what the other playback sessions count. Empty while the budget is off,
+  // and for a stream session that does not count against it.
+  private OptionalLong remainingShare(StreamSession session) {
+    var share = serverSettings.uploadBudget().streamShareBitsPerSecond();
+    if (share.isEmpty() || useOf(session, true) != UploadBudgetUse.COUNTED) {
+      return OptionalLong.empty();
+    }
+
+    return OptionalLong.of(share.getAsLong() - countedBeside(session));
   }
 
   // In the order that the playlist lists the variants.
