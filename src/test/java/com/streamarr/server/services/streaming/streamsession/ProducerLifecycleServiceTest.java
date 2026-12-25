@@ -76,6 +76,7 @@ import com.streamarr.server.services.streaming.delivery.SegmentDeliveryCoordinat
 import com.streamarr.server.services.streaming.events.JobAttemptProgressedEvent;
 import com.streamarr.server.services.streaming.events.MediaSegmentPublishedEvent;
 import com.streamarr.server.services.streaming.events.RequestedVariantChangedEvent;
+import com.streamarr.server.services.streaming.events.StreamSessionSuspensionChangedEvent;
 import com.streamarr.server.services.streaming.playlist.HlsPlaylistService;
 import com.streamarr.server.services.streaming.segment.SegmentNames;
 import com.streamarr.server.support.BoundedTask;
@@ -89,6 +90,7 @@ import java.util.Optional;
 import java.util.OptionalInt;
 import java.util.Set;
 import java.util.UUID;
+import java.util.concurrent.CompletableFuture;
 import java.util.function.BiConsumer;
 import java.util.function.Consumer;
 import java.util.stream.Collectors;
@@ -117,6 +119,7 @@ class ProducerLifecycleServiceTest {
   private static final String MP4 = "mov,mp4,m4a,3gp,3g2,mj2";
   private static final String MATROSKA = "matroska,webm";
   private static final String MPEG_TS = "mpegts";
+  private static final Duration BOUND = Duration.ofSeconds(10);
 
   private FakeTranscodeExecutor transcodeExecutor;
   private FakeSegmentStore segmentStore;
@@ -263,6 +266,97 @@ class ProducerLifecycleServiceTest {
   private void suspendHandle(StreamSession session) {
     session.setHandle(mintHandle(1L, TranscodeStatus.SUSPENDED));
     transcodeExecutor.markDead(session.getStreamSessionId());
+  }
+
+  @Test
+  @DisplayName(
+      "Should announce no suspension change when a suspended stream session ends, because its end"
+          + " has an event of its own")
+  void shouldAnnounceNoSuspensionChangeWhenASuspendedStreamSessionEnds() {
+    var session = startedSession();
+    assertThat(suspend(session)).isTrue();
+    events.clear();
+
+    assertThat(lifecycle.removeSession(session.getRegistration())).contains(session);
+
+    assertThat(events.getEventsOfType(StreamSessionSuspensionChangedEvent.class)).isEmpty();
+  }
+
+  @Test
+  @DisplayName(
+      "Should suspend and resume the stream session when a listener of its suspension change"
+          + " fails")
+  void shouldSuspendAndResumeTheStreamSessionWhenAListenerOfItsSuspensionChangeFails() {
+    var session = startedSession();
+    failWhilePublishingASuspensionChange();
+
+    assertThat(suspend(session)).isTrue();
+    assertThat(recover(session)).isEqualTo(RecoveryResult.WAITING);
+
+    assertThat(transcodeExecutor.isRunning(session.getRegistration(), "default")).isTrue();
+  }
+
+  @Test
+  @DisplayName(
+      "Should let another thread take the session mutex when a listener hears of the suspension")
+  void shouldLetAnotherThreadTakeTheSessionMutexWhenAListenerHearsOfTheSuspension() {
+    var session = startedSession();
+    var takenMeanwhile = new CompletableFuture<Boolean>();
+    events.whilePublishing(event -> {
+      if (event instanceof StreamSessionSuspensionChangedEvent) {
+        takenMeanwhile.complete(takesTheSessionMutex(session));
+      }
+    });
+
+    assertThat(suspend(session)).isTrue();
+
+    assertThat(takenMeanwhile).isCompletedWithValue(true);
+  }
+
+  @Test
+  @DisplayName(
+      "Should announce no suspension change when a listener suspends the stream session under the"
+          + " session mutex and the request that holds the mutex resumes it")
+  void shouldAnnounceNoSuspensionChangeWhenARequestResumesTheStreamSessionUnderTheSameMutex() {
+    var session = startedLadderSession();
+    var suspended = new ArrayDeque<Boolean>();
+    events.whilePublishing(event -> {
+      if (event instanceof RequestedVariantChangedEvent) {
+        suspended.add(suspend(session));
+      }
+    });
+
+    lifecycle.prepareRequestedVariant(session.getRegistration(), "1080p", "1080p/segment1.m4s");
+
+    assertThat(suspended).containsExactly(true);
+    assertThat(session.isSuspended()).isFalse();
+    assertThat(events.getEventsOfType(StreamSessionSuspensionChangedEvent.class)).isEmpty();
+  }
+
+  private boolean suspend(StreamSession session) {
+    return lifecycle.suspendIfLastAccessedBefore(session.getRegistration(), Instant.MAX);
+  }
+
+  private void failWhilePublishingASuspensionChange() {
+    events.whilePublishing(event -> {
+      if (event instanceof StreamSessionSuspensionChangedEvent) {
+        throw new IllegalStateException("The listener failed");
+      }
+    });
+  }
+
+  // Suspends nothing, because the stream session was accessed after the cutoff.
+  private boolean takesTheSessionMutex(StreamSession session) {
+    try {
+      BoundedTask.runWithin(
+          BOUND,
+          () -> lifecycle.suspendIfLastAccessedBefore(session.getRegistration(), Instant.EPOCH));
+      return true;
+    } catch (AssertionError _) {
+      return false;
+    } catch (Exception e) {
+      throw new AssertionError("The other thread failed", e);
+    }
   }
 
   @Test

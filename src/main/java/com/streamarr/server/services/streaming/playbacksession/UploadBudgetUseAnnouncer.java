@@ -1,11 +1,14 @@
 package com.streamarr.server.services.streaming.playbacksession;
 
 import com.streamarr.server.domain.streaming.NetworkRoute;
+import com.streamarr.server.domain.streaming.StreamSessionRegistration;
 import com.streamarr.server.services.events.serversettings.UploadBudgetChangedEvent;
 import com.streamarr.server.services.serversettings.ServerSettingsService;
 import com.streamarr.server.services.serversettings.UploadBudgetSetting;
 import com.streamarr.server.services.streaming.ContainedFailureMetrics;
 import com.streamarr.server.services.streaming.events.PlaybackSessionChangedEvent;
+import com.streamarr.server.services.streaming.events.StreamSessionSuspensionChangedEvent;
+import java.util.Optional;
 import java.util.concurrent.Executor;
 import lombok.Builder;
 import lombok.NonNull;
@@ -17,8 +20,9 @@ import org.springframework.transaction.event.TransactionPhase;
 import org.springframework.transaction.event.TransactionalEventListener;
 
 /**
- * Announces this server instance's playback sessions over the internet again when the upload budget
- * turns on or off, because that changes how each of them uses the budget (ADR 0104).
+ * Announces this server instance's playback sessions over the internet again when their use of the
+ * upload budget changes: the budget turns on or off, or their stream session is suspended or
+ * resumes (ADR 0104).
  */
 @Slf4j
 public class UploadBudgetUseAnnouncer {
@@ -68,14 +72,20 @@ public class UploadBudgetUseAnnouncer {
     checkForAChange();
   }
 
-  /** Reads the setting soon, and announces the playback sessions if the budget turned on or off. */
-  public void checkForAChange() {
-    checkExecutor.execute(this::check);
+  /** Announces the playback session that plays the stream session now, while the budget is on. */
+  @EventListener
+  public void onStreamSessionSuspensionChanged(@NonNull StreamSessionSuspensionChangedEvent event) {
+    checkExecutor.execute(() -> check(() -> announceASuspensionChange(event.registration())));
   }
 
-  private void check() {
+  /** Reads the setting soon, and announces the playback sessions if the budget turned on or off. */
+  public void checkForAChange() {
+    checkExecutor.execute(() -> check(this::announceAChange));
+  }
+
+  private void check(Runnable announcement) {
     try {
-      announceAChange();
+      announcement.run();
     } catch (RuntimeException e) {
       log.warn("Could not announce how the playback sessions use the upload budget now.", e);
       containedFailures.countUploadBudgetUseNoticeFailure();
@@ -91,14 +101,28 @@ public class UploadBudgetUseAnnouncer {
     }
 
     playbackSessions.activity().stream()
-        .filter(UploadBudgetUseAnnouncer::playsOverTheInternet)
-        .map(activity -> new PlaybackSessionChangedEvent(activity.playbackSessionId()))
-        .forEach(eventPublisher::publishEvent);
+        .filter(activity -> playedOverTheInternet(activity).isPresent())
+        .forEach(this::announce);
     announced = stored;
   }
 
-  private static boolean playsOverTheInternet(PlaybackSessionActivity activity) {
+  private void announceASuspensionChange(StreamSessionRegistration registration) {
+    playbackSessions.activity().stream()
+        .filter(
+            activity -> playedOverTheInternet(activity).filter(registration::equals).isPresent())
+        .filter(_ -> AnnouncedBudget.of(serverSettings.uploadBudget()) == AnnouncedBudget.ON)
+        .forEach(this::announce);
+  }
+
+  private void announce(PlaybackSessionActivity activity) {
+    eventPublisher.publishEvent(new PlaybackSessionChangedEvent(activity.playbackSessionId()));
+  }
+
+  private static Optional<StreamSessionRegistration> playedOverTheInternet(
+      PlaybackSessionActivity activity) {
     return activity.currentFormatAttempt() instanceof PlaybackFormatAttempt.Ready(var session)
-        && session.getNetworkRoute() == NetworkRoute.INTERNET;
+            && session.getNetworkRoute() == NetworkRoute.INTERNET
+        ? Optional.of(session.getRegistration())
+        : Optional.empty();
   }
 }

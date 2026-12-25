@@ -6,6 +6,7 @@ import static com.streamarr.server.fixtures.PlaybackSessionEventBridgeFixture.un
 import static com.streamarr.server.fixtures.PlaybackSessionFixture.acceptedPlayback;
 import static com.streamarr.server.fixtures.PlaybackSessionFixture.playbackServiceBuilder;
 import static com.streamarr.server.fixtures.PlaybackSessionFixture.startPlaybackBuilder;
+import static com.streamarr.server.fixtures.StreamSessionFixture.mintHandle;
 import static com.streamarr.server.support.ServerSettingsTestSupport.resetServerSettings;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.awaitility.Awaitility.await;
@@ -18,6 +19,7 @@ import com.streamarr.server.domain.media.MediaFileStatus;
 import com.streamarr.server.domain.media.Movie;
 import com.streamarr.server.domain.streaming.PlaybackAuthority;
 import com.streamarr.server.domain.streaming.TranscodeFailure;
+import com.streamarr.server.domain.streaming.TranscodeStatus;
 import com.streamarr.server.domain.streaming.UploadBudgetUse;
 import com.streamarr.server.fakes.FakeCreatingStreamingService;
 import com.streamarr.server.fixtures.LibraryFixtureCreator;
@@ -33,6 +35,7 @@ import com.streamarr.server.services.nats.NatsMessaging;
 import com.streamarr.server.services.nats.ServerInstance;
 import com.streamarr.server.services.serversettings.ServerSettingsService;
 import com.streamarr.server.services.streaming.ContainedFailureMetrics;
+import com.streamarr.server.services.streaming.RuntimeStreamSessionRegistry;
 import com.streamarr.server.services.streaming.events.PlaybackSessionChangedEvent;
 import com.streamarr.server.services.streaming.events.TerminalTranscodeFailureEvent;
 import com.streamarr.server.services.streaming.playbacksession.PlaybackSessionChange;
@@ -42,6 +45,7 @@ import com.streamarr.server.services.streaming.playbacksession.PlaybackSessionSe
 import com.streamarr.server.services.streaming.playbacksession.ServerSettingsEventBridge;
 import com.streamarr.server.services.streaming.playbacksession.UploadBudgetUseAnnouncer;
 import com.streamarr.server.services.streaming.playlist.UploadBudget;
+import com.streamarr.server.services.streaming.streamsession.ProducerLifecycleService;
 import com.streamarr.server.support.ActiveSubscriptions;
 import com.streamarr.server.support.AuthTestSupport;
 import com.streamarr.server.support.GraphQlHttpTestClient;
@@ -54,6 +58,7 @@ import io.nats.client.Message;
 import io.nats.client.Subscription;
 import java.net.URI;
 import java.time.Duration;
+import java.time.Instant;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Set;
@@ -112,6 +117,8 @@ class NatsPlaybackSessionsIT extends AbstractIntegrationTest {
   @Autowired private TransactionTemplate transactions;
   @Autowired private ServerSettingsService serverSettings;
   @Autowired private UploadBudget uploadBudget;
+  @Autowired private ProducerLifecycleService producerLifecycle;
+  @Autowired private RuntimeStreamSessionRegistry streamSessions;
   @Autowired private MediaFileRepository mediaFiles;
   @Autowired private DSLContext dsl;
   private final List<GraphQlTransportWsTestClient> sockets = new ArrayList<>();
@@ -383,6 +390,25 @@ class NatsPlaybackSessionsIT extends AbstractIntegrationTest {
     awaitUploadBudgetUse(socket, UploadBudgetUse.BUDGET_OFF);
   }
 
+  @Test
+  @DisplayName(
+      "Should deliver the new use of the upload budget when the server suspends the stream session"
+          + " while the budget is on")
+  void shouldDeliverTheNewUploadBudgetUseWhenTheServerSuspendsTheStreamSession() {
+    var playbackSessionId = UUID.fromString(startPlayback(savedMovieFile()));
+    var socket = follow(playbackSessionId, CHANGED);
+    changeUploadBudget("20");
+    awaitUploadBudgetUse(socket, UploadBudgetUse.COUNTED);
+
+    suspendTheStreamSessionOf(playbackSessionId);
+
+    awaitUploadBudgetUse(socket, UploadBudgetUse.SUSPENDED);
+
+    // The cleanup changes the setting behind the server's back, which then still takes it as on.
+    changeUploadBudget("null");
+    awaitUploadBudgetUse(socket, UploadBudgetUse.BUDGET_OFF);
+  }
+
   private void changeUploadBudget(String megabitsPerSecond) {
     var serverAdmin = auth.createAdminIdentity();
     outsiders.add(serverAdmin);
@@ -632,6 +658,23 @@ class NatsPlaybackSessionsIT extends AbstractIntegrationTest {
             .variantLabel("default")
             .failure(TranscodeFailure.INVALID_SPECIFICATION)
             .build());
+  }
+
+  // The stream sessions of this test start no job attempt, and only one with a job attempt can be
+  // suspended.
+  private void suspendTheStreamSessionOf(UUID playbackSessionId) {
+    var registration =
+        playbackSessions
+            .held(playbackSessionId)
+            .orElseThrow()
+            .snapshot()
+            .currentFormatAttempt()
+            .registration();
+    streamSessions
+        .find(registration)
+        .orElseThrow()
+        .setHandle(mintHandle(1L, TranscodeStatus.ACTIVE));
+    assertThat(producerLifecycle.suspendIfLastAccessedBefore(registration, Instant.MAX)).isTrue();
   }
 
   private String queriedStreamUrl(String playbackId) {
