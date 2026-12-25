@@ -117,6 +117,22 @@ class AccountLifecycleEndpointsIT extends IdentityLifecycleEndpointTestSupport {
         .isEmpty();
   }
 
+  // The old token names the Household that the Account left, so no decision about it is possible.
+  @Test
+  @DisplayName("Should answer unavailable when a stale token leaves Account visibility undecided")
+  void shouldAnswerUnavailableWhenStaleTokenLeavesAccountVisibilityUndecided() throws Exception {
+    var mover = authTestSupport.createHouseholdMemberIdentity(host);
+    var staleBearer = authTestSupport.accountBearer(mover);
+    graphql(
+            authTestSupport.accountBearer(admin),
+            transferMutation(mover.account().getId(), admin.household().getId()))
+        .andExpect(jsonPath("$.data.transferAccount.userErrors").isEmpty());
+
+    graphql(staleBearer, transferMutation(mover.account().getId(), host.household().getId()))
+        .andExpect(status().isOk())
+        .andExpect(jsonPath("$.errors[0].extensions.code").value("AUTHORIZATION_UNAVAILABLE"));
+  }
+
   @Test
   @DisplayName("Should return LastHouseholdAdmin when transfer would remove the final admin")
   void shouldReturnLastHouseholdAdminWhenTransferWouldRemoveFinalAdmin() throws Exception {

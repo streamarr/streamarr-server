@@ -559,14 +559,13 @@ public class ProfileAdministrationService {
   }
 
   private boolean mayViewProfile(AuthenticatedIdentity identity, UUID profileId) {
-    return authorizationService.decide(identity, new Intent.ViewProfileAdministration(profileId))
-        instanceof Decision.Allowed<?>;
+    return authorizationService.isAllowed(
+        identity, new Intent.ViewProfileAdministration(profileId));
   }
 
   private boolean mayViewHousehold(AuthenticatedIdentity identity, UUID householdId) {
-    return authorizationService.decide(
-            identity, new Intent.ViewHouseholdAdministration(householdId))
-        instanceof Decision.Allowed<?>;
+    return authorizationService.isAllowed(
+        identity, new Intent.ViewHouseholdAdministration(householdId));
   }
 
   private boolean isEligibleLocalManager(UserAccount account, UUID householdId) {

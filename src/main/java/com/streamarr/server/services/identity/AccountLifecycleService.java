@@ -12,8 +12,6 @@ import com.streamarr.server.repositories.auth.SecurityAuditEventRepository;
 import com.streamarr.server.repositories.auth.UserAccountRepository;
 import com.streamarr.server.services.auth.AuthenticatedIdentity;
 import com.streamarr.server.services.authorization.AuthorizationService;
-import com.streamarr.server.services.authorization.AuthorizationUnit;
-import com.streamarr.server.services.authorization.Decision;
 import com.streamarr.server.services.authorization.Intent;
 import com.streamarr.server.services.mutation.MutationRejection;
 import com.streamarr.server.services.mutation.MutationTransactions;
@@ -295,8 +293,8 @@ public class AccountLifecycleService {
   }
 
   private boolean mayViewAccount(AuthenticatedIdentity identity, UUID accountId) {
-    return authorizationService.decide(identity, new Intent.ViewAccountAdministration(accountId))
-        instanceof Decision.Allowed<AuthorizationUnit>;
+    return authorizationService.isAllowed(
+        identity, new Intent.ViewAccountAdministration(accountId));
   }
 
   private void audit(

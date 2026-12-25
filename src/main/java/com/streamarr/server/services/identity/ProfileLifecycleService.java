@@ -16,8 +16,6 @@ import com.streamarr.server.repositories.auth.SecurityAuditEventRepository;
 import com.streamarr.server.repositories.auth.UserAccountRepository;
 import com.streamarr.server.services.auth.AuthenticatedIdentity;
 import com.streamarr.server.services.authorization.AuthorizationService;
-import com.streamarr.server.services.authorization.AuthorizationUnit;
-import com.streamarr.server.services.authorization.Decision;
 import com.streamarr.server.services.authorization.Intent;
 import com.streamarr.server.services.mutation.MutationRejection;
 import com.streamarr.server.services.mutation.MutationTransactions;
@@ -247,9 +245,12 @@ public class ProfileLifecycleService {
         .isPresent();
   }
 
+  // No decision is possible about a missing Profile. It reads as hidden, because "unavailable"
+  // would tell the caller that no such Profile exists.
   private boolean mayViewProfile(AuthenticatedIdentity identity, UUID profileId) {
-    return authorizationService.decide(identity, new Intent.ViewProfileAdministration(profileId))
-        instanceof Decision.Allowed<AuthorizationUnit>;
+    return profileRepository.findById(profileId).isPresent()
+        && authorizationService.isAllowed(
+            identity, new Intent.ViewProfileAdministration(profileId));
   }
 
   private void audit(

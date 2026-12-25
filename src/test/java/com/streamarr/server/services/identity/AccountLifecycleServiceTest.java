@@ -20,6 +20,7 @@ import com.streamarr.server.domain.auth.ProfileShareStatus;
 import com.streamarr.server.domain.auth.SecurityAuditEntry;
 import com.streamarr.server.domain.auth.SourceHouseholdAccess;
 import com.streamarr.server.domain.auth.UserAccount;
+import com.streamarr.server.exceptions.AuthorizationUnavailableException;
 import com.streamarr.server.fakes.FakeAccountInvitationRepository;
 import com.streamarr.server.fakes.FakeAuthSessionRepository;
 import com.streamarr.server.fakes.FakeAuthorizationService;
@@ -309,6 +310,25 @@ class AccountLifecycleServiceTest {
                         .sourceHouseholdAccess(SourceHouseholdAccess.END)
                         .build())))
         .isInstanceOf(TransferRejections.AccountNotFound.class);
+  }
+
+  @Test
+  @DisplayName("Should answer unavailable when Account visibility cannot be decided")
+  void shouldAnswerUnavailableWhenAccountVisibilityCannotBeDecided() {
+    authorization.decideUnitWith(intent ->
+        intent instanceof Intent.ViewAccountAdministration
+            ? new Decision.Failed<>(Decision.FailureCause.ENGINE_FAILURE)
+            : new Decision.Denied<>(Decision.DenialReason.POLICY));
+    var actor = identity();
+    var command =
+        TransferAccountCommand.builder()
+            .accountId(mover.getId())
+            .destinationHouseholdId(destination.getId())
+            .sourceHouseholdAccess(SourceHouseholdAccess.END)
+            .build();
+
+    assertThatThrownBy(() -> service.transferAccount(actor, command))
+        .isInstanceOf(AuthorizationUnavailableException.class);
   }
 
   @Test

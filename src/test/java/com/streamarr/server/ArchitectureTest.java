@@ -1,5 +1,6 @@
 package com.streamarr.server;
 
+import static com.tngtech.archunit.base.DescribedPredicate.describe;
 import static com.tngtech.archunit.core.domain.JavaCall.Predicates.target;
 import static com.tngtech.archunit.core.domain.JavaClass.Predicates.RECORDS;
 import static com.tngtech.archunit.core.domain.JavaClass.Predicates.assignableTo;
@@ -67,6 +68,7 @@ import com.streamarr.server.services.auth.ProfilePinVerifier;
 import com.streamarr.server.services.auth.architecturefixture.RequestServiceThreads;
 import com.streamarr.server.services.authorization.AuthorizationDecider;
 import com.streamarr.server.services.authorization.AuthorizationService;
+import com.streamarr.server.services.authorization.Decision;
 import com.streamarr.server.services.authorization.DirectAuthorizationDeciderFixture;
 import com.streamarr.server.services.authorization.SecurityContextAuthorizationService;
 import com.streamarr.server.services.library.MovieFileProcessor;
@@ -539,6 +541,43 @@ class ArchitectureTest {
           .as(
               "Only SecurityContextAuthorizationService and CedarAuthorizationDecider know"
                   + " AuthorizationDecider");
+
+  // An instanceof test for Allowed reads a decision that could not be made as a refusal. A switch
+  // names all three decisions, and isAllowed throws when there is none.
+  @ArchTest
+  static final ArchRule onlyAuthorizationMayTestForAnAllowedDecision =
+      noClasses()
+          .that()
+          .resideOutsideOfPackage("..services.authorization..")
+          .should(
+              have(
+                  describe(
+                      "an instanceof test for Decision.Allowed",
+                      candidate ->
+                          candidate.getInstanceofChecks().stream()
+                              .anyMatch(check ->
+                                  check.getRawType().isEquivalentTo(Decision.Allowed.class)))))
+          .as("Only services.authorization may test a decision with instanceof Decision.Allowed");
+
+  @Test
+  @DisplayName(
+      "Should reject an instanceof test for Allowed when a class outside authorization has it")
+  void shouldRejectInstanceofTestForAllowedWhenClassOutsideAuthorizationHasIt() {
+    var outsideAuthorization =
+        new ClassFileImporter().importClasses(MissingDecisionReadAsRefusal.class);
+
+    assertThatThrownBy(
+            () -> onlyAuthorizationMayTestForAnAllowedDecision.check(outsideAuthorization))
+        .isInstanceOf(AssertionError.class)
+        .hasMessageContaining(MissingDecisionReadAsRefusal.class.getName());
+  }
+
+  private record MissingDecisionReadAsRefusal(Decision<?> decision) {
+
+    boolean allowed() {
+      return decision instanceof Decision.Allowed<?>;
+    }
+  }
 
   // ADR 0024 package direction: services.identity → services.authorization → services.auth.
   // Authentication, sessions, token issuance, and credential verification never reach back into

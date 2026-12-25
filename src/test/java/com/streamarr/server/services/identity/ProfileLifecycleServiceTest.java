@@ -15,6 +15,7 @@ import com.streamarr.server.domain.auth.ProfileManagerInvitationStatus;
 import com.streamarr.server.domain.auth.ProfileShareStatus;
 import com.streamarr.server.domain.auth.SecurityAuditEntry;
 import com.streamarr.server.domain.auth.UserAccount;
+import com.streamarr.server.exceptions.AuthorizationUnavailableException;
 import com.streamarr.server.fakes.FakeAccountInvitationRepository;
 import com.streamarr.server.fakes.FakeAuthSessionRepository;
 import com.streamarr.server.fakes.FakeAuthorizationService;
@@ -350,6 +351,19 @@ class ProfileLifecycleServiceTest {
     authorization.denyAll();
     assertThat(rejectionOf(transferWithAnchor(destinationAnchor.getId())))
         .isInstanceOf(TransferRejections.ProfileNotFound.class);
+  }
+
+  @Test
+  @DisplayName("Should answer unavailable when Profile visibility cannot be decided")
+  void shouldAnswerUnavailableWhenProfileVisibilityCannotBeDecided() {
+    authorization.decideUnitWith(intent ->
+        intent instanceof Intent.ViewProfileAdministration
+            ? new Decision.Failed<>(Decision.FailureCause.ENGINE_FAILURE)
+            : new Decision.Denied<>(Decision.DenialReason.POLICY));
+    var anchorId = destinationAnchor.getId();
+
+    assertThatThrownBy(() -> transferWithAnchor(anchorId))
+        .isInstanceOf(AuthorizationUnavailableException.class);
   }
 
   @Test

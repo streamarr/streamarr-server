@@ -285,6 +285,19 @@ class DeviceAdministrationServiceTest {
         .isInstanceOf(AuthorizationUnavailableException.class);
   }
 
+  @Test
+  @DisplayName("Should answer unavailable when visibility of the Household's Devices is undecided")
+  void shouldAnswerUnavailableWhenVisibilityOfHouseholdsDevicesIsUndecided() {
+    authorization.decideUnitWith(intent ->
+        intent instanceof Intent.ViewDeviceAdministration
+            ? new Decision.Failed<>(Decision.FailureCause.ENGINE_FAILURE)
+            : new Decision.Denied<>(Decision.DenialReason.POLICY));
+    var currentIdentity = identity();
+
+    assertThatThrownBy(() -> service.blockEsn(currentIdentity, householdId, "esn-1", "stolen"))
+        .isInstanceOf(AuthorizationUnavailableException.class);
+  }
+
   private DeviceRegistration activeRegistration(String esn) {
     return registrations.save(
         DeviceRegistration.builder()
