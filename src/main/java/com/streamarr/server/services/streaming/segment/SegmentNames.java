@@ -73,7 +73,8 @@ public final class SegmentNames {
     return OptionalInt.of(Integer.parseInt(matcher.group(1)));
   }
 
-  private static String basename(String segmentName) {
+  /** The name of a segment without the directory of its variant or audio rendition. */
+  public static String basename(@NonNull String segmentName) {
     var slashIdx = segmentName.lastIndexOf('/');
     if (slashIdx < 0) {
       return segmentName;

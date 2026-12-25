@@ -106,6 +106,10 @@ final class StartDecider {
     return Optional.empty();
   }
 
+  boolean hasConnectedWorker() {
+    return !connectedWorkers.verifiedVideoCodecFamiliesByWorker().isEmpty();
+  }
+
   /** Refuses a planned start for which no eligible worker has room any more. */
   CreateStreamSessionRejection refuseWhenNoEligibleWorkerHasRoom() {
     return refuseForLackOfCapacity(CapacityRefusal.NO_FREE_WORKER_SLOT);
@@ -294,7 +298,9 @@ final class StartDecider {
       CreateStreamSessionCommand command,
       TranscodeDecisionRequest request,
       StartDecision.Hls copy) {
-    if (!copy.variants().isEmpty() || request.viewerLimits().quality() != VideoQuality.AUTO) {
+    if (!copy.variants().isEmpty()
+        || command.copyPlaysOverTheUploadBudget()
+        || request.viewerLimits().quality() != VideoQuality.AUTO) {
       return copy;
     }
 
@@ -313,12 +319,14 @@ final class StartDecider {
         .flatMap(admission -> encodePlan(command, withoutTheCopy, admission));
   }
 
+  // This encode continues no earlier one, so it is free to choose another codec family and range.
   // What failed in a lower variant beside the copy stays out, in software too (ADR 0086).
   private TranscodeDecisionRequest withoutTheCopy(
       CreateStreamSessionCommand command, TranscodeDecisionRequest request) {
     var encodeOnly =
         withEncodersFreeNow(request).toBuilder()
             .copyRefusal(Optional.of(DecisionReason.BITRATE_ABOVE_UPLOAD_BUDGET))
+            .softwareContinuation(Optional.empty())
             .build();
     return command.failedLowerVariant().map(encodeOnly::without).orElse(encodeOnly);
   }

@@ -143,6 +143,11 @@ public final class FakeStreamingService implements StreamingService {
   }
 
   @Override
+  public boolean hasConnectedWorker() {
+    return true;
+  }
+
+  @Override
   public Collection<StreamSession> getAllSessions() {
     return registry.findAll();
   }

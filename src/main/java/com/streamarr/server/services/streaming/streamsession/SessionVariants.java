@@ -1,5 +1,6 @@
 package com.streamarr.server.services.streaming.streamsession;
 
+import com.streamarr.server.domain.streaming.ExecutionTargetId;
 import com.streamarr.server.domain.streaming.StreamSession;
 import com.streamarr.server.exceptions.TranscodeException;
 import com.streamarr.server.services.streaming.LeftVariantStop;
@@ -173,6 +174,24 @@ final class SessionVariants {
         media.label(),
         media.id());
     return true;
+  }
+
+  /**
+   * Whether {@link #stopLeft} may free a job slot on one of the workers. It reads without the
+   * session mutex, so a left variant that stops at this moment counts too.
+   */
+  boolean mayFreeAJobSlotOnOneOf(Set<ExecutionTargetId> workers, VariantMedia requested) {
+    var session = requested.session();
+    return runs(requested)
+        && leftVariant(session)
+            .filter(label -> !session.decisionOf(label).transcodeMode().copiesVideo())
+            .filter(label ->
+                dispatch
+                    .getJobAttemptControl()
+                    .runningExecutionTarget(requested.registration(), label)
+                    .map(workers::contains)
+                    .orElse(true))
+            .isPresent();
   }
 
   // Only a running attempt on a usable worker can release a job slot or copy place.

@@ -92,6 +92,9 @@ public interface StreamingService {
   boolean evictSessionIfLastAccessedBefore(
       StreamSessionRegistration registration, Instant cutoff, PlaybackSessionClose close);
 
+  /** Whether a connected worker can access the source, so that a stream session can start on it. */
+  boolean hasConnectedWorker();
+
   Collection<StreamSession> getAllSessions();
 
   int getActiveSessionCount();
