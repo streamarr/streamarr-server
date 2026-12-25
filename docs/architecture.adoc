@@ -258,6 +258,7 @@ When `NATS_URL` names a NATS server, bridges publish these events after they com
 * `streamarr.library.events`: library additions, removals and status changes, library item changes for every Profile, and library item counts (`LibraryEventBridge`).
 * `streamarr.probe.events`: the end of a probe attempt, which wakes the playback requests and scans that wait for that media file's probe (`ProbeEventBridge`).
 * `streamarr.profile.events`: a Profile's watch-state change, with a `Passport` that names the Account and Profile (`ProfileEventBridge`).
+* `streamarr.settings.events`: a server setting that a ServerAdmin changed, without its value (`ServerSettingsEventBridge`). When the upload budget turned on or off, the `UploadBudgetUseAnnouncer` announces its server instance's playback sessions over the internet again, because their `uploadBudgetUse` changed.
 * `streamarr.subtitle.events`: a finished subtitle extraction, which the `SubtitleExtractionAnnouncer` tells the media file's playback sessions about (`SubtitleEventBridge`).
 
 The message carries the identifiers of the change and the publishing server instance's random identifier.
@@ -265,6 +266,7 @@ Each server instance skips its own messages and hands the others to the same lis
 A server instance still delivers its own events directly to its subscribers, also while NATS is unavailable.
 A server instance that reconnects to NATS may have missed other instances' messages.
 `NatsFedSubscriptions` then ends the operations of each subscription field that NATS feeds with `SUBSCRIPTION_OVERFLOW`, and clients subscribe and query again.
+The `ServerSettingsEventBridge` then reads the upload budget setting again, and has the other server instances do the same, because they may have missed a change that was saved here.
 With NATS configured, even on one server instance, the owner's `playbackSessionChanged` operation follows the playback session from any server instance.
 The owner's `playbackSubtitleExtractionFinished` operation does too: when a finished subtitle extraction gives the current stream session text tracks, the server instance that holds the playback session publishes it on `streamarr.playback.<playbackSessionId>.subtitles`, and the subscribing server instance checks the owner and issues its own playback token.
 The server then does not complete the operation when the playback session ends.
