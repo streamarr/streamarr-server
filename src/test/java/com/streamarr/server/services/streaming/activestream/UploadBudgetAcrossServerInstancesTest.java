@@ -176,18 +176,19 @@ class UploadBudgetAcrossServerInstancesTest {
 
   @Test
   @DisplayName(
-      "Should count nothing for a playback session that is suspended here when another server"
-          + " instance's snapshot still carries it")
-  void shouldCountNothingForAPlaybackSessionSuspendedHereWhenAnotherSnapshotStillCarriesIt() {
+      "Should count a playback session as another server instance plays it when this one suspended"
+          + " the copy that it left here")
+  void shouldCountAPlaybackSessionAsAnotherInstancePlaysItWhenItsCopyHereIsSuspended() {
+    // 80% of 10 Mb/s leaves 3 Mb/s beside the copy that plays elsewhere, room for 480p and 360p.
     setInternetUploadMegabitsPerSecond(10);
     var moving = startPlaybackBuilder().playbackSessionId(UUID.randomUUID());
     elsewhere.play5MegabitCopy(moving);
-    here.suspend(here.play5MegabitCopy(moving));
+    here.suspend(here.playEncode(moving));
     var session = here.playEncode();
 
     here.receive(elsewhere.snapshot());
 
-    assertThat(here.listedVariants(session)).containsExactlyElementsOf(EVERY_VARIANT);
+    assertThat(here.listedVariants(session)).containsExactly("480p", "360p");
   }
 
   @Test

@@ -182,15 +182,16 @@ public class ServerUploadBudget implements UploadBudget {
 
   // Each other playback session counts once against a budget that is on, at the highest average
   // bitrate that a player requests from one of its counted stream sessions (ADR 0104). One that
-  // this server instance holds counts as it plays here, whatever another snapshot still says.
+  // counts here counts as it plays here, whatever another snapshot still says.
   private long countedBeside(StreamSession session) {
+    var countedHere =
+        runtimeRegistry.findAll().stream()
+            .filter(held -> useOf(held, true) == UploadBudgetUse.COUNTED)
+            .collect(
+                Collectors.toMap(
+                    StreamSession::getPlaybackSessionId, this::requestedAverage, Long::max));
     var averages = new HashMap<>(otherInstances.countedBitrates());
-    var heldHere = runtimeRegistry.findAll();
-    heldHere.forEach(held -> averages.remove(held.getPlaybackSessionId()));
-    heldHere.stream()
-        .filter(held -> useOf(held, true) == UploadBudgetUse.COUNTED)
-        .forEach(
-            held -> averages.merge(held.getPlaybackSessionId(), requestedAverage(held), Long::max));
+    averages.putAll(countedHere);
     averages.remove(session.getPlaybackSessionId());
     return averages.values().stream().mapToLong(Long::longValue).sum();
   }
