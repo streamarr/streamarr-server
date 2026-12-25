@@ -1888,6 +1888,56 @@ class ProducerLifecycleServiceTest {
     assertThat(transcodeExecutor.isRunning(reg(donorId), "480p")).isTrue();
   }
 
+  @Test
+  @DisplayName(
+      "Should stop another stream session's left copy only for a video request when a copy was"
+          + " refused before the player requested media")
+  void shouldStopAnotherSessionsLeftCopyOnlyForAVideoRequestWhenACopyWasRefusedBeforeMedia() {
+    transcodeExecutor.limitCopies(ExecutionTargetId.LOCAL, 2);
+    var donor = defaultLadderSessionBuilder().transcodeDecision(remuxDecision()).build();
+    lifecycle.register(donor);
+    lifecycle.startListedVariant(donor, firstListedVariant(donor));
+    var donorRegistration = donor.getRegistration();
+    lifecycle.completeVariantSwitch(
+        lifecycle.prepareRequestedVariant(donorRegistration, "480p", "480p/segment0.m4s"));
+    lifecycle.prepareRequestedVariant(donorRegistration, "1080p", "1080p/segment1.m4s");
+    var refused = startedSession().getRegistration();
+    var init =
+        earliestArrivingSegmentRequestBuilder()
+            .registration(refused)
+            .variantLabel(StreamSession.defaultVariant())
+            .segmentName("init.mp4");
+
+    recover(init.audioRenditionStreamIndex(OptionalInt.of(1)).build());
+
+    assertThat(transcodeExecutor.isRunning(donorRegistration, "480p")).isTrue();
+
+    recover(init.audioRenditionStreamIndex(OptionalInt.empty()).build());
+
+    assertThat(transcodeExecutor.isRunning(donorRegistration, "480p")).isFalse();
+    assertThat(transcodeExecutor.isRunning(refused, StreamSession.defaultVariant())).isTrue();
+  }
+
+  @Test
+  @DisplayName(
+      "Should keep another stream session's left variant when a worker refuses at its maximum a"
+          + " variant that the server did not start before the player requested media")
+  void shouldKeepAnotherSessionsLeftVariantWhenAWorkerRefusesAVariantThatTheServerDidNotStart() {
+    var donor = startedLadderSession().getRegistration();
+    lifecycle.completeVariantSwitch(
+        lifecycle.prepareRequestedVariant(donor, "480p", "480p/segment0.m4s"));
+    lifecycle.prepareRequestedVariant(donor, "1080p", "1080p/segment1.m4s");
+    var session = startedLadderSession();
+    var registration = session.getRegistration();
+    assertThat(session.getVariantHandles()).containsOnlyKeys("480p");
+    transcodeExecutor.limitEncodes(ExecutionTargetId.LOCAL, 3);
+
+    recover(lifecycle.prepareRequestedVariant(registration, "1080p", "1080p/init.mp4"));
+
+    assertThat(transcodeExecutor.isRunning(registration, "1080p")).isFalse();
+    assertThat(transcodeExecutor.isRunning(donor, "480p")).isTrue();
+  }
+
   private Duration timeUntilStall(StreamSession session) {
     return lifecycle.timeUntilStall(session.getRegistration(), StreamSession.defaultVariant());
   }
