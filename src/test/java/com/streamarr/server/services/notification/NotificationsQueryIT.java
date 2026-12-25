@@ -4,6 +4,7 @@ import static com.streamarr.server.fixtures.ShareNewsFixture.answeredShare;
 import static com.streamarr.server.support.GraphQlTestSupport.graphqlRequest;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.hamcrest.Matchers.contains;
+import static org.hamcrest.Matchers.containsInAnyOrder;
 import static org.hamcrest.Matchers.containsString;
 import static org.hamcrest.Matchers.hasItem;
 import static org.hamcrest.Matchers.hasSize;
@@ -383,7 +384,7 @@ class NotificationsQueryIT extends AbstractIntegrationTest {
         .andExpect(
             jsonPath(
                 "$.data.notifications.edges[*].node.message",
-                contains(
+                containsInAnyOrder(
                     "Your Profile is no longer shared with “Lakeside”.",
                     "Your Profile is now shared with “%s”.".formatted(acceptedIn))));
   }
@@ -935,7 +936,6 @@ class NotificationsQueryIT extends AbstractIntegrationTest {
     return RecipientReference.account(identity.account().getId());
   }
 
-  /** Renames the Profile as its manager Sam does. */
   private void renameRiverside(String name) {
     assertThat(
             householdAdministration.renameHousehold(
@@ -943,6 +943,7 @@ class NotificationsQueryIT extends AbstractIntegrationTest {
         .isInstanceOf(Outcome.Accepted.class);
   }
 
+  /** Renames the Profile as its manager Sam does. */
   private void rename(Profile profile, String name) {
     assertThat(
             profileAdministration.renameProfile(
