@@ -6,28 +6,31 @@ import java.util.Optional;
 /** The words the Notifications' lines share. */
 final class NotificationLines {
 
+  private static final int ZERO_WIDTH_NON_JOINER = 0x200C;
+  private static final int ZERO_WIDTH_JOINER = 0x200D;
+
   private NotificationLines() {}
 
   /**
-   * A name a person chose, in quotation marks. It cannot pass for the line's own words or reorder
-   * them: its double quotation marks become single, and its control, format and line separator
-   * characters are left out.
+   * A name a person chose, in quotation marks that it cannot close: its own double ones become
+   * single. Its control, format and line separator characters are left out, so it cannot reorder or
+   * break the line, except the joiners that emoji and some scripts need.
    */
   static String quoted(String name) {
-    var printable = new StringBuilder();
+    var shown = new StringBuilder();
     name.codePoints()
-        .filter(codePoint ->
-            switch (Character.getType(codePoint)) {
-              case Character.CONTROL,
-                  Character.FORMAT,
-                  Character.LINE_SEPARATOR,
-                  Character.PARAGRAPH_SEPARATOR ->
-                  false;
-              default -> true;
-            })
+        .filter(NotificationLines::isShown)
         .map(NotificationLines::insideQuotation)
-        .forEach(printable::appendCodePoint);
-    return "“" + printable + "”";
+        .forEach(shown::appendCodePoint);
+    return "“" + shown + "”";
+  }
+
+  private static boolean isShown(int codePoint) {
+    return switch (Character.getType(codePoint)) {
+      case Character.CONTROL, Character.LINE_SEPARATOR, Character.PARAGRAPH_SEPARATOR -> false;
+      case Character.FORMAT -> codePoint == ZERO_WIDTH_JOINER || codePoint == ZERO_WIDTH_NON_JOINER;
+      default -> true;
+    };
   }
 
   private static int insideQuotation(int codePoint) {

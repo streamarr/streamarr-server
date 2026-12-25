@@ -12,6 +12,7 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.Arguments;
 import org.junit.jupiter.params.provider.MethodSource;
+import org.junit.jupiter.params.provider.ValueSource;
 
 @Tag("UnitTest")
 @DisplayName("Sharing Notification Lines Tests")
@@ -20,6 +21,8 @@ class SharingNotificationLinesTest {
   private static final String RIGHT_TO_LEFT_OVERRIDE = Character.toString(0x202E);
   private static final String LINE_SEPARATOR = Character.toString(0x2028);
   private static final String PARAGRAPH_SEPARATOR = Character.toString(0x2029);
+  private static final String FAMILY_EMOJI = "👨\u200D👩\u200D👧";
+  private static final String PERSIAN_WORD_WITH_NON_JOINER = "خانه\u200Cها";
   private static final Optional<RequestResolution> WAITING = Optional.empty();
 
   @ParameterizedTest(name = "{0}")
@@ -174,6 +177,18 @@ class SharingNotificationLinesTest {
             "a line separator and a paragraph separator",
             "Riverside" + LINE_SEPARATOR + PARAGRAPH_SEPARATOR + "Reset your password",
             "Your Profile is now shared with “RiversideReset your password”."));
+  }
+
+  @ParameterizedTest
+  @ValueSource(strings = {FAMILY_EMOJI, PERSIAN_WORD_WITH_NON_JOINER})
+  @DisplayName("Should keep the joiners of a name when its emoji or its script needs them")
+  void shouldKeepTheJoinersOfANameWhenItsEmojiOrItsScriptNeedsThem(String householdName) {
+    var snapshot =
+        new ProfileShareAnsweredSnapshot(
+            "Kai", householdName, ProfileShareReader.PROFILE_ACCOUNT, ProfileShareAnswer.ACCEPTED);
+
+    assertThat(snapshot.line(WAITING))
+        .isEqualTo("Your Profile is now shared with “%s”.".formatted(householdName));
   }
 
   private static ProfileShareAnsweredSnapshot answered(
