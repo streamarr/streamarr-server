@@ -10,8 +10,8 @@ import static com.streamarr.server.services.streaming.playbacksession.LowerVaria
 import static com.streamarr.server.services.streaming.playbacksession.LowerVariantPlayback.hevcNvenc;
 import static com.streamarr.server.services.streaming.playbacksession.LowerVariantPlayback.sessionOf;
 import static com.streamarr.server.services.streaming.playbacksession.LowerVariantPlayback.terminalFailure;
+import static com.streamarr.server.services.streaming.playbacksession.LowerVariantPlayback.withAnImageTrack;
 import static com.streamarr.server.services.streaming.playbacksession.LowerVariantPlayback.x265;
-import static com.streamarr.server.services.streaming.streamsession.ImageSubtitleSessions.subtitleTrack;
 import static com.streamarr.server.support.OutcomeTestSupport.accepted;
 import static org.assertj.core.api.Assertions.assertThat;
 
@@ -20,16 +20,13 @@ import com.streamarr.server.domain.streaming.ExecutionTargetId;
 import com.streamarr.server.domain.streaming.MediaProbe;
 import com.streamarr.server.domain.streaming.QualityVariant;
 import com.streamarr.server.domain.streaming.StreamSession;
-import com.streamarr.server.domain.streaming.StreamSessionSubtitles;
 import com.streamarr.server.domain.streaming.TranscodeDecision;
 import com.streamarr.server.domain.streaming.TranscodeFailure;
 import com.streamarr.server.domain.streaming.VideoRange;
 import com.streamarr.server.domain.streaming.WorkerVerifiedEncoder;
 import com.streamarr.server.fakes.FakeTranscodeExecutor;
-import com.streamarr.server.fixtures.ProbeFixture;
 import com.streamarr.server.services.streaming.CreateStreamSessionRejection;
 import com.streamarr.server.services.streaming.events.RequestedVariantHardwareEncoderFailedEvent;
-import java.time.Duration;
 import java.util.ArrayDeque;
 import java.util.List;
 import java.util.OptionalInt;
@@ -61,11 +58,6 @@ class CopyAfterASoftwareContinuationTest {
   private final LowerVariantPlayback server = new LowerVariantPlayback(formatAttempts::add);
   private final FakeTranscodeExecutor workers = server.getWorkers();
   private final PlaybackSessionService playback = server.getPlayback();
-  private final SubtitleTrackSwitcher subtitles =
-      new SubtitleTrackSwitcher(
-          playback,
-          new ReplacementSubtitleTracks(
-              (_, _) -> StreamSessionSubtitles.none(), server.getMediaFiles()));
   private final StartPlaybackSessionCommand command = server.startAuto(clientThatPlaysEveryRange());
 
   @BeforeEach
@@ -191,16 +183,7 @@ class CopyAfterASoftwareContinuationTest {
 
   private PlaybackSessionSnapshot switchSubtitle(
       PlaybackSessionSnapshot playing, OptionalInt position) {
-    var switched =
-        accepted(
-            subtitles.switchSubtitleTrack(
-                SwitchPlaybackSubtitleTrackCommand.builder()
-                    .playbackSessionId(playing.playbackSessionId())
-                    .streamSessionId(playing.currentFormatAttempt().streamSessionId())
-                    .identity(command.identity())
-                    .position(Duration.ofSeconds(90))
-                    .subtitleTrackPosition(position)
-                    .build()));
+    var switched = server.switchSubtitle(playing, command, position);
     runEveryFormatAttempt();
     return switched;
   }
@@ -234,13 +217,5 @@ class CopyAfterASoftwareContinuationTest {
 
   private static MediaProbe anH264Source() {
     return withAnImageTrack(defaultProbeBuilder().audioChannels(OptionalInt.of(2)).build());
-  }
-
-  private static MediaProbe withAnImageTrack(MediaProbe source) {
-    var videoAndAudio = ProbeFixture.completeProbe(source).streams();
-    var imageTrack = subtitleTrack("hdmv_pgs_subtitle").index(videoAndAudio.size()).build();
-    return source.toBuilder()
-        .streams(Stream.concat(videoAndAudio.stream(), Stream.of(imageTrack)).toList())
-        .build();
   }
 }
