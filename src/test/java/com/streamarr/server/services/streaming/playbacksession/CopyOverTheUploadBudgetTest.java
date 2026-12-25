@@ -16,11 +16,13 @@ import com.streamarr.server.domain.streaming.DecisionReason;
 import com.streamarr.server.domain.streaming.DolbyVisionProfile;
 import com.streamarr.server.domain.streaming.ExecutionTargetId;
 import com.streamarr.server.domain.streaming.UploadBudgetCause;
+import com.streamarr.server.domain.streaming.VideoEncodeFeature;
 import com.streamarr.server.domain.streaming.VideoQuality;
 import com.streamarr.server.domain.streaming.VideoRange;
 import com.streamarr.server.fakes.FakeTranscodeExecutor;
 import java.util.List;
 import java.util.OptionalInt;
+import java.util.Set;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Tag;
@@ -178,6 +180,31 @@ class CopyOverTheUploadBudgetTest {
     assertThat(returned.trackSwitchFailure()).contains(SwitchedTrack.SUBTITLE);
     assertThat(sessionOf(returned).getVideoRange()).isEqualTo(VideoRange.PQ);
     assertThat(returned.formatChange()).isEmpty();
+    assertThat(returned.formatChangeCause()).isEmpty();
+  }
+
+  // The burned-in image subtitle needs an encode whatever the budget is. The worker still writes no
+  // PQ when the earlier track returns, and the player's report excludes H.264.
+  @Test
+  @DisplayName(
+      "Should name no upload budget for HDR_NOT_KEPT when a subtitle switch's SDR encode fails and"
+          + " the earlier track returns in SDR without the budget")
+  void shouldNameNoBudgetForHdrNotKeptWhenTheTrackBeforeAFailedSwitchReturnsInSdrWithoutIt() {
+    var h264 = encoder("h264", "libx264");
+    server.letTheWorkerEncodeOnlyWith(x265(EVERY_ENCODE_FEATURE), h264);
+    server.getProbes().setDefaultProbe(withAnImageTrack(hevc(CompatibleBase.PQ)));
+    var copy = accepted(playback.start(command));
+    var burnedIn = server.switchSubtitle(copy, command, OptionalInt.of(0));
+    server.letTheWorkerEncodeOnlyWith(x265(Set.of(VideoEncodeFeature.BURN_IN_PGS)), h264);
+    var switched = server.switchSubtitle(burnedIn, command, OptionalInt.empty());
+    var sdr = server.snapshotOf(switched, command);
+
+    var returned = server.rejectCurrentFormatAttempt(sdr, command);
+
+    assertThat(sdr.formatChangeCause()).contains(new UploadBudgetCause(11));
+    assertThat(returned.trackSwitchFailure()).contains(SwitchedTrack.SUBTITLE);
+    assertThat(sessionOf(returned).getVideoRange()).isEqualTo(VideoRange.SDR);
+    assertThat(returned.formatChange()).contains(PlaybackFormatChange.HDR_NOT_KEPT);
     assertThat(returned.formatChangeCause()).isEmpty();
   }
 }

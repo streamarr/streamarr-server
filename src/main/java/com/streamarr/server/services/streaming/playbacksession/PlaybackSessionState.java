@@ -577,14 +577,14 @@ record PlaybackSessionState(
   }
 
   // A failed switch names no format change (ADR 0106), so the format attempt after it takes back
-  // the HDR_NOT_KEPT that the switch's unplayed SDR named, unless it plays SDR as well.
+  // the HDR_NOT_KEPT that the switch's unplayed SDR named. When it plays SDR as well, it names
+  // HDR_NOT_KEPT with its own cause.
   private CurrentFormatAttempt.Ready namedByItsRange(
       CurrentFormatAttempt.Ready adopted, CurrentFormatAttempt.Pending start) {
-    if (decisions.playsSdrWhereHdrWasKept(origin.viewerChoseHdr())) {
-      return adopted.namingHdrNotKept();
-    }
-
-    return start.hdrNotKeptNeverPlayed() ? adopted.withoutHdrNotKept() : adopted;
+    var played = start.hdrNotKeptNeverPlayed() ? adopted.withoutHdrNotKept() : adopted;
+    return decisions.playsSdrWhereHdrWasKept(origin.viewerChoseHdr())
+        ? played.namingHdrNotKept()
+        : played;
   }
 
   // The next format attempt takes the current one's place and waits for its stream session.
