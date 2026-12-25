@@ -127,13 +127,12 @@ final class VariantDeliveryState {
   }
 
   /**
-   * Whether a connected target can run the variant and every such target failed it. A target that
-   * left no longer counts, and one that is full or refused the start has not failed it (ADR 0089).
+   * Whether the variant failed on every connected target that can run it, asked once {@link
+   * #nextTarget} finds none of them untried. A target that left no longer counts, and one that
+   * refused the start has not failed it (ADR 0089).
    */
-  boolean failedOnEvery(Set<ExecutionTargetId> eligible) {
-    return !eligible.isEmpty()
-        && attemptedSinceProgress.containsAll(eligible)
-        && Collections.disjoint(refusedSinceProgress, eligible);
+  boolean failedOnEvery(Set<ExecutionTargetId> tried) {
+    return !tried.isEmpty() && Collections.disjoint(refusedSinceProgress, tried);
   }
 
   /**
