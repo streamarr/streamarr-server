@@ -6,6 +6,7 @@ import com.streamarr.server.domain.streaming.RunningJobAttempt;
 import com.streamarr.server.domain.streaming.StreamSession;
 import com.streamarr.server.domain.streaming.StreamSessionRegistration;
 import com.streamarr.server.domain.streaming.TranscodeHandle;
+import com.streamarr.server.domain.streaming.TranscodeStatus;
 import com.streamarr.server.properties.StreamingProperties;
 import com.streamarr.server.services.streaming.RuntimeStreamSessionRegistry;
 import com.streamarr.server.services.streaming.SegmentRequest;
@@ -71,6 +72,10 @@ record VariantMedia(@NonNull StreamSession session, @NonNull String label, @NonN
 
   Optional<TranscodeHandle> handle() {
     return session.getVariantHandle(label);
+  }
+
+  boolean isSuspended() {
+    return handle().filter(handle -> handle.status() == TranscodeStatus.SUSPENDED).isPresent();
   }
 
   Optional<TranscodeHandle> current(UUID expected) {

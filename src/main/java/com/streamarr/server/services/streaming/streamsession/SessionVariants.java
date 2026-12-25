@@ -1,7 +1,6 @@
 package com.streamarr.server.services.streaming.streamsession;
 
 import com.streamarr.server.domain.streaming.StreamSession;
-import com.streamarr.server.domain.streaming.TranscodeStatus;
 import com.streamarr.server.exceptions.TranscodeException;
 import com.streamarr.server.services.streaming.LeftVariantStop;
 import com.streamarr.server.services.streaming.SegmentRequest;
@@ -77,7 +76,7 @@ final class SessionVariants {
     // A suspended variant holds no job slot. Until the requested variant has a job attempt, whose
     // start a worker can refuse, keep it so the player can resume it.
     playing
-        .filter(SessionVariants::isSuspended)
+        .filter(VariantMedia::isSuspended)
         .filter(_ -> requested.handle().isEmpty())
         .ifPresent(sibling -> kept.add(sibling.label()));
     var stopped = stopExcept(requested, kept);
@@ -96,13 +95,6 @@ final class SessionVariants {
     kept.add(label);
     switches.playlistPlaceHolder().ifPresent(kept::add);
     return kept;
-  }
-
-  private static boolean isSuspended(VariantMedia media) {
-    return media
-        .handle()
-        .filter(handle -> handle.status() == TranscodeStatus.SUSPENDED)
-        .isPresent();
   }
 
   void completeSwitch(VariantMedia media, SegmentRequest delivered) {
@@ -281,7 +273,7 @@ final class SessionVariants {
   // Recovery replaces a job attempt for a request of its variant. A variant that stays suspended
   // after the player resumed another one may never get a request, so it does not wait.
   private static boolean waitsForRecovery(VariantMedia media) {
-    return media.handle().isPresent() && !isSuspended(media);
+    return media.handle().isPresent() && !media.isSuspended();
   }
 
   private boolean runs(VariantMedia media) {
