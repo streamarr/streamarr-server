@@ -1092,6 +1092,7 @@ record PlaybackSessionState(
         .requestedChoice(origin.requestedChoice())
         .playbackChoice(current.choice().playbackChoice())
         .formatChange(current.choice().formatChange())
+        .formatChangeCause(current.choice().formatChangeCause())
         .offeredChoices(offer.choices())
         .imageSubtitleTracks(offer.imageSubtitleTracks())
         .chosenAudioTrackPosition(chosenAudio())

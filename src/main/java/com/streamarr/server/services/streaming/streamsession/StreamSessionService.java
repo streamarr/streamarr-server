@@ -7,6 +7,7 @@ import com.streamarr.server.domain.streaming.StreamDelivery;
 import com.streamarr.server.domain.streaming.StreamInfo;
 import com.streamarr.server.domain.streaming.StreamSession;
 import com.streamarr.server.domain.streaming.StreamSessionRegistration;
+import com.streamarr.server.domain.streaming.UploadBudgetCause;
 import com.streamarr.server.exceptions.AuthenticationRequiredException;
 import com.streamarr.server.exceptions.AuthorizationUnavailableException;
 import com.streamarr.server.exceptions.NoFreeJobSlotException;
@@ -173,7 +174,7 @@ public class StreamSessionService implements StreamingService {
 
   private Outcome<StreamSession, CreateStreamSessionRejection> startHls(
       NewStreamSession starting, StartDecision.Hls plan, UnaryOperator<StreamSession> firstStart) {
-    var session = plannedSession(starting, plan);
+    var session = plannedSession(starting.builder().get(), plan);
     // A refused stream session ID must leave its earlier stream session's state and producers
     // alone.
     producerLifecycle.register(session);
@@ -245,15 +246,20 @@ public class StreamSessionService implements StreamingService {
   // as two ladders do. When no encode can start, the copy plays over the budget (ADR 0104).
   private StreamSession startWithinTheBudget(
       NewStreamSession starting, StartDecision.LoneAutoCopy lone, StreamSession copy) {
-    if (!uploadBudget.exceedsTheRemainingShare(copy)) {
-      return startTheTopVariantThatTheBudgetKeeps(starting, lone.copy(), copy);
-    }
-
-    return lone.encodeInItsPlace()
-        .get()
-        .map(encode -> plannedSession(starting, encode))
+    return uploadBudget
+        .exceededBy(copy)
+        .flatMap(exceeded -> encodeInPlaceOf(lone, starting, exceeded))
         .filter(this::tryStartInPlaceOfItsCopy)
         .orElseGet(() -> startTheTopVariantThatTheBudgetKeeps(starting, lone.copy(), copy));
+  }
+
+  private Optional<StreamSession> encodeInPlaceOf(
+      StartDecision.LoneAutoCopy lone, NewStreamSession starting, UploadBudgetCause exceeded) {
+    return lone.encodeInItsPlace()
+        .get()
+        .map(encode ->
+            plannedSession(
+                starting.builder().get().uploadBudgetCause(Optional.of(exceeded)), encode));
   }
 
   private boolean tryStartInPlaceOfItsCopy(StreamSession encode) {
@@ -273,17 +279,16 @@ public class StreamSessionService implements StreamingService {
       return carryOut(next, starting);
     }
 
-    var session = plannedSession(starting, plan);
+    var session = plannedSession(starting.builder().get(), plan);
     return producerLifecycle.tryReplace(session)
         ? startRegistered(starting, plan, session, budgetedStart(starting, plan))
         : Outcome.rejected(new CreateStreamSessionRejection.TranscodeCapacityUnavailable());
   }
 
-  private StreamSession plannedSession(NewStreamSession starting, StartDecision.Hls plan) {
+  private StreamSession plannedSession(
+      StreamSession.StreamSessionBuilder builder, StartDecision.Hls plan) {
     var session =
-        starting
-            .builder()
-            .get()
+        builder
             .mediaProbe(plan.source())
             .fixedMediaEnd(plan.fixedMediaEnd())
             .transcodeDecision(plan.transcodeDecision())

@@ -1,7 +1,9 @@
 package com.streamarr.server.services.streaming.playlist;
 
 import com.streamarr.server.domain.streaming.StreamSession;
+import com.streamarr.server.domain.streaming.UploadBudgetCause;
 import com.streamarr.server.domain.streaming.UploadBudgetUse;
+import java.util.Optional;
 import java.util.OptionalLong;
 import java.util.Set;
 import java.util.UUID;
@@ -27,10 +29,10 @@ public interface UploadBudget {
   String topKeptVariant(StreamSession session);
 
   /**
-   * Whether the stream session counts against the budget now, and its first-listed variant averages
-   * more than the streams' share leaves beside the other playback sessions (ADR 0104).
+   * The budget that the stream session exceeds now: it counts, and its first-listed variant
+   * averages more than the streams' share leaves beside the other playback sessions (ADR 0104).
    */
-  boolean exceedsTheRemainingShare(StreamSession session);
+  Optional<UploadBudgetCause> exceededBy(StreamSession session);
 
   /** Whether the stream session counts against the budget now, and why it does not. */
   UploadBudgetUse useOf(StreamSession session);

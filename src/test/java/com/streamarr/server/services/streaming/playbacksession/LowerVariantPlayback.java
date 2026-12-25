@@ -119,7 +119,10 @@ final class LowerVariantPlayback {
       new FakeRuntimeStreamSessionRegistry();
 
   private final SimpleMeterRegistry meters = new SimpleMeterRegistry();
+
+  @Getter
   private final ServerSettingsService settings = ServerSettingsFixture.defaultServerSettings();
+
   private final ServerUploadBudget uploadBudget;
   private final SubtitleTrackSwitcher subtitles;
 

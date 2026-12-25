@@ -13,6 +13,7 @@ import com.streamarr.server.domain.streaming.ProbeError;
 import com.streamarr.server.domain.streaming.ReplacementAudioTrack;
 import com.streamarr.server.domain.streaming.SourceContainer;
 import com.streamarr.server.domain.streaming.TranscodeMode;
+import com.streamarr.server.domain.streaming.UploadBudgetCause;
 import com.streamarr.server.domain.streaming.UploadBudgetUse;
 import com.streamarr.server.domain.streaming.VideoQuality;
 import com.streamarr.server.domain.streaming.VideoRange;
@@ -46,7 +47,8 @@ class PlaybackSessionMessagesTest {
   void shouldReadBackEveryValueOfAPlaybackSessionWhenItsChangeTravelsAsAMessage() {
     var details =
         playbackSession()
-            .formatChange(Optional.of(PlaybackFormatChange.DOLBY_VISION_STRIPPED))
+            .formatChange(Optional.of(PlaybackFormatChange.HDR_NOT_KEPT))
+            .formatChangeCause(Optional.of(new UploadBudgetCause(40)))
             .offeredChoices(List.of(VideoQuality.values()))
             .imageSubtitleTracks(
                 List.of(
@@ -320,6 +322,7 @@ class PlaybackSessionMessagesTest {
         .requestedChoice(VideoQuality.ORIGINAL)
         .playbackChoice(VideoQuality.FULL_HD_1080P)
         .formatChange(Optional.empty())
+        .formatChangeCause(Optional.empty())
         .offeredChoices(List.of())
         .imageSubtitleTracks(List.of())
         .currentFormatAttempt(new PlaybackSessionDetails.FormatAttempt.Pending(UUID.randomUUID()))
