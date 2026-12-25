@@ -132,9 +132,10 @@ class UploadBudgetSettingIT extends AbstractIntegrationTest {
 
   @Test
   @DisplayName(
-      "Should reject the change at internetUploadMegabitsPerSecond and keep the budget off when the"
-          + " upload speed is below the range")
-  void shouldRejectTheChangeAndKeepTheBudgetOffWhenTheSpeedIsBelowTheRange() throws Exception {
+      "Should reject the change at internetUploadMegabitsPerSecond, tell the range and keep the"
+          + " budget off when the upload speed is below the range")
+  void shouldRejectTheChangeTellTheRangeAndKeepTheBudgetOffWhenTheSpeedIsBelowTheRange()
+      throws Exception {
     mockMvc
         .perform(
             graphqlRequest(
@@ -142,7 +143,7 @@ class UploadBudgetSettingIT extends AbstractIntegrationTest {
                 """
                 mutation { changeUploadBudget(input: {internetUploadMegabitsPerSecond: 0}) {
                   uploadBudgetSetting { internetUploadMegabitsPerSecond }
-                  userErrors { __typename ... on InputMutationError { inputPath } } } }
+                  userErrors { __typename ... on InputMutationError { message inputPath } } } }
                 """))
         .andExpect(status().isOk())
         .andExpect(jsonPath("$.errors").doesNotExist())
@@ -150,6 +151,10 @@ class UploadBudgetSettingIT extends AbstractIntegrationTest {
         .andExpect(
             jsonPath("$.data.changeUploadBudget.userErrors[0].__typename")
                 .value("UploadBudgetOutOfRangeError"))
+        .andExpect(
+            jsonPath("$.data.changeUploadBudget.userErrors[0].message")
+                .value(
+                    "Enter an upload speed from 1 to 10,000 Mb/s, or turn the upload budget off."))
         .andExpect(
             jsonPath("$.data.changeUploadBudget.userErrors[0].inputPath[0]")
                 .value("internetUploadMegabitsPerSecond"));
