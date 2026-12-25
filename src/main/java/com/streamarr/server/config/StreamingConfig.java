@@ -25,6 +25,7 @@ import com.streamarr.server.services.streaming.local.FileStoreSegmentFolderSpace
 import com.streamarr.server.services.streaming.local.InMemoryStreamSessionRegistry;
 import com.streamarr.server.services.streaming.local.LocalSegmentStore;
 import com.streamarr.server.services.streaming.local.SegmentFolderLeftovers;
+import com.streamarr.server.services.streaming.playbacksession.OtherHolders;
 import com.streamarr.server.services.streaming.playbacksession.PlaybackSessionService;
 import com.streamarr.server.services.streaming.playbacksession.ReplacementSubtitleTracks;
 import com.streamarr.server.services.streaming.playbacksession.SubtitleExtractionAnnouncer;
@@ -187,11 +188,13 @@ public class StreamingConfig {
   public UploadBudgetUseAnnouncer uploadBudgetUseAnnouncer(
       ServerSettingsService serverSettings,
       PlaybackSessionService playbackSessions,
+      OtherHolders otherHolders,
       ApplicationEventPublisher eventPublisher,
       ContainedFailureMetrics containedFailures) {
     return UploadBudgetUseAnnouncer.builder()
         .serverSettings(serverSettings)
         .playbackSessions(playbackSessions)
+        .otherHolders(otherHolders)
         .eventPublisher(eventPublisher)
         .containedFailures(containedFailures)
         .build();

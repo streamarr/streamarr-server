@@ -2,6 +2,7 @@ package com.streamarr.server.services.streaming.activestream;
 
 import com.streamarr.server.services.streaming.events.ActiveStreamSnapshotChangedEvent;
 import com.streamarr.server.services.streaming.events.ProducedRangeMayHaveMovedEvent;
+import com.streamarr.server.services.streaming.playbacksession.OtherHolders;
 import com.streamarr.server.services.streaming.streamsession.OtherServerInstancesStreams;
 import java.time.Clock;
 import java.time.Duration;
@@ -25,7 +26,7 @@ import org.springframework.stereotype.Component;
  */
 @Component
 @RequiredArgsConstructor
-public class ActiveStreamSnapshots implements OtherServerInstancesStreams {
+public class ActiveStreamSnapshots implements OtherServerInstancesStreams, OtherHolders {
 
   /** How often each server instance publishes its snapshot while nothing changes. */
   static final String INTERVAL = "PT5S";
@@ -73,6 +74,16 @@ public class ActiveStreamSnapshots implements OtherServerInstancesStreams {
                 ActiveStreamState::playbackSessionId,
                 stream -> stream.countedBitrate().getAsLong(),
                 Long::max));
+  }
+
+  @Override
+  public boolean hold(@NonNull UUID playbackSessionId) {
+    return activeStream(playbackSessionId).isPresent();
+  }
+
+  @Override
+  public boolean count(@NonNull UUID playbackSessionId) {
+    return countedBitrates().containsKey(playbackSessionId);
   }
 
   Optional<ActiveStreamState> activeStream(@NonNull UUID playbackSessionId) {

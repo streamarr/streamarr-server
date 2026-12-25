@@ -1,14 +1,17 @@
 package com.streamarr.server.services.streaming.playbacksession;
 
 import com.streamarr.server.domain.streaming.NetworkRoute;
+import com.streamarr.server.domain.streaming.StreamSession;
 import com.streamarr.server.domain.streaming.StreamSessionRegistration;
 import com.streamarr.server.services.events.serversettings.ServerSettingChangedEvent;
 import com.streamarr.server.services.serversettings.ServerSettingsService;
 import com.streamarr.server.services.streaming.ContainedFailureMetrics;
 import com.streamarr.server.services.streaming.events.PlaybackSessionChangedEvent;
 import com.streamarr.server.services.streaming.events.StreamSessionSuspensionChangedEvent;
-import java.util.Optional;
+import java.util.UUID;
 import java.util.concurrent.Executor;
+import java.util.function.Predicate;
+import java.util.stream.Stream;
 import lombok.Builder;
 import lombok.NonNull;
 import lombok.extern.slf4j.Slf4j;
@@ -27,6 +30,7 @@ public class UploadBudgetUseAnnouncer {
 
   private final ServerSettingsService serverSettings;
   private final PlaybackSessionService playbackSessions;
+  private final OtherHolders otherHolders;
   private final ApplicationEventPublisher eventPublisher;
   private final ContainedFailureMetrics containedFailures;
   // On the thread that committed a change, listeners would still read the setting as its
@@ -37,11 +41,13 @@ public class UploadBudgetUseAnnouncer {
   UploadBudgetUseAnnouncer(
       @NonNull ServerSettingsService serverSettings,
       @NonNull PlaybackSessionService playbackSessions,
+      @NonNull OtherHolders otherHolders,
       @NonNull ApplicationEventPublisher eventPublisher,
       @NonNull ContainedFailureMetrics containedFailures,
       Executor announcementExecutor) {
     this.serverSettings = serverSettings;
     this.playbackSessions = playbackSessions;
+    this.otherHolders = otherHolders;
     this.eventPublisher = eventPublisher;
     this.containedFailures = containedFailures;
     this.announcementExecutor =
@@ -67,16 +73,17 @@ public class UploadBudgetUseAnnouncer {
    * started between two changes may show a use that no longer holds.
    */
   public void announceAfterASettingChange() {
+    // With both stream sessions suspended, neither instance knows which one the viewer left.
     announcementExecutor.execute(() ->
-        playbackSessions.activity().stream()
-            .filter(activity -> playedOverTheInternet(activity).isPresent())
-            .forEach(activity -> countAFailure(() -> announce(activity))));
+        playedOverTheInternet()
+            .filter(session -> !leftFor(otherHolders::hold, session))
+            .forEach(session -> countAFailure(() -> announce(session))));
   }
 
   private void announceASuspensionChange(StreamSessionRegistration registration) {
-    playbackSessions.activity().stream()
-        .filter(
-            activity -> playedOverTheInternet(activity).filter(registration::equals).isPresent())
+    playedOverTheInternet()
+        .filter(session -> session.getRegistration().equals(registration))
+        .filter(session -> !leftFor(otherHolders::count, session))
         .filter(_ -> serverSettings.uploadBudget().internetUploadMegabitsPerSecond().isPresent())
         .forEach(this::announce);
   }
@@ -90,15 +97,22 @@ public class UploadBudgetUseAnnouncer {
     }
   }
 
-  private void announce(PlaybackSessionActivity activity) {
-    eventPublisher.publishEvent(new PlaybackSessionChangedEvent(activity.playbackSessionId()));
+  private void announce(StreamSession session) {
+    eventPublisher.publishEvent(new PlaybackSessionChangedEvent(session.getPlaybackSessionId()));
   }
 
-  private static Optional<StreamSessionRegistration> playedOverTheInternet(
-      PlaybackSessionActivity activity) {
-    return activity.currentFormatAttempt() instanceof PlaybackFormatAttempt.Ready(var session)
-            && session.getNetworkRoute() == NetworkRoute.INTERNET
-        ? Optional.of(session.getRegistration())
-        : Optional.empty();
+  private Stream<StreamSession> playedOverTheInternet() {
+    return playbackSessions.activity().stream()
+        .map(PlaybackSessionActivity::currentFormatAttempt)
+        .filter(PlaybackFormatAttempt.Ready.class::isInstance)
+        .map(PlaybackFormatAttempt.Ready.class::cast)
+        .map(PlaybackFormatAttempt.Ready::session)
+        .filter(session -> session.getNetworkRoute() == NetworkRoute.INTERNET);
+  }
+
+  // The gateway can move a playback session, and this server instance then keeps the suspended
+  // stream session that it left. Its change would show viewers that one, not the one that plays.
+  private static boolean leftFor(Predicate<UUID> anotherInstance, StreamSession session) {
+    return session.isSuspended() && anotherInstance.test(session.getPlaybackSessionId());
   }
 }

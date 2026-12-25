@@ -127,6 +127,7 @@ final class StreamingServerInstance {
         UploadBudgetUseAnnouncer.builder()
             .serverSettings(settings)
             .playbackSessions(playback)
+            .otherHolders(snapshots)
             .eventPublisher(playbackChanges)
             .containedFailures(new ContainedFailureMetrics(meters))
             .announcementExecutor(Runnable::run)
@@ -137,6 +138,11 @@ final class StreamingServerInstance {
     if (event instanceof StreamSessionSuspensionChangedEvent changed) {
       announcer.onStreamSessionSuspensionChanged(changed);
     }
+  }
+
+  /** A ServerAdmin saved the upload budget, here or at another server instance. */
+  void announceASettingChange() {
+    announcer.announceAfterASettingChange();
   }
 
   /** The playback session changes that this server instance announced. */

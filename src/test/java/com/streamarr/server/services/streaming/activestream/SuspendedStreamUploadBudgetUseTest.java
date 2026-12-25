@@ -19,6 +19,7 @@ import com.streamarr.server.services.nats.NatsMessaging;
 import com.streamarr.server.services.nats.NatsSubject;
 import com.streamarr.server.services.serversettings.ServerSettingsService;
 import com.streamarr.server.services.streaming.events.PlaybackSessionChangedEvent;
+import java.time.Duration;
 import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
@@ -39,6 +40,7 @@ class SuspendedStreamUploadBudgetUseTest {
   private final MutableClock clock = new MutableClock();
   private final ServerSettingsService settings = defaultServerSettings();
   private final StreamingServerInstance server = new StreamingServerInstance(settings, clock);
+  private final StreamingServerInstance elsewhere = new StreamingServerInstance(settings, clock);
 
   @Test
   @DisplayName(
@@ -175,12 +177,116 @@ class SuspendedStreamUploadBudgetUseTest {
     assertThat(announced()).isEmpty();
   }
 
+  @Test
+  @DisplayName(
+      "Should announce nothing when the server instance that a playback session left suspends its"
+          + " copy")
+  void shouldAnnounceNothingWhenTheInstanceThatAPlaybackSessionLeftSuspendsItsCopy() {
+    turnTheBudgetOn();
+    var moving = startPlaybackBuilder().playbackSessionId(UUID.randomUUID());
+    var copy = server.play5MegabitCopy(moving);
+    elsewhere.playEncode(moving);
+    server.receive(elsewhere.snapshot());
+
+    server.suspend(copy);
+
+    assertThat(announced()).isEmpty();
+  }
+
+  @Test
+  @DisplayName(
+      "Should announce a moved playback session when the server instance that it moved to suspends"
+          + " it beside the suspended copy that it left")
+  void shouldAnnounceAMovedPlaybackSessionWhenTheInstanceThatItMovedToSuspendsItToo() {
+    turnTheBudgetOn();
+    var moving = startPlaybackBuilder().playbackSessionId(UUID.randomUUID());
+    elsewhere.suspend(elsewhere.play5MegabitCopy(moving));
+    var playing = server.playEncode(moving);
+    server.receive(elsewhere.snapshot());
+
+    server.suspend(playing);
+
+    assertThat(announced()).containsExactly(playing.getPlaybackSessionId());
+  }
+
+  @Test
+  @DisplayName(
+      "Should announce a moved playback session only where it plays when a ServerAdmin changes the"
+          + " upload budget")
+  void shouldAnnounceAMovedPlaybackSessionOnlyWhereItPlaysWhenTheUploadBudgetChanges() {
+    var moving = startPlaybackBuilder().playbackSessionId(UUID.randomUUID());
+    server.suspend(server.play5MegabitCopy(moving));
+    var playing = elsewhere.playEncode(moving);
+    server.receive(elsewhere.snapshot());
+    elsewhere.receive(server.snapshot());
+
+    server.announceASettingChange();
+    elsewhere.announceASettingChange();
+
+    assertThat(announced()).isEmpty();
+    assertThat(announcedBy(elsewhere)).containsExactly(playing.getPlaybackSessionId());
+  }
+
+  @Test
+  @DisplayName(
+      "Should announce nothing for a moved playback session when the server instance that it moved"
+          + " to suspended it too")
+  void shouldAnnounceNothingForAMovedPlaybackSessionWhenItIsSuspendedWhereItMovedToToo() {
+    var moving = startPlaybackBuilder().playbackSessionId(UUID.randomUUID());
+    server.suspend(server.play5MegabitCopy(moving));
+    elsewhere.suspend(elsewhere.playEncode(moving));
+    server.receive(elsewhere.snapshot());
+
+    server.announceASettingChange();
+
+    assertThat(announced()).isEmpty();
+  }
+
+  @Test
+  @DisplayName(
+      "Should announce the playback session when its stream session resumes here while another"
+          + " server instance's snapshot carries it")
+  void shouldAnnounceThePlaybackSessionWhenItResumesHereWhileAnotherSnapshotCarriesIt() {
+    turnTheBudgetOn();
+    var moving = startPlaybackBuilder().playbackSessionId(UUID.randomUUID());
+    var session = server.play5MegabitCopy(moving);
+    server.suspend(session);
+    server.playbackChanges().clear();
+    elsewhere.playEncode(moving);
+    server.receive(elsewhere.snapshot());
+
+    server.resume(session);
+
+    assertThat(announced()).containsExactly(session.getPlaybackSessionId());
+  }
+
+  @Test
+  @DisplayName(
+      "Should announce a suspended playback session when the snapshot of the other server instance"
+          + " that carried it expired")
+  void shouldAnnounceASuspendedPlaybackSessionWhenTheOtherInstancesSnapshotExpired() {
+    var moving = startPlaybackBuilder().playbackSessionId(UUID.randomUUID());
+    var session = server.play5MegabitCopy(moving);
+    server.suspend(session);
+    elsewhere.playEncode(moving);
+    server.receive(elsewhere.snapshot());
+    clock.advance(Duration.ofSeconds(15));
+
+    server.announceASettingChange();
+
+    assertThat(announced()).containsExactly(session.getPlaybackSessionId());
+  }
+
   private void turnTheBudgetOn() {
     settings.changeUploadBudget(accountScopedBuilder().build(), Optional.of(10));
   }
 
   private List<UUID> announced() {
-    return server.playbackChanges().getEventsOfType(PlaybackSessionChangedEvent.class).stream()
+    return announcedBy(server);
+  }
+
+  private static List<UUID> announcedBy(StreamingServerInstance instance) {
+    return instance.playbackChanges().getEventsOfType(PlaybackSessionChangedEvent.class).stream()
         .map(PlaybackSessionChangedEvent::playbackSessionId)
         .toList();
   }
