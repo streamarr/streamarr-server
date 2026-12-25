@@ -25,6 +25,7 @@ import com.streamarr.server.domain.LibraryOperationKind;
 import com.streamarr.server.domain.LibraryOperationRejection;
 import com.streamarr.server.domain.LibraryStatus;
 import com.streamarr.server.domain.NewLibraryOperation;
+import com.streamarr.server.domain.media.ContentRating;
 import com.streamarr.server.domain.media.Episode;
 import com.streamarr.server.domain.media.ImageRefreshMode;
 import com.streamarr.server.domain.media.ItemFailureReason;
@@ -81,6 +82,7 @@ import com.streamarr.server.services.authorization.Intent;
 import com.streamarr.server.services.concurrency.AdaptiveAdmissions;
 import com.streamarr.server.services.events.library.LibraryAddedEvent;
 import com.streamarr.server.services.events.library.LibraryItemRemovedEvent;
+import com.streamarr.server.services.events.library.LibraryItemUpdatedEvent;
 import com.streamarr.server.services.events.library.LibraryRemovedEvent;
 import com.streamarr.server.services.events.library.LibraryStatusChangedEvent;
 import com.streamarr.server.services.events.library.RecentlyAddedMediaChangedEvent;
@@ -3259,6 +3261,70 @@ class LibraryManagementServiceTest {
     assertThat(movie.getAddedAt()).isEqualTo(first);
     assertThat(recentlyAddedMediaChanges())
         .containsExactly(new RecentlyAddedMediaChangedEvent(savedLibraryId, movie.getId()));
+  }
+
+  @Test
+  @DisplayName("Should name a movie's former certification when a refresh or a deletion ends it")
+  void shouldNameFormerCertificationOfMovieWhenRefreshOrDeletionEndsIt() throws IOException {
+    amberHarborService()
+        .processDiscoveredFile(
+            savedLibraryId, harborVersion(createRootLibraryDirectory(), "1080p", Instant.EPOCH));
+    var movie = fakeMovieRepository.findAll().getFirst();
+    var mild = new ContentRating("MPAA", "PG", "US");
+    var strict = new ContentRating("MPAA", "R", "US");
+    movie.setContentRating(mild);
+    capturingEventPublisher.clear();
+    try (var run = artworkRequestService.openRun("refresh", ImageRefreshMode.PRESERVE)) {
+      var fresh =
+          Movie.builder()
+              .title(movie.getTitle())
+              .titleSort(movie.getTitleSort())
+              .contentRating(strict)
+              .build();
+      var metadata = MetadataFixture.<Movie>metadataResultBuilder().entity(fresh).build();
+      movieService.refreshMovieMetadata(movie, metadata, run);
+      movieService.refreshMovieMetadata(movie, metadata, run);
+    }
+
+    movieService.tryDeleteMovieById(movie.getId());
+
+    assertThat(recentlyAddedMediaChanges())
+        .containsExactly(
+            new RecentlyAddedMediaChangedEvent(savedLibraryId, movie.getId(), List.of(mild)));
+    assertThat(capturingEventPublisher.getEventsOfType(LibraryItemUpdatedEvent.class))
+        .extracting(LibraryItemUpdatedEvent::formerCertifications)
+        .containsExactly(List.of(mild), List.of(strict));
+    assertThat(capturingEventPublisher.getEventsOfType(LibraryItemRemovedEvent.class))
+        .extracting(LibraryItemRemovedEvent::formerCertifications)
+        .containsExactly(List.of(strict));
+  }
+
+  @Test
+  @DisplayName("Should name a series' former certification when a refresh or a deletion ends it")
+  void shouldNameFormerCertificationOfSeriesWhenRefreshOrDeletionEndsIt() throws IOException {
+    var library = fakeLibraryRepository.save(LibraryFixtureCreator.buildFakeSeriesLibrary());
+    relayService()
+        .processDiscoveredFile(library.getId(), relayFile(library, "S01E01", Instant.EPOCH));
+    var show = matchedSeries.findAll().getFirst();
+    var service = matchingSeriesService();
+    var strict = new ContentRating("TV Parental Guidelines", "TV-MA", "US");
+    capturingEventPublisher.clear();
+    try (var run = artworkRequestService.openRun("refresh", ImageRefreshMode.PRESERVE)) {
+      var fresh = Series.builder().titleSort(show.getTitleSort()).contentRating(strict).build();
+      service.refreshSeriesMetadata(
+          show, MetadataFixture.<Series>metadataResultBuilder().entity(fresh).build(), run);
+    }
+
+    service.deleteSeriesById(show.getId());
+
+    assertThat(recentlyAddedMediaChanges())
+        .containsExactly(new RecentlyAddedMediaChangedEvent(library.getId(), show.getId()));
+    assertThat(capturingEventPublisher.getEventsOfType(LibraryItemUpdatedEvent.class))
+        .extracting(LibraryItemUpdatedEvent::formerCertifications)
+        .containsExactly(List.of());
+    assertThat(capturingEventPublisher.getEventsOfType(LibraryItemRemovedEvent.class))
+        .extracting(LibraryItemRemovedEvent::formerCertifications)
+        .containsExactly(List.of(strict));
   }
 
   @Test

@@ -11,6 +11,7 @@ import com.streamarr.library.v1.LibraryItemAdded;
 import com.streamarr.library.v1.LibraryItemCountChanged;
 import com.streamarr.server.domain.Library;
 import com.streamarr.server.domain.LibraryStatus;
+import com.streamarr.server.domain.media.ContentRating;
 import com.streamarr.server.domain.media.MediaType;
 import com.streamarr.server.fakes.FakeLibraryRepository;
 import com.streamarr.server.fixtures.LibraryFixtureCreator;
@@ -161,6 +162,7 @@ class LibraryEventBridgeIT {
             .libraryId(UUID.randomUUID())
             .itemId(UUID.randomUUID())
             .kind(MediaType.SERIES)
+            .formerCertification(new ContentRating("TV Parental Guidelines", "TV-G", "US"))
             .build();
     var removals =
         recording(receiving.getContentsBroadcasters().getRemovals().register(removed.libraryId()));

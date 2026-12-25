@@ -8,6 +8,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.junit.jupiter.api.Assertions.assertAll;
 
 import com.google.protobuf.InvalidProtocolBufferException;
+import com.streamarr.library.v1.Certification;
 import com.streamarr.library.v1.LibraryAdded;
 import com.streamarr.library.v1.LibraryEvent;
 import com.streamarr.library.v1.LibraryItemAdded;
@@ -18,6 +19,7 @@ import com.streamarr.library.v1.LibraryRemoved;
 import com.streamarr.library.v1.LibraryStatusChanged;
 import com.streamarr.library.v1.RecentlyAddedMediaChanged;
 import com.streamarr.server.AbstractIntegrationTest;
+import com.streamarr.server.domain.media.ContentRating;
 import com.streamarr.server.domain.media.MediaFile;
 import com.streamarr.server.domain.media.MediaFileStatus;
 import com.streamarr.server.domain.media.MediaType;
@@ -92,6 +94,7 @@ import reactor.core.publisher.Flux;
 class NatsLibraryEventsIT extends AbstractIntegrationTest {
 
   private static final Duration BOUND = Duration.ofSeconds(5);
+  private static final ContentRating FORMER_CERTIFICATION = new ContentRating("MPAA", "PG", "US");
 
   @LocalServerPort private int port;
 
@@ -354,6 +357,7 @@ class NatsLibraryEventsIT extends AbstractIntegrationTest {
                     .itemId(ids.item())
                     .kind(MediaType.SERIES)
                     .audience(LibraryItemAudience.everyProfile())
+                    .formerCertification(FORMER_CERTIFICATION)
                     .build(),
             ids ->
                 LibraryEvent.newBuilder()
@@ -361,7 +365,8 @@ class NatsLibraryEventsIT extends AbstractIntegrationTest {
                         LibraryItemUpdated.newBuilder()
                             .setLibraryId(ids.library().toString())
                             .setItemId(ids.item().toString())
-                            .setKind(MEDIA_TYPE_SERIES))),
+                            .setKind(MEDIA_TYPE_SERIES)
+                            .addFormerCertifications(certificationMessage()))),
         new BridgedEvent(
             "library item removed",
             ids ->
@@ -369,6 +374,7 @@ class NatsLibraryEventsIT extends AbstractIntegrationTest {
                     .libraryId(ids.library())
                     .itemId(ids.item())
                     .kind(MediaType.MOVIE)
+                    .formerCertification(FORMER_CERTIFICATION)
                     .build(),
             ids ->
                 LibraryEvent.newBuilder()
@@ -376,16 +382,20 @@ class NatsLibraryEventsIT extends AbstractIntegrationTest {
                         LibraryItemRemoved.newBuilder()
                             .setLibraryId(ids.library().toString())
                             .setItemId(ids.item().toString())
-                            .setKind(MEDIA_TYPE_MOVIE))),
+                            .setKind(MEDIA_TYPE_MOVIE)
+                            .addFormerCertifications(certificationMessage()))),
         new BridgedEvent(
             "recently added media changed",
-            ids -> new RecentlyAddedMediaChangedEvent(ids.library(), ids.item()),
+            ids ->
+                new RecentlyAddedMediaChangedEvent(
+                    ids.library(), ids.item(), List.of(FORMER_CERTIFICATION)),
             ids ->
                 LibraryEvent.newBuilder()
                     .setRecentlyAddedMediaChanged(
                         RecentlyAddedMediaChanged.newBuilder()
                             .setLibraryId(ids.library().toString())
-                            .setItemId(ids.item().toString()))),
+                            .setItemId(ids.item().toString())
+                            .addFormerCertifications(certificationMessage()))),
         new BridgedEvent(
             "library item count changed",
             ids -> new LibraryItemCountChangedEvent(ids.library()),
@@ -432,6 +442,10 @@ class NatsLibraryEventsIT extends AbstractIntegrationTest {
   private static LibraryEvent.Builder libraryRemoved(UUID libraryId) {
     return LibraryEvent.newBuilder()
         .setLibraryRemoved(LibraryRemoved.newBuilder().setLibraryId(libraryId.toString()));
+  }
+
+  private static Certification certificationMessage() {
+    return Certification.newBuilder().setSystem("MPAA").setValue("PG").setCountry("US").build();
   }
 
   private static LibraryEvent.Builder itemCountChanged(UUID libraryId) {

@@ -1,5 +1,7 @@
 package com.streamarr.server.services;
 
+import static com.streamarr.server.domain.media.ContentRating.certificationsOf;
+
 import com.streamarr.server.domain.media.ArtworkSources;
 import com.streamarr.server.domain.media.ImageEntityType;
 import com.streamarr.server.domain.media.ImageRefreshMode;
@@ -101,7 +103,9 @@ public class MovieService {
         .map(movie -> {
           addedTimes.saveDeletedItem(movie);
           deleteMovies(List.of(movie));
-          events.publishEvent(LibraryItemRemovedEvent.of(movie, MediaType.MOVIE));
+          events.publishEvent(
+              LibraryItemRemovedEvent.of(
+                  movie, MediaType.MOVIE, certificationsOf(movie.getContentRating())));
           return true;
         })
         .orElse(false);
@@ -158,6 +162,7 @@ public class MovieService {
       Movie item, MetadataResult<Movie> metadataResult, ArtworkRun artworkRun) {
     var existing = movieRepository.findForUpdateById(item.getId()).orElseThrow();
     var previousTitle = existing.getTitleSort();
+    var formerCertifications = certificationsOf(existing.getContentRating());
     var fresh = metadataResult.entity();
 
     existing.setTitle(fresh.getTitle());
@@ -175,13 +180,17 @@ public class MovieService {
         .refresh(existing);
 
     var saved = movieRepository.saveAndFlush(existing);
-    if (AddedTimes.changesOrder(previousTitle, saved) && !saved.getFiles().isEmpty()) {
+    var isReRated = !formerCertifications.equals(certificationsOf(saved.getContentRating()));
+    var changesList = isReRated || AddedTimes.changesOrder(previousTitle, saved);
+    if (changesList && !saved.getFiles().isEmpty()) {
       events.publishEvent(
-          new RecentlyAddedMediaChangedEvent(saved.getLibrary().getId(), saved.getId()));
+          new RecentlyAddedMediaChangedEvent(
+              saved.getLibrary().getId(), saved.getId(), formerCertifications));
     }
 
     requestPrimaryArtwork(saved.getId(), metadataResult.imageSources(), artworkRun);
-    events.publishEvent(LibraryItemUpdatedEvent.forEveryProfile(saved, MediaType.MOVIE));
+    events.publishEvent(
+        LibraryItemUpdatedEvent.forEveryProfile(saved, MediaType.MOVIE, formerCertifications));
     return saved;
   }
 

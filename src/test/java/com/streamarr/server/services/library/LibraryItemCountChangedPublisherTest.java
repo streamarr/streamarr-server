@@ -132,7 +132,11 @@ class LibraryItemCountChangedPublisherTest {
   }
 
   private static LibraryItemRemovedEvent removed(UUID libraryId) {
-    return new LibraryItemRemovedEvent(libraryId, UUID.randomUUID(), MediaType.MOVIE);
+    return LibraryItemRemovedEvent.builder()
+        .libraryId(libraryId)
+        .itemId(UUID.randomUUID())
+        .kind(MediaType.MOVIE)
+        .build();
   }
 
   private static LibraryItemUpdatedEvent updatedForEveryProfile(UUID libraryId) {
