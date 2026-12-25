@@ -538,9 +538,7 @@ class NatsPlaybackSessionsIT extends AbstractIntegrationTest {
     private void keepASuspendedCopyOf(UUID playbackSessionId) {
       play(startPlaybackBuilder().playbackSessionId(playbackSessionId));
       var attempt = held.held(playbackSessionId).orElseThrow().snapshot().currentFormatAttempt();
-      ((PlaybackFormatAttempt.Ready) attempt)
-          .session()
-          .setHandle(mintHandle(1L, TranscodeStatus.SUSPENDED));
+      ((PlaybackFormatAttempt.Ready) attempt).session().suspend();
     }
 
     private void publishAChange(Object event) {

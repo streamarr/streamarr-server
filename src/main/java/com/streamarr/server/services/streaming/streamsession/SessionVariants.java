@@ -239,9 +239,9 @@ final class SessionVariants {
   }
 
   /**
-   * Starts the first of the variants that a served playlist lists, unless a listed one runs, and
-   * answers whether one runs afterward. Starts nothing for a suspended stream session, which does
-   * not count, or for a first variant whose job attempt waits for recovery (ADR 0104).
+   * Starts the first variant that a served playlist lists, unless a listed one runs. Answers
+   * whether one runs afterward. Starts none while the stream session waits for its player or the
+   * first variant's job attempt waits for recovery (ADR 0104).
    */
   boolean startTopListedUnlessOneRuns(VariantMedia top, List<String> listed) {
     var session = top.session();
@@ -251,7 +251,7 @@ final class SessionVariants {
       return true;
     }
 
-    if (session.startsAtOrPastMediaEnd() || session.isSuspended() || waitsForRecovery(top)) {
+    if (session.startsAtOrPastMediaEnd() || session.waitsForItsPlayer() || waitsForRecovery(top)) {
       return false;
     }
 

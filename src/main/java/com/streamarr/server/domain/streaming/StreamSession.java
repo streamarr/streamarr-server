@@ -116,6 +116,12 @@ public class StreamSession {
   @Builder.Default
   private final AtomicReference<String> signedDecisions = new AtomicReference<>();
 
+  // The statuses of the variants do not show this. The player can play stored segments while every
+  // variant is suspended, and it can leave a stream session that has no job attempt.
+  @Getter(lombok.AccessLevel.NONE)
+  @Builder.Default
+  private final AtomicBoolean waitsForItsPlayer = new AtomicBoolean();
+
   // Integer.MAX_VALUE until a completed job attempt reports where the source ended.
   @Getter(lombok.AccessLevel.NONE)
   @Builder.Default
@@ -294,9 +300,11 @@ public class StreamSession {
       @NonNull String variantLabel, @NonNull TranscodeHandle handle) {
     setVariantHandle(variantLabel, handle);
     setCurrentSegment(handle.startSequenceNumber());
+    waitsForItsPlayer.set(false);
   }
 
-  public void suspendActiveVariants() {
+  /** Suspends each active variant and waits for the player, also when no variant is active. */
+  public void suspend() {
     for (var entry : variantHandles.entrySet()) {
       var handle = entry.getValue();
       if (handle.status() != TranscodeStatus.ACTIVE) {
@@ -305,6 +313,13 @@ public class StreamSession {
 
       setVariantHandle(entry.getKey(), handle.withStatus(TranscodeStatus.SUSPENDED));
     }
+
+    waitsForItsPlayer.set(true);
+  }
+
+  /** The player requested a segment, whether the server stores it or has to produce it. */
+  public void playerRequestedASegment() {
+    waitsForItsPlayer.set(false);
   }
 
   /**
@@ -361,8 +376,12 @@ public class StreamSession {
                 status -> status == TranscodeStatus.SUSPENDED || status == TranscodeStatus.FAILED);
   }
 
-  public boolean hasActiveTranscodes() {
-    return variantHandles.values().stream().anyMatch(h -> h.status() == TranscodeStatus.ACTIVE);
+  /**
+   * Whether the server suspended the stream session and its player has requested no segment since.
+   * Such a stream session sends nothing and counts nothing against the upload budget (ADR 0104).
+   */
+  public boolean waitsForItsPlayer() {
+    return waitsForItsPlayer.get();
   }
 
   /**

@@ -202,7 +202,7 @@ public class ServerUploadBudget implements UploadBudget {
 
   private Stream<StreamSession> activeStreams(NetworkRoute route) {
     return runtimeRegistry.findAll().stream()
-        .filter(session -> !session.isSuspended())
+        .filter(session -> !session.waitsForItsPlayer())
         .filter(session -> session.getNetworkRoute() == route);
   }
 
@@ -217,7 +217,7 @@ public class ServerUploadBudget implements UploadBudget {
       return UploadBudgetUse.BUDGET_OFF;
     }
 
-    if (session.isSuspended()) {
+    if (session.waitsForItsPlayer()) {
       return UploadBudgetUse.SUSPENDED;
     }
 

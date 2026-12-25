@@ -2080,7 +2080,9 @@ class ProducerLifecycleServiceTest {
 
     assertThat(lifecycle.suspendIfLastAccessedBefore(ended, Instant.MAX)).isFalse();
 
-    assertThat(reuse.next().hasActiveTranscodes()).isTrue();
+    assertThat(reuse.next().getVariantHandles().values())
+        .extracting(TranscodeHandle::status)
+        .contains(TranscodeStatus.ACTIVE);
   }
 
   private record ReusedStreamSessionId(

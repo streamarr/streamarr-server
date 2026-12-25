@@ -73,6 +73,7 @@ class SessionReaperTest {
           serverSettingsRepository,
           _ -> {});
   private final SimpleMeterRegistry meters = new SimpleMeterRegistry();
+  private final FakeSegmentStore segments = new FakeSegmentStore();
   private FakeTranscodeExecutor executor;
   private FakeCreatingStreamingService streamingService;
   private PlaybackSessionService playback;
@@ -96,7 +97,7 @@ class SessionReaperTest {
     producerLifecycle =
         StreamingRigFixture.streamingRigBuilder()
             .transcodeExecutor(executor)
-            .segmentStore(new FakeSegmentStore())
+            .segmentStore(segments)
             .properties(properties)
             .runtimeRegistry(runtimeRegistry)
             .build()
@@ -388,8 +389,54 @@ class SessionReaperTest {
   }
 
   @Test
-  @DisplayName("Should not suspend session when handles are failed")
-  void shouldNotSuspendSessionWhenHandlesAreFailed() {
+  @DisplayName(
+      "Should wait for the player again when it left after it played on from stored segments")
+  void shouldWaitForThePlayerAgainWhenItLeftAfterItPlayedOnFromStoredSegments() {
+    var session = buildSession(clock.instant().minusSeconds(120));
+    streamingService.addSession(session);
+    reaper.reapSessions();
+    segments.addSegment(session.getRegistration(), "segment0.m4s", new byte[] {1});
+    producerLifecycle.prepareRequestedVariant(
+        session.getRegistration(), StreamSession.defaultVariant(), "segment0.m4s");
+    assertThat(session.waitsForItsPlayer()).isFalse();
+
+    reaper.reapSessions();
+
+    assertThat(session.waitsForItsPlayer()).isTrue();
+  }
+
+  @Test
+  @DisplayName(
+      "Should wait for the player when a stream session without a job attempt gets no request")
+  void shouldWaitForThePlayerWhenAStreamSessionWithoutAJobAttemptGetsNoRequest() {
+    var withoutAVariant = StreamSessionFixture.defaultSessionBuilder().build();
+    withoutAVariant.setLastAccessedAt(clock.instant().minusSeconds(120));
+    var failed = buildSession(clock.instant().minusSeconds(120));
+    failed.setHandle(StreamSessionFixture.mintHandle(1L, TranscodeStatus.FAILED));
+    streamingService.addSession(withoutAVariant);
+    streamingService.addSession(failed);
+
+    reaper.reapSessions();
+
+    assertThat(withoutAVariant.waitsForItsPlayer()).isTrue();
+    assertThat(failed.waitsForItsPlayer()).isTrue();
+  }
+
+  @Test
+  @DisplayName("Should not suspend a direct play when it gets no request for the session timeout")
+  void shouldNotSuspendADirectPlayWhenItGetsNoRequestForTheSessionTimeout() {
+    var directPlay = StreamSessionFixture.directPlaySessionBuilder().build();
+    directPlay.setLastAccessedAt(clock.instant().minusSeconds(120));
+    streamingService.addSession(directPlay);
+
+    reaper.reapSessions();
+
+    assertThat(directPlay.waitsForItsPlayer()).isFalse();
+  }
+
+  @Test
+  @DisplayName("Should keep a failed variant failed when its stream session gets no request")
+  void shouldKeepAFailedVariantFailedWhenItsStreamSessionGetsNoRequest() {
     var session = buildSession(clock.instant().minusSeconds(120));
     session.setHandle(StreamSessionFixture.mintHandle(1L, TranscodeStatus.FAILED));
     streamingService.addSession(session);

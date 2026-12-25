@@ -74,6 +74,103 @@ class SuspendedStreamUploadBudgetUseTest {
 
   @Test
   @DisplayName(
+      "Should count the stream session and announce its playback session once when the player plays"
+          + " on from stored segments after a suspension")
+  void shouldCountAndAnnounceOnceWhenThePlayerPlaysOnFromStoredSegments() {
+    turnTheBudgetOn();
+    var session = server.play5MegabitCopy();
+    server.suspend(session);
+    server.playbackChanges().clear();
+
+    server.playStoredSegment(session, "segment0.m4s");
+    server.playStoredSegment(session, "segment1.m4s");
+
+    assertThat(announced()).containsExactly(session.getPlaybackSessionId());
+    assertThat(server.uploadBudgetUseOf(session)).isEqualTo(UploadBudgetUse.COUNTED);
+    assertThat(server.internetStreamsBitrate()).isEqualTo(5_000_000);
+  }
+
+  @Test
+  @DisplayName(
+      "Should count nothing and announce the playback session again when the player leaves after it"
+          + " played on from stored segments")
+  void shouldCountNothingAndAnnounceAgainWhenThePlayerLeavesAfterItPlayedStoredSegments() {
+    turnTheBudgetOn();
+    var session = server.play5MegabitCopy();
+    server.suspend(session);
+    server.playStoredSegment(session, "segment0.m4s");
+    server.playbackChanges().clear();
+
+    server.suspend(session);
+
+    assertThat(announced()).containsExactly(session.getPlaybackSessionId());
+    assertThat(server.uploadBudgetUseOf(session)).isEqualTo(UploadBudgetUse.SUSPENDED);
+    assertThat(server.internetStreamsBitrate()).isZero();
+  }
+
+  @Test
+  @DisplayName(
+      "Should count the stream session again when the player requests a stored segment of an audio"
+          + " rendition after a suspension")
+  void shouldCountTheStreamSessionAgainWhenThePlayerRequestsAStoredAudioSegment() {
+    turnTheBudgetOn();
+    var session = server.play5MegabitCopy();
+    server.suspend(session);
+
+    server.playStoredAudioSegment(session);
+
+    assertThat(server.uploadBudgetUseOf(session)).isEqualTo(UploadBudgetUse.COUNTED);
+  }
+
+  @Test
+  @DisplayName(
+      "Should announce the playback session once when the player requests a missing segment before"
+          + " a job attempt starts for it")
+  void shouldAnnounceOnceWhenThePlayerRequestsAMissingSegmentBeforeAJobAttemptStarts() {
+    turnTheBudgetOn();
+    var session = server.play5MegabitCopy();
+    server.suspend(session);
+    server.playbackChanges().clear();
+
+    server.requestMissingSegment(session);
+    var useBeforeTheStart = server.uploadBudgetUseOf(session);
+    server.resume(session);
+
+    assertThat(useBeforeTheStart).isEqualTo(UploadBudgetUse.COUNTED);
+    assertThat(announced()).containsExactly(session.getPlaybackSessionId());
+  }
+
+  @Test
+  @DisplayName(
+      "Should still count the stream session and announce nothing when no worker has a job slot"
+          + " for its variant switch")
+  void shouldStillCountTheStreamSessionWhenNoWorkerHasAJobSlotForItsVariantSwitch() {
+    turnTheBudgetOn();
+    var session = server.playEncode();
+
+    server.switchWithoutAJobSlot(session, "480p", "360p");
+
+    assertThat(server.uploadBudgetUseOf(session)).isEqualTo(UploadBudgetUse.COUNTED);
+    assertThat(announced()).isEmpty();
+  }
+
+  @Test
+  @DisplayName(
+      "Should leave out the variants over the budget when the player plays on from stored segments"
+          + " after a suspension")
+  void shouldLeaveOutTheVariantsOverTheBudgetWhenThePlayerPlaysOnFromStoredSegments() {
+    // 80% of 8 Mb/s leaves 1.4 Mb/s beside the copy, room for 360p alone.
+    settings.changeUploadBudget(accountScopedBuilder().build(), Optional.of(8));
+    var session = server.playEncode();
+    server.play5MegabitCopy();
+    server.suspend(session);
+    server.playStoredSegment(session, "480p", "segment0.m4s");
+
+    assertThat(server.listedVariants(session)).containsExactly("360p");
+  }
+
+  @Test
+  @DisplayName(
       "Should announce nothing when a stream session over the local network is suspended and"
           + " resumes")
   void shouldAnnounceNothingWhenALocalNetworkStreamSessionIsSuspendedAndResumes() {
@@ -222,6 +319,27 @@ class SuspendedStreamUploadBudgetUseTest {
     server.playbackChanges().clear();
 
     server.resume(playing);
+
+    assertThat(announced()).containsExactly(playing.getPlaybackSessionId());
+    assertThat(server.uploadBudgetUseOf(playing)).isEqualTo(UploadBudgetUse.BUDGET_OFF);
+  }
+
+  @Test
+  @DisplayName(
+      "Should announce a moved playback session when the player plays on from stored segments after"
+          + " the budget turned off while both server instances held it suspended")
+  void shouldAnnounceAMovedPlaybackSessionWhenItPlaysStoredSegmentsAfterTheBudgetTurnedOff() {
+    turnTheBudgetOn();
+    var moving = startPlaybackBuilder().playbackSessionId(UUID.randomUUID());
+    elsewhere.suspend(elsewhere.playEncode(moving));
+    var playing = server.play5MegabitCopy(moving);
+    server.suspend(playing);
+    server.receive(elsewhere.snapshot());
+    turnTheBudgetOff();
+    server.announceASettingChange();
+    server.playbackChanges().clear();
+
+    server.playStoredSegment(playing, "segment0.m4s");
 
     assertThat(announced()).containsExactly(playing.getPlaybackSessionId());
     assertThat(server.uploadBudgetUseOf(playing)).isEqualTo(UploadBudgetUse.BUDGET_OFF);
