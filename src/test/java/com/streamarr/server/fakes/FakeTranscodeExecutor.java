@@ -124,6 +124,7 @@ public class FakeTranscodeExecutor
       new AtomicReference<>();
   private final AtomicReference<Runnable> beforeNextTerminalFailureRead = new AtomicReference<>();
   private final AtomicReference<Runnable> beforeNextDecisionEncoderRead = new AtomicReference<>();
+  private final AtomicReference<Runnable> afterNextDecisionEncoderRead = new AtomicReference<>();
   private final AtomicReference<Runnable> beforeNextTargetedStart = new AtomicReference<>();
   private final AtomicReference<Runnable> duringNextStreamSessionEnd = new AtomicReference<>();
   private final AtomicReference<Runnable> afterNextVariantStop = new AtomicReference<>();
@@ -963,7 +964,9 @@ public class FakeTranscodeExecutor
   @Override
   public EncoderInventory encoders(EncoderInventory.Scope scope, TranscodeDecision decision) {
     Optional.ofNullable(beforeNextDecisionEncoderRead.getAndSet(null)).ifPresent(Runnable::run);
-    return encoders(scope, target -> canRun(target, decision));
+    var inventory = encoders(scope, target -> canRun(target, decision));
+    Optional.ofNullable(afterNextDecisionEncoderRead.getAndSet(null)).ifPresent(Runnable::run);
+    return inventory;
   }
 
   /**
@@ -972,6 +975,14 @@ public class FakeTranscodeExecutor
    */
   public void runBeforeNextDecisionEncoderRead(Runnable action) {
     beforeNextDecisionEncoderRead.set(action);
+  }
+
+  /**
+   * Runs the action just after the next read of the encoders on targets that can run a decision, as
+   * another start between the choice of an encoder and its job attempt would.
+   */
+  public void runAfterNextDecisionEncoderRead(Runnable action) {
+    afterNextDecisionEncoderRead.set(action);
   }
 
   private EncoderInventory encoders(

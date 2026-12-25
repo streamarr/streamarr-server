@@ -6306,6 +6306,11 @@ class StreamingResolverTest {
     }
 
     @Override
+    public boolean exceedsTheRemainingShare(StreamSession session) {
+      return false;
+    }
+
+    @Override
     public UploadBudgetUse useOf(StreamSession session) {
       return use;
     }

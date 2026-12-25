@@ -10272,6 +10272,244 @@ class StreamSessionServiceTest {
     assertThat(startedVariantsOf(session)).isEmpty();
   }
 
+  // The encode's playlist lists 360p alone, the only variant that fits, and creating the stream
+  // session starts it.
+  @ParameterizedTest(name = "{0}")
+  @MethodSource("copiesWithoutLowerVariants")
+  @DisplayName(
+      "Should play an encode of Auto's ladder when an Auto copy without lower variants exceeds what"
+          + " the upload budget leaves")
+  void shouldPlayAnEncodeWhenAnAutoCopyWithoutLowerVariantsExceedsTheRemainingShare(LoneCopy lone) {
+    playACopyUnderAnUploadBudgetThatLeavesNoRoomForAnother();
+
+    var session = createLoneCopySession(lone, VideoQuality.AUTO);
+
+    assertThat(session.getTranscodeDecision().transcodeMode().copiesVideo()).isFalse();
+    assertThat(session.getVariants())
+        .extracting(QualityVariant::label)
+        .containsExactly("480p", "1080p", "720p", "360p");
+    assertThat(listedVariants(session)).containsExactly("360p/stream.m3u8");
+    assertThat(startedVariantsOf(session)).containsExactly("360p");
+    assertThat(service.getAllSessions()).contains(session);
+  }
+
+  @Test
+  @DisplayName(
+      "Should start the encode at the viewer's position when it plays in place of an Auto copy over"
+          + " the upload budget")
+  void shouldStartTheEncodeAtTheViewersPositionWhenItPlaysInPlaceOfACopyOverTheBudget() {
+    playACopyUnderAnUploadBudgetThatLeavesNoRoomForAnother();
+
+    var session =
+        accepted(
+            service.createSession(
+                loneCopyCommand(hdr10Copy())
+                    .startPosition(Optional.of(Duration.ofSeconds(65)))
+                    .build()));
+
+    assertThat(transcodeExecutor.getStartedRequests())
+        .filteredOn(started -> started.registration().equals(session.getRegistration()))
+        .singleElement()
+        .satisfies(started -> {
+          assertThat(started.variantLabel()).isEqualTo("360p");
+          assertThat(started.startSequenceNumber()).isEqualTo(10);
+        });
+  }
+
+  // The encode keeps the copy's PQ. The Dolby Vision copy stays alone beside an H.265 encoder that
+  // writes PQ, and the HDR10 H.265 copy beside an AV1 one, whose codec family is not the copy's.
+  @ParameterizedTest(name = "{0}")
+  @MethodSource("copiesBesideAnHdrEncoder")
+  @DisplayName(
+      "Should keep the copy's HDR when an encode plays in place of an Auto copy over the upload"
+          + " budget and a worker writes an HDR encode that the client plays")
+  void shouldKeepTheCopysHdrWhenAWorkerWritesAnHdrEncodeThatTheClientPlays(
+      CopyBesideAnHdrEncoder beside) {
+    transcodeExecutor.setTargetEncoders(ExecutionTargetId.LOCAL, beside.encoders());
+    playACopyUnderAnUploadBudgetThatLeavesNoRoomForAnother();
+
+    var session = createLoneCopySession(beside.copy(), VideoQuality.AUTO);
+
+    assertThatItEncodesInPq(session, beside.hdrCodecFamily());
+    assertThat(listedVariants(session)).containsExactly("360p/stream.m3u8");
+  }
+
+  // An SDR encode's 360p averages as much, so giving HDR up would not bring the stream within the
+  // share.
+  @Test
+  @DisplayName(
+      "Should keep the copy's HDR at the lowest variant when an encode plays in place of an Auto"
+          + " copy over the upload budget and none of its variants fits")
+  void shouldKeepTheCopysHdrAtTheLowestVariantWhenNoVariantOfTheEncodeFitsTheShare() {
+    // 80% of 7 Mb/s leaves 0.6 Mb/s beside the active copy, less than 360p (0.925 Mb/s average).
+    var beside = dolbyVisionCopyBesideAnH265PqEncoder();
+    transcodeExecutor.setTargetEncoders(ExecutionTargetId.LOCAL, beside.encoders());
+    playACopyUnderAnUploadBudgetOf(7);
+
+    var session = createLoneCopySession(beside.copy(), VideoQuality.AUTO);
+
+    assertThatItEncodesInPq(session, "hevc");
+    assertThat(listedVariants(session)).containsExactly("360p/stream.m3u8");
+  }
+
+  @Test
+  @DisplayName(
+      "Should encode 8-bit SDR when an encode plays in place of an HDR10 Auto copy over the upload"
+          + " budget and no worker writes PQ")
+  void shouldEncodeEightBitSdrWhenAnEncodePlaysInPlaceOfAnHdr10CopyAndNoWorkerWritesPq() {
+    playACopyUnderAnUploadBudgetThatLeavesNoRoomForAnother();
+
+    var session = createLoneCopySession(hdr10Copy(), VideoQuality.AUTO);
+
+    assertThat(session.getTranscodeDecision().transcodeMode().copiesVideo()).isFalse();
+    assertThat(session.getTranscodeDecision().videoEncodeFormat())
+        .isEqualTo(EncodeFormat.SDR_8_BIT);
+  }
+
+  // ADR 0104: when no encode can start, the copy plays over the budget. Stopping the left variant
+  // would free a job slot for the encode.
+  @Test
+  @DisplayName(
+      "Should copy the video over the upload budget and keep another stream session's left variant"
+          + " when no job slot is free for an encode")
+  void shouldCopyOverTheBudgetAndKeepALeftVariantWhenNoJobSlotIsFreeForAnEncode() {
+    transcodeExecutor.setEncodableVideoCodecFamilies(Set.of("h264"));
+    transcodeExecutor.setTargetEncoders(ExecutionTargetId.LOCAL, List.of(libx264()));
+    var switching = switchTo1080pUnderAnUploadBudgetThatLeavesNoRoomForACopy();
+    transcodeExecutor.limitJobSlots(ExecutionTargetId.LOCAL, 2);
+
+    var session = createLoneCopySession(hdr10Copy(), VideoQuality.AUTO);
+
+    assertThatItPlaysTheCopyAlone(session);
+    assertThat(switching.runningVariants()).containsExactly("480p", "1080p");
+  }
+
+  @Test
+  @DisplayName(
+      "Should copy the video over the upload budget and keep another stream session's left variant"
+          + " when another start takes the last job slot after the server chose the encode")
+  void shouldCopyOverTheBudgetAndKeepALeftVariantWhenAnotherStartTakesTheEncodesJobSlot() {
+    var switching = switchTo1080pUnderAnUploadBudgetThatLeavesNoRoomForACopy();
+    transcodeExecutor.limitJobSlots(3);
+    transcodeExecutor.runAfterNextDecisionEncoderRead(() -> transcodeExecutor.limitJobSlots(2));
+
+    var session = createLoneCopySession(hdr10Copy(), VideoQuality.AUTO);
+
+    assertThat(transcodeExecutor.jobSlotRefusals()).isOne();
+    assertThatItPlaysTheCopyAlone(session);
+    assertThat(switching.runningVariants()).containsExactly("480p", "1080p");
+    assertThat(capacityRefusals("no_free_worker_slot")).isZero();
+  }
+
+  @Test
+  @DisplayName(
+      "Should copy the video over the upload budget when the last worker that encodes stops offering"
+          + " its encoder after the server chose the encode")
+  void shouldCopyOverTheBudgetWhenTheLastEncoderLeavesAfterTheServerChoseTheEncode() {
+    transcodeExecutor.setTargetEncoders(ExecutionTargetId.LOCAL, List.of(libx264()));
+    playACopyUnderAnUploadBudgetThatLeavesNoRoomForAnother();
+    transcodeExecutor.runAfterNextDecisionEncoderRead(
+        () -> transcodeExecutor.setTargetEncoders(ExecutionTargetId.LOCAL, List.of()));
+
+    var session = createLoneCopySession(hdr10Copy(), VideoQuality.AUTO);
+
+    assertThatItPlaysTheCopyAlone(session);
+  }
+
+  // The audio ends at 10 seconds. The copy's segment that holds its last sample ends at 13 seconds,
+  // and the encode's at 12.
+  @Test
+  @DisplayName(
+      "Should copy the video over the upload budget when an encode would end before the viewer's"
+          + " position")
+  void shouldCopyOverTheBudgetWhenAnEncodeWouldEndBeforeTheViewersPosition() {
+    playACopyUnderAnUploadBudgetThatLeavesNoRoomForAnother();
+    var audioEndsFirst = probeWithAudioEnd(Optional.of(Duration.ofSeconds(10))).build();
+    var source =
+        hdr10HevcProbe().toBuilder()
+            .duration(audioEndsFirst.duration())
+            .keyframes(audioEndsFirst.keyframes())
+            .streams(
+                List.of(
+                    ProbeFixture.videoStreamBuilder(hdr10HevcProbe())
+                        .endTime(Optional.of(audioEndsFirst.duration()))
+                        .build(),
+                    audioEndsFirst.audioStreams().getFirst()))
+            .build();
+
+    var session =
+        accepted(
+            service.createSession(
+                loneCopyCommand(new LoneCopy("an HDR10 copy", source, pqDeclaration()))
+                    .startPosition(Optional.of(Duration.ofMillis(12_500)))
+                    .build()));
+
+    assertThat(session.getMediaEnd()).isEqualTo(Duration.ofSeconds(13));
+    assertThatItPlaysTheCopyAlone(session);
+  }
+
+  @Test
+  @DisplayName(
+      "Should start nothing when the stream session ends after the server chose the encode that plays"
+          + " in place of its copy")
+  void shouldStartNothingWhenTheStreamSessionEndsAfterTheServerChoseTheEncode() {
+    playACopyUnderAnUploadBudgetThatLeavesNoRoomForAnother();
+    var command = loneCopyCommand(hdr10Copy()).build();
+    var registration = command.registration();
+    transcodeExecutor.runAfterNextDecisionEncoderRead(() -> service.endStreamSession(registration));
+
+    assertThatThrownBy(() -> service.createSession(command))
+        .isInstanceOf(SessionNotFoundException.class);
+
+    assertThat(runtimeRegistry.find(registration)).isEmpty();
+    assertThat(transcodeExecutor.getStartedRequests())
+        .extracting(TranscodeRequest::registration)
+        .doesNotContain(registration);
+  }
+
+  // Each start counts the other's copy, as two overlapping starts of an encode do. Without that,
+  // both would play their 5 Mb/s copy to the end under a 6.4 Mb/s share.
+  @Test
+  @DisplayName(
+      "Should play an encode for both viewers when a second Auto copy without lower variants starts"
+          + " before the first start reads the upload budget")
+  void shouldPlayAnEncodeForBothViewersWhenTheirCopiesStartAtTheSameTime() {
+    var second = new AtomicReference<Outcome<StreamSession, CreateStreamSessionRejection>>();
+    var secondCommand = loneCopyCommand(hdr10Copy()).build();
+    runtimeRegistry =
+        registryThatRunsAfterTheNextRegistration(
+            () -> second.set(createSessionOnAnotherThread(secondCommand)));
+    service = serviceWith(transcodeExecutor, runtimeRegistry);
+    setInternetUploadMegabitsPerSecond(8);
+
+    var first = createLoneCopySession(hdr10Copy(), VideoQuality.AUTO);
+
+    assertThat(List.of(first, accepted(second.get())))
+        .extracting(session -> session.getTranscodeDecision().transcodeMode().copiesVideo())
+        .containsExactly(false, false);
+  }
+
+  private void assertThatItEncodesInPq(StreamSession session, String codecFamily) {
+    var decision = session.getTranscodeDecision();
+    assertThat(decision.transcodeMode().copiesVideo()).isFalse();
+    assertThat(decision.videoCodecFamily()).isEqualTo(codecFamily);
+    assertThat(decision.videoEncodeFormat()).isEqualTo(EncodeFormat.hdr(VideoRange.PQ));
+  }
+
+  private void assertThatItPlaysTheCopyAlone(StreamSession session) {
+    assertThatItCopiesTheVideoAlone(session);
+    assertThat(listedVariants(session)).containsExactly("stream.m3u8");
+    assertThat(startedVariantsOf(session)).containsExactly(StreamSession.defaultVariant());
+    assertThat(service.getAllSessions()).contains(session);
+  }
+
+  // The other viewer's 1080p counts at 5.125 Mb/s, and its left 480p runs beside it.
+  private HeldSwitch switchTo1080pUnderAnUploadBudgetThatLeavesNoRoomForACopy() {
+    var switching = switchTo1080p(createEncodeSession());
+    setInternetUploadMegabitsPerSecond(8);
+    return switching;
+  }
+
   private void assertThatItCopiesTheVideoAlone(StreamSession session) {
     assertThat(session.getTranscodeDecision().transcodeMode().copiesVideo()).isTrue();
     assertThat(session.getVariants()).isEmpty();
@@ -10299,6 +10537,60 @@ class StreamSessionServiceTest {
   // H.265 in PQ, and no encode writes Dolby Vision (ADR 0013).
   static Stream<LoneCopy> copiesWithoutLowerVariants() {
     return Stream.of(hdr10Copy(), dolbyVisionCopy());
+  }
+
+  static Stream<CopyBesideAnHdrEncoder> copiesBesideAnHdrEncoder() {
+    return Stream.of(
+        dolbyVisionCopyBesideAnH265PqEncoder(),
+        new CopyBesideAnHdrEncoder(
+            new LoneCopy(
+                "an HDR10 H.265 copy beside an AV1 encoder that writes PQ",
+                hdr10HevcProbe(),
+                pqDeclarationWithAv1()),
+            List.of(libx264(), writingPq(libsvtav1())),
+            "av1"));
+  }
+
+  private static CopyBesideAnHdrEncoder dolbyVisionCopyBesideAnH265PqEncoder() {
+    return new CopyBesideAnHdrEncoder(
+        dolbyVisionCopy(), List.of(libx264(), writingPq(libx265())), "hevc");
+  }
+
+  private record CopyBesideAnHdrEncoder(
+      LoneCopy copy, List<WorkerVerifiedEncoder> encoders, String hdrCodecFamily) {
+
+    @Override
+    public String toString() {
+      return copy.toString();
+    }
+  }
+
+  private static ClientCapabilityDeclaration pqDeclarationWithAv1() {
+    var sdrAndPq = List.of(CompatibleBase.SDR, CompatibleBase.PQ);
+    return declarationBuilderFor(H264)
+        .video(
+            List.of(
+                h264EntryBuilder().build(),
+                hevcEntryBuilder().compatibleBases(sdrAndPq).build(),
+                av1EntryBuilder().compatibleBases(sdrAndPq).build()))
+        .build();
+  }
+
+  private static WorkerVerifiedEncoder writingPq(WorkerVerifiedEncoder encoder) {
+    return encoder.withWorkerFeatures(Set.of(VideoEncodeFeature.TEN_BIT, VideoEncodeFeature.PQ));
+  }
+
+  private static FakeRuntimeStreamSessionRegistry registryThatRunsAfterTheNextRegistration(
+      Runnable action) {
+    var afterNextRegistration = new AtomicReference<>(action);
+    return new FakeRuntimeStreamSessionRegistry() {
+      @Override
+      public boolean register(StreamSession session) {
+        var registered = super.register(session);
+        Optional.ofNullable(afterNextRegistration.getAndSet(null)).ifPresent(Runnable::run);
+        return registered;
+      }
+    };
   }
 
   private static LoneCopy hdr10Copy() {

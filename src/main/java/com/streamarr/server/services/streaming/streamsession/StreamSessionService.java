@@ -157,6 +157,7 @@ public class StreamSessionService implements StreamingService {
       case StartDecision.Hls plan ->
           startHls(
               hlsSessionOf(newSession.get(), plan), this::startTheTopVariantThatTheBudgetKeeps);
+      case StartDecision.LoneAutoCopy lone -> startLoneAutoCopy(lone, newSession);
       case StartDecision.Refused(var rejection) -> Outcome.rejected(rejection);
       case StartDecision.NeedsRoom(var busy, var askAgain) ->
           carryOut(
@@ -170,6 +171,15 @@ public class StreamSessionService implements StreamingService {
     return producerLifecycle.stopLeftVariantOfAnotherStreamSession(sessionId, decision)
         ? StartDecision.StopResult.STOPPED
         : StartDecision.StopResult.NOTHING_STOPPED;
+  }
+
+  private Outcome<StreamSession, CreateStreamSessionRejection> startLoneAutoCopy(
+      StartDecision.LoneAutoCopy lone, Supplier<StreamSession.StreamSessionBuilder> newSession) {
+    Supplier<Optional<StreamSession>> encodeInItsPlace =
+        () -> lone.encodeInItsPlace().get().map(encode -> hlsSessionOf(newSession.get(), encode));
+    return startHls(
+        hlsSessionOf(newSession.get(), lone.copy()),
+        copy -> startWithinTheBudget(copy, encodeInItsPlace));
   }
 
   private static StreamSession hlsSessionOf(
@@ -239,6 +249,25 @@ public class StreamSessionService implements StreamingService {
           refused.getMessage());
       return producerLifecycle.startListedVariant(session, firstListed);
     }
+  }
+
+  // The registered copy already counts, so of two copies that start at once each counts the other,
+  // as two ladders do. When no encode can start, the copy plays over the budget (ADR 0104).
+  private StreamSession startWithinTheBudget(
+      StreamSession copy, Supplier<Optional<StreamSession>> encodeInItsPlace) {
+    if (!uploadBudget.exceedsTheRemainingShare(copy)) {
+      return startTheTopVariantThatTheBudgetKeeps(copy);
+    }
+
+    return encodeInItsPlace
+        .get()
+        .filter(this::tryStartInPlaceOfItsCopy)
+        .orElseGet(() -> startTheTopVariantThatTheBudgetKeeps(copy));
+  }
+
+  private boolean tryStartInPlaceOfItsCopy(StreamSession encode) {
+    startAtTheStartSegment(encode);
+    return producerLifecycle.tryStartInPlaceOfItsCopy(encode, uploadBudget.topKeptVariant(encode));
   }
 
   @Override

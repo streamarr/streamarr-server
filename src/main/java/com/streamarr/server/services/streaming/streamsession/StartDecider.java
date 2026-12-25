@@ -15,6 +15,7 @@ import com.streamarr.server.domain.streaming.StreamSession;
 import com.streamarr.server.domain.streaming.TranscodeDecision;
 import com.streamarr.server.domain.streaming.VariantEncoder;
 import com.streamarr.server.domain.streaming.VideoFormatConstraint;
+import com.streamarr.server.domain.streaming.VideoQuality;
 import com.streamarr.server.domain.streaming.WorkerVerifiedEncoder;
 import com.streamarr.server.properties.StreamingProperties;
 import com.streamarr.server.services.mutation.Outcome;
@@ -44,6 +45,7 @@ import java.util.Locale;
 import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
+import java.util.function.Function;
 import java.util.stream.Collectors;
 import lombok.Builder;
 import lombok.NonNull;
@@ -274,12 +276,46 @@ final class StartDecider {
   private StartDecision plan(
       CreateStreamSessionCommand command, TranscodeDecisionRequest request, Admission admission) {
     if (admission.decision().transcodeMode().copiesVideo()) {
-      return copyPlan(request, admission);
+      return copyDecision(command, request, copyPlan(request, admission));
     }
 
-    return chooseEncoder(command, request, admission.decision())
-        .<StartDecision>map(encoder -> ladderPlan(request, admission, encoder))
+    return encodePlan(command, request, admission)
+        .<StartDecision>map(Function.identity())
         .orElseGet(() -> new StartDecision.Refused(unavailableVideoFormat(request)));
+  }
+
+  private Optional<StartDecision.Hls> encodePlan(
+      CreateStreamSessionCommand command, TranscodeDecisionRequest request, Admission admission) {
+    return chooseEncoder(command, request, admission.decision())
+        .map(encoder -> ladderPlan(request, admission, encoder));
+  }
+
+  private StartDecision copyDecision(
+      CreateStreamSessionCommand command,
+      TranscodeDecisionRequest request,
+      StartDecision.Hls copy) {
+    if (!copy.variants().isEmpty()
+        || request.viewerLimits().quality() != VideoQuality.AUTO
+        || request.withoutLowerVariants()) {
+      return copy;
+    }
+
+    return new StartDecision.LoneAutoCopy(copy, () -> encodeInPlaceOfTheCopy(command, request));
+  }
+
+  // The copy plays without this encode, so the encode asks for no room and counts no refusal. Its
+  // last segment can be shorter than the copy's, so it can end before the viewer's position.
+  private Optional<StartDecision.Hls> encodeInPlaceOfTheCopy(
+      CreateStreamSessionCommand command, TranscodeDecisionRequest request) {
+    var encodeOnly =
+        withEncodersFreeNow(request).toBuilder()
+            .videoFormatConstraint(VideoFormatConstraint.ENCODE_ONLY)
+            .build();
+    return transcodeDecisionService
+        .decide(encodeOnly)
+        .flatMap(decision -> playableAdmission(encodeOnly, decision))
+        .filter(admission -> !startsAtOrPastMediaEnd(command, encodeOnly, admission.decision()))
+        .flatMap(admission -> encodePlan(command, encodeOnly, admission));
   }
 
   // A copy starts alone when no worker has an encoder that can run its lower variants.

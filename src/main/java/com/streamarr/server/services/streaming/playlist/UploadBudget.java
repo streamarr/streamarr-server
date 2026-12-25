@@ -6,7 +6,10 @@ import java.util.OptionalLong;
 import java.util.Set;
 import java.util.UUID;
 
-/** The server's upload budget: what counts against it, and what it leaves out of a playlist. */
+/**
+ * The server's upload budget: what counts against it, what it leaves out of a playlist, and whether
+ * a stream session fits it (ADR 0104).
+ */
 public interface UploadBudget {
 
   /**
@@ -22,6 +25,12 @@ public interface UploadBudget {
    * (ADR 0089).
    */
   String topKeptVariant(StreamSession session);
+
+  /**
+   * Whether the stream session counts against the budget now, and its first-listed variant averages
+   * more than the streams' share leaves beside the other playback sessions (ADR 0104).
+   */
+  boolean exceedsTheRemainingShare(StreamSession session);
 
   /** Whether the stream session counts against the budget now, and why it does not. */
   UploadBudgetUse useOf(StreamSession session);

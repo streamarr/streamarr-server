@@ -113,6 +113,13 @@ public class ServerUploadBudget implements UploadBudget {
   }
 
   @Override
+  public boolean exceedsTheRemainingShare(StreamSession session) {
+    var remaining = remainingShare(session);
+    return remaining.isPresent()
+        && average(session, VariantMedia.firstListed(session)) > remaining.getAsLong();
+  }
+
+  @Override
   public UploadBudgetUse useOf(StreamSession session) {
     return useOf(session, isOn());
   }
