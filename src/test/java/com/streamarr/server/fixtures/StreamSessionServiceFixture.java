@@ -1,6 +1,7 @@
 package com.streamarr.server.fixtures;
 
 import static com.streamarr.server.fixtures.PlaybackLanguagePreferencesFixture.noLanguagePreferences;
+import static com.streamarr.server.fixtures.TitleVisibilityFixture.everyTitleVisible;
 
 import com.streamarr.server.domain.streaming.StreamSessionSubtitles;
 import com.streamarr.server.services.streaming.streamsession.StreamSessionService;
@@ -17,6 +18,7 @@ public final class StreamSessionServiceFixture {
   public static StreamSessionService.StreamSessionServiceBuilder streamSessionServiceBuilder() {
     return StreamSessionService.builder()
         .serverSettings(ServerSettingsFixture.defaultServerSettings())
+        .titleVisibility(everyTitleVisible())
         .sessionMedia(
             new SessionMediaChooser(
                 noLanguagePreferences(), (_, _) -> StreamSessionSubtitles.none()));

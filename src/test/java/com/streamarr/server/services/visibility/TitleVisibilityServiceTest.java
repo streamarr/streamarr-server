@@ -6,6 +6,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 import com.streamarr.server.domain.media.ContentRating;
+import com.streamarr.server.domain.media.MediaFile;
 import com.streamarr.server.domain.visibility.ContentVisibilityPolicy.HideEverything;
 import com.streamarr.server.domain.visibility.ContentVisibilityPolicy.RatingCeiling;
 import com.streamarr.server.exceptions.AuthorizationUnavailableException;
@@ -117,6 +118,21 @@ class TitleVisibilityServiceTest {
 
     assertThatThrownBy(() -> service.mayLookUp(withoutProfile, titleId))
         .isInstanceOf(ProfileRequiredException.class);
+  }
+
+  @Test
+  @DisplayName("Should let a Profile start only the files of titles that it sees")
+  void shouldLetProfileStartOnlyFilesOfTitlesThatItSees() {
+    var visible = MediaFile.builder().mediaId(titleRated("PG")).build();
+    var hidden = MediaFile.builder().mediaId(titleRated("R")).build();
+    var unmatched = MediaFile.builder().build();
+
+    assertThat(List.of(visible, hidden, unmatched)).allMatch(file -> service.mayPlay(viewer, file));
+
+    authorization.limitTitlesTo(new RatingCeiling(10, "US"));
+    assertThat(List.of(visible, hidden, unmatched))
+        .filteredOn(file -> service.mayPlay(viewer, file))
+        .containsExactly(visible);
   }
 
   @Test

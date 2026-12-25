@@ -2,6 +2,7 @@ package com.streamarr.server.services.library;
 
 import static com.streamarr.server.fixtures.StreamSessionFixture.createStreamSessionCommand;
 import static com.streamarr.server.fixtures.StreamSessionFixture.defaultProbeBuilder;
+import static com.streamarr.server.fixtures.TitleVisibilityFixture.everyTitleVisible;
 import static com.streamarr.server.support.OutcomeTestSupport.accepted;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.within;
@@ -40,6 +41,7 @@ import com.streamarr.server.services.streaming.SegmentStore;
 import com.streamarr.server.services.streaming.StreamingService;
 import com.streamarr.server.services.streaming.probe.FfprobeService;
 import com.streamarr.server.services.streaming.probe.ProbeWorkers;
+import com.streamarr.server.services.visibility.TitleVisibilityService;
 import com.streamarr.server.support.ControlledClockConfiguration;
 import java.nio.file.Path;
 import java.time.Duration;
@@ -85,6 +87,7 @@ class PlaybackOfUnprobedFileIT extends AbstractProbeSchedulerIntegrationTest {
   @TestBean JobAttemptControl jobAttemptControl;
   @TestBean SegmentStore segmentStore;
   @TestBean PlaybackAuthorityGate authorityGate;
+  @TestBean TitleVisibilityService titleVisibility;
   @TestBean ProbeWorkers probeWorkers;
   @TestBean NanoClock nanoClock;
 
@@ -98,6 +101,10 @@ class PlaybackOfUnprobedFileIT extends AbstractProbeSchedulerIntegrationTest {
 
   static PlaybackAuthorityGate authorityGate() {
     return (_, _) -> PlaybackAuthorityDecision.ALLOWED;
+  }
+
+  static TitleVisibilityService titleVisibility() {
+    return everyTitleVisible();
   }
 
   static ProbeWorkers probeWorkers() {

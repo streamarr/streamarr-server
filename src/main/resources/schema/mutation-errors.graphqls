@@ -32,6 +32,10 @@ type MediaFileFrameRateUnknownError implements MutationError {
     message: String!
 }
 
+"""
+No media file has the given ID, or the Content Ceiling of the selected Profile hides its title. The server
+gives the same answer for both.
+"""
 type MediaFileNotFoundError implements InputMutationError & MutationError {
     message: String!
     inputPath: [String!]!

@@ -40,6 +40,7 @@ import com.streamarr.server.services.streaming.streamsession.ProducerLifecycleSe
 import com.streamarr.server.services.streaming.streamsession.ShortCopyListener;
 import com.streamarr.server.services.streaming.streamsession.StreamSessionService;
 import com.streamarr.server.services.streaming.subtitle.SessionMediaChooser;
+import com.streamarr.server.services.visibility.TitleVisibilityService;
 import io.micrometer.core.instrument.MeterRegistry;
 import java.nio.file.Path;
 import org.springframework.boot.web.server.autoconfigure.ServerProperties;
@@ -205,7 +206,8 @@ public class StreamingConfig {
       MeterRegistry meterRegistry,
       ServerSettingsService serverSettingsService,
       UnservedSegments unservedSegments,
-      SessionMediaChooser sessionMedia) {
+      SessionMediaChooser sessionMedia,
+      TitleVisibilityService titleVisibility) {
     return StreamSessionService.builder()
         .mediaFileRepository(mediaFileRepository)
         .connectedWorkers(connectedWorkers)
@@ -222,6 +224,7 @@ public class StreamingConfig {
         .serverSettings(serverSettingsService)
         .unservedSegments(unservedSegments)
         .sessionMedia(sessionMedia)
+        .titleVisibility(titleVisibility)
         .build();
   }
 }

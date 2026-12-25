@@ -10,10 +10,12 @@ import com.streamarr.server.services.authorization.AuthorizationService;
 import com.streamarr.server.services.visibility.TitleVisibilityService;
 import com.tngtech.archunit.core.domain.AccessTarget.CodeUnitAccessTarget;
 import com.tngtech.archunit.core.domain.Dependency;
+import com.tngtech.archunit.core.domain.JavaClass;
 import com.tngtech.archunit.core.domain.JavaClasses;
 import com.tngtech.archunit.core.domain.JavaCodeUnit;
 import com.tngtech.archunit.core.domain.JavaCodeUnitAccess;
 import com.tngtech.archunit.core.domain.JavaMethod;
+import com.tngtech.archunit.core.domain.JavaModifier;
 import com.tngtech.archunit.core.importer.ClassFileImporter;
 import com.tngtech.archunit.core.importer.ImportOption;
 import graphql.language.ImplementingTypeDefinition;
@@ -103,35 +105,12 @@ class TitleSurfaceTest {
   /** Lists files to a ServerAdmin, whose authority does not depend on the selected Profile. */
   private static final Set<String> ADMINISTERS_FILES = Set.of("Library.administration");
 
-  /** A stream that is already running plays to its end (ADR 0015). */
-  private static final Set<String> SERVES_RUNNING_STREAM =
-      Set.of(
-          "StreamController.getAudioRenditionInitSegment",
-          "StreamController.getAudioRenditionPlaylist",
-          "StreamController.getAudioRenditionSegment",
-          "StreamController.getFont",
-          "StreamController.getInitSegment",
-          "StreamController.getMediaPlaylist",
-          "StreamController.getMultivariantPlaylist",
-          "StreamController.getOriginalDocument",
-          "StreamController.getSegment",
-          "StreamController.getSource",
-          "StreamController.getSourceHeaders",
-          "StreamController.getSubtitlePlaylist",
-          "StreamController.getSubtitleSegment",
-          "StreamController.getVariantInitSegment",
-          "StreamController.getVariantMediaPlaylist",
-          "StreamController.getVariantSegment");
-
   /**
-   * A restricted Profile still sees every title here. Issue 1017 is done when this list is gone.
+   * Reads a playback session that already runs, and a running stream plays to its end (ADR 0015).
+   * The server asked for the policy when it created each of its stream sessions.
    */
-  private static final Set<String> STILL_OPEN =
+  private static final Set<String> READS_RUNNING_PLAYBACK =
       Set.of(
-          "Mutation.createPlaybackSession",
-          "Mutation.reportPlaybackFormatFailure",
-          "Mutation.switchPlaybackAudioTrack",
-          "Mutation.switchPlaybackSubtitleTrack",
           "Query.playbackSession",
           "Subscription.playbackSessionChanged",
           "Subscription.playbackSubtitleExtractionFinished");
@@ -146,7 +125,7 @@ class TitleSurfaceTest {
             .withImportOption(ImportOption.Predefined.DO_NOT_INCLUDE_TESTS)
             .importPackages("com.streamarr.server");
     var explained =
-        Stream.of(TELLS_NOTHING_ABOUT_TITLES, ADMINISTERS_FILES, SERVES_RUNNING_STREAM, STILL_OPEN)
+        Stream.of(TELLS_NOTHING_ABOUT_TITLES, ADMINISTERS_FILES, READS_RUNNING_PLAYBACK)
             .flatMap(Collection::stream)
             .toList();
 
@@ -221,6 +200,7 @@ class TitleSurfaceTest {
         }
 
         Stream.concat(target.resolveMember().stream(), loadersOf(target))
+            .flatMap(TitleSurfaceTest::withImplementations)
             .filter(seen::add)
             .forEach(open::add);
       }
@@ -234,6 +214,18 @@ class TitleSurfaceTest {
             unit.getCallsFromSelf().stream(), unit.getCodeUnitReferencesFromSelf().stream())
         .<CodeUnitAccessTarget>map(JavaCodeUnitAccess::getTarget)
         .toList();
+  }
+
+  /** A call of an interface method may run each implementation in the server. */
+  private static Stream<JavaCodeUnit> withImplementations(JavaCodeUnit unit) {
+    if (!unit.getModifiers().contains(JavaModifier.ABSTRACT)) {
+      return Stream.of(unit);
+    }
+
+    var parameters =
+        unit.getRawParameterTypes().stream().map(JavaClass::getName).toArray(String[]::new);
+    return unit.getOwner().getAllSubclasses().stream()
+        .flatMap(type -> type.tryGetMethod(unit.getName(), parameters).stream());
   }
 
   /** A loader key hands the work to the data loader that takes such keys. */

@@ -1,6 +1,7 @@
 package com.streamarr.server.services.visibility;
 
 import com.streamarr.server.domain.media.ContentRating;
+import com.streamarr.server.domain.media.MediaFile;
 import com.streamarr.server.domain.visibility.ContentVisibilityPolicy;
 import com.streamarr.server.domain.visibility.ContentVisibilityPolicy.Unrestricted;
 import com.streamarr.server.exceptions.AuthorizationUnavailableException;
@@ -47,6 +48,19 @@ public class TitleVisibilityService {
       AuthenticatedIdentity identity, UUID titleId, List<ContentRating> formerCertifications) {
     var policy = authorizationService.contentVisibility(identity);
     return policy.shows(formerCertifications) || mayLookUp(policy, titleId);
+  }
+
+  /**
+   * Whether the selected Profile may start the file. No Profile with a ceiling may start a file
+   * without a matched title, because nothing rates it.
+   */
+  public boolean mayPlay(AuthenticatedIdentity identity, MediaFile file) {
+    var policy = authorizationService.contentVisibility(identity);
+    if (file.getMediaId() == null) {
+      return policy instanceof Unrestricted;
+    }
+
+    return mayLookUp(policy, file.getMediaId());
   }
 
   /** The titles among these that the selected Profile may learn about. */

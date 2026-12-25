@@ -2,6 +2,7 @@ package com.streamarr.server.services.library;
 
 import static com.streamarr.server.fixtures.StreamSessionFixture.createStreamSessionCommand;
 import static com.streamarr.server.fixtures.StreamSessionFixture.defaultProbeBuilder;
+import static com.streamarr.server.fixtures.TitleVisibilityFixture.everyTitleVisible;
 import static com.streamarr.server.support.OutcomeTestSupport.accepted;
 import static org.assertj.core.api.Assertions.assertThat;
 
@@ -26,6 +27,7 @@ import com.streamarr.server.services.streaming.PlaybackAuthorityGate;
 import com.streamarr.server.services.streaming.SegmentStore;
 import com.streamarr.server.services.streaming.StreamingService;
 import com.streamarr.server.services.streaming.probe.ProbeCapacitySource;
+import com.streamarr.server.services.visibility.TitleVisibilityService;
 import java.sql.SQLException;
 import java.time.Clock;
 import java.time.Duration;
@@ -64,6 +66,7 @@ abstract class AbstractProbeUpgradeIntegrationTest extends AbstractIntegrationTe
   @TestBean JobAttemptControl jobAttemptControl;
   @TestBean SegmentStore segmentStore;
   @TestBean PlaybackAuthorityGate authorityGate;
+  @TestBean TitleVisibilityService titleVisibility;
 
   static ProbeCapacitySource probeCapacitySource() {
     return ProbeSchedulerStarter.FAKE_WORKERS;
@@ -79,6 +82,10 @@ abstract class AbstractProbeUpgradeIntegrationTest extends AbstractIntegrationTe
 
   static PlaybackAuthorityGate authorityGate() {
     return (_, _) -> PlaybackAuthorityDecision.ALLOWED;
+  }
+
+  static TitleVisibilityService titleVisibility() {
+    return everyTitleVisible();
   }
 
   static ProbeOutcome.Success completeProbe() {

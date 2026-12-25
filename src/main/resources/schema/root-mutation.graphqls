@@ -6,6 +6,13 @@ type Mutation {
     startLibraryRefresh(input: StartLibraryRefreshInput!): StartLibraryRefreshPayload
     stopLibraryScan(input: StopLibraryScanInput!): StopLibraryScanPayload
     stopLibraryRefresh(input: StopLibraryRefreshInput!): StopLibraryRefreshPayload
+    """
+    Starts playback of a media file for the selected Profile. A Profile with a Content Ceiling gets
+    MediaFileNotFoundError for a file whose title is hidden from it, as for an unknown ID.
+
+    A lowered ceiling does not end a running stream. The server applies the new ceiling when it creates the
+    next stream session, also for a track switch or another format attempt of the same playback session.
+    """
     createPlaybackSession(input: CreatePlaybackSessionInput!): CreatePlaybackSessionPayload
     reportPlaybackFormatFailure(input: ReportPlaybackFormatFailureInput!): ReportPlaybackFormatFailurePayload
     """
