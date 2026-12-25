@@ -36,13 +36,18 @@ import com.streamarr.server.services.nats.ServerInstance;
 import com.streamarr.server.services.serversettings.ServerSettingsService;
 import com.streamarr.server.services.streaming.ContainedFailureMetrics;
 import com.streamarr.server.services.streaming.RuntimeStreamSessionRegistry;
+import com.streamarr.server.services.streaming.activestream.ActiveStreamService;
+import com.streamarr.server.services.streaming.activestream.ActiveStreamSnapshotBridge;
+import com.streamarr.server.services.streaming.activestream.ActiveStreamSnapshots;
 import com.streamarr.server.services.streaming.events.PlaybackSessionChangedEvent;
 import com.streamarr.server.services.streaming.events.TerminalTranscodeFailureEvent;
+import com.streamarr.server.services.streaming.playbacksession.PlaybackFormatAttempt;
 import com.streamarr.server.services.streaming.playbacksession.PlaybackSessionChange;
 import com.streamarr.server.services.streaming.playbacksession.PlaybackSessionDetails;
 import com.streamarr.server.services.streaming.playbacksession.PlaybackSessionMessages;
 import com.streamarr.server.services.streaming.playbacksession.PlaybackSessionService;
 import com.streamarr.server.services.streaming.playbacksession.ServerSettingsEventBridge;
+import com.streamarr.server.services.streaming.playbacksession.StartPlaybackSessionCommand;
 import com.streamarr.server.services.streaming.playbacksession.UploadBudgetUseAnnouncer;
 import com.streamarr.server.services.streaming.playlist.UploadBudget;
 import com.streamarr.server.services.streaming.streamsession.ProducerLifecycleService;
@@ -57,6 +62,7 @@ import io.nats.client.Connection;
 import io.nats.client.Message;
 import io.nats.client.Subscription;
 import java.net.URI;
+import java.time.Clock;
 import java.time.Duration;
 import java.time.Instant;
 import java.util.ArrayList;
@@ -405,6 +411,38 @@ class NatsPlaybackSessionsIT extends AbstractIntegrationTest {
     awaitUploadBudgetUse(socket, UploadBudgetUse.SUSPENDED);
   }
 
+  @Test
+  @DisplayName(
+      "Should deliver changes only from the server instance that plays a moved playback session when"
+          + " a ServerAdmin turns the budget on and off")
+  void shouldDeliverChangesOnlyFromTheInstanceThatPlaysAMovedPlaybackSessionWhenTheBudgetChanges() {
+    var server = NatsServerContainer.shared();
+    try (var left = new HoldingInstance()) {
+      var moved = UUID.fromString(startPlayback(savedMovieFile()));
+      left.keepASuspendedCopyOf(moved);
+      var stillThere = left.play();
+      var socket = follow(moved, CHANGED);
+      socket.subscribe("still there", changes(stillThere));
+      activeSubscriptions.awaitCount(CHANGED, 2);
+      await().atMost(BOUND).until(() -> left.snapshots.hold(moved));
+      await().atMost(BOUND).until(() -> server.subscriptionsOn("streamarr.settings.events") >= 2);
+      for (var followed : List.of(moved, stillThere)) {
+        await().atMost(BOUND).until(() -> server.subscriptionsOn(subjectOf(followed)) == 1);
+      }
+
+      changeUploadBudget("20");
+      awaitUploadBudgetUse(socket, "still there", UploadBudgetUse.COUNTED);
+      awaitUploadBudgetUse(socket, CHANGED, UploadBudgetUse.COUNTED);
+      changeUploadBudget("null");
+      awaitUploadBudgetUse(socket, "still there", UploadBudgetUse.BUDGET_OFF);
+      awaitUploadBudgetUse(socket, CHANGED, UploadBudgetUse.BUDGET_OFF);
+
+      var playing = playbackSessions.held(moved).orElseThrow().snapshot().currentFormatAttempt();
+      assertThat(streamSessionIdsOf(socket, CHANGED))
+          .containsOnly(playing.streamSessionId().toString());
+    }
+  }
+
   private void changeUploadBudget(String megabitsPerSecond) {
     var serverAdmin = auth.createAdminIdentity();
     outsiders.add(serverAdmin);
@@ -428,10 +466,15 @@ class NatsPlaybackSessionsIT extends AbstractIntegrationTest {
 
   private static void awaitUploadBudgetUse(
       GraphQlTransportWsTestClient socket, UploadBudgetUse expected) {
+    awaitUploadBudgetUse(socket, CHANGED, expected);
+  }
+
+  private static void awaitUploadBudgetUse(
+      GraphQlTransportWsTestClient socket, String operation, UploadBudgetUse expected) {
     var use = "";
     while (!expected.name().equals(use)) {
       use =
-          changeIn(socket.nextMessageFor(CHANGED))
+          changeIn(socket.nextMessageFor(operation))
               .at("/currentFormatAttempt/streamSession/uploadBudgetUse")
               .asString();
     }
@@ -447,6 +490,8 @@ class NatsPlaybackSessionsIT extends AbstractIntegrationTest {
         new NatsMessaging(new NatsProperties(NatsServerContainer.shared().url()));
     private final PlaybackSessionService held =
         playbackServiceBuilder(new FakeCreatingStreamingService()).build();
+    private final ActiveStreamSnapshots snapshots =
+        new ActiveStreamSnapshots(Clock.systemUTC(), _ -> {});
     private final PlaybackSessionEventBridge changes;
 
     private HoldingInstance() {
@@ -461,6 +506,7 @@ class NatsPlaybackSessionsIT extends AbstractIntegrationTest {
           UploadBudgetUseAnnouncer.builder()
               .serverSettings(serverSettings)
               .playbackSessions(held)
+              .otherHolders(snapshots)
               .eventPublisher(this::publishAChange)
               .containedFailures(new ContainedFailureMetrics(new SimpleMeterRegistry()))
               .build();
@@ -469,12 +515,32 @@ class NatsPlaybackSessionsIT extends AbstractIntegrationTest {
           .serverInstance(instance)
           .uploadBudgetUse(announcer)
           .build();
+      ActiveStreamSnapshotBridge.builder()
+          .nats(nats)
+          .serverInstance(instance)
+          .activeStreams(
+              ActiveStreamService.builder().playbackSessions(held).snapshots(snapshots).build())
+          .snapshots(snapshots)
+          .build();
       nats.start();
     }
 
     private UUID play() {
-      var viewing = startPlaybackBuilder().identity(auth.profileIdentityOf(viewer)).build();
+      return play(startPlaybackBuilder());
+    }
+
+    private UUID play(
+        StartPlaybackSessionCommand.StartPlaybackSessionCommandBuilder playbackBuilder) {
+      var viewing = playbackBuilder.identity(auth.profileIdentityOf(viewer)).build();
       return acceptedPlayback(held.start(viewing)).playbackSessionId();
+    }
+
+    private void keepASuspendedCopyOf(UUID playbackSessionId) {
+      play(startPlaybackBuilder().playbackSessionId(playbackSessionId));
+      var attempt = held.held(playbackSessionId).orElseThrow().snapshot().currentFormatAttempt();
+      ((PlaybackFormatAttempt.Ready) attempt)
+          .session()
+          .setHandle(mintHandle(1L, TranscodeStatus.SUSPENDED));
     }
 
     private void publishAChange(Object event) {
@@ -559,6 +625,14 @@ class NatsPlaybackSessionsIT extends AbstractIntegrationTest {
     return socket.receivedMessages().stream()
         .filter(message -> operation.equals(message.path("id").asString()))
         .map(message -> changeIn(message).path("formatAttemptCount").asInt())
+        .toList();
+  }
+
+  private static List<String> streamSessionIdsOf(
+      GraphQlTransportWsTestClient socket, String operation) {
+    return socket.receivedMessages().stream()
+        .filter(message -> operation.equals(message.path("id").asString()))
+        .map(message -> changeIn(message).at("/currentFormatAttempt/streamSession/id").asString())
         .toList();
   }
 

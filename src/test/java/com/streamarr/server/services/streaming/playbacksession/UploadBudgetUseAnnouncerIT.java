@@ -15,9 +15,11 @@ import com.streamarr.server.services.mutation.Outcome;
 import com.streamarr.server.services.serversettings.ServerSettingsService;
 import com.streamarr.server.services.serversettings.UploadBudgetSetting;
 import com.streamarr.server.services.streaming.ContainedFailureMetrics;
+import com.streamarr.server.services.streaming.activestream.ActiveStreamSnapshots;
 import com.streamarr.server.support.AuthTestSupport;
 import com.streamarr.server.support.BoundedTask;
 import io.micrometer.core.instrument.simple.SimpleMeterRegistry;
+import java.time.Clock;
 import java.time.Duration;
 import java.util.Optional;
 import java.util.concurrent.LinkedBlockingQueue;
@@ -58,6 +60,7 @@ class UploadBudgetUseAnnouncerIT extends AbstractIntegrationTest {
         UploadBudgetUseAnnouncer.builder()
             .serverSettings(serverSettings)
             .playbackSessions(playback)
+            .otherHolders(new ActiveStreamSnapshots(Clock.systemUTC(), _ -> {}))
             .eventPublisher(events)
             .containedFailures(new ContainedFailureMetrics(new SimpleMeterRegistry()))
             .build();
