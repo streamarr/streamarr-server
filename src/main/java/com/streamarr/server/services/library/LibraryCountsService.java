@@ -1,5 +1,6 @@
 package com.streamarr.server.services.library;
 
+import com.streamarr.server.domain.AlphabetLetter;
 import com.streamarr.server.domain.LibraryMetadata;
 import com.streamarr.server.domain.visibility.ContentVisibilityPolicy;
 import com.streamarr.server.domain.visibility.ContentVisibilityPolicy.Unrestricted;
@@ -11,6 +12,7 @@ import java.util.Collection;
 import java.util.Comparator;
 import java.util.List;
 import java.util.Map;
+import java.util.Optional;
 import java.util.UUID;
 import java.util.function.Function;
 import java.util.stream.Collectors;
@@ -42,6 +44,23 @@ public class LibraryCountsService {
                         buckets.getOrDefault(id, List.of()).stream()
                             .sorted(Comparator.comparing(LibraryMetadata::getLetter))
                             .toList())));
+  }
+
+  /**
+   * How many items of the Library a restricted Profile sees under each letter. Empty for an
+   * unrestricted Profile.
+   */
+  @Transactional(readOnly = true)
+  public Optional<Map<AlphabetLetter, Integer>> findRestrictedCounts(
+      AuthenticatedIdentity identity, UUID libraryId) {
+    var visibility = authorizationService.contentVisibility(identity);
+    if (visibility instanceof Unrestricted) {
+      return Optional.empty();
+    }
+
+    return Optional.of(
+        letterCounts(visibility, List.of(libraryId)).stream()
+            .collect(Collectors.toMap(LibraryMetadata::getLetter, LibraryMetadata::getItemCount)));
   }
 
   private List<LibraryMetadata> letterCounts(

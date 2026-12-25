@@ -41,6 +41,9 @@ Never persist its result.
   for the Profile's policy. Look up one title with `TitleVisibilityService.mayLookUp`.
 - A hidden title answers exactly as an id that never existed: same fields, same errors,
   same status. Compare whole answers in the test, as in `RestrictedLookupIT`.
+- A subscription asks before each delivery and drops what is hidden. An event about a
+  replaced or deleted title carries its `formerCertifications`, so a Profile that saw the
+  title still learns that it left. See `TitleVisibilityService.mayLearnOfChange`.
 - `TitleSurfaceTest` fails when a field or endpoint skips the policy. Add an entry to its
   lists only when the reason above the list holds.
 

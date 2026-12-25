@@ -1,6 +1,7 @@
 package com.streamarr.server.graphql.resolvers;
 
 import static com.streamarr.server.fixtures.AuthenticatedIdentityFixture.profileScopedBuilder;
+import static com.streamarr.server.fixtures.TitleVisibilityFixture.everyTitleVisible;
 import static org.assertj.core.api.Assertions.as;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.InstanceOfAssertFactories.THROWABLE;
@@ -31,6 +32,7 @@ import com.streamarr.server.services.events.library.RecentlyAddedMediaChangedEve
 import com.streamarr.server.services.library.LibraryContentsService;
 import com.streamarr.server.services.library.RecentlyAddedService;
 import com.streamarr.server.services.pagination.PaginationService;
+import com.streamarr.server.services.visibility.TitleVisibilityService;
 import graphql.ExecutionResult;
 import io.micrometer.core.instrument.simple.SimpleMeterRegistry;
 import java.time.Instant;
@@ -90,6 +92,7 @@ class RecentlyAddedResolverTest {
   @TestBean private AuthorizationService authorization;
   @TestBean private RecentlyAddedService shelf;
   @TestBean private LibraryContentsService contents;
+  @TestBean private TitleVisibilityService titleVisibility;
   @TestBean private LibraryContentsBroadcasters broadcasters;
 
   @Autowired private DgsQueryExecutor graphQl;
@@ -118,6 +121,10 @@ class RecentlyAddedResolverTest {
         .libraries(LIBRARIES)
         .authorization(AUTHORIZATION)
         .build();
+  }
+
+  static TitleVisibilityService titleVisibility() {
+    return everyTitleVisible();
   }
 
   static LibraryContentsBroadcasters broadcasters() {

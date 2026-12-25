@@ -52,7 +52,7 @@ import org.springframework.web.bind.annotation.RequestMapping;
 @DisplayName("Title Surface Tests")
 class TitleSurfaceTest {
 
-  /** Types that belong to one title. Whoever holds one has passed the policy already. */
+  /** Types that belong to visible titles. Whoever holds one has passed the policy already. */
   private static final Set<String> TITLE_TYPES =
       Set.of(
           "Movie",
@@ -65,7 +65,8 @@ class TitleSurfaceTest {
           "SelectedProfileState",
           "PlaybackSession",
           "HlsStreamSession",
-          "DirectPlayStreamSession");
+          "DirectPlayStreamSession",
+          "WatchStateChange");
 
   /** Types whose every field is a surface, because a count or a letter also tells about titles. */
   private static final Set<String> LISTING_TYPES = Set.of("Query", "Subscription", "Library");
@@ -127,7 +128,6 @@ class TitleSurfaceTest {
    */
   private static final Set<String> STILL_OPEN =
       Set.of(
-          "LibraryItemChange.item",
           "Mutation.createPlaybackSession",
           "Mutation.reportPlaybackFormatFailure",
           "Mutation.switchPlaybackAudioTrack",
@@ -135,14 +135,8 @@ class TitleSurfaceTest {
           "Query.activeStreams",
           "Query.playbackSession",
           "Subscription.activeStreamsChanged",
-          "Subscription.libraryItemAdded",
-          "Subscription.libraryItemCountChanged",
-          "Subscription.libraryItemRemoved",
-          "Subscription.libraryItemUpdated",
           "Subscription.playbackSessionChanged",
-          "Subscription.playbackSubtitleExtractionFinished",
-          "Subscription.watchStateChanged",
-          "WatchStateChange.items");
+          "Subscription.playbackSubtitleExtractionFinished");
 
   private static final TypeDefinitionRegistry SCHEMA = loadSchema();
 

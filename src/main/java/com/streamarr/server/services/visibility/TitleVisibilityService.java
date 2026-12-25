@@ -1,19 +1,29 @@
 package com.streamarr.server.services.visibility;
 
+import com.streamarr.server.domain.media.ContentRating;
 import com.streamarr.server.domain.visibility.ContentVisibilityPolicy;
 import com.streamarr.server.domain.visibility.ContentVisibilityPolicy.Unrestricted;
+import com.streamarr.server.exceptions.AuthorizationUnavailableException;
 import com.streamarr.server.repositories.media.TitleCertificationRepository;
 import com.streamarr.server.services.auth.AuthenticatedIdentity;
 import com.streamarr.server.services.authorization.AuthorizationService;
+import java.util.Collection;
 import java.util.List;
+import java.util.Map;
+import java.util.Set;
 import java.util.UUID;
+import java.util.stream.Collectors;
 import lombok.RequiredArgsConstructor;
+import lombok.extern.slf4j.Slf4j;
+import org.springframework.dao.DataAccessException;
 import org.springframework.stereotype.Service;
 
 /**
- * Answers for a single title what the Profile's policy says (ADR 0015). A restricted Profile gets
- * the same answer for a hidden title and for an id that names no title, from the same one query.
+ * Answers for titles known by their ids what the Profile's policy says (ADR 0015). A restricted
+ * Profile gets the same answer for a hidden title and for an id that names no title, from the same
+ * one query.
  */
+@Slf4j
 @Service
 @RequiredArgsConstructor
 public class TitleVisibilityService {
@@ -29,12 +39,44 @@ public class TitleVisibilityService {
     return mayLookUp(authorizationService.contentVisibility(identity), titleId);
   }
 
+  /**
+   * Whether the selected Profile may learn of a change to the title. It may when it sees the title
+   * now, and when it saw the title with the certifications that the change replaced or deleted.
+   */
+  public boolean mayLearnOfChange(
+      AuthenticatedIdentity identity, UUID titleId, List<ContentRating> formerCertifications) {
+    var policy = authorizationService.contentVisibility(identity);
+    return policy.shows(formerCertifications) || mayLookUp(policy, titleId);
+  }
+
+  /** The titles among these that the selected Profile may learn about. */
+  public Set<UUID> visibleTitles(AuthenticatedIdentity identity, Set<UUID> titleIds) {
+    var policy = authorizationService.contentVisibility(identity);
+    if (policy instanceof Unrestricted) {
+      return titleIds;
+    }
+
+    return certificationsOf(titleIds).entrySet().stream()
+        .filter(title -> policy.shows(title.getValue()))
+        .map(Map.Entry::getKey)
+        .collect(Collectors.toSet());
+  }
+
   private boolean mayLookUp(ContentVisibilityPolicy policy, UUID titleId) {
     if (policy instanceof Unrestricted) {
       return true;
     }
 
-    var certifications = titleCertificationRepository.findByTitleIds(List.of(titleId));
+    var certifications = certificationsOf(List.of(titleId));
     return certifications.containsKey(titleId) && policy.shows(certifications.get(titleId));
+  }
+
+  private Map<UUID, List<ContentRating>> certificationsOf(Collection<UUID> titleIds) {
+    try {
+      return titleCertificationRepository.findByTitleIds(titleIds);
+    } catch (DataAccessException failure) {
+      log.error("The certifications of {} titles could not be read", titleIds.size(), failure);
+      throw new AuthorizationUnavailableException();
+    }
   }
 }

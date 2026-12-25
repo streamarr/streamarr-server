@@ -25,9 +25,12 @@ import com.streamarr.server.services.events.library.LibraryItemChangedEvent;
 import com.streamarr.server.services.events.library.LibraryItemRemovedEvent;
 import com.streamarr.server.services.events.library.LibraryItemUpdatedEvent;
 import com.streamarr.server.services.library.LibraryContentsService;
+import com.streamarr.server.services.library.LibraryCountsService;
 import graphql.schema.DataFetchingEnvironment;
 import java.util.Optional;
 import java.util.UUID;
+import java.util.concurrent.atomic.AtomicReference;
+import java.util.function.Predicate;
 import lombok.Builder;
 import lombok.RequiredArgsConstructor;
 import org.reactivestreams.Publisher;
@@ -40,17 +43,18 @@ public class LibraryContentsSubscriptionResolver {
 
   private final AuthorizationService authorization;
   private final LibraryContentsService contents;
+  private final LibraryCountsService counts;
   private final LibraryContentsBroadcasters broadcasters;
   private final RelayConnectionAdapter connections;
 
   @DgsSubscription
   public Publisher<LibraryItemAddedEvent> libraryItemAdded(@InputArgument String libraryId) {
-    return register(libraryId, broadcasters.getAdditions());
+    return registerForItems(libraryId, broadcasters.getAdditions());
   }
 
   @DgsData(parentType = "LibraryItemChange")
   public Optional<BaseCollectable<?>> item(DataFetchingEnvironment environment) {
-    return contents.findItem(environment.getSource());
+    return contents.findItem(authorization.currentIdentity(), environment.getSource());
   }
 
   @DgsData(parentType = "LibraryItemChange")
@@ -88,8 +92,8 @@ public class LibraryContentsSubscriptionResolver {
   @DgsSubscription
   public Publisher<LibraryItemUpdatedEvent> libraryItemUpdated(@InputArgument String libraryId) {
     var profileId = authorization.currentIdentity().profileId();
-    return register(libraryId, broadcasters.getUpdates())
-        .filter(change -> change.audience().includes(profileId));
+    return registerForItems(
+        libraryId, broadcasters.getUpdates(), change -> change.audience().includes(profileId));
   }
 
   private UUID parseId(String id) {
@@ -102,13 +106,34 @@ public class LibraryContentsSubscriptionResolver {
 
   @DgsSubscription
   public Publisher<LibraryItemRemovedEvent> libraryItemRemoved(@InputArgument String libraryId) {
-    return register(libraryId, broadcasters.getRemovals());
+    return registerForItems(libraryId, broadcasters.getRemovals());
   }
 
   @DgsSubscription
   public Publisher<Library> libraryItemCountChanged(@InputArgument String libraryId) {
-    return register(libraryId, broadcasters.getItemCountChanges())
+    var notices = register(libraryId, broadcasters.getItemCountChanges());
+    var identity = authorization.currentIdentity();
+    var known = new AtomicReference<>(counts.findRestrictedCounts(identity, parseId(libraryId)));
+    return notices
+        .filter(id -> {
+          // A notice with the same counts would tell a restricted Profile that a hidden item
+          // changed.
+          var current = counts.findRestrictedCounts(identity, id);
+          return !current.equals(known.getAndSet(current)) || current.isEmpty();
+        })
         .<Library>handle((id, sink) -> contents.findLibrary(id).ifPresent(sink::next));
+  }
+
+  private <T extends LibraryItemChangedEvent> Flux<T> registerForItems(
+      String libraryId, KeyedSubscriptionBroadcaster<UUID, T> broadcaster) {
+    return registerForItems(libraryId, broadcaster, _ -> true);
+  }
+
+  private <T extends LibraryItemChangedEvent> Flux<T> registerForItems(
+      String libraryId, KeyedSubscriptionBroadcaster<UUID, T> broadcaster, Predicate<T> concerns) {
+    var identity = authorization.currentIdentity();
+    return register(libraryId, broadcaster)
+        .filter(concerns.and(change -> contents.mayLearnOf(identity, change)));
   }
 
   private <T> Flux<T> register(

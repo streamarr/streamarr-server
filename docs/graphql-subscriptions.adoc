@@ -292,6 +292,17 @@ The app reconnects with its own backoff and passes the fresh token through `upda
 A client closes its socket on logout and when the user switches Profile or Household, because the socket keeps the authority it opened with.
 It discards changes that arrive from the old socket after the switch, so they never reach the new identity's cache.
 
+== Titles above the Content Ceiling
+
+A Profile with a Content Ceiling receives no change about a title that is hidden from it.
+The server reads the Profile's ceiling and the title's rating before each delivery, so a new ceiling applies to the next change on an open socket.
+
+* When a new rating hides a title that the Profile saw, `libraryItemUpdated` and `recentlyAddedMediaChanged` deliver one change with `RemovedFromList`, and the `item` of the `LibraryItemChange` is null.
+* When a new rating shows a title, the same subscriptions deliver its edge.
+* `libraryItemCountChanged` delivers to such a Profile only when the counts of its visible titles changed.
+* A new ceiling sends no change by itself.
+A client that shows lists runs their queries again after it changes the ceiling of its Profile.
+
 == Watch state
 
 `watchStateChanged` delivers the selected Profile's committed watch-state changes.
@@ -314,6 +325,7 @@ Each item appears once in a change.
 The server reads the values when it delivers the change, so they are current values, not differences.
 A client applies a change by item id, and applying a change twice changes nothing.
 An item removed after the write is left out of `items`.
+A title hidden from the Profile is left out too, and a write that touched only hidden titles sends no change.
 
 Marking a series watched lists every episode of the series.
 A client keeps its subscription fragments lean, because a large selection can exceed `GRAPHQL_SUBSCRIPTION_CONNECTION_SEND_BUFFER` and close the socket with 4101.
