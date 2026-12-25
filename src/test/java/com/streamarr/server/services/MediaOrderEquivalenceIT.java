@@ -2,6 +2,7 @@ package com.streamarr.server.services;
 
 import static com.streamarr.server.fixtures.PaginationFixture.firstRows;
 import static com.streamarr.server.fixtures.PaginationFixture.rowsAfter;
+import static com.streamarr.server.fixtures.VisibleItemsFixture.everyItem;
 import static org.assertj.core.api.Assertions.assertThat;
 
 import com.streamarr.server.AbstractIntegrationTest;
@@ -31,6 +32,7 @@ import com.streamarr.server.services.pagination.MediaOrder;
 import com.streamarr.server.services.pagination.MediaOrderKeys;
 import com.streamarr.server.services.pagination.PageRequest;
 import com.streamarr.server.support.AuthTestSupport;
+import com.streamarr.server.support.AuthTestSupport.TestIdentity;
 import jakarta.persistence.EntityManager;
 import java.time.Instant;
 import java.time.LocalDate;
@@ -43,7 +45,9 @@ import java.util.UUID;
 import java.util.stream.Collectors;
 import lombok.Builder;
 import org.junit.jupiter.api.AfterAll;
+import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeAll;
+import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.TestInstance;
@@ -76,6 +80,20 @@ class MediaOrderEquivalenceIT extends AbstractIntegrationTest {
   @Autowired private AuthTestSupport auth;
   @Autowired private JdbcTemplate jdbc;
   @Autowired private EntityManager entityManager;
+  @Autowired private AuthTestSupport authTestSupport;
+
+  private TestIdentity viewer;
+
+  @BeforeEach
+  void createViewer() {
+    viewer = authTestSupport.createIdentity();
+  }
+
+  @AfterEach
+  void deleteViewer() {
+    authTestSupport.deleteIdentity(viewer);
+  }
+
   private AuthTestSupport.TestIdentity identity;
 
   @BeforeAll
@@ -135,7 +153,10 @@ class MediaOrderEquivalenceIT extends AbstractIntegrationTest {
         page.rows().stream()
             .map(item -> {
               var change = changeFor(item.item());
-              var row = contents.findMatchingRow(change, filter).orElseThrow();
+              var row =
+                  contents
+                      .findMatchingRow(authTestSupport.profileIdentityOf(viewer), change, filter)
+                      .orElseThrow();
               return MediaOrder.at(filter.getSortBy(), filter.getSortDirection(), row.position());
             })
             .collect(Collectors.toSet());
@@ -176,7 +197,11 @@ class MediaOrderEquivalenceIT extends AbstractIntegrationTest {
             .collect(Collectors.toSet());
     assertThat(selected).isNotEmpty().hasSizeLessThan(items.size());
     for (var item : items) {
-      assertThat(contents.findMatchingRow(changeFor(item), filter).isPresent())
+      assertThat(
+              contents
+                  .findMatchingRow(
+                      authTestSupport.profileIdentityOf(viewer), changeFor(item), filter)
+                  .isPresent())
           .as("membership for %s under %s", item.getId(), filter.getSortBy())
           .isEqualTo(selected.contains(item.getId()));
     }
@@ -190,8 +215,8 @@ class MediaOrderEquivalenceIT extends AbstractIntegrationTest {
   private ListPage<? extends BaseCollectable<?>> page(
       MediaType kind, MediaFilter filter, PageRequest request) {
     return switch (kind) {
-      case MOVIE -> movieService.getMoviesWithFilter(filter, request);
-      case SERIES -> seriesService.getSeriesWithFilter(filter, request);
+      case MOVIE -> movieService.getMoviesWithFilter(everyItem(filter), request);
+      case SERIES -> seriesService.getSeriesWithFilter(everyItem(filter), request);
       default -> throw new IllegalArgumentException("Expected a Library item");
     };
   }

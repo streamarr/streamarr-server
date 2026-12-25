@@ -40,6 +40,14 @@ final class CertificationAges {
         .orElseGet(OptionalInt::empty);
   }
 
+  static List<ContentRating> knownCertifications() {
+    return AGE_BY_RATING_BY_REGION.entrySet().stream()
+        .flatMap(region ->
+            region.getValue().keySet().stream()
+                .map(rating -> new ContentRating(null, rating, region.getKey())))
+        .toList();
+  }
+
   private static OptionalInt highestAgeIn(Collection<ContentRating> certifications, String region) {
     var ageByRating = AGE_BY_RATING_BY_REGION.getOrDefault(region, Map.of());
     return certifications.stream()

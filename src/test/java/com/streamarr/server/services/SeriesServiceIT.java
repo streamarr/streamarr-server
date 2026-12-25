@@ -3,6 +3,7 @@ package com.streamarr.server.services;
 import static com.streamarr.server.fixtures.PaginationFixture.firstRows;
 import static com.streamarr.server.fixtures.PaginationFixture.rowsAfter;
 import static com.streamarr.server.fixtures.PaginationFixture.rowsBefore;
+import static com.streamarr.server.fixtures.VisibleItemsFixture.everyItem;
 import static org.assertj.core.api.Assertions.assertThat;
 
 import com.streamarr.server.AbstractIntegrationTest;
@@ -434,7 +435,7 @@ class SeriesServiceIT extends AbstractIntegrationTest {
     @DisplayName("Should return first page of series with forward pagination")
     void shouldReturnFirstPageOfSeriesForwardPagination() {
       var filter = filterForLibrary(savedLibraryB);
-      var result = seriesService.getSeriesWithFilter(filter, firstRows(2));
+      var result = seriesService.getSeriesWithFilter(everyItem(filter), firstRows(2));
 
       assertThat(result.rows()).hasSize(2);
       assertThat(result.hasNextPage()).isTrue();
@@ -445,11 +446,11 @@ class SeriesServiceIT extends AbstractIntegrationTest {
     void shouldReturnNextPageUsingAfterCursor() {
       var filter = filterForLibrary(savedLibraryB);
 
-      var firstPage = seriesService.getSeriesWithFilter(filter, firstRows(2));
+      var firstPage = seriesService.getSeriesWithFilter(everyItem(filter), firstRows(2));
       assertThat(firstPage.rows()).hasSize(2);
 
       var lastItem = firstPage.rows().getLast();
-      var secondPage = seriesService.getSeriesWithFilter(filter, rowsAfter(2, lastItem));
+      var secondPage = seriesService.getSeriesWithFilter(everyItem(filter), rowsAfter(2, lastItem));
       assertThat(secondPage.rows()).hasSize(1);
 
       assertThat(firstPage.rows())
@@ -464,8 +465,8 @@ class SeriesServiceIT extends AbstractIntegrationTest {
       var filterB = filterForLibrary(savedLibraryB);
       var filterC = filterForLibrary(savedLibraryC);
 
-      var libraryBSeries = seriesService.getSeriesWithFilter(filterB, firstRows(10));
-      var libraryCSeries = seriesService.getSeriesWithFilter(filterC, firstRows(10));
+      var libraryBSeries = seriesService.getSeriesWithFilter(everyItem(filterB), firstRows(10));
+      var libraryCSeries = seriesService.getSeriesWithFilter(everyItem(filterC), firstRows(10));
 
       assertThat(libraryBSeries.rows()).hasSize(3);
       assertThat(libraryCSeries.rows()).hasSize(2);
@@ -475,7 +476,7 @@ class SeriesServiceIT extends AbstractIntegrationTest {
     @DisplayName("Should return series sorted by title")
     void shouldReturnSeriesSortedByTitle() {
       var filter = filterForLibrary(savedLibraryB);
-      var result = seriesService.getSeriesWithFilter(filter, firstRows(10));
+      var result = seriesService.getSeriesWithFilter(everyItem(filter), firstRows(10));
 
       var titles = result.rows().stream().map(pi -> pi.item().getTitle()).toList();
 
@@ -492,11 +493,12 @@ class SeriesServiceIT extends AbstractIntegrationTest {
     void shouldPaginateBackwardWhenGivenLastAndCursor() {
       var filter = filterForLibrary(savedLibraryB);
 
-      var allSeries = seriesService.getSeriesWithFilter(filter, firstRows(3));
+      var allSeries = seriesService.getSeriesWithFilter(everyItem(filter), firstRows(3));
       assertThat(allSeries.rows()).hasSize(3);
 
       var lastItem = allSeries.rows().getLast();
-      var backwardPage = seriesService.getSeriesWithFilter(filter, rowsBefore(1, lastItem));
+      var backwardPage =
+          seriesService.getSeriesWithFilter(everyItem(filter), rowsBefore(1, lastItem));
 
       assertThat(backwardPage.rows()).hasSize(1);
       assertThat(backwardPage.rows().getFirst().item().getTitle()).isEqualTo("Beta Show");
@@ -507,11 +509,12 @@ class SeriesServiceIT extends AbstractIntegrationTest {
     void shouldMaintainCanonicalOrderWhenPaginatingBackward() {
       var filter = filterForLibrary(savedLibraryB);
 
-      var forwardAll = seriesService.getSeriesWithFilter(filter, firstRows(3));
+      var forwardAll = seriesService.getSeriesWithFilter(everyItem(filter), firstRows(3));
       var forwardTitles = forwardAll.rows().stream().map(pi -> pi.item().getTitle()).toList();
 
       var lastItem = forwardAll.rows().getLast();
-      var backwardPage = seriesService.getSeriesWithFilter(filter, rowsBefore(2, lastItem));
+      var backwardPage =
+          seriesService.getSeriesWithFilter(everyItem(filter), rowsBefore(2, lastItem));
       var backwardTitles = backwardPage.rows().stream().map(pi -> pi.item().getTitle()).toList();
 
       assertThat(backwardTitles).containsExactlyElementsOf(forwardTitles.subList(0, 2));
@@ -523,10 +526,11 @@ class SeriesServiceIT extends AbstractIntegrationTest {
     void shouldReturnEmptyItemsWithHasNextPageTrueWhenPaginatingBackwardFromFirstItem() {
       var filter = filterForLibrary(savedLibraryB);
 
-      var firstPage = seriesService.getSeriesWithFilter(filter, firstRows(3));
+      var firstPage = seriesService.getSeriesWithFilter(everyItem(filter), firstRows(3));
       var firstItem = firstPage.rows().getFirst();
 
-      var backwardFromFirst = seriesService.getSeriesWithFilter(filter, rowsBefore(1, firstItem));
+      var backwardFromFirst =
+          seriesService.getSeriesWithFilter(everyItem(filter), rowsBefore(1, firstItem));
 
       assertThat(backwardFromFirst.rows()).isEmpty();
       assertThat(backwardFromFirst.hasNextPage()).isTrue();
@@ -547,7 +551,7 @@ class SeriesServiceIT extends AbstractIntegrationTest {
               .libraryId(savedLibraryC.getId())
               .build();
 
-      var result = seriesService.getSeriesWithFilter(filter, firstRows(10));
+      var result = seriesService.getSeriesWithFilter(everyItem(filter), firstRows(10));
 
       var titles = result.rows().stream().map(pi -> pi.item().getTitle()).toList();
 
@@ -564,13 +568,15 @@ class SeriesServiceIT extends AbstractIntegrationTest {
               .libraryId(savedLibraryC.getId())
               .build();
 
-      var page1 = seriesService.getSeriesWithFilter(filter, firstRows(1));
+      var page1 = seriesService.getSeriesWithFilter(everyItem(filter), firstRows(1));
 
       assertThat(page1.rows()).hasSize(1);
       assertThat(page1.rows().getFirst().item().getTitle()).isEqualTo("First Show");
       assertThat(page1.hasNextPage()).isTrue();
 
-      var page2 = seriesService.getSeriesWithFilter(filter, rowsAfter(1, page1.rows().getLast()));
+      var page2 =
+          seriesService.getSeriesWithFilter(
+              everyItem(filter), rowsAfter(1, page1.rows().getLast()));
 
       assertThat(page2.rows()).hasSize(1);
       assertThat(page2.rows().getFirst().item().getTitle()).isEqualTo("Second Show");
@@ -618,17 +624,18 @@ class SeriesServiceIT extends AbstractIntegrationTest {
               .libraryId(duplicateLibrary.getId())
               .build();
 
-      var firstPage = seriesService.getSeriesWithFilter(filter, firstRows(1));
+      var firstPage = seriesService.getSeriesWithFilter(everyItem(filter), firstRows(1));
       assertThat(firstPage.rows()).hasSize(1);
       assertThat(firstPage.hasNextPage()).isTrue();
 
       var lastItem1 = firstPage.rows().getLast();
-      var secondPage = seriesService.getSeriesWithFilter(filter, rowsAfter(1, lastItem1));
+      var secondPage =
+          seriesService.getSeriesWithFilter(everyItem(filter), rowsAfter(1, lastItem1));
       assertThat(secondPage.rows()).hasSize(1);
       assertThat(secondPage.hasNextPage()).isTrue();
 
       var lastItem2 = secondPage.rows().getLast();
-      var thirdPage = seriesService.getSeriesWithFilter(filter, rowsAfter(1, lastItem2));
+      var thirdPage = seriesService.getSeriesWithFilter(everyItem(filter), rowsAfter(1, lastItem2));
       assertThat(thirdPage.rows()).hasSize(1);
       assertThat(thirdPage.hasNextPage()).isFalse();
 
@@ -655,7 +662,7 @@ class SeriesServiceIT extends AbstractIntegrationTest {
               .startLetter(AlphabetLetter.A)
               .build();
 
-      var result = seriesService.getSeriesWithFilter(filter, firstRows(10));
+      var result = seriesService.getSeriesWithFilter(everyItem(filter), firstRows(10));
 
       var titles = result.rows().stream().map(pi -> pi.item().getTitle()).toList();
       assertThat(titles)
@@ -677,7 +684,7 @@ class SeriesServiceIT extends AbstractIntegrationTest {
               .startLetter(AlphabetLetter.B)
               .build();
 
-      var result = seriesService.getSeriesWithFilter(filter, firstRows(10));
+      var result = seriesService.getSeriesWithFilter(everyItem(filter), firstRows(10));
 
       var titles = result.rows().stream().map(pi -> pi.item().getTitle()).toList();
       assertThat(titles).containsExactly("Batman Show", "Beta Show", "Gamma Show", "Zorro Show");
@@ -698,7 +705,7 @@ class SeriesServiceIT extends AbstractIntegrationTest {
       var filter =
           MediaFilter.builder().libraryId(library.getId()).startLetter(AlphabetLetter.B).build();
 
-      var result = seriesService.getSeriesWithFilter(filter, firstRows(10));
+      var result = seriesService.getSeriesWithFilter(everyItem(filter), firstRows(10));
 
       assertThat(result.rows())
           .extracting(pageItem -> pageItem.item().getTitle())
@@ -724,7 +731,7 @@ class SeriesServiceIT extends AbstractIntegrationTest {
       var filter =
           MediaFilter.builder().libraryId(library.getId()).startLetter(AlphabetLetter.B).build();
 
-      var result = seriesService.getSeriesWithFilter(filter, firstRows(10));
+      var result = seriesService.getSeriesWithFilter(everyItem(filter), firstRows(10));
 
       assertThat(result.rows())
           .extracting(pageItem -> pageItem.item().getTitle())
@@ -741,7 +748,7 @@ class SeriesServiceIT extends AbstractIntegrationTest {
               .startLetter(AlphabetLetter.HASH)
               .build();
 
-      var result = seriesService.getSeriesWithFilter(filter, firstRows(10));
+      var result = seriesService.getSeriesWithFilter(everyItem(filter), firstRows(10));
 
       var titles = result.rows().stream().map(pi -> pi.item().getTitle()).toList();
       assertThat(titles)
@@ -764,12 +771,12 @@ class SeriesServiceIT extends AbstractIntegrationTest {
               .startLetter(AlphabetLetter.B)
               .build();
 
-      var firstPage = seriesService.getSeriesWithFilter(filter, firstRows(2));
+      var firstPage = seriesService.getSeriesWithFilter(everyItem(filter), firstRows(2));
       assertThat(firstPage.rows()).hasSize(2);
       assertThat(firstPage.hasNextPage()).isTrue();
 
       var lastItem = firstPage.rows().getLast();
-      var secondPage = seriesService.getSeriesWithFilter(filter, rowsAfter(2, lastItem));
+      var secondPage = seriesService.getSeriesWithFilter(everyItem(filter), rowsAfter(2, lastItem));
       assertThat(secondPage.rows()).hasSize(2);
       assertThat(secondPage.hasNextPage()).isFalse();
 
@@ -789,7 +796,7 @@ class SeriesServiceIT extends AbstractIntegrationTest {
               .startLetter(AlphabetLetter.B)
               .build();
 
-      var landing = seriesService.getSeriesWithFilter(filter, firstRows(2));
+      var landing = seriesService.getSeriesWithFilter(everyItem(filter), firstRows(2));
 
       var titles = landing.rows().stream().map(pi -> pi.item().getTitle()).toList();
       assertThat(titles).containsExactly("Batman Show", "Beta Show");
@@ -806,11 +813,12 @@ class SeriesServiceIT extends AbstractIntegrationTest {
               .startLetter(AlphabetLetter.B)
               .build();
 
-      var landing = seriesService.getSeriesWithFilter(filter, firstRows(2));
+      var landing = seriesService.getSeriesWithFilter(everyItem(filter), firstRows(2));
       assertThat(landing.rows().getFirst().item().getTitle()).isEqualTo("Batman Show");
 
       var backfill =
-          seriesService.getSeriesWithFilter(filter, rowsBefore(2, landing.rows().getFirst()));
+          seriesService.getSeriesWithFilter(
+              everyItem(filter), rowsBefore(2, landing.rows().getFirst()));
 
       var titles = backfill.rows().stream().map(pi -> pi.item().getTitle()).toList();
       assertThat(titles).containsExactly("Alpha Show", "Avengers Show");
@@ -828,12 +836,13 @@ class SeriesServiceIT extends AbstractIntegrationTest {
               .sortDirection(SortDirection.DESC)
               .build();
 
-      var landing = seriesService.getSeriesWithFilter(filter, firstRows(2));
+      var landing = seriesService.getSeriesWithFilter(everyItem(filter), firstRows(2));
       assertThat(landing.rows().getFirst().item().getTitle()).isEqualTo("Beta Show");
       assertThat(landing.hasPreviousPage()).isTrue();
 
       var backfill =
-          seriesService.getSeriesWithFilter(filter, rowsBefore(2, landing.rows().getFirst()));
+          seriesService.getSeriesWithFilter(
+              everyItem(filter), rowsBefore(2, landing.rows().getFirst()));
 
       var titles = backfill.rows().stream().map(pageItem -> pageItem.item().getTitle()).toList();
       assertThat(titles).containsExactly("Zorro Show", "Gamma Show");
@@ -850,7 +859,7 @@ class SeriesServiceIT extends AbstractIntegrationTest {
               .startLetter(AlphabetLetter.Z)
               .build();
 
-      var result = seriesService.getSeriesWithFilter(filter, firstRows(10));
+      var result = seriesService.getSeriesWithFilter(everyItem(filter), firstRows(10));
 
       var titles = result.rows().stream().map(pi -> pi.item().getTitle()).toList();
       assertThat(titles).containsExactly("Zorro Show");
@@ -866,7 +875,7 @@ class SeriesServiceIT extends AbstractIntegrationTest {
               .sortDirection(SortDirection.DESC)
               .build();
 
-      var result = seriesService.getSeriesWithFilter(filter, firstRows(10));
+      var result = seriesService.getSeriesWithFilter(everyItem(filter), firstRows(10));
 
       var titles = result.rows().stream().map(pi -> pi.item().getTitle()).toList();
       assertThat(titles)
@@ -883,7 +892,7 @@ class SeriesServiceIT extends AbstractIntegrationTest {
               .sortDirection(SortDirection.DESC)
               .build();
 
-      var result = seriesService.getSeriesWithFilter(filter, firstRows(10));
+      var result = seriesService.getSeriesWithFilter(everyItem(filter), firstRows(10));
 
       var titles = result.rows().stream().map(pi -> pi.item().getTitle()).toList();
       assertThat(titles)
@@ -909,9 +918,10 @@ class SeriesServiceIT extends AbstractIntegrationTest {
               .sortDirection(SortDirection.DESC)
               .build();
 
-      var landing = seriesService.getSeriesWithFilter(filter, firstRows(10));
+      var landing = seriesService.getSeriesWithFilter(everyItem(filter), firstRows(10));
       var above =
-          seriesService.getSeriesWithFilter(filter, rowsBefore(10, landing.rows().getFirst()));
+          seriesService.getSeriesWithFilter(
+              everyItem(filter), rowsBefore(10, landing.rows().getFirst()));
 
       assertThat(landing.rows()).extracting(pi -> pi.item().getTitle()).containsExactly("123 Show");
       assertThat(landing.hasPreviousPage()).isTrue();
@@ -937,12 +947,12 @@ class SeriesServiceIT extends AbstractIntegrationTest {
               .sortDirection(SortDirection.DESC)
               .build();
 
-      var firstPage = seriesService.getSeriesWithFilter(filter, firstRows(3));
+      var firstPage = seriesService.getSeriesWithFilter(everyItem(filter), firstRows(3));
       assertThat(firstPage.rows()).hasSize(3);
       assertThat(firstPage.hasNextPage()).isTrue();
 
       var lastItem = firstPage.rows().getLast();
-      var secondPage = seriesService.getSeriesWithFilter(filter, rowsAfter(3, lastItem));
+      var secondPage = seriesService.getSeriesWithFilter(everyItem(filter), rowsAfter(3, lastItem));
       assertThat(secondPage.rows()).hasSize(2);
       assertThat(secondPage.hasNextPage()).isFalse();
 
@@ -964,7 +974,7 @@ class SeriesServiceIT extends AbstractIntegrationTest {
               .sortBy(OrderMediaBy.ADDED)
               .build();
 
-      var result = seriesService.getSeriesWithFilter(filter, firstRows(10));
+      var result = seriesService.getSeriesWithFilter(everyItem(filter), firstRows(10));
 
       var titles = result.rows().stream().map(pi -> pi.item().getTitle()).toList();
       assertThat(titles).containsExactlyInAnyOrder("Batman Show", "Beta Show");
@@ -1001,9 +1011,10 @@ class SeriesServiceIT extends AbstractIntegrationTest {
               .sortBy(OrderMediaBy.RELEASE_DATE)
               .build();
 
-      var firstPage = seriesService.getSeriesWithFilter(filter, firstRows(1));
+      var firstPage = seriesService.getSeriesWithFilter(everyItem(filter), firstRows(1));
       var secondPage =
-          seriesService.getSeriesWithFilter(filter, rowsAfter(1, firstPage.rows().getLast()));
+          seriesService.getSeriesWithFilter(
+              everyItem(filter), rowsAfter(1, firstPage.rows().getLast()));
 
       assertThat(firstPage.rows())
           .extracting(pageItem -> pageItem.item().getTitle())
@@ -1052,7 +1063,7 @@ class SeriesServiceIT extends AbstractIntegrationTest {
               .sortDirection(SortDirection.ASC)
               .build();
 
-      var result = seriesService.getSeriesWithFilter(filter, firstRows(10));
+      var result = seriesService.getSeriesWithFilter(everyItem(filter), firstRows(10));
 
       assertThat(result.rows())
           .extracting(pi -> pi.item().getTitle())
@@ -1093,7 +1104,7 @@ class SeriesServiceIT extends AbstractIntegrationTest {
               .sortDirection(SortDirection.ASC)
               .build();
 
-      var page1 = seriesService.getSeriesWithFilter(filter, firstRows(1));
+      var page1 = seriesService.getSeriesWithFilter(everyItem(filter), firstRows(1));
       assertThat(page1.rows())
           .first()
           .extracting(pi -> pi.item().getTitle())
@@ -1101,7 +1112,7 @@ class SeriesServiceIT extends AbstractIntegrationTest {
       assertThat(page1.hasNextPage()).isTrue();
 
       var lastItem = page1.rows().getLast();
-      var page2 = seriesService.getSeriesWithFilter(filter, rowsAfter(1, lastItem));
+      var page2 = seriesService.getSeriesWithFilter(everyItem(filter), rowsAfter(1, lastItem));
       assertThat(page2.rows())
           .first()
           .extracting(pi -> pi.item().getTitle())
@@ -1134,7 +1145,7 @@ class SeriesServiceIT extends AbstractIntegrationTest {
               .build();
 
       // Page 1: first=2 returns Dated Show + one Undated (nulls last, secondary sort by ID)
-      var page1 = seriesService.getSeriesWithFilter(filter, firstRows(2));
+      var page1 = seriesService.getSeriesWithFilter(everyItem(filter), firstRows(2));
       assertThat(page1.rows()).hasSize(2);
       assertThat(page1.rows())
           .first()
@@ -1146,7 +1157,7 @@ class SeriesServiceIT extends AbstractIntegrationTest {
 
       // Page 2: cursor from null-valued row exercises IS NULL branch of buildSeekCondition
       var lastItem = page1.rows().getLast();
-      var page2 = seriesService.getSeriesWithFilter(filter, rowsAfter(2, lastItem));
+      var page2 = seriesService.getSeriesWithFilter(everyItem(filter), rowsAfter(2, lastItem));
       assertThat(page2.rows()).hasSize(1);
       assertThat(page2.hasNextPage()).isFalse();
 
@@ -1192,7 +1203,7 @@ class SeriesServiceIT extends AbstractIntegrationTest {
               .sortDirection(SortDirection.ASC)
               .build();
 
-      var result = seriesService.getSeriesWithFilter(filter, firstRows(10));
+      var result = seriesService.getSeriesWithFilter(everyItem(filter), firstRows(10));
 
       assertThat(result.rows())
           .extracting(pi -> pi.item().getTitle())
@@ -1216,11 +1227,11 @@ class SeriesServiceIT extends AbstractIntegrationTest {
               .sortDirection(SortDirection.ASC)
               .build();
 
-      var page1 = seriesService.getSeriesWithFilter(filter, firstRows(1));
+      var page1 = seriesService.getSeriesWithFilter(everyItem(filter), firstRows(1));
       assertThat(page1.rows()).first().extracting(pi -> pi.item().getTitle()).isEqualTo("Short");
 
       var lastItem = page1.rows().getLast();
-      var page2 = seriesService.getSeriesWithFilter(filter, rowsAfter(1, lastItem));
+      var page2 = seriesService.getSeriesWithFilter(everyItem(filter), rowsAfter(1, lastItem));
       assertThat(page2.rows()).first().extracting(pi -> pi.item().getTitle()).isEqualTo("Long");
     }
   }
@@ -1258,7 +1269,7 @@ class SeriesServiceIT extends AbstractIntegrationTest {
       var filter =
           MediaFilter.builder().libraryId(library.getId()).genreIds(List.of(genre.getId())).build();
 
-      var result = seriesService.getSeriesWithFilter(filter, firstRows(10));
+      var result = seriesService.getSeriesWithFilter(everyItem(filter), firstRows(10));
 
       assertThat(result.rows())
           .extracting(pi -> pi.item().getTitle())
@@ -1283,7 +1294,7 @@ class SeriesServiceIT extends AbstractIntegrationTest {
               .fileFilter(MediaFileFilter.WITH_FILES)
               .build();
 
-      var result = seriesService.getSeriesWithFilter(filter, firstRows(10));
+      var result = seriesService.getSeriesWithFilter(everyItem(filter), firstRows(10));
 
       assertThat(result.rows())
           .extracting(pi -> pi.item().getTitle())

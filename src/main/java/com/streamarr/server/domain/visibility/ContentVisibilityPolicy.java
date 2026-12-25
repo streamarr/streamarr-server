@@ -2,6 +2,7 @@ package com.streamarr.server.domain.visibility;
 
 import com.streamarr.server.domain.media.ContentRating;
 import java.util.Collection;
+import java.util.List;
 import lombok.NonNull;
 
 /** Which titles a Profile sees (ADR 0015). Only the authorization facade makes one. */
@@ -27,6 +28,13 @@ public sealed interface ContentVisibilityPolicy {
     public boolean shows(Collection<ContentRating> certifications) {
       var age = CertificationAges.resolve(certifications, ratingRegion);
       return age.isPresent() && age.getAsInt() <= maximumAge;
+    }
+
+    /** Every certification that shows a title when the title carries only that one. */
+    public List<ContentRating> shownCertifications() {
+      return CertificationAges.knownCertifications().stream()
+          .filter(certification -> shows(List.of(certification)))
+          .toList();
     }
   }
 

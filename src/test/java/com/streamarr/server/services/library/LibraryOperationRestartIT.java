@@ -751,7 +751,10 @@ class LibraryOperationRestartIT extends AbstractScanningIntegrationTest {
   }
 
   private int itemCountOf(Library library) {
-    return libraryCounts.getItemCounts(Set.of(library.getId())).get(library.getId()).total();
+    return libraryCounts
+        .getItemCounts(authTestSupport.profileIdentityOf(admin), Set.of(library.getId()))
+        .get(library.getId())
+        .total();
   }
 
   private LibraryStatus libraryStatus(Library library) {

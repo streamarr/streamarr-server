@@ -10,6 +10,7 @@ import com.streamarr.server.domain.pagination.MediaFilter;
 import com.streamarr.server.domain.pagination.OrderMediaBy;
 import com.streamarr.server.domain.pagination.Row;
 import com.streamarr.server.domain.pagination.SortDirection;
+import com.streamarr.server.domain.visibility.VisibleItems;
 import com.streamarr.server.exceptions.LibraryNotFoundException;
 import com.streamarr.server.repositories.LibraryRepository;
 import com.streamarr.server.repositories.media.EpisodeRepository;
@@ -50,14 +51,14 @@ public class RecentlyAddedService {
   @Transactional(readOnly = true, isolation = Isolation.REPEATABLE_READ)
   public ListPage<RecentlyAddedMedia> page(
       AuthenticatedIdentity identity, Library library, PageRequest request) {
-    var filter = filter(library.getId(), authorization.requireProfile(identity));
+    var items = items(library.getId(), identity);
     if (library.getType() == MediaType.SERIES) {
-      var page = LibraryItemPager.page(new LibrarySeriesList(series), filter, request);
+      var page = LibraryItemPager.page(new LibrarySeriesList(series), items, request);
       var bySeriesId = mediaBySeriesId(page.rows());
       return page.map(show -> bySeriesId.get(show.getId()));
     }
 
-    return LibraryItemPager.page(new LibraryMoviesList(movies), filter, request)
+    return LibraryItemPager.page(new LibraryMoviesList(movies), items, request)
         .map(RecentlyAddedMedia::movie);
   }
 
@@ -82,21 +83,23 @@ public class RecentlyAddedService {
     return bySeriesId;
   }
 
-  private static MediaFilter filter(UUID libraryId, UUID profileId) {
-    return MediaFilter.builder()
-        .libraryId(libraryId)
-        .profileId(profileId)
-        .sortBy(OrderMediaBy.ADDED)
-        .sortDirection(SortDirection.DESC)
-        .fileFilter(MediaFileFilter.WITH_FILES)
-        .build();
+  private VisibleItems items(UUID libraryId, AuthenticatedIdentity identity) {
+    var filter =
+        MediaFilter.builder()
+            .libraryId(libraryId)
+            .profileId(authorization.requireProfile(identity))
+            .sortBy(OrderMediaBy.ADDED)
+            .sortDirection(SortDirection.DESC)
+            .fileFilter(MediaFileFilter.WITH_FILES)
+            .build();
+    return new VisibleItems(filter, authorization.contentVisibility(identity));
   }
 
-  /** The changed title's row, for a Profile that the caller authorized for this change. */
+  /** The changed title's row, when the Profile's list holds the title. */
   @Transactional(readOnly = true, isolation = Isolation.REPEATABLE_READ)
   public Optional<Row<RecentlyAddedMedia>> changedRow(
-      UUID profileId, RecentlyAddedMediaChangedEvent change) {
-    var scope = filter(change.libraryId(), profileId).listScope();
+      AuthenticatedIdentity identity, RecentlyAddedMediaChangedEvent change) {
+    var scope = items(change.libraryId(), identity).listScope();
     var id = change.itemId();
     var library =
         libraries

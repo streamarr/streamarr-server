@@ -14,10 +14,12 @@ type Library {
         sort: MediaSort
         filter: MediaFilter
     ): MediaConnection
+    "The titles that itemCount counts, by first letter. A letter without a title is left out."
     alphabetIndex: [AlphabetIndex!]!
     """
     Committed top-level movies or series, independent of filters and pagination. Seasons, episodes
-    and additional file versions are excluded. Zero for an empty library. The total changes in the
+    and additional file versions are excluded, and so are titles that the selected Profile's Content
+    Ceiling hides. Zero for an empty library. The total changes in the
     transaction that adds or removes a title, so it grows while a scan runs. This is not scan progress.
     """
     itemCount: Int!

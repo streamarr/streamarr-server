@@ -9,6 +9,7 @@ import com.streamarr.server.graphql.architecturefixture.TitleSurfaceFixtures.Pol
 import com.streamarr.server.services.authorization.AuthorizationService;
 import com.streamarr.server.services.visibility.TitleVisibilityService;
 import com.tngtech.archunit.core.domain.AccessTarget.CodeUnitAccessTarget;
+import com.tngtech.archunit.core.domain.Dependency;
 import com.tngtech.archunit.core.domain.JavaClasses;
 import com.tngtech.archunit.core.domain.JavaCodeUnit;
 import com.tngtech.archunit.core.domain.JavaCodeUnitAccess;
@@ -36,6 +37,7 @@ import java.util.Set;
 import java.util.TreeSet;
 import java.util.stream.Collectors;
 import java.util.stream.Stream;
+import org.dataloader.MappedBatchLoader;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
@@ -125,12 +127,7 @@ class TitleSurfaceTest {
    */
   private static final Set<String> STILL_OPEN =
       Set.of(
-          "Library.alphabetIndex",
-          "Library.itemCount",
-          "Library.items",
-          "Library.recentlyAdded",
           "LibraryItemChange.item",
-          "LibraryItemChange.placement",
           "Mutation.createPlaybackSession",
           "Mutation.reportPlaybackFormatFailure",
           "Mutation.switchPlaybackAudioTrack",
@@ -146,7 +143,6 @@ class TitleSurfaceTest {
           "Subscription.libraryItemUpdated",
           "Subscription.playbackSessionChanged",
           "Subscription.playbackSubtitleExtractionFinished",
-          "Subscription.recentlyAddedMediaChanged",
           "Subscription.watchStateChanged",
           "WatchStateChange.continueWatching",
           "WatchStateChange.items");
@@ -235,7 +231,9 @@ class TitleSurfaceTest {
           return true;
         }
 
-        target.resolveMember().filter(seen::add).ifPresent(open::add);
+        Stream.concat(target.resolveMember().stream(), loadersOf(target))
+            .filter(seen::add)
+            .forEach(open::add);
       }
     }
 
@@ -247,6 +245,18 @@ class TitleSurfaceTest {
             unit.getCallsFromSelf().stream(), unit.getCodeUnitReferencesFromSelf().stream())
         .<CodeUnitAccessTarget>map(JavaCodeUnitAccess::getTarget)
         .toList();
+  }
+
+  /** A loader key hands the work to the data loader that takes such keys. */
+  private static Stream<JavaMethod> loadersOf(CodeUnitAccessTarget target) {
+    if (!target.getOwner().getSimpleName().endsWith("LoaderKey")) {
+      return Stream.empty();
+    }
+
+    return target.getOwner().getDirectDependenciesToSelf().stream()
+        .map(Dependency::getOriginClass)
+        .filter(type -> type.isAssignableTo(MappedBatchLoader.class))
+        .flatMap(loader -> loader.getMethods().stream());
   }
 
   private static boolean isPolicy(CodeUnitAccessTarget target) {

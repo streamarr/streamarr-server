@@ -41,16 +41,19 @@ import com.streamarr.server.domain.pagination.SortValue;
 import com.streamarr.server.domain.pagination.SortValueKind;
 import com.streamarr.server.domain.streaming.WatchStatus;
 import com.streamarr.server.domain.task.LibraryProbeCounts;
+import com.streamarr.server.domain.visibility.VisibleItems;
 import com.streamarr.server.exceptions.LibraryOperationNotStartedException;
 import com.streamarr.server.exceptions.ProfileRequiredException;
 import com.streamarr.server.exceptions.UnsupportedMediaTypeException;
 import com.streamarr.server.fakes.FakeAuthorizationDecider;
+import com.streamarr.server.fakes.FakeAuthorizationService;
 import com.streamarr.server.fakes.FakeLibraryMetadataRepository;
 import com.streamarr.server.fakes.FakeLibraryOperationRepository;
 import com.streamarr.server.fakes.FakeLibraryRepository;
 import com.streamarr.server.fakes.FakeMediaFileRepository;
 import com.streamarr.server.fakes.FakeSkippedFileRepository;
 import com.streamarr.server.fakes.InMemoryPagedList;
+import com.streamarr.server.fixtures.AuthenticatedIdentityFixture;
 import com.streamarr.server.fixtures.LibraryFixtureCreator;
 import com.streamarr.server.graphql.StreamarrDataFetcherExceptionHandler;
 import com.streamarr.server.graphql.cursor.PositionCursorCodec;
@@ -183,7 +186,12 @@ class LibraryResolverTest {
   }
 
   static LibraryCountsService libraryCountsService() {
-    return new LibraryCountsService(FAKE_COUNTS);
+    return new LibraryCountsService(
+        FAKE_COUNTS,
+        (_, _) -> {
+          throw new AssertionError("An unrestricted Profile reads the stored counts");
+        },
+        new FakeAuthorizationService(AuthenticatedIdentityFixture.profileScopedBuilder().build()));
   }
 
   @Autowired private DgsQueryExecutor dgsQueryExecutor;
@@ -1390,7 +1398,7 @@ class LibraryResolverTest {
       var page = new ListPage<>(List.of(titleRow(movie)), false, false);
 
       when(libraryRepository.findById(libraryId)).thenReturn(Optional.of(library));
-      when(movieService.getMoviesWithFilter(any(MediaFilter.class), any(PageRequest.class)))
+      when(movieService.getMoviesWithFilter(any(VisibleItems.class), any(PageRequest.class)))
           .thenReturn(page);
 
       String title =
@@ -1426,7 +1434,7 @@ class LibraryResolverTest {
       var page = new ListPage<>(List.of(titleRow(series)), false, false);
 
       when(libraryRepository.findById(libraryId)).thenReturn(Optional.of(library));
-      when(seriesService.getSeriesWithFilter(any(MediaFilter.class), any(PageRequest.class)))
+      when(seriesService.getSeriesWithFilter(any(VisibleItems.class), any(PageRequest.class)))
           .thenReturn(page);
 
       String title =
@@ -1709,7 +1717,7 @@ class LibraryResolverTest {
               true);
 
       when(libraryRepository.findById(libraryId)).thenReturn(Optional.of(library));
-      when(movieService.getMoviesWithFilter(any(MediaFilter.class), any(PageRequest.class)))
+      when(movieService.getMoviesWithFilter(any(VisibleItems.class), any(PageRequest.class)))
           .thenReturn(page);
 
       String cursor =
@@ -1749,7 +1757,7 @@ class LibraryResolverTest {
       var backwardPage = new ListPage<>(List.of(titleRow(alpha)), false, true);
 
       when(libraryRepository.findById(libraryId)).thenReturn(Optional.of(library));
-      when(movieService.getMoviesWithFilter(any(MediaFilter.class), any(PageRequest.class)))
+      when(movieService.getMoviesWithFilter(any(VisibleItems.class), any(PageRequest.class)))
           .thenReturn(landingPage, backwardPage);
 
       String cursor =
@@ -1787,9 +1795,9 @@ class LibraryResolverTest {
       when(libraryRepository.findById(libraryId)).thenReturn(Optional.of(library));
 
       when(movieService.getMoviesWithFilter(
-              argThat((MediaFilter f) ->
-                  f.getSortBy() == OrderMediaBy.ADDED
-                      && f.getSortDirection() == SortDirection.DESC),
+              argThat((VisibleItems items) ->
+                  items.filter().getSortBy() == OrderMediaBy.ADDED
+                      && items.filter().getSortDirection() == SortDirection.DESC),
               any(PageRequest.class)))
           .thenReturn(page);
 
@@ -1819,13 +1827,13 @@ class LibraryResolverTest {
       when(libraryRepository.findById(libraryId)).thenReturn(Optional.of(library));
 
       when(movieService.getMoviesWithFilter(
-              argThat((MediaFilter f) ->
-                  f.getStartLetter() == AlphabetLetter.A
-                      && f.getYears() != null
-                      && f.getYears().contains(2024)
-                      && f.getContentRatings() != null
-                      && f.getContentRatings().contains("PG-13")
-                      && Boolean.FALSE.equals(f.getUnmatched())),
+              argThat((VisibleItems items) ->
+                  items.filter().getStartLetter() == AlphabetLetter.A
+                      && items.filter().getYears() != null
+                      && items.filter().getYears().contains(2024)
+                      && items.filter().getContentRatings() != null
+                      && items.filter().getContentRatings().contains("PG-13")
+                      && Boolean.FALSE.equals(items.filter().getUnmatched())),
               any(PageRequest.class)))
           .thenReturn(page);
 
@@ -1856,9 +1864,10 @@ class LibraryResolverTest {
       var capturedFilter = new AtomicReference<MediaFilter>();
 
       when(libraryRepository.findById(libraryId)).thenReturn(Optional.of(library));
-      when(movieService.getMoviesWithFilter(any(MediaFilter.class), any(PageRequest.class)))
+      when(movieService.getMoviesWithFilter(any(VisibleItems.class), any(PageRequest.class)))
           .thenAnswer(invocation -> {
-            capturedFilter.set(invocation.getArgument(0));
+            VisibleItems items = invocation.getArgument(0);
+            capturedFilter.set(items.filter());
             return page;
           });
 
@@ -1908,7 +1917,7 @@ class LibraryResolverTest {
                   .toList());
       when(libraryRepository.findById(libraryId))
           .thenReturn(Optional.of(buildMovieLibrary(libraryId)));
-      when(movieService.getMoviesWithFilter(any(MediaFilter.class), any(PageRequest.class)))
+      when(movieService.getMoviesWithFilter(any(VisibleItems.class), any(PageRequest.class)))
           .thenAnswer(invocation -> Pager.page(movies, libraryId, invocation.getArgument(1)));
     }
 

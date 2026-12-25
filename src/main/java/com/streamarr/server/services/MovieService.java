@@ -12,7 +12,7 @@ import com.streamarr.server.domain.metadata.Genre;
 import com.streamarr.server.domain.metadata.Person;
 import com.streamarr.server.domain.metadata.Rating;
 import com.streamarr.server.domain.metadata.Review;
-import com.streamarr.server.domain.pagination.MediaFilter;
+import com.streamarr.server.domain.visibility.VisibleItems;
 import com.streamarr.server.repositories.CompanyRepository;
 import com.streamarr.server.repositories.GenreRepository;
 import com.streamarr.server.repositories.PersonRepository;
@@ -254,7 +254,7 @@ public class MovieService {
   }
 
   /** A page of a Library's movies, in the filter's sort order. */
-  public ListPage<Movie> getMoviesWithFilter(MediaFilter filter, PageRequest request) {
-    return LibraryItemPager.page(libraryMoviesList, filter, request);
+  public ListPage<Movie> getMoviesWithFilter(VisibleItems items, PageRequest request) {
+    return LibraryItemPager.page(libraryMoviesList, items, request);
   }
 }

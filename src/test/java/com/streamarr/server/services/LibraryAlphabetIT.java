@@ -2,6 +2,7 @@ package com.streamarr.server.services;
 
 import static com.streamarr.server.fixtures.PaginationFixture.firstRows;
 import static com.streamarr.server.fixtures.PaginationFixture.rowsAfter;
+import static com.streamarr.server.fixtures.VisibleItemsFixture.everyItem;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.tuple;
 
@@ -19,12 +20,16 @@ import com.streamarr.server.repositories.media.MovieRepository;
 import com.streamarr.server.services.library.LibraryCountsService;
 import com.streamarr.server.services.pagination.MediaOrder;
 import com.streamarr.server.services.pagination.MediaOrderKeys;
+import com.streamarr.server.support.AuthTestSupport;
+import com.streamarr.server.support.AuthTestSupport.TestIdentity;
 import com.streamarr.server.utils.TitleSortUtil;
 import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.List;
 import java.util.Map;
 import java.util.stream.Collectors;
+import org.junit.jupiter.api.AfterEach;
+import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
@@ -49,6 +54,19 @@ class LibraryAlphabetIT extends AbstractIntegrationTest {
   @Autowired private MovieService movieService;
   @Autowired private LibraryCountsService counts;
   @Autowired private MediaOrderKeys orderKeys;
+  @Autowired private AuthTestSupport authTestSupport;
+
+  private TestIdentity viewer;
+
+  @BeforeEach
+  void createViewer() {
+    viewer = authTestSupport.createIdentity();
+  }
+
+  @AfterEach
+  void deleteViewer() {
+    authTestSupport.deleteIdentity(viewer);
+  }
 
   @ParameterizedTest
   @CsvSource({
@@ -72,7 +90,7 @@ class LibraryAlphabetIT extends AbstractIntegrationTest {
         direction == SortDirection.ASC
             ? List.of("Alpha", "INDIGO", "Zulu")
             : List.of("Zulu", "INDIGO", "Alpha");
-    var complete = movieService.getMoviesWithFilter(filter, firstRows(10));
+    var complete = movieService.getMoviesWithFilter(everyItem(filter), firstRows(10));
     assertThat(complete.rows())
         .extracting(item -> item.item().getTitle())
         .containsExactlyElementsOf(expected);
@@ -97,7 +115,7 @@ class LibraryAlphabetIT extends AbstractIntegrationTest {
     var traversed = new ArrayList<String>();
     var request = firstRows(1);
     for (int index = 0; index < expected.size(); index++) {
-      var page = movieService.getMoviesWithFilter(filter, request);
+      var page = movieService.getMoviesWithFilter(everyItem(filter), request);
       assertThat(page.rows()).hasSize(1);
       var item = page.rows().getFirst();
       traversed.add(item.item().getTitle());
@@ -121,7 +139,10 @@ class LibraryAlphabetIT extends AbstractIntegrationTest {
       movies.saveAndFlush(Movie.builder().title(title).titleSort(title).library(library).build());
     }
 
-    var totals = counts.getItemCounts(List.of(library.getId())).get(library.getId());
+    var totals =
+        counts
+            .getItemCounts(authTestSupport.profileIdentityOf(viewer), List.of(library.getId()))
+            .get(library.getId());
     assertThat(totals.total()).isEqualTo(4);
     assertThat(totals.alphabetIndex())
         .extracting(LibraryMetadata::getLetter, LibraryMetadata::getItemCount)
@@ -135,11 +156,12 @@ class LibraryAlphabetIT extends AbstractIntegrationTest {
     expected.forEach((letter, titles) -> {
       var page =
           movieService.getMoviesWithFilter(
-              MediaFilter.builder()
-                  .libraryId(library.getId())
-                  .sortBy(OrderMediaBy.ADDED)
-                  .startLetter(letter)
-                  .build(),
+              everyItem(
+                  MediaFilter.builder()
+                      .libraryId(library.getId())
+                      .sortBy(OrderMediaBy.ADDED)
+                      .startLetter(letter)
+                      .build()),
               firstRows(10));
       assertThat(page.rows())
           .extracting(item -> item.item().getTitle())
@@ -162,11 +184,12 @@ class LibraryAlphabetIT extends AbstractIntegrationTest {
 
     var items =
         movieService.getMoviesWithFilter(
-            MediaFilter.builder()
-                .libraryId(library.getId())
-                .startLetter(AlphabetLetter.A)
-                .sortDirection(direction)
-                .build(),
+            everyItem(
+                MediaFilter.builder()
+                    .libraryId(library.getId())
+                    .startLetter(AlphabetLetter.A)
+                    .sortDirection(direction)
+                    .build()),
             firstRows(10));
 
     var expectedTitles =
@@ -191,14 +214,18 @@ class LibraryAlphabetIT extends AbstractIntegrationTest {
     movies.saveAndFlush(Movie.builder().title("Unnamed").library(library).build());
     saveEncodedMovies(library, List.of("Élite Harbor", "Alpha"));
 
-    var totals = counts.getItemCounts(List.of(library.getId())).get(library.getId());
+    var totals =
+        counts
+            .getItemCounts(authTestSupport.profileIdentityOf(viewer), List.of(library.getId()))
+            .get(library.getId());
     var items =
         movieService.getMoviesWithFilter(
-            MediaFilter.builder()
-                .libraryId(library.getId())
-                .sortBy(OrderMediaBy.ADDED)
-                .startLetter(AlphabetLetter.HASH)
-                .build(),
+            everyItem(
+                MediaFilter.builder()
+                    .libraryId(library.getId())
+                    .sortBy(OrderMediaBy.ADDED)
+                    .startLetter(AlphabetLetter.HASH)
+                    .build()),
             firstRows(10));
 
     assertThat(totals.total()).isEqualTo(3);
@@ -220,11 +247,12 @@ class LibraryAlphabetIT extends AbstractIntegrationTest {
 
     var page =
         movieService.getMoviesWithFilter(
-            MediaFilter.builder()
-                .libraryId(library.getId())
-                .sortDirection(direction)
-                .startLetter(AlphabetLetter.E)
-                .build(),
+            everyItem(
+                MediaFilter.builder()
+                    .libraryId(library.getId())
+                    .sortDirection(direction)
+                    .startLetter(AlphabetLetter.E)
+                    .build()),
             firstRows(10));
 
     var expected =
@@ -242,10 +270,17 @@ class LibraryAlphabetIT extends AbstractIntegrationTest {
     var library = libraries.saveAndFlush(LibraryFixtureCreator.buildFakeLibrary());
     saveEncodedMovies(library, List.of("~Tilde Tales", "{Brace} Yourself", "Alpha"));
 
-    var totals = counts.getItemCounts(List.of(library.getId())).get(library.getId());
+    var totals =
+        counts
+            .getItemCounts(authTestSupport.profileIdentityOf(viewer), List.of(library.getId()))
+            .get(library.getId());
     var page =
         movieService.getMoviesWithFilter(
-            MediaFilter.builder().libraryId(library.getId()).startLetter(AlphabetLetter.T).build(),
+            everyItem(
+                MediaFilter.builder()
+                    .libraryId(library.getId())
+                    .startLetter(AlphabetLetter.T)
+                    .build()),
             firstRows(10));
 
     assertThat(totals.alphabetIndex())
@@ -264,10 +299,13 @@ class LibraryAlphabetIT extends AbstractIntegrationTest {
     var library = libraries.saveAndFlush(LibraryFixtureCreator.buildFakeLibrary());
     saveEncodedMovies(library, List.of("Zulu", "“Quiet Harbor”", "\"Echo Valley\"", "Alpha"));
 
-    var totals = counts.getItemCounts(List.of(library.getId())).get(library.getId());
+    var totals =
+        counts
+            .getItemCounts(authTestSupport.profileIdentityOf(viewer), List.of(library.getId()))
+            .get(library.getId());
     var page =
         movieService.getMoviesWithFilter(
-            MediaFilter.builder().libraryId(library.getId()).build(), firstRows(10));
+            everyItem(MediaFilter.builder().libraryId(library.getId()).build()), firstRows(10));
 
     assertThat(totals.alphabetIndex())
         .extracting(LibraryMetadata::getLetter, LibraryMetadata::getItemCount)
@@ -288,7 +326,10 @@ class LibraryAlphabetIT extends AbstractIntegrationTest {
     saveEncodedMovies(
         library, List.of("Ωmega Point", "Жёлтый Дом", "東京の空", "Alpha", "Échos du Nord"));
 
-    var totals = counts.getItemCounts(List.of(library.getId())).get(library.getId());
+    var totals =
+        counts
+            .getItemCounts(authTestSupport.profileIdentityOf(viewer), List.of(library.getId()))
+            .get(library.getId());
 
     assertThat(totals.alphabetIndex())
         .extracting(LibraryMetadata::getLetter, LibraryMetadata::getItemCount)
@@ -305,10 +346,17 @@ class LibraryAlphabetIT extends AbstractIntegrationTest {
         library,
         List.of("\u00C0 la folie", "A\u0300 bout de souffle", "Bravo", "Lima", "The Alpha"));
 
-    var totals = counts.getItemCounts(List.of(library.getId())).get(library.getId());
+    var totals =
+        counts
+            .getItemCounts(authTestSupport.profileIdentityOf(viewer), List.of(library.getId()))
+            .get(library.getId());
     var page =
         movieService.getMoviesWithFilter(
-            MediaFilter.builder().libraryId(library.getId()).startLetter(AlphabetLetter.A).build(),
+            everyItem(
+                MediaFilter.builder()
+                    .libraryId(library.getId())
+                    .startLetter(AlphabetLetter.A)
+                    .build()),
             firstRows(10));
 
     assertThat(totals.alphabetIndex())

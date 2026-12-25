@@ -1,9 +1,9 @@
 package com.streamarr.server.repositories.media;
 
 import com.streamarr.server.domain.media.Series;
-import com.streamarr.server.domain.pagination.MediaFilter;
 import com.streamarr.server.domain.pagination.Row;
 import com.streamarr.server.domain.pagination.Seek;
+import com.streamarr.server.domain.visibility.VisibleItems;
 import java.util.Collection;
 import java.util.List;
 import java.util.Optional;
@@ -12,11 +12,11 @@ import java.util.UUID;
 
 public interface SeriesRepositoryCustom {
 
-  /** The Library's series the filter admits beyond the seek, in the filter's sort order. */
-  List<Row<Series>> rowsInLibrary(MediaFilter filter, Seek seek);
+  /** The Library's series the list holds beyond the seek, in the filter's sort order. */
+  List<Row<Series>> rowsInLibrary(VisibleItems items, Seek seek);
 
-  /** The series's row in its Library's list under the filter, when the filter admits it. */
-  Optional<Row<Series>> rowInLibrary(UUID itemId, MediaFilter filter);
+  /** The series's row in its Library's list, when the list holds it. */
+  Optional<Row<Series>> rowInLibrary(UUID itemId, VisibleItems items);
 
   Optional<Series> findInLibraryByTmdbId(UUID libraryId, String tmdbId);
 
