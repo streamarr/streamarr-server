@@ -8,6 +8,7 @@ import static org.awaitility.Awaitility.await;
 
 import com.streamarr.server.AbstractIntegrationTest;
 import com.streamarr.server.domain.auth.ProfileHouseholdShare;
+import com.streamarr.server.domain.auth.ProfileShareStatus;
 import com.streamarr.server.domain.auth.SourceHouseholdAccess;
 import com.streamarr.server.domain.notification.RecipientReference;
 import com.streamarr.server.domain.notification.SubjectReference;
@@ -130,34 +131,41 @@ class OfferMoveRaceIT extends AbstractIntegrationTest {
   }
 
   /**
-   * The move changes the Account's row and dismisses, then parks on its Personal Profile, which it
-   * moves next; the offer then reads the HouseholdAdmins and waits behind the changed row, so it
-   * reads the Household the move commits.
+   * The move changes the Account's row and dismisses, then parks on its membership, which it locks
+   * next; the offer then reads the HouseholdAdmins and waits behind the changed row, so it reads
+   * the Household the move commits.
    */
   @Test
   @DisplayName("Should leave no waiting request when the move commits first")
   void shouldLeaveNoWaitingRequestWhenTheMoveCommitsFirst() throws Exception {
     var kai = steps.profileManagedBy("Kai", sam, sam);
-    var profileOfTheMoved =
+    var membership =
+        shareRepository
+            .findByProfileIdAndHouseholdIdAndStatus(
+                riversideAdmin.profile().getId(),
+                riversideAdmin.household().getId(),
+                ProfileShareStatus.ACTIVE)
+            .orElseThrow();
+    var membershipOfTheMoved =
         RowLockTarget.builder()
             .dataSource(dataSource)
-            .table("profile")
-            .rowId(riversideAdmin.profile().getId())
-            .shared(true)
+            .table("profile_household_share")
+            .rowId(membership.getId())
             .build();
 
     ProfileHouseholdShare offer;
     try (var executor = TestFixtureWork.newExecutorRunningAsTestFixtureActor();
-        var profile = lockRow(profileOfTheMoved)) {
+        var membershipLock = lockRow(membershipOfTheMoved)) {
       var move = executor.submit(() -> moveToSam(riversideAdmin));
-      awaitWaitersBehind(jdbcTemplate, profile.backendPid(), 1);
+      awaitWaitersBehind(jdbcTemplate, membershipLock.backendPid(), 1);
       var offering = executor.submit(() -> steps.offer(sam, kai, riverside));
       await()
           .atMost(Duration.ofSeconds(10))
-          .until(() -> waitersBehind(jdbcTemplate, profile.backendPid(), ANY_STATEMENT) == 2);
+          .until(
+              () -> waitersBehind(jdbcTemplate, membershipLock.backendPid(), ANY_STATEMENT) == 2);
       assertThat(offering.isDone()).isFalse();
 
-      profile.release();
+      membershipLock.release();
       move.get(10, TimeUnit.SECONDS);
       offer = offering.get(10, TimeUnit.SECONDS);
     }

@@ -12,6 +12,7 @@ import com.streamarr.server.domain.auth.Household;
 import com.streamarr.server.domain.auth.HouseholdRole;
 import com.streamarr.server.domain.auth.Profile;
 import com.streamarr.server.domain.auth.ProfileHouseholdShare;
+import com.streamarr.server.domain.auth.ProfileShareStatus;
 import com.streamarr.server.domain.auth.SourceHouseholdAccess;
 import com.streamarr.server.domain.notification.RecipientReference;
 import com.streamarr.server.domain.notification.SubjectReference;
@@ -252,7 +253,7 @@ class OfferDemotionRaceIT extends AbstractIntegrationTest {
   }
 
   /**
-   * The Account's move makes it Lakeside's HouseholdAdmin and waits on its Personal Profile. The
+   * The Account's move makes it Lakeside's HouseholdAdmin and waits on its old membership. The
    * test's SHARE lock on the Account table holds the demotion's write behind the move, so the offer
    * tells the Account and commits before the demotion changes the role, now in Lakeside.
    */
@@ -264,29 +265,35 @@ class OfferDemotionRaceIT extends AbstractIntegrationTest {
       throws Exception {
     var kai = steps.profileManagedBy("Kai", sam, sam);
     var code = authTestSupport.shareCodeFor(serverAdmin, lakeside.getId());
-    var profileOfTheDemoted =
+    var membership =
+        shareRepository
+            .findByProfileIdAndHouseholdIdAndStatus(
+                riversideAdmin.profile().getId(),
+                riversideAdmin.household().getId(),
+                ProfileShareStatus.ACTIVE)
+            .orElseThrow();
+    var membershipOfTheDemoted =
         RowLockTarget.builder()
             .dataSource(dataSource)
-            .table("profile")
-            .rowId(riversideAdmin.profile().getId())
-            .shared(true)
+            .table("profile_household_share")
+            .rowId(membership.getId())
             .build();
 
     ProfileHouseholdShare offer;
     TestIdentity lakesideAdmin;
     try (var executor = TestFixtureWork.newExecutorRunningAsTestFixtureActor();
         var accountTable = dataSource.getConnection();
-        var profile = lockRow(profileOfTheDemoted)) {
+        var membershipLock = lockRow(membershipOfTheDemoted)) {
       accountTable.setAutoCommit(false);
       var move = executor.submit(() -> moveToLakeside(riversideAdmin));
-      awaitWaitersBehind(jdbcTemplate, profile.backendPid(), 1);
+      awaitWaitersBehind(jdbcTemplate, membershipLock.backendPid(), 1);
       lakesideAdmin = track(householdAdminOfLakeside());
       var accountWritesHeld = executor.submit(() -> holdAccountWrites(accountTable));
-      awaitWaitersBehind(jdbcTemplate, profile.backendPid(), 2);
+      awaitWaitersBehind(jdbcTemplate, membershipLock.backendPid(), 2);
       var demotion = executor.submit(() -> demote(riversideAdmin));
-      awaitWaitersBehind(jdbcTemplate, profile.backendPid(), 3);
+      awaitWaitersBehind(jdbcTemplate, membershipLock.backendPid(), 3);
 
-      profile.release();
+      membershipLock.release();
       move.get(10, TimeUnit.SECONDS);
       accountWritesHeld.get(10, TimeUnit.SECONDS);
       awaitWaitersBehind(jdbcTemplate, backendPid(accountTable), 1);

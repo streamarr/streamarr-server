@@ -13,6 +13,7 @@ import com.streamarr.server.domain.auth.Profile;
 import com.streamarr.server.domain.auth.ProfileHouseholdShare;
 import com.streamarr.server.domain.auth.ProfileManager;
 import com.streamarr.server.domain.auth.ProfileShareStatus;
+import com.streamarr.server.domain.auth.ShareAction;
 import com.streamarr.server.domain.auth.SourceHouseholdAccess;
 import com.streamarr.server.domain.auth.UserAccount;
 import com.streamarr.server.exceptions.AccountRemovalConflictException;
@@ -556,6 +557,8 @@ class LifecycleConcurrencyIT extends AbstractIntegrationTest {
                                   .sourceHouseholdId(source.household().getId())
                                   .destinationHouseholdId(destination.household().getId())
                                   .sourceHouseholdAccess(SourceHouseholdAccess.KEEP_AS_VISITOR)
+                                  .sourceShareEnding(
+                                      new ShareAction.EndedByServer(actor.account().getId()))
                                   .now(Instant.now())
                                   .build()))
                       .build()))
