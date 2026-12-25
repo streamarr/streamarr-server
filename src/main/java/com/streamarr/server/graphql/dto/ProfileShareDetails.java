@@ -22,7 +22,8 @@ public record ProfileShareDetails(
     String expiresAt,
     String endedAt,
     String invalidationReason,
-    ShareReference parties) {
+    ShareReference parties)
+    implements ChangedProfileShare {
 
   public static ProfileShareDetails from(ProfileHouseholdShare share, Instant now) {
     return ProfileShareDetails.builder()

@@ -193,6 +193,18 @@ Null means that the server could not read the value, as <<Field errors>> describ
 |`RemovedFromList { nodeId }`
 |The movie or episode is not in the Profile's Continue Watching list.
 
+|`ProfileShareChange.householdSharesPlacement(statuses, visitorsOnly)`
+|`RemovedFromList { nodeId }`
+|The subscriber's list of the Household's shares with these arguments does not hold the share.
+
+|`ProfileShareChange.profileSharesPlacement(statuses)`
+|`RemovedFromList { nodeId }`
+|The subscriber's list of the Profile's shares with these arguments does not hold the share.
+
+|`ProfileShareChange.share`
+|`RemovedProfileShare { shareId }`
+|The share was deleted, for example with its Profile or its Household.
+
 |`activeStreamsChanged`
 |`EndedActiveStream { playbackSessionId }`
 |The stream ended or failed, or its server instance sent no snapshot for 15 seconds.
@@ -209,7 +221,7 @@ Null means that the server could not read the value, as <<Field errors>> describ
 A `RemovedFromList` also names an item that the list never held, because the server does not know what a client shows.
 A client that does not hold the item ignores the `RemovedFromList`.
 Otherwise the client removes the item from that list only, and keeps the item's cached fields.
-Only `RemovedLibraryItem` and `RemovedLibrary` remove cached entities.
+Only `RemovedLibraryItem`, `RemovedLibrary` and `RemovedProfileShare` remove cached entities.
 
 When the item is in the list, the change carries the edge that the list's query returns.
 The edge's `node.id` is the id that `RemovedFromList.nodeId` would carry.
@@ -367,7 +379,7 @@ The server supplies the same `MediaEdge` as the query, including an opaque `orde
 The independent `item` selection updates entity data even when the placement is `RemovedFromList` because the item left a filtered view.
 Clients compare keys against their loaded window and reconcile by item ID; they do not reconstruct filter or sort rules from selected entity fields.
 See link:library-contents.md[Live library contents] for window boundaries, removals and recovery.
-* *Profile shares* use `householdSharesEdge(statuses, visitorsOnly)` and `profileSharesEdge(statuses)` from `profileShareChanged`, with the same arguments as `householdShares` and `profileShares`.
+* *Profile shares* use `householdSharesPlacement(statuses, visitorsOnly)` and `profileSharesPlacement(statuses)` from `profileShareChanged`, with the same arguments as `householdShares` and `profileShares`.
 The server supplies the same `ProfileShareEdge` as the query, with its `orderKey` and cursor, and decides from the subscriber's authority whether the list holds the share.
 See <<Profile shares>> for who receives each share change and how the share lists stay current.
 
@@ -396,7 +408,7 @@ The operation continues in every case, and the client recovers as <<Field errors
 A change arrives when a share is offered, accepted, declined, canceled, invalidated or ended, when an offer expires, when a share starts or stops being required by Account membership, and when a share is deleted with its Profile or its Household.
 When a Profile moves to another Household, a change also arrives for each of its shares into the Household it leaves and the one it joins, because whether it is a visitor there changes.
 A change that rolls back never arrives.
-Each change carries `shareId` and `share`, the share as the server reads it when it delivers the change.
+Each change carries `shareId` and `share`: the `ProfileShare` as the server reads it when it delivers the change, or `RemovedProfileShare` once the share was deleted.
 
 === Who may subscribe
 
@@ -430,10 +442,11 @@ ServerAdmins and the Profile's managers receive every change of the share.
 
 === Removals
 
-A change whose `share` is `null`, with no `errors`, removes the share: it was deleted with its Profile or its Household.
+A change whose `share` is a `RemovedProfileShare` removes the share: it was deleted with its Profile or its Household.
+Each placement of that change is a `RemovedFromList`.
 A share deleted with its Profile reaches those who may read its Household's shares: its HouseholdAdmins only while it is pending or active, and ServerAdmins always.
 A share deleted with its Household reaches those who may read its Profile's shares.
-A `null` share with `errors` is not a removal: the client keeps the share and runs its queries again.
+A `null` share is not a removal: the server could not read the share, the change has an error, and the client keeps the share and runs its queries again.
 A share that stops being readable to the subscriber does not arrive as removed; the queries stop listing it.
 
 === Expiry
@@ -445,14 +458,14 @@ The server stores `EXPIRED` on such offers every `AUTH_SHARING_EXPIRY_SWEEP_INTE
 
 A client subscribes first and then queries `householdShares` or `profileShares`.
 It applies each change by `shareId`.
-For each list it shows, the client selects `householdSharesEdge` or `profileSharesEdge` with the arguments of that list.
-The edge says whether that list holds the share for the subscriber, and where.
-When the edge is not `null`, the client places the share among the list's edges by comparing `orderKey` values as ascending ASCII strings.
+For each list it shows, the client selects `householdSharesPlacement` or `profileSharesPlacement` with the arguments of that list.
+The placement says whether that list holds the share for the subscriber, and where.
+When the placement is a `ProfileShareEdge`, the client places the share among the list's edges by comparing `orderKey` values as ascending ASCII strings.
 The lists put the newest share first, by the time the share was created, so an older share that joins a list goes after the newer shares.
 A share whose key sorts after the last loaded edge, while the list has a next page, waits for that page.
-When the edge is `null` and the change has no `errors`, the list no longer holds the share, and the client removes the share from that list.
-For example, the change that ends an offer or a share has a `null` `householdSharesEdge` for the target Household's HouseholdAdmins, because their list holds only offers that are `PENDING` and before their `expiresAt`, and `ACTIVE` shares.
-A change with `errors` removes nothing: the client keeps the share and runs its queries again.
+When the placement is a `RemovedFromList`, the list does not hold the share, and the client removes the share from that list.
+For example, the change that ends an offer or a share has a `RemovedFromList` as its `householdSharesPlacement` for the target Household's HouseholdAdmins, because their list holds only offers that are `PENDING` and before their `expiresAt`, and `ACTIVE` shares.
+A `null` placement has an error and changes nothing in its list: the client keeps the share there, applies the other placements, and runs its queries again.
 The server delivers one operation's changes in order, so the last change for a share carries its latest state.
 After every reconnect, the client subscribes and queries again.
 

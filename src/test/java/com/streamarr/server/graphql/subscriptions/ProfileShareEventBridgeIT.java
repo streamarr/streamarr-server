@@ -205,7 +205,8 @@ class ProfileShareEventBridgeIT extends AbstractIntegrationTest {
 
     var removal = next(hostSocket);
     assertThat(removal.path("shareId").asString()).isEqualTo(share.getId().toString());
-    assertThat(removal.path("share").isNull()).isTrue();
+    assertThat(removal.at("/share/__typename").asString()).isEqualTo("RemovedProfileShare");
+    assertThat(removal.at("/share/shareId").asString()).isEqualTo(share.getId().toString());
   }
 
   @ParameterizedTest(name = "{0}")
@@ -324,7 +325,18 @@ class ProfileShareEventBridgeIT extends AbstractIntegrationTest {
     sockets.add(socket);
     socket.subscribe(
         SHARES,
-        "subscription { profileShareChanged { shareId share { id status profile { name } } } }");
+        """
+        subscription {
+          profileShareChanged {
+            shareId
+            share {
+              __typename
+              ... on ProfileShare { id status profile { name } }
+              ... on RemovedProfileShare { shareId }
+            }
+          }
+        }
+        """);
     activeSubscriptions.awaitCount(FIELD, (int) before + 1);
     return socket;
   }

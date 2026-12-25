@@ -7,7 +7,7 @@ import lombok.NonNull;
 /** An edge of a server-ordered list whose order key needs no further read to encode. */
 public record KeyedEdge<T>(
     @NonNull T node, @NonNull ConnectionCursor cursor, @NonNull String orderKey)
-    implements Edge<T> {
+    implements Edge<T>, KeyedPlacement {
   @Override
   public T getNode() {
     return node;

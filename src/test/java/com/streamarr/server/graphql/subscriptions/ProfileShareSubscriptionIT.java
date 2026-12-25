@@ -71,8 +71,12 @@ class ProfileShareSubscriptionIT extends AbstractIntegrationTest {
         profileShareChanged {
           shareId
           share {
-            id status profileId householdId invalidationReason
-            profile { id name } visitor offeredByDisplayName household { id name }
+            __typename
+            ... on ProfileShare {
+              id status profileId householdId invalidationReason
+              profile { id name } visitor offeredByDisplayName household { id name }
+            }
+            ... on RemovedProfileShare { shareId }
           }
         }
       }
@@ -83,9 +87,9 @@ class ProfileShareSubscriptionIT extends AbstractIntegrationTest {
       subscription {
         profileShareChanged {
           shareId
-          share { id status }
-          householdSharesEdge(statuses: [ACTIVE], visitorsOnly: true) {
-            cursor orderKey node { id }
+          share { ... on ProfileShare { id status } }
+          householdSharesPlacement(statuses: [ACTIVE], visitorsOnly: true) {
+            ... on ProfileShareEdge { cursor orderKey node { id } }
           }
         }
       }
@@ -96,12 +100,21 @@ class ProfileShareSubscriptionIT extends AbstractIntegrationTest {
       subscription {
         profileShareChanged {
           shareId
-          share { id status }
-          profileSharesEdge(statuses: [REJECTED, CANCELED, EXPIRED, INVALIDATED, ENDED]) {
-            cursor orderKey node { id }
+          share {
+            __typename
+            ... on ProfileShare { id status }
+            ... on RemovedProfileShare { shareId }
           }
-          householdSharesEdge { cursor orderKey node { id } }
+          profileSharesPlacement(statuses: [REJECTED, CANCELED, EXPIRED, INVALIDATED, ENDED]) {
+            ...placement
+          }
+          householdSharesPlacement { ...placement }
         }
+      }
+      fragment placement on ProfileSharePlacement {
+        __typename
+        ... on ProfileShareEdge { cursor orderKey node { id } }
+        ... on RemovedFromList { nodeId }
       }
       """;
 
@@ -259,7 +272,8 @@ class ProfileShareSubscriptionIT extends AbstractIntegrationTest {
     var loaded = activeVisits(1);
 
     decide("acceptProfileShare", olderId);
-    var olderEdge = nextChangeWithStatus(hostSocket, olderId, "ACTIVE").path("householdSharesEdge");
+    var olderEdge =
+        nextChangeWithStatus(hostSocket, olderId, "ACTIVE").path("householdSharesPlacement");
     var listed = activeVisits(10);
 
     assertThat(loaded.findValuesAsString("id")).containsExactly(newerId);
@@ -289,14 +303,14 @@ class ProfileShareSubscriptionIT extends AbstractIntegrationTest {
     var listed = earlierShares(profile);
 
     // The list of earlier offers and shares holds no offer that still waits for an answer.
-    assertThat(offered.path("profileSharesEdge").isNull()).isTrue();
+    assertRemovedFromList(offered.path("profileSharesPlacement"), shareId);
     assertThat(listed.findValuesAsString("id")).containsExactly(shareId);
-    assertThat(declined.at("/profileSharesEdge/orderKey").asString())
+    assertThat(declined.at("/profileSharesPlacement/orderKey").asString())
         .isEqualTo(listed.at("/edges/0/orderKey").asString());
-    assertThat(declined.at("/profileSharesEdge/cursor").asString())
+    assertThat(declined.at("/profileSharesPlacement/cursor").asString())
         .isEqualTo(listed.at("/edges/0/cursor").asString());
     // The owner administers their own Household, not the one the Profile was offered to.
-    assertThat(declined.path("householdSharesEdge").isNull()).isTrue();
+    assertRemovedFromList(declined.path("householdSharesPlacement"), shareId);
   }
 
   @Test
@@ -310,11 +324,30 @@ class ProfileShareSubscriptionIT extends AbstractIntegrationTest {
     decide("rejectProfileShare", shareId);
     var declined = nextChangeWithStatus(hostSocket, shareId, "REJECTED");
 
-    assertThat(offered.at("/householdSharesEdge/node/id").asString()).isEqualTo(shareId);
+    assertThat(offered.at("/householdSharesPlacement/node/id").asString()).isEqualTo(shareId);
     // A HouseholdAdmin's list of the shares into their Household holds no offer that is over.
-    assertThat(declined.path("householdSharesEdge").isNull()).isTrue();
+    assertRemovedFromList(declined.path("householdSharesPlacement"), shareId);
     // The host does not manage the Profile, so the Profile's shares are not theirs to list.
-    assertThat(declined.path("profileSharesEdge").isNull()).isTrue();
+    assertRemovedFromList(declined.path("profileSharesPlacement"), shareId);
+  }
+
+  @Test
+  @DisplayName("Should take a share off every list when it is deleted with its Profile")
+  void shouldTakeAShareOffEveryListWhenItIsDeletedWithItsProfile() {
+    var orphan = managedProfile();
+    var shareId = offer(orphan);
+    decide("acceptProfileShare", shareId);
+    var hostSocket = subscribedSocket(authTestSupport.accountBearer(host), EARLIER_SHARES);
+    var serverAdmin = adminIdentity();
+
+    var deleted = administrativelyDeleteProfile(serverAdmin, orphan);
+    var removal = nextRemoval(hostSocket, shareId);
+
+    assertThat(deleted.at("/data/administrativelyDeleteProfile/profileId").asString())
+        .as("deletion in %s", deleted)
+        .isEqualTo(orphan.getId().toString());
+    assertRemovedFromList(removal.path("householdSharesPlacement"), shareId);
+    assertRemovedFromList(removal.path("profileSharesPlacement"), shareId);
   }
 
   @Test
@@ -456,7 +489,7 @@ class ProfileShareSubscriptionIT extends AbstractIntegrationTest {
     // The managers lose the Profile with it: they get no removal, and their operation stays open.
     assertThat(changesUntil(ownerSocket, visibleId))
         .extracting(
-            change -> change.path("shareId").asString(), change -> change.path("share").isNull())
+            change -> change.path("shareId").asString(), ProfileShareSubscriptionIT::isRemoval)
         .isNotEmpty()
         .doesNotContain(tuple(shareId, true));
     assertThat(changesUntil(strangerSocket, visibleId))
@@ -515,7 +548,7 @@ class ProfileShareSubscriptionIT extends AbstractIntegrationTest {
     assertThat(removal.path("shareId").asString()).isEqualTo(shareId);
     assertThat(changesUntil(ownerSocket, laterId))
         .extracting(
-            change -> change.path("shareId").asString(), change -> change.path("share").isNull())
+            change -> change.path("shareId").asString(), ProfileShareSubscriptionIT::isRemoval)
         .isNotEmpty()
         .doesNotContain(tuple(shareId, true));
   }
@@ -1516,14 +1549,26 @@ class ProfileShareSubscriptionIT extends AbstractIntegrationTest {
   }
 
   // A change carries the share as it reads on delivery, so a change made before the deletion may
-  // still be on its way; the removal is the first change without the share.
+  // still be on its way; the removal is the first change that says the share was removed.
   private static JsonNode nextRemoval(GraphQlTransportWsTestClient socket, String shareId) {
     while (true) {
       var change = changesUntil(socket, shareId).getLast();
-      if (change.path("share").isNull()) {
+      if (isRemoval(change)) {
+        assertThat(change.path("share").path("shareId").asString()).isEqualTo(shareId);
         return change;
       }
     }
+  }
+
+  private static boolean isRemoval(JsonNode change) {
+    return "RemovedProfileShare".equals(change.path("share").path("__typename").asString());
+  }
+
+  private static void assertRemovedFromList(JsonNode placement, String shareId) {
+    assertThat(placement.path("__typename").asString())
+        .as("placement %s", placement)
+        .isEqualTo("RemovedFromList");
+    assertThat(placement.path("nodeId").asString()).isEqualTo(shareId);
   }
 
   // Every change up to and including the next change of the share, in delivery order.

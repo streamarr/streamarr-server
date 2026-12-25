@@ -104,13 +104,13 @@ extend type Subscription {
     An operation whose Account may no longer follow share changes ends with FORBIDDEN.
 
     To build current state, subscribe first, then query householdShares or profileShares, and
-    apply each change by shareId. For each list the client shows, select householdSharesEdge or
-    profileSharesEdge with the arguments of that list. The edge says whether that list holds the
-    share for the subscriber and where. When the edge is not null, place the share by its orderKey
-    among the list's edges. A share that sorts after the last loaded edge, while the list has a next
-    page, waits for that page. When the edge is null and the change has no errors, the list no
-    longer holds the share, so remove the share from that list. A change with errors removes
-    nothing: keep the share and run the queries again. Except for that last change to the target
+    apply each change by shareId. For each list the client shows, select householdSharesPlacement or
+    profileSharesPlacement with the arguments of that list. The placement says whether that list
+    holds the share for the subscriber and where. Place a ProfileShareEdge by its orderKey among the
+    list's edges. A share that sorts after the last loaded edge, while the list has a next page,
+    waits for that page. RemovedFromList says that the list does not hold the share, so remove the
+    share from that list. A null placement or share has an error and never means that the share is
+    gone: keep the share and run the queries again. Except for that last change to the target
     Household's HouseholdAdmins, the server reads the share when it delivers the change, and it
     delivers one operation's changes in order, so the last change for a share carries its latest
     state. A share that stops being readable to the subscriber does not arrive
@@ -123,29 +123,46 @@ extend type Subscription {
 type ProfileShareChange {
     shareId: ID!
     """
-    The share as the server reads it on delivery, or null once the share no longer exists, as when
-    it was deleted with its Profile or its Household. The change that ends a share reaches a
-    HouseholdAdmin who reads the share only from its Household as that change left it, never as
-    null.
+    The share as the server reads it on delivery, or RemovedProfileShare once the share no longer
+    exists, as when it was deleted with its Profile or its Household. The change that ends a share
+    reaches a HouseholdAdmin who reads the share only from its Household as that change left it,
+    never as RemovedProfileShare. Null only when the server could not read the share, and then the
+    change has an error.
     """
-    share: ProfileShare
+    share: ChangedProfileShare
     """
     Where householdShares lists the share for this subscriber, in the Household the share is into,
     with these statuses and visitorsOnly. Pass the arguments of the list the client shows. The
-    query and this edge read the list the same way, so the edge's cursor and orderKey are the ones
-    the query gives the share. Null when that list does not hold the share for this subscriber,
-    including once the share is deleted, unless this change has errors.
+    query and this placement read the list the same way, so the edge's cursor and orderKey are the
+    ones the query gives the share. RemovedFromList when that list does not hold the share for this
+    subscriber, including once the share is deleted. Null only when the server could not read the
+    list, and then the change has an error.
     """
-    householdSharesEdge(statuses: [ProfileShareStatus!], visitorsOnly: Boolean): ProfileShareEdge
+    householdSharesPlacement(
+        statuses: [ProfileShareStatus!]
+        visitorsOnly: Boolean
+    ): ProfileSharePlacement
     """
     Where profileShares lists the share for this subscriber, among the shares of the share's
     Profile, with these statuses. Pass the arguments of the list the client shows. The query and
-    this edge read the list the same way, so the edge's cursor and orderKey are the ones the query
-    gives the share. Null when that list does not hold the share for this subscriber, including once
-    the share is deleted, unless this change has errors.
+    this placement read the list the same way, so the edge's cursor and orderKey are the ones the
+    query gives the share. RemovedFromList when that list does not hold the share for this
+    subscriber, including once the share is deleted. Null only when the server could not read the
+    list, and then the change has an error.
     """
-    profileSharesEdge(statuses: [ProfileShareStatus!]): ProfileShareEdge
+    profileSharesPlacement(statuses: [ProfileShareStatus!]): ProfileSharePlacement
 }
+
+"The share after a change, or its removal."
+union ChangedProfileShare = ProfileShare | RemovedProfileShare
+
+"A share that no longer exists: it was deleted, for example with its Profile or its Household."
+type RemovedProfileShare {
+    shareId: ID!
+}
+
+"The share's edge in the list, or RemovedFromList."
+union ProfileSharePlacement = ProfileShareEdge | RemovedFromList
 
 type ProfileShareConnection {
     edges: [ProfileShareEdge!]!

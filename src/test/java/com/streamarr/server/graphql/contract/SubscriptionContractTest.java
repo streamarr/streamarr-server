@@ -202,8 +202,10 @@ class SubscriptionContractTest {
       textBlock =
           """
           ActiveStreamChange        | ActiveStream, EndedActiveStream
+          ChangedProfileShare       | ProfileShare, RemovedProfileShare
           ContinueWatchingPlacement | ContinueWatchingEdge, RemovedFromList
           LibraryItemPlacement      | MediaEdge, RemovedFromList
+          ProfileSharePlacement     | ProfileShareEdge, RemovedFromList
           RecentlyAddedPlacement    | RecentlyAddedEdge, RemovedFromList
           """)
   @DisplayName("Should give a removal its own type when a change can remove an item")
@@ -214,7 +216,11 @@ class SubscriptionContractTest {
   }
 
   @ParameterizedTest(name = "Should name what is gone by {1} in {0}")
-  @CsvSource({"EndedActiveStream, playbackSessionId", "RemovedFromList, nodeId"})
+  @CsvSource({
+    "EndedActiveStream, playbackSessionId",
+    "RemovedFromList, nodeId",
+    "RemovedProfileShare, shareId"
+  })
   @DisplayName("Should name what is gone by its id alone when a change removes an item")
   void shouldNameWhatIsGoneByItsIdAloneWhenAChangeRemovesAnItem(String type, String id) {
     assertThat(objectType(type).getFieldDefinitions())
