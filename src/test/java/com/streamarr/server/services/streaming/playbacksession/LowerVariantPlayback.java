@@ -65,6 +65,7 @@ import com.streamarr.server.services.streaming.WorkerVerifiedCodecFamilies;
 import com.streamarr.server.services.streaming.decision.QualityLadderService;
 import com.streamarr.server.services.streaming.decision.TranscodeDecisionService;
 import com.streamarr.server.services.streaming.decision.WorkerVideoCopySupport;
+import com.streamarr.server.services.streaming.delivery.SegmentDelivery;
 import com.streamarr.server.services.streaming.events.RequestedVariantHardwareEncoderFailedEvent;
 import com.streamarr.server.services.streaming.events.TerminalTranscodeFailureEvent;
 import com.streamarr.server.services.streaming.events.VariantRecoveryExhaustedEvent;
@@ -273,6 +274,30 @@ final class LowerVariantPlayback {
     var first = accepted(playback.start(startAuto(clientThatPlaysEveryRange())));
     setInternetUploadMegabitsPerSecond(11);
     return first;
+  }
+
+  // While the request for 360p finds no segment, the stream session keeps 480p as its left variant.
+  void switchFrom480pTo360p(StreamSessionRegistration viewer, Runnable whileBothRun) {
+    rig.lifecycle().prepareRequestedVariant(viewer, "480p", "480p/segment0.m4s");
+    segments.addSegment(viewer, "480p/segment0.m4s", new byte[] {1});
+    assertThatASegmentIsIn(rig.coordinator().deliver(viewer, "480p", "480p/segment0.m4s"));
+    segments.afterNextMiss(() -> {
+      whileBothRun.run();
+      segments.addSegment(viewer, "360p/segment1.m4s", new byte[] {1});
+      workers.heldSegmentRequests().wakeVariant(viewer, "360p");
+    });
+    assertThatASegmentIsIn(rig.coordinator().deliver(viewer, "360p", "360p/segment1.m4s"));
+  }
+
+  static void assertThatASegmentIsIn(SegmentDelivery delivery) {
+    assertThat(delivery)
+        .isInstanceOfSatisfying(
+            SegmentDelivery.Ready.class,
+            ready -> {
+              try (var segment = ready.segment()) {
+                assertThat(segment.length()).isPositive();
+              }
+            });
   }
 
   List<String> streamInfEntries(PlaybackSessionSnapshot snapshot) {
