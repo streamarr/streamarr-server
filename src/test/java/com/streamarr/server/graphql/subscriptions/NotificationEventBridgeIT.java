@@ -1,5 +1,6 @@
 package com.streamarr.server.graphql.subscriptions;
 
+import static com.streamarr.server.fixtures.ShareNewsFixture.answeredShare;
 import static org.assertj.core.api.Assertions.assertThat;
 
 import com.streamarr.identity.v1.Passport;
@@ -13,7 +14,6 @@ import com.streamarr.server.fixtures.NatsTraffic;
 import com.streamarr.server.graphql.dto.NotificationsChange;
 import com.streamarr.server.properties.NatsProperties;
 import com.streamarr.server.services.events.notification.ProfileShareAnswer;
-import com.streamarr.server.services.events.notification.ProfileShareAnsweredSnapshot;
 import com.streamarr.server.services.events.notification.SharingNotificationKinds;
 import com.streamarr.server.services.events.notification.TellNotificationEvent;
 import com.streamarr.server.services.nats.NatsMessaging;
@@ -275,7 +275,7 @@ class NotificationEventBridgeIT extends AbstractIntegrationTest {
             Stream.of(recipients)
                 .map(NotificationEventBridgeIT::recipient)
                 .collect(Collectors.toSet()))
-        .snapshot(new ProfileShareAnsweredSnapshot("Ash", ProfileShareAnswer.ACCEPTED))
+        .snapshot(answeredShare("Ash", ProfileShareAnswer.ACCEPTED))
         .at(Instant.now())
         .build();
   }

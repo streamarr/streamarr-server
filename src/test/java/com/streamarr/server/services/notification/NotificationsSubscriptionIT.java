@@ -1,5 +1,6 @@
 package com.streamarr.server.services.notification;
 
+import static com.streamarr.server.fixtures.ShareNewsFixture.answeredShare;
 import static com.streamarr.server.support.GraphQlResults.firstErrorCode;
 import static com.streamarr.server.support.GraphQlTestSupport.graphqlRequest;
 import static org.assertj.core.api.Assertions.assertThat;
@@ -31,7 +32,6 @@ import com.streamarr.server.repositories.notification.NotificationRepository;
 import com.streamarr.server.services.auth.AccountInvitationService;
 import com.streamarr.server.services.auth.ManagerInvitationExpirySweeper;
 import com.streamarr.server.services.events.notification.ProfileShareAnswer;
-import com.streamarr.server.services.events.notification.ProfileShareAnsweredSnapshot;
 import com.streamarr.server.services.events.notification.SharingNotificationKinds;
 import com.streamarr.server.services.events.notification.TellNotificationEvent;
 import com.streamarr.server.services.identity.AccountAdministrationService;
@@ -1404,7 +1404,7 @@ class NotificationsSubscriptionIT extends AbstractIntegrationTest {
                 Stream.of(recipients)
                     .map(NotificationsSubscriptionIT::accountOf)
                     .collect(Collectors.toSet()))
-            .snapshot(new ProfileShareAnsweredSnapshot("Ash", ProfileShareAnswer.ACCEPTED))
+            .snapshot(answeredShare("Ash", ProfileShareAnswer.ACCEPTED))
             .at(Instant.now())
             .build());
     return rows.about(subject).stream().collect(Collectors.toMap(Row::recipient, Row::id));

@@ -1,5 +1,7 @@
 package com.streamarr.server.services.notification;
 
+import static com.streamarr.server.fixtures.ShareNewsFixture.answeredShare;
+import static com.streamarr.server.fixtures.ShareNewsFixture.endedShare;
 import static com.streamarr.server.jooq.generated.tables.Notification.NOTIFICATION;
 import static com.streamarr.server.support.PostgresLockTestSupport.awaitLatch;
 import static com.streamarr.server.support.PostgresLockTestSupport.waitersBehind;
@@ -101,7 +103,7 @@ class NotificationIntakeIT extends AbstractIntegrationTest {
   @Test
   @DisplayName("Should make one unread news for each recipient when news is told")
   void shouldMakeOneUnreadNewsForEachRecipientWhenNewsIsTold() {
-    var snapshot = new ProfileShareAnsweredSnapshot("Theo", ProfileShareAnswer.ACCEPTED);
+    var snapshot = answeredShare("Theo", ProfileShareAnswer.ACCEPTED);
 
     tell(answered(snapshot).recipients(Set.of(sam, kai)).build());
 
@@ -126,9 +128,9 @@ class NotificationIntakeIT extends AbstractIntegrationTest {
           + " about its subject")
   void
       shouldReplaceTheSnapshotAndMoveTheTimeOfTheUnreadNewsWhenItsKindIsToldAgainAboutItsSubject() {
-    tell(ended(new ProfileShareEndedSnapshot("Theo", ProfileShareEndedBy.HOUSEHOLD_SIDE)).build());
+    tell(ended(endedShare("Theo", ProfileShareEndedBy.HOUSEHOLD_SIDE)).build());
     var made = onlyRowOf(sam);
-    var later = new ProfileShareEndedSnapshot("Theo Brook", ProfileShareEndedBy.SERVER);
+    var later = endedShare("Theo Brook", ProfileShareEndedBy.SERVER);
 
     tell(ended(later).at(EVENT.plusSeconds(60)).build());
 
@@ -145,10 +147,10 @@ class NotificationIntakeIT extends AbstractIntegrationTest {
   @DisplayName(
       "Should keep the later snapshot and time when an earlier event of the kind arrives late")
   void shouldKeepTheLaterSnapshotAndTimeWhenAnEarlierEventOfTheKindArrivesLate() {
-    var later = new ProfileShareEndedSnapshot("Theo Brook", ProfileShareEndedBy.SERVER);
+    var later = endedShare("Theo Brook", ProfileShareEndedBy.SERVER);
     tell(ended(later).at(EVENT.plusSeconds(60)).build());
 
-    tell(ended(new ProfileShareEndedSnapshot("Theo", ProfileShareEndedBy.HOUSEHOLD_SIDE)).build());
+    tell(ended(endedShare("Theo", ProfileShareEndedBy.HOUSEHOLD_SIDE)).build());
 
     assertThat(onlyRowOf(sam))
         .satisfies(row -> {
@@ -160,11 +162,11 @@ class NotificationIntakeIT extends AbstractIntegrationTest {
   @Test
   @DisplayName("Should make new news when the recipient read the earlier news of the kind")
   void shouldMakeNewNewsWhenTheRecipientReadTheEarlierNewsOfTheKind() {
-    var earlier = new ProfileShareEndedSnapshot("Theo", ProfileShareEndedBy.HOUSEHOLD_SIDE);
+    var earlier = endedShare("Theo", ProfileShareEndedBy.HOUSEHOLD_SIDE);
     tell(ended(earlier).build());
     var read = onlyRowOf(sam);
     markRead(read.id());
-    var later = new ProfileShareEndedSnapshot("Theo Brook", ProfileShareEndedBy.SERVER);
+    var later = endedShare("Theo Brook", ProfileShareEndedBy.SERVER);
 
     tell(ended(later).at(EVENT.plusSeconds(60)).build());
 
@@ -186,10 +188,10 @@ class NotificationIntakeIT extends AbstractIntegrationTest {
   @Test
   @DisplayName("Should keep news of another kind apart when it is told about the same subject")
   void shouldKeepNewsOfAnotherKindApartWhenItIsToldAboutTheSameSubject() {
-    tell(answered(new ProfileShareAnsweredSnapshot("Theo", ProfileShareAnswer.ACCEPTED)).build());
+    tell(answered(answeredShare("Theo", ProfileShareAnswer.ACCEPTED)).build());
 
     tell(
-        ended(new ProfileShareEndedSnapshot("Theo", ProfileShareEndedBy.HOUSEHOLD_SIDE))
+        ended(endedShare("Theo", ProfileShareEndedBy.HOUSEHOLD_SIDE))
             .at(EVENT.plusSeconds(60))
             .build());
 
@@ -205,15 +207,14 @@ class NotificationIntakeIT extends AbstractIntegrationTest {
     var firstHolds = new CountDownLatch(1);
     var releaseFirst = new CountDownLatch(1);
     var firstPid = new AtomicInteger();
-    var later = new ProfileShareEndedSnapshot("Theo Brook", ProfileShareEndedBy.SERVER);
+    var later = endedShare("Theo Brook", ProfileShareEndedBy.SERVER);
 
     try (var executor = TestFixtureWork.newExecutorRunningAsTestFixtureActor()) {
       var first =
           executor.submit(() ->
               transactionTemplate.executeWithoutResult(_ -> {
                 eventPublisher.publishEvent(
-                    ended(new ProfileShareEndedSnapshot("Theo", ProfileShareEndedBy.HOUSEHOLD_SIDE))
-                        .build());
+                    ended(endedShare("Theo", ProfileShareEndedBy.HOUSEHOLD_SIDE)).build());
                 firstPid.set(backendPid());
                 firstHolds.countDown();
                 awaitLatch(releaseFirst);
@@ -241,7 +242,7 @@ class NotificationIntakeIT extends AbstractIntegrationTest {
   void shouldStoreNothingWhenTheTellsTransactionRollsBack() {
     transactionTemplate.executeWithoutResult(status -> {
       eventPublisher.publishEvent(
-          answered(new ProfileShareAnsweredSnapshot("Theo", ProfileShareAnswer.ACCEPTED)).build());
+          answered(answeredShare("Theo", ProfileShareAnswer.ACCEPTED)).build());
       status.setRollbackOnly();
     });
 
@@ -251,8 +252,7 @@ class NotificationIntakeIT extends AbstractIntegrationTest {
   @Test
   @DisplayName("Should refuse a tell when it is published outside a transaction")
   void shouldRefuseATellWhenItIsPublishedOutsideATransaction() {
-    var tell =
-        answered(new ProfileShareAnsweredSnapshot("Theo", ProfileShareAnswer.ACCEPTED)).build();
+    var tell = answered(answeredShare("Theo", ProfileShareAnswer.ACCEPTED)).build();
 
     assertThatThrownBy(() -> eventPublisher.publishEvent(tell))
         .isInstanceOf(IllegalTransactionStateException.class);
@@ -263,7 +263,7 @@ class NotificationIntakeIT extends AbstractIntegrationTest {
   @DisplayName("Should announce one change for each recipient when news is told")
   void shouldAnnounceOneChangeForEachRecipientWhenNewsIsTold() {
     tell(
-        answered(new ProfileShareAnsweredSnapshot("Theo", ProfileShareAnswer.ACCEPTED))
+        answered(answeredShare("Theo", ProfileShareAnswer.ACCEPTED))
             .recipients(Set.of(sam, kai))
             .build());
 
@@ -275,10 +275,10 @@ class NotificationIntakeIT extends AbstractIntegrationTest {
   @Test
   @DisplayName("Should announce the unread news it updated in place when its kind is told again")
   void shouldAnnounceTheUnreadNewsItUpdatedInPlaceWhenItsKindIsToldAgain() {
-    tell(ended(new ProfileShareEndedSnapshot("Theo", ProfileShareEndedBy.HOUSEHOLD_SIDE)).build());
+    tell(ended(endedShare("Theo", ProfileShareEndedBy.HOUSEHOLD_SIDE)).build());
 
     tell(
-        ended(new ProfileShareEndedSnapshot("Theo Brook", ProfileShareEndedBy.SERVER))
+        ended(endedShare("Theo Brook", ProfileShareEndedBy.SERVER))
             .at(EVENT.plusSeconds(60))
             .build());
 
@@ -291,10 +291,7 @@ class NotificationIntakeIT extends AbstractIntegrationTest {
   @Test
   @DisplayName("Should store and announce nothing when news is told to nobody")
   void shouldStoreAndAnnounceNothingWhenNewsIsToldToNobody() {
-    tell(
-        answered(new ProfileShareAnsweredSnapshot("Theo", ProfileShareAnswer.ACCEPTED))
-            .recipients(Set.of())
-            .build());
+    tell(answered(answeredShare("Theo", ProfileShareAnswer.ACCEPTED)).recipients(Set.of()).build());
 
     assertThat(rows.about(share)).isEmpty();
     assertThat(announced()).isEmpty();
@@ -521,7 +518,7 @@ class NotificationIntakeIT extends AbstractIntegrationTest {
             .at(EVENT.plusSeconds(1))
             .build());
     tell(
-        answered(new ProfileShareAnsweredSnapshot("Theo", ProfileShareAnswer.ACCEPTED))
+        answered(answeredShare("Theo", ProfileShareAnswer.ACCEPTED))
             .at(EVENT.plusSeconds(2))
             .build());
 
@@ -533,10 +530,7 @@ class NotificationIntakeIT extends AbstractIntegrationTest {
             otherRequest -> assertThat(otherRequest.resolution()).isEmpty(),
             news ->
                 assertThat(news.snapshot())
-                    .isEqualTo(
-                        document(
-                            new ProfileShareAnsweredSnapshot(
-                                "Theo", ProfileShareAnswer.ACCEPTED))));
+                    .isEqualTo(document(answeredShare("Theo", ProfileShareAnswer.ACCEPTED))));
   }
 
   @Test
@@ -556,7 +550,7 @@ class NotificationIntakeIT extends AbstractIntegrationTest {
   void shouldDeleteExactlyTheNotificationsNamedWhenTheyAreDismissedById() {
     var other = SubjectReference.profileShare(UUID.randomUUID());
     tell(
-        answered(new ProfileShareAnsweredSnapshot("Theo", ProfileShareAnswer.ACCEPTED))
+        answered(answeredShare("Theo", ProfileShareAnswer.ACCEPTED))
             .recipients(Set.of(sam, kai))
             .build());
     tell(offered(new ProfileShareOfferedSnapshot("Theo", Optional.empty()), other).build());
@@ -579,11 +573,11 @@ class NotificationIntakeIT extends AbstractIntegrationTest {
     var kept = SubjectReference.profileShare(UUID.randomUUID());
     tell(offeredTheo().recipients(Set.of(sam, kai)).build());
     tell(
-        answered(new ProfileShareAnsweredSnapshot("Theo", ProfileShareAnswer.ACCEPTED))
+        answered(answeredShare("Theo", ProfileShareAnswer.ACCEPTED))
             .recipients(Set.of(sam, kai))
             .build());
     tell(
-        ended(new ProfileShareEndedSnapshot("Theo", ProfileShareEndedBy.SERVER))
+        ended(endedShare("Theo", ProfileShareEndedBy.SERVER))
             .subject(endedShare)
             .recipients(Set.of(sam, kai))
             .build());
@@ -628,8 +622,8 @@ class NotificationIntakeIT extends AbstractIntegrationTest {
   @Test
   @DisplayName("Should delete only the kinds named when the dismissal is narrowed to kinds")
   void shouldDeleteOnlyTheKindsNamedWhenTheDismissalIsNarrowedToKinds() {
-    tell(answered(new ProfileShareAnsweredSnapshot("Theo", ProfileShareAnswer.ACCEPTED)).build());
-    tell(ended(new ProfileShareEndedSnapshot("Theo", ProfileShareEndedBy.SERVER)).build());
+    tell(answered(answeredShare("Theo", ProfileShareAnswer.ACCEPTED)).build());
+    tell(ended(endedShare("Theo", ProfileShareEndedBy.SERVER)).build());
 
     dismiss(
         DismissalSelector.bySubject(Set.of(share))
@@ -643,7 +637,7 @@ class NotificationIntakeIT extends AbstractIntegrationTest {
   @DisplayName("Should delete only news when the dismissal is narrowed to news")
   void shouldDeleteOnlyNewsWhenTheDismissalIsNarrowedToNews() {
     tell(offeredTheo().build());
-    tell(answered(new ProfileShareAnsweredSnapshot("Theo", ProfileShareAnswer.ACCEPTED)).build());
+    tell(answered(answeredShare("Theo", ProfileShareAnswer.ACCEPTED)).build());
 
     dismiss(
         DismissalSelector.bySubject(Set.of(share))
@@ -661,7 +655,7 @@ class NotificationIntakeIT extends AbstractIntegrationTest {
     var resolved = SubjectReference.profileShare(UUID.randomUUID());
     var expired = SubjectReference.profileShare(UUID.randomUUID());
     tell(offeredTheo().build());
-    tell(answered(new ProfileShareAnsweredSnapshot("Theo", ProfileShareAnswer.ACCEPTED)).build());
+    tell(answered(answeredShare("Theo", ProfileShareAnswer.ACCEPTED)).build());
     tell(offered(new ProfileShareOfferedSnapshot("Theo", Optional.empty()), resolved).build());
     publish(withdrawn(EVENT.plusSeconds(60)).subject(resolved).build());
     tell(
@@ -700,7 +694,7 @@ class NotificationIntakeIT extends AbstractIntegrationTest {
           + " are dismissed")
   void shouldAnnounceEachDismissedNotificationToItsRecipientWhenNotificationsAreDismissed() {
     tell(offeredTheo().recipients(Set.of(sam, kai)).build());
-    tell(answered(new ProfileShareAnsweredSnapshot("Theo", ProfileShareAnswer.ACCEPTED)).build());
+    tell(answered(answeredShare("Theo", ProfileShareAnswer.ACCEPTED)).build());
     var lost = changesOf(rows.about(share));
 
     dismiss(DismissalSelector.bySubject(Set.of(share)).build());
@@ -716,7 +710,7 @@ class NotificationIntakeIT extends AbstractIntegrationTest {
   void shouldDeleteEveryNotificationOfTheRecipientAndNoOtherWhenItsRecipientIsDeleted() {
     tell(offeredTheo().recipients(Set.of(sam, kai)).build());
     tell(
-        answered(new ProfileShareAnsweredSnapshot("Theo", ProfileShareAnswer.ACCEPTED))
+        answered(answeredShare("Theo", ProfileShareAnswer.ACCEPTED))
             .recipients(Set.of(sam, kai))
             .build());
 

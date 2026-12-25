@@ -1,9 +1,9 @@
 package com.streamarr.server.domain.notification;
 
+import static com.streamarr.server.fixtures.ShareNewsFixture.answeredShare;
 import static org.assertj.core.api.Assertions.assertThat;
 
 import com.streamarr.server.services.events.notification.ProfileShareAnswer;
-import com.streamarr.server.services.events.notification.ProfileShareAnsweredSnapshot;
 import com.streamarr.server.services.events.notification.ProfileShareOfferedSnapshot;
 import com.streamarr.server.services.events.notification.SharingNotificationKinds;
 import java.time.Duration;
@@ -71,7 +71,7 @@ class StoredNotificationTest {
     var news =
         waitingRequest()
             .kind(SharingNotificationKinds.PROFILE_SHARE_ANSWERED)
-            .snapshot(new ProfileShareAnsweredSnapshot("Kai", ProfileShareAnswer.ACCEPTED))
+            .snapshot(answeredShare("Kai", ProfileShareAnswer.ACCEPTED))
             .expiresAt(Optional.empty());
 
     var later = MADE.plus(Duration.ofDays(400));

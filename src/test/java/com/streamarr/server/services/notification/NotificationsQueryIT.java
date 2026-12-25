@@ -1,5 +1,6 @@
 package com.streamarr.server.services.notification;
 
+import static com.streamarr.server.fixtures.ShareNewsFixture.answeredShare;
 import static com.streamarr.server.support.GraphQlTestSupport.graphqlRequest;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.hamcrest.Matchers.contains;
@@ -24,7 +25,6 @@ import com.streamarr.server.repositories.auth.ProfileRepository;
 import com.streamarr.server.repositories.auth.UserAccountRepository;
 import com.streamarr.server.services.events.notification.DismissNotificationsEvent;
 import com.streamarr.server.services.events.notification.ProfileShareAnswer;
-import com.streamarr.server.services.events.notification.ProfileShareAnsweredSnapshot;
 import com.streamarr.server.services.events.notification.SharingNotificationKinds;
 import com.streamarr.server.services.events.notification.TellNotificationEvent;
 import com.streamarr.server.services.identity.AccountAdministrationService;
@@ -888,7 +888,7 @@ class NotificationsQueryIT extends AbstractIntegrationTest {
             .kind(SharingNotificationKinds.PROFILE_SHARE_ANSWERED)
             .subject(subject)
             .recipients(Set.of(accountOf(recipient)))
-            .snapshot(new ProfileShareAnsweredSnapshot("Kai", ProfileShareAnswer.ACCEPTED))
+            .snapshot(answeredShare("Kai", ProfileShareAnswer.ACCEPTED))
             .at(at)
             .build());
     return rows.about(subject).stream()

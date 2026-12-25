@@ -1,5 +1,6 @@
 package com.streamarr.server.services.notification;
 
+import static com.streamarr.server.fixtures.ShareNewsFixture.answeredShare;
 import static com.streamarr.server.jooq.generated.tables.Notification.NOTIFICATION;
 import static org.assertj.core.api.Assertions.assertThat;
 
@@ -9,7 +10,6 @@ import com.streamarr.server.domain.notification.RequestResolution;
 import com.streamarr.server.domain.notification.SubjectReference;
 import com.streamarr.server.repositories.auth.UserAccountRepository;
 import com.streamarr.server.services.events.notification.ProfileShareAnswer;
-import com.streamarr.server.services.events.notification.ProfileShareAnsweredSnapshot;
 import com.streamarr.server.services.events.notification.ProfileShareOfferedSnapshot;
 import com.streamarr.server.services.events.notification.ResolveRequestsEvent;
 import com.streamarr.server.services.events.notification.SharingNotificationKinds;
@@ -267,7 +267,7 @@ class NotificationRetentionSweeperIT extends AbstractIntegrationTest {
         .kind(SharingNotificationKinds.PROFILE_SHARE_ANSWERED)
         .subject(share)
         .recipients(Set.of(sam))
-        .snapshot(new ProfileShareAnsweredSnapshot("Ollie", ProfileShareAnswer.ACCEPTED))
+        .snapshot(answeredShare("Ollie", ProfileShareAnswer.ACCEPTED))
         .at(at);
   }
 

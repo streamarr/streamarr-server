@@ -1,5 +1,7 @@
 package com.streamarr.server.services.notification;
 
+import static com.streamarr.server.fixtures.ShareNewsFixture.answeredShare;
+
 import com.streamarr.server.domain.notification.DismissalSelector;
 import com.streamarr.server.domain.notification.RecipientReference;
 import com.streamarr.server.domain.notification.StoredNotification;
@@ -8,7 +10,6 @@ import com.streamarr.server.domain.pagination.Position;
 import com.streamarr.server.domain.pagination.SortDirection;
 import com.streamarr.server.services.events.notification.DismissNotificationsEvent;
 import com.streamarr.server.services.events.notification.ProfileShareAnswer;
-import com.streamarr.server.services.events.notification.ProfileShareAnsweredSnapshot;
 import com.streamarr.server.services.events.notification.SharingNotificationKinds;
 import com.streamarr.server.services.events.notification.TellNotificationEvent;
 import com.streamarr.server.services.pagination.ListPage;
@@ -67,7 +68,7 @@ class NotificationsPagedListIT extends PagedListContract<StoredNotification, Tes
             .kind(SharingNotificationKinds.PROFILE_SHARE_ANSWERED)
             .subject(subject)
             .recipients(Set.of(accountOf(reader)))
-            .snapshot(new ProfileShareAnsweredSnapshot("Kai", ProfileShareAnswer.ACCEPTED))
+            .snapshot(answeredShare("Kai", ProfileShareAnswer.ACCEPTED))
             .at(NEWEST.minus(Duration.ofMinutes(rank)))
             .build());
     return new StoredNotificationRows(dsl).about(subject).getFirst().id();
