@@ -1148,6 +1148,22 @@ class CopyOverTheUploadBudgetTest {
     assertThat(ended.currentFormatAttempt()).isInstanceOf(PlaybackFormatAttempt.Failed.class);
   }
 
+  // The encode's stream URL names each variant, so a file with many audio tracks can pass the
+  // limit.
+  @Test
+  @DisplayName(
+      "Should play the copy over the upload budget when only the encode's stream URL is too long")
+  void shouldPlayTheCopyWhenOnlyTheEncodesStreamUrlIsTooLong() {
+    server.letTheWorkerEncodeOnlyWith(encoder("av1", "libsvtav1"));
+    server.setStreamUrlLimit(session -> session.getVariants().isEmpty());
+
+    var started = accepted(playback.start(command));
+
+    assertACopyPlays(started);
+    assertThat(server.runningVariants(sessionOf(started).getRegistration()))
+        .containsExactly(StreamSession.defaultVariant());
+  }
+
   // The registration of the copy looks its stream session up first, after the server chose the
   // copy.
   @Test

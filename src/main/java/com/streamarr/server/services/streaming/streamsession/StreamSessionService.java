@@ -28,6 +28,7 @@ import com.streamarr.server.services.streaming.RuntimeStreamSessionRegistry;
 import com.streamarr.server.services.streaming.SegmentStore;
 import com.streamarr.server.services.streaming.SessionDeliveryCleanup;
 import com.streamarr.server.services.streaming.StreamSessionAccess;
+import com.streamarr.server.services.streaming.StreamUrlLimit;
 import com.streamarr.server.services.streaming.StreamingService;
 import com.streamarr.server.services.streaming.UnservedSegments;
 import com.streamarr.server.services.streaming.decision.QualityLadderService;
@@ -65,6 +66,7 @@ public class StreamSessionService implements StreamingService {
   private final SessionDeliveryCleanup deliveryCoordinator;
   private final UnservedSegments unservedSegments;
   private final UploadBudget uploadBudget;
+  private final StreamUrlLimit streamUrlLimit;
   private final SessionMedia.Chooser sessionMedia;
   private final StartDecider startDecider;
 
@@ -86,6 +88,7 @@ public class StreamSessionService implements StreamingService {
       @NonNull ServerSettingsService serverSettings,
       @NonNull UnservedSegments unservedSegments,
       @NonNull UploadBudget uploadBudget,
+      @NonNull StreamUrlLimit streamUrlLimit,
       @NonNull SessionMedia.Chooser sessionMedia) {
     this.mediaFileRepository = mediaFileRepository;
     this.segmentStore = segmentStore;
@@ -97,6 +100,7 @@ public class StreamSessionService implements StreamingService {
     this.deliveryCoordinator = deliveryCoordinator;
     this.unservedSegments = unservedSegments;
     this.uploadBudget = uploadBudget;
+    this.streamUrlLimit = streamUrlLimit;
     this.sessionMedia = sessionMedia;
     this.startDecider =
         StartDecider.builder()
@@ -259,12 +263,14 @@ public class StreamSessionService implements StreamingService {
   }
 
   // The registered copy already counts, so of two copies that start at once each counts the other,
-  // as two ladders do. When no encode can start, the copy plays over the budget (ADR 0104).
+  // as two ladders do. When no encode can start, the copy plays over the budget (ADR 0104). An
+  // encode's stream URL is longer than the copy's, because it names each variant.
   private StreamSession startWithinTheBudget(
       StreamSession copy, Function<UploadBudgetCause, Optional<StreamSession>> encodeInItsPlace) {
     return uploadBudget
         .exceededBy(copy)
         .flatMap(encodeInItsPlace)
+        .filter(streamUrlLimit::admits)
         .filter(this::tryStartInPlaceOfItsCopy)
         .orElseGet(() -> startTheTopVariantThatTheBudgetKeeps(copy));
   }
