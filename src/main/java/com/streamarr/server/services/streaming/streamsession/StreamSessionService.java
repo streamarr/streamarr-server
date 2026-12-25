@@ -190,7 +190,7 @@ public class StreamSessionService implements StreamingService {
   }
 
   private static StreamSession hlsSessionOf(
-      @NonNull StreamSession.StreamSessionBuilder builder, @NonNull StartDecision.Hls plan) {
+      StreamSession.StreamSessionBuilder builder, StartDecision.Hls plan) {
     return builder
         .mediaProbe(plan.source())
         .fixedMediaEnd(plan.fixedMediaEnd())
