@@ -1,8 +1,6 @@
 package com.streamarr.server.graphql.resolvers;
 
 import static org.assertj.core.api.Assertions.assertThat;
-import static org.mockito.ArgumentMatchers.any;
-import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.when;
 
 import com.netflix.graphql.dgs.DgsQueryExecutor;
@@ -14,7 +12,6 @@ import com.streamarr.server.domain.metadata.Person;
 import com.streamarr.server.domain.metadata.Rating;
 import com.streamarr.server.domain.metadata.Review;
 import com.streamarr.server.fakes.FakeAuthorizationDecider;
-import com.streamarr.server.repositories.auth.ContentVisibilityFactsRepository;
 import com.streamarr.server.repositories.auth.UserAccountRepository;
 import com.streamarr.server.services.MovieService;
 import com.streamarr.server.services.authorization.SecurityContextAuthorizationService;
@@ -45,14 +42,13 @@ class MovieFieldResolverTest {
   @Autowired private DgsQueryExecutor dgsQueryExecutor;
 
   @MockitoBean private UserAccountRepository userAccountRepository;
-  @MockitoBean private ContentVisibilityFactsRepository contentVisibilityFactsRepository;
   @MockitoBean private MovieService movieService;
 
   private Movie setupMovie() {
     var movieId = UUID.randomUUID();
     var movie = Movie.builder().title("Inception").build();
     movie.setId(movieId);
-    when(movieService.findById(any(), eq(movieId))).thenReturn(Optional.of(movie));
+    when(movieService.findById(movieId)).thenReturn(Optional.of(movie));
     return movie;
   }
 

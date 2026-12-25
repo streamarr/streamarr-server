@@ -17,9 +17,7 @@ import com.streamarr.server.domain.pagination.MediaFilter;
 import com.streamarr.server.domain.pagination.Row;
 import com.streamarr.server.domain.pagination.Seek;
 import com.streamarr.server.domain.streaming.CollectableScope;
-import com.streamarr.server.domain.visibility.VisibleItems;
 import com.streamarr.server.jooq.generated.enums.ExternalSourceType;
-import com.streamarr.server.repositories.ContentVisibilityConditions;
 import com.streamarr.server.repositories.JooqQueryHelper;
 import com.streamarr.server.repositories.Keyset;
 import com.streamarr.server.repositories.LastWatchedExpression;
@@ -45,13 +43,13 @@ public class MovieRepositoryCustomImpl implements MovieRepositoryCustom {
   private final EntityManager entityManager;
 
   @Override
-  public List<Row<Movie>> rowsInLibrary(VisibleItems items, Seek seek) {
-    return rows().beyond(keysetOf(items.filter()), listCondition(items), seek);
+  public List<Row<Movie>> rowsInLibrary(MediaFilter filter, Seek seek) {
+    return rows().beyond(keysetOf(filter), listCondition(filter), seek);
   }
 
   @Override
-  public Optional<Row<Movie>> rowInLibrary(UUID itemId, VisibleItems items) {
-    return rows().of(itemId, keysetOf(items.filter()), listCondition(items));
+  public Optional<Row<Movie>> rowInLibrary(UUID itemId, MediaFilter filter) {
+    return rows().of(itemId, keysetOf(filter), listCondition(filter));
   }
 
   private LibraryItemRows<Movie> rows() {
@@ -64,10 +62,8 @@ public class MovieRepositoryCustomImpl implements MovieRepositoryCustom {
         .build();
   }
 
-  private Condition listCondition(VisibleItems items) {
-    var filter = items.filter();
+  private Condition listCondition(MediaFilter filter) {
     return JooqQueryHelper.libraryCondition(filter.getLibraryId())
-        .and(ContentVisibilityConditions.showsMovie(items.visibility()))
         .and(
             JooqQueryHelper.startLetterFilterCondition(filter.getStartLetter(), filter.getSortBy()))
         .and(fileCondition(filter.getFileFilter()))

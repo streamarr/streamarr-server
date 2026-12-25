@@ -6,7 +6,6 @@ import com.streamarr.server.domain.auth.SecurityAuditEventRecordView;
 import com.streamarr.server.domain.auth.SourceHouseholdAccess;
 import com.streamarr.server.domain.auth.UserAccount;
 import com.streamarr.server.domain.streaming.SessionProgress;
-import com.streamarr.server.domain.visibility.VisibleActivity;
 import com.streamarr.server.exceptions.AuthorizationUnavailableException;
 import com.streamarr.server.repositories.auth.AccountInvitationRepository;
 import com.streamarr.server.repositories.auth.AuthSessionRepository;
@@ -283,11 +282,7 @@ public class HouseholdDeletionService {
     return switch (authorizationService.decide(
         identity, new Intent.ViewProfileActivity(profileId))) {
       case Decision.Allowed<AuthorizationUnit> _ ->
-          Pager.page(
-              profileActivityList,
-              new VisibleActivity(
-                  profileId, authorizationService.contentVisibilityIfProfileSelected(identity)),
-              request);
+          Pager.page(profileActivityList, profileId, request);
       case Decision.Denied<AuthorizationUnit> _ -> new ListPage<>(List.of(), false, false);
       case Decision.Failed<AuthorizationUnit> _ -> throw new AuthorizationUnavailableException();
     };

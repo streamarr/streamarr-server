@@ -1,9 +1,7 @@
 package com.streamarr.server.graphql.resolvers;
 
 import static org.assertj.core.api.Assertions.assertThat;
-import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyCollection;
-import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.when;
 
 import com.netflix.graphql.dgs.DgsQueryExecutor;
@@ -14,7 +12,6 @@ import com.streamarr.server.fakes.FakeAuthorizationDecider;
 import com.streamarr.server.fixtures.LibraryFixtureCreator;
 import com.streamarr.server.graphql.StreamarrDataFetcherExceptionHandler;
 import com.streamarr.server.graphql.dataloaders.LibraryDataLoader;
-import com.streamarr.server.repositories.auth.ContentVisibilityFactsRepository;
 import com.streamarr.server.repositories.auth.UserAccountRepository;
 import com.streamarr.server.services.MovieService;
 import com.streamarr.server.services.authorization.SecurityContextAuthorizationService;
@@ -50,7 +47,6 @@ class LibraryOfItemFieldResolverTest {
   @Autowired private DgsQueryExecutor dgsQueryExecutor;
 
   @MockitoBean private UserAccountRepository userAccountRepository;
-  @MockitoBean private ContentVisibilityFactsRepository contentVisibilityFactsRepository;
   @MockitoBean private MovieService movieService;
   @MockitoBean private LibraryQueryService libraryQueryService;
 
@@ -102,7 +98,7 @@ class LibraryOfItemFieldResolverTest {
   private Movie servedMovieIn(Library library) {
     var movie = Movie.builder().title("Movie in " + library.getName()).library(library).build();
     movie.setId(UUID.randomUUID());
-    when(movieService.findById(any(), eq(movie.getId()))).thenReturn(Optional.of(movie));
+    when(movieService.findById(movie.getId())).thenReturn(Optional.of(movie));
     return movie;
   }
 }

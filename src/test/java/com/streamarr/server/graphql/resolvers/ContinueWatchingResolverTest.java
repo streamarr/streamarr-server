@@ -3,8 +3,6 @@ package com.streamarr.server.graphql.resolvers;
 import static com.streamarr.server.fixtures.PaginationFixture.firstRows;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
-import static org.mockito.ArgumentMatchers.any;
-import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.when;
 
@@ -18,11 +16,9 @@ import com.streamarr.server.domain.pagination.Position;
 import com.streamarr.server.domain.pagination.Row;
 import com.streamarr.server.domain.pagination.SortValue;
 import com.streamarr.server.fakes.FakeAuthorizationDecider;
-import com.streamarr.server.fakes.FakeContentVisibilityFactsRepository;
 import com.streamarr.server.fakes.FakeUserAccountRepository;
 import com.streamarr.server.graphql.cursor.PositionCursorCodec;
 import com.streamarr.server.graphql.cursor.RelayConnectionAdapter;
-import com.streamarr.server.repositories.auth.ContentVisibilityFactsRepository;
 import com.streamarr.server.repositories.auth.UserAccountRepository;
 import com.streamarr.server.services.authorization.SecurityContextAuthorizationService;
 import com.streamarr.server.services.pagination.ListPage;
@@ -65,7 +61,6 @@ class ContinueWatchingResolverTest {
   @Autowired private DgsQueryExecutor dgsQueryExecutor;
   @MockitoBean private ContinueWatchingService continueWatchingService;
   @MockitoBean private UserAccountRepository userAccountRepository;
-  @MockitoBean private ContentVisibilityFactsRepository contentVisibilityFactsRepository;
 
   private ListPage<BaseCollectable<?>> page(BaseCollectable<?> item) {
     var position =
@@ -83,7 +78,7 @@ class ContinueWatchingResolverTest {
       var movie = Movie.builder().title("Test Movie").titleSort("Test Movie").build();
       movie.setId(UUID.randomUUID());
 
-      when(continueWatchingService.getPage(any(), eq(firstRows(10)))).thenReturn(page(movie));
+      when(continueWatchingService.getPage(PROFILE_ID, firstRows(10))).thenReturn(page(movie));
 
       List<String> titles =
           dgsQueryExecutor.executeAndExtractJsonPath(
@@ -107,7 +102,7 @@ class ContinueWatchingResolverTest {
     void shouldRequestTheDefaultSizeOnlyWhenContinueWatchingNamesNoFirst(String sizes, int rows) {
       var movie = Movie.builder().title("Test Movie").titleSort("Test Movie").build();
       movie.setId(UUID.randomUUID());
-      when(continueWatchingService.getPage(any(), eq(firstRows(rows)))).thenReturn(page(movie));
+      when(continueWatchingService.getPage(PROFILE_ID, firstRows(rows))).thenReturn(page(movie));
       var arguments = sizes.isEmpty() ? "" : "(" + sizes + ")";
 
       var result =
@@ -125,7 +120,7 @@ class ContinueWatchingResolverTest {
     @Test
     @DisplayName("Should return empty list when no items in progress")
     void shouldReturnEmptyListWhenNoItemsInProgress() {
-      when(continueWatchingService.getPage(any(), eq(firstRows(20))))
+      when(continueWatchingService.getPage(PROFILE_ID, firstRows(20)))
           .thenReturn(new ListPage<>(List.of(), false, false));
 
       List<Object> results =
@@ -142,7 +137,7 @@ class ContinueWatchingResolverTest {
       var movie = Movie.builder().title("Movie Item").titleSort("Movie Item").build();
       movie.setId(UUID.randomUUID());
 
-      when(continueWatchingService.getPage(any(), eq(firstRows(20)))).thenReturn(page(movie));
+      when(continueWatchingService.getPage(PROFILE_ID, firstRows(20))).thenReturn(page(movie));
 
       String typename =
           dgsQueryExecutor.executeAndExtractJsonPath(
@@ -158,7 +153,7 @@ class ContinueWatchingResolverTest {
       var episode = Episode.builder().title("Episode Item").episodeNumber(1).build();
       episode.setId(UUID.randomUUID());
 
-      when(continueWatchingService.getPage(any(), eq(firstRows(20)))).thenReturn(page(episode));
+      when(continueWatchingService.getPage(PROFILE_ID, firstRows(20))).thenReturn(page(episode));
 
       String typename =
           dgsQueryExecutor.executeAndExtractJsonPath(
@@ -191,9 +186,7 @@ class ContinueWatchingResolverTest {
           new ContinueWatchingResolver(
               mock(ContinueWatchingService.class),
               new SecurityContextAuthorizationService(
-                  new FakeAuthorizationDecider(),
-                  new FakeUserAccountRepository(),
-                  new FakeContentVisibilityFactsRepository()),
+                  new FakeAuthorizationDecider(), new FakeUserAccountRepository()),
               new PaginationService(),
               mock(RelayConnectionAdapter.class),
               mock(PositionCursorCodec.class));

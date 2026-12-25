@@ -1,11 +1,8 @@
 package com.streamarr.server.services.authorization;
 
 import com.streamarr.server.domain.auth.UserAccount;
-import com.streamarr.server.domain.visibility.ContentVisibilityPolicy;
-import com.streamarr.server.domain.visibility.ContentVisibilityPolicy.HideEverything;
 import com.streamarr.server.exceptions.AuthenticationRequiredException;
 import com.streamarr.server.exceptions.AuthorizationUnavailableException;
-import com.streamarr.server.repositories.auth.ContentVisibilityFactsRepository;
 import com.streamarr.server.repositories.auth.UserAccountRepository;
 import com.streamarr.server.services.auth.AuthenticatedIdentity;
 import com.streamarr.server.services.auth.StreamarrAuthenticationToken;
@@ -24,7 +21,6 @@ public class SecurityContextAuthorizationService implements AuthorizationService
 
   private final AuthorizationDecider decider;
   private final UserAccountRepository userAccountRepository;
-  private final ContentVisibilityFactsRepository contentVisibilityFactsRepository;
 
   @Override
   public AuthenticatedIdentity currentIdentity() {
@@ -72,14 +68,6 @@ public class SecurityContextAuthorizationService implements AuthorizationService
   @Override
   public UUID requireProfile() {
     return requireProfile(currentIdentity());
-  }
-
-  @Override
-  public ContentVisibilityPolicy contentVisibility(AuthenticatedIdentity identity) {
-    return contentVisibilityFactsRepository
-        .findByProfileIdAndHouseholdId(requireProfile(identity), identity.contextHouseholdId())
-        .map(ContentVisibilityRule::policyOf)
-        .orElseGet(HideEverything::new);
   }
 
   @Override

@@ -3,7 +3,6 @@ package com.streamarr.server.services;
 import static com.streamarr.server.fixtures.PaginationFixture.firstRows;
 import static com.streamarr.server.fixtures.PaginationFixture.rowsAfter;
 import static com.streamarr.server.fixtures.PaginationFixture.rowsBefore;
-import static com.streamarr.server.fixtures.VisibleItemsFixture.everyItem;
 import static org.assertj.core.api.Assertions.assertThat;
 
 import com.streamarr.server.AbstractIntegrationTest;
@@ -201,7 +200,7 @@ class MovieServiceIT extends AbstractIntegrationTest {
     void shouldLimitFirstSetOfResultsToOneWhenGivenFirstParameterAndNoCursor() {
 
       var filter = filterForLibrary(savedLibraryA);
-      var movies = movieService.getMoviesWithFilter(everyItem(filter), firstRows(1));
+      var movies = movieService.getMoviesWithFilter(filter, firstRows(1));
 
       assertThat(movies.rows()).hasSize(1);
     }
@@ -213,13 +212,12 @@ class MovieServiceIT extends AbstractIntegrationTest {
 
       var filter = filterForLibrary(savedLibraryA);
 
-      var firstPageMovies = movieService.getMoviesWithFilter(everyItem(filter), firstRows(1));
+      var firstPageMovies = movieService.getMoviesWithFilter(filter, firstRows(1));
 
       assertThat(firstPageMovies.rows()).hasSize(1);
 
       var lastItem = firstPageMovies.rows().getLast();
-      var secondPageMovies =
-          movieService.getMoviesWithFilter(everyItem(filter), rowsAfter(1, lastItem));
+      var secondPageMovies = movieService.getMoviesWithFilter(filter, rowsAfter(1, lastItem));
 
       assertThat(secondPageMovies.rows()).hasSize(1);
 
@@ -235,11 +233,11 @@ class MovieServiceIT extends AbstractIntegrationTest {
 
       var filter = filterForLibrary(savedLibraryA);
 
-      var firstPage = movieService.getMoviesWithFilter(everyItem(filter), firstRows(1));
+      var firstPage = movieService.getMoviesWithFilter(filter, firstRows(1));
       assertThat(firstPage.rows()).hasSize(1);
 
       var lastItem = firstPage.rows().getLast();
-      var secondPage = movieService.getMoviesWithFilter(everyItem(filter), rowsAfter(1, lastItem));
+      var secondPage = movieService.getMoviesWithFilter(filter, rowsAfter(1, lastItem));
       assertThat(secondPage.rows()).hasSize(1);
 
       var allTitles =
@@ -262,13 +260,12 @@ class MovieServiceIT extends AbstractIntegrationTest {
 
       var filter = filterForLibrary(savedLibraryA);
 
-      var firstPageMovies = movieService.getMoviesWithFilter(everyItem(filter), firstRows(2));
+      var firstPageMovies = movieService.getMoviesWithFilter(filter, firstRows(2));
 
       assertThat(firstPageMovies.rows()).hasSize(2);
 
       var lastItem = firstPageMovies.rows().getLast();
-      var secondPageMovies =
-          movieService.getMoviesWithFilter(everyItem(filter), rowsBefore(1, lastItem));
+      var secondPageMovies = movieService.getMoviesWithFilter(filter, rowsBefore(1, lastItem));
 
       assertThat(secondPageMovies.rows()).hasSize(1);
 
@@ -284,12 +281,11 @@ class MovieServiceIT extends AbstractIntegrationTest {
 
       var filter = filterForLibrary(savedLibraryD);
 
-      var forwardAll = movieService.getMoviesWithFilter(everyItem(filter), firstRows(10));
+      var forwardAll = movieService.getMoviesWithFilter(filter, firstRows(10));
       var allTitles = forwardAll.rows().stream().map(pi -> pi.item().getTitle()).toList();
 
       var lastItem = forwardAll.rows().getLast();
-      var backwardPage =
-          movieService.getMoviesWithFilter(everyItem(filter), rowsBefore(3, lastItem));
+      var backwardPage = movieService.getMoviesWithFilter(filter, rowsBefore(3, lastItem));
       var backwardTitles = backwardPage.rows().stream().map(pi -> pi.item().getTitle()).toList();
 
       assertThat(backwardTitles)
@@ -303,11 +299,11 @@ class MovieServiceIT extends AbstractIntegrationTest {
 
       var filter = filterForLibrary(savedLibraryA);
 
-      var allMovies = movieService.getMoviesWithFilter(everyItem(filter), firstRows(2));
+      var allMovies = movieService.getMoviesWithFilter(filter, firstRows(2));
       assertThat(allMovies.rows()).hasSize(2);
 
       var lastItem = allMovies.rows().getLast();
-      var lastOne = movieService.getMoviesWithFilter(everyItem(filter), rowsBefore(1, lastItem));
+      var lastOne = movieService.getMoviesWithFilter(filter, rowsBefore(1, lastItem));
       assertThat(lastOne.rows()).hasSize(1);
 
       var title = lastOne.rows().getFirst().item().getTitle();
@@ -330,7 +326,7 @@ class MovieServiceIT extends AbstractIntegrationTest {
               .libraryId(savedLibraryC.getId())
               .build();
 
-      var result = movieService.getMoviesWithFilter(everyItem(filter), firstRows(10));
+      var result = movieService.getMoviesWithFilter(filter, firstRows(10));
 
       var titles = result.rows().stream().map(pi -> pi.item().getTitle()).toList();
 
@@ -348,13 +344,13 @@ class MovieServiceIT extends AbstractIntegrationTest {
               .libraryId(savedLibraryC.getId())
               .build();
 
-      var firstPage = movieService.getMoviesWithFilter(everyItem(filter), firstRows(1));
+      var firstPage = movieService.getMoviesWithFilter(filter, firstRows(1));
 
       assertThat(firstPage.rows()).hasSize(1);
       assertThat(firstPage.rows().getFirst().item().getTitle()).isEqualTo("First");
 
       var lastItem = firstPage.rows().getLast();
-      var secondPage = movieService.getMoviesWithFilter(everyItem(filter), rowsAfter(1, lastItem));
+      var secondPage = movieService.getMoviesWithFilter(filter, rowsAfter(1, lastItem));
 
       assertThat(secondPage.rows()).hasSize(1);
       assertThat(secondPage.rows().getFirst().item().getTitle()).isEqualTo("Second");
@@ -393,17 +389,17 @@ class MovieServiceIT extends AbstractIntegrationTest {
               .libraryId(duplicateLibrary.getId())
               .build();
 
-      var firstPage = movieService.getMoviesWithFilter(everyItem(filter), firstRows(1));
+      var firstPage = movieService.getMoviesWithFilter(filter, firstRows(1));
       assertThat(firstPage.rows()).hasSize(1);
       assertThat(firstPage.hasNextPage()).isTrue();
 
       var lastItem1 = firstPage.rows().getLast();
-      var secondPage = movieService.getMoviesWithFilter(everyItem(filter), rowsAfter(1, lastItem1));
+      var secondPage = movieService.getMoviesWithFilter(filter, rowsAfter(1, lastItem1));
       assertThat(secondPage.rows()).hasSize(1);
       assertThat(secondPage.hasNextPage()).isTrue();
 
       var lastItem2 = secondPage.rows().getLast();
-      var thirdPage = movieService.getMoviesWithFilter(everyItem(filter), rowsAfter(1, lastItem2));
+      var thirdPage = movieService.getMoviesWithFilter(filter, rowsAfter(1, lastItem2));
       assertThat(thirdPage.rows()).hasSize(1);
       assertThat(thirdPage.hasNextPage()).isFalse();
 
@@ -428,8 +424,8 @@ class MovieServiceIT extends AbstractIntegrationTest {
       var filterA = filterForLibrary(savedLibraryA);
       var filterB = filterForLibrary(savedLibraryB);
 
-      var libraryAMovies = movieService.getMoviesWithFilter(everyItem(filterA), firstRows(10));
-      var libraryBMovies = movieService.getMoviesWithFilter(everyItem(filterB), firstRows(10));
+      var libraryAMovies = movieService.getMoviesWithFilter(filterA, firstRows(10));
+      var libraryBMovies = movieService.getMoviesWithFilter(filterB, firstRows(10));
 
       assertThat(libraryAMovies.rows()).hasSize(2);
       assertThat(libraryBMovies.rows()).hasSize(1);
@@ -515,7 +511,7 @@ class MovieServiceIT extends AbstractIntegrationTest {
               .startLetter(AlphabetLetter.A)
               .build();
 
-      var result = movieService.getMoviesWithFilter(everyItem(filter), firstRows(10));
+      var result = movieService.getMoviesWithFilter(filter, firstRows(10));
 
       var titles = result.rows().stream().map(pi -> pi.item().getTitle()).toList();
 
@@ -532,7 +528,7 @@ class MovieServiceIT extends AbstractIntegrationTest {
               .startLetter(AlphabetLetter.B)
               .build();
 
-      var result = movieService.getMoviesWithFilter(everyItem(filter), firstRows(10));
+      var result = movieService.getMoviesWithFilter(filter, firstRows(10));
 
       var titles = result.rows().stream().map(pi -> pi.item().getTitle()).toList();
 
@@ -555,7 +551,7 @@ class MovieServiceIT extends AbstractIntegrationTest {
       var filter =
           MediaFilter.builder().libraryId(library.getId()).startLetter(AlphabetLetter.B).build();
 
-      var result = movieService.getMoviesWithFilter(everyItem(filter), firstRows(10));
+      var result = movieService.getMoviesWithFilter(filter, firstRows(10));
 
       var titles = result.rows().stream().map(pi -> pi.item().getTitle()).toList();
       assertThat(titles).containsExactly("Beta");
@@ -580,7 +576,7 @@ class MovieServiceIT extends AbstractIntegrationTest {
       var filter =
           MediaFilter.builder().libraryId(library.getId()).startLetter(AlphabetLetter.B).build();
 
-      var result = movieService.getMoviesWithFilter(everyItem(filter), firstRows(10));
+      var result = movieService.getMoviesWithFilter(filter, firstRows(10));
 
       assertThat(result.rows())
           .extracting(pageItem -> pageItem.item().getTitle())
@@ -598,7 +594,7 @@ class MovieServiceIT extends AbstractIntegrationTest {
               .startLetter(AlphabetLetter.HASH)
               .build();
 
-      var result = movieService.getMoviesWithFilter(everyItem(filter), firstRows(10));
+      var result = movieService.getMoviesWithFilter(filter, firstRows(10));
 
       var titles = result.rows().stream().map(pi -> pi.item().getTitle()).toList();
 
@@ -616,12 +612,12 @@ class MovieServiceIT extends AbstractIntegrationTest {
               .startLetter(AlphabetLetter.B)
               .build();
 
-      var firstPage = movieService.getMoviesWithFilter(everyItem(filter), firstRows(2));
+      var firstPage = movieService.getMoviesWithFilter(filter, firstRows(2));
       assertThat(firstPage.rows()).hasSize(2);
       assertThat(firstPage.hasNextPage()).isTrue();
 
       var lastItem = firstPage.rows().getLast();
-      var secondPage = movieService.getMoviesWithFilter(everyItem(filter), rowsAfter(2, lastItem));
+      var secondPage = movieService.getMoviesWithFilter(filter, rowsAfter(2, lastItem));
       assertThat(secondPage.rows()).hasSize(2);
       assertThat(secondPage.hasNextPage()).isFalse();
 
@@ -643,7 +639,7 @@ class MovieServiceIT extends AbstractIntegrationTest {
               .startLetter(AlphabetLetter.Z)
               .build();
 
-      var result = movieService.getMoviesWithFilter(everyItem(filter), firstRows(10));
+      var result = movieService.getMoviesWithFilter(filter, firstRows(10));
 
       var titles = result.rows().stream().map(pi -> pi.item().getTitle()).toList();
 
@@ -661,7 +657,7 @@ class MovieServiceIT extends AbstractIntegrationTest {
               .sortDirection(SortDirection.DESC)
               .build();
 
-      var result = movieService.getMoviesWithFilter(everyItem(filter), firstRows(10));
+      var result = movieService.getMoviesWithFilter(filter, firstRows(10));
 
       var titles = result.rows().stream().map(pi -> pi.item().getTitle()).toList();
 
@@ -679,7 +675,7 @@ class MovieServiceIT extends AbstractIntegrationTest {
               .sortDirection(SortDirection.DESC)
               .build();
 
-      var result = movieService.getMoviesWithFilter(everyItem(filter), firstRows(10));
+      var result = movieService.getMoviesWithFilter(filter, firstRows(10));
 
       var titles = result.rows().stream().map(pi -> pi.item().getTitle()).toList();
 
@@ -698,7 +694,7 @@ class MovieServiceIT extends AbstractIntegrationTest {
               .sortDirection(SortDirection.DESC)
               .build();
 
-      var result = movieService.getMoviesWithFilter(everyItem(filter), firstRows(10));
+      var result = movieService.getMoviesWithFilter(filter, firstRows(10));
 
       var titles = result.rows().stream().map(pi -> pi.item().getTitle()).toList();
 
@@ -716,12 +712,12 @@ class MovieServiceIT extends AbstractIntegrationTest {
               .sortDirection(SortDirection.DESC)
               .build();
 
-      var firstPage = movieService.getMoviesWithFilter(everyItem(filter), firstRows(3));
+      var firstPage = movieService.getMoviesWithFilter(filter, firstRows(3));
       assertThat(firstPage.rows()).hasSize(3);
       assertThat(firstPage.hasNextPage()).isTrue();
 
       var lastItem = firstPage.rows().getLast();
-      var secondPage = movieService.getMoviesWithFilter(everyItem(filter), rowsAfter(3, lastItem));
+      var secondPage = movieService.getMoviesWithFilter(filter, rowsAfter(3, lastItem));
       assertThat(secondPage.rows()).hasSize(2);
       assertThat(secondPage.hasNextPage()).isFalse();
 
@@ -743,7 +739,7 @@ class MovieServiceIT extends AbstractIntegrationTest {
               .startLetter(AlphabetLetter.B)
               .build();
 
-      var landing = movieService.getMoviesWithFilter(everyItem(filter), firstRows(2));
+      var landing = movieService.getMoviesWithFilter(filter, firstRows(2));
 
       var titles = landing.rows().stream().map(pi -> pi.item().getTitle()).toList();
       assertThat(titles).containsExactly("Batman", "Beta");
@@ -761,7 +757,7 @@ class MovieServiceIT extends AbstractIntegrationTest {
               .startLetter(AlphabetLetter.A)
               .build();
 
-      var landing = movieService.getMoviesWithFilter(everyItem(filter), firstRows(10));
+      var landing = movieService.getMoviesWithFilter(filter, firstRows(10));
 
       assertThat(landing.rows().getFirst().item().getTitle()).isEqualTo("Alpha");
       assertThat(landing.hasPreviousPage()).isTrue();
@@ -777,7 +773,7 @@ class MovieServiceIT extends AbstractIntegrationTest {
               .startLetter(AlphabetLetter.A)
               .build();
 
-      var landing = movieService.getMoviesWithFilter(everyItem(filter), firstRows(10));
+      var landing = movieService.getMoviesWithFilter(filter, firstRows(10));
 
       var titles = landing.rows().stream().map(pi -> pi.item().getTitle()).toList();
       assertThat(titles).containsExactly("Alpha", "Beta");
@@ -794,7 +790,7 @@ class MovieServiceIT extends AbstractIntegrationTest {
               .startLetter(AlphabetLetter.HASH)
               .build();
 
-      var landing = movieService.getMoviesWithFilter(everyItem(filter), firstRows(10));
+      var landing = movieService.getMoviesWithFilter(filter, firstRows(10));
 
       assertThat(landing.rows().getFirst().item().getTitle()).isEqualTo("123 Movie");
       assertThat(landing.hasPreviousPage()).isFalse();
@@ -810,7 +806,7 @@ class MovieServiceIT extends AbstractIntegrationTest {
               .sortDirection(SortDirection.DESC)
               .build();
 
-      var landing = movieService.getMoviesWithFilter(everyItem(filter), firstRows(10));
+      var landing = movieService.getMoviesWithFilter(filter, firstRows(10));
 
       assertThat(landing.rows().getFirst().item().getTitle()).isEqualTo("123 Movie");
       assertThat(landing.hasPreviousPage()).isTrue();
@@ -827,7 +823,7 @@ class MovieServiceIT extends AbstractIntegrationTest {
               .sortDirection(SortDirection.DESC)
               .build();
 
-      var landing = movieService.getMoviesWithFilter(everyItem(filter), firstRows(2));
+      var landing = movieService.getMoviesWithFilter(filter, firstRows(2));
 
       var titles = landing.rows().stream().map(pi -> pi.item().getTitle()).toList();
       assertThat(titles).containsExactly("Beta", "Batman");
@@ -846,7 +842,7 @@ class MovieServiceIT extends AbstractIntegrationTest {
               .sortDirection(SortDirection.DESC)
               .build();
 
-      var landing = movieService.getMoviesWithFilter(everyItem(filter), firstRows(10));
+      var landing = movieService.getMoviesWithFilter(filter, firstRows(10));
 
       assertThat(landing.rows().getFirst().item().getTitle()).isEqualTo("Zorro");
       assertThat(landing.hasPreviousPage()).isFalse();
@@ -863,7 +859,7 @@ class MovieServiceIT extends AbstractIntegrationTest {
               .startLetter(AlphabetLetter.T)
               .build();
 
-      var landing = movieService.getMoviesWithFilter(everyItem(filter), firstRows(10));
+      var landing = movieService.getMoviesWithFilter(filter, firstRows(10));
 
       assertThat(landing.rows()).isEmpty();
       assertThat(landing.hasPreviousPage()).isTrue();
@@ -880,12 +876,11 @@ class MovieServiceIT extends AbstractIntegrationTest {
               .startLetter(AlphabetLetter.B)
               .build();
 
-      var landing = movieService.getMoviesWithFilter(everyItem(filter), firstRows(2));
+      var landing = movieService.getMoviesWithFilter(filter, firstRows(2));
       assertThat(landing.rows().getFirst().item().getTitle()).isEqualTo("Batman");
 
       var backfill =
-          movieService.getMoviesWithFilter(
-              everyItem(filter), rowsBefore(2, landing.rows().getFirst()));
+          movieService.getMoviesWithFilter(filter, rowsBefore(2, landing.rows().getFirst()));
 
       var titles = backfill.rows().stream().map(pi -> pi.item().getTitle()).toList();
       assertThat(titles).containsExactly("Alpha", "Avengers");
@@ -904,12 +899,11 @@ class MovieServiceIT extends AbstractIntegrationTest {
               .sortDirection(SortDirection.DESC)
               .build();
 
-      var landing = movieService.getMoviesWithFilter(everyItem(filter), firstRows(2));
+      var landing = movieService.getMoviesWithFilter(filter, firstRows(2));
       assertThat(landing.rows().getFirst().item().getTitle()).isEqualTo("Beta");
 
       var backfill =
-          movieService.getMoviesWithFilter(
-              everyItem(filter), rowsBefore(2, landing.rows().getFirst()));
+          movieService.getMoviesWithFilter(filter, rowsBefore(2, landing.rows().getFirst()));
 
       var titles = backfill.rows().stream().map(pi -> pi.item().getTitle()).toList();
       assertThat(titles).containsExactly("Zorro", "Gamma");
@@ -927,10 +921,9 @@ class MovieServiceIT extends AbstractIntegrationTest {
               .sortBy(OrderMediaBy.ADDED)
               .build();
 
-      var firstPage = movieService.getMoviesWithFilter(everyItem(filter), firstRows(1));
+      var firstPage = movieService.getMoviesWithFilter(filter, firstRows(1));
       var secondPage =
-          movieService.getMoviesWithFilter(
-              everyItem(filter), rowsAfter(1, firstPage.rows().getFirst()));
+          movieService.getMoviesWithFilter(filter, rowsAfter(1, firstPage.rows().getFirst()));
 
       var titles =
           Stream.concat(firstPage.rows().stream(), secondPage.rows().stream())
@@ -956,7 +949,7 @@ class MovieServiceIT extends AbstractIntegrationTest {
               .sortBy(OrderMediaBy.ADDED)
               .build();
 
-      var result = movieService.getMoviesWithFilter(everyItem(filter), firstRows(10));
+      var result = movieService.getMoviesWithFilter(filter, firstRows(10));
 
       assertThat(result.rows())
           .extracting(pageItem -> pageItem.item().getTitle())
@@ -975,7 +968,7 @@ class MovieServiceIT extends AbstractIntegrationTest {
               .startLetter(AlphabetLetter.HASH)
               .build();
 
-      var result = movieService.getMoviesWithFilter(everyItem(filter), firstRows(10));
+      var result = movieService.getMoviesWithFilter(filter, firstRows(10));
 
       var titles = result.rows().stream().map(pi -> pi.item().getTitle()).toList();
 
@@ -996,10 +989,9 @@ class MovieServiceIT extends AbstractIntegrationTest {
               .startLetter(AlphabetLetter.HASH)
               .build();
 
-      var landing = movieService.getMoviesWithFilter(everyItem(filter), firstRows(10));
+      var landing = movieService.getMoviesWithFilter(filter, firstRows(10));
       var above =
-          movieService.getMoviesWithFilter(
-              everyItem(filter), rowsBefore(10, landing.rows().getFirst()));
+          movieService.getMoviesWithFilter(filter, rowsBefore(10, landing.rows().getFirst()));
 
       assertThat(landing.rows())
           .extracting(pi -> pi.item().getTitle())
@@ -1046,7 +1038,7 @@ class MovieServiceIT extends AbstractIntegrationTest {
               .sortDirection(SortDirection.DESC)
               .build();
 
-      var result = movieService.getMoviesWithFilter(everyItem(filter), firstRows(10));
+      var result = movieService.getMoviesWithFilter(filter, firstRows(10));
 
       var titles = result.rows().stream().map(pi -> pi.item().getTitle()).toList();
 
@@ -1089,7 +1081,7 @@ class MovieServiceIT extends AbstractIntegrationTest {
               .sortDirection(SortDirection.ASC)
               .build();
 
-      var result = movieService.getMoviesWithFilter(everyItem(filter), firstRows(10));
+      var result = movieService.getMoviesWithFilter(filter, firstRows(10));
 
       assertThat(result.rows())
           .extracting(pi -> pi.item().getTitle())
@@ -1130,12 +1122,12 @@ class MovieServiceIT extends AbstractIntegrationTest {
               .sortDirection(SortDirection.ASC)
               .build();
 
-      var page1 = movieService.getMoviesWithFilter(everyItem(filter), firstRows(1));
+      var page1 = movieService.getMoviesWithFilter(filter, firstRows(1));
       assertThat(page1.rows()).first().extracting(pi -> pi.item().getTitle()).isEqualTo("First");
       assertThat(page1.hasNextPage()).isTrue();
 
       var lastItem = page1.rows().getLast();
-      var page2 = movieService.getMoviesWithFilter(everyItem(filter), rowsAfter(1, lastItem));
+      var page2 = movieService.getMoviesWithFilter(filter, rowsAfter(1, lastItem));
       assertThat(page2.rows()).first().extracting(pi -> pi.item().getTitle()).isEqualTo("Second");
       assertThat(page2.hasNextPage()).isTrue();
     }
@@ -1174,11 +1166,11 @@ class MovieServiceIT extends AbstractIntegrationTest {
               .sortDirection(SortDirection.DESC)
               .build();
 
-      var page1 = movieService.getMoviesWithFilter(everyItem(filter), firstRows(1));
+      var page1 = movieService.getMoviesWithFilter(filter, firstRows(1));
       assertThat(page1.rows()).first().extracting(pi -> pi.item().getTitle()).isEqualTo("New");
 
       var lastItem = page1.rows().getLast();
-      var page2 = movieService.getMoviesWithFilter(everyItem(filter), rowsAfter(1, lastItem));
+      var page2 = movieService.getMoviesWithFilter(filter, rowsAfter(1, lastItem));
       assertThat(page2.rows()).first().extracting(pi -> pi.item().getTitle()).isEqualTo("Mid");
     }
 
@@ -1208,7 +1200,7 @@ class MovieServiceIT extends AbstractIntegrationTest {
               .build();
 
       // Page 1: first=2 returns Dated + one Undated (nulls last, secondary sort by ID)
-      var page1 = movieService.getMoviesWithFilter(everyItem(filter), firstRows(2));
+      var page1 = movieService.getMoviesWithFilter(filter, firstRows(2));
       assertThat(page1.rows()).hasSize(2);
       assertThat(page1.rows()).first().extracting(pi -> pi.item().getTitle()).isEqualTo("Dated");
       assertThat(page1.hasNextPage()).isTrue();
@@ -1217,7 +1209,7 @@ class MovieServiceIT extends AbstractIntegrationTest {
 
       // Page 2: cursor from null-valued row exercises IS NULL branch of buildSeekCondition
       var lastItem = page1.rows().getLast();
-      var page2 = movieService.getMoviesWithFilter(everyItem(filter), rowsAfter(2, lastItem));
+      var page2 = movieService.getMoviesWithFilter(filter, rowsAfter(2, lastItem));
       assertThat(page2.rows()).hasSize(1);
       assertThat(page2.hasNextPage()).isFalse();
 
@@ -1256,7 +1248,7 @@ class MovieServiceIT extends AbstractIntegrationTest {
               .sortDirection(SortDirection.ASC)
               .build();
 
-      var result = movieService.getMoviesWithFilter(everyItem(filter), firstRows(10));
+      var result = movieService.getMoviesWithFilter(filter, firstRows(10));
 
       assertThat(result.rows())
           .extracting(pi -> pi.item().getTitle())
@@ -1287,11 +1279,11 @@ class MovieServiceIT extends AbstractIntegrationTest {
               .sortDirection(SortDirection.ASC)
               .build();
 
-      var page1 = movieService.getMoviesWithFilter(everyItem(filter), firstRows(1));
+      var page1 = movieService.getMoviesWithFilter(filter, firstRows(1));
       assertThat(page1.rows()).first().extracting(pi -> pi.item().getTitle()).isEqualTo("Short");
 
       var lastItem = page1.rows().getLast();
-      var page2 = movieService.getMoviesWithFilter(everyItem(filter), rowsAfter(1, lastItem));
+      var page2 = movieService.getMoviesWithFilter(filter, rowsAfter(1, lastItem));
       assertThat(page2.rows()).first().extracting(pi -> pi.item().getTitle()).isEqualTo("Medium");
     }
 
@@ -1312,11 +1304,11 @@ class MovieServiceIT extends AbstractIntegrationTest {
               .sortDirection(SortDirection.DESC)
               .build();
 
-      var page1 = movieService.getMoviesWithFilter(everyItem(filter), firstRows(1));
+      var page1 = movieService.getMoviesWithFilter(filter, firstRows(1));
       assertThat(page1.rows()).first().extracting(pi -> pi.item().getTitle()).isEqualTo("Long");
 
       var lastItem = page1.rows().getLast();
-      var page2 = movieService.getMoviesWithFilter(everyItem(filter), rowsAfter(1, lastItem));
+      var page2 = movieService.getMoviesWithFilter(filter, rowsAfter(1, lastItem));
       assertThat(page2.rows()).first().extracting(pi -> pi.item().getTitle()).isEqualTo("Short");
     }
 
@@ -1354,12 +1346,11 @@ class MovieServiceIT extends AbstractIntegrationTest {
               .sortDirection(SortDirection.ASC)
               .build();
 
-      var forwardAll = movieService.getMoviesWithFilter(everyItem(filter), firstRows(10));
+      var forwardAll = movieService.getMoviesWithFilter(filter, firstRows(10));
       var forwardTitles = forwardAll.rows().stream().map(pi -> pi.item().getTitle()).toList();
 
       var lastItem = forwardAll.rows().getLast();
-      var backwardPage =
-          movieService.getMoviesWithFilter(everyItem(filter), rowsBefore(2, lastItem));
+      var backwardPage = movieService.getMoviesWithFilter(filter, rowsBefore(2, lastItem));
 
       assertThat(backwardPage.rows())
           .extracting(pi -> pi.item().getTitle())
@@ -1390,12 +1381,11 @@ class MovieServiceIT extends AbstractIntegrationTest {
               .sortDirection(SortDirection.DESC)
               .build();
 
-      var forwardAll = movieService.getMoviesWithFilter(everyItem(filter), firstRows(10));
+      var forwardAll = movieService.getMoviesWithFilter(filter, firstRows(10));
       var forwardTitles = forwardAll.rows().stream().map(pi -> pi.item().getTitle()).toList();
 
       var lastItem = forwardAll.rows().getLast();
-      var backwardPage =
-          movieService.getMoviesWithFilter(everyItem(filter), rowsBefore(2, lastItem));
+      var backwardPage = movieService.getMoviesWithFilter(filter, rowsBefore(2, lastItem));
 
       assertThat(backwardPage.rows())
           .extracting(pi -> pi.item().getTitle())
@@ -1432,13 +1422,13 @@ class MovieServiceIT extends AbstractIntegrationTest {
               .build();
 
       // Page 1: first=2, gets Dated A + Dated B. Cursor encodes non-null date.
-      var page1 = movieService.getMoviesWithFilter(everyItem(filter), firstRows(2));
+      var page1 = movieService.getMoviesWithFilter(filter, firstRows(2));
       assertThat(page1.rows()).hasSize(2);
       assertThat(page1.hasNextPage()).isTrue();
 
       // Page 2: cursor from Dated B (non-null). Must bridge into null rows.
       var lastItem = page1.rows().getLast();
-      var page2 = movieService.getMoviesWithFilter(everyItem(filter), rowsAfter(2, lastItem));
+      var page2 = movieService.getMoviesWithFilter(filter, rowsAfter(2, lastItem));
       assertThat(page2.rows()).hasSize(1);
       assertThat(page2.rows()).first().extracting(pi -> pi.item().getTitle()).isEqualTo("Undated");
       assertThat(page2.hasNextPage()).isFalse();
@@ -1463,12 +1453,12 @@ class MovieServiceIT extends AbstractIntegrationTest {
               .sortDirection(SortDirection.ASC)
               .build();
 
-      var page1 = movieService.getMoviesWithFilter(everyItem(filter), firstRows(2));
+      var page1 = movieService.getMoviesWithFilter(filter, firstRows(2));
       assertThat(page1.rows()).hasSize(2);
       assertThat(page1.hasNextPage()).isTrue();
 
       var lastItem = page1.rows().getLast();
-      var page2 = movieService.getMoviesWithFilter(everyItem(filter), rowsAfter(2, lastItem));
+      var page2 = movieService.getMoviesWithFilter(filter, rowsAfter(2, lastItem));
       assertThat(page2.rows()).hasSize(1);
       assertThat(page2.rows()).first().extracting(pi -> pi.item().getTitle()).isEqualTo("Unknown");
       assertThat(page2.hasNextPage()).isFalse();
@@ -1495,14 +1485,14 @@ class MovieServiceIT extends AbstractIntegrationTest {
               .build();
 
       // Page 1: first=2 returns Long + one null (NULLS LAST in DESC)
-      var page1 = movieService.getMoviesWithFilter(everyItem(filter), firstRows(2));
+      var page1 = movieService.getMoviesWithFilter(filter, firstRows(2));
       assertThat(page1.rows()).hasSize(2);
       assertThat(page1.rows()).first().extracting(pi -> pi.item().getTitle()).isEqualTo("Long");
       assertThat(page1.hasNextPage()).isTrue();
 
       // Page 2: cursor from null row exercises DESC null-seek branch (line 190)
       var lastItem = page1.rows().getLast();
-      var page2 = movieService.getMoviesWithFilter(everyItem(filter), rowsAfter(2, lastItem));
+      var page2 = movieService.getMoviesWithFilter(filter, rowsAfter(2, lastItem));
       assertThat(page2.rows()).hasSize(1);
       assertThat(page2.hasNextPage()).isFalse();
     }
@@ -1518,7 +1508,7 @@ class MovieServiceIT extends AbstractIntegrationTest {
     void shouldReportHasNextPageTrueAndHasPreviousPageFalseWhenOnFirstForwardPage() {
       var filter = filterForLibrary(savedLibraryA);
 
-      var result = movieService.getMoviesWithFilter(everyItem(filter), firstRows(1));
+      var result = movieService.getMoviesWithFilter(filter, firstRows(1));
 
       assertThat(result.hasNextPage()).isTrue();
       assertThat(result.hasPreviousPage()).isFalse();
@@ -1529,10 +1519,10 @@ class MovieServiceIT extends AbstractIntegrationTest {
     void shouldReportHasPreviousPageTrueWhenPaginatingForwardWithCursor() {
       var filter = filterForLibrary(savedLibraryA);
 
-      var page1 = movieService.getMoviesWithFilter(everyItem(filter), firstRows(1));
+      var page1 = movieService.getMoviesWithFilter(filter, firstRows(1));
 
       var lastItem = page1.rows().getLast();
-      var page2 = movieService.getMoviesWithFilter(everyItem(filter), rowsAfter(1, lastItem));
+      var page2 = movieService.getMoviesWithFilter(filter, rowsAfter(1, lastItem));
       assertThat(page2.hasPreviousPage()).isTrue();
     }
 
@@ -1541,10 +1531,10 @@ class MovieServiceIT extends AbstractIntegrationTest {
     void shouldReportHasNextPageFalseWhenOnFinalForwardPage() {
       var filter = filterForLibrary(savedLibraryA);
 
-      var page1 = movieService.getMoviesWithFilter(everyItem(filter), firstRows(1));
+      var page1 = movieService.getMoviesWithFilter(filter, firstRows(1));
 
       var lastItem = page1.rows().getLast();
-      var page2 = movieService.getMoviesWithFilter(everyItem(filter), rowsAfter(1, lastItem));
+      var page2 = movieService.getMoviesWithFilter(filter, rowsAfter(1, lastItem));
       assertThat(page2.hasNextPage()).isFalse();
     }
 
@@ -1554,11 +1544,10 @@ class MovieServiceIT extends AbstractIntegrationTest {
     void shouldReportHasPreviousPageFalseAndHasNextPageTrueWhenBackwardPageReachesStart() {
       var filter = filterForLibrary(savedLibraryA);
 
-      var allMovies = movieService.getMoviesWithFilter(everyItem(filter), firstRows(2));
+      var allMovies = movieService.getMoviesWithFilter(filter, firstRows(2));
 
       var lastItem = allMovies.rows().getLast();
-      var backwardPage =
-          movieService.getMoviesWithFilter(everyItem(filter), rowsBefore(1, lastItem));
+      var backwardPage = movieService.getMoviesWithFilter(filter, rowsBefore(1, lastItem));
 
       assertThat(backwardPage.hasPreviousPage()).isFalse();
       assertThat(backwardPage.hasNextPage()).isTrue();
@@ -1570,11 +1559,10 @@ class MovieServiceIT extends AbstractIntegrationTest {
     void shouldReturnEmptyItemsWithHasNextPageTrueWhenPaginatingBackwardFromFirstItem() {
       var filter = filterForLibrary(savedLibraryA);
 
-      var firstPage = movieService.getMoviesWithFilter(everyItem(filter), firstRows(2));
+      var firstPage = movieService.getMoviesWithFilter(filter, firstRows(2));
       var firstItem = firstPage.rows().getFirst();
 
-      var backwardFromFirst =
-          movieService.getMoviesWithFilter(everyItem(filter), rowsBefore(1, firstItem));
+      var backwardFromFirst = movieService.getMoviesWithFilter(filter, rowsBefore(1, firstItem));
 
       assertThat(backwardFromFirst.rows()).isEmpty();
       assertThat(backwardFromFirst.hasNextPage()).isTrue();
@@ -1618,7 +1606,7 @@ class MovieServiceIT extends AbstractIntegrationTest {
               .genreIds(List.of(genreAction.getId()))
               .build();
 
-      var result = movieService.getMoviesWithFilter(everyItem(filter), firstRows(10));
+      var result = movieService.getMoviesWithFilter(filter, firstRows(10));
 
       assertThat(result.rows())
           .extracting(pi -> pi.item().getTitle())
@@ -1647,7 +1635,7 @@ class MovieServiceIT extends AbstractIntegrationTest {
 
       var filter = MediaFilter.builder().libraryId(library.getId()).years(List.of(2024)).build();
 
-      var result = movieService.getMoviesWithFilter(everyItem(filter), firstRows(10));
+      var result = movieService.getMoviesWithFilter(filter, firstRows(10));
 
       assertThat(result.rows()).extracting(pi -> pi.item().getTitle()).containsExactly("Year 2024");
     }
@@ -1675,7 +1663,7 @@ class MovieServiceIT extends AbstractIntegrationTest {
       var filter =
           MediaFilter.builder().libraryId(library.getId()).contentRatings(List.of("PG-13")).build();
 
-      var result = movieService.getMoviesWithFilter(everyItem(filter), firstRows(10));
+      var result = movieService.getMoviesWithFilter(filter, firstRows(10));
 
       assertThat(result.rows())
           .extracting(pi -> pi.item().getTitle())
@@ -1721,7 +1709,7 @@ class MovieServiceIT extends AbstractIntegrationTest {
               .studioIds(List.of(studioA.getId()))
               .build();
 
-      var result = movieService.getMoviesWithFilter(everyItem(filter), firstRows(10));
+      var result = movieService.getMoviesWithFilter(filter, firstRows(10));
 
       assertThat(result.rows())
           .extracting(pi -> pi.item().getTitle())
@@ -1767,7 +1755,7 @@ class MovieServiceIT extends AbstractIntegrationTest {
               .directorIds(List.of(directorA.getId()))
               .build();
 
-      var result = movieService.getMoviesWithFilter(everyItem(filter), firstRows(10));
+      var result = movieService.getMoviesWithFilter(filter, firstRows(10));
 
       assertThat(result.rows())
           .extracting(pi -> pi.item().getTitle())
@@ -1813,7 +1801,7 @@ class MovieServiceIT extends AbstractIntegrationTest {
               .castMemberIds(List.of(actorA.getId()))
               .build();
 
-      var result = movieService.getMoviesWithFilter(everyItem(filter), firstRows(10));
+      var result = movieService.getMoviesWithFilter(filter, firstRows(10));
 
       assertThat(result.rows())
           .extracting(pi -> pi.item().getTitle())
@@ -1860,7 +1848,7 @@ class MovieServiceIT extends AbstractIntegrationTest {
 
       var filter = MediaFilter.builder().libraryId(library.getId()).unmatched(true).build();
 
-      var result = movieService.getMoviesWithFilter(everyItem(filter), firstRows(10));
+      var result = movieService.getMoviesWithFilter(filter, firstRows(10));
 
       assertThat(result.rows())
           .extracting(pi -> pi.item().getTitle())
@@ -1893,7 +1881,7 @@ class MovieServiceIT extends AbstractIntegrationTest {
               .fileFilter(MediaFileFilter.WITH_FILES)
               .build();
 
-      var result = movieService.getMoviesWithFilter(everyItem(filter), firstRows(10));
+      var result = movieService.getMoviesWithFilter(filter, firstRows(10));
 
       assertThat(result.rows())
           .extracting(pi -> pi.item().getTitle())
@@ -1911,7 +1899,7 @@ class MovieServiceIT extends AbstractIntegrationTest {
       var emptyLibrary = libraryRepository.saveAndFlush(LibraryFixtureCreator.buildFakeLibrary());
 
       var filter = filterForLibrary(emptyLibrary);
-      var result = movieService.getMoviesWithFilter(everyItem(filter), firstRows(10));
+      var result = movieService.getMoviesWithFilter(filter, firstRows(10));
 
       assertThat(result.rows()).isEmpty();
     }

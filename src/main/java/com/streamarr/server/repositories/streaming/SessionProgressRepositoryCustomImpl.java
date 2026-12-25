@@ -1,21 +1,13 @@
 package com.streamarr.server.repositories.streaming;
 
-import static com.streamarr.server.jooq.generated.tables.MediaFile.MEDIA_FILE;
 import static com.streamarr.server.jooq.generated.tables.SessionProgress.SESSION_PROGRESS;
 import static com.streamarr.server.jooq.generated.tables.WatchHistory.WATCH_HISTORY;
 import static org.jooq.impl.DSL.excluded;
-import static org.jooq.impl.DSL.exists;
-import static org.jooq.impl.DSL.noCondition;
 import static org.jooq.impl.DSL.row;
-import static org.jooq.impl.DSL.selectOne;
 
 import com.streamarr.server.domain.pagination.Row;
 import com.streamarr.server.domain.pagination.Seek;
 import com.streamarr.server.domain.streaming.SessionProgress;
-import com.streamarr.server.domain.visibility.ContentVisibilityPolicy;
-import com.streamarr.server.domain.visibility.ContentVisibilityPolicy.Unrestricted;
-import com.streamarr.server.domain.visibility.VisibleActivity;
-import com.streamarr.server.repositories.ContentVisibilityConditions;
 import com.streamarr.server.repositories.JooqQueryHelper;
 import com.streamarr.server.repositories.Keyset;
 import jakarta.persistence.EntityManager;
@@ -35,7 +27,7 @@ public class SessionProgressRepositoryCustomImpl implements SessionProgressRepos
   private final EntityManager entityManager;
 
   @Override
-  public List<Row<SessionProgress>> rowsBeyond(VisibleActivity activity, Seek seek) {
+  public List<Row<SessionProgress>> rowsBeyond(UUID profileId, Seek seek) {
     var keyset =
         Keyset.<OffsetDateTime>builder()
             .sortValue(SESSION_PROGRESS.LAST_MODIFIED_ON)
@@ -44,24 +36,9 @@ public class SessionProgressRepositoryCustomImpl implements SessionProgressRepos
     var query =
         keyset.rowsBeyond(
             keyset.selectFrom(dsl, SESSION_PROGRESS),
-            SESSION_PROGRESS
-                .PROFILE_ID
-                .eq(activity.profileId())
-                .and(showsTitle(activity.visibility())),
+            SESSION_PROGRESS.PROFILE_ID.eq(profileId),
             seek);
     return JooqQueryHelper.nativeRows(entityManager, query, SessionProgress.class, keyset);
-  }
-
-  private static Condition showsTitle(ContentVisibilityPolicy visibility) {
-    if (visibility instanceof Unrestricted) {
-      return noCondition();
-    }
-
-    return exists(
-        selectOne()
-            .from(MEDIA_FILE)
-            .where(MEDIA_FILE.ID.eq(SESSION_PROGRESS.MEDIA_FILE_ID))
-            .and(ContentVisibilityConditions.showsMovieOrEpisode(visibility, MEDIA_FILE.MEDIA_ID)));
   }
 
   @Override

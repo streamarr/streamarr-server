@@ -5,7 +5,6 @@ import static com.streamarr.server.fixtures.MediaEntityFixture.buildMatchedMedia
 import static com.streamarr.server.fixtures.MediaEntityFixture.buildMovie;
 import static com.streamarr.server.fixtures.MediaEntityFixture.buildSeries;
 import static com.streamarr.server.fixtures.SessionProgressFixture.progressBuilder;
-import static com.streamarr.server.fixtures.TitleVisibilityFixture.everyTitleVisible;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.assertj.core.api.Assertions.within;
@@ -99,8 +98,7 @@ class SessionProgressServiceTest {
             seasonRepository,
             seriesRepository,
             eventPublisher,
-            new FakeAuthorizationService(defaultIdentityBuilder().build()),
-            everyTitleVisible());
+            new FakeAuthorizationService(defaultIdentityBuilder().build()));
     properties =
         WatchProgressProperties.builder()
             .minPlayedPercent(5.0)

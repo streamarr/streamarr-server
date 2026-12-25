@@ -6,7 +6,6 @@ import static com.github.tomakehurst.wiremock.client.WireMock.get;
 import static com.github.tomakehurst.wiremock.client.WireMock.okJson;
 import static com.github.tomakehurst.wiremock.client.WireMock.urlPathEqualTo;
 import static com.streamarr.server.fixtures.PaginationFixture.firstRows;
-import static com.streamarr.server.fixtures.VisibleItemsFixture.everyItem;
 import static com.streamarr.server.jooq.generated.tables.BaseCollectable.BASE_COLLECTABLE;
 import static com.streamarr.server.jooq.generated.tables.Library.LIBRARY;
 import static com.streamarr.server.jooq.generated.tables.Movie.MOVIE;
@@ -306,7 +305,7 @@ class MovieScanningIT extends AbstractScanningIntegrationTest {
     libraryOperationDriver.scanToEnd(library.getId());
 
     var filter = MediaFilter.builder().libraryId(library.getId()).build();
-    var movies = movieService.getMoviesWithFilter(everyItem(filter), firstRows(10));
+    var movies = movieService.getMoviesWithFilter(filter, firstRows(10));
     assertThat(movies.rows())
         .extracting(row -> row.item().getTitle())
         .containsExactly("Lantern Quorum");

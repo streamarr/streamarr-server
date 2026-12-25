@@ -12,7 +12,7 @@ import com.streamarr.server.domain.media.Series;
 import com.streamarr.server.domain.metadata.Company;
 import com.streamarr.server.domain.metadata.Genre;
 import com.streamarr.server.domain.metadata.Person;
-import com.streamarr.server.domain.visibility.VisibleItems;
+import com.streamarr.server.domain.pagination.MediaFilter;
 import com.streamarr.server.repositories.CompanyRepository;
 import com.streamarr.server.repositories.GenreRepository;
 import com.streamarr.server.repositories.PersonRepository;
@@ -23,7 +23,6 @@ import com.streamarr.server.repositories.media.SeriesRepository;
 import com.streamarr.server.services.artwork.ArtworkRequestService;
 import com.streamarr.server.services.artwork.ArtworkRun;
 import com.streamarr.server.services.artwork.ImageService;
-import com.streamarr.server.services.auth.AuthenticatedIdentity;
 import com.streamarr.server.services.events.library.LibraryItemAddedEvent;
 import com.streamarr.server.services.events.library.LibraryItemRemovedEvent;
 import com.streamarr.server.services.events.library.LibraryItemUpdatedEvent;
@@ -35,7 +34,6 @@ import com.streamarr.server.services.pagination.ListPage;
 import com.streamarr.server.services.pagination.PageRequest;
 import com.streamarr.server.services.parsers.show.EpisodePathMetadataParser;
 import com.streamarr.server.services.parsers.show.EpisodePathResult;
-import com.streamarr.server.services.visibility.TitleVisibilityService;
 import java.util.Collection;
 import java.util.List;
 import java.util.Optional;
@@ -67,7 +65,6 @@ public class SeriesService {
   private final EpisodePathMetadataParser episodeParser;
   private final ApplicationEventPublisher events;
   private final AddedTimes addedTimes;
-  private final TitleVisibilityService titleVisibility;
 
   @Transactional
   public Series saveSeriesWithMediaFile(Series series, MediaFile mediaFile) {
@@ -378,13 +375,8 @@ public class SeriesService {
     seriesRepository.deleteAll(seriesList);
   }
 
-  /** Empty for an id without a series, and for a series hidden from the selected Profile. */
   @Transactional(readOnly = true)
-  public Optional<Series> findById(AuthenticatedIdentity identity, UUID id) {
-    if (!titleVisibility.mayLookUp(identity, id)) {
-      return Optional.empty();
-    }
-
+  public Optional<Series> findById(UUID id) {
     return seriesRepository.findById(id);
   }
 
@@ -444,13 +436,8 @@ public class SeriesService {
         seriesId);
   }
 
-  /** Empty for an id without a season, and for a season hidden from the selected Profile. */
   @Transactional(readOnly = true)
-  public Optional<Season> findSeasonById(AuthenticatedIdentity identity, UUID seasonId) {
-    if (!titleVisibility.mayLookUp(identity, seasonId)) {
-      return Optional.empty();
-    }
-
+  public Optional<Season> findSeasonById(UUID seasonId) {
     return seasonRepository.findById(seasonId);
   }
 
@@ -460,13 +447,8 @@ public class SeriesService {
     return seasonRepository.findAllById(seasonIds);
   }
 
-  /** Empty for an id without an episode, and for an episode hidden from the selected Profile. */
   @Transactional(readOnly = true)
-  public Optional<Episode> findEpisodeById(AuthenticatedIdentity identity, UUID episodeId) {
-    if (!titleVisibility.mayLookUp(identity, episodeId)) {
-      return Optional.empty();
-    }
-
+  public Optional<Episode> findEpisodeById(UUID episodeId) {
     return episodeRepository.findById(episodeId);
   }
 
@@ -496,7 +478,7 @@ public class SeriesService {
   }
 
   /** A page of a Library's series, in the filter's sort order. */
-  public ListPage<Series> getSeriesWithFilter(VisibleItems items, PageRequest request) {
-    return LibraryItemPager.page(librarySeriesList, items, request);
+  public ListPage<Series> getSeriesWithFilter(MediaFilter filter, PageRequest request) {
+    return LibraryItemPager.page(librarySeriesList, filter, request);
   }
 }

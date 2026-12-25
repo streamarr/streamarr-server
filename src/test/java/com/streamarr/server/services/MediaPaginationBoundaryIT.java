@@ -4,7 +4,6 @@ import static com.streamarr.server.domain.pagination.PaginationDirection.FORWARD
 import static com.streamarr.server.domain.pagination.PaginationDirection.REVERSE;
 import static com.streamarr.server.fixtures.PaginationFixture.firstRows;
 import static com.streamarr.server.fixtures.PaginationFixture.rowsFrom;
-import static com.streamarr.server.fixtures.VisibleItemsFixture.everyItem;
 import static org.assertj.core.api.Assertions.assertThat;
 
 import com.streamarr.server.AbstractIntegrationTest;
@@ -95,10 +94,10 @@ class MediaPaginationBoundaryIT extends AbstractIntegrationTest {
   private ListPage<? extends BaseCollectable<?>> page(
       MediaType type, MediaFilter filter, PageRequest request) {
     if (type == MediaType.MOVIE) {
-      return movieService.getMoviesWithFilter(everyItem(filter), request);
+      return movieService.getMoviesWithFilter(filter, request);
     }
 
-    return seriesService.getSeriesWithFilter(everyItem(filter), request);
+    return seriesService.getSeriesWithFilter(filter, request);
   }
 
   private void remove(MediaType type, UUID id) {

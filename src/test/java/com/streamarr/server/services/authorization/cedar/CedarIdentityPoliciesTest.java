@@ -16,7 +16,6 @@ import com.streamarr.server.domain.auth.ProfileShareStatus;
 import com.streamarr.server.domain.auth.SessionRevocationReason;
 import com.streamarr.server.domain.auth.UserAccount;
 import com.streamarr.server.fakes.FakeAuthSessionRepository;
-import com.streamarr.server.fakes.FakeContentVisibilityFactsRepository;
 import com.streamarr.server.fakes.FakeDeviceRegistrationRepository;
 import com.streamarr.server.fakes.FakeProfileHouseholdShareRepository;
 import com.streamarr.server.fakes.FakeProfileManagerInvitationRepository;
@@ -98,8 +97,7 @@ class CedarIdentityPoliciesTest {
               new IntentPlanner(new ProfilePolicyPlanner(profiles)),
               ContributorStubs.systemClockFreshness(),
               new SimpleMeterRegistry()),
-          accounts,
-          new FakeContentVisibilityFactsRepository());
+          accounts);
 
   private UserAccount account;
   private Profile personal;

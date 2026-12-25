@@ -9,7 +9,6 @@ import com.streamarr.server.domain.pagination.Position;
 import com.streamarr.server.domain.pagination.Row;
 import com.streamarr.server.domain.pagination.Seek;
 import com.streamarr.server.domain.pagination.SortValue;
-import com.streamarr.server.domain.visibility.VisibleItems;
 import com.streamarr.server.repositories.media.SeriesRepository;
 import java.util.Collection;
 import java.util.List;
@@ -23,23 +22,20 @@ import java.util.stream.Stream;
 public class FakeSeriesRepository extends FakeJpaRepository<Series> implements SeriesRepository {
 
   @Override
-  public List<Row<Series>> rowsInLibrary(VisibleItems items, Seek seek) {
-    var filter = items.filter();
+  public List<Row<Series>> rowsInLibrary(MediaFilter filter, Seek seek) {
     return InMemoryKeyset.rowsBeyond(
-        listed(items).map(item -> new Row<>(item, positionOf(item, filter))).toList(), seek);
+        listed(filter).map(item -> new Row<>(item, positionOf(item, filter))).toList(), seek);
   }
 
   @Override
-  public Optional<Row<Series>> rowInLibrary(UUID itemId, VisibleItems items) {
-    var filter = items.filter();
-    return listed(items)
+  public Optional<Row<Series>> rowInLibrary(UUID itemId, MediaFilter filter) {
+    return listed(filter)
         .filter(item -> item.getId().equals(itemId))
         .findFirst()
         .map(item -> new Row<>(item, positionOf(item, filter)));
   }
 
-  private Stream<Series> listed(VisibleItems items) {
-    var filter = items.filter();
+  private Stream<Series> listed(MediaFilter filter) {
     return filterByStartLetter(filterByLibrary(filter), filter)
         .filter(series -> passes(filter.getFileFilter(), series));
   }

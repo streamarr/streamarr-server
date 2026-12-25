@@ -5,7 +5,6 @@ import static com.streamarr.server.fixtures.MediaEntityFixture.buildMatchedMedia
 import static com.streamarr.server.fixtures.MediaEntityFixture.buildMovie;
 import static com.streamarr.server.fixtures.MediaEntityFixture.buildSeries;
 import static com.streamarr.server.fixtures.SessionProgressFixture.progressBuilder;
-import static com.streamarr.server.fixtures.TitleVisibilityFixture.everyTitleVisible;
 import static org.assertj.core.api.Assertions.assertThat;
 
 import com.streamarr.server.domain.media.Episode;
@@ -57,8 +56,7 @@ class WatchStatusDataLoaderTest {
             seasonRepository,
             new FakeSeriesRepository(),
             new CapturingEventPublisher(),
-            new FakeAuthorizationService(defaultIdentityBuilder().build()),
-            everyTitleVisible());
+            new FakeAuthorizationService(defaultIdentityBuilder().build()));
     dataLoader = new WatchStatusDataLoader(service);
   }
 

@@ -1,7 +1,5 @@
 package com.streamarr.server.fakes;
 
-import com.streamarr.server.domain.visibility.ContentVisibilityPolicy;
-import com.streamarr.server.domain.visibility.ContentVisibilityPolicy.Unrestricted;
 import com.streamarr.server.exceptions.AuthorizationUnavailableException;
 import com.streamarr.server.services.auth.AuthenticatedIdentity;
 import com.streamarr.server.services.authorization.AuthorizationService;
@@ -31,7 +29,6 @@ public final class FakeAuthorizationService implements AuthorizationService {
   private Function<UUID, Decision<AuthorizationUnit>> storedProposalRule = _ -> null;
   private Function<Intent.ProfilePolicyChange, Decision<ProfilePolicyTransition>> policyRule =
       _ -> unavailablePolicy();
-  private ContentVisibilityPolicy contentVisibility = new Unrestricted();
 
   public FakeAuthorizationService(AuthenticatedIdentity identity) {
     this(() -> identity);
@@ -78,12 +75,6 @@ public final class FakeAuthorizationService implements AuthorizationService {
     return this;
   }
 
-  /** Sets what the selected Profile sees. Every title is visible until a test says otherwise. */
-  public FakeAuthorizationService limitTitlesTo(ContentVisibilityPolicy policy) {
-    contentVisibility = policy;
-    return this;
-  }
-
   public List<Intent> recordedIntents() {
     return List.copyOf(intents);
   }
@@ -116,12 +107,6 @@ public final class FakeAuthorizationService implements AuthorizationService {
   @Override
   public UUID requireProfile() {
     return currentIdentity().profileId();
-  }
-
-  @Override
-  public ContentVisibilityPolicy contentVisibility(AuthenticatedIdentity identity) {
-    requireProfile(identity);
-    return contentVisibility;
   }
 
   @Override

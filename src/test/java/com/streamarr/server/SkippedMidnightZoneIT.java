@@ -3,7 +3,6 @@ package com.streamarr.server;
 import static com.streamarr.server.fixtures.PaginationFixture.firstRows;
 import static com.streamarr.server.fixtures.PaginationFixture.rowsAfter;
 import static com.streamarr.server.fixtures.PaginationFixture.rowsBefore;
-import static com.streamarr.server.fixtures.VisibleItemsFixture.everyItem;
 import static com.streamarr.server.jooq.generated.tables.Library.LIBRARY;
 import static com.streamarr.server.jooq.generated.tables.Movie.MOVIE;
 import static org.assertj.core.api.Assertions.assertThat;
@@ -77,7 +76,7 @@ class SkippedMidnightZoneIT extends AbstractIntegrationTest {
     saveMovieReleasedOn(SKIPPED_DAY);
     var filter = releaseDateFilter();
 
-    var page = movieService.getMoviesWithFilter(everyItem(filter), firstRows(10));
+    var page = movieService.getMoviesWithFilter(filter, firstRows(10));
 
     assertThat(page.rows())
         .singleElement()
@@ -95,13 +94,11 @@ class SkippedMidnightZoneIT extends AbstractIntegrationTest {
     saveMovieTitledReleasedOn("Day After", SKIPPED_DAY.plusDays(1));
     var filter = releaseDateFilter();
 
-    var first = movieService.getMoviesWithFilter(everyItem(filter), firstRows(1));
-    var second =
-        movieService.getMoviesWithFilter(everyItem(filter), rowsAfter(1, first.rows().getFirst()));
-    var third =
-        movieService.getMoviesWithFilter(everyItem(filter), rowsAfter(1, second.rows().getFirst()));
+    var first = movieService.getMoviesWithFilter(filter, firstRows(1));
+    var second = movieService.getMoviesWithFilter(filter, rowsAfter(1, first.rows().getFirst()));
+    var third = movieService.getMoviesWithFilter(filter, rowsAfter(1, second.rows().getFirst()));
     var beforeLast =
-        movieService.getMoviesWithFilter(everyItem(filter), rowsBefore(2, third.rows().getFirst()));
+        movieService.getMoviesWithFilter(filter, rowsBefore(2, third.rows().getFirst()));
 
     assertThat(Stream.of(first, second, third).flatMap(page -> page.rows().stream()))
         .extracting(row -> row.item().getTitle())

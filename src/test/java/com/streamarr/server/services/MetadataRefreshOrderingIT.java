@@ -274,7 +274,7 @@ class MetadataRefreshOrderingIT extends AbstractIntegrationTest {
       withCreditReader(
           MediaType.MOVIE, () -> movieService.refreshMovieMetadata(movie, metadata, run));
 
-      assertThat(movieRepository.findById(movie.getId()).orElseThrow().getSummary())
+      assertThat(movieService.findById(movie.getId()).orElseThrow().getSummary())
           .isEqualTo("Revised");
       assertThat(movieService.findCast(movie.getId()))
           .extracting(Person::getName)
@@ -311,7 +311,7 @@ class MetadataRefreshOrderingIT extends AbstractIntegrationTest {
       withCreditReader(
           MediaType.SERIES, () -> seriesService.refreshSeriesMetadata(show, metadata, run));
 
-      assertThat(seriesRepository.findById(show.getId()).orElseThrow().getSummary())
+      assertThat(seriesService.findById(show.getId()).orElseThrow().getSummary())
           .isEqualTo("Revised");
       assertThat(seriesService.findCast(show.getId()))
           .extracting(Person::getName)

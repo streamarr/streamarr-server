@@ -1,8 +1,6 @@
 package com.streamarr.server.graphql.resolvers;
 
 import static org.assertj.core.api.Assertions.assertThat;
-import static org.mockito.ArgumentMatchers.any;
-import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.when;
 
 import com.netflix.graphql.dgs.DgsQueryExecutor;
@@ -13,7 +11,6 @@ import com.streamarr.server.domain.metadata.Company;
 import com.streamarr.server.domain.metadata.Genre;
 import com.streamarr.server.domain.metadata.Person;
 import com.streamarr.server.fakes.FakeAuthorizationDecider;
-import com.streamarr.server.repositories.auth.ContentVisibilityFactsRepository;
 import com.streamarr.server.repositories.auth.UserAccountRepository;
 import com.streamarr.server.services.SeriesService;
 import com.streamarr.server.services.authorization.SecurityContextAuthorizationService;
@@ -44,14 +41,13 @@ class SeriesFieldResolverTest {
   @Autowired private DgsQueryExecutor dgsQueryExecutor;
 
   @MockitoBean private UserAccountRepository userAccountRepository;
-  @MockitoBean private ContentVisibilityFactsRepository contentVisibilityFactsRepository;
   @MockitoBean private SeriesService seriesService;
 
   private Series setupSeries() {
     var seriesId = UUID.randomUUID();
     var series = Series.builder().title("Breaking Bad").build();
     series.setId(seriesId);
-    when(seriesService.findById(any(), eq(seriesId))).thenReturn(Optional.of(series));
+    when(seriesService.findById(seriesId)).thenReturn(Optional.of(series));
     return series;
   }
 

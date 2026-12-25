@@ -1,8 +1,6 @@
 package com.streamarr.server.graphql.resolvers;
 
 import static org.assertj.core.api.Assertions.assertThat;
-import static org.mockito.ArgumentMatchers.any;
-import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.when;
 
 import com.netflix.graphql.dgs.DgsComponent;
@@ -20,7 +18,6 @@ import com.streamarr.server.graphql.cursor.PositionCursorCodec;
 import com.streamarr.server.graphql.cursor.RelayConnectionAdapter;
 import com.streamarr.server.graphql.dto.OrderedEdge;
 import com.streamarr.server.graphql.dto.WatchStateChange;
-import com.streamarr.server.repositories.auth.ContentVisibilityFactsRepository;
 import com.streamarr.server.repositories.auth.UserAccountRepository;
 import com.streamarr.server.services.authorization.SecurityContextAuthorizationService;
 import com.streamarr.server.services.pagination.PaginationService;
@@ -76,12 +73,11 @@ class ContinueWatchingPlacementResolverTest {
   @Autowired private DgsQueryExecutor dgsQueryExecutor;
   @MockitoBean private ContinueWatchingService continueWatchingService;
   @MockitoBean private UserAccountRepository userAccountRepository;
-  @MockitoBean private ContentVisibilityFactsRepository contentVisibilityFactsRepository;
 
   @Test
   @DisplayName("Should place every touched item when one stays in the list and others leave")
   void shouldPlaceEveryTouchedItemWhenOneStaysInTheListAndOthersLeave() {
-    when(continueWatchingService.findMatchingItems(any(), eq(OneChange.TOUCHED)))
+    when(continueWatchingService.findMatchingItems(PROFILE_ID, OneChange.TOUCHED))
         .thenReturn(OneChange.rowsOf(OneChange.STAYS));
 
     var change = deliveredChange();
@@ -94,7 +90,7 @@ class ContinueWatchingPlacementResolverTest {
   @Test
   @DisplayName("Should send null with an error when the list cannot be read")
   void shouldSendNullWithAnErrorWhenTheListCannotBeRead() {
-    when(continueWatchingService.findMatchingItems(any(), eq(OneChange.TOUCHED)))
+    when(continueWatchingService.findMatchingItems(PROFILE_ID, OneChange.TOUCHED))
         .thenThrow(new QueryTimeoutException("Timed out"));
 
     var change = deliveredChange();
@@ -109,7 +105,7 @@ class ContinueWatchingPlacementResolverTest {
   @Test
   @DisplayName("Should leave only one placement null when its order key cannot be read")
   void shouldLeaveOnlyOnePlacementNullWhenItsOrderKeyCannotBeRead() {
-    when(continueWatchingService.findMatchingItems(any(), eq(OneChange.TOUCHED)))
+    when(continueWatchingService.findMatchingItems(PROFILE_ID, OneChange.TOUCHED))
         .thenReturn(OneChange.rowsOf(OneChange.STAYS, OneChange.UNREADABLE));
 
     var change = deliveredChange();

@@ -12,7 +12,7 @@ import com.streamarr.server.domain.metadata.Genre;
 import com.streamarr.server.domain.metadata.Person;
 import com.streamarr.server.domain.metadata.Rating;
 import com.streamarr.server.domain.metadata.Review;
-import com.streamarr.server.domain.visibility.VisibleItems;
+import com.streamarr.server.domain.pagination.MediaFilter;
 import com.streamarr.server.repositories.CompanyRepository;
 import com.streamarr.server.repositories.GenreRepository;
 import com.streamarr.server.repositories.PersonRepository;
@@ -23,7 +23,6 @@ import com.streamarr.server.repositories.media.MovieRepository;
 import com.streamarr.server.services.artwork.ArtworkRequestService;
 import com.streamarr.server.services.artwork.ArtworkRun;
 import com.streamarr.server.services.artwork.ImageService;
-import com.streamarr.server.services.auth.AuthenticatedIdentity;
 import com.streamarr.server.services.events.library.LibraryItemAddedEvent;
 import com.streamarr.server.services.events.library.LibraryItemRemovedEvent;
 import com.streamarr.server.services.events.library.LibraryItemUpdatedEvent;
@@ -32,7 +31,6 @@ import com.streamarr.server.services.metadata.MetadataResult;
 import com.streamarr.server.services.pagination.LibraryItemPager;
 import com.streamarr.server.services.pagination.ListPage;
 import com.streamarr.server.services.pagination.PageRequest;
-import com.streamarr.server.services.visibility.TitleVisibilityService;
 import java.util.Collection;
 import java.util.List;
 import java.util.Optional;
@@ -64,7 +62,6 @@ public class MovieService {
   private final ReviewRepository reviewRepository;
   private final ApplicationEventPublisher events;
   private final AddedTimes addedTimes;
-  private final TitleVisibilityService titleVisibility;
 
   /**
    * Attaches the file to the movie with this TMDB id in the file's own library. Versions of a title
@@ -196,13 +193,8 @@ public class MovieService {
             .build());
   }
 
-  /** Empty for an id without a movie, and for a movie hidden from the selected Profile. */
   @Transactional(readOnly = true)
-  public Optional<Movie> findById(AuthenticatedIdentity identity, UUID id) {
-    if (!titleVisibility.mayLookUp(identity, id)) {
-      return Optional.empty();
-    }
-
+  public Optional<Movie> findById(UUID id) {
     return movieRepository.findById(id);
   }
 
@@ -254,7 +246,7 @@ public class MovieService {
   }
 
   /** A page of a Library's movies, in the filter's sort order. */
-  public ListPage<Movie> getMoviesWithFilter(VisibleItems items, PageRequest request) {
-    return LibraryItemPager.page(libraryMoviesList, items, request);
+  public ListPage<Movie> getMoviesWithFilter(MediaFilter filter, PageRequest request) {
+    return LibraryItemPager.page(libraryMoviesList, filter, request);
   }
 }

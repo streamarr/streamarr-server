@@ -41,9 +41,7 @@ class ContinueWatchingPaginationWorkIT extends AbstractIntegrationTest {
   @Test
   @DisplayName("Should bound a continuation query to the selected Profile's progress")
   void shouldBoundAContinuationQueryToTheSelectedProfilesProgress() {
-    var identity = identities.createIdentity();
-    var viewer = identities.profileIdentityOf(identity);
-    var profile = identity.profile().getId();
+    var profile = identities.createIdentity().profile().getId();
     var otherProfile = identities.createIdentity().profile().getId();
     var library = libraries.saveAndFlush(LibraryFixtureCreator.buildFakeLibrary());
     for (var index = 0; index < 50; index++) {
@@ -89,7 +87,7 @@ class ContinueWatchingPaginationWorkIT extends AbstractIntegrationTest {
         otherProfile,
         profile);
     jdbc.execute("ANALYZE session_progress, media_file, watch_history");
-    var first = service.getPage(viewer, firstRows(12));
+    var first = service.getPage(profile, firstRows(12));
     var plans =
         AnalyzedSelects.builder()
             .dsl(dsl)
@@ -97,7 +95,7 @@ class ContinueWatchingPaginationWorkIT extends AbstractIntegrationTest {
             .json(mapper)
             .build()
             .of(() -> {
-              var next = service.getPage(viewer, rowsAfter(12, first.rows().getLast()));
+              var next = service.getPage(profile, rowsAfter(12, first.rows().getLast()));
               assertThat(next.rows()).hasSize(12).doesNotContainAnyElementsOf(first.rows());
               assertThat(next.hasNextPage()).isTrue();
               assertThat(next.hasPreviousPage()).isTrue();

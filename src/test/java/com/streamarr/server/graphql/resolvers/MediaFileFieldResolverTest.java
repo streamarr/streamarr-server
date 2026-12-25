@@ -1,8 +1,6 @@
 package com.streamarr.server.graphql.resolvers;
 
 import static org.assertj.core.api.Assertions.assertThat;
-import static org.mockito.ArgumentMatchers.any;
-import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.when;
 
 import com.netflix.graphql.dgs.DgsQueryExecutor;
@@ -20,7 +18,6 @@ import com.streamarr.server.domain.task.ProbePublication;
 import com.streamarr.server.fakes.FakeAuthorizationDecider;
 import com.streamarr.server.fakes.FakeMediaFileContainerInfoRepository;
 import com.streamarr.server.graphql.dataloaders.ChapterDataLoader;
-import com.streamarr.server.repositories.auth.ContentVisibilityFactsRepository;
 import com.streamarr.server.repositories.auth.UserAccountRepository;
 import com.streamarr.server.services.MovieService;
 import com.streamarr.server.services.authorization.SecurityContextAuthorizationService;
@@ -73,7 +70,6 @@ class MediaFileFieldResolverTest {
   @Autowired private DgsQueryExecutor dgsQueryExecutor;
 
   @MockitoBean private UserAccountRepository userAccountRepository;
-  @MockitoBean private ContentVisibilityFactsRepository contentVisibilityFactsRepository;
   @MockitoBean private MovieService movieService;
   @Autowired private FakeMediaFileContainerInfoRepository containerInfoRepository;
 
@@ -160,7 +156,7 @@ class MediaFileFieldResolverTest {
               return file;
             })
             .toList();
-    when(movieService.findById(any(), eq(movie.getId()))).thenReturn(Optional.of(movie));
+    when(movieService.findById(movie.getId())).thenReturn(Optional.of(movie));
     when(movieService.findMediaFiles(movie.getId())).thenReturn(files);
     return movie;
   }

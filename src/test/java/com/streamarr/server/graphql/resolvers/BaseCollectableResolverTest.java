@@ -1,8 +1,6 @@
 package com.streamarr.server.graphql.resolvers;
 
 import static org.assertj.core.api.Assertions.assertThat;
-import static org.mockito.ArgumentMatchers.any;
-import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.when;
 
 import com.netflix.graphql.dgs.DgsQueryExecutor;
@@ -10,7 +8,6 @@ import com.netflix.graphql.dgs.test.EnableDgsTest;
 import com.streamarr.server.domain.media.MediaFile;
 import com.streamarr.server.domain.media.Movie;
 import com.streamarr.server.fakes.FakeAuthorizationDecider;
-import com.streamarr.server.repositories.auth.ContentVisibilityFactsRepository;
 import com.streamarr.server.repositories.auth.UserAccountRepository;
 import com.streamarr.server.services.MovieService;
 import com.streamarr.server.services.authorization.SecurityContextAuthorizationService;
@@ -40,7 +37,6 @@ class BaseCollectableResolverTest {
   @Autowired private DgsQueryExecutor dgsQueryExecutor;
 
   @MockitoBean private UserAccountRepository userAccountRepository;
-  @MockitoBean private ContentVisibilityFactsRepository contentVisibilityFactsRepository;
   @MockitoBean private MovieService movieService;
 
   @Test
@@ -50,7 +46,7 @@ class BaseCollectableResolverTest {
     var movie = Movie.builder().title("Inception").build();
     movie.setId(movieId);
 
-    when(movieService.findById(any(), eq(movieId))).thenReturn(Optional.of(movie));
+    when(movieService.findById(movieId)).thenReturn(Optional.of(movie));
     when(movieService.findMediaFiles(movieId))
         .thenReturn(
             List.of(

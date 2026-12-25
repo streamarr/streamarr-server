@@ -195,13 +195,12 @@ class ContinueWatchingServiceIT extends AbstractIntegrationTest {
     return episode;
   }
 
-  private ListPage<BaseCollectable<?>> page(AuthTestSupport.TestIdentity viewer, int limit) {
-    return continueWatchingService.getPage(
-        authTestSupport.profileIdentityOf(viewer), firstRows(limit));
+  private ListPage<BaseCollectable<?>> page(UUID owner, int limit) {
+    return continueWatchingService.getPage(owner, firstRows(limit));
   }
 
-  private List<BaseCollectable<?>> items(AuthTestSupport.TestIdentity viewer, int limit) {
-    return page(viewer, limit).rows().stream().map(Row::item).toList();
+  private List<BaseCollectable<?>> items(UUID owner, int limit) {
+    return page(owner, limit).rows().stream().map(Row::item).toList();
   }
 
   @Nested
@@ -214,14 +213,14 @@ class ContinueWatchingServiceIT extends AbstractIntegrationTest {
       var missing = UUID.randomUUID();
       var items =
           continueWatchingService.findMatchingItems(
-              authTestSupport.profileIdentityOf(identity),
+              profileId,
               Set.of(
                   inProgressMovie.getId(),
                   inProgressEpisode.getId(),
                   watchedMovie.getId(),
                   unwatchedMovie.getId(),
                   missing));
-      var page = page(identity, 1);
+      var page = page(profileId, 1);
 
       assertThat(items).containsOnlyKeys(inProgressMovie.getId(), inProgressEpisode.getId());
       assertThat(items.get(inProgressMovie.getId()).item().getId())
@@ -232,10 +231,7 @@ class ContinueWatchingServiceIT extends AbstractIntegrationTest {
           .isEqualTo(new SortValue.OfInstant(EPISODE_ACTIVITY_AT));
       assertThat(page.rows()).containsExactly(items.get(inProgressEpisode.getId()));
       assertThat(page.hasNextPage()).isTrue();
-      assertThat(
-              continueWatchingService.findMatchingItems(
-                  authTestSupport.profileIdentityOf(identity), Set.of()))
-          .isEmpty();
+      assertThat(continueWatchingService.findMatchingItems(profileId, Set.of())).isEmpty();
     }
 
     @Test
@@ -248,7 +244,7 @@ class ContinueWatchingServiceIT extends AbstractIntegrationTest {
       try {
         var progress = saveProgress(ownerId, fileId);
         pinSessionProgressTimestamp(fileId, MOVIE_ACTIVITY_AT);
-        assertPlaced(owner, movie.getId());
+        assertPlaced(ownerId, movie.getId());
         var completion =
             watchHistoryRepository.saveAndFlush(
                 WatchHistory.builder()
@@ -256,44 +252,39 @@ class ContinueWatchingServiceIT extends AbstractIntegrationTest {
                     .collectableId(movie.getId())
                     .watchedAt(MOVIE_ACTIVITY_AT)
                     .build());
-        assertNotPlaced(owner, movie.getId());
+        assertNotPlaced(ownerId, movie.getId());
 
         pinSessionProgressTimestamp(fileId, MOVIE_ACTIVITY_AT.plusNanos(1000));
-        assertPlaced(owner, movie.getId());
+        assertPlaced(ownerId, movie.getId());
         pinSessionProgressTimestamp(fileId, MOVIE_ACTIVITY_AT);
         completion.setDismissedAt(Instant.now());
         watchHistoryRepository.saveAndFlush(completion);
-        assertPlaced(owner, movie.getId());
+        assertPlaced(ownerId, movie.getId());
 
         progress.setPositionSeconds(0);
         sessionProgressRepository.saveAndFlush(progress);
-        assertNotPlaced(owner, movie.getId());
+        assertNotPlaced(ownerId, movie.getId());
       } finally {
         authTestSupport.deleteIdentity(owner);
       }
     }
 
-    private void assertPlaced(AuthTestSupport.TestIdentity owner, UUID itemId) {
+    private void assertPlaced(UUID owner, UUID itemId) {
       assertThat(items(owner, 12)).extracting(BaseCollectable::getId).containsExactly(itemId);
-      var matching =
-          continueWatchingService.findMatchingItems(
-              authTestSupport.profileIdentityOf(owner), Set.of(itemId));
+      var matching = continueWatchingService.findMatchingItems(owner, Set.of(itemId));
       assertThat(matching).containsOnlyKeys(itemId);
       assertThat(matching.get(itemId).position().value()).isInstanceOf(SortValue.OfInstant.class);
     }
 
-    private void assertNotPlaced(AuthTestSupport.TestIdentity owner, UUID itemId) {
+    private void assertNotPlaced(UUID owner, UUID itemId) {
       assertThat(items(owner, 12)).isEmpty();
-      assertThat(
-              continueWatchingService.findMatchingItems(
-                  authTestSupport.profileIdentityOf(owner), Set.of(itemId)))
-          .isEmpty();
+      assertThat(continueWatchingService.findMatchingItems(owner, Set.of(itemId))).isEmpty();
     }
 
     @Test
     @DisplayName("Should return exactly the in-progress movie and episode when querying")
     void shouldReturnExactlyTheInProgressMovieAndEpisodeWhenQuerying() {
-      var results = items(identity, 20);
+      var results = items(profileId, 20);
 
       assertThat(results)
           .extracting(BaseCollectable::getId)
@@ -321,23 +312,19 @@ class ContinueWatchingServiceIT extends AbstractIntegrationTest {
         // Profile isolation here is a raw jOOQ predicate, not an active guard: this pin
         // fails if the profile filter is ever dropped from the continue-watching query. The
         // non-emptiness guard keeps doesNotContain from passing vacuously on a broken query.
-        var results = items(identity, 20);
+        var results = items(profileId, 20);
         assertThat(results)
             .isNotEmpty()
             .extracting(BaseCollectable::getId)
             .doesNotContain(otherMovie.getId());
 
-        var otherResults = items(otherIdentity, 20);
+        var otherResults = items(otherProfileId, 20);
         assertThat(otherResults)
             .extracting(BaseCollectable::getId)
             .containsExactly(otherMovie.getId());
         var requested = Set.of(inProgressMovie.getId(), otherMovie.getId());
-        var ownPositions =
-            continueWatchingService.findMatchingItems(
-                authTestSupport.profileIdentityOf(identity), requested);
-        var otherPositions =
-            continueWatchingService.findMatchingItems(
-                authTestSupport.profileIdentityOf(otherIdentity), requested);
+        var ownPositions = continueWatchingService.findMatchingItems(profileId, requested);
+        var otherPositions = continueWatchingService.findMatchingItems(otherProfileId, requested);
         assertThat(ownPositions).containsKey(inProgressMovie.getId());
         assertThat(ownPositions).doesNotContainKey(otherMovie.getId());
         assertThat(otherPositions).containsKey(otherMovie.getId());
@@ -350,7 +337,7 @@ class ContinueWatchingServiceIT extends AbstractIntegrationTest {
     @Test
     @DisplayName("Should not include the watched movie when querying")
     void shouldNotIncludeTheWatchedMovieWhenQuerying() {
-      var results = items(identity, 20);
+      var results = items(profileId, 20);
 
       assertThat(results)
           .isNotEmpty()
@@ -361,7 +348,7 @@ class ContinueWatchingServiceIT extends AbstractIntegrationTest {
     @Test
     @DisplayName("Should not include the unwatched movie with no session progress when querying")
     void shouldNotIncludeTheUnwatchedMovieWithNoSessionProgressWhenQuerying() {
-      var results = items(identity, 20);
+      var results = items(profileId, 20);
 
       assertThat(results)
           .isNotEmpty()
@@ -372,7 +359,7 @@ class ContinueWatchingServiceIT extends AbstractIntegrationTest {
     @Test
     @DisplayName("Should return empty list when called with limit zero")
     void shouldReturnEmptyListWhenCalledWithLimitZero() {
-      var results = items(identity, 0);
+      var results = items(profileId, 0);
 
       assertThat(results).isEmpty();
     }
@@ -380,7 +367,7 @@ class ContinueWatchingServiceIT extends AbstractIntegrationTest {
     @Test
     @DisplayName("Should return only the most recent item when called with limit one")
     void shouldReturnOnlyTheMostRecentItemWhenCalledWithLimitOne() {
-      var results = items(identity, 1);
+      var results = items(profileId, 1);
 
       assertThat(results)
           .extracting(BaseCollectable::getId)
@@ -392,7 +379,7 @@ class ContinueWatchingServiceIT extends AbstractIntegrationTest {
         "Should order items by session progress last modified descending when querying"
             + " with pinned timestamps")
     void shouldOrderItemsBySessionProgressLastModifiedDescendingWhenQueryingWithPinnedTimestamps() {
-      var results = items(identity, 20);
+      var results = items(profileId, 20);
 
       // EPISODE_ACTIVITY_AT (Feb) > MOVIE_ACTIVITY_AT (Jan) — episode must come first.
       assertThat(results)
@@ -419,12 +406,11 @@ class ContinueWatchingServiceIT extends AbstractIntegrationTest {
         var expected =
             movieIds.stream().sorted(Comparator.comparing(UUID::toString).reversed()).toList();
 
-        var results = items(tiedIdentity, 20);
+        var results = items(tiedProfileId, 20);
 
         assertThat(results).extracting(BaseCollectable::getId).containsExactlyElementsOf(expected);
         var positions =
-            continueWatchingService.findMatchingItems(
-                authTestSupport.profileIdentityOf(tiedIdentity), Set.copyOf(movieIds));
+            continueWatchingService.findMatchingItems(tiedProfileId, Set.copyOf(movieIds));
         assertThat(positions).containsOnlyKeys(movieIds);
         assertThat(positions.values())
             .allSatisfy(item ->

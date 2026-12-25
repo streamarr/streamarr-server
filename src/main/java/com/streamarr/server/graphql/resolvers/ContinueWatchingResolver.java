@@ -46,18 +46,18 @@ public class ContinueWatchingResolver {
   @DgsQuery
   public Connection<BaseCollectable<?>> continueWatching(DataFetchingEnvironment dfe) {
     var pagination = ConnectionArguments.paginationOptions(paginationService, dfe, PAGE_SIZE);
-    var identity = authorizationService.currentIdentity();
-    var list = listOf(authorizationService.requireProfile(identity));
-    var page = continueWatchingService.getPage(identity, cursors.pageRequest(list, pagination));
+    var profileId = authorizationService.requireProfile();
+    var list = listOf(profileId);
+    var page = continueWatchingService.getPage(profileId, cursors.pageRequest(list, pagination));
     return connections.toOrderedConnection(page, list, ContinueWatchingResolver::orderOf);
   }
 
   @DgsData(parentType = "WatchStateChange", field = "continueWatching")
   public List<ListPlacement> placements(DataFetchingEnvironment dfe) {
     WatchStateChange change = dfe.getSource();
-    var identity = authorizationService.currentIdentity();
-    var list = listOf(authorizationService.requireProfile(identity));
-    var rows = continueWatchingService.findMatchingItems(identity, change.itemIds());
+    var profileId = authorizationService.requireProfile();
+    var rows = continueWatchingService.findMatchingItems(profileId, change.itemIds());
+    var list = listOf(profileId);
     return change.itemIds().stream()
         .map(id ->
             Optional.ofNullable(rows.get(id))

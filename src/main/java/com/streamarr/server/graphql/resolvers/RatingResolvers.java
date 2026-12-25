@@ -28,9 +28,8 @@ public class RatingResolvers {
 
   @DgsQuery
   public Optional<Rating> rating(String id) {
-    var identity = authorizationService.currentIdentity();
-    authorizationService.requireProfile(identity);
-    return ratingService.findById(identity, parseUuid(id));
+    authorizationService.requireProfile();
+    return ratingService.findById(parseUuid(id));
   }
 
   private UUID parseUuid(String id) {

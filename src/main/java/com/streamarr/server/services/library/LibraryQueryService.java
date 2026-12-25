@@ -4,7 +4,6 @@ import com.streamarr.server.domain.BaseCollectable;
 import com.streamarr.server.domain.Library;
 import com.streamarr.server.domain.media.MediaType;
 import com.streamarr.server.domain.pagination.MediaFilter;
-import com.streamarr.server.domain.visibility.VisibleItems;
 import com.streamarr.server.exceptions.UnsupportedMediaTypeException;
 import com.streamarr.server.repositories.LibraryRepository;
 import com.streamarr.server.services.MovieService;
@@ -64,16 +63,13 @@ public class LibraryQueryService {
     authorization.requireViewProfileActivity(identity);
   }
 
-  /**
-   * A page of the Library's items of {@code kind} that the Profile may see, in the filter's sort
-   * order.
-   */
+  /** A page of the Library's items of {@code kind}, in the filter's sort order. */
   public ListPage<BaseCollectable<?>> getItems(
       AuthenticatedIdentity identity, MediaType kind, MediaFilter filter, PageRequest request) {
-    var items = new VisibleItems(filter, authorization.contentVisibility(identity));
+    authorization.requireProfile(identity);
     return switch (kind) {
-      case MOVIE -> movies.getMoviesWithFilter(items, request).map(LibraryQueryService::item);
-      case SERIES -> series.getSeriesWithFilter(items, request).map(LibraryQueryService::item);
+      case MOVIE -> movies.getMoviesWithFilter(filter, request).map(LibraryQueryService::item);
+      case SERIES -> series.getSeriesWithFilter(filter, request).map(LibraryQueryService::item);
       default -> throw new UnsupportedMediaTypeException(kind.name());
     };
   }

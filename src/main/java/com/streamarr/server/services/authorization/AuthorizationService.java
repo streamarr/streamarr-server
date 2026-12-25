@@ -1,7 +1,5 @@
 package com.streamarr.server.services.authorization;
 
-import com.streamarr.server.domain.visibility.ContentVisibilityPolicy;
-import com.streamarr.server.domain.visibility.ContentVisibilityPolicy.Unrestricted;
 import com.streamarr.server.exceptions.AuthorizationUnavailableException;
 import com.streamarr.server.exceptions.ProfileRequiredException;
 import com.streamarr.server.services.auth.AuthenticatedIdentity;
@@ -50,25 +48,6 @@ public interface AuthorizationService {
     var profileId = requireProfile(identity);
     requireAllowed(identity, new Intent.ViewProfileActivity(profileId));
     return profileId;
-  }
-
-  /**
-   * Which titles the selected Profile sees in the Household the session uses (ADR 0015). Reads
-   * PostgreSQL on every call, and throws {@link ProfileRequiredException} without a Profile.
-   */
-  ContentVisibilityPolicy contentVisibility(AuthenticatedIdentity identity);
-
-  /**
-   * The same for a view that a manager or ServerAdmin may also open without a selected Profile.
-   * Without one no Content Ceiling applies.
-   */
-  default ContentVisibilityPolicy contentVisibilityIfProfileSelected(
-      AuthenticatedIdentity identity) {
-    if (identity.profileId() == null) {
-      return new Unrestricted();
-    }
-
-    return contentVisibility(identity);
   }
 
   /**

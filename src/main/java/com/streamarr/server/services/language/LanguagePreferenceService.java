@@ -20,7 +20,6 @@ import com.streamarr.server.services.authorization.AuthorizationService;
 import com.streamarr.server.services.authorization.Intent;
 import com.streamarr.server.services.mutation.Outcome;
 import com.streamarr.server.services.streaming.PlaybackLanguagePreferences;
-import com.streamarr.server.services.visibility.TitleVisibilityService;
 import java.util.Collection;
 import java.util.HashMap;
 import java.util.HashSet;
@@ -51,7 +50,6 @@ public class LanguagePreferenceService implements PlaybackLanguagePreferences {
   private final SeriesRepository seriesRepository;
   private final SeasonRepository seasonRepository;
   private final EpisodeRepository episodeRepository;
-  private final TitleVisibilityService titleVisibility;
 
   /** The selected Profile's own preferences; empty when the session has no selected Profile. */
   @Transactional(readOnly = true)
@@ -123,7 +121,7 @@ public class LanguagePreferenceService implements PlaybackLanguagePreferences {
   private Outcome<BaseCollectable<?>, LanguageOverrideRejection> withOverriddenTitle(
       AuthenticatedIdentity identity, UUID itemId, BiConsumer<UUID, OverrideScope> write) {
     var profileId = requireMayChangeLanguages(identity);
-    var title = findTitle(identity, itemId);
+    var title = findTitle(itemId);
     if (title.isEmpty()) {
       return Outcome.rejected(new LanguageOverrideRejection.ItemNotFound(itemId));
     }
@@ -190,11 +188,7 @@ public class LanguagePreferenceService implements PlaybackLanguagePreferences {
 
   private record FoundTitle(BaseCollectable<?> title, TitleKind kind) {}
 
-  private Optional<FoundTitle> findTitle(AuthenticatedIdentity identity, UUID itemId) {
-    if (!titleVisibility.mayLookUp(identity, itemId)) {
-      return Optional.empty();
-    }
-
+  private Optional<FoundTitle> findTitle(UUID itemId) {
     return movieRepository
         .findById(itemId)
         .map(movie -> new FoundTitle(movie, TitleKind.MOVIE))

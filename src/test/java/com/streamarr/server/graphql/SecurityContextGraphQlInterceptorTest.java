@@ -3,7 +3,6 @@ package com.streamarr.server.graphql;
 import static org.assertj.core.api.Assertions.assertThat;
 
 import com.streamarr.server.fakes.FakeAuthorizationDecider;
-import com.streamarr.server.fakes.FakeContentVisibilityFactsRepository;
 import com.streamarr.server.fakes.FakeUserAccountRepository;
 import com.streamarr.server.fixtures.AuthenticatedIdentityFixture;
 import com.streamarr.server.services.auth.AuthenticatedIdentity;
@@ -35,9 +34,7 @@ class SecurityContextGraphQlInterceptorTest {
       new SecurityContextGraphQlInterceptor();
   private final SecurityContextAuthorizationService authorizationService =
       new SecurityContextAuthorizationService(
-          new FakeAuthorizationDecider(),
-          new FakeUserAccountRepository(),
-          new FakeContentVisibilityFactsRepository());
+          new FakeAuthorizationDecider(), new FakeUserAccountRepository());
 
   @AfterEach
   void clearSecurityContext() {

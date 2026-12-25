@@ -4,16 +4,10 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 import com.streamarr.server.domain.auth.HouseholdRole;
-import com.streamarr.server.domain.auth.ProfileKind;
-import com.streamarr.server.domain.visibility.ContentVisibilityFacts;
-import com.streamarr.server.domain.visibility.ContentVisibilityPolicy.HideEverything;
-import com.streamarr.server.domain.visibility.ContentVisibilityPolicy.RatingCeiling;
-import com.streamarr.server.domain.visibility.ContentVisibilityPolicy.Unrestricted;
 import com.streamarr.server.exceptions.AuthenticationRequiredException;
 import com.streamarr.server.exceptions.AuthorizationUnavailableException;
 import com.streamarr.server.exceptions.ProfileRequiredException;
 import com.streamarr.server.fakes.FakeAuthorizationDecider;
-import com.streamarr.server.fakes.FakeContentVisibilityFactsRepository;
 import com.streamarr.server.fakes.FakeUserAccountRepository;
 import com.streamarr.server.fixtures.AccountFixture;
 import com.streamarr.server.services.auth.AuthenticatedIdentity;
@@ -26,9 +20,6 @@ import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
-import org.junit.jupiter.params.ParameterizedTest;
-import org.junit.jupiter.params.provider.CsvSource;
-import org.junit.jupiter.params.provider.EnumSource;
 import org.springframework.security.access.AccessDeniedException;
 import org.springframework.security.authentication.UsernamePasswordAuthenticationToken;
 import org.springframework.security.core.authority.SimpleGrantedAuthority;
@@ -41,10 +32,8 @@ class AuthorizationServiceTest {
 
   private final FakeAuthorizationDecider decider = new FakeAuthorizationDecider();
   private final FakeUserAccountRepository accounts = new FakeUserAccountRepository();
-  private final FakeContentVisibilityFactsRepository visibilityFacts =
-      new FakeContentVisibilityFactsRepository();
   private final AuthorizationService authorizationService =
-      new SecurityContextAuthorizationService(decider, accounts, visibilityFacts);
+      new SecurityContextAuthorizationService(decider, accounts);
 
   private final UUID accountId = UUID.randomUUID();
   private final UUID householdId = UUID.randomUUID();
@@ -117,7 +106,7 @@ class AuthorizationServiceTest {
                 .build());
     var currentRelationships = new CurrentRelationshipDecider(householdId);
     var liveAuthorizationService =
-        new SecurityContextAuthorizationService(currentRelationships, accounts, visibilityFacts);
+        new SecurityContextAuthorizationService(currentRelationships, accounts);
     var intent = new Intent.OfferProfileShare(UUID.randomUUID());
 
     var currentDecision = liveAuthorizationService.decideForAccount(account.getId(), intent);
@@ -244,63 +233,6 @@ class AuthorizationServiceTest {
         .isInstanceOf(AuthenticationRequiredException.class);
     assertThatThrownBy(authorizationService::currentTokenValue)
         .isInstanceOf(AuthenticationRequiredException.class);
-  }
-
-  @Test
-  @DisplayName("Should return an unrestricted policy when an Adult Profile has no Content Ceiling")
-  void shouldReturnUnrestrictedPolicyWhenAdultProfileHasNoContentCeiling() {
-    storeVisibilityFacts(ProfileKind.ADULT, null, "US");
-
-    assertThat(authorizationService.contentVisibility(profileScopedIdentity()))
-        .isEqualTo(new Unrestricted());
-  }
-
-  @ParameterizedTest(name = "{0}")
-  @EnumSource(ProfileKind.class)
-  @DisplayName("Should return the ceiling and the rating region when the Profile is restricted")
-  void shouldReturnCeilingAndRatingRegionWhenProfileIsRestricted(ProfileKind kind) {
-    storeVisibilityFacts(kind, 13, "GB");
-
-    assertThat(authorizationService.contentVisibility(profileScopedIdentity()))
-        .isEqualTo(new RatingCeiling(13, "GB"));
-  }
-
-  @ParameterizedTest(name = "ceiling {0} and region \"{1}\"")
-  @CsvSource({", US", "-1, US", "10,", "10, ''", "10, ' '"})
-  @DisplayName("Should hide everything when the policy of a Kid Profile is empty or malformed")
-  void shouldHideEverythingWhenPolicyOfKidProfileIsEmptyOrMalformed(
-      Integer ceiling, String ratingRegion) {
-    storeVisibilityFacts(ProfileKind.KID, ceiling, ratingRegion);
-
-    assertThat(authorizationService.contentVisibility(profileScopedIdentity()))
-        .isEqualTo(new HideEverything());
-  }
-
-  @Test
-  @DisplayName("Should hide everything when the Profile no longer exists")
-  void shouldHideEverythingWhenProfileNoLongerExists() {
-    assertThat(authorizationService.contentVisibility(profileScopedIdentity()))
-        .isEqualTo(new HideEverything());
-  }
-
-  @Test
-  @DisplayName("Should require a Profile when the session asks for a policy without one")
-  void shouldRequireProfileWhenSessionAsksForPolicyWithoutOne() {
-    var identity = accountScopedIdentity();
-
-    assertThatThrownBy(() -> authorizationService.contentVisibility(identity))
-        .isInstanceOf(ProfileRequiredException.class);
-  }
-
-  private void storeVisibilityFacts(ProfileKind kind, Integer ceiling, String ratingRegion) {
-    visibilityFacts.save(
-        profileId,
-        visitedHouseholdId,
-        ContentVisibilityFacts.builder()
-            .kind(kind)
-            .maximumAllowedRatingAge(ceiling)
-            .ratingRegion(ratingRegion)
-            .build());
   }
 
   private AuthenticatedIdentity profileScopedIdentity() {

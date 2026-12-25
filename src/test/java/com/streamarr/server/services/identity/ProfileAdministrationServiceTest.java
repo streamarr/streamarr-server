@@ -482,10 +482,9 @@ class ProfileAdministrationServiceTest {
         profiles.save(ProfileFixture.kidProfileBuilder().householdId(household.getId()).build());
     authorization.failWith(Decision.FailureCause.ENGINE_FAILURE);
     var identity = identity();
-    var profileId = profile.getId();
+    var command = kindChange(profile.getId(), ProfileKind.ADULT);
 
-    assertThatThrownBy(
-            () -> service.changeProfileKind(identity, kindChange(profileId, ProfileKind.ADULT)))
+    assertThatThrownBy(() -> service.changeProfileKind(identity, command))
         .isInstanceOf(AuthorizationUnavailableException.class);
   }
 
@@ -495,17 +494,14 @@ class ProfileAdministrationServiceTest {
     var profile =
         profiles.save(ProfileFixture.kidProfileBuilder().householdId(household.getId()).build());
     var identity = identity();
-    var profileId = profile.getId();
+    var command = kindChange(profile.getId(), ProfileKind.ADULT);
     authorization.decidePolicyWith(_ -> new Decision.Denied<>(Decision.DenialReason.POLICY));
 
-    assertThatThrownBy(
-            () -> service.changeProfileKind(identity, kindChange(profileId, ProfileKind.ADULT)))
+    assertThatThrownBy(() -> service.changeProfileKind(identity, command))
         .isInstanceOf(AccessDeniedException.class);
 
     authorization.denyAll();
-    assertThat(
-            rejectionOf(
-                service.changeProfileKind(identity, kindChange(profileId, ProfileKind.ADULT))))
+    assertThat(rejectionOf(service.changeProfileKind(identity, command)))
         .isInstanceOf(ProfileRejections.ProfileNotFound.class);
   }
 
@@ -546,10 +542,9 @@ class ProfileAdministrationServiceTest {
     var failingService = serviceWith(failingProfiles);
     allowPolicyTransition();
     var identity = identity();
-    var profileId = profile.getId();
+    var command = kindChange(profile.getId(), ProfileKind.ADULT);
 
-    assertThatThrownBy(() ->
-            failingService.changeProfileKind(identity, kindChange(profileId, ProfileKind.ADULT)))
+    assertThatThrownBy(() -> failingService.changeProfileKind(identity, command))
         .isInstanceOf(DataIntegrityViolationException.class);
   }
 

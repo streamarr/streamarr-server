@@ -11,7 +11,6 @@ import com.streamarr.server.domain.media.MediaFileStatus;
 import com.streamarr.server.domain.media.Movie;
 import com.streamarr.server.domain.pagination.Row;
 import com.streamarr.server.domain.pagination.Seek;
-import com.streamarr.server.domain.visibility.VisibleActivity;
 import com.streamarr.server.fixtures.LibraryFixtureCreator;
 import com.streamarr.server.fixtures.SessionProgressFixture;
 import com.streamarr.server.repositories.LibraryRepository;
@@ -82,7 +81,7 @@ class ContinueWatchingPageConsistencyIT extends AbstractIntegrationTest {
 
     repository.commitAfterOrderedRead(() ->
         movies.deleteAllById(List.of(newestFirst.get(1).getId(), newestFirst.get(2).getId())));
-    var page = continueWatchingService.getPage(auth.profileIdentityOf(identity), firstRows(1));
+    var page = continueWatchingService.getPage(profileId, firstRows(1));
 
     assertThat(page.rows())
         .extracting(row -> row.item().getId())
@@ -139,8 +138,8 @@ class ContinueWatchingPageConsistencyIT extends AbstractIntegrationTest {
     }
 
     @Override
-    public List<Row<UUID>> rowsBeyond(VisibleActivity activity, Seek seek) {
-      var items = delegate.rowsBeyond(activity, seek);
+    public List<Row<UUID>> rowsBeyond(UUID profileId, Seek seek) {
+      var items = delegate.rowsBeyond(profileId, seek);
       var pending = change.getAndSet(null);
       if (pending == null) {
         return items;
@@ -156,8 +155,8 @@ class ContinueWatchingPageConsistencyIT extends AbstractIntegrationTest {
     }
 
     @Override
-    public Map<UUID, Instant> findMatchingItems(VisibleActivity activity, Set<UUID> itemIds) {
-      return delegate.findMatchingItems(activity, itemIds);
+    public Map<UUID, Instant> findMatchingItems(UUID profileId, Set<UUID> itemIds) {
+      return delegate.findMatchingItems(profileId, itemIds);
     }
   }
 }

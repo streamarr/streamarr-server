@@ -22,7 +22,6 @@ import com.streamarr.server.fakes.InMemoryPagedList;
 import com.streamarr.server.graphql.StreamarrDataFetcherExceptionHandler;
 import com.streamarr.server.graphql.cursor.PositionCursorCodec;
 import com.streamarr.server.graphql.cursor.RelayConnectionAdapter;
-import com.streamarr.server.repositories.auth.ContentVisibilityFactsRepository;
 import com.streamarr.server.repositories.auth.UserAccountRepository;
 import com.streamarr.server.services.authorization.SecurityContextAuthorizationService;
 import com.streamarr.server.services.identity.DeviceAdministrationService;
@@ -73,7 +72,6 @@ class DeviceAdministrationResolverTest {
 
   @MockitoBean private DeviceAdministrationService deviceAdministrationService;
   @MockitoBean private UserAccountRepository userAccountRepository;
-  @MockitoBean private ContentVisibilityFactsRepository contentVisibilityFactsRepository;
 
   private final UUID householdId = UUID.randomUUID();
 

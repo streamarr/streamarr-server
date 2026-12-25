@@ -1,12 +1,7 @@
 package com.streamarr.server.services.library;
 
 import com.streamarr.server.domain.LibraryMetadata;
-import com.streamarr.server.domain.visibility.ContentVisibilityPolicy;
-import com.streamarr.server.domain.visibility.ContentVisibilityPolicy.Unrestricted;
 import com.streamarr.server.repositories.LibraryMetadataRepository;
-import com.streamarr.server.repositories.VisibleItemCountRepository;
-import com.streamarr.server.services.auth.AuthenticatedIdentity;
-import com.streamarr.server.services.authorization.AuthorizationService;
 import java.util.Collection;
 import java.util.Comparator;
 import java.util.List;
@@ -23,15 +18,11 @@ import org.springframework.transaction.annotation.Transactional;
 public class LibraryCountsService {
 
   private final LibraryMetadataRepository metadataRepository;
-  private final VisibleItemCountRepository visibleItemCountRepository;
-  private final AuthorizationService authorizationService;
 
-  /** Counts the items that the selected Profile may see in each Library. */
   @Transactional(readOnly = true)
-  public Map<UUID, Counts> getItemCounts(
-      AuthenticatedIdentity identity, Collection<UUID> libraryIds) {
+  public Map<UUID, Counts> getItemCounts(Collection<UUID> libraryIds) {
     var buckets =
-        letterCounts(authorizationService.contentVisibility(identity), libraryIds).stream()
+        metadataRepository.findByLibraryIdIn(libraryIds).stream()
             .collect(Collectors.groupingBy(LibraryMetadata::getLibraryId));
     return libraryIds.stream()
         .collect(
@@ -42,15 +33,6 @@ public class LibraryCountsService {
                         buckets.getOrDefault(id, List.of()).stream()
                             .sorted(Comparator.comparing(LibraryMetadata::getLetter))
                             .toList())));
-  }
-
-  private List<LibraryMetadata> letterCounts(
-      ContentVisibilityPolicy visibility, Collection<UUID> libraryIds) {
-    if (visibility instanceof Unrestricted) {
-      return metadataRepository.findByLibraryIdIn(libraryIds);
-    }
-
-    return visibleItemCountRepository.countByLetter(libraryIds, visibility);
   }
 
   public record Counts(List<LibraryMetadata> alphabetIndex) {

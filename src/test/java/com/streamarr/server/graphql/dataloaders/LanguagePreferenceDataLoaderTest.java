@@ -4,7 +4,6 @@ import static com.streamarr.server.fixtures.AuthenticatedIdentityFixture.profile
 import static com.streamarr.server.fixtures.MediaEntityFixture.buildEpisode;
 import static com.streamarr.server.fixtures.MediaEntityFixture.buildSeason;
 import static com.streamarr.server.fixtures.MediaEntityFixture.buildSeries;
-import static com.streamarr.server.fixtures.TitleVisibilityFixture.everyTitleVisible;
 import static org.assertj.core.api.Assertions.assertThat;
 
 import com.streamarr.server.domain.language.Language;
@@ -50,8 +49,7 @@ class LanguagePreferenceDataLoaderTest {
           movies,
           seriesRepository,
           seasons,
-          episodes,
-          everyTitleVisible());
+          episodes);
   private final LanguagePreferenceDataLoader loader = new LanguagePreferenceDataLoader(service);
 
   @Test

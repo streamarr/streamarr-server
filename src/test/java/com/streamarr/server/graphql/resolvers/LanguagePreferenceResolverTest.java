@@ -6,7 +6,6 @@ import static com.streamarr.server.fixtures.MediaEntityFixture.buildEpisode;
 import static com.streamarr.server.fixtures.MediaEntityFixture.buildMovie;
 import static com.streamarr.server.fixtures.MediaEntityFixture.buildSeason;
 import static com.streamarr.server.fixtures.MediaEntityFixture.buildSeries;
-import static com.streamarr.server.fixtures.TitleVisibilityFixture.everyTitleVisible;
 import static org.assertj.core.api.Assertions.assertThat;
 
 import com.netflix.graphql.dgs.DgsComponent;
@@ -139,8 +138,7 @@ class LanguagePreferenceResolverTest {
           movies,
           seriesRepository,
           seasons,
-          episodes,
-          everyTitleVisible());
+          episodes);
     }
   }
 

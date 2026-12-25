@@ -68,7 +68,7 @@ public class LibraryContentsSubscriptionResolver {
                 .filter(filter)
                 .build());
     return contents
-        .findMatchingRow(authorization.currentIdentity(), change, effectiveFilter)
+        .findMatchingRow(change, effectiveFilter)
         .<ListPlacement>map(row ->
             connections.toEdge(
                 row,

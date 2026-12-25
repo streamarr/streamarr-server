@@ -12,8 +12,8 @@ import com.netflix.graphql.dgs.test.EnableDgsTest;
 import com.streamarr.server.domain.Library;
 import com.streamarr.server.domain.media.MediaFile;
 import com.streamarr.server.domain.media.Movie;
+import com.streamarr.server.domain.pagination.MediaFilter;
 import com.streamarr.server.domain.pagination.Row;
-import com.streamarr.server.domain.visibility.VisibleItems;
 import com.streamarr.server.exceptions.AuthorizationUnavailableException;
 import com.streamarr.server.fakes.FakeAuthorizationService;
 import com.streamarr.server.fakes.FakeLibraryRepository;
@@ -304,9 +304,9 @@ class RecentlyAddedResolverTest {
     private RuntimeException nextFailure;
 
     @Override
-    public Optional<Row<Movie>> rowInLibrary(UUID id, VisibleItems items) {
+    public Optional<Row<Movie>> rowInLibrary(UUID id, MediaFilter filter) {
       if (nextFailure == null) {
-        return super.rowInLibrary(id, items);
+        return super.rowInLibrary(id, filter);
       }
 
       var failure = nextFailure;

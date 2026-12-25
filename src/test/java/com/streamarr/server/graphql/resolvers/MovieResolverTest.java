@@ -2,7 +2,6 @@ package com.streamarr.server.graphql.resolvers;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.ArgumentMatchers.any;
-import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.when;
 
 import com.netflix.graphql.dgs.DgsQueryExecutor;
@@ -11,7 +10,6 @@ import com.streamarr.server.domain.AuditFieldSetter;
 import com.streamarr.server.domain.auth.SystemActor;
 import com.streamarr.server.domain.media.Movie;
 import com.streamarr.server.fakes.FakeAuthorizationDecider;
-import com.streamarr.server.repositories.auth.ContentVisibilityFactsRepository;
 import com.streamarr.server.repositories.auth.UserAccountRepository;
 import com.streamarr.server.services.MovieService;
 import com.streamarr.server.services.authorization.SecurityContextAuthorizationService;
@@ -41,7 +39,6 @@ class MovieResolverTest {
   @Autowired private DgsQueryExecutor dgsQueryExecutor;
 
   @MockitoBean private UserAccountRepository userAccountRepository;
-  @MockitoBean private ContentVisibilityFactsRepository contentVisibilityFactsRepository;
   @MockitoBean private MovieService movieService;
 
   @Test
@@ -52,7 +49,7 @@ class MovieResolverTest {
         Movie.builder().title("Inception").tagline("Your mind is the scene of the crime.").build();
     movie.setId(movieId);
 
-    when(movieService.findById(any(), eq(movieId))).thenReturn(Optional.of(movie));
+    when(movieService.findById(movieId)).thenReturn(Optional.of(movie));
 
     String title =
         dgsQueryExecutor.executeAndExtractJsonPath(
@@ -69,7 +66,7 @@ class MovieResolverTest {
     var movie = Movie.builder().title("Background Movie").build();
     movie.setId(movieId);
 
-    when(movieService.findById(any(), eq(movieId))).thenReturn(Optional.of(movie));
+    when(movieService.findById(movieId)).thenReturn(Optional.of(movie));
 
     var result =
         dgsQueryExecutor.execute(
@@ -91,7 +88,7 @@ class MovieResolverTest {
     movie.setId(movieId);
     AuditFieldSetter.setCreatedBy(movie, SystemActor.ID);
 
-    when(movieService.findById(any(), eq(movieId))).thenReturn(Optional.of(movie));
+    when(movieService.findById(movieId)).thenReturn(Optional.of(movie));
 
     String createdBy =
         dgsQueryExecutor.executeAndExtractJsonPath(
@@ -104,7 +101,7 @@ class MovieResolverTest {
   @Test
   @DisplayName("Should return null when movie not found")
   void shouldReturnNullWhenMovieNotFound() {
-    when(movieService.findById(any(), any(UUID.class))).thenReturn(Optional.empty());
+    when(movieService.findById(any(UUID.class))).thenReturn(Optional.empty());
 
     Object result =
         dgsQueryExecutor.executeAndExtractJsonPath(

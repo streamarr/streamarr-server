@@ -3,7 +3,6 @@ package com.streamarr.server.services;
 import static com.streamarr.server.fixtures.PaginationFixture.firstRows;
 import static com.streamarr.server.fixtures.PaginationFixture.rowsAfter;
 import static com.streamarr.server.fixtures.PaginationFixture.rowsBefore;
-import static com.streamarr.server.fixtures.VisibleItemsFixture.everyItem;
 import static org.assertj.core.api.Assertions.assertThat;
 
 import com.streamarr.server.AbstractIntegrationTest;
@@ -56,27 +55,22 @@ class AddedPagingIT extends AbstractIntegrationTest {
             .sortDirection(SortDirection.DESC)
             .build();
 
-    var first = service.getMoviesWithFilter(everyItem(filter), firstRows(1));
+    var first = service.getMoviesWithFilter(filter, firstRows(1));
     assertThat(first.rows()).extracting(Row::item).containsExactly(twins.getFirst());
-    var rest =
-        service.getMoviesWithFilter(everyItem(filter), rowsAfter(3, first.rows().getFirst()));
+    var rest = service.getMoviesWithFilter(filter, rowsAfter(3, first.rows().getFirst()));
     assertThat(rest.rows()).extracting(Row::item).containsExactly(twins.getLast(), zulu, oldest);
-    var before = service.getMoviesWithFilter(everyItem(filter), rowsBefore(2, rest.rows().get(1)));
+    var before = service.getMoviesWithFilter(filter, rowsBefore(2, rest.rows().get(1)));
     assertThat(before.rows()).extracting(Row::item).containsExactlyElementsOf(twins);
 
     movies.delete(twins.getFirst());
     movies.flush();
-    assertThat(
-            service
-                .getMoviesWithFilter(everyItem(filter), rowsAfter(1, first.rows().getFirst()))
-                .rows())
+    assertThat(service.getMoviesWithFilter(filter, rowsAfter(1, first.rows().getFirst())).rows())
         .extracting(Row::item)
         .containsExactly(twins.getLast());
     assertThat(
             service
                 .getMoviesWithFilter(
-                    everyItem(filter.toBuilder().sortDirection(SortDirection.ASC).build()),
-                    firstRows(3))
+                    filter.toBuilder().sortDirection(SortDirection.ASC).build(), firstRows(3))
                 .rows())
         .extracting(Row::item)
         .containsExactly(oldest, twins.getLast(), zulu);
@@ -107,16 +101,15 @@ class AddedPagingIT extends AbstractIntegrationTest {
               .sortBy(OrderMediaBy.ADDED)
               .sortDirection(direction)
               .build();
-      var page = seriesService.getSeriesWithFilter(everyItem(filter), firstRows(2));
+      var page = seriesService.getSeriesWithFilter(filter, firstRows(2));
       assertThat(page.rows())
           .extracting(row -> row.item().getId())
           .containsExactly(dated.getId(), alpha.getId());
-      var last =
-          seriesService.getSeriesWithFilter(everyItem(filter), rowsAfter(1, page.rows().getLast()));
+      var last = seriesService.getSeriesWithFilter(filter, rowsAfter(1, page.rows().getLast()));
       assertThat(last.rows()).extracting(row -> row.item().getId()).containsExactly(beta.getId());
       assertThat(
               seriesService
-                  .getSeriesWithFilter(everyItem(filter), rowsBefore(2, last.rows().getFirst()))
+                  .getSeriesWithFilter(filter, rowsBefore(2, last.rows().getFirst()))
                   .rows())
           .extracting(row -> row.item().getId())
           .containsExactly(dated.getId(), alpha.getId());
@@ -141,21 +134,15 @@ class AddedPagingIT extends AbstractIntegrationTest {
               .sortBy(OrderMediaBy.ADDED)
               .sortDirection(direction)
               .build();
-      var first = seriesService.getSeriesWithFilter(everyItem(filter), firstRows(1));
+      var first = seriesService.getSeriesWithFilter(filter, firstRows(1));
       assertThat(first.rows()).extracting(Row::item).containsExactly(dated.getFirst());
-      var middle =
-          seriesService.getSeriesWithFilter(
-              everyItem(filter), rowsAfter(3, first.rows().getFirst()));
+      var middle = seriesService.getSeriesWithFilter(filter, rowsAfter(3, first.rows().getFirst()));
       assertThat(middle.rows())
           .extracting(Row::item)
           .containsExactly(dated.getLast(), named, empty.getFirst());
-      var end =
-          seriesService.getSeriesWithFilter(
-              everyItem(filter), rowsAfter(2, middle.rows().getLast()));
+      var end = seriesService.getSeriesWithFilter(filter, rowsAfter(2, middle.rows().getLast()));
       assertThat(end.rows()).extracting(Row::item).containsExactly(empty.getLast(), last);
-      var before =
-          seriesService.getSeriesWithFilter(
-              everyItem(filter), rowsBefore(4, end.rows().getFirst()));
+      var before = seriesService.getSeriesWithFilter(filter, rowsBefore(4, end.rows().getFirst()));
       assertThat(before.rows())
           .extracting(Row::item)
           .containsExactly(dated.getFirst(), dated.getLast(), named, empty.getFirst());

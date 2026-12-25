@@ -4,7 +4,6 @@ import static com.streamarr.server.fixtures.ClientCapabilityDeclarationFixture.a
 import static com.streamarr.server.fixtures.ClientCapabilityDeclarationFixture.defaultDeclarationBuilder;
 import static com.streamarr.server.fixtures.StreamSessionFixture.createStreamSessionCommandBuilder;
 import static com.streamarr.server.fixtures.StreamSessionFixture.defaultProbeBuilder;
-import static com.streamarr.server.fixtures.TitleVisibilityFixture.everyTitleVisible;
 import static com.streamarr.server.support.OutcomeTestSupport.accepted;
 import static org.assertj.core.api.Assertions.assertThat;
 
@@ -78,8 +77,7 @@ class StreamSessionAudioLanguageTest {
             movies,
             seriesRepository,
             seasons,
-            episodes,
-            everyTitleVisible());
+            episodes);
     rig = StreamSessionServiceRig.builder().languagePreferences(languages).build();
     service = rig.service();
     mediaFileRepository = rig.mediaFiles();

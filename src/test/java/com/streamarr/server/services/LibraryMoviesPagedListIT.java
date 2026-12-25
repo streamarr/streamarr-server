@@ -1,7 +1,5 @@
 package com.streamarr.server.services;
 
-import static com.streamarr.server.fixtures.VisibleItemsFixture.everyItem;
-
 import com.streamarr.server.domain.Library;
 import com.streamarr.server.domain.media.Movie;
 import com.streamarr.server.domain.pagination.MediaFilter;
@@ -61,12 +59,11 @@ class LibraryMoviesPagedListIT extends PagedListContract<Movie, Library> {
   @Override
   protected ListPage<Movie> page(Library library, PageRequest request) {
     return movieService.getMoviesWithFilter(
-        everyItem(
-            MediaFilter.builder()
-                .libraryId(library.getId())
-                .sortBy(OrderMediaBy.TITLE)
-                .sortDirection(SortDirection.ASC)
-                .build()),
+        MediaFilter.builder()
+            .libraryId(library.getId())
+            .sortBy(OrderMediaBy.TITLE)
+            .sortDirection(SortDirection.ASC)
+            .build(),
         request);
   }
 
