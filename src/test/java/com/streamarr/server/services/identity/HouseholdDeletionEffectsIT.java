@@ -782,7 +782,7 @@ class HouseholdDeletionEffectsIT extends AbstractIntegrationTest {
               ProfileHouseholdShare.builder()
                   .profileId(visitor.profile().getId())
                   .householdId(doomed.household().getId())
-                  .offeredByAccountId(visitor.account().getId())
+                  .requestedByAccountId(visitor.account().getId())
                   .status(ProfileShareStatus.PENDING)
                   .expiresAt(Instant.parse("2100-01-01T00:00:00Z"))
                   .build());
@@ -791,7 +791,7 @@ class HouseholdDeletionEffectsIT extends AbstractIntegrationTest {
               ProfileHouseholdShare.builder()
                   .profileId(visitor.profile().getId())
                   .householdId(admin.household().getId())
-                  .offeredByAccountId(visitor.account().getId())
+                  .requestedByAccountId(visitor.account().getId())
                   .status(ProfileShareStatus.PENDING)
                   .expiresAt(Instant.parse("2100-01-01T00:00:00Z"))
                   .build());
@@ -857,7 +857,7 @@ class HouseholdDeletionEffectsIT extends AbstractIntegrationTest {
               ProfileHouseholdShare.builder()
                   .profileId(doomed.profile().getId())
                   .householdId(recipient.household().getId())
-                  .offeredByAccountId(admin.account().getId())
+                  .requestedByAccountId(admin.account().getId())
                   .status(ProfileShareStatus.PENDING)
                   .expiresAt(Instant.parse("2100-01-01T00:00:00Z"))
                   .build());

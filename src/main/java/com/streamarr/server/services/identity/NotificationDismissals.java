@@ -60,7 +60,7 @@ class NotificationDismissals {
         DismissalSelector.bySubject(
                 offers.stream().map(SubjectReference::profileShare).collect(Collectors.toSet()))
             .recipient(Optional.of(RecipientReference.account(accountId)))
-            .kinds(Set.of(SharingNotificationKinds.PROFILE_SHARE_OFFERED))
+            .kinds(Set.of(SharingNotificationKinds.PROFILE_SHARE_REQUESTED))
             .form(Optional.of(DismissalSelector.DismissedForm.WAITING_REQUESTS))
             .build());
   }

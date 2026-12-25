@@ -75,7 +75,7 @@ enum RequestResolution {
 A Profile was offered to the Household that the recipient administered. Recipients: the
 Household's HouseholdAdmins when the offer was made, except the Account that made the offer.
 """
-type ProfileShareOfferedNotification implements RequestNotification & Notification {
+type ProfileShareRequestedNotification implements RequestNotification & Notification {
     id: ID!
     message: String!
     createdAt: String!
@@ -92,12 +92,12 @@ type ProfileShareOfferedNotification implements RequestNotification & Notificati
     shareId: ID!
     "The Profile's name when the offer was made. A later rename does not change it."
     profileName: String!
-    "Whether the offer was accepted or rejected, once resolution is DECIDED. Null otherwise."
+    "Whether the offer was accepted or declined, once resolution is DECIDED. Null otherwise."
     answer: ProfileShareAnswer
 }
 
 """
-A Household accepted or rejected an offer of a Profile on whose offering side the recipient
+A Household accepted or declined an offer of a Profile on whose offering side the recipient
 stood. Recipients: the offering side when the offer was answered, except the Account that
 answered. Its latestEventAt is when the offer was answered.
 """
@@ -116,7 +116,7 @@ type ProfileShareAnsweredNotification implements Notification {
 
 enum ProfileShareAnswer {
     ACCEPTED
-    REJECTED
+    DECLINED
 }
 
 """
@@ -141,7 +141,7 @@ type ProfileShareEndedNotification implements Notification {
 
 enum ProfileShareEndedBy {
     "A ProfileManager of the Profile ended the share. The Profile's own Account counts as one."
-    OFFERING_SIDE
+    PROFILE_SIDE
     "A HouseholdAdmin of the Household ended the share."
     HOUSEHOLD_SIDE
     "A ServerAdmin ended the share, or another operation ended it, such as an Account transfer."

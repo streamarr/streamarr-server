@@ -133,7 +133,7 @@ class HouseholdDeletionAnswerRaceIT extends AbstractIntegrationTest {
       awaitWaitersBehind(jdbcTemplate, news.backendPid(), 1);
       var rejecting =
           executor.submit(() ->
-              sharing.rejectProfileShare(
+              sharing.declineProfileShare(
                   authTestSupport.freshIdentityOf(serverAdmin), offer.getId()));
       await()
           .atMost(Duration.ofSeconds(10))

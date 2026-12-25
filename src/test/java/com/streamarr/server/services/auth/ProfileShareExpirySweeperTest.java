@@ -72,7 +72,7 @@ class ProfileShareExpirySweeperTest {
             .profileId(UUID.randomUUID())
             .householdId(UUID.randomUUID())
             .status(ProfileShareStatus.PENDING)
-            .offeredByAccountId(UUID.randomUUID())
+            .requestedByAccountId(UUID.randomUUID())
             .expiresAt(currentTime.get().plus(untilExpiry))
             .build());
   }

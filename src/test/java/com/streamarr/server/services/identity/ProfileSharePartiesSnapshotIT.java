@@ -183,7 +183,7 @@ class ProfileSharePartiesSnapshotIT extends AbstractIntegrationTest {
                 .profileId(profile.getId())
                 .householdId(into.household().getId())
                 .status(ProfileShareStatus.ACTIVE)
-                .offeredByAccountId(owner.account().getId())
+                .requestedByAccountId(owner.account().getId())
                 .build()));
   }
 

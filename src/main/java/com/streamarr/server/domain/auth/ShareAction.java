@@ -13,7 +13,7 @@ public sealed interface ShareAction {
   /** A new offer waits. The share records the Account that made it. */
   record Offered() implements ShareAction {}
 
-  /** The Account accepted or rejected the offer. */
+  /** The Account accepted or declined the offer. */
   record Answered(@NonNull UUID accountId) implements ShareAction {}
 
   /** How an active share ended. */

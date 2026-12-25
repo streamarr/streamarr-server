@@ -104,7 +104,7 @@ public final class ShareErrors {
     };
   }
 
-  public static RejectProfileShareError toRejectError(ShareRejections.Decline rejection) {
+  public static DeclineProfileShareError toDeclineError(ShareRejections.Decline rejection) {
     return switch (rejection) {
       case ShareRejections.ShareNotFound _ -> shareNotFound();
       case ShareRejections.ShareNotPending _ -> shareNotPending("declined");

@@ -194,7 +194,7 @@ class OfferMoveRaceIT extends AbstractIntegrationTest {
       ProfileHouseholdShare offer, TestIdentity recipient) {
     return rows.about(SubjectReference.profileShare(offer.getId())).stream()
         .filter(row -> row.recipient().equals(accountOf(recipient)))
-        .filter(row -> row.kind().equals(SharingNotificationKinds.PROFILE_SHARE_OFFERED.name()))
+        .filter(row -> row.kind().equals(SharingNotificationKinds.PROFILE_SHARE_REQUESTED.name()))
         .filter(row -> row.resolution().isEmpty())
         .toList();
   }

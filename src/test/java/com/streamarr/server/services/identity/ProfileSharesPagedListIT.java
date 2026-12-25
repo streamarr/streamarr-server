@@ -66,7 +66,7 @@ class ProfileSharesPagedListIT
                 .profileId(scope.owner().profile().getId())
                 .householdId(host.getId())
                 .status(ProfileShareStatus.PENDING)
-                .offeredByAccountId(scope.owner().account().getId())
+                .requestedByAccountId(scope.owner().account().getId())
                 .expiresAt(Instant.now().plusSeconds(3600))
                 .build());
     auditColumns.overwriteCreatedOn(

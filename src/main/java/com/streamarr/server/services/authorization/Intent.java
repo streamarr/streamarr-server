@@ -203,7 +203,7 @@ public sealed interface Intent {
   /** Target HouseholdAdmin (live) or ServerAdmin decides a pending offer. */
   record AcceptProfileShare(UUID shareId) implements UnitIntent {}
 
-  record RejectProfileShare(UUID shareId) implements UnitIntent {}
+  record DeclineProfileShare(UUID shareId) implements UnitIntent {}
 
   /** The offerer or ServerAdmin withdraws a pending offer. */
   record CancelProfileShare(UUID shareId) implements UnitIntent {}

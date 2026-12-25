@@ -149,7 +149,7 @@ class ProfileSharingServiceTest {
     assertThat(offered).isInstanceOf(Outcome.Accepted.class);
     var share = acceptedShare(offered);
     assertThat(share.getStatus()).isEqualTo(ProfileShareStatus.PENDING);
-    assertThat(share.getOfferedByAccountId()).isEqualTo(identity().accountId());
+    assertThat(share.getRequestedByAccountId()).isEqualTo(identity().accountId());
     assertThat(share.getExpiresAt()).isEqualTo(NOW.plus(INVITATION_TTL));
   }
 
@@ -280,7 +280,7 @@ class ProfileSharingServiceTest {
     assertThat(shares.findById(offer.getId()).orElseThrow().getStatus())
         .isEqualTo(ProfileShareStatus.ACTIVE);
 
-    assertThat(rejectionOf(service.rejectProfileShare(identity(), offer.getId())))
+    assertThat(rejectionOf(service.declineProfileShare(identity(), offer.getId())))
         .isInstanceOf(ShareRejections.ShareNotPending.class);
     assertThat(rejectionOf(service.cancelProfileShare(identity(), offer.getId())))
         .isInstanceOf(ShareRejections.ShareNotPending.class);
@@ -313,7 +313,7 @@ class ProfileSharingServiceTest {
     var offer = pendingShare();
     authorization.decideUnitWith(ProfileSharingServiceTest::denyInsideMutationTransaction);
 
-    assertThat(rejectionOf(service.rejectProfileShare(identity(), offer.getId())))
+    assertThat(rejectionOf(service.declineProfileShare(identity(), offer.getId())))
         .isInstanceOf(ShareRejections.ShareNotFound.class);
   }
 
@@ -366,13 +366,13 @@ class ProfileSharingServiceTest {
       "Should answer not-found when a reader who only administers the target Household decides a"
           + " share that is over")
   void shouldAnswerNotFoundWhenReaderWhoOnlyAdministersTargetHouseholdDecidesShareThatIsOver() {
-    var declined = shareOver(ProfileShareStatus.REJECTED);
+    var declined = shareOver(ProfileShareStatus.DECLINED);
     var lapsed = pendingShare();
     lapsed.setExpiresAt(NOW.minusSeconds(1));
     var ended = shareOver(ProfileShareStatus.ENDED);
     authorization.decideUnitWith(intent -> readsSharesThatAreOver(intent) ? denied() : allowed());
 
-    assertThat(rejectionOf(service.rejectProfileShare(identity(), declined.getId())))
+    assertThat(rejectionOf(service.declineProfileShare(identity(), declined.getId())))
         .isInstanceOf(ShareRejections.ShareNotFound.class);
     assertThat(rejectionOf(service.acceptProfileShare(identity(), lapsed.getId())))
         .isInstanceOf(ShareRejections.ShareNotFound.class);
@@ -385,14 +385,14 @@ class ProfileSharingServiceTest {
       "Should answer not-pending when the Profile's side or a reader of the Household's share"
           + " history decides a share that is over")
   void shouldAnswerNotPendingWhenProfileSideOrShareHistoryReaderDecidesShareThatIsOver() {
-    var declined = shareOver(ProfileShareStatus.REJECTED);
+    var declined = shareOver(ProfileShareStatus.DECLINED);
 
     authorization.decideUnitWith(
         intent -> intent instanceof Intent.ViewHouseholdShareHistory ? denied() : allowed());
     var forProfileSide = rejectionOf(service.cancelProfileShare(identity(), declined.getId()));
     authorization.decideUnitWith(
         intent -> intent instanceof Intent.ViewProfileShareHouseholds ? denied() : allowed());
-    var forHistoryReader = rejectionOf(service.rejectProfileShare(identity(), declined.getId()));
+    var forHistoryReader = rejectionOf(service.declineProfileShare(identity(), declined.getId()));
 
     assertThat(forProfileSide).isInstanceOf(ShareRejections.ShareNotPending.class);
     assertThat(forHistoryReader).isInstanceOf(ShareRejections.ShareNotPending.class);
@@ -403,11 +403,11 @@ class ProfileSharingServiceTest {
   void shouldSetRejectedStatusWhenHouseholdAdminRejectsPendingOffer() {
     var offer = pendingShare();
 
-    var rejected = service.rejectProfileShare(identity(), offer.getId());
+    var rejected = service.declineProfileShare(identity(), offer.getId());
 
     assertThat(rejected).isInstanceOf(Outcome.Accepted.class);
     assertThat(shares.findById(offer.getId()).orElseThrow().getStatus())
-        .isEqualTo(ProfileShareStatus.REJECTED);
+        .isEqualTo(ProfileShareStatus.DECLINED);
   }
 
   @Test
@@ -568,7 +568,7 @@ class ProfileSharingServiceTest {
     assertThat(
             List.of(
                 answerOf(() -> service.acceptProfileShare(reader, offered.getId())),
-                answerOf(() -> service.rejectProfileShare(reader, offered.getId())),
+                answerOf(() -> service.declineProfileShare(reader, offered.getId())),
                 answerOf(() -> service.cancelProfileShare(reader, offered.getId())),
                 answerOf(() -> service.endProfileShare(reader, active.getId())),
                 answerOf(() -> service.endProfileShare(reader, structural.getId())),
@@ -591,7 +591,7 @@ class ProfileSharingServiceTest {
     assertThat(
             List.of(
                 answerOf(() -> service.acceptProfileShare(caller, active.getId())),
-                answerOf(() -> service.rejectProfileShare(caller, active.getId())),
+                answerOf(() -> service.declineProfileShare(caller, active.getId())),
                 answerOf(() -> service.cancelProfileShare(caller, active.getId())),
                 answerOf(() -> service.endProfileShare(caller, offered.getId())),
                 answerOf(() ->
@@ -744,14 +744,14 @@ class ProfileSharingServiceTest {
     var pendingOrDeclined =
         service.householdShares(
             identity(),
-            sharesInto(household, ProfileShareStatus.PENDING, ProfileShareStatus.REJECTED),
+            sharesInto(household, ProfileShareStatus.PENDING, ProfileShareStatus.DECLINED),
             paginationOptions());
     var over =
         service.householdShares(
             identity(),
             sharesInto(
                 household,
-                ProfileShareStatus.REJECTED,
+                ProfileShareStatus.DECLINED,
                 ProfileShareStatus.CANCELED,
                 ProfileShareStatus.EXPIRED,
                 ProfileShareStatus.INVALIDATED,
@@ -943,7 +943,7 @@ class ProfileSharingServiceTest {
         ProfileHouseholdShare.builder()
             .profileId(profile.getId())
             .householdId(UUID.randomUUID())
-            .status(ProfileShareStatus.REJECTED)
+            .status(ProfileShareStatus.DECLINED)
             .build());
 
     var live =
@@ -1061,7 +1061,7 @@ class ProfileSharingServiceTest {
     var declinedOnly =
         service.profileShareRow(
             identity(),
-            new ShareListScope(profile.getId(), List.of(ProfileShareStatus.REJECTED)),
+            new ShareListScope(profile.getId(), List.of(ProfileShareStatus.DECLINED)),
             visit.getId());
     var activeOnly =
         service.profileShareRow(
@@ -1253,7 +1253,7 @@ class ProfileSharingServiceTest {
           assertThat(ended.getProfileId()).isEqualTo(profile.getId());
           assertThat(ended.getHouseholdId()).isEqualTo(household.getId());
           assertThat(ended.getStatus()).isEqualTo(ProfileShareStatus.INVALIDATED);
-          assertThat(ended.getOfferedByAccountId()).isNull();
+          assertThat(ended.getRequestedByAccountId()).isNull();
           assertThat(ended.getInvalidationReason()).isEmpty();
         });
   }
@@ -1551,8 +1551,8 @@ class ProfileSharingServiceTest {
         ProfileHouseholdShare.builder()
             .profileId(profile.getId())
             .householdId(household.getId())
-            .status(ProfileShareStatus.REJECTED)
-            .offeredByAccountId(identity().accountId())
+            .status(ProfileShareStatus.DECLINED)
+            .requestedByAccountId(identity().accountId())
             .expiresAt(NOW.plusSeconds(3600))
             .build());
   }
@@ -1579,7 +1579,7 @@ class ProfileSharingServiceTest {
                   .householdId(into.getId())
                   .status(
                       status == ProfileShareStatus.EXPIRED ? ProfileShareStatus.PENDING : status)
-                  .offeredByAccountId(identity().accountId())
+                  .requestedByAccountId(identity().accountId())
                   .expiresAt(
                       status == ProfileShareStatus.EXPIRED
                           ? NOW.minusSeconds(1)
@@ -1599,7 +1599,7 @@ class ProfileSharingServiceTest {
             .profileId(profile.getId())
             .householdId(household.getId())
             .status(ProfileShareStatus.PENDING)
-            .offeredByAccountId(identity().accountId())
+            .requestedByAccountId(identity().accountId())
             .expiresAt(NOW.plusSeconds(3600))
             .build());
   }
@@ -1615,7 +1615,7 @@ class ProfileSharingServiceTest {
             .profileId(profile.getId())
             .householdId(household.getId())
             .status(status)
-            .offeredByAccountId(identity().accountId())
+            .requestedByAccountId(identity().accountId())
             .build());
   }
 
@@ -1689,7 +1689,7 @@ class ProfileSharingServiceTest {
   @Test
   @DisplayName("Should return ShareNotFound when an allowed principal rejects a missing share")
   void shouldReturnShareNotFoundWhenAllowedPrincipalRejectsMissingShare() {
-    assertThat(rejectionOf(service.rejectProfileShare(identity(), UUID.randomUUID())))
+    assertThat(rejectionOf(service.declineProfileShare(identity(), UUID.randomUUID())))
         .isInstanceOf(ShareRejections.ShareNotFound.class);
   }
 
@@ -1709,11 +1709,11 @@ class ProfileSharingServiceTest {
         return service.cancelProfileShare(identity, shareId);
       }
     },
-    REJECTED {
+    DECLINED {
       @Override
       Outcome<ProfileHouseholdShare, ?> end(
           ProfileSharingService service, AuthenticatedIdentity identity, UUID shareId) {
-        return service.rejectProfileShare(identity, shareId);
+        return service.declineProfileShare(identity, shareId);
       }
     };
 

@@ -289,7 +289,7 @@ namespace Streamarr {
     resource: Share,
     context: {},
   };
-  action rejectProfileShare in shareAdministration appliesTo {
+  action declineProfileShare in shareAdministration appliesTo {
     principal: Account,
     resource: Share,
     context: {},

@@ -55,7 +55,7 @@ class ShareFactsContributor implements FactContributor {
     slice.resourceAttribute(STRUCTURAL, new PrimBool(found.isStructural()));
     slice.resourceAttribute(
         OFFERED_BY_PRINCIPAL,
-        new PrimBool(identity.accountId().equals(found.getOfferedByAccountId())));
+        new PrimBool(identity.accountId().equals(found.getRequestedByAccountId())));
     slice.resourceAttribute(
         PRINCIPAL_MEMBER_OF_TARGET, new PrimBool(memberOfTarget(principal, found)));
     slice.resourceAttribute(

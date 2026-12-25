@@ -45,7 +45,8 @@ public final class ProfileConnections {
     return connect(profile, serverAdmin, List.of());
   }
 
-  private UUID connect(Profile profile, TestIdentity serverAdmin, List<UUID> reofferHouseholdIds) {
+  private UUID connect(
+      Profile profile, TestIdentity serverAdmin, List<UUID> householdIdsToRequestAgain) {
     var issued =
         credentialIssuance
             .issueAccountInvitationForProfile(
@@ -54,7 +55,7 @@ public final class ProfileConnections {
                     .recipientEmail(recipientEmail)
                     .householdRole(HouseholdRole.MEMBER)
                     .profileId(profile.getId())
-                    .reofferHouseholdIds(reofferHouseholdIds)
+                    .householdIdsToRequestAgain(householdIdsToRequestAgain)
                     .build())
             .fold(
                 invitation -> invitation,

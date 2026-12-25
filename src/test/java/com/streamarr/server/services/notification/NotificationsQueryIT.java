@@ -80,7 +80,7 @@ class NotificationsQueryIT extends AbstractIntegrationTest {
             node {
               __typename id message createdAt latestEventAt unread
               ... on RequestNotification { expiresAt resolution resolvedAt }
-              ... on ProfileShareOfferedNotification { profileName shareId offerAnswer: answer }
+              ... on ProfileShareRequestedNotification { profileName shareId offerAnswer: answer }
               ... on ProfileShareAnsweredNotification { profileName shareId answer }
               ... on ProfileShareEndedNotification { profileName shareId endedBy }
               ... on ProfileManagerInvitationReceivedNotification {
@@ -181,7 +181,7 @@ class NotificationsQueryIT extends AbstractIntegrationTest {
         .andExpect(jsonPath("$.data.notifications.edges", hasSize(1)))
         .andExpect(
             jsonPath("$.data.notifications.edges[0].node.__typename")
-                .value("ProfileShareOfferedNotification"))
+                .value("ProfileShareRequestedNotification"))
         .andExpect(
             jsonPath("$.data.notifications.edges[0].node.message")
                 .value("Review the request to share the Profile “Kai” with your Household."))
@@ -397,7 +397,7 @@ class NotificationsQueryIT extends AbstractIntegrationTest {
       throws Exception {
     var kai = steps.profileManagedBy("Kai", sam, sam);
     var offer = steps.offer(sam, kai, riverside);
-    sharing.rejectProfileShare(authTestSupport.identityOf(riverside), offer.getId());
+    sharing.declineProfileShare(authTestSupport.identityOf(riverside), offer.getId());
     rename(kai, "Kai Renamed");
 
     mockMvc
@@ -407,7 +407,7 @@ class NotificationsQueryIT extends AbstractIntegrationTest {
         .andExpect(jsonPath("$.data.unreadNotificationCount").value(0))
         .andExpect(jsonPath("$.data.notifications.edges[0].node.unread").value(false))
         .andExpect(jsonPath("$.data.notifications.edges[0].node.resolution").value("DECIDED"))
-        .andExpect(jsonPath("$.data.notifications.edges[0].node.offerAnswer").value("REJECTED"))
+        .andExpect(jsonPath("$.data.notifications.edges[0].node.offerAnswer").value("DECLINED"))
         .andExpect(jsonPath("$.data.notifications.edges[0].node.profileName").value("Kai"))
         .andExpect(
             jsonPath("$.data.notifications.edges[0].node.message")
@@ -640,8 +640,8 @@ class NotificationsQueryIT extends AbstractIntegrationTest {
         .andExpect(
             jsonPath(
                 "$.data.notifications.edges[*].node.__typename",
-                contains("ProfileShareEndedNotification", "ProfileShareOfferedNotification")))
-        .andExpect(jsonPath("$.data.notifications.edges[0].node.endedBy").value("OFFERING_SIDE"))
+                contains("ProfileShareEndedNotification", "ProfileShareRequestedNotification")))
+        .andExpect(jsonPath("$.data.notifications.edges[0].node.endedBy").value("PROFILE_SIDE"))
         .andExpect(
             jsonPath("$.data.notifications.edges[0].node.message")
                 .value("The Profile “Kai” is no longer shared with your Household."))
@@ -693,7 +693,7 @@ class NotificationsQueryIT extends AbstractIntegrationTest {
     var ended = steps.accept(riverside, steps.offer(sam, sam.profile(), riverside));
     sharing.endProfileShare(authTestSupport.identityOf(sam), ended.getId());
     var rejected = steps.offer(sam, steps.profileManagedBy("Ollie", sam, sam), riverside);
-    sharing.rejectProfileShare(authTestSupport.identityOf(riverside), rejected.getId());
+    sharing.declineProfileShare(authTestSupport.identityOf(riverside), rejected.getId());
     steps.offer(sam, steps.profileManagedBy("Kai", sam, sam), riverside);
 
     demote(riversideAdmin);
@@ -707,9 +707,9 @@ class NotificationsQueryIT extends AbstractIntegrationTest {
             jsonPath(
                 "$.data.notifications.edges[*].node.__typename",
                 contains(
-                    "ProfileShareOfferedNotification",
+                    "ProfileShareRequestedNotification",
                     "ProfileShareEndedNotification",
-                    "ProfileShareOfferedNotification")))
+                    "ProfileShareRequestedNotification")))
         .andExpect(
             jsonPath(
                 "$.data.notifications.edges[*].node.resolution", contains("DECIDED", "DECIDED")))
@@ -804,7 +804,7 @@ class NotificationsQueryIT extends AbstractIntegrationTest {
         .andExpect(
             jsonPath(
                 "$.data.notifications.edges[*].node.__typename",
-                contains("ProfileShareEndedNotification", "ProfileShareOfferedNotification")))
+                contains("ProfileShareEndedNotification", "ProfileShareRequestedNotification")))
         .andExpect(
             jsonPath(
                 "$.data.notifications.edges[*].node.shareId",

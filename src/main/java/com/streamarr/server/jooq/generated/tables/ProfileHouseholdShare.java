@@ -113,9 +113,9 @@ public class ProfileHouseholdShare extends TableImpl<ProfileHouseholdShareRecord
 
     /**
      * The column
-     * <code>public.profile_household_share.offered_by_account_id</code>.
+     * <code>public.profile_household_share.requested_by_account_id</code>.
      */
-    public final TableField<ProfileHouseholdShareRecord, UUID> OFFERED_BY_ACCOUNT_ID = createField(DSL.name("offered_by_account_id"), SQLDataType.UUID, this, "");
+    public final TableField<ProfileHouseholdShareRecord, UUID> REQUESTED_BY_ACCOUNT_ID = createField(DSL.name("requested_by_account_id"), SQLDataType.UUID, this, "");
 
     /**
      * The column <code>public.profile_household_share.expires_at</code>.
@@ -219,7 +219,7 @@ public class ProfileHouseholdShare extends TableImpl<ProfileHouseholdShareRecord
 
     @Override
     public List<ForeignKey<ProfileHouseholdShareRecord, ?>> getReferences() {
-        return Arrays.asList(Keys.PROFILE_HOUSEHOLD_SHARE__FK_PROFILE_HOUSEHOLD_SHARE_HOUSEHOLD, Keys.PROFILE_HOUSEHOLD_SHARE__FK_PROFILE_HOUSEHOLD_SHARE_OFFERED_BY, Keys.PROFILE_HOUSEHOLD_SHARE__FK_PROFILE_HOUSEHOLD_SHARE_PROFILE);
+        return Arrays.asList(Keys.PROFILE_HOUSEHOLD_SHARE__FK_PROFILE_HOUSEHOLD_SHARE_HOUSEHOLD, Keys.PROFILE_HOUSEHOLD_SHARE__FK_PROFILE_HOUSEHOLD_SHARE_PROFILE, Keys.PROFILE_HOUSEHOLD_SHARE__FK_PROFILE_HOUSEHOLD_SHARE_REQUESTED_BY);
     }
 
     private transient HouseholdPath _household;
@@ -234,18 +234,6 @@ public class ProfileHouseholdShare extends TableImpl<ProfileHouseholdShareRecord
         return _household;
     }
 
-    private transient UserAccountPath _userAccount;
-
-    /**
-     * Get the implicit join path to the <code>public.user_account</code> table.
-     */
-    public UserAccountPath userAccount() {
-        if (_userAccount == null)
-            _userAccount = new UserAccountPath(this, Keys.PROFILE_HOUSEHOLD_SHARE__FK_PROFILE_HOUSEHOLD_SHARE_OFFERED_BY, null);
-
-        return _userAccount;
-    }
-
     private transient ProfilePath _profile;
 
     /**
@@ -256,6 +244,18 @@ public class ProfileHouseholdShare extends TableImpl<ProfileHouseholdShareRecord
             _profile = new ProfilePath(this, Keys.PROFILE_HOUSEHOLD_SHARE__FK_PROFILE_HOUSEHOLD_SHARE_PROFILE, null);
 
         return _profile;
+    }
+
+    private transient UserAccountPath _userAccount;
+
+    /**
+     * Get the implicit join path to the <code>public.user_account</code> table.
+     */
+    public UserAccountPath userAccount() {
+        if (_userAccount == null)
+            _userAccount = new UserAccountPath(this, Keys.PROFILE_HOUSEHOLD_SHARE__FK_PROFILE_HOUSEHOLD_SHARE_REQUESTED_BY, null);
+
+        return _userAccount;
     }
 
     @Override

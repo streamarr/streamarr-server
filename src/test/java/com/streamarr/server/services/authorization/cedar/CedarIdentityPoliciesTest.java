@@ -1079,7 +1079,8 @@ class CedarIdentityPoliciesTest {
                   .build());
 
       assertThat(decide(atHome(), new Intent.AcceptProfileShare(offer.getId()))).isEqualTo(ALLOWED);
-      assertThat(decide(atHome(), new Intent.RejectProfileShare(offer.getId()))).isEqualTo(ALLOWED);
+      assertThat(decide(atHome(), new Intent.DeclineProfileShare(offer.getId())))
+          .isEqualTo(ALLOWED);
 
       // A live MEMBER of the target cannot; the token's ADMIN claim never decides.
       account.setHouseholdRole(HouseholdRole.MEMBER);
@@ -1109,7 +1110,7 @@ class CedarIdentityPoliciesTest {
                   .profileId(personal.getId())
                   .householdId(visitedHouseholdId)
                   .build());
-      offer.setOfferedByAccountId(formerManager.getId());
+      offer.setRequestedByAccountId(formerManager.getId());
       shares.save(offer);
 
       assertThat(decide(atHome(), new Intent.CancelProfileShare(offer.getId()))).isEqualTo(ALLOWED);
@@ -1125,7 +1126,7 @@ class CedarIdentityPoliciesTest {
                   .profileId(orphan.getId())
                   .householdId(visitedHouseholdId)
                   .build());
-      offer.setOfferedByAccountId(account.getId());
+      offer.setRequestedByAccountId(account.getId());
       shares.save(offer);
 
       assertThat(decide(atHome(), new Intent.CancelProfileShare(offer.getId()))).isEqualTo(ALLOWED);
@@ -1137,7 +1138,7 @@ class CedarIdentityPoliciesTest {
                   .householdId(UUID.randomUUID())
                   .build());
       var stranger = accounts.save(AccountFixture.defaultAccountBuilder().build());
-      strangersOffer.setOfferedByAccountId(stranger.getId());
+      strangersOffer.setRequestedByAccountId(stranger.getId());
       shares.save(strangersOffer);
       assertThat(decide(atHome(), new Intent.CancelProfileShare(strangersOffer.getId())))
           .isEqualTo(DENIED);

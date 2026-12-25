@@ -2,7 +2,7 @@ package com.streamarr.server.services.identity;
 
 import com.streamarr.server.domain.auth.AccountInvitation;
 import com.streamarr.server.domain.auth.AccountInvitationMode;
-import com.streamarr.server.domain.auth.AccountInvitationReoffer;
+import com.streamarr.server.domain.auth.AccountInvitationShareHousehold;
 import com.streamarr.server.domain.auth.Household;
 import com.streamarr.server.domain.auth.HouseholdRole;
 import com.streamarr.server.domain.auth.PasswordResetCode;
@@ -13,8 +13,8 @@ import com.streamarr.server.domain.auth.ProfileShareStatus;
 import com.streamarr.server.domain.auth.SecurityAuditEntry;
 import com.streamarr.server.exceptions.AuthorizationUnavailableException;
 import com.streamarr.server.properties.CredentialCodeProperties;
-import com.streamarr.server.repositories.auth.AccountInvitationReofferRepository;
 import com.streamarr.server.repositories.auth.AccountInvitationRepository;
+import com.streamarr.server.repositories.auth.AccountInvitationShareHouseholdRepository;
 import com.streamarr.server.repositories.auth.HouseholdRepository;
 import com.streamarr.server.repositories.auth.PasswordResetCodeRepository;
 import com.streamarr.server.repositories.auth.ProfileHouseholdShareRepository;
@@ -58,7 +58,7 @@ public class CredentialIssuanceService {
   private final HouseholdRepository householdRepository;
   private final ProfileRepository profileRepository;
   private final ProfileHouseholdShareRepository shareRepository;
-  private final AccountInvitationReofferRepository reofferRepository;
+  private final AccountInvitationShareHouseholdRepository shareHouseholdRepository;
   private final SecurityAuditEventRepository securityAuditEventRepository;
   private final OpaqueOneTimeCodes opaqueCodes;
   private final CredentialCodeProperties properties;
@@ -120,7 +120,7 @@ public class CredentialIssuanceService {
             .householdRole(command.householdRole())
             .mode(AccountInvitationMode.LINK)
             .profileId(command.profileId())
-            .reofferHouseholdIds(command.reofferHouseholdIds())
+            .householdIdsToRequestAgain(command.householdIdsToRequestAgain())
             .build());
   }
 
@@ -197,12 +197,12 @@ public class CredentialIssuanceService {
       return Outcome.rejected(shapeRejection.get());
     }
 
-    var reofferRejection =
+    var householdsToRequestAgainRejection =
         linkedProfile == null
             ? Optional.<CredentialRejections.Issue>empty()
-            : reofferRejection(linkedProfile, command);
-    if (reofferRejection.isPresent()) {
-      return Outcome.rejected(reofferRejection.get());
+            : householdsToRequestAgainRejection(linkedProfile, command);
+    if (householdsToRequestAgainRejection.isPresent()) {
+      return Outcome.rejected(householdsToRequestAgainRejection.get());
     }
 
     return issueInvitation(identity, command, household.get());
@@ -315,7 +315,7 @@ public class CredentialIssuanceService {
                       .publicId(issued.publicId())
                       .secretDigest(issued.digest())
                       .build());
-          saveReoffers(invitation, command);
+          saveHouseholdsToRequestAgain(invitation, command);
           return new IssuedInvitation(invitation, issued.code());
         },
         _ -> Optional.empty());
@@ -339,9 +339,9 @@ public class CredentialIssuanceService {
     }
 
     var profile = profileRepository.findById(command.profileId()).orElseThrow();
-    var reofferRejection = reofferRejection(profile, command);
-    if (reofferRejection.isPresent()) {
-      throw new MutationRejection(reofferRejection.get());
+    var householdsToRequestAgainRejection = householdsToRequestAgainRejection(profile, command);
+    if (householdsToRequestAgainRejection.isPresent()) {
+      throw new MutationRejection(householdsToRequestAgainRejection.get());
     }
 
     return profile;
@@ -382,12 +382,12 @@ public class CredentialIssuanceService {
     return Optional.empty();
   }
 
-  /** Every reoffer target must exist and actively host the Profile as a visit today. */
-  private Optional<CredentialRejections.Issue> reofferRejection(
+  /** Every Household to request again must exist and have an active share of the Profile now. */
+  private Optional<CredentialRejections.Issue> householdsToRequestAgainRejection(
       Profile profile, IssueInvitationCommand command) {
-    for (var householdId : reofferHouseholdIds(command)) {
+    for (var householdId : householdIdsToRequestAgain(command)) {
       if (householdRepository.findById(householdId).isEmpty()) {
-        return Optional.of(new CredentialRejections.ReofferHouseholdNotFound());
+        return Optional.of(new CredentialRejections.HouseholdToRequestAgainNotFound());
       }
 
       var visiting =
@@ -397,18 +397,19 @@ public class CredentialIssuanceService {
                       profile.getId(), householdId, ProfileShareStatus.ACTIVE)
                   .isPresent();
       if (!visiting) {
-        return Optional.of(new CredentialRejections.ReofferHouseholdNotShared());
+        return Optional.of(new CredentialRejections.HouseholdToRequestAgainNotShared());
       }
     }
 
     return Optional.empty();
   }
 
-  private void saveReoffers(AccountInvitation invitation, IssueInvitationCommand command) {
-    for (var householdId : reofferHouseholdIds(command)) {
+  private void saveHouseholdsToRequestAgain(
+      AccountInvitation invitation, IssueInvitationCommand command) {
+    for (var householdId : householdIdsToRequestAgain(command)) {
       var name = householdRepository.findById(householdId).orElseThrow().getName();
-      reofferRepository.saveAndFlush(
-          AccountInvitationReoffer.builder()
+      shareHouseholdRepository.saveAndFlush(
+          AccountInvitationShareHousehold.builder()
               .invitationId(invitation.getId())
               .householdId(householdId)
               .householdName(name)
@@ -416,12 +417,13 @@ public class CredentialIssuanceService {
     }
   }
 
-  private static List<UUID> reofferHouseholdIds(IssueInvitationCommand command) {
-    if (command.mode() != AccountInvitationMode.LINK || command.reofferHouseholdIds() == null) {
+  private static List<UUID> householdIdsToRequestAgain(IssueInvitationCommand command) {
+    if (command.mode() != AccountInvitationMode.LINK
+        || command.householdIdsToRequestAgain() == null) {
       return List.of();
     }
 
-    return command.reofferHouseholdIds().stream().distinct().toList();
+    return command.householdIdsToRequestAgain().stream().distinct().toList();
   }
 
   private static AccountInvitationMode modeFor(IssueInvitationCommand command) {
@@ -566,7 +568,7 @@ public class CredentialIssuanceService {
       String recipientEmail,
       UUID profileId,
       HouseholdRole householdRole,
-      List<UUID> reofferHouseholdIds) {}
+      List<UUID> householdIdsToRequestAgain) {}
 
   public record AccountInvitationProfilePreview(
       UUID profileId,
@@ -584,7 +586,7 @@ public class CredentialIssuanceService {
       HouseholdRole householdRole,
       AccountInvitationMode mode,
       UUID profileId,
-      List<UUID> reofferHouseholdIds,
+      List<UUID> householdIdsToRequestAgain,
       String profileName,
       ProfileKind profileKind,
       Integer maximumAllowedRatingAge,

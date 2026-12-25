@@ -29,8 +29,8 @@ import com.streamarr.server.services.events.notification.ProfileShareAnswer;
 import com.streamarr.server.services.events.notification.ProfileShareAnsweredSnapshot;
 import com.streamarr.server.services.events.notification.ProfileShareEndedBy;
 import com.streamarr.server.services.events.notification.ProfileShareEndedSnapshot;
-import com.streamarr.server.services.events.notification.ProfileShareOfferedSnapshot;
 import com.streamarr.server.services.events.notification.ProfileShareReader;
+import com.streamarr.server.services.events.notification.ProfileShareRequestedSnapshot;
 import com.streamarr.server.services.identity.AccountLifecycleService.TransferAccountCommand;
 import com.streamarr.server.services.identity.HouseholdDeletionService.DeleteLastAccountAndHouseholdCommand;
 import com.streamarr.server.services.identity.HouseholdDeletionService.TransferLastAccountAndDeleteHouseholdCommand;
@@ -69,7 +69,7 @@ import tools.jackson.databind.JsonNode;
 class SharingNotificationsIT extends AbstractIntegrationTest {
 
   private static final String CONNECTED_EMAIL = "ollie@example.com";
-  private static final String OFFERED = "PROFILE_SHARE_OFFERED";
+  private static final String OFFERED = "PROFILE_SHARE_REQUESTED";
   private static final String ANSWERED = "PROFILE_SHARE_ANSWERED";
   private static final String ENDED = "PROFILE_SHARE_ENDED";
 
@@ -154,7 +154,8 @@ class SharingNotificationsIT extends AbstractIntegrationTest {
           assertThat(request.snapshot())
               .isEqualTo(
                   document(
-                      new ProfileShareOfferedSnapshot(sam.profile().getName(), Optional.empty())));
+                      new ProfileShareRequestedSnapshot(
+                          sam.profile().getName(), Optional.empty())));
           assertThat(request.expiresAt()).contains(stored.getExpiresAt());
           assertThat(request.latestEventAt()).isEqualTo(offeredAt);
           assertThat(request.resolution()).isEmpty();
@@ -237,7 +238,7 @@ class SharingNotificationsIT extends AbstractIntegrationTest {
     assertThat(requestsAbout(reoffer))
         .allSatisfy(request ->
             assertThat(request.snapshot())
-                .isEqualTo(document(new ProfileShareOfferedSnapshot("Ollie", Optional.empty()))))
+                .isEqualTo(document(new ProfileShareRequestedSnapshot("Ollie", Optional.empty()))))
         .extracting(Row::recipient)
         .containsExactlyInAnyOrder(account(riverside), account(riversideAdmin));
   }
@@ -261,9 +262,9 @@ class SharingNotificationsIT extends AbstractIntegrationTest {
 
     graphql(
         riversideAdmin,
-        "$.data.rejectProfileShare.share.status",
+        "$.data.declineProfileShare.share.status",
         """
-        mutation { rejectProfileShare(input: {shareId: "%s"}) {
+        mutation { declineProfileShare(input: {shareId: "%s"}) {
           share { status } userErrors { __typename } } }
         """
             .formatted(offer));
@@ -290,7 +291,7 @@ class SharingNotificationsIT extends AbstractIntegrationTest {
                       .profileId(sam.profile().getId())
                       .householdId(riverside.household().getId())
                       .status(ProfileShareStatus.PENDING)
-                      .offeredByAccountId(sam.account().getId())
+                      .requestedByAccountId(sam.account().getId())
                       .expiresAt(now.plus(invitationLifetime.invitationLifetime()))
                       .build(),
                   now);
@@ -313,7 +314,7 @@ class SharingNotificationsIT extends AbstractIntegrationTest {
     Outcome<?, ?> outcome =
         switch (answer) {
           case ACCEPTED -> sharing.acceptProfileShare(identityOf(riverside), offer.getId());
-          case REJECTED -> sharing.rejectProfileShare(identityOf(riverside), offer.getId());
+          case DECLINED -> sharing.declineProfileShare(identityOf(riverside), offer.getId());
         };
 
     assertThat(outcome).isInstanceOf(Outcome.Accepted.class);
@@ -326,7 +327,7 @@ class SharingNotificationsIT extends AbstractIntegrationTest {
           assertThat(request.snapshot())
               .isEqualTo(
                   document(
-                      new ProfileShareOfferedSnapshot(
+                      new ProfileShareRequestedSnapshot(
                           sam.profile().getName(), Optional.of(answer))));
         });
   }
@@ -417,7 +418,8 @@ class SharingNotificationsIT extends AbstractIntegrationTest {
           assertThat(request.snapshot())
               .isEqualTo(
                   document(
-                      new ProfileShareOfferedSnapshot(ben.profile().getName(), Optional.empty())));
+                      new ProfileShareRequestedSnapshot(
+                          ben.profile().getName(), Optional.empty())));
         });
     assertThat(answersAbout(offer)).isEmpty();
   }
@@ -575,7 +577,7 @@ class SharingNotificationsIT extends AbstractIntegrationTest {
     var kid = steps.supervised(track(authTestSupport.createHouseholdMemberIdentity(sam)), sam);
     var offer = steps.offer(sam, kid.profile(), riverside);
 
-    var outcome = sharing.rejectProfileShare(identityOf(riversideAdmin), offer.getId());
+    var outcome = sharing.declineProfileShare(identityOf(riversideAdmin), offer.getId());
 
     assertThat(outcome).isInstanceOf(Outcome.Accepted.class);
     assertThat(answersAbout(offer)).extracting(Row::recipient).containsExactly(account(sam));
@@ -590,7 +592,7 @@ class SharingNotificationsIT extends AbstractIntegrationTest {
     var ollie = steps.profileManagedBy("Ollie", sam, sam);
     var offer = steps.offer(serverAdmin, ollie, riverside);
 
-    var outcome = sharing.rejectProfileShare(identityOf(riverside), offer.getId());
+    var outcome = sharing.declineProfileShare(identityOf(riverside), offer.getId());
 
     assertThat(outcome).isInstanceOf(Outcome.Accepted.class);
     assertThat(answersAbout(offer))
@@ -598,7 +600,7 @@ class SharingNotificationsIT extends AbstractIntegrationTest {
             assertThat(news.snapshot())
                 .isEqualTo(
                     answeredByRiverside(
-                        ollie, ProfileShareReader.PROFILE_MANAGER, ProfileShareAnswer.REJECTED)))
+                        ollie, ProfileShareReader.PROFILE_MANAGER, ProfileShareAnswer.DECLINED)))
         .extracting(Row::recipient)
         .containsExactlyInAnyOrder(account(sam), account(serverAdmin));
   }
@@ -667,7 +669,7 @@ class SharingNotificationsIT extends AbstractIntegrationTest {
 
     var told =
         endedInRiverside(
-            sam.profile(), ProfileShareReader.HOUSEHOLD_ADMIN, ProfileShareEndedBy.OFFERING_SIDE);
+            sam.profile(), ProfileShareReader.HOUSEHOLD_ADMIN, ProfileShareEndedBy.PROFILE_SIDE);
     assertThat(endingsAbout(share))
         .extracting(Row::recipient, Row::snapshot)
         .containsExactlyInAnyOrder(
@@ -689,7 +691,7 @@ class SharingNotificationsIT extends AbstractIntegrationTest {
     assertThat(outcome).isInstanceOf(Outcome.Accepted.class);
     var told =
         endedInRiverside(
-            ollie, ProfileShareReader.HOUSEHOLD_ADMIN, ProfileShareEndedBy.OFFERING_SIDE);
+            ollie, ProfileShareReader.HOUSEHOLD_ADMIN, ProfileShareEndedBy.PROFILE_SIDE);
     assertThat(endingsAbout(share))
         .extracting(Row::recipient, Row::snapshot)
         .containsExactlyInAnyOrder(
@@ -789,7 +791,7 @@ class SharingNotificationsIT extends AbstractIntegrationTest {
     assertThat(outcome).isInstanceOf(Outcome.Accepted.class);
     var told =
         endedInRiverside(
-            ollie, ProfileShareReader.HOUSEHOLD_ADMIN, ProfileShareEndedBy.OFFERING_SIDE);
+            ollie, ProfileShareReader.HOUSEHOLD_ADMIN, ProfileShareEndedBy.PROFILE_SIDE);
     assertThat(endingsAbout(share))
         .extracting(Row::recipient, Row::snapshot)
         .containsExactlyInAnyOrder(
@@ -1021,7 +1023,8 @@ class SharingNotificationsIT extends AbstractIntegrationTest {
           assertThat(request.resolution()).contains(resolution);
           assertThat(request.resolvedAt()).contains(stored.getDecidedAt());
           assertThat(request.snapshot())
-              .isEqualTo(document(new ProfileShareOfferedSnapshot(profileName, Optional.empty())));
+              .isEqualTo(
+                  document(new ProfileShareRequestedSnapshot(profileName, Optional.empty())));
         });
   }
 

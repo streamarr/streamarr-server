@@ -64,7 +64,7 @@ permit (
   principal,
   action in
     [Streamarr::Action::"acceptProfileShare",
-     Streamarr::Action::"rejectProfileShare"],
+     Streamarr::Action::"declineProfileShare"],
   resource
 )
 when {

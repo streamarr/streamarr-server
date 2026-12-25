@@ -174,7 +174,7 @@ class AccountLifecycleServiceTest {
             ProfileHouseholdShare.builder()
                 .profileId(mover.getPersonalProfileId())
                 .householdId(destination.getId())
-                .status(ProfileShareStatus.REJECTED)
+                .status(ProfileShareStatus.DECLINED)
                 .build());
 
     assertThat(service.transferAccount(identity(), transferCommand().build()))
@@ -577,7 +577,7 @@ class AccountLifecycleServiceTest {
       DeletionCaller caller, ArtifactBinding binding) {
     var fixture = shareOffer();
     if (binding == ArtifactBinding.ISSUER) {
-      fixture.offeredByAccountId(mover.getId());
+      fixture.requestedByAccountId(mover.getId());
     }
 
     if (binding == ArtifactBinding.PROFILE) {
@@ -932,7 +932,7 @@ class AccountLifecycleServiceTest {
         .profileId(UUID.randomUUID())
         .householdId(UUID.randomUUID())
         .status(ProfileShareStatus.PENDING)
-        .offeredByAccountId(UUID.randomUUID());
+        .requestedByAccountId(UUID.randomUUID());
   }
 
   private enum DeletionCaller {

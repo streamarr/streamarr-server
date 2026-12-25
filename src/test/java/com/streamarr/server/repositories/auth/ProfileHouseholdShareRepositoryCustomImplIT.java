@@ -250,7 +250,7 @@ class ProfileHouseholdShareRepositoryCustomImplIT extends AbstractIntegrationTes
                 .profileId(offerer.profile().getId())
                 .householdId(recipient.household().getId())
                 .status(ProfileShareStatus.PENDING)
-                .offeredByAccountId(offerer.account().getId())
+                .requestedByAccountId(offerer.account().getId())
                 .expiresAt(now.minusSeconds(1))
                 .build());
 

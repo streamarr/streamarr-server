@@ -65,7 +65,7 @@ class ResolveRequestsEventTest {
 
   private ResolveRequestsEvent.ResolveRequestsEventBuilder withdrawn() {
     return ResolveRequestsEvent.builder()
-        .kind(SharingNotificationKinds.PROFILE_SHARE_OFFERED)
+        .kind(SharingNotificationKinds.PROFILE_SHARE_REQUESTED)
         .subject(share)
         .resolution(RequestResolution.WITHDRAWN)
         .at(EVENT);

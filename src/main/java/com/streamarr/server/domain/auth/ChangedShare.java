@@ -17,7 +17,7 @@ public record ChangedShare(
     @NonNull UUID profileId,
     @NonNull UUID householdId,
     @NonNull ProfileShareStatus status,
-    @NonNull Optional<UUID> offeredByAccountId,
+    @NonNull Optional<UUID> requestedByAccountId,
     @NonNull Optional<Instant> expiresAt) {
 
   public static ChangedShare of(ProfileHouseholdShare share) {
@@ -26,7 +26,7 @@ public record ChangedShare(
         .profileId(share.getProfileId())
         .householdId(share.getHouseholdId())
         .status(share.getStatus())
-        .offeredByAccountId(Optional.ofNullable(share.getOfferedByAccountId()))
+        .requestedByAccountId(Optional.ofNullable(share.getRequestedByAccountId()))
         .expiresAt(Optional.ofNullable(share.getExpiresAt()))
         .build();
   }
@@ -35,7 +35,7 @@ public record ChangedShare(
   // Lombok builder defaults — its generated setters assign them
   @SuppressWarnings({"java:S1068", "java:S9438"})
   public static class ChangedShareBuilder {
-    private Optional<UUID> offeredByAccountId = Optional.empty();
+    private Optional<UUID> requestedByAccountId = Optional.empty();
     private Optional<Instant> expiresAt = Optional.empty();
   }
 }

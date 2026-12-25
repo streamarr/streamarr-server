@@ -55,7 +55,7 @@ class SpecifiedOnlyKindsSchemaFitTest {
     assertThat(schema.getImplementations(interfaceOf(schema, "RequestNotification")))
         .extracting(GraphQLObjectType::getName)
         .containsExactlyInAnyOrder(
-            "ProfileShareOfferedNotification", "ProfileManagerInvitationReceivedNotification");
+            "ProfileShareRequestedNotification", "ProfileManagerInvitationReceivedNotification");
   }
 
   @Test

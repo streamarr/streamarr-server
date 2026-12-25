@@ -410,7 +410,7 @@ public class UserAccountRepositoryCustomImpl implements UserAccountRepositoryCus
             .ACCOUNT_ID
             .eq(accountId)
             .or(PROFILE_MANAGER.PROFILE_ID.eq(personalProfileId)));
-    var offeredShares = PROFILE_HOUSEHOLD_SHARE.OFFERED_BY_ACCOUNT_ID.eq(accountId);
+    var offeredShares = PROFILE_HOUSEHOLD_SHARE.REQUESTED_BY_ACCOUNT_ID.eq(accountId);
     lockInOrder(PROFILE_HOUSEHOLD_SHARE.ID, profileRows.shares().or(offeredShares));
     lockInOrder(
         DEVICE_REGISTRATION.ID,

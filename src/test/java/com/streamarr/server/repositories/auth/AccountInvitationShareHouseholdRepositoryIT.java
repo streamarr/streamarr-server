@@ -4,7 +4,7 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 import com.streamarr.server.AbstractIntegrationTest;
 import com.streamarr.server.domain.auth.AccountInvitation;
-import com.streamarr.server.domain.auth.AccountInvitationReoffer;
+import com.streamarr.server.domain.auth.AccountInvitationShareHousehold;
 import com.streamarr.server.domain.auth.Household;
 import com.streamarr.server.domain.auth.HouseholdRole;
 import com.streamarr.server.domain.auth.ProfileKind;
@@ -21,11 +21,11 @@ import org.springframework.transaction.annotation.Transactional;
 @Tag("IntegrationTest")
 @DisplayName("Account Invitation Reoffer Repository Integration Tests")
 @Transactional
-class AccountInvitationReofferRepositoryIT extends AbstractIntegrationTest {
+class AccountInvitationShareHouseholdRepositoryIT extends AbstractIntegrationTest {
 
   @Autowired private HouseholdRepository householdRepository;
   @Autowired private AccountInvitationRepository invitationRepository;
-  @Autowired private AccountInvitationReofferRepository reofferRepository;
+  @Autowired private AccountInvitationShareHouseholdRepository shareHouseholdRepository;
 
   @Test
   @DisplayName("Should reject a duplicate Household when saving invitation reoffers")
@@ -44,18 +44,18 @@ class AccountInvitationReofferRepositoryIT extends AbstractIntegrationTest {
                 .expiresAt(Instant.now().plusSeconds(3600))
                 .publicId("reoffer-constraint")
                 .build());
-    reofferRepository.saveAndFlush(reoffer(invitation, household));
+    shareHouseholdRepository.saveAndFlush(reoffer(invitation, household));
     var duplicateReoffer = reoffer(invitation, household);
 
-    assertThatThrownBy(() -> reofferRepository.saveAndFlush(duplicateReoffer))
+    assertThatThrownBy(() -> shareHouseholdRepository.saveAndFlush(duplicateReoffer))
         .isInstanceOf(DataIntegrityViolationException.class)
         .rootCause()
-        .hasMessageContaining("uq_account_invitation_reoffer_household");
+        .hasMessageContaining("uq_account_invitation_share_household_household");
   }
 
-  private static AccountInvitationReoffer reoffer(
+  private static AccountInvitationShareHousehold reoffer(
       AccountInvitation invitation, Household household) {
-    return AccountInvitationReoffer.builder()
+    return AccountInvitationShareHousehold.builder()
         .invitationId(invitation.getId())
         .householdId(household.getId())
         .householdName(household.getName())

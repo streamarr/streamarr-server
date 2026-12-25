@@ -138,7 +138,7 @@ class ProfileHouseholdGuardLockingIT extends AbstractIntegrationTest {
             .profileId(profileId)
             .householdId(householdId)
             .status(ProfileShareStatus.PENDING)
-            .offeredByAccountId(offererAccountId)
+            .requestedByAccountId(offererAccountId)
             .expiresAt(Instant.now().plus(Duration.ofDays(7)))
             .build());
   }

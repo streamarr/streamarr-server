@@ -49,7 +49,7 @@ public class ProfileHouseholdShareRepositoryCustomImpl
           PROFILE_HOUSEHOLD_SHARE.PROFILE_ID,
           PROFILE_HOUSEHOLD_SHARE.HOUSEHOLD_ID,
           PROFILE_HOUSEHOLD_SHARE.STATUS,
-          PROFILE_HOUSEHOLD_SHARE.OFFERED_BY_ACCOUNT_ID,
+          PROFILE_HOUSEHOLD_SHARE.REQUESTED_BY_ACCOUNT_ID,
           PROFILE_HOUSEHOLD_SHARE.EXPIRES_AT);
 
   private static final Keyset<OffsetDateTime> BY_CREATION =
@@ -95,7 +95,7 @@ public class ProfileHouseholdShareRepositoryCustomImpl
     var nowUtc = now.atOffset(ZoneOffset.UTC);
     return invalidatePending(
         PROFILE_HOUSEHOLD_SHARE
-            .OFFERED_BY_ACCOUNT_ID
+            .REQUESTED_BY_ACCOUNT_ID
             .eq(offererAccountId)
             .and(unexpiredAt(val(nowUtc))),
         reason,
@@ -124,7 +124,7 @@ public class ProfileHouseholdShareRepositoryCustomImpl
         .profileId(shareRecord.getProfileId())
         .householdId(shareRecord.getHouseholdId())
         .status(domainStatusOf(shareRecord.getStatus()))
-        .offeredByAccountId(Optional.ofNullable(shareRecord.getOfferedByAccountId()))
+        .requestedByAccountId(Optional.ofNullable(shareRecord.getRequestedByAccountId()))
         .expiresAt(Optional.ofNullable(shareRecord.getExpiresAt()).map(OffsetDateTime::toInstant))
         .build();
   }
@@ -271,7 +271,7 @@ public class ProfileHouseholdShareRepositoryCustomImpl
 
   @Override
   public Optional<ChangedShare> tryDeclinePending(UUID shareId, Instant now) {
-    return tryResolvePending(shareId, ProfileShareStatus.REJECTED, now);
+    return tryResolvePending(shareId, ProfileShareStatus.DECLINED, now);
   }
 
   @Override
@@ -416,7 +416,7 @@ public class ProfileHouseholdShareRepositoryCustomImpl
             PROFILE_HOUSEHOLD_SHARE
                 .PROFILE_ID
                 .eq(profileId)
-                .and(PROFILE_HOUSEHOLD_SHARE.OFFERED_BY_ACCOUNT_ID.eq(offererAccountId)),
+                .and(PROFILE_HOUSEHOLD_SHARE.REQUESTED_BY_ACCOUNT_ID.eq(offererAccountId)),
             reason,
             now));
   }

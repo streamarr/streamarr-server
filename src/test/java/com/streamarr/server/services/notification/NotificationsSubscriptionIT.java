@@ -258,14 +258,14 @@ class NotificationsSubscriptionIT extends AbstractIntegrationTest {
     var offer = steps.offer(sam, kai(), riverside);
     var made = nextChange(socket);
     assertMatchesAFreshQuery(made, riversideAdmin);
-    sharing.rejectProfileShare(authTestSupport.identityOf(riverside), offer.getId());
+    sharing.declineProfileShare(authTestSupport.identityOf(riverside), offer.getId());
     var resolved = nextChange(socket);
 
     var request = requestFor(riversideAdmin, offer);
     assertThat(made.path("unreadNotificationCount").asInt()).isEqualTo(1);
     assertThat(changedId(made)).isEqualTo(request.id().toString());
     assertThat(nodeOf(made).path("__typename").asString())
-        .isEqualTo("ProfileShareOfferedNotification");
+        .isEqualTo("ProfileShareRequestedNotification");
     assertThat(nodeOf(made).path("unread").asBoolean()).isTrue();
     assertThat(onlyChange(made).path("cursor").asString()).isNotEmpty();
     assertThat(resolved.path("unreadNotificationCount").asInt()).isZero();
@@ -582,7 +582,7 @@ class NotificationsSubscriptionIT extends AbstractIntegrationTest {
             node -> node.path("__typename").asString(), node -> node.path("unread").asBoolean())
         .containsExactlyInAnyOrder(
             tuple("ProfileShareEndedNotification", true),
-            tuple("ProfileShareOfferedNotification", true));
+            tuple("ProfileShareRequestedNotification", true));
     assertMatchesAFreshQuery(endedAndReoffered, riversideAdmin);
     assertWithdrawn(nextChange(waitedOn), brook, waiting);
   }
@@ -1136,7 +1136,7 @@ class NotificationsSubscriptionIT extends AbstractIntegrationTest {
   @DisplayName("Should deliver nothing when the recipient marks a request that was decided")
   void shouldDeliverNothingWhenTheRecipientMarksARequestThatWasDecided() throws Exception {
     var offer = steps.offer(sam, kai(), riverside);
-    sharing.rejectProfileShare(authTestSupport.identityOf(riverside), offer.getId());
+    sharing.declineProfileShare(authTestSupport.identityOf(riverside), offer.getId());
     var decided = requestFor(riversideAdmin, offer);
     var socket = subscribedSocket(authTestSupport.accountBearer(riversideAdmin));
 

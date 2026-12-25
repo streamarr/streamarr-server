@@ -189,12 +189,12 @@ class ProfileSharingEndpointsIT extends AbstractIntegrationTest {
     graphql(
             authTestSupport.accountBearer(host),
             """
-            mutation { rejectProfileShare(input: {shareId: "%s"}) {
+            mutation { declineProfileShare(input: {shareId: "%s"}) {
               share { status } userErrors { __typename } } }
             """
                 .formatted(shareId))
         .andExpect(status().isOk())
-        .andExpect(jsonPath("$.data.rejectProfileShare.share.status").value("REJECTED"));
+        .andExpect(jsonPath("$.data.declineProfileShare.share.status").value("DECLINED"));
 
     graphql(authTestSupport.accountBearer(host), hostsList)
         .andExpect(status().isOk())
@@ -203,7 +203,7 @@ class ProfileSharingEndpointsIT extends AbstractIntegrationTest {
     graphql(
             authTestSupport.accountBearer(owner),
             """
-            query { profileShares(profileId: "%s", statuses: [REJECTED]) {
+            query { profileShares(profileId: "%s", statuses: [DECLINED]) {
               edges { node { id household { name } } } } }
             """
                 .formatted(offered.getProfileId()))
@@ -585,12 +585,12 @@ class ProfileSharingEndpointsIT extends AbstractIntegrationTest {
     graphql(
             authTestSupport.accountBearer(host),
             """
-            mutation { rejectProfileShare(input: {shareId: "%s"}) {
+            mutation { declineProfileShare(input: {shareId: "%s"}) {
               share { status } userErrors { __typename } } }
             """
                 .formatted(shareId))
         .andExpect(status().isOk())
-        .andExpect(jsonPath("$.data.rejectProfileShare.share.status").value("REJECTED"));
+        .andExpect(jsonPath("$.data.declineProfileShare.share.status").value("DECLINED"));
 
     var whileKept = hostAnswersFor(shareId);
     graphql(
@@ -627,15 +627,15 @@ class ProfileSharingEndpointsIT extends AbstractIntegrationTest {
                   .profileId(visitor)
                   .householdId(elsewhere.household().getId())
                   .status(ProfileShareStatus.PENDING)
-                  .offeredByAccountId(owner.account().getId())
+                  .requestedByAccountId(owner.account().getId())
                   .expiresAt(Instant.now().plus(Duration.ofDays(1))));
       var declined =
           savedShare(
               ProfileHouseholdShare.builder()
                   .profileId(visitor)
                   .householdId(elsewhere.household().getId())
-                  .status(ProfileShareStatus.REJECTED)
-                  .offeredByAccountId(owner.account().getId()));
+                  .status(ProfileShareStatus.DECLINED)
+                  .requestedByAccountId(owner.account().getId()));
       savedShare(
           ProfileHouseholdShare.builder()
               .profileId(visitor)
@@ -727,7 +727,7 @@ class ProfileSharingEndpointsIT extends AbstractIntegrationTest {
     var answers = new ArrayList<String>();
     for (var verb :
         List.of(
-            "acceptProfileShare", "rejectProfileShare", "cancelProfileShare", "endProfileShare")) {
+            "acceptProfileShare", "declineProfileShare", "cancelProfileShare", "endProfileShare")) {
       answers.add(answerOf(host, verb, shareId));
     }
 
@@ -767,12 +767,12 @@ class ProfileSharingEndpointsIT extends AbstractIntegrationTest {
     graphql(
             authTestSupport.accountBearer(host),
             """
-            mutation { rejectProfileShare(input: {shareId: "%s"}) {
+            mutation { declineProfileShare(input: {shareId: "%s"}) {
               share { status } userErrors { __typename } } }
             """
                 .formatted(shareId))
         .andExpect(status().isOk())
-        .andExpect(jsonPath("$.data.rejectProfileShare.share.status").value("REJECTED"));
+        .andExpect(jsonPath("$.data.declineProfileShare.share.status").value("DECLINED"));
 
     graphql(
             authTestSupport.accountBearer(owner),
@@ -818,7 +818,7 @@ class ProfileSharingEndpointsIT extends AbstractIntegrationTest {
                 graphql(
                         bearer,
                         """
-                        mutation { rejectProfileShare(input: {shareId: "%s"}) {
+                        mutation { declineProfileShare(input: {shareId: "%s"}) {
                           share { status } userErrors { __typename } } }
                         """
                             .formatted(shareId))
@@ -830,10 +830,10 @@ class ProfileSharingEndpointsIT extends AbstractIntegrationTest {
     var results =
         List.of(
             mutationResult(responses.getFirst(), "acceptProfileShare"),
-            mutationResult(responses.getLast(), "rejectProfileShare"));
+            mutationResult(responses.getLast(), "declineProfileShare"));
     var decided = shareRepository.findById(shareId).orElseThrow().getStatus();
     assertThat(results).extracting(MutationResult::accepted).containsExactlyInAnyOrder(true, false);
-    assertThat(decided).isIn(ProfileShareStatus.ACTIVE, ProfileShareStatus.REJECTED);
+    assertThat(decided).isIn(ProfileShareStatus.ACTIVE, ProfileShareStatus.DECLINED);
     // The loser answers as the share now reads to the Household: an active share that is no longer
     // pending, or a rejected offer that it no longer sees at all.
     assertThat(results)
@@ -897,7 +897,7 @@ class ProfileSharingEndpointsIT extends AbstractIntegrationTest {
                 graphql(
                         bearer,
                         """
-                        mutation { rejectProfileShare(input: {shareId: "%s"}) {
+                        mutation { declineProfileShare(input: {shareId: "%s"}) {
                           share { status } userErrors { __typename } } }
                         """
                             .formatted(shareId))
@@ -906,7 +906,7 @@ class ProfileSharingEndpointsIT extends AbstractIntegrationTest {
                     .getResponse()
                     .getContentAsString());
 
-    assertThat(mutationResult(response, "rejectProfileShare").errorType())
+    assertThat(mutationResult(response, "declineProfileShare").errorType())
         .as("rejection in %s", response)
         .isEqualTo("ShareNotFoundError");
   }
@@ -1477,12 +1477,12 @@ class ProfileSharingEndpointsIT extends AbstractIntegrationTest {
       graphql(
               authTestSupport.accountBearer(declinedHost),
               """
-              mutation { rejectProfileShare(input: {shareId: "%s"}) {
+              mutation { declineProfileShare(input: {shareId: "%s"}) {
                 share { status } userErrors { __typename } } }
               """
                   .formatted(declined))
           .andExpect(status().isOk())
-          .andExpect(jsonPath("$.data.rejectProfileShare.share.status").value("REJECTED"));
+          .andExpect(jsonPath("$.data.declineProfileShare.share.status").value("DECLINED"));
 
       graphql(
               authTestSupport.accountBearer(owner),
@@ -1519,19 +1519,19 @@ class ProfileSharingEndpointsIT extends AbstractIntegrationTest {
     graphql(
             authTestSupport.accountBearer(host),
             """
-            mutation { rejectProfileShare(input: {shareId: "%s"}) {
+            mutation { declineProfileShare(input: {shareId: "%s"}) {
               share { status } userErrors { __typename } } }
             """
                 .formatted(shareId))
         .andExpect(status().isOk())
-        .andExpect(jsonPath("$.data.rejectProfileShare.share.status").value("REJECTED"));
+        .andExpect(jsonPath("$.data.declineProfileShare.share.status").value("DECLINED"));
     var lists =
         """
         query {
           every: householdShares(householdId: "%1$s") { edges { node { id status } } }
           live: householdShares(householdId: "%1$s", statuses: [PENDING, ACTIVE]) {
             edges { node { id status } } }
-          declined: householdShares(householdId: "%1$s", statuses: [REJECTED]) {
+          declined: householdShares(householdId: "%1$s", statuses: [DECLINED]) {
             edges { node { id } } }
         }
         """
@@ -1544,7 +1544,7 @@ class ProfileSharingEndpointsIT extends AbstractIntegrationTest {
           .andExpect(
               jsonPath(
                   "$.data.every.edges[?(@.node.id == '%s')].node.status".formatted(shareId),
-                  contains("REJECTED")))
+                  contains("DECLINED")))
           .andExpect(jsonPath("$.data.live.edges[*].node.status", everyItem(is("ACTIVE"))))
           .andExpect(jsonPath("$.data.declined.edges[*].node.id", contains(shareId)));
     } finally {
@@ -1854,7 +1854,7 @@ class ProfileSharingEndpointsIT extends AbstractIntegrationTest {
   @Test
   @DisplayName("Should answer share-not-found when a ServerAdmin rejects a missing share")
   void shouldAnswerShareNotFoundWhenServerAdminRejectsMissingShare() throws Exception {
-    decideMissingShareAsServerAdmin("rejectProfileShare");
+    decideMissingShareAsServerAdmin("declineProfileShare");
   }
 
   @Test
@@ -2048,7 +2048,7 @@ class ProfileSharingEndpointsIT extends AbstractIntegrationTest {
                 .profileId(orphan.getId())
                 .householdId(host.household().getId())
                 .status(ProfileShareStatus.PENDING)
-                .offeredByAccountId(owner.account().getId())
+                .requestedByAccountId(owner.account().getId())
                 .expiresAt(Instant.now().minusSeconds(1))
                 .build()));
 

@@ -124,7 +124,7 @@ class ProfileShareLifecycleTest {
         shares.save(
             pending(UUID.randomUUID())
                 .householdId(offer.getHouseholdId())
-                .status(ProfileShareStatus.REJECTED)
+                .status(ProfileShareStatus.DECLINED)
                 .build());
     var lapsed =
         shares.save(
@@ -169,7 +169,7 @@ class ProfileShareLifecycleTest {
         .singleElement()
         .satisfies(announced -> {
           assertThat(announced.changedAt()).contains(NOW);
-          assertThat(announced.share().offeredByAccountId()).contains(offerer);
+          assertThat(announced.share().requestedByAccountId()).contains(offerer);
           assertThat(announced.share().expiresAt()).contains(share.getExpiresAt());
         });
   }
@@ -184,7 +184,7 @@ class ProfileShareLifecycleTest {
                 ProfileShareStatus.PENDING,
                 (lifecycle, share) -> {
                   var offer =
-                      pending(share.getOfferedByAccountId()).expiresAt(share.getExpiresAt());
+                      pending(share.getRequestedByAccountId()).expiresAt(share.getExpiresAt());
                   lifecycle.create(offer.build(), NOW);
                 })));
   }
@@ -246,7 +246,7 @@ class ProfileShareLifecycleTest {
             ProfileShareStatus.PENDING,
             (lifecycle, share) ->
                 lifecycle.invalidatePendingOffersByProfileIdAndOffererAccountId(
-                    share.getProfileId(), share.getOfferedByAccountId(), REASON, NOW)));
+                    share.getProfileId(), share.getRequestedByAccountId(), REASON, NOW)));
   }
 
   private static Arguments write(
@@ -341,7 +341,7 @@ class ProfileShareLifecycleTest {
         shares.save(
             pending(UUID.randomUUID())
                 .householdId(offer.getHouseholdId())
-                .status(ProfileShareStatus.REJECTED)
+                .status(ProfileShareStatus.DECLINED)
                 .build());
     shares.save(pending(UUID.randomUUID()).build());
 
@@ -362,7 +362,7 @@ class ProfileShareLifecycleTest {
         shares.save(
             pending(UUID.randomUUID())
                 .profileId(profileId)
-                .status(ProfileShareStatus.REJECTED)
+                .status(ProfileShareStatus.DECLINED)
                 .build());
     shares.save(pending(UUID.randomUUID()).profileId(profileId).build());
     shares.save(pending(UUID.randomUUID()).householdId(joined.getHouseholdId()).build());
@@ -391,7 +391,7 @@ class ProfileShareLifecycleTest {
 
   @ParameterizedTest(name = "{0}")
   @MethodSource("answers")
-  @DisplayName("Should announce the Account that answered when an offer is accepted or rejected")
+  @DisplayName("Should announce the Account that answered when an offer is accepted or declined")
   void shouldAnnounceTheAccountThatAnsweredWhenAnOfferIsAcceptedOrRejected(
       String answer,
       ProfileShareStatus before,
@@ -456,7 +456,7 @@ class ProfileShareLifecycleTest {
     lifecycle.invalidatePendingByHouseholdId(intoTheHousehold.getHouseholdId(), REASON, NOW);
     lifecycle.invalidatePendingOffersByProfileIdAndOffererAccountId(
         ofTheLeavingManager.getProfileId(),
-        ofTheLeavingManager.getOfferedByAccountId(),
+        ofTheLeavingManager.getRequestedByAccountId(),
         REASON,
         NOW);
     lifecycle.invalidatePendingOfferedBy(offerer, REASON, NOW);
@@ -537,7 +537,7 @@ class ProfileShareLifecycleTest {
         .profileId(UUID.randomUUID())
         .householdId(UUID.randomUUID())
         .status(ProfileShareStatus.PENDING)
-        .offeredByAccountId(offerer)
+        .requestedByAccountId(offerer)
         .expiresAt(NOW.plusSeconds(3600));
   }
 }

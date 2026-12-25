@@ -6,7 +6,7 @@ enum ProfileShareStatus {
     "The Profile is available in the Household."
     ACTIVE
     "Declined by the target Household."
-    REJECTED
+    DECLINED
     "Withdrawn by the offerer, or replaced by a newer offer."
     CANCELED
     "Timed out before a decision."
@@ -240,16 +240,16 @@ union AcceptProfileShareError =
   | RestrictedProfileRequiresHouseholdAdminError
   | ShareNameConflictError
 
-input RejectProfileShareInput {
+input DeclineProfileShareInput {
     shareId: ID!
 }
 
-type RejectProfileSharePayload {
+type DeclineProfileSharePayload {
     share: ProfileShare
-    userErrors: [RejectProfileShareError!]!
+    userErrors: [DeclineProfileShareError!]!
 }
 
-union RejectProfileShareError = ShareNotFoundError | ShareNotPendingError
+union DeclineProfileShareError = ShareNotFoundError | ShareNotPendingError
 
 input CancelProfileShareInput {
     shareId: ID!

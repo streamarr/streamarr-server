@@ -8,7 +8,7 @@ import static org.awaitility.Awaitility.await;
 import com.streamarr.server.AbstractIntegrationTest;
 import com.streamarr.server.domain.auth.AccountInvitation;
 import com.streamarr.server.domain.auth.AccountInvitationMode;
-import com.streamarr.server.domain.auth.AccountInvitationReoffer;
+import com.streamarr.server.domain.auth.AccountInvitationShareHousehold;
 import com.streamarr.server.domain.auth.AccountInvitationStatus;
 import com.streamarr.server.domain.auth.AuthSession;
 import com.streamarr.server.domain.auth.HouseholdRole;
@@ -21,8 +21,8 @@ import com.streamarr.server.domain.pagination.Row;
 import com.streamarr.server.exceptions.InvalidOneTimeCodeException;
 import com.streamarr.server.fixtures.PaginationFixture;
 import com.streamarr.server.fixtures.ProfileFixture;
-import com.streamarr.server.repositories.auth.AccountInvitationReofferRepository;
 import com.streamarr.server.repositories.auth.AccountInvitationRepository;
+import com.streamarr.server.repositories.auth.AccountInvitationShareHouseholdRepository;
 import com.streamarr.server.repositories.auth.AuthSessionRepository;
 import com.streamarr.server.repositories.auth.ProfileHouseholdShareRepository;
 import com.streamarr.server.repositories.auth.ProfileManagerRepository;
@@ -89,7 +89,7 @@ class AccountInvitationLinkConcurrencyIT extends AbstractIntegrationTest {
   @Autowired private SessionContextService sessionContextService;
   @Autowired private AuthTestSupport authTestSupport;
   @Autowired private AccountInvitationRepository invitationRepository;
-  @Autowired private AccountInvitationReofferRepository reofferRepository;
+  @Autowired private AccountInvitationShareHouseholdRepository shareHouseholdRepository;
   @Autowired private AuthSessionRepository sessionRepository;
   @Autowired private UserAccountRepository accountRepository;
   @Autowired private ProfileRepository profileRepository;
@@ -198,7 +198,7 @@ class AccountInvitationLinkConcurrencyIT extends AbstractIntegrationTest {
     var visit = activeShare(orphan, targetAdmin.household().getId());
     var command =
         linkInvitationCommand(orphan, STALE_REOFFER_EMAIL).toBuilder()
-            .reofferHouseholdIds(List.of(targetAdmin.household().getId()))
+            .householdIdsToRequestAgain(List.of(targetAdmin.household().getId()))
             .build();
 
     try (var issuanceLock = holdInvitationIssuanceLock(STALE_REOFFER_EMAIL);
@@ -222,7 +222,7 @@ class AccountInvitationLinkConcurrencyIT extends AbstractIntegrationTest {
       }
 
       assertThat(rejectionOf(issuance.get(15, TimeUnit.SECONDS)))
-          .isInstanceOf(CredentialRejections.ReofferHouseholdNotShared.class);
+          .isInstanceOf(CredentialRejections.HouseholdToRequestAgainNotShared.class);
     }
   }
 
@@ -241,7 +241,7 @@ class AccountInvitationLinkConcurrencyIT extends AbstractIntegrationTest {
                     .recipientEmail(REMOVED_REOFFER_EMAIL)
                     .householdRole(HouseholdRole.MEMBER)
                     .profileId(orphan.getId())
-                    .reofferHouseholdIds(List.of(targetHouseholdId))
+                    .householdIdsToRequestAgain(List.of(targetHouseholdId))
                     .build()));
     accepted(profileSharingService.endProfileShare(accountIdentity(targetAdmin), visit.getId()));
     activeShare(orphan, targetHouseholdId);
@@ -251,7 +251,7 @@ class AccountInvitationLinkConcurrencyIT extends AbstractIntegrationTest {
             InvitationCodeCommand.builder().code(issued.code()).ipAddress("192.0.2.30").build());
     invitationService.accept(acceptCommand(issued.code()));
 
-    assertThat(preview.profileShareOfferTargets()).isEmpty();
+    assertThat(preview.householdsToRequestAgain()).isEmpty();
     assertThat(shareRepository.findByProfileId(orphan.getId()))
         .filteredOn(share -> share.getHouseholdId().equals(targetHouseholdId))
         .extracting(ProfileHouseholdShare::getStatus)
@@ -367,7 +367,7 @@ class AccountInvitationLinkConcurrencyIT extends AbstractIntegrationTest {
                 .recipientEmail(DUPLICATE_REOFFER_EMAIL)
                 .householdRole(HouseholdRole.MEMBER)
                 .profileId(orphan.getId())
-                .reofferHouseholdIds(List.of(targetHouseholdId, targetHouseholdId))
+                .householdIdsToRequestAgain(List.of(targetHouseholdId, targetHouseholdId))
                 .build());
     var code =
         outcome.fold(
@@ -401,7 +401,7 @@ class AccountInvitationLinkConcurrencyIT extends AbstractIntegrationTest {
                     .recipientEmail(RESTRICTED_REOFFER_EMAIL)
                     .householdRole(HouseholdRole.MEMBER)
                     .profileId(orphan.getId())
-                    .reofferHouseholdIds(List.of(targetHouseholdId))
+                    .householdIdsToRequestAgain(List.of(targetHouseholdId))
                     .build()));
 
     invitationService.accept(acceptCommand(issued.code()));
@@ -550,7 +550,7 @@ class AccountInvitationLinkConcurrencyIT extends AbstractIntegrationTest {
                 .profileId(orphan.getId())
                 .householdId(targetAdmin.household().getId())
                 .status(ProfileShareStatus.PENDING)
-                .offeredByAccountId(sourceAdmin.account().getId())
+                .requestedByAccountId(sourceAdmin.account().getId())
                 .expiresAt(now.minus(Duration.ofHours(1)))
                 .build());
     var winnerCode = pendingLinkInvitation(orphan, HISTORY_WINNER_EMAIL);
@@ -593,7 +593,7 @@ class AccountInvitationLinkConcurrencyIT extends AbstractIntegrationTest {
                 .profileId(orphan.getId())
                 .householdId(sourceAdmin.household().getId())
                 .status(ProfileShareStatus.PENDING)
-                .offeredByAccountId(sourceAdmin.account().getId())
+                .requestedByAccountId(sourceAdmin.account().getId())
                 .expiresAt(Instant.now().minus(Duration.ofHours(1)))
                 .build());
     var code = pendingLinkInvitation(orphan, EXPIRED_HOME_EMAIL);
@@ -622,7 +622,7 @@ class AccountInvitationLinkConcurrencyIT extends AbstractIntegrationTest {
                 .profileId(orphan.getId())
                 .householdId(targetHouseholdId)
                 .status(ProfileShareStatus.PENDING)
-                .offeredByAccountId(sourceAdmin.account().getId())
+                .requestedByAccountId(sourceAdmin.account().getId())
                 .expiresAt(Instant.now().minus(Duration.ofHours(1)))
                 .build());
     var code = pendingLinkInvitation(orphan, EXPIRED_REOFFER_EMAIL);
@@ -631,8 +631,8 @@ class AccountInvitationLinkConcurrencyIT extends AbstractIntegrationTest {
             .filter(candidate -> candidate.getRecipientEmail().equals(EXPIRED_REOFFER_EMAIL))
             .findFirst()
             .orElseThrow();
-    reofferRepository.saveAndFlush(
-        AccountInvitationReoffer.builder()
+    shareHouseholdRepository.saveAndFlush(
+        AccountInvitationShareHousehold.builder()
             .invitationId(invitation.getId())
             .householdId(targetHouseholdId)
             .householdName(targetAdmin.household().getName())
@@ -698,7 +698,7 @@ class AccountInvitationLinkConcurrencyIT extends AbstractIntegrationTest {
             .profileId(profile.getId())
             .householdId(householdId)
             .status(ProfileShareStatus.PENDING)
-            .offeredByAccountId(sourceAdmin.account().getId())
+            .requestedByAccountId(sourceAdmin.account().getId())
             .expiresAt(Instant.now().plus(Duration.ofDays(7)))
             .build());
   }

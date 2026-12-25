@@ -709,7 +709,7 @@ class ProfileManagerAdministrationServiceTest {
                 .profileId(orphan.getId())
                 .householdId(UUID.randomUUID())
                 .status(ProfileShareStatus.PENDING)
-                .offeredByAccountId(recipient.getId())
+                .requestedByAccountId(recipient.getId())
                 .expiresAt(NOW.plusSeconds(3600))
                 .build());
 
@@ -776,7 +776,7 @@ class ProfileManagerAdministrationServiceTest {
                 .profileId(personal.getId())
                 .householdId(UUID.randomUUID())
                 .status(ProfileShareStatus.PENDING)
-                .offeredByAccountId(recipient.getId())
+                .requestedByAccountId(recipient.getId())
                 .expiresAt(NOW.plusSeconds(3600))
                 .build());
 

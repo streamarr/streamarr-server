@@ -17,7 +17,6 @@ import com.streamarr.server.domain.streaming.VideoQuality;
 import com.streamarr.server.fakes.FakeSegmentStore;
 import com.streamarr.server.fakes.FakeTranscodeExecutor;
 import com.streamarr.server.fixtures.ProbeFixture;
-import com.streamarr.server.fixtures.UpgradeDatabase;
 import com.streamarr.server.repositories.media.MediaFileContainerInfoRepository;
 import com.streamarr.server.services.events.library.ScanEndedEvent;
 import com.streamarr.server.services.streaming.JobAttemptControl;
@@ -26,20 +25,15 @@ import com.streamarr.server.services.streaming.PlaybackAuthorityGate;
 import com.streamarr.server.services.streaming.SegmentStore;
 import com.streamarr.server.services.streaming.StreamingService;
 import com.streamarr.server.services.streaming.probe.ProbeCapacitySource;
-import java.sql.SQLException;
+import com.streamarr.server.support.UpgradeDatabaseConfiguration;
 import java.time.Clock;
 import java.time.Duration;
 import java.util.OptionalDouble;
 import java.util.UUID;
 import java.util.concurrent.Semaphore;
 import java.util.concurrent.TimeUnit;
-import javax.sql.DataSource;
 import org.springframework.beans.factory.annotation.Autowired;
-import org.springframework.boot.flyway.autoconfigure.FlywayDataSource;
-import org.springframework.boot.jdbc.autoconfigure.JdbcConnectionDetails;
-import org.springframework.boot.test.context.TestConfiguration;
 import org.springframework.context.ApplicationContext;
-import org.springframework.context.annotation.Bean;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.test.context.bean.override.convention.TestBean;
 import org.springframework.transaction.event.TransactionPhase;
@@ -165,24 +159,6 @@ abstract class AbstractProbeUpgradeIntegrationTest extends AbstractIntegrationTe
       assertThat(ends.tryAcquire(count, TIMEOUT_SECONDS, TimeUnit.SECONDS))
           .as("%d more %s ended", count, what)
           .isTrue();
-    }
-  }
-
-  @TestConfiguration(proxyBeanMethods = false)
-  static class UpgradeDatabaseConfiguration {
-
-    // A database of its own gives the startup the schema that the old results were stored under,
-    // without hand-built copies of historical tables, and keeps the other test classes' files out
-    // of the startup re-scan.
-    @Bean
-    UpgradeDatabase upgradeDatabase(JdbcConnectionDetails connectionDetails) throws SQLException {
-      return UpgradeDatabase.create(connectionDetails);
-    }
-
-    @Bean
-    @FlywayDataSource
-    DataSource dataSource(UpgradeDatabase database) {
-      return database.dataSource();
     }
   }
 }

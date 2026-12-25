@@ -293,8 +293,8 @@ enum Action {
       Authorizes.WRITE,
       FactRequirement.LIVE_PRINCIPAL_AUTHORITY,
       FactRequirement.SHARE_FACTS),
-  REJECT_PROFILE_SHARE(
-      "rejectProfileShare",
+  DECLINE_PROFILE_SHARE(
+      "declineProfileShare",
       ResourceKind.SHARE,
       Authorizes.WRITE,
       FactRequirement.LIVE_PRINCIPAL_AUTHORITY,

@@ -5,7 +5,7 @@ package com.streamarr.server.jooq.generated;
 
 
 import com.streamarr.server.jooq.generated.tables.AccountInvitation;
-import com.streamarr.server.jooq.generated.tables.AccountInvitationReoffer;
+import com.streamarr.server.jooq.generated.tables.AccountInvitationShareHousehold;
 import com.streamarr.server.jooq.generated.tables.ArtworkRequest;
 import com.streamarr.server.jooq.generated.tables.AuthSession;
 import com.streamarr.server.jooq.generated.tables.BaseCollectable;
@@ -120,7 +120,7 @@ public class Public extends SchemaImpl {
     public final List<Table<?>> getTables() {
         return Arrays.asList(
             AccountInvitation.ACCOUNT_INVITATION,
-            AccountInvitationReoffer.ACCOUNT_INVITATION_REOFFER,
+            AccountInvitationShareHousehold.ACCOUNT_INVITATION_SHARE_HOUSEHOLD,
             ArtworkRequest.ARTWORK_REQUEST,
             AuthSession.AUTH_SESSION,
             BaseCollectable.BASE_COLLECTABLE,

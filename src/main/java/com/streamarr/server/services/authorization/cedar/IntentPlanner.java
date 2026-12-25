@@ -129,8 +129,8 @@ final class IntentPlanner {
           unitPlan(AuthorizationCheck.onProfile(Action.OFFER_PROFILE_SHARE, profileId));
       case Intent.AcceptProfileShare(var shareId) ->
           unitPlan(AuthorizationCheck.onShare(Action.ACCEPT_PROFILE_SHARE, shareId));
-      case Intent.RejectProfileShare(var shareId) ->
-          unitPlan(AuthorizationCheck.onShare(Action.REJECT_PROFILE_SHARE, shareId));
+      case Intent.DeclineProfileShare(var shareId) ->
+          unitPlan(AuthorizationCheck.onShare(Action.DECLINE_PROFILE_SHARE, shareId));
       case Intent.CancelProfileShare(var shareId) ->
           unitPlan(AuthorizationCheck.onShare(Action.CANCEL_PROFILE_SHARE, shareId));
       case Intent.EndProfileShare(var shareId) ->

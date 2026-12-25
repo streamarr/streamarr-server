@@ -80,7 +80,7 @@ public interface ProfileHouseholdShareRepositoryCustom {
   /** PENDING and unexpired becomes ACTIVE; a raced decision has exactly one winner. */
   Optional<ChangedShare> tryActivatePending(UUID shareId, Instant now);
 
-  /** PENDING becomes REJECTED — or EXPIRED when its time has already passed. */
+  /** PENDING becomes DECLINED — or EXPIRED when its time has already passed. */
   Optional<ChangedShare> tryDeclinePending(UUID shareId, Instant now);
 
   /** PENDING becomes CANCELED — or EXPIRED when its time has already passed. */

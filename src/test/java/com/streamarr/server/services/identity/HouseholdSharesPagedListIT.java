@@ -63,7 +63,7 @@ class HouseholdSharesPagedListIT
                 .profileId(owner.profile().getId())
                 .householdId(scope.host().household().getId())
                 .status(ProfileShareStatus.PENDING)
-                .offeredByAccountId(owner.account().getId())
+                .requestedByAccountId(owner.account().getId())
                 .expiresAt(Instant.now().plusSeconds(3600))
                 .build());
     auditColumns.overwriteCreatedOn(
@@ -75,7 +75,7 @@ class HouseholdSharesPagedListIT
 
   @Override
   protected void remove(Scope scope, UUID item) {
-    var outcome = profileSharing.rejectProfileShare(auth.freshIdentityOf(scope.host()), item);
+    var outcome = profileSharing.declineProfileShare(auth.freshIdentityOf(scope.host()), item);
     assertThat(outcome).isInstanceOf(Outcome.Accepted.class);
   }
 

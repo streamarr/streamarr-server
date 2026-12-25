@@ -292,7 +292,7 @@ public class AccountAdministrationService {
   private int invalidateUnauthorizedProfileShareOffers(UUID issuerAccountId, Instant now) {
     var invalidated = 0;
     var pendingOffers =
-        profileHouseholdShareRepository.findByOfferedByAccountIdAndStatus(
+        profileHouseholdShareRepository.findByRequestedByAccountIdAndStatus(
             issuerAccountId, ProfileShareStatus.PENDING);
     for (var offer : pendingOffers) {
       if (offer.statusAt(now) != ProfileShareStatus.PENDING

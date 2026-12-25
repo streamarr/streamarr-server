@@ -244,9 +244,9 @@ class ProfileSharingInvariantsIT extends AbstractIntegrationTest {
           .containsExactlyInAnyOrderElementsOf(expected);
     }
 
-    assertThat(sharesInto(host, now, ProfileShareStatus.PENDING, ProfileShareStatus.REJECTED))
+    assertThat(sharesInto(host, now, ProfileShareStatus.PENDING, ProfileShareStatus.DECLINED))
         .containsExactlyInAnyOrder(
-            byStatus.get(ProfileShareStatus.PENDING), byStatus.get(ProfileShareStatus.REJECTED));
+            byStatus.get(ProfileShareStatus.PENDING), byStatus.get(ProfileShareStatus.DECLINED));
     assertThat(sharesInto(host, now)).hasSize(ProfileShareStatus.values().length + 1);
   }
 
@@ -259,12 +259,12 @@ class ProfileSharingInvariantsIT extends AbstractIntegrationTest {
     var live = storedShare(profile, create(), ProfileShareStatus.PENDING, now);
     var expired = storedShare(profile, create(), ProfileShareStatus.EXPIRED, now);
     var stale = offerExpiringAt(profile, create(), now.minusSeconds(60));
-    var rejected = storedShare(profile, create(), ProfileShareStatus.REJECTED, now);
+    var rejected = storedShare(profile, create(), ProfileShareStatus.DECLINED, now);
 
     assertThat(sharesOf(profile, now, ProfileShareStatus.PENDING)).containsExactly(live);
     assertThat(sharesOf(profile, now, ProfileShareStatus.EXPIRED))
         .containsExactlyInAnyOrder(expired, stale);
-    assertThat(sharesOf(profile, now, ProfileShareStatus.REJECTED, ProfileShareStatus.PENDING))
+    assertThat(sharesOf(profile, now, ProfileShareStatus.DECLINED, ProfileShareStatus.PENDING))
         .containsExactlyInAnyOrder(rejected, live);
     // Its home availability is a share too, so naming no status keeps one more.
     assertThat(sharesOf(profile, now)).hasSize(5);
@@ -450,7 +450,7 @@ class ProfileSharingInvariantsIT extends AbstractIntegrationTest {
                 .profileId(owner.profile().getId())
                 .householdId(host.household().getId())
                 .status(ProfileShareStatus.PENDING)
-                .offeredByAccountId(owner.account().getId())
+                .requestedByAccountId(owner.account().getId())
                 .expiresAt(expiresAt)
                 .build()));
   }
@@ -482,7 +482,7 @@ class ProfileSharingInvariantsIT extends AbstractIntegrationTest {
         switch (status) {
           case ENDED -> base.endedAt(now);
           case INVALIDATED -> base.invalidationReason("requester can no longer share this Profile");
-          case PENDING, ACTIVE, REJECTED, CANCELED, EXPIRED -> base.decidedAt(now);
+          case PENDING, ACTIVE, DECLINED, CANCELED, EXPIRED -> base.decidedAt(now);
         };
 
     return transactionTemplate.execute(_ -> shareRepository.saveAndFlush(share.build())).getId();

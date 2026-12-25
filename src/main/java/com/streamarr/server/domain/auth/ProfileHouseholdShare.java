@@ -42,7 +42,7 @@ public class ProfileHouseholdShare extends BaseAuditableEntity<ProfileHouseholdS
 
   @Builder.Default private boolean structural = false;
 
-  private UUID offeredByAccountId;
+  private UUID requestedByAccountId;
 
   private Instant expiresAt;
 

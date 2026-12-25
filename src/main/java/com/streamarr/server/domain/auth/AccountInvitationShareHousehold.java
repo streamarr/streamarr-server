@@ -10,15 +10,19 @@ import lombok.NoArgsConstructor;
 import lombok.Setter;
 import lombok.experimental.SuperBuilder;
 
-/** A Household that may receive a new Profile share offer after a LINK invitation is accepted. */
+/**
+ * A Household that gets a new share request for the Profile when a LINK Account invitation is
+ * accepted.
+ */
 @Entity
-@Table(name = "account_invitation_reoffer")
+@Table(name = "account_invitation_share_household")
 @Getter
 @Setter
 @SuperBuilder(toBuilder = true)
 @NoArgsConstructor
 @AllArgsConstructor
-public class AccountInvitationReoffer extends BaseAuditableEntity<AccountInvitationReoffer> {
+public class AccountInvitationShareHousehold
+    extends BaseAuditableEntity<AccountInvitationShareHousehold> {
 
   private UUID invitationId;
 

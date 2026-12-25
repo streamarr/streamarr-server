@@ -102,7 +102,7 @@ class HouseholdPendingOfferCountIT extends AbstractIntegrationTest {
   @ParameterizedTest(name = "{0}")
   @EnumSource(
       value = ProfileShareStatus.class,
-      names = {"ACTIVE", "REJECTED", "CANCELED", "ENDED"})
+      names = {"ACTIVE", "DECLINED", "CANCELED", "ENDED"})
   @DisplayName("Should not count a share when the offer has been answered")
   void shouldNotCountShareWhenOfferHasBeenAnswered(ProfileShareStatus status) throws Exception {
     offer(cabin, cast.profileManagedBy(cabin, ProfileFixture.defaultProfileBuilder()), smith);
@@ -259,7 +259,7 @@ class HouseholdPendingOfferCountIT extends AbstractIntegrationTest {
   private List<Answer> answersReaching(ProfileShareStatus status) {
     return switch (status) {
       case ACTIVE -> List.of(new Answer(smith, "acceptProfileShare"));
-      case REJECTED -> List.of(new Answer(smith, "rejectProfileShare"));
+      case DECLINED -> List.of(new Answer(smith, "declineProfileShare"));
       case CANCELED -> List.of(new Answer(cabin, "cancelProfileShare"));
       case ENDED ->
           List.of(new Answer(smith, "acceptProfileShare"), new Answer(smith, "endProfileShare"));

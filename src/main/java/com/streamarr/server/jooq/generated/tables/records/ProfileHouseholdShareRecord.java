@@ -150,17 +150,17 @@ public class ProfileHouseholdShareRecord extends UpdatableRecordImpl<ProfileHous
 
     /**
      * Setter for
-     * <code>public.profile_household_share.offered_by_account_id</code>.
+     * <code>public.profile_household_share.requested_by_account_id</code>.
      */
-    public void setOfferedByAccountId(UUID value) {
+    public void setRequestedByAccountId(UUID value) {
         set(9, value);
     }
 
     /**
      * Getter for
-     * <code>public.profile_household_share.offered_by_account_id</code>.
+     * <code>public.profile_household_share.requested_by_account_id</code>.
      */
-    public UUID getOfferedByAccountId() {
+    public UUID getRequestedByAccountId() {
         return (UUID) get(9);
     }
 
@@ -245,7 +245,7 @@ public class ProfileHouseholdShareRecord extends UpdatableRecordImpl<ProfileHous
     /**
      * Create a detached, initialised ProfileHouseholdShareRecord
      */
-    public ProfileHouseholdShareRecord(UUID id, OffsetDateTime createdOn, UUID createdBy, OffsetDateTime lastModifiedOn, UUID lastModifiedBy, UUID profileId, UUID householdId, ProfileShareStatus status, Boolean structural, UUID offeredByAccountId, OffsetDateTime expiresAt, OffsetDateTime decidedAt, OffsetDateTime endedAt, String invalidationReason) {
+    public ProfileHouseholdShareRecord(UUID id, OffsetDateTime createdOn, UUID createdBy, OffsetDateTime lastModifiedOn, UUID lastModifiedBy, UUID profileId, UUID householdId, ProfileShareStatus status, Boolean structural, UUID requestedByAccountId, OffsetDateTime expiresAt, OffsetDateTime decidedAt, OffsetDateTime endedAt, String invalidationReason) {
         super(ProfileHouseholdShare.PROFILE_HOUSEHOLD_SHARE);
 
         setId(id);
@@ -257,7 +257,7 @@ public class ProfileHouseholdShareRecord extends UpdatableRecordImpl<ProfileHous
         setHouseholdId(householdId);
         setStatus(status);
         setStructural(structural);
-        setOfferedByAccountId(offeredByAccountId);
+        setRequestedByAccountId(requestedByAccountId);
         setExpiresAt(expiresAt);
         setDecidedAt(decidedAt);
         setEndedAt(endedAt);

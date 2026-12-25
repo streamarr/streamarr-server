@@ -21,7 +21,7 @@ public enum ProfileShareStatus implements EnumType {
 
     ACTIVE("ACTIVE"),
 
-    REJECTED("REJECTED"),
+    DECLINED("DECLINED"),
 
     CANCELED("CANCELED"),
 

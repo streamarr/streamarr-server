@@ -240,7 +240,7 @@ type Mutation {
     """
     Offer a Profile to the Household that a share code names. A share code is the only way to name
     the Household. The offer waits as PENDING until a HouseholdAdmin of that Household, or a
-    ServerAdmin, accepts or rejects it: holding a code consents to nothing, and the caller may offer
+    ServerAdmin, accepts or declines it: holding a code consents to nothing, and the caller may offer
     only a Profile they may already offer. The offer spends the code, and a spent code stays spent
     whatever becomes of the offer. An offer that is refused spends nothing. Of two offers that
     present one code, exactly one is made. A code that does not work gets ShareCodeRefusedError,
@@ -264,10 +264,10 @@ type Mutation {
     """
     Rejects a pending offer of a Profile. A HouseholdAdmin of the target Household, or a
     ServerAdmin. A caller who may read the Profile's or the target Household's administration but
-    may not reject gets FORBIDDEN; everyone else, a device-bound session included, gets
+    may not decline gets FORBIDDEN; everyone else, a device-bound session included, gets
     ShareNotFoundError.
     """
-    rejectProfileShare(input: RejectProfileShareInput!): RejectProfileSharePayload
+    declineProfileShare(input: DeclineProfileShareInput!): DeclineProfileSharePayload
     """
     Withdraws a pending offer of a Profile. The Account that offered it, the Account whose own
     unrestricted Adult Personal Profile is on offer, or a ServerAdmin. A caller who may read the
@@ -299,7 +299,7 @@ type Mutation {
     server's share code limit, 10 unless the server sets another; at the limit the answer is
     ShareCodeLimitReachedError until a code is spent, withdrawn or invalidated, or expires. Issuing
     a code invites an offer and consents to nothing: every offer still waits for a HouseholdAdmin
-    to accept or reject it. Everyone else gets HouseholdNotFoundError, and so does a device-bound
+    to accept or decline it. Everyone else gets HouseholdNotFoundError, and so does a device-bound
     session.
     """
     issueShareCode(input: IssueShareCodeInput!): IssueShareCodePayload

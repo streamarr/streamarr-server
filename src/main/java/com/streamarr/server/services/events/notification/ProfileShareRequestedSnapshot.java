@@ -9,7 +9,7 @@ import lombok.NonNull;
  * What a HouseholdAdmin was told of an offer: the Profile's name when it was offered, and the
  * answer once the offer is decided, which its resolution writes.
  */
-public record ProfileShareOfferedSnapshot(
+public record ProfileShareRequestedSnapshot(
     @NonNull String profileName, @NonNull Optional<ProfileShareAnswer> answer)
     implements NotificationSnapshot {
 

@@ -12,15 +12,15 @@ import java.util.List;
 public final class SharingNotificationKinds {
 
   /** Offer waiting: a Profile was offered to the recipient's Household. */
-  public static final NotificationKind PROFILE_SHARE_OFFERED =
+  public static final NotificationKind PROFILE_SHARE_REQUESTED =
       NotificationKind.builder()
-          .name("PROFILE_SHARE_OFFERED")
+          .name("PROFILE_SHARE_REQUESTED")
           .form(NotificationForm.REQUEST)
           .subjectType(SubjectReference.PROFILE_SHARE_TYPE)
-          .snapshotType(ProfileShareOfferedSnapshot.class)
+          .snapshotType(ProfileShareRequestedSnapshot.class)
           .build();
 
-  /** Offer answered: a Household accepted or rejected an offer of the offering side. */
+  /** Offer answered: a Household accepted or declined an offer of the offering side. */
   public static final NotificationKind PROFILE_SHARE_ANSWERED =
       NotificationKind.builder()
           .name("PROFILE_SHARE_ANSWERED")
@@ -39,7 +39,7 @@ public final class SharingNotificationKinds {
           .build();
 
   public static final List<NotificationKind> ALL =
-      List.of(PROFILE_SHARE_OFFERED, PROFILE_SHARE_ANSWERED, PROFILE_SHARE_ENDED);
+      List.of(PROFILE_SHARE_REQUESTED, PROFILE_SHARE_ANSWERED, PROFILE_SHARE_ENDED);
 
   private SharingNotificationKinds() {}
 }

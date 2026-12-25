@@ -423,12 +423,12 @@ type ProfileAlreadyLinkedError implements InputMutationError & MutationError {
     inputPath: [String!]!
 }
 
-type ReofferHouseholdNotFoundError implements InputMutationError & MutationError {
+type HouseholdToRequestAgainNotFoundError implements InputMutationError & MutationError {
     message: String!
     inputPath: [String!]!
 }
 
-type ReofferHouseholdNotSharedError implements InputMutationError & MutationError {
+type HouseholdToRequestAgainNotSharedError implements InputMutationError & MutationError {
     message: String!
     inputPath: [String!]!
 }

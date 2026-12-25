@@ -4,7 +4,7 @@ import static com.streamarr.server.fixtures.ShareNewsFixture.answeredShare;
 import static org.assertj.core.api.Assertions.assertThat;
 
 import com.streamarr.server.services.events.notification.ProfileShareAnswer;
-import com.streamarr.server.services.events.notification.ProfileShareOfferedSnapshot;
+import com.streamarr.server.services.events.notification.ProfileShareRequestedSnapshot;
 import com.streamarr.server.services.events.notification.SharingNotificationKinds;
 import java.time.Duration;
 import java.time.Instant;
@@ -41,7 +41,7 @@ class StoredNotificationTest {
     var request =
         waitingRequest()
             .snapshot(
-                new ProfileShareOfferedSnapshot("Kai", Optional.of(ProfileShareAnswer.ACCEPTED)))
+                new ProfileShareRequestedSnapshot("Kai", Optional.of(ProfileShareAnswer.ACCEPTED)))
             .resolution(Optional.of(RequestResolution.DECIDED))
             .resolvedAt(Optional.of(decidedAt))
             .build();
@@ -85,9 +85,9 @@ class StoredNotificationTest {
     return StoredNotification.builder()
         .id(UUID.randomUUID())
         .recipient(RecipientReference.account(UUID.randomUUID()))
-        .kind(SharingNotificationKinds.PROFILE_SHARE_OFFERED)
+        .kind(SharingNotificationKinds.PROFILE_SHARE_REQUESTED)
         .subject(SubjectReference.profileShare(UUID.randomUUID()))
-        .snapshot(new ProfileShareOfferedSnapshot("Kai", Optional.empty()))
+        .snapshot(new ProfileShareRequestedSnapshot("Kai", Optional.empty()))
         .createdAt(MADE)
         .latestEventAt(MADE)
         .readAt(Optional.empty())

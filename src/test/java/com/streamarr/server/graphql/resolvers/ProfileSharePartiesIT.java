@@ -226,9 +226,9 @@ class ProfileSharePartiesIT extends AbstractIntegrationTest {
     var shareId = offer(owner, orphan, host);
     decline(host, shareId);
 
-    var share = shareWithId(profileShares(owner, orphan, "[REJECTED]"), shareId);
+    var share = shareWithId(profileShares(owner, orphan, "[DECLINED]"), shareId);
 
-    assertThat(share.path("status").asString()).isEqualTo("REJECTED");
+    assertThat(share.path("status").asString()).isEqualTo("DECLINED");
     assertThat(share.path("household").path("name").asString())
         .isEqualTo(host.household().getName());
     assertThat(share.path("profile").path("name").asString()).isEqualTo(orphan.getName());
@@ -352,7 +352,7 @@ class ProfileSharePartiesIT extends AbstractIntegrationTest {
   @ParameterizedTest(name = "{0}")
   @EnumSource(
       value = ProfileShareStatus.class,
-      names = {"REJECTED", "CANCELED", "EXPIRED", "INVALIDATED", "ENDED"})
+      names = {"DECLINED", "CANCELED", "EXPIRED", "INVALIDATED", "ENDED"})
   @DisplayName(
       "Should hide the share from the target HouseholdAdmin and show it whole to a ServerAdmin"
           + " when the offer or the share is over")
@@ -799,13 +799,13 @@ class ProfileSharePartiesIT extends AbstractIntegrationTest {
     graphql(
             authTestSupport.accountBearer(decider),
             """
-            mutation { rejectProfileShare(input: {shareId: "%s"}) {
+            mutation { declineProfileShare(input: {shareId: "%s"}) {
               share { status } userErrors { __typename } } }
             """
                 .formatted(shareId))
         .andExpect(status().isOk())
         .andExpect(jsonPath("$.errors").doesNotExist())
-        .andExpect(jsonPath("$.data.rejectProfileShare.share.status").value("REJECTED"));
+        .andExpect(jsonPath("$.data.declineProfileShare.share.status").value("DECLINED"));
   }
 
   /** A Profile the owner solely manages, available in the owner's Household. */
@@ -862,7 +862,7 @@ class ProfileSharePartiesIT extends AbstractIntegrationTest {
         switch (status) {
           case PENDING -> () -> {};
           case ACTIVE -> () -> shareLifecycle.tryActivatePending(id, host.account().getId(), now);
-          case REJECTED -> () -> shareLifecycle.tryDeclinePending(id, host.account().getId(), now);
+          case DECLINED -> () -> shareLifecycle.tryDeclinePending(id, host.account().getId(), now);
           case CANCELED -> () -> shareLifecycle.tryCancelPending(id, now);
           case EXPIRED -> () -> lapse(id, now);
           case INVALIDATED ->

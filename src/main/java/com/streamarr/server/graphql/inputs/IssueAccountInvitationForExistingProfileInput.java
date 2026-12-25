@@ -7,4 +7,4 @@ public record IssueAccountInvitationForExistingProfileInput(
     String recipientEmail,
     String profileId,
     HouseholdRole householdRole,
-    List<String> reofferHouseholdIds) {}
+    List<String> householdIdsToRequestAgain) {}

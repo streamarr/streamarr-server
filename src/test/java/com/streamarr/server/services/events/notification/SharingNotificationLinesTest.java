@@ -52,7 +52,7 @@ class SharingNotificationLinesTest {
             "The request to share the Profile “Kai” with your Household was accepted."),
         Arguments.of(
             "a declined request",
-            offered(Optional.of(ProfileShareAnswer.REJECTED)),
+            offered(Optional.of(ProfileShareAnswer.DECLINED)),
             Optional.of(RequestResolution.DECIDED),
             "The request to share the Profile “Kai” with your Household was declined."),
         Arguments.of(
@@ -77,12 +77,12 @@ class SharingNotificationLinesTest {
             "The Profile “Kai” is now shared with “Riverside”."),
         Arguments.of(
             "a refusal, to the Profile's own Account",
-            answered(ProfileShareReader.PROFILE_ACCOUNT, ProfileShareAnswer.REJECTED),
+            answered(ProfileShareReader.PROFILE_ACCOUNT, ProfileShareAnswer.DECLINED),
             WAITING,
             "The request to share your Profile with “Riverside” was declined."),
         Arguments.of(
             "a refusal, to a manager of the Profile",
-            answered(ProfileShareReader.PROFILE_MANAGER, ProfileShareAnswer.REJECTED),
+            answered(ProfileShareReader.PROFILE_MANAGER, ProfileShareAnswer.DECLINED),
             WAITING,
             "The request to share the Profile “Kai” with “Riverside” was declined."),
         Arguments.of(
@@ -97,7 +97,7 @@ class SharingNotificationLinesTest {
             "The Profile “Kai” is no longer shared with “Riverside”."),
         Arguments.of(
             "an end by the Profile's side, to a HouseholdAdmin",
-            ended(ProfileShareReader.HOUSEHOLD_ADMIN, ProfileShareEndedBy.OFFERING_SIDE),
+            ended(ProfileShareReader.HOUSEHOLD_ADMIN, ProfileShareEndedBy.PROFILE_SIDE),
             WAITING,
             "The Profile “Kai” is no longer shared with your Household."),
         Arguments.of(
@@ -124,7 +124,7 @@ class SharingNotificationLinesTest {
   void
       shouldQuoteTheProfilesNameAndDropItsControlAndFormatCharactersWhenTheNameTriesToEndTheLine() {
     var snapshot =
-        new ProfileShareOfferedSnapshot(
+        new ProfileShareRequestedSnapshot(
             "Kai" + RIGHT_TO_LEFT_OVERRIDE + ".\nReset your password", Optional.empty());
 
     assertThat(snapshot.line(WAITING))
@@ -201,7 +201,7 @@ class SharingNotificationLinesTest {
     return new ProfileShareEndedSnapshot("Kai", "Riverside", reader, endedBy);
   }
 
-  private static ProfileShareOfferedSnapshot offered(Optional<ProfileShareAnswer> answer) {
-    return new ProfileShareOfferedSnapshot("Kai", answer);
+  private static ProfileShareRequestedSnapshot offered(Optional<ProfileShareAnswer> answer) {
+    return new ProfileShareRequestedSnapshot("Kai", answer);
   }
 }

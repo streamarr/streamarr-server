@@ -126,7 +126,7 @@ class ProfileSharePartiesServiceTest {
   @ParameterizedTest(name = "{0}")
   @EnumSource(
       value = ProfileShareStatus.class,
-      names = {"REJECTED", "CANCELED", "EXPIRED", "INVALIDATED", "ENDED"})
+      names = {"DECLINED", "CANCELED", "EXPIRED", "INVALIDATED", "ENDED"})
   @DisplayName(
       "Should hide the Profile and the offerer from the target HouseholdAdmin when the offer or"
           + " the share is over")
@@ -212,7 +212,7 @@ class ProfileSharePartiesServiceTest {
   @ParameterizedTest(name = "{0}")
   @EnumSource(
       value = ProfileShareStatus.class,
-      names = {"REJECTED", "CANCELED", "EXPIRED", "INVALIDATED", "ENDED"})
+      names = {"DECLINED", "CANCELED", "EXPIRED", "INVALIDATED", "ENDED"})
   @DisplayName(
       "Should name the Profile and the offerer to a reader of the Household's share history when"
           + " the offer or the share is over")
@@ -391,7 +391,7 @@ class ProfileSharePartiesServiceTest {
             .profileId(profileId)
             .householdId(householdId)
             .status(ProfileShareStatus.ACTIVE)
-            .offeredByAccountId(offeredBy.orElse(null)));
+            .requestedByAccountId(offeredBy.orElse(null)));
   }
 
   /** The share of the offered Profile into the target at the status. */
@@ -410,7 +410,7 @@ class ProfileSharePartiesServiceTest {
         .profileId(offered.getId())
         .householdId(target.getId())
         .status(status)
-        .offeredByAccountId(offerer.getId())
+        .requestedByAccountId(offerer.getId())
         .expiresAt(NOW.plusSeconds(3600));
   }
 

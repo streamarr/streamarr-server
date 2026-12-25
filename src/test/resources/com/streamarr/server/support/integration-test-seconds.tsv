@@ -96,7 +96,7 @@ com.streamarr.server.repositories.audit.AuditColumnCatalogIT	0.05
 com.streamarr.server.repositories.audit.AuditColumnEntityIT	0.21
 com.streamarr.server.repositories.audit.AuditColumnTriggerIT	0.08
 com.streamarr.server.repositories.audit.TransactionAuditActorBindingIT	0.22
-com.streamarr.server.repositories.auth.AccountInvitationReofferRepositoryIT	0.07
+com.streamarr.server.repositories.auth.AccountInvitationShareHouseholdRepositoryIT	0.07
 com.streamarr.server.repositories.auth.AuthSessionRevocationIT	0.07
 com.streamarr.server.repositories.auth.IdentityInvariantsIT	0.96
 com.streamarr.server.repositories.auth.JooqCredentialAttemptRepositoryIT	2.87

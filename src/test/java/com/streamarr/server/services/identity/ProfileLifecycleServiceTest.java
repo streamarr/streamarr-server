@@ -207,7 +207,7 @@ class ProfileLifecycleServiceTest {
             ProfileHouseholdShare.builder()
                 .profileId(orphan.getId())
                 .householdId(destination.getId())
-                .status(ProfileShareStatus.REJECTED)
+                .status(ProfileShareStatus.DECLINED)
                 .build());
     var home =
         shares

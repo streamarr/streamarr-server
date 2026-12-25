@@ -61,13 +61,13 @@ public final class CredentialErrors {
       case CredentialRejections.ProfileNotInHousehold _ ->
           new ProfileNotInHouseholdError(
               "Choose the Household this Profile belongs to.", InputPath.of("householdId"));
-      case CredentialRejections.ReofferHouseholdNotFound _ ->
-          new ReofferHouseholdNotFoundError(
-              "No such Household.", InputPath.of("reofferHouseholdIds"));
-      case CredentialRejections.ReofferHouseholdNotShared _ ->
-          new ReofferHouseholdNotSharedError(
+      case CredentialRejections.HouseholdToRequestAgainNotFound _ ->
+          new HouseholdToRequestAgainNotFoundError(
+              "No such Household.", InputPath.of("householdIdsToRequestAgain"));
+      case CredentialRejections.HouseholdToRequestAgainNotShared _ ->
+          new HouseholdToRequestAgainNotSharedError(
               "Choose a Household that the Profile is shared with now.",
-              InputPath.of("reofferHouseholdIds"));
+              InputPath.of("householdIdsToRequestAgain"));
     };
   }
 

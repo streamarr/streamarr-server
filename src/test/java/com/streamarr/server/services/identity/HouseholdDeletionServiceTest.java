@@ -290,7 +290,7 @@ class HouseholdDeletionServiceTest {
             ProfileHouseholdShare.builder()
                 .profileId(UUID.randomUUID())
                 .householdId(doomed.getId())
-                .status(ProfileShareStatus.REJECTED)
+                .status(ProfileShareStatus.DECLINED)
                 .build());
 
     deleteEmptyHousehold("closing shop");
@@ -421,7 +421,7 @@ class HouseholdDeletionServiceTest {
             ProfileHouseholdShare.builder()
                 .profileId(lastResident.getPersonalProfileId())
                 .householdId(refuge.getId())
-                .status(ProfileShareStatus.REJECTED)
+                .status(ProfileShareStatus.DECLINED)
                 .build());
 
     assertThat(

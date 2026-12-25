@@ -136,7 +136,7 @@ public class ProfileSharingService {
             .profileId(profileId)
             .householdId(householdId)
             .status(ProfileShareStatus.PENDING)
-            .offeredByAccountId(identity.accountId())
+            .requestedByAccountId(identity.accountId())
             .expiresAt(now.plus(invitationLifetime.invitationLifetime()))
             .build(),
         now);
@@ -162,7 +162,7 @@ public class ProfileSharingService {
         Outcome::rejected);
   }
 
-  public Outcome<ProfileHouseholdShare, ShareRejections.Decline> rejectProfileShare(
+  public Outcome<ProfileHouseholdShare, ShareRejections.Decline> declineProfileShare(
       AuthenticatedIdentity identity, UUID shareId) {
     return mutationTransactions.write(
         () -> declineInTransaction(identity, shareId), _ -> Optional.empty());
@@ -288,9 +288,9 @@ public class ProfileSharingService {
 
     requireAllowed(identity, new Intent.AcceptProfileShare(shareId), shareId);
     var stillAuthorized =
-        offer.getOfferedByAccountId() != null
+        offer.getRequestedByAccountId() != null
             && switch (authorizationService.decideForAccount(
-                offer.getOfferedByAccountId(),
+                offer.getRequestedByAccountId(),
                 new Intent.OfferProfileShare(offer.getProfileId()))) {
               case Decision.Allowed<AuthorizationUnit> _ -> true;
               case Decision.Denied<AuthorizationUnit> _ -> false;
@@ -310,7 +310,7 @@ public class ProfileSharingService {
 
   private ProfileHouseholdShare declineInTransaction(AuthenticatedIdentity identity, UUID shareId) {
     requireShare(identity, shareId);
-    requireAllowed(identity, new Intent.RejectProfileShare(shareId), shareId);
+    requireAllowed(identity, new Intent.DeclineProfileShare(shareId), shareId);
     if (!shareLifecycle.tryDeclinePending(shareId, identity.accountId(), clock.instant())) {
       throw lifecycleRefusal(identity, shareId, ShareRejections.ShareNotPending::new);
     }

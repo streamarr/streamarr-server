@@ -26,7 +26,7 @@ final class ProfileShareStatusReads {
                   .STATUS
                   .eq(inline(ProfileShareStatus.PENDING))
                   .and(PROFILE_HOUSEHOLD_SHARE.EXPIRES_AT.le(at)));
-      case ACTIVE, REJECTED, CANCELED, INVALIDATED, ENDED -> stored;
+      case ACTIVE, DECLINED, CANCELED, INVALIDATED, ENDED -> stored;
     };
   }
 

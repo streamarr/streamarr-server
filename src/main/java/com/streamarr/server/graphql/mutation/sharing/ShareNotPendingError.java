@@ -6,5 +6,5 @@ import java.util.List;
 public record ShareNotPendingError(String message, List<String> inputPath)
     implements AcceptProfileShareError,
         CancelProfileShareError,
-        RejectProfileShareError,
+        DeclineProfileShareError,
         InputMutationError {}

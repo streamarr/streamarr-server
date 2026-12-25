@@ -153,7 +153,7 @@ class ShareErrorsTest {
               "This share request can't be accepted anymore. Reload the page to see what"
                   + " changed.");
       softly
-          .assertThat(ShareErrors.toRejectError(new ShareRejections.ShareNotPending()).message())
+          .assertThat(ShareErrors.toDeclineError(new ShareRejections.ShareNotPending()).message())
           .isEqualTo(
               "This share request can't be declined anymore. Reload the page to see what"
                   + " changed.");
@@ -183,10 +183,10 @@ class ShareErrorsTest {
   void shouldMapEveryDecisionRejectionWhenRejectingOfferFails() {
     assertSoftly(softly -> {
       softly
-          .assertThat(ShareErrors.toRejectError(new ShareRejections.ShareNotFound()))
+          .assertThat(ShareErrors.toDeclineError(new ShareRejections.ShareNotFound()))
           .isExactlyInstanceOf(ShareNotFoundError.class);
       softly
-          .assertThat(ShareErrors.toRejectError(new ShareRejections.ShareNotPending()))
+          .assertThat(ShareErrors.toDeclineError(new ShareRejections.ShareNotPending()))
           .isExactlyInstanceOf(ShareNotPendingError.class);
     });
   }

@@ -11,7 +11,7 @@ import com.streamarr.server.services.events.notification.ProfileManagerInvitatio
 import com.streamarr.server.services.events.notification.ProfileShareAnsweredSnapshot;
 import com.streamarr.server.services.events.notification.ProfileShareEndedBy;
 import com.streamarr.server.services.events.notification.ProfileShareEndedSnapshot;
-import com.streamarr.server.services.events.notification.ProfileShareOfferedSnapshot;
+import com.streamarr.server.services.events.notification.ProfileShareRequestedSnapshot;
 import java.time.Instant;
 import java.util.UUID;
 import lombok.Builder;
@@ -55,7 +55,7 @@ public record NotificationDetails(
                 idOf(notification.subject(), SubjectReference.PROFILE_MANAGER_INVITATION_TYPE))
             .profileId(idOf(notification.subject(), SubjectReference.PROFILE_TYPE));
     return switch (notification.snapshot()) {
-      case ProfileShareOfferedSnapshot(var profileName, var answer) ->
+      case ProfileShareRequestedSnapshot(var profileName, var answer) ->
           details.profileName(profileName).answer(answer.orElse(null)).build();
       case ProfileShareAnsweredSnapshot(var profileName, _, _, var answer) ->
           details.profileName(profileName).answer(answer).build();

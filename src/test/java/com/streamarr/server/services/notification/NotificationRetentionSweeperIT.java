@@ -10,7 +10,7 @@ import com.streamarr.server.domain.notification.RequestResolution;
 import com.streamarr.server.domain.notification.SubjectReference;
 import com.streamarr.server.repositories.auth.UserAccountRepository;
 import com.streamarr.server.services.events.notification.ProfileShareAnswer;
-import com.streamarr.server.services.events.notification.ProfileShareOfferedSnapshot;
+import com.streamarr.server.services.events.notification.ProfileShareRequestedSnapshot;
 import com.streamarr.server.services.events.notification.ResolveRequestsEvent;
 import com.streamarr.server.services.events.notification.SharingNotificationKinds;
 import com.streamarr.server.services.events.notification.TellNotificationEvent;
@@ -275,17 +275,17 @@ class NotificationRetentionSweeperIT extends AbstractIntegrationTest {
   private TellNotificationEvent.TellNotificationEventBuilder offered(
       SubjectReference offer, Instant at) {
     return TellNotificationEvent.builder()
-        .kind(SharingNotificationKinds.PROFILE_SHARE_OFFERED)
+        .kind(SharingNotificationKinds.PROFILE_SHARE_REQUESTED)
         .subject(offer)
         .recipients(Set.of(sam))
-        .snapshot(new ProfileShareOfferedSnapshot("Ollie", Optional.empty()))
+        .snapshot(new ProfileShareRequestedSnapshot("Ollie", Optional.empty()))
         .at(at)
         .subjectExpiresAt(Optional.of(at.plus(OFFER_TIME)));
   }
 
   private static ResolveRequestsEvent decided(SubjectReference offer, Instant at) {
     return ResolveRequestsEvent.builder()
-        .kind(SharingNotificationKinds.PROFILE_SHARE_OFFERED)
+        .kind(SharingNotificationKinds.PROFILE_SHARE_REQUESTED)
         .subject(offer)
         .resolution(RequestResolution.DECIDED)
         .answer(Optional.of(ProfileShareAnswer.ACCEPTED))
@@ -295,7 +295,7 @@ class NotificationRetentionSweeperIT extends AbstractIntegrationTest {
 
   private static ResolveRequestsEvent withdrawn(SubjectReference offer, Instant at) {
     return ResolveRequestsEvent.builder()
-        .kind(SharingNotificationKinds.PROFILE_SHARE_OFFERED)
+        .kind(SharingNotificationKinds.PROFILE_SHARE_REQUESTED)
         .subject(offer)
         .resolution(RequestResolution.WITHDRAWN)
         .at(at)

@@ -24,7 +24,7 @@ public record ProfileShareAnsweredSnapshot(
     return switch (answer) {
       case ACCEPTED ->
           "%s is now shared with %s.".formatted(StringUtils.capitalize(profile), household);
-      case REJECTED ->
+      case DECLINED ->
           "The request to share %s with %s was declined.".formatted(profile, household);
     };
   }

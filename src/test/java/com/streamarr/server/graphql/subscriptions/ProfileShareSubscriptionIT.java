@@ -105,7 +105,7 @@ class ProfileShareSubscriptionIT extends AbstractIntegrationTest {
             ... on ProfileShare { id status }
             ... on RemovedProfileShare { shareId }
           }
-          profileSharesPlacement(statuses: [REJECTED, CANCELED, EXPIRED, INVALIDATED, ENDED]) {
+          profileSharesPlacement(statuses: [DECLINED, CANCELED, EXPIRED, INVALIDATED, ENDED]) {
             ...placement
           }
           householdSharesPlacement { ...placement }
@@ -337,9 +337,9 @@ class ProfileShareSubscriptionIT extends AbstractIntegrationTest {
     var orphan = managedProfile();
 
     var declinedId = offer(orphan);
-    decide("rejectProfileShare", declinedId);
-    var declinedForOwner = nextShareWithStatus(ownerSocket, declinedId, "REJECTED");
-    var declinedForHost = nextShareWithStatus(hostSocket, declinedId, "REJECTED");
+    decide("declineProfileShare", declinedId);
+    var declinedForOwner = nextShareWithStatus(ownerSocket, declinedId, "DECLINED");
+    var declinedForHost = nextShareWithStatus(hostSocket, declinedId, "DECLINED");
     var canceledId = offer(orphan);
     cancel(canceledId);
     var canceledForHost = nextShareWithStatus(hostSocket, canceledId, "CANCELED");
@@ -396,8 +396,8 @@ class ProfileShareSubscriptionIT extends AbstractIntegrationTest {
     var shareId = offer(profile);
     var offered = nextChangeWithStatus(ownerSocket, shareId, "PENDING");
 
-    decide("rejectProfileShare", shareId);
-    var declined = nextChangeWithStatus(ownerSocket, shareId, "REJECTED");
+    decide("declineProfileShare", shareId);
+    var declined = nextChangeWithStatus(ownerSocket, shareId, "DECLINED");
     var listed = earlierShares(profile);
 
     // The list of earlier offers and shares holds no offer that still waits for an answer.
@@ -419,8 +419,8 @@ class ProfileShareSubscriptionIT extends AbstractIntegrationTest {
     var shareId = offer(managedProfile());
     var offered = nextChangeWithStatus(hostSocket, shareId, "PENDING");
 
-    decide("rejectProfileShare", shareId);
-    var declined = nextChangeWithStatus(hostSocket, shareId, "REJECTED");
+    decide("declineProfileShare", shareId);
+    var declined = nextChangeWithStatus(hostSocket, shareId, "DECLINED");
 
     assertThat(offered.at("/householdSharesPlacement/node/id").asString()).isEqualTo(shareId);
     // A HouseholdAdmin's list of the shares into their Household holds no offer that is over.
@@ -611,13 +611,13 @@ class ProfileShareSubscriptionIT extends AbstractIntegrationTest {
     // Each change is read as it is delivered, so every side hears each step before the next one.
     var sides = List.of(hostSocket, ownerSocket, serverAdminSocket);
     sides.forEach(socket -> nextShare(socket, shareId));
-    decide("rejectProfileShare", shareId);
+    decide("declineProfileShare", shareId);
     var declinedForHost = nextShare(hostSocket, shareId);
     nextShare(ownerSocket, shareId);
     var declinedForServerAdmin = nextShare(serverAdminSocket, shareId);
     assertThat(List.of(declinedForHost, declinedForServerAdmin))
         .extracting(share -> share.path("status").asString())
-        .containsOnly("REJECTED");
+        .containsOnly("DECLINED");
 
     var deleted =
         http.execute(
@@ -1133,15 +1133,15 @@ class ProfileShareSubscriptionIT extends AbstractIntegrationTest {
     nextShare(managerSocket, keptShareId);
 
     revokeManagement(manager, leaving);
-    decide("rejectProfileShare", leavingShareId);
-    decide("rejectProfileShare", keptShareId);
+    decide("declineProfileShare", leavingShareId);
+    decide("declineProfileShare", keptShareId);
 
     var received = changesUntil(managerSocket, keptShareId);
     assertThat(received)
         .extracting(change -> change.path("shareId").asString())
         .isNotEmpty()
         .doesNotContain(leavingShareId);
-    assertThat(received.getLast().path("share").path("status").asString()).isEqualTo("REJECTED");
+    assertThat(received.getLast().path("share").path("status").asString()).isEqualTo("DECLINED");
   }
 
   @Test
@@ -1223,11 +1223,11 @@ class ProfileShareSubscriptionIT extends AbstractIntegrationTest {
             mutation { acceptProfileShare(input: {shareId: "%s"}) { userErrors { __typename } } }
             """
                 .formatted(shareId));
-    decide("rejectProfileShare", shareId);
+    decide("declineProfileShare", shareId);
 
     assertThat(conflict.at("/data/acceptProfileShare/userErrors/0/__typename").asString())
         .isEqualTo("ShareNameConflictError");
-    assertThat(nextShare(hostSocket, shareId).path("status").asString()).isEqualTo("REJECTED");
+    assertThat(nextShare(hostSocket, shareId).path("status").asString()).isEqualTo("DECLINED");
   }
 
   private String offer(Profile profile) {
@@ -1579,7 +1579,7 @@ class ProfileShareSubscriptionIT extends AbstractIntegrationTest {
             authTestSupport.accountBearer(owner),
             """
             query { profileShares(profileId: "%s",
-              statuses: [REJECTED, CANCELED, EXPIRED, INVALIDATED, ENDED]) {
+              statuses: [DECLINED, CANCELED, EXPIRED, INVALIDATED, ENDED]) {
               edges { cursor orderKey node { id } } } }
             """
                 .formatted(profile.getId()));

@@ -62,7 +62,7 @@ final class NotificationLines {
   static String answered(ProfileShareAnswer answer) {
     return switch (answer) {
       case ACCEPTED -> "accepted";
-      case REJECTED -> "declined";
+      case DECLINED -> "declined";
     };
   }
 

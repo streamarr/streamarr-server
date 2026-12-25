@@ -10,8 +10,8 @@ import org.springframework.boot.jdbc.autoconfigure.JdbcConnectionDetails;
 
 /**
  * A database of its own in the shared PostgreSQL container, so an upgrade test can start the server
- * on stored results from before the upgrade without changing the other test databases. Closing it
- * drops the database.
+ * on rows from before the upgrade without changing the other test databases. Closing it drops the
+ * database.
  */
 public record UpgradeDatabase(
     JdbcConnectionDetails connectionDetails, String name, HikariDataSource dataSource)
@@ -19,7 +19,7 @@ public record UpgradeDatabase(
 
   public static UpgradeDatabase create(JdbcConnectionDetails connectionDetails)
       throws SQLException {
-    var name = "probe_upgrade_" + UUID.randomUUID().toString().replace("-", "");
+    var name = "upgrade_" + UUID.randomUUID().toString().replace("-", "");
     try (var connection = connect(connectionDetails);
         var statement = connection.createStatement()) {
       statement.execute("CREATE DATABASE " + name);

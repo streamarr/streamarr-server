@@ -266,7 +266,7 @@ class NotificationMarksIT extends AbstractIntegrationTest {
     var request = notificationFor(riversideAdmin, offer);
     switch (settled) {
       case DECIDED ->
-          sharing.rejectProfileShare(authTestSupport.identityOf(riverside), offer.getId());
+          sharing.declineProfileShare(authTestSupport.identityOf(riverside), offer.getId());
       case TIME_RAN_OUT -> runOut(request);
     }
 

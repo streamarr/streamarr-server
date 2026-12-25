@@ -18,8 +18,8 @@ import com.streamarr.server.services.events.notification.ProfileShareAnswer;
 import com.streamarr.server.services.events.notification.ProfileShareAnsweredSnapshot;
 import com.streamarr.server.services.events.notification.ProfileShareEndedBy;
 import com.streamarr.server.services.events.notification.ProfileShareEndedSnapshot;
-import com.streamarr.server.services.events.notification.ProfileShareOfferedSnapshot;
 import com.streamarr.server.services.events.notification.ProfileShareReader;
+import com.streamarr.server.services.events.notification.ProfileShareRequestedSnapshot;
 import com.streamarr.server.services.events.notification.ResolveRequestsEvent;
 import com.streamarr.server.services.events.notification.SharingNotificationKinds;
 import com.streamarr.server.services.events.notification.TellNotificationEvent;
@@ -88,11 +88,11 @@ class SharingNotifications {
   private void tellOffer(ProfileShareChangedEvent change) {
     var share = change.share();
     var recipients = householdSide(share);
-    share.offeredByAccountId().ifPresent(recipients::remove);
+    share.requestedByAccountId().ifPresent(recipients::remove);
     events.publishEvent(
         tellAbout(change, recipients)
-            .kind(SharingNotificationKinds.PROFILE_SHARE_OFFERED)
-            .snapshot(new ProfileShareOfferedSnapshot(profileNameOf(share), Optional.empty()))
+            .kind(SharingNotificationKinds.PROFILE_SHARE_REQUESTED)
+            .snapshot(new ProfileShareRequestedSnapshot(profileNameOf(share), Optional.empty()))
             .subjectExpiresAt(share.expiresAt())
             .build());
   }
@@ -104,7 +104,7 @@ class SharingNotifications {
     Settlement.of(change)
         .map(settled ->
             ResolveRequestsEvent.builder()
-                .kind(SharingNotificationKinds.PROFILE_SHARE_OFFERED)
+                .kind(SharingNotificationKinds.PROFILE_SHARE_REQUESTED)
                 .subject(SubjectReference.profileShare(share.shareId()))
                 .resolution(settled.resolution())
                 .answer(settled.answer().<RequestAnswer>map(answer -> answer))
@@ -144,7 +144,7 @@ class SharingNotifications {
   private ProfileShareEndedBy sideThatEnded(ChangedShare share, UUID endedBy) {
     return householdSide(share).contains(endedBy)
         ? ProfileShareEndedBy.HOUSEHOLD_SIDE
-        : ProfileShareEndedBy.OFFERING_SIDE;
+        : ProfileShareEndedBy.PROFILE_SIDE;
   }
 
   private void tellEnd(ProfileShareChangedEvent change, UUID endedBy, ProfileShareEndedBy side) {
@@ -173,7 +173,7 @@ class SharingNotifications {
   private Map<UUID, ProfileShareReader> toldOfEnd(ChangedShare share, ProfileShareEndedBy endedBy) {
     return switch (endedBy) {
       case HOUSEHOLD_SIDE -> readersOnTheProfilesSide(share);
-      case OFFERING_SIDE -> readersOnTheHouseholdsSide(share);
+      case PROFILE_SIDE -> readersOnTheHouseholdsSide(share);
       case SERVER -> readersOnBothSides(share);
     };
   }
@@ -230,7 +230,7 @@ class SharingNotifications {
         .lockSelfManagerId(share.profileId())
         .ifPresent(own -> side.put(own, ProfileShareReader.PROFILE_ACCOUNT));
     share
-        .offeredByAccountId()
+        .requestedByAccountId()
         .filter(this::isServerAdmin)
         .ifPresent(offerer -> side.putIfAbsent(offerer, ProfileShareReader.PROFILE_MANAGER));
     return side;
@@ -281,7 +281,7 @@ class SharingNotifications {
     static Optional<Settlement> of(ProfileShareChangedEvent change) {
       return switch (change.share().status()) {
         case ACTIVE -> activated(change.action());
-        case REJECTED -> decided(ProfileShareAnswer.REJECTED);
+        case DECLINED -> decided(ProfileShareAnswer.DECLINED);
         case CANCELED, INVALIDATED -> unanswered(RequestResolution.WITHDRAWN);
         case EXPIRED -> unanswered(RequestResolution.EXPIRED);
         case PENDING, ENDED -> Optional.empty();

@@ -74,10 +74,10 @@ class TellNotificationEventTest {
 
   private TellNotificationEvent.TellNotificationEventBuilder offered() {
     return TellNotificationEvent.builder()
-        .kind(SharingNotificationKinds.PROFILE_SHARE_OFFERED)
+        .kind(SharingNotificationKinds.PROFILE_SHARE_REQUESTED)
         .subject(share)
         .recipients(Set.of(RecipientReference.account(UUID.randomUUID())))
-        .snapshot(new ProfileShareOfferedSnapshot("Kai", Optional.empty()))
+        .snapshot(new ProfileShareRequestedSnapshot("Kai", Optional.empty()))
         .at(EVENT)
         .subjectExpiresAt(Optional.of(EVENT.plus(Duration.ofDays(7))));
   }

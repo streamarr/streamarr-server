@@ -409,7 +409,7 @@ class AccountAdministrationServiceTest {
         .containsExactly(
             DismissalSelector.bySubject(Set.of(SubjectReference.profileShare(waiting.getId())))
                 .recipient(Optional.of(RecipientReference.account(target.getId())))
-                .kinds(Set.of(SharingNotificationKinds.PROFILE_SHARE_OFFERED))
+                .kinds(Set.of(SharingNotificationKinds.PROFILE_SHARE_REQUESTED))
                 .form(Optional.of(DismissalSelector.DismissedForm.WAITING_REQUESTS))
                 .build());
   }
@@ -602,7 +602,7 @@ class AccountAdministrationServiceTest {
             .profileId(UUID.randomUUID())
             .householdId(householdId)
             .status(ProfileShareStatus.PENDING)
-            .offeredByAccountId(UUID.randomUUID())
+            .requestedByAccountId(UUID.randomUUID())
             .expiresAt(expiresAt)
             .build());
   }
@@ -613,7 +613,7 @@ class AccountAdministrationServiceTest {
             .profileId(UUID.randomUUID())
             .householdId(UUID.randomUUID())
             .status(ProfileShareStatus.PENDING)
-            .offeredByAccountId(offererAccountId)
+            .requestedByAccountId(offererAccountId)
             .expiresAt(Instant.now().plus(Duration.ofHours(1)))
             .build());
   }

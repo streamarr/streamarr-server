@@ -24,7 +24,7 @@ import com.streamarr.server.repositories.auth.UserAccountRepository;
 import com.streamarr.server.services.auth.AuthenticatedIdentity;
 import com.streamarr.server.services.auth.ProfileShareExpirySweeper;
 import com.streamarr.server.services.events.notification.ProfileShareAnswer;
-import com.streamarr.server.services.events.notification.ProfileShareOfferedSnapshot;
+import com.streamarr.server.services.events.notification.ProfileShareRequestedSnapshot;
 import com.streamarr.server.services.mutation.Outcome;
 import com.streamarr.server.support.ActiveSubscriptions;
 import com.streamarr.server.support.AuthTestSupport;
@@ -75,7 +75,7 @@ class OfferExpiryNotificationsIT extends AbstractIntegrationTest {
 
   private static final String FIELD = "notificationsChanged";
   private static final String OPERATION = "notifications";
-  private static final String OFFERED = "PROFILE_SHARE_OFFERED";
+  private static final String OFFERED = "PROFILE_SHARE_REQUESTED";
   private static final String SUBSCRIPTION =
       """
       subscription {
@@ -193,7 +193,7 @@ class OfferExpiryNotificationsIT extends AbstractIntegrationTest {
     // A ServerAdmin still reads an offer whose time ran out, so its rejection reaches the offer.
     var serverAdmin = track(authTestSupport.createAdminIdentity());
 
-    var outcome = sharing.rejectProfileShare(identityOf(serverAdmin), offer.getId());
+    var outcome = sharing.declineProfileShare(identityOf(serverAdmin), offer.getId());
 
     assertThat(outcome).isInstanceOf(Outcome.Accepted.class);
     assertThat(stored(offer).getStatus()).isEqualTo(ProfileShareStatus.EXPIRED);
@@ -222,7 +222,7 @@ class OfferExpiryNotificationsIT extends AbstractIntegrationTest {
     runOut(offer);
     var serverAdmin = track(authTestSupport.createAdminIdentity());
 
-    sharing.rejectProfileShare(identityOf(serverAdmin), offer.getId());
+    sharing.declineProfileShare(identityOf(serverAdmin), offer.getId());
 
     assertThat(stored(offer).getStatus()).isEqualTo(ProfileShareStatus.EXPIRED);
     assertThat(rows.about(SubjectReference.profileShare(offer.getId())))
@@ -335,7 +335,7 @@ class OfferExpiryNotificationsIT extends AbstractIntegrationTest {
           assertThat(request.snapshot())
               .isEqualTo(
                   document(
-                      new ProfileShareOfferedSnapshot(
+                      new ProfileShareRequestedSnapshot(
                           "Kai", Optional.of(ProfileShareAnswer.ACCEPTED))));
         });
     var decided = nextChange(socket);
@@ -375,7 +375,8 @@ class OfferExpiryNotificationsIT extends AbstractIntegrationTest {
           assertThat(request.resolution()).contains("EXPIRED");
           assertThat(request.resolvedAt()).contains(stored.getExpiresAt());
           assertThat(request.snapshot())
-              .isEqualTo(document(new ProfileShareOfferedSnapshot(profileName, Optional.empty())));
+              .isEqualTo(
+                  document(new ProfileShareRequestedSnapshot(profileName, Optional.empty())));
         });
   }
 

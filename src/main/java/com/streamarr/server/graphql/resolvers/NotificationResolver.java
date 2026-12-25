@@ -47,7 +47,8 @@ public class NotificationResolver {
   private static final int DEFAULT_PAGE_SIZE = 20;
   private static final Map<String, String> TYPES =
       Map.of(
-          SharingNotificationKinds.PROFILE_SHARE_OFFERED.name(), "ProfileShareOfferedNotification",
+          SharingNotificationKinds.PROFILE_SHARE_REQUESTED.name(),
+              "ProfileShareRequestedNotification",
           SharingNotificationKinds.PROFILE_SHARE_ANSWERED.name(),
               "ProfileShareAnsweredNotification",
           SharingNotificationKinds.PROFILE_SHARE_ENDED.name(), "ProfileShareEndedNotification",

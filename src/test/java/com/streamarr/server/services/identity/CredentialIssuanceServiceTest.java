@@ -14,8 +14,8 @@ import com.streamarr.server.domain.auth.Profile;
 import com.streamarr.server.domain.auth.ProfileKind;
 import com.streamarr.server.domain.auth.UserAccount;
 import com.streamarr.server.exceptions.AuthorizationUnavailableException;
-import com.streamarr.server.fakes.FakeAccountInvitationReofferRepository;
 import com.streamarr.server.fakes.FakeAccountInvitationRepository;
+import com.streamarr.server.fakes.FakeAccountInvitationShareHouseholdRepository;
 import com.streamarr.server.fakes.FakeAuthorizationService;
 import com.streamarr.server.fakes.FakeHouseholdRepository;
 import com.streamarr.server.fakes.FakePasswordResetCodeRepository;
@@ -70,8 +70,8 @@ class CredentialIssuanceServiceTest {
   private final FakeProfileHouseholdShareRepository shares =
       new FakeProfileHouseholdShareRepository();
   private final FakeProfileRepository profiles = new FakeProfileRepository(shares);
-  private final FakeAccountInvitationReofferRepository reoffers =
-      new FakeAccountInvitationReofferRepository();
+  private final FakeAccountInvitationShareHouseholdRepository reoffers =
+      new FakeAccountInvitationShareHouseholdRepository();
   private final FakeUserAccountRepository accounts = new FakeUserAccountRepository(profiles);
   private final FakeHouseholdRepository households = new FakeHouseholdRepository();
   private final FakeSecurityAuditEventRepository audit = new FakeSecurityAuditEventRepository();
@@ -169,7 +169,7 @@ class CredentialIssuanceServiceTest {
                         .recipientEmail("joe@example.com")
                         .profileId(profile.getId())
                         .householdRole(HouseholdRole.MEMBER)
-                        .reofferHouseholdIds(List.of())
+                        .householdIdsToRequestAgain(List.of())
                         .build()))
             .invitation();
 
@@ -227,7 +227,7 @@ class CredentialIssuanceServiceTest {
         profiles.save(
             ProfileFixture.defaultProfileBuilder().householdId(household.getId()).build());
     assertThat(rejectionOf(issueLink(orphan.getId(), List.of(UUID.randomUUID()))))
-        .isInstanceOf(CredentialRejections.ReofferHouseholdNotFound.class);
+        .isInstanceOf(CredentialRejections.HouseholdToRequestAgainNotFound.class);
   }
 
   @Test
@@ -238,7 +238,7 @@ class CredentialIssuanceServiceTest {
             ProfileFixture.defaultProfileBuilder().householdId(household.getId()).build());
     var unshared = households.save(HouseholdFixture.defaultHouseholdBuilder().build());
     assertThat(rejectionOf(issueLink(orphan.getId(), List.of(unshared.getId()))))
-        .isInstanceOf(CredentialRejections.ReofferHouseholdNotShared.class);
+        .isInstanceOf(CredentialRejections.HouseholdToRequestAgainNotShared.class);
   }
 
   @Test
@@ -248,7 +248,7 @@ class CredentialIssuanceServiceTest {
         profiles.save(
             ProfileFixture.defaultProfileBuilder().householdId(household.getId()).build());
     assertThat(rejectionOf(issueLink(orphan.getId(), List.of(household.getId()))))
-        .isInstanceOf(CredentialRejections.ReofferHouseholdNotShared.class);
+        .isInstanceOf(CredentialRejections.HouseholdToRequestAgainNotShared.class);
   }
 
   @Test
@@ -960,18 +960,18 @@ class CredentialIssuanceServiceTest {
   }
 
   private Outcome<CredentialIssuanceService.IssuedInvitation, CredentialRejections.Issue> issueLink(
-      UUID profileId, List<UUID> reofferHouseholdIds) {
+      UUID profileId, List<UUID> householdIdsToRequestAgain) {
     return service.issueAccountInvitationForProfile(
-        identity(), linkCommand(profileId, reofferHouseholdIds));
+        identity(), linkCommand(profileId, householdIdsToRequestAgain));
   }
 
   private IssueInvitationForProfileCommand linkCommand(
-      UUID profileId, List<UUID> reofferHouseholdIds) {
+      UUID profileId, List<UUID> householdIdsToRequestAgain) {
     return IssueInvitationForProfileCommand.builder()
         .recipientEmail("joe@example.com")
         .householdRole(HouseholdRole.MEMBER)
         .profileId(profileId)
-        .reofferHouseholdIds(reofferHouseholdIds)
+        .householdIdsToRequestAgain(householdIdsToRequestAgain)
         .build();
   }
 }

@@ -296,7 +296,7 @@ class PasswordChangeLockOrderIT extends AbstractIntegrationTest {
                 .profileId(caller.profile().getId())
                 .householdId(administrator.household().getId())
                 .status(ProfileShareStatus.PENDING)
-                .offeredByAccountId(caller.account().getId())
+                .requestedByAccountId(caller.account().getId())
                 .expiresAt(Instant.now().plus(Duration.ofDays(1)))
                 .build());
     var identity = authTestSupport.identityOf(caller);

@@ -137,7 +137,7 @@ public class ProfileEventBridge {
     return switch (status) {
       case PENDING -> ShareStatus.SHARE_STATUS_PENDING;
       case ACTIVE -> ShareStatus.SHARE_STATUS_ACTIVE;
-      case REJECTED -> ShareStatus.SHARE_STATUS_REJECTED;
+      case DECLINED -> ShareStatus.SHARE_STATUS_DECLINED;
       case CANCELED -> ShareStatus.SHARE_STATUS_CANCELED;
       case EXPIRED -> ShareStatus.SHARE_STATUS_EXPIRED;
       case INVALIDATED -> ShareStatus.SHARE_STATUS_INVALIDATED;
@@ -150,7 +150,7 @@ public class ProfileEventBridge {
     return switch (status) {
       case SHARE_STATUS_PENDING -> ProfileShareStatus.PENDING;
       case SHARE_STATUS_ACTIVE -> ProfileShareStatus.ACTIVE;
-      case SHARE_STATUS_REJECTED -> ProfileShareStatus.REJECTED;
+      case SHARE_STATUS_DECLINED -> ProfileShareStatus.DECLINED;
       case SHARE_STATUS_CANCELED -> ProfileShareStatus.CANCELED;
       case SHARE_STATUS_EXPIRED -> ProfileShareStatus.EXPIRED;
       case SHARE_STATUS_INVALIDATED -> ProfileShareStatus.INVALIDATED;

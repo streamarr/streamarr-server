@@ -77,10 +77,10 @@ public class FakeProfileHouseholdShareRepository extends FakeJpaRepository<Profi
   }
 
   @Override
-  public List<ProfileHouseholdShare> findByOfferedByAccountIdAndStatus(
-      UUID offeredByAccountId, ProfileShareStatus status) {
+  public List<ProfileHouseholdShare> findByRequestedByAccountIdAndStatus(
+      UUID requestedByAccountId, ProfileShareStatus status) {
     return database.values().stream()
-        .filter(share -> offeredByAccountId.equals(share.getOfferedByAccountId()))
+        .filter(share -> requestedByAccountId.equals(share.getRequestedByAccountId()))
         .filter(share -> share.getStatus() == status)
         .toList();
   }
@@ -198,7 +198,7 @@ public class FakeProfileHouseholdShareRepository extends FakeJpaRepository<Profi
       UUID offererAccountId, String reason, Instant now) {
     var pending =
         database.values().stream()
-            .filter(share -> offererAccountId.equals(share.getOfferedByAccountId()))
+            .filter(share -> offererAccountId.equals(share.getRequestedByAccountId()))
             .filter(share -> share.getStatus() == ProfileShareStatus.PENDING)
             .filter(share -> share.getExpiresAt() == null || share.getExpiresAt().isAfter(now))
             .toList();
@@ -227,7 +227,7 @@ public class FakeProfileHouseholdShareRepository extends FakeJpaRepository<Profi
 
   @Override
   public Optional<ChangedShare> tryDeclinePending(UUID shareId, Instant now) {
-    return tryResolvePending(shareId, ProfileShareStatus.REJECTED, now);
+    return tryResolvePending(shareId, ProfileShareStatus.DECLINED, now);
   }
 
   @Override
@@ -338,7 +338,7 @@ public class FakeProfileHouseholdShareRepository extends FakeJpaRepository<Profi
         invalidateUnexpiredPending(
             share ->
                 share.getProfileId().equals(profileId)
-                    && offererAccountId.equals(share.getOfferedByAccountId()),
+                    && offererAccountId.equals(share.getRequestedByAccountId()),
             reason,
             now);
     return changed(Stream.concat(expired.stream(), pending.stream()).toList());

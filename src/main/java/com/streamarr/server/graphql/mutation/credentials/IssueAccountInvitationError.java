@@ -22,5 +22,5 @@ public sealed interface IssueAccountInvitationError extends MutationError
         LinkProfileNotFoundError,
         ProfileAlreadyLinkedError,
         ProfileNotInHouseholdError,
-        ReofferHouseholdNotFoundError,
-        ReofferHouseholdNotSharedError {}
+        HouseholdToRequestAgainNotFoundError,
+        HouseholdToRequestAgainNotSharedError {}

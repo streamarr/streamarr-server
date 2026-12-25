@@ -21,6 +21,6 @@ public record ShareReference(
         share.getId(),
         share.getProfileId(),
         share.getHouseholdId(),
-        Optional.ofNullable(share.getOfferedByAccountId()));
+        Optional.ofNullable(share.getRequestedByAccountId()));
   }
 }

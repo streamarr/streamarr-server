@@ -73,7 +73,7 @@ class FakeProfileHouseholdShareRepositoryTest {
                 .profileId(profileId)
                 .householdId(UUID.randomUUID())
                 .status(ProfileShareStatus.PENDING)
-                .offeredByAccountId(offererAccountId)
+                .requestedByAccountId(offererAccountId)
                 .expiresAt(now.minusSeconds(1))
                 .build());
 
@@ -99,7 +99,7 @@ class FakeProfileHouseholdShareRepositoryTest {
                 .profileId(UUID.randomUUID())
                 .householdId(UUID.randomUUID())
                 .status(ProfileShareStatus.PENDING)
-                .offeredByAccountId(UUID.randomUUID())
+                .requestedByAccountId(UUID.randomUUID())
                 .expiresAt(now)
                 .build());
 

@@ -24,7 +24,7 @@ import com.streamarr.server.services.events.notification.ProfileShareAnswer;
 import com.streamarr.server.services.events.notification.ProfileShareAnsweredSnapshot;
 import com.streamarr.server.services.events.notification.ProfileShareEndedBy;
 import com.streamarr.server.services.events.notification.ProfileShareEndedSnapshot;
-import com.streamarr.server.services.events.notification.ProfileShareOfferedSnapshot;
+import com.streamarr.server.services.events.notification.ProfileShareRequestedSnapshot;
 import com.streamarr.server.services.events.notification.ResolveRequestsEvent;
 import com.streamarr.server.services.events.notification.SharingNotificationKinds;
 import com.streamarr.server.services.events.notification.TellNotificationEvent;
@@ -313,7 +313,7 @@ class NotificationIntakeIT extends AbstractIntegrationTest {
       "Should make one waiting request for each recipient with its subject's expiry when a request"
           + " is told")
   void shouldMakeOneWaitingRequestForEachRecipientWithItsSubjectsExpiryWhenARequestIsTold() {
-    var snapshot = new ProfileShareOfferedSnapshot("Theo", Optional.empty());
+    var snapshot = new ProfileShareRequestedSnapshot("Theo", Optional.empty());
 
     tell(offered(snapshot, share).recipients(Set.of(sam, kai)).build());
 
@@ -321,7 +321,7 @@ class NotificationIntakeIT extends AbstractIntegrationTest {
     assertThat(rows.about(share))
         .hasSize(2)
         .allSatisfy(row -> {
-          assertThat(row.kind()).isEqualTo("PROFILE_SHARE_OFFERED");
+          assertThat(row.kind()).isEqualTo("PROFILE_SHARE_REQUESTED");
           assertThat(row.form()).isEqualTo("REQUEST");
           assertThat(row.snapshot()).isEqualTo(document(snapshot));
           assertThat(row.latestEventAt()).isEqualTo(EVENT);
@@ -337,11 +337,11 @@ class NotificationIntakeIT extends AbstractIntegrationTest {
   @Test
   @DisplayName("Should make no second request when the same request is told again")
   void shouldMakeNoSecondRequestWhenTheSameRequestIsToldAgain() {
-    var snapshot = new ProfileShareOfferedSnapshot("Theo", Optional.empty());
+    var snapshot = new ProfileShareRequestedSnapshot("Theo", Optional.empty());
     tell(offered(snapshot, share).build());
 
     tell(
-        offered(new ProfileShareOfferedSnapshot("Theo Brook", Optional.empty()), share)
+        offered(new ProfileShareRequestedSnapshot("Theo Brook", Optional.empty()), share)
             .at(EVENT.plusSeconds(60))
             .build());
 
@@ -358,10 +358,10 @@ class NotificationIntakeIT extends AbstractIntegrationTest {
       "Should make a request for each subject when a newer proposal is told beside an older one")
   void shouldMakeARequestForEachSubjectWhenANewerProposalIsToldBesideAnOlderOne() {
     var newer = SubjectReference.profileShare(UUID.randomUUID());
-    tell(offered(new ProfileShareOfferedSnapshot("Theo", Optional.empty()), share).build());
+    tell(offered(new ProfileShareRequestedSnapshot("Theo", Optional.empty()), share).build());
 
     tell(
-        offered(new ProfileShareOfferedSnapshot("Theo", Optional.empty()), newer)
+        offered(new ProfileShareRequestedSnapshot("Theo", Optional.empty()), newer)
             .at(EVENT.plusSeconds(60))
             .build());
 
@@ -385,7 +385,7 @@ class NotificationIntakeIT extends AbstractIntegrationTest {
           assertThat(row.snapshot())
               .isEqualTo(
                   document(
-                      new ProfileShareOfferedSnapshot(
+                      new ProfileShareRequestedSnapshot(
                           "Theo", Optional.of(ProfileShareAnswer.ACCEPTED))));
         });
   }
@@ -402,7 +402,7 @@ class NotificationIntakeIT extends AbstractIntegrationTest {
           assertThat(row.resolution()).contains("WITHDRAWN");
           assertThat(row.resolvedAt()).contains(EVENT.plusSeconds(60));
           assertThat(row.snapshot())
-              .isEqualTo(document(new ProfileShareOfferedSnapshot("Theo", Optional.empty())));
+              .isEqualTo(document(new ProfileShareRequestedSnapshot("Theo", Optional.empty())));
         });
   }
 
@@ -427,7 +427,7 @@ class NotificationIntakeIT extends AbstractIntegrationTest {
           assertThat(row.snapshot())
               .isEqualTo(
                   document(
-                      new ProfileShareOfferedSnapshot(
+                      new ProfileShareRequestedSnapshot(
                           "Theo", Optional.of(ProfileShareAnswer.ACCEPTED))));
         });
   }
@@ -454,7 +454,7 @@ class NotificationIntakeIT extends AbstractIntegrationTest {
 
     publish(
         ResolveRequestsEvent.builder()
-            .kind(SharingNotificationKinds.PROFILE_SHARE_OFFERED)
+            .kind(SharingNotificationKinds.PROFILE_SHARE_REQUESTED)
             .subject(share)
             .resolution(resolution)
             .answer(answer.map(RequestAnswer.class::cast))
@@ -466,7 +466,7 @@ class NotificationIntakeIT extends AbstractIntegrationTest {
           assertThat(row.resolution()).contains("EXPIRED");
           assertThat(row.resolvedAt()).contains(OFFER_EXPIRY);
           assertThat(row.snapshot())
-              .isEqualTo(document(new ProfileShareOfferedSnapshot("Theo", Optional.empty())));
+              .isEqualTo(document(new ProfileShareRequestedSnapshot("Theo", Optional.empty())));
         });
   }
 
@@ -483,7 +483,7 @@ class NotificationIntakeIT extends AbstractIntegrationTest {
           assertThat(row.resolution()).contains("WITHDRAWN");
           assertThat(row.resolvedAt()).contains(EVENT.plusSeconds(60));
           assertThat(row.snapshot())
-              .isEqualTo(document(new ProfileShareOfferedSnapshot("Theo", Optional.empty())));
+              .isEqualTo(document(new ProfileShareRequestedSnapshot("Theo", Optional.empty())));
         });
     assertThat(announced()).hasSize(2);
   }
@@ -514,7 +514,7 @@ class NotificationIntakeIT extends AbstractIntegrationTest {
     var other = SubjectReference.profileShare(UUID.randomUUID());
     tell(offeredTheo().build());
     tell(
-        offered(new ProfileShareOfferedSnapshot("Theo", Optional.empty()), other)
+        offered(new ProfileShareRequestedSnapshot("Theo", Optional.empty()), other)
             .at(EVENT.plusSeconds(1))
             .build());
     tell(
@@ -553,7 +553,7 @@ class NotificationIntakeIT extends AbstractIntegrationTest {
         answered(answeredShare("Theo", ProfileShareAnswer.ACCEPTED))
             .recipients(Set.of(sam, kai))
             .build());
-    tell(offered(new ProfileShareOfferedSnapshot("Theo", Optional.empty()), other).build());
+    tell(offered(new ProfileShareRequestedSnapshot("Theo", Optional.empty()), other).build());
     var samsNews = rows.about(share).stream().filter(row -> row.recipient().equals(sam)).toList();
     var named = changesOf(samsNews).stream().map(ChangedNotification::notificationId).toList();
 
@@ -582,7 +582,7 @@ class NotificationIntakeIT extends AbstractIntegrationTest {
             .recipients(Set.of(sam, kai))
             .build());
     tell(
-        offered(new ProfileShareOfferedSnapshot("Theo", Optional.empty()), kept)
+        offered(new ProfileShareRequestedSnapshot("Theo", Optional.empty()), kept)
             .recipients(Set.of(sam, kai))
             .build());
 
@@ -656,10 +656,10 @@ class NotificationIntakeIT extends AbstractIntegrationTest {
     var expired = SubjectReference.profileShare(UUID.randomUUID());
     tell(offeredTheo().build());
     tell(answered(answeredShare("Theo", ProfileShareAnswer.ACCEPTED)).build());
-    tell(offered(new ProfileShareOfferedSnapshot("Theo", Optional.empty()), resolved).build());
+    tell(offered(new ProfileShareRequestedSnapshot("Theo", Optional.empty()), resolved).build());
     publish(withdrawn(EVENT.plusSeconds(60)).subject(resolved).build());
     tell(
-        offered(new ProfileShareOfferedSnapshot("Theo", Optional.empty()), expired)
+        offered(new ProfileShareRequestedSnapshot("Theo", Optional.empty()), expired)
             .at(EVENT.minus(Duration.ofDays(8)))
             .subjectExpiresAt(Optional.of(EVENT.minus(Duration.ofDays(1))))
             .build());
@@ -743,12 +743,12 @@ class NotificationIntakeIT extends AbstractIntegrationTest {
   }
 
   private TellNotificationEvent.TellNotificationEventBuilder offeredTheo() {
-    return offered(new ProfileShareOfferedSnapshot("Theo", Optional.empty()), share);
+    return offered(new ProfileShareRequestedSnapshot("Theo", Optional.empty()), share);
   }
 
   private ResolveRequestsEvent.ResolveRequestsEventBuilder decided(Instant at) {
     return ResolveRequestsEvent.builder()
-        .kind(SharingNotificationKinds.PROFILE_SHARE_OFFERED)
+        .kind(SharingNotificationKinds.PROFILE_SHARE_REQUESTED)
         .subject(share)
         .resolution(RequestResolution.DECIDED)
         .answer(Optional.of(ProfileShareAnswer.ACCEPTED))
@@ -757,7 +757,7 @@ class NotificationIntakeIT extends AbstractIntegrationTest {
 
   private ResolveRequestsEvent.ResolveRequestsEventBuilder withdrawn(Instant at) {
     return ResolveRequestsEvent.builder()
-        .kind(SharingNotificationKinds.PROFILE_SHARE_OFFERED)
+        .kind(SharingNotificationKinds.PROFILE_SHARE_REQUESTED)
         .subject(share)
         .resolution(RequestResolution.WITHDRAWN)
         .at(at);
@@ -774,9 +774,9 @@ class NotificationIntakeIT extends AbstractIntegrationTest {
   }
 
   private TellNotificationEvent.TellNotificationEventBuilder offered(
-      ProfileShareOfferedSnapshot snapshot, SubjectReference offer) {
+      ProfileShareRequestedSnapshot snapshot, SubjectReference offer) {
     return TellNotificationEvent.builder()
-        .kind(SharingNotificationKinds.PROFILE_SHARE_OFFERED)
+        .kind(SharingNotificationKinds.PROFILE_SHARE_REQUESTED)
         .subject(offer)
         .recipients(Set.of(sam))
         .snapshot(snapshot)
