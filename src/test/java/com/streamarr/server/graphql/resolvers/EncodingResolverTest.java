@@ -57,7 +57,8 @@ class EncodingResolverTest {
 
     @Bean
     ServerSettingsService serverSettingsService(FakeAuthorizationService authorizationService) {
-      return new ServerSettingsService(authorizationService, new FakeServerSettingsRepository());
+      return new ServerSettingsService(
+          authorizationService, new FakeServerSettingsRepository(), _ -> {});
     }
   }
 

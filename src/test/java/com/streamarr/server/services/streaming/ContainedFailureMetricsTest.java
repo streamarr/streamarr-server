@@ -38,6 +38,7 @@ class ContainedFailureMetricsTest {
             tuple("retention_read", 0.0),
             tuple("disk_space_read", 0.0),
             tuple("subtitle_extraction_notice", 0.0),
-            tuple("removed_media_file_read", 0.0));
+            tuple("removed_media_file_read", 0.0),
+            tuple("upload_budget_use_notice", 0.0));
   }
 }

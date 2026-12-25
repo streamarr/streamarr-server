@@ -69,7 +69,9 @@ class SessionReaperTest {
       new FakeServerSettingsRepository();
   private final ServerSettingsService serverSettings =
       new ServerSettingsService(
-          new FakeAuthorizationService(accountScopedBuilder().build()), serverSettingsRepository);
+          new FakeAuthorizationService(accountScopedBuilder().build()),
+          serverSettingsRepository,
+          _ -> {});
   private final SimpleMeterRegistry meters = new SimpleMeterRegistry();
   private FakeTranscodeExecutor executor;
   private FakeCreatingStreamingService streamingService;
