@@ -7,15 +7,13 @@ import com.netflix.graphql.dgs.DgsTypeResolver;
 import com.netflix.graphql.dgs.InputArgument;
 import com.streamarr.server.domain.notification.NotificationKind;
 import com.streamarr.server.domain.notification.StoredNotification;
-import com.streamarr.server.domain.pagination.OrderMediaBy;
-import com.streamarr.server.domain.pagination.Position;
 import com.streamarr.server.domain.pagination.Row;
 import com.streamarr.server.graphql.Ids;
 import com.streamarr.server.graphql.cursor.ConnectionArguments;
 import com.streamarr.server.graphql.cursor.PositionCursorCodec;
 import com.streamarr.server.graphql.cursor.RelayConnectionAdapter;
+import com.streamarr.server.graphql.dto.KeyedEdge;
 import com.streamarr.server.graphql.dto.NotificationDetails;
-import com.streamarr.server.graphql.dto.OrderedEdge;
 import com.streamarr.server.graphql.inputs.MarkNotificationsReadInput;
 import com.streamarr.server.graphql.mutation.MutationPayloads;
 import com.streamarr.server.graphql.mutation.notification.MarkNotificationsReadPayload;
@@ -25,7 +23,6 @@ import com.streamarr.server.services.events.notification.SharingNotificationKind
 import com.streamarr.server.services.notification.NotificationService;
 import com.streamarr.server.services.notification.NotificationsList;
 import com.streamarr.server.services.pagination.ListIdentity;
-import com.streamarr.server.services.pagination.MediaOrder;
 import com.streamarr.server.services.pagination.PaginationService;
 import graphql.relay.Connection;
 import graphql.schema.DataFetchingEnvironment;
@@ -69,18 +66,18 @@ public class NotificationResolver {
     var list = listOf(identity.accountId());
     var page = notificationService.notifications(identity, cursors.pageRequest(list, pagination));
     var now = clock.instant();
-    return connections.toOrderedConnection(
+    return connections.toKeyedConnection(
         page.map(notification -> NotificationDetails.from(notification, now)),
         list,
-        NotificationResolver::orderOf);
+        NotificationsList.NEWEST_FIRST);
   }
 
   /** The edge the notifications query gives the Notification, read for the Account at once. */
-  OrderedEdge<NotificationDetails> edgeOf(UUID accountId, Row<StoredNotification> row) {
-    return connections.toEdge(
+  KeyedEdge<NotificationDetails> edgeOf(UUID accountId, Row<StoredNotification> row) {
+    return connections.toKeyedEdge(
         new Row<>(NotificationDetails.from(row.item(), clock.instant()), row.position()),
         listOf(accountId),
-        NotificationResolver::orderOf);
+        NotificationsList.NEWEST_FIRST);
   }
 
   @DgsQuery
@@ -126,12 +123,6 @@ public class NotificationResolver {
 
   private static ListIdentity listOf(UUID accountId) {
     return new ListIdentity(LIST, accountId);
-  }
-
-  // The list sorts by an instant, as the Library's ADDED order does, so the edge reuses that
-  // order's key in the list's own direction.
-  private static MediaOrder orderOf(Position position) {
-    return MediaOrder.at(OrderMediaBy.ADDED, NotificationsList.NEWEST_FIRST.direction(), position);
   }
 
   // Each kind the server sends has its concrete type. A kind with none has no type here, so GraphQL

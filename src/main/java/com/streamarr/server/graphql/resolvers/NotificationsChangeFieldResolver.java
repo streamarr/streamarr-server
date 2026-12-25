@@ -6,10 +6,10 @@ import com.streamarr.server.domain.notification.StoredNotification;
 import com.streamarr.server.domain.pagination.Row;
 import com.streamarr.server.graphql.dataloaders.ChangedNotificationDataLoader;
 import com.streamarr.server.graphql.dataloaders.ReaderLoaderKey;
+import com.streamarr.server.graphql.dto.KeyedEdge;
 import com.streamarr.server.graphql.dto.NotificationDetails;
 import com.streamarr.server.graphql.dto.NotificationsChangeDetails;
 import com.streamarr.server.graphql.dto.NotificationsChangeDetails.NotificationChangeDetails;
-import com.streamarr.server.graphql.dto.OrderedEdge;
 import com.streamarr.server.services.notification.NotificationService;
 import graphql.schema.DataFetchingEnvironment;
 import java.util.Optional;
@@ -38,7 +38,7 @@ public class NotificationsChangeFieldResolver {
 
   // A Notification that no longer exists has a null edge and no error.
   @DgsData(parentType = "NotificationChange", field = "edge")
-  public CompletableFuture<OrderedEdge<NotificationDetails>> edge(DataFetchingEnvironment dfe) {
+  public CompletableFuture<KeyedEdge<NotificationDetails>> edge(DataFetchingEnvironment dfe) {
     NotificationChangeDetails changed = dfe.getSource();
     var reader = changed.reader();
     DataLoader<ReaderLoaderKey<UUID>, Row<StoredNotification>> loader =
