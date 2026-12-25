@@ -9247,6 +9247,24 @@ class StreamSessionServiceTest {
     assertThat(listedVariants(session)).containsExactly("360p/stream.m3u8");
   }
 
+  @Test
+  @DisplayName(
+      "Should keep only the lowest variant when the averages of two direct plays are too large to"
+          + " add up")
+  void shouldKeepOnlyTheLowestVariantWhenTwoDirectPlaysAreTooLargeToAddUp() {
+    measure(
+        directPlayableProbeBuilder().bitrate(0).duration(Duration.ofMillis(1)).build(),
+        largestMeasuredStream(0),
+        largestMeasuredStream(1));
+    accepted(service.createSession(directPlayCommand(seedMediaFile().getId()).build()));
+    accepted(service.createSession(directPlayCommand(seedMediaFile().getId()).build()));
+    setInternetUploadMegabitsPerSecond(10_000);
+
+    var session = createEncodeSession();
+
+    assertThat(listedVariants(session)).containsExactly("360p/stream.m3u8");
+  }
+
   // A fixed-quality encode that its client reached over the local network: it takes a worker job
   // slot and does not count against the upload budget.
   private CreateStreamSessionCommand localNetworkEncode() {
