@@ -453,6 +453,7 @@ public class ProducerLifecycleService {
         withSessionVariants(
             registration,
             lookup -> {
+              playerRequestedASegment(registration);
               var request =
                   SegmentRequest.builder()
                       .registration(registration)
@@ -474,6 +475,10 @@ public class ProducerLifecycleService {
           retryOnDemandStart(prepared.request(), lookup);
           return prepared.request();
         });
+  }
+
+  private void playerRequestedASegment(StreamSessionRegistration registration) {
+    runtimeRegistry.find(registration).ifPresent(StreamSession::playerRequestedASegment);
   }
 
   private record PreparedRequest(
@@ -585,6 +590,7 @@ public class ProducerLifecycleService {
     return withSessionVariants(
         registration,
         lookup -> {
+          playerRequestedASegment(registration);
           var request =
               SegmentRequest.builder()
                   .registration(registration)
@@ -772,7 +778,7 @@ public class ProducerLifecycleService {
 
     dispatch.getJobAttemptControl().stop(registration);
     stopKeepingLeftVariant(registration);
-    session.suspendActiveVariants();
+    session.suspend();
     session
         .getVariantHandles()
         .keySet()
@@ -939,17 +945,17 @@ public class ProducerLifecycleService {
     private boolean changed;
 
     private <T> T during(Supplier<T> action) {
-      var before = suspended();
+      var before = waitsForItsPlayer();
       try {
         return action.get();
       } finally {
-        var after = suspended();
+        var after = waitsForItsPlayer();
         changed = before.isPresent() && after.isPresent() && !before.equals(after);
       }
     }
 
-    private Optional<Boolean> suspended() {
-      return runtimeRegistry.find(registration).map(StreamSession::isSuspended);
+    private Optional<Boolean> waitsForItsPlayer() {
+      return runtimeRegistry.find(registration).map(StreamSession::waitsForItsPlayer);
     }
 
     // A listener that fails changes nothing for the caller, whose work is done.
@@ -961,7 +967,7 @@ public class ProducerLifecycleService {
       try {
         eventPublisher.publishEvent(new StreamSessionSuspensionChangedEvent(registration));
       } catch (RuntimeException e) {
-        log.warn("Could not announce the suspension or resume of a stream session.", e);
+        log.warn("Could not announce that a stream session lost its player or got it back.", e);
       }
     }
   }

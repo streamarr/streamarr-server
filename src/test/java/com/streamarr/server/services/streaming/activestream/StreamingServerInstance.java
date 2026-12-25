@@ -34,6 +34,7 @@ import com.streamarr.server.services.serversettings.ServerSettingsService;
 import com.streamarr.server.services.streaming.ContainedFailureMetrics;
 import com.streamarr.server.services.streaming.decision.QualityLadderService;
 import com.streamarr.server.services.streaming.decision.TranscodeDecisionService;
+import com.streamarr.server.services.streaming.delivery.SegmentDelivery;
 import com.streamarr.server.services.streaming.events.StreamSessionSuspensionChangedEvent;
 import com.streamarr.server.services.streaming.playbacksession.PlaybackFormatAttempt;
 import com.streamarr.server.services.streaming.playbacksession.PlaybackSessionService;
@@ -239,6 +240,48 @@ final class StreamingServerInstance {
             .build();
     assertThat(rig.lifecycle().recoverResolved(next).result()).isEqualTo(RecoveryResult.WAITING);
     assertThat(session.isSuspended()).isFalse();
+  }
+
+  /** The player asks for a segment that the server still stores, which starts no job attempt. */
+  void playStoredSegment(StreamSession session, String variant, String segmentName) {
+    var storedName = SegmentNames.storedSegmentName(variant, segmentName);
+    segments.addSegment(session.getRegistration(), storedName, new byte[] {1});
+    var started = workers.getStartedRequests().size();
+    assertThat(rig.coordinator().deliver(session.getRegistration(), variant, storedName))
+        .isInstanceOf(SegmentDelivery.Ready.class);
+    assertThat(workers.getStartedRequests()).hasSize(started);
+  }
+
+  void playStoredSegment(StreamSession session, String segmentName) {
+    playStoredSegment(session, StreamSession.defaultVariant(), segmentName);
+  }
+
+  /** The player asks for a segment of an audio rendition that the server still stores. */
+  void playStoredAudioSegment(StreamSession session) {
+    var name = SegmentNames.storedAudioRenditionSegmentName(1, "segment0.m4s");
+    segments.addSegment(session.getRegistration(), name, new byte[] {1});
+    assertThat(
+            rig.coordinator().deliverAudioRendition(session.getRegistration(), 1, "segment0.m4s"))
+        .isInstanceOf(SegmentDelivery.Ready.class);
+  }
+
+  /** The player asks for a segment that is not stored, before a job attempt starts for it. */
+  void requestMissingSegment(StreamSession session) {
+    rig.lifecycle()
+        .prepareRequestedVariant(
+            session.getRegistration(), StreamSession.defaultVariant(), "segment2.m4s");
+    assertThat(session.isSuspended()).isTrue();
+  }
+
+  /** The player plays one variant and seeks far ahead in another, and no worker has a job slot. */
+  void switchWithoutAJobSlot(StreamSession session, String from, String to) {
+    playStoredSegment(session, from, "segment0.m4s");
+    workers.limitJobSlots(0);
+    rig.lifecycle()
+        .prepareRequestedVariant(
+            session.getRegistration(), to, SegmentNames.storedSegmentName(to, "segment20.m4s"));
+    assertThat(session.getVariantHandles()).containsOnlyKeys(from);
+    assertThat(session.isSuspended()).isTrue();
   }
 
   /** The snapshot that this server instance publishes now, as another process reads its bytes. */
