@@ -10,6 +10,7 @@ import com.streamarr.server.domain.streaming.StreamSessionRegistration;
 import com.streamarr.server.exceptions.AuthenticationRequiredException;
 import com.streamarr.server.exceptions.AuthorizationUnavailableException;
 import com.streamarr.server.exceptions.NoFreeJobSlotException;
+import com.streamarr.server.exceptions.TranscodeException;
 import com.streamarr.server.properties.StreamingProperties;
 import com.streamarr.server.repositories.media.MediaFileRepository;
 import com.streamarr.server.services.filepath.FilepathCodec;
@@ -213,11 +214,17 @@ public class StreamSessionService implements StreamingService {
           : producerLifecycle.startListedVariant(session, topKept);
     }
 
-    // The budget never refuses playback, and a copy needs no job slot. So the copy starts when
-    // another start took that slot, and its lower variant asks no full worker for room.
+    // The budget never refuses playback, and a copy needs no encoder. So the copy starts when no
+    // worker starts its lower variant, which asks no full worker for room.
     try {
       return producerLifecycle.startListedVariant(session, topKept);
-    } catch (NoFreeJobSlotException _) {
+    } catch (TranscodeException refused) {
+      log.info(
+          "No worker started variant {} of session {}, so variant {} starts: {}",
+          topKept,
+          session.getStreamSessionId(),
+          firstListed,
+          refused.getMessage());
       return starting.firstStart().start(session, firstListed);
     }
   }
