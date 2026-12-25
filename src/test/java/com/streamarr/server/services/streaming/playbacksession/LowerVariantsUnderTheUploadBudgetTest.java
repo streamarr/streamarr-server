@@ -1,6 +1,7 @@
 package com.streamarr.server.services.streaming.playbacksession;
 
 import static com.streamarr.server.services.streaming.playbacksession.LowerVariantPlayback.clientThatPlaysEveryRange;
+import static com.streamarr.server.services.streaming.playbacksession.LowerVariantPlayback.encoder;
 import static com.streamarr.server.services.streaming.playbacksession.LowerVariantPlayback.sessionOf;
 import static com.streamarr.server.services.streaming.playbacksession.LowerVariantPlayback.terminalFailure;
 import static com.streamarr.server.support.OutcomeTestSupport.accepted;
@@ -73,7 +74,8 @@ class LowerVariantsUnderTheUploadBudgetTest {
   }
 
   // The server starts the lower variant while it creates the stream session, so a worker can report
-  // that variant's failure before the format attempt is ready.
+  // that variant's failure before the format attempt is ready. The worker encodes H.264 alone, so
+  // no other encode can replace the copy.
   @ParameterizedTest
   @EnumSource(
       value = TranscodeFailure.class,
@@ -86,6 +88,7 @@ class LowerVariantsUnderTheUploadBudgetTest {
     var formatAttempts = new ArrayDeque<Runnable>();
     var queueing = new LowerVariantPlayback(formatAttempts::add);
     queueing.startAPlaybackThatLeavesNoRoomForTheNextCopy();
+    queueing.letTheWorkerEncodeOnlyWith(encoder("h264", "libx264"));
     var failed = new ArrayList<StreamSessionRegistration>();
     queueing
         .getWorkers()

@@ -821,8 +821,9 @@ public class PlaybackSessionService implements AutoCloseable {
   }
 
   /**
-   * Plays the copy alone after a lower variant beside it failed on every worker that can run it
-   * (ADR 0086). The exhausted recovery of any other variant changes nothing.
+   * Plays the copy alone, or another encode when the upload budget holds no copy, after a lower
+   * variant failed on every worker that can run it (ADR 0086). The exhausted recovery of any other
+   * variant changes nothing.
    */
   @EventListener
   public void onVariantRecoveryExhausted(@NonNull VariantRecoveryExhaustedEvent event) {

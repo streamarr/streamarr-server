@@ -207,8 +207,9 @@ public enum DecisionReason {
    */
   COPIED_AUDIO_WITHOUT_SAMPLES,
   /**
-   * An encoded lower variant beside the copy of the format attempt before this one failed, so this
-   * one lists the copy alone. It spends no format attempt (ADR 0086).
+   * An encoded lower variant beside the copy of the format attempt before this one failed. This one
+   * lists the copy alone, or plays another encode when that copy does not fit the upload budget. It
+   * spends no format attempt (ADR 0086).
    */
   LOWER_VARIANT_FAILED
 }
