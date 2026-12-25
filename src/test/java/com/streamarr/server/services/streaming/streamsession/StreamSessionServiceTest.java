@@ -94,6 +94,7 @@ import com.streamarr.server.domain.streaming.KeyframePacketScanReason;
 import com.streamarr.server.domain.streaming.KeyframePosition;
 import com.streamarr.server.domain.streaming.KeyframePositionSource;
 import com.streamarr.server.domain.streaming.KeyframePositions;
+import com.streamarr.server.domain.streaming.MeasuredStream;
 import com.streamarr.server.domain.streaming.MediaProbe;
 import com.streamarr.server.domain.streaming.NetworkRoute;
 import com.streamarr.server.domain.streaming.PictureSize;
@@ -8574,6 +8575,54 @@ class StreamSessionServiceTest {
 
   @Test
   @DisplayName(
+      "Should keep the playlist's variant when the player requests an audio rendition's"
+          + " initialization segment after the played variant ended and no job slot is free")
+  void shouldKeepThePlaylistsVariantWhenAnAudioInitRequestComesAfterThePlayedVariantEnded() {
+    // The played 480p would write the audio. Its job attempt ended, and another encode took its job
+    // slot. Any job attempt that starts now stores the initialization segment.
+    transcodeExecutor.setDeliversAudioRenditions(true);
+    var session = playWhileAPlaylistStarts360pInTheLastJobSlot();
+    var registration = session.getRegistration();
+    assertThat(session.getTranscodeDecision().audioRenditionStreamIndexes()).contains(1);
+    transcodeExecutor.markDead(registration.streamSessionId(), "480p");
+    accepted(service.createSession(localNetworkEncode()));
+    storeAsEachVariantStarts(registration, "audio/1/init.mp4");
+
+    var delivery = coordinator.deliverAudioRendition(registration, 1, "init.mp4");
+
+    assertThat(delivery).isInstanceOf(SegmentDelivery.Unrecoverable.class);
+    assertThat(transcodeExecutor.isRunning(registration, "360p")).isTrue();
+  }
+
+  @Test
+  @DisplayName(
+      "Should replace the playlist's variant at the requested segment when an earlier request had"
+          + " started that variant at another segment before the playlist started it again")
+  void shouldReplaceThePlaylistsVariantAtTheRequestedSegmentWhenAnEarlierRequestHadStartedIt() {
+    // The player asked for 360p's segment 1 and went back to 480p, which stopped 360p. The playlist
+    // starts 360p again after segment 10, where the player is, and that job attempt ends.
+    var session = playFirstListedEncodeBesideAnActiveCopy();
+    var registration = session.getRegistration();
+    producerLifecycle.prepareRequestedVariant(registration, "360p", "360p/segment1.m4s");
+    segmentStore.addSegment(registration, "480p/segment10.m4s", new byte[] {1});
+    assertThat(coordinator.deliver(registration, "480p", "480p/segment10.m4s"))
+        .isInstanceOf(SegmentDelivery.Ready.class);
+    setInternetUploadMegabitsPerSecond(8);
+    assertThat(listedVariants(session)).first().isEqualTo("360p/stream.m3u8");
+    transcodeExecutor.markDead(registration.streamSessionId(), "360p");
+    storeAsEachVariantStarts(registration, "360p/segment11.m4s");
+
+    assertThat(coordinator.deliver(registration, "360p", "360p/segment11.m4s"))
+        .isInstanceOf(SegmentDelivery.Ready.class);
+
+    assertThat(transcodeExecutor.getStartedRequests())
+        .filteredOn(request -> request.variantLabel().equals("360p"))
+        .extracting(TranscodeRequest::startSequenceNumber)
+        .containsExactly(1, 11, 11);
+  }
+
+  @Test
+  @DisplayName(
       "Should keep the played variant when the player requests another variant's initialization"
           + " segment after the playlist's variant ended and no job slot is free")
   void shouldKeepThePlayedVariantWhenAnInitRequestComesAfterThePlaylistsVariantEnded() {
@@ -9151,27 +9200,51 @@ class StreamSessionServiceTest {
     // The scan measured 4,500,000,000 bytes over 2 hours, a 5 Mb/s average. 80% of 9 Mb/s leaves
     // 2.2 Mb/s, room for 480p (1.625 Mb/s). An unknown container bitrate would leave room for every
     // variant, and a 10 Mb/s one only for the lowest.
-    var source = directPlayableProbeBuilder().bitrate(containerBitrate).build();
-    probeResults.setDefaultOutcome(
-        ProbeFixture.completeProbeBuilder(source)
-            .streamMeasurements(
-                Optional.of(
-                    new StreamMeasurements(
-                        StreamMeasurementSource.SAMPLE_TABLE,
-                        List.of(
-                            StreamMeasurementFixture.measuredStreamBuilder(0, 4_050_000_000L)
-                                .measuredDuration(7_200_000)
-                                .build(),
-                            StreamMeasurementFixture.measuredStreamBuilder(1, 450_000_000L)
-                                .measuredDuration(7_200_000)
-                                .build()))))
-            .build());
+    measureAtFiveMegabits(directPlayableProbeBuilder().bitrate(containerBitrate).build());
     accepted(service.createSession(directPlayCommand(seedMediaFile().getId()).build()));
     setInternetUploadMegabitsPerSecond(9);
 
     var session = createEncodeSession();
 
     assertThat(listedVariants(session)).containsExactly("480p/stream.m3u8", "360p/stream.m3u8");
+  }
+
+  @ParameterizedTest(name = "container bitrate {0} b/s")
+  @ValueSource(longs = {0, 10_000_000})
+  @DisplayName("Should count a copy at its measured average when the bitrate scan has run")
+  void shouldCountACopyAtItsMeasuredAverageWhenTheBitrateScanHasRun(long containerBitrate) {
+    // ADR 0104: a copy counts at its measured average, 5 Mb/s here. 80% of 9 Mb/s leaves 2.2 Mb/s,
+    // room for 480p (1.625 Mb/s). An unknown container bitrate would leave room for every variant,
+    // and a 10 Mb/s one only for the lowest.
+    measureAtFiveMegabits(defaultProbeBuilder().bitrate(containerBitrate).build());
+    var copy = createSession(seedMediaFile().getId(), UUID.randomUUID(), defaultOptions());
+    assertThat(copy.getTranscodeDecision().transcodeMode().copiesVideo()).isTrue();
+    setInternetUploadMegabitsPerSecond(9);
+
+    var session = createEncodeSession();
+
+    assertThat(listedVariants(session)).containsExactly("480p/stream.m3u8", "360p/stream.m3u8");
+  }
+
+  @Test
+  @DisplayName(
+      "Should keep only the lowest variant when a direct-play stream session's measured average is"
+          + " too large to count")
+  void shouldKeepOnlyTheLowestVariantWhenADirectPlaysMeasuredAverageIsTooLargeToCount() {
+    // A worker may report these sizes for a damaged file. Over the source's 1 ms they average more
+    // bits per second than a long holds. A failed count would fail every other viewer's playlist.
+    measure(
+        directPlayableProbeBuilder().bitrate(0).duration(Duration.ofMillis(1)).build(),
+        largestMeasuredStream(0),
+        largestMeasuredStream(1));
+    var directPlay =
+        accepted(service.createSession(directPlayCommand(seedMediaFile().getId()).build()));
+    assertThat(directPlay.getDelivery()).isEqualTo(StreamDelivery.DIRECT_PLAY);
+    setInternetUploadMegabitsPerSecond(10_000);
+
+    var session = createEncodeSession();
+
+    assertThat(listedVariants(session)).containsExactly("360p/stream.m3u8");
   }
 
   // A fixed-quality encode that its client reached over the local network: it takes a worker job
@@ -9243,25 +9316,45 @@ class StreamSessionServiceTest {
                 third));
   }
 
-  // The scan measured 4.5 Mb/s of video and 0.5 Mb/s of audio in the source's first two streams.
   private void directPlayWithTwoMeasuredStreams(MediaProbe source) {
+    measureAtFiveMegabits(source);
+    var directPlay =
+        accepted(service.createSession(directPlayCommand(seedMediaFile().getId()).build()));
+    assertThat(directPlay.getDelivery()).isEqualTo(StreamDelivery.DIRECT_PLAY);
+  }
+
+  // The scan measured 4.5 Mb/s of video and 0.5 Mb/s of audio over 2 hours in the source's first
+  // two streams.
+  private void measureAtFiveMegabits(MediaProbe source) {
+    measure(
+        source,
+        StreamMeasurementFixture.measuredStreamBuilder(0, 4_050_000_000L)
+            .measuredDuration(7_200_000)
+            .build(),
+        StreamMeasurementFixture.measuredStreamBuilder(1, 450_000_000L)
+            .measuredDuration(7_200_000)
+            .build());
+  }
+
+  private void measure(MediaProbe source, MeasuredStream... streams) {
     probeResults.setDefaultOutcome(
         ProbeFixture.completeProbeBuilder(source)
             .streamMeasurements(
                 Optional.of(
-                    new StreamMeasurements(
-                        StreamMeasurementSource.SAMPLE_TABLE,
-                        List.of(
-                            StreamMeasurementFixture.measuredStreamBuilder(0, 4_050_000_000L)
-                                .measuredDuration(7_200_000)
-                                .build(),
-                            StreamMeasurementFixture.measuredStreamBuilder(1, 450_000_000L)
-                                .measuredDuration(7_200_000)
-                                .build()))))
+                    new StreamMeasurements(StreamMeasurementSource.SAMPLE_TABLE, List.of(streams))))
             .build());
-    var directPlay =
-        accepted(service.createSession(directPlayCommand(seedMediaFile().getId()).build()));
-    assertThat(directPlay.getDelivery()).isEqualTo(StreamDelivery.DIRECT_PLAY);
+  }
+
+  // As many keyframe intervals as a worker may report for a file by default, each at the most bytes
+  // that one interval can hold.
+  private static MeasuredStream largestMeasuredStream(int streamIndex) {
+    var intervalBytes = KeyframeIntervalCounts.ofUnsigned(150_000, _ -> (int) 0xFFFF_FFFFL);
+    return StreamMeasurementFixture.measuredStreamBuilder(streamIndex, 1)
+        .measuredBytes(intervalBytes.total())
+        .keyframeIntervalBytes(intervalBytes)
+        .keyframeIntervalPacketCounts(KeyframeIntervalCounts.ofUnsigned(150_000, _ -> 1))
+        .measuredDuration(1)
+        .build();
   }
 
   // A 1080p HEVC source that the H.264 client cannot play, so Auto encodes it. Its playlist lists
@@ -9313,6 +9406,14 @@ class StreamSessionServiceTest {
       transcodeExecutor
           .heldSegmentRequests()
           .wakeVariant(request.registration(), request.variantLabel());
+    });
+  }
+
+  private void storeAsEachVariantStarts(
+      StreamSessionRegistration registration, String segmentName) {
+    transcodeExecutor.afterEachStart(request -> {
+      segmentStore.addSegment(registration, segmentName, new byte[] {1});
+      transcodeExecutor.heldSegmentRequests().wakeVariant(registration, request.variantLabel());
     });
   }
 
