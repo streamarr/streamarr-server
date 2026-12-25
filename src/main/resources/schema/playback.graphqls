@@ -347,6 +347,11 @@ enum DecisionReason {
     PICTURE_ABOVE_VIEWER_LIMIT
     "A copy costs more than the client's maximum bitrate beside every audio step."
     BITRATE_ABOVE_VIEWER_LIMIT
+    """
+    In Auto, the video could be copied without encoded lower variants, but that copy averages more than the server's
+    upload budget leaves beside the other streams that count against it. So the server encodes the video (ADR 0104).
+    """
+    BITRATE_ABOVE_UPLOAD_BUDGET
     "The source is interlaced. HLS delivery needs progressive video, and direct play of an interlaced file is unmeasured."
     SOURCE_INTERLACED
     "The source's HDR base was probed before the probe described its codec profile."

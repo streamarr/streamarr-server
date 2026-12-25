@@ -344,18 +344,18 @@ final class StartDecider {
       StartDecision.Hls copy,
       CreateStreamSessionCommand command,
       TranscodeDecisionRequest request) {
-    var encodeOnly =
+    var withoutTheCopy =
         withEncoders(request, connectedWorkers.encoders(FREE_NOW)).toBuilder()
-            .videoFormatConstraint(VideoFormatConstraint.ENCODE_ONLY)
+            .copyRefusal(Optional.of(DecisionReason.BITRATE_ABOVE_UPLOAD_BUDGET))
             .build();
     return transcodeDecisionService
-        .decide(encodeOnly)
-        .flatMap(decision -> playableAdmission(encodeOnly, decision))
-        .filter(admission -> !startsAtOrPastMediaEnd(command, encodeOnly, admission.decision()))
+        .decide(withoutTheCopy)
+        .flatMap(decision -> playableAdmission(withoutTheCopy, decision))
+        .filter(admission -> !startsAtOrPastMediaEnd(command, withoutTheCopy, admission.decision()))
         .flatMap(admission ->
-            chooseEncoder(command, encodeOnly, admission.decision())
+            chooseEncoder(command, withoutTheCopy, admission.decision())
                 .map(encoder ->
-                    ladderPlan(encodeOnly, admission, withPreset(encoder, admission.decision()))
+                    ladderPlan(withoutTheCopy, admission, withPreset(encoder, admission.decision()))
                         .whenNoWorkerHasRoom(copy.whenNoWorkerHasRoom())
                         .build()));
   }
