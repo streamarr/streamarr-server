@@ -381,6 +381,23 @@ class IdentityInvariantsIT extends AbstractIntegrationTest {
   }
 
   @Test
+  @DisplayName("Should refuse a Kid Profile when it has no Content Ceiling")
+  void shouldRefuseKidProfileWhenItHasNoContentCeiling() {
+    var admin = create();
+
+    assertThatThrownBy(() ->
+            transactionTemplate.executeWithoutResult(_ ->
+                profileRepository.saveAndFlush(
+                    ProfileFixture.kidProfileBuilder()
+                        .householdId(admin.household().getId())
+                        .maximumAllowedRatingAge(null)
+                        .build())))
+        .isInstanceOf(DataIntegrityViolationException.class)
+        .extracting(ConstraintViolations::constraintName)
+        .isEqualTo("chk_profile_kid_has_content_ceiling");
+  }
+
+  @Test
   @DisplayName("Should allow a Kid Profile when a HouseholdAdmin directly manages it")
   void shouldAllowKidProfileWhenHouseholdAdminDirectlyManagesIt() {
     var admin = create();

@@ -401,6 +401,28 @@ class CredentialInvariantsIT extends AbstractIntegrationTest {
   }
 
   @Test
+  @DisplayName("Should reject a waiting invitation when its Kid Profile has no Content Ceiling")
+  void shouldRejectWaitingInvitationWhenItsKidProfileHasNoContentCeiling() {
+    var target = authTestSupport.createAccount();
+    var invalid =
+        pendingInvitationRow(target, target, Instant.now().plus(Duration.ofDays(7)))
+            .profileKind(ProfileKind.KID)
+            .maximumAllowedRatingAge(null)
+            .build();
+
+    try {
+      assertThatThrownBy(() -> invitationRepository.saveAndFlush(invalid))
+          .isInstanceOf(DataIntegrityViolationException.class)
+          .hasStackTraceContaining("chk_account_invitation_kid_has_content_ceiling");
+    } finally {
+      invitationRepository
+          .findByPublicId(invalid.getPublicId())
+          .ifPresent(row -> invitationRepository.deleteById(row.getId()));
+      authTestSupport.deleteAccount(target.getId());
+    }
+  }
+
+  @Test
   @DisplayName("Should reject a credential whose secret digest is not a SHA-256 digest")
   void shouldRejectCredentialWhoseSecretDigestIsNotSha256Digest() {
     var target = authTestSupport.createAccount();

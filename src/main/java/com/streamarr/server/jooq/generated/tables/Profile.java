@@ -360,6 +360,7 @@ public class Profile extends TableImpl<ProfileRecord> {
     @Override
     public List<Check<ProfileRecord>> getChecks() {
         return Arrays.asList(
+            Internal.createCheck(this, DSL.name("chk_profile_kid_has_content_ceiling"), "(((kind <> 'KID'::profile_kind) OR (maximum_allowed_rating_age IS NOT NULL)))", true),
             Internal.createCheck(this, DSL.name("chk_profile_maximum_allowed_rating_age"), "(((maximum_allowed_rating_age IS NULL) OR (maximum_allowed_rating_age >= 0)))", true),
             Internal.createCheck(this, DSL.name("chk_profile_name_not_blank"), "((btrim(name) <> ''::text))", true),
             Internal.createCheck(this, DSL.name("chk_profile_pin_hash_not_blank"), "(((pin_hash IS NULL) OR (btrim(pin_hash) <> ''::text)))", true),
