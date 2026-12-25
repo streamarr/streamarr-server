@@ -24,6 +24,22 @@ final class NotificationLines {
     return "“" + printable + "”";
   }
 
+  /** The shared Profile in a sentence: the reader's own, or one it knows by name. */
+  static String profileAsKnownTo(ProfileShareReader reader, String profileName) {
+    return switch (reader) {
+      case PROFILE_ACCOUNT -> "your Profile";
+      case PROFILE_MANAGER, HOUSEHOLD_ADMIN -> "the Profile " + quoted(profileName);
+    };
+  }
+
+  /** The Household a Profile is shared with in a sentence: the reader's own, or one by name. */
+  static String householdAsKnownTo(ProfileShareReader reader, String householdName) {
+    return switch (reader) {
+      case HOUSEHOLD_ADMIN -> "your Household";
+      case PROFILE_ACCOUNT, PROFILE_MANAGER -> quoted(householdName);
+    };
+  }
+
   /** How an offer's answer reads; a Household declines an offer it rejects. */
   static String answered(ProfileShareAnswer answer) {
     return switch (answer) {
@@ -42,12 +58,12 @@ final class NotificationLines {
 
   /**
    * How the request about a subject resolved, after the words that name the subject: decided with
-   * the answer, which reads as decided while it is unknown, withdrawn, or expired.
+   * the answer, which reads as decided while it is unknown, canceled, or expired.
    */
   static String resolved(String subject, RequestResolution resolution, Optional<String> answer) {
     return switch (resolution) {
       case DECIDED -> "%s was %s.".formatted(subject, answer.orElse("decided"));
-      case WITHDRAWN -> "%s was withdrawn.".formatted(subject);
+      case WITHDRAWN -> "%s was canceled.".formatted(subject);
       case EXPIRED -> "%s expired.".formatted(subject);
     };
   }

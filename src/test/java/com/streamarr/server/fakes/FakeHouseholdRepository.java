@@ -80,6 +80,11 @@ public class FakeHouseholdRepository extends FakeJpaRepository<Household>
   }
 
   @Override
+  public Optional<String> findNameById(UUID householdId) {
+    return findById(householdId).map(Household::getName);
+  }
+
+  @Override
   public boolean tryRename(UUID householdId, String name) {
     var household = findById(householdId);
     household.ifPresent(renamed -> renamed.setName(name));

@@ -57,10 +57,10 @@ class ProfileManagementNotificationLinesTest {
             RequestResolution.DECIDED,
             "The invitation to manage “Alex” was declined."),
         Arguments.of(
-            "withdrawn",
+            "canceled",
             Optional.empty(),
             RequestResolution.WITHDRAWN,
-            "The invitation to manage “Alex” was withdrawn."),
+            "The invitation to manage “Alex” was canceled."),
         Arguments.of(
             "expired",
             Optional.empty(),

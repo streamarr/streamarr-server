@@ -57,9 +57,9 @@ public record NotificationDetails(
     return switch (notification.snapshot()) {
       case ProfileShareOfferedSnapshot(var profileName, var answer) ->
           details.profileName(profileName).answer(answer.orElse(null)).build();
-      case ProfileShareAnsweredSnapshot(var profileName, var answer) ->
+      case ProfileShareAnsweredSnapshot(var profileName, _, _, var answer) ->
           details.profileName(profileName).answer(answer).build();
-      case ProfileShareEndedSnapshot(var profileName, var endedBy) ->
+      case ProfileShareEndedSnapshot(var profileName, _, _, var endedBy) ->
           details.profileName(profileName).endedBy(endedBy).build();
       case ProfileManagerInvitationReceivedSnapshot(var profileName, var answer) ->
           details.profileName(profileName).answer(answer.orElse(null)).build();

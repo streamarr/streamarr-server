@@ -30,7 +30,8 @@ class StoredNotificationTest {
     assertThat(request.resolutionTimeAt(EXPIRY.minusMillis(1))).isEmpty();
     assertThat(request.resolutionAt(EXPIRY)).contains(RequestResolution.EXPIRED);
     assertThat(request.resolutionTimeAt(EXPIRY.plusSeconds(60))).contains(EXPIRY);
-    assertThat(request.lineAt(EXPIRY)).isEqualTo("The offer of “Kai” to your Household expired.");
+    assertThat(request.lineAt(EXPIRY))
+        .isEqualTo("The request to share the Profile “Kai” with your Household expired.");
   }
 
   @Test

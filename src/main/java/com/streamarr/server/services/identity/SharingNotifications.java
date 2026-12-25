@@ -8,6 +8,7 @@ import com.streamarr.server.domain.notification.RecipientReference;
 import com.streamarr.server.domain.notification.RequestAnswer;
 import com.streamarr.server.domain.notification.RequestResolution;
 import com.streamarr.server.domain.notification.SubjectReference;
+import com.streamarr.server.repositories.auth.HouseholdRepository;
 import com.streamarr.server.repositories.auth.ProfileManagerRepository;
 import com.streamarr.server.repositories.auth.ProfileRepository;
 import com.streamarr.server.repositories.auth.UserAccountRepository;
@@ -18,11 +19,15 @@ import com.streamarr.server.services.events.notification.ProfileShareAnsweredSna
 import com.streamarr.server.services.events.notification.ProfileShareEndedBy;
 import com.streamarr.server.services.events.notification.ProfileShareEndedSnapshot;
 import com.streamarr.server.services.events.notification.ProfileShareOfferedSnapshot;
+import com.streamarr.server.services.events.notification.ProfileShareReader;
 import com.streamarr.server.services.events.notification.ResolveRequestsEvent;
 import com.streamarr.server.services.events.notification.SharingNotificationKinds;
 import com.streamarr.server.services.events.notification.TellNotificationEvent;
 import java.time.Instant;
+import java.util.EnumMap;
+import java.util.HashMap;
 import java.util.HashSet;
+import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
 import java.util.UUID;
@@ -44,6 +49,7 @@ class SharingNotifications {
   private final UserAccountRepository userAccountRepository;
   private final ProfileManagerRepository profileManagerRepository;
   private final ProfileRepository profileRepository;
+  private final HouseholdRepository householdRepository;
   private final ApplicationEventPublisher events;
 
   @EventListener
@@ -63,7 +69,7 @@ class SharingNotifications {
           tellEnd(change, endedBy, ProfileShareEndedBy.SERVER);
       // The Account that the Profile is connected to is not stored yet, so nobody is left out.
       case ShareAction.EndedByConnectingProfile _ ->
-          tellEndTo(bothSides(change.share()), change, ProfileShareEndedBy.SERVER);
+          tellEndTo(readersOnBothSides(change.share()), change, ProfileShareEndedBy.SERVER);
       case ShareAction.EndedWithHousehold _, ShareAction.Other _ -> {}
     }
   }
@@ -118,13 +124,19 @@ class SharingNotifications {
 
   private void tellAnswer(
       ProfileShareChangedEvent change, ProfileShareAnswer answer, UUID answeredBy) {
-    var told = offeringSide(change.share());
+    var told = readersOnTheProfilesSide(change.share());
     told.remove(answeredBy);
-    events.publishEvent(
-        tellAbout(change, told)
-            .kind(SharingNotificationKinds.PROFILE_SHARE_ANSWERED)
-            .snapshot(new ProfileShareAnsweredSnapshot(profileNameOf(change.share()), answer))
-            .build());
+    var profileName = profileNameOf(change.share());
+    var householdName = householdNameOf(change.share());
+    accountsByReader(told)
+        .forEach((reader, accountIds) ->
+            events.publishEvent(
+                tellAbout(change, accountIds)
+                    .kind(SharingNotificationKinds.PROFILE_SHARE_ANSWERED)
+                    .snapshot(
+                        new ProfileShareAnsweredSnapshot(
+                            profileName, householdName, reader, answer))
+                    .build()));
   }
 
   // An Account that administers the Household ends the share for the Household's side, even when
@@ -142,30 +154,55 @@ class SharingNotifications {
   }
 
   private void tellEndTo(
-      Set<UUID> told, ProfileShareChangedEvent change, ProfileShareEndedBy side) {
-    events.publishEvent(
-        tellAbout(change, told)
-            .kind(SharingNotificationKinds.PROFILE_SHARE_ENDED)
-            .snapshot(new ProfileShareEndedSnapshot(profileNameOf(change.share()), side))
-            .build());
+      Map<UUID, ProfileShareReader> told,
+      ProfileShareChangedEvent change,
+      ProfileShareEndedBy side) {
+    var profileName = profileNameOf(change.share());
+    var householdName = householdNameOf(change.share());
+    accountsByReader(told)
+        .forEach((reader, accountIds) ->
+            events.publishEvent(
+                tellAbout(change, accountIds)
+                    .kind(SharingNotificationKinds.PROFILE_SHARE_ENDED)
+                    .snapshot(
+                        new ProfileShareEndedSnapshot(profileName, householdName, reader, side))
+                    .build()));
   }
 
   /**
    * The side that did not end the share, or both sides when the server ended it. An Account on both
-   * sides is one recipient, so it is told once.
+   * sides is one recipient, so it is told once, as the Profile's side is.
    */
-  private Set<UUID> toldOfEnd(ChangedShare share, ProfileShareEndedBy endedBy) {
+  private Map<UUID, ProfileShareReader> toldOfEnd(ChangedShare share, ProfileShareEndedBy endedBy) {
     return switch (endedBy) {
-      case HOUSEHOLD_SIDE -> offeringSide(share);
-      case OFFERING_SIDE -> householdSide(share);
-      case SERVER -> bothSides(share);
+      case HOUSEHOLD_SIDE -> readersOnTheProfilesSide(share);
+      case OFFERING_SIDE -> readersOnTheHouseholdsSide(share);
+      case SERVER -> readersOnBothSides(share);
     };
   }
 
-  private Set<UUID> bothSides(ChangedShare share) {
-    var both = householdSide(share);
-    both.addAll(offeringSide(share));
+  private Map<UUID, ProfileShareReader> readersOnBothSides(ChangedShare share) {
+    var both = readersOnTheHouseholdsSide(share);
+    both.putAll(readersOnTheProfilesSide(share));
     return both;
+  }
+
+  private Map<UUID, ProfileShareReader> readersOnTheHouseholdsSide(ChangedShare share) {
+    var side = new HashMap<UUID, ProfileShareReader>();
+    householdSide(share).forEach(admin -> side.put(admin, ProfileShareReader.HOUSEHOLD_ADMIN));
+    return side;
+  }
+
+  // A line names the Profile and the Household as its reader knows them, so each kind of reader
+  // gets its own tell.
+  private static Map<ProfileShareReader, Set<UUID>> accountsByReader(
+      Map<UUID, ProfileShareReader> readers) {
+    return readers.entrySet().stream()
+        .collect(
+            Collectors.groupingBy(
+                Map.Entry::getValue,
+                () -> new EnumMap<>(ProfileShareReader.class),
+                Collectors.mapping(Map.Entry::getKey, Collectors.toSet())));
   }
 
   private TellNotificationEvent.TellNotificationEventBuilder tellAbout(
@@ -186,10 +223,18 @@ class SharingNotifications {
    * while it may still read the share, which a ServerAdmin may, all held until the write commits.
    * An offerer that has stopped managing the Profile and is not a ServerAdmin is no longer on it.
    */
-  private Set<UUID> offeringSide(ChangedShare share) {
-    var side = new HashSet<>(profileManagerRepository.lockManagerIds(share.profileId()));
-    userAccountRepository.lockSelfManagerId(share.profileId()).ifPresent(side::add);
-    share.offeredByAccountId().filter(this::isServerAdmin).ifPresent(side::add);
+  private Map<UUID, ProfileShareReader> readersOnTheProfilesSide(ChangedShare share) {
+    var side = new HashMap<UUID, ProfileShareReader>();
+    profileManagerRepository
+        .lockManagerIds(share.profileId())
+        .forEach(manager -> side.put(manager, ProfileShareReader.PROFILE_MANAGER));
+    userAccountRepository
+        .lockSelfManagerId(share.profileId())
+        .ifPresent(own -> side.put(own, ProfileShareReader.PROFILE_ACCOUNT));
+    share
+        .offeredByAccountId()
+        .filter(this::isServerAdmin)
+        .ifPresent(offerer -> side.putIfAbsent(offerer, ProfileShareReader.PROFILE_MANAGER));
     return side;
   }
 
@@ -206,6 +251,14 @@ class SharingNotifications {
         .orElseThrow(() ->
             new IllegalStateException(
                 "The shared Profile %s does not exist".formatted(share.profileId())));
+  }
+
+  private String householdNameOf(ChangedShare share) {
+    return householdRepository
+        .findNameById(share.householdId())
+        .orElseThrow(() ->
+            new IllegalStateException(
+                "The Household %s of a share does not exist".formatted(share.householdId())));
   }
 
   // A write that tells anyone took the instant it records on the share.

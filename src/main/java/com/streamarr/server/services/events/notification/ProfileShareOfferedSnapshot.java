@@ -15,11 +15,13 @@ public record ProfileShareOfferedSnapshot(
 
   @Override
   public String line(Optional<RequestResolution> resolution) {
-    var profile = NotificationLines.quoted(profileName);
-    var offer = "The offer of %s to your Household".formatted(profile);
+    var request =
+        "request to share the Profile %s with your Household"
+            .formatted(NotificationLines.quoted(profileName));
     return resolution
         .map(resolved ->
-            NotificationLines.resolved(offer, resolved, answer.map(NotificationLines::answered)))
-        .orElse("%s was offered to your Household.".formatted(profile));
+            NotificationLines.resolved(
+                "The " + request, resolved, answer.map(NotificationLines::answered)))
+        .orElse("Review the %s.".formatted(request));
   }
 }

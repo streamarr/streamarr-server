@@ -181,7 +181,7 @@ class NotificationsQueryIT extends AbstractIntegrationTest {
                 .value("ProfileShareOfferedNotification"))
         .andExpect(
             jsonPath("$.data.notifications.edges[0].node.message")
-                .value("“Kai” was offered to your Household."))
+                .value("Review the request to share the Profile “Kai” with your Household."))
         .andExpect(jsonPath("$.data.notifications.edges[0].node.profileName").value("Kai"))
         .andExpect(
             jsonPath("$.data.notifications.edges[0].node.shareId").value(offer.getId().toString()))
@@ -349,7 +349,7 @@ class NotificationsQueryIT extends AbstractIntegrationTest {
         .andExpect(jsonPath("$.data.notifications.edges[0].node.offerAnswer").value("ACCEPTED"))
         .andExpect(
             jsonPath("$.data.notifications.edges[0].node.message")
-                .value("The offer of “Kai” to your Household was accepted."));
+                .value("The request to share the Profile “Kai” with your Household was accepted."));
   }
 
   @Test
@@ -386,7 +386,7 @@ class NotificationsQueryIT extends AbstractIntegrationTest {
         .andExpect(jsonPath("$.data.notifications.edges[0].node.profileName").value("Kai"))
         .andExpect(
             jsonPath("$.data.notifications.edges[0].node.message")
-                .value("The offer of “Kai” to your Household was declined."));
+                .value("The request to share the Profile “Kai” with your Household was declined."));
   }
 
   @Test
@@ -619,7 +619,7 @@ class NotificationsQueryIT extends AbstractIntegrationTest {
         .andExpect(jsonPath("$.data.notifications.edges[0].node.endedBy").value("OFFERING_SIDE"))
         .andExpect(
             jsonPath("$.data.notifications.edges[0].node.message")
-                .value("“Kai” is no longer shared with your Household."))
+                .value("The Profile “Kai” is no longer shared with your Household."))
         .andExpect(jsonPath("$.data.notifications.edges[1].node.resolution").value("DECIDED"))
         .andExpect(
             jsonPath(
