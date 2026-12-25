@@ -45,6 +45,7 @@ import java.util.Set;
 import java.util.UUID;
 import java.util.function.Consumer;
 import java.util.function.Supplier;
+import java.util.function.UnaryOperator;
 import lombok.Builder;
 import lombok.NonNull;
 import lombok.extern.slf4j.Slf4j;
@@ -153,7 +154,9 @@ public class StreamSessionService implements StreamingService {
       Supplier<StreamSession.StreamSessionBuilder> newSession) {
     return switch (decision) {
       case StartDecision.DirectPlay plan -> startDirectPlay(newSession.get(), plan);
-      case StartDecision.Hls plan -> startHls(newSession.get(), plan);
+      case StartDecision.Hls plan ->
+          startHls(
+              hlsSessionOf(newSession.get(), plan), this::startTheTopVariantThatTheBudgetKeeps);
       case StartDecision.Refused(var rejection) -> Outcome.rejected(rejection);
       case StartDecision.NeedsRoom(var busy, var askAgain) ->
           carryOut(
@@ -169,32 +172,34 @@ public class StreamSessionService implements StreamingService {
         : StartDecision.StopResult.NOTHING_STOPPED;
   }
 
-  private Outcome<StreamSession, CreateStreamSessionRejection> startHls(
+  private static StreamSession hlsSessionOf(
       @NonNull StreamSession.StreamSessionBuilder builder, @NonNull StartDecision.Hls plan) {
-    var decision = plan.transcodeDecision();
-    var variants = plan.variants();
-    var session =
-        builder
-            .mediaProbe(plan.source())
-            .fixedMediaEnd(plan.fixedMediaEnd())
-            .transcodeDecision(decision)
-            .variants(variants)
-            .variantEncoders(plan.variantEncoders())
-            .build();
-    var registration = session.getRegistration();
-    var sessionId = registration.streamSessionId();
-    var mediaFileId = session.getMediaFileId();
-    if (session.getNormalEnd().isPresent()) {
-      producerLifecycle.register(session);
-      return Outcome.accepted(session);
+    return builder
+        .mediaProbe(plan.source())
+        .fixedMediaEnd(plan.fixedMediaEnd())
+        .transcodeDecision(plan.transcodeDecision())
+        .variants(plan.variants())
+        .variantEncoders(plan.variantEncoders())
+        .build();
+  }
+
+  // The first start runs once the stream session is registered. It answers the stream session that
+  // plays.
+  private Outcome<StreamSession, CreateStreamSessionRejection> startHls(
+      StreamSession planned, UnaryOperator<StreamSession> firstStart) {
+    if (planned.getNormalEnd().isPresent()) {
+      producerLifecycle.register(planned);
+      return Outcome.accepted(planned);
     }
 
-    startAtTheStartSegment(session);
+    startAtTheStartSegment(planned);
     // A refused stream session ID must leave its earlier stream session's state and producers
     // alone.
-    producerLifecycle.register(session);
+    producerLifecycle.register(planned);
+    var registration = planned.getRegistration();
+    StreamSession started;
     try {
-      session = startTheTopVariantThatTheBudgetKeeps(session);
+      started = firstStart.apply(planned);
     } catch (NoFreeJobSlotException _) {
       // Another start took the room after this decision, so nothing was dispatched.
       discardRefusedStartup(registration);
@@ -203,14 +208,14 @@ public class StreamSessionService implements StreamingService {
       rollbackFailedStartup(registration, startupFailure);
       throw startupFailure;
     }
+
     log.info(
         "Created streaming session {} for media file {} (mode: {}, variants: {})",
-        sessionId,
-        mediaFileId,
-        decision.transcodeMode(),
-        variants.size());
-
-    return Outcome.accepted(session);
+        started.getStreamSessionId(),
+        started.getMediaFileId(),
+        started.getTranscodeDecision().transcodeMode(),
+        started.getVariants().size());
+    return Outcome.accepted(started);
   }
 
   // When the upload budget leaves out the first-listed variant, the top variant that it keeps holds
