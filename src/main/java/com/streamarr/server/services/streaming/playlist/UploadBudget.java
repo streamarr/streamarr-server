@@ -34,6 +34,12 @@ public interface UploadBudget {
    */
   Optional<UploadBudgetCause> exceededBy(StreamSession session);
 
+  /**
+   * Whether the top variant that the budget keeps of the {@code encode} averages less than the
+   * {@code copy}. Otherwise the encode would only take more of the upload than the copy.
+   */
+  boolean countsLess(StreamSession encode, StreamSession copy);
+
   /** Whether the stream session counts against the budget now, and why it does not. */
   UploadBudgetUse useOf(StreamSession session);
 

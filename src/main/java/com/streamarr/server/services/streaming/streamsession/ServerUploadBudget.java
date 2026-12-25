@@ -132,6 +132,11 @@ public class ServerUploadBudget implements UploadBudget {
   }
 
   @Override
+  public boolean countsLess(StreamSession encode, StreamSession copy) {
+    return average(encode, topKeptVariant(encode)) < average(copy, VariantMedia.firstListed(copy));
+  }
+
+  @Override
   public UploadBudgetUse useOf(StreamSession session) {
     return useOf(session, isOn());
   }

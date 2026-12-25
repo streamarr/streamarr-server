@@ -6357,6 +6357,11 @@ class StreamingResolverTest {
     }
 
     @Override
+    public boolean countsLess(StreamSession encode, StreamSession copy) {
+      return false;
+    }
+
+    @Override
     public UploadBudgetUse useOf(StreamSession session) {
       return use;
     }
