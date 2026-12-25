@@ -169,18 +169,13 @@ public class StreamSession extends RunningJobAttempts {
         .orElse(VideoRange.SDR);
   }
 
-  /** The image subtitle track that the stream session draws into the video, if any. */
-  public Optional<BurnedInSubtitle> getBurnedInSubtitle() {
-    return facts().burnedInSubtitle();
-  }
-
   /**
    * The position of the image subtitle track that the stream session draws into the video, as
    * {@link MediaProbe#subtitleTrackAt} counts it; empty when the stream session draws none.
    */
   public OptionalInt getBurnedInSubtitleTrackPosition() {
     var subtitleTracks = mediaProbe.subtitleTracksInStreamOrder();
-    return getBurnedInSubtitle().stream()
+    return facts().burnedInSubtitle().stream()
         .flatMapToInt(burnedIn ->
             IntStream.range(0, subtitleTracks.size())
                 .filter(position -> subtitleTracks.get(position).index() == burnedIn.streamIndex()))
