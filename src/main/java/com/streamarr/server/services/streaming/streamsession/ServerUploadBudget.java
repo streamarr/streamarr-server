@@ -12,6 +12,7 @@ import com.streamarr.server.services.streaming.playlist.VariantBandwidth;
 import io.micrometer.core.instrument.Counter;
 import io.micrometer.core.instrument.Gauge;
 import io.micrometer.core.instrument.MeterRegistry;
+import java.util.HashMap;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Locale;
@@ -26,8 +27,8 @@ import lombok.NonNull;
 import org.springframework.stereotype.Service;
 
 /**
- * The upload budget over the stream sessions of this server instance (ADR 0104), with its meters.
- * No gauge reads the server settings, and no meter carries a tag for a stream session or a viewer.
+ * The upload budget that every server instance shares (ADR 0104, ADR 0120). Its meters cover the
+ * stream sessions of this instance alone, read no server settings and carry no tag for a viewer.
  */
 @Service
 public class ServerUploadBudget implements UploadBudget {
@@ -37,6 +38,7 @@ public class ServerUploadBudget implements UploadBudget {
   private final ServerSettingsService serverSettings;
   private final RuntimeStreamSessionRegistry runtimeRegistry;
   private final ProducerLifecycleService producerLifecycle;
+  private final OtherServerInstancesStreams otherInstances;
   private final StreamingProperties properties;
   private final Counter withheldVariants;
 
@@ -45,11 +47,13 @@ public class ServerUploadBudget implements UploadBudget {
       @NonNull ServerSettingsService serverSettings,
       @NonNull RuntimeStreamSessionRegistry runtimeRegistry,
       @NonNull ProducerLifecycleService producerLifecycle,
+      @NonNull OtherServerInstancesStreams otherInstances,
       @NonNull StreamingProperties properties,
       @NonNull MeterRegistry meterRegistry) {
     this.serverSettings = serverSettings;
     this.runtimeRegistry = runtimeRegistry;
     this.producerLifecycle = producerLifecycle;
+    this.otherInstances = otherInstances;
     this.properties = properties;
     withheldVariants =
         Counter.builder("streamarr.streaming.upload_budget_withheld_variants")
@@ -176,16 +180,17 @@ public class ServerUploadBudget implements UploadBudget {
   }
 
   // Each other playback session counts once against a budget that is on, at the highest average
-  // bitrate that a player requests from one of its counted stream sessions. The session's own
-  // playback session does not count (ADR 0104).
+  // bitrate that a player requests from one of its counted stream sessions (ADR 0104). One that
+  // this server instance holds counts as it plays here, whatever another snapshot still says.
   private long countedBeside(StreamSession session) {
-    var averages =
-        runtimeRegistry.findAll().stream()
-            .filter(other -> useOf(other, true) == UploadBudgetUse.COUNTED)
-            .filter(other -> !other.getPlaybackSessionId().equals(session.getPlaybackSessionId()))
-            .collect(
-                Collectors.toMap(
-                    StreamSession::getPlaybackSessionId, this::requestedAverage, Long::max));
+    var averages = new HashMap<>(otherInstances.countedBitrates());
+    var heldHere = runtimeRegistry.findAll();
+    heldHere.forEach(held -> averages.remove(held.getPlaybackSessionId()));
+    heldHere.stream()
+        .filter(held -> useOf(held, true) == UploadBudgetUse.COUNTED)
+        .forEach(
+            held -> averages.merge(held.getPlaybackSessionId(), requestedAverage(held), Long::max));
+    averages.remove(session.getPlaybackSessionId());
     return averages.values().stream().mapToLong(Long::longValue).sum();
   }
 
