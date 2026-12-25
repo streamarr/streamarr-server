@@ -4,6 +4,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 import json
 from pathlib import Path
 import queue
+import re
 import socket
 import tempfile
 import threading
@@ -14,6 +15,7 @@ import nightly_suite
 from nightly_suite import Failure, Response
 
 PS = "8d3c7e1a-5d0e-4a4e-9a51-0c2b0e6f3b11"
+SCHEMA = Path(__file__).parents[3] / "src/main/resources/schema"
 
 
 def entry(path, upstream="10.0.0.2:8080", code=200):
@@ -148,6 +150,15 @@ class PlayerTests(unittest.TestCase):
                           "audioNames": ["English", "French"]})
         self.assertEqual(nightly_suite.media_playlist_uris(playlist), ("init.mp4", ["segment0.m4s", "segment1.m4s"]))
 
+    def test_start_sends_every_required_field_of_the_playback_session_input(self):
+        required = required_input_fields("playback.graphqls", "CreatePlaybackSessionInput")
+        with RefusingGateway() as gateway, tempfile.TemporaryDirectory() as folder:
+            with self.assertRaisesRegex(Failure, "did not start playback"):
+                nightly_suite.Viewer(folder).start(gateway.url, "token", "media-file")
+
+        self.assertIn("mediaFileId", required)
+        self.assertEqual([field for field in required if f"{field}: " not in gateway.query], [])
+
     def test_check_passes_when_initialization_segments_match_and_failures_are_allowed(self):
         with SegmentServer({"/video-init": b"video", "/audio-init": b"audio"}) as server, \
                 tempfile.TemporaryDirectory() as folder:
@@ -270,6 +281,44 @@ class SubscriptionTests(unittest.TestCase):
     def test_the_handshake_carries_the_routing_key(self):
         with FakeWebSocketServer() as server, nightly_suite.WebSocket(f"{server.url}?ps={PS}", "token"):
             self.assertEqual(server.request_line, f"GET /graphql?ps={PS} HTTP/1.1\r\n".encode())
+
+
+def required_input_fields(schema_file, input_type):
+    schema = re.sub(r'"""[\s\S]*?"""|"[^"\n]*"', "", (SCHEMA / schema_file).read_text())
+    fields = re.search(rf"^input {input_type} {{(.*?)^}}", schema, re.DOTALL | re.MULTILINE).group(1)
+    return re.findall(r"^\s*(\w+): \S+!$", fields, re.MULTILINE)
+
+
+class RefusingGateway:
+    """Answers the createPlaybackSession mutation with a user error and keeps its query."""
+
+    def __init__(self):
+        gateway = self
+
+        class Handler(BaseHTTPRequestHandler):
+            def do_POST(self):
+                gateway.query = json.loads(self.rfile.read(int(self.headers["Content-Length"])))["query"]
+                refused = {"playbackSession": None, "userErrors": [{"__typename": "MediaFileNotFoundError"}]}
+                body = json.dumps({"data": {"createPlaybackSession": refused}}).encode()
+                self.send_response(200)
+                self.send_header("Content-Length", str(len(body)))
+                self.end_headers()
+                self.wfile.write(body)
+
+            def log_message(self, format, *args):
+                pass
+
+        self.query = ""
+        self.server = ThreadingHTTPServer(("127.0.0.1", 0), Handler)
+        self.url = f"http://127.0.0.1:{self.server.server_address[1]}"
+
+    def __enter__(self):
+        threading.Thread(target=self.server.serve_forever, daemon=True).start()
+        return self
+
+    def __exit__(self, *_):
+        self.server.shutdown()
+        self.server.server_close()
 
 
 class SegmentServer:
