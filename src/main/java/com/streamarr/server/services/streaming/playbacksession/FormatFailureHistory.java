@@ -4,6 +4,8 @@ import static java.util.stream.Collectors.toUnmodifiableSet;
 
 import com.streamarr.server.domain.streaming.EncodeFormat;
 import com.streamarr.server.domain.streaming.VideoFormatConstraint;
+import com.streamarr.server.services.streaming.decision.ExcludedEncodes;
+import java.util.List;
 import java.util.Optional;
 import java.util.Set;
 import java.util.stream.Stream;
@@ -101,26 +103,30 @@ record FormatFailureHistory(
 
   /** The codec family of each failed 8-bit SDR encode, which no later format attempt encodes. */
   Set<String> excludedEncodeCodecFamilies() {
-    return failedEncodes()
-        .filter(encode -> encode.format().equals(EncodeFormat.SDR_8_BIT))
-        .map(FailedFormatAttempt.Encode::codecFamily)
-        .collect(toUnmodifiableSet());
+    return excludedEncodes().codecFamilies();
   }
 
   /**
    * The format of each failed HDR or 10-bit encode, which no later format attempt encodes in any
-   * codec family. Auto gives HDR up for SDR (#397) and can still try the codec family in 8-bit SDR.
+   * codec family.
    */
   Set<EncodeFormat> excludedEncodeFormats() {
-    return failedEncodes()
-        .map(FailedFormatAttempt.Encode::format)
-        .filter(format -> !format.equals(EncodeFormat.SDR_8_BIT))
-        .collect(toUnmodifiableSet());
+    return excludedEncodes().formats();
   }
 
-  private Stream<FailedFormatAttempt.Encode> failedEncodes() {
+  private ExcludedEncodes excludedEncodes() {
+    var excluded = ExcludedEncodes.none();
+    for (var encode : failedEncodes()) {
+      excluded = excluded.afterAFailed(encode.codecFamily(), encode.format());
+    }
+
+    return excluded;
+  }
+
+  private List<FailedFormatAttempt.Encode> failedEncodes() {
     return failedFormatAttempts.stream()
-        .flatMap(entry -> failedEncodeOf(entry.failed().output()).stream());
+        .flatMap(entry -> failedEncodeOf(entry.failed().output()).stream())
+        .toList();
   }
 
   private static Optional<FailedFormatAttempt.Encode> failedEncodeOf(
