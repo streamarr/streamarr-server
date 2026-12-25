@@ -464,7 +464,6 @@ public class ProducerLifecycleService {
         withSessionVariants(
             registration,
             lookup -> {
-              playerRequestedASegment(registration);
               var request =
                   SegmentRequest.builder()
                       .registration(registration)
@@ -472,6 +471,9 @@ public class ProducerLifecycleService {
                       .segmentName(segmentName)
                       .arrival(requestArrivals.incrementAndGet())
                       .build();
+              offered(request)
+                  .map(VariantMedia::session)
+                  .ifPresent(StreamSession::playerRequestedASegment);
               return doPrepareRequestedVariant(request, lookup);
             });
     var shortage = prepared.shortage();
@@ -486,10 +488,6 @@ public class ProducerLifecycleService {
           retryOnDemandStart(prepared.request(), lookup);
           return prepared.request();
         });
-  }
-
-  private void playerRequestedASegment(StreamSessionRegistration registration) {
-    runtimeRegistry.find(registration).ifPresent(StreamSession::playerRequestedASegment);
   }
 
   private record PreparedRequest(
@@ -609,7 +607,7 @@ public class ProducerLifecycleService {
     return withSessionVariants(
         registration,
         lookup -> {
-          playerRequestedASegment(registration);
+          runtimeRegistry.find(registration).ifPresent(StreamSession::playerRequestedASegment);
           var request =
               SegmentRequest.builder()
                   .registration(registration)

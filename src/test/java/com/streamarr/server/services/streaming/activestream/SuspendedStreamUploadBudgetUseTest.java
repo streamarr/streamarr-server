@@ -122,6 +122,23 @@ class SuspendedStreamUploadBudgetUseTest {
     assertThat(server.uploadBudgetUseOf(session)).isEqualTo(UploadBudgetUse.COUNTED);
   }
 
+  // An encode lists only labeled variants, so the request gets a 404.
+  @Test
+  @DisplayName(
+      "Should still count nothing when a segment request names a variant that the suspended stream"
+          + " session does not list")
+  void shouldStillCountNothingWhenASegmentRequestNamesAVariantThatIsNotListed() {
+    turnTheBudgetOn();
+    var session = server.playEncode();
+    server.suspend(session);
+    server.playbackChanges().clear();
+
+    server.requestMissingSegment(session);
+
+    assertThat(server.uploadBudgetUseOf(session)).isEqualTo(UploadBudgetUse.SUSPENDED);
+    assertThat(announced()).isEmpty();
+  }
+
   @Test
   @DisplayName(
       "Should announce the playback session once when the player requests a missing segment before"
