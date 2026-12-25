@@ -395,16 +395,15 @@ public class ProducerLifecycleService {
     var registration = session.getRegistration();
     return withSessionVariants(
         registration,
-        lookup -> {
-          var owner = lookup.find();
-          var current = runtimeRegistry.find(registration);
-          if (owner.isEmpty() || current.isEmpty()) {
-            return false;
-          }
-
-          var top = media.of(current.get(), listedVariants.getFirst());
-          return owner.get().startTopListedUnlessOneRuns(top, listedVariants);
-        });
+        lookup ->
+            runtimeRegistry
+                .find(registration)
+                .map(current -> media.of(current, listedVariants.getFirst()))
+                .flatMap(top ->
+                    lookup
+                        .find()
+                        .map(owner -> owner.startTopListedUnlessOneRuns(top, listedVariants)))
+                .orElse(false));
   }
 
   /**

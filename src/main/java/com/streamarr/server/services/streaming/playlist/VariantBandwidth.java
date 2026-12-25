@@ -96,9 +96,7 @@ public record VariantBandwidth(long peak, long average) {
    * its video alone (#503).
    */
   static VariantBandwidth ofEncoded(
-      @NonNull StreamSession session,
-      @NonNull QualityVariant variant,
-      @NonNull StreamingProperties properties) {
+      StreamSession session, QualityVariant variant, StreamingProperties properties) {
     var renditions = countedRenditions(session, properties);
     var average = averageOfEncoded(variant, renditions);
     var losslessPeak =
@@ -118,8 +116,7 @@ public record VariantBandwidth(long peak, long average) {
    * A measured copy advertises its measured peak. An unmeasured copy, like an encoded variant, adds
    * headroom to its average, or beside a FLAC or ALAC encode to the copy without its audio (#503).
    */
-  static VariantBandwidth ofCopy(
-      @NonNull StreamSession session, @NonNull StreamingProperties properties) {
+  static VariantBandwidth ofCopy(StreamSession session, StreamingProperties properties) {
     var probe = session.getMediaProbe();
     var renditions = countedRenditions(session, properties);
     var playlist = CopyMediaPlaylist.of(probe, properties);
@@ -141,7 +138,7 @@ public record VariantBandwidth(long peak, long average) {
 
   /** Every variant's cost holds the largest of the renditions the session delivers (ADR 0043). */
   static List<CountedAudioRendition> countedRenditions(
-      @NonNull StreamSession session, @NonNull StreamingProperties properties) {
+      StreamSession session, StreamingProperties properties) {
     var decision = session.getTranscodeDecision();
     return CountedAudioRendition.delivered(
         new CountedAudioRendition(
