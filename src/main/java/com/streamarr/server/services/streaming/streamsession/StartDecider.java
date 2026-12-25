@@ -329,9 +329,7 @@ final class StartDecider {
       CreateStreamSessionCommand command,
       TranscodeDecisionRequest request,
       StartDecision.Hls copy) {
-    if (!copy.variants().isEmpty()
-        || request.viewerLimits().quality() != VideoQuality.AUTO
-        || request.withoutLowerVariants()) {
+    if (!copy.variants().isEmpty() || request.viewerLimits().quality() != VideoQuality.AUTO) {
       return copy;
     }
 
@@ -344,10 +342,7 @@ final class StartDecider {
       StartDecision.Hls copy,
       CreateStreamSessionCommand command,
       TranscodeDecisionRequest request) {
-    var withoutTheCopy =
-        withEncoders(request, connectedWorkers.encoders(FREE_NOW)).toBuilder()
-            .copyRefusal(Optional.of(DecisionReason.BITRATE_ABOVE_UPLOAD_BUDGET))
-            .build();
+    var withoutTheCopy = withoutTheCopy(command, request);
     return transcodeDecisionService
         .decide(withoutTheCopy)
         .flatMap(decision -> playableAdmission(withoutTheCopy, decision))
@@ -358,6 +353,16 @@ final class StartDecider {
                     ladderPlan(withoutTheCopy, admission, withPreset(encoder, admission.decision()))
                         .whenNoWorkerHasRoom(copy.whenNoWorkerHasRoom())
                         .build()));
+  }
+
+  // What failed in a lower variant beside the copy stays out, in software too (ADR 0086).
+  private TranscodeDecisionRequest withoutTheCopy(
+      CreateStreamSessionCommand command, TranscodeDecisionRequest request) {
+    var encodeOnly =
+        withEncoders(request, connectedWorkers.encoders(FREE_NOW)).toBuilder()
+            .copyRefusal(Optional.of(DecisionReason.BITRATE_ABOVE_UPLOAD_BUDGET))
+            .build();
+    return command.failedLowerVariant().map(encodeOnly::without).orElse(encodeOnly);
   }
 
   // A copy starts alone when no worker has an encoder that can run its lower variants.

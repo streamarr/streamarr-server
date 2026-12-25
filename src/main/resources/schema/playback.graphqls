@@ -485,7 +485,8 @@ enum DecisionReason {
     COPIED_AUDIO_WITHOUT_SAMPLES
     """
     An encoded lower variant beside the copy of the format attempt before this one failed, so this one lists the copy
-    alone. That format attempt does not count against maximumFormatAttempts (ADR 0086).
+    alone, or plays another encode when that copy does not fit the upload budget. That format attempt does not count
+    against maximumFormatAttempts (ADR 0086).
     """
     LOWER_VARIANT_FAILED
 }

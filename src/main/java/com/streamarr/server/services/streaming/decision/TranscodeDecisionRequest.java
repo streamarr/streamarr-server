@@ -5,6 +5,7 @@ import com.streamarr.server.domain.streaming.ClientCapabilityDeclaration;
 import com.streamarr.server.domain.streaming.DecisionReason;
 import com.streamarr.server.domain.streaming.EncodeFormat;
 import com.streamarr.server.domain.streaming.EncoderBackend;
+import com.streamarr.server.domain.streaming.LowerVariantEncode;
 import com.streamarr.server.domain.streaming.MediaProbe;
 import com.streamarr.server.domain.streaming.StreamInfo;
 import com.streamarr.server.domain.streaming.VideoEncodeFeature;
@@ -96,6 +97,17 @@ public record TranscodeDecisionRequest(
   public boolean mayEncode(@NonNull EncodeFormat format) {
     return !excludedEncodeFormats.contains(format)
         && softwareContinuation.map(continuation -> continuation.mayEncode(format)).orElse(true);
+  }
+
+  /** This request without the encode of a lower variant that failed (ADR 0086). */
+  public TranscodeDecisionRequest without(@NonNull LowerVariantEncode failed) {
+    var excluded =
+        new ExcludedEncodes(excludedEncodeCodecFamilies, excludedEncodeFormats)
+            .afterAFailed(failed.codecProfile().codecFamilyName(), failed.format());
+    return toBuilder()
+        .excludedEncodeCodecFamilies(excluded.codecFamilies())
+        .excludedEncodeFormats(excluded.formats())
+        .build();
   }
 
   /**
