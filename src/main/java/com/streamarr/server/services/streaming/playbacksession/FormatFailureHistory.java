@@ -24,6 +24,8 @@ record FormatFailureHistory(
     @NonNull Set<Integer> streamsEndingEarly,
     // The codec families that no later format attempt encodes on a hardware encoder (ADR 0100).
     @NonNull Set<String> excludedHardwareEncodeCodecFamilies,
+    // An encode that replaced a copy failed, so no later encode replaces one (ADR 0104).
+    boolean copyPlaysOverTheUploadBudget,
     int formatAttemptsSpent) {
 
   FormatFailureHistory {
@@ -48,11 +50,17 @@ record FormatFailureHistory(
         .build();
   }
 
-  /** A format attempt failed while it played the {@code playing} choice. */
+  /**
+   * A format attempt failed while it played the {@code playing} choice. The budget never refuses
+   * playback, so one failure of an encode that replaced a copy is enough (ADR 0104).
+   */
   FormatFailureHistory withFailedFormatAttempt(
       @NonNull FailedFormatAttempt failed, @NonNull PlayingChoice playing) {
     var entry = Set.of(new FailedEntry(failed, playing));
-    return toBuilder().failedFormatAttempts(union(failedFormatAttempts, entry)).build();
+    return toBuilder()
+        .failedFormatAttempts(union(failedFormatAttempts, entry))
+        .copyPlaysOverTheUploadBudget(copyPlaysOverTheUploadBudget || failed.replacedACopy())
+        .build();
   }
 
   FormatFailureHistory withStreamsEndingEarly(@NonNull Set<Integer> streams) {
@@ -67,10 +75,15 @@ record FormatFailureHistory(
         .build();
   }
 
+  /** An encode that replaced a copy failed in a way that rules out no format (ADR 0104). */
+  FormatFailureHistory withTheCopyOverTheUploadBudget() {
+    return toBuilder().copyPlaysOverTheUploadBudget(true).build();
+  }
+
   /**
    * A format attempt that counts against the budget. A track switch's format attempt does not (ADR
    * 0043), nor does a software continuation after a hardware encoder failure (ADR 0044), nor the
-   * copy alone after a lower variant failed (ADR 0086).
+   * copy alone after a lower variant (ADR 0086) or the encode that replaced it (ADR 0104) failed.
    */
   FormatFailureHistory withASpentFormatAttempt() {
     return toBuilder().formatAttemptsSpent(formatAttemptsSpent + 1).build();
@@ -87,13 +100,15 @@ record FormatFailureHistory(
 
   /**
    * What the failed format attempts leave a stream session to do with the video: each rules out the
-   * outputs that the recovery policy moves past, whether it failed now or long ago.
+   * outputs that the recovery policy moves past, whether it failed now or long ago. An encode that
+   * replaced a copy rules no copy out (ADR 0104).
    */
   VideoFormatConstraint videoFormatConstraint() {
     var constraint = VideoFormatConstraint.DIRECT_PLAY_OR_COPY_OR_ENCODE;
     for (var entry : failedFormatAttempts) {
-      if (FormatRecoveryPolicy.nextAfter(entry.playing(), entry.failed())
-          instanceof NextFormatAttempt.Another another) {
+      if (!entry.failed().replacedACopy()
+          && FormatRecoveryPolicy.nextAfter(entry.playing(), entry.failed())
+              instanceof NextFormatAttempt.Another another) {
         constraint = constraint.narrowerOf(another.constraint());
       }
     }
@@ -129,11 +144,14 @@ record FormatFailureHistory(
         .toList();
   }
 
+  // An 8-bit SDR encode without a software continuation failed only on the hardware encoder, which
+  // the history keeps out by itself. A software encoder of its codec family can be free later.
   private static Optional<FailedFormatAttempt.Encode> failedEncodeOf(
       FailedFormatAttempt.Output output) {
     return switch (output) {
       case FailedFormatAttempt.Encode encode -> Optional.of(encode);
-      case FailedFormatAttempt.EncodeWithoutSoftwareContinuation(var encode) -> Optional.of(encode);
+      case FailedFormatAttempt.EncodeWithoutSoftwareContinuation(var encode) ->
+          Optional.of(encode).filter(failed -> !failed.format().equals(EncodeFormat.SDR_8_BIT));
       case FailedFormatAttempt.DirectPlay _,
           FailedFormatAttempt.Copy _,
           FailedFormatAttempt.DolbyVisionCopyOnAnHdrBase _ ->

@@ -5,6 +5,7 @@ import com.streamarr.server.domain.streaming.DecisionReason;
 import com.streamarr.server.domain.streaming.EncodeFormat;
 import com.streamarr.server.domain.streaming.StreamSessionFacts;
 import com.streamarr.server.domain.streaming.TranscodeDecision;
+import com.streamarr.server.domain.streaming.UploadBudgetCause;
 import java.util.Optional;
 import lombok.NonNull;
 
@@ -20,6 +21,15 @@ record FailedFormatAttempt(@NonNull PlaybackSessionFailure reason, @NonNull Outp
     };
   }
 
+  /** Only the upload budget kept a copy from playing, so the copy can still play (ADR 0104). */
+  boolean replacedACopy() {
+    return switch (output) {
+      case Encode encode -> encode.replacedACopy();
+      case EncodeWithoutSoftwareContinuation(var encode) -> encode.replacedACopy();
+      case DirectPlay _, Copy _, DolbyVisionCopyOnAnHdrBase _ -> false;
+    };
+  }
+
   /** The output that the failed format attempt played. */
   sealed interface Output {}
 
@@ -28,7 +38,8 @@ record FailedFormatAttempt(@NonNull PlaybackSessionFailure reason, @NonNull Outp
     static StreamSessionOutput of(@NonNull StreamSessionFacts session) {
       return switch (session.delivery()) {
         case StreamSessionFacts.DirectPlay _ -> new DirectPlay();
-        case StreamSessionFacts.Hls(var decision, _) -> ofHls(decision);
+        case StreamSessionFacts.Hls(var decision, _) ->
+            ofHls(decision, session.uploadBudgetCause());
       };
     }
 
@@ -39,9 +50,11 @@ record FailedFormatAttempt(@NonNull PlaybackSessionFailure reason, @NonNull Outp
       };
     }
 
-    private static StreamSessionOutput ofHls(TranscodeDecision decision) {
+    private static StreamSessionOutput ofHls(
+        TranscodeDecision decision, Optional<UploadBudgetCause> uploadBudgetCause) {
       if (!decision.transcodeMode().copiesVideo()) {
-        return new Encode(decision.videoCodecFamily(), decision.videoEncodeFormat());
+        return new Encode(
+            decision.videoCodecFamily(), decision.videoEncodeFormat(), uploadBudgetCause);
       }
 
       if (keepsDolbyVisionOnAnHdrBase(decision)) {
@@ -76,9 +89,19 @@ record FailedFormatAttempt(@NonNull PlaybackSessionFailure reason, @NonNull Outp
    */
   record DolbyVisionCopyOnAnHdrBase() implements StreamSessionOutput {}
 
-  /** The format attempt encoded the video in this codec family and format. */
-  record Encode(@NonNull String codecFamily, @NonNull EncodeFormat format)
+  /**
+   * The format attempt encoded the video in this codec family and format. It names the upload
+   * budget when only that kept a copy from playing (ADR 0104).
+   */
+  record Encode(
+      @NonNull String codecFamily,
+      @NonNull EncodeFormat format,
+      @NonNull Optional<UploadBudgetCause> uploadBudgetCause)
       implements StreamSessionOutput {
+    boolean replacedACopy() {
+      return uploadBudgetCause.isPresent();
+    }
+
     static Optional<Encode> in(@NonNull Optional<StreamSessionOutput> output) {
       return output.filter(Encode.class::isInstance).map(Encode.class::cast);
     }

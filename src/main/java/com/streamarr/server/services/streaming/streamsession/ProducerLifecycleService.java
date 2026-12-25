@@ -763,6 +763,20 @@ public class ProducerLifecycleService {
   }
 
   /**
+   * Whether the player can go on in another variant than the one that it requests here: a variant
+   * of the stream session runs, or one has stored this segment.
+   */
+  public boolean servesInAnotherVariant(@NonNull SegmentRequest request) {
+    var jobAttempts = dispatch.getJobAttemptControl();
+    return runtimeRegistry.find(request.registration()).stream()
+        .flatMap(session ->
+            session.getVariants().stream().map(variant -> media.of(session, variant.label())))
+        .anyMatch(variant ->
+            jobAttempts.isRunning(variant.registration(), variant.label())
+                || variant.storedSegmentOf(request));
+  }
+
+  /**
    * Once the player received the request's segment, stops every other video variant when the
    * request's variant is the newest request's and it arrived no earlier than the switch to it (ADR
    * 0089). A delivery from a left variant or an earlier switch to the same variant changes nothing.

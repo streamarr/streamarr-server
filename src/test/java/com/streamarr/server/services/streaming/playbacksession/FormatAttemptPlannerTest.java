@@ -113,10 +113,10 @@ class FormatAttemptPlannerTest {
     var history = FormatFailureHistory.none();
     history =
         history.withFailedFormatAttempt(
-            failed(new FailedFormatAttempt.Encode("h264", SDR)), HIGH_720P);
+            failed(new FailedFormatAttempt.Encode("h264", SDR, Optional.empty())), HIGH_720P);
     history =
         history.withFailedFormatAttempt(
-            failed(new FailedFormatAttempt.Encode("hevc", PQ)), HIGH_720P);
+            failed(new FailedFormatAttempt.Encode("hevc", PQ, Optional.empty())), HIGH_720P);
     history =
         history.withFailedFormatAttempt(
             new FailedFormatAttempt(
@@ -212,7 +212,9 @@ class FormatAttemptPlannerTest {
             .name("a software continuation")
             .plan((registration, basis) ->
                 FormatAttemptPlanner.planASoftwareContinuation(
-                    registration, currentOn(basis), new FailedFormatAttempt.Encode("av1", SDR)))
+                    registration,
+                    currentOn(basis),
+                    new FailedFormatAttempt.Encode("av1", SDR, Optional.empty())))
             .constraint(VideoFormatConstraint.ENCODE_ONLY)
             .softwareContinuation(Optional.of(new SoftwareContinuation("av1", SDR)))
             .build(),
@@ -515,7 +517,7 @@ class FormatAttemptPlannerTest {
           + " hardware encoder fails")
   void shouldEncodeTheFailedCodecFamilyInSoftwareWhenAHardwareEncoderFails() {
     var basis = basisBuilder().playing(AUTO_STARTED_WITH_ENCODE).build();
-    var failed = new FailedFormatAttempt.Encode("hevc", SDR);
+    var failed = new FailedFormatAttempt.Encode("hevc", SDR, Optional.empty());
 
     var planned =
         FormatAttemptPlanner.planASoftwareContinuation(registration, currentOn(basis), failed);

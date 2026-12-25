@@ -9,7 +9,8 @@ type PlaybackSession {
     """
     The format attempts that count against maximumFormatAttempts. The HLS format attempt that an audio switch
     starts from direct play counts none (ADR 0043), and neither does a format attempt that continues an encode in
-    software after a hardware encoder failure (ADR 0044), so this can be less than the number of decisions.
+    software after a hardware encoder failure (ADR 0044), nor the copy that plays after the encode that replaced it
+    for the upload budget failed (ADR 0104), so this can be less than the number of decisions.
     """
     formatAttemptCount: Int!
     "The playback session's format-attempt budget. The default is 4."
@@ -468,7 +469,8 @@ enum DecisionReason {
     COPY_FAILED
     """
     The encode of the format attempt before this one failed, so this one encodes in another codec family or in another
-    range and bit depth.
+    range and bit depth. When that encode had replaced a copy to meet the server's upload budget, this one is that
+    copy, and it does not count against maximumFormatAttempts (ADR 0104).
     """
     ENCODE_FAILED
     """

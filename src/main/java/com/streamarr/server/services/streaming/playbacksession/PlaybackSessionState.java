@@ -398,7 +398,8 @@ record PlaybackSessionState(
   }
 
   // A switch's stream session returns to the earlier track (ADR 0106), and a software encode of PQ,
-  // HLG or 10-bit SDR gives up its format (ADR 0100).
+  // HLG or 10-bit SDR gives up its format (ADR 0100). One that continues an encode in place of a
+  // copy gives way to that copy, also in a switch (ADR 0104).
   private Transition afterNoStartOf(
       CurrentFormatAttempt.Pending pending, StreamSessionNotStarted event) {
     var refused = trackSwitches.refusedBy(event);
@@ -411,7 +412,7 @@ record PlaybackSessionState(
     }
 
     var starting = startingTrackSwitch();
-    if (starting.isPresent()) {
+    if (starting.isPresent() && pending.planned().uploadBudgetCause().isEmpty()) {
       return returningInTheCall(starting.get().returnedTo(event.next()), event.next());
     }
 
@@ -689,8 +690,12 @@ record PlaybackSessionState(
       return learned.afterAFailedLowerVariant(encode.get(), failure, next);
     }
 
-    return learned.afterAFailureOf(
-        failure, reported.streamSession().map(StreamSessionOutput::of), next);
+    var output =
+        reported
+            .streamSession()
+            .or(() -> factsOf(failure.registration()))
+            .map(StreamSessionOutput::of);
+    return learned.afterAFailureOf(failure.in(output), output, next);
   }
 
   // The copy's own job attempts would name the same copied streams without samples, so that failure
@@ -787,7 +792,10 @@ record PlaybackSessionState(
 
     var trackSwitch = beside.trackSwitch();
     return switch (failure) {
-      case StreamSessionFailure.ClientReportedFormatError _ -> this;
+      // The next segment request reports the missing worker again.
+      case StreamSessionFailure.ClientReportedFormatError _,
+          StreamSessionFailure.NoWorkerRunsTheEncode _ ->
+          this;
       case StreamSessionFailure.RequestedVariantHardwareEncoderFailed _ ->
           FailedFormatAttempt.Encode.in(found)
               .map(this::withoutTheHardwareEncoderOf)
@@ -795,9 +803,10 @@ record PlaybackSessionState(
               .orElse(this);
       case StreamSessionFailure.LowerVariantFailed(var _, var encode) ->
           withTrackSwitch(trackSwitch.in(beside.stage().withAFailedLowerVariant(encode)));
-      case StreamSessionFailure.CopyFailed _,
-          StreamSessionFailure.TranscodeFailedTerminally _,
-          StreamSessionFailure.CopiedStreamsWithoutSamples _ ->
+      case StreamSessionFailure.CopyFailed _, StreamSessionFailure.TranscodeFailedTerminally _ ->
+          withFormatRecovery(formatRecovery.learningFromAFailedSwitch(found))
+              .withTrackSwitch(trackSwitch.failedBeside());
+      case StreamSessionFailure.CopiedStreamsWithoutSamples _ ->
           withFormatRecovery(formatRecovery.learningTheStreamsEndingEarlyOf(failure))
               .withTrackSwitch(trackSwitch.failedBeside());
     };
@@ -824,9 +833,10 @@ record PlaybackSessionState(
 
     // A switch's stream session that returns to the earlier track changed no format (ADR 0106).
     var learned =
-        trackSwitchReturnedBy(failure).isPresent()
-            ? this
-            : withFormatRecovery(formatRecovery.learning(failure, current));
+        withFormatRecovery(
+            trackSwitchReturnedBy(failure).isPresent()
+                ? formatRecovery.learningFromAFailedSwitch(current.output().or(() -> found))
+                : formatRecovery.learning(failure, current));
     var beside = trackSwitches.beside();
     return beside.isPresent()
         ? learned.withTrackSwitch(beside.get().holdingBack(failure))
@@ -849,7 +859,8 @@ record PlaybackSessionState(
       case StreamSessionFailure.CopyFailed _,
           StreamSessionFailure.TranscodeFailedTerminally _,
           StreamSessionFailure.CopiedStreamsWithoutSamples _,
-          StreamSessionFailure.LowerVariantFailed _ ->
+          StreamSessionFailure.LowerVariantFailed _,
+          StreamSessionFailure.NoWorkerRunsTheEncode _ ->
           false;
     };
   }

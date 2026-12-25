@@ -102,6 +102,23 @@ class FailedLowerVariantOverTheUploadBudgetTest {
     assertThat(after.formatAttemptCount()).isEqualTo(1);
   }
 
+  @Test
+  @DisplayName(
+      "Should play the copy alone over the upload budget when a lower variant fails and the encode"
+          + " that replaced the copy fails too")
+  void shouldPlayTheCopyAloneWhenALowerVariantAndThenTheEncodeThatReplacedTheCopyFail() {
+    server.letTheWorkerEncodeOnlyWith(encoder("h264", "libx264"), encoder("av1", "libsvtav1"));
+    var copy = startACopyBesideLowerVariantsIn("h264");
+    var encode = failThe720pLowerVariantOf(copy, LowerVariantFailure.THE_PLAYER_CANNOT_DECODE_IT);
+    assertThat(sessionOf(encode).getTranscodeDecision().videoCodecFamily()).isEqualTo("av1");
+
+    var recovered = server.rejectCurrentFormatAttempt(encode, command);
+
+    assertThat(server.listedPlaylists(recovered)).containsExactly("stream.m3u8");
+    assertThat(server.runningVariants(sessionOf(recovered).getRegistration()))
+        .containsExactly(StreamSession.defaultVariant());
+  }
+
   // The playback session learns nothing from the lower variant's failure.
   @Test
   @DisplayName(

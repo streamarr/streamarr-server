@@ -205,6 +205,11 @@ class StreamingSessionCleanupListenerTest {
     }
 
     @Override
+    public boolean hasConnectedWorker() {
+      return true;
+    }
+
+    @Override
     public Collection<StreamSession> getAllSessions() {
       return sessions.values();
     }

@@ -187,7 +187,8 @@ public enum DecisionReason {
   COPY_FAILED,
   /**
    * An earlier format attempt's encode failed, so this one encodes in another codec family or in
-   * another range and bit depth (ADR 0013).
+   * another range and bit depth (ADR 0013). When that encode had replaced a copy to meet the upload
+   * budget, this one is that copy and spends no format attempt (ADR 0104).
    */
   ENCODE_FAILED,
   /**

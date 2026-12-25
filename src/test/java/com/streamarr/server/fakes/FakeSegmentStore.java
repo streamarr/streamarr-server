@@ -41,11 +41,13 @@ public class FakeSegmentStore implements SegmentStore {
   private final AtomicReference<Runnable> duringNextRead = new AtomicReference<>();
   private final AtomicReference<Runnable> duringNextPreparation = new AtomicReference<>();
   private final AtomicReference<Runnable> afterNextMiss = new AtomicReference<>();
+  private final AtomicReference<Runnable> beforeNextOpen = new AtomicReference<>();
   private final AtomicReference<Runnable> duringNextDeletion = new AtomicReference<>();
 
   @Override
   public Optional<StoredSegment> openSegment(
       StreamSessionRegistration registration, String segmentName) {
+    runOnce(beforeNextOpen);
     var held = heldReadNames.contains(segmentName);
     if (held) {
       awaitReadRelease();
@@ -92,6 +94,13 @@ public class FakeSegmentStore implements SegmentStore {
   /** Runs once right after the next read that finds nothing, as uploads that land then would. */
   public void afterNextMiss(Runnable callback) {
     afterNextMiss.set(callback);
+  }
+
+  /**
+   * Runs once just before the next segment is opened. A look at whether one exists runs nothing.
+   */
+  public void beforeNextOpen(Runnable callback) {
+    beforeNextOpen.set(callback);
   }
 
   /**
