@@ -265,6 +265,10 @@ public class ProfileManagerAdministrationService {
 
   public Outcome<UUID, ManagerRejections.Relinquish> relinquishProfileManagement(
       AuthenticatedIdentity identity, UUID profileId) {
+    if (!profileRepository.existsById(profileId)) {
+      return Outcome.rejected(new ManagerRejections.ProfileNotFound());
+    }
+
     Optional<ManagerRejections.Relinquish> refusal =
         refusalOf(
             identity,
@@ -293,6 +297,10 @@ public class ProfileManagerAdministrationService {
 
   public Outcome<UUID, ManagerRejections.Remove> removeProfileManager(
       AuthenticatedIdentity identity, UUID profileId, UUID managerAccountId) {
+    if (!profileRepository.existsById(profileId)) {
+      return Outcome.rejected(new ManagerRejections.ProfileNotFound());
+    }
+
     Optional<ManagerRejections.Remove> refusal =
         refusalOf(
             identity,
@@ -575,9 +583,12 @@ public class ProfileManagerAdministrationService {
         .orElse(false);
   }
 
+  // No decision is possible about a missing Profile. It reads as hidden, because "unavailable"
+  // would tell the caller that no such Profile exists.
   private boolean mayViewProfile(AuthenticatedIdentity identity, UUID profileId) {
-    return authorizationService.isAllowed(
-        identity, new Intent.ViewProfileAdministration(profileId));
+    return profileRepository.existsById(profileId)
+        && authorizationService.isAllowed(
+            identity, new Intent.ViewProfileAdministration(profileId));
   }
 
   private static boolean isBlank(String value) {
