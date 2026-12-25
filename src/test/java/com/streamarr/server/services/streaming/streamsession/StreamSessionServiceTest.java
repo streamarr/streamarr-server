@@ -3617,7 +3617,13 @@ class StreamSessionServiceTest {
     producerLifecycle = rig.lifecycle();
     jobAttemptPauser = rig.jobAttemptPauser();
     uploadBudget =
-        new ServerUploadBudget(serverSettings, registry, rig.lifecycle(), properties, meters);
+        ServerUploadBudget.builder()
+            .serverSettings(serverSettings)
+            .runtimeRegistry(registry)
+            .producerLifecycle(rig.lifecycle())
+            .properties(properties)
+            .meterRegistry(meters)
+            .build();
     return streamSessionServiceBuilder()
         .uploadBudget(uploadBudget)
         .mediaFileRepository(mediaFileRepository)
@@ -8246,15 +8252,17 @@ class StreamSessionServiceTest {
     var isolatedMeters = new SimpleMeterRegistry();
     // The gauges refer to the budget weakly, so the field keeps it until the test ends.
     uploadBudget =
-        new ServerUploadBudget(
-            new ServerSettingsService(
-                new FakeAuthorizationService(
-                    AuthenticatedIdentityFixture.accountScopedBuilder().build()),
-                withoutStoredSettings),
-            runtimeRegistry,
-            producerLifecycle,
-            streamingProperties(),
-            isolatedMeters);
+        ServerUploadBudget.builder()
+            .serverSettings(
+                new ServerSettingsService(
+                    new FakeAuthorizationService(
+                        AuthenticatedIdentityFixture.accountScopedBuilder().build()),
+                    withoutStoredSettings))
+            .runtimeRegistry(runtimeRegistry)
+            .producerLifecycle(producerLifecycle)
+            .properties(streamingProperties())
+            .meterRegistry(isolatedMeters)
+            .build();
 
     // A gauge whose read fails reports NaN, as one that read the missing settings row would. The
     // three gauges are the active streams over the internet and over the local network, and the
@@ -8275,15 +8283,17 @@ class StreamSessionServiceTest {
     createSession(seedMediaFile().getId(), UUID.randomUUID(), defaultOptions());
     var session = createEncodeSession();
     uploadBudget =
-        new ServerUploadBudget(
-            new ServerSettingsService(
-                new FakeAuthorizationService(
-                    AuthenticatedIdentityFixture.accountScopedBuilder().build()),
-                new UploadBudgetTurnedOffAfterOneRead(8)),
-            runtimeRegistry,
-            producerLifecycle,
-            streamingProperties(),
-            new SimpleMeterRegistry());
+        ServerUploadBudget.builder()
+            .serverSettings(
+                new ServerSettingsService(
+                    new FakeAuthorizationService(
+                        AuthenticatedIdentityFixture.accountScopedBuilder().build()),
+                    new UploadBudgetTurnedOffAfterOneRead(8)))
+            .runtimeRegistry(runtimeRegistry)
+            .producerLifecycle(producerLifecycle)
+            .properties(streamingProperties())
+            .meterRegistry(new SimpleMeterRegistry())
+            .build();
 
     assertThat(listedVariants(session)).containsExactly("360p/stream.m3u8");
   }

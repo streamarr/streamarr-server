@@ -3141,8 +3141,13 @@ class SegmentDeliveryCoordinatorTest {
     var settings = defaultServerSettings();
     settings.changeUploadBudget(accountScopedBuilder().build(), Optional.of(1));
     var budget =
-        new ServerUploadBudget(
-            settings, runtimeRegistry, lifecycle, properties, new SimpleMeterRegistry());
+        ServerUploadBudget.builder()
+            .serverSettings(settings)
+            .runtimeRegistry(runtimeRegistry)
+            .producerLifecycle(lifecycle)
+            .properties(properties)
+            .meterRegistry(new SimpleMeterRegistry())
+            .build();
     assertThat(budget.withholdFromPlaylist(session))
         .containsExactlyInAnyOrder("480p", "1080p", "720p");
   }
