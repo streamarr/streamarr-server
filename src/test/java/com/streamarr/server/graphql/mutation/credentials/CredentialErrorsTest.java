@@ -102,15 +102,14 @@ class CredentialErrorsTest {
   }
 
   @Test
-  @DisplayName("Should explain the previous-share requirement when a Profile is not shared")
-  void shouldExplainPreviousShareRequirementWhenProfileNotShared() {
+  @DisplayName("Should ask for a current share when the Profile is not shared with the Household")
+  void shouldAskForCurrentShareWhenProfileNotSharedWithHousehold() {
     assertThat(CredentialErrors.toIssueError(new CredentialRejections.ReofferHouseholdNotShared()))
         .isInstanceOfSatisfying(
             ReofferHouseholdNotSharedError.class,
             error -> {
               assertThat(error.message())
-                  .isEqualTo(
-                      "Choose a Household where the Profile previously had an active share.");
+                  .isEqualTo("Choose a Household that the Profile is shared with now.");
               assertThat(error.inputPath()).containsExactly("reofferHouseholdIds");
             });
   }

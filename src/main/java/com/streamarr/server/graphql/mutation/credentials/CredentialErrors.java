@@ -66,7 +66,7 @@ public final class CredentialErrors {
               "No such Household.", InputPath.of("reofferHouseholdIds"));
       case CredentialRejections.ReofferHouseholdNotShared _ ->
           new ReofferHouseholdNotSharedError(
-              "Choose a Household where the Profile previously had an active share.",
+              "Choose a Household that the Profile is shared with now.",
               InputPath.of("reofferHouseholdIds"));
     };
   }
