@@ -7,9 +7,11 @@ import java.util.Optional;
 
 public enum RecoveryResult {
   WAITING,
-  // Every connected worker that can run the variant failed it, or every job attempt would repeat
-  // its failure (ADR 0019).
+  // Every connected worker that can run the variant failed it (ADR 0019).
   EXHAUSTED,
+  // Every job attempt would repeat the variant's failure. The worker's own report tells the
+  // playback session, and it names more than the request knows, such as a copied stream (ADR 0094).
+  FAILED_TERMINALLY,
   // No connected worker can take the variant now: each one that did not fail it is full or refused
   // the start, or none is connected. A later request tries again (ADR 0019, ADR 0089).
   NO_WORKER_AVAILABLE,
