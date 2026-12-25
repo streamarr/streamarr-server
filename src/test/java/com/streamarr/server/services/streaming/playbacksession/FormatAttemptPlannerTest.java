@@ -5,7 +5,9 @@ import static com.streamarr.server.fixtures.StreamSessionFixture.defaultPlayback
 import static com.streamarr.server.fixtures.StreamSessionFixture.identityFor;
 import static org.assertj.core.api.Assertions.assertThat;
 
+import com.streamarr.server.domain.streaming.EncodeCodecProfile;
 import com.streamarr.server.domain.streaming.EncodeFormat;
+import com.streamarr.server.domain.streaming.LowerVariantEncode;
 import com.streamarr.server.domain.streaming.NetworkRoute;
 import com.streamarr.server.domain.streaming.StreamSessionRegistration;
 import com.streamarr.server.domain.streaming.StreamingOptions;
@@ -52,6 +54,8 @@ class FormatAttemptPlannerTest {
   private static final ChosenTrack AN_AUDIO_TRACK = new ChosenTrack.Audio(1, VIEWER_POSITION);
   private static final EncodeFormat SDR = EncodeFormat.SDR_8_BIT;
   private static final EncodeFormat PQ = EncodeFormat.hdr(VideoRange.PQ);
+  private static final LowerVariantEncode A_LOWER_VARIANT =
+      new LowerVariantEncode(EncodeCodecProfile.H264_HIGH, SDR);
   private static final Duration CHOSEN_END = Duration.ofMinutes(42);
   private static final Duration FOUND_END = Duration.ofMinutes(41);
   private static final StartPlaybackSessionCommand START_COMMAND =
@@ -138,7 +142,7 @@ class FormatAttemptPlannerTest {
                     START_COMMAND.options().toBuilder().quality(VideoQuality.HIGH_720P).build())
                 .videoFormatConstraint(entryPoint.constraint())
                 .softwareContinuation(entryPoint.softwareContinuation())
-                .withoutLowerVariants(entryPoint.withoutLowerVariants())
+                .failedLowerVariant(entryPoint.failedLowerVariant())
                 .excludedEncodeCodecFamilies(Set.of("h264"))
                 .excludedEncodeFormats(Set.of(PQ))
                 .excludedHardwareEncodeCodecFamilies(Set.of("av1"))
@@ -215,10 +219,11 @@ class FormatAttemptPlannerTest {
         EntryPoint.builder()
             .name("the copy alone after a lower variant failed")
             .plan((registration, basis) ->
-                FormatAttemptPlanner.planTheCopyAlone(registration, currentOn(basis)))
+                FormatAttemptPlanner.planTheCopyAlone(
+                    registration, currentOn(basis), A_LOWER_VARIANT))
             .constraint(FROM_THE_HISTORY)
             .softwareContinuation(Optional.empty())
-            .withoutLowerVariants(true)
+            .failedLowerVariant(Optional.of(A_LOWER_VARIANT))
             .build(),
         EntryPoint.builder()
             .name("a track switch after the encode")
@@ -242,7 +247,13 @@ class FormatAttemptPlannerTest {
       BiFunction<StreamSessionRegistration, FormatAttemptBasis, PlannedStreamSession> plan,
       VideoFormatConstraint constraint,
       Optional<SoftwareContinuation> softwareContinuation,
-      boolean withoutLowerVariants) {
+      Optional<LowerVariantEncode> failedLowerVariant) {
+
+    @SuppressWarnings({"java:S1068", "java:S9438"})
+    static class EntryPointBuilder {
+      private Optional<LowerVariantEncode> failedLowerVariant = Optional.empty();
+    }
+
     @Override
     public String toString() {
       return name;
@@ -534,7 +545,8 @@ class FormatAttemptPlannerTest {
             .softwareContinuation(Optional.of(new SoftwareContinuation("h264", SDR)))
             .build();
 
-    var planned = FormatAttemptPlanner.planTheCopyAlone(registration, currentOn(basis));
+    var planned =
+        FormatAttemptPlanner.planTheCopyAlone(registration, currentOn(basis), A_LOWER_VARIANT);
 
     assertThat(planned)
         .isEqualTo(
@@ -542,7 +554,7 @@ class FormatAttemptPlannerTest {
                 .registration(registration)
                 .widestVideoFormatConstraint(VideoFormatConstraint.COPY_OR_ENCODE)
                 .softwareContinuation(Optional.empty())
-                .withoutLowerVariants(true)
+                .failedLowerVariant(Optional.of(A_LOWER_VARIANT))
                 .playsWhenCopying(auto)
                 .playsWhenEncoding(auto)
                 .budgetUse(PlannedStreamSession.BudgetUse.SPENDS_NO_FORMAT_ATTEMPT)

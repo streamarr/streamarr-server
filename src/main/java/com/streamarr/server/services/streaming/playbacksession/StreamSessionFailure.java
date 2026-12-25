@@ -1,5 +1,6 @@
 package com.streamarr.server.services.streaming.playbacksession;
 
+import com.streamarr.server.domain.streaming.LowerVariantEncode;
 import com.streamarr.server.domain.streaming.StreamSessionRegistration;
 import com.streamarr.server.services.streaming.playbacksession.FailedFormatAttempt.StreamSessionOutput;
 import java.util.Optional;
@@ -105,7 +106,11 @@ sealed interface StreamSessionFailure {
   record RequestedVariantHardwareEncoderFailed(@NonNull StreamSessionRegistration registration)
       implements StreamSessionFailure {}
 
-  /** An encoded lower variant failed, which names no failure of the copy beside it (ADR 0086). */
-  record LowerVariantFailed(@NonNull StreamSessionRegistration registration)
+  /**
+   * A lower variant that {@code encode} writes failed, which names no failure of the copy beside it
+   * (ADR 0086).
+   */
+  record LowerVariantFailed(
+      @NonNull StreamSessionRegistration registration, @NonNull LowerVariantEncode encode)
       implements StreamSessionFailure {}
 }

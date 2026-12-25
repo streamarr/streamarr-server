@@ -1,6 +1,7 @@
 package com.streamarr.server.services.streaming.playbacksession;
 
 import com.streamarr.server.domain.streaming.AudioRendition;
+import com.streamarr.server.domain.streaming.LowerVariantEncode;
 import com.streamarr.server.domain.streaming.StreamSessionRegistration;
 import java.util.Optional;
 import lombok.Builder;
@@ -42,13 +43,14 @@ record OpenTrackSwitch(
       // Its stream session's encode continues in software once the switch completes (ADR 0100).
       boolean hardwareEncoderFailed,
       // The copy alone plays the switch's track once the switch completes (ADR 0086).
-      boolean lowerVariantFailed)
+      @NonNull Optional<LowerVariantEncode> failedLowerVariant)
       implements Stage {
 
     static StartingBeside starting() {
       return builder()
           .heldBackFailure(Optional.empty())
           .streamSessionStatus(StreamSessionStatus.STARTING)
+          .failedLowerVariant(Optional.empty())
           .build();
     }
 
@@ -69,8 +71,8 @@ record OpenTrackSwitch(
       return toBuilder().hardwareEncoderFailed(true).build();
     }
 
-    StartingBeside withAFailedLowerVariant() {
-      return toBuilder().lowerVariantFailed(true).build();
+    StartingBeside withAFailedLowerVariant(@NonNull LowerVariantEncode encode) {
+      return toBuilder().failedLowerVariant(Optional.of(encode)).build();
     }
 
     private StartingBeside failedByAWorker() {
