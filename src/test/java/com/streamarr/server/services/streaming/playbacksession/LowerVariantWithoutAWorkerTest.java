@@ -245,6 +245,30 @@ class LowerVariantWithoutAWorkerTest {
     assertThatTheNextRequestStartsTheLowerVariantOn(CONNECTED_AGAIN, copy);
   }
 
+  // The second worker comes first in failover order. The first worker's job attempt then stores a
+  // segment, and that progress gives every worker another try (ADR 0019).
+  @Test
+  @DisplayName(
+      "Should play the copy alone when every worker fails the lower variant after an earlier"
+          + " refusal")
+  void shouldPlayTheCopyAloneWhenEveryWorkerFailsTheLowerVariantAfterAnEarlierRefusal() {
+    var copy = server.startAnHdr10CopyBesideLowerVariants(command);
+    startTheLowerVariantOf(copy);
+    workers.setExecutionTargets(List.of(SECOND_WORKER, ExecutionTargetId.LOCAL));
+    workers.refuseTarget(SECOND_WORKER);
+    workers.markDead(registrationOf(copy).streamSessionId(), "720p");
+    assertThatTheNextRequestStartsTheLowerVariantOn(ExecutionTargetId.LOCAL, copy);
+    workers.acceptTarget(SECOND_WORKER);
+    var lostOn = server.loseEachJobAttemptOf("720p");
+    workers.markDead(registrationOf(copy).streamSessionId(), "720p");
+
+    var refused = rig.coordinator().deliver(registrationOf(copy), "720p", "720p/segment1.m4s");
+
+    assertThat(refused).isEqualTo(UNAVAILABLE);
+    assertThat(lostOn).containsExactly(SECOND_WORKER, ExecutionTargetId.LOCAL);
+    assertThatTheCopyAloneReplaced(copy);
+  }
+
   @ParameterizedTest
   @EnumSource
   @DisplayName(
