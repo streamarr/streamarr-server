@@ -8,4 +8,5 @@ public sealed interface RemoveProfileMaximumAllowedRatingAgeError extends Mutati
         ProfileRequiresEligibleManagerError,
         RestrictedAccountCannotAdministerError,
         RestrictedProfileRequiresHouseholdAdminError,
-        MaximumAllowedRatingAgeInvalidError {}
+        MaximumAllowedRatingAgeInvalidError,
+        MaximumAllowedRatingAgeRequiredError {}

@@ -120,21 +120,20 @@ class AuthorizationParityTest {
     var profiles = new FakeProfileRepository();
     var planner = new IntentPlanner(new ProfilePolicyPlanner(profiles));
     var kid = profiles.save(ProfileFixture.kidProfileBuilder().build());
-    var ceilingedKid =
-        profiles.save(ProfileFixture.kidProfileBuilder().maximumAllowedRatingAge(12).build());
+    var restrictedAdult =
+        profiles.save(ProfileFixture.defaultProfileBuilder().maximumAllowedRatingAge(12).build());
     var unrestrictedAdult = profiles.save(ProfileFixture.defaultProfileBuilder().build());
     var sovereign = profiles.save(ProfileFixture.defaultProfileBuilder().build());
     profiles.linkTo(sovereign.getId(), UUID.randomUUID());
 
     return List.of(
-        // KID gaining a ceiling: still restricted, same kind — an ordinary edit.
+        // KID with another ceiling: still restricted, same kind — an ordinary edit.
         actionName(
             planner.plan(new Intent.SetProfileContentCeiling(kid.getId(), 12)),
             Action.EDIT_PROFILE),
-        // Ceilinged KID losing only the ceiling: still a KID — an ordinary edit.
+        // KID losing its ceiling: an ordinary edit, which the Profile service then refuses.
         actionName(
-            planner.plan(new Intent.ClearProfileContentCeiling(ceilingedKid.getId())),
-            Action.EDIT_PROFILE),
+            planner.plan(new Intent.ClearProfileContentCeiling(kid.getId())), Action.EDIT_PROFILE),
         // An UNLINKED unrestricted Adult gaining a ceiling: its managers may restrict it.
         actionName(
             planner.plan(new Intent.SetProfileContentCeiling(unrestrictedAdult.getId(), 12)),
@@ -143,13 +142,13 @@ class AuthorizationParityTest {
         actionName(
             planner.plan(new Intent.ClearProfileContentCeiling(unrestrictedAdult.getId())),
             Action.EDIT_PROFILE),
-        // Ceilinged KID becoming a ceilinged ADULT: a kind change, still restricted.
+        // KID becoming an ADULT keeps its ceiling: a kind change, still restricted.
         actionName(
-            planner.plan(new Intent.ChangeProfileKind(ceilingedKid.getId(), ProfileKind.ADULT)),
+            planner.plan(new Intent.ChangeProfileKind(kid.getId(), ProfileKind.ADULT, null)),
             Action.CHANGE_PROFILE_KIND),
-        // KID becoming an unrestricted ADULT: the final restriction lifts.
+        // Restricted ADULT losing its ceiling: the final restriction lifts.
         actionName(
-            planner.plan(new Intent.ChangeProfileKind(kid.getId(), ProfileKind.ADULT)),
+            planner.plan(new Intent.ClearProfileContentCeiling(restrictedAdult.getId())),
             Action.LIFT_FINAL_RESTRICTION),
         // A linked unrestricted Adult gaining a ceiling: restricting a sovereign Adult.
         actionName(

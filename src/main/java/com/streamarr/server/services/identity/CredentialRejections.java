@@ -20,6 +20,7 @@ public final class CredentialRejections {
           LocalManagerRequired,
           ProfileManagerNotEligible,
           MaximumAllowedRatingAgeInvalid,
+          MaximumAllowedRatingAgeRequired,
           LinkProfileRequired,
           LinkProfileNotFound,
           ProfileAlreadyLinked,
@@ -59,6 +60,9 @@ public final class CredentialRejections {
   public record ProfileManagerNotEligible() implements Issue {}
 
   public record MaximumAllowedRatingAgeInvalid() implements Issue {}
+
+  /** A Kid Profile always has a Content Ceiling (ADR 0024). */
+  public record MaximumAllowedRatingAgeRequired() implements Issue {}
 
   /** A LINK invitation names the existing Profile it assigns. */
   public record LinkProfileRequired() implements Issue {}

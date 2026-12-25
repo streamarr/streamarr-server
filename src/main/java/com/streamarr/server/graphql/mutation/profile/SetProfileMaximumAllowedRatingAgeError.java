@@ -8,4 +8,5 @@ public sealed interface SetProfileMaximumAllowedRatingAgeError extends MutationE
         ProfileRequiresEligibleManagerError,
         RestrictedAccountCannotAdministerError,
         RestrictedProfileRequiresHouseholdAdminError,
-        MaximumAllowedRatingAgeInvalidError {}
+        MaximumAllowedRatingAgeInvalidError,
+        MaximumAllowedRatingAgeRequiredError {}

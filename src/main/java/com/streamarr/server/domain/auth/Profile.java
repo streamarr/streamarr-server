@@ -38,7 +38,7 @@ public class Profile extends BaseAuditableEntity<Profile> {
   @Builder.Default
   private ProfileKind kind = ProfileKind.ADULT;
 
-  /** The optional Content Ceiling; null means unrestricted by this dimension. */
+  /** The Content Ceiling. A Kid Profile always has one; null leaves an Adult Profile unlimited. */
   private Integer maximumAllowedRatingAge;
 
   /** An effective PIN exists only when this is non-null and non-blank (the database agrees). */
@@ -49,6 +49,12 @@ public class Profile extends BaseAuditableEntity<Profile> {
   /** A restriction means supervision: Kid kind or any Content Ceiling. */
   public boolean isRestricted() {
     return isRestricted(kind, maximumAllowedRatingAge);
+  }
+
+  /** A Kid Profile always has a Content Ceiling (ADR 0024). */
+  public static boolean lacksRequiredContentCeiling(
+      ProfileKind kind, Integer maximumAllowedRatingAge) {
+    return kind == ProfileKind.KID && maximumAllowedRatingAge == null;
   }
 
   public static boolean isRestricted(ProfileKind kind, Integer maximumAllowedRatingAge) {

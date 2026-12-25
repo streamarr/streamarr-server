@@ -11,4 +11,5 @@ public sealed interface ChangeProfileKindError extends MutationError
         ProfileRequiresEligibleManagerError,
         RestrictedAccountCannotAdministerError,
         RestrictedProfileRequiresHouseholdAdminError,
-        MaximumAllowedRatingAgeInvalidError {}
+        MaximumAllowedRatingAgeInvalidError,
+        MaximumAllowedRatingAgeRequiredError {}

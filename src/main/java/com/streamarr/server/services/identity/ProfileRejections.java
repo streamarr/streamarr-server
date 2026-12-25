@@ -20,7 +20,8 @@ public final class ProfileRejections {
           EligibleManagerRequired,
           ManagerNotEligible,
           ProfileManagerNotEligible,
-          MaximumAllowedRatingAgeInvalid {}
+          MaximumAllowedRatingAgeInvalid,
+          MaximumAllowedRatingAgeRequired {}
 
   public sealed interface RenameProfile
       permits ProfileNotFound, ProfileNameRequired, ProfileNameTaken {}
@@ -33,7 +34,8 @@ public final class ProfileRejections {
           EligibleManagerRequired,
           RestrictedAccountAuthority,
           HostingHouseholdLacksEligibleAdmin,
-          MaximumAllowedRatingAgeInvalid {}
+          MaximumAllowedRatingAgeInvalid,
+          MaximumAllowedRatingAgeRequired {}
 
   public sealed interface SetProfilePin permits ProfileNotFound, PinMalformed {}
 
@@ -70,6 +72,9 @@ public final class ProfileRejections {
   public record HostingHouseholdLacksEligibleAdmin() implements ChangeProfilePolicy {}
 
   public record MaximumAllowedRatingAgeInvalid() implements CreateProfile, ChangeProfilePolicy {}
+
+  /** A Kid Profile always has a Content Ceiling (ADR 0024). */
+  public record MaximumAllowedRatingAgeRequired() implements CreateProfile, ChangeProfilePolicy {}
 
   public record ProfileManagerNotEligible() implements CreateProfile {}
 

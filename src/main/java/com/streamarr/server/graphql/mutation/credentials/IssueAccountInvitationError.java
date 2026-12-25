@@ -17,6 +17,7 @@ public sealed interface IssueAccountInvitationError extends MutationError
         RestrictedHouseholdAdminError,
         EligibleProfileManagerRequiredError,
         MaximumAllowedRatingAgeInvalidError,
+        MaximumAllowedRatingAgeRequiredError,
         ProfileManagerNotEligibleError,
         LinkProfileRequiredError,
         LinkProfileNotFoundError,

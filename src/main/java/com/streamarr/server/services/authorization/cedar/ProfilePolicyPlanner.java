@@ -58,6 +58,11 @@ class ProfilePolicyPlanner {
       return null;
     }
 
+    if (intent instanceof Intent.ChangeProfileKind change
+        && change.maximumAllowedRatingAge() != null) {
+      return change.maximumAllowedRatingAge();
+    }
+
     return current.maximumAllowedRatingAge();
   }
 

@@ -1030,6 +1030,36 @@ class CredentialCeremonyEndpointsIT extends AbstractIntegrationTest {
     assertThat(invitationRepository.findAll()).isEmpty();
   }
 
+  @Test
+  @DisplayName(
+      "Should refuse the invitation when its Kid Profile has no maximum allowed rating age")
+  void shouldRefuseInvitationWhenItsKidProfileHasNoMaximumAllowedRatingAge() throws Exception {
+    graphql(
+            authTestSupport.accountBearer(serverAdmin),
+            """
+            mutation { issueAccountInvitationWithNewProfile(input: {
+              recipientEmail: "invitee@example.com", householdId: "%s", householdRole: MEMBER,
+              profileName: "Invitee", profileKind: KID, profileManagerAccountId: "%s"}) {
+              issued { code }
+              userErrors { __typename ... on InputMutationError { message inputPath } } } }
+            """
+                .formatted(serverAdmin.household().getId(), serverAdmin.account().getId()))
+        .andExpect(status().isOk())
+        .andExpect(jsonPath("$.errors").doesNotExist())
+        .andExpect(jsonPath("$.data.issueAccountInvitationWithNewProfile.issued").doesNotExist())
+        .andExpect(
+            jsonPath("$.data.issueAccountInvitationWithNewProfile.userErrors[0].__typename")
+                .value("MaximumAllowedRatingAgeRequiredError"))
+        .andExpect(
+            jsonPath("$.data.issueAccountInvitationWithNewProfile.userErrors[0].message")
+                .value("Choose a maximum allowed rating age for the Kid Profile."))
+        .andExpect(
+            jsonPath("$.data.issueAccountInvitationWithNewProfile.userErrors[0].inputPath[*]")
+                .value("maximumAllowedRatingAge"));
+
+    assertThat(invitationRepository.findAll()).isEmpty();
+  }
+
   // U+0131, a dotless i, stays itself under lower(): the address is not invitee@example.com.
   @Test
   @DisplayName(

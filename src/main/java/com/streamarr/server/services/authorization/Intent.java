@@ -100,7 +100,9 @@ public sealed interface Intent {
     UUID profileId();
   }
 
-  record ChangeProfileKind(UUID profileId, ProfileKind kind) implements ProfilePolicyChange {}
+  /** An absent {@code maximumAllowedRatingAge} keeps the one the Profile has. */
+  record ChangeProfileKind(UUID profileId, ProfileKind kind, Integer maximumAllowedRatingAge)
+      implements ProfilePolicyChange {}
 
   record SetProfileContentCeiling(UUID profileId, int maximumAllowedRatingAge)
       implements ProfilePolicyChange {}

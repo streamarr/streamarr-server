@@ -29,6 +29,7 @@ public final class ProfileErrors {
       case ProfileRejections.ProfileManagerNotEligible _ ->
           new AccountNotFoundError("No such Account.", InputPath.of("profileManagerAccountId"));
       case ProfileRejections.MaximumAllowedRatingAgeInvalid _ -> maximumAllowedRatingAgeInvalid();
+      case ProfileRejections.MaximumAllowedRatingAgeRequired _ -> maximumAllowedRatingAgeRequired();
     };
   }
 
@@ -58,8 +59,8 @@ public final class ProfileErrors {
           restrictedAccountCannotAdminister("kind");
       case ProfileRejections.HostingHouseholdLacksEligibleAdmin _ ->
           restrictedProfileRequiresHouseholdAdmin();
-      case ProfileRejections.MaximumAllowedRatingAgeInvalid _ ->
-          maximumAllowedRatingAgeInvalid("kind");
+      case ProfileRejections.MaximumAllowedRatingAgeInvalid _ -> maximumAllowedRatingAgeInvalid();
+      case ProfileRejections.MaximumAllowedRatingAgeRequired _ -> maximumAllowedRatingAgeRequired();
     };
   }
 
@@ -74,6 +75,7 @@ public final class ProfileErrors {
       case ProfileRejections.HostingHouseholdLacksEligibleAdmin _ ->
           restrictedProfileRequiresHouseholdAdmin();
       case ProfileRejections.MaximumAllowedRatingAgeInvalid _ -> maximumAllowedRatingAgeInvalid();
+      case ProfileRejections.MaximumAllowedRatingAgeRequired _ -> maximumAllowedRatingAgeRequired();
     };
   }
 
@@ -90,6 +92,10 @@ public final class ProfileErrors {
           restrictedProfileRequiresHouseholdAdmin();
       case ProfileRejections.MaximumAllowedRatingAgeInvalid _ ->
           maximumAllowedRatingAgeInvalid(PROFILE_ID);
+      case ProfileRejections.MaximumAllowedRatingAgeRequired _ ->
+          new MaximumAllowedRatingAgeRequiredError(
+              "A Kid Profile always has a maximum allowed rating age. Change the age instead.",
+              InputPath.of(PROFILE_ID));
     };
   }
 
@@ -176,6 +182,12 @@ public final class ProfileErrors {
       String inputPath) {
     return new MaximumAllowedRatingAgeInvalidError(
         "Maximum allowed rating age cannot be negative.", InputPath.of(inputPath));
+  }
+
+  private static MaximumAllowedRatingAgeRequiredError maximumAllowedRatingAgeRequired() {
+    return new MaximumAllowedRatingAgeRequiredError(
+        "Choose a maximum allowed rating age for the Kid Profile.",
+        InputPath.of(MAXIMUM_ALLOWED_RATING_AGE));
   }
 
   private static String removalWouldLockMessage(String householdName) {

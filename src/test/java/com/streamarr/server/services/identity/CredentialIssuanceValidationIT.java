@@ -136,7 +136,8 @@ class CredentialIssuanceValidationIT extends AbstractIntegrationTest {
         .householdId(issuer.household().getId())
         .householdRole(HouseholdRole.MEMBER)
         .profileName("Supervised")
-        .profileKind(ProfileKind.KID);
+        .profileKind(ProfileKind.KID)
+        .maximumAllowedRatingAge(10);
   }
 
   private UUID createRestrictedMemberManagedByIssuer() {

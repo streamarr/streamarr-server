@@ -704,7 +704,8 @@ class CedarIdentityPoliciesTest {
       // Supervising HouseholdAdmin (restricted Profile shared into their Household).
       assertThat(decide(atHome(), new Intent.RenameProfile(kid.getId()))).isEqualTo(ALLOWED);
       assertThat(decide(atHome(), new Intent.ManageProfilePin(kid.getId()))).isEqualTo(ALLOWED);
-      assertThat(decide(atHome(), new Intent.ChangeProfileKind(kid.getId(), ProfileKind.ADULT)))
+      assertThat(
+              decide(atHome(), new Intent.ChangeProfileKind(kid.getId(), ProfileKind.ADULT, null)))
           .isEqualTo(DENIED);
 
       // A live MEMBER of the hosting Household supervises nothing.
@@ -712,16 +713,15 @@ class CedarIdentityPoliciesTest {
       accounts.save(account);
       assertThat(decide(member(), new Intent.RenameProfile(kid.getId()))).isEqualTo(DENIED);
 
-      // A direct manager changes kind (ceilinged: the target stays restricted).
-      kid.setMaximumAllowedRatingAge(12);
-      profiles.save(kid);
+      // A direct manager changes kind; the Content Ceiling keeps the Profile restricted.
       managers.save(
           ProfileManager.builder().accountId(account.getId()).profileId(kid.getId()).build());
-      assertThat(decide(member(), new Intent.ChangeProfileKind(kid.getId(), ProfileKind.ADULT)))
+      assertThat(
+              decide(member(), new Intent.ChangeProfileKind(kid.getId(), ProfileKind.ADULT, null)))
           .isEqualTo(
               new Decision.Allowed<>(
                   new ProfilePolicyTransition(
-                      ProfileKind.ADULT, 12, ProfilePolicyTransition.Classification.KIND_CHANGE)));
+                      ProfileKind.ADULT, 10, ProfilePolicyTransition.Classification.KIND_CHANGE)));
     }
 
     @Test
@@ -738,10 +738,14 @@ class CedarIdentityPoliciesTest {
     @Test
     @DisplayName("Should require fresh reauthentication when lifting the final restriction")
     void shouldRequireFreshReauthenticationWhenLiftingFinalRestriction() {
-      var kid = profiles.save(ProfileFixture.kidProfileBuilder().build());
+      var restrictedAdult =
+          profiles.save(ProfileFixture.defaultProfileBuilder().maximumAllowedRatingAge(12).build());
       managers.save(
-          ProfileManager.builder().accountId(account.getId()).profileId(kid.getId()).build());
-      var lift = new Intent.ChangeProfileKind(kid.getId(), ProfileKind.ADULT);
+          ProfileManager.builder()
+              .accountId(account.getId())
+              .profileId(restrictedAdult.getId())
+              .build());
+      var lift = new Intent.ClearProfileContentCeiling(restrictedAdult.getId());
 
       assertThat(decide(atHome(), lift))
           .isEqualTo(new Decision.Denied<>(Decision.DenialReason.REAUTHENTICATION_REQUIRED));
@@ -798,6 +802,28 @@ class CedarIdentityPoliciesTest {
     }
 
     @Test
+    @DisplayName("Should replace the Content Ceiling when a kind change names another one")
+    void shouldReplaceContentCeilingWhenKindChangeNamesAnotherOne() {
+      var restrictedAdult =
+          profiles.save(ProfileFixture.defaultProfileBuilder().maximumAllowedRatingAge(12).build());
+      managers.save(
+          ProfileManager.builder()
+              .accountId(account.getId())
+              .profileId(restrictedAdult.getId())
+              .build());
+
+      var decision =
+          decide(
+              atHome(), new Intent.ChangeProfileKind(restrictedAdult.getId(), ProfileKind.KID, 7));
+
+      assertThat(decision)
+          .isEqualTo(
+              new Decision.Allowed<>(
+                  new ProfilePolicyTransition(
+                      ProfileKind.KID, 7, ProfilePolicyTransition.Classification.KIND_CHANGE)));
+    }
+
+    @Test
     @DisplayName("Should allow the administrative PIN reset when the caller is a fresh ServerAdmin")
     void shouldAllowAdministrativePinResetWhenCallerIsFreshServerAdmin() {
       var reset = new Intent.AdministrativelyResetProfilePin(personal.getId());
@@ -850,7 +876,7 @@ class CedarIdentityPoliciesTest {
       assertThat(
               decide(
                   withReauthenticatedAt(atHome(), Instant.now()),
-                  new Intent.ChangeProfileKind(UUID.randomUUID(), ProfileKind.ADULT)))
+                  new Intent.ChangeProfileKind(UUID.randomUUID(), ProfileKind.ADULT, null)))
           .isEqualTo(new Decision.Failed<>(Decision.FailureCause.INVALID_SLICE));
     }
 
