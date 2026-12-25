@@ -10,6 +10,7 @@ import com.streamarr.server.AbstractIntegrationTest;
 import com.streamarr.server.fakes.CapturingEventPublisher;
 import com.streamarr.server.fakes.FakeCreatingStreamingService;
 import com.streamarr.server.services.audit.SystemWork;
+import com.streamarr.server.services.events.serversettings.ServerSettingChangedEvent;
 import com.streamarr.server.services.mutation.Outcome;
 import com.streamarr.server.services.serversettings.ServerSettingsService;
 import com.streamarr.server.services.serversettings.UploadBudgetSetting;
@@ -101,7 +102,9 @@ class UploadBudgetUseAnnouncerIT extends AbstractIntegrationTest {
                     throw new AssertionError("The other change failed", e);
                   }
 
-                  announcer.onUploadBudgetChanged();
+                  announcer.onServerSettingChanged(
+                      new ServerSettingChangedEvent(
+                          ServerSettingChangedEvent.Setting.UPLOAD_BUDGET));
                 }
               });
         }));
