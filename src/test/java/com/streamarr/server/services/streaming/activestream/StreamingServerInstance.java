@@ -79,6 +79,7 @@ final class StreamingServerInstance {
             .serverSettings(settings)
             .runtimeRegistry(registry)
             .producerLifecycle(rig.lifecycle())
+            .otherInstances(snapshots)
             .properties(properties)
             .meterRegistry(meters)
             .build();
@@ -109,10 +110,6 @@ final class StreamingServerInstance {
             .producerLifecycle(rig.lifecycle())
             .uploadBudget(uploadBudget)
             .build();
-  }
-
-  UUID id() {
-    return id;
   }
 
   ActiveStreamSnapshots snapshots() {

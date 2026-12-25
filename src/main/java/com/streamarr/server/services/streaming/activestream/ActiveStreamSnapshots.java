@@ -2,6 +2,7 @@ package com.streamarr.server.services.streaming.activestream;
 
 import com.streamarr.server.services.streaming.events.ActiveStreamSnapshotChangedEvent;
 import com.streamarr.server.services.streaming.events.ProducedRangeMayHaveMovedEvent;
+import com.streamarr.server.services.streaming.streamsession.OtherServerInstancesStreams;
 import java.time.Clock;
 import java.time.Duration;
 import java.time.Instant;
@@ -11,6 +12,7 @@ import java.util.Map;
 import java.util.Optional;
 import java.util.UUID;
 import java.util.concurrent.ConcurrentHashMap;
+import java.util.stream.Collectors;
 import java.util.stream.Stream;
 import lombok.NonNull;
 import lombok.RequiredArgsConstructor;
@@ -23,7 +25,7 @@ import org.springframework.stereotype.Component;
  */
 @Component
 @RequiredArgsConstructor
-public class ActiveStreamSnapshots {
+public class ActiveStreamSnapshots implements OtherServerInstancesStreams {
 
   /** How often each server instance publishes its snapshot while nothing changes. */
   static final String INTERVAL = "PT5S";
@@ -60,6 +62,17 @@ public class ActiveStreamSnapshots {
 
   List<ActiveStreamState> activeStreams() {
     return current().flatMap(kept -> kept.streams().values().stream()).toList();
+  }
+
+  @Override
+  public Map<UUID, Long> countedBitrates() {
+    return activeStreams().stream()
+        .filter(stream -> stream.countedBitrate().isPresent())
+        .collect(
+            Collectors.toMap(
+                ActiveStreamState::playbackSessionId,
+                stream -> stream.countedBitrate().getAsLong(),
+                Long::max));
   }
 
   Optional<ActiveStreamState> activeStream(@NonNull UUID playbackSessionId) {

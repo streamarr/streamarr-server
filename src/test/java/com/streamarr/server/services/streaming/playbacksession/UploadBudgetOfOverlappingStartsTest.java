@@ -40,6 +40,7 @@ import io.micrometer.core.instrument.simple.SimpleMeterRegistry;
 import java.time.Duration;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Map;
 import java.util.Optional;
 import java.util.concurrent.atomic.AtomicReference;
 import org.junit.jupiter.api.BeforeEach;
@@ -87,6 +88,7 @@ class UploadBudgetOfOverlappingStartsTest {
                   new FakeAuthorizationService(accountScopedBuilder().build()), settings))
           .runtimeRegistry(registry)
           .producerLifecycle(rig.lifecycle())
+          .otherInstances(Map::of)
           .properties(properties)
           .meterRegistry(meters)
           .build();

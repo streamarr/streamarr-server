@@ -3621,6 +3621,7 @@ class StreamSessionServiceTest {
             .serverSettings(serverSettings)
             .runtimeRegistry(registry)
             .producerLifecycle(rig.lifecycle())
+            .otherInstances(Map::of)
             .properties(properties)
             .meterRegistry(meters)
             .build();
@@ -8206,6 +8207,7 @@ class StreamSessionServiceTest {
                     withoutStoredSettings))
             .runtimeRegistry(runtimeRegistry)
             .producerLifecycle(producerLifecycle)
+            .otherInstances(Map::of)
             .properties(streamingProperties())
             .meterRegistry(isolatedMeters)
             .build();
@@ -8237,6 +8239,7 @@ class StreamSessionServiceTest {
                     new UploadBudgetTurnedOffAfterOneRead(8)))
             .runtimeRegistry(runtimeRegistry)
             .producerLifecycle(producerLifecycle)
+            .otherInstances(Map::of)
             .properties(streamingProperties())
             .meterRegistry(new SimpleMeterRegistry())
             .build();
