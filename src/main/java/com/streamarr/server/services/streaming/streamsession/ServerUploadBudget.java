@@ -87,9 +87,10 @@ public class ServerUploadBudget implements UploadBudget {
   @Override
   public Set<String> withholdFromPlaylist(StreamSession session) {
     var withheld = variantsWithheldFrom(session);
-    if (withheld.contains(VariantMedia.firstListed(session))
-        && !producerLifecycle.startTopListedVariantUnlessOneRuns(
-            session, keptVariants(session, withheld))) {
+    if (!withheld.contains(VariantMedia.firstListed(session))) {
+      producerLifecycle.endPlaylistPlaceWithTheNextMediaRequest(session.getRegistration());
+    } else if (!producerLifecycle.startTopListedVariantUnlessOneRuns(
+        session, keptVariants(session, withheld))) {
       return Set.of();
     }
 

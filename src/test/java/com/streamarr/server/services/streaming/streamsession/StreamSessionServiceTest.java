@@ -8415,6 +8415,71 @@ class StreamSessionServiceTest {
 
   @Test
   @DisplayName(
+      "Should free the job slot of the variant that a playlist started when a later playlist lists"
+          + " the played variant again and the player goes on with it")
+  void shouldFreeThePlaylistsVariantsSlotWhenALaterPlaylistListsThePlayedVariantAgain() {
+    var session = playWhileAPlaylistStarts360pInTheLastJobSlot();
+    turnTheUploadBudgetOff();
+    assertThat(listedVariants(session)).first().isEqualTo("480p/stream.m3u8");
+
+    deliverTheNext480pSegment(session);
+
+    accepted(service.createSession(localNetworkEncode()));
+    assertThat(transcodeExecutor.isRunning(session.getRegistration(), "360p")).isFalse();
+  }
+
+  @Test
+  @DisplayName(
+      "Should keep the variant that a playlist started when the playlists after it list the played"
+          + " variant again and then leave it out again")
+  void shouldKeepThePlaylistsVariantWhenTheLastPlaylistLeavesThePlayedVariantOutAgain() {
+    var session = playWhileAPlaylistStarts360pInTheLastJobSlot();
+    turnTheUploadBudgetOff();
+    assertThat(listedVariants(session)).first().isEqualTo("480p/stream.m3u8");
+    setInternetUploadMegabitsPerSecond(8);
+    assertThat(listedVariants(session)).first().isEqualTo("360p/stream.m3u8");
+
+    deliverTheNext480pSegment(session);
+
+    assertThat(service.createSession(localNetworkEncode()))
+        .isEqualTo(
+            Outcome.rejected(new CreateStreamSessionRejection.TranscodeCapacityUnavailable()));
+    assertThat(transcodeExecutor.isRunning(session.getRegistration(), "360p")).isTrue();
+  }
+
+  @Test
+  @DisplayName(
+      "Should start the variant whose initialization segment the player requests in the place of"
+          + " the variant that an earlier playlist started when no job slot is free")
+  void shouldStartTheRequestedInitVariantInTheEarlierPlaylistsVariantsPlaceWhenNoSlotIsFree() {
+    storeFirstSegmentsAsEachLadderVariantStarts();
+    var session = playWhileAPlaylistStarts360pInTheLastJobSlot();
+    turnTheUploadBudgetOff();
+    assertThat(listedVariants(session)).first().isEqualTo("480p/stream.m3u8");
+
+    assertThat(coordinator.deliver(session.getRegistration(), "720p", "720p/init.mp4"))
+        .isInstanceOf(SegmentDelivery.Ready.class);
+  }
+
+  // The player plays 480p, and other encodes take the rest of the workers' 3 job slots.
+  private StreamSession playWhileAPlaylistStarts360pInTheLastJobSlot() {
+    transcodeExecutor.limitJobSlots(3);
+    var session = playFirstListedEncodeBesideAnActiveCopy();
+    accepted(service.createSession(localNetworkEncode()));
+    setInternetUploadMegabitsPerSecond(8);
+    assertThat(listedVariants(session)).first().isEqualTo("360p/stream.m3u8");
+    assertThat(transcodeExecutor.availableSlots()).isZero();
+    return session;
+  }
+
+  private void deliverTheNext480pSegment(StreamSession session) {
+    segmentStore.addSegment(session.getRegistration(), "480p/segment1.m4s", new byte[] {1});
+    assertThat(coordinator.deliver(session.getRegistration(), "480p", "480p/segment1.m4s"))
+        .isInstanceOf(SegmentDelivery.Ready.class);
+  }
+
+  @Test
+  @DisplayName(
       "Should keep a running variant that a playlist served again lists first when a request for"
           + " the played variant arrives after it")
   void shouldKeepTheRunningTopKeptVariantWhenARequestForThePlayedVariantArrivesAfterThePlaylist() {
@@ -8999,6 +9064,12 @@ class StreamSessionServiceTest {
         serverSettings.changeUploadBudget(
             AuthenticatedIdentityFixture.accountScopedBuilder().build(),
             Optional.of(megabitsPerSecond)));
+  }
+
+  private void turnTheUploadBudgetOff() {
+    accepted(
+        serverSettings.changeUploadBudget(
+            AuthenticatedIdentityFixture.accountScopedBuilder().build(), Optional.empty()));
   }
 
   private List<String> listedVariants(StreamSession session) {
