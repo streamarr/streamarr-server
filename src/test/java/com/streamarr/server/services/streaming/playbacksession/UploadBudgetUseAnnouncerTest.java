@@ -21,11 +21,13 @@ import com.streamarr.server.services.events.serversettings.ServerSettingChangedE
 import com.streamarr.server.services.mutation.Outcome;
 import com.streamarr.server.services.serversettings.ServerSettingsService;
 import com.streamarr.server.services.streaming.ContainedFailureMetrics;
+import com.streamarr.server.services.streaming.activestream.ActiveStreamSnapshots;
 import com.streamarr.server.services.streaming.events.PlaybackSessionChangedEvent;
 import com.streamarr.server.services.streaming.events.StreamSessionSuspensionChangedEvent;
 import com.streamarr.server.services.streaming.events.TerminalTranscodeFailureEvent;
 import com.streamarr.server.support.BoundedTask;
 import io.micrometer.core.instrument.simple.SimpleMeterRegistry;
+import java.time.Clock;
 import java.time.Duration;
 import java.util.ArrayDeque;
 import java.util.ArrayList;
@@ -63,6 +65,7 @@ class UploadBudgetUseAnnouncerTest {
       UploadBudgetUseAnnouncer.builder()
           .serverSettings(settings)
           .playbackSessions(playback)
+          .otherHolders(new ActiveStreamSnapshots(Clock.systemUTC(), _ -> {}))
           .eventPublisher(events)
           .containedFailures(new ContainedFailureMetrics(meters))
           .announcementExecutor(announcement -> announcementExecutor.execute(announcement))
