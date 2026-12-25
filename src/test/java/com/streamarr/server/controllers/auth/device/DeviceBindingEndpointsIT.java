@@ -163,23 +163,16 @@ class DeviceBindingEndpointsIT extends AbstractIntegrationTest {
   @DisplayName("Should report a session as device-bound only when it came from a linked Device")
   void shouldReportSessionAsDeviceBoundOnlyWhenItCameFromLinkedDevice() throws Exception {
     visit(approver, host);
+    var visitedHouseholdId = host.household().getId();
     var issued = issueCode("Living Room TV", "esn-me");
-    approve(issued.get("userCode").asString(), host.household().getId());
-    var deviceBearer =
+    approve(issued.get("userCode").asString(), visitedHouseholdId);
+    var onDevice =
         pollSuccessfully(issued.get("deviceCode").asString()).get("accessToken").asString();
-    var query = "query { me { accountId deviceBound contextHousehold { id } } }";
+    var inBrowser = switchHousehold(authTestSupport.accountBearer(approver), visitedHouseholdId);
 
-    graphql(deviceBearer, query)
-        .andExpect(status().isOk())
-        .andExpect(jsonPath("$.errors").doesNotExist())
-        .andExpect(jsonPath("$.data.me.accountId").value(approver.account().getId().toString()))
-        .andExpect(
-            jsonPath("$.data.me.contextHousehold.id").value(host.household().getId().toString()))
+    assertMeInHousehold(onDevice, visitedHouseholdId)
         .andExpect(jsonPath("$.data.me.deviceBound").value(true));
-    graphql(authTestSupport.accountBearer(approver), query)
-        .andExpect(status().isOk())
-        .andExpect(jsonPath("$.errors").doesNotExist())
-        .andExpect(jsonPath("$.data.me.accountId").value(approver.account().getId().toString()))
+    assertMeInHousehold(inBrowser, visitedHouseholdId)
         .andExpect(jsonPath("$.data.me.deviceBound").value(false));
   }
 
@@ -664,6 +657,29 @@ class DeviceBindingEndpointsIT extends AbstractIntegrationTest {
             householdId, DeviceRegistrationStatus.ACTIVE);
     assertThat(registrations).singleElement();
     return registrations.getFirst();
+  }
+
+  private String switchHousehold(String bearer, UUID householdId) throws Exception {
+    var response =
+        mockMvc
+            .perform(
+                post("/api/auth/select-household")
+                    .header(HttpHeaders.AUTHORIZATION, "Bearer " + bearer)
+                    .contentType(MediaType.APPLICATION_JSON)
+                    .content("{\"householdId\": \"%s\"}".formatted(householdId)))
+            .andExpect(status().isOk())
+            .andReturn()
+            .getResponse()
+            .getContentAsString();
+    return objectMapper.readTree(response).get("accessToken").asString();
+  }
+
+  private ResultActions assertMeInHousehold(String bearer, UUID householdId) throws Exception {
+    return graphql(bearer, "query { me { accountId deviceBound contextHousehold { id } } }")
+        .andExpect(status().isOk())
+        .andExpect(jsonPath("$.errors").doesNotExist())
+        .andExpect(jsonPath("$.data.me.accountId").value(approver.account().getId().toString()))
+        .andExpect(jsonPath("$.data.me.contextHousehold.id").value(householdId.toString()));
   }
 
   private ResultActions graphql(String bearer, String query) throws Exception {
