@@ -88,14 +88,11 @@ class SuspendedStreamUploadBudgetUseTest {
   }
 
   @Test
-  @DisplayName(
-      "Should announce nothing when a stream session is suspended and resumes while the upload"
-          + " budget is off")
-  void shouldAnnounceNothingWhenAStreamSessionIsSuspendedAndResumesWhileTheBudgetIsOff() {
+  @DisplayName("Should announce nothing when a stream session is suspended while the budget is off")
+  void shouldAnnounceNothingWhenAStreamSessionIsSuspendedWhileTheBudgetIsOff() {
     var session = server.play5MegabitCopy();
 
     server.suspend(session);
-    server.resume(session);
 
     assertThat(announced()).isEmpty();
   }
@@ -195,18 +192,39 @@ class SuspendedStreamUploadBudgetUseTest {
 
   @Test
   @DisplayName(
-      "Should announce a moved playback session when the server instance that it moved to suspends"
-          + " it beside the suspended copy that it left")
-  void shouldAnnounceAMovedPlaybackSessionWhenTheInstanceThatItMovedToSuspendsItToo() {
+      "Should announce nothing when the server instance that a playback session left suspends its"
+          + " copy after the instance that it moved to")
+  void shouldAnnounceNothingWhenTheInstanceThatAPlaybackSessionLeftSuspendsItsCopyLast() {
     turnTheBudgetOn();
     var moving = startPlaybackBuilder().playbackSessionId(UUID.randomUUID());
-    elsewhere.suspend(elsewhere.play5MegabitCopy(moving));
-    var playing = server.playEncode(moving);
+    var copy = server.play5MegabitCopy(moving);
+    elsewhere.suspend(elsewhere.playEncode(moving));
     server.receive(elsewhere.snapshot());
 
+    server.suspend(copy);
+
+    assertThat(announced()).isEmpty();
+  }
+
+  @Test
+  @DisplayName(
+      "Should announce a moved playback session when it resumes after the budget turned off while"
+          + " both server instances held it suspended")
+  void shouldAnnounceAMovedPlaybackSessionWhenItResumesAfterTheBudgetTurnedOff() {
+    turnTheBudgetOn();
+    var moving = startPlaybackBuilder().playbackSessionId(UUID.randomUUID());
+    elsewhere.suspend(elsewhere.playEncode(moving));
+    var playing = server.play5MegabitCopy(moving);
     server.suspend(playing);
+    server.receive(elsewhere.snapshot());
+    turnTheBudgetOff();
+    server.announceASettingChange();
+    server.playbackChanges().clear();
+
+    server.resume(playing);
 
     assertThat(announced()).containsExactly(playing.getPlaybackSessionId());
+    assertThat(server.uploadBudgetUseOf(playing)).isEqualTo(UploadBudgetUse.BUDGET_OFF);
   }
 
   @Test
@@ -279,6 +297,10 @@ class SuspendedStreamUploadBudgetUseTest {
 
   private void turnTheBudgetOn() {
     settings.changeUploadBudget(accountScopedBuilder().build(), Optional.of(10));
+  }
+
+  private void turnTheBudgetOff() {
+    settings.changeUploadBudget(accountScopedBuilder().build(), Optional.empty());
   }
 
   private List<UUID> announced() {
