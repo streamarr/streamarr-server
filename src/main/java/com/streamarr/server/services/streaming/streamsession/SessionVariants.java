@@ -245,7 +245,8 @@ final class SessionVariants {
    */
   boolean startTopListedUnlessOneRuns(VariantMedia top, List<String> listed) {
     var session = top.session();
-    var running = listed.stream().filter(label -> runs(top.sibling(label))).findFirst();
+    var running =
+        listed.stream().filter(label -> runsOrHasCompleted(top.sibling(label))).findFirst();
     if (running.isPresent()) {
       keepForPlaylist(running.get(), listed);
       return true;
@@ -279,6 +280,10 @@ final class SessionVariants {
   // after the player resumed another one may never get a request, so it does not wait.
   private static boolean waitsForRecovery(VariantMedia media) {
     return media.handle().isPresent() && !media.isSuspended();
+  }
+
+  boolean runsOrHasCompleted(VariantMedia media) {
+    return runs(media) || lifecycle(media).hasCompleted(media);
   }
 
   private boolean runs(VariantMedia media) {

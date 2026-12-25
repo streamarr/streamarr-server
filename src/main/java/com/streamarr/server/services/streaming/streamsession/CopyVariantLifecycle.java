@@ -59,7 +59,7 @@ final class CopyVariantLifecycle extends VariantLifecycle {
   }
 
   @Override
-  Optional<ShortCopy> completed(VariantMedia media, CompletedJobAttempt completion) {
+  Optional<ShortCopy> shortCopyAfter(VariantMedia media, CompletedJobAttempt completion) {
     var current = media.current(completion.jobAttemptId());
     if (current.isEmpty()) {
       return Optional.empty();
