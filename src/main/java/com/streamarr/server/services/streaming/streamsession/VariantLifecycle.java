@@ -39,10 +39,30 @@ abstract sealed class VariantLifecycle permits CopyVariantLifecycle, EncodeVaria
   private final WaitForRoom waitForRoom = new WaitForRoom();
   private SegmentRequest positionedBy;
   private VariantDeliveryState delivery;
+  private UUID completedAttempt;
 
   abstract Duration startupAllowance(MediaSegmentTimeline timeline, int start);
 
-  abstract Optional<ShortCopy> completed(VariantMedia media, CompletedJobAttempt completion);
+  abstract Optional<ShortCopy> shortCopyAfter(VariantMedia media, CompletedJobAttempt completion);
+
+  final Optional<ShortCopy> completed(VariantMedia media, CompletedJobAttempt completion) {
+    media
+        .current(completion.jobAttemptId())
+        .ifPresent(handle -> completedAttempt = handle.attemptId());
+    return shortCopyAfter(media, completion);
+  }
+
+  /**
+   * Whether the variant's job attempt has stored its last segment. A variant that then failed, as
+   * when no worker took a seek to before that job attempt, serves its player no longer.
+   */
+  final boolean hasCompleted(VariantMedia media) {
+    return completedAttempt != null
+        && media
+            .current(completedAttempt)
+            .filter(handle -> handle.status() != TranscodeStatus.FAILED)
+            .isPresent();
+  }
 
   final JobAttemptControl jobAttemptControl() {
     return dispatch.getJobAttemptControl();

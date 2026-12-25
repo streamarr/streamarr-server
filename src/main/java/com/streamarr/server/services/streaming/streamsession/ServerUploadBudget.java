@@ -138,7 +138,7 @@ public class ServerUploadBudget implements UploadBudget {
 
     var anyPlayable =
         keptVariants(session, overTheShare).stream()
-            .anyMatch(variant -> producerLifecycle.isRunningOrStartable(session, variant));
+            .anyMatch(variant -> producerLifecycle.isPlayable(session, variant));
     return anyPlayable ? overTheShare : Set.of();
   }
 
