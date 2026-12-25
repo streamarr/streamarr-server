@@ -22,15 +22,20 @@ import com.streamarr.server.services.mutation.Outcome;
 import com.streamarr.server.services.serversettings.ServerSettingsService;
 import com.streamarr.server.services.streaming.ContainedFailureMetrics;
 import com.streamarr.server.services.streaming.events.PlaybackSessionChangedEvent;
+import com.streamarr.server.services.streaming.events.StreamSessionSuspensionChangedEvent;
 import com.streamarr.server.services.streaming.events.TerminalTranscodeFailureEvent;
 import com.streamarr.server.support.BoundedTask;
 import io.micrometer.core.instrument.simple.SimpleMeterRegistry;
 import java.time.Duration;
+import java.util.ArrayDeque;
+import java.util.ArrayList;
 import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
 import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.Executor;
 import java.util.concurrent.TimeUnit;
+import java.util.stream.Stream;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Tag;
@@ -43,6 +48,7 @@ class UploadBudgetUseAnnouncerTest {
 
   private static final Duration BOUND = Duration.ofSeconds(5);
 
+  private Executor announcementExecutor = Runnable::run;
   private final SimpleMeterRegistry meters = new SimpleMeterRegistry();
   private final CapturingEventPublisher events = new CapturingEventPublisher();
   private final StoredSettings storedSettings = new StoredSettings();
@@ -59,14 +65,13 @@ class UploadBudgetUseAnnouncerTest {
           .playbackSessions(playback)
           .eventPublisher(events)
           .containedFailures(new ContainedFailureMetrics(meters))
-          .checkExecutor(Runnable::run)
+          .announcementExecutor(announcement -> announcementExecutor.execute(announcement))
           .build();
 
   @BeforeEach
-  void startTheServerWhileTheBudgetIsOff() {
+  void shapeStreamSessionsByCommand() {
     streams.shapeSessionsByCommand(
         (command, session) -> session.networkRoute(command.networkRoute()));
-    announcer.onApplicationReady();
   }
 
   @Test
@@ -93,23 +98,6 @@ class UploadBudgetUseAnnouncerTest {
     saveUploadBudget(Optional.empty());
 
     assertThat(announced()).containsExactly(playing);
-  }
-
-  @Test
-  @DisplayName(
-      "Should announce nothing when a ServerAdmin enters another upload speed at a server that"
-          + " started with the budget on")
-  void
-      shouldAnnounceNothingWhenAServerAdminEntersAnotherSpeedAtAServerThatStartedWithTheBudgetOn() {
-    var settingsAtTheStart = storedSettings.findAll().getFirst();
-    settingsAtTheStart.setInternetUploadMegabitsPerSecond(20);
-    storedSettings.save(settingsAtTheStart);
-    announcer.onApplicationReady();
-    playOver(NetworkRoute.INTERNET);
-
-    saveUploadBudget(Optional.of(30));
-
-    assertThat(announced()).isEmpty();
   }
 
   @Test
@@ -153,49 +141,90 @@ class UploadBudgetUseAnnouncerTest {
 
   @Test
   @DisplayName(
-      "Should count the failure and announce the playback session at the next change when the"
-          + " database does not answer")
-  void shouldCountTheFailureAndAnnounceAtTheNextChangeWhenTheDatabaseDoesNotAnswer() {
-    var playing = playOver(NetworkRoute.INTERNET);
-    storedSettings.duringTheFirstReadAfterTheNextSave(() -> {
-      throw new DataAccessResourceFailureException("The database does not answer");
-    });
+      "Should announce a playback session that started in between when a ServerAdmin turns the"
+          + " upload budget on and off before the announcement of the first change")
+  void shouldAnnounceAPlaybackSessionThatStartedInBetweenWhenTheBudgetTurnsOnAndOff() {
+    var waiting = new ArrayDeque<Runnable>();
+    announcementExecutor = waiting::add;
     saveUploadBudget(Optional.of(20));
-    assertThat(announced()).isEmpty();
-    assertThat(noticeFailures()).isOne();
+    var startedWhileOn = playOver(NetworkRoute.INTERNET);
+    saveUploadBudget(Optional.empty());
 
-    saveUploadBudget(Optional.of(30));
+    waiting.forEach(Runnable::run);
 
-    assertThat(announced()).containsExactly(playing);
+    assertThat(announced()).contains(startedWhileOn);
   }
 
   @Test
   @DisplayName(
-      "Should announce every turn of the upload budget when a check that read an older setting"
-          + " ends after the next change")
-  void shouldAnnounceEveryTurnWhenACheckThatReadAnOlderSettingEndsAfterTheNextChange()
-      throws Exception {
-    var playing = playOver(NetworkRoute.INTERNET);
-    var readTheOlderSetting = new CountDownLatch(1);
-    var databaseAnswers = new CountDownLatch(1);
-    storedSettings.duringTheFirstReadAfterTheNextSave(() -> {
-      readTheOlderSetting.countDown();
-      awaitWithinBound(databaseAnswers);
-    });
-
-    try (var turnsOn = BoundedTask.start(() -> saveUploadBudget(Optional.of(20)))) {
-      awaitWithinBound(readTheOlderSetting);
-      try (var turnsOff = BoundedTask.start(() -> saveUploadBudget(Optional.empty()))) {
-        await().atMost(BOUND).until(() -> turnsOff.isDone() || turnsOff.isBlockedOnAMonitor());
-        databaseAnswers.countDown();
-        turnsOn.await(BOUND);
-        turnsOff.await(BOUND);
+      "Should announce the other playback session and count the failure when a listener fails on"
+          + " the first one")
+  void shouldAnnounceTheOtherPlaybackSessionWhenAListenerFailsOnTheFirstOne() {
+    var first = playOver(NetworkRoute.INTERNET);
+    var second = playOver(NetworkRoute.INTERNET);
+    var failed = new ArrayList<UUID>();
+    events.whilePublishing(event -> {
+      if (failed.isEmpty()) {
+        failed.add(((PlaybackSessionChangedEvent) event).playbackSessionId());
+        throw new IllegalStateException("The listener failed");
       }
-    }
+    });
 
     saveUploadBudget(Optional.of(20));
 
-    assertThat(announced()).containsExactly(playing, playing, playing);
+    assertThat(Stream.concat(failed.stream(), announced().stream()))
+        .containsExactlyInAnyOrder(first, second);
+    assertThat(noticeFailures()).isOne();
+  }
+
+  @Test
+  @DisplayName(
+      "Should announce a later change when a listener still handles the announcement of an earlier"
+          + " one")
+  void shouldAnnounceALaterChangeWhenAListenerStillHandlesTheAnnouncementOfAnEarlierOne()
+      throws Exception {
+    var playing = playOver(NetworkRoute.INTERNET);
+    var listening = new CountDownLatch(1);
+    var listenerEnds = new CountDownLatch(1);
+    events.whilePublishing(_ -> {
+      if (listening.getCount() > 0) {
+        listening.countDown();
+        awaitWithinBound(listenerEnds);
+      }
+    });
+
+    try (var earlier = BoundedTask.start(() -> saveUploadBudget(Optional.of(20)))) {
+      awaitWithinBound(listening);
+      try (var later = BoundedTask.start(() -> saveUploadBudget(Optional.empty()))) {
+        await().atMost(BOUND).until(() -> later.isDone() || later.isBlockedOnAMonitor());
+
+        assertThat(announced()).containsExactly(playing);
+
+        listenerEnds.countDown();
+        later.await(BOUND);
+        earlier.await(BOUND);
+      } finally {
+        listenerEnds.countDown();
+      }
+    }
+  }
+
+  @Test
+  @DisplayName(
+      "Should count the failure when the database does not answer after a stream session was"
+          + " suspended")
+  void shouldCountTheFailureWhenTheDatabaseDoesNotAnswerAfterAStreamSessionWasSuspended() {
+    var playing = playOver(NetworkRoute.INTERNET);
+    var registration = streamSessionOf(playing).getRegistration();
+    saveUploadBudget(Optional.of(20));
+    events.clear();
+    storedSettings.stopAnswering();
+
+    announcer.onStreamSessionSuspensionChanged(
+        new StreamSessionSuspensionChangedEvent(registration));
+
+    assertThat(announced()).isEmpty();
+    assertThat(noticeFailures()).isOne();
   }
 
   private static void awaitWithinBound(CountDownLatch latch) {
@@ -259,32 +288,22 @@ class UploadBudgetUseAnnouncerTest {
         .count();
   }
 
-  /** The settings row of a database whose first answer after a save can fail or come late. */
+  /** The settings row of a database that can stop answering. */
   private static final class StoredSettings extends FakeServerSettingsRepository {
 
-    private volatile Runnable duringTheFirstReadAfterTheNextSave = () -> {};
-    private volatile Runnable duringTheNextRead = () -> {};
+    private boolean answers = true;
 
-    private void duringTheFirstReadAfterTheNextSave(Runnable action) {
-      duringTheFirstReadAfterTheNextSave = action;
+    private void stopAnswering() {
+      answers = false;
     }
 
-    @Override
-    public <S extends ServerSettings> S save(S settings) {
-      var saved = super.save(settings);
-      duringTheNextRead = duringTheFirstReadAfterTheNextSave;
-      duringTheFirstReadAfterTheNextSave = () -> {};
-      return saved;
-    }
-
-    // Each read has a copy of its own, so a later save does not change an earlier answer.
     @Override
     public List<ServerSettings> findAll() {
-      List<ServerSettings> answer = List.of(super.findAll().getFirst().toBuilder().build());
-      var action = duringTheNextRead;
-      duringTheNextRead = () -> {};
-      action.run();
-      return answer;
+      if (!answers) {
+        throw new DataAccessResourceFailureException("The database does not answer");
+      }
+
+      return super.findAll();
     }
   }
 }
