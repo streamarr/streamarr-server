@@ -285,6 +285,7 @@ A playback session that the instance plays itself wins over a copy in another in
 
 Server instances share one upload budget through the same snapshots (`ServerUploadBudget`).
 Each active stream carries the average bitrate that its playback session counts, or none when it counts nothing.
+A suspended stream session counts nothing. When one over the internet is suspended or resumes while the budget is on, the `UploadBudgetUseAnnouncer` announces its playback session, so subscribers see the new `uploadBudgetUse` and the snapshot goes out at once.
 The budget for a stream session counts every other playback session once: as the instance plays it, or else at the highest bitrate in the kept snapshots.
 Without NATS, the budget counts the instance's own streams alone.
 
