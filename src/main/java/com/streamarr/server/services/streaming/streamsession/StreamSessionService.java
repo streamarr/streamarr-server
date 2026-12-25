@@ -262,14 +262,15 @@ public class StreamSessionService implements StreamingService {
     }
   }
 
-  // The registered copy already counts, so of two copies that start at once each counts the other,
-  // as two ladders do. When no encode can start, the copy plays over the budget (ADR 0104). An
-  // encode's stream URL is longer than the copy's, because it names each variant.
+  // Two copies that start at once each count the other. The copy plays over the budget when no
+  // encode can start or counts less (ADR 0104). An encode's stream URL names each variant, so it
+  // is longer than the copy's.
   private StreamSession startWithinTheBudget(
       StreamSession copy, Function<UploadBudgetCause, Optional<StreamSession>> encodeInItsPlace) {
     return uploadBudget
         .exceededBy(copy)
         .flatMap(encodeInItsPlace)
+        .filter(encode -> uploadBudget.countsLess(encode, copy))
         .filter(streamUrlLimit::admits)
         .filter(this::tryStartInPlaceOfItsCopy)
         .orElseGet(() -> startTheTopVariantThatTheBudgetKeeps(copy));
