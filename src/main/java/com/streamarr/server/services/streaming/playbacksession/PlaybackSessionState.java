@@ -176,7 +176,7 @@ record PlaybackSessionState(
           recoveringLater(afterAFormatErrorIn(reported));
       case PlaybackSessionEvent.WorkerReportedFailure(var failure, var reported, var next) ->
           recoveringLater(afterAWorkersReport(failure, reported, next));
-      case TrackSwitchRequested(var request, var shown) -> afterTheRequest(request, shown);
+      case TrackSwitchRequested requested -> afterTheRequest(requested);
       case PlaybackSessionEvent.TrackSwitchAnswered(var id) ->
           Transition.quiet(withTrackSwitches(trackSwitches.answered(id, current)));
       case PlaybackSessionEvent.MediaSegmentStored(var registration) ->
@@ -937,10 +937,11 @@ record PlaybackSessionState(
         && !trackSwitch.earlierFormatChange().equals(hdrNotKept);
   }
 
-  private Transition afterTheRequest(TrackSwitchRequest request, PlaybackFormatAttempt shown) {
+  private Transition afterTheRequest(PlaybackSessionEvent.TrackSwitchRequested requested) {
+    var request = requested.request();
     var id = request.id();
     if (namesAnotherStreamSession(request.streamSessionId())) {
-      var replaced = new TrackSwitchError.StreamSessionReplaced(snapshot(shown));
+      var replaced = new TrackSwitchError.StreamSessionReplaced(snapshot(requested.shown()));
       return refusingAtOnce(id, replaced).countingAsAccess();
     }
 
@@ -954,7 +955,7 @@ record PlaybackSessionState(
       case TrackSwitching.Refused(var failure) -> refusingAtOnce(id, failure);
       case TrackSwitching.PlaysAlready(var media) -> playingOn(media);
       case TrackSwitching.LooksUp(var audio, var query) -> Transition.lookingUp(this, audio, query);
-      case TrackSwitching.NeedsAStreamSession(var track) -> starting(id, track, request.next());
+      case TrackSwitching.NeedsAStreamSession(var track) -> starting(requested, track);
     };
   }
 
@@ -987,11 +988,12 @@ record PlaybackSessionState(
 
   // An encode ends before its replacement starts, also when the switch returned to the earlier
   // track before that. The call waits for both, because its answer depends on them.
-  private Transition starting(TrackSwitchId id, ChosenTrack track, StreamSessionRegistration next) {
+  private Transition starting(
+      PlaybackSessionEvent.TrackSwitchRequested requested, ChosenTrack track) {
     return retiringFor(
-        opening(id, track, next),
+        opening(requested, track),
         Place.IN_THE_CALL,
-        opened -> Transition.startingBeside(opened, next));
+        opened -> Transition.startingBeside(opened, requested.request().next()));
   }
 
   // A copy can find where every source stream ended while it plays (ADR 0107).
@@ -1004,13 +1006,14 @@ record PlaybackSessionState(
   }
 
   // A worker with one transcode slot refuses an encode beside another, so an encode ends before its
-  // replacement.
+  // replacement, also one that only writes a lower variant beside a copy.
   private PlaybackSessionState opening(
-      TrackSwitchId id, ChosenTrack track, StreamSessionRegistration next) {
+      PlaybackSessionEvent.TrackSwitchRequested requested, ChosenTrack track) {
+    var next = requested.request().next();
     var output = StreamSessionOutput.of(playing().orElseThrow());
     var before = knowingTheEndThatTheCopyFound();
-    var opened = before.openedOnTheEarlierChoices(id, track);
-    if (output instanceof FailedFormatAttempt.Encode) {
+    var opened = before.openedOnTheEarlierChoices(requested.request().id(), track);
+    if (output instanceof FailedFormatAttempt.Encode || requested.lowerVariantRuns()) {
       return before.choosing(track).startingAfterTheEncode(opened, track, next);
     }
 

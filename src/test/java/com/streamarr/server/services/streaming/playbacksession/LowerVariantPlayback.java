@@ -59,6 +59,7 @@ import com.streamarr.server.fixtures.StreamingRigFixture;
 import com.streamarr.server.fixtures.StreamingRigFixture.StreamingRig;
 import com.streamarr.server.fixtures.VideoPlaybackFactsFixture;
 import com.streamarr.server.properties.StreamingProperties;
+import com.streamarr.server.services.mutation.Outcome;
 import com.streamarr.server.services.serversettings.ServerSettingsService;
 import com.streamarr.server.services.streaming.WorkerVerifiedCodecFamilies;
 import com.streamarr.server.services.streaming.decision.QualityLadderService;
@@ -311,15 +312,19 @@ final class LowerVariantPlayback {
 
   PlaybackSessionSnapshot switchSubtitle(
       PlaybackSessionSnapshot playing, StartPlaybackSessionCommand command, OptionalInt position) {
-    return accepted(
-        subtitles.switchSubtitleTrack(
-            SwitchPlaybackSubtitleTrackCommand.builder()
-                .playbackSessionId(playing.playbackSessionId())
-                .streamSessionId(playing.currentFormatAttempt().streamSessionId())
-                .identity(command.identity())
-                .position(Duration.ofSeconds(90))
-                .subtitleTrackPosition(position)
-                .build()));
+    return accepted(trySwitchingSubtitle(playing, command, position));
+  }
+
+  Outcome<PlaybackSessionSnapshot, SubtitleTrackSwitchRejection> trySwitchingSubtitle(
+      PlaybackSessionSnapshot playing, StartPlaybackSessionCommand command, OptionalInt position) {
+    return subtitles.switchSubtitleTrack(
+        SwitchPlaybackSubtitleTrackCommand.builder()
+            .playbackSessionId(playing.playbackSessionId())
+            .streamSessionId(playing.currentFormatAttempt().streamSessionId())
+            .identity(command.identity())
+            .position(Duration.ofSeconds(90))
+            .subtitleTrackPosition(position)
+            .build());
   }
 
   PlaybackSessionSnapshot snapshotOf(

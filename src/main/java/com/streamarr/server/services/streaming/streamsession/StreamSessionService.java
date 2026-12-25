@@ -367,6 +367,11 @@ public class StreamSessionService implements StreamingService {
   }
 
   @Override
+  public boolean runsALowerVariant(StreamSessionRegistration registration) {
+    return producerLifecycle.runsALowerVariant(registration);
+  }
+
+  @Override
   public void endStreamSessions(@NonNull Collection<StreamSessionRegistration> registrations) {
     endEach(registrations, unservedSegments::countAfterSessionEnded);
   }

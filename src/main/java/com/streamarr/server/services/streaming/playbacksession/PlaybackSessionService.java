@@ -505,11 +505,20 @@ public class PlaybackSessionService implements AutoCloseable {
   private Outcome<PlaybackSessionSnapshot, TrackSwitchError> answerTo(
       PlaybackSession playback, TrackSwitchRequest request) {
     try {
-      carryOut(playback, playback.request(request));
+      carryOut(playback, request(playback, request));
       return playback.takeAnswerTo(request.id());
     } finally {
       playback.apply(new PlaybackSessionEvent.TrackSwitchAnswered(request.id()));
     }
+  }
+
+  private NextStep request(PlaybackSession playback, TrackSwitchRequest request) {
+    var lowerVariantRuns =
+        playback
+            .registrationOf(request.streamSessionId())
+            .filter(streamingService::runsALowerVariant)
+            .isPresent();
+    return playback.request(request, lowerVariantRuns);
   }
 
   private static SubtitleTrackChoice choiceOf(SwitchPlaybackSubtitleTrackCommand command) {
@@ -1051,7 +1060,7 @@ public class PlaybackSessionService implements AutoCloseable {
       }
       case NextStep.AnnounceChange() -> changed(playback);
       case NextStep.LookUpCopiedAudioEnd(var request, var query) ->
-          carryOut(playback, playback.request(request.with(query.askedOf(streamingService))));
+          carryOut(playback, request(playback, request.with(query.askedOf(streamingService))));
       case NextStep.StartStreamSession(var registration) -> startBeside(playback, registration);
       case NextStep.EndStreamSessions step -> end(playback, step, endStreamSessions);
     }
