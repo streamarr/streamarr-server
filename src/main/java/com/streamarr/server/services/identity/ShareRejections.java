@@ -15,8 +15,9 @@ public final class ShareRejections {
   public sealed interface Accept
       permits ShareNotFound, ShareNotPending, OfferInvalidated, NoEligibleAdmin, NameConflict {}
 
-  /** Reject and cancel share one set: both only move a PENDING offer aside. */
   public sealed interface Decline permits ShareNotFound, ShareNotPending {}
+
+  public sealed interface Cancel permits ShareNotFound, ShareNotPending {}
 
   public sealed interface End permits ShareNotFound, ShareNotActive, StructuralShareCannotEnd {}
 
@@ -35,9 +36,9 @@ public final class ShareRejections {
    */
   public record AlreadyShared() implements Offer {}
 
-  public record ShareNotFound() implements Accept, Decline, End, AdministrativelyEnd {}
+  public record ShareNotFound() implements Accept, Decline, Cancel, End, AdministrativelyEnd {}
 
-  public record ShareNotPending() implements Accept, Decline {}
+  public record ShareNotPending() implements Accept, Decline, Cancel {}
 
   /**
    * The system withdrew the offer. Why is not part of the refusal: the share's invalidation reason

@@ -173,9 +173,7 @@ class ProfileSharePartiesServiceTest {
   void shouldNotNameOffererToTargetHouseholdAdminWhenOfferIsDeclinedAfterPageReadIt() {
     allowOnly(this::administersTarget);
     var readWhilePending = shareIn(ProfileShareStatus.PENDING);
-    assertThat(
-            shares.tryDeclinePending(readWhilePending.shareId(), ProfileShareStatus.REJECTED, NOW))
-        .isPresent();
+    assertThat(shares.tryDeclinePending(readWhilePending.shareId(), NOW)).isPresent();
 
     assertThat(service.offererNames(reader(), Set.of(readWhilePending))).isEmpty();
   }

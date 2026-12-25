@@ -132,10 +132,26 @@ class ProfileSharingInvariantsIT extends AbstractIntegrationTest {
     var offer = pendingOffer(owner, host, now.minusSeconds(60));
 
     var declined =
-        transactionTemplate.execute(_ ->
-            shareRepository.tryDeclinePending(offer.getId(), ProfileShareStatus.REJECTED, now));
+        transactionTemplate.execute(_ -> shareRepository.tryDeclinePending(offer.getId(), now));
 
     assertThat(declined)
+        .hasValueSatisfying(share -> assertThat(share.shareId()).isEqualTo(offer.getId()));
+    assertThat(shareRepository.findById(offer.getId()).orElseThrow().getStatus())
+        .isEqualTo(ProfileShareStatus.EXPIRED);
+  }
+
+  @Test
+  @DisplayName("Should record an expired offer as expired when it is canceled after expiry")
+  void shouldRecordExpiredOfferAsExpiredWhenCanceledAfterExpiry() {
+    var owner = create();
+    var host = create();
+    var now = Instant.now();
+    var offer = pendingOffer(owner, host, now.minusSeconds(60));
+
+    var canceled =
+        transactionTemplate.execute(_ -> shareRepository.tryCancelPending(offer.getId(), now));
+
+    assertThat(canceled)
         .hasValueSatisfying(share -> assertThat(share.shareId()).isEqualTo(offer.getId()));
     assertThat(shareRepository.findById(offer.getId()).orElseThrow().getStatus())
         .isEqualTo(ProfileShareStatus.EXPIRED);

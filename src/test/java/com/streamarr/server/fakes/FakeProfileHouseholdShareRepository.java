@@ -10,7 +10,6 @@ import com.streamarr.server.domain.auth.ShareStatusFilter;
 import com.streamarr.server.domain.pagination.Row;
 import com.streamarr.server.domain.pagination.Seek;
 import com.streamarr.server.repositories.auth.ProfileHouseholdShareRepository;
-import com.streamarr.server.repositories.auth.ProfileHouseholdShareRepositoryCustom;
 import java.time.Instant;
 import java.util.Collection;
 import java.util.List;
@@ -227,13 +226,23 @@ public class FakeProfileHouseholdShareRepository extends FakeJpaRepository<Profi
   }
 
   @Override
-  public Optional<ChangedShare> tryDeclinePending(
-      UUID shareId, ProfileShareStatus target, Instant now) throws IllegalArgumentException {
-    ProfileHouseholdShareRepositoryCustom.requireDeclineTarget(target);
+  public Optional<ChangedShare> tryDeclinePending(UUID shareId, Instant now) {
+    return tryResolvePending(shareId, ProfileShareStatus.REJECTED, now);
+  }
+
+  @Override
+  public Optional<ChangedShare> tryCancelPending(UUID shareId, Instant now) {
+    return tryResolvePending(shareId, ProfileShareStatus.CANCELED, now);
+  }
+
+  private Optional<ChangedShare> tryResolvePending(
+      UUID shareId, ProfileShareStatus resolved, Instant now) {
     var share = findById(shareId).filter(offer -> offer.getStatus() == ProfileShareStatus.PENDING);
     share.ifPresent(offer -> {
       offer.setStatus(
-          offer.statusAt(now) == ProfileShareStatus.EXPIRED ? ProfileShareStatus.EXPIRED : target);
+          offer.statusAt(now) == ProfileShareStatus.EXPIRED
+              ? ProfileShareStatus.EXPIRED
+              : resolved);
       offer.setDecidedAt(now);
     });
     return share.map(ChangedShare::of);

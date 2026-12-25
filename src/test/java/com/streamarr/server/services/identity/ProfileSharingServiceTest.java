@@ -399,6 +399,18 @@ class ProfileSharingServiceTest {
   }
 
   @Test
+  @DisplayName("Should set rejected status when a HouseholdAdmin rejects a pending offer")
+  void shouldSetRejectedStatusWhenHouseholdAdminRejectsPendingOffer() {
+    var offer = pendingShare();
+
+    var rejected = service.rejectProfileShare(identity(), offer.getId());
+
+    assertThat(rejected).isInstanceOf(Outcome.Accepted.class);
+    assertThat(shares.findById(offer.getId()).orElseThrow().getStatus())
+        .isEqualTo(ProfileShareStatus.REJECTED);
+  }
+
+  @Test
   @DisplayName("Should set canceled status when an offerer cancels a pending offer")
   void shouldSetCanceledStatusWhenOffererCancelsPendingOffer() {
     var offer = pendingShare();
@@ -1692,20 +1704,20 @@ class ProfileSharingServiceTest {
   enum OfferEnding {
     CANCELED {
       @Override
-      Outcome<ProfileHouseholdShare, ShareRejections.Decline> end(
+      Outcome<ProfileHouseholdShare, ?> end(
           ProfileSharingService service, AuthenticatedIdentity identity, UUID shareId) {
         return service.cancelProfileShare(identity, shareId);
       }
     },
     REJECTED {
       @Override
-      Outcome<ProfileHouseholdShare, ShareRejections.Decline> end(
+      Outcome<ProfileHouseholdShare, ?> end(
           ProfileSharingService service, AuthenticatedIdentity identity, UUID shareId) {
         return service.rejectProfileShare(identity, shareId);
       }
     };
 
-    abstract Outcome<ProfileHouseholdShare, ShareRejections.Decline> end(
+    abstract Outcome<ProfileHouseholdShare, ?> end(
         ProfileSharingService service, AuthenticatedIdentity identity, UUID shareId);
   }
 

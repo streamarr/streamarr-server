@@ -212,7 +212,7 @@ class ProfileShareLifecycleTest {
         write(
             "reject",
             ProfileShareStatus.PENDING,
-            (lifecycle, share) -> lifecycle.tryRejectPending(share.getId(), ACTOR, NOW)),
+            (lifecycle, share) -> lifecycle.tryDeclinePending(share.getId(), ACTOR, NOW)),
         write(
             "cancel",
             ProfileShareStatus.PENDING,
@@ -412,7 +412,7 @@ class ProfileShareLifecycleTest {
         write(
             "reject",
             ProfileShareStatus.PENDING,
-            (lifecycle, share) -> lifecycle.tryRejectPending(share.getId(), ACTOR, NOW)));
+            (lifecycle, share) -> lifecycle.tryDeclinePending(share.getId(), ACTOR, NOW)));
   }
 
   @ParameterizedTest

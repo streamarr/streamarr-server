@@ -38,7 +38,6 @@ import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
 import java.util.UUID;
-import java.util.function.BooleanSupplier;
 import java.util.function.Consumer;
 import java.util.function.Function;
 import java.util.function.Supplier;
@@ -165,20 +164,14 @@ public class ProfileSharingService {
 
   public Outcome<ProfileHouseholdShare, ShareRejections.Decline> rejectProfileShare(
       AuthenticatedIdentity identity, UUID shareId) {
-    return declinePending(
-        identity,
-        new Intent.RejectProfileShare(shareId),
-        shareId,
-        () -> shareLifecycle.tryRejectPending(shareId, identity.accountId(), clock.instant()));
+    return mutationTransactions.write(
+        () -> declineInTransaction(identity, shareId), _ -> Optional.empty());
   }
 
-  public Outcome<ProfileHouseholdShare, ShareRejections.Decline> cancelProfileShare(
+  public Outcome<ProfileHouseholdShare, ShareRejections.Cancel> cancelProfileShare(
       AuthenticatedIdentity identity, UUID shareId) {
-    return declinePending(
-        identity,
-        new Intent.CancelProfileShare(shareId),
-        shareId,
-        () -> shareLifecycle.tryCancelPending(shareId, clock.instant()));
+    return mutationTransactions.write(
+        () -> cancelInTransaction(identity, shareId), _ -> Optional.empty());
   }
 
   public Outcome<ProfileHouseholdShare, ShareRejections.End> endProfileShare(
@@ -285,32 +278,6 @@ public class ProfileSharingService {
     return Optional.of(new SharePreflight(wouldLock, nameConflict));
   }
 
-  private Outcome<ProfileHouseholdShare, ShareRejections.Decline> declinePending(
-      AuthenticatedIdentity identity,
-      Intent.UnitIntent intent,
-      UUID shareId,
-      BooleanSupplier decline) {
-    return mutationTransactions.write(
-        () -> {
-          requireShare(identity, shareId);
-          Optional<ShareRejections.Decline> refusal =
-              refusalOf(
-                  identity,
-                  intent,
-                  AuthorizationRefusal.Response.hiddenUnless(
-                      () -> mayViewShare(identity, shareId), ShareRejections.ShareNotFound::new));
-          refusal.ifPresent(rejection -> {
-            throw new MutationRejection(rejection);
-          });
-          if (!decline.getAsBoolean()) {
-            throw lifecycleRefusal(identity, shareId, ShareRejections.ShareNotPending::new);
-          }
-
-          return shareRepository.findByIdAndReloadFromDatabase(shareId).orElseThrow();
-        },
-        _ -> Optional.empty());
-  }
-
   private ProfileHouseholdShare acceptInTransaction(AuthenticatedIdentity identity, UUID shareId) {
     var offer = requireShare(identity, shareId);
     // A share whose Profile was deleted while this waited is gone, for every caller alike; nobody
@@ -319,10 +286,7 @@ public class ProfileSharingService {
       throw new MutationRejection(new ShareRejections.ShareNotFound());
     }
 
-    decideRefusal(identity, new Intent.AcceptProfileShare(shareId), shareId)
-        .ifPresent(rejection -> {
-          throw new MutationRejection(rejection);
-        });
+    requireAllowed(identity, new Intent.AcceptProfileShare(shareId), shareId);
     var stillAuthorized =
         offer.getOfferedByAccountId() != null
             && switch (authorizationService.decideForAccount(
@@ -339,6 +303,26 @@ public class ProfileSharingService {
 
     if (!shareLifecycle.tryActivatePending(shareId, identity.accountId(), clock.instant())) {
       throw lifecycleRefusal(identity, shareId, () -> notPending(shareId));
+    }
+
+    return shareRepository.findByIdAndReloadFromDatabase(shareId).orElseThrow();
+  }
+
+  private ProfileHouseholdShare declineInTransaction(AuthenticatedIdentity identity, UUID shareId) {
+    requireShare(identity, shareId);
+    requireAllowed(identity, new Intent.RejectProfileShare(shareId), shareId);
+    if (!shareLifecycle.tryDeclinePending(shareId, identity.accountId(), clock.instant())) {
+      throw lifecycleRefusal(identity, shareId, ShareRejections.ShareNotPending::new);
+    }
+
+    return shareRepository.findByIdAndReloadFromDatabase(shareId).orElseThrow();
+  }
+
+  private ProfileHouseholdShare cancelInTransaction(AuthenticatedIdentity identity, UUID shareId) {
+    requireShare(identity, shareId);
+    requireAllowed(identity, new Intent.CancelProfileShare(shareId), shareId);
+    if (!shareLifecycle.tryCancelPending(shareId, clock.instant())) {
+      throw lifecycleRefusal(identity, shareId, ShareRejections.ShareNotPending::new);
     }
 
     return shareRepository.findByIdAndReloadFromDatabase(shareId).orElseThrow();
@@ -452,13 +436,17 @@ public class ProfileSharingService {
         .map(_ -> structural.get());
   }
 
-  private Optional<ShareRejections.Accept> decideRefusal(
+  private void requireAllowed(
       AuthenticatedIdentity identity, Intent.UnitIntent intent, UUID shareId) {
-    return refusalOf(
-        identity,
-        intent,
-        AuthorizationRefusal.Response.hiddenUnless(
-            () -> mayViewShare(identity, shareId), ShareRejections.ShareNotFound::new));
+    Optional<ShareRejections.ShareNotFound> refusal =
+        refusalOf(
+            identity,
+            intent,
+            AuthorizationRefusal.Response.hiddenUnless(
+                () -> mayViewShare(identity, shareId), ShareRejections.ShareNotFound::new));
+    refusal.ifPresent(rejection -> {
+      throw new MutationRejection(rejection);
+    });
   }
 
   // A refusal names a share only to those who may read it as it stands now, as the share queries

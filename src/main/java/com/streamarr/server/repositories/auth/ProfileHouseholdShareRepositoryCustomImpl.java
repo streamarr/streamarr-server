@@ -270,11 +270,17 @@ public class ProfileHouseholdShareRepositoryCustomImpl
   }
 
   @Override
-  @SuppressWarnings("checkstyle:fullyQualifiedName")
-  public Optional<ChangedShare> tryDeclinePending(
-      UUID shareId, com.streamarr.server.domain.auth.ProfileShareStatus target, Instant now)
-      throws IllegalArgumentException {
-    ProfileHouseholdShareRepositoryCustom.requireDeclineTarget(target);
+  public Optional<ChangedShare> tryDeclinePending(UUID shareId, Instant now) {
+    return tryResolvePending(shareId, ProfileShareStatus.REJECTED, now);
+  }
+
+  @Override
+  public Optional<ChangedShare> tryCancelPending(UUID shareId, Instant now) {
+    return tryResolvePending(shareId, ProfileShareStatus.CANCELED, now);
+  }
+
+  private Optional<ChangedShare> tryResolvePending(
+      UUID shareId, ProfileShareStatus resolved, Instant now) {
     var nowUtc = now.atOffset(ZoneOffset.UTC);
     return onlyChanged(
         changed(
@@ -282,8 +288,8 @@ public class ProfileHouseholdShareRepositoryCustomImpl
                 .set(
                     PROFILE_HOUSEHOLD_SHARE.STATUS,
                     when(PROFILE_HOUSEHOLD_SHARE.EXPIRES_AT.le(nowUtc), ProfileShareStatus.EXPIRED)
-                        .otherwise(ProfileShareStatus.valueOf(target.name())))
-                .set(PROFILE_HOUSEHOLD_SHARE.DECIDED_AT, now.atOffset(ZoneOffset.UTC))
+                        .otherwise(resolved))
+                .set(PROFILE_HOUSEHOLD_SHARE.DECIDED_AT, nowUtc)
                 .where(PROFILE_HOUSEHOLD_SHARE.ID.eq(shareId))
                 .and(PROFILE_HOUSEHOLD_SHARE.STATUS.eq(ProfileShareStatus.PENDING))
                 .returning(CHANGED_SHARE)));

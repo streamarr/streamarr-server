@@ -862,7 +862,7 @@ class ProfileSharePartiesIT extends AbstractIntegrationTest {
         switch (status) {
           case PENDING -> () -> {};
           case ACTIVE -> () -> shareLifecycle.tryActivatePending(id, host.account().getId(), now);
-          case REJECTED -> () -> shareLifecycle.tryRejectPending(id, host.account().getId(), now);
+          case REJECTED -> () -> shareLifecycle.tryDeclinePending(id, host.account().getId(), now);
           case CANCELED -> () -> shareLifecycle.tryCancelPending(id, now);
           case EXPIRED -> () -> lapse(id, now);
           case INVALIDATED ->

@@ -4,7 +4,6 @@ import com.streamarr.server.domain.auth.ChangedShare;
 import com.streamarr.server.domain.auth.HouseholdShareFilter;
 import com.streamarr.server.domain.auth.MembershipShareChanges;
 import com.streamarr.server.domain.auth.ProfileHouseholdShare;
-import com.streamarr.server.domain.auth.ProfileShareStatus;
 import com.streamarr.server.domain.auth.ShareStatusFilter;
 import com.streamarr.server.domain.pagination.Row;
 import com.streamarr.server.domain.pagination.Seek;
@@ -81,15 +80,11 @@ public interface ProfileHouseholdShareRepositoryCustom {
   /** PENDING and unexpired becomes ACTIVE; a raced decision has exactly one winner. */
   Optional<ChangedShare> tryActivatePending(UUID shareId, Instant now);
 
-  /** PENDING becomes REJECTED or CANCELED — or EXPIRED when its time has already passed. */
-  Optional<ChangedShare> tryDeclinePending(UUID shareId, ProfileShareStatus target, Instant now)
-      throws IllegalArgumentException;
+  /** PENDING becomes REJECTED — or EXPIRED when its time has already passed. */
+  Optional<ChangedShare> tryDeclinePending(UUID shareId, Instant now);
 
-  static void requireDeclineTarget(ProfileShareStatus target) {
-    if (target != ProfileShareStatus.REJECTED && target != ProfileShareStatus.CANCELED) {
-      throw new IllegalArgumentException("A decline target must be REJECTED or CANCELED.");
-    }
-  }
+  /** PENDING becomes CANCELED — or EXPIRED when its time has already passed. */
+  Optional<ChangedShare> tryCancelPending(UUID shareId, Instant now);
 
   /**
    * ACTIVE becomes ENDED. At commit, the database rejects ending a share required by membership.

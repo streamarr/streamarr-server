@@ -111,7 +111,7 @@ public final class ShareErrors {
     };
   }
 
-  public static CancelProfileShareError toCancelError(ShareRejections.Decline rejection) {
+  public static CancelProfileShareError toCancelError(ShareRejections.Cancel rejection) {
     return switch (rejection) {
       case ShareRejections.ShareNotFound _ -> shareNotFound();
       case ShareRejections.ShareNotPending _ -> shareNotPending("canceled");

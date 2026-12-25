@@ -86,13 +86,13 @@ public class ProfileShareLifecycle {
   }
 
   /**
-   * The Account rejects a pending offer, which stores EXPIRED instead when its time has already run
-   * out; false when it was no longer pending.
+   * The Account declines a pending offer, which stores EXPIRED instead when its time has already
+   * run out; false when it was no longer pending.
    */
-  public boolean tryRejectPending(UUID shareId, UUID rejectingAccountId, Instant now) {
+  public boolean tryDeclinePending(UUID shareId, UUID decliningAccountId, Instant now) {
     return announced(
-        shareRepository.tryDeclinePending(shareId, ProfileShareStatus.REJECTED, now),
-        new ShareAction.Answered(rejectingAccountId),
+        shareRepository.tryDeclinePending(shareId, now),
+        new ShareAction.Answered(decliningAccountId),
         now);
   }
 
@@ -102,9 +102,7 @@ public class ProfileShareLifecycle {
    */
   public boolean tryCancelPending(UUID shareId, Instant now) {
     return announced(
-        shareRepository.tryDeclinePending(shareId, ProfileShareStatus.CANCELED, now),
-        new ShareAction.OfferStoppedWaiting(),
-        now);
+        shareRepository.tryCancelPending(shareId, now), new ShareAction.OfferStoppedWaiting(), now);
   }
 
   /** Ends an active share the way the ending says; false when it was not active. */

@@ -423,30 +423,6 @@ class IdentityInvariantsIT extends AbstractIntegrationTest {
         .isEqualTo("chk_profile_home_anchor");
   }
 
-  @Test
-  @DisplayName("Should reject a decline whose target is neither REJECTED nor CANCELED")
-  void shouldRejectDeclineWhoseTargetIsNeitherRejectedNorCanceled() {
-    var owner = create();
-    var host = create();
-    var offer =
-        shareRepository.saveAndFlush(
-            ProfileHouseholdShare.builder()
-                .profileId(owner.profile().getId())
-                .householdId(host.household().getId())
-                .status(ProfileShareStatus.PENDING)
-                .expiresAt(Instant.now().plusSeconds(3600))
-                .build());
-
-    var offerId = offer.getId();
-    var now = Instant.now();
-
-    assertThatThrownBy(
-            () -> shareRepository.tryDeclinePending(offerId, ProfileShareStatus.ACTIVE, now))
-        .isInstanceOf(IllegalArgumentException.class);
-    assertThat(shareRepository.findById(offer.getId()).orElseThrow().getStatus())
-        .isEqualTo(ProfileShareStatus.PENDING);
-  }
-
   // Available Profile names are unique within each Household. PIN hashes cannot be blank.
 
   @Test
