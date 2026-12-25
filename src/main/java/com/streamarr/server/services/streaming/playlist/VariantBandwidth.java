@@ -32,8 +32,8 @@ public record VariantBandwidth(long peak, long average) {
 
   /**
    * The average bitrate at which a stream session that plays the variant counts against the upload
-   * budget (ADR 0104): the variant's AVERAGE-BANDWIDTH, or the source file's average for direct
-   * play. A variant that the stream session does not offer sends nothing.
+   * budget (ADR 0104): the AVERAGE-BANDWIDTH of a variant that it offers, or the source file's
+   * average for direct play.
    */
   public static long averageOf(
       @NonNull StreamSession session,
@@ -41,10 +41,6 @@ public record VariantBandwidth(long peak, long average) {
       @NonNull StreamingProperties properties) {
     if (session.getDelivery() == StreamDelivery.DIRECT_PLAY) {
       return sourceFileAverage(session.getMediaProbe());
-    }
-
-    if (!session.offersVariant(variantLabel)) {
-      return 0;
     }
 
     var renditions = countedRenditions(session, properties);

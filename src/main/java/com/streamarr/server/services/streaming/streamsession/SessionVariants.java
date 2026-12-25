@@ -279,10 +279,7 @@ final class SessionVariants {
     }
 
     var media = holder.get();
-    if (!lifecycle(media).stop(media, media.handle().orElseThrow().attemptId())) {
-      return false;
-    }
-
+    lifecycle(media).stop(media, media.handle().orElseThrow().attemptId());
     switches.holdPlaylistPlace(requested.label());
     log.info(
         "Stopped variant {} that session {} started for its playlist to make room for variant {}",

@@ -38,12 +38,6 @@ public record UploadBudgetSetting(@NonNull Optional<Integer> internetUploadMegab
         megabits -> megabits * STREAM_SHARE_PERCENT / (double) WHOLE);
   }
 
-  public OptionalLong internetUploadBitsPerSecond() {
-    return internetUploadMegabitsPerSecond
-        .map(megabits -> OptionalLong.of(megabits * BITS_PER_MEGABIT))
-        .orElseGet(OptionalLong::empty);
-  }
-
   /** The bits per second that counted stream sessions may use together. */
   public OptionalLong streamShareBitsPerSecond() {
     return internetUploadMegabitsPerSecond
