@@ -2,6 +2,7 @@ package com.streamarr.server.services.streaming.playbacksession;
 
 import com.streamarr.server.domain.streaming.DecisionReason;
 import com.streamarr.server.domain.streaming.EncodeFormat;
+import com.streamarr.server.domain.streaming.LowerVariantEncode;
 import com.streamarr.server.domain.streaming.StreamSessionRegistration;
 import com.streamarr.server.services.streaming.playbacksession.FailedFormatAttempt.StreamSessionOutput;
 import java.util.Optional;
@@ -111,7 +112,8 @@ record FormatRecovery(@NonNull FormatRecoveryPolicy policy, @NonNull FormatFailu
           learned.afterCopiedStreamsWithoutSamples(current, found, next);
       case StreamSessionFailure.RequestedVariantHardwareEncoderFailed _ ->
           learned.continuingInSoftware(current, next);
-      case StreamSessionFailure.LowerVariantFailed _ -> learned.playingTheCopyAlone(current, next);
+      case StreamSessionFailure.LowerVariantFailed(var _, var encode) ->
+          learned.playingTheCopyAlone(current, encode, next);
       // Every playback choice falls back from a failed copy to another format attempt, so the
       // failure that this names ends playback only when none follows.
       case StreamSessionFailure.ClientReportedFormatError _,
@@ -201,8 +203,8 @@ record FormatRecovery(@NonNull FormatRecoveryPolicy policy, @NonNull FormatFailu
   }
 
   private Outcome playingTheCopyAlone(
-      CurrentFormatAttempt current, StreamSessionRegistration next) {
-    var planned = FormatAttemptPlanner.planTheCopyAlone(next, current);
+      CurrentFormatAttempt current, LowerVariantEncode failed, StreamSessionRegistration next) {
+    var planned = FormatAttemptPlanner.planTheCopyAlone(next, current, failed);
     return new CopyAlone(this, pendingAfter(current, planned, DecisionReason.LOWER_VARIANT_FAILED));
   }
 

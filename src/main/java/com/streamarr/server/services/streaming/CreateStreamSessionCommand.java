@@ -3,6 +3,7 @@ package com.streamarr.server.services.streaming;
 import com.streamarr.server.domain.streaming.AudioRendition;
 import com.streamarr.server.domain.streaming.ClientCapabilityDeclaration;
 import com.streamarr.server.domain.streaming.EncodeFormat;
+import com.streamarr.server.domain.streaming.LowerVariantEncode;
 import com.streamarr.server.domain.streaming.MediaProbe;
 import com.streamarr.server.domain.streaming.NetworkRoute;
 import com.streamarr.server.domain.streaming.StreamSessionRegistration;
@@ -47,8 +48,8 @@ public record CreateStreamSessionCommand(
     @NonNull SubtitleTrackChoice subtitleTrackChoice,
     @NonNull Optional<SoftwareContinuation> softwareContinuation,
     @NonNull Set<Integer> streamsEndingEarly,
-    // A lower variant beside its copy failed, so the copy is listed alone (ADR 0086).
-    boolean withoutLowerVariants) {
+    // The encode that failed in a lower variant beside its copy, now listed alone (ADR 0086).
+    @NonNull Optional<LowerVariantEncode> failedLowerVariant) {
   public CreateStreamSessionCommand {
     excludedEncodeCodecFamilies = Set.copyOf(excludedEncodeCodecFamilies);
     excludedEncodeFormats = Set.copyOf(excludedEncodeFormats);
@@ -77,7 +78,12 @@ public record CreateStreamSessionCommand(
         .fixedMediaEnd(fixedMediaEnd)
         .foundMediaEnd(foundMediaEnd)
         .streamsEndingEarly(streamsEndingEarly)
-        .withoutLowerVariants(withoutLowerVariants);
+        .withoutLowerVariants(withoutLowerVariants());
+  }
+
+  /** Whether a copy is listed alone, because a lower variant beside it failed (ADR 0086). */
+  public boolean withoutLowerVariants() {
+    return failedLowerVariant.isPresent();
   }
 
   // Lombok builder defaults — its generated setters assign them
@@ -95,6 +101,7 @@ public record CreateStreamSessionCommand(
     private SubtitleTrackChoice subtitleTrackChoice = new SubtitleTrackChoice.LanguagePreferences();
     private Optional<SoftwareContinuation> softwareContinuation = Optional.empty();
     private Set<Integer> streamsEndingEarly = Set.of();
+    private Optional<LowerVariantEncode> failedLowerVariant = Optional.empty();
 
     public CreateStreamSessionCommand build() {
       return new CreateStreamSessionCommand(
@@ -117,7 +124,7 @@ public record CreateStreamSessionCommand(
           subtitleTrackChoice,
           softwareContinuation,
           streamsEndingEarly,
-          withoutLowerVariants);
+          failedLowerVariant);
     }
   }
 }

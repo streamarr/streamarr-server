@@ -828,12 +828,11 @@ public class PlaybackSessionService implements AutoCloseable {
   public void onVariantRecoveryExhausted(@NonNull VariantRecoveryExhaustedEvent event) {
     var registration = event.registration();
     var label = event.variantLabel();
-    if (streamingService
+    streamingService
         .findSession(registration)
         .flatMap(session -> session.facts().lowerVariantEncodeOf(label))
-        .isPresent()) {
-      handleJobFailure(label, new StreamSessionFailure.LowerVariantFailed(registration));
-    }
+        .map(encode -> new StreamSessionFailure.LowerVariantFailed(registration, encode))
+        .ifPresent(failure -> handleJobFailure(label, failure));
   }
 
   private void retire(PlaybackSession playback, NextStep.Retirement retirement) {
