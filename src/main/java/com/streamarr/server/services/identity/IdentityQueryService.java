@@ -52,7 +52,7 @@ public class IdentityQueryService {
         .scope(identity.scope())
         .household(membership)
         .contextHousehold(context)
-        .deviceBound(false)
+        .deviceBound(identity.deviceBound())
         .build();
   }
 

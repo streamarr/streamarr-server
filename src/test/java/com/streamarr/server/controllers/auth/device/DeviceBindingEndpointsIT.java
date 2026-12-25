@@ -160,6 +160,30 @@ class DeviceBindingEndpointsIT extends AbstractIntegrationTest {
   }
 
   @Test
+  @DisplayName("Should report a session as device-bound only when it came from a linked Device")
+  void shouldReportSessionAsDeviceBoundOnlyWhenItCameFromLinkedDevice() throws Exception {
+    visit(approver, host);
+    var issued = issueCode("Living Room TV", "esn-me");
+    approve(issued.get("userCode").asString(), host.household().getId());
+    var deviceBearer =
+        pollSuccessfully(issued.get("deviceCode").asString()).get("accessToken").asString();
+    var query = "query { me { accountId deviceBound contextHousehold { id } } }";
+
+    graphql(deviceBearer, query)
+        .andExpect(status().isOk())
+        .andExpect(jsonPath("$.errors").doesNotExist())
+        .andExpect(jsonPath("$.data.me.accountId").value(approver.account().getId().toString()))
+        .andExpect(
+            jsonPath("$.data.me.contextHousehold.id").value(host.household().getId().toString()))
+        .andExpect(jsonPath("$.data.me.deviceBound").value(true));
+    graphql(authTestSupport.accountBearer(approver), query)
+        .andExpect(status().isOk())
+        .andExpect(jsonPath("$.errors").doesNotExist())
+        .andExpect(jsonPath("$.data.me.accountId").value(approver.account().getId().toString()))
+        .andExpect(jsonPath("$.data.me.deviceBound").value(false));
+  }
+
+  @Test
   @DisplayName("Should reject a password change when the session is device-bound")
   void shouldRejectPasswordChangeWhenSessionDeviceBound() throws Exception {
     var issued = issueCode("Living Room TV", "esn-password");
