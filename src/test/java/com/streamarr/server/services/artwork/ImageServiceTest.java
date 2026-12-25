@@ -25,6 +25,7 @@ import static com.streamarr.server.fakes.TestImages.createTestImageWithMismatche
 import static com.streamarr.server.fakes.TestImages.createTransparentPngImage;
 import static com.streamarr.server.fakes.TestImages.formatNameOf;
 import static com.streamarr.server.fixtures.ArtworkStepsAttemptFixture.attemptFor;
+import static com.streamarr.server.fixtures.AuthenticatedIdentityFixture.profileScopedBuilder;
 import static com.streamarr.server.fixtures.ImageFixture.imageBuilder;
 import static com.streamarr.server.fixtures.ImageServiceFixture.imageServiceBuilder;
 import static org.assertj.core.api.Assertions.assertThat;
@@ -44,6 +45,7 @@ import com.streamarr.server.fakes.FakeImageRepository;
 import com.streamarr.server.fixtures.AmbientArtworkFixture;
 import com.streamarr.server.properties.ImageProperties;
 import com.streamarr.server.services.artwork.events.ArtworkResultsStoredEvent;
+import com.streamarr.server.services.auth.AuthenticatedIdentity;
 import com.streamarr.server.services.metadata.ImageVariantService;
 import io.micrometer.core.instrument.Counter;
 import io.micrometer.core.instrument.simple.SimpleMeterRegistry;
@@ -80,6 +82,7 @@ class ImageServiceTest {
 
   private FakeImageRepository imageRepository;
   private ImageService imageService;
+  private final AuthenticatedIdentity viewer = profileScopedBuilder().build();
   private FileSystem fileSystem;
   private Consumer<Object> listeners;
   private SimpleMeterRegistry meterRegistry;
@@ -438,9 +441,9 @@ class ImageServiceTest {
   @Test
   @DisplayName("Should return image when found by ID")
   void shouldReturnImageWhenFoundById() {
-    var image = imageRepository.save(Image.builder().path("test/path.jpg").build());
+    var image = imageRepository.save(imageBuilder(UUID.randomUUID()).path("test/path.jpg").build());
 
-    var result = imageService.findById(image.getId());
+    var result = imageService.findById(viewer, image.getId());
 
     assertThat(result).isPresent();
     assertThat(result.get().getPath()).isEqualTo("test/path.jpg");
@@ -449,7 +452,7 @@ class ImageServiceTest {
   @Test
   @DisplayName("Should return empty when image not found by ID")
   void shouldReturnEmptyWhenImageNotFoundById() {
-    var result = imageService.findById(UUID.randomUUID());
+    var result = imageService.findById(viewer, UUID.randomUUID());
 
     assertThat(result).isEmpty();
   }

@@ -22,6 +22,7 @@ import com.streamarr.server.graphql.StreamarrDataFetcherExceptionHandler;
 import com.streamarr.server.graphql.cursor.PositionCursorCodec;
 import com.streamarr.server.graphql.cursor.RelayConnectionAdapter;
 import com.streamarr.server.graphql.dataloaders.SelectedProfileDataLoader;
+import com.streamarr.server.repositories.auth.ContentVisibilityFactsRepository;
 import com.streamarr.server.repositories.auth.UserAccountRepository;
 import com.streamarr.server.services.auth.AuthenticatedIdentity;
 import com.streamarr.server.services.auth.StreamarrAuthenticationToken;
@@ -98,6 +99,7 @@ class MeResolverTest {
   @MockitoBean private IdentityQueryService identityQueryService;
 
   @MockitoBean private UserAccountRepository userAccountRepository;
+  @MockitoBean private ContentVisibilityFactsRepository contentVisibilityFactsRepository;
 
   private final UUID accountId = UUID.randomUUID();
   private final UUID householdId = UUID.randomUUID();

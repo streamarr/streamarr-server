@@ -3,6 +3,7 @@ package com.streamarr.server.support;
 import com.streamarr.server.properties.AuthTokenProperties;
 import com.streamarr.server.repositories.auth.HouseholdRepository;
 import com.streamarr.server.repositories.auth.ProfileHouseholdShareRepository;
+import com.streamarr.server.repositories.auth.ProfileManagerRepository;
 import com.streamarr.server.repositories.auth.ProfileRepository;
 import com.streamarr.server.repositories.auth.ServerBootstrapRepository;
 import com.streamarr.server.repositories.auth.UserAccountRepository;
@@ -28,6 +29,7 @@ public class AuthTestSupportConfig {
       HouseholdRepository householdRepository,
       ProfileRepository profileRepository,
       ProfileHouseholdShareRepository shareRepository,
+      ProfileManagerRepository profileManagerRepository,
       RefreshTokenService refreshTokenService,
       AccessTokenIssuer accessTokenIssuer,
       JwtDecoder jwtDecoder,
@@ -42,6 +44,7 @@ public class AuthTestSupportConfig {
         householdRepository,
         profileRepository,
         shareRepository,
+        profileManagerRepository,
         refreshTokenService,
         accessTokenIssuer,
         AuthTestSupport.expiredIssuer(tokenProperties),

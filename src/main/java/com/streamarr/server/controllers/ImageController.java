@@ -2,6 +2,7 @@ package com.streamarr.server.controllers;
 
 import com.streamarr.server.domain.media.ImageFormat;
 import com.streamarr.server.services.artwork.ImageService;
+import com.streamarr.server.services.authorization.AuthorizationService;
 import io.swagger.v3.oas.annotations.media.Content;
 import io.swagger.v3.oas.annotations.media.Schema;
 import io.swagger.v3.oas.annotations.responses.ApiResponse;
@@ -34,6 +35,7 @@ public class ImageController {
       CacheControl.maxAge(Duration.ofDays(365)).cachePrivate().immutable();
 
   private final ImageService imageService;
+  private final AuthorizationService authorizationService;
 
   @GetMapping("/{imageId}")
   @ApiResponse(
@@ -57,7 +59,7 @@ public class ImageController {
   @ApiResponse(responseCode = "404", description = "Image not found", content = @Content)
   @ApiResponse(responseCode = "500", description = "Image could not be read", content = @Content)
   public ResponseEntity<byte[]> getImage(@PathVariable UUID imageId, WebRequest request) {
-    var imageOpt = imageService.findById(imageId);
+    var imageOpt = imageService.findById(authorizationService.currentIdentity(), imageId);
 
     if (imageOpt.isEmpty()) {
       return ResponseEntity.notFound().build();

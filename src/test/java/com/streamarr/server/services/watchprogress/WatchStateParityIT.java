@@ -1,6 +1,7 @@
 package com.streamarr.server.services.watchprogress;
 
 import static com.streamarr.server.fixtures.PaginationFixture.firstRows;
+import static com.streamarr.server.fixtures.VisibleItemsFixture.everyItem;
 import static com.streamarr.server.jooq.generated.tables.SessionProgress.SESSION_PROGRESS;
 import static org.assertj.core.api.Assertions.assertThat;
 
@@ -347,7 +348,7 @@ class WatchStateParityIT extends AbstractIntegrationTest {
             .profileId(profileId)
             .watchStatus(status)
             .build();
-    return movieService.getMoviesWithFilter(filter, firstRows(20)).rows().stream()
+    return movieService.getMoviesWithFilter(everyItem(filter), firstRows(20)).rows().stream()
         .map(item -> item.item().getId())
         .toList();
   }
@@ -359,14 +360,14 @@ class WatchStateParityIT extends AbstractIntegrationTest {
             .profileId(profileId)
             .watchStatus(status)
             .build();
-    return seriesService.getSeriesWithFilter(filter, firstRows(20)).rows().stream()
+    return seriesService.getSeriesWithFilter(everyItem(filter), firstRows(20)).rows().stream()
         .map(item -> item.item().getId())
         .toList();
   }
 
   private List<UUID> continueWatchingIds() {
     return continueWatchingService
-        .getPage(profileId, firstRows(CONTINUE_WATCHING_LIMIT))
+        .getPage(authTestSupport.profileIdentityOf(identity), firstRows(CONTINUE_WATCHING_LIMIT))
         .rows()
         .stream()
         .map(item -> item.item().getId())

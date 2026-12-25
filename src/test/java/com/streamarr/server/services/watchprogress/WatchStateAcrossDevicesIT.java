@@ -231,7 +231,7 @@ class WatchStateAcrossDevicesIT extends AbstractIntegrationTest {
 
   private List<UUID> continueWatchingIds() {
     return continueWatchingService
-        .getPage(profileId, firstRows(CONTINUE_WATCHING_LIMIT))
+        .getPage(authTestSupport.profileIdentityOf(identity), firstRows(CONTINUE_WATCHING_LIMIT))
         .rows()
         .stream()
         .map(item -> item.item().getId())

@@ -20,6 +20,7 @@ import com.streamarr.server.services.auth.AuthenticatedIdentity;
 import com.streamarr.server.services.authorization.AuthorizationService;
 import com.streamarr.server.services.events.watchprogress.WatchStateChangedEvent;
 import com.streamarr.server.services.mutation.Outcome;
+import com.streamarr.server.services.visibility.TitleVisibilityService;
 import java.time.Instant;
 import java.util.Collection;
 import java.util.Comparator;
@@ -50,6 +51,7 @@ public class WatchStatusService {
   private final SeriesRepository seriesRepository;
   private final ApplicationEventPublisher eventPublisher;
   private final AuthorizationService authorizationService;
+  private final TitleVisibilityService titleVisibility;
 
   /**
    * Requires a selected Profile that may view its own watch activity. Throws {@link
@@ -63,7 +65,7 @@ public class WatchStatusService {
   @Transactional
   public Outcome<BaseCollectable<?>, MarkWatchedRejection> markWatched(
       AuthenticatedIdentity identity, UUID itemId) {
-    var item = findItem(itemId);
+    var item = findItem(identity, itemId);
     if (item.isEmpty()) {
       return Outcome.rejected(new MarkWatchedRejection.ItemNotFound(itemId));
     }
@@ -83,7 +85,7 @@ public class WatchStatusService {
   @Transactional
   public Outcome<BaseCollectable<?>, MarkUnwatchedRejection> markUnwatched(
       AuthenticatedIdentity identity, UUID itemId) {
-    var item = findItem(itemId);
+    var item = findItem(identity, itemId);
     if (item.isEmpty()) {
       return Outcome.rejected(new MarkUnwatchedRejection.ItemNotFound(itemId));
     }
@@ -121,7 +123,11 @@ public class WatchStatusService {
             .build());
   }
 
-  private Optional<BaseCollectable<?>> findItem(UUID itemId) {
+  private Optional<BaseCollectable<?>> findItem(AuthenticatedIdentity identity, UUID itemId) {
+    if (!titleVisibility.mayLookUp(identity, itemId)) {
+      return Optional.empty();
+    }
+
     return movieRepository
         .findById(itemId)
         .<BaseCollectable<?>>map(movie -> movie)

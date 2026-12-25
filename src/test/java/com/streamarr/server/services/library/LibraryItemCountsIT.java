@@ -25,10 +25,14 @@ import com.streamarr.server.repositories.media.MovieRepository;
 import com.streamarr.server.repositories.media.SeasonRepository;
 import com.streamarr.server.repositories.media.SeriesRepository;
 import com.streamarr.server.services.MovieService;
+import com.streamarr.server.support.AuthTestSupport;
+import com.streamarr.server.support.AuthTestSupport.TestIdentity;
 import java.util.List;
 import java.util.Set;
 import java.util.UUID;
 import org.assertj.core.groups.Tuple;
+import org.junit.jupiter.api.AfterEach;
+import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
@@ -51,6 +55,19 @@ class LibraryItemCountsIT extends AbstractIntegrationTest {
   @Autowired private MovieService movieService;
   @Autowired private JdbcTemplate jdbc;
   @Autowired private LibraryCountsService counts;
+  @Autowired private AuthTestSupport authTestSupport;
+
+  private TestIdentity viewer;
+
+  @BeforeEach
+  void createViewer() {
+    viewer = authTestSupport.createIdentity();
+  }
+
+  @AfterEach
+  void deleteViewer() {
+    authTestSupport.deleteIdentity(viewer);
+  }
 
   @Test
   @DisplayName("Should count only series when a library contains seasons and episodes")
@@ -230,7 +247,10 @@ class LibraryItemCountsIT extends AbstractIntegrationTest {
   }
 
   private int totalOf(Library library) {
-    return counts.getItemCounts(Set.of(library.getId())).get(library.getId()).total();
+    return counts
+        .getItemCounts(authTestSupport.profileIdentityOf(viewer), Set.of(library.getId()))
+        .get(library.getId())
+        .total();
   }
 
   private UUID storeScan(UUID libraryId) {

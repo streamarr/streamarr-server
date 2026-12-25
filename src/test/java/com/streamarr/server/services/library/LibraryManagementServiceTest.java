@@ -3561,7 +3561,7 @@ class LibraryManagementServiceTest {
       movieService.refreshMovieMetadata(movie, metadata, run);
     }
 
-    assertThat(movieService.findById(movie.getId()).orElseThrow().getTitleSort())
+    assertThat(fakeMovieRepository.findById(movie.getId()).orElseThrow().getTitleSort())
         .isEqualTo("Harbor");
     assertThat(recentlyAddedMediaChanges()).isEmpty();
   }

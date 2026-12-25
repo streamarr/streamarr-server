@@ -25,20 +25,23 @@ public class SeriesResolver {
 
   @DgsQuery
   public Optional<Series> series(String id) {
-    authorizationService.requireProfile();
-    return seriesService.findById(parseUuid(id));
+    var identity = authorizationService.currentIdentity();
+    authorizationService.requireProfile(identity);
+    return seriesService.findById(identity, parseUuid(id));
   }
 
   @DgsQuery
   public Optional<Season> season(String id) {
-    authorizationService.requireProfile();
-    return seriesService.findSeasonById(parseUuid(id));
+    var identity = authorizationService.currentIdentity();
+    authorizationService.requireProfile(identity);
+    return seriesService.findSeasonById(identity, parseUuid(id));
   }
 
   @DgsQuery
   public Optional<Episode> episode(String id) {
-    authorizationService.requireProfile();
-    return seriesService.findEpisodeById(parseUuid(id));
+    var identity = authorizationService.currentIdentity();
+    authorizationService.requireProfile(identity);
+    return seriesService.findEpisodeById(identity, parseUuid(id));
   }
 
   @DgsData(parentType = "Series", field = "files")

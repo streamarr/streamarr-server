@@ -114,6 +114,7 @@ import com.streamarr.server.graphql.subscriptions.PlaybackSessionEventBridge;
 import com.streamarr.server.graphql.subscriptions.SubscriptionOverflowException;
 import com.streamarr.server.graphql.subscriptions.SubscriptionPayloads;
 import com.streamarr.server.properties.StreamingProperties;
+import com.streamarr.server.repositories.auth.ContentVisibilityFactsRepository;
 import com.streamarr.server.repositories.auth.ProfileRepository;
 import com.streamarr.server.repositories.auth.UserAccountRepository;
 import com.streamarr.server.services.auth.AuthenticatedIdentity;
@@ -5097,6 +5098,7 @@ class StreamingResolverTest {
   private static Consumer<JwtEncoderParameters> beforeTokenEncoding = _ -> {};
 
   @MockitoBean private UserAccountRepository userAccountRepository;
+  @MockitoBean private ContentVisibilityFactsRepository contentVisibilityFactsRepository;
 
   @TestConfiguration
   static class TestConfig {
@@ -6107,7 +6109,7 @@ class StreamingResolverTest {
     private UUID lastMarkedItemId;
 
     StubWatchStatusService() {
-      super(null, null, null, null, null, null, null, null, null);
+      super(null, null, null, null, null, null, null, null, null, null);
     }
 
     void reset() {

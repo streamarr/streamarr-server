@@ -15,6 +15,7 @@ import com.streamarr.server.domain.media.Episode;
 import com.streamarr.server.domain.media.Season;
 import com.streamarr.server.domain.streaming.WatchHistory;
 import com.streamarr.server.domain.streaming.WatchStatus;
+import com.streamarr.server.domain.visibility.ContentVisibilityPolicy.RatingCeiling;
 import com.streamarr.server.exceptions.AuthorizationUnavailableException;
 import com.streamarr.server.exceptions.ProfileRequiredException;
 import com.streamarr.server.fakes.CapturingEventPublisher;
@@ -25,6 +26,7 @@ import com.streamarr.server.fakes.FakeMovieRepository;
 import com.streamarr.server.fakes.FakeSeasonRepository;
 import com.streamarr.server.fakes.FakeSeriesRepository;
 import com.streamarr.server.fakes.FakeSessionProgressRepository;
+import com.streamarr.server.fakes.FakeTitleCertificationRepository;
 import com.streamarr.server.fakes.FakeWatchHistoryRepository;
 import com.streamarr.server.fixtures.AuthenticatedIdentityFixture;
 import com.streamarr.server.services.auth.AuthenticatedIdentity;
@@ -32,6 +34,7 @@ import com.streamarr.server.services.authorization.Decision;
 import com.streamarr.server.services.authorization.Intent;
 import com.streamarr.server.services.events.watchprogress.WatchStateChangedEvent;
 import com.streamarr.server.services.mutation.Outcome;
+import com.streamarr.server.services.visibility.TitleVisibilityService;
 import java.time.Instant;
 import java.util.List;
 import java.util.Set;
@@ -56,6 +59,8 @@ class WatchStatusServiceTest {
   private FakeSeriesRepository seriesRepository;
   private CapturingEventPublisher eventPublisher;
   private FakeAuthorizationService authorizationService;
+  private final FakeTitleCertificationRepository titleCertifications =
+      new FakeTitleCertificationRepository();
   private WatchStatusService service;
 
   private static final UUID PROFILE_ID = UUID.randomUUID();
@@ -85,7 +90,8 @@ class WatchStatusServiceTest {
             seasonRepository,
             seriesRepository,
             eventPublisher,
-            authorizationService);
+            authorizationService,
+            new TitleVisibilityService(authorizationService, titleCertifications));
   }
 
   @Test
@@ -496,6 +502,20 @@ class WatchStatusServiceTest {
     }
 
     @Test
+    @DisplayName("Should reject with item not found when marking a hidden movie watched")
+    void shouldRejectWithItemNotFoundWhenMarkingAHiddenMovieWatched() {
+      var hidden = movieRepository.save(buildMovie());
+      titleCertifications.saveTitle(hidden.getId(), "PG-13");
+      authorizationService.limitTitlesTo(new RatingCeiling(10, "US"));
+
+      var outcome = service.markWatched(IDENTITY, hidden.getId());
+
+      assertThat(outcome)
+          .isEqualTo(Outcome.rejected(new MarkWatchedRejection.ItemNotFound(hidden.getId())));
+      assertThat(eventPublisher.getEventsOfType(WatchStateChangedEvent.class)).isEmpty();
+    }
+
+    @Test
     @DisplayName("Should reject with item not found when marking an unknown ID watched")
     void shouldRejectWithItemNotFoundWhenMarkingAnUnknownIdWatched() {
       var unknownId = UUID.randomUUID();
@@ -519,6 +539,20 @@ class WatchStatusServiceTest {
       assertThat(outcome).isEqualTo(Outcome.accepted(movie));
       assertThat(service.getWatchStatusForMoviesAndEpisodes(PROFILE_ID, List.of(movie.getId())))
           .containsEntry(movie.getId(), WatchStatus.UNWATCHED);
+    }
+
+    @Test
+    @DisplayName("Should reject with item not found when marking a hidden movie unwatched")
+    void shouldRejectWithItemNotFoundWhenMarkingAHiddenMovieUnwatched() {
+      var hidden = movieRepository.save(buildMovie());
+      titleCertifications.saveTitle(hidden.getId(), "PG-13");
+      authorizationService.limitTitlesTo(new RatingCeiling(10, "US"));
+
+      var outcome = service.markUnwatched(IDENTITY, hidden.getId());
+
+      assertThat(outcome)
+          .isEqualTo(Outcome.rejected(new MarkUnwatchedRejection.ItemNotFound(hidden.getId())));
+      assertThat(eventPublisher.getEventsOfType(WatchStateChangedEvent.class)).isEmpty();
     }
 
     @Test

@@ -2,6 +2,7 @@ package com.streamarr.server.graphql.resolvers;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.when;
 
 import com.netflix.graphql.dgs.DgsQueryExecutor;
@@ -11,6 +12,7 @@ import com.streamarr.server.domain.media.MediaFile;
 import com.streamarr.server.domain.media.Season;
 import com.streamarr.server.domain.media.Series;
 import com.streamarr.server.fakes.FakeAuthorizationDecider;
+import com.streamarr.server.repositories.auth.ContentVisibilityFactsRepository;
 import com.streamarr.server.repositories.auth.UserAccountRepository;
 import com.streamarr.server.services.SeriesService;
 import com.streamarr.server.services.authorization.SecurityContextAuthorizationService;
@@ -41,6 +43,7 @@ class SeriesResolverTest {
   @Autowired private DgsQueryExecutor dgsQueryExecutor;
 
   @MockitoBean private UserAccountRepository userAccountRepository;
+  @MockitoBean private ContentVisibilityFactsRepository contentVisibilityFactsRepository;
   @MockitoBean private SeriesService seriesService;
 
   @Test
@@ -50,7 +53,7 @@ class SeriesResolverTest {
     var series = Series.builder().title("Breaking Bad").tagline("All Hail the King").build();
     series.setId(seriesId);
 
-    when(seriesService.findById(seriesId)).thenReturn(Optional.of(series));
+    when(seriesService.findById(any(), eq(seriesId))).thenReturn(Optional.of(series));
 
     String title =
         dgsQueryExecutor.executeAndExtractJsonPath(
@@ -68,7 +71,7 @@ class SeriesResolverTest {
     var series = Series.builder().title("Background Series").build();
     series.setId(seriesId);
 
-    when(seriesService.findById(seriesId)).thenReturn(Optional.of(series));
+    when(seriesService.findById(any(), eq(seriesId))).thenReturn(Optional.of(series));
 
     var result =
         dgsQueryExecutor.execute(
@@ -85,7 +88,7 @@ class SeriesResolverTest {
   @Test
   @DisplayName("Should return null when series not found")
   void shouldReturnNullWhenSeriesNotFound() {
-    when(seriesService.findById(any(UUID.class))).thenReturn(Optional.empty());
+    when(seriesService.findById(any(), any(UUID.class))).thenReturn(Optional.empty());
 
     Object result =
         dgsQueryExecutor.executeAndExtractJsonPath(
@@ -118,7 +121,7 @@ class SeriesResolverTest {
             .build();
     mediaFile.setId(UUID.randomUUID());
 
-    when(seriesService.findById(seriesId)).thenReturn(Optional.of(series));
+    when(seriesService.findById(any(), eq(seriesId))).thenReturn(Optional.of(series));
     when(seriesService.findMediaFiles(seriesId)).thenReturn(List.of(mediaFile));
 
     String filename =
@@ -151,7 +154,7 @@ class SeriesResolverTest {
     var season = Season.builder().title("Season 1").seasonNumber(1).build();
     season.setId(seasonId);
 
-    when(seriesService.findSeasonById(seasonId)).thenReturn(Optional.of(season));
+    when(seriesService.findSeasonById(any(), eq(seasonId))).thenReturn(Optional.of(season));
 
     String title =
         dgsQueryExecutor.executeAndExtractJsonPath(
@@ -164,7 +167,7 @@ class SeriesResolverTest {
   @Test
   @DisplayName("Should return null when season not found")
   void shouldReturnNullWhenSeasonNotFound() {
-    when(seriesService.findSeasonById(any(UUID.class))).thenReturn(Optional.empty());
+    when(seriesService.findSeasonById(any(), any(UUID.class))).thenReturn(Optional.empty());
 
     Object result =
         dgsQueryExecutor.executeAndExtractJsonPath(
@@ -189,7 +192,7 @@ class SeriesResolverTest {
     var episode = Episode.builder().title("Pilot").episodeNumber(1).build();
     episode.setId(episodeId);
 
-    when(seriesService.findEpisodeById(episodeId)).thenReturn(Optional.of(episode));
+    when(seriesService.findEpisodeById(any(), eq(episodeId))).thenReturn(Optional.of(episode));
 
     String title =
         dgsQueryExecutor.executeAndExtractJsonPath(
@@ -202,7 +205,7 @@ class SeriesResolverTest {
   @Test
   @DisplayName("Should return null when episode not found")
   void shouldReturnNullWhenEpisodeNotFound() {
-    when(seriesService.findEpisodeById(any(UUID.class))).thenReturn(Optional.empty());
+    when(seriesService.findEpisodeById(any(), any(UUID.class))).thenReturn(Optional.empty());
 
     Object result =
         dgsQueryExecutor.executeAndExtractJsonPath(

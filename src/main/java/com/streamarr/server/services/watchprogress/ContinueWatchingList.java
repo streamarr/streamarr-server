@@ -8,6 +8,7 @@ import com.streamarr.server.domain.pagination.Seek;
 import com.streamarr.server.domain.pagination.SortDirection;
 import com.streamarr.server.domain.pagination.SortValue;
 import com.streamarr.server.domain.pagination.SortValueKind;
+import com.streamarr.server.domain.visibility.VisibleActivity;
 import com.streamarr.server.repositories.media.EpisodeRepository;
 import com.streamarr.server.repositories.media.MovieRepository;
 import com.streamarr.server.repositories.streaming.ContinueWatchingRepository;
@@ -21,10 +22,10 @@ import java.util.stream.Collectors;
 import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Component;
 
-/** A Profile's in-progress movies and episodes, most recently watched first. */
+/** A Profile's in-progress movies and episodes that it may see, most recently watched first. */
 @Component
 @RequiredArgsConstructor
-public class ContinueWatchingList implements PagedList<BaseCollectable<?>, UUID> {
+public class ContinueWatchingList implements PagedList<BaseCollectable<?>, VisibleActivity> {
 
   public static final ListOrder LAST_WATCHED_FIRST =
       ListOrder.builder().valueKind(SortValueKind.INSTANT).direction(SortDirection.DESC).build();
@@ -34,13 +35,13 @@ public class ContinueWatchingList implements PagedList<BaseCollectable<?>, UUID>
   private final EpisodeRepository episodeRepository;
 
   @Override
-  public ListOrder order(UUID profileId) {
+  public ListOrder order(VisibleActivity activity) {
     return LAST_WATCHED_FIRST;
   }
 
   @Override
-  public List<Row<BaseCollectable<?>>> rowsBeyond(UUID profileId, Seek seek) {
-    var rows = continueWatchingRepository.rowsBeyond(profileId, seek);
+  public List<Row<BaseCollectable<?>>> rowsBeyond(VisibleActivity activity, Seek seek) {
+    var rows = continueWatchingRepository.rowsBeyond(activity, seek);
     var byId = loadItems(rows.stream().map(Row::item).toList());
     return rows.stream()
         .filter(row -> byId.containsKey(row.item()))
@@ -49,12 +50,12 @@ public class ContinueWatchingList implements PagedList<BaseCollectable<?>, UUID>
   }
 
   /** The rows of the given items that are in the list, keyed by item ID. */
-  public Map<UUID, Row<BaseCollectable<?>>> rowsOf(UUID profileId, Set<UUID> itemIds) {
+  public Map<UUID, Row<BaseCollectable<?>>> rowsOf(VisibleActivity activity, Set<UUID> itemIds) {
     if (itemIds.isEmpty()) {
       return Map.of();
     }
 
-    var lastWatched = continueWatchingRepository.findMatchingItems(profileId, itemIds);
+    var lastWatched = continueWatchingRepository.findMatchingItems(activity, itemIds);
     return loadItems(List.copyOf(lastWatched.keySet())).entrySet().stream()
         .collect(
             Collectors.toMap(

@@ -82,7 +82,7 @@ class ContinueWatchingPagedListIT
   @Override
   protected ListPage<BaseCollectable<?>> page(
       AuthTestSupport.TestIdentity identity, PageRequest request) {
-    return continueWatching.getPage(identity.profile().getId(), request);
+    return continueWatching.getPage(auth.profileIdentityOf(identity), request);
   }
 
   @Override

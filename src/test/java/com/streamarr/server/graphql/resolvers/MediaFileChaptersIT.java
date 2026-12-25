@@ -1,5 +1,6 @@
 package com.streamarr.server.graphql.resolvers;
 
+import static com.streamarr.server.support.security.SignedInAccount.callSignedInAs;
 import static org.assertj.core.api.Assertions.assertThat;
 
 import com.netflix.graphql.dgs.DgsQueryExecutor;
@@ -21,7 +22,9 @@ import com.streamarr.server.repositories.LibraryRepository;
 import com.streamarr.server.repositories.media.MediaFileContainerInfoRepository;
 import com.streamarr.server.repositories.media.MediaFileRepository;
 import com.streamarr.server.repositories.media.MovieRepository;
-import com.streamarr.server.support.security.WithProfileContext;
+import com.streamarr.server.support.AuthTestSupport;
+import com.streamarr.server.support.AuthTestSupport.TestIdentity;
+import graphql.ExecutionResult;
 import java.time.Duration;
 import java.time.Instant;
 import java.util.HashMap;
@@ -29,6 +32,8 @@ import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 import java.util.UUID;
+import org.junit.jupiter.api.AfterEach;
+import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
@@ -36,7 +41,6 @@ import org.springframework.beans.factory.annotation.Autowired;
 
 @Tag("IntegrationTest")
 @EnableDgsTest
-@WithProfileContext
 @DisplayName("Media File Chapters Integration Tests")
 class MediaFileChaptersIT extends AbstractIntegrationTest {
 
@@ -45,10 +49,23 @@ class MediaFileChaptersIT extends AbstractIntegrationTest {
   private static final int PROBE_VERSION_WITH_CHAPTERS = 4;
 
   @Autowired private DgsQueryExecutor dgsQueryExecutor;
+  @Autowired private AuthTestSupport authTestSupport;
   @Autowired private LibraryRepository libraryRepository;
   @Autowired private MovieRepository movieRepository;
   @Autowired private MediaFileRepository mediaFileRepository;
   @Autowired private MediaFileContainerInfoRepository containerInfoRepository;
+
+  private TestIdentity viewer;
+
+  @BeforeEach
+  void createViewer() {
+    viewer = authTestSupport.createIdentity();
+  }
+
+  @AfterEach
+  void deleteViewer() {
+    authTestSupport.deleteIdentity(viewer);
+  }
 
   @Test
   @DisplayName("Should return each file's stored chapters in stored order when a movie is queried")
@@ -94,7 +111,7 @@ class MediaFileChaptersIT extends AbstractIntegrationTest {
   @SuppressWarnings("unchecked")
   private Map<String, Map<String, Object>> queryFiles(Movie movie) {
     var result =
-        dgsQueryExecutor.execute(
+        executeAsViewer(
             """
             {
               movie(id: "%s") {
@@ -158,5 +175,10 @@ class MediaFileChaptersIT extends AbstractIntegrationTest {
     data.put("endSeconds", end);
     data.put("title", title);
     return data;
+  }
+
+  private ExecutionResult executeAsViewer(String query) {
+    return callSignedInAs(
+        authTestSupport.profileIdentityOf(viewer), () -> dgsQueryExecutor.execute(query));
   }
 }

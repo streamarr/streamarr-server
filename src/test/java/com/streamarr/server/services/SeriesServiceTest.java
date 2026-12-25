@@ -1,9 +1,12 @@
 package com.streamarr.server.services;
 
 import static com.streamarr.server.fakes.TestImages.createTestImage;
+import static com.streamarr.server.fixtures.AuthenticatedIdentityFixture.profileScopedBuilder;
 import static com.streamarr.server.fixtures.ImageServiceFixture.imageServiceBuilder;
 import static com.streamarr.server.fixtures.PaginationFixture.firstRows;
 import static com.streamarr.server.fixtures.PaginationFixture.rowsFrom;
+import static com.streamarr.server.fixtures.TitleVisibilityFixture.everyTitleVisible;
+import static com.streamarr.server.fixtures.VisibleItemsFixture.everyItem;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.tuple;
 
@@ -43,6 +46,7 @@ import com.streamarr.server.services.artwork.ArtworkRequestService;
 import com.streamarr.server.services.artwork.ArtworkRun;
 import com.streamarr.server.services.artwork.ArtworkRunSummary;
 import com.streamarr.server.services.artwork.FinishedImageCounts;
+import com.streamarr.server.services.auth.AuthenticatedIdentity;
 import com.streamarr.server.services.metadata.MetadataResult;
 import com.streamarr.server.services.metadata.series.SeasonDetails;
 import com.streamarr.server.services.parsers.show.EpisodePathMetadataParser;
@@ -73,6 +77,7 @@ class SeriesServiceTest {
   private ArtworkRequestService artworkRequestService;
   private ArtworkRun artworkRun;
   private SeriesService seriesService;
+  private final AuthenticatedIdentity viewer = profileScopedBuilder().build();
 
   @BeforeEach
   void setUp() {
@@ -107,6 +112,7 @@ class SeriesServiceTest {
             .episodeParser(new EpisodePathMetadataParser(new EpisodeRegexFixtures()))
             .events(_ -> {})
             .addedTimes(new AddedTimes(new FakeDeletedItemRepository(), Clock.systemUTC()))
+            .titleVisibility(everyTitleVisible())
             .build();
   }
 
@@ -143,7 +149,7 @@ class SeriesServiceTest {
           seasonRepository.save(
               Season.builder().title("Season 1").seasonNumber(1).series(series).build());
 
-      var result = seriesService.findSeasonById(season.getId());
+      var result = seriesService.findSeasonById(viewer, season.getId());
 
       assertThat(result).contains(season);
     }
@@ -151,7 +157,7 @@ class SeriesServiceTest {
     @Test
     @DisplayName("Should return empty when season ID is unknown")
     void shouldReturnEmptyWhenSeasonIdIsUnknown() {
-      var result = seriesService.findSeasonById(UUID.randomUUID());
+      var result = seriesService.findSeasonById(viewer, UUID.randomUUID());
 
       assertThat(result).isEmpty();
     }
@@ -252,7 +258,9 @@ class SeriesServiceTest {
       seriesRepository.save(seriesBuilder("Zebra").build());
       seriesRepository.save(seriesBuilder("Apple").build());
 
-      var result = seriesService.getSeriesWithFilter(MediaFilter.builder().build(), firstRows(10));
+      var result =
+          seriesService.getSeriesWithFilter(
+              everyItem(MediaFilter.builder().build()), firstRows(10));
 
       var titles = result.rows().stream().map(pi -> pi.item().getTitle()).toList();
 
@@ -271,7 +279,7 @@ class SeriesServiceTest {
               .sortDirection(SortDirection.DESC)
               .build();
 
-      var result = seriesService.getSeriesWithFilter(filter, firstRows(10));
+      var result = seriesService.getSeriesWithFilter(everyItem(filter), firstRows(10));
 
       var titles = result.rows().stream().map(pi -> pi.item().getTitle()).toList();
 
@@ -291,7 +299,7 @@ class SeriesServiceTest {
       seriesRepository.save(seriesBuilder("Cherry").build());
 
       var filter = MediaFilter.builder().build();
-      var firstPage = seriesService.getSeriesWithFilter(filter, firstRows(1));
+      var firstPage = seriesService.getSeriesWithFilter(everyItem(filter), firstRows(1));
 
       assertThat(firstPage.rows()).hasSize(1);
       assertThat(firstPage.rows().getFirst().item().getTitle()).isEqualTo("Apple");
@@ -300,7 +308,7 @@ class SeriesServiceTest {
       var lastItem = firstPage.rows().getLast();
       var secondPage =
           seriesService.getSeriesWithFilter(
-              filter, rowsFrom(1, PaginationDirection.FORWARD, lastItem));
+              everyItem(filter), rowsFrom(1, PaginationDirection.FORWARD, lastItem));
 
       assertThat(secondPage.rows()).hasSize(1);
       assertThat(secondPage.rows().getFirst().item().getTitle()).isEqualTo("Banana");
@@ -315,12 +323,12 @@ class SeriesServiceTest {
       seriesRepository.save(seriesBuilder("Cherry").build());
 
       var filter = MediaFilter.builder().build();
-      var allSeries = seriesService.getSeriesWithFilter(filter, firstRows(3));
+      var allSeries = seriesService.getSeriesWithFilter(everyItem(filter), firstRows(3));
       var lastItem = allSeries.rows().getLast();
 
       var backwardPage =
           seriesService.getSeriesWithFilter(
-              filter, rowsFrom(1, PaginationDirection.REVERSE, lastItem));
+              everyItem(filter), rowsFrom(1, PaginationDirection.REVERSE, lastItem));
 
       assertThat(backwardPage.rows()).hasSize(1);
       assertThat(backwardPage.rows().getFirst().item().getTitle()).isEqualTo("Banana");
@@ -330,7 +338,9 @@ class SeriesServiceTest {
     @Test
     @DisplayName("Should return empty connection when no series exist")
     void shouldReturnEmptyConnectionWhenNoSeriesExist() {
-      var result = seriesService.getSeriesWithFilter(MediaFilter.builder().build(), firstRows(10));
+      var result =
+          seriesService.getSeriesWithFilter(
+              everyItem(MediaFilter.builder().build()), firstRows(10));
 
       assertThat(result.rows()).isEmpty();
       assertThat(result.hasNextPage()).isFalse();
