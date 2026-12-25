@@ -10386,6 +10386,46 @@ class StreamSessionServiceTest {
         });
   }
 
+  @ParameterizedTest(name = "{0}")
+  @MethodSource("copiesWithoutLowerVariants")
+  @DisplayName(
+      "Should name the upload budget as the decision reason when an encode plays in place of an"
+          + " Auto copy over it")
+  void shouldNameTheUploadBudgetWhenAnEncodePlaysInPlaceOfACopyOverIt(LoneCopy lone) {
+    playACopyUnderAnUploadBudgetThatLeavesNoRoomForAnother();
+
+    var session = createLoneCopySession(lone, VideoQuality.AUTO);
+
+    assertThat(session.getTranscodeDecision().reasons())
+        .containsExactly(DecisionReason.BITRATE_ABOVE_UPLOAD_BUDGET);
+  }
+
+  // After a failed Dolby Vision copy, only the copy with Dolby Vision stripped may play. The worker
+  // delivers that copy, and not the one that keeps Dolby Vision.
+  @Test
+  @DisplayName(
+      "Should name the upload budget as the only decision reason when an encode plays in place of a"
+          + " copy over it that strips Dolby Vision")
+  void shouldNameOnlyTheUploadBudgetWhenAnEncodePlaysInPlaceOfACopyThatStripsDolbyVision() {
+    playACopyUnderAnUploadBudgetThatLeavesNoRoomForAnother();
+    var command =
+        loneCopyCommand(dolbyVisionCopy())
+            .videoFormatConstraint(VideoFormatConstraint.COPY_WITH_DOLBY_VISION_STRIPPED_OR_ENCODE)
+            .build();
+    transcodeExecutor.setVideoCopySupportByWorker(
+        List.of(
+            WorkerVideoCopySupport.builder()
+                .plannedOutput(true)
+                .bitstreamRewrites(Set.of(BitstreamRewrite.STRIP_DOLBY_VISION))
+                .build()));
+
+    var session = accepted(service.createSession(command));
+
+    assertThat(session.getTranscodeDecision().transcodeMode().copiesVideo()).isFalse();
+    assertThat(session.getTranscodeDecision().reasons())
+        .containsExactly(DecisionReason.BITRATE_ABOVE_UPLOAD_BUDGET);
+  }
+
   // The encode keeps the copy's PQ. The Dolby Vision copy stays alone beside an H.265 encoder that
   // writes PQ, and the HDR10 H.265 copy beside an AV1 one, whose codec family is not the copy's.
   @ParameterizedTest(name = "{0}")
