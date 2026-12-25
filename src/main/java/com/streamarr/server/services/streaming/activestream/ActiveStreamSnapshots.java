@@ -90,9 +90,12 @@ public class ActiveStreamSnapshots {
         .forEach(this::announceChange);
   }
 
-  // A change of the produced range alone goes through the same throttle as this instance's own.
+  // No subscriber sees the counted bitrate, so its change alone announces nothing. A change of the
+  // produced range alone goes through the same throttle as this instance's own.
   private void announceStream(Map<UUID, ActiveStreamState> before, ActiveStreamState stream) {
-    var previous = Optional.ofNullable(before.get(stream.playbackSessionId()));
+    var previous =
+        Optional.ofNullable(before.get(stream.playbackSessionId()))
+            .map(kept -> kept.toBuilder().countedBitrate(stream.countedBitrate()).build());
     if (previous.filter(stream::equals).isPresent()) {
       return;
     }

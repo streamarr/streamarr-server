@@ -19,6 +19,7 @@ import com.streamarr.server.fakes.FakeSegmentStore;
 import com.streamarr.server.fakes.FakeTranscodeExecutor;
 import com.streamarr.server.fakes.MutableClock;
 import com.streamarr.server.fixtures.StreamingRigFixture;
+import com.streamarr.server.fixtures.UploadBudgetFixture;
 import com.streamarr.server.properties.NatsProperties;
 import com.streamarr.server.properties.StreamingProperties;
 import com.streamarr.server.services.nats.NatsMessaging;
@@ -104,6 +105,7 @@ class ActiveStreamSnapshotBridgeTest {
                     .snapshots(snapshots)
                     .jobAttemptControl(workers)
                     .producerLifecycle(rig.lifecycle())
+                    .uploadBudget(UploadBudgetFixture.OFF)
                     .build())
             .snapshots(snapshots)
             .build();

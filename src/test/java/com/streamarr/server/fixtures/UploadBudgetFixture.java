@@ -5,7 +5,9 @@ import static com.streamarr.server.fixtures.StreamSessionFixture.firstListedVari
 import com.streamarr.server.domain.streaming.StreamSession;
 import com.streamarr.server.domain.streaming.UploadBudgetUse;
 import com.streamarr.server.services.streaming.playlist.UploadBudget;
+import java.util.OptionalLong;
 import java.util.Set;
+import java.util.UUID;
 
 public final class UploadBudgetFixture {
 
@@ -25,6 +27,11 @@ public final class UploadBudgetFixture {
         @Override
         public UploadBudgetUse useOf(StreamSession session) {
           return UploadBudgetUse.BUDGET_OFF;
+        }
+
+        @Override
+        public OptionalLong countedBitrate(UUID playbackSessionId) {
+          return OptionalLong.empty();
         }
       };
 

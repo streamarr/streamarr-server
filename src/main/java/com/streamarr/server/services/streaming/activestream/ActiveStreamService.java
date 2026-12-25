@@ -21,6 +21,7 @@ import com.streamarr.server.services.streaming.JobAttemptControl;
 import com.streamarr.server.services.streaming.playbacksession.PlaybackFormatAttempt;
 import com.streamarr.server.services.streaming.playbacksession.PlaybackSessionActivity;
 import com.streamarr.server.services.streaming.playbacksession.PlaybackSessionService;
+import com.streamarr.server.services.streaming.playlist.UploadBudget;
 import com.streamarr.server.services.streaming.streamsession.ProducerLifecycleService;
 import java.time.Duration;
 import java.util.Collection;
@@ -53,6 +54,7 @@ public class ActiveStreamService {
   private final ActiveStreamSnapshots snapshots;
   private final JobAttemptControl jobAttemptControl;
   private final ProducerLifecycleService producerLifecycle;
+  private final UploadBudget uploadBudget;
   private final ProfileRepository profileRepository;
   private final AuthSessionRepository authSessionRepository;
   private final MediaFileRepository mediaFileRepository;
@@ -151,6 +153,7 @@ public class ActiveStreamService {
         .decision(activity.decision())
         .producedRange(ready.flatMap(this::producedRangeOf))
         .workers(ready.map(this::workersOf).orElseGet(List::of))
+        .countedBitrate(uploadBudget.countedBitrate(activity.playbackSessionId()))
         .build();
   }
 
