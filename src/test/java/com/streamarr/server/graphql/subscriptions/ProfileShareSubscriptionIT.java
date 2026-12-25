@@ -749,12 +749,11 @@ class ProfileShareSubscriptionIT extends AbstractIntegrationTest {
     var hostSocket = subscribedSocket(authTestSupport.accountBearer(host));
     var shareId = offer(visitor, visitor.profile(), host.household().getId());
     nextShare(hostSocket, shareId);
-    // The deletion revokes the Account's sessions before it withdraws the offers it made.
-    var sessionId = sessionSelecting(visitor, visitor.profile());
 
+    // The deletion locks the Personal Profile before the offers that the Account made.
     var deleted =
         runOutWhileDeletionWaits(
-            row("auth_session", sessionId), () -> deleteMyAccount(visitor), shareId);
+            row("profile", visitor.profile().getId()), () -> deleteMyAccount(visitor), shareId);
     var laterId = offer(managedProfile());
 
     assertThat(deleted.at("/data/deleteMyAccount/accountId").asString())
@@ -919,12 +918,15 @@ class ProfileShareSubscriptionIT extends AbstractIntegrationTest {
     var departingSocket = subscribedSocket(authTestSupport.accountBearer(departing));
     var visiting = managedProfile();
     var visitId = activeVisit(visiting, departing.household().getId());
-    // The Household deletion deletes its own Profiles after it has ended the visits into it.
+    // The Household deletion withdraws its own Profiles' manager invitations after it has ended
+    // the visits into it.
     var residentId =
         shareRepository
             .findById(UUID.fromString(createProfileAtHome(departing)))
             .orElseThrow()
             .getProfileId();
+    var invitationId =
+        pendingManagerInvitation(profileRepository.findById(residentId).orElseThrow());
     var managed = managedProfile();
     grantManagement(departing, managed);
     var serverAdmin = adminIdentity();
@@ -932,7 +934,7 @@ class ProfileShareSubscriptionIT extends AbstractIntegrationTest {
     JsonNode householdDeleted;
     JsonNode profileDeleted;
     try (var executor = Executors.newVirtualThreadPerTaskExecutor();
-        var held = lockRow(row("profile", residentId))) {
+        var held = lockRow(row("profile_manager_invitation", invitationId))) {
       var deletingHousehold =
           executor.submit(
               () -> transferLastAccountAndDeleteHousehold(serverAdmin, departing, refuge));
