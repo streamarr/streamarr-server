@@ -233,6 +233,15 @@ class AuthExceptionHandlerTest {
   }
 
   @Test
+  @DisplayName("Should pick the authorization unavailable handler when no decision can be made")
+  void shouldPickAuthorizationUnavailableHandlerWhenNoDecisionCanBeMade() {
+    assertThat(handlers.resolveMethodByExceptionType(AuthorizationUnavailableException.class))
+        .isNotNull()
+        .extracting(Method::getName)
+        .isEqualTo("handleAuthorizationUnavailable");
+  }
+
+  @Test
   @DisplayName("Should respond 500 internal error when persistence fails")
   void shouldRespond500InternalErrorWhenPersistenceFails() {
     var response =
