@@ -8,7 +8,4 @@ public interface OtherHolders {
 
   /** Whether one holds the playback session, also with a suspended stream session. */
   boolean hold(@NonNull UUID playbackSessionId);
-
-  /** Whether one counts the playback session, so its stream session there is not suspended. */
-  boolean count(@NonNull UUID playbackSessionId);
 }

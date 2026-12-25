@@ -8,9 +8,7 @@ import com.streamarr.server.services.serversettings.ServerSettingsService;
 import com.streamarr.server.services.streaming.ContainedFailureMetrics;
 import com.streamarr.server.services.streaming.events.PlaybackSessionChangedEvent;
 import com.streamarr.server.services.streaming.events.StreamSessionSuspensionChangedEvent;
-import java.util.UUID;
 import java.util.concurrent.Executor;
-import java.util.function.Predicate;
 import java.util.stream.Stream;
 import lombok.Builder;
 import lombok.NonNull;
@@ -61,7 +59,7 @@ public class UploadBudgetUseAnnouncer {
     }
   }
 
-  /** Announces the playback session that plays the stream session now, while the budget is on. */
+  /** Announces the playback session that plays the stream session now, unless its use stays. */
   @EventListener
   public void onStreamSessionSuspensionChanged(@NonNull StreamSessionSuspensionChangedEvent event) {
     announcementExecutor.execute(
@@ -73,19 +71,22 @@ public class UploadBudgetUseAnnouncer {
    * started between two changes may show a use that no longer holds.
    */
   public void announceAfterASettingChange() {
-    // With both stream sessions suspended, neither instance knows which one the viewer left.
-    announcementExecutor.execute(() ->
-        playedOverTheInternet()
-            .filter(session -> !leftFor(otherHolders::hold, session))
-            .forEach(session -> countAFailure(() -> announce(session))));
+    announcementExecutor.execute(
+        () -> playedOverTheInternet().forEach(session -> countAFailure(() -> announce(session))));
   }
 
   private void announceASuspensionChange(StreamSessionRegistration registration) {
     playedOverTheInternet()
         .filter(session -> session.getRegistration().equals(registration))
-        .filter(session -> !leftFor(otherHolders::count, session))
-        .filter(_ -> serverSettings.uploadBudget().internetUploadMegabitsPerSecond().isPresent())
+        .filter(this::showsAnotherUse)
         .forEach(this::announce);
+  }
+
+  // A suspension changes the use only while the budget is on. A resume shows it in any case, as the
+  // setting can have changed while no server instance announced the suspended stream session.
+  private boolean showsAnotherUse(StreamSession session) {
+    return !session.isSuspended()
+        || serverSettings.uploadBudget().internetUploadMegabitsPerSecond().isPresent();
   }
 
   private void countAFailure(Runnable announcement) {
@@ -107,12 +108,13 @@ public class UploadBudgetUseAnnouncer {
         .filter(PlaybackFormatAttempt.Ready.class::isInstance)
         .map(PlaybackFormatAttempt.Ready.class::cast)
         .map(PlaybackFormatAttempt.Ready::session)
-        .filter(session -> session.getNetworkRoute() == NetworkRoute.INTERNET);
+        .filter(session -> session.getNetworkRoute() == NetworkRoute.INTERNET)
+        .filter(session -> !mayHaveMoved(session));
   }
 
-  // The gateway can move a playback session, and this server instance then keeps the suspended
-  // stream session that it left. Its change would show viewers that one, not the one that plays.
-  private static boolean leftFor(Predicate<UUID> anotherInstance, StreamSession session) {
-    return session.isSuspended() && anotherInstance.test(session.getPlaybackSessionId());
+  // The gateway can move a playback session, and the server instance that it left then keeps the
+  // suspended stream session. Its change would show viewers that one, not the one that plays.
+  private boolean mayHaveMoved(StreamSession session) {
+    return session.isSuspended() && otherHolders.hold(session.getPlaybackSessionId());
   }
 }
