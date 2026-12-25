@@ -19,6 +19,7 @@ import java.util.Map;
 import java.util.Set;
 import java.util.stream.Collectors;
 import java.util.stream.Stream;
+import lombok.Builder;
 import lombok.NonNull;
 import org.springframework.stereotype.Service;
 
@@ -37,7 +38,8 @@ public class ServerUploadBudget implements UploadBudget {
   private final StreamingProperties properties;
   private final Counter withheldVariants;
 
-  public ServerUploadBudget(
+  @Builder
+  ServerUploadBudget(
       @NonNull ServerSettingsService serverSettings,
       @NonNull RuntimeStreamSessionRegistry runtimeRegistry,
       @NonNull ProducerLifecycleService producerLifecycle,

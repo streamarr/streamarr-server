@@ -81,13 +81,15 @@ class UploadBudgetOfOverlappingStartsTest {
           .heldRequests(executor.heldSegmentRequests())
           .build();
   private final ServerUploadBudget uploadBudget =
-      new ServerUploadBudget(
-          new ServerSettingsService(
-              new FakeAuthorizationService(accountScopedBuilder().build()), settings),
-          registry,
-          rig.lifecycle(),
-          properties,
-          meters);
+      ServerUploadBudget.builder()
+          .serverSettings(
+              new ServerSettingsService(
+                  new FakeAuthorizationService(accountScopedBuilder().build()), settings))
+          .runtimeRegistry(registry)
+          .producerLifecycle(rig.lifecycle())
+          .properties(properties)
+          .meterRegistry(meters)
+          .build();
   private final PlaybackSessionService playback =
       playbackServiceBuilder(
               streamSessionServiceBuilder()
