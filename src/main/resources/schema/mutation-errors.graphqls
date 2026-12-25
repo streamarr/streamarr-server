@@ -41,7 +41,10 @@ type MediaFileNotFoundError implements InputMutationError & MutationError {
     inputPath: [String!]!
 }
 
-"No movie, episode, season or series has the given ID."
+"""
+No movie, episode, season or series has the given ID, or the Content Ceiling of the selected Profile hides
+it. The server gives the same answer for both.
+"""
 type ItemNotFoundError implements InputMutationError & MutationError {
     message: String!
     inputPath: [String!]!

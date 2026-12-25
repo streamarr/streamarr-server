@@ -492,24 +492,24 @@ class LanguagePreferenceServiceTest {
     }
 
     @Test
-    @DisplayName("Should reject the change and store nothing when the title is hidden")
-    void shouldRejectTheChangeAndStoreNothingWhenTheTitleIsHidden() {
+    @DisplayName("Should reject the change and keep the earlier override when the title is hidden")
+    void shouldRejectTheChangeAndKeepTheEarlierOverrideWhenTheTitleIsHidden() {
       titleCertifications.saveTitle(series.getId(), "TV-14");
+      var command = SetLanguageOverrideCommand.builder().itemId(series.getId());
+      service.setLanguageOverride(viewer, command.change(audioChange(Language.FR)).build());
+      var earlier = repository.findOverrides(viewer.profileId(), List.of(series.getId()));
+      assertThat(earlier).isNotEmpty();
       authorization.limitTitlesTo(new RatingCeiling(10, "US"));
 
       var set =
-          service.setLanguageOverride(
-              viewer,
-              SetLanguageOverrideCommand.builder()
-                  .itemId(series.getId())
-                  .change(audioChange(Language.JA))
-                  .build());
+          service.setLanguageOverride(viewer, command.change(audioChange(Language.JA)).build());
       var cleared = service.clearLanguageOverride(viewer, series.getId());
 
       assertThat(List.of(set, cleared))
           .containsOnly(
               Outcome.rejected(new LanguageOverrideRejection.ItemNotFound(series.getId())));
-      assertThat(repository.findOverrides(viewer.profileId(), List.of(series.getId()))).isEmpty();
+      assertThat(repository.findOverrides(viewer.profileId(), List.of(series.getId())))
+          .isEqualTo(earlier);
     }
 
     @Test
