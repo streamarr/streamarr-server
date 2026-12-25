@@ -15,6 +15,7 @@ import com.streamarr.server.fakes.FakeTranscodeExecutor;
 import java.util.ArrayDeque;
 import java.util.ArrayList;
 import java.util.Queue;
+import java.util.Set;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
@@ -46,6 +47,25 @@ class LowerVariantsUnderTheUploadBudgetTest {
     var second = accepted(playback.start(server.startAuto(clientThatPlaysEveryRange())));
 
     assertThat(workers.jobSlotRefusals()).isOne();
+    assertThat(server.runningVariants(sessionOf(second).getRegistration()))
+        .containsExactly(StreamSession.defaultVariant());
+    assertThat(server.listedPlaylists(second))
+        .containsExactly("stream.m3u8", "720p/stream.m3u8", "480p/stream.m3u8", "360p/stream.m3u8");
+  }
+
+  // The worker still copies video, and a copy needs no encoder.
+  @Test
+  @DisplayName(
+      "Should start the copy and keep the playlist whole when the worker stops offering its encoder"
+          + " after the upload budget chose a lower variant")
+  void shouldStartTheCopyAndKeepThePlaylistWholeWhenTheWorkerStopsOfferingItsEncoder() {
+    server.startAPlaybackThatLeavesNoRoomForTheNextCopy();
+    server
+        .getStreamSessions()
+        .afterNextLookUp(() -> workers.setEncodableVideoCodecFamilies(Set.of()));
+
+    var second = accepted(playback.start(server.startAuto(clientThatPlaysEveryRange())));
+
     assertThat(server.runningVariants(sessionOf(second).getRegistration()))
         .containsExactly(StreamSession.defaultVariant());
     assertThat(server.listedPlaylists(second))
