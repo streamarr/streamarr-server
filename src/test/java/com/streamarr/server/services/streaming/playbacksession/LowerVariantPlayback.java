@@ -10,6 +10,7 @@ import static com.streamarr.server.fixtures.StreamSessionFixture.defaultPlayback
 import static com.streamarr.server.fixtures.StreamSessionFixture.defaultProbeBuilder;
 import static com.streamarr.server.fixtures.StreamSessionFixture.identityFor;
 import static com.streamarr.server.fixtures.StreamSessionServiceFixture.streamSessionServiceBuilder;
+import static com.streamarr.server.services.streaming.streamsession.ImageSubtitleSessions.subtitleTrack;
 import static com.streamarr.server.support.OutcomeTestSupport.accepted;
 import static org.assertj.core.api.Assertions.assertThat;
 
@@ -32,6 +33,7 @@ import com.streamarr.server.domain.streaming.ProbedCodecFamily;
 import com.streamarr.server.domain.streaming.QualityVariant;
 import com.streamarr.server.domain.streaming.StreamSession;
 import com.streamarr.server.domain.streaming.StreamSessionRegistration;
+import com.streamarr.server.domain.streaming.StreamSessionSubtitles;
 import com.streamarr.server.domain.streaming.StreamingOptions;
 import com.streamarr.server.domain.streaming.TranscodeFailure;
 import com.streamarr.server.domain.streaming.VideoCapabilityEntry;
@@ -51,6 +53,7 @@ import com.streamarr.server.fakes.FakeRuntimeStreamSessionRegistry;
 import com.streamarr.server.fakes.FakeSegmentStore;
 import com.streamarr.server.fakes.FakeTranscodeExecutor;
 import com.streamarr.server.fixtures.AuthenticatedIdentityFixture;
+import com.streamarr.server.fixtures.ProbeFixture;
 import com.streamarr.server.fixtures.ServerSettingsFixture;
 import com.streamarr.server.fixtures.StreamingRigFixture;
 import com.streamarr.server.fixtures.StreamingRigFixture.StreamingRig;
@@ -116,6 +119,7 @@ final class LowerVariantPlayback {
   private final SimpleMeterRegistry meters = new SimpleMeterRegistry();
   private final ServerSettingsService settings = ServerSettingsFixture.defaultServerSettings();
   private final ServerUploadBudget uploadBudget;
+  private final SubtitleTrackSwitcher subtitles;
 
   LowerVariantPlayback() {
     this(Runnable::run);
@@ -163,6 +167,10 @@ final class LowerVariantPlayback {
             .executor(formatAttempts)
             .maximumFormatAttempts(4)
             .build();
+    subtitles =
+        new SubtitleTrackSwitcher(
+            playback,
+            new ReplacementSubtitleTracks((_, _) -> StreamSessionSubtitles.none(), mediaFiles));
   }
 
   private StreamSessionService streaming() {
@@ -299,6 +307,19 @@ final class LowerVariantPlayback {
                 .reason(PlaybackFormatFailure.DECODE_ERROR)
                 .build())
         .orElseThrow();
+  }
+
+  PlaybackSessionSnapshot switchSubtitle(
+      PlaybackSessionSnapshot playing, StartPlaybackSessionCommand command, OptionalInt position) {
+    return accepted(
+        subtitles.switchSubtitleTrack(
+            SwitchPlaybackSubtitleTrackCommand.builder()
+                .playbackSessionId(playing.playbackSessionId())
+                .streamSessionId(playing.currentFormatAttempt().streamSessionId())
+                .identity(command.identity())
+                .position(Duration.ofSeconds(90))
+                .subtitleTrackPosition(position)
+                .build()));
   }
 
   PlaybackSessionSnapshot snapshotOf(
@@ -457,6 +478,15 @@ final class LowerVariantPlayback {
                     .codecTier(Optional.of(VideoCodecTier.MAIN))
                     .firstFramesRead(true)
                     .build()));
+  }
+
+  // The source with a PGS track after its other streams.
+  static MediaProbe withAnImageTrack(MediaProbe source) {
+    var videoAndAudio = ProbeFixture.completeProbe(source).streams();
+    var imageTrack = subtitleTrack("hdmv_pgs_subtitle").index(videoAndAudio.size()).build();
+    return source.toBuilder()
+        .streams(Stream.concat(videoAndAudio.stream(), Stream.of(imageTrack)).toList())
+        .build();
   }
 
   // The default 1080p source, whose keyframes open every 6 s interval, beside stereo AAC.
