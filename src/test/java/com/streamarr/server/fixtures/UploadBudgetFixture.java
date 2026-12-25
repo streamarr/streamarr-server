@@ -32,6 +32,11 @@ public final class UploadBudgetFixture {
         }
 
         @Override
+        public boolean countsLess(StreamSession encode, StreamSession copy) {
+          return false;
+        }
+
+        @Override
         public UploadBudgetUse useOf(StreamSession session) {
           return UploadBudgetUse.BUDGET_OFF;
         }

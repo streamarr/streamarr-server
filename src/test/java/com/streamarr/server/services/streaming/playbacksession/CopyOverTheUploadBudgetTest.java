@@ -1,6 +1,7 @@
 package com.streamarr.server.services.streaming.playbacksession;
 
 import static com.streamarr.server.fixtures.ProbeFixture.directPlayableProbeWithAudioIn;
+import static com.streamarr.server.fixtures.StreamSessionFixture.defaultProbeBuilder;
 import static com.streamarr.server.services.streaming.playbacksession.LowerVariantPlayback.EVERY_ENCODE_FEATURE;
 import static com.streamarr.server.services.streaming.playbacksession.LowerVariantPlayback.av1Nvenc;
 import static com.streamarr.server.services.streaming.playbacksession.LowerVariantPlayback.clientThatPlaysEveryRange;
@@ -1146,6 +1147,23 @@ class CopyOverTheUploadBudgetTest {
     var ended = server.rejectCurrentFormatAttempt(copy, command);
 
     assertThat(ended.currentFormatAttempt()).isInstanceOf(PlaybackFormatAttempt.Failed.class);
+  }
+
+  // The lowest variant averages 0.9 Mb/s, and the first playback already takes the streams' share.
+  @Test
+  @DisplayName(
+      "Should play the copy over the upload budget when even the lowest variant of an encode would"
+          + " use more upload than the copy")
+  void shouldPlayTheCopyWhenEvenTheLowestVariantWouldUseMoreUpload() {
+    server.setInternetUploadMegabitsPerSecond(5);
+    server.getProbes().setDefaultProbe(defaultProbeBuilder().bitrate(700_000).build());
+
+    var started = accepted(playback.start(command));
+
+    assertACopyPlays(started);
+    assertThat(started.decisions())
+        .singleElement()
+        .satisfies(decision -> assertThat(decision.reasons()).isEmpty());
   }
 
   // The encode's stream URL names each variant, so a file with many audio tracks can pass the
