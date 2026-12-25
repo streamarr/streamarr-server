@@ -1,6 +1,7 @@
 package com.streamarr.server.services.streaming.playbacksession;
 
 import static com.streamarr.server.services.streaming.playbacksession.LowerVariantPlayback.EVERY_ENCODE_FEATURE;
+import static com.streamarr.server.services.streaming.playbacksession.LowerVariantPlayback.assertThatASegmentIsIn;
 import static com.streamarr.server.services.streaming.playbacksession.LowerVariantPlayback.clientThatPlaysEveryRange;
 import static com.streamarr.server.services.streaming.playbacksession.LowerVariantPlayback.encoder;
 import static com.streamarr.server.services.streaming.playbacksession.LowerVariantPlayback.hevc;
@@ -141,7 +142,7 @@ class LowerVariantWithoutAWorkerTest {
     var refused = new AtomicReference<SegmentDelivery>();
     var othersVariants = new ArrayList<String>();
 
-    switchFrom480pTo360p(
+    server.switchFrom480pTo360p(
         other,
         () -> {
           refused.set(rig.coordinator().deliver(registrationOf(copy), "720p", "720p/init.mp4"));
@@ -489,30 +490,6 @@ class LowerVariantWithoutAWorkerTest {
   private void startTheLowerVariantOf(PlaybackSessionSnapshot copy) {
     rig.lifecycle().prepareRequestedVariant(registrationOf(copy), "720p", SEGMENT);
     assertThat(workers.isRunning(registrationOf(copy), "720p")).isTrue();
-  }
-
-  // While the request for 360p finds no segment, the stream session keeps 480p as its left variant.
-  private void switchFrom480pTo360p(StreamSessionRegistration viewer, Runnable whileBothRun) {
-    var segments = server.getSegments();
-    rig.lifecycle().prepareRequestedVariant(viewer, "480p", "480p/segment0.m4s");
-    segments.addSegment(viewer, "480p/segment0.m4s", new byte[] {1});
-    assertThatASegmentIsIn(rig.coordinator().deliver(viewer, "480p", "480p/segment0.m4s"));
-    segments.afterNextMiss(() -> {
-      whileBothRun.run();
-      segments.addSegment(viewer, "360p/segment1.m4s", new byte[] {1});
-    });
-    assertThatASegmentIsIn(rig.coordinator().deliver(viewer, "360p", "360p/segment1.m4s"));
-  }
-
-  private static void assertThatASegmentIsIn(SegmentDelivery delivery) {
-    assertThat(delivery)
-        .isInstanceOfSatisfying(
-            SegmentDelivery.Ready.class,
-            ready -> {
-              try (var segment = ready.segment()) {
-                assertThat(segment.length()).isPositive();
-              }
-            });
   }
 
   private void disconnectEveryWorker(PlaybackSessionSnapshot copy) {
