@@ -1,7 +1,6 @@
 package com.streamarr.server.controllers.auth;
 
 import com.streamarr.server.exceptions.AuthenticationRequiredException;
-import com.streamarr.server.exceptions.AuthorizationUnavailableException;
 import com.streamarr.server.exceptions.DeviceBoundSessionException;
 import com.streamarr.server.exceptions.InvalidCredentialsException;
 import com.streamarr.server.exceptions.InvalidEmailAddressException;
@@ -97,12 +96,6 @@ public class AuthExceptionHandler extends AuthExceptionHandlerSupport {
   @ExceptionHandler(DeviceBoundSessionException.class)
   public ResponseEntity<AuthErrorResponse> handleDeviceBound(DeviceBoundSessionException e) {
     return respond(HttpStatus.FORBIDDEN, "DEVICE_BOUND_SESSION", e);
-  }
-
-  @ExceptionHandler(AuthorizationUnavailableException.class)
-  public ResponseEntity<AuthErrorResponse> handleAuthorizationUnavailable(
-      AuthorizationUnavailableException e) {
-    return respond(HttpStatus.SERVICE_UNAVAILABLE, "AUTHORIZATION_UNAVAILABLE", e);
   }
 
   /** Persistence failures never masquerade as a wrong code or a bodyless default page. */

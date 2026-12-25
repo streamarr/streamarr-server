@@ -1,5 +1,6 @@
 package com.streamarr.server.controllers.auth;
 
+import com.streamarr.server.exceptions.AuthorizationUnavailableException;
 import com.streamarr.server.exceptions.CredentialAttemptUnavailableException;
 import com.streamarr.server.exceptions.HouseholdAccessDeniedException;
 import com.streamarr.server.exceptions.HouseholdRequiredException;
@@ -43,6 +44,12 @@ public abstract class AuthExceptionHandlerSupport {
   public ResponseEntity<AuthErrorResponse> handleCredentialAttemptUnavailable(
       CredentialAttemptUnavailableException e) {
     return respond(HttpStatus.SERVICE_UNAVAILABLE, "CREDENTIAL_VERIFICATION_UNAVAILABLE", e);
+  }
+
+  @ExceptionHandler(AuthorizationUnavailableException.class)
+  public ResponseEntity<AuthErrorResponse> handleAuthorizationUnavailable(
+      AuthorizationUnavailableException e) {
+    return respond(HttpStatus.SERVICE_UNAVAILABLE, "AUTHORIZATION_UNAVAILABLE", e);
   }
 
   /** A lock wait that ran out is contention, not a defect: retry, and no stack trace. */
