@@ -50,20 +50,13 @@ class ProfilePolicyPlanner {
 
   private static Integer targetCeilingOf(
       ProfilePolicySnapshot current, Intent.ProfilePolicyChange intent) {
-    if (intent instanceof Intent.SetProfileContentCeiling set) {
-      return set.maximumAllowedRatingAge();
-    }
-
-    if (intent instanceof Intent.ClearProfileContentCeiling) {
-      return null;
-    }
-
-    if (intent instanceof Intent.ChangeProfileKind change
-        && change.maximumAllowedRatingAge() != null) {
-      return change.maximumAllowedRatingAge();
-    }
-
-    return current.maximumAllowedRatingAge();
+    return switch (intent) {
+      case Intent.SetProfileContentCeiling set -> set.maximumAllowedRatingAge();
+      case Intent.ClearProfileContentCeiling _ -> null;
+      case Intent.ChangeProfileKind change when change.maximumAllowedRatingAge() != null ->
+          change.maximumAllowedRatingAge();
+      case Intent.ChangeProfileKind _ -> current.maximumAllowedRatingAge();
+    };
   }
 
   private static Classification classification(
