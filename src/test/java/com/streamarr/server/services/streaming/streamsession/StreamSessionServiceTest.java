@@ -7596,6 +7596,34 @@ class StreamSessionServiceTest {
     assertThat(transcodeExecutor.getRunningCount()).isZero();
   }
 
+  // The upload budget chooses 720p, which finds no free job slot. The copy in its place needs
+  // none (ADR 0104). A start holds its mutex to register and again for each dispatch, so the
+  // stream session ends between the two dispatches.
+  @Test
+  @DisplayName(
+      "Should start no variant when the stream session ends after its first dispatch is refused")
+  void shouldStartNoVariantWhenTheStreamSessionEndsAfterItsFirstDispatchIsRefused() {
+    var mutex = new PausingMutexFactory();
+    sessionMutex = mutex;
+    service = serviceWith(transcodeExecutor, runtimeRegistry);
+    var playing = createSession(seedMediaFile().getId(), UUID.randomUUID(), defaultOptions());
+    setInternetUploadMegabitsPerSecond(11);
+    transcodeExecutor.limitJobSlots(0);
+    var command =
+        createStreamSessionCommand(seedMediaFile().getId(), UUID.randomUUID(), defaultOptions());
+    Runnable end = () -> service.endStreamSession(command.registration());
+    mutex.afterThisThreadsNextUnlock(() -> mutex.afterThisThreadsNextUnlock(end));
+
+    assertThatThrownBy(() -> service.createSession(command))
+        .isInstanceOf(SessionNotFoundException.class);
+
+    assertThat(transcodeExecutor.jobSlotRefusals()).isOne();
+    assertThat(service.getAllSessions()).containsExactly(playing);
+    assertThat(transcodeExecutor.getStartedRequests())
+        .extracting(TranscodeRequest::registration)
+        .containsExactly(playing.getRegistration());
+  }
+
   @Test
   @DisplayName(
       "Should keep the restarted stream session when the start before it ends before its first"
@@ -7800,6 +7828,41 @@ class StreamSessionServiceTest {
         .containsExactly("480p", "360p");
   }
 
+  @Test
+  @DisplayName("Should list every lower variant when the probe does not know the copy's bitrate")
+  void shouldListEveryLowerVariantWhenTheProbeDoesNotKnowTheCopysBitrate() {
+    probeResults.setDefaultProbe(defaultProbeBuilder().bitrate(0L).build());
+
+    var session = createSession(seedMediaFile().getId(), UUID.randomUUID(), defaultOptions());
+
+    assertThat(session.getTranscodeDecision().transcodeMode()).isEqualTo(TranscodeMode.REMUX);
+    assertThat(session.getVariants())
+        .extracting(QualityVariant::label)
+        .containsExactly("720p", "480p", "360p");
+  }
+
+  // The 2.95 Mb/s copy fits a maximum of 3.72 Mb/s beside its 768 kb/s E-AC-3. The variants share
+  // that audio (ADR 0043), so 3 Mb/s 720p costs too much. It would fit beside the 640 kb/s step.
+  @Test
+  @DisplayName(
+      "Should leave out a lower variant when it fits the maximum bitrate only beside a lower audio"
+          + " step than the copy's")
+  void shouldLeaveOutALowerVariantWhenItFitsTheMaximumBitrateOnlyBesideALowerAudioStep() {
+    var session =
+        createCopySessionWithSurroundOpus(
+            surroundOpusSource()
+                .options(autoOptions().maxBitrate(3_720_000).build())
+                .videoBitrate(OptionalLong.of(2_950_000L))
+                .build());
+
+    assertThat(session.getTranscodeDecision().transcodeMode())
+        .isEqualTo(TranscodeMode.AUDIO_TRANSCODE);
+    assertThat(session.getTranscodeDecision().audioDecision().bitrate()).isEqualTo(768_000L);
+    assertThat(session.getVariants())
+        .extracting(QualityVariant::label)
+        .containsExactly("480p", "360p");
+  }
+
   // The 1080p tier's bitrate is far below this copy's, but a second 1080p picture gives the player
   // nothing smaller to switch to (ADR 0050).
   @Test
@@ -7885,6 +7948,15 @@ class StreamSessionServiceTest {
     // The encode reads from the last keyframe at least half a second before 12 s, not from the
     // copy's keyframe at 12 s.
     assertThat(lower.keyframeSeekPosition()).contains(Duration.ofSeconds(10));
+  }
+
+  @Test
+  @DisplayName("Should read a lower variant from the source's start when it starts at segment zero")
+  void shouldReadALowerVariantFromTheSourcesStartWhenItStartsAtSegmentZero() {
+    var lower = firstLowerVariantJobFor("480p", "480p/segment0.m4s");
+
+    assertThat(lower.keyframeSeekPosition()).isEmpty();
+    assertThat(lower.readFromLastKeyframePresentingAtOrBefore()).isEmpty();
   }
 
   // At the 6 s period, keyframes 10 s apart open the copy's segments at 0, 10, 20, 30 and 40 s, so
