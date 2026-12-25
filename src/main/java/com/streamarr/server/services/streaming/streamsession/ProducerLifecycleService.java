@@ -547,7 +547,7 @@ public class ProducerLifecycleService {
                   .build();
           offered(request)
               .map(VariantMedia::session)
-              .ifPresent(StreamSession::playerRequestedASegment);
+              .ifPresent(StreamSession::stopWaitingForItsPlayer);
           startRequestedVariant(request, lookup);
           return request;
         });
@@ -639,7 +639,7 @@ public class ProducerLifecycleService {
     return withSessionVariants(
         registration,
         lookup -> {
-          runtimeRegistry.find(registration).ifPresent(StreamSession::playerRequestedASegment);
+          runtimeRegistry.find(registration).ifPresent(StreamSession::stopWaitingForItsPlayer);
           var request =
               SegmentRequest.builder()
                   .registration(registration)

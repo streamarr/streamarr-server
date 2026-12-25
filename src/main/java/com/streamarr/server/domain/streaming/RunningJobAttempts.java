@@ -77,8 +77,8 @@ abstract class RunningJobAttempts {
     waitsForItsPlayer.set(true);
   }
 
-  /** The player requested a segment, whether the server stores it or has to produce it. */
-  public void playerRequestedASegment() {
+  /** The player is back: it requested a segment, stored or not. */
+  public void stopWaitingForItsPlayer() {
     waitsForItsPlayer.set(false);
   }
 
