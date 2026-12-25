@@ -586,7 +586,7 @@ class LowerVariantsInTheCopysRangeTest {
         rig.lifecycle()
             .prepareRequestedVariant(registration, StreamSession.defaultVariant(), "segment0.m4s");
 
-    assertThat(lowerVariantRecovery).isEqualTo(RecoveryResult.EXHAUSTED);
+    assertThat(lowerVariantRecovery).isEqualTo(RecoveryResult.FAILED_TERMINALLY);
     assertThat(rig.lifecycle().recoverResolved(copyRequest).result())
         .isEqualTo(RecoveryResult.WAITING);
   }
