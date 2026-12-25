@@ -14,6 +14,7 @@ import com.streamarr.server.services.streaming.PlaybackAuthorityGate;
 import com.streamarr.server.services.streaming.RuntimeStreamSessionRegistry;
 import com.streamarr.server.services.streaming.SegmentFolderSpace;
 import com.streamarr.server.services.streaming.SegmentStore;
+import com.streamarr.server.services.streaming.StreamUrlLimit;
 import com.streamarr.server.services.streaming.StreamingService;
 import com.streamarr.server.services.streaming.UnservedSegments;
 import com.streamarr.server.services.streaming.decision.QualityLadderService;
@@ -54,18 +55,22 @@ import org.springframework.context.annotation.Configuration;
 public class StreamingConfig {
 
   @Bean
+  public StreamUrlLimit streamUrlLimit(
+      SignedDecisionsService signedDecisions, ServerProperties serverProperties) {
+    return new StreamRequestSizeLimit(
+        signedDecisions, () -> serverProperties.getMaxHttpRequestHeaderSize().toBytes());
+  }
+
+  @Bean
   public PlaybackSessionService playbackSessionService(
       StreamingService streamingService,
-      SignedDecisionsService signedDecisions,
-      ServerProperties serverProperties,
+      StreamUrlLimit streamUrlLimit,
       PlaybackAuthorityGate authorityGate,
       StreamingProperties properties,
       ApplicationEventPublisher eventPublisher) {
     return PlaybackSessionService.builder()
         .streamingService(streamingService)
-        .streamUrlLimit(
-            new StreamRequestSizeLimit(
-                signedDecisions, () -> serverProperties.getMaxHttpRequestHeaderSize().toBytes()))
+        .streamUrlLimit(streamUrlLimit)
         .eventPublisher(eventPublisher)
         .authorityGate(authorityGate)
         .maximumFormatAttempts(properties.maxFormatAttempts())
@@ -222,6 +227,7 @@ public class StreamingConfig {
       ProducerLifecycleService producerLifecycleService,
       SegmentDeliveryCoordinator segmentDeliveryCoordinator,
       UploadBudget uploadBudget,
+      StreamUrlLimit streamUrlLimit,
       MeterRegistry meterRegistry,
       ServerSettingsService serverSettingsService,
       UnservedSegments unservedSegments,
@@ -239,6 +245,7 @@ public class StreamingConfig {
         .producerLifecycle(producerLifecycleService)
         .deliveryCoordinator(segmentDeliveryCoordinator)
         .uploadBudget(uploadBudget)
+        .streamUrlLimit(streamUrlLimit)
         .meterRegistry(meterRegistry)
         .serverSettings(serverSettingsService)
         .unservedSegments(unservedSegments)

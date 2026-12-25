@@ -61,6 +61,7 @@ import com.streamarr.server.fixtures.VideoPlaybackFactsFixture;
 import com.streamarr.server.properties.StreamingProperties;
 import com.streamarr.server.services.mutation.Outcome;
 import com.streamarr.server.services.serversettings.ServerSettingsService;
+import com.streamarr.server.services.streaming.StreamUrlLimit;
 import com.streamarr.server.services.streaming.WorkerVerifiedCodecFamilies;
 import com.streamarr.server.services.streaming.decision.QualityLadderService;
 import com.streamarr.server.services.streaming.decision.TranscodeDecisionService;
@@ -87,6 +88,7 @@ import java.util.concurrent.Executor;
 import java.util.stream.Collectors;
 import java.util.stream.Stream;
 import lombok.Getter;
+import lombok.Setter;
 
 /**
  * One server whose Auto copies list encoded lower variants, through the real transcode decision,
@@ -125,6 +127,7 @@ final class LowerVariantPlayback {
   @Getter
   private final ServerSettingsService settings = ServerSettingsFixture.defaultServerSettings();
 
+  @Setter private StreamUrlLimit streamUrlLimit = _ -> true;
   private final ServerUploadBudget uploadBudget;
   private final SubtitleTrackSwitcher subtitles;
 
@@ -178,6 +181,7 @@ final class LowerVariantPlayback {
     return streamSessionServiceBuilder()
         .serverSettings(settings)
         .uploadBudget(uploadBudget)
+        .streamUrlLimit(session -> streamUrlLimit.admits(session))
         .mediaFileRepository(mediaFiles)
         .connectedWorkers(workers)
         .segmentStore(segments)
