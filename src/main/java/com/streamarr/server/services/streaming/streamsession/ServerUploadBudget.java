@@ -193,11 +193,12 @@ public class ServerUploadBudget implements UploadBudget {
     var averages = new HashMap<>(otherInstances.countedBitrates());
     averages.putAll(countedHere);
     averages.remove(session.getPlaybackSessionId());
-    return averages.values().stream().mapToLong(Long::longValue).sum();
+    // The average of a damaged file can reach the largest long. A sum of doubles stays there too.
+    return (long) averages.values().stream().mapToDouble(Long::doubleValue).sum();
   }
 
   private double internetStreamsBitrate() {
-    return (double) activeStreams(NetworkRoute.INTERNET).mapToLong(this::requestedAverage).sum();
+    return activeStreams(NetworkRoute.INTERNET).mapToDouble(this::requestedAverage).sum();
   }
 
   private Stream<StreamSession> activeStreams(NetworkRoute route) {
