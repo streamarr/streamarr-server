@@ -102,6 +102,8 @@ preferences and the issue of a LINK invitation follow this order, with these exc
 - Account transfer that ends access revokes Devices after it locked sessions.
 - Password change and the issue of a LINK invitation lock a Household late, through the
   foreign key of a row that they insert.
+- Account transfer and Account deletion lock the Accounts that they tell about an ended
+  share or offer, `FOR SHARE`, after they locked shares and sessions.
 
 No other identity writer follows it yet. Two of them, or one of them and a writer above,
 can still deadlock.
