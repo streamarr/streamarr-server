@@ -153,7 +153,9 @@ sealed interface CurrentFormatAttempt {
 
       var named =
           new PlayingChoice(
-              choice.playbackChoice(), Optional.of(PlaybackFormatChange.HDR_NOT_KEPT));
+              choice.playbackChoice(),
+              Optional.of(PlaybackFormatChange.HDR_NOT_KEPT),
+              streamSession.uploadBudgetCause());
       return toBuilder().choice(named).encodeChoice(named).build();
     }
 

@@ -15,6 +15,7 @@ import com.streamarr.server.domain.streaming.ProbeError;
 import com.streamarr.server.domain.streaming.ReplacementAudioTrack;
 import com.streamarr.server.domain.streaming.SourceContainer;
 import com.streamarr.server.domain.streaming.TranscodeMode;
+import com.streamarr.server.domain.streaming.UploadBudgetCause;
 import com.streamarr.server.domain.streaming.UploadBudgetUse;
 import com.streamarr.server.domain.streaming.VideoQuality;
 import com.streamarr.server.domain.streaming.VideoRange;
@@ -91,6 +92,12 @@ public final class PlaybackSessionMessages {
             message.setFormatChange(
                 toProtobuf(change, PlaybackSessionProto.PlaybackFormatChange.class)));
     details
+        .formatChangeCause()
+        .ifPresent(budget ->
+            message.setFormatChangeCause(
+                PlaybackSessionProto.UploadBudgetCause.newBuilder()
+                    .setInternetUploadMegabitsPerSecond(budget.internetUploadMegabitsPerSecond())));
+    details
         .trackSwitchFailure()
         .ifPresent(track ->
             message.setTrackSwitchFailure(
@@ -118,6 +125,7 @@ public final class PlaybackSessionMessages {
         .requestedChoice(quality(message.getRequestedChoice()))
         .playbackChoice(quality(message.getPlaybackChoice()))
         .formatChange(fromProtobuf(message.getFormatChange(), PlaybackFormatChange.class))
+        .formatChangeCause(formatChangeCause(message))
         .offeredChoices(each(message.getOfferedChoicesList(), PlaybackSessionMessages::quality))
         .imageSubtitleTracks(
             each(message.getImageSubtitleTracksList(), PlaybackSessionMessages::imageTrack))
@@ -125,6 +133,16 @@ public final class PlaybackSessionMessages {
         .decisions(each(message.getDecisionsList(), PlaybackDecisionMessages::fromMessage))
         .trackSwitchFailure(fromProtobuf(message.getTrackSwitchFailure(), SwitchedTrack.class))
         .build();
+  }
+
+  private static Optional<UploadBudgetCause> formatChangeCause(
+      PlaybackSessionProto.PlaybackSession message) {
+    if (!message.hasFormatChangeCause()) {
+      return Optional.empty();
+    }
+
+    return Optional.of(
+        new UploadBudgetCause(message.getFormatChangeCause().getInternetUploadMegabitsPerSecond()));
   }
 
   private static PlaybackSessionDetails.FormatAttempt formatAttempt(
