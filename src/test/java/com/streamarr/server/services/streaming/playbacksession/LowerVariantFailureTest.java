@@ -25,6 +25,7 @@ import com.streamarr.server.domain.streaming.VideoQuality;
 import com.streamarr.server.fakes.FakeCreatingStreamingService;
 import com.streamarr.server.services.mutation.Outcome;
 import com.streamarr.server.services.streaming.CreateStreamSessionCommand;
+import com.streamarr.server.services.streaming.CreateStreamSessionRejection;
 import com.streamarr.server.services.streaming.PlaybackDecision;
 import com.streamarr.server.services.streaming.events.CopiedStreamsWithoutSamplesEvent;
 import com.streamarr.server.services.streaming.events.RequestedVariantHardwareEncoderFailedEvent;
@@ -530,6 +531,29 @@ class LowerVariantFailureTest {
 
     assertThat(switched).isInstanceOf(Outcome.Accepted.class);
     assertThatTheCopyAlonePlaysTheFrenchTrack(first);
+  }
+
+  // The client had its answer, so the playback session tells it that the switch failed (ADR 0106).
+  @Test
+  @DisplayName(
+      "Should play the earlier track and name the audio control when the copy alone is refused after"
+          + " a lower variant of the switch's stream session fails")
+  void shouldNameTheAudioControlWhenTheCopyAloneOfAStartingSwitchIsRefused() {
+    copiesTheSource = false;
+    var first = accepted(playback.start(start));
+    copiesTheSource = true;
+    var switched = accepted(playback.switchAudioTrack(switchOf(first, FRENCH_AUDIO)));
+    streams.rejectNextCreation(new CreateStreamSessionRejection.TranscodeCapacityUnavailable());
+
+    playback.onTerminalTranscodeFailure(terminalFailureOf(LOWER_VARIANT, sessionOf(switched)));
+
+    var after = snapshotOf(first);
+    assertThat(commands)
+        .extracting(CreateStreamSessionCommand::withoutLowerVariants)
+        .containsExactly(false, false, true, false);
+    assertThat(commands.getLast().audioTrackPosition()).isEmpty();
+    assertThat(after.trackSwitchFailure()).contains(SwitchedTrack.AUDIO);
+    assertThat(streams.getAllSessions()).containsExactly(sessionOf(after));
   }
 
   private void assertThatTheCopyAlonePlaysTheFrenchTrack(PlaybackSessionSnapshot first) {

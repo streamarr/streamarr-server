@@ -22,6 +22,8 @@ record OpenTrackSwitch(
     @NonNull StreamSessionRegistration replaced,
     @NonNull PlannedStreamSession planned,
     @NonNull Stage stage,
+    // Its first stream session started, and the planned one continues that one.
+    boolean continued,
     // Its stream session started without the track, although it plays.
     boolean trackMissing,
     boolean answered) {
@@ -206,7 +208,7 @@ record OpenTrackSwitch(
       return this;
     }
 
-    return toBuilder().planned(continuation).build();
+    return toBuilder().planned(continuation).continued(true).build();
   }
 
   /**
