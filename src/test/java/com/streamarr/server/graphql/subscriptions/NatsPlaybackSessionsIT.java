@@ -2,6 +2,7 @@ package com.streamarr.server.graphql.subscriptions;
 
 import static com.streamarr.server.fixtures.PlaybackSessionDetailsFixture.hlsStreamSessionDetailsBuilder;
 import static com.streamarr.server.fixtures.PlaybackSessionDetailsFixture.playbackSessionDetailsBuilder;
+import static com.streamarr.server.support.ServerSettingsTestSupport.resetServerSettings;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.awaitility.Awaitility.await;
 
@@ -13,6 +14,7 @@ import com.streamarr.server.domain.media.MediaFileStatus;
 import com.streamarr.server.domain.media.Movie;
 import com.streamarr.server.domain.streaming.PlaybackAuthority;
 import com.streamarr.server.domain.streaming.TranscodeFailure;
+import com.streamarr.server.domain.streaming.UploadBudgetUse;
 import com.streamarr.server.fixtures.LibraryFixtureCreator;
 import com.streamarr.server.fixtures.NatsServerContainer;
 import com.streamarr.server.fixtures.NatsTraffic;
@@ -43,6 +45,7 @@ import java.util.List;
 import java.util.Set;
 import java.util.UUID;
 import java.util.concurrent.TimeoutException;
+import org.jooq.DSLContext;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
@@ -77,7 +80,7 @@ class NatsPlaybackSessionsIT extends AbstractIntegrationTest {
       currentFormatAttempt {
         __typename
         ... on ReadyPlaybackFormatAttempt {
-          streamSession { id ... on HlsStreamSession { streamUrl } }
+          streamSession { id uploadBudgetUse ... on HlsStreamSession { streamUrl } }
         }
       }
       """;
@@ -93,6 +96,7 @@ class NatsPlaybackSessionsIT extends AbstractIntegrationTest {
   @Autowired private PlaybackSessionService playbackSessions;
   @Autowired private ApplicationEventPublisher events;
   @Autowired private TransactionTemplate transactions;
+  @Autowired private DSLContext dsl;
   private final List<GraphQlTransportWsTestClient> sockets = new ArrayList<>();
   private final List<String> openPlaybacks = new ArrayList<>();
   private final List<AuthTestSupport.TestIdentity> outsiders = new ArrayList<>();
@@ -124,6 +128,7 @@ class NatsPlaybackSessionsIT extends AbstractIntegrationTest {
     otherProcess.close();
     http.close();
     activeSubscriptions.awaitNoneActive();
+    resetServerSettings(dsl);
     outsiders.forEach(auth::deleteIdentity);
     auth.deleteIdentity(viewer);
   }
@@ -323,6 +328,52 @@ class NatsPlaybackSessionsIT extends AbstractIntegrationTest {
 
     socket.complete("second");
     await().atMost(BOUND).until(() -> server.subscriptionsOn(subject) == 0);
+  }
+
+  @Test
+  @DisplayName(
+      "Should deliver the new use of the upload budget when a ServerAdmin turns the budget on and"
+          + " off at the server instance that holds the playback session")
+  void shouldDeliverTheNewUploadBudgetUseWhenTheBudgetTurnsOnAndOffHere() {
+    var socket = follow(UUID.fromString(startPlayback(savedMovieFile())), CHANGED);
+
+    changeUploadBudget("20");
+    awaitUploadBudgetUse(socket, UploadBudgetUse.COUNTED);
+
+    changeUploadBudget("null");
+    awaitUploadBudgetUse(socket, UploadBudgetUse.BUDGET_OFF);
+  }
+
+  private void changeUploadBudget(String megabitsPerSecond) {
+    var serverAdmin = auth.createAdminIdentity();
+    outsiders.add(serverAdmin);
+    var changed =
+        http.execute(
+            auth.accountBearer(serverAdmin),
+            """
+            mutation {
+              changeUploadBudget(input: {internetUploadMegabitsPerSecond: %s}) {
+                uploadBudgetSetting { internetUploadMegabitsPerSecond }
+              }
+            }
+            """
+                .formatted(megabitsPerSecond));
+    assertThat(
+            changed.at(
+                "/data/changeUploadBudget/uploadBudgetSetting/internetUploadMegabitsPerSecond"))
+        .as("the saved setting in %s", changed)
+        .hasToString(megabitsPerSecond);
+  }
+
+  private static void awaitUploadBudgetUse(
+      GraphQlTransportWsTestClient socket, UploadBudgetUse expected) {
+    var use = "";
+    while (!expected.name().equals(use)) {
+      use =
+          changeIn(socket.nextMessageFor(CHANGED))
+              .at("/currentFormatAttempt/streamSession/uploadBudgetUse")
+              .asString();
+    }
   }
 
   private enum SkippedMessage {

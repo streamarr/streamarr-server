@@ -28,6 +28,7 @@ import com.streamarr.server.services.streaming.local.SegmentFolderLeftovers;
 import com.streamarr.server.services.streaming.playbacksession.PlaybackSessionService;
 import com.streamarr.server.services.streaming.playbacksession.ReplacementSubtitleTracks;
 import com.streamarr.server.services.streaming.playbacksession.SubtitleExtractionAnnouncer;
+import com.streamarr.server.services.streaming.playbacksession.UploadBudgetUseAnnouncer;
 import com.streamarr.server.services.streaming.playlist.UploadBudget;
 import com.streamarr.server.services.streaming.probe.PlaybackProbeService;
 import com.streamarr.server.services.streaming.signed.SignedDecisionsService;
@@ -178,6 +179,20 @@ public class StreamingConfig {
     return SubtitleExtractionAnnouncer.builder()
         .playbackSessions(playbackSessions)
         .replacementTracks(replacementTracks)
+        .eventPublisher(eventPublisher)
+        .containedFailures(containedFailures)
+        .build();
+  }
+
+  @Bean
+  public UploadBudgetUseAnnouncer uploadBudgetUseAnnouncer(
+      ServerSettingsService serverSettings,
+      PlaybackSessionService playbackSessions,
+      ApplicationEventPublisher eventPublisher,
+      ContainedFailureMetrics containedFailures) {
+    return UploadBudgetUseAnnouncer.builder()
+        .serverSettings(serverSettings)
+        .playbackSessions(playbackSessions)
         .eventPublisher(eventPublisher)
         .containedFailures(containedFailures)
         .build();

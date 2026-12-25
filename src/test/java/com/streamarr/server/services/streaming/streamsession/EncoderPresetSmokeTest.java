@@ -105,7 +105,8 @@ class EncoderPresetSmokeTest {
     serverSettings =
         new ServerSettingsService(
             new FakeAuthorizationService(accountScopedBuilder().build()),
-            new FakeServerSettingsRepository());
+            new FakeServerSettingsRepository(),
+            _ -> {});
     var jobAttemptPauser =
         jobAttemptPauserBuilder()
             .jobAttemptControl(transcodeExecutor)

@@ -324,7 +324,9 @@ class SessionReaperDiskPressureTest {
     reaperBuilderReading(new StoredSegmentBytes(segmentFolder))
         .serverSettings(
             new ServerSettingsService(
-                new FakeAuthorizationService(accountScopedBuilder().build()), missingSettings))
+                new FakeAuthorizationService(accountScopedBuilder().build()),
+                missingSettings,
+                _ -> {}))
         .build()
         .reapSessions();
 

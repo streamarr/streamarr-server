@@ -9,10 +9,12 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import com.streamarr.server.domain.streaming.EncoderPreset;
 import com.streamarr.server.domain.streaming.EncoderPresetChoice;
 import com.streamarr.server.exceptions.ServerSettingsMissingException;
+import com.streamarr.server.fakes.CapturingEventPublisher;
 import com.streamarr.server.fakes.FakeAuthorizationService;
 import com.streamarr.server.fakes.FakeServerSettingsRepository;
 import com.streamarr.server.services.auth.AuthenticatedIdentity;
 import com.streamarr.server.services.authorization.Intent;
+import com.streamarr.server.services.events.serversettings.UploadBudgetChangedEvent;
 import java.time.Duration;
 import java.util.Optional;
 import org.junit.jupiter.api.DisplayName;
@@ -32,8 +34,9 @@ class ServerSettingsServiceTest {
       new FakeAuthorizationService(identity);
   private final FakeServerSettingsRepository serverSettingsRepository =
       new FakeServerSettingsRepository();
+  private final CapturingEventPublisher events = new CapturingEventPublisher();
   private final ServerSettingsService serverSettingsService =
-      new ServerSettingsService(authorizationService, serverSettingsRepository);
+      new ServerSettingsService(authorizationService, serverSettingsRepository, events);
 
   @Test
   @DisplayName("Should resolve Automatic per codec when no ServerAdmin has changed the setting")
@@ -268,6 +271,15 @@ class ServerSettingsServiceTest {
 
     assertThat(rejectionOf(outcome)).isEqualTo(new ChangeUploadBudgetRejection.OutOfRange());
     assertThat(serverSettingsService.uploadBudget().streamShareBitsPerSecond()).isEmpty();
+    assertThat(events.getEventsOfType(Object.class)).isEmpty();
+  }
+
+  @Test
+  @DisplayName("Should announce the change when a ServerAdmin saves the upload budget")
+  void shouldAnnounceTheChangeWhenAServerAdminSavesTheUploadBudget() {
+    accepted(serverSettingsService.changeUploadBudget(identity, Optional.of(20)));
+
+    assertThat(events.getEventsOfType(UploadBudgetChangedEvent.class)).hasSize(1);
   }
 
   @Test
