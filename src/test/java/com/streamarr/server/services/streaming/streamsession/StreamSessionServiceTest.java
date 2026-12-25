@@ -9850,6 +9850,33 @@ class StreamSessionServiceTest {
         .containsExactly("480p", "360p");
   }
 
+  @Test
+  @DisplayName(
+      "Should keep the running variant in the playlist when every variant that the upload budget"
+          + " keeps failed on its hardware encoder")
+  void shouldKeepTheRunningVariantInThePlaylistWhenEveryKeptVariantFailedOnItsHardwareEncoder() {
+    // The player switches to 720p. The hardware encoders of the left 480p and of 360p, which an
+    // initialization request started, fail before 720p's first segment stops both. 80% of 10 Mb/s
+    // then leaves 3 Mb/s beside the active copy, which keeps only 480p and 360p.
+    var session = playFirstListedEncodeBesideAnActiveCopy();
+    var registration = session.getRegistration();
+    producerLifecycle.prepareRequestedVariant(registration, "720p", "720p/segment1.m4s");
+    producerLifecycle.prepareRequestedVariant(registration, "360p", "360p/init.mp4");
+    transcodeExecutor.failHardwareEncoder(registration, "480p");
+    transcodeExecutor.failHardwareEncoder(registration, "360p");
+    segmentStore.addSegment(registration, "720p/segment1.m4s", new byte[] {1});
+    assertThat(coordinator.deliver(registration, "720p", "720p/segment1.m4s"))
+        .isInstanceOf(SegmentDelivery.Ready.class);
+    assertThat(session.getVariantHandles()).containsOnlyKeys("720p");
+
+    setInternetUploadMegabitsPerSecond(10);
+
+    assertThat(listedVariants(session))
+        .containsExactly(
+            "480p/stream.m3u8", "1080p/stream.m3u8", "720p/stream.m3u8", "360p/stream.m3u8");
+    assertThat(withheldVariants()).isZero();
+  }
+
   // The player plays the encode's first-listed 480p beside a copy that counts at 5 Mb/s. Its
   // initialization request started 360p, whose hardware encoder failed, and its next request of
   // 480p stopped 360p.
