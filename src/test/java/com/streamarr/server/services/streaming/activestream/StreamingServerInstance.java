@@ -13,8 +13,10 @@ import com.google.protobuf.InvalidProtocolBufferException;
 import com.streamarr.instances.v1.ActiveStreamsSnapshotProto.ActiveStreamsSnapshot;
 import com.streamarr.server.domain.media.MediaFile;
 import com.streamarr.server.domain.media.MediaFileStatus;
+import com.streamarr.server.domain.streaming.ExecutionTargetId;
 import com.streamarr.server.domain.streaming.StreamSession;
 import com.streamarr.server.domain.streaming.StreamingOptions;
+import com.streamarr.server.domain.streaming.TranscodeStatus;
 import com.streamarr.server.domain.streaming.UploadBudgetUse;
 import com.streamarr.server.domain.streaming.VideoQuality;
 import com.streamarr.server.fakes.CapturingEventPublisher;
@@ -38,6 +40,7 @@ import com.streamarr.server.services.streaming.playbacksession.PlaybackSessionSe
 import com.streamarr.server.services.streaming.playbacksession.StartPlaybackSessionCommand.StartPlaybackSessionCommandBuilder;
 import com.streamarr.server.services.streaming.playbacksession.UploadBudgetUseAnnouncer;
 import com.streamarr.server.services.streaming.playlist.HlsPlaylistService;
+import com.streamarr.server.services.streaming.segment.SegmentNames;
 import com.streamarr.server.services.streaming.streamsession.RecoveryResult;
 import com.streamarr.server.services.streaming.streamsession.ServerUploadBudget;
 import io.micrometer.core.instrument.simple.SimpleMeterRegistry;
@@ -202,6 +205,22 @@ final class StreamingServerInstance {
   void suspend(StreamSession session) {
     assertThat(rig.lifecycle().suspendIfLastAccessedBefore(session.getRegistration(), Instant.MAX))
         .isTrue();
+  }
+
+  /** The variant's job attempt ends, and no worker takes a replacement attempt. */
+  void exhaust(StreamSession session, String variant) {
+    var registration = session.getRegistration();
+    var request =
+        rig.lifecycle()
+            .prepareRequestedVariant(
+                registration,
+                variant,
+                SegmentNames.storedSegmentName(variant, SegmentNames.INITIALIZATION_SEGMENT_NAME));
+    workers.markDead(session.getStreamSessionId(), variant);
+    workers.refuseTarget(ExecutionTargetId.LOCAL);
+    rig.lifecycle().recoverResolved(request);
+    assertThat(session.getVariantHandle(variant).orElseThrow().status())
+        .isEqualTo(TranscodeStatus.FAILED);
   }
 
   /** The player asks for a segment that is not stored, so the server starts a job attempt again. */

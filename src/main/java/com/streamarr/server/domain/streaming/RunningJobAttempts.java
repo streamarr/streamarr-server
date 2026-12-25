@@ -69,10 +69,16 @@ abstract class RunningJobAttempts {
     getVariantHandles().keySet().forEach(label -> runningJobAttempt(label).suspend());
   }
 
+  /**
+   * Whether a variant waits for the player to resume it and every other one waits too or failed. A
+   * suspension leaves a failed variant as it is.
+   */
   public boolean isSuspended() {
-    var handles = getVariantHandles();
-    return !handles.isEmpty()
-        && handles.values().stream().allMatch(h -> h.status() == TranscodeStatus.SUSPENDED);
+    var statuses = getVariantHandles().values().stream().map(TranscodeHandle::status).toList();
+    return statuses.contains(TranscodeStatus.SUSPENDED)
+        && statuses.stream()
+            .allMatch(
+                status -> status == TranscodeStatus.SUSPENDED || status == TranscodeStatus.FAILED);
   }
 
   public boolean hasActiveTranscodes() {
