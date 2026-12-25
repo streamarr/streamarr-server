@@ -177,6 +177,7 @@ A dashboard combines these across server instances with the maximum, not the sum
 Their samples can differ for a while, because each server instance counts the scan table on its own schedule and receives a worker's capacity changes over its own worker session.
 A server instance can also withdraw a worker's encoder on its own worker session only, so the maximum of `streamarr.streaming.missing_encoder` for a worker and codec family means that at least one server instance reports that encoder missing.
 Sum only the counts that each server instance holds alone, such as `streamarr.streaming.playback_slots_in_use` and `streamarr.probes.running`, and keep their `worker` and `kind` tags.
+The upload budget counts the streams of every server instance, so compare the sum of `streamarr.streaming.internet_streams_bitrate` with the share.
 
 The `observability` profile exports these metrics to the OpenTelemetry collector, as the observability section of `docs/dev-setup.adoc` describes.
 Under Docker Compose, Prometheus stores them, as <<_docker_compose>> describes.

@@ -3187,6 +3187,7 @@ class SegmentDeliveryCoordinatorTest {
             .serverSettings(settings)
             .runtimeRegistry(runtimeRegistry)
             .producerLifecycle(lifecycle)
+            .otherInstances(Map::of)
             .properties(properties)
             .meterRegistry(new SimpleMeterRegistry())
             .build();

@@ -281,6 +281,11 @@ Each server instance keeps the newest snapshot of every other instance and drops
 The `activeStreams` query and subscription read the instance's own streams and the kept snapshots.
 A playback session that the instance plays itself wins over a copy in another instance's snapshot.
 
+Server instances share one upload budget through the same snapshots (`ServerUploadBudget`).
+Each active stream carries the average bitrate that its playback session counts, or none when it counts nothing.
+The budget for a stream session counts every other playback session once: as the instance plays it, or else at the highest bitrate in the kept snapshots.
+Without NATS, the budget counts the instance's own streams alone.
+
 See https://github.com/streamarr/streamarr-adr/blob/main/adr/0010-spring-application-events.adoc[ADR 0010] for full rationale.
 
 === Library Watcher Messages
