@@ -39,14 +39,18 @@ import com.streamarr.server.domain.media.Image;
 import com.streamarr.server.domain.media.ImageEntityType;
 import com.streamarr.server.domain.media.ImageSize;
 import com.streamarr.server.domain.media.ImageType;
+import com.streamarr.server.domain.visibility.ContentVisibilityPolicy.RatingCeiling;
 import com.streamarr.server.exceptions.ImageProcessingException;
 import com.streamarr.server.exceptions.ImageStorageException;
+import com.streamarr.server.fakes.FakeAuthorizationService;
 import com.streamarr.server.fakes.FakeImageRepository;
+import com.streamarr.server.fakes.FakeTitleCertificationRepository;
 import com.streamarr.server.fixtures.AmbientArtworkFixture;
 import com.streamarr.server.properties.ImageProperties;
 import com.streamarr.server.services.artwork.events.ArtworkResultsStoredEvent;
 import com.streamarr.server.services.auth.AuthenticatedIdentity;
 import com.streamarr.server.services.metadata.ImageVariantService;
+import com.streamarr.server.services.visibility.TitleVisibilityService;
 import io.micrometer.core.instrument.Counter;
 import io.micrometer.core.instrument.simple.SimpleMeterRegistry;
 import java.awt.Color;
@@ -455,6 +459,26 @@ class ImageServiceTest {
     var result = imageService.findById(viewer, UUID.randomUUID());
 
     assertThat(result).isEmpty();
+  }
+
+  @Test
+  @DisplayName("Should read as many certifications as for a hidden title when the id is unknown")
+  void shouldReadAsManyCertificationsAsForHiddenTitleWhenIdIsUnknown() {
+    var authorization = new FakeAuthorizationService(viewer);
+    authorization.limitTitlesTo(new RatingCeiling(10, "US"));
+    var certifications = new FakeTitleCertificationRepository();
+    var restricted =
+        imageServiceBuilder()
+            .imageRepository(imageRepository)
+            .titleVisibility(new TitleVisibilityService(authorization, certifications))
+            .build();
+    var hidden = imageRepository.save(imageBuilder(UUID.randomUUID()).build());
+
+    assertThat(restricted.findById(viewer, hidden.getId())).isEmpty();
+    assertThat(certifications.getReadCount()).isEqualTo(1);
+
+    assertThat(restricted.findById(viewer, UUID.randomUUID())).isEmpty();
+    assertThat(certifications.getReadCount()).isEqualTo(2);
   }
 
   @Test

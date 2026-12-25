@@ -22,11 +22,17 @@ public class RatingService {
 
   /** Empty for an id without a rating, and for a rating of a movie hidden from the Profile. */
   public Optional<Rating> findById(AuthenticatedIdentity identity, UUID ratingId) {
-    return ratingRepository.findById(ratingId).filter(rating -> isVisible(identity, rating));
-  }
+    var rating = ratingRepository.findById(ratingId);
+    if (rating.isPresent() && rating.get().getMovie() == null) {
+      return rating;
+    }
 
-  private boolean isVisible(AuthenticatedIdentity identity, Rating rating) {
-    return rating.getMovie() == null
-        || titleVisibility.mayLookUp(identity, rating.getMovie().getId());
+    // An unknown id runs the same check, so the time of an answer does not tell of a hidden movie.
+    var movieId = rating.map(found -> found.getMovie().getId()).orElse(ratingId);
+    if (!titleVisibility.mayLookUp(identity, movieId)) {
+      return Optional.empty();
+    }
+
+    return rating;
   }
 }

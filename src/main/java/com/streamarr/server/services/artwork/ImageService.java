@@ -308,12 +308,18 @@ public class ImageService {
 
   /** Empty for an id without an image, and for an image of a title hidden from the Profile. */
   public Optional<Image> findById(AuthenticatedIdentity identity, UUID imageId) {
-    return imageRepository.findById(imageId).filter(image -> isVisible(identity, image));
-  }
+    var image = imageRepository.findById(imageId);
+    if (image.isPresent() && !image.get().getEntityType().isTitle()) {
+      return image;
+    }
 
-  private boolean isVisible(AuthenticatedIdentity identity, Image image) {
-    return !image.getEntityType().isTitle()
-        || titleVisibility.mayLookUp(identity, image.getEntityId());
+    // An unknown id runs the same check, so the time of an answer does not tell of a hidden title.
+    var titleId = image.map(Image::getEntityId).orElse(imageId);
+    if (!titleVisibility.mayLookUp(identity, titleId)) {
+      return Optional.empty();
+    }
+
+    return image;
   }
 
   public List<Image> findByEntity(UUID entityId, ImageEntityType entityType) {
