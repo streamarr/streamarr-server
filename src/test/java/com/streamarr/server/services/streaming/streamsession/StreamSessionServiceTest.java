@@ -8392,23 +8392,25 @@ class StreamSessionServiceTest {
 
   @Test
   @DisplayName(
-      "Should keep the playlist whole when the upload budget turns on after creation and no worker"
-          + " has a free job slot for the variants that the budget keeps")
+      "Should keep the playlist whole when the job attempt of a variant that the budget keeps ended"
+          + " and no worker has a free job slot for one")
   void shouldKeepThePlaylistWholeWhenNoWorkerHasAFreeJobSlotForTheKeptVariants() {
-    // Before the budget turns on, 480p and two other encodes take the workers' 3 job slots. The
-    // budget would then leave out 480p, but 360p could not start.
+    // The budget would keep 480p, which the playlist lists first, and 360p. The job attempt for
+    // 480p ended, and three other encodes took the workers' 3 job slots.
     transcodeExecutor.limitJobSlots(3);
     createSession(seedMediaFile().getId(), UUID.randomUUID(), defaultOptions());
     var session = createEncodeSession();
-    for (var encode = 0; encode < 2; encode++) {
+    transcodeExecutor.markDead(session.getStreamSessionId(), "480p");
+    for (var encode = 0; encode < 3; encode++) {
       accepted(service.createSession(localNetworkEncode()));
     }
 
-    setInternetUploadMegabitsPerSecond(8);
+    setInternetUploadMegabitsPerSecond(10);
 
     assertThat(transcodeExecutor.availableSlots()).isZero();
-
-    assertThat(listedVariants(session)).first().isEqualTo("480p/stream.m3u8");
+    assertThat(listedVariants(session))
+        .containsExactly(
+            "480p/stream.m3u8", "1080p/stream.m3u8", "720p/stream.m3u8", "360p/stream.m3u8");
     assertThat(withheldVariants()).isZero();
   }
 
