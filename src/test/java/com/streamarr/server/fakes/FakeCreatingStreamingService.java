@@ -15,6 +15,7 @@ import com.streamarr.server.services.streaming.CreateStreamSessionCommand;
 import com.streamarr.server.services.streaming.CreateStreamSessionRejection;
 import com.streamarr.server.services.streaming.PlaybackRequest;
 import com.streamarr.server.services.streaming.PlaybackSessionClose;
+import com.streamarr.server.services.streaming.StartRefusals;
 import com.streamarr.server.services.streaming.StreamSessionAccess;
 import com.streamarr.server.services.streaming.StreamingService;
 import java.time.Duration;
@@ -46,6 +47,7 @@ public final class FakeCreatingStreamingService implements StreamingService {
       sessionShape = (_, session) -> session;
   private final Set<UUID> failingEnds = ConcurrentHashMap.newKeySet();
   private Optional<CreateStreamSessionRejection> nextRejection = Optional.empty();
+  private Optional<CreateStreamSessionRejection> everyRejection = Optional.empty();
   private int transcodeSlots = Integer.MAX_VALUE;
 
   public FakeCreatingStreamingService() {
@@ -108,6 +110,11 @@ public final class FakeCreatingStreamingService implements StreamingService {
     nextRejection = Optional.of(rejection);
   }
 
+  /** Refuses every start from now on, as for a file whose title became hidden. */
+  public void refuseEveryStart(CreateStreamSessionRejection rejection) {
+    everyRejection = Optional.of(rejection);
+  }
+
   /**
    * Refuses a stream session that encodes while this many encode already, as a worker with that
    * many transcode slots does. A copy and a direct play hold no slot.
@@ -123,7 +130,8 @@ public final class FakeCreatingStreamingService implements StreamingService {
   @Override
   public Outcome<StreamSession, CreateStreamSessionRejection> createSession(
       CreateStreamSessionCommand command) {
-    var rejection = nextRejection;
+    var once = nextRejection;
+    var rejection = everyRejection.or(() -> once);
     nextRejection = Optional.empty();
     var whileItStarts = whileNextSessionStarts;
     whileNextSessionStarts = () -> {};
@@ -159,6 +167,11 @@ public final class FakeCreatingStreamingService implements StreamingService {
     }
 
     return Outcome.accepted(session);
+  }
+
+  /** The rule by which {@link #refuseEveryStart} refuses. */
+  public StartRefusals startRefusals() {
+    return (_, _) -> everyRejection;
   }
 
   private long encodingStreamSessions() {

@@ -121,9 +121,7 @@ public class StreamSessionService implements StreamingService {
 
     var mediaFileId = command.mediaFileId();
     var mediaFile =
-        mediaFileRepository
-            .findById(mediaFileId)
-            .filter(file -> titleVisibility.mayPlay(identity, file));
+        titleVisibility.findStartableFile(identity, mediaFileId, mediaFileRepository::findById);
     if (mediaFile.isEmpty()) {
       return Outcome.rejected(new CreateStreamSessionRejection.MediaFileNotFound(mediaFileId));
     }

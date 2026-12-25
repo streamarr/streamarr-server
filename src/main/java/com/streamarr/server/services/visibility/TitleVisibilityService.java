@@ -11,8 +11,10 @@ import com.streamarr.server.services.authorization.AuthorizationService;
 import java.util.Collection;
 import java.util.List;
 import java.util.Map;
+import java.util.Optional;
 import java.util.Set;
 import java.util.UUID;
+import java.util.function.Function;
 import java.util.stream.Collectors;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
@@ -51,16 +53,19 @@ public class TitleVisibilityService {
   }
 
   /**
-   * Whether the selected Profile may start the file. No Profile with a ceiling may start a file
-   * without a matched title, because nothing rates it.
+   * The media file that {@code files} finds, when the selected Profile may start it. An id without
+   * a file and a file without a matched title run the check of a hidden title and get its answer.
    */
-  public boolean mayPlay(AuthenticatedIdentity identity, MediaFile file) {
-    var policy = authorizationService.contentVisibility(identity);
-    if (file.getMediaId() == null) {
-      return policy instanceof Unrestricted;
+  public Optional<MediaFile> findStartableFile(
+      AuthenticatedIdentity identity, UUID mediaFileId, Function<UUID, Optional<MediaFile>> files) {
+    var file = files.apply(mediaFileId);
+    // No title has the id of a file, so a Profile with a ceiling may not look it up.
+    var titleId = file.map(MediaFile::getMediaId).orElse(mediaFileId);
+    if (!mayLookUp(identity, titleId)) {
+      return Optional.empty();
     }
 
-    return mayLookUp(policy, file.getMediaId());
+    return file;
   }
 
   /** The titles among these that the selected Profile may learn about. */

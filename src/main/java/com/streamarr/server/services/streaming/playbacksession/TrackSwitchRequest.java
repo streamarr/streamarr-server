@@ -1,6 +1,7 @@
 package com.streamarr.server.services.streaming.playbacksession;
 
 import com.streamarr.server.domain.streaming.StreamSessionRegistration;
+import com.streamarr.server.services.streaming.CreateStreamSessionRejection;
 import java.time.Duration;
 import java.util.List;
 import java.util.Optional;
@@ -20,6 +21,9 @@ sealed interface TrackSwitchRequest {
 
   StreamSessionRegistration next();
 
+  /** Why the server would refuse the stream session {@code next}, when that is certain already. */
+  Optional<CreateStreamSessionRejection> startRefusal();
+
   @Builder(toBuilder = true)
   record Audio(
       @NonNull TrackSwitchId id,
@@ -28,7 +32,8 @@ sealed interface TrackSwitchRequest {
       @NonNull Duration position,
       // What the service looked up for this request, the latest last.
       @NonNull List<CopiedAudioEnd> lookedUp,
-      @NonNull StreamSessionRegistration next)
+      @NonNull StreamSessionRegistration next,
+      @NonNull Optional<CreateStreamSessionRejection> startRefusal)
       implements TrackSwitchRequest {
 
     public Audio {
@@ -52,6 +57,7 @@ sealed interface TrackSwitchRequest {
       @NonNull TrackSwitchId id,
       @NonNull UUID streamSessionId,
       @NonNull ChosenTrack.Subtitle track,
-      @NonNull StreamSessionRegistration next)
+      @NonNull StreamSessionRegistration next,
+      @NonNull Optional<CreateStreamSessionRejection> startRefusal)
       implements TrackSwitchRequest {}
 }

@@ -15,6 +15,7 @@ import com.streamarr.server.fakes.FakeAuthorizationService;
 import com.streamarr.server.fakes.FakeTitleCertificationRepository;
 import com.streamarr.server.services.auth.AuthenticatedIdentity;
 import java.util.List;
+import java.util.Optional;
 import java.util.Set;
 import java.util.UUID;
 import org.junit.jupiter.api.DisplayName;
@@ -127,12 +128,35 @@ class TitleVisibilityServiceTest {
     var hidden = MediaFile.builder().mediaId(titleRated("R")).build();
     var unmatched = MediaFile.builder().build();
 
-    assertThat(List.of(visible, hidden, unmatched)).allMatch(file -> service.mayPlay(viewer, file));
+    assertThat(List.of(visible, hidden, unmatched)).allMatch(this::mayStart);
 
     authorization.limitTitlesTo(new RatingCeiling(10, "US"));
     assertThat(List.of(visible, hidden, unmatched))
-        .filteredOn(file -> service.mayPlay(viewer, file))
+        .filteredOn(this::mayStart)
         .containsExactly(visible);
+  }
+
+  private boolean mayStart(MediaFile file) {
+    return service
+        .findStartableFile(viewer, UUID.randomUUID(), _ -> Optional.of(file))
+        .filter(file::equals)
+        .isPresent();
+  }
+
+  @Test
+  @DisplayName("Should read as many certifications as for a hidden title when no file has the id")
+  void shouldReadAsManyCertificationsAsForHiddenTitleWhenNoFileHasId() {
+    authorization.limitTitlesTo(new RatingCeiling(10, "US"));
+    var hidden = MediaFile.builder().mediaId(titleRated("R")).build();
+
+    var unmatched = MediaFile.builder().build();
+    var found = List.of(Optional.of(hidden), Optional.of(unmatched), Optional.<MediaFile>empty());
+
+    for (var file : found) {
+      var before = certifications.getReadCount();
+      assertThat(service.findStartableFile(viewer, UUID.randomUUID(), _ -> file)).isEmpty();
+      assertThat(certifications.getReadCount()).isEqualTo(before + 1);
+    }
   }
 
   @Test

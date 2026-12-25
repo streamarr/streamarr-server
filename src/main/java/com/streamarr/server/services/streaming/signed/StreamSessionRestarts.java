@@ -150,9 +150,8 @@ public class StreamSessionRestarts implements MissingStreamSessions {
       SignedDecisions decisions, AuthenticatedIdentity identity) {
     try {
       var mediaFile =
-          mediaFiles
-              .findById(decisions.mediaFileId())
-              .filter(file -> titleVisibility.mayPlay(identity, file));
+          titleVisibility.findStartableFile(
+              identity, decisions.mediaFileId(), mediaFiles::findById);
       if (mediaFile.isEmpty()) {
         return Optional.empty();
       }

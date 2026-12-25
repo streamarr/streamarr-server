@@ -8,12 +8,14 @@ import com.streamarr.server.services.concurrency.NanoClock;
 import com.streamarr.server.services.serversettings.ServerSettingsService;
 import com.streamarr.server.services.streaming.ConnectedWorkers;
 import com.streamarr.server.services.streaming.ContainedFailureMetrics;
+import com.streamarr.server.services.streaming.CreateStreamSessionRejection;
 import com.streamarr.server.services.streaming.JobAttemptControl;
 import com.streamarr.server.services.streaming.JobAttemptPauseCommands;
 import com.streamarr.server.services.streaming.PlaybackAuthorityGate;
 import com.streamarr.server.services.streaming.RuntimeStreamSessionRegistry;
 import com.streamarr.server.services.streaming.SegmentFolderSpace;
 import com.streamarr.server.services.streaming.SegmentStore;
+import com.streamarr.server.services.streaming.StartRefusals;
 import com.streamarr.server.services.streaming.StreamingService;
 import com.streamarr.server.services.streaming.UnservedSegments;
 import com.streamarr.server.services.streaming.decision.QualityLadderService;
@@ -43,6 +45,7 @@ import com.streamarr.server.services.streaming.subtitle.SessionMediaChooser;
 import com.streamarr.server.services.visibility.TitleVisibilityService;
 import io.micrometer.core.instrument.MeterRegistry;
 import java.nio.file.Path;
+import java.util.Optional;
 import org.springframework.boot.web.server.autoconfigure.ServerProperties;
 import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.context.annotation.Bean;
@@ -58,9 +61,11 @@ public class StreamingConfig {
       ServerProperties serverProperties,
       PlaybackAuthorityGate authorityGate,
       StreamingProperties properties,
-      ApplicationEventPublisher eventPublisher) {
+      ApplicationEventPublisher eventPublisher,
+      StartRefusals startRefusals) {
     return PlaybackSessionService.builder()
         .streamingService(streamingService)
+        .startRefusals(startRefusals)
         .streamUrlLimit(
             new StreamRequestSizeLimit(
                 signedDecisions, () -> serverProperties.getMaxHttpRequestHeaderSize().toBytes()))
@@ -68,6 +73,15 @@ public class StreamingConfig {
         .authorityGate(authorityGate)
         .maximumFormatAttempts(properties.maxFormatAttempts())
         .build();
+  }
+
+  @Bean
+  public StartRefusals startRefusals(
+      TitleVisibilityService titleVisibility, MediaFileRepository mediaFiles) {
+    return (identity, mediaFileId) ->
+        titleVisibility.findStartableFile(identity, mediaFileId, mediaFiles::findById).isPresent()
+            ? Optional.empty()
+            : Optional.of(new CreateStreamSessionRejection.MediaFileNotFound(mediaFileId));
   }
 
   @Bean

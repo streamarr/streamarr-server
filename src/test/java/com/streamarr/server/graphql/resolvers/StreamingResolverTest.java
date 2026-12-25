@@ -2413,6 +2413,26 @@ class StreamingResolverTest {
         .isEqualTo(errorType);
   }
 
+  // The switch's input names no media file, so the error points at the playback session.
+  @Test
+  @DisplayName(
+      "Should point at the playback session when the media file of an audio switch is gone")
+  void shouldPointAtThePlaybackSessionWhenTheMediaFileOfAnAudioSwitchIsGone() {
+    STUB_SERVICE.setNextResult(buildDirectPlaySessionOfTwoAudioTracks());
+    var created = startPlaybackReadingChoices(VideoQuality.ORIGINAL);
+    STUB_SERVICE.setRejection(
+        new CreateStreamSessionRejection.MediaFileNotFound(UUID.randomUUID()));
+
+    var switched =
+        switchAudioTrack(
+            created.read(CREATED_PLAYBACK + ".id", String.class),
+            created.read(CREATED_PLAYBACK + ".currentFormatAttempt.streamSession.id", String.class),
+            TO_THE_SECOND_TRACK);
+
+    assertThat(switched.<List<String>>read("data.switchPlaybackAudioTrack.userErrors[0].inputPath"))
+        .containsExactly("playbackSessionId");
+  }
+
   static Stream<Arguments> audioSwitchRejections() {
     return Stream.of(
         Arguments.of(

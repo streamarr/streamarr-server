@@ -846,7 +846,13 @@ record PlaybackSessionState(
       case TrackSwitching.Refused(var failure) -> refusingAtOnce(id, failure);
       case TrackSwitching.PlaysAlready(var media) -> playingOn(media);
       case TrackSwitching.LooksUp(var audio, var query) -> Transition.lookingUp(this, audio, query);
-      case TrackSwitching.NeedsAStreamSession(var track) -> starting(id, track, request.next());
+      // An encode ends before its replacement starts, so a certain refusal comes before that.
+      case TrackSwitching.NeedsAStreamSession(var track) ->
+          request
+              .startRefusal()
+              .<TrackSwitchError>map(TrackSwitchError.StreamSessionRefused::new)
+              .map(refusal -> refusingAtOnce(id, refusal))
+              .orElseGet(() -> starting(id, track, request.next()));
     };
   }
 

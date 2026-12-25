@@ -103,7 +103,10 @@ class AudioReplacementTrackTest {
   private final List<CreateStreamSessionCommand> creations = new ArrayList<>();
   private final CapturingEventPublisher events = new CapturingEventPublisher();
   private final PlaybackSessionService playback =
-      playbackServiceBuilder(streams).eventPublisher(events).build();
+      playbackServiceBuilder(streams)
+          .startRefusals(streams.startRefusals())
+          .eventPublisher(events)
+          .build();
   private StartPlaybackSessionCommand command = startPlaybackBuilder().build();
   private boolean frenchEncodes = false;
   private Runnable whileTheNextStreamSessionStarts = () -> {};
@@ -1015,6 +1018,24 @@ class AudioReplacementTrackTest {
             PlaybackFormatAttempt.Failed.class,
             failed -> assertThat(failed.reason()).isEqualTo(ended));
     assertThat(liveStreamSessions()).isEmpty();
+  }
+
+  // An encode ends before its replacement starts, so a refusal that is certain has to come first.
+  @Test
+  @DisplayName("Should keep an encode playing when its file can no longer start a stream session")
+  void shouldKeepAnEncodePlayingWhenItsFileCanNoLongerStartAStreamSession() {
+    var encoding = startEncodingAfterAFailedCopy();
+    var gone = new CreateStreamSessionRejection.MediaFileNotFound(command.mediaFileId());
+    streams.refuseEveryStart(gone);
+
+    var outcome = playback.switchAudioTrack(switchTo(encoding, FRENCH).build());
+
+    assertThat(outcome)
+        .isEqualTo(Outcome.rejected(new AudioTrackSwitchRejection.StreamSessionRefused(gone)));
+    assertThat(liveStreamSessions()).containsExactly(streamIdOf(encoding));
+    assertThat(current(encoding).currentFormatAttempt())
+        .isInstanceOf(PlaybackFormatAttempt.Ready.class);
+    assertThat(current(encoding).chosenAudioTrackPosition()).isEmpty();
   }
 
   private void assertThatTheEarlierAudioTrackPlaysAgain(PlaybackSessionSnapshot before) {

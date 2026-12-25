@@ -819,6 +819,7 @@ class PlaybackSessionTransitionsTest {
         .streamSessionId(playingStreamSessionId)
         .track(new ChosenTrack.Subtitle(choice, VIEWER_POSITION))
         .next(StreamSessionRegistration.forNewStreamSession())
+        .startRefusal(Optional.empty())
         .build();
   }
 
@@ -831,6 +832,7 @@ class PlaybackSessionTransitionsTest {
         .position(VIEWER_POSITION)
         .lookedUp(List.of())
         .next(StreamSessionRegistration.forNewStreamSession())
+        .startRefusal(Optional.empty())
         .build();
   }
 

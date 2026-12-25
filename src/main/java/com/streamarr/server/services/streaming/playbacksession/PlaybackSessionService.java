@@ -17,6 +17,7 @@ import com.streamarr.server.services.streaming.CreateStreamSessionRejection;
 import com.streamarr.server.services.streaming.PlaybackAuthorityGate;
 import com.streamarr.server.services.streaming.PlaybackSessionClose;
 import com.streamarr.server.services.streaming.StartPlaybackSessionRejection;
+import com.streamarr.server.services.streaming.StartRefusals;
 import com.streamarr.server.services.streaming.StreamUrlLimit;
 import com.streamarr.server.services.streaming.StreamingService;
 import com.streamarr.server.services.streaming.SubtitleTrackChoice;
@@ -64,6 +65,7 @@ public class PlaybackSessionService implements AutoCloseable {
   private static final Duration CLOSE_BOUND = Duration.ofSeconds(1);
   private final StreamingService streamingService;
   private final StreamUrlLimit streamUrlLimit;
+  private final StartRefusals startRefusals;
   private final PlaybackAuthorityGate authorityGate;
   private final Executor executor;
   private final Optional<ExecutorService> ownedExecutor;
@@ -78,6 +80,7 @@ public class PlaybackSessionService implements AutoCloseable {
   PlaybackSessionService(
       @NonNull StreamingService streamingService,
       StreamUrlLimit streamUrlLimit,
+      StartRefusals startRefusals,
       @NonNull PlaybackAuthorityGate authorityGate,
       Executor executor,
       int maximumFormatAttempts,
@@ -88,6 +91,8 @@ public class PlaybackSessionService implements AutoCloseable {
     this.streamingService = streamingService;
     // Without a limit, the server accepts every stream URL.
     this.streamUrlLimit = streamUrlLimit == null ? _ -> true : streamUrlLimit;
+    // Without this rule, a track switch learns of a refusal when its stream session starts.
+    this.startRefusals = startRefusals == null ? (_, _) -> Optional.empty() : startRefusals;
     this.authorityGate = authorityGate;
     this.clock = clock == null ? Clock.systemUTC() : clock;
     if (executor == null) {
@@ -419,6 +424,7 @@ public class PlaybackSessionService implements AutoCloseable {
             .position(command.position())
             .lookedUp(List.of())
             .next(newRegistration())
+            .startRefusal(startRefusalOf(playback))
             .build();
     return answerTo(playback, request)
         .fold(
@@ -465,6 +471,7 @@ public class PlaybackSessionService implements AutoCloseable {
             .streamSessionId(command.streamSessionId())
             .track(new ChosenTrack.Subtitle(choiceOf(command), command.position()))
             .next(newRegistration())
+            .startRefusal(startRefusalOf(playback))
             .build();
     return answerTo(playback, request)
         .fold(
@@ -490,6 +497,10 @@ public class PlaybackSessionService implements AutoCloseable {
       case TrackSwitchError.PlaybackSessionFailed(var reason) ->
           new SubtitleTrackSwitchRejection.PlaybackSessionFailed(reason);
     };
+  }
+
+  private Optional<CreateStreamSessionRejection> startRefusalOf(PlaybackSession playback) {
+    return startRefusals.of(playback.identity(), playback.mediaFileId());
   }
 
   // The state keeps the switch until its call returns or throws, so the answer finds it.

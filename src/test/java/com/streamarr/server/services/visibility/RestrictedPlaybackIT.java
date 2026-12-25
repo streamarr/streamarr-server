@@ -14,14 +14,14 @@ import com.streamarr.server.domain.media.MediaFileStatus;
 import com.streamarr.server.domain.media.Movie;
 import com.streamarr.server.domain.media.ProbeVersion;
 import com.streamarr.server.domain.media.SourceFileSnapshot;
+import com.streamarr.server.domain.streaming.MediaProbe;
+import com.streamarr.server.domain.streaming.StreamInfo;
 import com.streamarr.server.domain.streaming.VideoQuality;
 import com.streamarr.server.domain.task.ProbePublication;
 import com.streamarr.server.fakes.FakeTranscodeExecutor;
 import com.streamarr.server.fixtures.LibraryFixtureCreator;
 import com.streamarr.server.fixtures.ProbeFixture;
 import com.streamarr.server.fixtures.ProfileFixture;
-import com.streamarr.server.fixtures.StreamSessionFixture;
-import com.streamarr.server.fixtures.VideoPlaybackFactsFixture;
 import com.streamarr.server.repositories.LibraryRepository;
 import com.streamarr.server.repositories.media.MediaFileContainerInfoRepository;
 import com.streamarr.server.repositories.media.MediaFileRepository;
@@ -46,11 +46,11 @@ import java.net.http.HttpResponse;
 import java.net.http.HttpResponse.BodyHandlers;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.time.Duration;
 import java.util.ArrayList;
 import java.util.HexFormat;
 import java.util.List;
 import java.util.Optional;
-import java.util.OptionalInt;
 import java.util.Set;
 import java.util.UUID;
 import java.util.stream.Collectors;
@@ -207,6 +207,24 @@ class RestrictedPlaybackIT extends AbstractIntegrationTest {
   }
 
   @Test
+  @DisplayName("Should keep an encode playing when a track switch would start a hidden title")
+  void shouldKeepEncodePlayingWhenTrackSwitchWouldStartHiddenTitle() throws Exception {
+    FAKE_EXECUTOR.setDeliversAudioRenditions(true);
+    var running = play(kid, movieFile("PG", withLaterSecondAudioTrack()), VideoQuality.LOW_360P);
+
+    storeCeiling(0);
+    var refused = switchToSecondAudioTrack(running);
+
+    assertThatPlaylistsLoad(running);
+    assertThat(refused.at("/userErrors/0/__typename").asString())
+        .as(refused.toPrettyString())
+        .isEqualTo("MediaFileNotFoundError");
+    assertThat(refused.at("/userErrors/0/inputPath/0").asString()).isEqualTo("playbackSessionId");
+    assertThat(currentFormatAttemptOf(running).at("/streamSession/id").asString())
+        .isEqualTo(running.streamSessionId());
+  }
+
+  @Test
   @DisplayName("Should refuse another stream session when the ceiling was lowered meanwhile")
   void shouldRefuseAnotherStreamSessionWhenCeilingWasLoweredMeanwhile() {
     var running = play(kid, movieFile("PG"), VideoQuality.AUTO);
@@ -318,6 +336,22 @@ class RestrictedPlaybackIT extends AbstractIntegrationTest {
         "mutation { destroyPlaybackSession(input: {playbackSessionId: \"%s\"}) { playbackSessionId } }");
   }
 
+  private JsonNode switchToSecondAudioTrack(Playing playing) {
+    return execute(
+            kid,
+            playing.playbackSessionId(),
+            "mutation { switchPlaybackAudioTrack(input: {playbackSessionId: \"%s\", streamSessionId: \""
+                + playing.streamSessionId()
+                + "\", selection: {position: 1}, positionSeconds: 0}) { playbackSession { %s }"
+                + " userErrors { __typename ... on MediaFileNotFoundError { inputPath } } } }")
+        .at("/data/switchPlaybackAudioTrack");
+  }
+
+  private JsonNode currentFormatAttemptOf(Playing playing) {
+    return execute(kid, playing.playbackSessionId(), "{ playbackSession(id: \"%s\") { %s } }")
+        .at("/data/playbackSession/currentFormatAttempt");
+  }
+
   private JsonNode answerTo(TestIdentity viewer, UUID mediaFileId, VideoQuality quality) {
     return create(viewer, UUID.randomUUID().toString(), mediaFileId, quality);
   }
@@ -370,6 +404,13 @@ class RestrictedPlaybackIT extends AbstractIntegrationTest {
         .toList();
   }
 
+  private void assertThatPlaylistsLoad(Playing playing) throws Exception {
+    var multivariant = get(playing.streamUrl());
+    assertThat(multivariant.statusCode()).isEqualTo(200);
+    var mediaPlaylistUrl = playing.streamUrl().resolve(firstUriIn(multivariant.body()));
+    assertThat(get(mediaPlaylistUrl).statusCode()).isEqualTo(200);
+  }
+
   private static String firstUriIn(byte[] playlist) {
     return new String(playlist, UTF_8)
         .lines()
@@ -399,6 +440,10 @@ class RestrictedPlaybackIT extends AbstractIntegrationTest {
   }
 
   private MediaFile movieFile(String rating) {
+    return movieFile(rating, ProbeFixture.directPlayableProbeWithAudioIn("eng", "fre"));
+  }
+
+  private MediaFile movieFile(String rating, MediaProbe probe) {
     var file = sourceFile();
     movieRepository.saveAndFlush(
         Movie.builder()
@@ -408,11 +453,12 @@ class RestrictedPlaybackIT extends AbstractIntegrationTest {
             .library(library)
             .files(Set.of(file))
             .build());
-    return probed(file);
+    return probed(file, probe);
   }
 
   private MediaFile unmatchedFile() {
-    return probed(mediaFileRepository.saveAndFlush(sourceFile()));
+    var probe = ProbeFixture.directPlayableProbeWithAudioIn("eng");
+    return probed(mediaFileRepository.saveAndFlush(sourceFile()), probe);
   }
 
   private MediaFile sourceFile() {
@@ -432,21 +478,12 @@ class RestrictedPlaybackIT extends AbstractIntegrationTest {
         .build();
   }
 
-  /** An H.264 and stereo AAC file in Matroska, which Auto plays over HLS and Original directly. */
-  private MediaFile probed(MediaFile file) {
+  /**
+   * An H.264 file with two stereo AAC tracks in Matroska, which Auto plays over HLS and Original
+   * directly.
+   */
+  private MediaFile probed(MediaFile file, MediaProbe probe) {
     files.add(file);
-    var facts =
-        VideoPlaybackFactsFixture.sdrH264FactsBuilder()
-            .streamIndex(0)
-            .videoProperties(
-                Optional.of(VideoPlaybackFactsFixture.h264HighPropertiesBuilder().build()))
-            .build();
-    var probe =
-        StreamSessionFixture.defaultProbeBuilder()
-            .containerFormat(Optional.of("matroska,webm"))
-            .audioChannels(OptionalInt.of(2))
-            .videoPlaybackFacts(Optional.of(facts))
-            .build();
     assertThat(
             probeResults.publish(
                 ProbePublication.builder()
@@ -457,6 +494,19 @@ class RestrictedPlaybackIT extends AbstractIntegrationTest {
                     .build()))
         .isTrue();
     return file;
+  }
+
+  /** An HLS stream session that plays the first track cannot play one that ends this much later. */
+  private static MediaProbe withLaterSecondAudioTrack() {
+    var probe = ProbeFixture.directPlayableProbeWithAudioIn("eng", "fre");
+    var end = Duration.ofMinutes(10);
+    var streams = new ArrayList<StreamInfo>();
+    for (var stream : probe.streams()) {
+      var late = streams.size() == 2 ? Duration.ofMinutes(1) : Duration.ZERO;
+      streams.add(stream.toBuilder().endTime(Optional.of(end.plus(late))).build());
+    }
+
+    return probe.toBuilder().duration(end.plusMinutes(1)).streams(streams).build();
   }
 
   private static SourceFileSnapshot snapshotOf(Path path) {

@@ -300,6 +300,9 @@ public class StreamingResolver {
           new CreateStreamSessionError.StartPositionOutOfRangeError(
               "The audio track can't start at that point. Choose the audio track again.",
               InputPath.of(POSITION_SECONDS));
+      case AudioTrackSwitchRejection.StreamSessionRefused(
+              CreateStreamSessionRejection.MediaFileNotFound(_)) ->
+          PlaybackSessionErrors.mediaFileNotFound(InputPath.of(PLAYBACK_SESSION_ID));
       case AudioTrackSwitchRejection.StreamSessionRefused(var refusal) ->
           PlaybackSessionErrors.ofRefusal(refusal);
     };

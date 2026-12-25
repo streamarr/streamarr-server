@@ -44,10 +44,11 @@ Never persist its result.
 - A subscription asks before each delivery and drops what is hidden. An event about a
   replaced or deleted title carries its `formerCertifications`, so a Profile that saw the
   title still learns that it left. See `TitleVisibilityService.mayLearnOfChange`.
-- Ask `TitleVisibilityService.mayPlay` before the server creates a stream session. Never
-  ask in a playlist, segment or direct play request: a running stream plays to its end.
-- `TitleSurfaceTest` fails when a field or endpoint skips the policy. Add an entry to its
-  lists only when the reason above the list holds.
+- Take a media file from `TitleVisibilityService.findStartableFile` before the server
+  creates a stream session, and before it ends one to replace it. Never ask in a playlist,
+  segment or direct play request: a running stream plays to its end.
+- `TitleSurfaceTest` fails when a data fetcher or media endpoint skips the policy. Add an
+  entry to its lists only when the reason above the list holds.
 
 ## Credential checks
 
