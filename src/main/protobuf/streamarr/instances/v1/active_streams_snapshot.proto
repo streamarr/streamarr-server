@@ -24,6 +24,7 @@ message ActiveStream {
   streamarr.playback.v1.PlaybackDecision decision = 6;
   MediaTimeRange produced_range = 7;
   repeated string workers = 8;
+  optional int64 counted_bitrate_bits_per_second = 9;
 }
 
 message PlaybackTimeline {

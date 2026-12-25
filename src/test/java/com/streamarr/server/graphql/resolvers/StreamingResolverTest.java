@@ -178,6 +178,7 @@ import java.util.Map;
 import java.util.Optional;
 import java.util.OptionalDouble;
 import java.util.OptionalInt;
+import java.util.OptionalLong;
 import java.util.Set;
 import java.util.UUID;
 import java.util.concurrent.BlockingQueue;
@@ -6307,6 +6308,11 @@ class StreamingResolverTest {
     @Override
     public UploadBudgetUse useOf(StreamSession session) {
       return use;
+    }
+
+    @Override
+    public OptionalLong countedBitrate(UUID playbackSessionId) {
+      return OptionalLong.empty();
     }
   }
 }

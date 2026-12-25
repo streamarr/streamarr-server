@@ -16,7 +16,9 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
+import java.util.OptionalLong;
 import java.util.Set;
+import java.util.UUID;
 import java.util.stream.Collectors;
 import java.util.stream.Stream;
 import lombok.Builder;
@@ -112,6 +114,14 @@ public class ServerUploadBudget implements UploadBudget {
   @Override
   public UploadBudgetUse useOf(StreamSession session) {
     return useOf(session, isOn());
+  }
+
+  @Override
+  public OptionalLong countedBitrate(UUID playbackSessionId) {
+    return activeStreams(NetworkRoute.INTERNET)
+        .filter(session -> session.getPlaybackSessionId().equals(playbackSessionId))
+        .mapToLong(this::requestedAverage)
+        .max();
   }
 
   // While no variant that stays runs or can start, the playlist stays whole.
