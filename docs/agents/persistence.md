@@ -104,6 +104,8 @@ preferences and the issue of a LINK invitation follow this order, with these exc
   foreign key of a row that they insert.
 - Account transfer and Account deletion lock the Accounts that they tell about an ended
   share or offer, `FOR SHARE`, after they locked shares and sessions.
+- Account transfer, and Account deletion that keeps the Profile, invalidate the Profile's
+  waiting offers and ProfileManager invitations after they locked sessions.
 
 No other identity writer follows it yet. Two of them, or one of them and a writer above,
 can still deadlock.
