@@ -57,21 +57,11 @@ class TitleSortMigrationIT extends AbstractIntegrationTest {
   @Autowired private AuthTestSupport authTestSupport;
 
   private TestIdentity viewer;
-
-  @BeforeEach
-  void createViewer() {
-    viewer = authTestSupport.createIdentity();
-  }
-
-  @AfterEach
-  void deleteViewer() {
-    authTestSupport.deleteIdentity(viewer);
-  }
-
   private String schema;
 
   @BeforeEach
-  void createSchema() throws SQLException {
+  void createViewerAndSchema() throws SQLException {
+    viewer = authTestSupport.createIdentity();
     schema = "title_sort_" + UUID.randomUUID().toString().replace("-", "");
     dsl.createSchema(schema).execute();
     seedStoredTitles();
@@ -87,7 +77,8 @@ class TitleSortMigrationIT extends AbstractIntegrationTest {
   }
 
   @AfterEach
-  void dropSchema() {
+  void deleteViewerAndSchema() {
+    authTestSupport.deleteIdentity(viewer);
     dsl.dropSchema(schema).cascade().execute();
   }
 
