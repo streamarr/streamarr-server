@@ -1,6 +1,8 @@
 package com.streamarr.server.graphql.resolvers;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.when;
 
 import com.netflix.graphql.dgs.DgsQueryExecutor;
@@ -38,9 +40,8 @@ class RatingResolversTest {
   @Autowired private DgsQueryExecutor dgsQueryExecutor;
 
   @MockitoBean private UserAccountRepository userAccountRepository;
-  @MockitoBean private RatingService ratingService;
-
   @MockitoBean private ContentVisibilityFactsRepository contentVisibilityFactsRepository;
+  @MockitoBean private RatingService ratingService;
 
   @Test
   @DisplayName("Should return rating when valid ID provided")
@@ -50,7 +51,7 @@ class RatingResolversTest {
     rating.setId(ratingId);
     AuditFieldSetter.setCreatedBy(rating, UUID.randomUUID());
 
-    when(ratingService.findById(ratingId)).thenReturn(Optional.of(rating));
+    when(ratingService.findById(any(), eq(ratingId))).thenReturn(Optional.of(rating));
 
     String source =
         dgsQueryExecutor.executeAndExtractJsonPath(
@@ -68,7 +69,7 @@ class RatingResolversTest {
     var rating = Rating.builder().source("TMDB").value("7.5").build();
     rating.setId(ratingId);
 
-    when(ratingService.findById(ratingId)).thenReturn(Optional.of(rating));
+    when(ratingService.findById(any(), eq(ratingId))).thenReturn(Optional.of(rating));
 
     var result =
         dgsQueryExecutor.execute(

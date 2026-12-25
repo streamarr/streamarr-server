@@ -1,6 +1,8 @@
 package com.streamarr.server.graphql.resolvers;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.when;
 
 import com.netflix.graphql.dgs.DgsQueryExecutor;
@@ -38,9 +40,8 @@ class BaseCollectableResolverTest {
   @Autowired private DgsQueryExecutor dgsQueryExecutor;
 
   @MockitoBean private UserAccountRepository userAccountRepository;
-  @MockitoBean private MovieService movieService;
-
   @MockitoBean private ContentVisibilityFactsRepository contentVisibilityFactsRepository;
+  @MockitoBean private MovieService movieService;
 
   @Test
   @DisplayName("Should return files when movie queried with files field")
@@ -49,7 +50,7 @@ class BaseCollectableResolverTest {
     var movie = Movie.builder().title("Inception").build();
     movie.setId(movieId);
 
-    when(movieService.findById(movieId)).thenReturn(Optional.of(movie));
+    when(movieService.findById(any(), eq(movieId))).thenReturn(Optional.of(movie));
     when(movieService.findMediaFiles(movieId))
         .thenReturn(
             List.of(

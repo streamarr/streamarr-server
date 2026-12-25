@@ -6,7 +6,10 @@ import static com.streamarr.server.fixtures.MediaEntityFixture.buildMovie;
 import static com.streamarr.server.fixtures.MediaEntityFixture.buildSeason;
 import static com.streamarr.server.fixtures.MediaEntityFixture.buildSeries;
 import static com.streamarr.server.fixtures.SessionProgressFixture.progressBuilder;
+import static com.streamarr.server.fixtures.TitleVisibilityFixture.everyTitleVisible;
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.when;
 
 import com.jayway.jsonpath.JsonPath;
@@ -90,10 +93,9 @@ class WatchProgressFieldResolverTest {
   @Autowired private FakeSeasonRepository seasonRepository;
 
   @MockitoBean private UserAccountRepository userAccountRepository;
+  @MockitoBean private ContentVisibilityFactsRepository contentVisibilityFactsRepository;
   @MockitoBean private MovieService movieService;
   @MockitoBean private SeriesService seriesService;
-
-  @MockitoBean private ContentVisibilityFactsRepository contentVisibilityFactsRepository;
 
   @TestConfiguration
   static class TestConfig {
@@ -157,7 +159,8 @@ class WatchProgressFieldResolverTest {
           seasonRepository,
           seriesRepository,
           eventPublisher,
-          new FakeAuthorizationService(defaultIdentityBuilder().build()));
+          new FakeAuthorizationService(defaultIdentityBuilder().build()),
+          everyTitleVisible());
     }
   }
 
@@ -474,7 +477,7 @@ class WatchProgressFieldResolverTest {
       newerEpisode.addFile(newerFile);
       mediaFileRepository.save(newerFile);
 
-      when(seriesService.findById(seriesId)).thenReturn(Optional.of(series));
+      when(seriesService.findById(any(), eq(seriesId))).thenReturn(Optional.of(series));
       when(seriesService.findSeasonsWithFiles(seriesId)).thenReturn(List.of(season));
 
       var olderProgress =
@@ -525,7 +528,7 @@ class WatchProgressFieldResolverTest {
       var season = Season.builder().title("Season 1").seasonNumber(1).build();
       season.setId(UUID.randomUUID());
 
-      when(seriesService.findById(seriesId)).thenReturn(Optional.of(series));
+      when(seriesService.findById(any(), eq(seriesId))).thenReturn(Optional.of(series));
       when(seriesService.findSeasonsWithFiles(seriesId)).thenReturn(List.of(season));
 
       Object watchProgress =
@@ -547,7 +550,7 @@ class WatchProgressFieldResolverTest {
     @DisplayName("Should return in progress when series episode has active progress")
     void shouldReturnInProgressWhenSeriesEpisodeHasActiveProgress() {
       var series = buildSeries("Test Series");
-      when(seriesService.findById(series.getId())).thenReturn(Optional.of(series));
+      when(seriesService.findById(any(), eq(series.getId()))).thenReturn(Optional.of(series));
 
       var season = seasonRepository.save(Season.builder().seasonNumber(1).series(series).build());
       var episode =
@@ -609,7 +612,7 @@ class WatchProgressFieldResolverTest {
       newerEpisode.addFile(newerFile);
       mediaFileRepository.save(newerFile);
 
-      when(seriesService.findById(series.getId())).thenReturn(Optional.of(series));
+      when(seriesService.findById(any(), eq(series.getId()))).thenReturn(Optional.of(series));
 
       var olderProgress =
           sessionProgressRepository.save(
@@ -656,7 +659,7 @@ class WatchProgressFieldResolverTest {
       var series = Series.builder().title("Test Series").build();
       series.setId(seriesId);
 
-      when(seriesService.findById(seriesId)).thenReturn(Optional.of(series));
+      when(seriesService.findById(any(), eq(seriesId))).thenReturn(Optional.of(series));
 
       Object watchProgress =
           dgsQueryExecutor.executeAndExtractJsonPath(
@@ -671,7 +674,7 @@ class WatchProgressFieldResolverTest {
 
   private Movie setupMovie() {
     var movie = buildMovie("Test Movie");
-    when(movieService.findById(movie.getId())).thenReturn(Optional.of(movie));
+    when(movieService.findById(any(), eq(movie.getId()))).thenReturn(Optional.of(movie));
     return movie;
   }
 
@@ -679,7 +682,7 @@ class WatchProgressFieldResolverTest {
     var series = buildSeries("Test Series");
     var season = buildSeason("Season 1", 1);
     var episode = buildEpisode("Pilot", 1);
-    when(seriesService.findById(series.getId())).thenReturn(Optional.of(series));
+    when(seriesService.findById(any(), eq(series.getId()))).thenReturn(Optional.of(series));
     when(seriesService.findSeasonsWithFiles(series.getId())).thenReturn(List.of(season));
     when(seriesService.findEpisodes(season.getId())).thenReturn(List.of(episode));
     return new SeriesGraph(series, season, episode);

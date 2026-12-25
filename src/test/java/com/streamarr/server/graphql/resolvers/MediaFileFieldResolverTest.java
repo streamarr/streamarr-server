@@ -1,6 +1,8 @@
 package com.streamarr.server.graphql.resolvers;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.when;
 
 import com.netflix.graphql.dgs.DgsQueryExecutor;
@@ -71,9 +73,9 @@ class MediaFileFieldResolverTest {
   @Autowired private DgsQueryExecutor dgsQueryExecutor;
 
   @MockitoBean private UserAccountRepository userAccountRepository;
+  @MockitoBean private ContentVisibilityFactsRepository contentVisibilityFactsRepository;
   @MockitoBean private MovieService movieService;
   @Autowired private FakeMediaFileContainerInfoRepository containerInfoRepository;
-  @MockitoBean private ContentVisibilityFactsRepository contentVisibilityFactsRepository;
 
   @BeforeEach
   void resetStoredOutcomes() {
@@ -158,7 +160,7 @@ class MediaFileFieldResolverTest {
               return file;
             })
             .toList();
-    when(movieService.findById(movie.getId())).thenReturn(Optional.of(movie));
+    when(movieService.findById(any(), eq(movie.getId()))).thenReturn(Optional.of(movie));
     when(movieService.findMediaFiles(movie.getId())).thenReturn(files);
     return movie;
   }

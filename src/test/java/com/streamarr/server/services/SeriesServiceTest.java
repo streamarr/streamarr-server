@@ -1,9 +1,11 @@
 package com.streamarr.server.services;
 
 import static com.streamarr.server.fakes.TestImages.createTestImage;
+import static com.streamarr.server.fixtures.AuthenticatedIdentityFixture.profileScopedBuilder;
 import static com.streamarr.server.fixtures.ImageServiceFixture.imageServiceBuilder;
 import static com.streamarr.server.fixtures.PaginationFixture.firstRows;
 import static com.streamarr.server.fixtures.PaginationFixture.rowsFrom;
+import static com.streamarr.server.fixtures.TitleVisibilityFixture.everyTitleVisible;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.tuple;
 
@@ -43,6 +45,7 @@ import com.streamarr.server.services.artwork.ArtworkRequestService;
 import com.streamarr.server.services.artwork.ArtworkRun;
 import com.streamarr.server.services.artwork.ArtworkRunSummary;
 import com.streamarr.server.services.artwork.FinishedImageCounts;
+import com.streamarr.server.services.auth.AuthenticatedIdentity;
 import com.streamarr.server.services.metadata.MetadataResult;
 import com.streamarr.server.services.metadata.series.SeasonDetails;
 import com.streamarr.server.services.parsers.show.EpisodePathMetadataParser;
@@ -73,6 +76,7 @@ class SeriesServiceTest {
   private ArtworkRequestService artworkRequestService;
   private ArtworkRun artworkRun;
   private SeriesService seriesService;
+  private final AuthenticatedIdentity viewer = profileScopedBuilder().build();
 
   @BeforeEach
   void setUp() {
@@ -107,6 +111,7 @@ class SeriesServiceTest {
             .episodeParser(new EpisodePathMetadataParser(new EpisodeRegexFixtures()))
             .events(_ -> {})
             .addedTimes(new AddedTimes(new FakeDeletedItemRepository(), Clock.systemUTC()))
+            .titleVisibility(everyTitleVisible())
             .build();
   }
 
@@ -143,7 +148,7 @@ class SeriesServiceTest {
           seasonRepository.save(
               Season.builder().title("Season 1").seasonNumber(1).series(series).build());
 
-      var result = seriesService.findSeasonById(season.getId());
+      var result = seriesService.findSeasonById(viewer, season.getId());
 
       assertThat(result).contains(season);
     }
@@ -151,7 +156,7 @@ class SeriesServiceTest {
     @Test
     @DisplayName("Should return empty when season ID is unknown")
     void shouldReturnEmptyWhenSeasonIdIsUnknown() {
-      var result = seriesService.findSeasonById(UUID.randomUUID());
+      var result = seriesService.findSeasonById(viewer, UUID.randomUUID());
 
       assertThat(result).isEmpty();
     }

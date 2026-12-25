@@ -1,5 +1,6 @@
 package com.streamarr.server.graphql.resolvers;
 
+import static com.streamarr.server.support.security.SignedInAccount.callSignedInAs;
 import static org.assertj.core.api.Assertions.assertThat;
 
 import com.netflix.graphql.dgs.DgsQueryExecutor;
@@ -22,12 +23,16 @@ import com.streamarr.server.repositories.PersonRepository;
 import com.streamarr.server.repositories.media.EpisodeRepository;
 import com.streamarr.server.repositories.media.SeasonRepository;
 import com.streamarr.server.repositories.media.SeriesRepository;
-import com.streamarr.server.support.security.WithProfileContext;
+import com.streamarr.server.support.AuthTestSupport;
+import com.streamarr.server.support.AuthTestSupport.TestIdentity;
+import graphql.ExecutionResult;
 import java.time.LocalDate;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
 import java.util.UUID;
+import org.junit.jupiter.api.AfterEach;
+import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
@@ -36,10 +41,10 @@ import org.springframework.beans.factory.annotation.Autowired;
 @Tag("IntegrationTest")
 @EnableDgsTest
 @DisplayName("Series Resolver Integration Tests")
-@WithProfileContext
 class SeriesResolverIT extends AbstractIntegrationTest {
 
   @Autowired private DgsQueryExecutor dgsQueryExecutor;
+  @Autowired private AuthTestSupport authTestSupport;
   @Autowired private LibraryRepository libraryRepository;
   @Autowired private SeriesRepository seriesRepository;
   @Autowired private SeasonRepository seasonRepository;
@@ -48,6 +53,18 @@ class SeriesResolverIT extends AbstractIntegrationTest {
   @Autowired private CompanyRepository companyRepository;
   @Autowired private GenreRepository genreRepository;
 
+  private TestIdentity viewer;
+
+  @BeforeEach
+  void createViewer() {
+    viewer = authTestSupport.createIdentity();
+  }
+
+  @AfterEach
+  void deleteViewer() {
+    authTestSupport.deleteIdentity(viewer);
+  }
+
   @Test
   @DisplayName("Should resolve series scalar fields when the season is queried")
   @SuppressWarnings("unchecked")
@@ -55,7 +72,7 @@ class SeriesResolverIT extends AbstractIntegrationTest {
     var season = createSeason();
 
     var result =
-        dgsQueryExecutor.execute(
+        executeAsViewer(
             """
             {
               season(id: "%s") {
@@ -99,7 +116,7 @@ class SeriesResolverIT extends AbstractIntegrationTest {
         savedSeasons.stream().map(season -> createEpisode(library, season, 1)).toList());
 
     var result =
-        dgsQueryExecutor.execute(
+        executeAsViewer(
             """
             {
               series(id: "%s") {
@@ -135,7 +152,7 @@ class SeriesResolverIT extends AbstractIntegrationTest {
             createEpisode(library, season, 2)));
 
     var result =
-        dgsQueryExecutor.execute(
+        executeAsViewer(
             """
             {
               season(id: "%s") {
@@ -188,7 +205,7 @@ class SeriesResolverIT extends AbstractIntegrationTest {
                 .build());
 
     var result =
-        dgsQueryExecutor.execute(
+        executeAsViewer(
             """
             {
               series(id: "%s") {
@@ -259,5 +276,10 @@ class SeriesResolverIT extends AbstractIntegrationTest {
                     .filepathUri("file:///media/" + UUID.randomUUID() + ".mkv")
                     .build()))
         .build();
+  }
+
+  private ExecutionResult executeAsViewer(String query) {
+    return callSignedInAs(
+        authTestSupport.profileIdentityOf(viewer), () -> dgsQueryExecutor.execute(query));
   }
 }

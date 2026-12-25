@@ -20,6 +20,7 @@ import com.streamarr.server.domain.language.SubtitlePreferenceMode;
 import com.streamarr.server.domain.media.Episode;
 import com.streamarr.server.domain.media.Season;
 import com.streamarr.server.domain.media.Series;
+import com.streamarr.server.domain.visibility.ContentVisibilityPolicy.RatingCeiling;
 import com.streamarr.server.exceptions.ProfileRequiredException;
 import com.streamarr.server.fakes.FakeAuthorizationService;
 import com.streamarr.server.fakes.FakeEpisodeRepository;
@@ -28,11 +29,13 @@ import com.streamarr.server.fakes.FakeMovieRepository;
 import com.streamarr.server.fakes.FakeProfileRepository;
 import com.streamarr.server.fakes.FakeSeasonRepository;
 import com.streamarr.server.fakes.FakeSeriesRepository;
+import com.streamarr.server.fakes.FakeTitleCertificationRepository;
 import com.streamarr.server.services.auth.AuthenticatedIdentity;
 import com.streamarr.server.services.authorization.AuthorizationUnit;
 import com.streamarr.server.services.authorization.Decision;
 import com.streamarr.server.services.authorization.Intent;
 import com.streamarr.server.services.mutation.Outcome;
+import com.streamarr.server.services.visibility.TitleVisibilityService;
 import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
@@ -55,6 +58,8 @@ class LanguagePreferenceServiceTest {
       new FakeLanguagePreferenceRepository(movies, seriesRepository, seasons, episodes);
   private final AuthenticatedIdentity viewer = profileScopedBuilder().build();
   private final FakeAuthorizationService authorization = new FakeAuthorizationService(viewer);
+  private final FakeTitleCertificationRepository titleCertifications =
+      new FakeTitleCertificationRepository();
   private final LanguagePreferenceService service =
       new LanguagePreferenceService(
           authorization,
@@ -63,7 +68,8 @@ class LanguagePreferenceServiceTest {
           movies,
           seriesRepository,
           seasons,
-          episodes);
+          episodes,
+          new TitleVisibilityService(authorization, titleCertifications));
 
   private Series series;
   private Season season;
@@ -483,6 +489,27 @@ class LanguagePreferenceServiceTest {
       var outcome = setAudio(season, Language.JA);
 
       assertThat(outcome).isEqualTo(Outcome.<BaseCollectable<?>, Object>accepted(season));
+    }
+
+    @Test
+    @DisplayName("Should reject the change and store nothing when the title is hidden")
+    void shouldRejectTheChangeAndStoreNothingWhenTheTitleIsHidden() {
+      titleCertifications.saveTitle(series.getId(), "TV-14");
+      authorization.limitTitlesTo(new RatingCeiling(10, "US"));
+
+      var set =
+          service.setLanguageOverride(
+              viewer,
+              SetLanguageOverrideCommand.builder()
+                  .itemId(series.getId())
+                  .change(audioChange(Language.JA))
+                  .build());
+      var cleared = service.clearLanguageOverride(viewer, series.getId());
+
+      assertThat(List.of(set, cleared))
+          .containsOnly(
+              Outcome.rejected(new LanguageOverrideRejection.ItemNotFound(series.getId())));
+      assertThat(repository.findOverrides(viewer.profileId(), List.of(series.getId()))).isEmpty();
     }
 
     @Test

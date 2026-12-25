@@ -276,7 +276,7 @@ class ImageFieldResolverTest {
     @DisplayName("Should load images when resolving series images")
     void shouldLoadImagesWhenResolvingSeriesImages() {
       var series = buildSeries("Breaking Bad");
-      when(seriesService.findById(series.getId())).thenReturn(Optional.of(series));
+      when(seriesService.findById(any(), eq(series.getId()))).thenReturn(Optional.of(series));
 
       var posterImage = buildImage(series.getId(), ImageEntityType.SERIES, ImageType.POSTER);
       var backdropImage = buildImage(series.getId(), ImageEntityType.SERIES, ImageType.BACKDROP);
@@ -303,7 +303,7 @@ class ImageFieldResolverTest {
 
       var season = buildSeason("Season 1", 1);
 
-      when(seriesService.findById(series.getId())).thenReturn(Optional.of(series));
+      when(seriesService.findById(any(), eq(series.getId()))).thenReturn(Optional.of(series));
       when(seriesService.findSeasonsWithFiles(series.getId())).thenReturn(List.of(season));
 
       var posterImage = buildImage(season.getId(), ImageEntityType.SEASON, ImageType.POSTER);
@@ -334,7 +334,7 @@ class ImageFieldResolverTest {
 
       var episode = buildEpisode("Pilot", 1);
 
-      when(seriesService.findById(series.getId())).thenReturn(Optional.of(series));
+      when(seriesService.findById(any(), eq(series.getId()))).thenReturn(Optional.of(series));
       when(seriesService.findSeasonsWithFiles(series.getId())).thenReturn(List.of(season));
       when(seriesService.findEpisodes(season.getId())).thenReturn(List.of(episode));
 
@@ -356,7 +356,7 @@ class ImageFieldResolverTest {
 
   private Movie setupMovie() {
     var movie = buildMovie("Inception");
-    when(movieService.findById(movie.getId())).thenReturn(Optional.of(movie));
+    when(movieService.findById(any(), eq(movie.getId()))).thenReturn(Optional.of(movie));
     return movie;
   }
 

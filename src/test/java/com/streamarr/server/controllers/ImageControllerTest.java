@@ -8,6 +8,7 @@ import static com.streamarr.server.fakes.TestImages.createPngImageWithTransparen
 import static com.streamarr.server.fakes.TestImages.createSolidPngImage;
 import static com.streamarr.server.fakes.TestImages.createTestImage;
 import static com.streamarr.server.fixtures.ArtworkStepsAttemptFixture.attemptFor;
+import static com.streamarr.server.fixtures.AuthenticatedIdentityFixture.profileScopedBuilder;
 import static com.streamarr.server.fixtures.ImageServiceFixture.imageServiceBuilder;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.junit.jupiter.api.Named.named;
@@ -21,6 +22,7 @@ import com.streamarr.server.domain.media.Image;
 import com.streamarr.server.domain.media.ImageEntityType;
 import com.streamarr.server.domain.media.ImageSize;
 import com.streamarr.server.domain.media.ImageType;
+import com.streamarr.server.fakes.FakeAuthorizationService;
 import com.streamarr.server.fakes.FakeImageRepository;
 import com.streamarr.server.properties.ImageProperties;
 import com.streamarr.server.services.artwork.ImageService;
@@ -66,7 +68,9 @@ class ImageControllerTest {
             .imageProperties(imageProperties)
             .fileSystem(fileSystem)
             .build();
-    var controller = new ImageController(imageService);
+    var controller =
+        new ImageController(
+            imageService, new FakeAuthorizationService(profileScopedBuilder().build()));
     mockMvc = MockMvcBuilders.standaloneSetup(controller).build();
   }
 

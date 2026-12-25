@@ -6,5 +6,13 @@ public enum ImageEntityType {
   SEASON,
   EPISODE,
   PERSON,
-  COMPANY
+  COMPANY;
+
+  /** Whether an image of this type shows a title. Persons and companies are not titles. */
+  public boolean isTitle() {
+    return switch (this) {
+      case MOVIE, SERIES, SEASON, EPISODE -> true;
+      case PERSON, COMPANY -> false;
+    };
+  }
 }

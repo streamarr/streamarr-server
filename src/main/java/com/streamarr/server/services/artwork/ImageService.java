@@ -14,9 +14,11 @@ import com.streamarr.server.exceptions.ImageStorageException;
 import com.streamarr.server.properties.ImageProperties;
 import com.streamarr.server.repositories.media.ImageRepository;
 import com.streamarr.server.repositories.media.ItemResultRepository;
+import com.streamarr.server.services.auth.AuthenticatedIdentity;
 import com.streamarr.server.services.events.library.CollectablesChangedEvent;
 import com.streamarr.server.services.metadata.ImageVariantService;
 import com.streamarr.server.services.metadata.ImageVariantService.GeneratedVariant;
+import com.streamarr.server.services.visibility.TitleVisibilityService;
 import java.io.IOException;
 import java.nio.file.FileSystem;
 import java.nio.file.Files;
@@ -60,6 +62,7 @@ public class ImageService {
   private final ItemResultRepository itemResults;
   private final ApplicationEventPublisher events;
   private final ArtworkResultsAnnouncer announcer;
+  private final TitleVisibilityService titleVisibility;
 
   public record ProcessedImage(List<Image> images, List<Path> writtenFiles) {}
 
@@ -303,8 +306,14 @@ public class ImageService {
         });
   }
 
-  public Optional<Image> findById(UUID imageId) {
-    return imageRepository.findById(imageId);
+  /** Empty for an id without an image, and for an image of a title hidden from the Profile. */
+  public Optional<Image> findById(AuthenticatedIdentity identity, UUID imageId) {
+    return imageRepository.findById(imageId).filter(image -> isVisible(identity, image));
+  }
+
+  private boolean isVisible(AuthenticatedIdentity identity, Image image) {
+    return !image.getEntityType().isTitle()
+        || titleVisibility.mayLookUp(identity, image.getEntityId());
   }
 
   public List<Image> findByEntity(UUID entityId, ImageEntityType entityType) {

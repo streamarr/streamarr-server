@@ -23,8 +23,9 @@ public class MovieResolver {
 
   @DgsQuery
   public Optional<Movie> movie(String id) {
-    authorizationService.requireProfile();
-    return movieService.findById(parseUuid(id));
+    var identity = authorizationService.currentIdentity();
+    authorizationService.requireProfile(identity);
+    return movieService.findById(identity, parseUuid(id));
   }
 
   @DgsData(parentType = "Movie", field = "files")
