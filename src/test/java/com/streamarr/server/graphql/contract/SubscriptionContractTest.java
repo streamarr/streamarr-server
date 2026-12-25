@@ -228,7 +228,7 @@ class SubscriptionContractTest {
     var edgeTypes =
         subscriptionFields().stream()
             .flatMap(field -> changeFields(typeName(field.getType())))
-            .map(field -> typeName(field.getType()))
+            .flatMap(field -> typesOf(typeName(field.getType())))
             .filter(name -> name.endsWith("Edge"))
             .distinct()
             .toList();
@@ -250,6 +250,14 @@ class SubscriptionContractTest {
             typeName(field.getType()).endsWith("Change")
                 ? Stream.concat(Stream.of(field), changeFields(typeName(field.getType())))
                 : Stream.of(field));
+  }
+
+  // A placement is a union of the list's edge and RemovedFromList.
+  private static Stream<String> typesOf(String typeName) {
+    return SCHEMA
+        .getType(typeName, UnionTypeDefinition.class)
+        .map(union -> union.getMemberTypes().stream().map(SubscriptionContractTest::typeName))
+        .orElseGet(() -> Stream.of(typeName));
   }
 
   private static String typeName(Type<?> type) {
