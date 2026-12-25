@@ -61,6 +61,11 @@ public interface StreamingService {
     return Optional.empty();
   }
 
+  /** Whether an encoded lower variant runs beside this start's copy, and takes a job slot. */
+  default boolean runsALowerVariant(StreamSessionRegistration registration) {
+    return false;
+  }
+
   /**
    * System end of one start, which leaves a later start of the same stream session playing. It
    * takes no caller identity; playback sessions, the reaper, cleanup and shutdown use it.

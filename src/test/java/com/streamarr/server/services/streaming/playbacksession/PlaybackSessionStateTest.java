@@ -823,7 +823,7 @@ class PlaybackSessionStateTest {
   }
 
   private static TrackSwitchRequested asking(TrackSwitchRequest request) {
-    return new TrackSwitchRequested(request, SHOWN);
+    return new TrackSwitchRequested(request, SHOWN, false);
   }
 
   private static StreamSessionRegistration newRegistration() {

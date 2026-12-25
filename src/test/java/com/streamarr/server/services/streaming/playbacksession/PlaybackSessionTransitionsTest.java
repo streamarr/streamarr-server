@@ -237,7 +237,7 @@ class PlaybackSessionTransitionsTest {
     start(copy);
     var imageTrack = new SubtitleTrackChoice.AtPosition(1);
     var beside =
-        startedBesideBy(playback.request(requestFor(imageTrack, copy.getStreamSessionId())));
+        startedBesideBy(playback.request(requestFor(imageTrack, copy.getStreamSessionId()), false));
     report(Failure.A_COPY_OUTPUT_MISMATCH.of(copy.getRegistration()), copy);
     copy.tryMarkShortCopy(new ShortCopy(19, Duration.ofSeconds(120), true));
     playback.apply(notStarted(beside, new NotStarted.FailedToStart()));
@@ -286,7 +286,7 @@ class PlaybackSessionTransitionsTest {
     var textTrack = new SubtitleTrackChoice.AtPosition(TEXT_TRACK.position());
     var request = requestFor(textTrack, firstRegistration.streamSessionId());
     var replacement =
-        encodeBuilder(successorIn(playback.request(request)).orElseThrow())
+        encodeBuilder(successorIn(playback.request(request, false)).orElseThrow())
             .subtitles(StreamSessionSubtitles.of(UUID.randomUUID(), List.of(TEXT_TRACK)))
             .build();
     start(replacement);
@@ -303,7 +303,7 @@ class PlaybackSessionTransitionsTest {
         requestFor(FRENCH_AUDIO, continuation.getStreamSessionId()).toBuilder()
             .position(Duration.ZERO)
             .build();
-    var afterTheAudioSwitch = successorIn(playback.request(atTheStart)).orElseThrow();
+    var afterTheAudioSwitch = successorIn(playback.request(atTheStart, false)).orElseThrow();
     var command = playback.commandFor(afterTheAudioSwitch).orElseThrow();
     assertThat(command.subtitleTrackChoice()).isEqualTo(textTrack);
   }
@@ -319,7 +319,7 @@ class PlaybackSessionTransitionsTest {
     start(directPlayOf(firstRegistration));
     var played = playback.snapshot().orElseThrow();
 
-    playback.request(request);
+    playback.request(request, false);
     playback.apply(new PlaybackSessionEvent.Closed());
 
     assertThat(playback.takeAnswerTo(request.id()))
@@ -367,7 +367,7 @@ class PlaybackSessionTransitionsTest {
   void shouldNameEveryStreamSessionToEndAndChangeNothingLaterWhenThePlaybackSessionCloses() {
     start(directPlayOf(firstRegistration));
     var request = requestFor(FRENCH_AUDIO, firstRegistration.streamSessionId());
-    var beside = startedBesideBy(playback.request(request));
+    var beside = startedBesideBy(playback.request(request, false));
 
     var step = playback.apply(new PlaybackSessionEvent.Closed());
 
@@ -398,7 +398,7 @@ class PlaybackSessionTransitionsTest {
   void shouldNotNameTheStreamSessionOfASwitchThatGaveUpWhenThePlaybackSessionCloses() {
     start(directPlayOf(firstRegistration));
     var request = requestFor(FRENCH_AUDIO, firstRegistration.streamSessionId());
-    var beside = startedBesideBy(playback.request(request));
+    var beside = startedBesideBy(playback.request(request, false));
     playback.apply(notStarted(beside, new NotStarted.FailedToStart()));
 
     var toEnd = endedBy(playback.apply(new PlaybackSessionEvent.Closed()));
@@ -413,7 +413,7 @@ class PlaybackSessionTransitionsTest {
   void shouldEndALateStreamSessionWithoutLookingItUpWhenItsPlaybackSessionClosed() {
     start(directPlayOf(firstRegistration));
     var request = requestFor(FRENCH_AUDIO, firstRegistration.streamSessionId());
-    var beside = startedBesideBy(playback.request(request));
+    var beside = startedBesideBy(playback.request(request, false));
     playback.apply(new PlaybackSessionEvent.Closed());
 
     var step =
@@ -1210,7 +1210,7 @@ class PlaybackSessionTransitionsTest {
     }
 
     private void requestTheSwitch(TrackSwitchRequest.Audio request) {
-      switch (announced(session.request(request))) {
+      switch (announced(session.request(request, false))) {
         case NextStep.DoNothing(), NextStep.AnnounceChange() ->
             assertThatNothingStarted(request, "the request");
         case NextStep.LookUpCopiedAudioEnd(var asking, var query) ->
@@ -1247,7 +1247,7 @@ class PlaybackSessionTransitionsTest {
 
     private void requestASecondSwitch() {
       var request = request(ENGLISH_AUDIO);
-      switch (announced(session.request(request))) {
+      switch (announced(session.request(request, false))) {
         case NextStep.DoNothing(), NextStep.AnnounceChange() ->
             assertThatNothingStarted(request, "the second request");
         case NextStep.LookUpCopiedAudioEnd _ ->
