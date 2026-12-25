@@ -117,6 +117,7 @@ public class FakeTranscodeExecutor implements ConnectedWorkers, JobAttemptContro
   private final AtomicReference<Runnable> beforeNextSlotCount = new AtomicReference<>();
   private final AtomicReference<Runnable> beforeNextStart = new AtomicReference<>();
   private final AtomicReference<Runnable> duringNextStreamSessionEnd = new AtomicReference<>();
+  private final AtomicReference<Runnable> afterNextVariantStop = new AtomicReference<>();
   private final AtomicReference<RuntimeException> nextViewerStatusFailure = new AtomicReference<>();
   private final AtomicReference<WorkerChange> workerChangeAroundNextVerifiedFamiliesRead =
       new AtomicReference<>();
@@ -407,6 +408,12 @@ public class FakeTranscodeExecutor implements ConnectedWorkers, JobAttemptContro
 
     end(variant);
     stoppedVariants.add(sessionId + "/" + variantLabel);
+    Optional.ofNullable(afterNextVariantStop.getAndSet(null)).ifPresent(Runnable::run);
+  }
+
+  /** Runs once when the next variant's job attempt stopped and left its job slot. */
+  public void afterNextVariantStop(Runnable callback) {
+    afterNextVariantStop.set(callback);
   }
 
   /**
