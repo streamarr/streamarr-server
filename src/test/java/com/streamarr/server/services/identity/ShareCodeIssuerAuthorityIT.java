@@ -245,14 +245,14 @@ class ShareCodeIssuerAuthorityIT extends AbstractIntegrationTest {
     try (var executor = TestFixtureWork.newExecutorRunningAsTestFixtureActor();
         var observer = dataSource.getConnection();
         var membershipLock = PostgresLockTestSupport.lockRow(membershipRow)) {
-      // The deletion has read the issuer's codes and waits to turn its membership into a visit.
+      // The deletion holds the issuer's Account and waits to lock its membership.
       var deletion =
           executor.submit(() ->
               accountLifecycle.administrativelyDeleteAccount(
                   fresh(actor), preserve(departing, host)));
       var deletionPid =
           PostgresLockTestSupport.awaitBlockedBackendPidRunning(
-              observer, membershipLock.backendPid(), "%update%profile_household_share%");
+              observer, membershipLock.backendPid(), "%profile_household_share%for update%");
       var issue =
           executor.submit(() ->
               shareCodeService.issueShareCode(
