@@ -3,8 +3,10 @@ package com.streamarr.server.fixtures;
 import static com.streamarr.server.fixtures.StreamSessionFixture.firstListedVariant;
 
 import com.streamarr.server.domain.streaming.StreamSession;
+import com.streamarr.server.domain.streaming.UploadBudgetCause;
 import com.streamarr.server.domain.streaming.UploadBudgetUse;
 import com.streamarr.server.services.streaming.playlist.UploadBudget;
+import java.util.Optional;
 import java.util.OptionalLong;
 import java.util.Set;
 import java.util.UUID;
@@ -25,8 +27,8 @@ public final class UploadBudgetFixture {
         }
 
         @Override
-        public boolean exceedsTheRemainingShare(StreamSession session) {
-          return false;
+        public Optional<UploadBudgetCause> exceededBy(StreamSession session) {
+          return Optional.empty();
         }
 
         @Override

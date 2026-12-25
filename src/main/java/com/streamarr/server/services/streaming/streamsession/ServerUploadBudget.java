@@ -2,9 +2,11 @@ package com.streamarr.server.services.streaming.streamsession;
 
 import com.streamarr.server.domain.streaming.NetworkRoute;
 import com.streamarr.server.domain.streaming.StreamSession;
+import com.streamarr.server.domain.streaming.UploadBudgetCause;
 import com.streamarr.server.domain.streaming.UploadBudgetUse;
 import com.streamarr.server.properties.StreamingProperties;
 import com.streamarr.server.services.serversettings.ServerSettingsService;
+import com.streamarr.server.services.serversettings.UploadBudgetSetting;
 import com.streamarr.server.services.streaming.RuntimeStreamSessionRegistry;
 import com.streamarr.server.services.streaming.playlist.UploadBudget;
 import com.streamarr.server.services.streaming.playlist.VariantBandwidth;
@@ -18,6 +20,7 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
+import java.util.Optional;
 import java.util.OptionalLong;
 import java.util.Set;
 import java.util.UUID;
@@ -113,10 +116,15 @@ public class ServerUploadBudget implements UploadBudget {
   }
 
   @Override
-  public boolean exceedsTheRemainingShare(StreamSession session) {
-    var remaining = remainingShare(session);
-    return remaining.isPresent()
-        && average(session, VariantMedia.firstListed(session)) > remaining.getAsLong();
+  public Optional<UploadBudgetCause> exceededBy(StreamSession session) {
+    var setting = serverSettings.uploadBudget();
+    var remaining = remainingShare(setting, session);
+    if (remaining.isEmpty()
+        || average(session, VariantMedia.firstListed(session)) <= remaining.getAsLong()) {
+      return Optional.empty();
+    }
+
+    return setting.internetUploadMegabitsPerSecond().map(UploadBudgetCause::new);
   }
 
   @Override
@@ -150,7 +158,7 @@ public class ServerUploadBudget implements UploadBudget {
   // The lowest variant always stays, so the budget never leaves out a copy without encoded lower
   // variants.
   private Set<String> variantsOverTheShare(StreamSession session) {
-    var remaining = remainingShare(session);
+    var remaining = remainingShare(serverSettings.uploadBudget(), session);
     if (remaining.isEmpty()) {
       return Set.of();
     }
@@ -172,8 +180,8 @@ public class ServerUploadBudget implements UploadBudget {
 
   // The streams' share less what the other playback sessions count. Empty while the budget is off,
   // and for a stream session that does not count against it.
-  private OptionalLong remainingShare(StreamSession session) {
-    var share = serverSettings.uploadBudget().streamShareBitsPerSecond();
+  private OptionalLong remainingShare(UploadBudgetSetting setting, StreamSession session) {
+    var share = setting.streamShareBitsPerSecond();
     if (share.isEmpty() || useOf(session, true) != UploadBudgetUse.COUNTED) {
       return OptionalLong.empty();
     }

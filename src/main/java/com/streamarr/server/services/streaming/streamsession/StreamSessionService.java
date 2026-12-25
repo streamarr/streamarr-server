@@ -8,6 +8,7 @@ import com.streamarr.server.domain.streaming.StreamInfo;
 import com.streamarr.server.domain.streaming.StreamSession;
 import com.streamarr.server.domain.streaming.StreamSessionRegistration;
 import com.streamarr.server.domain.streaming.TranscodeDecision;
+import com.streamarr.server.domain.streaming.UploadBudgetCause;
 import com.streamarr.server.exceptions.AuthenticationRequiredException;
 import com.streamarr.server.exceptions.AuthorizationUnavailableException;
 import com.streamarr.server.exceptions.NoFreeJobSlotException;
@@ -44,6 +45,7 @@ import java.util.Optional;
 import java.util.Set;
 import java.util.UUID;
 import java.util.function.Consumer;
+import java.util.function.Function;
 import java.util.function.Supplier;
 import java.util.function.UnaryOperator;
 import lombok.Builder;
@@ -175,8 +177,13 @@ public class StreamSessionService implements StreamingService {
 
   private Outcome<StreamSession, CreateStreamSessionRejection> startLoneAutoCopy(
       StartDecision.LoneAutoCopy lone, Supplier<StreamSession.StreamSessionBuilder> newSession) {
-    Supplier<Optional<StreamSession>> encodeInItsPlace =
-        () -> lone.encodeInItsPlace().get().map(encode -> hlsSessionOf(newSession.get(), encode));
+    Function<UploadBudgetCause, Optional<StreamSession>> encodeInItsPlace =
+        exceeded ->
+            lone.encodeInItsPlace()
+                .get()
+                .map(encode ->
+                    hlsSessionOf(
+                        newSession.get().uploadBudgetCause(Optional.of(exceeded)), encode));
     return startHls(
         hlsSessionOf(newSession.get(), lone.copy()),
         copy -> startWithinTheBudget(copy, encodeInItsPlace));
@@ -254,13 +261,10 @@ public class StreamSessionService implements StreamingService {
   // The registered copy already counts, so of two copies that start at once each counts the other,
   // as two ladders do. When no encode can start, the copy plays over the budget (ADR 0104).
   private StreamSession startWithinTheBudget(
-      StreamSession copy, Supplier<Optional<StreamSession>> encodeInItsPlace) {
-    if (!uploadBudget.exceedsTheRemainingShare(copy)) {
-      return startTheTopVariantThatTheBudgetKeeps(copy);
-    }
-
-    return encodeInItsPlace
-        .get()
+      StreamSession copy, Function<UploadBudgetCause, Optional<StreamSession>> encodeInItsPlace) {
+    return uploadBudget
+        .exceededBy(copy)
+        .flatMap(encodeInItsPlace)
         .filter(this::tryStartInPlaceOfItsCopy)
         .orElseGet(() -> startTheTopVariantThatTheBudgetKeeps(copy));
   }

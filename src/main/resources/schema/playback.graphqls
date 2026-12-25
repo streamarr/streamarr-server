@@ -31,6 +31,12 @@ type PlaybackSession {
     """
     formatChange: PlaybackFormatChange
     """
+    The upload budget, when it caused HDR_NOT_KEPT: the server played an SDR encode in place of an HDR copy that
+    did not fit it. The client's message names its upload speed (ADR 0106). Null for every other format change,
+    and when something else caused HDR_NOT_KEPT.
+    """
+    formatChangeCause: UploadBudgetCause
+    """
     The playback choices that this media title offers, in the order that a quality control lists them:
     ORIGINAL, AUTO, then each fixed quality up to the source's picture size, largest first. A fixed quality
     larger than the source is left out, because its encode would not enlarge the picture.
@@ -511,6 +517,15 @@ enum PlaybackFormatChange {
     that SDR never played, so it clears once the earlier track plays again, unless that plays SDR as well.
     """
     HDR_NOT_KEPT
+}
+
+"An upload budget that changed what a playback session plays, as the server applied it then (ADR 0104)."
+type UploadBudgetCause {
+    """
+    The internet upload speed in megabits per second that a ServerAdmin had entered. It stays as it is when a
+    ServerAdmin changes the upload budget later.
+    """
+    internetUploadMegabitsPerSecond: Int!
 }
 
 union PlaybackFormatAttempt = PendingPlaybackFormatAttempt | ReadyPlaybackFormatAttempt | FailedPlaybackFormatAttempt
