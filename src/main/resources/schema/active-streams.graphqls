@@ -52,7 +52,8 @@ type ActiveStream {
     deviceName: String
     mediaFileId: ID!
     """
-    The movie or episode that the stream plays. Null for a media file without a matched movie or episode.
+    The movie or episode that the stream plays. Null for a media file without a matched movie or episode, and
+    for a title that the Content Ceiling of the caller's selected Profile hides.
     Its selectedProfileState, and that of its season and series, describes the caller's selected Profile, not
     the viewer's, and is null without an error when the caller has no selected Profile.
     """

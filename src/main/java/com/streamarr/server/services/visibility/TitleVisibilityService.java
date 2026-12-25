@@ -51,7 +51,17 @@ public class TitleVisibilityService {
 
   /** The titles among these that the selected Profile may learn about. */
   public Set<UUID> visibleTitles(AuthenticatedIdentity identity, Set<UUID> titleIds) {
-    var policy = authorizationService.contentVisibility(identity);
+    return visibleTitles(authorizationService.contentVisibility(identity), titleIds);
+  }
+
+  /** The same for a view that needs no selected Profile. Without one every title is visible. */
+  public Set<UUID> visibleTitlesIfProfileSelected(
+      AuthenticatedIdentity identity, Set<UUID> titleIds) {
+    return visibleTitles(
+        authorizationService.contentVisibilityIfProfileSelected(identity), titleIds);
+  }
+
+  private Set<UUID> visibleTitles(ContentVisibilityPolicy policy, Set<UUID> titleIds) {
     if (policy instanceof Unrestricted) {
       return titleIds;
     }

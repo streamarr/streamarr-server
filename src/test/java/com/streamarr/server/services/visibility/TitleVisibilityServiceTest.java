@@ -120,6 +120,17 @@ class TitleVisibilityServiceTest {
   }
 
   @Test
+  @DisplayName("Should show every title in a view that needs no Profile when none is selected")
+  void shouldShowEveryTitleInViewThatNeedsNoProfileWhenNoneIsSelected() {
+    authorization.limitTitlesTo(new RatingCeiling(10, "US"));
+    var titles = Set.of(titleRated("R"));
+    var withoutProfile = accountScopedBuilder().build();
+
+    assertThat(service.visibleTitlesIfProfileSelected(withoutProfile, titles)).isEqualTo(titles);
+    assertThat(service.visibleTitlesIfProfileSelected(viewer, titles)).isEmpty();
+  }
+
+  @Test
   @DisplayName("Should decide nothing when the certifications of a title cannot be read")
   void shouldDecideNothingWhenCertificationsOfTitleCannotBeRead() {
     authorization.limitTitlesTo(new RatingCeiling(10, "US"));

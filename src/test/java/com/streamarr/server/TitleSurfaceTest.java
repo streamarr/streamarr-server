@@ -132,9 +132,7 @@ class TitleSurfaceTest {
           "Mutation.reportPlaybackFormatFailure",
           "Mutation.switchPlaybackAudioTrack",
           "Mutation.switchPlaybackSubtitleTrack",
-          "Query.activeStreams",
           "Query.playbackSession",
-          "Subscription.activeStreamsChanged",
           "Subscription.playbackSessionChanged",
           "Subscription.playbackSubtitleExtractionFinished");
 
