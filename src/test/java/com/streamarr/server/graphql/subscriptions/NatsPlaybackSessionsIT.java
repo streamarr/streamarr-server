@@ -403,10 +403,6 @@ class NatsPlaybackSessionsIT extends AbstractIntegrationTest {
     suspendTheStreamSessionOf(playbackSessionId);
 
     awaitUploadBudgetUse(socket, UploadBudgetUse.SUSPENDED);
-
-    // The cleanup changes the setting behind the server's back, which then still takes it as on.
-    changeUploadBudget("null");
-    awaitUploadBudgetUse(socket, UploadBudgetUse.BUDGET_OFF);
   }
 
   private void changeUploadBudget(String megabitsPerSecond) {
@@ -473,7 +469,6 @@ class NatsPlaybackSessionsIT extends AbstractIntegrationTest {
           .serverInstance(instance)
           .uploadBudgetUse(announcer)
           .build();
-      announcer.onApplicationReady();
       nats.start();
     }
 

@@ -5,7 +5,6 @@ import static com.streamarr.server.fixtures.PlaybackSessionFixture.playbackServi
 import static com.streamarr.server.fixtures.PlaybackSessionFixture.startPlaybackBuilder;
 import static com.streamarr.server.support.ServerSettingsTestSupport.resetServerSettings;
 import static org.assertj.core.api.Assertions.assertThat;
-import static org.awaitility.Awaitility.await;
 
 import com.streamarr.server.AbstractIntegrationTest;
 import com.streamarr.server.fakes.CapturingEventPublisher;
@@ -13,15 +12,15 @@ import com.streamarr.server.fakes.FakeCreatingStreamingService;
 import com.streamarr.server.services.audit.SystemWork;
 import com.streamarr.server.services.mutation.Outcome;
 import com.streamarr.server.services.serversettings.ServerSettingsService;
+import com.streamarr.server.services.serversettings.UploadBudgetSetting;
 import com.streamarr.server.services.streaming.ContainedFailureMetrics;
-import com.streamarr.server.services.streaming.events.PlaybackSessionChangedEvent;
 import com.streamarr.server.support.AuthTestSupport;
 import com.streamarr.server.support.BoundedTask;
 import io.micrometer.core.instrument.simple.SimpleMeterRegistry;
 import java.time.Duration;
-import java.util.List;
 import java.util.Optional;
-import java.util.UUID;
+import java.util.concurrent.LinkedBlockingQueue;
+import java.util.concurrent.TimeUnit;
 import org.jooq.DSLContext;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
@@ -71,22 +70,22 @@ class UploadBudgetUseAnnouncerIT extends AbstractIntegrationTest {
 
   @Test
   @DisplayName(
-      "Should announce the budget's next turn when another change turned it off before the check of"
-          + " an older change")
-  void shouldAnnounceTheNextTurnWhenAnotherChangeTurnedTheBudgetOffBeforeTheOlderCheck() {
-    var playing = acceptedPlayback(playback.start(startPlaybackBuilder().build()));
-    announcer.onApplicationReady();
-    awaitAnnouncementOf(playing.playbackSessionId());
+      "Should let a listener read that the budget is off when another change turned it off before"
+          + " the announcement of an older change")
+  void shouldLetAListenerReadThatTheBudgetIsOffWhenAnotherChangeCameBeforeTheAnnouncement()
+      throws InterruptedException {
+    acceptedPlayback(playback.start(startPlaybackBuilder().build()));
+    var read = new LinkedBlockingQueue<UploadBudgetSetting>();
+    events.whilePublishing(_ -> read.add(serverSettings.uploadBudget()));
 
     turnTheBudgetOn(() -> BoundedTask.runWithin(BOUND, () -> resetServerSettings(dsl)));
-    turnTheBudgetOn(() -> {});
 
-    awaitAnnouncementOf(playing.playbackSessionId());
+    assertThat(read.poll(BOUND.toSeconds(), TimeUnit.SECONDS))
+        .isEqualTo(new UploadBudgetSetting(Optional.empty()));
   }
 
   // The committing thread runs the action before it tells the announcer of its change.
   private void turnTheBudgetOn(BoundedTask.Action afterTheCommit) {
-    events.clear();
     SystemWork.runAsSystemActor(() ->
         transactions.executeWithoutResult(_ -> {
           assertThat(
@@ -106,14 +105,5 @@ class UploadBudgetUseAnnouncerIT extends AbstractIntegrationTest {
                 }
               });
         }));
-  }
-
-  private void awaitAnnouncementOf(UUID playbackSessionId) {
-    await()
-        .atMost(BOUND)
-        .untilAsserted(() ->
-            assertThat(events.getEventsOfType(PlaybackSessionChangedEvent.class))
-                .extracting(PlaybackSessionChangedEvent::playbackSessionId)
-                .isEqualTo(List.of(playbackSessionId)));
   }
 }

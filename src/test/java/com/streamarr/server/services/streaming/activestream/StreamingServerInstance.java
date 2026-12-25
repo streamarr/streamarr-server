@@ -126,7 +126,7 @@ final class StreamingServerInstance {
             .playbackSessions(playback)
             .eventPublisher(playbackChanges)
             .containedFailures(new ContainedFailureMetrics(meters))
-            .checkExecutor(Runnable::run)
+            .announcementExecutor(Runnable::run)
             .build();
   }
 

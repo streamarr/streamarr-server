@@ -73,6 +73,22 @@ class ServerSettingsEventBridgeTest {
 
   @Test
   @DisplayName(
+      "Should announce a playback session that started while the budget was on when its instance"
+          + " reconnects after it missed that the budget turned on and off")
+  void shouldAnnounceAPlaybackSessionStartedInBetweenWhenItsInstanceMissedBothChanges() {
+    here.nats.disconnect();
+    elsewhere.saveUploadBudget(Optional.of(20));
+    var startedWhileOn = here.play();
+    elsewhere.saveUploadBudget(Optional.empty());
+    assertThat(here.announced()).isEmpty();
+
+    here.nats.reconnect();
+
+    assertThat(here.announced()).containsExactly(startedWhileOn);
+  }
+
+  @Test
+  @DisplayName(
       "Should announce the playback session when the instance that saved the change without NATS"
           + " reconnects")
   void shouldAnnounceThePlaybackSessionWhenTheInstanceThatSavedTheChangeWithoutNatsReconnects() {
@@ -146,7 +162,7 @@ class ServerSettingsEventBridgeTest {
             .playbackSessions(playback)
             .eventPublisher(events)
             .containedFailures(new ContainedFailureMetrics(new SimpleMeterRegistry()))
-            .checkExecutor(Runnable::run)
+            .announcementExecutor(Runnable::run)
             .build();
     private final ServerSettingsEventBridge bridge =
         ServerSettingsEventBridge.builder()
@@ -154,10 +170,6 @@ class ServerSettingsEventBridgeTest {
             .serverInstance(serverInstance)
             .uploadBudgetUse(announcer)
             .build();
-
-    private Instance() {
-      announcer.onApplicationReady();
-    }
 
     private UUID play() {
       return acceptedPlayback(playback.start(startPlaybackBuilder().build())).playbackSessionId();

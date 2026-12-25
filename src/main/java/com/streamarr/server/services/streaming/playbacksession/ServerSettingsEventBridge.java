@@ -15,7 +15,7 @@ import org.springframework.transaction.event.TransactionalEventListener;
 
 /**
  * Tells the other server instances through NATS that a ServerAdmin changed a server setting here,
- * and has this instance's announcer read a setting that another instance names.
+ * and has this instance's announcer act on a setting that another instance names.
  */
 @Component
 @ConditionalOnNats
@@ -45,9 +45,9 @@ public class ServerSettingsEventBridge {
   }
 
   // While it was disconnected, this instance missed the changes of the others, and they missed the
-  // ones that it saved. An instance that already announced a change announces nothing again.
+  // ones that it saved.
   private void catchUp() {
-    uploadBudgetUse.checkForAChange();
+    uploadBudgetUse.announceAfterASettingChange();
     publishUploadBudgetChanged();
   }
 
@@ -66,7 +66,7 @@ public class ServerSettingsEventBridge {
     }
 
     switch (event.getEventCase()) {
-      case UPLOAD_BUDGET_CHANGED -> uploadBudgetUse.checkForAChange();
+      case UPLOAD_BUDGET_CHANGED -> uploadBudgetUse.announceAfterASettingChange();
       case EVENT_NOT_SET -> {
         // A setting that a later version of the contract added.
       }
