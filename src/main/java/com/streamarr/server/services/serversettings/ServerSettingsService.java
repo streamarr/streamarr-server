@@ -9,11 +9,13 @@ import com.streamarr.server.services.auth.AuthenticatedIdentity;
 import com.streamarr.server.services.auth.InvitationLifetime;
 import com.streamarr.server.services.authorization.AuthorizationService;
 import com.streamarr.server.services.authorization.Intent;
+import com.streamarr.server.services.events.serversettings.UploadBudgetChangedEvent;
 import com.streamarr.server.services.mutation.Outcome;
 import java.time.Duration;
 import java.util.Optional;
 import lombok.NonNull;
 import lombok.RequiredArgsConstructor;
+import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -23,6 +25,7 @@ public class ServerSettingsService implements InvitationLifetime {
 
   private final AuthorizationService authorizationService;
   private final ServerSettingsRepository serverSettingsRepository;
+  private final ApplicationEventPublisher eventPublisher;
 
   public EncoderPresetSetting readEncoderPresetSetting(@NonNull AuthenticatedIdentity identity) {
     authorizationService.requireAllowed(identity, new Intent.ViewEncoderPreset());
@@ -249,6 +252,7 @@ public class ServerSettingsService implements InvitationLifetime {
     var settings = storedSettings();
     settings.setInternetUploadMegabitsPerSecond(internetUploadMegabitsPerSecond.orElse(null));
     serverSettingsRepository.save(settings);
+    eventPublisher.publishEvent(new UploadBudgetChangedEvent());
     return Outcome.accepted(new UploadBudgetSetting(internetUploadMegabitsPerSecond));
   }
 

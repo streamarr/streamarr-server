@@ -104,7 +104,8 @@ class EncoderPresetSmokeTest {
     serverSettings =
         new ServerSettingsService(
             new FakeAuthorizationService(accountScopedBuilder().build()),
-            new FakeServerSettingsRepository());
+            new FakeServerSettingsRepository(),
+            _ -> {});
     lifecycle =
         ProducerLifecycleService.builder()
             .connectedWorkers(transcodeExecutor)

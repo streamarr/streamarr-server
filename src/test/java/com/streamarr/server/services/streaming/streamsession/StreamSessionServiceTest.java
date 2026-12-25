@@ -3582,7 +3582,7 @@ class StreamSessionServiceTest {
     meters = new SimpleMeterRegistry();
     serverSettings =
         new ServerSettingsService(
-            new FakeAuthorizationService(serverAdmin), new FakeServerSettingsRepository());
+            new FakeAuthorizationService(serverAdmin), new FakeServerSettingsRepository(), _ -> {});
     service = serviceWith(transcodeExecutor, runtimeRegistry);
   }
 
@@ -8204,7 +8204,8 @@ class StreamSessionServiceTest {
                 new ServerSettingsService(
                     new FakeAuthorizationService(
                         AuthenticatedIdentityFixture.accountScopedBuilder().build()),
-                    withoutStoredSettings))
+                    withoutStoredSettings,
+                    _ -> {}))
             .runtimeRegistry(runtimeRegistry)
             .producerLifecycle(producerLifecycle)
             .otherInstances(Map::of)
@@ -8236,7 +8237,8 @@ class StreamSessionServiceTest {
                 new ServerSettingsService(
                     new FakeAuthorizationService(
                         AuthenticatedIdentityFixture.accountScopedBuilder().build()),
-                    new UploadBudgetTurnedOffAfterOneRead(8)))
+                    new UploadBudgetTurnedOffAfterOneRead(8),
+                    _ -> {}))
             .runtimeRegistry(runtimeRegistry)
             .producerLifecycle(producerLifecycle)
             .otherInstances(Map::of)

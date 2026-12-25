@@ -85,7 +85,7 @@ class UploadBudgetOfOverlappingStartsTest {
       ServerUploadBudget.builder()
           .serverSettings(
               new ServerSettingsService(
-                  new FakeAuthorizationService(accountScopedBuilder().build()), settings))
+                  new FakeAuthorizationService(accountScopedBuilder().build()), settings, _ -> {}))
           .runtimeRegistry(registry)
           .producerLifecycle(rig.lifecycle())
           .otherInstances(Map::of)
