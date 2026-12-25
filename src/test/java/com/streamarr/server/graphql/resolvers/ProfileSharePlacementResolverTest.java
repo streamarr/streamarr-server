@@ -77,10 +77,9 @@ class ProfileSharePlacementResolverTest {
         .satisfies(error ->
             assertThat(error.getPath())
                 .containsExactly("profileShareChanged", "householdSharesPlacement"));
-    var change = changeIn(delivered);
-    assertThat(change).containsEntry("householdSharesPlacement", null);
     // The list that could be read does not hold the share, and says so.
-    assertThat(change)
+    assertThat(changeIn(delivered))
+        .containsEntry("householdSharesPlacement", null)
         .containsEntry(
             "profileSharesPlacement",
             Map.of("__typename", "RemovedFromList", "nodeId", share.getId().toString()));
