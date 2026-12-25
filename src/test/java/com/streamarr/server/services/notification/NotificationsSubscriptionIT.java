@@ -105,8 +105,8 @@ class NotificationsSubscriptionIT extends AbstractIntegrationTest {
         notificationsChanged {
           unreadNotificationCount
           notifications {
-            notificationId
-            edge {
+            __typename
+            ... on NotificationEdge {
               cursor orderKey
               node {
                 __typename id unread message
@@ -114,6 +114,7 @@ class NotificationsSubscriptionIT extends AbstractIntegrationTest {
                 ... on ProfileShareAnsweredNotification { answer }
               }
             }
+            ... on RemovedFromList { nodeId }
           }
         }
       }
@@ -126,7 +127,7 @@ class NotificationsSubscriptionIT extends AbstractIntegrationTest {
         unreadNotificationCount
         notifications(first: 50) {
           edges {
-            cursor orderKey
+            __typename cursor orderKey
             node {
               __typename id unread message
               ... on RequestNotification { resolution }
@@ -237,12 +238,11 @@ class NotificationsSubscriptionIT extends AbstractIntegrationTest {
 
     var request = requestFor(riversideAdmin, offer);
     assertThat(made.path("unreadNotificationCount").asInt()).isEqualTo(1);
-    assertThat(onlyChange(made).path("notificationId").asString())
-        .isEqualTo(request.id().toString());
+    assertThat(changedId(made)).isEqualTo(request.id().toString());
     assertThat(nodeOf(made).path("__typename").asString())
         .isEqualTo("ProfileShareOfferedNotification");
     assertThat(nodeOf(made).path("unread").asBoolean()).isTrue();
-    assertThat(onlyChange(made).path("edge").path("cursor").asString()).isNotEmpty();
+    assertThat(onlyChange(made).path("cursor").asString()).isNotEmpty();
     assertThat(resolved.path("unreadNotificationCount").asInt()).isZero();
     assertThat(nodeOf(resolved).path("unread").asBoolean()).isFalse();
     assertThat(nodeOf(resolved).path("resolution").asString()).isEqualTo("DECIDED");
@@ -318,9 +318,7 @@ class NotificationsSubscriptionIT extends AbstractIntegrationTest {
                 .path("notifications")
                 .valueStream()
                 .map(change ->
-                    tuple(
-                        change.path("notificationId").asString(),
-                        textOrNull(change.path("edge").path("node").path("resolution")))))
+                    tuple(idOf(change), textOrNull(change.path("node").path("resolution")))))
         .containsExactly(
             tuple(requestFor(riversideAdmin, older).id().toString(), "WITHDRAWN"),
             tuple(requestFor(riversideAdmin, newer).id().toString(), null));
@@ -554,7 +552,7 @@ class NotificationsSubscriptionIT extends AbstractIntegrationTest {
             endedAndReoffered
                 .path("notifications")
                 .valueStream()
-                .map(change -> change.path("edge").path("node")))
+                .map(change -> change.path("node")))
         .extracting(
             node -> node.path("__typename").asString(), node -> node.path("unread").asBoolean())
         .containsExactlyInAnyOrder(
@@ -615,7 +613,7 @@ class NotificationsSubscriptionIT extends AbstractIntegrationTest {
 
   @Test
   @DisplayName(
-      "Should deliver one change to each recipient, with null edges for only its own Notifications,"
+      "Should deliver one change to each recipient, taking only its own Notifications off the list,"
           + " when deleting a Profile dismisses what was said about it and its shares")
   void shouldDeliverOneChangeToEachRecipientWhenDeletingAProfileDismissesWhatWasSaidAboutIt() {
     var kai = kai();
@@ -636,9 +634,9 @@ class NotificationsSubscriptionIT extends AbstractIntegrationTest {
     assertDismissed(nextChange(offeringSide), samsLost);
     assertDismissed(nextChange(householdSide), adminsLost);
     var sentinel = tellSentinel(sam, riversideAdmin);
-    assertThat(onlyChange(nextChange(offeringSide)).path("notificationId").asString())
+    assertThat(changedId(nextChange(offeringSide)))
         .isEqualTo(sentinel.get(accountOf(sam)).toString());
-    assertThat(onlyChange(nextChange(householdSide)).path("notificationId").asString())
+    assertThat(changedId(nextChange(householdSide)))
         .isEqualTo(sentinel.get(accountOf(riversideAdmin)).toString());
   }
 
@@ -665,7 +663,7 @@ class NotificationsSubscriptionIT extends AbstractIntegrationTest {
     assertThat(outcome).isInstanceOf(Outcome.Accepted.class);
     assertDismissed(nextChange(offeringSide), List.of(told));
     var sentinel = tellSentinel(sam);
-    assertThat(onlyChange(nextChange(offeringSide)).path("notificationId").asString())
+    assertThat(changedId(nextChange(offeringSide)))
         .isEqualTo(sentinel.get(accountOf(sam)).toString());
   }
 
@@ -690,9 +688,9 @@ class NotificationsSubscriptionIT extends AbstractIntegrationTest {
     assertDismissed(nextChange(offeringSide), List.of(toldOfferingSide));
     assertDismissed(nextChange(householdSide), List.of(toldHouseholdSide));
     var sentinel = tellSentinel(sam, riversideAdmin);
-    assertThat(onlyChange(nextChange(offeringSide)).path("notificationId").asString())
+    assertThat(changedId(nextChange(offeringSide)))
         .isEqualTo(sentinel.get(accountOf(sam)).toString());
-    assertThat(onlyChange(nextChange(householdSide)).path("notificationId").asString())
+    assertThat(changedId(nextChange(householdSide)))
         .isEqualTo(sentinel.get(accountOf(riversideAdmin)).toString());
   }
 
@@ -715,7 +713,7 @@ class NotificationsSubscriptionIT extends AbstractIntegrationTest {
         .isEqualTo("ProfileShareEndedNotification");
     assertMatchesAFreshQuery(ended, riversideAdmin);
     var sentinel = tellSentinel(riversideAdmin);
-    assertThat(onlyChange(nextChange(bothSides)).path("notificationId").asString())
+    assertThat(changedId(nextChange(bothSides)))
         .isEqualTo(sentinel.get(accountOf(riversideAdmin)).toString());
   }
 
@@ -734,9 +732,8 @@ class NotificationsSubscriptionIT extends AbstractIntegrationTest {
 
     assertThat(outcome).isInstanceOf(Outcome.Accepted.class);
     var dismissed = nextChange(socket);
-    assertThat(onlyChange(dismissed).path("notificationId").asString())
-        .isEqualTo(request.id().toString());
-    assertThat(onlyChange(dismissed).path("edge").isNull()).isTrue();
+    assertThat(changedId(dismissed)).isEqualTo(request.id().toString());
+    assertThat(isRemoved(onlyChange(dismissed))).isTrue();
     assertThat(dismissed.path("unreadNotificationCount").asInt()).isZero();
     assertThat(requestFor(riverside, offer).resolution()).isEmpty();
   }
@@ -763,9 +760,8 @@ class NotificationsSubscriptionIT extends AbstractIntegrationTest {
 
     assertThat(outcome).isInstanceOf(Outcome.Accepted.class);
     var dismissed = nextChange(socket);
-    assertThat(onlyChange(dismissed).path("notificationId").asString())
-        .isEqualTo(request.id().toString());
-    assertThat(onlyChange(dismissed).path("edge").isNull()).isTrue();
+    assertThat(changedId(dismissed)).isEqualTo(request.id().toString());
+    assertThat(isRemoved(onlyChange(dismissed))).isTrue();
     assertThat(dismissed.path("unreadNotificationCount").asInt()).isZero();
     assertThat(requestFor(riverside, offer).resolution()).isEmpty();
   }
@@ -789,8 +785,7 @@ class NotificationsSubscriptionIT extends AbstractIntegrationTest {
     assertThat(List.of(onPhone, onLaptop))
         .hasSize(2)
         .allSatisfy(marked -> {
-          assertThat(onlyChange(marked).path("notificationId").asString())
-              .isEqualTo(news.id().toString());
+          assertThat(changedId(marked)).isEqualTo(news.id().toString());
           assertThat(nodeOf(marked).path("__typename").asString())
               .isEqualTo("ProfileShareAnsweredNotification");
           assertThat(nodeOf(marked).path("unread").asBoolean()).isFalse();
@@ -813,17 +808,12 @@ class NotificationsSubscriptionIT extends AbstractIntegrationTest {
     markRead(theo, kai, ollie);
 
     var marked = nextChange(socket);
-    assertThat(
-            marked
-                .path("notifications")
-                .valueStream()
-                .map(change -> change.path("notificationId").asString()))
+    assertThat(marked.path("notifications").valueStream().map(NotificationsSubscriptionIT::idOf))
         .containsExactlyInAnyOrder(kai.id().toString(), ollie.id().toString());
     assertThat(marked.path("unreadNotificationCount").asInt()).isZero();
     assertMatchesAFreshQuery(marked, theo);
     var sentinel = newsFor(theo, "Ash");
-    assertThat(onlyChange(nextChange(socket)).path("notificationId").asString())
-        .isEqualTo(sentinel.id().toString());
+    assertThat(changedId(nextChange(socket))).isEqualTo(sentinel.id().toString());
   }
 
   @Test
@@ -848,15 +838,13 @@ class NotificationsSubscriptionIT extends AbstractIntegrationTest {
     var kai = newsFor(theo, "Kai");
     var socket = subscribedSocket(authTestSupport.accountBearer(theo));
     markRead(theo, kai);
-    assertThat(onlyChange(nextChange(socket)).path("notificationId").asString())
-        .isEqualTo(kai.id().toString());
+    assertThat(changedId(nextChange(socket))).isEqualTo(kai.id().toString());
 
     markRead(
         theo, kai, requestFor(sam, shareRepository.findById(kai.subject().id()).orElseThrow()));
     var sentinel = newsFor(theo, "Ash");
 
-    assertThat(onlyChange(nextChange(socket)).path("notificationId").asString())
-        .isEqualTo(sentinel.id().toString());
+    assertThat(changedId(nextChange(socket))).isEqualTo(sentinel.id().toString());
   }
 
   @Test
@@ -870,7 +858,7 @@ class NotificationsSubscriptionIT extends AbstractIntegrationTest {
     markRead(riversideAdmin, decided);
     var sentinel = tellSentinel(riversideAdmin);
 
-    assertThat(onlyChange(nextChange(socket)).path("notificationId").asString())
+    assertThat(changedId(nextChange(socket)))
         .isEqualTo(sentinel.get(accountOf(riversideAdmin)).toString());
   }
 
@@ -887,8 +875,7 @@ class NotificationsSubscriptionIT extends AbstractIntegrationTest {
     });
     var sentinel = newsFor(theo, "Ash");
 
-    assertThat(onlyChange(nextChange(socket)).path("notificationId").asString())
-        .isEqualTo(sentinel.id().toString());
+    assertThat(changedId(nextChange(socket))).isEqualTo(sentinel.id().toString());
     assertThat(stored(kai).readAt()).isEmpty();
   }
 
@@ -923,8 +910,7 @@ class NotificationsSubscriptionIT extends AbstractIntegrationTest {
         new NotificationsChangedEvent(List.of(new ChangedNotification(kai.id(), accountOf(theo)))));
     var sentinel = newsFor(theo, "Ash");
 
-    assertThat(onlyChange(nextChange(socket)).path("notificationId").asString())
-        .isEqualTo(sentinel.id().toString());
+    assertThat(changedId(nextChange(socket))).isEqualTo(sentinel.id().toString());
   }
 
   @Test
@@ -948,11 +934,9 @@ class NotificationsSubscriptionIT extends AbstractIntegrationTest {
                 .containsExactly(FIELD, "unreadNotificationCount"));
     var withoutCount = failed.path("payload").path("data").path(FIELD);
     assertThat(withoutCount.path("unreadNotificationCount").isNull()).isTrue();
-    assertThat(onlyChange(withoutCount).path("notificationId").asString())
-        .isEqualTo(first.toString());
-    assertThat(onlyChange(withoutCount).path("edge").isNull()).isFalse();
-    assertThat(onlyChange(delivered).path("notificationId").asString())
-        .isEqualTo(second.toString());
+    assertThat(changedId(withoutCount)).isEqualTo(first.toString());
+    assertThat(isRemoved(onlyChange(withoutCount))).isFalse();
+    assertThat(changedId(delivered)).isEqualTo(second.toString());
     assertThat(delivered.path("unreadNotificationCount").asInt()).isEqualTo(2);
   }
 
@@ -978,18 +962,18 @@ class NotificationsSubscriptionIT extends AbstractIntegrationTest {
         .singleElement()
         .satisfies(error ->
             assertThat(error.path("path").valueStream().map(JsonNode::asString))
-                .containsExactly(FIELD, "notifications", "0", "edge", "node"));
+                .containsExactly(FIELD, "notifications", "0", "node"));
     var change = pushed.path("data").path(FIELD);
     assertThat(change.path("unreadNotificationCount").asInt()).isEqualTo(1);
-    assertThat(onlyChange(change).path("edge").path("cursor").asString()).isNotEmpty();
+    assertThat(onlyChange(change).path("cursor").asString()).isNotEmpty();
     assertThat(nodeOf(change).isNull()).isTrue();
   }
 
   @Test
   @DisplayName(
-      "Should null the edge with an error at its path when a newer server instance stored the"
+      "Should null the placements with an error at their path when a newer server instance stored the"
           + " Notification with a kind this one does not know")
-  void shouldNullTheEdgeWithAnErrorWhenANewerServerInstanceStoredAKindThisOneDoesNotKnow() {
+  void shouldNullThePlacementsWithAnErrorWhenANewerServerInstanceStoredAKindThisOneDoesNotKnow() {
     var socket = subscribedSocket(authTestSupport.accountBearer(theo));
 
     publish(
@@ -1008,9 +992,9 @@ class NotificationsSubscriptionIT extends AbstractIntegrationTest {
         .singleElement()
         .satisfies(error ->
             assertThat(error.path("path").valueStream().map(JsonNode::asString))
-                .containsExactly(FIELD, "notifications", "0", "edge"));
+                .containsExactly(FIELD, "notifications"));
     var change = pushed.path("data").path(FIELD);
-    assertThat(onlyChange(change).path("edge").isNull()).isTrue();
+    assertThat(change.path("notifications").isNull()).isTrue();
     assertThat(change.path("unreadNotificationCount").asInt()).isZero();
   }
 
@@ -1046,7 +1030,7 @@ class NotificationsSubscriptionIT extends AbstractIntegrationTest {
   private static void assertNextNames(GraphQlTransportWsTestClient socket, Row... changed) {
     var ids = Stream.of(changed).map(notification -> notification.id().toString()).toList();
     assertThat(nextChange(socket).path("notifications").valueStream())
-        .extracting(change -> change.path("edge").path("node").path("id").asString())
+        .extracting(change -> change.path("node").path("id").asString())
         .containsExactlyElementsOf(ids);
   }
 
@@ -1090,11 +1074,11 @@ class NotificationsSubscriptionIT extends AbstractIntegrationTest {
     return rows.of(accountOf(recipient)).stream().map(row -> row.id().toString()).toList();
   }
 
-  /** The change names exactly the Notifications, once each, each with a null edge. */
+  /** The change takes exactly the Notifications off the list, once each. */
   private static void assertDismissed(JsonNode change, List<String> notificationIds) {
     assertThat(change.path("notifications").valueStream())
-        .allSatisfy(notification -> assertThat(notification.path("edge").isNull()).isTrue())
-        .extracting(notification -> notification.path("notificationId").asString())
+        .allSatisfy(notification -> assertThat(isRemoved(notification)).isTrue())
+        .extracting(NotificationsSubscriptionIT::idOf)
         .containsExactlyInAnyOrderElementsOf(notificationIds);
     assertThat(change.path("unreadNotificationCount").asInt()).isZero();
   }
@@ -1130,8 +1114,7 @@ class NotificationsSubscriptionIT extends AbstractIntegrationTest {
    */
   private void assertWithdrawn(JsonNode change, TestIdentity recipient, ProfileHouseholdShare offer)
       throws Exception {
-    assertThat(onlyChange(change).path("notificationId").asString())
-        .isEqualTo(requestFor(recipient, offer).id().toString());
+    assertThat(changedId(change)).isEqualTo(requestFor(recipient, offer).id().toString());
     assertThat(nodeOf(change).path("resolution").asString()).isEqualTo("WITHDRAWN");
     assertMatchesAFreshQuery(change, recipient);
   }
@@ -1148,7 +1131,7 @@ class NotificationsSubscriptionIT extends AbstractIntegrationTest {
     assertThat(change.path("unreadNotificationCount"))
         .isEqualTo(fresh.path("unreadNotificationCount"));
     for (var pushed : change.path("notifications")) {
-      var id = pushed.path("notificationId").asString();
+      var id = idOf(pushed);
       var freshEdge =
           fresh
               .path("notifications")
@@ -1157,7 +1140,7 @@ class NotificationsSubscriptionIT extends AbstractIntegrationTest {
               .filter(edge -> edge.path("node").path("id").asString().equals(id))
               .findFirst()
               .orElseThrow();
-      assertThat(pushed.path("edge")).isEqualTo(freshEdge);
+      assertThat(pushed).isEqualTo(freshEdge);
     }
   }
 
@@ -1169,6 +1152,21 @@ class NotificationsSubscriptionIT extends AbstractIntegrationTest {
     return value.asString();
   }
 
+  private static String changedId(JsonNode change) {
+    return idOf(onlyChange(change));
+  }
+
+  /** The id a placement names: its edge's Notification, or the one taken off the list. */
+  private static String idOf(JsonNode placement) {
+    return isRemoved(placement)
+        ? placement.path("nodeId").asString()
+        : placement.path("node").path("id").asString();
+  }
+
+  private static boolean isRemoved(JsonNode placement) {
+    return "RemovedFromList".equals(placement.path("__typename").asString());
+  }
+
   private static JsonNode onlyChange(JsonNode change) {
     var notifications = change.path("notifications");
     assertThat(notifications.size()).as("notifications in %s", change).isEqualTo(1);
@@ -1176,7 +1174,7 @@ class NotificationsSubscriptionIT extends AbstractIntegrationTest {
   }
 
   private static JsonNode nodeOf(JsonNode change) {
-    return onlyChange(change).path("edge").path("node");
+    return onlyChange(change).path("node");
   }
 
   private static JsonNode nextChange(GraphQlTransportWsTestClient socket) {

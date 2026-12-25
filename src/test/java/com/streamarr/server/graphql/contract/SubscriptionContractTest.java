@@ -136,12 +136,12 @@ class SubscriptionContractTest {
 
   @Test
   @DisplayName(
-      "Should deliver a non-null list of nullable Notifications when a Notifications change is"
+      "Should deliver a nullable list of nullable placements when a Notifications change is"
           + " delivered")
-  void shouldDeliverANonNullListOfNullableNotificationsWhenANotificationsChangeIsDelivered() {
+  void shouldDeliverANullableListOfNullablePlacementsWhenANotificationsChangeIsDelivered() {
     assertThat(objectType("NotificationsChange").getFieldDefinitions())
         .extracting(field -> field.getName() + ": " + AstPrinter.printAst(field.getType()))
-        .containsExactly("notifications: [NotificationChange]!", "unreadNotificationCount: Int");
+        .containsExactly("notifications: [NotificationPlacement]", "unreadNotificationCount: Int");
   }
 
   @Test
@@ -229,6 +229,7 @@ class SubscriptionContractTest {
           ChangedProfileShare       | ProfileShare, RemovedProfileShare
           ContinueWatchingPlacement | ContinueWatchingEdge, RemovedFromList
           LibraryItemPlacement      | MediaEdge, RemovedFromList
+          NotificationPlacement     | NotificationEdge, RemovedFromList
           ProfileSharePlacement     | ProfileShareEdge, RemovedFromList
           RecentlyAddedPlacement    | RecentlyAddedEdge, RemovedFromList
           """)
@@ -264,7 +265,7 @@ class SubscriptionContractTest {
             .toList();
 
     assertThat(edgeTypes)
-        .contains("MediaEdge", "ContinueWatchingEdge", "ProfileShareEdge")
+        .contains("MediaEdge", "ContinueWatchingEdge", "ProfileShareEdge", "NotificationEdge")
         .allSatisfy(name ->
             assertThat(objectType(name).getImplements())
                 .extracting(SubscriptionContractTest::typeName)

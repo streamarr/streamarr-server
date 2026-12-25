@@ -192,18 +192,18 @@ extend type Subscription {
 
 "One committed change to the signed-in Account's Notifications."
 type NotificationsChange {
-    "Each Notification that the change touched, once."
-    notifications: [NotificationChange]!
+    """
+    Where each Notification that the change touched is in the Account's notifications list, each
+    once: the edge that the notifications query returns, or RemovedFromList once it was dismissed.
+    The list or one of its placements is null only when the server could not read it, and then the
+    change has an error. Keep the affected Notifications where they are until shared recovery
+    succeeds. Do the same for a NotificationEdge with a null node or with a field that an error
+    names, because a client applies an edge as a whole.
+    """
+    notifications: [NotificationPlacement]
     "The Account's unread count after the change. Null when the count could not be read."
     unreadNotificationCount: Int
 }
 
-type NotificationChange {
-    notificationId: ID!
-    """
-    The same edge that the notifications query returns, or null when the Notification was
-    dismissed and no longer exists. Remove it from the list and the cache only for a null edge with
-    no error at this change's path.
-    """
-    edge: NotificationEdge
-}
+"The Notification's edge in the list, or RemovedFromList."
+union NotificationPlacement = NotificationEdge | RemovedFromList

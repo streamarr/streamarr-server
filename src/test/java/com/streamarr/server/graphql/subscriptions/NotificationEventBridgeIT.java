@@ -137,9 +137,9 @@ class NotificationEventBridgeIT extends AbstractIntegrationTest {
 
     var toSam = next(samsSocket);
     assertThat(toSam.path("unreadNotificationCount").asInt()).isEqualTo(1);
-    assertThat(toSam.at("/notifications/0/edge/node/id").asString())
+    assertThat(toSam.at("/notifications/0/node/id").asString())
         .isEqualTo(stored.get(sam).toString());
-    assertThat(next(theosSocket).at("/notifications/0/edge/node/id").asString())
+    assertThat(next(theosSocket).at("/notifications/0/node/id").asString())
         .isEqualTo(stored.get(theo).toString());
   }
 
@@ -241,7 +241,7 @@ class NotificationEventBridgeIT extends AbstractIntegrationTest {
     socket.subscribe(
         NOTIFICATIONS,
         "subscription { notificationsChanged { unreadNotificationCount"
-            + " notifications { edge { node { id } } } } }");
+            + " notifications { ... on NotificationEdge { node { id } } } } }");
     activeSubscriptions.awaitCount(FIELD, (int) before + 1);
     return socket;
   }

@@ -83,8 +83,8 @@ class OfferExpiryNotificationsIT extends AbstractIntegrationTest {
         notificationsChanged {
           unreadNotificationCount
           notifications {
-            notificationId
-            edge {
+            __typename
+            ... on NotificationEdge {
               cursor orderKey
               node {
                 __typename id unread message
@@ -103,7 +103,7 @@ class OfferExpiryNotificationsIT extends AbstractIntegrationTest {
         unreadNotificationCount
         notifications(first: 10) {
           edges {
-            cursor orderKey
+            __typename cursor orderKey
             node {
               __typename id unread message
               ... on RequestNotification { expiresAt resolution resolvedAt }
@@ -280,7 +280,7 @@ class OfferExpiryNotificationsIT extends AbstractIntegrationTest {
     expirySweeper.sweep();
 
     var expired = nextChange(socket);
-    assertThat(onlyChange(expired).path("notificationId").asString())
+    assertThat(nodeOf(expired).path("id").asString())
         .isEqualTo(requestFor(riversideAdmin, offer).id().toString());
     assertThat(nodeOf(expired).path("resolution").asString()).isEqualTo("EXPIRED");
     assertThat(expired.path("unreadNotificationCount").asInt()).isZero();
@@ -402,7 +402,7 @@ class OfferExpiryNotificationsIT extends AbstractIntegrationTest {
     assertThat(change.path("unreadNotificationCount"))
         .isEqualTo(fresh.path("unreadNotificationCount"));
     for (var pushed : change.path("notifications")) {
-      var id = pushed.path("notificationId").asString();
+      var id = pushed.path("node").path("id").asString();
       var freshEdge =
           fresh
               .path("notifications")
@@ -411,7 +411,7 @@ class OfferExpiryNotificationsIT extends AbstractIntegrationTest {
               .filter(edge -> edge.path("node").path("id").asString().equals(id))
               .findFirst()
               .orElseThrow();
-      assertThat(pushed.path("edge")).isEqualTo(freshEdge);
+      assertThat(pushed).isEqualTo(freshEdge);
     }
   }
 
@@ -422,7 +422,7 @@ class OfferExpiryNotificationsIT extends AbstractIntegrationTest {
   }
 
   private static JsonNode nodeOf(JsonNode change) {
-    return onlyChange(change).path("edge").path("node");
+    return onlyChange(change).path("node");
   }
 
   private static JsonNode nextChange(GraphQlTransportWsTestClient socket) {

@@ -2,26 +2,22 @@ package com.streamarr.server.graphql.resolvers;
 
 import com.netflix.graphql.dgs.DgsComponent;
 import com.netflix.graphql.dgs.DgsData;
-import com.streamarr.server.domain.notification.StoredNotification;
-import com.streamarr.server.domain.pagination.Row;
-import com.streamarr.server.graphql.dataloaders.ChangedNotificationDataLoader;
-import com.streamarr.server.graphql.dataloaders.ReaderLoaderKey;
+import com.netflix.graphql.dgs.DgsTypeResolver;
 import com.streamarr.server.graphql.dto.KeyedEdge;
-import com.streamarr.server.graphql.dto.NotificationDetails;
+import com.streamarr.server.graphql.dto.KeyedPlacement;
 import com.streamarr.server.graphql.dto.NotificationsChangeDetails;
-import com.streamarr.server.graphql.dto.NotificationsChangeDetails.NotificationChangeDetails;
+import com.streamarr.server.graphql.dto.RemovedFromList;
 import com.streamarr.server.services.notification.NotificationService;
 import graphql.schema.DataFetchingEnvironment;
+import java.util.List;
 import java.util.Optional;
-import java.util.UUID;
-import java.util.concurrent.CompletableFuture;
+import java.util.Set;
 import lombok.RequiredArgsConstructor;
-import org.dataloader.DataLoader;
 
 /**
  * The fields of a Notifications change, each read on a delivery thread when the change reaches its
- * operation, the edges together. A read that fails nulls its own field and reports an error at its
- * path, so the operation goes on to the next change.
+ * operation, the placements together. A read that fails nulls its own field and reports an error at
+ * its path, so the operation goes on to the next change.
  */
 @DgsComponent
 @RequiredArgsConstructor
@@ -36,18 +32,25 @@ public class NotificationsChangeFieldResolver {
     return notificationService.unreadCountAfterChange(change.reader());
   }
 
-  // A Notification that no longer exists has a null edge and no error.
-  @DgsData(parentType = "NotificationChange", field = "edge")
-  public CompletableFuture<KeyedEdge<NotificationDetails>> edge(DataFetchingEnvironment dfe) {
-    NotificationChangeDetails changed = dfe.getSource();
-    var reader = changed.reader();
-    DataLoader<ReaderLoaderKey<UUID>, Row<StoredNotification>> loader =
-        dfe.getDataLoader(ChangedNotificationDataLoader.NAME);
-    return loader
-        .load(new ReaderLoaderKey<>(reader, changed.notificationId()))
-        .thenApply(row ->
-            Optional.ofNullable(row)
-                .map(stored -> notificationResolver.edgeOf(reader.accountId(), stored))
-                .orElse(null));
+  @DgsData(parentType = "NotificationsChange", field = "notifications")
+  public List<KeyedPlacement> placements(DataFetchingEnvironment dfe) {
+    NotificationsChangeDetails change = dfe.getSource();
+    var reader = change.reader();
+    var rows =
+        notificationService.changedNotifications(reader, Set.copyOf(change.notificationIds()));
+    return change.notificationIds().stream()
+        .map(id ->
+            Optional.ofNullable(rows.get(id))
+                .<KeyedPlacement>map(row -> notificationResolver.edgeOf(reader.accountId(), row))
+                .orElseGet(() -> new RemovedFromList(id)))
+        .toList();
+  }
+
+  @DgsTypeResolver(name = "NotificationPlacement")
+  public String placementType(KeyedPlacement placement) {
+    return switch (placement) {
+      case KeyedEdge<?> _ -> "NotificationEdge";
+      case RemovedFromList _ -> "RemovedFromList";
+    };
   }
 }

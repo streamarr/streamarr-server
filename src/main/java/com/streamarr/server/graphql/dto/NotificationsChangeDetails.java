@@ -16,12 +16,4 @@ public record NotificationsChangeDetails(
   public NotificationsChangeDetails {
     notificationIds = notificationIds.stream().distinct().toList();
   }
-
-  public List<NotificationChangeDetails> notifications() {
-    return notificationIds.stream().map(id -> new NotificationChangeDetails(reader, id)).toList();
-  }
-
-  /** One Notification of the change, read at its place in the list when it is delivered. */
-  public record NotificationChangeDetails(
-      @NonNull AuthenticatedIdentity reader, @NonNull UUID notificationId) {}
 }

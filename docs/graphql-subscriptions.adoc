@@ -209,6 +209,10 @@ Null means that the server could not read the value, as <<Field errors>> describ
 |`RemovedProfileShare { shareId }`
 |The share was deleted, for example with its Profile or its Household.
 
+|`NotificationsChange.notifications`
+|`RemovedFromList { nodeId }`
+|The Notification was dismissed, so it is not in the Account's list.
+
 |`activeStreamsChanged`
 |`EndedActiveStream { playbackSessionId }`
 |The stream ended or failed, or its server instance sent no snapshot for 15 seconds.
@@ -478,9 +482,9 @@ After every reconnect, the client subscribes and queries again.
 `notificationsChanged` delivers each committed change to the signed-in Account's Notifications.
 A change arrives when a Notification is made or updated in place, when a request resolves because its offer was accepted, declined, canceled, replaced, invalidated or expired, when the Account marks Notifications read, and when Notifications are dismissed.
 A change that rolls back never arrives.
-Each change carries `notifications`, one entry for each Notification that the change touched, and `unreadNotificationCount`, the Account's unread count after the change.
-Each entry carries `notificationId` and `edge`, the same edge that the `notifications` query returns, read when the server delivers the change.
-A dismissed Notification arrives with a `null` edge.
+Each change carries `notifications`, one placement for each Notification that the change touched, and `unreadNotificationCount`, the Account's unread count after the change.
+A placement is the `NotificationEdge` that the `notifications` query returns, read when the server delivers the change.
+A dismissed Notification arrives as a `RemovedFromList`.
 
 === Who may subscribe
 
@@ -509,7 +513,8 @@ A decision or a withdrawal made before the expiry that the server stores after i
 === Building current state
 
 A client subscribes first and then queries `notifications` and `unreadNotificationCount`.
-It applies each entry by `notificationId`: it places the edge by its `orderKey`, and it removes the Notification only for a `null` edge with no error at that entry's path.
+It places each `NotificationEdge` by its `orderKey`, and it removes only the Notification that a `RemovedFromList` names.
+A `null` list or placement has an error and removes nothing: the client keeps the Notifications where they are and runs its queries again.
 It sets its unread count from `unreadNotificationCount` when that is not `null`.
 The server delivers one operation's changes in order, so the last change for a Notification carries its latest state.
 After every reconnect, the client subscribes and queries again.
