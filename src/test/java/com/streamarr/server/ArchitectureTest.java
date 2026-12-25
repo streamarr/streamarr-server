@@ -1,6 +1,5 @@
 package com.streamarr.server;
 
-import static com.tngtech.archunit.base.DescribedPredicate.describe;
 import static com.tngtech.archunit.core.domain.JavaCall.Predicates.target;
 import static com.tngtech.archunit.core.domain.JavaClass.Predicates.RECORDS;
 import static com.tngtech.archunit.core.domain.JavaClass.Predicates.assignableTo;
@@ -542,6 +541,29 @@ class ArchitectureTest {
               "Only SecurityContextAuthorizationService and CedarAuthorizationDecider know"
                   + " AuthorizationDecider");
 
+  // ADR 0024 package direction: services.identity → services.authorization → services.auth.
+  // Authentication, sessions, token issuance, and credential verification never reach back into
+  // authorization or identity; the authorization module never imports identity.
+  @ArchTest
+  static final ArchRule authMustNotDependOnAuthorizationOrIdentity =
+      noClasses()
+          .that()
+          .resideInAPackage("..services.auth..")
+          .should()
+          .dependOnClassesThat()
+          .resideInAnyPackage("..services.authorization..", "..services.identity..")
+          .as("services.auth is the bottom of the identity stack");
+
+  @ArchTest
+  static final ArchRule authorizationMustNotDependOnIdentity =
+      noClasses()
+          .that()
+          .resideInAPackage("..services.authorization..")
+          .should()
+          .dependOnClassesThat()
+          .resideInAPackage("..services.identity..")
+          .as("services.authorization decides; it never calls the identity workflows above it");
+
   // An instanceof test for Allowed reads a decision that could not be made as a refusal. A switch
   // names all three decisions, and isAllowed throws when there is none.
   @ArchTest
@@ -551,7 +573,7 @@ class ArchitectureTest {
           .resideOutsideOfPackage("..services.authorization..")
           .should(
               have(
-                  describe(
+                  DescribedPredicate.describe(
                       "an instanceof test for Decision.Allowed",
                       candidate ->
                           candidate.getInstanceofChecks().stream()
@@ -578,29 +600,6 @@ class ArchitectureTest {
       return decision instanceof Decision.Allowed<?>;
     }
   }
-
-  // ADR 0024 package direction: services.identity → services.authorization → services.auth.
-  // Authentication, sessions, token issuance, and credential verification never reach back into
-  // authorization or identity; the authorization module never imports identity.
-  @ArchTest
-  static final ArchRule authMustNotDependOnAuthorizationOrIdentity =
-      noClasses()
-          .that()
-          .resideInAPackage("..services.auth..")
-          .should()
-          .dependOnClassesThat()
-          .resideInAnyPackage("..services.authorization..", "..services.identity..")
-          .as("services.auth is the bottom of the identity stack");
-
-  @ArchTest
-  static final ArchRule authorizationMustNotDependOnIdentity =
-      noClasses()
-          .that()
-          .resideInAPackage("..services.authorization..")
-          .should()
-          .dependOnClassesThat()
-          .resideInAPackage("..services.identity..")
-          .as("services.authorization decides; it never calls the identity workflows above it");
 
   // Actions, checks, slices, and contributors stay inside the engine package so no caller can
   // name a Cedar action or supply its own authority facts.

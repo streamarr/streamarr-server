@@ -109,6 +109,19 @@ class DeviceAdministrationServiceTest {
   }
 
   @Test
+  @DisplayName("Should answer unavailable when visibility of the Household's Devices is undecided")
+  void shouldAnswerUnavailableWhenVisibilityOfHouseholdsDevicesIsUndecided() {
+    authorization.decideUnitWith(intent ->
+        intent instanceof Intent.ViewDeviceAdministration
+            ? new Decision.Failed<>(Decision.FailureCause.ENGINE_FAILURE)
+            : new Decision.Denied<>(Decision.DenialReason.POLICY));
+    var currentIdentity = identity();
+
+    assertThatThrownBy(() -> service.blockEsn(currentIdentity, householdId, "esn-1", "stolen"))
+        .isInstanceOf(AuthorizationUnavailableException.class);
+  }
+
+  @Test
   @DisplayName("Should revoke matching registrations before blocking when the ESN is valid")
   void shouldRevokeMatchesBeforeBlockingWhenEsnValid() {
     var registration = activeRegistration("esn-1");
@@ -282,19 +295,6 @@ class DeviceAdministrationServiceTest {
     assertThatThrownBy(() -> service.unblockEsn(currentIdentity, householdId, "esn-2"))
         .isInstanceOf(AuthorizationUnavailableException.class);
     assertThatThrownBy(() -> service.unblockEsnServerWide(currentIdentity, "esn-3"))
-        .isInstanceOf(AuthorizationUnavailableException.class);
-  }
-
-  @Test
-  @DisplayName("Should answer unavailable when visibility of the Household's Devices is undecided")
-  void shouldAnswerUnavailableWhenVisibilityOfHouseholdsDevicesIsUndecided() {
-    authorization.decideUnitWith(intent ->
-        intent instanceof Intent.ViewDeviceAdministration
-            ? new Decision.Failed<>(Decision.FailureCause.ENGINE_FAILURE)
-            : new Decision.Denied<>(Decision.DenialReason.POLICY));
-    var currentIdentity = identity();
-
-    assertThatThrownBy(() -> service.blockEsn(currentIdentity, householdId, "esn-1", "stolen"))
         .isInstanceOf(AuthorizationUnavailableException.class);
   }
 
