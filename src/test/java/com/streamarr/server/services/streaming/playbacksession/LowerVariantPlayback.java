@@ -82,6 +82,7 @@ import java.util.Set;
 import java.util.UUID;
 import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.concurrent.Executor;
+import java.util.stream.Collectors;
 import java.util.stream.Stream;
 import lombok.Getter;
 
@@ -128,13 +129,7 @@ final class LowerVariantPlayback {
 
   // Each later format attempt starts on the executor.
   LowerVariantPlayback(Executor formatAttempts) {
-    workers.setEncodableVideoCodecFamilies(ENCODED_CODEC_FAMILIES);
-    workers.setVerifiedVideoCodecFamiliesByWorker(
-        List.of(
-            WorkerVerifiedCodecFamilies.builder()
-                .workerId(UUID.randomUUID())
-                .codecFamilies(ENCODED_CODEC_FAMILIES)
-                .build()));
+    letTheWorkerEncode(ENCODED_CODEC_FAMILIES);
     workers.setVideoCopySupportByWorker(
         List.of(
             WorkerVideoCopySupport.builder()
@@ -206,6 +201,25 @@ final class LowerVariantPlayback {
         // The playback session service listens to no other event that the rig publishes.
       }
     }
+  }
+
+  // Without this, the worker also encodes 8-bit SDR in each codec family that the encoders lack.
+  void letTheWorkerEncodeOnlyWith(WorkerVerifiedEncoder... encoders) {
+    letTheWorkerEncode(
+        Stream.of(encoders)
+            .map(encoder -> encoder.backend().codecFamily())
+            .collect(Collectors.toSet()));
+    workers.setTargetEncoders(ExecutionTargetId.LOCAL, List.of(encoders));
+  }
+
+  private void letTheWorkerEncode(Set<String> codecFamilies) {
+    workers.setEncodableVideoCodecFamilies(codecFamilies);
+    workers.setVerifiedVideoCodecFamiliesByWorker(
+        List.of(
+            WorkerVerifiedCodecFamilies.builder()
+                .workerId(UUID.randomUUID())
+                .codecFamilies(codecFamilies)
+                .build()));
   }
 
   void setInternetUploadMegabitsPerSecond(int megabitsPerSecond) {
