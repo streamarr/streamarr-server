@@ -46,6 +46,7 @@ import java.util.Set;
 import java.util.UUID;
 import java.util.function.Consumer;
 import java.util.function.Supplier;
+import java.util.function.UnaryOperator;
 import lombok.Builder;
 import lombok.NonNull;
 import lombok.extern.slf4j.Slf4j;
@@ -163,43 +164,52 @@ public class StreamSessionService implements StreamingService {
       StartDecision decision, NewStreamSession starting) {
     return switch (decision) {
       case StartDecision.DirectPlay plan -> startDirectPlay(starting.builder().get(), plan);
-      case StartDecision.Hls plan -> startHls(starting, plan);
+      case StartDecision.Hls plan -> startHls(starting, plan, budgetedStart(starting, plan));
       case StartDecision.Refused(var rejection) -> Outcome.rejected(rejection);
     };
   }
 
   private Outcome<StreamSession, CreateStreamSessionRejection> startHls(
-      NewStreamSession starting, StartDecision.Hls plan) {
+      NewStreamSession starting, StartDecision.Hls plan, UnaryOperator<StreamSession> firstStart) {
     var session = plannedSession(starting, plan);
     // A refused stream session ID must leave its earlier stream session's state and producers
     // alone.
     producerLifecycle.register(session);
     try {
-      return startRegistered(starting, plan, session);
+      return startRegistered(starting, plan, session, firstStart);
     } catch (RuntimeException startupFailure) {
       rollbackFailedStartup(session.getRegistration(), startupFailure);
       throw startupFailure;
     }
   }
 
+  // The first start answers the stream session that plays.
   private Outcome<StreamSession, CreateStreamSessionRejection> startRegistered(
-      NewStreamSession starting, StartDecision.Hls plan, StreamSession session) {
+      NewStreamSession starting,
+      StartDecision.Hls plan,
+      StreamSession session,
+      UnaryOperator<StreamSession> firstStart) {
     if (session.getNormalEnd().isPresent()) {
       return Outcome.accepted(session);
     }
 
     try {
-      var started = startTheTopVariantThatTheBudgetKeeps(starting, plan, session);
+      var started = firstStart.apply(session);
       log.info(
           "Created streaming session {} for media file {} (mode: {}, variants: {})",
           started.getStreamSessionId(),
           started.getMediaFileId(),
-          plan.transcodeDecision().transcodeMode(),
-          plan.variants().size());
+          started.getTranscodeDecision().transcodeMode(),
+          started.getVariants().size());
       return Outcome.accepted(started);
     } catch (NoFreeJobSlotException _) {
       return startWithTheNextPlan(starting, plan, session.getRegistration());
     }
+  }
+
+  private UnaryOperator<StreamSession> budgetedStart(
+      NewStreamSession starting, StartDecision.Hls plan) {
+    return session -> startTheTopVariantThatTheBudgetKeeps(starting, plan, session);
   }
 
   // When the upload budget leaves out the first-listed variant, the top variant that it keeps holds
@@ -244,7 +254,7 @@ public class StreamSessionService implements StreamingService {
 
     var session = plannedSession(starting, plan);
     return producerLifecycle.tryReplace(session)
-        ? startRegistered(starting, plan, session)
+        ? startRegistered(starting, plan, session, budgetedStart(starting, plan))
         : Outcome.rejected(new CreateStreamSessionRejection.TranscodeCapacityUnavailable());
   }
 
