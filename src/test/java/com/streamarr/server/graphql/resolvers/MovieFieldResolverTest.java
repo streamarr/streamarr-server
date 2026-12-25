@@ -12,6 +12,7 @@ import com.streamarr.server.domain.metadata.Person;
 import com.streamarr.server.domain.metadata.Rating;
 import com.streamarr.server.domain.metadata.Review;
 import com.streamarr.server.fakes.FakeAuthorizationDecider;
+import com.streamarr.server.repositories.auth.ContentVisibilityFactsRepository;
 import com.streamarr.server.repositories.auth.UserAccountRepository;
 import com.streamarr.server.services.MovieService;
 import com.streamarr.server.services.authorization.SecurityContextAuthorizationService;
@@ -43,6 +44,8 @@ class MovieFieldResolverTest {
 
   @MockitoBean private UserAccountRepository userAccountRepository;
   @MockitoBean private MovieService movieService;
+
+  @MockitoBean private ContentVisibilityFactsRepository contentVisibilityFactsRepository;
 
   private Movie setupMovie() {
     var movieId = UUID.randomUUID();

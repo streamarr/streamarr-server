@@ -45,6 +45,7 @@ import com.streamarr.server.domain.architecturefixture.RuntimeFrameworkDomainFix
 import com.streamarr.server.domain.architecturefixture.RuntimeFrameworkDomainFixtures.SpringDependency;
 import com.streamarr.server.domain.media.ImageSize;
 import com.streamarr.server.domain.streaming.EncodeFormat;
+import com.streamarr.server.domain.visibility.ContentVisibilityPolicy;
 import com.streamarr.server.exceptions.InvalidIdException;
 import com.streamarr.server.graphql.architecturefixture.PasswordEncodingResolverFixture;
 import com.streamarr.server.properties.architecturefixture.DomainDependentPropertiesFixture;
@@ -56,6 +57,7 @@ import com.streamarr.server.services.PersonService;
 import com.streamarr.server.services.RootServiceCycleFixture;
 import com.streamarr.server.services.architecturefixture.DirectAccountPasswordMatchFixture;
 import com.streamarr.server.services.architecturefixture.DirectGenreServiceFixture;
+import com.streamarr.server.services.architecturefixture.HomemadeContentPolicyFixture;
 import com.streamarr.server.services.architecturefixture.IncomingHttpServiceFixture;
 import com.streamarr.server.services.architecturefixture.IncomingWebRequestServiceFixture;
 import com.streamarr.server.services.architecturefixture.ReactiveServiceFixture;
@@ -540,6 +542,16 @@ class ArchitectureTest {
               "Only SecurityContextAuthorizationService and CedarAuthorizationDecider know"
                   + " AuthorizationDecider");
 
+  // A policy made elsewhere could show a restricted Profile titles above its ceiling (ADR 0015).
+  @ArchTest
+  static final ArchRule onlyTheAuthorizationModuleMayMakeContentPolicies =
+      noClasses()
+          .that()
+          .resideOutsideOfPackage("..services.authorization..")
+          .should()
+          .callConstructorWhere(target(owner(assignableTo(ContentVisibilityPolicy.class))))
+          .as("Only services.authorization may make a ContentVisibilityPolicy");
+
   // ADR 0024 package direction: services.identity → services.authorization → services.auth.
   // Authentication, sessions, token issuance, and credential verification never reach back into
   // authorization or identity; the authorization module never imports identity.
@@ -815,6 +827,18 @@ class ArchitectureTest {
             "subtitle");
 
     streamingPackagesMustBeFreeOfCycles.check(classes);
+  }
+
+  @Test
+  @DisplayName("Should reject a content policy when a service makes its own")
+  void shouldRejectContentPolicyWhenServiceMakesItsOwn() {
+    var homemadePolicy = new ClassFileImporter().importClasses(HomemadeContentPolicyFixture.class);
+
+    assertThat(
+            onlyTheAuthorizationModuleMayMakeContentPolicies
+                .evaluate(homemadePolicy)
+                .hasViolation())
+        .isTrue();
   }
 
   @Test

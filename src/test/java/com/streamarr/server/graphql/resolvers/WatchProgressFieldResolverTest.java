@@ -32,6 +32,7 @@ import com.streamarr.server.fakes.FakeWatchHistoryRepository;
 import com.streamarr.server.graphql.dataloaders.LastWatchedAtDataLoader;
 import com.streamarr.server.graphql.dataloaders.WatchProgressDataLoader;
 import com.streamarr.server.graphql.dataloaders.WatchStatusDataLoader;
+import com.streamarr.server.repositories.auth.ContentVisibilityFactsRepository;
 import com.streamarr.server.repositories.auth.UserAccountRepository;
 import com.streamarr.server.services.MovieService;
 import com.streamarr.server.services.SeriesService;
@@ -91,6 +92,8 @@ class WatchProgressFieldResolverTest {
   @MockitoBean private UserAccountRepository userAccountRepository;
   @MockitoBean private MovieService movieService;
   @MockitoBean private SeriesService seriesService;
+
+  @MockitoBean private ContentVisibilityFactsRepository contentVisibilityFactsRepository;
 
   @TestConfiguration
   static class TestConfig {

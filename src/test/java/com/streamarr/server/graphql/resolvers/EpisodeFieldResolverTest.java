@@ -11,6 +11,7 @@ import com.streamarr.server.domain.media.Season;
 import com.streamarr.server.fakes.FakeAuthorizationDecider;
 import com.streamarr.server.graphql.StreamarrDataFetcherExceptionHandler;
 import com.streamarr.server.graphql.dataloaders.SeasonDataLoader;
+import com.streamarr.server.repositories.auth.ContentVisibilityFactsRepository;
 import com.streamarr.server.repositories.auth.UserAccountRepository;
 import com.streamarr.server.services.SeriesService;
 import com.streamarr.server.services.authorization.SecurityContextAuthorizationService;
@@ -49,6 +50,8 @@ class EpisodeFieldResolverTest {
 
   @MockitoBean private UserAccountRepository userAccountRepository;
   @MockitoBean private SeriesService seriesService;
+
+  @MockitoBean private ContentVisibilityFactsRepository contentVisibilityFactsRepository;
 
   @Test
   @DisplayName("Should resolve each episode's own season when episodes span seasons")

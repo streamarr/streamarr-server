@@ -11,6 +11,7 @@ import com.streamarr.server.domain.media.MediaFile;
 import com.streamarr.server.domain.media.Season;
 import com.streamarr.server.domain.media.Series;
 import com.streamarr.server.fakes.FakeAuthorizationDecider;
+import com.streamarr.server.repositories.auth.ContentVisibilityFactsRepository;
 import com.streamarr.server.repositories.auth.UserAccountRepository;
 import com.streamarr.server.services.SeriesService;
 import com.streamarr.server.services.authorization.SecurityContextAuthorizationService;
@@ -42,6 +43,7 @@ class SeriesResolverTest {
 
   @MockitoBean private UserAccountRepository userAccountRepository;
   @MockitoBean private SeriesService seriesService;
+  @MockitoBean private ContentVisibilityFactsRepository contentVisibilityFactsRepository;
 
   @Test
   @DisplayName("Should return series when valid ID provided")

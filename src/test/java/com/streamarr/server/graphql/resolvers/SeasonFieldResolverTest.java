@@ -13,6 +13,7 @@ import com.streamarr.server.domain.media.Series;
 import com.streamarr.server.fakes.FakeAuthorizationDecider;
 import com.streamarr.server.graphql.StreamarrDataFetcherExceptionHandler;
 import com.streamarr.server.graphql.dataloaders.SeriesDataLoader;
+import com.streamarr.server.repositories.auth.ContentVisibilityFactsRepository;
 import com.streamarr.server.repositories.auth.UserAccountRepository;
 import com.streamarr.server.services.SeriesService;
 import com.streamarr.server.services.authorization.SecurityContextAuthorizationService;
@@ -51,6 +52,8 @@ class SeasonFieldResolverTest {
 
   @MockitoBean private UserAccountRepository userAccountRepository;
   @MockitoBean private SeriesService seriesService;
+
+  @MockitoBean private ContentVisibilityFactsRepository contentVisibilityFactsRepository;
 
   @Test
   @DisplayName("Should return episodes when season queried with episodes field")

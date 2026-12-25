@@ -12,6 +12,7 @@ import com.streamarr.server.fakes.FakeAuthorizationDecider;
 import com.streamarr.server.fixtures.LibraryFixtureCreator;
 import com.streamarr.server.graphql.StreamarrDataFetcherExceptionHandler;
 import com.streamarr.server.graphql.dataloaders.LibraryDataLoader;
+import com.streamarr.server.repositories.auth.ContentVisibilityFactsRepository;
 import com.streamarr.server.repositories.auth.UserAccountRepository;
 import com.streamarr.server.services.MovieService;
 import com.streamarr.server.services.authorization.SecurityContextAuthorizationService;
@@ -49,6 +50,7 @@ class LibraryOfItemFieldResolverTest {
   @MockitoBean private UserAccountRepository userAccountRepository;
   @MockitoBean private MovieService movieService;
   @MockitoBean private LibraryQueryService libraryQueryService;
+  @MockitoBean private ContentVisibilityFactsRepository contentVisibilityFactsRepository;
 
   @Test
   @DisplayName(

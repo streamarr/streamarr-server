@@ -22,6 +22,7 @@ import com.cedarpolicy.value.PrimBool;
 import com.cedarpolicy.value.PrimString;
 import com.streamarr.server.domain.auth.ProfileKind;
 import com.streamarr.server.domain.auth.ProfilePolicySnapshot;
+import com.streamarr.server.fakes.FakeContentVisibilityFactsRepository;
 import com.streamarr.server.fakes.FakeProfileRepository;
 import com.streamarr.server.fakes.FakeUserAccountRepository;
 import com.streamarr.server.fixtures.AccountFixture;
@@ -63,7 +64,8 @@ class CedarAuthorizationDeciderTest {
   private final CedarAuthorizationDecider decider =
       decider(ENGINE, new LivePrincipalAuthorityContributor(accounts));
   private final AuthorizationService authorizationService =
-      new SecurityContextAuthorizationService(decider, accounts);
+      new SecurityContextAuthorizationService(
+          decider, accounts, new FakeContentVisibilityFactsRepository());
 
   static Stream<Arguments> libraryAdministrationIntents() {
     var libraryId = UUID.randomUUID();

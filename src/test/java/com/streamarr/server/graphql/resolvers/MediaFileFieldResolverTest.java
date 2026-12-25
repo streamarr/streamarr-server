@@ -18,6 +18,7 @@ import com.streamarr.server.domain.task.ProbePublication;
 import com.streamarr.server.fakes.FakeAuthorizationDecider;
 import com.streamarr.server.fakes.FakeMediaFileContainerInfoRepository;
 import com.streamarr.server.graphql.dataloaders.ChapterDataLoader;
+import com.streamarr.server.repositories.auth.ContentVisibilityFactsRepository;
 import com.streamarr.server.repositories.auth.UserAccountRepository;
 import com.streamarr.server.services.MovieService;
 import com.streamarr.server.services.authorization.SecurityContextAuthorizationService;
@@ -72,6 +73,7 @@ class MediaFileFieldResolverTest {
   @MockitoBean private UserAccountRepository userAccountRepository;
   @MockitoBean private MovieService movieService;
   @Autowired private FakeMediaFileContainerInfoRepository containerInfoRepository;
+  @MockitoBean private ContentVisibilityFactsRepository contentVisibilityFactsRepository;
 
   @BeforeEach
   void resetStoredOutcomes() {

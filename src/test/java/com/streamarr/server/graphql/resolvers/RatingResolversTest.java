@@ -8,6 +8,7 @@ import com.netflix.graphql.dgs.test.EnableDgsTest;
 import com.streamarr.server.domain.AuditFieldSetter;
 import com.streamarr.server.domain.metadata.Rating;
 import com.streamarr.server.fakes.FakeAuthorizationDecider;
+import com.streamarr.server.repositories.auth.ContentVisibilityFactsRepository;
 import com.streamarr.server.repositories.auth.UserAccountRepository;
 import com.streamarr.server.services.RatingService;
 import com.streamarr.server.services.authorization.SecurityContextAuthorizationService;
@@ -38,6 +39,8 @@ class RatingResolversTest {
 
   @MockitoBean private UserAccountRepository userAccountRepository;
   @MockitoBean private RatingService ratingService;
+
+  @MockitoBean private ContentVisibilityFactsRepository contentVisibilityFactsRepository;
 
   @Test
   @DisplayName("Should return rating when valid ID provided")
