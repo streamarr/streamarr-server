@@ -5,7 +5,9 @@ import static org.assertj.core.api.Assertions.assertThat;
 import com.netflix.graphql.dgs.DgsData;
 import com.streamarr.server.graphql.architecturefixture.TitleSurfaceFixtures.PolicyFollowingQuery;
 import com.streamarr.server.graphql.architecturefixture.TitleSurfaceFixtures.PolicySkippingEndpoint;
+import com.streamarr.server.graphql.architecturefixture.TitleSurfaceFixtures.PolicySkippingMutation;
 import com.streamarr.server.graphql.architecturefixture.TitleSurfaceFixtures.PolicySkippingQuery;
+import com.streamarr.server.graphql.architecturefixture.TitleSurfaceFixtures.PolicySkippingTitleField;
 import com.streamarr.server.services.authorization.AuthorizationService;
 import com.streamarr.server.services.visibility.TitleVisibilityService;
 import com.tngtech.archunit.core.domain.AccessTarget.CodeUnitAccessTarget;
@@ -18,10 +20,9 @@ import com.tngtech.archunit.core.domain.JavaMethod;
 import com.tngtech.archunit.core.domain.JavaModifier;
 import com.tngtech.archunit.core.importer.ClassFileImporter;
 import com.tngtech.archunit.core.importer.ImportOption;
-import graphql.language.ImplementingTypeDefinition;
+import graphql.language.FieldDefinition;
 import graphql.language.InterfaceTypeDefinition;
 import graphql.language.ObjectTypeDefinition;
-import graphql.language.TypeDefinition;
 import graphql.language.TypeName;
 import graphql.language.UnionTypeDefinition;
 import graphql.schema.idl.SchemaParser;
@@ -47,36 +48,85 @@ import org.springframework.core.annotation.AnnotatedElementUtils;
 import org.springframework.web.bind.annotation.RequestMapping;
 
 /**
- * Guards the Content Ceiling (ADR 0015). Every data fetcher and endpoint that can tell about a
- * title has to reach the Profile's policy through its calls, or stand in one of the lists below.
+ * Guards the Content Ceiling (ADR 0015). Every data fetcher and media endpoint has to reach the
+ * Profile's policy through its calls, or stand in one of the lists below with the reason why not.
+ * The test cannot see a method that asks for the policy in only one of its branches.
  */
 @Tag("UnitTest")
 @DisplayName("Title Surface Tests")
 class TitleSurfaceTest {
 
-  /** Types that belong to visible titles. Whoever holds one has passed the policy already. */
-  private static final Set<String> TITLE_TYPES =
-      Set.of(
-          "Movie",
-          "Series",
-          "Season",
-          "Episode",
-          "MediaFile",
-          "Rating",
-          "Review",
-          "SelectedProfileState",
-          "PlaybackSession",
-          "HlsStreamSession",
-          "DirectPlayStreamSession",
-          "WatchStateChange");
-
-  /** Types whose every field is a surface, because a count or a letter also tells about titles. */
-  private static final Set<String> LISTING_TYPES = Set.of("Query", "Subscription", "Library");
-
   /** People, devices, settings and library records. A rating added this way has no movie. */
   private static final Set<String> TELLS_NOTHING_ABOUT_TITLES =
       Set.of(
+          "AmbientColors.theme",
+          "HouseholdAdministration.accounts",
+          "LibraryOperation.progress",
+          "Me.languagePreferences",
+          "Me.selectableProfiles",
+          "Me.selectedProfile",
+          "Me.usableHouseholds",
+          "Mutation.acceptManagerInvitation",
+          "Mutation.acceptProfileShare",
+          "Mutation.addLibrary",
           "Mutation.addRating",
+          "Mutation.administrativelyDeleteAccount",
+          "Mutation.administrativelyDeleteProfile",
+          "Mutation.administrativelyEndProfileShare",
+          "Mutation.administrativelyGrantProfileManager",
+          "Mutation.administrativelyRemoveProfileManager",
+          "Mutation.administrativelyResetProfilePin",
+          "Mutation.blockEsn",
+          "Mutation.blockEsnServerWide",
+          "Mutation.cancelAccountInvitation",
+          "Mutation.cancelManagerInvitation",
+          "Mutation.cancelProfileShare",
+          "Mutation.changeEncoderPreset",
+          "Mutation.changeIdleSegmentRetention",
+          "Mutation.changeProfileKind",
+          "Mutation.createHousehold",
+          "Mutation.createProfile",
+          "Mutation.declineManagerInvitation",
+          "Mutation.deleteEmptyHousehold",
+          "Mutation.deleteLastAccountAndHousehold",
+          "Mutation.deleteLastAccountAndHouseholdPreservingPersonalProfile",
+          "Mutation.deleteMyAccount",
+          "Mutation.deleteProfile",
+          "Mutation.disableAccount",
+          "Mutation.enableAccount",
+          "Mutation.endProfileShare",
+          "Mutation.grantHouseholdAdmin",
+          "Mutation.grantServerAdmin",
+          "Mutation.inviteProfileManager",
+          "Mutation.issueAccountInvitationForExistingProfile",
+          "Mutation.issueAccountInvitationWithNewProfile",
+          "Mutation.issuePasswordReset",
+          "Mutation.offerProfileShare",
+          "Mutation.rejectProfileShare",
+          "Mutation.relinquishProfileManagement",
+          "Mutation.removeLibrary",
+          "Mutation.removeProfileManager",
+          "Mutation.removeProfileMaximumAllowedRatingAge",
+          "Mutation.removeProfilePin",
+          "Mutation.renameAccount",
+          "Mutation.renameHousehold",
+          "Mutation.renameProfile",
+          "Mutation.revokeDeviceRegistration",
+          "Mutation.revokeHouseholdAdmin",
+          "Mutation.revokeServerAdmin",
+          "Mutation.setLanguagePreferences",
+          "Mutation.setProfileMaximumAllowedRatingAge",
+          "Mutation.setProfilePicture",
+          "Mutation.setProfilePin",
+          "Mutation.startLibraryRefresh",
+          "Mutation.startLibraryScan",
+          "Mutation.stopLibraryRefresh",
+          "Mutation.stopLibraryScan",
+          "Mutation.transferAccount",
+          "Mutation.transferLastAccountAndDeleteHousehold",
+          "Mutation.transferProfile",
+          "Mutation.unblockEsn",
+          "Mutation.unblockEsnServerWide",
           "Query.accountAdministration",
           "Query.accountInvitationProfilePreview",
           "Query.accountInvitations",
@@ -102,18 +152,99 @@ class TitleSurfaceTest {
           "Subscription.libraryRemoved",
           "Subscription.libraryStatusChanged");
 
+  /**
+   * Whoever holds a title has passed the policy already. A series, its seasons and its episodes
+   * share one certification, and people and companies are never hidden.
+   */
+  private static final Set<String> BELONGS_TO_A_VISIBLE_TITLE =
+      Set.of(
+          "Company.images",
+          "ContinueWatchingEdge.orderKey",
+          "Episode.files",
+          "Episode.images",
+          "Episode.season",
+          "Episode.selectedProfileState",
+          "MediaEdge.orderKey",
+          "MediaFile.chapterStatus",
+          "MediaFile.chapters",
+          "Movie.cast",
+          "Movie.directors",
+          "Movie.files",
+          "Movie.genres",
+          "Movie.images",
+          "Movie.library",
+          "Movie.ratings",
+          "Movie.reviews",
+          "Movie.selectedProfileState",
+          "Movie.studios",
+          "Movie.unmatched",
+          "Person.images",
+          "RecentlyAddedEdge.orderKey",
+          "Season.episodes",
+          "Season.images",
+          "Season.selectedProfileState",
+          "Season.series",
+          "SelectedProfileState.languagePreference",
+          "SelectedProfileState.profile",
+          "SelectedProfileState.watchState",
+          "Series.cast",
+          "Series.directors",
+          "Series.files",
+          "Series.genres",
+          "Series.images",
+          "Series.library",
+          "Series.seasons",
+          "Series.selectedProfileState",
+          "Series.studios",
+          "Series.unmatched",
+          "WatchState.lastWatchedAt",
+          "WatchState.watchProgress",
+          "WatchState.watchStatus",
+          "WatchStateChange.items");
+
   /** Lists files to a ServerAdmin, whose authority does not depend on the selected Profile. */
-  private static final Set<String> ADMINISTERS_FILES = Set.of("Library.administration");
+  private static final Set<String> ADMINISTERS_FILES =
+      Set.of(
+          "Library.administration",
+          "LibraryAdministration.currentOperation",
+          "LibraryAdministration.skippedFiles",
+          "LibraryAdministration.unlistedEpisodeFiles");
 
   /**
-   * Reads a playback session that already runs, and a running stream plays to its end (ADR 0015).
-   * The server asked for the policy when it created each of its stream sessions.
+   * Reads or ends a stream that already runs, and a running stream plays to its end (ADR 0015). The
+   * server asked for the policy when it created each stream session.
    */
-  private static final Set<String> READS_RUNNING_PLAYBACK =
+  private static final Set<String> SERVES_RUNNING_PLAYBACK =
       Set.of(
+          "DirectPlayStreamSession.replacementSubtitleTracks",
+          "HlsStreamSession.replacementSubtitleTracks",
+          "Mutation.destroyPlaybackSession",
+          "Mutation.reportStreamSessionTimeline",
           "Query.playbackSession",
           "Subscription.playbackSessionChanged",
           "Subscription.playbackSubtitleExtractionFinished");
+
+  /**
+   * Fields without a data fetcher of their own. The method that made the record with a title asked
+   * for the policy, and these fields of a Library tell nothing about its titles.
+   */
+  private static final Set<String> ANSWERED_BY_THE_RECORD =
+      Set.of(
+          "ActiveStream.media",
+          "ClearLanguageOverridePayload.item",
+          "ContinueWatchingEdge.node",
+          "Library.backend",
+          "Library.id",
+          "Library.name",
+          "Library.type",
+          "MarkUnwatchedPayload.item",
+          "MarkWatchedPayload.item",
+          "MediaEdge.node",
+          "RecentlyAddedMedia.item",
+          "SetLanguageOverridePayload.item");
+
+  private static final Set<String> TITLES =
+      Set.of("Movie", "Series", "Season", "Episode", "MediaFile");
 
   private static final TypeDefinitionRegistry SCHEMA = loadSchema();
 
@@ -125,43 +256,67 @@ class TitleSurfaceTest {
             .withImportOption(ImportOption.Predefined.DO_NOT_INCLUDE_TESTS)
             .importPackages("com.streamarr.server");
     var explained =
-        Stream.of(TELLS_NOTHING_ABOUT_TITLES, ADMINISTERS_FILES, READS_RUNNING_PLAYBACK)
+        Stream.of(
+                TELLS_NOTHING_ABOUT_TITLES,
+                BELONGS_TO_A_VISIBLE_TITLE,
+                ADMINISTERS_FILES,
+                SERVES_RUNNING_PLAYBACK)
             .flatMap(Collection::stream)
             .toList();
 
     assertThat(surfacesWithoutPolicy(production)).containsExactlyInAnyOrderElementsOf(explained);
+    assertThat(fieldsAnsweredByRecords(SCHEMA, fetchedFields(production)))
+        .containsExactlyInAnyOrderElementsOf(ANSWERED_BY_THE_RECORD);
   }
 
   @Test
-  @DisplayName("Should report a query and an endpoint when they skip the policy")
-  void shouldReportQueryAndEndpointWhenTheySkipPolicy() {
+  @DisplayName("Should report every kind of data fetcher and an endpoint when they skip the policy")
+  void shouldReportEveryKindOfDataFetcherAndEndpointWhenTheySkipPolicy() {
     var fixtures =
         new ClassFileImporter()
             .importClasses(
                 PolicyFollowingQuery.class,
                 PolicySkippingQuery.class,
+                PolicySkippingTitleField.class,
+                PolicySkippingMutation.class,
                 PolicySkippingEndpoint.class,
                 TitleVisibilityService.class);
 
     assertThat(surfacesWithoutPolicy(fixtures))
-        .containsExactlyInAnyOrder("Query.movie", "PolicySkippingEndpoint.poster");
+        .containsExactlyInAnyOrder(
+            "Query.movie",
+            "Movie.similarMovies",
+            "Mutation.addToWatchlist",
+            "PolicySkippingEndpoint.poster");
+  }
+
+  @Test
+  @DisplayName("Should report a field when a record answers it with a title or for a Library")
+  void shouldReportFieldWhenRecordAnswersItWithTitleOrForLibrary() {
+    var schema =
+        new SchemaParser()
+            .parse(
+                """
+                union Media = Movie | Person
+                type Movie { name: String }
+                type Person { name: String }
+                extend type Person { movies: [Movie!]! }
+                type Library { titleCount: Int, items: [Media!]! }
+                type Shelf { media: Media, name: String }
+                """);
+
+    assertThat(fieldsAnsweredByRecords(schema, Set.of("Library.items")))
+        .containsExactlyInAnyOrder("Person.movies", "Library.titleCount", "Shelf.media");
   }
 
   private static Set<String> surfacesWithoutPolicy(JavaClasses classes) {
-    var methods = classes.stream().flatMap(type -> type.getMethods().stream()).toList();
-    var fetchedFields =
-        methods.stream().flatMap(TitleSurfaceTest::fetchedFields).collect(Collectors.toSet());
-
     var surfaces = new TreeSet<String>();
-    for (var method : methods) {
+    for (var method : methodsOf(classes)) {
       if (reachesPolicy(method)) {
         continue;
       }
 
-      fetchedFields(method)
-          .filter(field -> field.canTellAboutTitle(fetchedFields))
-          .map(Field::toString)
-          .forEach(surfaces::add);
+      fetchedFields(method).forEach(surfaces::add);
       if (isMediaEndpoint(method)) {
         surfaces.add(method.getOwner().getSimpleName() + "." + method.getName());
       }
@@ -170,14 +325,24 @@ class TitleSurfaceTest {
     return surfaces;
   }
 
-  private static Stream<Field> fetchedFields(JavaMethod method) {
+  private static List<JavaMethod> methodsOf(JavaClasses classes) {
+    return classes.stream().flatMap(type -> type.getMethods().stream()).toList();
+  }
+
+  private static Set<String> fetchedFields(JavaClasses classes) {
+    return methodsOf(classes).stream()
+        .flatMap(TitleSurfaceTest::fetchedFields)
+        .collect(Collectors.toSet());
+  }
+
+  private static Stream<String> fetchedFields(JavaMethod method) {
     if (!method.isMetaAnnotatedWith(DgsData.class) && !method.isAnnotatedWith(DgsData.List.class)) {
       return Stream.empty();
     }
 
     return AnnotatedElementUtils.getMergedRepeatableAnnotations(method.reflect(), DgsData.class)
         .stream()
-        .map(data -> new Field(data.parentType(), nameOf(data, method)));
+        .map(data -> data.parentType() + "." + nameOf(data, method));
   }
 
   private static String nameOf(DgsData data, JavaMethod method) {
@@ -245,69 +410,32 @@ class TitleSurfaceTest {
         && target.getName().equals("contentVisibility");
   }
 
-  private record Field(String parent, String name) {
-
-    private boolean canTellAboutTitle(Set<Field> fetchedFields) {
-      if (TITLE_TYPES.contains(parent)) {
-        return false;
-      }
-
-      return LISTING_TYPES.contains(parent) || leadsToTitle(fetchedFields);
-    }
-
-    /** Whether the answer holds a title without the help of another data fetcher. */
-    private boolean leadsToTitle(Set<Field> fetchedFields) {
-      var seen = new HashSet<String>();
-      var open = new ArrayDeque<String>(List.of(typeOf(parent, name)));
-      while (!open.isEmpty()) {
-        var type = open.remove();
-        if (TITLE_TYPES.contains(type)) {
-          return true;
-        }
-
-        if (seen.add(type)) {
-          open.addAll(typesBelow(type, fetchedFields));
-        }
-      }
-
-      return false;
-    }
-
-    @Override
-    public String toString() {
-      return parent + "." + name;
-    }
+  /** Fields without a data fetcher that hold a title. A Library's count or letter tells of one. */
+  private static Set<String> fieldsAnsweredByRecords(
+      TypeDefinitionRegistry schema, Set<String> fetchedFields) {
+    return Stream.concat(
+            schema.getTypes(ObjectTypeDefinition.class).stream(),
+            schema.objectTypeExtensions().values().stream().flatMap(List::stream))
+        .flatMap(type ->
+            type.getFieldDefinitions().stream()
+                .filter(field -> type.getName().equals("Library") || holdsTitle(schema, field))
+                .map(field -> type.getName() + "." + field.getName()))
+        .filter(field -> !fetchedFields.contains(field))
+        .collect(Collectors.toSet());
   }
 
-  private static List<String> typesBelow(String typeName, Set<Field> fetchedFields) {
-    return switch (definitionOf(typeName)) {
-      case UnionTypeDefinition union ->
-          union.getMemberTypes().stream().map(member -> ((TypeName) member).getName()).toList();
-      case InterfaceTypeDefinition parent ->
-          SCHEMA.getAllImplementationsOf(parent).stream()
-              .map(ImplementingTypeDefinition::getName)
-              .toList();
-      case ObjectTypeDefinition object ->
-          object.getFieldDefinitions().stream()
-              .filter(field -> !fetchedFields.contains(new Field(typeName, field.getName())))
-              .map(field -> TypeInfo.typeInfo(field.getType()).getName())
-              .toList();
-      case null, default -> List.of();
-    };
-  }
-
-  private static String typeOf(String parent, String name) {
-    var extensions = SCHEMA.objectTypeExtensions().getOrDefault(parent, List.of());
-    return Stream.concat(Stream.of(definitionOf(parent)), extensions.stream())
-        .flatMap(type -> ((ImplementingTypeDefinition<?>) type).getFieldDefinitions().stream())
-        .filter(field -> field.getName().equals(name))
-        .map(field -> TypeInfo.typeInfo(field.getType()).getName())
-        .findFirst()
-        .orElseThrow();
-  }
-
-  private static TypeDefinition<?> definitionOf(String typeName) {
-    return SCHEMA.getTypeOrNull(typeName);
+  private static boolean holdsTitle(TypeDefinitionRegistry schema, FieldDefinition field) {
+    var type = TypeInfo.typeInfo(field.getType()).getName();
+    return TITLES.contains(type)
+        || switch (schema.getTypeOrNull(type)) {
+          case UnionTypeDefinition union ->
+              union.getMemberTypes().stream()
+                  .anyMatch(member -> TITLES.contains(((TypeName) member).getName()));
+          case InterfaceTypeDefinition parent ->
+              schema.getAllImplementationsOf(parent).stream()
+                  .anyMatch(member -> TITLES.contains(member.getName()));
+          case null, default -> false;
+        };
   }
 
   private static TypeDefinitionRegistry loadSchema() {
