@@ -67,7 +67,7 @@ record OpenTrackSwitch(
       return toBuilder().hardwareEncoderFailed(true).build();
     }
 
-    private StartingBeside withAFailedLowerVariant() {
+    StartingBeside withAFailedLowerVariant() {
       return toBuilder().lowerVariantFailed(true).build();
     }
 
@@ -181,14 +181,6 @@ record OpenTrackSwitch(
     }
 
     return in(beside.withAFailedHardwareEncoder());
-  }
-
-  OpenTrackSwitch withAFailedLowerVariant() {
-    if (!(stage instanceof StartingBeside beside)) {
-      return this;
-    }
-
-    return in(beside.withAFailedLowerVariant());
   }
 
   OpenTrackSwitch afterAMediaSegmentOf(StreamSessionRegistration registration) {

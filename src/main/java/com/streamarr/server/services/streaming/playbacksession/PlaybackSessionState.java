@@ -791,7 +791,7 @@ record PlaybackSessionState(
               .map(learned -> learned.withTrackSwitch(trackSwitch.withAFailedHardwareEncoder()))
               .orElse(this);
       case StreamSessionFailure.LowerVariantFailed _ ->
-          withTrackSwitch(trackSwitch.withAFailedLowerVariant());
+          withTrackSwitch(trackSwitch.in(beside.stage().withAFailedLowerVariant()));
       case StreamSessionFailure.CopyFailed _,
           StreamSessionFailure.TranscodeFailedTerminally _,
           StreamSessionFailure.CopiedStreamsWithoutSamples _ ->
