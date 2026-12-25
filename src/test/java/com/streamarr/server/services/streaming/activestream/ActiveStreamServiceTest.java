@@ -45,6 +45,7 @@ import com.streamarr.server.fakes.FakeTranscodeExecutor;
 import com.streamarr.server.fakes.MutableClock;
 import com.streamarr.server.fixtures.ProfileFixture;
 import com.streamarr.server.fixtures.StreamingRigFixture;
+import com.streamarr.server.fixtures.UploadBudgetFixture;
 import com.streamarr.server.properties.StreamingProperties;
 import com.streamarr.server.services.streaming.TargetedStart;
 import com.streamarr.server.services.streaming.events.TerminalTranscodeFailureEvent;
@@ -59,6 +60,7 @@ import com.streamarr.server.services.streaming.streamsession.ProducerLifecycleSe
 import java.time.Duration;
 import java.util.List;
 import java.util.Optional;
+import java.util.OptionalLong;
 import java.util.UUID;
 import java.util.concurrent.ConcurrentLinkedQueue;
 import java.util.stream.Collectors;
@@ -523,6 +525,7 @@ class ActiveStreamServiceTest {
         .authorizationService(authorization)
         .jobAttemptControl(executor)
         .producerLifecycle(producerLifecycle)
+        .uploadBudget(UploadBudgetFixture.OFF)
         .profileRepository(profiles)
         .authSessionRepository(authSessions)
         .mediaFileRepository(mediaFiles)
@@ -544,7 +547,8 @@ class ActiveStreamServiceTest {
         .timeline(Optional.of(new ActiveStream.Timeline(12, PlaybackState.PLAYING)))
         .decision(Optional.empty())
         .producedRange(Optional.empty())
-        .workers(List.of("worker-session-2"));
+        .workers(List.of("worker-session-2"))
+        .countedBitrate(OptionalLong.empty());
   }
 
   private static MediaProbe sixtySecondProbe() {

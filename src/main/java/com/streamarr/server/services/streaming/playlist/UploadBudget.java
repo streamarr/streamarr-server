@@ -2,9 +2,11 @@ package com.streamarr.server.services.streaming.playlist;
 
 import com.streamarr.server.domain.streaming.StreamSession;
 import com.streamarr.server.domain.streaming.UploadBudgetUse;
+import java.util.OptionalLong;
 import java.util.Set;
+import java.util.UUID;
 
-/** What the server's upload budget leaves out of a stream session's multivariant playlist. */
+/** The server's upload budget: what counts against it, and what it leaves out of a playlist. */
 public interface UploadBudget {
 
   /**
@@ -23,4 +25,10 @@ public interface UploadBudget {
 
   /** Whether the stream session counts against the budget now, and why it does not. */
   UploadBudgetUse useOf(StreamSession session);
+
+  /**
+   * What a playback session of this server instance counts while the budget is on: the highest
+   * average bitrate among its stream sessions that then count. Empty when none counts (ADR 0104).
+   */
+  OptionalLong countedBitrate(UUID playbackSessionId);
 }

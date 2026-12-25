@@ -27,6 +27,7 @@ import com.streamarr.server.fakes.FakeTaskScheduler;
 import com.streamarr.server.fakes.FakeTranscodeExecutor;
 import com.streamarr.server.fakes.MutableClock;
 import com.streamarr.server.fixtures.StreamingRigFixture;
+import com.streamarr.server.fixtures.UploadBudgetFixture;
 import com.streamarr.server.graphql.dto.ActiveStreamChangeDto;
 import com.streamarr.server.graphql.dto.ActiveStreamDto;
 import com.streamarr.server.graphql.dto.EndedActiveStreamDto;
@@ -50,6 +51,7 @@ import java.time.Duration;
 import java.time.Instant;
 import java.util.List;
 import java.util.Optional;
+import java.util.OptionalLong;
 import java.util.UUID;
 import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.concurrent.CountDownLatch;
@@ -133,6 +135,7 @@ class ActiveStreamEventListenerTest {
             .decision(Optional.empty())
             .producedRange(Optional.empty())
             .workers(List.of("worker-session-2"))
+            .countedBitrate(OptionalLong.empty())
             .build();
     var event = new ActiveStreamSnapshotChangedEvent(stream.playbackSessionId());
 
@@ -649,6 +652,7 @@ class ActiveStreamEventListenerTest {
             .snapshots(snapshots)
             .jobAttemptControl(executor)
             .producerLifecycle(producerLifecycle)
+            .uploadBudget(UploadBudgetFixture.OFF)
             .profileRepository(new FakeProfileRepository())
             .authSessionRepository(new FakeAuthSessionRepository())
             .mediaFileRepository(mediaFiles)
