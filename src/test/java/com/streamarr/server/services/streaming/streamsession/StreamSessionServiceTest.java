@@ -23,6 +23,7 @@ import static com.streamarr.server.fixtures.ProbeFixture.encodedSourceProbeBuild
 import static com.streamarr.server.fixtures.ProbeFixture.hdr10HevcProbe;
 import static com.streamarr.server.fixtures.ProbeFixture.hevcMain10Probe;
 import static com.streamarr.server.fixtures.Registrations.reg;
+import static com.streamarr.server.fixtures.StreamSessionFixture.copyLadderSessionBuilder;
 import static com.streamarr.server.fixtures.StreamSessionFixture.createStreamSessionCommand;
 import static com.streamarr.server.fixtures.StreamSessionFixture.createStreamSessionCommandBuilder;
 import static com.streamarr.server.fixtures.StreamSessionFixture.defaultOptions;
@@ -239,6 +240,9 @@ import org.junit.jupiter.params.provider.ValueSource;
 @Tag("UnitTest")
 @DisplayName("Stream Session Service Tests")
 class StreamSessionServiceTest {
+
+  private static final List<String> THE_COPY_AND_ITS_LOWER_VARIANTS =
+      List.of("stream.m3u8", "720p/stream.m3u8", "480p/stream.m3u8", "360p/stream.m3u8");
 
   private static final Pattern CODECS_ATTRIBUTE = Pattern.compile("CODECS=\"([^\"]+)\"");
 
@@ -8150,6 +8154,62 @@ class StreamSessionServiceTest {
 
     assertThat(listedVariants(session))
         .containsExactly("720p/stream.m3u8", "480p/stream.m3u8", "360p/stream.m3u8");
+  }
+
+  // A stream URL keeps the lower variants that the server chose before it measured the copy. The
+  // other copy leaves 0.6 of 5.6 Mb/s, room for this copy's 0.5 and not for the 0.8 of 360p.
+  @Test
+  @DisplayName(
+      "Should list only the copy when it fits the upload budget and none of its lower variants do")
+  void shouldListOnlyTheCopyWhenItFitsTheUploadBudgetAndNoneOfItsLowerVariantsDo() {
+    createSession(seedMediaFile().getId(), UUID.randomUUID(), defaultOptions());
+    setInternetUploadMegabitsPerSecond(7);
+    var session =
+        copyLadderSessionBuilder()
+            .mediaProbe(defaultProbeBuilder().bitrate(500_000).build())
+            .build();
+
+    assertThat(service.startAgain(session)).isTrue();
+
+    assertThat(listedVariants(session)).containsExactly("stream.m3u8");
+  }
+
+  // The other copy leaves 1.4 of 6.4 Mb/s, room for 360p. At the lower speed it leaves 0.6 of 5.6,
+  // less than the 0.8 of 360p. This copy counts at its audio alone, so it seems to fit.
+  @Test
+  @DisplayName(
+      "Should list every variant when none of the lower variants of a copy with an unknown bitrate"
+          + " fits the upload budget")
+  void shouldListEveryVariantWhenNoLowerVariantOfACopyWithAnUnknownBitrateFitsTheUploadBudget() {
+    createSession(seedMediaFile().getId(), UUID.randomUUID(), defaultOptions());
+    setInternetUploadMegabitsPerSecond(8);
+    var session = createACopyWithAnUnknownBitrate();
+    assertThat(listedVariants(session)).containsExactly("stream.m3u8", "360p/stream.m3u8");
+
+    setInternetUploadMegabitsPerSecond(7);
+
+    assertThat(listedVariants(session)).containsExactlyElementsOf(THE_COPY_AND_ITS_LOWER_VARIANTS);
+  }
+
+  // The other copy leaves room for 360p, but every job slot is taken.
+  @Test
+  @DisplayName(
+      "Should list every variant when no lower variant of a copy with an unknown bitrate that fits"
+          + " the upload budget can start")
+  void shouldListEveryVariantWhenNoLowerVariantOfACopyWithAnUnknownBitrateCanStart() {
+    createSession(seedMediaFile().getId(), UUID.randomUUID(), defaultOptions());
+    setInternetUploadMegabitsPerSecond(8);
+    var session = createACopyWithAnUnknownBitrate();
+    assertThat(listedVariants(session)).containsExactly("stream.m3u8", "360p/stream.m3u8");
+
+    transcodeExecutor.limitJobSlots(0);
+
+    assertThat(listedVariants(session)).containsExactlyElementsOf(THE_COPY_AND_ITS_LOWER_VARIANTS);
+  }
+
+  private StreamSession createACopyWithAnUnknownBitrate() {
+    probeResults.setDefaultProbe(defaultProbeBuilder().bitrate(0).build());
+    return createSession(seedMediaFile().getId(), UUID.randomUUID(), defaultOptions());
   }
 
   // The player plays the variant that the stream session started for its playlist until it
