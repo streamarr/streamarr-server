@@ -46,7 +46,7 @@ public record UploadBudgetSetting(@NonNull Optional<Integer> internetUploadMegab
         .orElseGet(OptionalLong::empty);
   }
 
-  static boolean allows(@NonNull Optional<Integer> internetUploadMegabitsPerSecond) {
+  static boolean allows(Optional<Integer> internetUploadMegabitsPerSecond) {
     return internetUploadMegabitsPerSecond
         .map(megabits ->
             megabits >= MINIMUM_INTERNET_UPLOAD_MEGABITS_PER_SECOND
