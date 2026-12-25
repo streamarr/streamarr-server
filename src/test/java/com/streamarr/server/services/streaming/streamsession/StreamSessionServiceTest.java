@@ -69,6 +69,7 @@ import com.streamarr.server.domain.streaming.ChosenVideoStream;
 import com.streamarr.server.domain.streaming.ChromaSubsampling;
 import com.streamarr.server.domain.streaming.ClientCapabilityDeclaration;
 import com.streamarr.server.domain.streaming.CompatibleBase;
+import com.streamarr.server.domain.streaming.CompletedJobAttempt;
 import com.streamarr.server.domain.streaming.ContainerCropping;
 import com.streamarr.server.domain.streaming.DecisionReason;
 import com.streamarr.server.domain.streaming.Deinterlace;
@@ -8983,6 +8984,93 @@ class StreamSessionServiceTest {
     transcodeExecutor.markDead(session.getStreamSessionId(), "360p");
 
     assertThat(listedVariants(session)).first().isEqualTo("480p/stream.m3u8");
+  }
+
+  @Test
+  @DisplayName(
+      "Should still leave out the variants over the upload budget when the top kept variant's job"
+          + " attempt has stored its last segment")
+  void shouldStillLeaveOutTheVariantsOverTheBudgetWhenTheTopKeptVariantsJobAttemptCompleted() {
+    createSession(seedMediaFile().getId(), UUID.randomUUID(), defaultOptions());
+    setInternetUploadMegabitsPerSecond(8);
+    var session = createEncodeSession();
+    assertThat(listedVariants(session)).containsExactly("360p/stream.m3u8");
+    var started = transcodeExecutor.getStartedRequests().getLast();
+
+    transcodeExecutor.markDead(session.getStreamSessionId(), "360p");
+    assertThat(transcodeExecutor.isRunning(session.getRegistration(), "360p")).isFalse();
+    producerLifecycle.settleCompletedJobAttempt(completionOf360p(session, started.attemptId()));
+
+    assertThat(listedVariants(session)).containsExactly("360p/stream.m3u8");
+    assertThat(transcodeExecutor.getStartedRequests().getLast()).isEqualTo(started);
+  }
+
+  @Test
+  @DisplayName(
+      "Should still leave out the variants over the upload budget when every job slot is taken after"
+          + " the kept variant's job attempt has stored its last segment")
+  void shouldStillLeaveOutTheVariantsOverTheBudgetWhenEverySlotIsTakenAfterTheKeptOneCompleted() {
+    createSession(seedMediaFile().getId(), UUID.randomUUID(), defaultOptions());
+    setInternetUploadMegabitsPerSecond(8);
+    var session = createEncodeSession();
+    var started = transcodeExecutor.getStartedRequests().getLast();
+    transcodeExecutor.markDead(session.getStreamSessionId(), "360p");
+    producerLifecycle.settleCompletedJobAttempt(completionOf360p(session, started.attemptId()));
+
+    transcodeExecutor.limitJobSlots(0);
+
+    assertThat(listedVariants(session)).containsExactly("360p/stream.m3u8");
+  }
+
+  // The finished job attempt never stored the segment that the player now requests.
+  @Test
+  @DisplayName(
+      "Should list every variant when the kept variant has completed and then failed for want of a"
+          + " job slot")
+  void shouldListEveryVariantWhenTheKeptVariantHasCompletedAndThenFailedForWantOfAJobSlot() {
+    createSession(seedMediaFile().getId(), UUID.randomUUID(), defaultOptions());
+    setInternetUploadMegabitsPerSecond(8);
+    var session = createEncodeSession();
+    var started = transcodeExecutor.getStartedRequests().getLast();
+    transcodeExecutor.markDead(session.getStreamSessionId(), "360p");
+    producerLifecycle.settleCompletedJobAttempt(completionOf360p(session, started.attemptId()));
+    transcodeExecutor.limitJobSlots(0);
+    assertThat(listedVariants(session)).containsExactly("360p/stream.m3u8");
+
+    coordinator.deliver(session.getRegistration(), "360p", "360p/segment0.m4s");
+
+    assertThat(session.getVariantHandle("360p").orElseThrow().status())
+        .isEqualTo(TranscodeStatus.FAILED);
+    assertThat(listedVariants(session))
+        .containsExactly(
+            "480p/stream.m3u8", "1080p/stream.m3u8", "720p/stream.m3u8", "360p/stream.m3u8");
+  }
+
+  // The worker's report about the job attempt before a seek arrives after the newer one's.
+  @Test
+  @DisplayName(
+      "Should still leave out the variants over the upload budget when an earlier job attempt of"
+          + " the completed variant reports its end late")
+  void shouldStillLeaveOutTheVariantsOverTheBudgetWhenAnEarlierJobAttemptReportsItsEndLate() {
+    createSession(seedMediaFile().getId(), UUID.randomUUID(), defaultOptions());
+    setInternetUploadMegabitsPerSecond(8);
+    var session = createEncodeSession();
+    var started = transcodeExecutor.getStartedRequests().getLast();
+    transcodeExecutor.markDead(session.getStreamSessionId(), "360p");
+    producerLifecycle.settleCompletedJobAttempt(completionOf360p(session, started.attemptId()));
+
+    producerLifecycle.settleCompletedJobAttempt(completionOf360p(session, UUID.randomUUID()));
+
+    assertThat(listedVariants(session)).containsExactly("360p/stream.m3u8");
+  }
+
+  private static CompletedJobAttempt completionOf360p(StreamSession session, UUID jobAttemptId) {
+    return CompletedJobAttempt.builder()
+        .registration(session.getRegistration())
+        .jobAttemptId(jobAttemptId)
+        .variantLabel("360p")
+        .sourceEndedEarly(Optional.empty())
+        .build();
   }
 
   // ADR 0104: a suspended stream session does not count, so the budget leaves its playlist whole.
