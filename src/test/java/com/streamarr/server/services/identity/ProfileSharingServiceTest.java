@@ -848,7 +848,8 @@ class ProfileSharingServiceTest {
         .isEqualTo(new ShareRejections.OfferInvalidated());
     var withdrawn = shares.findById(offer.getId()).orElseThrow();
     assertThat(withdrawn.getStatus()).isEqualTo(ProfileShareStatus.INVALIDATED);
-    assertThat(withdrawn.getInvalidationReason()).contains("offerer no longer authorized");
+    assertThat(withdrawn.getInvalidationReason())
+        .contains("requester can no longer share this Profile");
   }
 
   @Test
@@ -1328,7 +1329,7 @@ class ProfileSharingServiceTest {
   void shouldGiveShareAsItStandsWithChangeThatEndsItWhenReaderAlsoReadsItFromProfileOrHistory() {
     var share = pendingShare();
     share.setStatus(ProfileShareStatus.INVALIDATED);
-    share.setInvalidationReason("offerer no longer authorized");
+    share.setInvalidationReason("requester can no longer share this Profile");
     var withdrawal = changeOf(share);
     var reasons = new ArrayList<Optional<String>>();
 
@@ -1351,8 +1352,8 @@ class ProfileSharingServiceTest {
 
     assertThat(reasons)
         .containsExactly(
-            Optional.of("offerer no longer authorized"),
-            Optional.of("offerer no longer authorized"));
+            Optional.of("requester can no longer share this Profile"),
+            Optional.of("requester can no longer share this Profile"));
   }
 
   @Test

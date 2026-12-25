@@ -93,8 +93,8 @@ public final class ShareErrors {
       // The stored reason is written for the Profile's managers, who read it on the Sharing page.
       case ShareRejections.OfferInvalidated _ ->
           new OfferInvalidatedError(
-              "This share invitation was withdrawn and can't be accepted. Reload the page to see if"
-                  + " other share invitations are available.",
+              "This share request is no longer valid and can't be accepted. Reload the page to see"
+                  + " what changed.",
               InputPath.of(SHARE_ID));
       case ShareRejections.NoEligibleAdmin _ ->
           new RestrictedProfileRequiresHouseholdAdminError(
@@ -145,7 +145,7 @@ public final class ShareErrors {
 
   private static ShareNotPendingError shareNotPending(String refusedAction) {
     return new ShareNotPendingError(
-        "This share invitation can't be %s anymore. Reload the page to see what changed."
+        "This share request can't be %s anymore. Reload the page to see what changed."
             .formatted(refusedAction),
         InputPath.of(SHARE_ID));
   }

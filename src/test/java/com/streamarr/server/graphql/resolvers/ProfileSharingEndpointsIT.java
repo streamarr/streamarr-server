@@ -370,12 +370,12 @@ class ProfileSharingEndpointsIT extends AbstractIntegrationTest {
           .andExpect(
               jsonPath("$.data.acceptProfileShare.userErrors[0].message")
                   .value(
-                      "This share invitation was withdrawn and can't be accepted. Reload the page"
-                          + " to see if other share invitations are available."));
+                      "This share request is no longer valid and can't be accepted. Reload the page"
+                          + " to see what changed."));
       assertThat(shareRepository.findById(shareId).orElseThrow().getStatus())
           .isEqualTo(ProfileShareStatus.INVALIDATED);
 
-      // A manager who may view the Profile sees why the offer was withdrawn.
+      // A manager who may view the Profile sees why the offer is no longer valid.
       graphql(
               authTestSupport.accountBearer(owner),
               """
@@ -393,7 +393,7 @@ class ProfileSharingEndpointsIT extends AbstractIntegrationTest {
               jsonPath(
                   "$.data.profileShares.edges[?(@.node.id == '%s')].node.invalidationReason"
                       .formatted(shareId),
-                  contains("offerer no longer authorized")));
+                  contains("requester can no longer share this Profile")));
     } finally {
       authTestSupport.deleteIdentity(serverAdmin);
     }
@@ -788,7 +788,7 @@ class ProfileSharingEndpointsIT extends AbstractIntegrationTest {
         .andExpect(
             jsonPath("$.data.cancelProfileShare.userErrors[0].message")
                 .value(
-                    "This share invitation can't be canceled anymore. Reload the page to see what"
+                    "This share request can't be canceled anymore. Reload the page to see what"
                         + " changed."));
   }
 
@@ -1989,7 +1989,8 @@ class ProfileSharingEndpointsIT extends AbstractIntegrationTest {
 
       var stored = shareRepository.findById(shareId).orElseThrow();
       assertThat(stored.getStatus()).isEqualTo(ProfileShareStatus.INVALIDATED);
-      assertThat(stored.getInvalidationReason()).contains("offerer no longer authorized");
+      assertThat(stored.getInvalidationReason())
+          .contains("requester can no longer share this Profile");
     } finally {
       authTestSupport.deleteIdentity(disabler);
       authTestSupport.deleteIdentity(offerer);

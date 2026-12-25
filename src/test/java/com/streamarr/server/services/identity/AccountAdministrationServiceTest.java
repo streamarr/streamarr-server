@@ -622,6 +622,7 @@ class AccountAdministrationServiceTest {
   private void assertOfferInvalidated(UUID shareId) {
     var stored = shares.findById(shareId).orElseThrow();
     assertThat(stored.getStatus()).isEqualTo(ProfileShareStatus.INVALIDATED);
-    assertThat(stored.getInvalidationReason()).contains("offerer no longer authorized");
+    assertThat(stored.getInvalidationReason())
+        .contains("requester can no longer share this Profile");
   }
 }

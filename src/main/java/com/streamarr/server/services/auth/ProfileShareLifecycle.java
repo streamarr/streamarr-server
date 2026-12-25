@@ -28,7 +28,8 @@ public class ProfileShareLifecycle {
    * managers read it, so it says nothing about the offerer's Account, such as whether that Account
    * was disabled or held ServerAdmin.
    */
-  public static final String OFFERER_NO_LONGER_AUTHORIZED = "offerer no longer authorized";
+  public static final String OFFERER_NO_LONGER_AUTHORIZED =
+      "requester can no longer share this Profile";
 
   private final ProfileHouseholdShareRepository shareRepository;
   private final ApplicationEventPublisher events;

@@ -144,38 +144,38 @@ class ShareErrorsTest {
   @Test
   @DisplayName(
       "Should name the refused action and tell the person to reload when Accept, Decline or Cancel"
-          + " finds the share invitation not pending")
-  void shouldNameTheRefusedActionWhenShareInvitationIsNotPending() {
+          + " finds the share request not pending")
+  void shouldNameTheRefusedActionWhenShareRequestIsNotPending() {
     assertSoftly(softly -> {
       softly
           .assertThat(ShareErrors.toAcceptError(new ShareRejections.ShareNotPending()).message())
           .isEqualTo(
-              "This share invitation can't be accepted anymore. Reload the page to see what"
+              "This share request can't be accepted anymore. Reload the page to see what"
                   + " changed.");
       softly
           .assertThat(ShareErrors.toRejectError(new ShareRejections.ShareNotPending()).message())
           .isEqualTo(
-              "This share invitation can't be declined anymore. Reload the page to see what"
+              "This share request can't be declined anymore. Reload the page to see what"
                   + " changed.");
       softly
           .assertThat(ShareErrors.toCancelError(new ShareRejections.ShareNotPending()).message())
           .isEqualTo(
-              "This share invitation can't be canceled anymore. Reload the page to see what"
+              "This share request can't be canceled anymore. Reload the page to see what"
                   + " changed.");
     });
   }
 
   @Test
   @DisplayName(
-      "Should say the share invitation was withdrawn without the stored reason when Accept finds"
-          + " it withdrawn")
-  void shouldSayShareInvitationWasWithdrawnWithoutStoredReasonWhenAcceptFindsItWithdrawn() {
+      "Should say the share request is no longer valid without the stored reason when Accept"
+          + " finds it invalidated")
+  void shouldSayShareRequestIsNoLongerValidWithoutStoredReasonWhenAcceptFindsItInvalidated() {
     var error = ShareErrors.toAcceptError(new ShareRejections.OfferInvalidated());
 
     assertThat(error.message())
         .isEqualTo(
-            "This share invitation was withdrawn and can't be accepted. Reload the page to see if"
-                + " other share invitations are available.");
+            "This share request is no longer valid and can't be accepted. Reload the page to see what"
+                + " changed.");
   }
 
   @Test
