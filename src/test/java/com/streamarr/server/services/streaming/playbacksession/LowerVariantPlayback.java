@@ -67,6 +67,7 @@ import com.streamarr.server.services.streaming.decision.TranscodeDecisionService
 import com.streamarr.server.services.streaming.decision.WorkerVideoCopySupport;
 import com.streamarr.server.services.streaming.delivery.SegmentDelivery;
 import com.streamarr.server.services.streaming.events.RequestedVariantHardwareEncoderFailedEvent;
+import com.streamarr.server.services.streaming.events.RequestedVariantWithoutAWorkerEvent;
 import com.streamarr.server.services.streaming.events.TerminalTranscodeFailureEvent;
 import com.streamarr.server.services.streaming.events.VariantRecoveryExhaustedEvent;
 import com.streamarr.server.services.streaming.playlist.HlsPlaylistService;
@@ -201,6 +202,8 @@ final class LowerVariantPlayback {
           playback.onRequestedVariantHardwareEncoderFailed(failed);
       case VariantRecoveryExhaustedEvent exhausted ->
           playback.onVariantRecoveryExhausted(exhausted);
+      case RequestedVariantWithoutAWorkerEvent missing ->
+          playback.onRequestedVariantWithoutAWorker(missing);
       default -> {
         // The playback session service listens to no other event that the rig publishes.
       }
@@ -449,6 +452,10 @@ final class LowerVariantPlayback {
     return hardwareEncoder("av1", "av1_nvenc");
   }
 
+  static WorkerVerifiedEncoder av1Nvenc(Set<VideoEncodeFeature> features) {
+    return hardwareEncoder("av1", "av1_nvenc", features);
+  }
+
   static WorkerVerifiedEncoder hevcNvenc() {
     return hardwareEncoder("hevc", "hevc_nvenc");
   }
@@ -459,12 +466,17 @@ final class LowerVariantPlayback {
 
   // A hardware encoder that lists every encode feature.
   private static WorkerVerifiedEncoder hardwareEncoder(String codecFamily, String encoder) {
+    return hardwareEncoder(codecFamily, encoder, EVERY_ENCODE_FEATURE);
+  }
+
+  private static WorkerVerifiedEncoder hardwareEncoder(
+      String codecFamily, String encoder, Set<VideoEncodeFeature> features) {
     return verified(
         EncoderBackend.builder()
             .codecFamily(codecFamily)
             .encoder(encoder)
             .kind(EncoderBackend.Kind.HARDWARE),
-        EVERY_ENCODE_FEATURE);
+        features);
   }
 
   private static WorkerVerifiedEncoder verified(

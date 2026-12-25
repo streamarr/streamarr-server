@@ -55,6 +55,8 @@ final class FormatAttemptPlanner {
         .videoFormatConstraint(
             planned.widestVideoFormatConstraint().narrowerOf(history.videoFormatConstraint()))
         .softwareContinuation(planned.softwareContinuation())
+        .uploadBudgetCause(planned.uploadBudgetCause())
+        .copyPlaysOverTheUploadBudget(history.copyPlaysOverTheUploadBudget())
         .failedLowerVariant(planned.failedLowerVariant())
         .excludedEncodeCodecFamilies(history.excludedEncodeCodecFamilies())
         .excludedEncodeFormats(history.excludedEncodeFormats())
@@ -194,6 +196,22 @@ final class FormatAttemptPlanner {
   }
 
   /**
+   * The copy that {@code current} replaced to meet the upload budget. It keeps what {@code current}
+   * plays, continues no encode, and takes over its format attempt (ADR 0104).
+   */
+  static PlannedStreamSession planTheReplacedCopy(
+      StreamSessionRegistration registration, CurrentFormatAttempt current) {
+    return PlannedStreamSession.builder()
+        .registration(registration)
+        .widestVideoFormatConstraint(WIDEST_AFTER_THE_FIRST_FORMAT_ATTEMPT)
+        .softwareContinuation(Optional.empty())
+        .playsWhenCopying(current.choice())
+        .playsWhenEncoding(current.encodeChoice())
+        .budgetUse(BudgetUse.SPENDS_NO_FORMAT_ATTEMPT)
+        .build();
+  }
+
+  /**
    * The encode that continues {@code failed} on a software encoder of its codec family after its
    * hardware encoder failed. It spends no format attempt (ADR 0044).
    */
@@ -206,6 +224,7 @@ final class FormatAttemptPlanner {
         .widestVideoFormatConstraint(VideoFormatConstraint.ENCODE_ONLY)
         .softwareContinuation(
             Optional.of(new SoftwareContinuation(failed.codecFamily(), failed.format())))
+        .uploadBudgetCause(failed.uploadBudgetCause())
         .playsWhenCopying(current.choice())
         .playsWhenEncoding(current.choice())
         .budgetUse(BudgetUse.SPENDS_NO_FORMAT_ATTEMPT)

@@ -175,6 +175,16 @@ record VariantMedia(@NonNull StreamSession session, @NonNull String label, @NonN
     return MediaSegmentTimelines.of(session, source.properties());
   }
 
+  /**
+   * Whether this variant has stored the video segment that the request asks for in another variant.
+   * All variants share an audio rendition's segments, so none has its own.
+   */
+  boolean storedSegmentOf(SegmentRequest request) {
+    return !request.isAudioRendition()
+        && stored(
+            SegmentNames.storedSegmentName(label, SegmentNames.basename(request.segmentName())));
+  }
+
   boolean stored(int index) {
     return source
         .store()

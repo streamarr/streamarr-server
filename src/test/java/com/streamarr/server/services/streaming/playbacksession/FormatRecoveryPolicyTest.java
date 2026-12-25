@@ -58,7 +58,9 @@ class FormatRecoveryPolicyTest {
       PlaybackSessionFailure reason, PlaybackSessionFailure expected) {
     var failed =
         new FailedFormatAttempt(
-            reason, new FailedFormatAttempt.Encode("hevc", EncodeFormat.hdr(VideoRange.PQ)));
+            reason,
+            new FailedFormatAttempt.Encode(
+                "hevc", EncodeFormat.hdr(VideoRange.PQ), Optional.empty()));
 
     var next = policy.after(PlayingChoice.requested(VideoQuality.AUTO), failed, 4);
 
@@ -168,7 +170,8 @@ class FormatRecoveryPolicyTest {
                 "a PQ encode that the player rejected",
                 new FailedFormatAttempt(
                     DECODE_ERROR,
-                    new FailedFormatAttempt.Encode("av1", EncodeFormat.hdr(VideoRange.PQ)))),
+                    new FailedFormatAttempt.Encode(
+                        "av1", EncodeFormat.hdr(VideoRange.PQ), Optional.empty()))),
             new NextFormatAttempt.Fail(DECODE_ERROR)));
   }
 
@@ -197,6 +200,6 @@ class FormatRecoveryPolicyTest {
   private static FailedFormatAttempt.EncodeWithoutSoftwareContinuation withoutSoftwareContinuation(
       EncodeFormat format) {
     return new FailedFormatAttempt.EncodeWithoutSoftwareContinuation(
-        new FailedFormatAttempt.Encode("av1", format));
+        new FailedFormatAttempt.Encode("av1", format, Optional.empty()));
   }
 }

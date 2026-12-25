@@ -1,6 +1,7 @@
 package com.streamarr.server.services.streaming.streamsession;
 
 import com.streamarr.server.domain.streaming.CompletedJobAttempt;
+import com.streamarr.server.domain.streaming.ExecutionTargetId;
 import com.streamarr.server.domain.streaming.MediaTimeRange;
 import com.streamarr.server.domain.streaming.ShortCopy;
 import com.streamarr.server.domain.streaming.StreamDelivery;
@@ -33,6 +34,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 import java.util.OptionalInt;
+import java.util.Set;
 import java.util.UUID;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.atomic.AtomicLong;
@@ -806,6 +808,47 @@ public class ProducerLifecycleService {
     return selection(registration)
         .map(state -> state.requestedLabel().equals(variantLabel))
         .orElse(true);
+  }
+
+  /**
+   * Whether a video request for the request's variant may make room by stopping another stream
+   * session's left variant (ADR 0089).
+   */
+  public boolean mayStopALeftVariantFor(@NonNull SegmentRequest request) {
+    var workers =
+        runtimeRegistry
+            .find(request.registration())
+            .map(session -> dispatch.targets(media.of(session, request.variantLabel())))
+            .orElseGet(Set::of);
+    return sessionsKeepingALeftVariant().stream()
+        .filter(other -> !other.equals(request.registration()))
+        .anyMatch(other -> mayFreeAJobSlotOnOneOf(workers, other));
+  }
+
+  private boolean mayFreeAJobSlotOnOneOf(
+      Set<ExecutionTargetId> workers, StreamSessionRegistration registration) {
+    return runtimeRegistry
+        .find(registration)
+        .map(session -> media.of(session, requestedVariant(session)))
+        .filter(requested ->
+            Optional.ofNullable(sessions.get(registration))
+                .filter(owner -> owner.mayFreeAJobSlotOnOneOf(workers, requested))
+                .isPresent())
+        .isPresent();
+  }
+
+  /**
+   * Whether the player can go on in another variant than the one that it requests here: a variant
+   * of the stream session runs, or one has stored this segment.
+   */
+  public boolean servesInAnotherVariant(@NonNull SegmentRequest request) {
+    var jobAttempts = dispatch.getJobAttemptControl();
+    return runtimeRegistry.find(request.registration()).stream()
+        .flatMap(session ->
+            session.getVariants().stream().map(variant -> media.of(session, variant.label())))
+        .anyMatch(variant ->
+            jobAttempts.isRunning(variant.registration(), variant.label())
+                || variant.storedSegmentOf(request));
   }
 
   /**

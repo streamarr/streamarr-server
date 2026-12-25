@@ -283,6 +283,11 @@ public class StreamSessionService implements StreamingService {
   }
 
   @Override
+  public boolean hasConnectedWorker() {
+    return startDecider.hasConnectedWorker();
+  }
+
+  @Override
   public boolean startAgain(@NonNull StreamSession session) {
     var sessionId = session.getStreamSessionId();
     if (session.getDelivery() == StreamDelivery.DIRECT_PLAY) {
@@ -358,6 +363,7 @@ public class StreamSessionService implements StreamingService {
         .options(command.options())
         .startPosition(command.startPosition().orElse(null))
         .networkRoute(command.networkRoute())
+        .uploadBudgetCause(command.uploadBudgetCause())
         .createdAt(Instant.now());
   }
 
