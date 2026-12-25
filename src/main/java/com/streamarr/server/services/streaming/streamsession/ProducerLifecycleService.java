@@ -412,6 +412,21 @@ public class ProducerLifecycleService {
         || !dispatch.shortage(VariantDispatcher.requirements(session, variantLabel)).any();
   }
 
+  /**
+   * Lets the next media-segment request stop the variant that an earlier playlist started, because
+   * the playlist served now lists the first-listed variant and needs no other one (ADR 0089).
+   */
+  void endPlaylistPlaceWithTheNextMediaRequest(StreamSessionRegistration registration) {
+    if (switchesOf(registration).flatMap(VariantSwitches::playlistPlaceHolder).isEmpty()) {
+      return;
+    }
+
+    runWithSessionVariants(
+        registration,
+        lookup ->
+            lookup.find().ifPresent(SessionVariants::endPlaylistPlaceWithTheNextMediaRequest));
+  }
+
   // Published after the copy's job attempt is dispatched and outside the session mutex. A worker
   // accepts no bitrate scan chunk from the start of a job attempt, so no chunk of the scan that
   // the library then moves forward starts on the job attempt's worker (ADR 0054).

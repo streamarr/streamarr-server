@@ -12,7 +12,15 @@ import java.util.concurrent.atomic.AtomicReference;
 final class VariantSwitches {
   private final AtomicReference<VariantSwitchState> state = new AtomicReference<>();
   private volatile boolean keepingLeft;
-  private volatile String playlistPlaceHolder;
+  private final AtomicReference<PlaylistPlace> playlistPlace = new AtomicReference<>();
+
+  private record PlaylistPlace(String holder, PlaceEnd end) {}
+
+  /** The media-segment request that ends the place, after which a switch may stop its holder. */
+  private enum PlaceEnd {
+    FIRST_FOR_A_VARIANT_NOT_PLAYED,
+    NEXT
+  }
 
   Optional<VariantSwitchState> selection() {
     return Optional.ofNullable(state.get());
@@ -44,10 +52,10 @@ final class VariantSwitches {
   /**
    * The variant that the server started under the upload budget, or that took its place. A switch
    * keeps it, and an initialization request may stop it (ADR 0089), until the player requests a
-   * media segment of a variant that it does not play.
+   * media segment of a variant that it does not play, or any once a later playlist needs no holder.
    */
   Optional<String> playlistPlaceHolder() {
-    return Optional.ofNullable(playlistPlaceHolder);
+    return Optional.ofNullable(playlistPlace.get()).map(PlaylistPlace::holder);
   }
 
   /**
@@ -74,17 +82,24 @@ final class VariantSwitches {
   }
 
   void holdPlaylistPlace(String label) {
-    playlistPlaceHolder = label;
+    playlistPlace.set(new PlaylistPlace(label, PlaceEnd.FIRST_FOR_A_VARIANT_NOT_PLAYED));
+  }
+
+  void endPlaylistPlaceWithTheNextMediaRequest() {
+    playlistPlaceHolder()
+        .ifPresent(holder -> playlistPlace.set(new PlaylistPlace(holder, PlaceEnd.NEXT)));
   }
 
   boolean plays(String label) {
     return selection().flatMap(VariantSwitchState::playingLabel).filter(label::equals).isPresent();
   }
 
-  // A request for the played variant can come from before the player read the playlist.
+  // A request for the played variant can come from before the player read the playlist that the
+  // holder started for.
   boolean requested(SegmentRequest request) {
-    if (!plays(request.variantLabel())) {
-      playlistPlaceHolder = null;
+    var place = playlistPlace.get();
+    if (place != null && (place.end() == PlaceEnd.NEXT || !plays(request.variantLabel()))) {
+      playlistPlace.set(null);
     }
 
     var next =

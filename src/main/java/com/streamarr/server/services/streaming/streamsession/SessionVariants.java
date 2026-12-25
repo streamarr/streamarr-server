@@ -279,6 +279,10 @@ final class SessionVariants {
     return true;
   }
 
+  void endPlaylistPlaceWithTheNextMediaRequest() {
+    switches.endPlaylistPlaceWithTheNextMediaRequest();
+  }
+
   // Recovery replaces a job attempt for a request of its variant. A variant that stays suspended
   // after the player resumed another one may never get a request, so it does not wait.
   private static boolean waitsForRecovery(VariantMedia media) {
