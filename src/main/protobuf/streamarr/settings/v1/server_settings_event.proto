@@ -1,0 +1,16 @@
+syntax = "proto3";
+
+package streamarr.settings.v1;
+
+option java_multiple_files = true;
+option java_outer_classname = "ServerSettingsEventProto";
+option java_package = "com.streamarr.settings.v1";
+
+message ServerSettingsEvent {
+  string server_instance_id = 1;
+  oneof event {
+    UploadBudgetChanged upload_budget_changed = 2;
+  }
+}
+
+message UploadBudgetChanged {}
