@@ -183,6 +183,36 @@ class InMemoryStreamSessionRegistryTest {
     assertThat(registry.findById(registered.getStreamSessionId())).containsSame(registered);
   }
 
+  @Test
+  @DisplayName("Should answer the replacement when it takes the place of a registered start")
+  void shouldAnswerTheReplacementWhenItTakesThePlaceOfARegisteredStart() {
+    var registered = StreamSessionFixture.buildActiveSession();
+    var replacement = sameStartAs(registered);
+    registry.register(registered);
+
+    registry.replace(replacement);
+
+    assertThat(registry.find(registered.getRegistration())).containsSame(replacement);
+  }
+
+  @Test
+  @DisplayName("Should register nothing when a replacement comes after the start has ended")
+  void shouldRegisterNothingWhenAReplacementComesAfterTheStartHasEnded() {
+    var ended = StreamSessionFixture.buildActiveSession();
+    registry.register(ended);
+    registry.remove(ended.getRegistration());
+
+    registry.replace(sameStartAs(ended));
+
+    assertThat(registry.findAll()).isEmpty();
+  }
+
+  private static StreamSession sameStartAs(StreamSession session) {
+    return StreamSessionFixture.defaultSessionBuilder()
+        .registration(session.getRegistration())
+        .build();
+  }
+
   private static StreamSession anotherStartOf(StreamSession session) {
     var restarted =
         StreamSessionFixture.defaultSessionBuilder()
@@ -213,6 +243,14 @@ class InMemoryStreamSessionRegistryTest {
     void shouldFindOnlyTheRestartedStreamSessionWhenItsRegistrationIsLookedUp() {
       assertThat(registry.find(restarted.getRegistration())).containsSame(restarted);
       assertThat(registry.find(ended.getRegistration())).isEmpty();
+    }
+
+    @Test
+    @DisplayName("Should keep the restarted stream session when a replacement is of an ended start")
+    void shouldKeepTheRestartedStreamSessionWhenAReplacementIsOfAnEndedStart() {
+      registry.replace(sameStartAs(ended));
+
+      assertThat(registry.findById(restarted.getStreamSessionId())).containsSame(restarted);
     }
 
     @Test

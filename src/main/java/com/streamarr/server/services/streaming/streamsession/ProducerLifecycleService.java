@@ -9,6 +9,7 @@ import com.streamarr.server.domain.streaming.StreamSessionRegistration;
 import com.streamarr.server.domain.streaming.TranscodeHandle;
 import com.streamarr.server.domain.streaming.TranscodeStatus;
 import com.streamarr.server.exceptions.SessionNotFoundException;
+import com.streamarr.server.exceptions.TranscodeException;
 import com.streamarr.server.properties.StreamingProperties;
 import com.streamarr.server.services.concurrency.MutexFactory;
 import com.streamarr.server.services.events.library.UnmeasuredCopyStartedEvent;
@@ -412,6 +413,37 @@ public class ProducerLifecycleService {
   /** How long a start waits for room, counted from its first refusal (ADR 0089). */
   Duration longestWaitForRoom() {
     return media.untrackedTimeout();
+  }
+
+  /**
+   * Starts a listed variant of the encode in place of its registered copy, which started no job
+   * attempt. It asks no full worker for room. Answers whether a worker took the job; otherwise the
+   * copy stays registered (ADR 0104).
+   */
+  boolean tryStartInPlaceOfItsCopy(StreamSession encode, String variantLabel) {
+    return withSessionVariants(
+        encode.getRegistration(),
+        lookup -> doStartInPlaceOfItsCopy(media.of(encode, variantLabel), lookup));
+  }
+
+  private boolean doStartInPlaceOfItsCopy(VariantMedia encode, SessionVariantsLookup lookup) {
+    var copy =
+        runtimeRegistry
+            .find(encode.registration())
+            .filter(_ -> runtimeRegistry.replace(encode.session()))
+            .orElseThrow(() -> new SessionNotFoundException(encode.id()));
+    try {
+      lookup.find().orElseThrow().startFirst(encode);
+      return true;
+    } catch (TranscodeException refusal) {
+      log.info(
+          "No worker started variant {} of session {} in place of its copy: {}",
+          encode.label(),
+          encode.id(),
+          refusal.getMessage());
+      runtimeRegistry.replace(copy);
+      return false;
+    }
   }
 
   /**

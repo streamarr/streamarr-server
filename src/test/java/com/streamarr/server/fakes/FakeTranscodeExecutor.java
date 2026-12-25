@@ -121,6 +121,7 @@ public class FakeTranscodeExecutor implements ConnectedWorkers, JobAttemptContro
   private final Set<ExecutionTargetId> targetsThatMakeRoom = ConcurrentHashMap.newKeySet();
   private final AtomicReference<Runnable> beforeNextTerminalFailureRead = new AtomicReference<>();
   private final AtomicReference<Runnable> beforeNextDecisionEncoderRead = new AtomicReference<>();
+  private final AtomicReference<Runnable> afterNextDecisionEncoderRead = new AtomicReference<>();
   private final AtomicReference<Runnable> beforeNextSlotCount = new AtomicReference<>();
   private final AtomicReference<Runnable> beforeNextStart = new AtomicReference<>();
   private final AtomicReference<Runnable> beforeNextTargetedStart = new AtomicReference<>();
@@ -955,7 +956,9 @@ public class FakeTranscodeExecutor implements ConnectedWorkers, JobAttemptContro
   @Override
   public EncoderInventory encoders(EncoderInventory.Scope scope, TranscodeDecision decision) {
     Optional.ofNullable(beforeNextDecisionEncoderRead.getAndSet(null)).ifPresent(Runnable::run);
-    return encoders(scope, target -> canRun(target, decision));
+    var inventory = encoders(scope, target -> canRun(target, decision));
+    Optional.ofNullable(afterNextDecisionEncoderRead.getAndSet(null)).ifPresent(Runnable::run);
+    return inventory;
   }
 
   /**
@@ -982,6 +985,14 @@ public class FakeTranscodeExecutor implements ConnectedWorkers, JobAttemptContro
    */
   public void runBeforeNextDecisionEncoderRead(Runnable action) {
     beforeNextDecisionEncoderRead.set(action);
+  }
+
+  /**
+   * Runs the action just after the next read of the encoders on targets that can run a decision, as
+   * another start between the choice of an encoder and its job attempt would.
+   */
+  public void runAfterNextDecisionEncoderRead(Runnable action) {
+    afterNextDecisionEncoderRead.set(action);
   }
 
   /** Runs the action just before the free job slots for a decision are counted the next time. */

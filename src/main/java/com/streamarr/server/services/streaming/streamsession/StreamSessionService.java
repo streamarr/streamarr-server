@@ -165,6 +165,8 @@ public class StreamSessionService implements StreamingService {
     return switch (decision) {
       case StartDecision.DirectPlay plan -> startDirectPlay(starting.builder().get(), plan);
       case StartDecision.Hls plan -> startHls(starting, plan, budgetedStart(starting, plan));
+      case StartDecision.LoneAutoCopy lone ->
+          startHls(starting, lone.copy(), copy -> startWithinTheBudget(starting, lone, copy));
       case StartDecision.Refused(var rejection) -> Outcome.rejected(rejection);
     };
   }
@@ -237,6 +239,25 @@ public class StreamSessionService implements StreamingService {
           refused.getMessage());
       return starting.firstStart().start(session, firstListed);
     }
+  }
+
+  // The registered copy already counts, so of two copies that start at once each counts the other,
+  // as two ladders do. When no encode can start, the copy plays over the budget (ADR 0104).
+  private StreamSession startWithinTheBudget(
+      NewStreamSession starting, StartDecision.LoneAutoCopy lone, StreamSession copy) {
+    if (!uploadBudget.exceedsTheRemainingShare(copy)) {
+      return startTheTopVariantThatTheBudgetKeeps(starting, lone.copy(), copy);
+    }
+
+    return lone.encodeInItsPlace()
+        .get()
+        .map(encode -> plannedSession(starting, encode))
+        .filter(this::tryStartInPlaceOfItsCopy)
+        .orElseGet(() -> startTheTopVariantThatTheBudgetKeeps(starting, lone.copy(), copy));
+  }
+
+  private boolean tryStartInPlaceOfItsCopy(StreamSession encode) {
+    return producerLifecycle.tryStartInPlaceOfItsCopy(encode, uploadBudget.topKeptVariant(encode));
   }
 
   // The start stays registered between its plans, so the viewer's close still finds it, and a

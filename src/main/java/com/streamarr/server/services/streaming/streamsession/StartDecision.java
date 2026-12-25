@@ -53,5 +53,12 @@ sealed interface StartDecision {
     }
   }
 
+  /**
+   * An Auto copy that lists no lower variants. Over the upload budget, {@code encodeInItsPlace}
+   * plays instead, which is empty when no worker can start an encode now (ADR 0104).
+   */
+  record LoneAutoCopy(@NonNull Hls copy, @NonNull Supplier<Optional<Hls>> encodeInItsPlace)
+      implements StartDecision {}
+
   record Refused(@NonNull CreateStreamSessionRejection rejection) implements StartDecision {}
 }

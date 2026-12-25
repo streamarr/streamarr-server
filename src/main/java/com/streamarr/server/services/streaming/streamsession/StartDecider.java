@@ -15,6 +15,7 @@ import com.streamarr.server.domain.streaming.StreamSession;
 import com.streamarr.server.domain.streaming.TranscodeDecision;
 import com.streamarr.server.domain.streaming.VariantEncoder;
 import com.streamarr.server.domain.streaming.VideoFormatConstraint;
+import com.streamarr.server.domain.streaming.VideoQuality;
 import com.streamarr.server.domain.streaming.WorkerVerifiedEncoder;
 import com.streamarr.server.properties.StreamingProperties;
 import com.streamarr.server.services.mutation.Outcome;
@@ -307,10 +308,10 @@ final class StartDecider {
             new StartDecision.Refused(refuseForLackOfCapacity(CapacityRefusal.NO_FREE_WORKER_SLOT));
     var decision = admission.decision();
     if (decision.transcodeMode().copiesVideo()) {
-      return copyPlan(request, admission)
-          .asksFullWorkers(true)
-          .whenNoWorkerHasRoom(refusal)
-          .build();
+      return copyDecision(
+          command,
+          request,
+          copyPlan(request, admission).asksFullWorkers(true).whenNoWorkerHasRoom(refusal).build());
     }
 
     var encoder = chooseEncoder(command, request, decision);
@@ -322,6 +323,41 @@ final class StartDecider {
     return ladderPlan(request, admission, withPreset(encoder.get(), decision))
         .whenNoWorkerHasRoom(() -> startElsewhere(request, refusal))
         .build();
+  }
+
+  private StartDecision copyDecision(
+      CreateStreamSessionCommand command,
+      TranscodeDecisionRequest request,
+      StartDecision.Hls copy) {
+    if (!copy.variants().isEmpty()
+        || request.viewerLimits().quality() != VideoQuality.AUTO
+        || request.withoutLowerVariants()) {
+      return copy;
+    }
+
+    return new StartDecision.LoneAutoCopy(copy, () -> encodeInPlaceOf(copy, command, request));
+  }
+
+  // The copy plays without this encode, so the encode asks for no room and counts no refusal. Its
+  // last segment can be shorter than the copy's, so it can end before the viewer's position.
+  private Optional<StartDecision.Hls> encodeInPlaceOf(
+      StartDecision.Hls copy,
+      CreateStreamSessionCommand command,
+      TranscodeDecisionRequest request) {
+    var encodeOnly =
+        withEncoders(request, connectedWorkers.encoders(FREE_NOW)).toBuilder()
+            .videoFormatConstraint(VideoFormatConstraint.ENCODE_ONLY)
+            .build();
+    return transcodeDecisionService
+        .decide(encodeOnly)
+        .flatMap(decision -> playableAdmission(encodeOnly, decision))
+        .filter(admission -> !startsAtOrPastMediaEnd(command, encodeOnly, admission.decision()))
+        .flatMap(admission ->
+            chooseEncoder(command, encodeOnly, admission.decision())
+                .map(encoder ->
+                    ladderPlan(encodeOnly, admission, withPreset(encoder, admission.decision()))
+                        .whenNoWorkerHasRoom(copy.whenNoWorkerHasRoom())
+                        .build()));
   }
 
   // A copy starts alone when no worker has an encoder that can run its lower variants.
