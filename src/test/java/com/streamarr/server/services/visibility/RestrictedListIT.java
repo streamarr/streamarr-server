@@ -16,12 +16,14 @@ import com.streamarr.server.domain.media.Season;
 import com.streamarr.server.domain.media.Series;
 import com.streamarr.server.fixtures.LibraryFixtureCreator;
 import com.streamarr.server.fixtures.ProfileFixture;
+import com.streamarr.server.fixtures.SessionProgressFixture;
 import com.streamarr.server.repositories.LibraryRepository;
 import com.streamarr.server.repositories.media.EpisodeRepository;
 import com.streamarr.server.repositories.media.MediaFileRepository;
 import com.streamarr.server.repositories.media.MovieRepository;
 import com.streamarr.server.repositories.media.SeasonRepository;
 import com.streamarr.server.repositories.media.SeriesRepository;
+import com.streamarr.server.repositories.streaming.SessionProgressRepository;
 import com.streamarr.server.support.AuthTestSupport;
 import com.streamarr.server.support.AuthTestSupport.TestIdentity;
 import java.time.Instant;
@@ -61,6 +63,7 @@ class RestrictedListIT extends AbstractIntegrationTest {
   @Autowired private SeasonRepository seasonRepository;
   @Autowired private EpisodeRepository episodeRepository;
   @Autowired private MediaFileRepository mediaFileRepository;
+  @Autowired private SessionProgressRepository sessionProgressRepository;
   @Autowired private TransactionTemplate transactionTemplate;
   @Autowired private DSLContext dsl;
 
@@ -206,9 +209,28 @@ class RestrictedListIT extends AbstractIntegrationTest {
   }
 
   @Test
+  @DisplayName("Should leave hidden titles out of watched titles when the Profile is restricted")
+  void shouldLeaveHiddenTitlesOutOfWatchedTitlesWhenProfileIsRestricted() {
+    var watched = storeWatchedTitlesOfKid();
+
+    var page =
+        ask(
+                kid,
+                "{ continueWatching(first: 1) { edges { node { __typename ... on Movie { id } ... on Episode { id } } } pageInfo { hasNextPage } } }")
+            .path("continueWatching");
+    assertThat(page.at("/edges/0/node/id").asString()).isEqualTo(watched.episode().toString());
+    assertThat(page.at("/pageInfo/hasNextPage").asBoolean()).isTrue();
+    assertThat(continueWatching(kid)).containsExactly(watched.episode(), watched.movie());
+
+    assertThat(activityOfKid(kid)).containsExactly(watched.episodeFile(), watched.movieFile());
+    assertThat(activityOfKid(adult)).hasSize(5);
+  }
+
+  @Test
   @DisplayName("Should answer with empty lists when the Household's rating region is blank")
   void shouldAnswerWithEmptyListsWhenHouseholdRatingRegionIsBlank() {
     var library = storeFruitMovies();
+    storeWatchedTitlesOfKid();
     storeRatingRegion(" ");
 
     var answer =
@@ -223,6 +245,8 @@ class RestrictedListIT extends AbstractIntegrationTest {
     assertThat(answer.at("/library/items/edges")).isEmpty();
     assertThat(answer.at("/library/items/pageInfo/hasNextPage").asBoolean()).isFalse();
     assertThat(answer.at("/library/recentlyAdded/edges")).isEmpty();
+    assertThat(continueWatching(kid)).isEmpty();
+    assertThat(activityOfKid(kid)).isEmpty();
   }
 
   @Test
@@ -238,6 +262,24 @@ class RestrictedListIT extends AbstractIntegrationTest {
 
     assertThat(ask(kid, query.formatted(hidden.getId())))
         .isEqualTo(ask(kid, query.formatted(empty.getId())));
+  }
+
+  private record WatchedTitles(UUID movie, UUID movieFile, UUID episode, UUID episodeFile) {}
+
+  /** Oldest first: a hidden movie, a visible movie, a hidden and a visible episode, a lost file. */
+  private WatchedTitles storeWatchedTitlesOfKid() {
+    var movies = libraryRepository.saveAndFlush(LibraryFixtureCreator.buildFakeLibrary());
+    var shows = libraryRepository.saveAndFlush(LibraryFixtureCreator.buildFakeSeriesLibrary());
+    watch(storeFile(storeMovie(movies, "Hidden movie", us("R")).getId(), movies));
+    var movie = storeMovie(movies, "Visible movie", us("PG"));
+    var movieFile = storeFile(movie.getId(), movies);
+    watch(movieFile);
+    watch(storeEpisode(storeSeries(shows, "Adult show", us("TV-MA"))));
+    var episodeFile = storeEpisode(storeSeries(shows, "Kid show", us("TV-Y")));
+    watch(episodeFile);
+    watch(storeFile(null, movies));
+    return new WatchedTitles(
+        movie.getId(), movieFile.getId(), episodeFile.getMediaId(), episodeFile.getId());
   }
 
   private Library storeFruitMovies() {
@@ -358,6 +400,13 @@ class RestrictedListIT extends AbstractIntegrationTest {
             .build());
   }
 
+  private void watch(MediaFile file) {
+    sessionProgressRepository.saveAndFlush(
+        SessionProgressFixture.progressBuilder(kid.profile().getId(), file.getId())
+            .positionSeconds(3600)
+            .build());
+  }
+
   private static String countsOf(Library library) {
     return "{ library(id: \"%s\") { itemCount alphabetIndex { letter count } } }"
         .formatted(library.getId());
@@ -376,6 +425,27 @@ class RestrictedListIT extends AbstractIntegrationTest {
         .path("edges")
         .valueStream()
         .map(edge -> edge.at("/node/title").asString())
+        .toList();
+  }
+
+  private List<UUID> continueWatching(TestIdentity viewer) {
+    return ask(
+            viewer,
+            "{ continueWatching { edges { node { ... on Movie { id } ... on Episode { id } } } } }")
+        .at("/continueWatching/edges")
+        .valueStream()
+        .map(edge -> UUID.fromString(edge.at("/node/id").asString()))
+        .toList();
+  }
+
+  private List<UUID> activityOfKid(TestIdentity viewer) {
+    return ask(
+            viewer,
+            "{ profileActivity(profileId: \"%s\", first: 10) { edges { node { mediaFileId } } } }"
+                .formatted(kid.profile().getId()))
+        .at("/profileActivity/edges")
+        .valueStream()
+        .map(edge -> UUID.fromString(edge.at("/node/mediaFileId").asString()))
         .toList();
   }
 

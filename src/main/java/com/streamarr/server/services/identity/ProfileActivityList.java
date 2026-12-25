@@ -6,17 +6,17 @@ import com.streamarr.server.domain.pagination.Seek;
 import com.streamarr.server.domain.pagination.SortDirection;
 import com.streamarr.server.domain.pagination.SortValueKind;
 import com.streamarr.server.domain.streaming.SessionProgress;
+import com.streamarr.server.domain.visibility.VisibleActivity;
 import com.streamarr.server.repositories.streaming.SessionProgressRepository;
 import com.streamarr.server.services.pagination.PagedList;
 import java.util.List;
-import java.util.UUID;
 import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Component;
 
 /** One Profile's viewing activity, most recently changed first. */
 @Component
 @RequiredArgsConstructor
-public class ProfileActivityList implements PagedList<SessionProgress, UUID> {
+public class ProfileActivityList implements PagedList<SessionProgress, VisibleActivity> {
 
   private static final ListOrder MOST_RECENT_FIRST =
       ListOrder.builder().valueKind(SortValueKind.INSTANT).direction(SortDirection.DESC).build();
@@ -24,12 +24,12 @@ public class ProfileActivityList implements PagedList<SessionProgress, UUID> {
   private final SessionProgressRepository sessionProgressRepository;
 
   @Override
-  public ListOrder order(UUID profileId) {
+  public ListOrder order(VisibleActivity activity) {
     return MOST_RECENT_FIRST;
   }
 
   @Override
-  public List<Row<SessionProgress>> rowsBeyond(UUID profileId, Seek seek) {
-    return sessionProgressRepository.rowsBeyond(profileId, seek);
+  public List<Row<SessionProgress>> rowsBeyond(VisibleActivity activity, Seek seek) {
+    return sessionProgressRepository.rowsBeyond(activity, seek);
   }
 }

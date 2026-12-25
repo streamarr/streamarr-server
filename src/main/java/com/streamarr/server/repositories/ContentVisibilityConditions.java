@@ -1,16 +1,21 @@
 package com.streamarr.server.repositories;
 
+import static com.streamarr.server.jooq.generated.tables.Episode.EPISODE;
 import static com.streamarr.server.jooq.generated.tables.Movie.MOVIE;
+import static com.streamarr.server.jooq.generated.tables.Season.SEASON;
 import static com.streamarr.server.jooq.generated.tables.Series.SERIES;
+import static org.jooq.impl.DSL.exists;
 import static org.jooq.impl.DSL.falseCondition;
 import static org.jooq.impl.DSL.noCondition;
 import static org.jooq.impl.DSL.or;
+import static org.jooq.impl.DSL.selectOne;
 
 import com.streamarr.server.domain.media.ContentRating;
 import com.streamarr.server.domain.visibility.ContentVisibilityPolicy;
 import com.streamarr.server.domain.visibility.ContentVisibilityPolicy.HideEverything;
 import com.streamarr.server.domain.visibility.ContentVisibilityPolicy.RatingCeiling;
 import com.streamarr.server.domain.visibility.ContentVisibilityPolicy.Unrestricted;
+import java.util.UUID;
 import java.util.function.Function;
 import java.util.stream.Collectors;
 import lombok.experimental.UtilityClass;
@@ -34,6 +39,24 @@ public class ContentVisibilityConditions {
     return whenRestricted(
         policy,
         ceiling -> shows(ceiling, SERIES.CONTENT_RATING_COUNTRY, SERIES.CONTENT_RATING_VALUE));
+  }
+
+  /** For the id of a movie or an episode. A null id names no title and stays hidden. */
+  public Condition showsMovieOrEpisode(ContentVisibilityPolicy policy, Field<UUID> itemId) {
+    return whenRestricted(
+        policy,
+        ceiling ->
+            exists(selectOne().from(MOVIE).where(MOVIE.ID.eq(itemId)).and(showsMovie(ceiling)))
+                .or(
+                    exists(
+                        selectOne()
+                            .from(EPISODE)
+                            .join(SEASON)
+                            .on(SEASON.ID.eq(EPISODE.SEASON_ID))
+                            .join(SERIES)
+                            .on(SERIES.ID.eq(SEASON.SERIES_ID))
+                            .where(EPISODE.ID.eq(itemId))
+                            .and(showsSeries(ceiling)))));
   }
 
   private static Condition whenRestricted(

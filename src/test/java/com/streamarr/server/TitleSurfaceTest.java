@@ -133,9 +133,7 @@ class TitleSurfaceTest {
           "Mutation.switchPlaybackAudioTrack",
           "Mutation.switchPlaybackSubtitleTrack",
           "Query.activeStreams",
-          "Query.continueWatching",
           "Query.playbackSession",
-          "Query.profileActivity",
           "Subscription.activeStreamsChanged",
           "Subscription.libraryItemAdded",
           "Subscription.libraryItemCountChanged",
@@ -144,7 +142,6 @@ class TitleSurfaceTest {
           "Subscription.playbackSessionChanged",
           "Subscription.playbackSubtitleExtractionFinished",
           "Subscription.watchStateChanged",
-          "WatchStateChange.continueWatching",
           "WatchStateChange.items");
 
   private static final TypeDefinitionRegistry SCHEMA = loadSchema();

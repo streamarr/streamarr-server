@@ -1,6 +1,8 @@
 package com.streamarr.server.graphql.resolvers;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.when;
 
 import com.netflix.graphql.dgs.DgsComponent;
@@ -79,7 +81,7 @@ class ContinueWatchingPlacementResolverTest {
   @Test
   @DisplayName("Should place every touched item when one stays in the list and others leave")
   void shouldPlaceEveryTouchedItemWhenOneStaysInTheListAndOthersLeave() {
-    when(continueWatchingService.findMatchingItems(PROFILE_ID, OneChange.TOUCHED))
+    when(continueWatchingService.findMatchingItems(any(), eq(OneChange.TOUCHED)))
         .thenReturn(OneChange.rowsOf(OneChange.STAYS));
 
     var change = deliveredChange();
@@ -92,7 +94,7 @@ class ContinueWatchingPlacementResolverTest {
   @Test
   @DisplayName("Should send null with an error when the list cannot be read")
   void shouldSendNullWithAnErrorWhenTheListCannotBeRead() {
-    when(continueWatchingService.findMatchingItems(PROFILE_ID, OneChange.TOUCHED))
+    when(continueWatchingService.findMatchingItems(any(), eq(OneChange.TOUCHED)))
         .thenThrow(new QueryTimeoutException("Timed out"));
 
     var change = deliveredChange();
@@ -107,7 +109,7 @@ class ContinueWatchingPlacementResolverTest {
   @Test
   @DisplayName("Should leave only one placement null when its order key cannot be read")
   void shouldLeaveOnlyOnePlacementNullWhenItsOrderKeyCannotBeRead() {
-    when(continueWatchingService.findMatchingItems(PROFILE_ID, OneChange.TOUCHED))
+    when(continueWatchingService.findMatchingItems(any(), eq(OneChange.TOUCHED)))
         .thenReturn(OneChange.rowsOf(OneChange.STAYS, OneChange.UNREADABLE));
 
     var change = deliveredChange();
