@@ -1,6 +1,7 @@
 package com.streamarr.server.services.streaming.playbacksession;
 
 import com.streamarr.server.domain.streaming.DecisionReason;
+import com.streamarr.server.domain.streaming.LowerVariantEncode;
 import com.streamarr.server.domain.streaming.ShortCopy;
 import com.streamarr.server.domain.streaming.StreamSessionFacts;
 import com.streamarr.server.domain.streaming.StreamSessionRegistration;
@@ -49,7 +50,7 @@ sealed interface CurrentFormatAttempt {
       // Its encode continues in software once the playback session adopts it (ADR 0100).
       boolean hardwareEncoderFailed,
       // Its copy alone replaces it once the playback session adopts it (ADR 0086).
-      boolean lowerVariantFailed)
+      @NonNull Optional<LowerVariantEncode> failedLowerVariant)
       implements CurrentFormatAttempt, StreamSessionRole {
 
     public Pending {
@@ -66,7 +67,12 @@ sealed interface CurrentFormatAttempt {
     }
 
     static Pending of(PlannedStreamSession planned, Optional<DecisionReason> cause) {
-      return builder().planned(planned).cause(cause).failedContinuation(Optional.empty()).build();
+      return builder()
+          .planned(planned)
+          .cause(cause)
+          .failedContinuation(Optional.empty())
+          .failedLowerVariant(Optional.empty())
+          .build();
     }
 
     /**

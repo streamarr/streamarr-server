@@ -460,8 +460,9 @@ record PlaybackSessionState(
   // not fail the switch.
   private PlaybackSessionState continuingAsItCompleted(
       OpenTrackSwitch.StartingBeside stage, StreamSessionStarted event) {
-    if (stage.lowerVariantFailed()) {
-      return playingTheCopyAloneAsItStarted(event);
+    var failedLowerVariant = stage.failedLowerVariant();
+    if (failedLowerVariant.isPresent()) {
+      return playingTheCopyAloneAsItStarted(failedLowerVariant.get(), event);
     }
 
     return stage.hardwareEncoderFailed() ? continuingInSoftwareAsItStarted(event) : this;
@@ -470,17 +471,19 @@ record PlaybackSessionState(
   // As for a switch, but the playback session waited for the stream session.
   private PlaybackSessionState continuingAsItStarted(
       CurrentFormatAttempt.Pending pending, StreamSessionStarted event) {
-    if (pending.lowerVariantFailed()) {
-      return playingTheCopyAloneAsItStarted(event);
+    var failedLowerVariant = pending.failedLowerVariant();
+    if (failedLowerVariant.isPresent()) {
+      return playingTheCopyAloneAsItStarted(failedLowerVariant.get(), event);
     }
 
     return pending.hardwareEncoderFailed() ? continuingInSoftwareAsItStarted(event) : this;
   }
 
   // A lower variant of the stream session failed before the playback session adopted it.
-  private PlaybackSessionState playingTheCopyAloneAsItStarted(StreamSessionStarted event) {
+  private PlaybackSessionState playingTheCopyAloneAsItStarted(
+      LowerVariantEncode failed, StreamSessionStarted event) {
     return recovering(
-        new StreamSessionFailure.LowerVariantFailed(current.registration()),
+        new StreamSessionFailure.LowerVariantFailed(current.registration(), failed),
         Optional.empty(),
         event.next());
   }
@@ -732,7 +735,7 @@ record PlaybackSessionState(
             ? withoutTheHardwareEncoderOf(encode.codecProfile().codecFamilyName())
             : this;
     return learned.afterAFailureOf(
-        new StreamSessionFailure.LowerVariantFailed(failure.registration()),
+        new StreamSessionFailure.LowerVariantFailed(failure.registration(), encode),
         Optional.empty(),
         next);
   }
@@ -764,8 +767,8 @@ record PlaybackSessionState(
                   learned.withCurrent(pending.toBuilder().hardwareEncoderFailed(true).build()))
               .orElse(this);
       case CurrentFormatAttempt.Pending pending
-          when failure instanceof StreamSessionFailure.LowerVariantFailed ->
-          withCurrent(pending.toBuilder().lowerVariantFailed(true).build());
+          when failure instanceof StreamSessionFailure.LowerVariantFailed(var _, var encode) ->
+          withCurrent(pending.toBuilder().failedLowerVariant(Optional.of(encode)).build());
       case CurrentFormatAttempt.Pending _, CurrentFormatAttempt.Ready _ ->
           recoveringOrHoldingBack(failure, found, next);
       case RetiredStreamSession late ->
@@ -790,8 +793,8 @@ record PlaybackSessionState(
               .map(this::withoutTheHardwareEncoderOf)
               .map(learned -> learned.withTrackSwitch(trackSwitch.withAFailedHardwareEncoder()))
               .orElse(this);
-      case StreamSessionFailure.LowerVariantFailed _ ->
-          withTrackSwitch(trackSwitch.in(beside.stage().withAFailedLowerVariant()));
+      case StreamSessionFailure.LowerVariantFailed(var _, var encode) ->
+          withTrackSwitch(trackSwitch.in(beside.stage().withAFailedLowerVariant(encode)));
       case StreamSessionFailure.CopyFailed _,
           StreamSessionFailure.TranscodeFailedTerminally _,
           StreamSessionFailure.CopiedStreamsWithoutSamples _ ->

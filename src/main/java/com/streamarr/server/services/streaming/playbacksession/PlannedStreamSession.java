@@ -1,5 +1,6 @@
 package com.streamarr.server.services.streaming.playbacksession;
 
+import com.streamarr.server.domain.streaming.LowerVariantEncode;
 import com.streamarr.server.domain.streaming.StreamSessionRegistration;
 import com.streamarr.server.domain.streaming.VideoFormatConstraint;
 import com.streamarr.server.services.streaming.decision.SoftwareContinuation;
@@ -17,11 +18,16 @@ record PlannedStreamSession(
     @NonNull StreamSessionRegistration registration,
     @NonNull VideoFormatConstraint widestVideoFormatConstraint,
     @NonNull Optional<SoftwareContinuation> softwareContinuation,
-    // A lower variant beside its copy failed, so the copy is listed alone (ADR 0086).
-    boolean withoutLowerVariants,
+    // The encode that failed in a lower variant beside its copy, now listed alone (ADR 0086).
+    @NonNull Optional<LowerVariantEncode> failedLowerVariant,
     @NonNull PlayingChoice playsWhenCopying,
     @NonNull PlayingChoice playsWhenEncoding,
     @NonNull BudgetUse budgetUse) {
+
+  @SuppressWarnings({"java:S1068", "java:S9438"})
+  static class PlannedStreamSessionBuilder {
+    private Optional<LowerVariantEncode> failedLowerVariant = Optional.empty();
+  }
 
   /** Whether the stream session counts against the playback session's format-attempt budget. */
   enum BudgetUse {
