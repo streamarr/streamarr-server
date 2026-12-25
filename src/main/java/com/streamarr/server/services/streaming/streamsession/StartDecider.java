@@ -307,15 +307,15 @@ final class StartDecider {
   // last segment can be shorter than the copy's, so it can end before the viewer's position.
   private Optional<StartDecision.Hls> encodeInPlaceOfTheCopy(
       CreateStreamSessionCommand command, TranscodeDecisionRequest request) {
-    var encodeOnly =
+    var withoutTheCopy =
         withEncodersFreeNow(request).toBuilder()
-            .videoFormatConstraint(VideoFormatConstraint.ENCODE_ONLY)
+            .copyRefusal(Optional.of(DecisionReason.BITRATE_ABOVE_UPLOAD_BUDGET))
             .build();
     return transcodeDecisionService
-        .decide(encodeOnly)
-        .flatMap(decision -> playableAdmission(encodeOnly, decision))
-        .filter(admission -> !startsAtOrPastMediaEnd(command, encodeOnly, admission.decision()))
-        .flatMap(admission -> encodePlan(command, encodeOnly, admission));
+        .decide(withoutTheCopy)
+        .flatMap(decision -> playableAdmission(withoutTheCopy, decision))
+        .filter(admission -> !startsAtOrPastMediaEnd(command, withoutTheCopy, admission.decision()))
+        .flatMap(admission -> encodePlan(command, withoutTheCopy, admission));
   }
 
   // A copy starts alone when no worker has an encoder that can run its lower variants.

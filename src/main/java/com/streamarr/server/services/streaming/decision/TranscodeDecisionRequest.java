@@ -42,6 +42,8 @@ public record TranscodeDecisionRequest(
     @NonNull List<WorkerVerifiedEncoder> videoEncoders,
     @NonNull List<WorkerVerifiedEncoder> verifiedVideoEncoders,
     @NonNull List<DecisionReason> directPlayRefusals,
+    // Why the server encodes a video that it could copy. It rules out every copy.
+    @NonNull Optional<DecisionReason> copyRefusal,
     @NonNull Optional<SoftwareContinuation> softwareContinuation,
     @NonNull Optional<Duration> fixedMediaEnd,
     @NonNull Optional<Duration> foundMediaEnd,
@@ -146,6 +148,7 @@ public record TranscodeDecisionRequest(
     private List<WorkerVerifiedEncoder> videoEncoders = List.of();
     private List<WorkerVerifiedEncoder> verifiedVideoEncoders = List.of();
     private List<DecisionReason> directPlayRefusals = List.of();
+    private Optional<DecisionReason> copyRefusal = Optional.empty();
     private Optional<SoftwareContinuation> softwareContinuation = Optional.empty();
     private Optional<StreamInfo> selectedSubtitle = Optional.empty();
     private Optional<AudioRendition> chosenRendition = Optional.empty();
@@ -169,6 +172,7 @@ public record TranscodeDecisionRequest(
           videoEncoders,
           verifiedVideoEncoders,
           directPlayRefusals,
+          copyRefusal,
           softwareContinuation,
           fixedMediaEnd,
           foundMediaEnd,

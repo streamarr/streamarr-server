@@ -46,6 +46,11 @@ public enum DecisionReason {
   /** A copy costs more than the viewer's maximum bitrate beside every audio step. */
   BITRATE_ABOVE_VIEWER_LIMIT,
   /**
+   * In Auto, the video could be copied without lower variants, but that copy averages more than the
+   * upload budget leaves beside the other counted streams, so the server encodes it (ADR 0104).
+   */
+  BITRATE_ABOVE_UPLOAD_BUDGET,
+  /**
    * The source is interlaced. HLS delivery needs progressive video, and no player's direct play of
    * an interlaced file was measured.
    */
