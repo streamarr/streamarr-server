@@ -1266,6 +1266,52 @@ class ProducerLifecycleServiceTest {
         .containsExactly(PreemptionPolicy.LEFT_VARIANT);
   }
 
+  @Test
+  @DisplayName(
+      "Should ask for room only for a video request when a copy was refused before the player"
+          + " requested media")
+  void shouldAskForRoomOnlyForAVideoRequestWhenACopyWasRefusedBeforeThePlayerRequestedMedia() {
+    transcodeExecutor.limitCopies(ExecutionTargetId.LOCAL, 0);
+    transcodeExecutor.makeRoomOn(ExecutionTargetId.LOCAL);
+    var init =
+        earliestArrivingSegmentRequestBuilder()
+            .registration(startedSession().getRegistration())
+            .variantLabel(StreamSession.defaultVariant())
+            .segmentName("init.mp4");
+
+    var audio = init.audioRenditionStreamIndex(OptionalInt.of(1)).build();
+    var video = init.audioRenditionStreamIndex(OptionalInt.empty()).build();
+
+    // The worker refuses the copy once more before the server asks it to make room.
+    recover(audio);
+    recover(audio);
+
+    assertThat(transcodeExecutor.getStartedRequests()).isEmpty();
+
+    recover(video);
+
+    assertThat(transcodeExecutor.getStartedRequests())
+        .extracting(TranscodeRequest::preemptionPolicy)
+        .containsExactly(PreemptionPolicy.LEFT_VARIANT);
+  }
+
+  @Test
+  @DisplayName(
+      "Should not ask for room when a worker refuses at its maximum a variant that the server did"
+          + " not start before the player requested media")
+  void shouldNotAskForRoomWhenAWorkerRefusesAVariantThatTheServerDidNotStart() {
+    transcodeExecutor.makeRoomOn(ExecutionTargetId.LOCAL);
+    var session = startedLadderSession();
+    var registration = session.getRegistration();
+    assertThat(session.getVariantHandles()).containsOnlyKeys("480p");
+    transcodeExecutor.limitEncodes(ExecutionTargetId.LOCAL, 1);
+
+    recover(lifecycle.prepareRequestedVariant(registration, "1080p", "1080p/init.mp4"));
+
+    assertThat(transcodeExecutor.isRunning(registration, "1080p")).isFalse();
+    assertThat(transcodeExecutor.isRunning(registration, "480p")).isTrue();
+  }
+
   private Duration timeUntilStall(StreamSession session) {
     return lifecycle.timeUntilStall(session.getRegistration(), StreamSession.defaultVariant());
   }
