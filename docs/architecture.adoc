@@ -286,7 +286,8 @@ A playback session that the instance plays itself wins over a copy in another in
 Server instances share one upload budget through the same snapshots (`ServerUploadBudget`).
 Each active stream carries the average bitrate that its playback session counts, or none when it counts nothing.
 A suspended stream session counts nothing. When one over the internet is suspended or resumes while the budget is on, the `UploadBudgetUseAnnouncer` announces its playback session, so subscribers see the new `uploadBudgetUse` and the snapshot goes out at once.
-The budget for a stream session counts every other playback session once: as the instance plays it, or else at the highest bitrate in the kept snapshots.
+The budget for a stream session counts every other playback session once: as it counts on the instance itself, or else at the highest bitrate in the kept snapshots.
+A playback session that moved to another instance thus counts as that instance plays it, even while the instance that it left still holds its suspended stream session.
 Without NATS, the budget counts the instance's own streams alone.
 
 See https://github.com/streamarr/streamarr-adr/blob/main/adr/0010-spring-application-events.adoc[ADR 0010] for full rationale.
