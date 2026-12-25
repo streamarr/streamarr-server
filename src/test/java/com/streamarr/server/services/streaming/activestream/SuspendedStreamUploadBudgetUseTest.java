@@ -10,6 +10,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 import com.google.protobuf.Message;
 import com.streamarr.instances.v1.ActiveStreamsSnapshotProto.ActiveStreamsSnapshot;
 import com.streamarr.server.domain.streaming.NetworkRoute;
+import com.streamarr.server.domain.streaming.StreamSession;
 import com.streamarr.server.domain.streaming.TranscodeStatus;
 import com.streamarr.server.domain.streaming.UploadBudgetUse;
 import com.streamarr.server.fakes.MutableClock;
@@ -142,6 +143,36 @@ class SuspendedStreamUploadBudgetUseTest {
 
     here.receive(nats.next());
     assertThat(here.listedVariants(encode)).containsExactly("480p", "1080p", "720p", "360p");
+  }
+
+  @Test
+  @DisplayName(
+      "Should count nothing and announce the playback session once when a stream session is"
+          + " suspended after one of its variants failed")
+  void shouldCountNothingAndAnnounceThePlaybackSessionWhenItIsSuspendedAfterAVariantFailed() {
+    turnTheBudgetOn();
+    var session = server.playEncode();
+    server.exhaust(session, "360p");
+
+    server.suspend(session);
+
+    assertThat(server.uploadBudgetUseOf(session)).isEqualTo(UploadBudgetUse.SUSPENDED);
+    assertThat(server.internetStreamsBitrate()).isZero();
+    assertThat(announced()).containsExactly(session.getPlaybackSessionId());
+  }
+
+  @Test
+  @DisplayName(
+      "Should still count a stream session when its only variant failed and none waits for the"
+          + " player to resume it")
+  void shouldStillCountAStreamSessionWhenItsOnlyVariantFailed() {
+    turnTheBudgetOn();
+    var session = server.play5MegabitCopy();
+
+    server.exhaust(session, StreamSession.defaultVariant());
+
+    assertThat(server.uploadBudgetUseOf(session)).isEqualTo(UploadBudgetUse.COUNTED);
+    assertThat(announced()).isEmpty();
   }
 
   private void turnTheBudgetOn() {

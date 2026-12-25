@@ -2475,6 +2475,69 @@ class ProducerLifecycleServiceTest {
 
   @Test
   @DisplayName(
+      "Should not resume for an older nearby request when a newer seek was suspended after another"
+          + " variant failed")
+  void shouldNotResumeForAnOlderNearbyRequestWhenASeekWasSuspendedAfterAnotherVariantFailed() {
+    var session = startedLadderSession();
+    var registration = session.getRegistration();
+    var older = lifecycle.prepareRequestedVariant(registration, "480p", "480p/segment101.m4s");
+    recover(lifecycle.prepareRequestedVariant(registration, "480p", "480p/segment100.m4s"));
+    exhaust(session, "720p");
+    assertThat(suspend(session)).isTrue();
+
+    assertThat(recover(older)).isEqualTo(RecoveryResult.SUPERSEDED);
+
+    assertThat(session.getVariantHandle("480p").orElseThrow().status())
+        .isEqualTo(TranscodeStatus.SUSPENDED);
+    assertThat(transcodeExecutor.getRunningCount()).isZero();
+  }
+
+  @Test
+  @DisplayName(
+      "Should start no job attempt when the player requests the failed variant of a suspended"
+          + " stream session")
+  void shouldStartNoJobAttemptWhenThePlayerRequestsTheFailedVariantOfASuspendedStreamSession() {
+    var session = startedLadderSession();
+    exhaust(session, "720p");
+    assertThat(suspend(session)).isTrue();
+
+    recover(lifecycle.prepareRequestedVariant(session.getRegistration(), "720p", "720p/init.mp4"));
+
+    assertThat(session.getVariantHandle("720p").orElseThrow().status())
+        .isEqualTo(TranscodeStatus.FAILED);
+    assertThat(transcodeExecutor.getRunningCount()).isZero();
+  }
+
+  @Test
+  @DisplayName(
+      "Should resume the suspended variant when another variant of its stream session failed")
+  void shouldResumeTheSuspendedVariantWhenAnotherVariantOfItsStreamSessionFailed() {
+    var session = startedLadderSession();
+    exhaust(session, "720p");
+    assertThat(suspend(session)).isTrue();
+
+    assertThat(recoverAt(session.getStreamSessionId(), "480p", "480p/segment5.m4s"))
+        .isEqualTo(RecoveryResult.WAITING);
+
+    assertThat(transcodeExecutor.isRunning(session.getRegistration(), "480p")).isTrue();
+    assertThat(session.getVariantHandle("720p").orElseThrow().status())
+        .isEqualTo(TranscodeStatus.FAILED);
+  }
+
+  // The variant's job attempt ends, and no worker takes a replacement attempt.
+  private void exhaust(StreamSession session, String variant) {
+    var request =
+        lifecycle.prepareRequestedVariant(
+            session.getRegistration(), variant, variant + "/init.mp4");
+    transcodeExecutor.markDead(session.getStreamSessionId(), variant);
+    transcodeExecutor.refuseTarget(ExecutionTargetId.LOCAL);
+    recover(request);
+    assertThat(session.getVariantHandle(variant).orElseThrow().status())
+        .isEqualTo(TranscodeStatus.FAILED);
+  }
+
+  @Test
+  @DisplayName(
       "Should leave a planned transition alone when status changes during target discovery")
   void shouldLeaveAPlannedTransitionAloneWhenStatusChangesDuringTargetDiscovery() {
     var session =

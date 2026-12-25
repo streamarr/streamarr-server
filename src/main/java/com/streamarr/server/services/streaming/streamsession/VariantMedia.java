@@ -127,7 +127,8 @@ record VariantMedia(@NonNull StreamSession session, @NonNull String label, @NonN
       return Move.NONE;
     }
 
-    if (session.isSuspended()) {
+    // A failed variant stays failed until recovery finds a worker that it did not try.
+    if (session.isSuspended() && isSuspended()) {
       return Move.RESUME;
     }
 

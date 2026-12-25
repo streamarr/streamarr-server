@@ -349,9 +349,16 @@ public class StreamSession {
     return Optional.ofNullable(variantEncoders.get(variantLabel));
   }
 
+  /**
+   * Whether a variant waits for the player to resume it and every other one waits too or failed. A
+   * suspension leaves a failed variant as it is.
+   */
   public boolean isSuspended() {
-    return !variantHandles.isEmpty()
-        && variantHandles.values().stream().allMatch(h -> h.status() == TranscodeStatus.SUSPENDED);
+    var statuses = variantHandles.values().stream().map(TranscodeHandle::status).toList();
+    return statuses.contains(TranscodeStatus.SUSPENDED)
+        && statuses.stream()
+            .allMatch(
+                status -> status == TranscodeStatus.SUSPENDED || status == TranscodeStatus.FAILED);
   }
 
   public boolean hasActiveTranscodes() {
