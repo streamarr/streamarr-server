@@ -4,6 +4,7 @@ import static com.streamarr.server.fixtures.Registrations.reg;
 import static com.streamarr.server.fixtures.StreamSessionFixture.playbackTokenGrantFor;
 import static com.streamarr.server.jooq.generated.tables.ServerBootstrap.SERVER_BOOTSTRAP;
 import static com.streamarr.server.jooq.generated.tables.UserAccount.USER_ACCOUNT;
+import static com.streamarr.server.support.security.SignedInAccount.callSignedInAs;
 
 import com.streamarr.server.config.security.TokenCryptoConfig;
 import com.streamarr.server.domain.auth.AuthSession;
@@ -37,6 +38,7 @@ import java.time.Instant;
 import java.time.ZoneOffset;
 import java.util.Optional;
 import java.util.UUID;
+import java.util.function.Supplier;
 import java.util.function.UnaryOperator;
 import lombok.Builder;
 import lombok.RequiredArgsConstructor;
@@ -146,6 +148,16 @@ public class AuthTestSupport {
           return created;
         });
     return signInAgain(identity.toBuilder().profile(saved).build());
+  }
+
+  /** Runs the work on this thread, signed in as a new Profile without a Content Ceiling. */
+  public <T> T callAsNewViewer(Supplier<T> work) {
+    var viewer = createIdentity();
+    try {
+      return callSignedInAs(profileIdentityOf(viewer), work);
+    } finally {
+      deleteIdentity(viewer);
+    }
   }
 
   /** The same Account and Profile signed in once more, as on a second device: a new session. */

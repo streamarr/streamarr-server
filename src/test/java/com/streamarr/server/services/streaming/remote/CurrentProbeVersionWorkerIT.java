@@ -5,7 +5,6 @@ import static com.streamarr.server.fixtures.RemoteWorkerFixtures.dispatched;
 import static com.streamarr.server.fixtures.RemoteWorkerFixtures.serverConfigurationBuilder;
 import static com.streamarr.server.fixtures.StoredSegments.acceptedStreamSessionIn;
 import static com.streamarr.server.services.streaming.remote.protocol.ProtoUuid.toProto;
-import static com.streamarr.server.support.security.SignedInAccount.callSignedInAs;
 import static com.streamarr.transcode.v1.CompatibleBase.COMPATIBLE_BASE_PQ;
 import static com.streamarr.transcode.v1.CompatibleBase.COMPATIBLE_BASE_SDR;
 import static com.streamarr.transcode.v1.ProbePriority.PROBE_PRIORITY_BACKGROUND;
@@ -73,7 +72,6 @@ import com.streamarr.server.services.streaming.remote.protocol.RemoteMediaSource
 import com.streamarr.server.services.streaming.remote.variant.RemoteTranscodeExecutor;
 import com.streamarr.server.services.streaming.segment.SegmentNames;
 import com.streamarr.server.support.AuthTestSupport;
-import com.streamarr.server.support.AuthTestSupport.TestIdentity;
 import com.streamarr.server.support.BoundedTask;
 import com.streamarr.transcode.v1.ProbeAttemptReport;
 import com.streamarr.transcode.v1.ProbeRequest;
@@ -98,7 +96,6 @@ import java.util.UUID;
 import java.util.concurrent.TimeUnit;
 import java.util.stream.IntStream;
 import org.junit.jupiter.api.AfterAll;
-import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
@@ -144,18 +141,6 @@ class CurrentProbeVersionWorkerIT extends AbstractIntegrationTest {
   @Autowired private MediaFileContainerInfoRepository containerInfoRepository;
   @Autowired private ProbeExecution probeExecution;
   @Autowired private PersistedProbeReader reader;
-
-  private TestIdentity viewer;
-
-  @BeforeEach
-  void createViewer() {
-    viewer = authTestSupport.createIdentity();
-  }
-
-  @AfterEach
-  void deleteViewer() {
-    authTestSupport.deleteIdentity(viewer);
-  }
 
   @BeforeAll
   static void startServerAndWorker() throws IOException {
@@ -864,7 +849,6 @@ class CurrentProbeVersionWorkerIT extends AbstractIntegrationTest {
   }
 
   private ExecutionResult executeAsViewer(String query) {
-    return callSignedInAs(
-        authTestSupport.profileIdentityOf(viewer), () -> dgsQueryExecutor.execute(query));
+    return authTestSupport.callAsNewViewer(() -> dgsQueryExecutor.execute(query));
   }
 }

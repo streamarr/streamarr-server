@@ -1,6 +1,5 @@
 package com.streamarr.server.graphql.resolvers;
 
-import static com.streamarr.server.support.security.SignedInAccount.callSignedInAs;
 import static org.assertj.core.api.Assertions.assertThat;
 
 import com.netflix.graphql.dgs.DgsQueryExecutor;
@@ -23,7 +22,6 @@ import com.streamarr.server.repositories.media.MediaFileContainerInfoRepository;
 import com.streamarr.server.repositories.media.MediaFileRepository;
 import com.streamarr.server.repositories.media.MovieRepository;
 import com.streamarr.server.support.AuthTestSupport;
-import com.streamarr.server.support.AuthTestSupport.TestIdentity;
 import graphql.ExecutionResult;
 import java.time.Duration;
 import java.time.Instant;
@@ -32,8 +30,6 @@ import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 import java.util.UUID;
-import org.junit.jupiter.api.AfterEach;
-import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
@@ -54,18 +50,6 @@ class MediaFileChaptersIT extends AbstractIntegrationTest {
   @Autowired private MovieRepository movieRepository;
   @Autowired private MediaFileRepository mediaFileRepository;
   @Autowired private MediaFileContainerInfoRepository containerInfoRepository;
-
-  private TestIdentity viewer;
-
-  @BeforeEach
-  void createViewer() {
-    viewer = authTestSupport.createIdentity();
-  }
-
-  @AfterEach
-  void deleteViewer() {
-    authTestSupport.deleteIdentity(viewer);
-  }
 
   @Test
   @DisplayName("Should return each file's stored chapters in stored order when a movie is queried")
@@ -178,7 +162,6 @@ class MediaFileChaptersIT extends AbstractIntegrationTest {
   }
 
   private ExecutionResult executeAsViewer(String query) {
-    return callSignedInAs(
-        authTestSupport.profileIdentityOf(viewer), () -> dgsQueryExecutor.execute(query));
+    return authTestSupport.callAsNewViewer(() -> dgsQueryExecutor.execute(query));
   }
 }

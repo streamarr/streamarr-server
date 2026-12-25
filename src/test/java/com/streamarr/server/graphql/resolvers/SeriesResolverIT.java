@@ -1,6 +1,5 @@
 package com.streamarr.server.graphql.resolvers;
 
-import static com.streamarr.server.support.security.SignedInAccount.callSignedInAs;
 import static org.assertj.core.api.Assertions.assertThat;
 
 import com.netflix.graphql.dgs.DgsQueryExecutor;
@@ -24,15 +23,12 @@ import com.streamarr.server.repositories.media.EpisodeRepository;
 import com.streamarr.server.repositories.media.SeasonRepository;
 import com.streamarr.server.repositories.media.SeriesRepository;
 import com.streamarr.server.support.AuthTestSupport;
-import com.streamarr.server.support.AuthTestSupport.TestIdentity;
 import graphql.ExecutionResult;
 import java.time.LocalDate;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
 import java.util.UUID;
-import org.junit.jupiter.api.AfterEach;
-import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
@@ -52,18 +48,6 @@ class SeriesResolverIT extends AbstractIntegrationTest {
   @Autowired private PersonRepository personRepository;
   @Autowired private CompanyRepository companyRepository;
   @Autowired private GenreRepository genreRepository;
-
-  private TestIdentity viewer;
-
-  @BeforeEach
-  void createViewer() {
-    viewer = authTestSupport.createIdentity();
-  }
-
-  @AfterEach
-  void deleteViewer() {
-    authTestSupport.deleteIdentity(viewer);
-  }
 
   @Test
   @DisplayName("Should resolve series scalar fields when the season is queried")
@@ -279,7 +263,6 @@ class SeriesResolverIT extends AbstractIntegrationTest {
   }
 
   private ExecutionResult executeAsViewer(String query) {
-    return callSignedInAs(
-        authTestSupport.profileIdentityOf(viewer), () -> dgsQueryExecutor.execute(query));
+    return authTestSupport.callAsNewViewer(() -> dgsQueryExecutor.execute(query));
   }
 }

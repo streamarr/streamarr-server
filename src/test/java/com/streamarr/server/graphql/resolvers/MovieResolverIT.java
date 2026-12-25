@@ -1,6 +1,5 @@
 package com.streamarr.server.graphql.resolvers;
 
-import static com.streamarr.server.support.security.SignedInAccount.callSignedInAs;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.groups.Tuple.tuple;
 
@@ -25,14 +24,11 @@ import com.streamarr.server.repositories.ReviewRepository;
 import com.streamarr.server.repositories.media.MediaFileRepository;
 import com.streamarr.server.repositories.media.MovieRepository;
 import com.streamarr.server.support.AuthTestSupport;
-import com.streamarr.server.support.AuthTestSupport.TestIdentity;
 import graphql.ExecutionResult;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
 import java.util.UUID;
-import org.junit.jupiter.api.AfterEach;
-import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
@@ -53,18 +49,6 @@ class MovieResolverIT extends AbstractIntegrationTest {
   @Autowired private RatingRepository ratingRepository;
   @Autowired private ReviewRepository reviewRepository;
   @Autowired private MediaFileRepository mediaFileRepository;
-
-  private TestIdentity viewer;
-
-  @BeforeEach
-  void createViewer() {
-    viewer = authTestSupport.createIdentity();
-  }
-
-  @AfterEach
-  void deleteViewer() {
-    authTestSupport.deleteIdentity(viewer);
-  }
 
   @Test
   @DisplayName("Should resolve all movie relationships when the movie is queried")
@@ -161,7 +145,6 @@ class MovieResolverIT extends AbstractIntegrationTest {
   }
 
   private ExecutionResult executeAsViewer(String query) {
-    return callSignedInAs(
-        authTestSupport.profileIdentityOf(viewer), () -> dgsQueryExecutor.execute(query));
+    return authTestSupport.callAsNewViewer(() -> dgsQueryExecutor.execute(query));
   }
 }

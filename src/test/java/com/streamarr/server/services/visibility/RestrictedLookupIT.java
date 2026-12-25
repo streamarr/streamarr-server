@@ -19,7 +19,6 @@ import com.streamarr.server.domain.media.Series;
 import com.streamarr.server.domain.metadata.Company;
 import com.streamarr.server.domain.metadata.Person;
 import com.streamarr.server.domain.metadata.Rating;
-import com.streamarr.server.domain.streaming.WatchHistory;
 import com.streamarr.server.fixtures.LibraryFixtureCreator;
 import com.streamarr.server.fixtures.ProfileFixture;
 import com.streamarr.server.properties.ImageProperties;
@@ -217,8 +216,8 @@ class RestrictedLookupIT extends AbstractIntegrationTest {
     }
 
     assertThat(watchHistoryRepository.findAll())
-        .extracting(WatchHistory::getProfileId)
-        .doesNotContain(kid.profile().getId());
+        .filteredOn(watched -> watched.getProfileId().equals(kid.profile().getId()))
+        .isEmpty();
   }
 
   @ParameterizedTest

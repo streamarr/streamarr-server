@@ -11,6 +11,7 @@ import com.streamarr.server.services.visibility.TitleVisibilityService;
 import com.tngtech.archunit.core.domain.AccessTarget.CodeUnitAccessTarget;
 import com.tngtech.archunit.core.domain.JavaClasses;
 import com.tngtech.archunit.core.domain.JavaCodeUnit;
+import com.tngtech.archunit.core.domain.JavaCodeUnitAccess;
 import com.tngtech.archunit.core.domain.JavaMethod;
 import com.tngtech.archunit.core.importer.ClassFileImporter;
 import com.tngtech.archunit.core.importer.ImportOption;
@@ -241,10 +242,10 @@ class TitleSurfaceTest {
     return false;
   }
 
-  private static List<? extends CodeUnitAccessTarget> targetsOf(JavaCodeUnit unit) {
-    return Stream.concat(
-            unit.getCallsFromSelf().stream().map(call -> call.getTarget()),
-            unit.getCodeUnitReferencesFromSelf().stream().map(reference -> reference.getTarget()))
+  private static List<CodeUnitAccessTarget> targetsOf(JavaCodeUnit unit) {
+    return Stream.<JavaCodeUnitAccess<?>>concat(
+            unit.getCallsFromSelf().stream(), unit.getCodeUnitReferencesFromSelf().stream())
+        .<CodeUnitAccessTarget>map(JavaCodeUnitAccess::getTarget)
         .toList();
   }
 
