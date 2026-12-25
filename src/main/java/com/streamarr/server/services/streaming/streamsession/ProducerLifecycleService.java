@@ -23,6 +23,7 @@ import com.streamarr.server.services.streaming.SegmentStore;
 import com.streamarr.server.services.streaming.UnservedSegments;
 import com.streamarr.server.services.streaming.VariantRequirements;
 import com.streamarr.server.services.streaming.events.RequestedVariantChangedEvent;
+import com.streamarr.server.services.streaming.events.StreamSessionSuspensionChangedEvent;
 import com.streamarr.server.services.streaming.segment.MediaSegmentTimelines;
 import com.streamarr.server.services.streaming.segment.SegmentNames;
 import java.time.Clock;
@@ -41,6 +42,8 @@ import java.util.function.Function;
 import java.util.function.Supplier;
 import lombok.Builder;
 import lombok.NonNull;
+import lombok.RequiredArgsConstructor;
+import lombok.extern.slf4j.Slf4j;
 import org.springframework.context.ApplicationEventPublisher;
 
 /**
@@ -48,6 +51,7 @@ import org.springframework.context.ApplicationEventPublisher;
  * them, its startup included, until the start leaves the registry. A thread holds at most one
  * session mutex: it releases its own before taking a free one to stop a left variant.
  */
+@Slf4j
 public class ProducerLifecycleService {
 
   private final RuntimeStreamSessionRegistry runtimeRegistry;
@@ -914,11 +918,52 @@ public class ProducerLifecycleService {
   private <T> T withSessionLock(StreamSessionRegistration registration, Supplier<T> action) {
     var lock = sessionMutex.getMutex(registration);
     var holding = PlaybackLock.STREAM_SESSION.beforeTaking(lock);
+    var suspension = new SuspensionWatch(registration);
     lock.lock();
     try {
-      return holding.call(action::get);
+      return holding.call(() -> suspension.during(action));
     } finally {
       lock.unlock();
+      // A listener that runs under the mutex may take it again. Only the outer section publishes.
+      if (!lock.isHeldByCurrentThread()) {
+        suspension.publishAChange();
+      }
+    }
+  }
+
+  // Compares under the session mutex and publishes after it. A stream session that starts or ends
+  // in between has no change here.
+  @RequiredArgsConstructor
+  private final class SuspensionWatch {
+
+    private final StreamSessionRegistration registration;
+    private boolean changed;
+
+    private <T> T during(Supplier<T> action) {
+      var before = suspended();
+      try {
+        return action.get();
+      } finally {
+        var after = suspended();
+        changed = before.isPresent() && after.isPresent() && !before.equals(after);
+      }
+    }
+
+    private Optional<Boolean> suspended() {
+      return runtimeRegistry.find(registration).map(StreamSession::isSuspended);
+    }
+
+    // A listener that fails changes nothing for the caller, whose work is done.
+    private void publishAChange() {
+      if (!changed) {
+        return;
+      }
+
+      try {
+        eventPublisher.publishEvent(new StreamSessionSuspensionChangedEvent(registration));
+      } catch (RuntimeException e) {
+        log.warn("Could not announce the suspension or resume of a stream session.", e);
+      }
     }
   }
 }

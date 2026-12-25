@@ -4,6 +4,7 @@ import static com.streamarr.server.fixtures.PlaybackProbeServiceFixture.playback
 import static com.streamarr.server.fixtures.PlaybackSessionFixture.acceptedPlayback;
 import static com.streamarr.server.fixtures.PlaybackSessionFixture.playbackServiceBuilder;
 import static com.streamarr.server.fixtures.PlaybackSessionFixture.startPlaybackBuilder;
+import static com.streamarr.server.fixtures.SegmentRequestFixture.earliestArrivingSegmentRequestBuilder;
 import static com.streamarr.server.fixtures.StreamSessionFixture.defaultProbeBuilder;
 import static com.streamarr.server.fixtures.StreamSessionServiceFixture.streamSessionServiceBuilder;
 import static org.assertj.core.api.Assertions.assertThat;
@@ -14,6 +15,7 @@ import com.streamarr.server.domain.media.MediaFile;
 import com.streamarr.server.domain.media.MediaFileStatus;
 import com.streamarr.server.domain.streaming.StreamSession;
 import com.streamarr.server.domain.streaming.StreamingOptions;
+import com.streamarr.server.domain.streaming.UploadBudgetUse;
 import com.streamarr.server.domain.streaming.VideoQuality;
 import com.streamarr.server.fakes.CapturingEventPublisher;
 import com.streamarr.server.fakes.FakeMediaFileContainerInfoRepository;
@@ -25,13 +27,18 @@ import com.streamarr.server.fakes.FakeTranscodeExecutor;
 import com.streamarr.server.fixtures.StreamingRigFixture;
 import com.streamarr.server.fixtures.StreamingRigFixture.StreamingRig;
 import com.streamarr.server.properties.StreamingProperties;
+import com.streamarr.server.services.nats.ServerInstance;
 import com.streamarr.server.services.serversettings.ServerSettingsService;
+import com.streamarr.server.services.streaming.ContainedFailureMetrics;
 import com.streamarr.server.services.streaming.decision.QualityLadderService;
 import com.streamarr.server.services.streaming.decision.TranscodeDecisionService;
+import com.streamarr.server.services.streaming.events.StreamSessionSuspensionChangedEvent;
 import com.streamarr.server.services.streaming.playbacksession.PlaybackFormatAttempt;
 import com.streamarr.server.services.streaming.playbacksession.PlaybackSessionService;
 import com.streamarr.server.services.streaming.playbacksession.StartPlaybackSessionCommand.StartPlaybackSessionCommandBuilder;
+import com.streamarr.server.services.streaming.playbacksession.UploadBudgetUseAnnouncer;
 import com.streamarr.server.services.streaming.playlist.HlsPlaylistService;
+import com.streamarr.server.services.streaming.streamsession.RecoveryResult;
 import com.streamarr.server.services.streaming.streamsession.ServerUploadBudget;
 import io.micrometer.core.instrument.simple.SimpleMeterRegistry;
 import java.time.Clock;
@@ -51,7 +58,7 @@ final class StreamingServerInstance {
           .targetSegmentDuration(Duration.ofSeconds(6))
           .sessionTimeout(Duration.ofSeconds(60))
           .build();
-  private final UUID id = UUID.randomUUID();
+  private final ServerInstance identity = new ServerInstance();
   private final SimpleMeterRegistry meters = new SimpleMeterRegistry();
   private final FakeRuntimeStreamSessionRegistry registry = new FakeRuntimeStreamSessionRegistry();
   private final FakeSegmentStore segments = new FakeSegmentStore();
@@ -66,11 +73,14 @@ final class StreamingServerInstance {
           .properties(properties)
           .runtimeRegistry(registry)
           .heldRequests(workers.heldSegmentRequests())
+          .eventPublisher(this::deliver)
           .build();
   private final ActiveStreamSnapshots snapshots;
   private final ServerUploadBudget uploadBudget;
   private final PlaybackSessionService playback;
   private final ActiveStreamService activeStreams;
+  private final CapturingEventPublisher playbackChanges = new CapturingEventPublisher();
+  private final UploadBudgetUseAnnouncer announcer;
 
   StreamingServerInstance(ServerSettingsService settings, Clock clock) {
     snapshots = new ActiveStreamSnapshots(clock, new CapturingEventPublisher());
@@ -110,6 +120,33 @@ final class StreamingServerInstance {
             .producerLifecycle(rig.lifecycle())
             .uploadBudget(uploadBudget)
             .build();
+    announcer =
+        UploadBudgetUseAnnouncer.builder()
+            .serverSettings(settings)
+            .playbackSessions(playback)
+            .eventPublisher(playbackChanges)
+            .containedFailures(new ContainedFailureMetrics(meters))
+            .checkExecutor(Runnable::run)
+            .build();
+  }
+
+  private void deliver(Object event) {
+    if (event instanceof StreamSessionSuspensionChangedEvent changed) {
+      announcer.onStreamSessionSuspensionChanged(changed);
+    }
+  }
+
+  /** The playback session changes that this server instance announced. */
+  CapturingEventPublisher playbackChanges() {
+    return playbackChanges;
+  }
+
+  UploadBudgetUse uploadBudgetUseOf(StreamSession session) {
+    return uploadBudget.useOf(session);
+  }
+
+  ServerInstance identity() {
+    return identity;
   }
 
   ActiveStreamSnapshots snapshots() {
@@ -167,11 +204,23 @@ final class StreamingServerInstance {
         .isTrue();
   }
 
+  /** The player asks for a segment that is not stored, so the server starts a job attempt again. */
+  void resume(StreamSession session) {
+    var next =
+        earliestArrivingSegmentRequestBuilder()
+            .registration(session.getRegistration())
+            .variantLabel(StreamSession.defaultVariant())
+            .segmentName("segment2.m4s")
+            .build();
+    assertThat(rig.lifecycle().recoverResolved(next).result()).isEqualTo(RecoveryResult.WAITING);
+    assertThat(session.isSuspended()).isFalse();
+  }
+
   /** The snapshot that this server instance publishes now, as another process reads its bytes. */
   ActiveStreamsSnapshot snapshot() {
     try {
       return ActiveStreamsSnapshot.parseFrom(
-          ActiveStreamSnapshotMessages.snapshotOf(id, activeStreams.localActiveStreams())
+          ActiveStreamSnapshotMessages.snapshotOf(identity.id(), activeStreams.localActiveStreams())
               .toByteArray());
     } catch (InvalidProtocolBufferException e) {
       throw new AssertionError("The snapshot does not parse", e);
