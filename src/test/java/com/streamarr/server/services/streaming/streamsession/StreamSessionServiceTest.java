@@ -116,6 +116,7 @@ import com.streamarr.server.domain.streaming.TranscodeFailure;
 import com.streamarr.server.domain.streaming.TranscodeHandle;
 import com.streamarr.server.domain.streaming.TranscodeMode;
 import com.streamarr.server.domain.streaming.TranscodeRequest;
+import com.streamarr.server.domain.streaming.TranscodeStatus;
 import com.streamarr.server.domain.streaming.UploadBudgetUse;
 import com.streamarr.server.domain.streaming.VariantEncoder;
 import com.streamarr.server.domain.streaming.VideoCodecProfile;
@@ -8950,6 +8951,30 @@ class StreamSessionServiceTest {
 
     assertThat(session.isSuspended()).isTrue();
     assertThat(transcodeExecutor.isRunning(session.getRegistration(), "360p")).isFalse();
+  }
+
+  @Test
+  @DisplayName(
+      "Should list every variant and start none when the stream session was suspended after one of"
+          + " its variants failed")
+  void shouldListEveryVariantAndStartNoneWhenTheSessionWasSuspendedAfterAVariantFailed() {
+    // The budget leaves room for 360p alone, which has had no job attempt.
+    var session = playFirstListedEncodeBesideAnActiveCopy();
+    var registration = session.getRegistration();
+    var failing = producerLifecycle.prepareRequestedVariant(registration, "720p", "720p/init.mp4");
+    transcodeExecutor.markDead(session.getStreamSessionId(), "720p");
+    transcodeExecutor.refuseTarget(ExecutionTargetId.LOCAL);
+    producerLifecycle.recoverResolved(failing);
+    assertThat(session.getVariantHandle("720p").orElseThrow().status())
+        .isEqualTo(TranscodeStatus.FAILED);
+    producerLifecycle.suspendIfLastAccessedBefore(registration, Instant.MAX);
+    setInternetUploadMegabitsPerSecond(8);
+
+    assertThat(listedVariants(session))
+        .containsExactly(
+            "480p/stream.m3u8", "1080p/stream.m3u8", "720p/stream.m3u8", "360p/stream.m3u8");
+
+    assertThat(transcodeExecutor.isRunning(registration, "360p")).isFalse();
   }
 
   @Test

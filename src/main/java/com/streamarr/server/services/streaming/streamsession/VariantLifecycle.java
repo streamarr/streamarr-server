@@ -354,7 +354,7 @@ abstract sealed class VariantLifecycle permits CopyVariantLifecycle, EncodeVaria
 
     if (positionedBy != null
         && positionedBy.arrival() > request.segment().arrival()
-        && (media.session().isSuspended() || media.attemptToRelocate(name).isPresent())) {
+        && media.moveFor(name) != VariantMedia.Move.NONE) {
       log.info(
           "Ended the request for {} of session {}: a newer request positioned variant {}",
           name,
