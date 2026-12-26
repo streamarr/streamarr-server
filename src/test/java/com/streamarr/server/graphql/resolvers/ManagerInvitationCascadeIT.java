@@ -221,12 +221,14 @@ class ManagerInvitationCascadeIT extends AbstractIntegrationTest {
   }
 
   @Test
-  @DisplayName("Should withdraw the offer when its offerer's own Personal Profile is restricted")
-  void shouldWithdrawTheOfferWhenItsOfferersOwnPersonalProfileIsRestricted() throws Exception {
+  @DisplayName(
+      "Should withdraw the share request when its requester's own Personal Profile is restricted")
+  void shouldWithdrawTheShareRequestWhenItsRequestersOwnPersonalProfileIsRestricted()
+      throws Exception {
     // A restricted Profile needs an eligible manager besides its own Account.
     cast.grant(sam, cam.profile());
     var host = track(authTestSupport.createIdentity());
-    var offerId =
+    var shareRequestId =
         graphql(
                 authTestSupport.accountBearer(cam),
                 """
@@ -247,7 +249,7 @@ class ManagerInvitationCascadeIT extends AbstractIntegrationTest {
             .formatted(cam.profile().getId()),
         "/data/setProfileMaximumAllowedRatingAge/userErrors");
 
-    assertThat(shareRepository.findById(UUID.fromString(offerId)).orElseThrow().getStatus())
+    assertThat(shareRepository.findById(UUID.fromString(shareRequestId)).orElseThrow().getStatus())
         .isEqualTo(ProfileShareStatus.INVALIDATED);
   }
 

@@ -12,7 +12,7 @@ public class FakeAccountInvitationShareHouseholdRepository
   @Override
   public List<AccountInvitationShareHousehold> findByInvitationId(UUID invitationId) {
     return database.values().stream()
-        .filter(reoffer -> reoffer.getInvitationId().equals(invitationId))
+        .filter(household -> household.getInvitationId().equals(invitationId))
         .toList();
   }
 }

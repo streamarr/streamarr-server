@@ -223,7 +223,7 @@ class ProfileAuthorityRefusalIT extends AbstractIntegrationTest {
     FORMER_HOST_AFTER_THE_PROFILE_WAS_DELETED,
     NEVER_RELATED_ACCOUNT,
     INVITED_ACCOUNT_THAT_HAS_NOT_ACCEPTED,
-    TARGET_HOUSEHOLD_ADMIN_OF_A_WAITING_OFFER,
+    TARGET_HOUSEHOLD_ADMIN_OF_A_WAITING_SHARE_REQUEST,
     MEMBER_THAT_HAS_IT_SELECTED,
     DEVICE_BOUND_SESSION_OF_ITS_MANAGER,
     DISABLED_MANAGER;
@@ -255,7 +255,8 @@ class ProfileAuthorityRefusalIT extends AbstractIntegrationTest {
     }
   }
 
-  // A caller that presents no share code is refused the offer before any Profile is looked up.
+  // A caller that presents no share code is refused the share request before any Profile is looked
+  // up.
   private static String missingProfileRefusal(Outsider outsider, ProfileMutation mutation) {
     if (mutation == ProfileMutation.REQUEST_PROFILE_SHARE && !outsider.presentsShareCodes()) {
       return "FORBIDDEN";
@@ -289,14 +290,15 @@ class ProfileAuthorityRefusalIT extends AbstractIntegrationTest {
         yield new Asking(authTestSupport.accountBearer(asItIsNow(supervisor)), kid.getId());
       }
       case FORMER_HOST_AFTER_ITS_SHARE_ENDED ->
-          new Asking(authTestSupport.accountBearer(cabin), visitorWhoseShareEnded().getId());
+          new Asking(
+              authTestSupport.accountBearer(cabin), visitingProfileWhoseShareEnded().getId());
       case FORMER_HOST_AFTER_THE_PROFILE_WAS_DELETED -> {
-        var visitor = visitorWhoseShareEnded();
+        var visitingProfile = visitingProfileWhoseShareEnded();
         perform(
             authTestSupport.freshAccountBearer(smith),
             "deleteProfile",
-            "{profileId: \"%s\"}".formatted(visitor.getId()));
-        yield new Asking(authTestSupport.accountBearer(cabin), visitor.getId());
+            "{profileId: \"%s\"}".formatted(visitingProfile.getId()));
+        yield new Asking(authTestSupport.accountBearer(cabin), visitingProfile.getId());
       }
       case NEVER_RELATED_ACCOUNT ->
           new Asking(
@@ -309,7 +311,7 @@ class ProfileAuthorityRefusalIT extends AbstractIntegrationTest {
             "{profileId: \"%s\", recipientEmail: \"noor@example.test\"}".formatted(kid.getId()));
         yield new Asking(authTestSupport.accountBearer(invited), kid.getId());
       }
-      case TARGET_HOUSEHOLD_ADMIN_OF_A_WAITING_OFFER -> {
+      case TARGET_HOUSEHOLD_ADMIN_OF_A_WAITING_SHARE_REQUEST -> {
         perform(
             authTestSupport.accountBearer(smith),
             "requestProfileShare",
@@ -338,7 +340,7 @@ class ProfileAuthorityRefusalIT extends AbstractIntegrationTest {
    */
   enum StaleAdminSession {
     DEMOTED_SUPERVISOR_OF_A_RESTRICTED_PROFILE,
-    DEMOTED_HOST_OF_AN_UNRESTRICTED_VISITOR,
+    DEMOTED_HOST_OF_AN_UNRESTRICTED_VISITING_PROFILE,
     SUPERVISOR_MOVED_TO_ADMINISTER_ANOTHER_HOUSEHOLD
   }
 
@@ -376,14 +378,14 @@ class ProfileAuthorityRefusalIT extends AbstractIntegrationTest {
         revokeHouseholdAdmin(supervisor);
         yield new StaleReading(bearer, kid);
       }
-      case DEMOTED_HOST_OF_AN_UNRESTRICTED_VISITOR -> {
-        var visitor =
+      case DEMOTED_HOST_OF_AN_UNRESTRICTED_VISITING_PROFILE -> {
+        var visitingProfile =
             cast.unavailableProfileManagedBy(smith, ProfileFixture.defaultProfileBuilder());
-        cast.makeAvailable(visitor, cabin);
+        cast.makeAvailable(visitingProfile, cabin);
         var host = cast.secondAdminOf(cabin);
         var bearer = authTestSupport.accountBearer(host);
         revokeHouseholdAdmin(host);
-        yield new StaleReading(bearer, visitor);
+        yield new StaleReading(bearer, visitingProfile);
       }
       case SUPERVISOR_MOVED_TO_ADMINISTER_ANOTHER_HOUSEHOLD -> {
         var supervisor = cast.secondAdminOf(smith);
@@ -414,12 +416,13 @@ class ProfileAuthorityRefusalIT extends AbstractIntegrationTest {
   private record StaleReading(String bearer, Profile profile) {}
 
   /** An Adult of Smith's that only visited Cabin, whose admin then ended the share. */
-  private Profile visitorWhoseShareEnded() throws Exception {
-    var visitor = cast.unavailableProfileManagedBy(smith, ProfileFixture.defaultProfileBuilder());
-    cast.makeAvailable(visitor, cabin);
+  private Profile visitingProfileWhoseShareEnded() throws Exception {
+    var visitingProfile =
+        cast.unavailableProfileManagedBy(smith, ProfileFixture.defaultProfileBuilder());
+    cast.makeAvailable(visitingProfile, cabin);
     var share =
         shareRepository
-            .findByProfileIdAndStatus(visitor.getId(), ProfileShareStatus.ACTIVE)
+            .findByProfileIdAndStatus(visitingProfile.getId(), ProfileShareStatus.ACTIVE)
             .stream()
             .findFirst()
             .orElseThrow();
@@ -427,7 +430,7 @@ class ProfileAuthorityRefusalIT extends AbstractIntegrationTest {
         authTestSupport.accountBearer(cabin),
         "endProfileShare",
         "{shareId: \"%s\"}".formatted(share.getId()));
-    return visitor;
+    return visitingProfile;
   }
 
   @ParameterizedTest(name = "{0}")
@@ -474,8 +477,9 @@ class ProfileAuthorityRefusalIT extends AbstractIntegrationTest {
 
   @Test
   @DisplayName(
-      "Should keep forbidding a manager when it offers someone's own unrestricted Personal Profile")
-  void shouldKeepForbiddingManagerWhenItOffersSovereignPersonalProfile() throws Exception {
+      "Should keep forbidding a manager when it requests to share someone's own unrestricted"
+          + " Personal Profile")
+  void shouldKeepForbiddingManagerWhenItRequestsToShareSovereignPersonalProfile() throws Exception {
     var robin = authTestSupport.createHouseholdMemberIdentity(smith);
     cast.grant(cabin, robin.profile());
 

@@ -117,7 +117,7 @@ class ProfileLifecycleServiceTest {
   @DisplayName(
       "Should move the Profile and reset proposals when the destination anchor is eligible")
   void shouldMoveProfileAndResetProposalsWhenDestinationAnchorIsEligible() {
-    var pendingOffer =
+    var pendingShareRequest =
         shares.save(
             ProfileHouseholdShare.builder()
                 .profileId(orphan.getId())
@@ -161,7 +161,7 @@ class ProfileLifecycleServiceTest {
             shares.findByProfileIdAndHouseholdIdAndStatus(
                 orphan.getId(), source.getId(), ProfileShareStatus.ACTIVE))
         .isEmpty();
-    assertThat(shares.findById(pendingOffer.getId()).orElseThrow().getStatus())
+    assertThat(shares.findById(pendingShareRequest.getId()).orElseThrow().getStatus())
         .isEqualTo(ProfileShareStatus.INVALIDATED);
     assertThat(accountInvitations.findById(connectInvitation.getId()).orElseThrow().getStatus())
         .isEqualTo(AccountInvitationStatus.INVALIDATED);
@@ -202,7 +202,7 @@ class ProfileLifecycleServiceTest {
   void shouldAnnounceTheProfilesSharesIntoBothHouseholdsWhenTheProfileIsTransferred() {
     // The move writes neither share into the destination, yet the Profile stops visiting there.
     var hostedVisit = shares.share(orphan.getId(), destination.getId(), false);
-    var declinedOffer =
+    var declinedShareRequest =
         shares.save(
             ProfileHouseholdShare.builder()
                 .profileId(orphan.getId())
@@ -222,7 +222,9 @@ class ProfileLifecycleServiceTest {
     assertThat(shareEvents.getEventsOfType(ProfileShareChangedEvent.class))
         .extracting(ProfileShareChangedEvent::share)
         .contains(
-            ChangedShare.of(hostedVisit), ChangedShare.of(declinedOffer), ChangedShare.of(home))
+            ChangedShare.of(hostedVisit),
+            ChangedShare.of(declinedShareRequest),
+            ChangedShare.of(home))
         .doesNotContain(ChangedShare.of(visitElsewhere));
   }
 
@@ -299,7 +301,7 @@ class ProfileLifecycleServiceTest {
                 .selectedProfileId(orphan.getId())
                 .deviceName("phone")
                 .build());
-    var pendingOffer =
+    var pendingShareRequest =
         shares.save(
             ProfileHouseholdShare.builder()
                 .profileId(orphan.getId())
@@ -316,7 +318,7 @@ class ProfileLifecycleServiceTest {
     assertThat(profiles.findById(orphan.getId())).isEmpty();
     assertThat(sessions.findById(homeViewer.getId()).orElseThrow().getSelectedProfileId()).isNull();
     assertThat(sessions.findById(visitor.getId()).orElseThrow().getSelectedProfileId()).isNull();
-    assertThat(shares.findById(pendingOffer.getId()).orElseThrow().getStatus())
+    assertThat(shares.findById(pendingShareRequest.getId()).orElseThrow().getStatus())
         .isEqualTo(ProfileShareStatus.INVALIDATED);
     assertThat(accountInvitations.findById(connectInvitation.getId()).orElseThrow().getStatus())
         .isEqualTo(AccountInvitationStatus.INVALIDATED);

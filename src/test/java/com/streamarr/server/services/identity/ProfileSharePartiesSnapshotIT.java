@@ -34,7 +34,7 @@ import org.springframework.transaction.support.TransactionTemplate;
 
 /**
  * A share's parties load after the page that lists the share, and the share can end or its Profile
- * be deleted in between. The target Household's HouseholdAdmins see the Profile and the offerer
+ * be deleted in between. The target Household's HouseholdAdmins see the Profile and the requester
  * only while the share is active (ADR 0024), so nothing changed after it ended may reach them.
  */
 @Tag("IntegrationTest")
@@ -51,19 +51,19 @@ class ProfileSharePartiesSnapshotIT extends AbstractIntegrationTest {
   @Autowired private TransactionTemplate transactionTemplate;
   @Autowired private DataSource dataSource;
 
-  private AuthTestSupport.TestIdentity owner;
+  private AuthTestSupport.TestIdentity manager;
   private AuthTestSupport.TestIdentity host;
 
   @BeforeEach
   void createIdentities() {
-    owner = authTestSupport.createIdentity();
+    manager = authTestSupport.createIdentity();
     host = authTestSupport.createIdentity();
   }
 
   @AfterEach
   void deleteIdentities() {
     authTestSupport.deleteIdentity(host);
-    authTestSupport.deleteIdentity(owner);
+    authTestSupport.deleteIdentity(manager);
   }
 
   @Test
@@ -97,9 +97,9 @@ class ProfileSharePartiesSnapshotIT extends AbstractIntegrationTest {
 
   @Test
   @DisplayName(
-      "Should show the target HouseholdAdmin no offerer name given after the share ended when the"
-          + " share ends while its offerer loads")
-  void shouldShowTargetHouseholdAdminNoOffererNameGivenAfterShareEndedWhenShareEndsWhileItLoads()
+      "Should show the target HouseholdAdmin no requester name given after the share ended when the"
+          + " share ends while its requester loads")
+  void shouldShowTargetHouseholdAdminNoRequesterNameGivenAfterShareEndedWhenShareEndsWhileItLoads()
       throws Exception {
     var readWhileActive = ShareReference.of(activeShareInto(host, managedProfile()));
     var reader = authTestSupport.identityOf(host);
@@ -115,12 +115,14 @@ class ProfileSharePartiesSnapshotIT extends AbstractIntegrationTest {
 
       endShare(writer, readWhileActive.shareId());
       rename(
-          writer, "UPDATE user_account SET display_name = ? WHERE id = ?", owner.account().getId());
+          writer,
+          "UPDATE user_account SET display_name = ? WHERE id = ?",
+          manager.account().getId());
       writer.commit();
 
       assertThat(loading.get(BOUND_SECONDS, TimeUnit.SECONDS).values())
-          .as("the offerer names the target HouseholdAdmin sees")
-          .isSubsetOf(owner.account().getDisplayName());
+          .as("the requester names the target HouseholdAdmin sees")
+          .isSubsetOf(manager.account().getDisplayName());
     }
   }
 
@@ -133,7 +135,7 @@ class ProfileSharePartiesSnapshotIT extends AbstractIntegrationTest {
     var deleted = managedProfile();
     var ofDeleted = ShareReference.of(activeShareInto(host, deleted));
     var ofKept = ShareReference.of(activeShareInto(host, managedProfile()));
-    var reader = authTestSupport.identityOf(owner);
+    var reader = authTestSupport.identityOf(manager);
 
     try (var executor = Executors.newVirtualThreadPerTaskExecutor();
         var observer = dataSource.getConnection();
@@ -158,24 +160,24 @@ class ProfileSharePartiesSnapshotIT extends AbstractIntegrationTest {
       var profile =
           profileRepository.saveAndFlush(
               ProfileFixture.defaultProfileBuilder()
-                  .householdId(owner.household().getId())
+                  .householdId(manager.household().getId())
                   .build());
       profileManagerRepository.saveAndFlush(
           ProfileManager.builder()
-              .accountId(owner.account().getId())
+              .accountId(manager.account().getId())
               .profileId(profile.getId())
               .build());
       shareRepository.saveAndFlush(
           ProfileHouseholdShare.builder()
               .profileId(profile.getId())
-              .householdId(owner.household().getId())
+              .householdId(manager.household().getId())
               .status(ProfileShareStatus.ACTIVE)
               .build());
       return profile;
     });
   }
 
-  /** The owner's active share of the Profile into the Household, as a page would read it. */
+  /** The manager's active share of the Profile into the Household, as a page would read it. */
   private ProfileHouseholdShare activeShareInto(
       AuthTestSupport.TestIdentity into, Profile profile) {
     return transactionTemplate.execute(_ ->
@@ -184,7 +186,7 @@ class ProfileSharePartiesSnapshotIT extends AbstractIntegrationTest {
                 .profileId(profile.getId())
                 .householdId(into.household().getId())
                 .status(ProfileShareStatus.ACTIVE)
-                .requestedByAccountId(owner.account().getId())
+                .requestedByAccountId(manager.account().getId())
                 .build()));
   }
 

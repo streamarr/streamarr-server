@@ -85,12 +85,12 @@ class ProfileSharingRaceIT extends AbstractIntegrationTest {
   @Autowired private DSLContext dsl;
   @Autowired private DataSource dataSource;
 
-  private AuthTestSupport.TestIdentity owner;
+  private AuthTestSupport.TestIdentity manager;
   private AuthTestSupport.TestIdentity host;
 
   @BeforeEach
   void setUp() {
-    owner = authTestSupport.createIdentity();
+    manager = authTestSupport.createIdentity();
     host = authTestSupport.createIdentity();
   }
 
@@ -98,7 +98,7 @@ class ProfileSharingRaceIT extends AbstractIntegrationTest {
   void tearDown() {
     dsl.deleteFrom(SECURITY_AUDIT_EVENT).execute();
     authTestSupport.deleteIdentity(host);
-    authTestSupport.deleteIdentity(owner);
+    authTestSupport.deleteIdentity(manager);
   }
 
   // ---- Selection versus share termination.
@@ -111,17 +111,17 @@ class ProfileSharingRaceIT extends AbstractIntegrationTest {
     shareRepository.saveAndFlush(
         ProfileHouseholdShare.builder()
             .profileId(host.profile().getId())
-            .householdId(owner.household().getId())
+            .householdId(manager.household().getId())
             .status(ProfileShareStatus.ACTIVE)
             .build());
     var kid = managedKid();
-    var shareId = offerAsOwner(kid, host);
+    var shareId = requestShareAsManager(kid, host);
     var hostBearer = authTestSupport.accountBearer(host);
 
     var racedSelectionStatus =
         whileRowLocked(
             LOCK_HOUSEHOLD_GUARD,
-            owner.household().getId(),
+            manager.household().getId(),
             held -> {
               var selection =
                   held.executor().submit(() -> selectProfile(hostBearer, host.profile().getId()));
@@ -154,7 +154,7 @@ class ProfileSharingRaceIT extends AbstractIntegrationTest {
   @DisplayName("Should refuse the selection when a Kid share activates before it holds the guards")
   void shouldRefuseSelectionWhenKidShareActivatesBeforeItHoldsGuards() throws Exception {
     var kid = managedKid();
-    var shareId = offerAsOwner(kid, host);
+    var shareId = requestShareAsManager(kid, host);
     var hostBearer = authTestSupport.accountBearer(host);
 
     var racedSelectionStatus =
@@ -187,7 +187,7 @@ class ProfileSharingRaceIT extends AbstractIntegrationTest {
       "Should leave no selection of an ended Profile when selection races share termination")
   void shouldLeaveNoSelectionOfEndedProfileWhenSelectionRacesShareTermination() throws Exception {
     var orphan = managedOrphan();
-    var shareId = offerAsOwner(orphan, host);
+    var shareId = requestShareAsManager(orphan, host);
     accept(host, shareId);
     var sessionId = host.session().getId();
     var hostBearer = authTestSupport.accountBearer(host);
@@ -243,22 +243,24 @@ class ProfileSharingRaceIT extends AbstractIntegrationTest {
         .isNotEqualTo(orphan.getId());
   }
 
-  // ---- Acceptance versus the offerer losing authority.
+  // ---- Acceptance versus the requester losing authority.
 
   /**
-   * Acceptance re-decides the offerer inside its own transaction, and the authority facts are read
-   * {@code FOR SHARE}, so a disablement waits behind the acceptance: an offer never activates after
-   * its offerer lost authority, and the ordering invariant holds by construction.
+   * Acceptance re-decides the requester inside its own transaction, and the authority facts are
+   * read {@code FOR SHARE}, so a disablement waits behind the acceptance: a share request never
+   * activates after its requester lost authority, and the ordering invariant holds by construction.
    */
   @Test
   @DisplayName(
-      "Should not activate an offer when its offerer lost authority before activation committed")
-  void shouldNotActivateOfferWhenOffererLostAuthorityBeforeActivationCommitted() throws Exception {
+      "Should not activate a share request when its requester lost authority before activation"
+          + " committed")
+  void shouldNotActivateShareRequestWhenRequesterLostAuthorityBeforeActivationCommitted()
+      throws Exception {
     var orphan = managedOrphan();
-    var offerer = authTestSupport.createAdminIdentity();
+    var requester = authTestSupport.createAdminIdentity();
     var disabler = authTestSupport.createAdminIdentity();
     try {
-      var shareId = offer(authTestSupport.accountBearer(offerer), orphan, host);
+      var shareId = requestShare(authTestSupport.accountBearer(requester), orphan, host);
       var hostBearer = authTestSupport.accountBearer(host);
       var disablerBearer = authTestSupport.freshAccountBearer(disabler);
 
@@ -293,7 +295,7 @@ class ProfileSharingRaceIT extends AbstractIntegrationTest {
                                     mutation { disableAccount(input: {accountId: "%s"}) {
                                       account { enabled } userErrors { __typename } } }
                                     """
-                                        .formatted(offerer.account().getId()))
+                                        .formatted(requester.account().getId()))
                                 .andExpect(status().isOk())
                                 .andReturn()
                                 .getResponse()
@@ -309,7 +311,7 @@ class ProfileSharingRaceIT extends AbstractIntegrationTest {
                               .path("account")
                               .path("enabled")
                               .asBoolean(true))
-                      .as("the offerer must be disabled for the race to mean anything")
+                      .as("the requester must be disabled for the race to mean anything")
                       .isFalse();
                 }
 
@@ -324,13 +326,13 @@ class ProfileSharingRaceIT extends AbstractIntegrationTest {
                             .path("account")
                             .path("enabled")
                             .asBoolean(true))
-                    .as("disablement must succeed after the offerer row lock is released")
+                    .as("disablement must succeed after the requester row lock is released")
                     .isFalse();
                 return new AcceptanceRace(revokedBeforeRelease, acceptResponse);
               });
 
       assertThat(outcome.revokedBeforeRelease())
-          .as("disablement must wait behind the acceptance's FOR SHARE read of the offerer")
+          .as("disablement must wait behind the acceptance's FOR SHARE read of the requester")
           .isFalse();
       assertThat(shareRepository.findById(shareId).orElseThrow().getStatus())
           .as(
@@ -338,7 +340,7 @@ class ProfileSharingRaceIT extends AbstractIntegrationTest {
               outcome.acceptResponse())
           .isEqualTo(ProfileShareStatus.ACTIVE);
     } finally {
-      authTestSupport.deleteIdentity(offerer);
+      authTestSupport.deleteIdentity(requester);
       authTestSupport.deleteIdentity(disabler);
     }
   }
@@ -351,10 +353,10 @@ class ProfileSharingRaceIT extends AbstractIntegrationTest {
           + " races the end")
   void shouldNotEndShareAfterActorsDirectManagementIsRemovedWhenRemovalRacesEnd() throws Exception {
     var orphan = managedOrphan();
-    var shareId = offerAsOwner(orphan, host);
+    var shareId = requestShareAsManager(orphan, host);
     accept(host, shareId);
     makeHostMemberWithReplacementAdmin();
-    var manager =
+    var managerGrant =
         profileManagerRepository.saveAndFlush(
             ProfileManager.builder()
                 .accountId(host.account().getId())
@@ -389,7 +391,7 @@ class ProfileSharingRaceIT extends AbstractIntegrationTest {
                   held.executor()
                       .submit(() -> {
                         transactionTemplate.executeWithoutResult(_ -> {
-                          profileManagerRepository.deleteById(manager.getId());
+                          profileManagerRepository.deleteById(managerGrant.getId());
                           profileManagerRepository.flush();
                         });
                         return null;
@@ -411,13 +413,13 @@ class ProfileSharingRaceIT extends AbstractIntegrationTest {
 
   // Guards are locked in PostgreSQL's uuid order, which is the order of the text form.
   private void makeHostsHouseholdTheFirstToLock() {
-    if (host.household().getId().toString().compareTo(owner.household().getId().toString()) < 0) {
+    if (host.household().getId().toString().compareTo(manager.household().getId().toString()) < 0) {
       return;
     }
 
     var formerHost = host;
-    host = owner;
-    owner = formerHost;
+    host = manager;
+    manager = formerHost;
   }
 
   private int selectProfile(String bearer, UUID profileId) throws Exception {
@@ -445,18 +447,18 @@ class ProfileSharingRaceIT extends AbstractIntegrationTest {
         .andExpect(jsonPath("$.data.acceptProfileShare.share.status").value("ACTIVE"));
   }
 
-  /** An unlinked Adult Profile the owner solely manages, with no share at all. */
+  /** An unlinked Adult Profile that only the manager manages, with no share at all. */
   private Profile unsharedManagedProfile() {
     return transactionTemplate.execute(_ -> {
       var orphan =
           profileRepository.saveAndFlush(
               ProfileFixture.defaultProfileBuilder()
-                  .householdId(owner.household().getId())
+                  .householdId(manager.household().getId())
                   .kind(ProfileKind.ADULT)
                   .build());
       profileManagerRepository.saveAndFlush(
           ProfileManager.builder()
-              .accountId(owner.account().getId())
+              .accountId(manager.account().getId())
               .profileId(orphan.getId())
               .build());
       return orphan;
@@ -567,12 +569,13 @@ class ProfileSharingRaceIT extends AbstractIntegrationTest {
     return work.isDone();
   }
 
-  private UUID offerAsOwner(Profile profile, AuthTestSupport.TestIdentity target) throws Exception {
-    return offer(authTestSupport.accountBearer(owner), profile, target);
+  private UUID requestShareAsManager(Profile profile, AuthTestSupport.TestIdentity target)
+      throws Exception {
+    return requestShare(authTestSupport.accountBearer(manager), profile, target);
   }
 
-  /** Offers the Profile with a code that the target HouseholdAdmin issues for their Household. */
-  private UUID offer(String bearer, Profile profile, AuthTestSupport.TestIdentity target)
+  /** Requests to share the Profile, with a code that the target HouseholdAdmin issues. */
+  private UUID requestShare(String bearer, Profile profile, AuthTestSupport.TestIdentity target)
       throws Exception {
     var response =
         graphql(
@@ -598,14 +601,14 @@ class ProfileSharingRaceIT extends AbstractIntegrationTest {
             .asString());
   }
 
-  /** An unlinked Adult Profile the owner solely manages, available at home. */
+  /** An unlinked Adult Profile that only the manager manages, available at home. */
   private Profile managedOrphan() {
     return transactionTemplate.execute(_ -> {
       var profile = unsharedManagedProfile();
       shareRepository.saveAndFlush(
           ProfileHouseholdShare.builder()
               .profileId(profile.getId())
-              .householdId(owner.household().getId())
+              .householdId(manager.household().getId())
               .status(ProfileShareStatus.ACTIVE)
               .build());
       return profile;
@@ -616,16 +619,16 @@ class ProfileSharingRaceIT extends AbstractIntegrationTest {
     return transactionTemplate.execute(_ -> {
       var profile =
           profileRepository.saveAndFlush(
-              ProfileFixture.kidProfileBuilder().householdId(owner.household().getId()).build());
+              ProfileFixture.kidProfileBuilder().householdId(manager.household().getId()).build());
       profileManagerRepository.saveAndFlush(
           ProfileManager.builder()
-              .accountId(owner.account().getId())
+              .accountId(manager.account().getId())
               .profileId(profile.getId())
               .build());
       shareRepository.saveAndFlush(
           ProfileHouseholdShare.builder()
               .profileId(profile.getId())
-              .householdId(owner.household().getId())
+              .householdId(manager.household().getId())
               .status(ProfileShareStatus.ACTIVE)
               .build());
       return profile;

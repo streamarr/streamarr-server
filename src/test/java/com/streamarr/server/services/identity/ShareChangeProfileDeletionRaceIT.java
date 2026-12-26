@@ -50,19 +50,19 @@ class ShareChangeProfileDeletionRaceIT extends AbstractIntegrationTest {
   @Autowired private TransactionTemplate transactionTemplate;
   @Autowired private DataSource dataSource;
 
-  private AuthTestSupport.TestIdentity owner;
+  private AuthTestSupport.TestIdentity manager;
   private AuthTestSupport.TestIdentity stranger;
 
   @BeforeEach
   void createIdentities() {
-    owner = authTestSupport.createIdentity();
+    manager = authTestSupport.createIdentity();
     stranger = authTestSupport.createIdentity();
   }
 
   @AfterEach
   void deleteIdentities() {
     authTestSupport.deleteIdentity(stranger);
-    authTestSupport.deleteIdentity(owner);
+    authTestSupport.deleteIdentity(manager);
   }
 
   @Test
@@ -114,23 +114,25 @@ class ShareChangeProfileDeletionRaceIT extends AbstractIntegrationTest {
     }
   }
 
-  /** A Profile the owner manages, available in the owner's Household through its active share. */
+  /**
+   * A Profile the manager manages, available in the manager's Household through its active share.
+   */
   private ProfileHouseholdShare shareAtHome() {
     return transactionTemplate.execute(_ -> {
       var profile =
           profileRepository.saveAndFlush(
               ProfileFixture.defaultProfileBuilder()
-                  .householdId(owner.household().getId())
+                  .householdId(manager.household().getId())
                   .build());
       profileManagerRepository.saveAndFlush(
           ProfileManager.builder()
-              .accountId(owner.account().getId())
+              .accountId(manager.account().getId())
               .profileId(profile.getId())
               .build());
       return shareRepository.saveAndFlush(
           ProfileHouseholdShare.builder()
               .profileId(profile.getId())
-              .householdId(owner.household().getId())
+              .householdId(manager.household().getId())
               .status(ProfileShareStatus.ACTIVE)
               .build());
     });

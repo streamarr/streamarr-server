@@ -24,8 +24,8 @@ import org.junit.jupiter.api.Tag;
 import org.springframework.beans.factory.annotation.Autowired;
 
 /**
- * The pending offers into a Household, paged through its shares kept to PENDING: declining an offer
- * takes it out of the list.
+ * The pending share requests to a Household, paged through its shares kept to PENDING: declining a
+ * share request takes it out of the list.
  */
 @Tag("IntegrationTest")
 @DisplayName("Household share paging")
@@ -39,8 +39,11 @@ class HouseholdSharesPagedListIT
   @Autowired private AuditColumnFixtures auditColumns;
   @Autowired private AuthTestSupport auth;
 
-  /** A host HouseholdAdmin, and the Accounts whose Personal Profiles it was offered. */
-  record Scope(AuthTestSupport.TestIdentity host, List<AuthTestSupport.TestIdentity> owners) {}
+  /**
+   * A host HouseholdAdmin, and the Accounts that requested to share their Personal Profiles with
+   * it.
+   */
+  record Scope(AuthTestSupport.TestIdentity host, List<AuthTestSupport.TestIdentity> requesters) {}
 
   @Override
   protected Scope createScope() {
@@ -49,28 +52,28 @@ class HouseholdSharesPagedListIT
 
   @Override
   protected void deleteScope(Scope scope) {
-    scope.owners().forEach(auth::deleteIdentity);
+    scope.requesters().forEach(auth::deleteIdentity);
     auth.deleteIdentity(scope.host());
   }
 
   @Override
   protected UUID add(Scope scope, int rank) {
-    var owner = auth.createIdentity();
-    scope.owners().add(owner);
-    var offer =
+    var requester = auth.createIdentity();
+    scope.requesters().add(requester);
+    var shareRequest =
         shares.saveAndFlush(
             ProfileHouseholdShare.builder()
-                .profileId(owner.profile().getId())
+                .profileId(requester.profile().getId())
                 .householdId(scope.host().household().getId())
                 .status(ProfileShareStatus.PENDING)
-                .requestedByAccountId(owner.account().getId())
+                .requestedByAccountId(requester.account().getId())
                 .expiresAt(Instant.now().plusSeconds(3600))
                 .build());
     auditColumns.overwriteCreatedOn(
         PROFILE_HOUSEHOLD_SHARE,
-        PROFILE_HOUSEHOLD_SHARE.ID.eq(offer.getId()),
+        PROFILE_HOUSEHOLD_SHARE.ID.eq(shareRequest.getId()),
         NEWEST.minusSeconds(rank));
-    return offer.getId();
+    return shareRequest.getId();
   }
 
   @Override

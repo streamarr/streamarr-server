@@ -93,8 +93,8 @@ class CredentialErrorsTest {
   }
 
   @Test
-  @DisplayName("Should map the reoffer path when a Household is not found")
-  void shouldMapReofferPathWhenHouseholdNotFound() {
+  @DisplayName("Should map the householdsToRequestAgain path when a Household is not found")
+  void shouldMapHouseholdsToRequestAgainPathWhenHouseholdNotFound() {
     assertThat(
             CredentialErrors.toIssueError(
                 new CredentialRejections.HouseholdToRequestAgainNotFound()))

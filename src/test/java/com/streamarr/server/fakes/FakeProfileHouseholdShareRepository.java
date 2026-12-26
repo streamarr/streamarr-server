@@ -27,7 +27,9 @@ public class FakeProfileHouseholdShareRepository extends FakeJpaRepository<Profi
 
   private final Function<UUID, Optional<UUID>> householdOfProfile;
 
-  /** A fake that knows no Profile's Household, so a list kept to visitors keeps no share. */
+  /**
+   * A fake that knows no Profile's Household, so a list kept to visiting Profiles keeps no share.
+   */
   public FakeProfileHouseholdShareRepository() {
     this(_ -> Optional.empty());
   }
@@ -145,7 +147,7 @@ public class FakeProfileHouseholdShareRepository extends FakeJpaRepository<Profi
                 ProfileHouseholdShare::getHouseholdId, Collectors.summingInt(_ -> 1)));
   }
 
-  // As the real query reads it: an offer past its expiry is EXPIRED, never PENDING.
+  // As the real query reads it: a share request past its expiry is EXPIRED, never PENDING.
   private static boolean keeps(ShareStatusFilter filter, ProfileHouseholdShare share) {
     return filter.statuses().isEmpty() || filter.statuses().contains(share.statusAt(filter.at()));
   }
@@ -154,11 +156,12 @@ public class FakeProfileHouseholdShareRepository extends FakeJpaRepository<Profi
   public Optional<ChangedShare> tryAcceptPending(UUID shareId, Instant now) {
     var share =
         findById(shareId)
-            .filter(offer -> offer.getStatus() == ProfileShareStatus.PENDING)
-            .filter(offer -> offer.getExpiresAt() == null || offer.getExpiresAt().isAfter(now));
-    share.ifPresent(offer -> {
-      offer.setStatus(ProfileShareStatus.ACTIVE);
-      offer.setDecidedAt(now);
+            .filter(shareRequest -> shareRequest.getStatus() == ProfileShareStatus.PENDING)
+            .filter(shareRequest ->
+                shareRequest.getExpiresAt() == null || shareRequest.getExpiresAt().isAfter(now));
+    share.ifPresent(shareRequest -> {
+      shareRequest.setStatus(ProfileShareStatus.ACTIVE);
+      shareRequest.setDecidedAt(now);
     });
     return share.map(ChangedShare::of);
   }
@@ -237,23 +240,27 @@ public class FakeProfileHouseholdShareRepository extends FakeJpaRepository<Profi
 
   private Optional<ChangedShare> tryResolvePending(
       UUID shareId, ProfileShareStatus resolved, Instant now) {
-    var share = findById(shareId).filter(offer -> offer.getStatus() == ProfileShareStatus.PENDING);
-    share.ifPresent(offer -> {
-      offer.setStatus(
-          offer.statusAt(now) == ProfileShareStatus.EXPIRED
+    var share =
+        findById(shareId)
+            .filter(shareRequest -> shareRequest.getStatus() == ProfileShareStatus.PENDING);
+    share.ifPresent(shareRequest -> {
+      shareRequest.setStatus(
+          shareRequest.statusAt(now) == ProfileShareStatus.EXPIRED
               ? ProfileShareStatus.EXPIRED
               : resolved);
-      offer.setDecidedAt(now);
+      shareRequest.setDecidedAt(now);
     });
     return share.map(ChangedShare::of);
   }
 
   @Override
   public Optional<ChangedShare> tryEndActive(UUID shareId, Instant now) {
-    var share = findById(shareId).filter(offer -> offer.getStatus() == ProfileShareStatus.ACTIVE);
-    share.ifPresent(offer -> {
-      offer.setStatus(ProfileShareStatus.ENDED);
-      offer.setEndedAt(now);
+    var share =
+        findById(shareId)
+            .filter(shareRequest -> shareRequest.getStatus() == ProfileShareStatus.ACTIVE);
+    share.ifPresent(shareRequest -> {
+      shareRequest.setStatus(ProfileShareStatus.ENDED);
+      shareRequest.setEndedAt(now);
     });
     return share.map(ChangedShare::of);
   }

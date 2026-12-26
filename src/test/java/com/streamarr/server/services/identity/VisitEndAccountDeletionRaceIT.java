@@ -58,8 +58,8 @@ class VisitEndAccountDeletionRaceIT extends AbstractIntegrationTest {
   @BeforeEach
   void setUp() {
     rows = new StoredNotificationRows(dsl);
-    var owner = track(authTestSupport.createIdentity());
-    visitor = track(authTestSupport.createHouseholdMemberIdentity(owner));
+    var admin = track(authTestSupport.createIdentity());
+    visitor = track(authTestSupport.createHouseholdMemberIdentity(admin));
     host = track(authTestSupport.createIdentity());
   }
 

@@ -170,10 +170,10 @@ class ProfileLanguagePreferencesIT extends AbstractIntegrationTest {
 
   /** A reader that may not read the Profile's preferences, and whether it reads the Profile. */
   enum Outsider {
-    HOUSEHOLD_ADMIN_THAT_ONLY_HOSTS_AN_UNRESTRICTED_VISITOR(true),
+    HOUSEHOLD_ADMIN_THAT_ONLY_HOSTS_AN_UNRESTRICTED_VISITING_PROFILE(true),
     HOUSEHOLD_ADMIN_THAT_ONLY_SUPERVISES_A_RESTRICTED_PROFILE(true),
     INVITED_ACCOUNT_THAT_HAS_NOT_ACCEPTED(false),
-    TARGET_HOUSEHOLD_ADMIN_OF_A_WAITING_OFFER(false),
+    TARGET_HOUSEHOLD_ADMIN_OF_A_WAITING_SHARE_REQUEST(false),
     MEMBER_THAT_HAS_IT_SELECTED(false),
     DEVICE_BOUND_SESSION_OF_ITS_MANAGER(false),
     DISABLED_MANAGER(false);
@@ -199,11 +199,11 @@ class ProfileLanguagePreferencesIT extends AbstractIntegrationTest {
 
   private Reading readingOf(Outsider outsider) throws Exception {
     return switch (outsider) {
-      case HOUSEHOLD_ADMIN_THAT_ONLY_HOSTS_AN_UNRESTRICTED_VISITOR -> {
-        var visitor = cast.profileManagedBy(smith, ProfileFixture.defaultProfileBuilder());
-        store(visitor);
-        cast.makeAvailable(visitor, cabin);
-        yield new Reading(authTestSupport.accountBearer(cabin), visitor);
+      case HOUSEHOLD_ADMIN_THAT_ONLY_HOSTS_AN_UNRESTRICTED_VISITING_PROFILE -> {
+        var visitingProfile = cast.profileManagedBy(smith, ProfileFixture.defaultProfileBuilder());
+        store(visitingProfile);
+        cast.makeAvailable(visitingProfile, cabin);
+        yield new Reading(authTestSupport.accountBearer(cabin), visitingProfile);
       }
       case HOUSEHOLD_ADMIN_THAT_ONLY_SUPERVISES_A_RESTRICTED_PROFILE ->
           new Reading(authTestSupport.accountBearer(cast.secondAdminOf(smith)), kid);
@@ -212,8 +212,8 @@ class ProfileLanguagePreferencesIT extends AbstractIntegrationTest {
         inviteToManageKid(INVITED_EMAIL);
         yield new Reading(authTestSupport.accountBearer(invited), kid);
       }
-      case TARGET_HOUSEHOLD_ADMIN_OF_A_WAITING_OFFER -> {
-        offerInto(cabin);
+      case TARGET_HOUSEHOLD_ADMIN_OF_A_WAITING_SHARE_REQUEST -> {
+        requestShareInto(cabin);
         yield new Reading(authTestSupport.accountBearer(cabin), kid);
       }
       case MEMBER_THAT_HAS_IT_SELECTED ->
@@ -362,7 +362,7 @@ class ProfileLanguagePreferencesIT extends AbstractIntegrationTest {
   @EnumSource(
       value = Outsider.class,
       names = {
-        "HOUSEHOLD_ADMIN_THAT_ONLY_HOSTS_AN_UNRESTRICTED_VISITOR",
+        "HOUSEHOLD_ADMIN_THAT_ONLY_HOSTS_AN_UNRESTRICTED_VISITING_PROFILE",
         "HOUSEHOLD_ADMIN_THAT_ONLY_SUPERVISES_A_RESTRICTED_PROFILE"
       })
   @DisplayName(
@@ -372,7 +372,7 @@ class ProfileLanguagePreferencesIT extends AbstractIntegrationTest {
       Outsider admin) throws Exception {
     assertOnlyManagersMay(
         readingOf(admin),
-        admin == Outsider.HOUSEHOLD_ADMIN_THAT_ONLY_HOSTS_AN_UNRESTRICTED_VISITOR
+        admin == Outsider.HOUSEHOLD_ADMIN_THAT_ONLY_HOSTS_AN_UNRESTRICTED_VISITING_PROFILE
             ? "NOT_RESTRICTED"
             : "NOT_MANAGER");
   }
@@ -397,7 +397,7 @@ class ProfileLanguagePreferencesIT extends AbstractIntegrationTest {
       value = Outsider.class,
       mode = EnumSource.Mode.EXCLUDE,
       names = {
-        "HOUSEHOLD_ADMIN_THAT_ONLY_HOSTS_AN_UNRESTRICTED_VISITOR",
+        "HOUSEHOLD_ADMIN_THAT_ONLY_HOSTS_AN_UNRESTRICTED_VISITING_PROFILE",
         "HOUSEHOLD_ADMIN_THAT_ONLY_SUPERVISES_A_RESTRICTED_PROFILE"
       })
   @DisplayName(
@@ -542,7 +542,7 @@ class ProfileLanguagePreferencesIT extends AbstractIntegrationTest {
         .andExpect(jsonPath("$.data.inviteProfileManager.userErrors").isEmpty());
   }
 
-  private void offerInto(TestIdentity household) throws Exception {
+  private void requestShareInto(TestIdentity household) throws Exception {
     mockMvc
         .perform(
             graphqlRequest(

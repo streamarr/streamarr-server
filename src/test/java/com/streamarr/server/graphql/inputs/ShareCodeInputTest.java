@@ -22,8 +22,8 @@ class ShareCodeInputTest {
   }
 
   @Test
-  @DisplayName("Should leave the typed code out when the offer input is rendered")
-  void shouldLeaveTypedCodeOutWhenOfferInputIsRendered() {
+  @DisplayName("Should leave the typed code out when the share request input is rendered")
+  void shouldLeaveTypedCodeOutWhenShareRequestInputIsRendered() {
     var profileId = UUID.randomUUID().toString();
     var input = new RequestProfileShareInput(profileId, CODE);
 

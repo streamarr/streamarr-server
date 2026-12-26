@@ -54,23 +54,23 @@ class ProfileSharePartiesServiceTest {
           authorization, shares, profiles, accounts, households, Clock.fixed(NOW, ZoneOffset.UTC));
 
   private Household target;
-  private Profile offered;
-  private UserAccount offerer;
+  private Profile requested;
+  private UserAccount requester;
   private ShareReference share;
 
   @BeforeEach
   void setUp() {
     target = households.save(HouseholdFixture.defaultHouseholdBuilder().name("Lakeside").build());
     var home = households.save(HouseholdFixture.defaultHouseholdBuilder().build());
-    offered =
+    requested =
         profiles.save(
             ProfileFixture.defaultProfileBuilder()
                 .householdId(home.getId())
                 .name("Sam")
                 .picture("fox")
                 .build());
-    offerer = accounts.save(AccountFixture.defaultAccountBuilder().displayName("Robin").build());
-    share = liveShare(offered.getId(), target.getId(), Optional.of(offerer.getId()));
+    requester = accounts.save(AccountFixture.defaultAccountBuilder().displayName("Robin").build());
+    share = liveShare(requested.getId(), target.getId(), Optional.of(requester.getId()));
   }
 
   // ---- The Profile on a share.
@@ -88,9 +88,9 @@ class ProfileSharePartiesServiceTest {
   }
 
   @Test
-  @DisplayName("Should show the Profile when the reader is on the offering side")
-  void shouldShowProfileWhenReaderIsOnOfferingSide() {
-    allowOnly(this::offeringSide);
+  @DisplayName("Should show the Profile when the reader is on the Profile's side")
+  void shouldShowProfileWhenReaderIsOnProfilesSide() {
+    allowOnly(this::profileSide);
 
     assertThat(service.profiles(reader(), Set.of(share))).containsKey(share);
   }
@@ -99,7 +99,7 @@ class ProfileSharePartiesServiceTest {
   @DisplayName("Should hide the Profile when the reader only hosts it in another Household")
   void shouldHideProfileWhenReaderOnlyHostsItInAnotherHousehold() {
     // Seeing the Profile's administration where it is available names nothing on this share.
-    allowOnly(intent -> intent.equals(new Intent.ViewProfileAdministration(offered.getId())));
+    allowOnly(intent -> intent.equals(new Intent.ViewProfileAdministration(requested.getId())));
 
     assertThat(service.profiles(reader(), Set.of(share))).isEmpty();
   }
@@ -111,9 +111,9 @@ class ProfileSharePartiesServiceTest {
       value = ProfileShareStatus.class,
       names = {"PENDING", "ACTIVE"})
   @DisplayName(
-      "Should show the target HouseholdAdmin the Profile and the offerer when the offer is pending"
-          + " or the share is active")
-  void shouldShowTargetHouseholdAdminProfileAndOffererWhenOfferIsPendingOrShareIsActive(
+      "Should show the target HouseholdAdmin the Profile and the requester when the share request"
+          + " is pending or the share is active")
+  void shouldShowTargetHouseholdAdminProfileAndRequesterWhenShareRequestIsPendingOrShareIsActive(
       ProfileShareStatus status) {
     allowOnly(this::administersTarget);
     var live = shareIn(status);
@@ -128,9 +128,9 @@ class ProfileSharePartiesServiceTest {
       value = ProfileShareStatus.class,
       names = {"DECLINED", "CANCELED", "EXPIRED", "INVALIDATED", "ENDED"})
   @DisplayName(
-      "Should hide the Profile and the offerer from the target HouseholdAdmin when the offer or"
-          + " the share is over")
-  void shouldHideProfileAndOffererFromTargetHouseholdAdminWhenOfferOrShareIsOver(
+      "Should hide the Profile and the requester from the target HouseholdAdmin when the share"
+          + " request or the share is over")
+  void shouldHideProfileAndRequesterFromTargetHouseholdAdminWhenShareRequestOrShareIsOver(
       ProfileShareStatus status) {
     allowOnly(this::administersTarget);
     var over = shareIn(status);
@@ -142,11 +142,12 @@ class ProfileSharePartiesServiceTest {
 
   @Test
   @DisplayName(
-      "Should hide the Profile and the offerer from the target HouseholdAdmin when a pending offer"
-          + " is past its expiry")
-  void shouldHideProfileAndOffererFromTargetHouseholdAdminWhenPendingOfferIsPastItsExpiry() {
+      "Should hide the Profile and the requester from the target HouseholdAdmin when a pending"
+          + " share request is past its expiry")
+  void
+      shouldHideProfileAndRequesterFromTargetHouseholdAdminWhenPendingShareRequestIsPastItsExpiry() {
     allowOnly(this::administersTarget);
-    var lapsed = stored(offerOf(ProfileShareStatus.PENDING).expiresAt(NOW.minusSeconds(1)));
+    var lapsed = stored(shareRequestOf(ProfileShareStatus.PENDING).expiresAt(NOW.minusSeconds(1)));
 
     assertThat(service.profiles(reader(), Set.of(lapsed))).isEmpty();
     assertThat(service.requesterNames(reader(), Set.of(lapsed))).isEmpty();
@@ -168,9 +169,9 @@ class ProfileSharePartiesServiceTest {
 
   @Test
   @DisplayName(
-      "Should not name the offerer to the target HouseholdAdmin when the offer is declined after a"
-          + " page read it")
-  void shouldNotNameOffererToTargetHouseholdAdminWhenOfferIsDeclinedAfterPageReadIt() {
+      "Should not name the requester to the target HouseholdAdmin when the share request is"
+          + " declined after a page read it")
+  void shouldNotNameRequesterToTargetHouseholdAdminWhenShareRequestIsDeclinedAfterPageReadIt() {
     allowOnly(this::administersTarget);
     var readWhilePending = shareIn(ProfileShareStatus.PENDING);
     assertThat(shares.tryDeclinePending(readWhilePending.shareId(), NOW)).isPresent();
@@ -181,11 +182,11 @@ class ProfileSharePartiesServiceTest {
   @ParameterizedTest(name = "{0}")
   @EnumSource(ProfileShareStatus.class)
   @DisplayName(
-      "Should show the Profile and the Household but not the offerer at every status when the"
-          + " reader is on the offering side")
-  void shouldShowProfileAndHouseholdButNotOffererAtEveryStatusWhenReaderIsOnOfferingSide(
+      "Should show the Profile and the Household but not the requester at every status when the"
+          + " reader is on the Profile's side")
+  void shouldShowProfileAndHouseholdButNotRequesterAtEveryStatusWhenReaderIsOnProfilesSide(
       ProfileShareStatus status) {
-    allowOnly(this::offeringSide);
+    allowOnly(this::profileSide);
     var any = shareIn(status);
 
     assertThat(service.profiles(reader(), Set.of(any))).containsKey(any);
@@ -201,7 +202,7 @@ class ProfileSharePartiesServiceTest {
     allowOnly(intent ->
         administersTarget(intent)
             || intent.equals(new Intent.ViewHouseholdShareHistory(target.getId()))
-            || offeringSide(intent));
+            || profileSide(intent));
     var any = shareIn(status);
 
     assertThat(service.profiles(reader(), Set.of(any))).containsKey(any);
@@ -214,9 +215,9 @@ class ProfileSharePartiesServiceTest {
       value = ProfileShareStatus.class,
       names = {"DECLINED", "CANCELED", "EXPIRED", "INVALIDATED", "ENDED"})
   @DisplayName(
-      "Should name the Profile and the offerer to a reader of the Household's share history when"
-          + " the offer or the share is over")
-  void shouldNameProfileAndOffererToReaderOfHouseholdsShareHistoryWhenOfferOrShareIsOver(
+      "Should name the Profile and the requester to a reader of the Household's share history when"
+          + " the share request or the share is over")
+  void shouldNameProfileAndRequesterToReaderOfHouseholdsShareHistoryWhenShareRequestOrShareIsOver(
       ProfileShareStatus status) {
     allowOnly(intent -> intent.equals(new Intent.ViewHouseholdShareHistory(target.getId())));
     var over = shareIn(status);
@@ -242,8 +243,9 @@ class ProfileSharePartiesServiceTest {
   }
 
   @Test
-  @DisplayName("Should mark a visitor when the share's Profile belongs to another Household")
-  void shouldMarkVisitorWhenSharesProfileBelongsToAnotherHousehold() {
+  @DisplayName(
+      "Should mark a visiting Profile when the share's Profile belongs to another Household")
+  void shouldMarkVisitingProfileWhenSharesProfileBelongsToAnotherHousehold() {
     allowOnly(this::administersTarget);
     var own =
         profiles.save(ProfileFixture.defaultProfileBuilder().householdId(target.getId()).build());
@@ -251,7 +253,7 @@ class ProfileSharePartiesServiceTest {
 
     var shown = service.profiles(reader(), Set.of(share, ownShare));
 
-    assertThat(offered.getHouseholdId()).isNotEqualTo(target.getId());
+    assertThat(requested.getHouseholdId()).isNotEqualTo(target.getId());
     assertThat(shown.get(share).visitingProfile()).isTrue();
     assertThat(shown.get(ownShare).visitingProfile()).isFalse();
   }
@@ -261,37 +263,37 @@ class ProfileSharePartiesServiceTest {
   void shouldAnswerNoProfileWhenSharesProfileIsGone() {
     // A decision about a missing Profile cannot be made, so asking would fail.
     failOnProfileSide();
-    var gone = liveShare(UUID.randomUUID(), target.getId(), Optional.of(offerer.getId()));
+    var gone = liveShare(UUID.randomUUID(), target.getId(), Optional.of(requester.getId()));
 
     assertThat(service.profiles(reader(), Set.of(gone))).isEmpty();
   }
 
-  // ---- The Account that offered a share.
+  // ---- The Account that requested a share.
 
   @Test
-  @DisplayName("Should name the offerer when the reader administers the target Household")
-  void shouldNameOffererWhenReaderAdministersTargetHousehold() {
+  @DisplayName("Should name the requester when the reader administers the target Household")
+  void shouldNameRequesterWhenReaderAdministersTargetHousehold() {
     allowOnly(this::administersTarget);
 
     assertThat(service.requesterNames(reader(), Set.of(share))).containsEntry(share, "Robin");
   }
 
   @Test
-  @DisplayName("Should not name the offerer when the reader is on the offering side only")
-  void shouldNotNameOffererWhenReaderIsOnOfferingSideOnly() {
+  @DisplayName("Should not name the requester when the reader is on the Profile's side only")
+  void shouldNotNameRequesterWhenReaderIsOnProfilesSideOnly() {
     allowOnly(intent ->
-        intent.equals(new Intent.ViewProfileAdministration(offered.getId()))
-            || intent.equals(new Intent.ViewProfileShares(offered.getId())));
+        intent.equals(new Intent.ViewProfileAdministration(requested.getId()))
+            || intent.equals(new Intent.ViewProfileShares(requested.getId())));
 
     assertThat(service.requesterNames(reader(), Set.of(share))).isEmpty();
   }
 
   @Test
-  @DisplayName("Should name no offerer when the system made the share or the offerer is gone")
-  void shouldNameNoOffererWhenSystemMadeShareOrOffererIsGone() {
+  @DisplayName("Should name no requester when the server made the share or the requester is gone")
+  void shouldNameNoRequesterWhenServerMadeShareOrRequesterIsGone() {
     allowOnly(this::administersTarget);
-    var structural = liveShare(offered.getId(), target.getId(), Optional.empty());
-    var orphaned = liveShare(offered.getId(), target.getId(), Optional.of(UUID.randomUUID()));
+    var structural = liveShare(requested.getId(), target.getId(), Optional.empty());
+    var orphaned = liveShare(requested.getId(), target.getId(), Optional.of(UUID.randomUUID()));
 
     assertThat(service.requesterNames(reader(), Set.of(structural, orphaned))).isEmpty();
   }
@@ -299,9 +301,9 @@ class ProfileSharePartiesServiceTest {
   // ---- The Household a share is into.
 
   @Test
-  @DisplayName("Should show the Household when the reader is on the offering side")
-  void shouldShowHouseholdWhenReaderIsOnOfferingSide() {
-    allowOnly(intent -> intent.equals(new Intent.ViewProfileShares(offered.getId())));
+  @DisplayName("Should show the Household when the reader is on the Profile's side")
+  void shouldShowHouseholdWhenReaderIsOnProfilesSide() {
+    allowOnly(intent -> intent.equals(new Intent.ViewProfileShares(requested.getId())));
 
     assertThat(service.households(reader(), Set.of(share)).get(share).getName())
         .isEqualTo("Lakeside");
@@ -328,14 +330,15 @@ class ProfileSharePartiesServiceTest {
   @Test
   @DisplayName("Should hide the Household when the reader only hosts the Profile elsewhere")
   void shouldHideHouseholdWhenReaderOnlyHostsProfileElsewhere() {
-    allowOnly(intent -> intent.equals(new Intent.ViewProfileAdministration(offered.getId())));
+    allowOnly(intent -> intent.equals(new Intent.ViewProfileAdministration(requested.getId())));
 
     assertThat(service.households(reader(), Set.of(share))).isEmpty();
   }
 
   @Test
-  @DisplayName("Should answer no Household from the offering side when the share's Profile is gone")
-  void shouldAnswerNoHouseholdFromOfferingSideWhenSharesProfileIsGone() {
+  @DisplayName(
+      "Should answer no Household from the Profile's side when the share's Profile is gone")
+  void shouldAnswerNoHouseholdFromProfilesSideWhenSharesProfileIsGone() {
     failOnProfileSide();
     var gone = liveShare(UUID.randomUUID(), UUID.randomUUID(), Optional.empty());
 
@@ -349,8 +352,9 @@ class ProfileSharePartiesServiceTest {
   void shouldDecideEachShareByItsOwnHouseholdAndProfileWhenPageIsMixed() {
     var elsewhere = households.save(HouseholdFixture.defaultHouseholdBuilder().build());
     var other = profiles.save(ProfileFixture.defaultProfileBuilder().build());
-    var intoElsewhere = liveShare(offered.getId(), elsewhere.getId(), Optional.of(offerer.getId()));
-    var otherIntoTarget = liveShare(other.getId(), target.getId(), Optional.of(offerer.getId()));
+    var intoElsewhere =
+        liveShare(requested.getId(), elsewhere.getId(), Optional.of(requester.getId()));
+    var otherIntoTarget = liveShare(other.getId(), target.getId(), Optional.of(requester.getId()));
     allowOnly(intent ->
         administersTarget(intent) || intent.equals(new Intent.ViewProfileShares(other.getId())));
 
@@ -380,22 +384,22 @@ class ProfileSharePartiesServiceTest {
     return intent.equals(new Intent.ViewHouseholdAdministration(target.getId()));
   }
 
-  private boolean offeringSide(Intent.UnitIntent intent) {
-    return intent.equals(new Intent.ViewProfileShares(offered.getId()));
+  private boolean profileSide(Intent.UnitIntent intent) {
+    return intent.equals(new Intent.ViewProfileShares(requested.getId()));
   }
 
-  private ShareReference liveShare(UUID profileId, UUID householdId, Optional<UUID> offeredBy) {
+  private ShareReference liveShare(UUID profileId, UUID householdId, Optional<UUID> requestedBy) {
     return stored(
         ProfileHouseholdShare.builder()
             .profileId(profileId)
             .householdId(householdId)
             .status(ProfileShareStatus.ACTIVE)
-            .requestedByAccountId(offeredBy.orElse(null)));
+            .requestedByAccountId(requestedBy.orElse(null)));
   }
 
-  /** The share of the offered Profile into the target at the status. */
+  /** The share of the requested Profile into the target at the status. */
   private ShareReference shareIn(ProfileShareStatus status) {
-    return stored(offerOf(status));
+    return stored(shareRequestOf(status));
   }
 
   /** The share, stored, as a page reads it. */
@@ -403,13 +407,13 @@ class ProfileSharePartiesServiceTest {
     return ShareReference.of(shares.save(share.build()));
   }
 
-  private ProfileHouseholdShare.ProfileHouseholdShareBuilder<?, ?> offerOf(
+  private ProfileHouseholdShare.ProfileHouseholdShareBuilder<?, ?> shareRequestOf(
       ProfileShareStatus status) {
     return ProfileHouseholdShare.builder()
-        .profileId(offered.getId())
+        .profileId(requested.getId())
         .householdId(target.getId())
         .status(status)
-        .requestedByAccountId(offerer.getId())
+        .requestedByAccountId(requester.getId())
         .expiresAt(NOW.plusSeconds(3600));
   }
 

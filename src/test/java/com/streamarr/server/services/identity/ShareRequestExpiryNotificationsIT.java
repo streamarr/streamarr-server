@@ -62,20 +62,20 @@ import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.ObjectMapper;
 
 /**
- * The requests about an offer whose time runs out (ADR 0063 §Requests), on a clock the tests move
- * past the offer's expiry. An offer waits longer than an access token lives, so a test opens a
- * socket only once the clock is a second from the offer's expiry.
+ * The Notification requests about a share request whose time runs out (ADR 0063 §Requests), on a
+ * clock the tests move past its expiry. A share request waits longer than an access token lives, so
+ * a test opens a socket only once the clock is a second from that expiry.
  */
 @Tag("IntegrationTest")
-@DisplayName("Offer Expiry Notifications Integration Tests")
+@DisplayName("Share Request Expiry Notifications Integration Tests")
 @SpringBootTest(webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT)
 @DirtiesContext(classMode = DirtiesContext.ClassMode.AFTER_CLASS)
 @Import(ControlledClockConfiguration.class)
-class OfferExpiryNotificationsIT extends AbstractIntegrationTest {
+class ShareRequestExpiryNotificationsIT extends AbstractIntegrationTest {
 
   private static final String FIELD = "notificationsChanged";
   private static final String OPERATION = "notifications";
-  private static final String OFFERED = "PROFILE_SHARE_REQUESTED";
+  private static final String REQUESTED = "PROFILE_SHARE_REQUESTED";
   private static final String SUBSCRIPTION =
       """
       subscription {
@@ -166,78 +166,82 @@ class OfferExpiryNotificationsIT extends AbstractIntegrationTest {
   void tearDown() {
     sockets.forEach(GraphQlTransportWsTestClient::close);
     activeSubscriptions.awaitNoneActive();
-    rows.deleteOf(identities.stream().map(OfferExpiryNotificationsIT::accountOf).toList());
+    rows.deleteOf(identities.stream().map(ShareRequestExpiryNotificationsIT::accountOf).toList());
     identities.reversed().forEach(authTestSupport::deleteIdentity);
   }
 
   @Test
   @DisplayName(
-      "Should resolve the requests as expired at the offer's expiry when the expiry sweep stores it")
-  void shouldResolveTheRequestsAsExpiredAtTheOffersExpiryWhenTheSweepStoresIt() {
-    var offer = steps.offer(sam, sam.profile(), riverside);
-    runOut(offer);
+      "Should resolve the Notification requests as expired at the share request's expiry when the"
+          + " expiry sweep stores it")
+  void shouldResolveTheNotificationRequestsAsExpiredAtTheShareRequestsExpiryWhenTheSweepStoresIt() {
+    var shareRequest = steps.requestShare(sam, sam.profile(), riverside);
+    runOut(shareRequest);
 
     expirySweeper.sweep();
 
-    assertThat(stored(offer).getStatus()).isEqualTo(ProfileShareStatus.EXPIRED);
-    assertExpiredAtTheExpiry(offer);
+    assertThat(stored(shareRequest).getStatus()).isEqualTo(ProfileShareStatus.EXPIRED);
+    assertExpiredAtTheExpiry(shareRequest);
   }
 
   @Test
   @DisplayName(
-      "Should resolve the requests as expired at the offer's expiry when a rejection comes after"
-          + " the offer's time ran out")
-  void shouldResolveTheRequestsAsExpiredAtTheOffersExpiryWhenARejectionComesAfterItsTimeRanOut() {
-    var offer = steps.offer(sam, sam.profile(), riverside);
-    runOut(offer);
-    // A ServerAdmin still reads an offer whose time ran out, so its rejection reaches the offer.
+      "Should resolve the Notification requests as expired at the share request's expiry when a"
+          + " decline comes after the share request's time ran out")
+  void
+      shouldResolveTheNotificationRequestsAsExpiredAtTheShareRequestsExpiryWhenADeclineComesAfterItsTimeRanOut() {
+    var shareRequest = steps.requestShare(sam, sam.profile(), riverside);
+    runOut(shareRequest);
+    // A ServerAdmin still reads a share request whose time ran out, so its decline reaches the
+    // share request.
     var serverAdmin = track(authTestSupport.createAdminIdentity());
 
-    var outcome = sharing.declineProfileShare(identityOf(serverAdmin), offer.getId());
+    var outcome = sharing.declineProfileShare(identityOf(serverAdmin), shareRequest.getId());
 
     assertThat(outcome).isInstanceOf(Outcome.Accepted.class);
-    assertThat(stored(offer).getStatus()).isEqualTo(ProfileShareStatus.EXPIRED);
-    assertExpiredAtTheExpiry(offer);
+    assertThat(stored(shareRequest).getStatus()).isEqualTo(ProfileShareStatus.EXPIRED);
+    assertExpiredAtTheExpiry(shareRequest);
   }
 
   @Test
-  @DisplayName("Should tell nobody anything new when the offer expires")
-  void shouldTellNobodyAnythingNewWhenTheOfferExpires() {
-    var offer = steps.offer(sam, sam.profile(), riverside);
-    runOut(offer);
+  @DisplayName("Should tell nobody anything new when the share request expires")
+  void shouldTellNobodyAnythingNewWhenTheShareRequestExpires() {
+    var shareRequest = steps.requestShare(sam, sam.profile(), riverside);
+    runOut(shareRequest);
 
     expirySweeper.sweep();
 
-    assertThat(stored(offer).getStatus()).isEqualTo(ProfileShareStatus.EXPIRED);
-    assertThat(rows.about(SubjectReference.profileShare(offer.getId())))
+    assertThat(stored(shareRequest).getStatus()).isEqualTo(ProfileShareStatus.EXPIRED);
+    assertThat(rows.about(SubjectReference.profileShare(shareRequest.getId())))
         .extracting(Row::kind)
-        .containsOnly(OFFERED);
+        .containsOnly(REQUESTED);
   }
 
   @Test
   @DisplayName(
-      "Should tell nobody anything new when a rejection comes after the offer's time ran out")
-  void shouldTellNobodyAnythingNewWhenARejectionComesAfterTheOffersTimeRanOut() {
-    var offer = steps.offer(sam, sam.profile(), riverside);
-    runOut(offer);
+      "Should tell nobody anything new when a decline comes after the share request's time ran out")
+  void shouldTellNobodyAnythingNewWhenADeclineComesAfterTheShareRequestsTimeRanOut() {
+    var shareRequest = steps.requestShare(sam, sam.profile(), riverside);
+    runOut(shareRequest);
     var serverAdmin = track(authTestSupport.createAdminIdentity());
 
-    sharing.declineProfileShare(identityOf(serverAdmin), offer.getId());
+    sharing.declineProfileShare(identityOf(serverAdmin), shareRequest.getId());
 
-    assertThat(stored(offer).getStatus()).isEqualTo(ProfileShareStatus.EXPIRED);
-    assertThat(rows.about(SubjectReference.profileShare(offer.getId())))
+    assertThat(stored(shareRequest).getStatus()).isEqualTo(ProfileShareStatus.EXPIRED);
+    assertThat(rows.about(SubjectReference.profileShare(shareRequest.getId())))
         .extracting(Row::kind)
-        .containsOnly(OFFERED);
+        .containsOnly(REQUESTED);
   }
 
   @Test
   @DisplayName(
-      "Should leave a request out of the count and read it as expired at its expiry when its"
-          + " offer's time ran out and the sweep has not stored it")
-  void shouldLeaveARequestOutOfTheCountAndReadItAsExpiredWhenItsOffersTimeRanOutBeforeTheSweep()
-      throws Exception {
-    var offer = steps.offer(sam, kai(), riverside);
-    runOut(offer);
+      "Should leave a Notification request out of the count and read it as expired at its expiry"
+          + " when its share request's time ran out and the sweep has not stored it")
+  void
+      shouldLeaveANotificationRequestOutOfTheCountAndReadItAsExpiredWhenItsShareRequestsTimeRanOutBeforeTheSweep()
+          throws Exception {
+    var shareRequest = steps.requestShare(sam, kai(), riverside);
+    runOut(shareRequest);
 
     mockMvc
         .perform(graphqlRequest(authTestSupport.accountBearer(riversideAdmin), NOTIFICATIONS))
@@ -249,16 +253,17 @@ class OfferExpiryNotificationsIT extends AbstractIntegrationTest {
         .andExpect(jsonPath("$.data.notifications.edges[0].node.resolution").value("EXPIRED"))
         .andExpect(
             jsonPath("$.data.notifications.edges[0].node.resolvedAt")
-                .value(stored(offer).getExpiresAt().toString()));
+                .value(stored(shareRequest).getExpiresAt().toString()));
   }
 
   @Test
   @DisplayName(
-      "Should keep a request that reads as expired when its recipient is demoted, as the history"
-          + " of an offer that is over")
-  void shouldKeepARequestThatReadsAsExpiredWhenItsRecipientIsDemoted() throws Exception {
-    var offer = steps.offer(sam, kai(), riverside);
-    runOut(offer);
+      "Should keep a Notification request that reads as expired when its recipient is demoted, as"
+          + " the history of a share request that is over")
+  void shouldKeepANotificationRequestThatReadsAsExpiredWhenItsRecipientIsDemoted()
+      throws Exception {
+    var shareRequest = steps.requestShare(sam, kai(), riverside);
+    runOut(shareRequest);
 
     demote(riversideAdmin);
 
@@ -271,49 +276,53 @@ class OfferExpiryNotificationsIT extends AbstractIntegrationTest {
   }
 
   @Test
-  @DisplayName("Should deliver the request's expiry when the sweep stores the offer's expiry")
-  void shouldDeliverTheRequestsExpiryWhenTheSweepStoresTheOffersExpiry() throws Exception {
-    var offer = steps.offer(sam, kai(), riverside);
-    runAlmostOut(offer);
+  @DisplayName(
+      "Should deliver the Notification request's expiry when the sweep stores the share request's"
+          + " expiry")
+  void shouldDeliverTheNotificationRequestsExpiryWhenTheSweepStoresTheShareRequestsExpiry()
+      throws Exception {
+    var shareRequest = steps.requestShare(sam, kai(), riverside);
+    runAlmostOut(shareRequest);
     var socket = subscribedSocket(authTestSupport.accountBearer(riversideAdmin));
-    runOut(offer);
+    runOut(shareRequest);
 
     expirySweeper.sweep();
 
     var expired = nextChange(socket);
     assertThat(nodeOf(expired).path("id").asString())
-        .isEqualTo(requestFor(riversideAdmin, offer).id().toString());
+        .isEqualTo(requestFor(riversideAdmin, shareRequest).id().toString());
     assertThat(nodeOf(expired).path("resolution").asString()).isEqualTo("EXPIRED");
     assertThat(expired.path("unreadNotificationCount").asInt()).isZero();
     assertMatchesAFreshQuery(expired, riversideAdmin);
   }
 
   /**
-   * The acceptance takes its instant a second before the offer's expiry, then waits behind the
-   * share's row while the clock moves past the expiry. The request reads as expired meanwhile; once
-   * the acceptance commits, it is decided at the instant the acceptance took.
+   * The acceptance takes its instant a second before the share request's expiry, then waits behind
+   * the share's row while the clock moves past it. The Notification request reads as expired until
+   * the acceptance commits, and is then decided at the instant the acceptance took.
    */
   @Test
   @DisplayName(
-      "Should resolve the requests as decided at the acceptance, and push the decision, when the"
-          + " acceptance waited past the offer's expiry")
-  void shouldResolveTheRequestsAsDecidedAtTheAcceptanceWhenTheAcceptanceWaitedPastTheExpiry()
-      throws Exception {
-    var offer = steps.offer(sam, kai(), riverside);
-    runAlmostOut(offer);
+      "Should resolve the Notification requests as decided at the acceptance, and push the"
+          + " decision, when the acceptance waited past the share request's expiry")
+  void
+      shouldResolveTheNotificationRequestsAsDecidedAtTheAcceptanceWhenTheAcceptanceWaitedPastTheExpiry()
+          throws Exception {
+    var shareRequest = steps.requestShare(sam, kai(), riverside);
+    runAlmostOut(shareRequest);
     var socket = subscribedSocket(authTestSupport.accountBearer(riversideAdmin));
     var shareRow =
         RowLockTarget.builder()
             .dataSource(dataSource)
             .table("profile_household_share")
-            .rowId(offer.getId())
+            .rowId(shareRequest.getId())
             .build();
 
     try (var executor = TestFixtureWork.newExecutorRunningAsTestFixtureActor();
         var share = lockRow(shareRow)) {
-      var acceptance = executor.submit(() -> steps.accept(riverside, offer));
+      var acceptance = executor.submit(() -> steps.accept(riverside, shareRequest));
       awaitWaitersBehind(jdbcTemplate, share.backendPid(), 1);
-      runOut(offer);
+      runOut(shareRequest);
       mockMvc
           .perform(graphqlRequest(authTestSupport.accountBearer(riversideAdmin), NOTIFICATIONS))
           .andExpect(status().isOk())
@@ -324,10 +333,10 @@ class OfferExpiryNotificationsIT extends AbstractIntegrationTest {
       acceptance.get(10, TimeUnit.SECONDS);
     }
 
-    var accepted = stored(offer);
+    var accepted = stored(shareRequest);
     assertThat(accepted.getStatus()).isEqualTo(ProfileShareStatus.ACTIVE);
     assertThat(accepted.getDecidedAt()).isBefore(accepted.getExpiresAt());
-    assertThat(requestsAbout(offer))
+    assertThat(requestsAbout(shareRequest))
         .hasSize(2)
         .allSatisfy(request -> {
           assertThat(request.resolution()).contains("DECIDED");
@@ -347,14 +356,19 @@ class OfferExpiryNotificationsIT extends AbstractIntegrationTest {
     return steps.profileManagedBy("Kai", sam, sam);
   }
 
-  /** Moves the clock a second past the offer's expiry, as if its time ran out. */
-  private void runOut(ProfileHouseholdShare offer) {
-    clock.advance(Duration.between(clock.instant(), stored(offer).getExpiresAt().plusSeconds(1)));
+  /** Moves the clock a second past the share request's expiry, as if its time ran out. */
+  private void runOut(ProfileHouseholdShare shareRequest) {
+    clock.advance(
+        Duration.between(clock.instant(), stored(shareRequest).getExpiresAt().plusSeconds(1)));
   }
 
-  /** Moves the clock to a second before the offer's expiry, while the offer still waits. */
-  private void runAlmostOut(ProfileHouseholdShare offer) {
-    clock.advance(Duration.between(clock.instant(), stored(offer).getExpiresAt().minusSeconds(1)));
+  /**
+   * Moves the clock to a second before the share request's expiry, while the share request still
+   * waits.
+   */
+  private void runAlmostOut(ProfileHouseholdShare shareRequest) {
+    clock.advance(
+        Duration.between(clock.instant(), stored(shareRequest).getExpiresAt().minusSeconds(1)));
   }
 
   private void demote(TestIdentity householdAdmin) {
@@ -365,11 +379,12 @@ class OfferExpiryNotificationsIT extends AbstractIntegrationTest {
         .isInstanceOf(Outcome.Accepted.class);
   }
 
-  // Every recipient's request resolves at once, as expired, at the offer's expiry.
-  private void assertExpiredAtTheExpiry(ProfileHouseholdShare offer) {
-    var stored = stored(offer);
+  // Every recipient's Notification request resolves at once, as expired, at the share request's
+  // expiry.
+  private void assertExpiredAtTheExpiry(ProfileHouseholdShare shareRequest) {
+    var stored = stored(shareRequest);
     var profileName = profileRepository.findById(stored.getProfileId()).orElseThrow().getName();
-    assertThat(requestsAbout(offer))
+    assertThat(requestsAbout(shareRequest))
         .hasSize(2)
         .allSatisfy(request -> {
           assertThat(request.resolution()).contains("EXPIRED");
@@ -386,7 +401,7 @@ class OfferExpiryNotificationsIT extends AbstractIntegrationTest {
 
   private List<Row> requestsAbout(ProfileHouseholdShare share) {
     return rows.about(SubjectReference.profileShare(share.getId())).stream()
-        .filter(row -> row.kind().equals(OFFERED))
+        .filter(row -> row.kind().equals(REQUESTED))
         .toList();
   }
 

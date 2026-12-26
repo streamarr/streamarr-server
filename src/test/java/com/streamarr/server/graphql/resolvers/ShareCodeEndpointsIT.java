@@ -113,9 +113,9 @@ class ShareCodeEndpointsIT extends AbstractIntegrationTest {
       }
       """;
 
-  private static final String OFFER =
+  private static final String SHARE_REQUEST =
       """
-      mutation Offer($profileId: ID!, $shareCode: String!) {
+      mutation Share request($profileId: ID!, $shareCode: String!) {
         requestProfileShare(input: { profileId: $profileId, shareCode: $shareCode }) {
           share { id }
           userErrors { __typename }
@@ -580,7 +580,7 @@ class ShareCodeEndpointsIT extends AbstractIntegrationTest {
       var throttled = errors(executeAllowingErrors(bearer, LOOK_UP, Map.of("code", code)));
       executeAllowingErrors(
           bearer,
-          OFFER,
+          SHARE_REQUEST,
           Map.of("profileId", presenter.profile().getId().toString(), "shareCode", code));
 
       assertThat(throttled.path("extensions").path("code").asString())
@@ -629,8 +629,8 @@ class ShareCodeEndpointsIT extends AbstractIntegrationTest {
   }
 
   @Test
-  @DisplayName("Should keep the code out of the answer when an offer leaves out the Profile")
-  void shouldKeepCodeOutOfAnswerWhenOfferLeavesOutProfile() throws Exception {
+  @DisplayName("Should keep the code out of the answer when a share request leaves out the Profile")
+  void shouldKeepCodeOutOfAnswerWhenShareRequestLeavesOutProfile() throws Exception {
     var code = issuedCode(issue(authTestSupport.accountBearer(host), host.household().getId()));
 
     var response =

@@ -37,7 +37,7 @@ class TellNotificationEventTest {
       "Should build a tell of a request when its snapshot and subject match its kind and it carries"
           + " its subject's expiry")
   void shouldBuildATellOfARequestWhenItsSnapshotAndSubjectMatchItsKindAndItCarriesAnExpiry() {
-    assertThatCode(() -> offered().build()).doesNotThrowAnyException();
+    assertThatCode(() -> requested().build()).doesNotThrowAnyException();
   }
 
   @Test
@@ -67,12 +67,12 @@ class TellNotificationEventTest {
   @Test
   @DisplayName("Should refuse a tell of a request when it carries no expiry")
   void shouldRefuseATellOfARequestWhenItCarriesNoExpiry() {
-    var tell = offered().subjectExpiresAt(Optional.empty());
+    var tell = requested().subjectExpiresAt(Optional.empty());
 
     assertThatThrownBy(tell::build).isInstanceOf(IllegalArgumentException.class);
   }
 
-  private TellNotificationEvent.TellNotificationEventBuilder offered() {
+  private TellNotificationEvent.TellNotificationEventBuilder requested() {
     return TellNotificationEvent.builder()
         .kind(SharingNotificationKinds.PROFILE_SHARE_REQUESTED)
         .subject(share)

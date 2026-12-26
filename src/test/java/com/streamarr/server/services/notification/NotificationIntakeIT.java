@@ -75,7 +75,7 @@ import org.springframework.transaction.support.TransactionTemplate;
 class NotificationIntakeIT extends AbstractIntegrationTest {
 
   private static final Instant EVENT = Instant.now().truncatedTo(ChronoUnit.MICROS);
-  private static final Instant OFFER_EXPIRY = EVENT.plus(Duration.ofDays(7));
+  private static final Instant SHARE_REQUEST_EXPIRY = EVENT.plus(Duration.ofDays(7));
 
   @Autowired private ApplicationEventPublisher eventPublisher;
   @Autowired private ApplicationEvents applicationEvents;
@@ -301,9 +301,9 @@ class NotificationIntakeIT extends AbstractIntegrationTest {
   @DisplayName("Should run as many statements when a tell names no recipient as when it names one")
   void shouldRunAsManyStatementsWhenATellNamesNoRecipientAsWhenItNamesOne() throws Exception {
     var toNobody =
-        statementCount.statementsWhile(() -> tell(offeredTheo().recipients(Set.of()).build()));
+        statementCount.statementsWhile(() -> tell(requestedTheo().recipients(Set.of()).build()));
 
-    var toOne = statementCount.statementsWhile(() -> tell(offeredTheo().build()));
+    var toOne = statementCount.statementsWhile(() -> tell(requestedTheo().build()));
 
     assertThat(toNobody).isEqualTo(toOne);
   }
@@ -315,7 +315,7 @@ class NotificationIntakeIT extends AbstractIntegrationTest {
   void shouldMakeOneWaitingRequestForEachRecipientWithItsSubjectsExpiryWhenARequestIsTold() {
     var snapshot = new ProfileShareRequestedSnapshot("Theo", Optional.empty());
 
-    tell(offered(snapshot, share).recipients(Set.of(sam, kai)).build());
+    tell(requested(snapshot, share).recipients(Set.of(sam, kai)).build());
 
     assertThat(rows.about(share)).extracting(Row::recipient).containsExactlyInAnyOrder(sam, kai);
     assertThat(rows.about(share))
@@ -325,7 +325,7 @@ class NotificationIntakeIT extends AbstractIntegrationTest {
           assertThat(row.form()).isEqualTo("REQUEST");
           assertThat(row.snapshot()).isEqualTo(document(snapshot));
           assertThat(row.latestEventAt()).isEqualTo(EVENT);
-          assertThat(row.expiresAt()).contains(OFFER_EXPIRY);
+          assertThat(row.expiresAt()).contains(SHARE_REQUEST_EXPIRY);
           assertThat(row.resolution()).isEmpty();
           assertThat(row.resolvedAt()).isEmpty();
           assertThat(row.readAt()).isEmpty();
@@ -338,10 +338,10 @@ class NotificationIntakeIT extends AbstractIntegrationTest {
   @DisplayName("Should make no second request when the same request is told again")
   void shouldMakeNoSecondRequestWhenTheSameRequestIsToldAgain() {
     var snapshot = new ProfileShareRequestedSnapshot("Theo", Optional.empty());
-    tell(offered(snapshot, share).build());
+    tell(requested(snapshot, share).build());
 
     tell(
-        offered(new ProfileShareRequestedSnapshot("Theo Brook", Optional.empty()), share)
+        requested(new ProfileShareRequestedSnapshot("Theo Brook", Optional.empty()), share)
             .at(EVENT.plusSeconds(60))
             .build());
 
@@ -358,10 +358,10 @@ class NotificationIntakeIT extends AbstractIntegrationTest {
       "Should make a request for each subject when a newer proposal is told beside an older one")
   void shouldMakeARequestForEachSubjectWhenANewerProposalIsToldBesideAnOlderOne() {
     var newer = SubjectReference.profileShare(UUID.randomUUID());
-    tell(offered(new ProfileShareRequestedSnapshot("Theo", Optional.empty()), share).build());
+    tell(requested(new ProfileShareRequestedSnapshot("Theo", Optional.empty()), share).build());
 
     tell(
-        offered(new ProfileShareRequestedSnapshot("Theo", Optional.empty()), newer)
+        requested(new ProfileShareRequestedSnapshot("Theo", Optional.empty()), newer)
             .at(EVENT.plusSeconds(60))
             .build());
 
@@ -373,7 +373,7 @@ class NotificationIntakeIT extends AbstractIntegrationTest {
       "Should resolve every waiting request about the subject as decided with the answer when it"
           + " is decided")
   void shouldResolveEveryWaitingRequestAboutTheSubjectAsDecidedWithTheAnswerWhenItIsDecided() {
-    tell(offeredTheo().recipients(Set.of(sam, kai)).build());
+    tell(requestedTheo().recipients(Set.of(sam, kai)).build());
 
     publish(decided(EVENT.plusSeconds(60)).build());
 
@@ -393,7 +393,7 @@ class NotificationIntakeIT extends AbstractIntegrationTest {
   @Test
   @DisplayName("Should resolve as withdrawn without an answer when the subject is withdrawn")
   void shouldResolveAsWithdrawnWithoutAnAnswerWhenTheSubjectIsWithdrawn() {
-    tell(offeredTheo().build());
+    tell(requestedTheo().build());
 
     publish(withdrawn(EVENT.plusSeconds(60)).build());
 
@@ -413,7 +413,7 @@ class NotificationIntakeIT extends AbstractIntegrationTest {
   void shouldWriteTheDecisionAndItsInstantWhenItsInstantIsBeforeTheExpiryButItArrivesAfterIt() {
     var expiry = Instant.now().minusSeconds(60).truncatedTo(ChronoUnit.MICROS);
     tell(
-        offeredTheo()
+        requestedTheo()
             .at(expiry.minus(Duration.ofDays(7)))
             .subjectExpiresAt(Optional.of(expiry))
             .build());
@@ -450,7 +450,7 @@ class NotificationIntakeIT extends AbstractIntegrationTest {
       "Should write expired at the expiry when a resolution's instant is at or after the expiry")
   void shouldWriteExpiredAtTheExpiryWhenAResolutionsInstantIsAtOrAfterTheExpiry(
       RequestResolution resolution, Optional<ProfileShareAnswer> answer, Duration afterTheExpiry) {
-    tell(offeredTheo().build());
+    tell(requestedTheo().build());
 
     publish(
         ResolveRequestsEvent.builder()
@@ -458,13 +458,13 @@ class NotificationIntakeIT extends AbstractIntegrationTest {
             .subject(share)
             .resolution(resolution)
             .answer(answer.map(RequestAnswer.class::cast))
-            .at(OFFER_EXPIRY.plus(afterTheExpiry))
+            .at(SHARE_REQUEST_EXPIRY.plus(afterTheExpiry))
             .build());
 
     assertThat(onlyRowOf(sam))
         .satisfies(row -> {
           assertThat(row.resolution()).contains("EXPIRED");
-          assertThat(row.resolvedAt()).contains(OFFER_EXPIRY);
+          assertThat(row.resolvedAt()).contains(SHARE_REQUEST_EXPIRY);
           assertThat(row.snapshot())
               .isEqualTo(document(new ProfileShareRequestedSnapshot("Theo", Optional.empty())));
         });
@@ -473,7 +473,7 @@ class NotificationIntakeIT extends AbstractIntegrationTest {
   @Test
   @DisplayName("Should leave a request as it resolved when a later resolution arrives")
   void shouldLeaveARequestAsItResolvedWhenALaterResolutionArrives() {
-    tell(offeredTheo().build());
+    tell(requestedTheo().build());
     publish(withdrawn(EVENT.plusSeconds(60)).build());
 
     publish(decided(EVENT.plusSeconds(120)).build());
@@ -491,7 +491,7 @@ class NotificationIntakeIT extends AbstractIntegrationTest {
   @Test
   @DisplayName("Should keep the request's time and read state when it resolves")
   void shouldKeepTheRequestsTimeAndReadStateWhenItResolves() {
-    tell(offeredTheo().recipients(Set.of(sam, kai)).build());
+    tell(requestedTheo().recipients(Set.of(sam, kai)).build());
     markRead(onlyRowOf(sam).id());
 
     publish(decided(EVENT.plusSeconds(60)).build());
@@ -512,9 +512,9 @@ class NotificationIntakeIT extends AbstractIntegrationTest {
   @DisplayName("Should leave news and requests about other subjects alone when a request resolves")
   void shouldLeaveNewsAndRequestsAboutOtherSubjectsAloneWhenARequestResolves() {
     var other = SubjectReference.profileShare(UUID.randomUUID());
-    tell(offeredTheo().build());
+    tell(requestedTheo().build());
     tell(
-        offered(new ProfileShareRequestedSnapshot("Theo", Optional.empty()), other)
+        requested(new ProfileShareRequestedSnapshot("Theo", Optional.empty()), other)
             .at(EVENT.plusSeconds(1))
             .build());
     tell(
@@ -536,7 +536,7 @@ class NotificationIntakeIT extends AbstractIntegrationTest {
   @Test
   @DisplayName("Should announce the resolved requests to each recipient when requests resolve")
   void shouldAnnounceTheResolvedRequestsToEachRecipientWhenRequestsResolve() {
-    tell(offeredTheo().recipients(Set.of(sam, kai)).build());
+    tell(requestedTheo().recipients(Set.of(sam, kai)).build());
 
     publish(withdrawn(EVENT.plusSeconds(60)).build());
 
@@ -553,7 +553,7 @@ class NotificationIntakeIT extends AbstractIntegrationTest {
         answered(answeredShare("Theo", ProfileShareAnswer.ACCEPTED))
             .recipients(Set.of(sam, kai))
             .build());
-    tell(offered(new ProfileShareRequestedSnapshot("Theo", Optional.empty()), other).build());
+    tell(requested(new ProfileShareRequestedSnapshot("Theo", Optional.empty()), other).build());
     var samsNews = rows.about(share).stream().filter(row -> row.recipient().equals(sam)).toList();
     var named = changesOf(samsNews).stream().map(ChangedNotification::notificationId).toList();
 
@@ -571,7 +571,7 @@ class NotificationIntakeIT extends AbstractIntegrationTest {
       shouldDeleteEveryNotificationAboutTheSubjectsForEveryRecipientWhenTheyAreDismissedBySubject() {
     var endedShare = SubjectReference.profileShare(UUID.randomUUID());
     var kept = SubjectReference.profileShare(UUID.randomUUID());
-    tell(offeredTheo().recipients(Set.of(sam, kai)).build());
+    tell(requestedTheo().recipients(Set.of(sam, kai)).build());
     tell(
         answered(answeredShare("Theo", ProfileShareAnswer.ACCEPTED))
             .recipients(Set.of(sam, kai))
@@ -582,7 +582,7 @@ class NotificationIntakeIT extends AbstractIntegrationTest {
             .recipients(Set.of(sam, kai))
             .build());
     tell(
-        offered(new ProfileShareRequestedSnapshot("Theo", Optional.empty()), kept)
+        requested(new ProfileShareRequestedSnapshot("Theo", Optional.empty()), kept)
             .recipients(Set.of(sam, kai))
             .build());
 
@@ -597,7 +597,7 @@ class NotificationIntakeIT extends AbstractIntegrationTest {
       "Should delete only the recipient's Notifications when the dismissal is narrowed to a"
           + " recipient")
   void shouldDeleteOnlyTheRecipientsNotificationsWhenTheDismissalIsNarrowedToARecipient() {
-    tell(offeredTheo().recipients(Set.of(sam, kai)).build());
+    tell(requestedTheo().recipients(Set.of(sam, kai)).build());
 
     dismiss(DismissalSelector.bySubject(Set.of(share)).recipient(Optional.of(sam)).build());
 
@@ -610,7 +610,7 @@ class NotificationIntakeIT extends AbstractIntegrationTest {
       "Should keep another recipient's Notification when a dismissal by id is narrowed to a"
           + " recipient")
   void shouldKeepAnotherRecipientsNotificationWhenADismissalByIdIsNarrowedToARecipient() {
-    tell(offeredTheo().recipients(Set.of(sam, kai)).build());
+    tell(requestedTheo().recipients(Set.of(sam, kai)).build());
     var kaisRequest = onlyRowOf(kai).id();
 
     dismiss(DismissalSelector.byId(Set.of(kaisRequest)).recipient(Optional.of(sam)).build());
@@ -636,7 +636,7 @@ class NotificationIntakeIT extends AbstractIntegrationTest {
   @Test
   @DisplayName("Should delete only news when the dismissal is narrowed to news")
   void shouldDeleteOnlyNewsWhenTheDismissalIsNarrowedToNews() {
-    tell(offeredTheo().build());
+    tell(requestedTheo().build());
     tell(answered(answeredShare("Theo", ProfileShareAnswer.ACCEPTED)).build());
 
     dismiss(
@@ -654,12 +654,12 @@ class NotificationIntakeIT extends AbstractIntegrationTest {
   void shouldDeleteOnlyRequestsNoEventResolvedWhenTheDismissalIsNarrowedToWaitingRequests() {
     var resolved = SubjectReference.profileShare(UUID.randomUUID());
     var expired = SubjectReference.profileShare(UUID.randomUUID());
-    tell(offeredTheo().build());
+    tell(requestedTheo().build());
     tell(answered(answeredShare("Theo", ProfileShareAnswer.ACCEPTED)).build());
-    tell(offered(new ProfileShareRequestedSnapshot("Theo", Optional.empty()), resolved).build());
+    tell(requested(new ProfileShareRequestedSnapshot("Theo", Optional.empty()), resolved).build());
     publish(withdrawn(EVENT.plusSeconds(60)).subject(resolved).build());
     tell(
-        offered(new ProfileShareRequestedSnapshot("Theo", Optional.empty()), expired)
+        requested(new ProfileShareRequestedSnapshot("Theo", Optional.empty()), expired)
             .at(EVENT.minus(Duration.ofDays(8)))
             .subjectExpiresAt(Optional.of(EVENT.minus(Duration.ofDays(1))))
             .build());
@@ -677,7 +677,7 @@ class NotificationIntakeIT extends AbstractIntegrationTest {
   @Test
   @DisplayName("Should delete nothing when the dismissal's transaction rolls back")
   void shouldDeleteNothingWhenTheDismissalsTransactionRollsBack() {
-    tell(offeredTheo().build());
+    tell(requestedTheo().build());
 
     transactionTemplate.executeWithoutResult(status -> {
       eventPublisher.publishEvent(
@@ -693,7 +693,7 @@ class NotificationIntakeIT extends AbstractIntegrationTest {
       "Should announce each dismissed Notification to the recipient that lost it when Notifications"
           + " are dismissed")
   void shouldAnnounceEachDismissedNotificationToItsRecipientWhenNotificationsAreDismissed() {
-    tell(offeredTheo().recipients(Set.of(sam, kai)).build());
+    tell(requestedTheo().recipients(Set.of(sam, kai)).build());
     tell(answered(answeredShare("Theo", ProfileShareAnswer.ACCEPTED)).build());
     var lost = changesOf(rows.about(share));
 
@@ -708,7 +708,7 @@ class NotificationIntakeIT extends AbstractIntegrationTest {
       "Should delete every Notification of the recipient and no other when its recipient is"
           + " deleted")
   void shouldDeleteEveryNotificationOfTheRecipientAndNoOtherWhenItsRecipientIsDeleted() {
-    tell(offeredTheo().recipients(Set.of(sam, kai)).build());
+    tell(requestedTheo().recipients(Set.of(sam, kai)).build());
     tell(
         answered(answeredShare("Theo", ProfileShareAnswer.ACCEPTED))
             .recipients(Set.of(sam, kai))
@@ -723,7 +723,7 @@ class NotificationIntakeIT extends AbstractIntegrationTest {
   @Test
   @DisplayName("Should announce no change when a recipient is deleted")
   void shouldAnnounceNoChangeWhenARecipientIsDeleted() {
-    tell(offeredTheo().build());
+    tell(requestedTheo().build());
 
     publish(new NotificationRecipientDeletedEvent(sam));
 
@@ -742,8 +742,8 @@ class NotificationIntakeIT extends AbstractIntegrationTest {
     transactionTemplate.executeWithoutResult(_ -> eventPublisher.publishEvent(event));
   }
 
-  private TellNotificationEvent.TellNotificationEventBuilder offeredTheo() {
-    return offered(new ProfileShareRequestedSnapshot("Theo", Optional.empty()), share);
+  private TellNotificationEvent.TellNotificationEventBuilder requestedTheo() {
+    return requested(new ProfileShareRequestedSnapshot("Theo", Optional.empty()), share);
   }
 
   private ResolveRequestsEvent.ResolveRequestsEventBuilder decided(Instant at) {
@@ -773,15 +773,15 @@ class NotificationIntakeIT extends AbstractIntegrationTest {
         .at(EVENT);
   }
 
-  private TellNotificationEvent.TellNotificationEventBuilder offered(
-      ProfileShareRequestedSnapshot snapshot, SubjectReference offer) {
+  private TellNotificationEvent.TellNotificationEventBuilder requested(
+      ProfileShareRequestedSnapshot snapshot, SubjectReference shareRequest) {
     return TellNotificationEvent.builder()
         .kind(SharingNotificationKinds.PROFILE_SHARE_REQUESTED)
-        .subject(offer)
+        .subject(shareRequest)
         .recipients(Set.of(sam))
         .snapshot(snapshot)
         .at(EVENT)
-        .subjectExpiresAt(Optional.of(OFFER_EXPIRY));
+        .subjectExpiresAt(Optional.of(SHARE_REQUEST_EXPIRY));
   }
 
   private TellNotificationEvent.TellNotificationEventBuilder ended(

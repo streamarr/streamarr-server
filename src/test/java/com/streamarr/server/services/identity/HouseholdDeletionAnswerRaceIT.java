@@ -49,8 +49,8 @@ import org.springframework.transaction.support.TransactionTemplate;
 
 /**
  * Deleting a Household dismisses every Notification about the shares into it (ADR 0063 §Dismissal).
- * So an offer into the Household that a ServerAdmin answers while the Household is deleted leaves
- * no Notification about the offer, even when nobody holds a request about it.
+ * So a share request that a ServerAdmin answers while its Household is deleted leaves no
+ * Notification about it, even when nobody holds a Notification request about it.
  */
 @Tag("IntegrationTest")
 @DisplayName("Household Deletion Answer Race Integration Tests")
@@ -108,17 +108,18 @@ class HouseholdDeletionAnswerRaceIT extends AbstractIntegrationTest {
   }
 
   /**
-   * Lakeside has no Account, so nobody holds a request about the offer. The test holds a
-   * Notification about Lakeside, which the deletion dismisses before it deletes the Household, so
-   * the deletion waits there while the ServerAdmin rejects the offer.
+   * Lakeside has no Account, so nobody holds a Notification request about the share request. The
+   * test holds a Notification about Lakeside, which the deletion dismisses before it deletes the
+   * Household, so the deletion waits there while the ServerAdmin declines the share request.
    */
   @Test
   @DisplayName(
-      "Should leave no Notification about an offer when a ServerAdmin rejects it while its"
+      "Should leave no Notification about a share request when a ServerAdmin declines it while its"
           + " Household is deleted")
-  void shouldLeaveNoNotificationAboutAnOfferWhenAServerAdminRejectsItWhileItsHouseholdIsDeleted()
-      throws Exception {
-    var offer = offerToLakeside(steps.profileManagedBy("Kai", sam, sam));
+  void
+      shouldLeaveNoNotificationAboutAShareRequestWhenAServerAdminDeclinesItWhileItsHouseholdIsDeleted()
+          throws Exception {
+    var shareRequest = shareRequestToLakeside(steps.profileManagedBy("Kai", sam, sam));
     var newsAboutLakeside =
         RowLockTarget.builder()
             .dataSource(dataSource)
@@ -131,27 +132,27 @@ class HouseholdDeletionAnswerRaceIT extends AbstractIntegrationTest {
         var news = lockRow(newsAboutLakeside)) {
       var deleting = executor.submit(this::deleteLakeside);
       awaitWaitersBehind(jdbcTemplate, news.backendPid(), 1);
-      var rejecting =
+      var declining =
           executor.submit(() ->
               sharing.declineProfileShare(
-                  authTestSupport.freshIdentityOf(serverAdmin), offer.getId()));
+                  authTestSupport.freshIdentityOf(serverAdmin), shareRequest.getId()));
       await()
           .atMost(Duration.ofSeconds(10))
           .until(() ->
-              rejecting.isDone()
+              declining.isDone()
                   || waitersBehind(jdbcTemplate, news.backendPid(), ANY_STATEMENT) == 2);
 
       news.release();
       deleted = deleting.get(10, TimeUnit.SECONDS);
-      rejecting.get(10, TimeUnit.SECONDS);
+      declining.get(10, TimeUnit.SECONDS);
     }
 
     assertThat(deleted).isEqualTo(Outcome.accepted(lakeside.getId()));
-    assertThat(rows.about(SubjectReference.profileShare(offer.getId()))).isEmpty();
+    assertThat(rows.about(SubjectReference.profileShare(shareRequest.getId()))).isEmpty();
   }
 
-  /** Sam offers the Profile to Lakeside with a code that a ServerAdmin issued for it. */
-  private ProfileHouseholdShare offerToLakeside(Profile profile) {
+  /** Sam requests to share the Profile with Lakeside, with a code that a ServerAdmin issued. */
+  private ProfileHouseholdShare shareRequestToLakeside(Profile profile) {
     var code = authTestSupport.shareCodeFor(serverAdmin, lakeside.getId());
     return sharing
         .requestProfileShare(
@@ -161,7 +162,7 @@ class HouseholdDeletionAnswerRaceIT extends AbstractIntegrationTest {
         .fold(
             share -> share,
             rejection -> {
-              throw new IllegalStateException("The offer was refused: " + rejection);
+              throw new IllegalStateException("The share request was refused: " + rejection);
             });
   }
 

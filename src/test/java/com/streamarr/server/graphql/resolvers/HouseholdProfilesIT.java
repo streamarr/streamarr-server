@@ -60,9 +60,9 @@ class HouseholdProfilesIT extends AbstractIntegrationTest {
 
   @Test
   @DisplayName(
-      "Should list every available Profile, and the unavailable ones it manages, with its visitors"
-          + " when a HouseholdAdmin reads its Household")
-  void shouldListEveryAvailableProfileWithItsVisitorsWhenAHouseholdAdminReadsItsHousehold()
+      "Should list every available Profile, and the unavailable ones it manages, with its visiting"
+          + " Profiles when a HouseholdAdmin reads its Household")
+  void shouldListEveryAvailableProfileWithItsVisitingProfilesWhenAHouseholdAdminReadsItsHousehold()
       throws Exception {
     var alex = cast.profileManagedBy(smith, ProfileFixture.kidProfileBuilder().name("Alex"));
     var mara = cast.profileManagedBy(cabin, ProfileFixture.defaultProfileBuilder().name("Mara"));
@@ -83,7 +83,7 @@ class HouseholdProfilesIT extends AbstractIntegrationTest {
     assertThat(rows)
         .filteredOn(row -> row.path("visitingProfile").asBoolean())
         .extracting(row -> row.path("profile").path("id").asString())
-        .as("the visitors: Mara alone belongs to another Household")
+        .as("the visiting Profiles: Mara alone belongs to another Household")
         .containsExactly(idOf(mara));
   }
 
@@ -112,10 +112,11 @@ class HouseholdProfilesIT extends AbstractIntegrationTest {
 
   @Test
   @DisplayName(
-      "Should keep where a visitor belongs from a HouseholdAdmin who only hosts it when that admin"
-          + " manages another visitor from the same Household")
-  void shouldKeepWhereAVisitorBelongsWhenItsHostManagesAnotherVisitorFromTheSameHousehold()
-      throws Exception {
+      "Should keep where a visiting Profile belongs from a HouseholdAdmin who only hosts it when"
+          + " that admin manages another visiting Profile from the same Household")
+  void
+      shouldKeepWhereAVisitingProfileBelongsWhenItsHostManagesAnotherVisitingProfileFromTheSameHousehold()
+          throws Exception {
     var mara = cast.profileManagedBy(cabin, ProfileFixture.defaultProfileBuilder().name("Mara"));
     cast.grant(smith, mara);
     cast.makeAvailable(mara, smith);

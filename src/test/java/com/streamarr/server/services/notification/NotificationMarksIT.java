@@ -243,8 +243,8 @@ class NotificationMarksIT extends AbstractIntegrationTest {
   @DisplayName(
       "Should mark a waiting request read and leave it waiting when its recipient marks it")
   void shouldMarkAWaitingRequestReadAndLeaveItWaitingWhenItsRecipientMarksIt() throws Exception {
-    var offer = steps.offer(sam, steps.profileManagedBy("Kai", sam, sam), riverside);
-    var request = notificationFor(riversideAdmin, offer);
+    var shareRequest = steps.requestShare(sam, steps.profileManagedBy("Kai", sam, sam), riverside);
+    var request = notificationFor(riversideAdmin, shareRequest);
 
     mark(riversideAdmin, request.id())
         .andExpect(jsonPath("$.errors").doesNotExist())
@@ -252,7 +252,7 @@ class NotificationMarksIT extends AbstractIntegrationTest {
         .andExpect(jsonPath("$.data.markNotificationsRead.userErrors").isEmpty());
 
     assertThat(stored(request).readAt()).isPresent();
-    assertThat(shareRepository.findById(offer.getId()).orElseThrow().getStatus())
+    assertThat(shareRepository.findById(shareRequest.getId()).orElseThrow().getStatus())
         .isEqualTo(ProfileShareStatus.PENDING);
   }
 
@@ -262,11 +262,11 @@ class NotificationMarksIT extends AbstractIntegrationTest {
       "Should skip a request when its recipient marks it after it was decided or its time ran out")
   void shouldSkipARequestWhenItsRecipientMarksItAfterItWasDecidedOrItsTimeRanOut(Settled settled)
       throws Exception {
-    var offer = steps.offer(sam, steps.profileManagedBy("Kai", sam, sam), riverside);
-    var request = notificationFor(riversideAdmin, offer);
+    var shareRequest = steps.requestShare(sam, steps.profileManagedBy("Kai", sam, sam), riverside);
+    var request = notificationFor(riversideAdmin, shareRequest);
     switch (settled) {
       case DECIDED ->
-          sharing.declineProfileShare(authTestSupport.identityOf(riverside), offer.getId());
+          sharing.declineProfileShare(authTestSupport.identityOf(riverside), shareRequest.getId());
       case TIME_RAN_OUT -> runOut(request);
     }
 
@@ -395,7 +395,10 @@ class NotificationMarksIT extends AbstractIntegrationTest {
             .execute());
   }
 
-  /** Moves the request's stored expiry into the past, as when its offer's time runs out. */
+  /**
+   * Moves the Notification request's stored expiry into the past, as when its share request's time
+   * runs out.
+   */
   private void runOut(Row request) {
     var expired = Instant.now().minusSeconds(60).atOffset(ZoneOffset.UTC);
     transactionTemplate.executeWithoutResult(_ ->
@@ -417,11 +420,15 @@ class NotificationMarksIT extends AbstractIntegrationTest {
         .build();
   }
 
-  /** The recipient's news that Riverside accepted an offer of a new Profile that Theo manages. */
+  /**
+   * The recipient's news that Riverside accepted a share request for a new Profile that Theo
+   * manages.
+   */
   private Row acceptedNewsFor(TestIdentity recipient, String profileName) {
-    var offer = steps.offer(sam, steps.profileManagedBy(profileName, sam, sam, theo), riverside);
-    steps.accept(riverside, offer);
-    return notificationFor(recipient, offer);
+    var shareRequest =
+        steps.requestShare(sam, steps.profileManagedBy(profileName, sam, sam, theo), riverside);
+    steps.accept(riverside, shareRequest);
+    return notificationFor(recipient, shareRequest);
   }
 
   private Row newsAboutTheSameShare(TestIdentity recipient, Row news) {

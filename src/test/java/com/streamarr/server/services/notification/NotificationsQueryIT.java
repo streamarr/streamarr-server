@@ -67,7 +67,7 @@ import org.springframework.transaction.support.TransactionTemplate;
 @DisplayName("Notifications Query Integration Tests")
 class NotificationsQueryIT extends AbstractIntegrationTest {
 
-  // An offer's answer is nullable and an answer's is not, and an invitation's answers are of
+  // A share request's answer is nullable and an answer's is not, and an invitation's answers are of
   // another enum, so each takes its own name.
   private static final String NOTIFICATIONS =
       """
@@ -80,7 +80,7 @@ class NotificationsQueryIT extends AbstractIntegrationTest {
             node {
               __typename id message createdAt latestEventAt unread
               ... on RequestNotification { expiresAt resolution resolvedAt }
-              ... on ProfileShareRequestedNotification { profileName shareId offerAnswer: answer }
+              ... on ProfileShareRequestedNotification { profileName shareId shareRequestAnswer: answer }
               ... on ProfileShareAnsweredNotification { profileName shareId answer }
               ... on ProfileShareEndedNotification { profileName shareId endedBy }
               ... on ProfileManagerInvitationReceivedNotification {
@@ -163,15 +163,16 @@ class NotificationsQueryIT extends AbstractIntegrationTest {
 
   @Test
   @DisplayName(
-      "Should list a waiting request with its share's id, the Profile's name and its line when a"
-          + " Profile is offered to the reader's Household")
+      "Should list a waiting request with its share's id, the Profile's name and its line when"
+          + " someone requests to share a Profile with the reader's Household")
   void
-      shouldListAWaitingRequestWithItsShareIdNameAndLineWhenAProfileIsOfferedToTheReadersHousehold()
+      shouldListAWaitingRequestWithItsShareIdNameAndLineWhenSomeoneRequestsToShareAProfileWithTheReadersHousehold()
           throws Exception {
     var kai = steps.profileManagedBy("Kai", sam, sam);
-    var offer = steps.offer(sam, kai, riverside);
-    // The database keeps microseconds; a clock with finer ticks gives the offer in memory more.
-    var storedExpiry = shareRepository.findById(offer.getId()).orElseThrow().getExpiresAt();
+    var shareRequest = steps.requestShare(sam, kai, riverside);
+    // The database keeps microseconds; a clock with finer ticks gives the share request in memory
+    // more.
+    var storedExpiry = shareRepository.findById(shareRequest.getId()).orElseThrow().getExpiresAt();
 
     mockMvc
         .perform(graphqlRequest(authTestSupport.accountBearer(riversideAdmin), NOTIFICATIONS))
@@ -187,11 +188,12 @@ class NotificationsQueryIT extends AbstractIntegrationTest {
                 .value("Review the request to share the Profile “Kai” with your Household."))
         .andExpect(jsonPath("$.data.notifications.edges[0].node.profileName").value("Kai"))
         .andExpect(
-            jsonPath("$.data.notifications.edges[0].node.shareId").value(offer.getId().toString()))
+            jsonPath("$.data.notifications.edges[0].node.shareId")
+                .value(shareRequest.getId().toString()))
         .andExpect(jsonPath("$.data.notifications.edges[0].node.unread").value(true))
         .andExpect(jsonPath("$.data.notifications.edges[0].node.resolution").doesNotExist())
         .andExpect(jsonPath("$.data.notifications.edges[0].node.resolvedAt").doesNotExist())
-        .andExpect(jsonPath("$.data.notifications.edges[0].node.offerAnswer").doesNotExist())
+        .andExpect(jsonPath("$.data.notifications.edges[0].node.shareRequestAnswer").doesNotExist())
         .andExpect(
             jsonPath("$.data.notifications.edges[0].node.expiresAt").value(storedExpiry.toString()))
         .andExpect(jsonPath("$.data.notifications.edges[0].orderKey").isString())
@@ -200,8 +202,8 @@ class NotificationsQueryIT extends AbstractIntegrationTest {
 
   @Test
   @DisplayName(
-      "Should list a waiting invitation request with its invitation's id, the Profile's name and its"
-          + " line when an Account is invited")
+      "Should list a waiting invitation request with its invitation's id, the Profile's name and"
+          + " its line when an Account is invited")
   void
       shouldListAWaitingInvitationRequestWithItsInvitationIdTheProfilesNameAndItsLineWhenAnAccountIsInvited()
           throws Exception {
@@ -333,11 +335,13 @@ class NotificationsQueryIT extends AbstractIntegrationTest {
 
   @Test
   @DisplayName(
-      "Should read the request's resolution, its time and the answer when the offer is decided")
-  void shouldReadTheRequestsResolutionTimeAndAnswerWhenTheOfferIsDecided() throws Exception {
+      "Should read the Notification request's resolution, its time and the answer when the share"
+          + " request is decided")
+  void shouldReadTheNotificationRequestsResolutionTimeAndAnswerWhenTheShareRequestIsDecided()
+      throws Exception {
     var kai = steps.profileManagedBy("Kai", sam, sam);
-    var offer = steps.accept(riverside, steps.offer(sam, kai, riverside));
-    var decidedAt = shareRepository.findById(offer.getId()).orElseThrow().getDecidedAt();
+    var shareRequest = steps.accept(riverside, steps.requestShare(sam, kai, riverside));
+    var decidedAt = shareRepository.findById(shareRequest.getId()).orElseThrow().getDecidedAt();
 
     mockMvc
         .perform(graphqlRequest(authTestSupport.accountBearer(riversideAdmin), NOTIFICATIONS))
@@ -349,7 +353,8 @@ class NotificationsQueryIT extends AbstractIntegrationTest {
         .andExpect(jsonPath("$.data.notifications.edges[0].node.resolution").value("DECIDED"))
         .andExpect(
             jsonPath("$.data.notifications.edges[0].node.resolvedAt").value(decidedAt.toString()))
-        .andExpect(jsonPath("$.data.notifications.edges[0].node.offerAnswer").value("ACCEPTED"))
+        .andExpect(
+            jsonPath("$.data.notifications.edges[0].node.shareRequestAnswer").value("ACCEPTED"))
         .andExpect(
             jsonPath("$.data.notifications.edges[0].node.message")
                 .value("The request to share the Profile “Kai” with your Household was accepted."));
@@ -360,7 +365,7 @@ class NotificationsQueryIT extends AbstractIntegrationTest {
   void shouldKeepTheNameItWasToldWhenTheProfileIsRenamedAfterTheEvent() throws Exception {
     var theo = track(authTestSupport.createHouseholdMemberIdentity(sam));
     var kai = steps.profileManagedBy("Kai", sam, sam, theo);
-    steps.accept(riverside, steps.offer(sam, kai, riverside));
+    steps.accept(riverside, steps.requestShare(sam, kai, riverside));
     rename(kai, "Kai Renamed");
 
     assertToldOf(riversideAdmin, "Kai");
@@ -371,7 +376,7 @@ class NotificationsQueryIT extends AbstractIntegrationTest {
   @DisplayName("Should keep the Household's name at each event when the Household is renamed")
   void shouldKeepTheHouseholdsNameAtEachEventWhenTheHouseholdIsRenamed() throws Exception {
     var acceptedIn = riverside.household().getName();
-    var share = steps.accept(riverside, steps.offer(sam, sam.profile(), riverside));
+    var share = steps.accept(riverside, steps.requestShare(sam, sam.profile(), riverside));
     renameRiverside("Lakeside");
     assertThat(sharing.endProfileShare(authTestSupport.identityOf(riverside), share.getId()))
         .isInstanceOf(Outcome.Accepted.class);
@@ -391,13 +396,14 @@ class NotificationsQueryIT extends AbstractIntegrationTest {
 
   @Test
   @DisplayName(
-      "Should read the resolved request as read under the name it was told when its offer was"
-          + " rejected and the Profile was renamed")
-  void shouldReadTheResolvedRequestAsReadUnderTheNameItWasToldWhenItsOfferWasRejected()
-      throws Exception {
+      "Should read the resolved Notification request as read under the name it was told when its"
+          + " share request was declined and the Profile was renamed")
+  void
+      shouldReadTheResolvedNotificationRequestAsReadUnderTheNameItWasToldWhenItsShareRequestWasDeclined()
+          throws Exception {
     var kai = steps.profileManagedBy("Kai", sam, sam);
-    var offer = steps.offer(sam, kai, riverside);
-    sharing.declineProfileShare(authTestSupport.identityOf(riverside), offer.getId());
+    var shareRequest = steps.requestShare(sam, kai, riverside);
+    sharing.declineProfileShare(authTestSupport.identityOf(riverside), shareRequest.getId());
     rename(kai, "Kai Renamed");
 
     mockMvc
@@ -407,7 +413,8 @@ class NotificationsQueryIT extends AbstractIntegrationTest {
         .andExpect(jsonPath("$.data.unreadNotificationCount").value(0))
         .andExpect(jsonPath("$.data.notifications.edges[0].node.unread").value(false))
         .andExpect(jsonPath("$.data.notifications.edges[0].node.resolution").value("DECIDED"))
-        .andExpect(jsonPath("$.data.notifications.edges[0].node.offerAnswer").value("DECLINED"))
+        .andExpect(
+            jsonPath("$.data.notifications.edges[0].node.shareRequestAnswer").value("DECLINED"))
         .andExpect(jsonPath("$.data.notifications.edges[0].node.profileName").value("Kai"))
         .andExpect(
             jsonPath("$.data.notifications.edges[0].node.message")
@@ -467,7 +474,7 @@ class NotificationsQueryIT extends AbstractIntegrationTest {
           + " equal times by id")
   void shouldGiveANewerNotificationAnOrderKeyThatSortsBeforeAnOlderOnesAndOrderEqualTimesById()
       throws Exception {
-    steps.offer(sam, steps.profileManagedBy("Kai", sam, sam), riverside);
+    steps.requestShare(sam, steps.profileManagedBy("Kai", sam, sam), riverside);
     var later = Instant.now().plus(Duration.ofMinutes(1));
     tellNews(riversideAdmin, aShare(), later);
     tellNews(riversideAdmin, aShare(), later.plus(Duration.ofMinutes(1)));
@@ -514,7 +521,7 @@ class NotificationsQueryIT extends AbstractIntegrationTest {
   @Test
   @DisplayName("Should refuse the list and the count when the session is device-bound")
   void shouldRefuseTheListAndTheCountWhenTheSessionIsDeviceBound() throws Exception {
-    steps.offer(sam, steps.profileManagedBy("Kai", sam, sam), riverside);
+    steps.requestShare(sam, steps.profileManagedBy("Kai", sam, sam), riverside);
     var bearer = authTestSupport.deviceBoundProfileBearer(riversideAdmin);
 
     mockMvc
@@ -591,7 +598,7 @@ class NotificationsQueryIT extends AbstractIntegrationTest {
           + " another Account's")
   void shouldRefuseThePageAsInvalidCursorWhenTheCursorIsNotOneTheListGaveOrIsAnotherAccounts()
       throws Exception {
-    steps.offer(sam, steps.profileManagedBy("Kai", sam, sam), riverside);
+    steps.requestShare(sam, steps.profileManagedBy("Kai", sam, sam), riverside);
     var others =
         mockMvc
             .perform(
@@ -627,7 +634,8 @@ class NotificationsQueryIT extends AbstractIntegrationTest {
     var rowan = track(authTestSupport.createHouseholdMemberIdentity(riverside));
     var share =
         steps.accept(
-            riverside, steps.offer(sam, steps.profileManagedBy("Kai", sam, sam, rowan), riverside));
+            riverside,
+            steps.requestShare(sam, steps.profileManagedBy("Kai", sam, sam, rowan), riverside));
     assertThat(sharing.endProfileShare(authTestSupport.identityOf(rowan), share.getId()))
         .isInstanceOf(Outcome.Accepted.class);
     var bearer = authTestSupport.accountBearer(riversideAdmin);
@@ -671,8 +679,8 @@ class NotificationsQueryIT extends AbstractIntegrationTest {
           + " demoted")
   void shouldLeaveTheWaitingRequestsOutOfTheListAndCountWhenItsRecipientIsDemoted()
       throws Exception {
-    steps.offer(sam, steps.profileManagedBy("Kai", sam, sam), riverside);
-    steps.offer(sam, steps.profileManagedBy("Ollie", sam, sam), riverside);
+    steps.requestShare(sam, steps.profileManagedBy("Kai", sam, sam), riverside);
+    steps.requestShare(sam, steps.profileManagedBy("Ollie", sam, sam), riverside);
 
     demote(riversideAdmin);
 
@@ -690,11 +698,11 @@ class NotificationsQueryIT extends AbstractIntegrationTest {
       "Should keep the resolved requests and the news when a HouseholdAdmin is demoted, and only"
           + " the waiting request leaves")
   void shouldKeepTheResolvedRequestsAndNewsWhenAHouseholdAdminIsDemoted() throws Exception {
-    var ended = steps.accept(riverside, steps.offer(sam, sam.profile(), riverside));
+    var ended = steps.accept(riverside, steps.requestShare(sam, sam.profile(), riverside));
     sharing.endProfileShare(authTestSupport.identityOf(sam), ended.getId());
-    var rejected = steps.offer(sam, steps.profileManagedBy("Ollie", sam, sam), riverside);
+    var rejected = steps.requestShare(sam, steps.profileManagedBy("Ollie", sam, sam), riverside);
     sharing.declineProfileShare(authTestSupport.identityOf(riverside), rejected.getId());
-    steps.offer(sam, steps.profileManagedBy("Kai", sam, sam), riverside);
+    steps.requestShare(sam, steps.profileManagedBy("Kai", sam, sam), riverside);
 
     demote(riversideAdmin);
 
@@ -727,7 +735,7 @@ class NotificationsQueryIT extends AbstractIntegrationTest {
       "Should keep the share ended news and the name it was told when its recipient is demoted")
   void shouldKeepTheShareEndedNewsAndTheNameItWasToldWhenItsRecipientIsDemoted() throws Exception {
     var told = sam.profile().getName();
-    var ended = steps.accept(riverside, steps.offer(sam, sam.profile(), riverside));
+    var ended = steps.accept(riverside, steps.requestShare(sam, sam.profile(), riverside));
     sharing.endProfileShare(authTestSupport.identityOf(sam), ended.getId());
 
     demote(riversideAdmin);
@@ -748,10 +756,11 @@ class NotificationsQueryIT extends AbstractIntegrationTest {
 
   @Test
   @DisplayName(
-      "Should give no request back when a demoted HouseholdAdmin is promoted again while the offer"
-          + " waits")
-  void shouldGiveNoRequestBackWhenADemotedHouseholdAdminIsPromotedAgain() throws Exception {
-    steps.offer(sam, steps.profileManagedBy("Kai", sam, sam), riverside);
+      "Should give no Notification request back when a demoted HouseholdAdmin is promoted again"
+          + " while the share request waits")
+  void shouldGiveNoNotificationRequestBackWhenADemotedHouseholdAdminIsPromotedAgain()
+      throws Exception {
+    steps.requestShare(sam, steps.profileManagedBy("Kai", sam, sam), riverside);
     demote(riversideAdmin);
 
     promote(riversideAdmin);
@@ -770,7 +779,7 @@ class NotificationsQueryIT extends AbstractIntegrationTest {
           + " Household, and keep the other HouseholdAdmins' requests")
   void shouldLeaveTheWaitingRequestsOutWhenTheirRecipientsAccountMovesToAnotherHousehold()
       throws Exception {
-    var offer = steps.offer(sam, steps.profileManagedBy("Kai", sam, sam), riverside);
+    var shareRequest = steps.requestShare(sam, steps.profileManagedBy("Kai", sam, sam), riverside);
 
     moveToSamsHousehold(riversideAdmin);
 
@@ -780,7 +789,7 @@ class NotificationsQueryIT extends AbstractIntegrationTest {
         .andExpect(jsonPath("$.errors").doesNotExist())
         .andExpect(jsonPath("$.data.unreadNotificationCount").value(0))
         .andExpect(jsonPath("$.data.notifications.edges", hasSize(0)));
-    assertThat(rows.about(SubjectReference.profileShare(offer.getId())))
+    assertThat(rows.about(SubjectReference.profileShare(shareRequest.getId())))
         .extracting(StoredNotificationRows.Row::recipient)
         .containsExactly(accountOf(riverside));
   }
@@ -790,9 +799,9 @@ class NotificationsQueryIT extends AbstractIntegrationTest {
       "Should keep its news and its resolved requests when a HouseholdAdmin's Account moves to"
           + " another Household")
   void shouldKeepItsNewsAndResolvedRequestsWhenAHouseholdAdminMoves() throws Exception {
-    var ended = steps.accept(riverside, steps.offer(sam, sam.profile(), riverside));
+    var ended = steps.accept(riverside, steps.requestShare(sam, sam.profile(), riverside));
     sharing.endProfileShare(authTestSupport.identityOf(sam), ended.getId());
-    steps.offer(sam, steps.profileManagedBy("Kai", sam, sam), riverside);
+    steps.requestShare(sam, steps.profileManagedBy("Kai", sam, sam), riverside);
 
     moveToSamsHousehold(riversideAdmin);
 
@@ -904,8 +913,8 @@ class NotificationsQueryIT extends AbstractIntegrationTest {
   }
 
   /**
-   * News to the recipient that an offer about the subject was accepted, told as a domain tells it,
-   * and the id of the recipient's news about the subject.
+   * News to the recipient that a share request about the subject was accepted, told as a domain
+   * tells it, and the id of the recipient's news about the subject.
    */
   private UUID tellNews(TestIdentity recipient, SubjectReference subject, Instant at) {
     publish(

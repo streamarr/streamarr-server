@@ -367,7 +367,8 @@ class CedarIdentityPoliciesTest {
 
     @Test
     @DisplayName(
-        "Should allow activity when the caller is the selected Profile, a manager, or a live ServerAdmin")
+        "Should allow activity when the caller is the selected Profile, a manager, or a live"
+            + " ServerAdmin")
     void shouldAllowActivityWhenCallerIsSelectedProfileManagerOrLiveServerAdmin() {
       var other = profiles.save(ProfileFixture.defaultProfileBuilder().build());
 
@@ -472,33 +473,38 @@ class CedarIdentityPoliciesTest {
 
     @Test
     @DisplayName(
-        "Should allow Profile administration when the caller is a manager, hosting admin, or ServerAdmin")
+        "Should allow Profile administration when the caller is a manager, hosting admin, or"
+            + " ServerAdmin")
     void shouldAllowProfileAdministrationWhenCallerIsManagerHostingAdminOrServerAdmin() {
-      var visitor = profiles.save(ProfileFixture.defaultProfileBuilder().build());
+      var visitingProfile = profiles.save(ProfileFixture.defaultProfileBuilder().build());
 
-      assertThat(decide(atHome(), new Intent.ViewProfileAdministration(visitor.getId())))
+      assertThat(decide(atHome(), new Intent.ViewProfileAdministration(visitingProfile.getId())))
           .isEqualTo(DENIED);
-      shares.share(visitor.getId(), account.getHouseholdId(), false);
-      assertThat(decide(atHome(), new Intent.ViewProfileAdministration(visitor.getId())))
+      shares.share(visitingProfile.getId(), account.getHouseholdId(), false);
+      assertThat(decide(atHome(), new Intent.ViewProfileAdministration(visitingProfile.getId())))
           .isEqualTo(ALLOWED);
-      assertThat(decide(member(), new Intent.ViewProfileAdministration(visitor.getId())))
+      assertThat(decide(member(), new Intent.ViewProfileAdministration(visitingProfile.getId())))
           .isEqualTo(DENIED);
 
       managers.save(
-          ProfileManager.builder().accountId(account.getId()).profileId(visitor.getId()).build());
-      assertThat(decide(member(), new Intent.ViewProfileAdministration(visitor.getId())))
+          ProfileManager.builder()
+              .accountId(account.getId())
+              .profileId(visitingProfile.getId())
+              .build());
+      assertThat(decide(member(), new Intent.ViewProfileAdministration(visitingProfile.getId())))
           .isEqualTo(ALLOWED);
       managers.deleteAll();
 
       account.setServerAdmin(true);
       accounts.save(account);
-      assertThat(decide(member(), new Intent.ViewProfileAdministration(visitor.getId())))
+      assertThat(decide(member(), new Intent.ViewProfileAdministration(visitingProfile.getId())))
           .isEqualTo(ALLOWED);
     }
 
     @Test
     @DisplayName(
-        "Should not treat a restricted Personal Profile as self-managed when evaluating administration")
+        "Should not treat a restricted Personal Profile as self-managed when evaluating"
+            + " administration")
     void shouldNotTreatRestrictedPersonalProfileAsSelfManagedWhenEvaluatingAdministration() {
       personal.setMaximumAllowedRatingAge(12);
       profiles.save(personal);
@@ -936,13 +942,15 @@ class CedarIdentityPoliciesTest {
 
     @Test
     @DisplayName(
-        "Should authorize a share offer when the caller has manager or sovereign authority")
-    void shouldAuthorizeShareOfferWhenCallerHasManagerOrSovereignAuthority() {
-      // The principal's own unrestricted Adult Personal Profile: offerable by itself.
+        "Should authorize a share request when the caller has manager or sovereign authority")
+    void shouldAuthorizeShareRequestWhenCallerHasManagerOrSovereignAuthority() {
+      // The principal's own unrestricted Adult Personal Profile: its own Account may request its
+      // share.
       assertThat(decide(atHome(), new Intent.RequestProfileShare(personal.getId())))
           .isEqualTo(ALLOWED);
 
-      // A retained direct manager of someone ELSE's sovereign Personal Profile cannot offer it.
+      // A retained direct manager of someone ELSE's sovereign Personal Profile cannot request its
+      // share.
       var other = accounts.save(AccountFixture.defaultAccountBuilder().build());
       var otherPersonal =
           profiles.save(
@@ -955,8 +963,8 @@ class CedarIdentityPoliciesTest {
       assertThat(decide(atHome(), new Intent.RequestProfileShare(otherPersonal.getId())))
           .isEqualTo(DENIED);
 
-      // An unlinked Profile is offered by any direct manager — and, apart from ServerAdmin, nobody
-      // else.
+      // Any direct manager may request the share of an unlinked Profile — and, apart from
+      // ServerAdmin, nobody else.
       var orphan = profiles.save(ProfileFixture.defaultProfileBuilder().build());
       assertThat(decide(atHome(), new Intent.RequestProfileShare(orphan.getId())))
           .isEqualTo(DENIED);
@@ -973,7 +981,7 @@ class CedarIdentityPoliciesTest {
       assertThat(decide(atHome(), new Intent.ViewProfileShares(personal.getId())))
           .isEqualTo(ALLOWED);
 
-      // Hosting a Profile does not tell a HouseholdAdmin where else it is offered.
+      // Hosting a Profile does not tell a HouseholdAdmin where else its share is requested.
       var orphan = profiles.save(ProfileFixture.defaultProfileBuilder().build());
       var view = new Intent.ViewProfileShares(orphan.getId());
       shares.share(orphan.getId(), account.getHouseholdId(), false);
@@ -1070,28 +1078,32 @@ class CedarIdentityPoliciesTest {
 
     @Test
     @DisplayName(
-        "Should allow a pending offer decision when the caller is target admin or ServerAdmin")
-    void shouldAllowPendingOfferDecisionWhenCallerIsTargetAdminOrServerAdmin() {
+        "Should allow a pending share request decision when the caller is target admin or"
+            + " ServerAdmin")
+    void shouldAllowPendingShareRequestDecisionWhenCallerIsTargetAdminOrServerAdmin() {
       var orphan = profiles.save(ProfileFixture.defaultProfileBuilder().build());
-      var offer =
+      var shareRequest =
           shares.save(
               pendingShareBuilder()
                   .profileId(orphan.getId())
                   .householdId(account.getHouseholdId())
                   .build());
 
-      assertThat(decide(atHome(), new Intent.AcceptProfileShare(offer.getId()))).isEqualTo(ALLOWED);
-      assertThat(decide(atHome(), new Intent.DeclineProfileShare(offer.getId())))
+      assertThat(decide(atHome(), new Intent.AcceptProfileShare(shareRequest.getId())))
+          .isEqualTo(ALLOWED);
+      assertThat(decide(atHome(), new Intent.DeclineProfileShare(shareRequest.getId())))
           .isEqualTo(ALLOWED);
 
       // A live MEMBER of the target cannot; the token's ADMIN claim never decides.
       account.setHouseholdRole(HouseholdRole.MEMBER);
       accounts.save(account);
-      assertThat(decide(atHome(), new Intent.AcceptProfileShare(offer.getId()))).isEqualTo(DENIED);
+      assertThat(decide(atHome(), new Intent.AcceptProfileShare(shareRequest.getId())))
+          .isEqualTo(DENIED);
 
       account.setServerAdmin(true);
       accounts.save(account);
-      assertThat(decide(atHome(), new Intent.AcceptProfileShare(offer.getId()))).isEqualTo(ALLOWED);
+      assertThat(decide(atHome(), new Intent.AcceptProfileShare(shareRequest.getId())))
+          .isEqualTo(ALLOWED);
     }
 
     @Test
@@ -1103,46 +1115,50 @@ class CedarIdentityPoliciesTest {
 
     @Test
     @DisplayName(
-        "Should allow the sovereign Account to cancel a pending offer of its own Personal Profile")
-    void shouldAllowSovereignAccountToCancelPendingOfferOfOwnPersonalProfile() {
+        "Should allow the sovereign Account to cancel a pending share request of its own Personal"
+            + " Profile")
+    void shouldAllowSovereignAccountToCancelPendingShareRequestOfOwnPersonalProfile() {
       var formerManager = accounts.save(AccountFixture.defaultAccountBuilder().build());
-      var offer =
+      var shareRequest =
           shares.save(
               pendingShareBuilder()
                   .profileId(personal.getId())
                   .householdId(visitedHouseholdId)
                   .build());
-      offer.setRequestedByAccountId(formerManager.getId());
-      shares.save(offer);
+      shareRequest.setRequestedByAccountId(formerManager.getId());
+      shares.save(shareRequest);
 
-      assertThat(decide(atHome(), new Intent.CancelProfileShare(offer.getId()))).isEqualTo(ALLOWED);
+      assertThat(decide(atHome(), new Intent.CancelProfileShare(shareRequest.getId())))
+          .isEqualTo(ALLOWED);
     }
 
     @Test
-    @DisplayName("Should allow the offerer and deny a stranger when a pending offer is canceled")
-    void shouldAllowOffererAndDenyStrangerWhenPendingOfferIsCanceled() {
+    @DisplayName(
+        "Should allow the requester and deny a stranger when a pending share request is canceled")
+    void shouldAllowRequesterAndDenyStrangerWhenPendingShareRequestIsCanceled() {
       var orphan = profiles.save(ProfileFixture.defaultProfileBuilder().build());
-      var offer =
+      var shareRequest =
           shares.save(
               pendingShareBuilder()
                   .profileId(orphan.getId())
                   .householdId(visitedHouseholdId)
                   .build());
-      offer.setRequestedByAccountId(account.getId());
-      shares.save(offer);
+      shareRequest.setRequestedByAccountId(account.getId());
+      shares.save(shareRequest);
 
-      assertThat(decide(atHome(), new Intent.CancelProfileShare(offer.getId()))).isEqualTo(ALLOWED);
+      assertThat(decide(atHome(), new Intent.CancelProfileShare(shareRequest.getId())))
+          .isEqualTo(ALLOWED);
 
-      var strangersOffer =
+      var strangersShareRequest =
           shares.save(
               pendingShareBuilder()
                   .profileId(orphan.getId())
                   .householdId(UUID.randomUUID())
                   .build());
       var stranger = accounts.save(AccountFixture.defaultAccountBuilder().build());
-      strangersOffer.setRequestedByAccountId(stranger.getId());
-      shares.save(strangersOffer);
-      assertThat(decide(atHome(), new Intent.CancelProfileShare(strangersOffer.getId())))
+      strangersShareRequest.setRequestedByAccountId(stranger.getId());
+      shares.save(strangersShareRequest);
+      assertThat(decide(atHome(), new Intent.CancelProfileShare(strangersShareRequest.getId())))
           .isEqualTo(DENIED);
     }
 
@@ -1251,7 +1267,8 @@ class CedarIdentityPoliciesTest {
 
     @Test
     @DisplayName(
-        "Should allow share code administration when the caller is the Household's live admin or ServerAdmin")
+        "Should allow share code administration when the caller is the Household's live admin or"
+            + " ServerAdmin")
     void shouldAllowShareCodeAdministrationWhenCallerIsHouseholdsLiveAdminOrServerAdmin() {
       var home = account.getHouseholdId();
 
@@ -1279,7 +1296,8 @@ class CedarIdentityPoliciesTest {
 
     @Test
     @DisplayName(
-        "Should deny share code administration when the session is device-bound or the Account is disabled")
+        "Should deny share code administration when the session is device-bound or the Account is"
+            + " disabled")
     void shouldDenyShareCodeAdministrationWhenSessionIsDeviceBoundOrAccountIsDisabled() {
       var home = account.getHouseholdId();
       account.setServerAdmin(true);

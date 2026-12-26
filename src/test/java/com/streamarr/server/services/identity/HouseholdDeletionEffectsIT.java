@@ -773,8 +773,9 @@ class HouseholdDeletionEffectsIT extends AbstractIntegrationTest {
   }
 
   @Test
-  @DisplayName("Should remove only offers into the deleted Household when their Profile survives")
-  void shouldRemoveOnlyOffersIntoDeletedHouseholdWhenProfileSurvives() {
+  @DisplayName(
+      "Should remove only share requests to the deleted Household when their Profile survives")
+  void shouldRemoveOnlyShareRequestsToDeletedHouseholdWhenProfileSurvives() {
     var visitor = authTestSupport.createIdentity();
     try {
       var target =
@@ -843,8 +844,8 @@ class HouseholdDeletionEffectsIT extends AbstractIntegrationTest {
   }
 
   @Test
-  @DisplayName("Should invalidate a surviving manager's share offer when the kept Profile moves")
-  void shouldInvalidateSurvivingManagersShareOfferWhenKeptProfileMoves() {
+  @DisplayName("Should invalidate a surviving manager's share request when the kept Profile moves")
+  void shouldInvalidateSurvivingManagersShareRequestWhenKeptProfileMoves() {
     var recipient = authTestSupport.createIdentity();
     try {
       profileManagerRepository.saveAndFlush(
@@ -852,7 +853,7 @@ class HouseholdDeletionEffectsIT extends AbstractIntegrationTest {
               .accountId(admin.account().getId())
               .profileId(doomed.profile().getId())
               .build());
-      var offer =
+      var shareRequest =
           shareRepository.saveAndFlush(
               ProfileHouseholdShare.builder()
                   .profileId(doomed.profile().getId())
@@ -867,7 +868,7 @@ class HouseholdDeletionEffectsIT extends AbstractIntegrationTest {
                   authTestSupport.freshIdentityOf(admin), preservationCommand().build()))
           .isEqualTo(Outcome.accepted(doomed.household().getId()));
 
-      assertThat(shareRepository.findById(offer.getId()))
+      assertThat(shareRepository.findById(shareRequest.getId()))
           .get()
           .extracting(ProfileHouseholdShare::getStatus)
           .isEqualTo(ProfileShareStatus.INVALIDATED);

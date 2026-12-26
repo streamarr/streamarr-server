@@ -250,18 +250,20 @@ class NotificationsSubscriptionIT extends AbstractIntegrationTest {
 
   @Test
   @DisplayName(
-      "Should deliver the new request and then its resolution when an offer is made and rejected")
-  void shouldDeliverTheNewRequestAndThenItsResolutionWhenAnOfferIsMadeAndRejected()
-      throws Exception {
+      "Should deliver the new Notification request and then its resolution when a share request is"
+          + " sent and declined")
+  void
+      shouldDeliverTheNewNotificationRequestAndThenItsResolutionWhenAShareRequestIsSentAndDeclined()
+          throws Exception {
     var socket = subscribedSocket(authTestSupport.accountBearer(riversideAdmin));
 
-    var offer = steps.offer(sam, kai(), riverside);
+    var shareRequest = steps.requestShare(sam, kai(), riverside);
     var made = nextChange(socket);
     assertMatchesAFreshQuery(made, riversideAdmin);
-    sharing.declineProfileShare(authTestSupport.identityOf(riverside), offer.getId());
+    sharing.declineProfileShare(authTestSupport.identityOf(riverside), shareRequest.getId());
     var resolved = nextChange(socket);
 
-    var request = requestFor(riversideAdmin, offer);
+    var request = requestFor(riversideAdmin, shareRequest);
     assertThat(made.path("unreadNotificationCount").asInt()).isEqualTo(1);
     assertThat(changedId(made)).isEqualTo(request.id().toString());
     assertThat(nodeOf(made).path("__typename").asString())
@@ -276,16 +278,17 @@ class NotificationsSubscriptionIT extends AbstractIntegrationTest {
 
   @Test
   @DisplayName(
-      "Should deliver the answer to the offering side and the decision to the Household's side"
-          + " when an offer is accepted")
-  void shouldDeliverTheAnswerAndTheDecisionWhenAnOfferIsAccepted() throws Exception {
-    var offer = steps.offer(sam, steps.profileManagedBy("Kai", sam, sam, theo), riverside);
-    var offeringSide = subscribedSocket(authTestSupport.accountBearer(theo));
+      "Should deliver the answer to the Profile's side and the decision to the Household's side"
+          + " when a share request is accepted")
+  void shouldDeliverTheAnswerAndTheDecisionWhenAShareRequestIsAccepted() throws Exception {
+    var shareRequest =
+        steps.requestShare(sam, steps.profileManagedBy("Kai", sam, sam, theo), riverside);
+    var profileSide = subscribedSocket(authTestSupport.accountBearer(theo));
     var householdSide = subscribedSocket(authTestSupport.accountBearer(riversideAdmin));
 
-    steps.accept(riverside, offer);
+    steps.accept(riverside, shareRequest);
 
-    var answered = nextChange(offeringSide);
+    var answered = nextChange(profileSide);
     assertThat(nodeOf(answered).path("answer").asString()).isEqualTo("ACCEPTED");
     assertMatchesAFreshQuery(answered, theo);
     var decided = nextChange(householdSide);
@@ -295,30 +298,36 @@ class NotificationsSubscriptionIT extends AbstractIntegrationTest {
 
   @Test
   @DisplayName(
-      "Should deliver the request's withdrawal when its acceptance finds the Account that made the"
-          + " offer no longer authorized")
-  void shouldDeliverTheRequestsWithdrawalWhenItsAcceptanceFindsTheOffererNoLongerAuthorized()
-      throws Exception {
-    var offer = steps.offer(theo, steps.profileManagedBy("Kai", sam, sam, theo), riverside);
+      "Should deliver the Notification request's withdrawal when its acceptance finds the Account"
+          + " that sent the share request no longer authorized")
+  void
+      shouldDeliverTheNotificationRequestsWithdrawalWhenItsAcceptanceFindsTheRequesterNoLongerAuthorized()
+          throws Exception {
+    var shareRequest =
+        steps.requestShare(theo, steps.profileManagedBy("Kai", sam, sam, theo), riverside);
     var socket = subscribedSocket(authTestSupport.accountBearer(riversideAdmin));
-    // Disabled in the database alone, so the offer still waits when the Household accepts it.
-    var offerer = userAccountRepository.findById(theo.account().getId()).orElseThrow();
-    offerer.setEnabled(false);
-    userAccountRepository.saveAndFlush(offerer);
+    // Disabled in the database alone, so the share request still waits when the Household accepts
+    // it.
+    var requester = userAccountRepository.findById(theo.account().getId()).orElseThrow();
+    requester.setEnabled(false);
+    userAccountRepository.saveAndFlush(requester);
 
-    var outcome = sharing.acceptProfileShare(authTestSupport.identityOf(riverside), offer.getId());
+    var outcome =
+        sharing.acceptProfileShare(authTestSupport.identityOf(riverside), shareRequest.getId());
 
     assertThat(outcome).isEqualTo(Outcome.rejected(new ShareRejections.ShareRequestInvalidated()));
-    assertWithdrawn(nextChange(socket), riversideAdmin, offer);
+    assertWithdrawn(nextChange(socket), riversideAdmin, shareRequest);
   }
 
   @Test
-  @DisplayName("Should deliver the request's withdrawal when its offer is canceled")
-  void shouldDeliverTheRequestsWithdrawalWhenItsOfferIsCanceled() throws Exception {
-    var offer = steps.offer(sam, kai(), riverside);
+  @DisplayName(
+      "Should deliver the Notification request's withdrawal when its share request is canceled")
+  void shouldDeliverTheNotificationRequestsWithdrawalWhenItsShareRequestIsCanceled()
+      throws Exception {
+    var shareRequest = steps.requestShare(sam, kai(), riverside);
     var socket = subscribedSocket(authTestSupport.accountBearer(riversideAdmin));
 
-    sharing.cancelProfileShare(authTestSupport.identityOf(sam), offer.getId());
+    sharing.cancelProfileShare(authTestSupport.identityOf(sam), shareRequest.getId());
 
     var withdrawn = nextChange(socket);
     assertThat(nodeOf(withdrawn).path("resolution").asString()).isEqualTo("WITHDRAWN");
@@ -327,15 +336,16 @@ class NotificationsSubscriptionIT extends AbstractIntegrationTest {
 
   @Test
   @DisplayName(
-      "Should deliver the older request's withdrawal with the new request in one change when a new"
-          + " offer replaces it")
-  void shouldDeliverTheOlderRequestsWithdrawalWithTheNewRequestWhenANewOfferReplacesIt()
-      throws Exception {
+      "Should deliver the older Notification request's withdrawal with the new Notification request"
+          + " in one change when a new share request replaces it")
+  void
+      shouldDeliverTheOlderNotificationRequestsWithdrawalWithTheNewNotificationRequestWhenANewShareRequestReplacesIt()
+          throws Exception {
     var kai = kai();
-    var older = steps.offer(sam, kai, riverside);
+    var older = steps.requestShare(sam, kai, riverside);
     var socket = subscribedSocket(authTestSupport.accountBearer(riversideAdmin));
 
-    var newer = steps.offer(sam, kai, riverside);
+    var newer = steps.requestShare(sam, kai, riverside);
 
     var replaced = nextChange(socket);
     assertThat(
@@ -352,11 +362,12 @@ class NotificationsSubscriptionIT extends AbstractIntegrationTest {
 
   @Test
   @DisplayName(
-      "Should deliver the end to the offering side when the Household's side ends the share")
-  void shouldDeliverTheEndToTheOfferingSideWhenTheHouseholdsSideEndsTheShare() throws Exception {
+      "Should deliver the end to the Profile's side when the Household's side ends the share")
+  void shouldDeliverTheEndToTheProfilesSideWhenTheHouseholdsSideEndsTheShare() throws Exception {
     var share =
         steps.accept(
-            riverside, steps.offer(sam, steps.profileManagedBy("Kai", sam, sam, theo), riverside));
+            riverside,
+            steps.requestShare(sam, steps.profileManagedBy("Kai", sam, sam, theo), riverside));
     var socket = subscribedSocket(authTestSupport.accountBearer(theo));
 
     sharing.endProfileShare(authTestSupport.identityOf(riversideAdmin), share.getId());
@@ -369,9 +380,9 @@ class NotificationsSubscriptionIT extends AbstractIntegrationTest {
 
   @Test
   @DisplayName(
-      "Should deliver the end to the Household's side when the offering side ends the share")
-  void shouldDeliverTheEndToTheHouseholdsSideWhenTheOfferingSideEndsTheShare() throws Exception {
-    var share = steps.accept(riverside, steps.offer(sam, sam.profile(), riverside));
+      "Should deliver the end to the Household's side when the Profile's side ends the share")
+  void shouldDeliverTheEndToTheHouseholdsSideWhenTheProfilesSideEndsTheShare() throws Exception {
+    var share = steps.accept(riverside, steps.requestShare(sam, sam.profile(), riverside));
     var socket = subscribedSocket(authTestSupport.accountBearer(riversideAdmin));
 
     sharing.endProfileShare(authTestSupport.identityOf(sam), share.getId());
@@ -412,18 +423,18 @@ class NotificationsSubscriptionIT extends AbstractIntegrationTest {
   @Test
   @DisplayName("Should deliver the end to both sides when a ServerAdmin ends the share")
   void shouldDeliverTheEndToBothSidesWhenAServerAdminEndsTheShare() throws Exception {
-    var share = steps.accept(riverside, steps.offer(sam, kai(), riverside));
+    var share = steps.accept(riverside, steps.requestShare(sam, kai(), riverside));
     var serverAdmin = track(authTestSupport.createAdminIdentity());
-    var offeringSide = subscribedSocket(authTestSupport.accountBearer(sam));
+    var profileSide = subscribedSocket(authTestSupport.accountBearer(sam));
     var householdSide = subscribedSocket(authTestSupport.accountBearer(riversideAdmin));
 
     sharing.administrativelyEndProfileShare(
         authTestSupport.freshIdentityOf(serverAdmin), share.getId(), "a mistaken share");
 
-    var toldOffering = nextChange(offeringSide);
-    assertThat(nodeOf(toldOffering).path("__typename").asString())
+    var toldProfileSide = nextChange(profileSide);
+    assertThat(nodeOf(toldProfileSide).path("__typename").asString())
         .isEqualTo("ProfileShareEndedNotification");
-    assertMatchesAFreshQuery(toldOffering, sam);
+    assertMatchesAFreshQuery(toldProfileSide, sam);
     var toldHousehold = nextChange(householdSide);
     assertThat(nodeOf(toldHousehold).path("__typename").asString())
         .isEqualTo("ProfileShareEndedNotification");
@@ -432,10 +443,12 @@ class NotificationsSubscriptionIT extends AbstractIntegrationTest {
 
   @Test
   @DisplayName(
-      "Should deliver the request's withdrawal when the Account that made the offer is disabled")
-  void shouldDeliverTheRequestsWithdrawalWhenTheAccountThatMadeTheOfferIsDisabled()
-      throws Exception {
-    steps.offer(sam, kai(), riverside);
+      "Should deliver the Notification request's withdrawal when the Account that sent the share"
+          + " request is disabled")
+  void
+      shouldDeliverTheNotificationRequestsWithdrawalWhenTheAccountThatSentTheShareRequestIsDisabled()
+          throws Exception {
+    steps.requestShare(sam, kai(), riverside);
     var serverAdmin = track(authTestSupport.createAdminIdentity());
     var socket = subscribedSocket(authTestSupport.accountBearer(riversideAdmin));
 
@@ -454,11 +467,11 @@ class NotificationsSubscriptionIT extends AbstractIntegrationTest {
   void shouldDeliverTheWithdrawalAndTheEndOfTheShareItLeavesWhenTheProfileIsTransferred()
       throws Exception {
     var kai = kai();
-    var offer = steps.offer(sam, kai, riverside);
+    var shareRequest = steps.requestShare(sam, kai, riverside);
     var brook = track(authTestSupport.createIdentity());
     var serverAdmin = track(authTestSupport.createAdminIdentity());
     var householdLeft = subscribedSocket(authTestSupport.accountBearer(sam));
-    var householdOffered = subscribedSocket(authTestSupport.accountBearer(riversideAdmin));
+    var targetHousehold = subscribedSocket(authTestSupport.accountBearer(riversideAdmin));
 
     var outcome =
         profileLifecycle.transferProfile(
@@ -471,7 +484,7 @@ class NotificationsSubscriptionIT extends AbstractIntegrationTest {
                 .build());
 
     assertThat(outcome).isInstanceOf(Outcome.Accepted.class);
-    assertWithdrawn(nextChange(householdOffered), riversideAdmin, offer);
+    assertWithdrawn(nextChange(targetHousehold), riversideAdmin, shareRequest);
     var ended = nextChange(householdLeft);
     assertThat(nodeOf(ended).path("__typename").asString())
         .isEqualTo("ProfileShareEndedNotification");
@@ -480,12 +493,13 @@ class NotificationsSubscriptionIT extends AbstractIntegrationTest {
 
   @Test
   @DisplayName(
-      "Should deliver the request's withdrawal when the manager that made the offer relinquishes"
-          + " management")
-  void shouldDeliverTheRequestsWithdrawalWhenTheManagerThatMadeTheOfferRelinquishesManagement()
-      throws Exception {
+      "Should deliver the Notification request's withdrawal when the manager that sent the share"
+          + " request relinquishes management")
+  void
+      shouldDeliverTheNotificationRequestsWithdrawalWhenTheManagerThatSentTheShareRequestRelinquishesManagement()
+          throws Exception {
     var kai = steps.profileManagedBy("Kai", sam, sam, theo);
-    var offer = steps.offer(theo, kai, riverside);
+    var shareRequest = steps.requestShare(theo, kai, riverside);
     var socket = subscribedSocket(authTestSupport.accountBearer(riversideAdmin));
 
     var outcome =
@@ -493,17 +507,18 @@ class NotificationsSubscriptionIT extends AbstractIntegrationTest {
             authTestSupport.identityOf(theo), kai.getId());
 
     assertThat(outcome).isInstanceOf(Outcome.Accepted.class);
-    assertWithdrawn(nextChange(socket), riversideAdmin, offer);
+    assertWithdrawn(nextChange(socket), riversideAdmin, shareRequest);
   }
 
   @Test
   @DisplayName(
-      "Should deliver the request's withdrawal when the manager that made the offer loses"
-          + " management")
-  void shouldDeliverTheRequestsWithdrawalWhenTheManagerThatMadeTheOfferLosesManagement()
-      throws Exception {
+      "Should deliver the Notification request's withdrawal when the manager that sent the share"
+          + " request loses management")
+  void
+      shouldDeliverTheNotificationRequestsWithdrawalWhenTheManagerThatSentTheShareRequestLosesManagement()
+          throws Exception {
     var kai = steps.profileManagedBy("Kai", sam, sam, theo);
-    var offer = steps.offer(theo, kai, riverside);
+    var shareRequest = steps.requestShare(theo, kai, riverside);
     var serverAdmin = track(authTestSupport.createAdminIdentity());
     var socket = subscribedSocket(authTestSupport.accountBearer(riversideAdmin));
 
@@ -515,40 +530,44 @@ class NotificationsSubscriptionIT extends AbstractIntegrationTest {
             "no longer looks after Kai");
 
     assertThat(outcome).isInstanceOf(Outcome.Accepted.class);
-    assertWithdrawn(nextChange(socket), riversideAdmin, offer);
+    assertWithdrawn(nextChange(socket), riversideAdmin, shareRequest);
   }
 
   @Test
   @DisplayName(
-      "Should deliver the request's withdrawal when the Account that made the offer is deleted")
-  void shouldDeliverTheRequestsWithdrawalWhenTheAccountThatMadeTheOfferIsDeleted()
-      throws Exception {
-    var offer = steps.offer(theo, steps.profileManagedBy("Kai", sam, sam, theo), riverside);
+      "Should deliver the Notification request's withdrawal when the Account that sent the share"
+          + " request is deleted")
+  void
+      shouldDeliverTheNotificationRequestsWithdrawalWhenTheAccountThatSentTheShareRequestIsDeleted()
+          throws Exception {
+    var shareRequest =
+        steps.requestShare(theo, steps.profileManagedBy("Kai", sam, sam, theo), riverside);
     var socket = subscribedSocket(authTestSupport.accountBearer(riversideAdmin));
 
     var outcome = accountLifecycle.deleteMyAccount(authTestSupport.freshIdentityOf(theo), "DELETE");
 
     assertThat(outcome).isInstanceOf(Outcome.Accepted.class);
-    assertWithdrawn(nextChange(socket), riversideAdmin, offer);
+    assertWithdrawn(nextChange(socket), riversideAdmin, shareRequest);
   }
 
   @Test
   @DisplayName(
-      "Should deliver the request's withdrawal when the ServerAdmin that made the offer loses that"
-          + " authority")
-  void shouldDeliverTheRequestsWithdrawalWhenTheServerAdminThatMadeTheOfferLosesThatAuthority()
-      throws Exception {
-    var offerer = track(authTestSupport.createAdminIdentity());
-    var offer = steps.offer(offerer, kai(), riverside);
+      "Should deliver the Notification request's withdrawal when the ServerAdmin that sent the"
+          + " share request loses that authority")
+  void
+      shouldDeliverTheNotificationRequestsWithdrawalWhenTheServerAdminThatSentTheShareRequestLosesThatAuthority()
+          throws Exception {
+    var requester = track(authTestSupport.createAdminIdentity());
+    var shareRequest = steps.requestShare(requester, kai(), riverside);
     var revoker = track(authTestSupport.createAdminIdentity());
     var socket = subscribedSocket(authTestSupport.accountBearer(riversideAdmin));
 
     var outcome =
         accountAdministration.revokeServerAdmin(
-            authTestSupport.freshIdentityOf(revoker), offerer.account().getId(), "rotation");
+            authTestSupport.freshIdentityOf(revoker), requester.account().getId(), "rotation");
 
     assertThat(outcome).isInstanceOf(Outcome.Accepted.class);
-    assertWithdrawn(nextChange(socket), riversideAdmin, offer);
+    assertWithdrawn(nextChange(socket), riversideAdmin, shareRequest);
   }
 
   @Test
@@ -559,22 +578,22 @@ class NotificationsSubscriptionIT extends AbstractIntegrationTest {
       throws Exception {
     var brook = track(authTestSupport.createIdentity());
     var ollie = steps.profileManagedBy("Ollie", sam, sam);
-    steps.accept(riverside, steps.offer(sam, ollie, riverside));
-    var waiting = steps.offer(sam, ollie, brook);
+    steps.accept(riverside, steps.requestShare(sam, ollie, riverside));
+    var waiting = steps.requestShare(sam, ollie, brook);
     var serverAdmin = track(authTestSupport.createAdminIdentity());
-    var offeringSide = subscribedSocket(authTestSupport.accountBearer(sam));
+    var profileSide = subscribedSocket(authTestSupport.accountBearer(sam));
     var householdSide = subscribedSocket(authTestSupport.accountBearer(riversideAdmin));
     var waitedOn = subscribedSocket(authTestSupport.accountBearer(brook));
 
     connections.connect(ollie, serverAdmin, riverside);
 
-    var toldOffering = nextChange(offeringSide);
-    assertThat(nodeOf(toldOffering).path("__typename").asString())
+    var toldProfileSide = nextChange(profileSide);
+    assertThat(nodeOf(toldProfileSide).path("__typename").asString())
         .isEqualTo("ProfileShareEndedNotification");
-    assertMatchesAFreshQuery(toldOffering, sam);
-    var endedAndReoffered = nextChange(householdSide);
+    assertMatchesAFreshQuery(toldProfileSide, sam);
+    var endedAndRequestedAgain = nextChange(householdSide);
     assertThat(
-            endedAndReoffered
+            endedAndRequestedAgain
                 .path("notifications")
                 .valueStream()
                 .map(change -> change.path("node")))
@@ -583,18 +602,19 @@ class NotificationsSubscriptionIT extends AbstractIntegrationTest {
         .containsExactlyInAnyOrder(
             tuple("ProfileShareEndedNotification", true),
             tuple("ProfileShareRequestedNotification", true));
-    assertMatchesAFreshQuery(endedAndReoffered, riversideAdmin);
+    assertMatchesAFreshQuery(endedAndRequestedAgain, riversideAdmin);
     assertWithdrawn(nextChange(waitedOn), brook, waiting);
   }
 
   @Test
   @DisplayName(
-      "Should deliver the request's withdrawal when an Account transfer takes the offer into the"
-          + " Profile's new home")
-  void shouldDeliverTheRequestsWithdrawalWhenAnAccountTransferTakesTheOfferIntoItsNewHome()
-      throws Exception {
+      "Should deliver the Notification request's withdrawal when an Account transfer takes the"
+          + " share request to the Profile's new home")
+  void
+      shouldDeliverTheNotificationRequestsWithdrawalWhenAnAccountTransferTakesTheShareRequestToItsNewHome()
+          throws Exception {
     var ben = track(authTestSupport.createHouseholdMemberIdentity(riverside));
-    var offer = steps.offer(ben, ben.profile(), sam);
+    var shareRequest = steps.requestShare(ben, ben.profile(), sam);
     var serverAdmin = track(authTestSupport.createAdminIdentity());
     var socket = subscribedSocket(authTestSupport.accountBearer(sam));
 
@@ -609,17 +629,18 @@ class NotificationsSubscriptionIT extends AbstractIntegrationTest {
                 .build());
 
     assertThat(outcome).isInstanceOf(Outcome.Accepted.class);
-    assertWithdrawn(nextChange(socket), sam, offer);
+    assertWithdrawn(nextChange(socket), sam, shareRequest);
   }
 
   @Test
   @DisplayName(
-      "Should deliver the request's withdrawal when deleting a Household moves its final Account"
-          + " into the Household its Profile was offered to")
-  void shouldDeliverTheRequestsWithdrawalWhenDeletingAHouseholdMovesItsFinalAccountIntoTheOffer()
-      throws Exception {
+      "Should deliver the Notification request's withdrawal when deleting a Household moves its"
+          + " final Account into the Household its share request was sent to")
+  void
+      shouldDeliverTheNotificationRequestsWithdrawalWhenDeletingAHouseholdMovesItsFinalAccountIntoTheHouseholdOfItsShareRequest()
+          throws Exception {
     var brook = track(authTestSupport.createIdentity());
-    var offer = steps.offer(brook, brook.profile(), sam);
+    var shareRequest = steps.requestShare(brook, brook.profile(), sam);
     var serverAdmin = track(authTestSupport.createAdminIdentity());
     var socket = subscribedSocket(authTestSupport.accountBearer(sam));
 
@@ -633,7 +654,7 @@ class NotificationsSubscriptionIT extends AbstractIntegrationTest {
                 .build());
 
     assertThat(outcome).isInstanceOf(Outcome.Accepted.class);
-    assertWithdrawn(nextChange(socket), sam, offer);
+    assertWithdrawn(nextChange(socket), sam, shareRequest);
   }
 
   @Test
@@ -642,13 +663,13 @@ class NotificationsSubscriptionIT extends AbstractIntegrationTest {
           + " when deleting a Profile dismisses what was said about it and its shares")
   void shouldDeliverOneChangeToEachRecipientWhenDeletingAProfileDismissesWhatWasSaidAboutIt() {
     var kai = kai();
-    var ended = steps.accept(riverside, steps.offer(sam, kai, riverside));
+    var ended = steps.accept(riverside, steps.requestShare(sam, kai, riverside));
     sharing.endProfileShare(authTestSupport.identityOf(riversideAdmin), ended.getId());
-    steps.offer(sam, kai, riverside);
+    steps.requestShare(sam, kai, riverside);
     var samsLost = idsOf(sam);
     var adminsLost = idsOf(riversideAdmin);
     var serverAdmin = track(authTestSupport.createAdminIdentity());
-    var offeringSide = subscribedSocket(authTestSupport.accountBearer(sam));
+    var profileSide = subscribedSocket(authTestSupport.accountBearer(sam));
     var householdSide = subscribedSocket(authTestSupport.accountBearer(riversideAdmin));
 
     var outcome =
@@ -656,10 +677,10 @@ class NotificationsSubscriptionIT extends AbstractIntegrationTest {
             authTestSupport.freshIdentityOf(serverAdmin), kai.getId(), "a duplicate");
 
     assertThat(outcome).isInstanceOf(Outcome.Accepted.class);
-    assertDismissed(nextChange(offeringSide), samsLost);
+    assertDismissed(nextChange(profileSide), samsLost);
     assertDismissed(nextChange(householdSide), adminsLost);
     var sentinel = tellSentinel(sam, riversideAdmin);
-    assertThat(changedId(nextChange(offeringSide)))
+    assertThat(changedId(nextChange(profileSide)))
         .isEqualTo(sentinel.get(accountOf(sam)).toString());
     assertThat(changedId(nextChange(householdSide)))
         .isEqualTo(sentinel.get(accountOf(riversideAdmin)).toString());
@@ -667,14 +688,14 @@ class NotificationsSubscriptionIT extends AbstractIntegrationTest {
 
   @Test
   @DisplayName(
-      "Should push no Share ended news, only the dismissal of what the offering side was told, when"
-          + " deleting a Household ends its shares")
+      "Should push no Share ended news, only the dismissal of what the Profile's side was told,"
+          + " when deleting a Household ends its shares")
   void shouldPushNoShareEndedNewsWhenDeletingAHouseholdEndsItsShares() {
     var lakeside = track(authTestSupport.createIdentity());
-    var share = steps.accept(lakeside, steps.offer(sam, kai(), lakeside));
+    var share = steps.accept(lakeside, steps.requestShare(sam, kai(), lakeside));
     var told = requestFor(sam, share).id().toString();
     var serverAdmin = track(authTestSupport.createAdminIdentity());
-    var offeringSide = subscribedSocket(authTestSupport.accountBearer(sam));
+    var profileSide = subscribedSocket(authTestSupport.accountBearer(sam));
 
     var outcome =
         householdDeletion.transferLastAccountAndDeleteHousehold(
@@ -686,9 +707,9 @@ class NotificationsSubscriptionIT extends AbstractIntegrationTest {
                 .build());
 
     assertThat(outcome).isInstanceOf(Outcome.Accepted.class);
-    assertDismissed(nextChange(offeringSide), List.of(told));
+    assertDismissed(nextChange(profileSide), List.of(told));
     var sentinel = tellSentinel(sam);
-    assertThat(changedId(nextChange(offeringSide)))
+    assertThat(changedId(nextChange(profileSide)))
         .isEqualTo(sentinel.get(accountOf(sam)).toString());
   }
 
@@ -698,11 +719,11 @@ class NotificationsSubscriptionIT extends AbstractIntegrationTest {
           + " deleting a Profile ends its shares")
   void shouldPushNoShareEndedNewsWhenDeletingAProfileEndsItsShares() {
     var kai = kai();
-    var share = steps.accept(riverside, steps.offer(sam, kai, riverside));
-    var toldOfferingSide = requestFor(sam, share).id().toString();
+    var share = steps.accept(riverside, steps.requestShare(sam, kai, riverside));
+    var toldProfileSide = requestFor(sam, share).id().toString();
     var toldHouseholdSide = requestFor(riversideAdmin, share).id().toString();
     var serverAdmin = track(authTestSupport.createAdminIdentity());
-    var offeringSide = subscribedSocket(authTestSupport.accountBearer(sam));
+    var profileSide = subscribedSocket(authTestSupport.accountBearer(sam));
     var householdSide = subscribedSocket(authTestSupport.accountBearer(riversideAdmin));
 
     var outcome =
@@ -710,10 +731,10 @@ class NotificationsSubscriptionIT extends AbstractIntegrationTest {
             authTestSupport.freshIdentityOf(serverAdmin), kai.getId(), "a duplicate");
 
     assertThat(outcome).isInstanceOf(Outcome.Accepted.class);
-    assertDismissed(nextChange(offeringSide), List.of(toldOfferingSide));
+    assertDismissed(nextChange(profileSide), List.of(toldProfileSide));
     assertDismissed(nextChange(householdSide), List.of(toldHouseholdSide));
     var sentinel = tellSentinel(sam, riversideAdmin);
-    assertThat(changedId(nextChange(offeringSide)))
+    assertThat(changedId(nextChange(profileSide)))
         .isEqualTo(sentinel.get(accountOf(sam)).toString());
     assertThat(changedId(nextChange(householdSide)))
         .isEqualTo(sentinel.get(accountOf(riversideAdmin)).toString());
@@ -726,7 +747,7 @@ class NotificationsSubscriptionIT extends AbstractIntegrationTest {
   void shouldDeliverOneShareEndedNewsToAnAccountOnBothSidesWhenAServerAdminEndsTheShare()
       throws Exception {
     var ollie = steps.profileManagedBy("Ollie", sam, sam, riversideAdmin);
-    var share = steps.accept(riverside, steps.offer(sam, ollie, riverside));
+    var share = steps.accept(riverside, steps.requestShare(sam, ollie, riverside));
     var serverAdmin = track(authTestSupport.createAdminIdentity());
     var bothSides = subscribedSocket(authTestSupport.accountBearer(riversideAdmin));
 
@@ -746,8 +767,8 @@ class NotificationsSubscriptionIT extends AbstractIntegrationTest {
   @DisplayName(
       "Should deliver the dismissal of its waiting request when a HouseholdAdmin is demoted")
   void shouldDeliverTheDismissalWhenAHouseholdAdminIsDemoted() {
-    var offer = steps.offer(sam, kai(), riverside);
-    var request = requestFor(riversideAdmin, offer);
+    var shareRequest = steps.requestShare(sam, kai(), riverside);
+    var request = requestFor(riversideAdmin, shareRequest);
     var serverAdmin = track(authTestSupport.createAdminIdentity());
     var socket = subscribedSocket(authTestSupport.accountBearer(riversideAdmin));
 
@@ -760,7 +781,7 @@ class NotificationsSubscriptionIT extends AbstractIntegrationTest {
     assertThat(changedId(dismissed)).isEqualTo(request.id().toString());
     assertThat(isRemoved(onlyChange(dismissed))).isTrue();
     assertThat(dismissed.path("unreadNotificationCount").asInt()).isZero();
-    assertThat(requestFor(riverside, offer).resolution()).isEmpty();
+    assertThat(requestFor(riverside, shareRequest).resolution()).isEmpty();
   }
 
   @Test
@@ -768,8 +789,8 @@ class NotificationsSubscriptionIT extends AbstractIntegrationTest {
       "Should deliver the dismissal of its waiting request when a HouseholdAdmin's Account moves to"
           + " another Household")
   void shouldDeliverTheDismissalWhenAHouseholdAdminsAccountMovesToAnotherHousehold() {
-    var offer = steps.offer(sam, kai(), riverside);
-    var request = requestFor(riversideAdmin, offer);
+    var shareRequest = steps.requestShare(sam, kai(), riverside);
+    var request = requestFor(riversideAdmin, shareRequest);
     var serverAdmin = track(authTestSupport.createAdminIdentity());
     var socket = subscribedSocket(authTestSupport.accountBearer(riversideAdmin));
 
@@ -788,7 +809,7 @@ class NotificationsSubscriptionIT extends AbstractIntegrationTest {
     assertThat(changedId(dismissed)).isEqualTo(request.id().toString());
     assertThat(isRemoved(onlyChange(dismissed))).isTrue();
     assertThat(dismissed.path("unreadNotificationCount").asInt()).isZero();
-    assertThat(requestFor(riverside, offer).resolution()).isEmpty();
+    assertThat(requestFor(riverside, shareRequest).resolution()).isEmpty();
   }
 
   @Test
@@ -1057,9 +1078,10 @@ class NotificationsSubscriptionIT extends AbstractIntegrationTest {
           + " news read")
   void shouldDeliverTheMarkToEveryOpenSocketOfTheAccountWhenItsRecipientMarksTheNewsRead()
       throws Exception {
-    var offer = steps.offer(sam, steps.profileManagedBy("Kai", sam, sam, theo), riverside);
-    steps.accept(riverside, offer);
-    var news = requestFor(theo, offer);
+    var shareRequest =
+        steps.requestShare(sam, steps.profileManagedBy("Kai", sam, sam, theo), riverside);
+    steps.accept(riverside, shareRequest);
+    var news = requestFor(theo, shareRequest);
     var phone = subscribedSocket(authTestSupport.accountBearer(theo));
     var laptop = subscribedSocket(authTestSupport.accountBearer(theo));
 
@@ -1135,9 +1157,9 @@ class NotificationsSubscriptionIT extends AbstractIntegrationTest {
   @Test
   @DisplayName("Should deliver nothing when the recipient marks a request that was decided")
   void shouldDeliverNothingWhenTheRecipientMarksARequestThatWasDecided() throws Exception {
-    var offer = steps.offer(sam, kai(), riverside);
-    sharing.declineProfileShare(authTestSupport.identityOf(riverside), offer.getId());
-    var decided = requestFor(riversideAdmin, offer);
+    var shareRequest = steps.requestShare(sam, kai(), riverside);
+    sharing.declineProfileShare(authTestSupport.identityOf(riverside), shareRequest.getId());
+    var decided = requestFor(riversideAdmin, shareRequest);
     var socket = subscribedSocket(authTestSupport.accountBearer(riversideAdmin));
 
     markRead(riversideAdmin, decided);
@@ -1256,8 +1278,8 @@ class NotificationsSubscriptionIT extends AbstractIntegrationTest {
 
   @Test
   @DisplayName(
-      "Should null the placements with an error at their path when a newer server instance stored the"
-          + " Notification with a kind this one does not know")
+      "Should null the placements with an error at their path when a newer server instance stored"
+          + " the Notification with a kind this one does not know")
   void shouldNullThePlacementsWithAnErrorWhenANewerServerInstanceStoredAKindThisOneDoesNotKnow() {
     var socket = subscribedSocket(authTestSupport.accountBearer(theo));
 
@@ -1348,10 +1370,14 @@ class NotificationsSubscriptionIT extends AbstractIntegrationTest {
     assertMatchesAFreshQuery(change, recipient);
   }
 
-  /** The recipient's news that Riverside accepted an offer of a new Profile that Theo manages. */
+  /**
+   * The recipient's news that Riverside accepted a share request for a new Profile that Theo
+   * manages.
+   */
   private Row newsFor(TestIdentity recipient, String profileName) {
-    var offer = steps.offer(sam, steps.profileManagedBy(profileName, sam, sam, theo), riverside);
-    return requestFor(recipient, steps.accept(riverside, offer));
+    var shareRequest =
+        steps.requestShare(sam, steps.profileManagedBy(profileName, sam, sam, theo), riverside);
+    return requestFor(recipient, steps.accept(riverside, shareRequest));
   }
 
   private void markRead(TestIdentity reader, Row... notifications) throws Exception {
@@ -1419,12 +1445,13 @@ class NotificationsSubscriptionIT extends AbstractIntegrationTest {
   }
 
   /**
-   * The change resolves the recipient's request about the offer as withdrawn, as a fresh query
-   * reads it.
+   * The change resolves the recipient's Notification request about the share request as withdrawn,
+   * as a fresh query reads it.
    */
-  private void assertWithdrawn(JsonNode change, TestIdentity recipient, ProfileHouseholdShare offer)
+  private void assertWithdrawn(
+      JsonNode change, TestIdentity recipient, ProfileHouseholdShare shareRequest)
       throws Exception {
-    assertThat(changedId(change)).isEqualTo(requestFor(recipient, offer).id().toString());
+    assertThat(changedId(change)).isEqualTo(requestFor(recipient, shareRequest).id().toString());
     assertThat(nodeOf(change).path("resolution").asString()).isEqualTo("WITHDRAWN");
     assertMatchesAFreshQuery(change, recipient);
   }

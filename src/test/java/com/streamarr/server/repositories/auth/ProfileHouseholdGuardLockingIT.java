@@ -72,8 +72,10 @@ class ProfileHouseholdGuardLockingIT extends AbstractIntegrationTest {
   }
 
   @Test
-  @DisplayName("Should exclusively lock an explicit reoffer Household when a Profile transitions")
-  void shouldExclusivelyLockExplicitReofferHouseholdWhenProfileTransitions() throws Exception {
+  @DisplayName(
+      "Should exclusively lock an explicit Household to request again when a Profile transitions")
+  void shouldExclusivelyLockExplicitHouseholdToRequestAgainWhenProfileTransitions()
+      throws Exception {
     var source = identity(authTestSupport.createAdminIdentity());
     var target = identity(authTestSupport.createIdentity());
 

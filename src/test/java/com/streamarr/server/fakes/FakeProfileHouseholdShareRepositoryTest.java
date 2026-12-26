@@ -36,8 +36,9 @@ class FakeProfileHouseholdShareRepositoryTest {
   // values must sort LOW before HIGH.
   @Test
   @DisplayName(
-      "Should order tied offers by PostgreSQL uuid byte order when ids straddle the signed boundary")
-  void shouldOrderTiedOffersByPostgresUuidByteOrderWhenIdsStraddleSignedBoundary() {
+      "Should order tied share requests by PostgreSQL uuid byte order when ids straddle the signed"
+          + " boundary")
+  void shouldOrderTiedShareRequestsByPostgresUuidByteOrderWhenIdsStraddleSignedBoundary() {
     var householdId = UUID.randomUUID();
     for (var id : List.of(HIGH, LOW)) {
       var share =
@@ -62,12 +63,12 @@ class FakeProfileHouseholdShareRepositoryTest {
   }
 
   @Test
-  @DisplayName("Should preserve expiry when invalidating offers from a former manager")
-  void shouldPreserveExpiryWhenInvalidatingOffersFromFormerManager() {
+  @DisplayName("Should preserve expiry when invalidating share requests from a former manager")
+  void shouldPreserveExpiryWhenInvalidatingShareRequestsFromFormerManager() {
     var now = Instant.parse("2026-08-21T12:00:00Z");
     var profileId = UUID.randomUUID();
     var requesterAccountId = UUID.randomUUID();
-    var expiredOffer =
+    var expiredShareRequest =
         fake.save(
             ProfileHouseholdShare.builder()
                 .profileId(profileId)
@@ -78,22 +79,22 @@ class FakeProfileHouseholdShareRepositoryTest {
                 .build());
 
     fake.invalidatePendingByProfileIdAndRequesterAccountId(
-        profileId, requesterAccountId, "offerer left", now);
+        profileId, requesterAccountId, "requester left", now);
 
-    assertThat(expiredOffer)
-        .satisfies(offer -> {
-          assertThat(offer.getStatus()).isEqualTo(ProfileShareStatus.EXPIRED);
-          assertThat(offer.getDecidedAt()).isEqualTo(now);
-          assertThat(offer.getLastModifiedOn()).isEqualTo(now);
-          assertThat(offer.getInvalidationReason()).isEmpty();
+    assertThat(expiredShareRequest)
+        .satisfies(shareRequest -> {
+          assertThat(shareRequest.getStatus()).isEqualTo(ProfileShareStatus.EXPIRED);
+          assertThat(shareRequest.getDecidedAt()).isEqualTo(now);
+          assertThat(shareRequest.getLastModifiedOn()).isEqualTo(now);
+          assertThat(shareRequest.getInvalidationReason()).isEmpty();
         });
   }
 
   @Test
-  @DisplayName("Should leave an offer as stored when invalidating it after its time ran out")
-  void shouldLeaveOfferAsStoredWhenInvalidatingItAfterItsTimeRanOut() {
+  @DisplayName("Should leave a share request as stored when invalidating it after its time ran out")
+  void shouldLeaveShareRequestAsStoredWhenInvalidatingItAfterItsTimeRanOut() {
     var now = Instant.parse("2026-08-21T12:00:00Z");
-    var lapsedOffer =
+    var expiredShareRequest =
         fake.save(
             ProfileHouseholdShare.builder()
                 .profileId(UUID.randomUUID())
@@ -103,10 +104,10 @@ class FakeProfileHouseholdShareRepositoryTest {
                 .expiresAt(now)
                 .build());
 
-    var invalidated = fake.tryInvalidatePending(lapsedOffer.getId(), "offerer left", now);
+    var invalidated = fake.tryInvalidatePending(expiredShareRequest.getId(), "requester left", now);
 
     assertThat(invalidated).isEmpty();
-    assertThat(lapsedOffer.getStatus()).isEqualTo(ProfileShareStatus.PENDING);
-    assertThat(lapsedOffer.getInvalidationReason()).isEmpty();
+    assertThat(expiredShareRequest.getStatus()).isEqualTo(ProfileShareStatus.PENDING);
+    assertThat(expiredShareRequest.getInvalidationReason()).isEmpty();
   }
 }

@@ -61,7 +61,7 @@ public class ProfileCastSupport {
     });
   }
 
-  /** Makes the Profile available in the host's Household, as an accepted offer does. */
+  /** Makes the Profile available in the host's Household, as an accepted share request does. */
   public void makeAvailable(Profile profile, TestIdentity host) {
     transactionTemplate.executeWithoutResult(_ ->
         shareRepository.saveAndFlush(

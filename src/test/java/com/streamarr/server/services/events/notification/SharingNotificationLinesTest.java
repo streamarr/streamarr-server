@@ -42,27 +42,27 @@ class SharingNotificationLinesTest {
     return Stream.of(
         Arguments.of(
             "a waiting request",
-            offered(Optional.empty()),
+            requested(Optional.empty()),
             WAITING,
             "Review the request to share the Profile “Kai” with your Household."),
         Arguments.of(
             "an accepted request",
-            offered(Optional.of(ProfileShareAnswer.ACCEPTED)),
+            requested(Optional.of(ProfileShareAnswer.ACCEPTED)),
             Optional.of(RequestResolution.DECIDED),
             "The request to share the Profile “Kai” with your Household was accepted."),
         Arguments.of(
             "a declined request",
-            offered(Optional.of(ProfileShareAnswer.DECLINED)),
+            requested(Optional.of(ProfileShareAnswer.DECLINED)),
             Optional.of(RequestResolution.DECIDED),
             "The request to share the Profile “Kai” with your Household was declined."),
         Arguments.of(
             "a canceled request",
-            offered(Optional.empty()),
+            requested(Optional.empty()),
             Optional.of(RequestResolution.WITHDRAWN),
             "The request to share the Profile “Kai” with your Household was canceled."),
         Arguments.of(
             "an expired request",
-            offered(Optional.empty()),
+            requested(Optional.empty()),
             Optional.of(RequestResolution.EXPIRED),
             "The request to share the Profile “Kai” with your Household expired."),
         Arguments.of(
@@ -201,7 +201,7 @@ class SharingNotificationLinesTest {
     return new ProfileShareEndedSnapshot("Kai", "Riverside", reader, endedBy);
   }
 
-  private static ProfileShareRequestedSnapshot offered(Optional<ProfileShareAnswer> answer) {
+  private static ProfileShareRequestedSnapshot requested(Optional<ProfileShareAnswer> answer) {
     return new ProfileShareRequestedSnapshot("Kai", answer);
   }
 }

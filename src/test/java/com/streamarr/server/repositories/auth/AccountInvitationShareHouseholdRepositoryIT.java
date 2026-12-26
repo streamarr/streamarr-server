@@ -19,7 +19,7 @@ import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.transaction.annotation.Transactional;
 
 @Tag("IntegrationTest")
-@DisplayName("Account Invitation Reoffer Repository Integration Tests")
+@DisplayName("Account Invitation Share Household Repository Integration Tests")
 @Transactional
 class AccountInvitationShareHouseholdRepositoryIT extends AbstractIntegrationTest {
 
@@ -28,32 +28,32 @@ class AccountInvitationShareHouseholdRepositoryIT extends AbstractIntegrationTes
   @Autowired private AccountInvitationShareHouseholdRepository shareHouseholdRepository;
 
   @Test
-  @DisplayName("Should reject a duplicate Household when saving invitation reoffers")
-  void shouldRejectDuplicateHouseholdWhenSavingInvitationReoffers() {
+  @DisplayName("Should reject a duplicate Household when saving an invitation's share Households")
+  void shouldRejectDuplicateHouseholdWhenSavingAnInvitationsShareHouseholds() {
     var household =
         householdRepository.saveAndFlush(HouseholdFixture.defaultHouseholdBuilder().build());
     var invitation =
         invitationRepository.saveAndFlush(
             AccountInvitationFixture.pendingInvitationBuilder()
-                .recipientEmail("reoffer-constraint@example.com")
+                .recipientEmail("share request-constraint@example.com")
                 .householdId(household.getId())
                 .householdName(household.getName())
                 .householdRole(HouseholdRole.MEMBER)
                 .profileName("Joe")
                 .profileKind(ProfileKind.ADULT)
                 .expiresAt(Instant.now().plusSeconds(3600))
-                .publicId("reoffer-constraint")
+                .publicId("share request-constraint")
                 .build());
-    shareHouseholdRepository.saveAndFlush(reoffer(invitation, household));
-    var duplicateReoffer = reoffer(invitation, household);
+    shareHouseholdRepository.saveAndFlush(shareHousehold(invitation, household));
+    var duplicate = shareHousehold(invitation, household);
 
-    assertThatThrownBy(() -> shareHouseholdRepository.saveAndFlush(duplicateReoffer))
+    assertThatThrownBy(() -> shareHouseholdRepository.saveAndFlush(duplicate))
         .isInstanceOf(DataIntegrityViolationException.class)
         .rootCause()
         .hasMessageContaining("uq_account_invitation_share_household_household");
   }
 
-  private static AccountInvitationShareHousehold reoffer(
+  private static AccountInvitationShareHousehold shareHousehold(
       AccountInvitation invitation, Household household) {
     return AccountInvitationShareHousehold.builder()
         .invitationId(invitation.getId())

@@ -152,8 +152,8 @@ class ProfileManagerInvitationLifecycleTest {
 
   @Test
   @DisplayName(
-      "Should announce the expiry when an invalidation for its Account finds the invitation lapsed")
-  void shouldAnnounceTheExpiryWhenAnInvalidationForItsAccountFindsTheInvitationLapsed() {
+      "Should announce the expiry when an invalidation for its Account finds the invitation expired")
+  void shouldAnnounceTheExpiryWhenAnInvalidationForItsAccountFindsTheInvitationExpired() {
     var lapsed = invitations.save(pending().expiresAt(NOW.minusSeconds(1)).build());
 
     lifecycle.invalidatePendingForItsAccountByProfileId(

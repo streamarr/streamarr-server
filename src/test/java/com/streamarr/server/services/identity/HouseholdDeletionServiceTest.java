@@ -301,9 +301,9 @@ class HouseholdDeletionServiceTest {
   }
 
   @Test
-  @DisplayName("Should announce each offer into the Household as withdrawn when deleting it")
-  void shouldAnnounceEachOfferIntoTheHouseholdAsWithdrawnWhenDeletingIt() {
-    var offer =
+  @DisplayName("Should announce each share request to the Household as withdrawn when deleting it")
+  void shouldAnnounceEachShareRequestToTheHouseholdAsWithdrawnWhenDeletingIt() {
+    var shareRequest =
         shares.save(
             ProfileHouseholdShare.builder()
                 .profileId(UUID.randomUUID())
@@ -314,14 +314,15 @@ class HouseholdDeletionServiceTest {
 
     deleteEmptyHousehold("closing shop");
 
-    // The offer is withdrawn before it is deleted with the Household, so that is how it ends.
+    // The share request is withdrawn before it is deleted with the Household, so that is how it
+    // ends.
     assertThat(shareEvents.getEventsOfType(ProfileShareChangedEvent.class))
         .filteredOn(ProfileShareChangedEvent::stoppedBeingLive)
         .extracting(ProfileShareChangedEvent::share)
         .containsExactly(
             ChangedShare.builder()
-                .shareId(offer.getId())
-                .profileId(offer.getProfileId())
+                .shareId(shareRequest.getId())
+                .profileId(shareRequest.getProfileId())
                 .householdId(doomed.getId())
                 .status(ProfileShareStatus.INVALIDATED)
                 .expiresAt(Optional.of(NOW.plusSeconds(3600)))
@@ -330,7 +331,8 @@ class HouseholdDeletionServiceTest {
 
   @Test
   @DisplayName(
-      "Should transfer the final Account with its Personal Profile when transfer-and-delete is requested")
+      "Should transfer the final Account with its Personal Profile when transfer-and-delete is"
+          + " requested")
   void shouldTransferFinalAccountWithPersonalProfileWhenTransferAndDeleteIsRequested() {
     var lastResident = residentOf(doomed, HouseholdRole.ADMIN);
 
@@ -415,8 +417,9 @@ class HouseholdDeletionServiceTest {
           + " kept there")
   void shouldAnnounceEarlierShareIntoDestinationWhenFinalAccountsProfileIsKeptThere() {
     var lastResident = residentOf(doomed, HouseholdRole.ADMIN);
-    // Nothing writes the declined offer, yet the Profile stops being a visitor there.
-    var declinedOffer =
+    // Nothing writes the declined share request, yet the Profile stops being a visiting Profile
+    // there.
+    var declinedShareRequest =
         shares.save(
             ProfileHouseholdShare.builder()
                 .profileId(lastResident.getPersonalProfileId())
@@ -431,7 +434,7 @@ class HouseholdDeletionServiceTest {
 
     assertThat(shareEvents.getEventsOfType(ProfileShareChangedEvent.class))
         .extracting(ProfileShareChangedEvent::share)
-        .contains(ChangedShare.of(declinedOffer));
+        .contains(ChangedShare.of(declinedShareRequest));
   }
 
   @Test
@@ -446,18 +449,18 @@ class HouseholdDeletionServiceTest {
                 .build());
     shares.share(refugeAnchor.getPersonalProfileId(), doomed.getId(), false);
 
-    var preflight = service.deletionPreview(identity(), doomed.getId()).orElseThrow();
+    var preview = service.deletionPreview(identity(), doomed.getId()).orElseThrow();
 
-    assertThat(preflight.accountCount()).isEqualTo(1);
-    assertThat(preflight.unlinkedProfiles())
+    assertThat(preview.accountCount()).isEqualTo(1);
+    assertThat(preview.unlinkedProfiles())
         .containsExactly(
             new HouseholdDeletionService.DoomedProfileDetails(unlinked.getId(), "Unlinked"));
-    assertThat(preflight.visitingProfileCount()).isEqualTo(1);
+    assertThat(preview.visitingProfileCount()).isEqualTo(1);
   }
 
   @Test
-  @DisplayName("Should hide deletion preflight when the caller may not view the Household")
-  void shouldHideDeletionPreflightWhenCallerMayNotViewHousehold() {
+  @DisplayName("Should hide deletion preview when the caller may not view the Household")
+  void shouldHideDeletionPreviewWhenCallerMayNotViewHousehold() {
     authorization.denyAll();
     assertThat(service.deletionPreview(identity(), doomed.getId())).isEmpty();
   }
@@ -527,8 +530,8 @@ class HouseholdDeletionServiceTest {
   }
 
   @Test
-  @DisplayName("Should fail closed when deletion preflight authorization is unavailable")
-  void shouldFailClosedWhenDeletionPreflightAuthorizationIsUnavailable() {
+  @DisplayName("Should fail closed when deletion preview authorization is unavailable")
+  void shouldFailClosedWhenDeletionPreviewAuthorizationIsUnavailable() {
     authorization.failWith(Decision.FailureCause.ENGINE_FAILURE);
     var identity = identity();
     var householdId = doomed.getId();

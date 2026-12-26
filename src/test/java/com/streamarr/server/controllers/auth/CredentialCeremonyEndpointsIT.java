@@ -248,7 +248,8 @@ class CredentialCeremonyEndpointsIT extends AbstractIntegrationTest {
 
   @Test
   @DisplayName(
-      "Should promote exactly one invitation when invitations are accepted concurrently into an empty Household")
+      "Should promote exactly one invitation when invitations are accepted concurrently into an"
+          + " empty Household")
   void shouldPromoteExactlyOneInvitationWhenAcceptedConcurrentlyIntoEmptyHousehold()
       throws Exception {
     var household =
@@ -896,7 +897,8 @@ class CredentialCeremonyEndpointsIT extends AbstractIntegrationTest {
 
   @Test
   @DisplayName(
-      "Should require reauthentication and audit the successful request when a password reset is issued")
+      "Should require reauthentication and audit the successful request when a password reset is"
+          + " issued")
   void shouldRequireCeremonyAndAuditWinnerWhenPasswordResetIsIssued() throws Exception {
     var target = authTestSupport.createIdentity();
     try {
@@ -995,7 +997,8 @@ class CredentialCeremonyEndpointsIT extends AbstractIntegrationTest {
 
   @Test
   @DisplayName(
-      "Should replace the pending invitation when the same email is invited again with different case")
+      "Should replace the pending invitation when the same email is invited again with different"
+          + " case")
   void shouldReplacePendingInvitationWhenSameEmailIsInvitedAgainWithDifferentCase()
       throws Exception {
     var first = issueInvitation("invitee@example.com");
@@ -1150,9 +1153,10 @@ class CredentialCeremonyEndpointsIT extends AbstractIntegrationTest {
 
   @Test
   @DisplayName(
-      "Should link the Profile, end visits, reoffer, and invalidate manager invitations when a LINK invitation is accepted")
+      "Should link the Profile, end visits, request shares again, and invalidate manager"
+          + " invitations when a LINK invitation is accepted")
   void
-      shouldLinkProfileEndVisitsReofferAndInvalidateManagerInvitationsWhenLinkInvitationIsAccepted()
+      shouldLinkProfileEndVisitsRequestSharesAgainAndInvalidateManagerInvitationsWhenLinkInvitationIsAccepted()
           throws Exception {
     var previousHost = authTestSupport.createIdentity();
     try {
@@ -1227,12 +1231,12 @@ class CredentialCeremonyEndpointsIT extends AbstractIntegrationTest {
       assertThat(visits)
           .extracting(ProfileHouseholdShare::getStatus)
           .containsExactlyInAnyOrder(ProfileShareStatus.ENDED, ProfileShareStatus.PENDING);
-      var reoffered =
+      var requestedAgain =
           visits.stream()
               .filter(share -> share.getStatus() == ProfileShareStatus.PENDING)
               .findFirst()
               .orElseThrow();
-      assertThat(reoffered.getRequestedByAccountId()).isEqualTo(linkedAccount.getId());
+      assertThat(requestedAgain.getRequestedByAccountId()).isEqualTo(linkedAccount.getId());
       assertThat(
               managerInvitationRepository
                   .findById(managerInvitation.getId())

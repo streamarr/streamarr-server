@@ -185,9 +185,9 @@ com.streamarr.server.services.identity.HouseholdDeletionEffectsIT	1.96
 com.streamarr.server.services.identity.HouseholdDeletionServiceIT	0.46
 com.streamarr.server.services.identity.HouseholdDevicesPagedListIT	0.55
 com.streamarr.server.services.identity.HouseholdEsnBlocksPagedListIT	0.57
+com.streamarr.server.services.identity.HouseholdSharesPagedListIT	0.97
 com.streamarr.server.services.identity.HouseholdsPagedListIT	0.41
 com.streamarr.server.services.identity.LifecycleConcurrencyIT	2.37
-com.streamarr.server.services.identity.PendingShareOffersPagedListIT	0.97
 com.streamarr.server.services.identity.PlaybackAuthorizationServiceIT	0.62
 com.streamarr.server.services.identity.ProfileActivityPagedListIT	0.83
 com.streamarr.server.services.identity.ProfileAdministrationConcurrencyIT	0.92

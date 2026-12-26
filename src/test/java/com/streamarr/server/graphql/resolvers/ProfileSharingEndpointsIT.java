@@ -77,28 +77,28 @@ class ProfileSharingEndpointsIT extends AbstractIntegrationTest {
   @Autowired private DataSource dataSource;
   @Autowired private JdbcTemplate jdbcTemplate;
 
-  private AuthTestSupport.TestIdentity owner;
+  private AuthTestSupport.TestIdentity manager;
   private AuthTestSupport.TestIdentity host;
 
   @BeforeEach
   void setUp() {
     dsl.deleteFrom(SECURITY_AUDIT_EVENT).execute();
-    owner = authTestSupport.createIdentity();
+    manager = authTestSupport.createIdentity();
     host = authTestSupport.createIdentity();
   }
 
   @AfterEach
   void tearDown() {
     authTestSupport.deleteIdentity(host);
-    authTestSupport.deleteIdentity(owner);
+    authTestSupport.deleteIdentity(manager);
   }
 
   @Test
-  @DisplayName("Should make a Profile available when its share offer is accepted")
-  void shouldMakeProfileAvailableWhenShareOfferIsAccepted() throws Exception {
+  @DisplayName("Should make a Profile available when its share request is accepted")
+  void shouldMakeProfileAvailableWhenShareRequestIsAccepted() throws Exception {
     var orphan = managedOrphan();
 
-    var shareId = offer(orphan, host);
+    var shareId = requestShare(orphan, host);
 
     graphql(
             authTestSupport.accountBearer(host),
@@ -127,7 +127,7 @@ class ProfileSharingEndpointsIT extends AbstractIntegrationTest {
     // A Profile can have only one pending or active share per Household.
     var code = authTestSupport.shareCodeFor(host);
     graphql(
-            authTestSupport.accountBearer(owner),
+            authTestSupport.accountBearer(manager),
             """
             mutation { requestProfileShare(input: {profileId: "%s", shareCode: "%s"}) {
               share { id } userErrors { __typename ... on InputMutationError { inputPath } } } }
@@ -140,15 +140,17 @@ class ProfileSharingEndpointsIT extends AbstractIntegrationTest {
         .andExpect(
             jsonPath("$.data.requestProfileShare.userErrors[0].inputPath[0]").value("profileId"));
 
-    // The refused offer rolled back, so it spent nothing: the code still makes another offer.
-    offer(managedOrphan(), code);
+    // The refused share request rolled back, so it spent nothing: the code still admits another
+    // share request.
+    requestShare(managedOrphan(), code);
   }
 
   @Test
-  @DisplayName("Should name the code's Household to the offering side when an offer is made")
-  void shouldNameCodesHouseholdToOfferingSideWhenOfferIsMade() throws Exception {
+  @DisplayName(
+      "Should name the code's Household to the Profile's side when a share request is sent")
+  void shouldNameCodesHouseholdToProfilesSideWhenShareRequestIsSent() throws Exception {
     graphql(
-            authTestSupport.accountBearer(owner),
+            authTestSupport.accountBearer(manager),
             """
             mutation { requestProfileShare(input: {profileId: "%s", shareCode: "%s"}) {
               share { status householdId household { id name } } userErrors { __typename } } }
@@ -167,11 +169,12 @@ class ProfileSharingEndpointsIT extends AbstractIntegrationTest {
 
   @Test
   @DisplayName(
-      "Should keep naming the code's Household to the offering side and never to the Household's"
-          + " HouseholdAdmin when an offer made with a code is declined")
-  void shouldKeepNamingCodesHouseholdToOfferingSideAndNeverToHouseholdAdminWhenOfferIsDeclined()
-      throws Exception {
-    var shareId = offer(managedOrphan(), host);
+      "Should keep naming the code's Household to the Profile's side and never to the Household's"
+          + " HouseholdAdmin when a share request sent with a code is declined")
+  void
+      shouldKeepNamingCodesHouseholdToProfilesSideAndNeverToHouseholdAdminWhenShareRequestIsDeclined()
+          throws Exception {
+    var shareId = requestShare(managedOrphan(), host);
     var hostsList =
         """
         query { householdShares(householdId: "%s") {
@@ -181,10 +184,12 @@ class ProfileSharingEndpointsIT extends AbstractIntegrationTest {
     graphql(authTestSupport.accountBearer(host), hostsList)
         .andExpect(status().isOk())
         .andExpect(jsonPath("$.errors").doesNotExist())
-        .andExpect(jsonPath(offerIn("householdShares", shareId) + ".node.profile.id").isNotEmpty())
+        .andExpect(
+            jsonPath(shareRequestIn("householdShares", shareId) + ".node.profile.id").isNotEmpty())
         .andExpect(
             jsonPath(
-                offerIn("householdShares", shareId) + ".node.household", contains(nullValue())));
+                shareRequestIn("householdShares", shareId) + ".node.household",
+                contains(nullValue())));
 
     graphql(
             authTestSupport.accountBearer(host),
@@ -198,36 +203,37 @@ class ProfileSharingEndpointsIT extends AbstractIntegrationTest {
 
     graphql(authTestSupport.accountBearer(host), hostsList)
         .andExpect(status().isOk())
-        .andExpect(jsonPath(offerIn("householdShares", shareId)).isEmpty());
-    var offered = shareRepository.findById(UUID.fromString(shareId)).orElseThrow();
+        .andExpect(jsonPath(shareRequestIn("householdShares", shareId)).isEmpty());
+    var requested = shareRepository.findById(UUID.fromString(shareId)).orElseThrow();
     graphql(
-            authTestSupport.accountBearer(owner),
+            authTestSupport.accountBearer(manager),
             """
             query { profileShares(profileId: "%s", statuses: [DECLINED]) {
               edges { node { id household { name } } } } }
             """
-                .formatted(offered.getProfileId()))
+                .formatted(requested.getProfileId()))
         .andExpect(status().isOk())
         .andExpect(jsonPath("$.errors").doesNotExist())
         .andExpect(
             jsonPath(
-                offerIn("profileShares", shareId) + ".node.household.name",
+                shareRequestIn("profileShares", shareId) + ".node.household.name",
                 contains(host.household().getName())));
   }
 
-  private static String offerIn(String list, String shareId) {
+  private static String shareRequestIn(String list, String shareId) {
     return "$.data.%s.edges[?(@.node.id == '%s')]".formatted(list, shareId);
   }
 
   @Test
-  @DisplayName("Should refuse an offer, naming no Household, when its code was already spent")
-  void shouldRefuseOfferNamingNoHouseholdWhenItsCodeWasAlreadySpent() throws Exception {
+  @DisplayName(
+      "Should refuse a share request, naming no Household, when its code was already spent")
+  void shouldRefuseShareRequestNamingNoHouseholdWhenItsCodeWasAlreadySpent() throws Exception {
     var code = authTestSupport.shareCodeFor(host);
-    offer(managedOrphan(), code);
+    requestShare(managedOrphan(), code);
 
     var refused =
         graphql(
-                authTestSupport.accountBearer(owner),
+                authTestSupport.accountBearer(manager),
                 """
                 mutation { requestProfileShare(input: {profileId: "%s", shareCode: "%s"}) {
                   share { id }
@@ -258,31 +264,31 @@ class ProfileSharingEndpointsIT extends AbstractIntegrationTest {
   }
 
   @Test
-  @DisplayName("Should refuse an offer as forbidden when a device-bound session makes it")
-  void shouldRefuseOfferAsForbiddenWhenDeviceBoundSessionMakesIt() throws Exception {
+  @DisplayName("Should refuse a share request as forbidden when a device-bound session sends it")
+  void shouldRefuseShareRequestAsForbiddenWhenDeviceBoundSessionSendsIt() throws Exception {
     var code = authTestSupport.shareCodeFor(host);
     graphql(
-            authTestSupport.deviceBoundProfileBearer(owner),
+            authTestSupport.deviceBoundProfileBearer(manager),
             """
             mutation { requestProfileShare(input: {profileId: "%s", shareCode: "%s"}) {
               share { id } userErrors { __typename } } }
             """
-                .formatted(owner.profile().getId(), code))
+                .formatted(manager.profile().getId(), code))
         .andExpect(status().isOk())
         .andExpect(jsonPath("$.errors[0].extensions.code").value("FORBIDDEN"));
 
-    // Nothing was presented, so the code still makes the offer.
-    offer(managedOrphan(), code);
+    // Nothing was presented, so the code still admits the share request.
+    requestShare(managedOrphan(), code);
   }
 
   @Test
-  @DisplayName("Should cancel the older offer when a pending offer is replaced")
-  void shouldCancelOlderOfferWhenPendingOfferIsReplaced() throws Exception {
+  @DisplayName("Should cancel the older share request when a pending share request is replaced")
+  void shouldCancelOlderShareRequestWhenPendingShareRequestIsReplaced() throws Exception {
     var orphan = managedOrphan();
-    var firstShareId = offer(orphan, host);
+    var firstShareId = requestShare(orphan, host);
 
     graphql(
-            authTestSupport.accountBearer(owner),
+            authTestSupport.accountBearer(manager),
             """
             mutation { requestProfileShare(input: {profileId: "%s", shareCode: "%s"}) {
               share { id status } userErrors { __typename } } }
@@ -297,10 +303,10 @@ class ProfileSharingEndpointsIT extends AbstractIntegrationTest {
   }
 
   @Test
-  @DisplayName("Should expire the older offer when an expired offer is replaced")
-  void shouldExpireOlderOfferWhenExpiredOfferIsReplaced() throws Exception {
+  @DisplayName("Should expire the older share request when an expired share request is replaced")
+  void shouldExpireOlderShareRequestWhenExpiredShareRequestIsReplaced() throws Exception {
     var orphan = managedOrphan();
-    var firstShareId = UUID.fromString(offer(orphan, host));
+    var firstShareId = UUID.fromString(requestShare(orphan, host));
     transactionTemplate.executeWithoutResult(_ -> {
       var expired = shareRepository.findById(firstShareId).orElseThrow();
       expired.setExpiresAt(Instant.now().minusSeconds(1));
@@ -308,7 +314,7 @@ class ProfileSharingEndpointsIT extends AbstractIntegrationTest {
     });
 
     graphql(
-            authTestSupport.accountBearer(owner),
+            authTestSupport.accountBearer(manager),
             """
             mutation { requestProfileShare(input: {profileId: "%s", shareCode: "%s"}) {
               share { id status } userErrors { __typename } } }
@@ -323,8 +329,8 @@ class ProfileSharingEndpointsIT extends AbstractIntegrationTest {
   }
 
   @Test
-  @DisplayName("Should invalidate a pending offer when its ServerAdmin loses authority")
-  void shouldInvalidatePendingOfferWhenItsServerAdminLosesAuthority() throws Exception {
+  @DisplayName("Should invalidate a pending share request when its ServerAdmin loses authority")
+  void shouldInvalidatePendingShareRequestWhenItsServerAdminLosesAuthority() throws Exception {
     var orphan = managedOrphan();
     var serverAdmin = authTestSupport.createAdminIdentity();
     try {
@@ -376,9 +382,9 @@ class ProfileSharingEndpointsIT extends AbstractIntegrationTest {
       assertThat(shareRepository.findById(shareId).orElseThrow().getStatus())
           .isEqualTo(ProfileShareStatus.INVALIDATED);
 
-      // A manager who may view the Profile sees why the offer is no longer valid.
+      // A manager who may view the Profile sees why the share request is no longer valid.
       graphql(
-              authTestSupport.accountBearer(owner),
+              authTestSupport.accountBearer(manager),
               """
               query { profileShares(profileId: "%s") {
                 edges { node { id status invalidationReason } } } }
@@ -402,18 +408,18 @@ class ProfileSharingEndpointsIT extends AbstractIntegrationTest {
 
   @Test
   @DisplayName(
-      "Should preserve a pending offer when a demoted ServerAdmin still directly manages the"
-          + " Profile")
-  void shouldPreservePendingOfferWhenDemotedServerAdminStillDirectlyManagesProfile()
+      "Should preserve a pending share request when a demoted ServerAdmin still directly manages"
+          + " the Profile")
+  void shouldPreservePendingShareRequestWhenDemotedServerAdminStillDirectlyManagesProfile()
       throws Exception {
     var orphan = managedOrphan();
     var revoker = authTestSupport.createAdminIdentity();
     try {
       assertThat(
               transactionTemplate.<Boolean>execute(
-                  _ -> userAccountRepository.tryGrantServerAdmin(owner.account().getId())))
+                  _ -> userAccountRepository.tryGrantServerAdmin(manager.account().getId())))
           .isTrue();
-      var shareId = offer(orphan, host);
+      var shareId = requestShare(orphan, host);
 
       graphql(
               authTestSupport.freshAccountBearer(revoker),
@@ -421,7 +427,7 @@ class ProfileSharingEndpointsIT extends AbstractIntegrationTest {
               mutation { revokeServerAdmin(input: {accountId: "%s", reason: "rotation"}) {
                 account { serverAdmin } userErrors { __typename } } }
               """
-                  .formatted(owner.account().getId()))
+                  .formatted(manager.account().getId()))
           .andExpect(status().isOk())
           .andExpect(jsonPath("$.errors").doesNotExist())
           .andExpect(jsonPath("$.data.revokeServerAdmin.account.serverAdmin").value(false))
@@ -444,16 +450,18 @@ class ProfileSharingEndpointsIT extends AbstractIntegrationTest {
   }
 
   @Test
-  @DisplayName("Should preserve expiry when an expired offer's offerer is no longer authorized")
-  void shouldPreserveExpiryWhenExpiredOffersOffererIsNoLongerAuthorized() throws Exception {
+  @DisplayName(
+      "Should preserve expiry when an expired share request's requester is no longer authorized")
+  void shouldPreserveExpiryWhenExpiredShareRequestsRequesterIsNoLongerAuthorized()
+      throws Exception {
     var orphan = managedOrphan();
-    var offerer = authTestSupport.createAdminIdentity();
-    // A ServerAdmin still finds an offer that is over and may decide it.
+    var requester = authTestSupport.createAdminIdentity();
+    // A ServerAdmin still finds a share request that is over and may decide it.
     var decider = authTestSupport.createAdminIdentity();
     try {
       var response =
           graphql(
-                  authTestSupport.accountBearer(offerer),
+                  authTestSupport.accountBearer(requester),
                   """
                   mutation { requestProfileShare(input: {profileId: "%s", shareCode: "%s"}) {
                     share { id status } userErrors { __typename } } }
@@ -476,7 +484,7 @@ class ProfileSharingEndpointsIT extends AbstractIntegrationTest {
                   .asString());
       expire(shareId);
       transactionTemplate.executeWithoutResult(_ -> {
-        var revoked = userAccountRepository.findById(offerer.account().getId()).orElseThrow();
+        var revoked = userAccountRepository.findById(requester.account().getId()).orElseThrow();
         revoked.setServerAdmin(false);
         userAccountRepository.saveAndFlush(revoked);
       });
@@ -499,7 +507,7 @@ class ProfileSharingEndpointsIT extends AbstractIntegrationTest {
       assertThat(stored.getInvalidationReason()).isEmpty();
     } finally {
       authTestSupport.deleteIdentity(decider);
-      authTestSupport.deleteIdentity(offerer);
+      authTestSupport.deleteIdentity(requester);
     }
   }
 
@@ -514,7 +522,7 @@ class ProfileSharingEndpointsIT extends AbstractIntegrationTest {
       // still needs an eligible HouseholdAdmin.
       var serverAdmin = authTestSupport.createAdminIdentity();
       try {
-        var shareId = offer(kid, authTestSupport.shareCodeFor(serverAdmin, empty.getId()));
+        var shareId = requestShare(kid, authTestSupport.shareCodeFor(serverAdmin, empty.getId()));
 
         graphql(
                 authTestSupport.accountBearer(serverAdmin),
@@ -544,23 +552,23 @@ class ProfileSharingEndpointsIT extends AbstractIntegrationTest {
           var profile =
               profileRepository.saveAndFlush(
                   ProfileFixture.defaultProfileBuilder()
-                      .householdId(owner.household().getId())
+                      .householdId(manager.household().getId())
                       .name(host.profile().getName().toUpperCase())
                       .build());
           profileManagerRepository.saveAndFlush(
               ProfileManager.builder()
-                  .accountId(owner.account().getId())
+                  .accountId(manager.account().getId())
                   .profileId(profile.getId())
                   .build());
           shareRepository.saveAndFlush(
               ProfileHouseholdShare.builder()
                   .profileId(profile.getId())
-                  .householdId(owner.household().getId())
+                  .householdId(manager.household().getId())
                   .status(ProfileShareStatus.ACTIVE)
                   .build());
           return profile;
         });
-    var shareId = offer(twin, host);
+    var shareId = requestShare(twin, host);
 
     graphql(
             authTestSupport.accountBearer(host),
@@ -577,12 +585,13 @@ class ProfileSharingEndpointsIT extends AbstractIntegrationTest {
 
   @Test
   @DisplayName(
-      "Should answer a declined offer as missing when the Household it was offered to asks before"
-          + " and after its Profile is deleted")
-  void shouldAnswerDeclinedOfferAsMissingWhenTargetHouseholdAsksBeforeAndAfterItsProfileIsDeleted()
-      throws Exception {
+      "Should answer a declined share request as missing when the Household it was sent to asks"
+          + " before and after its Profile is deleted")
+  void
+      shouldAnswerDeclinedShareRequestAsMissingWhenTargetHouseholdAsksBeforeAndAfterItsProfileIsDeleted()
+          throws Exception {
     var orphan = unsharedManagedProfile();
-    var shareId = offer(orphan, host);
+    var shareId = requestShare(orphan, host);
     graphql(
             authTestSupport.accountBearer(host),
             """
@@ -595,7 +604,7 @@ class ProfileSharingEndpointsIT extends AbstractIntegrationTest {
 
     var whileKept = hostAnswersFor(shareId);
     graphql(
-            authTestSupport.freshAccountBearer(owner),
+            authTestSupport.freshAccountBearer(manager),
             """
             mutation { deleteProfile(input: {profileId: "%s"}) {
               deletedProfileId userErrors { __typename } } }
@@ -619,33 +628,33 @@ class ProfileSharingEndpointsIT extends AbstractIntegrationTest {
           + " it, whether it is live, over, structural or not there at all")
   void shouldAnswerShareAsMissingWhenHouseholdAdminWhoOnlyHostsItsProfileChangesIt()
       throws Exception {
-    var visitor = owner.profile().getId();
+    var visitingProfileId = manager.profile().getId();
     var elsewhere = authTestSupport.createIdentity();
     try {
-      var offered =
+      var requested =
           savedShare(
               ProfileHouseholdShare.builder()
-                  .profileId(visitor)
+                  .profileId(visitingProfileId)
                   .householdId(elsewhere.household().getId())
                   .status(ProfileShareStatus.PENDING)
-                  .requestedByAccountId(owner.account().getId())
+                  .requestedByAccountId(manager.account().getId())
                   .expiresAt(Instant.now().plus(Duration.ofDays(1))));
       var declined =
           savedShare(
               ProfileHouseholdShare.builder()
-                  .profileId(visitor)
+                  .profileId(visitingProfileId)
                   .householdId(elsewhere.household().getId())
                   .status(ProfileShareStatus.DECLINED)
-                  .requestedByAccountId(owner.account().getId()));
+                  .requestedByAccountId(manager.account().getId()));
       savedShare(
           ProfileHouseholdShare.builder()
-              .profileId(visitor)
+              .profileId(visitingProfileId)
               .householdId(host.household().getId())
               .status(ProfileShareStatus.ACTIVE));
       var membership =
           shareRepository
               .findByProfileIdAndHouseholdIdAndStatus(
-                  visitor, owner.household().getId(), ProfileShareStatus.ACTIVE)
+                  visitingProfileId, manager.household().getId(), ProfileShareStatus.ACTIVE)
               .orElseThrow()
               .getId()
               .toString();
@@ -654,7 +663,7 @@ class ProfileSharingEndpointsIT extends AbstractIntegrationTest {
       assertThat(missing).containsOnly("ShareNotFoundError");
       assertThat(
               List.of(
-                  hostAnswersFor(offered), hostAnswersFor(declined), hostAnswersFor(membership)))
+                  hostAnswersFor(requested), hostAnswersFor(declined), hostAnswersFor(membership)))
           .containsOnly(missing);
     } finally {
       authTestSupport.deleteIdentity(elsewhere);
@@ -663,11 +672,12 @@ class ProfileSharingEndpointsIT extends AbstractIntegrationTest {
 
   @Test
   @DisplayName(
-      "Should answer a share as missing when its offerer stopped managing the Profile and cancels"
+      "Should answer a share as missing when its requester stopped managing the Profile and cancels"
           + " it, whether it is active, over or not there at all")
-  void shouldAnswerShareAsMissingWhenOffererWhoStoppedManagingProfileCancelsIt() throws Exception {
+  void shouldAnswerShareAsMissingWhenRequesterWhoStoppedManagingProfileCancelsIt()
+      throws Exception {
     var orphan = managedOrphan();
-    var coManager = authTestSupport.createHouseholdMemberIdentity(owner);
+    var coManager = authTestSupport.createHouseholdMemberIdentity(manager);
     var elsewhere = authTestSupport.createIdentity();
     try {
       transactionTemplate.executeWithoutResult(_ ->
@@ -676,9 +686,9 @@ class ProfileSharingEndpointsIT extends AbstractIntegrationTest {
                   .accountId(coManager.account().getId())
                   .profileId(orphan.getId())
                   .build()));
-      var active = offer(orphan, host);
+      var active = requestShare(orphan, host);
       accept(host, UUID.fromString(active));
-      var ended = offer(orphan, elsewhere);
+      var ended = requestShare(orphan, elsewhere);
       accept(elsewhere, UUID.fromString(ended));
       graphql(
               authTestSupport.accountBearer(elsewhere),
@@ -690,7 +700,7 @@ class ProfileSharingEndpointsIT extends AbstractIntegrationTest {
           .andExpect(status().isOk())
           .andExpect(jsonPath("$.data.endProfileShare.share.status").value("ENDED"));
       graphql(
-              authTestSupport.accountBearer(owner),
+              authTestSupport.accountBearer(manager),
               """
               mutation { relinquishProfileManagement(input: {profileId: "%s"}) {
                 profileId userErrors { __typename } } }
@@ -702,9 +712,9 @@ class ProfileSharingEndpointsIT extends AbstractIntegrationTest {
 
       var answers =
           List.of(
-              answerOf(owner, "cancelProfileShare", active),
-              answerOf(owner, "cancelProfileShare", ended),
-              answerOf(owner, "cancelProfileShare", UUID.randomUUID().toString()));
+              answerOf(manager, "cancelProfileShare", active),
+              answerOf(manager, "cancelProfileShare", ended),
+              answerOf(manager, "cancelProfileShare", UUID.randomUUID().toString()));
 
       assertThat(answers)
           .containsExactly("ShareNotFoundError", "ShareNotFoundError", "ShareNotFoundError");
@@ -763,7 +773,7 @@ class ProfileSharingEndpointsIT extends AbstractIntegrationTest {
   @DisplayName("Should return not-pending when another decision has already won")
   void shouldReturnNotPendingWhenAnotherDecisionAlreadyWon() throws Exception {
     var orphan = managedOrphan();
-    var shareId = offer(orphan, host);
+    var shareId = requestShare(orphan, host);
 
     graphql(
             authTestSupport.accountBearer(host),
@@ -776,7 +786,7 @@ class ProfileSharingEndpointsIT extends AbstractIntegrationTest {
         .andExpect(jsonPath("$.data.declineProfileShare.share.status").value("DECLINED"));
 
     graphql(
-            authTestSupport.accountBearer(owner),
+            authTestSupport.accountBearer(manager),
             """
             mutation { cancelProfileShare(input: {shareId: "%s"}) {
               share { status } userErrors { __typename ... on MutationError { message } } } }
@@ -794,10 +804,10 @@ class ProfileSharingEndpointsIT extends AbstractIntegrationTest {
   }
 
   @Test
-  @DisplayName("Should allow one decision when acceptance and rejection race")
-  void shouldAllowOneDecisionWhenAcceptanceAndRejectionRace() throws Exception {
+  @DisplayName("Should allow one decision when an acceptance and a decline race")
+  void shouldAllowOneDecisionWhenAnAcceptanceAndADeclineRace() throws Exception {
     var orphan = managedOrphan();
-    var shareId = UUID.fromString(offer(orphan, host));
+    var shareId = UUID.fromString(requestShare(orphan, host));
     var bearer = authTestSupport.accountBearer(host);
 
     var responses =
@@ -836,7 +846,7 @@ class ProfileSharingEndpointsIT extends AbstractIntegrationTest {
     assertThat(results).extracting(MutationResult::accepted).containsExactlyInAnyOrder(true, false);
     assertThat(decided).isIn(ProfileShareStatus.ACTIVE, ProfileShareStatus.DECLINED);
     // The loser answers as the share now reads to the Household: an active share that is no longer
-    // pending, or a rejected offer that it no longer sees at all.
+    // pending, or a declined share request that it no longer sees at all.
     assertThat(results)
         .filteredOn(result -> !result.accepted())
         .extracting(MutationResult::errorType)
@@ -852,7 +862,7 @@ class ProfileSharingEndpointsIT extends AbstractIntegrationTest {
           + " share")
   void shouldAnswerShareNotFoundWhenHouseholdAdminsEndLosesToAnotherEnd() throws Exception {
     var orphan = managedOrphan();
-    var shareId = UUID.fromString(offer(orphan, host));
+    var shareId = UUID.fromString(requestShare(orphan, host));
     accept(host, shareId);
     var bearer = authTestSupport.accountBearer(host);
     Callable<String> end =
@@ -884,12 +894,12 @@ class ProfileSharingEndpointsIT extends AbstractIntegrationTest {
 
   @Test
   @DisplayName(
-      "Should answer share-not-found when the HouseholdAdmin's rejection waits while the offer is"
-          + " deleted")
-  void shouldAnswerShareNotFoundWhenHouseholdAdminsRejectionWaitsWhileOfferIsDeleted()
+      "Should answer share-not-found when the HouseholdAdmin's decline waits while the share"
+          + " request is deleted")
+  void shouldAnswerShareNotFoundWhenHouseholdAdminsDeclineWaitsWhileShareRequestIsDeleted()
       throws Exception {
     var orphan = managedOrphan();
-    var shareId = UUID.fromString(offer(orphan, host));
+    var shareId = UUID.fromString(requestShare(orphan, host));
     var bearer = authTestSupport.accountBearer(host);
 
     var response =
@@ -921,7 +931,7 @@ class ProfileSharingEndpointsIT extends AbstractIntegrationTest {
   void shouldAnswerShareNotFoundWhenUnrelatedAccountsAcceptanceWaitsWhileProfileIsDeleted()
       throws Exception {
     var orphan = managedOrphan();
-    var shareId = offer(orphan, host);
+    var shareId = requestShare(orphan, host);
     var stranger = authTestSupport.createIdentity();
     try {
       var bearer = authTestSupport.accountBearer(stranger);
@@ -957,18 +967,18 @@ class ProfileSharingEndpointsIT extends AbstractIntegrationTest {
       "Should clear visitor context and preserve membership-required shares when a visit ends")
   void shouldClearVisitorContextAndPreserveMembershipRequiredSharesWhenVisitEnds()
       throws Exception {
-    // The owner's Personal Profile visits the host's Household.
+    // The manager's Personal Profile visits the host's Household.
     var visitShareId =
         transactionTemplate.execute(_ ->
             shareRepository
                 .saveAndFlush(
                     ProfileHouseholdShare.builder()
-                        .profileId(owner.profile().getId())
+                        .profileId(manager.profile().getId())
                         .householdId(host.household().getId())
                         .status(ProfileShareStatus.ACTIVE)
                         .build())
                 .getId());
-    var session = owner.session();
+    var session = manager.session();
     session.setContextHouseholdId(host.household().getId());
     authSessionRepository.saveAndFlush(session);
 
@@ -986,7 +996,7 @@ class ProfileSharingEndpointsIT extends AbstractIntegrationTest {
     // The visitor's session dropped back to the membership Household.
     assertThat(
             authSessionRepository
-                .findById(owner.session().getId())
+                .findById(manager.session().getId())
                 .orElseThrow()
                 .getContextHouseholdId())
         .isNull();
@@ -995,11 +1005,11 @@ class ProfileSharingEndpointsIT extends AbstractIntegrationTest {
     var membershipShareId =
         shareRepository
             .findByProfileIdAndHouseholdIdAndStatus(
-                owner.profile().getId(), owner.household().getId(), ProfileShareStatus.ACTIVE)
+                manager.profile().getId(), manager.household().getId(), ProfileShareStatus.ACTIVE)
             .orElseThrow()
             .getId();
     graphql(
-            authTestSupport.accountBearer(owner),
+            authTestSupport.accountBearer(manager),
             """
             mutation { endProfileShare(input: {shareId: "%s"}) {
               share { status } userErrors { __typename } } }
@@ -1017,7 +1027,7 @@ class ProfileSharingEndpointsIT extends AbstractIntegrationTest {
   @DisplayName("Should forbid ending a share when an unrelated ServerAdmin ends it ordinarily")
   void shouldForbidEndingShareWhenUnrelatedServerAdminEndsItOrdinarily() throws Exception {
     var orphan = managedOrphan();
-    var shareId = offer(orphan, host);
+    var shareId = requestShare(orphan, host);
     graphql(
             authTestSupport.accountBearer(host),
             """
@@ -1049,7 +1059,7 @@ class ProfileSharingEndpointsIT extends AbstractIntegrationTest {
       "Should require a fresh ServerAdmin and audit when a share is administratively ended")
   void shouldRequireFreshServerAdminAndAuditWhenShareIsAdministrativelyEnded() throws Exception {
     var orphan = managedOrphan();
-    var shareId = offer(orphan, host);
+    var shareId = requestShare(orphan, host);
     graphql(
             authTestSupport.accountBearer(host),
             """
@@ -1098,7 +1108,7 @@ class ProfileSharingEndpointsIT extends AbstractIntegrationTest {
   @DisplayName("Should audit one winner when two administrative-end requests race")
   void shouldAuditOneWinnerWhenTwoAdministrativelyEndRequestsRace() throws Exception {
     var orphan = managedOrphan();
-    var shareId = UUID.fromString(offer(orphan, host));
+    var shareId = UUID.fromString(requestShare(orphan, host));
     graphql(
             authTestSupport.accountBearer(host),
             """
@@ -1156,10 +1166,10 @@ class ProfileSharingEndpointsIT extends AbstractIntegrationTest {
   }
 
   @Test
-  @DisplayName("Should expose only lock and name facts when the offerer requests a preview")
-  void shouldExposeOnlyLockAndNameFactsWhenOffererRequestsPreview() throws Exception {
+  @DisplayName("Should expose only lock and name facts when the requester requests a preview")
+  void shouldExposeOnlyLockAndNameFactsWhenRequesterRequestsPreview() throws Exception {
     var kid = managedKid();
-    var shareId = offer(kid, host);
+    var shareId = requestShare(kid, host);
     graphql(
             authTestSupport.accountBearer(host),
             """
@@ -1170,14 +1180,14 @@ class ProfileSharingEndpointsIT extends AbstractIntegrationTest {
         .andExpect(status().isOk())
         .andExpect(jsonPath("$.errors").doesNotExist());
 
-    // The owner's unpinned Adult Personal Profile would lock next to the Kid; its name is unique.
+    // The manager's unpinned Adult Personal Profile would lock next to the Kid; its name is unique.
     var code = authTestSupport.shareCodeFor(host);
     graphql(
-            authTestSupport.accountBearer(owner),
+            authTestSupport.accountBearer(manager),
             """
             query { profileSharePreview(profileId: "%s", shareCode: "%s") { wouldLock nameConflict } }
             """
-                .formatted(owner.profile().getId(), code))
+                .formatted(manager.profile().getId(), code))
         .andExpect(status().isOk())
         .andExpect(jsonPath("$.errors").doesNotExist())
         .andExpect(jsonPath("$.data.profileSharePreview.wouldLock").value(true))
@@ -1185,7 +1195,7 @@ class ProfileSharingEndpointsIT extends AbstractIntegrationTest {
 
     // The preview spends nothing: the same code still names the Household.
     graphql(
-            authTestSupport.accountBearer(owner),
+            authTestSupport.accountBearer(manager),
             """
             mutation { lookUpShareCode(input: {code: "%s"}) { householdName userErrors { __typename } } }
             """
@@ -1199,12 +1209,12 @@ class ProfileSharingEndpointsIT extends AbstractIntegrationTest {
   @DisplayName("Should answer no preview and name no Household when the share code does not work")
   void shouldAnswerNoPreviewAndNameNoHouseholdWhenShareCodeDoesNotWork() throws Exception {
     graphql(
-            authTestSupport.accountBearer(owner),
+            authTestSupport.accountBearer(manager),
             """
             query { profileSharePreview(profileId: "%s", shareCode: "BCDF-GHJK") {
               wouldLock nameConflict } }
             """
-                .formatted(owner.profile().getId()))
+                .formatted(manager.profile().getId()))
         .andExpect(status().isOk())
         .andExpect(jsonPath("$.errors").doesNotExist())
         .andExpect(jsonPath("$.data.profileSharePreview").doesNotExist());
@@ -1214,12 +1224,12 @@ class ProfileSharingEndpointsIT extends AbstractIntegrationTest {
   @DisplayName("Should refuse a preview as forbidden when a device-bound session asks for one")
   void shouldRefusePreviewAsForbiddenWhenDeviceBoundSessionAsksForOne() throws Exception {
     graphql(
-            authTestSupport.deviceBoundProfileBearer(owner),
+            authTestSupport.deviceBoundProfileBearer(manager),
             """
             query { profileSharePreview(profileId: "%s", shareCode: "%s") {
               wouldLock nameConflict } }
             """
-                .formatted(owner.profile().getId(), authTestSupport.shareCodeFor(host)))
+                .formatted(manager.profile().getId(), authTestSupport.shareCodeFor(host)))
         .andExpect(status().isOk())
         .andExpect(jsonPath("$.errors[0].extensions.code").value("FORBIDDEN"))
         .andExpect(jsonPath("$.data.profileSharePreview").doesNotExist());
@@ -1229,11 +1239,11 @@ class ProfileSharingEndpointsIT extends AbstractIntegrationTest {
   @DisplayName("Should return the final share when last is supplied without before")
   void shouldReturnFinalShareWhenLastIsSuppliedWithoutBefore() throws Exception {
     var orphan = managedOrphan();
-    offer(orphan, host);
+    requestShare(orphan, host);
     var expectedId = orderedShareIds(orphan.getId()).getLast();
 
     graphql(
-            authTestSupport.accountBearer(owner),
+            authTestSupport.accountBearer(manager),
             """
             query { profileShares(profileId: "%s", last: 1) {
               edges { node { id requiredByAccountMembership } }
@@ -1253,7 +1263,7 @@ class ProfileSharingEndpointsIT extends AbstractIntegrationTest {
   @DisplayName("Should apply the default page size when before is supplied without last")
   void shouldApplyDefaultPageSizeWhenBeforeIsSuppliedWithoutLast() throws Exception {
     var orphan = managedOrphan();
-    offer(orphan, host);
+    requestShare(orphan, host);
     var endedShares = new ArrayList<ProfileHouseholdShare>();
     for (var index = 0; index < 105; index++) {
       endedShares.add(
@@ -1269,7 +1279,7 @@ class ProfileSharingEndpointsIT extends AbstractIntegrationTest {
     var orderedIds = orderedShareIds(orphan.getId());
     var response =
         graphql(
-                authTestSupport.accountBearer(owner),
+                authTestSupport.accountBearer(manager),
                 """
                 query { profileShares(profileId: "%s", last: 1) {
                   edges { cursor node { id } } } }
@@ -1292,7 +1302,7 @@ class ProfileSharingEndpointsIT extends AbstractIntegrationTest {
 
     var beforeResponse =
         graphql(
-                authTestSupport.accountBearer(owner),
+                authTestSupport.accountBearer(manager),
                 """
                 query { profileShares(profileId: "%s", before: "%s") {
                   edges { node { id } } } }
@@ -1316,13 +1326,13 @@ class ProfileSharingEndpointsIT extends AbstractIntegrationTest {
       "Should reject a share cursor when it continues another Profile's or Household's list")
   void shouldRejectAShareCursorWhenItContinuesAnotherProfilesOrHouseholdsList() throws Exception {
     var profileCursor =
-        firstCursor(owner, "profileShares(profileId: \"%s\")".formatted(managedOrphan().getId()));
+        firstCursor(manager, "profileShares(profileId: \"%s\")".formatted(managedOrphan().getId()));
     var householdCursor =
         firstCursor(
-            owner, "householdShares(householdId: \"%s\")".formatted(owner.household().getId()));
+            manager, "householdShares(householdId: \"%s\")".formatted(manager.household().getId()));
 
     assertCursorRefused(
-        owner,
+        manager,
         "profileShares(profileId: \"%s\", after: \"%s\")"
             .formatted(managedOrphan().getId(), profileCursor));
     assertCursorRefused(
@@ -1362,7 +1372,7 @@ class ProfileSharingEndpointsIT extends AbstractIntegrationTest {
   @Test
   @DisplayName("Should reject a Household share cursor when it continues other statuses")
   void shouldRejectHouseholdShareCursorWhenItContinuesOtherStatuses() throws Exception {
-    offer(managedOrphan(), host);
+    requestShare(managedOrphan(), host);
     var pendingPage =
         graphql(
                 authTestSupport.accountBearer(host),
@@ -1398,9 +1408,12 @@ class ProfileSharingEndpointsIT extends AbstractIntegrationTest {
   }
 
   @Test
-  @DisplayName("Should keep only visitors' shares when a Household's shares are kept to visitors")
-  void shouldKeepOnlyVisitorsSharesWhenHouseholdsSharesAreKeptToVisitors() throws Exception {
-    var visitId = offer(managedOrphan(), host);
+  @DisplayName(
+      "Should keep only visiting Profiles' shares when a Household's shares are kept to visiting"
+          + " Profiles")
+  void shouldKeepOnlyVisitingProfilesSharesWhenHouseholdsSharesAreKeptToVisitingProfiles()
+      throws Exception {
+    var visitId = requestShare(managedOrphan(), host);
     var hostsOwnId =
         shareRepository
             .findByProfileIdAndHouseholdIdAndStatus(
@@ -1413,7 +1426,7 @@ class ProfileSharingEndpointsIT extends AbstractIntegrationTest {
             authTestSupport.accountBearer(host),
             """
             query {
-              visitors: householdShares(householdId: "%1$s", visitingProfilesOnly: true) {
+              visitingProfiles: householdShares(householdId: "%1$s", visitingProfilesOnly: true) {
                 edges { node { id visitingProfile } } }
               every: householdShares(householdId: "%1$s", visitingProfilesOnly: false) {
                 edges { node { id visitingProfile } } }
@@ -1423,8 +1436,9 @@ class ProfileSharingEndpointsIT extends AbstractIntegrationTest {
                 .formatted(host.household().getId()))
         .andExpect(status().isOk())
         .andExpect(jsonPath("$.errors").doesNotExist())
-        .andExpect(jsonPath("$.data.visitors.edges[*].node.id", contains(visitId)))
-        .andExpect(jsonPath("$.data.visitors.edges[*].node.visitingProfile", contains(true)))
+        .andExpect(jsonPath("$.data.visitingProfiles.edges[*].node.id", contains(visitId)))
+        .andExpect(
+            jsonPath("$.data.visitingProfiles.edges[*].node.visitingProfile", contains(true)))
         .andExpect(
             jsonPath("$.data.every.edges[*].node.id", containsInAnyOrder(visitId, hostsOwnId)))
         .andExpect(
@@ -1439,12 +1453,12 @@ class ProfileSharingEndpointsIT extends AbstractIntegrationTest {
 
   @Test
   @DisplayName(
-      "Should reject a Household share cursor when it continues the list without its visitor"
-          + " filter")
-  void shouldRejectHouseholdShareCursorWhenItContinuesListWithoutItsVisitorFilter()
+      "Should reject a Household share cursor when it continues the list without its visiting"
+          + " Profile filter")
+  void shouldRejectHouseholdShareCursorWhenItContinuesListWithoutItsVisitingProfileFilter()
       throws Exception {
-    offer(managedOrphan(), host);
-    var visitorsPage =
+    requestShare(managedOrphan(), host);
+    var visitingProfilesPage =
         graphql(
                 authTestSupport.accountBearer(host),
                 """
@@ -1458,7 +1472,10 @@ class ProfileSharingEndpointsIT extends AbstractIntegrationTest {
             .getResponse()
             .getContentAsString();
     var cursor =
-        objectMapper.readTree(visitorsPage).at("/data/householdShares/edges/0/cursor").asString();
+        objectMapper
+            .readTree(visitingProfilesPage)
+            .at("/data/householdShares/edges/0/cursor")
+            .asString();
 
     graphql(
             authTestSupport.accountBearer(host),
@@ -1474,10 +1491,10 @@ class ProfileSharingEndpointsIT extends AbstractIntegrationTest {
   @DisplayName("Should keep only the live shares when a Profile's shares are listed as live")
   void shouldKeepOnlyLiveSharesWhenProfileSharesAreListedAsLive() throws Exception {
     var orphan = managedOrphan();
-    var offered = offer(orphan, host);
+    var requested = requestShare(orphan, host);
     var declinedHost = authTestSupport.createIdentity();
     try {
-      var declined = offer(orphan, declinedHost);
+      var declined = requestShare(orphan, declinedHost);
       graphql(
               authTestSupport.accountBearer(declinedHost),
               """
@@ -1489,7 +1506,7 @@ class ProfileSharingEndpointsIT extends AbstractIntegrationTest {
           .andExpect(jsonPath("$.data.declineProfileShare.share.status").value("DECLINED"));
 
       graphql(
-              authTestSupport.accountBearer(owner),
+              authTestSupport.accountBearer(manager),
               """
               query {
                 live: profileShares(profileId: "%1$s", statuses: [PENDING, ACTIVE]) {
@@ -1503,7 +1520,7 @@ class ProfileSharingEndpointsIT extends AbstractIntegrationTest {
           .andExpect(jsonPath("$.data.live.edges.length()").value(2))
           .andExpect(
               jsonPath(
-                  "$.data.live.edges[?(@.node.id == '%s')].node.status".formatted(offered),
+                  "$.data.live.edges[?(@.node.id == '%s')].node.status".formatted(requested),
                   contains("PENDING")))
           .andExpect(
               jsonPath("$.data.live.edges[?(@.node.id == '%s')]".formatted(declined)).isEmpty())
@@ -1515,11 +1532,11 @@ class ProfileSharingEndpointsIT extends AbstractIntegrationTest {
 
   @Test
   @DisplayName(
-      "Should keep a declined offer for a ServerAdmin and not for the Household's HouseholdAdmin"
-          + " when they list its shares in every status")
-  void shouldKeepDeclinedOfferForServerAdminAndNotForHouseholdAdminWhenTheyListEveryStatus()
+      "Should keep a declined share request for a ServerAdmin and not for the Household's"
+          + " HouseholdAdmin when they list its shares in every status")
+  void shouldKeepDeclinedShareRequestForServerAdminAndNotForHouseholdAdminWhenTheyListEveryStatus()
       throws Exception {
-    var shareId = offer(managedOrphan(), host);
+    var shareId = requestShare(managedOrphan(), host);
     graphql(
             authTestSupport.accountBearer(host),
             """
@@ -1555,7 +1572,7 @@ class ProfileSharingEndpointsIT extends AbstractIntegrationTest {
       authTestSupport.deleteIdentity(serverAdmin);
     }
 
-    // The Household's HouseholdAdmins list only offers still pending and active shares.
+    // The Household's HouseholdAdmins list only share requests still pending and active shares.
     graphql(authTestSupport.accountBearer(host), lists)
         .andExpect(status().isOk())
         .andExpect(jsonPath("$.errors").doesNotExist())
@@ -1569,7 +1586,7 @@ class ProfileSharingEndpointsIT extends AbstractIntegrationTest {
   @Test
   @DisplayName("Should answer an empty list when a member of the Household lists its shares")
   void shouldAnswerEmptyListWhenMemberOfHouseholdListsItsShares() throws Exception {
-    offer(managedOrphan(), host);
+    requestShare(managedOrphan(), host);
     var member = authTestSupport.createHouseholdMemberIdentity(host);
 
     graphql(
@@ -1587,11 +1604,11 @@ class ProfileSharingEndpointsIT extends AbstractIntegrationTest {
   @DisplayName("Should return the next share when an after cursor is supplied")
   void shouldReturnNextShareWhenAfterCursorIsSupplied() throws Exception {
     var orphan = managedOrphan();
-    offer(orphan, host);
+    requestShare(orphan, host);
     var orderedIds = orderedShareIds(orphan.getId());
     var firstPage =
         graphql(
-                authTestSupport.accountBearer(owner),
+                authTestSupport.accountBearer(manager),
                 """
                 query { profileShares(profileId: "%s", first: 1) {
                   edges { cursor node { id } } } }
@@ -1612,7 +1629,7 @@ class ProfileSharingEndpointsIT extends AbstractIntegrationTest {
             .asString();
 
     graphql(
-            authTestSupport.accountBearer(owner),
+            authTestSupport.accountBearer(manager),
             """
             query { profileShares(profileId: "%s", after: "%s", first: 1) {
               edges { node { id } } } }
@@ -1779,15 +1796,18 @@ class ProfileSharingEndpointsIT extends AbstractIntegrationTest {
     return new MutationResult(accepted, errorType);
   }
 
-  /** The owner offers the Profile with a code that the target HouseholdAdmin issues for it. */
-  private String offer(Profile profile, AuthTestSupport.TestIdentity target) throws Exception {
-    return offer(profile, authTestSupport.shareCodeFor(target));
+  /**
+   * The manager requests to share the Profile, with a code that the target HouseholdAdmin issues.
+   */
+  private String requestShare(Profile profile, AuthTestSupport.TestIdentity target)
+      throws Exception {
+    return requestShare(profile, authTestSupport.shareCodeFor(target));
   }
 
-  private String offer(Profile profile, String shareCode) throws Exception {
+  private String requestShare(Profile profile, String shareCode) throws Exception {
     var response =
         graphql(
-                authTestSupport.accountBearer(owner),
+                authTestSupport.accountBearer(manager),
                 """
                 mutation { requestProfileShare(input: {profileId: "%s", shareCode: "%s"}) {
                   share { id status } userErrors { __typename } } }
@@ -1808,12 +1828,12 @@ class ProfileSharingEndpointsIT extends AbstractIntegrationTest {
         .asString();
   }
 
-  /** An unlinked Adult Profile the owner solely manages, available at home. */
+  /** An unlinked Adult Profile that only the manager manages, available at home. */
   private Profile managedOrphan() {
     return managedProfile(ProfileFixture.defaultProfileBuilder());
   }
 
-  /** A Kid Profile managed by its owner, who is a HouseholdAdmin. */
+  /** A Kid Profile whose manager is a HouseholdAdmin. */
   private Profile managedKid() {
     return managedProfile(ProfileFixture.kidProfileBuilder());
   }
@@ -1821,16 +1841,16 @@ class ProfileSharingEndpointsIT extends AbstractIntegrationTest {
   private Profile managedProfile(Profile.ProfileBuilder<?, ?> builder) {
     return transactionTemplate.execute(_ -> {
       var profile =
-          profileRepository.saveAndFlush(builder.householdId(owner.household().getId()).build());
+          profileRepository.saveAndFlush(builder.householdId(manager.household().getId()).build());
       profileManagerRepository.saveAndFlush(
           ProfileManager.builder()
-              .accountId(owner.account().getId())
+              .accountId(manager.account().getId())
               .profileId(profile.getId())
               .build());
       shareRepository.saveAndFlush(
           ProfileHouseholdShare.builder()
               .profileId(profile.getId())
-              .householdId(owner.household().getId())
+              .householdId(manager.household().getId())
               .status(ProfileShareStatus.ACTIVE)
               .build());
       return profile;
@@ -1856,8 +1876,8 @@ class ProfileSharingEndpointsIT extends AbstractIntegrationTest {
   }
 
   @Test
-  @DisplayName("Should answer share-not-found when a ServerAdmin rejects a missing share")
-  void shouldAnswerShareNotFoundWhenServerAdminRejectsMissingShare() throws Exception {
+  @DisplayName("Should answer share-not-found when a ServerAdmin declines a missing share")
+  void shouldAnswerShareNotFoundWhenServerAdminDeclinesMissingShare() throws Exception {
     decideMissingShareAsServerAdmin("declineProfileShare");
   }
 
@@ -1890,8 +1910,9 @@ class ProfileSharingEndpointsIT extends AbstractIntegrationTest {
   // ---- A missing Profile answers not-found (or nothing), never "authorization unavailable".
 
   @Test
-  @DisplayName("Should answer profile-not-found when a ServerAdmin offers a missing Profile")
-  void shouldAnswerProfileNotFoundWhenServerAdminOffersMissingProfile() throws Exception {
+  @DisplayName(
+      "Should answer profile-not-found when a ServerAdmin requests to share a missing Profile")
+  void shouldAnswerProfileNotFoundWhenServerAdminRequestsToShareMissingProfile() throws Exception {
     var serverAdmin = authTestSupport.createAdminIdentity();
     try {
       graphql(
@@ -1951,15 +1972,16 @@ class ProfileSharingEndpointsIT extends AbstractIntegrationTest {
   }
 
   @Test
-  @DisplayName("Should invalidate the pending offer when its ServerAdmin offerer is disabled")
-  void shouldInvalidatePendingOfferWhenServerAdminOffererIsDisabled() throws Exception {
+  @DisplayName(
+      "Should invalidate the pending share request when its ServerAdmin requester is disabled")
+  void shouldInvalidatePendingShareRequestWhenServerAdminRequesterIsDisabled() throws Exception {
     var orphan = managedOrphan();
-    var offerer = authTestSupport.createAdminIdentity();
+    var requester = authTestSupport.createAdminIdentity();
     var disabler = authTestSupport.createAdminIdentity();
     try {
       var response =
           graphql(
-                  authTestSupport.accountBearer(offerer),
+                  authTestSupport.accountBearer(requester),
                   """
                   mutation { requestProfileShare(input: {profileId: "%s", shareCode: "%s"}) {
                     share { id status } userErrors { __typename } } }
@@ -1986,7 +2008,7 @@ class ProfileSharingEndpointsIT extends AbstractIntegrationTest {
               mutation { disableAccount(input: {accountId: "%s"}) {
                 account { enabled } userErrors { __typename } } }
               """
-                  .formatted(offerer.account().getId()))
+                  .formatted(requester.account().getId()))
           .andExpect(status().isOk())
           .andExpect(jsonPath("$.errors").doesNotExist())
           .andExpect(jsonPath("$.data.disableAccount.account.enabled").value(false));
@@ -1997,20 +2019,21 @@ class ProfileSharingEndpointsIT extends AbstractIntegrationTest {
           .contains("requester can no longer share this Profile");
     } finally {
       authTestSupport.deleteIdentity(disabler);
-      authTestSupport.deleteIdentity(offerer);
+      authTestSupport.deleteIdentity(requester);
     }
   }
 
-  // ---- Expiry is a predicate: a stale PENDING offer is listed as EXPIRED and is not live.
+  // ---- Expiry is a predicate: a stale PENDING share request is listed as EXPIRED and is not live.
 
   @Test
   @DisplayName(
-      "Should list an expired offer as expired for a ServerAdmin and not for the Household's"
-          + " HouseholdAdmin when they list its shares")
-  void shouldListExpiredOfferAsExpiredForServerAdminAndNotForHouseholdAdminWhenTheyListItsShares()
-      throws Exception {
+      "Should list an expired share request as expired for a ServerAdmin and not for the"
+          + " Household's HouseholdAdmin when they list its shares")
+  void
+      shouldListExpiredShareRequestAsExpiredForServerAdminAndNotForHouseholdAdminWhenTheyListItsShares()
+          throws Exception {
     var orphan = managedOrphan();
-    var shareId = offer(orphan, host);
+    var shareId = requestShare(orphan, host);
     expire(UUID.fromString(shareId));
     var lists =
         """
@@ -2034,7 +2057,7 @@ class ProfileSharingEndpointsIT extends AbstractIntegrationTest {
       authTestSupport.deleteIdentity(serverAdmin);
     }
 
-    // An offer past its expiry is no longer pending, so it leaves the HouseholdAdmin's list.
+    // A share request past its expiry is no longer pending, so it leaves the HouseholdAdmin's list.
     graphql(authTestSupport.accountBearer(host), lists)
         .andExpect(status().isOk())
         .andExpect(jsonPath("$.errors").doesNotExist())
@@ -2043,8 +2066,8 @@ class ProfileSharingEndpointsIT extends AbstractIntegrationTest {
   }
 
   @Test
-  @DisplayName("Should delete a Profile when its only share is an expired pending offer")
-  void shouldDeleteProfileWhenItsOnlyShareIsExpiredPendingOffer() throws Exception {
+  @DisplayName("Should delete a Profile when its only share is an expired pending share request")
+  void shouldDeleteProfileWhenItsOnlyShareIsExpiredPendingShareRequest() throws Exception {
     var orphan = unsharedManagedProfile();
     transactionTemplate.executeWithoutResult(_ ->
         shareRepository.saveAndFlush(
@@ -2052,12 +2075,12 @@ class ProfileSharingEndpointsIT extends AbstractIntegrationTest {
                 .profileId(orphan.getId())
                 .householdId(host.household().getId())
                 .status(ProfileShareStatus.PENDING)
-                .requestedByAccountId(owner.account().getId())
+                .requestedByAccountId(manager.account().getId())
                 .expiresAt(Instant.now().minusSeconds(1))
                 .build()));
 
     graphql(
-            authTestSupport.freshAccountBearer(owner),
+            authTestSupport.freshAccountBearer(manager),
             """
             mutation { deleteProfile(input: {profileId: "%s"}) {
               deletedProfileId userErrors { __typename } } }
@@ -2080,18 +2103,18 @@ class ProfileSharingEndpointsIT extends AbstractIntegrationTest {
     });
   }
 
-  /** An unlinked Adult Profile the owner solely manages, with no share at all. */
+  /** An unlinked Adult Profile that only the manager manages, with no share at all. */
   private Profile unsharedManagedProfile() {
     return transactionTemplate.execute(_ -> {
       var orphan =
           profileRepository.saveAndFlush(
               ProfileFixture.defaultProfileBuilder()
-                  .householdId(owner.household().getId())
+                  .householdId(manager.household().getId())
                   .kind(ProfileKind.ADULT)
                   .build());
       profileManagerRepository.saveAndFlush(
           ProfileManager.builder()
-              .accountId(owner.account().getId())
+              .accountId(manager.account().getId())
               .profileId(orphan.getId())
               .build());
       return orphan;
@@ -2112,10 +2135,11 @@ class ProfileSharingEndpointsIT extends AbstractIntegrationTest {
     try {
       accept(
           serverAdmin,
-          UUID.fromString(offer(orphan, authTestSupport.shareCodeFor(serverAdmin, empty.getId()))));
+          UUID.fromString(
+              requestShare(orphan, authTestSupport.shareCodeFor(serverAdmin, empty.getId()))));
 
       graphql(
-              authTestSupport.accountBearer(owner),
+              authTestSupport.accountBearer(manager),
               """
               mutation { changeProfileKind(input: {profileId: "%s", kind: KID}) {
                 profile { id } userErrors { __typename } } }

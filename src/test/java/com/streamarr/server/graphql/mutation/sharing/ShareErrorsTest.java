@@ -18,8 +18,8 @@ import org.junit.jupiter.api.Test;
 class ShareErrorsTest {
 
   @Test
-  @DisplayName("Should map every offer rejection when an offer fails")
-  void shouldMapEveryOfferRejectionWhenOfferFails() {
+  @DisplayName("Should map every share request rejection when a share request fails")
+  void shouldMapEveryShareRequestRejectionWhenShareRequestFails() {
     assertSoftly(softly -> {
       softly
           .assertThat(ShareErrors.toRequestError(new ShareRejections.ProfileNotFound()))
@@ -45,8 +45,8 @@ class ShareErrorsTest {
 
   @Test
   @DisplayName(
-      "Should refuse as a lookup does, on the share code input, when an offer's code fails")
-  void shouldRefuseAsLookupDoesOnShareCodeInputWhenOffersCodeFails() {
+      "Should refuse as a lookup does, on the share code input, when a share request's code fails")
+  void shouldRefuseAsLookupDoesOnShareCodeInputWhenShareRequestsCodeFails() {
     assertThat(ShareErrors.toRequestError(new ShareCodeRejections.ShareCodeRefused()))
         .isEqualTo(
             new ShareCodeRefusedError(
@@ -182,8 +182,8 @@ class ShareErrorsTest {
   }
 
   @Test
-  @DisplayName("Should map every decision rejection when rejecting an offer fails")
-  void shouldMapEveryDecisionRejectionWhenRejectingOfferFails() {
+  @DisplayName("Should map every decline rejection when declining a share request fails")
+  void shouldMapEveryDeclineRejectionWhenDecliningShareRequestFails() {
     assertSoftly(softly -> {
       softly
           .assertThat(ShareErrors.toDeclineError(new ShareRejections.ShareNotFound()))
