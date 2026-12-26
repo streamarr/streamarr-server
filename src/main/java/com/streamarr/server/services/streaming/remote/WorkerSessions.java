@@ -102,7 +102,7 @@ public final class WorkerSessions
             .description("How long a thread waited for the lock around all worker sessions")
             .register(meterRegistry);
     heldSegmentRequests = new HeldSegmentRequests(meterRegistry);
-    jobs = new JobAttempts(heldSegmentRequests, meterRegistry);
+    jobs = new JobAttempts(heldSegmentRequests, eventPublisher, meterRegistry);
     var probeAttempts = new ProbeAttempts(meterRegistry, eventPublisher);
     var capacityMeters = new WorkerCapacityMeters(meterRegistry);
     subtitles = new SubtitleExtractionAttempts(configuration.subtitleExtractionTimeout());

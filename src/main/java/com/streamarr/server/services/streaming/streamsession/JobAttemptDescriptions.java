@@ -129,11 +129,16 @@ final class JobAttemptDescriptions {
             requested.isPresent()
                 ? JobAttemptPurpose.LEFT_VARIANT
                 : JobAttemptPurpose.NEEDED_VARIANT)
-        .requestedVariantRuns(
-            requested
-                .filter(
-                    label -> jobAttemptControl.isRunningWithoutKnownFailure(registration, label))
-                .isPresent())
+        .requestedVariantRuns(requested.filter(label -> runs(registration, label)).isPresent())
         .build();
+  }
+
+  // A worker can still refuse a start that it has not confirmed.
+  private boolean runs(StreamSessionRegistration registration, String variantLabel) {
+    return runtimeRegistry
+        .find(registration)
+        .flatMap(session -> session.getVariantHandle(variantLabel))
+        .filter(handle -> jobAttemptControl.hasStarted(handle.attemptId()))
+        .isPresent();
   }
 }

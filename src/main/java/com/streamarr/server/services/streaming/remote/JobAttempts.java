@@ -10,6 +10,7 @@ import com.streamarr.server.domain.streaming.StreamSessionRegistration;
 import com.streamarr.server.domain.streaming.TranscodeFailure;
 import com.streamarr.server.services.streaming.SegmentPublication;
 import com.streamarr.server.services.streaming.delivery.HeldSegmentRequests;
+import com.streamarr.server.services.streaming.events.JobAttemptEndedEvent;
 import com.streamarr.transcode.v1.JobAttemptFailed;
 import com.streamarr.transcode.v1.JobAttemptStarted;
 import com.streamarr.transcode.v1.SegmentUploadMetadata;
@@ -30,6 +31,7 @@ import java.util.function.UnaryOperator;
 import java.util.stream.Stream;
 import lombok.NonNull;
 import lombok.extern.slf4j.Slf4j;
+import org.springframework.context.ApplicationEventPublisher;
 
 @Slf4j
 final class JobAttempts {
@@ -45,9 +47,14 @@ final class JobAttempts {
   private final Counter initializationSegmentMismatches;
   private final Counter encoderBackendMismatches;
   private final HeldSegmentRequests heldRequests;
+  private final ApplicationEventPublisher eventPublisher;
 
-  JobAttempts(@NonNull HeldSegmentRequests heldRequests, @NonNull MeterRegistry meterRegistry) {
+  JobAttempts(
+      @NonNull HeldSegmentRequests heldRequests,
+      @NonNull ApplicationEventPublisher eventPublisher,
+      @NonNull MeterRegistry meterRegistry) {
     this.heldRequests = heldRequests;
+    this.eventPublisher = eventPublisher;
     initializationSegmentMismatches =
         Counter.builder(INITIALIZATION_SEGMENT_MISMATCH_METRIC)
             .description(
@@ -145,7 +152,7 @@ final class JobAttempts {
     var outcome = attempt.stopIf(condition);
     if (outcome == ActiveJobAttempt.StopOutcome.STOPPED) {
       attempt.releaseUploads();
-      wakeHeldRequests(attempt);
+      announceEnd(attempt);
     }
 
     return outcome;
@@ -209,7 +216,7 @@ final class JobAttempts {
       return recordEnd.get();
     } finally {
       forget(attempt, claimed);
-      wakeHeldRequests(attempt);
+      announceEnd(attempt);
     }
   }
 
@@ -339,7 +346,7 @@ final class JobAttempts {
       return endOfNoRunningAttempt(ended);
     }
 
-    wakeHeldRequests(attempt);
+    announceEnd(attempt);
     return new ReportedJobAttemptEnd.Released(attempt);
   }
 
@@ -354,7 +361,7 @@ final class JobAttempts {
 
   void releaseJobAttempt(ActiveJobAttempt attempt) {
     if (end(attempt) == ActiveJobAttempt.State.RUNNING) {
-      wakeHeldRequests(attempt);
+      announceEnd(attempt);
     }
   }
 
@@ -374,8 +381,13 @@ final class JobAttempts {
     }
   }
 
-  private void wakeHeldRequests(ActiveJobAttempt attempt) {
+  // No worker was told that an unconfirmed job attempt runs. During a shutdown the listeners close
+  // before the worker sessions do.
+  private void announceEnd(ActiveJobAttempt attempt) {
     heldRequests.wakeVariant(attempt.registration, attempt.job.getVariant().getVariantLabel());
+    if (attempt.wasConfirmed() && !heldRequests.isShuttingDown()) {
+      eventPublisher.publishEvent(new JobAttemptEndedEvent(attempt.registration));
+    }
   }
 
   // No registration monitor or transition lock here: a disconnect must not wait for a blocked send.
@@ -384,7 +396,7 @@ final class JobAttempts {
     var drained = on(route).filter(this::abandon).toList();
 
     try {
-      drained.forEach(this::wakeHeldRequests);
+      drained.forEach(this::announceEnd);
     } finally {
       drained.forEach(ActiveJobAttempt::releaseUploads);
     }

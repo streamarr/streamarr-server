@@ -248,6 +248,11 @@ final class ActiveJobAttempt {
     return started && isRunning();
   }
 
+  /** Whether the worker confirmed the start, also once the job attempt has ended. */
+  boolean wasConfirmed() {
+    return started;
+  }
+
   void releaseUploads() {
     confirmation.ifPresent(pending -> pending.complete(false));
   }

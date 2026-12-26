@@ -25,6 +25,7 @@ import com.streamarr.server.services.streaming.VariantWakes;
 import com.streamarr.server.services.streaming.decision.QualityLadderService;
 import com.streamarr.server.services.streaming.decision.TranscodeDecisionService;
 import com.streamarr.server.services.streaming.delivery.SegmentDelivery;
+import com.streamarr.server.services.streaming.events.JobAttemptEndedEvent;
 import com.streamarr.server.services.streaming.events.JobAttemptStartConfirmedEvent;
 import com.streamarr.server.services.streaming.events.MediaSegmentPublishedEvent;
 import com.streamarr.server.services.streaming.remote.StartedJobAttempts.Started;
@@ -107,6 +108,7 @@ final class FakeWorkerPlayback {
           rig.mediaSegmentPublications().onMediaSegmentPublished(published);
       case JobAttemptStartConfirmedEvent started ->
           rig.jobAttemptProgress().onJobAttemptStartConfirmed(started);
+      case JobAttemptEndedEvent ended -> rig.jobAttemptDescriptions().onJobAttemptEnded(ended);
       default -> {
         // No test of these workers needs the other events.
       }

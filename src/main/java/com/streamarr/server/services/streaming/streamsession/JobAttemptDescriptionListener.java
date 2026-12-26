@@ -1,6 +1,8 @@
 package com.streamarr.server.services.streaming.streamsession;
 
+import com.streamarr.server.domain.streaming.StreamSessionRegistration;
 import com.streamarr.server.services.events.watchprogress.StreamSessionTimelineReportedEvent;
+import com.streamarr.server.services.streaming.events.JobAttemptEndedEvent;
 import java.util.Optional;
 import java.util.concurrent.Executor;
 import java.util.concurrent.ExecutorService;
@@ -10,8 +12,9 @@ import lombok.NonNull;
 import org.springframework.context.event.EventListener;
 
 /**
- * Describes a stream session's job attempts again after its player reported a position. The report
- * holds a database transaction open, so another thread writes to the worker.
+ * Describes a stream session's job attempts again after its player reported a position or one of
+ * them ended. A report holds a database transaction open and an end can come under a lock around
+ * all worker sessions, so another thread writes to the workers.
  */
 public class JobAttemptDescriptionListener implements AutoCloseable {
 
@@ -36,8 +39,17 @@ public class JobAttemptDescriptionListener implements AutoCloseable {
   @EventListener
   public void onStreamSessionTimelineReported(@NonNull StreamSessionTimelineReportedEvent event) {
     producerLifecycle.viewerReported(event.registration());
+    describeJobAttempts(event.registration());
+  }
+
+  @EventListener
+  public void onJobAttemptEnded(@NonNull JobAttemptEndedEvent event) {
+    describeJobAttempts(event.registration());
+  }
+
+  private void describeJobAttempts(StreamSessionRegistration registration) {
     try {
-      executor.execute(() -> producerLifecycle.describeJobAttempts(event.registration()));
+      executor.execute(() -> producerLifecycle.describeJobAttempts(registration));
     } catch (RejectedExecutionException _) {
       // The server shuts down, which ends its worker sessions.
     }

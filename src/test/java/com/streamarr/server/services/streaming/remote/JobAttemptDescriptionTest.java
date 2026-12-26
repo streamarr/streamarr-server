@@ -2,11 +2,13 @@ package com.streamarr.server.services.streaming.remote;
 
 import static com.streamarr.server.services.streaming.remote.FakeWorkerPlayback.BOUND;
 import static com.streamarr.server.services.streaming.remote.FakeWorkerPlayback.reportFailed;
+import static com.streamarr.server.services.streaming.remote.FakeWorkerPlayback.reportStarted;
 import static com.streamarr.server.services.streaming.remote.FakeWorkerPlayback.startedJobs;
 import static com.streamarr.server.services.streaming.remote.FakeWorkerPlayback.stoppedJobAttempts;
 import static com.streamarr.server.services.streaming.remote.FakeWorkerPlayback.store;
 import static com.streamarr.server.services.streaming.remote.FakeWorkerPlayback.storeThrough;
 import static com.streamarr.transcode.v1.JobAttemptFailure.JOB_ATTEMPT_FAILURE_OUTPUT_MISMATCH;
+import static com.streamarr.transcode.v1.JobAttemptFailure.JOB_ATTEMPT_FAILURE_TRANSCODE_FAILED;
 import static com.streamarr.transcode.v1.JobAttemptPurpose.JOB_ATTEMPT_PURPOSE_LEFT_VARIANT;
 import static com.streamarr.transcode.v1.JobAttemptPurpose.JOB_ATTEMPT_PURPOSE_NEEDED_VARIANT;
 import static org.assertj.core.api.Assertions.assertThat;
@@ -17,15 +19,20 @@ import com.streamarr.server.services.streaming.delivery.SegmentDelivery;
 import com.streamarr.server.support.BoundedTask;
 import com.streamarr.transcode.v1.DescribeJobAttemptCommand;
 import com.streamarr.transcode.v1.EstablishWorkerSessionResponse;
+import com.streamarr.transcode.v1.JobAttemptCompleted;
 import com.streamarr.transcode.v1.JobAttemptDescription;
 import com.streamarr.transcode.v1.StartVariantCommand;
 import com.streamarr.transcode.v1.VariantJob;
 import java.time.Duration;
 import java.util.List;
+import java.util.function.BiConsumer;
 import java.util.stream.Stream;
 import org.junit.jupiter.api.DisplayName;
+import org.junit.jupiter.api.Named;
 import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.MethodSource;
 
 @Tag("UnitTest")
 @DisplayName("Job Attempt Description Tests")
@@ -70,7 +77,6 @@ class JobAttemptDescriptionTest {
       var next = startedJobs(worker).getLast();
       assertThat(descriptionsOf(worker, earlier).getLast().getPurpose())
           .isEqualTo(JOB_ATTEMPT_PURPOSE_LEFT_VARIANT);
-      assertThat(descriptionsOf(worker, earlier).getLast().getRequestedVariantRuns()).isTrue();
       assertThat(stoppedJobAttempts(worker)).isEmpty();
 
       store(worker, next, "segment1.m4s");
@@ -81,6 +87,66 @@ class JobAttemptDescriptionTest {
           .containsOnly(JOB_ATTEMPT_PURPOSE_NEEDED_VARIANT);
       assertThat(stoppedJobAttempts(worker)).containsExactly(earlier.getJobAttemptId());
     }
+  }
+
+  // Until then the worker can still refuse it, and the left variant is all that the player has.
+  @Test
+  @DisplayName(
+      "Should say that the requested variant runs only once its worker has confirmed the start when"
+          + " the player switches")
+  void shouldSayThatTheRequestedVariantRunsOnlyOnceItsWorkerHasConfirmedTheStart()
+      throws Exception {
+    var worker = playback.connectDescribedWorker(1);
+    var session = playback.playing480p(worker);
+    var left = startedJobs(worker).getLast();
+    var other = playback.connectDescribedWorker(1);
+
+    try (var _ = playback.requesting(session, "1080p/segment1.m4s")) {
+      assertThat(requestedVariantRuns(worker, left)).containsExactly(false);
+
+      reportStarted(other, startedJobs(other).getLast());
+
+      assertThat(requestedVariantRuns(worker, left)).containsExactly(false, true);
+    }
+  }
+
+  @ParameterizedTest(name = "{0}")
+  @MethodSource("endsOfAJobAttempt")
+  @DisplayName(
+      "Should say that the requested variant no longer runs when its job attempt ends and no"
+          + " request waits for it")
+  void shouldSayThatTheRequestedVariantNoLongerRunsWhenItsJobAttemptEndsWithoutAWaitingRequest(
+      BiConsumer<ReportingWorker, VariantJob> end) throws Exception {
+    var worker = playback.connectDescribedWorker(1);
+    var session = playback.playing480p(worker);
+    var left = startedJobs(worker).getLast();
+    var other = playback.connectDescribedWorker(1);
+    try (var _ = playback.requesting(session, "1080p/segment1.m4s")) {
+      reportStarted(other, startedJobs(other).getLast());
+    }
+
+    end.accept(other, startedJobs(other).getLast());
+
+    assertThat(startedJobs(other)).as("nothing replaced the job attempt").hasSize(1);
+    assertThat(requestedVariantRuns(worker, left)).containsExactly(false, true, false);
+  }
+
+  private static List<Named<BiConsumer<ReportingWorker, VariantJob>>> endsOfAJobAttempt() {
+    return List.of(
+        Named.of("the worker disconnects", (worker, _) -> worker.disconnect()),
+        Named.of(
+            "the job attempt fails",
+            (worker, job) -> reportFailed(worker, job, JOB_ATTEMPT_FAILURE_TRANSCODE_FAILED)),
+        Named.of(
+            "the job attempt completes",
+            (worker, job) ->
+                worker.reportCompleted(
+                    JobAttemptCompleted.newBuilder()
+                        .setJobAttemptId(job.getJobAttemptId())
+                        .build())),
+        Named.of(
+            "the worker stops the job attempt",
+            (worker, job) -> worker.reportStopped(job.getJobAttemptId())));
   }
 
   // The requested variant's worker failed it, so stopping the left variant would leave nothing.
@@ -94,12 +160,14 @@ class JobAttemptDescriptionTest {
     var earlier = startedJobs(worker).getLast();
 
     try (var switching = playback.requesting(session, "1080p/segment1.m4s")) {
-      reportFailed(worker, startedJobs(worker).getLast(), JOB_ATTEMPT_FAILURE_OUTPUT_MISMATCH);
+      var requested = startedJobs(worker).getLast();
+      reportStarted(worker, requested);
+      reportFailed(worker, requested, JOB_ATTEMPT_FAILURE_OUTPUT_MISMATCH);
 
       assertThat(switching.await(BOUND)).isInstanceOf(SegmentDelivery.Unrecoverable.class);
-      var described = descriptionsOf(worker, earlier).getLast();
-      assertThat(described.getPurpose()).isEqualTo(JOB_ATTEMPT_PURPOSE_LEFT_VARIANT);
-      assertThat(described.getRequestedVariantRuns()).isFalse();
+      assertThat(descriptionsOf(worker, earlier).getLast().getPurpose())
+          .isEqualTo(JOB_ATTEMPT_PURPOSE_LEFT_VARIANT);
+      assertThat(requestedVariantRuns(worker, earlier)).containsExactly(false, true, false);
     }
   }
 
@@ -492,6 +560,14 @@ class JobAttemptDescriptionTest {
                       .map(DescribeJobAttemptCommand::getDescription);
               default -> Stream.empty();
             })
+        .toList();
+  }
+
+  /** What each description of the left variant says about the variant that the player requests. */
+  private static List<Boolean> requestedVariantRuns(ReportingWorker worker, VariantJob left) {
+    return descriptionsOf(worker, left).stream()
+        .filter(description -> description.getPurpose() == JOB_ATTEMPT_PURPOSE_LEFT_VARIANT)
+        .map(JobAttemptDescription::getRequestedVariantRuns)
         .toList();
   }
 
