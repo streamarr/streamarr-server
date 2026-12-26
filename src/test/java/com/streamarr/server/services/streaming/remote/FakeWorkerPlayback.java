@@ -287,9 +287,9 @@ final class FakeWorkerPlayback {
         .toList();
   }
 
-  static void storeAll(ReportingWorker worker, VariantJob job, int first, int last) {
-    IntStream.rangeClosed(first, last)
-        .forEach(index -> store(worker, job, "segment" + index + ".m4s"));
+  /** Stores the media segments that follow the first one, up to and with the last. */
+  static void storeThrough(ReportingWorker worker, VariantJob job, int last) {
+    IntStream.rangeClosed(1, last).forEach(index -> store(worker, job, "segment" + index + ".m4s"));
   }
 
   static void store(ReportingWorker worker, VariantJob job, String segmentName) {

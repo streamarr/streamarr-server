@@ -5,7 +5,7 @@ import static com.streamarr.server.services.streaming.remote.FakeWorkerPlayback.
 import static com.streamarr.server.services.streaming.remote.FakeWorkerPlayback.startedJobs;
 import static com.streamarr.server.services.streaming.remote.FakeWorkerPlayback.stoppedJobAttempts;
 import static com.streamarr.server.services.streaming.remote.FakeWorkerPlayback.store;
-import static com.streamarr.server.services.streaming.remote.FakeWorkerPlayback.storeAll;
+import static com.streamarr.server.services.streaming.remote.FakeWorkerPlayback.storeThrough;
 import static com.streamarr.transcode.v1.JobAttemptFailure.JOB_ATTEMPT_FAILURE_OUTPUT_MISMATCH;
 import static com.streamarr.transcode.v1.JobAttemptPurpose.JOB_ATTEMPT_PURPOSE_LEFT_VARIANT;
 import static com.streamarr.transcode.v1.JobAttemptPurpose.JOB_ATTEMPT_PURPOSE_NEEDED_VARIANT;
@@ -208,7 +208,7 @@ class JobAttemptDescriptionTest {
     var worker = playback.connectDescribedWorker(1);
     var session = playback.playing480p(worker);
     var job = startedJobs(worker).getLast();
-    storeAll(worker, job, 1, 5);
+    storeThrough(worker, job, 5);
 
     playback.fetch(session, "480p/segment4.m4s");
 
@@ -224,7 +224,7 @@ class JobAttemptDescriptionTest {
     var worker = playback.connectDescribedWorker(1);
     var session = playback.playing480p(worker);
     var job = startedJobs(worker).getLast();
-    storeAll(worker, job, 1, 9);
+    storeThrough(worker, job, 9);
     playback.fetch(session, "480p/segment9.m4s");
 
     playback.fetch(session, "480p/segment2.m4s");
@@ -272,7 +272,7 @@ class JobAttemptDescriptionTest {
     var worker = playback.connectDescribedWorker(1);
     var session = playback.playing480p(worker);
     var job = startedJobs(worker).getLast();
-    storeAll(worker, job, 1, 3);
+    storeThrough(worker, job, 3);
     try (var _ = playback.requestingAudio(session, 1, "segment5.m4s")) {
       var described = positionsOf(worker, job);
 
@@ -293,7 +293,7 @@ class JobAttemptDescriptionTest {
     var worker = playback.connectDescribedWorker(1);
     var session = playback.playing480p(worker);
     var job = startedJobs(worker).getLast();
-    storeAll(worker, job, 1, 9);
+    storeThrough(worker, job, 9);
     playback.fetch(session, "480p/segment9.m4s");
 
     try (var _ = playback.requestingAudio(session, 1, "segment8.m4s");
@@ -337,7 +337,7 @@ class JobAttemptDescriptionTest {
     var worker = playback.connectDescribedWorker(1);
     var session = playback.playing480p(worker);
     var job = startedJobs(worker).getLast();
-    storeAll(worker, job, 1, 9);
+    storeThrough(worker, job, 9);
     playback.fetch(session, "480p/segment9.m4s");
     playback.report(session, 70, PlaybackState.PLAYING);
     playback.clock().advance(Duration.ofSeconds(1));
@@ -353,7 +353,7 @@ class JobAttemptDescriptionTest {
     var worker = playback.connectDescribedWorker(1);
     var session = playback.playing480p(worker);
     var job = startedJobs(worker).getLast();
-    storeAll(worker, job, 1, 1);
+    storeThrough(worker, job, 1);
     playback.report(session, 100, PlaybackState.PLAYING);
     playback.clock().advance(Duration.ofSeconds(30).plusMillis(1));
 
@@ -438,7 +438,7 @@ class JobAttemptDescriptionTest {
     var worker = playback.connectDescribedWorker(1);
     var session = playback.playing480p(worker);
     var job = startedJobs(worker).getLast();
-    storeAll(worker, job, 1, 103);
+    storeThrough(worker, job, 103);
     var described = descriptionsOf(worker, job).size();
 
     for (var index = 1; index <= 100; index++) {

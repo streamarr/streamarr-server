@@ -1,7 +1,7 @@
 package com.streamarr.server.services.streaming.remote;
 
 import static com.streamarr.server.services.streaming.remote.FakeWorkerPlayback.startedJobs;
-import static com.streamarr.server.services.streaming.remote.FakeWorkerPlayback.storeAll;
+import static com.streamarr.server.services.streaming.remote.FakeWorkerPlayback.storeThrough;
 import static org.assertj.core.api.Assertions.assertThat;
 
 import com.streamarr.transcode.v1.EstablishWorkerSessionResponse;
@@ -27,11 +27,11 @@ class WorkerPauseListTest {
     var seekingThere = playback.playing480p(withoutSupport);
     playback.playing480p(withoutSupport);
     var aheadThere = startedJobs(withoutSupport).getLast();
-    storeAll(withoutSupport, aheadThere, 1, 4);
+    storeThrough(withoutSupport, aheadThere, 4);
     var withSupport = playback.connectDescribedWorker(2);
     var seekingHere = playback.playing480p(withSupport);
     playback.playing480p(withSupport);
-    storeAll(withSupport, startedJobs(withSupport).getLast(), 1, 4);
+    storeThrough(withSupport, startedJobs(withSupport).getLast(), 4);
 
     try (var _ = playback.requesting(seekingThere, "480p/segment300.m4s");
         var _ = playback.requesting(seekingHere, "480p/segment300.m4s")) {
@@ -51,8 +51,8 @@ class WorkerPauseListTest {
     var withSupport = playback.connectDescribedWorker(1);
     playback.playing480p(withSupport);
 
-    storeAll(withoutSupport, aheadThere, 1, 11);
-    storeAll(withSupport, startedJobs(withSupport).getLast(), 1, 11);
+    storeThrough(withoutSupport, aheadThere, 11);
+    storeThrough(withSupport, startedJobs(withSupport).getLast(), 11);
 
     assertThat(heldBack(withoutSupport)).containsExactly(aheadThere.getJobAttemptId());
     assertThat(pauseCommands(withSupport)).isEmpty();
