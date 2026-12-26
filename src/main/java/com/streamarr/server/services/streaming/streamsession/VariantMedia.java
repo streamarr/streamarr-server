@@ -2,6 +2,7 @@ package com.streamarr.server.services.streaming.streamsession;
 
 import com.streamarr.server.domain.streaming.MediaSegmentTimeline;
 import com.streamarr.server.domain.streaming.MediaTimeRange;
+import com.streamarr.server.domain.streaming.RunningJobAttempt;
 import com.streamarr.server.domain.streaming.StreamSession;
 import com.streamarr.server.domain.streaming.StreamSessionRegistration;
 import com.streamarr.server.domain.streaming.TranscodeHandle;
@@ -62,6 +63,10 @@ record VariantMedia(@NonNull StreamSession session, @NonNull String label, @NonN
         .find(registration())
         .filter(current -> current.offersVariant(label))
         .map(current -> source.of(current, label));
+  }
+
+  RunningJobAttempt runningJobAttempt() {
+    return session.runningJobAttempt(label);
   }
 
   Optional<TranscodeHandle> handle() {
@@ -146,8 +151,7 @@ record VariantMedia(@NonNull StreamSession session, @NonNull String label, @NonN
 
     var probeIndex = timeline().mediaSegmentIndexBefore(neededStart, FORWARD_RELOCATION_GAP);
     if (probeIndex < startSequenceNumber
-        || (source.jobAttemptPauser().runningJobAttemptHasStored(session, label, probeIndex)
-            && stored(probeIndex))) {
+        || (runningJobAttempt().hasStored(probeIndex) && stored(probeIndex))) {
       return Optional.empty();
     }
 

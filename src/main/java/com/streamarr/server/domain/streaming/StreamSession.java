@@ -10,7 +10,6 @@ import java.util.Map;
 import java.util.Optional;
 import java.util.OptionalInt;
 import java.util.UUID;
-import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.concurrent.atomic.AtomicReference;
@@ -22,9 +21,7 @@ import lombok.NonNull;
 
 @Getter
 @Builder
-public class StreamSession {
-
-  private static final String DEFAULT_VARIANT = "default";
+public class StreamSession extends RunningJobAttempts {
 
   /** This start of the stream session, which a later start with the same identifier replaces. */
   @NonNull private final StreamSessionRegistration registration;
@@ -57,10 +54,6 @@ public class StreamSession {
   @NonNull @Builder.Default
   private final OptionalInt directPlayAudioTrackPosition = OptionalInt.empty();
 
-  @Getter(lombok.AccessLevel.NONE)
-  @Builder.Default
-  private final Map<String, TranscodeHandle> variantHandles = new ConcurrentHashMap<>();
-
   /**
    * The encoder of each encoded variant, by label, which the server chooses when the stream session
    * starts (ADR 0098). A copy has none.
@@ -86,10 +79,6 @@ public class StreamSession {
   /** The subtitle mode that applies once the viewer turns subtitles off (ADR 0096). */
   @NonNull @Builder.Default
   private final SubtitlePreferenceMode subtitleModeAfterOff = SubtitlePreferenceMode.FORCED;
-
-  @Getter(lombok.AccessLevel.NONE)
-  @Builder.Default
-  private final AtomicInteger currentSegment = new AtomicInteger();
 
   @Getter(lombok.AccessLevel.NONE)
   @Builder.Default
@@ -266,49 +255,6 @@ public class StreamSession {
     return signedDecisions.updateAndGet(kept -> kept == null ? signing.get() : kept);
   }
 
-  /** Live view — reflects concurrent handle mutations; not a snapshot. */
-  public Map<String, TranscodeHandle> getVariantHandles() {
-    return Collections.unmodifiableMap(variantHandles);
-  }
-
-  public Optional<TranscodeHandle> getHandle() {
-    return getVariantHandle(DEFAULT_VARIANT);
-  }
-
-  public void setHandle(TranscodeHandle handle) {
-    variantHandles.put(DEFAULT_VARIANT, handle);
-  }
-
-  public void setVariantHandle(String variantLabel, TranscodeHandle handle) {
-    variantHandles.put(variantLabel, handle);
-  }
-
-  public Optional<TranscodeHandle> getVariantHandle(String variantLabel) {
-    return Optional.ofNullable(variantHandles.get(variantLabel));
-  }
-
-  public void removeVariantHandle(String variantLabel) {
-    variantHandles.remove(variantLabel);
-  }
-
-  /** Each accepted attempt sets the fallback segment. */
-  public void installAcceptedAttempt(
-      @NonNull String variantLabel, @NonNull TranscodeHandle handle) {
-    setVariantHandle(variantLabel, handle);
-    setCurrentSegment(handle.startSequenceNumber());
-  }
-
-  public void suspendActiveVariants() {
-    for (var entry : variantHandles.entrySet()) {
-      var handle = entry.getValue();
-      if (handle.status() != TranscodeStatus.ACTIVE) {
-        continue;
-      }
-
-      setVariantHandle(entry.getKey(), handle.withStatus(TranscodeStatus.SUSPENDED));
-    }
-  }
-
   /**
    * Whether the stream session offers this variant: a variant of its ladder, or the default variant
    * when the session has no ladder.
@@ -333,31 +279,9 @@ public class StreamSession {
         .findFirst();
   }
 
-  /**
-   * The first media segment of the most recently started job attempt, or the segment at which the
-   * stream session starts before any job attempt starts. The current segment of ADR 0019 falls back
-   * to it until the player requests a media segment.
-   */
-  public int getCurrentSegment() {
-    return currentSegment.get();
-  }
-
-  public void setCurrentSegment(int mediaSegmentIndex) {
-    currentSegment.set(mediaSegmentIndex);
-  }
-
   /** The encoder that every job attempt of the variant runs; empty for a copy. */
   public Optional<VariantEncoder> getVariantEncoder(String variantLabel) {
     return Optional.ofNullable(variantEncoders.get(variantLabel));
-  }
-
-  public boolean isSuspended() {
-    return !variantHandles.isEmpty()
-        && variantHandles.values().stream().allMatch(h -> h.status() == TranscodeStatus.SUSPENDED);
-  }
-
-  public boolean hasActiveTranscodes() {
-    return variantHandles.values().stream().anyMatch(h -> h.status() == TranscodeStatus.ACTIVE);
   }
 
   /**

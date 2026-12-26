@@ -111,11 +111,10 @@ abstract sealed class VariantLifecycle permits CopyVariantLifecycle, EncodeVaria
   }
 
   private static boolean retire(VariantMedia media, UUID attemptId) {
-    if (media.current(attemptId).isEmpty()) {
+    if (!media.runningJobAttempt().removeIfCurrent(attemptId)) {
       return false;
     }
 
-    media.session().removeVariantHandle(media.label());
     media.changed();
     return true;
   }
@@ -128,18 +127,15 @@ abstract sealed class VariantLifecycle permits CopyVariantLifecycle, EncodeVaria
 
   private boolean exhaust(VariantMedia observed, UUID attemptId) {
     var media = observed.refresh(registry()).orElse(null);
-    if (media == null) {
+    if (media == null || media.current(attemptId).isEmpty()) {
       return false;
     }
 
-    var current = media.current(attemptId);
-    if (current.isEmpty() || !stopAndCheckCurrentAttempt(media, attemptId)) {
+    jobAttemptControl().stopVariant(media.registration(), media.label(), attemptId);
+    if (!media.runningJobAttempt().markFailed(attemptId)) {
       return false;
     }
 
-    media
-        .session()
-        .setVariantHandle(media.label(), current.get().withStatus(TranscodeStatus.FAILED));
     saveChange(media);
     return true;
   }

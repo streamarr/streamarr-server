@@ -48,6 +48,10 @@ takes a lock in any other order. A thread may always take a lock again that it h
   such method. The check knows no lock besides these four.
 - `WorkerSessions.dispatchTo` starts a job attempt on a named worker. It takes only the
   `lifecycle` read lock, so it can run beside another dispatch or a stop.
+- `RunningJobAttempt` owns a variant's running job attempt, its status and the media
+  segments that it stored. Change the job attempt and its status inside the session mutex.
+  The owner takes no lock, so an upload reports to it without the mutex. The upload takes
+  the pause lock only afterwards, for the pause code.
 - A stop can hold the `WorkerSessions` monitor while a segment publication writes its
   file. Learn what you need from `WorkerSessions` before you take the pause lock.
 - Under the playback session's lock, only change memory. `PlaybackSession` returns a

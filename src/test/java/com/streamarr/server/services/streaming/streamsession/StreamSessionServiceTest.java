@@ -95,6 +95,7 @@ import com.streamarr.server.domain.streaming.KeyframePositions;
 import com.streamarr.server.domain.streaming.MediaProbe;
 import com.streamarr.server.domain.streaming.PictureSize;
 import com.streamarr.server.domain.streaming.PlannedVideoOutput;
+import com.streamarr.server.domain.streaming.PlaybackState;
 import com.streamarr.server.domain.streaming.Presence;
 import com.streamarr.server.domain.streaming.ProbeContainer;
 import com.streamarr.server.domain.streaming.ProbeOutcome;
@@ -251,7 +252,7 @@ class StreamSessionServiceTest {
   private StreamSessionService service;
   private SegmentDeliveryCoordinator coordinator;
   private ProducerLifecycleService producerLifecycle;
-  private JobAttemptPauser jobAttemptPauser;
+  private MediaSegmentPublicationListener publications;
   private SimpleMeterRegistry meters;
   private PlaybackLanguagePreferences languagePreferences = noLanguagePreferences();
   private MutexFactory<StreamSessionRegistration> sessionMutex = new MutexFactory<>();
@@ -3593,7 +3594,7 @@ class StreamSessionServiceTest {
             .build();
     coordinator = rig.coordinator();
     producerLifecycle = rig.lifecycle();
-    jobAttemptPauser = rig.jobAttemptPauser();
+    publications = rig.mediaSegmentPublications();
     return streamSessionServiceBuilder()
         .mediaFileRepository(mediaFileRepository)
         .connectedWorkers(executor)
@@ -7663,11 +7664,34 @@ class StreamSessionServiceTest {
         .hasMessage("Simulated transcode startup failure");
   }
 
+  // The worker holds the job attempt back, because it stored far more than its viewer has played.
   @Test
   @DisplayName(
-      "Should release the stream session ID and the seek credit when saving an accepted startup"
+      "Should release the job attempt that a worker holds back when saving its accepted startup"
           + " fails")
-  void shouldReleaseTheStreamSessionIdAndTheSeekCreditWhenSavingAnAcceptedStartupFails() {
+  void shouldReleaseTheJobAttemptThatAWorkerHoldsBackWhenSavingItsAcceptedStartupFails() {
+    var registry = new FailingAcceptedStartupSave();
+    service = serviceWith(transcodeExecutor, registry);
+    var command =
+        newStreamSessionCommandBuilder()
+            .mediaFileId(seedMediaFile().getId())
+            .identity(identityFor(defaultPlaybackAuthorityBuilder().build()))
+            .options(defaultOptions())
+            .build();
+
+    assertThatThrownBy(() -> service.createSession(command))
+        .hasMessage("Simulated registry save failure");
+
+    assertThat(transcodeExecutor.holdBacks())
+        .extracting(sent -> sent.releaseAfterByJobAttempt().keySet())
+        .containsExactly(Set.of(registry.failedAttemptId), Set.of());
+  }
+
+  @Test
+  @DisplayName(
+      "Should start a stream session again without the media segments of its failed start when"
+          + " saving the accepted startup failed")
+  void shouldStartAStreamSessionAgainWithoutTheMediaSegmentsOfItsFailedStartWhenSavingFailed() {
     var registry = new FailingAcceptedStartupSave();
     service = serviceWith(transcodeExecutor, registry);
     var commandBuilder =
@@ -7680,19 +7704,14 @@ class StreamSessionServiceTest {
     assertThatThrownBy(() -> service.createSession(command))
         .hasMessage("Simulated registry save failure");
 
-    var failed = registry.failed;
-    // Rollback deleted the segment; storing it again leaves only the credit to decide.
-    segmentStore.addSegment(failed.getRegistration(), "segment0.m4s", new byte[] {1});
-    assertThat(
-            jobAttemptPauser.runningJobAttemptHasStored(failed, StreamSession.defaultVariant(), 0))
-        .isFalse();
     var again =
         commandBuilder
             .registration(
                 StreamSessionRegistration.forStartOf(command.registration().streamSessionId()))
             .build();
-    assertThat(accepted(service.createSession(again)).getRegistration())
-        .isEqualTo(again.registration());
+    var restarted = accepted(service.createSession(again));
+    assertThat(restarted.getRegistration()).isEqualTo(again.registration());
+    assertThat(restarted.runningJobAttempt(StreamSession.defaultVariant()).hasStored(0)).isFalse();
   }
 
   private void assertStartupRolledBack(FailingStartupTranscodeExecutor executor) {
@@ -8305,30 +8324,38 @@ class StreamSessionServiceTest {
     transcodeExecutor.heldSegmentRequests().wakeVariant(session.getRegistration(), variantLabel);
   }
 
-  // Fails once, saving a stream session whose first job attempt the worker accepted and whose
-  // first media segment that attempt already uploaded.
+  // Fails once, saving a stream session whose first job attempt the worker accepted. That job
+  // attempt has already uploaded 90 s of media, and the viewer is at the start.
   private final class FailingAcceptedStartupSave extends FakeRuntimeStreamSessionRegistry {
 
-    private StreamSession failed;
+    private UUID failedAttemptId;
 
     @Override
     public void save(StreamSession session) {
-      if (failed != null || session.getHandle().isEmpty()) {
+      if (failedAttemptId != null || session.getHandle().isEmpty()) {
         super.save(session);
         return;
       }
 
-      failed = session;
-      segmentStore.addSegment(session.getRegistration(), "segment0.m4s", new byte[] {1});
-      jobAttemptPauser.mediaSegmentPublished(
+      failedAttemptId = session.getHandle().orElseThrow().attemptId();
+      session.updatePlaybackState(0, PlaybackState.PAUSED);
+      for (var index = 0; index < 15; index++) {
+        uploadByTheFailedStart(session.getRegistration(), index);
+      }
+
+      throw new IllegalStateException("Simulated registry save failure");
+    }
+
+    private void uploadByTheFailedStart(StreamSessionRegistration registration, int index) {
+      segmentStore.addSegment(registration, "segment" + index + ".m4s", new byte[] {1});
+      publications.onMediaSegmentPublished(
           MediaSegmentPublishedEvent.builder()
-              .registration(session.getRegistration())
-              .jobAttemptId(session.getHandle().orElseThrow().attemptId())
+              .registration(registration)
+              .jobAttemptId(failedAttemptId)
               .variantLabel(StreamSession.defaultVariant())
-              .segmentIndex(0)
+              .segmentIndex(index)
               .executionTarget(ExecutionTargetId.LOCAL)
               .build());
-      throw new IllegalStateException("Simulated registry save failure");
     }
   }
 

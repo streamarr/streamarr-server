@@ -224,7 +224,8 @@ class HlsCopySeekSmokeTest {
             .sessionMutex(new MutexFactory<>())
             .jobAttemptPauser(jobAttemptPauser)
             .build();
-    workerFixture.creditUploadsTo(new MediaSegmentPublicationListener(jobAttemptPauser));
+    workerFixture.creditUploadsTo(
+        new MediaSegmentPublicationListener(sessionRegistry, jobAttemptPauser));
     progressListener = new JobAttemptProgressListener(producerLifecycle);
     coordinator =
         SegmentDeliveryCoordinator.builder()
