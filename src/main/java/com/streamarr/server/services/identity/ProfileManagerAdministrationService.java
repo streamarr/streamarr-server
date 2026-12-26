@@ -412,6 +412,12 @@ public class ProfileManagerAdministrationService {
       return Outcome.rejected(new ManagerRejections.RecipientNotEligible());
     }
 
+    // An Account manages its own Profile without a grant, and nobody may restrict the Profile of an
+    // Account that holds one.
+    if (profileId.equals(recipient.get().getPersonalProfileId())) {
+      return Outcome.rejected(new ManagerRejections.AlreadyManager());
+    }
+
     var now = clock.instant();
     return mutationTransactions.write(
         () -> {

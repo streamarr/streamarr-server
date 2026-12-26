@@ -667,6 +667,35 @@ class ProfileManagerAdministrationServiceTest {
   }
 
   @Test
+  @DisplayName(
+      "Should refuse an override grant as already a manager when the Profile is the Account's own")
+  void shouldRefuseAnOverrideGrantAsAlreadyAManagerWhenTheProfileIsTheAccountsOwn() {
+    var ownProfileId = recipient.getPersonalProfileId();
+
+    assertThat(
+            rejectionOf(
+                service.administrativelyGrantProfileManager(
+                    identity(), ownProfileId, recipient.getId(), "support")))
+        .isInstanceOf(ManagerRejections.AlreadyManager.class);
+    assertThat(managers.existsByAccountIdAndProfileId(recipient.getId(), ownProfileId)).isFalse();
+    assertThat(audit.entries()).isEmpty();
+  }
+
+  @Test
+  @DisplayName(
+      "Should refuse an override grant as ineligible when the Account's own Profile is restricted")
+  void shouldRefuseAnOverrideGrantAsIneligibleWhenTheAccountsOwnProfileIsRestricted() {
+    var ownProfileId = recipient.getPersonalProfileId();
+    profiles.findById(ownProfileId).orElseThrow().setMaximumAllowedRatingAge(12);
+
+    assertThat(
+            rejectionOf(
+                service.administrativelyGrantProfileManager(
+                    identity(), ownProfileId, recipient.getId(), "support")))
+        .isInstanceOf(ManagerRejections.RecipientNotEligible.class);
+  }
+
+  @Test
   @DisplayName("Should invalidate the redundant invitation when an override grant succeeds once")
   void shouldInvalidateRedundantInvitationWhenOverrideGrantSucceedsOnce() {
     var issued =
