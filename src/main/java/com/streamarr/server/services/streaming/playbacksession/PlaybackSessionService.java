@@ -166,6 +166,13 @@ public class PlaybackSessionService implements AutoCloseable {
       };
     } catch (RuntimeException failure) {
       discardAfterFailure(playback, failure);
+      // Only a playback session that a ServerAdmin ended is still open, and its viewer learns that.
+      var endedByAServerAdmin = playback.snapshot();
+      if (endedByAServerAdmin.isPresent()) {
+        log.info("A server admin ended playback session {} as it started", playback.id(), failure);
+        return Outcome.accepted(endedByAServerAdmin.get());
+      }
+
       throw closed ? new PlaybackSessionClosedException(failure) : failure;
     }
   }
@@ -287,7 +294,7 @@ public class PlaybackSessionService implements AutoCloseable {
   // No subscriber saw this playback session start, so it leaves without a change. A close that
   // came first ends whatever it started, so only that close frees this ID.
   private void forgetQuietly(PlaybackSession playback) {
-    if (playback.apply(new PlaybackSessionEvent.Closed()) instanceof NextStep.EndStreamSessions) {
+    if (playback.closeUnlessAServerAdminEndedIt() instanceof NextStep.EndStreamSessions) {
       remove(playback);
     }
   }
@@ -555,31 +562,32 @@ public class PlaybackSessionService implements AutoCloseable {
   }
 
   public void close(@NonNull PlaybackSessionRequest request) {
-    accessibleSession(request.playbackSessionId(), request.identity()).ifPresent(this::discard);
+    accessibleSession(request.playbackSessionId(), request.identity())
+        .ifPresent(
+            playback -> endClosed(playback, playback.apply(new PlaybackSessionEvent.Closed())));
   }
 
   /**
-   * Ends what the playback session plays for a ServerAdmin, whom the caller has already required,
-   * and answers whether it played or prepared anything here. The playback session stays open with
-   * that reason until its client closes it or the retention time ends.
+   * Ends what the playback session plays for a ServerAdmin, whom the caller has already required.
+   * The playback session stays open with that reason until its client closes it or the retention
+   * time ends.
    */
-  public boolean administrativelyEnd(@NonNull UUID playbackSessionId) {
+  public void administrativelyEnd(@NonNull UUID playbackSessionId) {
     var playback = sessions.get(playbackSessionId);
     if (playback == null) {
-      return false;
+      return;
     }
 
     var streamsToEnd =
         streamsToEndOf(playback.apply(new PlaybackSessionEvent.EndedByServerAdmin()));
     if (streamsToEnd.isEmpty()) {
-      return false;
+      return;
     }
 
     attemptEach(
         List.<Runnable>of(
             () -> changed(playback), () -> streamingService.endStreamSessions(streamsToEnd)),
         Runnable::run);
-    return true;
   }
 
   private Optional<PlaybackSession> accessibleSession(
@@ -949,7 +957,7 @@ public class PlaybackSessionService implements AutoCloseable {
   }
 
   private void discard(PlaybackSession playback) {
-    endClosed(playback, playback.apply(new PlaybackSessionEvent.Closed()));
+    endClosed(playback, playback.closeUnlessAServerAdminEndedIt());
   }
 
   private void discardAfterFailure(PlaybackSession playback, RuntimeException failure) {

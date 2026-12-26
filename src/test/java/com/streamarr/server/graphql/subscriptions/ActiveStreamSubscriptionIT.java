@@ -16,6 +16,7 @@ import com.streamarr.server.domain.media.MediaFileStatus;
 import com.streamarr.server.domain.media.Movie;
 import com.streamarr.server.domain.media.Season;
 import com.streamarr.server.domain.media.Series;
+import com.streamarr.server.domain.streaming.SessionProgress;
 import com.streamarr.server.domain.streaming.StreamSession;
 import com.streamarr.server.domain.streaming.StreamSessionRegistration;
 import com.streamarr.server.fixtures.ImageFixture;
@@ -28,6 +29,7 @@ import com.streamarr.server.repositories.media.MediaFileRepository;
 import com.streamarr.server.repositories.media.MovieRepository;
 import com.streamarr.server.repositories.media.SeasonRepository;
 import com.streamarr.server.repositories.media.SeriesRepository;
+import com.streamarr.server.repositories.streaming.SessionProgressRepository;
 import com.streamarr.server.services.mutation.Outcome;
 import com.streamarr.server.services.streaming.CreateStreamSessionCommand;
 import com.streamarr.server.services.streaming.CreateStreamSessionRejection;
@@ -52,6 +54,7 @@ import java.util.ArrayList;
 import java.util.Collection;
 import java.util.List;
 import java.util.Locale;
+import java.util.Optional;
 import java.util.Set;
 import java.util.UUID;
 import java.util.stream.Stream;
@@ -152,6 +155,7 @@ class ActiveStreamSubscriptionIT extends AbstractIntegrationTest {
   @Autowired private SeasonRepository seasonRepository;
   @Autowired private EpisodeRepository episodeRepository;
   @Autowired private MediaFileRepository mediaFileRepository;
+  @Autowired private SessionProgressRepository sessionProgressRepository;
   @Autowired private ImageRepository imageRepository;
   @Autowired private UserAccountRepository userAccountRepository;
   @Autowired private DataSource dataSource;
@@ -655,6 +659,36 @@ class ActiveStreamSubscriptionIT extends AbstractIntegrationTest {
         .as(told.toPrettyString())
         .isEqualTo("PlaybackEndedByServerAdminError");
     assertThat(error.path("message").asString()).isEqualTo("A server admin ended this stream.");
+  }
+
+  // The player's last report can arrive after the end, and only stored progress lets it in.
+  @Test
+  @DisplayName("Should keep the viewer's watch progress when a ServerAdmin ends the stream")
+  void shouldKeepTheViewersWatchProgressWhenAServerAdminEndsTheStream() {
+    var viewerBearer = authTestSupport.profileBearer(viewer);
+    var playback =
+        create(viewerBearer, savedMovieFile()).at("/data/createPlaybackSession/playbackSession");
+    var playbackId = playback.path("id").asString();
+    openPlaybacks.add(playbackId);
+    var streamId = playback.at("/currentFormatAttempt/streamSession/id").asString();
+    http.executeForPlaybackSession(
+        viewerBearer, playbackId, timelineMutation(streamId, 30, "PLAYING"));
+
+    http.execute(adminBearer(), endMutation(playbackId));
+
+    assertThat(storedPosition(streamId)).hasValue(30);
+    var late =
+        http.executeForPlaybackSession(
+            viewerBearer, playbackId, timelineMutation(streamId, 40, "PLAYING"));
+    assertThat(late.path("errors").isMissingNode()).as("errors in %s", late).isTrue();
+    assertThat(storedPosition(streamId)).hasValue(40);
+    assertThat(isListed(adminBearer(), playbackId)).isFalse();
+  }
+
+  private Optional<Integer> storedPosition(String streamId) {
+    return sessionProgressRepository
+        .findBySessionId(UUID.fromString(streamId))
+        .map(SessionProgress::getPositionSeconds);
   }
 
   @Test

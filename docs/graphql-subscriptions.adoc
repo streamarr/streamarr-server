@@ -245,7 +245,10 @@ fragment CurrentPlayback on PlaybackSession {
     ... on ReadyPlaybackFormatAttempt {
       streamSession { id streamUrl ... on HlsStreamSession { mediaEndSeconds } }
     }
-    ... on FailedPlaybackFormatAttempt { streamSessionId error { __typename } }
+    ... on FailedPlaybackFormatAttempt {
+      streamSessionId
+      error { __typename ... on MutationError { message } }
+    }
   }
 }
 ----

@@ -154,7 +154,7 @@ record PlaybackSessionState(
 
   /**
    * The state after {@code event}, and what the service does next. {@link PlaybackSession} keeps
-   * the four conditions of a close. The service closes a start without the subtitle track that the
+   * the five conditions of a close. The service closes a start without the subtitle track that the
    * viewer named.
    */
   Transition after(@NonNull PlaybackSessionEvent event) {
@@ -232,6 +232,11 @@ record PlaybackSessionState(
 
   private boolean playbackFailed() {
     return current instanceof CurrentFormatAttempt.Failed;
+  }
+
+  boolean endedByAServerAdmin() {
+    return current
+        instanceof CurrentFormatAttempt.Failed(_, PlaybackSessionFailure.EndedByServerAdmin _, _);
   }
 
   /** The stream session of the current format attempt once that is ready. */
