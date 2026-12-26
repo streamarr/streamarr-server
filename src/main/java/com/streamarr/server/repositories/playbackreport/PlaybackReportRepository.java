@@ -17,6 +17,9 @@ public interface PlaybackReportRepository {
 
   Optional<UUID> findIdOfSubmission(PlaybackReportSubmission submission);
 
+  /** How many reports the Profile shared after the instant. */
+  int countSharedSince(UUID profileId, Instant since);
+
   Optional<StoredPlaybackReport> findById(UUID id);
 
   /** The reports beyond the seek, newest first. */

@@ -335,7 +335,7 @@ type SharePlaybackReportPayload {
     userErrors: [SharePlaybackReportError!]!
 }
 
-union SharePlaybackReportError = InvalidIdError | PlaybackSessionClosedError | PlaybackReportNoteTooLongError | PlayerFigureInvalidError
+union SharePlaybackReportError = InvalidIdError | PlaybackSessionClosedError | PlaybackReportNoteTooLongError | PlayerFigureInvalidError | PlaybackReportLimitReachedError
 
 "The note holds more characters than maximumLength."
 type PlaybackReportNoteTooLongError implements InputMutationError & MutationError {
@@ -348,6 +348,15 @@ type PlaybackReportNoteTooLongError implements InputMutationError & MutationErro
 type PlayerFigureInvalidError implements InputMutationError & MutationError {
     message: String!
     inputPath: [String!]!
+}
+
+"""
+The server stored no report, because a Profile shares at most twenty within 24 hours. A resend of a stored
+report returns that report, and is never refused for this limit.
+"""
+type PlaybackReportLimitReachedError implements MutationError {
+    "A sentence saying which limit is reached."
+    message: String!
 }
 
 input MarkPlaybackReportReadInput {

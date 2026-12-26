@@ -7,12 +7,14 @@ import com.streamarr.server.repositories.playbackreport.PlaybackReportRepository
 import com.streamarr.server.services.authorization.AuthorizationService;
 import com.streamarr.server.services.mutation.Outcome;
 import com.streamarr.server.services.playbackreport.SharePlaybackReportRejection.NoteTooLong;
+import com.streamarr.server.services.playbackreport.SharePlaybackReportRejection.PlaybackReportLimitReached;
 import com.streamarr.server.services.playbackreport.SharePlaybackReportRejection.PlaybackSessionMissing;
 import com.streamarr.server.services.playbackreport.SharePlaybackReportRejection.PlayerFigureInvalid;
 import com.streamarr.server.services.streaming.playbacksession.PlaybackSessionRequest;
 import com.streamarr.server.services.streaming.playbacksession.PlaybackSessionService;
 import com.streamarr.server.services.streaming.playbacksession.ReportablePlayback;
 import java.time.Clock;
+import java.time.Duration;
 import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
@@ -33,6 +35,11 @@ public class PlaybackReportService {
   /** The longest note, in Unicode code points. */
   static final int MAXIMUM_NOTE_LENGTH = 280;
 
+  /** How many reports a Profile may share within {@link #LIMIT_WINDOW}. */
+  static final int MAXIMUM_REPORTS = 20;
+
+  private static final Duration LIMIT_WINDOW = Duration.ofHours(24);
+
   private final AuthorizationService authorizationService;
   private final ProfileRepository profileRepository;
   private final PlaybackSessionService playbackSessions;
@@ -42,15 +49,15 @@ public class PlaybackReportService {
   /**
    * Stores the viewer's figures and note with what the server decided for the playback session. The
    * same live facts as for playback decide whether the viewer may. While the playback session is
-   * open, a resend gets the report stored for it.
+   * open, a resend gets the report stored for it, whatever the limit says.
    */
   @Transactional
   public Outcome<UUID, SharePlaybackReportRejection> sharePlaybackReport(
       @NonNull SharePlaybackReportCommand command) {
     var profileId = authorizationService.requireProfile(command.identity());
     // The lock keeps the Profile until the report is stored. One share of the Profile waits for the
-    // other, so a resend finds the first report. A Profile that is already gone may not play, so
-    // the decision about playback below answers for it.
+    // other, so a resend finds the first report, and the limit counts it. A Profile that is already
+    // gone may not play, so the decision about playback below answers for it.
     profileRepository.lockById(profileId);
     var playback =
         playbackSessions.reportable(
@@ -85,6 +92,10 @@ public class PlaybackReportService {
       return Outcome.rejected(new PlaybackSessionMissing());
     }
 
+    if (hasReachedLimit(profileId)) {
+      return Outcome.rejected(new PlaybackReportLimitReached());
+    }
+
     return Outcome.accepted(
         playbackReportRepository.save(
             newReport(command, playback.get())
@@ -92,6 +103,11 @@ public class PlaybackReportService {
                 .note(note)
                 .decidedPlayback(DecidedPlaybackCodec.encode(decided.get()))
                 .build()));
+  }
+
+  private boolean hasReachedLimit(UUID profileId) {
+    var since = clock.instant().minus(LIMIT_WINDOW);
+    return playbackReportRepository.countSharedSince(profileId, since) >= MAXIMUM_REPORTS;
   }
 
   // PostgreSQL text holds no NUL character.

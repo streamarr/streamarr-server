@@ -64,6 +64,15 @@ public final class FakePlaybackReportRepository implements PlaybackReportReposit
   }
 
   @Override
+  public int countSharedSince(UUID profileId, Instant since) {
+    return (int)
+        reports.values().stream()
+            .filter(report -> report.profileId().equals(profileId))
+            .filter(report -> report.sharedAt().isAfter(since))
+            .count();
+  }
+
+  @Override
   public Optional<StoredPlaybackReport> findById(UUID id) {
     return Optional.ofNullable(reports.get(id));
   }

@@ -15,6 +15,8 @@ public sealed interface SharePlaybackReportError extends MutationError {
   record PlaybackReportNoteTooLongError(String message, List<String> inputPath, int maximumLength)
       implements SharePlaybackReportError, InputMutationError {}
 
+  record PlaybackReportLimitReachedError(String message) implements SharePlaybackReportError {}
+
   record PlayerFigureInvalidError(String message, List<String> inputPath)
       implements SharePlaybackReportError, InputMutationError {}
 }

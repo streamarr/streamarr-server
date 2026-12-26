@@ -13,6 +13,9 @@ public sealed interface SharePlaybackReportRejection {
 
   record NoteTooLong(int maximumLength) implements SharePlaybackReportRejection {}
 
+  /** The Profile shared as many reports in the last 24 hours as it may. */
+  record PlaybackReportLimitReached() implements SharePlaybackReportRejection {}
+
   record PlayerFigureInvalid(@NonNull PlayerFigure figure)
       implements SharePlaybackReportRejection {}
 }

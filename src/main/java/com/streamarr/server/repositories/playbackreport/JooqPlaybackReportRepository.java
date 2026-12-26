@@ -71,6 +71,16 @@ public class JooqPlaybackReportRepository implements PlaybackReportRepository {
   }
 
   @Override
+  public int countSharedSince(UUID profileId, Instant since) {
+    return dsl.fetchCount(
+        PLAYBACK_REPORT,
+        PLAYBACK_REPORT
+            .PROFILE_ID
+            .eq(profileId)
+            .and(PLAYBACK_REPORT.SHARED_AT.gt(since.atOffset(ZoneOffset.UTC))));
+  }
+
+  @Override
   public Optional<StoredPlaybackReport> findById(UUID id) {
     return selectReports().where(PLAYBACK_REPORT.ID.eq(id)).fetchOptional(this::reportOf);
   }

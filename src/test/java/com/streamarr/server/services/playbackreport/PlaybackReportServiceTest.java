@@ -1,6 +1,7 @@
 package com.streamarr.server.services.playbackreport;
 
 import static com.streamarr.server.fixtures.ClientCapabilityDeclarationFixture.declarationBuilderFor;
+import static com.streamarr.server.fixtures.PlaybackReportFixture.newReportBuilder;
 import static com.streamarr.server.fixtures.PlaybackSessionFixture.acceptedPlayback;
 import static com.streamarr.server.fixtures.PlaybackSessionFixture.playbackRequest;
 import static com.streamarr.server.fixtures.PlaybackSessionFixture.playbackServiceBuilder;
@@ -40,6 +41,7 @@ import com.streamarr.server.fakes.FakeProfileRepository;
 import com.streamarr.server.fakes.MutableClock;
 import com.streamarr.server.fixtures.AuthenticatedIdentityFixture;
 import com.streamarr.server.services.playbackreport.SharePlaybackReportRejection.NoteTooLong;
+import com.streamarr.server.services.playbackreport.SharePlaybackReportRejection.PlaybackReportLimitReached;
 import com.streamarr.server.services.playbackreport.SharePlaybackReportRejection.PlaybackSessionMissing;
 import com.streamarr.server.services.playbackreport.SharePlaybackReportRejection.PlayerFigureInvalid;
 import com.streamarr.server.services.streaming.playbacksession.PlaybackFormatFailure;
@@ -49,6 +51,7 @@ import com.streamarr.server.services.streaming.playbacksession.ReportPlaybackFor
 import com.streamarr.server.services.streaming.playbacksession.ReportablePlayback;
 import com.streamarr.server.services.streaming.playbacksession.StartPlaybackSessionAgainCommand;
 import com.streamarr.server.services.streaming.playbacksession.StartPlaybackSessionCommand;
+import java.time.Duration;
 import java.time.Instant;
 import java.util.List;
 import java.util.Optional;
@@ -56,6 +59,7 @@ import java.util.OptionalDouble;
 import java.util.OptionalInt;
 import java.util.UUID;
 import java.util.concurrent.atomic.AtomicReference;
+import java.util.stream.IntStream;
 import java.util.stream.Stream;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
@@ -71,7 +75,8 @@ class PlaybackReportServiceTest {
 
   private static final Instant NOW = Instant.parse("2026-11-04T20:00:00Z");
 
-  private final MutableClock clock = new MutableClock(new AtomicReference<>(NOW));
+  private final AtomicReference<Instant> now = new AtomicReference<>(NOW);
+  private final MutableClock clock = new MutableClock(now);
   private final FakePlaybackAuthorityGate authorityGate = new FakePlaybackAuthorityGate();
   private final PlaybackSessionService playbackSessions =
       playbackServiceBuilder(new FakeCreatingStreamingService())
@@ -664,6 +669,49 @@ class PlaybackReportServiceTest {
         .containsExactly(new NoteTooLong(280), new PlayerFigureInvalid(PlayerFigure.STALLS));
   }
 
+  @Test
+  @DisplayName("Should refuse the report when the Profile shared twenty in the last 24 hours")
+  void shouldRefuseTheReportWhenTheProfileSharedTwentyInTheLastTwentyFourHours() {
+    shareTwentyReports();
+
+    var outcome = service.sharePlaybackReport(shareBuilder().build());
+
+    assertThat(rejectionOf(outcome)).isEqualTo(new PlaybackReportLimitReached());
+    assertThat(repository.storedReports()).hasSize(20);
+  }
+
+  @Test
+  @DisplayName("Should store a report again when the first of twenty was shared 24 hours ago")
+  void shouldStoreAReportAgainWhenTheFirstOfTwentyWasSharedTwentyFourHoursAgo() {
+    shareTwentyReports();
+    now.set(NOW.plus(Duration.ofHours(24)).minusMillis(1));
+    var tooEarly = service.sharePlaybackReport(shareBuilder().build());
+    now.set(NOW.plus(Duration.ofHours(24)));
+
+    accepted(service.sharePlaybackReport(shareBuilder().build()));
+
+    assertThat(rejectionOf(tooEarly)).isEqualTo(new PlaybackReportLimitReached());
+    assertThat(repository.storedReports()).hasSize(21);
+  }
+
+  @Test
+  @DisplayName("Should return the stored report when a resend comes after the Profile's twentieth")
+  void shouldReturnTheStoredReportWhenAResendComesAfterTheProfilesTwentieth() {
+    var submission = shareBuilder().build();
+    var stored = accepted(service.sharePlaybackReport(submission));
+    IntStream.range(1, 20).forEach(_ -> accepted(service.sharePlaybackReport(newShare())));
+
+    assertThat(accepted(service.sharePlaybackReport(submission))).isEqualTo(stored);
+  }
+
+  @Test
+  @DisplayName("Should store the report when only another Profile shared twenty")
+  void shouldStoreTheReportWhenOnlyAnotherProfileSharedTwenty() {
+    IntStream.range(0, 20).forEach(_ -> repository.save(newReportBuilder().sharedAt(NOW).build()));
+
+    assertThat(accepted(service.sharePlaybackReport(newShare()))).isNotNull();
+  }
+
   private PlaybackReportService serviceWith(PlaybackSessionService sessions) {
     return new PlaybackReportService(
         new FakeAuthorizationService(AuthenticatedIdentityFixture.accountScopedBuilder().build()),
@@ -671,6 +719,14 @@ class PlaybackReportServiceTest {
         sessions,
         repository,
         clock);
+  }
+
+  private void shareTwentyReports() {
+    IntStream.range(0, 20).forEach(_ -> accepted(service.sharePlaybackReport(newShare())));
+  }
+
+  private SharePlaybackReportCommand newShare() {
+    return shareBuilder().build();
   }
 
   private SharePlaybackReportCommand.SharePlaybackReportCommandBuilder shareBuilder() {

@@ -1,5 +1,6 @@
 package com.streamarr.server.graphql.resolvers;
 
+import static com.streamarr.server.fixtures.PlaybackReportFixture.newReportBuilder;
 import static com.streamarr.server.fixtures.PlaybackSessionFixture.acceptedPlayback;
 import static com.streamarr.server.fixtures.PlaybackSessionFixture.playbackServiceBuilder;
 import static com.streamarr.server.fixtures.PlaybackSessionFixture.startPlaybackBuilder;
@@ -36,6 +37,7 @@ import java.util.Optional;
 import java.util.OptionalDouble;
 import java.util.OptionalInt;
 import java.util.UUID;
+import java.util.stream.IntStream;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
@@ -44,6 +46,7 @@ import org.springframework.boot.jackson.autoconfigure.JacksonAutoConfiguration;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.test.context.TestConfiguration;
 import org.springframework.context.annotation.Bean;
+import org.springframework.test.annotation.DirtiesContext;
 import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.ObjectMapper;
 
@@ -56,6 +59,7 @@ import tools.jackson.databind.ObjectMapper;
       StreamarrDataFetcherExceptionHandler.class,
       SharePlaybackReportResolverTest.FakePlaybackReports.class
     })
+@DirtiesContext(classMode = DirtiesContext.ClassMode.AFTER_EACH_TEST_METHOD)
 @DisplayName("Share Playback Report Resolver Tests")
 class SharePlaybackReportResolverTest {
 
@@ -309,6 +313,23 @@ class SharePlaybackReportResolverTest {
         .isEqualTo(
             "This playback has ended, so the report can't be shared. Play the video again to share a"
                 + " new one.");
+  }
+
+  @Test
+  @DisplayName("Should say that the limit is reached when the Profile shared twenty reports today")
+  void shouldSayThatTheLimitIsReachedWhenTheProfileSharedTwentyReportsToday() {
+    IntStream.range(0, 20)
+        .forEach(_ ->
+            repository.save(newReportBuilder().profileId(START.identity().profileId()).build()));
+
+    var payload = share(Map.of("player", Map.of()));
+
+    assertThat(payload.path("playbackReportId").isNull()).isTrue();
+    assertThat(payload.at("/userErrors/0/__typename").asString())
+        .isEqualTo("PlaybackReportLimitReachedError");
+    assertThat(payload.at("/userErrors/0/message").asString())
+        .isEqualTo(
+            "This Profile has shared twenty playback reports in the last 24 hours. Try again later.");
   }
 
   private StoredPlaybackReport storedReport(JsonNode payload) {

@@ -312,6 +312,20 @@ class PlaybackReportRepositoryIT extends AbstractIntegrationTest {
   }
 
   @Test
+  @DisplayName("Should count the Profile's own reports that it shared after the instant")
+  void shouldCountTheProfilesOwnReportsThatItSharedAfterTheInstant() {
+    var otherViewer = auth.createIdentity();
+    save(reportBuilder().sharedAt(SHARED_AT.minusSeconds(1)).build());
+    save(reportBuilder().build());
+    save(reportBuilder().profileId(otherViewer.profile().getId()).build());
+
+    var profileId = viewer.profile().getId();
+    assertThat(repository.countSharedSince(profileId, SHARED_AT.minusSeconds(2))).isEqualTo(2);
+    assertThat(repository.countSharedSince(profileId, SHARED_AT.minusSeconds(1))).isEqualTo(1);
+    auth.deleteIdentity(otherViewer);
+  }
+
+  @Test
   @DisplayName("Should keep the first read time when a report is marked read twice")
   void shouldKeepTheFirstReadTimeWhenAReportIsMarkedReadTwice() {
     var read = save(reportBuilder().build());

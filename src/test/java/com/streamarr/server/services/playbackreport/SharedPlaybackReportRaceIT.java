@@ -5,6 +5,7 @@ import static com.streamarr.server.fixtures.PlaybackSessionFixture.playbackServi
 import static com.streamarr.server.fixtures.PlaybackSessionFixture.startPlaybackBuilder;
 import static com.streamarr.server.fixtures.PlayerFiguresFixture.unknownFiguresBuilder;
 import static com.streamarr.server.support.OutcomeTestSupport.accepted;
+import static com.streamarr.server.support.OutcomeTestSupport.rejectionOf;
 import static com.streamarr.server.support.PostgresLockTestSupport.waitersBehind;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.awaitility.Awaitility.await;
@@ -23,6 +24,7 @@ import com.streamarr.server.repositories.media.MediaFileRepository;
 import com.streamarr.server.repositories.playbackreport.PlaybackReportRepository;
 import com.streamarr.server.services.auth.AuthenticatedIdentity;
 import com.streamarr.server.services.mutation.Outcome;
+import com.streamarr.server.services.playbackreport.SharePlaybackReportRejection.PlaybackReportLimitReached;
 import com.streamarr.server.services.streaming.PlaybackAuthorityGate;
 import com.streamarr.server.services.streaming.playbacksession.PlaybackSessionService;
 import com.streamarr.server.support.AuthTestSupport;
@@ -38,6 +40,7 @@ import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.concurrent.Future;
 import java.util.concurrent.atomic.AtomicReference;
+import java.util.stream.IntStream;
 import javax.sql.DataSource;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
@@ -158,8 +161,26 @@ class SharedPlaybackReportRaceIT extends AbstractIntegrationTest {
     assertThat(resent.get().get()).isEqualTo(first);
   }
 
+  @Test
+  @DisplayName("Should store one report when two shares find room for one more")
+  void shouldStoreOneReportWhenTwoSharesFindRoomForOneMore() throws Exception {
+    IntStream.range(1, PlaybackReportService.MAXIMUM_REPORTS)
+        .forEach(_ -> accepted(shareAnother()));
+    var second = new AtomicReference<Future<Outcome<UUID, SharePlaybackReportRejection>>>();
+    authorityGate.onNextCheck(() -> second.set(startAndAwaitEndOrLock(this::shareAnother)));
+
+    accepted(shareAnother());
+
+    assertThat(second.get()).succeedsWithin(BOUND);
+    assertThat(rejectionOf(second.get().get())).isEqualTo(new PlaybackReportLimitReached());
+  }
+
   private Outcome<UUID, SharePlaybackReportRejection> share() {
     return share(command);
+  }
+
+  private Outcome<UUID, SharePlaybackReportRejection> shareAnother() {
+    return share(command.toBuilder().submissionId(UUID.randomUUID()).build());
   }
 
   private Outcome<UUID, SharePlaybackReportRejection> share(SharePlaybackReportCommand shared) {

@@ -23,6 +23,9 @@ public final class PlaybackReportErrors {
               "Shorten the note to %d characters.".formatted(maximumLength),
               InputPath.of("note"),
               maximumLength);
+      case SharePlaybackReportRejection.PlaybackReportLimitReached _ ->
+          new SharePlaybackReportError.PlaybackReportLimitReachedError(
+              "This Profile has shared twenty playback reports in the last 24 hours. Try again later.");
       case SharePlaybackReportRejection.PlayerFigureInvalid(var figure) ->
           new SharePlaybackReportError.PlayerFigureInvalidError(
               "The player sent a figure that is out of range.",
