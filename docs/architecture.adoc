@@ -258,6 +258,7 @@ When `NATS_URL` names a NATS server, bridges publish these events after they com
 * `streamarr.library.events`: library additions, removals and status changes, library item changes for every Profile, and library item counts (`LibraryEventBridge`).
 * `streamarr.probe.events`: the end of a probe attempt, which wakes the playback requests and scans that wait for that media file's probe (`ProbeEventBridge`).
 * `streamarr.profile.events`: a Profile's watch-state change, with a `Passport` that names the Account and Profile (`ProfileEventBridge`).
+* `streamarr.settings.events`: a server setting that a ServerAdmin changed, without its value (`ServerSettingsEventBridge`). After each change of the upload budget, the `UploadBudgetUseAnnouncer` announces its server instance's playback sessions over the internet again, because their `uploadBudgetUse` can have changed.
 * `streamarr.subtitle.events`: a finished subtitle extraction, which the `SubtitleExtractionAnnouncer` tells the media file's playback sessions about (`SubtitleEventBridge`).
 
 The message carries the identifiers of the change and the publishing server instance's random identifier.
@@ -265,6 +266,7 @@ Each server instance skips its own messages and hands the others to the same lis
 A server instance still delivers its own events directly to its subscribers, also while NATS is unavailable.
 A server instance that reconnects to NATS may have missed other instances' messages.
 `NatsFedSubscriptions` then ends the operations of each subscription field that NATS feeds with `SUBSCRIPTION_OVERFLOW`, and clients subscribe and query again.
+The `ServerSettingsEventBridge` then has its own `UploadBudgetUseAnnouncer` announce, and those of the other server instances, because they may have missed a change that was saved here.
 With NATS configured, even on one server instance, the owner's `playbackSessionChanged` operation follows the playback session from any server instance.
 The owner's `playbackSubtitleExtractionFinished` operation does too: when a finished subtitle extraction gives the current stream session text tracks, the server instance that holds the playback session publishes it on `streamarr.playback.<playbackSessionId>.subtitles`, and the subscribing server instance checks the owner and issues its own playback token.
 The server then does not complete the operation when the playback session ends.
@@ -280,6 +282,16 @@ Each snapshot lists every active stream of its server instance, so the next snap
 Each server instance keeps the newest snapshot of every other instance and drops a snapshot that sees no update for three intervals (`ActiveStreamSnapshots`).
 The `activeStreams` query and subscription read the instance's own streams and the kept snapshots.
 A playback session that the instance plays itself wins over a copy in another instance's snapshot.
+
+Server instances share one upload budget through the same snapshots (`ServerUploadBudget`).
+Each active stream carries the average bitrate that its playback session counts, or none when it counts nothing.
+A suspended stream session counts nothing until its player requests a segment again, and a request of a segment that the server still stores is enough. When the player of one over the internet comes back, or one is suspended while the budget is on, the `UploadBudgetUseAnnouncer` announces its playback session, so subscribers see the new `uploadBudgetUse` and the snapshot goes out at once.
+After the gateway moves a playback session, the instance that it left still holds its suspended stream session, and must not show it to the viewer.
+So the `UploadBudgetUseAnnouncer` announces nothing for a playback session whose stream session is suspended while a kept snapshot carries it, also on the instance that it moved to.
+The return of the player is always announced, even while the budget is off, so the viewer sees the current `uploadBudgetUse` again.
+The budget for a stream session counts every other playback session once: as it counts on the instance itself, or else at the highest bitrate in the kept snapshots.
+A playback session that moved to another instance thus counts as that instance plays it, even while the instance that it left still holds its suspended stream session.
+Without NATS, the budget counts the instance's own streams alone.
 
 See https://github.com/streamarr/streamarr-adr/blob/main/adr/0010-spring-application-events.adoc[ADR 0010] for full rationale.
 

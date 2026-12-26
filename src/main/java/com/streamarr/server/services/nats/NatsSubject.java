@@ -12,6 +12,7 @@ import com.streamarr.playback.v1.PlaybackSessionProto.PlaybackSessionChanged;
 import com.streamarr.probe.v1.ProbeEvent;
 import com.streamarr.profile.v1.ProfileEvent;
 import com.streamarr.scheduler.v1.SchedulerWakeUp;
+import com.streamarr.settings.v1.ServerSettingsEvent;
 import com.streamarr.subtitle.v1.SubtitleEvent;
 import java.util.UUID;
 import lombok.NonNull;
@@ -32,6 +33,8 @@ public final class NatsSubject<T extends Message> {
       new NatsSubject<>("streamarr.probe.events", ProbeEvent.parser());
   public static final NatsSubject<ProfileEvent> PROFILE_EVENTS =
       new NatsSubject<>("streamarr.profile.events", ProfileEvent.parser());
+  public static final NatsSubject<ServerSettingsEvent> SERVER_SETTINGS_EVENTS =
+      new NatsSubject<>("streamarr.settings.events", ServerSettingsEvent.parser());
   public static final NatsSubject<SubtitleEvent> SUBTITLE_EVENTS =
       new NatsSubject<>("streamarr.subtitle.events", SubtitleEvent.parser());
 

@@ -3,6 +3,7 @@ package com.streamarr.server.services.streaming.streamsession;
 import static com.streamarr.server.fixtures.JobAttemptPauserFixture.jobAttemptPauserBuilder;
 import static com.streamarr.server.fixtures.Registrations.reg;
 import static com.streamarr.server.fixtures.StreamSessionFixture.defaultSessionBuilder;
+import static com.streamarr.server.fixtures.StreamSessionFixture.firstListedVariant;
 import static com.streamarr.server.fixtures.StreamSessionFixture.remuxDecisionBuilder;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.data.Offset.offset;
@@ -233,7 +234,7 @@ class HlsRecoveryContinuitySmokeTest {
             .build();
     runtimeRegistry.register(session);
     segmentStore.acceptSegmentsOf(session.getRegistration());
-    lifecycle.startFirstListedVariant(session);
+    lifecycle.startListedVariant(session, firstListedVariant(session));
     return session;
   }
 

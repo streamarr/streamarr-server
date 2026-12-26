@@ -1,12 +1,15 @@
 package com.streamarr.server.services.streaming.delivery;
 
+import static com.streamarr.server.fixtures.AuthenticatedIdentityFixture.accountScopedBuilder;
 import static com.streamarr.server.fixtures.MediaSegmentUploadFixture.publishedByRunningJobAttempt;
 import static com.streamarr.server.fixtures.MediaSegmentUploadFixture.reportProgressBefore;
 import static com.streamarr.server.fixtures.Registrations.reg;
 import static com.streamarr.server.fixtures.SegmentRequestFixture.earliestArrivingSegmentRequestBuilder;
+import static com.streamarr.server.fixtures.ServerSettingsFixture.defaultServerSettings;
 import static com.streamarr.server.fixtures.StreamSessionFixture.defaultLadderSessionBuilder;
 import static com.streamarr.server.fixtures.StreamSessionFixture.defaultProbeBuilder;
 import static com.streamarr.server.fixtures.StreamSessionFixture.defaultSessionBuilder;
+import static com.streamarr.server.fixtures.StreamSessionFixture.firstListedVariant;
 import static com.streamarr.server.fixtures.StreamSessionFixture.fullTranscodeDecision;
 import static com.streamarr.server.fixtures.StreamSessionFixture.remuxDecision;
 import static com.streamarr.server.fixtures.StreamSessionFixture.sessionWithDurationBuilder;
@@ -53,6 +56,7 @@ import com.streamarr.server.services.streaming.streamsession.EndedStarts;
 import com.streamarr.server.services.streaming.streamsession.MediaSegmentPublicationListener;
 import com.streamarr.server.services.streaming.streamsession.ProducerLifecycleService;
 import com.streamarr.server.services.streaming.streamsession.RecoveryResult;
+import com.streamarr.server.services.streaming.streamsession.ServerUploadBudget;
 import com.streamarr.server.services.streaming.streamsession.ShortCopyListener;
 import com.streamarr.server.services.streaming.streamsession.StreamSessionService;
 import com.streamarr.server.support.BoundedTask;
@@ -363,7 +367,7 @@ class SegmentDeliveryCoordinatorTest {
             .build();
     var session = defaultSessionBuilder().build();
     runtimeRegistry.register(session);
-    rig.lifecycle().startFirstListedVariant(session);
+    rig.lifecycle().startListedVariant(session, firstListedVariant(session));
     runtimeRegistry.remove(session.getRegistration());
     rig.coordinator().forgetSession(session.getRegistration());
 
@@ -402,7 +406,7 @@ class SegmentDeliveryCoordinatorTest {
     var session = defaultSessionBuilder().build();
     var sessionId = session.getStreamSessionId();
     runtimeRegistry.register(session);
-    rig.lifecycle().startFirstListedVariant(session);
+    rig.lifecycle().startListedVariant(session, firstListedVariant(session));
     endRaceRegistry.endAfterNextLookup(() -> {
       runtimeRegistry.remove(session.getRegistration());
       rig.coordinator().forgetSession(reg(sessionId));
@@ -438,7 +442,7 @@ class SegmentDeliveryCoordinatorTest {
     var session = defaultSessionBuilder().build();
     var sessionId = session.getStreamSessionId();
     runtimeRegistry.register(session);
-    rig.lifecycle().startFirstListedVariant(session);
+    rig.lifecycle().startListedVariant(session, firstListedVariant(session));
     transcodeExecutor.setExecutionTargets(List.of(TARGET_A, TARGET_B));
     transcodeExecutor.refuseTarget(TARGET_A);
     transcodeExecutor.refuseTarget(TARGET_B);
@@ -729,7 +733,7 @@ class SegmentDeliveryCoordinatorTest {
             .build();
     var copy = defaultSessionBuilder().mediaProbe(probe).build();
     runtimeRegistry.register(copy);
-    lifecycle.startFirstListedVariant(copy);
+    lifecycle.startListedVariant(copy, firstListedVariant(copy));
     upload(copy.getStreamSessionId(), "segment0.m4s", new byte[] {1});
     completeShortCopy(copy);
     var startedBefore = transcodeExecutor.getStartedRequests().size();
@@ -767,7 +771,7 @@ class SegmentDeliveryCoordinatorTest {
           throws Exception {
     var sixtySecondSession = sessionWithDurationBuilder(60).build();
     runtimeRegistry.register(sixtySecondSession);
-    lifecycle.startFirstListedVariant(sixtySecondSession);
+    lifecycle.startListedVariant(sixtySecondSession, firstListedVariant(sixtySecondSession));
     var startedBefore = transcodeExecutor.getStartedRequests().size();
 
     var delivery = deliverAsync(sixtySecondSession.getStreamSessionId(), "segment10.m4s");
@@ -788,7 +792,7 @@ class SegmentDeliveryCoordinatorTest {
       throws Exception {
     var sixtySecondSession = sessionWithDurationBuilder(60).build();
     runtimeRegistry.register(sixtySecondSession);
-    lifecycle.startFirstListedVariant(sixtySecondSession);
+    lifecycle.startListedVariant(sixtySecondSession, firstListedVariant(sixtySecondSession));
     segmentStore.addSegment(sixtySecondSession.getRegistration(), "segment10.m4s", new byte[] {10});
 
     var delivery = deliverAsync(sixtySecondSession.getStreamSessionId(), "segment10.m4s");
@@ -880,7 +884,7 @@ class SegmentDeliveryCoordinatorTest {
     var session = defaultSessionBuilder().build();
     var sessionId = session.getStreamSessionId();
     runtimeRegistry.register(session);
-    rig.lifecycle().startFirstListedVariant(session);
+    rig.lifecycle().startListedVariant(session, firstListedVariant(session));
     var startsBefore = transcodeExecutor.getStartedRequests().size();
     // The upload of segment 0 takes the producer out of startup, so its 200 ms stall deadline runs
     // on the system clock from the request's first look.
@@ -1011,7 +1015,7 @@ class SegmentDeliveryCoordinatorTest {
     var session = defaultSessionBuilder().build();
     runtimeRegistry.register(session);
     session.setCurrentSegment(900);
-    lifecycle.startFirstListedVariant(session);
+    lifecycle.startListedVariant(session, firstListedVariant(session));
     var startsBefore = transcodeExecutor.getStartedRequests().size();
 
     // init.mp4 resolves to the run's start index, so no earlier segment can ever exist -- the
@@ -1553,7 +1557,7 @@ class SegmentDeliveryCoordinatorTest {
     var session = defaultSessionBuilder().build();
     runtimeRegistry.register(session);
     session.setCurrentSegment(2);
-    lifecycle.startFirstListedVariant(session);
+    lifecycle.startListedVariant(session, firstListedVariant(session));
     transcodeExecutor.markDead(session.getStreamSessionId());
     var startsBefore = transcodeExecutor.getStartedRequests().size();
 
@@ -1609,7 +1613,7 @@ class SegmentDeliveryCoordinatorTest {
     var session = defaultSessionBuilder().build();
     var sessionId = session.getStreamSessionId();
     runtimeRegistry.register(session);
-    rig.lifecycle().startFirstListedVariant(session);
+    rig.lifecycle().startListedVariant(session, firstListedVariant(session));
 
     transcodeExecutor.setExecutionTargets(List.of(TARGET_A, TARGET_B));
     transcodeExecutor.refuseTarget(TARGET_A);
@@ -1681,7 +1685,7 @@ class SegmentDeliveryCoordinatorTest {
     var session = defaultSessionBuilder().build();
     var sessionId = session.getStreamSessionId();
     runtimeRegistry.register(session);
-    rig.lifecycle().startFirstListedVariant(session);
+    rig.lifecycle().startListedVariant(session, firstListedVariant(session));
     gatingExecutor.markDead(sessionId);
     var streamingService =
         streamSessionServiceBuilder()
@@ -1737,7 +1741,7 @@ class SegmentDeliveryCoordinatorTest {
 
   private StreamSession started(StreamSession session) {
     runtimeRegistry.register(session);
-    lifecycle.startFirstListedVariant(session);
+    lifecycle.startListedVariant(session, firstListedVariant(session));
     return session;
   }
 
@@ -2161,7 +2165,7 @@ class SegmentDeliveryCoordinatorTest {
             .sessionMutex(gate.mutexFactory())
             .build();
     runtimeRegistry.register(session);
-    rig.lifecycle().startFirstListedVariant(session);
+    rig.lifecycle().startListedVariant(session, firstListedVariant(session));
 
     try (var executor = Executors.newVirtualThreadPerTaskExecutor()) {
       var switchTo720p =
@@ -3013,6 +3017,184 @@ class SegmentDeliveryCoordinatorTest {
     deliverSwitch(switching);
   }
 
+  @Test
+  @DisplayName(
+      "Should stop another stream session's left variant to start the variant that creation started under the upload budget when the worker refused it at its maximum and a new viewer requests its initialization segment")
+  void
+      shouldStopAnotherStreamSessionsLeftVariantToStartTheVariantThatCreationStartedUnderTheUploadBudgetWhenTheWorkerRefusedItAtItsMaximumAndANewViewerRequestsItsInitializationSegment()
+          throws Exception {
+    transcodeExecutor.limitEncodes(ExecutionTargetId.LOCAL, 2);
+    var switching = switchingLadderSession();
+    // The upload budget left the first-listed 480p out, so creation started the top kept 360p.
+    var newViewer = sessionStartedForItsPlayerAt("360p");
+    var newViewerId = newViewer.getStreamSessionId();
+    assertThat(runningVariants(newViewer)).isEmpty();
+
+    var recovery = deliverAsync(newViewerId, "360p", "360p/init.mp4");
+    transcodeExecutor.awaitStartedTarget(ExecutionTargetId.LOCAL);
+
+    assertThat(runningVariants(switching.session())).containsExactly("1080p");
+    assertThat(runningVariants(newViewer)).containsExactly("360p");
+    upload(newViewerId, "360p/init.mp4", new byte[] {0x66});
+    assertThat(recovery.get(2, TimeUnit.SECONDS)).isInstanceOf(SegmentDelivery.Ready.class);
+    deliverSwitch(switching);
+  }
+
+  @Test
+  @DisplayName(
+      "Should stop another stream session's left variant to replace the dead job attempt of the variant that a served playlist started when the worker refuses the replacement at its maximum and a new viewer requests its initialization segment")
+  void
+      shouldStopAnotherStreamSessionsLeftVariantToReplaceTheDeadJobAttemptOfTheVariantThatAServedPlaylistStartedWhenTheWorkerRefusesTheReplacementAtItsMaximumAndANewViewerRequestsItsInitializationSegment()
+          throws Exception {
+    transcodeExecutor.limitEncodes(ExecutionTargetId.LOCAL, 3);
+    var switching = switchingLadderSession();
+    var newViewer = sessionStartedForItsPlayerAt("480p");
+    var newViewerId = newViewer.getStreamSessionId();
+    transcodeExecutor.markDead(newViewerId, "480p");
+    // The upload budget turned on after creation, so the served playlist starts 360p.
+    servePlaylistThatKeepsOnly360p(newViewer);
+    transcodeExecutor.markDead(newViewerId, "360p");
+    startedLadderSession();
+
+    var recovery = deliverAsync(newViewerId, "360p", "360p/init.mp4");
+    transcodeExecutor.awaitStartedTarget(ExecutionTargetId.LOCAL);
+
+    assertThat(runningVariants(switching.session())).containsExactly("1080p");
+    assertThat(runningVariants(newViewer)).containsExactly("360p");
+    upload(newViewerId, "360p/init.mp4", new byte[] {0x66});
+    assertThat(recovery.get(2, TimeUnit.SECONDS)).isInstanceOf(SegmentDelivery.Ready.class);
+    deliverSwitch(switching);
+  }
+
+  @Test
+  @DisplayName(
+      "Should stop another stream session's left variant to replace the dead job attempt of the running variant that a served playlist keeps when the worker refuses the replacement at its maximum and a new viewer requests its initialization segment")
+  void
+      shouldStopAnotherStreamSessionsLeftVariantToReplaceTheDeadJobAttemptOfTheRunningVariantThatAServedPlaylistKeepsWhenTheWorkerRefusesTheReplacementAtItsMaximumAndANewViewerRequestsItsInitializationSegment()
+          throws Exception {
+    transcodeExecutor.limitEncodes(ExecutionTargetId.LOCAL, 3);
+    var switching = switchingLadderSession();
+    var newViewer = sessionStartedForItsPlayerAt("480p");
+    var newViewerId = newViewer.getStreamSessionId();
+    transcodeExecutor.markDead(newViewerId, "480p");
+    // The player's initialization request starts 360p. The upload budget turned on after creation,
+    // so the served playlist lists only 360p and keeps it running.
+    lifecycle.prepareRequestedVariant(newViewer.getRegistration(), "360p", "360p/init.mp4");
+    servePlaylistThatKeepsOnly360p(newViewer);
+    transcodeExecutor.markDead(newViewerId, "360p");
+    startedLadderSession();
+
+    var recovery = deliverAsync(newViewerId, "360p", "360p/init.mp4");
+    transcodeExecutor.awaitStartedTarget(ExecutionTargetId.LOCAL);
+
+    assertThat(runningVariants(switching.session())).containsExactly("1080p");
+    assertThat(runningVariants(newViewer)).containsExactly("360p");
+    upload(newViewerId, "360p/init.mp4", new byte[] {0x66});
+    assertThat(recovery.get(2, TimeUnit.SECONDS)).isInstanceOf(SegmentDelivery.Ready.class);
+    deliverSwitch(switching);
+  }
+
+  @Test
+  @DisplayName(
+      "Should stop another stream session's left variant to replace the dead job attempt of the variant that took the place of the variant that creation started under the upload budget when the worker refuses the replacement at its maximum and a new viewer requests its initialization segment")
+  void
+      shouldStopAnotherStreamSessionsLeftVariantToReplaceTheDeadJobAttemptOfTheVariantThatTookThePlaceOfTheVariantThatCreationStartedWhenTheWorkerRefusesTheReplacementAtItsMaximumAndANewViewerRequestsItsInitializationSegment()
+          throws Exception {
+    transcodeExecutor.limitJobSlots(3);
+    var switching = switchingLadderSession();
+    // The upload budget left the first-listed 480p out, so creation started the top kept 360p. The
+    // first playlist lists 480p first again, and the player's initialization request of 480p stops
+    // 360p and starts 480p in its job slot.
+    var newViewer = sessionStartedForItsPlayerAt("360p");
+    var newViewerId = newViewer.getStreamSessionId();
+    lifecycle.prepareRequestedVariant(newViewer.getRegistration(), "480p", "480p/init.mp4");
+    assertThat(runningVariants(newViewer)).containsExactly("480p");
+    transcodeExecutor.markDead(newViewerId, "480p");
+    transcodeExecutor.limitEncodes(ExecutionTargetId.LOCAL, 2);
+
+    var recovery = deliverAsync(newViewerId, "480p", "480p/init.mp4");
+    transcodeExecutor.awaitStartedTarget(ExecutionTargetId.LOCAL);
+
+    assertThat(runningVariants(switching.session())).containsExactly("1080p");
+    assertThat(runningVariants(newViewer)).containsExactly("480p");
+    upload(newViewerId, "480p/init.mp4", new byte[] {0x66});
+    assertThat(recovery.get(2, TimeUnit.SECONDS)).isInstanceOf(SegmentDelivery.Ready.class);
+    deliverSwitch(switching);
+  }
+
+  // Its own first-listed variant, which the playlist leaves out, stops first (ADR 0089).
+  @Test
+  @DisplayName(
+      "Should keep another stream session's left variant and stop the new viewer's own first-listed variant when the worker that refuses the variant of the served playlist at its maximum runs both")
+  void
+      shouldKeepAnotherStreamSessionsLeftVariantAndStopTheOwnFirstListedVariantWhenTheWorkerThatRefusesTheVariantOfTheServedPlaylistAtItsMaximumRunsBoth()
+          throws Exception {
+    transcodeExecutor.limitEncodes(ExecutionTargetId.LOCAL, 3);
+    var switching = switchingLadderSession();
+    var newViewer = sessionStartedForItsPlayerAt("480p");
+    var newViewerId = newViewer.getStreamSessionId();
+    servePlaylistThatKeepsOnly360p(newViewer);
+    assertThat(runningVariants(newViewer)).containsExactly("480p");
+
+    var recovery = deliverAsync(newViewerId, "360p", "360p/init.mp4");
+    transcodeExecutor.awaitStartedTarget(ExecutionTargetId.LOCAL);
+
+    assertThat(runningVariants(switching.session())).containsExactlyInAnyOrder("480p", "1080p");
+    assertThat(runningVariants(newViewer)).containsExactly("360p");
+    upload(newViewerId, "360p/init.mp4", new byte[] {0x66});
+    assertThat(recovery.get(2, TimeUnit.SECONDS)).isInstanceOf(SegmentDelivery.Ready.class);
+    deliverSwitch(switching);
+  }
+
+  @Test
+  @DisplayName(
+      "Should keep another stream session's left variant when an initialization request replaces the started variant after the player's first media-segment request")
+  void
+      shouldKeepAnotherStreamSessionsLeftVariantWhenAnInitializationRequestReplacesTheStartedVariantAfterThePlayersFirstMediaSegmentRequest()
+          throws Exception {
+    transcodeExecutor.limitEncodes(ExecutionTargetId.LOCAL, 3);
+    var switching = switchingLadderSession();
+    var viewer = sessionStartedForItsPlayerAt("480p");
+    var viewerId = viewer.getStreamSessionId();
+    var firstSegment = deliverAsync(viewerId, "480p", "480p/segment0.m4s");
+    upload(viewerId, "480p/segment0.m4s", new byte[] {0});
+    assertThat(firstSegment.get(2, TimeUnit.SECONDS)).isInstanceOf(SegmentDelivery.Ready.class);
+    transcodeExecutor.markDead(viewerId, "480p");
+    startedLadderSession();
+
+    var recovery = deliverAsync(viewerId, "480p", "480p/init.mp4");
+
+    assertThat(recovery.get(2, TimeUnit.SECONDS)).isInstanceOf(SegmentDelivery.Unrecoverable.class);
+    assertThat(runningVariants(switching.session())).containsExactlyInAnyOrder("480p", "1080p");
+    deliverSwitch(switching);
+  }
+
+  // Starts the variant that a new stream session starts for its player: the first-listed variant,
+  // or the top variant that stays when the upload budget leaves the first-listed variant out.
+  private StreamSession sessionStartedForItsPlayerAt(String variantLabel) {
+    var session = defaultLadderSessionBuilder().build();
+    runtimeRegistry.register(session);
+    lifecycle.startListedVariant(session, variantLabel);
+    return session;
+  }
+
+  // The streams' share of 1 Mb/s leaves room for no variant, so only the lowest one stays.
+  private void servePlaylistThatKeepsOnly360p(StreamSession session) {
+    var settings = defaultServerSettings();
+    settings.changeUploadBudget(accountScopedBuilder().build(), Optional.of(1));
+    var budget =
+        ServerUploadBudget.builder()
+            .serverSettings(settings)
+            .runtimeRegistry(runtimeRegistry)
+            .producerLifecycle(lifecycle)
+            .otherInstances(Map::of)
+            .properties(properties)
+            .meterRegistry(new SimpleMeterRegistry())
+            .build();
+    assertThat(budget.withholdFromPlaylist(session))
+        .containsExactlyInAnyOrder("480p", "1080p", "720p");
+  }
+
   // TARGET_A ran the first-listed variant and left. TARGET_B runs another stream session's
   // requested and left variants in its two job slots, so the server refuses the start locally.
   @Test
@@ -3490,7 +3672,7 @@ class SegmentDeliveryCoordinatorTest {
 
   private StreamSession suspended(StreamSession session) {
     runtimeRegistry.register(session);
-    lifecycle.startFirstListedVariant(session);
+    lifecycle.startListedVariant(session, firstListedVariant(session));
     lifecycle.suspendIfLastAccessedBefore(session.getRegistration(), Instant.MAX);
     return session;
   }

@@ -48,6 +48,7 @@ import com.streamarr.server.fixtures.SyntheticAv1Source;
 import com.streamarr.server.fixtures.SyntheticAvcSource;
 import com.streamarr.server.fixtures.SyntheticBitstreams;
 import com.streamarr.server.fixtures.SyntheticHdrSource;
+import com.streamarr.server.fixtures.UploadBudgetFixture;
 import com.streamarr.server.properties.StreamingProperties;
 import com.streamarr.server.services.filepath.FilepathCodec;
 import com.streamarr.server.services.streaming.PlaybackAuthorityDecision;
@@ -203,7 +204,7 @@ class HdrStreamCopySmokeTest {
             .deliveryCoordinator(coordinator)
             .unservedSegments(rig.unservedSegments())
             .build();
-    playlistService = new HlsPlaylistService(properties);
+    playlistService = new HlsPlaylistService(properties, UploadBudgetFixture.OFF);
   }
 
   @AfterEach

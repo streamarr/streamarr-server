@@ -16,6 +16,7 @@ import com.streamarr.server.domain.streaming.StreamSession;
 import com.streamarr.server.domain.streaming.StreamSessionSubtitles;
 import com.streamarr.server.domain.streaming.SubtitleRendition;
 import com.streamarr.server.domain.streaming.TranscodeDecision;
+import com.streamarr.server.fixtures.UploadBudgetFixture;
 import com.streamarr.server.properties.StreamingProperties;
 import java.time.Duration;
 import java.util.List;
@@ -44,7 +45,8 @@ class PlaylistStreamUrlTest {
   private static final String TOKEN = "playback-token";
   private static final Pattern URI_ATTRIBUTE = Pattern.compile("URI=\"([^\"]+)\"");
 
-  private final HlsPlaylistService service = new HlsPlaylistService(PROPERTIES);
+  private final HlsPlaylistService service =
+      new HlsPlaylistService(PROPERTIES, UploadBudgetFixture.OFF);
 
   @ParameterizedTest(name = "{0}")
   @MethodSource("sessions")

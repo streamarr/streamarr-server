@@ -8,6 +8,7 @@ import com.streamarr.server.domain.streaming.AudioMode;
 import com.streamarr.server.domain.streaming.Fraction;
 import com.streamarr.server.domain.streaming.KeyframeKnowledge;
 import com.streamarr.server.domain.streaming.MediaProbe;
+import com.streamarr.server.domain.streaming.NetworkRoute;
 import com.streamarr.server.domain.streaming.PlaybackAuthority;
 import com.streamarr.server.domain.streaming.QualityVariant;
 import com.streamarr.server.domain.streaming.SourceContainer;
@@ -186,7 +187,8 @@ public final class StreamSessionFixture {
         .registration(StreamSessionRegistration.forNewStreamSession())
         .options(StreamingOptions.builder().quality(VideoQuality.AUTO).build())
         .capabilityDeclaration(
-            ClientCapabilityDeclarationFixture.defaultDeclarationBuilder().build());
+            ClientCapabilityDeclarationFixture.defaultDeclarationBuilder().build())
+        .networkRoute(NetworkRoute.INTERNET);
   }
 
   public static PlaybackRequest playbackRequest(StreamSession session) {
@@ -279,6 +281,14 @@ public final class StreamSessionFixture {
       session.setVariantHandle(variant.label(), mintHandle(1L, TranscodeStatus.ACTIVE));
     }
     return session;
+  }
+
+  /** The label of the variant that the stream session's multivariant playlist lists first. */
+  public static String firstListedVariant(StreamSession session) {
+    return session.getVariants().stream()
+        .findFirst()
+        .map(QualityVariant::label)
+        .orElseGet(StreamSession::defaultVariant);
   }
 
   public static StreamSession buildActiveSession() {

@@ -69,7 +69,10 @@ public class SessionReaper {
       return;
     }
 
-    if (isIdle(session, now) && session.hasActiveTranscodes()) {
+    // A direct play sends its file in requests that can last longer than the session timeout.
+    if (session.getDelivery() == StreamDelivery.HLS
+        && !session.waitsForItsPlayer()
+        && isIdle(session, now)) {
       suspend(session.getRegistration(), now.minus(properties.sessionTimeout()));
     }
   }

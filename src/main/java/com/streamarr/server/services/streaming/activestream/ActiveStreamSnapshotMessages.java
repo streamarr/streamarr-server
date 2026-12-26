@@ -11,6 +11,7 @@ import com.streamarr.server.services.streaming.PlaybackDecisionMessages;
 import java.time.Duration;
 import java.util.List;
 import java.util.Optional;
+import java.util.OptionalLong;
 import java.util.UUID;
 
 /** Writes a server instance's active streams into its snapshot message and reads them back. */
@@ -53,6 +54,7 @@ final class ActiveStreamSnapshotMessages {
         .decision()
         .ifPresent(decision -> message.setDecision(PlaybackDecisionMessages.toMessage(decision)));
     stream.producedRange().ifPresent(range -> message.setProducedRange(range(range)));
+    stream.countedBitrate().ifPresent(message::setCountedBitrateBitsPerSecond);
     return message.build();
   }
 
@@ -76,7 +78,17 @@ final class ActiveStreamSnapshotMessages {
                 .filter(ActiveStreamsSnapshotProto.ActiveStream::hasProducedRange)
                 .map(stream -> range(stream.getProducedRange())))
         .workers(message.getWorkersList())
+        .countedBitrate(countedBitrate(message))
         .build();
+  }
+
+  // An older server instance publishes no counted bitrate, and its streams count nothing.
+  private static OptionalLong countedBitrate(ActiveStreamsSnapshotProto.ActiveStream message) {
+    if (!message.hasCountedBitrateBitsPerSecond()) {
+      return OptionalLong.empty();
+    }
+
+    return OptionalLong.of(message.getCountedBitrateBitsPerSecond());
   }
 
   private static ActiveStreamsSnapshotProto.PlaybackTimeline timeline(

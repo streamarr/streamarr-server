@@ -6,6 +6,7 @@ import com.streamarr.server.domain.streaming.RunningJobAttempt;
 import com.streamarr.server.domain.streaming.StreamSession;
 import com.streamarr.server.domain.streaming.StreamSessionRegistration;
 import com.streamarr.server.domain.streaming.TranscodeHandle;
+import com.streamarr.server.domain.streaming.TranscodeStatus;
 import com.streamarr.server.properties.StreamingProperties;
 import com.streamarr.server.services.streaming.RuntimeStreamSessionRegistry;
 import com.streamarr.server.services.streaming.SegmentRequest;
@@ -73,6 +74,10 @@ record VariantMedia(@NonNull StreamSession session, @NonNull String label, @NonN
     return session.getVariantHandle(label);
   }
 
+  boolean isSuspended() {
+    return handle().filter(handle -> handle.status() == TranscodeStatus.SUSPENDED).isPresent();
+  }
+
   Optional<TranscodeHandle> current(UUID expected) {
     return handle().filter(handle -> handle.attemptId().equals(expected));
   }
@@ -102,8 +107,11 @@ record VariantMedia(@NonNull StreamSession session, @NonNull String label, @NonN
   }
 
   int requestedIndex(String name, Optional<SegmentRequest> latest) {
-    return SegmentNames.indexOf(name)
-        .orElseGet(() -> latest.map(this::currentSegment).orElseGet(session::getCurrentSegment));
+    return SegmentNames.indexOf(name).orElseGet(() -> currentSegment(latest));
+  }
+
+  int currentSegment(Optional<SegmentRequest> latest) {
+    return latest.map(this::currentSegment).orElseGet(session::getCurrentSegment);
   }
 
   // The latest request positions an initialization request at the next advertised segment
@@ -124,7 +132,8 @@ record VariantMedia(@NonNull StreamSession session, @NonNull String label, @NonN
       return Move.NONE;
     }
 
-    if (session.isSuspended()) {
+    // A failed variant stays failed until recovery finds a worker that it did not try.
+    if (session.isSuspended() && isSuspended()) {
       return Move.RESUME;
     }
 

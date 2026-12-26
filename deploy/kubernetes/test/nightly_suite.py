@@ -211,7 +211,7 @@ class Viewer:
         self.folder.mkdir(parents=True, exist_ok=True)
         ps = ps or str(uuid.uuid4())
         created = graphql(gateway, token, """mutation { createPlaybackSession(input: {playbackSessionId: "%s",
-            mediaFileId: "%s", capabilities: %s}) {
+            mediaFileId: "%s", networkRoute: INTERNET, capabilities: %s}) {
             playbackSession { currentFormatAttempt { __typename ... on ReadyPlaybackFormatAttempt {
               streamSession { id streamUrl subtitleTracks { position } } } } }
             userErrors { __typename ... on MutationError { message } } } }"""

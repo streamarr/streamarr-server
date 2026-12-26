@@ -25,9 +25,12 @@ import com.streamarr.server.services.streaming.local.FileStoreSegmentFolderSpace
 import com.streamarr.server.services.streaming.local.InMemoryStreamSessionRegistry;
 import com.streamarr.server.services.streaming.local.LocalSegmentStore;
 import com.streamarr.server.services.streaming.local.SegmentFolderLeftovers;
+import com.streamarr.server.services.streaming.playbacksession.OtherHolders;
 import com.streamarr.server.services.streaming.playbacksession.PlaybackSessionService;
 import com.streamarr.server.services.streaming.playbacksession.ReplacementSubtitleTracks;
 import com.streamarr.server.services.streaming.playbacksession.SubtitleExtractionAnnouncer;
+import com.streamarr.server.services.streaming.playbacksession.UploadBudgetUseAnnouncer;
+import com.streamarr.server.services.streaming.playlist.UploadBudget;
 import com.streamarr.server.services.streaming.probe.PlaybackProbeService;
 import com.streamarr.server.services.streaming.signed.SignedDecisionsService;
 import com.streamarr.server.services.streaming.signed.StreamRequestSizeLimit;
@@ -183,6 +186,22 @@ public class StreamingConfig {
   }
 
   @Bean
+  public UploadBudgetUseAnnouncer uploadBudgetUseAnnouncer(
+      ServerSettingsService serverSettings,
+      PlaybackSessionService playbackSessions,
+      OtherHolders otherHolders,
+      ApplicationEventPublisher eventPublisher,
+      ContainedFailureMetrics containedFailures) {
+    return UploadBudgetUseAnnouncer.builder()
+        .serverSettings(serverSettings)
+        .playbackSessions(playbackSessions)
+        .otherHolders(otherHolders)
+        .eventPublisher(eventPublisher)
+        .containedFailures(containedFailures)
+        .build();
+  }
+
+  @Bean
   public LearnedStreamEndListener learnedStreamEndListener(
       RuntimeStreamSessionRegistry runtimeRegistry,
       LearnedStreamEndRepository learnedStreamEnds,
@@ -203,6 +222,7 @@ public class StreamingConfig {
       RuntimeStreamSessionRegistry runtimeRegistry,
       ProducerLifecycleService producerLifecycleService,
       SegmentDeliveryCoordinator segmentDeliveryCoordinator,
+      UploadBudget uploadBudget,
       MeterRegistry meterRegistry,
       ServerSettingsService serverSettingsService,
       UnservedSegments unservedSegments,
@@ -219,6 +239,7 @@ public class StreamingConfig {
         .runtimeRegistry(runtimeRegistry)
         .producerLifecycle(producerLifecycleService)
         .deliveryCoordinator(segmentDeliveryCoordinator)
+        .uploadBudget(uploadBudget)
         .meterRegistry(meterRegistry)
         .serverSettings(serverSettingsService)
         .unservedSegments(unservedSegments)

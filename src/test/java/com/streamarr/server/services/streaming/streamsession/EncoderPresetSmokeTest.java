@@ -6,6 +6,7 @@ import static com.streamarr.server.fixtures.JobAttemptPauserFixture.jobAttemptPa
 import static com.streamarr.server.fixtures.Registrations.reg;
 import static com.streamarr.server.fixtures.StreamSessionFixture.defaultProbeBuilder;
 import static com.streamarr.server.fixtures.StreamSessionFixture.defaultSessionBuilder;
+import static com.streamarr.server.fixtures.StreamSessionFixture.firstListedVariant;
 import static com.streamarr.server.support.OutcomeTestSupport.accepted;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.awaitility.Awaitility.await;
@@ -104,7 +105,8 @@ class EncoderPresetSmokeTest {
     serverSettings =
         new ServerSettingsService(
             new FakeAuthorizationService(accountScopedBuilder().build()),
-            new FakeServerSettingsRepository());
+            new FakeServerSettingsRepository(),
+            _ -> {});
     var jobAttemptPauser =
         jobAttemptPauserBuilder()
             .jobAttemptControl(transcodeExecutor)
@@ -226,7 +228,7 @@ class EncoderPresetSmokeTest {
             .build();
     runtimeRegistry.register(session);
     segmentStore.acceptSegmentsOf(session.getRegistration());
-    lifecycle.startFirstListedVariant(session);
+    lifecycle.startListedVariant(session, firstListedVariant(session));
     return session;
   }
 

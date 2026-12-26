@@ -4,6 +4,7 @@ import static com.streamarr.server.fixtures.JobAttemptPauserFixture.jobAttemptPa
 import static com.streamarr.server.fixtures.Registrations.reg;
 import static com.streamarr.server.fixtures.SegmentRequestFixture.earliestArrivingSegmentRequestBuilder;
 import static com.streamarr.server.fixtures.StreamSessionFixture.defaultSessionBuilder;
+import static com.streamarr.server.fixtures.StreamSessionFixture.firstListedVariant;
 import static org.assertj.core.api.Assertions.assertThat;
 
 import com.streamarr.server.domain.streaming.ExecutionTargetId;
@@ -82,7 +83,7 @@ class SegmentRecoveryConcurrencyTest {
     var session = defaultSessionBuilder().build();
     var sessionId = session.getStreamSessionId();
     registry.register(session);
-    rig.lifecycle().startFirstListedVariant(session);
+    rig.lifecycle().startListedVariant(session, firstListedVariant(session));
     executor.markDead(sessionId);
     rig.lifecycle()
         .recoverResolved(
@@ -122,7 +123,7 @@ class SegmentRecoveryConcurrencyTest {
     var session = defaultSessionBuilder().build();
     var sessionId = session.getStreamSessionId();
     registry.register(session);
-    rig.lifecycle().startFirstListedVariant(session);
+    rig.lifecycle().startListedVariant(session, firstListedVariant(session));
     var originalAttempt = session.getHandle().orElseThrow().attemptId();
     rig.lifecycle()
         .recoverResolved(
@@ -161,7 +162,7 @@ class SegmentRecoveryConcurrencyTest {
     var session = defaultSessionBuilder().build();
     var sessionId = session.getStreamSessionId();
     registry.register(session);
-    rig.lifecycle().startFirstListedVariant(session);
+    rig.lifecycle().startListedVariant(session, firstListedVariant(session));
     executor.markDead(sessionId);
     if (refused) {
       executor.refuseTarget(ExecutionTargetId.LOCAL);
@@ -262,7 +263,7 @@ class SegmentRecoveryConcurrencyTest {
     var session = defaultSessionBuilder().build();
     var sessionId = session.getStreamSessionId();
     registry.register(session);
-    lifecycle.startFirstListedVariant(session);
+    lifecycle.startListedVariant(session, firstListedVariant(session));
     lifecycle
         .recoverResolved(
             earliestArrivingSegmentRequestBuilder()

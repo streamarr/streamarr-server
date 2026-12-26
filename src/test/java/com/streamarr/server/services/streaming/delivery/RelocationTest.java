@@ -3,6 +3,7 @@ package com.streamarr.server.services.streaming.delivery;
 import static com.streamarr.server.fixtures.MediaSegmentUploadFixture.publishedByRunningJobAttempt;
 import static com.streamarr.server.fixtures.MediaSegmentUploadFixture.reportProgressBefore;
 import static com.streamarr.server.fixtures.StreamSessionFixture.defaultLadderSessionBuilder;
+import static com.streamarr.server.fixtures.StreamSessionFixture.firstListedVariant;
 import static org.assertj.core.api.Assertions.assertThat;
 
 import com.streamarr.server.domain.streaming.StreamSession;
@@ -74,7 +75,7 @@ class RelocationTest {
     coordinator = rig.coordinator();
     session = defaultLadderSessionBuilder().build();
     runtimeRegistry.register(session);
-    lifecycle.startFirstListedVariant(session);
+    lifecycle.startListedVariant(session, firstListedVariant(session));
   }
 
   @AfterEach

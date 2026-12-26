@@ -13,6 +13,7 @@ import com.streamarr.server.domain.streaming.ProbeError;
 import com.streamarr.server.domain.streaming.ReplacementAudioTrack;
 import com.streamarr.server.domain.streaming.SourceContainer;
 import com.streamarr.server.domain.streaming.TranscodeMode;
+import com.streamarr.server.domain.streaming.UploadBudgetUse;
 import com.streamarr.server.domain.streaming.VideoQuality;
 import com.streamarr.server.domain.streaming.VideoRange;
 import com.streamarr.server.domain.subtitle.OriginalDocumentFormat;
@@ -208,6 +209,8 @@ class PlaybackSessionMessagesTest {
         PlaybackSessionProto.PlaybackSessionChanged.Builder::clearHouseholdId,
         message -> message.getPlaybackSessionBuilder().getReadyBuilder().clearMediaEnd(),
         message -> message.getPlaybackSessionBuilder().getReadyBuilder().setSignedDecisions(""),
+        message ->
+            message.getPlaybackSessionBuilder().getReadyBuilder().setUploadBudgetUseValue(99),
         message -> message.getPlaybackSessionBuilder().setRequestedChoiceValue(99),
         message -> message.getPlaybackSessionBuilder().setFormatChangeValue(99),
         message -> message.getPlaybackSessionBuilder().clearCurrentFormatAttempt(),
@@ -250,6 +253,25 @@ class PlaybackSessionMessagesTest {
 
     assertThatThrownBy(() -> PlaybackSessionMessages.fromMessage(built))
         .isInstanceOf(IllegalArgumentException.class);
+  }
+
+  // Such a server instance has no upload budget (ADR 0120).
+  @Test
+  @DisplayName(
+      "Should read the upload budget as off when an older server instance leaves out its use")
+  void shouldReadTheUploadBudgetAsOffWhenAnOlderServerInstanceLeavesOutItsUse() {
+    var session = streamSession().delivery(hlsWithEveryValue());
+    var ready = new PlaybackSessionDetails.FormatAttempt.Ready(session.build());
+    var change = change(playbackSession().currentFormatAttempt(ready).build()).build();
+    var message = PlaybackSessionMessages.toMessage(UUID.randomUUID(), change).toBuilder();
+    message.getPlaybackSessionBuilder().getReadyBuilder().clearUploadBudgetUse();
+
+    var read = PlaybackSessionMessages.fromMessage(message.build());
+
+    assertThat(read.details().currentFormatAttempt())
+        .isEqualTo(
+            new PlaybackSessionDetails.FormatAttempt.Ready(
+                session.uploadBudgetUse(UploadBudgetUse.BUDGET_OFF).build()));
   }
 
   private static Stream<CreateStreamSessionRejection> creationRejections() {
@@ -312,6 +334,7 @@ class PlaybackSessionMessagesTest {
         .mediaEnd(Duration.ofSeconds(7_200, 125_000_000))
         .signedDecisions("signed.decisions")
         .videoRange(VideoRange.HLG)
+        .uploadBudgetUse(UploadBudgetUse.COUNTED)
         .startPosition(Optional.of(Duration.ofSeconds(95, 500_000_000)))
         .subtitleTracks(List.of(subtitleTrack().build()))
         .pgsDocuments(List.of(new PgsDocument(4, 6)))

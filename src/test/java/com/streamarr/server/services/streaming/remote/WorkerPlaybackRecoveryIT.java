@@ -18,6 +18,7 @@ import com.streamarr.server.domain.media.ProbeVersion;
 import com.streamarr.server.domain.media.SourceFileSnapshot;
 import com.streamarr.server.domain.streaming.AudioMode;
 import com.streamarr.server.domain.streaming.MediaProbe;
+import com.streamarr.server.domain.streaming.NetworkRoute;
 import com.streamarr.server.domain.streaming.ProbeExecutionRequest;
 import com.streamarr.server.domain.streaming.ProbeOutcome;
 import com.streamarr.server.domain.streaming.ProbePriority;
@@ -31,6 +32,7 @@ import com.streamarr.server.fakes.FakeMediaFileRepository;
 import com.streamarr.server.fixtures.Fmp4Fixture;
 import com.streamarr.server.fixtures.StoredSegments;
 import com.streamarr.server.fixtures.StreamingRigFixture;
+import com.streamarr.server.fixtures.UploadBudgetFixture;
 import com.streamarr.server.fixtures.WorkerContainerFixture;
 import com.streamarr.server.properties.StreamingProperties;
 import com.streamarr.server.services.filepath.FilepathCodec;
@@ -614,7 +616,7 @@ class WorkerPlaybackRecoveryIT {
       var shortCopies = new ShortCopyListener(lifecycle.lifecycle(), events);
       events.listen(JobAttemptCompletedEvent.class, shortCopies::onJobAttemptCompleted);
       events.listen(CopiedVariantRanShortEvent.class, sessions::onCopiedVariantRanShort);
-      playlists = new HlsPlaylistService(properties);
+      playlists = new HlsPlaylistService(properties, UploadBudgetFixture.OFF);
       command =
           StartPlaybackSessionCommand.builder()
               .playbackSessionId(UUID.randomUUID())
@@ -622,6 +624,7 @@ class WorkerPlaybackRecoveryIT {
               .identity(identityFor(defaultPlaybackAuthorityBuilder().build()))
               .options(StreamingOptions.builder().quality(played.quality()).build())
               .capabilityDeclaration(defaultDeclarationBuilder().build())
+              .networkRoute(NetworkRoute.INTERNET)
               .build();
     }
 

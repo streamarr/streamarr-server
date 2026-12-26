@@ -11,12 +11,13 @@ public final class StreamSessionServiceFixture {
   private StreamSessionServiceFixture() {}
 
   /**
-   * A streaming service whose Profiles prefer no language, whose files have no subtitles, and whose
-   * server settings are at their defaults.
+   * A streaming service whose Profiles prefer no language, whose files have no subtitles, whose
+   * server settings are at their defaults, and whose upload budget is off.
    */
   public static StreamSessionService.StreamSessionServiceBuilder streamSessionServiceBuilder() {
     return StreamSessionService.builder()
         .serverSettings(ServerSettingsFixture.defaultServerSettings())
+        .uploadBudget(UploadBudgetFixture.OFF)
         .sessionMedia(
             new SessionMediaChooser(
                 noLanguagePreferences(), (_, _) -> StreamSessionSubtitles.none()));

@@ -30,6 +30,7 @@ import com.streamarr.server.services.streaming.StreamingService;
 import com.streamarr.server.services.streaming.UnservedSegments;
 import com.streamarr.server.services.streaming.decision.QualityLadderService;
 import com.streamarr.server.services.streaming.decision.TranscodeDecisionService;
+import com.streamarr.server.services.streaming.playlist.UploadBudget;
 import com.streamarr.server.services.streaming.probe.PlaybackProbeService;
 import com.streamarr.server.services.streaming.segment.MediaSegmentTimelines;
 import io.micrometer.core.instrument.MeterRegistry;
@@ -59,6 +60,7 @@ public class StreamSessionService implements StreamingService {
   private final ProducerLifecycleService producerLifecycle;
   private final SessionDeliveryCleanup deliveryCoordinator;
   private final UnservedSegments unservedSegments;
+  private final UploadBudget uploadBudget;
   private final SessionMedia.Chooser sessionMedia;
   private final StartDecider startDecider;
 
@@ -79,6 +81,7 @@ public class StreamSessionService implements StreamingService {
       MeterRegistry meterRegistry,
       @NonNull ServerSettingsService serverSettings,
       @NonNull UnservedSegments unservedSegments,
+      @NonNull UploadBudget uploadBudget,
       @NonNull SessionMedia.Chooser sessionMedia) {
     this.mediaFileRepository = mediaFileRepository;
     this.segmentStore = segmentStore;
@@ -89,6 +92,7 @@ public class StreamSessionService implements StreamingService {
     this.producerLifecycle = producerLifecycle;
     this.deliveryCoordinator = deliveryCoordinator;
     this.unservedSegments = unservedSegments;
+    this.uploadBudget = uploadBudget;
     this.sessionMedia = sessionMedia;
     this.startDecider =
         StartDecider.builder()
@@ -189,7 +193,9 @@ public class StreamSessionService implements StreamingService {
     // alone.
     producerLifecycle.register(session);
     try {
-      session = producerLifecycle.startFirstListedVariant(session);
+      // When the upload budget leaves out the first-listed variant, the top variant that it keeps
+      // holds the job slot until the player reads its playlist (ADR 0104).
+      session = producerLifecycle.startListedVariant(session, uploadBudget.topKeptVariant(session));
     } catch (NoFreeJobSlotException _) {
       // Another start took the room after this decision, so nothing was dispatched.
       discardRefusedStartup(registration);
@@ -291,6 +297,7 @@ public class StreamSessionService implements StreamingService {
         .subtitleModeAfterOff(media.subtitleModeAfterOff())
         .options(command.options())
         .startPosition(command.startPosition().orElse(null))
+        .networkRoute(command.networkRoute())
         .createdAt(Instant.now());
   }
 

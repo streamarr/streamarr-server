@@ -6,6 +6,7 @@ import static com.streamarr.server.fixtures.PlaybackSessionFixture.playbackServi
 import static com.streamarr.server.fixtures.PlaybackSessionFixture.startPlaybackBuilder;
 import static com.streamarr.server.fixtures.RemoteWorkerFixtures.SOURCE_NAMESPACE_ID;
 import static com.streamarr.server.fixtures.RemoteWorkerFixtures.softwareEncoder;
+import static com.streamarr.server.fixtures.StreamSessionFixture.firstListedVariant;
 import static com.streamarr.server.services.streaming.remote.LiveWorkerConnectionRegistryFixture.collecting;
 import static com.streamarr.server.services.streaming.remote.LiveWorkerConnectionRegistryFixture.registration;
 import static com.streamarr.server.services.streaming.remote.protocol.ProtoUuid.fromProto;
@@ -112,7 +113,10 @@ class CopyMismatchRecoveryTest {
 
   @BeforeEach
   void startCopy() throws Exception {
-    rig.lifecycle().startFirstListedVariant(sessions.findById(stream).orElseThrow());
+    rig.lifecycle()
+        .startListedVariant(
+            sessions.findById(stream).orElseThrow(),
+            firstListedVariant(sessions.findById(stream).orElseThrow()));
     assertThat(first.formatAttemptCount()).isOne();
     assertThat(first.playbackChoice()).isEqualTo(VideoQuality.ORIGINAL);
     assertThat(primary.job().getDecision().getMode()).isEqualTo(TranscodeMode.TRANSCODE_MODE_REMUX);
@@ -283,7 +287,7 @@ class CopyMismatchRecoveryTest {
   private void assertEncodeOnSpare(UUID changed) {
     var previousStarts = starts().size();
     var child = sessions.findById(changed).orElseThrow();
-    rig.lifecycle().startFirstListedVariant(child);
+    rig.lifecycle().startListedVariant(child, firstListedVariant(child));
     assertThat(starts()).hasSize(previousStarts + 1);
     var encode = starts().getLast();
     assertThat(encode.getDecision().getMode())

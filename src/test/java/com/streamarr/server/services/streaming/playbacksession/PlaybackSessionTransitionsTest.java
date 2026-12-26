@@ -17,6 +17,7 @@ import com.streamarr.server.domain.streaming.AudioRendition;
 import com.streamarr.server.domain.streaming.EncodeFormat;
 import com.streamarr.server.domain.streaming.ImageSubtitleTrack;
 import com.streamarr.server.domain.streaming.MediaProbe;
+import com.streamarr.server.domain.streaming.NetworkRoute;
 import com.streamarr.server.domain.streaming.RenditionName;
 import com.streamarr.server.domain.streaming.SessionAudioDelivery;
 import com.streamarr.server.domain.streaming.ShortCopy;
@@ -117,6 +118,7 @@ class PlaybackSessionTransitionsTest {
   private static final MediaProbe PROBE_WITHOUT_SUBTITLE_TRACKS = defaultProbeBuilder().build();
   private static final StartPlaybackSessionCommand START =
       StartPlaybackSessionCommand.builder()
+          .networkRoute(NetworkRoute.INTERNET)
           .playbackSessionId(UUID.randomUUID())
           .mediaFileId(UUID.randomUUID())
           .identity(identityFor(defaultPlaybackAuthorityBuilder().build()))

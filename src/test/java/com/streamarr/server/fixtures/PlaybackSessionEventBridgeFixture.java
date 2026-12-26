@@ -36,6 +36,7 @@ public class PlaybackSessionEventBridgeFixture {
                 crypto.jwtEncoder(crypto.tokenSigningKeys(tokenProperties())),
                 crypto.tokenSigningKeys(tokenProperties()),
                 StreamingProperties.builder().build()))
+        .uploadBudget(UploadBudgetFixture.OFF)
         .replacementTracks(
             new ReplacementSubtitleTrackDetails(
                 new ReplacementSubtitleTracks((_, _) -> StreamSessionSubtitles.none(), mediaFiles),

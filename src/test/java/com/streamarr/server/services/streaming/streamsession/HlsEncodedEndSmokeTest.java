@@ -4,6 +4,7 @@ import static com.streamarr.server.domain.streaming.EncoderInventory.Scope.FREE_
 import static com.streamarr.server.fixtures.ClientCapabilityDeclarationFixture.defaultDeclarationBuilder;
 import static com.streamarr.server.fixtures.JobAttemptPauserFixture.jobAttemptPauserBuilder;
 import static com.streamarr.server.fixtures.StreamSessionFixture.defaultSessionBuilder;
+import static com.streamarr.server.fixtures.StreamSessionFixture.firstListedVariant;
 import static com.streamarr.server.fixtures.StreamSessionFixture.remuxDecisionBuilder;
 import static com.streamarr.server.support.HlsPlaylistLines.streamUrlQuery;
 import static org.assertj.core.api.Assertions.assertThat;
@@ -27,6 +28,7 @@ import com.streamarr.server.fakes.FakeRuntimeStreamSessionRegistry;
 import com.streamarr.server.fixtures.Fmp4Fixture;
 import com.streamarr.server.fixtures.StreamSessionFolders;
 import com.streamarr.server.fixtures.UnservedSegmentsFixture;
+import com.streamarr.server.fixtures.UploadBudgetFixture;
 import com.streamarr.server.properties.StreamingProperties;
 import com.streamarr.server.services.concurrency.MutexFactory;
 import com.streamarr.server.services.streaming.decision.TranscodeDecisionRequest;
@@ -144,7 +146,7 @@ class HlsEncodedEndSmokeTest {
             .answeredWithoutSegment(new AnsweredWithoutSegmentMetrics(new SimpleMeterRegistry()))
             .nanoClock(System::nanoTime)
             .build();
-    playlistService = new HlsPlaylistService(properties);
+    playlistService = new HlsPlaylistService(properties, UploadBudgetFixture.OFF);
     decisionService = new TranscodeDecisionService(properties, new SimpleMeterRegistry());
   }
 
@@ -545,7 +547,7 @@ class HlsEncodedEndSmokeTest {
             .build();
     runtimeRegistry.register(session);
     segmentStore.acceptSegmentsOf(session.getRegistration());
-    lifecycle.startFirstListedVariant(session);
+    lifecycle.startListedVariant(session, firstListedVariant(session));
     return session;
   }
 

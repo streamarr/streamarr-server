@@ -34,6 +34,7 @@ import com.streamarr.server.exceptions.TranscodeException;
 import com.streamarr.server.fakes.CapturingEventPublisher;
 import com.streamarr.server.fakes.FakeCreatingStreamingService;
 import com.streamarr.server.fakes.FakeMediaFileRepository;
+import com.streamarr.server.fixtures.UploadBudgetFixture;
 import com.streamarr.server.properties.StreamingProperties;
 import com.streamarr.server.services.mutation.Outcome;
 import com.streamarr.server.services.streaming.CreateStreamSessionCommand;
@@ -98,7 +99,8 @@ class AudioReplacementTrackTest {
           StreamingProperties.builder()
               .targetSegmentDuration(AudioSessionRig.SEGMENT_DURATION)
               .sessionTimeout(Duration.ofSeconds(60))
-              .build());
+              .build(),
+          UploadBudgetFixture.OFF);
   private final FakeCreatingStreamingService streams = new FakeCreatingStreamingService();
   private final List<CreateStreamSessionCommand> creations = new ArrayList<>();
   private final CapturingEventPublisher events = new CapturingEventPublisher();
@@ -128,7 +130,7 @@ class AudioReplacementTrackTest {
                 .probe(defaultProbeBuilder().duration(LATE_END))
                 .declaration(declaring(upTo(AudioCodec.AC3, 6))));
 
-    assertThat(session.getReplacementAudioTracks())
+    assertThat(session.facts().replacementAudioTracks())
         .containsExactly(
             ReplacementAudioTrack.builder()
                 .position(1)
@@ -156,7 +158,7 @@ class AudioReplacementTrackTest {
                 .declaration(declaring(upTo(AudioCodec.AC3, 6))));
 
     assertThat(session.getMediaEnd()).isLessThan(LESS_LATE_END);
-    assertThat(session.getReplacementAudioTracks())
+    assertThat(session.facts().replacementAudioTracks())
         .containsExactly(
             ReplacementAudioTrack.builder()
                 .position(1)
@@ -185,7 +187,8 @@ class AudioReplacementTrackTest {
           boolean scannedEnds) {
     var listed =
         rig.createSession(frenchBeforeALaterGermanTrack(scannedEnds))
-            .getReplacementAudioTracks()
+            .facts()
+            .replacementAudioTracks()
             .getFirst();
 
     var playingFrench =
@@ -205,7 +208,7 @@ class AudioReplacementTrackTest {
   void shouldNameAReplacementAudioTrackApartFromAnAudioRenditionWhoseNameItWouldShare() {
     var session = rig.createSession(englishBesideALaterEnglishTrack());
 
-    assertThat(session.getReplacementAudioTracks())
+    assertThat(session.facts().replacementAudioTracks())
         .extracting(ReplacementAudioTrack::name)
         .containsExactly("English · AC-3 5.1 2");
   }
@@ -229,7 +232,7 @@ class AudioReplacementTrackTest {
                 .probe(defaultProbeBuilder().duration(LATE_END))
                 .declaration(declaring(upTo(AudioCodec.AC3, 6))));
 
-    assertThat(session.getReplacementAudioTracks())
+    assertThat(session.facts().replacementAudioTracks())
         .containsExactly(
             ReplacementAudioTrack.builder()
                 .position(2)
@@ -263,7 +266,7 @@ class AudioReplacementTrackTest {
                 .probe(defaultProbeBuilder().duration(VIDEO_END))
                 .declaration(declaring(upTo(AudioCodec.AC3, 6))));
 
-    assertThat(session.getReplacementAudioTracks()).isEmpty();
+    assertThat(session.facts().replacementAudioTracks()).isEmpty();
   }
 
   @Test
@@ -281,7 +284,7 @@ class AudioReplacementTrackTest {
                 .probe(defaultProbeBuilder().duration(LATE_END))
                 .declaration(declaring(upTo(AudioCodec.AC3, 6))));
 
-    assertThat(session.getReplacementAudioTracks()).isEmpty();
+    assertThat(session.facts().replacementAudioTracks()).isEmpty();
   }
 
   // A direct-play stream session sends every audio track of the file (ADR 0045).
@@ -290,7 +293,7 @@ class AudioReplacementTrackTest {
   void shouldListNoReplacementAudioTrackWhenTheStreamSessionPlaysDirectly() {
     StreamSession directPlay = directPlaySessionBuilder().transcodeDecision(null).build();
 
-    assertThat(directPlay.getReplacementAudioTracks()).isEmpty();
+    assertThat(directPlay.facts().replacementAudioTracks()).isEmpty();
   }
 
   @Test
