@@ -6,10 +6,12 @@ import static com.streamarr.server.fixtures.RemoteWorkerFixtures.softwareEncoder
 import static com.streamarr.server.fixtures.StreamSessionFixture.defaultLadderSessionBuilder;
 import static com.streamarr.server.fixtures.StreamSessionFixture.defaultSessionBuilder;
 import static com.streamarr.server.services.streaming.remote.LiveWorkerConnectionRegistryFixture.registration;
+import static com.streamarr.server.services.streaming.remote.protocol.ProtoUuid.fromProto;
 import static com.streamarr.transcode.v1.VideoCodecFamily.VIDEO_CODEC_FAMILY_H264;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.awaitility.Awaitility.await;
 
+import com.streamarr.server.domain.streaming.ExecutionTargetId;
 import com.streamarr.server.domain.streaming.PlaybackState;
 import com.streamarr.server.domain.streaming.StreamSession;
 import com.streamarr.server.domain.streaming.StreamSessionRegistration;
@@ -44,6 +46,7 @@ import io.micrometer.core.instrument.MeterRegistry;
 import java.nio.file.Path;
 import java.time.Duration;
 import java.util.List;
+import java.util.Optional;
 import java.util.UUID;
 import java.util.stream.IntStream;
 
@@ -264,6 +267,12 @@ final class FakeWorkerPlayback {
 
   VariantWakes wakes() {
     return listener.sessions().heldSegmentRequests();
+  }
+
+  /** The worker that the server still knows to have stopped the job attempt to make room. */
+  Optional<ExecutionTargetId> takeStopToMakeRoom(StreamSession session, Started stopped) {
+    return transcodeExecutor.takeStopToMakeRoom(
+        session.getRegistration(), fromProto(stopped.jobAttemptId()));
   }
 
   /** What the server does to every waiting call as soon as it shuts down. */

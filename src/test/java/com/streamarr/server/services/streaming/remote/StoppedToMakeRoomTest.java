@@ -36,6 +36,42 @@ class StoppedToMakeRoomTest {
     }
   }
 
+  // The server's own stop of a left variant ends that request at once too.
+  @Test
+  @DisplayName(
+      "Should end the left variant's held request without another start when the worker stopped the"
+          + " variant to make room")
+  void shouldEndTheLeftVariantsHeldRequestWithoutAnotherStartWhenTheVariantMadeRoom()
+      throws Exception {
+    var session = playback.playing480p(worker);
+    var left = next("480p");
+    try (var held = playback.requesting(session, "480p/segment1.m4s");
+        var switching = playback.requesting(session, "1080p/segment1.m4s")) {
+      var requested = next("1080p");
+
+      worker.reportStoppedToMakeRoom(left.jobAttemptId());
+
+      assertThat(held.await(BOUND)).isInstanceOf(SegmentDelivery.Unrecoverable.class);
+      requested.store("segment1.m4s");
+      assertThat(switching.await(BOUND)).isInstanceOf(SegmentDelivery.Ready.class);
+      assertThat(starts.notHandedOutIds()).isEmpty();
+    }
+  }
+
+  @Test
+  @DisplayName("Should forget the stop to make room when the player has switched")
+  void shouldForgetTheStopToMakeRoomWhenThePlayerHasSwitched() throws Exception {
+    var session = playback.playing480p(worker);
+    var left = next("480p");
+    try (var switching = playback.requesting(session, "1080p/segment1.m4s")) {
+      worker.reportStoppedToMakeRoom(left.jobAttemptId());
+      next("1080p").store("segment1.m4s");
+      assertThat(switching.await(BOUND)).isInstanceOf(SegmentDelivery.Ready.class);
+    }
+
+    assertThat(playback.takeStopToMakeRoom(session, left)).isEmpty();
+  }
+
   // One worker gives a variant one recovery: the job attempt that fails and one replacement.
   @Test
   @DisplayName(

@@ -103,13 +103,35 @@ abstract sealed class VariantLifecycle permits CopyVariantLifecycle, EncodeVaria
     return jobAttemptControl().stopLeftVariant(stop) && retire(media, stop.attemptId());
   }
 
-  private static boolean retire(VariantMedia media, UUID attemptId) {
+  private boolean retire(VariantMedia media, UUID attemptId) {
+    // Only a recovery of this job attempt would read it.
+    jobAttemptControl().takeStopToMakeRoom(media.registration(), attemptId);
     if (!media.runningJobAttempt().removeIfCurrent(attemptId)) {
       return false;
     }
 
     media.changed();
     return true;
+  }
+
+  // As after the server's own stop of a left variant, no request starts it again until the player
+  // returns to it (ADR 0089).
+  private void retireLeftVariantThatMadeRoom(VariantMedia media, RecoveryRequest request) {
+    var stopped =
+        media
+            .handle()
+            .map(TranscodeHandle::attemptId)
+            .filter(_ -> request.asksForAnotherVariantThanTheLatest())
+            .filter(attemptId ->
+                jobAttemptControl()
+                    .takeStopToMakeRoom(media.registration(), attemptId)
+                    .isPresent());
+    if (stopped.isEmpty()) {
+      return;
+    }
+
+    retire(media, stopped.get());
+    request.switches().stopKeepingLeftVariant();
   }
 
   // A producer can already have ended. Only its own handle may be retired or replaced.
@@ -368,6 +390,7 @@ abstract sealed class VariantLifecycle permits CopyVariantLifecycle, EncodeVaria
       return new Finished(RecoveryResult.WAITING);
     }
 
+    retireLeftVariantThatMadeRoom(media, request);
     if (media.handle().isEmpty()) {
       return new Finished(
           startMakingRoom(media, request)

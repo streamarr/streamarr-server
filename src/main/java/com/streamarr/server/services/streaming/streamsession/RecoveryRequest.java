@@ -15,6 +15,10 @@ record RecoveryRequest(
     return switches.latest();
   }
 
+  boolean asksForAnotherVariantThanTheLatest() {
+    return latest().filter(last -> !last.variantLabel().equals(segment.variantLabel())).isPresent();
+  }
+
   // Any held media request for the requested variant may recover it. An audio rendition
   // uses that variant's output without taking a slot from another stream (ADR 0043).
   boolean makesRoomForReplacementAttempt() {
