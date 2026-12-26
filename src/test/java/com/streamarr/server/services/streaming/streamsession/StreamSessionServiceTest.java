@@ -61,7 +61,6 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.assertj.core.api.Assertions.catchThrowable;
 import static org.assertj.core.api.Assertions.tuple;
-import static org.assertj.core.api.SoftAssertions.assertSoftly;
 
 import com.streamarr.server.domain.ServerSettings;
 import com.streamarr.server.domain.language.Language;
@@ -188,6 +187,7 @@ import com.streamarr.server.services.streaming.playbacksession.StartPlaybackSess
 import com.streamarr.server.services.streaming.playbacksession.SwitchPlaybackAudioTrackCommand;
 import com.streamarr.server.services.streaming.playbacksession.SwitchedTrack;
 import com.streamarr.server.services.streaming.playlist.HlsPlaylistService;
+import com.streamarr.server.services.streaming.streamsession.HeldSwitches.HeldSwitch;
 import io.micrometer.core.instrument.Counter;
 import io.micrometer.core.instrument.Gauge;
 import io.micrometer.core.instrument.simple.SimpleMeterRegistry;
@@ -273,7 +273,7 @@ class StreamSessionServiceTest {
   private ServerUploadBudget uploadBudget = rig.uploadBudget();
   private final AuthenticatedIdentity serverAdmin =
       AuthenticatedIdentityFixture.accountScopedBuilder().build();
-  private final List<HeldSwitch> heldSwitches = new ArrayList<>();
+  private final HeldSwitches heldSwitches = new HeldSwitches();
 
   @Test
   @DisplayName("Should reject session creation when the media file has no persisted probe outcome")
@@ -3590,12 +3590,9 @@ class StreamSessionServiceTest {
     }
   }
 
-  // Runs after a failed test too. A switch that cannot finish does not keep the next one held.
   @AfterEach
   void finishTheHeldSwitches() {
-    assertSoftly(softly ->
-        heldSwitches.forEach(
-            held -> softly.assertThatCode(held::finish).doesNotThrowAnyException()));
+    heldSwitches.finish();
   }
 
   // From then on, the methods that call the rig use the second service.
@@ -10970,72 +10967,8 @@ class StreamSessionServiceTest {
     return rig.createSessionOnAnotherThread(command);
   }
 
-  // The player plays 480p, then asks for 1080p. The session keeps 480p as its left variant while
-  // that request finds no segment. The switch finishes after the test.
   private HeldSwitch switchTo1080p(StreamSession session) {
-    upload(session, "480p", "480p/segment0.m4s");
-    assertThat(coordinator.deliver(session.getRegistration(), "480p", "480p/segment0.m4s"))
-        .isInstanceOf(SegmentDelivery.Ready.class);
-    var switching = new HeldSwitch(session);
-    heldSwitches.add(switching);
-    switching.awaitTheMiss();
-    assertThat(switching.runningVariants()).containsExactly("480p", "1080p");
-    return switching;
-  }
-
-  // Holds the request for 1080p right after it finds no segment. It holds no session mutex there,
-  // so a stop can always take that mutex.
-  private final class HeldSwitch {
-
-    private final StreamSession session;
-    private final CountDownLatch missed = new CountDownLatch(1);
-    private final CountDownLatch release = new CountDownLatch(1);
-    private final CompletableFuture<SegmentDelivery> delivery;
-
-    private HeldSwitch(StreamSession session) {
-      this.session = session;
-      segmentStore.afterNextMiss(this::hold);
-      delivery =
-          CompletableFuture.supplyAsync(
-              () -> coordinator.deliver(session.getRegistration(), "1080p", "1080p/segment1.m4s"),
-              Thread::startVirtualThread);
-    }
-
-    private void hold() {
-      missed.countDown();
-      awaitWithinBound(release);
-    }
-
-    private void awaitTheMiss() {
-      awaitWithinBound(missed);
-    }
-
-    private List<String> runningVariants() {
-      return Stream.of("480p", "1080p")
-          .filter(label -> transcodeExecutor.isRunning(session.getRegistration(), label))
-          .toList();
-    }
-
-    private void finish() {
-      try {
-        upload(session, "1080p", "1080p/segment1.m4s");
-      } finally {
-        release.countDown();
-      }
-
-      assertThat(delivery)
-          .succeedsWithin(Duration.ofSeconds(5))
-          .isInstanceOf(SegmentDelivery.Ready.class);
-    }
-  }
-
-  private static void awaitWithinBound(CountDownLatch latch) {
-    try {
-      assertThat(latch.await(30, TimeUnit.SECONDS)).isTrue();
-    } catch (InterruptedException e) {
-      Thread.currentThread().interrupt();
-      throw new AssertionError("Interrupted while a segment request was held", e);
-    }
+    return heldSwitches.switchTo1080p(rig, session);
   }
 
   private void upload(StreamSession session, String variantLabel, String segmentName) {
