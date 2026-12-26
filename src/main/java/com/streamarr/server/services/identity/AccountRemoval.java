@@ -82,15 +82,16 @@ class AccountRemoval {
 
     updateSourceHouseholdAccess(transfer);
     shareLifecycle.ensureActiveMembershipShare(profileId, destinationHouseholdId, now);
-    invalidateWaitingProposalsOfMovedProfile(profileId, now);
+    invalidateWaitingProposalsOfMovedProfile(profileId);
     shareCodeIssuers.afterIssuerChanged(transfer.accountId(), now);
     profileRepository.lockProfileTransitionAcrossHouseholds(
         profileId, List.of(sourceHouseholdId, destinationHouseholdId));
   }
 
   // Runs after the destination share is in place: a waiting share request to the destination became
-  // it.
-  private void invalidateWaitingProposalsOfMovedProfile(UUID profileId, Instant now) {
+  // it. The time is read after any wait above, so what ran out meanwhile is stored as expired.
+  private void invalidateWaitingProposalsOfMovedProfile(UUID profileId) {
+    var now = clock.instant();
     managerInvitationLifecycle.invalidatePendingByProfileId(profileId, PROFILE_TRANSFERRED, now);
     shareLifecycle.invalidatePendingByProfileId(profileId, PROFILE_TRANSFERRED, now);
   }
@@ -130,12 +131,12 @@ class AccountRemoval {
         account.getId(), "issuer deleted", now);
     passwordResetCodeRepository.invalidatePendingPasswordResetCodesIssuedBy(
         account.getId(), "issuer deleted", now);
+    // Each time is read after any wait above. An invitation that ran out meanwhile is stored as
+    // expired; a share request that did stays as it is until the expiry sweep stores EXPIRED on it.
     managerInvitationLifecycle.invalidatePendingForItsAccount(
-        account.getId(), "recipient deleted", now);
+        account.getId(), "recipient deleted", clock.instant());
     managerInvitationLifecycle.invalidatePendingInvitedBy(
-        account.getId(), "inviting manager deleted", now);
-    // Read after any wait above. A share request whose time ran out meanwhile stays as it is, and
-    // the expiry sweep stores EXPIRED on it.
+        account.getId(), "inviting manager deleted", clock.instant());
     shareLifecycle.invalidatePendingRequestedBy(
         account.getId(), "requester's Account was deleted", clock.instant());
     shareCodeIssuers.beforeIssuerDeleted(account.getId(), now);
@@ -177,7 +178,7 @@ class AccountRemoval {
     var now = deletion.now();
     // An invitation to the new manager must not outlive the grant (ADR 0024 §Invitations).
     managerInvitationLifecycle.invalidatePendingForItsAccountByProfileId(
-        profileId, replacementManagerAccountId, "named Account became a manager", now);
+        profileId, replacementManagerAccountId, "named Account became a manager", clock.instant());
     shareLifecycle.convertMembershipShareToOrdinaryShare(profileId, sourceHouseholdId);
     announceOwnAccountLeaves(profileId, account.getId());
     deleteAccountRow(account);
@@ -194,7 +195,7 @@ class AccountRemoval {
             share -> shareLifecycle.tryEndActive(share.getId(), deletion.sourceShareEnding(), now));
     shareLifecycle.ensureActiveMembershipShare(profileId, destinationHouseholdId, now);
     shareLifecycle.convertMembershipShareToOrdinaryShare(profileId, destinationHouseholdId);
-    invalidateWaitingProposalsOfMovedProfile(profileId, now);
+    invalidateWaitingProposalsOfMovedProfile(profileId);
   }
 
   // The Account of a restricted Profile is not one of its managers, so nothing changes for them.
@@ -210,9 +211,9 @@ class AccountRemoval {
     // Locked before its shares are read, so none ends unseen before they are announced.
     profileRepository.lockById(profileId);
     accountInvitationRepository.invalidatePendingByProfileId(profileId, PROFILE_DELETED, now);
-    managerInvitationLifecycle.invalidatePendingByProfileId(profileId, PROFILE_DELETED, now);
-    // Read after any wait above, so a share request whose time ran out meanwhile is stored as
-    // expired.
+    // Read after any wait above, so what ran out meanwhile is stored as expired.
+    managerInvitationLifecycle.invalidatePendingByProfileId(
+        profileId, PROFILE_DELETED, clock.instant());
     shareLifecycle.invalidatePendingByProfileId(profileId, PROFILE_DELETED, clock.instant());
     shareRepository
         .findByProfileIdAndStatus(profileId, ProfileShareStatus.ACTIVE)
