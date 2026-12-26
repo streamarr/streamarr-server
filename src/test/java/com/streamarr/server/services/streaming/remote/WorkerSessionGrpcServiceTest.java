@@ -343,7 +343,11 @@ class WorkerSessionGrpcServiceTest {
         };
     var session = workerSession(service, workerId, observer);
     var registration = registration(worker(workerId), namespace).toBuilder();
-    registration.setBackgroundProbeCapacity(1).getCapabilitiesBuilder().addProbeVersions(1);
+    registration
+        .setAvailableSlots(2)
+        .setBackgroundProbeCapacity(1)
+        .getCapabilitiesBuilder()
+        .addProbeVersions(1);
     session.onNext(
         EstablishWorkerSessionRequest.newBuilder().setRegistration(registration).build());
     assertThat(sessions.probeCapacity(namespace, 1)).isNotEqualTo(ProbeCapacity.NONE);
@@ -358,11 +362,13 @@ class WorkerSessionGrpcServiceTest {
       var dispatch =
           executor.submit(
               () -> sessions.dispatch(registered(variantJob(namespace)), Optional.empty()));
-      var hold = new FutureTask<Void>(() -> sessions.holdBack(target, Map.of()), null);
+      var waiting =
+          new FutureTask<>(() ->
+              sessions.dispatchTo(target, registered(variantJob(namespace)), Optional.empty()));
       var completion = new FutureTask<Void>(session::onCompleted, null);
       try {
         assertThat(sending.await(5, TimeUnit.SECONDS)).isTrue();
-        LiveWorkerConnectionRegistryFixture.startBlocked(hold);
+        LiveWorkerConnectionRegistryFixture.startBlocked(waiting);
         if (halfClose) {
           executor.execute(completion);
         } else {
@@ -386,7 +392,7 @@ class WorkerSessionGrpcServiceTest {
         completion.get(5, TimeUnit.SECONDS);
       }
 
-      hold.get(5, TimeUnit.SECONDS);
+      assertThat(waiting.get(5, TimeUnit.SECONDS)).isInstanceOf(JobDispatch.Refused.class);
       assertThat(dispatch.get(5, TimeUnit.SECONDS)).isEmpty();
     }
 

@@ -21,9 +21,7 @@ import com.streamarr.transcode.v1.SubtitleExtractionRequest;
 import io.micrometer.core.instrument.MeterRegistry;
 import io.micrometer.core.instrument.Timer;
 import java.io.IOException;
-import java.time.Duration;
 import java.util.List;
-import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
 import java.util.UUID;
@@ -74,9 +72,9 @@ public final class WorkerSessions
   @SuppressWarnings("java:S1068") // Lombok's @Locked.Read and @Locked.Write use this field by name.
   private final ReadWriteLock lifecycle = new ReentrantReadWriteLock(true);
 
-  // startSubtitleExtraction, sendViewerStatus, yieldToSeek, holdBack and
-  // isRunningWithoutKnownFailure take neither the sessions monitor nor the lifecycle lock, so no
-  // slow worker delays them. The state lock is innermost and covers only the read or write.
+  // startSubtitleExtraction, sendViewerStatus and isRunningWithoutKnownFailure take neither the
+  // sessions monitor nor the lifecycle lock, so no slow worker delays them. The state lock is
+  // innermost and covers only the read or write.
   private final Object stateLock = new Object();
   private State state = State.STOPPED;
 
@@ -115,7 +113,7 @@ public final class WorkerSessions
             .capacityMeters(capacityMeters)
             .build();
     placement = new WorkerPlacement(connections, jobs);
-    control = new PlaybackControl(connections, jobs, meterRegistry);
+    control = new PlaybackControl(connections, jobs);
     probes = new WorkerProbes(connections, probeAttempts, configuration);
     var reports =
         JobAttemptEvents.builder()
@@ -279,23 +277,9 @@ public final class WorkerSessions
     jobs.sendViewerStatus(jobAttemptId, source);
   }
 
-  // Not under this monitor: a caller can hold the pause lock, and the answer never changes for a
-  // connected worker.
+  // Not under this monitor: the answer never changes for a connected worker.
   public boolean choosesPausesAndMakesRoom(ExecutionTargetId target) {
     return control.choosesPausesAndMakesRoom(target);
-  }
-
-  // Not under this monitor: a dispatch or a stop can hold it while it waits for another worker's
-  // stream, and a pause command must not wait for that. The connection serializes its own sends.
-  public void yieldToSeek(ExecutionTargetId target, Set<UUID> jobAttemptIds, Duration holdLimit) {
-    requireStarted();
-    control.yieldToSeek(target, jobAttemptIds, holdLimit);
-  }
-
-  // Not under this monitor, for the same reason as yieldToSeek.
-  public void holdBack(ExecutionTargetId target, Map<UUID, Duration> releaseAfterByJobAttempt) {
-    requireStarted();
-    control.holdBack(target, releaseAfterByJobAttempt);
   }
 
   public void stopStreamSession(@NonNull StreamSessionRegistration registration) {

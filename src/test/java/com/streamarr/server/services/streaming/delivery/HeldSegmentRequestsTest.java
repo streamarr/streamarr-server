@@ -204,37 +204,6 @@ class HeldSegmentRequestsTest {
   }
 
   @Test
-  @DisplayName(
-      "Should keep an audio rendition request's demand on a variant when another request's demand"
-          + " on the variant ends while it is counted")
-  void shouldKeepAnAudioRenditionsDemandOnAVariantWhenAnotherDemandOnItEndsWhileItIsCounted()
-      throws Exception {
-    for (var round = 0; round < RACE_ROUNDS; round++) {
-      var racing = reg(UUID.randomUUID());
-      var stop = new AtomicBoolean();
-      var spinning = new CountDownLatch(1);
-      var other =
-          Thread.ofVirtual()
-              .start(() -> {
-                while (!stop.get()) {
-                  heldRequests.holdRenditionDemand(racing, "720p");
-                  spinning.countDown();
-                  heldRequests.releaseRenditionDemand(racing, "720p");
-                }
-              });
-      assertThat(spinning.await(BOUNDED_WAIT.toMillis(), TimeUnit.MILLISECONDS)).isTrue();
-
-      heldRequests.holdRenditionDemand(racing, "720p");
-      stop.set(true);
-      other.join();
-
-      assertThat(heldRequests.holdsRequestsOn(racing, "720p")).isTrue();
-      heldRequests.releaseRenditionDemand(racing, "720p");
-      assertThat(heldRequests.holdsRequestsOn(racing, "720p")).isFalse();
-    }
-  }
-
-  @Test
   @DisplayName("Should count every request that holds a wake until the request closes it")
   void shouldCountEveryRequestThatHoldsWakeUntilTheRequestClosesIt() {
     var first = heldRequests.nextWake(registration, "720p");

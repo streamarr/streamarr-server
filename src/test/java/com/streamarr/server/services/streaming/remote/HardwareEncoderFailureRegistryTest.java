@@ -755,15 +755,15 @@ class HardwareEncoderFailureRegistryTest {
     worker.reportVideoEncoders(VideoEncodersChanged.newBuilder().addVideoEncoders(LIBX264).build());
     var requests = sessions.heldSegmentRequests();
     var reconnecting = new CompletableFuture<BoundedTask<ReportingWorker>>();
-    onStop.set(_ -> {
-      assertThat(sessions.hasHardwareEncoderFailed(registration, "720p")).isTrue();
-      var reconnect =
-          BoundedTask.start(() -> ReportingWorker.connect(listener, nvencWorker(workerId, 1)));
-      await().atMost(BOUND).until(() -> !requests.holdsRequestsOn(registration, "720p"));
-      reconnecting.complete(reconnect);
-    });
 
-    try (var _ = requests.nextWake(registration, "720p")) {
+    try (var wake = requests.nextWake(registration, "720p")) {
+      onStop.set(_ -> {
+        assertThat(sessions.hasHardwareEncoderFailed(registration, "720p")).isTrue();
+        var reconnect =
+            BoundedTask.start(() -> ReportingWorker.connect(listener, nvencWorker(workerId, 1)));
+        await().atMost(BOUND).until(() -> wake.await(Duration.ZERO));
+        reconnecting.complete(reconnect);
+      });
       worker.reportStarted(startedOn(dispatched.job(), LIBX264));
     }
 

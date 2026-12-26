@@ -4,6 +4,7 @@ import static com.streamarr.server.fixtures.RemoteWorkerFixtures.SOURCE_NAMESPAC
 import static com.streamarr.server.fixtures.RemoteWorkerFixtures.keyframeVerifiedHardwareEncoder;
 import static com.streamarr.server.fixtures.RemoteWorkerFixtures.softwareEncoder;
 import static com.streamarr.server.fixtures.StreamSessionFixture.defaultLadderSessionBuilder;
+import static com.streamarr.server.services.streaming.remote.LiveWorkerConnectionRegistryFixture.choosingPauses;
 import static com.streamarr.server.services.streaming.remote.LiveWorkerConnectionRegistryFixture.registration;
 import static com.streamarr.server.services.streaming.remote.protocol.ProtoUuid.toProto;
 import static com.streamarr.transcode.v1.JobAttemptFailure.JOB_ATTEMPT_FAILURE_ENCODE_CAP_REACHED;
@@ -16,6 +17,7 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.awaitility.Awaitility.await;
 
 import com.streamarr.server.domain.streaming.ExecutionTargetId;
+import com.streamarr.server.domain.streaming.PlaybackState;
 import com.streamarr.server.domain.streaming.StreamSession;
 import com.streamarr.server.exceptions.SessionNotFoundException;
 import com.streamarr.server.fakes.CapturingEventPublisher;
@@ -24,6 +26,7 @@ import com.streamarr.server.fakes.FakeSegmentStore;
 import com.streamarr.server.fakes.MutableClock;
 import com.streamarr.server.fixtures.StreamingRigFixture;
 import com.streamarr.server.properties.StreamingProperties;
+import com.streamarr.server.services.events.watchprogress.StreamSessionTimelineReportedEvent;
 import com.streamarr.server.services.streaming.delivery.SegmentDelivery;
 import com.streamarr.server.services.streaming.events.RequestedVariantHardwareEncoderFailedEvent;
 import com.streamarr.server.services.streaming.remote.variant.RemoteTranscodeExecutor;
@@ -31,7 +34,6 @@ import com.streamarr.server.services.streaming.streamsession.ProducerLifecycleSe
 import com.streamarr.server.services.streaming.streamsession.RecoveryResult;
 import com.streamarr.server.support.BoundedTask;
 import com.streamarr.transcode.v1.EstablishWorkerSessionResponse;
-import com.streamarr.transcode.v1.EstablishWorkerSessionResponse.CommandCase;
 import com.streamarr.transcode.v1.JobAttemptFailed;
 import com.streamarr.transcode.v1.JobAttemptFailure;
 import com.streamarr.transcode.v1.JobAttemptStarted;
@@ -44,7 +46,6 @@ import java.time.Duration;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
-import java.util.Set;
 import java.util.UUID;
 import java.util.concurrent.atomic.AtomicReference;
 import java.util.function.Predicate;
@@ -145,24 +146,26 @@ class RequestsDuringAnotherDispatchTest {
 
   @Test
   @DisplayName(
-      "Should send a worker its pause commands when another stream session's dispatch is still"
-          + " being sent")
-  void shouldSendAWorkerItsPauseCommandsWhenAnotherDispatchIsStillBeingSent() throws Exception {
-    var worker = ReportingWorker.connect(listener, softwareWorker(1));
-    var target = worker.executionTarget();
-    var jobAttemptId = UUID.randomUUID();
+      "Should tell a worker its viewer's new position when another stream session's dispatch is"
+          + " still being sent")
+  void shouldTellAWorkerItsViewersNewPositionWhenAnotherDispatchIsStillBeingSent()
+      throws Exception {
+    var worker = ReportingWorker.connect(listener, choosingPauses(softwareWorker(1)));
+    var session = watching480p();
+    var registration = session.getRegistration();
+    streamSessions.updatePlaybackState(registration, 30, PlaybackState.PLAYING);
 
     try (var otherDispatch = GatedDispatch.sending(listener)) {
       BoundedTask.runWithin(
           BOUND,
-          () -> {
-            workerSessions.yieldToSeek(target, Set.of(jobAttemptId), Duration.ofSeconds(3));
-            workerSessions.holdBack(target, Map.of(jobAttemptId, Duration.ofSeconds(3)));
-          });
+          () ->
+              rig.viewerStatusListener()
+                  .onStreamSessionTimelineReported(
+                      new StreamSessionTimelineReportedEvent(registration)));
 
-      assertThat(worker.commands())
-          .extracting(EstablishWorkerSessionResponse::getCommandCase)
-          .endsWith(CommandCase.YIELD_TO_SEEK, CommandCase.HOLD_BACK);
+      assertThat(worker.commands().getLast().getUpdateViewerStatus().getViewerStatus())
+          .extracting(status -> status.getAdvancingMediaTime().getSeconds())
+          .isEqualTo(30L);
       assertThat(otherDispatch.isSending()).isTrue();
       otherDispatch.release();
     }

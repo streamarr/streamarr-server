@@ -12,7 +12,6 @@ import com.streamarr.server.domain.streaming.ViewerStatusSource;
 import com.streamarr.server.exceptions.TranscodeException;
 import com.streamarr.server.services.streaming.ConnectedWorkers;
 import com.streamarr.server.services.streaming.JobAttemptControl;
-import com.streamarr.server.services.streaming.JobAttemptPauseCommands;
 import com.streamarr.server.services.streaming.LeftVariantStop;
 import com.streamarr.server.services.streaming.TargetedStart;
 import com.streamarr.server.services.streaming.VariantRequirements;
@@ -22,16 +21,13 @@ import com.streamarr.server.services.streaming.remote.JobDispatch;
 import com.streamarr.server.services.streaming.remote.StreamSessionJob;
 import com.streamarr.server.services.streaming.remote.WorkerSessions;
 import java.nio.file.Path;
-import java.time.Duration;
 import java.util.List;
-import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
 import java.util.UUID;
 import lombok.NonNull;
 
-public final class RemoteTranscodeExecutor
-    implements ConnectedWorkers, JobAttemptControl, JobAttemptPauseCommands {
+public final class RemoteTranscodeExecutor implements ConnectedWorkers, JobAttemptControl {
 
   private final WorkerSessions sessions;
   private final UUID sourceNamespaceId;
@@ -100,20 +96,6 @@ public final class RemoteTranscodeExecutor
   @Override
   public boolean stopLeftVariant(@NonNull LeftVariantStop stop) {
     return sessions.stopLeftVariant(stop);
-  }
-
-  @Override
-  public void yieldToSeek(
-      @NonNull ExecutionTargetId target,
-      @NonNull Set<UUID> jobAttemptIds,
-      @NonNull Duration holdLimit) {
-    sessions.yieldToSeek(target, jobAttemptIds, holdLimit);
-  }
-
-  @Override
-  public void holdBack(
-      @NonNull ExecutionTargetId target, @NonNull Map<UUID, Duration> releaseAfterByJobAttempt) {
-    sessions.holdBack(target, releaseAfterByJobAttempt);
   }
 
   @Override

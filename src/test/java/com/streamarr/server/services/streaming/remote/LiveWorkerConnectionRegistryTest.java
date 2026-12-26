@@ -8,7 +8,9 @@ import static com.streamarr.server.fixtures.RemoteWorkerFixtures.hardwareEncoder
 import static com.streamarr.server.fixtures.RemoteWorkerFixtures.keyframeVerifiedHardwareEncoder;
 import static com.streamarr.server.fixtures.RemoteWorkerFixtures.softwareEncoder;
 import static com.streamarr.server.fixtures.RemoteWorkerFixtures.streamCopyDecision;
+import static com.streamarr.server.services.streaming.remote.LiveWorkerConnectionRegistryFixture.choosingPauses;
 import static com.streamarr.server.services.streaming.remote.LiveWorkerConnectionRegistryFixture.collecting;
+import static com.streamarr.server.services.streaming.remote.LiveWorkerConnectionRegistryFixture.newViewerStatus;
 import static com.streamarr.server.services.streaming.remote.LiveWorkerConnectionRegistryFixture.registered;
 import static com.streamarr.server.services.streaming.remote.LiveWorkerConnectionRegistryFixture.registration;
 import static com.streamarr.server.services.streaming.remote.LiveWorkerConnectionRegistryFixture.softwareEncoderAskedFor;
@@ -24,12 +26,10 @@ import static com.streamarr.transcode.v1.VideoEncodeFeature.VIDEO_ENCODE_FEATURE
 import static com.streamarr.transcode.v1.VideoEncodeFeature.VIDEO_ENCODE_FEATURE_TEN_BIT;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
-import static org.assertj.core.api.Assertions.tuple;
 import static org.awaitility.Awaitility.await;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.when;
 
-import com.google.protobuf.DurationOrBuilder;
 import com.streamarr.server.domain.streaming.ExecutionTargetId;
 import com.streamarr.server.domain.streaming.VideoSampleEntry;
 import com.streamarr.server.domain.streaming.WorkerVerifiedEncoder;
@@ -65,8 +65,6 @@ import com.streamarr.transcode.v1.DolbyVisionPresent;
 import com.streamarr.transcode.v1.DolbyVisionSampleEntry;
 import com.streamarr.transcode.v1.EstablishWorkerSessionResponse;
 import com.streamarr.transcode.v1.EstablishWorkerSessionResponse.CommandCase;
-import com.streamarr.transcode.v1.HeldBackJobAttempt;
-import com.streamarr.transcode.v1.HoldBackCommand;
 import com.streamarr.transcode.v1.JobAttemptCompleted;
 import com.streamarr.transcode.v1.JobAttemptFailed;
 import com.streamarr.transcode.v1.JobAttemptProgress;
@@ -90,7 +88,6 @@ import com.streamarr.transcode.v1.WorkerCapabilities;
 import com.streamarr.transcode.v1.WorkerIdentity;
 import com.streamarr.transcode.v1.WorkerRegistration;
 import com.streamarr.transcode.v1.WorkerVerifiedVideoEncoder;
-import com.streamarr.transcode.v1.YieldToSeekCommand;
 import io.grpc.Status;
 import io.grpc.StatusRuntimeException;
 import io.grpc.stub.StreamObserver;
@@ -101,7 +98,6 @@ import java.util.ArrayList;
 import java.util.EnumSet;
 import java.util.List;
 import java.util.Locale;
-import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
 import java.util.UUID;
@@ -439,17 +435,17 @@ class LiveWorkerConnectionRegistryTest {
   }
 
   @Test
-  @DisplayName("Should send seek and hold commands to the worker when it is publishing a segment")
-  void shouldSendSeekAndHoldCommandsToTheWorkerWhenItIsPublishingASegment() throws Exception {
+  @DisplayName("Should send the viewer's status to the worker when it is publishing a segment")
+  void shouldSendTheViewersStatusToTheWorkerWhenItIsPublishingASegment() throws Exception {
     var store = new ScriptedSegmentStore();
     var listener =
         InProcessListener.serving(InProcessListener.defaultSessions().segmentStore(store));
     var sessions = listener.sessions();
     var responses = new CopyOnWriteArrayList<EstablishWorkerSessionResponse>();
-    var worker = ReportingWorker.connect(listener, registration(), collecting(responses));
+    var worker =
+        ReportingWorker.connect(listener, choosingPauses(registration()), collecting(responses));
     var job = variantJob();
     assertThat(sessions.dispatch(registered(job), Optional.empty())).isPresent();
-    var target = worker.executionTarget();
     var attempt = fromProto(job.getJobAttemptId());
     var publishing = new CountDownLatch(1);
     var release = new Semaphore(0);
@@ -465,19 +461,14 @@ class LiveWorkerConnectionRegistryTest {
       try {
         assertThat(publishing.await(5, TimeUnit.SECONDS)).isTrue();
         BoundedTask.runWithin(
-            Duration.ofSeconds(5),
-            () -> {
-              sessions.yieldToSeek(target, Set.of(attempt), Duration.ofSeconds(3));
-              sessions.holdBack(target, Map.of(attempt, Duration.ofSeconds(3)));
-            });
+            Duration.ofSeconds(5), () -> sessions.sendViewerStatus(attempt, newViewerStatus()));
 
         assertThat(responses)
             .extracting(EstablishWorkerSessionResponse::getCommandCase)
             .containsExactly(
                 CommandCase.SESSION_ACCEPTED,
                 CommandCase.START_VARIANT,
-                CommandCase.YIELD_TO_SEEK,
-                CommandCase.HOLD_BACK);
+                CommandCase.UPDATE_VIEWER_STATUS);
       } finally {
         release.release();
       }
@@ -757,12 +748,13 @@ class LiveWorkerConnectionRegistryTest {
       registration.get(5, TimeUnit.SECONDS);
     }
 
-    sessions.holdBack(eligibleForStreamCopy(sessions).iterator().next(), Map.of());
+    assertThat(eligibleForStreamCopy(sessions)).hasSize(1);
+    assertThat(sessions.dispatch(registered(variantJob()), Optional.empty())).isPresent();
     assertThat(observer.sent)
         .extracting(EstablishWorkerSessionResponse::getCommandCase)
         .containsExactly(
             EstablishWorkerSessionResponse.CommandCase.SESSION_ACCEPTED,
-            EstablishWorkerSessionResponse.CommandCase.HOLD_BACK);
+            EstablishWorkerSessionResponse.CommandCase.START_VARIANT);
   }
 
   private static Set<ExecutionTargetId> eligibleForStreamCopy(WorkerSessions sessions) {
@@ -2471,205 +2463,9 @@ class LiveWorkerConnectionRegistryTest {
     assertThat(sessions.hasConnectedWorker(SOURCE_NAMESPACE_ID)).isFalse();
   }
 
-  @Test
-  @DisplayName(
-      "Should count each yield-to-seek and hold-back command when it reaches a connected worker's"
-          + " stream")
-  void shouldCountEachYieldToSeekAndHoldBackCommandWhenItReachesAConnectedWorkersStream() {
-    var meterRegistry = new SimpleMeterRegistry();
-    var listener = listenerMetering(meterRegistry);
-    var sessions = listener.sessions();
-    var responses = new CopyOnWriteArrayList<EstablishWorkerSessionResponse>();
-    ReportingWorker.connect(listener, registration(), collecting(responses));
-    var target = runningTargetOf(sessions);
-
-    sessions.yieldToSeek(target, Set.of(UUID.randomUUID()), Duration.ofSeconds(3));
-    sessions.yieldToSeek(target, Set.of(), Duration.ofSeconds(3));
-    sessions.holdBack(target, Map.of(UUID.randomUUID(), Duration.ofSeconds(30)));
-
-    assertThat(responses)
-        .extracting(EstablishWorkerSessionResponse::getCommandCase)
-        .containsSubsequence(
-            EstablishWorkerSessionResponse.CommandCase.YIELD_TO_SEEK,
-            EstablishWorkerSessionResponse.CommandCase.YIELD_TO_SEEK,
-            EstablishWorkerSessionResponse.CommandCase.HOLD_BACK);
-    assertThat(meterRegistry.counter("streamarr.streaming.seek_yield_commands").count())
-        .isEqualTo(2);
-    assertThat(meterRegistry.counter("streamarr.streaming.hold_back_commands").count())
-        .isEqualTo(1);
-  }
-
-  @Test
-  @DisplayName(
-      "Should pause the listed job attempts for the hold limit or resume every paused one when the"
-          + " server yields a worker to a seek")
-  void shouldPauseTheListedJobAttemptsOrResumeEveryPausedOneWhenTheServerYieldsAWorkerToASeek() {
-    var responses = new CopyOnWriteArrayList<EstablishWorkerSessionResponse>();
-    var listener = InProcessListener.withDefaults();
-    var sessions = listener.sessions();
-    var registration = registration();
-    ReportingWorker.connect(listener, registration, collecting(responses));
-    var target = runningTargetOf(sessions);
-    var jobAttemptId = UUID.randomUUID();
-    var otherJobAttemptId = UUID.randomUUID();
-
-    sessions.yieldToSeek(target, Set.of(jobAttemptId, otherJobAttemptId), Duration.ofMillis(3_500));
-    sessions.yieldToSeek(target, Set.of(), Duration.ofMillis(3_500));
-
-    var yields =
-        responses.stream()
-            .filter(EstablishWorkerSessionResponse::hasYieldToSeek)
-            .map(EstablishWorkerSessionResponse::getYieldToSeek)
-            .toList();
-    assertThat(yields)
-        .extracting(YieldToSeekCommand::getTarget, YieldToSeekCommand::getActionCase)
-        .containsExactly(
-            tuple(registration.getWorker(), YieldToSeekCommand.ActionCase.PAUSE),
-            tuple(registration.getWorker(), YieldToSeekCommand.ActionCase.RESUME));
-    assertThat(yields.getFirst().getPause().getJobAttemptIdsList())
-        .containsExactlyInAnyOrder(toProto(jobAttemptId), toProto(otherJobAttemptId));
-    assertThat(yields.getFirst().getPause().getHoldLimit())
-        .extracting(DurationOrBuilder::getSeconds, DurationOrBuilder::getNanos)
-        .containsExactly(3L, 500_000_000);
-  }
-
-  @Test
-  @DisplayName(
-      "Should hold the listed job attempts until their release times or release every held one"
-          + " when the server holds a worker back")
-  void shouldHoldTheListedJobAttemptsOrReleaseEveryHeldOneWhenTheServerHoldsAWorkerBack() {
-    var responses = new CopyOnWriteArrayList<EstablishWorkerSessionResponse>();
-    var listener = InProcessListener.withDefaults();
-    var sessions = listener.sessions();
-    var registration = registration();
-    ReportingWorker.connect(listener, registration, collecting(responses));
-    var target = runningTargetOf(sessions);
-    var jobAttemptId = UUID.randomUUID();
-    var otherJobAttemptId = UUID.randomUUID();
-
-    sessions.holdBack(
-        target,
-        Map.of(jobAttemptId, Duration.ofMillis(30_250), otherJobAttemptId, Duration.ofSeconds(12)));
-    sessions.holdBack(target, Map.of());
-
-    var holdBacks =
-        responses.stream()
-            .filter(EstablishWorkerSessionResponse::hasHoldBack)
-            .map(EstablishWorkerSessionResponse::getHoldBack)
-            .toList();
-    assertThat(holdBacks)
-        .extracting(HoldBackCommand::getTarget, HoldBackCommand::getActionCase)
-        .containsExactly(
-            tuple(registration.getWorker(), HoldBackCommand.ActionCase.HOLD),
-            tuple(registration.getWorker(), HoldBackCommand.ActionCase.RELEASE));
-    assertThat(holdBacks.getFirst().getHold().getJobAttemptsList())
-        .extracting(
-            HeldBackJobAttempt::getJobAttemptId,
-            held -> held.getReleaseAfter().getSeconds(),
-            held -> held.getReleaseAfter().getNanos())
-        .containsExactlyInAnyOrder(
-            tuple(toProto(jobAttemptId), 30L, 250_000_000),
-            tuple(toProto(otherJobAttemptId), 12L, 0));
-  }
-
-  @Test
-  @DisplayName(
-      "Should cap the hold limit at the longest that the worker schedules when the server yields a"
-          + " worker to a seek for longer")
-  void shouldCapTheHoldLimitAtTheLongestThatTheWorkerSchedulesWhenTheServerYieldsForLonger() {
-    var responses = new CopyOnWriteArrayList<EstablishWorkerSessionResponse>();
-    var listener = InProcessListener.withDefaults();
-    var sessions = listener.sessions();
-    ReportingWorker.connect(listener, registration(), collecting(responses));
-    var target = runningTargetOf(sessions);
-
-    sessions.yieldToSeek(
-        target, Set.of(UUID.randomUUID()), Duration.ofNanos(Long.MAX_VALUE).plusNanos(1));
-
-    var holdLimits =
-        responses.stream()
-            .filter(EstablishWorkerSessionResponse::hasYieldToSeek)
-            .map(response -> response.getYieldToSeek().getPause().getHoldLimit())
-            .toList();
-    assertThat(holdLimits)
-        .extracting(DurationOrBuilder::getSeconds, DurationOrBuilder::getNanos)
-        .containsExactly(
-            tuple(Long.MAX_VALUE / 1_000_000_000, (int) (Long.MAX_VALUE % 1_000_000_000)));
-  }
-
-  @Test
-  @DisplayName(
-      "Should cap each release time at the longest that the worker schedules when the server holds"
-          + " a job attempt back for longer")
-  void shouldCapEachReleaseTimeAtTheLongestThatTheWorkerSchedulesWhenTheServerHoldsBackForLonger() {
-    var responses = new CopyOnWriteArrayList<EstablishWorkerSessionResponse>();
-    var listener = InProcessListener.withDefaults();
-    var sessions = listener.sessions();
-    ReportingWorker.connect(listener, registration(), collecting(responses));
-    var target = runningTargetOf(sessions);
-    var heldLonger = UUID.randomUUID();
-    var heldBriefly = UUID.randomUUID();
-
-    sessions.holdBack(
-        target,
-        Map.of(
-            heldLonger,
-            Duration.ofNanos(Long.MAX_VALUE).plusNanos(1),
-            heldBriefly,
-            Duration.ofSeconds(30)));
-
-    var held =
-        responses.stream()
-            .filter(EstablishWorkerSessionResponse::hasHoldBack)
-            .flatMap(response -> response.getHoldBack().getHold().getJobAttemptsList().stream())
-            .toList();
-    assertThat(held)
-        .extracting(
-            HeldBackJobAttempt::getJobAttemptId,
-            attempt -> attempt.getReleaseAfter().getSeconds(),
-            attempt -> attempt.getReleaseAfter().getNanos())
-        .containsExactlyInAnyOrder(
-            tuple(
-                toProto(heldLonger),
-                Long.MAX_VALUE / 1_000_000_000,
-                (int) (Long.MAX_VALUE % 1_000_000_000)),
-            tuple(toProto(heldBriefly), 30L, 0));
-  }
-
-  @Test
-  @DisplayName(
-      "Should count no yield-to-seek or hold-back command when the worker's stream refuses it or no"
-          + " worker runs the target")
-  void shouldCountNoYieldToSeekOrHoldBackCommandWhenTheWorkersStreamRefusesIt() {
-    var meterRegistry = new SimpleMeterRegistry();
-    var listener = listenerMetering(meterRegistry);
-    var sessions = listener.sessions();
-    var observer = new CancellableObserver();
-    ReportingWorker.connect(listener, registration(), observer);
-    var target = runningTargetOf(sessions);
-    observer.cancel();
-
-    sessions.yieldToSeek(target, Set.of(UUID.randomUUID()), Duration.ofSeconds(3));
-    sessions.holdBack(target, Map.of(UUID.randomUUID(), Duration.ofSeconds(30)));
-    sessions.yieldToSeek(
-        new ExecutionTargetId("no-such-worker"), Set.of(UUID.randomUUID()), Duration.ofSeconds(3));
-
-    assertThat(meterRegistry.counter("streamarr.streaming.seek_yield_commands").count()).isZero();
-    assertThat(meterRegistry.counter("streamarr.streaming.hold_back_commands").count()).isZero();
-  }
-
   private static InProcessListener listenerMetering(SimpleMeterRegistry meterRegistry) {
     return InProcessListener.serving(
         InProcessListener.defaultSessions().meterRegistry(meterRegistry));
-  }
-
-  private static ExecutionTargetId runningTargetOf(WorkerSessions sessions) {
-    var job = variantJob();
-    assertThat(sessions.dispatch(registered(job), Optional.empty())).isPresent();
-    return sessions
-        .runningExecutionTarget(
-            reg(fromProto(job.getStreamSessionId())), job.getVariant().getVariantLabel())
-        .orElseThrow();
   }
 
   @Test

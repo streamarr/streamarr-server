@@ -251,8 +251,6 @@ com.streamarr.server.services.streaming.remote.CopiedTrackAudioStepIT	20.30
 com.streamarr.server.services.streaming.remote.CopyWorkerSlotsIT	0.03
 com.streamarr.server.services.streaming.remote.EncoderPresetDispatchIT	0.26
 com.streamarr.server.services.streaming.remote.HeldSegmentRequestConcurrencyIT	0.18
-com.streamarr.server.services.streaming.remote.HoldBackIT	0.68
-com.streamarr.server.services.streaming.remote.JobAttemptPauserIT	0.78
 com.streamarr.server.services.streaming.remote.LoopbackWorkerSessionIT	0.06
 com.streamarr.server.services.streaming.remote.OnDemandVariantsIT	0.65
 com.streamarr.server.services.streaming.remote.ProbeVersion7FactsIT	0.17

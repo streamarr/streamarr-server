@@ -6,7 +6,7 @@ import java.util.stream.Stream;
 import lombok.NonNull;
 
 /**
- * The four locks of playback and the one rule about their order, so that no two threads can wait
+ * The three locks of playback and the one rule about their order, so that no two threads can wait
  * for each other forever. A thread may take another of them only inside a session mutex, and never
  * a second session mutex. Whoever takes one of these locks asks here first.
  */
@@ -17,8 +17,6 @@ public enum PlaybackLock {
   STREAM_SESSION,
   /** One for each playback session, in {@code PlaybackSession}. */
   PLAYBACK_SESSION,
-  /** One for the pauses of all job attempts, in {@code JobAttemptPauser}. */
-  PAUSES,
   /** One for all worker sessions, in {@code WorkerSessions}. */
   WORKER_SESSIONS;
 

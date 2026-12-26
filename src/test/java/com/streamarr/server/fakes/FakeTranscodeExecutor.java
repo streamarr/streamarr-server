@@ -16,7 +16,6 @@ import com.streamarr.server.exceptions.NoFreeJobSlotException;
 import com.streamarr.server.exceptions.TranscodeException;
 import com.streamarr.server.services.streaming.ConnectedWorkers;
 import com.streamarr.server.services.streaming.JobAttemptControl;
-import com.streamarr.server.services.streaming.JobAttemptPauseCommands;
 import com.streamarr.server.services.streaming.LeftVariantStop;
 import com.streamarr.server.services.streaming.StartRefusal;
 import com.streamarr.server.services.streaming.TargetedStart;
@@ -25,7 +24,6 @@ import com.streamarr.server.services.streaming.WorkerVerifiedCodecFamilies;
 import com.streamarr.server.services.streaming.decision.WorkerVideoCopySupport;
 import com.streamarr.server.services.streaming.delivery.HeldSegmentRequests;
 import io.micrometer.core.instrument.simple.SimpleMeterRegistry;
-import java.time.Duration;
 import java.util.ArrayList;
 import java.util.Collection;
 import java.util.Collections;
@@ -46,8 +44,7 @@ import java.util.function.Predicate;
 import java.util.stream.Collectors;
 import java.util.stream.Stream;
 
-public class FakeTranscodeExecutor
-    implements ConnectedWorkers, JobAttemptControl, JobAttemptPauseCommands {
+public class FakeTranscodeExecutor implements ConnectedWorkers, JobAttemptControl {
 
   private static final long OBSERVATION_TIMEOUT_SECONDS = 5;
   private static final UUID CONNECTED_WORKER_ID = UUID.randomUUID();
@@ -81,8 +78,6 @@ public class FakeTranscodeExecutor
       Collections.synchronizedList(new ArrayList<>());
   private final List<String> stoppedVariants = Collections.synchronizedList(new ArrayList<>());
   private final Map<UUID, List<ViewerStatus>> viewerStatuses = new ConcurrentHashMap<>();
-  private final List<Yield> yields = Collections.synchronizedList(new ArrayList<>());
-  private final List<HeldBack> holdBacks = Collections.synchronizedList(new ArrayList<>());
   private final Set<ExecutionTargetId> refusingTargets = ConcurrentHashMap.newKeySet();
   private final Set<ExecutionTargetId> failingNextSends = ConcurrentHashMap.newKeySet();
   private Set<ExecutionTargetId> executionTargets =
@@ -121,7 +116,6 @@ public class FakeTranscodeExecutor
   private final AtomicReference<Runnable> beforeNextDecisionEncoderRead = new AtomicReference<>();
   private final AtomicReference<Runnable> duringNextStreamSessionEnd = new AtomicReference<>();
   private final AtomicReference<RuntimeException> nextViewerStatusFailure = new AtomicReference<>();
-  private final AtomicReference<RuntimeException> nextYieldFailure = new AtomicReference<>();
   private final AtomicReference<WorkerChange> workerChangeAroundNextVerifiedFamiliesRead =
       new AtomicReference<>();
   private volatile List<WorkerVerifiedCodecFamilies> listedWorkers;
@@ -436,46 +430,6 @@ public class FakeTranscodeExecutor
 
     return !running.containsKey(new RunningVariant(registration, stop.leftLabel()));
   }
-
-  /** Records each yield, in the order the executor received them. */
-  @Override
-  public void yieldToSeek(ExecutionTargetId target, Set<UUID> jobAttemptIds, Duration holdLimit) {
-    var failure = nextYieldFailure.getAndSet(null);
-    if (failure != null) {
-      throw failure;
-    }
-
-    yields.add(new Yield(target, Set.copyOf(jobAttemptIds), holdLimit));
-  }
-
-  /** Fails the next yield to a seek once, before this executor receives it. */
-  public void failNextYield(RuntimeException failure) {
-    nextYieldFailure.set(failure);
-  }
-
-  /** Every yield to a seek that this executor received, oldest first. */
-  public List<Yield> yields() {
-    synchronized (yields) {
-      return List.copyOf(yields);
-    }
-  }
-
-  public record Yield(ExecutionTargetId target, Set<UUID> jobAttemptIds, Duration holdLimit) {}
-
-  /** Records each hold-back, in the order the executor received them. */
-  @Override
-  public void holdBack(ExecutionTargetId target, Map<UUID, Duration> releaseAfterByJobAttempt) {
-    holdBacks.add(new HeldBack(target, Map.copyOf(releaseAfterByJobAttempt)));
-  }
-
-  /** Every hold-back that this executor received, oldest first. */
-  public List<HeldBack> holdBacks() {
-    synchronized (holdBacks) {
-      return List.copyOf(holdBacks);
-    }
-  }
-
-  public record HeldBack(ExecutionTargetId target, Map<UUID, Duration> releaseAfterByJobAttempt) {}
 
   /**
    * The requests held until this executor's job attempts store their segments. Like the worker
