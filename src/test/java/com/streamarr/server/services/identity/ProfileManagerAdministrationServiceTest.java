@@ -695,6 +695,7 @@ class ProfileManagerAdministrationServiceTest {
         .isInstanceOf(ManagerRejections.ProfileNotFound.class);
     assertThat(rejectionOf(service.removeProfileManager(identity(), missing, recipient.getId())))
         .isInstanceOf(ManagerRejections.ProfileNotFound.class);
+    assertThat(authorization.recordedIntents()).isEmpty();
   }
 
   @Test
@@ -718,6 +719,10 @@ class ProfileManagerAdministrationServiceTest {
                 service.administrativelyRemoveProfileManager(
                     identity(), missing, recipient.getId(), "support")))
         .isInstanceOf(ManagerRejections.ProfileNotFound.class);
+    assertThat(authorization.recordedIntents())
+        .containsExactly(
+            new Intent.AdministrativelyGrantProfileManager(missing),
+            new Intent.AdministrativelyRemoveProfileManager(missing));
   }
 
   @Test
