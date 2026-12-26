@@ -1,6 +1,7 @@
 package com.streamarr.server.services.streaming.remote;
 
 import static com.streamarr.server.services.streaming.remote.FakeWorkerPlayback.BOUND;
+import static com.streamarr.server.services.streaming.remote.FakeWorkerPlayback.waiting;
 import static com.streamarr.transcode.v1.JobAttemptFailure.JOB_ATTEMPT_FAILURE_TRANSCODE_FAILED;
 import static org.assertj.core.api.Assertions.assertThat;
 
@@ -80,8 +81,13 @@ class WaitForRoomTest {
     var session = playback.watching480p();
     try (var request = playback.requesting(session, "480p/segment0.m4s")) {
       starts.next().refuse();
+      var second = starts.next();
+      playback.clock().advance(LONGEST_WAIT.minusSeconds(1));
+      second.refuse();
       var confirmed = starts.next();
-      playback.clock().advance(LONGEST_WAIT.minusMillis(1));
+      // The server notes the time of the start after it has sent the command.
+      waiting(request);
+      playback.clock().advance(Duration.ofMillis(999));
       playback.beforeTheNextConfirmedStartIsHandled(() -> {
         playback.clock().advance(Duration.ofMillis(1));
         playback.lookAgain(session, request);
@@ -158,18 +164,18 @@ class WaitForRoomTest {
     var session = playback.watching480p();
     var replaced = starts.next();
     var seeks = new ArrayList<BoundedTask<SegmentDelivery>>();
-    var waiting = new AtomicReference<Started>();
+    var third = new AtomicReference<Started>();
     playback.beforeTheNextConfirmedStartIsHandled(() -> {
       seeks.add(playback.requesting(session, "480p/segment100.m4s"));
       starts.next().refuse();
-      waiting.set(starts.next());
+      third.set(starts.next());
     });
 
     replaced.reportStarted();
 
     try (var seek = seeks.getFirst()) {
       playback.clock().advance(LONGEST_WAIT.minusSeconds(1));
-      waiting.get().refuse();
+      third.get().refuse();
       var unanswered = starts.next();
       playback.clock().advance(Duration.ofSeconds(1));
       playback.wake(session);
