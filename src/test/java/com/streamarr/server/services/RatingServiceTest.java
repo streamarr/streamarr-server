@@ -1,9 +1,16 @@
 package com.streamarr.server.services;
 
+import static com.streamarr.server.fixtures.AuthenticatedIdentityFixture.profileScopedBuilder;
 import static org.assertj.core.api.Assertions.assertThat;
 
+import com.streamarr.server.domain.media.Movie;
 import com.streamarr.server.domain.metadata.Rating;
+import com.streamarr.server.domain.visibility.ContentVisibilityPolicy.RatingCeiling;
+import com.streamarr.server.fakes.FakeAuthorizationService;
 import com.streamarr.server.fakes.FakeRatingRepository;
+import com.streamarr.server.fakes.FakeTitleCertificationRepository;
+import com.streamarr.server.services.auth.AuthenticatedIdentity;
+import com.streamarr.server.services.visibility.TitleVisibilityService;
 import java.util.UUID;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
@@ -16,11 +23,17 @@ class RatingServiceTest {
 
   private FakeRatingRepository ratingRepository;
   private RatingService ratingService;
+  private final AuthenticatedIdentity viewer = profileScopedBuilder().build();
+  private final FakeAuthorizationService authorization = new FakeAuthorizationService(viewer);
+  private final FakeTitleCertificationRepository titleCertifications =
+      new FakeTitleCertificationRepository();
 
   @BeforeEach
   void setUp() {
     ratingRepository = new FakeRatingRepository();
-    ratingService = new RatingService(ratingRepository);
+    ratingService =
+        new RatingService(
+            ratingRepository, new TitleVisibilityService(authorization, titleCertifications));
   }
 
   @Test
@@ -40,7 +53,7 @@ class RatingServiceTest {
     ratingRepository.save(Rating.builder().source("IMDb").value("8.5").build());
     var saved = ratingRepository.save(Rating.builder().source("TMDB").value("7.5").build());
 
-    assertThat(ratingService.findById(saved.getId())).containsSame(saved);
+    assertThat(ratingService.findById(viewer, saved.getId())).containsSame(saved);
   }
 
   @Test
@@ -48,6 +61,29 @@ class RatingServiceTest {
   void shouldReturnEmptyWhenFindingRatingThatDoesNotExist() {
     ratingRepository.save(Rating.builder().source("IMDb").value("8.5").build());
 
-    assertThat(ratingService.findById(UUID.randomUUID())).isEmpty();
+    assertThat(ratingService.findById(viewer, UUID.randomUUID())).isEmpty();
+  }
+
+  @Test
+  @DisplayName("Should return only ratings of visible movies when the Profile is restricted")
+  void shouldReturnOnlyRatingsOfVisibleMoviesWhenProfileIsRestricted() {
+    authorization.limitTitlesTo(new RatingCeiling(10, "US"));
+    var visible = ratingRepository.save(ratingOf(movieRated("PG")));
+    var hidden = ratingRepository.save(ratingOf(movieRated("PG-13")));
+    var ofNoMovie = ratingRepository.save(Rating.builder().source("IMDb").value("8.5").build());
+
+    assertThat(ratingService.findById(viewer, visible.getId())).containsSame(visible);
+    assertThat(ratingService.findById(viewer, ofNoMovie.getId())).containsSame(ofNoMovie);
+    assertThat(ratingService.findById(viewer, hidden.getId())).isEmpty();
+  }
+
+  private Movie movieRated(String contentRating) {
+    var movie = Movie.builder().id(UUID.randomUUID()).title("Movie").build();
+    titleCertifications.saveTitle(movie.getId(), contentRating);
+    return movie;
+  }
+
+  private static Rating ratingOf(Movie movie) {
+    return Rating.builder().movie(movie).source("IMDb").value("8.5").build();
   }
 }

@@ -201,7 +201,7 @@ class ArrivalTransactionsIT extends AbstractIntegrationTest {
       writer.await(Duration.ofSeconds(10));
     }
 
-    assertThat(movieService.findById(movie.getId()).orElseThrow().getAddedAt()).isEqualTo(earliest);
+    assertThat(movies.findById(movie.getId()).orElseThrow().getAddedAt()).isEqualTo(earliest);
     assertThat(movieService.findMediaFiles(movie.getId())).hasSize(3);
   }
 
@@ -216,7 +216,7 @@ class ArrivalTransactionsIT extends AbstractIntegrationTest {
     var episode =
         episodes.saveAndFlush(
             Episode.builder().episodeNumber(1).library(library).season(season).build());
-    var stale = seriesService.findById(show.getId()).orElseThrow();
+    var stale = series.findById(show.getId()).orElseThrow();
     var date = Instant.parse("2018-01-01T00:00:00Z");
     arrivals.attach(episode.getId(), file(library, date), null);
 
@@ -229,7 +229,7 @@ class ArrivalTransactionsIT extends AbstractIntegrationTest {
           run);
     }
 
-    var updated = seriesService.findById(show.getId()).orElseThrow();
+    var updated = series.findById(show.getId()).orElseThrow();
     assertThat(updated.getTitle()).isEqualTo("Midnight");
     assertThat(updated.getAddedAt()).isEqualTo(date);
   }
@@ -263,7 +263,7 @@ class ArrivalTransactionsIT extends AbstractIntegrationTest {
           run);
     }
 
-    var current = movieService.findById(stale.getId()).orElseThrow();
+    var current = movies.findById(stale.getId()).orElseThrow();
     assertThat(current.getTitle()).isEqualTo("Dawn");
     assertThat(current.getAddedAt()).isEqualTo(earlier);
     assertThat(movieService.findMediaFiles(current.getId())).hasSize(2);
@@ -339,7 +339,7 @@ class ArrivalTransactionsIT extends AbstractIntegrationTest {
       sweep.await(Duration.ofSeconds(10));
     }
 
-    assertThat(movieService.findById(movie.getId()).orElseThrow().getAddedAt()).isEqualTo(original);
+    assertThat(movies.findById(movie.getId()).orElseThrow().getAddedAt()).isEqualTo(original);
     assertThat(movieService.findMediaFiles(movie.getId()))
         .extracting(MediaFile::getId)
         .containsExactly(upgrade.getId());
@@ -552,7 +552,7 @@ class ArrivalTransactionsIT extends AbstractIntegrationTest {
       deletion.await(Duration.ofSeconds(10));
     }
 
-    assertThat(movieService.findById(original.getId())).isEmpty();
+    assertThat(movies.findById(original.getId())).isEmpty();
     var returned =
         movieService.saveMovieWithMediaFile(
             matchedMovie(library), file(library, first.plusSeconds(600)));
@@ -670,7 +670,7 @@ class ArrivalTransactionsIT extends AbstractIntegrationTest {
           run);
     }
 
-    var refreshed = movieService.findById(movie.getId()).orElseThrow();
+    var refreshed = movies.findById(movie.getId()).orElseThrow();
     assertThat(refreshed.getTitle()).isEqualTo("Horizon");
     assertThat(refreshed.getAddedAt()).isEqualTo(refreshed.getCreatedOn());
     var discovered = refreshed.getCreatedOn().plusSeconds(60);
@@ -688,7 +688,7 @@ class ArrivalTransactionsIT extends AbstractIntegrationTest {
     var library = libraries.saveAndFlush(LibraryFixtureCreator.buildFakeLibrary());
     var movie = movies.saveAndFlush(matchedMovie(library));
     upgradeFilelessItem(movie.getId());
-    var original = movieService.findById(movie.getId()).orElseThrow().getAddedAt();
+    var original = movies.findById(movie.getId()).orElseThrow().getAddedAt();
 
     assertThat(movieService.tryDeleteMovieById(movie.getId())).isTrue();
 
@@ -761,8 +761,7 @@ class ArrivalTransactionsIT extends AbstractIntegrationTest {
 
     movieService.addMediaFileToMovieByTmdbId("914", file(library, second)).orElseThrow();
 
-    assertThat(movieService.findById(returned.getId()).orElseThrow().getAddedAt())
-        .isEqualTo(expected);
+    assertThat(movies.findById(returned.getId()).orElseThrow().getAddedAt()).isEqualTo(expected);
   }
 
   @Test
@@ -814,9 +813,8 @@ class ArrivalTransactionsIT extends AbstractIntegrationTest {
             transactions.executeWithoutResult(
                 _ -> cleanup.removeMissingMediaFiles(library, List.of(missing.getId()))));
 
-    assertThat(seriesService.findSeasonById(season.getId()).orElseThrow().getAddedAt())
-        .isEqualTo(date);
-    assertThat(seriesService.findById(season.getSeries().getId()).orElseThrow().getAddedAt())
+    assertThat(seasons.findById(season.getId()).orElseThrow().getAddedAt()).isEqualTo(date);
+    assertThat(series.findById(season.getSeries().getId()).orElseThrow().getAddedAt())
         .isEqualTo(date);
   }
 
@@ -930,7 +928,7 @@ class ArrivalTransactionsIT extends AbstractIntegrationTest {
           }
         });
 
-    var updated = movieService.findById(movie.getId()).orElseThrow();
+    var updated = movies.findById(movie.getId()).orElseThrow();
     assertThat(updated.getTitle()).isEqualTo("Dawn");
     assertThat(updated.getAddedAt()).isEqualTo(earlier);
   }
@@ -956,7 +954,7 @@ class ArrivalTransactionsIT extends AbstractIntegrationTest {
           }
         });
 
-    var updated = seriesService.findById(show.getId()).orElseThrow();
+    var updated = series.findById(show.getId()).orElseThrow();
     assertThat(updated.getTitle()).isEqualTo("Midnight");
     assertThat(updated.getAddedAt()).isEqualTo(newest);
   }
@@ -976,7 +974,7 @@ class ArrivalTransactionsIT extends AbstractIntegrationTest {
           return movie;
         });
     assertThat(attempted.getAddedAt()).isEqualTo(original);
-    assertThat(movieService.findById(attempted.getId())).isEmpty();
+    assertThat(movies.findById(attempted.getId())).isEmpty();
 
     var returned =
         movieService.saveMovieWithMediaFile(

@@ -23,7 +23,8 @@ import com.streamarr.server.repositories.RatingRepository;
 import com.streamarr.server.repositories.ReviewRepository;
 import com.streamarr.server.repositories.media.MediaFileRepository;
 import com.streamarr.server.repositories.media.MovieRepository;
-import com.streamarr.server.support.security.WithProfileContext;
+import com.streamarr.server.support.AuthTestSupport;
+import graphql.ExecutionResult;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
@@ -36,10 +37,10 @@ import org.springframework.beans.factory.annotation.Autowired;
 @Tag("IntegrationTest")
 @EnableDgsTest
 @DisplayName("Movie Resolver Integration Tests")
-@WithProfileContext
 class MovieResolverIT extends AbstractIntegrationTest {
 
   @Autowired private DgsQueryExecutor dgsQueryExecutor;
+  @Autowired private AuthTestSupport authTestSupport;
   @Autowired private LibraryRepository libraryRepository;
   @Autowired private MovieRepository movieRepository;
   @Autowired private PersonRepository personRepository;
@@ -56,7 +57,7 @@ class MovieResolverIT extends AbstractIntegrationTest {
     var movie = createMovieWithRelationships();
 
     var result =
-        dgsQueryExecutor.execute(
+        executeAsViewer(
             """
             {
               movie(id: "%s") {
@@ -141,5 +142,9 @@ class MovieResolverIT extends AbstractIntegrationTest {
 
   private String uniqueSourceId() {
     return "movie-resolver-it-" + UUID.randomUUID();
+  }
+
+  private ExecutionResult executeAsViewer(String query) {
+    return authTestSupport.callAsNewViewer(() -> dgsQueryExecutor.execute(query));
   }
 }

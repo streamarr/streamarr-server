@@ -21,7 +21,8 @@ import com.streamarr.server.repositories.LibraryRepository;
 import com.streamarr.server.repositories.media.MediaFileContainerInfoRepository;
 import com.streamarr.server.repositories.media.MediaFileRepository;
 import com.streamarr.server.repositories.media.MovieRepository;
-import com.streamarr.server.support.security.WithProfileContext;
+import com.streamarr.server.support.AuthTestSupport;
+import graphql.ExecutionResult;
 import java.time.Duration;
 import java.time.Instant;
 import java.util.HashMap;
@@ -36,7 +37,6 @@ import org.springframework.beans.factory.annotation.Autowired;
 
 @Tag("IntegrationTest")
 @EnableDgsTest
-@WithProfileContext
 @DisplayName("Media File Chapters Integration Tests")
 class MediaFileChaptersIT extends AbstractIntegrationTest {
 
@@ -45,6 +45,7 @@ class MediaFileChaptersIT extends AbstractIntegrationTest {
   private static final int PROBE_VERSION_WITH_CHAPTERS = 4;
 
   @Autowired private DgsQueryExecutor dgsQueryExecutor;
+  @Autowired private AuthTestSupport authTestSupport;
   @Autowired private LibraryRepository libraryRepository;
   @Autowired private MovieRepository movieRepository;
   @Autowired private MediaFileRepository mediaFileRepository;
@@ -94,7 +95,7 @@ class MediaFileChaptersIT extends AbstractIntegrationTest {
   @SuppressWarnings("unchecked")
   private Map<String, Map<String, Object>> queryFiles(Movie movie) {
     var result =
-        dgsQueryExecutor.execute(
+        executeAsViewer(
             """
             {
               movie(id: "%s") {
@@ -158,5 +159,9 @@ class MediaFileChaptersIT extends AbstractIntegrationTest {
     data.put("endSeconds", end);
     data.put("title", title);
     return data;
+  }
+
+  private ExecutionResult executeAsViewer(String query) {
+    return authTestSupport.callAsNewViewer(() -> dgsQueryExecutor.execute(query));
   }
 }

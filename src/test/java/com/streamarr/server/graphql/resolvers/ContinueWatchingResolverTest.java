@@ -16,9 +16,11 @@ import com.streamarr.server.domain.pagination.Position;
 import com.streamarr.server.domain.pagination.Row;
 import com.streamarr.server.domain.pagination.SortValue;
 import com.streamarr.server.fakes.FakeAuthorizationDecider;
+import com.streamarr.server.fakes.FakeContentVisibilityFactsRepository;
 import com.streamarr.server.fakes.FakeUserAccountRepository;
 import com.streamarr.server.graphql.cursor.PositionCursorCodec;
 import com.streamarr.server.graphql.cursor.RelayConnectionAdapter;
+import com.streamarr.server.repositories.auth.ContentVisibilityFactsRepository;
 import com.streamarr.server.repositories.auth.UserAccountRepository;
 import com.streamarr.server.services.authorization.SecurityContextAuthorizationService;
 import com.streamarr.server.services.pagination.ListPage;
@@ -61,6 +63,7 @@ class ContinueWatchingResolverTest {
   @Autowired private DgsQueryExecutor dgsQueryExecutor;
   @MockitoBean private ContinueWatchingService continueWatchingService;
   @MockitoBean private UserAccountRepository userAccountRepository;
+  @MockitoBean private ContentVisibilityFactsRepository contentVisibilityFactsRepository;
 
   private ListPage<BaseCollectable<?>> page(BaseCollectable<?> item) {
     var position =
@@ -186,7 +189,9 @@ class ContinueWatchingResolverTest {
           new ContinueWatchingResolver(
               mock(ContinueWatchingService.class),
               new SecurityContextAuthorizationService(
-                  new FakeAuthorizationDecider(), new FakeUserAccountRepository()),
+                  new FakeAuthorizationDecider(),
+                  new FakeUserAccountRepository(),
+                  new FakeContentVisibilityFactsRepository()),
               new PaginationService(),
               mock(RelayConnectionAdapter.class),
               mock(PositionCursorCodec.class));

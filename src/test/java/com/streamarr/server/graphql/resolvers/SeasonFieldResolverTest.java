@@ -1,7 +1,9 @@
 package com.streamarr.server.graphql.resolvers;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyCollection;
+import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.when;
 
 import com.netflix.graphql.dgs.DgsQueryExecutor;
@@ -13,6 +15,7 @@ import com.streamarr.server.domain.media.Series;
 import com.streamarr.server.fakes.FakeAuthorizationDecider;
 import com.streamarr.server.graphql.StreamarrDataFetcherExceptionHandler;
 import com.streamarr.server.graphql.dataloaders.SeriesDataLoader;
+import com.streamarr.server.repositories.auth.ContentVisibilityFactsRepository;
 import com.streamarr.server.repositories.auth.UserAccountRepository;
 import com.streamarr.server.services.SeriesService;
 import com.streamarr.server.services.authorization.SecurityContextAuthorizationService;
@@ -50,6 +53,7 @@ class SeasonFieldResolverTest {
   @Autowired private DgsQueryExecutor dgsQueryExecutor;
 
   @MockitoBean private UserAccountRepository userAccountRepository;
+  @MockitoBean private ContentVisibilityFactsRepository contentVisibilityFactsRepository;
   @MockitoBean private SeriesService seriesService;
 
   @Test
@@ -66,7 +70,7 @@ class SeasonFieldResolverTest {
     var episode = Episode.builder().title("Pilot").episodeNumber(1).build();
     episode.setId(UUID.randomUUID());
 
-    when(seriesService.findById(seriesId)).thenReturn(Optional.of(series));
+    when(seriesService.findById(any(), eq(seriesId))).thenReturn(Optional.of(series));
     when(seriesService.findSeasonsWithFiles(seriesId)).thenReturn(List.of(season));
     when(seriesService.findEpisodes(seasonId)).thenReturn(List.of(episode));
 
@@ -103,7 +107,7 @@ class SeasonFieldResolverTest {
             .build();
     mediaFile.setId(UUID.randomUUID());
 
-    when(seriesService.findById(seriesId)).thenReturn(Optional.of(series));
+    when(seriesService.findById(any(), eq(seriesId))).thenReturn(Optional.of(series));
     when(seriesService.findSeasonsWithFiles(seriesId)).thenReturn(List.of(season));
     when(seriesService.findEpisodes(seasonId)).thenReturn(List.of(episode));
     when(seriesService.findMediaFiles(episodeId)).thenReturn(List.of(mediaFile));
@@ -187,7 +191,7 @@ class SeasonFieldResolverTest {
     var season = Season.builder().title("Season 1").seasonNumber(1).series(series).build();
     season.setId(seasonId);
 
-    when(seriesService.findSeasonById(seasonId)).thenReturn(Optional.of(season));
+    when(seriesService.findSeasonById(any(), eq(seasonId))).thenReturn(Optional.of(season));
     when(seriesService.findSeriesByIds(Set.of(seriesId))).thenReturn(List.of());
 
     var result =
@@ -218,7 +222,7 @@ class SeasonFieldResolverTest {
   private Season servedSeasonOf(Series series) {
     var season = Season.builder().title("Season 1").seasonNumber(1).series(series).build();
     season.setId(UUID.randomUUID());
-    when(seriesService.findSeasonById(season.getId())).thenReturn(Optional.of(season));
+    when(seriesService.findSeasonById(any(), eq(season.getId()))).thenReturn(Optional.of(season));
     return season;
   }
 }

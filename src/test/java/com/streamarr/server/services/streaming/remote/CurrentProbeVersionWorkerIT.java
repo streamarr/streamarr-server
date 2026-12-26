@@ -69,10 +69,11 @@ import com.streamarr.server.services.streaming.remote.probe.RemoteFfprobeService
 import com.streamarr.server.services.streaming.remote.protocol.RemoteMediaSourceMapper;
 import com.streamarr.server.services.streaming.remote.variant.RemoteTranscodeExecutor;
 import com.streamarr.server.services.streaming.segment.SegmentNames;
+import com.streamarr.server.support.AuthTestSupport;
 import com.streamarr.server.support.BoundedTask;
-import com.streamarr.server.support.security.WithProfileContext;
 import com.streamarr.transcode.v1.ProbeAttemptReport;
 import com.streamarr.transcode.v1.ProbeRequest;
+import graphql.ExecutionResult;
 import io.micrometer.core.instrument.simple.SimpleMeterRegistry;
 import java.io.IOException;
 import java.nio.charset.StandardCharsets;
@@ -106,7 +107,6 @@ import org.springframework.beans.factory.annotation.Autowired;
 /** The checks that need a pinned worker image that answers the current probe version. */
 @Tag("IntegrationTest")
 @EnableDgsTest
-@WithProfileContext
 @DisplayName("Current Probe Version Worker Integration Tests")
 class CurrentProbeVersionWorkerIT extends AbstractIntegrationTest {
 
@@ -132,6 +132,7 @@ class CurrentProbeVersionWorkerIT extends AbstractIntegrationTest {
   private static WorkerContainerFixture worker;
 
   @Autowired private DgsQueryExecutor dgsQueryExecutor;
+  @Autowired private AuthTestSupport authTestSupport;
   @Autowired private LibraryRepository libraryRepository;
   @Autowired private MovieRepository movieRepository;
   @Autowired private MediaFileRepository mediaFileRepository;
@@ -821,7 +822,7 @@ class CurrentProbeVersionWorkerIT extends AbstractIntegrationTest {
   @SuppressWarnings("unchecked")
   private List<Map<String, Object>> queryChapters(MediaFile file) {
     var result =
-        dgsQueryExecutor.execute(
+        executeAsViewer(
             """
             {
               movie(id: "%s") {
@@ -839,5 +840,9 @@ class CurrentProbeVersionWorkerIT extends AbstractIntegrationTest {
     var files = (List<Map<String, Object>>) ((Map<String, Object>) data.get("movie")).get("files");
     assertThat(files).singleElement().extracting(f -> f.get("chapterStatus")).isEqualTo("KNOWN");
     return (List<Map<String, Object>>) files.getFirst().get("chapters");
+  }
+
+  private ExecutionResult executeAsViewer(String query) {
+    return authTestSupport.callAsNewViewer(() -> dgsQueryExecutor.execute(query));
   }
 }

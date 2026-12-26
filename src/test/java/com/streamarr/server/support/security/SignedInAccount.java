@@ -1,6 +1,7 @@
 package com.streamarr.server.support.security;
 
 import com.streamarr.server.fixtures.AuthenticatedIdentityFixture;
+import com.streamarr.server.services.auth.AuthenticatedIdentity;
 import java.util.UUID;
 import java.util.function.Supplier;
 import org.springframework.security.core.context.SecurityContextHolder;
@@ -22,8 +23,12 @@ public final class SignedInAccount {
   }
 
   public static <T> T callSignedInAs(UUID accountId, Supplier<T> work) {
+    return callSignedInAs(
+        AuthenticatedIdentityFixture.accountScopedBuilder().accountId(accountId).build(), work);
+  }
+
+  public static <T> T callSignedInAs(AuthenticatedIdentity identity, Supplier<T> work) {
     var previous = SecurityContextHolder.getContext();
-    var identity = AuthenticatedIdentityFixture.accountScopedBuilder().accountId(accountId).build();
     SecurityContextHolder.setContext(StreamarrSecurityContextFactory.contextFor(identity));
     try {
       return work.get();

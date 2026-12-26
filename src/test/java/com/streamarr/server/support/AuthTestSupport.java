@@ -4,6 +4,7 @@ import static com.streamarr.server.fixtures.Registrations.reg;
 import static com.streamarr.server.fixtures.StreamSessionFixture.playbackTokenGrantFor;
 import static com.streamarr.server.jooq.generated.tables.ServerBootstrap.SERVER_BOOTSTRAP;
 import static com.streamarr.server.jooq.generated.tables.UserAccount.USER_ACCOUNT;
+import static com.streamarr.server.support.security.SignedInAccount.callSignedInAs;
 
 import com.streamarr.server.config.security.TokenCryptoConfig;
 import com.streamarr.server.domain.auth.AuthSession;
@@ -11,6 +12,7 @@ import com.streamarr.server.domain.auth.Household;
 import com.streamarr.server.domain.auth.HouseholdRole;
 import com.streamarr.server.domain.auth.Profile;
 import com.streamarr.server.domain.auth.ProfileHouseholdShare;
+import com.streamarr.server.domain.auth.ProfileManager;
 import com.streamarr.server.domain.auth.ProfileShareStatus;
 import com.streamarr.server.domain.auth.UserAccount;
 import com.streamarr.server.fixtures.AccountFixture;
@@ -20,6 +22,7 @@ import com.streamarr.server.fixtures.StreamSessionFixture;
 import com.streamarr.server.properties.AuthTokenProperties;
 import com.streamarr.server.repositories.auth.HouseholdRepository;
 import com.streamarr.server.repositories.auth.ProfileHouseholdShareRepository;
+import com.streamarr.server.repositories.auth.ProfileManagerRepository;
 import com.streamarr.server.repositories.auth.ProfileRepository;
 import com.streamarr.server.repositories.auth.ServerBootstrapRepository;
 import com.streamarr.server.repositories.auth.UserAccountRepository;
@@ -35,6 +38,7 @@ import java.time.Instant;
 import java.time.ZoneOffset;
 import java.util.Optional;
 import java.util.UUID;
+import java.util.function.Supplier;
 import java.util.function.UnaryOperator;
 import lombok.Builder;
 import lombok.RequiredArgsConstructor;
@@ -60,6 +64,7 @@ public class AuthTestSupport {
   private final HouseholdRepository householdRepository;
   private final ProfileRepository profileRepository;
   private final ProfileHouseholdShareRepository shareRepository;
+  private final ProfileManagerRepository profileManagerRepository;
   private final RefreshTokenService refreshTokenService;
   private final AccessTokenIssuer accessTokenIssuer;
   private final AccessTokenIssuer expiredTokenIssuer;
@@ -117,6 +122,42 @@ public class AuthTestSupport {
     return transactionTemplate.execute(_ ->
         saveIdentityIn(
             householdOf.household(), account -> account.householdRole(HouseholdRole.MEMBER)));
+  }
+
+  /**
+   * The Account in a new session that watches as a new Profile of its Household. The Account
+   * manages that Profile, and deleting the identity deletes it too.
+   */
+  public TestIdentity createIdentityWatchingAs(
+      TestIdentity identity, Profile.ProfileBuilder<?, ?> profile) {
+    var householdId = identity.household().getId();
+    var saved =
+        transactionTemplate.execute(_ -> {
+          var created = profileRepository.saveAndFlush(profile.householdId(householdId).build());
+          profileManagerRepository.saveAndFlush(
+              ProfileManager.builder()
+                  .accountId(identity.account().getId())
+                  .profileId(created.getId())
+                  .build());
+          shareRepository.saveAndFlush(
+              ProfileHouseholdShare.builder()
+                  .profileId(created.getId())
+                  .householdId(householdId)
+                  .status(ProfileShareStatus.ACTIVE)
+                  .build());
+          return created;
+        });
+    return signInAgain(identity.toBuilder().profile(saved).build());
+  }
+
+  /** Runs the work on this thread, signed in as a new Profile without a Content Ceiling. */
+  public <T> T callAsNewViewer(Supplier<T> work) {
+    var viewer = createIdentity();
+    try {
+      return callSignedInAs(profileIdentityOf(viewer), work);
+    } finally {
+      deleteIdentity(viewer);
+    }
   }
 
   /** The same Account and Profile signed in once more, as on a second device: a new session. */

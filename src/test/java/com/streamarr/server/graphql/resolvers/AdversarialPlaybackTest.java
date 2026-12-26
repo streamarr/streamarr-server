@@ -38,6 +38,7 @@ import com.streamarr.server.graphql.subscriptions.KeyedSubscriptionBroadcaster;
 import com.streamarr.server.graphql.subscriptions.PlaybackSessionChanges;
 import com.streamarr.server.graphql.subscriptions.SubscriptionPayloads;
 import com.streamarr.server.properties.StreamingProperties;
+import com.streamarr.server.repositories.auth.ContentVisibilityFactsRepository;
 import com.streamarr.server.repositories.auth.UserAccountRepository;
 import com.streamarr.server.services.auth.PlaybackTokenIssuer;
 import com.streamarr.server.services.authorization.SecurityContextAuthorizationService;
@@ -108,6 +109,7 @@ class AdversarialPlaybackTest {
   @Autowired FakeMediaFileContainerInfoRepository outcomes;
   @Autowired FakePlaybackAuthorityGate authorityGate;
   @MockitoBean UserAccountRepository accounts;
+  @MockitoBean ContentVisibilityFactsRepository contentVisibilityFactsRepository;
   @MockitoBean PlaybackTokenIssuer tokens;
   @MockitoBean SignedDecisionsService signedDecisions;
   @MockitoBean ReplacementSubtitleTrackDetails replacementSubtitleTracks;
