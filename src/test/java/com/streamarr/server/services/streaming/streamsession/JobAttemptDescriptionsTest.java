@@ -8,8 +8,10 @@ import static org.awaitility.Awaitility.await;
 import com.streamarr.server.domain.streaming.JobAttemptDescriber;
 import com.streamarr.server.domain.streaming.JobAttemptDescription;
 import com.streamarr.server.domain.streaming.JobAttemptPurpose;
+import com.streamarr.server.domain.streaming.PlaybackState;
 import com.streamarr.server.domain.streaming.StreamSessionRegistration;
 import com.streamarr.server.domain.streaming.TranscodeHandle;
+import com.streamarr.server.domain.streaming.ViewerPosition;
 import com.streamarr.server.fakes.FakeTranscodeExecutor;
 import com.streamarr.server.fakes.MutableClock;
 import com.streamarr.server.services.streaming.SegmentRequest;
@@ -60,15 +62,45 @@ class JobAttemptDescriptionsTest {
     worker.beforeNextDescription(() ->
         afterNextRead.set(() -> {
           selected.set(playing480p.requested(requestOf(registration, "480p", 3)));
-          back.set(tellingWorkers(registration));
+          back.set(
+              finishedOrBlocked(BoundedTask.start(() -> descriptions.tellWorkers(registration))));
         }));
 
     descriptions.tellWorkers(registration);
     back.get().await(BOUND);
 
-    assertThat(worker.purposesOf(session.getVariantHandle("480p").orElseThrow()))
+    assertThat(worker.descriptionsOf(session.getVariantHandle("480p").orElseThrow()))
+        .extracting(JobAttemptDescription::purpose)
         .startsWith(JobAttemptPurpose.NEEDED_VARIANT, JobAttemptPurpose.LEFT_VARIANT)
         .endsWith(JobAttemptPurpose.NEEDED_VARIANT);
+  }
+
+  // The second report's own event is still on its way.
+  @Test
+  @DisplayName(
+      "Should give the newest position when the viewer reports again while an earlier report waits"
+          + " to be applied")
+  void shouldGiveTheNewestPositionWhenTheViewerReportsAgainWhileAnEarlierReportWaits()
+      throws Exception {
+    var session = withActiveVariantHandles(defaultLadderSessionBuilder().build());
+    streamSessions.register(session);
+    var registration = session.getRegistration();
+    selected.set(playing(requestOf(registration, "480p", 1)));
+    streamSessions.updatePlaybackState(registration, 600, PlaybackState.PLAYING);
+    var reporting = new AtomicReference<BoundedTask<Void>>();
+    afterNextRead.set(() -> {
+      reporting.set(
+          finishedOrBlocked(BoundedTask.start(() -> descriptions.viewerReported(registration))));
+      streamSessions.updatePlaybackState(registration, 60, PlaybackState.PAUSED);
+    });
+
+    descriptions.tellWorkers(registration);
+    reporting.get().await(BOUND);
+    descriptions.tellWorkers(registration);
+
+    assertThat(worker.descriptionsOf(session.getVariantHandle("480p").orElseThrow()).getLast())
+        .extracting(JobAttemptDescription::viewerPosition)
+        .isEqualTo(Optional.of(new ViewerPosition(Duration.ofSeconds(60), false)));
   }
 
   private Optional<VariantSwitchState> readSelection() {
@@ -77,11 +109,9 @@ class JobAttemptDescriptionsTest {
     return Optional.of(read);
   }
 
-  /** Another thread that tells the workers, once it has finished or waits for its turn. */
-  private BoundedTask<Void> tellingWorkers(StreamSessionRegistration registration) {
-    var telling = BoundedTask.start(() -> descriptions.tellWorkers(registration));
-    await().atMost(BOUND).until(() -> telling.isDone() || telling.isBlockedOnAMonitor());
-    return telling;
+  private static BoundedTask<Void> finishedOrBlocked(BoundedTask<Void> task) {
+    await().atMost(BOUND).until(() -> task.isDone() || task.isBlockedOnAMonitor());
+    return task;
   }
 
   private static VariantSwitchState playing(SegmentRequest first) {
@@ -110,10 +140,10 @@ class JobAttemptDescriptionsTest {
       beforeNextDescription.set(callback);
     }
 
-    private List<JobAttemptPurpose> purposesOf(TranscodeHandle handle) {
+    private List<JobAttemptDescription> descriptionsOf(TranscodeHandle handle) {
       return received.stream()
           .filter(each -> each.jobAttemptId().equals(handle.attemptId()))
-          .map(each -> each.description().purpose())
+          .map(Received::description)
           .toList();
     }
 

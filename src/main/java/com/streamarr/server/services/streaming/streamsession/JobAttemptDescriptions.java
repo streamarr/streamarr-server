@@ -4,7 +4,6 @@ import com.streamarr.server.domain.streaming.JobAttemptDescriber;
 import com.streamarr.server.domain.streaming.JobAttemptPurpose;
 import com.streamarr.server.domain.streaming.StreamSession;
 import com.streamarr.server.domain.streaming.StreamSessionRegistration;
-import com.streamarr.server.domain.streaming.TimelineReport;
 import com.streamarr.server.domain.streaming.TranscodeHandle;
 import com.streamarr.server.domain.streaming.TranscodeStatus;
 import com.streamarr.server.services.streaming.JobAttemptControl;
@@ -61,9 +60,14 @@ final class JobAttemptDescriptions {
     change(starting.registration(), session -> session.seekStarted(starting, end));
   }
 
-  void viewerReported(
-      @NonNull StreamSessionRegistration registration, @NonNull TimelineReport report) {
-    change(registration, session -> session.viewerReported(report));
+  /** The player reported a position, which the stream session holds. */
+  void viewerReported(@NonNull StreamSessionRegistration registration) {
+    runtimeRegistry
+        .find(registration)
+        .ifPresent(reported ->
+            change(
+                registration,
+                session -> session.viewerReported(reported::getLatestTimelineReport)));
   }
 
   /** The request ended in any way, which ends the seek that it started. */

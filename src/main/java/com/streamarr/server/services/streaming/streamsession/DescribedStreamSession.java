@@ -74,9 +74,16 @@ final class DescribedStreamSession {
     viewer.seekStarted(starting, end, clock.instant());
   }
 
-  /** The report counts from now on this clock, which also moves the position forward. */
-  synchronized void viewerReported(TimelineReport report) {
-    viewer.reported(new TimelineReport(report.positionSeconds(), report.state(), clock.instant()));
+  /**
+   * Reads the latest report here, so of two reports at once the later one stays. It counts from now
+   * on this clock, which also moves the position forward.
+   */
+  synchronized void viewerReported(Supplier<Optional<TimelineReport>> latest) {
+    latest
+        .get()
+        .map(
+            report -> new TimelineReport(report.positionSeconds(), report.state(), clock.instant()))
+        .ifPresent(viewer::reported);
   }
 
   synchronized void requestEnded(SegmentRequest ended) {

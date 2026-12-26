@@ -760,10 +760,7 @@ public class ProducerLifecycleService {
 
   /** The player reported its position, which {@link #describeJobAttempts} passes on. */
   void viewerReported(@NonNull StreamSessionRegistration registration) {
-    runtimeRegistry
-        .find(registration)
-        .flatMap(StreamSession::getLatestTimelineReport)
-        .ifPresent(report -> descriptions.viewerReported(registration, report));
+    descriptions.viewerReported(registration);
   }
 
   /** Tells the workers what they do not know yet about the stream session's job attempts. */
