@@ -5,12 +5,15 @@ import static com.streamarr.server.fixtures.PlaybackSessionFixture.acceptedPlayb
 import static com.streamarr.server.fixtures.PlaybackSessionFixture.playbackServiceBuilder;
 import static com.streamarr.server.fixtures.PlaybackSessionFixture.startPlaybackBuilder;
 import static com.streamarr.server.fixtures.Registrations.reg;
+import static com.streamarr.server.fixtures.SessionProgressServiceFixture.timelineReportsFor;
 import static com.streamarr.server.fixtures.StreamSessionFixture.firstListedVariant;
+import static com.streamarr.server.fixtures.StreamSessionFixture.identityFor;
 import static com.streamarr.server.fixtures.StreamSessionFixture.playbackRequest;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatNoException;
 
 import com.streamarr.server.domain.streaming.EncoderPreset;
+import com.streamarr.server.domain.streaming.PlaybackState;
 import com.streamarr.server.domain.streaming.StreamSession;
 import com.streamarr.server.domain.streaming.StreamSessionRegistration;
 import com.streamarr.server.domain.streaming.StreamingOptions;
@@ -25,6 +28,7 @@ import com.streamarr.server.fakes.FakeSegmentStore;
 import com.streamarr.server.fakes.FakeServerSettingsRepository;
 import com.streamarr.server.fakes.FakeTranscodeExecutor;
 import com.streamarr.server.fakes.MutableClock;
+import com.streamarr.server.fakes.PausingMutexFactory;
 import com.streamarr.server.fixtures.PlaybackSessionFixture;
 import com.streamarr.server.fixtures.StreamSessionFixture;
 import com.streamarr.server.fixtures.StreamingRigFixture;
@@ -37,6 +41,7 @@ import com.streamarr.server.services.streaming.delivery.SegmentDelivery;
 import com.streamarr.server.services.streaming.events.VideoCopyOutputMismatchEvent;
 import com.streamarr.server.services.streaming.segment.SegmentNames;
 import com.streamarr.server.services.streaming.streamsession.ProducerLifecycleService;
+import com.streamarr.server.services.watchprogress.SessionProgressService;
 import com.streamarr.server.support.BoundedTask;
 import io.micrometer.core.instrument.simple.SimpleMeterRegistry;
 import java.nio.file.Path;
@@ -423,15 +428,106 @@ class SessionReaperTest {
   }
 
   @Test
-  @DisplayName("Should not suspend a direct play when it gets no request for the session timeout")
-  void shouldNotSuspendADirectPlayWhenItGetsNoRequestForTheSessionTimeout() {
-    var directPlay = StreamSessionFixture.directPlaySessionBuilder().build();
-    directPlay.setLastAccessedAt(clock.instant().minusSeconds(120));
+  @DisplayName(
+      "Should keep a suspended direct play until the retention passes when its player stays away")
+  void shouldKeepASuspendedDirectPlayUntilTheRetentionPassesWhenItsPlayerStaysAway() {
+    var directPlay = idleDirectPlay();
     streamingService.addSession(directPlay);
 
     reaper.reapSessions();
+    clock.advance(Duration.ofMinutes(57));
+    reaper.reapSessions();
+
+    assertThat(directPlay.waitsForItsPlayer()).isTrue();
+    assertThat(streamingService.getAllSessions()).containsExactly(directPlay);
+
+    clock.advance(Duration.ofMinutes(2));
+    reaper.reapSessions();
+
+    assertThat(streamingService.getAllSessions()).isEmpty();
+  }
+
+  @Test
+  @DisplayName(
+      "Should not suspend a direct play when its player reports after the sweep found it idle")
+  void shouldNotSuspendADirectPlayWhenItsPlayerReportsAfterTheSweepFoundItIdle() {
+    var registry = new FakeRuntimeStreamSessionRegistry();
+    streamingService = new FakeCreatingStreamingService(registry);
+    var directPlay = idleDirectPlay();
+    streamingService.addSession(directPlay);
+    var sessionMutex = new PausingMutexFactory();
+    producerLifecycle = lifecycleOver(registry, sessionMutex);
+    var timelineReports = timelineReportsFor(registry, producerLifecycle);
+    // The sweep found the direct play idle and has yet to take its mutex.
+    sessionMutex.beforeThisThreadsNextLock(() -> reportThatItPlays(timelineReports, directPlay));
+
+    reaperBuilder().build().reapSessions();
 
     assertThat(directPlay.waitsForItsPlayer()).isFalse();
+  }
+
+  @Test
+  @DisplayName(
+      "Should end a direct play's suspension when its player reports while the sweep suspends it")
+  void shouldEndADirectPlaysSuspensionWhenItsPlayerReportsWhileTheSweepSuspendsIt()
+      throws Exception {
+    var registry = new FakeRuntimeStreamSessionRegistry();
+    streamingService = new FakeCreatingStreamingService(registry);
+    var directPlay = idleDirectPlay();
+    streamingService.addSession(directPlay);
+    var sweepSuspends = new CountDownLatch(1);
+    var sessionMutex = new ContendedMutexFactory();
+    executor =
+        new FakeTranscodeExecutor() {
+          @Override
+          public void stop(StreamSessionRegistration registration) {
+            sweepSuspends.countDown();
+            awaitWithinBound(sessionMutex.contended);
+            super.stop(registration);
+          }
+        };
+    producerLifecycle = lifecycleOver(registry, sessionMutex);
+    var timelineReports = timelineReportsFor(registry, producerLifecycle);
+
+    try (var report =
+        BoundedTask.start(() -> {
+          awaitWithinBound(sweepSuspends);
+          reportThatItPlays(timelineReports, directPlay);
+        })) {
+      reaperBuilder().build().reapSessions();
+
+      report.await(Duration.ofSeconds(5));
+    }
+
+    assertThat(directPlay.waitsForItsPlayer()).isFalse();
+  }
+
+  private StreamSession idleDirectPlay() {
+    var directPlay = StreamSessionFixture.directPlaySessionBuilder().build();
+    directPlay.setLastAccessedAt(clock.instant().minusSeconds(120));
+    return directPlay;
+  }
+
+  private ProducerLifecycleService lifecycleOver(
+      FakeRuntimeStreamSessionRegistry registry,
+      MutexFactory<StreamSessionRegistration> sessionMutex) {
+    return StreamingRigFixture.streamingRigBuilder()
+        .transcodeExecutor(executor)
+        .segmentStore(segments)
+        .properties(properties)
+        .runtimeRegistry(registry)
+        .sessionMutex(sessionMutex)
+        .build()
+        .lifecycle();
+  }
+
+  private static void reportThatItPlays(
+      SessionProgressService timelineReports, StreamSession session) {
+    timelineReports.reportStreamSessionTimeline(
+        identityFor(session.getAuthority()),
+        session.getStreamSessionId(),
+        30,
+        PlaybackState.PLAYING);
   }
 
   @Test

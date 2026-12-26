@@ -71,13 +71,16 @@ abstract class RunningJobAttempts {
     waitsForItsPlayer.set(false);
   }
 
-  /** Suspends each active variant and waits for the player, also when no variant is active. */
+  /** Suspends each active variant and waits for the player, also of a direct play. */
   public void suspend() {
     getVariantHandles().keySet().forEach(label -> runningJobAttempt(label).suspend());
     waitsForItsPlayer.set(true);
   }
 
-  /** The player is back: it requested a segment, stored or not. */
+  /**
+   * The player is back: it requested a segment, stored or not, or the source of a direct play, or
+   * it reported that a direct play plays.
+   */
   public void stopWaitingForItsPlayer() {
     waitsForItsPlayer.set(false);
   }
@@ -95,8 +98,8 @@ abstract class RunningJobAttempts {
   }
 
   /**
-   * Whether the server suspended the stream session and its player has requested no segment since.
-   * Such a stream session sends nothing and counts nothing against the upload budget (ADR 0104).
+   * Whether the server suspended the stream session and its player has not come back since. Such a
+   * stream session counts nothing against the upload budget (ADR 0104).
    */
   public boolean waitsForItsPlayer() {
     return waitsForItsPlayer.get();

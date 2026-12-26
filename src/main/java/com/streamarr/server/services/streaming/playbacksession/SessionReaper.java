@@ -69,10 +69,9 @@ public class SessionReaper {
       return;
     }
 
-    // A direct play sends its file in requests that can last longer than the session timeout.
-    if (session.getDelivery() == StreamDelivery.HLS
-        && !session.waitsForItsPlayer()
-        && isIdle(session, now)) {
+    // One response of a direct play can outlast the session timeout. Only the player's timeline
+    // reports show then that it still plays (ADR 0090).
+    if (!session.waitsForItsPlayer() && isIdle(session, now)) {
       suspend(session.getRegistration(), now.minus(properties.sessionTimeout()));
     }
   }
