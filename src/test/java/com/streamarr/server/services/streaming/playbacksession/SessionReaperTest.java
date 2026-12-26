@@ -523,17 +523,7 @@ class SessionReaperTest {
           + " read")
   void shouldLeaveEveryIdleDirectPlayToTheNextSweepWhenTheStoredProgressCannotBeRead() {
     var databaseIsAway = new AtomicBoolean(true);
-    storedProgress =
-        new FakeSessionProgressRepository() {
-          @Override
-          public Optional<SessionProgress> findBySessionId(UUID sessionId) {
-            if (databaseIsAway.get()) {
-              throw new DataAccessResourceFailureException("The database is away");
-            }
-
-            return super.findBySessionId(sessionId);
-          }
-        };
+    storedProgress = progressThatCannotBeReadWhile(databaseIsAway);
     var directPlay = idleDirectPlay();
     var another = idleDirectPlay();
     streamingService.addSession(directPlay);
@@ -555,6 +545,32 @@ class SessionReaperTest {
 
     assertThat(directPlay.waitsForItsPlayer()).isTrue();
     assertThat(another.waitsForItsPlayer()).isTrue();
+  }
+
+  @Test
+  @DisplayName(
+      "Should keep a direct play suspended until the stored progress that changed can be read")
+  void shouldKeepADirectPlaySuspendedUntilTheStoredProgressThatChangedCanBeRead() {
+    var databaseIsAway = new AtomicBoolean();
+    storedProgress = progressThatCannotBeReadWhile(databaseIsAway);
+    var directPlay = idleDirectPlay();
+    streamingService.addSession(directPlay);
+    var sweeps = reaperBuilder().build();
+    sweeps.reapSessions();
+    storedProgress.save(
+        progressBuilder(directPlay.getAuthority().profileId(), directPlay.getMediaFileId())
+            .sessionId(directPlay.getStreamSessionId())
+            .build());
+
+    databaseIsAway.set(true);
+    sweeps.reapSessions();
+
+    assertThat(directPlay.waitsForItsPlayer()).isTrue();
+
+    databaseIsAway.set(false);
+    sweeps.reapSessions();
+
+    assertThat(directPlay.waitsForItsPlayer()).isFalse();
   }
 
   @Test
@@ -865,6 +881,20 @@ class SessionReaperTest {
         .meterRegistry(meters)
         .containedFailures(new ContainedFailureMetrics(meters))
         .clock(clock);
+  }
+
+  private static FakeSessionProgressRepository progressThatCannotBeReadWhile(
+      AtomicBoolean databaseIsAway) {
+    return new FakeSessionProgressRepository() {
+      @Override
+      public Optional<SessionProgress> findBySessionId(UUID sessionId) {
+        if (databaseIsAway.get()) {
+          throw new DataAccessResourceFailureException("The database is away");
+        }
+
+        return super.findBySessionId(sessionId);
+      }
+    };
   }
 
   private StreamSession idleDirectPlay() {

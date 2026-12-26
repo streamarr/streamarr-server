@@ -1,5 +1,8 @@
 package com.streamarr.server.services.streaming.playbacksession;
 
+import static java.util.stream.Collectors.toSet;
+
+import com.streamarr.server.domain.streaming.SessionProgress;
 import com.streamarr.server.domain.streaming.StreamDelivery;
 import com.streamarr.server.domain.streaming.StreamSession;
 import com.streamarr.server.domain.streaming.StreamSessionRegistration;
@@ -16,7 +19,9 @@ import java.time.Clock;
 import java.time.Duration;
 import java.time.Instant;
 import java.util.Comparator;
+import java.util.Map;
 import java.util.Optional;
+import java.util.concurrent.ConcurrentHashMap;
 import lombok.Builder;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
@@ -45,19 +50,34 @@ public class SessionReaper {
   private final ContainedFailureMetrics containedFailures;
   private final Clock clock;
 
+  // The last change of each idle direct play's stored progress, as the latest sweep read it. A
+  // playback session that another instance holds has no entry.
+  private final Map<StreamSessionRegistration, Instant> progressReads = new ConcurrentHashMap<>();
+
+  private enum ReportsElsewhere {
+    ARRIVE,
+    MISSING,
+    UNKNOWN
+  }
+
   @Scheduled(fixedDelayString = "${streaming.reaper-interval-ms:15000}")
   public void reapSessions() {
     var now = clock.instant();
     var retention = readRetention();
     // Without the retention nothing expires this sweep; suspension and eviction do not need it.
     var expiryCutoff = retention.map(now::minus).orElse(Instant.MIN);
-    for (var session : streamingService.getAllSessions()) {
+    var sessions = streamingService.getAllSessions();
+    for (var session : sessions) {
       try {
         processSession(session, now, expiryCutoff);
       } catch (RuntimeException e) {
         log.error("Failed to reap session {}", session.getStreamSessionId(), e);
       }
     }
+
+    progressReads
+        .keySet()
+        .retainAll(sessions.stream().map(StreamSession::getRegistration).collect(toSet()));
 
     // After the stream sessions: a request keeps its stream session, and so its playback session.
     retention.ifPresent(duration -> reapExpiredPlayback(now, duration));
@@ -72,35 +92,55 @@ public class SessionReaper {
       return;
     }
 
-    if (session.waitsForItsPlayer() || !isIdle(session, now)) {
+    if (!isIdle(session, now)) {
       return;
     }
 
     var lastAccessCutoff = now.minus(properties.sessionTimeout());
-    if (!mayReportToAnotherInstance(session, lastAccessCutoff)) {
-      suspend(session.getRegistration(), lastAccessCutoff);
+    switch (reportsElsewhere(session, lastAccessCutoff)) {
+      case ARRIVE -> resume(session);
+      case MISSING -> suspend(session, lastAccessCutoff);
+      case UNKNOWN -> {
+        // The next sweep decides.
+      }
     }
   }
 
   // One response of a direct play can outlast the session timeout, so only timeline reports show
   // that it plays (ADR 0104). The gateway can send them to an instance that only stores them. Once
   // another instance holds the playback session too, they no longer say which copy plays.
-  private boolean mayReportToAnotherInstance(StreamSession session, Instant since) {
-    if (session.getDelivery() != StreamDelivery.DIRECT_PLAY
-        || otherHolders.hold(session.getPlaybackSessionId())) {
-      return false;
+  private ReportsElsewhere reportsElsewhere(StreamSession session, Instant since) {
+    if (session.getDelivery() != StreamDelivery.DIRECT_PLAY) {
+      return ReportsElsewhere.MISSING;
+    }
+
+    if (otherHolders.hold(session.getPlaybackSessionId())) {
+      progressReads.remove(session.getRegistration());
+      return ReportsElsewhere.MISSING;
     }
 
     try {
-      return sessionProgress
-          .findBySessionId(session.getStreamSessionId())
-          .filter(progress -> !progress.getLastModifiedOn().isBefore(since))
-          .isPresent();
+      return storedProgressMoves(session, since)
+          ? ReportsElsewhere.ARRIVE
+          : ReportsElsewhere.MISSING;
     } catch (RuntimeException failure) {
       containedFailures.countStoredProgressReadFailure();
       log.warn("Failed to read a direct play's stored progress; the next sweep decides", failure);
-      return true;
+      return ReportsElsewhere.UNKNOWN;
     }
+  }
+
+  // A suspended one needs a change since the sweep before. The first read after another instance
+  // let the playback session go can still find the last report of the copy that played there.
+  private boolean storedProgressMoves(StreamSession session, Instant since) {
+    var changedAt =
+        sessionProgress
+            .findBySessionId(session.getStreamSessionId())
+            .map(SessionProgress::getLastModifiedOn)
+            .orElse(Instant.MIN);
+    var readBefore = progressReads.put(session.getRegistration(), changedAt);
+    var changedSinceThen = readBefore != null && !readBefore.equals(changedAt);
+    return !changedAt.isBefore(since) && (changedSinceThen || !session.waitsForItsPlayer());
   }
 
   private void end(StreamSessionRegistration registration, Instant lastAccessCutoff) {
@@ -110,10 +150,26 @@ public class SessionReaper {
     }
   }
 
-  private void suspend(StreamSessionRegistration registration, Instant lastAccessCutoff) {
-    if (producerLifecycle.suspendIfLastAccessedBefore(registration, lastAccessCutoff)) {
-      log.info("Suspended idle session {}", registration.streamSessionId());
+  private void suspend(StreamSession session, Instant lastAccessCutoff) {
+    if (session.waitsForItsPlayer()) {
+      return;
     }
+
+    if (producerLifecycle.suspendIfLastAccessedBefore(
+        session.getRegistration(), lastAccessCutoff)) {
+      log.info("Suspended idle session {}", session.getStreamSessionId());
+    }
+  }
+
+  private void resume(StreamSession directPlay) {
+    if (!directPlay.waitsForItsPlayer()) {
+      return;
+    }
+
+    producerLifecycle.resumeDirectPlay(directPlay.getRegistration());
+    log.info(
+        "Resumed direct play {}, whose player reports to another server instance",
+        directPlay.getStreamSessionId());
   }
 
   private Optional<Duration> readRetention() {

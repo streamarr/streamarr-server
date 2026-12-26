@@ -18,6 +18,7 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.time.Duration;
 import java.time.Instant;
+import java.util.ArrayList;
 import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
@@ -39,6 +40,7 @@ import org.junit.jupiter.params.provider.EnumSource;
 class IdleDirectPlayUploadBudgetUseTest {
 
   private static final Duration LONGER_THAN_THE_SESSION_TIMEOUT = Duration.ofMinutes(2);
+  private static final Duration SWEEP_INTERVAL = Duration.ofSeconds(15);
   private static final List<String> EVERY_VARIANT = List.of("480p", "1080p", "720p", "360p");
 
   @TempDir private Path mediaRoot;
@@ -130,11 +132,13 @@ class IdleDirectPlayUploadBudgetUseTest {
   void shouldStillCountNothingWhenThePlayerOfAnIdleDirectPlayReportsThatItDoesNotPlay(
       PlaybackState state) {
     var directPlay = playDirectPlay(server);
+    server.reportAt(directPlay, 30, PlaybackState.PLAYING);
     suspendAsIdle(directPlay);
 
-    server.report(directPlay, state);
+    server.reportAt(directPlay, 40, state);
 
     assertThat(server.uploadBudgetUseOf(directPlay)).isEqualTo(UploadBudgetUse.SUSPENDED);
+    assertThat(usesInLaterSweeps(directPlay, 8)).containsOnly(UploadBudgetUse.SUSPENDED);
     assertThat(announcedBy(server)).isEmpty();
   }
 
@@ -206,6 +210,10 @@ class IdleDirectPlayUploadBudgetUseTest {
     elsewhere.reportAt(playsElsewhere, 40, PlaybackState.PLAYING);
 
     server.reapSessions();
+    elsewhere.reportAt(playsElsewhere, 50, PlaybackState.PLAYING);
+    server.reapSessions();
+    elsewhere.reportAt(playsElsewhere, 60, PlaybackState.PLAYING);
+    server.reapSessions();
 
     assertThat(elsewhere.internetStreamsBitrate()).isEqualTo(5_000_000);
     assertThat(server.uploadBudgetUseOf(leftHere)).isEqualTo(UploadBudgetUse.SUSPENDED);
@@ -229,6 +237,65 @@ class IdleDirectPlayUploadBudgetUseTest {
     assertThat(announcedBy(server)).isEmpty();
   }
 
+  // The gateway moves the reports first, then a stream request starts the playback session there.
+  // After its end no snapshot carries it, and its last report changed the progress a moment ago.
+  @Test
+  @DisplayName(
+      "Should still count nothing here and announce nothing when a moved direct play ended at"
+          + " another server instance")
+  void shouldStillCountNothingHereAndAnnounceNothingWhenAMovedDirectPlayEndedElsewhere() {
+    var leftHere = playDirectPlay(server);
+    server.report(leftHere, PlaybackState.PLAYING);
+    leaveIdle(leftHere);
+    elsewhere.reportAt(leftHere, 40, PlaybackState.PLAYING);
+    server.reapSessions();
+    var playsElsewhere = elsewhere.startAgain(leftHere);
+    server.receive(elsewhere.snapshot());
+    suspendAsIdle(leftHere);
+
+    elsewhere.reportAt(playsElsewhere, 50, PlaybackState.PLAYING);
+    elsewhere.close(playsElsewhere);
+    server.receive(elsewhere.snapshot());
+
+    assertThat(usesInLaterSweeps(leftHere, 8)).containsOnly(UploadBudgetUse.SUSPENDED);
+    assertThat(announcedBy(server)).isEmpty();
+  }
+
+  @Test
+  @DisplayName(
+      "Should count a suspended direct play again and announce its playback session once when its"
+          + " player's reports reach another server instance")
+  void shouldCountASuspendedDirectPlayAgainWhenItsPlayersReportsReachAnotherServerInstance() {
+    var directPlay = playDirectPlay(server);
+    server.report(directPlay, PlaybackState.PLAYING);
+    suspendAsIdle(directPlay);
+    elsewhere.reportAt(directPlay, 40, PlaybackState.PLAYING);
+
+    server.reapSessions();
+
+    assertThat(server.uploadBudgetUseOf(directPlay)).isEqualTo(UploadBudgetUse.COUNTED);
+    assertThat(server.internetStreamsBitrate()).isEqualTo(5_000_000);
+    assertThat(announcedBy(server)).containsExactly(directPlay.getPlaybackSessionId());
+  }
+
+  @Test
+  @DisplayName(
+      "Should suspend a direct play once more and leave it suspended when its player's reports at"
+          + " another server instance stop")
+  void shouldSuspendADirectPlayOnceMoreWhenItsPlayersReportsAtAnotherServerInstanceStop() {
+    var directPlay = playDirectPlay(server);
+    server.report(directPlay, PlaybackState.PLAYING);
+    suspendAsIdle(directPlay);
+    elsewhere.reportAt(directPlay, 40, PlaybackState.PLAYING);
+
+    var uses = usesInLaterSweeps(directPlay, 8);
+
+    // The report still counts in the sweep that runs the session timeout after it.
+    assertThat(uses.subList(0, 5)).containsOnly(UploadBudgetUse.COUNTED);
+    assertThat(uses.subList(5, 8)).containsOnly(UploadBudgetUse.SUSPENDED);
+    assertThat(announcedBy(server)).hasSize(2);
+  }
+
   @Test
   @DisplayName(
       "Should count nothing for an idle direct play when its player's report at another server"
@@ -239,9 +306,7 @@ class IdleDirectPlayUploadBudgetUseTest {
     leaveIdle(directPlay);
     elsewhere.reportAt(directPlay, 30, PlaybackState.PAUSED);
 
-    server.reapSessions();
-
-    assertThat(server.uploadBudgetUseOf(directPlay)).isEqualTo(UploadBudgetUse.SUSPENDED);
+    assertThat(usesInLaterSweeps(directPlay, 2)).containsOnly(UploadBudgetUse.SUSPENDED);
   }
 
   private void setInternetUploadMegabitsPerSecond(int megabitsPerSecond) {
@@ -270,6 +335,18 @@ class IdleDirectPlayUploadBudgetUseTest {
     server.reapSessions();
     assertThat(server.uploadBudgetUseOf(directPlay)).isEqualTo(UploadBudgetUse.SUSPENDED);
     server.playbackChanges().clear();
+  }
+
+  // How the direct play counts after each of the next sweeps, which run every 15 seconds.
+  private List<UploadBudgetUse> usesInLaterSweeps(StreamSession directPlay, int sweeps) {
+    var uses = new ArrayList<UploadBudgetUse>();
+    for (var sweep = 0; sweep < sweeps; sweep++) {
+      server.reapSessions();
+      uses.add(server.uploadBudgetUseOf(directPlay));
+      clock.advance(SWEEP_INTERVAL);
+    }
+
+    return uses;
   }
 
   private static List<UUID> announcedBy(StreamingServerInstance instance) {
