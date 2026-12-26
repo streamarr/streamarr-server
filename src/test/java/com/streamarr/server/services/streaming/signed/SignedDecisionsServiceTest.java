@@ -10,6 +10,7 @@ import static com.streamarr.server.fixtures.StreamSessionFixture.identityFor;
 import static com.streamarr.server.fixtures.StreamSessionFixture.playbackTokenGrantFor;
 import static com.streamarr.server.fixtures.StreamSessionFixture.remuxDecisionBuilder;
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatNullPointerException;
 import static org.junit.jupiter.api.Named.named;
 
 import com.nimbusds.jose.JOSEException;
@@ -563,6 +564,49 @@ class SignedDecisionsServiceTest {
       var signed = SignedJWT.parse(service.signedDecisionsOf(session, IN_AUTO));
 
       assertThat(signed.getPayload().toString()).doesNotContain("null").doesNotContain("[]");
+    }
+
+    @Test
+    @DisplayName("Should refuse to sign when the stream session or its choice is missing")
+    void shouldRefuseToSignWhenTheStreamSessionOrItsChoiceIsMissing() {
+      var session = defaultLadderSessionBuilder().build();
+
+      assertThatNullPointerException()
+          .isThrownBy(() -> service.signedDecisionsOf(null, IN_AUTO))
+          .withMessageContaining("session is marked non-null");
+      assertThatNullPointerException()
+          .isThrownBy(() -> service.signedDecisionsOf(session, null))
+          .withMessageContaining("choice is marked non-null");
+    }
+
+    @Test
+    @DisplayName(
+        "Should refuse the decisions when nothing says whether the format change or its upload speed"
+            + " is absent")
+    void shouldRefuseTheDecisionsWhenNothingSaysWhetherTheFormatChangeOrItsSpeedIsAbsent() {
+      var session = defaultLadderSessionBuilder().build();
+      var decisions =
+          SignedDecisions.builder()
+              .playbackSessionId(session.getPlaybackSessionId())
+              .streamSessionId(session.getStreamSessionId())
+              .accountId(session.getAuthority().accountId())
+              .profileId(session.getAuthority().profileId())
+              .mediaFileId(session.getMediaFileId())
+              .source(Optional.empty())
+              .subtitleExtractionAttemptId(Optional.empty())
+              .startingSubtitleTrackNumber(OptionalInt.empty())
+              .startPositionNanos(OptionalLong.empty())
+              .networkRoute(NetworkRoute.INTERNET)
+              .requestedChoice(VideoQuality.AUTO)
+              .delivery(new SignedDecisions.DirectPlay(OptionalInt.empty()));
+
+      assertThatNullPointerException()
+          .isThrownBy(decisions::build)
+          .withMessageContaining("formatChange is marked non-null");
+      decisions.formatChange(Optional.empty());
+      assertThatNullPointerException()
+          .isThrownBy(decisions::build)
+          .withMessageContaining("formatChangeUploadMegabitsPerSecond is marked non-null");
     }
 
     @Test
