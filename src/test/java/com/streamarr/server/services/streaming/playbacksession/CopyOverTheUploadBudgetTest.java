@@ -277,6 +277,35 @@ class CopyOverTheUploadBudgetTest {
     assertThat(sdr.formatChangeCause()).contains(new UploadBudgetCause(11));
   }
 
+  // The HDR copy starts where the media ends, so no job attempt of it runs (ADR 0064).
+  @Test
+  @DisplayName(
+      "Should keep HDR_NOT_KEPT and its cause when the viewer turns a burned-in subtitle off at the"
+          + " media end and on again earlier")
+  void shouldKeepHdrNotKeptAndItsCauseWhenASubtitleIsTurnedOffAtTheMediaEndAndOnAgainEarlier() {
+    var burnedIn = burnASubtitleInOverTheBudget();
+
+    var atTheEnd =
+        accepted(
+            playback.switchSubtitleTrack(
+                SwitchPlaybackSubtitleTrackCommand.builder()
+                    .playbackSessionId(burnedIn.playbackSessionId())
+                    .streamSessionId(burnedIn.currentFormatAttempt().streamSessionId())
+                    .identity(command.identity())
+                    .position(sessionOf(burnedIn).getMediaEnd())
+                    .subtitleTrackPosition(OptionalInt.empty())
+                    .build()));
+    var burnedInEarlier = server.switchSubtitle(atTheEnd, command, OptionalInt.of(0));
+
+    assertThat(sessionOf(atTheEnd).getVideoRange()).isEqualTo(VideoRange.PQ);
+    assertThat(sessionOf(atTheEnd).startsAtOrPastMediaEnd()).isTrue();
+    assertThat(atTheEnd.formatChange()).contains(PlaybackFormatChange.HDR_NOT_KEPT);
+    assertThat(atTheEnd.formatChangeCause()).contains(new UploadBudgetCause(11));
+    assertThat(sessionOf(burnedInEarlier).getVideoRange()).isEqualTo(VideoRange.SDR);
+    assertThat(burnedInEarlier.formatChange()).contains(PlaybackFormatChange.HDR_NOT_KEPT);
+    assertThat(burnedInEarlier.formatChangeCause()).contains(new UploadBudgetCause(11));
+  }
+
   // The server chooses the encode's encoder after it found the copy over the budget.
   @Test
   @DisplayName(

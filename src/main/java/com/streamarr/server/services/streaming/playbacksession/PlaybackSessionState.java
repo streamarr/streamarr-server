@@ -577,12 +577,15 @@ record PlaybackSessionState(
         .build();
   }
 
-  // PQ or HLG takes HDR_NOT_KEPT back once it plays (ADR 0106). So does the format attempt after a
-  // failed switch whose SDR never played. When that one plays SDR as well, it names HDR_NOT_KEPT
-  // with its own cause.
+  // PQ or HLG that plays takes HDR_NOT_KEPT back (ADR 0106), and none plays when a failure replaces
+  // it at once or when it starts at its media end. A format attempt after a failed switch whose SDR
+  // never played takes it back too, and names it with its own cause when it plays SDR as well.
   private CurrentFormatAttempt.Ready namedByItsRange(
       CurrentFormatAttempt.Ready adopted, CurrentFormatAttempt.Pending start) {
-    var hdrPlays = decisions.playsHdr() && !start.isReplacedOnceAdopted();
+    var hdrPlays =
+        decisions.playsHdr()
+            && !start.isReplacedOnceAdopted()
+            && !adopted.streamSession().startsAtOrPastMediaEnd();
     var played = hdrPlays || start.hdrNotKeptNeverPlayed() ? adopted.withoutHdrNotKept() : adopted;
     return decisions.playsSdrWhereHdrWasKept(origin.viewerChoseHdr())
         ? played.namingHdrNotKept()
