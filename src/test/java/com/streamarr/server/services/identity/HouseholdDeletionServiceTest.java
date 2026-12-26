@@ -476,9 +476,13 @@ class HouseholdDeletionServiceTest {
   }
 
   @Test
-  @DisplayName("Should hide deletion preview when the caller may not view the Household")
-  void shouldHideDeletionPreviewWhenCallerMayNotViewHousehold() {
-    authorization.denyAll();
+  @DisplayName("Should hide the deletion preview when the caller only administers the Household")
+  void shouldHideDeletionPreviewWhenCallerOnlyAdministersHousehold() {
+    authorization.decideUnitWith(intent ->
+        intent instanceof Intent.ViewHouseholdAdministration
+            ? new Decision.Allowed<>(AuthorizationUnit.INSTANCE)
+            : new Decision.Denied<>(Decision.DenialReason.POLICY));
+
     assertThat(service.deletionPreview(identity(), doomed.getId())).isEmpty();
   }
 
