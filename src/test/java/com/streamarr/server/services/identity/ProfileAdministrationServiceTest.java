@@ -59,12 +59,14 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.UUID;
 import java.util.concurrent.atomic.AtomicReference;
+import java.util.stream.Stream;
 import org.hibernate.exception.ConstraintViolationException;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.MethodSource;
 import org.junit.jupiter.params.provider.NullSource;
 import org.junit.jupiter.params.provider.ValueSource;
 import org.springframework.dao.DataIntegrityViolationException;
@@ -348,6 +350,15 @@ class ProfileAdministrationServiceTest {
   void shouldRefuseCreationWhenProfileNameIsBlank(String name) {
     assertThat(rejectionOf(service.createProfile(identity(), create(household.getId(), name))))
         .isInstanceOf(ProfileRejections.ProfileNameRequired.class);
+  }
+
+  @Test
+  @DisplayName("Should refuse creation when the Profile name has 101 characters")
+  void shouldRefuseCreationWhenProfileNameHas101Characters() {
+    var outcome = service.createProfile(identity(), create(household.getId(), "K".repeat(101)));
+
+    assertThat(rejectionOf(outcome)).isInstanceOf(ProfileRejections.ProfileNameRequired.class);
+    assertThat(profiles.findByHouseholdId(household.getId())).isEmpty();
   }
 
   @Test
@@ -692,19 +703,24 @@ class ProfileAdministrationServiceTest {
         .isNull();
   }
 
-  @Test
-  @DisplayName("Should reject a blank name without writing when renaming a Profile")
-  void shouldRejectBlankNameWithoutWritingWhenRenamingProfile() {
+  @ParameterizedTest
+  @MethodSource("namesNoProfileMayHave")
+  @DisplayName("Should reject a blank or too long name without writing when renaming a Profile")
+  void shouldRejectBlankOrTooLongNameWithoutWritingWhenRenamingProfile(String name) {
     var profile =
         profiles.save(
             ProfileFixture.defaultProfileBuilder().householdId(household.getId()).build());
     var originalName = profile.getName();
 
-    var outcome = service.renameProfile(identity(), profile.getId(), "   ");
+    var outcome = service.renameProfile(identity(), profile.getId(), name);
 
     assertThat(rejectionOf(outcome)).isInstanceOf(ProfileRejections.ProfileNameRequired.class);
     assertThat(profiles.findById(profile.getId()).orElseThrow().getName()).isEqualTo(originalName);
     assertThat(transactionManager.commits()).isZero();
+  }
+
+  private static Stream<String> namesNoProfileMayHave() {
+    return Stream.of("   ", "K".repeat(101));
   }
 
   @Test

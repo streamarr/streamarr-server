@@ -209,6 +209,7 @@ type ProfileNotFoundError implements InputMutationError & MutationError {
     inputPath: [String!]!
 }
 
+"The name is blank or longer than 100 characters."
 type ProfileNameRequiredError implements InputMutationError & MutationError {
     message: String!
     inputPath: [String!]!
