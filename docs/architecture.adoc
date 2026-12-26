@@ -289,6 +289,7 @@ A suspended stream session counts nothing until its player requests a segment ag
 The session reaper suspends an idle direct play too, which then counts nothing until its player requests the source again or reports that it plays.
 After the gateway moved a playback session, its player's timeline reports can reach an instance that does not hold it, while the old instance still sends one long response.
 So the reaper keeps a direct play whose stored position changed within the stream session timeout, unless another instance holds the playback session.
+When it cannot read the stored position, it leaves the direct play to the next sweep.
 When the player of a direct play over the internet comes back, or that direct play is suspended while the budget is on, the `UploadBudgetUseAnnouncer` announces its playback session, so subscribers see the new `uploadBudgetUse` and the snapshot goes out at once.
 After the gateway moves a playback session, the instance that it left still holds its suspended stream session, and must not show it to the viewer.
 So the `UploadBudgetUseAnnouncer` announces nothing for a playback session whose stream session is suspended while a kept snapshot carries it, also on the instance that it moved to.
