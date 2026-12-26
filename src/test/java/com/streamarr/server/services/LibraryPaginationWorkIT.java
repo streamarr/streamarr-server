@@ -22,6 +22,8 @@ import com.streamarr.server.repositories.LibraryRepository;
 import com.streamarr.server.repositories.media.MovieRepository;
 import com.streamarr.server.support.AnalyzedSelects;
 import java.time.LocalDate;
+import java.util.List;
+import java.util.stream.IntStream;
 import java.util.stream.Stream;
 import org.jooq.DSLContext;
 import org.junit.jupiter.api.AfterAll;
@@ -45,6 +47,7 @@ class LibraryPaginationWorkIT extends AbstractIntegrationTest {
 
   private static final int ITEMS = 1_000;
   private static final int ANCHOR_RANK = 500;
+  private static final int COMPARED_RANKS = 49;
   private static final LocalDate FIRST_RELEASE = LocalDate.of(2000, 1, 1);
 
   @Autowired private LibraryRepository libraries;
@@ -109,7 +112,7 @@ class LibraryPaginationWorkIT extends AbstractIntegrationTest {
   }
 
   private void assertLatePageReadsAtMost(
-      long rows, OrderMediaBy sort, SortDirection direction, ContentVisibilityPolicy visibility) {
+      int rows, OrderMediaBy sort, SortDirection direction, ContentVisibilityPolicy visibility) {
     var filter =
         MediaFilter.builder()
             .libraryId(library.getId())
@@ -132,6 +135,8 @@ class LibraryPaginationWorkIT extends AbstractIntegrationTest {
                             new VisibleItems(filter, visibility),
                             rowsAfter(50, new Row<>(anchor, positionOf(anchor, sort))));
                     assertThat(page.rows()).hasSize(50);
+                    assertThat(ranksOf(page.rows()))
+                        .isEqualTo(ranksAfterTheAnchor(sort, direction, visibility));
                     assertThat(page.hasNextPage()).isTrue();
                   });
             });
@@ -143,6 +148,26 @@ class LibraryPaginationWorkIT extends AbstractIntegrationTest {
           .isNotEmpty()
           .allSatisfy(node -> assertThat(rowsReadBy(node)).isLessThanOrEqualTo(rows));
     }
+  }
+
+  // The generated item of the anchor's rank can stand on either side of it, so neither list has it.
+  private static List<Integer> ranksOf(List<Row<Movie>> page) {
+    return page.stream()
+        .map(row -> Integer.parseInt(row.item().getTitleSort().substring("title".length())))
+        .filter(rank -> rank != ANCHOR_RANK)
+        .limit(COMPARED_RANKS)
+        .toList();
+  }
+
+  private static List<Integer> ranksAfterTheAnchor(
+      OrderMediaBy sort, SortDirection direction, ContentVisibilityPolicy visibility) {
+    var step = direction == SortDirection.ASC ? 1 : -1;
+    return IntStream.iterate(ANCHOR_RANK + step, rank -> rank + step)
+        .filter(rank -> sort == OrderMediaBy.TITLE || rank % 10 != 0)
+        .filter(rank -> visibility instanceof Unrestricted || rank / 10 % 2 != 0)
+        .limit(COMPARED_RANKS)
+        .boxed()
+        .toList();
   }
 
   /** PostgreSQL reports both numbers for one loop, and a filter reads the rows that it removes. */
