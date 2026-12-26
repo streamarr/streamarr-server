@@ -14,7 +14,6 @@ import java.time.Clock;
 import java.time.Duration;
 import java.util.Optional;
 import java.util.concurrent.ConcurrentHashMap;
-import java.util.function.Consumer;
 import java.util.function.Function;
 import lombok.Builder;
 import lombok.NonNull;
@@ -49,15 +48,12 @@ final class JobAttemptDescriptions {
 
   /** The player requested media up to the end. */
   void mediaRequested(@NonNull SegmentRequest request, @NonNull Duration end) {
-    change(request.registration(), session -> session.mediaRequested(request, end));
+    described(request.registration()).ifPresent(session -> session.mediaRequested(request, end));
   }
 
-  /**
-   * A relocation for the request is about to start a job attempt at the seek's first segment, which
-   * ends at the end.
-   */
+  /** A relocation for the request is about to start. The end is that of the requested media. */
   void seekStarted(@NonNull SegmentRequest starting, @NonNull Duration end) {
-    change(starting.registration(), session -> session.seekStarted(starting, end));
+    described(starting.registration()).ifPresent(session -> session.seekStarted(starting, end));
   }
 
   /** The player reported a position, which the stream session holds. */
@@ -65,14 +61,13 @@ final class JobAttemptDescriptions {
     runtimeRegistry
         .find(registration)
         .ifPresent(reported ->
-            change(
-                registration,
-                session -> session.viewerReported(reported::getLatestTimelineReport)));
+            described(registration)
+                .ifPresent(session -> session.viewerReported(reported::getLatestTimelineReport)));
   }
 
   /** The request ended in any way, which ends the seek that it started. */
   void requestEnded(@NonNull SegmentRequest ended) {
-    change(ended.registration(), session -> session.requestEnded(ended));
+    described(ended.registration()).ifPresent(session -> session.requestEnded(ended));
   }
 
   /**
@@ -101,11 +96,6 @@ final class JobAttemptDescriptions {
 
   void forget(@NonNull StreamSessionRegistration registration) {
     sessions.remove(registration);
-  }
-
-  private void change(
-      StreamSessionRegistration registration, Consumer<DescribedStreamSession> change) {
-    described(registration).ifPresent(change);
   }
 
   // A stream session leaves the registry before it is forgotten here, so state made for one that
