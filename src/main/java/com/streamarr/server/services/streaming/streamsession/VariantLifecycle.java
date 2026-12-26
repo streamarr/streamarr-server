@@ -496,7 +496,7 @@ abstract sealed class VariantLifecycle permits CopyVariantLifecycle, EncodeVaria
         .ifPresent(delivery::observeStopToMakeRoom);
     // A worker that runs its maximum number of encodes refused the job attempt as full (ADR 0089).
     var refusingWorker =
-        jobAttemptControl().takeRefusedEncodeStart(media.registration(), handle.attemptId());
+        jobAttemptControl().takeStartRefusedAsFull(media.registration(), handle.attemptId());
     refusingWorker.ifPresent(_ -> waitForRoom.refused(clock.instant()));
     delivery.observeRefusal(handle.attemptId(), refusingWorker);
     delivery.fullTargets().stream().filter(eligible::contains).forEach(pending.fullTargets()::add);

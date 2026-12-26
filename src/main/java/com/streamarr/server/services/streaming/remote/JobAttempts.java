@@ -223,7 +223,7 @@ final class JobAttempts {
       case JobFailure.Recovery.COPY_CAP_REACHED ->
           remember(attempt, known -> known.withRefusedCopy(attempt.id, target));
       case JobFailure.Recovery.ENCODE_CAP_REACHED ->
-          remember(attempt, known -> known.withRefusedEncode(attempt.id, target));
+          remember(attempt, known -> known.withStartRefusedAsFull(attempt.id, target));
       case JobFailure.Recovery.RETRY -> {
         // Nothing survives the attempt.
       }
@@ -275,12 +275,12 @@ final class JobAttempts {
     return knownFailures(registration).refusedCopy(jobAttemptId);
   }
 
-  Optional<ExecutionTargetId> takeRefusedEncodeStart(
+  Optional<ExecutionTargetId> takeStartRefusedAsFull(
       StreamSessionRegistration registration, UUID jobAttemptId) {
     return take(
         registration,
-        known -> known.refusedEncode(jobAttemptId),
-        known -> known.withoutRefusedEncode(jobAttemptId));
+        known -> known.startRefusedAsFull(jobAttemptId),
+        known -> known.withoutStartRefusedAsFull(jobAttemptId));
   }
 
   Optional<ExecutionTargetId> takeStopToMakeRoom(

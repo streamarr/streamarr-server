@@ -96,7 +96,7 @@ public interface JobAttemptControl {
    * Removes and returns the execution target whose worker refused this job attempt because it runs
    * its maximum number of encodes (ADR 0089). Empty for any other job attempt, and after one take.
    */
-  Optional<ExecutionTargetId> takeRefusedEncodeStart(
+  Optional<ExecutionTargetId> takeStartRefusedAsFull(
       StreamSessionRegistration registration, UUID jobAttemptId);
 
   /**

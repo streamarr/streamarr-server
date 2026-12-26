@@ -25,7 +25,7 @@ record KnownFailures(
     // The worker that refused a copy because its copy cap was full, by job attempt.
     @NonNull Map<UUID, ExecutionTargetId> refusedCopies,
     // The worker that refused an encode as full, by job attempt, until recovery takes it.
-    @NonNull Map<UUID, ExecutionTargetId> refusedEncodes,
+    @NonNull Map<UUID, ExecutionTargetId> startsRefusedAsFull,
     // The worker that stopped a job attempt to make room, by job attempt, until recovery takes it.
     @NonNull Map<UUID, ExecutionTargetId> stopsToMakeRoom) {
 
@@ -34,14 +34,14 @@ record KnownFailures(
           .terminal(Optional.empty())
           .failedHardwareVariants(Set.of())
           .refusedCopies(Map.of())
-          .refusedEncodes(Map.of())
+          .startsRefusedAsFull(Map.of())
           .stopsToMakeRoom(Map.of())
           .build();
 
   KnownFailures {
     failedHardwareVariants = Set.copyOf(failedHardwareVariants);
     refusedCopies = Map.copyOf(refusedCopies);
-    refusedEncodes = Map.copyOf(refusedEncodes);
+    startsRefusedAsFull = Map.copyOf(startsRefusedAsFull);
     stopsToMakeRoom = Map.copyOf(stopsToMakeRoom);
   }
 
@@ -59,8 +59,10 @@ record KnownFailures(
     return toBuilder().refusedCopies(with(refusedCopies, jobAttemptId, refusing)).build();
   }
 
-  KnownFailures withRefusedEncode(UUID jobAttemptId, ExecutionTargetId refusing) {
-    return toBuilder().refusedEncodes(with(refusedEncodes, jobAttemptId, refusing)).build();
+  KnownFailures withStartRefusedAsFull(UUID jobAttemptId, ExecutionTargetId refusing) {
+    return toBuilder()
+        .startsRefusedAsFull(with(startsRefusedAsFull, jobAttemptId, refusing))
+        .build();
   }
 
   KnownFailures withStopToMakeRoom(UUID jobAttemptId, ExecutionTargetId stopping) {
@@ -74,8 +76,8 @@ record KnownFailures(
     return added;
   }
 
-  KnownFailures withoutRefusedEncode(UUID jobAttemptId) {
-    return toBuilder().refusedEncodes(without(refusedEncodes, jobAttemptId)).build();
+  KnownFailures withoutStartRefusedAsFull(UUID jobAttemptId) {
+    return toBuilder().startsRefusedAsFull(without(startsRefusedAsFull, jobAttemptId)).build();
   }
 
   KnownFailures withoutStopToMakeRoom(UUID jobAttemptId) {
@@ -97,8 +99,8 @@ record KnownFailures(
     return Optional.ofNullable(refusedCopies.get(jobAttemptId));
   }
 
-  Optional<ExecutionTargetId> refusedEncode(UUID jobAttemptId) {
-    return Optional.ofNullable(refusedEncodes.get(jobAttemptId));
+  Optional<ExecutionTargetId> startRefusedAsFull(UUID jobAttemptId) {
+    return Optional.ofNullable(startsRefusedAsFull.get(jobAttemptId));
   }
 
   Optional<ExecutionTargetId> stopToMakeRoom(UUID jobAttemptId) {

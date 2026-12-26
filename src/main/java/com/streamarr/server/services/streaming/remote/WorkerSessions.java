@@ -345,9 +345,9 @@ public final class WorkerSessions
     return whileStarted(() -> jobs.refusedCopyStart(registration, jobAttemptId));
   }
 
-  public Optional<ExecutionTargetId> takeRefusedEncodeStart(
+  public Optional<ExecutionTargetId> takeStartRefusedAsFull(
       @NonNull StreamSessionRegistration registration, UUID jobAttemptId) {
-    return whileStarted(() -> jobs.takeRefusedEncodeStart(registration, jobAttemptId));
+    return whileStarted(() -> jobs.takeStartRefusedAsFull(registration, jobAttemptId));
   }
 
   public Optional<ExecutionTargetId> takeStopToMakeRoom(

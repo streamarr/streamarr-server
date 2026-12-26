@@ -315,14 +315,14 @@ public class FakeTranscodeExecutor
   /**
    * The target's worker runs at most this many encodes, other server instances' encodes included.
    * It accepts an encode beyond them, then reports that it runs its maximum number of encodes: the
-   * job attempt never runs, and {@link #takeRefusedEncodeStart} names the target once.
+   * job attempt never runs, and {@link #takeStartRefusedAsFull} names the target once.
    */
   public void limitEncodes(ExecutionTargetId target, int encodes) {
     encodesByTarget.put(target, encodes);
   }
 
   @Override
-  public Optional<ExecutionTargetId> takeRefusedEncodeStart(
+  public Optional<ExecutionTargetId> takeStartRefusedAsFull(
       StreamSessionRegistration registration, UUID jobAttemptId) {
     return Optional.ofNullable(refusedEncodeStarts.get(jobAttemptId))
         .filter(refused -> refused.registration().equals(registration))

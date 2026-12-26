@@ -678,9 +678,9 @@ class HeldSegmentRequestConcurrencyIT {
     }
 
     @Override
-    public Optional<ExecutionTargetId> takeRefusedEncodeStart(
+    public Optional<ExecutionTargetId> takeStartRefusedAsFull(
         StreamSessionRegistration registration, UUID jobAttemptId) {
-      return delegate.takeRefusedEncodeStart(registration, jobAttemptId);
+      return delegate.takeStartRefusedAsFull(registration, jobAttemptId);
     }
 
     @Override

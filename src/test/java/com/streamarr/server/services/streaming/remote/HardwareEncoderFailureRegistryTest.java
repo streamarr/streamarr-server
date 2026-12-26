@@ -531,7 +531,7 @@ class HardwareEncoderFailureRegistryTest {
     }
 
     private Optional<ExecutionTargetId> takeRefusal() {
-      return sessions.takeRefusedEncodeStart(
+      return sessions.takeStartRefusedAsFull(
           reg(streamSessionId), fromProto(refused.getJobAttemptId()));
     }
 

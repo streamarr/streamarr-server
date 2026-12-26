@@ -162,9 +162,9 @@ public final class RemoteTranscodeExecutor
   }
 
   @Override
-  public Optional<ExecutionTargetId> takeRefusedEncodeStart(
+  public Optional<ExecutionTargetId> takeStartRefusedAsFull(
       StreamSessionRegistration registration, UUID jobAttemptId) {
-    return sessions.takeRefusedEncodeStart(registration, jobAttemptId);
+    return sessions.takeStartRefusedAsFull(registration, jobAttemptId);
   }
 
   @Override
