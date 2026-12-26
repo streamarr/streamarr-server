@@ -8,6 +8,6 @@ public enum UploadBudgetUse {
   LOCAL_NETWORK_ATTESTED,
   /** No ServerAdmin has set an internet upload speed, so nothing counts. */
   BUDGET_OFF,
-  /** The stream session is suspended and sends nothing. */
+  /** The stream session is suspended until its player comes back. */
   SUSPENDED
 }

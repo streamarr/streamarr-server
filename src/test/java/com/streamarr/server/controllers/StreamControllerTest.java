@@ -218,7 +218,9 @@ class StreamControllerTest {
 
   private DirectPlaySourceService directPlaySources() {
     return new DirectPlaySourceService(
-        new RemoteTranscodeProperties(UUID.randomUUID(), mediaRoot.toString()), directPlayMetrics);
+        new RemoteTranscodeProperties(UUID.randomUUID(), mediaRoot.toString()),
+        directPlayMetrics,
+        rig.lifecycle());
   }
 
   private SubtitleSegments subtitleSegments() {
@@ -1699,6 +1701,24 @@ class StreamControllerTest {
                 .counter()
                 .count())
         .isEqualTo(1);
+  }
+
+  @ParameterizedTest
+  @ValueSource(strings = {"GET", "HEAD"})
+  @DisplayName("Should keep a direct play suspended when a request names another file extension")
+  void shouldKeepADirectPlaySuspendedWhenARequestNamesAnotherFileExtension(String method)
+      throws Exception {
+    startDirectPlay();
+    var directPlay = runtimeRegistry.findById(SESSION_ID).orElseThrow();
+    directPlay.suspend();
+
+    mockMvc
+        .perform(
+            request(HttpMethod.valueOf(method), STREAM_SESSION + "/source.mov", SESSION_ID)
+                .param("t", "unit-token"))
+        .andExpect(status().isNotFound());
+
+    assertThat(directPlay.waitsForItsPlayer()).isTrue();
   }
 
   @Test

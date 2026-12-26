@@ -514,7 +514,7 @@ public class ProducerLifecycleService {
                       .build();
               offered(request)
                   .map(VariantMedia::session)
-                  .ifPresent(StreamSession::playerRequestedASegment);
+                  .ifPresent(StreamSession::stopWaitingForItsPlayer);
               return doPrepareRequestedVariant(request, lookup);
             });
     var shortage = prepared.shortage();
@@ -640,7 +640,7 @@ public class ProducerLifecycleService {
     return withSessionVariants(
         registration,
         lookup -> {
-          runtimeRegistry.find(registration).ifPresent(StreamSession::playerRequestedASegment);
+          runtimeRegistry.find(registration).ifPresent(StreamSession::stopWaitingForItsPlayer);
           var request =
               SegmentRequest.builder()
                   .registration(registration)
@@ -888,14 +888,32 @@ public class ProducerLifecycleService {
       return false;
     }
 
-    dispatch.getJobAttemptControl().stop(registration);
-    stopKeepingLeftVariant(registration);
+    // A direct play has no job attempt. Asking the workers could hold its session mutex, and so its
+    // player's next request, while another stream session waits for a worker's stream.
+    if (session.getDelivery() == StreamDelivery.HLS) {
+      dispatch.getJobAttemptControl().stop(registration);
+      stopKeepingLeftVariant(registration);
+    }
+
     session.suspend();
     session
         .getVariantHandles()
         .keySet()
         .forEach(label -> jobAttemptPauser.variantChanged(session, label));
     return true;
+  }
+
+  /**
+   * Ends the suspension of a direct play whose player requested the source or reported that it
+   * plays. It waits for the session mutex, so it also ends a suspension that has just begun. An HLS
+   * stream session needs a segment request instead.
+   */
+  public void resumeDirectPlay(@NonNull StreamSessionRegistration registration) {
+    runtimeRegistry
+        .find(registration)
+        .filter(session -> session.getDelivery() == StreamDelivery.DIRECT_PLAY)
+        .ifPresent(
+            directPlay -> withSessionLock(registration, directPlay::stopWaitingForItsPlayer));
   }
 
   /**

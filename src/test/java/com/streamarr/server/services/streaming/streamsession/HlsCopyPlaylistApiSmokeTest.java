@@ -245,7 +245,8 @@ class HlsCopyPlaylistApiSmokeTest {
                     new FakeAuthorizationService(this::playbackIdentity, TOKEN),
                     new DirectPlaySourceService(
                         new RemoteTranscodeProperties(namespaceId, sourceRoot.toString()),
-                        directPlayMetrics),
+                        directPlayMetrics,
+                        rig.lifecycle()),
                     directPlayMetrics,
                     new SubtitleSegments(subtitleDocuments, properties),
                     new SubtitleLayerFiles(subtitleDocuments),

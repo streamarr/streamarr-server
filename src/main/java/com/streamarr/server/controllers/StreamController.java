@@ -1,5 +1,6 @@
 package com.streamarr.server.controllers;
 
+import com.streamarr.server.domain.streaming.SourceContainer;
 import com.streamarr.server.domain.streaming.StreamDelivery;
 import com.streamarr.server.domain.streaming.StreamSession;
 import com.streamarr.server.domain.streaming.StreamSessionRegistration;
@@ -641,9 +642,18 @@ public class StreamController {
   private Optional<DirectPlaySource> openSource(UUID sessionId, String extension) {
     var source =
         accessStreamSession(sessionId, Set.of(StreamDelivery.DIRECT_PLAY))
+            .filter(session -> servesExtension(session, extension))
             .flatMap(directPlaySources::open);
     source.ifPresent(opened -> closeWhenRequestCompletes(DirectPlaySource.class, opened::close));
-    return source.filter(opened -> opened.container().getExtension().equals(extension));
+    return source;
+  }
+
+  private static boolean servesExtension(StreamSession session, String extension) {
+    return session
+        .getSourceContainer()
+        .map(SourceContainer::getExtension)
+        .filter(extension::equals)
+        .isPresent();
   }
 
   // Spring writes the body after this controller returns, so the request's end closes the file.

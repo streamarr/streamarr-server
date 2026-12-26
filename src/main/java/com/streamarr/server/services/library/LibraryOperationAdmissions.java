@@ -20,8 +20,8 @@ import org.springframework.stereotype.Component;
 
 /**
  * Opens the admission of each scan and refresh, with a fresh limit per operation (ADR 0041), and
- * publishes its limit, its tasks in flight and its reports as metrics. The gauges are tagged with
- * the library and are removed when the operation's admission closes.
+ * publishes its limit, the admissions that it holds and its reports as metrics. The gauges are
+ * tagged with the library and are removed when the operation's admission closes.
  */
 @Component
 @Builder
@@ -79,7 +79,10 @@ public class LibraryOperationAdmissions {
               .register(meterRegistry));
       gauges.add(
           Gauge.builder(IN_FLIGHT, admission, AdaptiveAdmission::inFlight)
-              .description("Admitted tasks of a library operation that have not reported yet")
+              .description(
+                  "Admissions held by a library operation: admitted tasks that have not reported"
+                      + " yet, and the admission that the walking thread holds while it looks for"
+                      + " the next file or media title")
               .tags(operationTags)
               .tag("library", libraryId.toString())
               .strongReference(true)

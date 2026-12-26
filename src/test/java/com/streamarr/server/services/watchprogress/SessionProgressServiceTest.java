@@ -29,15 +29,21 @@ import com.streamarr.server.fakes.FakeMediaFileRepository;
 import com.streamarr.server.fakes.FakeMovieRepository;
 import com.streamarr.server.fakes.FakeRuntimeStreamSessionRegistry;
 import com.streamarr.server.fakes.FakeSeasonRepository;
+import com.streamarr.server.fakes.FakeSegmentStore;
 import com.streamarr.server.fakes.FakeSeriesRepository;
 import com.streamarr.server.fakes.FakeSessionProgressRepository;
+import com.streamarr.server.fakes.FakeTranscodeExecutor;
 import com.streamarr.server.fakes.FakeWatchHistoryRepository;
 import com.streamarr.server.fixtures.AuthenticatedIdentityFixture;
 import com.streamarr.server.fixtures.StreamSessionFixture;
+import com.streamarr.server.fixtures.StreamingRigFixture;
+import com.streamarr.server.properties.StreamingProperties;
 import com.streamarr.server.properties.WatchProgressProperties;
 import com.streamarr.server.services.auth.AuthenticatedIdentity;
 import com.streamarr.server.services.events.watchprogress.StreamSessionTimelineReportedEvent;
 import com.streamarr.server.services.events.watchprogress.WatchStateChangedEvent;
+import com.streamarr.server.services.streaming.RuntimeStreamSessionRegistry;
+import com.streamarr.server.services.streaming.streamsession.ProducerLifecycleService;
 import java.time.Duration;
 import java.time.Instant;
 import java.util.List;
@@ -108,11 +114,22 @@ class SessionProgressServiceTest {
     service =
         new SessionProgressService(
             runtimeRegistry,
+            lifecycleOver(runtimeRegistry),
             sessionProgressRepository,
             watchHistoryRepository,
             mediaFileRepository,
             properties,
             eventPublisher);
+  }
+
+  private static ProducerLifecycleService lifecycleOver(RuntimeStreamSessionRegistry registry) {
+    return StreamingRigFixture.streamingRigBuilder()
+        .transcodeExecutor(new FakeTranscodeExecutor())
+        .segmentStore(new FakeSegmentStore())
+        .properties(StreamingProperties.builder().build())
+        .runtimeRegistry(registry)
+        .build()
+        .lifecycle();
   }
 
   private StreamSession addSession() {
@@ -459,6 +476,7 @@ class SessionProgressServiceTest {
       otherInstance =
           new SessionProgressService(
               otherInstanceRegistry,
+              lifecycleOver(otherInstanceRegistry),
               sessionProgressRepository,
               watchHistoryRepository,
               mediaFileRepository,
