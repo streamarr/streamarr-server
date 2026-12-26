@@ -143,6 +143,24 @@ class ActiveStreamAdministrationServiceTest {
         .doesNotThrowAnyException();
   }
 
+  // The viewer's client closes the playback session as soon as it reads the reason.
+  @Test
+  @DisplayName(
+      "Should succeed when the viewer closes the playback session during the end and NATS is not"
+          + " connected")
+  void shouldSucceedWhenTheViewerClosesThePlaybackSessionDuringTheEndAndNatsIsNotConnected() {
+    losingNats();
+    var playing = acceptedPlayback(playbackSessions.start(viewersStart));
+    var here = playing.playbackSessionId();
+    streams.beforeNextEnd(() -> playbackSessions.close(playbackRequest(playing, viewersStart)));
+
+    assertThatCode(() -> service.administrativelyEndPlaybackSession(serverAdmin, here))
+        .doesNotThrowAnyException();
+
+    assertThat(streams.getAllSessions()).isEmpty();
+    assertThat(playbackSessions.holds(here)).isFalse();
+  }
+
   private void losingNats() {
     bridges.addBean(
         "playbackSessionEndBridge",

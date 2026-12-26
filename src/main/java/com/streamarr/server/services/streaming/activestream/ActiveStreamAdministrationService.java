@@ -31,17 +31,12 @@ public class ActiveStreamAdministrationService {
     authorizationService.requireAllowed(identity, new Intent.AdministrativelyEndPlaybackSession());
     // A playback session that moved can play here and still encode where it came from (ADR 0119).
     var told = areTheOthersTold(playbackSessionId);
-    playbackSessions.administrativelyEnd(playbackSessionId);
-    if (!told && mayPlayElsewhere(playbackSessionId)) {
+    var heldHere = playbackSessions.administrativelyEnd(playbackSessionId);
+    // The snapshots of the others expire during an outage, so a missing one proves nothing.
+    var mayPlayElsewhere = !heldHere || snapshots.activeStream(playbackSessionId).isPresent();
+    if (!told && mayPlayElsewhere) {
       throw new ServerInstanceUnreachableException();
     }
-  }
-
-  // The snapshots of the others expire during an outage, so a missing one proves nothing. A
-  // playback session that ended here stays held here.
-  private boolean mayPlayElsewhere(UUID playbackSessionId) {
-    return !playbackSessions.holds(playbackSessionId)
-        || snapshots.activeStream(playbackSessionId).isPresent();
   }
 
   // Without NATS, there is no other server instance.

@@ -13,13 +13,13 @@ import com.streamarr.server.domain.streaming.StreamSession;
 import com.streamarr.server.domain.streaming.StreamSessionSubtitles;
 import com.streamarr.server.domain.streaming.SubtitleRendition;
 import com.streamarr.server.domain.streaming.TranscodeFailure;
-import com.streamarr.server.exceptions.SessionNotFoundException;
 import com.streamarr.server.fakes.CapturingEventPublisher;
 import com.streamarr.server.fakes.FakeCreatingStreamingService;
 import com.streamarr.server.fakes.FakePlaybackAuthorityGate;
 import com.streamarr.server.fakes.MutableClock;
 import com.streamarr.server.fixtures.StreamSessionFixture;
 import com.streamarr.server.services.mutation.Outcome;
+import com.streamarr.server.services.streaming.CreateStreamSessionRejection;
 import com.streamarr.server.services.streaming.events.PlaybackSessionChangedEvent;
 import com.streamarr.server.services.streaming.events.TerminalTranscodeFailureEvent;
 import com.streamarr.server.services.streaming.events.VideoCopyOutputMismatchEvent;
@@ -174,7 +174,10 @@ class PlaybackSessionAdministrativeEndTest {
     var started = acceptedPlayback(playback.start(command));
 
     assertThat(streams.getAllSessions()).isEmpty();
-    assertThat(failureOf(started)).isEqualTo(ENDED_BY_A_SERVER_ADMIN);
+    assertThat(started.currentFormatAttempt())
+        .isEqualTo(
+            new PlaybackFormatAttempt.Failed(
+                started.currentFormatAttempt().registration(), ENDED_BY_A_SERVER_ADMIN));
   }
 
   @Test
@@ -217,29 +220,6 @@ class PlaybackSessionAdministrativeEndTest {
     playback.startAgain(restartOf(session));
 
     assertThat(streams.getAllSessions()).isEmpty();
-    assertThat(playback.held(playbackSessionId))
-        .hasValueSatisfying(held ->
-            assertThat(held.snapshot().currentFormatAttempt())
-                .isEqualTo(
-                    new PlaybackFormatAttempt.Failed(
-                        session.getRegistration(), ENDED_BY_A_SERVER_ADMIN)));
-  }
-
-  // The stream session of an earlier start can still be registered under the same ID.
-  @Test
-  @DisplayName(
-      "Should keep the reason when a ServerAdmin ends playback while a stream request fails to"
-          + " start it again")
-  void shouldKeepTheReasonWhenAServerAdminEndsPlaybackWhileItFailsToStartAgain() {
-    var session = defaultSessionBuilder().build();
-    var playbackSessionId = session.getPlaybackSessionId();
-    streams.whileStartingAgain(() -> {
-      playback.administrativelyEnd(playbackSessionId);
-      streams.addSession(session);
-    });
-
-    playback.startAgain(restartOf(session));
-
     assertThat(playback.held(playbackSessionId))
         .hasValueSatisfying(held ->
             assertThat(held.snapshot().currentFormatAttempt())
@@ -293,18 +273,44 @@ class PlaybackSessionAdministrativeEndTest {
     assertThat(failureOf(started)).isEqualTo(ENDED_BY_A_SERVER_ADMIN);
   }
 
+  // The client got no stream URL, so nothing can start it again.
   @Test
-  @DisplayName("Should tell the viewer why when a ServerAdmin's end makes the start fail")
-  void shouldTellTheViewerWhyWhenAServerAdminsEndMakesTheStartFail() {
-    streams.whileNextSessionStarts(() -> {
-      playback.administrativelyEnd(command.playbackSessionId());
-      throw new SessionNotFoundException(UUID.randomUUID());
+  @DisplayName(
+      "Should leave nothing behind when a start fails after a ServerAdmin ended the playback")
+  void shouldLeaveNothingBehindWhenAStartFailsAfterAServerAdminEndedThePlayback() {
+    var failure = new IllegalStateException("Signing failed");
+    var failing =
+        playbackServiceBuilder(streams)
+            .streamUrlLimit(_ -> {
+              throw failure;
+            })
+            .build();
+    streams.shapeSessionsByCommand((creation, session) -> {
+      failing.administrativelyEnd(creation.playbackSessionId());
+      return session;
     });
 
-    var started = acceptedPlayback(playback.start(command));
+    assertThatThrownBy(() -> failing.start(command)).isSameAs(failure);
 
     assertThat(streams.getAllSessions()).isEmpty();
-    assertThat(failureOf(started)).isEqualTo(ENDED_BY_A_SERVER_ADMIN);
+    assertThat(failing.holds(command.playbackSessionId())).isFalse();
+  }
+
+  @Test
+  @DisplayName(
+      "Should leave nothing behind when a start is refused after a ServerAdmin ended the playback")
+  void shouldLeaveNothingBehindWhenAStartIsRefusedAfterAServerAdminEndedThePlayback() {
+    streams.shapeSessionsByCommand((creation, session) -> {
+      playback.administrativelyEnd(creation.playbackSessionId());
+      return session;
+    });
+    var refusal = new CreateStreamSessionRejection.TranscodeCapacityUnavailable();
+    streams.rejectNextCreation(refusal);
+
+    var outcome = playback.start(command);
+
+    assertThat(outcome).isInstanceOf(Outcome.Rejected.class);
+    assertThat(playback.holds(command.playbackSessionId())).isFalse();
   }
 
   @Test

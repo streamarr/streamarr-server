@@ -165,7 +165,7 @@ record PlaybackSessionState(
           when isClosed() ->
           Transition.quiet(this);
       // An end that came before the stream session was registered found nothing to end.
-      case PlaybackSessionEvent.StartedAgain() when isClosed() || playbackFailed() ->
+      case PlaybackSessionEvent.StartedAgain() when isClosed() || endedByAServerAdmin() ->
           Transition.endingQuietly(this, origin.firstStreamSession());
       case PlaybackSessionEvent.EndedByServerAdmin() when isClosed() || playbackFailed() ->
           Transition.quiet(this);
@@ -213,7 +213,8 @@ record PlaybackSessionState(
   }
 
   // The failed format attempt keeps the playback session open, so the viewer's client can read why
-  // playback ended and no stream request starts it again (ADR 0119).
+  // playback ended and no stream request starts it again (ADR 0119). It no longer waits for a
+  // stream session, so the sweep of removed media files finds it.
   private Transition endingForAServerAdmin() {
     var reason = new PlaybackSessionFailure.EndedByServerAdmin();
     var withoutASwitch =
@@ -222,7 +223,9 @@ record PlaybackSessionState(
             .map(beside -> givingUp(beside, new TrackSwitchError.PlaybackSessionFailed(reason)))
             .orElse(this);
     return Transition.ending(
-            withoutASwitch.failing(reason), streamSessions, Announcement.BEFORE_THE_END)
+            withoutASwitch.withStatus(Status.SHOWS_ACTIVITY).failing(reason),
+            streamSessions,
+            Announcement.BEFORE_THE_END)
         .countingAsAccess();
   }
 

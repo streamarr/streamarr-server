@@ -166,13 +166,6 @@ public class PlaybackSessionService implements AutoCloseable {
       };
     } catch (RuntimeException failure) {
       discardAfterFailure(playback, failure);
-      // Only a playback session that a ServerAdmin ended is still open, and its viewer learns that.
-      var endedByAServerAdmin = playback.snapshot();
-      if (endedByAServerAdmin.isPresent()) {
-        log.info("A server admin ended playback session {} as it started", playback.id(), failure);
-        return Outcome.accepted(endedByAServerAdmin.get());
-      }
-
       throw closed ? new PlaybackSessionClosedException(failure) : failure;
     }
   }
@@ -294,7 +287,7 @@ public class PlaybackSessionService implements AutoCloseable {
   // No subscriber saw this playback session start, so it leaves without a change. A close that
   // came first ends whatever it started, so only that close frees this ID.
   private void forgetQuietly(PlaybackSession playback) {
-    if (playback.closeUnlessAServerAdminEndedIt() instanceof NextStep.EndStreamSessions) {
+    if (playback.apply(new PlaybackSessionEvent.Closed()) instanceof NextStep.EndStreamSessions) {
       remove(playback);
     }
   }
@@ -562,32 +555,31 @@ public class PlaybackSessionService implements AutoCloseable {
   }
 
   public void close(@NonNull PlaybackSessionRequest request) {
-    accessibleSession(request.playbackSessionId(), request.identity())
-        .ifPresent(
-            playback -> endClosed(playback, playback.apply(new PlaybackSessionEvent.Closed())));
+    accessibleSession(request.playbackSessionId(), request.identity()).ifPresent(this::discard);
   }
 
   /**
-   * Ends what the playback session plays for a ServerAdmin, whom the caller has already required.
-   * The playback session stays open with that reason until its client closes it or the retention
-   * time ends.
+   * Ends what the playback session plays for a ServerAdmin, whom the caller has already required,
+   * and answers whether this server instance held it. It stays open with that reason until its
+   * client closes it or the retention time ends.
    */
-  public void administrativelyEnd(@NonNull UUID playbackSessionId) {
+  public boolean administrativelyEnd(@NonNull UUID playbackSessionId) {
     var playback = sessions.get(playbackSessionId);
-    if (playback == null) {
-      return;
+    if (playback == null || !playback.isOpen()) {
+      return false;
     }
 
     var streamsToEnd =
         streamsToEndOf(playback.apply(new PlaybackSessionEvent.EndedByServerAdmin()));
     if (streamsToEnd.isEmpty()) {
-      return;
+      return true;
     }
 
     attemptEach(
         List.<Runnable>of(
             () -> changed(playback), () -> streamingService.endStreamSessions(streamsToEnd)),
         Runnable::run);
+    return true;
   }
 
   private Optional<PlaybackSession> accessibleSession(
@@ -818,7 +810,7 @@ public class PlaybackSessionService implements AutoCloseable {
                     failure, reported, newRegistration())));
       }
     } catch (RuntimeException exception) {
-      discardAfterFailure(playback, exception);
+      cleaningUpAfter(exception, () -> giveUpTheRecoveryOf(playback));
       log.warn("Playback recovery failed for session {}", playback.id(), exception);
     }
   }
@@ -946,18 +938,22 @@ public class PlaybackSessionService implements AutoCloseable {
           playback.identity(), playback.identity().playbackAuthority())) {
         case ALLOWED -> true;
         case DENIED, UNAVAILABLE -> {
-          discard(playback);
+          giveUpTheRecoveryOf(playback);
           yield false;
         }
       };
     } catch (RuntimeException failure) {
-      discardAfterFailure(playback, failure);
+      cleaningUpAfter(failure, () -> giveUpTheRecoveryOf(playback));
       throw failure;
     }
   }
 
-  private void discard(PlaybackSession playback) {
+  private void giveUpTheRecoveryOf(PlaybackSession playback) {
     endClosed(playback, playback.closeUnlessAServerAdminEndedIt());
+  }
+
+  private void discard(PlaybackSession playback) {
+    endClosed(playback, playback.apply(new PlaybackSessionEvent.Closed()));
   }
 
   private void discardAfterFailure(PlaybackSession playback, RuntimeException failure) {

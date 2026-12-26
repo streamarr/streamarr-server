@@ -676,6 +676,7 @@ class ActiveStreamSubscriptionIT extends AbstractIntegrationTest {
 
     http.execute(adminBearer(), endMutation(playbackId));
 
+    assertThat(streamSessions.findById(UUID.fromString(streamId))).isEmpty();
     assertThat(storedPosition(streamId)).hasValue(30);
     var late =
         http.executeForPlaybackSession(

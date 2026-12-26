@@ -306,8 +306,8 @@ class PlaybackSession {
   record RemovalOutcome(Optional<StreamSession> removed, NextStep nextStep) {}
 
   /**
-   * Closes the playback session because the server cannot go on with it. One that a ServerAdmin
-   * ended stays open. Otherwise its stream URL starts it again, and its client reads no reason.
+   * Closes the playback session because the server cannot go on with what it played. One that a
+   * ServerAdmin ended plays nothing and stays open, or its stream URL would start it again.
    */
   NextStep closeUnlessAServerAdminEndedIt() {
     return locked(this::closeUnlessAServerAdminEndedItNow);
