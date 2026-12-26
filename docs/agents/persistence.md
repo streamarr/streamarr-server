@@ -9,12 +9,18 @@
 - For entity reads build with jOOQ and execute via `JooqQueryHelper.nativeQuery(…)`
   so JPA maps the entities. Execute writes directly with jOOQ and map returned records
   manually.
+- **No entity** — when jOOQ writes a table and reads only build a record, implement a
+  plain repository interface as `Jooq{Repository}` and return the domain record, as in
+  `JooqMediaFileContainerInfoRepository`. Round-trip every column with a value other than
+  0, false and null.
 - **Stale managed entities** — within one transaction, never rely on a JPA reread
   to refresh an entity loaded before a jOOQ write or concurrent update. Even a native
   entity query reuses Hibernate's managed copy. Fetch the deciding scalar with jOOQ
   first (as in `RefreshTokenRepositoryCustom.findSessionIdByDigest`) or explicitly
   refresh the managed entity with `em.refresh()`.
   Cover races as in `RefreshRotationConcurrencyIT` and `RefreshRevocationRaceIT`.
+- Keep these `refresh` and `detach` calls. Before you replace one, or move a table between
+  JPA and jOOQ, read the [measured alternatives](jpa-jooq-findings.md).
 - For [keyset pagination](api.md#pagination-adr-0014), page in SQL through `Keyset`.
 
 ## Entity equality

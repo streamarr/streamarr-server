@@ -92,7 +92,7 @@ class FakeMediaFileContainerInfoRepositoryConcurrencyTest {
 
     assertThat(repository.findByMediaFileId(mediaFileId))
         .hasValueSatisfying(
-            row -> assertThat(row.getProbeVersion()).isEqualTo(ProbeVersion.CURRENT - 1));
+            row -> assertThat(row.probeVersion()).isEqualTo(ProbeVersion.CURRENT - 1));
     assertThat(repository.findKeyframeKnowledge(mediaFileId)).contains(required);
   }
 
@@ -151,7 +151,7 @@ class FakeMediaFileContainerInfoRepositoryConcurrencyTest {
 
         assertThat(repository.findByMediaFileId(mediaFileId))
             .as("Both serial orders retain the new outcome; concurrent attempt %s", attempt)
-            .hasValueSatisfying(row -> assertThat(row.getSnapshot()).isEqualTo(NEW_SOURCE));
+            .hasValueSatisfying(row -> assertThat(row.snapshot()).isEqualTo(NEW_SOURCE));
       }
     }
   }
@@ -203,7 +203,7 @@ class FakeMediaFileContainerInfoRepositoryConcurrencyTest {
                 .isTrue());
 
     assertThat(repository.findByMediaFileId(mediaFileId))
-        .hasValueSatisfying(row -> assertThat(row.getSnapshot()).isEqualTo(NEW_SOURCE));
+        .hasValueSatisfying(row -> assertThat(row.snapshot()).isEqualTo(NEW_SOURCE));
   }
 
   @ParameterizedTest(name = "request first: {0}")

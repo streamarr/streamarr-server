@@ -11,8 +11,6 @@ import com.streamarr.server.domain.media.Movie;
 import com.streamarr.server.domain.media.ProbeVersion;
 import com.streamarr.server.domain.media.SourceFileSnapshot;
 import com.streamarr.server.domain.streaming.AudioStreamProperties;
-import com.streamarr.server.domain.streaming.ChapterKnowledge;
-import com.streamarr.server.domain.streaming.KeyframeKnowledge;
 import com.streamarr.server.domain.streaming.ProbeExecutionRequest;
 import com.streamarr.server.domain.streaming.ProbeOutcome;
 import com.streamarr.server.domain.streaming.ProbePriority;
@@ -105,11 +103,7 @@ class ProbeVersion7FactsIT extends AbstractIntegrationTest {
 
     publish(file, probeWithWorker(media));
 
-    var stored =
-        containerInfoRepository
-            .findByMediaFileId(file.getId())
-            .orElseThrow()
-            .getOutcome(KeyframeKnowledge.NotReported::new, ChapterKnowledge.NotReported::new);
+    var stored = containerInfoRepository.findByMediaFileId(file.getId()).orElseThrow().outcome();
     assertThat(stored)
         .isInstanceOfSatisfying(
             ProbeOutcome.Success.class,
@@ -159,11 +153,7 @@ class ProbeVersion7FactsIT extends AbstractIntegrationTest {
 
     publish(file, probeWithWorker(media));
 
-    var stored =
-        containerInfoRepository
-            .findByMediaFileId(file.getId())
-            .orElseThrow()
-            .getOutcome(KeyframeKnowledge.NotReported::new, ChapterKnowledge.NotReported::new);
+    var stored = containerInfoRepository.findByMediaFileId(file.getId()).orElseThrow().outcome();
     assertThat(stored)
         .isInstanceOfSatisfying(
             ProbeOutcome.Success.class,

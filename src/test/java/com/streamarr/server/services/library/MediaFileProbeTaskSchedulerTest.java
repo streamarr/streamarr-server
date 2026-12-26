@@ -7,8 +7,8 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import com.google.common.jimfs.Configuration;
 import com.google.common.jimfs.Jimfs;
 import com.streamarr.server.domain.media.MediaFile;
-import com.streamarr.server.domain.media.MediaFileContainerInfo;
 import com.streamarr.server.domain.media.MediaFileStatus;
+import com.streamarr.server.domain.media.PersistedProbeOutcome;
 import com.streamarr.server.domain.media.ProbeVersion;
 import com.streamarr.server.domain.media.SourceFileSnapshot;
 import com.streamarr.server.domain.streaming.ChosenVideoStream;
@@ -32,6 +32,7 @@ import com.streamarr.server.fakes.CapturingKeyframePacketScanRequests;
 import com.streamarr.server.fakes.FakeMediaFileContainerInfoRepository;
 import com.streamarr.server.fakes.FakeMediaFileRepository;
 import com.streamarr.server.fakes.FakeProbeTaskRequests;
+import com.streamarr.server.fixtures.PersistedProbeFixture;
 import com.streamarr.server.fixtures.VideoPlaybackFactsFixture;
 import com.streamarr.server.services.events.library.MediaFileProbeTaskRequested;
 import com.streamarr.server.services.filepath.FilepathCodec;
@@ -127,13 +128,12 @@ class MediaFileProbeTaskSchedulerTest {
   @DisplayName("Should skip enqueue when the current outcome matches the observed source")
   void shouldSkipEnqueueWhenCurrentOutcomeMatchesObservedSource(boolean terminalFailure) {
     var outcome =
-        MediaFileContainerInfo.builder()
-            .mediaFileId(mediaFile.getId())
+        PersistedProbeOutcome.builder()
             .snapshot(new SourceFileSnapshot(5, MODIFIED_AT))
             .probeVersion(ProbeVersion.CURRENT)
-            .probeError(terminalFailure ? ProbeError.INVALID_MEDIA : null)
+            .outcome(storedOutcome(terminalFailure))
             .build();
-    outcomes.store(outcome);
+    outcomes.store(mediaFile.getId(), outcome);
     var scheduler = schedulerBuilder().build();
 
     scheduler.onProbeTaskRequested(new MediaFileProbeTaskRequested(mediaFile.getId()));
@@ -148,11 +148,11 @@ class MediaFileProbeTaskSchedulerTest {
       boolean terminalFailure) {
     var partialCopy = new SourceFileSnapshot(2, MODIFIED_AT.minusSeconds(1));
     outcomes.store(
-        MediaFileContainerInfo.builder()
-            .mediaFileId(mediaFile.getId())
+        mediaFile.getId(),
+        PersistedProbeOutcome.builder()
             .snapshot(partialCopy)
             .probeVersion(ProbeVersion.CURRENT)
-            .probeError(terminalFailure ? ProbeError.INVALID_MEDIA : null)
+            .outcome(storedOutcome(terminalFailure))
             .build());
     var scheduler = schedulerBuilder().build();
 
@@ -306,5 +306,13 @@ class MediaFileProbeTaskSchedulerTest {
         .probeTaskRequests(requests)
         .packetScans(packetScans)
         .fileSystem(fileSystem);
+  }
+
+  private static ProbeOutcome storedOutcome(boolean terminalFailure) {
+    if (terminalFailure) {
+      return new ProbeOutcome.Failure(ProbeError.INVALID_MEDIA);
+    }
+
+    return PersistedProbeFixture.successOf(ProbeContainer.builder().build());
   }
 }

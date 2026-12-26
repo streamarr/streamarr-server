@@ -2,8 +2,8 @@ package com.streamarr.server.fixtures;
 
 import com.streamarr.server.fakes.CapturingEventPublisher;
 import com.streamarr.server.fakes.FakeLearnedStreamEndRepository;
+import com.streamarr.server.fakes.FakeMediaFileContainerInfoRepository;
 import com.streamarr.server.properties.StreamingProperties;
-import com.streamarr.server.repositories.media.MediaFileContainerInfoRepository;
 import com.streamarr.server.services.probe.PersistedProbeReader;
 import com.streamarr.server.services.probe.PlaybackProbeClaims;
 import com.streamarr.server.services.probe.ProbeAttemptEnds;
@@ -20,7 +20,7 @@ public final class PlaybackProbeServiceFixture {
    * without a stored outcome is refused as not ready at once instead of waiting for its probe.
    */
   public static PlaybackProbeService.PlaybackProbeServiceBuilder playbackProbeServiceBuilder(
-      MediaFileContainerInfoRepository outcomes) {
+      FakeMediaFileContainerInfoRepository outcomes) {
     return PlaybackProbeService.builder()
         .reader(new PersistedProbeReader(outcomes))
         .outcomes(outcomes)

@@ -1,8 +1,7 @@
 package com.streamarr.server.fakes;
 
 import com.streamarr.server.domain.media.LearnedStreamEnd;
-import com.streamarr.server.domain.media.MediaFileContainerInfo;
-import com.streamarr.server.domain.media.MediaFileStreamInfo;
+import com.streamarr.server.domain.media.PersistedProbeOutcome;
 import com.streamarr.server.domain.media.ProbeVersion;
 import com.streamarr.server.domain.media.SourceFileSnapshot;
 import com.streamarr.server.domain.streaming.ChapterKnowledge;
@@ -12,7 +11,9 @@ import com.streamarr.server.domain.streaming.KeyframePositions;
 import com.streamarr.server.domain.streaming.KeyframesUnavailableReason;
 import com.streamarr.server.domain.streaming.MeasuredStream;
 import com.streamarr.server.domain.streaming.MediaProbe;
+import com.streamarr.server.domain.streaming.ProbeError;
 import com.streamarr.server.domain.streaming.ProbeOutcome;
+import com.streamarr.server.domain.streaming.StreamInfo;
 import com.streamarr.server.domain.streaming.StreamMeasurements;
 import com.streamarr.server.domain.task.KeyframePacketScanPublication;
 import com.streamarr.server.domain.task.ProbeAttemptFailure;
@@ -35,10 +36,11 @@ import java.util.Set;
 import java.util.UUID;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.CopyOnWriteArrayList;
+import java.util.function.Supplier;
 
 public class FakeMediaFileContainerInfoRepository implements MediaFileContainerInfoRepository {
 
-  private final Map<UUID, MediaFileContainerInfo> rows = new ConcurrentHashMap<>();
+  private final Map<UUID, PersistedProbeOutcome> rows = new ConcurrentHashMap<>();
   private final Map<UUID, ProbeInputs> desiredInputs = new ConcurrentHashMap<>();
   private final Map<UUID, ProbeAttemptFailure> failures = new ConcurrentHashMap<>();
   private final Map<UUID, KeyframeKnowledge> keyframes = new ConcurrentHashMap<>();
@@ -94,7 +96,7 @@ public class FakeMediaFileContainerInfoRepository implements MediaFileContainerI
   }
 
   @Override
-  public Optional<MediaFileContainerInfo> findByMediaFileId(UUID mediaFileId) {
+  public synchronized Optional<PersistedProbeOutcome> findByMediaFileId(UUID mediaFileId) {
     if (isDeleted(mediaFileId)) {
       return Optional.empty();
     }
@@ -102,7 +104,38 @@ public class FakeMediaFileContainerInfoRepository implements MediaFileContainerI
     return Optional.ofNullable(rows.get(mediaFileId))
         .or(() ->
             defaultProbe.map(
-                probe -> PersistedProbeFixture.storedProbeBuilder(mediaFileId, probe).build()));
+                probe -> PersistedProbeFixture.storedOutcomeBuilder().outcome(probe).build()))
+        .map(row -> withLatestKnowledge(mediaFileId, row));
+  }
+
+  // A packet scan replaces the keyframes and the measurement of an outcome after its publication.
+  private PersistedProbeOutcome withLatestKnowledge(UUID mediaFileId, PersistedProbeOutcome row) {
+    if (!(row.outcome() instanceof ProbeOutcome.Success success)) {
+      return row;
+    }
+
+    var chapterKnowledge = storedChapters(mediaFileId).orElseGet(ChapterKnowledge.NotReported::new);
+    return PersistedProbeOutcome.builder()
+        .snapshot(row.snapshot())
+        .probeVersion(row.probeVersion())
+        .outcome(
+            ProbeOutcome.Success.builder()
+                .container(success.container().toBuilder().chapters(chapterKnowledge).build())
+                .streams(
+                    success.streams().stream()
+                        .sorted(Comparator.comparingInt(StreamInfo::index))
+                        .toList())
+                .keyframes(findKeyframeKnowledge(mediaFileId).orElseThrow())
+                .chosenVideoStream(success.chosenVideoStream())
+                .streamTitlesOmitted(success.streamTitlesOmitted())
+                .streamMeasurements(findStreamMeasurements(mediaFileId))
+                .build())
+        .build();
+  }
+
+  /** Runs writes of another fake under the media file's row lock. */
+  <T> T holdingRowLock(UUID mediaFileId, Supplier<T> writes) {
+    return rowLocks.holding(mediaFileId, writes);
   }
 
   @Override
@@ -124,40 +157,57 @@ public class FakeMediaFileContainerInfoRepository implements MediaFileContainerI
 
     var existing = Optional.ofNullable(rows.get(publication.mediaFileId()));
     if (existing
-        .filter(row -> row.getSnapshot().equals(publication.snapshot()))
-        .filter(row -> row.getProbeVersion() > publication.probeVersion())
+        .filter(row -> row.snapshot().equals(publication.snapshot()))
+        .filter(row -> row.probeVersion() > publication.probeVersion())
         .isPresent()) {
       return false;
     }
 
     var keptPositions = existing.flatMap(row -> scannedPositionsToKeep(publication, row));
     publications.add(publication);
-    rows.put(publication.mediaFileId(), toRow(publication));
     failures.remove(publication.mediaFileId());
-    keyframes.remove(publication.mediaFileId());
-    chapters.remove(publication.mediaFileId());
-    dropMeasurementUnlessSnapshotMatches(publication.mediaFileId(), publication.snapshot());
-    if (publication.outcome() instanceof ProbeOutcome.Success success) {
-      var stored = keptPositions.orElse(success.keyframes());
-      keyframes.put(publication.mediaFileId(), stored);
-      chapters.put(publication.mediaFileId(), success.container().chapters());
-      success
-          .streamMeasurements()
-          .ifPresent(measured -> replaceMeasurement(publication, stored, measured));
+    write(
+        publication.mediaFileId(),
+        PersistedProbeOutcome.builder()
+            .snapshot(publication.snapshot())
+            .probeVersion(publication.probeVersion())
+            .outcome(publication.outcome())
+            .build(),
+        keptPositions);
+    return true;
+  }
+
+  private void write(
+      UUID mediaFileId, PersistedProbeOutcome row, Optional<KeyframeKnowledge> keptPositions) {
+    rows.put(mediaFileId, row);
+    keyframes.remove(mediaFileId);
+    chapters.remove(mediaFileId);
+    dropMeasurementUnlessSnapshotMatches(mediaFileId, row.snapshot());
+    if (!(row.outcome() instanceof ProbeOutcome.Success success)) {
+      return;
     }
 
-    return true;
+    var stored = keptPositions.orElse(success.keyframes());
+    keyframes.put(mediaFileId, stored);
+    chapters.put(mediaFileId, success.container().chapters());
+    success
+        .streamMeasurements()
+        .ifPresent(measured -> {
+          measurements.remove(mediaFileId);
+          measurementFollowing(row.snapshot(), stored, measured)
+              .ifPresent(following -> measurements.put(mediaFileId, following));
+        });
   }
 
   // PostgreSQL keeps a packet scan's positions when a later probe of the same snapshot requires a
   // packet scan again for the same chosen stream, on the current keyframe timeline.
   private Optional<KeyframeKnowledge> scannedPositionsToKeep(
-      ProbePublication publication, MediaFileContainerInfo existing) {
+      ProbePublication publication, PersistedProbeOutcome existing) {
     if (!(publication.outcome() instanceof ProbeOutcome.Success success)
         || !(success.keyframes() instanceof KeyframeKnowledge.PacketScanRequired(var reason))
         || success.chosenVideoStream().isEmpty()
-        || !existing.getSnapshot().equals(publication.snapshot())
-        || !ProbeVersion.isOnCurrentKeyframeTimeline(existing.getProbeVersion())) {
+        || !existing.snapshot().equals(publication.snapshot())
+        || !ProbeVersion.isOnCurrentKeyframeTimeline(existing.probeVersion())) {
       return Optional.empty();
     }
 
@@ -243,7 +293,7 @@ public class FakeMediaFileContainerInfoRepository implements MediaFileContainerI
     }
 
     var row = rows.get(mediaFileId);
-    return Optional.of(new ProbeInputs(row.getSnapshot(), row.getProbeVersion()));
+    return Optional.of(new ProbeInputs(row.snapshot(), row.probeVersion()));
   }
 
   private static boolean requiresPacketScan(KeyframeKnowledge stored) {
@@ -268,20 +318,13 @@ public class FakeMediaFileContainerInfoRepository implements MediaFileContainerI
     }
 
     return Optional.ofNullable(measurements.get(mediaFileId))
-        .filter(stored -> stored.snapshot().equals(row.getSnapshot()))
+        .filter(stored -> stored.snapshot().equals(row.snapshot()))
         .filter(stored ->
             Optional.ofNullable(keyframes.get(mediaFileId))
                 .flatMap(KeyframeKnowledge::usablePositions)
                 .map(FakeMediaFileContainerInfoRepository::positionsDigest)
                 .equals(Optional.of(stored.positionsDigest())))
         .map(StoredMeasurement::measurements);
-  }
-
-  private void replaceMeasurement(
-      ProbePublication publication, KeyframeKnowledge keyframes, StreamMeasurements measured) {
-    measurements.remove(publication.mediaFileId());
-    measurementFollowing(publication.snapshot(), keyframes, measured)
-        .ifPresent(stored -> measurements.put(publication.mediaFileId(), stored));
   }
 
   // PostgreSQL stores a measurement only beside stored keyframe positions, and lists its streams by
@@ -420,9 +463,13 @@ public class FakeMediaFileContainerInfoRepository implements MediaFileContainerI
     return deletedMediaFiles.contains(mediaFileId);
   }
 
-  private ProbeState.Stored stored(MediaFileContainerInfo row) {
-    return new ProbeState.Stored(
-        new ProbeInputs(row.getSnapshot(), row.getProbeVersion()), row.getProbeError());
+  private ProbeState.Stored stored(PersistedProbeOutcome row) {
+    var error =
+        switch (row.outcome()) {
+          case ProbeOutcome.Failure(var reason) -> Optional.of(reason);
+          case ProbeOutcome.Success _ -> Optional.<ProbeError>empty();
+        };
+    return new ProbeState.Stored(new ProbeInputs(row.snapshot(), row.probeVersion()), error);
   }
 
   @Override
@@ -451,7 +498,7 @@ public class FakeMediaFileContainerInfoRepository implements MediaFileContainerI
   private void invalidateOutcomeUnlessSnapshotMatches(
       UUID mediaFileId, SourceFileSnapshot snapshot) {
     Optional.ofNullable(rows.get(mediaFileId))
-        .filter(row -> !row.getSnapshot().equals(snapshot))
+        .filter(row -> !row.snapshot().equals(snapshot))
         .ifPresent(_ -> {
           rows.remove(mediaFileId);
           keyframes.remove(mediaFileId);
@@ -459,8 +506,16 @@ public class FakeMediaFileContainerInfoRepository implements MediaFileContainerI
         });
   }
 
-  public void store(MediaFileContainerInfo row) {
-    rows.put(row.getMediaFileId(), row);
+  public void store(UUID mediaFileId, PersistedProbeOutcome outcome) {
+    rowLocks.holding(
+        mediaFileId,
+        () -> {
+          synchronized (this) {
+            write(mediaFileId, outcome, Optional.empty());
+          }
+
+          return null;
+        });
   }
 
   /** Waits until {@code count} writes for the media file wait for another's open writes. */
@@ -485,7 +540,7 @@ public class FakeMediaFileContainerInfoRepository implements MediaFileContainerI
   private void runRollingBack(UUID mediaFileId, Runnable writes) {
     Optional<ProbeInputs> requested;
     Optional<ProbeAttemptFailure> failure;
-    Optional<MediaFileContainerInfo> row;
+    Optional<PersistedProbeOutcome> row;
     Optional<KeyframeKnowledge> knowledge;
     Optional<ChapterKnowledge> chapterKnowledge;
     Optional<StoredMeasurement> measurement;
@@ -547,35 +602,5 @@ public class FakeMediaFileContainerInfoRepository implements MediaFileContainerI
   /** The media file ids of each chapter read, one list per read. */
   public List<List<UUID>> chapterReads() {
     return List.copyOf(chapterReads);
-  }
-
-  private static MediaFileContainerInfo toRow(ProbePublication publication) {
-    var builder =
-        MediaFileContainerInfo.builder()
-            .mediaFileId(publication.mediaFileId())
-            .snapshot(publication.snapshot())
-            .probeVersion(publication.probeVersion());
-    return switch (publication.outcome()) {
-      case ProbeOutcome.Failure(var error) -> builder.probeError(error).build();
-      case ProbeOutcome.Success(
-              var container,
-              var streams,
-              _,
-              var chosenVideoStream,
-              var titlesOmitted,
-              _,
-              _) ->
-          builder
-              .container(container)
-              .chosenVideoStream(chosenVideoStream)
-              .streamTitlesOmitted(titlesOmitted)
-              .streams(
-                  streams.stream()
-                      .map(stream ->
-                          MediaFileStreamInfo.builder().stream(publication.mediaFileId(), stream)
-                              .build())
-                      .toList())
-              .build();
-    };
   }
 }

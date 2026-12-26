@@ -9,11 +9,8 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.junit.jupiter.api.Assertions.assertTimeoutPreemptively;
 
 import com.streamarr.server.domain.media.LearnedStreamEnd;
-import com.streamarr.server.domain.media.MediaFileContainerInfo;
-import com.streamarr.server.domain.media.ProbeVersion;
 import com.streamarr.server.domain.media.SourceFileSnapshot;
 import com.streamarr.server.domain.streaming.MediaProbe;
-import com.streamarr.server.domain.streaming.ProbeContainer;
 import com.streamarr.server.domain.streaming.SourceStreamEnd;
 import com.streamarr.server.domain.streaming.StreamInfo;
 import com.streamarr.server.domain.streaming.StreamSession;
@@ -21,6 +18,7 @@ import com.streamarr.server.domain.streaming.StreamSessionRegistration;
 import com.streamarr.server.fakes.FakeLearnedStreamEndRepository;
 import com.streamarr.server.fakes.FakeMediaFileContainerInfoRepository;
 import com.streamarr.server.fakes.FakeRuntimeStreamSessionRegistry;
+import com.streamarr.server.fixtures.PersistedProbeFixture;
 import com.streamarr.server.repositories.media.LearnedStreamEndRepository;
 import com.streamarr.server.services.streaming.ContainedFailureMetrics;
 import com.streamarr.server.services.streaming.events.JobAttemptCompletedEvent;
@@ -430,12 +428,8 @@ class LearnedStreamEndListenerTest {
   private StreamSession savedSession(MediaProbe probe) {
     var session = defaultSessionBuilder().sourcePath(source).mediaProbe(probe).build();
     probeOutcomes.store(
-        MediaFileContainerInfo.builder()
-            .mediaFileId(session.getMediaFileId())
-            .snapshot(probedSnapshot)
-            .probeVersion(ProbeVersion.CURRENT)
-            .container(ProbeContainer.builder().build())
-            .build());
+        session.getMediaFileId(),
+        PersistedProbeFixture.storedOutcomeBuilder().snapshot(probedSnapshot).build());
     runtimeRegistry.save(session);
     return session;
   }

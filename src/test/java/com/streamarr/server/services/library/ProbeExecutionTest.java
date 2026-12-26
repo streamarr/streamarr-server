@@ -5,12 +5,10 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 import com.streamarr.server.domain.media.ItemFailureReason;
 import com.streamarr.server.domain.media.MediaFile;
-import com.streamarr.server.domain.media.MediaFileContainerInfo;
 import com.streamarr.server.domain.media.MediaFileStatus;
 import com.streamarr.server.domain.media.PersistedProbeOutcome;
 import com.streamarr.server.domain.media.ProbeVersion;
 import com.streamarr.server.domain.media.SourceFileSnapshot;
-import com.streamarr.server.domain.streaming.ChapterKnowledge;
 import com.streamarr.server.domain.streaming.KeyframeKnowledge;
 import com.streamarr.server.domain.streaming.KeyframePacketScanReason;
 import com.streamarr.server.domain.streaming.KeyframePosition;
@@ -37,6 +35,7 @@ import com.streamarr.server.fakes.FakeMediaFileContainerInfoRepository;
 import com.streamarr.server.fakes.FakeMediaFileRepository;
 import com.streamarr.server.fakes.FakeTransactionManager;
 import com.streamarr.server.fixtures.BitrateScanRequesters;
+import com.streamarr.server.fixtures.PersistedProbeFixture;
 import com.streamarr.server.fixtures.StreamMeasurementFixture;
 import com.streamarr.server.services.events.subtitle.ProbeOutcomeStoredEvent;
 import com.streamarr.server.services.filepath.FilepathCodec;
@@ -145,8 +144,7 @@ class ProbeExecutionTest {
     execution().execute(request(ProbeVersion.CURRENT), ProbePriority.BACKGROUND);
 
     assertThat(outcomes.findByMediaFileId(mediaFile.getId()))
-        .hasValueSatisfying(
-            row -> assertThat(row.getProbeVersion()).isEqualTo(ProbeVersion.CURRENT));
+        .hasValueSatisfying(row -> assertThat(row.probeVersion()).isEqualTo(ProbeVersion.CURRENT));
     assertThat(playbackMeasurement()).contains(StreamMeasurementFixture.measurement());
   }
 
@@ -293,12 +291,9 @@ class ProbeExecutionTest {
         });
     assertThat(outcomes.findByMediaFileId(mediaFile.getId()))
         .hasValueSatisfying(stored -> {
-          assertThat(stored.getSnapshot()).isEqualTo(request.snapshot());
-          assertThat(stored.getProbeVersion()).isEqualTo(ProbeVersion.CURRENT);
-          assertThat(stored.getProbeError()).isEmpty();
-          assertThat(
-                  stored.getOutcome(
-                      KeyframeKnowledge.NotReported::new, ChapterKnowledge.NotReported::new))
+          assertThat(stored.snapshot()).isEqualTo(request.snapshot());
+          assertThat(stored.probeVersion()).isEqualTo(ProbeVersion.CURRENT);
+          assertThat(stored.outcome())
               .isInstanceOfSatisfying(
                   ProbeOutcome.Success.class,
                   success -> assertThat(success.mediaProbe().videoCodec()).isEqualTo("h264"));
@@ -311,11 +306,11 @@ class ProbeExecutionTest {
   void shouldCompleteWithoutProbingWhenAMatchingOutcomeIsAlreadyStored(boolean terminalFailure) {
     var request = request(ProbeVersion.CURRENT);
     outcomes.store(
-        MediaFileContainerInfo.builder()
-            .mediaFileId(mediaFile.getId())
+        mediaFile.getId(),
+        PersistedProbeOutcome.builder()
             .snapshot(request.snapshot())
             .probeVersion(ProbeVersion.CURRENT)
-            .probeError(terminalFailure ? ProbeError.INVALID_MEDIA : null)
+            .outcome(storedOutcome(terminalFailure))
             .build());
 
     var result = execution().execute(request, ProbePriority.BACKGROUND);
@@ -432,7 +427,7 @@ class ProbeExecutionTest {
     assertThat(outcomes.publications()).singleElement();
     assertThat(outcomes.findByMediaFileId(mediaFile.getId()))
         .hasValueSatisfying(
-            stored -> assertThat(stored.getSnapshot()).isEqualTo(currentRequest.snapshot()));
+            stored -> assertThat(stored.snapshot()).isEqualTo(currentRequest.snapshot()));
   }
 
   @Test
@@ -529,5 +524,13 @@ class ProbeExecutionTest {
     } catch (IOException exception) {
       throw new UncheckedIOException(exception);
     }
+  }
+
+  private static ProbeOutcome storedOutcome(boolean terminalFailure) {
+    if (terminalFailure) {
+      return new ProbeOutcome.Failure(ProbeError.INVALID_MEDIA);
+    }
+
+    return PersistedProbeFixture.successOf(ProbeContainer.builder().build());
   }
 }

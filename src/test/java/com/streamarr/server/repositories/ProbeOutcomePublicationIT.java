@@ -10,7 +10,9 @@ import com.streamarr.server.domain.media.ProbeVersion;
 import com.streamarr.server.domain.media.SourceFileSnapshot;
 import com.streamarr.server.domain.streaming.Chapter;
 import com.streamarr.server.domain.streaming.ChapterKnowledge;
+import com.streamarr.server.domain.streaming.CompatibleBase;
 import com.streamarr.server.domain.streaming.KeyframeKnowledge;
+import com.streamarr.server.domain.streaming.Presence;
 import com.streamarr.server.domain.streaming.ProbeContainer;
 import com.streamarr.server.domain.streaming.ProbeError;
 import com.streamarr.server.domain.streaming.ProbeOutcome;
@@ -35,6 +37,7 @@ import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.transaction.support.TransactionTemplate;
 
 @Tag("IntegrationTest")
 @DisplayName("Probe outcome publication")
@@ -50,6 +53,7 @@ class ProbeOutcomePublicationIT extends AbstractIntegrationTest {
   @Autowired private LibraryRepository libraryRepository;
   @Autowired private PersistedProbeReader reader;
   @Autowired private DSLContext dsl;
+  @Autowired private TransactionTemplate transactionTemplate;
 
   private final List<MediaFile> createdFiles = new ArrayList<>();
 
@@ -152,6 +156,34 @@ class ProbeOutcomePublicationIT extends AbstractIntegrationTest {
         .containsOnly(
             Map.entry(omitted.getId(), new ChapterKnowledge.Omitted()),
             Map.entry(unprobed.getId(), new ChapterKnowledge.NotReported()));
+  }
+
+  @Test
+  @DisplayName(
+      "Should commit a replacement when its transaction first read an outcome with a contradictory"
+          + " dynamic range")
+  void shouldCommitReplacementWhenItsTransactionFirstReadOutcomeWithContradictoryDynamicRange() {
+    var file = createMediaFile();
+    repository.publish(publication(file.getId(), SNAPSHOT_A, 1, success("h264", "aac")));
+    dsl.update(MEDIA_FILE_STREAM_INFO)
+        .set(MEDIA_FILE_STREAM_INFO.DYNAMIC_RANGE_COMPATIBLE_BASE, CompatibleBase.NONE.name())
+        .set(MEDIA_FILE_STREAM_INFO.HDR10_PLUS, Presence.ABSENT.name())
+        .set(MEDIA_FILE_STREAM_INFO.DOLBY_VISION, Presence.ABSENT.name())
+        .where(MEDIA_FILE_STREAM_INFO.MEDIA_FILE_ID.eq(file.getId()))
+        .and(MEDIA_FILE_STREAM_INFO.CODEC_TYPE.eq("video"))
+        .execute();
+    var replacement = success("hevc", "aac");
+
+    var read =
+        transactionTemplate.execute(_ -> {
+          var stored = reader.find(file.getId());
+          repository.publish(publication(file.getId(), SNAPSHOT_A, 1, replacement));
+          return stored;
+        });
+
+    assertThat(read).isEmpty();
+    assertThat(reader.find(file.getId()))
+        .hasValueSatisfying(stored -> assertThat(stored.outcome()).isEqualTo(replacement));
   }
 
   private MediaFile createMediaFile() {

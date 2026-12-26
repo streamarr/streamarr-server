@@ -386,6 +386,31 @@ class KeyframePositionsPublicationIT extends AbstractIntegrationTest {
 
   @Test
   @DisplayName(
+      "Should commit a replacement when its transaction first read an outcome with undecodable"
+          + " positions")
+  void shouldCommitReplacementWhenItsTransactionFirstReadOutcomeWithUndecodablePositions() {
+    var file = createMediaFile();
+    var outcome = success(new KeyframeKnowledge.Known(twoHourSourcePositions()));
+    repository.publish(publication(file.getId(), SNAPSHOT_A, outcome));
+    dsl.update(MEDIA_FILE_KEYFRAME_POSITIONS)
+        .set(MEDIA_FILE_KEYFRAME_POSITIONS.ENCODED_TIMES, new byte[] {2})
+        .where(MEDIA_FILE_KEYFRAME_POSITIONS.MEDIA_FILE_ID.eq(file.getId()))
+        .execute();
+
+    var read =
+        transactionTemplate.execute(_ -> {
+          var stored = reader.find(file.getId());
+          repository.publish(publication(file.getId(), SNAPSHOT_A, outcome));
+          return stored;
+        });
+
+    assertThat(read).isEmpty();
+    assertThat(reader.find(file.getId()))
+        .hasValueSatisfying(stored -> assertThat(stored.outcome()).isEqualTo(outcome));
+  }
+
+  @Test
+  @DisplayName(
       "Should pair the outcome with its own positions when a publication commits between the two"
           + " reads")
   void shouldPairOutcomeWithItsOwnPositionsWhenPublicationCommitsBetweenTheTwoReads()
@@ -416,12 +441,47 @@ class KeyframePositionsPublicationIT extends AbstractIntegrationTest {
             var pending = executor.submit(() -> reader.find(file.getId()));
             await()
                 .atMost(Duration.ofSeconds(10))
-                .until(this::hasReaderWaitingForKeyframePositions);
+                .until(() -> hasReaderWaitingFor("media_file_keyframe_positions"));
             return pending;
           });
 
       assertThat(read.get(10, TimeUnit.SECONDS))
           .hasValueSatisfying(stored -> assertThat(stored.outcome()).isEqualTo(original));
+    }
+  }
+
+  @Test
+  @DisplayName(
+      "Should pair the outcome with its own streams when a publication commits while a transaction"
+          + " with a weaker isolation reads it")
+  void shouldPairOutcomeWithItsOwnStreamsWhenPublicationCommitsWhileWeakerTransactionReadsIt()
+      throws Exception {
+    var file = createMediaFile();
+    repository.publish(
+        publication(file.getId(), SNAPSHOT_A, success(new KeyframeKnowledge.NotReported())));
+    var replacement =
+        new ProbeOutcome.Success(
+            ProbeContainer.builder().format(Optional.of("mp4")).build(),
+            List.of(
+                StreamInfo.builder().index(0).codecType("video").codec(Optional.of("av1")).build()),
+            new KeyframeKnowledge.NotReported());
+
+    try (var executor = Executors.newVirtualThreadPerTaskExecutor()) {
+      var read =
+          transactionTemplate.execute(_ -> {
+            // The query that reads the streams waits for this lock until the replacement commits.
+            dsl.execute("LOCK TABLE media_file_stream_info IN ACCESS EXCLUSIVE MODE");
+            repository.publish(publication(file.getId(), SNAPSHOT_A, replacement));
+            var pending =
+                executor.submit(() -> transactionTemplate.execute(_ -> reader.find(file.getId())));
+            await()
+                .atMost(Duration.ofSeconds(10))
+                .until(() -> hasReaderWaitingFor("media_file_stream_info"));
+            return pending;
+          });
+
+      assertThat(read.get(10, TimeUnit.SECONDS))
+          .hasValueSatisfying(stored -> assertThat(stored.outcome()).isEqualTo(replacement));
     }
   }
 
@@ -666,7 +726,7 @@ class KeyframePositionsPublicationIT extends AbstractIntegrationTest {
         .build();
   }
 
-  private boolean hasReaderWaitingForKeyframePositions() {
+  private boolean hasReaderWaitingFor(String table) {
     return Boolean.TRUE.equals(
         jdbc.queryForObject(
             """
@@ -674,11 +734,12 @@ class KeyframePositionsPublicationIT extends AbstractIntegrationTest {
               SELECT 1
               FROM pg_locks AS lock
               JOIN pg_class AS relation ON relation.oid = lock.relation
-              WHERE relation.relname = 'media_file_keyframe_positions'
+              WHERE relation.relname = ?
                 AND NOT lock.granted
             )
             """,
-            Boolean.class));
+            Boolean.class,
+            table));
   }
 
   private static KeyframePositions scannedPositions() {

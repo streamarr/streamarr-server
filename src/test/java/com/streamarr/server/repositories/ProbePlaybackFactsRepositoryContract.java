@@ -5,7 +5,6 @@ import static org.assertj.core.api.Assertions.assertThat;
 import com.streamarr.server.domain.media.ProbeVersion;
 import com.streamarr.server.domain.media.SourceFileSnapshot;
 import com.streamarr.server.domain.streaming.AudioStreamProperties;
-import com.streamarr.server.domain.streaming.ChapterKnowledge;
 import com.streamarr.server.domain.streaming.ChosenVideoStream;
 import com.streamarr.server.domain.streaming.ChromaSubsampling;
 import com.streamarr.server.domain.streaming.ChromaticityCoordinates;
@@ -119,9 +118,9 @@ public interface ProbePlaybackFactsRepositoryContract {
                         .codecProfile(Optional.of(VideoCodecProfile.HEVC_MAIN_10))
                         .codecLevel(OptionalInt.of(51))
                         .codecTier(Optional.of(VideoCodecTier.HIGH))
-                        .colorPrimaries(Optional.of(ColorPrimaries.BT709))
-                        .transferCharacteristics(Optional.of(TransferCharacteristics.BT709))
-                        .matrixCoefficients(Optional.of(MatrixCoefficients.BT709))
+                        .colorPrimaries(Optional.of(ColorPrimaries.BT2020))
+                        .transferCharacteristics(Optional.of(TransferCharacteristics.SMPTE2084))
+                        .matrixCoefficients(Optional.of(MatrixCoefficients.BT2020_NCL))
                         .colorRange(Optional.of(ColorRange.FULL))
                         .firstFramesRead(true)
                         .masteringDisplayOmitted(true)
@@ -240,6 +239,162 @@ public interface ProbePlaybackFactsRepositoryContract {
                 .build());
 
     assertThat(storedOutcome(mediaFileId).streams()).isEqualTo(published.streams());
+  }
+
+  // No value is zero or false, which a column that is never read back would yield.
+  @Test
+  @DisplayName(
+      "Should read every measured picture value back when a version 8 outcome stores values other"
+          + " than zero and false")
+  default void
+      shouldReadEveryMeasuredPictureValueBackWhenAVersion8OutcomeStoresValuesOtherThanZeroAndFalse() {
+    var mediaFileId = createMediaFile();
+    var dolbyVision =
+        DolbyVision.Present.builder()
+            .declared(
+                Optional.of(
+                    DolbyVisionConfiguration.builder()
+                        .profile(OptionalInt.of(7))
+                        .level(OptionalInt.of(6))
+                        .baseLayerCompatibilityId(OptionalInt.of(1))
+                        .baseLayer(true)
+                        .enhancementLayer(true)
+                        .rpu(true)
+                        .build()))
+            .observedRpu(Presence.PRESENT)
+            .firstRpuHeader(
+                Optional.of(
+                    DolbyVisionRpuHeader.builder()
+                        .vdrRpuProfile(1)
+                        .baseLayerFullRange(true)
+                        .enhancementLayerSpatialResamplingFilter(true)
+                        .disableResidual(true)
+                        .vdrBitDepth(12)
+                        .build()))
+            .rpuPlacement(DolbyVisionRpuPlacement.AFTER_OWN_PICTURE)
+            .enhancementLayer(DolbyVisionEnhancementLayer.FEL)
+            .rpuContentLightLevel(Optional.of(new ContentLightLevel(1_000, 400)))
+            .build();
+    var display =
+        MasteringDisplayColorVolume.builder()
+            .red(new ChromaticityCoordinates(34_000, 16_000))
+            .green(new ChromaticityCoordinates(13_250, 34_500))
+            .blue(new ChromaticityCoordinates(7_500, 3_000))
+            .whitePoint(new ChromaticityCoordinates(15_635, 16_450))
+            .maxLuminance(10_000_000)
+            .minLuminance(50)
+            .build();
+    var chosen =
+        video()
+            .codec(Optional.of("hevc"))
+            .dynamicRange(
+                Optional.of(
+                    new VideoDynamicRange(CompatibleBase.PQ, Presence.PRESENT, dolbyVision)))
+            .containerCropping(
+                Optional.of(
+                    ContainerCropping.builder().top(138).bottom(140).left(2).right(4).build()))
+            .masteringDisplay(Optional.of(display))
+            .contentLightLevel(Optional.of(new ContentLightLevel(998, 203)))
+            .maximumFrameRate(Optional.of(new Fraction(24_000, 1_001)))
+            .videoProperties(
+                Optional.of(VideoStreamProperties.builder().firstFramesRead(true).build()))
+            .build();
+    var published =
+        outcomeBuilder()
+            .streams(List.of(chosen))
+            .chosenVideoStream(Optional.of(new ChosenVideoStream(0, declaredFilmRate())))
+            .build();
+
+    repository()
+        .publish(
+            ProbePublication.builder()
+                .mediaFileId(mediaFileId)
+                .snapshot(PLAYBACK_FACTS_SNAPSHOT)
+                .probeVersion(ProbeVersion.FIRST_TO_REPORT_MAXIMUM_FRAME_RATE_AND_RPU_FACTS)
+                .outcome(published)
+                .build());
+
+    assertThat(storedOutcome(mediaFileId).streams()).isEqualTo(published.streams());
+  }
+
+  @ParameterizedTest(name = "{0}")
+  @MethodSource("singleVideoFlags")
+  @DisplayName("Should read only the video flag back when a version 5 outcome sets one")
+  default void shouldReadOnlyTheVideoFlagBackWhenAVersion5OutcomeSetsOne(
+      String flag, StreamInfo chosen) {
+    var mediaFileId = createMediaFile();
+    var published =
+        outcomeBuilder()
+            .streams(List.of(chosen))
+            .chosenVideoStream(Optional.of(new ChosenVideoStream(0, declaredFilmRate())))
+            .build();
+
+    repository()
+        .publish(
+            ProbePublication.builder()
+                .mediaFileId(mediaFileId)
+                .snapshot(PLAYBACK_FACTS_SNAPSHOT)
+                .probeVersion(ProbeVersion.FIRST_TO_REPORT_FRAME_FACTS)
+                .outcome(published)
+                .build());
+
+    assertThat(storedOutcome(mediaFileId).streams()).as(flag).isEqualTo(published.streams());
+  }
+
+  static Stream<Arguments> singleVideoFlags() {
+    return Stream.of(
+        Arguments.of(
+            "first_frames_read",
+            videoWith(VideoStreamProperties.builder().firstFramesRead(true).build())),
+        Arguments.of(
+            "mastering_display_omitted",
+            videoWith(VideoStreamProperties.builder().masteringDisplayOmitted(true).build())),
+        Arguments.of(
+            "content_light_level_omitted",
+            videoWith(VideoStreamProperties.builder().contentLightLevelOmitted(true).build())),
+        Arguments.of(
+            "dolby_vision_base_layer",
+            videoWith(DolbyVisionConfiguration.builder().baseLayer(true).build())),
+        Arguments.of(
+            "dolby_vision_enhancement_layer",
+            videoWith(DolbyVisionConfiguration.builder().enhancementLayer(true).build())),
+        Arguments.of(
+            "dolby_vision_rpu", videoWith(DolbyVisionConfiguration.builder().rpu(true).build())),
+        Arguments.of(
+            "first_rpu_base_layer_full_range",
+            videoWith(rpuHeader().baseLayerFullRange(true).build())),
+        Arguments.of(
+            "first_rpu_enhancement_layer_spatial_resampling_filter",
+            videoWith(rpuHeader().enhancementLayerSpatialResamplingFilter(true).build())),
+        Arguments.of(
+            "first_rpu_disable_residual", videoWith(rpuHeader().disableResidual(true).build())));
+  }
+
+  private static StreamInfo videoWith(VideoStreamProperties properties) {
+    return video().videoProperties(Optional.of(properties)).build();
+  }
+
+  private static StreamInfo videoWith(DolbyVisionConfiguration declared) {
+    return videoWith(DolbyVision.Present.builder().declared(Optional.of(declared)).build());
+  }
+
+  private static StreamInfo videoWith(DolbyVisionRpuHeader header) {
+    return videoWith(
+        DolbyVision.Present.builder()
+            .observedRpu(Presence.PRESENT)
+            .firstRpuHeader(Optional.of(header))
+            .build());
+  }
+
+  private static StreamInfo videoWith(DolbyVision.Present dolbyVision) {
+    return video()
+        .dynamicRange(
+            Optional.of(new VideoDynamicRange(CompatibleBase.PQ, Presence.ABSENT, dolbyVision)))
+        .build();
+  }
+
+  private static DolbyVisionRpuHeader.DolbyVisionRpuHeaderBuilder rpuHeader() {
+    return DolbyVisionRpuHeader.builder().vdrBitDepth(12);
   }
 
   @ParameterizedTest
@@ -635,11 +790,7 @@ public interface ProbePlaybackFactsRepositoryContract {
   }
 
   private ProbeOutcome.Success storedOutcome(UUID mediaFileId) {
-    var outcome =
-        repository()
-            .findByMediaFileId(mediaFileId)
-            .orElseThrow()
-            .getOutcome(KeyframeKnowledge.NotReported::new, ChapterKnowledge.NotReported::new);
+    var outcome = repository().findByMediaFileId(mediaFileId).orElseThrow().outcome();
     assertThat(outcome).isInstanceOf(ProbeOutcome.Success.class);
     return (ProbeOutcome.Success) outcome;
   }

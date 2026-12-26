@@ -5,8 +5,7 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 import com.streamarr.server.domain.media.ItemFailureReason;
 import com.streamarr.server.domain.media.LearnedStreamEnd;
-import com.streamarr.server.domain.media.MediaFileContainerInfo;
-import com.streamarr.server.domain.media.MediaFileStreamInfo;
+import com.streamarr.server.domain.media.PersistedProbeOutcome;
 import com.streamarr.server.domain.media.ProbeVersion;
 import com.streamarr.server.domain.media.SourceFileSnapshot;
 import com.streamarr.server.domain.streaming.KeyframeKnowledge;
@@ -30,6 +29,7 @@ import com.streamarr.server.fakes.FakeLearnedStreamEndRepository;
 import com.streamarr.server.fakes.FakeMediaFileContainerInfoRepository;
 import com.streamarr.server.fakes.MutableClock;
 import com.streamarr.server.fakes.MutableNanoClock;
+import com.streamarr.server.fixtures.PersistedProbeFixture;
 import com.streamarr.server.properties.StreamingProperties;
 import com.streamarr.server.services.events.library.MediaFileProbeTaskRequested;
 import com.streamarr.server.services.events.subtitle.PlayableMediaFileRequestedEvent;
@@ -105,7 +105,7 @@ class PlaybackProbeServiceTest {
     @EnumSource(ProbeError.class)
     @DisplayName("Should retain the terminal failure when playback has a failed probe outcome")
     void shouldRetainTheTerminalFailureWhenPlaybackHasAFailedProbeOutcome(ProbeError reason) {
-      outcomes.store(mediaError(reason));
+      outcomes.store(mediaFileId, mediaError(reason));
 
       assertThat(service().read(mediaFileId))
           .isEqualTo(Outcome.rejected(new CreateStreamSessionRejection.ProbeFailed(reason)));
@@ -115,7 +115,7 @@ class PlaybackProbeServiceTest {
     @Test
     @DisplayName("Should supply persisted properties when playback has a successful probe outcome")
     void shouldSupplyPersistedPropertiesWhenPlaybackHasASuccessfulProbeOutcome() {
-      outcomes.store(success());
+      outcomes.store(mediaFileId, success());
 
       var probe = probeOf(service().read(mediaFileId));
 
@@ -131,7 +131,7 @@ class PlaybackProbeServiceTest {
     @DisplayName(
         "Should announce the playable media file when playback has a successful probe outcome")
     void shouldAnnounceThePlayableMediaFileWhenPlaybackHasASuccessfulProbeOutcome() {
-      outcomes.store(success());
+      outcomes.store(mediaFileId, success());
 
       service().read(mediaFileId);
 
@@ -142,7 +142,7 @@ class PlaybackProbeServiceTest {
     @Test
     @DisplayName("Should announce no playable media file when playback has a failed probe outcome")
     void shouldAnnounceNoPlayableMediaFileWhenPlaybackHasAFailedProbeOutcome() {
-      outcomes.store(mediaError(ProbeError.INVALID_MEDIA));
+      outcomes.store(mediaFileId, mediaError(ProbeError.INVALID_MEDIA));
 
       service().read(mediaFileId);
 
@@ -154,7 +154,7 @@ class PlaybackProbeServiceTest {
         "Should read a learned end time into a stream whose header states none when the end was"
             + " learned for the stored outcome's snapshot")
     void shouldReadALearnedEndTimeIntoAStreamWhoseHeaderStatesNoneWhenLearnedForTheSnapshot() {
-      outcomes.store(audioAndVideo(REQUESTED_INPUTS.snapshot(), Optional.empty()));
+      outcomes.store(mediaFileId, audioAndVideo(REQUESTED_INPUTS.snapshot(), Optional.empty()));
       learnedStreamEnds.store(learnedEnd(REQUESTED_INPUTS.snapshot(), 1, Duration.ofSeconds(20)));
 
       var probe = probeOf(service().read(mediaFileId));
@@ -171,9 +171,9 @@ class PlaybackProbeServiceTest {
         "Should keep a stream without an end time when its end was learned for another snapshot")
     void shouldKeepAStreamWithoutAnEndTimeWhenItsEndWasLearnedForAnotherSnapshot() {
       var earlierFile = new SourceFileSnapshot(999, Instant.EPOCH);
-      outcomes.store(audioAndVideo(earlierFile, Optional.empty()));
+      outcomes.store(mediaFileId, audioAndVideo(earlierFile, Optional.empty()));
       learnedStreamEnds.store(learnedEnd(earlierFile, 1, Duration.ofSeconds(20)));
-      outcomes.store(audioAndVideo(REQUESTED_INPUTS.snapshot(), Optional.empty()));
+      outcomes.store(mediaFileId, audioAndVideo(REQUESTED_INPUTS.snapshot(), Optional.empty()));
 
       var probe = probeOf(service().read(mediaFileId));
 
@@ -209,6 +209,7 @@ class PlaybackProbeServiceTest {
         "Should keep the header's end time when a job attempt learned an earlier end for the stream")
     void shouldKeepTheHeadersEndTimeWhenAJobAttemptLearnedAnEarlierEndForTheStream() {
       outcomes.store(
+          mediaFileId,
           audioAndVideo(REQUESTED_INPUTS.snapshot(), Optional.of(Duration.ofSeconds(30))));
       var stored =
           learnedStreamEnds.store(
@@ -227,6 +228,7 @@ class PlaybackProbeServiceTest {
     @DisplayName("Should keep the header's end time when no end was learned for the stream")
     void shouldKeepTheHeadersEndTimeWhenNoEndWasLearnedForTheStream() {
       outcomes.store(
+          mediaFileId,
           audioAndVideo(REQUESTED_INPUTS.snapshot(), Optional.of(Duration.ofSeconds(30))));
       learnedStreamEnds.store(learnedEnd(REQUESTED_INPUTS.snapshot(), 0, Duration.ofSeconds(14)));
 
@@ -239,17 +241,19 @@ class PlaybackProbeServiceTest {
     }
 
     @Test
-    @DisplayName("Should keep playing a file's earlier outcome until its new outcome is stored")
-    void shouldKeepPlayingAFilesEarlierOutcomeUntilItsNewOutcomeIsStored() {
+    @DisplayName(
+        "Should keep playing a file's earlier outcome when its new outcome is not stored yet")
+    void shouldKeepPlayingAFilesEarlierOutcomeWhenItsNewOutcomeIsNotStoredYet() {
       var snapshot = REQUESTED_INPUTS.snapshot();
       var earlierVersion = 1;
       outcomes.store(
-          MediaFileContainerInfo.builder()
-              .mediaFileId(mediaFileId)
+          mediaFileId,
+          PersistedProbeOutcome.builder()
               .snapshot(snapshot)
               .probeVersion(earlierVersion)
-              .container(ProbeContainer.builder().build())
-              .streams(List.of(videoStream("h264")))
+              .outcome(
+                  PersistedProbeFixture.successOf(
+                      ProbeContainer.builder().build(), videoStream("h264")))
               .build());
       outcomes.trySaveProbeRequest(mediaFileId, REQUESTED_INPUTS);
       var service = service();
@@ -291,7 +295,7 @@ class PlaybackProbeServiceTest {
       probeRequested.get(10, TimeUnit.SECONDS);
 
       elapse(Duration.ofSeconds(3));
-      outcomes.store(success());
+      outcomes.store(mediaFileId, success());
       attemptEnds.signalEnd(mediaFileId);
 
       assertThat(probeOf(playback.get(10, TimeUnit.SECONDS)).videoCodec()).isEqualTo("h264");
@@ -315,7 +319,7 @@ class PlaybackProbeServiceTest {
       clock.advance(Duration.ofHours(-1));
       nanoClock.advance(Duration.ofSeconds(2));
       try (var _ = claims.claimed(mediaFileId)) {
-        outcomes.store(success());
+        outcomes.store(mediaFileId, success());
         attemptEnds.signalEnd(mediaFileId);
         playback.get(10, TimeUnit.SECONDS);
       }
@@ -336,7 +340,7 @@ class PlaybackProbeServiceTest {
       elapse(Duration.ofSeconds(2));
       try (var _ = claims.claimed(mediaFileId)) {
         elapse(Duration.ofSeconds(5));
-        outcomes.store(success());
+        outcomes.store(mediaFileId, success());
         attemptEnds.signalEnd(mediaFileId);
         playback.get(10, TimeUnit.SECONDS);
       }
@@ -353,7 +357,7 @@ class PlaybackProbeServiceTest {
       var playback = readInBackground(service());
       probeRequested.get(10, TimeUnit.SECONDS);
 
-      outcomes.store(mediaError(ProbeError.NO_VIDEO_STREAM));
+      outcomes.store(mediaFileId, mediaError(ProbeError.NO_VIDEO_STREAM));
       attemptEnds.signalEnd(mediaFileId);
 
       assertThat(playback.get(10, TimeUnit.SECONDS))
@@ -405,7 +409,7 @@ class PlaybackProbeServiceTest {
         throws Exception {
       // The outcome arrives and the limit passes after the wait first reads the stored outcome.
       onNextProbeStateRead.set(() -> {
-        outcomes.store(success());
+        outcomes.store(mediaFileId, success());
         nanoClock.advance(WAIT_LIMIT);
       });
 
@@ -425,7 +429,7 @@ class PlaybackProbeServiceTest {
                   StreamingProperties.builder().probeWaitLimit(Duration.ofMillis(1)).build())
               .build();
       // The outcome arrives after the wait first reads the stored outcome, and no end follows.
-      onNextProbeStateRead.set(() -> outcomes.store(success()));
+      onNextProbeStateRead.set(() -> outcomes.store(mediaFileId, success()));
 
       var playback = readInBackground(service).get(10, TimeUnit.SECONDS);
 
@@ -506,7 +510,7 @@ class PlaybackProbeServiceTest {
       var playback = readInBackground(service());
       probeRequested.get(10, TimeUnit.SECONDS);
 
-      outcomes.store(success());
+      outcomes.store(mediaFileId, success());
       attemptEnds.signalEnd(mediaFileId);
 
       assertThat(probeOf(playback.get(10, TimeUnit.SECONDS)).videoCodec()).isEqualTo("h264");
@@ -577,7 +581,7 @@ class PlaybackProbeServiceTest {
       var secondViewer = readInBackground(service);
       secondViewerRequested.get(10, TimeUnit.SECONDS);
 
-      outcomes.store(success());
+      outcomes.store(mediaFileId, success());
       attemptEnds.signalEnd(mediaFileId);
 
       assertThat(probeOf(firstViewer.get(10, TimeUnit.SECONDS)).videoCodec()).isEqualTo("h264");
@@ -668,37 +672,34 @@ class PlaybackProbeServiceTest {
     return outcomes.findProbeStates(List.of(mediaFileId)).getFirst();
   }
 
-  private MediaFileContainerInfo success() {
-    return MediaFileContainerInfo.builder()
-        .mediaFileId(mediaFileId)
-        .snapshot(REQUESTED_INPUTS.snapshot())
+  private static PersistedProbeOutcome success() {
+    return outcomeOf(
+        REQUESTED_INPUTS.snapshot(),
+        PersistedProbeFixture.successOf(
+            container(),
+            videoStream("h264").toBuilder()
+                .width(OptionalInt.of(1920))
+                .height(OptionalInt.of(1080))
+                .build()));
+  }
+
+  private static PersistedProbeOutcome mediaError(ProbeError reason) {
+    return outcomeOf(REQUESTED_INPUTS.snapshot(), new ProbeOutcome.Failure(reason));
+  }
+
+  private static PersistedProbeOutcome outcomeOf(
+      SourceFileSnapshot snapshot, ProbeOutcome outcome) {
+    return PersistedProbeOutcome.builder()
+        .snapshot(snapshot)
         .probeVersion(ProbeVersion.CURRENT)
-        .container(
-            ProbeContainer.builder()
-                .duration(Optional.of(Duration.ofSeconds(73)))
-                .bitrate(OptionalLong.of(4_000_000))
-                .build())
-        .streams(
-            List.of(
-                MediaFileStreamInfo.builder().stream(
-                        mediaFileId,
-                        StreamInfo.builder()
-                            .index(0)
-                            .codecType("video")
-                            .codec(Optional.of("h264"))
-                            .width(OptionalInt.of(1920))
-                            .height(OptionalInt.of(1080))
-                            .build())
-                    .build()))
+        .outcome(outcome)
         .build();
   }
 
-  private MediaFileContainerInfo mediaError(ProbeError reason) {
-    return MediaFileContainerInfo.builder()
-        .mediaFileId(mediaFileId)
-        .snapshot(REQUESTED_INPUTS.snapshot())
-        .probeVersion(ProbeVersion.CURRENT)
-        .probeError(reason)
+  private static ProbeContainer container() {
+    return ProbeContainer.builder()
+        .duration(Optional.of(Duration.ofSeconds(73)))
+        .bitrate(OptionalLong.of(4_000_000))
         .build();
   }
 
@@ -713,30 +714,19 @@ class PlaybackProbeServiceTest {
 
   // An outcome of the snapshot: a video stream, and an audio stream at index 1 whose header states
   // the given end time.
-  private MediaFileContainerInfo audioAndVideo(
+  private static PersistedProbeOutcome audioAndVideo(
       SourceFileSnapshot snapshot, Optional<Duration> audioEnd) {
-    return MediaFileContainerInfo.builder()
-        .mediaFileId(mediaFileId)
-        .snapshot(snapshot)
-        .probeVersion(ProbeVersion.CURRENT)
-        .container(
-            ProbeContainer.builder()
-                .duration(Optional.of(Duration.ofSeconds(73)))
-                .bitrate(OptionalLong.of(4_000_000))
-                .build())
-        .streams(
-            List.of(
-                videoStream("h264"),
-                MediaFileStreamInfo.builder().stream(
-                        mediaFileId,
-                        StreamInfo.builder()
-                            .index(1)
-                            .codecType("audio")
-                            .codec(Optional.of("aac"))
-                            .endTime(audioEnd)
-                            .build())
-                    .build()))
-        .build();
+    return outcomeOf(
+        snapshot,
+        PersistedProbeFixture.successOf(
+            container(),
+            videoStream("h264"),
+            StreamInfo.builder()
+                .index(1)
+                .codecType("audio")
+                .codec(Optional.of("aac"))
+                .endTime(audioEnd)
+                .build()));
   }
 
   // The outcome that a probe of the requested snapshot publishes for a file without a keyframe
@@ -800,11 +790,8 @@ class PlaybackProbeServiceTest {
     assertThat(published).isTrue();
   }
 
-  private MediaFileStreamInfo videoStream(String codec) {
-    return MediaFileStreamInfo.builder().stream(
-            mediaFileId,
-            StreamInfo.builder().index(0).codecType("video").codec(Optional.of(codec)).build())
-        .build();
+  private static StreamInfo videoStream(String codec) {
+    return StreamInfo.builder().index(0).codecType("video").codec(Optional.of(codec)).build();
   }
 
   private static Outcome<MediaProbe, CreateStreamSessionRejection> notReady() {

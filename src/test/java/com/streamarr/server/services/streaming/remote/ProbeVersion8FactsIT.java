@@ -12,12 +12,10 @@ import com.streamarr.server.domain.media.MediaFileStatus;
 import com.streamarr.server.domain.media.Movie;
 import com.streamarr.server.domain.media.ProbeVersion;
 import com.streamarr.server.domain.media.SourceFileSnapshot;
-import com.streamarr.server.domain.streaming.ChapterKnowledge;
 import com.streamarr.server.domain.streaming.ContentLightLevel;
 import com.streamarr.server.domain.streaming.DolbyVision;
 import com.streamarr.server.domain.streaming.DolbyVisionEnhancementLayer;
 import com.streamarr.server.domain.streaming.Fraction;
-import com.streamarr.server.domain.streaming.KeyframeKnowledge;
 import com.streamarr.server.domain.streaming.ProbeExecutionRequest;
 import com.streamarr.server.domain.streaming.ProbeOutcome;
 import com.streamarr.server.domain.streaming.ProbePriority;
@@ -111,11 +109,7 @@ class ProbeVersion8FactsIT extends AbstractIntegrationTest {
   }
 
   private List<StreamInfo> storedStreams(MediaFile file) {
-    var stored =
-        containerInfoRepository
-            .findByMediaFileId(file.getId())
-            .orElseThrow()
-            .getOutcome(KeyframeKnowledge.NotReported::new, ChapterKnowledge.NotReported::new);
+    var stored = containerInfoRepository.findByMediaFileId(file.getId()).orElseThrow().outcome();
     assertThat(stored).isInstanceOf(ProbeOutcome.Success.class);
     return ((ProbeOutcome.Success) stored).streams();
   }

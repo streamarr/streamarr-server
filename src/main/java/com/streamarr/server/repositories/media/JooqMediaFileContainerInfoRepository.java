@@ -8,19 +8,26 @@ import static com.streamarr.server.jooq.generated.tables.MediaFileMeasuredStream
 import static com.streamarr.server.jooq.generated.tables.MediaFileProbeTaskRequest.MEDIA_FILE_PROBE_TASK_REQUEST;
 import static com.streamarr.server.jooq.generated.tables.MediaFileStreamInfo.MEDIA_FILE_STREAM_INFO;
 import static com.streamarr.server.jooq.generated.tables.MediaFileStreamMeasurement.MEDIA_FILE_STREAM_MEASUREMENT;
+import static com.streamarr.server.repositories.media.NullableColumns.toDuration;
+import static com.streamarr.server.repositories.media.NullableColumns.toOptionalDouble;
+import static com.streamarr.server.repositories.media.NullableColumns.toOptionalInt;
+import static com.streamarr.server.repositories.media.NullableColumns.toOptionalLong;
 import static com.streamarr.server.repositories.media.StoredOutcomeConditions.snapshotMatches;
 
 import com.streamarr.server.domain.media.ItemFailureReason;
+import com.streamarr.server.domain.media.PersistedProbeOutcome;
 import com.streamarr.server.domain.media.ProbeVersion;
 import com.streamarr.server.domain.media.SourceFileSnapshot;
 import com.streamarr.server.domain.streaming.Chapter;
 import com.streamarr.server.domain.streaming.ChapterKnowledge;
+import com.streamarr.server.domain.streaming.ContradictoryDynamicRangeException;
 import com.streamarr.server.domain.streaming.KeyframeKnowledge;
 import com.streamarr.server.domain.streaming.KeyframePacketScanReason;
 import com.streamarr.server.domain.streaming.KeyframePositionSource;
 import com.streamarr.server.domain.streaming.KeyframePositions;
 import com.streamarr.server.domain.streaming.KeyframesUnavailableReason;
 import com.streamarr.server.domain.streaming.MeasuredStream;
+import com.streamarr.server.domain.streaming.ProbeContainer;
 import com.streamarr.server.domain.streaming.ProbeError;
 import com.streamarr.server.domain.streaming.ProbeOutcome;
 import com.streamarr.server.domain.streaming.StreamInfo;
@@ -54,20 +61,108 @@ import org.jooq.Record;
 import org.jooq.Record1;
 import org.jooq.SelectConditionStep;
 import org.jooq.impl.DSL;
+import org.springframework.stereotype.Repository;
+import org.springframework.transaction.annotation.Isolation;
 import org.springframework.transaction.annotation.Propagation;
 import org.springframework.transaction.annotation.Transactional;
 
-public class MediaFileContainerInfoRepositoryCustomImpl
-    implements MediaFileContainerInfoRepositoryCustom {
+@Repository
+public class JooqMediaFileContainerInfoRepository implements MediaFileContainerInfoRepository {
 
   private final DSLContext dsl;
   private final StreamMeasurementRows measurementRows;
   private final ScannedStreamEndRows scannedStreamEndRows;
 
-  public MediaFileContainerInfoRepositoryCustomImpl(DSLContext dsl) {
+  public JooqMediaFileContainerInfoRepository(DSLContext dsl) {
     this.dsl = dsl;
     this.measurementRows = new StreamMeasurementRows(dsl);
     this.scannedStreamEndRows = new ScannedStreamEndRows(dsl);
+  }
+
+  @Override
+  // Repeatable read gives every statement one snapshot, so a publication between them cannot pair
+  // one outcome with another's keyframes. A malformed row must not mark the caller's transaction
+  // rollback-only.
+  @Transactional(
+      readOnly = true,
+      isolation = Isolation.REPEATABLE_READ,
+      noRollbackFor = {
+        MalformedKeyframePositionsException.class,
+        ContradictoryDynamicRangeException.class
+      })
+  public Optional<PersistedProbeOutcome> findByMediaFileId(UUID mediaFileId) {
+    // One statement, so the outcome keeps its own streams in a transaction with a weaker isolation.
+    var rows =
+        dsl.select(MEDIA_FILE_CONTAINER_INFO.fields())
+            .select(MEDIA_FILE_STREAM_INFO.fields())
+            .from(MEDIA_FILE_CONTAINER_INFO)
+            .leftJoin(MEDIA_FILE_STREAM_INFO)
+            .on(MEDIA_FILE_STREAM_INFO.MEDIA_FILE_ID.eq(MEDIA_FILE_CONTAINER_INFO.MEDIA_FILE_ID))
+            .where(MEDIA_FILE_CONTAINER_INFO.MEDIA_FILE_ID.eq(mediaFileId))
+            .orderBy(MEDIA_FILE_STREAM_INFO.STREAM_INDEX)
+            .fetch();
+    if (rows.isEmpty()) {
+      return Optional.empty();
+    }
+
+    var streams =
+        rows.into(MEDIA_FILE_STREAM_INFO).stream()
+            .filter(stream -> stream.getStreamIndex() != null)
+            .map(JooqMediaFileContainerInfoRepository::toStreamInfo)
+            .toList();
+    return Optional.of(
+        toPersistedProbeOutcome(rows.getFirst().into(MEDIA_FILE_CONTAINER_INFO), streams));
+  }
+
+  private PersistedProbeOutcome toPersistedProbeOutcome(
+      MediaFileContainerInfoRecord row, List<StreamInfo> streams) {
+    return PersistedProbeOutcome.builder()
+        .snapshot(
+            new SourceFileSnapshot(
+                row.getSourceSize(),
+                Instant.ofEpochSecond(
+                    row.getSourceModifiedEpochSecond(), row.getSourceModifiedNanos())))
+        .probeVersion(row.getProbeVersion())
+        .outcome(toProbeOutcome(row, streams))
+        .build();
+  }
+
+  private ProbeOutcome toProbeOutcome(MediaFileContainerInfoRecord row, List<StreamInfo> streams) {
+    if (row.getProbeError() != null) {
+      return new ProbeOutcome.Failure(ProbeError.valueOf(row.getProbeError()));
+    }
+
+    var mediaFileId = row.getMediaFileId();
+    return ProbeOutcome.Success.builder()
+        .container(toContainer(row))
+        .streams(streams)
+        .keyframes(findKeyframeKnowledge(mediaFileId).orElseThrow())
+        .streamTitlesOmitted(Optional.ofNullable(row.getStreamTitlesOmitted()))
+        .chosenVideoStream(ChosenVideoStreamRow.read(row))
+        .streamMeasurements(findDecodableStreamMeasurements(mediaFileId))
+        .build();
+  }
+
+  private ProbeContainer toContainer(MediaFileContainerInfoRecord row) {
+    var mediaFileId = row.getMediaFileId();
+    return ProbeContainer.builder()
+        .format(Optional.ofNullable(row.getFormat()))
+        .duration(toDuration(row.getDurationSeconds(), row.getDurationNanos()))
+        .bitrate(toOptionalLong(row.getTotalBitrate()))
+        .chapters(
+            findChapterKnowledge(List.of(mediaFileId))
+                .getOrDefault(mediaFileId, new ChapterKnowledge.NotReported()))
+        .majorBrand(Optional.ofNullable(row.getMajorBrand()))
+        .build();
+  }
+
+  // A malformed measurement leaves the copy on its unmeasured cost, and the outcome stays usable.
+  private Optional<StreamMeasurements> findDecodableStreamMeasurements(UUID mediaFileId) {
+    try {
+      return findStreamMeasurements(mediaFileId);
+    } catch (MalformedStreamMeasurementException _) {
+      return Optional.empty();
+    }
   }
 
   @Override
@@ -276,7 +371,7 @@ public class MediaFileContainerInfoRepositoryCustomImpl
         .leftJoin(MEDIA_FILE_CONTAINER_INFO)
         .on(MEDIA_FILE_CONTAINER_INFO.MEDIA_FILE_ID.eq(MEDIA_FILE.ID))
         .where(MEDIA_FILE.ID.eq(DSL.any(mediaFileIds.toArray(UUID[]::new))))
-        .fetch(MediaFileContainerInfoRepositoryCustomImpl::toProbeState);
+        .fetch(JooqMediaFileContainerInfoRepository::toProbeState);
   }
 
   @Override
@@ -288,9 +383,6 @@ public class MediaFileContainerInfoRepositoryCustomImpl
   }
 
   @Override
-  // A read changes nothing, so a malformed row must not mark the caller's transaction
-  // rollback-only.
-  @Transactional(readOnly = true, noRollbackFor = MalformedKeyframePositionsException.class)
   public Optional<KeyframeKnowledge> findKeyframeKnowledge(UUID mediaFileId) {
     return dsl.select(
             MEDIA_FILE_CONTAINER_INFO.KEYFRAME_STATUS,
@@ -306,7 +398,7 @@ public class MediaFileContainerInfoRepositoryCustomImpl
         .leftJoin(MEDIA_FILE_KEYFRAME_POSITIONS)
         .on(MEDIA_FILE_KEYFRAME_POSITIONS.MEDIA_FILE_ID.eq(MEDIA_FILE_CONTAINER_INFO.MEDIA_FILE_ID))
         .where(MEDIA_FILE_CONTAINER_INFO.MEDIA_FILE_ID.eq(mediaFileId))
-        .fetchOptional(MediaFileContainerInfoRepositoryCustomImpl::toKeyframeKnowledge);
+        .fetchOptional(JooqMediaFileContainerInfoRepository::toKeyframeKnowledge);
   }
 
   private static KeyframeKnowledge toKeyframeKnowledge(Record row) {
@@ -357,7 +449,6 @@ public class MediaFileContainerInfoRepositoryCustomImpl
   }
 
   @Override
-  @Transactional(readOnly = true)
   public Map<UUID, ChapterKnowledge> findChapterKnowledge(Collection<UUID> mediaFileIds) {
     // One statement reads each outcome's status with its chapters, so a publication between two
     // reads cannot pair one outcome's status with another outcome's chapters.
@@ -419,18 +510,7 @@ public class MediaFileContainerInfoRepositoryCustomImpl
         .build();
   }
 
-  private static Optional<Duration> toDuration(Long seconds, Integer nanos) {
-    if (seconds == null) {
-      return Optional.empty();
-    }
-
-    return Optional.of(Duration.ofSeconds(seconds, nanos));
-  }
-
   @Override
-  // A read changes nothing, so a malformed row must not mark the caller's transaction
-  // rollback-only.
-  @Transactional(readOnly = true, noRollbackFor = MalformedStreamMeasurementException.class)
   public Optional<StreamMeasurements> findStreamMeasurements(UUID mediaFileId) {
     var measurement = MEDIA_FILE_STREAM_MEASUREMENT;
     var rows =
@@ -509,7 +589,7 @@ public class MediaFileContainerInfoRepositoryCustomImpl
         .from(MEDIA_FILE_PROBE_TASK_REQUEST)
         .where(MEDIA_FILE_PROBE_TASK_REQUEST.MEDIA_FILE_ID.eq(mediaFileId))
         .fetchOptional()
-        .flatMap(MediaFileContainerInfoRepositoryCustomImpl::toRequestedInputs);
+        .flatMap(JooqMediaFileContainerInfoRepository::toRequestedInputs);
   }
 
   private void clearFailure(UUID mediaFileId, Condition condition) {
@@ -722,7 +802,7 @@ public class MediaFileContainerInfoRepositoryCustomImpl
         .filter(row ->
             ProbeVersion.isOnCurrentKeyframeTimeline(
                 row.get(MEDIA_FILE_CONTAINER_INFO.PROBE_VERSION)))
-        .flatMap(MediaFileContainerInfoRepositoryCustomImpl::decodablePositions);
+        .flatMap(JooqMediaFileContainerInfoRepository::decodablePositions);
   }
 
   private static Optional<KeyframePositions> decodablePositions(Record row) {
@@ -828,5 +908,23 @@ public class MediaFileContainerInfoRepositoryCustomImpl
     row.setIsForced(stream.forcedDisposition());
     StreamPlaybackFactsRow.set(row, stream);
     return row;
+  }
+
+  private static StreamInfo toStreamInfo(MediaFileStreamInfoRecord row) {
+    var stream =
+        StreamInfo.builder()
+            .index(row.getStreamIndex())
+            .codecType(row.getCodecType())
+            .codec(Optional.ofNullable(row.getCodec()))
+            .width(toOptionalInt(row.getWidth()))
+            .height(toOptionalInt(row.getHeight()))
+            .framerate(toOptionalDouble(row.getFramerate()))
+            .channels(toOptionalInt(row.getChannels()))
+            .bitrate(toOptionalLong(row.getBitrate()))
+            .language(Optional.ofNullable(row.getLanguage()))
+            .isDefault(row.getIsDefault())
+            .forcedDisposition(row.getIsForced());
+    StreamPlaybackFactsRow.read(row, stream);
+    return stream.build();
   }
 }

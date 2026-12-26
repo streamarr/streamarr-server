@@ -6,8 +6,6 @@ import static com.streamarr.server.fixtures.ClientCapabilityDeclarationFixture.h
 import static com.streamarr.server.fixtures.ProbeFixture.audioStreamBuilder;
 import static org.assertj.core.api.Assertions.assertThat;
 
-import com.streamarr.server.domain.media.MediaFileStreamId;
-import com.streamarr.server.domain.media.MediaFileStreamInfo;
 import com.streamarr.server.domain.streaming.ClientCapabilityDeclaration;
 import com.streamarr.server.domain.streaming.CompatibleBase;
 import com.streamarr.server.domain.streaming.DecisionReason;
@@ -44,7 +42,6 @@ import java.util.List;
 import java.util.Optional;
 import java.util.OptionalInt;
 import java.util.OptionalLong;
-import java.util.UUID;
 import java.util.stream.Stream;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Tag;
@@ -468,24 +465,23 @@ class TranscodeDecisionDirectPlayTest {
         .build();
   }
 
-  // ADR 0114: the stored forced disposition stays as probed, and the title's forced word still
-  // marks the track when the server reads the stored row.
+  // ADR 0114: the forced disposition stays as probed, and the title's forced word still marks the
+  // track.
   @Test
   @DisplayName(
-      "Should refuse direct play when only a stored image track's title says forced in the audio's"
+      "Should refuse direct play when only an image track's title says forced in the audio's"
           + " language")
-  void shouldRefuseDirectPlayWhenOnlyAStoredImageTracksTitleSaysForcedInTheAudiosLanguage() {
-    var stored =
-        MediaFileStreamInfo.builder()
-            .id(new MediaFileStreamId(UUID.randomUUID(), 1))
+  void shouldRefuseDirectPlayWhenOnlyAnImageTracksTitleSaysForcedInTheAudiosLanguage() {
+    var subtitle =
+        StreamInfo.builder()
+            .index(1)
             .codecType("subtitle")
-            .codec("hdmv_pgs_subtitle")
-            .language("eng")
-            .isForced(false)
-            .title("Forced")
-            .captionData(Presence.UNSPECIFIED)
+            .codec(Optional.of("hdmv_pgs_subtitle"))
+            .language(Optional.of("eng"))
+            .forcedDisposition(false)
+            .title(Optional.of("Forced"))
             .build();
-    var source = h264Source().streams(List.of(aac("eng"), stored.toStreamInfo())).build();
+    var source = h264Source().streams(List.of(aac("eng"), subtitle)).build();
     var request =
         request().capabilityDeclaration(selectingDeclarationListing(SourceContainer.MATROSKA));
 

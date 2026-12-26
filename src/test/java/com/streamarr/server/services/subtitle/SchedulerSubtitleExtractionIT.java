@@ -24,8 +24,8 @@ import com.streamarr.server.config.ProbeSchedulingConfiguration;
 import com.streamarr.server.config.SchedulerOverridesFactory;
 import com.streamarr.server.config.SubtitleExtractionScheduler;
 import com.streamarr.server.domain.media.MediaFile;
-import com.streamarr.server.domain.media.MediaFileContainerInfo;
 import com.streamarr.server.domain.media.MediaFileStatus;
+import com.streamarr.server.domain.media.PersistedProbeOutcome;
 import com.streamarr.server.domain.media.SourceFileSnapshot;
 import com.streamarr.server.domain.subtitle.SubtitleExtraction;
 import com.streamarr.server.domain.subtitle.SubtitleExtractionFailureReason;
@@ -243,7 +243,7 @@ class SchedulerSubtitleExtractionIT extends AbstractIntegrationTest {
     awaitProbeRequestsCounted(requestsBefore + 1);
     assertThat(probeRequestsCounted("requested")).isEqualTo(requestedBefore + 1);
     assertThat(outcomes.findByMediaFileId(file.mediaFileId()))
-        .map(MediaFileContainerInfo::getSnapshot)
+        .map(PersistedProbeOutcome::snapshot)
         .contains(reprobed);
     assertThat(scheduledExtractions()).isEqualTo(1);
   }

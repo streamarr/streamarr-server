@@ -12,7 +12,6 @@ import com.github.kagkarlsson.scheduler.SchedulerClient;
 import com.github.kagkarlsson.scheduler.task.TaskInstanceId;
 import com.streamarr.server.AbstractIntegrationTest;
 import com.streamarr.server.domain.media.MediaFile;
-import com.streamarr.server.domain.media.MediaFileContainerInfo;
 import com.streamarr.server.domain.media.MediaFileStatus;
 import com.streamarr.server.domain.media.ProbeVersion;
 import com.streamarr.server.domain.media.SourceFileSnapshot;
@@ -39,7 +38,6 @@ import com.streamarr.server.domain.task.ProbeTaskRequest;
 import com.streamarr.server.fakes.FakeSegmentStore;
 import com.streamarr.server.fakes.FakeTranscodeExecutor;
 import com.streamarr.server.fixtures.LibraryFixtureCreator;
-import com.streamarr.server.fixtures.PersistedProbeFixture;
 import com.streamarr.server.fixtures.ProbeFixture;
 import com.streamarr.server.repositories.LibraryRepository;
 import com.streamarr.server.repositories.media.MediaFileContainerInfoRepository;
@@ -59,7 +57,6 @@ import com.streamarr.server.services.streaming.playlist.HlsPlaylistService;
 import com.streamarr.server.services.streaming.probe.FfprobeService;
 import com.streamarr.server.services.streaming.segment.SegmentNames;
 import io.micrometer.core.instrument.MeterRegistry;
-import jakarta.persistence.EntityManager;
 import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
@@ -80,8 +77,6 @@ import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.test.context.bean.override.convention.TestBean;
-import org.springframework.transaction.PlatformTransactionManager;
-import org.springframework.transaction.support.TransactionTemplate;
 
 @Tag("IntegrationTest")
 @DisplayName("Stream Session Service Integration Tests")
@@ -96,8 +91,6 @@ class StreamSessionServiceIT extends AbstractIntegrationTest {
   @Autowired private LibraryRepository libraryRepository;
   @Autowired private JdbcTemplate jdbc;
   @Autowired private SchedulerClient client;
-  @Autowired private EntityManager entityManager;
-  @Autowired private PlatformTransactionManager transactionManager;
   @Autowired private ApplicationEventPublisher eventPublisher;
   @Autowired private MeterRegistry meterRegistry;
 
@@ -212,15 +205,7 @@ class StreamSessionServiceIT extends AbstractIntegrationTest {
   @Test
   @DisplayName("Should preserve the terminal probe error when playback is requested again")
   void shouldPreserveTheTerminalProbeErrorWhenPlaybackIsRequestedAgain() {
-    var row =
-        MediaFileContainerInfo.builder()
-            .mediaFileId(savedMediaFile.getId())
-            .snapshot(sourceSnapshot)
-            .probeVersion(ProbeVersion.CURRENT)
-            .probeError(ProbeError.INVALID_MEDIA)
-            .build();
-    new TransactionTemplate(transactionManager)
-        .executeWithoutResult(_ -> PersistedProbeFixture.storeProbe(entityManager, row));
+    storeOutcome(new ProbeOutcome.Failure(ProbeError.INVALID_MEDIA), ProbeVersion.CURRENT);
     var command =
         createStreamSessionCommand(savedMediaFile.getId(), UUID.randomUUID(), defaultOptions());
 
@@ -512,7 +497,7 @@ class StreamSessionServiceIT extends AbstractIntegrationTest {
     storeOutcome(outcome, ProbeVersion.CURRENT);
   }
 
-  private void storeOutcome(ProbeOutcome.Success outcome, int probeVersion) {
+  private void storeOutcome(ProbeOutcome outcome, int probeVersion) {
     assertThat(
             probeResults.publish(
                 ProbePublication.builder()

@@ -13,7 +13,7 @@ import com.streamarr.server.domain.task.ProbeInputs;
 import com.streamarr.server.domain.task.ProbePublication;
 import com.streamarr.server.domain.task.ProbeState;
 import com.streamarr.server.fakes.FakeFfprobeService;
-import com.streamarr.server.repositories.media.MediaFileContainerInfoRepositoryCustomImpl;
+import com.streamarr.server.repositories.media.JooqMediaFileContainerInfoRepository;
 import com.streamarr.server.services.streaming.probe.FfprobeService;
 import java.io.IOException;
 import java.sql.Connection;
@@ -186,7 +186,7 @@ class ProbeVersion10UpgradeIT extends AbstractProbeUpgradeIntegrationTest {
   private static void seedResult(
       Connection connection, ProbeUpgradeFixture.UpgradeFile file, SourceFileSnapshot snapshot) {
     var repository =
-        new MediaFileContainerInfoRepositoryCustomImpl(DSL.using(connection, SQLDialect.POSTGRES));
+        new JooqMediaFileContainerInfoRepository(DSL.using(connection, SQLDialect.POSTGRES));
     assertThat(
             repository.trySaveProbeRequest(
                 file.mediaFileId(), new ProbeInputs(snapshot, file.probeVersion())))
