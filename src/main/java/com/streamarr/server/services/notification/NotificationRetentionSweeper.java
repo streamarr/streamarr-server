@@ -14,8 +14,8 @@ import org.springframework.transaction.support.TransactionTemplate;
 
 /**
  * Deletes history older than the retention period: read news and resolved or expired requests (ADR
- * 0063 §Retention). Each batch has its own transaction. History never stops being history, so it
- * takes no lock, and two servers that sweep together delete each row once.
+ * 0063 §Retention). Each batch has its own transaction, and two servers that sweep together delete
+ * each row once.
  */
 @Slf4j
 @Component
