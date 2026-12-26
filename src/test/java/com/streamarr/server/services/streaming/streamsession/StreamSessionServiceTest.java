@@ -19,7 +19,6 @@ import static org.assertj.core.api.Assertions.catchThrowable;
 
 import com.streamarr.server.domain.media.MediaFile;
 import com.streamarr.server.domain.media.MediaFileStatus;
-import com.streamarr.server.domain.streaming.ClientCapabilityDeclaration;
 import com.streamarr.server.domain.streaming.ExecutionTargetId;
 import com.streamarr.server.domain.streaming.KeyframeKnowledge;
 import com.streamarr.server.domain.streaming.ProbeContainer;
@@ -42,11 +41,9 @@ import com.streamarr.server.fakes.FakeTranscodeExecutor;
 import com.streamarr.server.fixtures.ProbeFixture;
 import com.streamarr.server.fixtures.StreamingRigFixture;
 import com.streamarr.server.fixtures.UploadBudgetFixture;
-import com.streamarr.server.services.concurrency.MutexFactory;
 import com.streamarr.server.services.mutation.Outcome;
 import com.streamarr.server.services.streaming.CreateStreamSessionRejection;
 import com.streamarr.server.services.streaming.PlaybackSessionClose;
-import com.streamarr.server.services.streaming.delivery.SegmentDeliveryCoordinator;
 import com.streamarr.server.services.streaming.playlist.HlsPlaylistService;
 import java.io.IOException;
 import java.io.UncheckedIOException;
@@ -72,20 +69,15 @@ import org.junit.jupiter.params.provider.MethodSource;
 @DisplayName("Stream Session Service Tests")
 class StreamSessionServiceTest {
 
-  private MutexFactory<StreamSessionRegistration> sessionMutex = new MutexFactory<>();
-  private StreamSessionServiceRig rig =
-      StreamSessionServiceRig.builder().sessionMutex(sessionMutex).build();
+  private StreamSessionServiceRig rig = StreamSessionServiceRig.builder().build();
   private final FakeMediaFileRepository mediaFileRepository = rig.mediaFiles();
+  private final FakeMediaFileContainerInfoRepository probeResults = rig.probeResults();
   private final FakeTranscodeExecutor transcodeExecutor = rig.transcodeExecutor();
   private FakeSegmentStore segmentStore = rig.segmentStore();
-  private final FakeMediaFileContainerInfoRepository probeResults = rig.probeResults();
+  private final FakeRuntimeStreamSessionRegistry runtimeRegistry = rig.runtimeRegistry();
   private final FakePlaybackAuthorityGate authorityGate = rig.authorityGate();
-  private FakeRuntimeStreamSessionRegistry runtimeRegistry = rig.runtimeRegistry();
   private StreamSessionService service = rig.service();
-  private SegmentDeliveryCoordinator coordinator = rig.coordinator();
-  private ProducerLifecycleService producerLifecycle = rig.producerLifecycle();
   private JobAttemptPauser jobAttemptPauser = rig.jobAttemptPauser();
-  private ServerUploadBudget uploadBudget = rig.uploadBudget();
 
   @Test
   @DisplayName("Should reject session creation when the media file has no persisted probe outcome")
@@ -98,39 +90,6 @@ class StreamSessionServiceTest {
         .isEqualTo(Outcome.rejected(new CreateStreamSessionRejection.ProbeNotReady()));
     assertThat(service.getActiveSessionCount()).isZero();
     assertThat(transcodeExecutor.getRunningCount()).isZero();
-  }
-
-  // From then on, the methods that call the rig use the second service.
-  private StreamSessionService serviceWith(
-      FakeTranscodeExecutor executor, FakeRuntimeStreamSessionRegistry registry) {
-    rig =
-        rig.toBuilder()
-            .transcodeExecutor(executor)
-            .segmentStore(segmentStore)
-            .runtimeRegistry(registry)
-            .sessionMutex(sessionMutex)
-            .build();
-    coordinator = rig.coordinator();
-    producerLifecycle = rig.producerLifecycle();
-    jobAttemptPauser = rig.jobAttemptPauser();
-    uploadBudget = rig.uploadBudget();
-    return rig.service();
-  }
-
-  private MediaFile seedMediaFile() {
-    return rig.seedMediaFile();
-  }
-
-  private StreamSession createSession(UUID mediaFileId, UUID profileId, StreamingOptions options) {
-    return rig.createSession(mediaFileId, profileId, options);
-  }
-
-  private StreamSession createSession(UUID mediaFileId, ClientCapabilityDeclaration declaration) {
-    return rig.createSession(mediaFileId, declaration);
-  }
-
-  private Optional<StreamSession> accessSession(StreamSession session) {
-    return rig.accessSession(session);
   }
 
   @Test
@@ -224,7 +183,7 @@ class StreamSessionServiceTest {
     assertThat(transcodeExecutor.getStartedRequests()).isEmpty();
   }
 
-  static Stream<Arguments> probesWithoutAMediaSegment() {
+  private static Stream<Arguments> probesWithoutAMediaSegment() {
     var complete = ProbeFixture.completeProbe(defaultProbeBuilder().build());
     var withoutDuration =
         new ProbeOutcome.Success(
@@ -407,7 +366,7 @@ class StreamSessionServiceTest {
     assertThat(segmentStore.segmentExists(session.getRegistration(), "segment0.m4s")).isFalse();
   }
 
-  static Stream<Arguments> endsOfAnIdleSession() {
+  private static Stream<Arguments> endsOfAnIdleSession() {
     EndOfAnIdleSession retention =
         (service, registration, close) ->
             service.endSessionIfLastAccessedBefore(registration, Instant.MAX, close);
@@ -682,10 +641,6 @@ class StreamSessionServiceTest {
     assertThat(service.getActiveSessionCount()).isEqualTo(1);
   }
 
-  private void publishFirstSegmentFromTheRunningAttempt(StreamSession session) {
-    rig.publishFirstSegmentFromTheRunningAttempt(session);
-  }
-
   // Fails once, saving a stream session whose first job attempt the worker accepted and whose
   // first media segment that attempt already uploaded.
   private final class FailingAcceptedStartupSave extends FakeRuntimeStreamSessionRegistry {
@@ -747,5 +702,34 @@ class StreamSessionServiceTest {
     private List<TranscodeRequest> getAttemptedRequests() {
       return List.copyOf(attemptedRequests);
     }
+  }
+
+  // From then on, the methods that call the rig use the second service.
+  private StreamSessionService serviceWith(
+      FakeTranscodeExecutor executor, FakeRuntimeStreamSessionRegistry registry) {
+    rig =
+        rig.toBuilder()
+            .transcodeExecutor(executor)
+            .segmentStore(segmentStore)
+            .runtimeRegistry(registry)
+            .build();
+    jobAttemptPauser = rig.jobAttemptPauser();
+    return rig.service();
+  }
+
+  private MediaFile seedMediaFile() {
+    return rig.seedMediaFile();
+  }
+
+  private StreamSession createSession(UUID mediaFileId, UUID profileId, StreamingOptions options) {
+    return rig.createSession(mediaFileId, profileId, options);
+  }
+
+  private Optional<StreamSession> accessSession(StreamSession session) {
+    return rig.accessSession(session);
+  }
+
+  private void publishFirstSegmentFromTheRunningAttempt(StreamSession session) {
+    rig.publishFirstSegmentFromTheRunningAttempt(session);
   }
 }
