@@ -93,6 +93,11 @@ type Mutation {
     Profile.
     """
     sharePlaybackReport(input: SharePlaybackReportInput!): SharePlaybackReportPayload
+    """
+    Marks a playback report read for every ServerAdmin. A report that is already read keeps its first read time.
+    Requires a ServerAdmin. Every other caller gets FORBIDDEN, and so does a ServerAdmin's device-bound session.
+    """
+    markPlaybackReportRead(input: MarkPlaybackReportReadInput!): MarkPlaybackReportReadPayload
     reportStreamSessionTimeline(sessionId: ID!, positionSeconds: Int!, state: PlaybackState!): Boolean!
     "Marks an item watched for the selected Profile. A season or a series marks only its episodes with files."
     markWatched(input: MarkWatchedInput!): MarkWatchedPayload

@@ -312,6 +312,22 @@ class PlaybackReportRepositoryIT extends AbstractIntegrationTest {
   }
 
   @Test
+  @DisplayName("Should keep the first read time when a report is marked read twice")
+  void shouldKeepTheFirstReadTimeWhenAReportIsMarkedReadTwice() {
+    var read = save(reportBuilder().build());
+    var other = save(reportBuilder().build());
+    var unreadBefore = repository.countUnread();
+
+    markRead(read, SHARED_AT.plusSeconds(60));
+    markRead(read, SHARED_AT.plusSeconds(120));
+
+    assertThat(repository.findById(read).orElseThrow().readAt())
+        .contains(SHARED_AT.plusSeconds(60));
+    assertThat(repository.findById(other).orElseThrow().readAt()).isEmpty();
+    assertThat(repository.countUnread()).isEqualTo(unreadBefore - 1);
+  }
+
+  @Test
   @DisplayName("Should keep a report without its media file when the media file is removed")
   void shouldKeepAReportWithoutItsMediaFileWhenTheMediaFileIsRemoved() {
     var stored = save(reportBuilder().build());
@@ -351,6 +367,10 @@ class PlaybackReportRepositoryIT extends AbstractIntegrationTest {
 
   private UUID save(NewPlaybackReport report) {
     return transactionTemplate.execute(_ -> repository.save(report));
+  }
+
+  private void markRead(UUID reportId, Instant readAt) {
+    transactionTemplate.executeWithoutResult(_ -> repository.markRead(reportId, readAt));
   }
 
   private void storeDeclaration(UUID reportId, String document) {

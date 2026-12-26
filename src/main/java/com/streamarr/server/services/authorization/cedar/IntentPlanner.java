@@ -212,6 +212,10 @@ final class IntentPlanner {
           unitPlan(AuthorizationCheck.onServer(Action.CHANGE_IDLE_SEGMENT_RETENTION));
       case Intent.ViewActiveStreams _ ->
           unitPlan(AuthorizationCheck.onServer(Action.VIEW_ACTIVE_STREAMS));
+      case Intent.ViewPlaybackReports _ ->
+          unitPlan(AuthorizationCheck.onServer(Action.VIEW_PLAYBACK_REPORTS));
+      case Intent.MarkPlaybackReportRead _ ->
+          unitPlan(AuthorizationCheck.onServer(Action.MARK_PLAYBACK_REPORT_READ));
       case Intent.ViewNotificationRetention _ ->
           unitPlan(AuthorizationCheck.onServer(Action.VIEW_NOTIFICATION_RETENTION));
       case Intent.ChangeNotificationRetention _ ->

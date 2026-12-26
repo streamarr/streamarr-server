@@ -1,9 +1,14 @@
 package com.streamarr.server.fakes;
 
+import com.streamarr.server.domain.pagination.Position;
+import com.streamarr.server.domain.pagination.Row;
+import com.streamarr.server.domain.pagination.Seek;
+import com.streamarr.server.domain.pagination.SortValue;
 import com.streamarr.server.domain.playbackreport.NewPlaybackReport;
 import com.streamarr.server.domain.playbackreport.PlaybackReportSubmission;
 import com.streamarr.server.domain.playbackreport.StoredPlaybackReport;
 import com.streamarr.server.repositories.playbackreport.PlaybackReportRepository;
+import java.time.Instant;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
@@ -61,5 +66,29 @@ public final class FakePlaybackReportRepository implements PlaybackReportReposit
   @Override
   public Optional<StoredPlaybackReport> findById(UUID id) {
     return Optional.ofNullable(reports.get(id));
+  }
+
+  @Override
+  public List<Row<StoredPlaybackReport>> rowsBeyond(Seek seek) {
+    var rows =
+        reports.values().stream()
+            .map(report ->
+                new Row<>(
+                    report, new Position(new SortValue.OfInstant(report.sharedAt()), report.id())))
+            .toList();
+    return InMemoryKeyset.rowsBeyond(rows, seek);
+  }
+
+  @Override
+  public int countUnread() {
+    return (int) reports.values().stream().filter(report -> report.readAt().isEmpty()).count();
+  }
+
+  @Override
+  public void markRead(UUID id, Instant readAt) {
+    reports.computeIfPresent(
+        id,
+        (_, report) ->
+            report.toBuilder().readAt(report.readAt().or(() -> Optional.of(readAt))).build());
   }
 }

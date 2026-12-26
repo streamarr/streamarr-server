@@ -1,11 +1,14 @@
 package com.streamarr.server.graphql.mutation.playbackreport;
 
 import com.streamarr.server.graphql.mutation.InputPath;
+import com.streamarr.server.services.playbackreport.MarkPlaybackReportReadRejection;
 import com.streamarr.server.services.playbackreport.PlayerFigure;
 import com.streamarr.server.services.playbackreport.SharePlaybackReportRejection;
 
 /** The exhaustive mapping from each playback report rejection to its schema error type. */
 public final class PlaybackReportErrors {
+
+  private static final String INVALID_ID = "Enter a valid ID.";
 
   private PlaybackReportErrors() {}
 
@@ -27,9 +30,21 @@ public final class PlaybackReportErrors {
     };
   }
 
+  public static MarkPlaybackReportReadError toError(MarkPlaybackReportReadRejection rejection) {
+    return switch (rejection) {
+      case MarkPlaybackReportReadRejection.PlaybackReportMissing _ ->
+          new MarkPlaybackReportReadError.PlaybackReportNotFoundError(
+              "This report no longer exists.", InputPath.of("playbackReportId"));
+    };
+  }
+
   public static SharePlaybackReportError invalidShareId(String inputName) {
-    return new SharePlaybackReportError.InvalidIdError(
-        "Enter a valid ID.", InputPath.of(inputName));
+    return new SharePlaybackReportError.InvalidIdError(INVALID_ID, InputPath.of(inputName));
+  }
+
+  public static MarkPlaybackReportReadError invalidPlaybackReportId() {
+    return new MarkPlaybackReportReadError.InvalidIdError(
+        INVALID_ID, InputPath.of("playbackReportId"));
   }
 
   private static String inputField(PlayerFigure figure) {

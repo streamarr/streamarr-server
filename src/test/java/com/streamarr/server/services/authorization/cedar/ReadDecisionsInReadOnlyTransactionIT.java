@@ -108,6 +108,7 @@ class ReadDecisionsInReadOnlyTransactionIT extends AbstractIntegrationTest {
       case VIEW_ENCODER_PRESET -> new Intent.ViewEncoderPreset();
       case VIEW_IDLE_SEGMENT_RETENTION -> new Intent.ViewIdleSegmentRetention();
       case VIEW_ACTIVE_STREAMS -> new Intent.ViewActiveStreams();
+      case VIEW_PLAYBACK_REPORTS -> new Intent.ViewPlaybackReports();
       case VIEW_NOTIFICATIONS -> new Intent.ViewNotifications();
       case VIEW_NOTIFICATION_RETENTION -> new Intent.ViewNotificationRetention();
       case VIEW_SHARE_CODE_LIFETIME -> new Intent.ViewShareCodeLifetime();

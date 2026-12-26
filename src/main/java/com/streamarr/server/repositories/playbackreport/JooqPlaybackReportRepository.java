@@ -4,12 +4,17 @@ import static com.streamarr.server.jooq.generated.tables.MediaFile.MEDIA_FILE;
 import static com.streamarr.server.jooq.generated.tables.PlaybackReport.PLAYBACK_REPORT;
 import static com.streamarr.server.jooq.generated.tables.Profile.PROFILE;
 
+import com.streamarr.server.domain.pagination.Row;
+import com.streamarr.server.domain.pagination.Seek;
 import com.streamarr.server.domain.playbackreport.DecidedPlaybackMessage;
 import com.streamarr.server.domain.playbackreport.NewPlaybackReport;
 import com.streamarr.server.domain.playbackreport.PlaybackReportSubmission;
 import com.streamarr.server.domain.playbackreport.StoredPlaybackReport;
+import com.streamarr.server.repositories.Keyset;
+import java.time.Instant;
 import java.time.OffsetDateTime;
 import java.time.ZoneOffset;
+import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
 import lombok.RequiredArgsConstructor;
@@ -22,6 +27,12 @@ import org.springframework.stereotype.Repository;
 @Repository
 @RequiredArgsConstructor
 public class JooqPlaybackReportRepository implements PlaybackReportRepository {
+
+  private static final Keyset<OffsetDateTime> NEWEST_FIRST =
+      Keyset.<OffsetDateTime>builder()
+          .sortValue(PLAYBACK_REPORT.SHARED_AT)
+          .itemId(PLAYBACK_REPORT.ID)
+          .build();
 
   // Null once the media file is removed.
   private static final Field<UUID> STORED_MEDIA_FILE_ID = MEDIA_FILE.ID.as("stored_media_file_id");
@@ -61,6 +72,27 @@ public class JooqPlaybackReportRepository implements PlaybackReportRepository {
   @Override
   public Optional<StoredPlaybackReport> findById(UUID id) {
     return selectReports().where(PLAYBACK_REPORT.ID.eq(id)).fetchOptional(this::reportOf);
+  }
+
+  @Override
+  public List<Row<StoredPlaybackReport>> rowsBeyond(Seek seek) {
+    return NEWEST_FIRST
+        .rowsBeyond(selectReports(), seek)
+        .fetch(fetched -> new Row<>(reportOf(fetched), NEWEST_FIRST.rowOf(fetched).position()));
+  }
+
+  @Override
+  public int countUnread() {
+    return dsl.fetchCount(PLAYBACK_REPORT, PLAYBACK_REPORT.READ_AT.isNull());
+  }
+
+  @Override
+  public void markRead(UUID id, Instant readAt) {
+    dsl.update(PLAYBACK_REPORT)
+        .set(PLAYBACK_REPORT.READ_AT, readAt.atOffset(ZoneOffset.UTC))
+        .where(PLAYBACK_REPORT.ID.eq(id))
+        .and(PLAYBACK_REPORT.READ_AT.isNull())
+        .execute();
   }
 
   private SelectOnConditionStep<Record> selectReports() {
