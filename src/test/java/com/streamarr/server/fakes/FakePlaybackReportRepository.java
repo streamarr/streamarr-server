@@ -80,6 +80,13 @@ public final class FakePlaybackReportRepository implements PlaybackReportReposit
   }
 
   @Override
+  public int deleteSharedBefore(Instant cutoff) {
+    var before = reports.size();
+    reports.values().removeIf(report -> report.sharedAt().isBefore(cutoff));
+    return before - reports.size();
+  }
+
+  @Override
   public int countUnread() {
     return (int) reports.values().stream().filter(report -> report.readAt().isEmpty()).count();
   }

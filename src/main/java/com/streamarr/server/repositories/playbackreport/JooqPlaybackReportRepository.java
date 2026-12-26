@@ -3,6 +3,7 @@ package com.streamarr.server.repositories.playbackreport;
 import static com.streamarr.server.jooq.generated.tables.MediaFile.MEDIA_FILE;
 import static com.streamarr.server.jooq.generated.tables.PlaybackReport.PLAYBACK_REPORT;
 import static com.streamarr.server.jooq.generated.tables.Profile.PROFILE;
+import static org.jooq.impl.DSL.select;
 
 import com.streamarr.server.domain.pagination.Row;
 import com.streamarr.server.domain.pagination.Seek;
@@ -93,6 +94,17 @@ public class JooqPlaybackReportRepository implements PlaybackReportRepository {
         .where(PLAYBACK_REPORT.ID.eq(id))
         .and(PLAYBACK_REPORT.READ_AT.isNull())
         .execute();
+  }
+
+  @Override
+  public int deleteSharedBefore(Instant cutoff) {
+    var expired =
+        select(PLAYBACK_REPORT.ID)
+            .from(PLAYBACK_REPORT)
+            .where(PLAYBACK_REPORT.SHARED_AT.lt(cutoff.atOffset(ZoneOffset.UTC)))
+            .forUpdate()
+            .skipLocked();
+    return dsl.deleteFrom(PLAYBACK_REPORT).where(PLAYBACK_REPORT.ID.in(expired)).execute();
   }
 
   private SelectOnConditionStep<Record> selectReports() {

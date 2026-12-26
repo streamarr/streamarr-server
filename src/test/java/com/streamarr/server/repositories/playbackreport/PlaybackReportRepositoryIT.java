@@ -350,6 +350,23 @@ class PlaybackReportRepositoryIT extends AbstractIntegrationTest {
     assertThat(repository.findById(id)).isEmpty();
   }
 
+  @Test
+  @DisplayName("Should delete only the reports shared before the cutoff")
+  void shouldDeleteOnlyTheReportsSharedBeforeTheCutoff() {
+    // Older than every other test's reports, and never committed, so no retention sweep sees them.
+    var cutoff = Instant.parse("2001-01-01T00:00:00Z");
+    transactionTemplate.executeWithoutResult(transaction -> {
+      transaction.setRollbackOnly();
+      var before =
+          repository.save(reportBuilder().sharedAt(cutoff.minus(1, ChronoUnit.MICROS)).build());
+      var atTheCutoff = repository.save(reportBuilder().sharedAt(cutoff).build());
+
+      assertThat(repository.deleteSharedBefore(cutoff)).isEqualTo(1);
+      assertThat(repository.findById(before)).isEmpty();
+      assertThat(repository.findById(atTheCutoff)).isPresent();
+    });
+  }
+
   private NewPlaybackReport.NewPlaybackReportBuilder reportBuilder() {
     return newReportBuilder()
         .sharedAt(SHARED_AT)

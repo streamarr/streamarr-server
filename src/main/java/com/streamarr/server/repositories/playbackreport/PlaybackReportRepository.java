@@ -26,4 +26,10 @@ public interface PlaybackReportRepository {
 
   /** Marks the report read at the instant. A report that was read before keeps its first time. */
   void markRead(UUID id, Instant readAt);
+
+  /**
+   * Deletes the reports shared before the cutoff and answers how many. It leaves out a report that
+   * another transaction has locked, so it never waits.
+   */
+  int deleteSharedBefore(Instant cutoff);
 }
