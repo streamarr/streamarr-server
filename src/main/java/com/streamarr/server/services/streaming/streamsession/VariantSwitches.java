@@ -13,7 +13,8 @@ final class VariantSwitches {
   private final AtomicReference<VariantSwitchState> state = new AtomicReference<>();
   private final AtomicReference<PlaylistPlace> playlistPlace = new AtomicReference<>();
 
-  private record PlaylistPlace(String holder, PlaceEnd end) {}
+  /** The place is vacant from when the started variant stops for another one until that starts. */
+  private record PlaylistPlace(String started, boolean vacant, PlaceEnd end) {}
 
   /** The media-segment request that ends the place, after which a switch may stop its holder. */
   private enum PlaceEnd {
@@ -42,7 +43,16 @@ final class VariantSwitches {
    * media segment of a variant that it does not play, or any once a later playlist needs no holder.
    */
   Optional<String> playlistPlaceHolder() {
-    return Optional.ofNullable(playlistPlace.get()).map(PlaylistPlace::holder);
+    return place().filter(place -> !place.vacant()).map(PlaylistPlace::started);
+  }
+
+  private Optional<PlaylistPlace> place() {
+    return Optional.ofNullable(playlistPlace.get());
+  }
+
+  /** The holder, or the variant that gave up the place for one that then did not start. */
+  Optional<String> startedForThePlaylist() {
+    return place().map(PlaylistPlace::started);
   }
 
   /**
@@ -50,7 +60,7 @@ final class VariantSwitches {
    * first media segment, whichever variant that request names.
    */
   Optional<String> startedBeforeTheFirstMediaRequest() {
-    return latest().isPresent() ? Optional.empty() : playlistPlaceHolder();
+    return latest().isPresent() ? Optional.empty() : startedForThePlaylist();
   }
 
   /** Whether the request, for an initialization segment, may stop the holder (ADR 0089). */
@@ -69,12 +79,20 @@ final class VariantSwitches {
   }
 
   void holdPlaylistPlace(String label) {
-    playlistPlace.set(new PlaylistPlace(label, PlaceEnd.FIRST_FOR_A_VARIANT_NOT_PLAYED));
+    playlistPlace.set(new PlaylistPlace(label, false, PlaceEnd.FIRST_FOR_A_VARIANT_NOT_PLAYED));
+  }
+
+  /** The holder stopped for a requested variant, which holds the place only once it starts. */
+  void vacatePlaylistPlace() {
+    place()
+        .ifPresent(
+            place -> playlistPlace.set(new PlaylistPlace(place.started(), true, place.end())));
   }
 
   void endPlaylistPlaceWithTheNextMediaRequest() {
-    playlistPlaceHolder()
-        .ifPresent(holder -> playlistPlace.set(new PlaylistPlace(holder, PlaceEnd.NEXT)));
+    place()
+        .ifPresent(place ->
+            playlistPlace.set(new PlaylistPlace(place.started(), place.vacant(), PlaceEnd.NEXT)));
   }
 
   boolean plays(String label) {

@@ -244,7 +244,7 @@ final class SessionVariants {
     var fullWorkers = dispatch.fullWorkers(media);
     var refusal = variant.startOnDemand(media, request, index);
     if (refusal.isPresent() && makeRoomFor(request, media, fullWorkers)) {
-      refusal = variant.startOnDemand(media, request, index);
+      refusal = startInFreedRoom(media, request, index);
     }
 
     refusal.ifPresent(reason ->
@@ -257,17 +257,26 @@ final class SessionVariants {
     return refusal;
   }
 
+  // A variant that takes the playlist's place holds it for the playlist in turn, once it starts.
+  private Optional<String> startInFreedRoom(VariantMedia media, SegmentRequest request, int index) {
+    var refusal = lifecycle(media).startOnDemand(media, request, index);
+    if (refusal.isEmpty() && !switches.newest(request)) {
+      switches.holdPlaylistPlace(media.label());
+    }
+
+    return refusal;
+  }
+
   // The newest media-segment request stops this start's other variants. An initialization request
   // stops only the variant that holds the playlist's place (ADR 0089).
   private boolean makeRoomFor(
       SegmentRequest request, VariantMedia media, Set<ExecutionTargetId> fullWorkers) {
     return switches.newest(request)
         ? makeRoomOn(fullWorkers, media)
-        : switches.mayTakePlaylistPlace(request) && takePlaylistPlace(fullWorkers, media);
+        : switches.mayTakePlaylistPlace(request) && vacatePlaylistPlace(fullWorkers, media);
   }
 
-  // The variant that takes the place holds it for the playlist in turn.
-  private boolean takePlaylistPlace(Set<ExecutionTargetId> fullWorkers, VariantMedia requested) {
+  private boolean vacatePlaylistPlace(Set<ExecutionTargetId> fullWorkers, VariantMedia requested) {
     var holder =
         switches
             .playlistPlaceHolder()
@@ -279,7 +288,7 @@ final class SessionVariants {
 
     var media = holder.get();
     lifecycle(media).stop(media, media.handle().orElseThrow().attemptId());
-    switches.holdPlaylistPlace(requested.label());
+    switches.vacatePlaylistPlace();
     log.info(
         "Stopped variant {} that session {} started for its playlist to make room for variant {}",
         media.label(),
@@ -300,7 +309,18 @@ final class SessionVariants {
       case VariantLifecycle.NeedsRoom(var fullWorkers) ->
           recover(media, request.havingLookedForRoom(makeRoomOn(fullWorkers, media)));
       case VariantLifecycle.NeedsPlaylistPlace(var fullWorkers) ->
-          recover(media, request.havingLookedForRoom(takePlaylistPlace(fullWorkers, media)));
+          recoverInPlaylistPlace(media, request, fullWorkers);
     };
+  }
+
+  private RecoveryResult recoverInPlaylistPlace(
+      VariantMedia media, RecoveryRequest request, Set<ExecutionTargetId> fullWorkers) {
+    var vacated = vacatePlaylistPlace(fullWorkers, media);
+    var result = recover(media, request.havingLookedForRoom(vacated));
+    if (vacated && runs(media)) {
+      switches.holdPlaylistPlace(media.label());
+    }
+
+    return result;
   }
 }
