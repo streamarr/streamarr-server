@@ -168,30 +168,15 @@ public class StreamSessionService implements StreamingService {
 
   // Empty when no worker that can run the plan has room, which leaves nothing of it behind.
   private Optional<StreamSession> startHls(NewStreamSession starting, StartDecision.Hls plan) {
-    var decision = plan.transcodeDecision();
-    var variants = plan.variants();
-    var session =
-        starting
-            .builder()
-            .get()
-            .mediaProbe(plan.source())
-            .fixedMediaEnd(plan.fixedMediaEnd())
-            .transcodeDecision(decision)
-            .variants(variants)
-            .variantEncoders(plan.variantEncoders())
-            .build();
+    var session = plannedSession(starting, plan);
     var registration = session.getRegistration();
-    var sessionId = registration.streamSessionId();
-    var mediaFileId = session.getMediaFileId();
-    if (session.getNormalEnd().isPresent()) {
-      producerLifecycle.register(session);
-      return Optional.of(session);
-    }
-
-    startAtTheStartSegment(session);
     // A refused stream session ID must leave its earlier stream session's state and producers
     // alone.
     producerLifecycle.register(session);
+    if (session.getNormalEnd().isPresent()) {
+      return Optional.of(session);
+    }
+
     try {
       session =
           plan.asksFullWorkers()
@@ -206,12 +191,30 @@ public class StreamSessionService implements StreamingService {
     }
     log.info(
         "Created streaming session {} for media file {} (mode: {}, variants: {})",
-        sessionId,
-        mediaFileId,
-        decision.transcodeMode(),
-        variants.size());
+        registration.streamSessionId(),
+        session.getMediaFileId(),
+        plan.transcodeDecision().transcodeMode(),
+        plan.variants().size());
 
     return Optional.of(session);
+  }
+
+  private StreamSession plannedSession(NewStreamSession starting, StartDecision.Hls plan) {
+    var session =
+        starting
+            .builder()
+            .get()
+            .mediaProbe(plan.source())
+            .fixedMediaEnd(plan.fixedMediaEnd())
+            .transcodeDecision(plan.transcodeDecision())
+            .variants(plan.variants())
+            .variantEncoders(plan.variantEncoders())
+            .build();
+    if (session.getNormalEnd().isEmpty()) {
+      startAtTheStartSegment(session);
+    }
+
+    return session;
   }
 
   @Override
