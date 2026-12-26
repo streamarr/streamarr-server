@@ -8111,10 +8111,9 @@ class StreamSessionServiceTest {
     assertThat(capacityRefusals("no_free_worker_slot")).isOne();
   }
 
-  // The refused start holds its mutex to register and again to dispatch. The restart comes after
-  // the
-  // second time, just before the refused start removes its own stream session. No encoder is free
-  // then, so the server plans no other start.
+  // The refused start holds its mutex to register and to dispatch. The restart comes right after
+  // that, before the refused start removes its own stream session. No encoder is free then, so the
+  // server plans no other start.
   @Test
   @DisplayName(
       "Should keep the restarted stream session when the start before it is refused for lack of"
