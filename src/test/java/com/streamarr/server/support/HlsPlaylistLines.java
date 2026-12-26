@@ -35,6 +35,24 @@ public final class HlsPlaylistLines {
         .toList();
   }
 
+  /** The {@code AVERAGE-BANDWIDTH} of every variant in a multivariant playlist, in order. */
+  public static List<Long> averageBandwidths(String playlist) {
+    return Pattern.compile("AVERAGE-BANDWIDTH=(\\d+)")
+        .matcher(playlist)
+        .results()
+        .map(match -> Long.parseLong(match.group(1)))
+        .toList();
+  }
+
+  /** The duration of every segment in a media playlist as written, in order. */
+  public static List<String> extinfDurations(String playlist) {
+    return playlist
+        .lines()
+        .filter(line -> line.startsWith("#EXTINF:"))
+        .map(line -> line.substring("#EXTINF:".length(), line.indexOf(',')))
+        .toList();
+  }
+
   /**
    * Each attribute of a tag line by name, with its value as written: a quoted string keeps quotes.
    */
