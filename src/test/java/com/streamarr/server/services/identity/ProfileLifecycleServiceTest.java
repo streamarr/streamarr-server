@@ -95,7 +95,8 @@ class ProfileLifecycleServiceTest {
           audit,
           new MutationTransactions(
               new FakeTransactionManager(), new ConstraintViolationTranslator()),
-          Clock.systemUTC());
+          Clock.systemUTC(),
+          shareEvents);
 
   private Household source;
   private Household destination;

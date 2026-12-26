@@ -129,7 +129,8 @@ class ProfileAdministrationServiceTest {
           languagePreferences,
           new ProfilePinHasher(encoder),
           new MutationTransactions(transactionManager, new ConstraintViolationTranslator()),
-          clock);
+          clock,
+          shareEvents);
 
   private Household household;
 
@@ -1394,7 +1395,8 @@ class ProfileAdministrationServiceTest {
         languagePreferences,
         new ProfilePinHasher(encoder),
         new MutationTransactions(transactionManager, new ConstraintViolationTranslator()),
-        clock);
+        clock,
+        shareEvents);
   }
 
   private AuthenticatedIdentity identity() {

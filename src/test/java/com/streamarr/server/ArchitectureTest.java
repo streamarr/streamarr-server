@@ -1,5 +1,6 @@
 package com.streamarr.server;
 
+import static com.tngtech.archunit.base.DescribedPredicate.describe;
 import static com.tngtech.archunit.base.DescribedPredicate.not;
 import static com.tngtech.archunit.core.domain.JavaCall.Predicates.target;
 import static com.tngtech.archunit.core.domain.JavaClass.Predicates.RECORDS;
@@ -62,6 +63,7 @@ import com.streamarr.server.repositories.Keyset;
 import com.streamarr.server.repositories.architecturefixture.RepositoryQueryFixture;
 import com.streamarr.server.repositories.auth.ProfileHouseholdShareRepository;
 import com.streamarr.server.repositories.auth.ProfileManagerInvitationRepository;
+import com.streamarr.server.repositories.auth.ProfileRepository;
 import com.streamarr.server.repositories.notification.architecturefixture.ForeignShareReadFixture;
 import com.streamarr.server.services.CompanyService;
 import com.streamarr.server.services.CreditService;
@@ -89,6 +91,7 @@ import com.streamarr.server.services.authorization.AuthorizationService;
 import com.streamarr.server.services.authorization.Decision;
 import com.streamarr.server.services.authorization.DirectAuthorizationDeciderFixture;
 import com.streamarr.server.services.authorization.SecurityContextAuthorizationService;
+import com.streamarr.server.services.events.auth.ProfileDeletionEvent;
 import com.streamarr.server.services.events.notification.architecturefixture.ModuleBoundSnapshotFixture;
 import com.streamarr.server.services.library.MovieFileProcessor;
 import com.streamarr.server.services.library.SeriesFileProcessor;
@@ -529,6 +532,9 @@ class ArchitectureTest {
   // share changes. The repository's reads stay open to every service.
   @ArchTest
   static final ArchRule onlyTheShareLifecycleMayWriteShares = onlyTheShareLifecycleMayWriteShares();
+
+  @ArchTest
+  static final ArchRule whoeverDeletesAProfileMustAnnounceIt = whoeverDeletesAProfileAnnouncesIt();
 
   // The Notifications module (ADR 0063) depends on no other domain's package, only on its own
   // events in the shared events package, its types in domain and the server's shared parts, and
@@ -1372,6 +1378,23 @@ class ArchitectureTest {
             target(owner(assignableTo(ProfileHouseholdShareRepository.class)))
                 .and(target(not(nameMatching("(find|exists|count|is|has|lock|rows|flush).*")))))
         .as("Only ProfileShareLifecycle may write Profile shares");
+  }
+
+  // The database deletes the Profile's playback reports with it, so only the event names them.
+  private static ArchRule whoeverDeletesAProfileAnnouncesIt() {
+    return noClasses()
+        .that(
+            describe(
+                "publish no ProfileDeletionEvent",
+                type ->
+                    type.getConstructorCallsFromSelf().stream()
+                        .noneMatch(call ->
+                            call.getTargetOwner().isEquivalentTo(ProfileDeletionEvent.class))))
+        .should()
+        .callMethodWhere(
+            target(owner(assignableTo(ProfileRepository.class)))
+                .and(target(nameMatching("(delete|tryDelete).*"))))
+        .as("Whoever deletes a Profile publishes ProfileDeletionEvent first");
   }
 
   private static ArchRule notificationEventsMustNotDependOnTheNotificationsModule() {

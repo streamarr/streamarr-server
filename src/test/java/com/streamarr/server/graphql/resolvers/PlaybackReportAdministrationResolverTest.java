@@ -20,6 +20,7 @@ import com.streamarr.server.domain.playbackreport.NewPlaybackReport;
 import com.streamarr.server.domain.playbackreport.PlayerFigures.PlayerAudio;
 import com.streamarr.server.domain.playbackreport.PlayerFigures.PlayerAudioOutput;
 import com.streamarr.server.domain.streaming.VideoQuality;
+import com.streamarr.server.fakes.CapturingEventPublisher;
 import com.streamarr.server.fakes.FakeAuthorizationService;
 import com.streamarr.server.fakes.FakeEpisodeRepository;
 import com.streamarr.server.fakes.FakeMediaFileRepository;
@@ -156,7 +157,8 @@ class PlaybackReportAdministrationResolverTest {
           authorizationService,
           repository,
           new PlaybackReportList(repository),
-          Clock.fixed(NOW, ZoneOffset.UTC));
+          Clock.fixed(NOW, ZoneOffset.UTC),
+          new CapturingEventPublisher());
     }
   }
 

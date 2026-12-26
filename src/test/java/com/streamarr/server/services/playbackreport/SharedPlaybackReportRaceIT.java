@@ -14,6 +14,7 @@ import com.streamarr.server.AbstractIntegrationTest;
 import com.streamarr.server.domain.media.MediaFile;
 import com.streamarr.server.domain.media.MediaFileStatus;
 import com.streamarr.server.exceptions.AuthenticationRequiredException;
+import com.streamarr.server.fakes.CapturingEventPublisher;
 import com.streamarr.server.fakes.FakeAuthorizationService;
 import com.streamarr.server.fakes.FakeCreatingStreamingService;
 import com.streamarr.server.fakes.FakePlaybackAuthorityGate;
@@ -101,7 +102,8 @@ class SharedPlaybackReportRaceIT extends AbstractIntegrationTest {
                 profileRepository,
                 playbackSessions,
                 repository,
-                Clock.systemUTC()));
+                Clock.systemUTC(),
+                new CapturingEventPublisher()));
     command = commandFor(playbackSessions, identity);
   }
 

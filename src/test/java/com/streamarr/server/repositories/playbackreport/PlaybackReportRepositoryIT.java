@@ -13,6 +13,8 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import com.streamarr.server.AbstractIntegrationTest;
 import com.streamarr.server.domain.media.MediaFile;
 import com.streamarr.server.domain.media.MediaFileStatus;
+import com.streamarr.server.domain.pagination.PaginationDirection;
+import com.streamarr.server.domain.pagination.Seek;
 import com.streamarr.server.domain.playbackreport.NewPlaybackReport;
 import com.streamarr.server.domain.playbackreport.PlaybackReportSubmission;
 import com.streamarr.server.domain.playbackreport.PlayerFigures;
@@ -26,6 +28,7 @@ import com.streamarr.server.domain.streaming.AudioCapabilityEntry;
 import com.streamarr.server.fixtures.LibraryFixtureCreator;
 import com.streamarr.server.repositories.LibraryRepository;
 import com.streamarr.server.repositories.media.MediaFileRepository;
+import com.streamarr.server.services.playbackreport.PlaybackReportList;
 import com.streamarr.server.support.AuthTestSupport;
 import java.time.Instant;
 import java.time.temporal.ChronoUnit;
@@ -278,6 +281,42 @@ class PlaybackReportRepositoryIT extends AbstractIntegrationTest {
           assertThat(read.selectsAudioTrackInDirectPlay()).isFalse();
           assertThat(read.subtitleLayerFormats()).isEmpty();
         });
+  }
+
+  @Test
+  @DisplayName("Should find only the Profile's own reports when asked for a Profile's reports")
+  void shouldFindOnlyTheProfilesOwnReportsWhenAskedForAProfilesReports() {
+    var otherViewer = auth.createIdentity();
+    var own = List.of(save(reportBuilder().build()), save(reportBuilder().build()));
+    save(reportBuilder().profileId(otherViewer.profile().getId()).build());
+
+    assertThat(repository.findIdsByProfileId(viewer.profile().getId()))
+        .containsExactlyInAnyOrderElementsOf(own);
+    auth.deleteIdentity(otherViewer);
+  }
+
+  @Test
+  @DisplayName("Should return the rows that the list has when asked for reports by ID")
+  void shouldReturnTheRowsThatTheListHasWhenAskedForReportsById() {
+    var asked = List.of(save(reportBuilder().build()), save(reportBuilder().build()));
+    save(reportBuilder().build());
+    var listed =
+        repository
+            .rowsBeyond(
+                new Seek(
+                    PlaybackReportList.NEWEST_FIRST,
+                    Optional.empty(),
+                    PaginationDirection.FORWARD,
+                    10,
+                    false))
+            .stream()
+            .filter(row -> asked.contains(row.item().id()))
+            .toList();
+
+    assertThat(
+            repository.rowsWithIds(List.of(asked.getFirst(), asked.getLast(), UUID.randomUUID())))
+        .hasSize(2)
+        .containsExactlyInAnyOrderElementsOf(listed);
   }
 
   @Test

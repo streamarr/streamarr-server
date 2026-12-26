@@ -218,6 +218,39 @@ type PlaybackReportEdge implements OrderedEdge {
     orderKey: String!
 }
 
+extend type Subscription {
+    """
+    The server's playback reports changed: a viewer shared one, a ServerAdmin marked one read for the first time,
+    or some were deleted together with their Profile. To build current state, query playbackReports and
+    unreadPlaybackReportCount.
+    The hourly deletion of reports older than 30 days is not pushed. Such a report may stay on an open page until
+    the next read, and opening it says that it no longer exists: playbackReport is null for it.
+    Requires a ServerAdmin. Every other caller gets FORBIDDEN, and so does a ServerAdmin's device-bound session.
+    The server decides this when the field opens and again before each change: a caller who may not read the
+    reports by then gets FORBIDDEN, and the operation ends.
+    """
+    playbackReportsChanged: PlaybackReportsChange
+}
+
+"One committed change to the server's playback reports."
+type PlaybackReportsChange {
+    """
+    Where each report that the change touched is in the playbackReports list, each once: the edge that the
+    playbackReports query returns, or RemovedFromList once the report was deleted. The list or one of its
+    placements is null only when the server could not read it, and then the change has an error. Keep the affected
+    reports where they are until shared recovery succeeds.
+    """
+    playbackReports: [PlaybackReportPlacement]
+    """
+    How many reports are unread after the change. The hourly deletion can lower it without a push, and the next
+    change or read has the right number again. Null when the number could not be read.
+    """
+    unreadPlaybackReportCount: Int
+}
+
+"The report's edge in the list, or RemovedFromList."
+union PlaybackReportPlacement = PlaybackReportEdge | RemovedFromList
+
 input SharePlaybackReportInput {
     """
     A playback session of the selected Profile. Another viewer's playback session reads as closed. The request

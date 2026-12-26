@@ -1,6 +1,7 @@
 package com.streamarr.server.graphql.subscriptions;
 
 import com.streamarr.server.graphql.dto.NotificationsChange;
+import com.streamarr.server.graphql.dto.PlaybackReportsChange;
 import com.streamarr.server.graphql.dto.WatchStateChange;
 import com.streamarr.server.properties.SubscriptionProperties;
 import com.streamarr.server.services.events.auth.ProfileShareChangedEvent;
@@ -80,6 +81,20 @@ class GraphQlSubscriptionConfiguration {
       SubscriptionProperties properties) {
     return KeyedSubscriptionBroadcaster.<UUID, NotificationsChange>builder()
         .field("notificationsChanged")
+        .meterRegistry(meterRegistry)
+        .deliveryScheduler(graphQlSubscriptionDeliveryScheduler)
+        .operationBuffer(properties.operationBuffer())
+        .build();
+  }
+
+  // Only ServerAdmins register, and each operation decides that again before each change.
+  @Bean
+  SubscriptionBroadcaster<PlaybackReportsChange> playbackReportsChangeBroadcaster(
+      MeterRegistry meterRegistry,
+      Scheduler graphQlSubscriptionDeliveryScheduler,
+      SubscriptionProperties properties) {
+    return SubscriptionBroadcaster.<PlaybackReportsChange>builder()
+        .field("playbackReportsChanged")
         .meterRegistry(meterRegistry)
         .deliveryScheduler(graphQlSubscriptionDeliveryScheduler)
         .operationBuffer(properties.operationBuffer())

@@ -18,6 +18,7 @@ import com.streamarr.server.repositories.auth.UserAccountRepository;
 import com.streamarr.server.services.auth.DeviceRegistrationLifecycle;
 import com.streamarr.server.services.auth.ProfileManagerInvitationLifecycle;
 import com.streamarr.server.services.auth.ProfileShareLifecycle;
+import com.streamarr.server.services.events.auth.ProfileDeletionEvent;
 import java.time.Clock;
 import java.time.Instant;
 import java.util.List;
@@ -25,6 +26,7 @@ import java.util.UUID;
 import lombok.Builder;
 import lombok.NonNull;
 import lombok.RequiredArgsConstructor;
+import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.stereotype.Component;
 
 /**
@@ -51,6 +53,7 @@ class AccountRemoval {
   private final DeviceRegistrationLifecycle registrationLifecycle;
   private final Clock clock;
   private final ShareCodeIssuerAuthority shareCodeIssuers;
+  private final ApplicationEventPublisher events;
 
   /**
    * Moves the Account and its Personal Profile inside the caller's transaction; throws if either
@@ -212,6 +215,7 @@ class AccountRemoval {
                 profileId, share.getHouseholdId()));
     shareLifecycle.announceDeletionWithProfile(profileId, now);
     notificationDismissals.profileDeleted(profileId);
+    events.publishEvent(new ProfileDeletionEvent(profileId));
     profileRepository.deleteById(profileId);
     profileRepository.flush();
   }

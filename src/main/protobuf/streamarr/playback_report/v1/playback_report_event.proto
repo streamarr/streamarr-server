@@ -1,0 +1,18 @@
+syntax = "proto3";
+
+package streamarr.playback_report.v1;
+
+option java_multiple_files = true;
+option java_outer_classname = "PlaybackReportEventProto";
+option java_package = "com.streamarr.playbackreport.v1";
+
+message PlaybackReportEvent {
+  string server_instance_id = 1;
+  oneof event {
+    PlaybackReportsChanged playback_reports_changed = 2;
+  }
+}
+
+message PlaybackReportsChanged {
+  repeated string playback_report_ids = 1;
+}

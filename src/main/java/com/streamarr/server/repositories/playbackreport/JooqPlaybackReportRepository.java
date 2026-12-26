@@ -15,6 +15,7 @@ import com.streamarr.server.repositories.Keyset;
 import java.time.Instant;
 import java.time.OffsetDateTime;
 import java.time.ZoneOffset;
+import java.util.Collection;
 import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
@@ -86,10 +87,21 @@ public class JooqPlaybackReportRepository implements PlaybackReportRepository {
   }
 
   @Override
+  public List<UUID> findIdsByProfileId(UUID profileId) {
+    return dsl.select(PLAYBACK_REPORT.ID)
+        .from(PLAYBACK_REPORT)
+        .where(PLAYBACK_REPORT.PROFILE_ID.eq(profileId))
+        .fetch(PLAYBACK_REPORT.ID);
+  }
+
+  @Override
+  public List<Row<StoredPlaybackReport>> rowsWithIds(Collection<UUID> ids) {
+    return selectReports().where(PLAYBACK_REPORT.ID.in(ids)).fetch(this::rowOf);
+  }
+
+  @Override
   public List<Row<StoredPlaybackReport>> rowsBeyond(Seek seek) {
-    return NEWEST_FIRST
-        .rowsBeyond(selectReports(), seek)
-        .fetch(fetched -> new Row<>(reportOf(fetched), NEWEST_FIRST.rowOf(fetched).position()));
+    return NEWEST_FIRST.rowsBeyond(selectReports(), seek).fetch(this::rowOf);
   }
 
   @Override
@@ -98,12 +110,13 @@ public class JooqPlaybackReportRepository implements PlaybackReportRepository {
   }
 
   @Override
-  public void markRead(UUID id, Instant readAt) {
-    dsl.update(PLAYBACK_REPORT)
-        .set(PLAYBACK_REPORT.READ_AT, readAt.atOffset(ZoneOffset.UTC))
-        .where(PLAYBACK_REPORT.ID.eq(id))
-        .and(PLAYBACK_REPORT.READ_AT.isNull())
-        .execute();
+  public boolean markRead(UUID id, Instant readAt) {
+    return dsl.update(PLAYBACK_REPORT)
+            .set(PLAYBACK_REPORT.READ_AT, readAt.atOffset(ZoneOffset.UTC))
+            .where(PLAYBACK_REPORT.ID.eq(id))
+            .and(PLAYBACK_REPORT.READ_AT.isNull())
+            .execute()
+        > 0;
   }
 
   @Override
@@ -124,6 +137,10 @@ public class JooqPlaybackReportRepository implements PlaybackReportRepository {
         .on(PROFILE.ID.eq(PLAYBACK_REPORT.PROFILE_ID))
         .leftJoin(MEDIA_FILE)
         .on(MEDIA_FILE.ID.eq(PLAYBACK_REPORT.MEDIA_FILE_ID));
+  }
+
+  private Row<StoredPlaybackReport> rowOf(Record fetched) {
+    return new Row<>(reportOf(fetched), NEWEST_FIRST.rowOf(fetched).position());
   }
 
   private StoredPlaybackReport reportOf(Record fetched) {

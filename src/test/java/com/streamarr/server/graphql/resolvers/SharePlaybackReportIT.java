@@ -5,6 +5,7 @@ import static com.streamarr.server.fixtures.PlaybackSessionFixture.startPlayback
 import static com.streamarr.server.jooq.generated.tables.PlaybackReport.PLAYBACK_REPORT;
 import static com.streamarr.server.support.GraphQlTestSupport.graphqlRequest;
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.awaitility.Awaitility.await;
 import static org.junit.jupiter.api.Named.named;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
@@ -13,6 +14,8 @@ import com.streamarr.server.domain.media.Movie;
 import com.streamarr.server.fakes.FakeCreatingStreamingService;
 import com.streamarr.server.fixtures.LibraryFixtureCreator;
 import com.streamarr.server.fixtures.MediaEntityFixture;
+import com.streamarr.server.graphql.dto.PlaybackReportsChange;
+import com.streamarr.server.graphql.subscriptions.SubscriptionBroadcaster;
 import com.streamarr.server.repositories.LibraryRepository;
 import com.streamarr.server.repositories.auth.ProfileRepository;
 import com.streamarr.server.repositories.media.MovieRepository;
@@ -21,8 +24,10 @@ import com.streamarr.server.services.streaming.playbacksession.PlaybackSessionSe
 import com.streamarr.server.services.streaming.playbacksession.PlaybackSessionSnapshot;
 import com.streamarr.server.support.AuthTestSupport;
 import com.streamarr.server.support.AuthTestSupport.TestIdentity;
+import java.util.List;
 import java.util.Set;
 import java.util.UUID;
+import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.function.BiFunction;
 import java.util.stream.Stream;
 import org.jooq.DSLContext;
@@ -70,6 +75,7 @@ class SharePlaybackReportIT extends AbstractIntegrationTest {
   @Autowired private AuthTestSupport auth;
   @Autowired private JwtDecoder jwtDecoder;
   @Autowired private PlaybackSessionService playbackSessions;
+  @Autowired private SubscriptionBroadcaster<PlaybackReportsChange> playbackReportChanges;
   @Autowired private LibraryRepository libraryRepository;
   @Autowired private MovieRepository movieRepository;
   @Autowired private ProfileRepository profileRepository;
@@ -140,6 +146,33 @@ class SharePlaybackReportIT extends AbstractIntegrationTest {
         .isEqualTo(viewer.account().getId());
   }
 
+  @Test
+  @DisplayName("Should tell the open lists of a report once when a viewer sends it twice")
+  void shouldTellTheOpenListsOfAReportOnceWhenAViewerSendsItTwice() throws Exception {
+    var bearer = auth.profileBearer(viewer);
+    var playing = startPlayback(bearer);
+    var changes = new CopyOnWriteArrayList<PlaybackReportsChange>();
+    var openList = playbackReportChanges.register().subscribe(changes::add);
+    var submissionId = UUID.randomUUID();
+
+    var first = idIn(execute(share(bearer, playing, submissionId)));
+    var resent = idIn(execute(share(bearer, playing, submissionId)));
+    var next = idIn(execute(share(bearer, playing, UUID.randomUUID())));
+
+    assertThat(resent).isEqualTo(first);
+    await()
+        .untilAsserted(() ->
+            assertThat(changes)
+                .containsExactly(
+                    new PlaybackReportsChange(List.of(first)),
+                    new PlaybackReportsChange(List.of(next))));
+    openList.dispose();
+  }
+
+  private static UUID idIn(JsonNode shared) {
+    return UUID.fromString(shared.at("/data/sharePlaybackReport/playbackReportId").asString());
+  }
+
   static Stream<Named<BiFunction<AuthTestSupport, TestIdentity, String>>> sessionsThatMayPlay() {
     return Stream.of(
         named("an Account session", AuthTestSupport::profileBearer),
@@ -183,12 +216,16 @@ class SharePlaybackReportIT extends AbstractIntegrationTest {
 
   private static MockHttpServletRequestBuilder share(
       String bearer, PlaybackSessionSnapshot playing) {
+    return share(bearer, playing, UUID.randomUUID());
+  }
+
+  private static MockHttpServletRequestBuilder share(
+      String bearer, PlaybackSessionSnapshot playing, UUID submissionId) {
     var streamSessionId = playing.currentFormatAttempt().streamSessionId();
     return forPlayback(
         playing,
         graphqlRequest(
-            bearer,
-            SHARE.formatted(playing.playbackSessionId(), streamSessionId, UUID.randomUUID())));
+            bearer, SHARE.formatted(playing.playbackSessionId(), streamSessionId, submissionId)));
   }
 
   private static MockHttpServletRequestBuilder forPlayback(

@@ -9,9 +9,11 @@ import com.streamarr.server.domain.playbackreport.PlaybackReportSubmission;
 import com.streamarr.server.domain.playbackreport.StoredPlaybackReport;
 import com.streamarr.server.repositories.playbackreport.PlaybackReportRepository;
 import java.time.Instant;
+import java.util.Collection;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Objects;
 import java.util.Optional;
 import java.util.UUID;
 
@@ -78,14 +80,30 @@ public final class FakePlaybackReportRepository implements PlaybackReportReposit
   }
 
   @Override
+  public List<UUID> findIdsByProfileId(UUID profileId) {
+    return reports.values().stream()
+        .filter(report -> report.profileId().equals(profileId))
+        .map(StoredPlaybackReport::id)
+        .toList();
+  }
+
+  @Override
+  public List<Row<StoredPlaybackReport>> rowsWithIds(Collection<UUID> ids) {
+    return ids.stream()
+        .map(reports::get)
+        .filter(Objects::nonNull)
+        .map(FakePlaybackReportRepository::rowOf)
+        .toList();
+  }
+
+  @Override
   public List<Row<StoredPlaybackReport>> rowsBeyond(Seek seek) {
-    var rows =
-        reports.values().stream()
-            .map(report ->
-                new Row<>(
-                    report, new Position(new SortValue.OfInstant(report.sharedAt()), report.id())))
-            .toList();
+    var rows = reports.values().stream().map(FakePlaybackReportRepository::rowOf).toList();
     return InMemoryKeyset.rowsBeyond(rows, seek);
+  }
+
+  private static Row<StoredPlaybackReport> rowOf(StoredPlaybackReport report) {
+    return new Row<>(report, new Position(new SortValue.OfInstant(report.sharedAt()), report.id()));
   }
 
   @Override
@@ -101,10 +119,13 @@ public final class FakePlaybackReportRepository implements PlaybackReportReposit
   }
 
   @Override
-  public void markRead(UUID id, Instant readAt) {
-    reports.computeIfPresent(
-        id,
-        (_, report) ->
-            report.toBuilder().readAt(report.readAt().or(() -> Optional.of(readAt))).build());
+  public boolean markRead(UUID id, Instant readAt) {
+    var report = reports.get(id);
+    if (report == null || report.readAt().isPresent()) {
+      return false;
+    }
+
+    reports.put(id, report.toBuilder().readAt(Optional.of(readAt)).build());
+    return true;
   }
 }

@@ -6,11 +6,13 @@ import com.netflix.graphql.dgs.DgsMutation;
 import com.netflix.graphql.dgs.DgsQuery;
 import com.netflix.graphql.dgs.InputArgument;
 import com.streamarr.server.domain.BaseCollectable;
+import com.streamarr.server.domain.pagination.Row;
 import com.streamarr.server.graphql.Ids;
 import com.streamarr.server.graphql.cursor.ConnectionArguments;
 import com.streamarr.server.graphql.cursor.PositionCursorCodec;
 import com.streamarr.server.graphql.cursor.RelayConnectionAdapter;
 import com.streamarr.server.graphql.dataloaders.MediaOfFilesDataLoader;
+import com.streamarr.server.graphql.dto.KeyedEdge;
 import com.streamarr.server.graphql.dto.PlaybackReportDto;
 import com.streamarr.server.graphql.mutation.MutationPayloads;
 import com.streamarr.server.graphql.mutation.playbackreport.MarkPlaybackReportReadInput;
@@ -20,6 +22,7 @@ import com.streamarr.server.services.authorization.AuthorizationService;
 import com.streamarr.server.services.pagination.ListIdentity;
 import com.streamarr.server.services.pagination.PaginationService;
 import com.streamarr.server.services.pagination.ServerScope;
+import com.streamarr.server.services.playbackreport.PlaybackReport;
 import com.streamarr.server.services.playbackreport.PlaybackReportAdministrationService;
 import com.streamarr.server.services.playbackreport.PlaybackReportList;
 import graphql.relay.Connection;
@@ -55,6 +58,14 @@ public class PlaybackReportAdministrationResolver {
             authorizationService.currentIdentity(), request);
     return relayConnectionAdapter.toKeyedConnection(
         page.map(PlaybackReportDto::from), PLAYBACK_REPORTS, PlaybackReportList.NEWEST_FIRST);
+  }
+
+  /** The edge that the playbackReports query gives the report. */
+  KeyedEdge<PlaybackReportDto> edgeOf(Row<PlaybackReport> row) {
+    return relayConnectionAdapter.toKeyedEdge(
+        new Row<>(PlaybackReportDto.from(row.item()), row.position()),
+        PLAYBACK_REPORTS,
+        PlaybackReportList.NEWEST_FIRST);
   }
 
   @DgsQuery
