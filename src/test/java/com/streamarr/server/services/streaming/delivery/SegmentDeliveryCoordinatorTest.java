@@ -196,7 +196,7 @@ class SegmentDeliveryCoordinatorTest {
   }
 
   // Ends the session as the service does. Its removal waits for the session mutex, so a
-  // replacement in flight cannot save the ended session back into the registry.
+  // replacement in flight ends first.
   private void end(UUID sessionId) {
     streamingService().endStreamSession(reg(sessionId));
   }

@@ -51,7 +51,7 @@ public final class FakeStreamingService implements StreamingService {
     accessFailures.put(sessionId, failure);
   }
 
-  /** Every later start of a stream session again saves it, then throws {@code failure}. */
+  /** Every later start of a stream session again registers it, then throws {@code failure}. */
   public void failStartAgain(RuntimeException failure) {
     startAgainFailure = failure;
   }
