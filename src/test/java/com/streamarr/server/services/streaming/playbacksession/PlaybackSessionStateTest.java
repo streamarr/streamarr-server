@@ -122,7 +122,7 @@ class PlaybackSessionStateTest {
           .position(VIEWER_POSITION)
           .lookedUp(List.of())
           .next(NEXT)
-          .startRefusal(Optional.empty())
+          .startAnswer(Optional.of(new TrackSwitchRequest.StartAnswer(Optional.empty())))
           .build();
 
   @ParameterizedTest(name = "{0}")
@@ -817,7 +817,7 @@ class PlaybackSessionStateTest {
             .streamSessionId(named.streamSessionId())
             .track(new ChosenTrack.Subtitle(choice, VIEWER_POSITION))
             .next(next)
-            .startRefusal(Optional.empty())
+            .startAnswer(Optional.of(new TrackSwitchRequest.StartAnswer(Optional.empty())))
             .build();
     return asking(request);
   }

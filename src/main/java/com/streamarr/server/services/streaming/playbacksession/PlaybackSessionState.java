@@ -846,14 +846,22 @@ record PlaybackSessionState(
       case TrackSwitching.Refused(var failure) -> refusingAtOnce(id, failure);
       case TrackSwitching.PlaysAlready(var media) -> playingOn(media);
       case TrackSwitching.LooksUp(var audio, var query) -> Transition.lookingUp(this, audio, query);
-      // An encode ends before its replacement starts, so a certain refusal comes before that.
-      case TrackSwitching.NeedsAStreamSession(var track) ->
-          request
-              .startRefusal()
-              .<TrackSwitchError>map(TrackSwitchError.StreamSessionRefused::new)
-              .map(refusal -> refusingAtOnce(id, refusal))
-              .orElseGet(() -> starting(id, track, request.next()));
+      case TrackSwitching.NeedsAStreamSession(var track) -> startingWhenAllowed(request, track);
     };
+  }
+
+  // An encode ends before its replacement starts, so the server asks for a refusal before that.
+  private Transition startingWhenAllowed(TrackSwitchRequest request, ChosenTrack track) {
+    var answer = request.startAnswer();
+    if (answer.isEmpty()) {
+      return Transition.askingWhetherItMayStart(this, request);
+    }
+
+    return answer
+        .flatMap(TrackSwitchRequest.StartAnswer::refusal)
+        .<TrackSwitchError>map(TrackSwitchError.StreamSessionRefused::new)
+        .map(refusal -> refusingAtOnce(request.id(), refusal))
+        .orElseGet(() -> starting(request.id(), track, request.next()));
   }
 
   private TrackSwitching trackSwitchingFrom(CurrentFormatAttempt.Ready playing) {

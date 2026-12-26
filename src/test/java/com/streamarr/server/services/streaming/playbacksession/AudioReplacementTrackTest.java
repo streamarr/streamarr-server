@@ -30,6 +30,7 @@ import com.streamarr.server.domain.streaming.StreamSessionSubtitles;
 import com.streamarr.server.domain.streaming.StreamingOptions;
 import com.streamarr.server.domain.streaming.TranscodeFailure;
 import com.streamarr.server.domain.streaming.VideoQuality;
+import com.streamarr.server.exceptions.AuthorizationUnavailableException;
 import com.streamarr.server.exceptions.TranscodeException;
 import com.streamarr.server.fakes.CapturingEventPublisher;
 import com.streamarr.server.fakes.FakeCreatingStreamingService;
@@ -1036,6 +1037,66 @@ class AudioReplacementTrackTest {
     assertThat(current(encoding).currentFormatAttempt())
         .isInstanceOf(PlaybackFormatAttempt.Ready.class);
     assertThat(current(encoding).chosenAudioTrackPosition()).isEmpty();
+  }
+
+  @Test
+  @DisplayName(
+      "Should keep an encode playing when a subtitle switch may not start a stream session")
+  void shouldKeepEncodePlayingWhenSubtitleSwitchMayNotStartStreamSession() {
+    var encoding = startEncodingAfterAFailedCopy();
+    var gone = new CreateStreamSessionRejection.MediaFileNotFound(command.mediaFileId());
+    streams.refuseEveryStart(gone);
+
+    var outcome =
+        playback.switchSubtitleTrack(
+            SwitchPlaybackSubtitleTrackCommand.builder()
+                .playbackSessionId(encoding.playbackSessionId())
+                .streamSessionId(streamIdOf(encoding))
+                .identity(command.identity())
+                .subtitleTrackPosition(OptionalInt.of(0))
+                .position(VIEWER_POSITION)
+                .build());
+
+    assertThat(outcome)
+        .isEqualTo(Outcome.rejected(new SubtitleTrackSwitchRejection.StreamSessionRefused(gone)));
+    assertThat(liveStreamSessions()).containsExactly(streamIdOf(encoding));
+  }
+
+  // The workers can take a while to say where the copied audio ends.
+  @Test
+  @DisplayName("Should keep an encode playing when its file is refused while the switch looks up")
+  void shouldKeepEncodePlayingWhenItsFileIsRefusedWhileSwitchLooksUp() {
+    var english = ENGLISH_AND_FRENCH.streams().getFirst();
+    var french = audioStreamBuilder("ac3").index(2).endTime(Optional.of(VIEWER_POSITION)).build();
+    var frenchEndsEarly = ENGLISH_AND_FRENCH.toBuilder().streams(List.of(english, french)).build();
+    streams.shapeSessionsByCommand((creation, session) ->
+        playingOneTrackBesideTheOther(creation, session).mediaProbe(frenchEndsEarly));
+    var encoding = startEncodingAfterAFailedCopy();
+    var gone = new CreateStreamSessionRejection.MediaFileNotFound(command.mediaFileId());
+    streams.duringNextCopiedAudioEnd(() -> streams.refuseEveryStart(gone));
+
+    var outcome = playback.switchAudioTrack(switchTo(encoding, FRENCH).build());
+
+    assertThat(outcome)
+        .isEqualTo(Outcome.rejected(new AudioTrackSwitchRejection.StreamSessionRefused(gone)));
+    assertThat(liveStreamSessions()).containsExactly(streamIdOf(encoding));
+  }
+
+  @Test
+  @DisplayName("Should not ask whether a stream session may start when the track plays already")
+  void shouldNotAskWhetherStreamSessionMayStartWhenTrackPlaysAlready() {
+    var undecided =
+        playbackServiceBuilder(streams)
+            .startRefusals((_, _) -> {
+              throw new AuthorizationUnavailableException();
+            })
+            .build();
+    var started = acceptedPlayback(undecided.start(command));
+
+    var outcome = undecided.switchAudioTrack(switchTo(started, ENGLISH).build());
+
+    assertThat(outcome).isInstanceOf(Outcome.Accepted.class);
+    assertThat(liveStreamSessions()).containsExactly(streamIdOf(started));
   }
 
   private void assertThatTheEarlierAudioTrackPlaysAgain(PlaybackSessionSnapshot before) {

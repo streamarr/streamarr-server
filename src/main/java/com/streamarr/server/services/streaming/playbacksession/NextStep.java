@@ -22,6 +22,12 @@ sealed interface NextStep {
       @NonNull TrackSwitchRequest.Audio request, @NonNull CopiedAudioEndQuery query)
       implements NextStep {}
 
+  /**
+   * Asks whether the stream session that {@code request} needs may start, and tells the playback
+   * session of it again, with the answer.
+   */
+  record AskWhetherItMayStart(@NonNull TrackSwitchRequest request) implements NextStep {}
+
   /** Starts {@code registration} beside what plays. */
   record StartStreamSession(@NonNull StreamSessionRegistration registration) implements NextStep {}
 

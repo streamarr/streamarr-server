@@ -424,7 +424,7 @@ public class PlaybackSessionService implements AutoCloseable {
             .position(command.position())
             .lookedUp(List.of())
             .next(newRegistration())
-            .startRefusal(startRefusalOf(playback))
+            .startAnswer(Optional.empty())
             .build();
     return answerTo(playback, request)
         .fold(
@@ -471,7 +471,7 @@ public class PlaybackSessionService implements AutoCloseable {
             .streamSessionId(command.streamSessionId())
             .track(new ChosenTrack.Subtitle(choiceOf(command), command.position()))
             .next(newRegistration())
-            .startRefusal(startRefusalOf(playback))
+            .startAnswer(Optional.empty())
             .build();
     return answerTo(playback, request)
         .fold(
@@ -497,10 +497,6 @@ public class PlaybackSessionService implements AutoCloseable {
       case TrackSwitchError.PlaybackSessionFailed(var reason) ->
           new SubtitleTrackSwitchRejection.PlaybackSessionFailed(reason);
     };
-  }
-
-  private Optional<CreateStreamSessionRejection> startRefusalOf(PlaybackSession playback) {
-    return startRefusals.of(playback.identity(), playback.mediaFileId());
   }
 
   // The state keeps the switch until its call returns or throws, so the answer finds it.
@@ -1032,9 +1028,16 @@ public class PlaybackSessionService implements AutoCloseable {
       case NextStep.AnnounceChange() -> changed(playback);
       case NextStep.LookUpCopiedAudioEnd(var request, var query) ->
           carryOut(playback, playback.request(request.with(query.askedOf(streamingService))));
+      case NextStep.AskWhetherItMayStart(var request) ->
+          carryOut(playback, playback.request(request.with(answerToTheStartOf(playback))));
       case NextStep.StartStreamSession(var registration) -> startBeside(playback, registration);
       case NextStep.EndStreamSessions step -> end(playback, step, endStreamSessions);
     }
+  }
+
+  private TrackSwitchRequest.StartAnswer answerToTheStartOf(PlaybackSession playback) {
+    return new TrackSwitchRequest.StartAnswer(
+        startRefusals.of(playback.identity(), playback.mediaFileId()));
   }
 
   // When a change could not be announced, nothing succeeds its stream session, and only the call

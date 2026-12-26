@@ -21,8 +21,13 @@ sealed interface TrackSwitchRequest {
 
   StreamSessionRegistration next();
 
-  /** Why the server would refuse the stream session {@code next}, when that is certain already. */
-  Optional<CreateStreamSessionRejection> startRefusal();
+  /** Whether the server would start {@code next}. Empty until the service asked. */
+  Optional<StartAnswer> startAnswer();
+
+  TrackSwitchRequest with(StartAnswer answer);
+
+  /** Why a stream session of the media file would be refused now, or nothing when it may start. */
+  record StartAnswer(@NonNull Optional<CreateStreamSessionRejection> refusal) {}
 
   @Builder(toBuilder = true)
   record Audio(
@@ -33,7 +38,7 @@ sealed interface TrackSwitchRequest {
       // What the service looked up for this request, the latest last.
       @NonNull List<CopiedAudioEnd> lookedUp,
       @NonNull StreamSessionRegistration next,
-      @NonNull Optional<CreateStreamSessionRejection> startRefusal)
+      @NonNull Optional<StartAnswer> startAnswer)
       implements TrackSwitchRequest {
 
     public Audio {
@@ -46,18 +51,29 @@ sealed interface TrackSwitchRequest {
           .build();
     }
 
+    @Override
+    public Audio with(@NonNull StartAnswer answer) {
+      return toBuilder().startAnswer(Optional.of(answer)).build();
+    }
+
     /** The answer to {@code query}, and to no other question. */
     Optional<CopiedAudioEnd> answerTo(@NonNull CopiedAudioEndQuery query) {
       return lookedUp.stream().filter(answer -> answer.query().equals(query)).findFirst();
     }
   }
 
-  @Builder
+  @Builder(toBuilder = true)
   record Subtitle(
       @NonNull TrackSwitchId id,
       @NonNull UUID streamSessionId,
       @NonNull ChosenTrack.Subtitle track,
       @NonNull StreamSessionRegistration next,
-      @NonNull Optional<CreateStreamSessionRejection> startRefusal)
-      implements TrackSwitchRequest {}
+      @NonNull Optional<StartAnswer> startAnswer)
+      implements TrackSwitchRequest {
+
+    @Override
+    public Subtitle with(@NonNull StartAnswer answer) {
+      return toBuilder().startAnswer(Optional.of(answer)).build();
+    }
+  }
 }
