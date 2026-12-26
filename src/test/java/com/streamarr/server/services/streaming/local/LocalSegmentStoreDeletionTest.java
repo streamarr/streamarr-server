@@ -64,6 +64,7 @@ class LocalSegmentStoreDeletionTest {
       StreamSessionRegistration.forStartOf(sessionId);
   private final Hold newEntries = new Hold();
   private final Hold moves = new Hold();
+  private final Hold folderOpens = new Hold();
   private final Hold deletes = new Hold();
   private final Hold reads = new Hold();
   private final AtomicReference<String> undeletable = new AtomicReference<>();
@@ -84,6 +85,7 @@ class LocalSegmentStoreDeletionTest {
             .afterFileOpens(openedSegments::add)
             .beforeNewEntry(this::beforeNewEntry)
             .afterMove(moves::reach)
+            .beforeListedFolderOpens(folderOpens::reach)
             .beforeDelete(this::beforeDelete)
             .build();
     store =
@@ -389,6 +391,30 @@ class LocalSegmentStoreDeletionTest {
       assertThat(foreignFile).hasBinaryContent("media".getBytes());
       assertThat(foreignFile.resolveSibling("720p")).doesNotExist();
     }
+  }
+
+  // The deletion has already seen a folder there when the link takes its place.
+  @Test
+  @DisplayName(
+      "Should keep a media file when a soft link to its folder takes a variant folder's place just"
+          + " before the deletion opens it")
+  void shouldKeepAMediaFileWhenASoftLinkTakesAVariantFoldersPlaceJustBeforeTheDeletionOpensIt()
+      throws Exception {
+    var library = Files.createDirectory(volume.getPath("/library"));
+    var mediaFile = Files.write(library.resolve("segment0.m4s"), "media".getBytes());
+    storeMediaSegment();
+    folderOpens.hold(path -> path.endsWith("720p"));
+    try (var deletion = BoundedTask.start(() -> store.deleteSegmentsOf(reg(sessionId)))) {
+      folderOpens.awaitReached();
+      var variantFolder = StreamSessionFolders.onlyIn(segmentFolder).resolve("720p");
+      Files.move(variantFolder, volume.getPath("/replaced"));
+      Files.createSymbolicLink(variantFolder, library);
+
+      folderOpens.release();
+      deletion.await(BOUND);
+    }
+
+    assertThat(mediaFile).hasBinaryContent("media".getBytes());
   }
 
   @Test
