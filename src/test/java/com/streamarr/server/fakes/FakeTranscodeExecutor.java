@@ -112,6 +112,7 @@ public class FakeTranscodeExecutor
       new ConcurrentHashMap<>(unboundedEncodeSlots(Set.of("h264", "hevc", "av1")));
   private Set<String> hardwareEncodableVideoCodecFamilies = Set.of();
   private boolean healthy = true;
+  private boolean makesRoom;
   private final AtomicReference<Runnable> beforeNextRunningExecutionTargetRead =
       new AtomicReference<>();
   private final AtomicReference<Runnable> beforeNextTerminalFailureRead = new AtomicReference<>();
@@ -550,7 +551,7 @@ public class FakeTranscodeExecutor
 
   @Override
   public boolean choosesPausesAndMakesRoom(ExecutionTargetId target) {
-    return false;
+    return makesRoom;
   }
 
   /**
@@ -950,6 +951,11 @@ public class FakeTranscodeExecutor
     return encoders(scope, target -> canRun(target, decision));
   }
 
+  /** Every worker that is full stops a left variant itself when a start allows it (ADR 0137). */
+  public void makeRoomOnFullWorkers() {
+    makesRoom = true;
+  }
+
   /**
    * Runs the action just before the next read of the encoders on targets that can run a decision,
    * as a worker that leaves after the stream session's admission would.
@@ -960,11 +966,11 @@ public class FakeTranscodeExecutor
 
   private EncoderInventory encoders(
       EncoderInventory.Scope scope, Predicate<ExecutionTargetId> runsTheJob) {
-    if (scope == EncoderInventory.Scope.MAKES_ROOM) {
+    if (scope == EncoderInventory.Scope.MAKES_ROOM && !makesRoom) {
       return new EncoderInventory(List.of(), List.of());
     }
 
-    var verified = scope == EncoderInventory.Scope.VERIFIED;
+    var verified = scope != EncoderInventory.Scope.FREE_NOW;
     Predicate<ExecutionTargetId> included = target -> verified || freeJobSlotsOn(target) > 0;
     var families = verified ? verifiedVideoCodecFamilies() : familiesWithFreeSlots();
     var implicit = new LinkedHashSet<>(families);

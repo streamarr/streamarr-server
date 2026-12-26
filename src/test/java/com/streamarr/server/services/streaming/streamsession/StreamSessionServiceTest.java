@@ -7112,6 +7112,26 @@ class StreamSessionServiceTest {
     assertThat(capacityRefusals("no_free_worker_slot")).isOne();
   }
 
+  // The worker that could copy the video has left since the decision, and room for an encode does
+  // not bring it back. The player's next try decides anew.
+  @Test
+  @DisplayName(
+      "Should reject remux session creation without an encode when no worker can run the copy but"
+          + " full workers make room")
+  void shouldRejectRemuxSessionCreationWithoutAnEncodeWhenFullWorkersMakeRoom() {
+    transcodeExecutor.makeRoomOnFullWorkers();
+    transcodeExecutor.setExecutionTargets(List.of());
+
+    var outcome =
+        service.createSession(createCommandDeclaring(defaultDeclarationBuilder().build()));
+
+    assertThat(outcome)
+        .isEqualTo(
+            Outcome.rejected(new CreateStreamSessionRejection.TranscodeCapacityUnavailable()));
+    assertThat(capacityRefusals("no_free_worker_slot")).isOne();
+    assertThat(capacityRefusals("no_encoder_with_free_slot")).isZero();
+  }
+
   @Test
   @DisplayName(
       "Should count a missing worker instead of a missing slot when the only worker leaves before"
