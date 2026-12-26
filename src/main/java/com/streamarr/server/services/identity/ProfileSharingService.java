@@ -310,6 +310,9 @@ public class ProfileSharingService {
 
   private ProfileHouseholdShare declineInTransaction(AuthenticatedIdentity identity, UUID shareId) {
     requireShare(identity, shareId);
+    // The answer locks the Profile's managers after the share, to tell them. Whoever removes a
+    // manager locks them in the other order, so both hold the Profile first.
+    profileRepository.lockSharedByShareId(shareId);
     requireAllowed(identity, new Intent.DeclineProfileShare(shareId), shareId);
     if (!shareLifecycle.tryDeclinePending(shareId, identity.accountId(), clock.instant())) {
       throw lifecycleRefusal(identity, shareId, ShareRejections.ShareRequestNotPending::new);
@@ -320,6 +323,9 @@ public class ProfileSharingService {
 
   private ProfileHouseholdShare cancelInTransaction(AuthenticatedIdentity identity, UUID shareId) {
     requireShare(identity, shareId);
+    // The decision locks the caller's management before the share changes. A deletion of the
+    // Profile locks them in the other order, so both hold the Profile first.
+    profileRepository.lockSharedByShareId(shareId);
     requireAllowed(identity, new Intent.CancelProfileShare(shareId), shareId);
     if (!shareLifecycle.tryCancelPending(shareId, clock.instant())) {
       throw lifecycleRefusal(identity, shareId, ShareRejections.ShareRequestNotPending::new);

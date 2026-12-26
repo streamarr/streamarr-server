@@ -42,6 +42,8 @@ class ShareRequestLockOrderIT extends AbstractIntegrationTest {
 
   @Autowired private ProfileSharingService sharing;
   @Autowired private ProfileAdministrationService profileAdministration;
+  @Autowired private ProfileManagerAdministrationService managerAdministration;
+  @Autowired private ProfileLifecycleService profileLifecycle;
   @Autowired private ProfileRepository profiles;
   @Autowired private ProfileManagerRepository managers;
   @Autowired private ProfileHouseholdShareRepository shares;
@@ -55,6 +57,7 @@ class ShareRequestLockOrderIT extends AbstractIntegrationTest {
   private TestIdentity sam;
   private TestIdentity theo;
   private TestIdentity riverside;
+  private TestIdentity serverAdmin;
   private ShareSteps steps;
 
   @BeforeEach
@@ -72,18 +75,21 @@ class ShareRequestLockOrderIT extends AbstractIntegrationTest {
     sam = authTestSupport.createIdentity();
     theo = authTestSupport.createHouseholdMemberIdentity(sam);
     riverside = authTestSupport.createIdentity();
+    serverAdmin = authTestSupport.createAdminIdentity();
   }
 
   @AfterEach
   void deleteHouseholds() {
-    var identities = List.of(riverside, theo, sam);
+    var identities = List.of(serverAdmin, riverside, theo, sam);
     new StoredNotificationRows(dsl)
         .deleteOf(
             identities.stream()
                 .map(identity -> RecipientReference.account(identity.account().getId()))
                 .toList());
     dsl.deleteFrom(SECURITY_AUDIT_EVENT)
-        .where(SECURITY_AUDIT_EVENT.ACTOR_ACCOUNT_ID.eq(sam.account().getId()))
+        .where(
+            SECURITY_AUDIT_EVENT.ACTOR_ACCOUNT_ID.in(
+                sam.account().getId(), serverAdmin.account().getId()))
         .execute();
     identities.forEach(authTestSupport::deleteIdentity);
   }
@@ -121,6 +127,70 @@ class ShareRequestLockOrderIT extends AbstractIntegrationTest {
     assertThat(statusOf(shareRequest)).isEqualTo(ProfileShareStatus.INVALIDATED);
   }
 
+  @Test
+  @DisplayName(
+      "Should decline a share request when its requester stops managing the restricted Profile"
+          + " meanwhile")
+  void shouldDeclineAShareRequestWhenItsRequesterStopsManagingTheRestrictedProfileMeanwhile()
+      throws Exception {
+    var kai = restricted(steps.profileManagedBy("Kai", sam, sam, theo));
+    var shareRequest = steps.requestShare(theo, kai, riverside);
+
+    var ended = race(shareRequest, () -> decline(shareRequest), () -> relinquish(kai));
+
+    assertThat(ended.first().get()).isInstanceOf(Outcome.Accepted.class);
+    assertThat(ended.second().get()).isInstanceOf(Outcome.Accepted.class);
+    assertThat(statusOf(shareRequest)).isEqualTo(ProfileShareStatus.DECLINED);
+    assertThat(managers.existsByAccountIdAndProfileId(theo.account().getId(), kai.getId()))
+        .isFalse();
+  }
+
+  @Test
+  @DisplayName(
+      "Should answer share not found to a decline when the requester stopped managing the"
+          + " restricted Profile first")
+  void shouldAnswerShareNotFoundToADeclineWhenTheRequesterStoppedManagingTheRestrictedProfileFirst()
+      throws Exception {
+    var kai = restricted(steps.profileManagedBy("Kai", sam, sam, theo));
+    var shareRequest = steps.requestShare(theo, kai, riverside);
+
+    var ended = race(shareRequest, () -> relinquish(kai), () -> decline(shareRequest));
+
+    assertThat(ended.first().get()).isInstanceOf(Outcome.Accepted.class);
+    assertThat(ended.second().get())
+        .isEqualTo(Outcome.rejected(new ShareRejections.ShareNotFound()));
+    assertThat(statusOf(shareRequest)).isEqualTo(ProfileShareStatus.INVALIDATED);
+  }
+
+  @Test
+  @DisplayName(
+      "Should answer share not found to a cancellation when the restricted Profile is deleted first")
+  void shouldAnswerShareNotFoundToACancellationWhenTheRestrictedProfileIsDeletedFirst()
+      throws Exception {
+    var kai = restricted(steps.profileManagedBy("Kai", sam, sam, theo));
+    var shareRequest = steps.requestShare(theo, kai, riverside);
+
+    var ended = race(shareRequest, () -> delete(kai), () -> cancel(shareRequest));
+
+    assertThat(ended.first().get()).isInstanceOf(Outcome.Accepted.class);
+    assertThat(ended.second().get())
+        .isEqualTo(Outcome.rejected(new ShareRejections.ShareNotFound()));
+    assertThat(profiles.existsById(kai.getId())).isFalse();
+  }
+
+  @Test
+  @DisplayName("Should cancel a share request when its restricted Profile is deleted meanwhile")
+  void shouldCancelAShareRequestWhenItsRestrictedProfileIsDeletedMeanwhile() throws Exception {
+    var kai = restricted(steps.profileManagedBy("Kai", sam, sam, theo));
+    var shareRequest = steps.requestShare(theo, kai, riverside);
+
+    var ended = race(shareRequest, () -> cancel(shareRequest), () -> delete(kai));
+
+    assertThat(ended.first().get()).isInstanceOf(Outcome.Accepted.class);
+    assertThat(ended.second().get()).isInstanceOf(Outcome.Accepted.class);
+    assertThat(profiles.existsById(kai.getId())).isFalse();
+  }
+
   /** Both writers meet while the test holds the share request's row, which each of them changes. */
   private WriterRace.Ended<Outcome<?, ?>, Outcome<?, ?>> race(
       ProfileHouseholdShare shareRequest,
@@ -148,6 +218,24 @@ class ShareRequestLockOrderIT extends AbstractIntegrationTest {
   private Outcome<?, ?> liftTheCeilingOf(Profile profile) {
     return profileAdministration.removeProfileContentCeiling(
         authTestSupport.freshIdentityOf(sam), profile.getId());
+  }
+
+  private Outcome<?, ?> decline(ProfileHouseholdShare shareRequest) {
+    return sharing.declineProfileShare(authTestSupport.identityOf(riverside), shareRequest.getId());
+  }
+
+  private Outcome<?, ?> relinquish(Profile profile) {
+    return managerAdministration.relinquishProfileManagement(
+        authTestSupport.identityOf(theo), profile.getId());
+  }
+
+  private Outcome<?, ?> cancel(ProfileHouseholdShare shareRequest) {
+    return sharing.cancelProfileShare(authTestSupport.identityOf(theo), shareRequest.getId());
+  }
+
+  private Outcome<?, ?> delete(Profile profile) {
+    return profileLifecycle.administrativelyDeleteProfile(
+        authTestSupport.freshIdentityOf(serverAdmin), profile.getId(), "cleans up");
   }
 
   private ProfileShareStatus statusOf(ProfileHouseholdShare shareRequest) {
