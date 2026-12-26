@@ -268,6 +268,8 @@ class TitleSurfaceTest {
           "AlphabetIndex",
           "Chapter",
           "ContentRating",
+          "DirectPlayStreamSession",
+          "HlsStreamSession",
           "Image",
           "ImageVariant",
           "LibraryItemChange",
@@ -352,6 +354,7 @@ class TitleSurfaceTest {
                 type Season implements Mood { name: String }
                 type Me { recentActivity: ProfileActivityDetails, art: ImageVariant, letters: AlphabetIndex }
                 extend type Me { lastChange: WatchStateChange, added: LibraryItemChange, playing: PlaybackSession, rated: ContentRating }
+                extend type Me { hls: HlsStreamSession, directPlay: DirectPlayStreamSession }
                 """);
 
     assertThat(fieldsAnsweredByRecords(schema, Set.of("Library.items")))
@@ -367,6 +370,8 @@ class TitleSurfaceTest {
             "Me.added",
             "Me.playing",
             "Me.rated",
+            "Me.hls",
+            "Me.directPlay",
             "Person.movies",
             "Person.movieRatings",
             "Person.watched",
