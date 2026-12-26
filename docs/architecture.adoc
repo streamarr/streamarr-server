@@ -291,7 +291,7 @@ After the gateway moved a playback session, its player's timeline reports can re
 So the reaper keeps a direct play whose stored position changed within the stream session timeout, and a suspended one whose stored position changed since the sweep before counts again.
 While another instance holds the playback session, the stored position says nothing about the copy that was left here, which stays suspended.
 When the reaper cannot read the stored position, it leaves the direct play as it is until the next sweep.
-When the player of a direct play over the internet comes back, or that direct play is suspended while the budget is on, the `UploadBudgetUseAnnouncer` announces its playback session, so subscribers see the new `uploadBudgetUse` and the snapshot goes out at once.
+When the player of a suspended stream session over the internet comes back, or a stream session is suspended while the budget is on, the `UploadBudgetUseAnnouncer` announces its playback session, so subscribers see the new `uploadBudgetUse` and the snapshot goes out at once.
 After the gateway moves a playback session, the instance that it left still holds its suspended stream session, and must not show it to the viewer.
 So the `UploadBudgetUseAnnouncer` announces nothing for a playback session whose stream session is suspended while a kept snapshot carries it, also on the instance that it moved to.
 The return of the player is always announced, even while the budget is off, so the viewer sees the current `uploadBudgetUse` again.
