@@ -38,6 +38,13 @@ public interface UserAccountRepositoryCustom {
   Map<UUID, List<Row<UserAccount>>> rowsBeyond(Map<UUID, Seek> seeksByHousehold);
 
   /**
+   * The Accounts beyond the seek that manage the Profile, as the Cedar fact {@code
+   * managedByPrincipal} decides it: the Account whose own Personal Profile it is first, with the
+   * empty sort value, then the direct managers by lowercased display name, then ID.
+   */
+  List<Row<UserAccount>> rowsManaging(UUID profileId, Seek seek);
+
+  /**
    * The Account's current enabled state and ServerAdmin authority, read as scalars so the
    * authorization slice never sees a first-level-cache copy. Empty when the Account does not exist.
    */
@@ -114,6 +121,13 @@ public interface UserAccountRepositoryCustom {
    */
   boolean isEligibleProfileManager(
       UUID accountId, UUID householdId, ProfileManagerEligibility eligibility);
+
+  /**
+   * Holds the Personal Profile of the Account that may accept under a share lock, so a change of
+   * its policy waits for the invitation and then withdraws it. One statement answers for every
+   * address, so its timing never tells whether an Account has it. Lock the Profile first.
+   */
+  Optional<UUID> lockAccountThatMayAcceptManagement(UUID profileId, String email);
 
   boolean tryGrantServerAdmin(UUID accountId);
 

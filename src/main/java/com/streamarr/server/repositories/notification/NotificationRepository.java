@@ -21,16 +21,16 @@ import java.util.UUID;
 public interface NotificationRepository {
 
   /**
-   * Makes each recipient's unread news of the kind about the subject, or updates the one it has in
-   * place, in one statement. The later event's snapshot and time win; an earlier event that arrives
-   * late changes nothing. Two tells at the same moment update one Notification.
+   * Makes each recipient's unread news of the kind about the subject, or updates it in place, in
+   * one statement even for no recipients. The later event's snapshot and time win; an earlier event
+   * that arrives late changes nothing. Two tells at the same moment update one Notification.
    */
   List<ChangedNotification> tellNews(NotificationTell tell);
 
   /**
-   * Makes a waiting request for each recipient, with the subject's expiry the tell carries. A
-   * request never updates in place: a recipient who already has the request about the subject gets
-   * no second one, and nothing of the first changes.
+   * Makes a waiting request for each recipient, with the expiry the tell carries, in one statement
+   * even for no recipients. A recipient who already has the request about the subject gets no
+   * second one, and nothing of the first changes.
    */
   List<ChangedNotification> tellRequests(NotificationTell tell);
 

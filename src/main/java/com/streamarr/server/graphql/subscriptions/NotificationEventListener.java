@@ -2,9 +2,11 @@ package com.streamarr.server.graphql.subscriptions;
 
 import com.streamarr.server.domain.notification.ChangedNotification;
 import com.streamarr.server.domain.notification.RecipientReference;
+import com.streamarr.server.services.events.notification.NotificationRecipientDeletedEvent;
 import com.streamarr.server.services.notification.events.AccountNotificationsChangedEvent;
 import com.streamarr.server.services.notification.events.NotificationsChangedEvent;
 import java.util.ArrayList;
+import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
@@ -20,7 +22,8 @@ import org.springframework.transaction.support.TransactionSynchronizationManager
 
 /**
  * Gathers what one transaction changed and, once it commits, announces to each recipient Account
- * one change with each of its Notifications once (ADR 0063 §Live changes).
+ * one change with each of its Notifications once (ADR 0063 §Live changes). An Account that the
+ * transaction deletes is told nothing.
  */
 @Component
 @RequiredArgsConstructor
@@ -35,6 +38,15 @@ public class NotificationEventListener {
     }
 
     pendingPush().gather(event.notifications());
+  }
+
+  @EventListener
+  public void onNotificationRecipientDeleted(NotificationRecipientDeletedEvent event) {
+    if (!TransactionSynchronizationManager.isSynchronizationActive()) {
+      return;
+    }
+
+    pendingPush().forget(event.recipient());
   }
 
   private PendingPush pendingPush() {
@@ -55,9 +67,14 @@ public class NotificationEventListener {
   private final class PendingPush implements TransactionSynchronization {
 
     private final List<ChangedNotification> changed = new ArrayList<>();
+    private final Set<RecipientReference> deleted = new HashSet<>();
 
     void gather(List<ChangedNotification> notifications) {
       changed.addAll(notifications);
+    }
+
+    void forget(RecipientReference recipient) {
+      deleted.add(recipient);
     }
 
     @Override
@@ -73,6 +90,7 @@ public class NotificationEventListener {
     @Override
     public void afterCommit() {
       changed.stream()
+          .filter(notification -> !deleted.contains(notification.recipient()))
           .filter(notification ->
               RecipientReference.ACCOUNT_TYPE.equals(notification.recipient().type()))
           .collect(

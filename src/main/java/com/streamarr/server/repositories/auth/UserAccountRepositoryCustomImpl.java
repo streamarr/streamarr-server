@@ -14,6 +14,7 @@ import static com.streamarr.server.jooq.generated.tables.ProfileManager.PROFILE_
 import static com.streamarr.server.jooq.generated.tables.ProfileManagerInvitation.PROFILE_MANAGER_INVITATION;
 import static com.streamarr.server.jooq.generated.tables.ServerSettings.SERVER_SETTINGS;
 import static com.streamarr.server.jooq.generated.tables.UserAccount.USER_ACCOUNT;
+import static org.jooq.impl.DSL.inline;
 import static org.jooq.impl.DSL.lower;
 import static org.jooq.impl.DSL.row;
 
@@ -113,6 +114,26 @@ public class UserAccountRepositoryCustomImpl implements UserAccountRepositoryCus
     }
 
     return rows;
+  }
+
+  @Override
+  public List<Row<UserAccount>> rowsManaging(UUID profileId, Seek seek) {
+    var keyset =
+        Keyset.<String>builder()
+            .sortValue(
+                DSL.when(USER_ACCOUNT.PERSONAL_PROFILE_ID.eq(PROFILE.ID), inline(""))
+                    .otherwise(lower(USER_ACCOUNT.DISPLAY_NAME)))
+            .itemId(USER_ACCOUNT.ID)
+            .build();
+    var query =
+        keyset.rowsBeyond(
+            dsl.select(USER_ACCOUNT.asterisk(), keyset.selectedSortValue())
+                .from(USER_ACCOUNT)
+                .join(PROFILE)
+                .on(PROFILE.ID.eq(profileId)),
+            ProfileAuthorityConditions.managedBy(USER_ACCOUNT.ID),
+            seek);
+    return JooqQueryHelper.nativeRows(entityManager, query, UserAccount.class, keyset);
   }
 
   @Override
@@ -494,6 +515,26 @@ public class UserAccountRepositoryCustomImpl implements UserAccountRepositoryCus
         dsl.fetchExists(
             dsl.selectOne().from(USER_ACCOUNT).where(USER_ACCOUNT.HOUSEHOLD_ID.eq(householdId)));
     return Optional.of(householdHasAccount ? requestedRole : HouseholdRole.ADMIN);
+  }
+
+  @Override
+  public Optional<UUID> lockAccountThatMayAcceptManagement(UUID profileId, String email) {
+    var ownProfile = PROFILE.as("invitee_profile");
+    return dsl.select(USER_ACCOUNT.ID)
+        .from(USER_ACCOUNT)
+        .join(ownProfile)
+        .on(ownProfile.ID.eq(USER_ACCOUNT.PERSONAL_PROFILE_ID))
+        .where(lower(USER_ACCOUNT.EMAIL).eq(lower(DSL.val(email))))
+        .and(ownProfile.RESTRICTED.isFalse())
+        .and(USER_ACCOUNT.PERSONAL_PROFILE_ID.ne(profileId))
+        .andNotExists(
+            DSL.selectOne()
+                .from(PROFILE_MANAGER)
+                .where(PROFILE_MANAGER.ACCOUNT_ID.eq(USER_ACCOUNT.ID))
+                .and(PROFILE_MANAGER.PROFILE_ID.eq(profileId)))
+        .forShare()
+        .of(ownProfile)
+        .fetchOptional(USER_ACCOUNT.ID);
   }
 
   @Override
