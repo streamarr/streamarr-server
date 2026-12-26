@@ -138,12 +138,6 @@ public final class RemoteTranscodeExecutor implements ConnectedWorkers, JobAttem
   }
 
   @Override
-  public Optional<ExecutionTargetId> refusedCopyStart(
-      StreamSessionRegistration registration, UUID jobAttemptId) {
-    return sessions.refusedCopyStart(registration, jobAttemptId);
-  }
-
-  @Override
   public Optional<ExecutionTargetId> takeStartRefusedAsFull(
       StreamSessionRegistration registration, UUID jobAttemptId) {
     return sessions.takeStartRefusedAsFull(registration, jobAttemptId);

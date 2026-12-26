@@ -7,10 +7,12 @@ import java.util.Optional;
 import lombok.NonNull;
 
 record RecoveryRequest(
-    @NonNull SegmentRequest segment,
-    @NonNull VariantSwitches switches,
-    @NonNull LeftVariantReclaim reclaim) {
-  // Discovery can publish another switch before this request decides whether to reclaim.
+    @NonNull SegmentRequest segment, @NonNull VariantSwitches switches, @NonNull OwnRoom ownRoom) {
+  RecoveryRequest havingLookedForRoom(boolean madeRoom) {
+    return new RecoveryRequest(segment, switches, madeRoom ? OwnRoom.MADE : OwnRoom.NONE);
+  }
+
+  // Discovery can publish another switch before this request decides whether to make room.
   Optional<SegmentRequest> latest() {
     return switches.latest();
   }

@@ -19,7 +19,6 @@ import com.streamarr.server.fakes.FakePlaybackAuthorityGate;
 import com.streamarr.server.fakes.FakeRuntimeStreamSessionRegistry;
 import com.streamarr.server.fakes.FakeSegmentStore;
 import com.streamarr.server.fakes.FakeTranscodeExecutor;
-import com.streamarr.server.fakes.PausingMutexFactory;
 import com.streamarr.server.fixtures.StoredSegments;
 import com.streamarr.server.fixtures.StreamingRigFixture;
 import com.streamarr.server.properties.StreamingProperties;
@@ -33,7 +32,6 @@ import java.time.Instant;
 import java.util.List;
 import java.util.UUID;
 import java.util.concurrent.atomic.AtomicReference;
-import java.util.stream.Stream;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Tag;
@@ -65,7 +63,6 @@ class SegmentRequestAfterARestartTest {
 
   private final FakeTranscodeExecutor workers = new FakeTranscodeExecutor();
   private final FakeSegmentStore segments = new FakeSegmentStore();
-  private final PausingMutexFactory mutexes = new PausingMutexFactory();
   private final FakeRuntimeStreamSessionRegistry registry = new FakeRuntimeStreamSessionRegistry();
   private final UUID streamSessionId = UUID.randomUUID();
   private SegmentDeliveryCoordinator coordinator;
@@ -80,7 +77,6 @@ class SegmentRequestAfterARestartTest {
             .segmentStore(segments)
             .properties(PROPERTIES)
             .runtimeRegistry(registry)
-            .sessionMutex(mutexes)
             .heldRequests(workers.heldSegmentRequests())
             .build();
     coordinator = rig.coordinator();
@@ -210,122 +206,6 @@ class SegmentRequestAfterARestartTest {
     }
   }
 
-  // Two free job slots run both variants of the restart, so the request needs no room any more.
-  @Test
-  @DisplayName(
-      "Should keep the left variant of the restarted stream session when a request from before the"
-          + " restart looks for room")
-  void shouldKeepTheLeftVariantOfTheRestartWhenARequestFromBeforeTheRestartLooksForRoom()
-      throws Exception {
-    var ended = started();
-    play(ended);
-    workers.markDead(streamSessionId, "480p");
-    var other = started(UUID.randomUUID());
-    play(other);
-    workers.limitJobSlots(1);
-    var restarted = new AtomicReference<StreamSession>();
-
-    var delivery =
-        deliverPausedOnceItMakesRoom(
-            ended,
-            () -> {
-              workers.limitJobSlots(3);
-              restarted.set(startAgain());
-              play(restarted.get());
-              switchTo1080p(restarted.get());
-            });
-
-    assertThat(delivery).isInstanceOf(SegmentDelivery.SessionEnded.class);
-    assertThat(runningVariants(restarted.get())).containsExactly("1080p", "480p");
-  }
-
-  @Test
-  @DisplayName(
-      "Should keep another stream session's left variant when the request's stream session ends"
-          + " before the request makes room")
-  void shouldKeepAnotherStreamSessionsLeftVariantWhenTheRequestsStreamSessionEnds()
-      throws Exception {
-    var ended = started();
-    play(ended);
-    workers.markDead(streamSessionId, "480p");
-    var other = started(UUID.randomUUID());
-    play(other);
-
-    switchTo1080p(other);
-    workers.limitJobSlots(2);
-
-    var delivery =
-        deliverPausedBeforeItMakesRoom(
-            ended, () -> streaming.endStreamSession(ended.getRegistration()));
-
-    assertThat(delivery).isInstanceOf(SegmentDelivery.SessionEnded.class);
-    assertThat(runningVariants(other)).containsExactly("1080p", "480p");
-  }
-
-  private enum RoomForTheSwitch {
-    A_NEW_JOB_SLOT,
-    THE_END_OF_ANOTHER_STREAM_SESSION
-  }
-
-  @ParameterizedTest(name = "{0}")
-  @EnumSource(RoomForTheSwitch.class)
-  @DisplayName(
-      "Should keep a variant that another player left only after the request's stream session ended"
-          + " when the request had already begun to make room")
-  void shouldKeepAVariantLeftOnlyAfterTheRequestingStreamSessionEnded(RoomForTheSwitch room)
-      throws Exception {
-    var ended = started();
-    play(ended);
-    workers.markDead(streamSessionId, "480p");
-    var other = started(UUID.randomUUID());
-    play(other);
-    var third = started(UUID.randomUUID());
-    if (room == RoomForTheSwitch.THE_END_OF_ANOTHER_STREAM_SESSION) {
-      play(third);
-    }
-
-    workers.limitJobSlots(workers.getRunningCount());
-
-    var delivery =
-        deliverPausedOnceItMakesRoom(
-            ended,
-            () -> {
-              streaming.endStreamSession(ended.getRegistration());
-              streaming.endStreamSession(third.getRegistration());
-              workers.limitJobSlots(2);
-              switchTo1080p(other);
-            });
-
-    assertThat(delivery).isInstanceOf(SegmentDelivery.SessionEnded.class);
-    assertThat(runningVariants(other)).containsExactly("1080p", "480p");
-  }
-
-  @Test
-  @DisplayName(
-      "Should start no job attempt when the stream session starts again after the request made room")
-  void shouldStartNoJobAttemptWhenTheStreamSessionStartsAgainAfterTheRequestMadeRoom()
-      throws Exception {
-    var ended = started();
-    play(ended);
-    workers.markDead(streamSessionId, "480p");
-    var other = started(UUID.randomUUID());
-    play(other);
-
-    switchTo1080p(other);
-    workers.limitJobSlots(2);
-    var startedBefore = workers.getStartedRequests().size();
-    var restarted = new AtomicReference<StreamSession>();
-
-    var delivery =
-        deliverPausedBeforeItMakesRoom(
-            ended, () -> mutexes.afterThisThreadsNextUnlock(() -> restarted.set(startAgain())));
-
-    assertThat(delivery).isInstanceOf(SegmentDelivery.SessionEnded.class);
-    assertThat(runningVariants(other)).containsExactly("1080p");
-    assertThat(workers.getStartedRequests()).hasSize(startedBefore);
-    assertThat(restarted.get().getVariantHandles()).isEmpty();
-  }
-
   @Test
   @DisplayName(
       "Should keep the position of the restarted stream session's viewer when an audio request from"
@@ -414,37 +294,6 @@ class SegmentRequestAfterARestartTest {
   private static BoundedTask<SegmentDelivery> waiting(BoundedTask<SegmentDelivery> request) {
     await().atMost(BOUND).until(request::isAwaitingALatchWithDeadline);
     return request;
-  }
-
-  // The request's thread takes the mutex once to look at its variant and once to recover it. It
-  // then knows that the worker is full, and holds no mutex.
-  private SegmentDelivery deliverPausedBeforeItMakesRoom(StreamSession session, Runnable meanwhile)
-      throws Exception {
-    try (var request =
-        BoundedTask.start(() -> {
-          mutexes.afterThisThreadsNextUnlock(() -> mutexes.afterThisThreadsNextUnlock(meanwhile));
-          return coordinator.deliver(session.getRegistration(), "480p", "480p/segment5.m4s");
-        })) {
-      return request.await(BOUND);
-    }
-  }
-
-  // The request has found its stream session once more and now looks for a left variant.
-  private SegmentDelivery deliverPausedOnceItMakesRoom(StreamSession session, Runnable meanwhile)
-      throws Exception {
-    return deliverPausedBeforeItMakesRoom(session, () -> registry.afterNextLookUp(meanwhile));
-  }
-
-  // The player leaves 480p, which runs until 1080p delivers.
-  private void switchTo1080p(StreamSession session) {
-    watchFirstSegment(session);
-    lifecycle.prepareRequestedVariant(session.getRegistration(), "1080p", "1080p/segment1.m4s");
-  }
-
-  private List<String> runningVariants(StreamSession session) {
-    return Stream.of("1080p", "480p")
-        .filter(label -> workers.isRunning(session.getRegistration(), label))
-        .toList();
   }
 
   private StreamSession started() {

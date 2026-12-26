@@ -111,12 +111,11 @@ class AudioRenditionProducerDemandTest {
 
   @Test
   @DisplayName(
-      "Should leave another stream session's left variant running when an audio rendition's"
-          + " request finds no free worker job slot to replace the requested variant's dead job"
-          + " attempt")
-  void shouldLeaveAnotherStreamSessionsLeftVariantRunningWhenAnAudioRequestFindsNoFreeJobSlot() {
-    transcodeExecutor.limitJobSlots(3);
-    var switching = switchingSession(fullTranscodeDecision("h264"));
+      "Should ask no full worker for room when an audio rendition's request finds the requested"
+          + " variant's job attempt dead")
+  void shouldAskNoFullWorkerForRoomWhenAnAudioRequestFindsTheVariantsJobAttemptDead() {
+    transcodeExecutor.makeRoomOn(ExecutionTargetId.LOCAL);
+    transcodeExecutor.limitJobSlots(1);
     var recovering = startedRenditionsLadderSession();
     deliveredVideo(recovering, FIRST_LISTED_VARIANT, 0);
     transcodeExecutor.markDead(recovering, FIRST_LISTED_VARIANT);
@@ -125,42 +124,31 @@ class AudioRenditionProducerDemandTest {
 
     awaitSettled(audio(recovering, "segment1.m4s"));
 
-    assertThat(transcodeExecutor.getStoppedVariants())
-        .doesNotContain(variantKey(switching, FIRST_LISTED_VARIANT));
     assertThat(starts(recovering)).containsExactly("480p@0");
     assertThat(transcodeExecutor.jobSlotRefusals()).isPositive();
   }
 
   @Test
   @DisplayName(
-      "Should leave another stream session's left copy running when an audio rendition's"
-          + " initialization segment request finds a copy that a worker refused before the player"
-          + " requests any video media segment")
-  void
-      shouldLeaveAnotherStreamSessionsLeftCopyRunningWhenAnAudioInitRequestPrecedesAnyVideoRequest() {
-    transcodeExecutor.limitCopies(ExecutionTargetId.LOCAL, 2);
-    var switching = switchingSession(remuxDecision());
+      "Should ask no worker for room for a refused copy when an audio rendition's initialization"
+          + " segment is requested before any video media segment")
+  void shouldAskNoWorkerForRoomForARefusedCopyWhenAnAudioInitRequestPrecedesAnyVideoRequest() {
+    transcodeExecutor.makeRoomOn(ExecutionTargetId.LOCAL);
+    transcodeExecutor.limitCopies(ExecutionTargetId.LOCAL, 0);
     var refused = startedRenditionsCopySession();
-    assertThat(transcodeExecutor.refusedCopyStart(reg(refused), attemptOf(refused, COPY)))
-        .contains(ExecutionTargetId.LOCAL);
 
     awaitSettled(audio(refused, "init.mp4"));
 
-    assertThat(transcodeExecutor.getStoppedVariants())
-        .doesNotContain(variantKey(switching, FIRST_LISTED_VARIANT));
     assertThat(starts(refused)).isEmpty();
   }
 
-  // The worker's copy places are all taken when the audio request replaces the dead copy, so the
-  // worker refuses the replacement, and the request looks at the refused copy again.
   @Test
   @DisplayName(
-      "Should leave another stream session's left copy running when a worker refuses the copy that"
-          + " an audio rendition's request starts in place of the requested variant's dead job"
-          + " attempt")
-  void shouldLeaveAnotherStreamSessionsLeftCopyRunningWhenAWorkerRefusesAnAudioRequestsCopy() {
-    transcodeExecutor.limitCopies(ExecutionTargetId.LOCAL, 3);
-    var switching = switchingSession(remuxDecision());
+      "Should ask no worker for room for a refused copy when an audio rendition's request had"
+          + " started it in place of the requested variant's dead job attempt")
+  void shouldAskNoWorkerForRoomWhenAWorkerRefusesTheCopyThatAnAudioRequestStarted() {
+    transcodeExecutor.makeRoomOn(ExecutionTargetId.LOCAL);
+    transcodeExecutor.limitCopies(ExecutionTargetId.LOCAL, 1);
     var recovering = startedRenditionsCopySession();
     deliveredVideo(recovering, COPY, 0);
     transcodeExecutor.markDead(recovering, COPY);
@@ -168,8 +156,6 @@ class AudioRenditionProducerDemandTest {
 
     awaitSettled(audio(recovering, "segment1.m4s"));
 
-    assertThat(transcodeExecutor.getStoppedVariants())
-        .doesNotContain(variantKey(switching, FIRST_LISTED_VARIANT));
     assertThat(starts(recovering)).containsExactly(COPY + "@0");
   }
 
@@ -468,18 +454,6 @@ class AudioRenditionProducerDemandTest {
     return seek;
   }
 
-  // The player left the first-listed variant, which keeps running beside the switched variant.
-  private UUID switchingSession(TranscodeDecision decision) {
-    var sessionId = started(defaultLadderSessionBuilder().transcodeDecision(decision).build());
-    for (var index = 0; index < 3; index++) {
-      deliveredVideo(sessionId, FIRST_LISTED_VARIANT, index);
-    }
-
-    waiting(() ->
-        coordinator.deliver(reg(sessionId), SWITCHED_VARIANT, videoName(SWITCHED_VARIANT, 3)));
-    return sessionId;
-  }
-
   private UUID startedRenditionsLadderSession() {
     return started(
         defaultLadderSessionBuilder()
@@ -620,10 +594,6 @@ class AudioRenditionProducerDemandTest {
 
   private boolean seekWaits(UUID sessionId, String variantLabel) {
     return transcodeExecutor.viewerStatus(attemptOf(sessionId, variantLabel)).seekWaits();
-  }
-
-  private static String variantKey(UUID sessionId, String variantLabel) {
-    return sessionId + "/" + variantLabel;
   }
 
   private List<String> starts(UUID sessionId) {

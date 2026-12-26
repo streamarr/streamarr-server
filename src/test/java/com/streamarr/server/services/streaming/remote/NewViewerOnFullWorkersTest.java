@@ -466,17 +466,48 @@ class NewViewerOnFullWorkersTest {
   }
 
   @Test
-  @DisplayName("Should stop another viewer's left variant when the full worker has no support")
-  void shouldStopAnotherViewersLeftVariantWhenTheFullWorkerHasNoSupport() throws Exception {
+  @DisplayName(
+      "Should answer with the capacity error and keep another viewer's left variant when the full"
+          + " worker has no support")
+  void shouldAnswerWithTheCapacityErrorAndKeepAnotherViewersLeftVariantWhenTheWorkerHasNoSupport()
+      throws Exception {
     var worker = playback.connectWorkerWithoutSupport(2);
     var other = playback.playing480p(worker);
-    var left = startedJobs(worker).getLast();
 
     try (var _ = playback.requesting(other, "1080p/segment1.m4s");
         var start = viewers.start()) {
-      accepted(start.await(BOUND));
+      assertThat(rejectionOf(start.await(BOUND))).isInstanceOf(TranscodeCapacityUnavailable.class);
 
-      assertThat(stoppedJobAttempts(worker)).containsExactly(left.getJobAttemptId());
+      assertThat(startedJobs(worker)).hasSize(2);
+      assertThat(stoppedJobAttempts(worker)).isEmpty();
+    }
+  }
+
+  @Test
+  @DisplayName(
+      "Should answer with the capacity error 16 s after the first refusal and keep every other"
+          + " viewer's variants when every worker is full")
+  void shouldAnswerWithTheCapacityErrorAndKeepEveryOtherViewersVariantsWhenEveryWorkerIsFull()
+      throws Exception {
+    var withoutSupport = playback.connectWorkerWithoutSupport(2);
+    var other = playback.playing480p(withoutSupport);
+    try (var _ = playback.requesting(other, "1080p/segment1.m4s")) {
+      var starts = new StartedJobAttempts(withoutSupport, playback.connectWorkerChoosingPauses(1));
+      playback.watching480p();
+      starts.next();
+
+      try (var start = viewers.waitingStart()) {
+        var asked = starts.next();
+        playback.clock().advance(LONGEST_WAIT.minusMillis(1));
+        playback.wake(asked);
+        assertThat(start.isDone()).isFalse();
+        playback.clock().advance(Duration.ofMillis(1));
+        playback.wake(asked);
+
+        assertThat(rejectionOf(start.await(BOUND)))
+            .isInstanceOf(TranscodeCapacityUnavailable.class);
+        assertThat(starts.stopped()).containsExactly(asked.jobAttemptId());
+      }
     }
   }
 

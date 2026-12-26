@@ -7,7 +7,6 @@ import com.streamarr.server.domain.streaming.StreamDelivery;
 import com.streamarr.server.domain.streaming.StreamInfo;
 import com.streamarr.server.domain.streaming.StreamSession;
 import com.streamarr.server.domain.streaming.StreamSessionRegistration;
-import com.streamarr.server.domain.streaming.TranscodeDecision;
 import com.streamarr.server.exceptions.AuthenticationRequiredException;
 import com.streamarr.server.exceptions.AuthorizationUnavailableException;
 import com.streamarr.server.exceptions.NoFreeJobSlotException;
@@ -145,7 +144,6 @@ public class StreamSessionService implements StreamingService {
     return carryOut(
         startDecider.decide(command, media),
         new NewStreamSession(
-            command.registration().streamSessionId(),
             () ->
                 sessionFor(command, mediaFile, media)
                     .startingSubtitleRendition(media.startingSubtitleRendition()),
@@ -154,7 +152,7 @@ public class StreamSessionService implements StreamingService {
 
   // A decision can plan the stream session again, so each plan builds it anew.
   private record NewStreamSession(
-      UUID id, Supplier<StreamSession.StreamSessionBuilder> builder, FirstStart firstStart) {}
+      Supplier<StreamSession.StreamSessionBuilder> builder, FirstStart firstStart) {}
 
   private Outcome<StreamSession, CreateStreamSessionRejection> carryOut(
       StartDecision decision, NewStreamSession starting) {
@@ -165,15 +163,7 @@ public class StreamSessionService implements StreamingService {
               .<Outcome<StreamSession, CreateStreamSessionRejection>>map(Outcome::accepted)
               .orElseGet(() -> carryOut(plan.whenNoWorkerHasRoom().get(), starting));
       case StartDecision.Refused(var rejection) -> Outcome.rejected(rejection);
-      case StartDecision.NeedsRoom(var busy, var askAgain) ->
-          carryOut(askAgain.apply(stopALeftVariantFor(busy, starting.id())), starting);
     };
-  }
-
-  private StartDecision.StopResult stopALeftVariantFor(TranscodeDecision decision, UUID sessionId) {
-    return producerLifecycle.stopLeftVariantOfAnotherStreamSession(sessionId, decision)
-        ? StartDecision.StopResult.STOPPED
-        : StartDecision.StopResult.NOTHING_STOPPED;
   }
 
   // Empty when no worker that can run the plan has room, which leaves nothing of it behind.

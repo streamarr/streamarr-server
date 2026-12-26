@@ -1,0 +1,396 @@
+package com.streamarr.server.services.streaming.streamsession;
+
+import static com.streamarr.server.domain.streaming.EncoderInventory.Scope.FREE_NOW;
+import static com.streamarr.server.domain.streaming.ProbedCodecFamily.HEVC;
+import static com.streamarr.server.fixtures.ClientCapabilityDeclarationFixture.av1AndH264Declaration;
+import static com.streamarr.server.fixtures.ClientCapabilityDeclarationFixture.av1Declaration;
+import static com.streamarr.server.fixtures.ClientCapabilityDeclarationFixture.av1EntryBuilder;
+import static com.streamarr.server.fixtures.ClientCapabilityDeclarationFixture.declarationBuilderFor;
+import static com.streamarr.server.fixtures.ClientCapabilityDeclarationFixture.defaultDeclarationBuilder;
+import static com.streamarr.server.fixtures.ClientCapabilityDeclarationFixture.h264EntryBuilder;
+import static com.streamarr.server.fixtures.ClientCapabilityDeclarationFixture.hevcEntryBuilder;
+import static com.streamarr.server.fixtures.ProbeFixture.encodedSourceProbeBuilder;
+import static com.streamarr.server.fixtures.ProbeFixture.hdr10HevcProbe;
+import static com.streamarr.server.fixtures.ProbeFixture.hevcMain10Probe;
+import static com.streamarr.server.fixtures.StreamSessionFixture.createStreamSessionCommandBuilder;
+import static com.streamarr.server.fixtures.WorkerVerifiedEncoderFixture.av1Nvenc;
+import static com.streamarr.server.fixtures.WorkerVerifiedEncoderFixture.libsvtav1;
+import static com.streamarr.server.fixtures.WorkerVerifiedEncoderFixture.libx264;
+import static com.streamarr.server.fixtures.WorkerVerifiedEncoderFixture.libx265;
+import static com.streamarr.server.support.OutcomeTestSupport.accepted;
+import static com.streamarr.server.support.OutcomeTestSupport.rejectionOf;
+import static org.assertj.core.api.Assertions.assertThat;
+
+import com.streamarr.server.domain.streaming.ClientCapabilityDeclaration;
+import com.streamarr.server.domain.streaming.CompatibleBase;
+import com.streamarr.server.domain.streaming.DolbyVision;
+import com.streamarr.server.domain.streaming.EncodeCodecProfile;
+import com.streamarr.server.domain.streaming.EncodeFormat;
+import com.streamarr.server.domain.streaming.ExecutionTargetId;
+import com.streamarr.server.domain.streaming.Presence;
+import com.streamarr.server.domain.streaming.StreamSession;
+import com.streamarr.server.domain.streaming.VideoCodecProfile;
+import com.streamarr.server.domain.streaming.VideoCodecProfileCapability;
+import com.streamarr.server.domain.streaming.VideoDynamicRange;
+import com.streamarr.server.domain.streaming.VideoEncodeFeature;
+import com.streamarr.server.domain.streaming.VideoFormatConstraint;
+import com.streamarr.server.domain.streaming.VideoRange;
+import com.streamarr.server.domain.streaming.WorkerVerifiedEncoder;
+import com.streamarr.server.fakes.FakeMediaFileContainerInfoRepository;
+import com.streamarr.server.fakes.FakeTranscodeExecutor;
+import com.streamarr.server.fixtures.ProbeFixture;
+import com.streamarr.server.services.streaming.CreateStreamSessionCommand.CreateStreamSessionCommandBuilder;
+import com.streamarr.server.services.streaming.CreateStreamSessionRejection;
+import com.streamarr.server.services.streaming.decision.SoftwareContinuation;
+import java.time.Duration;
+import java.util.ArrayList;
+import java.util.HashSet;
+import java.util.List;
+import java.util.Map;
+import java.util.Optional;
+import java.util.OptionalDouble;
+import java.util.Set;
+import java.util.UUID;
+import java.util.stream.Stream;
+import org.junit.jupiter.api.DisplayName;
+import org.junit.jupiter.api.Tag;
+import org.junit.jupiter.api.Test;
+
+@Tag("UnitTest")
+@DisplayName("Stream Session On Full Workers Tests")
+class StreamSessionOnFullWorkersTest {
+
+  private static final ExecutionTargetId AV1_WORKER = new ExecutionTargetId("av1-worker");
+  private static final ExecutionTargetId H264_WORKER = new ExecutionTargetId("h264-worker");
+  private static final ExecutionTargetId HEVC_WORKER = new ExecutionTargetId("hevc-worker");
+  private static final ExecutionTargetId PQ_WORKER = new ExecutionTargetId("pq-worker");
+
+  private final StreamSessionServiceRig rig = StreamSessionServiceRig.builder().build();
+  private final StreamSessionService service = rig.service();
+  private final FakeMediaFileContainerInfoRepository probeResults = rig.probeResults();
+  private final FakeTranscodeExecutor transcodeExecutor = rig.transcodeExecutor();
+  private final List<ExecutionTargetId> connectedWorkers = new ArrayList<>();
+  private final Set<String> encodedCodecFamilies = new HashSet<>();
+
+  // ADR 0009 prefers a family that a worker encodes in hardware to H.264.
+  @Test
+  @DisplayName(
+      "Should encode AV1 in hardware when a full AV1 worker and a full H.264 worker make room")
+  void shouldEncodeAv1InHardwareWhenAFullAv1WorkerAndAFullH264WorkerMakeRoom() {
+    connectFull(AV1_WORKER, av1Nvenc());
+    connectFull(H264_WORKER, libx264());
+    transcodeExecutor.makeRoomOn(AV1_WORKER, H264_WORKER);
+    probeResults.setDefaultProbe(encodedSourceProbeBuilder().build());
+
+    var session = create(commandDeclaring(av1AndH264Declaration()));
+
+    assertThat(session.getTranscodeDecision().videoCodecFamily()).isEqualTo("av1");
+    assertThat(workerOf(session)).contains(AV1_WORKER);
+  }
+
+  @Test
+  @DisplayName(
+      "Should encode AV1 in software when only the full AV1 worker makes room and the H.264 worker"
+          + " is full")
+  void shouldEncodeAv1InSoftwareWhenOnlyTheFullAv1WorkerMakesRoom() {
+    connectFull(AV1_WORKER, libsvtav1());
+    connectFull(H264_WORKER, libx264());
+    transcodeExecutor.makeRoomOn(AV1_WORKER);
+    probeResults.setDefaultProbe(encodedSourceProbeBuilder().build());
+
+    var session = create(commandDeclaring(av1AndH264Declaration()));
+
+    assertThat(session.getTranscodeDecision().videoCodecFamily()).isEqualTo("av1");
+    assertThat(workerOf(session)).contains(AV1_WORKER);
+  }
+
+  @Test
+  @DisplayName(
+      "Should encode in PQ on the full worker that writes it when a full worker without PQ makes"
+          + " room too")
+  void shouldEncodeInPqOnTheFullWorkerThatWritesItWhenAFullWorkerWithoutPqMakesRoomToo() {
+    connectFull(AV1_WORKER, libsvtav1());
+    connectFull(PQ_WORKER, writingPq(libsvtav1()));
+    transcodeExecutor.makeRoomOn(AV1_WORKER, PQ_WORKER);
+    probeResults.setDefaultProbe(hdr10HevcProbe());
+
+    var session =
+        create(commandDeclaring(av1Declaration(List.of(CompatibleBase.SDR, CompatibleBase.PQ))));
+
+    assertThat(session.getTranscodeDecision().videoEncodeFormat())
+        .isEqualTo(EncodeFormat.hdr(VideoRange.PQ));
+    assertThat(workerOf(session)).contains(PQ_WORKER);
+  }
+
+  @Test
+  @DisplayName(
+      "Should encode AV1 in 8-bit SDR on a full worker without PQ when the full worker that writes"
+          + " PQ makes no room")
+  void shouldEncodeAv1In8BitSdrOnAFullWorkerWithoutPqWhenThePqWorkerMakesNoRoom() {
+    connectAv1WorkersOfWhichOnlyTheOneWithoutPqMakesRoom();
+    probeResults.setDefaultProbe(hdr10HevcProbe());
+
+    var session =
+        create(commandDeclaring(av1Declaration(List.of(CompatibleBase.SDR, CompatibleBase.PQ))));
+
+    assertThat(session.getTranscodeDecision().videoCodecFamily()).isEqualTo("av1");
+    assertThat(session.getTranscodeDecision().videoEncodeFormat())
+        .isEqualTo(EncodeFormat.SDR_8_BIT);
+    assertThat(workerOf(session)).contains(AV1_WORKER);
+  }
+
+  // ADR 0009 puts software AV1 before H.264 only when it keeps the source's PQ range.
+  @Test
+  @DisplayName(
+      "Should encode H.264 when the full worker that writes PQ makes no room and a full H.264"
+          + " worker makes room")
+  void shouldEncodeH264WhenThePqWorkerMakesNoRoomAndAFullH264WorkerDoes() {
+    connectAv1WorkersOfWhichOnlyTheOneWithoutPqMakesRoom();
+    connectFull(H264_WORKER, libx264());
+    transcodeExecutor.makeRoomOn(H264_WORKER);
+    probeResults.setDefaultProbe(hdr10HevcProbe());
+
+    var session =
+        create(
+            commandDeclaring(
+                defaultDeclarationBuilder()
+                    .video(
+                        List.of(
+                            av1EntryBuilder()
+                                .compatibleBases(List.of(CompatibleBase.SDR, CompatibleBase.PQ))
+                                .build(),
+                            h264EntryBuilder().build()))
+                    .build()));
+
+    assertThat(session.getTranscodeDecision().videoCodecFamily()).isEqualTo("h264");
+    assertThat(workerOf(session)).contains(H264_WORKER);
+  }
+
+  // #58: the client declares H.265 Main 10 in PQ and H.265 Main in SDR as separate entries, and
+  // its Main 10 entry stops below the source's level, so the source is encoded.
+  @Test
+  @DisplayName(
+      "Should encode HEVC Main in 8-bit SDR on a full worker without PQ when the full worker that"
+          + " writes PQ in Main 10 makes no room")
+  void shouldEncodeHevcMainIn8BitSdrOnAFullWorkerWithoutPqWhenThePqWorkerMakesNoRoom() {
+    connectFull(HEVC_WORKER, libx265());
+    connectFull(PQ_WORKER, writingPq(libx265()));
+    transcodeExecutor.makeRoomOn(HEVC_WORKER);
+    probeResults.setDefaultProbe(hdr10HevcProbe());
+
+    var session =
+        create(
+            commandDeclaring(
+                declarationBuilderFor(HEVC)
+                    .video(
+                        List.of(
+                            hevcEntryBuilder()
+                                .compatibleBases(List.of(CompatibleBase.PQ))
+                                .codecProfiles(upTo(VideoCodecProfile.HEVC_MAIN_10, 41))
+                                .build(),
+                            hevcEntryBuilder()
+                                .maxBitDepth(8)
+                                .codecProfiles(upTo(VideoCodecProfile.HEVC_MAIN, 51))
+                                .build()))
+                    .build()));
+
+    assertThat(session.getTranscodeDecision().encodeCodecProfile())
+        .contains(EncodeCodecProfile.HEVC_MAIN);
+    assertThat(session.getTranscodeDecision().videoEncodeFormat())
+        .isEqualTo(EncodeFormat.SDR_8_BIT);
+    assertThat(workerOf(session)).contains(HEVC_WORKER);
+  }
+
+  private static List<VideoCodecProfileCapability> upTo(VideoCodecProfile profile, int level) {
+    return List.of(VideoCodecProfileCapability.builder().profile(profile).maxLevel(level).build());
+  }
+
+  @Test
+  @DisplayName(
+      "Should ask no full worker without PQ for room when the client accepts AV1 only in PQ and the"
+          + " worker that writes it makes no room")
+  void shouldAskNoFullWorkerWithoutPqForRoomWhenTheClientAcceptsAv1OnlyInPq() {
+    connectAv1WorkersOfWhichOnlyTheOneWithoutPqMakesRoom();
+    probeResults.setDefaultProbe(hdr10HevcProbe());
+
+    assertRefusedForLackOfCapacity(commandDeclaring(av1Declaration(List.of(CompatibleBase.PQ))));
+  }
+
+  // ADR 0100: a software continuation keeps the failed encode's range.
+  @Test
+  @DisplayName(
+      "Should ask no full worker without PQ for room when a PQ encode continues in software and the"
+          + " worker whose software encoder writes PQ makes no room")
+  void shouldAskNoFullWorkerWithoutPqForRoomWhenAPqEncodeContinuesInSoftware() {
+    connectAv1WorkersOfWhichOnlyTheOneWithoutPqMakesRoom();
+    probeResults.setDefaultProbe(hdr10HevcProbe());
+
+    assertRefusedForLackOfCapacity(
+        commandDeclaring(av1Declaration(List.of(CompatibleBase.SDR, CompatibleBase.PQ)))
+            .videoFormatConstraint(VideoFormatConstraint.ENCODE_ONLY)
+            .softwareContinuation(
+                Optional.of(new SoftwareContinuation("av1", EncodeFormat.hdr(VideoRange.PQ)))));
+  }
+
+  // ADR 0100: 8-bit SDR keeps the range of a 10-bit SDR encode.
+  @Test
+  @DisplayName(
+      "Should continue a 10-bit SDR encode in 8-bit SDR on a full worker without 10 bits when the"
+          + " worker whose software encoder writes 10 bits makes no room")
+  void shouldContinueA10BitSdrEncodeIn8BitSdrWhenTheWorkerThatWrites10BitsMakesNoRoom() {
+    connectAv1WorkersOfWhichOnlyTheOneWithoutPqMakesRoom();
+    probeResults.setDefaultProbe(
+        hevcMain10Probe(
+            new VideoDynamicRange(CompatibleBase.SDR, Presence.ABSENT, new DolbyVision.Absent())));
+
+    var session =
+        create(
+            commandDeclaring(av1Declaration(List.of(CompatibleBase.SDR)))
+                .videoFormatConstraint(VideoFormatConstraint.ENCODE_ONLY)
+                .softwareContinuation(
+                    Optional.of(new SoftwareContinuation("av1", EncodeFormat.SDR_10_BIT))));
+
+    assertThat(session.getTranscodeDecision().videoEncodeFormat())
+        .isEqualTo(EncodeFormat.SDR_8_BIT);
+    assertThat(session.getTranscodeDecision().softwareEncoder()).isTrue();
+    assertThat(workerOf(session)).contains(AV1_WORKER);
+  }
+
+  // The hardware encoder that failed stays out, although it is the only one that writes PQ.
+  @Test
+  @DisplayName(
+      "Should encode in 8-bit SDR with a full worker's software encoder when its hardware encoder"
+          + " writes PQ but failed earlier in the playback session")
+  void shouldEncodeWithAFullWorkersSoftwareEncoderWhenItsHardwareEncoderFailedEarlier() {
+    connectFull(AV1_WORKER, writingPq(av1Nvenc()));
+    transcodeExecutor.setTargetSoftwareEncoders(AV1_WORKER, List.of(libsvtav1()));
+    transcodeExecutor.makeRoomOn(AV1_WORKER);
+    probeResults.setDefaultProbe(hdr10HevcProbe());
+
+    var session =
+        create(
+            commandDeclaring(av1Declaration(List.of(CompatibleBase.SDR, CompatibleBase.PQ)))
+                .excludedHardwareEncodeCodecFamilies(Set.of("av1")));
+
+    assertThat(session.getTranscodeDecision().videoEncodeFormat())
+        .isEqualTo(EncodeFormat.SDR_8_BIT);
+    assertThat(session.getTranscodeDecision().softwareEncoder()).isTrue();
+    assertThat(workerOf(session)).contains(AV1_WORKER);
+  }
+
+  // The free H.264 worker delivers no audio renditions (ADR 0043), so only the full worker can run
+  // the session, and its hardware AV1 encoder counts again.
+  @Test
+  @DisplayName(
+      "Should encode AV1 on a full worker when only that worker delivers the audio renditions and"
+          + " the free H.264 worker delivers none")
+  void shouldEncodeAv1OnAFullWorkerWhenOnlyThatWorkerDeliversTheAudioRenditions() {
+    connectFull(AV1_WORKER, av1Nvenc(), libx264());
+    connectFull(H264_WORKER, libx264());
+    transcodeExecutor.limitJobSlots(H264_WORKER, 1);
+    transcodeExecutor.makeRoomOn(AV1_WORKER);
+    transcodeExecutor.setDeliversAudioRenditions(true);
+    transcodeExecutor.refuseAudioRenditions(H264_WORKER);
+    var probe = encodedSourceProbeBuilder();
+    probeResults.setDefaultProbe(
+        probe
+            .streams(
+                List.of(
+                    ProbeFixture.videoStreamBuilder(probe.build()).build(),
+                    ProbeFixture.audioStreamBuilder("aac")
+                        .index(1)
+                        .language(Optional.of("eng"))
+                        .build(),
+                    ProbeFixture.audioStreamBuilder("aac")
+                        .index(2)
+                        .language(Optional.of("fra"))
+                        .build()))
+            .build());
+    assertThat(transcodeExecutor.encoders(FREE_NOW).codecFamilies()).containsExactly("h264");
+
+    var session = create(commandDeclaring(av1AndH264Declaration()));
+
+    assertThat(session.getTranscodeDecision().audioRenditionStreamIndexes()).containsExactly(1, 2);
+    assertThat(session.getTranscodeDecision().videoCodecFamily()).isEqualTo("av1");
+    assertThat(workerOf(session)).contains(AV1_WORKER);
+  }
+
+  // A start at or past the media end starts no job attempt (ADR 0064), so it needs no room.
+  @Test
+  @DisplayName("Should ask no full worker for room when an encode resumes past the media end")
+  void shouldAskNoFullWorkerForRoomWhenAnEncodeResumesPastTheMediaEnd() {
+    transcodeExecutor.setEncodeSlots(Map.of("h264", 0));
+    transcodeExecutor.makeRoomOn(ExecutionTargetId.LOCAL);
+    probeResults.setDefaultProbe(encodedSourceProbeBuilder().build());
+
+    var session =
+        create(
+            commandDeclaring(defaultDeclarationBuilder().build())
+                .startPosition(Optional.of(Duration.ofDays(1))));
+
+    assertThat(session.startsAtOrPastMediaEnd()).isTrue();
+    assertThat(transcodeExecutor.getStartedRequests()).isEmpty();
+  }
+
+  @Test
+  @DisplayName("Should ask no full worker for room when an encode has no frame rate")
+  void shouldAskNoFullWorkerForRoomWhenAnEncodeHasNoFrameRate() {
+    transcodeExecutor.setEncodeSlots(Map.of("h264", 0));
+    transcodeExecutor.makeRoomOn(ExecutionTargetId.LOCAL);
+    probeResults.setDefaultProbe(
+        encodedSourceProbeBuilder().framerate(OptionalDouble.empty()).build());
+
+    assertRefusedForLackOfCapacity(commandDeclaring(defaultDeclarationBuilder().build()));
+  }
+
+  // Both encode AV1 in software. Only the worker that makes no room writes 10 bits and PQ.
+  private void connectAv1WorkersOfWhichOnlyTheOneWithoutPqMakesRoom() {
+    connectFull(AV1_WORKER, libsvtav1());
+    connectFull(PQ_WORKER, writingPq(libsvtav1()));
+    transcodeExecutor.setTargetSoftwareEncoders(AV1_WORKER, List.of(libsvtav1()));
+    transcodeExecutor.setTargetSoftwareEncoders(PQ_WORKER, List.of(writingPq(libsvtav1())));
+    transcodeExecutor.makeRoomOn(AV1_WORKER);
+  }
+
+  // The first worker takes the place of the rig's own one, which encodes every codec family.
+  private void connectFull(ExecutionTargetId worker, WorkerVerifiedEncoder... encoders) {
+    connectedWorkers.add(worker);
+    Stream.of(encoders)
+        .map(encoder -> encoder.backend().codecFamily())
+        .forEach(encodedCodecFamilies::add);
+    transcodeExecutor.setExecutionTargets(connectedWorkers);
+    transcodeExecutor.setEncodableVideoCodecFamilies(encodedCodecFamilies);
+    transcodeExecutor.setTargetEncoders(worker, List.of(encoders));
+    transcodeExecutor.limitJobSlots(worker, 0);
+  }
+
+  private static WorkerVerifiedEncoder writingPq(WorkerVerifiedEncoder encoder) {
+    return WorkerVerifiedEncoder.builder()
+        .backend(encoder.backend())
+        .keyframeVerified(true)
+        .encodeFeatures(Set.of(VideoEncodeFeature.TEN_BIT, VideoEncodeFeature.PQ))
+        .build();
+  }
+
+  private CreateStreamSessionCommandBuilder commandDeclaring(
+      ClientCapabilityDeclaration declaration) {
+    return createStreamSessionCommandBuilder(rig.seedMediaFile().getId(), UUID.randomUUID())
+        .capabilityDeclaration(declaration);
+  }
+
+  private StreamSession create(CreateStreamSessionCommandBuilder command) {
+    return accepted(service.createSession(command.build()));
+  }
+
+  private void assertRefusedForLackOfCapacity(CreateStreamSessionCommandBuilder command) {
+    assertThat(rejectionOf(service.createSession(command.build())))
+        .isInstanceOf(CreateStreamSessionRejection.TranscodeCapacityUnavailable.class);
+    assertThat(transcodeExecutor.getStartedRequests()).isEmpty();
+  }
+
+  private Optional<ExecutionTargetId> workerOf(StreamSession session) {
+    var started = transcodeExecutor.getStartedRequests().getLast();
+    return transcodeExecutor.runningExecutionTarget(
+        session.getRegistration(), started.variantLabel());
+  }
+}

@@ -151,7 +151,7 @@ class JobFailureRegistryTest {
         var executor = Executors.newVirtualThreadPerTaskExecutor()) {
       var reporting = executor.submit(() -> fail(job, JOB_ATTEMPT_FAILURE_COPY_CAP_REACHED));
       assertThat(wake.await(Duration.ofSeconds(5))).isTrue();
-      assertThat(sessions.refusedCopyStart(reg(session), fromProto(job.getJobAttemptId())))
+      assertThat(sessions.takeStartRefusedAsFull(reg(session), fromProto(job.getJobAttemptId())))
           .contains(worker.executionTarget());
       reporting.get(5, TimeUnit.SECONDS);
     }
@@ -179,7 +179,7 @@ class JobFailureRegistryTest {
       @Override
       boolean isRecorded(WorkerSessions sessions, VariantJob job) {
         return sessions
-            .refusedCopyStart(streamSessionOf(job), fromProto(job.getJobAttemptId()))
+            .takeStartRefusedAsFull(streamSessionOf(job), fromProto(job.getJobAttemptId()))
             .isPresent();
       }
     },

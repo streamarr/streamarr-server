@@ -8,6 +8,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 import com.streamarr.server.domain.streaming.StreamSession;
 import com.streamarr.server.domain.streaming.TranscodeHandle;
 import com.streamarr.server.domain.streaming.TranscodeRequest;
+import com.streamarr.server.exceptions.TranscodeException;
 import com.streamarr.server.fakes.FakeRuntimeStreamSessionRegistry;
 import com.streamarr.server.fakes.FakeSegmentStore;
 import com.streamarr.server.fakes.FakeTranscodeExecutor;
@@ -180,7 +181,7 @@ class RelocationTest {
     awaitWithinBound(missed);
     seekTo(100);
     uploadThrough(PLAYED, 101, 102);
-    transcodeExecutor.refuseTheSwitchUntilTheThirdStart();
+    transcodeExecutor.refuseTheSwitchTwice();
     heldRequest(SWITCHED, 103);
     assertThat(startsOf(SWITCHED)).containsExactly(103);
     assertThat(session.getVariantHandles()).containsOnlyKeys(PLAYED, SWITCHED);
@@ -296,25 +297,26 @@ class RelocationTest {
         .toList();
   }
 
-  /** Changes the maximum encodes of the workers right before each start of the switched variant. */
+  /** Changes the maximum encodes of the workers after each refused start. */
   private static final class SwitchRefusingExecutor extends FakeTranscodeExecutor {
 
-    private final Queue<Integer> maximumEncodes = new ArrayDeque<>();
+    private final Queue<Integer> nextMaximumEncodes = new ArrayDeque<>();
 
     // The workers can run only the played variant. Once it stops, another viewer's variant takes
     // its place. After that, the workers can run two more variants.
-    private void refuseTheSwitchUntilTheThirdStart() {
-      maximumEncodes.addAll(List.of(1, 0, 2));
+    private void refuseTheSwitchTwice() {
       limitJobSlots(1);
+      nextMaximumEncodes.addAll(List.of(0, 2));
     }
 
     @Override
     public TranscodeHandle start(TranscodeRequest request) {
-      if (request.variantLabel().equals(SWITCHED) && !maximumEncodes.isEmpty()) {
-        limitJobSlots(maximumEncodes.remove());
+      try {
+        return super.start(request);
+      } catch (TranscodeException refusal) {
+        limitJobSlots(nextMaximumEncodes.remove());
+        throw refusal;
       }
-
-      return super.start(request);
     }
   }
 }

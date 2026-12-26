@@ -568,7 +568,7 @@ class StreamSessionServiceTest {
 
   // The read saw the worker's busy H.264 encoder. The worker's connection then flaps while the
   // server refuses the stream session: each connectivity check after the read answers the
-  // opposite of the one before it, starting disconnected.
+  // opposite of the one before it, starting connected.
   @Test
   @DisplayName(
       "Should refuse for a busy encoder without counting a missing encoder when the worker's"
@@ -607,7 +607,7 @@ class StreamSessionServiceTest {
         return super.isHealthy();
       }
 
-      return !connected.getAndSet(!connected.get());
+      return connected.getAndSet(!connected.get());
     }
   }
 
@@ -7118,7 +7118,7 @@ class StreamSessionServiceTest {
       "Should reject remux session creation without an encode when no worker can run the copy but"
           + " full workers make room")
   void shouldRejectRemuxSessionCreationWithoutAnEncodeWhenFullWorkersMakeRoom() {
-    transcodeExecutor.makeRoomOnFullWorkers();
+    transcodeExecutor.makeRoomOn(ExecutionTargetId.LOCAL);
     transcodeExecutor.setExecutionTargets(List.of());
 
     var outcome =
@@ -8023,13 +8023,13 @@ class StreamSessionServiceTest {
             Outcome.rejected(new CreateStreamSessionRejection.TranscodeCapacityUnavailable()));
   }
 
-  // The first decision found a free encoder and no room for its job attempt, so the refusal names
-  // the missing room and not a busy encoder.
+  // The decision found a free encoder and no room for its job attempt, so the refusal names the
+  // missing room and not a busy encoder.
   @Test
   @DisplayName(
-      "Should count a lack of room when the last free encoder is taken before the server decides the"
-          + " stream session again")
-  void shouldCountALackOfRoomWhenTheLastFreeEncoderIsTakenBeforeTheSecondDecision() {
+      "Should count a lack of room when the last free encoder is taken while the server looks for a"
+          + " free job slot")
+  void shouldCountALackOfRoomWhenTheLastFreeEncoderIsTakenWhileTheServerLooksForAFreeJobSlot() {
     var executor =
         new FakeTranscodeExecutor() {
           @Override
@@ -8052,13 +8052,12 @@ class StreamSessionServiceTest {
     assertThat(capacityRefusals("no_encoder_with_free_slot")).isZero();
   }
 
-  // The probe does not report keyframes, so the server refuses the copy. The encode in its place
-  // has a free encoder but no room, so the server decides twice and counts the refusal twice.
+  // The probe does not report keyframes, so the server refuses the copy.
   @Test
   @DisplayName(
-      "Should count two copy refusals when the worker with a free encoder has no room for the encode"
+      "Should count one copy refusal when the worker with a free encoder has no room for the encode"
           + " that replaces the copy")
-  void shouldCountTwoCopyRefusalsWhenTheWorkerWithAFreeEncoderHasNoRoomForTheEncode() {
+  void shouldCountOneCopyRefusalWhenTheWorkerWithAFreeEncoderHasNoRoomForTheEncode() {
     probeResults.setDefaultProbe(
         defaultProbeBuilder().keyframes(new KeyframeKnowledge.NotReported()).build());
     transcodeExecutor.limitJobSlots(0);
@@ -8070,8 +8069,7 @@ class StreamSessionServiceTest {
     assertThat(outcome)
         .isEqualTo(
             Outcome.rejected(new CreateStreamSessionRejection.TranscodeCapacityUnavailable()));
-    assertThat(meters.get("streamarr.streaming.stream_copy_refusals").counter().count())
-        .isEqualTo(2.0);
+    assertThat(meters.get("streamarr.streaming.stream_copy_refusals").counter().count()).isOne();
   }
 
   @Test

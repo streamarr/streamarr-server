@@ -324,11 +324,6 @@ public final class WorkerSessions
     return whileStarted(() -> jobs.hasHardwareEncoderFailed(registration, variantLabel));
   }
 
-  public Optional<ExecutionTargetId> refusedCopyStart(
-      @NonNull StreamSessionRegistration registration, UUID jobAttemptId) {
-    return whileStarted(() -> jobs.refusedCopyStart(registration, jobAttemptId));
-  }
-
   public Optional<ExecutionTargetId> takeStartRefusedAsFull(
       @NonNull StreamSessionRegistration registration, UUID jobAttemptId) {
     return whileStarted(() -> jobs.takeStartRefusedAsFull(registration, jobAttemptId));

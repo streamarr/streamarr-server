@@ -3,6 +3,7 @@ package com.streamarr.server.fakes;
 import com.streamarr.server.domain.streaming.EncoderBackend;
 import com.streamarr.server.domain.streaming.EncoderInventory;
 import com.streamarr.server.domain.streaming.ExecutionTargetId;
+import com.streamarr.server.domain.streaming.PreemptionPolicy;
 import com.streamarr.server.domain.streaming.StreamSessionRegistration;
 import com.streamarr.server.domain.streaming.TranscodeDecision;
 import com.streamarr.server.domain.streaming.TranscodeFailure;
@@ -102,16 +103,13 @@ public class FakeTranscodeExecutor implements ConnectedWorkers, JobAttemptContro
   private final Map<ExecutionTargetId, Integer> copiesByTarget = new ConcurrentHashMap<>();
   private final Set<ExecutionTargetId> targetsWithoutAudioRenditions =
       ConcurrentHashMap.newKeySet();
-  private final Map<UUID, RefusedStart> refusedCopyStarts = new ConcurrentHashMap<>();
   private final Map<ExecutionTargetId, Integer> encodesByTarget = new ConcurrentHashMap<>();
-  private final Map<UUID, RefusedStart> refusedEncodeStarts = new ConcurrentHashMap<>();
+  private final Map<UUID, RefusedStart> startsRefusedAsFull = new ConcurrentHashMap<>();
   private final Map<String, Integer> encodeSlotsByVideoCodecFamily =
       new ConcurrentHashMap<>(unboundedEncodeSlots(Set.of("h264", "hevc", "av1")));
   private Set<String> hardwareEncodableVideoCodecFamilies = Set.of();
   private boolean healthy = true;
-  private boolean makesRoom;
-  private final AtomicReference<Runnable> beforeNextRunningExecutionTargetRead =
-      new AtomicReference<>();
+  private final Set<ExecutionTargetId> targetsThatMakeRoom = ConcurrentHashMap.newKeySet();
   private final AtomicReference<Runnable> beforeNextTerminalFailureRead = new AtomicReference<>();
   private final AtomicReference<Runnable> beforeNextDecisionEncoderRead = new AtomicReference<>();
   private final AtomicReference<Runnable> duringNextStreamSessionEnd = new AtomicReference<>();
@@ -254,12 +252,8 @@ public class FakeTranscodeExecutor implements ConnectedWorkers, JobAttemptContro
       return new TargetedStart.Refused(StartRefusal.INCOMPATIBLE);
     }
 
-    if (!encodesVideo(request.transcodeDecision()) && holdsNoMoreCopies(runningTarget)) {
-      return new TargetedStart.Accepted(refuseCopyStart(request, runningTarget.orElseThrow()));
-    }
-
-    if (encodesVideo(request.transcodeDecision()) && runsItsMaximumEncodes(runningTarget)) {
-      return new TargetedStart.Accepted(refuseEncodeStart(request, runningTarget.orElseThrow()));
+    if (reachedItsMaximumFor(request, runningTarget) && !makesRoomFor(request, runningTarget)) {
+      return new TargetedStart.Accepted(refuseAsFull(request, runningTarget.orElseThrow()));
     }
 
     if (!tryTakeJobSlot(runningTarget, request)) {
@@ -278,20 +272,17 @@ public class FakeTranscodeExecutor implements ConnectedWorkers, JobAttemptContro
     return new TargetedStart.Accepted(handle);
   }
 
-  // The worker accepts the job, then reports that it failed to start. The job attempt never runs,
+  private boolean reachedItsMaximumFor(
+      TranscodeRequest request, Optional<ExecutionTargetId> target) {
+    return encodesVideo(request.transcodeDecision())
+        ? runsItsMaximumEncodes(target)
+        : holdsNoMoreCopies(target);
+  }
+
+  // The worker accepts the job, then reports that it runs its maximum. The job attempt never runs,
   // and its end wakes the requests held on the variant.
-  private TranscodeHandle refuseCopyStart(TranscodeRequest request, ExecutionTargetId target) {
-    return refuseStart(request, target, refusedCopyStarts);
-  }
-
-  // As for a copy, but the worker reports that it already runs its maximum number of encodes.
-  private TranscodeHandle refuseEncodeStart(TranscodeRequest request, ExecutionTargetId target) {
-    return refuseStart(request, target, refusedEncodeStarts);
-  }
-
-  private TranscodeHandle refuseStart(
-      TranscodeRequest request, ExecutionTargetId target, Map<UUID, RefusedStart> refusals) {
-    refusals.put(request.attemptId(), new RefusedStart(request.registration(), target));
+  private TranscodeHandle refuseAsFull(TranscodeRequest request, ExecutionTargetId target) {
+    startsRefusedAsFull.put(request.attemptId(), new RefusedStart(request.registration(), target));
     heldRequests.wakeVariant(request.registration(), request.variantLabel());
     signalObservation();
     return new TranscodeHandle(
@@ -328,19 +319,11 @@ public class FakeTranscodeExecutor implements ConnectedWorkers, JobAttemptContro
 
   /**
    * The target's worker holds this many running copies. It accepts a copy beyond them, then reports
-   * that the copy failed to start, as a worker at its copy cap does: the job attempt never runs,
-   * and {@link #refusedCopyStart} names the target. A target left unset holds any number of copies.
+   * its full copy cap: the job attempt never runs, and {@link #takeStartRefusedAsFull} names the
+   * target once. A target left unset holds any number of copies.
    */
   public void limitCopies(ExecutionTargetId target, int copies) {
     copiesByTarget.put(target, copies);
-  }
-
-  @Override
-  public Optional<ExecutionTargetId> refusedCopyStart(
-      StreamSessionRegistration registration, UUID jobAttemptId) {
-    return Optional.ofNullable(refusedCopyStarts.get(jobAttemptId))
-        .filter(refused -> refused.registration().equals(registration))
-        .map(RefusedStart::target);
   }
 
   /**
@@ -355,9 +338,9 @@ public class FakeTranscodeExecutor implements ConnectedWorkers, JobAttemptContro
   @Override
   public Optional<ExecutionTargetId> takeStartRefusedAsFull(
       StreamSessionRegistration registration, UUID jobAttemptId) {
-    return Optional.ofNullable(refusedEncodeStarts.get(jobAttemptId))
+    return Optional.ofNullable(startsRefusedAsFull.get(jobAttemptId))
         .filter(refused -> refused.registration().equals(registration))
-        .filter(refused -> refusedEncodeStarts.remove(jobAttemptId, refused))
+        .filter(refused -> startsRefusedAsFull.remove(jobAttemptId, refused))
         .map(RefusedStart::target);
   }
 
@@ -394,8 +377,7 @@ public class FakeTranscodeExecutor implements ConnectedWorkers, JobAttemptContro
     } finally {
       terminalFailures.remove(registration);
       hardwareEncoderFailures.removeIf(failed -> failed.registration().equals(registration));
-      refusedCopyStarts.values().removeIf(refused -> refused.registration().equals(registration));
-      refusedEncodeStarts.values().removeIf(refused -> refused.registration().equals(registration));
+      startsRefusedAsFull.values().removeIf(refused -> refused.registration().equals(registration));
     }
   }
 
@@ -524,11 +506,6 @@ public class FakeTranscodeExecutor implements ConnectedWorkers, JobAttemptContro
   @Override
   public Optional<ExecutionTargetId> runningExecutionTarget(
       StreamSessionRegistration registration, String variantLabel) {
-    var before = beforeNextRunningExecutionTargetRead.getAndSet(null);
-    if (before != null) {
-      before.run();
-    }
-
     return Optional.ofNullable(runningTargets.get(new RunningVariant(registration, variantLabel)));
   }
 
@@ -540,7 +517,7 @@ public class FakeTranscodeExecutor implements ConnectedWorkers, JobAttemptContro
 
   @Override
   public boolean choosesPausesAndMakesRoom(ExecutionTargetId target) {
-    return makesRoom;
+    return targetsThatMakeRoom.contains(target);
   }
 
   /**
@@ -757,8 +734,7 @@ public class FakeTranscodeExecutor implements ConnectedWorkers, JobAttemptContro
   private synchronized boolean tryTakeJobSlot(
       Optional<ExecutionTargetId> runningTarget, TranscodeRequest request) {
     var copiesVideo = !encodesVideo(request.transcodeDecision());
-    if (!copiesVideo
-        && (freeJobSlots() <= 0 || runningTarget.filter(t -> freeJobSlotsOn(t) <= 0).isPresent())) {
+    if (!copiesVideo && isFull(runningTarget) && !makesRoomFor(request, runningTarget)) {
       return false;
     }
 
@@ -773,6 +749,15 @@ public class FakeTranscodeExecutor implements ConnectedWorkers, JobAttemptContro
     runningTarget.ifPresentOrElse(
         target -> runningTargets.put(variant, target), () -> runningTargets.remove(variant));
     return true;
+  }
+
+  private boolean isFull(Optional<ExecutionTargetId> target) {
+    return freeJobSlots() <= 0 || target.filter(full -> freeJobSlotsOn(full) <= 0).isPresent();
+  }
+
+  private boolean makesRoomFor(TranscodeRequest request, Optional<ExecutionTargetId> target) {
+    return request.preemptionPolicy() == PreemptionPolicy.LEFT_VARIANT
+        && target.filter(targetsThatMakeRoom::contains).isPresent();
   }
 
   @Override
@@ -940,9 +925,13 @@ public class FakeTranscodeExecutor implements ConnectedWorkers, JobAttemptContro
     return encoders(scope, target -> canRun(target, decision));
   }
 
-  /** Every worker that is full stops a left variant itself when a start allows it (ADR 0137). */
-  public void makeRoomOnFullWorkers() {
-    makesRoom = true;
+  /**
+   * The targets' workers make room themselves (ADR 0137): a start that allows it runs there
+   * although the target is full, as when the worker stops another server instance's left variant
+   * for it.
+   */
+  public void makeRoomOn(ExecutionTargetId... targets) {
+    targetsThatMakeRoom.addAll(List.of(targets));
   }
 
   /**
@@ -955,15 +944,22 @@ public class FakeTranscodeExecutor implements ConnectedWorkers, JobAttemptContro
 
   private EncoderInventory encoders(
       EncoderInventory.Scope scope, Predicate<ExecutionTargetId> runsTheJob) {
-    if (scope == EncoderInventory.Scope.MAKES_ROOM && !makesRoom) {
+    if (scope == EncoderInventory.Scope.MAKES_ROOM && targetsThatMakeRoom.isEmpty()) {
       return new EncoderInventory(List.of(), List.of());
     }
 
-    var verified = scope != EncoderInventory.Scope.FREE_NOW;
-    Predicate<ExecutionTargetId> included = target -> verified || freeJobSlotsOn(target) > 0;
-    var families = verified ? verifiedVideoCodecFamilies() : familiesWithFreeSlots();
+    Predicate<ExecutionTargetId> included =
+        switch (scope) {
+          case VERIFIED -> _ -> true;
+          case FREE_NOW -> target -> freeJobSlotsOn(target) > 0;
+          case MAKES_ROOM -> targetsThatMakeRoom::contains;
+        };
+    var families =
+        scope == EncoderInventory.Scope.FREE_NOW
+            ? familiesWithFreeSlots()
+            : verifiedVideoCodecFamilies();
     var implicit = new LinkedHashSet<>(families);
-    advertisedEncoders(encodersByTarget, included)
+    advertisedEncoders(encodersByTarget, _ -> true)
         .forEach(encoder -> implicit.remove(encoder.backend().codecFamily()));
     var advertised =
         advertisedEncoders(encodersByTarget, included.and(runsTheJob)).stream()
@@ -993,14 +989,6 @@ public class FakeTranscodeExecutor implements ConnectedWorkers, JobAttemptContro
         .filter(targets)
         .flatMap(target -> encoders.getOrDefault(target, Map.of()).values().stream())
         .toList();
-  }
-
-  /**
-   * Runs the action just before the next running execution target read, as another stream session's
-   * dispatch would make that read wait.
-   */
-  public void runBeforeNextRunningExecutionTargetRead(Runnable action) {
-    beforeNextRunningExecutionTargetRead.set(action);
   }
 
   /** Changes the connected workers just before and just after the next verified families read. */
@@ -1136,8 +1124,8 @@ public class FakeTranscodeExecutor implements ConnectedWorkers, JobAttemptContro
     stopCounts.clear();
     startedRequests.clear();
     startedTargets.clear();
-    refusedCopyStarts.clear();
-    refusedEncodeStarts.clear();
+    startsRefusedAsFull.clear();
+    targetsThatMakeRoom.clear();
     encodersByTarget.clear();
     softwareEncodersByTarget.clear();
     encodableVideoCodecFamiliesByTarget.clear();

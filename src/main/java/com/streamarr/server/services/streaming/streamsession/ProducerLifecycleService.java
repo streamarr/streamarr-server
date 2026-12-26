@@ -6,7 +6,6 @@ import com.streamarr.server.domain.streaming.ShortCopy;
 import com.streamarr.server.domain.streaming.StreamDelivery;
 import com.streamarr.server.domain.streaming.StreamSession;
 import com.streamarr.server.domain.streaming.StreamSessionRegistration;
-import com.streamarr.server.domain.streaming.TranscodeDecision;
 import com.streamarr.server.domain.streaming.TranscodeHandle;
 import com.streamarr.server.domain.streaming.TranscodeStatus;
 import com.streamarr.server.exceptions.SessionNotFoundException;
@@ -21,15 +20,12 @@ import com.streamarr.server.services.streaming.RuntimeStreamSessionRegistry;
 import com.streamarr.server.services.streaming.SegmentRequest;
 import com.streamarr.server.services.streaming.SegmentStore;
 import com.streamarr.server.services.streaming.UnservedSegments;
-import com.streamarr.server.services.streaming.VariantRequirements;
 import com.streamarr.server.services.streaming.events.RequestedVariantChangedEvent;
 import com.streamarr.server.services.streaming.segment.MediaSegmentTimelines;
 import com.streamarr.server.services.streaming.segment.SegmentNames;
 import java.time.Clock;
 import java.time.Duration;
 import java.time.Instant;
-import java.util.List;
-import java.util.Map;
 import java.util.Optional;
 import java.util.OptionalInt;
 import java.util.UUID;
@@ -48,7 +44,7 @@ import org.springframework.context.ApplicationEventPublisher;
 /**
  * Owns every producer mutation of a stream session. One session mutex for each start serializes
  * them, its startup included, until the start leaves the registry. A thread holds at most one
- * session mutex: it releases its own before taking a free one to stop a left variant.
+ * session mutex.
  */
 public class ProducerLifecycleService {
 
@@ -167,93 +163,32 @@ public class ProducerLifecycleService {
    * resolve to the variant the player requests now (ADR 0043).
    */
   public Recovery recoverResolved(@NonNull SegmentRequest request) {
-    var registration = request.registration();
-    var first =
-        withSessionVariants(
-            registration,
-            lookup -> doRecover(request, new LeftVariantReclaim.MayAskForRoom(), lookup));
-    if (!(first.settled() instanceof VariantLifecycle.NeedsRoom needsRoom)) {
-      return first.answer();
-    }
-
-    var claim = needsRoom.copyClaim();
-    try {
-      return withSessionVariantsAfterReclaim(
-          registration,
-          needsRoom.shortage(),
-          (stopped, lookup) -> {
-            // Under the session mutex that settles the reclaim, so no request waits on its ended
-            // claim.
-            claim.ifPresent(VariantLifecycle.CopyClaim::release);
-            return doRecover(request, LeftVariantReclaim.afterStop(needsRoom, stopped), lookup)
-                .answer();
-          });
-    } finally {
-      // A stop that fails never reaches that pass.
-      claim.ifPresent(VariantLifecycle.CopyClaim::release);
-    }
+    return withSessionVariants(request.registration(), lookup -> doRecover(request, lookup));
   }
 
-  // One recovery pass: the request it examined and where it settled. Only a first pass may ask
-  // its caller to make room, and that caller makes room instead of answering.
-  private record RecoveryPass(
-      @NonNull SegmentRequest examined, @NonNull VariantLifecycle.Settled settled) {
-
-    private static RecoveryPass answered(RecoveryResult result, SegmentRequest examined) {
-      return new RecoveryPass(examined, new VariantLifecycle.Finished(result));
-    }
-
-    private Recovery answer() {
-      return switch (settled) {
-        case VariantLifecycle.Finished(var result) -> new Recovery(result, examined);
-        case VariantLifecycle.NeedsRoom _ ->
-            throw new IllegalStateException("A recovery pass that needs room has no answer");
-      };
-    }
-  }
-
-  // Resolve the stream and its current audio writer again after releasing the session mutex.
-  private RecoveryPass doRecover(
-      SegmentRequest prepared, LeftVariantReclaim reclaim, SessionVariantsLookup lookup) {
+  // The stream session can have changed the variant that it requests while the request waited for
+  // the session mutex.
+  private Recovery doRecover(SegmentRequest prepared, SessionVariantsLookup lookup) {
     var request = resolvedToRequestedVariant(prepared);
     var registration = request.registration();
     var session = runtimeRegistry.find(registration).orElse(null);
     if (session == null) {
-      return RecoveryPass.answered(RecoveryResult.SESSION_GONE, request);
+      return new Recovery(RecoveryResult.SESSION_GONE, request);
     }
 
     // A held request keeps the producer it waits for from going idle.
     runtimeRegistry.touch(registration, clock.instant());
     if (!session.offersVariant(request.variantLabel())) {
-      return RecoveryPass.answered(RecoveryResult.SESSION_GONE, request);
+      return new Recovery(RecoveryResult.SESSION_GONE, request);
     }
 
     var variant = media.of(session, request.variantLabel());
-    var settled =
+    var result =
         lookup
             .find()
-            .map(owner -> owner.recover(variant, request, reclaim))
-            .orElse(new VariantLifecycle.Finished(RecoveryResult.SESSION_GONE));
-    return new RecoveryPass(request, settled);
-  }
-
-  // Stops another stream session's left variant with no session mutex held, then runs the next
-  // step under the session mutex of this stream session, which learns whether a left variant
-  // stopped. A stream session that ended since the look at the job slots needs no room.
-  private <T> T withSessionVariantsAfterReclaim(
-      StreamSessionRegistration registration,
-      SlotShortage shortage,
-      BiFunction<Boolean, SessionVariantsLookup, T> next) {
-    var search =
-        new RoomSearch(
-            registration.streamSessionId(),
-            shortage,
-            () -> runtimeRegistry.find(registration).isPresent());
-    var stopped =
-        shortage.any()
-            && search.stillNeeded().getAsBoolean()
-            && stopLeftVariantOfAnotherStreamSession(search);
-    return withSessionVariants(registration, lookup -> next.apply(stopped, lookup));
+            .map(owner -> owner.recover(variant, request))
+            .orElse(RecoveryResult.SESSION_GONE);
+    return new Recovery(result, request);
   }
 
   /**
@@ -397,14 +332,10 @@ public class ProducerLifecycleService {
   public StreamSession startFirstListedVariant(StreamSession session) {
     var registration = session.getRegistration();
     var sessionId = registration.streamSessionId();
-    var shortage =
-        dispatch.shortage(
-            VariantDispatcher.requirements(session, VariantMedia.firstListed(session)));
     var started =
-        withSessionVariantsAfterReclaim(
+        withSessionVariants(
             registration,
-            shortage,
-            (_, lookup) -> {
+            lookup -> {
               var current =
                   runtimeRegistry
                       .find(registration)
@@ -490,60 +421,30 @@ public class ProducerLifecycleService {
    */
   public SegmentRequest prepareRequestedVariant(
       @NonNull StreamSessionRegistration registration, String variantLabel, String segmentName) {
-    var prepared =
-        withSessionVariants(
-            registration,
-            lookup -> {
-              var request =
-                  SegmentRequest.builder()
-                      .registration(registration)
-                      .variantLabel(variantLabel)
-                      .segmentName(segmentName)
-                      .arrival(requestArrivals.incrementAndGet())
-                      .build();
-              return doPrepareRequestedVariant(request, lookup);
-            });
-    var shortage = prepared.shortage();
-    if (shortage.isEmpty() || !isNewest(prepared.request())) {
-      return prepared.request();
-    }
-
-    return withSessionVariantsAfterReclaim(
+    return withSessionVariants(
         registration,
-        shortage.get(),
-        (_, lookup) -> {
-          retryOnDemandStart(prepared.request(), lookup);
-          return prepared.request();
+        lookup -> {
+          var request =
+              SegmentRequest.builder()
+                  .registration(registration)
+                  .variantLabel(variantLabel)
+                  .segmentName(segmentName)
+                  .arrival(requestArrivals.incrementAndGet())
+                  .build();
+          startRequestedVariant(request, lookup);
+          return request;
         });
   }
 
-  private record PreparedRequest(
-      @NonNull SegmentRequest request, @NonNull Optional<SlotShortage> shortage) {}
-
-  private PreparedRequest doPrepareRequestedVariant(
-      SegmentRequest request, SessionVariantsLookup lookup) {
+  private void startRequestedVariant(SegmentRequest request, SessionVariantsLookup lookup) {
     var played = playedVariant(request);
     SegmentNames.indexOf(request.segmentName())
         .ifPresent(index -> requestMedia(request, index, lookup));
 
-    var refused = tryStartVariantOnDemand(request, lookup);
-    if (refused.isEmpty() || !isNewest(request)) {
-      return new PreparedRequest(request, Optional.empty());
+    var refusal = tryStartVariantOnDemand(request, lookup);
+    if (refusal.isPresent() && isNewest(request)) {
+      played.ifPresent(variant -> keepSuspended(request.registration(), variant));
     }
-
-    played.ifPresent(variant -> keepSuspended(request.registration(), variant));
-    if (!refused.get().any()) {
-      return new PreparedRequest(request, Optional.empty());
-    }
-
-    // Dispatch and local reclaim may have changed which worker can free a slot.
-    var remaining =
-        runtimeRegistry
-            .find(request.registration())
-            .map(current ->
-                dispatch.shortage(VariantDispatcher.requirements(current, request.variantLabel())))
-            .filter(SlotShortage::any);
-    return new PreparedRequest(request, remaining);
   }
 
   private record PlayedVariant(@NonNull String label, @NonNull TranscodeHandle handle) {}
@@ -597,7 +498,8 @@ public class ProducerLifecycleService {
         .map(current -> media.of(current, request.variantLabel()));
   }
 
-  private Optional<SlotShortage> tryStartVariantOnDemand(
+  // Answers why the variant could not start, or nothing when it started or needed no start.
+  private Optional<String> tryStartVariantOnDemand(
       SegmentRequest request, SessionVariantsLookup lookup) {
     var variant = offered(request);
     if (variant.isEmpty()) {
@@ -605,12 +507,6 @@ public class ProducerLifecycleService {
     }
 
     return lookup.find().flatMap(owner -> owner.startOnDemand(variant.get(), request));
-  }
-
-  private void retryOnDemandStart(SegmentRequest request, SessionVariantsLookup lookup) {
-    if (isNewest(request)) {
-      tryStartVariantOnDemand(request, lookup);
-    }
   }
 
   /**
@@ -687,69 +583,6 @@ public class ProducerLifecycleService {
         .find(registration)
         .map(this::requestedVariant)
         .orElse(StreamSession.defaultVariant());
-  }
-
-  /**
-   * Stops another stream session's left variant when no slot is free for a producer with this
-   * decision, as a left variant never keeps a session from playing (ADR 0089). The caller holds
-   * none of the four playback locks. Answers whether it stopped one.
-   */
-  boolean stopLeftVariantOfAnotherStreamSession(UUID sessionId, TranscodeDecision decision) {
-    var shortage = dispatch.shortage(VariantRequirements.initial(decision));
-    return stopLeftVariantOfAnotherStreamSession(new RoomSearch(sessionId, shortage, () -> true));
-  }
-
-  // Answers whether it stopped one. It takes another stream session's mutex only when that mutex is
-  // free, so it never waits on another stream session's work. A caller that held its own mutex
-  // would keep two stream sessions that look for room at once from taking each other's mutex.
-  private boolean stopLeftVariantOfAnotherStreamSession(RoomSearch onEveryWorker) {
-    PlaybackLock.STREAM_SESSION.requireMayTakeAnother();
-    var search = onEveryWorker.where(dispatch::serverMakesRoomOn);
-    if (!search.shortage().any()) {
-      return false;
-    }
-
-    for (var other : sessionsKeepingALeftVariant()) {
-      if (!other.streamSessionId().equals(search.streamSessionId())
-          && tryStopLeftVariant(other, search)) {
-        return true;
-      }
-    }
-
-    return false;
-  }
-
-  private List<StreamSessionRegistration> sessionsKeepingALeftVariant() {
-    return sessions.entrySet().stream()
-        .filter(session -> session.getValue().switches().isKeepingLeftVariant())
-        .map(Map.Entry::getKey)
-        .toList();
-  }
-
-  private boolean tryStopLeftVariant(StreamSessionRegistration registration, RoomSearch search) {
-    var lock = sessionMutex.getMutex(registration);
-    var holding = PlaybackLock.STREAM_SESSION.beforeTaking(lock);
-    if (!lock.tryLock()) {
-      return false;
-    }
-
-    try {
-      return holding.call(() -> doStopLeftVariant(registration, search));
-    } finally {
-      lock.unlock();
-    }
-  }
-
-  private boolean doStopLeftVariant(StreamSessionRegistration registration, RoomSearch search) {
-    var session = runtimeRegistry.find(registration);
-    var owner = sessions.get(registration);
-    if (session.isEmpty() || owner == null) {
-      stopKeepingLeftVariant(registration);
-      return false;
-    }
-
-    var current = session.get();
-    return owner.stopLeft(media.of(current, requestedVariant(current)), search);
   }
 
   /**

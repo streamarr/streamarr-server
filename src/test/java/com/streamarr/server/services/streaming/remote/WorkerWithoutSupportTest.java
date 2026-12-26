@@ -2,6 +2,7 @@ package com.streamarr.server.services.streaming.remote;
 
 import static com.streamarr.server.services.streaming.remote.FakeWorkerPlayback.BOUND;
 import static com.streamarr.server.services.streaming.remote.FakeWorkerPlayback.startedJobs;
+import static com.streamarr.server.services.streaming.remote.FakeWorkerPlayback.stoppedJobAttempts;
 import static com.streamarr.server.services.streaming.remote.FakeWorkerPlayback.storeThrough;
 import static com.streamarr.transcode.v1.EstablishWorkerSessionResponse.CommandCase.SESSION_ACCEPTED;
 import static com.streamarr.transcode.v1.EstablishWorkerSessionResponse.CommandCase.START_VARIANT;
@@ -73,6 +74,58 @@ class WorkerWithoutSupportTest {
     try (var switching = playback.requesting(session, "1080p/segment301.m4s")) {
       starts.next().store("segment301.m4s");
       assertThat(switching.await(BOUND)).isInstanceOf(SegmentDelivery.Ready.class);
+    }
+  }
+
+  @Test
+  @DisplayName("Should stop only the viewer's own left variant when it switches on a full worker")
+  void shouldStopOnlyTheViewersOwnLeftVariantWhenItSwitchesOnAFullWorker() throws Exception {
+    var worker = playback.connectWorkerWithoutSupport(3);
+    var other = playback.playing480p(worker);
+    try (var _ = playback.requesting(other, "1080p/segment1.m4s")) {
+      var session = playback.playing480p(worker);
+      var own = startedJobs(worker).getLast();
+
+      try (var _ = playback.requesting(session, "1080p/segment1.m4s")) {
+        assertThat(stoppedJobAttempts(worker)).containsExactly(own.getJobAttemptId());
+        assertThat(startedJobs(worker, "1080p")).hasSize(2);
+      }
+    }
+  }
+
+  @Test
+  @DisplayName(
+      "Should end the request and keep every other viewer's variants when the full worker runs"
+          + " nothing else of the viewer")
+  void shouldEndTheRequestAndKeepEveryOtherViewersVariantsWhenTheWorkerRunsNothingElseOfTheViewer()
+      throws Exception {
+    var worker = playback.connectWorkerWithoutSupport(2);
+    var session = playback.startedAgain();
+    try (var _ = playback.requesting(playback.playing480p(worker), "1080p/segment1.m4s");
+        var request = playback.startRequest(session, "480p/segment1.m4s")) {
+      assertThat(request.await(BOUND)).isInstanceOf(SegmentDelivery.Unrecoverable.class);
+      assertThat(startedJobs(worker)).hasSize(2);
+      assertThat(stoppedJobAttempts(worker)).isEmpty();
+    }
+  }
+
+  @Test
+  @DisplayName(
+      "Should end the request for a copy when every worker has refused the copy for lack of room")
+  void shouldEndTheRequestForACopyWhenEveryWorkerHasRefusedTheCopyForLackOfRoom() throws Exception {
+    var starts =
+        new StartedJobAttempts(
+            playback.connectWorkerWithoutSupport(1), playback.connectWorkerWithoutSupport(1));
+    var session = playback.watchingACopy();
+    try (var request = playback.requestingTheCopy(session, "segment0.m4s")) {
+      var first = starts.next();
+      first.refuseCopy();
+      var second = starts.next();
+      second.refuseCopy();
+
+      assertThat(request.await(BOUND)).isInstanceOf(SegmentDelivery.Unrecoverable.class);
+      assertThat(second.worker()).isNotSameAs(first.worker());
+      assertThat(starts.notHandedOutIds()).isEmpty();
     }
   }
 

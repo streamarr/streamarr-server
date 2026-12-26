@@ -103,12 +103,6 @@ class ForwardingTranscodeExecutor implements ConnectedWorkers, JobAttemptControl
   }
 
   @Override
-  public Optional<ExecutionTargetId> refusedCopyStart(
-      StreamSessionRegistration registration, UUID jobAttemptId) {
-    return delegate.refusedCopyStart(registration, jobAttemptId);
-  }
-
-  @Override
   public Optional<ExecutionTargetId> takeStartRefusedAsFull(
       StreamSessionRegistration registration, UUID jobAttemptId) {
     return delegate.takeStartRefusedAsFull(registration, jobAttemptId);

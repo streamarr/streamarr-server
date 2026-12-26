@@ -899,7 +899,7 @@ class WorkerSessionGrpcServiceTest {
 
     started.session().onNext(failureReport(attemptId, JOB_ATTEMPT_FAILURE_COPY_CAP_REACHED));
 
-    assertThat(started.refusedCopyStart())
+    assertThat(started.takeStartRefusedAsFull())
         .contains(new ExecutionTargetId(started.workerSessionId().toString()));
   }
 
@@ -912,7 +912,7 @@ class WorkerSessionGrpcServiceTest {
     started.session().onNext(failureReport(attemptId, JOB_ATTEMPT_FAILURE_STARTUP_FAILED));
 
     assertThat(started.isRunning()).isFalse();
-    assertThat(started.refusedCopyStart()).isEmpty();
+    assertThat(started.takeStartRefusedAsFull()).isEmpty();
   }
 
   @Test
@@ -924,7 +924,7 @@ class WorkerSessionGrpcServiceTest {
     started.session().onNext(failureReport(attemptId, JOB_ATTEMPT_FAILURE_COPY_CAP_REACHED));
 
     assertThat(started.isRunning()).isFalse();
-    assertThat(started.refusedCopyStart()).isEmpty();
+    assertThat(started.takeStartRefusedAsFull()).isEmpty();
   }
 
   @Test
@@ -936,7 +936,7 @@ class WorkerSessionGrpcServiceTest {
     started.session().onNext(failureReport(attemptId, JOB_ATTEMPT_FAILURE_TRANSCODE_FAILED));
 
     assertThat(started.isRunning()).isFalse();
-    assertThat(started.refusedCopyStart()).isEmpty();
+    assertThat(started.takeStartRefusedAsFull()).isEmpty();
   }
 
   @Test
@@ -961,22 +961,7 @@ class WorkerSessionGrpcServiceTest {
     assertThat(started.isRunning()).isFalse();
     assertThat(started.sessions().terminalFailure(reg(fromProto(job.getStreamSessionId()))))
         .isEmpty();
-    assertThat(started.refusedCopyStart()).isEmpty();
-  }
-
-  @Test
-  @DisplayName("Should forget the worker that refused a copy when its stream session ends")
-  void shouldForgetTheWorkerThatRefusedACopyWhenItsStreamSessionEnds() throws Exception {
-    var started = startedJob(streamCopyDecision());
-    var attemptId = started.job().getJobAttemptId();
-    started.session().onNext(failureReport(attemptId, JOB_ATTEMPT_FAILURE_COPY_CAP_REACHED));
-    assertThat(started.refusedCopyStart()).isPresent();
-
-    started
-        .sessions()
-        .stopStreamSessionAndForgetFailures(reg(fromProto(started.job().getStreamSessionId())));
-
-    assertThat(started.refusedCopyStart()).isEmpty();
+    assertThat(started.takeStartRefusedAsFull()).isEmpty();
   }
 
   @Test
@@ -1898,11 +1883,6 @@ class WorkerSessionGrpcServiceTest {
     private boolean isRunning() {
       return sessions.isRunning(
           reg(fromProto(job.getStreamSessionId())), job.getVariant().getVariantLabel());
-    }
-
-    private Optional<ExecutionTargetId> refusedCopyStart() {
-      return sessions.refusedCopyStart(
-          reg(fromProto(job.getStreamSessionId())), fromProto(job.getJobAttemptId()));
     }
 
     private Optional<ExecutionTargetId> takeStartRefusedAsFull() {

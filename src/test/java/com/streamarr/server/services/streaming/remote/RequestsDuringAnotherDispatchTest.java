@@ -7,19 +7,15 @@ import static com.streamarr.server.fixtures.StreamSessionFixture.defaultLadderSe
 import static com.streamarr.server.services.streaming.remote.LiveWorkerConnectionRegistryFixture.choosingPauses;
 import static com.streamarr.server.services.streaming.remote.LiveWorkerConnectionRegistryFixture.registration;
 import static com.streamarr.server.services.streaming.remote.protocol.ProtoUuid.toProto;
-import static com.streamarr.transcode.v1.JobAttemptFailure.JOB_ATTEMPT_FAILURE_ENCODE_CAP_REACHED;
 import static com.streamarr.transcode.v1.JobAttemptFailure.JOB_ATTEMPT_FAILURE_HARDWARE_ENCODER_FAILED;
 import static com.streamarr.transcode.v1.JobAttemptFailure.JOB_ATTEMPT_FAILURE_OUTPUT_MISMATCH;
 import static com.streamarr.transcode.v1.JobAttemptFailure.JOB_ATTEMPT_FAILURE_STARTUP_FAILED;
 import static com.streamarr.transcode.v1.VideoCodecFamily.VIDEO_CODEC_FAMILY_H264;
 import static org.assertj.core.api.Assertions.assertThat;
-import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.awaitility.Awaitility.await;
 
-import com.streamarr.server.domain.streaming.ExecutionTargetId;
 import com.streamarr.server.domain.streaming.PlaybackState;
 import com.streamarr.server.domain.streaming.StreamSession;
-import com.streamarr.server.exceptions.SessionNotFoundException;
 import com.streamarr.server.fakes.CapturingEventPublisher;
 import com.streamarr.server.fakes.FakeRuntimeStreamSessionRegistry;
 import com.streamarr.server.fakes.FakeSegmentStore;
@@ -44,10 +40,8 @@ import com.streamarr.transcode.v1.WorkerVerifiedVideoEncoder;
 import java.nio.file.Path;
 import java.time.Duration;
 import java.util.List;
-import java.util.Map;
 import java.util.Optional;
 import java.util.UUID;
-import java.util.concurrent.atomic.AtomicReference;
 import java.util.function.Predicate;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Tag;
@@ -208,84 +202,6 @@ class RequestsDuringAnotherDispatchTest {
         .isEqualTo(RecoveryResult.HARDWARE_ENCODER_FAILED);
   }
 
-  // The two variants take both job slots, so the new viewer's start looks for a left variant.
-  @Test
-  @DisplayName(
-      "Should keep another stream session's left variant when its requested variant fails while a"
-          + " new viewer waits for a dispatch")
-  void shouldKeepTheLeftVariantWhenTheRequestedVariantFailsWhileANewViewerWaitsForADispatch()
-      throws Exception {
-    var worker = ReportingWorker.connect(listener, softwareWorker(2));
-    var switching = switchingFrom480pTo1080p();
-    var newcomer = registeredLadderSession();
-    var otherDispatch = new AtomicReference<GatedDispatch>();
-    streamSessions.beforeNextLookupOf(
-        switching.getStreamSessionId(), () -> otherDispatch.set(GatedDispatch.sending(listener)));
-
-    actWhileTheStartWaits(
-        newcomer, otherDispatch, () -> reportStartupFailed(worker, switching, "1080p"));
-
-    assertThat(worker.commands()).noneMatch(EstablishWorkerSessionResponse::hasStopVariant);
-    assertThat(isRunning(switching, "480p")).isTrue();
-    assertThat(isRunning(newcomer, "480p")).isTrue();
-  }
-
-  @Test
-  @DisplayName(
-      "Should keep another stream session's left variant when the starting stream session ends while"
-          + " it waits for a dispatch")
-  void shouldKeepTheLeftVariantWhenTheStartingStreamSessionEndsWhileItWaitsForADispatch()
-      throws Exception {
-    var worker = ReportingWorker.connect(listener, softwareWorker(2));
-    var switching = switchingFrom480pTo1080p();
-    var newcomer = registeredLadderSession();
-    var otherDispatch = new AtomicReference<GatedDispatch>();
-    streamSessions.beforeNextLookupOf(
-        switching.getStreamSessionId(), () -> otherDispatch.set(GatedDispatch.sending(listener)));
-
-    try (var start = BoundedTask.start(() -> lifecycle.startFirstListedVariant(newcomer))) {
-      await().atMost(BOUND).until(start::isBlockedOnAMonitor);
-      streamSessions.remove(newcomer.getRegistration());
-      otherDispatch.get().release();
-
-      assertThatThrownBy(() -> start.await(BOUND)).isInstanceOf(SessionNotFoundException.class);
-    }
-
-    assertThat(worker.commands()).noneMatch(EstablishWorkerSessionResponse::hasStopVariant);
-    assertThat(isRunning(switching, "480p")).isTrue();
-  }
-
-  // Each stream session runs its left variant on one worker and its requested one on another.
-  @Test
-  @DisplayName(
-      "Should stop the left variant of the second stream session when the worker of the first left"
-          + " variant disconnects while a new viewer waits for a dispatch")
-  void shouldStopTheSecondLeftVariantWhenTheWorkerOfTheFirstDisconnectsDuringTheWait()
-      throws Exception {
-    var firstLeftWorker = ReportingWorker.connect(listener, softwareWorker(1));
-    var first = switchingAcrossWorkers();
-    var secondLeftWorker = ReportingWorker.connect(listener, softwareWorker(1));
-    var second = switchingAcrossWorkers();
-    var newcomer = registeredLadderSession();
-    var otherDispatch = new AtomicReference<GatedDispatch>();
-    var examined = new AtomicReference<ReportingWorker>();
-    Map.of(first, firstLeftWorker, second, secondLeftWorker)
-        .forEach((session, worker) ->
-            streamSessions.beforeNextLookupOf(
-                session.getStreamSessionId(),
-                () -> {
-                  if (examined.compareAndSet(null, worker)) {
-                    otherDispatch.set(GatedDispatch.sending(listener));
-                  }
-                }));
-
-    actWhileTheStartWaits(newcomer, otherDispatch, () -> examined.get().disconnect());
-
-    assertThat(isRunning(newcomer, "480p")).isTrue();
-    assertThat(isRunning(first, "1080p")).isTrue();
-    assertThat(isRunning(second, "1080p")).isTrue();
-  }
-
   @Test
   @DisplayName(
       "Should start no other job attempt and ask for the software encoder when the hardware encoder"
@@ -376,73 +292,6 @@ class RequestsDuringAnotherDispatchTest {
     assertThatTheSwitchBackStarts480p(session);
   }
 
-  // While the first request looks for room, a second one starts 480p on a new worker. The first
-  // request then finds that job attempt running, after its own stop made room on the full worker.
-  @Test
-  @DisplayName(
-      "Should start on the worker where a stop made room when the worker that took over refuses the"
-          + " job attempt as full too")
-  void shouldStartOnTheWorkerWhereAStopMadeRoomWhenTheWorkerThatTookOverRefusesAsFullToo() {
-    var full = ReportingWorker.connect(listener, softwareWorker(3));
-    var switching = switchingFrom480pTo1080p();
-    var session = watching480p();
-    var request =
-        lifecycle.prepareRequestedVariant(session.getRegistration(), "480p", "480p/segment0.m4s");
-    reportFailed(full, attemptOf(session, "480p"), JOB_ATTEMPT_FAILURE_ENCODE_CAP_REACHED);
-    var tookOver = new AtomicReference<ReportingWorker>();
-    streamSessions.beforeNextLookupOf(
-        switching.getStreamSessionId(),
-        () -> {
-          tookOver.set(ReportingWorker.connect(listener, softwareWorker(1)));
-          recoverOnAnotherThread(session);
-        });
-
-    assertThat(lifecycle.recoverResolved(request).result()).isEqualTo(RecoveryResult.WAITING);
-    assertThat(isRunning(switching, "480p")).isFalse();
-    assertThat(workerOf(session, "480p")).contains(tookOver.get().executionTarget());
-    reportFailed(
-        tookOver.get(), attemptOf(session, "480p"), JOB_ATTEMPT_FAILURE_ENCODE_CAP_REACHED);
-
-    assertThat(lifecycle.recoverResolved(request).result()).isEqualTo(RecoveryResult.WAITING);
-    assertThat(workerOf(session, "480p")).contains(full.executionTarget());
-  }
-
-  // A start that waits for the monitor ignores an interrupt, so the dispatch always ends first.
-  private void actWhileTheStartWaits(
-      StreamSession newcomer,
-      AtomicReference<GatedDispatch> otherDispatch,
-      BoundedTask.Action action)
-      throws Exception {
-    try (var start = BoundedTask.start(() -> lifecycle.startFirstListedVariant(newcomer))) {
-      try {
-        await()
-            .atMost(BOUND)
-            .until(() -> otherDispatch.get() != null && start.isBlockedOnAMonitor());
-        action.run();
-        otherDispatch.get().release();
-        start.await(BOUND);
-      } finally {
-        Optional.ofNullable(otherDispatch.get()).ifPresent(GatedDispatch::close);
-      }
-    }
-  }
-
-  private void recoverOnAnotherThread(StreamSession session) {
-    try (var recovery =
-        BoundedTask.start(() ->
-            lifecycle.recoverResolved(
-                lifecycle.prepareRequestedVariant(
-                    session.getRegistration(), "480p", "480p/segment0.m4s")))) {
-      recovery.await(BOUND);
-    } catch (Exception e) {
-      throw new AssertionError("The recovery on another thread failed", e);
-    }
-  }
-
-  private Optional<ExecutionTargetId> workerOf(StreamSession session, String variantLabel) {
-    return workerSessions.runningExecutionTarget(session.getRegistration(), variantLabel);
-  }
-
   private void failDuringTheSwitchTo1080p(ReportingWorker worker, StreamSession session)
       throws Exception {
     try (var otherDispatch = GatedDispatch.sending(listener);
@@ -509,13 +358,6 @@ class RequestsDuringAnotherDispatchTest {
   // The player received a segment of 480p and then asked for 1080p, so 480p is the left variant.
   private StreamSession switchingFrom480pTo1080p() {
     var session = playing480p();
-    requestSwitchTo1080p(session);
-    return session;
-  }
-
-  private StreamSession switchingAcrossWorkers() {
-    var session = playing480p();
-    ReportingWorker.connect(listener, softwareWorker(1));
     requestSwitchTo1080p(session);
     return session;
   }

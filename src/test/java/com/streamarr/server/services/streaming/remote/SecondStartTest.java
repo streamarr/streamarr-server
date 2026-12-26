@@ -203,19 +203,21 @@ class SecondStartTest {
 
   @Test
   @DisplayName(
-      "Should stop another viewer's left variant when the full worker does not make room itself")
-  void shouldStopAnotherViewersLeftVariantWhenTheFullWorkerDoesNotMakeRoomItself()
+      "Should end the request and keep another viewer's left variant when the full worker does not"
+          + " make room itself")
+  void shouldEndTheRequestAndKeepAnotherViewersLeftVariantWhenTheFullWorkerMakesNoRoomItself()
       throws Exception {
     var worker = playback.connectWorkerWithoutSupport(3);
     var session = playback.playing480p(worker);
     var own = startedJobs(worker).getLast();
-    var other = playback.playing480p(worker);
-    var left = startedJobs(worker).getLast();
-    try (var _ = switching(other)) {
+    try (var _ = switching(playback.playing480p(worker))) {
       loseThePlaceOf(own, worker);
+      var startedBefore = startedJobs(worker);
 
-      try (var _ = playback.requesting(session, "480p/segment1.m4s")) {
-        assertThat(stoppedJobAttempts(worker)).containsExactly(left.getJobAttemptId());
+      try (var request = playback.startRequest(session, "480p/segment1.m4s")) {
+        assertThat(request.await(BOUND)).isInstanceOf(SegmentDelivery.Unrecoverable.class);
+        assertThat(startedJobs(worker)).isEqualTo(startedBefore);
+        assertThat(stoppedJobAttempts(worker)).isEmpty();
       }
     }
   }
