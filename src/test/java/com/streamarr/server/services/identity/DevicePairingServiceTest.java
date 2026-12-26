@@ -34,6 +34,7 @@ import com.streamarr.server.services.auth.AuthenticatedIdentity;
 import com.streamarr.server.services.auth.DeviceAuthorizationService;
 import com.streamarr.server.services.auth.DeviceAuthorizationServiceHarness;
 import com.streamarr.server.services.auth.DeviceDecision;
+import com.streamarr.server.services.authorization.Intent;
 import com.streamarr.server.services.identity.DevicePairingService.EligibleHouseholdDetails;
 import com.streamarr.server.services.identity.DevicePairingService.PairingDecisionCommand;
 import com.streamarr.server.services.identity.DevicePairingService.PairingLookupCommand;
@@ -122,6 +123,20 @@ class DevicePairingServiceTest {
     assertThat(lookup.households())
         .extracting(EligibleHouseholdDetails::id)
         .containsExactly(approver.getHouseholdId(), visitedHouseholdId);
+  }
+
+  @Test
+  @DisplayName("Should refuse the lookup when the caller may not link the device")
+  void shouldRefuseLookupWhenCallerMayNotLinkDevice() {
+    var issued = deviceAuthorizationService.issue("Living Room TV", "esn-1");
+    var caller = identity();
+    var lookup = lookup(issued.userCode());
+    authorization.denyAll();
+
+    assertThatThrownBy(() -> service.lookup(caller, lookup))
+        .isInstanceOf(AccessDeniedException.class);
+    assertThat(authorization.recordedIntents())
+        .containsExactly(new Intent.LinkDevice(authorizations.findAll().getFirst().getId()));
   }
 
   @Test
