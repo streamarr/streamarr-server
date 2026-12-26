@@ -21,6 +21,7 @@ import com.streamarr.server.domain.streaming.RenditionName;
 import com.streamarr.server.domain.streaming.StreamSession;
 import com.streamarr.server.domain.streaming.StreamSessionRegistration;
 import com.streamarr.server.domain.streaming.SubtitleRendition;
+import com.streamarr.server.domain.streaming.VideoQuality;
 import com.streamarr.server.fakes.FakeCreatingStreamingService;
 import com.streamarr.server.fixtures.LibraryFixtureCreator;
 import com.streamarr.server.fixtures.NatsServerContainer;
@@ -47,6 +48,7 @@ import com.streamarr.server.services.streaming.playbacksession.PlaybackSessionDe
 import com.streamarr.server.services.streaming.playbacksession.PlaybackSessionMessages;
 import com.streamarr.server.services.streaming.playbacksession.PlaybackSessionService;
 import com.streamarr.server.services.streaming.playbacksession.ReplacementSubtitleTracks;
+import com.streamarr.server.services.streaming.playbacksession.SignedChoice;
 import com.streamarr.server.services.streaming.playbacksession.StartPlaybackSessionAgainCommand;
 import com.streamarr.server.services.streaming.playbacksession.StartPlaybackSessionCommand;
 import com.streamarr.server.services.streaming.playbacksession.StreamSessionDetails;
@@ -344,7 +346,7 @@ class NatsSubtitleEventsIT extends AbstractIntegrationTest {
             "/api/stream/%s/%s/multivariant.m3u8?ps=%s&t="
                 .formatted(
                     playing.getStreamSessionId(),
-                    signedDecisions.signedDecisionsOf(playing),
+                    signedDecisions.signedDecisionsOf(playing, SignedChoice.of(VideoQuality.AUTO)),
                     playbackSessionId));
     var token =
         TokenTestSupport.decode(streamUrl.substring(streamUrl.indexOf("&t=") + 3), tokenProperties);

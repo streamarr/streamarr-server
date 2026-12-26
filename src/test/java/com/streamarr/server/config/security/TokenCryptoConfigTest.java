@@ -20,6 +20,7 @@ import com.nimbusds.jwt.JWTClaimsSet;
 import com.nimbusds.jwt.PlainJWT;
 import com.nimbusds.jwt.SignedJWT;
 import com.streamarr.server.domain.auth.HouseholdRole;
+import com.streamarr.server.domain.streaming.VideoQuality;
 import com.streamarr.server.properties.AuthTokenProperties;
 import com.streamarr.server.properties.StreamingProperties;
 import com.streamarr.server.services.auth.AuthenticatedIdentity;
@@ -29,6 +30,7 @@ import com.streamarr.server.services.auth.TokenClaims;
 import com.streamarr.server.services.auth.TokenIdentityValidator;
 import com.streamarr.server.services.auth.TokenScope;
 import com.streamarr.server.services.auth.TokenSigningKeys;
+import com.streamarr.server.services.streaming.playbacksession.SignedChoice;
 import com.streamarr.server.services.streaming.signed.SignedDecisionsService;
 import java.io.IOException;
 import java.nio.file.Files;
@@ -163,7 +165,8 @@ class TokenCryptoConfigTest {
     var signedDecisions =
         new SignedDecisionsService(
                 config.jwtEncoder(keys), keys, StreamingProperties.builder().build())
-            .signedDecisionsOf(defaultLadderSessionBuilder().build());
+            .signedDecisionsOf(
+                defaultLadderSessionBuilder().build(), SignedChoice.of(VideoQuality.AUTO));
 
     var jwtDecoder = decoder(keys);
 

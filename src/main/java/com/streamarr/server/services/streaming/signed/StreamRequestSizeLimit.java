@@ -8,7 +8,7 @@ import lombok.RequiredArgsConstructor;
 
 /**
  * Admits a stream session when its stream URL requests fit the server's request header size limit
- * with its start position, subtitle extraction and starting text track at their longest. A return
+ * with its start position, subtitles and the playback session's choice at their longest. A return
  * decides its delivery again, so it can sign a longer record and still be refused as too long.
  */
 @RequiredArgsConstructor
