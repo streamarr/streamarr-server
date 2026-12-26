@@ -510,6 +510,55 @@ class SharingNotificationsIT extends AbstractIntegrationTest {
 
   @Test
   @DisplayName(
+      "Should withdraw the Notification requests when the Profile of a manager's share request"
+          + " becomes self-managed")
+  void
+      shouldWithdrawTheNotificationRequestsWhenTheProfileOfAManagersShareRequestBecomesSelfManaged() {
+    var theo = memberSupervisedBySam();
+    var shareRequest = steps.requestShare(sam, theo.profile(), riverside);
+
+    liftTheLastRestrictionOf(theo.profile());
+
+    assertThat(stored(shareRequest).getStatus()).isEqualTo(ProfileShareStatus.INVALIDATED);
+    assertThat(stored(shareRequest).getInvalidationReason())
+        .contains("requester can no longer share this Profile");
+    assertWithdrawn(shareRequest);
+  }
+
+  @Test
+  @DisplayName(
+      "Should keep the share request waiting when a ServerAdmin sent it and its Profile becomes"
+          + " self-managed")
+  void shouldKeepTheShareRequestWaitingWhenAServerAdminSentItAndItsProfileBecomesSelfManaged() {
+    var theo = memberSupervisedBySam();
+    var serverAdmin = track(authTestSupport.createAdminIdentity());
+    var shareRequest = steps.requestShare(serverAdmin, theo.profile(), riverside);
+
+    liftTheLastRestrictionOf(theo.profile());
+
+    assertThat(stored(shareRequest).getStatus()).isEqualTo(ProfileShareStatus.PENDING);
+    assertThat(requestsAbout(shareRequest))
+        .hasSize(2)
+        .allSatisfy(request -> assertThat(request.resolution()).isEmpty());
+  }
+
+  @Test
+  @DisplayName(
+      "Should keep a manager's share request waiting when the Profile that loses its last"
+          + " restriction has no Account")
+  void
+      shouldKeepAManagersShareRequestWaitingWhenTheProfileThatLosesItsLastRestrictionHasNoAccount() {
+    var kai = steps.profileManagedBy("Kai", sam, sam);
+    giveAContentCeilingTo(kai);
+    var shareRequest = steps.requestShare(sam, kai, riverside);
+
+    liftTheLastRestrictionOf(kai);
+
+    assertThat(stored(shareRequest).getStatus()).isEqualTo(ProfileShareStatus.PENDING);
+  }
+
+  @Test
+  @DisplayName(
       "Should tell the Profile's side, except the Account that answered, when a share request is"
           + " accepted")
   void shouldTellTheProfilesSideExceptTheAccountThatAnsweredWhenAShareRequestIsAccepted() {
@@ -1062,6 +1111,30 @@ class SharingNotificationsIT extends AbstractIntegrationTest {
     assertThat(rows.about(SubjectReference.profileShare(accepted.getId()))).isEmpty();
     assertThat(rows.about(SubjectReference.profileShare(waiting.getId()))).isEmpty();
     assertThat(requestsAbout(elsewhere)).hasSize(2);
+  }
+
+  /** A member of Sam's Household whose Personal Profile has a Content Ceiling, managed by Sam. */
+  private TestIdentity memberSupervisedBySam() {
+    var member = track(authTestSupport.createHouseholdMemberIdentity(sam));
+    steps.addManager(member.profile(), sam);
+    giveAContentCeilingTo(member.profile());
+    return member;
+  }
+
+  private void giveAContentCeilingTo(Profile profile) {
+    transactionTemplate.executeWithoutResult(_ -> {
+      var stored = profileRepository.findById(profile.getId()).orElseThrow();
+      stored.setMaximumAllowedRatingAge(12);
+      profileRepository.saveAndFlush(stored);
+    });
+  }
+
+  private void liftTheLastRestrictionOf(Profile profile) {
+    var outcome =
+        profileAdministration.removeProfileContentCeiling(
+            authTestSupport.freshIdentityOf(sam), profile.getId());
+    assertThat(outcome).isInstanceOf(Outcome.Accepted.class);
+    assertThat(profileRepository.findById(profile.getId()).orElseThrow().isRestricted()).isFalse();
   }
 
   private void assertWithdrawn(ProfileHouseholdShare shareRequest) {

@@ -280,6 +280,39 @@ class ProfileHouseholdShareRepositoryCustomImplIT extends AbstractIntegrationTes
 
   @Test
   @Transactional(propagation = Propagation.NOT_SUPPORTED)
+  @DisplayName("Should withdraw no share request when its time has run out")
+  void shouldWithdrawNoShareRequestWhenItsTimeHasRunOut() {
+    var requester = authTestSupport.createAdminIdentity();
+    var recipient = authTestSupport.createAdminIdentity();
+    var now = Instant.parse("2026-08-21T12:00:00Z");
+    var expiredShareRequest =
+        shareRepository.saveAndFlush(
+            ProfileHouseholdShare.builder()
+                .profileId(requester.profile().getId())
+                .householdId(recipient.household().getId())
+                .status(ProfileShareStatus.PENDING)
+                .requestedByAccountId(requester.account().getId())
+                .expiresAt(now)
+                .build());
+
+    try {
+      var withdrawn =
+          transactions.execute(_ ->
+              shareRepository.tryInvalidatePending(
+                  expiredShareRequest.getId(), "sender lost the right to send it", now));
+
+      assertThat(withdrawn).isEmpty();
+      assertThat(shareRepository.findById(expiredShareRequest.getId()).orElseThrow().getStatus())
+          .isEqualTo(ProfileShareStatus.PENDING);
+    } finally {
+      shareRepository.deleteById(expiredShareRequest.getId());
+      authTestSupport.deleteIdentity(recipient);
+      authTestSupport.deleteIdentity(requester);
+    }
+  }
+
+  @Test
+  @Transactional(propagation = Propagation.NOT_SUPPORTED)
   @DisplayName("Should create one structural home Share when two writers race")
   void shouldCreateOneStructuralHomeShareWhenTwoWritersRace() throws Exception {
     var manager = authTestSupport.createAdminIdentity();
