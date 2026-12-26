@@ -149,6 +149,7 @@ class NewViewerOnFullWorkersTest {
 
     try (var start = new NewViewers(playback, answeredAtTheLastMoment).start()) {
       accepted(start.await(BOUND));
+      assertThat(starts.stopped()).isEmpty();
     }
   }
 
