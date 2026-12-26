@@ -198,17 +198,17 @@ final class FakeWorkerPlayback {
   }
 
   /** A worker that knows none of that. */
-  ReportingWorker connectWorkerUsingPauseLists(int slots) {
-    return ReportingWorker.connect(listener, workerUsingPauseLists(slots));
+  ReportingWorker connectWorkerWithoutSupport(int slots) {
+    return ReportingWorker.connect(listener, workerWithoutSupport(slots));
   }
 
   private static WorkerRegistration workerChoosingPauses(int slots) {
-    var registration = workerUsingPauseLists(slots).toBuilder();
+    var registration = workerWithoutSupport(slots).toBuilder();
     registration.getCapabilitiesBuilder().setChoosesPausesAndMakesRoom(true);
     return registration.build();
   }
 
-  private static WorkerRegistration workerUsingPauseLists(int slots) {
+  private static WorkerRegistration workerWithoutSupport(int slots) {
     return registration(UUID.randomUUID(), SOFTWARE_ENCODER).toBuilder()
         .setAvailableSlots(slots)
         .build();

@@ -23,7 +23,7 @@ class WorkerPauseListTest {
       "Should name what gives way to a seek only to the worker without support when viewers seek on both workers")
   void shouldNameWhatGivesWayToASeekOnlyToTheWorkerWithoutSupportWhenViewersSeekOnBothWorkers()
       throws Exception {
-    var withoutSupport = playback.connectWorkerUsingPauseLists(2);
+    var withoutSupport = playback.connectWorkerWithoutSupport(2);
     var seekingThere = playback.playing480p(withoutSupport);
     playback.playing480p(withoutSupport);
     var aheadThere = startedJobs(withoutSupport).getLast();
@@ -45,7 +45,7 @@ class WorkerPauseListTest {
       "Should hold back only on the worker without support when job attempts run far ahead on both workers")
   void shouldHoldBackOnlyOnTheWorkerWithoutSupportWhenJobAttemptsRunFarAheadOnBothWorkers()
       throws Exception {
-    var withoutSupport = playback.connectWorkerUsingPauseLists(1);
+    var withoutSupport = playback.connectWorkerWithoutSupport(1);
     playback.playing480p(withoutSupport);
     var aheadThere = startedJobs(withoutSupport).getLast();
     var withSupport = playback.connectWorkerChoosingPauses(1);

@@ -26,9 +26,9 @@ class WaitForRoomTest {
   private final FakeWorkerPlayback playback = new FakeWorkerPlayback();
   private final StartedJobAttempts starts =
       new StartedJobAttempts(
-          playback.connectWorkerUsingPauseLists(1),
-          playback.connectWorkerUsingPauseLists(1),
-          playback.connectWorkerUsingPauseLists(1));
+          playback.connectWorkerWithoutSupport(1),
+          playback.connectWorkerWithoutSupport(1),
+          playback.connectWorkerWithoutSupport(1));
 
   @Test
   @DisplayName(

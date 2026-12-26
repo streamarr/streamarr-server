@@ -151,7 +151,7 @@ class SecondStartTest {
   @DisplayName("Should ask only the worker with support when a full worker has none")
   void shouldAskOnlyTheWorkerWithSupportWhenAFullWorkerHasNone() throws Exception {
     var withSupport = playback.connectWorkerChoosingPauses(1);
-    var starts = new StartedJobAttempts(withSupport, playback.connectWorkerUsingPauseLists(1));
+    var starts = new StartedJobAttempts(withSupport, playback.connectWorkerWithoutSupport(1));
     var session = playback.watching480p();
     try (var request = playback.requesting(session, "480p/segment0.m4s")) {
       starts.next().refuse();
@@ -206,7 +206,7 @@ class SecondStartTest {
       "Should stop another viewer's left variant when the full worker does not make room itself")
   void shouldStopAnotherViewersLeftVariantWhenTheFullWorkerDoesNotMakeRoomItself()
       throws Exception {
-    var worker = playback.connectWorkerUsingPauseLists(3);
+    var worker = playback.connectWorkerWithoutSupport(3);
     var session = playback.playing480p(worker);
     var own = startedJobs(worker).getLast();
     var other = playback.playing480p(worker);

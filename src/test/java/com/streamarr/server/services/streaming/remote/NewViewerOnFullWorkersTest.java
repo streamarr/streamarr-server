@@ -455,7 +455,7 @@ class NewViewerOnFullWorkersTest {
   @DisplayName(
       "Should answer with the capacity error without a start when no full worker makes room")
   void shouldAnswerWithTheCapacityErrorWithoutAStartWhenNoFullWorkerMakesRoom() throws Exception {
-    var worker = playback.connectWorkerUsingPauseLists(1);
+    var worker = playback.connectWorkerWithoutSupport(1);
     playback.watching480p();
 
     try (var start = viewers.start()) {
@@ -468,7 +468,7 @@ class NewViewerOnFullWorkersTest {
   @Test
   @DisplayName("Should stop another viewer's left variant when the full worker has no support")
   void shouldStopAnotherViewersLeftVariantWhenTheFullWorkerHasNoSupport() throws Exception {
-    var worker = playback.connectWorkerUsingPauseLists(2);
+    var worker = playback.connectWorkerWithoutSupport(2);
     var other = playback.playing480p(worker);
     var left = startedJobs(worker).getLast();
 
@@ -484,7 +484,7 @@ class NewViewerOnFullWorkersTest {
   @DisplayName("Should ask only the worker with support when another full worker has none")
   void shouldAskOnlyTheWorkerWithSupportWhenAnotherFullWorkerHasNone() throws Exception {
     var withSupport = playback.connectWorkerChoosingPauses(1);
-    var starts = new StartedJobAttempts(playback.connectWorkerUsingPauseLists(1), withSupport);
+    var starts = new StartedJobAttempts(playback.connectWorkerWithoutSupport(1), withSupport);
     playback.watching480p();
     playback.watching480p();
     starts.next();
