@@ -1,8 +1,10 @@
 package com.streamarr.server.graphql.subscriptions;
 
+import com.streamarr.server.domain.auth.WaitingInvitationChange;
 import com.streamarr.server.graphql.dto.NotificationsChange;
 import com.streamarr.server.graphql.dto.WatchStateChange;
 import com.streamarr.server.properties.SubscriptionProperties;
+import com.streamarr.server.services.events.auth.ProfileManagerChangedEvent;
 import com.streamarr.server.services.events.auth.ProfileShareChangedEvent;
 import io.micrometer.core.instrument.MeterRegistry;
 import java.util.UUID;
@@ -80,6 +82,38 @@ class GraphQlSubscriptionConfiguration {
       SubscriptionProperties properties) {
     return KeyedSubscriptionBroadcaster.<UUID, NotificationsChange>builder()
         .field("notificationsChanged")
+        .meterRegistry(meterRegistry)
+        .deliveryScheduler(graphQlSubscriptionDeliveryScheduler)
+        .operationBuffer(properties.operationBuffer())
+        .build();
+  }
+
+  // Keyed by Profile id, so each change reaches only the operations that follow that Profile's
+  // managers; each decides on delivery whether it may read them.
+  @Bean
+  KeyedSubscriptionBroadcaster<UUID, ProfileManagerChangedEvent> profileManagerChangeBroadcaster(
+      MeterRegistry meterRegistry,
+      Scheduler graphQlSubscriptionDeliveryScheduler,
+      SubscriptionProperties properties) {
+    return KeyedSubscriptionBroadcaster.<UUID, ProfileManagerChangedEvent>builder()
+        .field("profileManagerChanged")
+        .meterRegistry(meterRegistry)
+        .deliveryScheduler(graphQlSubscriptionDeliveryScheduler)
+        .operationBuffer(properties.operationBuffer())
+        .build();
+  }
+
+  // Keyed by Profile and reader, so a manager's operation never receives what only ServerAdmins may
+  // learn of.
+  @Bean
+  KeyedSubscriptionBroadcaster<ManagerInvitationAudience, WaitingInvitationChange>
+      managerInvitationChangeBroadcaster(
+          MeterRegistry meterRegistry,
+          Scheduler graphQlSubscriptionDeliveryScheduler,
+          SubscriptionProperties properties) {
+    return KeyedSubscriptionBroadcaster
+        .<ManagerInvitationAudience, WaitingInvitationChange>builder()
+        .field("managerInvitationChanged")
         .meterRegistry(meterRegistry)
         .deliveryScheduler(graphQlSubscriptionDeliveryScheduler)
         .operationBuffer(properties.operationBuffer())

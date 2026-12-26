@@ -20,6 +20,7 @@ import com.streamarr.server.services.auth.EmailAddressValidator;
 import com.streamarr.server.services.auth.InvitationLifetime;
 import com.streamarr.server.services.auth.OpaqueOneTimeCodes;
 import com.streamarr.server.services.auth.ProfileManagerInvitationLifecycle;
+import com.streamarr.server.services.auth.ProfileManagerLifecycle;
 import com.streamarr.server.services.authorization.AuthorizationService;
 import com.streamarr.server.services.authorization.Intent;
 import com.streamarr.server.services.mutation.MutationRejection;
@@ -62,6 +63,7 @@ public class ProfileManagerAdministrationService {
   private final ProfileManagerInvitationRepository invitationRepository;
   private final ProfileManagerInvitationLifecycle invitationLifecycle;
   private final ProfileManagerRepository profileManagerRepository;
+  private final ProfileManagerLifecycle managerLifecycle;
   private final ProfileRepository profileRepository;
   private final UserAccountRepository userAccountRepository;
   private final LeavingManagerProposals leavingManagerProposals;
@@ -135,8 +137,9 @@ public class ProfileManagerAdministrationService {
 
           var recipientAccountId =
               userAccountRepository.lockAccountThatMayAcceptManagement(profileId, address);
+          // The Account may be new, so the line above may wait once more.
           invitationLifecycle.invalidatePendingByProfileIdAndRecipientEmail(
-              profileId, address, REPLACED_REASON, now);
+              profileId, address, REPLACED_REASON, clock.instant());
           var invitation =
               invitationLifecycle.issue(
                   ProfileManagerInvitation.builder()
@@ -251,15 +254,18 @@ public class ProfileManagerAdministrationService {
                 throw new MutationRejection(new ManagerRejections.InvitationNotPending());
               }
 
-              if (!profileManagerRepository.tryGrantDirectManagement(
+              if (!managerLifecycle.tryGrantDirectManagement(
                   identity.accountId(), invitation.getProfileId())) {
                 throw new MutationRejection(new ManagerRejections.AlreadyManager());
               }
 
               // Another invitation to this Account, sent to an address it had before, must not
-              // outlive its becoming a manager (ADR 0024 §Invitations).
+              // outlive its becoming a manager (ADR 0024 §Invitations). The grant above may wait.
               invitationLifecycle.invalidatePendingForItsAccountByProfileId(
-                  invitation.getProfileId(), identity.accountId(), BECAME_MANAGER_REASON, now);
+                  invitation.getProfileId(),
+                  identity.accountId(),
+                  BECAME_MANAGER_REASON,
+                  clock.instant());
 
               audit(
                   identity,
@@ -344,8 +350,7 @@ public class ProfileManagerAdministrationService {
     return mutationTransactions.write(
         () -> {
           lockProfile(profileId, ManagerRejections.ProfileNotFound::new);
-          if (!profileManagerRepository.tryRevokeDirectManagement(
-              identity.accountId(), profileId)) {
+          if (!managerLifecycle.tryRevokeDirectManagement(identity.accountId(), profileId)) {
             throw new MutationRejection(new ManagerRejections.ManagementAlreadyRemoved());
           }
 
@@ -421,17 +426,16 @@ public class ProfileManagerAdministrationService {
       return Outcome.rejected(new ManagerRejections.AlreadyManager());
     }
 
-    var now = clock.instant();
     return mutationTransactions.write(
         () -> {
           lockProfile(profileId, ManagerRejections.ProfileNotFound::new);
-          if (!profileManagerRepository.tryGrantDirectManagement(accountId, profileId)) {
+          if (!managerLifecycle.tryGrantDirectManagement(accountId, profileId)) {
             throw new MutationRejection(new ManagerRejections.AlreadyManager());
           }
 
           // The consent this grant makes redundant must not linger as a second live path.
           invitationLifecycle.invalidatePendingForItsAccountByProfileId(
-              profileId, accountId, "granted by override", now);
+              profileId, accountId, "granted by override", clock.instant());
           audit(
               identity,
               SecurityAuditEntry.builder()
@@ -570,7 +574,7 @@ public class ProfileManagerAdministrationService {
       UUID managerAccountId,
       String operation,
       String reason) {
-    if (!profileManagerRepository.tryRevokeDirectManagement(managerAccountId, profileId)) {
+    if (!managerLifecycle.tryRevokeDirectManagement(managerAccountId, profileId)) {
       throw new MutationRejection(new ManagerRejections.NotAManager());
     }
 

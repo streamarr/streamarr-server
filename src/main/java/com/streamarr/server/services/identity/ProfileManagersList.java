@@ -4,11 +4,10 @@ import com.streamarr.server.domain.auth.UserAccount;
 import com.streamarr.server.domain.pagination.ListOrder;
 import com.streamarr.server.domain.pagination.Row;
 import com.streamarr.server.domain.pagination.Seek;
-import com.streamarr.server.domain.pagination.SortDirection;
-import com.streamarr.server.domain.pagination.SortValueKind;
 import com.streamarr.server.repositories.auth.UserAccountRepository;
 import com.streamarr.server.services.pagination.PagedList;
 import java.util.List;
+import java.util.Optional;
 import java.util.UUID;
 import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Component;
@@ -21,18 +20,20 @@ import org.springframework.stereotype.Component;
 @RequiredArgsConstructor
 public class ProfileManagersList implements PagedList<UserAccount, UUID> {
 
-  private static final ListOrder OWN_ACCOUNT_THEN_BY_NAME =
-      ListOrder.builder().valueKind(SortValueKind.TEXT).direction(SortDirection.ASC).build();
-
   private final UserAccountRepository userAccountRepository;
 
   @Override
   public ListOrder order(UUID profileId) {
-    return OWN_ACCOUNT_THEN_BY_NAME;
+    return ManagerListOrder.MANAGERS;
   }
 
   @Override
   public List<Row<UserAccount>> rowsBeyond(UUID profileId, Seek seek) {
     return userAccountRepository.rowsManaging(profileId, seek);
+  }
+
+  /** The Account's row in the list, or empty while the Account does not manage the Profile. */
+  Optional<Row<UserAccount>> rowOf(UUID profileId, UUID accountId) {
+    return userAccountRepository.findRowManaging(profileId, accountId);
   }
 }

@@ -1,7 +1,10 @@
 package com.streamarr.server.graphql.subscriptions;
 
 import com.streamarr.identity.v1.Passport;
+import com.streamarr.profile.v1.ManagerInvitationChanged;
+import com.streamarr.profile.v1.ManagerInvitationReaders;
 import com.streamarr.profile.v1.ProfileEvent;
+import com.streamarr.profile.v1.ProfileManagerChanged;
 import com.streamarr.profile.v1.ProfileShareChanged;
 import com.streamarr.profile.v1.ShareChangeKind;
 import com.streamarr.profile.v1.ShareLiveness;
@@ -9,6 +12,10 @@ import com.streamarr.profile.v1.ShareStatus;
 import com.streamarr.profile.v1.WatchStateChanged;
 import com.streamarr.server.domain.auth.ChangedShare;
 import com.streamarr.server.domain.auth.ProfileShareStatus;
+import com.streamarr.server.domain.auth.WaitingInvitationChange;
+import com.streamarr.server.domain.auth.WaitingInvitationChange.Readers;
+import com.streamarr.server.services.events.auth.ProfileManagerChangedEvent;
+import com.streamarr.server.services.events.auth.ProfileManagerInvitationChangedEvent;
 import com.streamarr.server.services.events.auth.ProfileShareChangedEvent;
 import com.streamarr.server.services.events.watchprogress.WatchStateChangedEvent;
 import com.streamarr.server.services.library.LibraryItemChangeListener;
@@ -25,9 +32,9 @@ import org.springframework.transaction.event.TransactionPhase;
 import org.springframework.transaction.event.TransactionalEventListener;
 
 /**
- * Publishes this server instance's committed watch-state and Profile share changes to the other
- * instances through NATS, and hands the changes that they publish to this instance's listeners. A
- * watch-state change carries a Passport that names the Account and Profile.
+ * Publishes this server instance's committed changes of watch state and of a Profile's shares,
+ * managers and manager invitations to the other instances through NATS, and hands the changes that
+ * they publish to this instance's listeners. A change that names an Account carries a Passport.
  */
 @Component
 @ConditionalOnNats
@@ -38,6 +45,7 @@ public class ProfileEventBridge {
   private final WatchStateEventListener watchStates;
   private final LibraryItemChangeListener libraryItemChanges;
   private final ProfileShareEventListener shareChanges;
+  private final ProfileManagersEventListener managerChanges;
 
   @Builder
   ProfileEventBridge(
@@ -45,24 +53,22 @@ public class ProfileEventBridge {
       @NonNull ServerInstance serverInstance,
       @NonNull WatchStateEventListener watchStates,
       @NonNull LibraryItemChangeListener libraryItemChanges,
-      @NonNull ProfileShareEventListener shareChanges) {
+      @NonNull ProfileShareEventListener shareChanges,
+      @NonNull ProfileManagersEventListener managerChanges) {
     this.nats = nats;
     this.serverInstance = serverInstance;
     this.watchStates = watchStates;
     this.libraryItemChanges = libraryItemChanges;
     this.shareChanges = shareChanges;
+    this.managerChanges = managerChanges;
     nats.subscribe(NatsSubject.PROFILE_EVENTS, this::receive);
   }
 
   @TransactionalEventListener(phase = TransactionPhase.AFTER_COMMIT)
   public void onWatchStateChanged(WatchStateChangedEvent event) {
-    var passport =
-        Passport.newBuilder()
-            .setAccountId(event.accountId().toString())
-            .setProfileId(event.profileId().toString());
     var changed =
         WatchStateChanged.newBuilder()
-            .setPassport(passport)
+            .setPassport(passport(event.accountId(), event.profileId()))
             .addAllItemIds(event.itemIds().stream().map(UUID::toString).toList());
     publish(ProfileEvent.newBuilder().setWatchStateChanged(changed));
   }
@@ -70,6 +76,28 @@ public class ProfileEventBridge {
   @TransactionalEventListener(phase = TransactionPhase.AFTER_COMMIT, fallbackExecution = true)
   public void onProfileShareChanged(ProfileShareChangedEvent event) {
     publish(ProfileEvent.newBuilder().setProfileShareChanged(shareChanged(event)));
+  }
+
+  @TransactionalEventListener(phase = TransactionPhase.AFTER_COMMIT, fallbackExecution = true)
+  public void onProfileManagerChanged(ProfileManagerChangedEvent event) {
+    var changed =
+        ProfileManagerChanged.newBuilder()
+            .setPassport(passport(event.accountId(), event.profileId()));
+    publish(ProfileEvent.newBuilder().setProfileManagerChanged(changed));
+  }
+
+  @TransactionalEventListener(phase = TransactionPhase.AFTER_COMMIT, fallbackExecution = true)
+  public void onManagerInvitationChanged(ProfileManagerInvitationChangedEvent event) {
+    WaitingInvitationChange.of(event.invitation(), event.action())
+        .map(ProfileEventBridge::invitationChanged)
+        .ifPresent(
+            changed -> publish(ProfileEvent.newBuilder().setManagerInvitationChanged(changed)));
+  }
+
+  private static Passport.Builder passport(UUID accountId, UUID profileId) {
+    return Passport.newBuilder()
+        .setAccountId(accountId.toString())
+        .setProfileId(profileId.toString());
   }
 
   private void publish(ProfileEvent.Builder event) {
@@ -86,6 +114,11 @@ public class ProfileEventBridge {
       case WATCH_STATE_CHANGED -> receiveWatchStateChange(event.getWatchStateChanged());
       case PROFILE_SHARE_CHANGED ->
           shareChanges.onProfileShareChanged(shareChanged(event.getProfileShareChanged()));
+      case PROFILE_MANAGER_CHANGED ->
+          managerChanges.onProfileManagerChanged(managerChanged(event.getProfileManagerChanged()));
+      case MANAGER_INVITATION_CHANGED ->
+          managerChanges.broadcastInvitationChange(
+              invitationChanged(event.getManagerInvitationChanged()));
       case EVENT_NOT_SET -> {
         // An event that a later version of the contract added.
       }
@@ -133,6 +166,46 @@ public class ProfileEventBridge {
             .build();
     return new ProfileShareChangedEvent(
         share, wasLive(changed.getLivenessBefore()), isRemoval(changed.getKind()));
+  }
+
+  private static ProfileManagerChangedEvent managerChanged(ProfileManagerChanged changed) {
+    var passport = changed.getPassport();
+    return new ProfileManagerChangedEvent(
+        UUID.fromString(passport.getProfileId()), UUID.fromString(passport.getAccountId()));
+  }
+
+  private static ManagerInvitationChanged invitationChanged(WaitingInvitationChange change) {
+    return ManagerInvitationChanged.newBuilder()
+        .setProfileId(change.profileId().toString())
+        .setInvitationId(change.invitationId().toString())
+        .setReaders(readers(change.readers()))
+        .build();
+  }
+
+  private static WaitingInvitationChange invitationChanged(ManagerInvitationChanged changed) {
+    return new WaitingInvitationChange(
+        UUID.fromString(changed.getProfileId()),
+        UUID.fromString(changed.getInvitationId()),
+        readers(changed.getReaders()));
+  }
+
+  private static ManagerInvitationReaders readers(Readers readers) {
+    return switch (readers) {
+      case MANAGERS_AND_SERVER_ADMINS ->
+          ManagerInvitationReaders.MANAGER_INVITATION_READERS_MANAGERS_AND_SERVER_ADMINS;
+      case SERVER_ADMINS -> ManagerInvitationReaders.MANAGER_INVITATION_READERS_SERVER_ADMINS;
+    };
+  }
+
+  private static Readers readers(ManagerInvitationReaders readers) {
+    return switch (readers) {
+      case MANAGER_INVITATION_READERS_MANAGERS_AND_SERVER_ADMINS ->
+          Readers.MANAGERS_AND_SERVER_ADMINS;
+      case MANAGER_INVITATION_READERS_SERVER_ADMINS -> Readers.SERVER_ADMINS;
+      case MANAGER_INVITATION_READERS_UNSPECIFIED, UNRECOGNIZED ->
+          throw new IllegalArgumentException(
+              "A manager invitation change names no known readers: " + readers);
+    };
   }
 
   private static ShareStatus status(ProfileShareStatus status) {

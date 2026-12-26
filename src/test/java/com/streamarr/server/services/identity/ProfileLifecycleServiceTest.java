@@ -35,10 +35,12 @@ import com.streamarr.server.fixtures.HouseholdFixture;
 import com.streamarr.server.fixtures.ProfileFixture;
 import com.streamarr.server.services.auth.AuthenticatedIdentity;
 import com.streamarr.server.services.auth.ProfileManagerInvitationLifecycle;
+import com.streamarr.server.services.auth.ProfileManagerLifecycle;
 import com.streamarr.server.services.auth.ProfileShareLifecycle;
 import com.streamarr.server.services.authorization.AuthorizationUnit;
 import com.streamarr.server.services.authorization.Decision;
 import com.streamarr.server.services.authorization.Intent;
+import com.streamarr.server.services.events.auth.ProfileManagerChangedEvent;
 import com.streamarr.server.services.events.auth.ProfileShareChangedEvent;
 import com.streamarr.server.services.identity.ProfileLifecycleService.TransferProfileCommand;
 import com.streamarr.server.services.mutation.ConstraintViolationTranslator;
@@ -70,6 +72,7 @@ class ProfileLifecycleServiceTest {
   private final FakeUserAccountRepository accounts = new FakeUserAccountRepository(shares);
   private final FakeHouseholdRepository households = new FakeHouseholdRepository();
   private final FakeProfileManagerRepository managers = new FakeProfileManagerRepository();
+  private final CapturingEventPublisher managerEvents = new CapturingEventPublisher();
   private final FakeProfileManagerInvitationRepository managerInvitations =
       new FakeProfileManagerInvitationRepository();
   private final FakeAccountInvitationRepository accountInvitations =
@@ -85,7 +88,7 @@ class ProfileLifecycleServiceTest {
           profiles,
           accounts,
           households,
-          managers,
+          new ProfileManagerLifecycle(managers, managerEvents),
           new ProfileManagerInvitationLifecycle(managerInvitations, new CapturingEventPublisher()),
           accountInvitations,
           shares,
@@ -153,6 +156,8 @@ class ProfileLifecycleServiceTest {
         .isEqualTo(destination.getId());
     assertThat(managers.existsByAccountIdAndProfileId(destinationAnchor.getId(), orphan.getId()))
         .isTrue();
+    assertThat(managerEvents.getEventsOfType(ProfileManagerChangedEvent.class))
+        .containsExactly(new ProfileManagerChangedEvent(orphan.getId(), destinationAnchor.getId()));
     assertThat(
             shares.findByProfileIdAndHouseholdIdAndStatus(
                 orphan.getId(), destination.getId(), ProfileShareStatus.ACTIVE))

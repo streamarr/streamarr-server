@@ -41,12 +41,14 @@ import com.streamarr.server.fixtures.ProfileFixture;
 import com.streamarr.server.repositories.auth.ProfileRepository;
 import com.streamarr.server.services.auth.AuthenticatedIdentity;
 import com.streamarr.server.services.auth.ProfileManagerInvitationLifecycle;
+import com.streamarr.server.services.auth.ProfileManagerLifecycle;
 import com.streamarr.server.services.auth.ProfilePinHasher;
 import com.streamarr.server.services.auth.ProfileShareLifecycle;
 import com.streamarr.server.services.authorization.AuthorizationUnit;
 import com.streamarr.server.services.authorization.Decision;
 import com.streamarr.server.services.authorization.Intent;
 import com.streamarr.server.services.authorization.ProfilePolicyTransition;
+import com.streamarr.server.services.events.auth.ProfileManagerChangedEvent;
 import com.streamarr.server.services.events.auth.ProfileShareChangedEvent;
 import com.streamarr.server.services.identity.ProfileAdministrationService.CreateProfileCommand;
 import com.streamarr.server.services.mutation.ConstraintViolationTranslator;
@@ -65,6 +67,7 @@ import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.CsvSource;
 import org.junit.jupiter.params.provider.NullSource;
 import org.junit.jupiter.params.provider.ValueSource;
 import org.springframework.dao.DataIntegrityViolationException;
@@ -87,6 +90,7 @@ class ProfileAdministrationServiceTest {
   private final CapturingEventPublisher shareEvents = new CapturingEventPublisher();
   private final FakeProfileRepository profiles = new FakeProfileRepository(shares);
   private final FakeProfileManagerRepository managers = new FakeProfileManagerRepository();
+  private final CapturingEventPublisher managerEvents = new CapturingEventPublisher();
   private final FakeHouseholdRepository households = new FakeHouseholdRepository();
   private final FakeUserAccountRepository accounts = new FakeUserAccountRepository(shares);
   private final FakeAccountInvitationRepository invitations = new FakeAccountInvitationRepository();
@@ -110,7 +114,7 @@ class ProfileAdministrationServiceTest {
           authorization,
           new ProfileAuthorityExplanation(authorization, profiles, accounts),
           profiles,
-          managers,
+          new ProfileManagerLifecycle(managers, managerEvents),
           shares,
           new ProfileShareLifecycle(shares, shareEvents),
           new NotificationDismissals(shares, managerInvitations, shareEvents),
@@ -185,6 +189,10 @@ class ProfileAdministrationServiceTest {
     var created = outcome.fold(profile -> profile, rejections -> null);
     assertThat(managers.existsByAccountIdAndProfileId(localManager.getId(), created.getId()))
         .isTrue();
+    assertThat(managerEvents.getEventsOfType(ProfileManagerChangedEvent.class))
+        .containsExactly(
+            new ProfileManagerChangedEvent(created.getId(), identity().accountId()),
+            new ProfileManagerChangedEvent(created.getId(), localManager.getId()));
   }
 
   @Test
@@ -653,6 +661,36 @@ class ProfileAdministrationServiceTest {
 
     assertThat(outcome).isInstanceOf(Outcome.Accepted.class);
     assertThat(profiles.findById(profile.getId()).orElseThrow().getPicture()).isEqualTo("kai.png");
+  }
+
+  @ParameterizedTest(name = "{0}: {1}")
+  @CsvSource({
+    "RESTRICT_SOVEREIGN_ADULT, true",
+    "LIFT_FINAL_RESTRICTION, true",
+    "ORDINARY_EDIT, false",
+    "KIND_CHANGE, false"
+  })
+  @DisplayName(
+      "Should announce the Profile's own Account only when it starts or stops managing the Profile")
+  void shouldAnnounceTheOwnAccountOnlyWhenItStartsOrStopsManagingTheProfile(
+      ProfilePolicyTransition.Classification classification, boolean announced) {
+    var own = accounts.save(AccountFixture.defaultAccountBuilder().build());
+    var personal =
+        profiles.save(
+            ProfileFixture.defaultProfileBuilder()
+                .id(own.getPersonalProfileId())
+                .householdId(own.getHouseholdId())
+                .build());
+    authorization.decidePolicyWith(_ ->
+        new Decision.Allowed<>(new ProfilePolicyTransition(ProfileKind.ADULT, 12, classification)));
+
+    service.setProfileContentCeiling(identity(), personal.getId(), 12);
+
+    assertThat(managerEvents.getEventsOfType(ProfileManagerChangedEvent.class))
+        .isEqualTo(
+            announced
+                ? List.of(new ProfileManagerChangedEvent(personal.getId(), own.getId()))
+                : List.of());
   }
 
   @Test
@@ -1361,7 +1399,7 @@ class ProfileAdministrationServiceTest {
         authorization,
         new ProfileAuthorityExplanation(authorization, profileRepository, accounts),
         profileRepository,
-        managers,
+        new ProfileManagerLifecycle(managers, managerEvents),
         shares,
         new ProfileShareLifecycle(shares, shareEvents),
         new NotificationDismissals(shares, managerInvitations, shareEvents),

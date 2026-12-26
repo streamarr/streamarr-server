@@ -120,6 +120,10 @@ class ProfileManagementSchemaDescriptionTest {
   /** The names of a type's parts that carry no description, the type's own first. */
   private static Stream<String> undescribedIn(Definition<?> definition) {
     return switch (definition) {
+      // The schema language lets no extension carry a description of its own.
+      case ObjectTypeExtensionDefinition extension ->
+          extension.getFieldDefinitions().stream()
+              .flatMap(field -> undescribedField(extension.getName(), field));
       case ObjectTypeDefinition object ->
           Stream.concat(
               selfIfUndescribed(object.getName(), object.getDescription()),

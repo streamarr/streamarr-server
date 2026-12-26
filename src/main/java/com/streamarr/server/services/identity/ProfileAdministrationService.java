@@ -5,7 +5,6 @@ import com.streamarr.server.domain.auth.HouseholdRole;
 import com.streamarr.server.domain.auth.Profile;
 import com.streamarr.server.domain.auth.ProfileHouseholdShare;
 import com.streamarr.server.domain.auth.ProfileKind;
-import com.streamarr.server.domain.auth.ProfileManager;
 import com.streamarr.server.domain.auth.ProfilePolicyTarget;
 import com.streamarr.server.domain.auth.ProfileShareStatus;
 import com.streamarr.server.domain.auth.SecurityAuditEntry;
@@ -16,13 +15,13 @@ import com.streamarr.server.repositories.auth.AccountInvitationRepository;
 import com.streamarr.server.repositories.auth.HouseholdRepository;
 import com.streamarr.server.repositories.auth.ProfileHouseholdShareRepository;
 import com.streamarr.server.repositories.auth.ProfileManagerInvitationRepository;
-import com.streamarr.server.repositories.auth.ProfileManagerRepository;
 import com.streamarr.server.repositories.auth.ProfileRepository;
 import com.streamarr.server.repositories.auth.SecurityAuditEventRepository;
 import com.streamarr.server.repositories.auth.UserAccountRepository;
 import com.streamarr.server.repositories.language.LanguagePreferenceRepository;
 import com.streamarr.server.services.auth.AuthenticatedIdentity;
 import com.streamarr.server.services.auth.ProfileManagerInvitationLifecycle;
+import com.streamarr.server.services.auth.ProfileManagerLifecycle;
 import com.streamarr.server.services.auth.ProfilePinHasher;
 import com.streamarr.server.services.auth.ProfileShareLifecycle;
 import com.streamarr.server.services.authorization.AuthorizationService;
@@ -58,7 +57,7 @@ public class ProfileAdministrationService {
   private final AuthorizationService authorizationService;
   private final ProfileAuthorityExplanation authorityExplanation;
   private final ProfileRepository profileRepository;
-  private final ProfileManagerRepository profileManagerRepository;
+  private final ProfileManagerLifecycle managerLifecycle;
   private final ProfileHouseholdShareRepository shareRepository;
   private final ProfileShareLifecycle shareLifecycle;
   private final NotificationDismissals notificationDismissals;
@@ -165,21 +164,13 @@ public class ProfileAdministrationService {
 
   private void grantProfileManagement(
       AuthenticatedIdentity identity, CreateProfileCommand command, Profile profile) {
-    profileManagerRepository.saveAndFlush(
-        ProfileManager.builder()
-            .accountId(identity.accountId())
-            .profileId(profile.getId())
-            .build());
+    managerLifecycle.tryGrantDirectManagement(identity.accountId(), profile.getId());
     if (command.localManagerAccountId() == null
         || command.localManagerAccountId().equals(identity.accountId())) {
       return;
     }
 
-    profileManagerRepository.saveAndFlush(
-        ProfileManager.builder()
-            .accountId(command.localManagerAccountId())
-            .profileId(profile.getId())
-            .build());
+    managerLifecycle.tryGrantDirectManagement(command.localManagerAccountId(), profile.getId());
   }
 
   private void shareProfileWithHousehold(CreateProfileCommand command, Profile profile) {
@@ -487,6 +478,7 @@ public class ProfileAdministrationService {
           }
 
           invalidateProposalsWhenRestricted(profileId, transition);
+          announceOwnAccountWhenItsManagementChanged(profileId, transition);
 
           // The decision above JPA-loaded this row in this transaction; re-read past the
           // first-level cache or the payload, and the decisions about the Profile's share requests,
@@ -525,11 +517,25 @@ public class ProfileAdministrationService {
         .ifPresent(linked -> withdrawProposalsOf(linked.getId(), profileId));
   }
 
+  /** The Account whose own Profile it is manages it exactly while it is unrestricted (ADR 0024). */
+  private void announceOwnAccountWhenItsManagementChanged(
+      UUID profileId, ProfilePolicyTransition transition) {
+    switch (transition.classification()) {
+      case LIFT_FINAL_RESTRICTION, RESTRICT_SOVEREIGN_ADULT ->
+          userAccountRepository
+              .findByPersonalProfileId(profileId)
+              .ifPresent(linked -> managerLifecycle.announceOwnAccount(profileId, linked.getId()));
+      case ORDINARY_EDIT, KIND_CHANGE -> {
+        // The Profile stays as restricted as it was.
+      }
+    }
+  }
+
   private void withdrawProposalsOf(UUID restrictedAccountId, UUID personalProfileId) {
-    var now = clock.instant();
     managerInvitationLifecycle.invalidatePendingForItsAccount(
-        restrictedAccountId, "recipient became ineligible", now);
-    leavingManagerProposals.withdraw(personalProfileId, restrictedAccountId, now);
+        restrictedAccountId, "recipient became ineligible", clock.instant());
+    // Read after any wait above, so what ran out meanwhile is stored as expired.
+    leavingManagerProposals.withdraw(personalProfileId, restrictedAccountId, clock.instant());
   }
 
   /**

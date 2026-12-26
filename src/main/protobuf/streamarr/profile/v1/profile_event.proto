@@ -13,6 +13,8 @@ message ProfileEvent {
   oneof event {
     WatchStateChanged watch_state_changed = 2;
     ProfileShareChanged profile_share_changed = 3;
+    ProfileManagerChanged profile_manager_changed = 4;
+    ManagerInvitationChanged manager_invitation_changed = 5;
   }
 }
 
@@ -28,6 +30,22 @@ message ProfileShareChanged {
   ShareStatus status = 4;
   ShareLiveness liveness_before = 5;
   ShareChangeKind kind = 6;
+}
+
+message ProfileManagerChanged {
+  streamarr.identity.v1.Passport passport = 1;
+}
+
+message ManagerInvitationChanged {
+  string profile_id = 1;
+  string invitation_id = 2;
+  ManagerInvitationReaders readers = 3;
+}
+
+enum ManagerInvitationReaders {
+  MANAGER_INVITATION_READERS_UNSPECIFIED = 0;
+  MANAGER_INVITATION_READERS_MANAGERS_AND_SERVER_ADMINS = 1;
+  MANAGER_INVITATION_READERS_SERVER_ADMINS = 2;
 }
 
 enum ShareStatus {

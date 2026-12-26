@@ -62,6 +62,7 @@ import com.streamarr.server.repositories.Keyset;
 import com.streamarr.server.repositories.architecturefixture.RepositoryQueryFixture;
 import com.streamarr.server.repositories.auth.ProfileHouseholdShareRepository;
 import com.streamarr.server.repositories.auth.ProfileManagerInvitationRepository;
+import com.streamarr.server.repositories.auth.ProfileManagerRepository;
 import com.streamarr.server.repositories.notification.architecturefixture.ForeignShareReadFixture;
 import com.streamarr.server.services.CompanyService;
 import com.streamarr.server.services.CreditService;
@@ -70,6 +71,7 @@ import com.streamarr.server.services.PersonService;
 import com.streamarr.server.services.RootServiceCycleFixture;
 import com.streamarr.server.services.architecturefixture.DirectAccountPasswordMatchFixture;
 import com.streamarr.server.services.architecturefixture.DirectGenreServiceFixture;
+import com.streamarr.server.services.architecturefixture.DirectManagerGrantWriteFixture;
 import com.streamarr.server.services.architecturefixture.DirectManagerInvitationWriteFixture;
 import com.streamarr.server.services.architecturefixture.DirectShareWriteFixture;
 import com.streamarr.server.services.architecturefixture.IncomingHttpServiceFixture;
@@ -81,6 +83,7 @@ import com.streamarr.server.services.auth.AuthenticatedIdentity;
 import com.streamarr.server.services.auth.LoginService;
 import com.streamarr.server.services.auth.PasswordTimingEqualizer;
 import com.streamarr.server.services.auth.ProfileManagerInvitationLifecycle;
+import com.streamarr.server.services.auth.ProfileManagerLifecycle;
 import com.streamarr.server.services.auth.ProfilePinVerifier;
 import com.streamarr.server.services.auth.ProfileShareLifecycle;
 import com.streamarr.server.services.auth.architecturefixture.RequestServiceThreads;
@@ -550,6 +553,12 @@ class ArchitectureTest {
   @ArchTest
   static final ArchRule onlyTheInvitationLifecycleMayWriteManagerInvitations =
       onlyTheInvitationLifecycleMayWriteManagerInvitations();
+
+  // Every write of a direct grant sits in ProfileManagerLifecycle, so none goes unannounced to an
+  // open list of managers. The database deletes the grants of a deleted Account or Profile.
+  @ArchTest
+  static final ArchRule onlyTheManagerLifecycleMayWriteGrants =
+      onlyTheManagerLifecycleMayWriteGrants();
 
   // Authenticated Account-password checks share one throttle and timing contract. Login is exempt
   // because no authenticated Account exists yet.
@@ -1035,6 +1044,18 @@ class ArchitectureTest {
         .hasMessageContaining("tryCancelPending");
   }
 
+  @Test
+  @DisplayName("Should reject a direct grant write when a service bypasses the manager lifecycle")
+  void shouldRejectADirectGrantWriteWhenAServiceBypassesTheManagerLifecycle() {
+    var directGrantWrite =
+        new ClassFileImporter().importClasses(DirectManagerGrantWriteFixture.class);
+    var rule = onlyTheManagerLifecycleMayWriteGrants();
+
+    assertThatThrownBy(() -> rule.check(directGrantWrite))
+        .isInstanceOf(AssertionError.class)
+        .hasMessageContaining("tryRevokeDirectManagement");
+  }
+
   @ParameterizedTest
   @ValueSource(
       classes = {
@@ -1427,6 +1448,17 @@ class ArchitectureTest {
             target(owner(assignableTo(ProfileManagerInvitationRepository.class)))
                 .and(target(not(nameMatching("(find|exists|count|is|has|lock|rows|flush).*")))))
         .as("Only ProfileManagerInvitationLifecycle may write manager invitations");
+  }
+
+  private static ArchRule onlyTheManagerLifecycleMayWriteGrants() {
+    return noClasses()
+        .that()
+        .doNotBelongToAnyOf(ProfileManagerLifecycle.class)
+        .should()
+        .callMethodWhere(
+            target(owner(assignableTo(ProfileManagerRepository.class)))
+                .and(target(not(nameMatching("(find|exists|count|is|has|lock|rows|flush).*")))))
+        .as("Only ProfileManagerLifecycle may write direct grants to manage a Profile");
   }
 
   private static ArchRule onlyCreditServiceMaySaveCredits() {

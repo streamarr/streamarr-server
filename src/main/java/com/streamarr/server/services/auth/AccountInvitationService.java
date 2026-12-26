@@ -11,7 +11,6 @@ import com.streamarr.server.domain.auth.HouseholdRole;
 import com.streamarr.server.domain.auth.Profile;
 import com.streamarr.server.domain.auth.ProfileHouseholdShare;
 import com.streamarr.server.domain.auth.ProfileKind;
-import com.streamarr.server.domain.auth.ProfileManager;
 import com.streamarr.server.domain.auth.ProfileShareStatus;
 import com.streamarr.server.domain.auth.ShareAction;
 import com.streamarr.server.domain.auth.UserAccount;
@@ -63,6 +62,7 @@ public class AccountInvitationService {
   private final UserAccountRepository userAccountRepository;
   private final ProfileRepository profileRepository;
   private final ProfileManagerRepository profileManagerRepository;
+  private final ProfileManagerLifecycle managerLifecycle;
   private final ProfileManagerInvitationLifecycle managerInvitationLifecycle;
   private final ProfileHouseholdShareRepository shareRepository;
   private final ProfileShareLifecycle shareLifecycle;
@@ -281,11 +281,8 @@ public class AccountInvitationService {
                 .enabled(true)
                 .build());
     if (invitation.getLocalManagerAccountId() != null) {
-      profileManagerRepository.saveAndFlush(
-          ProfileManager.builder()
-              .accountId(invitation.getLocalManagerAccountId())
-              .profileId(profile.getId())
-              .build());
+      managerLifecycle.tryGrantDirectManagement(
+          invitation.getLocalManagerAccountId(), profile.getId());
     }
 
     shareLifecycle.create(
@@ -326,7 +323,9 @@ public class AccountInvitationService {
             .toList();
     var now = clock.instant();
     invitationRepository.invalidatePendingByProfileId(profileId, PROFILE_LINKED_REASON, now);
-    managerInvitationLifecycle.invalidatePendingByProfileId(profileId, PROFILE_LINKED_REASON, now);
+    // Read after any wait above, so an invitation that ran out meanwhile is stored as expired.
+    managerInvitationLifecycle.invalidatePendingByProfileId(
+        profileId, PROFILE_LINKED_REASON, clock.instant());
     shareLifecycle.ensureActiveMembershipShare(profileId, householdId, now);
     endCurrentVisits(profileId, householdId, now);
     shareLifecycle.invalidatePendingByProfileId(profileId, PROFILE_LINKED_REASON, now);
@@ -352,6 +351,10 @@ public class AccountInvitationService {
                 .personalProfileId(profileId)
                 .enabled(true)
                 .build());
+    if (!profile.isRestricted()) {
+      managerLifecycle.announceOwnAccount(profileId, account.getId());
+    }
+
     var requesterAccountId =
         profile.isRestricted() ? invitation.getIssuerAccountId() : account.getId();
     requestAgain(

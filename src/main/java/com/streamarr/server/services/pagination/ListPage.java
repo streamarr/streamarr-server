@@ -16,8 +16,7 @@ public record ListPage<T>(
 
   /** The same page with each item replaced, keeping every row's position. */
   public <U> ListPage<U> map(Function<T, U> mapper) {
-    var mapped =
-        rows.stream().map(row -> new Row<>(mapper.apply(row.item()), row.position())).toList();
-    return new ListPage<>(mapped, hasNextPage, hasPreviousPage);
+    return new ListPage<>(
+        rows.stream().map(row -> row.map(mapper)).toList(), hasNextPage, hasPreviousPage);
   }
 }
