@@ -206,6 +206,37 @@ class RestrictedPlaybackIT extends AbstractIntegrationTest {
     assertThat(answerTo(kid, file.getId(), quality)).isEqualTo(unknown);
   }
 
+  // A running stream plays on after its title became hidden, so a ServerAdmin has to end it (#752).
+  @ParameterizedTest
+  @EnumSource(
+      value = VideoQuality.class,
+      names = {"AUTO", "ORIGINAL"})
+  @DisplayName(
+      "Should answer a retry as for an unknown file when a ServerAdmin ended the stream after the"
+          + " ceiling was lowered")
+  void shouldAnswerRetryAsForUnknownFileWhenServerAdminEndedStreamAfterCeilingWasLowered(
+      VideoQuality quality) throws Exception {
+    var file = movieFile("PG");
+    var running = play(kid, file, quality);
+    var unknown = answerTo(kid, UUID.randomUUID(), quality);
+    storeCeiling(0);
+
+    var answer =
+        graphQl.execute(
+            authTestSupport.profileBearer(adult),
+            "mutation { administrativelyEndPlaybackSession(input: {playbackSessionId: \"%s\"}) { userErrors { __typename } } }"
+                .formatted(running.playbackSessionId()));
+
+    assertThat(answer.at("/data/administrativelyEndPlaybackSession/userErrors").isEmpty())
+        .as(answer.toPrettyString())
+        .isTrue();
+    var error = currentFormatAttemptOf(running).path("error");
+    assertThat(error.path("__typename").asString()).isEqualTo("PlaybackEndedByServerAdminError");
+    assertThat(error.path("message").asString()).isEqualTo("A server admin ended this stream.");
+    assertThat(get(running.streamUrl()).statusCode()).isEqualTo(404);
+    assertThat(answerTo(kid, file.getId(), quality)).isEqualTo(unknown);
+  }
+
   @Test
   @DisplayName("Should keep an encode playing when a track switch would start a hidden title")
   void shouldKeepEncodePlayingWhenTrackSwitchWouldStartHiddenTitle() throws Exception {

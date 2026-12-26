@@ -90,3 +90,15 @@ type ActiveStreamProfile {
     "Null when the Profile was deleted while it played."
     name: String
 }
+
+input AdministrativelyEndPlaybackSessionInput {
+    "The playbackSessionId of an active stream."
+    playbackSessionId: ID!
+}
+
+type AdministrativelyEndPlaybackSessionPayload {
+    playbackSessionId: ID
+    userErrors: [AdministrativelyEndPlaybackSessionError!]!
+}
+
+union AdministrativelyEndPlaybackSessionError = InvalidIdError

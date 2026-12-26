@@ -1267,6 +1267,29 @@ class StreamSessionRestartIT extends AbstractIntegrationTest {
         .read("$.data.playbackSession.currentFormatAttempt['__typename']");
   }
 
+  // Without the refusal, the player's next request would start the stream again (ADR 0119).
+  @ParameterizedTest
+  @EnumSource(
+      value = VideoQuality.class,
+      names = {"AUTO", "ORIGINAL"})
+  @DisplayName(
+      "Should start nothing for the ended stream's URL and play anew when a ServerAdmin ended it")
+  void shouldStartNothingForTheEndedStreamsUrlAndPlayAnewWhenAServerAdminEndedIt(
+      VideoQuality quality) throws Exception {
+    var playing = play(quality);
+    assertThat(get(playing.streamUrl()).statusCode()).isEqualTo(200);
+    var jobsBefore = FAKE_EXECUTOR.getStartedRequests().size();
+
+    playbackSessionService.administrativelyEnd(playing.playbackSessionId());
+
+    assertThat(get(playing.streamUrl()).statusCode()).isEqualTo(404);
+    assertThat(FAKE_EXECUTOR.getStopped()).contains(playing.streamSessionId());
+    assertThat(FAKE_EXECUTOR.getStartedRequests()).hasSize(jobsBefore);
+    assertThat(streamingService.findSession(playing.streamSessionId())).isEmpty();
+    assertThat(currentFormatAttemptTypeOf(playing)).isEqualTo("FailedPlaybackFormatAttempt");
+    assertThat(get(play(quality).streamUrl()).statusCode()).isEqualTo(200);
+  }
+
   private void stop(Playing playing) {
     destroyThePlaybackSessionOf(playing);
     assertThat(playbackSessionService.holds(playing.playbackSessionId())).isFalse();

@@ -232,4 +232,7 @@ public sealed interface Intent {
 
   /** See every active stream on the server and why it plays as it does; a whole-surface gate. */
   record ViewActiveStreams() implements UnitIntent {}
+
+  /** End any viewer's stream; the viewer's own client needs no such authority. */
+  record AdministrativelyEndPlaybackSession() implements UnitIntent {}
 }

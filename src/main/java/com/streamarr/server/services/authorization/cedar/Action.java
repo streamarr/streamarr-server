@@ -439,6 +439,11 @@ enum Action {
       "viewActiveStreams",
       ResourceKind.SERVER,
       Authorizes.READ,
+      FactRequirement.LIVE_PRINCIPAL_AUTHORITY),
+  ADMINISTRATIVELY_END_PLAYBACK_SESSION(
+      "administrativelyEndPlaybackSession",
+      ResourceKind.SERVER,
+      Authorizes.WRITE,
       FactRequirement.LIVE_PRINCIPAL_AUTHORITY);
 
   private static final String ACTION_TYPE = "Streamarr::Action";

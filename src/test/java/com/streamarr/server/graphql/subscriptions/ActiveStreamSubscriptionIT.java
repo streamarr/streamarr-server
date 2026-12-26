@@ -80,6 +80,7 @@ import tools.jackson.databind.JsonNode;
 class ActiveStreamSubscriptionIT extends AbstractIntegrationTest {
 
   private static final String FIELD = "activeStreamsChanged";
+  private static final String END = "/data/administrativelyEndPlaybackSession";
   private static final String SUBSCRIPTION =
       """
       subscription {
@@ -625,6 +626,114 @@ class ActiveStreamSubscriptionIT extends AbstractIntegrationTest {
     var paused = nextChange(socket, playbackId);
     assertThat(paused.path("positionSeconds").asInt()).isEqualTo(30);
     assertThat(paused.path("state").asString()).isEqualTo("PAUSED");
+  }
+
+  @Test
+  @DisplayName(
+      "Should end the stream in the active streams and tell its viewer why when a ServerAdmin ends"
+          + " it")
+  void shouldEndTheStreamInTheActiveStreamsAndTellItsViewerWhyWhenAServerAdminEndsIt() {
+    var admin = adminBearer();
+    var playbackId = startPlayback(savedMovieFile());
+    var adminSocket = connect(admin);
+    adminSocket.subscribe("streams", SUBSCRIPTION);
+    activeSubscriptions.awaitCount(FIELD, 1);
+    var viewerSocket = connect(authTestSupport.profileBearer(viewer));
+    viewerSocket.subscribe("playback", playbackSubscription(playbackId));
+    activeSubscriptions.awaitCount("playbackSessionChanged", 1);
+
+    var ended = http.execute(admin, endMutation(playbackId));
+
+    assertThat(ended.at(END + "/playbackSessionId").asString()).isEqualTo(playbackId);
+    assertThat(ended.at(END + "/userErrors").isEmpty()).as(ended.toPrettyString()).isTrue();
+    assertThat(nextChange(adminSocket, playbackId).path("__typename").asString())
+        .isEqualTo("EndedActiveStream");
+    assertThat(isListed(admin, playbackId)).isFalse();
+    var told = viewerSocket.nextMessageFor("playback");
+    var error = told.at("/payload/data/playbackSessionChanged/currentFormatAttempt/error");
+    assertThat(error.path("__typename").asString())
+        .as(told.toPrettyString())
+        .isEqualTo("PlaybackEndedByServerAdminError");
+    assertThat(error.path("message").asString()).isEqualTo("A server admin ended this stream.");
+  }
+
+  @Test
+  @DisplayName(
+      "Should answer the same when the stream already ended or never existed and a ServerAdmin"
+          + " ends it")
+  void shouldAnswerTheSameWhenTheStreamAlreadyEndedOrNeverExistedAndAServerAdminEndsIt() {
+    var admin = adminBearer();
+    var ended = startPlayback(savedMovieFile());
+    var unknown = UUID.randomUUID().toString();
+    var first = http.execute(admin, endMutation(ended));
+
+    var again = http.execute(admin, endMutation(ended));
+    var never = http.execute(admin, endMutation(unknown));
+
+    assertThat(again).isEqualTo(first);
+    assertThat(never.toString().replace(unknown, ended)).isEqualTo(first.toString());
+  }
+
+  @Test
+  @DisplayName("Should name the input field when the ID of the stream to end is malformed")
+  void shouldNameTheInputFieldWhenTheIdOfTheStreamToEndIsMalformed() {
+    var refused = http.execute(adminBearer(), endMutation("not-an-id"));
+
+    assertThat(refused.at(END + "/playbackSessionId").isNull()).isTrue();
+    assertThat(refused.at(END + "/userErrors/0/__typename").asString()).isEqualTo("InvalidIdError");
+    assertThat(refused.at(END + "/userErrors/0/inputPath/0").asString())
+        .isEqualTo("playbackSessionId");
+  }
+
+  // The viewer's own Profile ends its stream with destroyPlaybackSession.
+  @Test
+  @DisplayName(
+      "Should refuse with FORBIDDEN and play on when anyone but a ServerAdmin on a session of their"
+          + " own ends a stream")
+  void shouldRefuseWithForbiddenAndPlayOnWhenAnyoneButAServerAdminEndsAStream() {
+    var admin = authTestSupport.createAdminIdentity();
+    identities.add(admin);
+    var playbackId = startPlayback(savedMovieFile());
+
+    var byTheViewer = http.execute(authTestSupport.profileBearer(viewer), endMutation(playbackId));
+    var onADevice =
+        http.execute(authTestSupport.deviceBoundProfileBearer(admin), endMutation(playbackId));
+
+    assertThat(firstErrorCode(byTheViewer)).isEqualTo("FORBIDDEN");
+    assertThat(firstErrorCode(onADevice)).isEqualTo("FORBIDDEN");
+    assertThat(isListed(authTestSupport.profileBearer(admin), playbackId)).isTrue();
+  }
+
+  private boolean isListed(String admin, String playbackId) {
+    return http.execute(admin, "query { activeStreams { playbackSessionId } }")
+        .at("/data/activeStreams")
+        .valueStream()
+        .anyMatch(stream -> playbackId.equals(stream.path("playbackSessionId").asString()));
+  }
+
+  private static String endMutation(String playbackId) {
+    return """
+    mutation {
+      administrativelyEndPlaybackSession(input: {playbackSessionId: "%s"}) {
+        playbackSessionId
+        userErrors { __typename ... on InvalidIdError { inputPath } }
+      }
+    }
+    """
+        .formatted(playbackId);
+  }
+
+  private static String playbackSubscription(String playbackId) {
+    return """
+    subscription {
+      playbackSessionChanged(playbackSessionId: "%s") {
+        currentFormatAttempt {
+          ... on FailedPlaybackFormatAttempt { error { __typename ... on MutationError { message } } }
+        }
+      }
+    }
+    """
+        .formatted(playbackId);
   }
 
   @Test

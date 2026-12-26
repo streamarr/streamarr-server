@@ -97,6 +97,15 @@ type Mutation {
     """
     switchPlaybackSubtitleTrack(input: SwitchPlaybackSubtitleTrackInput!): SwitchPlaybackSubtitleTrackPayload
     destroyPlaybackSession(input: DestroyPlaybackSessionInput!): DestroyPlaybackSessionPayload
+    """
+    Ends any viewer's stream. Its jobs end, and it leaves activeStreams. The viewer's playback session keeps a
+    failed format attempt with PlaybackEndedByServerAdminError until its client destroys the playback session.
+    The viewer's watch progress stays, and the viewer can start playback again.
+
+    For a playback session that already ended or never existed, nothing changes and the payload is the same.
+    Requires a ServerAdmin. Every other caller gets FORBIDDEN, and so does a ServerAdmin's device-bound session.
+    """
+    administrativelyEndPlaybackSession(input: AdministrativelyEndPlaybackSessionInput!): AdministrativelyEndPlaybackSessionPayload
     reportStreamSessionTimeline(sessionId: ID!, positionSeconds: Int!, state: PlaybackState!): Boolean!
     "Marks an item watched for the selected Profile. A season or a series marks only its episodes with files."
     markWatched(input: MarkWatchedInput!): MarkWatchedPayload
