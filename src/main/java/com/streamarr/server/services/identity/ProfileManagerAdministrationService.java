@@ -137,8 +137,9 @@ public class ProfileManagerAdministrationService {
 
           var recipientAccountId =
               userAccountRepository.lockAccountThatMayAcceptManagement(profileId, address);
+          // The Account may be new, so the line above may wait once more.
           invitationLifecycle.invalidatePendingByProfileIdAndRecipientEmail(
-              profileId, address, REPLACED_REASON, now);
+              profileId, address, REPLACED_REASON, clock.instant());
           var invitation =
               invitationLifecycle.issue(
                   ProfileManagerInvitation.builder()

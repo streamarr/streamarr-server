@@ -114,6 +114,38 @@ class ManagerInvitationExpiryDuringWaitIT extends AbstractManagerListsIntegratio
 
   @Test
   @DisplayName(
+      "Should store that a replaced invitation expired when its time runs out while the newer one"
+          + " waits for a new Account")
+  void shouldStoreThatAReplacedInvitationExpiredWhenItsTimeRunsOutWhileTheNewerOneWaits()
+      throws Exception {
+    var address = addressOfNobody();
+    var replaced = UUID.fromString(invite(noah, address));
+
+    // The address gets its Account once the invite has locked the Profiles that it could see, and
+    // before it looks for the Account that may accept.
+    try (var executor = SystemWork.newExecutorRunningAsSystemActor("invite-");
+        var heldProfile = lockRow(profile(alex))) {
+      var inviting = executor.submit(() -> invite(noah, address));
+      awaitWaitersBehind(jdbcTemplate, heldProfile.backendPid(), 1);
+      try (var heldInviter = lockRow(row("user_account", noah.account().getId()))) {
+        heldProfile.release();
+        awaitWaitersBehind(jdbcTemplate, heldInviter.backendPid(), 1);
+        var newcomer = track(auth.createIdentityWithEmail(address));
+        try (var heldNewcomer = lockRow(profile(newcomer.profile()))) {
+          heldInviter.release();
+          awaitWaitersBehind(jdbcTemplate, heldNewcomer.backendPid(), 1);
+          runOut(replaced);
+        }
+      }
+
+      inviting.get(10, TimeUnit.SECONDS);
+    }
+
+    assertExpired(replaced);
+  }
+
+  @Test
+  @DisplayName(
       "Should tell nobody that an invitation left the list when its time runs out while a write"
           + " waits")
   void shouldTellNobodyThatAnInvitationLeftTheListWhenItsTimeRunsOutWhileAWriteWaits()
