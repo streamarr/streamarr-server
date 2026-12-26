@@ -266,6 +266,11 @@ final class FakeWorkerPlayback {
     return listener.sessions().heldSegmentRequests();
   }
 
+  /** What the server does to every waiting call as soon as it shuts down. */
+  void wakeEveryCallForShutdown() {
+    listener.sessions().heldSegmentRequests().wakeEveryRequestForShutdown();
+  }
+
   /** What the regular sweep does to a stream session; answers whether it was idle. */
   boolean suspendIfIdle(StreamSessionRegistration registration) {
     return rig.lifecycle()

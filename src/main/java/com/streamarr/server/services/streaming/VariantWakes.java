@@ -4,7 +4,6 @@ import com.streamarr.server.domain.streaming.StreamSessionRegistration;
 import java.time.Duration;
 
 /** Wakes a call that waits for what happens to a variant's job attempt. */
-@FunctionalInterface
 public interface VariantWakes {
 
   /**
@@ -12,6 +11,12 @@ public interface VariantWakes {
    * misses nothing in between, and closes it when it stops waiting on it.
    */
   Wake nextWake(StreamSessionRegistration registration, String variantLabel);
+
+  /**
+   * Whether the server shuts down, so the caller gives up instead of waiting again. Asked after it
+   * took its wake, which a shutdown that begins later fires.
+   */
+  boolean isShuttingDown();
 
   interface Wake extends AutoCloseable {
 

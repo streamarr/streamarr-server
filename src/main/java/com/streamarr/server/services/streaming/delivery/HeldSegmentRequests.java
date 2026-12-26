@@ -110,7 +110,7 @@ public final class HeldSegmentRequests implements HeldRequestQuery, VariantWakes
     renditionWakes.keySet().forEach(this::fireRenditionWakes);
   }
 
-  /** Whether the server shuts down, so a held request ends instead of waiting again. */
+  @Override
   public boolean isShuttingDown() {
     return shuttingDown;
   }

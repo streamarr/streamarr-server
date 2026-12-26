@@ -280,6 +280,24 @@ class NewViewerOnFullWorkersTest {
     }
   }
 
+  // The server wakes every waiting call before it closes the playback sessions.
+  @Test
+  @DisplayName("Should end the start when the shutdown wakes it before the playback session closes")
+  void shouldEndTheStartWhenTheShutdownWakesItBeforeThePlaybackSessionCloses() {
+    var starts = new StartedJobAttempts(playback.connectDescribedWorker(1));
+    playback.watching480p();
+    starts.next();
+
+    try (var start = viewers.waitingStart()) {
+      var asked = starts.next();
+      playback.wakeEveryCallForShutdown();
+
+      assertThatThrownBy(() -> start.await(BOUND)).isInstanceOf(TranscodeException.class);
+      assertThat(starts.stopped()).containsExactly(asked.jobAttemptId());
+      assertThat(playback.knows(asked)).isFalse();
+    }
+  }
+
   @Test
   @DisplayName("Should stop the job attempt when the waiting start is interrupted")
   void shouldStopTheJobAttemptWhenTheWaitingStartIsInterrupted() {

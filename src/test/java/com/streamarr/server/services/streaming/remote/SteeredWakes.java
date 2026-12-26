@@ -42,4 +42,9 @@ record SteeredWakes(VariantWakes wakes, Runnable beforeEachTake, Waiting waiting
       }
     };
   }
+
+  @Override
+  public boolean isShuttingDown() {
+    return wakes.isShuttingDown();
+  }
 }

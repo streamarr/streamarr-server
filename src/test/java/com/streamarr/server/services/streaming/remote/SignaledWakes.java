@@ -23,4 +23,9 @@ record SignaledWakes(VariantWakes wakes, BegunWaits begunWaits) implements Varia
       }
     };
   }
+
+  @Override
+  public boolean isShuttingDown() {
+    return wakes.isShuttingDown();
+  }
 }

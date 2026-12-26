@@ -52,6 +52,10 @@ final class FirstStart {
 
   private RoomForFirstStart lookOnce(SegmentRequest firstStart) {
     try (var wake = wakes.nextWake(firstStart.registration(), firstStart.variantLabel())) {
+      if (wakes.isShuttingDown()) {
+        throw new TranscodeException("The server shut down while the start waited for room");
+      }
+
       if (!remaining().isPositive()) {
         // No further worker is asked, but a worker can have confirmed the start since the last
         // look.
