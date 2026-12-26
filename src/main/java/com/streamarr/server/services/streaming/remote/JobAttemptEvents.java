@@ -10,6 +10,7 @@ import com.streamarr.server.services.streaming.events.DolbyVisionConversionFaile
 import com.streamarr.server.services.streaming.events.HardwareEncoderFailedEvent;
 import com.streamarr.server.services.streaming.events.JobAttemptCompletedEvent;
 import com.streamarr.server.services.streaming.events.JobAttemptProgressedEvent;
+import com.streamarr.server.services.streaming.events.JobAttemptStartConfirmedEvent;
 import com.streamarr.server.services.streaming.events.TerminalTranscodeFailureEvent;
 import com.streamarr.server.services.streaming.events.VideoCopyOutputMismatchEvent;
 import com.streamarr.server.services.streaming.remote.JobAttempts.FailureReport;
@@ -269,12 +270,28 @@ final class JobAttemptEvents {
         .ifPresent(connection -> followUpStartReport(connection, started));
   }
 
+  // A start that let a full worker make room has a caller that waits for this answer. The
+  // synchronous event ends the wait for room first, so the woken caller never sees it still open.
+  private void publishConfirmedStart(ActiveJobAttempt attempt) {
+    var variantLabel = attempt.job.getVariant().getVariantLabel();
+    eventPublisher.publishEvent(
+        JobAttemptStartConfirmedEvent.builder()
+            .registration(attempt.registration)
+            .jobAttemptId(attempt.id)
+            .variantLabel(variantLabel)
+            .build());
+    if (attempt.mayStopLeftVariant()) {
+      heldRequests.wakeVariant(attempt.registration, variantLabel);
+    }
+  }
+
   private void followUpStartReport(WorkerConnection connection, JobAttemptStarted started) {
     switch (jobAttempts.checkReportedEncoderBackend(
         connection, started, () -> registry.isCurrent(connection))) {
       case StartReportFollowUp.None _ -> {
-        // The attempt runs its pinned encoder, or no encoder was withdrawn.
+        // The attempt no longer runs, or its worker's encoder was already withdrawn.
       }
+      case StartReportFollowUp.PublishConfirmedStart(var attempt) -> publishConfirmedStart(attempt);
       case StartReportFollowUp.WarnOfMissingEncoders _ -> connection.warnIfMissingEncoders();
       case StartReportFollowUp.PublishHardwareEncoderFailure(var attempt) ->
           publishHardwareEncoderFailedEvent(attempt);

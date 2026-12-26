@@ -1,6 +1,7 @@
 package com.streamarr.server.services.streaming.remote;
 
 import static com.streamarr.server.services.streaming.remote.FakeWorkerPlayback.BOUND;
+import static com.streamarr.transcode.v1.JobAttemptFailure.JOB_ATTEMPT_FAILURE_TRANSCODE_FAILED;
 import static org.assertj.core.api.Assertions.assertThat;
 
 import com.streamarr.server.services.streaming.delivery.SegmentDelivery;
@@ -59,8 +60,33 @@ class WaitForRoomTest {
       started.reportStarted();
 
       playback.clock().advance(Duration.ofSeconds(1));
-      playback.wake(session);
+      playback.lookAgain(session, request);
       started.store("segment0.m4s");
+
+      assertThat(request.await(BOUND)).isInstanceOf(SegmentDelivery.Ready.class);
+    }
+  }
+
+  // The job attempt has started and ended again before the request looks at its variant.
+  @Test
+  @DisplayName(
+      "Should wait for a replacement attempt beyond 16 s when a worker had confirmed the start that"
+          + " failed")
+  void shouldWaitForAReplacementAttemptWhenAWorkerHadConfirmedTheStartThatFailed()
+      throws Exception {
+    var session = playback.watching480p();
+    try (var request = playback.requesting(session, "480p/segment0.m4s")) {
+      starts.next().refuse();
+      var confirmed = starts.next();
+      playback.clock().advance(LONGEST_WAIT.minusSeconds(2));
+      confirmed.reportStarted();
+      playback.clock().advance(Duration.ofSeconds(1));
+      confirmed.fail(JOB_ATTEMPT_FAILURE_TRANSCODE_FAILED);
+      var replacement = starts.next();
+
+      playback.clock().advance(Duration.ofSeconds(1));
+      playback.lookAgain(session, request);
+      replacement.store("segment0.m4s");
 
       assertThat(request.await(BOUND)).isInstanceOf(SegmentDelivery.Ready.class);
     }

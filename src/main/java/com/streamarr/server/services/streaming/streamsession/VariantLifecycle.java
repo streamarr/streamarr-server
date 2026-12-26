@@ -141,6 +141,11 @@ abstract sealed class VariantLifecycle permits CopyVariantLifecycle, EncodeVaria
     return delivery;
   }
 
+  /** The worker started the current job attempt, which has found room even if it ends at once. */
+  final void startConfirmed() {
+    waitForRoom.startOver();
+  }
+
   final void progress(TranscodeHandle current) {
     tracking().restartStallClock(current, clock.instant());
     waitForRoom.startOver();
@@ -180,17 +185,7 @@ abstract sealed class VariantLifecycle permits CopyVariantLifecycle, EncodeVaria
   }
 
   private Optional<Instant> roomDeadline(VariantMedia media) {
-    endWaitForRoomOnceStarted(media);
     return waitForRoom.deadline(media.source().untrackedTimeout());
-  }
-
-  private void endWaitForRoomOnceStarted(VariantMedia media) {
-    if (media
-        .handle()
-        .filter(handle -> jobAttemptControl().hasStarted(handle.attemptId()))
-        .isPresent()) {
-      waitForRoom.startOver();
-    }
   }
 
   final Duration timeUntilStall(VariantMedia media) {
@@ -695,7 +690,6 @@ abstract sealed class VariantLifecycle permits CopyVariantLifecycle, EncodeVaria
   }
 
   private boolean isMakingRoom(VariantMedia media) {
-    endWaitForRoomOnceStarted(media);
     return media
         .handle()
         .map(TranscodeHandle::attemptId)

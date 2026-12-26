@@ -36,6 +36,7 @@ import java.util.UUID;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.atomic.AtomicLong;
 import java.util.concurrent.locks.ReentrantLock;
+import java.util.function.BiConsumer;
 import java.util.function.BiFunction;
 import java.util.function.Consumer;
 import java.util.function.Function;
@@ -270,24 +271,47 @@ public class ProducerLifecycleService {
       @NonNull StreamSessionRegistration registration,
       @NonNull String variantLabel,
       @NonNull UUID attemptId) {
+    withCurrentAttempt(
+        new ReportedAttempt(registration, variantLabel, attemptId), VariantLifecycle::progress);
+  }
+
+  /**
+   * Ends the variant's wait for room when a worker reports that it started the current job attempt
+   * (ADR 0089). The report counts even if the job attempt ends before a request looks again.
+   */
+  void confirmStart(
+      @NonNull StreamSessionRegistration registration,
+      @NonNull String variantLabel,
+      @NonNull UUID attemptId) {
+    withCurrentAttempt(
+        new ReportedAttempt(registration, variantLabel, attemptId),
+        (variant, _) -> variant.startConfirmed());
+  }
+
+  private record ReportedAttempt(
+      StreamSessionRegistration registration, String variantLabel, UUID attemptId) {}
+
+  // Does nothing once another job attempt has replaced the reported one.
+  private void withCurrentAttempt(
+      ReportedAttempt reported, BiConsumer<VariantLifecycle, TranscodeHandle> action) {
     runWithSessionVariants(
-        registration,
+        reported.registration(),
         lookup -> {
           var variant =
               runtimeRegistry
-                  .find(registration)
-                  .map(current -> media.of(current, variantLabel))
+                  .find(reported.registration())
+                  .map(current -> media.of(current, reported.variantLabel()))
                   .orElse(null);
           if (variant == null) {
             return;
           }
 
-          var current = variant.current(attemptId);
+          var current = variant.current(reported.attemptId());
           if (current.isEmpty()) {
             return;
           }
 
-          lookup.find().ifPresent(owner -> owner.lifecycle(variant).progress(current.get()));
+          lookup.find().ifPresent(owner -> action.accept(owner.lifecycle(variant), current.get()));
         });
   }
 
