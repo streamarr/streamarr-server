@@ -1,7 +1,6 @@
 package com.streamarr.server.services.streaming.remote;
 
 import static com.streamarr.server.services.streaming.remote.FakeWorkerPlayback.BOUND;
-import static com.streamarr.server.services.streaming.remote.FakeWorkerPlayback.waiting;
 import static com.streamarr.transcode.v1.JobAttemptFailure.JOB_ATTEMPT_FAILURE_TRANSCODE_FAILED;
 import static org.assertj.core.api.Assertions.assertThat;
 
@@ -256,7 +255,7 @@ class StoppedToMakeRoomTest {
     try (var request = playback.requesting(session, "480p/segment1.m4s")) {
       first.fail(JOB_ATTEMPT_FAILURE_TRANSCODE_FAILED);
       var last = nextConfirmed("480p");
-      waiting(request);
+      playback.awaitWaiting(request);
       return last;
     }
   }

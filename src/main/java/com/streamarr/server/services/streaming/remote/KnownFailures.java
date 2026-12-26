@@ -22,9 +22,7 @@ record KnownFailures(
     @NonNull Optional<TranscodeFailure> terminal,
     // The labels of the variants whose hardware encoder failed (ADR 0044).
     @NonNull Set<String> failedHardwareVariants,
-    // The worker that refused a copy because its copy cap was full, by job attempt.
-    @NonNull Map<UUID, ExecutionTargetId> refusedCopies,
-    // The worker that refused an encode as full, by job attempt, until recovery takes it.
+    // The worker that refused a start as full, by job attempt, until recovery takes it.
     @NonNull Map<UUID, ExecutionTargetId> startsRefusedAsFull,
     // The worker that stopped a job attempt to make room, by job attempt, until recovery takes it.
     @NonNull Map<UUID, ExecutionTargetId> stopsToMakeRoom) {
@@ -33,14 +31,12 @@ record KnownFailures(
       builder()
           .terminal(Optional.empty())
           .failedHardwareVariants(Set.of())
-          .refusedCopies(Map.of())
           .startsRefusedAsFull(Map.of())
           .stopsToMakeRoom(Map.of())
           .build();
 
   KnownFailures {
     failedHardwareVariants = Set.copyOf(failedHardwareVariants);
-    refusedCopies = Map.copyOf(refusedCopies);
     startsRefusedAsFull = Map.copyOf(startsRefusedAsFull);
     stopsToMakeRoom = Map.copyOf(stopsToMakeRoom);
   }
@@ -53,10 +49,6 @@ record KnownFailures(
     var variants = new HashSet<>(failedHardwareVariants);
     variants.add(variantLabel);
     return toBuilder().failedHardwareVariants(variants).build();
-  }
-
-  KnownFailures withRefusedCopy(UUID jobAttemptId, ExecutionTargetId refusing) {
-    return toBuilder().refusedCopies(with(refusedCopies, jobAttemptId, refusing)).build();
   }
 
   KnownFailures withStartRefusedAsFull(UUID jobAttemptId, ExecutionTargetId refusing) {
@@ -93,10 +85,6 @@ record KnownFailures(
 
   boolean hasHardwareEncoderFailed(String variantLabel) {
     return failedHardwareVariants.contains(variantLabel);
-  }
-
-  Optional<ExecutionTargetId> refusedCopy(UUID jobAttemptId) {
-    return Optional.ofNullable(refusedCopies.get(jobAttemptId));
   }
 
   Optional<ExecutionTargetId> startRefusedAsFull(UUID jobAttemptId) {

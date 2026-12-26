@@ -20,10 +20,7 @@ import java.util.function.IntPredicate;
 import lombok.NonNull;
 
 record VariantMedia(@NonNull StreamSession session, @NonNull String label, @NonNull Source source) {
-  record Source(
-      @NonNull SegmentStore store,
-      @NonNull StreamingProperties properties,
-      @NonNull JobAttemptPauser jobAttemptPauser) {
+  record Source(@NonNull SegmentStore store, @NonNull StreamingProperties properties) {
     VariantMedia of(StreamSession session, String label) {
       return new VariantMedia(session, label, this);
     }
@@ -79,18 +76,6 @@ record VariantMedia(@NonNull StreamSession session, @NonNull String label, @NonN
 
   Duration stallThreshold() {
     return source.properties().producerStallThreshold();
-  }
-
-  void changed() {
-    source.jobAttemptPauser().variantChanged(session, label);
-  }
-
-  void seekStarted(SegmentRequest starting) {
-    source.jobAttemptPauser().seekStarted(starting);
-  }
-
-  void jobAttemptStarted(TranscodeHandle handle) {
-    source.jobAttemptPauser().jobAttemptStarted(session, label, handle);
   }
 
   boolean stored(String name) {

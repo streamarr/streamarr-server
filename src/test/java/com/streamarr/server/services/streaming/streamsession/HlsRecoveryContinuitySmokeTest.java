@@ -1,6 +1,5 @@
 package com.streamarr.server.services.streaming.streamsession;
 
-import static com.streamarr.server.fixtures.JobAttemptPauserFixture.jobAttemptPauserBuilder;
 import static com.streamarr.server.fixtures.Registrations.reg;
 import static com.streamarr.server.fixtures.StreamSessionFixture.defaultSessionBuilder;
 import static com.streamarr.server.fixtures.StreamSessionFixture.remuxDecisionBuilder;
@@ -107,13 +106,6 @@ class HlsRecoveryContinuitySmokeTest {
             .sessionTimeout(Duration.ofSeconds(60))
             .producerStallThreshold(Duration.ofSeconds(10))
             .build();
-    var jobAttemptPauser =
-        jobAttemptPauserBuilder()
-            .jobAttemptControl(transcodeExecutor)
-            .pauseCommands(transcodeExecutor)
-            .runtimeRegistry(runtimeRegistry)
-            .properties(properties)
-            .build();
     lifecycle =
         ProducerLifecycleService.builder()
             .connectedWorkers(transcodeExecutor)
@@ -124,10 +116,8 @@ class HlsRecoveryContinuitySmokeTest {
             .properties(properties)
             .runtimeRegistry(runtimeRegistry)
             .sessionMutex(new MutexFactory<>())
-            .jobAttemptPauser(jobAttemptPauser)
             .build();
-    workerFixture.creditUploadsTo(
-        new MediaSegmentPublicationListener(runtimeRegistry, jobAttemptPauser));
+    workerFixture.creditUploadsTo(new MediaSegmentPublicationListener(runtimeRegistry));
     coordinator =
         SegmentDeliveryCoordinator.builder()
             .segmentStore(segmentStore)

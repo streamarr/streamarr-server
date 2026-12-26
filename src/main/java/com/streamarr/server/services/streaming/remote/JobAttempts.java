@@ -141,11 +141,7 @@ final class JobAttempts {
   }
 
   boolean tryStop(ActiveJobAttempt attempt) {
-    return tryStopIf(attempt, () -> true);
-  }
-
-  boolean tryStopIf(ActiveJobAttempt attempt, BooleanSupplier condition) {
-    return stopIf(attempt, condition) == ActiveJobAttempt.StopOutcome.STOPPED;
+    return stopIf(attempt, () -> true) == ActiveJobAttempt.StopOutcome.STOPPED;
   }
 
   private ActiveJobAttempt.StopOutcome stopIf(ActiveJobAttempt attempt, BooleanSupplier condition) {
@@ -227,14 +223,7 @@ final class JobAttempts {
           remember(attempt, known -> known.withTerminal(terminal.reason()));
       case JobFailure.Recovery.HARDWARE_ENCODER_FAILED ->
           markHardwareEncoderFailureIf(attempt, () -> true);
-      case JobFailure.Recovery.COPY_CAP_REACHED ->
-          remember(
-              attempt,
-              known ->
-                  attempt.route.choosesPausesAndMakesRoom
-                      ? known.withStartRefusedAsFull(attempt.id, target)
-                      : known.withRefusedCopy(attempt.id, target));
-      case JobFailure.Recovery.ENCODE_CAP_REACHED ->
+      case JobFailure.Recovery.COPY_CAP_REACHED, JobFailure.Recovery.ENCODE_CAP_REACHED ->
           remember(attempt, known -> known.withStartRefusedAsFull(attempt.id, target));
       case JobFailure.Recovery.RETRY -> {
         // Nothing survives the attempt.
@@ -280,11 +269,6 @@ final class JobAttempts {
 
   boolean hasHardwareEncoderFailed(StreamSessionRegistration registration, String variantLabel) {
     return knownFailures(registration).hasHardwareEncoderFailed(variantLabel);
-  }
-
-  Optional<ExecutionTargetId> refusedCopyStart(
-      StreamSessionRegistration registration, UUID jobAttemptId) {
-    return knownFailures(registration).refusedCopy(jobAttemptId);
   }
 
   Optional<ExecutionTargetId> takeStartRefusedAsFull(

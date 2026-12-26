@@ -10,7 +10,6 @@ import java.util.concurrent.atomic.AtomicReference;
  */
 final class VariantSwitches {
   private final AtomicReference<VariantSwitchState> state = new AtomicReference<>();
-  private volatile boolean keepingLeft;
 
   Optional<VariantSwitchState> selection() {
     return Optional.ofNullable(state.get());
@@ -22,25 +21,12 @@ final class VariantSwitches {
         .isPresent();
   }
 
-  boolean noSwitchPending(SegmentRequest delivered) {
+  /** Whether the player received a segment of the variant before, so no switch to it is pending. */
+  boolean alreadyPlays(SegmentRequest delivered) {
     return selection()
-            .flatMap(VariantSwitchState::playingLabel)
-            .filter(delivered.variantLabel()::equals)
-            .isPresent()
-        && !keepingLeft;
-  }
-
-  /** Whether the start keeps a left variant, which it can give up to another stream session. */
-  boolean isKeepingLeftVariant() {
-    return keepingLeft;
-  }
-
-  void startKeepingLeftVariant() {
-    keepingLeft = true;
-  }
-
-  void stopKeepingLeftVariant() {
-    keepingLeft = false;
+        .flatMap(VariantSwitchState::playingLabel)
+        .filter(delivered.variantLabel()::equals)
+        .isPresent();
   }
 
   boolean requested(SegmentRequest request) {
@@ -63,7 +49,6 @@ final class VariantSwitches {
     }
 
     state.set(switched.get());
-    stopKeepingLeftVariant();
     return true;
   }
 }

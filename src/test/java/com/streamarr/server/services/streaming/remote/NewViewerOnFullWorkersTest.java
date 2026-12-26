@@ -23,6 +23,7 @@ import com.streamarr.server.services.streaming.delivery.SegmentDelivery;
 import com.streamarr.server.services.streaming.remote.StartedJobAttempts.Started;
 import java.time.Duration;
 import java.util.ArrayList;
+import java.util.concurrent.atomic.AtomicReference;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
@@ -319,6 +320,101 @@ class NewViewerOnFullWorkersTest {
   }
 
   @Test
+  @DisplayName(
+      "Should ask no worker for room when the viewer closes the playback session before the server"
+          + " asks the full worker")
+  void shouldAskNoWorkerForRoomWhenTheViewerClosesThePlaybackSessionBeforeTheServerAsks() {
+    var starts = new StartedJobAttempts(playback.connectWorkerChoosingPauses(1));
+    playback.watching480p();
+    starts.next();
+    var closing = new AtomicReference<NewViewers>();
+    var closed =
+        steering(playback.wakes())
+            .beforeEachTake(() -> closing.get().closeTheLastStarted())
+            .build();
+    closing.set(new NewViewers(playback, closed));
+
+    try (var start = closing.get().start()) {
+      assertThatThrownBy(() -> start.await(BOUND))
+          .isInstanceOf(PlaybackSessionClosedException.class);
+      assertThat(starts.notHandedOutIds()).isEmpty();
+    }
+  }
+
+  @Test
+  @DisplayName(
+      "Should deliver the second worker's first media segment when another viewer took the preferred"
+          + " worker's last place")
+  void shouldDeliverTheSecondWorkersFirstMediaSegmentWhenThePreferredWorkersPlaceWasTaken()
+      throws Exception {
+    var preferred = playback.connectHardwareWorkerChoosingPauses(1);
+    var second = playback.connectWorkerChoosingPauses(1);
+    var starts = new StartedJobAttempts(preferred, second);
+    playback.transcodeExecutor().afterTheNextChoiceOfAnEncoder(playback::watching480p);
+    viewers.startOnAFreePlace();
+    starts.next();
+    var started = starts.next();
+    assertThat(started.worker()).isSameAs(second);
+
+    store(second, started.command().getJob(), "segment0.m4s");
+
+    try (var request = playback.startRequest(started, "segment0.m4s")) {
+      assertThat(request.await(BOUND)).isInstanceOf(SegmentDelivery.Ready.class);
+    }
+  }
+
+  @Test
+  @DisplayName(
+      "Should stop the job attempt that the preferred worker did not answer when another worker"
+          + " starts the encode at the deadline")
+  void shouldStopTheUnansweredJobAttemptWhenAnotherWorkerStartsTheEncodeAtTheDeadline()
+      throws Exception {
+    var preferred = playback.connectHardwareWorkerChoosingPauses(1);
+    var second = playback.connectWorkerChoosingPauses(1);
+    var starts = new StartedJobAttempts(preferred, second);
+    playback.watching480p();
+    playback.watching480p();
+    starts.next();
+    var other = starts.next();
+
+    try (var start = viewers.waitingStart()) {
+      var unanswered = starts.next();
+      playback.clock().advance(LONGEST_WAIT);
+      second.reportStopped(other.jobAttemptId());
+      playback.wake(unanswered);
+
+      accepted(start.await(BOUND));
+      assertThat(unanswered.worker()).isSameAs(preferred);
+      assertThat(starts.next().worker()).isSameAs(second);
+      assertThat(starts.stopped()).containsExactly(unanswered.jobAttemptId());
+    }
+  }
+
+  // The other viewer comes after the server chose the worker, and before it dispatches the start.
+  @Test
+  @DisplayName(
+      "Should ask no other worker when the viewer closes the playback session after another viewer"
+          + " took the chosen worker's last place")
+  void shouldAskNoOtherWorkerWhenTheViewerClosesThePlaybackSessionAfterItsPlaceWasTaken()
+      throws Exception {
+    playback.connectWorkerWithoutSupport(1);
+    var free = new AtomicReference<ReportingWorker>();
+    var steered = playback.transcodeExecutor();
+    steered.afterTheNextChoiceOfAnEncoder(() -> {
+      playback.watching480p();
+      steered.beforeTheNextLookForEncoders(() -> {
+        viewers.closeTheLastStarted();
+        free.set(playback.connectWorkerWithoutSupport(1));
+      });
+    });
+
+    try (var start = viewers.start()) {
+      assertThat(rejectionOf(start.await(BOUND))).isInstanceOf(TranscodeCapacityUnavailable.class);
+      assertThat(startedJobs(free.get())).isEmpty();
+    }
+  }
+
+  @Test
   @DisplayName("Should end the start when the server shuts down")
   void shouldEndTheStartWhenTheServerShutsDown() {
     var starts = new StartedJobAttempts(playback.connectWorkerChoosingPauses(1));
@@ -455,7 +551,7 @@ class NewViewerOnFullWorkersTest {
   @DisplayName(
       "Should answer with the capacity error without a start when no full worker makes room")
   void shouldAnswerWithTheCapacityErrorWithoutAStartWhenNoFullWorkerMakesRoom() throws Exception {
-    var worker = playback.connectWorkerUsingPauseLists(1);
+    var worker = playback.connectWorkerWithoutSupport(1);
     playback.watching480p();
 
     try (var start = viewers.start()) {
@@ -466,17 +562,48 @@ class NewViewerOnFullWorkersTest {
   }
 
   @Test
-  @DisplayName("Should stop another viewer's left variant when the full worker has no support")
-  void shouldStopAnotherViewersLeftVariantWhenTheFullWorkerHasNoSupport() throws Exception {
-    var worker = playback.connectWorkerUsingPauseLists(2);
+  @DisplayName(
+      "Should answer with the capacity error and keep another viewer's left variant when the full"
+          + " worker has no support")
+  void shouldAnswerWithTheCapacityErrorAndKeepAnotherViewersLeftVariantWhenTheWorkerHasNoSupport()
+      throws Exception {
+    var worker = playback.connectWorkerWithoutSupport(2);
     var other = playback.playing480p(worker);
-    var left = startedJobs(worker).getLast();
 
     try (var _ = playback.requesting(other, "1080p/segment1.m4s");
         var start = viewers.start()) {
-      accepted(start.await(BOUND));
+      assertThat(rejectionOf(start.await(BOUND))).isInstanceOf(TranscodeCapacityUnavailable.class);
 
-      assertThat(stoppedJobAttempts(worker)).containsExactly(left.getJobAttemptId());
+      assertThat(startedJobs(worker)).hasSize(2);
+      assertThat(stoppedJobAttempts(worker)).isEmpty();
+    }
+  }
+
+  @Test
+  @DisplayName(
+      "Should answer with the capacity error 16 s after the first refusal and keep every other"
+          + " viewer's variants when every worker is full")
+  void shouldAnswerWithTheCapacityErrorAndKeepEveryOtherViewersVariantsWhenEveryWorkerIsFull()
+      throws Exception {
+    var withoutSupport = playback.connectWorkerWithoutSupport(2);
+    var other = playback.playing480p(withoutSupport);
+    try (var _ = playback.requesting(other, "1080p/segment1.m4s")) {
+      var starts = new StartedJobAttempts(withoutSupport, playback.connectWorkerChoosingPauses(1));
+      playback.watching480p();
+      starts.next();
+
+      try (var start = viewers.waitingStart()) {
+        var asked = starts.next();
+        playback.clock().advance(LONGEST_WAIT.minusMillis(1));
+        playback.wake(asked);
+        viewers.awaitNextWait();
+        playback.clock().advance(Duration.ofMillis(1));
+        playback.wake(asked);
+
+        assertThat(rejectionOf(start.await(BOUND)))
+            .isInstanceOf(TranscodeCapacityUnavailable.class);
+        assertThat(starts.stopped()).containsExactly(asked.jobAttemptId());
+      }
     }
   }
 
@@ -484,7 +611,7 @@ class NewViewerOnFullWorkersTest {
   @DisplayName("Should ask only the worker with support when another full worker has none")
   void shouldAskOnlyTheWorkerWithSupportWhenAnotherFullWorkerHasNone() throws Exception {
     var withSupport = playback.connectWorkerChoosingPauses(1);
-    var starts = new StartedJobAttempts(playback.connectWorkerUsingPauseLists(1), withSupport);
+    var starts = new StartedJobAttempts(playback.connectWorkerWithoutSupport(1), withSupport);
     playback.watching480p();
     playback.watching480p();
     starts.next();

@@ -38,7 +38,6 @@ import io.grpc.stub.StreamObserver;
 import io.micrometer.core.instrument.simple.SimpleMeterRegistry;
 import java.time.Duration;
 import java.util.List;
-import java.util.Map;
 import java.util.Optional;
 import java.util.UUID;
 import java.util.concurrent.CompletableFuture;
@@ -782,7 +781,7 @@ class WorkerProbeDispatchTest {
     var release = new CompletableFuture<Void>();
     var responses =
         new CapturingResponses(response -> {
-          if (response.hasHoldBack()) {
+          if (response.hasStartVariant()) {
             entered.countDown();
             release.orTimeout(15, TimeUnit.SECONDS).join();
           }
@@ -802,7 +801,9 @@ class WorkerProbeDispatchTest {
             : Optional.<Future<ProbeAttemptReport>>empty();
 
     try (var executor = Executors.newVirtualThreadPerTaskExecutor()) {
-      var writing = executor.submit(() -> sessions.holdBack(target, Map.of()));
+      var writing =
+          executor.submit(
+              () -> sessions.dispatchTo(target, registered(variantJob()), Optional.empty()));
       try {
         assertThat(entered.await(5, TimeUnit.SECONDS)).isTrue();
         LiveWorkerConnectionRegistryFixture.startBlocked(cancel);
@@ -843,7 +844,7 @@ class WorkerProbeDispatchTest {
     }
 
     assertThat(responses.values)
-        .anyMatch(EstablishWorkerSessionResponse::hasHoldBack)
+        .anyMatch(EstablishWorkerSessionResponse::hasStartVariant)
         .noneMatch(EstablishWorkerSessionResponse::hasCancelProbe);
     assertThat(runningProbes(sessions, 1)).isZero();
     if (outcome == WhileWriting.TIMEOUT) {

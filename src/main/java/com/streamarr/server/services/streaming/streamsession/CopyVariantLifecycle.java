@@ -1,24 +1,15 @@
 package com.streamarr.server.services.streaming.streamsession;
 
 import com.streamarr.server.domain.streaming.CompletedJobAttempt;
-import com.streamarr.server.domain.streaming.ExecutionTargetId;
 import com.streamarr.server.domain.streaming.MediaSegmentTimeline;
 import com.streamarr.server.domain.streaming.ShortCopy;
-import com.streamarr.server.domain.streaming.StreamSession;
 import java.time.Clock;
 import java.time.Duration;
-import java.util.Map;
 import java.util.Optional;
-import java.util.UUID;
-import java.util.concurrent.ConcurrentHashMap;
 import lombok.extern.slf4j.Slf4j;
 
 @Slf4j
 final class CopyVariantLifecycle extends VariantLifecycle {
-  // Each outstanding claim's token by job attempt. A different request can observe a claim while
-  // the first one holds only a donor mutex.
-  private final Map<UUID, UUID> outstanding = new ConcurrentHashMap<>();
-
   CopyVariantLifecycle(VariantDispatcher dispatch, Clock clock) {
     super(dispatch, clock);
   }
@@ -26,36 +17,6 @@ final class CopyVariantLifecycle extends VariantLifecycle {
   @Override
   Duration startupAllowance(MediaSegmentTimeline timeline, int start) {
     return timeline.slotSpan(start, 1);
-  }
-
-  @Override
-  SlotShortage.WorkerSlot workerSlot() {
-    return SlotShortage.WorkerSlot.COPY_PLACE;
-  }
-
-  @Override
-  Optional<Settled> waitForCopyPlace(UUID attempt, RecoveryRequest request, StreamSession session) {
-    var reclaim = request.reclaim();
-    if (outstanding.containsKey(attempt)) {
-      return Optional.of(new Finished(RecoveryResult.WAITING));
-    }
-
-    if (!request.makesRoomOnceRefused(session)) {
-      return Optional.empty();
-    }
-
-    return jobAttemptControl()
-        .refusedCopyStart(session.getRegistration(), attempt)
-        .filter(_ -> reclaim.mayAskForRoom())
-        .map(refusingWorker -> claimCopyPlace(refusingWorker, attempt));
-  }
-
-  private NeedsRoom claimCopyPlace(ExecutionTargetId refusingWorker, UUID attempt) {
-    var token = UUID.randomUUID();
-    outstanding.put(attempt, token);
-    return new NeedsRoom(
-        SlotShortage.copyPlaceOn(refusingWorker),
-        Optional.of(new CopyClaim(attempt, token, outstanding)));
   }
 
   @Override

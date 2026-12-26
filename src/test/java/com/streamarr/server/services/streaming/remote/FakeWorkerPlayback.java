@@ -9,7 +9,6 @@ import static com.streamarr.server.services.streaming.remote.LiveWorkerConnectio
 import static com.streamarr.server.services.streaming.remote.protocol.ProtoUuid.fromProto;
 import static com.streamarr.transcode.v1.VideoCodecFamily.VIDEO_CODEC_FAMILY_H264;
 import static org.assertj.core.api.Assertions.assertThat;
-import static org.awaitility.Awaitility.await;
 
 import com.streamarr.server.domain.streaming.ExecutionTargetId;
 import com.streamarr.server.domain.streaming.PlaybackState;
@@ -39,6 +38,7 @@ import com.streamarr.server.services.streaming.streamsession.ShortCopyListener;
 import com.streamarr.server.services.streaming.streamsession.StreamSessionService;
 import com.streamarr.server.services.streaming.streamsession.ViewerStatusListener;
 import com.streamarr.server.support.BoundedTask;
+import com.streamarr.server.support.SegmentRequestWaits;
 import com.streamarr.transcode.v1.EstablishWorkerSessionResponse;
 import com.streamarr.transcode.v1.JobAttemptCompleted;
 import com.streamarr.transcode.v1.JobAttemptFailed;
@@ -74,7 +74,9 @@ final class FakeWorkerPlayback {
       keyframeVerifiedHardwareEncoder(VIDEO_CODEC_FAMILY_H264, "h264_nvenc");
 
   private final MutableClock clock = new MutableClock();
-  private final PausingSegmentStore store = new PausingSegmentStore(new FakeSegmentStore());
+  private final SegmentRequestWaits requestWaits = new SegmentRequestWaits();
+  private final PausingSegmentStore store =
+      new PausingSegmentStore(new FakeSegmentStore(), requestWaits::looks);
   private final FakeRuntimeStreamSessionRegistry streamSessions =
       new FakeRuntimeStreamSessionRegistry();
   private final InProcessListener listener =
@@ -121,7 +123,6 @@ final class FakeWorkerPlayback {
             .runtimeRegistry(streamSessions)
             .heldRequests(listener.sessions().heldSegmentRequests())
             .clock(clock)
-            .jobAttemptPauserClock(clock)
             .nanoClock(this::readAsAWaitBegins)
             .build();
     viewerStatusListener = viewerStatus.apply(rig);
@@ -131,7 +132,7 @@ final class FakeWorkerPlayback {
   // A segment request reads this clock once each time it begins to wait.
   private long readAsAWaitBegins() {
     begunWaits.add();
-    return System.nanoTime();
+    return requestWaits.nanoTime();
   }
 
   // As the server's listeners do.
@@ -158,6 +159,11 @@ final class FakeWorkerPlayback {
 
   MutableClock clock() {
     return clock;
+  }
+
+  /** The disk with the media segments of every stream session. */
+  PausingSegmentStore disk() {
+    return store;
   }
 
   /**
@@ -198,17 +204,17 @@ final class FakeWorkerPlayback {
   }
 
   /** A worker that knows none of that. */
-  ReportingWorker connectWorkerUsingPauseLists(int slots) {
-    return ReportingWorker.connect(listener, workerUsingPauseLists(slots));
+  ReportingWorker connectWorkerWithoutSupport(int slots) {
+    return ReportingWorker.connect(listener, workerWithoutSupport(slots));
   }
 
   private static WorkerRegistration workerChoosingPauses(int slots) {
-    var registration = workerUsingPauseLists(slots).toBuilder();
+    var registration = workerWithoutSupport(slots).toBuilder();
     registration.getCapabilitiesBuilder().setChoosesPausesAndMakesRoom(true);
     return registration.build();
   }
 
-  private static WorkerRegistration workerUsingPauseLists(int slots) {
+  private static WorkerRegistration workerWithoutSupport(int slots) {
     return registration(UUID.randomUUID(), SOFTWARE_ENCODER).toBuilder()
         .setAvailableSlots(slots)
         .build();
@@ -266,39 +272,44 @@ final class FakeWorkerPlayback {
 
   /** A segment request that waits for its segment when this returns. */
   BoundedTask<SegmentDelivery> requesting(StreamSession session, String segmentName) {
-    return waiting(startRequest(session, segmentName));
+    return awaitWaiting(startRequest(session, segmentName));
   }
 
   /** As {@link #requesting}, for the only variant of {@link #watchingACopy}. */
   BoundedTask<SegmentDelivery> requestingTheCopy(StreamSession session, String segmentName) {
-    return waiting(
-        BoundedTask.start(() ->
+    return awaitWaiting(
+        requestWaits.start(() ->
             rig.coordinator()
                 .deliver(session.getRegistration(), StreamSession.defaultVariant(), segmentName)));
   }
 
   BoundedTask<SegmentDelivery> requestingAudio(
       StreamSession session, int streamIndex, String segmentName) {
-    return waiting(
-        BoundedTask.start(() ->
+    return awaitWaiting(
+        requestWaits.start(() ->
             rig.coordinator()
                 .deliverAudioRendition(session.getRegistration(), streamIndex, segmentName)));
   }
 
-  static BoundedTask<SegmentDelivery> waiting(BoundedTask<SegmentDelivery> request) {
-    await().atMost(BOUND).until(request::isAwaitingALatchWithDeadline);
-    return request;
+  /** Returns once the request has looked for its segment and waits for it. */
+  BoundedTask<SegmentDelivery> awaitWaiting(BoundedTask<SegmentDelivery> request) {
+    return requestWaits.awaitWaiting(request);
+  }
+
+  /** Lets {@link #awaitWaiting} return only once the request has looked and waits again. */
+  void forgetWait(BoundedTask<SegmentDelivery> request) {
+    requestWaits.forgetWait(request);
   }
 
   BoundedTask<SegmentDelivery> startRequest(StreamSession session, String segmentName) {
     var variantLabel = segmentName.substring(0, segmentName.indexOf('/'));
-    return BoundedTask.start(
+    return requestWaits.start(
         () -> rig.coordinator().deliver(session.getRegistration(), variantLabel, segmentName));
   }
 
   /** The player requests a segment of the variant that the worker was asked to run. */
   BoundedTask<SegmentDelivery> startRequest(Started started, String segmentName) {
-    return BoundedTask.start(() ->
+    return requestWaits.start(() ->
         rig.coordinator().deliver(registrationOf(started), started.variantLabel(), segmentName));
   }
 
@@ -309,7 +320,7 @@ final class FakeWorkerPlayback {
 
   /** Wakes the stream session's only request, and returns once it has looked and waits again. */
   void lookAgain(StreamSession session, BoundedTask<SegmentDelivery> request) {
-    waiting(request);
+    awaitWaiting(request);
     begunWaits.forgetEarlier();
     wake(session);
     begunWaits.awaitNext();

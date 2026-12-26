@@ -2,7 +2,6 @@ package com.streamarr.server.services.streaming.streamsession;
 
 import static com.streamarr.server.domain.streaming.EncoderInventory.Scope.FREE_NOW;
 import static com.streamarr.server.fixtures.AuthenticatedIdentityFixture.accountScopedBuilder;
-import static com.streamarr.server.fixtures.JobAttemptPauserFixture.jobAttemptPauserBuilder;
 import static com.streamarr.server.fixtures.Registrations.reg;
 import static com.streamarr.server.fixtures.StreamSessionFixture.defaultProbeBuilder;
 import static com.streamarr.server.fixtures.StreamSessionFixture.defaultSessionBuilder;
@@ -105,13 +104,6 @@ class EncoderPresetSmokeTest {
         new ServerSettingsService(
             new FakeAuthorizationService(accountScopedBuilder().build()),
             new FakeServerSettingsRepository());
-    var jobAttemptPauser =
-        jobAttemptPauserBuilder()
-            .jobAttemptControl(transcodeExecutor)
-            .pauseCommands(transcodeExecutor)
-            .runtimeRegistry(runtimeRegistry)
-            .properties(StreamingProperties.builder().build())
-            .build();
     lifecycle =
         ProducerLifecycleService.builder()
             .connectedWorkers(transcodeExecutor)
@@ -126,10 +118,8 @@ class EncoderPresetSmokeTest {
                     .build())
             .runtimeRegistry(runtimeRegistry)
             .sessionMutex(new MutexFactory<>())
-            .jobAttemptPauser(jobAttemptPauser)
             .build();
-    workerFixture.creditUploadsTo(
-        new MediaSegmentPublicationListener(runtimeRegistry, jobAttemptPauser));
+    workerFixture.creditUploadsTo(new MediaSegmentPublicationListener(runtimeRegistry));
   }
 
   @AfterEach

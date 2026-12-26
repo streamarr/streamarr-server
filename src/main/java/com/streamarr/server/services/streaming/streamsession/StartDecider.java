@@ -6,7 +6,6 @@ import static com.streamarr.server.domain.streaming.EncoderInventory.Scope.VERIF
 
 import com.streamarr.server.domain.streaming.DecisionReason;
 import com.streamarr.server.domain.streaming.EncodeCodecProfile;
-import com.streamarr.server.domain.streaming.EncodeFormat;
 import com.streamarr.server.domain.streaming.EncoderInventory;
 import com.streamarr.server.domain.streaming.MediaProbe;
 import com.streamarr.server.domain.streaming.QualityVariant;
@@ -38,7 +37,6 @@ import com.streamarr.server.services.streaming.segment.MediaSegmentTimelines;
 import io.micrometer.core.instrument.Counter;
 import io.micrometer.core.instrument.MeterRegistry;
 import java.time.Duration;
-import java.util.HashSet;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
@@ -68,7 +66,7 @@ final class StartDecider {
   private final StreamingProperties properties;
   private final MeterRegistry meterRegistry;
 
-  /** Counts the refusals that metrics report. {@link StartDecision.NeedsRoom} can ask again. */
+  /** Counts the refusals that metrics report. */
   StartDecision decide(@NonNull CreateStreamSessionCommand command, @NonNull SessionMedia media) {
     var source = media.probe();
     if (MediaSegmentTimelines.of(source, properties).mediaSegmentCount() == 0) {
@@ -163,66 +161,8 @@ final class StartDecider {
         transcodeDecisionService
             .decide(request)
             .or(() -> encodeCandidateAtOrPastMediaEnd(command, request));
-    if (candidate.isPresent()) {
-      return decideWith(command, request, candidate.get());
-    }
-
-    var search = new RoomSearch(command, request, request.excludedEncodeCodecFamilies());
-    return busyEncodeCandidate(search)
-        .map(busy -> needsRoomFor(search, busy))
-        .orElseGet(() -> new StartDecision.Refused(unavailableVideoFormat(request)));
-  }
-
-  // A search for room for an encode, and the codec families that it has given up on.
-  private record RoomSearch(
-      CreateStreamSessionCommand command,
-      TranscodeDecisionRequest request,
-      Set<String> excludedFamilies) {
-
-    private RoomSearch without(String codecFamily) {
-      var excluded = new HashSet<>(excludedFamilies);
-      excluded.add(codecFamily);
-      return new RoomSearch(command, request, excluded);
-    }
-  }
-
-  // A left variant never keeps a new stream session out (ADR 0089), so an encode whose workers are
-  // all busy is decided again once one stopped. The workers can change during each stop, so the
-  // next encode is chosen only after a stop found nothing.
-  private StartDecision needsRoomFor(RoomSearch search, TranscodeDecision busyEncode) {
-    return new StartDecision.NeedsRoom(
-        busyEncode,
-        stop ->
-            switch (stop) {
-              case STOPPED -> decideEncodeAgain(search);
-              case NOTHING_STOPPED -> needsRoomForAnotherThan(busyEncode, search);
-            });
-  }
-
-  private StartDecision needsRoomForAnotherThan(TranscodeDecision busyEncode, RoomSearch search) {
-    var eightBit = inEightBitSdr(search.request(), busyEncode);
-    if (eightBit.isPresent()) {
-      return needsRoomFor(search, eightBit.get());
-    }
-
-    // When no left variant runs on a worker that encodes the preferred family, the next family's
-    // workers may still hold one.
-    var remaining = search.without(busyEncode.videoCodecFamily());
-    return busyEncodeCandidate(remaining)
-        .map(next -> needsRoomFor(remaining, next))
-        .orElseGet(() -> decideEncodeAgain(remaining));
-  }
-
-  // The first decision already refused a copy, so only an encode is decided again. The stopped
-  // variant's worker may encode a family in hardware that no free worker encoded before.
-  private StartDecision decideEncodeAgain(RoomSearch search) {
-    var request = search.request();
-    return transcodeDecisionService
-        .decide(
-            withEncodersFreeNow(request).toBuilder()
-                .videoFormatConstraint(VideoFormatConstraint.ENCODE_ONLY)
-                .build())
-        .map(candidate -> decideWith(search.command(), request, candidate))
+    return candidate
+        .map(decision -> decideWith(command, request, decision))
         .orElseGet(() ->
             askForRoom(
                 new RoomRequest(
@@ -238,9 +178,13 @@ final class StartDecider {
       Supplier<StartDecision> refusal) {
 
     private RoomRequest havingAsked(WorkerVerifiedEncoder encoder) {
-      var encoders = Stream.concat(asked.stream(), Stream.of(encoder)).toList();
-      return new RoomRequest(request, encoders, refusal);
+      return new RoomRequest(request, with(asked, encoder), refusal);
     }
+  }
+
+  private static List<WorkerVerifiedEncoder> with(
+      List<WorkerVerifiedEncoder> encoders, WorkerVerifiedEncoder another) {
+    return Stream.concat(encoders.stream(), Stream.of(another)).toList();
   }
 
   // Only the worker knows whether a left variant can stop there, so the server starts an encode
@@ -272,6 +216,7 @@ final class StartDecider {
         .map(encoder ->
             hls(room.request(), admission)
                 .variantEncoders(everyVariantOn(encoder, admission))
+                .asksFullWorkers(true)
                 .whenNoWorkerHasRoom(() -> askForRoom(room.havingAsked(encoder)))
                 .build());
   }
@@ -297,30 +242,47 @@ final class StartDecider {
       return plan(command, request, admission);
     }
 
-    // A left variant only serves its own player's switch back, so it never keeps a new stream
-    // session out (ADR 0089).
-    if (isSlotShortage(refusal.get())) {
-      return new StartDecision.NeedsRoom(
-          admission.decision(), _ -> decideAdmittedAgain(command, request, admission));
-    }
-
-    return new StartDecision.Refused(refuseForLackOfCapacity(refusal.get()));
-  }
-
-  private StartDecision decideAdmittedAgain(
-      CreateStreamSessionCommand command, TranscodeDecisionRequest request, Admission earlier) {
-    var admission = admissionWithEncodersFreeNow(request).orElse(earlier);
-    var refusal = capacityRefusalFor(admission.decision());
-    if (refusal.isEmpty()) {
-      return plan(command, request, admission);
-    }
-
     Supplier<StartDecision> refused =
         () -> new StartDecision.Refused(refuseForLackOfCapacity(refusal.get()));
     // No worker can run a copy that finds no place, whatever stops there.
-    return isSlotShortage(refusal.get()) && !admission.variants().isEmpty()
-        ? askForRoom(new RoomRequest(request, List.of(), refused))
-        : refused.get();
+    return admission.variants().isEmpty() ? refused.get() : startElsewhere(request, refused);
+  }
+
+  // The chosen encoder lost its last place before the start. Another worker that can encode for the
+  // viewer can still be free, so the server tries each free encoder before it asks for room.
+  private StartDecision startElsewhere(
+      TranscodeDecisionRequest request, Supplier<StartDecision> refusal) {
+    return startOnAFreeWorker(new RoomRequest(request, List.of(), refusal), List.of(), List.of());
+  }
+
+  // A planned encoder found no place at its start. An unusable one had no free worker that could
+  // run the job, but such a worker can still become free. Each round adds a new encoder to one of
+  // the two lists, so the rounds end.
+  private StartDecision startOnAFreeWorker(
+      RoomRequest room, List<WorkerVerifiedEncoder> planned, List<WorkerVerifiedEncoder> unusable) {
+    var free = connectedWorkers.encoders(FREE_NOW).without(planned).without(unusable);
+    var request = withEncoders(room.request(), free);
+    var admission =
+        transcodeDecisionService
+            .preview(request)
+            .flatMap(decision -> playableAdmission(request, decision));
+    if (admission.isEmpty()) {
+      return askForRoom(room);
+    }
+
+    var decision = admission.get().decision();
+    var encoder =
+        connectedWorkers.encoders(FREE_NOW, decision).without(planned).preferredFor(decision);
+    if (encoder.isEmpty()) {
+      return free.preferredFor(decision)
+          .map(another -> startOnAFreeWorker(room, planned, with(unusable, another)))
+          .orElseGet(() -> askForRoom(room));
+    }
+
+    return hls(room.request(), admission.get())
+        .variantEncoders(everyVariantOn(encoder.get(), admission.get()))
+        .whenNoWorkerHasRoom(() -> startOnAFreeWorker(room, with(planned, encoder.get()), unusable))
+        .build();
   }
 
   private StartDecision plan(
@@ -330,22 +292,22 @@ final class StartDecider {
         () ->
             new StartDecision.Refused(refuseForLackOfCapacity(CapacityRefusal.NO_FREE_WORKER_SLOT));
     if (admission.variants().isEmpty()) {
-      return hls(request, admission).variantEncoders(Map.of()).whenNoWorkerHasRoom(refusal).build();
+      return hls(request, admission)
+          .variantEncoders(Map.of())
+          .asksFullWorkers(true)
+          .whenNoWorkerHasRoom(refusal)
+          .build();
     }
 
     var encoder = chooseEncoder(command, request, admission.decision());
     if (encoder.isEmpty()) {
-      return askForRoom(
-          new RoomRequest(
-              request,
-              List.of(),
-              () -> new StartDecision.Refused(unavailableVideoFormat(request))));
+      return startElsewhere(
+          request, () -> new StartDecision.Refused(unavailableVideoFormat(request)));
     }
 
     return hls(request, admission)
         .variantEncoders(everyVariantOn(encoder.get(), admission))
-        .whenNoWorkerHasRoom(
-            () -> askForRoom(new RoomRequest(request, List.of(encoder.get()), refusal)))
+        .whenNoWorkerHasRoom(() -> startElsewhere(request, refusal))
         .build();
   }
 
@@ -462,43 +424,6 @@ final class StartDecider {
     return admission(request, decision).fold(Optional::of, _ -> Optional.empty());
   }
 
-  // A stopped left variant's worker may encode a codec family in hardware that no free worker
-  // encoded before, so the stream session is decided again against the encoders free now.
-  private Optional<Admission> admissionWithEncodersFreeNow(TranscodeDecisionRequest request) {
-    var freeNow = withEncodersFreeNow(request);
-    return transcodeDecisionService
-        .decide(freeNow)
-        .flatMap(decision -> playableAdmission(freeNow, decision));
-  }
-
-  // Only some workers may write the candidate's 10-bit or HDR output, so a left variant on a worker
-  // that writes the codec family in 8-bit SDR also makes room when the request may encode 8-bit SDR
-  // and the client plays it. An 8-bit HEVC encode is H.265 Main, not Main 10 (#58).
-  private static Optional<TranscodeDecision> inEightBitSdr(
-      TranscodeDecisionRequest request, TranscodeDecision candidate) {
-    if (!request.mayEncode(EncodeFormat.SDR_8_BIT)
-        || candidate.videoEncodeFormat().equals(EncodeFormat.SDR_8_BIT)) {
-      return Optional.empty();
-    }
-
-    return candidate
-        .encodeCodecProfile()
-        .map(EncodeCodecProfile::eightBitProfile)
-        .filter(profile ->
-            TranscodeDecisionService.acceptsEightBitSdrEncode(
-                request.capabilityDeclaration(), request.source(), profile))
-        .map(profile ->
-            candidate.toBuilder()
-                .encodeCodecProfile(Optional.of(profile))
-                .videoEncodeFormat(EncodeFormat.SDR_8_BIT)
-                .build());
-  }
-
-  // The request as the workers' encoders with a free slot stand now.
-  private TranscodeDecisionRequest withEncodersFreeNow(TranscodeDecisionRequest request) {
-    return withEncoders(request, connectedWorkers.encoders(FREE_NOW));
-  }
-
   private static TranscodeDecisionRequest withEncoders(
       TranscodeDecisionRequest request, EncoderInventory encoders) {
     return request.toBuilder()
@@ -506,18 +431,6 @@ final class StartDecider {
         .hardwareEncodableVideoCodecFamilies(encoders.hardwareCodecFamilies())
         .videoEncoders(encoders.offersFor(request::encodesInSoftware))
         .build();
-  }
-
-  // The best encode outside the excluded codec families; an encode no worker can run stops nothing.
-  private Optional<TranscodeDecision> busyEncodeCandidate(RoomSearch search) {
-    if (!connectedWorkers.isHealthy()) {
-      return Optional.empty();
-    }
-
-    var request = search.request();
-    return verifiedEncodeCandidate(
-            request.toBuilder().excludedEncodeCodecFamilies(search.excludedFamilies()).build())
-        .filter(decision -> playableAdmission(request, decision).isPresent());
   }
 
   private CreateStreamSessionRejection unavailableVideoFormat(TranscodeDecisionRequest request) {
@@ -669,16 +582,6 @@ final class StartDecider {
     }
 
     return Optional.empty();
-  }
-
-  private static boolean isSlotShortage(CapacityRefusal refusal) {
-    return switch (refusal) {
-      case NO_FREE_WORKER_SLOT -> true;
-      case NO_CONNECTED_WORKER,
-          NO_ENCODER_WITH_FREE_SLOT,
-          NO_SOFTWARE_ENCODER_AFTER_HARDWARE_FAILURE ->
-          false;
-    };
   }
 
   // Why a stream session could not start now, as the capacity refusal metric names it.

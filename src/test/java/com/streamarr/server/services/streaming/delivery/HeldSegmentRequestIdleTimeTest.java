@@ -23,6 +23,7 @@ import com.streamarr.server.domain.streaming.StreamSessionRegistration;
 import com.streamarr.server.domain.streaming.TranscodeHandle;
 import com.streamarr.server.domain.streaming.TranscodeRequest;
 import com.streamarr.server.domain.streaming.TranscodeStatus;
+import com.streamarr.server.domain.streaming.ViewerStatus;
 import com.streamarr.server.fakes.FakeCreatingStreamingService;
 import com.streamarr.server.fakes.FakeRuntimeStreamSessionRegistry;
 import com.streamarr.server.fakes.FakeSegmentStore;
@@ -297,19 +298,12 @@ class HeldSegmentRequestIdleTimeTest {
     awaitHeld(video);
   }
 
-  // Segments 4 to 6 of the left variant lead the viewer, at segment 3, by 18 s: 400 ms past the
-  // low-water mark, so the request counts as access after the hold-back's release time.
   @Test
   @DisplayName(
       "Should send the worker no command when a held request counts as access before its job"
           + " attempt stalls")
   void shouldSendTheWorkerNoCommandWhenAHeldRequestCountsAsAccessBeforeItsJobAttemptStalls() {
-    startPlaying(
-        defaultLadderSessionBuilder().build(),
-        shortSessionTimeout()
-            .holdBackLowWater(Duration.ofMillis(17_600))
-            .holdBackHighWater(Duration.ofMillis(17_800))
-            .build());
+    startPlaying(defaultLadderSessionBuilder().build(), shortSessionTimeout().build());
     uploadVideo(0, 3);
     assertThat(
             bytes(
@@ -318,16 +312,21 @@ class HeldSegmentRequestIdleTimeTest {
 
     try (var request = requestVideo(SWITCHED_VARIANT, 3)) {
       awaitHeld(request);
-      uploadVideo(4, 6);
-      var sent = worker.holdBacks();
-      assertThat(sent.getLast().releaseAfterByJobAttempt().values())
-          .containsExactly(Duration.ofMillis(400));
+      var started = worker.getStartedRequests();
+      var told = viewerStatusesOf(started);
 
       awaitAccessAndNextWait(request);
 
-      assertThat(worker.holdBacks()).isEqualTo(sent);
-      assertThat(worker.yields()).isEmpty();
+      assertThat(worker.getStartedRequests()).isEqualTo(started);
+      assertThat(worker.getStoppedVariants()).isEmpty();
+      assertThat(viewerStatusesOf(started)).isEqualTo(told);
     }
+  }
+
+  private List<ViewerStatus> viewerStatusesOf(List<TranscodeRequest> started) {
+    return started.stream()
+        .flatMap(request -> worker.viewerStatuses(request.attemptId()).stream())
+        .toList();
   }
 
   private static StreamingProperties.StreamingPropertiesBuilder shortSessionTimeout() {
@@ -477,7 +476,6 @@ class HeldSegmentRequestIdleTimeTest {
             .properties(properties)
             .runtimeRegistry(registry)
             .clock(clock)
-            .jobAttemptPauserClock(clock)
             .nanoClock(waited)
             .heldRequests(worker.heldSegmentRequests())
             .build();

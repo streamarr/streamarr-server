@@ -74,13 +74,12 @@ public class SegmentDeliveryCoordinator implements SessionDeliveryCleanup {
 
     var request =
         producerLifecycle.prepareAudioRenditionRequest(registration, streamIndex, segmentName);
-    return deliverUntilStored(request, new AudioRenditionHold(streamIndex, request));
+    return deliverUntilStored(request, new AudioRenditionHold(registration, streamIndex));
   }
 
   private SegmentDelivery deliverUntilStored(SegmentRequest request, HeldRequest held) {
     var pass = new Pass(request, Optional.empty());
-    try (var _ = endOf(request);
-        held) {
+    try (var _ = endOf(request)) {
       while (pass.outcome().isEmpty()) {
         pass = nextPass(pass.request(), held);
       }
@@ -122,15 +121,11 @@ public class SegmentDeliveryCoordinator implements SessionDeliveryCleanup {
 
     var recovery = producerLifecycle.recoverResolved(request);
     var examined = recovery.examined();
-    // The pauser reconsiders a variant's holds when a request of it waits, so the demand must name
-    // the variant recovery examined by then (ADR 0043).
-    held.examined(examined);
     var terminal = terminalDelivery(recovery.result(), examined);
     if (terminal.isPresent()) {
       return new Pass(examined, Optional.of(completed(examined, terminal.get(), held)));
     }
 
-    producerLifecycle.segmentRequestWaits(examined);
     if (!tryAwait(wake, examined) || heldRequests.isShuttingDown()) {
       return new Pass(examined, Optional.of(new SegmentDelivery.Cancelled()));
     }
@@ -321,16 +316,11 @@ public class SegmentDeliveryCoordinator implements SessionDeliveryCleanup {
     void close();
   }
 
-  private interface HeldRequest extends AutoCloseable {
+  private interface HeldRequest {
 
     HeldSegmentRequests.Wake nextWake();
 
-    void examined(SegmentRequest examined);
-
     void complete(SegmentRequest delivered);
-
-    @Override
-    void close();
   }
 
   private final class VideoHold implements HeldRequest {
@@ -349,50 +339,24 @@ public class SegmentDeliveryCoordinator implements SessionDeliveryCleanup {
     }
 
     @Override
-    public void examined(SegmentRequest examined) {
-      // A video request's recovery examines the request itself, so nothing moves.
-    }
-
-    @Override
     public void complete(SegmentRequest delivered) {
       producerLifecycle.completeVariantSwitch(delivered);
     }
-
-    @Override
-    public void close() {
-      // A video request holds no demand to release.
-    }
   }
 
-  // An audio rendition's request holds its rendition's next wake and counts as demand on the
-  // variant recovery examined, which the player may have switched to while it waited (ADR 0043).
   private final class AudioRenditionHold implements HeldRequest {
 
     private final StreamSessionRegistration registration;
     private final int streamIndex;
-    private String demanded;
 
-    private AudioRenditionHold(int streamIndex, SegmentRequest arrived) {
-      this.registration = arrived.registration();
+    private AudioRenditionHold(StreamSessionRegistration registration, int streamIndex) {
+      this.registration = registration;
       this.streamIndex = streamIndex;
-      this.demanded = arrived.variantLabel();
-      heldRequests.holdRenditionDemand(registration, this.demanded);
     }
 
     @Override
     public HeldSegmentRequests.Wake nextWake() {
       return heldRequests.nextAudioRenditionWake(registration, streamIndex);
-    }
-
-    @Override
-    public void examined(SegmentRequest examined) {
-      if (demanded.equals(examined.variantLabel())) {
-        return;
-      }
-
-      heldRequests.releaseRenditionDemand(registration, demanded);
-      demanded = examined.variantLabel();
-      heldRequests.holdRenditionDemand(registration, demanded);
     }
 
     // No variant switch completes with a rendition's segment (ADR 0043).
@@ -408,11 +372,6 @@ public class SegmentDeliveryCoordinator implements SessionDeliveryCleanup {
       if (fetched != null) {
         fetched.updateTo(registration, streamIndex);
       }
-    }
-
-    @Override
-    public void close() {
-      heldRequests.releaseRenditionDemand(registration, demanded);
     }
 
     // A stream session leaves the registry before forgetSession drops its entry, so looking inside

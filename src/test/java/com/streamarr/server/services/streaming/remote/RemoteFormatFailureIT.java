@@ -323,8 +323,7 @@ class RemoteFormatFailureIT {
       names = {
         "JOB_ATTEMPT_FAILURE_TRANSCODE_FAILED",
         "JOB_ATTEMPT_FAILURE_SOURCE_UNAVAILABLE",
-        "JOB_ATTEMPT_FAILURE_STARTUP_FAILED",
-        "JOB_ATTEMPT_FAILURE_COPY_CAP_REACHED"
+        "JOB_ATTEMPT_FAILURE_STARTUP_FAILED"
       })
   @DisplayName("Should retain ordinary recovery when the worker reports an ordinary job failure")
   void shouldRetainOrdinaryRecoveryWhenWorkerReportsOrdinaryJobFailure(JobAttemptFailure failure)

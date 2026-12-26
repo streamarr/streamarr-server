@@ -9,6 +9,9 @@ import static com.streamarr.server.services.streaming.remote.protocol.ProtoUuid.
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.awaitility.Awaitility.await;
 
+import com.streamarr.server.domain.streaming.JobAttemptPurpose;
+import com.streamarr.server.domain.streaming.ViewerStatus;
+import com.streamarr.server.domain.streaming.ViewerStatusSource;
 import com.streamarr.transcode.v1.EstablishWorkerSessionResponse;
 import com.streamarr.transcode.v1.EstablishWorkerSessionResponse.CommandCase;
 import com.streamarr.transcode.v1.MediaSourceRef;
@@ -27,6 +30,7 @@ import io.grpc.Status;
 import io.grpc.stub.StreamObserver;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Optional;
 import java.util.UUID;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.FutureTask;
@@ -54,6 +58,24 @@ final class LiveWorkerConnectionRegistryFixture {
 
   static WorkerRegistration registration() {
     return registration(WORKER_ID, 1);
+  }
+
+  /** The worker also uses the viewer's status, chooses what it pauses and makes room. */
+  static WorkerRegistration choosingPauses(WorkerRegistration registration) {
+    var choosing = registration.toBuilder();
+    choosing.getCapabilitiesBuilder().setChoosesPausesAndMakesRoom(true);
+    return choosing.build();
+  }
+
+  /** A viewer's status that no worker knows yet. */
+  static ViewerStatusSource newViewerStatus() {
+    var status =
+        ViewerStatus.builder()
+            .revision(1)
+            .purpose(JobAttemptPurpose.NEEDED_VARIANT)
+            .viewerPosition(Optional.empty())
+            .build();
+    return _ -> Optional.of(status);
   }
 
   static WorkerRegistration registration(UUID workerId, int availableSlots) {

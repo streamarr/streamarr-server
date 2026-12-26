@@ -2,7 +2,6 @@ package com.streamarr.server.services.streaming.streamsession;
 
 import com.streamarr.server.domain.streaming.ExecutionTargetId;
 import com.streamarr.server.domain.streaming.PreemptionPolicy;
-import com.streamarr.server.domain.streaming.StreamSession;
 import com.streamarr.server.domain.streaming.TranscodeHandle;
 import com.streamarr.server.domain.streaming.TranscodeRequest;
 import com.streamarr.server.domain.streaming.VariantEncoder;
@@ -33,27 +32,20 @@ final class VariantDispatcher {
   private final VariantJobRequests requests;
   private final ViewerStatusPublisher viewerStatusPublisher;
 
-  SlotShortage shortage(VariantRequirements requirements) {
-    if (connectedWorkers.availableSlots(requirements) > 0) {
-      return SlotShortage.NONE;
-    }
-
-    return SlotShortage.workerJobSlots(connectedWorkers.executionTargets(requirements));
-  }
-
-  static VariantRequirements requirements(StreamSession session, String label) {
+  private static VariantRequirements requirements(VariantMedia media) {
+    var session = media.session();
     return new VariantRequirements(
         session.getTranscodeDecision(),
-        session.getVariantEncoder(label).map(VariantEncoder::encoder));
+        session.getVariantEncoder(media.label()).map(VariantEncoder::encoder));
   }
 
   Set<ExecutionTargetId> targets(VariantMedia media) {
-    return connectedWorkers.executionTargets(requirements(media.session(), media.label()));
+    return connectedWorkers.executionTargets(requirements(media));
   }
 
-  /** Whether the server chooses the left variant that stops there. Other workers choose it. */
-  boolean serverMakesRoomOn(ExecutionTargetId target) {
-    return !jobAttemptControl.choosesPausesAndMakesRoom(target);
+  /** The workers that can run the variant when each of them is full, and none otherwise. */
+  Set<ExecutionTargetId> fullWorkers(VariantMedia media) {
+    return connectedWorkers.availableSlots(requirements(media)) > 0 ? Set.of() : targets(media);
   }
 
   /** The workers among these that stop a left variant when a start allows it (ADR 0137). */
@@ -114,12 +106,10 @@ final class VariantDispatcher {
   }
 
   void seekStarted(VariantMedia media, SegmentRequest starting) {
-    media.seekStarted(starting);
     viewerStatusPublisher.seekStarted(starting, media.endOf(starting.segmentName()));
   }
 
   private static void install(VariantMedia media, TranscodeHandle accepted) {
-    media.jobAttemptStarted(accepted);
     media.session().installAcceptedAttempt(media.label(), accepted);
   }
 }

@@ -233,9 +233,9 @@ class ViewerStatusTest {
     var slow = playback.connectWorkerChoosingPauses(1, slowConnection);
     var session = playback.watching480p();
     slowConnection.pauseAt(EstablishWorkerSessionResponse::hasUpdateViewerStatus);
-    var seek = playback.requesting(session, "480p/segment100.m4s");
-    store(slow, startedJobs(slow).getLast(), "segment100.m4s");
+    var seek = playback.startRequest(session, "480p/segment100.m4s");
     slowConnection.awaitPausedCommand();
+    store(slow, startedJobs(slow).getLast(), "segment100.m4s");
     var other = playback.connectWorkerChoosingPauses(1);
 
     var started = BoundedTask.start(playback::watching480p);
@@ -344,7 +344,7 @@ class ViewerStatusTest {
   @Test
   @DisplayName("Should send no viewer status when the worker does not say that it uses it")
   void shouldSendNoViewerStatusWhenTheWorkerDoesNotSayThatItUsesIt() throws Exception {
-    var worker = playback.connectWorkerUsingPauseLists(2);
+    var worker = playback.connectWorkerWithoutSupport(2);
     var session = playback.playing480p(worker);
 
     try (var seek = playback.requesting(session, "480p/segment100.m4s");
@@ -361,7 +361,7 @@ class ViewerStatusTest {
   @Test
   @DisplayName("Should tell the worker that it sends the viewer's status when the worker registers")
   void shouldTellTheWorkerThatItSendsTheViewerStatusWhenTheWorkerRegisters() {
-    var worker = playback.connectWorkerUsingPauseLists(1);
+    var worker = playback.connectWorkerWithoutSupport(1);
 
     assertThat(worker.commands().getFirst().getSessionAccepted().getSendsViewerStatus()).isTrue();
   }

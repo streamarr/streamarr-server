@@ -103,7 +103,7 @@ class StreamingSessionArchitectureTest {
 
   private record DirectDelivery(HeldSegmentRequests held, SegmentDeliveryCoordinator cleanup) {}
 
-  private record SessionDelivery(HeldRequestQuery held, SessionDeliveryCleanup cleanup) {}
+  private record SessionDelivery(VariantWakes wakes, SessionDeliveryCleanup cleanup) {}
 
   @ParameterizedTest
   @ValueSource(classes = {HeldSegmentRequests.class, SegmentDeliveryCoordinator.class})
@@ -117,14 +117,13 @@ class StreamingSessionArchitectureTest {
   }
 
   @Test
-  @DisplayName(
-      "Should allow delivery services when a session uses the held request and cleanup contracts")
-  void shouldAllowDeliveryServicesWhenASessionUsesTheHeldRequestAndCleanupContracts() {
+  @DisplayName("Should allow delivery services when a session uses the wake and cleanup contracts")
+  void shouldAllowDeliveryServicesWhenASessionUsesTheWakeAndCleanupContracts() {
     var classes =
         new ClassFileImporter()
             .importClasses(
                 SessionDelivery.class,
-                HeldRequestQuery.class,
+                VariantWakes.class,
                 SessionDeliveryCleanup.class,
                 HeldSegmentRequests.class,
                 SegmentDeliveryCoordinator.class);

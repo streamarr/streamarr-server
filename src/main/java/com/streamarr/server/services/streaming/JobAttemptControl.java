@@ -40,12 +40,6 @@ public interface JobAttemptControl {
   /** Stops only the named attempt if it still runs for this stream session and variant. */
   void stopVariant(StreamSessionRegistration registration, String variantLabel, UUID attemptId);
 
-  /**
-   * Stops the left variant's job attempt only if the room is still needed when the command is sent
-   * (ADR 0089). Answers whether the left variant's job attempt no longer runs.
-   */
-  boolean stopLeftVariant(LeftVariantStop stop);
-
   boolean isRunning(StreamSessionRegistration registration, String variantLabel);
 
   /**
@@ -86,17 +80,8 @@ public interface JobAttemptControl {
   boolean hasHardwareEncoderFailed(StreamSessionRegistration registration, String variantLabel);
 
   /**
-   * The execution target whose worker refused this job attempt of a copy because its copy cap was
-   * full. Empty for any other job attempt, for a worker that makes room itself, and once the stream
-   * session ends.
-   */
-  Optional<ExecutionTargetId> refusedCopyStart(
-      StreamSessionRegistration registration, UUID jobAttemptId);
-
-  /**
    * Removes and returns the execution target whose worker refused this job attempt as full (ADR
-   * 0089): an encode, or a copy on a worker that makes room itself. Empty for any other job
-   * attempt, and after one take.
+   * 0089). Empty for any other job attempt, and after one take.
    */
   Optional<ExecutionTargetId> takeStartRefusedAsFull(
       StreamSessionRegistration registration, UUID jobAttemptId);

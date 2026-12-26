@@ -1,7 +1,6 @@
 package com.streamarr.server.services.streaming.delivery;
 
 import com.streamarr.server.domain.streaming.StreamSessionRegistration;
-import com.streamarr.server.services.streaming.HeldRequestQuery;
 import com.streamarr.server.services.streaming.VariantWakes;
 import io.micrometer.core.instrument.Gauge;
 import io.micrometer.core.instrument.MeterRegistry;
@@ -21,7 +20,7 @@ import lombok.NonNull;
  * takes its variant's or rendition's next wake before it looks for its segment, so a segment stored
  * or a job attempt ended while it looks still wakes it.
  */
-public final class HeldSegmentRequests implements HeldRequestQuery, VariantWakes {
+public final class HeldSegmentRequests implements VariantWakes {
 
   private static final String HELD_REQUESTS_METRIC = "streamarr.streaming.held_segment_requests";
 
@@ -32,11 +31,6 @@ public final class HeldSegmentRequests implements HeldRequestQuery, VariantWakes
   private final ConcurrentHashMap<
           StreamSessionRegistration, ConcurrentHashMap<RenditionKey, WakeState>>
       renditionWakes = new ConcurrentHashMap<>();
-
-  // The audio rendition requests that wait on each variant's job attempt, counted per variant: a
-  // rendition's request waits on the requested variant's attempt, not on a wake of its own
-  // (ADR 0043).
-  private final ConcurrentHashMap<VariantKey, Integer> renditionDemands = new ConcurrentHashMap<>();
 
   // The requests that wait for a restart of the stream session with the identifier. They wait
   // before the restart has a registration.
@@ -116,17 +110,6 @@ public final class HeldSegmentRequests implements HeldRequestQuery, VariantWakes
   }
 
   /**
-   * Whether a segment request of the variant holds its next wake or waits on the variant's job
-   * attempt as an audio rendition's request does: a player waits on it.
-   */
-  @Override
-  public boolean holdsRequestsOn(
-      @NonNull StreamSessionRegistration registration, String variantLabel) {
-    var key = new VariantKey(registration, variantLabel);
-    return wakes.containsKey(key) || renditionDemands.containsKey(key);
-  }
-
-  /**
    * Wakes the requests held on the variant and on every audio rendition of the session: one of its
    * segments is stored, a job attempt ended or its progress advanced.
    */
@@ -163,24 +146,6 @@ public final class HeldSegmentRequests implements HeldRequestQuery, VariantWakes
         .map(wakes::remove)
         .forEach(HeldSegmentRequests::fire);
     fireRenditionWakes(registration);
-  }
-
-  /**
-   * Counts one audio rendition's request as waiting on the variant's job attempt, which holds the
-   * attempt's lead back and keeps a yield from naming it until the request stops waiting (ADR
-   * 0043).
-   */
-  public void holdRenditionDemand(
-      @NonNull StreamSessionRegistration registration, @NonNull String variantLabel) {
-    // Counted inside the map: a demand released to zero cannot orphan a count landing after it.
-    renditionDemands.merge(new VariantKey(registration, variantLabel), 1, Integer::sum);
-  }
-
-  /** Ends one audio rendition's request's count on the variant's job attempt. */
-  public void releaseRenditionDemand(
-      @NonNull StreamSessionRegistration registration, @NonNull String variantLabel) {
-    renditionDemands.computeIfPresent(
-        new VariantKey(registration, variantLabel), (_, count) -> count == 1 ? null : count - 1);
   }
 
   private void fireRenditionWakes(StreamSessionRegistration registration) {

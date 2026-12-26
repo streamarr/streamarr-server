@@ -2,7 +2,6 @@ package com.streamarr.server.services.streaming.streamsession;
 
 import static com.streamarr.server.domain.streaming.EncoderInventory.Scope.FREE_NOW;
 import static com.streamarr.server.fixtures.ClientCapabilityDeclarationFixture.defaultDeclarationBuilder;
-import static com.streamarr.server.fixtures.JobAttemptPauserFixture.jobAttemptPauserBuilder;
 import static com.streamarr.server.fixtures.StreamSessionFixture.defaultSessionBuilder;
 import static com.streamarr.server.fixtures.StreamSessionFixture.remuxDecisionBuilder;
 import static com.streamarr.server.support.HlsPlaylistLines.streamUrlQuery;
@@ -111,13 +110,6 @@ class HlsEncodedEndSmokeTest {
             .sessionTimeout(Duration.ofSeconds(120))
             .producerStallThreshold(Duration.ofSeconds(10))
             .build();
-    var jobAttemptPauser =
-        jobAttemptPauserBuilder()
-            .jobAttemptControl(transcodeExecutor)
-            .pauseCommands(transcodeExecutor)
-            .runtimeRegistry(runtimeRegistry)
-            .properties(properties)
-            .build();
     lifecycle =
         ProducerLifecycleService.builder()
             .connectedWorkers(transcodeExecutor)
@@ -128,10 +120,8 @@ class HlsEncodedEndSmokeTest {
             .properties(properties)
             .runtimeRegistry(runtimeRegistry)
             .sessionMutex(new MutexFactory<>())
-            .jobAttemptPauser(jobAttemptPauser)
             .build();
-    workerFixture.creditUploadsTo(
-        new MediaSegmentPublicationListener(runtimeRegistry, jobAttemptPauser));
+    workerFixture.creditUploadsTo(new MediaSegmentPublicationListener(runtimeRegistry));
     coordinator =
         SegmentDeliveryCoordinator.builder()
             .segmentStore(segmentStore)

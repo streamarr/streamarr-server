@@ -242,8 +242,7 @@ class CleanupDuringATrackSwitchTest {
     var registration = session.getRegistration();
     var request =
         BoundedTask.start(() -> rig.coordinator().deliver(registration, VARIANT, "segment1.m4s"));
-    var held = rig.transcodeExecutor().heldSegmentRequests();
-    await().atMost(BOUND).until(() -> held.holdsRequestsOn(registration, VARIANT));
+    await().atMost(BOUND).until(request::isAwaitingALatchWithDeadline);
     return request;
   }
 

@@ -1,6 +1,5 @@
 package com.streamarr.server.services.streaming.streamsession;
 
-import static com.streamarr.server.fixtures.JobAttemptPauserFixture.jobAttemptPauserBuilder;
 import static com.streamarr.server.fixtures.PlaybackProbeServiceFixture.playbackProbeServiceBuilder;
 import static com.streamarr.server.fixtures.StreamSessionFixture.createStreamSessionCommand;
 import static com.streamarr.server.fixtures.StreamSessionServiceFixture.streamSessionServiceBuilder;
@@ -204,13 +203,6 @@ class HlsCopySeekSmokeTest {
             .producerStallThreshold(Duration.ofSeconds(10))
             .build();
     var sessionRegistry = new InMemoryStreamSessionRegistry();
-    var jobAttemptPauser =
-        jobAttemptPauserBuilder()
-            .jobAttemptControl(transcodeExecutor)
-            .pauseCommands(transcodeExecutor)
-            .runtimeRegistry(sessionRegistry)
-            .properties(properties)
-            .build();
     var unservedSegments = UnservedSegmentsFixture.unservedSegments();
     var producerLifecycle =
         ProducerLifecycleService.builder()
@@ -222,10 +214,8 @@ class HlsCopySeekSmokeTest {
             .properties(properties)
             .runtimeRegistry(sessionRegistry)
             .sessionMutex(new MutexFactory<>())
-            .jobAttemptPauser(jobAttemptPauser)
             .build();
-    workerFixture.creditUploadsTo(
-        new MediaSegmentPublicationListener(sessionRegistry, jobAttemptPauser));
+    workerFixture.creditUploadsTo(new MediaSegmentPublicationListener(sessionRegistry));
     progressListener = new JobAttemptProgressListener(producerLifecycle);
     coordinator =
         SegmentDeliveryCoordinator.builder()

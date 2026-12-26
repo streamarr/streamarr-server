@@ -2,36 +2,14 @@ package com.streamarr.server.services.streaming.remote;
 
 import com.streamarr.server.domain.streaming.ExecutionTargetId;
 import com.streamarr.server.domain.streaming.StreamSessionRegistration;
-import com.streamarr.server.services.streaming.LeftVariantStop;
-import io.micrometer.core.instrument.Counter;
-import io.micrometer.core.instrument.MeterRegistry;
-import java.time.Duration;
-import java.util.Map;
 import java.util.Optional;
-import java.util.Set;
 import java.util.UUID;
+import lombok.RequiredArgsConstructor;
 
+@RequiredArgsConstructor
 final class PlaybackControl {
-  private static final String YIELD_COMMANDS_METRIC = "streamarr.streaming.seek_yield_commands";
-  private static final String HOLD_BACK_COMMANDS_METRIC = "streamarr.streaming.hold_back_commands";
-  private final Counter yieldCommands;
-  private final Counter holdBackCommands;
   private final LiveWorkerConnectionRegistry registry;
   private final JobAttempts jobAttempts;
-
-  PlaybackControl(
-      LiveWorkerConnectionRegistry registry, JobAttempts jobAttempts, MeterRegistry meterRegistry) {
-    this.registry = registry;
-    this.jobAttempts = jobAttempts;
-    yieldCommands =
-        Counter.builder(YIELD_COMMANDS_METRIC)
-            .description("Yield-to-seek commands that reached a worker's session stream")
-            .register(meterRegistry);
-    holdBackCommands =
-        Counter.builder(HOLD_BACK_COMMANDS_METRIC)
-            .description("Hold-back commands that reached a worker's session stream")
-            .register(meterRegistry);
-  }
 
   boolean stopVariant(StreamSessionRegistration registration, String variantLabel, UUID attemptId) {
     // A stop can find the attempt from reservation through send. Before reservation it returns
@@ -43,15 +21,6 @@ final class PlaybackControl {
         .orElse(false);
   }
 
-  boolean stopLeftVariant(LeftVariantStop stop) {
-    var registration = stop.registration();
-    jobAttempts
-        .assignment(registration, stop.leftLabel(), stop.attemptId())
-        .filter(attempt -> registry.isCurrent(attempt.route))
-        .ifPresent(attempt -> jobAttempts.tryStopIf(attempt, stop.roomStillNeeded()));
-    return !isRunning(registration, stop.leftLabel());
-  }
-
   void stopStreamSession(StreamSessionRegistration registration) {
     registry.stopStreamSession(registration);
   }
@@ -60,24 +29,6 @@ final class PlaybackControl {
     return registry.all().stream()
         .filter(connection -> connection.executionTargetId().equals(target))
         .anyMatch(connection -> connection.choosesPausesAndMakesRoom);
-  }
-
-  void yieldToSeek(ExecutionTargetId target, Set<UUID> jobAttemptIds, Duration holdLimit) {
-    for (var connection : registry.all()) {
-      if (connection.executionTargetId().equals(target)
-          && connection.commands.yieldToSeek(jobAttemptIds, holdLimit)) {
-        yieldCommands.increment();
-      }
-    }
-  }
-
-  void holdBack(ExecutionTargetId target, Map<UUID, Duration> releaseAfterByJobAttempt) {
-    for (var connection : registry.all()) {
-      if (connection.executionTargetId().equals(target)
-          && connection.commands.holdBack(releaseAfterByJobAttempt)) {
-        holdBackCommands.increment();
-      }
-    }
   }
 
   void stopStreamSessionAndForgetFailures(StreamSessionRegistration registration) {

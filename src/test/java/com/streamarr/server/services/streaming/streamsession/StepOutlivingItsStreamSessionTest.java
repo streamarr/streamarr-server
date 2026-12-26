@@ -119,15 +119,14 @@ class StepOutlivingItsStreamSessionTest {
         return session;
       }
     },
-    STOPS_ITS_LEFT_VARIANT {
+    STOPS_ITS_LEFT_VARIANT_FOR_THE_REQUESTED_ONE {
       @Override
       StreamSession outlive(StepOutlivingItsStreamSessionTest test) {
-        test.workers.limitJobSlots(2);
+        test.workers.limitJobSlots(1);
         var session = test.started(defaultLadderSessionBuilder().build());
-        test.switchFrom480pTo1080p(session);
+        test.lifecycle.completeVariantSwitch(test.request(session, "480p", "480p/segment0.m4s"));
         test.workers.duringNextStop(test.endOf(session));
-        test.lifecycle.stopLeftVariantOfAnotherStreamSession(
-            UUID.randomUUID(), session.getTranscodeDecision());
+        test.request(session, "1080p", "1080p/segment1.m4s");
         return session;
       }
     },

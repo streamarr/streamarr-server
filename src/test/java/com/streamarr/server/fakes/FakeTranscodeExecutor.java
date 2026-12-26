@@ -3,20 +3,20 @@ package com.streamarr.server.fakes;
 import com.streamarr.server.domain.streaming.EncoderBackend;
 import com.streamarr.server.domain.streaming.EncoderInventory;
 import com.streamarr.server.domain.streaming.ExecutionTargetId;
+import com.streamarr.server.domain.streaming.PreemptionPolicy;
 import com.streamarr.server.domain.streaming.StreamSessionRegistration;
 import com.streamarr.server.domain.streaming.TranscodeDecision;
 import com.streamarr.server.domain.streaming.TranscodeFailure;
 import com.streamarr.server.domain.streaming.TranscodeHandle;
 import com.streamarr.server.domain.streaming.TranscodeRequest;
 import com.streamarr.server.domain.streaming.TranscodeStatus;
+import com.streamarr.server.domain.streaming.ViewerStatus;
 import com.streamarr.server.domain.streaming.ViewerStatusSource;
 import com.streamarr.server.domain.streaming.WorkerVerifiedEncoder;
 import com.streamarr.server.exceptions.NoFreeJobSlotException;
 import com.streamarr.server.exceptions.TranscodeException;
 import com.streamarr.server.services.streaming.ConnectedWorkers;
 import com.streamarr.server.services.streaming.JobAttemptControl;
-import com.streamarr.server.services.streaming.JobAttemptPauseCommands;
-import com.streamarr.server.services.streaming.LeftVariantStop;
 import com.streamarr.server.services.streaming.StartRefusal;
 import com.streamarr.server.services.streaming.TargetedStart;
 import com.streamarr.server.services.streaming.VariantRequirements;
@@ -24,7 +24,6 @@ import com.streamarr.server.services.streaming.WorkerVerifiedCodecFamilies;
 import com.streamarr.server.services.streaming.decision.WorkerVideoCopySupport;
 import com.streamarr.server.services.streaming.delivery.HeldSegmentRequests;
 import io.micrometer.core.instrument.simple.SimpleMeterRegistry;
-import java.time.Duration;
 import java.util.ArrayList;
 import java.util.Collection;
 import java.util.Collections;
@@ -45,8 +44,7 @@ import java.util.function.Predicate;
 import java.util.stream.Collectors;
 import java.util.stream.Stream;
 
-public class FakeTranscodeExecutor
-    implements ConnectedWorkers, JobAttemptControl, JobAttemptPauseCommands {
+public class FakeTranscodeExecutor implements ConnectedWorkers, JobAttemptControl {
 
   private static final long OBSERVATION_TIMEOUT_SECONDS = 5;
   private static final UUID CONNECTED_WORKER_ID = UUID.randomUUID();
@@ -79,8 +77,7 @@ public class FakeTranscodeExecutor
   private final List<ExecutionTargetId> startedTargets =
       Collections.synchronizedList(new ArrayList<>());
   private final List<String> stoppedVariants = Collections.synchronizedList(new ArrayList<>());
-  private final List<Yield> yields = Collections.synchronizedList(new ArrayList<>());
-  private final List<HeldBack> holdBacks = Collections.synchronizedList(new ArrayList<>());
+  private final Map<UUID, List<ViewerStatus>> viewerStatuses = new ConcurrentHashMap<>();
   private final Set<ExecutionTargetId> refusingTargets = ConcurrentHashMap.newKeySet();
   private final Set<ExecutionTargetId> failingNextSends = ConcurrentHashMap.newKeySet();
   private Set<ExecutionTargetId> executionTargets =
@@ -105,20 +102,20 @@ public class FakeTranscodeExecutor
   private final Map<ExecutionTargetId, Integer> copiesByTarget = new ConcurrentHashMap<>();
   private final Set<ExecutionTargetId> targetsWithoutAudioRenditions =
       ConcurrentHashMap.newKeySet();
-  private final Map<UUID, RefusedStart> refusedCopyStarts = new ConcurrentHashMap<>();
   private final Map<ExecutionTargetId, Integer> encodesByTarget = new ConcurrentHashMap<>();
-  private final Map<UUID, RefusedStart> refusedEncodeStarts = new ConcurrentHashMap<>();
+  private final Map<UUID, RefusedStart> startsRefusedAsFull = new ConcurrentHashMap<>();
   private final Map<String, Integer> encodeSlotsByVideoCodecFamily =
       new ConcurrentHashMap<>(unboundedEncodeSlots(Set.of("h264", "hevc", "av1")));
   private Set<String> hardwareEncodableVideoCodecFamilies = Set.of();
   private boolean healthy = true;
-  private boolean makesRoom;
-  private final AtomicReference<Runnable> beforeNextRunningExecutionTargetRead =
-      new AtomicReference<>();
+  private final Set<ExecutionTargetId> targetsAskedForRoom = ConcurrentHashMap.newKeySet();
+  private final Set<ExecutionTargetId> targetsThatMakeRoom = ConcurrentHashMap.newKeySet();
   private final AtomicReference<Runnable> beforeNextTerminalFailureRead = new AtomicReference<>();
   private final AtomicReference<Runnable> beforeNextDecisionEncoderRead = new AtomicReference<>();
+  private final AtomicReference<Runnable> beforeNextSlotCount = new AtomicReference<>();
+  private final AtomicReference<Runnable> beforeNextStart = new AtomicReference<>();
   private final AtomicReference<Runnable> duringNextStreamSessionEnd = new AtomicReference<>();
-  private final AtomicReference<RuntimeException> nextYieldFailure = new AtomicReference<>();
+  private final AtomicReference<RuntimeException> nextViewerStatusFailure = new AtomicReference<>();
   private final AtomicReference<WorkerChange> workerChangeAroundNextVerifiedFamiliesRead =
       new AtomicReference<>();
   private volatile List<WorkerVerifiedCodecFamilies> listedWorkers;
@@ -128,6 +125,7 @@ public class FakeTranscodeExecutor
 
   @Override
   public TranscodeHandle start(TranscodeRequest request) {
+    Optional.ofNullable(beforeNextStart.getAndSet(null)).ifPresent(Runnable::run);
     if (failUntargetedStarts) {
       throw new TranscodeException("No connected transcode worker can run this variant");
     }
@@ -151,7 +149,38 @@ public class FakeTranscodeExecutor
 
   @Override
   public void sendViewerStatus(UUID jobAttemptId, ViewerStatusSource source) {
-    // Its workers do not use the viewer's status.
+    Optional.ofNullable(nextViewerStatusFailure.getAndSet(null))
+        .ifPresent(failure -> {
+          throw failure;
+        });
+    if (running.containsValue(jobAttemptId)) {
+      tellViewerStatus(jobAttemptId, source);
+    }
+  }
+
+  private void tellViewerStatus(UUID jobAttemptId, ViewerStatusSource source) {
+    viewerStatuses.compute(
+        jobAttemptId,
+        (_, told) ->
+            Stream.concat(
+                    Stream.ofNullable(told).flatMap(List::stream),
+                    source.takeUpdateFor(jobAttemptId).stream())
+                .toList());
+  }
+
+  /** What the workers know of the job attempt's viewer. A job attempt's start tells it first. */
+  public ViewerStatus viewerStatus(UUID jobAttemptId) {
+    return viewerStatuses(jobAttemptId).getLast();
+  }
+
+  /** Every viewer status that the job attempt's worker got, oldest first. */
+  public List<ViewerStatus> viewerStatuses(UUID jobAttemptId) {
+    return viewerStatuses.getOrDefault(jobAttemptId, List.of());
+  }
+
+  /** Fails the next viewer status once, before any worker gets it. */
+  public void failNextViewerStatus(RuntimeException failure) {
+    nextViewerStatusFailure.set(failure);
   }
 
   // The first target, in failover order, that runs the pinned encoder or advertises an encoder the
@@ -226,12 +255,8 @@ public class FakeTranscodeExecutor
       return new TargetedStart.Refused(StartRefusal.INCOMPATIBLE);
     }
 
-    if (!encodesVideo(request.transcodeDecision()) && holdsNoMoreCopies(runningTarget)) {
-      return new TargetedStart.Accepted(refuseCopyStart(request, runningTarget.orElseThrow()));
-    }
-
-    if (encodesVideo(request.transcodeDecision()) && runsItsMaximumEncodes(runningTarget)) {
-      return new TargetedStart.Accepted(refuseEncodeStart(request, runningTarget.orElseThrow()));
+    if (reachedItsMaximumFor(request, runningTarget) && !makesRoomFor(request, runningTarget)) {
+      return new TargetedStart.Accepted(refuseAsFull(request, runningTarget.orElseThrow()));
     }
 
     if (!tryTakeJobSlot(runningTarget, request)) {
@@ -241,6 +266,7 @@ public class FakeTranscodeExecutor
     }
 
     started.add(new ProcessKey(request.registration().streamSessionId(), request.variantLabel()));
+    tellViewerStatus(request.attemptId(), request.viewerStatusSource());
     startedRequests.add(request);
     var handle =
         new TranscodeHandle(
@@ -249,20 +275,17 @@ public class FakeTranscodeExecutor
     return new TargetedStart.Accepted(handle);
   }
 
-  // The worker accepts the job, then reports that it failed to start. The job attempt never runs,
+  private boolean reachedItsMaximumFor(
+      TranscodeRequest request, Optional<ExecutionTargetId> target) {
+    return encodesVideo(request.transcodeDecision())
+        ? runsItsMaximumEncodes(target)
+        : holdsNoMoreCopies(target);
+  }
+
+  // The worker accepts the job, then reports that it runs its maximum. The job attempt never runs,
   // and its end wakes the requests held on the variant.
-  private TranscodeHandle refuseCopyStart(TranscodeRequest request, ExecutionTargetId target) {
-    return refuseStart(request, target, refusedCopyStarts);
-  }
-
-  // As for a copy, but the worker reports that it already runs its maximum number of encodes.
-  private TranscodeHandle refuseEncodeStart(TranscodeRequest request, ExecutionTargetId target) {
-    return refuseStart(request, target, refusedEncodeStarts);
-  }
-
-  private TranscodeHandle refuseStart(
-      TranscodeRequest request, ExecutionTargetId target, Map<UUID, RefusedStart> refusals) {
-    refusals.put(request.attemptId(), new RefusedStart(request.registration(), target));
+  private TranscodeHandle refuseAsFull(TranscodeRequest request, ExecutionTargetId target) {
+    startsRefusedAsFull.put(request.attemptId(), new RefusedStart(request.registration(), target));
     heldRequests.wakeVariant(request.registration(), request.variantLabel());
     signalObservation();
     return new TranscodeHandle(
@@ -299,19 +322,11 @@ public class FakeTranscodeExecutor
 
   /**
    * The target's worker holds this many running copies. It accepts a copy beyond them, then reports
-   * that the copy failed to start, as a worker at its copy cap does: the job attempt never runs,
-   * and {@link #refusedCopyStart} names the target. A target left unset holds any number of copies.
+   * its full copy cap: the job attempt never runs, and {@link #takeStartRefusedAsFull} names the
+   * target once. A target left unset holds any number of copies.
    */
   public void limitCopies(ExecutionTargetId target, int copies) {
     copiesByTarget.put(target, copies);
-  }
-
-  @Override
-  public Optional<ExecutionTargetId> refusedCopyStart(
-      StreamSessionRegistration registration, UUID jobAttemptId) {
-    return Optional.ofNullable(refusedCopyStarts.get(jobAttemptId))
-        .filter(refused -> refused.registration().equals(registration))
-        .map(RefusedStart::target);
   }
 
   /**
@@ -326,9 +341,9 @@ public class FakeTranscodeExecutor
   @Override
   public Optional<ExecutionTargetId> takeStartRefusedAsFull(
       StreamSessionRegistration registration, UUID jobAttemptId) {
-    return Optional.ofNullable(refusedEncodeStarts.get(jobAttemptId))
+    return Optional.ofNullable(startsRefusedAsFull.get(jobAttemptId))
         .filter(refused -> refused.registration().equals(registration))
-        .filter(refused -> refusedEncodeStarts.remove(jobAttemptId, refused))
+        .filter(refused -> startsRefusedAsFull.remove(jobAttemptId, refused))
         .map(RefusedStart::target);
   }
 
@@ -365,8 +380,7 @@ public class FakeTranscodeExecutor
     } finally {
       terminalFailures.remove(registration);
       hardwareEncoderFailures.removeIf(failed -> failed.registration().equals(registration));
-      refusedCopyStarts.values().removeIf(refused -> refused.registration().equals(registration));
-      refusedEncodeStarts.values().removeIf(refused -> refused.registration().equals(registration));
+      startsRefusedAsFull.values().removeIf(refused -> refused.registration().equals(registration));
     }
   }
 
@@ -391,56 +405,6 @@ public class FakeTranscodeExecutor
     end(variant);
     stoppedVariants.add(sessionId + "/" + variantLabel);
   }
-
-  @Override
-  public boolean stopLeftVariant(LeftVariantStop stop) {
-    var registration = stop.registration();
-    if (stop.roomStillNeeded().getAsBoolean()) {
-      stopVariant(registration, stop.leftLabel(), stop.attemptId());
-    }
-
-    return !running.containsKey(new RunningVariant(registration, stop.leftLabel()));
-  }
-
-  /** Records each yield, in the order the executor received them. */
-  @Override
-  public void yieldToSeek(ExecutionTargetId target, Set<UUID> jobAttemptIds, Duration holdLimit) {
-    var failure = nextYieldFailure.getAndSet(null);
-    if (failure != null) {
-      throw failure;
-    }
-
-    yields.add(new Yield(target, Set.copyOf(jobAttemptIds), holdLimit));
-  }
-
-  /** Fails the next yield to a seek once, before this executor receives it. */
-  public void failNextYield(RuntimeException failure) {
-    nextYieldFailure.set(failure);
-  }
-
-  /** Every yield to a seek that this executor received, oldest first. */
-  public List<Yield> yields() {
-    synchronized (yields) {
-      return List.copyOf(yields);
-    }
-  }
-
-  public record Yield(ExecutionTargetId target, Set<UUID> jobAttemptIds, Duration holdLimit) {}
-
-  /** Records each hold-back, in the order the executor received them. */
-  @Override
-  public void holdBack(ExecutionTargetId target, Map<UUID, Duration> releaseAfterByJobAttempt) {
-    holdBacks.add(new HeldBack(target, Map.copyOf(releaseAfterByJobAttempt)));
-  }
-
-  /** Every hold-back that this executor received, oldest first. */
-  public List<HeldBack> holdBacks() {
-    synchronized (holdBacks) {
-      return List.copyOf(holdBacks);
-    }
-  }
-
-  public record HeldBack(ExecutionTargetId target, Map<UUID, Duration> releaseAfterByJobAttempt) {}
 
   /**
    * The requests held until this executor's job attempts store their segments. Like the worker
@@ -535,11 +499,6 @@ public class FakeTranscodeExecutor
   @Override
   public Optional<ExecutionTargetId> runningExecutionTarget(
       StreamSessionRegistration registration, String variantLabel) {
-    var before = beforeNextRunningExecutionTargetRead.getAndSet(null);
-    if (before != null) {
-      before.run();
-    }
-
     return Optional.ofNullable(runningTargets.get(new RunningVariant(registration, variantLabel)));
   }
 
@@ -551,7 +510,7 @@ public class FakeTranscodeExecutor
 
   @Override
   public boolean choosesPausesAndMakesRoom(ExecutionTargetId target) {
-    return makesRoom;
+    return targetsAskedForRoom.contains(target);
   }
 
   /**
@@ -683,6 +642,7 @@ public class FakeTranscodeExecutor
 
   @Override
   public int availableSlots(VariantRequirements requirements) {
+    Optional.ofNullable(beforeNextSlotCount.getAndSet(null)).ifPresent(Runnable::run);
     var decision = requirements.decision();
     var pin = requirements.pinnedEncoder();
     var targets = executionTargets(requirements);
@@ -768,8 +728,7 @@ public class FakeTranscodeExecutor
   private synchronized boolean tryTakeJobSlot(
       Optional<ExecutionTargetId> runningTarget, TranscodeRequest request) {
     var copiesVideo = !encodesVideo(request.transcodeDecision());
-    if (!copiesVideo
-        && (freeJobSlots() <= 0 || runningTarget.filter(t -> freeJobSlotsOn(t) <= 0).isPresent())) {
+    if (!copiesVideo && isFull(runningTarget) && !makesRoomFor(request, runningTarget)) {
       return false;
     }
 
@@ -784,6 +743,15 @@ public class FakeTranscodeExecutor
     runningTarget.ifPresentOrElse(
         target -> runningTargets.put(variant, target), () -> runningTargets.remove(variant));
     return true;
+  }
+
+  private boolean isFull(Optional<ExecutionTargetId> target) {
+    return freeJobSlots() <= 0 || target.filter(full -> freeJobSlotsOn(full) <= 0).isPresent();
+  }
+
+  private boolean makesRoomFor(TranscodeRequest request, Optional<ExecutionTargetId> target) {
+    return request.preemptionPolicy() == PreemptionPolicy.LEFT_VARIANT
+        && target.filter(targetsThatMakeRoom::contains).isPresent();
   }
 
   @Override
@@ -951,9 +919,22 @@ public class FakeTranscodeExecutor
     return encoders(scope, target -> canRun(target, decision));
   }
 
-  /** Every worker that is full stops a left variant itself when a start allows it (ADR 0137). */
-  public void makeRoomOnFullWorkers() {
-    makesRoom = true;
+  /**
+   * The targets' workers make room themselves (ADR 0137): a start that allows it runs there
+   * although the target is full, as when the worker stops another server instance's left variant
+   * for it.
+   */
+  public void makeRoomOn(ExecutionTargetId... targets) {
+    targetsAskedForRoom.addAll(List.of(targets));
+    targetsThatMakeRoom.addAll(List.of(targets));
+  }
+
+  /**
+   * The targets' workers can make room themselves, but have no left variant to stop. The server
+   * asks them, and each refuses the start while it is full.
+   */
+  public void refuseRoomOn(ExecutionTargetId... targets) {
+    targetsAskedForRoom.addAll(List.of(targets));
   }
 
   /**
@@ -964,17 +945,34 @@ public class FakeTranscodeExecutor
     beforeNextDecisionEncoderRead.set(action);
   }
 
+  /** Runs the action just before the free job slots for a decision are counted the next time. */
+  public void runBeforeNextSlotCount(Runnable action) {
+    beforeNextSlotCount.set(action);
+  }
+
+  /** Runs the action just before the next start on no named target looks for a free job slot. */
+  public void runBeforeNextStart(Runnable action) {
+    beforeNextStart.set(action);
+  }
+
   private EncoderInventory encoders(
       EncoderInventory.Scope scope, Predicate<ExecutionTargetId> runsTheJob) {
-    if (scope == EncoderInventory.Scope.MAKES_ROOM && !makesRoom) {
+    if (scope == EncoderInventory.Scope.MAKES_ROOM && targetsAskedForRoom.isEmpty()) {
       return new EncoderInventory(List.of(), List.of());
     }
 
-    var verified = scope != EncoderInventory.Scope.FREE_NOW;
-    Predicate<ExecutionTargetId> included = target -> verified || freeJobSlotsOn(target) > 0;
-    var families = verified ? verifiedVideoCodecFamilies() : familiesWithFreeSlots();
+    Predicate<ExecutionTargetId> included =
+        switch (scope) {
+          case VERIFIED -> _ -> true;
+          case FREE_NOW -> target -> freeJobSlotsOn(target) > 0;
+          case MAKES_ROOM -> targetsAskedForRoom::contains;
+        };
+    var families =
+        scope == EncoderInventory.Scope.FREE_NOW
+            ? familiesWithFreeSlots()
+            : verifiedVideoCodecFamilies();
     var implicit = new LinkedHashSet<>(families);
-    advertisedEncoders(encodersByTarget, included)
+    advertisedEncoders(encodersByTarget, _ -> true)
         .forEach(encoder -> implicit.remove(encoder.backend().codecFamily()));
     var advertised =
         advertisedEncoders(encodersByTarget, included.and(runsTheJob)).stream()
@@ -1004,14 +1002,6 @@ public class FakeTranscodeExecutor
         .filter(targets)
         .flatMap(target -> encoders.getOrDefault(target, Map.of()).values().stream())
         .toList();
-  }
-
-  /**
-   * Runs the action just before the next running execution target read, as another stream session's
-   * dispatch would make that read wait.
-   */
-  public void runBeforeNextRunningExecutionTargetRead(Runnable action) {
-    beforeNextRunningExecutionTargetRead.set(action);
   }
 
   /** Changes the connected workers just before and just after the next verified families read. */
@@ -1147,8 +1137,9 @@ public class FakeTranscodeExecutor
     stopCounts.clear();
     startedRequests.clear();
     startedTargets.clear();
-    refusedCopyStarts.clear();
-    refusedEncodeStarts.clear();
+    startsRefusedAsFull.clear();
+    targetsAskedForRoom.clear();
+    targetsThatMakeRoom.clear();
     encodersByTarget.clear();
     softwareEncodersByTarget.clear();
     encodableVideoCodecFamiliesByTarget.clear();

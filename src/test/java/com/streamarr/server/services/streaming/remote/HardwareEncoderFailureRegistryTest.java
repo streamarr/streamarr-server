@@ -22,6 +22,7 @@ import com.streamarr.server.domain.streaming.StreamSessionRegistration;
 import com.streamarr.server.domain.streaming.WorkerVerifiedEncoder;
 import com.streamarr.server.fakes.CapturingEventPublisher;
 import com.streamarr.server.fixtures.StreamSessionFixture;
+import com.streamarr.server.services.streaming.VariantWakes;
 import com.streamarr.server.services.streaming.events.HardwareEncoderFailedEvent;
 import com.streamarr.server.support.BoundedTask;
 import com.streamarr.transcode.v1.EstablishWorkerSessionResponse;
@@ -755,15 +756,15 @@ class HardwareEncoderFailureRegistryTest {
     worker.reportVideoEncoders(VideoEncodersChanged.newBuilder().addVideoEncoders(LIBX264).build());
     var requests = sessions.heldSegmentRequests();
     var reconnecting = new CompletableFuture<BoundedTask<ReportingWorker>>();
-    onStop.set(_ -> {
-      assertThat(sessions.hasHardwareEncoderFailed(registration, "720p")).isTrue();
-      var reconnect =
-          BoundedTask.start(() -> ReportingWorker.connect(listener, nvencWorker(workerId, 1)));
-      await().atMost(BOUND).until(() -> !requests.holdsRequestsOn(registration, "720p"));
-      reconnecting.complete(reconnect);
-    });
 
-    try (var _ = requests.nextWake(registration, "720p")) {
+    try (var wake = requests.nextWake(registration, "720p")) {
+      onStop.set(_ -> {
+        assertThat(sessions.hasHardwareEncoderFailed(registration, "720p")).isTrue();
+        var reconnect =
+            BoundedTask.start(() -> ReportingWorker.connect(listener, nvencWorker(workerId, 1)));
+        assertFires(wake);
+        reconnecting.complete(reconnect);
+      });
       worker.reportStarted(startedOn(dispatched.job(), LIBX264));
     }
 
@@ -777,6 +778,15 @@ class HardwareEncoderFailureRegistryTest {
                 .jobAttemptId(fromProto(dispatched.job().getJobAttemptId()))
                 .variantLabel("720p")
                 .build());
+  }
+
+  private static void assertFires(VariantWakes.Wake wake) {
+    try {
+      assertThat(wake.await(BOUND)).as("the reconnect wakes the request").isTrue();
+    } catch (InterruptedException interrupted) {
+      Thread.currentThread().interrupt();
+      throw new AssertionError("Interrupted before the wake fired", interrupted);
+    }
   }
 
   private static JobAttemptStarted startedOn(VariantJob job, WorkerVerifiedVideoEncoder encoder) {

@@ -72,6 +72,22 @@ class StreamingPropertiesTest {
         .run(context -> assertThat(context).hasNotFailed());
   }
 
+  // Each worker decides its own pauses, so the server reads no pause setting (ADR 0137).
+  @ParameterizedTest
+  @ValueSource(
+      strings = {
+        "seek-priority-hold-limit",
+        "seek-priority-position-margin",
+        "hold-back-high-water",
+        "hold-back-low-water"
+      })
+  @DisplayName("Should start when a deployment still sets a removed pause setting")
+  void shouldStartWhenADeploymentStillSetsARemovedPauseSetting(String setting) {
+    CONTEXT_RUNNER
+        .withPropertyValues("streaming." + setting + "=-1s")
+        .run(context -> assertThat(context).hasNotFailed());
+  }
+
   @ParameterizedTest
   @ValueSource(longs = {0, -1})
   @DisplayName("Should reject target segment duration when not positive")
@@ -114,88 +130,6 @@ class StreamingPropertiesTest {
     assertThatThrownBy(builder::build)
         .isInstanceOf(IllegalArgumentException.class)
         .hasMessageContaining("streaming.probe-wait-limit");
-  }
-
-  @Test
-  @DisplayName(
-      "Should default the seek priority margin and hold limit to one 3 second slot when unset")
-  void shouldDefaultTheSeekPriorityMarginAndHoldLimitToOne3SecondSlotWhenUnset() {
-    var properties = StreamingProperties.builder().build();
-
-    assertThat(properties.seekPriorityPositionMargin()).isEqualTo(Duration.ofSeconds(3));
-    assertThat(properties.seekPriorityHoldLimit()).isEqualTo(Duration.ofSeconds(3));
-  }
-
-  @Test
-  @DisplayName("Should reject the seek priority position margin when negative")
-  void shouldRejectTheSeekPriorityPositionMarginWhenNegative() {
-    var builder = StreamingProperties.builder().seekPriorityPositionMargin(Duration.ofSeconds(-1));
-
-    assertThatThrownBy(builder::build)
-        .isInstanceOf(IllegalArgumentException.class)
-        .hasMessageContaining("streaming.seek-priority-position-margin");
-  }
-
-  @ParameterizedTest
-  @ValueSource(longs = {0, -1})
-  @DisplayName("Should reject the seek priority hold limit when not positive")
-  void shouldRejectTheSeekPriorityHoldLimitWhenNotPositive(long seconds) {
-    var builder = StreamingProperties.builder().seekPriorityHoldLimit(Duration.ofSeconds(seconds));
-
-    assertThatThrownBy(builder::build)
-        .isInstanceOf(IllegalArgumentException.class)
-        .hasMessageContaining("streaming.seek-priority-hold-limit");
-  }
-
-  @Test
-  @DisplayName(
-      "Should reject the hold-back low-water mark when it does not cover a target segment, the seek"
-          + " priority hold limit and the position margin")
-  void shouldRejectTheHoldBackLowWaterMarkWhenItDoesNotCoverATargetSegmentAndTheSeekMargins() {
-    var builder =
-        StreamingProperties.builder()
-            .targetSegmentDuration(Duration.ofSeconds(60))
-            .holdBackHighWater(Duration.ofSeconds(90));
-
-    assertThatThrownBy(builder::build)
-        .isInstanceOf(IllegalArgumentException.class)
-        .hasMessageContaining("streaming.hold-back-low-water");
-  }
-
-  @Test
-  @DisplayName(
-      "Should default the hold-back marks to 60 seconds high and 30 seconds low when unset")
-  void shouldDefaultTheHoldBackMarksTo60SecondsHighAnd30SecondsLowWhenUnset() {
-    var properties = StreamingProperties.builder().build();
-
-    assertThat(properties.holdBackHighWater()).isEqualTo(Duration.ofSeconds(60));
-    assertThat(properties.holdBackLowWater()).isEqualTo(Duration.ofSeconds(30));
-  }
-
-  @ParameterizedTest
-  @ValueSource(longs = {0, -1})
-  @DisplayName("Should reject the hold-back low-water mark when not positive")
-  void shouldRejectTheHoldBackLowWaterMarkWhenNotPositive(long seconds) {
-    var builder = StreamingProperties.builder().holdBackLowWater(Duration.ofSeconds(seconds));
-
-    assertThatThrownBy(builder::build)
-        .isInstanceOf(IllegalArgumentException.class)
-        .hasMessageContaining("streaming.hold-back-low-water");
-  }
-
-  @ParameterizedTest
-  @ValueSource(longs = {30, 20})
-  @DisplayName(
-      "Should reject the hold-back high-water mark when it does not exceed the low-water mark")
-  void shouldRejectTheHoldBackHighWaterMarkWhenItDoesNotExceedTheLowWaterMark(long seconds) {
-    var builder =
-        StreamingProperties.builder()
-            .holdBackHighWater(Duration.ofSeconds(seconds))
-            .holdBackLowWater(Duration.ofSeconds(30));
-
-    assertThatThrownBy(builder::build)
-        .isInstanceOf(IllegalArgumentException.class)
-        .hasMessageContaining("streaming.hold-back-high-water");
   }
 
   @Test

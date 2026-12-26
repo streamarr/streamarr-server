@@ -317,40 +317,31 @@ class WorkerSessionServerIT {
 
     @Test
     @DisplayName(
-        "Should stop the publishing job attempt and send seek and hold commands to another worker"
-            + " when its publication is paused")
-    void shouldStopTheJobAttemptAndSendSeekAndHoldCommandsWhenItsPublicationIsPaused()
+        "Should stop the publishing job attempt and another worker's job attempt when its"
+            + " publication is paused")
+    void shouldStopThePublishingJobAttemptAndAnotherWorkersWhenItsPublicationIsPaused()
         throws Exception {
       var other = variantJob();
       assertDeliveredToSecondWorker(other);
-      var attempt = fromProto(other.getJobAttemptId());
-      var stop =
-          new FutureTask<>(() ->
-              sessions.stopVariant(
-                  reg(fromProto(publishing.getStreamSessionId())),
-                  publishing.getVariant().getVariantLabel(),
-                  fromProto(publishing.getJobAttemptId())));
-      var commands =
-          new FutureTask<>(
-              () -> {
-                sessions.yieldToSeek(free, Set.of(attempt), Duration.ofSeconds(3));
-                sessions.holdBack(free, Map.of(attempt, Duration.ofSeconds(3)));
-              },
-              null);
 
-      assertThat(started(stop).get(5, TimeUnit.SECONDS)).isTrue();
-      started(commands).get(5, TimeUnit.SECONDS);
+      assertThat(started(stop(publishing)).get(5, TimeUnit.SECONDS)).isTrue();
+      assertThat(started(stop(other)).get(5, TimeUnit.SECONDS)).isTrue();
 
       assertThat(first.nextResponse().getStopVariant().getJobAttemptId())
           .isEqualTo(publishing.getJobAttemptId());
-      assertThat(List.of(second.nextResponse(), second.nextResponse()))
-          .extracting(EstablishWorkerSessionResponse::getCommandCase)
-          .containsExactly(
-              EstablishWorkerSessionResponse.CommandCase.YIELD_TO_SEEK,
-              EstablishWorkerSessionResponse.CommandCase.HOLD_BACK);
+      assertThat(second.nextResponse().getStopVariant().getJobAttemptId())
+          .isEqualTo(other.getJobAttemptId());
       assertThat(upload).isNotDone();
       store.release.countDown();
       upload.get(5, TimeUnit.SECONDS);
+    }
+
+    private FutureTask<Boolean> stop(VariantJob job) {
+      return new FutureTask<>(() ->
+          sessions.stopVariant(
+              reg(fromProto(job.getStreamSessionId())),
+              job.getVariant().getVariantLabel(),
+              fromProto(job.getJobAttemptId())));
     }
 
     @Test

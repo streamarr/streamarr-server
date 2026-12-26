@@ -15,6 +15,7 @@ import com.streamarr.server.services.streaming.remote.StartedJobAttempts.Started
 import com.streamarr.server.support.BoundedTask;
 import com.streamarr.transcode.v1.VariantJob;
 import java.time.Duration;
+import java.time.Instant;
 import java.util.List;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Tag;
@@ -58,14 +59,16 @@ class SecondStartTest {
     }
   }
 
-  @Test
+  @ParameterizedTest
+  @ValueSource(strings = {"segment0.m4s", "init.mp4"})
   @DisplayName("Should ask a worker to make room for a copy when every worker has refused the copy")
-  void shouldAskAWorkerToMakeRoomForACopyWhenEveryWorkerHasRefusedTheCopy() throws Exception {
+  void shouldAskAWorkerToMakeRoomForACopyWhenEveryWorkerHasRefusedTheCopy(String firstRequest)
+      throws Exception {
     var starts =
         new StartedJobAttempts(
             playback.connectWorkerChoosingPauses(1), playback.connectWorkerChoosingPauses(1));
     var session = playback.watchingACopy();
-    try (var request = playback.requestingTheCopy(session, "segment0.m4s")) {
+    try (var request = playback.requestingTheCopy(session, firstRequest)) {
       var first = starts.next();
       first.refuseCopy();
       var second = starts.next();
@@ -83,8 +86,54 @@ class SecondStartTest {
               PREEMPTION_POLICY_LEFT_VARIANT);
       assertThat(second.worker()).isNotSameAs(first.worker());
       assertThat(fourth.worker()).isNotSameAs(third.worker());
-      fourth.store("segment0.m4s");
+      fourth.store(firstRequest);
       assertThat(request.await(BOUND)).isInstanceOf(SegmentDelivery.Ready.class);
+    }
+  }
+
+  @Test
+  @DisplayName(
+      "Should ask a worker once to make room for a copy when several requests wait for the copy")
+  void shouldAskAWorkerOnceToMakeRoomForACopyWhenSeveralRequestsWaitForTheCopy() throws Exception {
+    var starts = new StartedJobAttempts(playback.connectWorkerChoosingPauses(1));
+    var session = playback.watchingACopy();
+    try (var first = playback.requestingTheCopy(session, "segment0.m4s");
+        var second = playback.requestingTheCopy(session, "segment0.m4s")) {
+      playback.forgetWait(first);
+      playback.forgetWait(second);
+      starts.next().refuseCopy();
+      var asked = starts.next();
+      playback.awaitWaiting(first);
+      playback.awaitWaiting(second);
+      try (var third = playback.requestingTheCopy(session, "segment1.m4s")) {
+        asked.store("segment0.m4s");
+        asked.store("segment1.m4s");
+
+        assertThat(asked.preemptionPolicy()).isEqualTo(PREEMPTION_POLICY_LEFT_VARIANT);
+        assertThat(first.await(BOUND)).isInstanceOf(SegmentDelivery.Ready.class);
+        assertThat(second.await(BOUND)).isInstanceOf(SegmentDelivery.Ready.class);
+        assertThat(third.await(BOUND)).isInstanceOf(SegmentDelivery.Ready.class);
+        assertThat(starts.notHandedOutIds()).isEmpty();
+      }
+    }
+  }
+
+  @Test
+  @DisplayName(
+      "Should start a copy for the next request when the only worker refused to make room for it")
+  void shouldStartACopyForTheNextRequestWhenTheOnlyWorkerRefusedToMakeRoomForIt() throws Exception {
+    var starts = new StartedJobAttempts(playback.connectWorkerChoosingPauses(1));
+    var session = playback.watchingACopy();
+    try (var refused = playback.requestingTheCopy(session, "segment0.m4s")) {
+      starts.next().refuseCopy();
+      starts.next().refuseCopy();
+      assertThat(refused.await(BOUND)).isInstanceOf(SegmentDelivery.Unrecoverable.class);
+    }
+
+    try (var next = playback.requestingTheCopy(session, "segment0.m4s")) {
+      starts.next().store("segment0.m4s");
+
+      assertThat(next.await(BOUND)).isInstanceOf(SegmentDelivery.Ready.class);
     }
   }
 
@@ -148,10 +197,34 @@ class SecondStartTest {
   }
 
   @Test
+  @DisplayName(
+      "Should end the request 16 s after the first refusal and keep every other viewer's variants"
+          + " when every worker is full")
+  void shouldEndTheRequestAndKeepEveryOtherViewersVariantsWhenEveryWorkerIsFull() throws Exception {
+    var withoutSupport = playback.connectWorkerWithoutSupport(2);
+    try (var _ = switching(playback.playing480p(withoutSupport))) {
+      var starts = new StartedJobAttempts(withoutSupport, playback.connectWorkerChoosingPauses(1));
+      var session = playback.watching480p();
+      try (var request = playback.requesting(session, "480p/segment0.m4s")) {
+        starts.next().refuse();
+        var asked = starts.next();
+        playback.clock().advance(LONGEST_WAIT.minusMillis(1));
+        playback.lookAgain(session, request);
+        playback.clock().advance(Duration.ofMillis(1));
+        playback.wake(session);
+
+        assertThat(request.await(BOUND)).isInstanceOf(SegmentDelivery.Unrecoverable.class);
+        assertThat(starts.stopped()).containsExactly(asked.jobAttemptId());
+        assertThat(starts.notHandedOutIds()).isEmpty();
+      }
+    }
+  }
+
+  @Test
   @DisplayName("Should ask only the worker with support when a full worker has none")
   void shouldAskOnlyTheWorkerWithSupportWhenAFullWorkerHasNone() throws Exception {
     var withSupport = playback.connectWorkerChoosingPauses(1);
-    var starts = new StartedJobAttempts(withSupport, playback.connectWorkerUsingPauseLists(1));
+    var starts = new StartedJobAttempts(withSupport, playback.connectWorkerWithoutSupport(1));
     var session = playback.watching480p();
     try (var request = playback.requesting(session, "480p/segment0.m4s")) {
       starts.next().refuse();
@@ -203,19 +276,21 @@ class SecondStartTest {
 
   @Test
   @DisplayName(
-      "Should stop another viewer's left variant when the full worker does not make room itself")
-  void shouldStopAnotherViewersLeftVariantWhenTheFullWorkerDoesNotMakeRoomItself()
+      "Should end the request and keep another viewer's left variant when the full worker does not"
+          + " make room itself")
+  void shouldEndTheRequestAndKeepAnotherViewersLeftVariantWhenTheFullWorkerMakesNoRoomItself()
       throws Exception {
-    var worker = playback.connectWorkerUsingPauseLists(3);
+    var worker = playback.connectWorkerWithoutSupport(3);
     var session = playback.playing480p(worker);
     var own = startedJobs(worker).getLast();
-    var other = playback.playing480p(worker);
-    var left = startedJobs(worker).getLast();
-    try (var _ = switching(other)) {
+    try (var _ = switching(playback.playing480p(worker))) {
       loseThePlaceOf(own, worker);
+      var startedBefore = startedJobs(worker);
 
-      try (var _ = playback.requesting(session, "480p/segment1.m4s")) {
-        assertThat(stoppedJobAttempts(worker)).containsExactly(left.getJobAttemptId());
+      try (var request = playback.startRequest(session, "480p/segment1.m4s")) {
+        assertThat(request.await(BOUND)).isInstanceOf(SegmentDelivery.Unrecoverable.class);
+        assertThat(startedJobs(worker)).isEqualTo(startedBefore);
+        assertThat(stoppedJobAttempts(worker)).isEmpty();
       }
     }
   }
@@ -238,6 +313,51 @@ class SecondStartTest {
 
       assertThat(request.await(BOUND)).isInstanceOf(SegmentDelivery.Ready.class);
       assertThat(starts.notHandedOutIds()).isEmpty();
+    }
+  }
+
+  @Test
+  @DisplayName("Should ask a full worker to make room when a suspended stream session resumes")
+  void shouldAskAFullWorkerToMakeRoomWhenASuspendedStreamSessionResumes() throws Exception {
+    var worker = playback.connectWorkerChoosingPauses(1);
+    var session = playback.playing480p(worker);
+    session.setLastAccessedAt(Instant.EPOCH);
+    assertThat(playback.suspendIfIdle(session.getRegistration())).isTrue();
+    worker.reportStopped(startedJobs(worker).getLast().getJobAttemptId());
+    playback.watching480p();
+    var starts = new StartedJobAttempts(worker);
+
+    try (var request = playback.requesting(session, "480p/segment1.m4s")) {
+      var asked = starts.next();
+      assertThat(asked.streamSessionId()).isEqualTo(session.getStreamSessionId());
+      assertThat(asked.preemptionPolicy()).isEqualTo(PREEMPTION_POLICY_LEFT_VARIANT);
+      asked.store("segment1.m4s");
+
+      assertThat(request.await(BOUND)).isInstanceOf(SegmentDelivery.Ready.class);
+    }
+  }
+
+  @Test
+  @DisplayName(
+      "Should ask the full worker to make room when the only worker with a free place has already"
+          + " failed the variant")
+  void shouldAskTheFullWorkerToMakeRoomWhenTheOnlyWorkerWithAFreePlaceHasAlreadyFailed()
+      throws Exception {
+    var failing = playback.connectWorkerChoosingPauses(1);
+    var session = playback.watching480p();
+    var full = playback.connectWorkerChoosingPauses(1);
+    playback.watching480p();
+    var starts = new StartedJobAttempts(failing, full);
+
+    try (var request = playback.requesting(session, "480p/segment0.m4s")) {
+      reportFailed(failing, startedJobs(failing).getLast(), JOB_ATTEMPT_FAILURE_TRANSCODE_FAILED);
+      starts.next().fail(JOB_ATTEMPT_FAILURE_TRANSCODE_FAILED);
+      var asked = starts.next();
+      assertThat(asked.worker()).isSameAs(full);
+      assertThat(asked.preemptionPolicy()).isEqualTo(PREEMPTION_POLICY_LEFT_VARIANT);
+      asked.store("segment0.m4s");
+
+      assertThat(request.await(BOUND)).isInstanceOf(SegmentDelivery.Ready.class);
     }
   }
 

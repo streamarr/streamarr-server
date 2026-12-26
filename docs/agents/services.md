@@ -30,36 +30,34 @@ blocking a merge.
 
 ## Take playback locks in order
 
-Playback has four locks:
+Playback has three locks:
 
 | Lock | Guards |
 | --- | --- |
 | Session mutex in `ProducerLifecycleService`, one per `StreamSessionRegistration` | variants, variant switches, removal from the registry |
 | Playback session's lock, `PlaybackSession.lock` | its state, live stream sessions, last access |
-| Pause lock, the `JobAttemptPauser` monitor | pauses and their evidence |
 | `WorkerSessions` monitor | `dispatch`, stops, most questions about job attempts |
 
-One rule covers their order: take another of the four only inside a session mutex, and
+One rule covers their order: take another of the three only inside a session mutex, and
 never a second session mutex. `PlaybackLock` states the rule and throws before a thread
 takes a lock in any other order. A thread may always take a lock again that it holds.
 
-- Take one of the four only in a method that asks `PlaybackLock` first. Two methods of
-  `ProducerLifecycleService` take a session mutex. Each of the other three locks has one
-  such method. The check knows no lock besides these four.
+- Take one of the three only in the one method that asks `PlaybackLock` for it first. The
+  check knows no lock besides these three.
 - `WorkerSessions.dispatchTo` starts a job attempt on a named worker. It takes only the
   `lifecycle` read lock, so it can run beside another dispatch or a stop.
 - `RunningJobAttempt` owns a variant's running job attempt, its status and the media
   segments that it stored. Change the job attempt and its status inside the session mutex.
-  The owner takes no lock, so an upload reports to it without the mutex. The upload takes
-  the pause lock only afterwards, for the pause code.
+  The owner takes no lock, so an upload reports to it without the mutex.
 - A dispatch or a stop can hold the `WorkerSessions` monitor while it sends its command to
-  a slow worker. Learn what you need from `WorkerSessions` before you take the pause lock.
+  a slow worker. A caller that must not wait for that asks a question that takes no monitor,
+  such as `isRunningWithoutKnownFailure`.
 - No start, stop or end of a job attempt waits for a segment publication. Keep file work
   out of `ActiveJobAttempt`'s transition lock. Of the job attempt's locks, an upload takes its
   own first.
 - Under the playback session's lock, only change memory. `PlaybackSession` returns a
   `NextStep`, which `PlaybackSessionService.carryOut` does after the lock is free.
-- Send the viewer's status with none of the four held, because a slow connection
+- Send the viewer's status with none of the three held, because a slow connection
   can delay the send. A worker's report never sends one on its own thread, because the
   worker's next report waits for that thread. `ViewerStatusListener` hands the news of a
   report to another thread.
@@ -68,10 +66,10 @@ takes a lock in any other order. A thread may always take a lock again that it h
   only memory. Read the facts of the viewer's status under that monitor, so the last one that
   a worker gets holds the latest facts.
 - A new viewer's start can wait for a full worker to make room. `FirstStart` holds none of
-  the four, no transaction and no connection while it waits.
+  the three, no transaction and no connection while it waits.
 - No single lock guards `KnownFailures`. Replace the record in one `compute` of its map.
 - `FetchedAudioTrack` publishes its event under a monitor of its own, and the listener
-  takes the playback session's lock. Hold none of the four locks when you call it.
+  takes the playback session's lock. Hold none of the three locks when you call it.
 
 ## Virtual threads and audit identity
 
@@ -115,8 +113,8 @@ with `CapturingEventPublisher` and invoke listeners directly in tests.
   Follow [Running the Server](../dev-setup.adoc#_running_the_server) with a trusted
   shell-compatible `.env`.
 - Keep processes stateless and local streaming state behind `SegmentStore`,
-  `ConnectedWorkers`, `JobAttemptControl` and `JobAttemptPauseCommands` so it can move out
-  of process. Preserve fast startup and graceful shutdown. The server closes worker
-  sessions. Workers stop FFmpeg and clean up files.
+  `ConnectedWorkers` and `JobAttemptControl` so it can move out of process. Preserve fast
+  startup and graceful shutdown. The server closes worker sessions. Workers stop FFmpeg and
+  clean up files.
 - Stream structured logs through OTel and use readable dev console output.
   Never write application logs to files.

@@ -4,20 +4,14 @@ import static com.streamarr.server.services.streaming.remote.protocol.ProtoUuid.
 import static com.streamarr.server.services.streaming.remote.protocol.ProtoUuid.toProto;
 
 import com.streamarr.server.domain.streaming.ViewerStatusSource;
-import com.streamarr.server.services.streaming.remote.protocol.ProtoUuid;
 import com.streamarr.server.services.streaming.remote.protocol.RemotePreemptionPolicyMapper;
 import com.streamarr.server.services.streaming.remote.protocol.RemoteViewerStatusMapper;
 import com.streamarr.server.services.streaming.remote.subtitle.SubtitleReportLimits;
 import com.streamarr.server.services.streaming.remote.upload.SegmentUploadLimits;
 import com.streamarr.transcode.v1.CancelProbeCommand;
 import com.streamarr.transcode.v1.EstablishWorkerSessionResponse;
-import com.streamarr.transcode.v1.HoldBackCommand;
-import com.streamarr.transcode.v1.HoldBackJobAttempts;
-import com.streamarr.transcode.v1.PauseJobAttempts;
 import com.streamarr.transcode.v1.ProbeCancelReason;
 import com.streamarr.transcode.v1.ProbeRequest;
-import com.streamarr.transcode.v1.ReleaseHeldBackJobAttempts;
-import com.streamarr.transcode.v1.ResumePausedJobAttempts;
 import com.streamarr.transcode.v1.StartProbeCommand;
 import com.streamarr.transcode.v1.StartVariantCommand;
 import com.streamarr.transcode.v1.StopVariantCommand;
@@ -25,12 +19,8 @@ import com.streamarr.transcode.v1.UpdateViewerStatusCommand;
 import com.streamarr.transcode.v1.Uuid;
 import com.streamarr.transcode.v1.WorkerIdentity;
 import com.streamarr.transcode.v1.WorkerSessionAccepted;
-import com.streamarr.transcode.v1.YieldToSeekCommand;
 import io.grpc.Status;
 import io.grpc.stub.StreamObserver;
-import java.time.Duration;
-import java.util.Map;
-import java.util.Set;
 import java.util.UUID;
 import java.util.function.BooleanSupplier;
 import lombok.NonNull;
@@ -44,9 +34,6 @@ import lombok.extern.slf4j.Slf4j;
 @Slf4j
 @RequiredArgsConstructor
 final class WorkerCommands {
-
-  // A worker ignores a hold or pause whose release time or hold limit is longer than this.
-  private static final Duration LONGEST_WORKER_DELAY = Duration.ofNanos(Long.MAX_VALUE);
 
   @NonNull private final UUID workerSessionId;
   @NonNull private final WorkerIdentity worker;
@@ -150,57 +137,6 @@ final class WorkerCommands {
 
       trySend(EstablishWorkerSessionResponse.newBuilder().setCancelProbe(command).build());
     }
-  }
-
-  boolean yieldToSeek(@NonNull Set<UUID> jobAttemptIds, @NonNull Duration holdLimit) {
-    var command = yieldCommand(jobAttemptIds, holdLimit).setTarget(worker);
-    return trySend(EstablishWorkerSessionResponse.newBuilder().setYieldToSeek(command).build());
-  }
-
-  private static YieldToSeekCommand.Builder yieldCommand(
-      Set<UUID> jobAttemptIds, Duration holdLimit) {
-    if (jobAttemptIds.isEmpty()) {
-      return YieldToSeekCommand.newBuilder()
-          .setResume(ResumePausedJobAttempts.getDefaultInstance());
-    }
-
-    var pause =
-        PauseJobAttempts.newBuilder()
-            .addAllJobAttemptIds(jobAttemptIds.stream().map(ProtoUuid::toProto).toList());
-    var schedulableHoldLimit = schedulable(holdLimit);
-    pause
-        .getHoldLimitBuilder()
-        .setSeconds(schedulableHoldLimit.getSeconds())
-        .setNanos(schedulableHoldLimit.getNano());
-    return YieldToSeekCommand.newBuilder().setPause(pause);
-  }
-
-  boolean holdBack(@NonNull Map<UUID, Duration> releaseAfterByJobAttempt) {
-    var command = holdBackCommand(releaseAfterByJobAttempt).setTarget(worker);
-    return trySend(EstablishWorkerSessionResponse.newBuilder().setHoldBack(command).build());
-  }
-
-  private static HoldBackCommand.Builder holdBackCommand(
-      Map<UUID, Duration> releaseAfterByJobAttempt) {
-    if (releaseAfterByJobAttempt.isEmpty()) {
-      return HoldBackCommand.newBuilder()
-          .setRelease(ReleaseHeldBackJobAttempts.getDefaultInstance());
-    }
-
-    var hold = HoldBackJobAttempts.newBuilder();
-    releaseAfterByJobAttempt.forEach((jobAttemptId, releaseAfter) -> {
-      var schedulableReleaseAfter = schedulable(releaseAfter);
-      hold.addJobAttemptsBuilder()
-          .setJobAttemptId(ProtoUuid.toProto(jobAttemptId))
-          .getReleaseAfterBuilder()
-          .setSeconds(schedulableReleaseAfter.getSeconds())
-          .setNanos(schedulableReleaseAfter.getNano());
-    });
-    return HoldBackCommand.newBuilder().setHold(hold);
-  }
-
-  private static Duration schedulable(Duration delay) {
-    return delay.compareTo(LONGEST_WORKER_DELAY) > 0 ? LONGEST_WORKER_DELAY : delay;
   }
 
   /** A send can fail when the worker call died but its disconnect has not been reaped yet. */

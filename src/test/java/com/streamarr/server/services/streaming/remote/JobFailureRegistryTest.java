@@ -151,7 +151,7 @@ class JobFailureRegistryTest {
         var executor = Executors.newVirtualThreadPerTaskExecutor()) {
       var reporting = executor.submit(() -> fail(job, JOB_ATTEMPT_FAILURE_COPY_CAP_REACHED));
       assertThat(wake.await(Duration.ofSeconds(5))).isTrue();
-      assertThat(sessions.refusedCopyStart(reg(session), fromProto(job.getJobAttemptId())))
+      assertThat(sessions.takeStartRefusedAsFull(reg(session), fromProto(job.getJobAttemptId())))
           .contains(worker.executionTarget());
       reporting.get(5, TimeUnit.SECONDS);
     }
@@ -165,27 +165,27 @@ class JobFailureRegistryTest {
   enum RecordedFailure {
     TERMINAL(streamCopyDecision(), JOB_ATTEMPT_FAILURE_OUTPUT_MISMATCH) {
       @Override
-      boolean isRecorded(WorkerSessions sessions, VariantJob job) {
+      boolean checkAndTakeRefusal(WorkerSessions sessions, VariantJob job) {
         return sessions.terminalFailure(streamSessionOf(job)).isPresent();
       }
     },
     HARDWARE_ENCODER(HARDWARE_ENCODE, JOB_ATTEMPT_FAILURE_HARDWARE_ENCODER_FAILED) {
       @Override
-      boolean isRecorded(WorkerSessions sessions, VariantJob job) {
+      boolean checkAndTakeRefusal(WorkerSessions sessions, VariantJob job) {
         return sessions.hasHardwareEncoderFailed(streamSessionOf(job), VARIANT);
       }
     },
     REFUSED_COPY(streamCopyDecision(), JOB_ATTEMPT_FAILURE_COPY_CAP_REACHED) {
       @Override
-      boolean isRecorded(WorkerSessions sessions, VariantJob job) {
+      boolean checkAndTakeRefusal(WorkerSessions sessions, VariantJob job) {
         return sessions
-            .refusedCopyStart(streamSessionOf(job), fromProto(job.getJobAttemptId()))
+            .takeStartRefusedAsFull(streamSessionOf(job), fromProto(job.getJobAttemptId()))
             .isPresent();
       }
     },
     REFUSED_ENCODE(HARDWARE_ENCODE, JOB_ATTEMPT_FAILURE_ENCODE_CAP_REACHED) {
       @Override
-      boolean isRecorded(WorkerSessions sessions, VariantJob job) {
+      boolean checkAndTakeRefusal(WorkerSessions sessions, VariantJob job) {
         return sessions
             .takeStartRefusedAsFull(streamSessionOf(job), fromProto(job.getJobAttemptId()))
             .isPresent();
@@ -200,7 +200,7 @@ class JobFailureRegistryTest {
       this.report = report;
     }
 
-    abstract boolean isRecorded(WorkerSessions sessions, VariantJob job);
+    abstract boolean checkAndTakeRefusal(WorkerSessions sessions, VariantJob job);
 
     private static StreamSessionRegistration streamSessionOf(VariantJob job) {
       return reg(fromProto(job.getStreamSessionId()));
@@ -221,7 +221,7 @@ class JobFailureRegistryTest {
 
     sessions.stopStreamSessionAndForgetFailures(earlierStart);
 
-    assertThat(failure.isRecorded(sessions, restartedJob)).isTrue();
+    assertThat(failure.checkAndTakeRefusal(sessions, restartedJob)).isTrue();
   }
 
   @ParameterizedTest(name = "{0}")
@@ -239,7 +239,7 @@ class JobFailureRegistryTest {
     fail(reporting, jobs.get(latest), latest.report);
 
     assertThat(RecordedFailure.values())
-        .allMatch(failure -> failure.isRecorded(sessions, jobs.get(failure)));
+        .allMatch(failure -> failure.checkAndTakeRefusal(sessions, jobs.get(failure)));
   }
 
   @Test
@@ -257,7 +257,7 @@ class JobFailureRegistryTest {
         .contains(reporting.executionTarget());
 
     assertThat(RecordedFailure.values())
-        .allMatch(failure -> failure.isRecorded(sessions, jobs.get(failure)));
+        .allMatch(failure -> failure.checkAndTakeRefusal(sessions, jobs.get(failure)));
   }
 
   private ReportingWorker connectWithSlots(int slots) {

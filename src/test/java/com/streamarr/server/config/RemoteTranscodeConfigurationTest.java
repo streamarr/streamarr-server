@@ -8,7 +8,6 @@ import com.streamarr.server.fakes.FakeSegmentStore;
 import com.streamarr.server.properties.RemoteTranscodeProperties;
 import com.streamarr.server.services.streaming.ConnectedWorkers;
 import com.streamarr.server.services.streaming.JobAttemptControl;
-import com.streamarr.server.services.streaming.JobAttemptPauseCommands;
 import com.streamarr.server.services.streaming.RuntimeStreamSessionRegistry;
 import com.streamarr.server.services.streaming.SegmentStore;
 import com.streamarr.server.services.streaming.remote.WorkerSessionServer;
@@ -75,8 +74,7 @@ class RemoteTranscodeConfigurationTest {
           assertThat(context).hasSingleBean(ConnectedWorkers.class);
           assertThat(context.getBean(ConnectedWorkers.class))
               .isInstanceOf(RemoteTranscodeExecutor.class)
-              .isSameAs(context.getBean(JobAttemptControl.class))
-              .isSameAs(context.getBean(JobAttemptPauseCommands.class));
+              .isSameAs(context.getBean(JobAttemptControl.class));
           assertThat(context.getBean(WorkerSessionServer.class).port()).isPositive();
         });
   }

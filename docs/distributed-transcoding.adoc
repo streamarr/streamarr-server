@@ -60,11 +60,8 @@ Each worker grants four separate capacities when it connects, as https://github.
 A probe never takes a playback slot, and a job attempt never takes a probe unit.
 A job attempt that copies the video, with or without an audio encode, takes no playback slot, and the server sends one to a worker whose slots are all in use.
 The worker runs as many copies as its heap holds, at up to 256 MiB of output each after its slots' memory and a 512 MiB reserve, and refuses a copy beyond them with `COPY_CAP_REACHED`.
-What the server does then depends on the worker.
-A worker that makes room itself gets the treatment that <<_when_every_worker_is_full>> describes.
-For any other worker the server treats that refusal as any failed start: recovery starts a replacement on an eligible worker, and the variant fails once recovery has tried every eligible worker.
-When such a worker runs another stream session's left variant that copies the video, the server first stops that left variant and starts the refused copy on that worker once more, since a left variant never keeps another stream session from playing.
-Only `COPY_CAP_REACHED` stops a left variant: a copy that fails to start for another reason, such as `STARTUP_FAILED`, leaves every left variant running (https://github.com/streamarr/streamarr-adr/blob/main/adr/0019-recoverable-jit-hls-segment-delivery.adoc[ADR 0019]).
+The server treats that refusal like the refusal of a worker whose playback slots are all in use, as <<_when_every_worker_is_full>> describes.
+A copy that fails to start for another reason, such as `STARTUP_FAILED`, stops no left variant: recovery starts a replacement on an eligible worker, and the variant fails once recovery has tried every eligible worker (https://github.com/streamarr/streamarr-adr/blob/main/adr/0019-recoverable-jit-hls-segment-delivery.adoc[ADR 0019]).
 
 The Helm chart limits each worker to 3 GiB of memory and gives it one playback slot.
 The memory limit and the playback slots decide how many copies a worker accepts at once.
@@ -160,8 +157,6 @@ These metrics report the same facts:
 * `streamarr.playback.probe_waits` reports the playback requests that wait for a probe now.
 * `streamarr.streaming.playback_slots` and `streamarr.streaming.playback_slots_in_use` report each worker's playback slots and the job attempts that encode the video in them. They carry the `worker` tag.
 * `streamarr.streaming.production_speed` reports the media seconds that a worker produced per second of production time, for each media segment it uploads. It carries the `worker` tag.
-* `streamarr.streaming.pause_lock_wait` times how long a thread waited for the lock that guards which job attempts the server pauses. The server pauses job attempts only on workers that do not choose their pauses. The segment requests and seeks of every stream session take this lock, and so does each upload of a variant's media segment, so a long wait delays all of them.
-* `streamarr.streaming.pause_command_send` times how long the server tried to send a command that pauses job attempts, or that resumes or releases them. A send that failed counts too. The server holds the same lock while it sends. Its `command` tag is `yield_to_seek` or `hold_back`.
 * `streamarr.streaming.worker_sessions_lock_wait` times how long a thread waited for the lock around all worker sessions. The server takes this lock to choose a worker and start a job attempt there, to stop a job attempt, to send a probe, and to answer the `transcoding` health group and the active-streams view. A thread that starts or stops a job attempt holds the lock while it sends the command to the worker, so a worker that reads its commands slowly makes other threads wait. A stop does not wait for the segment that the worker uploads. A long wait delays the playback starts, seeks and variant switches of all viewers, and also probes. A segment request that only waits for a running job attempt does not take this lock.
 * `streamarr.streaming.capacity_refusals` counts the stream sessions refused for lack of capacity. Its `cause` tag is `no_connected_worker`, `no_free_worker_slot`, `no_encoder_with_free_slot`, or `no_software_encoder_after_hardware_failure`. The last cause counts the stream sessions that must encode a codec family on a software encoder, because its hardware encoder failed earlier in the playback session, when no connected worker has a software encoder of that codec family and the failed hardware encoder writes what the client plays.
 * `streamarr.streaming.unserved_segments` counts the media segments that the server stored for a stream session and removed without answering a viewer's request with them: worker output that no viewer used. Its `cause` tag is `session_ended`, `disk_pressure_eviction`, `session_start_failed`, or `server_shutdown`: why the server removed the segments.
@@ -187,8 +182,8 @@ For each job attempt, the server tells the worker the viewer's status: what the 
 
 A worker says that it does this with `chooses_pauses_and_makes_room` in `WorkerCapabilities`.
 The server says that it sends the viewer's status with `sends_viewer_status` in `WorkerSessionAccepted`.
-On a worker session where both say so, the server sends no `YieldToSeekCommand` or `HoldBackCommand`, and stops no other viewer's left variant.
-When the server does not say so, the worker obeys those commands and stops nothing to make room.
+When the server does not say so, the worker stops nothing to make room.
+A worker that does not say so gets no viewer's status. No job attempt pauses there, and no left variant stops there for another stream session.
 
 === The viewer's status
 
@@ -230,13 +225,39 @@ Only a video request or a relocation counts as a seek back. A player fetches ear
 While a viewer plays, it also sends one when the viewer is more than 2 seconds further than the worker believes, or more than 8 seconds behind.
 A purpose can change while the start is on its way. The server then sends the viewer's status again after the start on the same worker session.
 
+=== When a worker pauses a job attempt
+
+A worker pauses its job attempts for two reasons: a seek of any viewer waits for its first media segment, or the job attempt is far ahead of its own viewer.
+Each worker has the settings of these pauses. The server has none, and ignores the `STREAMING_SEEK_PRIORITY_*` and `STREAMING_HOLD_BACK_*` variables that an earlier release read.
+
+[cols="2,1,3"]
+|===
+|Variable on the worker |Default |Meaning
+
+|`TRANSCODE_WORKER_SEEK_PRIORITY_HOLD_LIMIT`
+|`3s`
+|How long a job attempt pauses at most while a seek waits.
+
+|`TRANSCODE_WORKER_SEEK_PRIORITY_POSITION_MARGIN`
+|`3s`
+|The lead that a job attempt keeps after such a pause and its next media segment. It covers a viewer who is further than the worker knows.
+
+|`TRANSCODE_WORKER_HOLD_BACK_HIGH_WATER`
+|`60s`
+|The lead above which the worker holds a job attempt back. It must be longer than the low water.
+
+|`TRANSCODE_WORKER_HOLD_BACK_LOW_WATER`
+|`30s`
+|The lead at which a job attempt that is held back runs again. It must be at least the hold limit and the position margin together.
+|===
+
 === When every worker is full
 
 The server first tries every worker that can run the job attempt.
-A worker that refuses with `ENCODE_CAP_REACHED` keeps its try, and so does a worker that makes room itself and refuses with `COPY_CAP_REACHED`.
+A worker that refuses with `ENCODE_CAP_REACHED` or `COPY_CAP_REACHED` keeps its try.
 When all of them have refused, the server looks for room in this order:
 
-. It stops the same stream session's left variant on a full worker, or another stream session's left variant on a full worker that does not make room itself, and starts there once more.
+. It stops the same stream session's left variant on a full worker, and starts there once more. It stops no variant of another stream session.
 . It asks each full worker that makes room itself, one after the other. The `preemption_policy` of this second start is `LEFT_VARIANT`, and the server sends it even when the worker reports no free slot.
 
 `StartVariantCommand` says with `preemption_policy` what a full worker may stop to run the job attempt:
@@ -267,7 +288,7 @@ For an initialization request it asks only while the viewer has requested no med
 A request waits at most `STREAMING_PRODUCER_STALL_THRESHOLD` plus one target segment duration, 16 seconds by default.
 The limit counts from the first refusal that a request of the variant sees, not from the moment when the refusal arrives.
 No later start or refusal makes that wait longer. A worker that confirms the start ends it, also when the job attempt fails right after.
-The request ends earlier, with `503 Service Unavailable`, once every worker has refused.
+The request ends earlier, with `503 Service Unavailable`, once every worker has refused. That is at once when no full worker makes room itself.
 
 A mutation that starts playback asks full workers in the same way, and waits for their answer within the same limit.
 It returns `TranscodeCapacityUnavailableError` once every worker has refused, or when the limit ends.

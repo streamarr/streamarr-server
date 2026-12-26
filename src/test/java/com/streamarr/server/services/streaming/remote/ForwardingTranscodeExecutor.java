@@ -10,16 +10,12 @@ import com.streamarr.server.domain.streaming.TranscodeRequest;
 import com.streamarr.server.domain.streaming.ViewerStatusSource;
 import com.streamarr.server.services.streaming.ConnectedWorkers;
 import com.streamarr.server.services.streaming.JobAttemptControl;
-import com.streamarr.server.services.streaming.JobAttemptPauseCommands;
-import com.streamarr.server.services.streaming.LeftVariantStop;
 import com.streamarr.server.services.streaming.TargetedStart;
 import com.streamarr.server.services.streaming.VariantRequirements;
 import com.streamarr.server.services.streaming.WorkerVerifiedCodecFamilies;
 import com.streamarr.server.services.streaming.decision.WorkerVideoCopySupport;
 import com.streamarr.server.services.streaming.remote.variant.RemoteTranscodeExecutor;
-import java.time.Duration;
 import java.util.List;
-import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
 import java.util.UUID;
@@ -27,8 +23,7 @@ import lombok.RequiredArgsConstructor;
 
 /** Asks the remote executor every question. A test overrides the ones that it follows or steers. */
 @RequiredArgsConstructor
-class ForwardingTranscodeExecutor
-    implements ConnectedWorkers, JobAttemptControl, JobAttemptPauseCommands {
+class ForwardingTranscodeExecutor implements ConnectedWorkers, JobAttemptControl {
 
   private final RemoteTranscodeExecutor delegate;
 
@@ -91,21 +86,6 @@ class ForwardingTranscodeExecutor
   }
 
   @Override
-  public boolean stopLeftVariant(LeftVariantStop stop) {
-    return delegate.stopLeftVariant(stop);
-  }
-
-  @Override
-  public void yieldToSeek(ExecutionTargetId target, Set<UUID> jobAttemptIds, Duration holdLimit) {
-    delegate.yieldToSeek(target, jobAttemptIds, holdLimit);
-  }
-
-  @Override
-  public void holdBack(ExecutionTargetId target, Map<UUID, Duration> releaseAfterByJobAttempt) {
-    delegate.holdBack(target, releaseAfterByJobAttempt);
-  }
-
-  @Override
   public Optional<TranscodeFailure> terminalFailure(StreamSessionRegistration registration) {
     return delegate.terminalFailure(registration);
   }
@@ -114,12 +94,6 @@ class ForwardingTranscodeExecutor
   public boolean hasHardwareEncoderFailed(
       StreamSessionRegistration registration, String variantLabel) {
     return delegate.hasHardwareEncoderFailed(registration, variantLabel);
-  }
-
-  @Override
-  public Optional<ExecutionTargetId> refusedCopyStart(
-      StreamSessionRegistration registration, UUID jobAttemptId) {
-    return delegate.refusedCopyStart(registration, jobAttemptId);
   }
 
   @Override

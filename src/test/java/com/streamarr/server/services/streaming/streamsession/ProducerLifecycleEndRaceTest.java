@@ -1,6 +1,5 @@
 package com.streamarr.server.services.streaming.streamsession;
 
-import static com.streamarr.server.fixtures.JobAttemptPauserFixture.jobAttemptPauserBuilder;
 import static com.streamarr.server.fixtures.StreamSessionFixture.defaultSessionBuilder;
 import static com.streamarr.server.fixtures.StreamSessionFixture.defaultVariantBuilder;
 import static org.assertj.core.api.Assertions.assertThat;
@@ -99,13 +98,6 @@ class ProducerLifecycleEndRaceTest {
                 .build())
         .runtimeRegistry(runtimeRegistry)
         .sessionMutex(sessionMutex)
-        .jobAttemptPauser(
-            jobAttemptPauserBuilder()
-                .jobAttemptControl(transcodeExecutor)
-                .pauseCommands(transcodeExecutor)
-                .runtimeRegistry(runtimeRegistry)
-                .properties(StreamingProperties.builder().build())
-                .build())
         .build();
   }
 

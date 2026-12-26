@@ -9,14 +9,12 @@ import static com.streamarr.server.fixtures.StreamSessionFixture.createStreamSes
 import static com.streamarr.server.fixtures.StreamSessionFixture.defaultProbeBuilder;
 import static com.streamarr.server.fixtures.StreamSessionServiceFixture.streamSessionServiceBuilder;
 import static com.streamarr.server.support.OutcomeTestSupport.accepted;
-import static com.streamarr.server.support.OutcomeTestSupport.rejectionOf;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.awaitility.Awaitility.await;
 
 import com.streamarr.server.domain.media.MediaFile;
 import com.streamarr.server.domain.media.MediaFileStatus;
 import com.streamarr.server.domain.streaming.StreamSession;
-import com.streamarr.server.domain.streaming.StreamSessionRegistration;
 import com.streamarr.server.domain.streaming.StreamingOptions;
 import com.streamarr.server.domain.streaming.VideoQuality;
 import com.streamarr.server.fakes.CapturingEventPublisher;
@@ -27,9 +25,7 @@ import com.streamarr.server.fakes.FakeRuntimeStreamSessionRegistry;
 import com.streamarr.server.fakes.FakeSegmentStore;
 import com.streamarr.server.fixtures.StreamingRigFixture;
 import com.streamarr.server.properties.StreamingProperties;
-import com.streamarr.server.services.concurrency.MutexFactory;
 import com.streamarr.server.services.streaming.CreateStreamSessionCommand;
-import com.streamarr.server.services.streaming.CreateStreamSessionRejection;
 import com.streamarr.server.services.streaming.decision.QualityLadderService;
 import com.streamarr.server.services.streaming.decision.TranscodeDecisionService;
 import com.streamarr.server.services.streaming.delivery.SegmentDelivery;
@@ -66,9 +62,6 @@ class OnDemandVariantsIT {
   private final FakeRuntimeStreamSessionRegistry registry = new FakeRuntimeStreamSessionRegistry();
   private final FakeSegmentStore segmentStore = new FakeSegmentStore();
   private final SimpleMeterRegistry meterRegistry = new SimpleMeterRegistry();
-  private final MutexFactory<StreamSessionRegistration> sessionMutex = new MutexFactory<>();
-  private final FakeMediaFileContainerInfoRepository probeResults =
-      new FakeMediaFileContainerInfoRepository();
   private WorkerSessionServer server;
   private WorkerSessions sessions;
   private ManagedChannel channel;
@@ -103,7 +96,6 @@ class OnDemandVariantsIT {
             .properties(properties)
             .runtimeRegistry(registry)
             .heldRequests(sessions.heldSegmentRequests())
-            .sessionMutex(sessionMutex)
             .build();
     coordinator = rig.coordinator();
 
@@ -116,6 +108,7 @@ class OnDemandVariantsIT {
                 .status(MediaFileStatus.MATCHED)
                 .size(1_000_000L)
                 .build());
+    var probeResults = new FakeMediaFileContainerInfoRepository();
     probeResults.setDefaultProbe(
         defaultProbeBuilder()
             .videoCodec("hevc")
@@ -205,62 +198,6 @@ class OnDemandVariantsIT {
     assertThat(sessions.isRunning(registry.registrationOf(sessionId), "480p")).isFalse();
   }
 
-  @Test
-  @DisplayName(
-      "Should stop another stream session's left variant to admit a stream session when the worker has no free job slot")
-  void
-      shouldStopAnotherStreamSessionsLeftVariantToAdmitAStreamSessionWhenTheWorkerHasNoFreeJobSlot()
-          throws Exception {
-    registerWorker(3);
-    var switchingId = startedSession().getStreamSessionId();
-    worker.awaitRunningJobs(Map.of("480p", 0));
-    assertThat(storeAndAwait(request(switchingId, "480p", "480p/segment0.m4s")))
-        .isInstanceOf(SegmentDelivery.Ready.class);
-    var switchUp = request(switchingId, "1080p", "1080p/segment1.m4s");
-    worker.awaitRunningJobs(Map.of("480p", 0, "1080p", 1));
-    awaitHeldRequests(1);
-    awaitSwitchStep(switchingId);
-    var otherId = startedSession().getStreamSessionId();
-
-    var admittedId = startedSession().getStreamSessionId();
-
-    assertThat(sessions.isRunning(registry.registrationOf(switchingId), "480p")).isFalse();
-    assertThat(sessions.isRunning(registry.registrationOf(admittedId), "480p")).isTrue();
-    assertThat(sessions.isRunning(registry.registrationOf(otherId), "480p")).isTrue();
-    assertThat(storeAndAwait(switchUp)).isInstanceOf(SegmentDelivery.Ready.class);
-  }
-
-  @Test
-  @DisplayName(
-      "Should keep another stream session's left variant when a stream session whose encode has no frame rate is refused while the worker has no free job slot")
-  void
-      shouldKeepAnotherStreamSessionsLeftVariantWhenAStreamSessionWhoseEncodeHasNoFrameRateIsRefusedWhileTheWorkerHasNoFreeJobSlot()
-          throws Exception {
-    registerWorker(3);
-    var switchingId = startedSession().getStreamSessionId();
-    worker.awaitRunningJobs(Map.of("480p", 0));
-    assertThat(storeAndAwait(request(switchingId, "480p", "480p/segment0.m4s")))
-        .isInstanceOf(SegmentDelivery.Ready.class);
-    var switchUp = request(switchingId, "1080p", "1080p/segment1.m4s");
-    worker.awaitRunningJobs(Map.of("480p", 0, "1080p", 1));
-    awaitHeldRequests(1);
-    awaitSwitchStep(switchingId);
-    startedSession();
-    probeResults.setDefaultProbe(
-        defaultProbeBuilder()
-            .videoCodec("hevc")
-            .framerate(OptionalDouble.empty())
-            .bitrate(8_000_000L)
-            .build());
-
-    var outcome = streamingService.createSession(sessionCommand());
-
-    assertThat(rejectionOf(outcome))
-        .isInstanceOf(CreateStreamSessionRejection.TranscodeCapacityUnavailable.class);
-    assertThat(sessions.isRunning(registry.registrationOf(switchingId), "480p")).isTrue();
-    assertThat(storeAndAwait(switchUp)).isInstanceOf(SegmentDelivery.Ready.class);
-  }
-
   private void registerWorker(int availableSlots) throws InterruptedException {
     worker = LoopbackWorker.registrar(sessions).register(channel, availableSlots);
   }
@@ -275,13 +212,6 @@ class OnDemandVariantsIT {
   }
 
   // A request is held only after the server has applied the on-demand rules to it.
-  // The switch holds its stream session's mutex until the variant it leaves may be stopped.
-  private void awaitSwitchStep(UUID streamSessionId) throws InterruptedException {
-    var mutex = sessionMutex.getMutex(registry.registrationOf(streamSessionId));
-    assertThat(mutex.tryLock(5, TimeUnit.SECONDS)).isTrue();
-    mutex.unlock();
-  }
-
   private void awaitHeldRequests(int count) {
     await()
         .atMost(Duration.ofSeconds(5))

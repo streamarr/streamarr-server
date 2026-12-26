@@ -11,7 +11,6 @@ import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 import java.util.OptionalInt;
-import java.util.function.Function;
 import java.util.function.Supplier;
 import lombok.Builder;
 import lombok.NonNull;
@@ -34,7 +33,8 @@ sealed interface StartDecision {
 
   /**
    * Plays over HLS. {@code source} has the audio track that the stream session plays by default. A
-   * copy has no variants, and so no variant encoders. {@code whenNoWorkerHasRoom} decides again.
+   * copy has no variants, and so no variant encoders. {@code whenNoWorkerHasRoom} decides again,
+   * after full workers were asked to make room if {@code asksFullWorkers}.
    */
   @Builder
   record Hls(
@@ -43,6 +43,7 @@ sealed interface StartDecision {
       @NonNull List<QualityVariant> variants,
       @NonNull Map<String, VariantEncoder> variantEncoders,
       @NonNull Optional<Duration> fixedMediaEnd,
+      boolean asksFullWorkers,
       @NonNull Supplier<StartDecision> whenNoWorkerHasRoom)
       implements Plan {
 
@@ -53,18 +54,4 @@ sealed interface StartDecision {
   }
 
   record Refused(@NonNull CreateStreamSessionRejection rejection) implements StartDecision {}
-
-  /**
-   * No worker can take {@code decision} now. The caller tries once to stop a left variant of
-   * another stream session for it, and then asks again once with the result, even if nothing
-   * stopped.
-   */
-  record NeedsRoom(
-      @NonNull TranscodeDecision decision, @NonNull Function<StopResult, StartDecision> askAgain)
-      implements StartDecision {}
-
-  enum StopResult {
-    STOPPED,
-    NOTHING_STOPPED
-  }
 }

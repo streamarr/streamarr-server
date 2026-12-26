@@ -9,7 +9,6 @@ import com.streamarr.server.services.serversettings.ServerSettingsService;
 import com.streamarr.server.services.streaming.ConnectedWorkers;
 import com.streamarr.server.services.streaming.ContainedFailureMetrics;
 import com.streamarr.server.services.streaming.JobAttemptControl;
-import com.streamarr.server.services.streaming.JobAttemptPauseCommands;
 import com.streamarr.server.services.streaming.PlaybackAuthorityGate;
 import com.streamarr.server.services.streaming.RuntimeStreamSessionRegistry;
 import com.streamarr.server.services.streaming.SegmentFolderSpace;
@@ -32,7 +31,6 @@ import com.streamarr.server.services.streaming.probe.PlaybackProbeService;
 import com.streamarr.server.services.streaming.signed.SignedDecisionsService;
 import com.streamarr.server.services.streaming.signed.StreamRequestSizeLimit;
 import com.streamarr.server.services.streaming.streamsession.HardwareEncoderFailureListener;
-import com.streamarr.server.services.streaming.streamsession.JobAttemptPauser;
 import com.streamarr.server.services.streaming.streamsession.JobAttemptProgressListener;
 import com.streamarr.server.services.streaming.streamsession.LearnedStreamEndListener;
 import com.streamarr.server.services.streaming.streamsession.MediaSegmentPublicationListener;
@@ -97,24 +95,6 @@ public class StreamingConfig {
   }
 
   @Bean
-  public JobAttemptPauser jobAttemptPauser(
-      JobAttemptControl jobAttemptControl,
-      JobAttemptPauseCommands pauseCommands,
-      StreamingProperties properties,
-      RuntimeStreamSessionRegistry runtimeRegistry,
-      HeldSegmentRequests heldSegmentRequests,
-      MeterRegistry meterRegistry) {
-    return JobAttemptPauser.builder()
-        .jobAttemptControl(jobAttemptControl)
-        .pauseCommands(pauseCommands)
-        .properties(properties)
-        .runtimeRegistry(runtimeRegistry)
-        .heldRequests(heldSegmentRequests)
-        .meterRegistry(meterRegistry)
-        .build();
-  }
-
-  @Bean
   public ProducerLifecycleService producerLifecycleService(
       ConnectedWorkers connectedWorkers,
       JobAttemptControl jobAttemptControl,
@@ -123,7 +103,6 @@ public class StreamingConfig {
       RuntimeStreamSessionRegistry runtimeRegistry,
       MutexFactoryProvider mutexFactoryProvider,
       ApplicationEventPublisher eventPublisher,
-      JobAttemptPauser jobAttemptPauser,
       UnservedSegments unservedSegments) {
     return ProducerLifecycleService.builder()
         .connectedWorkers(connectedWorkers)
@@ -133,7 +112,6 @@ public class StreamingConfig {
         .runtimeRegistry(runtimeRegistry)
         .sessionMutex(mutexFactoryProvider.getMutexFactory())
         .eventPublisher(eventPublisher)
-        .jobAttemptPauser(jobAttemptPauser)
         .unservedSegments(unservedSegments)
         .build();
   }
@@ -146,9 +124,8 @@ public class StreamingConfig {
 
   @Bean
   public MediaSegmentPublicationListener mediaSegmentPublicationListener(
-      RuntimeStreamSessionRegistry runtimeStreamSessionRegistry,
-      JobAttemptPauser jobAttemptPauser) {
-    return new MediaSegmentPublicationListener(runtimeStreamSessionRegistry, jobAttemptPauser);
+      RuntimeStreamSessionRegistry runtimeStreamSessionRegistry) {
+    return new MediaSegmentPublicationListener(runtimeStreamSessionRegistry);
   }
 
   @Bean

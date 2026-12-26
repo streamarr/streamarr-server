@@ -3,7 +3,9 @@ package com.streamarr.server.services.streaming.remote;
 import static com.streamarr.server.fixtures.Registrations.reg;
 import static com.streamarr.server.fixtures.RemoteWorkerFixtures.SOURCE_NAMESPACE_ID;
 import static com.streamarr.server.fixtures.RemoteWorkerFixtures.softwareEncoder;
+import static com.streamarr.server.services.streaming.remote.LiveWorkerConnectionRegistryFixture.choosingPauses;
 import static com.streamarr.server.services.streaming.remote.LiveWorkerConnectionRegistryFixture.collecting;
+import static com.streamarr.server.services.streaming.remote.LiveWorkerConnectionRegistryFixture.newViewerStatus;
 import static com.streamarr.server.services.streaming.remote.LiveWorkerConnectionRegistryFixture.registered;
 import static com.streamarr.server.services.streaming.remote.LiveWorkerConnectionRegistryFixture.registration;
 import static com.streamarr.server.services.streaming.remote.LiveWorkerConnectionRegistryFixture.startBlocked;
@@ -29,7 +31,6 @@ import io.grpc.Status;
 import io.micrometer.core.instrument.simple.SimpleMeterRegistry;
 import java.time.Duration;
 import java.util.List;
-import java.util.Map;
 import java.util.Optional;
 import java.util.UUID;
 import java.util.concurrent.CompletableFuture;
@@ -348,8 +349,8 @@ class JobAttemptsTest {
       WhileTheStopWaits event) throws Exception {
     var listener = InProcessListener.withDefaults();
     var sessions = listener.sessions();
-    var stream = new ParkedWorkerStream(EstablishWorkerSessionResponse::hasHoldBack);
-    var worker = ReportingWorker.connect(listener, registration(), stream);
+    var stream = new ParkedWorkerStream(EstablishWorkerSessionResponse::hasUpdateViewerStatus);
+    var worker = ReportingWorker.connect(listener, choosingPauses(registration()), stream);
     var target = worker.executionTarget();
     var stopped = variantJob();
     var next = variantJob();
@@ -361,7 +362,10 @@ class JobAttemptsTest {
             sessions.stopVariant(reg(stoppedStream), "720p", fromProto(stopped.getJobAttemptId())));
 
     try (var wake = sessions.heldSegmentRequests().nextWake(reg(stoppedStream), "720p");
-        var holding = BoundedTask.start(() -> sessions.holdBack(target, Map.of()))) {
+        var writing =
+            BoundedTask.start(() ->
+                sessions.sendViewerStatus(
+                    fromProto(stopped.getJobAttemptId()), newViewerStatus()))) {
       try {
         stream.awaitParked(BOUND);
         startBlocked(stop);
@@ -375,7 +379,7 @@ class JobAttemptsTest {
         stream.release();
       }
 
-      holding.await(BOUND);
+      writing.await(BOUND);
       assertThat(stop.get(BOUND.toSeconds(), TimeUnit.SECONDS)).isEqualTo(event.stopsTheAttempt);
       assertThat(wake.await(BOUND)).isTrue();
     }

@@ -1,9 +1,8 @@
 package com.streamarr.server.services.streaming.streamsession;
 
-import com.streamarr.server.domain.streaming.StreamSession;
+import com.streamarr.server.domain.streaming.ExecutionTargetId;
 import com.streamarr.server.domain.streaming.TranscodeStatus;
 import com.streamarr.server.exceptions.TranscodeException;
-import com.streamarr.server.services.streaming.LeftVariantStop;
 import com.streamarr.server.services.streaming.SegmentRequest;
 import java.time.Clock;
 import java.time.Duration;
@@ -48,14 +47,6 @@ final class SessionVariants {
     return existing == null ? media.source().untrackedTimeout() : existing.timeUntilStall(media);
   }
 
-  private Optional<String> leftVariant(StreamSession session) {
-    return switches
-        .selection()
-        .flatMap(
-            state -> state.playingLabel().filter(label -> !label.equals(state.requestedLabel())))
-        .filter(label -> session.getVariantHandle(label).isPresent());
-  }
-
   void keepForSwitchBack(VariantMedia requested, int index) {
     var kept = new HashSet<String>();
     kept.add(requested.label());
@@ -68,12 +59,6 @@ final class SessionVariants {
     playing
         .filter(sibling -> lifecycle(sibling).canProduceWithoutRelocation(sibling, index))
         .ifPresent(sibling -> kept.add(sibling.label()));
-    if (kept.size() > 1) {
-      switches.startKeepingLeftVariant();
-    } else {
-      switches.stopKeepingLeftVariant();
-    }
-
     // A suspended variant holds no job slot. Until the requested variant has a job attempt, whose
     // start a worker can refuse, keep it so the player can resume it.
     playing
@@ -129,73 +114,19 @@ final class SessionVariants {
         delivered.segmentName());
   }
 
-  boolean stopLeft(VariantMedia requested, RoomSearch search) {
-    var left = leftVariant(requested.session());
-    if (left.isEmpty()) {
-      switches.stopKeepingLeftVariant();
+  // Stops this stream session's other variants on these full workers (ADR 0089).
+  private boolean makeRoomOn(Set<ExecutionTargetId> fullWorkers, VariantMedia requested) {
+    if (fullWorkers.isEmpty()) {
       return false;
     }
 
-    var media = requested.sibling(left.get());
-    if (!dispatch.getJobAttemptControl().isRunning(requested.registration(), requested.label())
-        || dispatch
-            .getJobAttemptControl()
-            .runningExecutionTarget(media.registration(), media.label())
-            .isEmpty()
-        || !freesTakenSlots(media, search.shortage())) {
-      return false;
-    }
-
-    var stop =
-        LeftVariantStop.builder()
-            .registration(media.registration())
-            .leftLabel(media.label())
-            .attemptId(media.handle().orElseThrow().attemptId())
-            .roomStillNeeded(search.stillNeeded())
-            .build();
-    try {
-      if (!lifecycle(media).stopLeft(media, stop)) {
-        return false;
-      }
-    } catch (IllegalStateException | TranscodeException e) {
-      log.warn(
-          "Could not stop left variant {} of session {} to free a slot for another stream session: {}",
-          media.label(),
-          media.id(),
-          e.getMessage());
-      return false;
-    }
-
-    switches.stopKeepingLeftVariant();
-    log.info(
-        "Stopped left variant {} of session {} to free a slot for another stream session",
-        media.label(),
-        media.id());
-    return true;
-  }
-
-  // Only a running attempt on a usable worker can release a job slot or copy place.
-  private boolean freesTakenSlots(VariantMedia media, SlotShortage shortage) {
-    return lifecycle(media).workerSlot() == shortage.workerSlot()
-        && dispatch
-            .getJobAttemptControl()
-            .runningExecutionTarget(media.registration(), media.label())
-            .filter(shortage.usableTargets()::contains)
-            .isPresent();
-  }
-
-  private boolean makeRoom(VariantMedia requested, SlotShortage shortage) {
     var kept =
         requested.session().getVariantHandles().keySet().stream()
             .filter(label ->
                 label.equals(requested.label())
-                    || !freesTakenSlots(requested.sibling(label), shortage))
+                    || !runsOnOneOf(fullWorkers, requested.sibling(label)))
             .collect(Collectors.toSet());
     var stopped = stopExcept(requested, kept);
-    if (leftVariant(requested.session()).isEmpty()) {
-      switches.stopKeepingLeftVariant();
-    }
-
     if (stopped.isEmpty()) {
       return false;
     }
@@ -206,6 +137,14 @@ final class SessionVariants {
         requested.id(),
         requested.label());
     return true;
+  }
+
+  private boolean runsOnOneOf(Set<ExecutionTargetId> workers, VariantMedia media) {
+    return dispatch
+        .getJobAttemptControl()
+        .runningExecutionTarget(media.registration(), media.label())
+        .filter(workers::contains)
+        .isPresent();
   }
 
   private List<String> stopExcept(VariantMedia requested, Set<String> kept) {
@@ -224,52 +163,41 @@ final class SessionVariants {
     return stopped;
   }
 
-  // Present when the start was refused, with the shortage seen before it. Another stream session
-  // can take the last place after that look, so a refused start may show no shortage.
-  Optional<SlotShortage> startOnDemand(VariantMedia media, SegmentRequest request) {
+  // Answers why the variant could not start, or nothing when it started or needed no start.
+  Optional<String> startOnDemand(VariantMedia media, SegmentRequest request) {
     var variant = lifecycle(media);
     if (!variant.needsOnDemandStart(media, request.segmentName())) {
       return Optional.empty();
     }
 
     var index = media.requestedIndex(request.segmentName(), switches.latest());
-    var shortage =
-        dispatch.shortage(VariantDispatcher.requirements(media.session(), media.label()));
+    var fullWorkers = dispatch.fullWorkers(media);
     var refusal = variant.startOnDemand(media, request, index);
-    if (refusal.isPresent()
-        && shortage.any()
-        && switches.newest(request)
-        && makeRoom(media, shortage)) {
+    if (refusal.isPresent() && switches.newest(request) && makeRoomOn(fullWorkers, media)) {
       refusal = variant.startOnDemand(media, request, index);
     }
 
-    if (refusal.isEmpty()) {
-      return Optional.empty();
-    }
-
-    log.warn(
-        "Variant {} of session {} did not start on demand at segment {}: {}",
-        media.label(),
-        media.id(),
-        index,
-        refusal.get());
-    return Optional.of(shortage);
+    refusal.ifPresent(reason ->
+        log.warn(
+            "Variant {} of session {} did not start on demand at segment {}: {}",
+            media.label(),
+            media.id(),
+            index,
+            reason));
+    return refusal;
   }
 
-  // Makes room at most once per pass. This stream session's own variants on a full worker stop
-  // first (ADR 0089). Only when none of them can stop does the caller stop another stream
-  // session's left variant.
-  VariantLifecycle.Settled recover(
-      VariantMedia media, SegmentRequest request, LeftVariantReclaim reclaim) {
-    var variant = lifecycle(media);
-    var settled = variant.recover(media, new RecoveryRequest(request, switches, reclaim));
-    if (!(settled instanceof VariantLifecycle.NeedsRoom(var shortage, var copyClaim))
-        || copyClaim.isPresent()
-        || !makeRoom(media, shortage)) {
-      return settled;
-    }
+  RecoveryResult recover(VariantMedia media, SegmentRequest request) {
+    return recover(media, new RecoveryRequest(request, switches, OwnRoom.NOT_LOOKED_FOR));
+  }
 
-    var freed = new LeftVariantReclaim.FreedRoomForAnEncode();
-    return variant.recover(media, new RecoveryRequest(request, switches, freed));
+  // Looks for room at most once. The stop can wait for another stream session's dispatch, so the
+  // variant is looked at again from the start.
+  private RecoveryResult recover(VariantMedia media, RecoveryRequest request) {
+    return switch (lifecycle(media).recover(media, request)) {
+      case VariantLifecycle.Finished(var result) -> result;
+      case VariantLifecycle.NeedsRoom(var fullWorkers) ->
+          recover(media, request.havingLookedForRoom(makeRoomOn(fullWorkers, media)));
+    };
   }
 }
