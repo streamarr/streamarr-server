@@ -82,12 +82,34 @@ class ManagerInvitationExpiryDuringWaitIT extends AbstractManagerListsIntegratio
 
     runOutWhileWaiting(ending);
 
-    assertThat(invitations.findById(ending.invitationId()))
-        .get()
-        .satisfies(invitation -> {
-          assertThat(invitation.getStatus()).isEqualTo(ProfileManagerInvitationStatus.EXPIRED);
-          assertThat(invitation.getRecipientInvalidatedAt()).isNull();
-        });
+    assertExpired(ending.invitationId());
+  }
+
+  @Test
+  @DisplayName(
+      "Should store that another invitation to the Account expired when its time runs out while the"
+          + " Account's new grant waits")
+  void shouldStoreThatAnotherInvitationToTheAccountExpiredWhenItsTimeRunsOutWhileItsGrantWaits()
+      throws Exception {
+    var toItsFormerAddress = UUID.fromString(invite(noah, kit.account().getEmail()));
+    var accepted = invite(noah, changedAddressOf(kit));
+
+    // The permission check reads Kit's Account too, so Kit's row is held only once that is over and
+    // the acceptance waits for the Profile.
+    try (var executor = SystemWork.newExecutorRunningAsSystemActor("accept-");
+        var heldProfile = lockRow(profile(alex))) {
+      var accepting = executor.submit(() -> accept(kit, accepted));
+      awaitWaitersBehind(jdbcTemplate, heldProfile.backendPid(), 1);
+      try (var heldAccount = lockRow(row("user_account", kit.account().getId()))) {
+        heldProfile.release();
+        awaitWaitersBehind(jdbcTemplate, heldAccount.backendPid(), 1);
+        runOut(toItsFormerAddress);
+      }
+
+      accepting.get(10, TimeUnit.SECONDS);
+    }
+
+    assertExpired(toItsFormerAddress);
   }
 
   @Test
@@ -212,13 +234,32 @@ class ManagerInvitationExpiryDuringWaitIT extends AbstractManagerListsIntegratio
         var held = lockRow(ending.waitedFor())) {
       var writing = executor.submit(ending.write());
       awaitWaitersBehind(jdbcTemplate, held.backendPid(), 1);
-      var invitation = invitations.findById(ending.invitationId()).orElseThrow();
-      invitation.setExpiresAt(Instant.now());
-      invitations.saveAndFlush(invitation);
+      runOut(ending.invitationId());
 
       held.release();
       writing.get(10, TimeUnit.SECONDS);
     }
+  }
+
+  private void runOut(UUID invitationId) {
+    var invitation = invitations.findById(invitationId).orElseThrow();
+    invitation.setExpiresAt(Instant.now());
+    invitations.saveAndFlush(invitation);
+  }
+
+  private void assertExpired(UUID invitationId) {
+    assertThat(invitations.findById(invitationId))
+        .get()
+        .satisfies(invitation -> {
+          assertThat(invitation.getStatus()).isEqualTo(ProfileManagerInvitationStatus.EXPIRED);
+          assertThat(invitation.getRecipientInvalidatedAt()).isNull();
+        });
+  }
+
+  private String changedAddressOf(TestIdentity identity) {
+    var account = accounts.findById(identity.account().getId()).orElseThrow();
+    account.setEmail(addressOfNobody());
+    return accounts.saveAndFlush(account).getEmail();
   }
 
   /** The row that the write waits for, and the invitation that the write ends. */

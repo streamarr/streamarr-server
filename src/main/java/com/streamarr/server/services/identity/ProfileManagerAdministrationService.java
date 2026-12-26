@@ -259,9 +259,12 @@ public class ProfileManagerAdministrationService {
               }
 
               // Another invitation to this Account, sent to an address it had before, must not
-              // outlive its becoming a manager (ADR 0024 §Invitations).
+              // outlive its becoming a manager (ADR 0024 §Invitations). The grant above may wait.
               invitationLifecycle.invalidatePendingForItsAccountByProfileId(
-                  invitation.getProfileId(), identity.accountId(), BECAME_MANAGER_REASON, now);
+                  invitation.getProfileId(),
+                  identity.accountId(),
+                  BECAME_MANAGER_REASON,
+                  clock.instant());
 
               audit(
                   identity,
