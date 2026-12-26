@@ -35,6 +35,7 @@ import com.streamarr.server.domain.streaming.ShortCopy;
 import com.streamarr.server.domain.streaming.StreamDelivery;
 import com.streamarr.server.domain.streaming.StreamSession;
 import com.streamarr.server.domain.streaming.StreamSessionSubtitles;
+import com.streamarr.server.domain.streaming.StreamingOptions;
 import com.streamarr.server.domain.streaming.SubtitleLayerFormat;
 import com.streamarr.server.domain.streaming.SubtitleRendition;
 import com.streamarr.server.domain.streaming.TranscodeFailure;
@@ -556,6 +557,26 @@ class ImageSubtitleTrackSwitchTest {
     assertThat(burnedIn.formatChange()).contains(PlaybackFormatChange.HDR_NOT_KEPT);
     assertThat(readySession(off).getVideoRange()).isEqualTo(VideoRange.PQ);
     assertThat(off.formatChange()).isEmpty();
+  }
+
+  // Original that reached an encode stays in Auto, and the viewer still sees why (ADR 0106).
+  @Test
+  @DisplayName(
+      "Should keep SUBTITLE_TRACK_SWITCHED when the viewer turns a burned-in track off and the HDR"
+          + " copy plays again")
+  void shouldKeepSubtitleTrackSwitchedWhenTheViewerTurnsABurnedInTrackOffAndTheHdrCopyPlays() {
+    aWorkerCopiesDolbyVision();
+    var copy =
+        start(
+            dolbyVisionFileWith(subtitleTrack("hdmv_pgs_subtitle"))
+                .options(StreamingOptions.builder().quality(VideoQuality.ORIGINAL)));
+    var burnedIn = accepted(switcher.switchSubtitleTrack(switchingTo(copy, 0)));
+
+    var off = accepted(switcher.switchSubtitleTrack(turningOff(burnedIn)));
+
+    assertThat(readySession(burnedIn).getVideoRange()).isEqualTo(VideoRange.SDR);
+    assertThat(readySession(off).getVideoRange()).isEqualTo(VideoRange.PQ);
+    assertThat(off.formatChange()).contains(PlaybackFormatChange.SUBTITLE_TRACK_SWITCHED);
   }
 
   // The burned-in stream session serves the stored text track as a rendition, but it would go on
