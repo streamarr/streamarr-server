@@ -21,6 +21,7 @@ import com.streamarr.server.fixtures.ProfileFixture;
 import com.streamarr.server.services.auth.AuthenticatedIdentity;
 import com.streamarr.server.services.auth.TokenScope;
 import com.streamarr.server.services.authorization.Intent;
+import java.util.Optional;
 import java.util.UUID;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
@@ -88,6 +89,17 @@ class IdentityQueryServiceTest {
     assertThat(me.contextHousehold().name()).isEqualTo("Home");
     assertThat(me.deviceBound()).isFalse();
     assertThat(authorization.recordedIntents()).containsExactly(new Intent.ViewProfilePicker());
+  }
+
+  @Test
+  @DisplayName("Should describe the session as device-bound when a Device registration carries it")
+  void shouldDescribeSessionAsDeviceBoundWhenDeviceRegistrationCarriesIt() {
+    var onLinkedDevice =
+        identityBuilder(home.getId(), personal.getId())
+            .registrationId(Optional.of(UUID.randomUUID()))
+            .build();
+
+    assertThat(service.meDetails(onLinkedDevice).deviceBound()).isTrue();
   }
 
   @Test
@@ -187,6 +199,11 @@ class IdentityQueryServiceTest {
   }
 
   private AuthenticatedIdentity identity(UUID contextHouseholdId, UUID profileId) {
+    return identityBuilder(contextHouseholdId, profileId).build();
+  }
+
+  private AuthenticatedIdentity.AuthenticatedIdentityBuilder identityBuilder(
+      UUID contextHouseholdId, UUID profileId) {
     return AuthenticatedIdentity.builder()
         .accountId(account.getId())
         .authSessionId(UUID.randomUUID())
@@ -194,7 +211,6 @@ class IdentityQueryServiceTest {
         .householdId(home.getId())
         .householdRole(HouseholdRole.MEMBER)
         .contextHouseholdId(contextHouseholdId)
-        .profileId(profileId)
-        .build();
+        .profileId(profileId);
   }
 }
