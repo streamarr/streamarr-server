@@ -358,6 +358,7 @@ public class DeviceAuthorizationService {
   private static DeviceAuthorizationDetails detailsOf(
       DeviceAuthorization authorization, DeviceAuthorizationStatus status) {
     return DeviceAuthorizationDetails.builder()
+        .grantId(authorization.getId())
         .userCode(UserCode.forDisplay(authorization.getUserCode()))
         .deviceName(authorization.getDeviceName())
         .status(status)
