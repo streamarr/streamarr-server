@@ -144,7 +144,9 @@ class IdleDirectPlayUploadBudgetUseTest {
           + " reports that it plays")
   void shouldKeepCountingADirectPlayWithoutANewRequestWhenItsPlayerStillReports() {
     var directPlay = playDirectPlay(server);
+    server.report(directPlay, PlaybackState.PLAYING);
     leaveIdle(directPlay);
+    // The stored progress does not change with the same position, so the report alone must count.
     server.report(directPlay, PlaybackState.PLAYING);
 
     server.reapSessions();
