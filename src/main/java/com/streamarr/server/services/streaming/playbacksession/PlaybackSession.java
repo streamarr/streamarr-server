@@ -82,16 +82,22 @@ class PlaybackSession {
     this.clock = clock;
     this.streamOwners = streamOwners;
     lastAccessedAt = clock.instant();
+    var choice = signedChoice.whenStartedAgain();
     origin =
         PlaybackSessionOrigin.builder()
             .playbackSessionId(id)
             .identity(identity)
             .mediaFileId(playing.getMediaFileId())
-            .requestedChoice(signedChoice.requestedChoice())
+            .requestedChoice(choice.requestedChoice())
             .firstStreamSession(playing.getRegistration())
             .command(Optional.empty())
             .build();
-    state = PlaybackSessionState.startedAgainOn(playing.facts(), origin, recoveryPolicy);
+    state =
+        PlaybackSessionState.startedAgainOn(
+            CurrentFormatAttempt.Ready.startedAgain(
+                playing.facts(), PlayingChoice.startedAgainOn(choice)),
+            origin,
+            recoveryPolicy);
     keepWhatCountsWith(playing);
   }
 

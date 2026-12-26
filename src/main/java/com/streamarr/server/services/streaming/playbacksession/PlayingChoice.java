@@ -34,6 +34,30 @@ record PlayingChoice(
     return new PlayingChoice(playbackChoice, Optional.empty());
   }
 
+  /** What a playback session plays that started again on {@code choice} (ADR 0119). */
+  static PlayingChoice startedAgainOn(@NonNull SignedChoice choice) {
+    var playbackChoice =
+        choice.formatChange().filter(PlayingChoice::playsInAuto).isPresent()
+            ? VideoQuality.AUTO
+            : choice.requestedChoice();
+    return new PlayingChoice(playbackChoice, choice.formatChange(), choice.formatChangeCause());
+  }
+
+  // Original plays on without Dolby Vision. Every other format change plays Auto, also when a later
+  // stream session copies the video again (ADR 0052).
+  private static boolean playsInAuto(PlaybackFormatChange change) {
+    return switch (change) {
+      case DOLBY_VISION_STRIPPED -> false;
+      case COPY_FAILED,
+          DIRECT_PLAY_FAILED,
+          STARTED_WITH_ENCODE,
+          AUDIO_TRACK_SWITCHED,
+          SUBTITLE_TRACK_SWITCHED,
+          HDR_NOT_KEPT ->
+          true;
+    };
+  }
+
   /** The same playback choice before any format change, when it names {@code HDR_NOT_KEPT}. */
   PlayingChoice withoutHdrNotKept() {
     return formatChange.equals(HDR_NOT_KEPT) ? requested(playbackChoice) : this;

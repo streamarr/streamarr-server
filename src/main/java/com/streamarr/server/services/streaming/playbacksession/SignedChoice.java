@@ -23,4 +23,23 @@ public record SignedChoice(
   public static SignedChoice of(@NonNull VideoQuality requestedChoice) {
     return new SignedChoice(requestedChoice, Optional.empty(), Optional.empty());
   }
+
+  /**
+   * This choice in a playback session that started again, which offers only Original and Auto. A
+   * fixed quality becomes Auto, which names no format change but {@code HDR_NOT_KEPT} (ADR 0119).
+   */
+  SignedChoice whenStartedAgain() {
+    return switch (requestedChoice) {
+      case ORIGINAL, AUTO -> this;
+      case LOW_360P, MEDIUM_480P, HIGH_720P, FULL_HD_1080P, UHD_4K -> inAuto();
+    };
+  }
+
+  private SignedChoice inAuto() {
+    if (!formatChange.equals(Optional.of(PlaybackFormatChange.HDR_NOT_KEPT))) {
+      return of(VideoQuality.AUTO);
+    }
+
+    return new SignedChoice(VideoQuality.AUTO, formatChange, formatChangeCause);
+  }
 }
