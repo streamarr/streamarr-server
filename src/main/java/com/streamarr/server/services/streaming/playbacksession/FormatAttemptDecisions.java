@@ -96,6 +96,11 @@ record FormatAttemptDecisions(
     return new FormatAttemptDecisions(started, inOrder, earlier.hdrPlayed);
   }
 
+  /** The last one, which the playback session just adopted, plays PQ or HLG. */
+  boolean playsHdr() {
+    return inOrder.getLast().video().output().videoRange() != VideoRange.SDR;
+  }
+
   /**
    * The last one plays SDR of a source whose base is PQ, HLG or none, although {@code
    * viewerChoseHdr}, an earlier format attempt played PQ or HLG, or only the upload budget kept an

@@ -2063,13 +2063,12 @@ class PlaybackSessionServiceTest {
         Arguments.of(sdr, sdr, Optional.empty()));
   }
 
-  // ADR 0106: the playback session keeps its format change until it ends, also when a worker that
-  // writes PQ connects before a later recovery encodes again.
+  // ADR 0106: a worker that writes PQ connects before a later recovery encodes again.
   @Test
   @DisplayName(
-      "Should keep HDR_NOT_KEPT when the encode after copied audio without samples plays PQ in a"
-          + " fixed quality with the HDR choice")
-  void shouldKeepHdrNotKeptWhenTheEncodeAfterCopiedAudioWithoutSamplesPlaysPq() {
+      "Should take back HDR_NOT_KEPT when the encode after copied audio without samples plays PQ in"
+          + " a fixed quality with the HDR choice")
+  void shouldTakeBackHdrNotKeptWhenTheEncodeAfterCopiedAudioWithoutSamplesPlaysPq() {
     streams.copiesTheSource = false;
     streams.encodeFormat = EncodeFormat.SDR_8_BIT;
     streams.sourceProbe = pqSource();
@@ -2090,7 +2089,7 @@ class PlaybackSessionServiceTest {
     assertThat(recovered.formatAttemptCount()).isEqualTo(2);
     assertThat(recovered.decisions().getLast().video().output().videoRange())
         .isEqualTo(VideoRange.PQ);
-    assertThat(recovered.formatChange()).contains(PlaybackFormatChange.HDR_NOT_KEPT);
+    assertThat(recovered.formatChange()).isEmpty();
   }
 
   // ADR 0106: a switch's stream session that fails before its first media segment never played
@@ -2183,13 +2182,12 @@ class PlaybackSessionServiceTest {
             Optional.of(PlaybackFormatChange.HDR_NOT_KEPT)));
   }
 
-  // ADR 0106: SDR played before the switch, so the playback session keeps HDR_NOT_KEPT until it
-  // ends, even where the format attempt on the earlier track plays PQ again.
+  // ADR 0106: SDR played before the switch, and the format attempt on the earlier track plays PQ.
   @Test
   @DisplayName(
-      "Should keep HDR_NOT_KEPT when an audio switch after SDR replaced a PQ encode fails before its"
-          + " first media segment and the earlier track plays PQ again")
-  void shouldKeepHdrNotKeptWhenASwitchAfterSdrReplacedAPqEncodeReturnsToPq() {
+      "Should take back HDR_NOT_KEPT when an audio switch after SDR replaced a PQ encode fails"
+          + " before its first media segment and the earlier track plays PQ again")
+  void shouldTakeBackHdrNotKeptWhenASwitchAfterSdrReplacedAPqEncodeReturnsToPq() {
     streams.sourceProbe = pqSourceWithTwoAudioTracks();
     streams.audioDelivery = aReplacementAudioTrackBeside(1, 2);
     streams.copiesTheSource = false;
@@ -2211,16 +2209,15 @@ class PlaybackSessionServiceTest {
     assertThat(returned.currentFormatAttempt()).isInstanceOf(PlaybackFormatAttempt.Ready.class);
     assertThat(returned.decisions().getLast().video().output().videoRange())
         .isEqualTo(VideoRange.PQ);
-    assertThat(returned.formatChange()).contains(PlaybackFormatChange.HDR_NOT_KEPT);
+    assertThat(returned.formatChange()).isEmpty();
   }
 
-  // ADR 0106: the first switch's SDR never played, but the second switch's SDR did, so the playback
-  // session keeps the HDR_NOT_KEPT that the second one named.
+  // ADR 0106: the first switch's SDR never played, but the second switch's SDR did.
   @Test
   @DisplayName(
-      "Should keep HDR_NOT_KEPT when PQ plays again after a second audio switch played SDR and the"
-          + " first one failed before its first media segment")
-  void shouldKeepHdrNotKeptWhenPqPlaysAgainAfterASecondSwitchPlayedSdrAndTheFirstNeverPlayed() {
+      "Should take back HDR_NOT_KEPT when PQ plays again after a second audio switch played SDR and"
+          + " the first one failed before its first media segment")
+  void shouldTakeBackHdrNotKeptWhenPqPlaysAgainAfterASwitchPlayedSdrAndAnEarlierOneNeverPlayed() {
     streams.sourceProbe = pqSourceWithTwoAudioTracks();
     streams.copiesTheSource = false;
     var command = startCommand().build();
@@ -2250,7 +2247,7 @@ class PlaybackSessionServiceTest {
     assertThat(pqAgain.currentFormatAttempt()).isInstanceOf(PlaybackFormatAttempt.Ready.class);
     assertThat(pqAgain.decisions().getLast().video().output().videoRange())
         .isEqualTo(VideoRange.PQ);
-    assertThat(pqAgain.formatChange()).contains(PlaybackFormatChange.HDR_NOT_KEPT);
+    assertThat(pqAgain.formatChange()).isEmpty();
   }
 
   // ADR 0106: neither switch played, so the first one's PQ is no HDR that a later SDR encode loses.
