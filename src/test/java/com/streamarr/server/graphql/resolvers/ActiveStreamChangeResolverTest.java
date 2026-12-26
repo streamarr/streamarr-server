@@ -9,6 +9,7 @@ import com.netflix.graphql.dgs.DgsQueryExecutor;
 import com.netflix.graphql.dgs.test.EnableDgsTest;
 import com.streamarr.server.fakes.FakeAuthorizationService;
 import com.streamarr.server.fakes.FakeCreatingStreamingService;
+import com.streamarr.server.fakes.MutableClock;
 import com.streamarr.server.graphql.StreamarrDataFetcherExceptionHandler;
 import com.streamarr.server.graphql.dto.ActiveStreamDto;
 import com.streamarr.server.graphql.dto.EndedActiveStreamDto;
@@ -18,6 +19,8 @@ import com.streamarr.server.properties.SubscriptionProperties;
 import com.streamarr.server.services.authorization.AuthorizationService;
 import com.streamarr.server.services.streaming.activestream.ActiveStreamAdministrationService;
 import com.streamarr.server.services.streaming.activestream.ActiveStreamService;
+import com.streamarr.server.services.streaming.activestream.ActiveStreamSnapshots;
+import com.streamarr.server.services.streaming.activestream.PlaybackSessionEndBridge;
 import com.streamarr.server.services.visibility.TitleVisibilityService;
 import graphql.ExecutionResult;
 import io.micrometer.core.instrument.simple.SimpleMeterRegistry;
@@ -27,6 +30,7 @@ import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
 import org.reactivestreams.Publisher;
 import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.beans.factory.support.StaticListableBeanFactory;
 import org.springframework.boot.context.properties.bind.Binder;
 import org.springframework.boot.context.properties.source.MapConfigurationPropertySource;
 import org.springframework.boot.test.context.SpringBootTest;
@@ -56,7 +60,10 @@ class ActiveStreamChangeResolverTest {
 
   static ActiveStreamAdministrationService administration() {
     return new ActiveStreamAdministrationService(
-        AUTHORIZATION, playbackServiceBuilder(new FakeCreatingStreamingService()).build());
+        AUTHORIZATION,
+        playbackServiceBuilder(new FakeCreatingStreamingService()).build(),
+        new ActiveStreamSnapshots(new MutableClock(), _ -> {}),
+        new StaticListableBeanFactory().getBeanProvider(PlaybackSessionEndBridge.class));
   }
 
   static ActiveStreamService activeStreams() {

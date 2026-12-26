@@ -45,6 +45,14 @@ class NatsMessagingTest {
   }
 
   @Test
+  @DisplayName("Should not count as connected when NATS messaging has not started")
+  void shouldNotCountAsConnectedWhenNatsMessagingHasNotStarted() {
+    var messaging = new NatsMessaging(new NatsProperties("nats://localhost:4222"));
+
+    assertThat(messaging.isConnected()).isFalse();
+  }
+
+  @Test
   @DisplayName("Should not fail the caller when a listen closes before NATS messaging connects")
   void shouldNotFailTheCallerWhenAListenClosesBeforeNatsMessagingConnects() {
     var messaging = new NatsMessaging(new NatsProperties("nats://localhost:4222"));

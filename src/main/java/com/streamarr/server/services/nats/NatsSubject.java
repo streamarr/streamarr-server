@@ -4,6 +4,7 @@ import com.google.protobuf.Message;
 import com.google.protobuf.Parser;
 import com.streamarr.artwork.v1.ArtworkEvent;
 import com.streamarr.instances.v1.ActiveStreamsSnapshotProto.ActiveStreamsSnapshot;
+import com.streamarr.instances.v1.PlaybackSessionEndRequested;
 import com.streamarr.library.v1.LibraryEvent;
 import com.streamarr.librarywatcher.v1.FileChange;
 import com.streamarr.librarywatcher.v1.LibraryListReply;
@@ -41,6 +42,8 @@ public final class NatsSubject<T extends Message> {
 
   public static final NatsSubject<ActiveStreamsSnapshot> ACTIVE_STREAMS_SNAPSHOTS =
       new NatsSubject<>("streamarr.instances.snapshots", ActiveStreamsSnapshot.parser());
+  public static final NatsSubject<PlaybackSessionEndRequested> PLAYBACK_SESSION_ENDS =
+      new NatsSubject<>("streamarr.instances.playback-ends", PlaybackSessionEndRequested.parser());
 
   public static final Request<LibraryListRequest, LibraryListReply> LIBRARY_LIST =
       new Request<>("streamarr.library.list", LibraryListRequest.parser());

@@ -1,0 +1,12 @@
+syntax = "proto3";
+
+package streamarr.instances.v1;
+
+option java_multiple_files = true;
+option java_outer_classname = "PlaybackSessionEndProto";
+option java_package = "com.streamarr.instances.v1";
+
+message PlaybackSessionEndRequested {
+  string server_instance_id = 1;
+  string playback_session_id = 2;
+}

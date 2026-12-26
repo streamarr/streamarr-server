@@ -86,6 +86,17 @@ public class NatsMessaging implements SmartLifecycle, ApplicationListener<Contex
   }
 
   /**
+   * Whether NATS is connected now. The client keeps a message published during an outage and sends
+   * it once NATS returns, so a message that is wrong by then asks first.
+   */
+  public boolean isConnected() {
+    return Optional.ofNullable(current.get())
+        .map(Attempt::connection)
+        .filter(connection -> connection.getStatus() == Connection.Status.CONNECTED)
+        .isPresent();
+  }
+
+  /**
    * Hands every message on the subject to the receiver, on a thread of the subject's own, from the
    * next start on. Receivers register before NATS messaging starts.
    */

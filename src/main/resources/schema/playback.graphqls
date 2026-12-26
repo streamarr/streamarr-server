@@ -730,7 +730,7 @@ type PlaybackStartupFailedError implements MutationError {
 
 """
 A ServerAdmin ended the stream (administrativelyEndPlaybackSession). The error never says which ServerAdmin. The
-viewer can start playback again, in a new playback session.
+client shows the message and starts a new playback session only when the viewer asks for one.
 """
 type PlaybackEndedByServerAdminError implements MutationError {
     message: String!
