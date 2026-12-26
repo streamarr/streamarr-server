@@ -107,7 +107,7 @@ public class ProfileAdministrationService {
 
   private Optional<ProfileRejections.CreateProfile> creationInputRejection(
       CreateProfileCommand command) {
-    if (isBlank(command.name())) {
+    if (!NameRule.accepts(command.name())) {
       return Optional.of(new ProfileRejections.ProfileNameRequired());
     }
 
@@ -203,7 +203,7 @@ public class ProfileAdministrationService {
 
   public Outcome<Profile, ProfileRejections.RenameProfile> renameProfile(
       AuthenticatedIdentity identity, UUID profileId, String name) {
-    if (isBlank(name)) {
+    if (!NameRule.accepts(name)) {
       return Outcome.rejected(new ProfileRejections.ProfileNameRequired());
     }
 

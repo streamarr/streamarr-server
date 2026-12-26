@@ -23,7 +23,10 @@ class CredentialErrorsTest {
     assertThat(CredentialErrors.toIssueError(new CredentialRejections.EmailAlreadyUsed()))
         .isInstanceOf(EmailAlreadyUsedError.class);
     assertThat(CredentialErrors.toIssueError(new CredentialRejections.ProfileNameRequired()))
-        .isInstanceOf(ProfileNameRequiredError.class);
+        .isInstanceOf(ProfileNameRequiredError.class)
+        .satisfies(error ->
+            assertThat(error.message())
+                .isEqualTo("Enter a profile name of at most 100 characters."));
     assertThat(CredentialErrors.toIssueError(new CredentialRejections.ProfileNameTaken()))
         .isInstanceOf(ProfileNameTakenError.class);
     assertThat(CredentialErrors.toIssueError(new CredentialRejections.HouseholdNotFound()))
