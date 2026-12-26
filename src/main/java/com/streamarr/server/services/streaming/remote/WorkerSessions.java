@@ -8,7 +8,6 @@ import com.streamarr.server.domain.streaming.ViewerStatusSource;
 import com.streamarr.server.domain.streaming.WorkerVerifiedEncoder;
 import com.streamarr.server.exceptions.NoFreeJobSlotException;
 import com.streamarr.server.services.streaming.ContainedFailureMetrics;
-import com.streamarr.server.services.streaming.LeftVariantStop;
 import com.streamarr.server.services.streaming.PlaybackLock;
 import com.streamarr.server.services.streaming.SegmentStore;
 import com.streamarr.server.services.streaming.WorkerVerifiedCodecFamilies;
@@ -265,10 +264,6 @@ public final class WorkerSessions
   public boolean stopVariant(
       @NonNull StreamSessionRegistration registration, String variantLabel, UUID attemptId) {
     return whileStarted(() -> control.stopVariant(registration, variantLabel, attemptId));
-  }
-
-  public boolean stopLeftVariant(@NonNull LeftVariantStop stop) {
-    return whileStarted(() -> control.stopLeftVariant(stop));
   }
 
   // Not under this monitor: a slow connection to one worker must not delay another viewer. Sessions

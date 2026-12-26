@@ -12,7 +12,6 @@ import com.streamarr.server.domain.streaming.ViewerStatusSource;
 import com.streamarr.server.exceptions.TranscodeException;
 import com.streamarr.server.services.streaming.ConnectedWorkers;
 import com.streamarr.server.services.streaming.JobAttemptControl;
-import com.streamarr.server.services.streaming.LeftVariantStop;
 import com.streamarr.server.services.streaming.TargetedStart;
 import com.streamarr.server.services.streaming.VariantRequirements;
 import com.streamarr.server.services.streaming.WorkerVerifiedCodecFamilies;
@@ -91,11 +90,6 @@ public final class RemoteTranscodeExecutor implements ConnectedWorkers, JobAttem
   public void stopVariant(
       @NonNull StreamSessionRegistration registration, String variantLabel, UUID attemptId) {
     sessions.stopVariant(registration, variantLabel, attemptId);
-  }
-
-  @Override
-  public boolean stopLeftVariant(@NonNull LeftVariantStop stop) {
-    return sessions.stopLeftVariant(stop);
   }
 
   @Override

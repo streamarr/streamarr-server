@@ -17,7 +17,6 @@ import com.streamarr.server.exceptions.NoFreeJobSlotException;
 import com.streamarr.server.exceptions.TranscodeException;
 import com.streamarr.server.services.streaming.ConnectedWorkers;
 import com.streamarr.server.services.streaming.JobAttemptControl;
-import com.streamarr.server.services.streaming.LeftVariantStop;
 import com.streamarr.server.services.streaming.StartRefusal;
 import com.streamarr.server.services.streaming.TargetedStart;
 import com.streamarr.server.services.streaming.VariantRequirements;
@@ -401,16 +400,6 @@ public class FakeTranscodeExecutor implements ConnectedWorkers, JobAttemptContro
 
     end(variant);
     stoppedVariants.add(sessionId + "/" + variantLabel);
-  }
-
-  @Override
-  public boolean stopLeftVariant(LeftVariantStop stop) {
-    var registration = stop.registration();
-    if (stop.roomStillNeeded().getAsBoolean()) {
-      stopVariant(registration, stop.leftLabel(), stop.attemptId());
-    }
-
-    return !running.containsKey(new RunningVariant(registration, stop.leftLabel()));
   }
 
   /**

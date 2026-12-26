@@ -673,16 +673,6 @@ public class TranscodeDecisionService {
         .toList();
   }
 
-  /** Whether one entry accepts an 8-bit SDR encode of the source in the codec profile. */
-  public static boolean acceptsEightBitSdrEncode(
-      ClientCapabilityDeclaration declaration, MediaProbe source, EncodeCodecProfile profile) {
-    return encodedFrameRate(
-            new EncodeFitting(declaration, source, Optional.empty()),
-            profile,
-            EncodeFormat.SDR_8_BIT)
-        .isPresent();
-  }
-
   // The formats an encode may write in the profile, best first: the source's PQ or HLG range (PQ
   // also for baseless Dolby Vision, which the worker reshapes), 10-bit SDR for a 10-bit SDR source,
   // then 8-bit SDR, each within the profile's bit depths (#397, #58) and the viewer's SDR choice.

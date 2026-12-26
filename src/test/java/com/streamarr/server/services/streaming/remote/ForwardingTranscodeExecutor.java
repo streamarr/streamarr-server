@@ -10,7 +10,6 @@ import com.streamarr.server.domain.streaming.TranscodeRequest;
 import com.streamarr.server.domain.streaming.ViewerStatusSource;
 import com.streamarr.server.services.streaming.ConnectedWorkers;
 import com.streamarr.server.services.streaming.JobAttemptControl;
-import com.streamarr.server.services.streaming.LeftVariantStop;
 import com.streamarr.server.services.streaming.TargetedStart;
 import com.streamarr.server.services.streaming.VariantRequirements;
 import com.streamarr.server.services.streaming.WorkerVerifiedCodecFamilies;
@@ -84,11 +83,6 @@ class ForwardingTranscodeExecutor implements ConnectedWorkers, JobAttemptControl
   public void stopVariant(
       StreamSessionRegistration registration, String variantLabel, UUID attemptId) {
     delegate.stopVariant(registration, variantLabel, attemptId);
-  }
-
-  @Override
-  public boolean stopLeftVariant(LeftVariantStop stop) {
-    return delegate.stopLeftVariant(stop);
   }
 
   @Override

@@ -40,12 +40,6 @@ public interface JobAttemptControl {
   /** Stops only the named attempt if it still runs for this stream session and variant. */
   void stopVariant(StreamSessionRegistration registration, String variantLabel, UUID attemptId);
 
-  /**
-   * Stops the left variant's job attempt only if the room is still needed when the command is sent
-   * (ADR 0089). Answers whether the left variant's job attempt no longer runs.
-   */
-  boolean stopLeftVariant(LeftVariantStop stop);
-
   boolean isRunning(StreamSessionRegistration registration, String variantLabel);
 
   /**

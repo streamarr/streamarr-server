@@ -6,8 +6,12 @@ import static com.streamarr.server.fixtures.PlaybackSessionFixture.playbackServi
 import static com.streamarr.server.fixtures.PlaybackSessionFixture.startPlaybackBuilder;
 import static com.streamarr.server.fixtures.RemoteWorkerFixtures.SOURCE_NAMESPACE_ID;
 import static com.streamarr.server.fixtures.RemoteWorkerFixtures.softwareEncoder;
+import static com.streamarr.server.fixtures.RemoteWorkerFixtures.streamCopyDecision;
 import static com.streamarr.server.fixtures.StreamSessionFixture.defaultLadderSessionBuilder;
+import static com.streamarr.server.services.streaming.remote.LiveWorkerConnectionRegistryFixture.choosingPauses;
+import static com.streamarr.server.services.streaming.remote.LiveWorkerConnectionRegistryFixture.registered;
 import static com.streamarr.server.services.streaming.remote.LiveWorkerConnectionRegistryFixture.registration;
+import static com.streamarr.server.services.streaming.remote.LiveWorkerConnectionRegistryFixture.variantJob;
 import static com.streamarr.transcode.v1.VideoCodecFamily.VIDEO_CODEC_FAMILY_H264;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.catchThrowable;
@@ -21,7 +25,6 @@ import com.streamarr.server.fakes.MutableClock;
 import com.streamarr.server.fixtures.StreamingRigFixture;
 import com.streamarr.server.properties.StreamingProperties;
 import com.streamarr.server.services.concurrency.MutexFactory;
-import com.streamarr.server.services.streaming.LeftVariantStop;
 import com.streamarr.server.services.streaming.SegmentRequest;
 import com.streamarr.server.services.streaming.playbacksession.PlaybackSessionRequest;
 import com.streamarr.server.services.streaming.playbacksession.PlaybackSessionService;
@@ -33,6 +36,7 @@ import io.micrometer.core.instrument.simple.SimpleMeterRegistry;
 import java.nio.file.Path;
 import java.time.Duration;
 import java.time.Instant;
+import java.util.Optional;
 import java.util.UUID;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.TimeUnit;
@@ -46,8 +50,9 @@ import org.junit.jupiter.params.provider.CsvSource;
 import org.junit.jupiter.params.provider.EnumSource;
 
 /**
- * One server with two viewers. A clock or the condition of a stop runs an action while the server
- * holds a lock, and the action calls a public method that takes another lock.
+ * One server with two viewers. A clock or the viewer status of a third viewer's start runs an
+ * action while the server holds a lock, and the action calls a public method that takes another
+ * lock.
  */
 @Tag("UnitTest")
 @DisplayName("Playback Lock Order Tests")
@@ -89,9 +94,11 @@ class PlaybackLockOrderTest {
   PlaybackLockOrderTest() {
     ReportingWorker.connect(
         listener,
-        registration(UUID.randomUUID(), softwareEncoder(VIDEO_CODEC_FAMILY_H264, "libx264"))
+        choosingPauses(
+                registration(
+                    UUID.randomUUID(), softwareEncoder(VIDEO_CODEC_FAMILY_H264, "libx264")))
             .toBuilder()
-            .setAvailableSlots(4)
+            .setAvailableSlots(8)
             .build());
     var ladder = defaultLadderSessionBuilder().build();
     streams.shapeSessions(session ->
@@ -121,12 +128,17 @@ class PlaybackLockOrderTest {
         lifecycle.prepareRequestedVariant(registration, "480p", "480p/segment0.m4s"));
   }
 
-  private UUID attemptIdOf(Viewer watching) {
-    return streamSessions
-        .find(watching.registration())
-        .flatMap(session -> session.getVariantHandle("480p"))
-        .orElseThrow()
-        .attemptId();
+  // The start reads its viewer's status right before the server sends it to the worker.
+  private void startForAThirdViewer(Runnable whileItsStatusIsRead) {
+    var job = variantJob().toBuilder().setDecision(streamCopyDecision()).build();
+    var start =
+        registered(job).toBuilder()
+            .viewerStatusSource(_ -> {
+              whileItsStatusIsRead.run();
+              return Optional.empty();
+            })
+            .build();
+    assertThat(workerSessions.dispatch(start, Optional.empty())).isPresent();
   }
 
   /** The locks that a thread holds while an action runs, one or two. */
@@ -155,16 +167,7 @@ class PlaybackLockOrderTest {
     WORKER_SESSIONS {
       @Override
       void whileHeld(PlaybackLockOrderTest server, Viewer viewer, Runnable action) {
-        server.workerSessions.stopLeftVariant(
-            LeftVariantStop.builder()
-                .registration(viewer.registration())
-                .leftLabel("480p")
-                .attemptId(server.attemptIdOf(viewer))
-                .roomStillNeeded(() -> {
-                  action.run();
-                  return false;
-                })
-                .build());
+        server.startForAThirdViewer(action);
       }
     };
 

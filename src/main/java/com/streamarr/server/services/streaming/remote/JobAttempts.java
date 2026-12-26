@@ -141,11 +141,7 @@ final class JobAttempts {
   }
 
   boolean tryStop(ActiveJobAttempt attempt) {
-    return tryStopIf(attempt, () -> true);
-  }
-
-  boolean tryStopIf(ActiveJobAttempt attempt, BooleanSupplier condition) {
-    return stopIf(attempt, condition) == ActiveJobAttempt.StopOutcome.STOPPED;
+    return stopIf(attempt, () -> true) == ActiveJobAttempt.StopOutcome.STOPPED;
   }
 
   private ActiveJobAttempt.StopOutcome stopIf(ActiveJobAttempt attempt, BooleanSupplier condition) {

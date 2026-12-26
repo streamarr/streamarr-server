@@ -2,7 +2,6 @@ package com.streamarr.server.services.streaming.remote;
 
 import com.streamarr.server.domain.streaming.ExecutionTargetId;
 import com.streamarr.server.domain.streaming.StreamSessionRegistration;
-import com.streamarr.server.services.streaming.LeftVariantStop;
 import java.util.Optional;
 import java.util.UUID;
 import lombok.RequiredArgsConstructor;
@@ -20,15 +19,6 @@ final class PlaybackControl {
         .filter(attempt -> registry.isCurrent(attempt.route))
         .map(jobAttempts::tryStop)
         .orElse(false);
-  }
-
-  boolean stopLeftVariant(LeftVariantStop stop) {
-    var registration = stop.registration();
-    jobAttempts
-        .assignment(registration, stop.leftLabel(), stop.attemptId())
-        .filter(attempt -> registry.isCurrent(attempt.route))
-        .ifPresent(attempt -> jobAttempts.tryStopIf(attempt, stop.roomStillNeeded()));
-    return !isRunning(registration, stop.leftLabel());
   }
 
   void stopStreamSession(StreamSessionRegistration registration) {
