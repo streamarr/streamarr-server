@@ -147,7 +147,11 @@ class JobAttemptDescriptionTest {
         var upload = playback.startStoring(starts.next(), "segment1.m4s")) {
       end.accept(other, startedJobs(other).getLast());
 
-      assertThat(requestedVariantRuns(worker, left)).startsWith(false, true, false);
+      // The request that the end wakes can be the one that sends the description.
+      await()
+          .atMost(BOUND)
+          .untilAsserted(() ->
+              assertThat(requestedVariantRuns(worker, left)).startsWith(false, true, false));
       assertThat(upload.isDone()).as("the store has answered").isFalse();
       playback.finishStoring();
     }
