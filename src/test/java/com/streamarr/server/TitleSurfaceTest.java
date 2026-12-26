@@ -236,6 +236,7 @@ class TitleSurfaceTest {
           "ClearLanguageOverridePayload.item",
           "ContinueWatchingConnection.edges",
           "ContinueWatchingEdge.node",
+          "Image.variants",
           "Library.backend",
           "Library.id",
           "Library.name",
@@ -252,23 +253,19 @@ class TitleSurfaceTest {
           "RecentlyAddedMediaChange.placement",
           "SetLanguageOverridePayload.item");
 
-  /** A title, or a part of one that tells about it. */
-  private static final Set<String> TITLES =
+  /** Parts of a title and facts about one. Each type of a visible title above counts as well. */
+  private static final Set<String> TELLS_ABOUT_A_TITLE =
       Set.of(
-          "Movie",
-          "Series",
-          "Season",
-          "Episode",
-          "MediaFile",
           "AlphabetIndex",
           "Chapter",
           "Image",
+          "ImageVariant",
           "ProfileActivityDetails",
           "Rating",
           "Review",
-          "SelectedProfileState",
-          "WatchProgress",
-          "WatchState");
+          "WatchProgress");
+
+  private static final Set<String> NEVER_HIDDEN = Set.of("Company", "Person");
 
   private static final TypeDefinitionRegistry SCHEMA = loadSchema();
 
@@ -338,7 +335,8 @@ class TitleSurfaceTest {
                 type Chapter { title: String }
                 interface Mood { name: String }
                 type Season implements Mood { name: String }
-                type Me { recentActivity: ProfileActivityDetails, art: Image, letters: AlphabetIndex }
+                type Me { recentActivity: ProfileActivityDetails, art: ImageVariant, letters: AlphabetIndex }
+                extend type Me { lastChange: WatchStateChange }
                 """);
 
     assertThat(fieldsAnsweredByRecords(schema, Set.of("Library.items")))
@@ -350,6 +348,7 @@ class TitleSurfaceTest {
             "Me.recentActivity",
             "Me.art",
             "Me.letters",
+            "Me.lastChange",
             "Person.movies",
             "Person.movieRatings",
             "Person.watched",
@@ -479,7 +478,7 @@ class TitleSurfaceTest {
     var open = new ArrayDeque<String>(seen);
     while (!open.isEmpty()) {
       var type = open.remove();
-      if (TITLES.contains(type)) {
+      if (tellsAboutTitle(type)) {
         return true;
       }
 
@@ -491,6 +490,13 @@ class TitleSurfaceTest {
     }
 
     return false;
+  }
+
+  // A field of such a type has no policy check of its own when it trusts whoever made the record.
+  private static boolean tellsAboutTitle(String type) {
+    return TELLS_ABOUT_A_TITLE.contains(type)
+        || !NEVER_HIDDEN.contains(type)
+            && BELONGS_TO_A_VISIBLE_TITLE.stream().anyMatch(field -> field.startsWith(type + "."));
   }
 
   private static String typeOf(FieldDefinition field) {
