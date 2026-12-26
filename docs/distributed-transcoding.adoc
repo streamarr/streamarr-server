@@ -262,6 +262,7 @@ The server first tries every worker that can run the job attempt.
 A worker that refuses with `ENCODE_CAP_REACHED` or `COPY_CAP_REACHED` keeps its try.
 When all of them have refused, the server looks for room in this order:
 
+. For an initialization request, it stops the variant that it started for the same stream session's playlist under the upload budget, or the variant that took its place, if a full worker runs that variant, and starts there once more. It does so only until the player requests a media segment of that variant, and only when the stop frees the kind of place that is missing, because a copy and an encode take different places.
 . It stops the same stream session's left variant on a full worker, and starts there once more. It stops no variant of another stream session.
 . It asks each full worker that makes room itself, one after the other. The `preemption_policy` of this second start is `LEFT_VARIANT`, and the server sends it even when the worker reports no free slot.
 
@@ -289,7 +290,8 @@ It ends the requests that it still holds for the left variant, and starts the va
 A worker that finds no left variant to stop refuses the second start in the same way as the first.
 
 For a request for a video media segment of the variant that the player requested last, the server may ask for room at any time.
-For an initialization request it asks only while the viewer has requested no media segment yet, and only for the video variant that the multivariant playlist lists first.
+For an initialization request it asks only while the viewer has requested no media segment yet, and only for the video variant that the server started for the viewer.
+That is the first-listed variant, or the top variant that the upload budget keeps when it leaves the first-listed one out.
 A request waits at most `STREAMING_PRODUCER_STALL_THRESHOLD` plus one target segment duration, 16 seconds by default.
 The limit counts from the first refusal that a request of the variant sees, not from the moment when the refusal arrives.
 No later start or refusal makes that wait longer. A worker that confirms the start ends it, also when the job attempt fails right after.
