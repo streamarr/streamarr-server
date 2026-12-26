@@ -49,6 +49,7 @@ import com.streamarr.server.services.streaming.events.VideoCopyOutputMismatchEve
 import com.streamarr.server.services.streaming.playlist.HlsPlaylistService;
 import com.streamarr.server.services.streaming.streamsession.AudioSessionRig;
 import java.time.Duration;
+import java.util.ArrayDeque;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Optional;
@@ -1066,11 +1067,7 @@ class AudioReplacementTrackTest {
   @Test
   @DisplayName("Should keep an encode playing when its file is refused while the switch looks up")
   void shouldKeepEncodePlayingWhenItsFileIsRefusedWhileSwitchLooksUp() {
-    var english = ENGLISH_AND_FRENCH.streams().getFirst();
-    var french = audioStreamBuilder("ac3").index(2).endTime(Optional.of(VIEWER_POSITION)).build();
-    var frenchEndsEarly = ENGLISH_AND_FRENCH.toBuilder().streams(List.of(english, french)).build();
-    streams.shapeSessionsByCommand((creation, session) ->
-        playingOneTrackBesideTheOther(creation, session).mediaProbe(frenchEndsEarly));
+    letFrenchEndAtTheViewer();
     var encoding = startEncodingAfterAFailedCopy();
     var gone = new CreateStreamSessionRejection.MediaFileNotFound(command.mediaFileId());
     streams.duringNextCopiedAudioEnd(() -> streams.refuseEveryStart(gone));
@@ -1080,6 +1077,53 @@ class AudioReplacementTrackTest {
     assertThat(outcome)
         .isEqualTo(Outcome.rejected(new AudioTrackSwitchRejection.StreamSessionRefused(gone)));
     assertThat(liveStreamSessions()).containsExactly(streamIdOf(encoding));
+  }
+
+  // Turning subtitles off changes what the workers are asked, so the switch looks up again.
+  @Test
+  @DisplayName("Should ask again whether a stream session may start when the switch looks up again")
+  void shouldAskAgainWhetherStreamSessionMayStartWhenSwitchLooksUpAgain() {
+    letFrenchEndAtTheViewer();
+    var gone = new CreateStreamSessionRejection.MediaFileNotFound(command.mediaFileId());
+    var refusals = new ArrayDeque<Runnable>();
+    var asked =
+        playbackServiceBuilder(streams)
+            .startRefusals((_, _) -> {
+              if (refusals.isEmpty()) {
+                return Optional.empty();
+              }
+
+              refusals.remove().run();
+              return Optional.of(gone);
+            })
+            .build();
+    var started = acceptedPlayback(asked.start(command));
+    refusals.add(() -> turnSubtitlesOff(asked, started));
+
+    var outcome = asked.switchAudioTrack(switchTo(started, FRENCH).build());
+
+    assertThat(refusals).isEmpty();
+    assertThat(outcome).isInstanceOf(Outcome.Accepted.class);
+  }
+
+  private void turnSubtitlesOff(PlaybackSessionService service, PlaybackSessionSnapshot playing) {
+    service.switchSubtitleTrack(
+        SwitchPlaybackSubtitleTrackCommand.builder()
+            .playbackSessionId(playing.playbackSessionId())
+            .streamSessionId(streamIdOf(playing))
+            .identity(command.identity())
+            .subtitleTrackPosition(OptionalInt.empty())
+            .position(VIEWER_POSITION)
+            .build());
+  }
+
+  // Beyond the end that the probe states for the track, only the workers know where it ends.
+  private void letFrenchEndAtTheViewer() {
+    var english = ENGLISH_AND_FRENCH.streams().getFirst();
+    var french = audioStreamBuilder("ac3").index(2).endTime(Optional.of(VIEWER_POSITION)).build();
+    var frenchEndsEarly = ENGLISH_AND_FRENCH.toBuilder().streams(List.of(english, french)).build();
+    streams.shapeSessionsByCommand((creation, session) ->
+        playingOneTrackBesideTheOther(creation, session).mediaProbe(frenchEndsEarly));
   }
 
   @Test

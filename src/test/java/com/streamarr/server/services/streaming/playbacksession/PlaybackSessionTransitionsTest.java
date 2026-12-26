@@ -68,6 +68,8 @@ import org.junit.jupiter.params.provider.MethodSource;
 @Tag("UnitTest")
 @DisplayName("Playback Session Transitions Tests")
 class PlaybackSessionTransitionsTest {
+  private static final TrackSwitchRequest.StartAnswer MAY_START =
+      new TrackSwitchRequest.StartAnswer(Optional.empty());
   private static final Instant STARTED_AT = Instant.parse("2026-12-10T08:00:00Z");
   private static final Duration RETENTION = Duration.ofMinutes(10);
   private static final NextStep NOTHING = new NextStep.DoNothing();
@@ -819,7 +821,7 @@ class PlaybackSessionTransitionsTest {
         .streamSessionId(playingStreamSessionId)
         .track(new ChosenTrack.Subtitle(choice, VIEWER_POSITION))
         .next(StreamSessionRegistration.forNewStreamSession())
-        .startAnswer(Optional.of(new TrackSwitchRequest.StartAnswer(Optional.empty())))
+        .startAnswer(Optional.of(MAY_START))
         .build();
   }
 
@@ -832,7 +834,7 @@ class PlaybackSessionTransitionsTest {
         .position(VIEWER_POSITION)
         .lookedUp(List.of())
         .next(StreamSessionRegistration.forNewStreamSession())
-        .startAnswer(Optional.of(new TrackSwitchRequest.StartAnswer(Optional.empty())))
+        .startAnswer(Optional.of(MAY_START))
         .build();
   }
 
@@ -1210,7 +1212,7 @@ class PlaybackSessionTransitionsTest {
         case NextStep.DoNothing(), NextStep.AnnounceChange() ->
             assertThatNothingStarted(request, "the request");
         case NextStep.LookUpCopiedAudioEnd(var asking, var query) ->
-            lookUp(asking.with(new CopiedAudioEnd(query, Optional.empty())));
+            lookUp(asking.with(new CopiedAudioEnd(query, Optional.empty())).with(MAY_START));
         case NextStep.AskWhetherItMayStart _ ->
             throw new AssertionError(described("the request brings that answer"));
         case NextStep.StartStreamSession(var beside) -> openBeside(request.id(), beside);

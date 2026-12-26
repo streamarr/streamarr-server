@@ -45,9 +45,11 @@ sealed interface TrackSwitchRequest {
       lookedUp = List.copyOf(lookedUp);
     }
 
+    /** A look-up can take a while, so the service asks again whether the switch may start. */
     Audio with(@NonNull CopiedAudioEnd answer) {
       return toBuilder()
           .lookedUp(Stream.concat(lookedUp.stream(), Stream.of(answer)).toList())
+          .startAnswer(Optional.empty())
           .build();
     }
 
