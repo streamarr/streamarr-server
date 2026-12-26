@@ -386,6 +386,31 @@ class KeyframePositionsPublicationIT extends AbstractIntegrationTest {
 
   @Test
   @DisplayName(
+      "Should commit a replacement when its transaction first read an outcome with undecodable"
+          + " positions")
+  void shouldCommitReplacementWhenItsTransactionFirstReadOutcomeWithUndecodablePositions() {
+    var file = createMediaFile();
+    var outcome = success(new KeyframeKnowledge.Known(twoHourSourcePositions()));
+    repository.publish(publication(file.getId(), SNAPSHOT_A, outcome));
+    dsl.update(MEDIA_FILE_KEYFRAME_POSITIONS)
+        .set(MEDIA_FILE_KEYFRAME_POSITIONS.ENCODED_TIMES, new byte[] {2})
+        .where(MEDIA_FILE_KEYFRAME_POSITIONS.MEDIA_FILE_ID.eq(file.getId()))
+        .execute();
+
+    var read =
+        transactionTemplate.execute(_ -> {
+          var stored = reader.find(file.getId());
+          repository.publish(publication(file.getId(), SNAPSHOT_A, outcome));
+          return stored;
+        });
+
+    assertThat(read).isEmpty();
+    assertThat(reader.find(file.getId()))
+        .hasValueSatisfying(stored -> assertThat(stored.outcome()).isEqualTo(outcome));
+  }
+
+  @Test
+  @DisplayName(
       "Should pair the outcome with its own positions when a publication commits between the two"
           + " reads")
   void shouldPairOutcomeWithItsOwnPositionsWhenPublicationCommitsBetweenTheTwoReads()

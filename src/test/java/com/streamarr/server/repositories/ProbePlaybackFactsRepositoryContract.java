@@ -242,6 +242,82 @@ public interface ProbePlaybackFactsRepositoryContract {
     assertThat(storedOutcome(mediaFileId).streams()).isEqualTo(published.streams());
   }
 
+  // No value is zero or false, which a column that is never read back would yield.
+  @Test
+  @DisplayName(
+      "Should read every measured picture value back when a version 8 outcome stores values other"
+          + " than zero and false")
+  default void
+      shouldReadEveryMeasuredPictureValueBackWhenAVersion8OutcomeStoresValuesOtherThanZeroAndFalse() {
+    var mediaFileId = createMediaFile();
+    var dolbyVision =
+        DolbyVision.Present.builder()
+            .declared(
+                Optional.of(
+                    DolbyVisionConfiguration.builder()
+                        .profile(OptionalInt.of(7))
+                        .level(OptionalInt.of(6))
+                        .baseLayerCompatibilityId(OptionalInt.of(1))
+                        .baseLayer(true)
+                        .enhancementLayer(true)
+                        .rpu(true)
+                        .build()))
+            .observedRpu(Presence.PRESENT)
+            .firstRpuHeader(
+                Optional.of(
+                    DolbyVisionRpuHeader.builder()
+                        .vdrRpuProfile(1)
+                        .baseLayerFullRange(true)
+                        .enhancementLayerSpatialResamplingFilter(true)
+                        .disableResidual(true)
+                        .vdrBitDepth(12)
+                        .build()))
+            .rpuPlacement(DolbyVisionRpuPlacement.AFTER_OWN_PICTURE)
+            .enhancementLayer(DolbyVisionEnhancementLayer.FEL)
+            .rpuContentLightLevel(Optional.of(new ContentLightLevel(1_000, 400)))
+            .build();
+    var display =
+        MasteringDisplayColorVolume.builder()
+            .red(new ChromaticityCoordinates(34_000, 16_000))
+            .green(new ChromaticityCoordinates(13_250, 34_500))
+            .blue(new ChromaticityCoordinates(7_500, 3_000))
+            .whitePoint(new ChromaticityCoordinates(15_635, 16_450))
+            .maxLuminance(10_000_000)
+            .minLuminance(50)
+            .build();
+    var chosen =
+        video()
+            .codec(Optional.of("hevc"))
+            .dynamicRange(
+                Optional.of(
+                    new VideoDynamicRange(CompatibleBase.PQ, Presence.PRESENT, dolbyVision)))
+            .containerCropping(
+                Optional.of(
+                    ContainerCropping.builder().top(138).bottom(140).left(2).right(4).build()))
+            .masteringDisplay(Optional.of(display))
+            .contentLightLevel(Optional.of(new ContentLightLevel(998, 203)))
+            .maximumFrameRate(Optional.of(new Fraction(24_000, 1_001)))
+            .videoProperties(
+                Optional.of(VideoStreamProperties.builder().firstFramesRead(true).build()))
+            .build();
+    var published =
+        outcomeBuilder()
+            .streams(List.of(chosen))
+            .chosenVideoStream(Optional.of(new ChosenVideoStream(0, declaredFilmRate())))
+            .build();
+
+    repository()
+        .publish(
+            ProbePublication.builder()
+                .mediaFileId(mediaFileId)
+                .snapshot(PLAYBACK_FACTS_SNAPSHOT)
+                .probeVersion(ProbeVersion.FIRST_TO_REPORT_MAXIMUM_FRAME_RATE_AND_RPU_FACTS)
+                .outcome(published)
+                .build());
+
+    assertThat(storedOutcome(mediaFileId).streams()).isEqualTo(published.streams());
+  }
+
   @ParameterizedTest
   @ValueSource(booleans = {true, false})
   @DisplayName(
