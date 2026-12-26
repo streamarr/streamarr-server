@@ -56,8 +56,7 @@ final class WorkerUploads implements SegmentUploadSessions {
     containedFailures.countSegmentUploadDiscardFailure();
   }
 
-  private void publishMediaSegment(
-      WorkerConnection connection, ActiveJobAttempt attempt, SegmentUploadMetadata metadata) {
+  private void publishMediaSegment(ActiveJobAttempt attempt, SegmentUploadMetadata metadata) {
     var index = SegmentNames.indexOf(metadata.getSegmentName());
     if (index.isEmpty()) {
       return;
@@ -69,7 +68,6 @@ final class WorkerUploads implements SegmentUploadSessions {
             .jobAttemptId(fromProto(metadata.getJobAttemptId()))
             .variantLabel(metadata.getVariantLabel())
             .segmentIndex(index.getAsInt())
-            .executionTarget(connection.executionTargetId())
             .build());
   }
 
@@ -121,7 +119,7 @@ final class WorkerUploads implements SegmentUploadSessions {
     // Credited before the wake, so that a woken request finds the segment counted as the job
     // attempt's output.
     var published = outcome.filter(AuthorizedPublication::isPublished);
-    published.ifPresent(_ -> publishMediaSegment(connection, attempt, metadata));
+    published.ifPresent(_ -> publishMediaSegment(attempt, metadata));
     published.ifPresent(
         _ -> heldRequests.wakeVariant(attempt.registration, metadata.getVariantLabel()));
     published.ifPresent(

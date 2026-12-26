@@ -8275,7 +8275,6 @@ class StreamSessionServiceTest {
               .jobAttemptId(failedAttemptId)
               .variantLabel(StreamSession.defaultVariant())
               .segmentIndex(0)
-              .executionTarget(ExecutionTargetId.LOCAL)
               .build());
     }
   }

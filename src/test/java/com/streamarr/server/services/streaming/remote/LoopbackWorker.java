@@ -40,7 +40,6 @@ import java.util.concurrent.BlockingQueue;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.LinkedBlockingQueue;
 import java.util.concurrent.TimeUnit;
-import java.util.function.Predicate;
 import java.util.stream.Collectors;
 import lombok.NonNull;
 
@@ -192,20 +191,6 @@ final class LoopbackWorker implements AutoCloseable {
     }
 
     return jobs;
-  }
-
-  /**
-   * The commands that the server sends up to and including the first one that matches, in the order
-   * the server sent them.
-   */
-  List<EstablishWorkerSessionResponse> responsesThrough(
-      Predicate<EstablishWorkerSessionResponse> last) throws InterruptedException {
-    var received = new ArrayList<EstablishWorkerSessionResponse>();
-    while (received.isEmpty() || !last.test(received.getLast())) {
-      received.add(nextResponse());
-    }
-
-    return received;
   }
 
   /**

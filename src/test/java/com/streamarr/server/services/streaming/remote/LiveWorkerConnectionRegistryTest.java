@@ -2496,12 +2496,6 @@ class LiveWorkerConnectionRegistryTest {
                 .jobAttemptId(fromProto(job.getJobAttemptId()))
                 .variantLabel(job.getVariant().getVariantLabel())
                 .segmentIndex(7)
-                .executionTarget(
-                    sessions
-                        .runningExecutionTarget(
-                            reg(fromProto(job.getStreamSessionId())),
-                            job.getVariant().getVariantLabel())
-                        .orElseThrow())
                 .build());
   }
 
