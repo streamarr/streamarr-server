@@ -138,8 +138,8 @@ public class LibraryContentsSubscriptionResolver {
     });
   }
 
-  // A hidden title can come before the registration too. The counts of now hold it, so a later
-  // change is compared with them, unless a notice was first.
+  // Compares once after the registration, and keeps those counts for the next notice. They also
+  // hold a title that came before the registration and is hidden for now.
   private Optional<UUID> missedChange(
       AuthenticatedIdentity identity,
       UUID library,
@@ -150,12 +150,16 @@ public class LibraryContentsSubscriptionResolver {
     }
 
     var now = counts.findRestrictedCounts(identity, library);
-    if (now.isPresent() && !now.get().showsTheSameAs(before.get())) {
-      return Optional.of(library);
+    var changed = now.filter(found -> !found.showsTheSameAs(before.get())).isPresent();
+    // Without earlier counts the next notice comes in any case.
+    var next = changed ? Optional.<RestrictedCounts>empty() : now;
+    if (known.compareAndSet(before, next)) {
+      return changed ? Optional.of(library) : Optional.empty();
     }
 
-    known.compareAndSet(before, now);
-    return Optional.empty();
+    // A notice ran meanwhile and compared with the older counts, so the operation compares again.
+    known.set(next);
+    return Optional.of(library);
   }
 
   // The compared counts go with the notice. Counts read again could already hold a later change,

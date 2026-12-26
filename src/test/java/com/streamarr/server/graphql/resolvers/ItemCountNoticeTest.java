@@ -232,10 +232,44 @@ class ItemCountNoticeTest {
     TITLES.add(AlphabetLetter.A, "PG");
     announce();
     attachTo(notices);
+    assertThat(deliveredCounts()).isEmpty();
 
     storeCeiling(10);
     TITLES.removeLast();
     announce();
+    assertThat(deliveredCounts()).containsExactly(Map.of());
+  }
+
+  // Another thread delivers, so a notice can come while the registration still reads the counts.
+  @Test
+  @DisplayName("Should deliver a deletion when its notice comes while the operation registers")
+  void shouldDeliverDeletionWhenItsNoticeComesWhileOperationRegisters() {
+    storeCeiling(0);
+    var notices = open();
+    TITLES.add(AlphabetLetter.A, "PG");
+
+    TITLES.afterNextRead(() -> {
+      storeCeiling(10);
+      TITLES.removeLast();
+      announce();
+    });
+    attachTo(notices);
+
+    assertThat(deliveredCounts()).containsExactly(Map.of());
+  }
+
+  @Test
+  @DisplayName("Should deliver a deletion when it follows a visible title within the registration")
+  void shouldDeliverDeletionWhenItFollowsVisibleTitleWithinRegistration() {
+    storeCeiling(10);
+    var notices = open();
+    TITLES.add(AlphabetLetter.A, "PG");
+
+    TITLES.afterNextRead(() -> {
+      TITLES.removeLast();
+      announce();
+    });
+    attachTo(notices);
 
     assertThat(deliveredCounts()).containsExactly(Map.of());
   }
@@ -262,6 +296,7 @@ class ItemCountNoticeTest {
   void shouldDeliverNothingWhenOnlyCeilingWasRemovedBeforeRegistration() {
     storeCeiling(10);
     TITLES.add(AlphabetLetter.A, "G");
+    TITLES.add(AlphabetLetter.B, "R");
     var notices = open();
 
     AUTHORIZATION.limitTitlesTo(new Unrestricted());
