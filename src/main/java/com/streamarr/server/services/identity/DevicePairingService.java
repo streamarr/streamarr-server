@@ -44,6 +44,7 @@ public class DevicePairingService {
     var details =
         deviceAuthorizationService.lookup(
             toDeviceCodeSubmission(identity, command.userCode(), command.ipAddress()));
+    authorizationService.requireAllowed(identity, new Intent.LinkDevice(details.grantId()));
     return new PairingLookupDetails(details, eligibleHouseholds(identity));
   }
 
