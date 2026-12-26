@@ -290,6 +290,8 @@ enum BitstreamRewrite {
     NORMALIZE_DOLBY_VISION_RECORD
     "Removes the enhancement layer and rewrites RPUs without the FEL residual."
     CONVERT_DOLBY_VISION_PROFILE_7_TO_8_1
+    "Writes the assumed source matrix into the headers of an H.264 copy whose source names no matrix."
+    NAME_ASSUMED_SOURCE_MATRIX
 }
 
 type AudioDelivery {
