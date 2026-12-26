@@ -10,7 +10,7 @@ import reactor.core.scheduler.Scheduler;
 /** The broadcaster of activeStreamsChanged. */
 @Getter
 @Component
-public class ActiveStreamBroadcaster {
+public class ActiveStreamBroadcaster implements NatsFedOperations {
 
   private final SubscriptionBroadcaster<ActiveStreamChangeDto> changes;
 
@@ -23,5 +23,10 @@ public class ActiveStreamBroadcaster {
             .deliveryScheduler(deliveryScheduler)
             .operationBuffer(properties.operationBuffer())
             .build();
+  }
+
+  @Override
+  public void endForMissedChanges() {
+    changes.endForMissedChanges();
   }
 }

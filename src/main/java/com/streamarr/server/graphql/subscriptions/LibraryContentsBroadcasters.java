@@ -13,7 +13,7 @@ import reactor.core.scheduler.Scheduler;
 
 @Getter
 @Component
-public class LibraryContentsBroadcasters {
+public class LibraryContentsBroadcasters implements NatsFedOperations {
 
   private final KeyedSubscriptionBroadcaster<UUID, LibraryItemAddedEvent> additions;
   private final KeyedSubscriptionBroadcaster<UUID, LibraryItemUpdatedEvent> updates;
@@ -30,6 +30,15 @@ public class LibraryContentsBroadcasters {
     updates = broadcaster("libraryItemUpdated", registry, scheduler, properties);
     removals = broadcaster("libraryItemRemoved", registry, scheduler, properties);
     itemCountChanges = broadcaster("libraryItemCountChanged", registry, scheduler, properties);
+  }
+
+  @Override
+  public void endForMissedChanges() {
+    additions.endForMissedChanges();
+    updates.endForMissedChanges();
+    removals.endForMissedChanges();
+    recentlyAddedMediaChanges.endForMissedChanges();
+    itemCountChanges.endForMissedChanges();
   }
 
   private static <T> KeyedSubscriptionBroadcaster<UUID, T> broadcaster(

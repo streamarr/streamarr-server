@@ -16,6 +16,7 @@ import com.streamarr.server.fixtures.NatsTraffic;
 import com.streamarr.server.fixtures.ProxiedNatsServer;
 import com.streamarr.server.graphql.dto.WatchStateChange;
 import com.streamarr.server.repositories.LibraryRepository;
+import com.streamarr.server.services.auth.events.ProfileShareChangedEvent;
 import com.streamarr.server.services.nats.NatsMessaging;
 import com.streamarr.server.services.streaming.events.PlaybackSessionChangedEvent;
 import com.streamarr.server.services.streaming.playbacksession.PlaybackSessionService;
@@ -72,6 +73,7 @@ class NatsReconnectIT extends AbstractIntegrationTest {
   @Autowired
   private KeyedSubscriptionBroadcaster<UUID, WatchStateChange> watchStateChangeBroadcaster;
 
+  @Autowired private SubscriptionBroadcaster<ProfileShareChangedEvent> profileShareChanges;
   @Autowired private PlaybackSessionChanges playbackChanges;
   @Autowired private PlaybackSessionService playbackSessions;
   @Autowired private ApplicationEventPublisher events;
@@ -138,6 +140,7 @@ class NatsReconnectIT extends AbstractIntegrationTest {
                 "libraryItemCountChanged",
                 operation(libraryContents.getItemCountChanges().register(key()))),
             entry("watchStateChanged", operation(watchStateChangeBroadcaster.register(key()))),
+            entry("profileShareChanged", operation(profileShareChanges.register())),
             entry(
                 "playbackSubtitleExtractionFinished",
                 operation(

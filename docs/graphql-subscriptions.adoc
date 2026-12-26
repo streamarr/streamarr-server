@@ -3,6 +3,7 @@
 Streamarr delivers live changes over GraphQL subscriptions.
 Every client with a selected Profile receives library status, additions and removals.
 Every client of a Profile receives that Profile's watch-state changes.
+Every signed-in client receives the changes to the Profile shares it may read.
 https://github.com/streamarr/streamarr-adr/blob/main/adr/0042-graphql-subscriptions-run-over-websocket-until-token-expiry.adoc[ADR 0042] records the decision.
 The schema descriptions in `src/main/resources/schema/` define each field.
 
@@ -51,6 +52,8 @@ A browser client that sees 1006 before `connection_ack` refreshes its token befo
 Each operation is authorized when the client subscribes.
 A refused caller gets a `next` message with an error code, then `complete`.
 `libraryStatusChanged` and `activeStreamsChanged` require a ServerAdmin.
+`profileShareChanged` needs no selected Profile.
+It refuses a device-bound session and a disabled Account with `FORBIDDEN`, and it decides again for each change, as <<Profile shares>> describes.
 Other fields require a selected Profile.
 The playback fields check permission to play, and library and watch-state fields check ViewProfileActivity.
 `AUTHORIZATION_UNAVAILABLE` means the server could not decide; retry later.
@@ -118,7 +121,7 @@ A client stops and reports these codes instead of reconnecting.
 |The field needs a selected Profile, and the access token has none. The operation ends.
 
 |`FORBIDDEN`
-|The caller may not subscribe to the field. The operation ends.
+|The caller may not subscribe to the field. The operation ends. A `profileShareChanged` operation can also end this way at a later change, in an `error` message.
 
 |`AUTHENTICATION_REQUIRED`
 |The caller may no longer play. The operation ends.
@@ -190,6 +193,18 @@ Null means that the server could not read the value, as <<Field errors>> describ
 |`RemovedFromList { nodeId }`
 |The movie or episode is not in the Profile's Continue Watching list.
 
+|`ProfileShareChange.householdSharesPlacement(statuses, visitorsOnly)`
+|`RemovedFromList { nodeId }`
+|The subscriber's list of the Household's shares with these arguments does not hold the share.
+
+|`ProfileShareChange.profileSharesPlacement(statuses)`
+|`RemovedFromList { nodeId }`
+|The subscriber's list of the Profile's shares with these arguments does not hold the share.
+
+|`ProfileShareChange.share`
+|`RemovedProfileShare { shareId }`
+|The share was deleted, for example with its Profile or its Household.
+
 |`activeStreamsChanged`
 |`EndedActiveStream { playbackSessionId }`
 |The stream ended or failed, or its server instance sent no snapshot for 15 seconds.
@@ -206,7 +221,7 @@ Null means that the server could not read the value, as <<Field errors>> describ
 A `RemovedFromList` also names an item that the list never held, because the server does not know what a client shows.
 A client that does not hold the item ignores the `RemovedFromList`.
 Otherwise the client removes the item from that list only, and keeps the item's cached fields.
-Only `RemovedLibraryItem` and `RemovedLibrary` remove cached entities.
+Only `RemovedLibraryItem`, `RemovedLibrary` and `RemovedProfileShare` remove cached entities.
 
 When the item is in the list, the change carries the edge that the list's query returns.
 The edge's `node.id` is the id that `RemovedFromList.nodeId` would carry.
@@ -364,6 +379,9 @@ The server supplies the same `MediaEdge` as the query, including an opaque `orde
 The independent `item` selection updates entity data even when the placement is `RemovedFromList` because the item left a filtered view.
 Clients compare keys against their loaded window and reconcile by item ID; they do not reconstruct filter or sort rules from selected entity fields.
 See link:library-contents.md[Live library contents] for window boundaries, removals and recovery.
+* *Profile shares* use `householdSharesPlacement(statuses, visitorsOnly)` and `profileSharesPlacement(statuses)` from `profileShareChanged`, with the same arguments as `householdShares` and `profileShares`.
+The server supplies the same `ProfileShareEdge` as the query, with its `orderKey` and cursor, and decides from the subscriber's authority whether the list holds the share.
+See <<Profile shares>> for who receives each share change and how the share lists stay current.
 
 A client keeps the `pageInfo` cursors from its last page query and never builds a cursor.
 A cursor stays a valid position after its item leaves the view or moves.
@@ -383,6 +401,73 @@ A failed non-null field of the item itself, such as `library` or `unmatched`, ma
 The other items of the change arrive intact.
 When the change's items cannot be resolved, `watchStateChanged` arrives as null.
 The operation continues in every case, and the client recovers as <<Field errors>> describes.
+
+== Profile shares
+
+`profileShareChanged` delivers each committed change to a Profile share.
+A change arrives when a share is offered, accepted, declined, canceled, invalidated or ended, when an offer expires, when a share starts or stops being required by Account membership, and when a share is deleted with its Profile or its Household.
+When a Profile moves to another Household, a change also arrives for each of its shares into the Household it leaves and the one it joins, because whether it is a visitor there changes.
+A change that rolls back never arrives.
+Each change carries `shareId` and `share`: the `ProfileShare` as the server reads it when it delivers the change, or `RemovedProfileShare` once the share was deleted.
+
+=== Who may subscribe
+
+Any signed-in session may subscribe, with or without a selected Profile.
+A device-bound session gets `FORBIDDEN`, and so does a disabled Account.
+
+=== Who receives a change
+
+The server decides each change as it delivers it, with the same reads as the share queries:
+
+* The target Household's HouseholdAdmins and ServerAdmins, who read the share through `householdShares`.
+* The Profile's managers and ServerAdmins, who read it through `profileShares`.
+
+The Account of a self-managed Personal Profile is one of its managers.
+The Account of a supervised Personal Profile, such as a Kid's, is not: it receives no change of that Profile's shares.
+A HouseholdAdmin who only hosts a Profile receives that Profile's share into their own Household and no other.
+The share's fields are hidden from the same readers as in the queries.
+A subscriber who stops managing a Profile stops receiving its changes at once.
+An Account that is disabled after subscribing gets an `error` message with `FORBIDDEN` at the next change, and the operation ends.
+The HouseholdAdmin role comes from the access token, so a HouseholdAdmin who loses that role keeps receiving their Household's changes until the token expires, as with the queries.
+
+=== The last change a Household receives
+
+The target Household's HouseholdAdmins follow a share while the offer is `PENDING` or the share is `ACTIVE`.
+They also receive the change that ends it: the offer is declined, canceled, expired or invalidated, or the share ends.
+That last change carries the share's own fields, such as `status`.
+Its `profile`, `visitor`, `offeredByDisplayName`, `household` and `invalidationReason` are `null`, as in the queries, which no longer list the share for them.
+The client takes the share out of its lists when that change arrives.
+No later change of the share reaches them, not even its removal, and the share mutations answer `ShareNotFoundError` for it, as for a share that no longer exists.
+ServerAdmins and the Profile's managers receive every change of the share.
+
+=== Removals
+
+A change whose `share` is a `RemovedProfileShare` removes the share: it was deleted with its Profile or its Household.
+Each placement of that change is a `RemovedFromList`.
+A share deleted with its Profile reaches those who may read its Household's shares: its HouseholdAdmins only while it is pending or active, and ServerAdmins always.
+A share deleted with its Household reaches those who may read its Profile's shares.
+A `null` share is not a removal: the server could not read the share, the change has an error, and the client keeps the share and runs its queries again.
+A share that stops being readable to the subscriber does not arrive as removed; the queries stop listing it.
+
+=== Expiry
+
+An offer whose time runs out reads as `EXPIRED` in the queries at once.
+The server stores `EXPIRED` on such offers every `AUTH_SHARING_EXPIRY_SWEEP_INTERVAL`, `1m` by default, and each one then arrives as a change.
+
+=== Building current state
+
+A client subscribes first and then queries `householdShares` or `profileShares`.
+It applies each change by `shareId`.
+For each list it shows, the client selects `householdSharesPlacement` or `profileSharesPlacement` with the arguments of that list.
+The placement says whether that list holds the share for the subscriber, and where.
+When the placement is a `ProfileShareEdge`, the client places the share among the list's edges by comparing `orderKey` values as ascending ASCII strings.
+The lists put the newest share first, by the time the share was created, so an older share that joins a list goes after the newer shares.
+A share whose key sorts after the last loaded edge, while the list has a next page, waits for that page.
+When the placement is a `RemovedFromList`, the list does not hold the share, and the client removes the share from that list.
+For example, the change that ends an offer or a share has a `RemovedFromList` as its `householdSharesPlacement` for the target Household's HouseholdAdmins, because their list holds only offers that are `PENDING` and before their `expiresAt`, and `ACTIVE` shares.
+A `null` placement has an error and changes nothing in its list: the client keeps the share there, applies the other placements, and runs its queries again.
+The server delivers one operation's changes in order, so the last change for a share carries its latest state.
+After every reconnect, the client subscribes and queries again.
 
 == Configuration
 

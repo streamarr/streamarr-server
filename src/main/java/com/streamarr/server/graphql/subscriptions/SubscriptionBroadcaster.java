@@ -13,7 +13,7 @@ import reactor.core.scheduler.Scheduler;
  * Fans one subscription field's values out, in broadcast order, to every operation registered in
  * process. Delivery and overflow are {@link SubscriptionDelivery}'s.
  */
-public final class SubscriptionBroadcaster<T> {
+public final class SubscriptionBroadcaster<T> implements NatsFedOperations {
 
   private final Set<FluxSink<T>> registrations = ConcurrentHashMap.newKeySet();
   private final SubscriptionDelivery delivery;
@@ -57,7 +57,7 @@ public final class SubscriptionBroadcaster<T> {
     registrations.forEach(sink -> sink.next(value));
   }
 
-  /** Ends every registered operation with an overflow, because it may have missed changes. */
+  @Override
   public void endForMissedChanges() {
     registrations.forEach(sink -> sink.error(SubscriptionOverflowException.missedChanges(field())));
   }

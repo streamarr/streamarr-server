@@ -5,8 +5,10 @@ import static org.assertj.core.api.Assertions.assertThat;
 import graphql.language.AstPrinter;
 import graphql.language.Description;
 import graphql.language.FieldDefinition;
+import graphql.language.ListType;
 import graphql.language.NonNullType;
 import graphql.language.ObjectTypeDefinition;
+import graphql.language.Type;
 import graphql.language.TypeName;
 import graphql.language.UnionTypeDefinition;
 import graphql.schema.idl.TypeDefinitionRegistry;
@@ -27,6 +29,7 @@ class SubscriptionContractTest {
   private static final TypeDefinitionRegistry SCHEMA = ServerSchema.load();
   private static final List<String> SERVER_ADMIN_FIELDS =
       List.of("libraryStatusChanged", "activeStreamsChanged");
+  private static final String SHARE_FIELD = "profileShareChanged";
   private static final List<String> PLAYBACK_FIELDS =
       List.of("playbackSessionChanged", "playbackSubtitleExtractionFinished");
 
@@ -106,12 +109,27 @@ class SubscriptionContractTest {
 
   @Test
   @DisplayName(
+      "Should name the share queries and refuse device-bound sessions when the share field is"
+          + " documented")
+  void shouldNameTheShareQueriesAndRefuseDeviceBoundSessionsWhenTheShareFieldIsDocumented() {
+    assertThat(descriptionOf(subscriptionField(SHARE_FIELD)))
+        .contains("householdShares")
+        .contains("profileShares")
+        .contains("device-bound session")
+        .contains("FORBIDDEN")
+        .contains("as it delivers it")
+        .doesNotContain("ViewProfileActivity");
+  }
+
+  @Test
+  @DisplayName(
       "Should require a selected Profile and ViewProfileActivity when each other subscription field is documented")
   void
       shouldRequireSelectedProfileAndViewProfileActivityWhenEachOtherSubscriptionFieldIsDocumented() {
     assertThat(subscriptionFields())
         .filteredOn(field -> !SERVER_ADMIN_FIELDS.contains(field.getName()))
         .filteredOn(field -> !PLAYBACK_FIELDS.contains(field.getName()))
+        .filteredOn(field -> !SHARE_FIELD.equals(field.getName()))
         .isNotEmpty()
         .allSatisfy(field ->
             assertThat(descriptionOf(field))
@@ -184,8 +202,10 @@ class SubscriptionContractTest {
       textBlock =
           """
           ActiveStreamChange        | ActiveStream, EndedActiveStream
+          ChangedProfileShare       | ProfileShare, RemovedProfileShare
           ContinueWatchingPlacement | ContinueWatchingEdge, RemovedFromList
           LibraryItemPlacement      | MediaEdge, RemovedFromList
+          ProfileSharePlacement     | ProfileShareEdge, RemovedFromList
           RecentlyAddedPlacement    | RecentlyAddedEdge, RemovedFromList
           """)
   @DisplayName("Should give a removal its own type when a change can remove an item")
@@ -196,12 +216,63 @@ class SubscriptionContractTest {
   }
 
   @ParameterizedTest(name = "Should name what is gone by {1} in {0}")
-  @CsvSource({"EndedActiveStream, playbackSessionId", "RemovedFromList, nodeId"})
+  @CsvSource({
+    "EndedActiveStream, playbackSessionId",
+    "RemovedFromList, nodeId",
+    "RemovedProfileShare, shareId"
+  })
   @DisplayName("Should name what is gone by its id alone when a change removes an item")
   void shouldNameWhatIsGoneByItsIdAloneWhenAChangeRemovesAnItem(String type, String id) {
     assertThat(objectType(type).getFieldDefinitions())
         .extracting(field -> field.getName() + ": " + AstPrinter.printAst(field.getType()))
         .containsExactly(id + ": ID!");
+  }
+
+  @Test
+  @DisplayName("Should implement OrderedEdge when a subscription change carries a list's edge")
+  void shouldImplementOrderedEdgeWhenASubscriptionChangeCarriesAListsEdge() {
+    var edgeTypes =
+        subscriptionFields().stream()
+            .flatMap(field -> changeFields(typeName(field.getType())))
+            .flatMap(field -> typesOf(typeName(field.getType())))
+            .filter(name -> name.endsWith("Edge"))
+            .distinct()
+            .toList();
+
+    assertThat(edgeTypes)
+        .contains("MediaEdge", "ContinueWatchingEdge", "ProfileShareEdge")
+        .allSatisfy(name ->
+            assertThat(objectType(name).getImplements())
+                .extracting(SubscriptionContractTest::typeName)
+                .contains("OrderedEdge"));
+  }
+
+  // The fields of a change, and of the changes it lists, such as a watch-state change's Continue
+  // Watching changes.
+  private static Stream<FieldDefinition> changeFields(String typeName) {
+    return SCHEMA.getType(typeName, ObjectTypeDefinition.class).stream()
+        .flatMap(type -> type.getFieldDefinitions().stream())
+        .flatMap(field ->
+            typeName(field.getType()).endsWith("Change")
+                ? Stream.concat(Stream.of(field), changeFields(typeName(field.getType())))
+                : Stream.of(field));
+  }
+
+  // A placement is a union of the list's edge and RemovedFromList.
+  private static Stream<String> typesOf(String typeName) {
+    return SCHEMA
+        .getType(typeName, UnionTypeDefinition.class)
+        .map(union -> union.getMemberTypes().stream().map(SubscriptionContractTest::typeName))
+        .orElseGet(() -> Stream.of(typeName));
+  }
+
+  private static String typeName(Type<?> type) {
+    return switch (type) {
+      case NonNullType nonNull -> typeName(nonNull.getType());
+      case ListType list -> typeName(list.getType());
+      case TypeName name -> name.getName();
+      default -> throw new IllegalArgumentException("unexpected type " + type);
+    };
   }
 
   private static List<FieldDefinition> subscriptionFields() {

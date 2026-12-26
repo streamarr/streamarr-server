@@ -11,7 +11,7 @@ import reactor.core.scheduler.Scheduler;
 /** One broadcaster for each of libraryStatusChanged, libraryAdded and libraryRemoved. */
 @Getter
 @Component
-public class LibraryBroadcasters {
+public class LibraryBroadcasters implements NatsFedOperations {
 
   private final SubscriptionBroadcaster<Library> statusChanges;
   private final SubscriptionBroadcaster<Library> additions;
@@ -23,6 +23,13 @@ public class LibraryBroadcasters {
     this.statusChanges = shared.broadcaster("libraryStatusChanged");
     this.additions = shared.broadcaster("libraryAdded");
     this.removedLibraries = shared.broadcaster("libraryRemoved");
+  }
+
+  @Override
+  public void endForMissedChanges() {
+    statusChanges.endForMissedChanges();
+    additions.endForMissedChanges();
+    removedLibraries.endForMissedChanges();
   }
 
   private record SharedSettings(
