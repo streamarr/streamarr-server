@@ -49,10 +49,9 @@ import org.springframework.core.annotation.AnnotatedElementUtils;
 import org.springframework.web.bind.annotation.RequestMapping;
 
 /**
- * Guards the Content Ceiling (ADR 0015). Every data fetcher and media endpoint has to reach the
- * Profile's policy through its calls, or stand in one of the lists below with the reason why not.
- * It follows every way that a call can go, so one branch, one implementation of an interface or one
- * loader that asks is enough. A field of plain ids or text that a record answers goes unnoticed.
+ * Guards the Content Ceiling (ADR 0015). Each data fetcher and media endpoint has to reach the
+ * Profile's policy or stand in a list below with the reason. One branch, one implementation or one
+ * loader that asks is enough, and a record's field of plain ids or text goes unnoticed.
  */
 @Tag("UnitTest")
 @DisplayName("Title Surface Tests")
