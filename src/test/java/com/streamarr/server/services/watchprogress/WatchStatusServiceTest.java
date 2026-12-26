@@ -9,6 +9,7 @@ import static com.streamarr.server.fixtures.MediaEntityFixture.buildSeries;
 import static com.streamarr.server.fixtures.SessionProgressFixture.progressBuilder;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import static org.assertj.core.api.Assertions.tuple;
 
 import com.streamarr.server.domain.AuditFieldSetter;
 import com.streamarr.server.domain.media.Episode;
@@ -546,6 +547,8 @@ class WatchStatusServiceTest {
     void shouldRejectWithItemNotFoundWhenMarkingAHiddenMovieUnwatched() {
       var hidden = movieRepository.save(buildMovie());
       titleCertifications.saveTitle(hidden.getId(), "PG-13");
+      service.markWatched(IDENTITY, hidden.getId());
+      eventPublisher.clear();
       authorizationService.limitTitlesTo(new RatingCeiling(10, "US"));
 
       var outcome = service.markUnwatched(IDENTITY, hidden.getId());
@@ -553,6 +556,9 @@ class WatchStatusServiceTest {
       assertThat(outcome)
           .isEqualTo(Outcome.rejected(new MarkUnwatchedRejection.ItemNotFound(hidden.getId())));
       assertThat(eventPublisher.getEventsOfType(WatchStateChangedEvent.class)).isEmpty();
+      assertThat(watchHistoryRepository.findAll())
+          .extracting(WatchHistory::getCollectableId, WatchHistory::getDismissedAt)
+          .containsExactly(tuple(hidden.getId(), null));
     }
 
     @Test

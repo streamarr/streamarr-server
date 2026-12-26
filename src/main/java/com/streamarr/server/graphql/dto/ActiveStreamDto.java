@@ -3,10 +3,12 @@ package com.streamarr.server.graphql.dto;
 import com.streamarr.server.domain.BaseCollectable;
 import com.streamarr.server.services.streaming.activestream.ActiveStream;
 import java.util.List;
+import java.util.Set;
+import java.util.UUID;
 import lombok.Builder;
 
 /** Every nullable field is null when the active stream has no such value. */
-@Builder
+@Builder(toBuilder = true)
 public record ActiveStreamDto(
     String playbackSessionId,
     ProfileDto profile,
@@ -21,6 +23,15 @@ public record ActiveStreamDto(
     implements ActiveStreamChangeDto {
 
   public record ProfileDto(String id, String name) {}
+
+  /** The same stream without its media, unless these titles hold it. */
+  public ActiveStreamDto namingOnly(Set<UUID> visibleTitles) {
+    if (media == null || visibleTitles.contains(media.getId())) {
+      return this;
+    }
+
+    return toBuilder().media(null).build();
+  }
 
   public static ActiveStreamDto from(ActiveStream stream) {
     var timeline = stream.timeline();

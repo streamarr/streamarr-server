@@ -265,6 +265,10 @@ class PlaybackSession {
     return origin.identity();
   }
 
+  UUID mediaFileId() {
+    return origin.mediaFileId();
+  }
+
   // Waits for an end in progress, which first removes the stream session and then closes.
   boolean isOpen() {
     return locked(() -> !isClosed());

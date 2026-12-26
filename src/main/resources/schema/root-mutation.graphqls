@@ -6,6 +6,13 @@ type Mutation {
     startLibraryRefresh(input: StartLibraryRefreshInput!): StartLibraryRefreshPayload
     stopLibraryScan(input: StopLibraryScanInput!): StopLibraryScanPayload
     stopLibraryRefresh(input: StopLibraryRefreshInput!): StopLibraryRefreshPayload
+    """
+    Starts playback of a media file for the selected Profile. A Profile with a Content Ceiling gets
+    MediaFileNotFoundError for a file whose title is hidden from it, as for an unknown ID.
+
+    A lowered ceiling does not end a running stream. The server applies the new ceiling when it creates the
+    next stream session, also for a track switch or another format attempt of the same playback session.
+    """
     createPlaybackSession(input: CreatePlaybackSessionInput!): CreatePlaybackSessionPayload
     reportPlaybackFormatFailure(input: ReportPlaybackFormatFailureInput!): ReportPlaybackFormatFailurePayload
     """
@@ -18,7 +25,9 @@ type Mutation {
     The mutation refuses one whose media end is at or before positionSeconds with AudioTrackEndedError.
     Choosing a rendition by its playlist NAME keeps the stream session, even for a track also listed for
     replacement, unless the forced image track the server draws changes with the audio (ADR 0097). That change
-    starts a new stream session. An HLS stream session that encodes ends before the new one starts. An encode that
+    starts a new stream session. An HLS stream session that encodes ends before the new one starts. When the
+    media file is gone, or its title is hidden by the Profile's Content Ceiling, the server answers
+    MediaFileNotFoundError before that, and the encode plays on. An encode that
     Original reaches plays in Auto with AUDIO_TRACK_SWITCHED. When the new stream session does not start, the
     payload holds the error, and the current stream session goes on; one on the earlier track starts in place
     of an encode that ended. When that one fails to start too, after the new one failed or was refused, the
@@ -68,6 +77,9 @@ type Mutation {
     stream session on the earlier subtitle choice at positionSeconds. When that one fails to start too, after
     the new one failed or was refused, the payload holds the playback session's failure. When the new one lacks
     the chosen track, it plays on and later format attempts keep the earlier subtitle choice.
+
+    When the switch needs a new stream session and the title is hidden by the Profile's Content Ceiling, the
+    server answers MediaFileNotFoundError before it ends anything, and the current stream session plays on.
 
     The new stream session counts as starting until it stores its first media segment. When it fails before
     then, after the mutation returned, the server starts a stream session on the earlier subtitle choice at

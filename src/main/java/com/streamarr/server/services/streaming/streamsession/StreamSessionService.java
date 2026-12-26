@@ -32,6 +32,7 @@ import com.streamarr.server.services.streaming.decision.QualityLadderService;
 import com.streamarr.server.services.streaming.decision.TranscodeDecisionService;
 import com.streamarr.server.services.streaming.probe.PlaybackProbeService;
 import com.streamarr.server.services.streaming.segment.MediaSegmentTimelines;
+import com.streamarr.server.services.visibility.TitleVisibilityService;
 import io.micrometer.core.instrument.MeterRegistry;
 import java.time.Duration;
 import java.time.Instant;
@@ -60,6 +61,7 @@ public class StreamSessionService implements StreamingService {
   private final SessionDeliveryCleanup deliveryCoordinator;
   private final UnservedSegments unservedSegments;
   private final SessionMedia.Chooser sessionMedia;
+  private final TitleVisibilityService titleVisibility;
   private final StartDecider startDecider;
 
   @Builder
@@ -79,7 +81,8 @@ public class StreamSessionService implements StreamingService {
       MeterRegistry meterRegistry,
       @NonNull ServerSettingsService serverSettings,
       @NonNull UnservedSegments unservedSegments,
-      @NonNull SessionMedia.Chooser sessionMedia) {
+      @NonNull SessionMedia.Chooser sessionMedia,
+      @NonNull TitleVisibilityService titleVisibility) {
     this.mediaFileRepository = mediaFileRepository;
     this.segmentStore = segmentStore;
     this.playbackProbeService = playbackProbeService;
@@ -90,6 +93,7 @@ public class StreamSessionService implements StreamingService {
     this.deliveryCoordinator = deliveryCoordinator;
     this.unservedSegments = unservedSegments;
     this.sessionMedia = sessionMedia;
+    this.titleVisibility = titleVisibility;
     this.startDecider =
         StartDecider.builder()
             .connectedWorkers(connectedWorkers)
@@ -116,7 +120,8 @@ public class StreamSessionService implements StreamingService {
     }
 
     var mediaFileId = command.mediaFileId();
-    var mediaFile = mediaFileRepository.findById(mediaFileId);
+    var mediaFile =
+        titleVisibility.findStartableFile(identity, mediaFileId, mediaFileRepository::findById);
     if (mediaFile.isEmpty()) {
       return Outcome.rejected(new CreateStreamSessionRejection.MediaFileNotFound(mediaFileId));
     }

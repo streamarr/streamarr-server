@@ -1,6 +1,7 @@
 package com.streamarr.server.controllers;
 
 import com.streamarr.server.domain.media.ImageFormat;
+import com.streamarr.server.exceptions.AuthorizationUnavailableException;
 import com.streamarr.server.services.artwork.ImageService;
 import com.streamarr.server.services.authorization.AuthorizationService;
 import io.swagger.v3.oas.annotations.media.Content;
@@ -11,10 +12,13 @@ import java.time.Duration;
 import java.util.UUID;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
+import org.springframework.dao.DataAccessException;
 import org.springframework.http.CacheControl;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.MediaType;
 import org.springframework.http.ResponseEntity;
+import org.springframework.transaction.TransactionException;
+import org.springframework.web.bind.annotation.ExceptionHandler;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.RequestMapping;
@@ -58,6 +62,7 @@ public class ImageController {
   @ApiResponse(responseCode = "304", description = "Not modified", content = @Content)
   @ApiResponse(responseCode = "404", description = "Image not found", content = @Content)
   @ApiResponse(responseCode = "500", description = "Image could not be read", content = @Content)
+  @ApiResponse(responseCode = "503", description = "Authorization unavailable", content = @Content)
   public ResponseEntity<byte[]> getImage(@PathVariable UUID imageId, WebRequest request) {
     var imageOpt = imageService.findById(authorizationService.currentIdentity(), imageId);
 
@@ -81,6 +86,18 @@ public class ImageController {
       log.error("Failed to read image file for id: {}", imageId, e);
       return ResponseEntity.internalServerError().build();
     }
+  }
+
+  @ExceptionHandler(AuthorizationUnavailableException.class)
+  public ResponseEntity<Void> handleUnavailable() {
+    return ResponseEntity.status(HttpStatus.SERVICE_UNAVAILABLE).build();
+  }
+
+  // Without the image's row the server does not know which title to check.
+  @ExceptionHandler({DataAccessException.class, TransactionException.class})
+  public ResponseEntity<Void> handleUnreadableRow(RuntimeException failure) {
+    log.error("The database could not say which title an image belongs to", failure);
+    return handleUnavailable();
   }
 
   private static MediaType mediaTypeOf(byte[] imageData) {

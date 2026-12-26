@@ -32,6 +32,11 @@ record Transition(
     return to(state, new NextStep.LookUpCopiedAudioEnd(request, query));
   }
 
+  static Transition askingWhetherItMayStart(
+      PlaybackSessionState state, TrackSwitchRequest request) {
+    return to(state, new NextStep.AskWhetherItMayStart(request));
+  }
+
   static Transition startingBeside(
       PlaybackSessionState state, StreamSessionRegistration registration) {
     return to(state, new NextStep.StartStreamSession(registration));

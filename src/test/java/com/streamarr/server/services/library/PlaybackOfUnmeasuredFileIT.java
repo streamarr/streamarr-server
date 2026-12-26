@@ -3,6 +3,7 @@ package com.streamarr.server.services.library;
 import static com.streamarr.server.fixtures.BitrateScanChunkFixture.measured;
 import static com.streamarr.server.fixtures.StreamSessionFixture.createStreamSessionCommandBuilder;
 import static com.streamarr.server.fixtures.StreamSessionFixture.defaultProbeBuilder;
+import static com.streamarr.server.fixtures.TitleVisibilityFixture.everyTitleVisible;
 import static com.streamarr.server.support.OutcomeTestSupport.accepted;
 import static com.streamarr.server.support.PostgresLockTestSupport.awaitBlockedBackendPidRunning;
 import static com.streamarr.server.support.PostgresLockTestSupport.backendPid;
@@ -40,6 +41,7 @@ import com.streamarr.server.services.streaming.SegmentStore;
 import com.streamarr.server.services.streaming.StreamingService;
 import com.streamarr.server.services.streaming.playlist.HlsPlaylistService;
 import com.streamarr.server.services.streaming.probe.ProbeCapacity;
+import com.streamarr.server.services.visibility.TitleVisibilityService;
 import com.streamarr.server.support.BoundedTask;
 import io.micrometer.core.instrument.simple.SimpleMeterRegistry;
 import java.nio.file.FileSystems;
@@ -107,6 +109,7 @@ class PlaybackOfUnmeasuredFileIT extends AbstractProbeSchedulerIntegrationTest {
   @TestBean JobAttemptControl jobAttemptControl;
   @TestBean SegmentStore segmentStore;
   @TestBean PlaybackAuthorityGate authorityGate;
+  @TestBean TitleVisibilityService titleVisibility;
 
   static JobAttemptControl jobAttemptControl() {
     return new FakeTranscodeExecutor();
@@ -118,6 +121,10 @@ class PlaybackOfUnmeasuredFileIT extends AbstractProbeSchedulerIntegrationTest {
 
   static PlaybackAuthorityGate authorityGate() {
     return (_, _) -> PlaybackAuthorityDecision.ALLOWED;
+  }
+
+  static TitleVisibilityService titleVisibility() {
+    return everyTitleVisible();
   }
 
   private record StartedScan(String kind, Path source) {}

@@ -73,6 +73,7 @@ class StreamingConfigStreamUrlLimitTest {
               if (event instanceof PlaybackSessionChangedEvent changed) {
                 observedActivity.add(service.get().activity(changed.playbackSessionId()));
               }
-            });
+            },
+            (_, _) -> Optional.empty());
   }
 }

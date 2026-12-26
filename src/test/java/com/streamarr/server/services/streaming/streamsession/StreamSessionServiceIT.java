@@ -3,6 +3,7 @@ package com.streamarr.server.services.streaming.streamsession;
 import static com.streamarr.server.fixtures.StreamSessionFixture.createStreamSessionCommand;
 import static com.streamarr.server.fixtures.StreamSessionFixture.defaultProbeBuilder;
 import static com.streamarr.server.fixtures.StreamSessionFixture.playbackRequest;
+import static com.streamarr.server.fixtures.TitleVisibilityFixture.everyTitleVisible;
 import static com.streamarr.server.support.HlsPlaylistLines.streamUrlQuery;
 import static com.streamarr.server.support.OutcomeTestSupport.accepted;
 import static org.assertj.core.api.Assertions.assertThat;
@@ -58,6 +59,7 @@ import com.streamarr.server.services.streaming.events.MediaSegmentStoredEvent;
 import com.streamarr.server.services.streaming.playlist.HlsPlaylistService;
 import com.streamarr.server.services.streaming.probe.FfprobeService;
 import com.streamarr.server.services.streaming.segment.SegmentNames;
+import com.streamarr.server.services.visibility.TitleVisibilityService;
 import io.micrometer.core.instrument.MeterRegistry;
 import jakarta.persistence.EntityManager;
 import java.io.IOException;
@@ -107,6 +109,7 @@ class StreamSessionServiceIT extends AbstractIntegrationTest {
   @TestBean FfprobeService ffprobeService;
   @TestBean SegmentStore segmentStore;
   @TestBean PlaybackAuthorityGate authorityGate;
+  @TestBean TitleVisibilityService titleVisibility;
 
   private static final FakeTranscodeExecutor FAKE_EXECUTOR = new FakeTranscodeExecutor();
   private static final FakeSegmentStore FAKE_SEGMENT_STORE = new FakeSegmentStore();
@@ -127,6 +130,10 @@ class StreamSessionServiceIT extends AbstractIntegrationTest {
 
   static PlaybackAuthorityGate authorityGate() {
     return (_, _) -> PlaybackAuthorityDecision.ALLOWED;
+  }
+
+  static TitleVisibilityService titleVisibility() {
+    return everyTitleVisible();
   }
 
   private MediaFile savedMediaFile;

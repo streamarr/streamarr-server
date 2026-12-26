@@ -1,6 +1,7 @@
 package com.streamarr.server.graphql.resolvers;
 
 import static com.streamarr.server.fixtures.AuthenticatedIdentityFixture.profileScopedBuilder;
+import static com.streamarr.server.fixtures.TitleVisibilityFixture.everyTitleVisible;
 import static org.assertj.core.api.Assertions.assertThat;
 
 import com.netflix.graphql.dgs.DgsQueryExecutor;
@@ -14,6 +15,7 @@ import com.streamarr.server.graphql.subscriptions.RecordingSubscriber;
 import com.streamarr.server.properties.SubscriptionProperties;
 import com.streamarr.server.services.authorization.AuthorizationService;
 import com.streamarr.server.services.streaming.activestream.ActiveStreamService;
+import com.streamarr.server.services.visibility.TitleVisibilityService;
 import graphql.ExecutionResult;
 import io.micrometer.core.instrument.simple.SimpleMeterRegistry;
 import java.util.Map;
@@ -40,6 +42,7 @@ class ActiveStreamChangeResolverTest {
   @TestBean private AuthorizationService authorization;
   @TestBean private ActiveStreamService activeStreams;
   @TestBean private ActiveStreamBroadcaster broadcaster;
+  @TestBean private TitleVisibilityService titleVisibility;
 
   @Autowired private DgsQueryExecutor graphQl;
 
@@ -49,6 +52,10 @@ class ActiveStreamChangeResolverTest {
 
   static ActiveStreamService activeStreams() {
     return ActiveStreamService.builder().authorizationService(AUTHORIZATION).build();
+  }
+
+  static TitleVisibilityService titleVisibility() {
+    return everyTitleVisible();
   }
 
   static ActiveStreamBroadcaster broadcaster() {

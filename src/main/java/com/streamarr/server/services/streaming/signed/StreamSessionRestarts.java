@@ -22,6 +22,7 @@ import com.streamarr.server.services.streaming.delivery.HeldSegmentRequests;
 import com.streamarr.server.services.streaming.playbacksession.PlaybackSessionService;
 import com.streamarr.server.services.streaming.playbacksession.StartPlaybackSessionAgainCommand;
 import com.streamarr.server.services.streaming.probe.PlaybackProbeService;
+import com.streamarr.server.services.visibility.TitleVisibilityService;
 import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
@@ -52,6 +53,7 @@ public class StreamSessionRestarts implements MissingStreamSessions {
   @NonNull private final PlaybackSessionService playbackSessions;
   @NonNull private final PlaybackAuthorityGate authorityGate;
   @NonNull private final MediaFileRepository mediaFiles;
+  @NonNull private final TitleVisibilityService titleVisibility;
   @NonNull private final PlaybackProbeService probes;
   @NonNull private final SubtitleRenditionSource subtitleRenditions;
   @NonNull private final ConnectedWorkers connectedWorkers;
@@ -62,8 +64,8 @@ public class StreamSessionRestarts implements MissingStreamSessions {
   private final ConcurrentHashMap<UUID, Object> restarting = new ConcurrentHashMap<>();
 
   /**
-   * Holds the stream session on return unless its signed decisions or live authority refuse it.
-   * Throws {@link AuthorizationUnavailableException} without PostgreSQL and {@link
+   * Holds the stream session on return unless the server refuses to start it. Throws {@link
+   * AuthorizationUnavailableException} without PostgreSQL and {@link
    * StreamSessionStartsLaterException} before a worker session opens or at a shutdown.
    */
   @Override
@@ -147,7 +149,9 @@ public class StreamSessionRestarts implements MissingStreamSessions {
   private Optional<StreamSession> replayed(
       SignedDecisions decisions, AuthenticatedIdentity identity) {
     try {
-      var mediaFile = mediaFiles.findById(decisions.mediaFileId());
+      var mediaFile =
+          titleVisibility.findStartableFile(
+              identity, decisions.mediaFileId(), mediaFiles::findById);
       if (mediaFile.isEmpty()) {
         return Optional.empty();
       }

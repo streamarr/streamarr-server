@@ -6,6 +6,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 import com.streamarr.server.domain.media.ContentRating;
+import com.streamarr.server.domain.media.MediaFile;
 import com.streamarr.server.domain.visibility.ContentVisibilityPolicy.HideEverything;
 import com.streamarr.server.domain.visibility.ContentVisibilityPolicy.RatingCeiling;
 import com.streamarr.server.exceptions.AuthorizationUnavailableException;
@@ -14,6 +15,7 @@ import com.streamarr.server.fakes.FakeAuthorizationService;
 import com.streamarr.server.fakes.FakeTitleCertificationRepository;
 import com.streamarr.server.services.auth.AuthenticatedIdentity;
 import java.util.List;
+import java.util.Optional;
 import java.util.Set;
 import java.util.UUID;
 import org.junit.jupiter.api.DisplayName;
@@ -117,6 +119,55 @@ class TitleVisibilityServiceTest {
 
     assertThatThrownBy(() -> service.mayLookUp(withoutProfile, titleId))
         .isInstanceOf(ProfileRequiredException.class);
+  }
+
+  @Test
+  @DisplayName("Should let a Profile start only the files of titles that it sees")
+  void shouldLetProfileStartOnlyFilesOfTitlesThatItSees() {
+    var visible = MediaFile.builder().mediaId(titleRated("PG")).build();
+    var hidden = MediaFile.builder().mediaId(titleRated("R")).build();
+    var unmatched = MediaFile.builder().build();
+
+    assertThat(List.of(visible, hidden, unmatched)).allMatch(this::mayStart);
+
+    authorization.limitTitlesTo(new RatingCeiling(10, "US"));
+    assertThat(List.of(visible, hidden, unmatched))
+        .filteredOn(this::mayStart)
+        .containsExactly(visible);
+  }
+
+  private boolean mayStart(MediaFile file) {
+    return service
+        .findStartableFile(viewer, UUID.randomUUID(), _ -> Optional.of(file))
+        .filter(file::equals)
+        .isPresent();
+  }
+
+  @Test
+  @DisplayName("Should read as many certifications as for a hidden title when no file has the id")
+  void shouldReadAsManyCertificationsAsForHiddenTitleWhenNoFileHasId() {
+    authorization.limitTitlesTo(new RatingCeiling(10, "US"));
+    var hidden = MediaFile.builder().mediaId(titleRated("R")).build();
+
+    var unmatched = MediaFile.builder().build();
+    var found = List.of(Optional.of(hidden), Optional.of(unmatched), Optional.<MediaFile>empty());
+
+    for (var file : found) {
+      var before = certifications.getReadCount();
+      assertThat(service.findStartableFile(viewer, UUID.randomUUID(), _ -> file)).isEmpty();
+      assertThat(certifications.getReadCount()).isEqualTo(before + 1);
+    }
+  }
+
+  @Test
+  @DisplayName("Should show every title in a view that needs no Profile when none is selected")
+  void shouldShowEveryTitleInViewThatNeedsNoProfileWhenNoneIsSelected() {
+    authorization.limitTitlesTo(new RatingCeiling(10, "US"));
+    var titles = Set.of(titleRated("R"));
+    var withoutProfile = accountScopedBuilder().build();
+
+    assertThat(service.visibleTitlesIfProfileSelected(withoutProfile, titles)).isEqualTo(titles);
+    assertThat(service.visibleTitlesIfProfileSelected(viewer, titles)).isEmpty();
   }
 
   @Test

@@ -62,6 +62,8 @@ import org.junit.jupiter.params.provider.MethodSource;
 @Tag("UnitTest")
 @DisplayName("Playback Session State Tests")
 class PlaybackSessionStateTest {
+  private static final TrackSwitchRequest.StartAnswer MAY_START =
+      new TrackSwitchRequest.StartAnswer(Optional.empty());
   private static final PlayingChoice AUTO = PlayingChoice.requested(VideoQuality.AUTO);
   private static final AuthenticatedIdentity VIEWER =
       identityFor(defaultPlaybackAuthorityBuilder().build());
@@ -122,6 +124,7 @@ class PlaybackSessionStateTest {
           .position(VIEWER_POSITION)
           .lookedUp(List.of())
           .next(NEXT)
+          .startAnswer(Optional.of(MAY_START))
           .build();
 
   @ParameterizedTest(name = "{0}")
@@ -539,7 +542,10 @@ class PlaybackSessionStateTest {
     var knowingAnEnd =
         playing.after(new PlaybackSessionEvent.StreamSessionFindings(Optional.of(LATE_END), false));
     var answered =
-        REQUEST_FOR_FRENCH.with(endedAtTheViewer(earlier)).with(endedAtTheViewer(earlier));
+        REQUEST_FOR_FRENCH
+            .with(endedAtTheViewer(earlier))
+            .with(endedAtTheViewer(earlier))
+            .with(MAY_START);
 
     var step = knowingAnEnd.state().after(asking(answered)).step();
 
@@ -816,6 +822,7 @@ class PlaybackSessionStateTest {
             .streamSessionId(named.streamSessionId())
             .track(new ChosenTrack.Subtitle(choice, VIEWER_POSITION))
             .next(next)
+            .startAnswer(Optional.of(MAY_START))
             .build();
     return asking(request);
   }

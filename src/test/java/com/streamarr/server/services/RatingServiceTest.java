@@ -77,6 +77,19 @@ class RatingServiceTest {
     assertThat(ratingService.findById(viewer, hidden.getId())).isEmpty();
   }
 
+  @Test
+  @DisplayName("Should read as many certifications as for a hidden movie when the id is unknown")
+  void shouldReadAsManyCertificationsAsForHiddenMovieWhenIdIsUnknown() {
+    authorization.limitTitlesTo(new RatingCeiling(10, "US"));
+    var hidden = ratingRepository.save(ratingOf(movieRated("PG-13")));
+
+    ratingService.findById(viewer, hidden.getId());
+    assertThat(titleCertifications.getReadCount()).isEqualTo(1);
+
+    ratingService.findById(viewer, UUID.randomUUID());
+    assertThat(titleCertifications.getReadCount()).isEqualTo(2);
+  }
+
   private Movie movieRated(String contentRating) {
     var movie = Movie.builder().id(UUID.randomUUID()).title("Movie").build();
     titleCertifications.saveTitle(movie.getId(), contentRating);

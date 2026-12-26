@@ -55,6 +55,7 @@ import com.streamarr.server.services.streaming.CreateStreamSessionRejection;
 import com.streamarr.server.services.streaming.StartPlaybackSessionRejection;
 import com.streamarr.server.services.streaming.playbacksession.AudioTrackSwitchRejection;
 import com.streamarr.server.services.streaming.playbacksession.PlaybackSessionChange;
+import com.streamarr.server.services.streaming.playbacksession.PlaybackSessionFailure;
 import com.streamarr.server.services.streaming.playbacksession.PlaybackSessionRequest;
 import com.streamarr.server.services.streaming.playbacksession.PlaybackSessionService;
 import com.streamarr.server.services.streaming.playbacksession.PlaybackSessionSnapshot;
@@ -293,13 +294,20 @@ public class StreamingResolver {
       case AudioTrackSwitchRejection.StreamSessionFailed() ->
           new PlaybackSessionError.PlaybackStartupFailedError(
               PlaybackSessionErrors.trackSwitchFailedMessage(SwitchedTrack.AUDIO));
-      case AudioTrackSwitchRejection.PlaybackSessionFailed(var failure) ->
-          PlaybackSessionErrors.ofFailure(failure);
       case AudioTrackSwitchRejection.StreamSessionRefused(
               CreateStreamSessionRejection.StartPositionOutOfRange()) ->
           new CreateStreamSessionError.StartPositionOutOfRangeError(
               "The audio track can't start at that point. Choose the audio track again.",
               InputPath.of(POSITION_SECONDS));
+      // The input of a switch names no media file.
+      case AudioTrackSwitchRejection.StreamSessionRefused(
+              CreateStreamSessionRejection.MediaFileNotFound(_)),
+          AudioTrackSwitchRejection.PlaybackSessionFailed(
+              PlaybackSessionFailure.CreationRejected(
+                  CreateStreamSessionRejection.MediaFileNotFound(_))) ->
+          PlaybackSessionErrors.mediaFileNotFound(InputPath.of(PLAYBACK_SESSION_ID));
+      case AudioTrackSwitchRejection.PlaybackSessionFailed(var failure) ->
+          PlaybackSessionErrors.ofFailure(failure);
       case AudioTrackSwitchRejection.StreamSessionRefused(var refusal) ->
           PlaybackSessionErrors.ofRefusal(refusal);
     };
@@ -375,16 +383,20 @@ public class StreamingResolver {
       case SubtitleTrackSwitchRejection.StreamSessionFailed() ->
           new PlaybackSessionError.PlaybackStartupFailedError(
               PlaybackSessionErrors.trackSwitchFailedMessage(SwitchedTrack.SUBTITLE));
-      case SubtitleTrackSwitchRejection.PlaybackSessionFailed(var failure) ->
-          PlaybackSessionErrors.ofFailure(failure);
       case SubtitleTrackSwitchRejection.StreamSessionRefused(
               CreateStreamSessionRejection.StartPositionOutOfRange()) ->
           new CreateStreamSessionError.StartPositionOutOfRangeError(
               "The subtitle track can't start at that point. Choose the subtitle track again.",
               InputPath.of(POSITION_SECONDS));
+      // The input of a switch names no media file.
       case SubtitleTrackSwitchRejection.StreamSessionRefused(
-              CreateStreamSessionRejection.MediaFileNotFound(_)) ->
+              CreateStreamSessionRejection.MediaFileNotFound(_)),
+          SubtitleTrackSwitchRejection.PlaybackSessionFailed(
+              PlaybackSessionFailure.CreationRejected(
+                  CreateStreamSessionRejection.MediaFileNotFound(_))) ->
           PlaybackSessionErrors.mediaFileNotFound(InputPath.of(PLAYBACK_SESSION_ID));
+      case SubtitleTrackSwitchRejection.PlaybackSessionFailed(var failure) ->
+          PlaybackSessionErrors.ofFailure(failure);
       case SubtitleTrackSwitchRejection.StreamSessionRefused(var refusal) ->
           PlaybackSessionErrors.ofRefusal(refusal);
     };

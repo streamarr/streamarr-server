@@ -22,16 +22,20 @@ import com.streamarr.server.domain.media.Image;
 import com.streamarr.server.domain.media.ImageEntityType;
 import com.streamarr.server.domain.media.ImageSize;
 import com.streamarr.server.domain.media.ImageType;
+import com.streamarr.server.domain.visibility.ContentVisibilityPolicy.RatingCeiling;
 import com.streamarr.server.fakes.FakeAuthorizationService;
 import com.streamarr.server.fakes.FakeImageRepository;
 import com.streamarr.server.properties.ImageProperties;
 import com.streamarr.server.services.artwork.ImageService;
 import com.streamarr.server.services.metadata.ImageVariantService;
+import com.streamarr.server.services.visibility.TitleVisibilityService;
 import java.io.IOException;
 import java.nio.file.FileSystem;
 import java.nio.file.Files;
 import java.time.Instant;
 import java.util.Arrays;
+import java.util.List;
+import java.util.Optional;
 import java.util.UUID;
 import java.util.stream.Stream;
 import org.junit.jupiter.api.BeforeEach;
@@ -41,8 +45,10 @@ import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.MethodSource;
+import org.springframework.dao.DataAccessResourceFailureException;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.setup.MockMvcBuilders;
+import org.springframework.transaction.CannotCreateTransactionException;
 
 @Tag("UnitTest")
 @DisplayName("Image Controller Tests")
@@ -318,6 +324,61 @@ class ImageControllerTest {
     mockMvc
         .perform(get("/api/images/{imageId}", image.getId()))
         .andExpect(status().isInternalServerError());
+  }
+
+  @Test
+  @DisplayName("Should return 503 when the server cannot read what the Profile may see")
+  void shouldReturn503WhenServerCannotReadWhatProfileMaySee() throws Exception {
+    var authorization = new FakeAuthorizationService(profileScopedBuilder().build());
+    authorization.limitTitlesTo(new RatingCeiling(10, "US"));
+    var images =
+        imageServiceBuilder()
+            .imageRepository(imageRepository)
+            .titleVisibility(
+                new TitleVisibilityService(
+                    authorization,
+                    _ -> {
+                      throw new DataAccessResourceFailureException("Closed");
+                    }))
+            .build();
+    var failing =
+        MockMvcBuilders.standaloneSetup(new ImageController(images, authorization)).build();
+
+    for (var imageId : List.of(createImageWithoutFile().getId(), UUID.randomUUID())) {
+      failing
+          .perform(get("/api/images/{imageId}", imageId))
+          .andExpect(status().isServiceUnavailable());
+    }
+  }
+
+  @ParameterizedTest
+  @MethodSource("failuresOfTheDatabase")
+  @DisplayName("Should return 503 when the server cannot read which title an image belongs to")
+  void shouldReturn503WhenServerCannotReadWhichTitleImageBelongsTo(RuntimeException failure)
+      throws Exception {
+    var closed =
+        new FakeImageRepository() {
+          @Override
+          public Optional<Image> findById(UUID id) {
+            throw failure;
+          }
+        };
+    var authorization = new FakeAuthorizationService(profileScopedBuilder().build());
+    var images = imageServiceBuilder().imageRepository(closed).build();
+    var failing =
+        MockMvcBuilders.standaloneSetup(new ImageController(images, authorization)).build();
+
+    for (var imageId : List.of(createImageWithoutFile().getId(), UUID.randomUUID())) {
+      failing
+          .perform(get("/api/images/{imageId}", imageId))
+          .andExpect(status().isServiceUnavailable());
+    }
+  }
+
+  static Stream<RuntimeException> failuresOfTheDatabase() {
+    return Stream.of(
+        new DataAccessResourceFailureException("Closed"),
+        new CannotCreateTransactionException("Closed"));
   }
 
   private Image createImageWithFile(byte[] data) throws IOException {
