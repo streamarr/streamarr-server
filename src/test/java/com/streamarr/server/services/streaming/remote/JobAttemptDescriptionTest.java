@@ -25,7 +25,10 @@ import com.streamarr.transcode.v1.StartVariantCommand;
 import com.streamarr.transcode.v1.VariantJob;
 import java.time.Duration;
 import java.util.List;
+import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.TimeUnit;
 import java.util.function.BiConsumer;
+import java.util.function.BooleanSupplier;
 import java.util.stream.Stream;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Named;
@@ -145,13 +148,14 @@ class JobAttemptDescriptionTest {
     var starts = new StartedJobAttempts(other);
     try (var _ = playback.requesting(session, "1080p/segment1.m4s");
         var upload = playback.startStoring(starts.next(), "segment1.m4s")) {
+      var saidThatItEnded =
+          latchFor(
+              worker, () -> requestedVariantRuns(worker, left).equals(List.of(false, true, false)));
+
       end.accept(other, startedJobs(other).getLast());
 
       // The request that the end wakes can be the one that sends the description.
-      await()
-          .atMost(BOUND)
-          .untilAsserted(
-              () -> assertThat(requestedVariantRuns(worker, left)).startsWith(false, true, false));
+      assertOpens(saidThatItEnded);
       assertThat(upload.isDone()).as("the store has answered").isFalse();
       playback.finishStoring();
     }
@@ -270,17 +274,37 @@ class JobAttemptDescriptionTest {
     var left = startedJobs(slow).getLast();
     var other = playbackOnOtherThreads.connectDescribedWorker(1);
     try (var _ = playbackOnOtherThreads.requesting(session, "1080p/segment1.m4s")) {
+      var saidThePosition =
+          latchFor(slow, () -> positionsOf(slow, left).getLast().equals("advancing 100s"));
       playbackOnOtherThreads.report(session, 100, PlaybackState.PLAYING);
-      await()
-          .atMost(BOUND)
-          .untilAsserted(() -> assertThat(positionsOf(slow, left)).endsWith("advancing 100s"));
+      assertOpens(saidThePosition);
       playbackOnOtherThreads.clock().advance(Duration.ofSeconds(30).plusMillis(1));
       slowConnection.pauseAt(EstablishWorkerSessionResponse::hasDescribeJobAttempt);
 
-      BoundedTask.runWithin(BOUND, () -> report.accept(other, startedJobs(other).getLast()));
-
-      slowConnection.release();
+      try {
+        BoundedTask.runWithin(BOUND, () -> report.accept(other, startedJobs(other).getLast()));
+        slowConnection.awaitPausedCommand();
+      } finally {
+        slowConnection.release();
+      }
     }
+  }
+
+  /** Opens once the condition holds after a command that the worker got from now on. */
+  private static CountDownLatch latchFor(ReportingWorker worker, BooleanSupplier condition) {
+    var latch = new CountDownLatch(1);
+    worker.onCommand(_ -> {
+      if (condition.getAsBoolean()) {
+        latch.countDown();
+      }
+    });
+    return latch;
+  }
+
+  private static void assertOpens(CountDownLatch latch) throws InterruptedException {
+    assertThat(latch.await(BOUND.toSeconds(), TimeUnit.SECONDS))
+        .as("the worker got the expected description")
+        .isTrue();
   }
 
   private static List<Named<BiConsumer<ReportingWorker, VariantJob>>>
