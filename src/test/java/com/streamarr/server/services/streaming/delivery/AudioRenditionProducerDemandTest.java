@@ -33,6 +33,7 @@ import com.streamarr.server.services.streaming.segment.SegmentNames;
 import com.streamarr.server.services.streaming.streamsession.MediaSegmentPublicationListener;
 import com.streamarr.server.services.streaming.streamsession.ProducerLifecycleService;
 import com.streamarr.server.support.BoundedTask;
+import com.streamarr.server.support.SegmentRequestWaits;
 import java.time.Duration;
 import java.util.ArrayList;
 import java.util.List;
@@ -59,6 +60,7 @@ class AudioRenditionProducerDemandTest {
 
   private final List<UUID> sessionIds = new ArrayList<>();
   private final List<BoundedTask<SegmentDelivery>> requests = new ArrayList<>();
+  private final SegmentRequestWaits requestWaits = new SegmentRequestWaits();
   private final FakeTranscodeExecutor transcodeExecutor = new FakeTranscodeExecutor();
   private final FakeSegmentStore segmentStore = new FakeSegmentStore();
   private final FakeRuntimeStreamSessionRegistry runtimeRegistry =
@@ -83,6 +85,7 @@ class AudioRenditionProducerDemandTest {
                     .build())
             .runtimeRegistry(runtimeRegistry)
             .clock(new AdvanceableSystemClock())
+            .nanoClock(requestWaits::nanoTime)
             .heldRequests(transcodeExecutor.heldSegmentRequests())
             .eventPublisher(this::publish)
             .build();
@@ -505,18 +508,13 @@ class AudioRenditionProducerDemandTest {
   }
 
   private BoundedTask<SegmentDelivery> inFlight(Callable<SegmentDelivery> request) {
-    var task = BoundedTask.start(request);
+    var task = requestWaits.start(request);
     requests.add(task);
     return task;
   }
 
   private BoundedTask<SegmentDelivery> waiting(Callable<SegmentDelivery> request) {
-    var task = inFlight(request);
-    await()
-        .pollInterval(Duration.ofMillis(1))
-        .atMost(BOUND)
-        .until(task::isAwaitingALatchWithDeadline);
-    return task;
+    return requestWaits.awaitWaiting(inFlight(request));
   }
 
   private static void assertDelivers(BoundedTask<SegmentDelivery> request) throws Exception {

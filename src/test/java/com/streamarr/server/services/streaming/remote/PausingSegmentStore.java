@@ -24,6 +24,7 @@ final class PausingSegmentStore implements SegmentStore {
   private static final Duration BOUND = Duration.ofSeconds(5);
 
   private final SegmentStore delegate;
+  private final Runnable onLookForASegment;
   private final CountDownLatch paused = new CountDownLatch(1);
   private final CountDownLatch released = new CountDownLatch(1);
   private final AtomicReference<PublicationPause> nextPause = new AtomicReference<>();
@@ -37,7 +38,15 @@ final class PausingSegmentStore implements SegmentStore {
   }
 
   PausingSegmentStore(SegmentStore delegate) {
+    this(delegate, () -> {});
+  }
+
+  /**
+   * As {@link #PausingSegmentStore(SegmentStore)}; runs the callback at each look for a segment.
+   */
+  PausingSegmentStore(SegmentStore delegate, Runnable onLookForASegment) {
     this.delegate = delegate;
+    this.onLookForASegment = onLookForASegment;
   }
 
   void pauseNextPublication(PublicationPause pause) {
@@ -71,6 +80,7 @@ final class PausingSegmentStore implements SegmentStore {
   @Override
   public Optional<StoredSegment> openSegment(
       StreamSessionRegistration registration, String segmentName) {
+    onLookForASegment.run();
     return delegate.openSegment(registration, segmentName);
   }
 

@@ -1,7 +1,6 @@
 package com.streamarr.server.services.streaming.remote;
 
 import static com.streamarr.server.services.streaming.remote.FakeWorkerPlayback.BOUND;
-import static com.streamarr.server.services.streaming.remote.FakeWorkerPlayback.waiting;
 import static com.streamarr.transcode.v1.JobAttemptFailure.JOB_ATTEMPT_FAILURE_TRANSCODE_FAILED;
 import static org.assertj.core.api.Assertions.assertThat;
 
@@ -86,7 +85,7 @@ class WaitForRoomTest {
       second.refuse();
       var confirmed = starts.next();
       // The server notes the time of the start after it has sent the command.
-      waiting(request);
+      playback.awaitWaiting(request);
       playback.clock().advance(Duration.ofMillis(999));
       playback.beforeTheNextConfirmedStartIsHandled(() -> {
         playback.clock().advance(Duration.ofMillis(1));

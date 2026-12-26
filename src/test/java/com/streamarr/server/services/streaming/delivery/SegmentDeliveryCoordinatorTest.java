@@ -2471,7 +2471,7 @@ class SegmentDeliveryCoordinatorTest {
                   () -> coordinator.deliver(reg(sessionId), "1080p", "1080p/segment3.m4s")));
       transcodeExecutor.awaitLivenessCheckCount(sessionId, "1080p", looks + 1);
       upload(sessionId, "1080p/segment3.m4s", new byte[] {3});
-      gate.awaitGatedOrStarted(transcodeExecutor, Integer.MAX_VALUE);
+      gate.awaitGated();
 
       var switchBack = heldDelivery(sessionId, "480p", "480p/segment3.m4s");
       var switchAwayAgain = heldDelivery(sessionId, "1080p", "1080p/segment4.m4s");
@@ -2528,7 +2528,7 @@ class SegmentDeliveryCoordinatorTest {
           executor.submit(() ->
               gate.gateCurrentThread(
                   () -> coordinator.deliver(reg(requestingId), "1080p", "1080p/segment0.m4s")));
-      gate.awaitGatedOrStarted(transcodeExecutor, Integer.MAX_VALUE);
+      gate.awaitGated();
       transcodeExecutor.markDead(freeing.getStreamSessionId(), "480p");
       gate.releaseAndAwaitHeldStep();
 
@@ -3038,6 +3038,12 @@ class SegmentDeliveryCoordinatorTest {
     private SegmentDelivery gateCurrentThread(Supplier<SegmentDelivery> request) {
       gatedThread = Thread.currentThread();
       return request.get();
+    }
+
+    private void awaitGated() throws InterruptedException {
+      assertThat(gated.await(5, TimeUnit.SECONDS))
+          .as("the request must reach the switch gate")
+          .isTrue();
     }
 
     // Waits on the gate's latch in bounded steps, so no thread stays parked when the request never

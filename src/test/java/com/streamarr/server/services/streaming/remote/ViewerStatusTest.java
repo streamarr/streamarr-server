@@ -233,9 +233,9 @@ class ViewerStatusTest {
     var slow = playback.connectWorkerChoosingPauses(1, slowConnection);
     var session = playback.watching480p();
     slowConnection.pauseAt(EstablishWorkerSessionResponse::hasUpdateViewerStatus);
-    var seek = playback.requesting(session, "480p/segment100.m4s");
-    store(slow, startedJobs(slow).getLast(), "segment100.m4s");
+    var seek = playback.startRequest(session, "480p/segment100.m4s");
     slowConnection.awaitPausedCommand();
+    store(slow, startedJobs(slow).getLast(), "segment100.m4s");
     var other = playback.connectWorkerChoosingPauses(1);
 
     var started = BoundedTask.start(playback::watching480p);

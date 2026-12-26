@@ -5,7 +5,6 @@ import static com.streamarr.server.fixtures.StreamSessionFixture.defaultProbeBui
 import static com.streamarr.server.fixtures.StreamSessionFixture.fullTranscodeDecision;
 import static com.streamarr.server.fixtures.StreamSessionServiceFixture.streamSessionServiceBuilder;
 import static org.assertj.core.api.Assertions.assertThat;
-import static org.awaitility.Awaitility.await;
 
 import com.streamarr.server.domain.streaming.AudioDecision;
 import com.streamarr.server.domain.streaming.AudioRendition;
@@ -27,6 +26,7 @@ import com.streamarr.server.services.streaming.streamsession.EndedStarts;
 import com.streamarr.server.services.streaming.streamsession.ProducerLifecycleService;
 import com.streamarr.server.services.streaming.streamsession.StreamSessionService;
 import com.streamarr.server.support.BoundedTask;
+import com.streamarr.server.support.SegmentRequestWaits;
 import java.time.Duration;
 import java.time.Instant;
 import java.util.List;
@@ -64,6 +64,7 @@ class SegmentRequestAfterARestartTest {
   private final FakeTranscodeExecutor workers = new FakeTranscodeExecutor();
   private final FakeSegmentStore segments = new FakeSegmentStore();
   private final FakeRuntimeStreamSessionRegistry registry = new FakeRuntimeStreamSessionRegistry();
+  private final SegmentRequestWaits requestWaits = new SegmentRequestWaits();
   private final UUID streamSessionId = UUID.randomUUID();
   private SegmentDeliveryCoordinator coordinator;
   private ProducerLifecycleService lifecycle;
@@ -77,6 +78,7 @@ class SegmentRequestAfterARestartTest {
             .segmentStore(segments)
             .properties(PROPERTIES)
             .runtimeRegistry(registry)
+            .nanoClock(requestWaits::nanoTime)
             .heldRequests(workers.heldSegmentRequests())
             .build();
     coordinator = rig.coordinator();
@@ -242,7 +244,7 @@ class SegmentRequestAfterARestartTest {
     var restarted = startedAgainBeforeTheCleanup();
     play(restarted);
 
-    try (var seek = waiting(request(Requested.VIDEO, restarted, 100))) {
+    try (var seek = requestWaits.awaitWaiting(request(Requested.VIDEO, restarted, 100))) {
       cleanUp(ended);
 
       assertThat(viewerStatusOf(restarted).seekWaits()).isTrue();
@@ -258,7 +260,7 @@ class SegmentRequestAfterARestartTest {
     var ended = started();
     play(ended);
 
-    try (var seek = waiting(request(Requested.VIDEO, ended, 100))) {
+    try (var seek = requestWaits.awaitWaiting(request(Requested.VIDEO, ended, 100))) {
       assertThat(viewerStatusOf(ended).seekWaits()).isTrue();
       var restarted = startedAgainBeforeTheCleanup();
       play(restarted);
@@ -288,11 +290,6 @@ class SegmentRequestAfterARestartTest {
 
   private ViewerStatus viewerStatusOf(StreamSession session) {
     return workers.viewerStatus(session.getVariantHandle("480p").orElseThrow().attemptId());
-  }
-
-  private static BoundedTask<SegmentDelivery> waiting(BoundedTask<SegmentDelivery> request) {
-    await().atMost(BOUND).until(request::isAwaitingALatchWithDeadline);
-    return request;
   }
 
   private StreamSession started() {
@@ -334,7 +331,7 @@ class SegmentRequestAfterARestartTest {
       Requested requested, StreamSession session, int segmentIndex) {
     var registration = session.getRegistration();
     var name = "segment" + segmentIndex + ".m4s";
-    return BoundedTask.start(() ->
+    return requestWaits.start(() ->
         switch (requested) {
           case VIDEO -> coordinator.deliver(registration, "480p", "480p/" + name);
           case AUDIO_RENDITION ->
