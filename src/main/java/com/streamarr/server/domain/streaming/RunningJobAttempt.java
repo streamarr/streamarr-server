@@ -3,13 +3,15 @@ package com.streamarr.server.domain.streaming;
 import java.util.Optional;
 import java.util.UUID;
 import java.util.concurrent.ConcurrentMap;
+import java.util.concurrent.atomic.AtomicReference;
 import lombok.AccessLevel;
 import lombok.NonNull;
 import lombok.RequiredArgsConstructor;
 
 /**
- * The one owner of a variant's running job attempt and of its status. A suspended or failed job
- * attempt stays with the variant until it stops or another one starts.
+ * The one owner of a variant's running job attempt, its status and the media segments that it
+ * stored. A suspended or failed job attempt stays until it stops or another one starts. The owner
+ * takes no lock, so an upload reports here while another thread holds a playback lock.
  */
 @RequiredArgsConstructor(access = AccessLevel.PACKAGE)
 public final class RunningJobAttempt {
@@ -19,6 +21,32 @@ public final class RunningJobAttempt {
   // The stream session lists every variant's job attempt from here. Each owner writes one entry.
   @NonNull private final ConcurrentMap<String, TranscodeHandle> handles;
 
+  // It stays when its job attempt stops, because a refused switch can keep that job attempt.
+  private final AtomicReference<Optional<Output>> newestOutput =
+      new AtomicReference<>(Optional.empty());
+
+  // The media segments that one job attempt stored. It names the job attempt, so that an upload
+  // checks which one it belongs to and counts its media segment in one step.
+  private record Output(UUID attemptId, int start, int storedThrough) {
+
+    private static Output atStartOf(TranscodeHandle accepted) {
+      var start = accepted.startSequenceNumber();
+      return new Output(accepted.attemptId(), start, start - 1);
+    }
+
+    private boolean isOf(UUID otherAttemptId) {
+      return attemptId.equals(otherAttemptId);
+    }
+
+    private Output through(int segmentIndex) {
+      return new Output(attemptId, start, Math.max(storedThrough, segmentIndex));
+    }
+
+    private boolean contains(int segmentIndex) {
+      return start <= segmentIndex && segmentIndex <= storedThrough;
+    }
+  }
+
   /** Empty before the variant's first job attempt starts, and once its job attempt stopped. */
   public Optional<TranscodeHandle> handle() {
     return Optional.ofNullable(handles.get(variantLabel));
@@ -26,6 +54,7 @@ public final class RunningJobAttempt {
 
   /** A worker accepted this job attempt, which replaces the variant's earlier one. */
   public void accept(@NonNull TranscodeHandle accepted) {
+    newestOutput.set(Optional.of(Output.atStartOf(accepted)));
     handles.put(variantLabel, accepted);
   }
 
@@ -60,5 +89,23 @@ public final class RunningJobAttempt {
    */
   public boolean keepSuspended(@NonNull TranscodeHandle stopped) {
     return handles.putIfAbsent(variantLabel, stopped.withStatus(TranscodeStatus.SUSPENDED)) == null;
+  }
+
+  /** An upload of this job attempt stored the media segment. A replaced job attempt counts none. */
+  public void mediaSegmentStored(@NonNull UUID attemptId, int segmentIndex) {
+    newestOutput.updateAndGet(newest ->
+        newest.map(output -> output.isOf(attemptId) ? output.through(segmentIndex) : output));
+  }
+
+  /**
+   * Whether the variant's job attempt stored the media segment itself, uploading in order from its
+   * first one (ADR 0019). One that only another job attempt stored does not count, although its
+   * file exists. It does not say whether the segment store still holds the media segment.
+   */
+  public boolean hasStored(int segmentIndex) {
+    return handle()
+        .flatMap(handle -> newestOutput.get().filter(output -> output.isOf(handle.attemptId())))
+        .filter(output -> output.contains(segmentIndex))
+        .isPresent();
   }
 }

@@ -269,7 +269,7 @@ public class StreamSession {
     return runningJobAttempts.handles();
   }
 
-  /** The one place that writes the variant's running job attempt and its status. */
+  /** The owner of the variant's running job attempt, its status and its stored media segments. */
   public RunningJobAttempt runningJobAttempt(@NonNull String variantLabel) {
     return runningJobAttempts.of(variantLabel);
   }

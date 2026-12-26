@@ -5,7 +5,6 @@ import static com.streamarr.server.fixtures.StreamSessionFixture.defaultSessionB
 import static com.streamarr.server.fixtures.StreamSessionFixture.mintHandle;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatCode;
-import static org.assertj.core.api.Assertions.assertThatNullPointerException;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.awaitility.Awaitility.await;
 
@@ -54,6 +53,8 @@ class JobAttemptPauserTest {
           .properties(StreamingProperties.builder().build())
           .meterRegistry(meters)
           .build();
+  private final MediaSegmentPublicationListener publications =
+      new MediaSegmentPublicationListener(runtimeRegistry, jobAttemptPauser);
 
   @Test
   @DisplayName(
@@ -99,69 +100,6 @@ class JobAttemptPauserTest {
     } finally {
       lookupMayAnswer.countDown();
     }
-  }
-
-  // The job attempt starts at segment 10 and stores it. Segment 9 is a segment of an earlier job
-  // attempt.
-  @Test
-  @DisplayName(
-      "Should say that the running job attempt stored no media segment before its first one when"
-          + " an earlier job attempt stored that segment")
-  void
-      shouldSayThatTheRunningJobAttemptStoredNoMediaSegmentBeforeItsFirstOneWhenAnEarlierJobAttemptStoredThatSegment() {
-    var session = defaultSessionBuilder().build();
-    var handle = TranscodeHandle.remoteDispatch(UUID.randomUUID(), TranscodeStatus.ACTIVE, 10);
-    session.setHandle(handle);
-    runtimeRegistry.save(session);
-    publishFromAnotherAttempt(session, 9, 9);
-    jobAttemptPauser.jobAttemptStarted(session, StreamSession.defaultVariant(), handle);
-    publish(session, 10, 10);
-
-    var storedSegmentBeforeItsFirst =
-        jobAttemptPauser.runningJobAttemptHasStored(session, StreamSession.defaultVariant(), 9);
-    var storedItsFirstSegment =
-        jobAttemptPauser.runningJobAttemptHasStored(session, StreamSession.defaultVariant(), 10);
-
-    assertThat(storedSegmentBeforeItsFirst).isFalse();
-    assertThat(storedItsFirstSegment).isTrue();
-  }
-
-  // A job attempt replaces another in two steps: the pauser learns of it, then the stream
-  // session names it. Between the steps the session still names the job attempt at segment 0,
-  // which has stored nothing. Segment 10 is a segment of an earlier job attempt.
-  @Test
-  @DisplayName(
-      "Should say that the running job attempt stored no media segment when the pauser knows only"
-          + " the job attempt that replaces it")
-  void
-      shouldSayThatTheRunningJobAttemptStoredNoMediaSegmentWhenThePauserKnowsOnlyTheJobAttemptThatReplacesIt() {
-    var session = defaultSessionBuilder().build();
-    session.setHandle(TranscodeHandle.remoteDispatch(UUID.randomUUID(), TranscodeStatus.ACTIVE, 0));
-    runtimeRegistry.save(session);
-    publishFromAnotherAttempt(session, 10, 10);
-    var replacement = TranscodeHandle.remoteDispatch(UUID.randomUUID(), TranscodeStatus.ACTIVE, 20);
-    jobAttemptPauser.jobAttemptStarted(session, StreamSession.defaultVariant(), replacement);
-
-    var storedSegment =
-        jobAttemptPauser.runningJobAttemptHasStored(session, StreamSession.defaultVariant(), 10);
-
-    assertThat(storedSegment).isFalse();
-  }
-
-  @Test
-  @DisplayName(
-      "Should refuse to say what a running job attempt stored when the stream session or the"
-          + " variant is missing")
-  void shouldRefuseToSayWhatARunningJobAttemptStoredWhenTheStreamSessionOrTheVariantIsMissing() {
-    var session = defaultSessionBuilder().build();
-    var variantLabel = StreamSession.defaultVariant();
-
-    assertThatNullPointerException()
-        .isThrownBy(() -> jobAttemptPauser.runningJobAttemptHasStored(null, variantLabel, 0))
-        .withMessageContaining("session");
-    assertThatNullPointerException()
-        .isThrownBy(() -> jobAttemptPauser.runningJobAttemptHasStored(session, null, 0))
-        .withMessageContaining("variantLabel");
   }
 
   @Test
@@ -452,7 +390,7 @@ class JobAttemptPauserTest {
       int firstSegment,
       int lastSegment) {
     for (var index = firstSegment; index <= lastSegment; index++) {
-      jobAttemptPauser.mediaSegmentPublished(upload.segmentIndex(index).build());
+      publications.onMediaSegmentPublished(upload.segmentIndex(index).build());
     }
   }
 

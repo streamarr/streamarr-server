@@ -251,7 +251,7 @@ class StreamSessionServiceTest {
   private StreamSessionService service;
   private SegmentDeliveryCoordinator coordinator;
   private ProducerLifecycleService producerLifecycle;
-  private JobAttemptPauser jobAttemptPauser;
+  private MediaSegmentPublicationListener publications;
   private SimpleMeterRegistry meters;
   private PlaybackLanguagePreferences languagePreferences = noLanguagePreferences();
   private MutexFactory<StreamSessionRegistration> sessionMutex = new MutexFactory<>();
@@ -3593,7 +3593,7 @@ class StreamSessionServiceTest {
             .build();
     coordinator = rig.coordinator();
     producerLifecycle = rig.lifecycle();
-    jobAttemptPauser = rig.jobAttemptPauser();
+    publications = rig.mediaSegmentPublications();
     return streamSessionServiceBuilder()
         .mediaFileRepository(mediaFileRepository)
         .connectedWorkers(executor)
@@ -7680,19 +7680,14 @@ class StreamSessionServiceTest {
     assertThatThrownBy(() -> service.createSession(command))
         .hasMessage("Simulated registry save failure");
 
-    var failed = registry.failed;
-    // Rollback deleted the segment; storing it again leaves only the credit to decide.
-    segmentStore.addSegment(failed.getRegistration(), "segment0.m4s", new byte[] {1});
-    assertThat(
-            jobAttemptPauser.runningJobAttemptHasStored(failed, StreamSession.defaultVariant(), 0))
-        .isFalse();
     var again =
         commandBuilder
             .registration(
                 StreamSessionRegistration.forStartOf(command.registration().streamSessionId()))
             .build();
-    assertThat(accepted(service.createSession(again)).getRegistration())
-        .isEqualTo(again.registration());
+    var restarted = accepted(service.createSession(again));
+    assertThat(restarted.getRegistration()).isEqualTo(again.registration());
+    assertThat(restarted.runningJobAttempt(StreamSession.defaultVariant()).hasStored(0)).isFalse();
   }
 
   private void assertStartupRolledBack(FailingStartupTranscodeExecutor executor) {
@@ -8309,18 +8304,18 @@ class StreamSessionServiceTest {
   // first media segment that attempt already uploaded.
   private final class FailingAcceptedStartupSave extends FakeRuntimeStreamSessionRegistry {
 
-    private StreamSession failed;
+    private boolean failed;
 
     @Override
     public void save(StreamSession session) {
-      if (failed != null || session.getHandle().isEmpty()) {
+      if (failed || session.getHandle().isEmpty()) {
         super.save(session);
         return;
       }
 
-      failed = session;
+      failed = true;
       segmentStore.addSegment(session.getRegistration(), "segment0.m4s", new byte[] {1});
-      jobAttemptPauser.mediaSegmentPublished(
+      publications.onMediaSegmentPublished(
           MediaSegmentPublishedEvent.builder()
               .registration(session.getRegistration())
               .jobAttemptId(session.getHandle().orElseThrow().attemptId())

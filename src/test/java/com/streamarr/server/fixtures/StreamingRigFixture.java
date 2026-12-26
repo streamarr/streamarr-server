@@ -91,7 +91,8 @@ public final class StreamingRigFixture {
         .lifecycle(lifecycle)
         .coordinator(coordinator)
         .unservedSegments(unservedSegments)
-        .mediaSegmentPublications(new MediaSegmentPublicationListener(jobAttemptPauser))
+        .mediaSegmentPublications(
+            new MediaSegmentPublicationListener(runtimeRegistry, jobAttemptPauser))
         .passedOverAudioSegments(passedOverAudioSegments)
         .jobAttemptPauser(jobAttemptPauser)
         .build();

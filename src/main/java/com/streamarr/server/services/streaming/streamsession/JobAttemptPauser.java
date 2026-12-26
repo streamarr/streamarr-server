@@ -313,25 +313,6 @@ public class JobAttemptPauser {
         });
   }
 
-  /**
-   * Whether the variant's running job attempt stored the segment itself, uploading in order from
-   * its first segment; a segment only another attempt stored says nothing of its progress (ADR
-   * 0019). It does not say whether the segment store still holds the segment.
-   */
-  boolean runningJobAttemptHasStored(
-      @NonNull StreamSession session, @NonNull String variantLabel, int segmentIndex) {
-    return withPauseLock(() -> hasReached(session, variantLabel, segmentIndex));
-  }
-
-  private boolean hasReached(StreamSession session, String variantLabel, int segmentIndex) {
-    return session
-        .getVariantHandle(variantLabel)
-        .filter(handle -> handle.startSequenceNumber() <= segmentIndex)
-        .flatMap(handle -> ownOutput(session, variantLabel, handle))
-        .filter(output -> segmentIndex <= output.storedThrough())
-        .isPresent();
-  }
-
   // Guarded by this monitor. A job attempt's lead changes when its viewer moves, when it stores
   // media and when a player starts to wait on it.
   private void reconsiderHoldBacks(StreamSessionRegistration registration) {
@@ -542,8 +523,9 @@ public class JobAttemptPauser {
 
   private IntPredicate ownSegments(
       StreamSession session, String variantLabel, TranscodeHandle handle) {
+    var owner = session.runningJobAttempt(variantLabel);
     return evidenceOf(session.getRegistration())
-        .map(known -> known.ownSegments(variantLabel, handle))
+        .map(known -> known.ownSegments(variantLabel, handle, owner::hasStored))
         .orElse(_ -> false);
   }
 

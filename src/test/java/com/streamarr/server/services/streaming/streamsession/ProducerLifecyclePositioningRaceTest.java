@@ -68,7 +68,7 @@ class ProducerLifecyclePositioningRaceTest {
             .sessionMutex(raceGate.mutexFactory())
             .jobAttemptPauser(jobAttemptPauser)
             .build();
-    publications = new MediaSegmentPublicationListener(jobAttemptPauser);
+    publications = new MediaSegmentPublicationListener(runtimeRegistry, jobAttemptPauser);
   }
 
   @Test

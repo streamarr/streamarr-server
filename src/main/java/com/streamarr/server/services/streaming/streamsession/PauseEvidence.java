@@ -43,23 +43,16 @@ final class PauseEvidence {
     }
   }
 
-  // A job attempt's own output: the segments its uploads stored, from its start through
-  // storedThrough. Another attempt's upload, even a disconnected worker's late one, credits it
-  // nothing.
-  record OwnOutput(
-      UUID attemptId, int start, int storedThrough, Optional<ExecutionTargetId> uploadedFrom) {
+  // The job attempt that the variant started last, and the worker that its uploads came from.
+  // Another attempt's upload, even a disconnected worker's late one, credits it nothing.
+  record OwnOutput(UUID attemptId, int start, Optional<ExecutionTargetId> uploadedFrom) {
 
     private static OwnOutput atStart(TranscodeHandle handle) {
-      var start = handle.startSequenceNumber();
-      return new OwnOutput(handle.attemptId(), start, start - 1, Optional.empty());
+      return new OwnOutput(handle.attemptId(), handle.startSequenceNumber(), Optional.empty());
     }
 
-    private OwnOutput storedBy(MediaSegmentPublishedEvent published) {
-      return new OwnOutput(
-          attemptId,
-          start,
-          Math.max(storedThrough, published.segmentIndex()),
-          Optional.of(published.executionTarget()));
+    private OwnOutput uploadedFrom(ExecutionTargetId worker) {
+      return new OwnOutput(attemptId, start, Optional.of(worker));
     }
   }
 
@@ -85,7 +78,7 @@ final class PauseEvidence {
       }
 
       storedByNewest.add(published.segmentIndex());
-      newest = own.map(output -> output.storedBy(published));
+      newest = own.map(output -> output.uploadedFrom(published.executionTarget()));
     }
 
     // Empty once the variant has started another job attempt.
@@ -97,20 +90,22 @@ final class PauseEvidence {
       return storedByNewest.contains(index) || storedByOthers.contains(index);
     }
 
+    private IntPredicate ownSegments(OwnOutput own, IntPredicate hasStored) {
+      var end = endOfOwn(own);
+      IntPredicate storedBeforeTheEnd = index -> index < end && contains(index);
+      return storedBeforeTheEnd.and(index -> index < own.start() || hasStored.test(index));
+    }
+
     // The job attempt passes media that others stored right after its start. Past a gap, such
     // media ends what counts as its own, however late the server learns of it.
-    private int ownThrough(OwnOutput own) {
+    private int endOfOwn(OwnOutput own) {
       var firstMissing = own.start() + 1;
       while (storedByOthers.contains(firstMissing)) {
         firstMissing++;
       }
 
       var nextStored = storedByOthers.higher(firstMissing);
-      if (nextStored == null) {
-        return own.storedThrough();
-      }
-
-      return Math.min(own.storedThrough(), nextStored - 1);
+      return nextStored == null ? Integer.MAX_VALUE : nextStored;
     }
   }
 
@@ -206,14 +201,13 @@ final class PauseEvidence {
   }
 
   /**
-   * The stored media that the job attempt's own uploads published. Media that it found stored, or
-   * that another job attempt's upload stored, counts once its own upload publishes it again.
+   * The stored media that the job attempt's own uploads published, and all before its start. Media
+   * that it found stored, or that another job attempt's upload stored, counts once its own upload
+   * publishes it again. The owner of the job attempt says which segments it has stored.
    */
-  IntPredicate ownSegments(String variantLabel, TranscodeHandle handle) {
+  IntPredicate ownSegments(String variantLabel, TranscodeHandle handle, IntPredicate hasStored) {
     return outputOf(variantLabel)
-        .flatMap(output -> output.of(handle).map(output::ownThrough))
-        .<IntPredicate>map(
-            ownThrough -> index -> index <= ownThrough && isStored(variantLabel, index))
+        .flatMap(output -> output.of(handle).map(own -> output.ownSegments(own, hasStored)))
         .orElse(_ -> false);
   }
 

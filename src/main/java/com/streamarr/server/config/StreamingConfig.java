@@ -145,8 +145,9 @@ public class StreamingConfig {
 
   @Bean
   public MediaSegmentPublicationListener mediaSegmentPublicationListener(
+      RuntimeStreamSessionRegistry runtimeStreamSessionRegistry,
       JobAttemptPauser jobAttemptPauser) {
-    return new MediaSegmentPublicationListener(jobAttemptPauser);
+    return new MediaSegmentPublicationListener(runtimeStreamSessionRegistry, jobAttemptPauser);
   }
 
   @Bean

@@ -128,7 +128,8 @@ class EncoderPresetSmokeTest {
             .sessionMutex(new MutexFactory<>())
             .jobAttemptPauser(jobAttemptPauser)
             .build();
-    workerFixture.creditUploadsTo(new MediaSegmentPublicationListener(jobAttemptPauser));
+    workerFixture.creditUploadsTo(
+        new MediaSegmentPublicationListener(runtimeRegistry, jobAttemptPauser));
   }
 
   @AfterEach
