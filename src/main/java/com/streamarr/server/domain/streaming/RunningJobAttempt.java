@@ -53,34 +53,39 @@ public final class RunningJobAttempt {
   }
 
   /** A worker accepted this job attempt, which replaces the variant's earlier one. */
-  public void accept(@NonNull TranscodeHandle accepted) {
+  void accept(@NonNull TranscodeHandle accepted) {
     newestOutput.set(Optional.of(Output.atStartOf(accepted)));
     handles.put(variantLabel, accepted);
   }
 
-  /** Answers whether this job attempt was still the variant's own, and so has failed. */
+  /** Marks this job attempt as failed if the variant still has it, and answers whether it did. */
   public boolean markFailed(@NonNull UUID attemptId) {
-    return handle()
-        .filter(handle -> handle.attemptId().equals(attemptId))
-        .filter(handle ->
-            handles.replace(variantLabel, handle, handle.withStatus(TranscodeStatus.FAILED)))
-        .isPresent();
+    var current = current(attemptId);
+    return current.isPresent() && changeStatus(current.get(), TranscodeStatus.FAILED);
   }
 
-  /** Answers whether this job attempt was still the variant's own, and so has left it. */
-  public boolean markStopped(@NonNull UUID attemptId) {
-    return handle()
-        .filter(handle -> handle.attemptId().equals(attemptId))
-        .filter(handle -> handles.remove(variantLabel, handle))
-        .isPresent();
+  /**
+   * Removes this stopped job attempt if the variant still has it, and answers whether it did. What
+   * it stored counts again if the variant keeps it as suspended.
+   */
+  public boolean removeIfCurrent(@NonNull UUID attemptId) {
+    var current = current(attemptId);
+    return current.isPresent() && handles.remove(variantLabel, current.get());
   }
 
   /** An active job attempt stopped with its idle stream session, so that a request resumes it. */
-  public void suspend() {
+  void suspend() {
     handle()
         .filter(handle -> handle.status() == TranscodeStatus.ACTIVE)
-        .ifPresent(handle ->
-            handles.replace(variantLabel, handle, handle.withStatus(TranscodeStatus.SUSPENDED)));
+        .ifPresent(active -> changeStatus(active, TranscodeStatus.SUSPENDED));
+  }
+
+  private Optional<TranscodeHandle> current(UUID attemptId) {
+    return handle().filter(handle -> handle.attemptId().equals(attemptId));
+  }
+
+  private boolean changeStatus(TranscodeHandle current, TranscodeStatus status) {
+    return handles.replace(variantLabel, current, current.withStatus(status));
   }
 
   /**

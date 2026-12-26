@@ -111,7 +111,7 @@ abstract sealed class VariantLifecycle permits CopyVariantLifecycle, EncodeVaria
   }
 
   private static boolean retire(VariantMedia media, UUID attemptId) {
-    if (!media.runningJobAttempt().markStopped(attemptId)) {
+    if (!media.runningJobAttempt().removeIfCurrent(attemptId)) {
       return false;
     }
 

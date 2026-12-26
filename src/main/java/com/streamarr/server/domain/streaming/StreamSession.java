@@ -271,7 +271,7 @@ public class StreamSession {
 
   /** The owner of the variant's running job attempt, its status and its stored media segments. */
   public RunningJobAttempt runningJobAttempt(@NonNull String variantLabel) {
-    return runningJobAttempts.of(variantLabel);
+    return runningJobAttempts.getOrCreate(variantLabel);
   }
 
   public Optional<TranscodeHandle> getHandle() {
@@ -292,7 +292,7 @@ public class StreamSession {
 
   public void removeVariantHandle(String variantLabel) {
     getVariantHandle(variantLabel)
-        .ifPresent(handle -> runningJobAttempt(variantLabel).markStopped(handle.attemptId()));
+        .ifPresent(handle -> runningJobAttempt(variantLabel).removeIfCurrent(handle.attemptId()));
   }
 
   /** Each accepted attempt sets the fallback segment. */

@@ -83,7 +83,7 @@ class RunningJobAttemptTest {
   void shouldCountTheMediaSegmentsOfAStoppedJobAttemptAgainWhenItsVariantIsKeptAsSuspended() {
     var stopped = accept(10);
     owner.mediaSegmentStored(stopped.attemptId(), 11);
-    assertThat(owner.markStopped(stopped.attemptId())).isTrue();
+    assertThat(owner.removeIfCurrent(stopped.attemptId())).isTrue();
     owner.mediaSegmentStored(stopped.attemptId(), 12);
     assertThat(owner.hasStored(11)).isFalse();
 
@@ -98,7 +98,7 @@ class RunningJobAttemptTest {
       "Should keep the running job attempt when a stopped one would stay as suspended in its place")
   void shouldKeepTheRunningJobAttemptWhenAStoppedOneWouldStayAsSuspendedInItsPlace() {
     var stopped = accept(0);
-    owner.markStopped(stopped.attemptId());
+    owner.removeIfCurrent(stopped.attemptId());
     var running = accept(10);
 
     assertThat(owner.keepSuspended(stopped)).isFalse();
@@ -115,7 +115,7 @@ class RunningJobAttemptTest {
     var running = accept(10);
 
     assertThat(owner.markFailed(earlier.attemptId())).isFalse();
-    assertThat(owner.markStopped(earlier.attemptId())).isFalse();
+    assertThat(owner.removeIfCurrent(earlier.attemptId())).isFalse();
 
     assertThat(owner.handle()).contains(running);
   }
