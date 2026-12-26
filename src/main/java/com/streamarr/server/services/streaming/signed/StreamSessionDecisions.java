@@ -82,6 +82,15 @@ final class StreamSessionDecisions {
         .delivery(deliveryOf(session, properties));
   }
 
+  static SignedChoice choiceOf(SignedDecisions decisions) {
+    return new SignedChoice(
+        decisions.requestedChoice(),
+        decisions.formatChange(),
+        decisions.formatChangeUploadMegabitsPerSecond().stream()
+            .mapToObj(UploadBudgetCause::new)
+            .findFirst());
+  }
+
   static SignedDecisions.Source sourceOf(SourceFileSnapshot snapshot) {
     var modifiedAt = snapshot.modifiedAt();
     return new SignedDecisions.Source(

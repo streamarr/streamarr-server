@@ -748,7 +748,8 @@ class PlaybackSessionStateTest {
 
   private static PlaybackSessionState startedAgain() {
     return PlaybackSessionState.startedAgainOn(
-        aCopy(PLAYING),
+        CurrentFormatAttempt.Ready.startedAgain(
+            aCopy(PLAYING), PlayingChoice.requested(VideoQuality.AUTO)),
         originBuilder().command(Optional.empty()).build(),
         new FormatRecoveryPolicy(3));
   }

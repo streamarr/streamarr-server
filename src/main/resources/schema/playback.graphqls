@@ -15,7 +15,10 @@ type PlaybackSession {
     formatAttemptCount: Int!
     "The playback session's format-attempt budget. The default is 4."
     maximumFormatAttempts: Int!
-    "The playback choice that the client asked for. A missing quality reads as AUTO."
+    """
+    The playback choice that the client asked for. A missing quality reads as AUTO, and so does a fixed quality
+    once a stream request started the playback session again, as after a restart (ADR 0119).
+    """
     requestedChoice: VideoQuality!
     """
     The playback choice that plays now. It equals requestedChoice, except that ORIGINAL changes to AUTO
@@ -29,7 +32,8 @@ type PlaybackSession {
     the playback session plays another output than requestedChoice asked for, then set until the playback
     session ends. Only HDR_NOT_KEPT clears before that: once HDR plays, or after a failed track switch whose
     SDR never played. In Auto only HDR_NOT_KEPT sets it: Auto's other recoveries are not announced. The
-    fallback from direct play to the HLS copy never sets it.
+    fallback from direct play to the HLS copy never sets it. It stays when a stream request starts the playback
+    session again, except that a fixed quality, which becomes AUTO then, keeps only HDR_NOT_KEPT (ADR 0119).
     """
     formatChange: PlaybackFormatChange
     """
