@@ -41,8 +41,8 @@ public class ProfileReaderDetailsService {
 
   /**
    * The language preferences of each Profile the reader may read them for, keyed by its ID, as
-   * viewProfileActivity decides (ADR 0024 §Read authorization): those it manages and the one its
-   * session selected, or every Profile for a ServerAdmin, while its Account is enabled.
+   * viewProfileActivity decides while its Account is enabled: every Profile for a ServerAdmin, else
+   * those it manages and the one its session selected, and on a linked Device only the latter.
    */
   @Transactional(readOnly = true)
   public Map<UUID, ProfileLanguagePreferences> languagePreferences(
@@ -68,8 +68,12 @@ public class ProfileReaderDetailsService {
 
   private static boolean managesOrHasSelected(
       AuthenticatedIdentity reader, ProfileReaderRelation relation) {
-    return relation.profileId().equals(reader.profileId())
-        || relation.authority().filter(ProfileAuthority.MANAGES::equals).isPresent();
+    if (relation.profileId().equals(reader.profileId())) {
+      return true;
+    }
+
+    return !reader.deviceBound()
+        && relation.authority().filter(ProfileAuthority.MANAGES::equals).isPresent();
   }
 
   // Cedar forbids a disabled Account every action (server-administration.cedar), and

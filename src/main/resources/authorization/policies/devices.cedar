@@ -31,6 +31,18 @@ forbid (
 )
 when { principal has deviceBound && principal.deviceBound };
 
+// A device-bound session reads the history and preferences of the Profile it has selected, and of no
+// other (ADR 0070): the Account that linked a shared TV may manage Profiles whose history is not for
+// whoever uses the TV.
+@id("device-bound-sessions-view-only-their-selected-profiles-activity")
+forbid (
+  principal,
+  action == Streamarr::Action::"viewProfileActivity",
+  resource
+)
+when { principal has deviceBound && principal.deviceBound }
+unless { principal has selectedProfile && principal.selectedProfile == resource };
+
 // Any enabled Account can approve its own pairing grant. The pairing service checks the chosen
 // Household and ESN block outside Cedar. The successful poll rechecks both.
 @id("link-device-as-enabled-account")
