@@ -47,6 +47,7 @@ import java.util.UUID;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.concurrent.Future;
+import java.util.function.Consumer;
 import java.util.function.Supplier;
 
 /**
@@ -458,6 +459,11 @@ final class ReportingWorker {
     return upload;
   }
 
+  /** Tells the observer each command from now on, once {@link #commands} holds it. */
+  void onCommand(Consumer<EstablishWorkerSessionResponse> observer) {
+    commands.observer = observer;
+  }
+
   /** Every message that the server sent on the worker session, the acceptance first. */
   List<EstablishWorkerSessionResponse> commands() {
     return List.copyOf(commands.responses);
@@ -539,6 +545,7 @@ final class ReportingWorker {
     private final StreamObserver<EstablishWorkerSessionResponse> transport;
     private final List<EstablishWorkerSessionResponse> responses = new CopyOnWriteArrayList<>();
     private final CompletableFuture<Status> end = new CompletableFuture<>();
+    private volatile Consumer<EstablishWorkerSessionResponse> observer = _ -> {};
 
     private SessionCommands(StreamObserver<EstablishWorkerSessionResponse> transport) {
       this.transport = transport;
@@ -548,6 +555,7 @@ final class ReportingWorker {
     public void onNext(EstablishWorkerSessionResponse response) {
       transport.onNext(response);
       responses.add(response);
+      observer.accept(response);
     }
 
     @Override

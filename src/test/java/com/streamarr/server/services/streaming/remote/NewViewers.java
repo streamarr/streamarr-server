@@ -6,7 +6,6 @@ import static com.streamarr.server.fixtures.PlaybackSessionFixture.startPlayback
 import static com.streamarr.server.fixtures.StreamSessionFixture.defaultProbeBuilder;
 import static com.streamarr.server.services.streaming.remote.FakeWorkerPlayback.BOUND;
 import static com.streamarr.server.support.OutcomeTestSupport.accepted;
-import static org.awaitility.Awaitility.await;
 
 import com.streamarr.server.domain.media.MediaFile;
 import com.streamarr.server.domain.media.MediaFileStatus;
@@ -31,6 +30,7 @@ final class NewViewers {
 
   private final SimpleMeterRegistry meters = new SimpleMeterRegistry();
   private final FakeMediaFileRepository mediaFiles = new FakeMediaFileRepository();
+  private final SignaledWakes wakes;
   private final PlaybackSessionService playbackSessions;
   private StartPlaybackSessionCommand lastStarted;
 
@@ -40,6 +40,7 @@ final class NewViewers {
 
   /** As {@link #NewViewers(FakeWorkerPlayback)}, with starts that wait on these wakes. */
   NewViewers(FakeWorkerPlayback playback, VariantWakes wakes) {
+    this.wakes = new SignaledWakes(wakes);
     var probeResults = new FakeMediaFileContainerInfoRepository();
     probeResults.setDefaultProbe(defaultProbeBuilder().framerate(OptionalDouble.of(24)).build());
     playbackSessions =
@@ -48,7 +49,7 @@ final class NewViewers {
                     .streamSessionServiceBuilder(meters)
                     .mediaFileRepository(mediaFiles)
                     .playbackProbeService(playbackProbeServiceBuilder(probeResults).build())
-                    .variantWakes(wakes)
+                    .variantWakes(this.wakes)
                     .build())
             .build();
   }
@@ -81,7 +82,7 @@ final class NewViewers {
   /** A start that waits for a worker's answer when this returns. */
   BoundedTask<Outcome<PlaybackSessionSnapshot, StartPlaybackSessionRejection>> waitingStart() {
     var start = start();
-    await().atMost(BOUND).until(start::isAwaitingALatchWithDeadline);
+    wakes.awaitBegunWait();
     return start;
   }
 

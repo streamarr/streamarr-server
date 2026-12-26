@@ -1,15 +1,13 @@
 package com.streamarr.server.services.streaming.remote;
 
 import static com.streamarr.server.services.streaming.remote.FakeWorkerPlayback.BOUND;
-import static com.streamarr.server.services.streaming.remote.FakeWorkerPlayback.reportFailed;
 import static com.streamarr.server.services.streaming.remote.FakeWorkerPlayback.startedJobs;
 import static com.streamarr.server.services.streaming.remote.FakeWorkerPlayback.store;
 import static com.streamarr.transcode.v1.JobAttemptFailure.JOB_ATTEMPT_FAILURE_TRANSCODE_FAILED;
 import static org.assertj.core.api.Assertions.assertThat;
-import static org.awaitility.Awaitility.await;
 
 import com.streamarr.server.services.streaming.delivery.SegmentDelivery;
-import com.streamarr.transcode.v1.VariantJob;
+import com.streamarr.server.services.streaming.remote.StartedJobAttempts.Started;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
@@ -20,6 +18,7 @@ class StoppedToMakeRoomTest {
 
   private final FakeWorkerPlayback playback = new FakeWorkerPlayback();
   private final ReportingWorker worker = playback.connectDescribedWorker(2);
+  private final StartedJobAttempts starts = new StartedJobAttempts(worker);
 
   @Test
   @DisplayName(
@@ -44,16 +43,17 @@ class StoppedToMakeRoomTest {
           + " worker stopped it to make room")
   void shouldKeepEveryRecoveryWhenThePlayerReturnsToTheLeftVariantThatMadeRoom() throws Exception {
     var session = playback.playing480p(worker);
-    var left = startedJobs(worker).getLast();
+    var left = next("480p");
     try (var _ = playback.requesting(session, "1080p/segment1.m4s")) {
-      worker.reportStoppedToMakeRoom(left.getJobAttemptId());
+      next("1080p");
+      worker.reportStoppedToMakeRoom(left.jobAttemptId());
 
       try (var returning = playback.requesting(session, "480p/segment1.m4s")) {
-        failOnceStarted(2);
-        failOnceStarted(3);
+        next("480p").fail(JOB_ATTEMPT_FAILURE_TRANSCODE_FAILED);
+        next("480p").fail(JOB_ATTEMPT_FAILURE_TRANSCODE_FAILED);
 
         assertThat(returning.await(BOUND)).isInstanceOf(SegmentDelivery.Unrecoverable.class);
-        assertThat(startedJobs(worker, "480p")).hasSize(3);
+        assertThat(starts.notHandedOutIds()).isEmpty();
       }
     }
   }
@@ -66,27 +66,24 @@ class StoppedToMakeRoomTest {
   void shouldStartAgainWithEveryRecoveryWhenTheVariantThatMadeRoomIsRequestedAgain()
       throws Exception {
     var session = playback.playing480p(worker);
+    var first = next("480p");
     try (var _ = playback.requesting(session, "1080p/segment1.m4s");
         var returning = playback.requesting(session, "480p/segment1.m4s")) {
-      failOnceStarted(1);
-      var replacement = onceStarted(2);
+      next("1080p");
+      first.fail(JOB_ATTEMPT_FAILURE_TRANSCODE_FAILED);
 
-      worker.reportStoppedToMakeRoom(replacement.getJobAttemptId());
-      failOnceStarted(3);
-      failOnceStarted(4);
+      worker.reportStoppedToMakeRoom(next("480p").jobAttemptId());
+      next("480p").fail(JOB_ATTEMPT_FAILURE_TRANSCODE_FAILED);
+      next("480p").fail(JOB_ATTEMPT_FAILURE_TRANSCODE_FAILED);
 
       assertThat(returning.await(BOUND)).isInstanceOf(SegmentDelivery.Unrecoverable.class);
-      assertThat(startedJobs(worker, "480p")).hasSize(4);
+      assertThat(starts.notHandedOutIds()).isEmpty();
     }
   }
 
-  private void failOnceStarted(int start) {
-    reportFailed(worker, onceStarted(start), JOB_ATTEMPT_FAILURE_TRANSCODE_FAILED);
-  }
-
-  /** The job attempt of 480p with this number, counted from one. */
-  private VariantJob onceStarted(int start) {
-    await().atMost(BOUND).until(() -> startedJobs(worker, "480p").size() >= start);
-    return startedJobs(worker, "480p").get(start - 1);
+  private Started next(String variantLabel) {
+    var next = starts.next();
+    assertThat(next.variantLabel()).isEqualTo(variantLabel);
+    return next;
   }
 }
