@@ -560,6 +560,7 @@ message JobAttemptDescription {
     google.protobuf.Duration advancing_media_time = 4;
     google.protobuf.Duration standing_media_time = 5;
   }
+  bool requested_variant_runs = 6;
 }
 
 message DescribeJobAttemptCommand {

@@ -45,6 +45,7 @@ class JobAttemptDescriptionWorkerContractTest {
             .setPurpose(JobAttemptPurpose.JOB_ATTEMPT_PURPOSE_LEFT_VARIANT)
             .setSeekWaitsForFirstMediaSegment(true)
             .setAdvancingMediaTime(Duration.newBuilder().setSeconds(1_203).setNanos(5_000_000))
+            .setRequestedVariantRuns(true)
             .build();
     var command =
         EstablishWorkerSessionResponse.newBuilder()
@@ -92,6 +93,7 @@ class JobAttemptDescriptionWorkerContractTest {
     var parsed = StartVariantCommand.parseFrom(earlier.toByteArray());
 
     assertThat(parsed.hasDescription()).isFalse();
+    assertThat(parsed.getDescription().getRequestedVariantRuns()).isFalse();
     assertThat(parsed.getMayStopLeftVariant()).isFalse();
     assertThat(WorkerSessionAccepted.getDefaultInstance().getDescribesJobAttempts()).isFalse();
   }
@@ -127,7 +129,8 @@ class JobAttemptDescriptionWorkerContractTest {
             tuple("purpose", 2, Type.ENUM, ""),
             tuple("seek_waits_for_first_media_segment", 3, Type.BOOL, ""),
             tuple("advancing_media_time", 4, Type.MESSAGE, "viewer_position"),
-            tuple("standing_media_time", 5, Type.MESSAGE, "viewer_position"));
+            tuple("standing_media_time", 5, Type.MESSAGE, "viewer_position"),
+            tuple("requested_variant_runs", 6, Type.BOOL, ""));
     assertThat(values(JobAttemptPurpose.getDescriptor()))
         .containsExactly(
             "0 JOB_ATTEMPT_PURPOSE_UNSPECIFIED",
