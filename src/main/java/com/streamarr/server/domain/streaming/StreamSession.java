@@ -21,9 +21,7 @@ import lombok.NonNull;
 
 @Getter
 @Builder
-public class StreamSession {
-
-  private static final String DEFAULT_VARIANT = "default";
+public class StreamSession extends RunningJobAttempts {
 
   /** This start of the stream session, which a later start with the same identifier replaces. */
   @NonNull private final StreamSessionRegistration registration;
@@ -56,9 +54,6 @@ public class StreamSession {
   @NonNull @Builder.Default
   private final OptionalInt directPlayAudioTrackPosition = OptionalInt.empty();
 
-  @Getter(lombok.AccessLevel.NONE)
-  private final RunningJobAttempts runningJobAttempts = new RunningJobAttempts();
-
   /**
    * The encoder of each encoded variant, by label, which the server chooses when the stream session
    * starts (ADR 0098). A copy has none.
@@ -84,10 +79,6 @@ public class StreamSession {
   /** The subtitle mode that applies once the viewer turns subtitles off (ADR 0096). */
   @NonNull @Builder.Default
   private final SubtitlePreferenceMode subtitleModeAfterOff = SubtitlePreferenceMode.FORCED;
-
-  @Getter(lombok.AccessLevel.NONE)
-  @Builder.Default
-  private final AtomicInteger currentSegment = new AtomicInteger();
 
   @Getter(lombok.AccessLevel.NONE)
   @Builder.Default
@@ -264,48 +255,6 @@ public class StreamSession {
     return signedDecisions.updateAndGet(kept -> kept == null ? signing.get() : kept);
   }
 
-  /** Live view — reflects concurrent handle mutations; not a snapshot. */
-  public Map<String, TranscodeHandle> getVariantHandles() {
-    return runningJobAttempts.handles();
-  }
-
-  /** The owner of the variant's running job attempt, its status and its stored media segments. */
-  public RunningJobAttempt runningJobAttempt(@NonNull String variantLabel) {
-    return runningJobAttempts.getOrCreate(variantLabel);
-  }
-
-  public Optional<TranscodeHandle> getHandle() {
-    return getVariantHandle(DEFAULT_VARIANT);
-  }
-
-  public void setHandle(TranscodeHandle handle) {
-    setVariantHandle(DEFAULT_VARIANT, handle);
-  }
-
-  public void setVariantHandle(String variantLabel, TranscodeHandle handle) {
-    runningJobAttempt(variantLabel).accept(handle);
-  }
-
-  public Optional<TranscodeHandle> getVariantHandle(String variantLabel) {
-    return Optional.ofNullable(getVariantHandles().get(variantLabel));
-  }
-
-  public void removeVariantHandle(String variantLabel) {
-    getVariantHandle(variantLabel)
-        .ifPresent(handle -> runningJobAttempt(variantLabel).removeIfCurrent(handle.attemptId()));
-  }
-
-  /** Each accepted attempt sets the fallback segment. */
-  public void installAcceptedAttempt(
-      @NonNull String variantLabel, @NonNull TranscodeHandle handle) {
-    runningJobAttempt(variantLabel).accept(handle);
-    setCurrentSegment(handle.startSequenceNumber());
-  }
-
-  public void suspendActiveVariants() {
-    getVariantHandles().keySet().forEach(label -> runningJobAttempt(label).suspend());
-  }
-
   /**
    * Whether the stream session offers this variant: a variant of its ladder, or the default variant
    * when the session has no ladder.
@@ -330,33 +279,9 @@ public class StreamSession {
         .findFirst();
   }
 
-  /**
-   * The first media segment of the most recently started job attempt, or the segment at which the
-   * stream session starts before any job attempt starts. The current segment of ADR 0019 falls back
-   * to it until the player requests a media segment.
-   */
-  public int getCurrentSegment() {
-    return currentSegment.get();
-  }
-
-  public void setCurrentSegment(int mediaSegmentIndex) {
-    currentSegment.set(mediaSegmentIndex);
-  }
-
   /** The encoder that every job attempt of the variant runs; empty for a copy. */
   public Optional<VariantEncoder> getVariantEncoder(String variantLabel) {
     return Optional.ofNullable(variantEncoders.get(variantLabel));
-  }
-
-  public boolean isSuspended() {
-    var handles = getVariantHandles();
-    return !handles.isEmpty()
-        && handles.values().stream().allMatch(h -> h.status() == TranscodeStatus.SUSPENDED);
-  }
-
-  public boolean hasActiveTranscodes() {
-    return getVariantHandles().values().stream()
-        .anyMatch(h -> h.status() == TranscodeStatus.ACTIVE);
   }
 
   /**

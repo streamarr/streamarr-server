@@ -40,8 +40,7 @@ import org.junit.jupiter.params.provider.ValueSource;
 class RunningJobAttemptArchitectureTest {
 
   // Only its own package can name this class.
-  private static final String OWNERS =
-      RunningJobAttempt.class.getPackageName() + ".RunningJobAttempts";
+  private static final Class<?> OWNERS = StreamSession.class.getSuperclass();
   private static final Set<String> QUESTIONS = Set.of("handle", "hasStored");
 
   // The five steps that change a variant's running job attempt or its status, and the upload that
@@ -62,9 +61,9 @@ class RunningJobAttemptArchitectureTest {
   private static final Set<Call> LOOKUPS =
       Set.of(
           new Call(OWNERS, "<init>", "owners"),
-          new Call(OWNERS, "getOrCreate", "owners"),
+          new Call(OWNERS, "runningJobAttempt", "owners"),
           new Call(OWNERS, "<init>", "readOnlyHandles"),
-          new Call(OWNERS, "handles", "readOnlyHandles"));
+          new Call(OWNERS, "getVariantHandles", "readOnlyHandles"));
 
   @ArchTest
   static final ArchRule onlyTheseStepsChangeARunningJobAttempt =
@@ -75,7 +74,10 @@ class RunningJobAttemptArchitectureTest {
           .accessTargetWhere(
               describe(
                   "changes a variant's running job attempt",
-                  access -> changes(access.getTarget()) && !REPORTS.contains(Call.of(access))))
+                  access ->
+                      changes(access.getTarget())
+                          && !access.getOriginOwner().isEquivalentTo(OWNERS)
+                          && !REPORTS.contains(Call.of(access))))
           .orShould()
           .accessTargetWhere(
               describe(
@@ -132,7 +134,7 @@ class RunningJobAttemptArchitectureTest {
   }
 
   // Every method of the owner that others can call and that is no question changes the job attempt.
-  // So does every method of the stream session or of its owners that calls one.
+  // So does every method of the stream session or of its job attempts that calls one.
   private static boolean changes(JavaCodeUnit method) {
     if (method.getOwner().isEquivalentTo(RunningJobAttempt.class)) {
       return !method.isConstructor()
@@ -141,7 +143,7 @@ class RunningJobAttemptArchitectureTest {
     }
 
     return (method.getOwner().isEquivalentTo(StreamSession.class)
-            || method.getOwner().getName().equals(OWNERS))
+            || method.getOwner().isEquivalentTo(OWNERS))
         && method.getAccessesFromSelf().stream().anyMatch(access -> changes(access.getTarget()));
   }
 
@@ -160,7 +162,8 @@ class RunningJobAttemptArchitectureTest {
 
   private static List<String> violationsOf(Class<?> sample) {
     var classes =
-        new ClassFileImporter().importClasses(sample, StreamSession.class, RunningJobAttempt.class);
+        new ClassFileImporter()
+            .importClasses(sample, StreamSession.class, OWNERS, RunningJobAttempt.class);
     return onlyTheseStepsChangeARunningJobAttempt.evaluate(classes).getFailureReport().getDetails();
   }
 
