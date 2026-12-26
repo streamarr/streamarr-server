@@ -6,12 +6,17 @@ import static org.assertj.core.api.Assertions.assertThat;
 import com.streamarr.server.AbstractIntegrationTest;
 import com.streamarr.server.domain.auth.Profile;
 import com.streamarr.server.fixtures.ProfileFixture;
+import com.streamarr.server.repositories.auth.AccountInvitationRepository;
+import com.streamarr.server.repositories.auth.UserAccountRepository;
+import com.streamarr.server.services.auth.AccountInvitationService;
+import com.streamarr.server.services.identity.CredentialIssuanceService;
 import com.streamarr.server.support.ActiveSubscriptions;
 import com.streamarr.server.support.AuthTestSupport;
 import com.streamarr.server.support.AuthTestSupport.TestIdentity;
 import com.streamarr.server.support.GraphQlHttpTestClient;
 import com.streamarr.server.support.GraphQlTransportWsTestClient;
 import com.streamarr.server.support.ProfileCastSupport;
+import com.streamarr.server.support.ProfileConnections;
 import io.micrometer.core.instrument.MeterRegistry;
 import java.net.URI;
 import java.util.ArrayList;
@@ -59,7 +64,11 @@ abstract class AbstractManagerListsIntegrationTest extends AbstractIntegrationTe
 
   @Autowired AuthTestSupport auth;
   @Autowired ProfileCastSupport cast;
+  @Autowired UserAccountRepository accounts;
   @Autowired private MeterRegistry meterRegistry;
+  @Autowired private CredentialIssuanceService credentialIssuance;
+  @Autowired private AccountInvitationService accountInvitations;
+  @Autowired private AccountInvitationRepository accountInvitationRepository;
 
   private final List<TestIdentity> identities = new ArrayList<>();
   private final List<GraphQlTransportWsTestClient> sockets = new ArrayList<>();
@@ -268,6 +277,29 @@ abstract class AbstractManagerListsIntegrationTest extends AbstractIntegrationTe
         """
             .formatted(
                 alex.getId(), destination.household().getId(), destination.account().getId()));
+  }
+
+  final void setContentCeiling(TestIdentity serverAdmin, UUID profileId, int age) {
+    done(
+        serverAdmin,
+        "setProfileMaximumAllowedRatingAge",
+        """
+        mutation { setProfileMaximumAllowedRatingAge(input: {profileId: "%s",
+          maximumAllowedRatingAge: %d}) { profile { id } userErrors { __typename } } }
+        """
+            .formatted(profileId, age));
+  }
+
+  /** What connects a Profile to the new Account of whoever has the address. */
+  final ProfileConnections connectionsTo(String address) {
+    return ProfileConnections.builder()
+        .credentialIssuance(credentialIssuance)
+        .accountInvitations(accountInvitations)
+        .invitations(accountInvitationRepository)
+        .accounts(accounts)
+        .auth(auth)
+        .recipientEmail(address)
+        .build();
   }
 
   /** Runs the mutation, just reauthenticated, and answers its payload, which refuses nothing. */

@@ -7,14 +7,16 @@ import static org.assertj.core.api.Assertions.assertThat;
 import com.streamarr.server.domain.auth.Profile;
 import com.streamarr.server.domain.auth.ProfileManagerInvitationStatus;
 import com.streamarr.server.repositories.auth.ProfileManagerInvitationRepository;
+import com.streamarr.server.services.audit.SystemWork;
 import com.streamarr.server.support.AuthTestSupport.TestIdentity;
 import com.streamarr.server.support.PostgresLockTestSupport.RowLockTarget;
+import com.streamarr.server.support.ProfileConnections;
 import java.time.Instant;
 import java.util.List;
 import java.util.UUID;
-import java.util.concurrent.Executors;
 import java.util.concurrent.TimeUnit;
 import javax.sql.DataSource;
+import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Tag;
@@ -25,7 +27,7 @@ import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.jdbc.core.JdbcTemplate;
 
 /**
- * A manager invitation whose time runs out while a write waits for the Profile expired: that write
+ * A manager invitation whose time runs out while a write waits for a row expired: that write
  * neither ends it nor says that it did.
  */
 @Tag("IntegrationTest")
@@ -38,16 +40,26 @@ class ManagerInvitationExpiryDuringWaitIT extends AbstractManagerListsIntegratio
 
   private TestIdentity serverAdmin;
   private TestIdentity kit;
+  private ProfileConnections connection;
+  private ProfileConnections anotherConnection;
 
   /** Kit lives in Mia's Household, and Noah manages Kit's Profile too. */
   @BeforeEach
   void arrangeServerAdminAndKit() {
+    connection = connectionsTo(addressOfNobody());
+    anotherConnection = connectionsTo(addressOfNobody());
     serverAdmin = track(auth.createAdminIdentity());
     kit = auth.createHouseholdMemberIdentity(mia);
     cast.grant(noah, kit.profile());
   }
 
-  /** What waits for a Profile and then ends an invitation that waits to a Profile's managers. */
+  @AfterEach
+  void deleteConnections() {
+    connection.deleteConnected();
+    anotherConnection.deleteConnected();
+  }
+
+  /** What waits for a row and then ends an invitation that waits to a Profile's managers. */
   enum Write {
     GRANT_TO_THE_INVITED_ACCOUNT,
     TRANSFER_OF_THE_PROFILE,
@@ -55,7 +67,10 @@ class ManagerInvitationExpiryDuringWaitIT extends AbstractManagerListsIntegratio
     DELETION_OF_THE_ACCOUNT_WITH_ITS_PROFILE,
     DELETION_OF_THE_ACCOUNT_WITHOUT_ITS_PROFILE,
     DELETION_OF_THE_INVITED_ACCOUNT,
-    DELETION_OF_THE_INVITING_ACCOUNT
+    DELETION_OF_THE_INVITING_ACCOUNT,
+    DISABLING_OF_THE_INVITING_ACCOUNT,
+    RESTRICTION_OF_THE_INVITING_ACCOUNT,
+    CONNECTION_OF_AN_ACCOUNT_TO_THE_PROFILE
   }
 
   @ParameterizedTest(name = "{0}")
@@ -94,44 +109,87 @@ class ManagerInvitationExpiryDuringWaitIT extends AbstractManagerListsIntegratio
     return switch (write) {
       case GRANT_TO_THE_INVITED_ACCOUNT ->
           ending(
-              alex,
+              profile(alex),
               invite(noah, kit.account().getEmail()),
               () -> grantByServerAdmin(serverAdmin, kit));
       case TRANSFER_OF_THE_PROFILE -> {
         var destination = track(auth.createIdentity());
         yield ending(
-            alex, invite(noah, addressOfNobody()), () -> transferProfile(serverAdmin, destination));
+            profile(alex),
+            invite(noah, addressOfNobody()),
+            () -> transferProfile(serverAdmin, destination));
       }
       case TRANSFER_OF_THE_ACCOUNT_WITH_ITS_PROFILE ->
           ending(
-              kit.profile(),
+              profile(kit.profile()),
               invite(noah, kit.profile(), addressOfNobody()),
               () -> transferAccount(kit, noah));
       case DELETION_OF_THE_ACCOUNT_WITH_ITS_PROFILE ->
           ending(
-              kit.profile(),
+              profile(kit.profile()),
               invite(noah, kit.profile(), addressOfNobody()),
               () -> deleteAccount(serverAdmin, kit));
       case DELETION_OF_THE_ACCOUNT_WITHOUT_ITS_PROFILE ->
           ending(
-              kit.profile(),
+              profile(kit.profile()),
               invite(noah, kit.profile(), mia.account().getEmail()),
               () -> deleteAccountKeepingProfile(serverAdmin, kit, mia));
       case DELETION_OF_THE_INVITED_ACCOUNT ->
           ending(
-              kit.profile(),
+              profile(kit.profile()),
               invite(noah, kit.account().getEmail()),
               () -> deleteAccount(serverAdmin, kit));
       case DELETION_OF_THE_INVITING_ACCOUNT -> {
         cast.grant(kit, alex);
         yield ending(
-            kit.profile(), invite(kit, addressOfNobody()), () -> deleteAccount(serverAdmin, kit));
+            profile(kit.profile()),
+            invite(kit, addressOfNobody()),
+            () -> deleteAccount(serverAdmin, kit));
       }
+      case DISABLING_OF_THE_INVITING_ACCOUNT -> {
+        var inviter = track(auth.createAdminIdentity());
+        cast.grant(inviter, alex);
+        yield ending(
+            row("account_invitation", anotherConnection.invite(alex, inviter).getId()),
+            invite(inviter, addressOfNobody()),
+            () -> disableAccount(inviter));
+      }
+      case RESTRICTION_OF_THE_INVITING_ACCOUNT -> {
+        cast.grant(mia, kit.profile());
+        var received = UUID.fromString(invite(noah, kit.account().getEmail()));
+        yield ending(
+            row("profile_manager_invitation", received),
+            invite(kit, kit.profile(), addressOfNobody()),
+            () -> setContentCeiling(serverAdmin, kit.profile().getId(), 12));
+      }
+      case CONNECTION_OF_AN_ACCOUNT_TO_THE_PROFILE ->
+          ending(
+              row("account_invitation", anotherConnection.invite(alex, serverAdmin).getId()),
+              invite(noah, addressOfNobody()),
+              () -> connection.connect(alex, serverAdmin));
     };
   }
 
-  private static Ending ending(Profile waitedFor, String invitationId, Runnable write) {
+  private static Ending ending(RowLockTarget waitedFor, String invitationId, Runnable write) {
     return new Ending(waitedFor, UUID.fromString(invitationId), write);
+  }
+
+  private RowLockTarget profile(Profile profile) {
+    return row("profile", profile.getId());
+  }
+
+  private RowLockTarget row(String table, UUID id) {
+    return RowLockTarget.builder().dataSource(dataSource).table(table).rowId(id).build();
+  }
+
+  private void disableAccount(TestIdentity disabled) {
+    done(
+        serverAdmin,
+        "disableAccount",
+        """
+        mutation { disableAccount(input: {accountId: "%s"}) { userErrors { __typename } } }
+        """
+            .formatted(disabled.account().getId()));
   }
 
   private void transferAccount(TestIdentity moving, TestIdentity destination) {
@@ -146,18 +204,12 @@ class ManagerInvitationExpiryDuringWaitIT extends AbstractManagerListsIntegratio
   }
 
   /**
-   * Holds the Profile's row, lets the invitation's time run out once the write waits for that row,
-   * then lets the write finish.
+   * Holds the row, lets the invitation's time run out once the write waits for that row, then lets
+   * the write finish.
    */
   private void runOutWhileWaiting(Ending ending) throws Exception {
-    var profileRow =
-        RowLockTarget.builder()
-            .dataSource(dataSource)
-            .table("profile")
-            .rowId(ending.waitedFor().getId())
-            .build();
-    try (var executor = Executors.newVirtualThreadPerTaskExecutor();
-        var held = lockRow(profileRow)) {
+    try (var executor = SystemWork.newExecutorRunningAsSystemActor("write-");
+        var held = lockRow(ending.waitedFor())) {
       var writing = executor.submit(ending.write());
       awaitWaitersBehind(jdbcTemplate, held.backendPid(), 1);
       var invitation = invitations.findById(ending.invitationId()).orElseThrow();
@@ -169,6 +221,6 @@ class ManagerInvitationExpiryDuringWaitIT extends AbstractManagerListsIntegratio
     }
   }
 
-  /** The Profile whose row the write waits for, and the invitation that the write ends. */
-  private record Ending(Profile waitedFor, UUID invitationId, Runnable write) {}
+  /** The row that the write waits for, and the invitation that the write ends. */
+  private record Ending(RowLockTarget waitedFor, UUID invitationId, Runnable write) {}
 }
