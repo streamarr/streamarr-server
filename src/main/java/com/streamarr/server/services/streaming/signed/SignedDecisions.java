@@ -13,7 +13,9 @@ import com.streamarr.server.domain.streaming.EncoderPreset;
 import com.streamarr.server.domain.streaming.ImageSubtitleFormat;
 import com.streamarr.server.domain.streaming.NetworkRoute;
 import com.streamarr.server.domain.streaming.TranscodeMode;
+import com.streamarr.server.domain.streaming.VideoQuality;
 import com.streamarr.server.domain.streaming.VideoRange;
+import com.streamarr.server.services.streaming.playbacksession.PlaybackFormatChange;
 import java.util.List;
 import java.util.Optional;
 import java.util.OptionalInt;
@@ -24,7 +26,8 @@ import lombok.NonNull;
 
 /**
  * The choices of one stream session that the server signs into each of its stream URLs (ADR 0119):
- * enough for another process to reproduce the advertised stream, and nothing more.
+ * enough for another process to reproduce the advertised stream, with the playback session's
+ * requested playback choice and format change, and nothing more.
  */
 @Builder
 public record SignedDecisions(
@@ -39,6 +42,9 @@ public record SignedDecisions(
     @JsonProperty("st") @NonNull OptionalInt startingSubtitleTrackNumber,
     @JsonProperty("sp") @NonNull OptionalLong startPositionNanos,
     @JsonProperty("nr") @NonNull NetworkRoute networkRoute,
+    @JsonProperty("rc") @NonNull VideoQuality requestedChoice,
+    @JsonProperty("fc") @NonNull Optional<PlaybackFormatChange> formatChange,
+    @JsonProperty("fs") @NonNull OptionalInt formatChangeUploadMegabitsPerSecond,
     @JsonProperty("d") @NonNull Delivery delivery) {
 
   /** The size and modification time of the source file that the server decided from. */

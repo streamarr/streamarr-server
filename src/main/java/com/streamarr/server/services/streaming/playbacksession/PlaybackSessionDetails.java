@@ -9,6 +9,7 @@ import com.streamarr.server.services.streaming.PlaybackDecision;
 import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
+import java.util.function.BiFunction;
 import java.util.function.Function;
 import lombok.Builder;
 import lombok.NonNull;
@@ -33,12 +34,12 @@ public record PlaybackSessionDetails(
     @NonNull Optional<SwitchedTrack> trackSwitchFailure) {
 
   /**
-   * {@code signedDecisions} signs the decisions of the snapshot's ready stream session, and {@code
-   * uploadBudgetUse} answers whether that stream session counts now.
+   * {@code signedDecisions} signs the decisions of the snapshot's ready stream session with the
+   * snapshot's choice, and {@code uploadBudgetUse} answers whether that stream session counts now.
    */
   public static PlaybackSessionDetails of(
       @NonNull PlaybackSessionSnapshot snapshot,
-      @NonNull Function<StreamSession, String> signedDecisions,
+      @NonNull BiFunction<StreamSession, SignedChoice, String> signedDecisions,
       @NonNull Function<StreamSession, UploadBudgetUse> uploadBudgetUse) {
     return builder()
         .id(snapshot.playbackSessionId())
@@ -57,7 +58,8 @@ public record PlaybackSessionDetails(
               case PlaybackFormatAttempt.Ready(var session) ->
                   new FormatAttempt.Ready(
                       StreamSessionDetails.builderOf(session, snapshot.chosenAudioTrackPosition())
-                          .signedDecisions(signedDecisions.apply(session))
+                          .signedDecisions(
+                              signedDecisions.apply(session, SignedChoice.of(snapshot)))
                           .uploadBudgetUse(uploadBudgetUse.apply(session))
                           .build());
               case PlaybackFormatAttempt.Failed(var registration, var reason) ->

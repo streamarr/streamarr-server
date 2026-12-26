@@ -21,6 +21,7 @@ import com.streamarr.server.domain.streaming.SourceContainer;
 import com.streamarr.server.domain.streaming.StreamDelivery;
 import com.streamarr.server.domain.streaming.StreamSession;
 import com.streamarr.server.domain.streaming.StreamSessionSubtitles;
+import com.streamarr.server.domain.streaming.VideoQuality;
 import com.streamarr.server.domain.task.ProbePublication;
 import com.streamarr.server.exceptions.StreamSessionStartsLaterException;
 import com.streamarr.server.fakes.CapturingEventPublisher;
@@ -41,6 +42,7 @@ import com.streamarr.server.services.streaming.delivery.HeldSegmentRequests;
 import com.streamarr.server.services.streaming.events.PlaybackSessionChangedEvent;
 import com.streamarr.server.services.streaming.playbacksession.PlaybackSessionRequest;
 import com.streamarr.server.services.streaming.playbacksession.PlaybackSessionService;
+import com.streamarr.server.services.streaming.playbacksession.SignedChoice;
 import com.streamarr.server.services.streaming.probe.PlaybackProbeService;
 import com.streamarr.server.support.BoundedTask;
 import com.streamarr.server.support.HangingCleanup;
@@ -314,7 +316,7 @@ class StreamSessionRestartsTest {
     var url =
         new StreamRequestUrl(
             missing.getStreamSessionId(),
-            signedDecisions.signedDecisionsOf(missing),
+            signedDecisions.signedDecisionsOf(missing, SignedChoice.of(VideoQuality.AUTO)),
             Optional.of(missing.getPlaybackSessionId().toString()));
     return BoundedTask.start(() ->
         restarts.ensureStreamSessionPresent(
