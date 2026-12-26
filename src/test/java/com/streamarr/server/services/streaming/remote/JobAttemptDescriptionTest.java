@@ -551,6 +551,29 @@ class JobAttemptDescriptionTest {
     assertThat(positionsOf(worker, job).getLast()).isEqualTo("advancing 6s");
   }
 
+  // Two reports at once can reach the workers in the other order, and the first one to get there
+  // already holds the latest position.
+  @Test
+  @DisplayName(
+      "Should keep the position of the seek when the server announces an earlier report only after"
+          + " the seek")
+  void shouldKeepThePositionOfTheSeekWhenTheServerAnnouncesAnEarlierReportAfterTheSeek()
+      throws Exception {
+    var worker = playback.connectDescribedWorker(1);
+    var session = playback.playing480p(worker);
+    var job = startedJobs(worker).getLast();
+    storeThrough(worker, job, 9);
+    playback.fetch(session, "480p/segment9.m4s");
+    playback.report(session, 70, PlaybackState.PAUSED);
+    playback.clock().advance(Duration.ofSeconds(1));
+    playback.fetch(session, "480p/segment0.m4s");
+    playback.clock().advance(Duration.ofSeconds(1));
+
+    playback.announceAReport(session);
+
+    assertThat(positionsOf(worker, job)).endsWith("standing 70s", "standing 6s");
+  }
+
   @Test
   @DisplayName("Should ignore a playing viewer's report when it is older than 30 s")
   void shouldIgnoreAPlayingViewersReportWhenItIsOlderThanThirtySeconds() throws Exception {

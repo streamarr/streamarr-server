@@ -355,6 +355,11 @@ final class FakeWorkerPlayback {
 
   void report(StreamSession session, int positionSeconds, PlaybackState state) {
     streamSessions.updatePlaybackState(session.getRegistration(), positionSeconds, state);
+    announceAReport(session);
+  }
+
+  /** What the server announces for each report, also when a newer one has already been handled. */
+  void announceAReport(StreamSession session) {
     jobAttemptDescriptions.onStreamSessionTimelineReported(
         new StreamSessionTimelineReportedEvent(session.getRegistration()));
   }

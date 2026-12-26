@@ -34,6 +34,7 @@ final class DescribedStreamSession {
   // Both by variant label. The arrival names the segment request that started the seek.
   private final Map<String, Long> pendingSeeks = new HashMap<>();
   private final Map<String, Told> told = new HashMap<>();
+  private Optional<TimelineReport> lastReport = Optional.empty();
   // Grows across all job attempts, so it also grows for each of them.
   private long revision;
 
@@ -75,14 +76,19 @@ final class DescribedStreamSession {
   }
 
   /**
-   * Reads the latest report here, so of two reports at once the later one stays. It counts from now
-   * on this clock, which also moves the position forward.
+   * Reads the latest report here, so of two reports at once the later one stays. It counts once,
+   * from now on this clock, because the viewer can have sought before the next call.
    */
   synchronized void viewerReported(Supplier<Optional<TimelineReport>> latest) {
-    latest
-        .get()
-        .map(
-            report -> new TimelineReport(report.positionSeconds(), report.state(), clock.instant()))
+    var report = latest.get();
+    if (report.equals(lastReport)) {
+      return;
+    }
+
+    lastReport = report;
+    report
+        .map(received ->
+            new TimelineReport(received.positionSeconds(), received.state(), clock.instant()))
         .ifPresent(viewer::reported);
   }
 
