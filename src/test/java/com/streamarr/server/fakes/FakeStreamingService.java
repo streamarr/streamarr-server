@@ -35,8 +35,12 @@ public final class FakeStreamingService implements StreamingService {
     this.registry = registry;
   }
 
+  /** Fails when a start of the same stream session is still registered. */
   public void addSession(StreamSession session) {
-    registry.register(session);
+    if (!registry.register(session)) {
+      throw new IllegalStateException(
+          "Stream session " + session.getStreamSessionId() + " is still registered");
+    }
   }
 
   public void setSession(StreamSession session) {
