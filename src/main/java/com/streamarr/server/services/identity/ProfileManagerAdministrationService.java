@@ -352,7 +352,10 @@ public class ProfileManagerAdministrationService {
           // An old invitation must not bring back the authority the Account gave up.
           invitationLifecycle.invalidatePendingForItsAccountByProfileId(
               profileId, identity.accountId(), "named Account stopped managing", clock.instant());
-          leavingManagerProposals.withdraw(profileId, identity.accountId(), clock.instant());
+          if (!managesItsOwn(identity.accountId(), profileId)) {
+            leavingManagerProposals.withdraw(profileId, identity.accountId(), clock.instant());
+          }
+
           return profileId;
         },
         constraint ->
@@ -544,6 +547,18 @@ public class ProfileManagerAdministrationService {
     return authorizationService.isAllowed(identity, new Intent.ViewHouseholds());
   }
 
+  /**
+   * An Account manages its own Personal Profile without a grant (ADR 0024), so it still manages the
+   * Profile once a grant for it is gone. The Account held that grant, so the Profile is
+   * unrestricted.
+   */
+  private boolean managesItsOwn(UUID accountId, UUID profileId) {
+    return userAccountRepository
+        .findById(accountId)
+        .filter(account -> profileId.equals(account.getPersonalProfileId()))
+        .isPresent();
+  }
+
   private void removeDisputedAuthority(
       AuthenticatedIdentity identity, UUID profileId, UUID managerAccountId, String operation) {
     removeDisputedAuthority(identity, profileId, managerAccountId, operation, null);
@@ -560,17 +575,24 @@ public class ProfileManagerAdministrationService {
     }
 
     var now = clock.instant();
-    managementNotifications.managementRemoved(
-        ProfileManagementNotifications.ManagementRemoval.builder()
-            .profileId(profileId)
-            .managerAccountId(managerAccountId)
-            .removedBy(identity.accountId())
-            .at(now)
-            .build());
+    var stillManages = managesItsOwn(managerAccountId, profileId);
+    if (!stillManages) {
+      managementNotifications.managementRemoved(
+          ProfileManagementNotifications.ManagementRemoval.builder()
+              .profileId(profileId)
+              .managerAccountId(managerAccountId)
+              .removedBy(identity.accountId())
+              .at(now)
+              .build());
+    }
+
     // An older invitation naming the removed Account could silently restore what was disputed.
     invitationLifecycle.invalidatePendingForItsAccountByProfileId(
         profileId, managerAccountId, "removal disputes the authority", now);
-    leavingManagerProposals.withdraw(profileId, managerAccountId, clock.instant());
+    if (!stillManages) {
+      leavingManagerProposals.withdraw(profileId, managerAccountId, clock.instant());
+    }
+
     audit(
         identity,
         SecurityAuditEntry.builder()
