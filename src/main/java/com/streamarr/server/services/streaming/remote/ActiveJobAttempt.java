@@ -28,7 +28,9 @@ final class ActiveJobAttempt {
     // recorded its outcome and forgotten the attempt, so it cannot replace a terminal failure.
     ENDING,
     STOPPING,
-    ENDED
+    ENDED,
+    // Its worker session ended while the attempt ran, without a stop or a report.
+    LOST
   }
 
   enum StopOutcome {
@@ -137,7 +139,7 @@ final class ActiveJobAttempt {
   /** Ends the attempt after a start or stop in flight, and returns the state it ended from. */
   State end() {
     synchronized (transitionLock) {
-      return abandon();
+      return endAs(State.ENDED);
     }
   }
 
@@ -147,27 +149,34 @@ final class ActiveJobAttempt {
    */
   State claimEnd() {
     synchronized (transitionLock) {
-      synchronized (stateLock) {
-        var claimed = state;
-        state =
-            switch (claimed) {
-              case RUNNING -> State.ENDING;
-              case STOPPING -> State.ENDED;
-              default -> claimed;
-            };
-        return claimed;
-      }
+      return endAs(State.ENDING);
     }
   }
 
-  /** Ends a running or stopping attempt without waiting for a start, stop or end in flight. */
+  /**
+   * Ends a running or stopping attempt because its worker session ended, without waiting for a
+   * start, stop or end in flight. Returns the state it ended from.
+   */
   State abandon() {
+    return endAs(State.LOST);
+  }
+
+  /** Whether the attempt ran until its worker session ended. */
+  boolean isLost() {
+    synchronized (stateLock) {
+      return state == State.LOST;
+    }
+  }
+
+  private State endAs(State endOfARunningAttempt) {
     synchronized (stateLock) {
       var ended = state;
-      if (ended == State.RUNNING || ended == State.STOPPING) {
-        state = State.ENDED;
-      }
-
+      state =
+          switch (ended) {
+            case RUNNING -> endOfARunningAttempt;
+            case STOPPING -> State.ENDED;
+            default -> ended;
+          };
       return ended;
     }
   }

@@ -377,9 +377,14 @@ final class JobAttempts {
       ActiveJobAttempt attempt, SegmentUploadMetadata metadata) {
     // Stopping under the upload lock that authorized this upload fences the attempt's later ones.
     // Its initialization segment comes first (ADR 0037), so no media segment of it is published
-    // yet; a concurrent disconnect may have ended it.
+    // yet; a stop, a report or a disconnect may have ended it.
     var jobAttemptId = fromProto(metadata.getJobAttemptId());
     var stopped = tryStop(attempt);
+    if (!stopped && !attempt.isLost()) {
+      // A stop or a report ended the attempt first, so no player needs its output.
+      return;
+    }
+
     initializationSegmentMismatches.increment();
     log.warn(
         "Refused the initialization segment of job attempt {} for stream session {} because"

@@ -26,6 +26,7 @@ import com.streamarr.server.fixtures.StoredSegments;
 import com.streamarr.server.fixtures.StreamSessionFolders;
 import com.streamarr.server.fixtures.StreamingRigFixture;
 import com.streamarr.server.properties.StreamingProperties;
+import com.streamarr.server.services.streaming.SegmentPublication;
 import com.streamarr.server.services.streaming.decision.QualityLadderService;
 import com.streamarr.server.services.streaming.decision.TranscodeDecisionService;
 import com.streamarr.server.services.streaming.delivery.SegmentDelivery;
@@ -49,6 +50,7 @@ import com.streamarr.transcode.v1.WorkerVerifiedVideoEncoder;
 import io.grpc.Status;
 import io.micrometer.core.instrument.Counter;
 import io.micrometer.core.instrument.simple.SimpleMeterRegistry;
+import java.nio.ByteBuffer;
 import java.nio.file.Path;
 import java.time.Duration;
 import java.util.List;
@@ -209,6 +211,30 @@ class StopDuringSegmentPublicationTest {
       assertThat(StoredSegments.bytes(back.await(BOUND))).asString().isEqualTo("segment");
       assertThat(upload.await(BOUND).getCode()).isEqualTo(Status.Code.OK);
     }
+  }
+
+  @Test
+  @DisplayName(
+      "Should count no mismatch when a viewer seeks while the server compares an initialization"
+          + " segment that differs from the variant's first one")
+  void shouldCountNoMismatchWhenAViewerSeeksWhileTheServerComparesADifferingInitializationSegment()
+      throws Exception {
+    var worker = connectWorker(1);
+    var playing = startPlaying(worker);
+    storeAnotherInitializationSegment(playing);
+    store.pauseNextPublication(PublicationPause.BEFORE_THE_SEGMENT_IS_READABLE);
+
+    try (var upload = startUpload(playing, SegmentNames.INITIALIZATION_SEGMENT_NAME)) {
+      store.awaitPausedPublication();
+      try (var _ = startWaitingRequest(playing, 100)) {
+        store.releasePublication();
+
+        assertThat(upload.await(BOUND).getCode()).isEqualTo(Status.Code.FAILED_PRECONDITION);
+      }
+    }
+
+    assertThat(InitializationSegmentMismatchMetric.count(meters)).isZero();
+    assertThat(stopsSentTo(worker)).isOne();
   }
 
   @ParameterizedTest(name = "{0}")
@@ -393,11 +419,24 @@ class StopDuringSegmentPublicationTest {
     return upload;
   }
 
+  // The bytes differ from those that the fake worker uploads.
+  private void storeAnotherInitializationSegment(Playing playing) {
+    var name = playing.storedName(SegmentNames.INITIALIZATION_SEGMENT_NAME);
+    try (var prepared = store.prepareSegment(playing.registration(), name)) {
+      prepared.append(ByteBuffer.wrap("another encoder's parameters".getBytes()));
+      assertThat(prepared.publish()).isEqualTo(SegmentPublication.PUBLISHED);
+    }
+  }
+
   private static BoundedTask<Status> startUpload(Playing playing) {
+    return startUpload(playing, SegmentNames.mediaSegmentName(0));
+  }
+
+  private static BoundedTask<Status> startUpload(Playing playing, String segmentName) {
     var worker = playing.worker();
     var segment =
         worker
-            .segmentOf(playing.job(), SegmentNames.mediaSegmentName(0))
+            .segmentOf(playing.job(), segmentName)
             .setMediaDuration(protoSeconds(6))
             .setProductionTime(protoSeconds(2));
     return BoundedTask.start(() -> worker.upload(segment));

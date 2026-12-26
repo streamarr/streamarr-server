@@ -26,6 +26,7 @@ import com.streamarr.transcode.v1.VariantJob;
 import com.streamarr.transcode.v1.VideoCodecFamily;
 import com.streamarr.transcode.v1.VideoEncodersChanged;
 import io.grpc.Status;
+import io.micrometer.core.instrument.simple.SimpleMeterRegistry;
 import java.time.Duration;
 import java.util.List;
 import java.util.Map;
@@ -38,6 +39,7 @@ import java.util.concurrent.FutureTask;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.TimeoutException;
 import java.util.stream.Stream;
+import lombok.Builder;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
@@ -199,6 +201,47 @@ class JobAttemptsTest {
 
       publishing.assertStopped();
     });
+  }
+
+  enum EndDuringThePublication {
+    THE_SERVER_STOPS_IT {
+      @Override
+      void happen(PublishingAttempt attempt) {
+        attempt.sessions().stopVariant(reg(attempt.stream()), "720p", attempt.id());
+      }
+    },
+    ITS_WORKER_REPORTS_A_FAILURE {
+      @Override
+      void happen(PublishingAttempt attempt) {
+        attempt
+            .worker()
+            .reportFailed(
+                JobAttemptFailed.newBuilder()
+                    .setJobAttemptId(attempt.job().getJobAttemptId())
+                    .build());
+      }
+    };
+
+    abstract void happen(PublishingAttempt attempt);
+  }
+
+  @ParameterizedTest(name = "{0}")
+  @EnumSource(EndDuringThePublication.class)
+  @DisplayName(
+      "Should count no initialization segment mismatch when the job attempt ended while the server"
+          + " compared its initialization segment")
+  void shouldCountNoInitializationSegmentMismatchWhenTheJobAttemptEndedDuringTheComparison(
+      EndDuringThePublication end) throws Exception {
+    var publishing = PublishingAttempt.dispatch();
+
+    var answer =
+        publishing.uploadWhile(
+            () -> end.happen(publishing),
+            SegmentNames.INITIALIZATION_SEGMENT_NAME,
+            SegmentPublication.INITIALIZATION_SEGMENT_DIFFERS);
+
+    assertThat(answer.getCode()).isEqualTo(Status.Code.FAILED_PRECONDITION);
+    assertThat(InitializationSegmentMismatchMetric.count(publishing.meters())).isZero();
   }
 
   @Test
@@ -484,22 +527,33 @@ class JobAttemptsTest {
   }
 
   // A job attempt running on a worker whose next segment publication the test scripts.
+  @Builder
   private record PublishingAttempt(
       WorkerSessions sessions,
       ScriptedSegmentStore store,
+      SimpleMeterRegistry meters,
       ReportingWorker worker,
       VariantJob job,
       List<EstablishWorkerSessionResponse> responses) {
 
     private static PublishingAttempt dispatch() {
       var store = new ScriptedSegmentStore();
+      var meters = new SimpleMeterRegistry();
       var listener =
-          InProcessListener.serving(InProcessListener.defaultSessions().segmentStore(store));
+          InProcessListener.serving(
+              InProcessListener.defaultSessions().segmentStore(store).meterRegistry(meters));
       var responses = new CopyOnWriteArrayList<EstablishWorkerSessionResponse>();
       var worker = ReportingWorker.connect(listener, registration(), collecting(responses));
       var job = variantJob();
       assertThat(listener.sessions().dispatch(registered(job), Optional.empty())).isPresent();
-      return new PublishingAttempt(listener.sessions(), store, worker, job, responses);
+      return PublishingAttempt.builder()
+          .sessions(listener.sessions())
+          .store(store)
+          .meters(meters)
+          .worker(worker)
+          .job(job)
+          .responses(responses)
+          .build();
     }
 
     private UUID stream() {
@@ -520,19 +574,28 @@ class JobAttemptsTest {
       assertThat(isRunning()).isFalse();
     }
 
-    // Runs the action inside the attempt's segment publication, which ends only after the action.
     private void publishWhile(BoundedTask.Action action) throws Exception {
+      var answer =
+          uploadWhile(action, SegmentNames.mediaSegmentName(0), SegmentPublication.PUBLISHED);
+
+      assertThat(answer.isOk()).as("the publication stored the segment").isTrue();
+    }
+
+    // Runs the action inside the attempt's segment publication, which ends only after the action.
+    private Status uploadWhile(
+        BoundedTask.Action action, String segmentName, SegmentPublication outcome)
+        throws Exception {
       try (var during = new DuringPublication()) {
         store.publishNextAs(() -> {
           during.run("the stop or end of the job attempt", action);
-          return SegmentPublication.PUBLISHED;
+          return outcome;
         });
 
-        var upload = worker.upload(worker.segmentOf(job, SegmentNames.mediaSegmentName(0)));
+        var answer = worker.upload(worker.segmentOf(job, segmentName));
 
         assertThat(during.stalled()).isEmpty();
         during.join();
-        assertThat(upload.isOk()).as("the publication stored the segment").isTrue();
+        return answer;
       }
     }
   }
