@@ -22,10 +22,10 @@ import com.streamarr.server.repositories.LearnedStreamEndRepositoryContract;
 import com.streamarr.server.repositories.media.LearnedStreamEndRepository;
 import com.streamarr.server.support.BoundedTask;
 import java.time.Duration;
-import java.time.Instant;
 import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
+import java.util.concurrent.Callable;
 import java.util.concurrent.atomic.AtomicReference;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Tag;
@@ -50,29 +50,66 @@ class FakeLearnedStreamEndRepositoryTest implements LearnedStreamEndRepositoryCo
       new FakeLearnedStreamEndRepository(probeOutcomes);
 
   @Test
-  @DisplayName("Should store an end when a packet scan is published while the outcome is read")
-  void shouldStoreAnEndWhenAPacketScanIsPublishedWhileTheOutcomeIsRead() {
+  @DisplayName("Should store both ends when a packet scan is published while an end is stored")
+  void shouldStoreBothEndsWhenAPacketScanIsPublishedWhileAnEndIsStored() throws Exception {
     var mediaFileId = createMediaFile();
-    var snapshot = new SourceFileSnapshot(1234, Instant.EPOCH);
-    storeProbeOutcomeNeedingPacketScan(mediaFileId, snapshot);
+    storeProbeOutcomeNeedingPacketScan(mediaFileId, SNAPSHOT);
     var scannedEnds = List.of(new SourceStreamEnd(0, Duration.ofSeconds(90)));
+    var scan =
+        startDuringNextOutcomeRead(
+            mediaFileId, () -> publishKeyframePacketScan(mediaFileId, SNAPSHOT, scannedEnds));
+
+    var stored = repository.store(endOf(mediaFileId, SNAPSHOT).streamIndex(1).build());
+
+    assertThat(stored).isTrue();
+    assertThat(scan.get().await(BOUND)).isTrue();
+    assertThat(repository.findFor(mediaFileId, SNAPSHOT))
+        .extracting(LearnedStreamEnd::streamIndex)
+        .containsExactlyInAnyOrder(0, 1);
+  }
+
+  @Test
+  @DisplayName("Should keep the changed file's end when the earlier file's end is stored late")
+  void shouldKeepTheChangedFilesEndWhenTheEarlierFilesEndIsStoredLate() throws Exception {
+    var mediaFileId = createMediaFile();
+    storeProbeOutcome(mediaFileId, SNAPSHOT);
+    var changedFileEnd = endOf(mediaFileId, CHANGED_SNAPSHOT).build();
+    var change =
+        startDuringNextOutcomeRead(
+            mediaFileId,
+            () -> {
+              storeProbeOutcome(mediaFileId, CHANGED_SNAPSHOT);
+              return repository.store(changedFileEnd);
+            });
+
+    repository.store(endOf(mediaFileId, SNAPSHOT).build());
+
+    assertThat(change.get().await(BOUND)).isTrue();
+    assertThat(repository.findFor(mediaFileId, CHANGED_SNAPSHOT)).containsExactly(changedFileEnd);
+  }
+
+  // The write starts once the store under test has begun to read the outcome, and must wait for it.
+  private AtomicReference<BoundedTask<Boolean>> startDuringNextOutcomeRead(
+      UUID mediaFileId, Callable<Boolean> write) {
+    var started = new AtomicReference<BoundedTask<Boolean>>();
     beforeNextOutcomeRead.set(() -> {
-      try (var scan =
-          BoundedTask.start(() -> publishKeyframePacketScan(mediaFileId, snapshot, scannedEnds))) {
-        assertThat(scan.await(BOUND)).isTrue();
-      } catch (Exception failure) {
-        throw new AssertionError("The packet scan waited for the end's repository", failure);
+      started.set(BoundedTask.start(write));
+      try {
+        probeOutcomes.awaitBlockedWrites(mediaFileId, 1, BOUND);
+      } catch (InterruptedException interrupted) {
+        throw new AssertionError("Interrupted while the other write waited", interrupted);
       }
     });
-    var end =
-        LearnedStreamEnd.builder()
-            .mediaFileId(mediaFileId)
-            .snapshot(snapshot)
-            .streamIndex(1)
-            .endTime(Duration.ofSeconds(84))
-            .build();
+    return started;
+  }
 
-    assertThat(repository.store(end)).isTrue();
+  private static LearnedStreamEnd.LearnedStreamEndBuilder endOf(
+      UUID mediaFileId, SourceFileSnapshot snapshot) {
+    return LearnedStreamEnd.builder()
+        .mediaFileId(mediaFileId)
+        .snapshot(snapshot)
+        .streamIndex(1)
+        .endTime(Duration.ofSeconds(84));
   }
 
   @Override

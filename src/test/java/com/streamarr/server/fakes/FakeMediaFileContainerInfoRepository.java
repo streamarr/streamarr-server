@@ -36,6 +36,7 @@ import java.util.Set;
 import java.util.UUID;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.CopyOnWriteArrayList;
+import java.util.function.Supplier;
 
 public class FakeMediaFileContainerInfoRepository implements MediaFileContainerInfoRepository {
 
@@ -132,6 +133,11 @@ public class FakeMediaFileContainerInfoRepository implements MediaFileContainerI
         .build();
   }
 
+  /** Runs writes of another fake under the media file's row lock. */
+  <T> T holdingRowLock(UUID mediaFileId, Supplier<T> writes) {
+    return rowLocks.holding(mediaFileId, writes);
+  }
+
   @Override
   public boolean publish(ProbePublication publication) {
     return rowLocks.holding(publication.mediaFileId(), () -> publishHoldingRowLock(publication));
@@ -160,29 +166,37 @@ public class FakeMediaFileContainerInfoRepository implements MediaFileContainerI
     var keptPositions = existing.flatMap(row -> scannedPositionsToKeep(publication, row));
     publications.add(publication);
     failures.remove(publication.mediaFileId());
-    write(publication, keptPositions);
-    return true;
-  }
-
-  private void write(ProbePublication publication, Optional<KeyframeKnowledge> keptPositions) {
-    rows.put(
+    write(
         publication.mediaFileId(),
         PersistedProbeOutcome.builder()
             .snapshot(publication.snapshot())
             .probeVersion(publication.probeVersion())
             .outcome(publication.outcome())
-            .build());
-    keyframes.remove(publication.mediaFileId());
-    chapters.remove(publication.mediaFileId());
-    dropMeasurementUnlessSnapshotMatches(publication.mediaFileId(), publication.snapshot());
-    if (publication.outcome() instanceof ProbeOutcome.Success success) {
-      var stored = keptPositions.orElse(success.keyframes());
-      keyframes.put(publication.mediaFileId(), stored);
-      chapters.put(publication.mediaFileId(), success.container().chapters());
-      success
-          .streamMeasurements()
-          .ifPresent(measured -> replaceMeasurement(publication, stored, measured));
+            .build(),
+        keptPositions);
+    return true;
+  }
+
+  private void write(
+      UUID mediaFileId, PersistedProbeOutcome row, Optional<KeyframeKnowledge> keptPositions) {
+    rows.put(mediaFileId, row);
+    keyframes.remove(mediaFileId);
+    chapters.remove(mediaFileId);
+    dropMeasurementUnlessSnapshotMatches(mediaFileId, row.snapshot());
+    if (!(row.outcome() instanceof ProbeOutcome.Success success)) {
+      return;
     }
+
+    var stored = keptPositions.orElse(success.keyframes());
+    keyframes.put(mediaFileId, stored);
+    chapters.put(mediaFileId, success.container().chapters());
+    success
+        .streamMeasurements()
+        .ifPresent(measured -> {
+          measurements.remove(mediaFileId);
+          measurementFollowing(row.snapshot(), stored, measured)
+              .ifPresent(following -> measurements.put(mediaFileId, following));
+        });
   }
 
   // PostgreSQL keeps a packet scan's positions when a later probe of the same snapshot requires a
@@ -311,13 +325,6 @@ public class FakeMediaFileContainerInfoRepository implements MediaFileContainerI
                 .map(FakeMediaFileContainerInfoRepository::positionsDigest)
                 .equals(Optional.of(stored.positionsDigest())))
         .map(StoredMeasurement::measurements);
-  }
-
-  private void replaceMeasurement(
-      ProbePublication publication, KeyframeKnowledge keyframes, StreamMeasurements measured) {
-    measurements.remove(publication.mediaFileId());
-    measurementFollowing(publication.snapshot(), keyframes, measured)
-        .ifPresent(stored -> measurements.put(publication.mediaFileId(), stored));
   }
 
   // PostgreSQL stores a measurement only beside stored keyframe positions, and lists its streams by
@@ -499,15 +506,16 @@ public class FakeMediaFileContainerInfoRepository implements MediaFileContainerI
         });
   }
 
-  public synchronized void store(UUID mediaFileId, PersistedProbeOutcome outcome) {
-    write(
-        ProbePublication.builder()
-            .mediaFileId(mediaFileId)
-            .snapshot(outcome.snapshot())
-            .probeVersion(outcome.probeVersion())
-            .outcome(outcome.outcome())
-            .build(),
-        Optional.empty());
+  public void store(UUID mediaFileId, PersistedProbeOutcome outcome) {
+    rowLocks.holding(
+        mediaFileId,
+        () -> {
+          synchronized (this) {
+            write(mediaFileId, outcome, Optional.empty());
+          }
+
+          return null;
+        });
   }
 
   /** Waits until {@code count} writes for the media file wait for another's open writes. */
