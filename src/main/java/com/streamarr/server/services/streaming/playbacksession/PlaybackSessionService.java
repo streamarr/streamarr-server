@@ -561,7 +561,7 @@ public class PlaybackSessionService implements AutoCloseable {
   /**
    * Ends what the playback session plays for a ServerAdmin, whom the caller has already required,
    * and answers whether this server instance held it. It stays open with that reason until its
-   * client closes it or the retention time ends.
+   * client closes it, the retention time ends or its media file is removed.
    */
   public boolean administrativelyEnd(@NonNull UUID playbackSessionId) {
     var playback = sessions.get(playbackSessionId);
