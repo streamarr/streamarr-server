@@ -118,15 +118,14 @@ public class LibraryContentsSubscriptionResolver {
     var identity = authorization.currentIdentity();
     contents.requireSubscriptionProfile(identity);
     var library = parseId(libraryId);
-    var before = counts.findRestrictedCounts(identity, library);
-    var known = new AtomicReference<>(before);
+    var known = new AtomicReference<>(counts.findRestrictedCounts(identity, library));
     var notices =
         broadcasters
             .getItemCountChanges()
             .register(
                 library,
                 () -> contents.findLibrary(library).isPresent(),
-                () -> before.filter(earlier -> changedSince(earlier, identity)).map(_ -> library));
+                () -> missedChange(identity, library, known));
     return notices.handle((id, sink) -> {
       var current = counts.findRestrictedCounts(identity, id);
       var earlier = known.getAndSet(current);
@@ -139,11 +138,24 @@ public class LibraryContentsSubscriptionResolver {
     });
   }
 
-  private boolean changedSince(RestrictedCounts earlier, AuthenticatedIdentity identity) {
-    return counts
-        .findRestrictedCounts(identity, earlier.libraryId())
-        .filter(now -> !now.showsTheSameAs(earlier))
-        .isPresent();
+  // A hidden title can come before the registration too. The counts of now hold it, so a later
+  // change is compared with them, unless a notice was first.
+  private Optional<UUID> missedChange(
+      AuthenticatedIdentity identity,
+      UUID library,
+      AtomicReference<Optional<RestrictedCounts>> known) {
+    var before = known.get();
+    if (before.isEmpty()) {
+      return Optional.empty();
+    }
+
+    var now = counts.findRestrictedCounts(identity, library);
+    if (now.isPresent() && !now.get().showsTheSameAs(before.get())) {
+      return Optional.of(library);
+    }
+
+    known.compareAndSet(before, now);
+    return Optional.empty();
   }
 
   // The compared counts go with the notice. Counts read again could already hold a later change,

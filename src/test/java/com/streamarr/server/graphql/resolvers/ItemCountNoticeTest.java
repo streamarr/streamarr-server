@@ -224,6 +224,40 @@ class ItemCountNoticeTest {
   }
 
   @Test
+  @DisplayName(
+      "Should deliver a deletion when the title came before the registration and was hidden")
+  void shouldDeliverDeletionWhenTitleCameBeforeRegistrationAndWasHidden() {
+    storeCeiling(0);
+    var notices = open();
+    TITLES.add(AlphabetLetter.A, "PG");
+    announce();
+    attachTo(notices);
+
+    storeCeiling(10);
+    TITLES.removeLast();
+    announce();
+
+    assertThat(deliveredCounts()).containsExactly(Map.of());
+  }
+
+  @Test
+  @DisplayName("Should deliver a change of the letters when the total stays the same")
+  void shouldDeliverChangeOfLettersWhenTotalStaysTheSame() {
+    storeCeiling(10);
+    TITLES.add(AlphabetLetter.A, "PG");
+    var notices = open();
+    TITLES.removeLast();
+    TITLES.add(AlphabetLetter.B, "PG");
+    attachTo(notices);
+
+    TITLES.removeLast();
+    TITLES.add(AlphabetLetter.A, "PG");
+    announce();
+
+    assertThat(deliveredCounts()).containsExactly(Map.of("B", 1), Map.of("A", 1));
+  }
+
+  @Test
   @DisplayName("Should deliver nothing when only the ceiling was removed before the registration")
   void shouldDeliverNothingWhenOnlyCeilingWasRemovedBeforeRegistration() {
     storeCeiling(10);
