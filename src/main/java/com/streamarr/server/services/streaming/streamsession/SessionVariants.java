@@ -167,7 +167,6 @@ final class SessionVariants {
     }
 
     switches.stopKeepingLeftVariant();
-    dispatch.getRegistry().save(media.session());
     log.info(
         "Stopped left variant {} of session {} to free a slot for another stream session",
         media.label(),
@@ -220,10 +219,6 @@ final class SessionVariants {
       if (lifecycle(media).stop(media, attempt.getValue().attemptId())) {
         stopped.add(attempt.getKey());
       }
-    }
-
-    if (!stopped.isEmpty()) {
-      dispatch.getRegistry().save(requested.session());
     }
 
     return stopped;

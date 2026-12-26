@@ -216,14 +216,6 @@ class InMemoryStreamSessionRegistryTest {
     }
 
     @Test
-    @DisplayName("Should keep the restarted stream session when a save of the ended one comes late")
-    void shouldKeepTheRestartedStreamSessionWhenASaveOfTheEndedOneComesLate() {
-      registry.save(ended);
-
-      assertThat(registry.findById(restarted.getStreamSessionId())).containsSame(restarted);
-    }
-
-    @Test
     @DisplayName("Should count an access only when it names the current registration")
     void shouldCountAnAccessOnlyWhenItNamesTheCurrentRegistration() {
       registry.touch(ended.getRegistration(), CUTOFF.plusSeconds(1));

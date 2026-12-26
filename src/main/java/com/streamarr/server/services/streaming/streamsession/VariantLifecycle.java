@@ -58,13 +58,10 @@ abstract sealed class VariantLifecycle permits CopyVariantLifecycle, EncodeVaria
   }
 
   final void startFirst(VariantMedia media) {
-    var session = media.session();
-    dispatch.start(media, session.getCurrentSegment());
+    dispatch.start(media, media.session().getCurrentSegment());
     if (registry().find(media.registration()).isEmpty()) {
       throw new SessionNotFoundException(media.id());
     }
-
-    registry().save(session);
   }
 
   final boolean needsOnDemandStart(VariantMedia media, String name) {
@@ -81,7 +78,6 @@ abstract sealed class VariantLifecycle permits CopyVariantLifecycle, EncodeVaria
   final Optional<String> startOnDemand(VariantMedia media, SegmentRequest request, int index) {
     try {
       dispatch.start(media, index);
-      registry().save(media.session());
     } catch (TranscodeException refusal) {
       return Optional.of(refusal.getMessage());
     }
@@ -93,11 +89,6 @@ abstract sealed class VariantLifecycle permits CopyVariantLifecycle, EncodeVaria
         media.id(),
         index);
     return Optional.empty();
-  }
-
-  private void saveChange(VariantMedia media) {
-    registry().save(media.session());
-    media.changed();
   }
 
   final boolean stop(VariantMedia media, UUID attemptId) {
@@ -136,7 +127,7 @@ abstract sealed class VariantLifecycle permits CopyVariantLifecycle, EncodeVaria
       return false;
     }
 
-    saveChange(media);
+    media.changed();
     return true;
   }
 
@@ -193,7 +184,6 @@ abstract sealed class VariantLifecycle permits CopyVariantLifecycle, EncodeVaria
 
     dispatch.start(media, index);
     registry().touch(media.registration(), Instant.now());
-    registry().save(media.session());
     log.info(
         "Resumed variant {} of suspended session {} at segment {}",
         media.label(),
@@ -218,7 +208,7 @@ abstract sealed class VariantLifecycle permits CopyVariantLifecycle, EncodeVaria
 
     dispatch.start(media, index);
     registry().touch(media.registration(), Instant.now());
-    saveChange(media);
+    media.changed();
     log.info("Relocated variant {} of session {} to segment {}", media.label(), media.id(), index);
     return true;
   }
@@ -535,7 +525,7 @@ abstract sealed class VariantLifecycle permits CopyVariantLifecycle, EncodeVaria
       return refusal;
     }
 
-    saveChange(media);
+    media.changed();
     var accepted = media.handle().orElseThrow();
     delivery.trackReplacement(target, accepted, attempt.firstUnstored(), clock.instant());
     log.info(

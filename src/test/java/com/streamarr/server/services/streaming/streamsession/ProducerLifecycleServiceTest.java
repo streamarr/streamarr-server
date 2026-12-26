@@ -2767,31 +2767,6 @@ class ProducerLifecycleServiceTest {
   }
 
   @Test
-  @DisplayName("Should propagate a save failure after a worker accepts a replacement")
-  void shouldPropagateASaveFailureAfterAWorkerAcceptsAReplacement() {
-    var saveFailure = new TranscodeException("Cannot save the accepted replacement");
-    runtimeRegistry =
-        new FakeRuntimeStreamSessionRegistry() {
-          @Override
-          public void save(StreamSession session) {
-            if (!transcodeExecutor.getStartedTargets().isEmpty()) {
-              throw saveFailure;
-            }
-
-            super.save(session);
-          }
-        };
-    lifecycle = lifecycleWith(new MutexFactory<>());
-    var session = startedSession();
-    transcodeExecutor.setExecutionTargets(List.of(ExecutionTargetId.LOCAL, LIBX264_WORKER));
-    transcodeExecutor.markDead(session.getStreamSessionId());
-
-    assertThatThrownBy(() -> recover(session)).isSameAs(saveFailure);
-
-    assertThat(transcodeExecutor.getStartedTargets()).containsExactly(ExecutionTargetId.LOCAL);
-  }
-
-  @Test
   @DisplayName("Should recover on an execution target when a suspended session cannot resume")
   void shouldRecoverOnExecutionTargetWhenSuspendedSessionCannotResume() {
     var session = startedSession();
