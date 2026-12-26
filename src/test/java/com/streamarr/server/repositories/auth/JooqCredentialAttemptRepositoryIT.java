@@ -350,11 +350,10 @@ class JooqCredentialAttemptRepositoryIT extends AbstractIntegrationTest {
               Arguments.of(
                   named("a password verification", passwordLogin().kind(kind).build()),
                   "account_id"));
-      case DEVICE_PAIRING_CODE ->
+      case DEVICE_PAIRING_CODE, SHARE_CODE ->
           Stream.of(
               Arguments.of(
-                  named("a pairing code", target.accountId(UUID.randomUUID()).build()),
-                  "account_id"));
+                  named(kind.name(), target.accountId(UUID.randomUUID()).build()), "account_id"));
       case PROFILE_PIN ->
           Stream.of(
               Arguments.of(

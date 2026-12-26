@@ -83,6 +83,12 @@ public interface UserAccountRepositoryCustom {
   boolean tryLockEnabledServerAdmin(UUID accountId);
 
   /**
+   * Holds the Account row FOR UPDATE until the transaction ends, after any transaction that holds
+   * it to act on the Account's authority has committed; does nothing when there is no such Account.
+   */
+  void lockById(UUID accountId);
+
+  /**
    * Chooses a newly accepted Account's role under the Household's {@code household_guard} row lock:
    * the first Account becomes HouseholdAdmin. Empty when the Household no longer exists.
    */

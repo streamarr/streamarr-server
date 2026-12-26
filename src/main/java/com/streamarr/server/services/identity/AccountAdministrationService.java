@@ -48,6 +48,7 @@ public class AccountAdministrationService {
   private final PasswordResetCodeRepository passwordResetCodeRepository;
   private final ProfileHouseholdShareRepository profileHouseholdShareRepository;
   private final ProfileShareLifecycle shareLifecycle;
+  private final ShareCodeIssuerAuthority shareCodeIssuers;
   private final MutationTransactions mutationTransactions;
   private final Clock clock;
 
@@ -116,6 +117,7 @@ public class AccountAdministrationService {
         TransitionPlan.<AdministrationRejections.RevokeHouseholdAdmin>builder()
             .operation("revokeHouseholdAdmin")
             .transition(() -> userAccountRepository.tryDemoteToHouseholdMember(accountId))
+            .afterTransition(() -> shareCodeIssuers.afterIssuerChanged(accountId, clock.instant()))
             .notFound(AdministrationRejections.AccountNotFound::new)
             .constraint(CHK_HOUSEHOLD_ADMIN, AdministrationRejections.LastHouseholdAdmin::new)
             .build());
@@ -242,9 +244,9 @@ public class AccountAdministrationService {
   }
 
   /**
-   * A disabled issuer leaves no unexpired codes or pending offers behind, and a ServerAdmin
-   * demotion invalidates those it no longer has authority for (ADR 0024 §Invitations). V058's
-   * triggers handle a deleted issuer.
+   * A disabled issuer leaves no unexpired codes or pending offers behind, and a demotion
+   * invalidates those the issuer no longer has authority for (ADR 0024 §Invitations). For a deleted
+   * issuer, V058's triggers handle all but its share codes, which {@link AccountRemoval} handles.
    */
   private int invalidateIssuedCredentials(UUID issuerAccountId, IssuerAuthorityLoss authorityLoss) {
     var now = clock.instant();
@@ -259,9 +261,11 @@ public class AccountAdministrationService {
         + switch (authorityLoss) {
           case ACCOUNT_DISABLED ->
               shareLifecycle.invalidatePendingOfferedBy(
-                  issuerAccountId, ProfileShareLifecycle.OFFERER_NO_LONGER_AUTHORIZED, now);
+                      issuerAccountId, ProfileShareLifecycle.OFFERER_NO_LONGER_AUTHORIZED, now)
+                  + shareCodeIssuers.afterIssuerDisabled(issuerAccountId, now);
           case SERVER_ADMIN_REVOKED ->
-              invalidateUnauthorizedProfileShareOffers(issuerAccountId, now);
+              invalidateUnauthorizedProfileShareOffers(issuerAccountId, now)
+                  + shareCodeIssuers.afterIssuerChanged(issuerAccountId, now);
         };
   }
 
