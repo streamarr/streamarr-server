@@ -160,18 +160,45 @@ class StoppedToMakeRoomTest {
   void shouldStartAgainWithEveryRecoveryWhenTheVariantThatMadeRoomIsRequestedAgain()
       throws Exception {
     var session = playback.playing480p(worker);
-    var first = next("480p");
+    var left = next("480p");
     try (var _ = playback.requesting(session, "1080p/segment1.m4s");
         var returning = playback.requesting(session, "480p/segment1.m4s")) {
       next("1080p");
-      first.fail(JOB_ATTEMPT_FAILURE_TRANSCODE_FAILED);
 
-      worker.reportStoppedToMakeRoom(next("480p").jobAttemptId());
+      worker.reportStoppedToMakeRoom(left.jobAttemptId());
       next("480p").fail(JOB_ATTEMPT_FAILURE_TRANSCODE_FAILED);
       next("480p").fail(JOB_ATTEMPT_FAILURE_TRANSCODE_FAILED);
 
       assertThat(returning.await(BOUND)).isInstanceOf(SegmentDelivery.Unrecoverable.class);
       assertThat(starts.notHandedOutIds()).isEmpty();
+    }
+  }
+
+  // The replacement attempt that made room is the one recovery that its worker gives, until its
+  // stop
+  // gives that recovery back.
+  @Test
+  @DisplayName(
+      "Should start the variant again with every recovery when its replacement attempt made room"
+          + " after the player returned to it")
+  void shouldStartAgainWithEveryRecoveryWhenTheReplacementAttemptMadeRoomAfterTheReturn()
+      throws Exception {
+    var session = playback.playing480p(worker);
+    var first = next("480p");
+    try (var _ = playback.requesting(session, "480p/segment1.m4s")) {
+      first.fail(JOB_ATTEMPT_FAILURE_TRANSCODE_FAILED);
+      var left = next("480p");
+      try (var _ = playback.requesting(session, "1080p/segment1.m4s");
+          var returning = playback.requesting(session, "480p/segment1.m4s")) {
+        next("1080p");
+
+        worker.reportStoppedToMakeRoom(left.jobAttemptId());
+        next("480p").fail(JOB_ATTEMPT_FAILURE_TRANSCODE_FAILED);
+        next("480p").fail(JOB_ATTEMPT_FAILURE_TRANSCODE_FAILED);
+
+        assertThat(returning.await(BOUND)).isInstanceOf(SegmentDelivery.Unrecoverable.class);
+        assertThat(starts.notHandedOutIds()).isEmpty();
+      }
     }
   }
 
