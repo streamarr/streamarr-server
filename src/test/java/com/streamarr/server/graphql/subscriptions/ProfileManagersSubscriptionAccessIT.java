@@ -226,7 +226,7 @@ class ProfileManagersSubscriptionAccessIT extends AbstractManagerListsIntegratio
     sweeper.sweep();
     var next = invite(noah, addressOfNobody());
 
-    assertThat(pages).allSatisfy(page -> assertWaiting(nextInvitation(page), next));
+    assertThat(pages).hasSize(2).allSatisfy(page -> assertWaiting(nextInvitation(page), next));
   }
 
   /** Someone who may not read who manages the Profile. */
@@ -281,7 +281,7 @@ class ProfileManagersSubscriptionAccessIT extends AbstractManagerListsIntegratio
     var missing = refusals(connect(auth.accountBearer(caller)), UUID.randomUUID());
     var unreadable = refusals(connect(auth.accountBearer(stranger)), alex.getId());
 
-    assertThat(missing).allSatisfy(ProfileManagersSubscriptionAccessIT::assertForbidden);
+    assertThat(missing).hasSize(2).allSatisfy(ProfileManagersSubscriptionAccessIT::assertForbidden);
     assertThat(messagesOf(missing)).isEqualTo(messagesOf(unreadable));
   }
 

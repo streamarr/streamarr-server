@@ -156,7 +156,7 @@ class ManagerInvitationExpiryDuringWaitIT extends AbstractManagerListsIntegratio
     runOutWhileWaiting(ending);
     var next = invite(noah, addressOfNobody());
 
-    assertThat(pages).allSatisfy(page -> assertWaiting(nextInvitation(page), next));
+    assertThat(pages).hasSize(2).allSatisfy(page -> assertWaiting(nextInvitation(page), next));
   }
 
   private Ending endingBy(Write write) {
