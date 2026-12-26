@@ -92,7 +92,7 @@ class RunningJobAttemptTest {
     owner.mediaSegmentStored(stopped.attemptId(), 12);
     assertThat(owner.hasStored(11)).isFalse();
 
-    assertThat(owner.keepSuspended(stopped)).isTrue();
+    owner.keepSuspended(stopped);
 
     assertThat(owner.handle()).contains(stopped.withStatus(TranscodeStatus.SUSPENDED));
     assertThat(owner.hasStored(12)).isTrue();
@@ -106,7 +106,7 @@ class RunningJobAttemptTest {
     owner.removeIfCurrent(stopped.attemptId());
     var running = accept(10);
 
-    assertThat(owner.keepSuspended(stopped)).isFalse();
+    owner.keepSuspended(stopped);
 
     assertThat(owner.handle()).contains(running);
   }

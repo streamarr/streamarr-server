@@ -88,12 +88,9 @@ public final class RunningJobAttempt {
     return handles.replace(variantLabel, current, current.withStatus(status));
   }
 
-  /**
-   * Keeps this stopped job attempt as suspended, unless the variant has a job attempt. Answers
-   * whether it kept it.
-   */
-  public boolean keepSuspended(@NonNull TranscodeHandle stopped) {
-    return handles.putIfAbsent(variantLabel, stopped.withStatus(TranscodeStatus.SUSPENDED)) == null;
+  /** Keeps this stopped job attempt as suspended, unless the variant has a job attempt. */
+  public void keepSuspended(@NonNull TranscodeHandle stopped) {
+    handles.putIfAbsent(variantLabel, stopped.withStatus(TranscodeStatus.SUSPENDED));
   }
 
   /** An upload of this job attempt stored the media segment. A replaced job attempt counts none. */
