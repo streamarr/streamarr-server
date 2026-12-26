@@ -19,8 +19,16 @@ final class WaitForRoom {
   private final Set<ExecutionTargetId> asked = new HashSet<>();
   private Optional<UUID> makingRoom = Optional.empty();
   private long newestRequest = Long.MIN_VALUE;
-  private boolean exhausted;
-  private boolean answered;
+  private Outcome outcome = Outcome.OPEN;
+
+  private enum Outcome {
+    /** A worker runs the job attempt, or the start can still find room. */
+    OPEN,
+    /** The start ended without a job attempt, and the next request may still find room. */
+    PARTLY_EXHAUSTED,
+    /** No worker has room, which answers every request that has looked at the variant. */
+    NO_ROOM
+  }
 
   void refused(Instant now) {
     firstRefusal = firstRefusal.or(() -> Optional.of(now));
@@ -31,8 +39,7 @@ final class WaitForRoom {
     firstRefusal = Optional.empty();
     asked.clear();
     makingRoom = Optional.empty();
-    exhausted = false;
-    answered = false;
+    outcome = Outcome.OPEN;
   }
 
   /** Empty while no worker has refused the start. */
@@ -67,19 +74,19 @@ final class WaitForRoom {
   }
 
   /**
-   * The start ended without a job attempt. That answers every request that has looked at the
-   * variant, unless the request that ended it could not ask for all the room there is.
+   * The start ended without a job attempt. No worker has room only if one refused the start as full
+   * and the request that ended it could ask for all the room there is.
    */
   void exhausted(boolean askedForAllRoom) {
-    exhausted = true;
-    answered = firstRefusal.isPresent() && askedForAllRoom;
+    outcome =
+        firstRefusal.isPresent() && askedForAllRoom ? Outcome.NO_ROOM : Outcome.PARTLY_EXHAUSTED;
   }
 
   boolean isExhausted() {
-    return exhausted;
+    return outcome != Outcome.OPEN;
   }
 
-  boolean isAnswered() {
-    return answered;
+  boolean foundNoRoom() {
+    return outcome == Outcome.NO_ROOM;
   }
 }

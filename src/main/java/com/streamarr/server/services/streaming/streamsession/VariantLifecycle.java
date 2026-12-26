@@ -199,7 +199,7 @@ abstract sealed class VariantLifecycle permits CopyVariantLifecycle, EncodeVaria
 
   // Another request can end the wait while this one stops a left variant.
   private boolean waitedForNothing(RecoveryRequest request) {
-    return waitForRoom.isAnswered() && !request.reclaim().madeRoom();
+    return waitForRoom.foundNoRoom() && !request.reclaim().madeRoom();
   }
 
   private boolean hasWaitedTooLongForRoom(VariantMedia media) {
@@ -707,7 +707,8 @@ abstract sealed class VariantLifecycle permits CopyVariantLifecycle, EncodeVaria
     return switch (looked) {
       case WAITING -> isMakingRoom(media) ? RoomForFirstStart.AWAITED : RoomForFirstStart.FOUND;
       case VARIANT_NOT_RUNNING -> RoomForFirstStart.NONE;
-      case EXHAUSTED -> waitForRoom.isAnswered() ? RoomForFirstStart.NONE : RoomForFirstStart.FOUND;
+      case EXHAUSTED ->
+          waitForRoom.foundNoRoom() ? RoomForFirstStart.NONE : RoomForFirstStart.FOUND;
       case HARDWARE_ENCODER_FAILED,
           SUPERSEDED,
           SESSION_GONE,
