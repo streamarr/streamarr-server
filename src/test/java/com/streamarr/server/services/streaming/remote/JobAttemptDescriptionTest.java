@@ -283,6 +283,25 @@ class JobAttemptDescriptionTest {
     }
   }
 
+  // A player that switches its audio track there and back fetches the audio again from where it
+  // plays. The viewer has not sought.
+  @Test
+  @DisplayName(
+      "Should keep the position of the furthest video when the player requests earlier audio again")
+  void shouldKeepThePositionOfTheFurthestVideoWhenThePlayerRequestsEarlierAudioAgain()
+      throws Exception {
+    var worker = playback.connectDescribedWorker(1);
+    var session = playback.playing480p(worker);
+    var job = startedJobs(worker).getLast();
+    storeAll(worker, job, 1, 9);
+    playback.fetch(session, "480p/segment9.m4s");
+
+    try (var _ = playback.requestingAudio(session, 1, "segment8.m4s");
+        var _ = playback.requestingAudio(session, 1, "segment3.m4s")) {
+      assertThat(positionsOf(worker, job).getLast()).isEqualTo("advancing 60s");
+    }
+  }
+
   @Test
   @DisplayName("Should give a standing position when the viewer pauses and an advancing one after")
   void shouldGiveAStandingPositionWhenTheViewerPausesAndAnAdvancingOneAfter() throws Exception {
