@@ -383,7 +383,6 @@ public class JooqMediaFileContainerInfoRepository implements MediaFileContainerI
   }
 
   @Override
-  @Transactional(readOnly = true)
   public Optional<KeyframeKnowledge> findKeyframeKnowledge(UUID mediaFileId) {
     return dsl.select(
             MEDIA_FILE_CONTAINER_INFO.KEYFRAME_STATUS,
@@ -450,7 +449,6 @@ public class JooqMediaFileContainerInfoRepository implements MediaFileContainerI
   }
 
   @Override
-  @Transactional(readOnly = true)
   public Map<UUID, ChapterKnowledge> findChapterKnowledge(Collection<UUID> mediaFileIds) {
     // One statement reads each outcome's status with its chapters, so a publication between two
     // reads cannot pair one outcome's status with another outcome's chapters.
@@ -513,7 +511,6 @@ public class JooqMediaFileContainerInfoRepository implements MediaFileContainerI
   }
 
   @Override
-  @Transactional(readOnly = true)
   public Optional<StreamMeasurements> findStreamMeasurements(UUID mediaFileId) {
     var measurement = MEDIA_FILE_STREAM_MEASUREMENT;
     var rows =
