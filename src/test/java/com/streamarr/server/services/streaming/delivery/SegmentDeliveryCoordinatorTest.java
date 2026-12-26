@@ -46,6 +46,7 @@ import com.streamarr.server.services.streaming.StoredSegment;
 import com.streamarr.server.services.streaming.TargetedStart;
 import com.streamarr.server.services.streaming.VariantRequirements;
 import com.streamarr.server.services.streaming.events.JobAttemptCompletedEvent;
+import com.streamarr.server.services.streaming.events.MediaSegmentPublishedEvent;
 import com.streamarr.server.services.streaming.events.RequestedVariantHardwareEncoderFailedEvent;
 import com.streamarr.server.services.streaming.segment.SegmentNames;
 import com.streamarr.server.services.streaming.streamsession.EndedStarts;
@@ -146,18 +147,33 @@ class SegmentDeliveryCoordinatorTest {
         .eventPublisher(events);
   }
 
-  // Stores the segment, credits a media segment to the job attempt that runs its variant, then
-  // wakes the requests held on the variant, as a worker's upload does.
   private void upload(UUID sessionId, String segmentName, byte[] data) {
+    store(arrivedUpload(sessionId, segmentName), data);
+  }
+
+  // An upload whose data has arrived. The publication is empty unless it is a media segment of a
+  // running job attempt.
+  private record ArrivedUpload(
+      UUID sessionId, String segmentName, Optional<MediaSegmentPublishedEvent> publication) {}
+
+  // Reports the progress of the job attempt, as the data of a worker's upload does.
+  private ArrivedUpload arrivedUpload(UUID sessionId, String segmentName) {
     var publication =
         runtimeRegistry
             .findById(sessionId)
             .flatMap(
                 session -> publishedByRunningJobAttempt(session, segmentName, transcodeExecutor));
     publication.ifPresent(upload -> reportProgressBefore(upload, lifecycle));
-    segmentStore.addSegment(reg(sessionId), segmentName, data);
-    publication.ifPresent(publications::onMediaSegmentPublished);
-    heldRequests().wakeVariant(reg(sessionId), variantOf(segmentName));
+    return new ArrivedUpload(sessionId, segmentName, publication);
+  }
+
+  // Stores the segment, credits a media segment to its job attempt, then wakes the requests held
+  // on the variant, as the end of a worker's upload does.
+  private void store(ArrivedUpload upload, byte[] data) {
+    var registration = reg(upload.sessionId());
+    segmentStore.addSegment(registration, upload.segmentName(), data);
+    upload.publication().ifPresent(publications::onMediaSegmentPublished);
+    heldRequests().wakeVariant(registration, variantOf(upload.segmentName()));
   }
 
   private static String variantOf(String segmentName) {
@@ -193,6 +209,23 @@ class SegmentDeliveryCoordinatorTest {
     var looks = transcodeExecutor.livenessChecks();
     upload(sessionId, segmentName, new byte[] {1});
     transcodeExecutor.awaitLivenessCheckCount(looks + 1);
+  }
+
+  // Uploads an earlier segment, which the server stores this long after its data arrived.
+  private void uploadSlowly(UUID sessionId, String segmentName, Duration storing) {
+    var upload = arrivedUpload(sessionId, segmentName);
+    clock.advance(storing);
+    store(upload, new byte[] {1});
+  }
+
+  // The clock stands still, so only a look at a newly stored segment gives the time back.
+  private void awaitTimeUntilStall(UUID sessionId, Duration expected) {
+    await()
+        .pollInterval(Duration.ofMillis(1))
+        .atMost(Duration.ofSeconds(5))
+        .untilAsserted(() ->
+            assertThat(lifecycle.timeUntilStall(reg(sessionId), StreamSession.defaultVariant()))
+                .isEqualTo(expected));
   }
 
   // Ends the session as the service does. Its removal waits for the session mutex, so a
@@ -984,9 +1017,10 @@ class SegmentDeliveryCoordinatorTest {
     // init.mp4 resolves to the run's start index, so no earlier segment can ever exist -- the
     // producer's own output is the only progress this request can observe.
     var delivery = heldDelivery(session.getStreamSessionId(), "init.mp4");
-    uploadProgress(session.getStreamSessionId(), "segment900.m4s");
-    // Past the steady-state threshold but far inside the startup budget. A replacement here can
-    // only mean the published sibling was counted, taking the run out of startup.
+    // The progress report leaves 50 ms when the server stores the segment. The rest of the time
+    // can only come back because the request saw the stored segment.
+    uploadSlowly(session.getStreamSessionId(), "segment900.m4s", Duration.ofMillis(150));
+    awaitTimeUntilStall(session.getStreamSessionId(), STALL_THRESHOLD);
     advanceClockThenWake(session.getStreamSessionId(), STALL_THRESHOLD.plusMillis(50));
 
     transcodeExecutor.awaitStartedRequestCount(startsBefore + 1);
@@ -1004,13 +1038,15 @@ class SegmentDeliveryCoordinatorTest {
     var startsBefore = transcodeExecutor.getStartedRequests().size();
 
     var delivery = heldDelivery(session.getStreamSessionId(), "segment2.m4s");
-    // Each earlier segment is published, then the held request looks at it, which advances the
-    // frontier and resets the stall clock, before time advances by a sub-threshold gap. The reset
-    // keeps those gaps from ever accumulating into a stall, so no replacement happens.
-    uploadProgress(session.getStreamSessionId(), "segment0.m4s");
-    advanceClockThenWake(session.getStreamSessionId(), STALL_THRESHOLD.minusMillis(50));
-    uploadProgress(session.getStreamSessionId(), "segment1.m4s");
-    advanceClockThenWake(session.getStreamSessionId(), STALL_THRESHOLD.minusMillis(50));
+    // The server stores each earlier segment 100 ms after its data arrived. Without a reset by the
+    // stored segment, the next 150 ms would pass the stall deadline that the data had set.
+    for (var earlier : List.of("segment0.m4s", "segment1.m4s")) {
+      uploadSlowly(session.getStreamSessionId(), earlier, Duration.ofMillis(100));
+      awaitTimeUntilStall(session.getStreamSessionId(), STALL_THRESHOLD);
+      clock.advance(STALL_THRESHOLD.minusMillis(50));
+      awaitNextLook(session.getStreamSessionId());
+    }
+
     upload(session.getStreamSessionId(), "segment2.m4s", new byte[] {2});
 
     assertThat(delivery.get(2, TimeUnit.SECONDS)).isInstanceOf(SegmentDelivery.Ready.class);
