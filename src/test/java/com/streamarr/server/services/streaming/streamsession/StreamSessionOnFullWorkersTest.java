@@ -27,6 +27,7 @@ import com.streamarr.server.domain.streaming.DolbyVision;
 import com.streamarr.server.domain.streaming.EncodeCodecProfile;
 import com.streamarr.server.domain.streaming.EncodeFormat;
 import com.streamarr.server.domain.streaming.ExecutionTargetId;
+import com.streamarr.server.domain.streaming.MediaProbe;
 import com.streamarr.server.domain.streaming.PreemptionPolicy;
 import com.streamarr.server.domain.streaming.Presence;
 import com.streamarr.server.domain.streaming.StreamSession;
@@ -70,6 +71,7 @@ class StreamSessionOnFullWorkersTest {
   private static final ExecutionTargetId H264_WORKER = new ExecutionTargetId("h264-worker");
   private static final ExecutionTargetId HEVC_WORKER = new ExecutionTargetId("hevc-worker");
   private static final ExecutionTargetId PQ_WORKER = new ExecutionTargetId("pq-worker");
+  private static final ExecutionTargetId SOFTWARE_WORKER = new ExecutionTargetId("software-worker");
 
   private final StreamSessionServiceRig rig = StreamSessionServiceRig.builder().build();
   private final StreamSessionService service = rig.service();
@@ -288,21 +290,7 @@ class StreamSessionOnFullWorkersTest {
     transcodeExecutor.makeRoomOn(AV1_WORKER);
     transcodeExecutor.setDeliversAudioRenditions(true);
     transcodeExecutor.refuseAudioRenditions(H264_WORKER);
-    var probe = encodedSourceProbeBuilder();
-    probeResults.setDefaultProbe(
-        probe
-            .streams(
-                List.of(
-                    ProbeFixture.videoStreamBuilder(probe.build()).build(),
-                    ProbeFixture.audioStreamBuilder("aac")
-                        .index(1)
-                        .language(Optional.of("eng"))
-                        .build(),
-                    ProbeFixture.audioStreamBuilder("aac")
-                        .index(2)
-                        .language(Optional.of("fra"))
-                        .build()))
-            .build());
+    probeResults.setDefaultProbe(inEnglishAndFrench(encodedSourceProbeBuilder().build()));
     assertThat(transcodeExecutor.encoders(FREE_NOW).codecFamilies()).containsExactly("h264");
 
     var session = create(commandDeclaring(av1AndH264Declaration()));
@@ -389,6 +377,66 @@ class StreamSessionOnFullWorkersTest {
         .containsExactly(PreemptionPolicy.NEVER);
   }
 
+  // The hardware worker is the second choice, and loses its place after the server chose it.
+  @ParameterizedTest(name = "makes room: {0}")
+  @ValueSource(booleans = {false, true})
+  @DisplayName(
+      "Should start on the last free worker when other viewers take the last places of the two"
+          + " workers that the server prefers")
+  void shouldStartOnTheLastFreeWorkerWhenTheLastPlacesOfBothPreferredWorkersAreTaken(
+      boolean makesRoom) {
+    connectWithOnePlace(PQ_WORKER, writingPq(av1Nvenc()), libx264(), libx265());
+    connectWithOnePlace(AV1_WORKER, av1Nvenc(), libx264(), libx265());
+    connectWithOnePlace(SOFTWARE_WORKER, libsvtav1(), libx264(), libx265());
+    if (makesRoom) {
+      transcodeExecutor.makeRoomOn(PQ_WORKER, AV1_WORKER, SOFTWARE_WORKER);
+    }
+
+    probeResults.setDefaultProbe(hdr10HevcProbe());
+    transcodeExecutor.runBeforeNextSlotCount(() -> {
+      transcodeExecutor.limitJobSlots(PQ_WORKER, 0);
+      transcodeExecutor.runBeforeNextStart(() -> transcodeExecutor.limitJobSlots(AV1_WORKER, 0));
+    });
+
+    var session = create(commandDeclaring(av1InPqAndH264Declaration()));
+
+    assertThat(session.getTranscodeDecision().videoCodecFamily()).isEqualTo("h264");
+    assertThat(workerOf(session)).contains(SOFTWARE_WORKER);
+    assertThat(transcodeExecutor.getStartedRequests())
+        .extracting(TranscodeRequest::preemptionPolicy)
+        .containsExactly(PreemptionPolicy.NEVER);
+  }
+
+  // ADR 0009 prefers H.264 to software AV1, but the free H.264 worker delivers no audio renditions.
+  @ParameterizedTest(name = "makes room: {0}")
+  @ValueSource(booleans = {false, true})
+  @DisplayName(
+      "Should encode AV1 in software on the free worker that delivers the audio renditions when the"
+          + " free H.264 worker delivers none")
+  void shouldEncodeAv1OnTheFreeWorkerThatDeliversTheAudioRenditionsWhenTheH264WorkerDoesNot(
+      boolean makesRoom) {
+    connectWithOnePlace(PQ_WORKER, writingPq(av1Nvenc()), libx264());
+    connectWithOnePlace(H264_WORKER, libx264());
+    connectWithOnePlace(SOFTWARE_WORKER, libsvtav1());
+    if (makesRoom) {
+      transcodeExecutor.makeRoomOn(PQ_WORKER, H264_WORKER, SOFTWARE_WORKER);
+    }
+
+    transcodeExecutor.setDeliversAudioRenditions(true);
+    transcodeExecutor.refuseAudioRenditions(H264_WORKER);
+    probeResults.setDefaultProbe(inEnglishAndFrench(hdr10HevcProbe()));
+    transcodeExecutor.runBeforeNextSlotCount(() -> transcodeExecutor.limitJobSlots(PQ_WORKER, 0));
+
+    var session = create(commandDeclaring(av1InPqAndH264Declaration()));
+
+    assertThat(session.getTranscodeDecision().audioRenditionStreamIndexes()).containsExactly(1, 2);
+    assertThat(session.getTranscodeDecision().videoCodecFamily()).isEqualTo("av1");
+    assertThat(workerOf(session)).contains(SOFTWARE_WORKER);
+    assertThat(transcodeExecutor.getStartedRequests())
+        .extracting(TranscodeRequest::preemptionPolicy)
+        .containsExactly(PreemptionPolicy.NEVER);
+  }
+
   @ParameterizedTest(name = "{0}")
   @EnumSource(LastPlaceTaken.class)
   @DisplayName(
@@ -463,6 +511,22 @@ class StreamSessionOnFullWorkersTest {
     transcodeExecutor.setEncodableVideoCodecFamilies(encodedCodecFamilies);
     transcodeExecutor.setTargetEncoders(worker, List.of(encoders));
     transcodeExecutor.limitJobSlots(worker, 0);
+  }
+
+  private static MediaProbe inEnglishAndFrench(MediaProbe source) {
+    return source.toBuilder()
+        .streams(
+            List.of(
+                ProbeFixture.videoStreamBuilder(source).build(),
+                ProbeFixture.audioStreamBuilder("aac")
+                    .index(1)
+                    .language(Optional.of("eng"))
+                    .build(),
+                ProbeFixture.audioStreamBuilder("aac")
+                    .index(2)
+                    .language(Optional.of("fra"))
+                    .build()))
+        .build();
   }
 
   private static ClientCapabilityDeclaration av1InPqAndH264Declaration() {

@@ -245,28 +245,45 @@ final class StartDecider {
   }
 
   // The chosen encoder lost its last place before the start. Another worker that can encode for the
-  // viewer can still be free, so the server looks once more before it asks full workers for room.
+  // viewer can still be free, so the server tries each free encoder before it asks for room.
   private StartDecision startElsewhere(
       TranscodeDecisionRequest request, Supplier<StartDecision> refusal) {
-    var room = new RoomRequest(request, List.of(), refusal);
-    var freeNow = withEncoders(request, connectedWorkers.encoders(FREE_NOW));
+    return startOnAFreeWorker(
+        new RoomRequest(request, List.of(), refusal), connectedWorkers.encoders(FREE_NOW));
+  }
+
+  // Each try takes its encoder out of the ones that were free at the first look, so the tries end.
+  private StartDecision startOnAFreeWorker(RoomRequest room, EncoderInventory free) {
+    var request = withEncoders(room.request(), free);
     return transcodeDecisionService
-        .preview(freeNow)
-        .flatMap(decision -> playableAdmission(freeNow, decision))
-        .flatMap(admission -> planOnAFreeWorker(room, admission))
+        .preview(request)
+        .flatMap(decision -> playableAdmission(request, decision))
+        .flatMap(admission -> planOnAFreeWorker(room, free, admission))
         .orElseGet(() -> askForRoom(room));
   }
 
-  private Optional<StartDecision> planOnAFreeWorker(RoomRequest room, Admission admission) {
-    var decision = admission.decision();
+  private Optional<StartDecision> planOnAFreeWorker(
+      RoomRequest room, EncoderInventory free, Admission admission) {
+    return free.preferredFor(admission.decision())
+        .map(encoder -> {
+          var others = free.without(List.of(encoder));
+          if (!isFreeFor(admission.decision(), encoder)) {
+            return startOnAFreeWorker(room, others);
+          }
+
+          return hls(room.request(), admission)
+              .variantEncoders(everyVariantOn(encoder, admission))
+              .whenNoWorkerHasRoom(() -> startOnAFreeWorker(room, others))
+              .build();
+        });
+  }
+
+  // A free encoder's worker may not run the job, as when it delivers no audio renditions.
+  private boolean isFreeFor(TranscodeDecision decision, WorkerVerifiedEncoder encoder) {
     return connectedWorkers
         .encoders(FREE_NOW, decision)
-        .preferredFor(decision)
-        .map(encoder ->
-            hls(room.request(), admission)
-                .variantEncoders(everyVariantOn(encoder, admission))
-                .whenNoWorkerHasRoom(() -> askForRoom(room))
-                .build());
+        .offersFor(_ -> decision.softwareEncoder())
+        .contains(encoder);
   }
 
   private StartDecision plan(
