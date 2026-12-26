@@ -1,14 +1,25 @@
 package com.streamarr.server.controllers.auth;
 
+import com.streamarr.server.services.identity.NameRule;
 import io.swagger.v3.oas.annotations.media.Schema;
 import jakarta.validation.constraints.NotBlank;
+import org.hibernate.validator.constraints.CodePointLength;
 
 public record SetupRequest(
     @NotBlank String email,
-    @NotBlank String displayName,
+    @NotBlank
+        @CodePointLength(max = NameRule.MAXIMUM_LENGTH)
+        @Schema(maxLength = NameRule.MAXIMUM_LENGTH)
+        String displayName,
     @NotBlank String password,
-    @NotBlank String householdName,
-    @NotBlank String profileName,
+    @NotBlank
+        @CodePointLength(max = NameRule.MAXIMUM_LENGTH)
+        @Schema(maxLength = NameRule.MAXIMUM_LENGTH)
+        String householdName,
+    @NotBlank
+        @CodePointLength(max = NameRule.MAXIMUM_LENGTH)
+        @Schema(maxLength = NameRule.MAXIMUM_LENGTH)
+        String profileName,
     @Schema(defaultValue = "false") Boolean cookieMode) {
 
   public SetupRequest {

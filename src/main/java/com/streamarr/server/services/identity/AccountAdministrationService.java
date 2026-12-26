@@ -166,7 +166,7 @@ public class AccountAdministrationService {
 
   public Outcome<UserAccount, AdministrationRejections.RenameAccount> renameAccount(
       AuthenticatedIdentity identity, UUID accountId, String displayName) {
-    if (isBlank(displayName)) {
+    if (!NameRule.accepts(displayName)) {
       return Outcome.rejected(new AdministrationRejections.DisplayNameRequired());
     }
 
