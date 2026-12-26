@@ -116,6 +116,10 @@ final class SessionVariants {
 
   // Stops this stream session's other variants on these full workers (ADR 0089).
   private boolean makeRoomOn(Set<ExecutionTargetId> fullWorkers, VariantMedia requested) {
+    if (fullWorkers.isEmpty()) {
+      return false;
+    }
+
     var kept =
         requested.session().getVariantHandles().keySet().stream()
             .filter(label ->
