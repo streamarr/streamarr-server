@@ -24,6 +24,7 @@ import com.streamarr.server.domain.streaming.EncoderBackend;
 import com.streamarr.server.domain.streaming.ExecutionTargetId;
 import com.streamarr.server.domain.streaming.MediaProbe;
 import com.streamarr.server.domain.streaming.NetworkRoute;
+import com.streamarr.server.domain.streaming.StreamDelivery;
 import com.streamarr.server.domain.streaming.StreamSession;
 import com.streamarr.server.domain.streaming.StreamSessionRegistration;
 import com.streamarr.server.domain.streaming.StreamSessionSubtitles;
@@ -1104,9 +1105,14 @@ class StreamSessionRestartIT extends AbstractIntegrationTest {
           + " encode after a failed Original copy again")
   void shouldAnswerTheRequestedChoiceAndTheFormatChangeWhenAStreamRequestStartsTheEncodeAgain()
       throws Exception {
-    var copy = play(VideoQuality.ORIGINAL);
+    var directPlay = play(VideoQuality.ORIGINAL);
+    assertThat(directPlay.typename()).isEqualTo("DirectPlayStreamSession");
+    reportFormatFailure(directPlay);
+    var copy = replacementOf(directPlay);
+    assertThat(copiesVideo(copy)).isTrue();
     reportFormatFailure(copy);
     var encode = replacementOf(copy);
+    assertThat(copiesVideo(encode)).isFalse();
     stop(encode);
 
     assertThat(get(encode.streamUrl()).statusCode()).isEqualTo(200);
@@ -1349,6 +1355,12 @@ class StreamSessionRestartIT extends AbstractIntegrationTest {
                     .filter(it -> !it.streamSessionId().equals(failed.streamSessionId()))
                     .isPresent())
         .orElseThrow();
+  }
+
+  private boolean copiesVideo(Playing playing) {
+    var session = streamingService.findSession(playing.streamSessionId()).orElseThrow();
+    assertThat(session.getDelivery()).isEqualTo(StreamDelivery.HLS);
+    return session.getTranscodeDecision().transcodeMode().copiesVideo();
   }
 
   private Optional<Playing> currentlyPlaying(UUID playbackSessionId) throws Exception {
