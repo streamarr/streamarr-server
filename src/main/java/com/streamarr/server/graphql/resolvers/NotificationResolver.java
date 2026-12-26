@@ -19,6 +19,7 @@ import com.streamarr.server.graphql.mutation.MutationPayloads;
 import com.streamarr.server.graphql.mutation.notification.MarkNotificationsReadPayload;
 import com.streamarr.server.graphql.mutation.notification.NotificationErrors;
 import com.streamarr.server.services.authorization.AuthorizationService;
+import com.streamarr.server.services.events.notification.PlaybackReportNotificationKinds;
 import com.streamarr.server.services.events.notification.ProfileManagementNotificationKinds;
 import com.streamarr.server.services.events.notification.SharingNotificationKinds;
 import com.streamarr.server.services.notification.NotificationService;
@@ -57,7 +58,9 @@ public class NotificationResolver {
           ProfileManagementNotificationKinds.PROFILE_MANAGER_INVITATION_ANSWERED.name(),
               "ProfileManagerInvitationAnsweredNotification",
           ProfileManagementNotificationKinds.PROFILE_MANAGEMENT_REMOVED.name(),
-              "ProfileManagementRemovedNotification");
+              "ProfileManagementRemovedNotification",
+          PlaybackReportNotificationKinds.PLAYBACK_REPORT_SHARED.name(),
+              "PlaybackReportSharedNotification");
 
   private final NotificationService notificationService;
   private final AuthorizationService authorizationService;

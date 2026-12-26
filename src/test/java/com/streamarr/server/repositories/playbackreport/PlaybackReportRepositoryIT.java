@@ -11,8 +11,14 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 import com.streamarr.server.AbstractIntegrationTest;
+import com.streamarr.server.domain.BaseCollectable;
+import com.streamarr.server.domain.Library;
+import com.streamarr.server.domain.media.Episode;
 import com.streamarr.server.domain.media.MediaFile;
 import com.streamarr.server.domain.media.MediaFileStatus;
+import com.streamarr.server.domain.media.Movie;
+import com.streamarr.server.domain.media.Season;
+import com.streamarr.server.domain.media.Series;
 import com.streamarr.server.domain.pagination.PaginationDirection;
 import com.streamarr.server.domain.pagination.Seek;
 import com.streamarr.server.domain.playbackreport.NewPlaybackReport;
@@ -23,13 +29,20 @@ import com.streamarr.server.domain.playbackreport.PlayerFigures.PlayerAudioOutpu
 import com.streamarr.server.domain.playbackreport.PlayerFigures.PlayerChannelLayout;
 import com.streamarr.server.domain.playbackreport.PlayerFigures.QualityStep;
 import com.streamarr.server.domain.playbackreport.PlayerHdrMode;
+import com.streamarr.server.domain.playbackreport.ReportedMedia;
+import com.streamarr.server.domain.playbackreport.ReportedMedia.EpisodePlace;
 import com.streamarr.server.domain.playbackreport.StoredPlaybackReport;
 import com.streamarr.server.domain.streaming.AudioCapabilityEntry;
 import com.streamarr.server.fixtures.LibraryFixtureCreator;
 import com.streamarr.server.repositories.LibraryRepository;
+import com.streamarr.server.repositories.media.EpisodeRepository;
 import com.streamarr.server.repositories.media.MediaFileRepository;
+import com.streamarr.server.repositories.media.MovieRepository;
+import com.streamarr.server.repositories.media.SeasonRepository;
+import com.streamarr.server.repositories.media.SeriesRepository;
 import com.streamarr.server.services.playbackreport.PlaybackReportList;
 import com.streamarr.server.support.AuthTestSupport;
+import java.time.Duration;
 import java.time.Instant;
 import java.time.temporal.ChronoUnit;
 import java.util.List;
@@ -65,14 +78,19 @@ class PlaybackReportRepositoryIT extends AbstractIntegrationTest {
   @Autowired private AuthTestSupport auth;
   @Autowired private LibraryRepository libraryRepository;
   @Autowired private MediaFileRepository mediaFileRepository;
+  @Autowired private MovieRepository movieRepository;
+  @Autowired private SeriesRepository seriesRepository;
+  @Autowired private SeasonRepository seasonRepository;
+  @Autowired private EpisodeRepository episodeRepository;
 
   private AuthTestSupport.TestIdentity viewer;
+  private Library library;
   private MediaFile mediaFile;
 
   @BeforeEach
   void createViewerAndMediaFile() {
     viewer = auth.createIdentity();
-    var library = libraryRepository.saveAndFlush(LibraryFixtureCreator.buildFakeLibrary());
+    library = libraryRepository.saveAndFlush(LibraryFixtureCreator.buildFakeLibrary());
     mediaFile =
         mediaFileRepository.saveAndFlush(
             MediaFile.builder()
@@ -290,7 +308,7 @@ class PlaybackReportRepositoryIT extends AbstractIntegrationTest {
     var own = List.of(save(reportBuilder().build()), save(reportBuilder().build()));
     save(reportBuilder().profileId(otherViewer.profile().getId()).build());
 
-    assertThat(repository.findIdsByProfileId(viewer.profile().getId()))
+    assertThat(repository.lockIdsByProfileId(viewer.profile().getId()))
         .containsExactlyInAnyOrderElementsOf(own);
     auth.deleteIdentity(otherViewer);
   }
@@ -414,10 +432,81 @@ class PlaybackReportRepositoryIT extends AbstractIntegrationTest {
           repository.save(reportBuilder().sharedAt(cutoff.minus(1, ChronoUnit.MICROS)).build());
       var atTheCutoff = repository.save(reportBuilder().sharedAt(cutoff).build());
 
-      assertThat(repository.deleteSharedBefore(cutoff)).isEqualTo(1);
+      assertThat(repository.deleteSharedBefore(cutoff, 10, Duration.ofSeconds(10)))
+          .containsExactly(before);
       assertThat(repository.findById(before)).isEmpty();
       assertThat(repository.findById(atTheCutoff)).isPresent();
     });
+  }
+
+  @Test
+  @DisplayName("Should name the movie when the media file belongs to one")
+  void shouldNameTheMovieWhenTheMediaFileBelongsToOne() {
+    var movie =
+        movieRepository.saveAndFlush(Movie.builder().title("Everlight").library(library).build());
+    matchTo(movie);
+
+    assertThat(repository.findMediaOf(mediaFile.getId()))
+        .contains(new ReportedMedia("Everlight", Optional.empty()));
+  }
+
+  @Test
+  @DisplayName(
+      "Should name the series with the season and episode numbers when the media file belongs to an"
+          + " episode")
+  void shouldNameTheSeriesWithTheNumbersWhenTheMediaFileBelongsToAnEpisode() {
+    matchTo(episodeOf("Northern Line"));
+
+    assertThat(repository.findMediaOf(mediaFile.getId()))
+        .contains(new ReportedMedia("Northern Line", Optional.of(new EpisodePlace(2, 5))));
+  }
+
+  @Test
+  @DisplayName("Should name nothing when the media file has no matched title")
+  void shouldNameNothingWhenTheMediaFileHasNoMatchedTitle() {
+    assertThat(repository.findMediaOf(mediaFile.getId())).isEmpty();
+    assertThat(repository.findMediaOf(UUID.randomUUID())).isEmpty();
+
+    matchTo(seriesRepository.saveAndFlush(seriesNamed("Northern Line")));
+
+    assertThat(repository.findMediaOf(mediaFile.getId())).isEmpty();
+
+    matchTo(episodeOf(null));
+
+    assertThat(repository.findMediaOf(mediaFile.getId())).isEmpty();
+
+    matchTo(episodeOf(" "));
+
+    assertThat(repository.findMediaOf(mediaFile.getId())).isEmpty();
+  }
+
+  /** Season 2, episode 5 of a series with the title; the episode and its season have their own. */
+  private Episode episodeOf(String seriesTitle) {
+    var series = seriesRepository.saveAndFlush(seriesNamed(seriesTitle));
+    var season =
+        seasonRepository.saveAndFlush(
+            Season.builder()
+                .title("Season Two")
+                .seasonNumber(2)
+                .series(series)
+                .library(library)
+                .build());
+    return episodeRepository.saveAndFlush(
+        Episode.builder()
+            .title("Breakage")
+            .episodeNumber(5)
+            .season(season)
+            .library(library)
+            .build());
+  }
+
+  private Series seriesNamed(String title) {
+    return Series.builder().title(title).library(library).build();
+  }
+
+  private void matchTo(BaseCollectable<?> media) {
+    mediaFile.setMediaId(media.getId());
+    mediaFile = mediaFileRepository.saveAndFlush(mediaFile);
   }
 
   private NewPlaybackReport.NewPlaybackReportBuilder reportBuilder() {

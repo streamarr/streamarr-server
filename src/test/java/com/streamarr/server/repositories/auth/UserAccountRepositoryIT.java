@@ -10,6 +10,7 @@ import com.streamarr.server.domain.auth.UserAccount;
 import com.streamarr.server.exceptions.ServerSettingsMissingException;
 import com.streamarr.server.support.AuthTestSupport;
 import com.streamarr.server.support.AuthTestSupport.TestIdentity;
+import com.streamarr.server.support.ProfileCastSupport;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
@@ -32,6 +33,7 @@ class UserAccountRepositoryIT extends AbstractIntegrationTest
 
   @Autowired private UserAccountRepository repository;
   @Autowired private AuthTestSupport authTestSupport;
+  @Autowired private ProfileCastSupport cast;
   @Autowired private DSLContext dsl;
   @Autowired private TransactionTemplate transactions;
 
@@ -52,6 +54,13 @@ class UserAccountRepositoryIT extends AbstractIntegrationTest
   @Override
   public UserAccount createHouseholdAdmin() {
     return track(authTestSupport.createIdentity()).account();
+  }
+
+  @Override
+  public UserAccount createServerAdmin(boolean enabled) {
+    var admin = track(authTestSupport.createAdminIdentity());
+    cast.enable(admin, enabled);
+    return admin.account();
   }
 
   @Override

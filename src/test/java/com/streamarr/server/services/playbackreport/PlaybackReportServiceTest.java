@@ -1,5 +1,6 @@
 package com.streamarr.server.services.playbackreport;
 
+import static com.streamarr.server.fixtures.AccountFixture.defaultAccountBuilder;
 import static com.streamarr.server.fixtures.ClientCapabilityDeclarationFixture.declarationBuilderFor;
 import static com.streamarr.server.fixtures.PlaybackReportFixture.newReportBuilder;
 import static com.streamarr.server.fixtures.PlaybackSessionFixture.acceptedPlayback;
@@ -19,6 +20,8 @@ import static com.streamarr.server.support.OutcomeTestSupport.rejectionOf;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
+import com.streamarr.server.domain.notification.RecipientReference;
+import com.streamarr.server.domain.notification.SubjectReference;
 import com.streamarr.server.domain.playbackreport.PlayerFigures;
 import com.streamarr.server.domain.playbackreport.PlayerFigures.PictureSize;
 import com.streamarr.server.domain.playbackreport.PlayerFigures.PlayerAudio;
@@ -29,6 +32,7 @@ import com.streamarr.server.domain.playbackreport.PlayerFigures.PlayerDisplay;
 import com.streamarr.server.domain.playbackreport.PlayerFigures.PlayerScreen;
 import com.streamarr.server.domain.playbackreport.PlayerFigures.QualityStep;
 import com.streamarr.server.domain.playbackreport.PlayerHdrMode;
+import com.streamarr.server.domain.playbackreport.ReportedMedia;
 import com.streamarr.server.domain.playbackreport.StoredPlaybackReport;
 import com.streamarr.server.domain.streaming.ProbedCodecFamily;
 import com.streamarr.server.exceptions.AuthenticationRequiredException;
@@ -39,8 +43,12 @@ import com.streamarr.server.fakes.FakeCreatingStreamingService;
 import com.streamarr.server.fakes.FakePlaybackAuthorityGate;
 import com.streamarr.server.fakes.FakePlaybackReportRepository;
 import com.streamarr.server.fakes.FakeProfileRepository;
+import com.streamarr.server.fakes.FakeUserAccountRepository;
 import com.streamarr.server.fakes.MutableClock;
 import com.streamarr.server.fixtures.AuthenticatedIdentityFixture;
+import com.streamarr.server.services.events.notification.PlaybackReportNotificationKinds;
+import com.streamarr.server.services.events.notification.PlaybackReportSharedSnapshot;
+import com.streamarr.server.services.events.notification.TellNotificationEvent;
 import com.streamarr.server.services.playbackreport.SharePlaybackReportRejection.NoteTooLong;
 import com.streamarr.server.services.playbackreport.SharePlaybackReportRejection.PlaybackReportLimitReached;
 import com.streamarr.server.services.playbackreport.SharePlaybackReportRejection.PlaybackSessionMissing;
@@ -59,6 +67,7 @@ import java.util.List;
 import java.util.Optional;
 import java.util.OptionalDouble;
 import java.util.OptionalInt;
+import java.util.Set;
 import java.util.UUID;
 import java.util.concurrent.atomic.AtomicReference;
 import java.util.stream.IntStream;
@@ -75,6 +84,7 @@ import org.junit.jupiter.params.provider.MethodSource;
 @DisplayName("Playback Report Service Tests")
 class PlaybackReportServiceTest {
 
+  private static final String PROFILE_NAME = "Robin";
   private static final Instant NOW = Instant.parse("2026-11-04T20:00:00Z");
 
   private final AtomicReference<Instant> now = new AtomicReference<>(NOW);
@@ -86,6 +96,7 @@ class PlaybackReportServiceTest {
           .authorityGate(authorityGate)
           .build();
   private final FakeProfileRepository profiles = new FakeProfileRepository();
+  private final FakeUserAccountRepository accounts = new FakeUserAccountRepository();
   private final FakePlaybackReportRepository repository = new FakePlaybackReportRepository();
   private final PlaybackReportService service = serviceWith(playbackSessions);
 
@@ -97,7 +108,8 @@ class PlaybackReportServiceTest {
 
   @BeforeEach
   void startPlayback() {
-    profiles.save(defaultProfileBuilder().id(start.identity().profileId()).build());
+    profiles.save(
+        defaultProfileBuilder().id(start.identity().profileId()).name(PROFILE_NAME).build());
     playing = acceptedPlayback(playbackSessions.start(start));
   }
 
@@ -720,11 +732,36 @@ class PlaybackReportServiceTest {
   }
 
   @Test
-  @DisplayName("Should announce nothing when the report is refused")
-  void shouldAnnounceNothingWhenTheReportIsRefused() {
+  @DisplayName("Should announce nothing and tell nobody when the report is refused")
+  void shouldAnnounceNothingAndTellNobodyWhenTheReportIsRefused() {
+    accounts.save(defaultAccountBuilder().serverAdmin(true).build());
+
     service.sharePlaybackReport(shareBuilder().note(Optional.of("a".repeat(281))).build());
 
-    assertThat(events.getEventsOfType(PlaybackReportsChangedEvent.class)).isEmpty();
+    assertThat(events.getEventsOfType(Object.class)).isEmpty();
+  }
+
+  @Test
+  @DisplayName("Should tell the ServerAdmins once when a viewer shares a report and sends it again")
+  void shouldTellTheServerAdminsOnceWhenAViewerSharesAReportAndSendsItAgain() {
+    var admin = accounts.save(defaultAccountBuilder().serverAdmin(true).build());
+    accounts.save(defaultAccountBuilder().build());
+    var media = new ReportedMedia("Everlight", Optional.empty());
+    repository.match(start.mediaFileId(), media);
+    var submission = shareBuilder().build();
+
+    var stored = accepted(service.sharePlaybackReport(submission));
+    accepted(service.sharePlaybackReport(submission));
+
+    assertThat(events.getEventsOfType(TellNotificationEvent.class))
+        .containsExactly(
+            TellNotificationEvent.builder()
+                .kind(PlaybackReportNotificationKinds.PLAYBACK_REPORT_SHARED)
+                .subject(SubjectReference.playbackReport(stored))
+                .recipients(Set.of(RecipientReference.account(admin.getId())))
+                .snapshot(new PlaybackReportSharedSnapshot(PROFILE_NAME, Optional.of(media)))
+                .at(NOW)
+                .build());
   }
 
   @Test
@@ -741,6 +778,7 @@ class PlaybackReportServiceTest {
         profiles,
         sessions,
         repository,
+        new PlaybackReportNotifications(accounts, profiles, repository, events),
         clock,
         events);
   }

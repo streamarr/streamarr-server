@@ -26,7 +26,9 @@ import com.streamarr.server.fakes.FakeAuthorizationService;
 import com.streamarr.server.fakes.FakeCreatingStreamingService;
 import com.streamarr.server.fakes.FakePlaybackReportRepository;
 import com.streamarr.server.fakes.FakeProfileRepository;
+import com.streamarr.server.fakes.FakeUserAccountRepository;
 import com.streamarr.server.graphql.StreamarrDataFetcherExceptionHandler;
+import com.streamarr.server.services.playbackreport.PlaybackReportNotifications;
 import com.streamarr.server.services.playbackreport.PlaybackReportService;
 import com.streamarr.server.services.streaming.playbacksession.PlaybackSessionService;
 import com.streamarr.server.services.streaming.playbacksession.PlaybackSessionSnapshot;
@@ -120,6 +122,8 @@ class SharePlaybackReportResolverTest {
           profiles,
           playbackSessionService,
           repository,
+          new PlaybackReportNotifications(
+              new FakeUserAccountRepository(), profiles, repository, new CapturingEventPublisher()),
           Clock.systemUTC(),
           new CapturingEventPublisher());
     }

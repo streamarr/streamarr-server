@@ -46,6 +46,7 @@ public class PlaybackReportService {
   private final ProfileRepository profileRepository;
   private final PlaybackSessionService playbackSessions;
   private final PlaybackReportRepository playbackReportRepository;
+  private final PlaybackReportNotifications notifications;
   private final Clock clock;
   private final ApplicationEventPublisher events;
 
@@ -61,7 +62,7 @@ public class PlaybackReportService {
     // The lock keeps the Profile until the report is stored. One share of the Profile waits for the
     // other, so a resend finds the first report, and the limit counts it. A Profile that is already
     // gone may not play, so the decision about playback below answers for it.
-    profileRepository.lockById(profileId);
+    profileRepository.lockWhileReferenced(profileId);
     var playback =
         playbackSessions.reportable(
             PlaybackSessionRequest.builder()
@@ -99,13 +100,14 @@ public class PlaybackReportService {
       return Outcome.rejected(new PlaybackReportLimitReached());
     }
 
-    var playbackReportId =
-        playbackReportRepository.save(
-            newReport(command, playback.get())
-                .profileId(profileId)
-                .note(note)
-                .decidedPlayback(DecidedPlaybackCodec.encode(decided.get()))
-                .build());
+    var report =
+        newReport(command, playback.get())
+            .profileId(profileId)
+            .note(note)
+            .decidedPlayback(DecidedPlaybackCodec.encode(decided.get()))
+            .build();
+    var playbackReportId = playbackReportRepository.save(report);
+    notifications.reportShared(playbackReportId, report);
     events.publishEvent(new PlaybackReportsChangedEvent(List.of(playbackReportId)));
     return Outcome.accepted(playbackReportId);
   }

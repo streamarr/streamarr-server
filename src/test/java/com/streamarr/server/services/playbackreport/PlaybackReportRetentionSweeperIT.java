@@ -92,7 +92,7 @@ class PlaybackReportRetentionSweeperIT extends AbstractIntegrationTest {
     var free = shareAt(expired.minusSeconds(1));
 
     transactionTemplate.executeWithoutResult(_ -> {
-      repository.deleteSharedBefore(expired.minusSeconds(60));
+      repository.deleteSharedBefore(expired.minusSeconds(60), 10, BOUND);
 
       assertThat(executor.submit(sweeper::sweep)).succeedsWithin(BOUND);
 
@@ -146,7 +146,7 @@ class PlaybackReportRetentionSweeperIT extends AbstractIntegrationTest {
   /** Starts {@code task} after another server's deletion, which commits once the task waits. */
   private <T> Future<T> whileAnotherServerDeletesOldReports(Callable<T> task) {
     return transactionTemplate.execute(_ -> {
-      repository.deleteSharedBefore(Instant.now().minus(RETENTION));
+      repository.deleteSharedBefore(Instant.now().minus(RETENTION), 10, BOUND);
       return startAndAwaitEndOrLock(task);
     });
   }

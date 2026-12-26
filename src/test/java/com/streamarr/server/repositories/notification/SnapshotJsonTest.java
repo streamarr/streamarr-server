@@ -4,6 +4,10 @@ import static org.assertj.core.api.Assertions.assertThat;
 
 import com.streamarr.server.domain.notification.NotificationKind;
 import com.streamarr.server.domain.notification.NotificationSnapshot;
+import com.streamarr.server.domain.playbackreport.ReportedMedia;
+import com.streamarr.server.domain.playbackreport.ReportedMedia.EpisodePlace;
+import com.streamarr.server.services.events.notification.PlaybackReportNotificationKinds;
+import com.streamarr.server.services.events.notification.PlaybackReportSharedSnapshot;
 import com.streamarr.server.services.events.notification.ProfileManagementNotificationKinds;
 import com.streamarr.server.services.events.notification.ProfileManagementRemovedSnapshot;
 import com.streamarr.server.services.events.notification.ProfileManagerInvitationAnswer;
@@ -36,6 +40,7 @@ import org.junit.jupiter.params.provider.MethodSource;
 class SnapshotJsonTest {
 
   private static final String NAME = "Kai \"Junior\" Ølund";
+  private static final String TITLE = "The \"Last\" Tide";
   private static final String HOUSEHOLD_NAME = "The \"Åse\" Household";
 
   private static final Map<NotificationKind, List<NotificationSnapshot>> SAMPLES =
@@ -69,6 +74,14 @@ class SnapshotJsonTest {
                   NAME, ProfileManagerInvitationAnswer.ACCEPTED)),
           ProfileManagementNotificationKinds.PROFILE_MANAGEMENT_REMOVED,
           List.of(new ProfileManagementRemovedSnapshot(NAME)),
+          PlaybackReportNotificationKinds.PLAYBACK_REPORT_SHARED,
+          List.of(
+              new PlaybackReportSharedSnapshot(NAME, Optional.empty()),
+              new PlaybackReportSharedSnapshot(
+                  NAME, Optional.of(new ReportedMedia(TITLE, Optional.empty()))),
+              new PlaybackReportSharedSnapshot(
+                  NAME,
+                  Optional.of(new ReportedMedia(TITLE, Optional.of(new EpisodePlace(2, 5)))))),
           SpecifiedOnlyNotificationKinds.SCAN_OR_REFRESH_FINISHED,
           List.of(
               ScanOrRefreshFinishedSnapshot.builder()
@@ -87,6 +100,7 @@ class SnapshotJsonTest {
     return Stream.of(
             SharingNotificationKinds.ALL,
             ProfileManagementNotificationKinds.ALL,
+            PlaybackReportNotificationKinds.ALL,
             SpecifiedOnlyNotificationKinds.ALL)
         .flatMap(List::stream)
         .flatMap(kind ->

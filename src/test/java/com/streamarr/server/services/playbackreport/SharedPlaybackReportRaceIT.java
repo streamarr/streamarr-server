@@ -11,28 +11,39 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.awaitility.Awaitility.await;
 
 import com.streamarr.server.AbstractIntegrationTest;
+import com.streamarr.server.domain.auth.Profile;
 import com.streamarr.server.domain.media.MediaFile;
 import com.streamarr.server.domain.media.MediaFileStatus;
+import com.streamarr.server.domain.notification.RecipientReference;
 import com.streamarr.server.exceptions.AuthenticationRequiredException;
 import com.streamarr.server.fakes.CapturingEventPublisher;
 import com.streamarr.server.fakes.FakeAuthorizationService;
 import com.streamarr.server.fakes.FakeCreatingStreamingService;
 import com.streamarr.server.fakes.FakePlaybackAuthorityGate;
 import com.streamarr.server.fixtures.LibraryFixtureCreator;
+import com.streamarr.server.fixtures.ProfileFixture;
 import com.streamarr.server.repositories.LibraryRepository;
 import com.streamarr.server.repositories.auth.ProfileRepository;
+import com.streamarr.server.repositories.auth.UserAccountRepository;
 import com.streamarr.server.repositories.media.MediaFileRepository;
 import com.streamarr.server.repositories.playbackreport.PlaybackReportRepository;
 import com.streamarr.server.services.auth.AuthenticatedIdentity;
+import com.streamarr.server.services.events.notification.TellNotificationEvent;
+import com.streamarr.server.services.identity.AccountLifecycleService;
+import com.streamarr.server.services.identity.ProfileManagerAdministrationService;
 import com.streamarr.server.services.mutation.Outcome;
 import com.streamarr.server.services.playbackreport.SharePlaybackReportRejection.PlaybackReportLimitReached;
 import com.streamarr.server.services.streaming.PlaybackAuthorityGate;
 import com.streamarr.server.services.streaming.playbacksession.PlaybackSessionService;
 import com.streamarr.server.support.AuthTestSupport;
+import com.streamarr.server.support.PostgresLockTestSupport.RowLockTarget;
+import com.streamarr.server.support.ProfileCastSupport;
 import com.streamarr.server.support.TestFixtureWork;
+import com.streamarr.server.support.WriterRace;
 import java.sql.SQLException;
 import java.time.Clock;
 import java.time.Duration;
+import java.util.Comparator;
 import java.util.Optional;
 import java.util.UUID;
 import java.util.concurrent.Callable;
@@ -42,6 +53,7 @@ import java.util.concurrent.Executors;
 import java.util.concurrent.Future;
 import java.util.concurrent.atomic.AtomicReference;
 import java.util.stream.IntStream;
+import java.util.stream.Stream;
 import javax.sql.DataSource;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
@@ -65,6 +77,7 @@ class SharedPlaybackReportRaceIT extends AbstractIntegrationTest {
 
   @Autowired private PlaybackReportRepository repository;
   @Autowired private ProfileRepository profileRepository;
+  @Autowired private UserAccountRepository userAccountRepository;
   @Autowired private LibraryRepository libraryRepository;
   @Autowired private MediaFileRepository mediaFileRepository;
   @Autowired private PlatformTransactionManager transactionManager;
@@ -73,10 +86,14 @@ class SharedPlaybackReportRaceIT extends AbstractIntegrationTest {
   @Autowired private JdbcTemplate jdbcTemplate;
   @Autowired private DataSource dataSource;
   @Autowired private AuthTestSupport auth;
+  @Autowired private ProfileCastSupport cast;
+  @Autowired private AccountLifecycleService accountLifecycle;
+  @Autowired private ProfileManagerAdministrationService profileManagement;
 
   // Its check runs between the read of the Profile and the insert of the report.
   private final FakePlaybackAuthorityGate authorityGate = new FakePlaybackAuthorityGate();
   private final ExecutorService executor = TestFixtureWork.newExecutorRunningAsTestFixtureActor();
+  private final CapturingEventPublisher notificationEvents = new CapturingEventPublisher();
   private AuthTestSupport.TestIdentity viewer;
   private MediaFile mediaFile;
   private PlaybackReportService service;
@@ -102,6 +119,8 @@ class SharedPlaybackReportRaceIT extends AbstractIntegrationTest {
                 profileRepository,
                 playbackSessions,
                 repository,
+                new PlaybackReportNotifications(
+                    userAccountRepository, profileRepository, repository, notificationEvents),
                 Clock.systemUTC(),
                 new CapturingEventPublisher()));
     command = commandFor(playbackSessions, identity);
@@ -175,6 +194,63 @@ class SharedPlaybackReportRaceIT extends AbstractIntegrationTest {
 
     assertThat(second.get()).succeedsWithin(BOUND);
     assertThat(rejectionOf(second.get().get())).isEqualTo(new PlaybackReportLimitReached());
+  }
+
+  // The deleted Account's invitation refers to the Profile, so its deletion checks the Profile.
+  @Test
+  @DisplayName(
+      "Should let a ServerAdmin that was invited to manage the Profile delete their Account while it"
+          + " shares a report")
+  void shouldLetAServerAdminInvitedToManageTheProfileDeleteTheirAccountWhileItSharesAReport()
+      throws Exception {
+    var robin = cast.profileManagedBy(viewer, ProfileFixture.defaultProfileBuilder());
+    var admins =
+        Stream.of(serverAdminBeside(viewer), serverAdminBeside(viewer))
+            .sorted(Comparator.comparing(admin -> admin.account().getId().toString()))
+            .toList();
+    var staying = admins.getFirst();
+    var leaving = admins.getLast();
+    invite(robin, leaving);
+    viewer = auth.signInAgain(viewer.toBuilder().profile(robin).build());
+    startPlaybackUnder(authorityGate);
+
+    var ended =
+        WriterRace.<Outcome<?, ?>, Outcome<?, ?>>builder()
+            .jdbc(jdbcTemplate)
+            .heldRow(
+                RowLockTarget.builder()
+                    .dataSource(dataSource)
+                    .table("user_account")
+                    .rowId(staying.account().getId())
+                    .build())
+            .first(this::share)
+            .second(() -> accountLifecycle.deleteMyAccount(auth.freshIdentityOf(leaving), "DELETE"))
+            .secondFinishesWithoutWaiting(true)
+            .build()
+            .run();
+
+    assertThat(ended.first()).succeedsWithin(BOUND).isInstanceOf(Outcome.Accepted.class);
+    assertThat(ended.second()).succeedsWithin(BOUND).isInstanceOf(Outcome.Accepted.class);
+    assertThat(notificationEvents.getEventsOfType(TellNotificationEvent.class))
+        .singleElement()
+        .satisfies(told ->
+            assertThat(told.recipients())
+                .contains(RecipientReference.account(staying.account().getId()))
+                .doesNotContain(RecipientReference.account(leaving.account().getId())));
+  }
+
+  private void invite(Profile profile, AuthTestSupport.TestIdentity invited) {
+    var invitation =
+        profileManagement.inviteProfileManager(
+            auth.identityOf(viewer), profile.getId(), invited.account().getEmail());
+    assertThat(invitation).isInstanceOf(Outcome.Accepted.class);
+  }
+
+  private AuthTestSupport.TestIdentity serverAdminBeside(AuthTestSupport.TestIdentity householdOf) {
+    var member = auth.createHouseholdMemberIdentity(householdOf);
+    transactionTemplate.executeWithoutResult(_ ->
+        assertThat(userAccountRepository.tryGrantServerAdmin(member.account().getId())).isTrue());
+    return member;
   }
 
   private Outcome<UUID, SharePlaybackReportRejection> share() {

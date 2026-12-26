@@ -29,6 +29,12 @@ class FakeUserAccountRepositoryTest implements UserAccountRepositoryContract {
   }
 
   @Override
+  public UserAccount createServerAdmin(boolean enabled) {
+    return repository.save(
+        AccountFixture.defaultAccountBuilder().serverAdmin(true).enabled(enabled).build());
+  }
+
+  @Override
   public UserAccount createHouseholdMemberBeside(UserAccount account) {
     return repository.save(
         AccountFixture.defaultAccountBuilder()

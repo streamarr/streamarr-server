@@ -210,6 +210,36 @@ type ProfileManagementRemovedNotification implements Notification {
     profileName: String!
 }
 
+"""
+A viewer shared a playback report (ADR 0088). Recipients: the ServerAdmins when the report was
+shared, except the Account whose Personal Profile shared it. When the server deletes the report, 30
+days after it was shared or together with its Profile, it dismisses the Notification. That another
+ServerAdmin reads the report changes nothing here.
+"""
+type PlaybackReportSharedNotification implements Notification {
+    id: ID!
+    message: String!
+    createdAt: String!
+    latestEventAt: String!
+    unread: Boolean!
+    """
+    The id of the playback report, for playbackReport(id:). That query keeps to its own read rule: it
+    answers FORBIDDEN once the recipient is no ServerAdmin any more.
+    """
+    playbackReportId: ID!
+    "The Profile's name when it shared the report. A later rename does not change it."
+    profileName: String!
+    """
+    The title of the movie, or of the episode's series, when the report was shared. A later change does
+    not change it. Null when the media file had no matched movie or episode with a title.
+    """
+    mediaTitle: String
+    "The number of the episode's season. Null for a movie, and when mediaTitle is null."
+    seasonNumber: Int
+    "The episode's number in its season. Null exactly when seasonNumber is null."
+    episodeNumber: Int
+}
+
 enum ProfileManagerInvitationAnswer {
     ACCEPTED
     DECLINED

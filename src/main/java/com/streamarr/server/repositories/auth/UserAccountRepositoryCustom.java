@@ -70,6 +70,13 @@ public interface UserAccountRepositoryCustom {
   Set<UUID> lockHouseholdAdminIds(UUID householdId);
 
   /**
+   * The ids of the ServerAdmins, enabled or not, except the Account whose Personal Profile this is.
+   * They are held with a shared row lock in id order until the surrounding transaction ends, so
+   * none of them loses the role or is deleted before the write that decided from them commits.
+   */
+  Set<UUID> lockServerAdminIdsExceptOwnerOf(UUID personalProfileId);
+
+  /**
    * The Account that manages the Profile itself because the Profile is its unrestricted Personal
    * Profile, with that Account's and the Profile's rows held by a shared lock until the surrounding
    * transaction ends. Empty when no Account manages the Profile itself.

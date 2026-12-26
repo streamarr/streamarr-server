@@ -108,6 +108,11 @@ public class ProfileRepositoryCustomImpl implements ProfileRepositoryCustom {
   }
 
   @Override
+  public void lockWhileReferenced(UUID profileId) {
+    dsl.select(PROFILE.ID).from(PROFILE).where(PROFILE.ID.eq(profileId)).forNoKeyUpdate().execute();
+  }
+
+  @Override
   public void lockHomeProfilesWithPersonalProfilesOf(UUID householdId, List<UUID> accountIds) {
     lockInOrder(PROFILE.HOUSEHOLD_ID.eq(householdId).or(personalProfileOf(accountIds)));
   }
