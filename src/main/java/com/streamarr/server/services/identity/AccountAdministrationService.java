@@ -183,11 +183,10 @@ public class AccountAdministrationService {
   }
 
   // The demotion holds the Account's row: a share request that read the role before has committed
-  // its Notification request, and one that reads it later no longer tells the Account. The copy
-  // loaded before the demotion may name a Household that the Account has since left.
+  // its Notification request, and one that reads it later no longer tells the Account.
   private void dismissRequestsOfFormerHouseholdAdmin(UUID accountId, Instant now) {
     userAccountRepository
-        .findByIdAndReloadFromDatabase(accountId)
+        .findById(accountId)
         .ifPresent(account ->
             notificationDismissals.householdAdminRoleLost(
                 accountId, account.getHouseholdId(), now));
@@ -215,27 +214,23 @@ public class AccountAdministrationService {
       return Outcome.rejected(refusal.get());
     }
 
-    var target = userAccountRepository.findById(accountId);
-    if (target.isEmpty()) {
+    var changed = plan.transition().getAsBoolean();
+    if (changed) {
+      plan.runAfterTransition();
+    }
+
+    // Read only now, also when nothing changed: while this request waited for the row, an identical
+    // one may have made the change, a transfer moved the Account, or a deletion removed it.
+    var account = userAccountRepository.findById(accountId);
+    if (account.isEmpty()) {
       return Outcome.rejected(plan.notFound().get());
     }
 
-    var targetAccount = target.orElseThrow();
-    if (plan.transition().getAsBoolean()) {
-      applySuccessfulTransition(identity, plan, targetAccount);
+    if (changed && plan.isAudited()) {
+      securityAuditEventRepository.append(auditEntry(identity, plan, account.orElseThrow()));
     }
 
-    return Outcome.accepted(targetAccount);
-  }
-
-  private <R> void applySuccessfulTransition(
-      AuthenticatedIdentity identity, TransitionPlan<R> plan, UserAccount target) {
-    plan.runAfterTransition();
-    if (plan.isAudited()) {
-      securityAuditEventRepository.append(auditEntry(identity, plan, target));
-    }
-
-    userAccountRepository.refresh(target);
+    return Outcome.accepted(account.orElseThrow());
   }
 
   /** Converts policy denial to forbidden only when the Account is visible; otherwise not-found. */

@@ -57,7 +57,7 @@ A refused caller gets a `next` message with an error code, then `complete`.
 `profileShareChanged` needs no selected Profile.
 It refuses a device-bound session and a disabled Account with `FORBIDDEN`, and it decides again for each change, as <<Profile shares>> describes.
 `notificationsChanged` needs no selected Profile either.
-It refuses a device-bound session and a disabled Account with `FORBIDDEN`, once, when it opens, as <<Notifications>> describes.
+It refuses a device-bound session and a disabled Account with `FORBIDDEN`, and it decides again before each change, as <<Notifications>> describes.
 Other fields require a selected Profile.
 The playback fields check permission to play, and library and watch-state fields check ViewProfileActivity.
 `AUTHORIZATION_UNAVAILABLE` means the server could not decide; retry later.
@@ -125,7 +125,7 @@ A client stops and reports these codes instead of reconnecting.
 |The field needs a selected Profile, and the access token has none. The operation ends.
 
 |`FORBIDDEN`
-|The caller may not subscribe to the field. The operation ends. A `profileShareChanged` operation can also end this way at a later change, in an `error` message.
+|The caller may not subscribe to the field. The operation ends. A `profileShareChanged` or `notificationsChanged` operation can also end this way at a later change, in an `error` message.
 
 |`AUTHENTICATION_REQUIRED`
 |The caller may no longer play. The operation ends.
@@ -496,13 +496,14 @@ A dismissed Notification arrives as a `RemovedFromList`.
 An Account session may subscribe, with or without a selected Profile.
 The Account comes from the access token that opened the socket, and no argument names it.
 A device-bound session gets `FORBIDDEN`, and so does a disabled Account.
-The server decides this once, when the field opens.
+The server decides this when the field opens and again before each change.
 
 === Who receives a change
 
 A change reaches every open socket of its recipient Account, including the socket of the client that made the change, and no other Account.
 The server reads each change from the Account's own Notifications and decides nothing about them again: a Notification shows what its recipient was told, whatever happened to the recipient's relationships since.
-An Account that is disabled after subscribing keeps receiving changes until its access token expires and the socket closes.
+An Account that is disabled by the time of a change gets `FORBIDDEN` instead of the change, and the operation ends.
+The change is stored all the same.
 
 === What does not arrive
 

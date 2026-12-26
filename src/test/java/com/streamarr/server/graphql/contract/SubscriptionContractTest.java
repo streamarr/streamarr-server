@@ -130,8 +130,17 @@ class SubscriptionContractTest {
     assertThat(descriptionOf(subscriptionField(NOTIFICATIONS_FIELD)))
         .contains("access token that opened the socket")
         .contains("The same access as notifications")
-        .contains("decided once when the field opens")
         .doesNotContain("ViewProfileActivity");
+  }
+
+  @Test
+  @DisplayName(
+      "Should say that a disabled Account ends the operation at a change when the Notifications"
+          + " field is documented")
+  void shouldSayThatADisabledAccountEndsTheOperationWhenTheNotificationsFieldIsDocumented() {
+    assertThat(descriptionOf(subscriptionField(NOTIFICATIONS_FIELD)))
+        .contains("decided when the field opens and again before each change")
+        .contains("an Account that is disabled by then gets FORBIDDEN, and the operation ends");
   }
 
   @Test

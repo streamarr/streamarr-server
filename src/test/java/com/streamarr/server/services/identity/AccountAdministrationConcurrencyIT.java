@@ -2,14 +2,17 @@ package com.streamarr.server.services.identity;
 
 import static com.streamarr.server.jooq.generated.tables.SecurityAuditEvent.SECURITY_AUDIT_EVENT;
 import static com.streamarr.server.jooq.generated.tables.UserAccount.USER_ACCOUNT;
+import static com.streamarr.server.support.PostgresLockTestSupport.awaitWaitersBehind;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.awaitility.Awaitility.await;
 
 import com.streamarr.server.AbstractIntegrationTest;
+import com.streamarr.server.domain.auth.SourceHouseholdAccess;
 import com.streamarr.server.domain.auth.UserAccount;
 import com.streamarr.server.repositories.auth.UserAccountRepository;
 import com.streamarr.server.services.auth.AuthenticatedIdentity;
 import com.streamarr.server.services.auth.TokenScope;
+import com.streamarr.server.services.identity.AccountLifecycleService.TransferAccountCommand;
 import com.streamarr.server.services.mutation.Outcome;
 import com.streamarr.server.support.AuthTestSupport;
 import com.streamarr.server.support.PostgresLockProbe;
@@ -38,6 +41,7 @@ import org.springframework.transaction.support.TransactionTemplate;
 class AccountAdministrationConcurrencyIT extends AbstractIntegrationTest {
 
   @Autowired private AccountAdministrationService accountAdministrationService;
+  @Autowired private AccountLifecycleService accountLifecycleService;
   @Autowired private AuthTestSupport authTestSupport;
   @Autowired private UserAccountRepository userAccountRepository;
   @Autowired private EntityManager entityManager;
@@ -162,8 +166,10 @@ class AccountAdministrationConcurrencyIT extends AbstractIntegrationTest {
               assertThat(hasWaitingUserAccountUpdates(targetLockerBackendPid.get(), 2)).isTrue());
 
       releaseTarget.countDown();
-      assertThat(first.get(10, TimeUnit.SECONDS)).isInstanceOf(Outcome.Accepted.class);
-      assertThat(second.get(10, TimeUnit.SECONDS)).isInstanceOf(Outcome.Accepted.class);
+      assertThat(List.of(first.get(10, TimeUnit.SECONDS), second.get(10, TimeUnit.SECONDS)))
+          .as("the Account in each answer")
+          .extracting(answer -> answer.fold(UserAccount::isServerAdmin, _ -> false))
+          .containsExactly(true, true);
       targetLock.get(10, TimeUnit.SECONDS);
     } finally {
       releaseTarget.countDown();
@@ -185,6 +191,105 @@ class AccountAdministrationConcurrencyIT extends AbstractIntegrationTest {
           assertThat(audit.getActorAccountId()).isEqualTo(actor.account().getId());
           assertThat(audit.getResources().data()).contains(target.account().getId().toString());
         });
+  }
+
+  @Test
+  @DisplayName("Should answer Account not found when a deletion commits while the change waits")
+  void shouldAnswerAccountNotFoundWhenADeletionCommitsWhileTheChangeWaits() throws Exception {
+    var target = authTestSupport.createIdentity();
+    var actor = identity(authTestSupport.createAdminIdentity());
+    var deleted = new CountDownLatch(1);
+    var releaseDeletion = new CountDownLatch(1);
+    var deletionBackendPid = new AtomicInteger();
+    var lockProbe = new PostgresLockProbe(entityManager, jdbcTemplate);
+
+    try (var executor = TestFixtureWork.newExecutorRunningAsTestFixtureActor()) {
+      var deletion =
+          executor.submit(() ->
+              transactionTemplate.executeWithoutResult(_ -> {
+                deletionBackendPid.set(lockProbe.currentBackendPid());
+                authTestSupport.deleteIdentity(target);
+                deleted.countDown();
+                awaitLatch(releaseDeletion, "The grant did not reach the target row");
+              }));
+      assertThat(deleted.await(10, TimeUnit.SECONDS)).isTrue();
+
+      var grant =
+          executor.submit(() ->
+              accountAdministrationService.grantServerAdmin(
+                  authenticatedIdentity(actor), target.account().getId(), "late"));
+      awaitWaitersBehind(jdbcTemplate, deletionBackendPid.get(), 1);
+
+      releaseDeletion.countDown();
+      deletion.get(10, TimeUnit.SECONDS);
+      assertThat(grant.get(10, TimeUnit.SECONDS))
+          .isEqualTo(Outcome.rejected(new AdministrationRejections.AccountNotFound()));
+    } finally {
+      releaseDeletion.countDown();
+    }
+  }
+
+  @Test
+  @DisplayName(
+      "Should name the new Household in the audit when a transfer commits while the change waits")
+  void shouldNameTheNewHouseholdInTheAuditWhenATransferCommitsWhileTheChangeWaits()
+      throws Exception {
+    var actor = identity(authTestSupport.createAdminIdentity());
+    var destination = identity(authTestSupport.createIdentity());
+    var target =
+        identity(
+            authTestSupport.createHouseholdMemberIdentity(
+                identity(authTestSupport.createIdentity())));
+    var targetId = target.account().getId();
+    var targetLocked = new CountDownLatch(1);
+    var releaseTarget = new CountDownLatch(1);
+    var lockerBackendPid = new AtomicInteger();
+    var targetLockPlan =
+        TargetLockPlan.builder()
+            .target(target)
+            .locked(targetLocked)
+            .release(releaseTarget)
+            .backendPid(lockerBackendPid)
+            .lockProbe(new PostgresLockProbe(entityManager, jdbcTemplate))
+            .build();
+
+    try (var executor = TestFixtureWork.newExecutorRunningAsTestFixtureActor()) {
+      var targetLock = executor.submit(() -> lockTarget(targetLockPlan));
+      assertThat(targetLocked.await(10, TimeUnit.SECONDS)).isTrue();
+      var transfer =
+          executor.submit(() ->
+              accountLifecycleService.transferAccount(
+                  authenticatedIdentity(actor),
+                  TransferAccountCommand.builder()
+                      .accountId(targetId)
+                      .destinationHouseholdId(destination.household().getId())
+                      .sourceHouseholdAccess(SourceHouseholdAccess.KEEP_AS_VISITOR)
+                      .reason("moves")
+                      .build()));
+      awaitWaitersBehind(jdbcTemplate, lockerBackendPid.get(), 1);
+      var grant =
+          executor.submit(() ->
+              accountAdministrationService.grantServerAdmin(
+                  authenticatedIdentity(actor), targetId, "helps"));
+      awaitWaitersBehind(jdbcTemplate, lockerBackendPid.get(), 2);
+
+      releaseTarget.countDown();
+      targetLock.get(10, TimeUnit.SECONDS);
+      assertThat(transfer.get(10, TimeUnit.SECONDS)).isInstanceOf(Outcome.Accepted.class);
+      assertThat(grant.get(10, TimeUnit.SECONDS)).isInstanceOf(Outcome.Accepted.class);
+    } finally {
+      releaseTarget.countDown();
+    }
+
+    assertThat(
+            dsl.selectFrom(SECURITY_AUDIT_EVENT)
+                .where(SECURITY_AUDIT_EVENT.OPERATION.eq("grantServerAdmin"))
+                .and(SECURITY_AUDIT_EVENT.ACTOR_ACCOUNT_ID.eq(actor.account().getId()))
+                .fetch())
+        .singleElement()
+        .extracting(audit -> audit.getResources().data())
+        .asString()
+        .contains(destination.household().getId().toString());
   }
 
   private Void lockTarget(TargetLockPlan plan) {

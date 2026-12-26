@@ -36,6 +36,7 @@ import com.streamarr.server.services.auth.ProfileShareLifecycle;
 import com.streamarr.server.services.authorization.AuthorizationUnit;
 import com.streamarr.server.services.authorization.Decision;
 import com.streamarr.server.services.authorization.Intent;
+import com.streamarr.server.services.events.notification.TellNotificationEvent;
 import com.streamarr.server.services.mutation.ConstraintViolationTranslator;
 import com.streamarr.server.services.mutation.MutationTransactions;
 import com.streamarr.server.services.mutation.Outcome;
@@ -70,6 +71,7 @@ class ProfileManagerAdministrationServiceTest {
   private final FakeSecurityAuditEventRepository audit = new FakeSecurityAuditEventRepository();
   private final FakeCredentialAttemptRepository credentialAttempts =
       new FakeCredentialAttemptRepository();
+  private final CapturingEventPublisher managementNews = new CapturingEventPublisher();
   private final Clock clock = Clock.fixed(NOW, ZoneOffset.UTC);
   private final FakeAuthorizationService authorization =
       new FakeAuthorizationService(AuthenticatedIdentityFixture.accountScopedBuilder().build());
@@ -100,7 +102,7 @@ class ProfileManagerAdministrationServiceTest {
         new LeavingManagerProposals(
             new ProfileManagerInvitationLifecycle(invitations, new CapturingEventPublisher()),
             new ProfileShareLifecycle(shares, new CapturingEventPublisher())),
-        new ProfileManagementNotifications(profiles, new CapturingEventPublisher()),
+        new ProfileManagementNotifications(profiles, managementNews),
         audit,
         new OpaqueOneTimeCodes(),
         credentialAttempts.gate(clock),
@@ -667,6 +669,35 @@ class ProfileManagerAdministrationServiceTest {
   }
 
   @Test
+  @DisplayName(
+      "Should refuse an override grant as already a manager when the Profile is the Account's own")
+  void shouldRefuseAnOverrideGrantAsAlreadyAManagerWhenTheProfileIsTheAccountsOwn() {
+    var ownProfileId = recipient.getPersonalProfileId();
+
+    assertThat(
+            rejectionOf(
+                service.administrativelyGrantProfileManager(
+                    identity(), ownProfileId, recipient.getId(), "support")))
+        .isInstanceOf(ManagerRejections.AlreadyManager.class);
+    assertThat(managers.existsByAccountIdAndProfileId(recipient.getId(), ownProfileId)).isFalse();
+    assertThat(audit.entries()).isEmpty();
+  }
+
+  @Test
+  @DisplayName(
+      "Should refuse an override grant as ineligible when the Account's own Profile is restricted")
+  void shouldRefuseAnOverrideGrantAsIneligibleWhenTheAccountsOwnProfileIsRestricted() {
+    var ownProfileId = recipient.getPersonalProfileId();
+    profiles.findById(ownProfileId).orElseThrow().setMaximumAllowedRatingAge(12);
+
+    assertThat(
+            rejectionOf(
+                service.administrativelyGrantProfileManager(
+                    identity(), ownProfileId, recipient.getId(), "support")))
+        .isInstanceOf(ManagerRejections.RecipientNotEligible.class);
+  }
+
+  @Test
   @DisplayName("Should invalidate the redundant invitation when an override grant succeeds once")
   void shouldInvalidateRedundantInvitationWhenOverrideGrantSucceedsOnce() {
     var issued =
@@ -755,6 +786,58 @@ class ProfileManagerAdministrationServiceTest {
 
     assertThat(rejectionOf(service.relinquishProfileManagement(identity(), orphan.getId())))
         .isInstanceOf(ManagerRejections.ManagementAlreadyRemoved.class);
+  }
+
+  @Test
+  @DisplayName("Should keep what an Account sent when it gives up a grant for its own Profile")
+  void shouldKeepWhatAnAccountSentWhenItGivesUpAGrantForItsOwnProfile() {
+    var shareRequest = shareRequestWithAGrantForTheOwnProfileOf(inviter);
+    var invitation =
+        invitations.save(
+            pendingInvitation(inviter.getPersonalProfileId(), UUID.randomUUID(), inviter.getId()));
+
+    var relinquished =
+        service.relinquishProfileManagement(identity(), inviter.getPersonalProfileId());
+
+    assertThat(relinquished).isInstanceOf(Outcome.Accepted.class);
+    assertThat(
+            managers.existsByAccountIdAndProfileId(inviter.getId(), inviter.getPersonalProfileId()))
+        .isFalse();
+    assertThat(shares.findById(shareRequest.getId()).orElseThrow().getStatus())
+        .isEqualTo(ProfileShareStatus.PENDING);
+    assertThat(invitations.findById(invitation.getId()).orElseThrow().getStatus())
+        .isEqualTo(ProfileManagerInvitationStatus.PENDING);
+  }
+
+  @Test
+  @DisplayName(
+      "Should keep what an Account sent and tell nobody when a ServerAdmin removes its grant for"
+          + " its own Profile")
+  void shouldKeepWhatAnAccountSentAndTellNobodyWhenAServerAdminRemovesItsGrantForItsOwnProfile() {
+    var shareRequest = shareRequestWithAGrantForTheOwnProfileOf(recipient);
+    var invitation =
+        invitations.save(
+            pendingInvitation(
+                recipient.getPersonalProfileId(), UUID.randomUUID(), recipient.getId()));
+
+    var removed =
+        service.administrativelyRemoveProfileManager(
+            identity(), recipient.getPersonalProfileId(), recipient.getId(), "tidies up");
+
+    assertThat(removed).isInstanceOf(Outcome.Accepted.class);
+    assertThat(
+            managers.existsByAccountIdAndProfileId(
+                recipient.getId(), recipient.getPersonalProfileId()))
+        .isFalse();
+    assertThat(shares.findById(shareRequest.getId()).orElseThrow().getStatus())
+        .isEqualTo(ProfileShareStatus.PENDING);
+    assertThat(invitations.findById(invitation.getId()).orElseThrow().getStatus())
+        .isEqualTo(ProfileManagerInvitationStatus.PENDING);
+    assertThat(managementNews.getEventsOfType(TellNotificationEvent.class)).isEmpty();
+    assertThat(audit.entries())
+        .singleElement()
+        .satisfies(entry ->
+            assertThat(entry.operation()).isEqualTo("administrativelyRemoveProfileManager"));
   }
 
   @Test
@@ -974,6 +1057,22 @@ class ProfileManagerAdministrationServiceTest {
     profiles.save(
         ProfileFixture.defaultProfileBuilder().id(account.getPersonalProfileId()).build());
     return account;
+  }
+
+  /**
+   * The share request that the Account sent for its Personal Profile, which it also has a grant
+   * for.
+   */
+  private ProfileHouseholdShare shareRequestWithAGrantForTheOwnProfileOf(UserAccount account) {
+    managers.tryGrantDirectManagement(account.getId(), account.getPersonalProfileId());
+    return shares.save(
+        ProfileHouseholdShare.builder()
+            .profileId(account.getPersonalProfileId())
+            .householdId(UUID.randomUUID())
+            .status(ProfileShareStatus.PENDING)
+            .requestedByAccountId(account.getId())
+            .expiresAt(NOW.plusSeconds(3600))
+            .build());
   }
 
   private static PageRequest paginationOptions() {

@@ -489,8 +489,11 @@ public class ProfileAdministrationService {
           invalidateProposalsWhenRestricted(profileId, transition);
 
           // The decision above JPA-loaded this row in this transaction; re-read past the
-          // first-level cache or the payload would show the pre-transition state.
-          return profileRepository.findByIdAndReloadFromDatabase(profileId).orElseThrow();
+          // first-level cache or the payload, and the decisions about the Profile's share requests,
+          // would show the pre-transition state.
+          var changed = profileRepository.findByIdAndReloadFromDatabase(profileId).orElseThrow();
+          withdrawShareRequestsWhenSelfManaged(changed);
+          return changed;
         },
         constraint ->
             switch (constraint) {
@@ -527,6 +530,42 @@ public class ProfileAdministrationService {
     managerInvitationLifecycle.invalidatePendingForItsAccount(
         restrictedAccountId, "recipient became ineligible", now);
     leavingManagerProposals.withdraw(personalProfileId, restrictedAccountId, now);
+  }
+
+  /**
+   * An unrestricted Personal Profile is self-managed, and only its own Account or a ServerAdmin
+   * sends a share request for it (ADR 0024). One that a manager sent while the Profile was
+   * restricted could no longer be accepted, so it stops waiting.
+   */
+  private void withdrawShareRequestsWhenSelfManaged(Profile profile) {
+    if (profile.isRestricted()) {
+      return;
+    }
+
+    // Every sender is checked before the first share request is withdrawn, because a check locks
+    // Accounts, which come before shares in the lock order.
+    var withdrawn =
+        shareRepository
+            .findByProfileIdAndStatus(profile.getId(), ProfileShareStatus.PENDING)
+            .stream()
+            .filter(shareRequest -> !requesterMayStillSend(shareRequest))
+            .toList();
+
+    // A check can wait for an Account. A share request whose time ran out meanwhile has expired,
+    // and nobody withdrew it, so the clock is read again for each one.
+    withdrawn.forEach(shareRequest ->
+        shareLifecycle.tryInvalidatePending(
+            shareRequest.getId(),
+            ProfileShareLifecycle.REQUESTER_NO_LONGER_AUTHORIZED,
+            clock.instant()));
+  }
+
+  private boolean requesterMayStillSend(ProfileHouseholdShare shareRequest) {
+    var requesterId = shareRequest.getRequestedByAccountId();
+    return requesterId != null
+        && AuthorizationService.allows(
+            authorizationService.decideForAccount(
+                requesterId, new Intent.RequestProfileShare(shareRequest.getProfileId())));
   }
 
   private ProfilePolicyTransition decideTransition(

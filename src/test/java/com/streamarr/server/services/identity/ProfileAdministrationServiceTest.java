@@ -10,10 +10,12 @@ import com.streamarr.server.domain.auth.ChangedShare;
 import com.streamarr.server.domain.auth.Household;
 import com.streamarr.server.domain.auth.HouseholdRole;
 import com.streamarr.server.domain.auth.Profile;
+import com.streamarr.server.domain.auth.ProfileHouseholdShare;
 import com.streamarr.server.domain.auth.ProfileKind;
 import com.streamarr.server.domain.auth.ProfileManagerInvitation;
 import com.streamarr.server.domain.auth.ProfileManagerInvitationStatus;
 import com.streamarr.server.domain.auth.ProfilePolicyTarget;
+import com.streamarr.server.domain.auth.ProfileShareStatus;
 import com.streamarr.server.exceptions.AuthorizationUnavailableException;
 import com.streamarr.server.fakes.CapturingEventPublisher;
 import com.streamarr.server.fakes.FakeAccountInvitationRepository;
@@ -31,6 +33,7 @@ import com.streamarr.server.fakes.FakeSecurityAuditEventRepository;
 import com.streamarr.server.fakes.FakeSeriesRepository;
 import com.streamarr.server.fakes.FakeTransactionManager;
 import com.streamarr.server.fakes.FakeUserAccountRepository;
+import com.streamarr.server.fakes.MutableClock;
 import com.streamarr.server.fixtures.AccountFixture;
 import com.streamarr.server.fixtures.AuthenticatedIdentityFixture;
 import com.streamarr.server.fixtures.HouseholdFixture;
@@ -50,11 +53,12 @@ import com.streamarr.server.services.mutation.ConstraintViolationTranslator;
 import com.streamarr.server.services.mutation.MutationTransactions;
 import com.streamarr.server.services.mutation.Outcome;
 import java.sql.SQLException;
-import java.time.Clock;
+import java.time.Duration;
 import java.time.Instant;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.UUID;
+import java.util.concurrent.atomic.AtomicReference;
 import org.hibernate.exception.ConstraintViolationException;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
@@ -99,6 +103,7 @@ class ProfileAdministrationServiceTest {
       new FakeAuthorizationService(AuthenticatedIdentityFixture.accountScopedBuilder().build());
   private final RecordingEncoder encoder = new RecordingEncoder();
   private final FakeTransactionManager transactionManager = new FakeTransactionManager();
+  private final MutableClock clock = new MutableClock(new AtomicReference<>(Instant.now()));
 
   private final ProfileAdministrationService service =
       new ProfileAdministrationService(
@@ -122,7 +127,7 @@ class ProfileAdministrationServiceTest {
           languagePreferences,
           new ProfilePinHasher(encoder),
           new MutationTransactions(transactionManager, new ConstraintViolationTranslator()),
-          Clock.systemUTC());
+          clock);
 
   private Household household;
 
@@ -473,6 +478,81 @@ class ProfileAdministrationServiceTest {
     assertThat(outcome).isInstanceOf(Outcome.Accepted.class);
     assertThat(profiles.findById(profile.getId()).orElseThrow().getMaximumAllowedRatingAge())
         .isEqualTo(12);
+  }
+
+  @Test
+  @DisplayName(
+      "Should leave a share request to the expiry sweep when it expires while its sender is checked")
+  void shouldLeaveAShareRequestToTheExpirySweepWhenItExpiresWhileItsSenderIsChecked() {
+    var profile = profileWithAContentCeiling();
+    var shareRequest = waitingShareRequestFor(profile);
+    allowLiftingTheLastRestriction();
+    authorization.decideForAccountWith(_ -> {
+      clock.advance(Duration.ofHours(1));
+      return new Decision.Denied<>(Decision.DenialReason.POLICY);
+    });
+
+    var outcome = service.removeProfileContentCeiling(identity(), profile.getId());
+
+    assertThat(outcome).isInstanceOf(Outcome.Accepted.class);
+    var stored = shares.findById(shareRequest.getId()).orElseThrow();
+    assertThat(stored.getStatus()).isEqualTo(ProfileShareStatus.PENDING);
+    assertThat(stored.statusAt(clock.instant())).isEqualTo(ProfileShareStatus.EXPIRED);
+  }
+
+  @Test
+  @DisplayName(
+      "Should fail the change and withdraw no share request when a sender cannot be checked")
+  void shouldFailTheChangeAndWithdrawNoShareRequestWhenASenderCannotBeChecked() {
+    var profile = profileWithAContentCeiling();
+    var shareRequest = waitingShareRequestFor(profile);
+    allowLiftingTheLastRestriction();
+    authorization.decideForAccountWith(
+        _ -> new Decision.Failed<>(Decision.FailureCause.ENGINE_FAILURE));
+    var identity = identity();
+    var profileId = profile.getId();
+
+    assertThatThrownBy(() -> service.removeProfileContentCeiling(identity, profileId))
+        .isInstanceOf(AuthorizationUnavailableException.class);
+
+    assertThat(transactionManager.rollbacks()).isEqualTo(1);
+    assertThat(shares.findById(shareRequest.getId()).orElseThrow().getStatus())
+        .isEqualTo(ProfileShareStatus.PENDING);
+  }
+
+  @Test
+  @DisplayName("Should withdraw a share request without a sender when the Profile is unrestricted")
+  void shouldWithdrawAShareRequestWithoutASenderWhenTheProfileIsUnrestricted() {
+    var profile = profileWithAContentCeiling();
+    var shareRequest = waitingShareRequestFor(profile);
+    shareRequest.setRequestedByAccountId(null);
+    shares.save(shareRequest);
+    allowLiftingTheLastRestriction();
+
+    var outcome = service.removeProfileContentCeiling(identity(), profile.getId());
+
+    assertThat(outcome).isInstanceOf(Outcome.Accepted.class);
+    assertThat(shares.findById(shareRequest.getId()).orElseThrow().getStatus())
+        .isEqualTo(ProfileShareStatus.INVALIDATED);
+  }
+
+  @Test
+  @DisplayName("Should check no sender again when the Profile stays restricted")
+  void shouldCheckNoSenderAgainWhenTheProfileStaysRestricted() {
+    var profile = profileWithAContentCeiling();
+    var shareRequest = waitingShareRequestFor(profile);
+    authorization.decidePolicyWith(_ ->
+        new Decision.Allowed<>(
+            new ProfilePolicyTransition(
+                ProfileKind.ADULT, 16, ProfilePolicyTransition.Classification.ORDINARY_EDIT)));
+    authorization.decideForAccountWith(
+        _ -> new Decision.Failed<>(Decision.FailureCause.ENGINE_FAILURE));
+
+    var outcome = service.setProfileContentCeiling(identity(), profile.getId(), 16);
+
+    assertThat(outcome).isInstanceOf(Outcome.Accepted.class);
+    assertThat(shares.findById(shareRequest.getId()).orElseThrow().getStatus())
+        .isEqualTo(ProfileShareStatus.PENDING);
   }
 
   @Test
@@ -1241,6 +1321,34 @@ class ProfileAdministrationServiceTest {
             .changeProfileKind(identity(), profile.getId(), ProfileKind.ADULT));
   }
 
+  private ProfileHouseholdShare waitingShareRequestFor(Profile profile) {
+    return shares.save(
+        ProfileHouseholdShare.builder()
+            .profileId(profile.getId())
+            .householdId(UUID.randomUUID())
+            .status(ProfileShareStatus.PENDING)
+            .requestedByAccountId(UUID.randomUUID())
+            .expiresAt(clock.instant().plus(Duration.ofMinutes(30)))
+            .build());
+  }
+
+  private Profile profileWithAContentCeiling() {
+    return profiles.save(
+        ProfileFixture.defaultProfileBuilder()
+            .householdId(household.getId())
+            .maximumAllowedRatingAge(12)
+            .build());
+  }
+
+  private void allowLiftingTheLastRestriction() {
+    authorization.decidePolicyWith(_ ->
+        new Decision.Allowed<>(
+            new ProfilePolicyTransition(
+                ProfileKind.ADULT,
+                null,
+                ProfilePolicyTransition.Classification.LIFT_FINAL_RESTRICTION)));
+  }
+
   private void allowPolicyTransition() {
     authorization.decidePolicyWith(_ ->
         new Decision.Allowed<>(
@@ -1270,7 +1378,7 @@ class ProfileAdministrationServiceTest {
         languagePreferences,
         new ProfilePinHasher(encoder),
         new MutationTransactions(transactionManager, new ConstraintViolationTranslator()),
-        Clock.systemUTC());
+        clock);
   }
 
   private AuthenticatedIdentity identity() {
