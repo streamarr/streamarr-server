@@ -82,8 +82,9 @@ class FakeLearnedStreamEndRepositoryTest implements LearnedStreamEndRepositoryCo
               return repository.store(changedFileEnd);
             });
 
-    repository.store(endOf(mediaFileId, SNAPSHOT).build());
+    var storedLate = repository.store(endOf(mediaFileId, SNAPSHOT).build());
 
+    assertThat(storedLate).as("the change waits until the late store has finished").isTrue();
     assertThat(change.get().await(BOUND)).isTrue();
     assertThat(repository.findFor(mediaFileId, CHANGED_SNAPSHOT)).containsExactly(changedFileEnd);
   }
