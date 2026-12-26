@@ -128,7 +128,7 @@ class JobAttemptDescriptionsTest {
         .build();
   }
 
-  /** Keeps the descriptions in the order in which the worker gets them. */
+  /** Asks for a description and sends it as one step, as the server does for each worker. */
   private static final class DescribedWorker extends FakeTranscodeExecutor {
 
     private record Received(UUID jobAttemptId, JobAttemptDescription description) {}
@@ -150,9 +150,11 @@ class JobAttemptDescriptionsTest {
     @Override
     public void describe(UUID jobAttemptId, JobAttemptDescriber describer) {
       Optional.ofNullable(beforeNextDescription.getAndSet(null)).ifPresent(Runnable::run);
-      describer
-          .describe(jobAttemptId)
-          .ifPresent(description -> received.add(new Received(jobAttemptId, description)));
+      synchronized (received) {
+        describer
+            .describe(jobAttemptId)
+            .ifPresent(description -> received.add(new Received(jobAttemptId, description)));
+      }
     }
   }
 }
