@@ -23,7 +23,6 @@ import com.tngtech.archunit.core.domain.JavaModifier;
 import com.tngtech.archunit.core.importer.ClassFileImporter;
 import com.tngtech.archunit.core.importer.ImportOption;
 import graphql.language.FieldDefinition;
-import graphql.language.InterfaceTypeDefinition;
 import graphql.language.ObjectTypeDefinition;
 import graphql.language.TypeName;
 import graphql.language.UnionTypeDefinition;
@@ -64,7 +63,6 @@ class TitleSurfaceTest {
       Set.of(
           "AmbientColors.theme",
           "HouseholdAdministration.accounts",
-          "LibraryOperation.progress",
           "Me.languagePreferences",
           "Me.selectableProfiles",
           "Me.selectedProfile",
@@ -205,13 +203,14 @@ class TitleSurfaceTest {
           "WatchState.watchStatus",
           "WatchStateChange.items");
 
-  /** Lists files to a ServerAdmin, whose authority does not depend on the selected Profile. */
+  /** Lists or counts files for a ServerAdmin, whatever Profile is selected. */
   private static final Set<String> ADMINISTERS_FILES =
       Set.of(
           "Library.administration",
           "LibraryAdministration.currentOperation",
           "LibraryAdministration.skippedFiles",
-          "LibraryAdministration.unlistedEpisodeFiles");
+          "LibraryAdministration.unlistedEpisodeFiles",
+          "LibraryOperation.progress");
 
   /**
    * Reads or ends a stream that already runs, and a running stream plays to its end (ADR 0015). The
@@ -235,6 +234,7 @@ class TitleSurfaceTest {
       Set.of(
           "ActiveStream.media",
           "ClearLanguageOverridePayload.item",
+          "ContinueWatchingConnection.edges",
           "ContinueWatchingEdge.node",
           "Library.backend",
           "Library.id",
@@ -242,8 +242,12 @@ class TitleSurfaceTest {
           "Library.type",
           "MarkUnwatchedPayload.item",
           "MarkWatchedPayload.item",
+          "MediaConnection.edges",
           "MediaEdge.node",
+          "RecentlyAddedConnection.edges",
+          "RecentlyAddedEdge.node",
           "RecentlyAddedMedia.item",
+          "RecentlyAddedMediaChange.placement",
           "SetLanguageOverridePayload.item");
 
   /** A title, or a part of one that tells about it. */
@@ -319,10 +323,17 @@ class TitleSurfaceTest {
                 extend type Person { movies: [Movie!]! }
                 type Library { titleCount: Int, items: [Media!]! }
                 type Shelf { media: Media, name: String }
+                type Genre { shelf: Shelf, parent: Genre, theme: Theme }
+                union Theme = Person
+                extend union Theme = Chapter
+                type Chapter { title: String }
                 """);
 
     assertThat(fieldsAnsweredByRecords(schema, Set.of("Library.items")))
         .containsExactlyInAnyOrder(
+            "Genre.shelf",
+            "Genre.parent",
+            "Genre.theme",
             "Person.movies",
             "Person.movieRatings",
             "Person.watched",
@@ -431,32 +442,75 @@ class TitleSurfaceTest {
         && target.getName().equals("contentVisibility");
   }
 
-  /** Fields without a data fetcher that hold a title. A Library's count or letter tells of one. */
+  /**
+   * Fields without a data fetcher that hold a title, or an object whose own such fields lead to
+   * one. A Library's count or letter tells of a title too.
+   */
   private static Set<String> fieldsAnsweredByRecords(
       TypeDefinitionRegistry schema, Set<String> fetchedFields) {
-    return Stream.concat(
-            schema.getTypes(ObjectTypeDefinition.class).stream(),
-            schema.objectTypeExtensions().values().stream().flatMap(List::stream))
+    return objectTypesOf(schema)
         .flatMap(type ->
-            type.getFieldDefinitions().stream()
-                .filter(field -> type.getName().equals("Library") || holdsTitle(schema, field))
+            fieldsOfRecord(schema, type.getName(), fetchedFields)
+                .filter(field ->
+                    type.getName().equals("Library") || leadsToTitle(schema, field, fetchedFields))
                 .map(field -> type.getName() + "." + field.getName()))
-        .filter(field -> !fetchedFields.contains(field))
         .collect(Collectors.toSet());
   }
 
-  private static boolean holdsTitle(TypeDefinitionRegistry schema, FieldDefinition field) {
-    var type = TypeInfo.typeInfo(field.getType()).getName();
-    return TITLES.contains(type)
-        || switch (schema.getTypeOrNull(type)) {
-          case UnionTypeDefinition union ->
-              union.getMemberTypes().stream()
-                  .anyMatch(member -> TITLES.contains(((TypeName) member).getName()));
-          case InterfaceTypeDefinition parent ->
-              schema.getAllImplementationsOf(parent).stream()
-                  .anyMatch(member -> TITLES.contains(member.getName()));
-          case null, default -> false;
-        };
+  private static boolean leadsToTitle(
+      TypeDefinitionRegistry schema, FieldDefinition start, Set<String> fetchedFields) {
+    var seen = new HashSet<String>(Set.of(typeOf(start)));
+    var open = new ArrayDeque<String>(seen);
+    while (!open.isEmpty()) {
+      var type = open.remove();
+      if (TITLES.contains(type)) {
+        return true;
+      }
+
+      Stream.concat(
+              membersOf(schema, type),
+              fieldsOfRecord(schema, type, fetchedFields).map(TitleSurfaceTest::typeOf))
+          .filter(seen::add)
+          .forEach(open::add);
+    }
+
+    return false;
+  }
+
+  private static String typeOf(FieldDefinition field) {
+    return TypeInfo.typeInfo(field.getType()).getName();
+  }
+
+  private static Stream<ObjectTypeDefinition> objectTypesOf(TypeDefinitionRegistry schema) {
+    return Stream.concat(
+        schema.getTypes(ObjectTypeDefinition.class).stream(),
+        schema.objectTypeExtensions().values().stream().flatMap(List::stream));
+  }
+
+  private static Stream<FieldDefinition> fieldsOfRecord(
+      TypeDefinitionRegistry schema, String type, Set<String> fetchedFields) {
+    return objectTypesOf(schema)
+        .filter(definition -> definition.getName().equals(type))
+        .flatMap(definition -> definition.getFieldDefinitions().stream())
+        .filter(field -> !fetchedFields.contains(type + "." + field.getName()));
+  }
+
+  /** The object types that a union or an interface stands for. */
+  private static Stream<String> membersOf(TypeDefinitionRegistry schema, String type) {
+    var unions =
+        Stream.concat(
+            schema.getTypes(UnionTypeDefinition.class).stream(),
+            schema.unionTypeExtensions().values().stream().flatMap(List::stream));
+    return Stream.concat(
+        unions
+            .filter(union -> union.getName().equals(type))
+            .flatMap(union -> union.getMemberTypes().stream())
+            .map(member -> ((TypeName) member).getName()),
+        objectTypesOf(schema)
+            .filter(object ->
+                object.getImplements().stream()
+                    .anyMatch(parent -> ((TypeName) parent).getName().equals(type)))
+            .map(ObjectTypeDefinition::getName));
   }
 
   private static TypeDefinitionRegistry loadSchema() {
