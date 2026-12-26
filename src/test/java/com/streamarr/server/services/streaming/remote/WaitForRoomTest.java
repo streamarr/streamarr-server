@@ -67,6 +67,35 @@ class WaitForRoomTest {
     }
   }
 
+  // The stored segment is no output of the start that waits, so it does not show that it has room.
+  @Test
+  @DisplayName(
+      "Should end the request 16 s after the first refusal when a media segment of an earlier job"
+          + " attempt is stored during the wait")
+  void shouldEndTheRequestAfterTheLongestWaitWhenAnEarlierJobAttemptsSegmentIsStoredLate()
+      throws Exception {
+    var session = playback.watching480p();
+    var earlier = starts.next();
+    try (var upload = playback.startStoring(earlier, "segment0.m4s");
+        var answered = playback.requesting(session, "480p/segment0.m4s")) {
+      earlier.fail(JOB_ATTEMPT_FAILURE_TRANSCODE_FAILED);
+      starts.next().refuse();
+      var unanswered = starts.next();
+      try (var request = playback.requesting(session, "480p/segment1.m4s")) {
+        playback.clock().advance(Duration.ofSeconds(1));
+        playback.finishStoring();
+        assertThat(upload.await(BOUND).isOk()).isTrue();
+        assertThat(answered.await(BOUND)).isInstanceOf(SegmentDelivery.Ready.class);
+
+        playback.clock().advance(LONGEST_WAIT.minusSeconds(1));
+        playback.wake(session);
+
+        assertThat(request.await(BOUND)).isInstanceOf(SegmentDelivery.Unrecoverable.class);
+        assertThat(starts.stopped()).containsExactly(unanswered.jobAttemptId());
+      }
+    }
+  }
+
   // The job attempt has started and ended again before the request looks at its variant.
   @Test
   @DisplayName(

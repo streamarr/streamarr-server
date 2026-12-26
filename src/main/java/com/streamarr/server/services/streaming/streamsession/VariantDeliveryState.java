@@ -30,8 +30,7 @@ final class VariantDeliveryState {
   private boolean trackedStartCounts = true;
   private boolean nextStartCounts = true;
 
-  /** Answers whether the job attempt has stored more of its output since the last look. */
-  boolean syncProgress(TranscodeHandle handle, IntPredicate frontierSegmentExists, Instant now) {
+  void syncProgress(TranscodeHandle handle, IntPredicate frontierSegmentExists, Instant now) {
     followAttempt(handle, now);
 
     var advanced = false;
@@ -46,8 +45,6 @@ final class VariantDeliveryState {
       lastProgressAt = now;
       forgetTargets();
     }
-
-    return advanced;
   }
 
   /** The running job attempt's output advanced, so it has started and its stall clock restarts. */

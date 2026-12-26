@@ -173,10 +173,10 @@ abstract sealed class VariantLifecycle permits CopyVariantLifecycle, EncodeVaria
     waitForRoom.startOver();
   }
 
+  // A stored segment does not end the wait for room: the late upload of an earlier job attempt can
+  // have stored it. The job attempt's own upload has reported its progress before.
   private void syncProgress(VariantMedia media, TranscodeHandle handle) {
-    if (tracking().syncProgress(handle, media::stored, clock.instant())) {
-      waitForRoom.startOver();
-    }
+    tracking().syncProgress(handle, media::stored, clock.instant());
   }
 
   // A new request never joins a wait that has ended, and one that moves the variant begins another
