@@ -3,6 +3,7 @@ package com.streamarr.server.services.streaming.streamsession;
 import com.streamarr.server.domain.streaming.StreamSessionRegistration;
 import com.streamarr.server.services.events.watchprogress.StreamSessionTimelineReportedEvent;
 import com.streamarr.server.services.streaming.events.JobAttemptEndedEvent;
+import com.streamarr.server.services.streaming.events.JobAttemptProgressedEvent;
 import com.streamarr.server.services.streaming.events.JobAttemptStartConfirmedEvent;
 import java.util.Optional;
 import java.util.concurrent.Executor;
@@ -14,8 +15,8 @@ import org.springframework.context.event.EventListener;
 
 /**
  * Describes a stream session's job attempts again after its player reported a position, or one of
- * them started or ended. The caller can hold a database transaction, a lock around all worker
- * sessions or a worker's next report, so another thread writes to the workers.
+ * them started, advanced or ended. The caller can hold a database transaction, a lock around all
+ * worker sessions or a worker's next report, so another thread writes to the workers.
  */
 public class JobAttemptDescriptionListener implements AutoCloseable {
 
@@ -46,6 +47,12 @@ public class JobAttemptDescriptionListener implements AutoCloseable {
   /** The left variant's worker may stop it once the requested variant runs (ADR 0137). */
   @EventListener
   public void onJobAttemptStartConfirmed(@NonNull JobAttemptStartConfirmedEvent event) {
+    describeJobAttempts(event.registration());
+  }
+
+  /** Corrects a position that only the time has changed, also when the player sends nothing. */
+  @EventListener
+  public void onJobAttemptProgressed(@NonNull JobAttemptProgressedEvent event) {
     describeJobAttempts(event.registration());
   }
 

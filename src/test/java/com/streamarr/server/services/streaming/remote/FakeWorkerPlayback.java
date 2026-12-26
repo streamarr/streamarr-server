@@ -144,8 +144,10 @@ final class FakeWorkerPlayback {
         rig.jobAttemptProgress().onJobAttemptStartConfirmed(started);
         jobAttemptDescriptions.onJobAttemptStartConfirmed(started);
       }
-      case JobAttemptProgressedEvent progressed ->
-          rig.jobAttemptProgress().onJobAttemptProgressed(progressed);
+      case JobAttemptProgressedEvent progressed -> {
+        rig.jobAttemptProgress().onJobAttemptProgressed(progressed);
+        jobAttemptDescriptions.onJobAttemptProgressed(progressed);
+      }
       case JobAttemptCompletedEvent completed -> shortCopies.onJobAttemptCompleted(completed);
       case JobAttemptEndedEvent ended -> jobAttemptDescriptions.onJobAttemptEnded(ended);
       default -> {

@@ -2,6 +2,7 @@ package com.streamarr.server.services.streaming.remote;
 
 import static com.streamarr.server.services.streaming.remote.FakeWorkerPlayback.BOUND;
 import static com.streamarr.server.services.streaming.remote.FakeWorkerPlayback.reportFailed;
+import static com.streamarr.server.services.streaming.remote.FakeWorkerPlayback.reportProgress;
 import static com.streamarr.server.services.streaming.remote.FakeWorkerPlayback.reportStarted;
 import static com.streamarr.server.services.streaming.remote.FakeWorkerPlayback.startedJobs;
 import static com.streamarr.server.services.streaming.remote.FakeWorkerPlayback.stoppedJobAttempts;
@@ -587,6 +588,24 @@ class JobAttemptDescriptionTest {
     playback.fetch(session, "480p/segment1.m4s");
 
     assertThat(positionsOf(worker, job).getLast()).isEqualTo("advancing 12s");
+  }
+
+  // Without a request or a report of the player, only the worker's own reports reach the server.
+  @Test
+  @DisplayName(
+      "Should correct the position when the job attempt advances after a playing viewer's report has"
+          + " become too old")
+  void shouldCorrectThePositionWhenTheJobAttemptAdvancesAfterThePlayingViewersReportBecameTooOld()
+      throws Exception {
+    var worker = playback.connectDescribedWorker(1);
+    var session = playback.playing480p(worker);
+    var job = startedJobs(worker).getLast();
+    playback.report(session, 100, PlaybackState.PLAYING);
+    playback.clock().advance(Duration.ofSeconds(31));
+
+    reportProgress(worker, job);
+
+    assertThat(positionsOf(worker, job)).endsWith("advancing 100s", "advancing 6s");
   }
 
   @Test

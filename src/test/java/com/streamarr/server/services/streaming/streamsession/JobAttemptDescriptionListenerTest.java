@@ -16,6 +16,7 @@ import com.streamarr.server.fixtures.StreamingRigFixture;
 import com.streamarr.server.properties.StreamingProperties;
 import com.streamarr.server.services.events.watchprogress.StreamSessionTimelineReportedEvent;
 import com.streamarr.server.services.streaming.events.JobAttemptEndedEvent;
+import com.streamarr.server.services.streaming.events.JobAttemptProgressedEvent;
 import com.streamarr.server.services.streaming.events.JobAttemptStartConfirmedEvent;
 import com.streamarr.server.support.BoundedTask;
 import java.time.Duration;
@@ -76,6 +77,15 @@ class JobAttemptDescriptionListenerTest {
             (listener, registration) ->
                 listener.onJobAttemptStartConfirmed(
                     JobAttemptStartConfirmedEvent.builder()
+                        .registration(registration)
+                        .jobAttemptId(UUID.randomUUID())
+                        .variantLabel("480p")
+                        .build())),
+        Named.of(
+            "a job attempt advanced",
+            (listener, registration) ->
+                listener.onJobAttemptProgressed(
+                    JobAttemptProgressedEvent.builder()
                         .registration(registration)
                         .jobAttemptId(UUID.randomUUID())
                         .variantLabel("480p")
