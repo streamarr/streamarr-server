@@ -20,6 +20,7 @@ import com.streamarr.server.properties.StreamingProperties;
 import com.streamarr.server.services.auth.AuthenticatedIdentity;
 import com.streamarr.server.services.auth.TokenSigningKeys;
 import com.streamarr.server.services.streaming.StreamRequestUrl;
+import com.streamarr.server.services.streaming.playbacksession.SignedChoice;
 import com.streamarr.server.services.streaming.signed.SignedDecisionsVerification.Rejected;
 import com.streamarr.server.services.streaming.signed.SignedDecisionsVerification.UnknownFormatVersion;
 import com.streamarr.server.services.streaming.signed.SignedDecisionsVerification.Verified;
@@ -86,13 +87,14 @@ public class SignedDecisionsService {
    * The signed decisions that every stream URL of the stream session carries. The first call signs
    * them for the stream session's playback session; every later call returns the same text.
    */
-  public String signedDecisionsOf(@NonNull StreamSession session) {
-    return session.keepSignedDecisions(() -> sign(StreamSessionDecisions.of(session, properties)));
+  public String signedDecisionsOf(@NonNull StreamSession session, @NonNull SignedChoice choice) {
+    return session.keepSignedDecisions(
+        () -> sign(StreamSessionDecisions.of(session, choice, properties)));
   }
 
-  // The length of these signed decisions with the start position, subtitle extraction and starting
-  // text track at their longest. Every ES256 signature has one length, so an unkept signing
-  // measures it.
+  // The length of these signed decisions with the start position, subtitle extraction, starting
+  // text track and choice at their longest. Every ES256 signature has one length, so an unkept
+  // signing measures it.
   int longestSignedDecisionsLength(StreamSession session) {
     return sign(StreamSessionDecisions.longestInItsPlace(session, properties)).length();
   }

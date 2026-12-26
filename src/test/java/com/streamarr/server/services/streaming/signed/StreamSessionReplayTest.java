@@ -31,10 +31,12 @@ import com.streamarr.server.domain.streaming.StreamDelivery;
 import com.streamarr.server.domain.streaming.StreamSession;
 import com.streamarr.server.domain.streaming.StreamSessionSubtitles;
 import com.streamarr.server.domain.streaming.SubtitleRendition;
+import com.streamarr.server.domain.streaming.VideoQuality;
 import com.streamarr.server.domain.streaming.VideoRange;
 import com.streamarr.server.domain.streaming.WrittenSamples;
 import com.streamarr.server.fixtures.ProbeFixture;
 import com.streamarr.server.properties.StreamingProperties;
+import com.streamarr.server.services.streaming.playbacksession.SignedChoice;
 import java.time.Duration;
 import java.time.Instant;
 import java.util.List;
@@ -249,7 +251,8 @@ class StreamSessionReplayTest {
 
   private static Optional<StreamSession> replayed(
       StreamSession session, StreamSessionReplay.StoredSource.StoredSourceBuilder source) {
-    var decisions = StreamSessionDecisions.of(session, PROPERTIES);
+    var decisions =
+        StreamSessionDecisions.of(session, SignedChoice.of(VideoQuality.AUTO), PROPERTIES);
     return StreamSessionReplay.of(decisions, source.build());
   }
 

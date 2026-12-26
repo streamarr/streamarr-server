@@ -135,6 +135,17 @@ sealed interface CurrentFormatAttempt {
           .build();
     }
 
+    /** The stream session that a stream request started again, which plays {@code choice}. */
+    static Ready startedAgain(StreamSessionFacts streamSession, PlayingChoice choice) {
+      return builder()
+          .streamSession(streamSession)
+          .shortCopy(Optional.empty())
+          .choice(choice)
+          .encodeChoice(choice)
+          .softwareContinuation(Optional.empty())
+          .build();
+    }
+
     private static boolean encodes(StreamSessionFacts streamSession) {
       return switch (streamSession.delivery()) {
         case StreamSessionFacts.Hls(var decision, _) -> !decision.transcodeMode().copiesVideo();

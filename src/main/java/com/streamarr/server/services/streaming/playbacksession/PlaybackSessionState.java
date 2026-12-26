@@ -116,19 +116,17 @@ record PlaybackSessionState(
   }
 
   /**
-   * The state after a stream request started the playback session again on {@code playing}. It
+   * The state after a stream request started the playback session again on {@code current}. It
    * offers only the original and Auto choices (ADR 0119).
    */
   static PlaybackSessionState startedAgainOn(
-      @NonNull StreamSessionFacts playing,
+      @NonNull CurrentFormatAttempt.Ready current,
       @NonNull PlaybackSessionOrigin origin,
       @NonNull FormatRecoveryPolicy recoveryPolicy) {
-    var planned =
-        FormatAttemptPlanner.planTheFirstFormatAttempt(
-            playing.registration(), origin.requestedChoice());
+    var playing = current.streamSession();
     return beforeAnyEvent(origin, recoveryPolicy)
         .status(Status.WAITS_FOR_ITS_STREAM_SESSION)
-        .current(CurrentFormatAttempt.Ready.playing(playing, planned))
+        .current(current)
         .chosenMedia(
             ChosenMedia.startingOn(
                 ViewerChoices.startingOn(

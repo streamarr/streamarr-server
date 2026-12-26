@@ -140,7 +140,13 @@ class PlaybackSessionStartedAgainTest {
       "Should play the original choice when a stream request starts a copy or direct play again")
   void shouldPlayTheOriginalChoiceWhenAStreamRequestStartsACopyOrDirectPlayAgain(
       String delivery, StreamSession.StreamSessionBuilder session) {
-    service.startAgain(startAgain(session.authority(authority).build()));
+    service.startAgain(
+        StartPlaybackSessionAgainCommand.builder()
+            .playbackSessionId(playbackSessionId)
+            .identity(identity)
+            .streamSession(session.authority(authority).build())
+            .signedChoice(SignedChoice.of(VideoQuality.ORIGINAL))
+            .build());
 
     var snapshot = snapshot();
     assertThat(snapshot.requestedChoice()).isEqualTo(VideoQuality.ORIGINAL);

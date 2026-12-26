@@ -895,6 +895,7 @@ class PlaybackSessionTransitionsTest {
         .id(START.playbackSessionId())
         .identity(START.identity())
         .playing(playing)
+        .signedChoice(SignedChoice.of(VideoQuality.AUTO))
         .clock(Clock.fixed(STARTED_AT, ZoneOffset.UTC))
         .recoveryPolicy(new FormatRecoveryPolicy(3))
         .streamOwners(new StreamSessionOwners())

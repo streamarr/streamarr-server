@@ -154,7 +154,7 @@ class PlaybackSessionPublicationTest {
         .owner(owner)
         .details(
             PlaybackSessionDetails.of(
-                started, _ -> "signed decisions", _ -> UploadBudgetUse.BUDGET_OFF))
+                started, (_, _) -> "signed decisions", _ -> UploadBudgetUse.BUDGET_OFF))
         .replacementSubtitleTracks(List.of())
         .build();
   }

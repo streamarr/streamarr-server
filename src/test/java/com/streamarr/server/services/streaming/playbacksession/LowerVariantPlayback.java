@@ -12,8 +12,10 @@ import static com.streamarr.server.fixtures.StreamSessionFixture.identityFor;
 import static com.streamarr.server.fixtures.StreamSessionServiceFixture.streamSessionServiceBuilder;
 import static com.streamarr.server.services.streaming.streamsession.ImageSubtitleSessions.subtitleTrack;
 import static com.streamarr.server.support.OutcomeTestSupport.accepted;
+import static com.streamarr.server.support.TokenTestSupport.tokenProperties;
 import static org.assertj.core.api.Assertions.assertThat;
 
+import com.streamarr.server.config.security.TokenCryptoConfig;
 import com.streamarr.server.domain.media.MediaFile;
 import com.streamarr.server.domain.media.MediaFileStatus;
 import com.streamarr.server.domain.streaming.BitstreamRewrite;
@@ -72,9 +74,12 @@ import com.streamarr.server.services.streaming.events.RequestedVariantWithoutAWo
 import com.streamarr.server.services.streaming.events.TerminalTranscodeFailureEvent;
 import com.streamarr.server.services.streaming.events.VariantRecoveryExhaustedEvent;
 import com.streamarr.server.services.streaming.playlist.HlsPlaylistService;
+import com.streamarr.server.services.streaming.signed.SignedDecisionsService;
+import com.streamarr.server.services.streaming.signed.StreamSessionRestarts;
 import com.streamarr.server.services.streaming.streamsession.ServerUploadBudget;
 import com.streamarr.server.services.streaming.streamsession.StreamSessionService;
 import io.micrometer.core.instrument.simple.SimpleMeterRegistry;
+import java.time.Clock;
 import java.time.Duration;
 import java.util.Arrays;
 import java.util.List;
@@ -129,6 +134,7 @@ final class LowerVariantPlayback {
 
   @Setter private StreamUrlLimit streamUrlLimit = _ -> true;
   private final ServerUploadBudget uploadBudget;
+  private final StreamSessionService streaming;
   private final SubtitleTrackSwitcher subtitles;
 
   LowerVariantPlayback() {
@@ -163,10 +169,11 @@ final class LowerVariantPlayback {
             .properties(PROPERTIES)
             .meterRegistry(meters)
             .build();
+    streaming = streaming();
     playback =
         PlaybackSessionService.builder()
             .eventPublisher(_ -> {})
-            .streamingService(streaming())
+            .streamingService(streaming)
             .authorityGate(new FakePlaybackAuthorityGate())
             .executor(formatAttempts)
             .maximumFormatAttempts(4)
@@ -196,6 +203,29 @@ final class LowerVariantPlayback {
         .unservedSegments(rig.unservedSegments())
         .meterRegistry(meters)
         .build();
+  }
+
+  // Every server instance signs with the same key.
+  static SignedDecisionsService signedDecisions() {
+    var crypto = new TokenCryptoConfig();
+    var keys = crypto.tokenSigningKeys(tokenProperties());
+    return new SignedDecisionsService(crypto.jwtEncoder(keys), keys, PROPERTIES);
+  }
+
+  // Starts a playback session of another server instance again from its stream URL.
+  StreamSessionRestarts restarts(SignedDecisionsService signedDecisions) {
+    return new StreamSessionRestarts(
+        signedDecisions,
+        streaming,
+        playback,
+        new FakePlaybackAuthorityGate(),
+        mediaFiles,
+        playbackProbeServiceBuilder(probes).build(),
+        (_, _) -> StreamSessionSubtitles.none(),
+        workers,
+        workers.heldSegmentRequests(),
+        PROPERTIES,
+        Clock.systemUTC());
   }
 
   // Hands the failure events of segment delivery to the playback session service on the publishing

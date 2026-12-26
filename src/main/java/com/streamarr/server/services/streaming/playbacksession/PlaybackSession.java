@@ -67,38 +67,38 @@ class PlaybackSession {
   }
 
   /**
-   * The playback session that a stream request started again, whose ready format attempt plays
-   * {@code playing}. It offers only the original and Auto choices (ADR 0119).
+   * The playback session that a stream request started again on {@code signedChoice}, whose ready
+   * format attempt plays {@code playing}. It offers only the original and Auto choices (ADR 0119).
    */
   @Builder(builderMethodName = "startedAgainBuilder", builderClassName = "StartedAgainBuilder")
   private PlaybackSession(
       @NonNull UUID id,
       @NonNull AuthenticatedIdentity identity,
       @NonNull StreamSession playing,
+      @NonNull SignedChoice signedChoice,
       @NonNull Clock clock,
       @NonNull FormatRecoveryPolicy recoveryPolicy,
       @NonNull StreamSessionOwners streamOwners) {
     this.clock = clock;
     this.streamOwners = streamOwners;
     lastAccessedAt = clock.instant();
+    var choice = signedChoice.whenStartedAgain();
     origin =
         PlaybackSessionOrigin.builder()
             .playbackSessionId(id)
             .identity(identity)
             .mediaFileId(playing.getMediaFileId())
-            .requestedChoice(
-                playsTheSourceVideo(playing) ? VideoQuality.ORIGINAL : VideoQuality.AUTO)
+            .requestedChoice(choice.requestedChoice())
             .firstStreamSession(playing.getRegistration())
             .command(Optional.empty())
             .build();
-    state = PlaybackSessionState.startedAgainOn(playing.facts(), origin, recoveryPolicy);
+    state =
+        PlaybackSessionState.startedAgainOn(
+            CurrentFormatAttempt.Ready.startedAgain(
+                playing.facts(), PlayingChoice.startedAgainOn(choice)),
+            origin,
+            recoveryPolicy);
     keepWhatCountsWith(playing);
-  }
-
-  // Direct play and a copy alone have no ladder. In Auto, a copy lists lower variants beside it
-  // (ADR 0050).
-  private static boolean playsTheSourceVideo(StreamSession session) {
-    return session.getVariants().isEmpty();
   }
 
   /** Whether a stream request started the playback session again, as after a restart. */
