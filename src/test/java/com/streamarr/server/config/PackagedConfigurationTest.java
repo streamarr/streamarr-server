@@ -108,6 +108,25 @@ class PackagedConfigurationTest {
         });
   }
 
+  // One mutation can wait for a probe and then for a full worker to make room (ADR 0089).
+  @Test
+  @DisplayName(
+      "Should give a GraphQL request more time than its two longest waits when packaged"
+          + " configuration loads")
+  void shouldGiveAGraphQlRequestMoreTimeThanItsTwoLongestWaitsWhenPackagedConfigurationLoads() {
+    CONTEXT_RUNNER
+        .withUserConfiguration(RequestTimeoutConfiguration.class)
+        .run(context -> {
+          var requestTimeout =
+              context.getBean(WebMvcProperties.class).getAsync().getRequestTimeout();
+          var streaming = context.getBean(StreamingProperties.class);
+          var waitForRoom =
+              streaming.producerStallThreshold().plus(streaming.targetSegmentDuration());
+
+          assertThat(requestTimeout).isGreaterThan(streaming.probeWaitLimit().plus(waitForRoom));
+        });
+  }
+
   @Configuration(proxyBeanMethods = false)
   @EnableConfigurationProperties({WebMvcProperties.class, StreamingProperties.class})
   static class RequestTimeoutConfiguration {}

@@ -49,11 +49,11 @@ spring:
     timeout-per-shutdown-phase: 5s
 
   # GraphQL over HTTP runs as an asynchronous request. Without this setting, Tomcat ends such a
-  # request after its own default of 30 s. createStreamSession waits up to
-  # streaming.probe-wait-limit within this time.
+  # request after its own default of 30 s. A start can wait for a probe, up to
+  # streaming.probe-wait-limit, and then 16 s for a full worker to make room.
   mvc:
     async:
-      request-timeout: ${GRAPHQL_HTTP_REQUEST_TIMEOUT:30s}
+      request-timeout: ${GRAPHQL_HTTP_REQUEST_TIMEOUT:45s}
 
   # Subscriptions use graphql-transport-ws on the same path as HTTP queries and mutations.
   graphql:

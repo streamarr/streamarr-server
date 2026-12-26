@@ -255,7 +255,7 @@ A mutation that starts playback asks full workers in the same way, and waits for
 It returns `TranscodeCapacityUnavailableError` once every worker has refused, or when the limit ends.
 A worker without a left variant refuses at once, so the mutation then answers at once too.
 The mutation does not wait when a worker reports a free slot, or when no full worker makes room itself.
-Keep `GRAPHQL_HTTP_REQUEST_TIMEOUT` above the sum of this limit and `STREAMING_PROBE_WAIT_LIMIT` when both waits can meet in one request.
+One mutation can wait for a probe first and then for room, so keep `GRAPHQL_HTTP_REQUEST_TIMEOUT`, `45s` by default, above the sum of this limit and `STREAMING_PROBE_WAIT_LIMIT`.
 
 == Media and health
 
@@ -301,8 +301,8 @@ A stream session delivers its audio tracks as renditions (https://github.com/str
 A stream session that burns an image subtitle into its pictures (https://github.com/streamarr/streamarr-adr/blob/main/adr/0097-clients-draw-subtitles-in-their-own-layer-and-the-server-falls-back-to-webvtt-renditions-and-burn-in.adoc[ADR 0097]) encodes only on a worker that lists the subtitle's format in `WorkerCapabilities.burn_in_subtitle_formats`.
 When playback asks for a file that has no probe outcome, the server moves the file's probe to the front of the queue and waits for the outcome.
 `STREAMING_PROBE_WAIT_LIMIT` bounds that wait. It defaults to `15s` and must be at least three times `PROBE_POLLING_INTERVAL`.
-`GRAPHQL_HTTP_REQUEST_TIMEOUT` sets how long a GraphQL request over HTTP may run. It defaults to `30s`.
-Keep the probe wait limit at most half of the request timeout, so the stream session can still start after the wait.
+`GRAPHQL_HTTP_REQUEST_TIMEOUT` sets how long a GraphQL request over HTTP may run. It defaults to `45s`.
+Keep the probe wait limit at most half of the request timeout, so the stream session can still start after the wait. A start on full workers can then wait 16 seconds more for one of them to make room.
 When the wait reaches the limit, `createStreamSession` returns `MediaFileProbeNotReadyError` and the probe keeps running.
 `STREAMING_WORKER_SESSION_KEYFRAME_SCAN_TIMEOUT` bounds each keyframe packet scan on the server. It defaults to `30m`.
 A packet scan reads every packet of the source's video stream, which takes longer than a probe on network storage.
