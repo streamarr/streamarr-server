@@ -227,8 +227,9 @@ class TitleSurfaceTest {
           "Subscription.playbackSubtitleExtractionFinished");
 
   /**
-   * Fields without a data fetcher of their own. The method that made the record with a title asked
-   * for the policy, and these fields of a Library tell nothing about its titles.
+   * Fields without a data fetcher of their own. The method that made the record asked for the
+   * policy, or had a visible title or a running stream. These fields of a Library tell nothing of a
+   * title.
    */
   private static final Set<String> ANSWERED_BY_THE_RECORD =
       Set.of(
@@ -236,6 +237,7 @@ class TitleSurfaceTest {
           "ClearLanguageOverridePayload.item",
           "ContinueWatchingConnection.edges",
           "ContinueWatchingEdge.node",
+          "CreatePlaybackSessionPayload.playbackSession",
           "Image.variants",
           "Library.backend",
           "Library.id",
@@ -245,24 +247,37 @@ class TitleSurfaceTest {
           "MarkWatchedPayload.item",
           "MediaConnection.edges",
           "MediaEdge.node",
+          "Movie.contentRating",
+          "PlaybackSession.currentFormatAttempt",
           "ProfileActivityConnection.edges",
           "ProfileActivityEdge.node",
+          "ReadyPlaybackFormatAttempt.streamSession",
           "RecentlyAddedConnection.edges",
           "RecentlyAddedEdge.node",
           "RecentlyAddedMedia.item",
           "RecentlyAddedMediaChange.placement",
-          "SetLanguageOverridePayload.item");
+          "ReportPlaybackFormatFailurePayload.playbackSession",
+          "Series.contentRating",
+          "SetLanguageOverridePayload.item",
+          "SwitchPlaybackAudioTrackPayload.playbackSession",
+          "SwitchPlaybackSubtitleTrackPayload.playbackSession");
 
   /** Parts of a title and facts about one. Each type of a visible title above counts as well. */
   private static final Set<String> TELLS_ABOUT_A_TITLE =
       Set.of(
           "AlphabetIndex",
           "Chapter",
+          "ContentRating",
           "Image",
           "ImageVariant",
+          "LibraryItemChange",
+          "PlaybackSession",
           "ProfileActivityDetails",
           "Rating",
+          "RemovedFromList",
+          "RemovedLibraryItem",
           "Review",
+          "StreamSession",
           "WatchProgress");
 
   private static final Set<String> NEVER_HIDDEN = Set.of("Company", "Person");
@@ -336,7 +351,7 @@ class TitleSurfaceTest {
                 interface Mood { name: String }
                 type Season implements Mood { name: String }
                 type Me { recentActivity: ProfileActivityDetails, art: ImageVariant, letters: AlphabetIndex }
-                extend type Me { lastChange: WatchStateChange }
+                extend type Me { lastChange: WatchStateChange, added: LibraryItemChange, playing: PlaybackSession, rated: ContentRating }
                 """);
 
     assertThat(fieldsAnsweredByRecords(schema, Set.of("Library.items")))
@@ -349,6 +364,9 @@ class TitleSurfaceTest {
             "Me.art",
             "Me.letters",
             "Me.lastChange",
+            "Me.added",
+            "Me.playing",
+            "Me.rated",
             "Person.movies",
             "Person.movieRatings",
             "Person.watched",

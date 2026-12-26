@@ -368,9 +368,11 @@ class ImageControllerTest {
     var failing =
         MockMvcBuilders.standaloneSetup(new ImageController(images, authorization)).build();
 
-    failing
-        .perform(get("/api/images/{imageId}", UUID.randomUUID()))
-        .andExpect(status().isServiceUnavailable());
+    for (var imageId : List.of(createImageWithoutFile().getId(), UUID.randomUUID())) {
+      failing
+          .perform(get("/api/images/{imageId}", imageId))
+          .andExpect(status().isServiceUnavailable());
+    }
   }
 
   static Stream<RuntimeException> failuresOfTheDatabase() {
