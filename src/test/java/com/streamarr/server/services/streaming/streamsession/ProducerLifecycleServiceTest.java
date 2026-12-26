@@ -838,13 +838,16 @@ class ProducerLifecycleServiceTest {
 
   @Test
   @DisplayName(
-      "Should keep the position of a newer request when an older request relocates the variant")
-  void shouldKeepThePositionOfANewerRequestWhenAnOlderRequestRelocatesTheVariant() {
+      "Should keep the furthest of the newer requests' positions when an older request relocates the"
+          + " variant")
+  void shouldKeepTheFurthestOfTheNewerRequestsPositionsWhenAnOlderRequestRelocatesTheVariant() {
     var session = startedSession();
     publishDefaultSegments(session, 21, 31);
     var older =
         lifecycle.prepareRequestedVariant(
             session.getRegistration(), StreamSession.defaultVariant(), "segment20.m4s");
+    lifecycle.prepareRequestedVariant(
+        session.getRegistration(), StreamSession.defaultVariant(), "segment31.m4s");
     lifecycle.prepareRequestedVariant(
         session.getRegistration(), StreamSession.defaultVariant(), "segment30.m4s");
 
@@ -853,7 +856,7 @@ class ProducerLifecycleServiceTest {
     assertThat(viewerStatusOf(session))
         .returns(true, ViewerStatus::seekWaits)
         .returns(
-            Optional.of(new ViewerPosition(Duration.ofSeconds(186), true)),
+            Optional.of(new ViewerPosition(Duration.ofSeconds(192), true)),
             ViewerStatus::viewerPosition);
   }
 
