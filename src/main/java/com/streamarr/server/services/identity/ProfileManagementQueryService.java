@@ -2,8 +2,6 @@ package com.streamarr.server.services.identity;
 
 import com.streamarr.server.domain.auth.HouseholdProfilesFilter;
 import com.streamarr.server.domain.auth.Profile;
-import com.streamarr.server.domain.auth.ProfileManagerSource;
-import com.streamarr.server.domain.auth.UserAccount;
 import com.streamarr.server.domain.pagination.Row;
 import com.streamarr.server.repositories.auth.ProfileRepository;
 import com.streamarr.server.services.auth.AuthenticatedIdentity;
@@ -91,16 +89,7 @@ public class ProfileManagementQueryService {
     }
 
     return Pager.page(profileManagersList, profileId, request)
-        .map(account -> managerDetails(identity, profileId, account));
-  }
-
-  private static ManagingAccountDetails managerDetails(
-      AuthenticatedIdentity reader, UUID profileId, UserAccount account) {
-    var source =
-        profileId.equals(account.getPersonalProfileId())
-            ? ProfileManagerSource.DERIVED
-            : ProfileManagerSource.DIRECT;
-    return new ManagingAccountDetails(account, source, reader.accountId().equals(account.getId()));
+        .map(account -> ManagingAccountDetails.of(account, profileId, identity.accountId()));
   }
 
   private ListPage<HouseholdProfileDetails> describedIn(UUID householdId, ListPage<Profile> page) {

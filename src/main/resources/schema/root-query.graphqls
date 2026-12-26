@@ -168,11 +168,10 @@ type Query {
     never tells who has an Account. A ServerAdmin reads such an invitation as invalidated, so not
     here. An invitation leaves the list once it is accepted, declined, canceled, replaced,
     invalidated or expired. An invitation is out of the list from its expiresAt on, before the
-    server stores the invitation as expired. No subscription delivers changes to this list. A
-    client takes an invitation out of an open list at the invitation's expiresAt. A client sees an
-    answer or a cancellation when the client reads the list again. Everyone else gets an empty
-    list, a HouseholdAdmin who only supervises the Profile included, as do a device-bound session
-    and a Profile that does not exist.
+    server stores the invitation as expired. managerInvitationChanged delivers the other changes to
+    this list. A client takes an invitation out of an open list at the invitation's expiresAt.
+    Everyone else gets an empty list, a HouseholdAdmin who only supervises the Profile included, as
+    do a device-bound session and a Profile that does not exist.
     """
     pendingManagerInvitationsForProfile(
         profileId: ID!
@@ -211,7 +210,7 @@ type Query {
     Personal Profile it is first, then its direct managers by display name. Only the Profile's
     managers and ServerAdmins read it. Anyone else, a HouseholdAdmin who only supervises it among
     them, gets an empty list, as do a device-bound session, a disabled Account and a Profile that
-    does not exist.
+    does not exist. profileManagerChanged delivers the changes to this list.
     """
     profileManagers(
         profileId: ID!

@@ -121,6 +121,86 @@ type ManagerInvitationEdge implements OrderedEdge {
     orderKey: String!
 }
 
+extend type Subscription {
+    """
+    Who manages the Profile, as profileManagers lists them, after each committed change on any
+    server instance: an accepted invitation, a manager who stops managing it or is removed, a
+    grant or a removal by a ServerAdmin, an Account that is deleted, and the Account whose own
+    Personal Profile it is once that Profile gains or loses its restrictions or its Account.
+
+    The same access as profileManagers: the Profile's managers and ServerAdmins. Everyone else gets
+    FORBIDDEN when the field opens, a HouseholdAdmin who only supervises the Profile, a
+    device-bound session, a disabled Account and a Profile that does not exist among them. The
+    server decides again before it delivers each change. An Account that may no longer read the list
+    receives nothing more, the change that ended its access included. The operation stays open
+    without an error, and delivers changes again once the Account may read the list.
+
+    To show current state, subscribe first, then query profileManagers. Put a ProfileManagerEdge
+    where its orderKey belongs among the list's edges, in place of the edge with the same
+    node.accountId. A manager that sorts after the last loaded edge, while the list has a next page,
+    waits for that page. RemovedFromList says that the Account does not manage the Profile, so take
+    it out of the list. The server reads the manager when it delivers the change, and it delivers one
+    operation's changes in order, so the last change for a manager carries its latest state. A
+    manager's new display name does not arrive here. A change that could not be read arrives as null
+    with an error and never means that a manager is gone: keep the list and run the query again.
+    """
+    profileManagerChanged(profileId: ID!): ProfileManagerChange
+    """
+    The invitations that wait to manage the Profile, as pendingManagerInvitationsForProfile lists
+    them, after each committed change on any server instance: an invitation that is sent, accepted,
+    declined, canceled, replaced or withdrawn by the server.
+
+    The same access as pendingManagerInvitationsForProfile: the Profile's managers and
+    ServerAdmins. Everyone else gets FORBIDDEN when the field opens, as for profileManagerChanged,
+    and the server decides again before it delivers each change in the same way.
+
+    An invitation to an address that no Account can answer for arrives like any other. A manager is
+    not told when the server invalidates an invitation because of what became of the Account it
+    names: to the managers it still waits, as in the list. A ServerAdmin gets RemovedFromList then.
+    No change says that an invitation expired. Take an invitation out of the list at its expiresAt.
+
+    To show current state, subscribe first, then query pendingManagerInvitationsForProfile. Put a
+    ManagerInvitationEdge where its orderKey belongs among the list's edges. RemovedFromList says
+    that the invitation no longer waits, so take it out of the list. Whether it was accepted shows
+    in profileManagerChanged, which delivers the new manager. The server reads the invitation when
+    it delivers the change. A change that could not be read arrives as null with an error and never
+    means that an invitation is gone: keep the list and run the query again.
+    """
+    managerInvitationChanged(profileId: ID!): ManagerInvitationChange
+}
+
+"A committed change of who manages a Profile."
+type ProfileManagerChange {
+    "The Profile whose managers changed, which is the one the field was opened with."
+    profileId: ID!
+    """
+    Where profileManagers lists the Account now. The query and this placement read the list the same
+    way, so the edge's cursor and orderKey are the ones the query gives the manager.
+    RemovedFromList when the Account does not manage the Profile. Null only when the server could not
+    read it, and then the change has an error.
+    """
+    placement: ProfileManagerPlacement
+}
+
+"The manager's edge in the list, or RemovedFromList."
+union ProfileManagerPlacement = ProfileManagerEdge | RemovedFromList
+
+"A committed change of the invitations that wait to manage a Profile."
+type ManagerInvitationChange {
+    "The Profile the invitation is for, which is the one the field was opened with."
+    profileId: ID!
+    """
+    Where pendingManagerInvitationsForProfile lists the invitation now for this subscriber. The
+    query and this placement read the list the same way, so the edge's cursor and orderKey are the
+    ones the query gives the invitation. RemovedFromList when the invitation does not wait. Null
+    only when the server could not read it, and then the change has an error.
+    """
+    placement: ManagerInvitationPlacement
+}
+
+"The invitation's edge in the list, or RemovedFromList."
+union ManagerInvitationPlacement = ManagerInvitationEdge | RemovedFromList
+
 "What inviteProfileManager takes: the Profile and the address to invite."
 input InviteProfileManagerInput {
     "The Profile to invite a manager for."

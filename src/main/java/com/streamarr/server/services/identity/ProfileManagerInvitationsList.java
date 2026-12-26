@@ -9,6 +9,8 @@ import com.streamarr.server.repositories.auth.ProfileManagerInvitationRepository
 import com.streamarr.server.services.pagination.PagedList;
 import java.time.Clock;
 import java.util.List;
+import java.util.Optional;
+import java.util.UUID;
 import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Component;
 
@@ -30,5 +32,13 @@ public class ProfileManagerInvitationsList
   public List<Row<ProfileManagerInvitation>> rowsBeyond(
       ProfileManagerInvitationsFilter filter, Seek seek) {
     return invitationRepository.rowsPendingForProfile(filter, clock.instant(), seek);
+  }
+
+  /**
+   * The invitation's row in the list, or empty while the filter's reader does not find it there.
+   */
+  Optional<Row<ProfileManagerInvitation>> rowOf(
+      ProfileManagerInvitationsFilter filter, UUID invitationId) {
+    return invitationRepository.findRowPendingForProfile(filter, clock.instant(), invitationId);
   }
 }

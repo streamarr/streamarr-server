@@ -4,6 +4,7 @@ Streamarr delivers live changes over GraphQL subscriptions.
 Every client with a selected Profile receives library additions and removals. Only a ServerAdmin's client receives library status.
 Every client of a Profile receives that Profile's watch-state changes.
 Every signed-in client receives the changes to the Profile shares it may read.
+A Profile's managers and ServerAdmins receive the changes to who manages that Profile and to the invitations to manage it.
 Every client of an Account session that is not device-bound receives the changes to that Account's Notifications.
 https://github.com/streamarr/streamarr-adr/blob/main/adr/0042-graphql-subscriptions-run-over-websocket-until-token-expiry.adoc[ADR 0042] records the decision.
 The schema descriptions in `src/main/resources/schema/` define each field.
@@ -56,6 +57,8 @@ A refused caller gets a `next` message with an error code, then `complete`.
 `libraryStatusChanged` and `activeStreamsChanged` require a ServerAdmin.
 `profileShareChanged` needs no selected Profile.
 It refuses a device-bound session and a disabled Account with `FORBIDDEN`, and it decides again for each change, as <<Profile shares>> describes.
+`profileManagerChanged` and `managerInvitationChanged` need no selected Profile either.
+They refuse everyone who may not read the Profile's managers with `FORBIDDEN`, and they decide again for each change, as <<Profile managers>> describes.
 `notificationsChanged` needs no selected Profile either.
 It refuses a device-bound session and a disabled Account with `FORBIDDEN`, and it decides again before each change, as <<Notifications>> describes.
 Other fields require a selected Profile.
@@ -209,6 +212,14 @@ Null means that the server could not read the value, as <<Field errors>> describ
 |`RemovedProfileShare { shareId }`
 |The share was deleted, for example with its Profile or its Household.
 
+|`ProfileManagerChange.placement`
+|`RemovedFromList { nodeId }`
+|The Account does not manage the Profile. `nodeId` is its Account id.
+
+|`ManagerInvitationChange.placement`
+|`RemovedFromList { nodeId }`
+|The invitation to manage the Profile no longer waits.
+
 |`NotificationsChange.notifications`
 |`RemovedFromList { nodeId }`
 |The Notification was dismissed, so it is not in the Account's list.
@@ -233,6 +244,7 @@ Only `RemovedLibraryItem`, `RemovedLibrary` and `RemovedProfileShare` remove cac
 
 When the item is in the list, the change carries the edge that the list's query returns.
 The edge's `node.id` is the id that `RemovedFromList.nodeId` would carry.
+A manager has no id apart from its Account's, so for a `ProfileManagerEdge` it is `node.accountId`.
 When `node` is null, the server could not read the item, and the client keeps the item where it is.
 
 The server reads an active stream before it sends the change.
@@ -390,6 +402,9 @@ See link:library-contents.md[Live library contents] for window boundaries, remov
 * *Profile shares* use `householdSharesPlacement(statuses, visitingProfilesOnly)` and `profileSharesPlacement(statuses)` from `profileShareChanged`, with the same arguments as `householdShares` and `profileShares`.
 The server supplies the same `ProfileShareEdge` as the query, with its `orderKey` and cursor, and decides from the subscriber's authority whether the list holds the share.
 See <<Profile shares>> for who receives each share change and how the share lists stay current.
+* *Profile managers* use `profileManagerChanged(profileId)` beside `profileManagers`, and `managerInvitationChanged(profileId)` beside `pendingManagerInvitationsForProfile`.
+Each change carries one `placement`: the edge that the query returns, or `RemovedFromList`.
+See <<Profile managers>> for who receives a change and what does not arrive.
 
 A client keeps the `pageInfo` cursors from its last page query and never builds a cursor.
 A cursor stays a valid position after its item leaves the view or moves.
@@ -480,6 +495,60 @@ When the placement is a `RemovedFromList`, the list does not hold the share, and
 For example, the change that ends a share request or a share has a `RemovedFromList` as its `householdSharesPlacement` for the target Household's HouseholdAdmins, because their list holds only share requests that are `PENDING` and before their `expiresAt`, and `ACTIVE` shares.
 A `null` placement has an error and changes nothing in its list: the client keeps the share there, applies the other placements, and runs its queries again.
 The server delivers one operation's changes in order, so the last change for a share carries its latest state.
+After every reconnect, the client subscribes and queries again.
+
+== Profile managers
+
+Two fields follow the lists on a Profile's page, each for the one Profile that `profileId` names:
+
+* `profileManagerChanged` follows `profileManagers`.
+A change arrives when an invitation is accepted, when a manager stops managing the Profile or is removed, when a ServerAdmin grants or removes management, and when a manager's Account is deleted.
+A change also arrives for the Account whose own Personal Profile it is, when that Profile gains its first restriction or loses its last one, when an Account is connected to it, and when its Account is deleted and the Profile kept.
+* `managerInvitationChanged` follows `pendingManagerInvitationsForProfile`.
+A change arrives when an invitation is sent, accepted, declined, canceled, replaced or withdrawn by the server.
+
+A change that rolls back never arrives.
+Each change carries `profileId` and `placement`: the edge that the query returns, read when the server delivers the change, or `RemovedFromList`.
+
+=== Who may subscribe
+
+The Profile's managers and ServerAdmins may subscribe, with or without a selected Profile, as they may run the two queries.
+Everyone else gets `FORBIDDEN`: another Account, a HouseholdAdmin who only supervises the Profile, a device-bound session and a disabled Account.
+A Profile that does not exist gets the same answer, so the answer never says which Profiles exist.
+
+=== Who receives a change
+
+The server decides again before it delivers each change.
+A subscriber who no longer manages the Profile receives nothing more, not even the change that removed them.
+The operation stays open and carries no error.
+A removed manager learns of the removal from their own Notification.
+When they manage the Profile again, the operation delivers changes again, and the first one is their own `ProfileManagerEdge`.
+They missed the changes in between, so the client then runs the queries again.
+
+=== What does not arrive
+
+An invitation never says whether an Account has the address it was sent to, and neither do its changes.
+An invitation to an address without an Account arrives like any other.
+When the server invalidates an invitation because of what became of the Account it names, the managers receive nothing: to them it still waits, as in the query.
+A ServerAdmin reads such an invitation as invalidated and receives a `RemovedFromList`.
+
+An invitation that expires does not arrive for anyone.
+The query stops listing it at its `expiresAt`, and the client takes it out of an open list at that time.
+
+A manager's new display name does not arrive.
+Neither does the deletion of the Profile, because nobody may read a deleted Profile's managers.
+
+=== Building current state
+
+A client subscribes to both fields first and then runs both queries.
+It selects `cursor` and `orderKey` on the edges of the queries and of the changes.
+It places a `ProfileManagerEdge` by its `node.accountId` and a `ManagerInvitationEdge` by its `node.id`: it replaces the edge it holds for that id, and puts the edge where its `orderKey` belongs, comparing keys as ascending ASCII strings.
+An edge whose key sorts after the last loaded edge, while the list has a next page, waits for that page.
+`RemovedFromList` takes the item with that id out of the list.
+An accepted invitation arrives as two changes, one for each field: the invitation leaves its list, and the new manager joins theirs.
+There is no order between the two fields.
+A `null` change or placement has an error and removes nothing: the client keeps both lists and runs its queries again.
+The server delivers one operation's changes in order, so the last change for a manager or an invitation carries its latest state.
 After every reconnect, the client subscribes and queries again.
 
 == Notifications

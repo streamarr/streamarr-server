@@ -142,6 +142,12 @@ public class FakeUserAccountRepository extends FakeJpaRepository<UserAccount>
   }
 
   @Override
+  public Optional<Row<UserAccount>> findRowManaging(UUID profileId, UUID accountId) {
+    throw new UnsupportedOperationException(
+        "The managers of a Profile are read only from PostgreSQL");
+  }
+
+  @Override
   public Map<UUID, List<Row<UserAccount>>> rowsBeyond(Map<UUID, Seek> seeksByHousehold) {
     var rows = new LinkedHashMap<UUID, List<Row<UserAccount>>>();
     seeksByHousehold.forEach((householdId, seek) ->

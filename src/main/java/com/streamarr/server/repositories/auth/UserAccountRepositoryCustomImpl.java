@@ -49,16 +49,27 @@ import javax.crypto.spec.SecretKeySpec;
 import lombok.RequiredArgsConstructor;
 import org.jooq.Condition;
 import org.jooq.DSLContext;
+import org.jooq.Record;
 import org.jooq.Record1;
 import org.jooq.Record2;
 import org.jooq.Select;
 import org.jooq.SelectConditionStep;
+import org.jooq.SelectOnConditionStep;
 import org.jooq.TableField;
 import org.jooq.impl.DSL;
 import org.springframework.transaction.support.TransactionSynchronizationManager;
 
 @RequiredArgsConstructor
 public class UserAccountRepositoryCustomImpl implements UserAccountRepositoryCustom {
+
+  // Order keys compare bytes, so the list does too, whatever the database's collation.
+  private static final Keyset<String> OWN_ACCOUNT_THEN_BY_NAME =
+      Keyset.<String>builder()
+          .sortValue(
+              DSL.when(USER_ACCOUNT.PERSONAL_PROFILE_ID.eq(PROFILE.ID), inline(""))
+                  .otherwise(lower(USER_ACCOUNT.DISPLAY_NAME).collate("C")))
+          .itemId(USER_ACCOUNT.ID)
+          .build();
 
   private final DSLContext dsl;
   private final PostgresTransactionLocks transactionLocks;
@@ -118,22 +129,30 @@ public class UserAccountRepositoryCustomImpl implements UserAccountRepositoryCus
 
   @Override
   public List<Row<UserAccount>> rowsManaging(UUID profileId, Seek seek) {
-    var keyset =
-        Keyset.<String>builder()
-            .sortValue(
-                DSL.when(USER_ACCOUNT.PERSONAL_PROFILE_ID.eq(PROFILE.ID), inline(""))
-                    .otherwise(lower(USER_ACCOUNT.DISPLAY_NAME).collate("C")))
-            .itemId(USER_ACCOUNT.ID)
-            .build();
     var query =
-        keyset.rowsBeyond(
-            dsl.select(USER_ACCOUNT.asterisk(), keyset.selectedSortValue())
-                .from(USER_ACCOUNT)
-                .join(PROFILE)
-                .on(PROFILE.ID.eq(profileId)),
-            ProfileAuthorityConditions.managedBy(USER_ACCOUNT.ID),
-            seek);
-    return JooqQueryHelper.nativeRows(entityManager, query, UserAccount.class, keyset);
+        OWN_ACCOUNT_THEN_BY_NAME.rowsBeyond(
+            accountsBeside(profileId), ProfileAuthorityConditions.managedBy(USER_ACCOUNT.ID), seek);
+    return JooqQueryHelper.nativeRows(
+        entityManager, query, UserAccount.class, OWN_ACCOUNT_THEN_BY_NAME);
+  }
+
+  @Override
+  public Optional<Row<UserAccount>> findRowManaging(UUID profileId, UUID accountId) {
+    var query =
+        accountsBeside(profileId)
+            .where(ProfileAuthorityConditions.managedBy(USER_ACCOUNT.ID))
+            .and(USER_ACCOUNT.ID.eq(accountId));
+    return JooqQueryHelper.nativeRows(
+            entityManager, query, UserAccount.class, OWN_ACCOUNT_THEN_BY_NAME)
+        .stream()
+        .findFirst();
+  }
+
+  private SelectOnConditionStep<Record> accountsBeside(UUID profileId) {
+    return OWN_ACCOUNT_THEN_BY_NAME
+        .selectFrom(dsl, USER_ACCOUNT)
+        .join(PROFILE)
+        .on(PROFILE.ID.eq(profileId));
   }
 
   @Override
