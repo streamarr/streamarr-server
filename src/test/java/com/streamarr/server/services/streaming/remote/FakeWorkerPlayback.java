@@ -83,8 +83,9 @@ final class FakeWorkerPlayback {
               .segmentStore(store)
               .stillRegistered(streamSessions::isRegistered)
               .eventPublisher(this::publish));
-  private final RemoteTranscodeExecutor transcodeExecutor =
-      new RemoteTranscodeExecutor(listener.sessions(), SOURCE_NAMESPACE_ID, Path.of("/media"));
+  private final SteeredTranscodeExecutor transcodeExecutor =
+      new SteeredTranscodeExecutor(
+          new RemoteTranscodeExecutor(listener.sessions(), SOURCE_NAMESPACE_ID, Path.of("/media")));
   private final StreamingProperties properties;
   private final BegunWaits begunWaits = new BegunWaits();
   private final AtomicReference<Runnable> beforeAConfirmedStartIsHandled = new AtomicReference<>();
@@ -299,6 +300,11 @@ final class FakeWorkerPlayback {
     begunWaits.awaitNext();
   }
 
+  /** As {@link #wake(StreamSession)}, only for the requests that wait on this variant. */
+  void wake(StreamSession session, String variantLabel) {
+    listener.sessions().heldSegmentRequests().wakeVariant(session.getRegistration(), variantLabel);
+  }
+
   /** As {@link #wake(StreamSession)}, for the stream session that the worker was asked to run. */
   void wake(Started started) {
     rig.coordinator().wakeHeldRequests(registrationOf(started));
@@ -310,6 +316,11 @@ final class FakeWorkerPlayback {
 
   VariantWakes wakes() {
     return listener.sessions().heldSegmentRequests();
+  }
+
+  /** Steers what happens between two questions that the server asks about its workers. */
+  SteeredTranscodeExecutor transcodeExecutor() {
+    return transcodeExecutor;
   }
 
   /** The worker that the server still knows to have stopped the job attempt to make room. */

@@ -116,22 +116,22 @@ abstract sealed class VariantLifecycle permits CopyVariantLifecycle, EncodeVaria
 
   // As after the server's own stop of a left variant, no request starts it again until the player
   // returns to it (ADR 0089).
-  private void retireLeftVariantThatMadeRoom(VariantMedia media, RecoveryRequest request) {
-    var stopped =
-        media
-            .handle()
-            .map(TranscodeHandle::attemptId)
-            .filter(_ -> request.asksForAnotherVariantThanTheLatest())
-            .filter(attemptId ->
-                jobAttemptControl()
-                    .takeStopToMakeRoom(media.registration(), attemptId)
-                    .isPresent());
-    if (stopped.isEmpty()) {
-      return;
+  private Optional<Settled> retiredLeftVariantThatMadeRoom(
+      VariantMedia media, RecoveryRequest request) {
+    if (!request.asksForAnotherVariantThanTheLatest()) {
+      return Optional.empty();
     }
 
-    retire(media, stopped.get());
-    request.switches().stopKeepingLeftVariant();
+    return media
+        .handle()
+        .map(TranscodeHandle::attemptId)
+        .filter(attemptId ->
+            jobAttemptControl().takeStopToMakeRoom(media.registration(), attemptId).isPresent())
+        .map(attemptId -> {
+          retire(media, attemptId);
+          request.switches().stopKeepingLeftVariant();
+          return new Finished(RecoveryResult.VARIANT_NOT_RUNNING);
+        });
   }
 
   // A producer can already have ended. Only its own handle may be retired or replaced.
@@ -401,7 +401,11 @@ abstract sealed class VariantLifecycle permits CopyVariantLifecycle, EncodeVaria
       return new Finished(RecoveryResult.WAITING);
     }
 
-    retireLeftVariantThatMadeRoom(media, request);
+    var retired = retiredLeftVariantThatMadeRoom(media, request);
+    if (retired.isPresent()) {
+      return retired.get();
+    }
+
     if (media.handle().isEmpty()) {
       return new Finished(
           startMakingRoom(media, request)
@@ -520,14 +524,14 @@ abstract sealed class VariantLifecycle permits CopyVariantLifecycle, EncodeVaria
           "no worker started a job attempt before the wait for room ended");
     }
 
-    var copyPlace = waitForCopyPlace(handle.attemptId(), request, media.session());
-    if (copyPlace.isPresent()) {
-      return copyPlace.get();
+    var settled =
+        retiredLeftVariantThatMadeRoom(media, request)
+            .or(() -> waitForCopyPlace(handle.attemptId(), request, media.session()));
+    if (settled.isPresent()) {
+      return settled.get();
     }
 
-    jobAttemptControl()
-        .takeStopToMakeRoom(media.registration(), handle.attemptId())
-        .ifPresent(delivery::observeStopToMakeRoom);
+    observeStopToMakeRoom(media, request);
     // A worker that runs its maximum number of encodes refused the job attempt as full (ADR 0089).
     var refusingWorker =
         jobAttemptControl().takeStartRefusedAsFull(media.registration(), handle.attemptId());
@@ -563,6 +567,12 @@ abstract sealed class VariantLifecycle permits CopyVariantLifecycle, EncodeVaria
       return new Finished(RecoveryResult.WAITING);
     }
 
+    // The job attempt has ended now, so no later report can say that it made room.
+    var retired = retiredLeftVariantThatMadeRoom(current, request);
+    if (retired.isPresent()) {
+      return retired.get();
+    }
+
     delivery.knowTargets(eligible);
     return replace(
         ReplacementAttempt.builder()
@@ -573,6 +583,19 @@ abstract sealed class VariantLifecycle permits CopyVariantLifecycle, EncodeVaria
             .start(start)
             .firstUnstored(firstUnstored)
             .build());
+  }
+
+  // The stop of a left variant is not for this, but for the check that retires the variant.
+  private void observeStopToMakeRoom(VariantMedia media, RecoveryRequest request) {
+    if (request.asksForAnotherVariantThanTheLatest()) {
+      return;
+    }
+
+    media
+        .handle()
+        .flatMap(handle ->
+            jobAttemptControl().takeStopToMakeRoom(media.registration(), handle.attemptId()))
+        .ifPresent(delivery::observeStopToMakeRoom);
   }
 
   // Asks for room only once every remaining worker refused as full, and only on those workers, so

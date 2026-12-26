@@ -8,9 +8,12 @@ import static org.assertj.core.api.Assertions.assertThat;
 
 import com.streamarr.server.services.streaming.delivery.SegmentDelivery;
 import com.streamarr.server.services.streaming.remote.StartedJobAttempts.Started;
+import java.time.Duration;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
 
 @Tag("UnitTest")
 @DisplayName("Job Attempt Stopped to Make Room Tests")
@@ -52,6 +55,35 @@ class StoppedToMakeRoomTest {
       worker.reportStoppedToMakeRoom(left.jobAttemptId());
 
       assertThat(held.await(BOUND)).isInstanceOf(SegmentDelivery.Unrecoverable.class);
+      requested.store("segment1.m4s");
+      assertThat(switching.await(BOUND)).isInstanceOf(SegmentDelivery.Ready.class);
+      assertThat(starts.notHandedOutIds()).isEmpty();
+    }
+  }
+
+  // The report can come after the request's first look for it, and until its job attempt stops.
+  @ParameterizedTest(name = "after look {0} for the stop")
+  @ValueSource(ints = {1, 2})
+  @DisplayName(
+      "Should end the left variant's stalled request without another start when the worker makes"
+          + " room while the request looks for a worker")
+  void shouldEndTheStalledRequestWithoutAnotherStartWhenTheVariantMakesRoomDuringItsRecovery(
+      int looks) throws Exception {
+    var session = playback.playing480p(worker);
+    var left = next("480p");
+    try (var stalled = playback.requesting(session, "480p/segment1.m4s");
+        var switching = playback.requesting(session, "1080p/segment1.m4s")) {
+      var requested = next("1080p");
+      requested.reportStarted();
+      playback.clock().advance(Duration.ofSeconds(11));
+      playback
+          .transcodeExecutor()
+          .afterLookingForAStopToMakeRoom(
+              looks, () -> worker.reportStoppedToMakeRoom(left.jobAttemptId()));
+
+      playback.wake(session, "480p");
+
+      assertThat(stalled.await(BOUND)).isInstanceOf(SegmentDelivery.Unrecoverable.class);
       requested.store("segment1.m4s");
       assertThat(switching.await(BOUND)).isInstanceOf(SegmentDelivery.Ready.class);
       assertThat(starts.notHandedOutIds()).isEmpty();
