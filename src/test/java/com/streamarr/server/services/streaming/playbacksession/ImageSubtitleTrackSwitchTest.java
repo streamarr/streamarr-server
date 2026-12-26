@@ -35,11 +35,13 @@ import com.streamarr.server.domain.streaming.ShortCopy;
 import com.streamarr.server.domain.streaming.StreamDelivery;
 import com.streamarr.server.domain.streaming.StreamSession;
 import com.streamarr.server.domain.streaming.StreamSessionSubtitles;
+import com.streamarr.server.domain.streaming.StreamingOptions;
 import com.streamarr.server.domain.streaming.SubtitleLayerFormat;
 import com.streamarr.server.domain.streaming.SubtitleRendition;
 import com.streamarr.server.domain.streaming.TranscodeFailure;
 import com.streamarr.server.domain.streaming.VideoEncodeFeature;
 import com.streamarr.server.domain.streaming.VideoQuality;
+import com.streamarr.server.domain.streaming.VideoRange;
 import com.streamarr.server.fakes.CapturingEventPublisher;
 import com.streamarr.server.fakes.FakePlaybackAuthorityGate;
 import com.streamarr.server.fakes.MutableClock;
@@ -246,13 +248,7 @@ class ImageSubtitleTrackSwitchTest {
           + " rejected the Dolby Vision copy during a switch to a burned-in subtitle")
   void
       shouldCopyWithDolbyVisionStrippedWhenTheDolbyVisionCopyFailedDuringASwitchToABurnedInSubtitle() {
-    rig.transcodeExecutor()
-        .setVideoCopySupportByWorker(
-            List.of(
-                WorkerVideoCopySupport.builder()
-                    .plannedOutput(true)
-                    .bitstreamRewrites(Set.of(BitstreamRewrite.values()))
-                    .build()));
+    aWorkerCopiesDolbyVision();
     var dolbyVisionCopy = start(dolbyVisionFileWith(subtitleTrack("hdmv_pgs_subtitle")));
     whileTheNextStreamSessionStarts = () -> reportADecodeErrorOf(dolbyVisionCopy);
     var burnedIn = accepted(switcher.switchSubtitleTrack(switchingTo(dolbyVisionCopy, 0)));
@@ -544,6 +540,45 @@ class ImageSubtitleTrackSwitchTest {
     assertThat(rig.streamingService().getAllSessions()).containsExactly(replacement);
   }
 
+  // The worker burns the track in only in SDR, and the copy keeps the source's PQ base (ADR 0106).
+  @Test
+  @DisplayName(
+      "Should take back HDR_NOT_KEPT when the viewer turns a burned-in track off and the HDR copy"
+          + " plays again")
+  void shouldTakeBackHdrNotKeptWhenTheViewerTurnsABurnedInTrackOffAndTheHdrCopyPlaysAgain() {
+    aWorkerCopiesDolbyVision();
+    var copy = start(dolbyVisionFileWith(subtitleTrack("hdmv_pgs_subtitle")));
+    var burnedIn = accepted(switcher.switchSubtitleTrack(switchingTo(copy, 0)));
+
+    var off = accepted(switcher.switchSubtitleTrack(turningOff(burnedIn)));
+
+    assertThat(readySession(copy).getVideoRange()).isEqualTo(VideoRange.PQ);
+    assertThat(readySession(burnedIn).getVideoRange()).isEqualTo(VideoRange.SDR);
+    assertThat(burnedIn.formatChange()).contains(PlaybackFormatChange.HDR_NOT_KEPT);
+    assertThat(readySession(off).getVideoRange()).isEqualTo(VideoRange.PQ);
+    assertThat(off.formatChange()).isEmpty();
+  }
+
+  // Original that reached an encode stays in Auto, and the viewer still sees why (ADR 0106).
+  @Test
+  @DisplayName(
+      "Should keep SUBTITLE_TRACK_SWITCHED when the viewer turns a burned-in track off and the HDR"
+          + " copy plays again")
+  void shouldKeepSubtitleTrackSwitchedWhenTheViewerTurnsABurnedInTrackOffAndTheHdrCopyPlays() {
+    aWorkerCopiesDolbyVision();
+    var copy =
+        start(
+            dolbyVisionFileWith(subtitleTrack("hdmv_pgs_subtitle"))
+                .options(StreamingOptions.builder().quality(VideoQuality.ORIGINAL)));
+    var burnedIn = accepted(switcher.switchSubtitleTrack(switchingTo(copy, 0)));
+
+    var off = accepted(switcher.switchSubtitleTrack(turningOff(burnedIn)));
+
+    assertThat(readySession(burnedIn).getVideoRange()).isEqualTo(VideoRange.SDR);
+    assertThat(readySession(off).getVideoRange()).isEqualTo(VideoRange.PQ);
+    assertThat(off.formatChange()).contains(PlaybackFormatChange.SUBTITLE_TRACK_SWITCHED);
+  }
+
   // The burned-in stream session serves the stored text track as a rendition, but it would go on
   // drawing the image track into the picture.
   @Test
@@ -722,6 +757,16 @@ class ImageSubtitleTrackSwitchTest {
             snapshot.currentFormatAttempt().streamSessionId(),
             viewer,
             PlaybackFormatFailure.DECODE_ERROR));
+  }
+
+  private void aWorkerCopiesDolbyVision() {
+    rig.transcodeExecutor()
+        .setVideoCopySupportByWorker(
+            List.of(
+                WorkerVideoCopySupport.builder()
+                    .plannedOutput(true)
+                    .bitstreamRewrites(Set.of(BitstreamRewrite.values()))
+                    .build()));
   }
 
   private PlaybackSessionSnapshot start(SessionRequest.SessionRequestBuilder file) {

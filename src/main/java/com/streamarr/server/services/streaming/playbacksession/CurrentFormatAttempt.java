@@ -75,6 +75,11 @@ sealed interface CurrentFormatAttempt {
           .build();
     }
 
+    /** A worker's failure replaces its stream session as soon as the playback session adopts it. */
+    boolean isReplacedOnceAdopted() {
+      return hardwareEncoderFailed || failedLowerVariant.isPresent();
+    }
+
     /**
      * Why playback ends when it did not start. The client plays the format that the refused
      * continuation before it gave up, so the client's declaration is not the reason (ADR 0100).
@@ -150,8 +155,7 @@ sealed interface CurrentFormatAttempt {
       return streamSession.normalEnd(shortCopy).isPresent();
     }
 
-    // The format change stays until the playback session ends (ADR 0106), so a later encode keeps
-    // it even where it plays PQ or HLG again.
+    // An earlier format change stays with its cause (ADR 0106), and a later encode keeps this one.
     Ready namingHdrNotKept() {
       if (choice.formatChange().isPresent()) {
         return this;
