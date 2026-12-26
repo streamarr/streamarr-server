@@ -20,8 +20,11 @@ class VariantDeliveryStateTest {
   private static final Duration STARTUP = Duration.ofSeconds(22);
 
   @Test
-  @DisplayName("Should keep the startup deadline when a replacement repeats stored segments")
-  void shouldKeepTheStartupDeadlineWhenAReplacementRepeatsStoredSegments() {
+  @DisplayName(
+      "Should keep the startup allowance until the replacement reports progress when it repeats"
+          + " stored segments")
+  void
+      shouldKeepTheStartupAllowanceUntilTheReplacementReportsProgressWhenItRepeatsStoredSegments() {
     var state = new VariantDeliveryState();
     var handle = TranscodeHandle.remoteDispatch(UUID.randomUUID(), TranscodeStatus.ACTIVE, 40);
     var started = Instant.EPOCH.plusSeconds(30);
@@ -36,6 +39,10 @@ class VariantDeliveryStateTest {
     state.syncProgress(handle, index -> index <= 100, started.plusSeconds(9));
 
     assertThat(state.frontier()).isEqualTo(101);
-    assertThat(state.stallDeadline(STALL, STARTUP)).isEqualTo(started.plusSeconds(19));
+    assertThat(state.stallDeadline(STALL, STARTUP)).isEqualTo(started.plusSeconds(31));
+
+    state.restartStallClock(handle, started.plusSeconds(12));
+
+    assertThat(state.stallDeadline(STALL, STARTUP)).isEqualTo(started.plusSeconds(22));
   }
 }

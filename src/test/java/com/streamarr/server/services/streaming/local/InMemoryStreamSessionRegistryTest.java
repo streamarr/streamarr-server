@@ -42,7 +42,7 @@ class InMemoryStreamSessionRegistryTest {
   @DisplayName("Should remove and return the session when its registration is removed")
   void shouldRemoveAndReturnTheSessionWhenItsRegistrationIsRemoved() {
     var session = StreamSessionFixture.buildActiveSession();
-    registry.save(session);
+    registry.register(session);
 
     var removed = registry.remove(session.getRegistration());
 
@@ -55,7 +55,7 @@ class InMemoryStreamSessionRegistryTest {
   void shouldRemoveSessionWhenItsLastAccessIsBeforeCutoff() {
     var session = StreamSessionFixture.buildActiveSession();
     session.setLastAccessedAt(CUTOFF.minusSeconds(1));
-    registry.save(session);
+    registry.register(session);
 
     var removed = registry.removeIfLastAccessedBefore(session.getRegistration(), CUTOFF);
 
@@ -68,7 +68,7 @@ class InMemoryStreamSessionRegistryTest {
   void shouldKeepSessionWhenRequestTouchedItAtOrAfterCutoff() {
     var session = StreamSessionFixture.buildActiveSession();
     session.setLastAccessedAt(CUTOFF.minusSeconds(60));
-    registry.save(session);
+    registry.register(session);
     registry.touch(session.getRegistration(), CUTOFF);
 
     var removed = registry.removeIfLastAccessedBefore(session.getRegistration(), CUTOFF);
@@ -82,7 +82,7 @@ class InMemoryStreamSessionRegistryTest {
   void shouldCountAnAccessWhenTheStreamSessionAdmitsTheRequest() {
     var session = StreamSessionFixture.buildActiveSession();
     session.setLastAccessedAt(CUTOFF.minusSeconds(60));
-    registry.save(session);
+    registry.register(session);
 
     var access = registry.access(session.getStreamSessionId(), session::equals, CUTOFF);
 
@@ -95,7 +95,7 @@ class InMemoryStreamSessionRegistryTest {
   void shouldCountNoAccessWhenTheStreamSessionDoesNotAdmitTheRequest() {
     var session = StreamSessionFixture.buildActiveSession();
     session.setLastAccessedAt(CUTOFF.minusSeconds(60));
-    registry.save(session);
+    registry.register(session);
 
     var access = registry.access(session.getStreamSessionId(), _ -> false, CUTOFF);
 
@@ -115,7 +115,7 @@ class InMemoryStreamSessionRegistryTest {
   void shouldKeepSessionWhenTimelineReportReachedItAtOrAfterCutoff() {
     var session = StreamSessionFixture.buildActiveSession();
     session.setLastAccessedAt(Instant.now().minus(Duration.ofHours(1)));
-    registry.save(session);
+    registry.register(session);
     var cutoff = Instant.now();
     registry.updatePlaybackState(session.getRegistration(), 300, PlaybackState.PLAYING);
 
@@ -130,7 +130,7 @@ class InMemoryStreamSessionRegistryTest {
   @DisplayName("Should not register a session again when a timeline report arrives after removal")
   void shouldNotRegisterSessionAgainWhenTimelineReportArrivesAfterRemoval() {
     var session = StreamSessionFixture.buildActiveSession();
-    registry.save(session);
+    registry.register(session);
     registry.remove(session.getRegistration());
 
     registry.updatePlaybackState(session.getRegistration(), 300, PlaybackState.PLAYING);
@@ -145,17 +145,17 @@ class InMemoryStreamSessionRegistryTest {
   }
 
   @Test
-  @DisplayName("Should track count when sessions are saved and removed")
-  void shouldTrackCountWhenSessionsAreSavedAndRemoved() {
+  @DisplayName("Should track count when sessions are registered and removed")
+  void shouldTrackCountWhenSessionsAreRegisteredAndRemoved() {
     var session1 = StreamSessionFixture.buildActiveSession();
     var session2 = StreamSessionFixture.buildActiveSession();
 
     assertThat(registry.count()).isZero();
 
-    registry.save(session1);
+    registry.register(session1);
     assertThat(registry.count()).isEqualTo(1);
 
-    registry.save(session2);
+    registry.register(session2);
     assertThat(registry.count()).isEqualTo(2);
 
     registry.remove(session1.getRegistration());
@@ -213,14 +213,6 @@ class InMemoryStreamSessionRegistryTest {
     void shouldFindOnlyTheRestartedStreamSessionWhenItsRegistrationIsLookedUp() {
       assertThat(registry.find(restarted.getRegistration())).containsSame(restarted);
       assertThat(registry.find(ended.getRegistration())).isEmpty();
-    }
-
-    @Test
-    @DisplayName("Should keep the restarted stream session when a save of the ended one comes late")
-    void shouldKeepTheRestartedStreamSessionWhenASaveOfTheEndedOneComesLate() {
-      registry.save(ended);
-
-      assertThat(registry.findById(restarted.getStreamSessionId())).containsSame(restarted);
     }
 
     @Test

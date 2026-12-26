@@ -183,7 +183,7 @@ class WatchStateAcrossDevicesIT extends AbstractIntegrationTest {
             .mediaFileId(movie.getFiles().iterator().next().getId())
             .authority(playbackAuthorityFor(profileId))
             .build();
-    runtimeRegistry.save(session);
+    runtimeRegistry.register(session);
     return session;
   }
 

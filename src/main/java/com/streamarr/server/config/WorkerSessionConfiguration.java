@@ -2,6 +2,7 @@ package com.streamarr.server.config;
 
 import com.streamarr.server.properties.SubtitleExtractionProperties;
 import com.streamarr.server.properties.WorkerSessionProperties;
+import com.streamarr.server.services.streaming.RuntimeStreamSessionRegistry;
 import com.streamarr.server.services.streaming.SegmentStore;
 import com.streamarr.server.services.streaming.delivery.HeldSegmentRequests;
 import com.streamarr.server.services.streaming.remote.ProbeReportLimits;
@@ -61,11 +62,13 @@ public class WorkerSessionConfiguration {
       WorkerSessionServerConfiguration configuration,
       WorkerSessionServer workerSessionServer,
       SegmentStore segmentStore,
+      RuntimeStreamSessionRegistry streamSessions,
       MeterRegistry meterRegistry) {
     return WorkerSessions.builder()
         .configuration(configuration)
         .listener(workerSessionServer)
         .segmentStore(segmentStore)
+        .stillRegistered(streamSessions::isRegistered)
         .meterRegistry(meterRegistry)
         .eventPublisher(eventPublisher)
         .build();

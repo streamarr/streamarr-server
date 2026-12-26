@@ -143,6 +143,7 @@ class HeldSegmentRequestConcurrencyIT {
     server = new WorkerSessionServer(configuration);
     sessions =
         WorkerSessions.builder()
+            .stillRegistered(_ -> true)
             .eventPublisher(new CapturingEventPublisher())
             .configuration(configuration)
             .listener(server)
@@ -370,7 +371,7 @@ class HeldSegmentRequestConcurrencyIT {
             .sourcePath(SOURCE_ROOT.resolve("movie.mkv"))
             .transcodeDecision(decision)
             .build();
-    registry.save(session);
+    registry.register(session);
     segmentStore.acceptSegmentsOf(session.getRegistration());
     startedSessionIds.add(session.getStreamSessionId());
     rig.lifecycle().startFirstListedVariant(session);
@@ -463,7 +464,7 @@ class HeldSegmentRequestConcurrencyIT {
                 .addSoftwareVideoEncoders(libx264))) {
       var session =
           defaultLadderSessionBuilder().sourcePath(SOURCE_ROOT.resolve("movie.mkv")).build();
-      registry.save(session);
+      registry.register(session);
       segmentStore.acceptSegmentsOf(session.getRegistration());
       startedSessionIds.add(session.getStreamSessionId());
       rig.lifecycle().startFirstListedVariant(session);
@@ -498,7 +499,7 @@ class HeldSegmentRequestConcurrencyIT {
 
   private StreamSession startedSession(Path source) {
     var session = defaultSessionBuilder().sourcePath(source).build();
-    registry.save(session);
+    registry.register(session);
     segmentStore.acceptSegmentsOf(session.getRegistration());
     startedSessionIds.add(session.getStreamSessionId());
     rig.lifecycle().startFirstListedVariant(session);

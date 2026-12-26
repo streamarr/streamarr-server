@@ -224,7 +224,7 @@ class EncoderPresetSmokeTest {
             .transcodeDecision(decision)
             .variantEncoders(Map.of(StreamSession.defaultVariant(), chosen))
             .build();
-    runtimeRegistry.save(session);
+    runtimeRegistry.register(session);
     segmentStore.acceptSegmentsOf(session.getRegistration());
     lifecycle.startFirstListedVariant(session);
     return session;

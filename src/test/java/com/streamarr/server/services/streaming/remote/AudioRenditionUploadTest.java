@@ -3,6 +3,7 @@ package com.streamarr.server.services.streaming.remote;
 import static com.streamarr.server.fixtures.Registrations.reg;
 import static com.streamarr.server.fixtures.RemoteWorkerFixtures.softwareEncoder;
 import static com.streamarr.server.fixtures.StoredSegments.acceptedStreamSessionIn;
+import static com.streamarr.server.fixtures.StreamSessionFixture.defaultSessionBuilder;
 import static com.streamarr.server.services.streaming.remote.LiveWorkerConnectionRegistryFixture.registered;
 import static com.streamarr.server.services.streaming.remote.protocol.ProtoUuid.fromProto;
 import static com.streamarr.server.services.streaming.remote.protocol.ProtoUuid.toProto;
@@ -11,6 +12,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 import com.google.protobuf.ByteString;
 import com.streamarr.server.domain.streaming.StreamSession;
 import com.streamarr.server.fakes.CapturingEventPublisher;
+import com.streamarr.server.fakes.FakeRuntimeStreamSessionRegistry;
 import com.streamarr.server.fixtures.StoredSegments;
 import com.streamarr.server.fixtures.StreamSessionFolders;
 import com.streamarr.server.services.streaming.delivery.HeldSegmentRequests;
@@ -350,6 +352,26 @@ class AudioRenditionUploadTest {
     assertThat(stereo.await(Duration.ZERO)).isFalse();
   }
 
+  // The end of a stream session removes it before it stops the job attempts.
+  @Test
+  @DisplayName(
+      "Should refuse an audio rendition's segment and tell nobody when its stream session ended"
+          + " before its job attempt was stopped")
+  void shouldRefuseARenditionsSegmentAndTellNobodyWhenItsStreamSessionEnded() throws Exception {
+    var worker = RenditionWorker.connect(segmentFolder);
+    var job = worker.dispatch(ENCODED_VARIANT);
+    worker.streamSessions().remove(reg(worker.streamSessionId()));
+    var wake = worker.heldRequests().nextAudioRenditionWake(reg(worker.streamSessionId()), 2);
+
+    var answer =
+        worker.upload(
+            rendition(worker, job, 2).setSegmentName("segment0.m4s"), "moof mdat".getBytes());
+
+    assertThat(answer.status()).isEqualTo(Status.Code.PERMISSION_DENIED);
+    assertThat(worker.events().getEventsOfType(AudioRenditionSegmentStoredEvent.class)).isEmpty();
+    assertThat(wake.await(Duration.ZERO)).isFalse();
+  }
+
   private static SegmentUploadMetadata.Builder rendition(
       RenditionWorker worker, VariantJob job, int streamIndex) {
     return worker
@@ -438,6 +460,7 @@ class AudioRenditionUploadTest {
       CapturingEventPublisher events,
       SimpleMeterRegistry meterRegistry,
       HeldSegmentRequests heldRequests,
+      FakeRuntimeStreamSessionRegistry streamSessions,
       StreamObserver<EstablishWorkerSessionRequest> session,
       List<EstablishWorkerSessionResponse> responses) {
 
@@ -447,9 +470,13 @@ class AudioRenditionUploadTest {
       var events = new CapturingEventPublisher();
       var meterRegistry = new SimpleMeterRegistry();
       var segmentStore = new LocalSegmentStore(segmentFolder);
+      var streamSessionId = acceptedStreamSessionIn(segmentStore);
+      var streamSessions = new FakeRuntimeStreamSessionRegistry();
+      streamSessions.register(defaultSessionBuilder().registration(reg(streamSessionId)).build());
       var listener =
           InProcessListener.serving(
               InProcessListener.defaultSessions()
+                  .stillRegistered(streamSessions::isRegistered)
                   .eventPublisher(events)
                   .meterRegistry(meterRegistry)
                   .segmentStore(segmentStore));
@@ -475,7 +502,7 @@ class AudioRenditionUploadTest {
           .workerSessionId(
               fromProto(responses.getFirst().getSessionAccepted().getWorkerSessionId()))
           .sourceNamespaceId(sourceNamespaceId)
-          .streamSessionId(acceptedStreamSessionIn(segmentStore))
+          .streamSessionId(streamSessionId)
           .sessions(sessions)
           .service(service)
           .segmentStore(segmentStore)
@@ -483,6 +510,7 @@ class AudioRenditionUploadTest {
           .events(events)
           .meterRegistry(meterRegistry)
           .heldRequests(sessions.heldSegmentRequests())
+          .streamSessions(streamSessions)
           .session(session)
           .responses(responses)
           .build();

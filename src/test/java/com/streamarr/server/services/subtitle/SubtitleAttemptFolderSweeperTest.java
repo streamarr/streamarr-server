@@ -129,7 +129,7 @@ class SubtitleAttemptFolderSweeperTest {
     var sweeper = newSweeper();
     sweeper.sweep();
     var session = sessionReading(superseded);
-    sessions.save(session);
+    sessions.register(session);
 
     sweeper.sweep();
     var keptWhileTheSessionLives = Files.isDirectory(pathOf(superseded));
@@ -153,7 +153,7 @@ class SubtitleAttemptFolderSweeperTest {
     var superseded = writtenAttempt(mediaFileId, LONG_AGO);
     accept(writtenAttempt(mediaFileId, LONG_AGO));
     var session = sessionReading(superseded);
-    sessions.save(session);
+    sessions.register(session);
     var sweeper = newSweeper();
     sweeper.sweep();
     sweeper.sweep();
@@ -179,7 +179,7 @@ class SubtitleAttemptFolderSweeperTest {
     var superseded = writtenAttempt(mediaFileId, LONG_AGO);
     var accepted = writtenAttempt(mediaFileId, LONG_AGO);
     accept(accepted);
-    sessions.save(sessionReading(superseded));
+    sessions.register(sessionReading(superseded));
     var readersInstance = newSweeper();
     var otherInstance =
         sweeperBuilder()

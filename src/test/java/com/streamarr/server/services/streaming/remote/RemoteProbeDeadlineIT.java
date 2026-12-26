@@ -45,6 +45,7 @@ class RemoteProbeDeadlineIT {
     try (var calls = Executors.newVirtualThreadPerTaskExecutor();
         var sessions =
             WorkerSessions.builder()
+                .stillRegistered(_ -> true)
                 .eventPublisher(new CapturingEventPublisher())
                 .configuration(configuration)
                 .listener(server)

@@ -13,7 +13,6 @@ import static com.streamarr.server.fixtures.RemoteWorkerFixtures.streamCopyDecis
 import static com.streamarr.server.fixtures.SegmentRequestFixture.earliestArrivingSegmentRequestBuilder;
 import static com.streamarr.server.fixtures.WorkerSubtitleReportCall.attemptFailure;
 import static com.streamarr.server.services.streaming.remote.LiveWorkerConnectionRegistryFixture.registered;
-import static com.streamarr.server.services.streaming.remote.LiveWorkerConnectionRegistryFixture.startBlocked;
 import static com.streamarr.server.services.streaming.remote.SegmentUploadRefusals.statusDetails;
 import static com.streamarr.server.services.streaming.remote.protocol.ProtoUuid.fromProto;
 import static com.streamarr.server.services.streaming.remote.protocol.ProtoUuid.toProto;
@@ -191,6 +190,7 @@ class WorkerSessionServerIT {
     var listener = new WorkerSessionServer(configuration);
     try (var sessions =
         WorkerSessions.builder()
+            .stillRegistered(_ -> true)
             .eventPublisher(new CapturingEventPublisher())
             .configuration(configuration)
             .listener(listener)
@@ -316,39 +316,41 @@ class WorkerSessionServerIT {
     }
 
     @Test
-    @DisplayName("Should send seek and hold commands when a stop waits for publication")
-    void shouldSendSeekAndHoldCommandsWhenAStopWaitsForPublication() throws Exception {
+    @DisplayName(
+        "Should stop the publishing job attempt and send seek and hold commands to another worker"
+            + " when its publication is paused")
+    void shouldStopTheJobAttemptAndSendSeekAndHoldCommandsWhenItsPublicationIsPaused()
+        throws Exception {
       var other = variantJob();
       assertDeliveredToSecondWorker(other);
       var attempt = fromProto(other.getJobAttemptId());
-      var stopping =
-          startBlocked(
-              new FutureTask<>(() ->
-                  sessions.stopVariant(
-                      reg(fromProto(publishing.getStreamSessionId())),
-                      publishing.getVariant().getVariantLabel(),
-                      fromProto(publishing.getJobAttemptId()))));
-      try {
-        var commands =
-            new FutureTask<>(
-                () -> {
-                  sessions.yieldToSeek(free, Set.of(attempt), Duration.ofSeconds(3));
-                  sessions.holdBack(free, Map.of(attempt, Duration.ofSeconds(3)));
-                },
-                null);
-        Thread.startVirtualThread(commands);
-        commands.get(5, TimeUnit.SECONDS);
-        assertThat(List.of(second.nextResponse(), second.nextResponse()))
-            .extracting(EstablishWorkerSessionResponse::getCommandCase)
-            .containsExactly(
-                EstablishWorkerSessionResponse.CommandCase.YIELD_TO_SEEK,
-                EstablishWorkerSessionResponse.CommandCase.HOLD_BACK);
-      } finally {
-        store.release.countDown();
-      }
+      var stop =
+          new FutureTask<>(() ->
+              sessions.stopVariant(
+                  reg(fromProto(publishing.getStreamSessionId())),
+                  publishing.getVariant().getVariantLabel(),
+                  fromProto(publishing.getJobAttemptId())));
+      var commands =
+          new FutureTask<>(
+              () -> {
+                sessions.yieldToSeek(free, Set.of(attempt), Duration.ofSeconds(3));
+                sessions.holdBack(free, Map.of(attempt, Duration.ofSeconds(3)));
+              },
+              null);
 
+      assertThat(started(stop).get(5, TimeUnit.SECONDS)).isTrue();
+      started(commands).get(5, TimeUnit.SECONDS);
+
+      assertThat(first.nextResponse().getStopVariant().getJobAttemptId())
+          .isEqualTo(publishing.getJobAttemptId());
+      assertThat(List.of(second.nextResponse(), second.nextResponse()))
+          .extracting(EstablishWorkerSessionResponse::getCommandCase)
+          .containsExactly(
+              EstablishWorkerSessionResponse.CommandCase.YIELD_TO_SEEK,
+              EstablishWorkerSessionResponse.CommandCase.HOLD_BACK);
+      assertThat(upload).isNotDone();
+      store.release.countDown();
       upload.get(5, TimeUnit.SECONDS);
-      assertThat(stopping.get(5, TimeUnit.SECONDS)).isTrue();
     }
 
     @Test
@@ -403,21 +405,18 @@ class WorkerSessionServerIT {
               .setVariant(VariantSpec.newBuilder().setVariantLabel("480p"))
               .build();
       assertDeliveredToSecondWorker(lower);
-      var ending = startBlocked(new FutureTask<>(() -> endStream.accept(session), null));
+      started(new FutureTask<>(() -> endStream.accept(session), null)).get(5, TimeUnit.SECONDS);
       var other = variantJob();
       sendToSecondWorker(other);
-      assertThat(ending).isNotDone();
+      assertThat(upload).isNotDone();
 
       store.release.countDown();
       upload.get(5, TimeUnit.SECONDS);
-      ending.get(5, TimeUnit.SECONDS);
       assertThat(first.nextResponse().getStopVariant().getJobAttemptId())
           .isEqualTo(publishing.getJobAttemptId());
-      var commands = List.of(second.nextResponse(), second.nextResponse());
-      assertThat(commands)
-          .extracting(c -> c.getStopVariant().getJobAttemptId())
-          .contains(lower.getJobAttemptId());
-      assertThat(commands).extracting(c -> c.getStartVariant().getJob()).contains(other);
+      assertThat(second.nextResponse().getStopVariant().getJobAttemptId())
+          .isEqualTo(lower.getJobAttemptId());
+      assertThat(second.nextResponse().getStartVariant().getJob()).isEqualTo(other);
       assertThat(sessions.isRunning(session, "720p")).isFalse();
       assertThat(sessions.isRunning(session, "480p")).isFalse();
       assertThat(sessions.isRunning(reg(fromProto(other.getStreamSessionId())), "720p")).isTrue();
@@ -456,6 +455,7 @@ class WorkerSessionServerIT {
     private final WorkerSessions own = sessions();
     private final WorkerSessions other =
         WorkerSessions.builder()
+            .stillRegistered(_ -> true)
             .eventPublisher(new CapturingEventPublisher())
             .configuration(CONFIGURATION)
             .listener(otherServer)
@@ -1504,7 +1504,7 @@ class WorkerSessionServerIT {
                 .transcodeDecision(decision)
                 .variantEncoders(Map.of(StreamSession.defaultVariant(), chosen))
                 .build();
-        runtimeRegistry.save(session);
+        runtimeRegistry.register(session);
         var lifecycle =
             StreamingRigFixture.streamingRigBuilder()
                 .transcodeExecutor(executor)
@@ -1633,7 +1633,7 @@ class WorkerSessionServerIT {
               .transcodeDecision(decision)
               .variantEncoders(Map.of(VARIANT, chosen))
               .build();
-      runtimeRegistry.save(session);
+      runtimeRegistry.register(session);
       lifecycle =
           StreamingRigFixture.streamingRigBuilder()
               .transcodeExecutor(executor)
@@ -2701,6 +2701,7 @@ class WorkerSessionServerIT {
 
   private WorkerSessions sessions(SegmentStore segmentStore, MeterRegistry meterRegistry) {
     return WorkerSessions.builder()
+        .stillRegistered(_ -> true)
         .eventPublisher(new CapturingEventPublisher())
         .configuration(CONFIGURATION)
         .listener(server)

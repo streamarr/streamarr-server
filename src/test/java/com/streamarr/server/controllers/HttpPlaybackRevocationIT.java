@@ -232,7 +232,7 @@ class HttpPlaybackRevocationIT extends AbstractIntegrationTest {
   private String start(
       StreamSession.StreamSessionBuilder session, AuthenticatedIdentity authenticatedIdentity) {
     streamSession = session.authority(authenticatedIdentity.playbackAuthority()).build();
-    runtimeRegistry.save(streamSession);
+    runtimeRegistry.register(streamSession);
     return playbackTokenIssuer
         .issue(authenticatedIdentity, playbackTokenGrantFor(streamSession).build())
         .value();

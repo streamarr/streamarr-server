@@ -446,7 +446,7 @@ class RemoteRecoveryIT {
             .variantEncoders(variantEncoders)
             .build();
     var registry = new FakeRuntimeStreamSessionRegistry();
-    registry.save(session);
+    registry.register(session);
     configuration.segmentStore().acceptSegmentsOf(session.getRegistration());
     var properties =
         StreamingProperties.builder()
@@ -472,6 +472,7 @@ class RemoteRecoveryIT {
   private static WorkerSessions sessions(
       WorkerSessionServer server, LocalSegmentStore segmentStore, MeterRegistry meterRegistry) {
     return WorkerSessions.builder()
+        .stillRegistered(_ -> true)
         .eventPublisher(new CapturingEventPublisher())
         .configuration(CONFIGURATION)
         .listener(server)

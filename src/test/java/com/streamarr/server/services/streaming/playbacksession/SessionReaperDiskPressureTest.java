@@ -359,7 +359,7 @@ class SessionReaperDiskPressureTest {
   private UUID storedSession(Duration idleFor, int segmentBytes) {
     var session = StreamSessionFixture.buildActiveSession();
     session.setLastAccessedAt(clock.instant().minus(idleFor));
-    registry.save(session);
+    registry.register(session);
     segmentStore.acceptSegmentsOf(session.getRegistration());
     var sessionId = session.getStreamSessionId();
     var folder =
@@ -374,7 +374,7 @@ class SessionReaperDiskPressureTest {
   private UUID idleDirectPlaySession(Duration idleFor) {
     var session = StreamSessionFixture.directPlaySessionBuilder().build();
     session.setLastAccessedAt(clock.instant().minus(idleFor));
-    registry.save(session);
+    registry.register(session);
     return session.getStreamSessionId();
   }
 

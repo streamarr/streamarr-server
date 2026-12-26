@@ -3,11 +3,13 @@ package com.streamarr.server.config;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
+import com.streamarr.server.fakes.FakeRuntimeStreamSessionRegistry;
 import com.streamarr.server.fakes.FakeSegmentStore;
 import com.streamarr.server.properties.RemoteTranscodeProperties;
 import com.streamarr.server.services.streaming.ConnectedWorkers;
 import com.streamarr.server.services.streaming.JobAttemptControl;
 import com.streamarr.server.services.streaming.JobAttemptPauseCommands;
+import com.streamarr.server.services.streaming.RuntimeStreamSessionRegistry;
 import com.streamarr.server.services.streaming.SegmentStore;
 import com.streamarr.server.services.streaming.remote.WorkerSessionServer;
 import com.streamarr.server.services.streaming.remote.variant.RemoteTranscodeExecutor;
@@ -35,6 +37,7 @@ class RemoteTranscodeConfigurationTest {
           .withConfiguration(AutoConfigurations.of(ValidationAutoConfiguration.class))
           .withUserConfiguration(
               RemoteTranscodeConfiguration.class, SegmentStoreConfiguration.class)
+          .withBean(RuntimeStreamSessionRegistry.class, FakeRuntimeStreamSessionRegistry::new)
           .withBean(MeterRegistry.class, SimpleMeterRegistry::new);
 
   @Test

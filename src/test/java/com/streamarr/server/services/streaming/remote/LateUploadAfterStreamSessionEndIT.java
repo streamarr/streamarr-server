@@ -81,6 +81,7 @@ class LateUploadAfterStreamSessionEndIT {
     server = new WorkerSessionServer(configuration);
     sessions =
         WorkerSessions.builder()
+            .stillRegistered(registry::isRegistered)
             .eventPublisher(_ -> {})
             .configuration(configuration)
             .listener(server)
@@ -185,24 +186,23 @@ class LateUploadAfterStreamSessionEndIT {
 
   @Test
   @DisplayName(
-      "Should leave no stream session's folder when a connected worker's upload finishes"
-          + " while the stream session ends")
-  void shouldLeaveNoFolderWhenAConnectedWorkersUploadFinishesWhileTheStreamSessionEnds()
+      "Should refuse a connected worker's upload and leave no stream session's folder when it"
+          + " finishes after the stream session ended")
+  void shouldRefuseAConnectedWorkersUploadAndLeaveNoFolderWhenItFinishesAfterTheSessionEnded()
       throws Exception {
     var sessionId = UUID.randomUUID();
     var worker = registerWorker(WORKER_ID);
     startStreamSession(sessionId);
     var upload = holdUpload(worker, startedJob(worker));
 
-    try (var end =
-        BoundedTask.start(
-            () -> streamingService.endStreamSession(registry.registrationOf(sessionId)))) {
-      await().atMost(LIMIT).until(() -> streamingService.findSession(sessionId).isEmpty());
-      segmentStore.releasePublication();
-      end.await(LIMIT);
-    }
+    BoundedTask.runWithin(
+        Duration.ofSeconds(2),
+        () -> streamingService.endStreamSession(registry.registrationOf(sessionId)));
+    assertThat(streamingService.findSession(sessionId)).isEmpty();
 
-    assertThat(statusOf(upload)).isEqualTo(Status.Code.OK);
+    segmentStore.releasePublication();
+
+    assertThat(statusOf(upload)).isEqualTo(Status.Code.PERMISSION_DENIED);
     assertThat(StreamSessionFolders.in(segmentFolder)).isEmpty();
   }
 

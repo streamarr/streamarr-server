@@ -117,7 +117,7 @@ class SessionProgressServiceTest {
 
   private StreamSession addSession() {
     var session = StreamSessionFixture.buildActiveSessionOwnedBy(PROFILE_ID);
-    runtimeRegistry.save(session);
+    runtimeRegistry.register(session);
     saveMediaFileForSession(session);
     return session;
   }
@@ -136,7 +136,7 @@ class SessionProgressServiceTest {
             .authority(StreamSessionFixture.playbackAuthorityFor(PROFILE_ID))
             .fixedMediaEnd(Optional.of(Duration.ofSeconds(13)))
             .build();
-    runtimeRegistry.save(session);
+    runtimeRegistry.register(session);
     saveMediaFileForSession(session);
 
     service.reportStreamSessionTimeline(
@@ -173,7 +173,7 @@ class SessionProgressServiceTest {
     @DisplayName("Should name no playback session when another Profile owns the stream session")
     void shouldNameNoPlaybackSessionWhenAnotherProfileOwnsTheStreamSession() {
       var session = StreamSessionFixture.buildActiveSessionOwnedBy(UUID.randomUUID());
-      runtimeRegistry.save(session);
+      runtimeRegistry.register(session);
 
       var playbackSession = service.playbackSessionOf(IDENTITY, session.getStreamSessionId());
 
@@ -324,7 +324,7 @@ class SessionProgressServiceTest {
           StreamSessionFixture.zeroDurationSessionBuilder()
               .authority(StreamSessionFixture.playbackAuthorityFor(PROFILE_ID))
               .build();
-      runtimeRegistry.save(session);
+      runtimeRegistry.register(session);
 
       service.reportStreamSessionTimeline(
           IDENTITY, session.getStreamSessionId(), 300, PlaybackState.PLAYING);
@@ -402,7 +402,7 @@ class SessionProgressServiceTest {
     @DisplayName("Should treat session owned by another profile as not found when reading progress")
     void shouldTreatSessionOwnedByAnotherProfileAsNotFoundWhenReadingProgress() {
       var session = StreamSessionFixture.buildActiveSessionOwnedBy(UUID.randomUUID());
-      runtimeRegistry.save(session);
+      runtimeRegistry.register(session);
       saveMediaFileForSession(session);
 
       var sessionId = session.getStreamSessionId();
@@ -558,7 +558,7 @@ class SessionProgressServiceTest {
 
     private StreamSession pausedOnTheOtherInstance(AuthenticatedIdentity viewer, int position) {
       var session = StreamSessionFixture.buildActiveSessionOwnedBy(viewer.profileId());
-      otherInstanceRegistry.save(session);
+      otherInstanceRegistry.register(session);
       saveMediaFileForSession(session);
       otherInstance.reportStreamSessionTimeline(
           viewer, session.getStreamSessionId(), position, PlaybackState.PAUSED);
@@ -621,7 +621,7 @@ class SessionProgressServiceTest {
           StreamSessionFixture.sessionWithDurationBuilder(durationSeconds)
               .authority(StreamSessionFixture.playbackAuthorityFor(PROFILE_ID))
               .build();
-      runtimeRegistry.save(session);
+      runtimeRegistry.register(session);
       saveMediaFileForSession(session);
       service.reportStreamSessionTimeline(
           IDENTITY, session.getStreamSessionId(), durationSeconds / 2, PlaybackState.PAUSED);
@@ -674,7 +674,7 @@ class SessionProgressServiceTest {
           StreamSessionFixture.sessionWithDurationBuilder(120) // 2 min trailer
               .authority(StreamSessionFixture.playbackAuthorityFor(PROFILE_ID))
               .build();
-      runtimeRegistry.save(shortSession);
+      runtimeRegistry.register(shortSession);
       saveMediaFileForSession(shortSession);
 
       // Stop at 8.3% (10s / 120s) — above 5% min, 110s remaining < 300s maxRemaining
@@ -904,7 +904,7 @@ class SessionProgressServiceTest {
     private StreamSession addSession(StreamSession.StreamSessionBuilder builder) {
       var session =
           builder.authority(StreamSessionFixture.playbackAuthorityFor(PROFILE_ID)).build();
-      runtimeRegistry.save(session);
+      runtimeRegistry.register(session);
       saveMediaFileForSession(session);
       return session;
     }
@@ -1003,7 +1003,7 @@ class SessionProgressServiceTest {
 
     private StreamSession addSessionForFileWithoutItem() {
       var session = StreamSessionFixture.buildActiveSessionOwnedBy(PROFILE_ID);
-      runtimeRegistry.save(session);
+      runtimeRegistry.register(session);
       var mediaFile =
           MediaFile.builder()
               .filename("file-" + UUID.randomUUID() + ".mkv")
@@ -1290,7 +1290,7 @@ class SessionProgressServiceTest {
             .mediaFileId(mediaFileId)
             .authority(StreamSessionFixture.playbackAuthorityFor(PROFILE_ID))
             .build();
-    runtimeRegistry.save(session);
+    runtimeRegistry.register(session);
     return session;
   }
 

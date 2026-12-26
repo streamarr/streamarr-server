@@ -164,6 +164,12 @@ public class ThrowingFileSystemWrapper extends FileSystem {
     /** Runs before a folder is created or a file moves to the path. */
     @Builder.Default private final Consumer<Path> beforeNewEntry = _ -> {};
 
+    /** Runs after a file moved to the path. */
+    @Builder.Default private final Consumer<Path> afterMove = _ -> {};
+
+    /** Runs before a secure directory stream opens a folder that it lists. */
+    @Builder.Default private final Consumer<Path> beforeListedFolderOpens = _ -> {};
+
     /** Runs before each delete, by path or through a secure directory stream. */
     @Builder.Default private final BeforeDelete beforeDelete = _ -> {};
   }
@@ -467,6 +473,7 @@ public class ThrowingFileSystemWrapper extends FileSystem {
     public void move(Path source, Path target, CopyOption... options) throws IOException {
       fileSystem.hooks.beforeNewEntry.accept(unwrap(target));
       delegate.move(unwrap(source), unwrap(target), options);
+      fileSystem.hooks.afterMove.accept(unwrap(target));
     }
 
     @Override
@@ -558,6 +565,7 @@ public class ThrowingFileSystemWrapper extends FileSystem {
     public SecureDirectoryStream<Path> newDirectoryStream(Path path, LinkOption... options)
         throws IOException {
       var entry = ThrowingFileSystemProvider.unwrap(path);
+      wrapper.hooks.beforeListedFolderOpens.accept(folder.resolve(entry));
       return new ThrowingSecureDirectoryStream(
           secureDelegate.newDirectoryStream(entry, options), folder.resolve(entry), wrapper);
     }

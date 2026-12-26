@@ -52,7 +52,10 @@ class UploadDuringAHeldSessionMutexTest {
       new FakeRuntimeStreamSessionRegistry();
   private final InProcessListener listener =
       InProcessListener.serving(
-          InProcessListener.defaultSessions().segmentStore(store).eventPublisher(events));
+          InProcessListener.defaultSessions()
+              .segmentStore(store)
+              .stillRegistered(streamSessions::isRegistered)
+              .eventPublisher(events));
   private final StreamingRigFixture.StreamingRig rig =
       StreamingRigFixture.streamingRigBuilder()
           .transcodeExecutor(
@@ -120,7 +123,7 @@ class UploadDuringAHeldSessionMutexTest {
 
   private StreamSession watching480p() {
     var session = defaultLadderSessionBuilder().build();
-    streamSessions.save(session);
+    streamSessions.register(session);
     rig.lifecycle().startFirstListedVariant(session);
     return session;
   }

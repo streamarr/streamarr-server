@@ -22,6 +22,7 @@ final class InProcessListener implements WorkerSessions.Listener {
   /** The default configuration, a fake segment store, meters and an event capture. */
   static WorkerSessions.WorkerSessionsBuilder defaultSessions() {
     return WorkerSessions.builder()
+        .stillRegistered(_ -> true)
         .configuration(WorkerSessionServerConfiguration.builder().build())
         .segmentStore(new FakeSegmentStore())
         .meterRegistry(new SimpleMeterRegistry())

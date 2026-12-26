@@ -81,7 +81,7 @@ class SegmentRecoveryConcurrencyTest {
     var rig = rigWith(executor);
     var session = defaultSessionBuilder().build();
     var sessionId = session.getStreamSessionId();
-    registry.save(session);
+    registry.register(session);
     rig.lifecycle().startFirstListedVariant(session);
     executor.markDead(sessionId);
     rig.lifecycle()
@@ -121,7 +121,7 @@ class SegmentRecoveryConcurrencyTest {
     var rig = rigWith(executor);
     var session = defaultSessionBuilder().build();
     var sessionId = session.getStreamSessionId();
-    registry.save(session);
+    registry.register(session);
     rig.lifecycle().startFirstListedVariant(session);
     var originalAttempt = session.getHandle().orElseThrow().attemptId();
     rig.lifecycle()
@@ -160,7 +160,7 @@ class SegmentRecoveryConcurrencyTest {
     var rig = rigWith(executor, sessionMutex.factory());
     var session = defaultSessionBuilder().build();
     var sessionId = session.getStreamSessionId();
-    registry.save(session);
+    registry.register(session);
     rig.lifecycle().startFirstListedVariant(session);
     executor.markDead(sessionId);
     if (refused) {
@@ -261,7 +261,7 @@ class SegmentRecoveryConcurrencyTest {
             .build();
     var session = defaultSessionBuilder().build();
     var sessionId = session.getStreamSessionId();
-    registry.save(session);
+    registry.register(session);
     lifecycle.startFirstListedVariant(session);
     lifecycle
         .recoverResolved(

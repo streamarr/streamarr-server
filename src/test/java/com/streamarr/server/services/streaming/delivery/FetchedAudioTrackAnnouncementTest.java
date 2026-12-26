@@ -313,7 +313,7 @@ class FetchedAudioTrackAnnouncementTest {
             .transcodeDecision(
                 fullTranscodeDecision("h264").toBuilder().audioDelivery(renditions()).build())
             .build();
-    runtimeRegistry.save(session);
+    runtimeRegistry.register(session);
     lifecycle.startFirstListedVariant(session);
   }
 

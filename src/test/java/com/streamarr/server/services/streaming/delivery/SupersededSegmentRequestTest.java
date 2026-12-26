@@ -1,6 +1,7 @@
 package com.streamarr.server.services.streaming.delivery;
 
 import static com.streamarr.server.fixtures.MediaSegmentUploadFixture.publishedByRunningJobAttempt;
+import static com.streamarr.server.fixtures.MediaSegmentUploadFixture.reportProgressBefore;
 import static com.streamarr.server.fixtures.Registrations.reg;
 import static com.streamarr.server.fixtures.StreamSessionFixture.defaultLadderSessionBuilder;
 import static org.assertj.core.api.Assertions.assertThat;
@@ -95,7 +96,7 @@ class SupersededSegmentRequestTest {
   // A ladder session whose first-listed variant, 480p, runs from segment 0.
   private StreamSession startedLadderSession() {
     var session = defaultLadderSessionBuilder().build();
-    runtimeRegistry.save(session);
+    runtimeRegistry.register(session);
     sessionIds.add(session.getStreamSessionId());
     lifecycle.startFirstListedVariant(session);
     return session;
@@ -126,11 +127,14 @@ class SupersededSegmentRequestTest {
   // requests held on the variant, as a worker's upload does.
   private void upload(UUID sessionId, int segmentIndex) {
     var segmentName = segmentName(segmentIndex);
+    var publication =
+        runtimeRegistry
+            .findById(sessionId)
+            .flatMap(
+                session -> publishedByRunningJobAttempt(session, segmentName, transcodeExecutor));
+    publication.ifPresent(upload -> reportProgressBefore(upload, lifecycle));
     segmentStore.addSegment(reg(sessionId), segmentName, new byte[] {1});
-    runtimeRegistry
-        .findById(sessionId)
-        .flatMap(session -> publishedByRunningJobAttempt(session, segmentName, transcodeExecutor))
-        .ifPresent(publications::onMediaSegmentPublished);
+    publication.ifPresent(publications::onMediaSegmentPublished);
     transcodeExecutor.heldSegmentRequests().wakeVariant(reg(sessionId), VARIANT);
   }
 

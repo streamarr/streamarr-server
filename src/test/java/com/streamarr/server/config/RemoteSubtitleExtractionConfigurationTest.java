@@ -5,10 +5,12 @@ import static org.assertj.core.api.Assertions.assertThat;
 
 import com.streamarr.server.domain.media.ProbeVersion;
 import com.streamarr.server.domain.subtitle.SubtitleExtractionVersion;
+import com.streamarr.server.fakes.FakeRuntimeStreamSessionRegistry;
 import com.streamarr.server.fakes.FakeSegmentStore;
 import com.streamarr.server.fakes.FakeServerSettingsRepository;
 import com.streamarr.server.fixtures.LoopbackProbeWorker;
 import com.streamarr.server.properties.SubtitleProperties;
+import com.streamarr.server.services.streaming.RuntimeStreamSessionRegistry;
 import com.streamarr.server.services.streaming.SegmentStore;
 import com.streamarr.server.services.streaming.remote.WorkerSessionServer;
 import com.streamarr.server.services.streaming.remote.WorkerSessions;
@@ -36,6 +38,7 @@ class RemoteSubtitleExtractionConfigurationTest {
           .withUserConfiguration(
               WorkerSessionConfiguration.class, RemoteSubtitleExtractionConfiguration.class)
           .withBean(SegmentStore.class, FakeSegmentStore::new)
+          .withBean(RuntimeStreamSessionRegistry.class, FakeRuntimeStreamSessionRegistry::new)
           .withBean(
               SubtitleDocumentStore.class,
               () ->

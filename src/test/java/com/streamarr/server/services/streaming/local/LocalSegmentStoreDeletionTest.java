@@ -63,6 +63,8 @@ class LocalSegmentStoreDeletionTest {
   private final StreamSessionRegistration restarted =
       StreamSessionRegistration.forStartOf(sessionId);
   private final Hold newEntries = new Hold();
+  private final Hold moves = new Hold();
+  private final Hold folderOpens = new Hold();
   private final Hold deletes = new Hold();
   private final Hold reads = new Hold();
   private final AtomicReference<String> undeletable = new AtomicReference<>();
@@ -82,6 +84,8 @@ class LocalSegmentStoreDeletionTest {
             .beforeFileOpens(reads::reach)
             .afterFileOpens(openedSegments::add)
             .beforeNewEntry(this::beforeNewEntry)
+            .afterMove(moves::reach)
+            .beforeListedFolderOpens(folderOpens::reach)
             .beforeDelete(this::beforeDelete)
             .build();
     store =
@@ -335,6 +339,34 @@ class LocalSegmentStoreDeletionTest {
     assertThat(segmentFolder).isEmptyDirectory();
   }
 
+  // The upload's file is in the folder when the deletion lists it, and gone when the deletion
+  // reaches it. The other segment keeps the upload from removing the variant's folder itself.
+  @ParameterizedTest(name = "{0}")
+  @ValueSource(strings = {MEDIA_SEGMENT, RENDITION_SEGMENT})
+  @DisplayName(
+      "Should leave no folder when a late upload deletes its segment just before the deletion"
+          + " reaches that segment")
+  void shouldLeaveNoFolderWhenALateUploadDeletesItsSegmentJustBeforeTheDeletionReachesIt(
+      String segmentName) throws Exception {
+    store.storeSegment(reg(sessionId), segmentName.replace("segment0", "segment1"), EARLIER);
+    moves.hold(path -> path.endsWith(segmentName));
+    deletes.hold(path -> path.endsWith(segmentName));
+    try (var late =
+        BoundedTask.start(() -> store.storeSegment(reg(sessionId), segmentName, EARLIER))) {
+      moves.awaitReached();
+      try (var deletion = BoundedTask.start(() -> store.deleteSegmentsOf(reg(sessionId)))) {
+        deletes.awaitReached();
+        moves.release();
+        assertThat(late.await(BOUND)).isEqualTo(SegmentPublication.STREAM_SESSION_ENDED);
+
+        deletes.release();
+        deletion.await(BOUND);
+      }
+    }
+
+    assertThat(segmentFolder).isEmptyDirectory();
+  }
+
   // Another program's file: the deletion tries once to remove it, and a late upload never does.
   @Test
   @DisplayName(
@@ -359,6 +391,30 @@ class LocalSegmentStoreDeletionTest {
       assertThat(foreignFile).hasBinaryContent("media".getBytes());
       assertThat(foreignFile.resolveSibling("720p")).doesNotExist();
     }
+  }
+
+  // The deletion has already seen a folder there when the link takes its place.
+  @Test
+  @DisplayName(
+      "Should keep a media file when a soft link to its folder takes a variant folder's place just"
+          + " before the deletion opens it")
+  void shouldKeepAMediaFileWhenASoftLinkTakesAVariantFoldersPlaceJustBeforeTheDeletionOpensIt()
+      throws Exception {
+    var library = Files.createDirectory(volume.getPath("/library"));
+    var mediaFile = Files.write(library.resolve("segment0.m4s"), "media".getBytes());
+    storeMediaSegment();
+    folderOpens.hold(path -> path.endsWith("720p"));
+    try (var deletion = BoundedTask.start(() -> store.deleteSegmentsOf(reg(sessionId)))) {
+      folderOpens.awaitReached();
+      var variantFolder = StreamSessionFolders.onlyIn(segmentFolder).resolve("720p");
+      Files.move(variantFolder, volume.getPath("/replaced"));
+      Files.createSymbolicLink(variantFolder, library);
+
+      folderOpens.release();
+      deletion.await(BOUND);
+    }
+
+    assertThat(mediaFile).hasBinaryContent("media".getBytes());
   }
 
   @Test

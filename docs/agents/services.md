@@ -52,8 +52,11 @@ takes a lock in any other order. A thread may always take a lock again that it h
   segments that it stored. Change the job attempt and its status inside the session mutex.
   The owner takes no lock, so an upload reports to it without the mutex. The upload takes
   the pause lock only afterwards, for the pause code.
-- A stop can hold the `WorkerSessions` monitor while a segment publication writes its
-  file. Learn what you need from `WorkerSessions` before you take the pause lock.
+- A dispatch or a stop can hold the `WorkerSessions` monitor while it sends its command to
+  a slow worker. Learn what you need from `WorkerSessions` before you take the pause lock.
+- No start, stop or end of a job attempt waits for a segment publication. Keep file work
+  out of `ActiveJobAttempt`'s transition lock. Of the job attempt's locks, an upload takes its
+  own first.
 - Under the playback session's lock, only change memory. `PlaybackSession` returns a
   `NextStep`, which `PlaybackSessionService.carryOut` does after the lock is free.
 - No single lock guards `KnownFailures`. Replace the record in one `compute` of its map.

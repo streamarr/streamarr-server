@@ -1,6 +1,7 @@
 package com.streamarr.server.services.streaming.delivery;
 
 import static com.streamarr.server.fixtures.MediaSegmentUploadFixture.publishedByRunningJobAttempt;
+import static com.streamarr.server.fixtures.MediaSegmentUploadFixture.reportProgressBefore;
 import static com.streamarr.server.fixtures.Registrations.reg;
 import static com.streamarr.server.fixtures.SegmentRequestFixture.earliestArrivingSegmentRequestBuilder;
 import static com.streamarr.server.fixtures.StreamSessionFixture.defaultLadderSessionBuilder;
@@ -45,6 +46,7 @@ import com.streamarr.server.services.streaming.StoredSegment;
 import com.streamarr.server.services.streaming.TargetedStart;
 import com.streamarr.server.services.streaming.VariantRequirements;
 import com.streamarr.server.services.streaming.events.JobAttemptCompletedEvent;
+import com.streamarr.server.services.streaming.events.MediaSegmentPublishedEvent;
 import com.streamarr.server.services.streaming.events.RequestedVariantHardwareEncoderFailedEvent;
 import com.streamarr.server.services.streaming.segment.SegmentNames;
 import com.streamarr.server.services.streaming.streamsession.EndedStarts;
@@ -145,15 +147,33 @@ class SegmentDeliveryCoordinatorTest {
         .eventPublisher(events);
   }
 
-  // Stores the segment, credits a media segment to the job attempt that runs its variant, then
-  // wakes the requests held on the variant, as a worker's upload does.
   private void upload(UUID sessionId, String segmentName, byte[] data) {
-    segmentStore.addSegment(reg(sessionId), segmentName, data);
-    runtimeRegistry
-        .findById(sessionId)
-        .flatMap(session -> publishedByRunningJobAttempt(session, segmentName, transcodeExecutor))
-        .ifPresent(publications::onMediaSegmentPublished);
-    heldRequests().wakeVariant(reg(sessionId), variantOf(segmentName));
+    store(arrivedUpload(sessionId, segmentName), data);
+  }
+
+  // An upload whose data has arrived. The publication is empty unless it is a media segment of a
+  // running job attempt.
+  private record ArrivedUpload(
+      UUID sessionId, String segmentName, Optional<MediaSegmentPublishedEvent> publication) {}
+
+  // Reports the progress of the job attempt, as the data of a worker's upload does.
+  private ArrivedUpload arrivedUpload(UUID sessionId, String segmentName) {
+    var publication =
+        runtimeRegistry
+            .findById(sessionId)
+            .flatMap(
+                session -> publishedByRunningJobAttempt(session, segmentName, transcodeExecutor));
+    publication.ifPresent(upload -> reportProgressBefore(upload, lifecycle));
+    return new ArrivedUpload(sessionId, segmentName, publication);
+  }
+
+  // Stores the segment, credits a media segment to its job attempt, then wakes the requests held
+  // on the variant, as the end of a worker's upload does.
+  private void store(ArrivedUpload upload, byte[] data) {
+    var registration = reg(upload.sessionId());
+    segmentStore.addSegment(registration, upload.segmentName(), data);
+    upload.publication().ifPresent(publications::onMediaSegmentPublished);
+    heldRequests().wakeVariant(registration, variantOf(upload.segmentName()));
   }
 
   private static String variantOf(String segmentName) {
@@ -191,8 +211,25 @@ class SegmentDeliveryCoordinatorTest {
     transcodeExecutor.awaitLivenessCheckCount(looks + 1);
   }
 
+  // Uploads an earlier segment, which the server stores this long after its data arrived.
+  private void uploadSlowly(UUID sessionId, String segmentName, Duration storing) {
+    var upload = arrivedUpload(sessionId, segmentName);
+    clock.advance(storing);
+    store(upload, new byte[] {1});
+  }
+
+  // The clock stands still, so only a look at a newly stored segment gives the time back.
+  private void awaitTimeUntilStall(UUID sessionId, Duration expected) {
+    await()
+        .pollInterval(Duration.ofMillis(1))
+        .atMost(Duration.ofSeconds(5))
+        .untilAsserted(() ->
+            assertThat(lifecycle.timeUntilStall(reg(sessionId), StreamSession.defaultVariant()))
+                .isEqualTo(expected));
+  }
+
   // Ends the session as the service does. Its removal waits for the session mutex, so a
-  // replacement in flight cannot save the ended session back into the registry.
+  // replacement in flight ends first.
   private void end(UUID sessionId) {
     streamingService().endStreamSession(reg(sessionId));
   }
@@ -325,7 +362,7 @@ class SegmentDeliveryCoordinatorTest {
             .heldRequests(new HeldSegmentRequests(meterRegistry))
             .build();
     var session = defaultSessionBuilder().build();
-    runtimeRegistry.save(session);
+    runtimeRegistry.register(session);
     rig.lifecycle().startFirstListedVariant(session);
     runtimeRegistry.remove(session.getRegistration());
     rig.coordinator().forgetSession(session.getRegistration());
@@ -364,7 +401,7 @@ class SegmentDeliveryCoordinatorTest {
     var rig = rigWith(transcodeExecutor, segmentStore);
     var session = defaultSessionBuilder().build();
     var sessionId = session.getStreamSessionId();
-    runtimeRegistry.save(session);
+    runtimeRegistry.register(session);
     rig.lifecycle().startFirstListedVariant(session);
     endRaceRegistry.endAfterNextLookup(() -> {
       runtimeRegistry.remove(session.getRegistration());
@@ -400,7 +437,7 @@ class SegmentDeliveryCoordinatorTest {
     var rig = rigWith(transcodeExecutor, trapStore);
     var session = defaultSessionBuilder().build();
     var sessionId = session.getStreamSessionId();
-    runtimeRegistry.save(session);
+    runtimeRegistry.register(session);
     rig.lifecycle().startFirstListedVariant(session);
     transcodeExecutor.setExecutionTargets(List.of(TARGET_A, TARGET_B));
     transcodeExecutor.refuseTarget(TARGET_A);
@@ -466,7 +503,7 @@ class SegmentDeliveryCoordinatorTest {
       String segmentName) throws Exception {
     var finished = defaultSessionBuilder().startPosition(Duration.ofDays(1)).build();
     assertThat(finished.getNormalEnd()).isPresent();
-    runtimeRegistry.save(finished);
+    runtimeRegistry.register(finished);
     var sessionId = finished.getStreamSessionId();
 
     try (var held = deliveryHeldWithoutDeadline(sessionId, segmentName)) {
@@ -485,7 +522,7 @@ class SegmentDeliveryCoordinatorTest {
   void shouldEndARequestHeldPastTheNormalEndWhenAStepAfterItsStreamSessionsEndHangs(
       HangingStep step) throws Exception {
     var finished = defaultSessionBuilder().startPosition(Duration.ofDays(1)).build();
-    runtimeRegistry.save(finished);
+    runtimeRegistry.register(finished);
     var reached = new CountDownLatch(1);
     var mayGoOn = new CountDownLatch(1);
     Runnable hang =
@@ -691,7 +728,7 @@ class SegmentDeliveryCoordinatorTest {
                         .build()))
             .build();
     var copy = defaultSessionBuilder().mediaProbe(probe).build();
-    runtimeRegistry.save(copy);
+    runtimeRegistry.register(copy);
     lifecycle.startFirstListedVariant(copy);
     upload(copy.getStreamSessionId(), "segment0.m4s", new byte[] {1});
     completeShortCopy(copy);
@@ -729,7 +766,7 @@ class SegmentDeliveryCoordinatorTest {
       shouldRejectMediaSegmentPastTheAdvertisedTimelineWithoutDisturbingTheProducerWhenDeliveringSegment()
           throws Exception {
     var sixtySecondSession = sessionWithDurationBuilder(60).build();
-    runtimeRegistry.save(sixtySecondSession);
+    runtimeRegistry.register(sixtySecondSession);
     lifecycle.startFirstListedVariant(sixtySecondSession);
     var startedBefore = transcodeExecutor.getStartedRequests().size();
 
@@ -750,7 +787,7 @@ class SegmentDeliveryCoordinatorTest {
   void shouldAnswerStoredMediaSegmentPastTheAdvertisedTimelineAsNotFoundWhenDeliveringSegment()
       throws Exception {
     var sixtySecondSession = sessionWithDurationBuilder(60).build();
-    runtimeRegistry.save(sixtySecondSession);
+    runtimeRegistry.register(sixtySecondSession);
     lifecycle.startFirstListedVariant(sixtySecondSession);
     segmentStore.addSegment(sixtySecondSession.getRegistration(), "segment10.m4s", new byte[] {10});
 
@@ -842,11 +879,13 @@ class SegmentDeliveryCoordinatorTest {
             .build();
     var session = defaultSessionBuilder().build();
     var sessionId = session.getStreamSessionId();
-    runtimeRegistry.save(session);
+    runtimeRegistry.register(session);
     rig.lifecycle().startFirstListedVariant(session);
     var startsBefore = transcodeExecutor.getStartedRequests().size();
-    // A stored segment 0 takes the producer out of startup, so its 200 ms stall deadline runs on
-    // the system clock from the request's first look.
+    // The upload of segment 0 takes the producer out of startup, so its 200 ms stall deadline runs
+    // on the system clock from the request's first look.
+    publishedByRunningJobAttempt(session, "segment0.m4s", transcodeExecutor)
+        .ifPresent(upload -> reportProgressBefore(upload, rig.lifecycle()));
     segmentStore.addSegment(reg(sessionId), "segment0.m4s", new byte[] {1});
 
     var delivery =
@@ -970,7 +1009,7 @@ class SegmentDeliveryCoordinatorTest {
   void shouldObserveRunsOwnOutputAsProgressForRequestAtItsStartIndexWhenDeliveringSegment()
       throws Exception {
     var session = defaultSessionBuilder().build();
-    runtimeRegistry.save(session);
+    runtimeRegistry.register(session);
     session.setCurrentSegment(900);
     lifecycle.startFirstListedVariant(session);
     var startsBefore = transcodeExecutor.getStartedRequests().size();
@@ -978,9 +1017,10 @@ class SegmentDeliveryCoordinatorTest {
     // init.mp4 resolves to the run's start index, so no earlier segment can ever exist -- the
     // producer's own output is the only progress this request can observe.
     var delivery = heldDelivery(session.getStreamSessionId(), "init.mp4");
-    uploadProgress(session.getStreamSessionId(), "segment900.m4s");
-    // Past the steady-state threshold but far inside the startup budget. A replacement here can
-    // only mean the published sibling was counted, taking the run out of startup.
+    // The progress report leaves 50 ms when the server stores the segment. The rest of the time
+    // can only come back because the request saw the stored segment.
+    uploadSlowly(session.getStreamSessionId(), "segment900.m4s", Duration.ofMillis(150));
+    awaitTimeUntilStall(session.getStreamSessionId(), STALL_THRESHOLD);
     advanceClockThenWake(session.getStreamSessionId(), STALL_THRESHOLD.plusMillis(50));
 
     transcodeExecutor.awaitStartedRequestCount(startsBefore + 1);
@@ -998,13 +1038,15 @@ class SegmentDeliveryCoordinatorTest {
     var startsBefore = transcodeExecutor.getStartedRequests().size();
 
     var delivery = heldDelivery(session.getStreamSessionId(), "segment2.m4s");
-    // Each earlier segment is published, then the held request looks at it, which advances the
-    // frontier and resets the stall clock, before time advances by a sub-threshold gap. The reset
-    // keeps those gaps from ever accumulating into a stall, so no replacement happens.
-    uploadProgress(session.getStreamSessionId(), "segment0.m4s");
-    advanceClockThenWake(session.getStreamSessionId(), STALL_THRESHOLD.minusMillis(50));
-    uploadProgress(session.getStreamSessionId(), "segment1.m4s");
-    advanceClockThenWake(session.getStreamSessionId(), STALL_THRESHOLD.minusMillis(50));
+    // The server stores each earlier segment 100 ms after its data arrived. Without a reset by the
+    // stored segment, the next 150 ms would pass the stall deadline that the data had set.
+    for (var earlier : List.of("segment0.m4s", "segment1.m4s")) {
+      uploadSlowly(session.getStreamSessionId(), earlier, Duration.ofMillis(100));
+      awaitTimeUntilStall(session.getStreamSessionId(), STALL_THRESHOLD);
+      clock.advance(STALL_THRESHOLD.minusMillis(50));
+      awaitNextLook(session.getStreamSessionId());
+    }
+
     upload(session.getStreamSessionId(), "segment2.m4s", new byte[] {2});
 
     assertThat(delivery.get(2, TimeUnit.SECONDS)).isInstanceOf(SegmentDelivery.Ready.class);
@@ -1509,7 +1551,7 @@ class SegmentDeliveryCoordinatorTest {
   void shouldMapInitSegmentRequestToTheCurrentRunsStartSequenceNumberWhenDeliveringSegment()
       throws Exception {
     var session = defaultSessionBuilder().build();
-    runtimeRegistry.save(session);
+    runtimeRegistry.register(session);
     session.setCurrentSegment(2);
     lifecycle.startFirstListedVariant(session);
     transcodeExecutor.markDead(session.getStreamSessionId());
@@ -1566,7 +1608,7 @@ class SegmentDeliveryCoordinatorTest {
     var rig = rigWith(transcodeExecutor, trapStore);
     var session = defaultSessionBuilder().build();
     var sessionId = session.getStreamSessionId();
-    runtimeRegistry.save(session);
+    runtimeRegistry.register(session);
     rig.lifecycle().startFirstListedVariant(session);
 
     transcodeExecutor.setExecutionTargets(List.of(TARGET_A, TARGET_B));
@@ -1638,7 +1680,7 @@ class SegmentDeliveryCoordinatorTest {
         rigBuilder(gatingExecutor, segmentStore).sessionMutex(sessionMutex.mutexFactory()).build();
     var session = defaultSessionBuilder().build();
     var sessionId = session.getStreamSessionId();
-    runtimeRegistry.save(session);
+    runtimeRegistry.register(session);
     rig.lifecycle().startFirstListedVariant(session);
     gatingExecutor.markDead(sessionId);
     var streamingService =
@@ -1694,7 +1736,7 @@ class SegmentDeliveryCoordinatorTest {
   }
 
   private StreamSession started(StreamSession session) {
-    runtimeRegistry.save(session);
+    runtimeRegistry.register(session);
     lifecycle.startFirstListedVariant(session);
     return session;
   }
@@ -2118,7 +2160,7 @@ class SegmentDeliveryCoordinatorTest {
             .heldRequests(heldRequests())
             .sessionMutex(gate.mutexFactory())
             .build();
-    runtimeRegistry.save(session);
+    runtimeRegistry.register(session);
     rig.lifecycle().startFirstListedVariant(session);
 
     try (var executor = Executors.newVirtualThreadPerTaskExecutor()) {
@@ -3275,6 +3317,7 @@ class SegmentDeliveryCoordinatorTest {
         BoundedTask.start(() -> coordinator.deliver(reg(refusedId), copy, "segment0.m4s"))) {
       holding.awaitHeldStop();
       segmentStore.addSegment(reg(refusedId), "segment0.m4s", new byte[] {0});
+      heldRequests().wakeVariant(reg(refusedId), copy);
       gate.parkAfterNextUnlock();
       holding.releaseHeldStop();
       gate.awaitParked();
@@ -3446,7 +3489,7 @@ class SegmentDeliveryCoordinatorTest {
   }
 
   private StreamSession suspended(StreamSession session) {
-    runtimeRegistry.save(session);
+    runtimeRegistry.register(session);
     lifecycle.startFirstListedVariant(session);
     lifecycle.suspendIfLastAccessedBefore(session.getRegistration(), Instant.MAX);
     return session;

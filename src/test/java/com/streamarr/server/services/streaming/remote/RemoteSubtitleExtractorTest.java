@@ -661,6 +661,7 @@ class RemoteSubtitleExtractorTest {
   private static WorkerSessions sessions(
       WorkerSessionServer server, WorkerSessionServerConfiguration configuration) {
     return WorkerSessions.builder()
+        .stillRegistered(_ -> true)
         .eventPublisher(new CapturingEventPublisher())
         .configuration(configuration)
         .listener(server)

@@ -64,9 +64,9 @@ class JobAttemptPauserTest {
       throws Exception {
     var seeking = defaultSessionBuilder().build();
     seeking.setHandle(mintHandle(1L, TranscodeStatus.ACTIVE));
-    runtimeRegistry.save(seeking);
+    runtimeRegistry.register(seeking);
     var other = defaultSessionBuilder().build();
-    runtimeRegistry.save(other);
+    runtimeRegistry.register(other);
     jobAttemptPauser.seekStarted(
         SegmentRequest.builder()
             .registration(seeking.getRegistration())
@@ -362,7 +362,7 @@ class JobAttemptPauserTest {
 
   private StreamSession playingFrom(StreamSession session, int startSequenceNumber) {
     session.setHandle(startedFrom(session, startSequenceNumber));
-    runtimeRegistry.save(session);
+    runtimeRegistry.register(session);
     return session;
   }
 

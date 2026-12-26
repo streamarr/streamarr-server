@@ -4,7 +4,6 @@ import static com.streamarr.server.fixtures.Registrations.reg;
 import static com.streamarr.server.fixtures.RemoteWorkerFixtures.SOURCE_NAMESPACE_ID;
 import static com.streamarr.server.services.streaming.remote.LiveWorkerConnectionRegistryFixture.registered;
 import static com.streamarr.server.services.streaming.remote.LiveWorkerConnectionRegistryFixture.registration;
-import static com.streamarr.server.services.streaming.remote.LiveWorkerConnectionRegistryFixture.startBlocked;
 import static com.streamarr.server.services.streaming.remote.LiveWorkerConnectionRegistryFixture.variantJob;
 import static com.streamarr.server.services.streaming.remote.protocol.ProtoUuid.fromProto;
 import static org.assertj.core.api.Assertions.assertThat;
@@ -14,9 +13,7 @@ import static org.mockito.Mockito.when;
 
 import com.streamarr.server.domain.streaming.StreamSessionRegistration;
 import com.streamarr.server.fakes.CapturingEventPublisher;
-import com.streamarr.server.fakes.FakeSegmentStore;
 import com.streamarr.server.services.streaming.events.TerminalTranscodeFailureEvent;
-import com.streamarr.server.services.streaming.remote.PausingSegmentStore.PublicationPause;
 import com.streamarr.server.support.BoundedTask;
 import com.streamarr.transcode.v1.EstablishWorkerSessionResponse;
 import com.streamarr.transcode.v1.JobAttemptFailed;
@@ -27,8 +24,6 @@ import java.time.Duration;
 import java.util.Optional;
 import java.util.UUID;
 import java.util.concurrent.CountDownLatch;
-import java.util.concurrent.Executors;
-import java.util.concurrent.FutureTask;
 import java.util.concurrent.TimeUnit;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Tag;
@@ -40,15 +35,12 @@ import org.junit.jupiter.params.provider.EnumSource;
 @DisplayName("Stream Session End Tests")
 class StreamSessionEndTest {
 
-  // Well inside the five seconds for which the store holds a publication.
   private static final Duration BOUND = Duration.ofSeconds(2);
   private static final String VARIANT = "720p";
 
-  private final PausingSegmentStore store = new PausingSegmentStore(new FakeSegmentStore());
   private final CapturingEventPublisher events = new CapturingEventPublisher();
   private final InProcessListener listener =
-      InProcessListener.serving(
-          InProcessListener.defaultSessions().segmentStore(store).eventPublisher(events));
+      InProcessListener.serving(InProcessListener.defaultSessions().eventPublisher(events));
   private final WorkerSessions sessions = listener.sessions();
   private final VariantJob job = variantJob();
   private final UUID streamSessionId = fromProto(job.getStreamSessionId());
@@ -87,31 +79,28 @@ class StreamSessionEndTest {
   @EnumSource(WhileTheEndWaits.class)
   @DisplayName(
       "Should let workers leave, join and report failures when the end of a stream session waits"
-          + " for a segment publication")
-  void shouldLetWorkersLeaveJoinAndReportFailuresWhenTheEndOfAStreamSessionWaitsForAPublication(
+          + " for a worker's stream to take its stop")
+  void shouldLetWorkersLeaveJoinAndReportFailuresWhenTheEndOfAStreamSessionWaitsForAWorker(
       WhileTheEndWaits event) throws Exception {
-    var worker = connectAndStart(job);
+    var stream = new ParkedWorkerStream(EstablishWorkerSessionResponse::hasStopVariant);
+    var worker = ReportingWorker.connect(listener, registration(UUID.randomUUID(), 1), stream);
+    start(job, worker);
     var other = connectAndStart(otherJob);
 
-    try (var executor = Executors.newVirtualThreadPerTaskExecutor()) {
-      executor.submit(() -> publishPausedSegment(worker));
+    try (var end =
+        BoundedTask.start(
+            () -> sessions.stopStreamSessionAndForgetFailures(reg(streamSessionId)))) {
       try {
-        store.awaitPausedPublication();
-        var end =
-            startBlocked(
-                new FutureTask<Void>(
-                    () -> sessions.stopStreamSessionAndForgetFailures(reg(streamSessionId)), null));
+        stream.awaitParked(BOUND);
 
-        assertThat(executor.submit(() -> event.happen(this, worker, other)))
-            .as("%s while the end waits", event)
-            .succeedsWithin(BOUND);
+        BoundedTask.runWithin(BOUND, () -> event.happen(this, worker, other));
 
-        assertThat(end).as("the end still waits for the publication").isNotDone();
-        store.releasePublication();
-        assertThat(end).succeedsWithin(BOUND);
+        assertThat(end.isDone()).as("the end no longer waits for the worker's stream").isFalse();
       } finally {
-        store.releasePublication();
+        stream.release();
       }
+
+      end.await(BOUND);
     }
 
     assertThat(sessions.availableSlots(SOURCE_NAMESPACE_ID))
@@ -231,11 +220,6 @@ class StreamSessionEndTest {
   private void start(VariantJob started, ReportingWorker worker) {
     assertThat(sessions.dispatchTo(worker.executionTarget(), registered(started), Optional.empty()))
         .isInstanceOf(JobDispatch.Dispatched.class);
-  }
-
-  private void publishPausedSegment(ReportingWorker worker) {
-    store.pauseNextPublication(PublicationPause.BEFORE_THE_SEGMENT_IS_READABLE);
-    worker.upload(worker.segmentOf(job, "segment0.m4s"));
   }
 
   private static JobAttemptFailed outputMismatch(VariantJob failed) {

@@ -636,6 +636,7 @@ class RemotePlaybackIT {
       LocalSegmentStore segmentStore,
       SimpleMeterRegistry meterRegistry) {
     return WorkerSessions.builder()
+        .stillRegistered(_ -> true)
         .eventPublisher(new CapturingEventPublisher())
         .configuration(CONFIGURATION)
         .listener(server)
@@ -711,7 +712,7 @@ class RemotePlaybackIT {
             .transcodeDecision(transcodeDecision())
             .build();
     var registry = new FakeRuntimeStreamSessionRegistry();
-    registry.save(session);
+    registry.register(session);
     var streamingService = new FakeStreamingService(registry);
     var properties =
         StreamingProperties.builder()

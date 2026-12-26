@@ -35,8 +35,12 @@ public final class FakeStreamingService implements StreamingService {
     this.registry = registry;
   }
 
+  /** Fails when a start of the same stream session is still registered. */
   public void addSession(StreamSession session) {
-    registry.save(session);
+    if (!registry.register(session)) {
+      throw new IllegalStateException(
+          "Stream session " + session.getStreamSessionId() + " is still registered");
+    }
   }
 
   public void setSession(StreamSession session) {
@@ -47,7 +51,7 @@ public final class FakeStreamingService implements StreamingService {
     accessFailures.put(sessionId, failure);
   }
 
-  /** Every later start of a stream session again saves it, then throws {@code failure}. */
+  /** Every later start of a stream session again registers it, then throws {@code failure}. */
   public void failStartAgain(RuntimeException failure) {
     startAgainFailure = failure;
   }

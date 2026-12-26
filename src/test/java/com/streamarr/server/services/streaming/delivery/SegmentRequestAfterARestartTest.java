@@ -1,6 +1,7 @@
 package com.streamarr.server.services.streaming.delivery;
 
 import static com.streamarr.server.fixtures.MediaSegmentUploadFixture.publishedByRunningJobAttempt;
+import static com.streamarr.server.fixtures.MediaSegmentUploadFixture.reportProgressBefore;
 import static com.streamarr.server.fixtures.StreamSessionFixture.defaultLadderSessionBuilder;
 import static com.streamarr.server.fixtures.StreamSessionFixture.defaultProbeBuilder;
 import static com.streamarr.server.fixtures.StreamSessionFixture.fullTranscodeDecision;
@@ -491,9 +492,10 @@ class SegmentRequestAfterARestartTest {
   private void publishSegments(StreamSession session, int lastSegmentIndex) {
     for (var index = 0; index <= lastSegmentIndex; index++) {
       var name = "480p/segment" + index + ".m4s";
+      var publication = publishedByRunningJobAttempt(session, name, workers);
+      publication.ifPresent(upload -> reportProgressBefore(upload, lifecycle));
       segments.addSegment(session.getRegistration(), name, new byte[] {1});
-      publishedByRunningJobAttempt(session, name, workers)
-          .ifPresent(publications::onMediaSegmentPublished);
+      publication.ifPresent(publications::onMediaSegmentPublished);
     }
   }
 

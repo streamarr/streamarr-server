@@ -9,7 +9,9 @@ import com.streamarr.server.domain.streaming.ProbeExecutionRequest;
 import com.streamarr.server.domain.streaming.ProbePriority;
 import com.streamarr.server.domain.streaming.StreamMeasurements;
 import com.streamarr.server.exceptions.ProbeWorkersBusyException;
+import com.streamarr.server.fakes.FakeRuntimeStreamSessionRegistry;
 import com.streamarr.server.fakes.FakeSegmentStore;
+import com.streamarr.server.services.streaming.RuntimeStreamSessionRegistry;
 import com.streamarr.server.services.streaming.SegmentStore;
 import com.streamarr.server.services.streaming.probe.BitrateScanner;
 import com.streamarr.server.services.streaming.probe.FfprobeService;
@@ -34,6 +36,7 @@ class FfprobeConfigurationTest {
       new ApplicationContextRunner()
           .withUserConfiguration(RemoteProbeConfiguration.class, WorkerSessionConfiguration.class)
           .withBean(SegmentStore.class, FakeSegmentStore::new)
+          .withBean(RuntimeStreamSessionRegistry.class, FakeRuntimeStreamSessionRegistry::new)
           .withBean(MeterRegistry.class, SimpleMeterRegistry::new)
           .withPropertyValues(
               "streaming.worker-session.port=0",

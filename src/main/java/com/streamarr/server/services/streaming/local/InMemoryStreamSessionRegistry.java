@@ -26,15 +26,6 @@ public class InMemoryStreamSessionRegistry implements RuntimeStreamSessionRegist
   }
 
   @Override
-  public void save(@NonNull StreamSession session) {
-    sessions.merge(
-        session.getStreamSessionId(),
-        session,
-        (registered, saved) ->
-            registered.getRegistration().equals(saved.getRegistration()) ? saved : registered);
-  }
-
-  @Override
   public StreamSessionAccess access(
       @NonNull UUID sessionId,
       @NonNull Predicate<StreamSession> admitsRequest,

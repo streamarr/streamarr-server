@@ -25,7 +25,6 @@ import static com.streamarr.server.fixtures.ProbeFixture.hevcMain10Probe;
 import static com.streamarr.server.fixtures.Registrations.reg;
 import static com.streamarr.server.fixtures.StreamSessionFixture.createStreamSessionCommand;
 import static com.streamarr.server.fixtures.StreamSessionFixture.createStreamSessionCommandBuilder;
-import static com.streamarr.server.fixtures.StreamSessionFixture.defaultLadderSessionBuilder;
 import static com.streamarr.server.fixtures.StreamSessionFixture.defaultOptions;
 import static com.streamarr.server.fixtures.StreamSessionFixture.defaultPlaybackAuthorityBuilder;
 import static com.streamarr.server.fixtures.StreamSessionFixture.defaultProbeBuilder;
@@ -6119,7 +6118,7 @@ class StreamSessionServiceTest {
   @DisplayName("Should end a direct-play session when it has no producer")
   void shouldEndDirectPlaySessionWhenItHasNoProducer() {
     var session = directPlaySessionBuilder().build();
-    runtimeRegistry.save(session);
+    runtimeRegistry.register(session);
 
     service.endStreamSession(session.getRegistration());
 
@@ -6366,7 +6365,7 @@ class StreamSessionServiceTest {
   void shouldRegisterNothingWhenAStreamSessionStartsAgainWhileItsStreamSessionIdIsStillInUse(
       StreamDelivery delivery) {
     var first = defaultSessionBuilder().delivery(delivery).build();
-    runtimeRegistry.save(first);
+    runtimeRegistry.register(first);
 
     assertThat(service.startAgain(restartOf(first))).isFalse();
 
@@ -6381,7 +6380,7 @@ class StreamSessionServiceTest {
   void shouldStartAStreamSessionAgainAtOnceWhenTheCleanupOfItsEarlierStartHasYetToRun(
       StreamDelivery delivery) {
     var first = defaultSessionBuilder().delivery(delivery).build();
-    runtimeRegistry.save(first);
+    runtimeRegistry.register(first);
     assertThat(producerLifecycle.removeSession(first.getRegistration())).containsSame(first);
     var restarted = restartOf(first);
 
@@ -7507,94 +7506,6 @@ class StreamSessionServiceTest {
   }
 
   @Test
-  @DisplayName("Should retain the started producer when the registry returns detached sessions")
-  void shouldRetainTheStartedProducerWhenTheRegistryReturnsDetachedSessions() {
-    var detachedRegistry = detachedRegistry();
-    service = serviceWith(transcodeExecutor, detachedRegistry);
-    probeResults.setDefaultProbe(defaultProbeBuilder().videoCodec("hevc").build());
-    transcodeExecutor.setTargetEncoders(ExecutionTargetId.LOCAL, List.of(libx264()));
-    var options = StreamingOptions.builder().quality(VideoQuality.HIGH_720P).build();
-    var command = createStreamSessionCommand(seedMediaFile().getId(), UUID.randomUUID(), options);
-
-    var created = accepted(service.createSession(command));
-    var stored = accessSession(created).orElseThrow();
-
-    assertThat(stored.getRegistration()).isEqualTo(created.getRegistration());
-    assertThat(stored.getHandle()).isPresent();
-    assertThat(created.getHandle()).isEqualTo(stored.getHandle());
-    assertThat(stored.getCurrentSegment()).isEqualTo(created.getCurrentSegment());
-    assertThat(stored.getVariantEncoder(StreamSession.defaultVariant()))
-        .map(VariantEncoder::encoder)
-        .contains(libx264());
-  }
-
-  @Test
-  @DisplayName(
-      "Should keep a newer seek and its selected variant when each lookup returns a detached session")
-  void shouldKeepANewerSeekAndItsSelectedVariantWhenEachLookupReturnsADetachedSession() {
-    var registry = detachedRegistry();
-    var lifecycle =
-        StreamingRigFixture.streamingRigBuilder()
-            .runtimeRegistry(registry)
-            .transcodeExecutor(transcodeExecutor)
-            .segmentStore(segmentStore)
-            .properties(streamingProperties())
-            .build()
-            .lifecycle();
-    var session = defaultLadderSessionBuilder().build();
-    var id = session.getStreamSessionId();
-    registry.save(session);
-    lifecycle.startFirstListedVariant(session);
-    var older = lifecycle.prepareRequestedVariant(reg(id), "1080p", "1080p/segment1.m4s");
-    var seek = lifecycle.prepareRequestedVariant(reg(id), "1080p", "1080p/segment40.m4s");
-
-    assertThat(lifecycle.recoverResolved(seek).result()).isEqualTo(RecoveryResult.WAITING);
-    assertThat(lifecycle.recoverResolved(older).result()).isEqualTo(RecoveryResult.SUPERSEDED);
-    assertThat(lifecycle.prepareAudioRenditionRequest(reg(id), 1, "init.mp4").variantLabel())
-        .isEqualTo("1080p");
-    assertThat(
-            registry
-                .findById(id)
-                .orElseThrow()
-                .getVariantHandle("1080p")
-                .orElseThrow()
-                .startSequenceNumber())
-        .isEqualTo(40);
-    assertThat(registry.findById(id))
-        .map(StreamSession::getRegistration)
-        .contains(session.getRegistration());
-  }
-
-  private static FakeRuntimeStreamSessionRegistry detachedRegistry() {
-    return new FakeRuntimeStreamSessionRegistry() {
-      @Override
-      public Optional<StreamSession> findById(UUID id) {
-        return super.findById(id).map(StreamSessionServiceTest::detachedSession);
-      }
-    };
-  }
-
-  private static StreamSession detachedSession(StreamSession source) {
-    var copy =
-        StreamSession.builder()
-            .playbackSessionId(source.getPlaybackSessionId())
-            .registration(source.getRegistration())
-            .mediaFileId(source.getMediaFileId())
-            .authority(source.getAuthority())
-            .sourcePath(source.getSourcePath())
-            .mediaProbe(source.getMediaProbe())
-            .transcodeDecision(source.getTranscodeDecision())
-            .options(source.getOptions())
-            .createdAt(source.getCreatedAt())
-            .variants(source.getVariants())
-            .variantEncoders(source.getVariantEncoders())
-            .build();
-    copy.setCurrentSegment(source.getCurrentSegment());
-    source.getVariantHandles().forEach(copy::setVariantHandle);
-    return copy;
-  }
-
-  @Test
   @DisplayName("Should roll back the session when the first transcode startup fails")
   void shouldRollbackSessionWhenFirstTranscodeStartupFails() {
     var failingExecutor = new FailingStartupTranscodeExecutor(segmentStore);
@@ -7667,10 +7578,10 @@ class StreamSessionServiceTest {
   // The worker holds the job attempt back, because it stored far more than its viewer has played.
   @Test
   @DisplayName(
-      "Should release the job attempt that a worker holds back when saving its accepted startup"
-          + " fails")
-  void shouldReleaseTheJobAttemptThatAWorkerHoldsBackWhenSavingItsAcceptedStartupFails() {
-    var registry = new FailingAcceptedStartupSave();
+      "Should release the job attempt that a worker holds back when the look-up after its accepted"
+          + " startup fails")
+  void shouldReleaseTheJobAttemptThatAWorkerHoldsBackWhenTheLookUpAfterItsAcceptedStartupFails() {
+    var registry = new FailingLookUpAfterAcceptedStartup();
     service = serviceWith(transcodeExecutor, registry);
     var command =
         newStreamSessionCommandBuilder()
@@ -7680,7 +7591,7 @@ class StreamSessionServiceTest {
             .build();
 
     assertThatThrownBy(() -> service.createSession(command))
-        .hasMessage("Simulated registry save failure");
+        .hasMessage("Simulated registry look-up failure");
 
     assertThat(transcodeExecutor.holdBacks())
         .extracting(sent -> sent.releaseAfterByJobAttempt().keySet())
@@ -7690,9 +7601,9 @@ class StreamSessionServiceTest {
   @Test
   @DisplayName(
       "Should start a stream session again without the media segments of its failed start when"
-          + " saving the accepted startup failed")
-  void shouldStartAStreamSessionAgainWithoutTheMediaSegmentsOfItsFailedStartWhenSavingFailed() {
-    var registry = new FailingAcceptedStartupSave();
+          + " the look-up after the accepted startup failed")
+  void shouldStartAStreamSessionAgainWithoutTheMediaSegmentsOfItsFailedStartWhenTheLookUpFailed() {
+    var registry = new FailingLookUpAfterAcceptedStartup();
     service = serviceWith(transcodeExecutor, registry);
     var commandBuilder =
         newStreamSessionCommandBuilder()
@@ -7702,7 +7613,7 @@ class StreamSessionServiceTest {
     var command = commandBuilder.build();
 
     assertThatThrownBy(() -> service.createSession(command))
-        .hasMessage("Simulated registry save failure");
+        .hasMessage("Simulated registry look-up failure");
 
     var again =
         commandBuilder
@@ -8324,26 +8235,27 @@ class StreamSessionServiceTest {
     transcodeExecutor.heldSegmentRequests().wakeVariant(session.getRegistration(), variantLabel);
   }
 
-  // Fails once, saving a stream session whose first job attempt the worker accepted. That job
+  // Fails once, looking up a stream session whose first job attempt the worker accepted. That job
   // attempt has already uploaded 90 s of media, and the viewer is at the start.
-  private final class FailingAcceptedStartupSave extends FakeRuntimeStreamSessionRegistry {
+  private final class FailingLookUpAfterAcceptedStartup extends FakeRuntimeStreamSessionRegistry {
 
     private UUID failedAttemptId;
 
     @Override
-    public void save(StreamSession session) {
-      if (failedAttemptId != null || session.getHandle().isEmpty()) {
-        super.save(session);
-        return;
+    public Optional<StreamSession> findById(UUID sessionId) {
+      var found = super.findById(sessionId);
+      if (failedAttemptId != null || found.flatMap(StreamSession::getHandle).isEmpty()) {
+        return found;
       }
 
+      var session = found.get();
       failedAttemptId = session.getHandle().orElseThrow().attemptId();
       session.updatePlaybackState(0, PlaybackState.PAUSED);
       for (var index = 0; index < 15; index++) {
         uploadByTheFailedStart(session.getRegistration(), index);
       }
 
-      throw new IllegalStateException("Simulated registry save failure");
+      throw new IllegalStateException("Simulated registry look-up failure");
     }
 
     private void uploadByTheFailedStart(StreamSessionRegistration registration, int index) {

@@ -479,13 +479,10 @@ public class ProducerLifecycleService {
   // A refused switch keeps the played variant it stopped as suspended, so the player resumes it
   // as a suspended stream session resumes (ADR 0019).
   private void keepSuspended(StreamSessionRegistration registration, PlayedVariant played) {
-    var session = runtimeRegistry.find(registration).orElse(null);
-    if (session == null
-        || !session.runningJobAttempt(played.label()).keepSuspended(played.handle())) {
-      return;
-    }
-
-    runtimeRegistry.save(session);
+    runtimeRegistry
+        .find(registration)
+        .map(session -> session.runningJobAttempt(played.label()))
+        .ifPresent(owner -> owner.keepSuspended(played.handle()));
   }
 
   private void requestMedia(SegmentRequest request, int index, SessionVariantsLookup lookup) {
@@ -723,7 +720,6 @@ public class ProducerLifecycleService {
     dispatch.getJobAttemptControl().stop(registration);
     stopKeepingLeftVariant(registration);
     session.suspendActiveVariants();
-    runtimeRegistry.save(session);
     session
         .getVariantHandles()
         .keySet()
@@ -733,8 +729,8 @@ public class ProducerLifecycleService {
 
   /**
    * Removes the start from the registry under the session mutex and returns it, so an in-flight
-   * replace either completes (and its saved session is removed here) or observes the removal — an
-   * ended session can never be resurrected by a racing save. A later start stays.
+   * replace either completes before the removal or observes it. Nothing puts an ended start back. A
+   * later start stays.
    */
   public Optional<StreamSession> removeSession(@NonNull StreamSessionRegistration registration) {
     return removeFromRegistry(registration, () -> runtimeRegistry.remove(registration));

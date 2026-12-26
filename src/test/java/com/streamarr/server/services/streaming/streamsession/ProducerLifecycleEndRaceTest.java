@@ -56,7 +56,7 @@ class ProducerLifecycleEndRaceTest {
                         .label("720p")
                         .build()))
             .build();
-    runtimeRegistry.save(session);
+    runtimeRegistry.register(session);
 
     try (var executor = Executors.newVirtualThreadPerTaskExecutor()) {
       var start = executor.submit(() -> lifecycle.startFirstListedVariant(session));

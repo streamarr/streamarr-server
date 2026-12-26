@@ -26,7 +26,7 @@ import com.streamarr.transcode.v1.VariantJob;
 import com.streamarr.transcode.v1.VideoCodecFamily;
 import com.streamarr.transcode.v1.VideoEncodersChanged;
 import io.grpc.Status;
-import io.grpc.stub.StreamObserver;
+import io.micrometer.core.instrument.simple.SimpleMeterRegistry;
 import java.time.Duration;
 import java.util.List;
 import java.util.Map;
@@ -34,12 +34,12 @@ import java.util.Optional;
 import java.util.UUID;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.CopyOnWriteArrayList;
-import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.ExecutionException;
 import java.util.concurrent.FutureTask;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.TimeoutException;
 import java.util.stream.Stream;
+import lombok.Builder;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
@@ -158,57 +158,113 @@ class JobAttemptsTest {
   }
 
   @Test
-  @DisplayName("Should stop a job attempt after its publication ends when it is stopped during it")
-  void shouldStopAJobAttemptAfterItsPublicationEndsWhenItIsStoppedDuringIt() throws Exception {
+  @DisplayName("Should stop a job attempt before its publication ends when it is stopped during it")
+  void shouldStopAJobAttemptBeforeItsPublicationEndsWhenItIsStoppedDuringIt() throws Exception {
     var publishing = PublishingAttempt.dispatch();
-    var stop =
-        new FutureTask<>(() ->
-            publishing.sessions().stopVariant(reg(publishing.stream()), "720p", publishing.id()));
 
-    publishing.publishWhileWaiting(stop);
+    publishing.publishWhile(() -> {
+      assertThat(
+              publishing.sessions().stopVariant(reg(publishing.stream()), "720p", publishing.id()))
+          .isTrue();
+      publishing.assertStopped();
+    });
 
-    assertThat(stop.get(BOUND.toSeconds(), TimeUnit.SECONDS)).isTrue();
-    assertThat(publishing.responses().getLast().getStopVariant().getJobAttemptId())
-        .isEqualTo(publishing.job().getJobAttemptId());
-    assertThat(publishing.isRunning()).isFalse();
+    publishing.assertStopped();
   }
 
   @Test
   @DisplayName(
-      "Should end a job attempt after its publication ends when its worker reports it failed during"
-          + " it")
-  void shouldEndAJobAttemptAfterItsPublicationEndsWhenItsWorkerReportsItFailedDuringIt()
+      "Should end a job attempt before its publication ends when its worker reports it failed"
+          + " during it")
+  void shouldEndAJobAttemptBeforeItsPublicationEndsWhenItsWorkerReportsItFailedDuringIt()
       throws Exception {
     var publishing = PublishingAttempt.dispatch();
     var failed =
         JobAttemptFailed.newBuilder().setJobAttemptId(publishing.job().getJobAttemptId()).build();
-    var report = new FutureTask<Void>(() -> publishing.worker().reportFailed(failed), null);
 
-    publishing.publishWhileWaiting(report);
+    publishing.publishWhile(() -> {
+      publishing.worker().reportFailed(failed);
+      publishing.assertEnded();
+    });
 
-    report.get(BOUND.toSeconds(), TimeUnit.SECONDS);
-    assertThat(publishing.isRunning()).isFalse();
-    assertThat(publishing.sessions().availableSlots(SOURCE_NAMESPACE_ID)).isOne();
+    publishing.assertEnded();
   }
 
   @Test
   @DisplayName(
-      "Should stop a job attempt after its publication ends when its stream session ends during it")
-  void shouldStopAJobAttemptAfterItsPublicationEndsWhenItsStreamSessionEndsDuringIt()
+      "Should end a job attempt before its publication ends when its worker reports it completed"
+          + " during it")
+  void shouldEndAJobAttemptBeforeItsPublicationEndsWhenItsWorkerReportsItCompletedDuringIt()
       throws Exception {
     var publishing = PublishingAttempt.dispatch();
-    var end =
-        new FutureTask<Void>(
-            () ->
-                publishing.sessions().stopStreamSessionAndForgetFailures(reg(publishing.stream())),
-            null);
+    var completed =
+        JobAttemptCompleted.newBuilder()
+            .setJobAttemptId(publishing.job().getJobAttemptId())
+            .build();
 
-    publishing.publishWhileWaiting(end);
+    publishing.publishWhile(() -> {
+      publishing.worker().reportCompleted(completed);
+      publishing.assertEnded();
+    });
 
-    end.get(BOUND.toSeconds(), TimeUnit.SECONDS);
-    assertThat(publishing.responses().getLast().getStopVariant().getJobAttemptId())
-        .isEqualTo(publishing.job().getJobAttemptId());
-    assertThat(publishing.isRunning()).isFalse();
+    publishing.assertEnded();
+  }
+
+  @Test
+  @DisplayName(
+      "Should stop a job attempt before its publication ends when its stream session ends during"
+          + " it")
+  void shouldStopAJobAttemptBeforeItsPublicationEndsWhenItsStreamSessionEndsDuringIt()
+      throws Exception {
+    var publishing = PublishingAttempt.dispatch();
+
+    publishing.publishWhile(() -> {
+      publishing.sessions().stopStreamSessionAndForgetFailures(reg(publishing.stream()));
+      publishing.assertStopped();
+    });
+
+    publishing.assertStopped();
+  }
+
+  enum EndDuringThePublication {
+    THE_SERVER_STOPS_IT {
+      @Override
+      void happen(PublishingAttempt attempt) {
+        attempt.sessions().stopVariant(reg(attempt.stream()), "720p", attempt.id());
+      }
+    },
+    ITS_WORKER_REPORTS_A_FAILURE {
+      @Override
+      void happen(PublishingAttempt attempt) {
+        attempt
+            .worker()
+            .reportFailed(
+                JobAttemptFailed.newBuilder()
+                    .setJobAttemptId(attempt.job().getJobAttemptId())
+                    .build());
+      }
+    };
+
+    abstract void happen(PublishingAttempt attempt);
+  }
+
+  @ParameterizedTest(name = "{0}")
+  @EnumSource(EndDuringThePublication.class)
+  @DisplayName(
+      "Should count no initialization segment mismatch when the job attempt ended while the server"
+          + " compared its initialization segment")
+  void shouldCountNoInitializationSegmentMismatchWhenTheJobAttemptEndedDuringTheComparison(
+      EndDuringThePublication end) throws Exception {
+    var publishing = PublishingAttempt.dispatch();
+
+    var answer =
+        publishing.uploadWhile(
+            () -> end.happen(publishing),
+            SegmentNames.INITIALIZATION_SEGMENT_NAME,
+            SegmentPublication.INITIALIZATION_SEGMENT_DIFFERS);
+
+    assertThat(answer.getCode()).isEqualTo(Status.Code.FAILED_PRECONDITION);
+    assertThat(InitializationSegmentMismatchMetric.count(publishing.meters())).isZero();
   }
 
   @Test
@@ -292,7 +348,7 @@ class JobAttemptsTest {
       WhileTheStopWaits event) throws Exception {
     var listener = InProcessListener.withDefaults();
     var sessions = listener.sessions();
-    var stream = new StreamParkedOnHoldBack();
+    var stream = new ParkedWorkerStream(EstablishWorkerSessionResponse::hasHoldBack);
     var worker = ReportingWorker.connect(listener, registration(), stream);
     var target = worker.executionTarget();
     var stopped = variantJob();
@@ -307,7 +363,7 @@ class JobAttemptsTest {
     try (var wake = sessions.heldSegmentRequests().nextWake(reg(stoppedStream), "720p");
         var holding = BoundedTask.start(() -> sessions.holdBack(target, Map.of()))) {
       try {
-        assertThat(stream.parked.await(BOUND.toSeconds(), TimeUnit.SECONDS)).isTrue();
+        stream.awaitParked(BOUND);
         startBlocked(stop);
         assertThat(wake.await(Duration.ZERO))
             .as("a request woke before the stop was sent")
@@ -316,7 +372,7 @@ class JobAttemptsTest {
             .isInstanceOf(JobDispatch.Refused.class);
         event.happen(worker);
       } finally {
-        stream.release.countDown();
+        stream.release();
       }
 
       holding.await(BOUND);
@@ -494,22 +550,33 @@ class JobAttemptsTest {
   }
 
   // A job attempt running on a worker whose next segment publication the test scripts.
+  @Builder
   private record PublishingAttempt(
       WorkerSessions sessions,
       ScriptedSegmentStore store,
+      SimpleMeterRegistry meters,
       ReportingWorker worker,
       VariantJob job,
       List<EstablishWorkerSessionResponse> responses) {
 
     private static PublishingAttempt dispatch() {
       var store = new ScriptedSegmentStore();
+      var meters = new SimpleMeterRegistry();
       var listener =
-          InProcessListener.serving(InProcessListener.defaultSessions().segmentStore(store));
+          InProcessListener.serving(
+              InProcessListener.defaultSessions().segmentStore(store).meterRegistry(meters));
       var responses = new CopyOnWriteArrayList<EstablishWorkerSessionResponse>();
       var worker = ReportingWorker.connect(listener, registration(), collecting(responses));
       var job = variantJob();
       assertThat(listener.sessions().dispatch(registered(job), Optional.empty())).isPresent();
-      return new PublishingAttempt(listener.sessions(), store, worker, job, responses);
+      return PublishingAttempt.builder()
+          .sessions(listener.sessions())
+          .store(store)
+          .meters(meters)
+          .worker(worker)
+          .job(job)
+          .responses(responses)
+          .build();
     }
 
     private UUID stream() {
@@ -520,72 +587,40 @@ class JobAttemptsTest {
       return fromProto(job.getJobAttemptId());
     }
 
-    private boolean isRunning() {
-      return sessions.isRunning(reg(stream()), "720p");
+    private void assertStopped() {
+      assertThat(responses.getLast().getStopVariant().getJobAttemptId())
+          .isEqualTo(job.getJobAttemptId());
+      assertEnded();
     }
 
-    // Starts the task inside the attempt's segment publication, which ends only once the task
-    // waits; the segment is then stored, and the task may finish.
-    private void publishWhileWaiting(FutureTask<?> task) {
-      store.publishNextAs(() -> {
-        startBlocked(task);
-        assertThat(task).isNotDone();
-        assertThat(responses).noneMatch(EstablishWorkerSessionResponse::hasStopVariant);
-        return SegmentPublication.PUBLISHED;
-      });
-
-      var upload = worker.upload(worker.segmentOf(job, SegmentNames.mediaSegmentName(0)));
-
-      assertThat(upload.isOk()).as("the publication stored the segment").isTrue();
+    private void assertEnded() {
+      assertThat(sessions.isRunning(reg(stream()), "720p")).isFalse();
+      assertThat(sessions.availableSlots(SOURCE_NAMESPACE_ID)).isOne();
     }
-  }
 
-  // A worker stream whose hold-back write waits until the test releases it, so every later
-  // command waits for the stream too.
-  private static final class StreamParkedOnHoldBack
-      implements StreamObserver<EstablishWorkerSessionResponse> {
-    private final CountDownLatch parked = new CountDownLatch(1);
-    private final CountDownLatch release = new CountDownLatch(1);
-    private final List<EstablishWorkerSessionResponse> commands = new CopyOnWriteArrayList<>();
+    private void publishWhile(BoundedTask.Action action) throws Exception {
+      var answer =
+          uploadWhile(action, SegmentNames.mediaSegmentName(0), SegmentPublication.PUBLISHED);
 
-    @Override
-    public void onNext(EstablishWorkerSessionResponse command) {
-      commands.add(command);
-      if (!command.hasHoldBack()) {
-        return;
+      assertThat(answer.isOk()).as("the publication stored the segment").isTrue();
+    }
+
+    // Runs the action inside the attempt's segment publication, which ends only after the action.
+    private Status uploadWhile(
+        BoundedTask.Action action, String segmentName, SegmentPublication outcome)
+        throws Exception {
+      try (var during = new DuringPublication()) {
+        store.publishNextAs(() -> {
+          during.run("the stop or end of the job attempt", action);
+          return outcome;
+        });
+
+        var answer = worker.upload(worker.segmentOf(job, segmentName));
+
+        assertThat(during.stalled()).isEmpty();
+        during.join();
+        return answer;
       }
-
-      parked.countDown();
-      try {
-        assertThat(release.await(15, TimeUnit.SECONDS)).isTrue();
-      } catch (InterruptedException _) {
-        Thread.currentThread().interrupt();
-      }
-    }
-
-    private List<String> variantCommands() {
-      return commands.stream()
-          .<String>mapMulti((command, names) -> {
-            if (command.hasStartVariant()) {
-              names.accept(
-                  "start " + fromProto(command.getStartVariant().getJob().getJobAttemptId()));
-            }
-
-            if (command.hasStopVariant()) {
-              names.accept("stop " + fromProto(command.getStopVariant().getJobAttemptId()));
-            }
-          })
-          .toList();
-    }
-
-    @Override
-    public void onError(Throwable failure) {
-      // The tests read only the commands that the server sends.
-    }
-
-    @Override
-    public void onCompleted() {
-      // The tests read only the commands that the server sends.
     }
   }
 }

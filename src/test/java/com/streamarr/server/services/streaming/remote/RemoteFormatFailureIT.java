@@ -660,6 +660,7 @@ class RemoteFormatFailureIT {
       server = new WorkerSessionServer(configuration);
       sessions =
           WorkerSessions.builder()
+              .stillRegistered(_ -> true)
               .configuration(configuration)
               .listener(server)
               .meterRegistry(meters)
@@ -668,7 +669,7 @@ class RemoteFormatFailureIT {
               .build();
       sessions.start();
       executor = new RemoteTranscodeExecutor(sessions, SOURCE_NAMESPACE_ID, Path.of("/media"));
-      registry.save(session);
+      registry.register(session);
       streaming =
           StreamingRigFixture.streamingRigBuilder()
               .transcodeExecutor(executor)

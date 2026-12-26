@@ -366,7 +366,7 @@ class DirectPlaySourceIT extends AbstractIntegrationTest {
             .sourcePath(source)
             .sourceContainer(container)
             .build();
-    runtimeRegistry.save(streamSession);
+    runtimeRegistry.register(streamSession);
     token =
         playbackTokenIssuer
             .issue(authenticatedIdentity, playbackTokenGrantFor(streamSession).build())

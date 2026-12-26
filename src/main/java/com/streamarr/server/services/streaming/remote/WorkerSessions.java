@@ -28,6 +28,7 @@ import java.util.Set;
 import java.util.UUID;
 import java.util.concurrent.locks.ReadWriteLock;
 import java.util.concurrent.locks.ReentrantReadWriteLock;
+import java.util.function.Predicate;
 import java.util.function.Supplier;
 import lombok.Builder;
 import lombok.Locked;
@@ -73,8 +74,8 @@ public final class WorkerSessions
   private final ReadWriteLock lifecycle = new ReentrantReadWriteLock(true);
 
   // startSubtitleExtraction, yieldToSeek, holdBack and isRunningWithoutKnownFailure take neither
-  // the sessions monitor nor the lifecycle lock, so none waits while a segment publication delays
-  // a holder of the monitor. The state lock is innermost and covers only the read or write.
+  // the sessions monitor nor the lifecycle lock, so none waits while a worker's stream delays a
+  // holder of the monitor. The state lock is innermost and covers only the read or write.
   private final Object stateLock = new Object();
   private State state = State.STOPPED;
 
@@ -88,6 +89,7 @@ public final class WorkerSessions
       @NonNull WorkerSessionServerConfiguration configuration,
       @NonNull Listener listener,
       @NonNull SegmentStore segmentStore,
+      @NonNull Predicate<StreamSessionRegistration> stillRegistered,
       @NonNull MeterRegistry meterRegistry,
       @NonNull ApplicationEventPublisher eventPublisher) {
     this.configuration = configuration;
@@ -128,6 +130,7 @@ public final class WorkerSessions
             .jobAttempts(jobs)
             .reports(reports)
             .heldRequests(heldSegmentRequests)
+            .stillRegistered(stillRegistered)
             .eventPublisher(eventPublisher)
             .capacityMeters(capacityMeters)
             .containedFailures(new ContainedFailureMetrics(meterRegistry))
@@ -269,9 +272,8 @@ public final class WorkerSessions
     return whileStarted(() -> control.stopLeftVariant(stop));
   }
 
-  // Not under this monitor: a stop can hold it while it waits for a segment publication, which
-  // holds the job attempt's operation lock through file I/O, and a pause command must not wait
-  // for it. The connection serializes its own sends.
+  // Not under this monitor: a dispatch or a stop can hold it while it waits for another worker's
+  // stream, and a pause command must not wait for that. The connection serializes its own sends.
   public void yieldToSeek(ExecutionTargetId target, Set<UUID> jobAttemptIds, Duration holdLimit) {
     requireStarted();
     control.yieldToSeek(target, jobAttemptIds, holdLimit);

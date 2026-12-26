@@ -77,7 +77,7 @@ class StreamSessionDirectPlayTest {
     var session = directPlaySessionBuilder().build();
     var lastAccessedAt = Instant.now().minus(Duration.ofHours(1));
     session.setLastAccessedAt(lastAccessedAt);
-    runtimeRegistry.save(session);
+    runtimeRegistry.register(session);
 
     var access = service.accessSession(requestFor(session, StreamDelivery.HLS));
 
@@ -102,7 +102,7 @@ class StreamSessionDirectPlayTest {
   void shouldGrantARequestForEitherDeliveryWhenTheStreamSessionHasOneOfThem(
       StreamDelivery delivery) {
     var session = defaultSessionBuilder().delivery(delivery).build();
-    runtimeRegistry.save(session);
+    runtimeRegistry.register(session);
     var request =
         PlaybackRequest.builder()
             .streamSessionId(session.getStreamSessionId())
@@ -119,7 +119,7 @@ class StreamSessionDirectPlayTest {
     var session = directPlaySessionBuilder().build();
     var lastAccessedAt = Instant.now().minus(Duration.ofHours(1));
     session.setLastAccessedAt(lastAccessedAt);
-    runtimeRegistry.save(session);
+    runtimeRegistry.register(session);
 
     var access = service.accessSession(requestFor(session, StreamDelivery.DIRECT_PLAY));
 

@@ -155,7 +155,7 @@ class LearnedStreamEndListenerTest {
   void shouldStoreNothingWhenTheStreamSessionStartedAgainBeforeTheReport() {
     var session = savedSession(probeOf(Optional.of(probedSnapshot)));
     runtimeRegistry.remove(session.getRegistration());
-    runtimeRegistry.save(
+    runtimeRegistry.register(
         defaultSessionBuilder()
             .registration(StreamSessionRegistration.forStartOf(session.getStreamSessionId()))
             .mediaFileId(session.getMediaFileId())
@@ -430,7 +430,7 @@ class LearnedStreamEndListenerTest {
     probeOutcomes.store(
         session.getMediaFileId(),
         PersistedProbeFixture.storedOutcomeBuilder().snapshot(probedSnapshot).build());
-    runtimeRegistry.save(session);
+    runtimeRegistry.register(session);
     return session;
   }
 

@@ -1,5 +1,6 @@
 package com.streamarr.server.services.streaming.streamsession;
 
+import static com.streamarr.server.fixtures.MediaSegmentUploadFixture.reportProgressBefore;
 import static com.streamarr.server.fixtures.Registrations.reg;
 import static com.streamarr.server.fixtures.SegmentRequestFixture.earliestArrivingSegmentRequestBuilder;
 import static com.streamarr.server.fixtures.StreamSessionFixture.abrSessionBuilder;
@@ -238,11 +239,12 @@ class ProducerLifecycleServiceTest {
     }
   }
 
-  // Stores the media segments as uploads of the variant's running job attempt do, which credits
-  // them to that job attempt.
+  // Stores the media segments as uploads of the variant's running job attempt do: its progress
+  // comes first, and the segments are credited to it.
   private void publishDefaultSegments(StreamSession session, int firstSegment, int lastSegment) {
-    storeDefaultSegments(session, firstSegment, lastSegment);
     var attemptId = session.getHandle().orElseThrow().attemptId();
+    reportProgressBefore(published(session, attemptId, firstSegment), lifecycle);
+    storeDefaultSegments(session, firstSegment, lastSegment);
     for (var index = firstSegment; index <= lastSegment; index++) {
       publications.onMediaSegmentPublished(published(session, attemptId, index));
     }
@@ -1995,16 +1997,15 @@ class ProducerLifecycleServiceTest {
   }
 
   @Test
-  @DisplayName(
-      "Should bound a held request's wait by the time left before the tracked job attempt stalls")
-  void shouldBoundHeldRequestsWaitByTimeLeftBeforeTrackedJobAttemptStalls() {
+  @DisplayName("Should leave six seconds when four seconds have passed since the upload")
+  void shouldLeaveSixSecondsWhenFourSecondsHavePassedSinceTheUpload() {
     var session = startedSession();
-    segmentStore.addSegment(session.getRegistration(), "segment0.m4s", new byte[] {1});
+    publishDefaultSegments(session, 0, 0);
     recover(session);
 
     clock.advance(Duration.ofSeconds(4));
 
-    // Segment 0 took the attempt out of startup, so the 10 s stall threshold applies.
+    // The upload of segment 0 took the attempt out of startup, so the 10 s stall threshold applies.
     assertThat(timeUntilStall(session)).isEqualTo(Duration.ofSeconds(6));
   }
 
@@ -2766,29 +2767,45 @@ class ProducerLifecycleServiceTest {
         .containsExactly(0, 1, 2);
   }
 
+  // Nothing may take the failure for the worker's refusal: another worker would then run the
+  // variant beside the one that accepted it.
   @Test
-  @DisplayName("Should propagate a save failure after a worker accepts a replacement")
-  void shouldPropagateASaveFailureAfterAWorkerAcceptsAReplacement() {
-    var saveFailure = new TranscodeException("Cannot save the accepted replacement");
-    runtimeRegistry =
-        new FakeRuntimeStreamSessionRegistry() {
-          @Override
-          public void save(StreamSession session) {
-            if (!transcodeExecutor.getStartedTargets().isEmpty()) {
-              throw saveFailure;
-            }
-
-            super.save(session);
-          }
-        };
-    lifecycle = lifecycleWith(new MutexFactory<>());
+  @DisplayName(
+      "Should fail the recovery and start no second job attempt when a step after a worker accepted"
+          + " the replacement fails")
+  void shouldFailTheRecoveryAndStartNoSecondJobAttemptWhenAStepAfterAnAcceptedReplacementFails() {
     var session = startedSession();
     transcodeExecutor.setExecutionTargets(List.of(ExecutionTargetId.LOCAL, LIBX264_WORKER));
     transcodeExecutor.markDead(session.getStreamSessionId());
+    var failure = new TranscodeException("Cannot read the worker of the accepted replacement");
+    transcodeExecutor.runBeforeNextRunningExecutionTargetRead(() -> {
+      assertThat(transcodeExecutor.getStartedTargets()).containsExactly(ExecutionTargetId.LOCAL);
+      throw failure;
+    });
 
-    assertThatThrownBy(() -> recover(session)).isSameAs(saveFailure);
+    assertThatThrownBy(() -> recover(session)).isSameAs(failure);
 
     assertThat(transcodeExecutor.getStartedTargets()).containsExactly(ExecutionTargetId.LOCAL);
+  }
+
+  @Test
+  @DisplayName(
+      "Should send an audio request to the variant of the newest seek when an older request"
+          + " recovers after that seek")
+  void shouldSendAnAudioRequestToTheNewestSeeksVariantWhenAnOlderRequestRecoversAfterThatSeek() {
+    var session = startedLadderSession();
+    var registration = session.getRegistration();
+    var older = lifecycle.prepareRequestedVariant(registration, "1080p", "1080p/segment1.m4s");
+    var seek = lifecycle.prepareRequestedVariant(registration, "1080p", "1080p/segment40.m4s");
+
+    assertThat(recover(seek)).isEqualTo(RecoveryResult.WAITING);
+    assertThat(recover(older)).isEqualTo(RecoveryResult.SUPERSEDED);
+
+    var audio = lifecycle.prepareAudioRenditionRequest(registration, 1, "init.mp4");
+    assertThat(audio.variantLabel()).isEqualTo("1080p");
+    assertThat(session.getVariantHandle("1080p"))
+        .map(TranscodeHandle::startSequenceNumber)
+        .contains(40);
   }
 
   @Test

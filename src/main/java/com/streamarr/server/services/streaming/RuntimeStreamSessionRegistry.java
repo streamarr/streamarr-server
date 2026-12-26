@@ -18,12 +18,10 @@ public interface RuntimeStreamSessionRegistry {
 
   /**
    * Registers a start unless a stream session with the same identifier is registered, and answers
-   * whether it did. The check and the registration are one step.
+   * whether it did, in one step. Nothing else adds a stream session. A look-up answers the
+   * registered object itself, so a change to it needs no further call.
    */
   boolean register(StreamSession session);
-
-  /** Saves a stream session unless another start of it is registered. */
-  void save(StreamSession session);
 
   /**
    * Looks a stream session up and, when it admits the request, moves its last access forward. Both
@@ -33,15 +31,14 @@ public interface RuntimeStreamSessionRegistry {
       UUID sessionId, Predicate<StreamSession> admitsRequest, Instant accessedAt);
 
   /**
-   * Moves a still-registered start's last access forward; an earlier time changes nothing. A
-   * read-then-{@link #save} would re-insert a session that ended concurrently in between; this
-   * cannot, because it never adds a key.
+   * Moves a still-registered start's last access forward; an earlier time changes nothing. The
+   * look-up and the change are one step with every removal.
    */
   void touch(StreamSessionRegistration registration, Instant accessedAt);
 
   /**
    * Records a player's timeline report, which also counts as an access, on a still-registered
-   * start. Like {@link #touch}, it never adds a key, and it is one step with conditional removal.
+   * start. Like {@link #touch}, it is one step with every removal.
    */
   void updatePlaybackState(
       StreamSessionRegistration registration, int positionSeconds, PlaybackState state);
@@ -49,6 +46,11 @@ public interface RuntimeStreamSessionRegistry {
   Optional<StreamSession> findById(UUID sessionId);
 
   Optional<StreamSession> find(StreamSessionRegistration registration);
+
+  /** Whether the start has not ended. */
+  default boolean isRegistered(StreamSessionRegistration registration) {
+    return find(registration).isPresent();
+  }
 
   Optional<StreamSession> remove(StreamSessionRegistration registration);
 

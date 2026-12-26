@@ -198,7 +198,7 @@ class ProducerLifecyclePositioningRaceTest {
 
   private StreamSession startedSession() {
     var session = defaultSessionBuilder().build();
-    runtimeRegistry.save(session);
+    runtimeRegistry.register(session);
     lifecycle.startFirstListedVariant(session);
     return session;
   }

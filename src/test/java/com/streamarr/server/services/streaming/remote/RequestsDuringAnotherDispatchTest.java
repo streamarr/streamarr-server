@@ -26,12 +26,12 @@ import com.streamarr.server.fixtures.StreamingRigFixture;
 import com.streamarr.server.properties.StreamingProperties;
 import com.streamarr.server.services.streaming.delivery.SegmentDelivery;
 import com.streamarr.server.services.streaming.events.RequestedVariantHardwareEncoderFailedEvent;
-import com.streamarr.server.services.streaming.remote.PausingSegmentStore.PublicationPause;
 import com.streamarr.server.services.streaming.remote.variant.RemoteTranscodeExecutor;
 import com.streamarr.server.services.streaming.streamsession.ProducerLifecycleService;
 import com.streamarr.server.services.streaming.streamsession.RecoveryResult;
 import com.streamarr.server.support.BoundedTask;
 import com.streamarr.transcode.v1.EstablishWorkerSessionResponse;
+import com.streamarr.transcode.v1.EstablishWorkerSessionResponse.CommandCase;
 import com.streamarr.transcode.v1.JobAttemptFailed;
 import com.streamarr.transcode.v1.JobAttemptFailure;
 import com.streamarr.transcode.v1.JobAttemptStarted;
@@ -44,6 +44,7 @@ import java.time.Duration;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
+import java.util.Set;
 import java.util.UUID;
 import java.util.concurrent.atomic.AtomicReference;
 import java.util.function.Predicate;
@@ -68,7 +69,7 @@ class RequestsDuringAnotherDispatchTest {
 
   private final CapturingEventPublisher events = new CapturingEventPublisher();
   private final MutableClock clock = new MutableClock();
-  private final PausingSegmentStore store = new PausingSegmentStore(new FakeSegmentStore());
+  private final FakeSegmentStore store = new FakeSegmentStore();
   private final InProcessListener listener =
       InProcessListener.serving(InProcessListener.defaultSessions().segmentStore(store));
   private final WorkerSessions workerSessions = listener.sessions();
@@ -115,40 +116,55 @@ class RequestsDuringAnotherDispatchTest {
   @Test
   @DisplayName(
       "Should keep a request waiting for its running variant when the end of another stream session"
-          + " waits for a segment publication")
-  void shouldKeepARequestWaitingWhenTheEndOfAnotherStreamSessionWaitsForAPublication()
-      throws Exception {
-    var worker = ReportingWorker.connect(listener, softwareWorker(2));
+          + " waits for a worker's stream to take its stop")
+  void shouldKeepARequestWaitingWhenTheEndOfAnotherStreamSessionWaitsForAWorker() throws Exception {
+    var stream = new ParkedWorkerStream(EstablishWorkerSessionResponse::hasStopVariant);
+    var worker = ReportingWorker.connect(listener, softwareWorker(2), stream);
     var ending = watching480p();
-    var endingJob = startedJobs(worker).getFirst();
-    reportStarted(worker, endingJob);
+    reportStarted(worker, startedJobs(worker).getFirst());
     var session = watching480p();
     var request =
         lifecycle.prepareRequestedVariant(session.getRegistration(), "480p", "480p/segment0.m4s");
-    store.pauseNextPublication(PublicationPause.BEFORE_THE_SEGMENT_IS_READABLE);
 
-    try (var upload =
-        BoundedTask.start(() -> worker.upload(worker.segmentOf(endingJob, "segment0.m4s")))) {
-      store.awaitPausedPublication();
-      try (var end =
-          BoundedTask.start(() -> {
-            workerSessions.stopStreamSessionAndForgetFailures(ending.getRegistration());
-            return true;
-          })) {
-        try {
-          await().atMost(BOUND).until(end::isBlockedOnAMonitor);
-          var recovery = BoundedTask.start(() -> lifecycle.recoverResolved(request).result());
+    try (var end =
+        BoundedTask.start(
+            () -> workerSessions.stopStreamSessionAndForgetFailures(ending.getRegistration()))) {
+      try {
+        stream.awaitParked(BOUND);
+        var recovery = BoundedTask.start(() -> lifecycle.recoverResolved(request).result());
 
-          assertThat(recovery.await(BOUND)).isEqualTo(RecoveryResult.WAITING);
-          assertThat(end.isDone()).isFalse();
-        } finally {
-          store.releasePublication();
-        }
-
-        end.await(BOUND);
+        assertThat(recovery.await(BOUND)).isEqualTo(RecoveryResult.WAITING);
+        assertThat(end.isDone()).isFalse();
+      } finally {
+        stream.release();
       }
 
-      upload.await(BOUND);
+      end.await(BOUND);
+    }
+  }
+
+  @Test
+  @DisplayName(
+      "Should send a worker its pause commands when another stream session's dispatch is still"
+          + " being sent")
+  void shouldSendAWorkerItsPauseCommandsWhenAnotherDispatchIsStillBeingSent() throws Exception {
+    var worker = ReportingWorker.connect(listener, softwareWorker(1));
+    var target = worker.executionTarget();
+    var jobAttemptId = UUID.randomUUID();
+
+    try (var otherDispatch = GatedDispatch.sending(listener)) {
+      BoundedTask.runWithin(
+          BOUND,
+          () -> {
+            workerSessions.yieldToSeek(target, Set.of(jobAttemptId), Duration.ofSeconds(3));
+            workerSessions.holdBack(target, Map.of(jobAttemptId, Duration.ofSeconds(3)));
+          });
+
+      assertThat(worker.commands())
+          .extracting(EstablishWorkerSessionResponse::getCommandCase)
+          .endsWith(CommandCase.YIELD_TO_SEEK, CommandCase.HOLD_BACK);
+      assertThat(otherDispatch.isSending()).isTrue();
+      otherDispatch.release();
     }
   }
 
@@ -459,7 +475,7 @@ class RequestsDuringAnotherDispatchTest {
 
   private StreamSession registeredLadderSession() {
     var session = defaultLadderSessionBuilder().build();
-    streamSessions.save(session);
+    streamSessions.register(session);
     return session;
   }
 

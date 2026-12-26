@@ -32,9 +32,9 @@ class StreamSessionSubtitleAttemptsTest {
   void shouldListTheAttemptFolderEachLiveStreamSessionNamesWhenTheSessionsServeSubtitles() {
     var english = new SubtitleAttemptFolder(UUID.randomUUID(), UUID.randomUUID());
     var french = new SubtitleAttemptFolder(UUID.randomUUID(), UUID.randomUUID());
-    sessions.save(sessionServing(english, 0, 1));
-    sessions.save(sessionServing(french, 0));
-    sessions.save(StreamSessionFixture.defaultSessionBuilder().build());
+    sessions.register(sessionServing(english, 0, 1));
+    sessions.register(sessionServing(french, 0));
+    sessions.register(StreamSessionFixture.defaultSessionBuilder().build());
 
     var inUse = attempts.attemptFoldersInUse();
 
@@ -46,7 +46,7 @@ class StreamSessionSubtitleAttemptsTest {
       "Should list the attempt folder a live stream session names when its extraction failed")
   void shouldListTheAttemptFolderALiveStreamSessionNamesWhenItsExtractionFailed() {
     var failed = new SubtitleAttemptFolder(UUID.randomUUID(), UUID.randomUUID());
-    sessions.save(sessionServing(failed));
+    sessions.register(sessionServing(failed));
 
     var inUse = attempts.attemptFoldersInUse();
 
