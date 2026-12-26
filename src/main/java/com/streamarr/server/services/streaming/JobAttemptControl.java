@@ -87,14 +87,16 @@ public interface JobAttemptControl {
 
   /**
    * The execution target whose worker refused this job attempt of a copy because its copy cap was
-   * full. Empty for any other job attempt, and once the stream session ends.
+   * full. Empty for any other job attempt, for a worker that makes room itself, and once the stream
+   * session ends.
    */
   Optional<ExecutionTargetId> refusedCopyStart(
       StreamSessionRegistration registration, UUID jobAttemptId);
 
   /**
-   * Removes and returns the execution target whose worker refused this job attempt because it runs
-   * its maximum number of encodes (ADR 0089). Empty for any other job attempt, and after one take.
+   * Removes and returns the execution target whose worker refused this job attempt as full (ADR
+   * 0089): an encode, or a copy on a worker that makes room itself. Empty for any other job
+   * attempt, and after one take.
    */
   Optional<ExecutionTargetId> takeStartRefusedAsFull(
       StreamSessionRegistration registration, UUID jobAttemptId);

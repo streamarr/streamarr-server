@@ -3,6 +3,7 @@ package com.streamarr.server.services.streaming.remote;
 import static com.streamarr.server.services.streaming.remote.FakeWorkerPlayback.BOUND;
 import static com.streamarr.server.services.streaming.remote.FakeWorkerPlayback.reportFailed;
 import static com.streamarr.server.services.streaming.remote.FakeWorkerPlayback.stoppedJobAttempts;
+import static com.streamarr.transcode.v1.JobAttemptFailure.JOB_ATTEMPT_FAILURE_COPY_CAP_REACHED;
 import static com.streamarr.transcode.v1.JobAttemptFailure.JOB_ATTEMPT_FAILURE_ENCODE_CAP_REACHED;
 import static org.awaitility.Awaitility.await;
 
@@ -37,6 +38,11 @@ final class StartedJobAttempts {
     /** The worker is full, although this server counts a free place there. */
     void refuse() {
       reportFailed(worker, command.getJob(), JOB_ATTEMPT_FAILURE_ENCODE_CAP_REACHED);
+    }
+
+    /** The worker has no room for another copy, which this server does not count. */
+    void refuseCopy() {
+      reportFailed(worker, command.getJob(), JOB_ATTEMPT_FAILURE_COPY_CAP_REACHED);
     }
 
     void reportStarted() {

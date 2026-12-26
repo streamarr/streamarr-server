@@ -56,6 +56,32 @@ class SecondStartTest {
   }
 
   @Test
+  @DisplayName("Should ask a worker to make room for a copy when every worker has refused the copy")
+  void shouldAskAWorkerToMakeRoomForACopyWhenEveryWorkerHasRefusedTheCopy() throws Exception {
+    var starts =
+        new StartedJobAttempts(
+            playback.connectDescribedWorker(1), playback.connectDescribedWorker(1));
+    var session = playback.watchingACopy();
+    try (var request = playback.requestingTheCopy(session, "segment0.m4s")) {
+      var first = starts.next();
+      first.refuseCopy();
+      var second = starts.next();
+      second.refuseCopy();
+      var third = starts.next();
+      third.refuseCopy();
+      var fourth = starts.next();
+
+      assertThat(List.of(first, second, third, fourth))
+          .extracting(Started::mayStopALeftVariant)
+          .containsExactly(false, false, true, true);
+      assertThat(second.worker()).isNotSameAs(first.worker());
+      assertThat(fourth.worker()).isNotSameAs(third.worker());
+      fourth.store("segment0.m4s");
+      assertThat(request.await(BOUND)).isInstanceOf(SegmentDelivery.Ready.class);
+    }
+  }
+
+  @Test
   @DisplayName("Should ask a worker to make room when it reports no free place")
   void shouldAskAWorkerToMakeRoomWhenItReportsNoFreePlace() throws Exception {
     var worker = playback.connectDescribedWorker(1);
@@ -131,8 +157,11 @@ class SecondStartTest {
   }
 
   @Test
-  @DisplayName("Should let no worker stop a left variant when the player already requested media")
-  void shouldLetNoWorkerStopALeftVariantForALaterInitializationRequest() throws Exception {
+  @DisplayName(
+      "Should let no worker stop a left variant for an initialization segment when the player has already requested media")
+  void
+      shouldLetNoWorkerStopALeftVariantForAnInitializationSegmentWhenThePlayerHasAlreadyRequestedMedia()
+          throws Exception {
     var worker = playback.connectDescribedWorker(1);
     var session = playback.playing480p(worker);
     loseThePlaceOf(startedJobs(worker).getLast(), worker);

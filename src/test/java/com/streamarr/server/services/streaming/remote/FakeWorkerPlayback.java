@@ -3,6 +3,7 @@ package com.streamarr.server.services.streaming.remote;
 import static com.streamarr.server.fixtures.RemoteWorkerFixtures.SOURCE_NAMESPACE_ID;
 import static com.streamarr.server.fixtures.RemoteWorkerFixtures.softwareEncoder;
 import static com.streamarr.server.fixtures.StreamSessionFixture.defaultLadderSessionBuilder;
+import static com.streamarr.server.fixtures.StreamSessionFixture.defaultSessionBuilder;
 import static com.streamarr.server.services.streaming.remote.LiveWorkerConnectionRegistryFixture.registration;
 import static com.streamarr.transcode.v1.VideoCodecFamily.VIDEO_CODEC_FAMILY_H264;
 import static org.assertj.core.api.Assertions.assertThat;
@@ -110,6 +111,13 @@ final class FakeWorkerPlayback {
     return rig.lifecycle().startFirstListedVariant(session);
   }
 
+  /** A stream session that copies the source's video. */
+  StreamSession watchingACopy() {
+    var session = defaultSessionBuilder().build();
+    streamSessions.register(session);
+    return rig.lifecycle().startFirstListedVariant(session);
+  }
+
   /** A stream session that started again from its signed decisions, so it has no job attempt. */
   StreamSession startedAgain() {
     var session = defaultLadderSessionBuilder().build();
@@ -131,6 +139,14 @@ final class FakeWorkerPlayback {
   /** A segment request that waits for its segment when this returns. */
   BoundedTask<SegmentDelivery> requesting(StreamSession session, String segmentName) {
     return waiting(startRequest(session, segmentName));
+  }
+
+  /** As {@link #requesting}, for the only variant of {@link #watchingACopy}. */
+  BoundedTask<SegmentDelivery> requestingTheCopy(StreamSession session, String segmentName) {
+    return waiting(
+        BoundedTask.start(() ->
+            rig.coordinator()
+                .deliver(session.getRegistration(), StreamSession.defaultVariant(), segmentName)));
   }
 
   BoundedTask<SegmentDelivery> requestingAudio(

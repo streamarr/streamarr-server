@@ -221,7 +221,12 @@ final class JobAttempts {
       case JobFailure.Recovery.HARDWARE_ENCODER_FAILED ->
           markHardwareEncoderFailureIf(attempt, () -> true);
       case JobFailure.Recovery.COPY_CAP_REACHED ->
-          remember(attempt, known -> known.withRefusedCopy(attempt.id, target));
+          remember(
+              attempt,
+              known ->
+                  attempt.route.choosesPausesAndMakesRoom
+                      ? known.withStartRefusedAsFull(attempt.id, target)
+                      : known.withRefusedCopy(attempt.id, target));
       case JobFailure.Recovery.ENCODE_CAP_REACHED ->
           remember(attempt, known -> known.withStartRefusedAsFull(attempt.id, target));
       case JobFailure.Recovery.RETRY -> {
