@@ -5,6 +5,7 @@ import com.streamarr.server.domain.media.SourceFileSnapshot;
 import com.streamarr.server.domain.streaming.EncoderInventory.Scope;
 import com.streamarr.server.domain.streaming.MediaProbe;
 import com.streamarr.server.domain.streaming.StreamSession;
+import com.streamarr.server.domain.streaming.VideoQuality;
 import com.streamarr.server.exceptions.AuthorizationUnavailableException;
 import com.streamarr.server.exceptions.StreamSessionStartsLaterException;
 import com.streamarr.server.properties.StreamingProperties;
@@ -20,6 +21,7 @@ import com.streamarr.server.services.streaming.StreamingService;
 import com.streamarr.server.services.streaming.SubtitleRenditionSource;
 import com.streamarr.server.services.streaming.delivery.HeldSegmentRequests;
 import com.streamarr.server.services.streaming.playbacksession.PlaybackSessionService;
+import com.streamarr.server.services.streaming.playbacksession.SignedChoice;
 import com.streamarr.server.services.streaming.playbacksession.StartPlaybackSessionAgainCommand;
 import com.streamarr.server.services.streaming.probe.PlaybackProbeService;
 import java.io.IOException;
@@ -138,8 +140,15 @@ public class StreamSessionRestarts implements MissingStreamSessions {
                   .playbackSessionId(decisions.playbackSessionId())
                   .identity(identity)
                   .streamSession(session)
+                  .signedChoice(SignedChoice.of(choiceThatPlays(session)))
                   .build());
         });
+  }
+
+  // Direct play and a copy alone have no ladder. In Auto, a copy lists lower variants beside it
+  // (ADR 0050).
+  private static VideoQuality choiceThatPlays(StreamSession session) {
+    return session.getVariants().isEmpty() ? VideoQuality.ORIGINAL : VideoQuality.AUTO;
   }
 
   // PostgreSQL that fails after the live check delays the restart, as when it cannot decide live
