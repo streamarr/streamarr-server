@@ -10,6 +10,7 @@ import static com.streamarr.server.services.streaming.remote.LiveWorkerConnectio
 import static com.streamarr.server.services.streaming.remote.protocol.ProtoUuid.fromProto;
 import static com.streamarr.transcode.v1.AudioFeature.AUDIO_FEATURE_RENDITIONS;
 import static com.streamarr.transcode.v1.VideoCodecFamily.VIDEO_CODEC_FAMILY_H264;
+import static com.streamarr.transcode.v1.VideoCopyFeature.VIDEO_COPY_FEATURE_PLANNED_OUTPUT;
 import static org.assertj.core.api.Assertions.assertThat;
 
 import com.streamarr.server.domain.streaming.ExecutionTargetId;
@@ -202,7 +203,7 @@ final class FakeWorkerPlayback {
     }
   }
 
-  /** A worker that uses the viewer's status, chooses what it pauses and makes room. */
+  /** A worker that uses the viewer's status, chooses what it pauses, makes room and copies HDR. */
   ReportingWorker connectWorkerChoosingPauses(int slots) {
     return ReportingWorker.connect(listener, workerChoosingPauses(slots));
   }
@@ -225,7 +226,10 @@ final class FakeWorkerPlayback {
 
   private static WorkerRegistration workerChoosingPauses(int slots) {
     var registration = workerWithoutSupport(slots).toBuilder();
-    registration.getCapabilitiesBuilder().setChoosesPausesAndMakesRoom(true);
+    registration
+        .getCapabilitiesBuilder()
+        .setChoosesPausesAndMakesRoom(true)
+        .addVideoCopyFeatures(VIDEO_COPY_FEATURE_PLANNED_OUTPUT);
     return registration.build();
   }
 

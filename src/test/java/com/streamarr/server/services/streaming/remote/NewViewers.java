@@ -1,15 +1,20 @@
 package com.streamarr.server.services.streaming.remote;
 
+import static com.streamarr.server.fixtures.ClientCapabilityDeclarationFixture.defaultDeclarationBuilder;
+import static com.streamarr.server.fixtures.ClientCapabilityDeclarationFixture.pqDeclaration;
 import static com.streamarr.server.fixtures.PlaybackProbeServiceFixture.playbackProbeServiceBuilder;
 import static com.streamarr.server.fixtures.PlaybackSessionFixture.playbackServiceBuilder;
 import static com.streamarr.server.fixtures.PlaybackSessionFixture.startPlaybackBuilder;
+import static com.streamarr.server.fixtures.ProbeFixture.hdr10HevcProbe;
 import static com.streamarr.server.fixtures.StreamSessionFixture.defaultProbeBuilder;
 import static com.streamarr.server.services.streaming.remote.FakeWorkerPlayback.BOUND;
 import static com.streamarr.server.support.OutcomeTestSupport.accepted;
 
 import com.streamarr.server.domain.media.MediaFile;
 import com.streamarr.server.domain.media.MediaFileStatus;
+import com.streamarr.server.domain.streaming.ClientCapabilityDeclaration;
 import com.streamarr.server.domain.streaming.MediaProbe;
+import com.streamarr.server.domain.streaming.StreamSession;
 import com.streamarr.server.domain.streaming.StreamingOptions;
 import com.streamarr.server.domain.streaming.VideoQuality;
 import com.streamarr.server.fakes.FakeMediaFileContainerInfoRepository;
@@ -18,9 +23,14 @@ import com.streamarr.server.fixtures.UploadBudgetFixture;
 import com.streamarr.server.services.mutation.Outcome;
 import com.streamarr.server.services.streaming.StartPlaybackSessionRejection;
 import com.streamarr.server.services.streaming.VariantWakes;
+import com.streamarr.server.services.streaming.events.RequestedVariantWithoutAWorkerEvent;
+import com.streamarr.server.services.streaming.events.VariantRecoveryExhaustedEvent;
+import com.streamarr.server.services.streaming.playbacksession.PlaybackFormatAttempt;
+import com.streamarr.server.services.streaming.playbacksession.PlaybackFormatFailure;
 import com.streamarr.server.services.streaming.playbacksession.PlaybackSessionRequest;
 import com.streamarr.server.services.streaming.playbacksession.PlaybackSessionService;
 import com.streamarr.server.services.streaming.playbacksession.PlaybackSessionSnapshot;
+import com.streamarr.server.services.streaming.playbacksession.ReportPlaybackFormatFailureCommand;
 import com.streamarr.server.services.streaming.playbacksession.StartPlaybackSessionCommand;
 import com.streamarr.server.services.streaming.playlist.UploadBudget;
 import com.streamarr.server.support.BoundedTask;
@@ -38,11 +48,24 @@ final class NewViewers {
   private final Choice choice;
   private StartPlaybackSessionCommand lastStarted;
 
-  /** What the viewers play, and what the server's upload budget leaves them. */
-  private record Choice(VideoQuality quality, MediaProbe source, UploadBudget uploadBudget) {
+  /** What the viewers play, on which client, and what the server's upload budget leaves them. */
+  private record Choice(
+      VideoQuality quality,
+      MediaProbe source,
+      ClientCapabilityDeclaration client,
+      UploadBudget uploadBudget) {
 
     static Choice ofAnEncode(VideoQuality quality, UploadBudget uploadBudget) {
-      return new Choice(quality, sourceAt24("hevc"), uploadBudget);
+      return onAnH264Player(quality, "hevc", uploadBudget);
+    }
+
+    private static Choice onAnH264Player(
+        VideoQuality quality, String videoCodec, UploadBudget uploadBudget) {
+      return new Choice(
+          quality,
+          defaultProbeBuilder().videoCodec(videoCodec).framerate(OptionalDouble.of(24)).build(),
+          defaultDeclarationBuilder().build(),
+          uploadBudget);
     }
   }
 
@@ -66,14 +89,21 @@ final class NewViewers {
   static NewViewers ofACopyAboveLowerVariants(
       FakeWorkerPlayback playback, UploadBudget uploadBudget) {
     return new NewViewers(
-        playback,
-        playback.wakes(),
-        new Choice(VideoQuality.AUTO, sourceAt24("h264"), uploadBudget));
+        playback, playback.wakes(), Choice.onAnH264Player(VideoQuality.AUTO, "h264", uploadBudget));
   }
 
-  // The viewers' player plays H.264 alone.
-  private static MediaProbe sourceAt24(String videoCodec) {
-    return defaultProbeBuilder().videoCodec(videoCodec).framerate(OptionalDouble.of(24)).build();
+  /**
+   * Viewers in Auto whose HDR10 copy lists no lower variants, because the workers write no PQ. This
+   * upload budget decides whether an SDR encode replaces the copy (ADR 0104).
+   */
+  static NewViewers ofAnHdrCopy(FakeWorkerPlayback playback, UploadBudget uploadBudget) {
+    var viewers =
+        new NewViewers(
+            playback,
+            playback.wakes(),
+            new Choice(VideoQuality.AUTO, hdr10HevcProbe(), pqDeclaration(), uploadBudget));
+    playback.announceTo(viewers::hear);
+    return viewers;
   }
 
   private NewViewers(FakeWorkerPlayback playback, VariantWakes wakes, Choice choice) {
@@ -92,6 +122,19 @@ final class NewViewers {
             .build();
   }
 
+  // As the server's listeners do.
+  private void hear(Object event) {
+    switch (event) {
+      case RequestedVariantWithoutAWorkerEvent missing ->
+          playbackSessions.onRequestedVariantWithoutAWorker(missing);
+      case VariantRecoveryExhaustedEvent exhausted ->
+          playbackSessions.onVariantRecoveryExhausted(exhausted);
+      default -> {
+        // No test of these viewers needs the other events.
+      }
+    }
+  }
+
   BoundedTask<Outcome<PlaybackSessionSnapshot, StartPlaybackSessionRejection>> start() {
     var mediaFile =
         mediaFiles.save(
@@ -105,6 +148,7 @@ final class NewViewers {
         startPlaybackBuilder()
             .mediaFileId(mediaFile.getId())
             .options(StreamingOptions.builder().quality(choice.quality()).build())
+            .capabilityDeclaration(choice.client())
             .build();
     lastStarted = command;
     return BoundedTask.start(() -> playbackSessions.start(command));
@@ -129,12 +173,41 @@ final class NewViewers {
     begunWaits.awaitNext();
   }
 
+  /** The stream session that plays for the viewer who started last. */
+  StreamSession playing() {
+    return readyIn(playbackSessions.access(requestOfTheLastStarted()).orElseThrow());
+  }
+
+  /** The player of the viewer who started last rejects what plays now. */
+  void rejectWhatPlays() {
+    playbackSessions
+        .reportFormatFailure(
+            ReportPlaybackFormatFailureCommand.builder()
+                .playbackSessionId(lastStarted.playbackSessionId())
+                .streamSessionId(playing().getStreamSessionId())
+                .identity(lastStarted.identity())
+                .reason(PlaybackFormatFailure.DECODE_ERROR)
+                .build())
+        .orElseThrow();
+  }
+
+  private static StreamSession readyIn(PlaybackSessionSnapshot snapshot) {
+    if (snapshot.currentFormatAttempt() instanceof PlaybackFormatAttempt.Ready(var session)) {
+      return session;
+    }
+
+    throw new AssertionError("Expected a ready format attempt: " + snapshot.currentFormatAttempt());
+  }
+
+  private PlaybackSessionRequest requestOfTheLastStarted() {
+    return PlaybackSessionRequest.builder()
+        .playbackSessionId(lastStarted.playbackSessionId())
+        .identity(lastStarted.identity())
+        .build();
+  }
+
   void closeTheLastStarted() {
-    playbackSessions.close(
-        PlaybackSessionRequest.builder()
-            .playbackSessionId(lastStarted.playbackSessionId())
-            .identity(lastStarted.identity())
-            .build());
+    playbackSessions.close(requestOfTheLastStarted());
   }
 
   void shutDown() {

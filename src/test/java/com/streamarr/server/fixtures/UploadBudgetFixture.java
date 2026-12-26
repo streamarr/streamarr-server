@@ -28,6 +28,27 @@ public final class UploadBudgetFixture {
     };
   }
 
+  /** A budget of 11 Mb/s that no copy fits, while every variant of an encode does. */
+  public static UploadBudget replacingEveryCopy() {
+    return replacingEveryCopy(() -> {});
+  }
+
+  /** As {@link #replacingEveryCopy()}, with what happens just before the encode starts. */
+  public static UploadBudget replacingEveryCopy(Runnable beforeTheEncodeStarts) {
+    return new Off() {
+      @Override
+      public Optional<UploadBudgetCause> exceededBy(StreamSession session) {
+        return Optional.of(new UploadBudgetCause(11));
+      }
+
+      @Override
+      public boolean countsLess(StreamSession encode, StreamSession copy) {
+        beforeTheEncodeStarts.run();
+        return true;
+      }
+    };
+  }
+
   private static class Off implements UploadBudget {
 
     @Override
