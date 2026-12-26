@@ -333,25 +333,29 @@ public class ProfileRepositoryCustomImpl implements ProfileRepositoryCustom {
   }
 
   @Override
-  public boolean lockForInvitationTo(UUID profileId, String email) {
-    return lockWithPersonalProfileOfAccount(
-        profileId, lower(USER_ACCOUNT.EMAIL).eq(lower(DSL.val(email))));
+  public boolean lockForInvitation(UUID profileId, UUID inviterAccountId, String email) {
+    return lockWithPersonalProfilesOfAccounts(
+        profileId,
+        USER_ACCOUNT
+            .ID
+            .eq(inviterAccountId)
+            .or(lower(USER_ACCOUNT.EMAIL).eq(lower(DSL.val(email)))));
   }
 
   @Override
   public boolean lockWithPersonalProfileOf(UUID profileId, UUID accountId) {
-    return lockWithPersonalProfileOfAccount(profileId, USER_ACCOUNT.ID.eq(accountId));
+    return lockWithPersonalProfilesOfAccounts(profileId, USER_ACCOUNT.ID.eq(accountId));
   }
 
-  // Whether the Profile exists, having locked it and the Personal Profile of the Account that
-  // matches, if any.
-  private boolean lockWithPersonalProfileOfAccount(UUID profileId, Condition account) {
-    var accountsProfile =
-        DSL.select(USER_ACCOUNT.PERSONAL_PROFILE_ID).from(USER_ACCOUNT).where(account);
+  // Whether the Profile exists, having locked it and the Personal Profile of each Account that
+  // matches.
+  private boolean lockWithPersonalProfilesOfAccounts(UUID profileId, Condition accounts) {
+    var accountsProfiles =
+        DSL.select(USER_ACCOUNT.PERSONAL_PROFILE_ID).from(USER_ACCOUNT).where(accounts);
     // PostgreSQL locks the rows as the sort returns them, so in id order.
     return dsl.select(PROFILE.ID)
         .from(PROFILE)
-        .where(PROFILE.ID.eq(profileId).or(PROFILE.ID.in(accountsProfile)))
+        .where(PROFILE.ID.eq(profileId).or(PROFILE.ID.in(accountsProfiles)))
         .orderBy(PROFILE.ID)
         .forUpdate()
         .fetch(PROFILE.ID)

@@ -29,9 +29,9 @@ import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.jdbc.core.JdbcTemplate;
 
 /**
- * At most ten invitations to manage one Profile wait at once, so of two invitations that find room
- * for one more, exactly one is made (ADR 0024 §Invitations). The race is held at the Profile's row:
- * both invitations wait behind it and are released together.
+ * At most ten invitations to manage one Profile wait at once, and an Account sends at most twenty
+ * in 24 hours, so of two invitations that find room for one more, exactly one is made (ADR 0024
+ * §Invitations). Each race holds rows until both invitations wait, and releases them together.
  */
 @Tag("IntegrationTest")
 @DisplayName("Manager Invitation Limit Race Integration Tests")
@@ -47,24 +47,30 @@ class ManagerInvitationLimitRaceIT extends AbstractIntegrationTest {
   @Autowired private JdbcTemplate jdbcTemplate;
 
   private AuthTestSupport.TestIdentity sam;
+  private AuthTestSupport.TestIdentity mia;
   private Profile alex;
 
   @BeforeEach
   void setUp() {
     sam = authTestSupport.createIdentity();
+    mia = authTestSupport.createIdentity();
     alex = cast.profileManagedBy(sam, ProfileFixture.defaultProfileBuilder().name("Alex"));
+    cast.grant(mia, alex);
   }
 
   @AfterEach
   void tearDown() {
     invitationRepository.deleteAll();
     authTestSupport.deleteIdentity(sam);
+    authTestSupport.deleteIdentity(mia);
   }
 
+  // Two managers, because two invitations by one would also wait for each other at its own Profile.
   @Test
   @DisplayName(
-      "Should issue exactly one invitation when two invites find room for one at the same time")
-  void shouldIssueExactlyOneInvitationWhenTwoInvitesFindRoomForOneAtTheSameTime() throws Exception {
+      "Should issue exactly one invitation when two managers find room for one at the same time")
+  void shouldIssueExactlyOneInvitationWhenTwoManagersFindRoomForOneAtTheSameTime()
+      throws Exception {
     for (var person = 0; person < 9; person++) {
       assertThat(invite("person.%d@example.com".formatted(person)))
           .isInstanceOf(Outcome.Accepted.class);
@@ -76,7 +82,7 @@ class ManagerInvitationLimitRaceIT extends AbstractIntegrationTest {
     try (var executor = TestFixtureWork.newExecutorRunningAsTestFixtureActor();
         var profileLock = lockRow(profileRow)) {
       var first = executor.submit(() -> invite("mara@example.com"));
-      var second = executor.submit(() -> invite("cabin.guest@example.com"));
+      var second = executor.submit(() -> invite(mia, alex, "cabin.guest@example.com"));
       await()
           .atMost(Duration.ofSeconds(10))
           .until(
@@ -97,9 +103,71 @@ class ManagerInvitationLimitRaceIT extends AbstractIntegrationTest {
         .hasSize(10);
   }
 
+  // Each invitation replaces the one that waits for its Profile, after it counted what Sam sent.
+  // Holding both of those rows stops an invitation that does not wait for the other's count.
+  @Test
+  @DisplayName(
+      "Should issue exactly one invitation when two invites to different Profiles find room for one"
+          + " more that day")
+  void shouldIssueExactlyOneInvitationWhenTwoInvitesToDifferentProfilesFindRoomForOneMoreThatDay()
+      throws Exception {
+    var robin = cast.profileManagedBy(sam, ProfileFixture.defaultProfileBuilder().name("Robin"));
+    for (var sent = 0; sent < 18; sent++) {
+      assertThat(invite("mara@example.com")).isInstanceOf(Outcome.Accepted.class);
+    }
+
+    assertThat(invite(sam, robin, "mara@example.com")).isInstanceOf(Outcome.Accepted.class);
+
+    List<Outcome<ProfileManagerAdministrationService.IssuedManagerInvitation, ?>> outcomes;
+    try (var executor = TestFixtureWork.newExecutorRunningAsTestFixtureActor();
+        var alexsInvitation = lockRow(waitingInvitationTo(alex));
+        var robinsInvitation = lockRow(waitingInvitationTo(robin))) {
+      var first = executor.submit(() -> invite("mara@example.com"));
+      var second = executor.submit(() -> invite(sam, robin, "mara@example.com"));
+      await()
+          .atMost(Duration.ofSeconds(10))
+          .until(() ->
+              waitersBehind(jdbcTemplate, alexsInvitation.backendPid(), "%")
+                      + waitersBehind(jdbcTemplate, robinsInvitation.backendPid(), "%")
+                  == 2);
+
+      alexsInvitation.release();
+      robinsInvitation.release();
+      outcomes = List.of(first.get(10, TimeUnit.SECONDS), second.get(10, TimeUnit.SECONDS));
+    }
+
+    assertThat(outcomes).filteredOn(Outcome.Accepted.class::isInstance).hasSize(1);
+    assertThat(outcomes)
+        .filteredOn(Outcome.Rejected.class::isInstance)
+        .containsExactly(Outcome.rejected(new ManagerRejections.TooManyInvitationsSent()));
+    assertThat(invitationRepository.findAll())
+        .filteredOn(invitation -> sam.account().getId().equals(invitation.getInviterAccountId()))
+        .hasSize(20);
+  }
+
+  private RowLockTarget waitingInvitationTo(Profile profile) {
+    var waiting =
+        invitationRepository.findAll().stream()
+            .filter(invitation -> profile.getId().equals(invitation.getProfileId()))
+            .filter(invitation ->
+                invitation.statusAt(Instant.now()) == ProfileManagerInvitationStatus.PENDING)
+            .toList();
+    assertThat(waiting).hasSize(1);
+    return RowLockTarget.builder()
+        .dataSource(dataSource)
+        .table("profile_manager_invitation")
+        .rowId(waiting.getFirst().getId())
+        .build();
+  }
+
   private Outcome<ProfileManagerAdministrationService.IssuedManagerInvitation, ?> invite(
       String email) {
+    return invite(sam, alex, email);
+  }
+
+  private Outcome<ProfileManagerAdministrationService.IssuedManagerInvitation, ?> invite(
+      AuthTestSupport.TestIdentity inviter, Profile profile, String email) {
     return managerService.inviteProfileManager(
-        authTestSupport.identityOf(sam), alex.getId(), email);
+        authTestSupport.identityOf(inviter), profile.getId(), email);
   }
 }
