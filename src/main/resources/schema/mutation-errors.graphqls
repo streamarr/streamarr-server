@@ -184,6 +184,12 @@ type MaximumAllowedRatingAgeInvalidError implements InputMutationError & Mutatio
     inputPath: [String!]!
 }
 
+"A Kid Profile always has a maximum allowed rating age, and the request would leave it without one."
+type MaximumAllowedRatingAgeRequiredError implements InputMutationError & MutationError {
+    message: String!
+    inputPath: [String!]!
+}
+
 "At least one enabled ServerAdmin must remain."
 type LastServerAdminError implements MutationError {
     message: String!

@@ -106,6 +106,10 @@ public class ProfileAdministrationService {
       return Optional.of(new ProfileRejections.MaximumAllowedRatingAgeInvalid());
     }
 
+    if (Profile.lacksRequiredContentCeiling(command.kind(), command.maximumAllowedRatingAge())) {
+      return Optional.of(new ProfileRejections.MaximumAllowedRatingAgeRequired());
+    }
+
     return Optional.empty();
   }
 
@@ -243,8 +247,16 @@ public class ProfileAdministrationService {
   }
 
   public Outcome<Profile, ProfileRejections.ChangeProfilePolicy> changeProfileKind(
-      AuthenticatedIdentity identity, UUID profileId, ProfileKind kind) {
-    return applyPolicyChange(identity, new Intent.ChangeProfileKind(profileId, kind), profileId);
+      AuthenticatedIdentity identity, ChangeProfileKindCommand command) {
+    if (isNegative(command.maximumAllowedRatingAge())) {
+      return Outcome.rejected(new ProfileRejections.MaximumAllowedRatingAgeInvalid());
+    }
+
+    return applyPolicyChange(
+        identity,
+        new Intent.ChangeProfileKind(
+            command.profileId(), command.kind(), command.maximumAllowedRatingAge()),
+        command.profileId());
   }
 
   public Outcome<Profile, ProfileRejections.ChangeProfilePolicy> setProfileContentCeiling(
@@ -438,6 +450,11 @@ public class ProfileAdministrationService {
           // Decided inside the transaction: the planner locks the row, so the classified state
           // holds until commit and the write below applies exactly the normalized target.
           var transition = decideTransition(identity, intent, profileId);
+          if (Profile.lacksRequiredContentCeiling(
+              transition.targetKind(), transition.targetCeiling())) {
+            throw new MutationRejection(new ProfileRejections.MaximumAllowedRatingAgeRequired());
+          }
+
           if (!profileRepository.tryApplyPolicy(
               profileId,
               new ProfilePolicyTarget(transition.targetKind(), transition.targetCeiling()))) {
@@ -597,4 +614,9 @@ public class ProfileAdministrationService {
       ProfileKind kind,
       Integer maximumAllowedRatingAge,
       UUID localManagerAccountId) {}
+
+  /** An absent maximum allowed rating age keeps the one the Profile has. */
+  @Builder
+  public record ChangeProfileKindCommand(
+      UUID profileId, ProfileKind kind, Integer maximumAllowedRatingAge) {}
 }

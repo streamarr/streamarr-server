@@ -338,6 +338,7 @@ public class AccountInvitation extends TableImpl<AccountInvitationRecord> {
             Internal.createCheck(this, DSL.name("chk_account_invitation_decided_at"), "(((status = 'PENDING'::account_invitation_status) = (decided_at IS NULL)))", true),
             Internal.createCheck(this, DSL.name("chk_account_invitation_email_not_blank"), "((btrim(recipient_email) <> ''::text))", true),
             Internal.createCheck(this, DSL.name("chk_account_invitation_invalidation_reason"), "(((status = 'INVALIDATED'::account_invitation_status) = (invalidation_reason IS NOT NULL)))", true),
+            Internal.createCheck(this, DSL.name("chk_account_invitation_kid_has_content_ceiling"), "(((status <> 'PENDING'::account_invitation_status) OR (profile_kind <> 'KID'::profile_kind) OR (maximum_allowed_rating_age IS NOT NULL)))", true),
             Internal.createCheck(this, DSL.name("chk_account_invitation_link_names_profile"), "(((mode <> 'LINK'::account_invitation_mode) OR (profile_id IS NOT NULL) OR (status <> 'PENDING'::account_invitation_status)))", true),
             Internal.createCheck(this, DSL.name("chk_account_invitation_profile_name_not_blank"), "((btrim(profile_name) <> ''::text))", true),
             Internal.createCheck(this, DSL.name("chk_account_invitation_secret_digest_length"), "((octet_length(secret_digest) = 32))", true)

@@ -115,6 +115,7 @@ class ProfileAdministrationConcurrencyIT extends AbstractIntegrationTest {
                     .householdId(owner.household().getId())
                     .name("Shared Kid")
                     .kind(ProfileKind.KID)
+                    .maximumAllowedRatingAge(10)
                     .build()));
     var share =
         transactionTemplate.execute(_ ->

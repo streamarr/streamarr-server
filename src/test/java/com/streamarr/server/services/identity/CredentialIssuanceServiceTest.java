@@ -415,7 +415,10 @@ class CredentialIssuanceServiceTest {
             rejectionOf(
                 service.issueAccountInvitation(
                     authorization.currentIdentity(),
-                    command().toBuilder().profileKind(ProfileKind.KID).build())))
+                    command().toBuilder()
+                        .profileKind(ProfileKind.KID)
+                        .maximumAllowedRatingAge(10)
+                        .build())))
         .isInstanceOf(CredentialRejections.LocalManagerRequired.class);
     var emptyHousehold = households.save(HouseholdFixture.defaultHouseholdBuilder().build());
     assertThat(
@@ -425,9 +428,28 @@ class CredentialIssuanceServiceTest {
                     command().toBuilder()
                         .householdId(emptyHousehold.getId())
                         .profileKind(ProfileKind.KID)
+                        .maximumAllowedRatingAge(10)
                         .localManagerAccountId(resident.getId())
                         .build())))
         .isInstanceOf(CredentialRejections.RestrictedFirstAccount.class);
+    assertThat(invitations.findAll()).isEmpty();
+  }
+
+  @Test
+  @DisplayName("Should refuse an invitation when its new Kid Profile has no Content Ceiling")
+  void shouldRefuseInvitationWhenItsNewKidProfileHasNoContentCeiling() {
+    var manager = eligibleManager();
+
+    var outcome =
+        service.issueAccountInvitation(
+            authorization.currentIdentity(),
+            command().toBuilder()
+                .profileKind(ProfileKind.KID)
+                .localManagerAccountId(manager.getId())
+                .build());
+
+    assertThat(rejectionOf(outcome))
+        .isInstanceOf(CredentialRejections.MaximumAllowedRatingAgeRequired.class);
     assertThat(invitations.findAll()).isEmpty();
   }
 
@@ -443,6 +465,7 @@ class CredentialIssuanceServiceTest {
             authorization.currentIdentity(),
             command().toBuilder()
                 .profileKind(ProfileKind.KID)
+                .maximumAllowedRatingAge(10)
                 .localManagerAccountId(outsideManager.getId())
                 .build());
 
@@ -468,6 +491,7 @@ class CredentialIssuanceServiceTest {
             authorization.currentIdentity(),
             command().toBuilder()
                 .profileKind(ProfileKind.KID)
+                .maximumAllowedRatingAge(10)
                 .localManagerAccountId(restrictedManager.getId())
                 .build());
 
@@ -488,6 +512,7 @@ class CredentialIssuanceServiceTest {
                 authorization.currentIdentity(),
                 command().toBuilder()
                     .profileKind(ProfileKind.KID)
+                    .maximumAllowedRatingAge(10)
                     .localManagerAccountId(manager.getId())
                     .build()));
 
@@ -537,6 +562,7 @@ class CredentialIssuanceServiceTest {
             authorization.currentIdentity(),
             command().toBuilder()
                 .profileKind(ProfileKind.KID)
+                .maximumAllowedRatingAge(10)
                 .householdRole(HouseholdRole.ADMIN)
                 .localManagerAccountId(manager.getId())
                 .build());

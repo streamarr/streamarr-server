@@ -1,6 +1,5 @@
 package com.streamarr.server.graphql.resolvers;
 
-import static com.streamarr.server.jooq.generated.enums.ProfileKind.ADULT;
 import static com.streamarr.server.jooq.generated.tables.Profile.PROFILE;
 import static com.streamarr.server.jooq.generated.tables.SecurityAuditEvent.SECURITY_AUDIT_EVENT;
 import static com.streamarr.server.support.GraphQlTestSupport.graphqlRequest;
@@ -81,13 +80,16 @@ class ProfileAdministrationEndpointsIT extends AbstractIntegrationTest {
         graphql(
                 authTestSupport.accountBearer(admin),
                 """
-                mutation { createProfile(input: {householdId: "%s", name: "Kai", kind: KID}) {
-                  profile { id name kind restricted pinConfigured linked } userErrors { __typename } } }
+                mutation { createProfile(input: {householdId: "%s", name: "Kai", kind: KID,
+                  maximumAllowedRatingAge: 10}) {
+                  profile { id name kind maximumAllowedRatingAge restricted pinConfigured linked }
+                  userErrors { __typename } } }
                 """
                     .formatted(admin.household().getId()))
             .andExpect(status().isOk())
             .andExpect(jsonPath("$.errors").doesNotExist())
             .andExpect(jsonPath("$.data.createProfile.profile.kind").value("KID"))
+            .andExpect(jsonPath("$.data.createProfile.profile.maximumAllowedRatingAge").value(10))
             .andExpect(jsonPath("$.data.createProfile.profile.restricted").value(true))
             .andExpect(jsonPath("$.data.createProfile.profile.linked").value(false))
             .andExpect(jsonPath("$.data.createProfile.userErrors").isEmpty())
@@ -123,6 +125,35 @@ class ProfileAdministrationEndpointsIT extends AbstractIntegrationTest {
   }
 
   @Test
+  @DisplayName("Should refuse a new Kid Profile when it has no maximum allowed rating age")
+  void shouldRefuseNewKidProfileWhenItHasNoMaximumAllowedRatingAge() throws Exception {
+    var profilesBefore = profileRepository.count();
+
+    graphql(
+            authTestSupport.accountBearer(admin),
+            """
+            mutation { createProfile(input: {householdId: "%s", name: "Kai", kind: KID}) {
+              profile { id }
+              userErrors { __typename ... on InputMutationError { message inputPath } } } }
+            """
+                .formatted(admin.household().getId()))
+        .andExpect(status().isOk())
+        .andExpect(jsonPath("$.errors").doesNotExist())
+        .andExpect(jsonPath("$.data.createProfile.profile").doesNotExist())
+        .andExpect(
+            jsonPath("$.data.createProfile.userErrors[0].__typename")
+                .value("MaximumAllowedRatingAgeRequiredError"))
+        .andExpect(
+            jsonPath("$.data.createProfile.userErrors[0].message")
+                .value("Choose a maximum allowed rating age for the Kid Profile."))
+        .andExpect(
+            jsonPath("$.data.createProfile.userErrors[0].inputPath[*]")
+                .value("maximumAllowedRatingAge"));
+
+    assertThat(profileRepository.count()).isEqualTo(profilesBefore);
+  }
+
+  @Test
   @DisplayName("Should refuse a remote ServerAdmin Kid creation when a Profile manager is omitted")
   void shouldRefuseRemoteServerAdminKidCreationWhenProfileManagerIsOmitted() throws Exception {
     var profilesBefore = profileRepository.count();
@@ -132,7 +163,8 @@ class ProfileAdministrationEndpointsIT extends AbstractIntegrationTest {
     graphql(
             authTestSupport.accountBearer(serverAdmin),
             """
-            mutation { createProfile(input: {householdId: "%s", name: "Kai", kind: KID}) {
+            mutation { createProfile(input: {householdId: "%s", name: "Kai", kind: KID,
+              maximumAllowedRatingAge: 10}) {
               profile { id } userErrors { __typename } } }
             """
                 .formatted(admin.household().getId()))
@@ -150,7 +182,7 @@ class ProfileAdministrationEndpointsIT extends AbstractIntegrationTest {
             authTestSupport.accountBearer(serverAdmin),
             """
             mutation { createProfile(input: {householdId: "%s", name: "Kai", kind: KID,
-              profileManagerAccountId: "%s"}) {
+              maximumAllowedRatingAge: 10, profileManagerAccountId: "%s"}) {
               profile { id } userErrors { __typename } } }
             """
                 .formatted(admin.household().getId(), admin.account().getId()))
@@ -170,7 +202,7 @@ class ProfileAdministrationEndpointsIT extends AbstractIntegrationTest {
             authTestSupport.accountBearer(serverAdmin),
             """
             mutation { createProfile(input: {householdId: "%s", name: "Kai", kind: KID,
-              profileManagerAccountId: "%s"}) {
+              maximumAllowedRatingAge: 10, profileManagerAccountId: "%s"}) {
               profile { id } userErrors { __typename } } }
             """
                 .formatted(admin.household().getId(), ineligibleManager.getId()))
@@ -235,37 +267,115 @@ class ProfileAdministrationEndpointsIT extends AbstractIntegrationTest {
   @Test
   @DisplayName("Should require fresh reauthentication when lifting the final restriction")
   void shouldRequireFreshReauthenticationWhenLiftingFinalRestriction() throws Exception {
-    var kid = kidProfile();
+    var restrictedAdult = adultProfileAllowedUpTo(12);
 
     graphql(
             authTestSupport.accountBearer(admin),
             """
-            mutation { changeProfileKind(input: {profileId: "%s", kind: ADULT}) {
-              profile { kind } userErrors { __typename } } }
+            mutation { removeProfileMaximumAllowedRatingAge(input: {profileId: "%s"}) {
+              profile { restricted } userErrors { __typename } } }
             """
-                .formatted(kid.getId()))
+                .formatted(restrictedAdult.getId()))
         .andExpect(status().isOk())
         .andExpect(jsonPath("$.errors").doesNotExist())
         .andExpect(
-            jsonPath("$.data.changeProfileKind.userErrors[0].__typename")
+            jsonPath("$.data.removeProfileMaximumAllowedRatingAge.userErrors[0].__typename")
                 .value("ReauthenticationRequiredError"));
 
     graphql(
             authTestSupport.freshAccountBearer(admin),
             """
-            mutation { changeProfileKind(input: {profileId: "%s", kind: ADULT}) {
-              profile { kind restricted } userErrors { __typename } } }
+            mutation { removeProfileMaximumAllowedRatingAge(input: {profileId: "%s"}) {
+              profile { maximumAllowedRatingAge restricted } userErrors { __typename } } }
             """
-                .formatted(kid.getId()))
+                .formatted(restrictedAdult.getId()))
         .andExpect(status().isOk())
+        .andExpect(jsonPath("$.errors").doesNotExist())
+        .andExpect(jsonPath("$.data.removeProfileMaximumAllowedRatingAge.userErrors").isEmpty())
+        .andExpect(
+            jsonPath("$.data.removeProfileMaximumAllowedRatingAge.profile.maximumAllowedRatingAge")
+                .doesNotExist())
+        .andExpect(
+            jsonPath("$.data.removeProfileMaximumAllowedRatingAge.profile.restricted")
+                .value(false));
+  }
+
+  @Test
+  @DisplayName("Should keep the maximum allowed rating age when a Kid Profile becomes an Adult")
+  void shouldKeepMaximumAllowedRatingAgeWhenKidProfileBecomesAdult() throws Exception {
+    var kid = kidProfile();
+
+    changeKind(kid, "kind: ADULT")
+        .andExpect(jsonPath("$.data.changeProfileKind.userErrors").isEmpty())
         .andExpect(jsonPath("$.data.changeProfileKind.profile.kind").value("ADULT"))
-        .andExpect(jsonPath("$.data.changeProfileKind.profile.restricted").value(false));
+        .andExpect(jsonPath("$.data.changeProfileKind.profile.maximumAllowedRatingAge").value(10));
+  }
+
+  @Test
+  @DisplayName(
+      "Should make an Adult a Kid Profile when the change sets a maximum allowed rating age")
+  void shouldMakeAdultKidProfileWhenChangeSetsMaximumAllowedRatingAge() throws Exception {
+    var adult = managedProfile(ProfileFixture.defaultProfileBuilder());
+
+    changeKind(adult, "kind: KID, maximumAllowedRatingAge: 7")
+        .andExpect(jsonPath("$.data.changeProfileKind.userErrors").isEmpty())
+        .andExpect(jsonPath("$.data.changeProfileKind.profile.kind").value("KID"))
+        .andExpect(jsonPath("$.data.changeProfileKind.profile.maximumAllowedRatingAge").value(7));
+  }
+
+  @Test
+  @DisplayName(
+      "Should make an Adult a Kid Profile when it already has a maximum allowed rating age")
+  void shouldMakeAdultKidProfileWhenItAlreadyHasMaximumAllowedRatingAge() throws Exception {
+    var adult = adultProfileAllowedUpTo(12);
+
+    changeKind(adult, "kind: KID")
+        .andExpect(jsonPath("$.data.changeProfileKind.userErrors").isEmpty())
+        .andExpect(jsonPath("$.data.changeProfileKind.profile.kind").value("KID"))
+        .andExpect(jsonPath("$.data.changeProfileKind.profile.maximumAllowedRatingAge").value(12));
+  }
+
+  @Test
+  @DisplayName(
+      "Should refuse to make an Adult a Kid Profile when no maximum allowed rating age is set")
+  void shouldRefuseToMakeAdultKidProfileWhenNoMaximumAllowedRatingAgeIsSet() throws Exception {
+    var adult = managedProfile(ProfileFixture.defaultProfileBuilder());
+
+    changeKind(adult, "kind: KID")
+        .andExpect(jsonPath("$.data.changeProfileKind.profile").doesNotExist())
+        .andExpect(
+            jsonPath("$.data.changeProfileKind.userErrors[0].__typename")
+                .value("MaximumAllowedRatingAgeRequiredError"))
+        .andExpect(
+            jsonPath("$.data.changeProfileKind.userErrors[0].message")
+                .value("Choose a maximum allowed rating age for the Kid Profile."))
+        .andExpect(
+            jsonPath("$.data.changeProfileKind.userErrors[0].inputPath[*]")
+                .value("maximumAllowedRatingAge"));
+
+    assertThat(profileRepository.findById(adult.getId()).orElseThrow().getKind())
+        .isEqualTo(ProfileKind.ADULT);
+  }
+
+  @Test
+  @DisplayName("Should reject a negative maximum allowed rating age when changing the kind")
+  void shouldRejectNegativeMaximumAllowedRatingAgeWhenChangingKind() throws Exception {
+    var kid = kidProfile();
+
+    changeKind(kid, "kind: KID, maximumAllowedRatingAge: -1")
+        .andExpect(jsonPath("$.data.changeProfileKind.profile").doesNotExist())
+        .andExpect(
+            jsonPath("$.data.changeProfileKind.userErrors[0].__typename")
+                .value("MaximumAllowedRatingAgeInvalidError"))
+        .andExpect(
+            jsonPath("$.data.changeProfileKind.userErrors[0].inputPath[*]")
+                .value("maximumAllowedRatingAge"));
   }
 
   @Test
   @DisplayName("Should classify the committed policy when a concurrent transition holds the lock")
   void shouldClassifyCommittedPolicyWhenConcurrentTransitionHoldsLock() throws Exception {
-    var kid = kidProfile();
+    var restrictedAdult = adultProfileAllowedUpTo(12);
     var transitionPrepared = new CountDownLatch(1);
     var commitTransition = new CountDownLatch(1);
     var transitionBackendPid = new AtomicInteger();
@@ -276,30 +386,29 @@ class ProfileAdministrationEndpointsIT extends AbstractIntegrationTest {
               transactionTemplate.executeWithoutResult(_ -> {
                 dsl.selectOne()
                     .from(PROFILE)
-                    .where(PROFILE.ID.eq(kid.getId()))
+                    .where(PROFILE.ID.eq(restrictedAdult.getId()))
                     .forUpdate()
                     .fetchSingle();
                 transitionBackendPid.set(
                     jdbcTemplate.queryForObject("SELECT pg_backend_pid()", Integer.class));
                 dsl.update(PROFILE)
-                    .set(PROFILE.KIND, ADULT)
                     .setNull(PROFILE.MAXIMUM_ALLOWED_RATING_AGE)
-                    .where(PROFILE.ID.eq(kid.getId()))
+                    .where(PROFILE.ID.eq(restrictedAdult.getId()))
                     .execute();
                 transitionPrepared.countDown();
                 await(commitTransition);
               }));
       assertThat(transitionPrepared.await(30, TimeUnit.SECONDS)).isTrue();
 
-      var changing =
+      var removing =
           executor.submit(() ->
               graphql(
                       authTestSupport.accountBearer(admin),
                       """
-                      mutation { changeProfileKind(input: {profileId: "%s", kind: ADULT}) {
-                        profile { kind restricted } userErrors { __typename } } }
+                      mutation { removeProfileMaximumAllowedRatingAge(input: {profileId: "%s"}) {
+                        profile { restricted } userErrors { __typename } } }
                       """
-                          .formatted(kid.getId()))
+                          .formatted(restrictedAdult.getId()))
                   .andReturn());
       try {
         Awaitility.await()
@@ -310,22 +419,13 @@ class ProfileAdministrationEndpointsIT extends AbstractIntegrationTest {
       }
 
       transitioning.get(30, TimeUnit.SECONDS);
-      var result = changing.get(30, TimeUnit.SECONDS);
+      var result = removing.get(30, TimeUnit.SECONDS);
       var response = objectMapper.readTree(result.getResponse().getContentAsString());
+      var payload = response.at("/data/removeProfileMaximumAllowedRatingAge");
 
       assertThat(response.path("errors").isMissingNode()).isTrue();
-      assertThat(response.path("data").path("changeProfileKind").path("userErrors")).isEmpty();
-      assertThat(
-              response.path("data").path("changeProfileKind").path("profile").path("kind").asText())
-          .isEqualTo("ADULT");
-      assertThat(
-              response
-                  .path("data")
-                  .path("changeProfileKind")
-                  .path("profile")
-                  .path("restricted")
-                  .asBoolean())
-          .isFalse();
+      assertThat(payload.path("userErrors")).isEmpty();
+      assertThat(payload.at("/profile/restricted").asBoolean(true)).isFalse();
     }
   }
 
@@ -491,32 +591,35 @@ class ProfileAdministrationEndpointsIT extends AbstractIntegrationTest {
   }
 
   @Test
-  @DisplayName("Should remove the maximum allowed rating age when its manager edits it")
-  void shouldRemoveMaximumAllowedRatingAgeWhenManagerEditsIt() throws Exception {
+  @DisplayName("Should refuse to remove the maximum allowed rating age when the Profile is a Kid")
+  void shouldRefuseToRemoveMaximumAllowedRatingAgeWhenProfileIsKid() throws Exception {
     var kid = kidProfile();
 
     graphql(
-            authTestSupport.accountBearer(admin),
-            """
-            mutation { setProfileMaximumAllowedRatingAge(input: {profileId: "%s", maximumAllowedRatingAge: 12}) {
-              profile { maximumAllowedRatingAge } userErrors { __typename } } }
-            """
-                .formatted(kid.getId()))
-        .andExpect(status().isOk());
-    graphql(
-            authTestSupport.accountBearer(admin),
+            authTestSupport.freshAccountBearer(admin),
             """
             mutation { removeProfileMaximumAllowedRatingAge(input: {profileId: "%s"}) {
-              profile { maximumAllowedRatingAge kind } userErrors { __typename } } }
+              profile { id }
+              userErrors { __typename ... on InputMutationError { message inputPath } } } }
             """
                 .formatted(kid.getId()))
         .andExpect(status().isOk())
         .andExpect(jsonPath("$.errors").doesNotExist())
+        .andExpect(jsonPath("$.data.removeProfileMaximumAllowedRatingAge.profile").doesNotExist())
         .andExpect(
-            jsonPath("$.data.removeProfileMaximumAllowedRatingAge.profile.maximumAllowedRatingAge")
-                .doesNotExist())
+            jsonPath("$.data.removeProfileMaximumAllowedRatingAge.userErrors[0].__typename")
+                .value("MaximumAllowedRatingAgeRequiredError"))
         .andExpect(
-            jsonPath("$.data.removeProfileMaximumAllowedRatingAge.profile.kind").value("KID"));
+            jsonPath("$.data.removeProfileMaximumAllowedRatingAge.userErrors[0].message")
+                .value(
+                    "A Kid Profile always has a maximum allowed rating age. Change the age"
+                        + " instead."))
+        .andExpect(
+            jsonPath("$.data.removeProfileMaximumAllowedRatingAge.userErrors[0].inputPath[*]")
+                .value("profileId"));
+
+    assertThat(profileRepository.findById(kid.getId()).orElseThrow().getMaximumAllowedRatingAge())
+        .isEqualTo(10);
   }
 
   @Test
@@ -827,24 +930,45 @@ class ProfileAdministrationEndpointsIT extends AbstractIntegrationTest {
     return mockMvc.perform(graphqlRequest(bearer, query));
   }
 
-  /** A Kid Profile in the admin's Household, managed by the admin, available there. */
+  private ResultActions changeKind(Profile profile, String kindAndAge) throws Exception {
+    return graphql(
+            authTestSupport.accountBearer(admin),
+            """
+            mutation { changeProfileKind(input: {profileId: "%s", %s}) {
+              profile { kind maximumAllowedRatingAge }
+              userErrors { __typename ... on InputMutationError { message inputPath } } } }
+            """
+                .formatted(profile.getId(), kindAndAge))
+        .andExpect(status().isOk())
+        .andExpect(jsonPath("$.errors").doesNotExist());
+  }
+
   private Profile kidProfile() {
+    return managedProfile(ProfileFixture.kidProfileBuilder().maximumAllowedRatingAge(10));
+  }
+
+  private Profile adultProfileAllowedUpTo(int maximumAllowedRatingAge) {
+    return managedProfile(
+        ProfileFixture.defaultProfileBuilder().maximumAllowedRatingAge(maximumAllowedRatingAge));
+  }
+
+  /** A Profile in the admin's Household, managed by the admin, available there. */
+  private Profile managedProfile(Profile.ProfileBuilder<?, ?> profile) {
     return transactionTemplate.execute(_ -> {
-      var kid =
-          profileRepository.saveAndFlush(
-              ProfileFixture.kidProfileBuilder().householdId(admin.household().getId()).build());
+      var managed =
+          profileRepository.saveAndFlush(profile.householdId(admin.household().getId()).build());
       profileManagerRepository.saveAndFlush(
           ProfileManager.builder()
               .accountId(admin.account().getId())
-              .profileId(kid.getId())
+              .profileId(managed.getId())
               .build());
       shareRepository.saveAndFlush(
           ProfileHouseholdShare.builder()
-              .profileId(kid.getId())
+              .profileId(managed.getId())
               .householdId(admin.household().getId())
               .status(ProfileShareStatus.ACTIVE)
               .build());
-      return kid;
+      return managed;
     });
   }
 

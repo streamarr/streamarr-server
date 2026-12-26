@@ -4,6 +4,7 @@ type ProfileAdministration {
     id: ID!
     name: String!
     kind: ProfileKind!
+    "A Kid Profile always has one. An Adult Profile may have none."
     maximumAllowedRatingAge: Int
     picture: String
     pinConfigured: Boolean!
@@ -16,6 +17,7 @@ input CreateProfileInput {
     householdId: ID!
     name: String!
     kind: ProfileKind!
+    "Required for a Kid Profile."
     maximumAllowedRatingAge: Int
     "Required when a remote ServerAdmin creates a restricted Profile."
     profileManagerAccountId: ID
@@ -34,6 +36,7 @@ union CreateProfileError =
   | ProfileManagerNotEligibleError
   | AccountNotFoundError
   | MaximumAllowedRatingAgeInvalidError
+  | MaximumAllowedRatingAgeRequiredError
 
 input RenameProfileInput {
     profileId: ID!
@@ -65,6 +68,11 @@ union SetProfilePictureError = ProfileNotFoundError
 input ChangeProfileKindInput {
     profileId: ID!
     kind: ProfileKind!
+    """
+    The Profile's new maximum allowed rating age. Without it, the Profile keeps the age it has.
+    A Profile that has none needs one to become a Kid Profile.
+    """
+    maximumAllowedRatingAge: Int
 }
 
 type ChangeProfileKindPayload {
@@ -79,6 +87,7 @@ union ChangeProfileKindError =
   | RestrictedAccountCannotAdministerError
   | RestrictedProfileRequiresHouseholdAdminError
   | MaximumAllowedRatingAgeInvalidError
+  | MaximumAllowedRatingAgeRequiredError
 
 input SetProfileMaximumAllowedRatingAgeInput {
     profileId: ID!
@@ -97,6 +106,7 @@ union SetProfileMaximumAllowedRatingAgeError =
   | RestrictedAccountCannotAdministerError
   | RestrictedProfileRequiresHouseholdAdminError
   | MaximumAllowedRatingAgeInvalidError
+  | MaximumAllowedRatingAgeRequiredError
 
 input RemoveProfileMaximumAllowedRatingAgeInput {
     profileId: ID!
@@ -114,6 +124,7 @@ union RemoveProfileMaximumAllowedRatingAgeError =
   | RestrictedAccountCannotAdministerError
   | RestrictedProfileRequiresHouseholdAdminError
   | MaximumAllowedRatingAgeInvalidError
+  | MaximumAllowedRatingAgeRequiredError
 
 input SetProfilePinInput {
     profileId: ID!

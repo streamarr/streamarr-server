@@ -50,6 +50,10 @@ public final class CredentialErrors {
           new MaximumAllowedRatingAgeInvalidError(
               "Enter a non-negative maximum allowed rating age.",
               InputPath.of("maximumAllowedRatingAge"));
+      case CredentialRejections.MaximumAllowedRatingAgeRequired _ ->
+          new MaximumAllowedRatingAgeRequiredError(
+              "Choose a maximum allowed rating age for the Kid Profile.",
+              InputPath.of("maximumAllowedRatingAge"));
       case CredentialRejections.LinkProfileRequired _ ->
           new LinkProfileRequiredError(
               "Choose the existing Profile to link to the recipient's Account.", PROFILE_ID_PATH);

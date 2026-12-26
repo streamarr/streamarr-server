@@ -156,6 +156,7 @@ class CredentialLifecycleIT extends AbstractIntegrationTest {
                 .householdId(issuer.household().getId())
                 .householdName(issuer.household().getName())
                 .profileKind(ProfileKind.KID)
+                .maximumAllowedRatingAge(10)
                 .localManagerAccountId(resetTarget.account().getId())
                 .build());
 

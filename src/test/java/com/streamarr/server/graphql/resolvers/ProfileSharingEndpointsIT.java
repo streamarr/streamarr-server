@@ -1328,7 +1328,8 @@ class ProfileSharingEndpointsIT extends AbstractIntegrationTest {
       graphql(
               authTestSupport.accountBearer(owner),
               """
-              mutation { changeProfileKind(input: {profileId: "%s", kind: KID}) {
+              mutation { changeProfileKind(input: {profileId: "%s", kind: KID,
+                maximumAllowedRatingAge: 10}) {
                 profile { id } userErrors { __typename } } }
               """
                   .formatted(orphan.getId()))

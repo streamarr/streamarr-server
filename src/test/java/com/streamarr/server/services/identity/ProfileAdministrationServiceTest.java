@@ -35,6 +35,7 @@ import com.streamarr.server.services.authorization.AuthorizationUnit;
 import com.streamarr.server.services.authorization.Decision;
 import com.streamarr.server.services.authorization.Intent;
 import com.streamarr.server.services.authorization.ProfilePolicyTransition;
+import com.streamarr.server.services.identity.ProfileAdministrationService.ChangeProfileKindCommand;
 import com.streamarr.server.services.identity.ProfileAdministrationService.CreateProfileCommand;
 import com.streamarr.server.services.mutation.ConstraintViolationTranslator;
 import com.streamarr.server.services.mutation.MutationTransactions;
@@ -115,15 +116,34 @@ class ProfileAdministrationServiceTest {
                 .householdId(household.getId())
                 .name("  Kai  ")
                 .kind(ProfileKind.KID)
+                .maximumAllowedRatingAge(10)
                 .build());
 
     var created = outcome.fold(profile -> profile, rejections -> null);
     assertThat(created).isNotNull();
     assertThat(created.getName()).isEqualTo("Kai");
     assertThat(created.getKind()).isEqualTo(ProfileKind.KID);
+    assertThat(created.getMaximumAllowedRatingAge()).isEqualTo(10);
     assertThat(shares.isActivelyShared(created.getId(), household.getId())).isTrue();
     assertThat(managers.existsByAccountIdAndProfileId(identity().accountId(), created.getId()))
         .isTrue();
+  }
+
+  @Test
+  @DisplayName("Should refuse creation when a Kid Profile has no Content Ceiling")
+  void shouldRefuseCreationWhenKidProfileHasNoContentCeiling() {
+    var outcome =
+        service.createProfile(
+            identity(),
+            CreateProfileCommand.builder()
+                .householdId(household.getId())
+                .name("Kai")
+                .kind(ProfileKind.KID)
+                .build());
+
+    assertThat(rejectionOf(outcome))
+        .isInstanceOf(ProfileRejections.MaximumAllowedRatingAgeRequired.class);
+    assertThat(profiles.findAll()).extracting(Profile::getName).doesNotContain("Kai");
   }
 
   @Test
@@ -147,6 +167,7 @@ class ProfileAdministrationServiceTest {
                 .householdId(household.getId())
                 .name("Kai")
                 .kind(ProfileKind.KID)
+                .maximumAllowedRatingAge(10)
                 .localManagerAccountId(localManager.getId())
                 .build());
 
@@ -194,6 +215,7 @@ class ProfileAdministrationServiceTest {
                 .householdId(household.getId())
                 .name("Kai")
                 .kind(ProfileKind.KID)
+                .maximumAllowedRatingAge(10)
                 .localManagerAccountId(identity.accountId())
                 .build());
 
@@ -410,7 +432,8 @@ class ProfileAdministrationServiceTest {
             new ProfilePolicyTransition(
                 ProfileKind.ADULT, 16, ProfilePolicyTransition.Classification.KIND_CHANGE)));
 
-    var outcome = service.changeProfileKind(identity(), profile.getId(), ProfileKind.ADULT);
+    var outcome =
+        service.changeProfileKind(identity(), kindChange(profile.getId(), ProfileKind.ADULT));
 
     assertThat(outcome).isInstanceOf(Outcome.Accepted.class);
     var written = profiles.findById(profile.getId()).orElseThrow();
@@ -444,7 +467,8 @@ class ProfileAdministrationServiceTest {
     authorization.decidePolicyWith(
         _ -> new Decision.Denied<>(Decision.DenialReason.REAUTHENTICATION_REQUIRED));
 
-    var outcome = service.changeProfileKind(identity(), profile.getId(), ProfileKind.ADULT);
+    var outcome =
+        service.changeProfileKind(identity(), kindChange(profile.getId(), ProfileKind.ADULT));
 
     assertThat(rejectionOf(outcome)).isInstanceOf(ProfileRejections.ReauthenticationRequired.class);
     assertThat(profiles.findById(profile.getId()).orElseThrow().getKind())
@@ -458,9 +482,9 @@ class ProfileAdministrationServiceTest {
         profiles.save(ProfileFixture.kidProfileBuilder().householdId(household.getId()).build());
     authorization.failWith(Decision.FailureCause.ENGINE_FAILURE);
     var identity = identity();
-    var profileId = profile.getId();
+    var command = kindChange(profile.getId(), ProfileKind.ADULT);
 
-    assertThatThrownBy(() -> service.changeProfileKind(identity, profileId, ProfileKind.ADULT))
+    assertThatThrownBy(() -> service.changeProfileKind(identity, command))
         .isInstanceOf(AuthorizationUnavailableException.class);
   }
 
@@ -470,14 +494,14 @@ class ProfileAdministrationServiceTest {
     var profile =
         profiles.save(ProfileFixture.kidProfileBuilder().householdId(household.getId()).build());
     var identity = identity();
-    var profileId = profile.getId();
+    var command = kindChange(profile.getId(), ProfileKind.ADULT);
     authorization.decidePolicyWith(_ -> new Decision.Denied<>(Decision.DenialReason.POLICY));
 
-    assertThatThrownBy(() -> service.changeProfileKind(identity, profileId, ProfileKind.ADULT))
+    assertThatThrownBy(() -> service.changeProfileKind(identity, command))
         .isInstanceOf(AccessDeniedException.class);
 
     authorization.denyAll();
-    assertThat(rejectionOf(service.changeProfileKind(identity, profileId, ProfileKind.ADULT)))
+    assertThat(rejectionOf(service.changeProfileKind(identity, command)))
         .isInstanceOf(ProfileRejections.ProfileNotFound.class);
   }
 
@@ -489,7 +513,8 @@ class ProfileAdministrationServiceTest {
             new ProfilePolicyTransition(
                 ProfileKind.ADULT, null, ProfilePolicyTransition.Classification.KIND_CHANGE)));
 
-    var outcome = service.changeProfileKind(identity(), UUID.randomUUID(), ProfileKind.ADULT);
+    var outcome =
+        service.changeProfileKind(identity(), kindChange(UUID.randomUUID(), ProfileKind.ADULT));
 
     assertThat(rejectionOf(outcome)).isInstanceOf(ProfileRejections.ProfileNotFound.class);
   }
@@ -517,10 +542,9 @@ class ProfileAdministrationServiceTest {
     var failingService = serviceWith(failingProfiles);
     allowPolicyTransition();
     var identity = identity();
-    var profileId = profile.getId();
+    var command = kindChange(profile.getId(), ProfileKind.ADULT);
 
-    assertThatThrownBy(
-            () -> failingService.changeProfileKind(identity, profileId, ProfileKind.ADULT))
+    assertThatThrownBy(() -> failingService.changeProfileKind(identity, command))
         .isInstanceOf(DataIntegrityViolationException.class);
   }
 
@@ -537,8 +561,31 @@ class ProfileAdministrationServiceTest {
   }
 
   @Test
-  @DisplayName("Should clear the Content Ceiling when an ordinary edit is allowed")
-  void shouldClearContentCeilingWhenOrdinaryEditIsAllowed() {
+  @DisplayName("Should clear the Content Ceiling when the Profile is an Adult")
+  void shouldClearContentCeilingWhenProfileIsAdult() {
+    var profile =
+        profiles.save(
+            ProfileFixture.defaultProfileBuilder()
+                .householdId(household.getId())
+                .maximumAllowedRatingAge(12)
+                .build());
+    authorization.decidePolicyWith(_ ->
+        new Decision.Allowed<>(
+            new ProfilePolicyTransition(
+                ProfileKind.ADULT,
+                null,
+                ProfilePolicyTransition.Classification.LIFT_FINAL_RESTRICTION)));
+
+    var outcome = service.clearProfileContentCeiling(identity(), profile.getId());
+
+    assertThat(outcome).isInstanceOf(Outcome.Accepted.class);
+    assertThat(profiles.findById(profile.getId()).orElseThrow().getMaximumAllowedRatingAge())
+        .isNull();
+  }
+
+  @Test
+  @DisplayName("Should refuse to clear the Content Ceiling when the Profile is a Kid")
+  void shouldRefuseToClearContentCeilingWhenProfileIsKid() {
     var profile =
         profiles.save(
             ProfileFixture.kidProfileBuilder()
@@ -552,9 +599,44 @@ class ProfileAdministrationServiceTest {
 
     var outcome = service.clearProfileContentCeiling(identity(), profile.getId());
 
-    assertThat(outcome).isInstanceOf(Outcome.Accepted.class);
+    assertThat(rejectionOf(outcome))
+        .isInstanceOf(ProfileRejections.MaximumAllowedRatingAgeRequired.class);
     assertThat(profiles.findById(profile.getId()).orElseThrow().getMaximumAllowedRatingAge())
-        .isNull();
+        .isEqualTo(12);
+  }
+
+  @Test
+  @DisplayName("Should answer not found when a hidden Adult would become a Kid without a ceiling")
+  void shouldAnswerNotFoundWhenHiddenAdultWouldBecomeKidWithoutCeiling() {
+    var profile =
+        profiles.save(
+            ProfileFixture.defaultProfileBuilder().householdId(household.getId()).build());
+    authorization.denyAll();
+
+    var outcome =
+        service.changeProfileKind(identity(), kindChange(profile.getId(), ProfileKind.KID));
+
+    assertThat(rejectionOf(outcome)).isInstanceOf(ProfileRejections.ProfileNotFound.class);
+  }
+
+  @Test
+  @DisplayName("Should reject a negative Content Ceiling before authorization when changing kind")
+  void shouldRejectNegativeContentCeilingBeforeAuthorizationWhenChangingKind() {
+    var profile =
+        profiles.save(ProfileFixture.kidProfileBuilder().householdId(household.getId()).build());
+
+    var outcome =
+        service.changeProfileKind(
+            identity(),
+            ChangeProfileKindCommand.builder()
+                .profileId(profile.getId())
+                .kind(ProfileKind.KID)
+                .maximumAllowedRatingAge(-1)
+                .build());
+
+    assertThat(rejectionOf(outcome))
+        .isInstanceOf(ProfileRejections.MaximumAllowedRatingAgeInvalid.class);
+    assertThat(authorization.recordedIntents()).isEmpty();
   }
 
   @Test
@@ -570,7 +652,7 @@ class ProfileAdministrationServiceTest {
     assertThat(authorization.recordedIntents()).isEmpty();
     assertThat(transactionManager.commits()).isZero();
     assertThat(profiles.findById(profile.getId()).orElseThrow().getMaximumAllowedRatingAge())
-        .isNull();
+        .isEqualTo(10);
   }
 
   @Test
@@ -628,7 +710,8 @@ class ProfileAdministrationServiceTest {
   @Test
   @DisplayName("Should return not found when a policy change targets a missing Profile")
   void shouldReturnNotFoundWhenPolicyChangeTargetsMissingProfile() {
-    var outcome = service.changeProfileKind(identity(), UUID.randomUUID(), ProfileKind.KID);
+    var outcome =
+        service.changeProfileKind(identity(), kindChange(UUID.randomUUID(), ProfileKind.KID));
 
     assertThat(rejectionOf(outcome)).isInstanceOf(ProfileRejections.ProfileNotFound.class);
   }
@@ -1131,7 +1214,11 @@ class ProfileAdministrationServiceTest {
     allowPolicyTransition();
     return rejectionOf(
         serviceWith(failingProfiles)
-            .changeProfileKind(identity(), profile.getId(), ProfileKind.ADULT));
+            .changeProfileKind(identity(), kindChange(profile.getId(), ProfileKind.ADULT)));
+  }
+
+  private static ChangeProfileKindCommand kindChange(UUID profileId, ProfileKind kind) {
+    return ChangeProfileKindCommand.builder().profileId(profileId).kind(kind).build();
   }
 
   private void allowPolicyTransition() {

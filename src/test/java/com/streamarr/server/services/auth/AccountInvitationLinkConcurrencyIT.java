@@ -380,6 +380,7 @@ class AccountInvitationLinkConcurrencyIT extends AbstractIntegrationTest {
     targetAdmin = authTestSupport.createIdentity();
     var orphan = orphanAtHome();
     orphan.setKind(ProfileKind.KID);
+    orphan.setMaximumAllowedRatingAge(10);
     profileRepository.saveAndFlush(orphan);
     var targetHouseholdId = targetAdmin.household().getId();
     activeShare(orphan, targetHouseholdId);

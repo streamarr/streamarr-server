@@ -450,7 +450,9 @@ class AccountInvitationServiceTest {
       "Should attribute a restricted Profile reoffer to the invitation issuer when LINK wins")
   void shouldAttributeRestrictedProfileReofferToInvitationIssuerWhenLinkWins() {
     var fixture = linkAcceptanceFixture();
-    profiles.findById(fixture.profileId()).orElseThrow().setKind(ProfileKind.KID);
+    var restricted = profiles.findById(fixture.profileId()).orElseThrow();
+    restricted.setKind(ProfileKind.KID);
+    restricted.setMaximumAllowedRatingAge(10);
     var issuerAccountId = invitations.findAll().getFirst().getIssuerAccountId();
 
     service.accept(acceptCommand(fixture.code()));
@@ -624,6 +626,7 @@ class AccountInvitationServiceTest {
                 .householdId(home.getId())
                 .build());
     orphan.setKind(ProfileKind.KID);
+    orphan.setMaximumAllowedRatingAge(10);
     accounts.deleteById(resident.getId());
 
     var command = acceptCommand(issued.code());

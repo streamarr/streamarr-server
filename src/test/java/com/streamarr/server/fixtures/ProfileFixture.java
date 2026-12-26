@@ -13,7 +13,8 @@ public final class ProfileFixture {
     return Profile.builder().name("Profile-" + UUID.randomUUID()).kind(ProfileKind.ADULT);
   }
 
+  /** A Kid Profile that may watch titles up to age 10. */
   public static Profile.ProfileBuilder<?, ?> kidProfileBuilder() {
-    return defaultProfileBuilder().kind(ProfileKind.KID);
+    return defaultProfileBuilder().kind(ProfileKind.KID).maximumAllowedRatingAge(10);
   }
 }

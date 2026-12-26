@@ -207,7 +207,8 @@ public class CredentialIssuanceService {
   }
 
   /**
-   * Field-level refusals that need no Household: a blank name, an invalid ceiling, a used email.
+   * Field-level refusals that need no Household: a blank name, an invalid or missing ceiling, a
+   * used email.
    */
   private Optional<CredentialRejections.Issue> inputRejection(
       IssueInvitationCommand command, AccountInvitationMode mode) {
@@ -217,6 +218,12 @@ public class CredentialIssuanceService {
 
     if (command.maximumAllowedRatingAge() != null && command.maximumAllowedRatingAge() < 0) {
       return Optional.of(new CredentialRejections.MaximumAllowedRatingAgeInvalid());
+    }
+
+    if (mode == AccountInvitationMode.CREATE
+        && Profile.lacksRequiredContentCeiling(
+            command.profileKind(), command.maximumAllowedRatingAge())) {
+      return Optional.of(new CredentialRejections.MaximumAllowedRatingAgeRequired());
     }
 
     if (userAccountRepository.findByEmailIgnoreCase(command.recipientEmail()).isPresent()) {

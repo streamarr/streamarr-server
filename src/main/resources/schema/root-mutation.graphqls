@@ -110,6 +110,7 @@ type Mutation {
     setProfilePicture(input: SetProfilePictureInput!): SetProfilePicturePayload
     changeProfileKind(input: ChangeProfileKindInput!): ChangeProfileKindPayload
     setProfileMaximumAllowedRatingAge(input: SetProfileMaximumAllowedRatingAgeInput!): SetProfileMaximumAllowedRatingAgePayload
+    "Removes an Adult Profile's maximum allowed rating age. A Kid Profile always has one, so the request fails."
     removeProfileMaximumAllowedRatingAge(input: RemoveProfileMaximumAllowedRatingAgeInput!): RemoveProfileMaximumAllowedRatingAgePayload
     setProfilePin(input: SetProfilePinInput!): SetProfilePinPayload
     removeProfilePin(input: RemoveProfilePinInput!): RemoveProfilePinPayload

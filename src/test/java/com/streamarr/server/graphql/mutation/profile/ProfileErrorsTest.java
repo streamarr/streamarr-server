@@ -46,6 +46,10 @@ class ProfileErrorsTest {
         ProfileErrors.toCreateProfileError(new ProfileRejections.MaximumAllowedRatingAgeInvalid()),
         MaximumAllowedRatingAgeInvalidError.class,
         "maximumAllowedRatingAge");
+    assertInputError(
+        ProfileErrors.toCreateProfileError(new ProfileRejections.MaximumAllowedRatingAgeRequired()),
+        MaximumAllowedRatingAgeRequiredError.class,
+        "maximumAllowedRatingAge");
   }
 
   @Test
@@ -101,7 +105,12 @@ class ProfileErrorsTest {
         ProfileErrors.toChangeProfileKindError(
             new ProfileRejections.MaximumAllowedRatingAgeInvalid()),
         MaximumAllowedRatingAgeInvalidError.class,
-        "kind");
+        "maximumAllowedRatingAge");
+    assertInputError(
+        ProfileErrors.toChangeProfileKindError(
+            new ProfileRejections.MaximumAllowedRatingAgeRequired()),
+        MaximumAllowedRatingAgeRequiredError.class,
+        "maximumAllowedRatingAge");
   }
 
   @Test
@@ -134,6 +143,11 @@ class ProfileErrorsTest {
             new ProfileRejections.MaximumAllowedRatingAgeInvalid()),
         MaximumAllowedRatingAgeInvalidError.class,
         "maximumAllowedRatingAge");
+    assertInputError(
+        ProfileErrors.toSetProfileMaximumAllowedRatingAgeError(
+            new ProfileRejections.MaximumAllowedRatingAgeRequired()),
+        MaximumAllowedRatingAgeRequiredError.class,
+        "maximumAllowedRatingAge");
   }
 
   @Test
@@ -165,6 +179,11 @@ class ProfileErrorsTest {
         ProfileErrors.toRemoveProfileMaximumAllowedRatingAgeError(
             new ProfileRejections.MaximumAllowedRatingAgeInvalid()),
         MaximumAllowedRatingAgeInvalidError.class,
+        "profileId");
+    assertInputError(
+        ProfileErrors.toRemoveProfileMaximumAllowedRatingAgeError(
+            new ProfileRejections.MaximumAllowedRatingAgeRequired()),
+        MaximumAllowedRatingAgeRequiredError.class,
         "profileId");
   }
 

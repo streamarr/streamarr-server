@@ -294,7 +294,7 @@ class CedarAuthorizationDeciderTest {
 
     assertThat(
             failing.decide(
-                identity, new Intent.ChangeProfileKind(UUID.randomUUID(), ProfileKind.ADULT)))
+                identity, new Intent.ChangeProfileKind(UUID.randomUUID(), ProfileKind.ADULT, null)))
         .isEqualTo(new Decision.Failed<>(Decision.FailureCause.ENGINE_FAILURE));
     assertThat(failClosedCount(Decision.FailureCause.ENGINE_FAILURE)).isEqualTo(1.0);
   }

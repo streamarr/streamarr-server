@@ -10,4 +10,5 @@ public sealed interface CreateProfileError extends MutationError
         ProfileRequiresEligibleManagerError,
         ProfileManagerNotEligibleError,
         AccountNotFoundError,
-        MaximumAllowedRatingAgeInvalidError {}
+        MaximumAllowedRatingAgeInvalidError,
+        MaximumAllowedRatingAgeRequiredError {}

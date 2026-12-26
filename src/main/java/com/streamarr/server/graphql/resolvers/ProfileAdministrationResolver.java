@@ -32,6 +32,7 @@ import com.streamarr.server.graphql.mutation.profile.SetProfilePinPayload;
 import com.streamarr.server.services.authorization.AuthorizationService;
 import com.streamarr.server.services.identity.AdministrationQueryService;
 import com.streamarr.server.services.identity.ProfileAdministrationService;
+import com.streamarr.server.services.identity.ProfileAdministrationService.ChangeProfileKindCommand;
 import com.streamarr.server.services.identity.ProfileAdministrationService.CreateProfileCommand;
 import lombok.RequiredArgsConstructor;
 
@@ -104,8 +105,11 @@ public class ProfileAdministrationResolver {
         profileAdministrationService
             .changeProfileKind(
                 authorizationService.currentIdentity(),
-                Ids.parseUuid(input.profileId()),
-                input.kind())
+                ChangeProfileKindCommand.builder()
+                    .profileId(Ids.parseUuid(input.profileId()))
+                    .kind(input.kind())
+                    .maximumAllowedRatingAge(input.maximumAllowedRatingAge())
+                    .build())
             .map(this::toDto),
         ProfileErrors::toChangeProfileKindError,
         ChangeProfileKindPayload::new);
