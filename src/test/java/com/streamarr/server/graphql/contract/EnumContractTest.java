@@ -2,6 +2,8 @@ package com.streamarr.server.graphql.contract;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
+import com.streamarr.server.domain.streaming.BitstreamRewrite;
+import com.streamarr.server.domain.streaming.CompatibleBase;
 import com.streamarr.server.domain.streaming.Presence;
 import graphql.language.EnumTypeDefinition;
 import graphql.language.EnumValueDefinition;
@@ -24,6 +26,7 @@ import java.util.Map;
 import java.util.stream.Stream;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Tag;
+import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.MethodSource;
 
@@ -49,6 +52,13 @@ class EnumContractTest {
     assertThat(schemaValuesOf(schemaName))
         .as("values of the GraphQL enum %s", schemaName)
         .containsAll(namesOf(sent));
+  }
+
+  @Test
+  @DisplayName("Should find the enum when a DTO calls name or passes Enum::name")
+  void shouldFindTheEnumWhenADtoCallsNameOrPassesEnumName() throws IOException {
+    // VideoFormatDetailsDto calls name() on the compatible base and passes Enum::name for rewrites.
+    assertThat(enumsSentByName()).contains(CompatibleBase.class, BitstreamRewrite.class);
   }
 
   static Stream<Class<?>> enumsSentByName() throws IOException {
