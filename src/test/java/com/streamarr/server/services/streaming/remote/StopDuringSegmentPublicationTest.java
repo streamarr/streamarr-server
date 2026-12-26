@@ -243,7 +243,7 @@ class StopDuringSegmentPublicationTest {
       clock.advance(Duration.ofSeconds(5));
       store.releasePublication();
       assertThat(upload.await(BOUND).getCode()).isEqualTo(Status.Code.OK);
-      assertThat(back.await(BOUND)).isInstanceOf(SegmentDelivery.Ready.class);
+      assertThat(StoredSegments.bytes(back.await(BOUND))).asString().isEqualTo("segment");
     }
 
     try (var _ = startWaitingRequest(playing, 1)) {
