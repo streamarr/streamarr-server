@@ -74,6 +74,7 @@ class JobAttemptAdvertisedEndIT {
     server = new WorkerSessionServer(configuration);
     sessions =
         WorkerSessions.builder()
+            .stillRegistered(_ -> true)
             .eventPublisher(new CapturingEventPublisher())
             .configuration(configuration)
             .listener(server)

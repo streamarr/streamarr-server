@@ -47,6 +47,11 @@ public interface RuntimeStreamSessionRegistry {
 
   Optional<StreamSession> find(StreamSessionRegistration registration);
 
+  /** Whether the start has not ended. */
+  default boolean isRegistered(StreamSessionRegistration registration) {
+    return find(registration).isPresent();
+  }
+
   Optional<StreamSession> remove(StreamSessionRegistration registration);
 
   /**

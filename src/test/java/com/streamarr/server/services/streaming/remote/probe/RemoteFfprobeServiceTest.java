@@ -67,6 +67,7 @@ class RemoteFfprobeServiceTest {
     var server = new WorkerSessionServer(configuration);
     try (var sessions =
         WorkerSessions.builder()
+            .stillRegistered(_ -> true)
             .eventPublisher(new CapturingEventPublisher())
             .configuration(configuration)
             .listener(server)
@@ -98,6 +99,7 @@ class RemoteFfprobeServiceTest {
     var server = new WorkerSessionServer(configuration);
     try (var sessions =
         WorkerSessions.builder()
+            .stillRegistered(_ -> true)
             .eventPublisher(new CapturingEventPublisher())
             .configuration(configuration)
             .listener(server)
@@ -308,6 +310,7 @@ class RemoteFfprobeServiceTest {
   private static WorkerSessions sessions(
       WorkerSessionServer server, WorkerSessionServerConfiguration configuration) {
     return WorkerSessions.builder()
+        .stillRegistered(_ -> true)
         .eventPublisher(new CapturingEventPublisher())
         .configuration(configuration)
         .listener(server)

@@ -660,6 +660,7 @@ class RemoteFormatFailureIT {
       server = new WorkerSessionServer(configuration);
       sessions =
           WorkerSessions.builder()
+              .stillRegistered(_ -> true)
               .configuration(configuration)
               .listener(server)
               .meterRegistry(meters)

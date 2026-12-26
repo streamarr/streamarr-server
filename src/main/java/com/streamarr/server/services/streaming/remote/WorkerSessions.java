@@ -28,6 +28,7 @@ import java.util.Set;
 import java.util.UUID;
 import java.util.concurrent.locks.ReadWriteLock;
 import java.util.concurrent.locks.ReentrantReadWriteLock;
+import java.util.function.Predicate;
 import java.util.function.Supplier;
 import lombok.Builder;
 import lombok.Locked;
@@ -88,6 +89,7 @@ public final class WorkerSessions
       @NonNull WorkerSessionServerConfiguration configuration,
       @NonNull Listener listener,
       @NonNull SegmentStore segmentStore,
+      @NonNull Predicate<StreamSessionRegistration> stillRegistered,
       @NonNull MeterRegistry meterRegistry,
       @NonNull ApplicationEventPublisher eventPublisher) {
     this.configuration = configuration;
@@ -128,6 +130,7 @@ public final class WorkerSessions
             .jobAttempts(jobs)
             .reports(reports)
             .heldRequests(heldSegmentRequests)
+            .stillRegistered(stillRegistered)
             .eventPublisher(eventPublisher)
             .capacityMeters(capacityMeters)
             .containedFailures(new ContainedFailureMetrics(meterRegistry))

@@ -81,6 +81,7 @@ class LateUploadAfterStreamSessionEndIT {
     server = new WorkerSessionServer(configuration);
     sessions =
         WorkerSessions.builder()
+            .stillRegistered(registry::isRegistered)
             .eventPublisher(_ -> {})
             .configuration(configuration)
             .listener(server)
@@ -185,9 +186,9 @@ class LateUploadAfterStreamSessionEndIT {
 
   @Test
   @DisplayName(
-      "Should leave no stream session's folder when a connected worker's upload finishes"
-          + " while the stream session ends")
-  void shouldLeaveNoFolderWhenAConnectedWorkersUploadFinishesWhileTheStreamSessionEnds()
+      "Should refuse a connected worker's upload and leave no stream session's folder when it"
+          + " finishes while the stream session ends")
+  void shouldRefuseAConnectedWorkersUploadAndLeaveNoFolderWhenItFinishesWhileTheSessionEnds()
       throws Exception {
     var sessionId = UUID.randomUUID();
     var worker = registerWorker(WORKER_ID);
@@ -202,7 +203,7 @@ class LateUploadAfterStreamSessionEndIT {
       end.await(LIMIT);
     }
 
-    assertThat(statusOf(upload)).isEqualTo(Status.Code.OK);
+    assertThat(statusOf(upload)).isEqualTo(Status.Code.PERMISSION_DENIED);
     assertThat(StreamSessionFolders.in(segmentFolder)).isEmpty();
   }
 

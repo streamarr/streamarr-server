@@ -62,6 +62,7 @@ class LoopbackWorkerSessionIT {
       var server = new WorkerSessionServer(listeners);
       try (var sessions =
           WorkerSessions.builder()
+              .stillRegistered(_ -> true)
               .eventPublisher(new CapturingEventPublisher())
               .configuration(listeners)
               .listener(server)
@@ -86,6 +87,7 @@ class LoopbackWorkerSessionIT {
     var server = new WorkerSessionServer(listeners);
     try (var sessions =
         WorkerSessions.builder()
+            .stillRegistered(_ -> true)
             .eventPublisher(new CapturingEventPublisher())
             .configuration(listeners)
             .listener(server)
@@ -113,6 +115,7 @@ class LoopbackWorkerSessionIT {
     var server = new WorkerSessionServer(listeners);
     try (var sessions =
         WorkerSessions.builder()
+            .stillRegistered(_ -> true)
             .eventPublisher(new CapturingEventPublisher())
             .configuration(listeners)
             .listener(server)
@@ -172,6 +175,7 @@ class LoopbackWorkerSessionIT {
     var server = new WorkerSessionServer(listeners);
     try (var sessions =
         WorkerSessions.builder()
+            .stillRegistered(_ -> true)
             .eventPublisher(new CapturingEventPublisher())
             .configuration(listeners)
             .listener(server)
@@ -204,6 +208,7 @@ class LoopbackWorkerSessionIT {
     var server = new WorkerSessionServer(configuration);
     try (var sessions =
         WorkerSessions.builder()
+            .stillRegistered(_ -> true)
             .eventPublisher(new CapturingEventPublisher())
             .configuration(configuration)
             .listener(server)
@@ -239,6 +244,7 @@ class LoopbackWorkerSessionIT {
     var server = new WorkerSessionServer(listeners);
     try (var sessions =
         WorkerSessions.builder()
+            .stillRegistered(_ -> true)
             .eventPublisher(new CapturingEventPublisher())
             .configuration(listeners)
             .listener(server)

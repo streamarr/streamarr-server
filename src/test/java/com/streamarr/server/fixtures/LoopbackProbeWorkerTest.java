@@ -44,6 +44,7 @@ class LoopbackProbeWorkerTest {
 
   private WorkerSessions sessions() {
     return WorkerSessions.builder()
+        .stillRegistered(_ -> true)
         .eventPublisher(new CapturingEventPublisher())
         .configuration(CONFIGURATION)
         .listener(server)

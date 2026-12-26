@@ -636,6 +636,7 @@ class RemotePlaybackIT {
       LocalSegmentStore segmentStore,
       SimpleMeterRegistry meterRegistry) {
     return WorkerSessions.builder()
+        .stillRegistered(_ -> true)
         .eventPublisher(new CapturingEventPublisher())
         .configuration(CONFIGURATION)
         .listener(server)

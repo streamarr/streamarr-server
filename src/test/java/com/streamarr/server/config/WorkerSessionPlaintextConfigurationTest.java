@@ -2,7 +2,9 @@ package com.streamarr.server.config;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
+import com.streamarr.server.fakes.FakeRuntimeStreamSessionRegistry;
 import com.streamarr.server.fakes.FakeSegmentStore;
+import com.streamarr.server.services.streaming.RuntimeStreamSessionRegistry;
 import com.streamarr.server.services.streaming.SegmentStore;
 import com.streamarr.server.services.streaming.remote.WorkerSessionServer;
 import io.micrometer.core.instrument.MeterRegistry;
@@ -23,6 +25,7 @@ class WorkerSessionPlaintextConfigurationTest {
     new ApplicationContextRunner()
         .withUserConfiguration(WorkerSessionConfiguration.class)
         .withBean(SegmentStore.class, FakeSegmentStore::new)
+        .withBean(RuntimeStreamSessionRegistry.class, FakeRuntimeStreamSessionRegistry::new)
         .withBean(MeterRegistry.class, SimpleMeterRegistry::new)
         .withPropertyValues("streaming.worker-session.port=0")
         .run(context -> {

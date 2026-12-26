@@ -191,6 +191,7 @@ class WorkerSessionServerIT {
     var listener = new WorkerSessionServer(configuration);
     try (var sessions =
         WorkerSessions.builder()
+            .stillRegistered(_ -> true)
             .eventPublisher(new CapturingEventPublisher())
             .configuration(configuration)
             .listener(listener)
@@ -456,6 +457,7 @@ class WorkerSessionServerIT {
     private final WorkerSessions own = sessions();
     private final WorkerSessions other =
         WorkerSessions.builder()
+            .stillRegistered(_ -> true)
             .eventPublisher(new CapturingEventPublisher())
             .configuration(CONFIGURATION)
             .listener(otherServer)
@@ -2701,6 +2703,7 @@ class WorkerSessionServerIT {
 
   private WorkerSessions sessions(SegmentStore segmentStore, MeterRegistry meterRegistry) {
     return WorkerSessions.builder()
+        .stillRegistered(_ -> true)
         .eventPublisher(new CapturingEventPublisher())
         .configuration(CONFIGURATION)
         .listener(server)

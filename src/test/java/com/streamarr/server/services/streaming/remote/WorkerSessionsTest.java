@@ -65,6 +65,7 @@ class WorkerSessionsTest {
     assertThatNullPointerException()
         .isThrownBy(() ->
             WorkerSessions.builder()
+                .stillRegistered(_ -> true)
                 .eventPublisher(new CapturingEventPublisher())
                 .configuration(null)
                 .listener(listener)
@@ -84,6 +85,7 @@ class WorkerSessionsTest {
     assertThatNullPointerException()
         .isThrownBy(() ->
             WorkerSessions.builder()
+                .stillRegistered(_ -> true)
                 .eventPublisher(new CapturingEventPublisher())
                 .configuration(configuration)
                 .listener(listener)
@@ -103,6 +105,7 @@ class WorkerSessionsTest {
     assertThatNullPointerException()
         .isThrownBy(() ->
             WorkerSessions.builder()
+                .stillRegistered(_ -> true)
                 .eventPublisher(new CapturingEventPublisher())
                 .configuration(configuration)
                 .listener(listener)
@@ -141,6 +144,7 @@ class WorkerSessionsTest {
     assertThatNullPointerException()
         .isThrownBy(() ->
             WorkerSessions.builder()
+                .stillRegistered(_ -> true)
                 .configuration(configuration)
                 .listener(listener)
                 .segmentStore(segmentStore)
@@ -159,6 +163,7 @@ class WorkerSessionsTest {
     assertThatNullPointerException()
         .isThrownBy(() ->
             WorkerSessions.builder()
+                .stillRegistered(_ -> true)
                 .eventPublisher(new CapturingEventPublisher())
                 .configuration(configuration)
                 .segmentStore(segmentStore)
@@ -170,6 +175,7 @@ class WorkerSessionsTest {
   private WorkerSessions unstartedSessions() {
     var configuration = WorkerSessionServerConfiguration.builder().port(0).build();
     return WorkerSessions.builder()
+        .stillRegistered(_ -> true)
         .eventPublisher(new CapturingEventPublisher())
         .configuration(configuration)
         .listener(new WorkerSessionServer(configuration))

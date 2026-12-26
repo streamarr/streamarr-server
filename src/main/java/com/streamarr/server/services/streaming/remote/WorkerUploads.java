@@ -15,6 +15,7 @@ import com.streamarr.server.services.streaming.segment.SegmentNames;
 import com.streamarr.transcode.v1.SegmentUploadMetadata;
 import java.util.Optional;
 import java.util.UUID;
+import java.util.function.Predicate;
 import java.util.function.Supplier;
 import lombok.Builder;
 import lombok.NonNull;
@@ -26,6 +27,7 @@ final class WorkerUploads implements SegmentUploadSessions {
   @NonNull private final JobAttempts jobAttempts;
   @NonNull private final JobAttemptEvents reports;
   @NonNull private final HeldSegmentRequests heldRequests;
+  @NonNull private final Predicate<StreamSessionRegistration> stillRegistered;
   @NonNull private final ApplicationEventPublisher eventPublisher;
   @NonNull private final WorkerCapacityMeters capacityMeters;
   @NonNull private final ContainedFailureMetrics containedFailures;
@@ -103,7 +105,9 @@ final class WorkerUploads implements SegmentUploadSessions {
     }
 
     var attempt = active.get();
-    var outcome = jobAttempts.publishIfStillAuthorized(attempt, metadata, publish);
+    var outcome =
+        jobAttempts.publishIfStillAuthorized(
+            attempt, metadata, () -> publishUnlessEnded(attempt.registration, publish));
     if (metadata.hasAudioRenditionSegment()) {
       announceRenditionSegmentStored(outcome, attempt.registration, metadata);
       return outcome.map(AuthorizedPublication::publication);
@@ -113,7 +117,7 @@ final class WorkerUploads implements SegmentUploadSessions {
     // attempt's output.
     var published = outcome.filter(AuthorizedPublication::isPublished);
     published.ifPresent(_ -> publishMediaSegment(connection, attempt, metadata));
-    outcome.ifPresent(
+    published.ifPresent(
         _ -> heldRequests.wakeVariant(attempt.registration, metadata.getVariantLabel()));
     published.ifPresent(
         _ -> capacityMeters.segmentPublished(authenticatedWorkerId, connection, metadata));
@@ -126,6 +130,17 @@ final class WorkerUploads implements SegmentUploadSessions {
                     SegmentNames.storedSegmentName(
                         metadata.getVariantLabel(), metadata.getSegmentName()))));
     return outcome.map(AuthorizedPublication::publication);
+  }
+
+  // The store learns of the end only when it deletes the files, after the stops of the job
+  // attempts. A listener of a stored segment ignores one whose stream session ends after this
+  // check.
+  private SegmentPublication publishUnlessEnded(
+      StreamSessionRegistration registration, Supplier<SegmentPublication> publish) {
+    var publication = publish.get();
+    return stillRegistered.test(registration)
+        ? publication
+        : SegmentPublication.STREAM_SESSION_ENDED;
   }
 
   // A rendition's segment is no output of the variant, so it wakes no request held on the

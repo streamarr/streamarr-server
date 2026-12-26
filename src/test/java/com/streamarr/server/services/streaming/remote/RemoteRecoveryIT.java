@@ -472,6 +472,7 @@ class RemoteRecoveryIT {
   private static WorkerSessions sessions(
       WorkerSessionServer server, LocalSegmentStore segmentStore, MeterRegistry meterRegistry) {
     return WorkerSessions.builder()
+        .stillRegistered(_ -> true)
         .eventPublisher(new CapturingEventPublisher())
         .configuration(CONFIGURATION)
         .listener(server)

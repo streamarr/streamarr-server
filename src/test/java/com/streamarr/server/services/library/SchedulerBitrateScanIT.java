@@ -665,6 +665,7 @@ class SchedulerBitrateScanIT extends AbstractProbeSchedulerIntegrationTest {
     var server = new WorkerSessionServer(configuration);
     try (var sessions =
         WorkerSessions.builder()
+            .stillRegistered(_ -> true)
             .eventPublisher(new CapturingEventPublisher())
             .configuration(configuration)
             .listener(server)

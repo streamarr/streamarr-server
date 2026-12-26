@@ -112,6 +112,7 @@ class WorkerPlaybackRecoveryIT {
     var server = new WorkerSessionServer(configuration);
     workerSessions =
         WorkerSessions.builder()
+            .stillRegistered(_ -> true)
             .configuration(configuration)
             .listener(server)
             .eventPublisher(events)

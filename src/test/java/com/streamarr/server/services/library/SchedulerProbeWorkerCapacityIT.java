@@ -286,6 +286,7 @@ class SchedulerProbeWorkerCapacityIT extends AbstractIntegrationTest {
 
     try (var sessions =
         WorkerSessions.builder()
+            .stillRegistered(_ -> true)
             .eventPublisher(new CapturingEventPublisher())
             .configuration(CONFIGURATION)
             .listener(server)
@@ -797,6 +798,7 @@ class SchedulerProbeWorkerCapacityIT extends AbstractIntegrationTest {
 
     try (var sessions =
         WorkerSessions.builder()
+            .stillRegistered(_ -> true)
             .eventPublisher(new CapturingEventPublisher())
             .configuration(CONFIGURATION)
             .listener(server)
@@ -834,6 +836,7 @@ class SchedulerProbeWorkerCapacityIT extends AbstractIntegrationTest {
 
   private WorkerSessions.WorkerSessionsBuilder sessions() {
     return WorkerSessions.builder()
+        .stillRegistered(_ -> true)
         .eventPublisher(new CapturingEventPublisher())
         .configuration(CONFIGURATION)
         .listener(server)

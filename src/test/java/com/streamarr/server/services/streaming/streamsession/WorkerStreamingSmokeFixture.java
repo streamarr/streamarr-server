@@ -44,6 +44,7 @@ final class WorkerStreamingSmokeFixture implements AutoCloseable {
     server = new WorkerSessionServer(configuration);
     workerSessions =
         WorkerSessions.builder()
+            .stillRegistered(_ -> true)
             .eventPublisher(event -> publish(event, rigEvents))
             .configuration(configuration)
             .listener(server)

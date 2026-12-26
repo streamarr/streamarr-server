@@ -32,6 +32,7 @@ public final class MeshValidationServer {
     var segments = new MeshSegmentStore();
     try (var sessions =
             WorkerSessions.builder()
+                .stillRegistered(_ -> true)
                 .eventPublisher(new CapturingEventPublisher())
                 .configuration(configuration)
                 .listener(new WorkerSessionServer(configuration))

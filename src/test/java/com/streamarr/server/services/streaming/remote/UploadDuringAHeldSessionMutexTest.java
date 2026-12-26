@@ -52,7 +52,10 @@ class UploadDuringAHeldSessionMutexTest {
       new FakeRuntimeStreamSessionRegistry();
   private final InProcessListener listener =
       InProcessListener.serving(
-          InProcessListener.defaultSessions().segmentStore(store).eventPublisher(events));
+          InProcessListener.defaultSessions()
+              .segmentStore(store)
+              .stillRegistered(streamSessions::isRegistered)
+              .eventPublisher(events));
   private final StreamingRigFixture.StreamingRig rig =
       StreamingRigFixture.streamingRigBuilder()
           .transcodeExecutor(

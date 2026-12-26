@@ -430,6 +430,7 @@ class AdversarialPlaybackTest {
     WorkerSessions sessions() {
       var configuration = WorkerSessionServerConfiguration.builder().port(0).build();
       return WorkerSessions.builder()
+          .stillRegistered(_ -> true)
           .eventPublisher(new CapturingEventPublisher())
           .configuration(configuration)
           .listener(new WorkerSessionServer(configuration))

@@ -136,6 +136,7 @@ class WorkerProbesDuringPublicationTest {
   private WorkerSessions startedSessions() throws Exception {
     var sessions =
         WorkerSessions.builder()
+            .stillRegistered(_ -> true)
             .eventPublisher(new CapturingEventPublisher())
             .configuration(CONFIGURATION)
             .listener(server)

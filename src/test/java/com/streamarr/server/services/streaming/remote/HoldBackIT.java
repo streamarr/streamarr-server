@@ -106,6 +106,7 @@ class HoldBackIT {
     server = new WorkerSessionServer(configuration);
     sessions =
         WorkerSessions.builder()
+            .stillRegistered(_ -> true)
             .eventPublisher(this::forwardPublication)
             .configuration(configuration)
             .listener(server)
