@@ -197,17 +197,17 @@ class IdleDirectPlayUploadBudgetUseTest {
       "Should count nothing here and announce nothing when a moved direct play plays on at another"
           + " server instance")
   void shouldCountNothingHereAndAnnounceNothingWhenAMovedDirectPlayPlaysOnElsewhere() {
-    var moved = UUID.randomUUID();
-    var leftHere = playDirectPlay(server, moved);
+    var leftHere = playDirectPlay(server);
     server.report(leftHere, PlaybackState.PLAYING);
-    playDirectPlay(elsewhere, moved);
+    // It keeps its identifier there, so its reports change the stored progress of this one too.
+    var playsElsewhere = elsewhere.startAgain(leftHere);
     server.receive(elsewhere.snapshot());
     leaveIdle(leftHere);
-    // A stream session keeps its identifier when it moves, so its reports there name this one too.
-    elsewhere.reportAt(leftHere, 40, PlaybackState.PLAYING);
+    elsewhere.reportAt(playsElsewhere, 40, PlaybackState.PLAYING);
 
     server.reapSessions();
 
+    assertThat(elsewhere.internetStreamsBitrate()).isEqualTo(5_000_000);
     assertThat(server.uploadBudgetUseOf(leftHere)).isEqualTo(UploadBudgetUse.SUSPENDED);
     assertThat(announcedBy(server)).isEmpty();
   }

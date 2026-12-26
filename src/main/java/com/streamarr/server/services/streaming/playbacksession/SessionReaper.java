@@ -83,8 +83,8 @@ public class SessionReaper {
   }
 
   // One response of a direct play can outlast the session timeout, so only timeline reports show
-  // that it plays (ADR 0104). The gateway can send them to an instance that only stores them. One
-  // that holds the playback session counts it itself.
+  // that it plays (ADR 0104). The gateway can send them to an instance that only stores them. Once
+  // another instance holds the playback session too, they no longer say which copy plays.
   private boolean mayReportToAnotherInstance(StreamSession session, Instant since) {
     if (session.getDelivery() != StreamDelivery.DIRECT_PLAY
         || otherHolders.hold(session.getPlaybackSessionId())) {
