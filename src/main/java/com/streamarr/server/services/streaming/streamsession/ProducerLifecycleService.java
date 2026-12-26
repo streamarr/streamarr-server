@@ -395,6 +395,45 @@ public class ProducerLifecycleService {
     return started;
   }
 
+  /** Whether a worker that can run the first start makes room itself. */
+  boolean canAskForRoom(StreamSession session) {
+    var variant = media.of(session, VariantMedia.firstListed(session));
+    return !dispatch.workersThatMakeRoom(dispatch.targets(variant)).isEmpty();
+  }
+
+  /**
+   * The first start of a new stream session as a request, which {@link #lookForRoom} repeats while
+   * it waits. It asks for room as the player's first initialization request does (ADR 0089).
+   */
+  SegmentRequest firstStartOf(StreamSession session) {
+    return SegmentRequest.builder()
+        .registration(session.getRegistration())
+        .variantLabel(VariantMedia.firstListed(session))
+        .segmentName(SegmentNames.INITIALIZATION_SEGMENT_NAME)
+        .arrival(requestArrivals.incrementAndGet())
+        .build();
+  }
+
+  /** Asks full workers one after the other to make room for the first start (ADR 0089). */
+  RoomForFirstStart lookForRoom(SegmentRequest firstStart) {
+    var looked = recoverResolved(firstStart).result();
+    return withSessionVariants(
+        firstStart.registration(),
+        lookup ->
+            offered(firstStart)
+                .flatMap(variant ->
+                    lookup
+                        .find()
+                        .map(owner -> owner.lifecycle(variant).roomForFirstStart(variant, looked)))
+                .orElseThrow(() ->
+                    new SessionNotFoundException(firstStart.registration().streamSessionId())));
+  }
+
+  /** How long a start waits for room, counted from its first refusal (ADR 0089). */
+  Duration longestWaitForRoom() {
+    return media.untrackedTimeout();
+  }
+
   // Published after the copy's job attempt is dispatched and outside the session mutex. A worker
   // accepts no bitrate scan chunk from the start of a job attempt, so no chunk of the scan that
   // the library then moves forward starts on the job attempt's worker (ADR 0054).

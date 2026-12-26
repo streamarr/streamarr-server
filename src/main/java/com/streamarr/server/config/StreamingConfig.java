@@ -213,7 +213,8 @@ public class StreamingConfig {
       MeterRegistry meterRegistry,
       ServerSettingsService serverSettingsService,
       UnservedSegments unservedSegments,
-      SessionMediaChooser sessionMedia) {
+      SessionMediaChooser sessionMedia,
+      HeldSegmentRequests heldSegmentRequests) {
     return StreamSessionService.builder()
         .mediaFileRepository(mediaFileRepository)
         .connectedWorkers(connectedWorkers)
@@ -230,6 +231,7 @@ public class StreamingConfig {
         .serverSettings(serverSettingsService)
         .unservedSegments(unservedSegments)
         .sessionMedia(sessionMedia)
+        .variantWakes(heldSegmentRequests)
         .build();
   }
 }

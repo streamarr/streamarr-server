@@ -959,6 +959,10 @@ public class FakeTranscodeExecutor
 
   private EncoderInventory encoders(
       EncoderInventory.Scope scope, Predicate<ExecutionTargetId> runsTheJob) {
+    if (scope == EncoderInventory.Scope.MAKES_ROOM) {
+      return new EncoderInventory(List.of(), List.of());
+    }
+
     var verified = scope == EncoderInventory.Scope.VERIFIED;
     Predicate<ExecutionTargetId> included = target -> verified || freeJobSlotsOn(target) > 0;
     var families = verified ? verifiedVideoCodecFamilies() : familiesWithFreeSlots();

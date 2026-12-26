@@ -476,12 +476,20 @@ final class JobAttempts {
             .orElseGet(StartReportFollowUp.None::new));
   }
 
+  // A start that let a full worker make room has a caller that waits for the worker's answer.
+  private void confirmStart(ActiveJobAttempt attempt) {
+    attempt.confirmStart();
+    if (attempt.mayStopLeftVariant()) {
+      wakeHeldRequests(attempt);
+    }
+  }
+
   // Dispatch sends an encode only to a worker that advertises the variant's pinned backend, so
   // the encoder that the attempt was dispatched for is the pin.
   private StartReportFollowUp confirmEncoder(
       ActiveJobAttempt attempt, JobAttemptStarted started, BooleanSupplier routeIsCurrent) {
     if (!(attempt.dispatch instanceof VariantDispatch.Encode(var encoder))) {
-      attempt.confirmStart();
+      confirmStart(attempt);
       return new StartReportFollowUp.None();
     }
 
@@ -493,7 +501,7 @@ final class JobAttempts {
             .map(JobAttemptStarted::getEncoderBackend)
             .flatMap(RemoteEncoderBackendMapper::encoderBackend);
     if (reported.equals(Optional.of(pinned))) {
-      attempt.confirmStart();
+      confirmStart(attempt);
       return new StartReportFollowUp.None();
     }
 

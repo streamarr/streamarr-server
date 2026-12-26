@@ -1,6 +1,7 @@
 package com.streamarr.server.services.streaming.streamsession;
 
 import static com.streamarr.server.domain.streaming.EncoderInventory.Scope.FREE_NOW;
+import static com.streamarr.server.domain.streaming.EncoderInventory.Scope.MAKES_ROOM;
 import static com.streamarr.server.domain.streaming.EncoderInventory.Scope.VERIFIED;
 
 import com.streamarr.server.domain.streaming.DecisionReason;
@@ -43,7 +44,9 @@ import java.util.Locale;
 import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
+import java.util.function.Supplier;
 import java.util.stream.Collectors;
+import java.util.stream.Stream;
 import lombok.Builder;
 import lombok.NonNull;
 
@@ -101,11 +104,6 @@ final class StartDecider {
     }
 
     return Optional.empty();
-  }
-
-  /** Refuses a planned start for which no eligible worker has room any more. */
-  CreateStreamSessionRejection refuseWhenNoEligibleWorkerHasRoom() {
-    return refuseForLackOfCapacity(CapacityRefusal.NO_FREE_WORKER_SLOT);
   }
 
   /** {@link StreamingService#copiedAudioEnd}, which reserves nothing. */
@@ -225,7 +223,57 @@ final class StartDecider {
                 .videoFormatConstraint(VideoFormatConstraint.ENCODE_ONLY)
                 .build())
         .map(candidate -> decideWith(search.command(), request, candidate))
-        .orElseGet(() -> new StartDecision.Refused(unavailableVideoFormat(request)));
+        .orElseGet(() ->
+            askForRoom(
+                new RoomRequest(
+                    request,
+                    List.of(),
+                    () -> new StartDecision.Refused(unavailableVideoFormat(request)))));
+  }
+
+  // The encoders whose workers were asked to make room, and the answer when none is left to ask.
+  private record RoomRequest(
+      TranscodeDecisionRequest request,
+      List<WorkerVerifiedEncoder> asked,
+      Supplier<StartDecision> refusal) {
+
+    private RoomRequest havingAsked(WorkerVerifiedEncoder encoder) {
+      var encoders = Stream.concat(asked.stream(), Stream.of(encoder)).toList();
+      return new RoomRequest(request, encoders, refusal);
+    }
+  }
+
+  // Only the worker knows whether a left variant can stop there, so the server starts an encode
+  // without looking for one (ADR 0089). A stream session keeps its encoder, so each encoder that
+  // such workers offer gets a plan of its own.
+  private StartDecision askForRoom(RoomRequest room) {
+    var offered = connectedWorkers.encoders(MAKES_ROOM).without(room.asked());
+    if (offered.isEmpty()) {
+      return room.refusal().get();
+    }
+
+    var request =
+        withEncoders(room.request(), offered).toBuilder()
+            .videoFormatConstraint(VideoFormatConstraint.ENCODE_ONLY)
+            .build();
+    return transcodeDecisionService
+        .decide(request)
+        .flatMap(decision -> playableAdmission(request, decision))
+        .flatMap(admission -> planMakingRoom(room, admission))
+        .orElseGet(room.refusal());
+  }
+
+  private Optional<StartDecision> planMakingRoom(RoomRequest room, Admission admission) {
+    var decision = admission.decision();
+    return connectedWorkers
+        .encoders(MAKES_ROOM, decision)
+        .without(room.asked())
+        .preferredFor(decision)
+        .map(encoder ->
+            hls(room.request(), admission)
+                .variantEncoders(everyVariantOn(encoder, admission))
+                .whenNoWorkerHasRoom(() -> askForRoom(room.havingAsked(encoder)))
+                .build());
   }
 
   private StartDecision decideWith(
@@ -263,27 +311,50 @@ final class StartDecider {
       CreateStreamSessionCommand command, TranscodeDecisionRequest request, Admission earlier) {
     var admission = admissionWithEncodersFreeNow(request).orElse(earlier);
     var refusal = capacityRefusalFor(admission.decision());
-    if (refusal.isPresent()) {
-      return new StartDecision.Refused(refuseForLackOfCapacity(refusal.get()));
+    if (refusal.isEmpty()) {
+      return plan(command, request, admission);
     }
 
-    return plan(command, request, admission);
+    Supplier<StartDecision> refused =
+        () -> new StartDecision.Refused(refuseForLackOfCapacity(refusal.get()));
+    // No worker can run a copy that finds no place, whatever stops there.
+    return isSlotShortage(refusal.get()) && !admission.variants().isEmpty()
+        ? askForRoom(new RoomRequest(request, List.of(), refused))
+        : refused.get();
   }
 
   private StartDecision plan(
       CreateStreamSessionCommand command, TranscodeDecisionRequest request, Admission admission) {
-    var encoders = chooseVariantEncoders(command, request, admission);
-    if (encoders.isEmpty()) {
-      return new StartDecision.Refused(unavailableVideoFormat(request));
+    // Another start can take the last free place before this one starts.
+    Supplier<StartDecision> refusal =
+        () ->
+            new StartDecision.Refused(refuseForLackOfCapacity(CapacityRefusal.NO_FREE_WORKER_SLOT));
+    if (admission.variants().isEmpty()) {
+      return hls(request, admission).variantEncoders(Map.of()).whenNoWorkerHasRoom(refusal).build();
     }
 
+    var encoder = chooseEncoder(command, request, admission.decision());
+    if (encoder.isEmpty()) {
+      return askForRoom(
+          new RoomRequest(
+              request,
+              List.of(),
+              () -> new StartDecision.Refused(unavailableVideoFormat(request))));
+    }
+
+    return hls(request, admission)
+        .variantEncoders(everyVariantOn(encoder.get(), admission))
+        .whenNoWorkerHasRoom(
+            () -> askForRoom(new RoomRequest(request, List.of(encoder.get()), refusal)))
+        .build();
+  }
+
+  private StartDecision.Hls.HlsBuilder hls(TranscodeDecisionRequest request, Admission admission) {
     return StartDecision.Hls.builder()
         .source(request.source())
         .transcodeDecision(admission.decision())
         .variants(admission.variants())
-        .variantEncoders(encoders.get())
-        .fixedMediaEnd(fixedMediaEndFor(request, admission.decision()))
-        .build();
+        .fixedMediaEnd(fixedMediaEndFor(request, admission.decision()));
   }
 
   // Only an HLS session ranks: direct play keeps the language rule's track (ADR 0045).
@@ -425,11 +496,15 @@ final class StartDecider {
 
   // The request as the workers' encoders with a free slot stand now.
   private TranscodeDecisionRequest withEncodersFreeNow(TranscodeDecisionRequest request) {
-    var freeNow = connectedWorkers.encoders(FREE_NOW);
+    return withEncoders(request, connectedWorkers.encoders(FREE_NOW));
+  }
+
+  private static TranscodeDecisionRequest withEncoders(
+      TranscodeDecisionRequest request, EncoderInventory encoders) {
     return request.toBuilder()
-        .encodableVideoCodecFamilies(freeNow.codecFamilies())
-        .hardwareEncodableVideoCodecFamilies(freeNow.hardwareCodecFamilies())
-        .videoEncoders(freeNow.offersFor(request::encodesInSoftware))
+        .encodableVideoCodecFamilies(encoders.codecFamilies())
+        .hardwareEncodableVideoCodecFamilies(encoders.hardwareCodecFamilies())
+        .videoEncoders(encoders.offersFor(request::encodesInSoftware))
         .build();
   }
 
@@ -531,31 +606,30 @@ final class StartDecider {
     return new CreateStreamSessionRejection.TranscodeCapacityUnavailable();
   }
 
-  // Every ladder variant runs the encoder a new variant would run now on a free worker that can run
-  // the session. A start at or past the media end starts no job (ADR 0064), so a busy such worker's
-  // or one the decision read also serves. The setting gives the preset (ADR 0098).
-  private Optional<Map<String, VariantEncoder>> chooseVariantEncoders(
-      CreateStreamSessionCommand command, TranscodeDecisionRequest request, Admission admission) {
-    var decision = admission.decision();
-    var variants = admission.variants();
-    if (variants.isEmpty()) {
-      return Optional.of(Map.of());
-    }
-
+  // The encoder a new variant would run now on a free worker that can run the session. A start past
+  // the media end or at it starts no job (ADR 0064), so a busy such worker's or one the decision
+  // read also serves.
+  private Optional<WorkerVerifiedEncoder> chooseEncoder(
+      CreateStreamSessionCommand command,
+      TranscodeDecisionRequest request,
+      TranscodeDecision decision) {
     var encoder = connectedWorkers.encoders(FREE_NOW, decision).preferredFor(decision);
-    if (startsAtOrPastMediaEnd(command, request, decision)) {
-      encoder =
-          encoder
-              .or(() -> connectedWorkers.encoders(VERIFIED, decision).preferredFor(decision))
-              .or(() -> EncoderInventory.preferredAmong(request.verifiedVideoEncoders(), decision));
+    if (!startsAtOrPastMediaEnd(command, request, decision)) {
+      return encoder;
     }
 
-    var preset = serverSettings.resolveEncoderPreset(decision.videoCodecFamily());
     return encoder
-        .map(chosen -> new VariantEncoder(chosen, preset))
-        .map(chosen ->
-            variants.stream()
-                .collect(Collectors.toUnmodifiableMap(QualityVariant::label, _ -> chosen)));
+        .or(() -> connectedWorkers.encoders(VERIFIED, decision).preferredFor(decision))
+        .or(() -> EncoderInventory.preferredAmong(request.verifiedVideoEncoders(), decision));
+  }
+
+  // Every ladder variant runs the same encoder. The setting gives the preset (ADR 0098).
+  private Map<String, VariantEncoder> everyVariantOn(
+      WorkerVerifiedEncoder encoder, Admission admission) {
+    var preset = serverSettings.resolveEncoderPreset(admission.decision().videoCodecFamily());
+    var chosen = new VariantEncoder(encoder, preset);
+    return admission.variants().stream()
+        .collect(Collectors.toUnmodifiableMap(QualityVariant::label, _ -> chosen));
   }
 
   // Every encode runs as a variant of the ladder; a copy keeps the source and the session's audio

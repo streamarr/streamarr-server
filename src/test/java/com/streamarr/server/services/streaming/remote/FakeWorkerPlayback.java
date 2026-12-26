@@ -1,6 +1,7 @@
 package com.streamarr.server.services.streaming.remote;
 
 import static com.streamarr.server.fixtures.RemoteWorkerFixtures.SOURCE_NAMESPACE_ID;
+import static com.streamarr.server.fixtures.RemoteWorkerFixtures.keyframeVerifiedHardwareEncoder;
 import static com.streamarr.server.fixtures.RemoteWorkerFixtures.softwareEncoder;
 import static com.streamarr.server.fixtures.StreamSessionFixture.defaultLadderSessionBuilder;
 import static com.streamarr.server.fixtures.StreamSessionFixture.defaultSessionBuilder;
@@ -11,15 +12,23 @@ import static org.awaitility.Awaitility.await;
 
 import com.streamarr.server.domain.streaming.PlaybackState;
 import com.streamarr.server.domain.streaming.StreamSession;
+import com.streamarr.server.domain.streaming.StreamSessionRegistration;
+import com.streamarr.server.fakes.FakePlaybackAuthorityGate;
 import com.streamarr.server.fakes.FakeRuntimeStreamSessionRegistry;
 import com.streamarr.server.fakes.FakeSegmentStore;
 import com.streamarr.server.fakes.MutableClock;
+import com.streamarr.server.fixtures.StreamSessionServiceFixture;
 import com.streamarr.server.fixtures.StreamingRigFixture;
 import com.streamarr.server.properties.StreamingProperties;
 import com.streamarr.server.services.events.watchprogress.StreamSessionTimelineReportedEvent;
+import com.streamarr.server.services.streaming.VariantWakes;
+import com.streamarr.server.services.streaming.decision.QualityLadderService;
+import com.streamarr.server.services.streaming.decision.TranscodeDecisionService;
 import com.streamarr.server.services.streaming.delivery.SegmentDelivery;
 import com.streamarr.server.services.streaming.events.MediaSegmentPublishedEvent;
+import com.streamarr.server.services.streaming.remote.StartedJobAttempts.Started;
 import com.streamarr.server.services.streaming.remote.variant.RemoteTranscodeExecutor;
+import com.streamarr.server.services.streaming.streamsession.StreamSessionService;
 import com.streamarr.server.support.BoundedTask;
 import com.streamarr.transcode.v1.EstablishWorkerSessionResponse;
 import com.streamarr.transcode.v1.JobAttemptFailed;
@@ -29,6 +38,7 @@ import com.streamarr.transcode.v1.Uuid;
 import com.streamarr.transcode.v1.VariantJob;
 import com.streamarr.transcode.v1.WorkerRegistration;
 import com.streamarr.transcode.v1.WorkerVerifiedVideoEncoder;
+import io.micrometer.core.instrument.MeterRegistry;
 import java.nio.file.Path;
 import java.time.Duration;
 import java.util.List;
@@ -45,6 +55,9 @@ final class FakeWorkerPlayback {
   private static final WorkerVerifiedVideoEncoder SOFTWARE_ENCODER =
       softwareEncoder(VIDEO_CODEC_FAMILY_H264, "libx264");
 
+  private static final WorkerVerifiedVideoEncoder HARDWARE_ENCODER =
+      keyframeVerifiedHardwareEncoder(VIDEO_CODEC_FAMILY_H264, "h264_nvenc");
+
   private final MutableClock clock = new MutableClock();
   private final FakeSegmentStore store = new FakeSegmentStore();
   private final FakeRuntimeStreamSessionRegistry streamSessions =
@@ -55,18 +68,28 @@ final class FakeWorkerPlayback {
               .segmentStore(store)
               .stillRegistered(streamSessions::isRegistered)
               .eventPublisher(this::publish));
-  private final StreamingRigFixture.StreamingRig rig =
-      StreamingRigFixture.streamingRigBuilder()
-          .transcodeExecutor(
-              new RemoteTranscodeExecutor(
-                  listener.sessions(), SOURCE_NAMESPACE_ID, Path.of("/media")))
-          .segmentStore(store)
-          .properties(StreamingProperties.builder().build())
-          .runtimeRegistry(streamSessions)
-          .heldRequests(listener.sessions().heldSegmentRequests())
-          .clock(clock)
-          .jobAttemptPauserClock(clock)
-          .build();
+  private final RemoteTranscodeExecutor transcodeExecutor =
+      new RemoteTranscodeExecutor(listener.sessions(), SOURCE_NAMESPACE_ID, Path.of("/media"));
+  private final StreamingProperties properties;
+  private final StreamingRigFixture.StreamingRig rig;
+
+  FakeWorkerPlayback() {
+    this(StreamingProperties.builder().build());
+  }
+
+  FakeWorkerPlayback(StreamingProperties properties) {
+    this.properties = properties;
+    rig =
+        StreamingRigFixture.streamingRigBuilder()
+            .transcodeExecutor(transcodeExecutor)
+            .segmentStore(store)
+            .properties(properties)
+            .runtimeRegistry(streamSessions)
+            .heldRequests(listener.sessions().heldSegmentRequests())
+            .clock(clock)
+            .jobAttemptPauserClock(clock)
+            .build();
+  }
 
   // As the server's listeners do.
   private void publish(Object event) {
@@ -88,6 +111,13 @@ final class FakeWorkerPlayback {
     return ReportingWorker.connect(listener, describedWorker(slots), connection);
   }
 
+  /** As {@link #connectDescribedWorker(int)}, with an encoder that every start prefers. */
+  ReportingWorker connectDescribedHardwareWorker(int slots) {
+    var registration = describedWorker(slots).toBuilder();
+    registration.getCapabilitiesBuilder().clearVideoEncoders().addVideoEncoders(HARDWARE_ENCODER);
+    return ReportingWorker.connect(listener, registration.build());
+  }
+
   /** A worker that knows none of that. */
   ReportingWorker connectUndescribedWorker(int slots) {
     return ReportingWorker.connect(listener, undescribedWorker(slots));
@@ -103,6 +133,25 @@ final class FakeWorkerPlayback {
     return registration(UUID.randomUUID(), SOFTWARE_ENCODER).toBuilder()
         .setAvailableSlots(slots)
         .build();
+  }
+
+  /** A streaming service on these workers. The caller adds its media files and their probes. */
+  StreamSessionService.StreamSessionServiceBuilder streamSessionServiceBuilder(
+      MeterRegistry meters) {
+    return StreamSessionServiceFixture.streamSessionServiceBuilder()
+        .connectedWorkers(transcodeExecutor)
+        .segmentStore(store)
+        .transcodeDecisionService(new TranscodeDecisionService(properties, meters))
+        .qualityLadderService(new QualityLadderService())
+        .properties(properties)
+        .authorityGate(new FakePlaybackAuthorityGate())
+        .runtimeRegistry(streamSessions)
+        .producerLifecycle(rig.lifecycle())
+        .deliveryCoordinator(rig.coordinator())
+        .unservedSegments(rig.unservedSegments())
+        .meterRegistry(meters)
+        .variantWakes(wakes())
+        .clock(clock);
   }
 
   StreamSession watching480p() {
@@ -168,9 +217,40 @@ final class FakeWorkerPlayback {
         () -> rig.coordinator().deliver(session.getRegistration(), variantLabel, segmentName));
   }
 
+  /** The player requests a segment of the variant that the worker was asked to run. */
+  BoundedTask<SegmentDelivery> startRequest(Started started, String segmentName) {
+    return BoundedTask.start(() ->
+        rig.coordinator().deliver(registrationOf(started), started.variantLabel(), segmentName));
+  }
+
   /** Lets every waiting request look at its variant again, as one does when its time is up. */
   void wake(StreamSession session) {
     rig.coordinator().wakeHeldRequests(session.getRegistration());
+  }
+
+  /** As {@link #wake(StreamSession)}, for the stream session that the worker was asked to run. */
+  void wake(Started started) {
+    rig.coordinator().wakeHeldRequests(registrationOf(started));
+  }
+
+  private StreamSessionRegistration registrationOf(Started started) {
+    return streamSessions.registrationOf(started.streamSessionId());
+  }
+
+  VariantWakes wakes() {
+    return listener.sessions().heldSegmentRequests();
+  }
+
+  /** What the regular sweep does to a stream session; answers whether it was idle. */
+  boolean suspendIfIdle(StreamSessionRegistration registration) {
+    return rig.lifecycle()
+        .suspendIfLastAccessedBefore(
+            registration, clock.instant().minus(properties.sessionTimeout()));
+  }
+
+  /** Whether the server still holds the stream session that the worker was asked to run. */
+  boolean knows(Started started) {
+    return streamSessions.findById(started.streamSessionId()).isPresent();
   }
 
   /** Requests a segment that is already stored. */

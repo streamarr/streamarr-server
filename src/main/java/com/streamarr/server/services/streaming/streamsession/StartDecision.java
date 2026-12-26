@@ -12,6 +12,7 @@ import java.util.Map;
 import java.util.Optional;
 import java.util.OptionalInt;
 import java.util.function.Function;
+import java.util.function.Supplier;
 import lombok.Builder;
 import lombok.NonNull;
 
@@ -33,7 +34,7 @@ sealed interface StartDecision {
 
   /**
    * Plays over HLS. {@code source} has the audio track that the stream session plays by default. A
-   * copy has no variants, and so no variant encoders.
+   * copy has no variants, and so no variant encoders. {@code whenNoWorkerHasRoom} decides again.
    */
   @Builder
   record Hls(
@@ -41,7 +42,8 @@ sealed interface StartDecision {
       @NonNull TranscodeDecision transcodeDecision,
       @NonNull List<QualityVariant> variants,
       @NonNull Map<String, VariantEncoder> variantEncoders,
-      @NonNull Optional<Duration> fixedMediaEnd)
+      @NonNull Optional<Duration> fixedMediaEnd,
+      @NonNull Supplier<StartDecision> whenNoWorkerHasRoom)
       implements Plan {
 
     public Hls {

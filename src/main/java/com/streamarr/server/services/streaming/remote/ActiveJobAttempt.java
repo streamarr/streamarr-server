@@ -240,6 +240,10 @@ final class ActiveJobAttempt {
     confirmation.ifPresent(pending -> pending.complete(true));
   }
 
+  boolean mayStopLeftVariant() {
+    return streamSessionJob.mayStopLeftVariant();
+  }
+
   boolean hasStarted() {
     return started && isRunning();
   }

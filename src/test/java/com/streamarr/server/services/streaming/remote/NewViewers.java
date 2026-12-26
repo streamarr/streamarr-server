@@ -1,0 +1,105 @@
+package com.streamarr.server.services.streaming.remote;
+
+import static com.streamarr.server.fixtures.PlaybackProbeServiceFixture.playbackProbeServiceBuilder;
+import static com.streamarr.server.fixtures.PlaybackSessionFixture.playbackServiceBuilder;
+import static com.streamarr.server.fixtures.PlaybackSessionFixture.startPlaybackBuilder;
+import static com.streamarr.server.fixtures.StreamSessionFixture.defaultProbeBuilder;
+import static com.streamarr.server.services.streaming.remote.FakeWorkerPlayback.BOUND;
+import static com.streamarr.server.support.OutcomeTestSupport.accepted;
+import static org.awaitility.Awaitility.await;
+
+import com.streamarr.server.domain.media.MediaFile;
+import com.streamarr.server.domain.media.MediaFileStatus;
+import com.streamarr.server.domain.streaming.StreamingOptions;
+import com.streamarr.server.domain.streaming.VideoQuality;
+import com.streamarr.server.fakes.FakeMediaFileContainerInfoRepository;
+import com.streamarr.server.fakes.FakeMediaFileRepository;
+import com.streamarr.server.services.mutation.Outcome;
+import com.streamarr.server.services.streaming.StartPlaybackSessionRejection;
+import com.streamarr.server.services.streaming.VariantWakes;
+import com.streamarr.server.services.streaming.playbacksession.PlaybackSessionRequest;
+import com.streamarr.server.services.streaming.playbacksession.PlaybackSessionService;
+import com.streamarr.server.services.streaming.playbacksession.PlaybackSessionSnapshot;
+import com.streamarr.server.services.streaming.playbacksession.StartPlaybackSessionCommand;
+import com.streamarr.server.support.BoundedTask;
+import io.micrometer.core.instrument.Counter;
+import io.micrometer.core.instrument.simple.SimpleMeterRegistry;
+import java.util.OptionalDouble;
+
+/** Viewers who start playback through the service that the mutation calls, in a 480p encode. */
+final class NewViewers {
+
+  private final SimpleMeterRegistry meters = new SimpleMeterRegistry();
+  private final FakeMediaFileRepository mediaFiles = new FakeMediaFileRepository();
+  private final PlaybackSessionService playbackSessions;
+  private StartPlaybackSessionCommand lastStarted;
+
+  NewViewers(FakeWorkerPlayback playback) {
+    this(playback, playback.wakes());
+  }
+
+  /** As {@link #NewViewers(FakeWorkerPlayback)}, with starts that wait on these wakes. */
+  NewViewers(FakeWorkerPlayback playback, VariantWakes wakes) {
+    var probeResults = new FakeMediaFileContainerInfoRepository();
+    probeResults.setDefaultProbe(defaultProbeBuilder().framerate(OptionalDouble.of(24)).build());
+    playbackSessions =
+        playbackServiceBuilder(
+                playback
+                    .streamSessionServiceBuilder(meters)
+                    .mediaFileRepository(mediaFiles)
+                    .playbackProbeService(playbackProbeServiceBuilder(probeResults).build())
+                    .variantWakes(wakes)
+                    .build())
+            .build();
+  }
+
+  BoundedTask<Outcome<PlaybackSessionSnapshot, StartPlaybackSessionRejection>> start() {
+    var mediaFile =
+        mediaFiles.save(
+            MediaFile.builder()
+                .filepathUri("file:///media/movies/test.mkv")
+                .filename("test.mkv")
+                .status(MediaFileStatus.MATCHED)
+                .size(1_000_000L)
+                .build());
+    var command =
+        startPlaybackBuilder()
+            .mediaFileId(mediaFile.getId())
+            .options(StreamingOptions.builder().quality(VideoQuality.MEDIUM_480P).build())
+            .build();
+    lastStarted = command;
+    return BoundedTask.start(() -> playbackSessions.start(command));
+  }
+
+  /** A start that no worker answers, because a worker with a free place takes it. */
+  void startOnAFreePlace() throws Exception {
+    try (var start = start()) {
+      accepted(start.await(BOUND));
+    }
+  }
+
+  /** A start that waits for a worker's answer when this returns. */
+  BoundedTask<Outcome<PlaybackSessionSnapshot, StartPlaybackSessionRejection>> waitingStart() {
+    var start = start();
+    await().atMost(BOUND).until(start::isAwaitingALatchWithDeadline);
+    return start;
+  }
+
+  void closeTheLastStarted() {
+    playbackSessions.close(
+        PlaybackSessionRequest.builder()
+            .playbackSessionId(lastStarted.playbackSessionId())
+            .identity(lastStarted.identity())
+            .build());
+  }
+
+  void shutDown() {
+    playbackSessions.close();
+  }
+
+  double capacityRefusals() {
+    return meters.find("streamarr.streaming.capacity_refusals").counters().stream()
+        .mapToDouble(Counter::count)
+        .sum();
+  }
+}

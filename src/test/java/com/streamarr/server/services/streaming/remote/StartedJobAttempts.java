@@ -3,15 +3,19 @@ package com.streamarr.server.services.streaming.remote;
 import static com.streamarr.server.services.streaming.remote.FakeWorkerPlayback.BOUND;
 import static com.streamarr.server.services.streaming.remote.FakeWorkerPlayback.reportFailed;
 import static com.streamarr.server.services.streaming.remote.FakeWorkerPlayback.stoppedJobAttempts;
+import static com.streamarr.server.services.streaming.remote.protocol.ProtoUuid.fromProto;
 import static com.streamarr.transcode.v1.JobAttemptFailure.JOB_ATTEMPT_FAILURE_COPY_CAP_REACHED;
 import static com.streamarr.transcode.v1.JobAttemptFailure.JOB_ATTEMPT_FAILURE_ENCODE_CAP_REACHED;
 import static org.awaitility.Awaitility.await;
 
 import com.streamarr.transcode.v1.EstablishWorkerSessionResponse;
+import com.streamarr.transcode.v1.JobAttemptFailure;
 import com.streamarr.transcode.v1.StartVariantCommand;
 import com.streamarr.transcode.v1.Uuid;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Optional;
+import java.util.UUID;
 import java.util.stream.Stream;
 
 /** Hands a test the start commands of several workers one by one, in the order they arrive. */
@@ -30,6 +34,14 @@ final class StartedJobAttempts {
       return command.getJob().getJobAttemptId();
     }
 
+    UUID streamSessionId() {
+      return fromProto(command.getJob().getStreamSessionId());
+    }
+
+    String variantLabel() {
+      return command.getJob().getVariant().getVariantLabel();
+    }
+
     /** Whether the worker may stop a left variant to run this job attempt. */
     boolean mayStopALeftVariant() {
       return command.getMayStopLeftVariant();
@@ -45,6 +57,10 @@ final class StartedJobAttempts {
       reportFailed(worker, command.getJob(), JOB_ATTEMPT_FAILURE_COPY_CAP_REACHED);
     }
 
+    void fail(JobAttemptFailure failure) {
+      reportFailed(worker, command.getJob(), failure);
+    }
+
     void reportStarted() {
       FakeWorkerPlayback.reportStarted(worker, command.getJob());
     }
@@ -52,13 +68,23 @@ final class StartedJobAttempts {
     void store(String segmentName) {
       FakeWorkerPlayback.store(worker, command.getJob(), segmentName);
     }
+
+    /** Whether the server still accepts this job attempt's upload of the segment. */
+    boolean canStore(String segmentName) {
+      return worker.upload(worker.segmentOf(command.getJob(), segmentName)).isOk();
+    }
   }
 
   /** The first start command that this has not handed out yet, once it arrives. */
   Started next() {
     await().atMost(BOUND).until(() -> notHandedOut().findAny().isPresent());
-    var next = notHandedOut().findAny().orElseThrow();
-    handedOut.add(next.jobAttemptId());
+    return nextIfPresent().orElseThrow();
+  }
+
+  /** As {@link #next}, without a wait; empty while every start command is handed out. */
+  Optional<Started> nextIfPresent() {
+    var next = notHandedOut().findAny();
+    next.ifPresent(started -> handedOut.add(started.jobAttemptId()));
     return next;
   }
 

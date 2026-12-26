@@ -404,8 +404,7 @@ abstract sealed class VariantLifecycle permits CopyVariantLifecycle, EncodeVaria
         dispatch.shortage(VariantDispatcher.requirements(media.session(), media.label()));
     var index = media.requestedIndex(request.segment().segmentName(), request.latest());
     for (var worker : dispatch.workersThatMakeRoom(shortage.usableTargets())) {
-      waitForRoom.asked(worker);
-      if (dispatch.startMakingRoomOn(worker, media, index).isEmpty()) {
+      if (startMakingRoomOn(worker, media, index).isEmpty()) {
         waitForRoom.refused(clock.instant());
         positionedBy = request.segment();
         media.changed();
@@ -665,8 +664,43 @@ abstract sealed class VariantLifecycle permits CopyVariantLifecycle, EncodeVaria
       return dispatch.startOn(attempt.target(), attempt.media(), attempt.start());
     }
 
-    waitForRoom.asked(attempt.target());
-    return dispatch.startMakingRoomOn(attempt.target(), attempt.media(), attempt.start());
+    return startMakingRoomOn(attempt.target(), attempt.media(), attempt.start());
+  }
+
+  private Optional<StartRefusal> startMakingRoomOn(
+      ExecutionTargetId worker, VariantMedia media, int index) {
+    waitForRoom.asked(worker);
+    var refusal = dispatch.startMakingRoomOn(worker, media, index);
+    if (refusal.isEmpty()) {
+      waitForRoom.makesRoomFor(media.handle().orElseThrow().attemptId());
+    }
+
+    return refusal;
+  }
+
+  /** What the first start of a new stream session has come to, once a recovery pass looked. */
+  final RoomForFirstStart roomForFirstStart(VariantMedia media, RecoveryResult looked) {
+    return switch (looked) {
+      case WAITING -> isMakingRoom(media) ? RoomForFirstStart.AWAITED : RoomForFirstStart.FOUND;
+      case VARIANT_NOT_RUNNING -> RoomForFirstStart.NONE;
+      case EXHAUSTED -> waitForRoom.isAnswered() ? RoomForFirstStart.NONE : RoomForFirstStart.FOUND;
+      case HARDWARE_ENCODER_FAILED,
+          SUPERSEDED,
+          SESSION_GONE,
+          SEGMENT_NOT_ADVERTISED,
+          PAST_THE_NORMAL_END,
+          PAST_A_FAILED_COPY ->
+          RoomForFirstStart.FOUND;
+    };
+  }
+
+  private boolean isMakingRoom(VariantMedia media) {
+    endWaitForRoomOnceStarted(media);
+    return media
+        .handle()
+        .map(TranscodeHandle::attemptId)
+        .filter(waitForRoom::isMakingRoomFor)
+        .isPresent();
   }
 
   private Settled afterRefusal(ReplacementAttempt attempt, StartRefusal reason) {

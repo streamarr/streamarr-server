@@ -33,8 +33,9 @@ public interface ConnectedWorkers {
   Set<ExecutionTargetId> executionTargets(VariantRequirements requirements);
 
   /**
-   * Worker-verified encoders on connected workers with source access. VERIFIED includes busy
-   * workers. FREE_NOW includes only workers with a free encode slot. Neither read reserves a slot.
+   * Worker-verified encoders on connected workers with source access. VERIFIED also counts busy
+   * workers, FREE_NOW needs a free encode slot, and MAKES_ROOM counts workers that can stop a left
+   * variant for a start, busy or not (ADR 0089). No read reserves a slot.
    */
   EncoderInventory encoders(EncoderInventory.Scope scope);
 

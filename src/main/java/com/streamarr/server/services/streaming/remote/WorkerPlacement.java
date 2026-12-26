@@ -199,10 +199,17 @@ final class WorkerPlacement {
     var advertised = new ArrayList<WorkerVerifiedEncoder>();
     var software = new ArrayList<WorkerVerifiedEncoder>();
     connections
-        .filter(connection ->
-            scope == EncoderInventory.Scope.VERIFIED || connection.availableSlots() > 0)
+        .filter(connection -> isIn(scope, connection))
         .forEach(connection -> connection.encoders.addToInventory(advertised, software));
     return new EncoderInventory(advertised, software);
+  }
+
+  private static boolean isIn(EncoderInventory.Scope scope, WorkerConnection connection) {
+    return switch (scope) {
+      case VERIFIED -> true;
+      case FREE_NOW -> connection.availableSlots() > 0;
+      case MAKES_ROOM -> connection.choosesPausesAndMakesRoom;
+    };
   }
 
   int availableSlots(UUID sourceNamespaceId) {

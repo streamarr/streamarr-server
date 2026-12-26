@@ -28,11 +28,13 @@ import com.streamarr.server.services.streaming.SessionDeliveryCleanup;
 import com.streamarr.server.services.streaming.StreamSessionAccess;
 import com.streamarr.server.services.streaming.StreamingService;
 import com.streamarr.server.services.streaming.UnservedSegments;
+import com.streamarr.server.services.streaming.VariantWakes;
 import com.streamarr.server.services.streaming.decision.QualityLadderService;
 import com.streamarr.server.services.streaming.decision.TranscodeDecisionService;
 import com.streamarr.server.services.streaming.probe.PlaybackProbeService;
 import com.streamarr.server.services.streaming.segment.MediaSegmentTimelines;
 import io.micrometer.core.instrument.MeterRegistry;
+import java.time.Clock;
 import java.time.Duration;
 import java.time.Instant;
 import java.util.ArrayList;
@@ -61,6 +63,8 @@ public class StreamSessionService implements StreamingService {
   private final UnservedSegments unservedSegments;
   private final SessionMedia.Chooser sessionMedia;
   private final StartDecider startDecider;
+  private final VariantWakes variantWakes;
+  private final Clock clock;
 
   @Builder
   @SuppressWarnings("java:S107") // The builder names each argument at the call site.
@@ -79,7 +83,9 @@ public class StreamSessionService implements StreamingService {
       MeterRegistry meterRegistry,
       @NonNull ServerSettingsService serverSettings,
       @NonNull UnservedSegments unservedSegments,
-      @NonNull SessionMedia.Chooser sessionMedia) {
+      @NonNull SessionMedia.Chooser sessionMedia,
+      @NonNull VariantWakes variantWakes,
+      Clock clock) {
     this.mediaFileRepository = mediaFileRepository;
     this.segmentStore = segmentStore;
     this.playbackProbeService = playbackProbeService;
@@ -90,6 +96,8 @@ public class StreamSessionService implements StreamingService {
     this.deliveryCoordinator = deliveryCoordinator;
     this.unservedSegments = unservedSegments;
     this.sessionMedia = sessionMedia;
+    this.variantWakes = variantWakes;
+    this.clock = clock == null ? Clock.systemUTC() : clock;
     this.startDecider =
         StartDecider.builder()
             .connectedWorkers(connectedWorkers)
@@ -136,25 +144,29 @@ public class StreamSessionService implements StreamingService {
       CreateStreamSessionCommand command, MediaFile mediaFile, SessionMedia media) {
     return carryOut(
         startDecider.decide(command, media),
-        command,
-        () ->
-            sessionFor(command, mediaFile, media)
-                .startingSubtitleRendition(media.startingSubtitleRendition()));
+        new NewStreamSession(
+            command.registration().streamSessionId(),
+            () ->
+                sessionFor(command, mediaFile, media)
+                    .startingSubtitleRendition(media.startingSubtitleRendition()),
+            new FirstStart(producerLifecycle, variantWakes, clock)));
   }
 
+  // A decision can plan the stream session again, so each plan builds it anew.
+  private record NewStreamSession(
+      UUID id, Supplier<StreamSession.StreamSessionBuilder> builder, FirstStart firstStart) {}
+
   private Outcome<StreamSession, CreateStreamSessionRejection> carryOut(
-      StartDecision decision,
-      CreateStreamSessionCommand command,
-      Supplier<StreamSession.StreamSessionBuilder> newSession) {
+      StartDecision decision, NewStreamSession starting) {
     return switch (decision) {
-      case StartDecision.DirectPlay plan -> startDirectPlay(newSession.get(), plan);
-      case StartDecision.Hls plan -> startHls(newSession.get(), plan);
+      case StartDecision.DirectPlay plan -> startDirectPlay(starting.builder().get(), plan);
+      case StartDecision.Hls plan ->
+          startHls(starting, plan)
+              .<Outcome<StreamSession, CreateStreamSessionRejection>>map(Outcome::accepted)
+              .orElseGet(() -> carryOut(plan.whenNoWorkerHasRoom().get(), starting));
       case StartDecision.Refused(var rejection) -> Outcome.rejected(rejection);
       case StartDecision.NeedsRoom(var busy, var askAgain) ->
-          carryOut(
-              askAgain.apply(stopALeftVariantFor(busy, command.registration().streamSessionId())),
-              command,
-              newSession);
+          carryOut(askAgain.apply(stopALeftVariantFor(busy, starting.id())), starting);
     };
   }
 
@@ -164,12 +176,14 @@ public class StreamSessionService implements StreamingService {
         : StartDecision.StopResult.NOTHING_STOPPED;
   }
 
-  private Outcome<StreamSession, CreateStreamSessionRejection> startHls(
-      @NonNull StreamSession.StreamSessionBuilder builder, @NonNull StartDecision.Hls plan) {
+  // Empty when no worker that can run the plan has room, which leaves nothing of it behind.
+  private Optional<StreamSession> startHls(NewStreamSession starting, StartDecision.Hls plan) {
     var decision = plan.transcodeDecision();
     var variants = plan.variants();
     var session =
-        builder
+        starting
+            .builder()
+            .get()
             .mediaProbe(plan.source())
             .fixedMediaEnd(plan.fixedMediaEnd())
             .transcodeDecision(decision)
@@ -181,7 +195,7 @@ public class StreamSessionService implements StreamingService {
     var mediaFileId = session.getMediaFileId();
     if (session.getNormalEnd().isPresent()) {
       producerLifecycle.register(session);
-      return Outcome.accepted(session);
+      return Optional.of(session);
     }
 
     startAtTheStartSegment(session);
@@ -189,11 +203,10 @@ public class StreamSessionService implements StreamingService {
     // alone.
     producerLifecycle.register(session);
     try {
-      session = producerLifecycle.startFirstListedVariant(session);
+      session = starting.firstStart().start(session);
     } catch (NoFreeJobSlotException _) {
-      // Another start took the room after this decision, so nothing was dispatched.
       discardRefusedStartup(registration);
-      return Outcome.rejected(startDecider.refuseWhenNoEligibleWorkerHasRoom());
+      return Optional.empty();
     } catch (RuntimeException startupFailure) {
       rollbackFailedStartup(registration, startupFailure);
       throw startupFailure;
@@ -205,7 +218,7 @@ public class StreamSessionService implements StreamingService {
         decision.transcodeMode(),
         variants.size());
 
-    return Outcome.accepted(session);
+    return Optional.of(session);
   }
 
   @Override
