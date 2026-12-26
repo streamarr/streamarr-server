@@ -52,7 +52,7 @@ class IdleDirectPlayUploadBudgetUseTest {
   void setUp() throws IOException {
     source = Files.write(mediaRoot.resolve("movie.mkv"), new byte[] {1, 2, 3});
     // 80% of 10 Mb/s leaves 3 Mb/s beside a 5 Mb/s stream, room for 480p and 360p.
-    settings.changeUploadBudget(accountScopedBuilder().build(), Optional.of(10));
+    setInternetUploadMegabitsPerSecond(10);
   }
 
   @Test
@@ -169,18 +169,20 @@ class IdleDirectPlayUploadBudgetUseTest {
       "Should count a moved playback session as another server instance plays it when the direct"
           + " play that it left here is idle")
   void shouldCountAMovedPlaybackSessionAsItPlaysElsewhereWhenTheDirectPlayItLeftHereIsIdle() {
-    // The 480p that it plays elsewhere leaves 6.4 Mb/s, room for every variant.
+    // 80% of 8 Mb/s leaves 1.4 Mb/s beside the direct play, and 4.8 Mb/s beside the 480p that the
+    // playback session plays elsewhere. A playback session that counts nothing leaves room for all.
+    setInternetUploadMegabitsPerSecond(8);
     var moved = UUID.randomUUID();
     var otherViewer = server.playEncode();
     var leftHere = playDirectPlay(server, moved);
     elsewhere.playEncode(startPlaybackBuilder().playbackSessionId(moved));
     server.receive(elsewhere.snapshot());
-    assertThat(server.listedVariants(otherViewer)).containsExactly("480p", "360p");
+    assertThat(server.listedVariants(otherViewer)).containsExactly("360p");
     leaveIdle(leftHere);
 
     server.reapSessions();
 
-    assertThat(server.listedVariants(otherViewer)).containsExactlyElementsOf(EVERY_VARIANT);
+    assertThat(server.listedVariants(otherViewer)).containsExactly("480p", "720p", "360p");
   }
 
   @Test
@@ -198,6 +200,10 @@ class IdleDirectPlayUploadBudgetUseTest {
 
     assertThat(server.uploadBudgetUseOf(leftHere)).isEqualTo(UploadBudgetUse.SUSPENDED);
     assertThat(announcedBy(server)).isEmpty();
+  }
+
+  private void setInternetUploadMegabitsPerSecond(int megabitsPerSecond) {
+    settings.changeUploadBudget(accountScopedBuilder().build(), Optional.of(megabitsPerSecond));
   }
 
   private StreamSession playDirectPlay(StreamingServerInstance instance) {
