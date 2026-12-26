@@ -22,14 +22,24 @@ public class FakeProfileManagerInvitationRepository
   @Override
   public List<Row<ProfileManagerInvitation>> rowsPendingForProfile(
       ProfileManagerInvitationsFilter filter, Instant now, Seek seek) {
-    return rowsPending(
-        invitation ->
-            filter.profileId().equals(invitation.getProfileId())
-                && (answerable(invitation)
-                    || (filter.asItsManagersReadThem()
-                        && !invitation.isAddressedTo(filter.readerAccountId()))),
-        now,
-        seek);
+    return rowsPending(invitation -> isReadAsPending(filter, invitation), now, seek);
+  }
+
+  @Override
+  public Optional<Row<ProfileManagerInvitation>> findRowPendingForProfile(
+      ProfileManagerInvitationsFilter filter, Instant now, UUID invitationId) {
+    return findById(invitationId)
+        .filter(invitation -> isReadAsPending(filter, invitation))
+        .filter(invitation -> invitation.statusAt(now) == ProfileManagerInvitationStatus.PENDING)
+        .map(InMemoryKeyset::rowByCreationTime);
+  }
+
+  private static boolean isReadAsPending(
+      ProfileManagerInvitationsFilter filter, ProfileManagerInvitation invitation) {
+    return filter.profileId().equals(invitation.getProfileId())
+        && (answerable(invitation)
+            || (filter.asItsManagersReadThem()
+                && !invitation.isAddressedTo(filter.readerAccountId())));
   }
 
   @Override

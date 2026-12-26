@@ -44,6 +44,9 @@ public interface UserAccountRepositoryCustom {
    */
   List<Row<UserAccount>> rowsManaging(UUID profileId, Seek seek);
 
+  /** The Account's row in {@link #rowsManaging}; empty when it does not manage the Profile. */
+  Optional<Row<UserAccount>> findRowManaging(UUID profileId, UUID accountId);
+
   /**
    * The Account's current enabled state and ServerAdmin authority, read as scalars so the
    * authorization slice never sees a first-level-cache copy. Empty when the Account does not exist.

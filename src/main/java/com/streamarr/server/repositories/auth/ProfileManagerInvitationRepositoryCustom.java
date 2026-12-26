@@ -19,6 +19,10 @@ public interface ProfileManagerInvitationRepositoryCustom {
   List<Row<ProfileManagerInvitation>> rowsPendingForProfile(
       ProfileManagerInvitationsFilter filter, Instant now, Seek seek);
 
+  /** The invitation's row in {@link #rowsPendingForProfile}; empty when that does not list it. */
+  Optional<Row<ProfileManagerInvitation>> findRowPendingForProfile(
+      ProfileManagerInvitationsFilter filter, Instant now, UUID invitationId);
+
   /**
    * The recipient's live PENDING invitations that it may still answer, beyond the seek, by creation
    * time, then ID.

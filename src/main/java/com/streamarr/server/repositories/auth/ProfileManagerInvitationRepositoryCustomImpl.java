@@ -47,18 +47,46 @@ public class ProfileManagerInvitationRepositoryCustomImpl
           PROFILE_MANAGER_INVITATION.STATUS,
           PROFILE_MANAGER_INVITATION.EXPIRES_AT);
 
+  private static final Keyset<OffsetDateTime> BY_CREATION =
+      Keyset.<OffsetDateTime>builder()
+          .sortValue(PROFILE_MANAGER_INVITATION.CREATED_ON)
+          .itemId(PROFILE_MANAGER_INVITATION.ID)
+          .build();
+
   private final DSLContext dsl;
   private final EntityManager entityManager;
 
   @Override
   public List<Row<ProfileManagerInvitation>> rowsPendingForProfile(
       ProfileManagerInvitationsFilter filter, Instant now, Seek seek) {
+    return rowsPendingBeyond(readAsPending(filter), now, seek);
+  }
+
+  @Override
+  public Optional<Row<ProfileManagerInvitation>> findRowPendingForProfile(
+      ProfileManagerInvitationsFilter filter, Instant now, UUID invitationId) {
+    var query =
+        BY_CREATION
+            .selectFrom(dsl, PROFILE_MANAGER_INVITATION)
+            .where(livePending(readAsPending(filter), now))
+            .and(PROFILE_MANAGER_INVITATION.ID.eq(invitationId));
+    return JooqQueryHelper.nativeRows(
+            entityManager, query, ProfileManagerInvitation.class, BY_CREATION)
+        .stream()
+        .findFirst();
+  }
+
+  private static Condition readAsPending(ProfileManagerInvitationsFilter filter) {
     var ofTheProfile = PROFILE_MANAGER_INVITATION.PROFILE_ID.eq(filter.profileId());
-    var toSomeoneElse =
-        PROFILE_MANAGER_INVITATION.RECIPIENT_ACCOUNT_ID.isDistinctFrom(filter.readerAccountId());
-    var readAsPending =
-        filter.asItsManagersReadThem() ? answerable().or(toSomeoneElse) : answerable();
-    return rowsPendingBeyond(ofTheProfile.and(readAsPending), now, seek);
+    if (!filter.asItsManagersReadThem()) {
+      return ofTheProfile.and(answerable());
+    }
+
+    return ofTheProfile.and(
+        answerable()
+            .or(
+                PROFILE_MANAGER_INVITATION.RECIPIENT_ACCOUNT_ID.isDistinctFrom(
+                    filter.readerAccountId())));
   }
 
   @Override
@@ -72,19 +100,18 @@ public class ProfileManagerInvitationRepositoryCustomImpl
 
   private List<Row<ProfileManagerInvitation>> rowsPendingBeyond(
       Condition scope, Instant now, Seek seek) {
-    var keyset =
-        Keyset.<OffsetDateTime>builder()
-            .sortValue(PROFILE_MANAGER_INVITATION.CREATED_ON)
-            .itemId(PROFILE_MANAGER_INVITATION.ID)
-            .build();
-    var live =
-        scope
-            .and(
-                PROFILE_MANAGER_INVITATION.STATUS.eq(
-                    inline(jooqStatus(ProfileManagerInvitationStatus.PENDING))))
-            .and(PROFILE_MANAGER_INVITATION.EXPIRES_AT.gt(now.atOffset(ZoneOffset.UTC)));
-    var query = keyset.rowsBeyond(keyset.selectFrom(dsl, PROFILE_MANAGER_INVITATION), live, seek);
-    return JooqQueryHelper.nativeRows(entityManager, query, ProfileManagerInvitation.class, keyset);
+    var query =
+        BY_CREATION.rowsBeyond(
+            BY_CREATION.selectFrom(dsl, PROFILE_MANAGER_INVITATION), livePending(scope, now), seek);
+    return JooqQueryHelper.nativeRows(
+        entityManager, query, ProfileManagerInvitation.class, BY_CREATION);
+  }
+
+  // Inlined: a JPA native query would bind an enum as an ordinal smallint.
+  private static Condition livePending(Condition scope, Instant now) {
+    return scope
+        .and(PROFILE_MANAGER_INVITATION.STATUS.eq(inline(PENDING)))
+        .and(PROFILE_MANAGER_INVITATION.EXPIRES_AT.gt(now.atOffset(ZoneOffset.UTC)));
   }
 
   @Override

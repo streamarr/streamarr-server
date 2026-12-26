@@ -82,6 +82,7 @@ class ProfileEventBridgeIT extends AbstractIntegrationTest {
   @Autowired private KeyedSubscriptionBroadcaster<UUID, WatchStateChange> watchStateChanges;
   @Autowired private LibraryContentsBroadcasters contentsBroadcasters;
   @Autowired private SubscriptionBroadcaster<ProfileShareChangedEvent> profileShareChanges;
+  @Autowired private ProfileManagersEventListener managerChanges;
   @Autowired private MeterRegistry meterRegistry;
   @Autowired private TransactionTemplate transactions;
   @Autowired private NatsMessaging nats;
@@ -120,6 +121,7 @@ class ProfileEventBridgeIT extends AbstractIntegrationTest {
             .watchStates(new WatchStateEventListener(otherWatchStateChanges))
             .libraryItemChanges(new LibraryItemChangeListener(itemScopes, _ -> {}))
             .shareChanges(new ProfileShareEventListener(profileShareChanges))
+            .managerChanges(managerChanges)
             .build();
     otherNats.start();
     otherProcess = natsServer.connect();
