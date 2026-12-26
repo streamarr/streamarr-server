@@ -61,11 +61,11 @@ final class VariantDispatcher {
   }
 
   void start(VariantMedia media, int index) {
-    install(media, jobAttemptControl.start(newAttempt(media, index)));
+    install(media, jobAttemptControl.start(newAttempt(media, index).build()));
   }
 
   Optional<StartRefusal> startOn(ExecutionTargetId target, VariantMedia media, int index) {
-    return startOn(target, media, () -> newAttempt(media, index));
+    return startOn(target, media, () -> newAttempt(media, index).build());
   }
 
   /**
@@ -74,8 +74,7 @@ final class VariantDispatcher {
    */
   Optional<StartRefusal> startMakingRoomOn(
       ExecutionTargetId target, VariantMedia media, int index) {
-    return startOn(
-        target, media, () -> newAttempt(media, index).toBuilder().mayStopLeftVariant(true).build());
+    return startOn(target, media, () -> newAttempt(media, index).mayStopLeftVariant(true).build());
   }
 
   // Failures after acceptance must escape, never consume this target as a refusal.
@@ -104,12 +103,10 @@ final class VariantDispatcher {
     };
   }
 
-  private TranscodeRequest newAttempt(VariantMedia media, int index) {
+  private TranscodeRequest.TranscodeRequestBuilder newAttempt(VariantMedia media, int index) {
     return requests
         .create(media.session(), media.label(), media.startWithSourceMedia(index))
-        .toBuilder()
-        .describer(descriptions.describerOf(media.registration(), media.label()))
-        .build();
+        .describer(descriptions.describerOf(media.registration(), media.label()));
   }
 
   void seekStarted(VariantMedia media, SegmentRequest starting) {

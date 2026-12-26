@@ -8,7 +8,7 @@ import java.util.UUID;
 import lombok.Builder;
 import lombok.NonNull;
 
-@Builder(toBuilder = true)
+@Builder
 public record TranscodeRequest(
     @NonNull StreamSessionRegistration registration,
     UUID attemptId,

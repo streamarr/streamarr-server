@@ -53,7 +53,7 @@ class VariantJobRequestsTest {
             .fixedMediaEnd(Optional.of(Duration.ofSeconds(13)))
             .build();
 
-    var job = requests.create(session, "480p", 1);
+    var job = requests.create(session, "480p", 1).build();
 
     assertThat(job.startSequenceNumber()).isOne();
     assertThat(job.keyframeSeekPosition()).contains(Duration.ofSeconds(4));
@@ -71,8 +71,8 @@ class VariantJobRequestsTest {
     var chosen = new VariantEncoder(libx264(), EncoderPreset.SLOWER);
     var session = defaultLadderSessionBuilder().variantEncoders(Map.of("720p", chosen)).build();
 
-    var first = requests.create(session, "720p", 0);
-    var retry = requests.create(session, "720p", 0);
+    var first = requests.create(session, "720p", 0).build();
+    var retry = requests.create(session, "720p", 0).build();
 
     assertThat(retry.attemptId()).isNotEqualTo(first.attemptId());
     assertThat(List.of(first, retry))
@@ -115,7 +115,7 @@ class VariantJobRequestsTest {
             .mediaProbe(defaultProbeBuilder().scannedEndTimes(scannedEnds).build())
             .build();
 
-    var job = requests.create(session, "480p", 0);
+    var job = requests.create(session, "480p", 0).build();
 
     assertThat(job.audioStreamEnds())
         .containsExactly(
@@ -135,7 +135,7 @@ class VariantJobRequestsTest {
             .build();
     var session = copySessionBuilder(probe).build();
 
-    var job = requests.create(session, StreamSession.defaultVariant(), 1);
+    var job = requests.create(session, StreamSession.defaultVariant(), 1).build();
 
     assertThat(job.width()).isEqualTo(1080);
     assertThat(job.height()).isEqualTo(1920);
@@ -163,7 +163,7 @@ class VariantJobRequestsTest {
   void shouldOmitTheAdvertisedEndWhenTheTimelineContainsNoSegments() {
     var session = defaultLadderSessionBuilder().fixedMediaEnd(Optional.of(Duration.ZERO)).build();
 
-    var job = requests.create(session, "480p", 0);
+    var job = requests.create(session, "480p", 0).build();
 
     assertThat(job.mediaSegmentCount()).isZero();
     assertThat(job.advertisedEnd()).isEmpty();
