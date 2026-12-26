@@ -109,29 +109,26 @@ public class ProducerLifecycleService {
     Optional<SessionVariants> find();
   }
 
-  // The only way to create an owner. Every registry removal holds the same session mutex, so the
-  // lookup creates an owner only while the registry holds its stream session.
   private <T> T withSessionVariants(
       StreamSessionRegistration registration, Function<SessionVariantsLookup, T> action) {
-    return withSessionLock(
-        registration,
-        () ->
-            action.apply(() ->
-                runtimeRegistry
-                    .find(registration)
-                    .map(_ ->
-                        sessions.computeIfAbsent(
-                            registration, _ -> new SessionVariants(dispatch, clock)))));
+    return withSessionLock(registration, () -> action.apply(variantsOf(registration)));
   }
 
-  private void runWithSessionVariants(
-      StreamSessionRegistration registration, Consumer<SessionVariantsLookup> action) {
-    withSessionVariants(
-        registration,
-        lookup -> {
-          action.accept(lookup);
-          return null;
-        });
+  // A worker reports on one thread. This tells no worker what the report changed, because a slow
+  // connection would hold up the next report: JobAttemptDescriptionListener does that.
+  private <T> T withSessionVariantsForAReport(
+      StreamSessionRegistration registration, Function<SessionVariantsLookup, T> action) {
+    return withSessionLock(registration, () -> action.apply(variantsOf(registration)), _ -> {});
+  }
+
+  // The only way to create an owner. Every registry removal holds the same session mutex, so the
+  // lookup creates an owner only while the registry holds its stream session.
+  private SessionVariantsLookup variantsOf(StreamSessionRegistration registration) {
+    return () ->
+        runtimeRegistry
+            .find(registration)
+            .map(_ ->
+                sessions.computeIfAbsent(registration, _ -> new SessionVariants(dispatch, clock)));
   }
 
   // Also for readers without the session mutex, which ask for the last requested variant until the
@@ -294,25 +291,33 @@ public class ProducerLifecycleService {
   // Does nothing once another job attempt has replaced the reported one.
   private void withCurrentAttempt(
       ReportedAttempt reported, BiConsumer<VariantLifecycle, TranscodeHandle> action) {
-    runWithSessionVariants(
+    withSessionVariantsForAReport(
         reported.registration(),
         lookup -> {
-          var variant =
-              runtimeRegistry
-                  .find(reported.registration())
-                  .map(current -> media.of(current, reported.variantLabel()))
-                  .orElse(null);
-          if (variant == null) {
-            return;
-          }
-
-          var current = variant.current(reported.attemptId());
-          if (current.isEmpty()) {
-            return;
-          }
-
-          lookup.find().ifPresent(owner -> action.accept(owner.lifecycle(variant), current.get()));
+          runWithCurrentAttempt(reported, lookup, action);
+          return null;
         });
+  }
+
+  private void runWithCurrentAttempt(
+      ReportedAttempt reported,
+      SessionVariantsLookup lookup,
+      BiConsumer<VariantLifecycle, TranscodeHandle> action) {
+    var variant =
+        runtimeRegistry
+            .find(reported.registration())
+            .map(current -> media.of(current, reported.variantLabel()))
+            .orElse(null);
+    if (variant == null) {
+      return;
+    }
+
+    var current = variant.current(reported.attemptId());
+    if (current.isEmpty()) {
+      return;
+    }
+
+    lookup.find().ifPresent(owner -> action.accept(owner.lifecycle(variant), current.get()));
   }
 
   /**
@@ -896,7 +901,7 @@ public class ProducerLifecycleService {
    */
   public Optional<ShortCopy> settleCompletedJobAttempt(@NonNull CompletedJobAttempt completion) {
     var registration = completion.registration();
-    return withSessionVariants(
+    return withSessionVariantsForAReport(
         registration,
         lookup ->
             runtimeRegistry
@@ -969,6 +974,14 @@ public class ProducerLifecycleService {
   }
 
   private <T> T withSessionLock(StreamSessionRegistration registration, Supplier<T> action) {
+    return withSessionLock(
+        registration, action, released -> tellWorkersOnceReleased(registration, released));
+  }
+
+  private <T> T withSessionLock(
+      StreamSessionRegistration registration,
+      Supplier<T> action,
+      Consumer<ReentrantLock> afterRelease) {
     var lock = sessionMutex.getMutex(registration);
     var holding = PlaybackLock.STREAM_SESSION.beforeTaking(lock);
     lock.lock();
@@ -976,7 +989,7 @@ public class ProducerLifecycleService {
       return holding.call(action::get);
     } finally {
       lock.unlock();
-      tellWorkersOnceReleased(registration, lock);
+      afterRelease.accept(lock);
     }
   }
 

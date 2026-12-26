@@ -27,6 +27,7 @@ import com.streamarr.server.services.streaming.VariantWakes;
 import com.streamarr.server.services.streaming.decision.QualityLadderService;
 import com.streamarr.server.services.streaming.decision.TranscodeDecisionService;
 import com.streamarr.server.services.streaming.delivery.SegmentDelivery;
+import com.streamarr.server.services.streaming.events.JobAttemptCompletedEvent;
 import com.streamarr.server.services.streaming.events.JobAttemptEndedEvent;
 import com.streamarr.server.services.streaming.events.JobAttemptProgressedEvent;
 import com.streamarr.server.services.streaming.events.JobAttemptStartConfirmedEvent;
@@ -34,11 +35,15 @@ import com.streamarr.server.services.streaming.events.MediaSegmentPublishedEvent
 import com.streamarr.server.services.streaming.remote.PausingSegmentStore.PublicationPause;
 import com.streamarr.server.services.streaming.remote.StartedJobAttempts.Started;
 import com.streamarr.server.services.streaming.remote.variant.RemoteTranscodeExecutor;
+import com.streamarr.server.services.streaming.streamsession.JobAttemptDescriptionListener;
+import com.streamarr.server.services.streaming.streamsession.ShortCopyListener;
 import com.streamarr.server.services.streaming.streamsession.StreamSessionService;
 import com.streamarr.server.support.BoundedTask;
 import com.streamarr.transcode.v1.EstablishWorkerSessionResponse;
+import com.streamarr.transcode.v1.JobAttemptCompleted;
 import com.streamarr.transcode.v1.JobAttemptFailed;
 import com.streamarr.transcode.v1.JobAttemptFailure;
+import com.streamarr.transcode.v1.JobAttemptProgress;
 import com.streamarr.transcode.v1.JobAttemptStarted;
 import com.streamarr.transcode.v1.Uuid;
 import com.streamarr.transcode.v1.VariantJob;
@@ -52,6 +57,7 @@ import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
 import java.util.concurrent.atomic.AtomicReference;
+import java.util.function.Function;
 import java.util.stream.IntStream;
 
 /**
@@ -83,12 +89,27 @@ final class FakeWorkerPlayback {
   private final BegunWaits begunWaits = new BegunWaits();
   private final AtomicReference<Runnable> beforeAConfirmedStartIsHandled = new AtomicReference<>();
   private final StreamingRigFixture.StreamingRig rig;
+  private final JobAttemptDescriptionListener jobAttemptDescriptions;
+  private final ShortCopyListener shortCopies;
 
   FakeWorkerPlayback() {
     this(StreamingProperties.builder().build());
   }
 
   FakeWorkerPlayback(StreamingProperties properties) {
+    this(properties, StreamingRigFixture.StreamingRig::jobAttemptDescriptions);
+  }
+
+  /** Playback that sends the news of a worker's report on another thread, as the server does. */
+  static FakeWorkerPlayback describingOnOtherThreads() {
+    return new FakeWorkerPlayback(
+        StreamingProperties.builder().build(),
+        rig -> new JobAttemptDescriptionListener(rig.lifecycle()));
+  }
+
+  private FakeWorkerPlayback(
+      StreamingProperties properties,
+      Function<StreamingRigFixture.StreamingRig, JobAttemptDescriptionListener> descriptions) {
     this.properties = properties;
     rig =
         StreamingRigFixture.streamingRigBuilder()
@@ -101,6 +122,8 @@ final class FakeWorkerPlayback {
             .jobAttemptPauserClock(clock)
             .nanoClock(this::readAsAWaitBegins)
             .build();
+    jobAttemptDescriptions = descriptions.apply(rig);
+    shortCopies = new ShortCopyListener(rig.lifecycle(), this::publish);
   }
 
   // A segment request reads this clock once each time it begins to wait.
@@ -118,10 +141,12 @@ final class FakeWorkerPlayback {
         Optional.ofNullable(beforeAConfirmedStartIsHandled.getAndSet(null))
             .ifPresent(Runnable::run);
         rig.jobAttemptProgress().onJobAttemptStartConfirmed(started);
+        jobAttemptDescriptions.onJobAttemptStartConfirmed(started);
       }
       case JobAttemptProgressedEvent progressed ->
           rig.jobAttemptProgress().onJobAttemptProgressed(progressed);
-      case JobAttemptEndedEvent ended -> rig.jobAttemptDescriptions().onJobAttemptEnded(ended);
+      case JobAttemptCompletedEvent completed -> shortCopies.onJobAttemptCompleted(completed);
+      case JobAttemptEndedEvent ended -> jobAttemptDescriptions.onJobAttemptEnded(ended);
       default -> {
         // No test of these workers needs the other events.
       }
@@ -319,9 +344,8 @@ final class FakeWorkerPlayback {
 
   void report(StreamSession session, int positionSeconds, PlaybackState state) {
     streamSessions.updatePlaybackState(session.getRegistration(), positionSeconds, state);
-    rig.jobAttemptDescriptions()
-        .onStreamSessionTimelineReported(
-            new StreamSessionTimelineReportedEvent(session.getRegistration()));
+    jobAttemptDescriptions.onStreamSessionTimelineReported(
+        new StreamSessionTimelineReportedEvent(session.getRegistration()));
   }
 
   static List<VariantJob> startedJobs(ReportingWorker worker) {
@@ -376,6 +400,16 @@ final class FakeWorkerPlayback {
             .setJobAttemptId(job.getJobAttemptId())
             .setEncoderBackend(SOFTWARE_ENCODER.getBackend())
             .build());
+  }
+
+  static void reportProgress(ReportingWorker worker, VariantJob job) {
+    worker.reportProgress(
+        JobAttemptProgress.newBuilder().setJobAttemptId(job.getJobAttemptId()).build());
+  }
+
+  static void reportCompleted(ReportingWorker worker, VariantJob job) {
+    worker.reportCompleted(
+        JobAttemptCompleted.newBuilder().setJobAttemptId(job.getJobAttemptId()).build());
   }
 
   static void reportFailed(ReportingWorker worker, VariantJob job, JobAttemptFailure failure) {

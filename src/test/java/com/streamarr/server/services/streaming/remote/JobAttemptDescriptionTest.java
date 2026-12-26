@@ -19,7 +19,6 @@ import com.streamarr.server.services.streaming.delivery.SegmentDelivery;
 import com.streamarr.server.support.BoundedTask;
 import com.streamarr.transcode.v1.DescribeJobAttemptCommand;
 import com.streamarr.transcode.v1.EstablishWorkerSessionResponse;
-import com.streamarr.transcode.v1.JobAttemptCompleted;
 import com.streamarr.transcode.v1.JobAttemptDescription;
 import com.streamarr.transcode.v1.StartVariantCommand;
 import com.streamarr.transcode.v1.VariantJob;
@@ -150,8 +149,8 @@ class JobAttemptDescriptionTest {
       // The request that the end wakes can be the one that sends the description.
       await()
           .atMost(BOUND)
-          .untilAsserted(() ->
-              assertThat(requestedVariantRuns(worker, left)).startsWith(false, true, false));
+          .untilAsserted(
+              () -> assertThat(requestedVariantRuns(worker, left)).startsWith(false, true, false));
       assertThat(upload.isDone()).as("the store has answered").isFalse();
       playback.finishStoring();
     }
@@ -163,13 +162,7 @@ class JobAttemptDescriptionTest {
         Named.of(
             "the job attempt fails",
             (worker, job) -> reportFailed(worker, job, JOB_ATTEMPT_FAILURE_TRANSCODE_FAILED)),
-        Named.of(
-            "the job attempt completes",
-            (worker, job) ->
-                worker.reportCompleted(
-                    JobAttemptCompleted.newBuilder()
-                        .setJobAttemptId(job.getJobAttemptId())
-                        .build())),
+        Named.of("the job attempt completes", FakeWorkerPlayback::reportCompleted),
         Named.of(
             "the worker stops the job attempt",
             (worker, job) -> worker.reportStopped(job.getJobAttemptId())));
@@ -258,6 +251,43 @@ class JobAttemptDescriptionTest {
       slowConnection.release();
       assertThat(seek.await(BOUND)).isInstanceOf(SegmentDelivery.Ready.class);
     }
+  }
+
+  // A worker reports on one thread, so a report that waited for another worker's connection would
+  // hold up every later one. The viewer's old report is news for the slow worker.
+  @ParameterizedTest(name = "{0}")
+  @MethodSource("reportsAboutARunningJobAttempt")
+  @DisplayName(
+      "Should accept a worker's report when a description for another worker waits for a slow"
+          + " connection")
+  void shouldAcceptAWorkersReportWhenADescriptionForAnotherWorkerWaitsForASlowConnection(
+      BiConsumer<ReportingWorker, VariantJob> report) throws Exception {
+    var slowConnection = new PausingTransport();
+    var playbackOnOtherThreads = FakeWorkerPlayback.describingOnOtherThreads();
+    var slow = playbackOnOtherThreads.connectDescribedWorker(1, slowConnection);
+    var session = playbackOnOtherThreads.playing480p(slow);
+    var left = startedJobs(slow).getLast();
+    var other = playbackOnOtherThreads.connectDescribedWorker(1);
+    try (var _ = playbackOnOtherThreads.requesting(session, "1080p/segment1.m4s")) {
+      playbackOnOtherThreads.report(session, 100, PlaybackState.PLAYING);
+      await()
+          .atMost(BOUND)
+          .untilAsserted(() -> assertThat(positionsOf(slow, left)).endsWith("advancing 100s"));
+      playbackOnOtherThreads.clock().advance(Duration.ofSeconds(30).plusMillis(1));
+      slowConnection.pauseAt(EstablishWorkerSessionResponse::hasDescribeJobAttempt);
+
+      BoundedTask.runWithin(BOUND, () -> report.accept(other, startedJobs(other).getLast()));
+
+      slowConnection.release();
+    }
+  }
+
+  private static List<Named<BiConsumer<ReportingWorker, VariantJob>>>
+      reportsAboutARunningJobAttempt() {
+    return List.of(
+        Named.of("the job attempt has started", FakeWorkerPlayback::reportStarted),
+        Named.of("the job attempt has advanced", FakeWorkerPlayback::reportProgress),
+        Named.of("the job attempt has completed", FakeWorkerPlayback::reportCompleted));
   }
 
   // A worker ignores revision 0, and applies only a revision higher than its last one.
