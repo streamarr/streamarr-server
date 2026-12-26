@@ -7,9 +7,12 @@ dispatches probe and transcode jobs over gRPC. FFmpeg runs in a standalone worke
 
 - **Naming a concept** — read `../streamarr-adr/CONTEXT.md` if present, otherwise fetch the
   [shared glossary](https://github.com/streamarr/streamarr-adr/blob/main/CONTEXT.md).
-  Follow its terms and _Avoid_ lists in code, tests, issues and PRs. Propose new or
-  refined terms by PR to `streamarr-adr`, with an ADR if the term settles a decision.
-  Never create a local glossary.
+  Use a glossary term when you mean that concept. Its _Avoid_ list names words that are
+  wrong **for that concept** only. Ordinary words such as `job`, `status` or `task` are
+  fine in their usual software meaning. Most classes need no glossary term. Prefer a plain,
+  common name, and if the glossary forces an odd one, propose changing the glossary.
+  Propose new or refined terms by PR to `streamarr-adr`, with an ADR if the term settles a
+  decision. Never create a local glossary.
 - **Changing a settled decision** — read the relevant
   [ADR](https://github.com/streamarr/streamarr-adr/tree/main/adr) first. Record decisions
   there using `adr/template.adoc` and the next repository-wide number.
