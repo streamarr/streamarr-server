@@ -375,6 +375,18 @@ class ProfileAdministrationServiceTest {
   }
 
   @Test
+  @DisplayName("Should answer unavailable when Household visibility cannot be decided")
+  void shouldAnswerUnavailableWhenHouseholdVisibilityCannotBeDecided() {
+    var identity = identity();
+    var command = create(household.getId(), "Kai");
+    authorization.decideUnitWith(
+        intent -> intent instanceof Intent.ViewHouseholdAdministration ? undecided() : denied());
+
+    assertThatThrownBy(() -> service.createProfile(identity, command))
+        .isInstanceOf(AuthorizationUnavailableException.class);
+  }
+
+  @Test
   @DisplayName(
       "Should translate every known creation constraint when the database rejects creation")
   void shouldTranslateEveryKnownCreationConstraintWhenDatabaseRejectsCreation() {
@@ -804,6 +816,29 @@ class ProfileAdministrationServiceTest {
   }
 
   @Test
+  @DisplayName("Should keep the PIN when visibility of the requiring Household cannot be decided")
+  void shouldKeepPinWhenVisibilityOfRequiringHouseholdCannotBeDecided() {
+    var adult =
+        profiles.save(
+            ProfileFixture.defaultProfileBuilder()
+                .householdId(household.getId())
+                .pinHash("hash")
+                .build());
+    var kid =
+        profiles.save(ProfileFixture.kidProfileBuilder().householdId(household.getId()).build());
+    shares.share(adult.getId(), household.getId(), false);
+    shares.share(kid.getId(), household.getId(), false);
+    authorization.decideUnitWith(
+        intent -> intent instanceof Intent.ViewHouseholdAdministration ? undecided() : allowed());
+    var identity = identity();
+    var profileId = adult.getId();
+
+    assertThatThrownBy(() -> service.removeProfilePin(identity, profileId))
+        .isInstanceOf(AuthorizationUnavailableException.class);
+    assertThat(profiles.findById(profileId).orElseThrow().getPinHash()).isEqualTo("hash");
+  }
+
+  @Test
   @DisplayName("Should remove the PIN when no Household's safety rule requires it")
   void shouldRemovePinWhenNoHouseholdSafetyRuleRequiresIt() {
     var adult =
@@ -1115,6 +1150,21 @@ class ProfileAdministrationServiceTest {
         .isInstanceOf(AuthorizationUnavailableException.class);
   }
 
+  @Test
+  @DisplayName("Should answer unavailable when Profile visibility cannot be decided")
+  void shouldAnswerUnavailableWhenProfileVisibilityCannotBeDecided() {
+    var profile =
+        profiles.save(
+            ProfileFixture.defaultProfileBuilder().householdId(household.getId()).build());
+    authorization.decideUnitWith(
+        intent -> intent instanceof Intent.ViewProfileAdministration ? undecided() : denied());
+    var identity = identity();
+    var profileId = profile.getId();
+
+    assertThatThrownBy(() -> service.renameProfile(identity, profileId, "Kai"))
+        .isInstanceOf(AuthorizationUnavailableException.class);
+  }
+
   private Object creationRejectionFor(String constraint) {
     var failingProfiles =
         new ConstraintFailingProfileRepository(shares, constraint, ConstraintOperation.CREATE);
@@ -1179,6 +1229,10 @@ class ProfileAdministrationServiceTest {
 
   private static Decision<AuthorizationUnit> denied() {
     return new Decision.Denied<>(Decision.DenialReason.POLICY);
+  }
+
+  private static Decision<AuthorizationUnit> undecided() {
+    return new Decision.Failed<>(Decision.FailureCause.ENGINE_FAILURE);
   }
 
   private static DataIntegrityViolationException violation(String constraint) {

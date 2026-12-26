@@ -67,6 +67,7 @@ import com.streamarr.server.services.auth.ProfilePinVerifier;
 import com.streamarr.server.services.auth.architecturefixture.RequestServiceThreads;
 import com.streamarr.server.services.authorization.AuthorizationDecider;
 import com.streamarr.server.services.authorization.AuthorizationService;
+import com.streamarr.server.services.authorization.Decision;
 import com.streamarr.server.services.authorization.DirectAuthorizationDeciderFixture;
 import com.streamarr.server.services.authorization.SecurityContextAuthorizationService;
 import com.streamarr.server.services.library.MovieFileProcessor;
@@ -562,6 +563,43 @@ class ArchitectureTest {
           .dependOnClassesThat()
           .resideInAPackage("..services.identity..")
           .as("services.authorization decides; it never calls the identity workflows above it");
+
+  // An instanceof test for Allowed reads a decision that could not be made as a refusal. A switch
+  // names all three decisions, and isAllowed throws when there is none.
+  @ArchTest
+  static final ArchRule onlyAuthorizationMayTestForAnAllowedDecision =
+      noClasses()
+          .that()
+          .resideOutsideOfPackage("..services.authorization..")
+          .should(
+              have(
+                  DescribedPredicate.describe(
+                      "an instanceof test for Decision.Allowed",
+                      candidate ->
+                          candidate.getInstanceofChecks().stream()
+                              .anyMatch(check ->
+                                  check.getRawType().isEquivalentTo(Decision.Allowed.class)))))
+          .as("Only services.authorization may test a decision with instanceof Decision.Allowed");
+
+  @Test
+  @DisplayName(
+      "Should reject an instanceof test for Allowed when a class outside authorization has it")
+  void shouldRejectInstanceofTestForAllowedWhenClassOutsideAuthorizationHasIt() {
+    var outsideAuthorization =
+        new ClassFileImporter().importClasses(MissingDecisionReadAsRefusal.class);
+
+    assertThatThrownBy(
+            () -> onlyAuthorizationMayTestForAnAllowedDecision.check(outsideAuthorization))
+        .isInstanceOf(AssertionError.class)
+        .hasMessageContaining(MissingDecisionReadAsRefusal.class.getName());
+  }
+
+  private record MissingDecisionReadAsRefusal(Decision<?> decision) {
+
+    boolean allowed() {
+      return decision instanceof Decision.Allowed<?>;
+    }
+  }
 
   // Actions, checks, slices, and contributors stay inside the engine package so no caller can
   // name a Cedar action or supply its own authority facts.

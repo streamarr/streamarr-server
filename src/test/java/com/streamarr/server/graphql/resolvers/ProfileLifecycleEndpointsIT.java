@@ -12,11 +12,15 @@ import com.streamarr.server.fixtures.ProfileFixture;
 import com.streamarr.server.repositories.auth.ProfileHouseholdShareRepository;
 import com.streamarr.server.repositories.auth.ProfileManagerRepository;
 import com.streamarr.server.repositories.auth.ProfileRepository;
+import java.util.ArrayList;
+import java.util.List;
+import java.util.UUID;
 import java.util.stream.Stream;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.Arguments;
 import org.junit.jupiter.params.provider.MethodSource;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.transaction.support.TransactionTemplate;
@@ -135,6 +139,45 @@ class ProfileLifecycleEndpointsIT extends IdentityLifecycleEndpointTestSupport {
                 .value(orphan.getId().toString()))
         .andExpect(jsonPath("$.data.administrativelyDeleteProfile.userErrors").isEmpty());
     assertThat(profileRepository.findById(orphan.getId())).isEmpty();
+  }
+
+  @ParameterizedTest(name = "Should hide whether the Profile exists when {0} is refused")
+  @MethodSource("profileLifecycleOperations")
+  @DisplayName("Should hide whether a Profile exists when a Profile lifecycle mutation is refused")
+  void shouldHideWhetherProfileExistsWhenProfileLifecycleMutationIsRefused(
+      String operation, String mutationTemplate) throws Exception {
+    var bearer = authTestSupport.accountBearer(host);
+    var answers = new ArrayList<String>();
+    for (var profileId : List.of(admin.profile().getId(), UUID.randomUUID())) {
+      answers.add(
+          graphql(
+                  bearer,
+                  mutationTemplate.formatted(
+                      profileId, host.household().getId(), host.account().getId()))
+              .andExpect(status().isOk())
+              .andExpect(
+                  jsonPath("$.data.%s.userErrors[0].__typename".formatted(operation))
+                      .value("ProfileNotFoundError"))
+              .andReturn()
+              .getResponse()
+              .getContentAsString());
+    }
+
+    assertThat(answers.getLast()).isEqualTo(answers.getFirst());
+  }
+
+  static Stream<Arguments> profileLifecycleOperations() {
+    return Stream.of(
+        Arguments.of(
+            "transferProfile",
+            lifecycleMutation(
+                "transferProfile(input: {profileId: \"%1$s\", destinationHouseholdId: \"%2$s\", profileManagerAccountId: \"%3$s\"})",
+                "profile")),
+        Arguments.of(
+            "administrativelyDeleteProfile",
+            lifecycleMutation(
+                "administrativelyDeleteProfile(input: {profileId: \"%1$s\", reason: \"abuse report\"})",
+                "profileId")));
   }
 
   @ParameterizedTest(name = "Should return an input error when {0} is malformed")

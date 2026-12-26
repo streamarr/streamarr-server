@@ -279,8 +279,8 @@ public class DeviceAdministrationService {
   }
 
   private boolean mayViewDevices(AuthenticatedIdentity identity, UUID householdId) {
-    return authorizationService.decide(identity, new Intent.ViewDeviceAdministration(householdId))
-        instanceof Decision.Allowed<AuthorizationUnit>;
+    return authorizationService.isAllowed(
+        identity, new Intent.ViewDeviceAdministration(householdId));
   }
 
   private boolean mayReadDevices(AuthenticatedIdentity identity, Intent.UnitIntent intent) {
