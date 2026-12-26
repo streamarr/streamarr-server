@@ -2,9 +2,11 @@ package com.streamarr.server.graphql.subscriptions;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
+import com.streamarr.identity.v1.Passport;
 import com.streamarr.profile.v1.ManagerInvitationChanged;
 import com.streamarr.profile.v1.ManagerInvitationReaders;
 import com.streamarr.profile.v1.ProfileEvent;
+import com.streamarr.profile.v1.ProfileManagerChanged;
 import com.streamarr.server.domain.auth.ChangedManagerInvitation;
 import com.streamarr.server.domain.auth.ManagerInvitationAction;
 import com.streamarr.server.domain.auth.ProfileManagerInvitationStatus;
@@ -63,6 +65,7 @@ class ProfileManagersEventBridgeIT extends AbstractManagerListsIntegrationTest {
 
   @Autowired private KeyedSubscriptionBroadcaster<UUID, WaitingInvitationChange> invitationChanges;
 
+  @Autowired private ServerInstance serverInstance;
   @Autowired private ApplicationEventPublisher events;
   @Autowired private TransactionTemplate transactions;
 
@@ -141,6 +144,26 @@ class ProfileManagersEventBridgeIT extends AbstractManagerListsIntegrationTest {
         .isEqualTo(new ProfileManagerChangedEvent(alex.getId(), noah.account().getId()));
     assertThat(receivedInvitations.take()).as("the invitation sent").isEqualTo(changed);
     assertThat(receivedInvitations.take()).as("the invitation withdrawn").isEqualTo(changed);
+  }
+
+  @Test
+  @DisplayName("Should name the Account and the Profile in a Passport when a manager changes")
+  void shouldNameTheAccountAndTheProfileInAPassportWhenAManagerChanges()
+      throws InterruptedException {
+    var published = NatsTraffic.listen(otherProcess, PROFILE_EVENTS, ProfileEvent.parser());
+
+    stopManaging(noah);
+
+    var passport =
+        Passport.newBuilder()
+            .setAccountId(noah.account().getId().toString())
+            .setProfileId(alex.getId().toString());
+    var named =
+        ProfileEvent.newBuilder()
+            .setServerInstanceId(serverInstance.id().toString())
+            .setProfileManagerChanged(ProfileManagerChanged.newBuilder().setPassport(passport))
+            .build();
+    assertThat(published.through(named)).endsWith(named);
   }
 
   @Test
