@@ -2,8 +2,10 @@ package com.streamarr.server.services.streaming.remote;
 
 import com.streamarr.server.domain.streaming.ExecutionTargetId;
 import com.streamarr.server.domain.streaming.StreamSessionRegistration;
+import com.streamarr.server.services.streaming.VariantRequirements;
 import com.streamarr.server.services.streaming.remote.variant.RemoteTranscodeExecutor;
 import java.util.Optional;
+import java.util.Set;
 import java.util.UUID;
 import java.util.concurrent.atomic.AtomicReference;
 
@@ -11,6 +13,8 @@ import java.util.concurrent.atomic.AtomicReference;
 final class SteeredTranscodeExecutor extends ForwardingTranscodeExecutor {
 
   private final AtomicReference<Countdown> looksForAStopToMakeRoom = new AtomicReference<>();
+
+  private final AtomicReference<Runnable> afterTheNextLookForWorkers = new AtomicReference<>();
 
   SteeredTranscodeExecutor(RemoteTranscodeExecutor delegate) {
     super(delegate);
@@ -26,6 +30,18 @@ final class SteeredTranscodeExecutor extends ForwardingTranscodeExecutor {
   /** Runs once, right after the answer to that many more looks for a stop that made room. */
   void afterLookingForAStopToMakeRoom(int times, Runnable callback) {
     looksForAStopToMakeRoom.set(new Countdown(times, callback));
+  }
+
+  /** Runs once, right after the next answer to which workers can run a variant. */
+  void afterTheNextLookForWorkers(Runnable callback) {
+    afterTheNextLookForWorkers.set(callback);
+  }
+
+  @Override
+  public Set<ExecutionTargetId> executionTargets(VariantRequirements requirements) {
+    var targets = super.executionTargets(requirements);
+    Optional.ofNullable(afterTheNextLookForWorkers.getAndSet(null)).ifPresent(Runnable::run);
+    return targets;
   }
 
   @Override

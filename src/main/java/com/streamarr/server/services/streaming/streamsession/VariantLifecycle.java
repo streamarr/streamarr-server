@@ -435,14 +435,15 @@ abstract sealed class VariantLifecycle permits CopyVariantLifecycle, EncodeVaria
 
     var index = media.requestedIndex(request.segment().segmentName(), request.latest());
     var requirements = VariantDispatcher.requirements(media.session(), media.label());
+    var observed = dispatch.shortage(requirements);
     // A job slot can have become free since the refusal.
-    if (!dispatch.shortage(requirements).any()
-        && startOnDemand(media, request.segment(), index).isEmpty()) {
+    if (!observed.any() && startOnDemand(media, request.segment(), index).isEmpty()) {
       return true;
     }
 
-    var fullWorkers = dispatch.shortage(requirements).usableTargets();
-    for (var worker : dispatch.workersThatMakeRoom(fullWorkers)) {
+    // A slot that becomes free now changes nothing: its worker still takes the start.
+    var shortage = observed.any() ? observed : dispatch.shortage(requirements);
+    for (var worker : dispatch.workersThatMakeRoom(shortage.usableTargets())) {
       if (startMakingRoomOn(worker, media, index).isEmpty()) {
         waitForRoom.refused(clock.instant());
         positionedBy = request.segment();

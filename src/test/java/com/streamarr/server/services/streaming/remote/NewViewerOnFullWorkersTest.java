@@ -274,6 +274,30 @@ class NewViewerOnFullWorkersTest {
   }
 
   @Test
+  @DisplayName(
+      "Should ask the worker that was full when its place becomes free while the server looks for"
+          + " full workers")
+  void shouldAskTheWorkerThatWasFullWhenItsPlaceBecomesFreeWhileTheServerLooks() throws Exception {
+    var worker = playback.connectDescribedWorker(1);
+    var starts = new StartedJobAttempts(worker);
+    playback.watching480p();
+    var other = starts.next();
+    var freed =
+        steering(playback.wakes())
+            .beforeEachTake(() ->
+                playback
+                    .transcodeExecutor()
+                    .afterTheNextLookForWorkers(() -> worker.reportStopped(other.jobAttemptId())))
+            .build();
+
+    try (var start = new NewViewers(playback, freed).start()) {
+      starts.next().reportStarted();
+
+      accepted(start.await(BOUND));
+    }
+  }
+
+  @Test
   @DisplayName("Should end the start when the viewer closes the playback session")
   void shouldEndTheStartWhenTheViewerClosesThePlaybackSession() {
     var starts = new StartedJobAttempts(playback.connectDescribedWorker(1));
