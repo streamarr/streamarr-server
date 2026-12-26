@@ -67,8 +67,16 @@ class LateUploadDuringStreamSessionEndTest {
         leaving.disconnect();
         BoundedTask.runWithin(
             BOUND, () -> sessions.stopStreamSessionAndForgetFailures(reg(streamSessionId)));
+        assertThat(stopped.commands().getLast().getStopVariant().getJobAttemptId())
+            .isEqualTo(stoppedJob.getJobAttemptId());
+        assertThat(
+                sessions.isRunning(reg(streamSessionId), stoppedJob.getVariant().getVariantLabel()))
+            .isFalse();
         stoppedStore.releasePublication();
-        assertThat(stoppedUpload).succeedsWithin(BOUND);
+        assertThat(stoppedUpload)
+            .succeedsWithin(BOUND)
+            .extracting(Status::getCode)
+            .isEqualTo(Status.Code.OK);
         lateStore.deleteSegmentsOf(reg(streamSessionId));
 
         lateStore.releasePublication();

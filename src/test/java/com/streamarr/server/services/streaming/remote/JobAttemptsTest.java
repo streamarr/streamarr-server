@@ -168,6 +168,8 @@ class JobAttemptsTest {
           .isTrue();
       publishing.assertStopped();
     });
+
+    publishing.assertStopped();
   }
 
   @Test
@@ -182,10 +184,30 @@ class JobAttemptsTest {
 
     publishing.publishWhile(() -> {
       publishing.worker().reportFailed(failed);
-
-      assertThat(publishing.isRunning()).isFalse();
-      assertThat(publishing.sessions().availableSlots(SOURCE_NAMESPACE_ID)).isOne();
+      publishing.assertEnded();
     });
+
+    publishing.assertEnded();
+  }
+
+  @Test
+  @DisplayName(
+      "Should end a job attempt before its publication ends when its worker reports it completed"
+          + " during it")
+  void shouldEndAJobAttemptBeforeItsPublicationEndsWhenItsWorkerReportsItCompletedDuringIt()
+      throws Exception {
+    var publishing = PublishingAttempt.dispatch();
+    var completed =
+        JobAttemptCompleted.newBuilder()
+            .setJobAttemptId(publishing.job().getJobAttemptId())
+            .build();
+
+    publishing.publishWhile(() -> {
+      publishing.worker().reportCompleted(completed);
+      publishing.assertEnded();
+    });
+
+    publishing.assertEnded();
   }
 
   @Test
@@ -198,9 +220,10 @@ class JobAttemptsTest {
 
     publishing.publishWhile(() -> {
       publishing.sessions().stopStreamSessionAndForgetFailures(reg(publishing.stream()));
-
       publishing.assertStopped();
     });
+
+    publishing.assertStopped();
   }
 
   enum EndDuringThePublication {
@@ -564,14 +587,15 @@ class JobAttemptsTest {
       return fromProto(job.getJobAttemptId());
     }
 
-    private boolean isRunning() {
-      return sessions.isRunning(reg(stream()), "720p");
-    }
-
     private void assertStopped() {
       assertThat(responses.getLast().getStopVariant().getJobAttemptId())
           .isEqualTo(job.getJobAttemptId());
-      assertThat(isRunning()).isFalse();
+      assertEnded();
+    }
+
+    private void assertEnded() {
+      assertThat(sessions.isRunning(reg(stream()), "720p")).isFalse();
+      assertThat(sessions.availableSlots(SOURCE_NAMESPACE_ID)).isOne();
     }
 
     private void publishWhile(BoundedTask.Action action) throws Exception {

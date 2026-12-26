@@ -257,9 +257,9 @@ class HoldBackIT {
 
   @Test
   @DisplayName(
-      "Should deliver a stored media segment whose request releases a hold, and then stop the job"
-          + " attempt, while another upload of the same worker is being published")
-  void shouldDeliverAStoredMediaSegmentWhoseRequestReleasesAHoldWhileAnotherUploadIsBeingPublished()
+      "Should deliver a stored media segment, release the hold and stop the job attempt when"
+          + " another upload of the same worker is being stored")
+  void shouldDeliverASegmentReleaseTheHoldAndStopTheJobAttemptWhenAnotherUploadIsBeingStored()
       throws Exception {
     var worker = registerWorker();
     var playing = startPlaying(worker);
@@ -273,11 +273,12 @@ class HoldBackIT {
 
   @Test
   @DisplayName(
-      "Should deliver a stored media segment of a job attempt that is held back and yields to a"
-          + " seek, and then stop that job attempt, while another upload of the same worker is"
-          + " being published")
-  void shouldDeliverAStoredMediaSegmentOfAJobAttemptThatIsHeldBackAndYieldsToASeek()
-      throws Exception {
+      "Should deliver a stored media segment, release the hold and stop the job attempt when that"
+          + " job attempt also yields to a seek and another upload of the same worker is being"
+          + " stored")
+  void
+      shouldDeliverASegmentReleaseTheHoldAndStopTheJobAttemptWhenItYieldsToASeekDuringAnotherUpload()
+          throws Exception {
     var worker = registerWorker();
     var playing = startPlaying(worker);
     registry.updatePlaybackState(

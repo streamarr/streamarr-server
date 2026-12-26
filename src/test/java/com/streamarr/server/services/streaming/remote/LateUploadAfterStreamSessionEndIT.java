@@ -198,6 +198,7 @@ class LateUploadAfterStreamSessionEndIT {
     BoundedTask.runWithin(
         Duration.ofSeconds(2),
         () -> streamingService.endStreamSession(registry.registrationOf(sessionId)));
+    assertThat(streamingService.findSession(sessionId)).isEmpty();
 
     segmentStore.releasePublication();
 

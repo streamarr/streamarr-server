@@ -166,6 +166,7 @@ class StopDuringSegmentPublicationTest {
 
     try (var upload = startUploadThatStaysInTheStore(leaving)) {
       BoundedTask.runWithin(BOUND, () -> streaming.endStreamSession(leaving.registration()));
+      assertThat(stopsSentTo(worker)).isOne();
       BoundedTask.runWithin(BOUND, () -> startStreamSession(UUID.randomUUID()));
 
       assertThat(startedJobs(worker)).hasSize(2);
