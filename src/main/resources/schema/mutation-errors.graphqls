@@ -200,6 +200,7 @@ type DisplayNameRequiredError implements InputMutationError & MutationError {
     inputPath: [String!]!
 }
 
+"The name is blank or longer than 100 characters."
 type HouseholdNameRequiredError implements InputMutationError & MutationError {
     message: String!
     inputPath: [String!]!

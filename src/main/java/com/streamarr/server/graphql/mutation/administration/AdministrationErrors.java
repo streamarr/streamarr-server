@@ -121,7 +121,8 @@ public final class AdministrationErrors {
   }
 
   private static HouseholdNameRequiredError householdNameRequired() {
-    return new HouseholdNameRequiredError("Enter a household name.", InputPath.of(NAME));
+    return new HouseholdNameRequiredError(
+        "Enter a household name of at most 100 characters.", InputPath.of(NAME));
   }
 
   private static InvalidIdError invalidId(String inputName) {

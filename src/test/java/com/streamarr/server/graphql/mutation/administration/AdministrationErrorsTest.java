@@ -36,7 +36,8 @@ class AdministrationErrorsTest {
       new DisplayNameRequiredError(
           "Enter a display name of at most 100 characters.", List.of("displayName"));
   private static final HouseholdNameRequiredError HOUSEHOLD_NAME_REQUIRED =
-      new HouseholdNameRequiredError("Enter a household name.", List.of("name"));
+      new HouseholdNameRequiredError(
+          "Enter a household name of at most 100 characters.", List.of("name"));
   private static final HouseholdNotFoundError HOUSEHOLD_NOT_FOUND =
       new HouseholdNotFoundError("No such Household.", List.of("householdId"));
 
