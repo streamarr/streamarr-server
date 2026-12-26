@@ -4,7 +4,7 @@ import com.google.protobuf.Message;
 import com.google.protobuf.Parser;
 import com.streamarr.artwork.v1.ArtworkEvent;
 import com.streamarr.instances.v1.ActiveStreamsSnapshotProto.ActiveStreamsSnapshot;
-import com.streamarr.instances.v1.PlaybackSessionEndRequested;
+import com.streamarr.instances.v1.PlaybackSessionEndProto.PlaybackSessionEndRequested;
 import com.streamarr.library.v1.LibraryEvent;
 import com.streamarr.librarywatcher.v1.FileChange;
 import com.streamarr.librarywatcher.v1.LibraryListReply;

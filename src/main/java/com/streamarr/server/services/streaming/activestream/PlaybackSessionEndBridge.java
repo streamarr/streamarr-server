@@ -1,6 +1,6 @@
 package com.streamarr.server.services.streaming.activestream;
 
-import com.streamarr.instances.v1.PlaybackSessionEndRequested;
+import com.streamarr.instances.v1.PlaybackSessionEndProto.PlaybackSessionEndRequested;
 import com.streamarr.server.services.nats.ConditionalOnNats;
 import com.streamarr.server.services.nats.NatsMessaging;
 import com.streamarr.server.services.nats.NatsSubject;

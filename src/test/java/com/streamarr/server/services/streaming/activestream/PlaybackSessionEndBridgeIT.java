@@ -10,7 +10,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.awaitility.Awaitility.await;
 
-import com.streamarr.instances.v1.PlaybackSessionEndRequested;
+import com.streamarr.instances.v1.PlaybackSessionEndProto.PlaybackSessionEndRequested;
 import com.streamarr.server.exceptions.ServerInstanceUnreachableException;
 import com.streamarr.server.fakes.FakeAuthorizationService;
 import com.streamarr.server.fakes.FakeCreatingStreamingService;
