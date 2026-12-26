@@ -456,18 +456,23 @@ public class ProducerLifecycleService {
   }
 
   /**
-   * Lets the next media-segment request stop the variant that an earlier playlist started, because
-   * the playlist served now lists the first-listed variant and needs no other one (ADR 0089).
+   * The playlist served now lists the first-listed variant. So the next media-segment request may
+   * stop the variant that the server started for an earlier playlist. When that one has no running
+   * job attempt, the first-listed variant is the one that may ask for room (ADR 0089).
    */
-  void endPlaylistPlaceWithTheNextMediaRequest(StreamSessionRegistration registration) {
-    if (switchesOf(registration).flatMap(VariantSwitches::playlistPlaceHolder).isEmpty()) {
+  void endPlaylistPlaceOnceUnused(StreamSessionRegistration registration) {
+    if (switchesOf(registration).flatMap(VariantSwitches::startedForThePlaylist).isEmpty()) {
       return;
     }
 
     withSessionVariants(
         registration,
         lookup -> {
-          lookup.find().ifPresent(SessionVariants::endPlaylistPlaceWithTheNextMediaRequest);
+          runtimeRegistry
+              .find(registration)
+              .map(session -> media.of(session, VariantMedia.firstListed(session)))
+              .ifPresent(firstListed ->
+                  lookup.find().ifPresent(owner -> owner.endPlaylistPlaceOnceUnused(firstListed)));
           return null;
         });
   }

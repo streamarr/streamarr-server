@@ -8,6 +8,7 @@ import static com.streamarr.server.fixtures.StreamSessionFixture.defaultSessionB
 import static com.streamarr.server.fixtures.StreamSessionFixture.firstListedVariant;
 import static com.streamarr.server.services.streaming.remote.LiveWorkerConnectionRegistryFixture.registration;
 import static com.streamarr.server.services.streaming.remote.protocol.ProtoUuid.fromProto;
+import static com.streamarr.transcode.v1.AudioFeature.AUDIO_FEATURE_RENDITIONS;
 import static com.streamarr.transcode.v1.VideoCodecFamily.VIDEO_CODEC_FAMILY_H264;
 import static org.assertj.core.api.Assertions.assertThat;
 
@@ -220,9 +221,10 @@ final class FakeWorkerPlayback {
   }
 
   private static WorkerRegistration workerWithoutSupport(int slots) {
-    return registration(UUID.randomUUID(), SOFTWARE_ENCODER).toBuilder()
-        .setAvailableSlots(slots)
-        .build();
+    var registration =
+        registration(UUID.randomUUID(), SOFTWARE_ENCODER).toBuilder().setAvailableSlots(slots);
+    registration.getCapabilitiesBuilder().addAudioFeatures(AUDIO_FEATURE_RENDITIONS);
+    return registration.build();
   }
 
   /** A streaming service on these workers. The caller adds its media files and their probes. */
@@ -306,6 +308,15 @@ final class FakeWorkerPlayback {
         requestWaits.start(() ->
             rig.coordinator()
                 .deliverAudioRendition(session.getRegistration(), streamIndex, segmentName)));
+  }
+
+  /** A request for an audio rendition of the stream, which its playlist lists. */
+  BoundedTask<SegmentDelivery> startAudioRequest(
+      StreamSession session, int streamIndex, String segmentName) {
+    assertThat(session.getTranscodeDecision().deliversAudioRendition(streamIndex)).isTrue();
+    return requestWaits.start(() ->
+        rig.coordinator()
+            .deliverAudioRendition(session.getRegistration(), streamIndex, segmentName));
   }
 
   /** Returns once the request has looked for its segment and waits for it. */

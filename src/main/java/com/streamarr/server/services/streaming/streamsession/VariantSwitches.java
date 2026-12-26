@@ -95,6 +95,11 @@ final class VariantSwitches {
             playlistPlace.set(new PlaylistPlace(place.started(), place.vacant(), PlaceEnd.NEXT)));
   }
 
+  /** The first-listed variant is again the one that the stream session starts with. */
+  void endPlaylistPlace() {
+    playlistPlace.set(null);
+  }
+
   boolean plays(String label) {
     return selection().flatMap(VariantSwitchState::playingLabel).filter(label::equals).isPresent();
   }
@@ -104,7 +109,7 @@ final class VariantSwitches {
   boolean requested(SegmentRequest request) {
     var place = playlistPlace.get();
     if (place != null && (place.end() == PlaceEnd.NEXT || !plays(request.variantLabel()))) {
-      playlistPlace.set(null);
+      endPlaylistPlace();
     }
 
     var next =

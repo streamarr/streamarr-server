@@ -207,8 +207,17 @@ final class SessionVariants {
     return true;
   }
 
-  void endPlaylistPlaceWithTheNextMediaRequest() {
-    switches.endPlaylistPlaceWithTheNextMediaRequest();
+  /**
+   * A playlist that lists the first-listed variant needs no other one. A variant that runs for an
+   * earlier playlist keeps its place until the next media-segment request (ADR 0089).
+   */
+  void endPlaylistPlaceOnceUnused(VariantMedia firstListed) {
+    var started = switches.startedForThePlaylist().map(firstListed::sibling);
+    if (started.filter(this::runs).isPresent()) {
+      switches.endPlaylistPlaceWithTheNextMediaRequest();
+    } else {
+      switches.endPlaylistPlace();
+    }
   }
 
   // Recovery replaces a job attempt for a request of its variant. A variant that stays suspended
