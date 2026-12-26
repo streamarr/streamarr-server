@@ -22,7 +22,8 @@ public final class CredentialErrors {
           new EmailAlreadyUsedError(
               "An Account already uses that email; transfer it instead.", RECIPIENT_EMAIL_PATH);
       case CredentialRejections.ProfileNameRequired _ ->
-          new ProfileNameRequiredError("Enter a profile name.", InputPath.of("profileName"));
+          new ProfileNameRequiredError(
+              "Enter a profile name of at most 100 characters.", InputPath.of("profileName"));
       case CredentialRejections.ProfileNameTaken _ ->
           new ProfileNameTakenError(
               "A Profile with that name is already available in the Household.",

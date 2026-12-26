@@ -406,6 +406,12 @@ class CredentialIssuanceServiceTest {
             rejectionOf(
                 service.issueAccountInvitation(
                     authorization.currentIdentity(),
+                    command().toBuilder().profileName("K".repeat(101)).build())))
+        .isInstanceOf(CredentialRejections.ProfileNameRequired.class);
+    assertThat(
+            rejectionOf(
+                service.issueAccountInvitation(
+                    authorization.currentIdentity(),
                     command().toBuilder().recipientEmail(resident.getEmail()).build())))
         .isInstanceOf(CredentialRejections.EmailAlreadyUsed.class);
     assertThat(

@@ -152,7 +152,8 @@ public final class ProfileErrors {
   }
 
   private static ProfileNameRequiredError nameRequired() {
-    return new ProfileNameRequiredError("Enter a profile name.", InputPath.of(NAME));
+    return new ProfileNameRequiredError(
+        "Enter a profile name of at most 100 characters.", InputPath.of(NAME));
   }
 
   private static ProfileNameTakenError nameTaken() {
