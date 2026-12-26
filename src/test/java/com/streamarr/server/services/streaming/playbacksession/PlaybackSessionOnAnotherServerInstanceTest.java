@@ -12,6 +12,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 import com.streamarr.server.domain.streaming.CompatibleBase;
 import com.streamarr.server.domain.streaming.ExecutionTargetId;
 import com.streamarr.server.domain.streaming.MediaProbe;
+import com.streamarr.server.domain.streaming.StreamDelivery;
 import com.streamarr.server.domain.streaming.StreamingOptions;
 import com.streamarr.server.domain.streaming.UploadBudgetCause;
 import com.streamarr.server.domain.streaming.UploadBudgetUse;
@@ -96,6 +97,7 @@ class PlaybackSessionOnAnotherServerInstanceTest {
     storeTheSource(hevc(CompatibleBase.PQ));
     var original = choosing(VideoQuality.ORIGINAL);
     var copy = accepted(first.getPlayback().start(original));
+    assertThatItCopies(copy);
     var encode = first.rejectCurrentFormatAttempt(copy, original);
 
     var moved = startOnTheSecondInstance(encode, original);
@@ -118,8 +120,9 @@ class PlaybackSessionOnAnotherServerInstanceTest {
     var original = choosing(VideoQuality.ORIGINAL);
     var started = accepted(first.getPlayback().start(original));
     var burnedIn = first.switchSubtitle(started, original, OptionalInt.of(0));
+    assertThat(sessionOf(burnedIn).getTranscodeDecision().burnedInSubtitle()).isPresent();
     var off = first.switchSubtitle(burnedIn, original, OptionalInt.empty());
-    assertThat(sessionOf(off).getTranscodeDecision().transcodeMode().copiesVideo()).isTrue();
+    assertThatItCopies(off);
 
     var moved = startOnTheSecondInstance(off, original);
 
@@ -191,6 +194,12 @@ class PlaybackSessionOnAnotherServerInstanceTest {
     }
 
     throw new AssertionError("Expected a ready format attempt: " + playing.currentFormatAttempt());
+  }
+
+  private static void assertThatItCopies(PlaybackSessionSnapshot playing) {
+    var session = sessionOf(playing);
+    assertThat(session.getDelivery()).isEqualTo(StreamDelivery.HLS);
+    assertThat(session.getTranscodeDecision().transcodeMode().copiesVideo()).isTrue();
   }
 
   private static AuthenticatedIdentity playbackIdentityOf(
