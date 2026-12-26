@@ -32,7 +32,8 @@ class FakeTranscodeExecutorTest {
 
     executor.stopAndForgetFailures(ended);
 
-    assertThat(executor.terminalFailure(restarted)).contains(TranscodeFailure.OUTPUT_MISMATCH);
+    assertThat(executor.terminalFailure(restarted, VARIANT))
+        .contains(TranscodeFailure.OUTPUT_MISMATCH);
     assertThat(executor.hasHardwareEncoderFailed(restarted, VARIANT)).isTrue();
   }
 
@@ -42,7 +43,7 @@ class FakeTranscodeExecutorTest {
     executor.failTerminally(ended, TranscodeFailure.OUTPUT_MISMATCH);
     executor.failHardwareEncoder(ended, VARIANT);
 
-    assertThat(executor.terminalFailure(restarted)).isEmpty();
+    assertThat(executor.terminalFailure(restarted, VARIANT)).isEmpty();
     assertThat(executor.hasHardwareEncoderFailed(restarted, VARIANT)).isFalse();
   }
 }

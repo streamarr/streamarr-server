@@ -13,6 +13,7 @@ import com.streamarr.server.domain.streaming.EncodeFormat;
 import com.streamarr.server.domain.streaming.EncoderInventory;
 import com.streamarr.server.domain.streaming.Fraction;
 import com.streamarr.server.domain.streaming.KeyframePositions;
+import com.streamarr.server.domain.streaming.LowerVariantEncode;
 import com.streamarr.server.domain.streaming.MediaProbe;
 import com.streamarr.server.domain.streaming.PlaybackAuthority;
 import com.streamarr.server.domain.streaming.QualityVariant;
@@ -195,30 +196,53 @@ final class StreamSessionReplay {
                     audio.decision(),
                     streamOf(probe, hls.audioStreamIndex().orElseThrow())))
             .orElseGet(AudioDecision::none);
-    return TranscodeDecision.builder()
-        .transcodeMode(hls.transcodeMode())
+    var decision =
+        TranscodeDecision.builder()
+            .transcodeMode(hls.transcodeMode())
+            .audioDecision(sessionAudio)
+            .subtitleDecision(SubtitleDecision.exclude())
+            .videoSource(probe.videoPlaybackFacts())
+            .videoBitstreamRewrites(video.bitstreamRewrites())
+            .videoDolbyVisionOutput(
+                video
+                    .dolbyVisionOutput()
+                    .map(output -> new DolbyVisionOutput(output.profile(), output.level())))
+            .audioStreamIndex(hls.audioStreamIndex())
+            .assumedSourceMatrix(probe.assumedSourceMatrix())
+            .audioDelivery(audioDeliveryOf(hls, probe))
+            .burnedInSubtitle(
+                hls.burnedInSubtitle()
+                    .map(burnedIn ->
+                        new BurnedInSubtitle(burnedIn.streamIndex(), burnedIn.format())));
+    return withTheLaddersEncode(decision, hls, probe);
+  }
+
+  // A copy's ladder runs the encode of its lower variants (ADR 0050).
+  private static TranscodeDecision withTheLaddersEncode(
+      TranscodeDecision.TranscodeDecisionBuilder decision,
+      SignedDecisions.Hls hls,
+      MediaProbe probe) {
+    var video = hls.video();
+    var format = new EncodeFormat(video.encodeRange(), video.encodeBitDepth());
+    if (hls.transcodeMode().copiesVideo()) {
+      return decision
+          .videoCodecFamily(probe.videoCodec())
+          .lowerVariantEncode(
+              video
+                  .encodeCodecProfile()
+                  .map(profile -> new LowerVariantEncode(profile, format, video.softwareEncoder())))
+          .build();
+    }
+
+    return decision
         .videoCodecFamily(
             video
                 .encodeCodecProfile()
                 .map(EncodeCodecProfile::codecFamilyName)
                 .orElse(probe.videoCodec()))
         .encodeCodecProfile(video.encodeCodecProfile())
-        .audioDecision(sessionAudio)
-        .subtitleDecision(SubtitleDecision.exclude())
-        .videoSource(probe.videoPlaybackFacts())
-        .videoBitstreamRewrites(video.bitstreamRewrites())
-        .videoDolbyVisionOutput(
-            video
-                .dolbyVisionOutput()
-                .map(output -> new DolbyVisionOutput(output.profile(), output.level())))
-        .audioStreamIndex(hls.audioStreamIndex())
+        .videoEncodeFormat(format)
         .softwareEncoder(video.softwareEncoder())
-        .videoEncodeFormat(new EncodeFormat(video.encodeRange(), video.encodeBitDepth()))
-        .assumedSourceMatrix(probe.assumedSourceMatrix())
-        .audioDelivery(audioDeliveryOf(hls, probe))
-        .burnedInSubtitle(
-            hls.burnedInSubtitle()
-                .map(burnedIn -> new BurnedInSubtitle(burnedIn.streamIndex(), burnedIn.format())))
         .build();
   }
 
@@ -285,8 +309,8 @@ final class StreamSessionReplay {
         .findFirst();
   }
 
-  // Every variant runs the signed encoder backend with the signed preset; the matching worker's
-  // offer gives its encode features.
+  // Every variant of the ladder, which a copy's lower variants make up, runs the signed encoder
+  // backend with the signed preset; the matching worker's offer gives its encode features.
   private static Optional<Map<String, VariantEncoder>> encodersOf(
       SignedDecisions.Hls hls, TranscodeDecision decision, StoredSource stored) {
     if (hls.encoder().isEmpty()) {
@@ -294,7 +318,7 @@ final class StreamSessionReplay {
     }
 
     var signed = hls.encoder().get();
-    return offerOf(signed, decision, stored)
+    return offerOf(signed, decision.lowerVariantDecision().orElse(decision), stored)
         .map(offer -> new VariantEncoder(offer, signed.preset()))
         .map(encoder ->
             hls.ladder().stream()

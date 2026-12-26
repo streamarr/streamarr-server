@@ -5,18 +5,18 @@ import com.streamarr.server.domain.streaming.SourceStreamEnd;
 import com.streamarr.server.domain.streaming.StreamSession;
 import com.streamarr.server.domain.streaming.TranscodeRequest;
 import com.streamarr.server.domain.streaming.VariantEncoder;
+import com.streamarr.server.properties.StreamingProperties;
 import com.streamarr.server.services.streaming.segment.MediaSegmentTimelines;
 import java.time.Duration;
 import java.util.List;
 import java.util.Optional;
 import java.util.TreeSet;
-import java.util.function.Function;
 import lombok.RequiredArgsConstructor;
 
 @RequiredArgsConstructor
 final class VariantJobRequests {
 
-  private final Function<StreamSession, MediaSegmentTimeline> timelineOf;
+  private final StreamingProperties properties;
 
   /** Every job attempt of a variant runs the encoder that its stream session chose at start. */
   TranscodeRequest create(StreamSession session, String variantLabel, int startSequenceNumber) {
@@ -38,7 +38,7 @@ final class VariantJobRequests {
       return request.build();
     }
 
-    // Only a copy runs without a ladder, and it keeps the displayed source picture.
+    // Only a copy runs outside the ladder, and it keeps the displayed source picture.
     var probe = session.getMediaProbe();
     var source = probe.displayedSize();
     request.width(source.width());
@@ -49,7 +49,7 @@ final class VariantJobRequests {
 
   private TranscodeRequest.TranscodeRequestBuilder baseRequest(
       StreamSession session, String variantLabel, int startSequenceNumber) {
-    var timeline = timelineOf.apply(session);
+    var timeline = MediaSegmentTimelines.of(session, variantLabel, properties);
     var readTime = timeline.lastKeyframeReadTime(startSequenceNumber);
     return TranscodeRequest.builder()
         .registration(session.getRegistration())
@@ -61,7 +61,7 @@ final class VariantJobRequests {
         .audioStreamEnds(audioStreamEnds(session))
         .exactSegmentStarts(MediaSegmentTimelines.exactSegmentStartsOf(session, timeline))
         .targetSegmentDuration(timeline.targetSegmentDurationSeconds())
-        .transcodeDecision(session.getTranscodeDecision())
+        .transcodeDecision(session.decisionOf(variantLabel))
         .startSequenceNumber(startSequenceNumber)
         .mediaSegmentCount(timeline.mediaSegmentCount())
         .advertisedEnd(advertisedEnd(timeline));

@@ -19,6 +19,7 @@ import com.streamarr.server.domain.streaming.EncodeFormat;
 import com.streamarr.server.domain.streaming.EncodedPictureSizes;
 import com.streamarr.server.domain.streaming.EncodedVariantRequest;
 import com.streamarr.server.domain.streaming.HlsAudioEncodes;
+import com.streamarr.server.domain.streaming.LowerVariantEncode;
 import com.streamarr.server.domain.streaming.MediaFileProbePropertyIssue;
 import com.streamarr.server.domain.streaming.MediaProbe;
 import com.streamarr.server.domain.streaming.PlannedVideoOutput;
@@ -240,6 +241,7 @@ public class TranscodeDecisionService {
             .videoSource(source.videoPlaybackFacts())
             .videoBitstreamRewrites(copyPlan.map(CopyPlan::bitstreamRewrites).orElseGet(List::of))
             .videoDolbyVisionOutput(copyPlan.flatMap(CopyPlan::dolbyVisionOutput))
+            .lowerVariantEncode(copyPlan.flatMap(plan -> lowerVariantEncode(request, plan)))
             .reasons(
                 afterDirectPlayRefusals(
                     request,
@@ -300,6 +302,23 @@ public class TranscodeDecisionService {
   public AudioSteps audioSteps(
       @NonNull TranscodeDecisionRequest request, @NonNull TranscodeDecision decision) {
     return stepTrack(request, decision.audioDecision(), decision.transcodeMode()).steps();
+  }
+
+  /**
+   * The average bandwidth of the video copy that the decision plans, with its largest audio
+   * rendition (ADR 0043, 0054); empty when the server does not know the copy's bitrate.
+   */
+  public OptionalLong knownCopyBandwidth(
+      @NonNull TranscodeDecisionRequest request, @NonNull TranscodeDecision copy) {
+    var renditions = countedRenditions(request, copy.audioDecision(), copy.audioDelivery());
+    var cost =
+        VideoCopyBandwidth.copyCost(
+            request.source(), CopyMediaPlaylist.of(request.source(), properties), _ -> renditions);
+    if (!cost.known()) {
+      return OptionalLong.empty();
+    }
+
+    return OptionalLong.of(cost.besideStep().applyAsLong(copy.audioDecision()));
   }
 
   private AudioStepTrack stepTrack(
@@ -431,6 +450,38 @@ public class TranscodeDecisionService {
             .map(_ -> DecisionReason.VIDEO_CODEC_NOT_DECLARED)
             .stream();
     return Stream.concat(videoReasons.stream(), undeclared).distinct().toList();
+  }
+
+  // In Auto, encoded lower variants sit beside a copy, in its range, bit depth and codec family
+  // (ADR 0086). They continue no encode in software. No encode writes Dolby Vision (ADR 0013). They
+  // start late, so a busy worker's verified encoder counts.
+  private static Optional<LowerVariantEncode> lowerVariantEncode(
+      TranscodeDecisionRequest request, CopyPlan plan) {
+    if (request.withoutLowerVariants()
+        || request.viewerLimits().quality() != VideoQuality.AUTO
+        || plan.dolbyVisionOutput().isPresent()) {
+      return Optional.empty();
+    }
+
+    var copyFormat = plannedCopy(request, plan).encodeFormatInItsRangeAndBitDepth();
+    var copyCodecFamily = request.source().videoCodec();
+    var withVerifiedEncoders =
+        request.toBuilder()
+            .encodableVideoCodecFamilies(request.verifiedVideoCodecFamilies())
+            .videoEncoders(request.verifiedVideoEncoders())
+            .softwareContinuation(Optional.empty())
+            .build();
+    return fittingEncodes(withVerifiedEncoders)
+        .filter(encode -> copyFormat.filter(encode.format()::equals).isPresent())
+        .filter(encode -> encode.codecProfile().codecFamilyName().equals(copyCodecFamily))
+        .reduce(TranscodeDecisionService::preferredEncode)
+        .filter(
+            encode -> encodedVariantRequest(request.source(), encode.codecProfile()).isPresent())
+        .map(encode ->
+            new LowerVariantEncode(
+                encode.codecProfile(),
+                encode.format(),
+                withVerifiedEncoders.encodesInSoftware(encode.codecProfile().codecFamilyName())));
   }
 
   // Every decision about the audio reads the source's first audio stream, the session's.
@@ -613,13 +664,17 @@ public class TranscodeDecisionService {
   // for capacity and never turns the copy into an encode.
   private static boolean hasWorkerThatDeliversTheCopy(
       TranscodeDecisionRequest request, CopyPlan plan) {
-    var plannedCopy =
-        PlannedVideoOutput.StreamCopy.of(
-            request.source().videoPlaybackFacts().orElseThrow(), plan.bitstreamRewrites());
+    var plannedCopy = plannedCopy(request, plan);
     var copy = plan.dolbyVisionOutput().map(plannedCopy::withDolbyVisionOutput).orElse(plannedCopy);
     return !copy.requiresPlannedOutputSupport()
         || request.videoCopySupport().stream()
             .anyMatch(worker -> worker.deliversPlannedOutputOf(copy));
+  }
+
+  private static PlannedVideoOutput.StreamCopy plannedCopy(
+      TranscodeDecisionRequest request, CopyPlan plan) {
+    return PlannedVideoOutput.StreamCopy.of(
+        request.source().videoPlaybackFacts().orElseThrow(), plan.bitstreamRewrites());
   }
 
   // Busy workers' encoders and the software encoders that held codec families await count, so a
@@ -931,6 +986,11 @@ public class TranscodeDecisionService {
   // 10-bit over 8-bit H.264 (decision 179) unless a hardware family comes first; then the codec
   // preference and, within a family, 10-bit SDR before 8-bit SDR.
   private static Optional<EncodeChoice> selectEncode(TranscodeDecisionRequest request) {
+    return fittingEncodes(request).reduce(TranscodeDecisionService::preferredEncode);
+  }
+
+  // Every encode that the request permits and an entry fits, in the order of the codec preference.
+  private static Stream<EncodeChoice> fittingEncodes(TranscodeDecisionRequest request) {
     return codecPreference(request).stream()
         .filter(
             profile -> request.encodableVideoCodecFamilies().contains(profile.codecFamilyName()))
@@ -942,8 +1002,7 @@ public class TranscodeDecisionService {
                 .map(SoftwareContinuation::codecFamily)
                 .map(profile.codecFamilyName()::equals)
                 .orElse(true))
-        .flatMap(profile -> fittingEncodes(request, profile))
-        .reduce(TranscodeDecisionService::preferredEncode);
+        .flatMap(profile -> fittingEncodes(request, profile));
   }
 
   private static EncodeChoice preferredEncode(EncodeChoice preferred, EncodeChoice next) {

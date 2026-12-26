@@ -21,17 +21,21 @@ import com.streamarr.server.fakes.FakePlaybackAuthorityGate;
 import com.streamarr.server.fakes.FakeRuntimeStreamSessionRegistry;
 import com.streamarr.server.fakes.FakeSegmentStore;
 import com.streamarr.server.fakes.FakeTranscodeExecutor;
+import com.streamarr.server.fixtures.AuthenticatedIdentityFixture;
 import com.streamarr.server.fixtures.ProbeFixture;
+import com.streamarr.server.fixtures.ServerSettingsFixture;
 import com.streamarr.server.fixtures.StreamMeasurementFixture;
 import com.streamarr.server.fixtures.StreamingRigFixture;
 import com.streamarr.server.properties.StreamingProperties;
 import com.streamarr.server.services.events.library.UnmeasuredCopyStartedEvent;
+import com.streamarr.server.services.serversettings.ServerSettingsService;
 import com.streamarr.server.services.streaming.CreateStreamSessionCommand;
 import com.streamarr.server.services.streaming.decision.QualityLadderService;
 import com.streamarr.server.services.streaming.decision.TranscodeDecisionService;
 import io.micrometer.core.instrument.simple.SimpleMeterRegistry;
 import java.time.Duration;
 import java.util.List;
+import java.util.Map;
 import java.util.Optional;
 import java.util.UUID;
 import org.junit.jupiter.api.BeforeEach;
@@ -48,6 +52,8 @@ class UnmeasuredCopyStartTest {
   private final FakeMediaFileContainerInfoRepository probeResults =
       new FakeMediaFileContainerInfoRepository();
   private final CapturingEventPublisher events = new CapturingEventPublisher();
+  private final ServerSettingsService serverSettings =
+      ServerSettingsFixture.defaultServerSettings();
   private StreamSessionService service;
   private MediaFile file;
 
@@ -70,8 +76,19 @@ class UnmeasuredCopyStartTest {
             .heldRequests(transcodeExecutor.heldSegmentRequests())
             .eventPublisher(events)
             .build();
+    var uploadBudget =
+        ServerUploadBudget.builder()
+            .serverSettings(serverSettings)
+            .runtimeRegistry(runtimeRegistry)
+            .producerLifecycle(rig.lifecycle())
+            .otherInstances(Map::of)
+            .properties(properties)
+            .meterRegistry(meters)
+            .build();
     service =
         streamSessionServiceBuilder()
+            .serverSettings(serverSettings)
+            .uploadBudget(uploadBudget)
             .mediaFileRepository(mediaFiles)
             .connectedWorkers(transcodeExecutor)
             .segmentStore(segmentStore)
@@ -139,6 +156,26 @@ class UnmeasuredCopyStartTest {
     var session = accepted(service.createSession(command().build()));
 
     assertThat(session.getTranscodeDecision().transcodeMode().copiesVideo()).isTrue();
+    assertThat(unmeasuredCopies()).isEmpty();
+  }
+
+  // Streams get 80% of 11 Mb/s. The first copy counts at its 5 Mb/s average, so the next one does
+  // not fit, and its 720p variant does.
+  @Test
+  @DisplayName(
+      "Should announce no unmeasured copy when a lower variant starts because the upload budget"
+          + " leaves out the copy")
+  void shouldAnnounceNoUnmeasuredCopyWhenALowerVariantStartsBecauseTheBudgetLeavesOutTheCopy() {
+    accepted(service.createSession(command().build()));
+    accepted(
+        serverSettings.changeUploadBudget(
+            AuthenticatedIdentityFixture.accountScopedBuilder().build(), Optional.of(11)));
+    events.clear();
+
+    var session = accepted(service.createSession(command().build()));
+
+    assertThat(session.getTranscodeDecision().transcodeMode().copiesVideo()).isTrue();
+    assertThat(transcodeExecutor.isRunning(session.getRegistration(), "720p")).isTrue();
     assertThat(unmeasuredCopies()).isEmpty();
   }
 

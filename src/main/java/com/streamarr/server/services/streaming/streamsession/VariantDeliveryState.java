@@ -4,6 +4,7 @@ import com.streamarr.server.domain.streaming.ExecutionTargetId;
 import com.streamarr.server.domain.streaming.TranscodeHandle;
 import java.time.Duration;
 import java.time.Instant;
+import java.util.Collections;
 import java.util.HashSet;
 import java.util.LinkedHashSet;
 import java.util.List;
@@ -21,6 +22,8 @@ final class VariantDeliveryState {
   private Instant lastProgressAt = Instant.EPOCH;
   private boolean reportedProgress;
   private final Set<ExecutionTargetId> attemptedSinceProgress = new LinkedHashSet<>();
+  // The attempted targets that refused the start. No job attempt failed on them.
+  private final Set<ExecutionTargetId> refusedSinceProgress = new HashSet<>();
   // The targets eligible at replacement attempts since progress. One that joins later goes first.
   private final Set<ExecutionTargetId> knownSinceProgress = new HashSet<>();
   // The workers that refused the job attempts since the last one that no worker refused as full.
@@ -60,6 +63,7 @@ final class VariantDeliveryState {
 
   private void forgetTargets() {
     attemptedSinceProgress.clear();
+    refusedSinceProgress.clear();
     knownSinceProgress.clear();
     retryFullTargets();
   }
@@ -116,8 +120,19 @@ final class VariantDeliveryState {
     frontier = Math.max(frontier, firstUnstoredSegment);
   }
 
+  /** Uses the target's try. A start that it refused says nothing about the variant. */
   void markRefused(ExecutionTargetId target) {
     attemptedSinceProgress.add(target);
+    refusedSinceProgress.add(target);
+  }
+
+  /**
+   * Whether the variant failed on every connected target that can run it, asked once {@link
+   * #nextTarget} finds none of them untried. A target that left no longer counts, and one that
+   * refused the start has not failed it (ADR 0089).
+   */
+  boolean failedOnEvery(Set<ExecutionTargetId> tried) {
+    return !tried.isEmpty() && Collections.disjoint(refusedSinceProgress, tried);
   }
 
   /**

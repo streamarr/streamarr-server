@@ -1,6 +1,9 @@
 package com.streamarr.server.domain.streaming;
 
+import static com.streamarr.server.fixtures.StreamSessionFixture.copyLadderSessionBuilder;
+import static com.streamarr.server.fixtures.StreamSessionFixture.defaultLadderSessionBuilder;
 import static com.streamarr.server.fixtures.StreamSessionFixture.defaultSessionBuilder;
+import static com.streamarr.server.fixtures.StreamSessionFixture.directPlaySessionBuilder;
 import static com.streamarr.server.fixtures.StreamSessionFixture.mintHandle;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatNullPointerException;
@@ -51,5 +54,35 @@ class StreamSessionFactsTest {
     assertThatNullPointerException()
         .isThrownBy(() -> facts.audioRenditionNamed(null))
         .withMessageContaining("name");
+  }
+
+  // ADR 0050: Auto's encoded lower variants sit beside a copy, which is the default variant.
+  @Test
+  @DisplayName("Should name only the encoded variants as lower variants when a copy lists them")
+  void shouldNameOnlyTheEncodedVariantsAsLowerVariantsWhenACopyListsThem() {
+    var session = copyLadderSessionBuilder().build();
+    var facts = session.facts();
+
+    assertThat(facts.lowerVariantEncodeOf("720p"))
+        .isPresent()
+        .isEqualTo(session.getTranscodeDecision().lowerVariantEncode());
+    assertThat(facts.lowerVariantEncodeOf(StreamSession.defaultVariant())).isEmpty();
+  }
+
+  @Test
+  @DisplayName("Should name no lower variant when the stream session encodes its whole ladder")
+  void shouldNameNoLowerVariantWhenTheStreamSessionEncodesItsWholeLadder() {
+    var facts = defaultLadderSessionBuilder().build().facts();
+
+    assertThat(facts.lowerVariantEncodeOf("720p")).isEmpty();
+  }
+
+  // ADR 0045: the player reads the source file itself, so no transcode decision lists an encode.
+  @Test
+  @DisplayName("Should name no lower variant when the stream session sends the source file itself")
+  void shouldNameNoLowerVariantWhenTheStreamSessionSendsTheSourceFileItself() {
+    var facts = directPlaySessionBuilder().build().facts();
+
+    assertThat(facts.lowerVariantEncodeOf("720p")).isEmpty();
   }
 }

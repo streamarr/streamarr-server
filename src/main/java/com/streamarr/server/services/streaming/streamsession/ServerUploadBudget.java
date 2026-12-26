@@ -1,7 +1,6 @@
 package com.streamarr.server.services.streaming.streamsession;
 
 import com.streamarr.server.domain.streaming.NetworkRoute;
-import com.streamarr.server.domain.streaming.QualityVariant;
 import com.streamarr.server.domain.streaming.StreamSession;
 import com.streamarr.server.domain.streaming.UploadBudgetUse;
 import com.streamarr.server.properties.StreamingProperties;
@@ -9,6 +8,8 @@ import com.streamarr.server.services.serversettings.ServerSettingsService;
 import com.streamarr.server.services.streaming.RuntimeStreamSessionRegistry;
 import com.streamarr.server.services.streaming.playlist.UploadBudget;
 import com.streamarr.server.services.streaming.playlist.VariantBandwidth;
+import com.streamarr.server.services.streaming.streamcopy.CopyMediaPlaylist;
+import com.streamarr.server.services.streaming.streamcopy.VideoCopyBandwidth;
 import io.micrometer.core.instrument.Counter;
 import io.micrometer.core.instrument.Gauge;
 import io.micrometer.core.instrument.MeterRegistry;
@@ -98,22 +99,17 @@ public class ServerUploadBudget implements UploadBudget {
     return withheld;
   }
 
-  // The variants of the ladder that stay, in the order that the playlist lists them. The lowest
-  // variant always stays, so one stays when the first-listed variant is left out.
-  private static List<String> keptVariants(StreamSession session, Set<String> withheld) {
-    return session.getVariants().stream()
-        .map(QualityVariant::label)
+  // The variants that stay, in the order that the playlist lists them. The lowest variant always
+  // stays, so one stays when the first-listed variant is left out.
+  private List<String> keptVariants(StreamSession session, Set<String> withheld) {
+    return listedVariantAverages(session).keySet().stream()
         .filter(variant -> !withheld.contains(variant))
         .toList();
   }
 
   @Override
   public String topKeptVariant(StreamSession session) {
-    var overTheShare = variantsOverTheShare(session);
-    return listedVariantAverages(session).keySet().stream()
-        .filter(variant -> !overTheShare.contains(variant))
-        .findFirst()
-        .orElseThrow();
+    return keptVariants(session, variantsOverTheShare(session)).getFirst();
   }
 
   @Override
@@ -129,7 +125,8 @@ public class ServerUploadBudget implements UploadBudget {
         .max();
   }
 
-  // While no variant that stays runs or can start, the playlist stays whole.
+  // While no variant that stays runs or can start, the playlist stays whole. A copy with an unknown
+  // bitrate counts at its audio alone and always stays, so it does not keep the playlist short.
   private Set<String> variantsWithheldFrom(StreamSession session) {
     var overTheShare = variantsOverTheShare(session);
     if (overTheShare.isEmpty()) {
@@ -138,12 +135,13 @@ public class ServerUploadBudget implements UploadBudget {
 
     var anyPlayable =
         keptVariants(session, overTheShare).stream()
+            .filter(variant -> !isACopyWithAnUnknownBitrate(session, variant))
             .anyMatch(variant -> producerLifecycle.isPlayable(session, variant));
     return anyPlayable ? overTheShare : Set.of();
   }
 
-  // The lowest variant always stays, so the budget never leaves out a copy, which lists no other
-  // variant.
+  // The lowest variant always stays, so the budget never leaves out a copy without encoded lower
+  // variants.
   private Set<String> variantsOverTheShare(StreamSession session) {
     var share = serverSettings.uploadBudget().streamShareBitsPerSecond();
     if (share.isEmpty() || useOf(session, true) != UploadBudgetUse.COUNTED) {
@@ -169,7 +167,7 @@ public class ServerUploadBudget implements UploadBudget {
   // In the order that the playlist lists the variants.
   private Map<String, Long> listedVariantAverages(StreamSession session) {
     var averages = new LinkedHashMap<String, Long>();
-    if (session.getVariants().isEmpty()) {
+    if (session.listsDefaultVariant()) {
       averages.put(
           StreamSession.defaultVariant(), average(session, StreamSession.defaultVariant()));
     }
@@ -231,6 +229,13 @@ public class ServerUploadBudget implements UploadBudget {
 
   private long requestedAverage(StreamSession session) {
     return average(session, producerLifecycle.requestedVariant(session));
+  }
+
+  // Beside lower variants, the default variant is the copy.
+  private boolean isACopyWithAnUnknownBitrate(StreamSession session, String variantLabel) {
+    var probe = session.getMediaProbe();
+    return variantLabel.equals(StreamSession.defaultVariant())
+        && !VideoCopyBandwidth.isKnown(probe, CopyMediaPlaylist.of(probe, properties));
   }
 
   private long average(StreamSession session, String variantLabel) {

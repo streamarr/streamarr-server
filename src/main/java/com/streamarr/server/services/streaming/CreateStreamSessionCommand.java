@@ -46,7 +46,9 @@ public record CreateStreamSessionCommand(
     @NonNull Optional<AudioRendition> chosenRendition,
     @NonNull SubtitleTrackChoice subtitleTrackChoice,
     @NonNull Optional<SoftwareContinuation> softwareContinuation,
-    @NonNull Set<Integer> streamsEndingEarly) {
+    @NonNull Set<Integer> streamsEndingEarly,
+    // A lower variant beside its copy failed, so the copy is listed alone (ADR 0086).
+    boolean withoutLowerVariants) {
   public CreateStreamSessionCommand {
     excludedEncodeCodecFamilies = Set.copyOf(excludedEncodeCodecFamilies);
     excludedEncodeFormats = Set.copyOf(excludedEncodeFormats);
@@ -74,7 +76,8 @@ public record CreateStreamSessionCommand(
         .softwareContinuation(softwareContinuation)
         .fixedMediaEnd(fixedMediaEnd)
         .foundMediaEnd(foundMediaEnd)
-        .streamsEndingEarly(streamsEndingEarly);
+        .streamsEndingEarly(streamsEndingEarly)
+        .withoutLowerVariants(withoutLowerVariants);
   }
 
   // Lombok builder defaults — its generated setters assign them
@@ -113,7 +116,8 @@ public record CreateStreamSessionCommand(
           chosenRendition,
           subtitleTrackChoice,
           softwareContinuation,
-          streamsEndingEarly);
+          streamsEndingEarly,
+          withoutLowerVariants);
     }
   }
 }

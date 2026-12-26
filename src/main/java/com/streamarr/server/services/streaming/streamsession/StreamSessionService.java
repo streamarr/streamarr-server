@@ -11,6 +11,7 @@ import com.streamarr.server.domain.streaming.TranscodeDecision;
 import com.streamarr.server.exceptions.AuthenticationRequiredException;
 import com.streamarr.server.exceptions.AuthorizationUnavailableException;
 import com.streamarr.server.exceptions.NoFreeJobSlotException;
+import com.streamarr.server.exceptions.TranscodeException;
 import com.streamarr.server.properties.StreamingProperties;
 import com.streamarr.server.repositories.media.MediaFileRepository;
 import com.streamarr.server.services.filepath.FilepathCodec;
@@ -193,9 +194,7 @@ public class StreamSessionService implements StreamingService {
     // alone.
     producerLifecycle.register(session);
     try {
-      // When the upload budget leaves out the first-listed variant, the top variant that it keeps
-      // holds the job slot until the player reads its playlist (ADR 0104).
-      session = producerLifecycle.startListedVariant(session, uploadBudget.topKeptVariant(session));
+      session = startTheTopVariantThatTheBudgetKeeps(session);
     } catch (NoFreeJobSlotException _) {
       // Another start took the room after this decision, so nothing was dispatched.
       discardRefusedStartup(registration);
@@ -212,6 +211,29 @@ public class StreamSessionService implements StreamingService {
         variants.size());
 
     return Outcome.accepted(session);
+  }
+
+  // When the upload budget leaves out the first-listed variant, the top variant that it keeps holds
+  // the job slot until the player reads its playlist. The budget never refuses playback, so the
+  // first-listed variant starts when no worker starts that one: a copy needs no encoder (ADR 0104).
+  private StreamSession startTheTopVariantThatTheBudgetKeeps(StreamSession session) {
+    var topKept = uploadBudget.topKeptVariant(session);
+    var firstListed = VariantMedia.firstListed(session);
+    try {
+      return producerLifecycle.startListedVariant(session, topKept);
+    } catch (TranscodeException refused) {
+      if (topKept.equals(firstListed)) {
+        throw refused;
+      }
+
+      log.info(
+          "No worker started variant {} of session {}, so variant {} starts: {}",
+          topKept,
+          session.getStreamSessionId(),
+          firstListed,
+          refused.getMessage());
+      return producerLifecycle.startListedVariant(session, firstListed);
+    }
   }
 
   @Override
@@ -337,6 +359,16 @@ public class StreamSessionService implements StreamingService {
     return request.deliveries().contains(session.getDelivery())
         && identity.profileId() != null
         && identity.playbackAuthority().equals(session.getAuthority());
+  }
+
+  @Override
+  public Optional<String> playedVariantOf(StreamSessionRegistration registration) {
+    return producerLifecycle.playedVariantOf(registration);
+  }
+
+  @Override
+  public boolean runsALowerVariant(StreamSessionRegistration registration) {
+    return producerLifecycle.runsALowerVariant(registration);
   }
 
   @Override

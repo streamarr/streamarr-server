@@ -4,6 +4,7 @@ import static com.streamarr.server.fixtures.MediaSegmentUploadFixture.reportProg
 import static com.streamarr.server.fixtures.Registrations.reg;
 import static com.streamarr.server.fixtures.SegmentRequestFixture.earliestArrivingSegmentRequestBuilder;
 import static com.streamarr.server.fixtures.StreamSessionFixture.abrSessionBuilder;
+import static com.streamarr.server.fixtures.StreamSessionFixture.copyLadderSessionBuilder;
 import static com.streamarr.server.fixtures.StreamSessionFixture.defaultLadderSessionBuilder;
 import static com.streamarr.server.fixtures.StreamSessionFixture.defaultProbeBuilder;
 import static com.streamarr.server.fixtures.StreamSessionFixture.defaultSessionBuilder;
@@ -1072,7 +1073,7 @@ class ProducerLifecycleServiceTest {
     transcodeExecutor.markDead(recovering, "480p");
     transcodeExecutor.limitJobSlots(0);
 
-    assertThat(recover(request)).isEqualTo(RecoveryResult.EXHAUSTED);
+    assertThat(recover(request)).isEqualTo(RecoveryResult.NO_WORKER_AVAILABLE);
 
     assertThat(
             List.of(firstSwitch, secondSwitch).stream()
@@ -1858,7 +1859,7 @@ class ProducerLifecycleServiceTest {
       transcodeExecutor.limitJobSlots(1);
     });
 
-    assertThat(recover(played)).isEqualTo(RecoveryResult.EXHAUSTED);
+    assertThat(recover(played)).isEqualTo(RecoveryResult.NO_WORKER_AVAILABLE);
     assertThat(transcodeExecutor.isRunning(reg(id), "1080p")).isTrue();
     assertThat(transcodeExecutor.getStartedTargets()).isEmpty();
   }
@@ -1867,17 +1868,17 @@ class ProducerLifecycleServiceTest {
   @DisplayName("Should keep the donor copy when a media request overtakes initialization recovery")
   void shouldKeepTheDonorCopyWhenAMediaRequestOvertakesInitializationRecovery() {
     var changes = onTargetDiscovery();
-    transcodeExecutor.limitCopies(ExecutionTargetId.LOCAL, 2);
-    var donor = defaultLadderSessionBuilder().transcodeDecision(remuxDecision()).build();
+    transcodeExecutor.limitCopies(ExecutionTargetId.LOCAL, 1);
+    var donor = copyLadderSessionBuilder().build();
     lifecycle.register(donor);
     lifecycle.startListedVariant(donor, firstListedVariant(donor));
     var donorId = donor.getStreamSessionId();
+    var label = StreamSession.defaultVariant();
     lifecycle.completeVariantSwitch(
-        lifecycle.prepareRequestedVariant(reg(donorId), "480p", "480p/segment0.m4s"));
+        lifecycle.prepareRequestedVariant(reg(donorId), label, "segment0.m4s"));
     lifecycle.prepareRequestedVariant(reg(donorId), "1080p", "1080p/segment1.m4s");
     var session = startedSession();
     var id = session.getStreamSessionId();
-    var label = StreamSession.defaultVariant();
     assertThat(
             transcodeExecutor.refusedCopyStart(
                 session.getRegistration(), session.getHandle().orElseThrow().attemptId()))
@@ -1886,8 +1887,8 @@ class ProducerLifecycleServiceTest {
     changes.add(() -> lifecycle.prepareRequestedVariant(reg(id), label, "segment0.m4s"));
 
     assertThat(recover(init)).isEqualTo(RecoveryResult.WAITING);
-    assertThat(donor.getVariantHandles()).containsOnlyKeys("480p", "1080p");
-    assertThat(transcodeExecutor.isRunning(reg(donorId), "480p")).isTrue();
+    assertThat(donor.getVariantHandles()).containsOnlyKeys(label, "1080p");
+    assertThat(transcodeExecutor.isRunning(reg(donorId), label)).isTrue();
   }
 
   @Test
@@ -2811,7 +2812,7 @@ class ProducerLifecycleServiceTest {
     transcodeExecutor.markDead(session.getStreamSessionId());
     transcodeExecutor.limitEncodes(ExecutionTargetId.LOCAL, 0);
     assertThat(recover(session)).isEqualTo(RecoveryResult.WAITING);
-    assertThat(recover(session)).isEqualTo(RecoveryResult.EXHAUSTED);
+    assertThat(recover(session)).isEqualTo(RecoveryResult.NO_WORKER_AVAILABLE);
     transcodeExecutor.limitEncodes(ExecutionTargetId.LOCAL, 1);
 
     assertThat(recover(session)).isEqualTo(RecoveryResult.WAITING);
@@ -2860,16 +2861,16 @@ class ProducerLifecycleServiceTest {
 
   @Test
   @DisplayName(
-      "Should end the request exhausted when every worker refuses the replacement attempt at its"
+      "Should find no worker available when every worker refuses the replacement attempt at its"
           + " maximum number of encodes")
-  void shouldEndTheRequestExhaustedWhenEveryWorkerRefusesTheReplacementAttemptAtItsMaximum() {
+  void shouldFindNoWorkerAvailableWhenEveryWorkerRefusesTheReplacementAttemptAtItsMaximum() {
     transcodeExecutor.setExecutionTargets(List.of(ExecutionTargetId.LOCAL, LIBX264_WORKER));
     transcodeExecutor.limitEncodes(ExecutionTargetId.LOCAL, 0);
     transcodeExecutor.limitEncodes(LIBX264_WORKER, 0);
     var session = startedEncodedSession(defaultProbeBuilder());
     assertThat(recover(session)).isEqualTo(RecoveryResult.WAITING);
 
-    assertThat(recover(session)).isEqualTo(RecoveryResult.EXHAUSTED);
+    assertThat(recover(session)).isEqualTo(RecoveryResult.NO_WORKER_AVAILABLE);
   }
 
   @Test
@@ -2926,7 +2927,7 @@ class ProducerLifecycleServiceTest {
     transcodeExecutor.limitEncodes(LIBX264_WORKER, 0);
     assertThat(recover(session)).isEqualTo(RecoveryResult.WAITING);
     transcodeExecutor.setExecutionTargets(List.of(ExecutionTargetId.LOCAL));
-    assertThat(recover(session)).isEqualTo(RecoveryResult.EXHAUSTED);
+    assertThat(recover(session)).isEqualTo(RecoveryResult.NO_WORKER_AVAILABLE);
     transcodeExecutor.setExecutionTargets(List.of(ExecutionTargetId.LOCAL, LIBX264_WORKER));
     transcodeExecutor.limitEncodes(LIBX264_WORKER, 1);
 
@@ -2959,7 +2960,7 @@ class ProducerLifecycleServiceTest {
     assertThat(recover(request)).isEqualTo(RecoveryResult.WAITING);
     transcodeExecutor.setExecutionTargets(List.of(ExecutionTargetId.LOCAL));
 
-    assertThat(recover(request)).isEqualTo(RecoveryResult.EXHAUSTED);
+    assertThat(recover(request)).isEqualTo(RecoveryResult.NO_WORKER_AVAILABLE);
 
     assertThat(transcodeExecutor.runningExecutionTarget(reg(switchingId), "480p"))
         .contains(LIBX264_WORKER);
@@ -3062,26 +3063,29 @@ class ProducerLifecycleServiceTest {
     var startedRequests = transcodeExecutor.getStartedRequests();
     transcodeExecutor.failTerminally(session.getRegistration(), TranscodeFailure.OUTPUT_MISMATCH);
 
-    assertThat(recover(session)).isEqualTo(RecoveryResult.EXHAUSTED);
+    assertThat(recover(session)).isEqualTo(RecoveryResult.FAILED_TERMINALLY);
 
     assertThat(runtimeRegistry.findById(session.getStreamSessionId()).orElseThrow().getHandle())
         .contains(session.getHandle().orElseThrow().withStatus(TranscodeStatus.FAILED));
     assertThat(session.getHandle().orElseThrow().attemptId()).isEqualTo(attemptId);
     assertThat(transcodeExecutor.getStartedRequests()).isEqualTo(startedRequests);
-    assertThat(transcodeExecutor.terminalFailure(session.getRegistration()))
+    assertThat(
+            transcodeExecutor.terminalFailure(
+                session.getRegistration(), StreamSession.defaultVariant()))
         .contains(TranscodeFailure.OUTPUT_MISMATCH);
   }
 
   @Test
   @DisplayName(
-      "Should exhaust a suspended session when neither resume nor recovery can start a producer")
-  void shouldExhaustSuspendedSessionWhenNeitherResumeNorRecoveryCanStartProducer() {
+      "Should find no worker available for a suspended session when neither resume nor recovery can"
+          + " start a producer")
+  void shouldFindNoWorkerAvailableWhenNeitherResumeNorRecoveryCanStartASuspendedSessionsProducer() {
     var session = startedSession();
     lifecycle.suspendIfLastAccessedBefore(session.getRegistration(), Instant.MAX);
     transcodeExecutor.failUntargetedStarts();
     transcodeExecutor.refuseTarget(ExecutionTargetId.LOCAL);
 
-    assertThat(recover(session)).isEqualTo(RecoveryResult.EXHAUSTED);
+    assertThat(recover(session)).isEqualTo(RecoveryResult.NO_WORKER_AVAILABLE);
 
     assertThat(session.getHandle().orElseThrow().status()).isEqualTo(TranscodeStatus.FAILED);
   }
@@ -3438,8 +3442,11 @@ class ProducerLifecycleServiceTest {
   void shouldReviveExhaustedVariantWhenNewTargetBecomesEligible() {
     var session = startedSession();
     transcodeExecutor.markDead(session.getStreamSessionId());
-    transcodeExecutor.refuseTarget(ExecutionTargetId.LOCAL);
+    transcodeExecutor.afterEachStart(
+        started -> transcodeExecutor.markDead(started.registration().streamSessionId()));
+    recover(session);
     assertThat(recover(session)).isEqualTo(RecoveryResult.EXHAUSTED);
+    transcodeExecutor.afterEachStart(_ -> {});
     var newTarget = new ExecutionTargetId("new-worker");
     transcodeExecutor.setExecutionTargets(List.of(newTarget));
 
@@ -3625,28 +3632,29 @@ class ProducerLifecycleServiceTest {
 
   @Test
   @DisplayName(
-      "Should exhaust recovery when only a worker without keyframe verification has the chosen encoder backend")
-  void shouldExhaustRecoveryWhenOnlyWorkerWithoutKeyframeVerificationHasChosenEncoderBackend() {
+      "Should find no worker available when only a worker without keyframe verification has the chosen encoder backend")
+  void
+      shouldFindNoWorkerAvailableWhenOnlyWorkerWithoutKeyframeVerificationHasChosenEncoderBackend() {
     var session = sessionChoosingLibx264(defaultSessionBuilder());
     transcodeExecutor.setTargetEncoders(
         UNVERIFIED_LIBX264_WORKER, List.of(libx264NotKeyframeVerified()));
     transcodeExecutor.setExecutionTargets(List.of(UNVERIFIED_LIBX264_WORKER));
     transcodeExecutor.markDead(session.getStreamSessionId());
 
-    assertThat(recover(session)).isEqualTo(RecoveryResult.EXHAUSTED);
+    assertThat(recover(session)).isEqualTo(RecoveryResult.NO_WORKER_AVAILABLE);
 
     assertThat(transcodeExecutor.getStartedTargets()).isEmpty();
   }
 
   @Test
   @DisplayName(
-      "Should exhaust recovery without starting an attempt when no worker has the chosen encoder backend")
-  void shouldExhaustRecoveryWithoutStartingAttemptWhenNoWorkerHasChosenEncoderBackend() {
+      "Should find no worker available without starting an attempt when no worker has the chosen encoder backend")
+  void shouldFindNoWorkerAvailableWithoutStartingAttemptWhenNoWorkerHasChosenEncoderBackend() {
     var session = sessionChoosingLibx264(defaultSessionBuilder());
     transcodeExecutor.setExecutionTargets(List.of(NVENC_WORKER));
     transcodeExecutor.markDead(session.getStreamSessionId());
 
-    assertThat(recover(session)).isEqualTo(RecoveryResult.EXHAUSTED);
+    assertThat(recover(session)).isEqualTo(RecoveryResult.NO_WORKER_AVAILABLE);
 
     assertThat(transcodeExecutor.getStartedTargets()).isEmpty();
     assertThat(session.getHandle().orElseThrow().status()).isEqualTo(TranscodeStatus.FAILED);
@@ -3654,15 +3662,15 @@ class ProducerLifecycleServiceTest {
 
   @Test
   @DisplayName(
-      "Should keep an exhausted variant exhausted when only a worker without the chosen encoder backend joins")
-  void shouldKeepExhaustedVariantExhaustedWhenOnlyWorkerWithoutChosenEncoderBackendJoins() {
+      "Should still find no worker available when only a worker without the chosen encoder backend joins")
+  void shouldStillFindNoWorkerAvailableWhenOnlyWorkerWithoutChosenEncoderBackendJoins() {
     var session = sessionChoosingLibx264(defaultSessionBuilder());
     transcodeExecutor.setExecutionTargets(List.of());
     transcodeExecutor.markDead(session.getStreamSessionId());
-    assertThat(recover(session)).isEqualTo(RecoveryResult.EXHAUSTED);
+    assertThat(recover(session)).isEqualTo(RecoveryResult.NO_WORKER_AVAILABLE);
     transcodeExecutor.setExecutionTargets(List.of(NVENC_WORKER));
 
-    assertThat(recover(session)).isEqualTo(RecoveryResult.EXHAUSTED);
+    assertThat(recover(session)).isEqualTo(RecoveryResult.NO_WORKER_AVAILABLE);
 
     assertThat(transcodeExecutor.getStartedTargets()).isEmpty();
   }
@@ -3697,7 +3705,7 @@ class ProducerLifecycleServiceTest {
     var result =
         recoverAt(session.getStreamSessionId(), StreamSession.defaultVariant(), "segment100.m4s");
 
-    assertThat(result).isEqualTo(RecoveryResult.EXHAUSTED);
+    assertThat(result).isEqualTo(RecoveryResult.NO_WORKER_AVAILABLE);
     assertThat(startedSince(startedBefore)).isEmpty();
   }
 
@@ -3720,13 +3728,13 @@ class ProducerLifecycleServiceTest {
 
   @Test
   @DisplayName(
-      "Should exhaust recovery of a suspended variant when no worker has its chosen encoder backend")
-  void shouldExhaustRecoveryOfSuspendedVariantWhenNoWorkerHasItsChosenEncoderBackend() {
+      "Should find no worker available for a suspended variant when no worker has its chosen encoder backend")
+  void shouldFindNoWorkerAvailableForSuspendedVariantWhenNoWorkerHasItsChosenEncoderBackend() {
     var session = sessionChoosingLibx264(defaultSessionBuilder());
     lifecycle.suspendIfLastAccessedBefore(session.getRegistration(), Instant.MAX);
     transcodeExecutor.setExecutionTargets(List.of(NVENC_WORKER));
 
-    assertThat(recover(session)).isEqualTo(RecoveryResult.EXHAUSTED);
+    assertThat(recover(session)).isEqualTo(RecoveryResult.NO_WORKER_AVAILABLE);
 
     assertThat(transcodeExecutor.getStartedTargets()).isEmpty();
     assertThat(session.getHandle().orElseThrow().status()).isEqualTo(TranscodeStatus.FAILED);

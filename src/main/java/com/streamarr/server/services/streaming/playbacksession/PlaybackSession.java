@@ -1,7 +1,6 @@
 package com.streamarr.server.services.streaming.playbacksession;
 
 import com.streamarr.server.domain.streaming.ShortCopy;
-import com.streamarr.server.domain.streaming.StreamDelivery;
 import com.streamarr.server.domain.streaming.StreamSession;
 import com.streamarr.server.domain.streaming.StreamSessionRegistration;
 import com.streamarr.server.domain.streaming.VideoQuality;
@@ -96,9 +95,10 @@ class PlaybackSession {
     keepWhatCountsWith(playing);
   }
 
+  // Direct play and a copy alone have no ladder. In Auto, a copy lists lower variants beside it
+  // (ADR 0050).
   private static boolean playsTheSourceVideo(StreamSession session) {
-    return session.getDelivery() == StreamDelivery.DIRECT_PLAY
-        || session.getTranscodeDecision().transcodeMode().copiesVideo();
+    return session.getVariants().isEmpty();
   }
 
   /** Whether a stream request started the playback session again, as after a restart. */
@@ -111,9 +111,14 @@ class PlaybackSession {
     return locked(() -> applyNow(event));
   }
 
-  /** The viewer asks for another track. A refusal tells what plays in the same step. */
-  NextStep request(@NonNull TrackSwitchRequest request) {
-    return locked(() -> applyNow(new PlaybackSessionEvent.TrackSwitchRequested(request, shown())));
+  /**
+   * The viewer asks for another track, while an encoded lower variant runs beside the copy when
+   * {@code lowerVariantRuns}. A refusal tells what plays in the same step.
+   */
+  NextStep request(@NonNull TrackSwitchRequest request, boolean lowerVariantRuns) {
+    return locked(() ->
+        applyNow(
+            new PlaybackSessionEvent.TrackSwitchRequested(request, shown(), lowerVariantRuns)));
   }
 
   private NextStep applyNow(PlaybackSessionEvent event) {
@@ -245,6 +250,11 @@ class PlaybackSession {
   /** Subscription deliveries leave the viewer's last access time alone. */
   Optional<PlaybackSessionSnapshot> observedState() {
     return locked(() -> isClosed() ? Optional.empty() : Optional.of(state.snapshot(shown())));
+  }
+
+  /** The start that a client names by {@code streamSessionId}, or empty when it started none. */
+  Optional<StreamSessionRegistration> registrationOf(UUID streamSessionId) {
+    return locked(() -> state.registrationOf(streamSessionId));
   }
 
   OptionalInt chosenAudioFor(StreamSession session) {

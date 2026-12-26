@@ -12,7 +12,10 @@ import java.io.IOException;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.util.ArrayList;
 import java.util.Arrays;
+import java.util.Collections;
+import java.util.List;
 import java.util.Optional;
 import java.util.Set;
 import java.util.regex.Pattern;
@@ -69,15 +72,17 @@ class DolbyVisionConformanceMatrixTest {
   @MethodSource("cells")
   @DisplayName(
       "Should announce the planned output's sample entry, Dolby Vision, range and frame rate on"
-          + " every variant when the first format attempt starts")
-  void shouldAnnounceThePlannedOutputOnEveryVariantWhenTheFirstFormatAttemptStarts(
-      ConformanceRow row, ConformanceClient client) {
+          + " a copy or on each variant of an encode when the first format attempt starts")
+  void
+      shouldAnnounceThePlannedOutputOnACopyOrOnEachVariantOfAnEncodeWhenTheFirstFormatAttemptStarts(
+          ConformanceRow row, ConformanceClient client) {
     var expected = row.expected().of(client);
 
     var cell = ConformanceCell.run(row, client);
 
     assertThat(cell.streamInfs()).as("the variants of the multivariant playlist").isNotEmpty();
-    assertThat(cell.attribute("CODECS"))
+    assertThat(entriesOfThePlannedOutput(cell, "CODECS"))
+        .isNotEmpty()
         .allSatisfy(codecs ->
             assertThat(codecs)
                 .hasValueSatisfying(value ->
@@ -94,7 +99,8 @@ class DolbyVisionConformanceMatrixTest {
     }
 
     assertThat(cell.attribute("SUPPLEMENTAL-CODECS")).containsOnly(supplementalCodecsOf(expected));
-    assertThat(cell.attribute("VIDEO-RANGE")).containsOnly(videoRangeOf(expected));
+    assertThat(cell.attribute("VIDEO-RANGE"))
+        .containsExactlyElementsOf(videoRangesOf(expected, cell.streamInfs().size()));
     assertThat(cell.attribute("FRAME-RATE")).containsOnly(Optional.of("24.000"));
   }
 
@@ -119,6 +125,14 @@ class DolbyVisionConformanceMatrixTest {
             "%s differs from the matrix that production code plans; regenerate it with: %s",
             DOCUMENT, ConformanceMatrixDocument.REGENERATE_COMMAND)
         .containsExactlyElementsOf(rendered.lines().toList());
+  }
+
+  // The first entry of a copy is the copy's own; the encoded lower variants follow it (ADR 0050).
+  private static List<Optional<String>> entriesOfThePlannedOutput(
+      ConformanceCell cell, String attribute) {
+    var values = cell.attribute(attribute);
+    var copies = cell.decision().orElseThrow().transcodeMode().copiesVideo();
+    return copies ? values.subList(0, 1) : values;
   }
 
   private static ExpectedOutput plannedOutputOf(TranscodeDecision decision) {
@@ -180,13 +194,19 @@ class DolbyVisionConformanceMatrixTest {
             });
   }
 
-  // ADR 0013 and ADR 0036: the playlist names a PQ or HLG output's range. An SDR copy that keeps
-  // Dolby Vision names SDR explicitly, and every other SDR output names none.
-  private static Optional<String> videoRangeOf(ExpectedOutput expected) {
+  // ADR 0013 and ADR 0036: every entry names a PQ or HLG output's range. An SDR copy that keeps
+  // Dolby Vision names SDR explicitly, but its encoded lower variants keep none. Every other SDR
+  // entry names no range.
+  private static List<Optional<String>> videoRangesOf(ExpectedOutput expected, int entries) {
     if (expected.range() != VideoRange.SDR) {
-      return Optional.of(expected.range().name());
+      return Collections.nCopies(entries, Optional.of(expected.range().name()));
     }
 
-    return expected.kind() == OutputKind.SDR_BASE_COPY ? Optional.of("SDR") : Optional.empty();
+    var ranges = new ArrayList<Optional<String>>(Collections.nCopies(entries, Optional.empty()));
+    if (expected.kind() == OutputKind.SDR_BASE_COPY) {
+      ranges.set(0, Optional.of("SDR"));
+    }
+
+    return ranges;
   }
 }

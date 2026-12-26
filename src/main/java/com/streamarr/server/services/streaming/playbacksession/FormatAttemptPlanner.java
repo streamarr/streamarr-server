@@ -54,6 +54,7 @@ final class FormatAttemptPlanner {
         .videoFormatConstraint(
             planned.widestVideoFormatConstraint().narrowerOf(history.videoFormatConstraint()))
         .softwareContinuation(planned.softwareContinuation())
+        .withoutLowerVariants(planned.withoutLowerVariants())
         .excludedEncodeCodecFamilies(history.excludedEncodeCodecFamilies())
         .excludedEncodeFormats(history.excludedEncodeFormats())
         .excludedHardwareEncodeCodecFamilies(history.excludedHardwareEncodeCodecFamilies())
@@ -169,6 +170,24 @@ final class FormatAttemptPlanner {
     }
 
     return new PlayingChoice(VideoQuality.AUTO, Optional.of(change));
+  }
+
+  /**
+   * The copy of {@code current} alone, after a lower variant beside it failed. It keeps what the
+   * current stream session may do and plays, continues no encode, and spends no format attempt (ADR
+   * 0086).
+   */
+  static PlannedStreamSession planTheCopyAlone(
+      StreamSessionRegistration registration, CurrentFormatAttempt current) {
+    return PlannedStreamSession.builder()
+        .registration(registration)
+        .widestVideoFormatConstraint(WIDEST_AFTER_THE_FIRST_FORMAT_ATTEMPT)
+        .softwareContinuation(Optional.empty())
+        .withoutLowerVariants(true)
+        .playsWhenCopying(current.choice())
+        .playsWhenEncoding(current.encodeChoice())
+        .budgetUse(BudgetUse.SPENDS_NO_FORMAT_ATTEMPT)
+        .build();
   }
 
   /**

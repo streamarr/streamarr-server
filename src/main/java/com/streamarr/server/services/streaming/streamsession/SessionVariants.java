@@ -37,7 +37,7 @@ final class SessionVariants {
     return variants.computeIfAbsent(
         media.label(),
         _ ->
-            media.session().getTranscodeDecision().transcodeMode().copiesVideo()
+            media.session().decisionOf(media.label()).transcodeMode().copiesVideo()
                 ? new CopyVariantLifecycle(dispatch, clock)
                 : new EncodeVariantLifecycle(dispatch, clock));
   }

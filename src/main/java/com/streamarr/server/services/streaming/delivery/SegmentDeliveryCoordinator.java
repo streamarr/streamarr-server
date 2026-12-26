@@ -9,6 +9,7 @@ import com.streamarr.server.services.streaming.SessionDeliveryCleanup;
 import com.streamarr.server.services.streaming.UnservedSegments;
 import com.streamarr.server.services.streaming.events.FetchedAudioTrackChangedEvent;
 import com.streamarr.server.services.streaming.events.RequestedVariantHardwareEncoderFailedEvent;
+import com.streamarr.server.services.streaming.events.VariantRecoveryExhaustedEvent;
 import com.streamarr.server.services.streaming.segment.SegmentNames;
 import com.streamarr.server.services.streaming.streamsession.ProducerLifecycleService;
 import com.streamarr.server.services.streaming.streamsession.RecoveryResult;
@@ -169,10 +170,17 @@ public class SegmentDeliveryCoordinator implements SessionDeliveryCleanup {
   private Optional<SegmentDelivery> terminalDelivery(
       RecoveryResult result, SegmentRequest examined) {
     return switch (result) {
-      case EXHAUSTED, VARIANT_NOT_RUNNING, SUPERSEDED, PAST_A_FAILED_COPY ->
+      case EXHAUSTED ->
+          passedOverDelivery(examined).or(() -> Optional.of(reportTheExhaustedRecovery(examined)));
+      case FAILED_TERMINALLY,
+          NO_WORKER_AVAILABLE,
+          VARIANT_NOT_RUNNING,
+          SUPERSEDED,
+          PAST_A_FAILED_COPY ->
           passedOverDelivery(examined).or(() -> Optional.of(unrecoverableDelivery(examined)));
       case HARDWARE_ENCODER_FAILED ->
-          passedOverDelivery(examined).or(() -> Optional.of(continueInSoftware(examined)));
+          passedOverDelivery(examined)
+              .or(() -> Optional.of(reportTheFailedHardwareEncoder(examined)));
       case SESSION_GONE, SEGMENT_NOT_ADVERTISED -> Optional.of(new SegmentDelivery.SessionEnded());
       case WAITING, PAST_THE_NORMAL_END -> Optional.empty();
     };
@@ -214,16 +222,25 @@ public class SegmentDeliveryCoordinator implements SessionDeliveryCleanup {
     return Optional.empty();
   }
 
-  // Only the variant that the player requests continues on the software encoder; the player reads
-  // the new format attempt once its segment request ends as unrecoverable. A held request for a
-  // variant that the player has left just ends (ADR 0044).
-  private SegmentDelivery continueInSoftware(SegmentRequest request) {
+  // Only the failure of the variant that the player requests starts a new format attempt, which the
+  // player reads once its segment request ends as unrecoverable. A held request for a variant that
+  // the player has left just ends (ADR 0044).
+  private SegmentDelivery reportTheFailedHardwareEncoder(SegmentRequest request) {
     if (!producerLifecycle.isRequestedVariant(request.registration(), request.variantLabel())) {
       return unrecoverableDelivery(request);
     }
 
     eventPublisher.publishEvent(
         RequestedVariantHardwareEncoderFailedEvent.builder()
+            .registration(request.registration())
+            .variantLabel(request.variantLabel())
+            .build());
+    return unrecoverableDelivery(request);
+  }
+
+  private SegmentDelivery reportTheExhaustedRecovery(SegmentRequest request) {
+    eventPublisher.publishEvent(
+        VariantRecoveryExhaustedEvent.builder()
             .registration(request.registration())
             .variantLabel(request.variantLabel())
             .build());
