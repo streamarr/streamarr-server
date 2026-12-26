@@ -4,6 +4,7 @@ import com.streamarr.server.domain.streaming.StreamDelivery;
 import com.streamarr.server.domain.streaming.StreamSession;
 import com.streamarr.server.domain.streaming.StreamSessionRegistration;
 import com.streamarr.server.properties.StreamingProperties;
+import com.streamarr.server.repositories.streaming.SessionProgressRepository;
 import com.streamarr.server.services.serversettings.ServerSettingsService;
 import com.streamarr.server.services.streaming.ContainedFailureMetrics;
 import com.streamarr.server.services.streaming.SegmentFolderSpace;
@@ -37,6 +38,8 @@ public class SessionReaper {
   private final ProducerLifecycleService producerLifecycle;
   private final PlaybackSessionService playbackSessionService;
   private final ServerSettingsService serverSettings;
+  private final SessionProgressRepository sessionProgress;
+  private final OtherHolders otherHolders;
   private final SegmentFolderSpace segmentFolderSpace;
   private final MeterRegistry meterRegistry;
   private final ContainedFailureMetrics containedFailures;
@@ -69,10 +72,34 @@ public class SessionReaper {
       return;
     }
 
-    // One response of a direct play can outlast the session timeout. Only the player's timeline
-    // reports show then that it still plays (ADR 0090).
-    if (!session.waitsForItsPlayer() && isIdle(session, now)) {
-      suspend(session.getRegistration(), now.minus(properties.sessionTimeout()));
+    if (session.waitsForItsPlayer() || !isIdle(session, now)) {
+      return;
+    }
+
+    var lastAccessCutoff = now.minus(properties.sessionTimeout());
+    if (!reportsToAnotherInstance(session, lastAccessCutoff)) {
+      suspend(session.getRegistration(), lastAccessCutoff);
+    }
+  }
+
+  // One response of a direct play can outlast the session timeout, so only timeline reports show
+  // that it plays (ADR 0104). The gateway can send them to an instance that only stores them. One
+  // that holds the playback session counts it itself.
+  private boolean reportsToAnotherInstance(StreamSession session, Instant since) {
+    if (session.getDelivery() != StreamDelivery.DIRECT_PLAY
+        || otherHolders.hold(session.getPlaybackSessionId())) {
+      return false;
+    }
+
+    try {
+      return sessionProgress
+          .findBySessionId(session.getStreamSessionId())
+          .filter(progress -> !progress.getLastModifiedOn().isBefore(since))
+          .isPresent();
+    } catch (RuntimeException failure) {
+      containedFailures.countStoredProgressReadFailure();
+      log.warn("Failed to read the stored progress of an idle direct play", failure);
+      return false;
     }
   }
 

@@ -17,6 +17,7 @@ public class ContainedFailureMetrics {
   private final Counter learnedStreamEndStoreFailures;
   private final Counter segmentUploadDiscardFailures;
   private final Counter retentionReadFailures;
+  private final Counter storedProgressReadFailures;
   private final Counter diskSpaceReadFailures;
   private final Counter subtitleExtractionNoticeFailures;
   private final Counter removedMediaFileReadFailures;
@@ -26,6 +27,7 @@ public class ContainedFailureMetrics {
     learnedStreamEndStoreFailures = failuresOf("learned_stream_end_store", meterRegistry);
     segmentUploadDiscardFailures = failuresOf("segment_upload_discard", meterRegistry);
     retentionReadFailures = failuresOf("retention_read", meterRegistry);
+    storedProgressReadFailures = failuresOf("stored_progress_read", meterRegistry);
     diskSpaceReadFailures = failuresOf("disk_space_read", meterRegistry);
     subtitleExtractionNoticeFailures = failuresOf("subtitle_extraction_notice", meterRegistry);
     removedMediaFileReadFailures = failuresOf("removed_media_file_read", meterRegistry);
@@ -51,6 +53,11 @@ public class ContainedFailureMetrics {
 
   public void countRetentionReadFailure() {
     retentionReadFailures.increment();
+  }
+
+  /** The reaper could not read whether another server instance got a direct play's reports. */
+  public void countStoredProgressReadFailure() {
+    storedProgressReadFailures.increment();
   }
 
   public void countDiskSpaceReadFailure() {

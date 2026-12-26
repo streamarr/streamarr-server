@@ -16,12 +16,19 @@ public final class SessionProgressServiceFixture {
   /** Takes timeline reports for the stream sessions of a test that observes no watch progress. */
   public static SessionProgressService timelineReportsFor(
       RuntimeStreamSessionRegistry registry, ProducerLifecycleService lifecycle) {
-    var watchHistory = new FakeWatchHistoryRepository();
+    return timelineReportsFor(registry, lifecycle, new FakeSessionProgressRepository());
+  }
+
+  /** Server instances that share a database share {@code storedProgress}. */
+  public static SessionProgressService timelineReportsFor(
+      RuntimeStreamSessionRegistry registry,
+      ProducerLifecycleService lifecycle,
+      FakeSessionProgressRepository storedProgress) {
     return new SessionProgressService(
         registry,
         lifecycle,
-        new FakeSessionProgressRepository(watchHistory),
-        watchHistory,
+        storedProgress,
+        new FakeWatchHistoryRepository(),
         new FakeMediaFileRepository(),
         WatchProgressProperties.builder()
             .minPlayedPercent(5.0)

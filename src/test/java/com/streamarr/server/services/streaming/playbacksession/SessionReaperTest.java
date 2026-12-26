@@ -5,6 +5,7 @@ import static com.streamarr.server.fixtures.PlaybackSessionFixture.acceptedPlayb
 import static com.streamarr.server.fixtures.PlaybackSessionFixture.playbackServiceBuilder;
 import static com.streamarr.server.fixtures.PlaybackSessionFixture.startPlaybackBuilder;
 import static com.streamarr.server.fixtures.Registrations.reg;
+import static com.streamarr.server.fixtures.SessionProgressFixture.progressBuilder;
 import static com.streamarr.server.fixtures.SessionProgressServiceFixture.timelineReportsFor;
 import static com.streamarr.server.fixtures.StreamSessionFixture.firstListedVariant;
 import static com.streamarr.server.fixtures.StreamSessionFixture.identityFor;
@@ -14,6 +15,7 @@ import static org.assertj.core.api.Assertions.assertThatNoException;
 
 import com.streamarr.server.domain.streaming.EncoderPreset;
 import com.streamarr.server.domain.streaming.PlaybackState;
+import com.streamarr.server.domain.streaming.SessionProgress;
 import com.streamarr.server.domain.streaming.StreamSession;
 import com.streamarr.server.domain.streaming.StreamSessionRegistration;
 import com.streamarr.server.domain.streaming.StreamingOptions;
@@ -26,6 +28,7 @@ import com.streamarr.server.fakes.FakeCreatingStreamingService;
 import com.streamarr.server.fakes.FakeRuntimeStreamSessionRegistry;
 import com.streamarr.server.fakes.FakeSegmentStore;
 import com.streamarr.server.fakes.FakeServerSettingsRepository;
+import com.streamarr.server.fakes.FakeSessionProgressRepository;
 import com.streamarr.server.fakes.FakeTranscodeExecutor;
 import com.streamarr.server.fakes.MutableClock;
 import com.streamarr.server.fakes.PausingMutexFactory;
@@ -63,6 +66,7 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.EnumSource;
 import org.junit.jupiter.params.provider.ValueSource;
+import org.springframework.dao.DataAccessResourceFailureException;
 
 @Tag("UnitTest")
 @DisplayName("Session Reaper Tests")
@@ -79,6 +83,7 @@ class SessionReaperTest {
           _ -> {});
   private final SimpleMeterRegistry meters = new SimpleMeterRegistry();
   private final FakeSegmentStore segments = new FakeSegmentStore();
+  private FakeSessionProgressRepository storedProgress = new FakeSessionProgressRepository();
   private FakeTranscodeExecutor executor;
   private FakeCreatingStreamingService streamingService;
   private PlaybackSessionService playback;
@@ -512,6 +517,76 @@ class SessionReaperTest {
   }
 
   @Test
+  @DisplayName(
+      "Should suspend an idle direct play and the next stream session when the stored progress"
+          + " cannot be read")
+  void shouldSuspendAnIdleDirectPlayAndTheNextSessionWhenTheStoredProgressCannotBeRead() {
+    storedProgress =
+        new FakeSessionProgressRepository() {
+          @Override
+          public Optional<SessionProgress> findBySessionId(UUID sessionId) {
+            throw new DataAccessResourceFailureException("The database is away");
+          }
+        };
+    var directPlay = idleDirectPlay();
+    var another = idleDirectPlay();
+    streamingService.addSession(directPlay);
+    streamingService.addSession(another);
+
+    reaperBuilder().build().reapSessions();
+
+    assertThat(directPlay.waitsForItsPlayer()).isTrue();
+    assertThat(another.waitsForItsPlayer()).isTrue();
+    assertThat(
+            meters
+                .counter(
+                    "streamarr.streaming.contained_failures", "operation", "stored_progress_read")
+                .count())
+        .isEqualTo(2);
+  }
+
+  @Test
+  @DisplayName(
+      "Should not suspend a direct play when its player reports while the sweep reads the stored"
+          + " progress")
+  void shouldNotSuspendADirectPlayWhenItsPlayerReportsWhileTheSweepReadsTheStoredProgress() {
+    var registry = new FakeRuntimeStreamSessionRegistry();
+    streamingService = new FakeCreatingStreamingService(registry);
+    var directPlay = idleDirectPlay();
+    streamingService.addSession(directPlay);
+    producerLifecycle = lifecycleOver(registry, new MutexFactory<>());
+    var timelineReports = timelineReportsFor(registry, producerLifecycle);
+    storedProgress =
+        new FakeSessionProgressRepository() {
+          @Override
+          public Optional<SessionProgress> findBySessionId(UUID sessionId) {
+            // On another thread, the report would wait here if the read held the session mutex.
+            finishWithinBound(() -> reportThatItPlays(timelineReports, directPlay));
+            return super.findBySessionId(sessionId);
+          }
+        };
+
+    reaperBuilder().build().reapSessions();
+
+    assertThat(directPlay.waitsForItsPlayer()).isFalse();
+  }
+
+  @Test
+  @DisplayName("Should suspend an idle HLS stream session when its stored progress just changed")
+  void shouldSuspendAnIdleHlsStreamSessionWhenItsStoredProgressJustChanged() {
+    var session = buildSession(clock.instant().minusSeconds(120));
+    streamingService.addSession(session);
+    storedProgress.save(
+        progressBuilder(session.getAuthority().profileId(), session.getMediaFileId())
+            .sessionId(session.getStreamSessionId())
+            .build());
+
+    reaper.reapSessions();
+
+    assertThat(session.isSuspended()).isTrue();
+  }
+
+  @Test
   @DisplayName("Should keep a failed variant failed when its stream session gets no request")
   void shouldKeepAFailedVariantFailedWhenItsStreamSessionGetsNoRequest() {
     var session = buildSession(clock.instant().minusSeconds(120));
@@ -757,6 +832,14 @@ class SessionReaperTest {
     }
   }
 
+  private static void finishWithinBound(BoundedTask.Action action) {
+    try {
+      BoundedTask.runWithin(Duration.ofSeconds(5), action);
+    } catch (Exception failure) {
+      throw new AssertionError("The action did not finish", failure);
+    }
+  }
+
   private SessionReaper.SessionReaperBuilder reaperBuilder() {
     return SessionReaper.builder()
         .streamingService(streamingService)
@@ -764,6 +847,8 @@ class SessionReaperTest {
         .producerLifecycle(producerLifecycle)
         .playbackSessionService(playback)
         .serverSettings(serverSettings)
+        .sessionProgress(storedProgress)
+        .otherHolders(_ -> false)
         .segmentFolderSpace(() -> 1.0)
         .meterRegistry(meters)
         .containedFailures(new ContainedFailureMetrics(meters))

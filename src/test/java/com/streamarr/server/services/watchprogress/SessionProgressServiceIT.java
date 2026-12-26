@@ -264,6 +264,31 @@ class SessionProgressServiceIT extends AbstractIntegrationTest {
     }
 
     @Test
+    @DisplayName("Should move the row's last-modified time when a report carries a new position")
+    void shouldMoveTheRowsLastModifiedTimeWhenAReportCarriesANewPosition() {
+      var fixture = createMovieWithFile();
+      var sessionId = UUID.randomUUID();
+      var report =
+          upsertBuilder(sessionId, fixture.mediaFileId())
+              .positionSeconds(300)
+              .percentComplete(25.0)
+              .durationSeconds(1200);
+
+      try {
+        upsertInTransaction(report.build());
+        auditColumns.overwriteLastModifiedOn(
+            SESSION_PROGRESS, SESSION_PROGRESS.SESSION_ID.eq(sessionId), EARLIER_REPORT_AT);
+
+        upsertInTransaction(report.positionSeconds(310).build());
+
+        var progress = sessionProgressRepository.findBySessionId(sessionId).orElseThrow();
+        assertThat(progress.getLastModifiedOn()).isAfter(EARLIER_REPORT_AT);
+      } finally {
+        deleteProgressAndMovie(sessionId, fixture);
+      }
+    }
+
+    @Test
     @DisplayName("Should update the row when a repeated report carries a new duration")
     void shouldUpdateRowWhenRepeatedReportCarriesANewDuration() {
       var fixture = createMovieWithFile();
