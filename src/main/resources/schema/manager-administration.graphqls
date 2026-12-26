@@ -51,11 +51,16 @@ type ProfileManagerConnection {
 }
 
 "One Account that manages a Profile and where it sits in the list."
-type ProfileManagerEdge {
+type ProfileManagerEdge implements OrderedEdge {
     "The manager."
     node: ProfileManagerDetails!
     "Where this manager sits in the list, to page from it."
     cursor: String!
+    """
+    Server ordering key. Compare as ascending ASCII strings, only with keys from the same list. It
+    puts the Account whose own Personal Profile it is first, then sorts by display name.
+    """
+    orderKey: String!
 }
 
 """
@@ -104,11 +109,16 @@ type ManagerInvitationConnection {
 }
 
 "One invitation to manage a Profile and where it sits in its list."
-type ManagerInvitationEdge {
+type ManagerInvitationEdge implements OrderedEdge {
     "The invitation."
     node: ManagerInvitationDetails!
     "Where this invitation sits in the list, to page from it."
     cursor: String!
+    """
+    Server ordering key. Compare as ascending ASCII strings, only with keys from the same list. It
+    puts the newest invitation first.
+    """
+    orderKey: String!
 }
 
 "What inviteProfileManager takes: the Profile and the address to invite."

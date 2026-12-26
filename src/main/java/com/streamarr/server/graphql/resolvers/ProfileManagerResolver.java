@@ -8,6 +8,7 @@ import com.streamarr.server.domain.auth.ProfileManagerInvitation;
 import com.streamarr.server.graphql.ClientIpAddressGraphQlInterceptor;
 import com.streamarr.server.graphql.Ids;
 import com.streamarr.server.graphql.cursor.ConnectionArguments;
+import com.streamarr.server.graphql.cursor.ManagerListCursors;
 import com.streamarr.server.graphql.cursor.PositionCursorCodec;
 import com.streamarr.server.graphql.cursor.RelayConnectionAdapter;
 import com.streamarr.server.graphql.dto.IssuedManagerInvitation;
@@ -33,6 +34,7 @@ import com.streamarr.server.graphql.mutation.managers.ManagerErrors;
 import com.streamarr.server.graphql.mutation.managers.RelinquishProfileManagementPayload;
 import com.streamarr.server.graphql.mutation.managers.RemoveProfileManagerPayload;
 import com.streamarr.server.services.authorization.AuthorizationService;
+import com.streamarr.server.services.identity.ManagerListOrder;
 import com.streamarr.server.services.identity.ProfileManagerAdministrationService;
 import com.streamarr.server.services.identity.ProfileManagerAdministrationService.ManagerInvitationCodeCommand;
 import com.streamarr.server.services.pagination.ListIdentity;
@@ -61,11 +63,12 @@ public class ProfileManagerResolver {
   public Connection<ManagerInvitationDetails> pendingManagerInvitationsForProfile(
       @InputArgument String profileId, DataFetchingEnvironment dfe) {
     var profile = Ids.parseUuid(profileId);
-    var list = new ListIdentity("profile-manager-invitations", profile);
+    var list = ManagerListCursors.invitationsOf(profile);
     var page =
         managerService.pendingManagerInvitationsForProfile(
             authorizationService.currentIdentity(), profile, pageRequest(list, dfe));
-    return relayConnectionAdapter.toConnection(page, list, this::invitationDetails);
+    return relayConnectionAdapter.toKeyedConnection(
+        page.map(this::invitationDetails), list, ManagerListOrder.INVITATIONS);
   }
 
   @DgsQuery
@@ -74,7 +77,8 @@ public class ProfileManagerResolver {
     var identity = authorizationService.currentIdentity();
     var list = new ListIdentity("received-manager-invitations", identity.accountId());
     var page = managerService.pendingManagerInvitations(identity, pageRequest(list, dfe));
-    return relayConnectionAdapter.toConnection(page, list, this::invitationDetails);
+    return relayConnectionAdapter.toKeyedConnection(
+        page.map(this::invitationDetails), list, ManagerListOrder.INVITATIONS);
   }
 
   @DgsQuery

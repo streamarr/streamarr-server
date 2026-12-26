@@ -122,7 +122,7 @@ public class UserAccountRepositoryCustomImpl implements UserAccountRepositoryCus
         Keyset.<String>builder()
             .sortValue(
                 DSL.when(USER_ACCOUNT.PERSONAL_PROFILE_ID.eq(PROFILE.ID), inline(""))
-                    .otherwise(lower(USER_ACCOUNT.DISPLAY_NAME)))
+                    .otherwise(lower(USER_ACCOUNT.DISPLAY_NAME).collate("C")))
             .itemId(USER_ACCOUNT.ID)
             .build();
     var query =
