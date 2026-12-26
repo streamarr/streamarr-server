@@ -224,40 +224,783 @@ class StreamSessionServiceTest {
     assertThat(transcodeExecutor.getRunningCount()).isZero();
   }
 
-  @ParameterizedTest
-  @CsvSource({"h264", "hevc"})
-  @DisplayName("Should report transient capacity when no worker can access the source")
-  void shouldReportTransientCapacityWhenNoWorkerCanAccessTheSource(String videoCodec) {
-    probeResults.setDefaultProbe(defaultProbeBuilder().videoCodec(videoCodec).build());
-    transcodeExecutor.setHealthy(false);
-    transcodeExecutor.setEncodableVideoCodecFamilies(Set.of());
-    transcodeExecutor.setAvailableSlots(0);
-    var command =
-        createStreamSessionCommand(seedMediaFile().getId(), UUID.randomUUID(), defaultOptions());
+  @Nested
+  @DisplayName("Refusal")
+  class Refusal {
 
-    assertThat(service.createSession(command))
-        .isEqualTo(
-            Outcome.rejected(new CreateStreamSessionRejection.TranscodeCapacityUnavailable()));
-    assertThat(service.getActiveSessionCount()).isZero();
-    assertThat(transcodeExecutor.getStartedRequests()).isEmpty();
-    assertThat(capacityRefusals("no_connected_worker")).isOne();
-    assertThat(missingEncoderSessions()).isZero();
-  }
+    @ParameterizedTest
+    @CsvSource({"h264", "hevc"})
+    @DisplayName("Should report transient capacity when no worker can access the source")
+    void shouldReportTransientCapacityWhenNoWorkerCanAccessTheSource(String videoCodec) {
+      probeResults.setDefaultProbe(defaultProbeBuilder().videoCodec(videoCodec).build());
+      transcodeExecutor.setHealthy(false);
+      transcodeExecutor.setEncodableVideoCodecFamilies(Set.of());
+      transcodeExecutor.setAvailableSlots(0);
+      var command =
+          createStreamSessionCommand(seedMediaFile().getId(), UUID.randomUUID(), defaultOptions());
 
-  @Test
-  @DisplayName("Should reject an encode when a connected worker has no verified video encoder")
-  void shouldRejectAnEncodeWhenAConnectedWorkerHasNoVerifiedVideoEncoder() {
-    probeResults.setDefaultProbe(defaultProbeBuilder().videoCodec("hevc").build());
-    transcodeExecutor.setHealthy(true);
-    transcodeExecutor.setEncodableVideoCodecFamilies(Set.of());
-    transcodeExecutor.setAvailableSlots(1);
-    var command =
-        createStreamSessionCommand(seedMediaFile().getId(), UUID.randomUUID(), defaultOptions());
+      assertThat(service.createSession(command))
+          .isEqualTo(
+              Outcome.rejected(new CreateStreamSessionRejection.TranscodeCapacityUnavailable()));
+      assertThat(service.getActiveSessionCount()).isZero();
+      assertThat(transcodeExecutor.getStartedRequests()).isEmpty();
+      assertThat(capacityRefusals("no_connected_worker")).isOne();
+      assertThat(missingEncoderSessions()).isZero();
+    }
 
-    assertThat(service.createSession(command))
-        .isEqualTo(Outcome.rejected(new CreateStreamSessionRejection.NoEligibleVideoFormat()));
-    assertThat(service.getActiveSessionCount()).isZero();
-    assertThat(transcodeExecutor.getStartedRequests()).isEmpty();
+    @Test
+    @DisplayName("Should reject an encode when a connected worker has no verified video encoder")
+    void shouldRejectAnEncodeWhenAConnectedWorkerHasNoVerifiedVideoEncoder() {
+      probeResults.setDefaultProbe(defaultProbeBuilder().videoCodec("hevc").build());
+      transcodeExecutor.setHealthy(true);
+      transcodeExecutor.setEncodableVideoCodecFamilies(Set.of());
+      transcodeExecutor.setAvailableSlots(1);
+      var command =
+          createStreamSessionCommand(seedMediaFile().getId(), UUID.randomUUID(), defaultOptions());
+
+      assertThat(service.createSession(command))
+          .isEqualTo(Outcome.rejected(new CreateStreamSessionRejection.NoEligibleVideoFormat()));
+      assertThat(service.getActiveSessionCount()).isZero();
+      assertThat(transcodeExecutor.getStartedRequests()).isEmpty();
+    }
+
+    @Test
+    @DisplayName("Should count one copy refusal when every video encoder is busy")
+    void shouldCountOneCopyRefusalWhenEveryVideoEncoderIsBusy() {
+      probeResults.setDefaultProbe(
+          defaultProbeBuilder().keyframes(new KeyframeKnowledge.NotReported()).build());
+      transcodeExecutor.setEncodeSlots(Map.of("h264", 0));
+      var command =
+          createStreamSessionCommand(seedMediaFile().getId(), UUID.randomUUID(), defaultOptions());
+
+      assertThat(service.createSession(command))
+          .isEqualTo(
+              Outcome.rejected(new CreateStreamSessionRejection.TranscodeCapacityUnavailable()));
+      assertThat(meters.get("streamarr.streaming.stream_copy_refusals").counter().count())
+          .isEqualTo(1.0);
+      assertThat(service.getActiveSessionCount()).isZero();
+      assertThat(transcodeExecutor.getStartedRequests()).isEmpty();
+    }
+
+    @ParameterizedTest
+    @CsvSource({"0", "1"})
+    @DisplayName("Should reject a stream session when no video format is eligible")
+    void shouldRejectAStreamSessionWhenNoVideoFormatIsEligible(int availableSlots) {
+      transcodeExecutor.setAvailableSlots(availableSlots);
+      var file = seedMediaFile();
+      var command =
+          createStreamSessionCommandBuilder(file.getId(), UUID.randomUUID())
+              .capabilityDeclaration(directPlayOnlyHevcDeclaration())
+              .build();
+
+      var outcome = service.createSession(command);
+
+      assertThat(outcome)
+          .isEqualTo(Outcome.rejected(new CreateStreamSessionRejection.NoEligibleVideoFormat()));
+      assertThat(service.getActiveSessionCount()).isZero();
+      assertThat(transcodeExecutor.getStartedRequests()).isEmpty();
+    }
+
+    @ParameterizedTest(name = "{0}")
+    @MethodSource("missingEncoderCases")
+    @DisplayName(
+        "Should count the missing encoder of the codec family the server would encode when no connected worker has one")
+    void
+        shouldCountTheMissingEncoderOfTheCodecFamilyTheServerWouldEncodeWhenNoConnectedWorkerHasOne(
+            MissingEncoderCase missingEncoder) {
+      probeResults.setDefaultProbe(defaultProbeBuilder().videoCodec("vp9").build());
+      connectWorkerEncoding(missingEncoder.workerCodecFamilies());
+
+      var outcome =
+          service.createSession(
+              createCommandDeclaring(
+                  declarationBuilderFor(
+                          missingEncoder.acceptedCodecFamilies().toArray(ProbedCodecFamily[]::new))
+                      .build()));
+
+      assertThat(outcome)
+          .isEqualTo(Outcome.rejected(new CreateStreamSessionRejection.NoEligibleVideoFormat()));
+      assertThat(missingEncoderSessions(missingEncoder.expectedCodecFamily())).isOne();
+      assertThat(missingEncoderSessions()).isOne();
+    }
+
+    // Without a hardware encoder the server prefers H.264 (ADR 0009).
+    private static Stream<MissingEncoderCase> missingEncoderCases() {
+      return Stream.of(
+          MissingEncoderCase.builder()
+              .name("H.264 accepted, worker encodes AV1 alone")
+              .acceptedCodecFamilies(List.of(H264))
+              .workerCodecFamilies(Set.of("av1"))
+              .expectedCodecFamily("h264")
+              .build(),
+          MissingEncoderCase.builder()
+              .name("AV1 accepted, worker encodes H.264 alone")
+              .acceptedCodecFamilies(List.of(AV1))
+              .workerCodecFamilies(Set.of("h264"))
+              .expectedCodecFamily("av1")
+              .build(),
+          MissingEncoderCase.builder()
+              .name("AV1 and H.264 accepted, worker encodes nothing")
+              .acceptedCodecFamilies(List.of(AV1, H264))
+              .workerCodecFamilies(Set.of())
+              .expectedCodecFamily("h264")
+              .build(),
+          MissingEncoderCase.builder()
+              .name("AV1 and H.264 accepted, worker encodes HEVC alone")
+              .acceptedCodecFamilies(List.of(AV1, H264))
+              .workerCodecFamilies(Set.of("hevc"))
+              .expectedCodecFamily("h264")
+              .build());
+    }
+
+    @Builder
+    private record MissingEncoderCase(
+        String name,
+        List<ProbedCodecFamily> acceptedCodecFamilies,
+        Set<String> workerCodecFamilies,
+        String expectedCodecFamily) {
+
+      @Override
+      public String toString() {
+        return name;
+      }
+    }
+
+    // A worker with a busy H.264 encoder connects right after the stream session reads the
+    // connected
+    // workers. That read refused the stream session for the missing encoder, so the count follows
+    // it.
+    @Test
+    @DisplayName(
+        "Should count the missing encoder that refused the stream session when a worker with that"
+            + " encoder connects right after the workers are read")
+    void
+        shouldCountTheMissingEncoderThatRefusedTheStreamSessionWhenAWorkerWithThatEncoderConnectsRightAfterTheWorkersAreRead() {
+      probeResults.setDefaultProbe(defaultProbeBuilder().videoCodec("vp9").build());
+      transcodeExecutor.setEncodableVideoCodecFamilies(Set.of());
+      transcodeExecutor.changeWorkersAroundNextVerifiedFamiliesRead(
+          () -> {},
+          () ->
+              transcodeExecutor.setVerifiedVideoCodecFamiliesByWorker(
+                  List.of(connectedWorker(Set.of()), connectedWorker(Set.of("h264")))));
+
+      var outcome =
+          service.createSession(createCommandDeclaring(declarationBuilderFor(H264).build()));
+
+      assertThat(outcome)
+          .isEqualTo(Outcome.rejected(new CreateStreamSessionRejection.NoEligibleVideoFormat()));
+      assertThat(missingEncoderSessions("h264")).isOne();
+      assertThat(missingEncoderSessions()).isOne();
+    }
+
+    @Test
+    @DisplayName(
+        "Should refuse for a missing worker without counting a missing encoder when the read lists no"
+            + " connected worker")
+    void
+        shouldRefuseForAMissingWorkerWithoutCountingAMissingEncoderWhenTheReadListsNoConnectedWorker() {
+      probeResults.setDefaultProbe(defaultProbeBuilder().videoCodec("vp9").build());
+      // The connectivity check still sees the worker, which left before the workers were read.
+      transcodeExecutor.setEncodableVideoCodecFamilies(Set.of());
+      transcodeExecutor.setVerifiedVideoCodecFamiliesByWorker(List.of());
+
+      var outcome =
+          service.createSession(
+              createStreamSessionCommand(
+                  seedMediaFile().getId(), UUID.randomUUID(), defaultOptions()));
+
+      assertThat(outcome)
+          .isEqualTo(
+              Outcome.rejected(new CreateStreamSessionRejection.TranscodeCapacityUnavailable()));
+      assertThat(capacityRefusals("no_connected_worker")).isOne();
+      assertThat(missingEncoderSessions()).isZero();
+    }
+
+    @Test
+    @DisplayName("Should not count a missing encoder when the worker's accepted encoder is busy")
+    void shouldNotCountAMissingEncoderWhenTheWorkersAcceptedEncoderIsBusy() {
+      probeResults.setDefaultProbe(defaultProbeBuilder().videoCodec("vp9").build());
+      transcodeExecutor.setEncodeSlots(Map.of("h264", 0));
+      transcodeExecutor.setVerifiedVideoCodecFamiliesByWorker(
+          List.of(connectedWorker(Set.of("h264"))));
+
+      var outcome =
+          service.createSession(
+              createStreamSessionCommand(
+                  seedMediaFile().getId(), UUID.randomUUID(), defaultOptions()));
+
+      assertThat(outcome)
+          .isEqualTo(
+              Outcome.rejected(new CreateStreamSessionRejection.TranscodeCapacityUnavailable()));
+      assertThat(missingEncoderSessions()).isZero();
+    }
+
+    @Test
+    @DisplayName(
+        "Should not count a missing encoder when the declaration accepts no codec family that the server encodes")
+    void shouldNotCountAMissingEncoderWhenTheDeclarationAcceptsNoCodecFamilyThatTheServerEncodes() {
+      connectWorkerEncoding(Set.of());
+
+      var outcome = service.createSession(createCommandDeclaring(directPlayOnlyHevcDeclaration()));
+
+      assertThat(outcome)
+          .isEqualTo(Outcome.rejected(new CreateStreamSessionRejection.NoEligibleVideoFormat()));
+      assertThat(missingEncoderSessions()).isZero();
+    }
+
+    // The read saw the worker's busy H.264 encoder. The worker's connection then flaps while the
+    // server refuses the stream session: each connectivity check after the read answers the
+    // opposite of the one before it, starting disconnected.
+    @Test
+    @DisplayName(
+        "Should refuse for a busy encoder without counting a missing encoder when the worker's"
+            + " connection flaps during the refusal")
+    void
+        shouldRefuseForABusyEncoderWithoutCountingAMissingEncoderWhenTheWorkersConnectionFlapsDuringTheRefusal() {
+      probeResults.setDefaultProbe(defaultProbeBuilder().videoCodec("vp9").build());
+      var executor = new WorkerWithAFlappingConnection();
+      executor.setEncodeSlots(Map.of("h264", 0));
+      var flappingService = serviceWith(executor, runtimeRegistry);
+
+      var outcome =
+          flappingService.createSession(
+              createCommandDeclaring(declarationBuilderFor(H264).build()));
+
+      assertThat(outcome)
+          .isEqualTo(
+              Outcome.rejected(new CreateStreamSessionRejection.TranscodeCapacityUnavailable()));
+      assertThat(capacityRefusals("no_encoder_with_free_slot")).isOne();
+      assertThat(missingEncoderSessions()).isZero();
+    }
+
+    private static final class WorkerWithAFlappingConnection extends FakeTranscodeExecutor {
+
+      private final AtomicBoolean read = new AtomicBoolean();
+      private final AtomicBoolean connected = new AtomicBoolean(true);
+
+      @Override
+      public List<WorkerVerifiedCodecFamilies> verifiedVideoCodecFamiliesByWorker() {
+        read.set(true);
+        return super.verifiedVideoCodecFamiliesByWorker();
+      }
+
+      @Override
+      public boolean isHealthy() {
+        if (!read.get()) {
+          return super.isHealthy();
+        }
+
+        return !connected.getAndSet(!connected.get());
+      }
+    }
+
+    @Test
+    @DisplayName(
+        "Should not count a missing encoder when the encode it would run has no probed frame rate")
+    void shouldNotCountAMissingEncoderWhenTheEncodeItWouldRunHasNoProbedFrameRate() {
+      probeResults.setDefaultProbe(
+          defaultProbeBuilder().videoCodec("vp9").framerate(OptionalDouble.empty()).build());
+      connectWorkerEncoding(Set.of());
+
+      var outcome =
+          service.createSession(
+              createStreamSessionCommand(
+                  seedMediaFile().getId(), UUID.randomUUID(), defaultOptions()));
+
+      assertThat(outcome)
+          .isEqualTo(Outcome.rejected(new CreateStreamSessionRejection.NoEligibleVideoFormat()));
+      assertThat(missingEncoderSessions()).isZero();
+    }
+
+    @ParameterizedTest(name = "{0}")
+    @MethodSource("encodesThatNeedAFrameRate")
+    @DisplayName(
+        "Should reject the stream session when the video must be encoded and the probe has no frame"
+            + " rate")
+    void shouldRejectTheStreamSessionWhenTheVideoMustBeEncodedAndTheProbeHasNoFrameRate(
+        EncodeCase encode) {
+      var probe = defaultProbeBuilder().videoCodec("hevc").audioCodec(encode.audioCodec());
+      var options = StreamingOptions.builder().quality(encode.quality()).build();
+      var file = seedMediaFile();
+      var profileId = UUID.randomUUID();
+      probeResults.setDefaultProbe(probe.framerate(OptionalDouble.of(23.976)).build());
+      var encoded = createSession(file.getId(), profileId, options);
+      service.endStreamSession(encoded.getRegistration());
+      var startedRequests = List.copyOf(transcodeExecutor.getStartedRequests());
+      probeResults.setDefaultProbe(probe.framerate(OptionalDouble.empty()).build());
+
+      var outcome =
+          service.createSession(createStreamSessionCommand(file.getId(), profileId, options));
+
+      assertThat(encoded.getTranscodeDecision().transcodeMode()).isEqualTo(encode.encodingMode());
+      assertThat(outcome)
+          .isEqualTo(Outcome.rejected(new CreateStreamSessionRejection.FrameRateUnknown()));
+      assertThat(service.getActiveSessionCount()).isZero();
+      assertThat(transcodeExecutor.getStartedRequests()).isEqualTo(startedRequests);
+    }
+
+    static Stream<EncodeCase> encodesThatNeedAFrameRate() {
+      return Stream.of(
+          EncodeCase.builder()
+              .audioCodec("aac")
+              .quality(VideoQuality.AUTO)
+              .encodingMode(TranscodeMode.VIDEO_TRANSCODE)
+              .build(),
+          EncodeCase.builder()
+              .audioCodec("flac")
+              .quality(VideoQuality.HIGH_720P)
+              .encodingMode(TranscodeMode.FULL_TRANSCODE)
+              .build());
+    }
+
+    @Builder
+    record EncodeCase(String audioCodec, VideoQuality quality, TranscodeMode encodingMode) {}
+
+    @Test
+    @DisplayName(
+        "Should refuse an encode for its unknown frame rate when the probe outcome names no output"
+            + " frame rate")
+    void shouldRefuseAnEncodeForItsUnknownFrameRateWhenTheProbeOutcomeNamesNoOutputFrameRate() {
+      probeResults.setDefaultProbe(
+          defaultProbeBuilder().videoCodec("hevc").videoPlaybackFacts(Optional.empty()).build());
+      var command =
+          createStreamSessionCommand(seedMediaFile().getId(), UUID.randomUUID(), defaultOptions());
+
+      assertThat(service.createSession(command))
+          .isEqualTo(Outcome.rejected(new CreateStreamSessionRejection.FrameRateUnknown()));
+      assertThat(transcodeExecutor.getStartedRequests()).isEmpty();
+    }
+
+    @ParameterizedTest
+    @EnumSource(
+        value = VideoQuality.class,
+        names = {"AUTO", "HIGH_720P"})
+    @DisplayName(
+        "Should refuse an encode for its unknown frame rate before sizing a variant when the picture"
+            + " is also too short to encode")
+    void
+        shouldRefuseAnEncodeForItsUnknownFrameRateBeforeSizingAVariantWhenThePictureIsAlsoTooShortToEncode(
+            VideoQuality quality) {
+      probeResults.setDefaultProbe(
+          defaultProbeBuilder()
+              .videoCodec("hevc")
+              .height(1)
+              .framerate(OptionalDouble.empty())
+              .build());
+      var options = StreamingOptions.builder().quality(quality).build();
+      var command = createStreamSessionCommand(seedMediaFile().getId(), UUID.randomUUID(), options);
+
+      assertThat(service.createSession(command))
+          .isEqualTo(Outcome.rejected(new CreateStreamSessionRejection.FrameRateUnknown()));
+      assertThat(transcodeExecutor.getStartedRequests()).isEmpty();
+    }
+
+    // No worker can change what the probe found, so the answer names the source and counts no
+    // missing
+    // worker.
+    @Test
+    @DisplayName(
+        "Should refuse the picture size without counting a missing worker when the picture has no area"
+            + " and no worker is connected")
+    void shouldRefuseThePictureSizeWhenThePictureHasNoAreaAndNoWorkerIsConnected() {
+      probeResults.setDefaultProbe(defaultProbeBuilder().width(0).height(0).build());
+      transcodeExecutor.setHealthy(false);
+
+      var outcome =
+          service.createSession(createCommandDeclaring(defaultDeclarationBuilder().build()));
+
+      assertThat(outcome)
+          .isEqualTo(Outcome.rejected(new CreateStreamSessionRejection.InvalidPictureSize()));
+      assertThat(capacityRefusals("no_connected_worker")).isZero();
+    }
+
+    @Test
+    @DisplayName(
+        "Should refuse for missing media segments when the source has neither a duration nor a"
+            + " picture area")
+    void shouldRefuseForMissingMediaSegmentsWhenTheSourceHasNeitherADurationNorAPictureArea() {
+      probeResults.setDefaultProbe(
+          defaultProbeBuilder().duration(Duration.ZERO).width(0).height(0).build());
+
+      var outcome =
+          service.createSession(createCommandDeclaring(defaultDeclarationBuilder().build()));
+
+      assertThat(outcome)
+          .isEqualTo(Outcome.rejected(new CreateStreamSessionRejection.NoMediaSegments()));
+    }
+
+    // An encode codec counts by its codec profile alone when the worker encodes no picture of the
+    // source, so a client that lists no encode codec profile has no encode at all.
+    @Test
+    @DisplayName(
+        "Should reject the session as having no eligible format when no entry lists an encode codec"
+            + " profile and the worker encodes no picture of the source")
+    void
+        shouldRejectTheSessionAsHavingNoEligibleFormatWhenNoEntryListsAnEncodeCodecProfileAndTheWorkerEncodesNoPictureOfTheSource() {
+      probeResults.setDefaultProbe(defaultProbeBuilder().width(1).height(3).build());
+
+      var outcome =
+          service.createSession(createCommandDeclaring(hevcMain10OnlyDeclarationBuilder().build()));
+
+      assertThat(outcome)
+          .isEqualTo(Outcome.rejected(new CreateStreamSessionRejection.NoEligibleVideoFormat()));
+      assertThat(transcodeExecutor.getStartedRequests()).isEmpty();
+    }
+
+    @Test
+    @DisplayName(
+        "Should report the unknown frame rate when the video must be encoded and no transcode slot is"
+            + " free")
+    void shouldReportTheUnknownFrameRateWhenTheVideoMustBeEncodedAndNoTranscodeSlotIsFree() {
+      probeResults.setDefaultProbe(
+          defaultProbeBuilder().videoCodec("hevc").framerate(OptionalDouble.empty()).build());
+      transcodeExecutor.setAvailableSlots(0);
+      var file = seedMediaFile();
+
+      assertThat(
+              service.createSession(
+                  createStreamSessionCommand(file.getId(), UUID.randomUUID(), defaultOptions())))
+          .isEqualTo(Outcome.rejected(new CreateStreamSessionRejection.FrameRateUnknown()));
+    }
+
+    private double missingEncoderSessions(String codecFamily) {
+      return meters
+          .find(MISSING_ENCODER_SESSIONS_METRIC)
+          .tag("codec_family", codecFamily)
+          .counters()
+          .stream()
+          .mapToDouble(Counter::count)
+          .sum();
+    }
+
+    private double missingEncoderSessions() {
+      return meters.find(MISSING_ENCODER_SESSIONS_METRIC).counters().stream()
+          .mapToDouble(Counter::count)
+          .sum();
+    }
+
+    private static WorkerVerifiedCodecFamilies connectedWorker(Set<String> codecFamilies) {
+      return WorkerVerifiedCodecFamilies.builder()
+          .workerId(UUID.randomUUID())
+          .codecFamilies(codecFamilies)
+          .build();
+    }
+
+    // One connected worker that encodes exactly these codec families, with free slots for each.
+    private void connectWorkerEncoding(Set<String> codecFamilies) {
+      transcodeExecutor.setEncodableVideoCodecFamilies(codecFamilies);
+      transcodeExecutor.setVerifiedVideoCodecFamiliesByWorker(
+          List.of(connectedWorker(codecFamilies)));
+    }
+
+    // An HEVC entry that applies only to direct play, so no HLS copy or encode fits it.
+    private static ClientCapabilityDeclaration directPlayOnlyHevcDeclaration() {
+      return defaultDeclarationBuilder()
+          .video(List.of(hevcEntryBuilder().hls(false).build()))
+          .build();
+    }
+
+    @ParameterizedTest(name = "encodable {0}")
+    @CsvSource(
+        delimiter = '|',
+        value = {"h264", "h264,hevc"})
+    @DisplayName(
+        "Should reject the session when no worker encoder supports the client's only codec")
+    void shouldRejectTheSessionWhenNoWorkerEncoderSupportsTheClientsOnlyCodec(
+        String encodableFamilies) {
+      probeResults.setDefaultProbe(
+          defaultProbeBuilder().framerate(OptionalDouble.of(23.976)).videoCodec("hevc").build());
+      transcodeExecutor.setEncodableVideoCodecFamilies(
+          Stream.of(encodableFamilies.split(",")).collect(Collectors.toSet()));
+      var file = seedMediaFile();
+      var command =
+          createStreamSessionCommandBuilder(file.getId(), UUID.randomUUID())
+              .options(StreamingOptions.builder().quality(VideoQuality.HIGH_720P).build())
+              .capabilityDeclaration(declarationBuilderFor(AV1).build())
+              .build();
+
+      var outcome = service.createSession(command);
+
+      assertThat(outcome)
+          .isEqualTo(Outcome.rejected(new CreateStreamSessionRejection.NoEligibleVideoFormat()));
+      assertThat(service.getActiveSessionCount()).isZero();
+      assertThat(transcodeExecutor.getStartedRequests()).isEmpty();
+    }
+
+    @Test
+    @DisplayName(
+        "Should reject the session for lack of capacity when only workers that cannot encode H.264"
+            + " have free slots")
+    void shouldRejectTheSessionForLackOfCapacityWhenOnlyWorkersThatCannotEncodeH264HaveFreeSlots() {
+      transcodeExecutor.setAvailableSlots(2);
+      transcodeExecutor.setEncodeSlots(Map.of("h264", 0, "av1", 2));
+      probeResults.setDefaultProbe(
+          defaultProbeBuilder().framerate(OptionalDouble.of(23.976)).videoCodec("hevc").build());
+      var file = seedMediaFile();
+      var options = StreamingOptions.builder().quality(VideoQuality.HIGH_720P).build();
+
+      var outcome =
+          service.createSession(
+              createStreamSessionCommand(file.getId(), UUID.randomUUID(), options));
+
+      assertThat(outcome)
+          .isEqualTo(
+              Outcome.rejected(new CreateStreamSessionRejection.TranscodeCapacityUnavailable()));
+      assertThat(transcodeExecutor.getStartedRequests()).isEmpty();
+      assertThat(capacityRefusals("no_encoder_with_free_slot")).isOne();
+    }
+
+    @Test
+    @DisplayName(
+        "Should reject the session as having no eligible format when a busy encoder's family fits no"
+            + " entry")
+    void shouldRejectTheSessionAsHavingNoEligibleFormatWhenABusyEncodersFamilyFitsNoEntry() {
+      transcodeExecutor.setAvailableSlots(2);
+      transcodeExecutor.setEncodeSlots(Map.of("h264", 0));
+      probeResults.setDefaultProbe(defaultProbeBuilder().videoCodec("hevc").build());
+      var declaration =
+          defaultDeclarationBuilder()
+              .video(
+                  List.of(h264EntryBuilder().compatibleBases(List.of(CompatibleBase.PQ)).build()))
+              .build();
+
+      var outcome = service.createSession(createCommandDeclaring(declaration));
+
+      assertThat(outcome)
+          .isEqualTo(Outcome.rejected(new CreateStreamSessionRejection.NoEligibleVideoFormat()));
+      assertThat(capacityRefusals("no_encoder_with_free_slot")).isZero();
+      assertThat(transcodeExecutor.getStartedRequests()).isEmpty();
+    }
+
+    // Several server instances send encodes to the same workers, so only a worker counts them.
+    @Test
+    @DisplayName(
+        "Should start every stream session that encodes the video when the workers have free slots"
+            + " for each")
+    void shouldStartEveryStreamSessionThatEncodesTheVideoWhenTheWorkersHaveFreeSlotsForEach() {
+      probeResults.setDefaultProbe(
+          defaultProbeBuilder().framerate(OptionalDouble.of(23.976)).videoCodec("hevc").build());
+      var options = StreamingOptions.builder().quality(VideoQuality.FULL_HD_1080P).build();
+
+      var sessions =
+          IntStream.range(0, 9)
+              .mapToObj(_ -> createSession(seedMediaFile().getId(), UUID.randomUUID(), options))
+              .toList();
+
+      assertThat(sessions)
+          .hasSize(9)
+          .allSatisfy(session ->
+              assertThat(
+                      transcodeExecutor.isRunning(
+                          session.getRegistration(), StreamSession.defaultVariant()))
+                  .isTrue());
+    }
+
+    @Test
+    @DisplayName("Should start a remux when every worker slot holds an encode")
+    void shouldStartARemuxWhenEveryWorkerSlotHoldsAnEncode() {
+      transcodeExecutor.limitJobSlots(1);
+      probeResults.setDefaultProbe(
+          defaultProbeBuilder().framerate(OptionalDouble.of(23.976)).videoCodec("hevc").build());
+      createSession(
+          seedMediaFile().getId(),
+          UUID.randomUUID(),
+          StreamingOptions.builder().quality(VideoQuality.FULL_HD_1080P).build());
+      probeResults.setDefaultProbe(
+          defaultProbeBuilder().framerate(OptionalDouble.of(23.976)).build());
+
+      var remux = createSession(seedMediaFile().getId(), UUID.randomUUID(), defaultOptions());
+
+      assertThat(remux.getTranscodeDecision().transcodeMode()).isEqualTo(TranscodeMode.REMUX);
+      assertThat(
+              transcodeExecutor.isRunning(remux.getRegistration(), StreamSession.defaultVariant()))
+          .isTrue();
+      assertThat(capacityRefusals("no_free_worker_slot")).isZero();
+    }
+
+    @Test
+    @DisplayName("Should reject remux session creation when no worker can run the copy")
+    void shouldRejectRemuxSessionCreationWhenNoWorkerCanRunTheCopy() {
+      var file = seedMediaFile();
+      transcodeExecutor.setExecutionTargets(List.of());
+      var command =
+          CreateStreamSessionCommand.builder()
+              .playbackSessionId(UUID.randomUUID())
+              .registration(StreamSessionRegistration.forNewStreamSession())
+              .mediaFileId(file.getId())
+              .identity(identityFor(defaultPlaybackAuthorityBuilder().build()))
+              .options(StreamingOptions.builder().build())
+              .capabilityDeclaration(defaultDeclarationBuilder().build())
+              .networkRoute(NetworkRoute.INTERNET)
+              .build();
+
+      assertThat(service.createSession(command))
+          .isEqualTo(
+              Outcome.rejected(new CreateStreamSessionRejection.TranscodeCapacityUnavailable()));
+      assertThat(service.getActiveSessionCount()).isZero();
+      assertThat(transcodeExecutor.getRunningCount()).isZero();
+      assertThat(capacityRefusals("no_free_worker_slot")).isOne();
+    }
+
+    @Test
+    @DisplayName(
+        "Should count a missing worker instead of a missing slot when the only worker leaves before"
+            + " a copy of the video starts")
+    void shouldCountAMissingWorkerInsteadOfAMissingSlotWhenTheOnlyWorkerLeavesBeforeACopyStarts() {
+      transcodeExecutor.changeWorkersAroundNextVerifiedFamiliesRead(
+          () -> {},
+          () -> {
+            transcodeExecutor.setHealthy(false);
+            transcodeExecutor.setExecutionTargets(List.of());
+          });
+
+      var outcome =
+          service.createSession(createCommandDeclaring(defaultDeclarationBuilder().build()));
+
+      assertThat(outcome)
+          .isEqualTo(
+              Outcome.rejected(new CreateStreamSessionRejection.TranscodeCapacityUnavailable()));
+      assertThat(capacityRefusals("no_connected_worker")).isOne();
+      assertThat(capacityRefusals("no_free_worker_slot")).isZero();
+    }
+
+    @Test
+    @DisplayName(
+        "Should count a missing worker instead of a busy encoder when the only worker leaves after"
+            + " the server found room on it for an encode")
+    void shouldCountAMissingWorkerInsteadOfABusyEncoderWhenTheOnlyWorkerLeavesAfterItHadRoom() {
+      probeResults.setDefaultProbe(encodedSourceProbeBuilder().build());
+      transcodeExecutor.runBeforeNextDecisionEncoderRead(() -> {
+        transcodeExecutor.setHealthy(false);
+        transcodeExecutor.setExecutionTargets(List.of());
+      });
+
+      var outcome =
+          service.createSession(createCommandDeclaring(defaultDeclarationBuilder().build()));
+
+      assertThat(outcome)
+          .isEqualTo(
+              Outcome.rejected(new CreateStreamSessionRejection.TranscodeCapacityUnavailable()));
+      assertThat(capacityRefusals("no_connected_worker")).isOne();
+      assertThat(capacityRefusals("no_encoder_with_free_slot")).isZero();
+      assertThat(transcodeExecutor.getStartedRequests()).isEmpty();
+    }
+
+    @Test
+    @DisplayName("Should reject ABR session when every worker job slot is taken")
+    void shouldRejectAbrSessionWhenEveryWorkerJobSlotIsTaken() {
+      transcodeExecutor.limitJobSlots(3);
+      probeResults.setDefaultProbe(
+          defaultProbeBuilder().framerate(OptionalDouble.of(23.976)).videoCodec("hevc").build());
+
+      var singleVariantOptions =
+          StreamingOptions.builder().quality(VideoQuality.FULL_HD_1080P).build();
+
+      for (int i = 0; i < 3; i++) {
+        var file = seedMediaFile();
+        createSession(file.getId(), UUID.randomUUID(), singleVariantOptions);
+      }
+
+      var abrOptions = defaultOptions();
+      var abrFile = seedMediaFile();
+      var abrFileId = abrFile.getId();
+      var profileId = UUID.randomUUID();
+
+      assertThat(
+              service.createSession(createStreamSessionCommand(abrFileId, profileId, abrOptions)))
+          .isEqualTo(
+              Outcome.rejected(new CreateStreamSessionRejection.TranscodeCapacityUnavailable()));
+    }
+
+    // The first decision found a free encoder and no room for its job attempt, so the refusal names
+    // the missing room and not a busy encoder.
+    @Test
+    @DisplayName(
+        "Should count a lack of room when the last free encoder is taken before the server decides the"
+            + " stream session again")
+    void shouldCountALackOfRoomWhenTheLastFreeEncoderIsTakenBeforeTheSecondDecision() {
+      var executor =
+          new FakeTranscodeExecutor() {
+            @Override
+            public int availableSlots(VariantRequirements requirements) {
+              setEncodeSlots(Map.of("h264", 0));
+              return super.availableSlots(requirements);
+            }
+          };
+      executor.limitJobSlots(0);
+      probeResults.setDefaultProbe(encodedSourceProbeBuilder().build());
+
+      var outcome =
+          serviceWith(executor, runtimeRegistry)
+              .createSession(createCommandDeclaring(defaultDeclarationBuilder().build()));
+
+      assertThat(outcome)
+          .isEqualTo(
+              Outcome.rejected(new CreateStreamSessionRejection.TranscodeCapacityUnavailable()));
+      assertThat(capacityRefusals("no_free_worker_slot")).isOne();
+      assertThat(capacityRefusals("no_encoder_with_free_slot")).isZero();
+    }
+
+    // The probe does not report keyframes, so the server refuses the copy. The encode in its place
+    // has a free encoder but no room, so the server decides twice and counts the refusal twice.
+    @Test
+    @DisplayName(
+        "Should count two copy refusals when the worker with a free encoder has no room for the encode"
+            + " that replaces the copy")
+    void shouldCountTwoCopyRefusalsWhenTheWorkerWithAFreeEncoderHasNoRoomForTheEncode() {
+      probeResults.setDefaultProbe(
+          defaultProbeBuilder().keyframes(new KeyframeKnowledge.NotReported()).build());
+      transcodeExecutor.limitJobSlots(0);
+      assertThat(transcodeExecutor.encoders(FREE_NOW).codecFamilies()).contains("h264");
+
+      var outcome =
+          service.createSession(createCommandDeclaring(defaultDeclarationBuilder().build()));
+
+      assertThat(outcome)
+          .isEqualTo(
+              Outcome.rejected(new CreateStreamSessionRejection.TranscodeCapacityUnavailable()));
+      assertThat(meters.get("streamarr.streaming.stream_copy_refusals").counter().count())
+          .isEqualTo(2.0);
+    }
+
+    @Test
+    @DisplayName(
+        "Should refuse a stream session for lack of capacity when another start takes the last worker job slot after its admission")
+    void
+        shouldRefuseAStreamSessionForLackOfCapacityWhenAnotherStartTakesTheLastWorkerJobSlotAfterItsAdmission() {
+      var startOnNextRegistration = new AtomicReference<Runnable>();
+      runtimeRegistry =
+          new FakeRuntimeStreamSessionRegistry() {
+            @Override
+            public boolean register(StreamSession session) {
+              var registered = super.register(session);
+              Optional.ofNullable(startOnNextRegistration.getAndSet(null)).ifPresent(Runnable::run);
+              return registered;
+            }
+          };
+      service = serviceWith(transcodeExecutor, runtimeRegistry);
+      transcodeExecutor.limitJobSlots(1);
+      probeResults.setDefaultProbe(
+          defaultProbeBuilder().framerate(OptionalDouble.of(23.976)).videoCodec("hevc").build());
+      var interloper =
+          createStreamSessionCommand(seedMediaFile().getId(), UUID.randomUUID(), defaultOptions());
+      var refused =
+          createStreamSessionCommand(seedMediaFile().getId(), UUID.randomUUID(), defaultOptions());
+      var interloperOutcome =
+          new AtomicReference<Outcome<StreamSession, CreateStreamSessionRejection>>();
+      startOnNextRegistration.set(
+          () -> interloperOutcome.set(createSessionOnAnotherThread(interloper)));
+
+      var outcome = service.createSession(refused);
+
+      assertThat(interloperOutcome.get()).isInstanceOf(Outcome.Accepted.class);
+      assertThat(outcome)
+          .isEqualTo(
+              Outcome.rejected(new CreateStreamSessionRejection.TranscodeCapacityUnavailable()));
+      assertThat(runtimeRegistry.findById(refused.registration().streamSessionId())).isEmpty();
+      assertThat(transcodeExecutor.getRunningCount()).isOne();
+      assertThat(capacityRefusals("no_free_worker_slot")).isOne();
+    }
   }
 
   @ParameterizedTest
@@ -322,710 +1065,8 @@ class StreamSessionServiceTest {
         .startPosition(Optional.of(Duration.ofSeconds(12)));
   }
 
-  @Test
-  @DisplayName("Should count one copy refusal when every video encoder is busy")
-  void shouldCountOneCopyRefusalWhenEveryVideoEncoderIsBusy() {
-    probeResults.setDefaultProbe(
-        defaultProbeBuilder().keyframes(new KeyframeKnowledge.NotReported()).build());
-    transcodeExecutor.setEncodeSlots(Map.of("h264", 0));
-    var command =
-        createStreamSessionCommand(seedMediaFile().getId(), UUID.randomUUID(), defaultOptions());
-
-    assertThat(service.createSession(command))
-        .isEqualTo(
-            Outcome.rejected(new CreateStreamSessionRejection.TranscodeCapacityUnavailable()));
-    assertThat(meters.get("streamarr.streaming.stream_copy_refusals").counter().count())
-        .isEqualTo(1.0);
-    assertThat(service.getActiveSessionCount()).isZero();
-    assertThat(transcodeExecutor.getStartedRequests()).isEmpty();
-  }
-
-  @ParameterizedTest
-  @CsvSource({"0", "1"})
-  @DisplayName("Should reject a stream session when no video format is eligible")
-  void shouldRejectAStreamSessionWhenNoVideoFormatIsEligible(int availableSlots) {
-    transcodeExecutor.setAvailableSlots(availableSlots);
-    var file = seedMediaFile();
-    var command =
-        createStreamSessionCommandBuilder(file.getId(), UUID.randomUUID())
-            .capabilityDeclaration(directPlayOnlyHevcDeclaration())
-            .build();
-
-    var outcome = service.createSession(command);
-
-    assertThat(outcome)
-        .isEqualTo(Outcome.rejected(new CreateStreamSessionRejection.NoEligibleVideoFormat()));
-    assertThat(service.getActiveSessionCount()).isZero();
-    assertThat(transcodeExecutor.getStartedRequests()).isEmpty();
-  }
-
-  @ParameterizedTest(name = "{0}")
-  @MethodSource("missingEncoderCases")
-  @DisplayName(
-      "Should count the missing encoder of the codec family the server would encode when no connected worker has one")
-  void shouldCountTheMissingEncoderOfTheCodecFamilyTheServerWouldEncodeWhenNoConnectedWorkerHasOne(
-      MissingEncoderCase missingEncoder) {
-    probeResults.setDefaultProbe(defaultProbeBuilder().videoCodec("vp9").build());
-    connectWorkerEncoding(missingEncoder.workerCodecFamilies());
-
-    var outcome =
-        service.createSession(
-            createCommandDeclaring(
-                declarationBuilderFor(
-                        missingEncoder.acceptedCodecFamilies().toArray(ProbedCodecFamily[]::new))
-                    .build()));
-
-    assertThat(outcome)
-        .isEqualTo(Outcome.rejected(new CreateStreamSessionRejection.NoEligibleVideoFormat()));
-    assertThat(missingEncoderSessions(missingEncoder.expectedCodecFamily())).isOne();
-    assertThat(missingEncoderSessions()).isOne();
-  }
-
-  // Without a hardware encoder the server prefers H.264 (ADR 0009).
-  private static Stream<MissingEncoderCase> missingEncoderCases() {
-    return Stream.of(
-        MissingEncoderCase.builder()
-            .name("H.264 accepted, worker encodes AV1 alone")
-            .acceptedCodecFamilies(List.of(H264))
-            .workerCodecFamilies(Set.of("av1"))
-            .expectedCodecFamily("h264")
-            .build(),
-        MissingEncoderCase.builder()
-            .name("AV1 accepted, worker encodes H.264 alone")
-            .acceptedCodecFamilies(List.of(AV1))
-            .workerCodecFamilies(Set.of("h264"))
-            .expectedCodecFamily("av1")
-            .build(),
-        MissingEncoderCase.builder()
-            .name("AV1 and H.264 accepted, worker encodes nothing")
-            .acceptedCodecFamilies(List.of(AV1, H264))
-            .workerCodecFamilies(Set.of())
-            .expectedCodecFamily("h264")
-            .build(),
-        MissingEncoderCase.builder()
-            .name("AV1 and H.264 accepted, worker encodes HEVC alone")
-            .acceptedCodecFamilies(List.of(AV1, H264))
-            .workerCodecFamilies(Set.of("hevc"))
-            .expectedCodecFamily("h264")
-            .build());
-  }
-
-  @Builder
-  private record MissingEncoderCase(
-      String name,
-      List<ProbedCodecFamily> acceptedCodecFamilies,
-      Set<String> workerCodecFamilies,
-      String expectedCodecFamily) {
-
-    @Override
-    public String toString() {
-      return name;
-    }
-  }
-
-  // A worker with a busy H.264 encoder connects right after the stream session reads the connected
-  // workers. That read refused the stream session for the missing encoder, so the count follows it.
-  @Test
-  @DisplayName(
-      "Should count the missing encoder that refused the stream session when a worker with that"
-          + " encoder connects right after the workers are read")
-  void
-      shouldCountTheMissingEncoderThatRefusedTheStreamSessionWhenAWorkerWithThatEncoderConnectsRightAfterTheWorkersAreRead() {
-    probeResults.setDefaultProbe(defaultProbeBuilder().videoCodec("vp9").build());
-    transcodeExecutor.setEncodableVideoCodecFamilies(Set.of());
-    transcodeExecutor.changeWorkersAroundNextVerifiedFamiliesRead(
-        () -> {},
-        () ->
-            transcodeExecutor.setVerifiedVideoCodecFamiliesByWorker(
-                List.of(connectedWorker(Set.of()), connectedWorker(Set.of("h264")))));
-
-    var outcome =
-        service.createSession(createCommandDeclaring(declarationBuilderFor(H264).build()));
-
-    assertThat(outcome)
-        .isEqualTo(Outcome.rejected(new CreateStreamSessionRejection.NoEligibleVideoFormat()));
-    assertThat(missingEncoderSessions("h264")).isOne();
-    assertThat(missingEncoderSessions()).isOne();
-  }
-
-  @Test
-  @DisplayName(
-      "Should refuse for a missing worker without counting a missing encoder when the read lists no"
-          + " connected worker")
-  void
-      shouldRefuseForAMissingWorkerWithoutCountingAMissingEncoderWhenTheReadListsNoConnectedWorker() {
-    probeResults.setDefaultProbe(defaultProbeBuilder().videoCodec("vp9").build());
-    // The connectivity check still sees the worker, which left before the workers were read.
-    transcodeExecutor.setEncodableVideoCodecFamilies(Set.of());
-    transcodeExecutor.setVerifiedVideoCodecFamiliesByWorker(List.of());
-
-    var outcome =
-        service.createSession(
-            createStreamSessionCommand(
-                seedMediaFile().getId(), UUID.randomUUID(), defaultOptions()));
-
-    assertThat(outcome)
-        .isEqualTo(
-            Outcome.rejected(new CreateStreamSessionRejection.TranscodeCapacityUnavailable()));
-    assertThat(capacityRefusals("no_connected_worker")).isOne();
-    assertThat(missingEncoderSessions()).isZero();
-  }
-
-  @Test
-  @DisplayName("Should not count a missing encoder when the worker's accepted encoder is busy")
-  void shouldNotCountAMissingEncoderWhenTheWorkersAcceptedEncoderIsBusy() {
-    probeResults.setDefaultProbe(defaultProbeBuilder().videoCodec("vp9").build());
-    transcodeExecutor.setEncodeSlots(Map.of("h264", 0));
-    transcodeExecutor.setVerifiedVideoCodecFamiliesByWorker(
-        List.of(connectedWorker(Set.of("h264"))));
-
-    var outcome =
-        service.createSession(
-            createStreamSessionCommand(
-                seedMediaFile().getId(), UUID.randomUUID(), defaultOptions()));
-
-    assertThat(outcome)
-        .isEqualTo(
-            Outcome.rejected(new CreateStreamSessionRejection.TranscodeCapacityUnavailable()));
-    assertThat(missingEncoderSessions()).isZero();
-  }
-
-  @Test
-  @DisplayName(
-      "Should not count a missing encoder when the declaration accepts no codec family that the server encodes")
-  void shouldNotCountAMissingEncoderWhenTheDeclarationAcceptsNoCodecFamilyThatTheServerEncodes() {
-    connectWorkerEncoding(Set.of());
-
-    var outcome = service.createSession(createCommandDeclaring(directPlayOnlyHevcDeclaration()));
-
-    assertThat(outcome)
-        .isEqualTo(Outcome.rejected(new CreateStreamSessionRejection.NoEligibleVideoFormat()));
-    assertThat(missingEncoderSessions()).isZero();
-  }
-
-  // The read saw the worker's busy H.264 encoder. The worker's connection then flaps while the
-  // server refuses the stream session: each connectivity check after the read answers the
-  // opposite of the one before it, starting disconnected.
-  @Test
-  @DisplayName(
-      "Should refuse for a busy encoder without counting a missing encoder when the worker's"
-          + " connection flaps during the refusal")
-  void
-      shouldRefuseForABusyEncoderWithoutCountingAMissingEncoderWhenTheWorkersConnectionFlapsDuringTheRefusal() {
-    probeResults.setDefaultProbe(defaultProbeBuilder().videoCodec("vp9").build());
-    var executor = new WorkerWithAFlappingConnection();
-    executor.setEncodeSlots(Map.of("h264", 0));
-    var flappingService = serviceWith(executor, runtimeRegistry);
-
-    var outcome =
-        flappingService.createSession(createCommandDeclaring(declarationBuilderFor(H264).build()));
-
-    assertThat(outcome)
-        .isEqualTo(
-            Outcome.rejected(new CreateStreamSessionRejection.TranscodeCapacityUnavailable()));
-    assertThat(capacityRefusals("no_encoder_with_free_slot")).isOne();
-    assertThat(missingEncoderSessions()).isZero();
-  }
-
-  private static final class WorkerWithAFlappingConnection extends FakeTranscodeExecutor {
-
-    private final AtomicBoolean read = new AtomicBoolean();
-    private final AtomicBoolean connected = new AtomicBoolean(true);
-
-    @Override
-    public List<WorkerVerifiedCodecFamilies> verifiedVideoCodecFamiliesByWorker() {
-      read.set(true);
-      return super.verifiedVideoCodecFamiliesByWorker();
-    }
-
-    @Override
-    public boolean isHealthy() {
-      if (!read.get()) {
-        return super.isHealthy();
-      }
-
-      return !connected.getAndSet(!connected.get());
-    }
-  }
-
-  @Test
-  @DisplayName(
-      "Should not count a missing encoder when the encode it would run has no probed frame rate")
-  void shouldNotCountAMissingEncoderWhenTheEncodeItWouldRunHasNoProbedFrameRate() {
-    probeResults.setDefaultProbe(
-        defaultProbeBuilder().videoCodec("vp9").framerate(OptionalDouble.empty()).build());
-    connectWorkerEncoding(Set.of());
-
-    var outcome =
-        service.createSession(
-            createStreamSessionCommand(
-                seedMediaFile().getId(), UUID.randomUUID(), defaultOptions()));
-
-    assertThat(outcome)
-        .isEqualTo(Outcome.rejected(new CreateStreamSessionRejection.NoEligibleVideoFormat()));
-    assertThat(missingEncoderSessions()).isZero();
-  }
-
-  @ParameterizedTest(name = "{0}")
-  @MethodSource("encodesThatNeedAFrameRate")
-  @DisplayName(
-      "Should reject the stream session when the video must be encoded and the probe has no frame"
-          + " rate")
-  void shouldRejectTheStreamSessionWhenTheVideoMustBeEncodedAndTheProbeHasNoFrameRate(
-      EncodeCase encode) {
-    var probe = defaultProbeBuilder().videoCodec("hevc").audioCodec(encode.audioCodec());
-    var options = StreamingOptions.builder().quality(encode.quality()).build();
-    var file = seedMediaFile();
-    var profileId = UUID.randomUUID();
-    probeResults.setDefaultProbe(probe.framerate(OptionalDouble.of(23.976)).build());
-    var encoded = createSession(file.getId(), profileId, options);
-    service.endStreamSession(encoded.getRegistration());
-    var startedRequests = List.copyOf(transcodeExecutor.getStartedRequests());
-    probeResults.setDefaultProbe(probe.framerate(OptionalDouble.empty()).build());
-
-    var outcome =
-        service.createSession(createStreamSessionCommand(file.getId(), profileId, options));
-
-    assertThat(encoded.getTranscodeDecision().transcodeMode()).isEqualTo(encode.encodingMode());
-    assertThat(outcome)
-        .isEqualTo(Outcome.rejected(new CreateStreamSessionRejection.FrameRateUnknown()));
-    assertThat(service.getActiveSessionCount()).isZero();
-    assertThat(transcodeExecutor.getStartedRequests()).isEqualTo(startedRequests);
-  }
-
-  static Stream<EncodeCase> encodesThatNeedAFrameRate() {
-    return Stream.of(
-        EncodeCase.builder()
-            .audioCodec("aac")
-            .quality(VideoQuality.AUTO)
-            .encodingMode(TranscodeMode.VIDEO_TRANSCODE)
-            .build(),
-        EncodeCase.builder()
-            .audioCodec("flac")
-            .quality(VideoQuality.HIGH_720P)
-            .encodingMode(TranscodeMode.FULL_TRANSCODE)
-            .build());
-  }
-
-  @Builder
-  record EncodeCase(String audioCodec, VideoQuality quality, TranscodeMode encodingMode) {}
-
-  @Test
-  @DisplayName(
-      "Should refuse an encode for its unknown frame rate when the probe outcome names no output"
-          + " frame rate")
-  void shouldRefuseAnEncodeForItsUnknownFrameRateWhenTheProbeOutcomeNamesNoOutputFrameRate() {
-    probeResults.setDefaultProbe(
-        defaultProbeBuilder().videoCodec("hevc").videoPlaybackFacts(Optional.empty()).build());
-    var command =
-        createStreamSessionCommand(seedMediaFile().getId(), UUID.randomUUID(), defaultOptions());
-
-    assertThat(service.createSession(command))
-        .isEqualTo(Outcome.rejected(new CreateStreamSessionRejection.FrameRateUnknown()));
-    assertThat(transcodeExecutor.getStartedRequests()).isEmpty();
-  }
-
-  @ParameterizedTest
-  @EnumSource(
-      value = VideoQuality.class,
-      names = {"AUTO", "HIGH_720P"})
-  @DisplayName(
-      "Should refuse an encode for its unknown frame rate before sizing a variant when the picture"
-          + " is also too short to encode")
-  void
-      shouldRefuseAnEncodeForItsUnknownFrameRateBeforeSizingAVariantWhenThePictureIsAlsoTooShortToEncode(
-          VideoQuality quality) {
-    probeResults.setDefaultProbe(
-        defaultProbeBuilder()
-            .videoCodec("hevc")
-            .height(1)
-            .framerate(OptionalDouble.empty())
-            .build());
-    var options = StreamingOptions.builder().quality(quality).build();
-    var command = createStreamSessionCommand(seedMediaFile().getId(), UUID.randomUUID(), options);
-
-    assertThat(service.createSession(command))
-        .isEqualTo(Outcome.rejected(new CreateStreamSessionRejection.FrameRateUnknown()));
-    assertThat(transcodeExecutor.getStartedRequests()).isEmpty();
-  }
-
-  // No worker can change what the probe found, so the answer names the source and counts no missing
-  // worker.
-  @Test
-  @DisplayName(
-      "Should refuse the picture size without counting a missing worker when the picture has no area"
-          + " and no worker is connected")
-  void shouldRefuseThePictureSizeWhenThePictureHasNoAreaAndNoWorkerIsConnected() {
-    probeResults.setDefaultProbe(defaultProbeBuilder().width(0).height(0).build());
-    transcodeExecutor.setHealthy(false);
-
-    var outcome =
-        service.createSession(createCommandDeclaring(defaultDeclarationBuilder().build()));
-
-    assertThat(outcome)
-        .isEqualTo(Outcome.rejected(new CreateStreamSessionRejection.InvalidPictureSize()));
-    assertThat(capacityRefusals("no_connected_worker")).isZero();
-  }
-
-  @Test
-  @DisplayName(
-      "Should refuse for missing media segments when the source has neither a duration nor a"
-          + " picture area")
-  void shouldRefuseForMissingMediaSegmentsWhenTheSourceHasNeitherADurationNorAPictureArea() {
-    probeResults.setDefaultProbe(
-        defaultProbeBuilder().duration(Duration.ZERO).width(0).height(0).build());
-
-    var outcome =
-        service.createSession(createCommandDeclaring(defaultDeclarationBuilder().build()));
-
-    assertThat(outcome)
-        .isEqualTo(Outcome.rejected(new CreateStreamSessionRejection.NoMediaSegments()));
-  }
-
-  // An encode codec counts by its codec profile alone when the worker encodes no picture of the
-  // source, so a client that lists no encode codec profile has no encode at all.
-  @Test
-  @DisplayName(
-      "Should reject the session as having no eligible format when no entry lists an encode codec"
-          + " profile and the worker encodes no picture of the source")
-  void
-      shouldRejectTheSessionAsHavingNoEligibleFormatWhenNoEntryListsAnEncodeCodecProfileAndTheWorkerEncodesNoPictureOfTheSource() {
-    probeResults.setDefaultProbe(defaultProbeBuilder().width(1).height(3).build());
-
-    var outcome =
-        service.createSession(createCommandDeclaring(hevcMain10OnlyDeclarationBuilder().build()));
-
-    assertThat(outcome)
-        .isEqualTo(Outcome.rejected(new CreateStreamSessionRejection.NoEligibleVideoFormat()));
-    assertThat(transcodeExecutor.getStartedRequests()).isEmpty();
-  }
-
   static Stream<StreamingOptions> viewerMaximumsThatLeaveNoPicture() {
     return StreamSessionFixture.viewerMaximumsThatLeaveNoPicture();
-  }
-
-  @Test
-  @DisplayName(
-      "Should report the unknown frame rate when the video must be encoded and no transcode slot is"
-          + " free")
-  void shouldReportTheUnknownFrameRateWhenTheVideoMustBeEncodedAndNoTranscodeSlotIsFree() {
-    probeResults.setDefaultProbe(
-        defaultProbeBuilder().videoCodec("hevc").framerate(OptionalDouble.empty()).build());
-    transcodeExecutor.setAvailableSlots(0);
-    var file = seedMediaFile();
-
-    assertThat(
-            service.createSession(
-                createStreamSessionCommand(file.getId(), UUID.randomUUID(), defaultOptions())))
-        .isEqualTo(Outcome.rejected(new CreateStreamSessionRejection.FrameRateUnknown()));
-  }
-
-  @Nested
-  @DisplayName("Encoder choice when a stream session starts")
-  class EncoderChoiceWhenAStreamSessionStarts {
-
-    @Test
-    @DisplayName(
-        "Should hold a chosen encoder backend and preset for every ladder variant when only the"
-            + " first-listed variant has a job attempt")
-    void
-        shouldHoldAChosenEncoderBackendAndPresetForEveryLadderVariantWhenOnlyTheFirstListedHasAJob() {
-      useAnHevcSourceThatTheLadderEncodes();
-      useWorkers(Map.entry(H264_WORKER, libx264()));
-
-      var session = createSession(seedMediaFile().getId(), UUID.randomUUID(), defaultOptions());
-
-      var labels = session.getVariants().stream().map(QualityVariant::label).toList();
-      assertThat(labels).hasSizeGreaterThan(1);
-      assertThat(session.getVariantEncoders())
-          .containsOnlyKeys(labels)
-          .allSatisfy((_, chosen) ->
-              assertThat(chosen).isEqualTo(new VariantEncoder(libx264(), EncoderPreset.FASTER)));
-      assertThat(transcodeExecutor.getStartedRequests())
-          .singleElement()
-          .extracting(
-              TranscodeRequest::variantLabel,
-              TranscodeRequest::pinnedEncoder,
-              TranscodeRequest::encoderPreset)
-          .containsExactly(
-              labels.getFirst(), Optional.of(libx264()), Optional.of(EncoderPreset.FASTER));
-    }
-
-    @Test
-    @DisplayName(
-        "Should run a later variant's first job attempt on its chosen backend and preset when a"
-            + " hardware worker joins and the preset setting changes after the session starts")
-    void
-        shouldRunALaterVariantsFirstJobAttemptOnItsChosenBackendAndPresetWhenWorkersAndSettingChange() {
-      useAnHevcSourceThatTheLadderEncodes();
-      useWorkers(Map.entry(H264_WORKER, libx264()));
-      var session = createSession(seedMediaFile().getId(), UUID.randomUUID(), defaultOptions());
-      transcodeExecutor.setTargetEncoders(NVENC_WORKER, List.of(h264Nvenc()));
-      transcodeExecutor.setExecutionTargets(List.of(NVENC_WORKER, H264_WORKER));
-      accepted(serverSettings.changeEncoderPreset(serverAdmin, "SLOWER"));
-
-      producerLifecycle.prepareRequestedVariant(
-          session.getRegistration(), "1080p", "1080p/segment1.m4s");
-
-      assertThat(transcodeExecutor.getStartedRequests().getLast())
-          .extracting(
-              TranscodeRequest::variantLabel,
-              TranscodeRequest::pinnedEncoder,
-              TranscodeRequest::encoderPreset)
-          .containsExactly("1080p", Optional.of(libx264()), Optional.of(EncoderPreset.FASTER));
-      assertThat(transcodeExecutor.runningExecutionTarget(session.getRegistration(), "1080p"))
-          .contains(H264_WORKER);
-    }
-
-    @Test
-    @DisplayName(
-        "Should choose the hardware backend for every variant when a worker with a free job slot"
-            + " offers it after a software one")
-    void shouldChooseTheHardwareBackendForEveryVariantWhenAFreeWorkerOffersItAfterASoftwareOne() {
-      useAnHevcSourceThatTheLadderEncodes();
-      useWorkers(Map.entry(H264_WORKER, libx264()), Map.entry(NVENC_WORKER, h264Nvenc()));
-
-      var session = createSession(seedMediaFile().getId(), UUID.randomUUID(), defaultOptions());
-
-      assertThat(session.getVariantEncoders().values())
-          .extracting(VariantEncoder::encoder)
-          .containsOnly(h264Nvenc());
-      assertThat(transcodeExecutor.runningExecutionTarget(session.getRegistration(), "480p"))
-          .contains(NVENC_WORKER);
-    }
-
-    @Test
-    @DisplayName(
-        "Should choose the software backend for every variant when the hardware worker has no free"
-            + " job slot")
-    void shouldChooseTheSoftwareBackendForEveryVariantWhenTheHardwareWorkerHasNoFreeJobSlot() {
-      useAnHevcSourceThatTheLadderEncodes();
-      useWorkers(Map.entry(NVENC_WORKER, h264Nvenc()), Map.entry(H264_WORKER, libx264()));
-      transcodeExecutor.limitJobSlots(NVENC_WORKER, 0);
-
-      var session = createSession(seedMediaFile().getId(), UUID.randomUUID(), defaultOptions());
-
-      assertThat(session.getVariantEncoders().values())
-          .extracting(VariantEncoder::encoder)
-          .containsOnly(libx264());
-      assertThat(transcodeExecutor.runningExecutionTarget(session.getRegistration(), "480p"))
-          .contains(H264_WORKER);
-    }
-
-    @Test
-    @DisplayName(
-        "Should choose the software backend that lists 10 bits when the hardware backend of the"
-            + " codec family lacks it")
-    void shouldChooseTheSoftwareBackendThatListsTenBitsWhenTheHardwareBackendLacksIt() {
-      var tenBit = libsvtav1().withWorkerFeatures(Set.of(VideoEncodeFeature.TEN_BIT));
-      useWorkers(Map.entry(NVENC_WORKER, av1Nvenc()), Map.entry(AV1_WORKER, tenBit));
-      probeResults.setDefaultProbe(
-          hevcMain10Probe(
-              new VideoDynamicRange(
-                  CompatibleBase.SDR, Presence.ABSENT, new DolbyVision.Absent())));
-
-      var session = createSession(seedMediaFile().getId(), av1AndH264Declaration());
-
-      assertThat(session.getTranscodeDecision().videoEncodeFormat())
-          .isEqualTo(EncodeFormat.SDR_10_BIT);
-      assertThat(session.getVariantEncoders().values())
-          .extracting(VariantEncoder::encoder)
-          .containsOnly(tenBit);
-    }
-
-    @Test
-    @DisplayName(
-        "Should choose the preset that a ServerAdmin set for every variant when a stream session"
-            + " starts")
-    void shouldChooseThePresetThatAServerAdminSetForEveryVariantWhenAStreamSessionStarts() {
-      useAnHevcSourceThatTheLadderEncodes();
-      accepted(serverSettings.changeEncoderPreset(serverAdmin, "MEDIUM"));
-
-      var session = createSession(seedMediaFile().getId(), UUID.randomUUID(), defaultOptions());
-
-      assertThat(session.getVariantEncoders().values())
-          .isNotEmpty()
-          .extracting(VariantEncoder::preset)
-          .containsOnly(EncoderPreset.MEDIUM);
-      assertThat(transcodeExecutor.getStartedRequests())
-          .extracting(TranscodeRequest::encoderPreset)
-          .containsOnly(Optional.of(EncoderPreset.MEDIUM));
-    }
-
-    // ADR 0098: Automatic runs libx264 at faster, libx265 at veryfast and libsvtav1 at fast.
-    @ParameterizedTest
-    @MethodSource("automaticPresets")
-    @DisplayName(
-        "Should choose the Automatic preset of the decision's codec family for every variant when a"
-            + " stream session starts")
-    void shouldChooseTheAutomaticPresetOfTheDecisionsCodecFamilyForEveryVariantWhenASessionStarts(
-        AutomaticPreset automatic) {
-      transcodeExecutor.setTargetEncoders(ExecutionTargetId.LOCAL, automatic.encoders());
-      probeResults.setDefaultProbe(
-          defaultProbeBuilder()
-              .framerate(OptionalDouble.of(23.976))
-              .videoCodec(automatic.sourceCodec())
-              .bitrate(8_000_000L)
-              .build());
-
-      var session = createSession(seedMediaFile().getId(), automatic.declaration());
-
-      assertThat(session.getTranscodeDecision().videoCodecFamily())
-          .isEqualTo(automatic.codecFamily());
-      assertThat(session.getVariantEncoders().values())
-          .isNotEmpty()
-          .extracting(VariantEncoder::preset)
-          .containsOnly(automatic.preset());
-      assertThat(transcodeExecutor.getStartedRequests())
-          .first()
-          .extracting(TranscodeRequest::encoderPreset)
-          .isEqualTo(Optional.of(automatic.preset()));
-    }
-
-    static Stream<AutomaticPreset> automaticPresets() {
-      return Stream.of(
-          AutomaticPreset.builder()
-              .codecFamily("h264")
-              .sourceCodec("hevc")
-              .declaration(declarationBuilderFor(H264).build())
-              .encoders(List.of(libx264()))
-              .preset(EncoderPreset.FASTER)
-              .build(),
-          AutomaticPreset.builder()
-              .codecFamily("hevc")
-              .sourceCodec("h264")
-              .declaration(declarationBuilderFor(HEVC).build())
-              .encoders(List.of(libx264(), libx265()))
-              .preset(EncoderPreset.VERYFAST)
-              .build(),
-          AutomaticPreset.builder()
-              .codecFamily("av1")
-              .sourceCodec("hevc")
-              .declaration(declarationBuilderFor(AV1).build())
-              .encoders(List.of(libsvtav1()))
-              .preset(EncoderPreset.FAST)
-              .build());
-    }
-
-    @Builder
-    record AutomaticPreset(
-        String codecFamily,
-        String sourceCodec,
-        ClientCapabilityDeclaration declaration,
-        List<WorkerVerifiedEncoder> encoders,
-        EncoderPreset preset) {
-
-      @Override
-      public String toString() {
-        return codecFamily;
-      }
-    }
-
-    @Test
-    @DisplayName(
-        "Should choose no encoder for a copy and the worker's encoder for each lower variant when"
-            + " Auto copies the video")
-    void shouldChooseNoEncoderForACopyAndTheWorkersEncoderForEachLowerVariantWhenAutoCopies() {
-      useWorkers(Map.entry(H264_WORKER, libx264()));
-
-      var session = createSession(seedMediaFile().getId(), UUID.randomUUID(), defaultOptions());
-
-      assertThat(session.getTranscodeDecision().transcodeMode()).isEqualTo(TranscodeMode.REMUX);
-      assertThat(session.getVariantEncoders())
-          .containsOnlyKeys("720p", "480p", "360p")
-          .allSatisfy((_, chosen) ->
-              assertThat(chosen).isEqualTo(new VariantEncoder(libx264(), EncoderPreset.FASTER)));
-      assertThat(transcodeExecutor.getStartedRequests())
-          .singleElement()
-          .extracting(TranscodeRequest::pinnedEncoder, TranscodeRequest::encoderPreset)
-          .containsExactly(Optional.empty(), Optional.empty());
-    }
-
-    @Test
-    @DisplayName(
-        "Should choose a busy worker's encoder for a copy's lower variants when no free worker has"
-            + " one")
-    void shouldChooseABusyWorkersEncoderForACopysLowerVariantsWhenNoFreeWorkerHasOne() {
-      useWorkers(Map.entry(H264_WORKER, libx264()));
-      transcodeExecutor.limitJobSlots(H264_WORKER, 0);
-
-      var session = createSession(seedMediaFile().getId(), UUID.randomUUID(), defaultOptions());
-
-      assertThat(session.getTranscodeDecision().transcodeMode()).isEqualTo(TranscodeMode.REMUX);
-      assertThat(session.getVariantEncoders().values())
-          .hasSize(3)
-          .extracting(VariantEncoder::encoder)
-          .containsOnly(libx264());
-    }
-
-    // ADR 0086: after a hardware encoder failed, every worker encodes that codec family in software
-    // for the rest of the playback session, a copy's lower variants included.
-    @Test
-    @DisplayName(
-        "Should run a copy's lower variants on the software encoder when the hardware encoder of"
-            + " their codec family failed earlier in the playback session")
-    void shouldRunACopysLowerVariantsInSoftwareWhenTheirHardwareEncoderFailedEarlier() {
-      useWorkers(Map.entry(NVENC_WORKER, h264Nvenc()));
-      transcodeExecutor.setTargetSoftwareEncoders(NVENC_WORKER, List.of(libx264()));
-
-      var session =
-          accepted(
-              service.createSession(
-                  createStreamSessionCommandBuilder(seedMediaFile().getId(), UUID.randomUUID())
-                      .excludedHardwareEncodeCodecFamilies(Set.of("h264"))
-                      .build()));
-      producerLifecycle.prepareRequestedVariant(
-          session.getRegistration(), "720p", "720p/segment0.m4s");
-
-      assertThat(session.getTranscodeDecision().transcodeMode()).isEqualTo(TranscodeMode.REMUX);
-      assertThat(session.getVariantEncoders().values())
-          .hasSize(3)
-          .extracting(VariantEncoder::encoder)
-          .containsOnly(libx264());
-      assertThat(transcodeExecutor.getStartedRequests().getLast())
-          .satisfies(job -> {
-            assertThat(job.variantLabel()).isEqualTo("720p");
-            assertThat(job.pinnedEncoder()).contains(libx264());
-            assertThat(job.transcodeDecision().softwareEncoder()).isTrue();
-          });
-    }
-
-    @Test
-    @DisplayName(
-        "Should start the copy alone when the worker that would encode its lower variants loses its"
-            + " encoder after the decision")
-    void shouldStartTheCopyAloneWhenTheWorkerForItsLowerVariantsLosesItsEncoder() {
-      useWorkers(Map.entry(H264_WORKER, libx264()));
-      transcodeExecutor.setEncodableVideoCodecFamilies(Set.of());
-      transcodeExecutor.runBeforeNextDecisionEncoderRead(
-          () -> transcodeExecutor.setTargetEncoders(H264_WORKER, List.of()));
-
-      var session = createSession(seedMediaFile().getId(), UUID.randomUUID(), defaultOptions());
-
-      assertThat(session.getTranscodeDecision().transcodeMode()).isEqualTo(TranscodeMode.REMUX);
-      assertThat(session.getTranscodeDecision().lowerVariantDecision()).isEmpty();
-      assertThat(session.getVariants()).isEmpty();
-      assertThat(transcodeExecutor.isRunning(session.getRegistration(), "default")).isTrue();
-    }
-
-    private void useAnHevcSourceThatTheLadderEncodes() {
-      probeResults.setDefaultProbe(
-          defaultProbeBuilder()
-              .framerate(OptionalDouble.of(23.976))
-              .videoCodec("hevc")
-              .bitrate(8_000_000L)
-              .build());
-    }
-
-    // The workers in failover order, each with the one encoder that it advertises.
-    @SafeVarargs
-    private void useWorkers(Map.Entry<ExecutionTargetId, WorkerVerifiedEncoder>... workers) {
-      for (var worker : workers) {
-        transcodeExecutor.setTargetEncoders(worker.getKey(), List.of(worker.getValue()));
-      }
-
-      transcodeExecutor.setExecutionTargets(Stream.of(workers).map(Map.Entry::getKey).toList());
-    }
   }
 
   // From then on, the methods that call the rig use the second service.
@@ -1047,36 +1088,6 @@ class StreamSessionServiceTest {
 
   private double capacityRefusals(String cause) {
     return rig.capacityRefusals(cause);
-  }
-
-  private double missingEncoderSessions(String codecFamily) {
-    return meters
-        .find(MISSING_ENCODER_SESSIONS_METRIC)
-        .tag("codec_family", codecFamily)
-        .counters()
-        .stream()
-        .mapToDouble(Counter::count)
-        .sum();
-  }
-
-  private double missingEncoderSessions() {
-    return meters.find(MISSING_ENCODER_SESSIONS_METRIC).counters().stream()
-        .mapToDouble(Counter::count)
-        .sum();
-  }
-
-  private static WorkerVerifiedCodecFamilies connectedWorker(Set<String> codecFamilies) {
-    return WorkerVerifiedCodecFamilies.builder()
-        .workerId(UUID.randomUUID())
-        .codecFamilies(codecFamilies)
-        .build();
-  }
-
-  // One connected worker that encodes exactly these codec families, with free slots for each.
-  private void connectWorkerEncoding(Set<String> codecFamilies) {
-    transcodeExecutor.setEncodableVideoCodecFamilies(codecFamilies);
-    transcodeExecutor.setVerifiedVideoCodecFamiliesByWorker(
-        List.of(connectedWorker(codecFamilies)));
   }
 
   @Test
@@ -1111,13 +1122,6 @@ class StreamSessionServiceTest {
                   .isEqualTo("h264");
               assertThat(service.getAllSessions()).containsExactly(ready.session());
             });
-  }
-
-  // An HEVC entry that applies only to direct play, so no HLS copy or encode fits it.
-  private static ClientCapabilityDeclaration directPlayOnlyHevcDeclaration() {
-    return defaultDeclarationBuilder()
-        .video(List.of(hevcEntryBuilder().hls(false).build()))
-        .build();
   }
 
   // ADR 0052: a fixed quality's failed copy falls back to the fixed quality's own encode, which is
@@ -1482,246 +1486,646 @@ class StreamSessionServiceTest {
     assertThat(session.getTranscodeDecision()).isNotNull();
   }
 
-  @Test
-  @DisplayName(
-      "Should encode H.264 and start no AV1 job when the client declares AV1 and no worker-verified"
-          + " encoder encodes AV1")
-  void shouldEncodeH264AndStartNoAv1JobWhenClientDeclaresAv1AndNoWorkerVerifiedEncoderEncodesAv1() {
-    probeResults.setDefaultProbe(
-        defaultProbeBuilder().framerate(OptionalDouble.of(23.976)).videoCodec("hevc").build());
-    transcodeExecutor.setEncodableVideoCodecFamilies(Set.of("h264"));
-    var file = seedMediaFile();
-    var session = createSession(file.getId(), av1AndH264Declaration());
+  @Nested
+  @DisplayName("Encoder choice")
+  class EncoderChoice {
 
-    assertThat(session.getTranscodeDecision().videoCodecFamily()).isEqualTo("h264");
-    assertThat(transcodeExecutor.getStartedRequests())
-        .isNotEmpty()
-        .extracting(request -> request.transcodeDecision().videoCodecFamily())
-        .containsOnly("h264");
-  }
+    @Test
+    @DisplayName(
+        "Should hold a chosen encoder backend and preset for every ladder variant when only the"
+            + " first-listed variant has a job attempt")
+    void
+        shouldHoldAChosenEncoderBackendAndPresetForEveryLadderVariantWhenOnlyTheFirstListedHasAJob() {
+      useAnHevcSourceThatTheLadderEncodes();
+      useWorkers(Map.entry(H264_WORKER, libx264()));
 
-  @ParameterizedTest(name = "encodable {0}")
-  @CsvSource(
-      delimiter = '|',
-      value = {"h264", "h264,hevc"})
-  @DisplayName("Should reject the session when no worker encoder supports the client's only codec")
-  void shouldRejectTheSessionWhenNoWorkerEncoderSupportsTheClientsOnlyCodec(
-      String encodableFamilies) {
-    probeResults.setDefaultProbe(
-        defaultProbeBuilder().framerate(OptionalDouble.of(23.976)).videoCodec("hevc").build());
-    transcodeExecutor.setEncodableVideoCodecFamilies(
-        Stream.of(encodableFamilies.split(",")).collect(Collectors.toSet()));
-    var file = seedMediaFile();
-    var command =
-        createStreamSessionCommandBuilder(file.getId(), UUID.randomUUID())
-            .options(StreamingOptions.builder().quality(VideoQuality.HIGH_720P).build())
-            .capabilityDeclaration(declarationBuilderFor(AV1).build())
-            .build();
+      var session = createSession(seedMediaFile().getId(), UUID.randomUUID(), defaultOptions());
 
-    var outcome = service.createSession(command);
+      var labels = session.getVariants().stream().map(QualityVariant::label).toList();
+      assertThat(labels).hasSizeGreaterThan(1);
+      assertThat(session.getVariantEncoders())
+          .containsOnlyKeys(labels)
+          .allSatisfy((_, chosen) ->
+              assertThat(chosen).isEqualTo(new VariantEncoder(libx264(), EncoderPreset.FASTER)));
+      assertThat(transcodeExecutor.getStartedRequests())
+          .singleElement()
+          .extracting(
+              TranscodeRequest::variantLabel,
+              TranscodeRequest::pinnedEncoder,
+              TranscodeRequest::encoderPreset)
+          .containsExactly(
+              labels.getFirst(), Optional.of(libx264()), Optional.of(EncoderPreset.FASTER));
+    }
 
-    assertThat(outcome)
-        .isEqualTo(Outcome.rejected(new CreateStreamSessionRejection.NoEligibleVideoFormat()));
-    assertThat(service.getActiveSessionCount()).isZero();
-    assertThat(transcodeExecutor.getStartedRequests()).isEmpty();
-  }
+    @Test
+    @DisplayName(
+        "Should run a later variant's first job attempt on its chosen backend and preset when a"
+            + " hardware worker joins and the preset setting changes after the session starts")
+    void
+        shouldRunALaterVariantsFirstJobAttemptOnItsChosenBackendAndPresetWhenWorkersAndSettingChange() {
+      useAnHevcSourceThatTheLadderEncodes();
+      useWorkers(Map.entry(H264_WORKER, libx264()));
+      var session = createSession(seedMediaFile().getId(), UUID.randomUUID(), defaultOptions());
+      transcodeExecutor.setTargetEncoders(NVENC_WORKER, List.of(h264Nvenc()));
+      transcodeExecutor.setExecutionTargets(List.of(NVENC_WORKER, H264_WORKER));
+      accepted(serverSettings.changeEncoderPreset(serverAdmin, "SLOWER"));
 
-  @Test
-  @DisplayName(
-      "Should encode AV1 with the whole ladder when one hardware AV1 encode slot is free and"
-          + " workers that encode only H.264 have more")
-  void
-      shouldEncodeAv1WithTheWholeLadderWhenOneHardwareAv1EncodeSlotIsFreeAndWorkersThatEncodeOnlyH264HaveMore() {
-    transcodeExecutor.setAvailableSlots(4);
-    transcodeExecutor.setEncodeSlots(Map.of("h264", 3, "av1", 1));
-    transcodeExecutor.setHardwareEncodableVideoCodecFamilies(Set.of("av1"));
-    probeResults.setDefaultProbe(
-        defaultProbeBuilder()
-            .framerate(OptionalDouble.of(23.976))
-            .videoCodec("hevc")
-            .bitrate(8_000_000L)
-            .build());
-    var file = seedMediaFile();
+      producerLifecycle.prepareRequestedVariant(
+          session.getRegistration(), "1080p", "1080p/segment1.m4s");
 
-    var session = createSession(file.getId(), av1AndH264Declaration());
+      assertThat(transcodeExecutor.getStartedRequests().getLast())
+          .extracting(
+              TranscodeRequest::variantLabel,
+              TranscodeRequest::pinnedEncoder,
+              TranscodeRequest::encoderPreset)
+          .containsExactly("1080p", Optional.of(libx264()), Optional.of(EncoderPreset.FASTER));
+      assertThat(transcodeExecutor.runningExecutionTarget(session.getRegistration(), "1080p"))
+          .contains(H264_WORKER);
+    }
 
-    assertThat(session.getTranscodeDecision().videoCodecFamily()).isEqualTo("av1");
-    assertThat(session.getVariants()).hasSize(4);
-    assertThat(transcodeExecutor.getStartedRequests())
-        .singleElement()
-        .extracting(request -> request.transcodeDecision().videoCodecFamily())
-        .isEqualTo("av1");
-  }
+    @Test
+    @DisplayName(
+        "Should choose the hardware backend for every variant when a worker with a free job slot"
+            + " offers it after a software one")
+    void shouldChooseTheHardwareBackendForEveryVariantWhenAFreeWorkerOffersItAfterASoftwareOne() {
+      useAnHevcSourceThatTheLadderEncodes();
+      useWorkers(Map.entry(H264_WORKER, libx264()), Map.entry(NVENC_WORKER, h264Nvenc()));
 
-  @Test
-  @DisplayName(
-      "Should encode H.264 when every worker that encodes the declared AV1 has no free slot")
-  void shouldEncodeH264WhenEveryWorkerThatEncodesTheDeclaredAv1HasNoFreeSlot() {
-    transcodeExecutor.setAvailableSlots(3);
-    transcodeExecutor.setEncodeSlots(Map.of("h264", 3, "av1", 0));
-    probeResults.setDefaultProbe(
-        defaultProbeBuilder()
-            .framerate(OptionalDouble.of(23.976))
-            .videoCodec("hevc")
-            .bitrate(8_000_000L)
-            .build());
-    var file = seedMediaFile();
+      var session = createSession(seedMediaFile().getId(), UUID.randomUUID(), defaultOptions());
 
-    var session = createSession(file.getId(), av1AndH264Declaration());
+      assertThat(session.getVariantEncoders().values())
+          .extracting(VariantEncoder::encoder)
+          .containsOnly(h264Nvenc());
+      assertThat(transcodeExecutor.runningExecutionTarget(session.getRegistration(), "480p"))
+          .contains(NVENC_WORKER);
+    }
 
-    assertThat(session.getTranscodeDecision().videoCodecFamily()).isEqualTo("h264");
-    assertThat(session.getVariants()).hasSizeGreaterThan(1);
-    assertThat(transcodeExecutor.getStartedRequests())
-        .singleElement()
-        .extracting(request -> request.transcodeDecision().videoCodecFamily())
-        .isEqualTo("h264");
-  }
+    @Test
+    @DisplayName(
+        "Should choose the software backend for every variant when the hardware worker has no free"
+            + " job slot")
+    void shouldChooseTheSoftwareBackendForEveryVariantWhenTheHardwareWorkerHasNoFreeJobSlot() {
+      useAnHevcSourceThatTheLadderEncodes();
+      useWorkers(Map.entry(NVENC_WORKER, h264Nvenc()), Map.entry(H264_WORKER, libx264()));
+      transcodeExecutor.limitJobSlots(NVENC_WORKER, 0);
 
-  // A software AV1 encoder falls behind real time on a large source, while H.264 keeps up.
-  @ParameterizedTest(name = "hardware encoders for {0}")
-  @ArgumentsSource(HardwareEncodedFamiliesAndExpectedEncode.class)
-  @DisplayName(
-      "Should encode AV1 for a client that declares AV1 and H.264 only when a worker with a free"
-          + " slot encodes AV1 in hardware")
-  void
-      shouldEncodeAv1ForAClientThatDeclaresAv1AndH264OnlyWhenAWorkerWithAFreeSlotEncodesAv1InHardware(
-          Set<String> hardwareEncodedFamilies, String expectedCodecFamily) {
-    transcodeExecutor.setHardwareEncodableVideoCodecFamilies(hardwareEncodedFamilies);
-    probeResults.setDefaultProbe(
-        defaultProbeBuilder().videoCodec("hevc").width(3840).height(2160).build());
+      var session = createSession(seedMediaFile().getId(), UUID.randomUUID(), defaultOptions());
 
-    var session = createSession(seedMediaFile().getId(), av1AndH264Declaration());
+      assertThat(session.getVariantEncoders().values())
+          .extracting(VariantEncoder::encoder)
+          .containsOnly(libx264());
+      assertThat(transcodeExecutor.runningExecutionTarget(session.getRegistration(), "480p"))
+          .contains(H264_WORKER);
+    }
 
-    assertThat(session.getTranscodeDecision().videoCodecFamily()).isEqualTo(expectedCodecFamily);
-    assertThat(transcodeExecutor.getStartedRequests())
-        .singleElement()
-        .extracting(request -> request.transcodeDecision().videoCodecFamily())
-        .isEqualTo(expectedCodecFamily);
-  }
+    @Test
+    @DisplayName(
+        "Should choose the software backend that lists 10 bits when the hardware backend of the"
+            + " codec family lacks it")
+    void shouldChooseTheSoftwareBackendThatListsTenBitsWhenTheHardwareBackendLacksIt() {
+      var tenBit = libsvtav1().withWorkerFeatures(Set.of(VideoEncodeFeature.TEN_BIT));
+      useWorkers(Map.entry(NVENC_WORKER, av1Nvenc()), Map.entry(AV1_WORKER, tenBit));
+      probeResults.setDefaultProbe(
+          hevcMain10Probe(
+              new VideoDynamicRange(
+                  CompatibleBase.SDR, Presence.ABSENT, new DolbyVision.Absent())));
 
-  // libx265 costs more CPU than libx264, so only a hardware HEVC encoder moves a client that
-  // declares HEVC and H.264 off H.264 (ADR 0009). The worker advertises its encoders.
-  @ParameterizedTest(name = "{0}")
-  @MethodSource("hevcWorkerEncodersAndExpectedEncode")
-  @DisplayName(
-      "Should encode HEVC for a client that declares HEVC and H.264 only when a worker advertises a"
-          + " hardware HEVC encoder")
-  void
-      shouldEncodeHevcForAClientThatDeclaresHevcAndH264OnlyWhenAWorkerAdvertisesAHardwareHevcEncoder(
-          String scenario, List<WorkerVerifiedEncoder> encoders, String expectedCodecString) {
-    transcodeExecutor.setTargetEncoders(ExecutionTargetId.LOCAL, encoders);
-    probeResults.setDefaultProbe(defaultProbeBuilder().videoCodec("mpeg2video").build());
+      var session = createSession(seedMediaFile().getId(), av1AndH264Declaration());
 
-    createSession(seedMediaFile().getId(), declarationBuilderFor(HEVC, H264).build());
+      assertThat(session.getTranscodeDecision().videoEncodeFormat())
+          .isEqualTo(EncodeFormat.SDR_10_BIT);
+      assertThat(session.getVariantEncoders().values())
+          .extracting(VariantEncoder::encoder)
+          .containsOnly(tenBit);
+    }
 
-    assertThat(transcodeExecutor.getStartedRequests())
-        .singleElement()
-        .extracting(
-            TranscodeRequest::variantLabel,
-            request -> request.videoEncodeDecision().orElseThrow().codecString())
-        .containsExactly("480p", expectedCodecString);
-  }
+    @Test
+    @DisplayName(
+        "Should choose the preset that a ServerAdmin set for every variant when a stream session"
+            + " starts")
+    void shouldChooseThePresetThatAServerAdminSetForEveryVariantWhenAStreamSessionStarts() {
+      useAnHevcSourceThatTheLadderEncodes();
+      accepted(serverSettings.changeEncoderPreset(serverAdmin, "MEDIUM"));
 
-  // The first variant, 854x480 at 23.976 fps, needs H.265 level 3 and H.264 level 3.
-  static Stream<Arguments> hevcWorkerEncodersAndExpectedEncode() {
-    return Stream.of(
-        Arguments.of("hevc_nvenc and libx264", List.of(hevcNvenc(), libx264()), "hvc1.1.6.L90.90"),
-        Arguments.of("libx265 and libx264", List.of(libx265(), libx264()), "avc1.64001E"));
-  }
+      var session = createSession(seedMediaFile().getId(), UUID.randomUUID(), defaultOptions());
 
-  @Test
-  @DisplayName(
-      "Should encode HEVC with libx265 when the client declares only HEVC and cannot play the"
-          + " source")
-  void shouldEncodeHevcWithLibx265WhenTheClientDeclaresOnlyHevcAndCannotPlayTheSource() {
-    transcodeExecutor.setTargetEncoders(ExecutionTargetId.LOCAL, List.of(libx264(), libx265()));
-    probeResults.setDefaultProbe(defaultProbeBuilder().videoCodec("h264").build());
+      assertThat(session.getVariantEncoders().values())
+          .isNotEmpty()
+          .extracting(VariantEncoder::preset)
+          .containsOnly(EncoderPreset.MEDIUM);
+      assertThat(transcodeExecutor.getStartedRequests())
+          .extracting(TranscodeRequest::encoderPreset)
+          .containsOnly(Optional.of(EncoderPreset.MEDIUM));
+    }
 
-    var session = createSession(seedMediaFile().getId(), declarationBuilderFor(HEVC).build());
+    // ADR 0098: Automatic runs libx264 at faster, libx265 at veryfast and libsvtav1 at fast.
+    @ParameterizedTest
+    @MethodSource("automaticPresets")
+    @DisplayName(
+        "Should choose the Automatic preset of the decision's codec family for every variant when a"
+            + " stream session starts")
+    void shouldChooseTheAutomaticPresetOfTheDecisionsCodecFamilyForEveryVariantWhenASessionStarts(
+        AutomaticPreset automatic) {
+      transcodeExecutor.setTargetEncoders(ExecutionTargetId.LOCAL, automatic.encoders());
+      probeResults.setDefaultProbe(
+          defaultProbeBuilder()
+              .framerate(OptionalDouble.of(23.976))
+              .videoCodec(automatic.sourceCodec())
+              .bitrate(8_000_000L)
+              .build());
 
-    assertThat(session.getTranscodeDecision().encodeCodecProfile())
-        .contains(EncodeCodecProfile.HEVC_MAIN);
-    assertThat(transcodeExecutor.getStartedRequests())
-        .singleElement()
-        .extracting(
-            TranscodeRequest::variantLabel,
-            request -> request.videoEncodeDecision().orElseThrow().codecString())
-        .containsExactly("480p", "hvc1.1.6.L90.90");
-  }
+      var session = createSession(seedMediaFile().getId(), automatic.declaration());
 
-  @Test
-  @DisplayName(
-      "Should reject the session for lack of capacity when only workers that cannot encode H.264"
-          + " have free slots")
-  void shouldRejectTheSessionForLackOfCapacityWhenOnlyWorkersThatCannotEncodeH264HaveFreeSlots() {
-    transcodeExecutor.setAvailableSlots(2);
-    transcodeExecutor.setEncodeSlots(Map.of("h264", 0, "av1", 2));
-    probeResults.setDefaultProbe(
-        defaultProbeBuilder().framerate(OptionalDouble.of(23.976)).videoCodec("hevc").build());
-    var file = seedMediaFile();
-    var options = StreamingOptions.builder().quality(VideoQuality.HIGH_720P).build();
+      assertThat(session.getTranscodeDecision().videoCodecFamily())
+          .isEqualTo(automatic.codecFamily());
+      assertThat(session.getVariantEncoders().values())
+          .isNotEmpty()
+          .extracting(VariantEncoder::preset)
+          .containsOnly(automatic.preset());
+      assertThat(transcodeExecutor.getStartedRequests())
+          .first()
+          .extracting(TranscodeRequest::encoderPreset)
+          .isEqualTo(Optional.of(automatic.preset()));
+    }
 
-    var outcome =
-        service.createSession(createStreamSessionCommand(file.getId(), UUID.randomUUID(), options));
+    static Stream<AutomaticPreset> automaticPresets() {
+      return Stream.of(
+          AutomaticPreset.builder()
+              .codecFamily("h264")
+              .sourceCodec("hevc")
+              .declaration(declarationBuilderFor(H264).build())
+              .encoders(List.of(libx264()))
+              .preset(EncoderPreset.FASTER)
+              .build(),
+          AutomaticPreset.builder()
+              .codecFamily("hevc")
+              .sourceCodec("h264")
+              .declaration(declarationBuilderFor(HEVC).build())
+              .encoders(List.of(libx264(), libx265()))
+              .preset(EncoderPreset.VERYFAST)
+              .build(),
+          AutomaticPreset.builder()
+              .codecFamily("av1")
+              .sourceCodec("hevc")
+              .declaration(declarationBuilderFor(AV1).build())
+              .encoders(List.of(libsvtav1()))
+              .preset(EncoderPreset.FAST)
+              .build());
+    }
 
-    assertThat(outcome)
-        .isEqualTo(
-            Outcome.rejected(new CreateStreamSessionRejection.TranscodeCapacityUnavailable()));
-    assertThat(transcodeExecutor.getStartedRequests()).isEmpty();
-    assertThat(capacityRefusals("no_encoder_with_free_slot")).isOne();
-  }
+    @Builder
+    record AutomaticPreset(
+        String codecFamily,
+        String sourceCodec,
+        ClientCapabilityDeclaration declaration,
+        List<WorkerVerifiedEncoder> encoders,
+        EncoderPreset preset) {
 
-  @Test
-  @DisplayName(
-      "Should reject the session as having no eligible format when a busy encoder's family fits no"
-          + " entry")
-  void shouldRejectTheSessionAsHavingNoEligibleFormatWhenABusyEncodersFamilyFitsNoEntry() {
-    transcodeExecutor.setAvailableSlots(2);
-    transcodeExecutor.setEncodeSlots(Map.of("h264", 0));
-    probeResults.setDefaultProbe(defaultProbeBuilder().videoCodec("hevc").build());
-    var declaration =
-        defaultDeclarationBuilder()
-            .video(List.of(h264EntryBuilder().compatibleBases(List.of(CompatibleBase.PQ)).build()))
-            .build();
+      @Override
+      public String toString() {
+        return codecFamily;
+      }
+    }
 
-    var outcome = service.createSession(createCommandDeclaring(declaration));
+    @Test
+    @DisplayName(
+        "Should choose no encoder for a copy and the worker's encoder for each lower variant when"
+            + " Auto copies the video")
+    void shouldChooseNoEncoderForACopyAndTheWorkersEncoderForEachLowerVariantWhenAutoCopies() {
+      useWorkers(Map.entry(H264_WORKER, libx264()));
 
-    assertThat(outcome)
-        .isEqualTo(Outcome.rejected(new CreateStreamSessionRejection.NoEligibleVideoFormat()));
-    assertThat(capacityRefusals("no_encoder_with_free_slot")).isZero();
-    assertThat(transcodeExecutor.getStartedRequests()).isEmpty();
-  }
+      var session = createSession(seedMediaFile().getId(), UUID.randomUUID(), defaultOptions());
 
-  @ParameterizedTest
-  @CsvSource({"h264, 60", "h264, 23.976", "av1, 60", "av1, 29.97"})
-  @DisplayName(
-      "Should advertise the codec string that the started encode forces when the session encodes a"
-          + " ladder")
-  void shouldAdvertiseTheCodecStringThatTheStartedEncodeForcesWhenTheSessionEncodesALadder(
-      String videoCodecFamily, double frameRate) {
-    probeResults.setDefaultProbe(
-        defaultProbeBuilder().videoCodec("hevc").framerate(OptionalDouble.of(frameRate)).build());
-    transcodeExecutor.setEncodableVideoCodecFamilies(Set.of(videoCodecFamily));
-    var file = seedMediaFile();
-    var declaration =
-        declarationBuilderFor(ProbedCodecFamily.fromProbedName(videoCodecFamily)).build();
+      assertThat(session.getTranscodeDecision().transcodeMode()).isEqualTo(TranscodeMode.REMUX);
+      assertThat(session.getVariantEncoders())
+          .containsOnlyKeys("720p", "480p", "360p")
+          .allSatisfy((_, chosen) ->
+              assertThat(chosen).isEqualTo(new VariantEncoder(libx264(), EncoderPreset.FASTER)));
+      assertThat(transcodeExecutor.getStartedRequests())
+          .singleElement()
+          .extracting(TranscodeRequest::pinnedEncoder, TranscodeRequest::encoderPreset)
+          .containsExactly(Optional.empty(), Optional.empty());
+    }
 
-    var session = createSession(file.getId(), declaration);
-    var playlist =
-        new HlsPlaylistService(StreamingProperties.builder().build(), UploadBudgetFixture.OFF)
-            .generateMultivariantPlaylist(session, "token")
-            .lines()
-            .toList();
-    var started = transcodeExecutor.getStartedRequests().getFirst();
-    var codecString = started.videoEncodeDecision().orElseThrow().codecString();
+    @Test
+    @DisplayName(
+        "Should choose a busy worker's encoder for a copy's lower variants when no free worker has"
+            + " one")
+    void shouldChooseABusyWorkersEncoderForACopysLowerVariantsWhenNoFreeWorkerHasOne() {
+      useWorkers(Map.entry(H264_WORKER, libx264()));
+      transcodeExecutor.limitJobSlots(H264_WORKER, 0);
 
-    assertThat(session.getVariants()).hasSizeGreaterThan(1);
-    assertThat(
-            playlist.get(
-                playlist.indexOf(
-                        started.variantLabel() + "/stream.m3u8?" + streamUrlQuery(session, "token"))
-                    - 1))
-        .contains("CODECS=\"" + codecString + ",");
+      var session = createSession(seedMediaFile().getId(), UUID.randomUUID(), defaultOptions());
+
+      assertThat(session.getTranscodeDecision().transcodeMode()).isEqualTo(TranscodeMode.REMUX);
+      assertThat(session.getVariantEncoders().values())
+          .hasSize(3)
+          .extracting(VariantEncoder::encoder)
+          .containsOnly(libx264());
+    }
+
+    // ADR 0086: after a hardware encoder failed, every worker encodes that codec family in software
+    // for the rest of the playback session, a copy's lower variants included.
+    @Test
+    @DisplayName(
+        "Should run a copy's lower variants on the software encoder when the hardware encoder of"
+            + " their codec family failed earlier in the playback session")
+    void shouldRunACopysLowerVariantsInSoftwareWhenTheirHardwareEncoderFailedEarlier() {
+      useWorkers(Map.entry(NVENC_WORKER, h264Nvenc()));
+      transcodeExecutor.setTargetSoftwareEncoders(NVENC_WORKER, List.of(libx264()));
+
+      var session =
+          accepted(
+              service.createSession(
+                  createStreamSessionCommandBuilder(seedMediaFile().getId(), UUID.randomUUID())
+                      .excludedHardwareEncodeCodecFamilies(Set.of("h264"))
+                      .build()));
+      producerLifecycle.prepareRequestedVariant(
+          session.getRegistration(), "720p", "720p/segment0.m4s");
+
+      assertThat(session.getTranscodeDecision().transcodeMode()).isEqualTo(TranscodeMode.REMUX);
+      assertThat(session.getVariantEncoders().values())
+          .hasSize(3)
+          .extracting(VariantEncoder::encoder)
+          .containsOnly(libx264());
+      assertThat(transcodeExecutor.getStartedRequests().getLast())
+          .satisfies(job -> {
+            assertThat(job.variantLabel()).isEqualTo("720p");
+            assertThat(job.pinnedEncoder()).contains(libx264());
+            assertThat(job.transcodeDecision().softwareEncoder()).isTrue();
+          });
+    }
+
+    @Test
+    @DisplayName(
+        "Should start the copy alone when the worker that would encode its lower variants loses its"
+            + " encoder after the decision")
+    void shouldStartTheCopyAloneWhenTheWorkerForItsLowerVariantsLosesItsEncoder() {
+      useWorkers(Map.entry(H264_WORKER, libx264()));
+      transcodeExecutor.setEncodableVideoCodecFamilies(Set.of());
+      transcodeExecutor.runBeforeNextDecisionEncoderRead(
+          () -> transcodeExecutor.setTargetEncoders(H264_WORKER, List.of()));
+
+      var session = createSession(seedMediaFile().getId(), UUID.randomUUID(), defaultOptions());
+
+      assertThat(session.getTranscodeDecision().transcodeMode()).isEqualTo(TranscodeMode.REMUX);
+      assertThat(session.getTranscodeDecision().lowerVariantDecision()).isEmpty();
+      assertThat(session.getVariants()).isEmpty();
+      assertThat(transcodeExecutor.isRunning(session.getRegistration(), "default")).isTrue();
+    }
+
+    private void useAnHevcSourceThatTheLadderEncodes() {
+      probeResults.setDefaultProbe(
+          defaultProbeBuilder()
+              .framerate(OptionalDouble.of(23.976))
+              .videoCodec("hevc")
+              .bitrate(8_000_000L)
+              .build());
+    }
+
+    // The workers in failover order, each with the one encoder that it advertises.
+    @SafeVarargs
+    private void useWorkers(Map.Entry<ExecutionTargetId, WorkerVerifiedEncoder>... workers) {
+      for (var worker : workers) {
+        transcodeExecutor.setTargetEncoders(worker.getKey(), List.of(worker.getValue()));
+      }
+
+      transcodeExecutor.setExecutionTargets(Stream.of(workers).map(Map.Entry::getKey).toList());
+    }
+
+    @Test
+    @DisplayName(
+        "Should encode H.264 and start no AV1 job when the client declares AV1 and no worker-verified"
+            + " encoder encodes AV1")
+    void
+        shouldEncodeH264AndStartNoAv1JobWhenClientDeclaresAv1AndNoWorkerVerifiedEncoderEncodesAv1() {
+      probeResults.setDefaultProbe(
+          defaultProbeBuilder().framerate(OptionalDouble.of(23.976)).videoCodec("hevc").build());
+      transcodeExecutor.setEncodableVideoCodecFamilies(Set.of("h264"));
+      var file = seedMediaFile();
+      var session = createSession(file.getId(), av1AndH264Declaration());
+
+      assertThat(session.getTranscodeDecision().videoCodecFamily()).isEqualTo("h264");
+      assertThat(transcodeExecutor.getStartedRequests())
+          .isNotEmpty()
+          .extracting(request -> request.transcodeDecision().videoCodecFamily())
+          .containsOnly("h264");
+    }
+
+    @Test
+    @DisplayName(
+        "Should encode AV1 with the whole ladder when one hardware AV1 encode slot is free and"
+            + " workers that encode only H.264 have more")
+    void
+        shouldEncodeAv1WithTheWholeLadderWhenOneHardwareAv1EncodeSlotIsFreeAndWorkersThatEncodeOnlyH264HaveMore() {
+      transcodeExecutor.setAvailableSlots(4);
+      transcodeExecutor.setEncodeSlots(Map.of("h264", 3, "av1", 1));
+      transcodeExecutor.setHardwareEncodableVideoCodecFamilies(Set.of("av1"));
+      probeResults.setDefaultProbe(
+          defaultProbeBuilder()
+              .framerate(OptionalDouble.of(23.976))
+              .videoCodec("hevc")
+              .bitrate(8_000_000L)
+              .build());
+      var file = seedMediaFile();
+
+      var session = createSession(file.getId(), av1AndH264Declaration());
+
+      assertThat(session.getTranscodeDecision().videoCodecFamily()).isEqualTo("av1");
+      assertThat(session.getVariants()).hasSize(4);
+      assertThat(transcodeExecutor.getStartedRequests())
+          .singleElement()
+          .extracting(request -> request.transcodeDecision().videoCodecFamily())
+          .isEqualTo("av1");
+    }
+
+    @Test
+    @DisplayName(
+        "Should encode H.264 when every worker that encodes the declared AV1 has no free slot")
+    void shouldEncodeH264WhenEveryWorkerThatEncodesTheDeclaredAv1HasNoFreeSlot() {
+      transcodeExecutor.setAvailableSlots(3);
+      transcodeExecutor.setEncodeSlots(Map.of("h264", 3, "av1", 0));
+      probeResults.setDefaultProbe(
+          defaultProbeBuilder()
+              .framerate(OptionalDouble.of(23.976))
+              .videoCodec("hevc")
+              .bitrate(8_000_000L)
+              .build());
+      var file = seedMediaFile();
+
+      var session = createSession(file.getId(), av1AndH264Declaration());
+
+      assertThat(session.getTranscodeDecision().videoCodecFamily()).isEqualTo("h264");
+      assertThat(session.getVariants()).hasSizeGreaterThan(1);
+      assertThat(transcodeExecutor.getStartedRequests())
+          .singleElement()
+          .extracting(request -> request.transcodeDecision().videoCodecFamily())
+          .isEqualTo("h264");
+    }
+
+    // A software AV1 encoder falls behind real time on a large source, while H.264 keeps up.
+    @ParameterizedTest(name = "hardware encoders for {0}")
+    @ArgumentsSource(HardwareEncodedFamiliesAndExpectedEncode.class)
+    @DisplayName(
+        "Should encode AV1 for a client that declares AV1 and H.264 only when a worker with a free"
+            + " slot encodes AV1 in hardware")
+    void
+        shouldEncodeAv1ForAClientThatDeclaresAv1AndH264OnlyWhenAWorkerWithAFreeSlotEncodesAv1InHardware(
+            Set<String> hardwareEncodedFamilies, String expectedCodecFamily) {
+      transcodeExecutor.setHardwareEncodableVideoCodecFamilies(hardwareEncodedFamilies);
+      probeResults.setDefaultProbe(
+          defaultProbeBuilder().videoCodec("hevc").width(3840).height(2160).build());
+
+      var session = createSession(seedMediaFile().getId(), av1AndH264Declaration());
+
+      assertThat(session.getTranscodeDecision().videoCodecFamily()).isEqualTo(expectedCodecFamily);
+      assertThat(transcodeExecutor.getStartedRequests())
+          .singleElement()
+          .extracting(request -> request.transcodeDecision().videoCodecFamily())
+          .isEqualTo(expectedCodecFamily);
+    }
+
+    // libx265 costs more CPU than libx264, so only a hardware HEVC encoder moves a client that
+    // declares HEVC and H.264 off H.264 (ADR 0009). The worker advertises its encoders.
+    @ParameterizedTest(name = "{0}")
+    @MethodSource("hevcWorkerEncodersAndExpectedEncode")
+    @DisplayName(
+        "Should encode HEVC for a client that declares HEVC and H.264 only when a worker advertises a"
+            + " hardware HEVC encoder")
+    void
+        shouldEncodeHevcForAClientThatDeclaresHevcAndH264OnlyWhenAWorkerAdvertisesAHardwareHevcEncoder(
+            String scenario, List<WorkerVerifiedEncoder> encoders, String expectedCodecString) {
+      transcodeExecutor.setTargetEncoders(ExecutionTargetId.LOCAL, encoders);
+      probeResults.setDefaultProbe(defaultProbeBuilder().videoCodec("mpeg2video").build());
+
+      createSession(seedMediaFile().getId(), declarationBuilderFor(HEVC, H264).build());
+
+      assertThat(transcodeExecutor.getStartedRequests())
+          .singleElement()
+          .extracting(
+              TranscodeRequest::variantLabel,
+              request -> request.videoEncodeDecision().orElseThrow().codecString())
+          .containsExactly("480p", expectedCodecString);
+    }
+
+    // The first variant, 854x480 at 23.976 fps, needs H.265 level 3 and H.264 level 3.
+    static Stream<Arguments> hevcWorkerEncodersAndExpectedEncode() {
+      return Stream.of(
+          Arguments.of(
+              "hevc_nvenc and libx264", List.of(hevcNvenc(), libx264()), "hvc1.1.6.L90.90"),
+          Arguments.of("libx265 and libx264", List.of(libx265(), libx264()), "avc1.64001E"));
+    }
+
+    @Test
+    @DisplayName(
+        "Should encode HEVC with libx265 when the client declares only HEVC and cannot play the"
+            + " source")
+    void shouldEncodeHevcWithLibx265WhenTheClientDeclaresOnlyHevcAndCannotPlayTheSource() {
+      transcodeExecutor.setTargetEncoders(ExecutionTargetId.LOCAL, List.of(libx264(), libx265()));
+      probeResults.setDefaultProbe(defaultProbeBuilder().videoCodec("h264").build());
+
+      var session = createSession(seedMediaFile().getId(), declarationBuilderFor(HEVC).build());
+
+      assertThat(session.getTranscodeDecision().encodeCodecProfile())
+          .contains(EncodeCodecProfile.HEVC_MAIN);
+      assertThat(transcodeExecutor.getStartedRequests())
+          .singleElement()
+          .extracting(
+              TranscodeRequest::variantLabel,
+              request -> request.videoEncodeDecision().orElseThrow().codecString())
+          .containsExactly("480p", "hvc1.1.6.L90.90");
+    }
+
+    @ParameterizedTest
+    @CsvSource({"h264, 60", "h264, 23.976", "av1, 60", "av1, 29.97"})
+    @DisplayName(
+        "Should advertise the codec string that the started encode forces when the session encodes a"
+            + " ladder")
+    void shouldAdvertiseTheCodecStringThatTheStartedEncodeForcesWhenTheSessionEncodesALadder(
+        String videoCodecFamily, double frameRate) {
+      probeResults.setDefaultProbe(
+          defaultProbeBuilder().videoCodec("hevc").framerate(OptionalDouble.of(frameRate)).build());
+      transcodeExecutor.setEncodableVideoCodecFamilies(Set.of(videoCodecFamily));
+      var file = seedMediaFile();
+      var declaration =
+          declarationBuilderFor(ProbedCodecFamily.fromProbedName(videoCodecFamily)).build();
+
+      var session = createSession(file.getId(), declaration);
+      var playlist =
+          new HlsPlaylistService(StreamingProperties.builder().build(), UploadBudgetFixture.OFF)
+              .generateMultivariantPlaylist(session, "token")
+              .lines()
+              .toList();
+      var started = transcodeExecutor.getStartedRequests().getFirst();
+      var codecString = started.videoEncodeDecision().orElseThrow().codecString();
+
+      assertThat(session.getVariants()).hasSizeGreaterThan(1);
+      assertThat(
+              playlist.get(
+                  playlist.indexOf(
+                          started.variantLabel()
+                              + "/stream.m3u8?"
+                              + streamUrlQuery(session, "token"))
+                      - 1))
+          .contains("CODECS=\"" + codecString + ",");
+    }
+
+    // ADR 0100: a codec family whose hardware encoder failed earlier in the playback session
+    // encodes
+    // on its software encoder, so the encode plans only what that encoder writes.
+    @Test
+    @DisplayName(
+        "Should encode 8-bit SDR on the software encoder when the codec family's hardware encoder"
+            + " failed earlier in the playback session and only that hardware encoder writes 10 bits")
+    void shouldEncode8BitSdrOnTheSoftwareEncoderWhenOnlyTheFailedHardwareEncoderWrites10Bits() {
+      transcodeExecutor.setEncodableVideoCodecFamilies(Set.of("av1"));
+      transcodeExecutor.setExecutionTargets(List.of(AV1_WORKER));
+      transcodeExecutor.setTargetEncoders(
+          AV1_WORKER,
+          List.of(
+              WorkerVerifiedEncoder.builder()
+                  .backend(av1Nvenc().backend())
+                  .keyframeVerified(true)
+                  .encodeFeatures(Set.of(VideoEncodeFeature.TEN_BIT))
+                  .build()));
+      transcodeExecutor.setTargetSoftwareEncoders(AV1_WORKER, List.of(libsvtav1()));
+      probeResults.setDefaultProbe(
+          hevcMain10Probe(
+              new VideoDynamicRange(
+                  CompatibleBase.SDR, Presence.ABSENT, new DolbyVision.Absent())));
+
+      var session =
+          accepted(
+              service.createSession(
+                  createStreamSessionCommandBuilder(seedMediaFile().getId(), UUID.randomUUID())
+                      .capabilityDeclaration(av1Declaration(List.of(CompatibleBase.SDR)))
+                      .excludedHardwareEncodeCodecFamilies(Set.of("av1"))
+                      .build()));
+
+      assertThat(session.getTranscodeDecision().videoEncodeFormat())
+          .isEqualTo(EncodeFormat.SDR_8_BIT);
+      assertThat(session.getTranscodeDecision().softwareEncoder()).isTrue();
+      assertThat(session.getVariantEncoders().values())
+          .isNotEmpty()
+          .extracting(VariantEncoder::encoder)
+          .containsOnly(libsvtav1());
+      assertThat(transcodeExecutor.getStartedRequests())
+          .first()
+          .extracting(TranscodeRequest::pinnedEncoder)
+          .isEqualTo(Optional.of(libsvtav1()));
+    }
+
+    // A worker runs a software encode only on a software encoder of its codec family (ADR 0044).
+    // The
+    // failed hardware encoder, offered or withdrawn, tells nothing about what that software encoder
+    // writes, so the stream session waits for one in every range the client plays (ADR 0100).
+    @ParameterizedTest(name = "{0}")
+    @MethodSource("clientsOfAHeldAv1FamilyWithoutASoftwareEncoder")
+    @DisplayName(
+        "Should refuse for lack of capacity when the codec family's hardware encoder failed earlier"
+            + " in the playback session and no worker has a software encoder of the family")
+    void shouldRefuseForLackOfCapacityWhenNoWorkerHasASoftwareEncoderOfTheFamilyWhoseHardwareFailed(
+        List<WorkerVerifiedEncoder> av1Encoders, CompatibleBase clientBase) {
+      useAnHdr10SourceAndAnAv1WorkerWithoutASoftwareEncoder();
+      transcodeExecutor.setTargetEncoders(AV1_WORKER, av1Encoders);
+
+      var outcome =
+          service.createSession(
+              createStreamSessionCommandBuilder(seedMediaFile().getId(), UUID.randomUUID())
+                  .capabilityDeclaration(av1Declaration(List.of(clientBase)))
+                  .excludedHardwareEncodeCodecFamilies(Set.of("av1"))
+                  .build());
+
+      assertThat(outcome)
+          .isEqualTo(
+              Outcome.rejected(new CreateStreamSessionRejection.TranscodeCapacityUnavailable()));
+      assertThat(capacityRefusals("no_software_encoder_after_hardware_failure")).isOne();
+      assertThat(transcodeExecutor.getStartedRequests()).isEmpty();
+    }
+
+    // The client played the encode that the continuation continues. A worker stops offering a
+    // hardware encoder that failed (ADR 0100), and it may do so before it reports the failure.
+    @ParameterizedTest(name = "{0}")
+    @MethodSource("av1EncodersOfAWorkerWithoutASoftwareAv1Encoder")
+    @DisplayName(
+        "Should refuse a software continuation for lack of capacity when no worker has a software"
+            + " encoder of its codec family")
+    void
+        shouldRefuseASoftwareContinuationForLackOfCapacityWhenNoWorkerHasASoftwareEncoderOfItsFamily(
+            List<WorkerVerifiedEncoder> av1Encoders) {
+      useAnHdr10SourceAndAnAv1WorkerWithoutASoftwareEncoder();
+      transcodeExecutor.setTargetEncoders(AV1_WORKER, av1Encoders);
+
+      var outcome =
+          service.createSession(
+              createStreamSessionCommandBuilder(seedMediaFile().getId(), UUID.randomUUID())
+                  .capabilityDeclaration(av1Declaration(List.of(CompatibleBase.SDR)))
+                  .videoFormatConstraint(VideoFormatConstraint.ENCODE_ONLY)
+                  .softwareContinuation(
+                      Optional.of(new SoftwareContinuation("av1", EncodeFormat.SDR_8_BIT)))
+                  .build());
+
+      assertThat(outcome)
+          .isEqualTo(
+              Outcome.rejected(new CreateStreamSessionRejection.TranscodeCapacityUnavailable()));
+      assertThat(capacityRefusals("no_software_encoder_after_hardware_failure")).isOne();
+      assertThat(transcodeExecutor.getStartedRequests()).isEmpty();
+    }
+
+    static Stream<Arguments> clientsOfAHeldAv1FamilyWithoutASoftwareEncoder() {
+      return Stream.of(CompatibleBase.SDR, CompatibleBase.PQ)
+          .flatMap(base ->
+              failedAv1EncoderOfferedOrWithdrawn()
+                  .map(encoders ->
+                      Arguments.of(
+                          Named.of(
+                              "a client of AV1 in " + base + ", and " + encoders.getName(),
+                              encoders.getPayload()),
+                          base)));
+    }
+
+    static Stream<Arguments> av1EncodersOfAWorkerWithoutASoftwareAv1Encoder() {
+      return failedAv1EncoderOfferedOrWithdrawn().map(Arguments::of);
+    }
+
+    private static Stream<Named<List<WorkerVerifiedEncoder>>> failedAv1EncoderOfferedOrWithdrawn() {
+      return Stream.of(
+          Named.of("the worker still offers the failed hardware encoder", List.of(av1Nvenc())),
+          Named.of("the worker withdrew the failed hardware encoder", List.of()));
+    }
+
+    // The history's failed formats still bind a codec family that waits for a software encoder, so
+    // a
+    // client that plays it only in a failed range has nothing to wait for.
+    @Test
+    @DisplayName(
+        "Should refuse for no eligible video format when no worker has a software encoder of the held"
+            + " codec family and the only range the client plays failed earlier")
+    void shouldRefuseForNoEligibleVideoFormatWhenTheOnlyRangeTheClientPlaysFailedEarlier() {
+      useAnHdr10SourceAndAnAv1WorkerWithoutASoftwareEncoder();
+      transcodeExecutor.setTargetEncoders(AV1_WORKER, List.of());
+
+      var outcome =
+          service.createSession(
+              createStreamSessionCommandBuilder(seedMediaFile().getId(), UUID.randomUUID())
+                  .capabilityDeclaration(av1Declaration(List.of(CompatibleBase.PQ)))
+                  .excludedHardwareEncodeCodecFamilies(Set.of("av1"))
+                  .excludedEncodeFormats(Set.of(EncodeFormat.hdr(VideoRange.PQ)))
+                  .build());
+
+      assertThat(outcome)
+          .isEqualTo(Outcome.rejected(new CreateStreamSessionRejection.NoEligibleVideoFormat()));
+      assertThat(capacityRefusals("no_software_encoder_after_hardware_failure")).isZero();
+    }
+
+    // The worker's hardware AV1 encoder lists no encode feature, and the worker has no software AV1
+    // encoder. The source is HDR10 HEVC.
+    private void useAnHdr10SourceAndAnAv1WorkerWithoutASoftwareEncoder() {
+      transcodeExecutor.setEncodableVideoCodecFamilies(Set.of("av1"));
+      transcodeExecutor.setExecutionTargets(List.of(AV1_WORKER));
+      transcodeExecutor.setTargetEncoders(AV1_WORKER, List.of(av1Nvenc()));
+      probeResults.setDefaultProbe(hdr10HevcProbe());
+    }
   }
 
   @Test
@@ -2810,119 +3214,6 @@ class StreamSessionServiceTest {
         PlaybackSessionClose close);
   }
 
-  // Several server instances send encodes to the same workers, so only a worker counts them.
-  @Test
-  @DisplayName(
-      "Should start every stream session that encodes the video when the workers have free slots"
-          + " for each")
-  void shouldStartEveryStreamSessionThatEncodesTheVideoWhenTheWorkersHaveFreeSlotsForEach() {
-    probeResults.setDefaultProbe(
-        defaultProbeBuilder().framerate(OptionalDouble.of(23.976)).videoCodec("hevc").build());
-    var options = StreamingOptions.builder().quality(VideoQuality.FULL_HD_1080P).build();
-
-    var sessions =
-        IntStream.range(0, 9)
-            .mapToObj(_ -> createSession(seedMediaFile().getId(), UUID.randomUUID(), options))
-            .toList();
-
-    assertThat(sessions)
-        .hasSize(9)
-        .allSatisfy(session ->
-            assertThat(
-                    transcodeExecutor.isRunning(
-                        session.getRegistration(), StreamSession.defaultVariant()))
-                .isTrue());
-  }
-
-  @Test
-  @DisplayName("Should start a remux when every worker slot holds an encode")
-  void shouldStartARemuxWhenEveryWorkerSlotHoldsAnEncode() {
-    transcodeExecutor.limitJobSlots(1);
-    probeResults.setDefaultProbe(
-        defaultProbeBuilder().framerate(OptionalDouble.of(23.976)).videoCodec("hevc").build());
-    createSession(
-        seedMediaFile().getId(),
-        UUID.randomUUID(),
-        StreamingOptions.builder().quality(VideoQuality.FULL_HD_1080P).build());
-    probeResults.setDefaultProbe(
-        defaultProbeBuilder().framerate(OptionalDouble.of(23.976)).build());
-
-    var remux = createSession(seedMediaFile().getId(), UUID.randomUUID(), defaultOptions());
-
-    assertThat(remux.getTranscodeDecision().transcodeMode()).isEqualTo(TranscodeMode.REMUX);
-    assertThat(transcodeExecutor.isRunning(remux.getRegistration(), StreamSession.defaultVariant()))
-        .isTrue();
-    assertThat(capacityRefusals("no_free_worker_slot")).isZero();
-  }
-
-  @Test
-  @DisplayName("Should reject remux session creation when no worker can run the copy")
-  void shouldRejectRemuxSessionCreationWhenNoWorkerCanRunTheCopy() {
-    var file = seedMediaFile();
-    transcodeExecutor.setExecutionTargets(List.of());
-    var command =
-        CreateStreamSessionCommand.builder()
-            .playbackSessionId(UUID.randomUUID())
-            .registration(StreamSessionRegistration.forNewStreamSession())
-            .mediaFileId(file.getId())
-            .identity(identityFor(defaultPlaybackAuthorityBuilder().build()))
-            .options(StreamingOptions.builder().build())
-            .capabilityDeclaration(defaultDeclarationBuilder().build())
-            .networkRoute(NetworkRoute.INTERNET)
-            .build();
-
-    assertThat(service.createSession(command))
-        .isEqualTo(
-            Outcome.rejected(new CreateStreamSessionRejection.TranscodeCapacityUnavailable()));
-    assertThat(service.getActiveSessionCount()).isZero();
-    assertThat(transcodeExecutor.getRunningCount()).isZero();
-    assertThat(capacityRefusals("no_free_worker_slot")).isOne();
-  }
-
-  @Test
-  @DisplayName(
-      "Should count a missing worker instead of a missing slot when the only worker leaves before"
-          + " a copy of the video starts")
-  void shouldCountAMissingWorkerInsteadOfAMissingSlotWhenTheOnlyWorkerLeavesBeforeACopyStarts() {
-    transcodeExecutor.changeWorkersAroundNextVerifiedFamiliesRead(
-        () -> {},
-        () -> {
-          transcodeExecutor.setHealthy(false);
-          transcodeExecutor.setExecutionTargets(List.of());
-        });
-
-    var outcome =
-        service.createSession(createCommandDeclaring(defaultDeclarationBuilder().build()));
-
-    assertThat(outcome)
-        .isEqualTo(
-            Outcome.rejected(new CreateStreamSessionRejection.TranscodeCapacityUnavailable()));
-    assertThat(capacityRefusals("no_connected_worker")).isOne();
-    assertThat(capacityRefusals("no_free_worker_slot")).isZero();
-  }
-
-  @Test
-  @DisplayName(
-      "Should count a missing worker instead of a busy encoder when the only worker leaves after"
-          + " the server found room on it for an encode")
-  void shouldCountAMissingWorkerInsteadOfABusyEncoderWhenTheOnlyWorkerLeavesAfterItHadRoom() {
-    probeResults.setDefaultProbe(encodedSourceProbeBuilder().build());
-    transcodeExecutor.runBeforeNextDecisionEncoderRead(() -> {
-      transcodeExecutor.setHealthy(false);
-      transcodeExecutor.setExecutionTargets(List.of());
-    });
-
-    var outcome =
-        service.createSession(createCommandDeclaring(defaultDeclarationBuilder().build()));
-
-    assertThat(outcome)
-        .isEqualTo(
-            Outcome.rejected(new CreateStreamSessionRejection.TranscodeCapacityUnavailable()));
-    assertThat(capacityRefusals("no_connected_worker")).isOne();
-    assertThat(capacityRefusals("no_encoder_with_free_slot")).isZero();
-    assertThat(transcodeExecutor.getStartedRequests()).isEmpty();
-  }
-
   @Test
   @DisplayName("Should use the reserved session identifier when dispatching its first job")
   void shouldUseTheReservedSessionIdentifierWhenDispatchingItsFirstJob() {
@@ -3284,273 +3575,6 @@ class StreamSessionServiceTest {
     service.endStreamSession(session1.getRegistration());
 
     assertThat(service.getActiveSessionCount()).isEqualTo(1);
-  }
-
-  // ADR 0100: a codec family whose hardware encoder failed earlier in the playback session encodes
-  // on its software encoder, so the encode plans only what that encoder writes.
-  @Test
-  @DisplayName(
-      "Should encode 8-bit SDR on the software encoder when the codec family's hardware encoder"
-          + " failed earlier in the playback session and only that hardware encoder writes 10 bits")
-  void shouldEncode8BitSdrOnTheSoftwareEncoderWhenOnlyTheFailedHardwareEncoderWrites10Bits() {
-    transcodeExecutor.setEncodableVideoCodecFamilies(Set.of("av1"));
-    transcodeExecutor.setExecutionTargets(List.of(AV1_WORKER));
-    transcodeExecutor.setTargetEncoders(
-        AV1_WORKER,
-        List.of(
-            WorkerVerifiedEncoder.builder()
-                .backend(av1Nvenc().backend())
-                .keyframeVerified(true)
-                .encodeFeatures(Set.of(VideoEncodeFeature.TEN_BIT))
-                .build()));
-    transcodeExecutor.setTargetSoftwareEncoders(AV1_WORKER, List.of(libsvtav1()));
-    probeResults.setDefaultProbe(
-        hevcMain10Probe(
-            new VideoDynamicRange(CompatibleBase.SDR, Presence.ABSENT, new DolbyVision.Absent())));
-
-    var session =
-        accepted(
-            service.createSession(
-                createStreamSessionCommandBuilder(seedMediaFile().getId(), UUID.randomUUID())
-                    .capabilityDeclaration(av1Declaration(List.of(CompatibleBase.SDR)))
-                    .excludedHardwareEncodeCodecFamilies(Set.of("av1"))
-                    .build()));
-
-    assertThat(session.getTranscodeDecision().videoEncodeFormat())
-        .isEqualTo(EncodeFormat.SDR_8_BIT);
-    assertThat(session.getTranscodeDecision().softwareEncoder()).isTrue();
-    assertThat(session.getVariantEncoders().values())
-        .isNotEmpty()
-        .extracting(VariantEncoder::encoder)
-        .containsOnly(libsvtav1());
-    assertThat(transcodeExecutor.getStartedRequests())
-        .first()
-        .extracting(TranscodeRequest::pinnedEncoder)
-        .isEqualTo(Optional.of(libsvtav1()));
-  }
-
-  // A worker runs a software encode only on a software encoder of its codec family (ADR 0044). The
-  // failed hardware encoder, offered or withdrawn, tells nothing about what that software encoder
-  // writes, so the stream session waits for one in every range the client plays (ADR 0100).
-  @ParameterizedTest(name = "{0}")
-  @MethodSource("clientsOfAHeldAv1FamilyWithoutASoftwareEncoder")
-  @DisplayName(
-      "Should refuse for lack of capacity when the codec family's hardware encoder failed earlier"
-          + " in the playback session and no worker has a software encoder of the family")
-  void shouldRefuseForLackOfCapacityWhenNoWorkerHasASoftwareEncoderOfTheFamilyWhoseHardwareFailed(
-      List<WorkerVerifiedEncoder> av1Encoders, CompatibleBase clientBase) {
-    useAnHdr10SourceAndAnAv1WorkerWithoutASoftwareEncoder();
-    transcodeExecutor.setTargetEncoders(AV1_WORKER, av1Encoders);
-
-    var outcome =
-        service.createSession(
-            createStreamSessionCommandBuilder(seedMediaFile().getId(), UUID.randomUUID())
-                .capabilityDeclaration(av1Declaration(List.of(clientBase)))
-                .excludedHardwareEncodeCodecFamilies(Set.of("av1"))
-                .build());
-
-    assertThat(outcome)
-        .isEqualTo(
-            Outcome.rejected(new CreateStreamSessionRejection.TranscodeCapacityUnavailable()));
-    assertThat(capacityRefusals("no_software_encoder_after_hardware_failure")).isOne();
-    assertThat(transcodeExecutor.getStartedRequests()).isEmpty();
-  }
-
-  // The client played the encode that the continuation continues. A worker stops offering a
-  // hardware encoder that failed (ADR 0100), and it may do so before it reports the failure.
-  @ParameterizedTest(name = "{0}")
-  @MethodSource("av1EncodersOfAWorkerWithoutASoftwareAv1Encoder")
-  @DisplayName(
-      "Should refuse a software continuation for lack of capacity when no worker has a software"
-          + " encoder of its codec family")
-  void shouldRefuseASoftwareContinuationForLackOfCapacityWhenNoWorkerHasASoftwareEncoderOfItsFamily(
-      List<WorkerVerifiedEncoder> av1Encoders) {
-    useAnHdr10SourceAndAnAv1WorkerWithoutASoftwareEncoder();
-    transcodeExecutor.setTargetEncoders(AV1_WORKER, av1Encoders);
-
-    var outcome =
-        service.createSession(
-            createStreamSessionCommandBuilder(seedMediaFile().getId(), UUID.randomUUID())
-                .capabilityDeclaration(av1Declaration(List.of(CompatibleBase.SDR)))
-                .videoFormatConstraint(VideoFormatConstraint.ENCODE_ONLY)
-                .softwareContinuation(
-                    Optional.of(new SoftwareContinuation("av1", EncodeFormat.SDR_8_BIT)))
-                .build());
-
-    assertThat(outcome)
-        .isEqualTo(
-            Outcome.rejected(new CreateStreamSessionRejection.TranscodeCapacityUnavailable()));
-    assertThat(capacityRefusals("no_software_encoder_after_hardware_failure")).isOne();
-    assertThat(transcodeExecutor.getStartedRequests()).isEmpty();
-  }
-
-  static Stream<Arguments> clientsOfAHeldAv1FamilyWithoutASoftwareEncoder() {
-    return Stream.of(CompatibleBase.SDR, CompatibleBase.PQ)
-        .flatMap(base ->
-            failedAv1EncoderOfferedOrWithdrawn()
-                .map(encoders ->
-                    Arguments.of(
-                        Named.of(
-                            "a client of AV1 in " + base + ", and " + encoders.getName(),
-                            encoders.getPayload()),
-                        base)));
-  }
-
-  static Stream<Arguments> av1EncodersOfAWorkerWithoutASoftwareAv1Encoder() {
-    return failedAv1EncoderOfferedOrWithdrawn().map(Arguments::of);
-  }
-
-  private static Stream<Named<List<WorkerVerifiedEncoder>>> failedAv1EncoderOfferedOrWithdrawn() {
-    return Stream.of(
-        Named.of("the worker still offers the failed hardware encoder", List.of(av1Nvenc())),
-        Named.of("the worker withdrew the failed hardware encoder", List.of()));
-  }
-
-  // The history's failed formats still bind a codec family that waits for a software encoder, so a
-  // client that plays it only in a failed range has nothing to wait for.
-  @Test
-  @DisplayName(
-      "Should refuse for no eligible video format when no worker has a software encoder of the held"
-          + " codec family and the only range the client plays failed earlier")
-  void shouldRefuseForNoEligibleVideoFormatWhenTheOnlyRangeTheClientPlaysFailedEarlier() {
-    useAnHdr10SourceAndAnAv1WorkerWithoutASoftwareEncoder();
-    transcodeExecutor.setTargetEncoders(AV1_WORKER, List.of());
-
-    var outcome =
-        service.createSession(
-            createStreamSessionCommandBuilder(seedMediaFile().getId(), UUID.randomUUID())
-                .capabilityDeclaration(av1Declaration(List.of(CompatibleBase.PQ)))
-                .excludedHardwareEncodeCodecFamilies(Set.of("av1"))
-                .excludedEncodeFormats(Set.of(EncodeFormat.hdr(VideoRange.PQ)))
-                .build());
-
-    assertThat(outcome)
-        .isEqualTo(Outcome.rejected(new CreateStreamSessionRejection.NoEligibleVideoFormat()));
-    assertThat(capacityRefusals("no_software_encoder_after_hardware_failure")).isZero();
-  }
-
-  // The worker's hardware AV1 encoder lists no encode feature, and the worker has no software AV1
-  // encoder. The source is HDR10 HEVC.
-  private void useAnHdr10SourceAndAnAv1WorkerWithoutASoftwareEncoder() {
-    transcodeExecutor.setEncodableVideoCodecFamilies(Set.of("av1"));
-    transcodeExecutor.setExecutionTargets(List.of(AV1_WORKER));
-    transcodeExecutor.setTargetEncoders(AV1_WORKER, List.of(av1Nvenc()));
-    probeResults.setDefaultProbe(hdr10HevcProbe());
-  }
-
-  @Test
-  @DisplayName("Should reject ABR session when every worker job slot is taken")
-  void shouldRejectAbrSessionWhenEveryWorkerJobSlotIsTaken() {
-    transcodeExecutor.limitJobSlots(3);
-    probeResults.setDefaultProbe(
-        defaultProbeBuilder().framerate(OptionalDouble.of(23.976)).videoCodec("hevc").build());
-
-    var singleVariantOptions =
-        StreamingOptions.builder().quality(VideoQuality.FULL_HD_1080P).build();
-
-    for (int i = 0; i < 3; i++) {
-      var file = seedMediaFile();
-      createSession(file.getId(), UUID.randomUUID(), singleVariantOptions);
-    }
-
-    var abrOptions = defaultOptions();
-    var abrFile = seedMediaFile();
-    var abrFileId = abrFile.getId();
-    var profileId = UUID.randomUUID();
-
-    assertThat(service.createSession(createStreamSessionCommand(abrFileId, profileId, abrOptions)))
-        .isEqualTo(
-            Outcome.rejected(new CreateStreamSessionRejection.TranscodeCapacityUnavailable()));
-  }
-
-  // The first decision found a free encoder and no room for its job attempt, so the refusal names
-  // the missing room and not a busy encoder.
-  @Test
-  @DisplayName(
-      "Should count a lack of room when the last free encoder is taken before the server decides the"
-          + " stream session again")
-  void shouldCountALackOfRoomWhenTheLastFreeEncoderIsTakenBeforeTheSecondDecision() {
-    var executor =
-        new FakeTranscodeExecutor() {
-          @Override
-          public int availableSlots(VariantRequirements requirements) {
-            setEncodeSlots(Map.of("h264", 0));
-            return super.availableSlots(requirements);
-          }
-        };
-    executor.limitJobSlots(0);
-    probeResults.setDefaultProbe(encodedSourceProbeBuilder().build());
-
-    var outcome =
-        serviceWith(executor, runtimeRegistry)
-            .createSession(createCommandDeclaring(defaultDeclarationBuilder().build()));
-
-    assertThat(outcome)
-        .isEqualTo(
-            Outcome.rejected(new CreateStreamSessionRejection.TranscodeCapacityUnavailable()));
-    assertThat(capacityRefusals("no_free_worker_slot")).isOne();
-    assertThat(capacityRefusals("no_encoder_with_free_slot")).isZero();
-  }
-
-  // The probe does not report keyframes, so the server refuses the copy. The encode in its place
-  // has a free encoder but no room, so the server decides twice and counts the refusal twice.
-  @Test
-  @DisplayName(
-      "Should count two copy refusals when the worker with a free encoder has no room for the encode"
-          + " that replaces the copy")
-  void shouldCountTwoCopyRefusalsWhenTheWorkerWithAFreeEncoderHasNoRoomForTheEncode() {
-    probeResults.setDefaultProbe(
-        defaultProbeBuilder().keyframes(new KeyframeKnowledge.NotReported()).build());
-    transcodeExecutor.limitJobSlots(0);
-    assertThat(transcodeExecutor.encoders(FREE_NOW).codecFamilies()).contains("h264");
-
-    var outcome =
-        service.createSession(createCommandDeclaring(defaultDeclarationBuilder().build()));
-
-    assertThat(outcome)
-        .isEqualTo(
-            Outcome.rejected(new CreateStreamSessionRejection.TranscodeCapacityUnavailable()));
-    assertThat(meters.get("streamarr.streaming.stream_copy_refusals").counter().count())
-        .isEqualTo(2.0);
-  }
-
-  @Test
-  @DisplayName(
-      "Should refuse a stream session for lack of capacity when another start takes the last worker job slot after its admission")
-  void
-      shouldRefuseAStreamSessionForLackOfCapacityWhenAnotherStartTakesTheLastWorkerJobSlotAfterItsAdmission() {
-    var startOnNextRegistration = new AtomicReference<Runnable>();
-    runtimeRegistry =
-        new FakeRuntimeStreamSessionRegistry() {
-          @Override
-          public boolean register(StreamSession session) {
-            var registered = super.register(session);
-            Optional.ofNullable(startOnNextRegistration.getAndSet(null)).ifPresent(Runnable::run);
-            return registered;
-          }
-        };
-    service = serviceWith(transcodeExecutor, runtimeRegistry);
-    transcodeExecutor.limitJobSlots(1);
-    probeResults.setDefaultProbe(
-        defaultProbeBuilder().framerate(OptionalDouble.of(23.976)).videoCodec("hevc").build());
-    var interloper =
-        createStreamSessionCommand(seedMediaFile().getId(), UUID.randomUUID(), defaultOptions());
-    var refused =
-        createStreamSessionCommand(seedMediaFile().getId(), UUID.randomUUID(), defaultOptions());
-    var interloperOutcome =
-        new AtomicReference<Outcome<StreamSession, CreateStreamSessionRejection>>();
-    startOnNextRegistration.set(
-        () -> interloperOutcome.set(createSessionOnAnotherThread(interloper)));
-
-    var outcome = service.createSession(refused);
-
-    assertThat(interloperOutcome.get()).isInstanceOf(Outcome.Accepted.class);
-    assertThat(outcome)
-        .isEqualTo(
-            Outcome.rejected(new CreateStreamSessionRejection.TranscodeCapacityUnavailable()));
-    assertThat(runtimeRegistry.findById(refused.registration().streamSessionId())).isEmpty();
-    assertThat(transcodeExecutor.getRunningCount()).isOne();
-    assertThat(capacityRefusals("no_free_worker_slot")).isOne();
   }
 
   // The refused start holds its mutex to register and again to dispatch. The restart comes after
