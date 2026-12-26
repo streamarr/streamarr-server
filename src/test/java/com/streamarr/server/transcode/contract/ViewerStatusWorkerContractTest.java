@@ -9,16 +9,16 @@ import com.google.protobuf.Descriptors.EnumValueDescriptor;
 import com.google.protobuf.Descriptors.FieldDescriptor;
 import com.google.protobuf.Descriptors.FieldDescriptor.Type;
 import com.google.protobuf.Duration;
-import com.streamarr.transcode.v1.DescribeJobAttemptCommand;
 import com.streamarr.transcode.v1.EstablishWorkerSessionResponse;
-import com.streamarr.transcode.v1.JobAttemptDescription;
-import com.streamarr.transcode.v1.JobAttemptDescription.ViewerPositionCase;
 import com.streamarr.transcode.v1.JobAttemptPurpose;
 import com.streamarr.transcode.v1.JobAttemptStopReason;
 import com.streamarr.transcode.v1.JobAttemptStopped;
 import com.streamarr.transcode.v1.StartVariantCommand;
+import com.streamarr.transcode.v1.UpdateViewerStatusCommand;
 import com.streamarr.transcode.v1.Uuid;
 import com.streamarr.transcode.v1.VariantJob;
+import com.streamarr.transcode.v1.ViewerStatus;
+import com.streamarr.transcode.v1.ViewerStatus.ViewerPositionCase;
 import com.streamarr.transcode.v1.WorkerCapabilities;
 import com.streamarr.transcode.v1.WorkerIdentity;
 import com.streamarr.transcode.v1.WorkerSessionAccepted;
@@ -29,22 +29,22 @@ import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
 
 @Tag("UnitTest")
-@DisplayName("Job Attempt Description Worker Contract Tests")
-class JobAttemptDescriptionWorkerContractTest {
+@DisplayName("Viewer Status Worker Contract Tests")
+class ViewerStatusWorkerContractTest {
 
   @Test
   @DisplayName(
       "Should tell a viewer at the start of the media apart from an unknown position when the"
-          + " server describes a job attempt")
-  void shouldTellViewerAtStartOfMediaApartFromUnknownPositionWhenServerDescribesJobAttempt()
+          + " server sends the viewer's status")
+  void shouldTellViewerAtStartOfMediaApartFromUnknownPositionWhenServerSendsViewerStatus()
       throws Exception {
     var atTheStart = Duration.getDefaultInstance();
-    var advancing = JobAttemptDescription.newBuilder().setAdvancingMediaTime(atTheStart).build();
-    var standing = JobAttemptDescription.newBuilder().setStandingMediaTime(atTheStart).build();
-    var unknown = JobAttemptDescription.getDefaultInstance();
+    var advancing = ViewerStatus.newBuilder().setAdvancingMediaTime(atTheStart).build();
+    var standing = ViewerStatus.newBuilder().setStandingMediaTime(atTheStart).build();
+    var unknown = ViewerStatus.getDefaultInstance();
 
     assertThat(List.of(received(advancing), received(standing), received(unknown)))
-        .extracting(JobAttemptDescription::getViewerPositionCase)
+        .extracting(ViewerStatus::getViewerPositionCase)
         .containsExactly(
             ViewerPositionCase.ADVANCING_MEDIA_TIME,
             ViewerPositionCase.STANDING_MEDIA_TIME,
@@ -53,25 +53,25 @@ class JobAttemptDescriptionWorkerContractTest {
 
   @Test
   @DisplayName(
-      "Should describe nothing and allow no stop of a left variant when a server that does not"
-          + " describe job attempts starts one")
-  void shouldDescribeNothingAndAllowNoStopWhenServerWithoutDescriptionsStartsJobAttempt()
+      "Should give no viewer status and allow no stop of a left variant when a server that sends"
+          + " no viewer status starts a job attempt")
+  void shouldGiveNoViewerStatusAndAllowNoStopWhenServerSendingNoneStartsJobAttempt()
       throws Exception {
     var earlier = StartVariantCommand.newBuilder().setJob(VariantJob.getDefaultInstance()).build();
 
     var parsed = StartVariantCommand.parseFrom(earlier.toByteArray());
 
-    assertThat(parsed.hasDescription()).isFalse();
-    assertThat(parsed.getDescription().getRequestedVariantRuns()).isFalse();
+    assertThat(parsed.hasViewerStatus()).isFalse();
+    assertThat(parsed.getViewerStatus().getRequestedVariantRuns()).isFalse();
     assertThat(parsed.getMayStopLeftVariant()).isFalse();
-    assertThat(WorkerSessionAccepted.getDefaultInstance().getDescribesJobAttempts()).isFalse();
+    assertThat(WorkerSessionAccepted.getDefaultInstance().getSendsViewerStatus()).isFalse();
   }
 
   @Test
   @DisplayName(
-      "Should claim no choice of pauses and no made room when a worker that does not use"
-          + " descriptions registers and reports a stop")
-  void shouldClaimNoChoiceOfPausesAndNoMadeRoomWhenWorkerWithoutDescriptionsReportsStop()
+      "Should claim no choice of pauses and no made room when a worker that uses no viewer status"
+          + " registers and reports a stop")
+  void shouldClaimNoChoiceOfPausesAndNoMadeRoomWhenWorkerUsingNoViewerStatusReportsStop()
       throws Exception {
     var earlier = JobAttemptStopped.newBuilder().setJobAttemptId(uuid(UUID.randomUUID())).build();
 
@@ -83,16 +83,16 @@ class JobAttemptDescriptionWorkerContractTest {
   @Test
   @DisplayName(
       "Should keep the field numbers and types that workers build against when publishing the"
-          + " description of a job attempt")
-  void shouldKeepFieldNumbersAndTypesThatWorkersBuildAgainstWhenPublishingDescription() {
-    var description = JobAttemptDescription.getDescriptor();
+          + " viewer's status")
+  void shouldKeepFieldNumbersAndTypesThatWorkersBuildAgainstWhenPublishingViewerStatus() {
+    var viewerStatus = ViewerStatus.getDescriptor();
 
-    assertThat(description.getFields())
+    assertThat(viewerStatus.getFields())
         .extracting(
             FieldDescriptor::getName,
             FieldDescriptor::getNumber,
             FieldDescriptor::getType,
-            JobAttemptDescriptionWorkerContractTest::oneofName)
+            ViewerStatusWorkerContractTest::oneofName)
         .containsExactly(
             tuple("revision", 1, Type.UINT64, ""),
             tuple("purpose", 2, Type.ENUM, ""),
@@ -105,7 +105,7 @@ class JobAttemptDescriptionWorkerContractTest {
             "0 JOB_ATTEMPT_PURPOSE_UNSPECIFIED",
             "1 JOB_ATTEMPT_PURPOSE_NEEDED_VARIANT",
             "2 JOB_ATTEMPT_PURPOSE_LEFT_VARIANT");
-    assertThat(DescribeJobAttemptCommand.getDescriptor().getFields())
+    assertThat(UpdateViewerStatusCommand.getDescriptor().getFields())
         .extracting(
             FieldDescriptor::getName,
             FieldDescriptor::getNumber,
@@ -113,26 +113,26 @@ class JobAttemptDescriptionWorkerContractTest {
         .containsExactly(
             tuple("target", 1, WorkerIdentity.getDescriptor().getFullName()),
             tuple("job_attempt_id", 2, Uuid.getDescriptor().getFullName()),
-            tuple("description", 3, description.getFullName()));
+            tuple("viewer_status", 3, viewerStatus.getFullName()));
   }
 
   @Test
   @DisplayName(
       "Should keep the field numbers and types that workers build against when earlier messages"
-          + " carry descriptions and made room")
-  void shouldKeepFieldNumbersAndTypesThatWorkersBuildAgainstWhenEarlierMessagesCarryDescriptions() {
+          + " carry the viewer's status and made room")
+  void shouldKeepFieldNumbersAndTypesThatWorkersBuildAgainstWhenEarlierMessagesCarryViewerStatus() {
     assertThat(
             List.of(
-                field(EstablishWorkerSessionResponse.getDescriptor(), "describe_job_attempt"),
-                field(StartVariantCommand.getDescriptor(), "description"),
+                field(EstablishWorkerSessionResponse.getDescriptor(), "update_viewer_status"),
+                field(StartVariantCommand.getDescriptor(), "viewer_status"),
                 field(StartVariantCommand.getDescriptor(), "may_stop_left_variant"),
-                field(WorkerSessionAccepted.getDescriptor(), "describes_job_attempts"),
+                field(WorkerSessionAccepted.getDescriptor(), "sends_viewer_status"),
                 field(WorkerCapabilities.getDescriptor(), "chooses_pauses_and_makes_room"),
                 field(JobAttemptStopped.getDescriptor(), "reason")))
         .extracting(
             FieldDescriptor::getNumber,
             FieldDescriptor::getType,
-            JobAttemptDescriptionWorkerContractTest::oneofName)
+            ViewerStatusWorkerContractTest::oneofName)
         .containsExactly(
             tuple(10, Type.MESSAGE, "command"),
             tuple(3, Type.MESSAGE, ""),
@@ -145,8 +145,8 @@ class JobAttemptDescriptionWorkerContractTest {
             "0 JOB_ATTEMPT_STOP_REASON_UNSPECIFIED", "1 JOB_ATTEMPT_STOP_REASON_MADE_ROOM");
   }
 
-  private static JobAttemptDescription received(JobAttemptDescription sent) throws Exception {
-    return JobAttemptDescription.parseFrom(sent.toByteArray());
+  private static ViewerStatus received(ViewerStatus sent) throws Exception {
+    return ViewerStatus.parseFrom(sent.toByteArray());
   }
 
   private static FieldDescriptor field(Descriptor message, String name) {
@@ -158,8 +158,8 @@ class JobAttemptDescriptionWorkerContractTest {
     return oneof == null ? "" : oneof.getName();
   }
 
-  private static List<String> values(EnumDescriptor described) {
-    return described.getValues().stream()
+  private static List<String> values(EnumDescriptor type) {
+    return type.getValues().stream()
         .map((EnumValueDescriptor value) -> value.getNumber() + " " + value.getName())
         .toList();
   }

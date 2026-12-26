@@ -18,11 +18,11 @@ import static org.awaitility.Awaitility.await;
 import com.streamarr.server.domain.streaming.PlaybackState;
 import com.streamarr.server.services.streaming.delivery.SegmentDelivery;
 import com.streamarr.server.support.BoundedTask;
-import com.streamarr.transcode.v1.DescribeJobAttemptCommand;
 import com.streamarr.transcode.v1.EstablishWorkerSessionResponse;
-import com.streamarr.transcode.v1.JobAttemptDescription;
 import com.streamarr.transcode.v1.StartVariantCommand;
+import com.streamarr.transcode.v1.UpdateViewerStatusCommand;
 import com.streamarr.transcode.v1.VariantJob;
+import com.streamarr.transcode.v1.ViewerStatus;
 import java.time.Duration;
 import java.util.List;
 import java.util.concurrent.CountDownLatch;
@@ -54,14 +54,14 @@ class JobAttemptDescriptionTest {
     try (var seek = playback.requesting(session, "480p/segment100.m4s")) {
       var job = startedJobs(worker).getLast();
       assertThat(descriptionsOf(worker, job))
-          .extracting(JobAttemptDescription::getSeekWaitsForFirstMediaSegment)
+          .extracting(ViewerStatus::getSeekWaitsForFirstMediaSegment)
           .containsExactly(true);
 
       store(worker, job, "segment100.m4s");
 
       assertThat(seek.await(BOUND)).isInstanceOf(SegmentDelivery.Ready.class);
       assertThat(descriptionsOf(worker, job))
-          .extracting(JobAttemptDescription::getSeekWaitsForFirstMediaSegment)
+          .extracting(ViewerStatus::getSeekWaitsForFirstMediaSegment)
           .containsExactly(true, false);
     }
   }
@@ -86,7 +86,7 @@ class JobAttemptDescriptionTest {
       switching.await(BOUND);
 
       assertThat(descriptionsOf(worker, next))
-          .extracting(JobAttemptDescription::getPurpose)
+          .extracting(ViewerStatus::getPurpose)
           .containsOnly(JOB_ATTEMPT_PURPOSE_NEEDED_VARIANT);
       assertThat(stoppedJobAttempts(worker)).containsExactly(earlier.getJobAttemptId());
     }
@@ -212,10 +212,10 @@ class JobAttemptDescriptionTest {
 
         var relocated = startedJobs(worker).get(1);
         assertThat(descriptionsOf(worker, relocated))
-            .extracting(JobAttemptDescription::getPurpose)
+            .extracting(ViewerStatus::getPurpose)
             .containsExactly(JOB_ATTEMPT_PURPOSE_NEEDED_VARIANT, JOB_ATTEMPT_PURPOSE_LEFT_VARIANT);
         assertThat(descriptionsOf(worker, relocated))
-            .extracting(JobAttemptDescription::getRevision)
+            .extracting(ViewerStatus::getRevision)
             .isSorted()
             .doesNotHaveDuplicates();
       }
@@ -232,7 +232,7 @@ class JobAttemptDescriptionTest {
     var slowConnection = new PausingTransport();
     var slow = playback.connectDescribedWorker(1, slowConnection);
     var session = playback.watching480p();
-    slowConnection.pauseAt(EstablishWorkerSessionResponse::hasDescribeJobAttempt);
+    slowConnection.pauseAt(EstablishWorkerSessionResponse::hasUpdateViewerStatus);
     var seek = playback.requesting(session, "480p/segment100.m4s");
     store(slow, startedJobs(slow).getLast(), "segment100.m4s");
     slowConnection.awaitPausedCommand();
@@ -275,7 +275,7 @@ class JobAttemptDescriptionTest {
       playbackOnOtherThreads.report(session, 100, PlaybackState.PLAYING);
       assertOpens(saidThePosition);
       playbackOnOtherThreads.clock().advance(Duration.ofSeconds(30).plusMillis(1));
-      slowConnection.pauseAt(EstablishWorkerSessionResponse::hasDescribeJobAttempt);
+      slowConnection.pauseAt(EstablishWorkerSessionResponse::hasUpdateViewerStatus);
 
       try {
         BoundedTask.runWithin(BOUND, () -> report.accept(other, startedJobs(other).getLast()));
@@ -331,10 +331,10 @@ class JobAttemptDescriptionTest {
                   descriptionsOf(worker, first).getFirst(),
                   descriptionsOf(worker, second).getFirst()))
           .as("the start commands")
-          .extracting(JobAttemptDescription::getRevision)
+          .extracting(ViewerStatus::getRevision)
           .allSatisfy(revision -> assertThat(revision).isPositive());
       assertThat(everyDescription(worker))
-          .extracting(JobAttemptDescription::getRevision)
+          .extracting(ViewerStatus::getRevision)
           .isSorted()
           .doesNotHaveDuplicates();
       assertThat(descriptionsOf(worker, first)).hasSizeGreaterThan(1);
@@ -352,9 +352,9 @@ class JobAttemptDescriptionTest {
       assertThat(seek.isDone()).isFalse();
       assertThat(startedJobs(worker)).hasSize(3);
       assertThat(worker.commands())
-          .noneMatch(EstablishWorkerSessionResponse::hasDescribeJobAttempt)
+          .noneMatch(EstablishWorkerSessionResponse::hasUpdateViewerStatus)
           .filteredOn(EstablishWorkerSessionResponse::hasStartVariant)
-          .noneMatch(command -> command.getStartVariant().hasDescription());
+          .noneMatch(command -> command.getStartVariant().hasViewerStatus());
     }
   }
 
@@ -363,8 +363,7 @@ class JobAttemptDescriptionTest {
   void shouldTellTheWorkerThatItDescribesJobAttemptsWhenTheWorkerRegisters() {
     var worker = playback.connectUndescribedWorker(1);
 
-    assertThat(worker.commands().getFirst().getSessionAccepted().getDescribesJobAttempts())
-        .isTrue();
+    assertThat(worker.commands().getFirst().getSessionAccepted().getSendsViewerStatus()).isTrue();
   }
 
   @Test
@@ -672,7 +671,7 @@ class JobAttemptDescriptionTest {
     var worker = playback.connectDescribedWorker(1, connection);
     var session = playback.playing480p(worker);
     var job = startedJobs(worker).getLast();
-    connection.pauseAt(EstablishWorkerSessionResponse::hasDescribeJobAttempt);
+    connection.pauseAt(EstablishWorkerSessionResponse::hasUpdateViewerStatus);
 
     try (var earlier =
         BoundedTask.start(() -> playback.report(session, 40, PlaybackState.PLAYING))) {
@@ -688,7 +687,7 @@ class JobAttemptDescriptionTest {
 
     assertThat(positionsOf(worker, job)).endsWith("advancing 40s", "standing 40s");
     assertThat(descriptionsOf(worker, job))
-        .extracting(JobAttemptDescription::getRevision)
+        .extracting(ViewerStatus::getRevision)
         .isSorted()
         .doesNotHaveDuplicates();
   }
@@ -743,32 +742,31 @@ class JobAttemptDescriptionTest {
   }
 
   /** What the server said about the job attempt, first in its start command. */
-  private static List<JobAttemptDescription> descriptionsOf(
-      ReportingWorker worker, VariantJob job) {
+  private static List<ViewerStatus> descriptionsOf(ReportingWorker worker, VariantJob job) {
     return worker.commands().stream()
         .flatMap(command ->
             switch (command.getCommandCase()) {
               case START_VARIANT ->
                   Stream.of(command.getStartVariant())
                       .filter(start -> start.getJob().equals(job))
-                      .map(StartVariantCommand::getDescription);
-              case DESCRIBE_JOB_ATTEMPT ->
-                  Stream.of(command.getDescribeJobAttempt())
+                      .map(StartVariantCommand::getViewerStatus);
+              case UPDATE_VIEWER_STATUS ->
+                  Stream.of(command.getUpdateViewerStatus())
                       .filter(again -> again.getJobAttemptId().equals(job.getJobAttemptId()))
-                      .map(DescribeJobAttemptCommand::getDescription);
+                      .map(UpdateViewerStatusCommand::getViewerStatus);
               default -> Stream.empty();
             })
         .toList();
   }
 
   /** What the server said about every job attempt, in the order in which the worker got it. */
-  private static List<JobAttemptDescription> everyDescription(ReportingWorker worker) {
+  private static List<ViewerStatus> everyDescription(ReportingWorker worker) {
     return worker.commands().stream()
         .flatMap(command ->
             switch (command.getCommandCase()) {
-              case START_VARIANT -> Stream.of(command.getStartVariant().getDescription());
-              case DESCRIBE_JOB_ATTEMPT ->
-                  Stream.of(command.getDescribeJobAttempt().getDescription());
+              case START_VARIANT -> Stream.of(command.getStartVariant().getViewerStatus());
+              case UPDATE_VIEWER_STATUS ->
+                  Stream.of(command.getUpdateViewerStatus().getViewerStatus());
               default -> Stream.empty();
             })
         .toList();
@@ -778,7 +776,7 @@ class JobAttemptDescriptionTest {
   private static List<Boolean> requestedVariantRuns(ReportingWorker worker, VariantJob left) {
     return descriptionsOf(worker, left).stream()
         .filter(description -> description.getPurpose() == JOB_ATTEMPT_PURPOSE_LEFT_VARIANT)
-        .map(JobAttemptDescription::getRequestedVariantRuns)
+        .map(ViewerStatus::getRequestedVariantRuns)
         .toList();
   }
 

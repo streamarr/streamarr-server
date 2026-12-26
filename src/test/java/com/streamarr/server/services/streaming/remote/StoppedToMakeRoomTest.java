@@ -9,9 +9,9 @@ import com.streamarr.server.domain.streaming.StreamSession;
 import com.streamarr.server.services.streaming.delivery.SegmentDelivery;
 import com.streamarr.server.services.streaming.remote.StartedJobAttempts.Started;
 import com.streamarr.server.support.BoundedTask;
-import com.streamarr.transcode.v1.DescribeJobAttemptCommand;
 import com.streamarr.transcode.v1.EstablishWorkerSessionResponse;
-import com.streamarr.transcode.v1.JobAttemptDescription;
+import com.streamarr.transcode.v1.UpdateViewerStatusCommand;
+import com.streamarr.transcode.v1.ViewerStatus;
 import java.time.Duration;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Tag;
@@ -282,12 +282,12 @@ class StoppedToMakeRoomTest {
   // variant runs. The player can have returned to the left variant since.
   private void stopToMakeRoom(Started left) {
     assertThat(worker.commands())
-        .filteredOn(EstablishWorkerSessionResponse::hasDescribeJobAttempt)
-        .extracting(EstablishWorkerSessionResponse::getDescribeJobAttempt)
+        .filteredOn(EstablishWorkerSessionResponse::hasUpdateViewerStatus)
+        .extracting(EstablishWorkerSessionResponse::getUpdateViewerStatus)
         .filteredOn(described -> described.getJobAttemptId().equals(left.jobAttemptId()))
-        .extracting(DescribeJobAttemptCommand::getDescription)
+        .extracting(UpdateViewerStatusCommand::getViewerStatus)
         .as("the worker may stop the left variant")
-        .anyMatch(JobAttemptDescription::getRequestedVariantRuns);
+        .anyMatch(ViewerStatus::getRequestedVariantRuns);
     worker.reportStoppedToMakeRoom(left.jobAttemptId());
   }
 

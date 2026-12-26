@@ -9,7 +9,6 @@ import com.streamarr.server.services.streaming.remote.protocol.RemoteJobAttemptD
 import com.streamarr.server.services.streaming.remote.subtitle.SubtitleReportLimits;
 import com.streamarr.server.services.streaming.remote.upload.SegmentUploadLimits;
 import com.streamarr.transcode.v1.CancelProbeCommand;
-import com.streamarr.transcode.v1.DescribeJobAttemptCommand;
 import com.streamarr.transcode.v1.EstablishWorkerSessionResponse;
 import com.streamarr.transcode.v1.HoldBackCommand;
 import com.streamarr.transcode.v1.HoldBackJobAttempts;
@@ -21,6 +20,7 @@ import com.streamarr.transcode.v1.ResumePausedJobAttempts;
 import com.streamarr.transcode.v1.StartProbeCommand;
 import com.streamarr.transcode.v1.StartVariantCommand;
 import com.streamarr.transcode.v1.StopVariantCommand;
+import com.streamarr.transcode.v1.UpdateViewerStatusCommand;
 import com.streamarr.transcode.v1.Uuid;
 import com.streamarr.transcode.v1.WorkerIdentity;
 import com.streamarr.transcode.v1.WorkerSessionAccepted;
@@ -61,7 +61,7 @@ final class WorkerCommands {
     var accepted =
         WorkerSessionAccepted.newBuilder()
             .setWorkerSessionId(toProto(workerSessionId))
-            .setDescribesJobAttempts(true)
+            .setSendsViewerStatus(true)
             .setSegmentUploadLimit(SegmentUploadLimits.MAXIMUM_SEGMENT_UPLOADS_PER_WORKER)
             .setProbeReportLimit(ProbeReportLimits.REPORT_CALLS_PER_WORKER)
             .setProbeReportLengthLimitBytes(probeReportLimits.lengthLimitBytes())
@@ -98,7 +98,7 @@ final class WorkerCommands {
           .describer()
           .describe(fromProto(job.getJobAttemptId()))
           .map(RemoteJobAttemptDescriptionMapper::toProto)
-          .ifPresent(command::setDescription);
+          .ifPresent(command::setViewerStatus);
       return trySend(EstablishWorkerSessionResponse.newBuilder().setStartVariant(command).build());
     }
   }
@@ -109,12 +109,12 @@ final class WorkerCommands {
       describer
           .describe(jobAttemptId)
           .map(description ->
-              DescribeJobAttemptCommand.newBuilder()
+              UpdateViewerStatusCommand.newBuilder()
                   .setTarget(worker)
                   .setJobAttemptId(toProto(jobAttemptId))
-                  .setDescription(RemoteJobAttemptDescriptionMapper.toProto(description)))
+                  .setViewerStatus(RemoteJobAttemptDescriptionMapper.toProto(description)))
           .map(command ->
-              EstablishWorkerSessionResponse.newBuilder().setDescribeJobAttempt(command).build())
+              EstablishWorkerSessionResponse.newBuilder().setUpdateViewerStatus(command).build())
           .ifPresent(this::trySend);
     }
   }

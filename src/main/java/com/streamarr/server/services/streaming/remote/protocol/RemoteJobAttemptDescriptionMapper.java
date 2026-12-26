@@ -12,10 +12,10 @@ public final class RemoteJobAttemptDescriptionMapper {
   private RemoteJobAttemptDescriptionMapper() {}
 
   @SuppressWarnings("checkstyle:fullyQualifiedName")
-  public static com.streamarr.transcode.v1.JobAttemptDescription toProto(
+  public static com.streamarr.transcode.v1.ViewerStatus toProto(
       @NonNull JobAttemptDescription description) {
     var proto =
-        com.streamarr.transcode.v1.JobAttemptDescription.newBuilder()
+        com.streamarr.transcode.v1.ViewerStatus.newBuilder()
             .setRevision(description.revision())
             .setPurpose(purpose(description.purpose()))
             .setSeekWaitsForFirstMediaSegment(description.seekWaits())
@@ -26,7 +26,7 @@ public final class RemoteJobAttemptDescriptionMapper {
 
   @SuppressWarnings("checkstyle:fullyQualifiedName")
   private static void setPosition(
-      com.streamarr.transcode.v1.JobAttemptDescription.Builder proto, ViewerPosition position) {
+      com.streamarr.transcode.v1.ViewerStatus.Builder proto, ViewerPosition position) {
     var mediaTime = inWholeMilliseconds(position.mediaTime());
     if (position.advances()) {
       proto.setAdvancingMediaTime(mediaTime);
