@@ -99,9 +99,9 @@ type Mutation {
     destroyPlaybackSession(input: DestroyPlaybackSessionInput!): DestroyPlaybackSessionPayload
     """
     Ends any viewer's stream. Its jobs end, and it leaves activeStreams. The viewer's playback session keeps a
-    failed format attempt with PlaybackEndedByServerAdminError until its client destroys the playback session or
-    nobody reads it for the retention time. The viewer's watch progress stays, and the viewer can start playback
-    again if the Profile may still see the title.
+    failed format attempt with PlaybackEndedByServerAdminError until its client destroys the playback session,
+    nobody reads it for the retention time, or the server removes the media file. The viewer's watch progress
+    stays, and the viewer can start playback again if the Profile may still see the title.
 
     For a playback session that already ended or never existed, nothing changes and the payload is the same.
     A stream on another server instance ends a moment later. When this server instance can't reach the others and

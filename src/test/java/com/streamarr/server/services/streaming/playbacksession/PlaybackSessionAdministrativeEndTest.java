@@ -20,6 +20,7 @@ import com.streamarr.server.fakes.MutableClock;
 import com.streamarr.server.fixtures.StreamSessionFixture;
 import com.streamarr.server.services.mutation.Outcome;
 import com.streamarr.server.services.streaming.CreateStreamSessionRejection;
+import com.streamarr.server.services.streaming.StartPlaybackSessionRejection;
 import com.streamarr.server.services.streaming.events.PlaybackSessionChangedEvent;
 import com.streamarr.server.services.streaming.events.TerminalTranscodeFailureEvent;
 import com.streamarr.server.services.streaming.events.VideoCopyOutputMismatchEvent;
@@ -31,9 +32,14 @@ import java.util.Optional;
 import java.util.OptionalInt;
 import java.util.Set;
 import java.util.UUID;
+import java.util.function.Consumer;
+import java.util.stream.Stream;
 import org.junit.jupiter.api.DisplayName;
+import org.junit.jupiter.api.Named;
 import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.MethodSource;
 
 @Tag("UnitTest")
 @DisplayName("Playback Session Administrative End Tests")
@@ -240,14 +246,24 @@ class PlaybackSessionAdministrativeEndTest {
     assertThat(failureOf(started)).isEqualTo(ENDED_BY_A_SERVER_ADMIN);
   }
 
-  @Test
+  static Stream<Named<Consumer<FakePlaybackAuthorityGate>>> authorityChecksWithoutAnAnswer() {
+    return Stream.of(
+        Named.of("the check is unavailable", FakePlaybackAuthorityGate::cannotDecide),
+        Named.of(
+            "the check fails",
+            gate -> gate.failWith(new IllegalStateException("The check failed"))));
+  }
+
+  @ParameterizedTest
+  @MethodSource("authorityChecksWithoutAnAnswer")
   @DisplayName(
       "Should keep the reason when a worker reports a failure after the end and the server cannot"
           + " check the viewer's authority")
-  void shouldKeepTheReasonWhenAWorkerReportsAFailureAndTheServerCannotCheckAuthority() {
+  void shouldKeepTheReasonWhenAWorkerReportsAFailureAndTheServerCannotCheckAuthority(
+      Consumer<FakePlaybackAuthorityGate> check) {
     var started = acceptedPlayback(playback.start(command));
     playback.administrativelyEnd(started.playbackSessionId());
-    authority.cannotDecide();
+    check.accept(authority);
 
     playback.onVideoCopyOutputMismatch(anOutputMismatchOf(streamOf(started)));
 
@@ -309,7 +325,9 @@ class PlaybackSessionAdministrativeEndTest {
 
     var outcome = playback.start(command);
 
-    assertThat(outcome).isInstanceOf(Outcome.Rejected.class);
+    assertThat(outcome)
+        .isEqualTo(Outcome.rejected(List.<StartPlaybackSessionRejection>of(refusal)));
+    assertThat(streams.getAllSessions()).isEmpty();
     assertThat(playback.holds(command.playbackSessionId())).isFalse();
   }
 

@@ -24,6 +24,7 @@ import com.streamarr.server.services.streaming.playbacksession.PlaybackFormatAtt
 import com.streamarr.server.services.streaming.playbacksession.PlaybackSessionFailure;
 import com.streamarr.server.services.streaming.playbacksession.PlaybackSessionService;
 import com.streamarr.server.services.streaming.playbacksession.StartPlaybackSessionCommand;
+import java.time.Duration;
 import java.util.List;
 import java.util.UUID;
 import org.junit.jupiter.api.DisplayName;
@@ -41,8 +42,8 @@ class ActiveStreamAdministrationServiceTest {
   private final AuthenticatedIdentity serverAdmin =
       identityFor(defaultPlaybackAuthorityBuilder().build());
   private final FakeAuthorizationService authorization = new FakeAuthorizationService(serverAdmin);
-  private final ActiveStreamSnapshots snapshots =
-      new ActiveStreamSnapshots(new MutableClock(), _ -> {});
+  private final MutableClock clock = new MutableClock();
+  private final ActiveStreamSnapshots snapshots = new ActiveStreamSnapshots(clock, _ -> {});
   private final StaticListableBeanFactory bridges = new StaticListableBeanFactory();
   private final ActiveStreamAdministrationService service =
       new ActiveStreamAdministrationService(
@@ -122,6 +123,8 @@ class ActiveStreamAdministrationServiceTest {
     var playing = acceptedPlayback(playbackSessions.start(viewersStart));
     var onBoth = playing.playbackSessionId();
     snapshots.keep(UUID.randomUUID(), List.of(streamElsewhere(onBoth)));
+    // The snapshot expires while this server instance still cleans up.
+    streams.beforeNextEnd(() -> clock.advance(Duration.ofMinutes(1)));
 
     assertThatThrownBy(() -> service.administrativelyEndPlaybackSession(serverAdmin, onBoth))
         .isInstanceOf(ServerInstanceUnreachableException.class);

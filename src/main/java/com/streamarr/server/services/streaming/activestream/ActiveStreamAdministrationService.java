@@ -31,10 +31,10 @@ public class ActiveStreamAdministrationService {
     authorizationService.requireAllowed(identity, new Intent.AdministrativelyEndPlaybackSession());
     // A playback session that moved can play here and still encode where it came from (ADR 0119).
     var told = areTheOthersTold(playbackSessionId);
-    var heldHere = playbackSessions.administrativelyEnd(playbackSessionId);
     // The snapshots of the others expire during an outage, so a missing one proves nothing.
-    var mayPlayElsewhere = !heldHere || snapshots.activeStream(playbackSessionId).isPresent();
-    if (!told && mayPlayElsewhere) {
+    var playsElsewhere = snapshots.activeStream(playbackSessionId).isPresent();
+    var heldHere = playbackSessions.administrativelyEnd(playbackSessionId);
+    if (!told && (playsElsewhere || !heldHere)) {
       throw new ServerInstanceUnreachableException();
     }
   }
