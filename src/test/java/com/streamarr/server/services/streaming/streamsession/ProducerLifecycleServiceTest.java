@@ -2768,6 +2768,47 @@ class ProducerLifecycleServiceTest {
         .containsExactly(0, 1, 2);
   }
 
+  // Nothing may take the failure for the worker's refusal: another worker would then run the
+  // variant beside the one that accepted it.
+  @Test
+  @DisplayName(
+      "Should fail the recovery and start no second job attempt when a step after a worker accepted"
+          + " the replacement fails")
+  void shouldFailTheRecoveryAndStartNoSecondJobAttemptWhenAStepAfterAnAcceptedReplacementFails() {
+    var session = startedSession();
+    transcodeExecutor.setExecutionTargets(List.of(ExecutionTargetId.LOCAL, LIBX264_WORKER));
+    transcodeExecutor.markDead(session.getStreamSessionId());
+    var failure = new TranscodeException("Cannot read the worker of the accepted replacement");
+    transcodeExecutor.runBeforeNextRunningExecutionTargetRead(() -> {
+      assertThat(transcodeExecutor.getStartedTargets()).containsExactly(ExecutionTargetId.LOCAL);
+      throw failure;
+    });
+
+    assertThatThrownBy(() -> recover(session)).isSameAs(failure);
+
+    assertThat(transcodeExecutor.getStartedTargets()).containsExactly(ExecutionTargetId.LOCAL);
+  }
+
+  @Test
+  @DisplayName(
+      "Should send an audio request to the variant of the newest seek when an older request"
+          + " recovers after that seek")
+  void shouldSendAnAudioRequestToTheNewestSeeksVariantWhenAnOlderRequestRecoversAfterThatSeek() {
+    var session = startedLadderSession();
+    var registration = session.getRegistration();
+    var older = lifecycle.prepareRequestedVariant(registration, "1080p", "1080p/segment1.m4s");
+    var seek = lifecycle.prepareRequestedVariant(registration, "1080p", "1080p/segment40.m4s");
+
+    assertThat(recover(seek)).isEqualTo(RecoveryResult.WAITING);
+    assertThat(recover(older)).isEqualTo(RecoveryResult.SUPERSEDED);
+
+    var audio = lifecycle.prepareAudioRenditionRequest(registration, 1, "init.mp4");
+    assertThat(audio.variantLabel()).isEqualTo("1080p");
+    assertThat(session.getVariantHandle("1080p"))
+        .map(TranscodeHandle::startSequenceNumber)
+        .contains(40);
+  }
+
   @Test
   @DisplayName("Should recover on an execution target when a suspended session cannot resume")
   void shouldRecoverOnExecutionTargetWhenSuspendedSessionCannotResume() {
