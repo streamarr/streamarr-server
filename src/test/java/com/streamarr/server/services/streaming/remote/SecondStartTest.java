@@ -11,6 +11,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 import com.streamarr.server.domain.streaming.StreamSession;
 import com.streamarr.server.services.streaming.delivery.SegmentDelivery;
 import com.streamarr.server.services.streaming.remote.StartedJobAttempts.Started;
+import com.streamarr.server.support.BoundedTask;
 import com.streamarr.transcode.v1.VariantJob;
 import java.time.Duration;
 import java.util.List;
@@ -227,7 +228,7 @@ class SecondStartTest {
     }
   }
 
-  private AutoCloseable switching(StreamSession session) throws Exception {
+  private BoundedTask<SegmentDelivery> switching(StreamSession session) {
     return playback.requesting(session, "1080p/segment1.m4s");
   }
 

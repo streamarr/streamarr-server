@@ -15,6 +15,7 @@ import com.streamarr.server.domain.streaming.StreamSessionRegistration;
 import com.streamarr.server.exceptions.PlaybackSessionClosedException;
 import com.streamarr.server.exceptions.TranscodeException;
 import com.streamarr.server.properties.StreamingProperties;
+import com.streamarr.server.services.mutation.Outcome;
 import com.streamarr.server.services.streaming.CreateStreamSessionRejection.TranscodeCapacityUnavailable;
 import com.streamarr.server.services.streaming.VariantWakes;
 import com.streamarr.server.services.streaming.delivery.SegmentDelivery;
@@ -180,7 +181,7 @@ class NewViewerOnFullWorkersTest {
 
   @Test
   @DisplayName("Should end the start when the viewer closes the playback session")
-  void shouldEndTheStartWhenTheViewerClosesThePlaybackSession() throws Exception {
+  void shouldEndTheStartWhenTheViewerClosesThePlaybackSession() {
     var starts = new StartedJobAttempts(playback.connectDescribedWorker(1));
     playback.watching480p();
     starts.next();
@@ -198,7 +199,7 @@ class NewViewerOnFullWorkersTest {
 
   @Test
   @DisplayName("Should end the start when the server shuts down")
-  void shouldEndTheStartWhenTheServerShutsDown() throws Exception {
+  void shouldEndTheStartWhenTheServerShutsDown() {
     var starts = new StartedJobAttempts(playback.connectDescribedWorker(1));
     playback.watching480p();
     starts.next();
@@ -216,7 +217,7 @@ class NewViewerOnFullWorkersTest {
 
   @Test
   @DisplayName("Should stop the job attempt when the waiting start is interrupted")
-  void shouldStopTheJobAttemptWhenTheWaitingStartIsInterrupted() throws Exception {
+  void shouldStopTheJobAttemptWhenTheWaitingStartIsInterrupted() {
     var starts = new StartedJobAttempts(playback.connectDescribedWorker(1));
     playback.watching480p();
     starts.next();
@@ -241,7 +242,7 @@ class NewViewerOnFullWorkersTest {
         new NewViewers(playback, new AnswerBeforeEachStep(playback.wakes(), starts));
 
     try (var start = answeredEarly.start()) {
-      accepted(start.await(BOUND));
+      assertThat(start.await(BOUND)).isInstanceOf(Outcome.Accepted.class);
     }
   }
 

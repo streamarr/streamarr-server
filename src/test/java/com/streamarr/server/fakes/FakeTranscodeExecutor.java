@@ -148,9 +148,10 @@ public class FakeTranscodeExecutor
     };
   }
 
-  // Its workers use no descriptions.
   @Override
-  public void describe(UUID jobAttemptId, JobAttemptDescriber describer) {}
+  public void describe(UUID jobAttemptId, JobAttemptDescriber describer) {
+    // Its workers use no descriptions.
+  }
 
   // The first target, in failover order, that runs the pinned encoder or advertises an encoder the
   // request can run on.
