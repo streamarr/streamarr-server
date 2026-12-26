@@ -114,9 +114,16 @@ public class LibraryContentsSubscriptionResolver {
   @DgsSubscription
   public Publisher<DataFetcherResult<Library>> libraryItemCountChanged(
       @InputArgument String libraryId) {
-    var notices = register(libraryId, broadcasters.getItemCountChanges());
     var identity = authorization.currentIdentity();
-    var known = new AtomicReference<>(counts.findRestrictedCounts(identity, parseId(libraryId)));
+    contents.requireSubscriptionProfile(identity);
+    var library = parseId(libraryId);
+    var before = counts.findRestrictedCounts(identity, library);
+    var known = new AtomicReference<>(before);
+    var notices =
+        broadcasters
+            .getItemCountChanges()
+            .register(
+                library, () -> contents.findLibrary(library).isPresent(), before.map(_ -> library));
     return notices.handle((id, sink) -> {
       var current = counts.findRestrictedCounts(identity, id);
       var earlier = known.getAndSet(current);
@@ -125,7 +132,7 @@ public class LibraryContentsSubscriptionResolver {
         return;
       }
 
-      contents.findLibrary(id).ifPresent(library -> sink.next(countNotice(library, current)));
+      contents.findLibrary(id).ifPresent(changed -> sink.next(countNotice(changed, current)));
     });
   }
 

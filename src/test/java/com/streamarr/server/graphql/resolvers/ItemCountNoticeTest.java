@@ -5,6 +5,7 @@ import static org.assertj.core.api.Assertions.as;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.InstanceOfAssertFactories.THROWABLE;
 
+import com.jayway.jsonpath.JsonPath;
 import com.netflix.graphql.dgs.DgsQueryExecutor;
 import com.netflix.graphql.dgs.test.EnableDgsTest;
 import com.streamarr.server.domain.AlphabetLetter;
@@ -56,6 +57,7 @@ import reactor.core.scheduler.Schedulers;
     classes = {
       LibraryContentsSubscriptionResolver.class,
       LibraryCountsResolver.class,
+      LibraryResolver.class,
       LibraryItemCountDataLoader.class,
       StreamarrDataFetcherExceptionHandler.class
     })
@@ -74,6 +76,7 @@ class ItemCountNoticeTest {
   @TestBean private LibraryCountsService counts;
   @TestBean private LibraryContentsBroadcasters broadcasters;
   @TestBean private RelayConnectionAdapter connections;
+  @TestBean private LibraryResolver libraries;
 
   @Autowired private DgsQueryExecutor graphQl;
 
@@ -98,6 +101,10 @@ class ItemCountNoticeTest {
 
   static RelayConnectionAdapter connections() {
     return new RelayConnectionAdapter(null);
+  }
+
+  static LibraryResolver libraries() {
+    return new LibraryResolver(null, AUTHORIZATION, null, null, null, null);
   }
 
   static LibraryContentsBroadcasters broadcasters() {
@@ -181,6 +188,37 @@ class ItemCountNoticeTest {
   }
 
   @Test
+  @DisplayName("Should deliver a change that was announced before the operation was registered")
+  void shouldDeliverChangeThatWasAnnouncedBeforeOperationWasRegistered() {
+    storeCeiling(10);
+    TITLES.add(AlphabetLetter.A, "PG");
+    var notices = open();
+
+    TITLES.add(AlphabetLetter.B, "G");
+    announce();
+    attachTo(notices);
+    assertThat(deliveredCounts()).containsExactly(2);
+
+    TITLES.removeLast();
+    announce();
+    assertThat(deliveredCounts()).containsExactly(2, 1);
+  }
+
+  @Test
+  @DisplayName("Should deliver nothing about a hidden title added before the registration")
+  void shouldDeliverNothingAboutHiddenTitleAddedBeforeRegistration() {
+    storeCeiling(10);
+    TITLES.add(AlphabetLetter.A, "PG");
+    var notices = open();
+
+    TITLES.add(AlphabetLetter.B, "R");
+    announce();
+    attachTo(notices);
+
+    assertThat(deliveredCounts()).isEmpty();
+  }
+
+  @Test
   @DisplayName("Should deliver every notice with the stored counts when there is no ceiling")
   void shouldDeliverEveryNoticeWithStoredCountsWhenThereIsNoCeiling() {
     AUTHORIZATION.limitTitlesTo(new Unrestricted());
@@ -219,12 +257,20 @@ class ItemCountNoticeTest {
   }
 
   private void subscribe() {
+    attachTo(open());
+  }
+
+  private Publisher<ExecutionResult> open() {
     var opened =
         graphQl.execute(
-            "subscription { libraryItemCountChanged(libraryId: \"%s\") { itemCount } }"
+            "subscription { libraryItemCountChanged(libraryId: \"%s\") { itemCount alphabetIndex { count } } }"
                 .formatted(library.getId()));
     assertThat(opened.getErrors()).isEmpty();
-    Flux.from(opened.<Publisher<ExecutionResult>>getData())
+    return opened.getData();
+  }
+
+  private void attachTo(Publisher<ExecutionResult> notices) {
+    Flux.from(notices)
         .subscribe(
             delivered::add,
             error -> endings.add(Signal.error(error)),
@@ -235,13 +281,16 @@ class ItemCountNoticeTest {
     broadcasters.getItemCountChanges().broadcast(library.getId(), library.getId());
   }
 
+  /** The item count of each notice. Its alphabet index has to add up to the same number. */
   private List<Integer> deliveredCounts() {
-    return delivered.stream()
-        .map(result ->
-            result
-                .<Map<String, Map<String, Integer>>>getData()
-                .get("libraryItemCountChanged")
-                .get("itemCount"))
-        .toList();
+    return delivered.stream().map(ItemCountNoticeTest::countIn).toList();
+  }
+
+  private static int countIn(ExecutionResult notice) {
+    var json = JsonPath.parse(notice.<Map<String, Object>>getData());
+    int itemCount = json.read("$.libraryItemCountChanged.itemCount");
+    List<Integer> letterCounts = json.read("$.libraryItemCountChanged.alphabetIndex[*].count");
+    assertThat(letterCounts.stream().mapToInt(Integer::intValue).sum()).isEqualTo(itemCount);
+    return itemCount;
   }
 }

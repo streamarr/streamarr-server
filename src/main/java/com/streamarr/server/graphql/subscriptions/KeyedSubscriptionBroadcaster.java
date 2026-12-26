@@ -2,6 +2,7 @@ package com.streamarr.server.graphql.subscriptions;
 
 import io.micrometer.core.instrument.MeterRegistry;
 import java.util.Map;
+import java.util.Optional;
 import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.function.BooleanSupplier;
@@ -53,12 +54,24 @@ public final class KeyedSubscriptionBroadcaster<K, T> {
    * cannot strand a registration. A missing scope completes without an initial value.
    */
   public Flux<T> register(@NonNull K key, @NonNull BooleanSupplier scopeExists) {
+    return register(key, scopeExists, Optional.empty());
+  }
+
+  /**
+   * The same for an operation that compares each value with what it read before it registered. It
+   * alone gets {@code first} once it is registered, so it can notice what changed in between.
+   */
+  public Flux<T> register(
+      @NonNull K key, @NonNull BooleanSupplier scopeExists, @NonNull Optional<T> first) {
     return delivery.register(sink -> {
       add(key, sink);
       sink.onDispose(() -> remove(key, sink));
       if (!scopeExists.getAsBoolean()) {
         sink.complete();
+        return;
       }
+
+      first.ifPresent(sink::next);
     });
   }
 

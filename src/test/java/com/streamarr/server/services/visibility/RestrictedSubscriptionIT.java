@@ -216,6 +216,7 @@ class RestrictedSubscriptionIT extends AbstractIntegrationTest {
       names = {"MOVIE", "SERIES"})
   @DisplayName("Should announce counts by the new ceiling when it changed on an open socket")
   void shouldAnnounceCountsByNewCeilingWhenItChangedOnOpenSocket(MediaType kind) {
+    useLibraryOf(kind);
     var parental = store(kind, "Apple", "PG");
     storeCeiling(0);
     var kidSocket = subscribe(kid, "libraryItemCountChanged", COUNTS);

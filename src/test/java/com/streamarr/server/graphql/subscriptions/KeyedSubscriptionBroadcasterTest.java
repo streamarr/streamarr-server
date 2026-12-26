@@ -6,6 +6,7 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import com.streamarr.server.support.ActiveSubscriptions;
 import io.micrometer.core.instrument.simple.SimpleMeterRegistry;
 import java.time.Duration;
+import java.util.Optional;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.CyclicBarrier;
 import java.util.concurrent.Executors;
@@ -136,6 +137,30 @@ class KeyedSubscriptionBroadcasterTest {
     broadcaster.broadcast("profile-a", "after-renewal");
 
     assertThat(renewed.take()).isEqualTo("after-renewal");
+  }
+
+  @Test
+  @DisplayName("Should deliver the first value to the new registration alone when it has one")
+  void shouldDeliverFirstValueToNewRegistrationAloneWhenItHasOne() {
+    var earlier = new RecordingSubscriber<String>(Long.MAX_VALUE);
+    broadcaster.register("profile-a").subscribe(earlier);
+    var added = new RecordingSubscriber<String>(Long.MAX_VALUE);
+
+    broadcaster.register("profile-a", () -> true, Optional.of("first")).subscribe(added);
+    broadcaster.broadcast("profile-a", "second");
+
+    assertThat(added.take()).isEqualTo("first");
+    assertThat(added.take()).isEqualTo("second");
+    assertThat(earlier.take()).isEqualTo("second");
+  }
+
+  @Test
+  @DisplayName("Should complete without the first value when the scope is gone")
+  void shouldCompleteWithoutFirstValueWhenScopeIsGone() throws Exception {
+    var ended =
+        broadcaster.register("missing", () -> false, Optional.of("first")).collectList().toFuture();
+
+    assertThat(ended.get(BOUND.toMillis(), TimeUnit.MILLISECONDS)).isEmpty();
   }
 
   @Test
