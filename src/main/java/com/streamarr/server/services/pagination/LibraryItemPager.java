@@ -6,6 +6,7 @@ import com.streamarr.server.domain.pagination.OrderMediaBy;
 import com.streamarr.server.domain.pagination.Position;
 import com.streamarr.server.domain.pagination.SortDirection;
 import com.streamarr.server.domain.pagination.SortValue;
+import com.streamarr.server.domain.visibility.VisibleItems;
 import java.util.Locale;
 import java.util.Optional;
 import java.util.UUID;
@@ -22,8 +23,9 @@ public final class LibraryItemPager {
   private LibraryItemPager() {}
 
   public static <T> ListPage<T> page(
-      PagedList<T, MediaFilter> list, MediaFilter filter, PageRequest request) {
-    var scope = filter.listScope();
+      PagedList<T, VisibleItems> list, VisibleItems items, PageRequest request) {
+    var filter = items.filter();
+    var scope = items.listScope();
     var landing = landing(filter, request);
     if (landing.isEmpty()) {
       return Pager.page(list, scope, request);

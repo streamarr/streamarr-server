@@ -2,6 +2,7 @@ package com.streamarr.server.services;
 
 import static com.streamarr.server.fixtures.PaginationFixture.firstRows;
 import static com.streamarr.server.fixtures.PaginationFixture.rowsAfter;
+import static com.streamarr.server.fixtures.VisibleItemsFixture.everyItem;
 import static com.streamarr.server.jooq.generated.tables.SessionProgress.SESSION_PROGRESS;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.entry;
@@ -147,9 +148,11 @@ class LastWatchedSortIT extends AbstractIntegrationTest {
     saveCompletion(third, minute(3));
     var filter = lastWatchedFilter(library);
 
-    var page1 = movieService.getMoviesWithFilter(filter, firstRows(1));
-    var page2 = movieService.getMoviesWithFilter(filter, rowsAfter(1, page1.rows().getLast()));
-    var page3 = movieService.getMoviesWithFilter(filter, rowsAfter(1, page2.rows().getLast()));
+    var page1 = movieService.getMoviesWithFilter(everyItem(filter), firstRows(1));
+    var page2 =
+        movieService.getMoviesWithFilter(everyItem(filter), rowsAfter(1, page1.rows().getLast()));
+    var page3 =
+        movieService.getMoviesWithFilter(everyItem(filter), rowsAfter(1, page2.rows().getLast()));
 
     assertThat(idsOf(page1)).containsExactly(third.getId());
     assertThat(idsOf(page2)).containsExactly(second.getId());
@@ -167,7 +170,8 @@ class LastWatchedSortIT extends AbstractIntegrationTest {
     saveCompletion(finished, minute(3));
     saveProgress(paused, 600, minute(2));
 
-    var page = seriesService.getSeriesWithFilter(lastWatchedFilter(library), firstRows(20));
+    var page =
+        seriesService.getSeriesWithFilter(everyItem(lastWatchedFilter(library)), firstRows(20));
 
     assertThat(page.rows())
         .extracting(item -> item.item().getTitle())
@@ -186,7 +190,8 @@ class LastWatchedSortIT extends AbstractIntegrationTest {
     saveProgress(finished, 600, minute(1));
     saveCompletion(finished, minute(2));
 
-    var page = movieService.getMoviesWithFilter(lastWatchedFilter(library), firstRows(20));
+    var page =
+        movieService.getMoviesWithFilter(everyItem(lastWatchedFilter(library)), firstRows(20));
     var fieldValues =
         watchStatusService.getLastWatchedAtForItems(
             profileId,
@@ -211,7 +216,8 @@ class LastWatchedSortIT extends AbstractIntegrationTest {
     saveCompletion(finished, minute(4));
     saveProgress(paused, 600, minute(2));
 
-    var page = seriesService.getSeriesWithFilter(lastWatchedFilter(library), firstRows(20));
+    var page =
+        seriesService.getSeriesWithFilter(everyItem(lastWatchedFilter(library)), firstRows(20));
     var seriesIds = page.rows().stream().map(item -> item.item().getId()).toList();
     var fieldValues =
         watchStatusService.getLastWatchedAtForItems(profileId, CollectableScope.SERIES, seriesIds);
@@ -240,7 +246,8 @@ class LastWatchedSortIT extends AbstractIntegrationTest {
   }
 
   private List<UUID> movieIdsByLastWatched(Library library) {
-    return idsOf(movieService.getMoviesWithFilter(lastWatchedFilter(library), firstRows(20)));
+    return idsOf(
+        movieService.getMoviesWithFilter(everyItem(lastWatchedFilter(library)), firstRows(20)));
   }
 
   private MediaFilter lastWatchedFilter(Library library) {

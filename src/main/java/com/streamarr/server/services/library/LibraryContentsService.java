@@ -4,6 +4,7 @@ import com.streamarr.server.domain.BaseCollectable;
 import com.streamarr.server.domain.Library;
 import com.streamarr.server.domain.pagination.MediaFilter;
 import com.streamarr.server.domain.pagination.Row;
+import com.streamarr.server.domain.visibility.VisibleItems;
 import com.streamarr.server.exceptions.UnsupportedMediaTypeException;
 import com.streamarr.server.repositories.LibraryRepository;
 import com.streamarr.server.repositories.media.MovieRepository;
@@ -36,11 +37,11 @@ public class LibraryContentsService {
     return libraries.findById(libraryId);
   }
 
-  /** The changed item's row in the Library's list under the filter, when the filter admits it. */
+  /** The changed item's row in the Library's list as the Profile sees it, when it is in there. */
   @Transactional(readOnly = true)
   public Optional<Row<BaseCollectable<?>>> findMatchingRow(
-      LibraryItemChangedEvent change, MediaFilter filter) {
-    var scope = filter.listScope();
+      AuthenticatedIdentity identity, LibraryItemChangedEvent change, MediaFilter filter) {
+    var scope = new VisibleItems(filter, authorization.contentVisibility(identity)).listScope();
     return switch (change.kind()) {
       case MOVIE -> movies.rowInLibrary(change.itemId(), scope).map(LibraryContentsService::row);
       case SERIES -> series.rowInLibrary(change.itemId(), scope).map(LibraryContentsService::row);

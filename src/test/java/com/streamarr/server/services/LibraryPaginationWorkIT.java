@@ -2,6 +2,7 @@ package com.streamarr.server.services;
 
 import static com.streamarr.server.fixtures.PaginationFixture.rowsAfter;
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.junit.jupiter.params.provider.Arguments.arguments;
 
 import com.streamarr.server.AbstractIntegrationTest;
 import com.streamarr.server.domain.Library;
@@ -12,11 +13,18 @@ import com.streamarr.server.domain.pagination.Position;
 import com.streamarr.server.domain.pagination.Row;
 import com.streamarr.server.domain.pagination.SortDirection;
 import com.streamarr.server.domain.pagination.SortValue;
+import com.streamarr.server.domain.visibility.ContentVisibilityPolicy;
+import com.streamarr.server.domain.visibility.ContentVisibilityPolicy.RatingCeiling;
+import com.streamarr.server.domain.visibility.ContentVisibilityPolicy.Unrestricted;
+import com.streamarr.server.domain.visibility.VisibleItems;
 import com.streamarr.server.fixtures.LibraryFixtureCreator;
 import com.streamarr.server.repositories.LibraryRepository;
 import com.streamarr.server.repositories.media.MovieRepository;
 import com.streamarr.server.support.AnalyzedSelects;
 import java.time.LocalDate;
+import java.util.List;
+import java.util.stream.IntStream;
+import java.util.stream.Stream;
 import org.jooq.DSLContext;
 import org.junit.jupiter.api.AfterAll;
 import org.junit.jupiter.api.BeforeAll;
@@ -24,11 +32,13 @@ import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.TestInstance;
 import org.junit.jupiter.params.ParameterizedTest;
-import org.junit.jupiter.params.provider.CsvSource;
+import org.junit.jupiter.params.provider.Arguments;
+import org.junit.jupiter.params.provider.MethodSource;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.transaction.PlatformTransactionManager;
 import org.springframework.transaction.support.TransactionTemplate;
+import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.ObjectMapper;
 
 @Tag("IntegrationTest")
@@ -37,6 +47,7 @@ class LibraryPaginationWorkIT extends AbstractIntegrationTest {
 
   private static final int ITEMS = 1_000;
   private static final int ANCHOR_RANK = 500;
+  private static final int PAGE_SIZE = 50;
   private static final LocalDate FIRST_RELEASE = LocalDate.of(2000, 1, 1);
 
   @Autowired private LibraryRepository libraries;
@@ -79,17 +90,29 @@ class LibraryPaginationWorkIT extends AbstractIntegrationTest {
   }
 
   @ParameterizedTest(name = "{0} {1}")
-  @CsvSource({
-    "TITLE, ASC",
-    "TITLE, DESC",
-    "RELEASE_DATE, ASC",
-    "RELEASE_DATE, DESC",
-    "RUNTIME, ASC",
-    "RUNTIME, DESC"
-  })
+  @MethodSource("ordersWithAnIndex")
   @DisplayName("Should read a late page without scanning the items before it")
   void shouldReadALatePageWithoutScanningTheItemsBeforeIt(
       OrderMediaBy sort, SortDirection direction) {
+    assertLatePageReadsAtMost(100, sort, direction, new Unrestricted());
+  }
+
+  @ParameterizedTest(name = "{0} {1}")
+  @MethodSource("ordersWithAnIndex")
+  @DisplayName("Should read a late page without scanning the items before it when half are hidden")
+  void shouldReadALatePageWithoutScanningTheItemsBeforeItWhenHalfAreHidden(
+      OrderMediaBy sort, SortDirection direction) {
+    assertLatePageReadsAtMost(200, sort, direction, new RatingCeiling(10, "US"));
+  }
+
+  static Stream<Arguments> ordersWithAnIndex() {
+    return Stream.of(OrderMediaBy.TITLE, OrderMediaBy.RELEASE_DATE, OrderMediaBy.RUNTIME)
+        .flatMap(
+            sort -> Stream.of(SortDirection.values()).map(direction -> arguments(sort, direction)));
+  }
+
+  private void assertLatePageReadsAtMost(
+      int rows, OrderMediaBy sort, SortDirection direction, ContentVisibilityPolicy visibility) {
     var filter =
         MediaFilter.builder()
             .libraryId(library.getId())
@@ -109,43 +132,70 @@ class LibraryPaginationWorkIT extends AbstractIntegrationTest {
                   .of(() -> {
                     var page =
                         service.getMoviesWithFilter(
-                            filter, rowsAfter(50, new Row<>(anchor, positionOf(anchor, sort))));
-                    assertThat(page.rows()).hasSize(50);
+                            new VisibleItems(filter, visibility),
+                            rowsAfter(PAGE_SIZE, new Row<>(anchor, positionOf(anchor, sort))));
+                    assertThat(ranksOf(page.rows()))
+                        .isEqualTo(ranksAfterTheAnchor(sort, direction, visibility));
                     assertThat(page.hasNextPage()).isTrue();
                   });
             });
 
     assertThat(plans).isNotEmpty();
     for (var plan : plans) {
-      assertThat(plan.findValues("Actual Rows"))
+      assertThat(plan.findParents("Actual Rows"))
           .as(plan.toPrettyString())
           .isNotEmpty()
-          .allSatisfy(count -> assertThat(count.asLong()).isLessThanOrEqualTo(100));
-      assertThat(plan.findValues("Rows Removed by Filter"))
-          .as(plan.toPrettyString())
-          .allSatisfy(count -> assertThat(count.asLong()).isLessThanOrEqualTo(100));
+          .allSatisfy(node -> assertThat(rowsReadBy(node)).isLessThanOrEqualTo(rows));
     }
   }
 
-  // Item n has title "title" + n, released n days after FIRST_RELEASE and n minutes long. Every
-  // tenth item has no release date or runtime, so the list places items without a value.
+  private static List<Integer> ranksOf(List<Row<Movie>> page) {
+    return page.stream()
+        .map(row -> Integer.parseInt(row.item().getTitleSort().substring("title".length())))
+        .toList();
+  }
+
+  private static List<Integer> ranksAfterTheAnchor(
+      OrderMediaBy sort, SortDirection direction, ContentVisibilityPolicy visibility) {
+    var step = direction == SortDirection.ASC ? 1 : -1;
+    return IntStream.iterate(ANCHOR_RANK + step, rank -> rank + step)
+        .filter(rank -> sort == OrderMediaBy.TITLE || rank % 10 != 0)
+        .filter(rank -> visibility instanceof Unrestricted || rank / 10 % 2 != 0)
+        .limit(PAGE_SIZE)
+        .boxed()
+        .toList();
+  }
+
+  /** PostgreSQL reports both numbers for one loop, and a filter reads the rows that it removes. */
+  private static double rowsReadBy(JsonNode node) {
+    var kept = node.path("Actual Rows").asDouble();
+    var removed = node.path("Rows Removed by Filter").asDouble();
+    return (kept + removed) * node.path("Actual Loops").asDouble();
+  }
+
+  // Item n has title "title" + n, released n days after FIRST_RELEASE and n minutes long. The
+  // anchor is one of them. Every tenth other item has no release date or runtime, so the list
+  // places items without a value. Half of them are rated R.
   private void seedItemsLike(Movie anchor) {
     jdbc.update(
         """
         INSERT INTO base_collectable
         SELECT (jsonb_populate_record(NULL::base_collectable, to_jsonb(seed) ||
           jsonb_build_object('id', gen_random_uuid(), 'title_sort', 'title' || lpad(n::text, 6, '0')))).*
-        FROM base_collectable seed CROSS JOIN generate_series(1, ?) n WHERE seed.id = ?
+        FROM base_collectable seed CROSS JOIN generate_series(1, ?) n WHERE seed.id = ? AND n <> ?
         """,
         ITEMS,
-        anchor.getId());
+        anchor.getId(),
+        ANCHOR_RANK);
     jdbc.update(
         """
         INSERT INTO movie
         SELECT (jsonb_populate_record(NULL::movie, to_jsonb(seed) || jsonb_build_object(
           'id', item.id,
           'release_date', CASE WHEN rank % 10 = 0 THEN NULL ELSE ?::date + rank END,
-          'runtime', CASE WHEN rank % 10 = 0 THEN NULL ELSE rank END))).*
+          'runtime', CASE WHEN rank % 10 = 0 THEN NULL ELSE rank END,
+          'content_rating_country', 'US',
+          'content_rating_value', CASE WHEN rank / 10 % 2 = 0 THEN 'R' ELSE 'PG' END))).*
         FROM movie seed
         CROSS JOIN LATERAL (
           SELECT id, substring(title_sort FROM 6)::int AS rank

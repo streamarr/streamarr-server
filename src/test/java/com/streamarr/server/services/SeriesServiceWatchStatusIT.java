@@ -2,6 +2,7 @@ package com.streamarr.server.services;
 
 import static com.streamarr.server.fixtures.PaginationFixture.firstRows;
 import static com.streamarr.server.fixtures.PaginationFixture.rowsAfter;
+import static com.streamarr.server.fixtures.VisibleItemsFixture.everyItem;
 import static com.streamarr.server.jooq.generated.tables.SessionProgress.SESSION_PROGRESS;
 import static org.assertj.core.api.Assertions.assertThat;
 
@@ -158,7 +159,7 @@ class SeriesServiceWatchStatusIT extends AbstractIntegrationTest {
               .watchStatus(WatchStatus.WATCHED)
               .build();
 
-      var page = seriesService.getSeriesWithFilter(filter, firstRows(20));
+      var page = seriesService.getSeriesWithFilter(everyItem(filter), firstRows(20));
 
       assertThat(page.rows())
           .extracting(item -> item.item().getTitle())
@@ -177,7 +178,7 @@ class SeriesServiceWatchStatusIT extends AbstractIntegrationTest {
               .watchStatus(WatchStatus.IN_PROGRESS)
               .build();
 
-      var page = seriesService.getSeriesWithFilter(filter, firstRows(20));
+      var page = seriesService.getSeriesWithFilter(everyItem(filter), firstRows(20));
 
       assertThat(page.rows())
           .extracting(item -> item.item().getTitle())
@@ -194,7 +195,7 @@ class SeriesServiceWatchStatusIT extends AbstractIntegrationTest {
               .watchStatus(WatchStatus.UNWATCHED)
               .build();
 
-      var page = seriesService.getSeriesWithFilter(filter, firstRows(20));
+      var page = seriesService.getSeriesWithFilter(everyItem(filter), firstRows(20));
 
       assertThat(page.rows())
           .extracting(item -> item.item().getTitle())
@@ -206,7 +207,7 @@ class SeriesServiceWatchStatusIT extends AbstractIntegrationTest {
     void shouldReturnAllSeededSeriesWhenNoWatchStatusFilterIsApplied() {
       var filter = MediaFilter.builder().libraryId(library.getId()).build();
 
-      var page = seriesService.getSeriesWithFilter(filter, firstRows(20));
+      var page = seriesService.getSeriesWithFilter(everyItem(filter), firstRows(20));
 
       assertThat(page.rows())
           .extracting(item -> item.item().getTitle())
@@ -244,7 +245,7 @@ class SeriesServiceWatchStatusIT extends AbstractIntegrationTest {
               .sortDirection(SortDirection.DESC)
               .build();
 
-      var page = seriesService.getSeriesWithFilter(filter, firstRows(20));
+      var page = seriesService.getSeriesWithFilter(everyItem(filter), firstRows(20));
 
       assertThat(page.rows())
           .extracting(item -> item.item().getTitle())
@@ -273,17 +274,21 @@ class SeriesServiceWatchStatusIT extends AbstractIntegrationTest {
               .sortDirection(SortDirection.DESC)
               .build();
 
-      var page1 = seriesService.getSeriesWithFilter(filter, firstRows(1));
+      var page1 = seriesService.getSeriesWithFilter(everyItem(filter), firstRows(1));
       assertThat(page1.rows()).hasSize(1);
       assertThat(page1.rows().getFirst().item().getId()).isEqualTo(third.seriesId());
       assertThat(page1.hasNextPage()).isTrue();
 
-      var page2 = seriesService.getSeriesWithFilter(filter, rowsAfter(1, page1.rows().getLast()));
+      var page2 =
+          seriesService.getSeriesWithFilter(
+              everyItem(filter), rowsAfter(1, page1.rows().getLast()));
       assertThat(page2.rows()).hasSize(1);
       assertThat(page2.rows().getFirst().item().getId()).isEqualTo(second.seriesId());
       assertThat(page2.hasNextPage()).isTrue();
 
-      var page3 = seriesService.getSeriesWithFilter(filter, rowsAfter(1, page2.rows().getLast()));
+      var page3 =
+          seriesService.getSeriesWithFilter(
+              everyItem(filter), rowsAfter(1, page2.rows().getLast()));
       assertThat(page3.rows()).hasSize(1);
       assertThat(page3.rows().getFirst().item().getId()).isEqualTo(first.seriesId());
       assertThat(page3.hasNextPage()).isFalse();

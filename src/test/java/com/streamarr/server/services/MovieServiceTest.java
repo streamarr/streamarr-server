@@ -4,6 +4,7 @@ import static com.streamarr.server.fakes.TestImages.createTestImage;
 import static com.streamarr.server.fixtures.ImageServiceFixture.imageServiceBuilder;
 import static com.streamarr.server.fixtures.PaginationFixture.firstRows;
 import static com.streamarr.server.fixtures.PaginationFixture.rowsFrom;
+import static com.streamarr.server.fixtures.VisibleItemsFixture.everyItem;
 import static org.assertj.core.api.Assertions.assertThat;
 
 import com.google.common.jimfs.Configuration;
@@ -112,7 +113,8 @@ class MovieServiceTest {
       movieRepository.save(movieBuilder("Zebra").build());
       movieRepository.save(movieBuilder("Apple").build());
 
-      var result = movieService.getMoviesWithFilter(MediaFilter.builder().build(), firstRows(10));
+      var result =
+          movieService.getMoviesWithFilter(everyItem(MediaFilter.builder().build()), firstRows(10));
 
       var titles = result.rows().stream().map(pi -> pi.item().getTitle()).toList();
 
@@ -131,7 +133,7 @@ class MovieServiceTest {
               .sortDirection(SortDirection.DESC)
               .build();
 
-      var result = movieService.getMoviesWithFilter(filter, firstRows(10));
+      var result = movieService.getMoviesWithFilter(everyItem(filter), firstRows(10));
 
       var titles = result.rows().stream().map(pi -> pi.item().getTitle()).toList();
 
@@ -154,7 +156,7 @@ class MovieServiceTest {
               .sortDirection(SortDirection.ASC)
               .build();
 
-      var result = movieService.getMoviesWithFilter(filter, firstRows(10));
+      var result = movieService.getMoviesWithFilter(everyItem(filter), firstRows(10));
 
       assertThat(result.rows())
           .extracting(pi -> pi.item().getTitle())
@@ -175,7 +177,7 @@ class MovieServiceTest {
               .sortDirection(SortDirection.DESC)
               .build();
 
-      var result = movieService.getMoviesWithFilter(filter, firstRows(10));
+      var result = movieService.getMoviesWithFilter(everyItem(filter), firstRows(10));
 
       assertThat(result.rows())
           .extracting(pi -> pi.item().getTitle())
@@ -195,7 +197,7 @@ class MovieServiceTest {
               .sortDirection(SortDirection.ASC)
               .build();
 
-      var result = movieService.getMoviesWithFilter(filter, firstRows(10));
+      var result = movieService.getMoviesWithFilter(everyItem(filter), firstRows(10));
 
       assertThat(result.rows())
           .extracting(pi -> pi.item().getTitle())
@@ -214,7 +216,7 @@ class MovieServiceTest {
               .sortDirection(SortDirection.DESC)
               .build();
 
-      var result = movieService.getMoviesWithFilter(filter, firstRows(10));
+      var result = movieService.getMoviesWithFilter(everyItem(filter), firstRows(10));
 
       assertThat(result.rows())
           .extracting(pi -> pi.item().getTitle())
@@ -234,7 +236,7 @@ class MovieServiceTest {
               .sortDirection(SortDirection.ASC)
               .build();
 
-      var result = movieService.getMoviesWithFilter(filter, firstRows(10));
+      var result = movieService.getMoviesWithFilter(everyItem(filter), firstRows(10));
 
       assertThat(result.rows())
           .extracting(pi -> pi.item().getTitle())
@@ -254,7 +256,7 @@ class MovieServiceTest {
               .sortDirection(SortDirection.DESC)
               .build();
 
-      var result = movieService.getMoviesWithFilter(filter, firstRows(10));
+      var result = movieService.getMoviesWithFilter(everyItem(filter), firstRows(10));
 
       assertThat(result.rows())
           .extracting(pi -> pi.item().getTitle())
@@ -273,7 +275,7 @@ class MovieServiceTest {
               .sortDirection(SortDirection.ASC)
               .build();
 
-      var result = movieService.getMoviesWithFilter(filter, firstRows(10));
+      var result = movieService.getMoviesWithFilter(everyItem(filter), firstRows(10));
 
       assertThat(result.rows())
           .extracting(pi -> pi.item().getTitle())
@@ -293,7 +295,7 @@ class MovieServiceTest {
       movieRepository.save(movieBuilder("Cherry").build());
 
       var filter = MediaFilter.builder().build();
-      var firstPage = movieService.getMoviesWithFilter(filter, firstRows(1));
+      var firstPage = movieService.getMoviesWithFilter(everyItem(filter), firstRows(1));
 
       assertThat(firstPage.rows()).hasSize(1);
       assertThat(firstPage.rows().getFirst().item().getTitle()).isEqualTo("Apple");
@@ -302,7 +304,7 @@ class MovieServiceTest {
       var lastItem = firstPage.rows().getLast();
       var secondPage =
           movieService.getMoviesWithFilter(
-              filter, rowsFrom(1, PaginationDirection.FORWARD, lastItem));
+              everyItem(filter), rowsFrom(1, PaginationDirection.FORWARD, lastItem));
 
       assertThat(secondPage.rows()).hasSize(1);
       assertThat(secondPage.rows().getFirst().item().getTitle()).isEqualTo("Banana");
@@ -317,12 +319,12 @@ class MovieServiceTest {
       movieRepository.save(movieBuilder("Cherry").build());
 
       var filter = MediaFilter.builder().build();
-      var allMovies = movieService.getMoviesWithFilter(filter, firstRows(3));
+      var allMovies = movieService.getMoviesWithFilter(everyItem(filter), firstRows(3));
       var lastItem = allMovies.rows().getLast();
 
       var backwardPage =
           movieService.getMoviesWithFilter(
-              filter, rowsFrom(1, PaginationDirection.REVERSE, lastItem));
+              everyItem(filter), rowsFrom(1, PaginationDirection.REVERSE, lastItem));
 
       assertThat(backwardPage.rows()).hasSize(1);
       assertThat(backwardPage.rows().getFirst().item().getTitle()).isEqualTo("Banana");
@@ -342,13 +344,13 @@ class MovieServiceTest {
               .sortDirection(SortDirection.DESC)
               .build();
 
-      var allMovies = movieService.getMoviesWithFilter(filter, firstRows(3));
+      var allMovies = movieService.getMoviesWithFilter(everyItem(filter), firstRows(3));
       assertThat(allMovies.rows()).hasSize(3);
 
       var lastItem = allMovies.rows().getLast();
       var backwardPage =
           movieService.getMoviesWithFilter(
-              filter, rowsFrom(1, PaginationDirection.REVERSE, lastItem));
+              everyItem(filter), rowsFrom(1, PaginationDirection.REVERSE, lastItem));
 
       assertThat(backwardPage.rows()).hasSize(1);
       assertThat(backwardPage.rows().getFirst().item().getTitle()).isEqualTo("Banana");
@@ -363,13 +365,13 @@ class MovieServiceTest {
       movieRepository.save(movieBuilder("Date").build());
 
       var filter = MediaFilter.builder().build();
-      var forwardAll = movieService.getMoviesWithFilter(filter, firstRows(4));
+      var forwardAll = movieService.getMoviesWithFilter(everyItem(filter), firstRows(4));
       var forwardTitles = forwardAll.rows().stream().map(pi -> pi.item().getTitle()).toList();
 
       var lastItem = forwardAll.rows().getLast();
       var backwardPage =
           movieService.getMoviesWithFilter(
-              filter, rowsFrom(3, PaginationDirection.REVERSE, lastItem));
+              everyItem(filter), rowsFrom(3, PaginationDirection.REVERSE, lastItem));
       var backwardTitles = backwardPage.rows().stream().map(pi -> pi.item().getTitle()).toList();
 
       assertThat(backwardTitles).containsExactlyElementsOf(forwardTitles.subList(0, 3));
@@ -378,7 +380,8 @@ class MovieServiceTest {
     @Test
     @DisplayName("Should return empty connection when no movies exist")
     void shouldReturnEmptyConnectionWhenNoMoviesExist() {
-      var result = movieService.getMoviesWithFilter(MediaFilter.builder().build(), firstRows(10));
+      var result =
+          movieService.getMoviesWithFilter(everyItem(MediaFilter.builder().build()), firstRows(10));
 
       assertThat(result.rows()).isEmpty();
       assertThat(result.hasNextPage()).isFalse();
@@ -401,14 +404,14 @@ class MovieServiceTest {
               .sortDirection(SortDirection.ASC)
               .build();
 
-      var firstPage = movieService.getMoviesWithFilter(filter, firstRows(1));
+      var firstPage = movieService.getMoviesWithFilter(everyItem(filter), firstRows(1));
       assertThat(firstPage.rows().getFirst().item().getTitle()).isEqualTo("First");
       assertThat(firstPage.hasNextPage()).isTrue();
 
       var lastItem = firstPage.rows().getLast();
       var secondPage =
           movieService.getMoviesWithFilter(
-              filter, rowsFrom(1, PaginationDirection.FORWARD, lastItem));
+              everyItem(filter), rowsFrom(1, PaginationDirection.FORWARD, lastItem));
       assertThat(secondPage.rows().getFirst().item().getTitle()).isEqualTo("Second");
     }
   }
@@ -446,7 +449,7 @@ class MovieServiceTest {
               .startLetter(AlphabetLetter.HASH)
               .build();
 
-      var result = movieService.getMoviesWithFilter(filter, firstRows(10));
+      var result = movieService.getMoviesWithFilter(everyItem(filter), firstRows(10));
       var titles = result.rows().stream().map(pi -> pi.item().getTitle()).toList();
 
       assertThat(titles).containsExactlyInAnyOrder("123 Numbers", "Ωmega Movie");
@@ -470,7 +473,7 @@ class MovieServiceTest {
               .startLetter(AlphabetLetter.A)
               .build();
 
-      var result = movieService.getMoviesWithFilter(filter, firstRows(10));
+      var result = movieService.getMoviesWithFilter(everyItem(filter), firstRows(10));
       var titles = result.rows().stream().map(pi -> pi.item().getTitle()).toList();
 
       assertThat(titles).containsExactlyInAnyOrder("Alpha", "Avengers");
@@ -494,7 +497,7 @@ class MovieServiceTest {
               .startLetter(AlphabetLetter.A)
               .build();
 
-      var result = movieService.getMoviesWithFilter(filter, firstRows(10));
+      var result = movieService.getMoviesWithFilter(everyItem(filter), firstRows(10));
       var titles = result.rows().stream().map(pi -> pi.item().getTitle()).toList();
 
       assertThat(titles).containsExactly("Alpha", "Avengers", "Batman", "Cherry");
@@ -520,7 +523,7 @@ class MovieServiceTest {
               .startLetter(AlphabetLetter.B)
               .build();
 
-      var result = movieService.getMoviesWithFilter(filter, firstRows(10));
+      var result = movieService.getMoviesWithFilter(everyItem(filter), firstRows(10));
       var titles = result.rows().stream().map(pi -> pi.item().getTitle()).toList();
 
       assertThat(titles).containsExactly("Batman", "Cherry");
@@ -543,7 +546,7 @@ class MovieServiceTest {
           Movie.builder().title("Action Comedy").genres(Set.of(genreAction, genreComedy)).build());
 
       var filter = MediaFilter.builder().genreIds(List.of(genreAction.getId())).build();
-      var result = movieService.getMoviesWithFilter(filter, firstRows(10));
+      var result = movieService.getMoviesWithFilter(everyItem(filter), firstRows(10));
       var titles = result.rows().stream().map(pi -> pi.item().getTitle()).toList();
 
       assertThat(titles).containsExactlyInAnyOrder("Action Movie", "Action Comedy");
@@ -567,7 +570,7 @@ class MovieServiceTest {
 
       var filter =
           MediaFilter.builder().genreIds(List.of(genreAction.getId(), genreComedy.getId())).build();
-      var result = movieService.getMoviesWithFilter(filter, firstRows(10));
+      var result = movieService.getMoviesWithFilter(everyItem(filter), firstRows(10));
       var titles = result.rows().stream().map(pi -> pi.item().getTitle()).toList();
 
       assertThat(titles).containsExactlyInAnyOrder("Action Movie", "Comedy Movie");
@@ -580,7 +583,7 @@ class MovieServiceTest {
       movieRepository.save(Movie.builder().title("Movie B").build());
 
       var filter = MediaFilter.builder().genreIds(List.of()).build();
-      var result = movieService.getMoviesWithFilter(filter, firstRows(10));
+      var result = movieService.getMoviesWithFilter(everyItem(filter), firstRows(10));
 
       assertThat(result.rows()).hasSize(2);
     }
@@ -596,7 +599,7 @@ class MovieServiceTest {
           Movie.builder().title("Mid Movie").releaseDate(LocalDate.of(2010, 11, 1)).build());
 
       var filter = MediaFilter.builder().years(List.of(2024)).build();
-      var result = movieService.getMoviesWithFilter(filter, firstRows(10));
+      var result = movieService.getMoviesWithFilter(everyItem(filter), firstRows(10));
       var titles = result.rows().stream().map(pi -> pi.item().getTitle()).toList();
 
       assertThat(titles).containsExactly("New Movie");
@@ -613,7 +616,7 @@ class MovieServiceTest {
           Movie.builder().title("Year 2020").releaseDate(LocalDate.of(2020, 12, 25)).build());
 
       var filter = MediaFilter.builder().years(List.of(2000, 2020)).build();
-      var result = movieService.getMoviesWithFilter(filter, firstRows(10));
+      var result = movieService.getMoviesWithFilter(everyItem(filter), firstRows(10));
       var titles = result.rows().stream().map(pi -> pi.item().getTitle()).toList();
 
       assertThat(titles).containsExactlyInAnyOrder("Year 2000", "Year 2020");
@@ -627,7 +630,7 @@ class MovieServiceTest {
       movieRepository.save(Movie.builder().title("Undated").build());
 
       var filter = MediaFilter.builder().years(List.of(2024)).build();
-      var result = movieService.getMoviesWithFilter(filter, firstRows(10));
+      var result = movieService.getMoviesWithFilter(everyItem(filter), firstRows(10));
       var titles = result.rows().stream().map(pi -> pi.item().getTitle()).toList();
 
       assertThat(titles).containsExactly("Dated");
@@ -648,7 +651,7 @@ class MovieServiceTest {
               .build());
 
       var filter = MediaFilter.builder().contentRatings(List.of("PG-13")).build();
-      var result = movieService.getMoviesWithFilter(filter, firstRows(10));
+      var result = movieService.getMoviesWithFilter(everyItem(filter), firstRows(10));
       var titles = result.rows().stream().map(pi -> pi.item().getTitle()).toList();
 
       assertThat(titles).containsExactly("PG-13 Movie");
@@ -675,7 +678,7 @@ class MovieServiceTest {
               .build());
 
       var filter = MediaFilter.builder().contentRatings(List.of("PG", "R")).build();
-      var result = movieService.getMoviesWithFilter(filter, firstRows(10));
+      var result = movieService.getMoviesWithFilter(everyItem(filter), firstRows(10));
       var titles = result.rows().stream().map(pi -> pi.item().getTitle()).toList();
 
       assertThat(titles).containsExactlyInAnyOrder("PG Movie", "R Movie");
@@ -695,7 +698,7 @@ class MovieServiceTest {
           Movie.builder().title("Studio B Movie").studios(Set.of(studioB)).build());
 
       var filter = MediaFilter.builder().studioIds(List.of(studioA.getId())).build();
-      var result = movieService.getMoviesWithFilter(filter, firstRows(10));
+      var result = movieService.getMoviesWithFilter(everyItem(filter), firstRows(10));
       var titles = result.rows().stream().map(pi -> pi.item().getTitle()).toList();
 
       assertThat(titles).containsExactly("Studio A Movie");
@@ -720,7 +723,7 @@ class MovieServiceTest {
 
       var filter =
           MediaFilter.builder().studioIds(List.of(studioA.getId(), studioB.getId())).build();
-      var result = movieService.getMoviesWithFilter(filter, firstRows(10));
+      var result = movieService.getMoviesWithFilter(everyItem(filter), firstRows(10));
       var titles = result.rows().stream().map(pi -> pi.item().getTitle()).toList();
 
       assertThat(titles).containsExactlyInAnyOrder("Studio A Movie", "Studio B Movie");
@@ -740,7 +743,7 @@ class MovieServiceTest {
           Movie.builder().title("Director B Movie").directors(List.of(directorB)).build());
 
       var filter = MediaFilter.builder().directorIds(List.of(directorA.getId())).build();
-      var result = movieService.getMoviesWithFilter(filter, firstRows(10));
+      var result = movieService.getMoviesWithFilter(everyItem(filter), firstRows(10));
       var titles = result.rows().stream().map(pi -> pi.item().getTitle()).toList();
 
       assertThat(titles).containsExactly("Director A Movie");
@@ -761,7 +764,7 @@ class MovieServiceTest {
       movieRepository.save(Movie.builder().title("Movie C").directors(List.of(dirC)).build());
 
       var filter = MediaFilter.builder().directorIds(List.of(dirA.getId(), dirB.getId())).build();
-      var result = movieService.getMoviesWithFilter(filter, firstRows(10));
+      var result = movieService.getMoviesWithFilter(everyItem(filter), firstRows(10));
       var titles = result.rows().stream().map(pi -> pi.item().getTitle()).toList();
 
       assertThat(titles).containsExactlyInAnyOrder("Movie A", "Movie B");
@@ -779,7 +782,7 @@ class MovieServiceTest {
       movieRepository.save(Movie.builder().title("Actor B Movie").cast(List.of(actorB)).build());
 
       var filter = MediaFilter.builder().castMemberIds(List.of(actorA.getId())).build();
-      var result = movieService.getMoviesWithFilter(filter, firstRows(10));
+      var result = movieService.getMoviesWithFilter(everyItem(filter), firstRows(10));
       var titles = result.rows().stream().map(pi -> pi.item().getTitle()).toList();
 
       assertThat(titles).containsExactly("Actor A Movie");
@@ -801,7 +804,7 @@ class MovieServiceTest {
 
       var filter =
           MediaFilter.builder().castMemberIds(List.of(actorA.getId(), actorB.getId())).build();
-      var result = movieService.getMoviesWithFilter(filter, firstRows(10));
+      var result = movieService.getMoviesWithFilter(everyItem(filter), firstRows(10));
       var titles = result.rows().stream().map(pi -> pi.item().getTitle()).toList();
 
       assertThat(titles).containsExactlyInAnyOrder("Movie A", "Movie B");
@@ -823,7 +826,7 @@ class MovieServiceTest {
               .build());
 
       var filter = MediaFilter.builder().unmatched(true).build();
-      var result = movieService.getMoviesWithFilter(filter, firstRows(10));
+      var result = movieService.getMoviesWithFilter(everyItem(filter), firstRows(10));
       var titles = result.rows().stream().map(pi -> pi.item().getTitle()).toList();
 
       assertThat(titles).containsExactly("Unmatched Movie");
@@ -836,7 +839,7 @@ class MovieServiceTest {
       movieRepository.save(Movie.builder().title("Movie B").build());
 
       var filter = MediaFilter.builder().unmatched(null).build();
-      var result = movieService.getMoviesWithFilter(filter, firstRows(10));
+      var result = movieService.getMoviesWithFilter(everyItem(filter), firstRows(10));
 
       assertThat(result.rows()).hasSize(2);
     }

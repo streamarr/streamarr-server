@@ -2,6 +2,7 @@ package com.streamarr.server.services;
 
 import static com.streamarr.server.fixtures.PaginationFixture.firstRows;
 import static com.streamarr.server.fixtures.PaginationFixture.rowsAfter;
+import static com.streamarr.server.fixtures.VisibleItemsFixture.everyItem;
 import static com.streamarr.server.jooq.generated.tables.SessionProgress.SESSION_PROGRESS;
 import static org.assertj.core.api.Assertions.assertThat;
 
@@ -119,7 +120,7 @@ class MovieServiceWatchStatusIT extends AbstractIntegrationTest {
               .watchStatus(WatchStatus.WATCHED)
               .build();
 
-      var page = movieService.getMoviesWithFilter(filter, firstRows(20));
+      var page = movieService.getMoviesWithFilter(everyItem(filter), firstRows(20));
 
       assertThat(page.rows())
           .extracting(item -> item.item().getTitle())
@@ -136,7 +137,7 @@ class MovieServiceWatchStatusIT extends AbstractIntegrationTest {
               .watchStatus(WatchStatus.IN_PROGRESS)
               .build();
 
-      var page = movieService.getMoviesWithFilter(filter, firstRows(20));
+      var page = movieService.getMoviesWithFilter(everyItem(filter), firstRows(20));
 
       assertThat(page.rows())
           .extracting(item -> item.item().getTitle())
@@ -153,7 +154,7 @@ class MovieServiceWatchStatusIT extends AbstractIntegrationTest {
               .watchStatus(WatchStatus.UNWATCHED)
               .build();
 
-      var page = movieService.getMoviesWithFilter(filter, firstRows(20));
+      var page = movieService.getMoviesWithFilter(everyItem(filter), firstRows(20));
 
       assertThat(page.rows())
           .extracting(item -> item.item().getTitle())
@@ -165,7 +166,7 @@ class MovieServiceWatchStatusIT extends AbstractIntegrationTest {
     void shouldReturnAllMoviesWhenNoWatchStatusFilterSpecified() {
       var filter = MediaFilter.builder().libraryId(library.getId()).build();
 
-      var page = movieService.getMoviesWithFilter(filter, firstRows(20));
+      var page = movieService.getMoviesWithFilter(everyItem(filter), firstRows(20));
 
       assertThat(page.rows()).hasSize(3);
     }
@@ -186,7 +187,7 @@ class MovieServiceWatchStatusIT extends AbstractIntegrationTest {
               .sortDirection(SortDirection.DESC)
               .build();
 
-      var page = movieService.getMoviesWithFilter(filter, firstRows(20));
+      var page = movieService.getMoviesWithFilter(everyItem(filter), firstRows(20));
 
       // inProgressMovie's session progress is newer than watchedMovie's completion.
       // unwatchedMovie has no activity, so it sorts last under nullsLast.
@@ -217,17 +218,19 @@ class MovieServiceWatchStatusIT extends AbstractIntegrationTest {
               .sortDirection(SortDirection.DESC)
               .build();
 
-      var page1 = movieService.getMoviesWithFilter(filter, firstRows(1));
+      var page1 = movieService.getMoviesWithFilter(everyItem(filter), firstRows(1));
       assertThat(page1.rows()).hasSize(1);
       assertThat(page1.rows().getFirst().item().getId()).isEqualTo(third.getId());
       assertThat(page1.hasNextPage()).isTrue();
 
-      var page2 = movieService.getMoviesWithFilter(filter, rowsAfter(1, page1.rows().getLast()));
+      var page2 =
+          movieService.getMoviesWithFilter(everyItem(filter), rowsAfter(1, page1.rows().getLast()));
       assertThat(page2.rows()).hasSize(1);
       assertThat(page2.rows().getFirst().item().getId()).isEqualTo(second.getId());
       assertThat(page2.hasNextPage()).isTrue();
 
-      var page3 = movieService.getMoviesWithFilter(filter, rowsAfter(1, page2.rows().getLast()));
+      var page3 =
+          movieService.getMoviesWithFilter(everyItem(filter), rowsAfter(1, page2.rows().getLast()));
       assertThat(page3.rows()).hasSize(1);
       assertThat(page3.rows().getFirst().item().getId()).isEqualTo(first.getId());
       assertThat(page3.hasNextPage()).isFalse();

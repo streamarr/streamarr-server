@@ -9,6 +9,8 @@ import com.streamarr.server.domain.media.Movie;
 import com.streamarr.server.fixtures.LibraryFixtureCreator;
 import com.streamarr.server.repositories.media.MovieRepository;
 import com.streamarr.server.services.library.LibraryCountsService;
+import com.streamarr.server.support.AuthTestSupport;
+import com.streamarr.server.support.AuthTestSupport.TestIdentity;
 import com.streamarr.server.utils.TitleSortUtil;
 import java.sql.Connection;
 import java.sql.SQLException;
@@ -52,11 +54,14 @@ class TitleSortMigrationIT extends AbstractIntegrationTest {
   @Autowired private MovieRepository movies;
   @Autowired private LibraryCountsService counts;
   @Autowired private TransactionTemplate transactionTemplate;
+  @Autowired private AuthTestSupport authTestSupport;
 
+  private TestIdentity viewer;
   private String schema;
 
   @BeforeEach
-  void createSchema() throws SQLException {
+  void createViewerAndSchema() throws SQLException {
+    viewer = authTestSupport.createIdentity();
     schema = "title_sort_" + UUID.randomUUID().toString().replace("-", "");
     dsl.createSchema(schema).execute();
     seedStoredTitles();
@@ -72,7 +77,8 @@ class TitleSortMigrationIT extends AbstractIntegrationTest {
   }
 
   @AfterEach
-  void dropSchema() {
+  void deleteViewerAndSchema() {
+    authTestSupport.deleteIdentity(viewer);
     dsl.dropSchema(schema).cascade().execute();
   }
 
@@ -162,7 +168,7 @@ class TitleSortMigrationIT extends AbstractIntegrationTest {
       }
 
       return counts
-          .getItemCounts(List.of(library.getId()))
+          .getItemCounts(authTestSupport.profileIdentityOf(viewer), List.of(library.getId()))
           .get(library.getId())
           .alphabetIndex()
           .stream()

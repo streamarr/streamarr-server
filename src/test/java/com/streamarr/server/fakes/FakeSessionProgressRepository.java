@@ -5,6 +5,7 @@ import com.streamarr.server.domain.pagination.Row;
 import com.streamarr.server.domain.pagination.Seek;
 import com.streamarr.server.domain.pagination.SortValue;
 import com.streamarr.server.domain.streaming.SessionProgress;
+import com.streamarr.server.domain.visibility.VisibleActivity;
 import com.streamarr.server.repositories.streaming.SaveWatchProgress;
 import com.streamarr.server.repositories.streaming.SessionProgressRepository;
 import java.util.Collection;
@@ -29,10 +30,10 @@ public class FakeSessionProgressRepository extends FakeJpaRepository<SessionProg
   }
 
   @Override
-  public List<Row<SessionProgress>> rowsBeyond(UUID profileId, Seek seek) {
+  public List<Row<SessionProgress>> rowsBeyond(VisibleActivity activity, Seek seek) {
     return InMemoryKeyset.rowsBeyond(
         database.values().stream()
-            .filter(progress -> profileId.equals(progress.getProfileId()))
+            .filter(progress -> activity.profileId().equals(progress.getProfileId()))
             .map(progress ->
                 new Row<>(
                     progress,

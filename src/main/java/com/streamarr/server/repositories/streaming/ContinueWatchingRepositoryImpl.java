@@ -7,6 +7,8 @@ import static org.jooq.impl.DSL.noCondition;
 import com.streamarr.server.domain.pagination.Row;
 import com.streamarr.server.domain.pagination.Seek;
 import com.streamarr.server.domain.streaming.CollectableScope;
+import com.streamarr.server.domain.visibility.VisibleActivity;
+import com.streamarr.server.repositories.ContentVisibilityConditions;
 import com.streamarr.server.repositories.Keyset;
 import com.streamarr.server.repositories.LastWatchedExpression;
 import com.streamarr.server.repositories.WatchStateConditions;
@@ -29,8 +31,8 @@ public class ContinueWatchingRepositoryImpl implements ContinueWatchingRepositor
   private final DSLContext dsl;
 
   @Override
-  public List<Row<UUID>> rowsBeyond(UUID profileId, Seek seek) {
-    var matching = matchingItems(profileId, noCondition()).asTable("continue_watching");
+  public List<Row<UUID>> rowsBeyond(VisibleActivity activity, Seek seek) {
+    var matching = matchingItems(activity, noCondition()).asTable("continue_watching");
     var keyset =
         Keyset.<OffsetDateTime>builder()
             .sortValue(matching.field("last_watched_at", OffsetDateTime.class))
@@ -42,12 +44,14 @@ public class ContinueWatchingRepositoryImpl implements ContinueWatchingRepositor
   }
 
   @Override
-  public Map<UUID, Instant> findMatchingItems(UUID profileId, Set<UUID> itemIds) {
-    return matchingItems(profileId, MEDIA_FILE.MEDIA_ID.in(itemIds))
+  public Map<UUID, Instant> findMatchingItems(VisibleActivity activity, Set<UUID> itemIds) {
+    return matchingItems(activity, MEDIA_FILE.MEDIA_ID.in(itemIds))
         .fetchMap(Record2::value1, item -> item.value2().toInstant());
   }
 
-  private Select<Record2<UUID, OffsetDateTime>> matchingItems(UUID profileId, Condition scope) {
+  private Select<Record2<UUID, OffsetDateTime>> matchingItems(
+      VisibleActivity activity, Condition scope) {
+    var profileId = activity.profileId();
     var itemId = MEDIA_FILE.MEDIA_ID;
     var lastWatchedAt =
         LastWatchedExpression.lastWatchedAt(profileId, CollectableScope.MOVIE_OR_EPISODE, itemId);
@@ -61,6 +65,7 @@ public class ContinueWatchingRepositoryImpl implements ContinueWatchingRepositor
                 .eq(profileId)
                 .and(SESSION_PROGRESS.POSITION_SECONDS.greaterThan(0))
                 .and(WatchStateConditions.hasResumePosition(profileId, itemId))
+                .and(ContentVisibilityConditions.showsMovieOrEpisode(activity.visibility(), itemId))
                 .and(scope))
         .groupBy(itemId);
   }

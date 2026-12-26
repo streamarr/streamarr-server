@@ -19,6 +19,7 @@ import com.streamarr.server.graphql.cursor.ConnectionArguments;
 import com.streamarr.server.graphql.cursor.LibraryItemCursors;
 import com.streamarr.server.graphql.cursor.PositionCursorCodec;
 import com.streamarr.server.graphql.cursor.RelayConnectionAdapter;
+import com.streamarr.server.graphql.dataloaders.LibraryItemCountLoaderKey;
 import com.streamarr.server.graphql.dto.AlphabetIndexDto;
 import com.streamarr.server.graphql.dto.LibraryOperationDetails;
 import com.streamarr.server.graphql.dto.SkippedFileDetails;
@@ -211,11 +212,12 @@ public class LibraryResolver {
 
   @DgsData(parentType = "Library")
   public CompletableFuture<List<AlphabetIndexDto>> alphabetIndex(DataFetchingEnvironment dfe) {
-    authorizationService.requireProfile();
+    var viewer = authorizationService.currentIdentity();
+    authorizationService.requireProfile(viewer);
     Library library = dfe.getSource();
-    DataLoader<UUID, Counts> loader = dfe.getDataLoader("libraryItemCount");
+    DataLoader<LibraryItemCountLoaderKey, Counts> loader = dfe.getDataLoader("libraryItemCount");
     return loader
-        .load(library.getId())
+        .load(new LibraryItemCountLoaderKey(viewer, library.getId()))
         .thenApply(counts ->
             counts.alphabetIndex().stream()
                 .map(m -> new AlphabetIndexDto(m.getLetter(), m.getItemCount()))

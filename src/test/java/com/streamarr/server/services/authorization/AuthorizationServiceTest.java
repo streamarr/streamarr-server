@@ -292,6 +292,22 @@ class AuthorizationServiceTest {
         .isInstanceOf(ProfileRequiredException.class);
   }
 
+  @Test
+  @DisplayName("Should apply no ceiling when a view that needs no Profile is opened without one")
+  void shouldApplyNoCeilingWhenViewThatNeedsNoProfileIsOpenedWithoutOne() {
+    assertThat(authorizationService.contentVisibilityIfProfileSelected(accountScopedIdentity()))
+        .isEqualTo(new Unrestricted());
+  }
+
+  @Test
+  @DisplayName("Should apply the ceiling when a view that needs no Profile is opened with one")
+  void shouldApplyCeilingWhenViewThatNeedsNoProfileIsOpenedWithOne() {
+    storeVisibilityFacts(ProfileKind.KID, 7, "US");
+
+    assertThat(authorizationService.contentVisibilityIfProfileSelected(profileScopedIdentity()))
+        .isEqualTo(new RatingCeiling(7, "US"));
+  }
+
   private void storeVisibilityFacts(ProfileKind kind, Integer ceiling, String ratingRegion) {
     visibilityFacts.save(
         profileId,

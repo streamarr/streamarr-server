@@ -1,6 +1,7 @@
 package com.streamarr.server.services.authorization;
 
 import com.streamarr.server.domain.visibility.ContentVisibilityPolicy;
+import com.streamarr.server.domain.visibility.ContentVisibilityPolicy.Unrestricted;
 import com.streamarr.server.exceptions.AuthorizationUnavailableException;
 import com.streamarr.server.exceptions.ProfileRequiredException;
 import com.streamarr.server.services.auth.AuthenticatedIdentity;
@@ -56,6 +57,19 @@ public interface AuthorizationService {
    * PostgreSQL on every call, and throws {@link ProfileRequiredException} without a Profile.
    */
   ContentVisibilityPolicy contentVisibility(AuthenticatedIdentity identity);
+
+  /**
+   * The same for a view that a manager or ServerAdmin may also open without a selected Profile.
+   * Without one no Content Ceiling applies.
+   */
+  default ContentVisibilityPolicy contentVisibilityIfProfileSelected(
+      AuthenticatedIdentity identity) {
+    if (identity.profileId() == null) {
+      return new Unrestricted();
+    }
+
+    return contentVisibility(identity);
+  }
 
   /**
    * Decides a resource operation whose expected denial belongs in the mutation's payload user
