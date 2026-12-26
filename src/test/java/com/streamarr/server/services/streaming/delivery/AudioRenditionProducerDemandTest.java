@@ -9,7 +9,6 @@ import static com.streamarr.server.fixtures.StreamSessionFixture.fullTranscodeDe
 import static com.streamarr.server.fixtures.StreamSessionFixture.remuxDecision;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
-import static org.awaitility.Awaitility.await;
 
 import com.streamarr.server.config.StreamingConfig;
 import com.streamarr.server.domain.streaming.AudioDecision;
@@ -116,7 +115,8 @@ class AudioRenditionProducerDemandTest {
   @DisplayName(
       "Should ask no full worker for room when an audio rendition's request finds the requested"
           + " variant's job attempt dead")
-  void shouldAskNoFullWorkerForRoomWhenAnAudioRequestFindsTheVariantsJobAttemptDead() {
+  void shouldAskNoFullWorkerForRoomWhenAnAudioRequestFindsTheVariantsJobAttemptDead()
+      throws Exception {
     transcodeExecutor.makeRoomOn(ExecutionTargetId.LOCAL);
     transcodeExecutor.limitJobSlots(1);
     var recovering = startedRenditionsLadderSession();
@@ -125,8 +125,8 @@ class AudioRenditionProducerDemandTest {
     started(defaultLadderSessionBuilder().build());
     assertThat(transcodeExecutor.availableSlots()).isZero();
 
-    awaitSettled(audio(recovering, "segment1.m4s"));
-
+    assertThat(inFlight(audio(recovering, "segment1.m4s")).await(BOUND))
+        .isInstanceOf(SegmentDelivery.Unrecoverable.class);
     assertThat(starts(recovering)).containsExactly("480p@0");
     assertThat(transcodeExecutor.jobSlotRefusals()).isPositive();
   }
@@ -135,13 +135,14 @@ class AudioRenditionProducerDemandTest {
   @DisplayName(
       "Should ask no worker for room for a refused copy when an audio rendition's initialization"
           + " segment is requested before any video media segment")
-  void shouldAskNoWorkerForRoomForARefusedCopyWhenAnAudioInitRequestPrecedesAnyVideoRequest() {
+  void shouldAskNoWorkerForRoomForARefusedCopyWhenAnAudioInitRequestPrecedesAnyVideoRequest()
+      throws Exception {
     transcodeExecutor.makeRoomOn(ExecutionTargetId.LOCAL);
     transcodeExecutor.limitCopies(ExecutionTargetId.LOCAL, 0);
     var refused = startedRenditionsCopySession();
 
-    awaitSettled(audio(refused, "init.mp4"));
-
+    assertThat(inFlight(audio(refused, "init.mp4")).await(BOUND))
+        .isInstanceOf(SegmentDelivery.Unrecoverable.class);
     assertThat(starts(refused)).isEmpty();
   }
 
@@ -149,7 +150,8 @@ class AudioRenditionProducerDemandTest {
   @DisplayName(
       "Should ask no worker for room for a refused copy when an audio rendition's request had"
           + " started it in place of the requested variant's dead job attempt")
-  void shouldAskNoWorkerForRoomWhenAWorkerRefusesTheCopyThatAnAudioRequestStarted() {
+  void shouldAskNoWorkerForRoomWhenAWorkerRefusesTheCopyThatAnAudioRequestStarted()
+      throws Exception {
     transcodeExecutor.makeRoomOn(ExecutionTargetId.LOCAL);
     transcodeExecutor.limitCopies(ExecutionTargetId.LOCAL, 1);
     var recovering = startedRenditionsCopySession();
@@ -157,8 +159,8 @@ class AudioRenditionProducerDemandTest {
     transcodeExecutor.markDead(recovering, COPY);
     started(defaultSessionBuilder().build());
 
-    awaitSettled(audio(recovering, "segment1.m4s"));
-
+    assertThat(inFlight(audio(recovering, "segment1.m4s")).await(BOUND))
+        .isInstanceOf(SegmentDelivery.Unrecoverable.class);
     assertThat(starts(recovering)).containsExactly(COPY + "@0");
   }
 
@@ -519,15 +521,6 @@ class AudioRenditionProducerDemandTest {
 
   private static void assertDelivers(BoundedTask<SegmentDelivery> request) throws Exception {
     assertThat(StoredSegments.bytes(request.await(BOUND))).containsExactly(1);
-  }
-
-  // Recovery stops a left variant for a request before the request ends or awaits its next wake.
-  private void awaitSettled(Callable<SegmentDelivery> request) {
-    var task = inFlight(request);
-    await()
-        .pollInterval(Duration.ofMillis(1))
-        .atMost(BOUND)
-        .until(() -> task.isDone() || task.isAwaitingALatchWithDeadline());
   }
 
   private void deliveredVideo(UUID sessionId, String variantLabel, int segmentIndex) {
