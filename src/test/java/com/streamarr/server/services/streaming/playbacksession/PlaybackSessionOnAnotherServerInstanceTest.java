@@ -23,6 +23,8 @@ import com.streamarr.server.fixtures.AuthenticatedIdentityFixture;
 import com.streamarr.server.services.auth.AuthenticatedIdentity;
 import com.streamarr.server.services.filepath.FilepathCodec;
 import com.streamarr.server.services.streaming.StreamRequestUrl;
+import com.streamarr.server.services.streaming.signed.SignedDecisions;
+import com.streamarr.server.services.streaming.signed.SignedDecisionsVerification;
 import com.streamarr.server.services.streaming.signed.StreamSessionRestarts;
 import java.io.IOException;
 import java.nio.file.Files;
@@ -139,12 +141,16 @@ class PlaybackSessionOnAnotherServerInstanceTest {
       throws IOException {
     storeTheSource(hevc(CompatibleBase.PQ));
     var sdr = accepted(first.getPlayback().start(auto));
-    streamUrlOf(sdr);
+    var signedInSdr = signedDecisionsIn(streamUrlOf(sdr));
+    assertThat(signedInSdr.formatChange()).contains(PlaybackFormatChange.HDR_NOT_KEPT);
+    assertThat(signedInSdr.formatChangeUploadMegabitsPerSecond()).hasValue(11);
     var hdr = first.rejectCurrentFormatAttempt(sdr, auto);
 
     var moved = startOnTheSecondInstance(hdr, auto);
 
     assertThat(sessionOf(moved).getVideoRange()).isEqualTo(VideoRange.PQ);
+    assertThat(moved.requestedChoice()).isEqualTo(VideoQuality.AUTO);
+    assertThat(moved.playbackChoice()).isEqualTo(VideoQuality.AUTO);
     assertThat(moved.formatChange()).isEmpty();
     assertThat(moved.formatChangeCause()).isEmpty();
   }
@@ -194,6 +200,16 @@ class PlaybackSessionOnAnotherServerInstanceTest {
     }
 
     throw new AssertionError("Expected a ready format attempt: " + playing.currentFormatAttempt());
+  }
+
+  private SignedDecisions signedDecisionsIn(StreamRequestUrl url) {
+    var verification =
+        LowerVariantPlayback.signedDecisions().verify(url, playbackIdentityOf(auto, url));
+    if (verification instanceof SignedDecisionsVerification.Verified(var decisions)) {
+      return decisions;
+    }
+
+    throw new AssertionError("Expected signed decisions that verify: " + verification);
   }
 
   private static void assertThatItCopies(PlaybackSessionSnapshot playing) {
