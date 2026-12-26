@@ -504,7 +504,7 @@ class ProfileShareSubscriptionIT extends AbstractIntegrationTest {
     assertPartiesHidden(forHost);
     assertThat(forManager.path("status").asString()).isEqualTo("INVALIDATED");
     assertThat(forManager.path("invalidationReason").asString())
-        .isEqualTo("offering manager lost management");
+        .isEqualTo("requester no longer manages this Profile");
   }
 
   @Test

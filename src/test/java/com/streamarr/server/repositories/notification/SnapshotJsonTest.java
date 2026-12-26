@@ -14,6 +14,7 @@ import com.streamarr.server.services.events.notification.ProfileShareAnsweredSna
 import com.streamarr.server.services.events.notification.ProfileShareEndedBy;
 import com.streamarr.server.services.events.notification.ProfileShareEndedSnapshot;
 import com.streamarr.server.services.events.notification.ProfileShareOfferedSnapshot;
+import com.streamarr.server.services.events.notification.ProfileShareReader;
 import com.streamarr.server.services.events.notification.SharingNotificationKinds;
 import com.streamarr.server.support.SpecifiedOnlyNotificationKinds;
 import com.streamarr.server.support.SpecifiedOnlyNotificationKinds.HouseholdNewsSnapshot;
@@ -35,6 +36,7 @@ import org.junit.jupiter.params.provider.MethodSource;
 class SnapshotJsonTest {
 
   private static final String NAME = "Kai \"Junior\" Ølund";
+  private static final String HOUSEHOLD_NAME = "The \"Åse\" Household";
 
   private static final Map<NotificationKind, List<NotificationSnapshot>> SAMPLES =
       Map.of(
@@ -43,9 +45,19 @@ class SnapshotJsonTest {
               new ProfileShareOfferedSnapshot(NAME, Optional.empty()),
               new ProfileShareOfferedSnapshot(NAME, Optional.of(ProfileShareAnswer.ACCEPTED))),
           SharingNotificationKinds.PROFILE_SHARE_ANSWERED,
-          List.of(new ProfileShareAnsweredSnapshot(NAME, ProfileShareAnswer.REJECTED)),
+          List.of(
+              new ProfileShareAnsweredSnapshot(
+                  NAME,
+                  HOUSEHOLD_NAME,
+                  ProfileShareReader.PROFILE_ACCOUNT,
+                  ProfileShareAnswer.REJECTED)),
           SharingNotificationKinds.PROFILE_SHARE_ENDED,
-          List.of(new ProfileShareEndedSnapshot(NAME, ProfileShareEndedBy.HOUSEHOLD_SIDE)),
+          List.of(
+              new ProfileShareEndedSnapshot(
+                  NAME,
+                  HOUSEHOLD_NAME,
+                  ProfileShareReader.PROFILE_MANAGER,
+                  ProfileShareEndedBy.HOUSEHOLD_SIDE)),
           ProfileManagementNotificationKinds.PROFILE_MANAGER_INVITATION_RECEIVED,
           List.of(
               new ProfileManagerInvitationReceivedSnapshot(NAME, Optional.empty()),

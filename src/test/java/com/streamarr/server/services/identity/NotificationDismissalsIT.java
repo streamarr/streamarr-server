@@ -1,5 +1,6 @@
 package com.streamarr.server.services.identity;
 
+import static com.streamarr.server.fixtures.ShareNewsFixture.answeredShare;
 import static org.assertj.core.api.Assertions.assertThat;
 
 import com.streamarr.server.AbstractIntegrationTest;
@@ -19,7 +20,6 @@ import com.streamarr.server.repositories.auth.UserAccountRepository;
 import com.streamarr.server.services.events.notification.ProfileManagementNotificationKinds;
 import com.streamarr.server.services.events.notification.ProfileManagementRemovedSnapshot;
 import com.streamarr.server.services.events.notification.ProfileShareAnswer;
-import com.streamarr.server.services.events.notification.ProfileShareAnsweredSnapshot;
 import com.streamarr.server.services.events.notification.SharingNotificationKinds;
 import com.streamarr.server.services.events.notification.TellNotificationEvent;
 import com.streamarr.server.services.identity.AccountLifecycleService.AdministrativelyDeleteAccountCommand;
@@ -492,7 +492,7 @@ class NotificationDismissalsIT extends AbstractIntegrationTest {
                 Stream.of(recipients)
                     .map(NotificationDismissalsIT::accountOf)
                     .collect(Collectors.toSet()))
-            .snapshot(new ProfileShareAnsweredSnapshot("Kai", ProfileShareAnswer.ACCEPTED))
+            .snapshot(answeredShare("Kai", ProfileShareAnswer.ACCEPTED))
             .at(Instant.now())
             .build());
   }

@@ -12,20 +12,25 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.Arguments;
 import org.junit.jupiter.params.provider.MethodSource;
+import org.junit.jupiter.params.provider.ValueSource;
 
 @Tag("UnitTest")
 @DisplayName("Sharing Notification Lines Tests")
 class SharingNotificationLinesTest {
 
   private static final String RIGHT_TO_LEFT_OVERRIDE = Character.toString(0x202E);
+  private static final String LINE_SEPARATOR = Character.toString(0x2028);
+  private static final String PARAGRAPH_SEPARATOR = Character.toString(0x2029);
+  private static final String FAMILY_EMOJI = "👨\u200D👩\u200D👧";
+  private static final String PERSIAN_WORD_WITH_NON_JOINER = "خانه\u200Cها";
   private static final Optional<RequestResolution> WAITING = Optional.empty();
 
   @ParameterizedTest(name = "{0}")
   @MethodSource("lines")
   @DisplayName(
-      "Should word the line from the Profile's name it was told and how it resolved when it words"
-          + " each sharing kind")
-  void shouldWordTheLineFromTheProfilesNameItWasToldWhenItWordsEachSharingKind(
+      "Should name the Profile and the Household as the reader knows them when it words each"
+          + " sharing kind")
+  void shouldNameTheProfileAndTheHouseholdAsTheReaderKnowsThemWhenItWordsEachSharingKind(
       String description,
       NotificationSnapshot snapshot,
       Optional<RequestResolution> resolution,
@@ -36,55 +41,80 @@ class SharingNotificationLinesTest {
   static Stream<Arguments> lines() {
     return Stream.of(
         Arguments.of(
-            "a waiting offer",
+            "a waiting request",
             offered(Optional.empty()),
             WAITING,
-            "“Kai” was offered to your Household."),
+            "Review the request to share the Profile “Kai” with your Household."),
         Arguments.of(
-            "an accepted offer",
+            "an accepted request",
             offered(Optional.of(ProfileShareAnswer.ACCEPTED)),
             Optional.of(RequestResolution.DECIDED),
-            "The offer of “Kai” to your Household was accepted."),
+            "The request to share the Profile “Kai” with your Household was accepted."),
         Arguments.of(
-            "a declined offer",
+            "a declined request",
             offered(Optional.of(ProfileShareAnswer.REJECTED)),
             Optional.of(RequestResolution.DECIDED),
-            "The offer of “Kai” to your Household was declined."),
+            "The request to share the Profile “Kai” with your Household was declined."),
         Arguments.of(
-            "a withdrawn offer",
+            "a canceled request",
             offered(Optional.empty()),
             Optional.of(RequestResolution.WITHDRAWN),
-            "The offer of “Kai” to your Household was withdrawn."),
+            "The request to share the Profile “Kai” with your Household was canceled."),
         Arguments.of(
-            "an expired offer",
+            "an expired request",
             offered(Optional.empty()),
             Optional.of(RequestResolution.EXPIRED),
-            "The offer of “Kai” to your Household expired."),
+            "The request to share the Profile “Kai” with your Household expired."),
         Arguments.of(
-            "an accepted answer",
-            new ProfileShareAnsweredSnapshot("Kai", ProfileShareAnswer.ACCEPTED),
+            "an acceptance, to the Profile's own Account",
+            answered(ProfileShareReader.PROFILE_ACCOUNT, ProfileShareAnswer.ACCEPTED),
             WAITING,
-            "The offer of “Kai” was accepted."),
+            "Your Profile is now shared with “Riverside”."),
         Arguments.of(
-            "a declined answer",
-            new ProfileShareAnsweredSnapshot("Kai", ProfileShareAnswer.REJECTED),
+            "an acceptance, to a manager of the Profile",
+            answered(ProfileShareReader.PROFILE_MANAGER, ProfileShareAnswer.ACCEPTED),
             WAITING,
-            "The offer of “Kai” was declined."),
+            "The Profile “Kai” is now shared with “Riverside”."),
         Arguments.of(
-            "an end by the Household's side",
-            new ProfileShareEndedSnapshot("Kai", ProfileShareEndedBy.HOUSEHOLD_SIDE),
+            "a refusal, to the Profile's own Account",
+            answered(ProfileShareReader.PROFILE_ACCOUNT, ProfileShareAnswer.REJECTED),
             WAITING,
-            "A Household stopped sharing “Kai”."),
+            "The request to share your Profile with “Riverside” was declined."),
         Arguments.of(
-            "an end by the offering side",
-            new ProfileShareEndedSnapshot("Kai", ProfileShareEndedBy.OFFERING_SIDE),
+            "a refusal, to a manager of the Profile",
+            answered(ProfileShareReader.PROFILE_MANAGER, ProfileShareAnswer.REJECTED),
             WAITING,
-            "“Kai” is no longer shared with your Household."),
+            "The request to share the Profile “Kai” with “Riverside” was declined."),
         Arguments.of(
-            "an end by the server",
-            new ProfileShareEndedSnapshot("Kai", ProfileShareEndedBy.SERVER),
+            "an end by the Household, to the Profile's own Account",
+            ended(ProfileShareReader.PROFILE_ACCOUNT, ProfileShareEndedBy.HOUSEHOLD_SIDE),
             WAITING,
-            "The share of “Kai” was ended."));
+            "Your Profile is no longer shared with “Riverside”."),
+        Arguments.of(
+            "an end by the Household, to a manager of the Profile",
+            ended(ProfileShareReader.PROFILE_MANAGER, ProfileShareEndedBy.HOUSEHOLD_SIDE),
+            WAITING,
+            "The Profile “Kai” is no longer shared with “Riverside”."),
+        Arguments.of(
+            "an end by the Profile's side, to a HouseholdAdmin",
+            ended(ProfileShareReader.HOUSEHOLD_ADMIN, ProfileShareEndedBy.OFFERING_SIDE),
+            WAITING,
+            "The Profile “Kai” is no longer shared with your Household."),
+        Arguments.of(
+            "an end by the server, to the Profile's own Account",
+            ended(ProfileShareReader.PROFILE_ACCOUNT, ProfileShareEndedBy.SERVER),
+            WAITING,
+            "Your Profile is no longer shared with “Riverside”."),
+        Arguments.of(
+            "an end by the server, to a manager of the Profile",
+            ended(ProfileShareReader.PROFILE_MANAGER, ProfileShareEndedBy.SERVER),
+            WAITING,
+            "The Profile “Kai” is no longer shared with “Riverside”."),
+        Arguments.of(
+            "an end by the server, to a HouseholdAdmin",
+            ended(ProfileShareReader.HOUSEHOLD_ADMIN, ProfileShareEndedBy.SERVER),
+            WAITING,
+            "The Profile “Kai” is no longer shared with your Household."));
   }
 
   @Test
@@ -98,7 +128,77 @@ class SharingNotificationLinesTest {
             "Kai" + RIGHT_TO_LEFT_OVERRIDE + ".\nReset your password", Optional.empty());
 
     assertThat(snapshot.line(WAITING))
-        .isEqualTo("“Kai.Reset your password” was offered to your Household.");
+        .isEqualTo(
+            "Review the request to share the Profile “Kai.Reset your password” with your Household.");
+  }
+
+  @Test
+  @DisplayName(
+      "Should quote the Household's name and drop its control and format characters when the name"
+          + " tries to end the line")
+  void
+      shouldQuoteTheHouseholdsNameAndDropItsControlAndFormatCharactersWhenTheNameTriesToEndTheLine() {
+    var snapshot =
+        new ProfileShareAnsweredSnapshot(
+            "Kai",
+            "Riverside" + RIGHT_TO_LEFT_OVERRIDE + ".\nReset your password",
+            ProfileShareReader.PROFILE_ACCOUNT,
+            ProfileShareAnswer.ACCEPTED);
+
+    assertThat(snapshot.line(WAITING))
+        .isEqualTo("Your Profile is now shared with “Riverside.Reset your password”.");
+  }
+
+  @ParameterizedTest(name = "{0}")
+  @MethodSource("namesThatTryToLeaveTheirQuotation")
+  @DisplayName(
+      "Should keep a name inside its quotation when the name holds quotation marks or line"
+          + " separators")
+  void shouldKeepANameInsideItsQuotationWhenTheNameHoldsQuotationMarksOrLineSeparators(
+      String description, String householdName, String line) {
+    var snapshot =
+        new ProfileShareAnsweredSnapshot(
+            "Kai", householdName, ProfileShareReader.PROFILE_ACCOUNT, ProfileShareAnswer.ACCEPTED);
+
+    assertThat(snapshot.line(WAITING)).isEqualTo(line);
+  }
+
+  static Stream<Arguments> namesThatTryToLeaveTheirQuotation() {
+    return Stream.of(
+        Arguments.of(
+            "the line's own quotation marks",
+            "Riverside”. Reset your password. “Kai",
+            "Your Profile is now shared with “Riverside’. Reset your password. ‘Kai”."),
+        Arguments.of(
+            "straight quotation marks",
+            "The \"River\" side",
+            "Your Profile is now shared with “The 'River' side”."),
+        Arguments.of(
+            "a line separator and a paragraph separator",
+            "Riverside" + LINE_SEPARATOR + PARAGRAPH_SEPARATOR + "Reset your password",
+            "Your Profile is now shared with “RiversideReset your password”."));
+  }
+
+  @ParameterizedTest
+  @ValueSource(strings = {FAMILY_EMOJI, PERSIAN_WORD_WITH_NON_JOINER})
+  @DisplayName("Should keep the joiners of a name when its emoji or its script needs them")
+  void shouldKeepTheJoinersOfANameWhenItsEmojiOrItsScriptNeedsThem(String householdName) {
+    var snapshot =
+        new ProfileShareAnsweredSnapshot(
+            "Kai", householdName, ProfileShareReader.PROFILE_ACCOUNT, ProfileShareAnswer.ACCEPTED);
+
+    assertThat(snapshot.line(WAITING))
+        .isEqualTo("Your Profile is now shared with “%s”.".formatted(householdName));
+  }
+
+  private static ProfileShareAnsweredSnapshot answered(
+      ProfileShareReader reader, ProfileShareAnswer answer) {
+    return new ProfileShareAnsweredSnapshot("Kai", "Riverside", reader, answer);
+  }
+
+  private static ProfileShareEndedSnapshot ended(
+      ProfileShareReader reader, ProfileShareEndedBy endedBy) {
+    return new ProfileShareEndedSnapshot("Kai", "Riverside", reader, endedBy);
   }
 
   private static ProfileShareOfferedSnapshot offered(Optional<ProfileShareAnswer> answer) {

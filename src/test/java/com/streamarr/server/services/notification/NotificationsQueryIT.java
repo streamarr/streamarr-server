@@ -1,8 +1,10 @@
 package com.streamarr.server.services.notification;
 
+import static com.streamarr.server.fixtures.ShareNewsFixture.answeredShare;
 import static com.streamarr.server.support.GraphQlTestSupport.graphqlRequest;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.hamcrest.Matchers.contains;
+import static org.hamcrest.Matchers.containsInAnyOrder;
 import static org.hamcrest.Matchers.containsString;
 import static org.hamcrest.Matchers.hasItem;
 import static org.hamcrest.Matchers.hasSize;
@@ -24,12 +26,12 @@ import com.streamarr.server.repositories.auth.ProfileRepository;
 import com.streamarr.server.repositories.auth.UserAccountRepository;
 import com.streamarr.server.services.events.notification.DismissNotificationsEvent;
 import com.streamarr.server.services.events.notification.ProfileShareAnswer;
-import com.streamarr.server.services.events.notification.ProfileShareAnsweredSnapshot;
 import com.streamarr.server.services.events.notification.SharingNotificationKinds;
 import com.streamarr.server.services.events.notification.TellNotificationEvent;
 import com.streamarr.server.services.identity.AccountAdministrationService;
 import com.streamarr.server.services.identity.AccountLifecycleService;
 import com.streamarr.server.services.identity.AccountLifecycleService.TransferAccountCommand;
+import com.streamarr.server.services.identity.HouseholdAdministrationService;
 import com.streamarr.server.services.identity.ProfileAdministrationService;
 import com.streamarr.server.services.identity.ProfileManagerAdministrationService;
 import com.streamarr.server.services.identity.ProfileSharingService;
@@ -107,6 +109,7 @@ class NotificationsQueryIT extends AbstractIntegrationTest {
   @Autowired private ProfileManagerInvitationRepository invitationRepository;
   @Autowired private AccountAdministrationService accountAdministration;
   @Autowired private ProfileAdministrationService profileAdministration;
+  @Autowired private HouseholdAdministrationService householdAdministration;
   @Autowired private AccountLifecycleService accountLifecycle;
   @Autowired private ProfileRepository profileRepository;
   @Autowired private ProfileManagerRepository profileManagerRepository;
@@ -181,7 +184,7 @@ class NotificationsQueryIT extends AbstractIntegrationTest {
                 .value("ProfileShareOfferedNotification"))
         .andExpect(
             jsonPath("$.data.notifications.edges[0].node.message")
-                .value("“Kai” was offered to your Household."))
+                .value("Review the request to share the Profile “Kai” with your Household."))
         .andExpect(jsonPath("$.data.notifications.edges[0].node.profileName").value("Kai"))
         .andExpect(
             jsonPath("$.data.notifications.edges[0].node.shareId").value(offer.getId().toString()))
@@ -349,7 +352,7 @@ class NotificationsQueryIT extends AbstractIntegrationTest {
         .andExpect(jsonPath("$.data.notifications.edges[0].node.offerAnswer").value("ACCEPTED"))
         .andExpect(
             jsonPath("$.data.notifications.edges[0].node.message")
-                .value("The offer of “Kai” to your Household was accepted."));
+                .value("The request to share the Profile “Kai” with your Household was accepted."));
   }
 
   @Test
@@ -362,6 +365,28 @@ class NotificationsQueryIT extends AbstractIntegrationTest {
 
     assertToldOf(riversideAdmin, "Kai");
     assertToldOf(theo, "Kai");
+  }
+
+  @Test
+  @DisplayName("Should keep the Household's name at each event when the Household is renamed")
+  void shouldKeepTheHouseholdsNameAtEachEventWhenTheHouseholdIsRenamed() throws Exception {
+    var acceptedIn = riverside.household().getName();
+    var share = steps.accept(riverside, steps.offer(sam, sam.profile(), riverside));
+    renameRiverside("Lakeside");
+    assertThat(sharing.endProfileShare(authTestSupport.identityOf(riverside), share.getId()))
+        .isInstanceOf(Outcome.Accepted.class);
+    renameRiverside("Hillside");
+
+    mockMvc
+        .perform(graphqlRequest(authTestSupport.accountBearer(sam), NOTIFICATIONS))
+        .andExpect(status().isOk())
+        .andExpect(jsonPath("$.errors").doesNotExist())
+        .andExpect(
+            jsonPath(
+                "$.data.notifications.edges[*].node.message",
+                containsInAnyOrder(
+                    "Your Profile is no longer shared with “Lakeside”.",
+                    "Your Profile is now shared with “%s”.".formatted(acceptedIn))));
   }
 
   @Test
@@ -386,7 +411,7 @@ class NotificationsQueryIT extends AbstractIntegrationTest {
         .andExpect(jsonPath("$.data.notifications.edges[0].node.profileName").value("Kai"))
         .andExpect(
             jsonPath("$.data.notifications.edges[0].node.message")
-                .value("The offer of “Kai” to your Household was declined."));
+                .value("The request to share the Profile “Kai” with your Household was declined."));
   }
 
   @Test
@@ -619,7 +644,7 @@ class NotificationsQueryIT extends AbstractIntegrationTest {
         .andExpect(jsonPath("$.data.notifications.edges[0].node.endedBy").value("OFFERING_SIDE"))
         .andExpect(
             jsonPath("$.data.notifications.edges[0].node.message")
-                .value("“Kai” is no longer shared with your Household."))
+                .value("The Profile “Kai” is no longer shared with your Household."))
         .andExpect(jsonPath("$.data.notifications.edges[1].node.resolution").value("DECIDED"))
         .andExpect(
             jsonPath(
@@ -888,7 +913,7 @@ class NotificationsQueryIT extends AbstractIntegrationTest {
             .kind(SharingNotificationKinds.PROFILE_SHARE_ANSWERED)
             .subject(subject)
             .recipients(Set.of(accountOf(recipient)))
-            .snapshot(new ProfileShareAnsweredSnapshot("Kai", ProfileShareAnswer.ACCEPTED))
+            .snapshot(answeredShare("Kai", ProfileShareAnswer.ACCEPTED))
             .at(at)
             .build());
     return rows.about(subject).stream()
@@ -909,6 +934,13 @@ class NotificationsQueryIT extends AbstractIntegrationTest {
 
   private static RecipientReference accountOf(TestIdentity identity) {
     return RecipientReference.account(identity.account().getId());
+  }
+
+  private void renameRiverside(String name) {
+    assertThat(
+            householdAdministration.renameHousehold(
+                authTestSupport.identityOf(riverside), riverside.household().getId(), name))
+        .isInstanceOf(Outcome.Accepted.class);
   }
 
   /** Renames the Profile as its manager Sam does. */

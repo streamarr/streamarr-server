@@ -4,6 +4,7 @@ import static com.streamarr.server.jooq.generated.tables.Notification.NOTIFICATI
 import static com.streamarr.server.support.GraphQlTestSupport.graphqlRequest;
 import static com.streamarr.server.support.StoredNotificationRows.document;
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.tuple;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
@@ -29,6 +30,7 @@ import com.streamarr.server.services.events.notification.ProfileShareAnsweredSna
 import com.streamarr.server.services.events.notification.ProfileShareEndedBy;
 import com.streamarr.server.services.events.notification.ProfileShareEndedSnapshot;
 import com.streamarr.server.services.events.notification.ProfileShareOfferedSnapshot;
+import com.streamarr.server.services.events.notification.ProfileShareReader;
 import com.streamarr.server.services.identity.AccountLifecycleService.TransferAccountCommand;
 import com.streamarr.server.services.identity.HouseholdDeletionService.DeleteLastAccountAndHouseholdCommand;
 import com.streamarr.server.services.identity.HouseholdDeletionService.TransferLastAccountAndDeleteHouseholdCommand;
@@ -456,14 +458,21 @@ class SharingNotificationsIT extends AbstractIntegrationTest {
 
     assertThat(outcome).isInstanceOf(Outcome.Accepted.class);
     assertThat(stored(offer).getStatus()).isEqualTo(ProfileShareStatus.INVALIDATED);
+    assertThat(stored(offer).getInvalidationReason()).contains(change.reason);
     assertWithdrawn(offer);
   }
 
   /** What becomes of the Account that made an offer while the offer waits. */
   enum OffererChange {
-    DISABLED,
-    DELETED,
-    SERVER_ADMIN_REVOKED
+    DISABLED("requester can no longer share this Profile"),
+    DELETED("requester's Account was deleted"),
+    SERVER_ADMIN_REVOKED("requester can no longer share this Profile");
+
+    private final String reason;
+
+    OffererChange(String reason) {
+      this.reason = reason;
+    }
   }
 
   @Test
@@ -499,12 +508,63 @@ class SharingNotificationsIT extends AbstractIntegrationTest {
           assertThat(news.form()).isEqualTo("NEWS");
           assertThat(news.snapshot())
               .isEqualTo(
-                  document(new ProfileShareAnsweredSnapshot("Ollie", ProfileShareAnswer.ACCEPTED)));
+                  answeredByRiverside(
+                      ollie, ProfileShareReader.PROFILE_MANAGER, ProfileShareAnswer.ACCEPTED));
           assertThat(news.latestEventAt()).isEqualTo(answeredAt);
           assertThat(news.readAt()).isEmpty();
         })
         .extracting(Row::recipient)
         .containsExactlyInAnyOrder(account(sam), account(theo));
+  }
+
+  @Test
+  @DisplayName(
+      "Should tell the Profile's own Account of its own Profile and each other manager of the"
+          + " Profile by name when the offer is answered")
+  void shouldTellTheProfilesOwnAccountOfItsOwnProfileWhenTheOfferIsAnswered() {
+    var serverAdmin = track(authTestSupport.createAdminIdentity());
+    var offer = steps.offer(serverAdmin, sam.profile(), riverside);
+
+    var outcome = sharing.acceptProfileShare(identityOf(riverside), offer.getId());
+
+    assertThat(outcome).isInstanceOf(Outcome.Accepted.class);
+    assertThat(answersAbout(offer))
+        .extracting(Row::recipient, Row::snapshot)
+        .containsExactlyInAnyOrder(
+            tuple(
+                account(sam),
+                answeredByRiverside(
+                    sam.profile(),
+                    ProfileShareReader.PROFILE_ACCOUNT,
+                    ProfileShareAnswer.ACCEPTED)),
+            tuple(
+                account(serverAdmin),
+                answeredByRiverside(
+                    sam.profile(),
+                    ProfileShareReader.PROFILE_MANAGER,
+                    ProfileShareAnswer.ACCEPTED)));
+  }
+
+  @Test
+  @DisplayName(
+      "Should tell a ServerAdmin of its own Profile when it offered that Profile and the offer is"
+          + " answered")
+  void shouldTellAServerAdminOfItsOwnProfileWhenItOfferedThatProfileAndTheOfferIsAnswered() {
+    var serverAdmin = track(authTestSupport.createAdminIdentity());
+    var offer = steps.offer(serverAdmin, serverAdmin.profile(), riverside);
+
+    var outcome = sharing.acceptProfileShare(identityOf(riverside), offer.getId());
+
+    assertThat(outcome).isInstanceOf(Outcome.Accepted.class);
+    assertThat(answersAbout(offer))
+        .extracting(Row::recipient, Row::snapshot)
+        .containsExactly(
+            tuple(
+                account(serverAdmin),
+                answeredByRiverside(
+                    serverAdmin.profile(),
+                    ProfileShareReader.PROFILE_ACCOUNT,
+                    ProfileShareAnswer.ACCEPTED)));
   }
 
   @Test
@@ -537,8 +597,8 @@ class SharingNotificationsIT extends AbstractIntegrationTest {
         .allSatisfy(news ->
             assertThat(news.snapshot())
                 .isEqualTo(
-                    document(
-                        new ProfileShareAnsweredSnapshot("Ollie", ProfileShareAnswer.REJECTED))))
+                    answeredByRiverside(
+                        ollie, ProfileShareReader.PROFILE_MANAGER, ProfileShareAnswer.REJECTED)))
         .extracting(Row::recipient)
         .containsExactlyInAnyOrder(account(sam), account(serverAdmin));
   }
@@ -588,7 +648,11 @@ class SharingNotificationsIT extends AbstractIntegrationTest {
           assertThat(news.recipient()).isEqualTo(account(sam));
           assertThat(news.form()).isEqualTo("NEWS");
           assertThat(news.snapshot())
-              .isEqualTo(ended(sam.profile(), ProfileShareEndedBy.HOUSEHOLD_SIDE));
+              .isEqualTo(
+                  endedInRiverside(
+                      sam.profile(),
+                      ProfileShareReader.PROFILE_ACCOUNT,
+                      ProfileShareEndedBy.HOUSEHOLD_SIDE));
           assertThat(news.latestEventAt()).isEqualTo(endedAt);
           assertThat(news.readAt()).isEmpty();
         });
@@ -601,12 +665,13 @@ class SharingNotificationsIT extends AbstractIntegrationTest {
 
     sharing.endProfileShare(identityOf(sam), share.getId());
 
+    var told =
+        endedInRiverside(
+            sam.profile(), ProfileShareReader.HOUSEHOLD_ADMIN, ProfileShareEndedBy.OFFERING_SIDE);
     assertThat(endingsAbout(share))
-        .allSatisfy(news ->
-            assertThat(news.snapshot())
-                .isEqualTo(ended(sam.profile(), ProfileShareEndedBy.OFFERING_SIDE)))
-        .extracting(Row::recipient)
-        .containsExactlyInAnyOrder(account(riverside), account(riversideAdmin));
+        .extracting(Row::recipient, Row::snapshot)
+        .containsExactlyInAnyOrder(
+            tuple(account(riverside), told), tuple(account(riversideAdmin), told));
   }
 
   @Test
@@ -622,11 +687,13 @@ class SharingNotificationsIT extends AbstractIntegrationTest {
     var outcome = sharing.endProfileShare(identityOf(rowan), share.getId());
 
     assertThat(outcome).isInstanceOf(Outcome.Accepted.class);
+    var told =
+        endedInRiverside(
+            ollie, ProfileShareReader.HOUSEHOLD_ADMIN, ProfileShareEndedBy.OFFERING_SIDE);
     assertThat(endingsAbout(share))
-        .allSatisfy(news ->
-            assertThat(news.snapshot()).isEqualTo(ended(ollie, ProfileShareEndedBy.OFFERING_SIDE)))
-        .extracting(Row::recipient)
-        .containsExactlyInAnyOrder(account(riverside), account(riversideAdmin));
+        .extracting(Row::recipient, Row::snapshot)
+        .containsExactlyInAnyOrder(
+            tuple(account(riverside), told), tuple(account(riversideAdmin), told));
   }
 
   @Test
@@ -639,10 +706,14 @@ class SharingNotificationsIT extends AbstractIntegrationTest {
     sharing.endProfileShare(identityOf(riversideAdmin), share.getId());
 
     assertThat(endingsAbout(share))
-        .allSatisfy(news ->
-            assertThat(news.snapshot()).isEqualTo(ended(ollie, ProfileShareEndedBy.HOUSEHOLD_SIDE)))
-        .extracting(Row::recipient)
-        .containsExactly(account(sam));
+        .extracting(Row::recipient, Row::snapshot)
+        .containsExactly(
+            tuple(
+                account(sam),
+                endedInRiverside(
+                    ollie,
+                    ProfileShareReader.PROFILE_MANAGER,
+                    ProfileShareEndedBy.HOUSEHOLD_SIDE)));
   }
 
   @Test
@@ -658,16 +729,28 @@ class SharingNotificationsIT extends AbstractIntegrationTest {
 
     assertThat(outcome).isInstanceOf(Outcome.Accepted.class);
     assertThat(endingsAbout(share))
-        .allSatisfy(
-            news -> assertThat(news.snapshot()).isEqualTo(ended(ollie, ProfileShareEndedBy.SERVER)))
-        .extracting(Row::recipient)
-        .containsExactlyInAnyOrder(account(sam), account(riverside), account(riversideAdmin));
+        .extracting(Row::recipient, Row::snapshot)
+        .containsExactlyInAnyOrder(
+            tuple(
+                account(sam),
+                endedInRiverside(
+                    ollie, ProfileShareReader.PROFILE_MANAGER, ProfileShareEndedBy.SERVER)),
+            tuple(
+                account(riverside),
+                endedInRiverside(
+                    ollie, ProfileShareReader.HOUSEHOLD_ADMIN, ProfileShareEndedBy.SERVER)),
+            tuple(
+                account(riversideAdmin),
+                endedInRiverside(
+                    ollie, ProfileShareReader.HOUSEHOLD_ADMIN, ProfileShareEndedBy.SERVER)));
   }
 
   @Test
   @DisplayName(
-      "Should give an Account on both sides one Share ended news when a ServerAdmin ends the share")
-  void shouldGiveAnAccountOnBothSidesOneShareEndedNewsWhenAServerAdminEndsTheShare() {
+      "Should give an Account on both sides one Share ended news, as the Profile's manager, when a"
+          + " ServerAdmin ends the share")
+  void
+      shouldGiveAnAccountOnBothSidesOneShareEndedNewsAsTheProfilesManagerWhenAServerAdminEndsTheShare() {
     var serverAdmin = track(authTestSupport.createAdminIdentity());
     var ollie = steps.profileManagedBy("Ollie", sam, sam, riversideAdmin);
     var share = steps.accept(riverside, steps.offer(sam, ollie, riverside));
@@ -676,8 +759,72 @@ class SharingNotificationsIT extends AbstractIntegrationTest {
         authTestSupport.freshIdentityOf(serverAdmin), share.getId(), "requested by Sam");
 
     assertThat(endingsAbout(share))
-        .extracting(Row::recipient)
-        .containsExactlyInAnyOrder(account(sam), account(riverside), account(riversideAdmin));
+        .extracting(Row::recipient, Row::snapshot)
+        .containsExactlyInAnyOrder(
+            tuple(
+                account(sam),
+                endedInRiverside(
+                    ollie, ProfileShareReader.PROFILE_MANAGER, ProfileShareEndedBy.SERVER)),
+            tuple(
+                account(riverside),
+                endedInRiverside(
+                    ollie, ProfileShareReader.HOUSEHOLD_ADMIN, ProfileShareEndedBy.SERVER)),
+            tuple(
+                account(riversideAdmin),
+                endedInRiverside(
+                    ollie, ProfileShareReader.PROFILE_MANAGER, ProfileShareEndedBy.SERVER)));
+  }
+
+  @Test
+  @DisplayName(
+      "Should tell an Account on both sides as the Household's when another ProfileManager ends the"
+          + " share")
+  void shouldTellAnAccountOnBothSidesAsTheHouseholdsWhenAnotherProfileManagerEndsTheShare() {
+    var rowan = track(authTestSupport.createHouseholdMemberIdentity(riverside));
+    var ollie = steps.profileManagedBy("Ollie", sam, sam, rowan, riversideAdmin);
+    var share = steps.accept(riverside, steps.offer(sam, ollie, riverside));
+
+    var outcome = sharing.endProfileShare(identityOf(rowan), share.getId());
+
+    assertThat(outcome).isInstanceOf(Outcome.Accepted.class);
+    var told =
+        endedInRiverside(
+            ollie, ProfileShareReader.HOUSEHOLD_ADMIN, ProfileShareEndedBy.OFFERING_SIDE);
+    assertThat(endingsAbout(share))
+        .extracting(Row::recipient, Row::snapshot)
+        .containsExactlyInAnyOrder(
+            tuple(account(riverside), told), tuple(account(riversideAdmin), told));
+  }
+
+  @Test
+  @DisplayName("Should tell each kind of reader in its own words when a ServerAdmin ends the share")
+  void shouldTellEachKindOfReaderInItsOwnWordsWhenAServerAdminEndsTheShare() {
+    var serverAdmin = track(authTestSupport.createAdminIdentity());
+    var theo = track(authTestSupport.createHouseholdMemberIdentity(sam));
+    steps.addManager(sam.profile(), theo);
+    var share = steps.accept(riverside, steps.offer(sam, sam.profile(), riverside));
+
+    var outcome =
+        sharing.administrativelyEndProfileShare(
+            authTestSupport.freshIdentityOf(serverAdmin), share.getId(), "requested by Sam");
+
+    assertThat(outcome).isInstanceOf(Outcome.Accepted.class);
+    var household =
+        endedInRiverside(
+            sam.profile(), ProfileShareReader.HOUSEHOLD_ADMIN, ProfileShareEndedBy.SERVER);
+    assertThat(endingsAbout(share))
+        .extracting(Row::recipient, Row::snapshot)
+        .containsExactlyInAnyOrder(
+            tuple(
+                account(sam),
+                endedInRiverside(
+                    sam.profile(), ProfileShareReader.PROFILE_ACCOUNT, ProfileShareEndedBy.SERVER)),
+            tuple(
+                account(theo),
+                endedInRiverside(
+                    sam.profile(), ProfileShareReader.PROFILE_MANAGER, ProfileShareEndedBy.SERVER)),
+            tuple(account(riverside), household),
+            tuple(account(riversideAdmin), household));
   }
 
   @Test
@@ -722,10 +869,20 @@ class SharingNotificationsIT extends AbstractIntegrationTest {
     var connected = connect(ollie, riverside);
 
     assertThat(endingsAbout(visit))
-        .allSatisfy(
-            news -> assertThat(news.snapshot()).isEqualTo(ended(ollie, ProfileShareEndedBy.SERVER)))
-        .extracting(Row::recipient)
-        .containsExactlyInAnyOrder(account(sam), account(riverside), account(riversideAdmin));
+        .extracting(Row::recipient, Row::snapshot)
+        .containsExactlyInAnyOrder(
+            tuple(
+                account(sam),
+                endedInRiverside(
+                    ollie, ProfileShareReader.PROFILE_MANAGER, ProfileShareEndedBy.SERVER)),
+            tuple(
+                account(riverside),
+                endedInRiverside(
+                    ollie, ProfileShareReader.HOUSEHOLD_ADMIN, ProfileShareEndedBy.SERVER)),
+            tuple(
+                account(riversideAdmin),
+                endedInRiverside(
+                    ollie, ProfileShareReader.HOUSEHOLD_ADMIN, ProfileShareEndedBy.SERVER)));
     assertThat(rows.of(RecipientReference.account(connected))).isEmpty();
     assertThat(rows.about(SubjectReference.profileShare(waiting.getId())))
         .singleElement()
@@ -759,10 +916,22 @@ class SharingNotificationsIT extends AbstractIntegrationTest {
 
     assertThat(outcome).isInstanceOf(Outcome.Accepted.class);
     assertThat(endingsAbout(home))
-        .allSatisfy(news ->
-            assertThat(news.snapshot()).isEqualTo(ended(ben.profile(), ProfileShareEndedBy.SERVER)))
-        .extracting(Row::recipient)
-        .containsExactlyInAnyOrder(account(ben), account(riverside), account(riversideAdmin));
+        .extracting(Row::recipient, Row::snapshot)
+        .containsExactlyInAnyOrder(
+            tuple(
+                account(ben),
+                endedInRiverside(
+                    ben.profile(), ProfileShareReader.PROFILE_ACCOUNT, ProfileShareEndedBy.SERVER)),
+            tuple(
+                account(riverside),
+                endedInRiverside(
+                    ben.profile(), ProfileShareReader.HOUSEHOLD_ADMIN, ProfileShareEndedBy.SERVER)),
+            tuple(
+                account(riversideAdmin),
+                endedInRiverside(
+                    ben.profile(),
+                    ProfileShareReader.HOUSEHOLD_ADMIN,
+                    ProfileShareEndedBy.SERVER)));
   }
 
   @ParameterizedTest
@@ -899,8 +1068,18 @@ class SharingNotificationsIT extends AbstractIntegrationTest {
         .toList();
   }
 
-  private static JsonNode ended(Profile profile, ProfileShareEndedBy endedBy) {
-    return document(new ProfileShareEndedSnapshot(profile.getName(), endedBy));
+  private JsonNode answeredByRiverside(
+      Profile profile, ProfileShareReader reader, ProfileShareAnswer answer) {
+    return document(
+        new ProfileShareAnsweredSnapshot(
+            profile.getName(), riverside.household().getName(), reader, answer));
+  }
+
+  private JsonNode endedInRiverside(
+      Profile profile, ProfileShareReader reader, ProfileShareEndedBy endedBy) {
+    return document(
+        new ProfileShareEndedSnapshot(
+            profile.getName(), riverside.household().getName(), reader, endedBy));
   }
 
   private UUID connect(Profile profile, TestIdentity reofferedTo) {

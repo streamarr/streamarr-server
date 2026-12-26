@@ -100,6 +100,16 @@ public final class ShareSteps {
     });
   }
 
+  /** Makes the Account a direct manager of the Profile, beside its present managers. */
+  public void addManager(Profile profile, TestIdentity manager) {
+    transactions.executeWithoutResult(_ ->
+        managers.saveAndFlush(
+            ProfileManager.builder()
+                .accountId(manager.account().getId())
+                .profileId(profile.getId())
+                .build()));
+  }
+
   /** The member, its Personal Profile made a Kid whose direct ProfileManager is the manager. */
   public TestIdentity supervised(TestIdentity member, TestIdentity manager) {
     transactions.executeWithoutResult(_ -> {

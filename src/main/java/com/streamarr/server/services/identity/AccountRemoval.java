@@ -135,7 +135,7 @@ class AccountRemoval {
         account.getId(), "inviting manager deleted", now);
     // Read after any wait above, so an offer whose time ran out meanwhile is stored as expired.
     shareLifecycle.invalidatePendingOfferedBy(
-        account.getId(), "offering manager deleted", clock.instant());
+        account.getId(), "requester's Account was deleted", clock.instant());
     shareCodeIssuers.beforeIssuerDeleted(account.getId(), now);
 
     switch (deletion.profileDisposition()) {

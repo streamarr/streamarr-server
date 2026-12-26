@@ -116,7 +116,7 @@ class ProfileSharingInvariantsIT extends AbstractIntegrationTest {
                         .householdId(host.household().getId())
                         .status(ProfileShareStatus.PENDING)
                         .expiresAt(Instant.now().plusSeconds(3600))
-                        .invalidationReason("offerer no longer authorized")
+                        .invalidationReason("requester can no longer share this Profile")
                         .build())))
         .isInstanceOf(DataIntegrityViolationException.class)
         .extracting(ConstraintViolations::constraintName)
@@ -465,7 +465,7 @@ class ProfileSharingInvariantsIT extends AbstractIntegrationTest {
     var share =
         switch (status) {
           case ENDED -> base.endedAt(now);
-          case INVALIDATED -> base.invalidationReason("offerer no longer authorized");
+          case INVALIDATED -> base.invalidationReason("requester can no longer share this Profile");
           case PENDING, ACTIVE, REJECTED, CANCELED, EXPIRED -> base.decidedAt(now);
         };
 

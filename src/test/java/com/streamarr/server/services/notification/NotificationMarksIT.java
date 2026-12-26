@@ -1,5 +1,6 @@
 package com.streamarr.server.services.notification;
 
+import static com.streamarr.server.fixtures.ShareNewsFixture.answeredShare;
 import static com.streamarr.server.jooq.generated.tables.Notification.NOTIFICATION;
 import static com.streamarr.server.support.GraphQlTestSupport.graphqlRequest;
 import static com.streamarr.server.support.PostgresLockTestSupport.awaitLatch;
@@ -310,7 +311,7 @@ class NotificationMarksIT extends AbstractIntegrationTest {
       throws Exception {
     var news = acceptedNewsFor(theo, "Kai");
     var later = news.latestEventAt().plusSeconds(60);
-    var told = new ProfileShareAnsweredSnapshot("Kai Rose", ProfileShareAnswer.ACCEPTED);
+    var told = answeredShare("Kai Rose", ProfileShareAnswer.ACCEPTED);
     var updateHolds = new CountDownLatch(1);
     var releaseUpdate = new CountDownLatch(1);
     var updatePid = new AtomicInteger();

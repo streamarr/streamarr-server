@@ -25,6 +25,6 @@ class LeavingManagerProposals {
     invitationLifecycle.invalidatePendingInvitationsByInviterAccountIdAndProfileId(
         leaverAccountId, profileId, INVITER_LEFT_REASON, now);
     shareLifecycle.invalidatePendingOffersByProfileIdAndOffererAccountId(
-        profileId, leaverAccountId, "offering manager lost management", now);
+        profileId, leaverAccountId, "requester no longer manages this Profile", now);
   }
 }

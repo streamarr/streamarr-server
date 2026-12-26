@@ -1,5 +1,7 @@
 package com.streamarr.server.services.events.notification;
 
+import static com.streamarr.server.fixtures.ShareNewsFixture.answeredShare;
+import static com.streamarr.server.fixtures.ShareNewsFixture.endedShare;
 import static org.assertj.core.api.Assertions.assertThatCode;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
@@ -41,9 +43,7 @@ class TellNotificationEventTest {
   @Test
   @DisplayName("Should refuse a tell when its snapshot is not of its kind's type")
   void shouldRefuseATellWhenItsSnapshotIsNotOfItsKindsType() {
-    var tell =
-        answered()
-            .snapshot(new ProfileShareEndedSnapshot("Kai", ProfileShareEndedBy.HOUSEHOLD_SIDE));
+    var tell = answered().snapshot(endedShare("Kai", ProfileShareEndedBy.HOUSEHOLD_SIDE));
 
     assertThatThrownBy(tell::build).isInstanceOf(IllegalArgumentException.class);
   }
@@ -87,7 +87,7 @@ class TellNotificationEventTest {
         .kind(SharingNotificationKinds.PROFILE_SHARE_ANSWERED)
         .subject(share)
         .recipients(Set.of(RecipientReference.account(UUID.randomUUID())))
-        .snapshot(new ProfileShareAnsweredSnapshot("Kai", ProfileShareAnswer.ACCEPTED))
+        .snapshot(answeredShare("Kai", ProfileShareAnswer.ACCEPTED))
         .at(EVENT);
   }
 }

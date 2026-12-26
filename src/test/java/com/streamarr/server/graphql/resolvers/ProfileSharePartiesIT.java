@@ -319,7 +319,7 @@ class ProfileSharePartiesIT extends AbstractIntegrationTest {
 
     // Account status and roles are for the Account's own HouseholdAdmins and ServerAdmins.
     assertThat(withdrawn.path("invalidationReason").asString())
-        .isEqualTo("offerer no longer authorized");
+        .isEqualTo("requester can no longer share this Profile");
     assertThat(withdrawn.path("offeredByDisplayName").asString())
         .isEqualTo(owner.account().getDisplayName());
     // The target Household's HouseholdAdmins list only live shares; the change told them.

@@ -15,6 +15,7 @@ import com.streamarr.server.repositories.JooqQueryHelper;
 import com.streamarr.server.repositories.Keyset;
 import jakarta.persistence.EntityManager;
 import java.util.List;
+import java.util.Optional;
 import java.util.Set;
 import java.util.UUID;
 import lombok.RequiredArgsConstructor;
@@ -67,6 +68,14 @@ public class HouseholdRepositoryCustomImpl implements HouseholdRepositoryCustom 
         .forNoKeyUpdate()
         .fetchOptional()
         .isPresent();
+  }
+
+  @Override
+  public Optional<String> findNameById(UUID householdId) {
+    return dsl.select(HOUSEHOLD.NAME)
+        .from(HOUSEHOLD)
+        .where(HOUSEHOLD.ID.eq(householdId))
+        .fetchOptional(HOUSEHOLD.NAME);
   }
 
   @Override
