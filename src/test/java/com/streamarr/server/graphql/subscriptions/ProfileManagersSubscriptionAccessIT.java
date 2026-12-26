@@ -4,7 +4,12 @@ import static com.streamarr.server.jooq.generated.tables.ProfileManagerInvitatio
 import static com.streamarr.server.support.GraphQlResults.firstErrorCode;
 import static org.assertj.core.api.Assertions.assertThat;
 
+import com.streamarr.server.domain.auth.WaitingInvitationChange;
+import com.streamarr.server.domain.auth.WaitingInvitationChange.Readers;
 import com.streamarr.server.services.auth.ManagerInvitationExpirySweeper;
+import com.streamarr.server.services.events.auth.ProfileManagerChangedEvent;
+import com.streamarr.server.services.identity.ManagerListChangesService;
+import com.streamarr.server.support.AuthTestSupport.TestIdentity;
 import com.streamarr.server.support.GraphQlTransportWsTestClient;
 import java.time.OffsetDateTime;
 import java.time.ZoneOffset;
@@ -33,6 +38,7 @@ class ProfileManagersSubscriptionAccessIT extends AbstractManagerListsIntegratio
   @Autowired private DSLContext dsl;
   @Autowired private ManagerInvitationExpirySweeper sweeper;
   @Autowired private TransactionTemplate transactions;
+  @Autowired private ManagerListChangesService managerListChanges;
 
   @Test
   @DisplayName(
@@ -65,6 +71,58 @@ class ProfileManagersSubscriptionAccessIT extends AbstractManagerListsIntegratio
     var seen = invite(mia, addressOfNobody());
 
     assertWaiting(nextInvitation(noahsPage), seen);
+  }
+
+  @Test
+  @DisplayName("Should have nothing for the reader when their own Account was deleted")
+  void shouldHaveNothingForTheReaderWhenTheirOwnAccountWasDeleted() {
+    var kit = auth.createHouseholdMemberIdentity(noah);
+    cast.grant(kit, alex);
+    var invitationId = UUID.fromString(invite(mia, addressOfNobody()));
+
+    deleteAccount(track(auth.createAdminIdentity()), kit);
+
+    var kitAsReader = auth.identityOf(kit);
+    assertThat(
+            managerListChanges.managerChange(
+                kitAsReader, new ProfileManagerChangedEvent(alex.getId(), kit.account().getId())))
+        .isEmpty();
+    assertThat(
+            managerListChanges.invitationChange(
+                kitAsReader,
+                new WaitingInvitationChange(
+                    alex.getId(), invitationId, Readers.MANAGERS_AND_SERVER_ADMINS)))
+        .isEmpty();
+  }
+
+  @Test
+  @DisplayName(
+      "Should not tell a manager that the invited Account was deleted when they stopped being a"
+          + " ServerAdmin")
+  void shouldNotTellAManagerThatTheInvitedAccountWasDeletedWhenTheyStoppedBeingAServerAdmin() {
+    var serverAdmin = track(auth.createAdminIdentity());
+    var formerServerAdmin = track(auth.createAdminIdentity());
+    cast.grant(formerServerAdmin, alex);
+    var kit = auth.createHouseholdMemberIdentity(noah);
+    invite(noah, kit.account().getEmail());
+    var openPage = openedBy(formerServerAdmin);
+
+    revokeServerAdmin(serverAdmin, formerServerAdmin);
+    deleteAccount(serverAdmin, kit);
+    var next = invite(noah, addressOfNobody());
+
+    assertWaiting(nextInvitation(openPage), next);
+  }
+
+  private void revokeServerAdmin(TestIdentity serverAdmin, TestIdentity former) {
+    done(
+        serverAdmin,
+        "revokeServerAdmin",
+        """
+        mutation { revokeServerAdmin(input: {accountId: "%s", reason: "rotation"}) {
+          account { id } userErrors { __typename } } }
+        """
+            .formatted(former.account().getId()));
   }
 
   /** Who the address that a manager invites belongs to. */

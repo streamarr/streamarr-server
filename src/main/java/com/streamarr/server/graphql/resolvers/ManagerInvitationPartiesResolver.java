@@ -27,6 +27,14 @@ public class ManagerInvitationPartiesResolver {
 
   private static CompletableFuture<ManagerInvitationNames> names(DataFetchingEnvironment dfe) {
     ManagerInvitationDetails invitation = dfe.getSource();
+    return invitation
+        .currentNames()
+        .map(CompletableFuture::completedFuture)
+        .orElseGet(() -> loadedNames(invitation, dfe));
+  }
+
+  private static CompletableFuture<ManagerInvitationNames> loadedNames(
+      ManagerInvitationDetails invitation, DataFetchingEnvironment dfe) {
     DataLoader<ManagerInvitationParties, ManagerInvitationNames> loader =
         dfe.getDataLoader(ManagerInvitationNamesDataLoader.NAME);
     return loader.load(

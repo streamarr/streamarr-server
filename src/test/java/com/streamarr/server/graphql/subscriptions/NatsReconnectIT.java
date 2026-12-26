@@ -11,6 +11,7 @@ import com.streamarr.identity.v1.Passport;
 import com.streamarr.profile.v1.ProfileEvent;
 import com.streamarr.profile.v1.WatchStateChanged;
 import com.streamarr.server.AbstractIntegrationTest;
+import com.streamarr.server.domain.auth.InvitationListReader;
 import com.streamarr.server.domain.auth.WaitingInvitationChange;
 import com.streamarr.server.fixtures.LibraryFixtureCreator;
 import com.streamarr.server.fixtures.NatsTraffic;
@@ -79,7 +80,11 @@ class NatsReconnectIT extends AbstractIntegrationTest {
   @Autowired private KeyedSubscriptionBroadcaster<UUID, NotificationsChange> notificationChanges;
   @Autowired private SubscriptionBroadcaster<ProfileShareChangedEvent> profileShareChanges;
   @Autowired private KeyedSubscriptionBroadcaster<UUID, ProfileManagerChangedEvent> managerChanges;
-  @Autowired private KeyedSubscriptionBroadcaster<UUID, WaitingInvitationChange> invitationChanges;
+
+  @Autowired
+  private KeyedSubscriptionBroadcaster<ManagerInvitationAudience, WaitingInvitationChange>
+      invitationChanges;
+
   @Autowired private PlaybackSessionChanges playbackChanges;
   @Autowired private PlaybackSessionService playbackSessions;
   @Autowired private ApplicationEventPublisher events;
@@ -149,7 +154,11 @@ class NatsReconnectIT extends AbstractIntegrationTest {
             entry("notificationsChanged", operation(notificationChanges.register(key()))),
             entry("profileShareChanged", operation(profileShareChanges.register())),
             entry("profileManagerChanged", operation(managerChanges.register(key()))),
-            entry("managerInvitationChanged", operation(invitationChanges.register(key()))),
+            entry(
+                "managerInvitationChanged",
+                operation(
+                    invitationChanges.register(
+                        new ManagerInvitationAudience(key(), InvitationListReader.MANAGER)))),
             entry(
                 "playbackSubtitleExtractionFinished",
                 operation(

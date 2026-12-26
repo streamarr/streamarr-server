@@ -16,6 +16,7 @@ import com.streamarr.server.graphql.dto.ProfileListChange;
 import com.streamarr.server.graphql.dto.ProfileManagerDetails;
 import com.streamarr.server.graphql.dto.RemovedFromList;
 import com.streamarr.server.graphql.subscriptions.KeyedSubscriptionBroadcaster;
+import com.streamarr.server.graphql.subscriptions.ManagerInvitationAudience;
 import com.streamarr.server.graphql.subscriptions.SubscriptionPayloads;
 import com.streamarr.server.services.auth.AuthenticatedIdentity;
 import com.streamarr.server.services.authorization.AuthorizationService;
@@ -25,7 +26,6 @@ import com.streamarr.server.services.identity.ManagerListChangesService;
 import com.streamarr.server.services.identity.ManagerListOrder;
 import graphql.execution.DataFetcherResult;
 import graphql.schema.DataFetchingEnvironment;
-import java.time.Clock;
 import java.util.Optional;
 import java.util.UUID;
 import java.util.function.Function;
@@ -42,11 +42,10 @@ public class ProfileManagersSubscriptionResolver {
   private final ManagerListChangesService managerListChanges;
   private final KeyedSubscriptionBroadcaster<UUID, ProfileManagerChangedEvent>
       profileManagerChangeBroadcaster;
-  private final KeyedSubscriptionBroadcaster<UUID, WaitingInvitationChange>
+  private final KeyedSubscriptionBroadcaster<ManagerInvitationAudience, WaitingInvitationChange>
       managerInvitationChangeBroadcaster;
   private final RelayConnectionAdapter relayConnectionAdapter;
   private final SubscriptionPayloads payloads;
-  private final Clock clock;
 
   // Each change is decided again as it is delivered. A reader who may no longer read the list gets
   // nothing, and hears the changes again once they may: neither is told to the open operation.
@@ -67,9 +66,9 @@ public class ProfileManagersSubscriptionResolver {
       @InputArgument String profileId, DataFetchingEnvironment field) {
     var identity = authorizationService.currentIdentity();
     var profile = Ids.parseUuid(profileId);
-    managerListChanges.requireViewInvitations(identity, profile);
+    var reader = managerListChanges.requireViewInvitations(identity, profile);
     return managerInvitationChangeBroadcaster
-        .register(profile)
+        .register(new ManagerInvitationAudience(profile, reader))
         .handle((change, delivery) ->
             deliver(field, delivery, () -> invitationChange(identity, change)));
   }
@@ -126,9 +125,8 @@ public class ProfileManagersSubscriptionResolver {
                 change,
                 row ->
                     relayConnectionAdapter.toKeyedEdge(
-                        row.map(invitation ->
-                            ManagerInvitationDetails.from(
-                                invitation, clock.instant(), identity.accountId())),
+                        row.map(
+                            listed -> ManagerInvitationDetails.from(listed, identity.accountId())),
                         ManagerListCursors.invitationsOf(change.profileId()),
                         ManagerListOrder.INVITATIONS)));
   }

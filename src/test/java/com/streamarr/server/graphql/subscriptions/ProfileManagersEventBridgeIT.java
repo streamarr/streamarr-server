@@ -8,6 +8,7 @@ import com.streamarr.profile.v1.ManagerInvitationReaders;
 import com.streamarr.profile.v1.ProfileEvent;
 import com.streamarr.profile.v1.ProfileManagerChanged;
 import com.streamarr.server.domain.auth.ChangedManagerInvitation;
+import com.streamarr.server.domain.auth.InvitationListReader;
 import com.streamarr.server.domain.auth.ManagerInvitationAction;
 import com.streamarr.server.domain.auth.ProfileManagerInvitationStatus;
 import com.streamarr.server.domain.auth.WaitingInvitationChange;
@@ -63,7 +64,9 @@ class ProfileManagersEventBridgeIT extends AbstractManagerListsIntegrationTest {
 
   @Autowired private KeyedSubscriptionBroadcaster<UUID, ProfileManagerChangedEvent> managerChanges;
 
-  @Autowired private KeyedSubscriptionBroadcaster<UUID, WaitingInvitationChange> invitationChanges;
+  @Autowired
+  private KeyedSubscriptionBroadcaster<ManagerInvitationAudience, WaitingInvitationChange>
+      invitationChanges;
 
   @Autowired private ServerInstance serverInstance;
   @Autowired private ApplicationEventPublisher events;
@@ -72,8 +75,8 @@ class ProfileManagersEventBridgeIT extends AbstractManagerListsIntegrationTest {
   private final List<Disposable> recordings = new ArrayList<>();
   private final KeyedSubscriptionBroadcaster<UUID, ProfileManagerChangedEvent> otherManagerChanges =
       broadcaster(MANAGERS);
-  private final KeyedSubscriptionBroadcaster<UUID, WaitingInvitationChange> otherInvitationChanges =
-      broadcaster(INVITATIONS);
+  private final KeyedSubscriptionBroadcaster<ManagerInvitationAudience, WaitingInvitationChange>
+      otherInvitationChanges = broadcaster(INVITATIONS);
   private NatsMessaging otherNats;
   private ProfileEventBridge otherInstance;
   private Connection otherProcess;
@@ -93,7 +96,7 @@ class ProfileManagersEventBridgeIT extends AbstractManagerListsIntegrationTest {
             .serverInstance(new ServerInstance())
             .watchStates(
                 new WatchStateEventListener(
-                    ProfileManagersEventBridgeIT.<WatchStateChange>broadcaster(
+                    ProfileManagersEventBridgeIT.<UUID, WatchStateChange>broadcaster(
                         "watchStateChanged")))
             .libraryItemChanges(new LibraryItemChangeListener(itemScopes, _ -> {}))
             .shareChanges(shareChanges)
@@ -133,7 +136,7 @@ class ProfileManagersEventBridgeIT extends AbstractManagerListsIntegrationTest {
       "Should give another server instance each change when managers and invitations change here")
   void shouldGiveAnotherServerInstanceEachChangeWhenManagersAndInvitationsChangeHere() {
     var receivedManagers = recording(otherManagerChanges, alex.getId());
-    var receivedInvitations = recording(otherInvitationChanges, alex.getId());
+    var receivedInvitations = recording(otherInvitationChanges, readByServerAdmins(alex.getId()));
 
     var invitationId = UUID.fromString(invite(noah, addressOfNobody()));
     stopManaging(noah);
@@ -171,7 +174,7 @@ class ProfileManagersEventBridgeIT extends AbstractManagerListsIntegrationTest {
       "Should give another server instance only what a list shows when invitations end or expire")
   void shouldGiveAnotherServerInstanceOnlyWhatAListShowsWhenInvitationsEndOrExpire() {
     var profileId = UUID.randomUUID();
-    var received = recording(otherInvitationChanges, profileId);
+    var received = recording(otherInvitationChanges, readByServerAdmins(profileId));
     var expired = changed(profileId, ProfileManagerInvitationStatus.EXPIRED);
     var ended = changed(profileId, ProfileManagerInvitationStatus.PENDING);
 
@@ -209,7 +212,7 @@ class ProfileManagersEventBridgeIT extends AbstractManagerListsIntegrationTest {
       String fact, ManagerInvitationChanged.Builder unreadable) {
     var known =
         new WaitingInvitationChange(UUID.randomUUID(), UUID.randomUUID(), Readers.SERVER_ADMINS);
-    var received = recording(invitationChanges, known.profileId());
+    var received = recording(invitationChanges, readByServerAdmins(known.profileId()));
 
     publish(unreadable.setProfileId(known.profileId().toString()));
     publish(
@@ -265,25 +268,29 @@ class ProfileManagersEventBridgeIT extends AbstractManagerListsIntegrationTest {
   }
 
   private void awaitReceiving(
-      KeyedSubscriptionBroadcaster<UUID, WaitingInvitationChange> receiving) {
+      KeyedSubscriptionBroadcaster<ManagerInvitationAudience, WaitingInvitationChange> receiving) {
     var profileId = UUID.randomUUID();
-    var probed = recording(receiving, profileId);
+    var probed = recording(receiving, readByServerAdmins(profileId));
     var probe =
         invitationChanged(profileId, UUID.randomUUID())
             .setReaders(ManagerInvitationReaders.MANAGER_INVITATION_READERS_SERVER_ADMINS);
     NatsTraffic.publishUntil(otherProcess, PROFILE_EVENTS, message(probe), probed::hasValues);
   }
 
-  private <T> RecordingSubscriber<T> recording(
-      KeyedSubscriptionBroadcaster<UUID, T> changes, UUID profileId) {
+  private static ManagerInvitationAudience readByServerAdmins(UUID profileId) {
+    return new ManagerInvitationAudience(profileId, InvitationListReader.SERVER_ADMIN);
+  }
+
+  private <K, T> RecordingSubscriber<T> recording(
+      KeyedSubscriptionBroadcaster<K, T> changes, K key) {
     var subscriber = new RecordingSubscriber<T>(Long.MAX_VALUE);
-    changes.register(profileId).subscribe(subscriber);
+    changes.register(key).subscribe(subscriber);
     recordings.add(subscriber);
     return subscriber;
   }
 
-  private static <T> KeyedSubscriptionBroadcaster<UUID, T> broadcaster(String field) {
-    return KeyedSubscriptionBroadcaster.<UUID, T>builder()
+  private static <K, T> KeyedSubscriptionBroadcaster<K, T> broadcaster(String field) {
+    return KeyedSubscriptionBroadcaster.<K, T>builder()
         .field(field)
         .meterRegistry(new SimpleMeterRegistry())
         .deliveryScheduler(Schedulers.immediate())

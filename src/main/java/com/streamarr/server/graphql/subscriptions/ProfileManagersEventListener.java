@@ -20,7 +20,7 @@ public class ProfileManagersEventListener {
 
   private final KeyedSubscriptionBroadcaster<UUID, ProfileManagerChangedEvent>
       profileManagerChangeBroadcaster;
-  private final KeyedSubscriptionBroadcaster<UUID, WaitingInvitationChange>
+  private final KeyedSubscriptionBroadcaster<ManagerInvitationAudience, WaitingInvitationChange>
       managerInvitationChangeBroadcaster;
 
   @TransactionalEventListener(phase = TransactionPhase.AFTER_COMMIT, fallbackExecution = true)
@@ -35,6 +35,7 @@ public class ProfileManagersEventListener {
   }
 
   void broadcastInvitationChange(WaitingInvitationChange change) {
-    managerInvitationChangeBroadcaster.broadcast(change.profileId(), change);
+    ManagerInvitationAudience.of(change)
+        .forEach(audience -> managerInvitationChangeBroadcaster.broadcast(audience, change));
   }
 }

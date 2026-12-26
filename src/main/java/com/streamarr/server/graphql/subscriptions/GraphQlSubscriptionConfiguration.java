@@ -103,13 +103,16 @@ class GraphQlSubscriptionConfiguration {
         .build();
   }
 
-  // Keyed by Profile id, as the changes of its managers are.
+  // Keyed by Profile and reader, so a manager's operation never receives what only ServerAdmins may
+  // learn of.
   @Bean
-  KeyedSubscriptionBroadcaster<UUID, WaitingInvitationChange> managerInvitationChangeBroadcaster(
-      MeterRegistry meterRegistry,
-      Scheduler graphQlSubscriptionDeliveryScheduler,
-      SubscriptionProperties properties) {
-    return KeyedSubscriptionBroadcaster.<UUID, WaitingInvitationChange>builder()
+  KeyedSubscriptionBroadcaster<ManagerInvitationAudience, WaitingInvitationChange>
+      managerInvitationChangeBroadcaster(
+          MeterRegistry meterRegistry,
+          Scheduler graphQlSubscriptionDeliveryScheduler,
+          SubscriptionProperties properties) {
+    return KeyedSubscriptionBroadcaster
+        .<ManagerInvitationAudience, WaitingInvitationChange>builder()
         .field("managerInvitationChanged")
         .meterRegistry(meterRegistry)
         .deliveryScheduler(graphQlSubscriptionDeliveryScheduler)
