@@ -6,8 +6,10 @@ import static com.streamarr.server.fixtures.PlaybackSessionFixture.startPlayback
 import static com.streamarr.server.fixtures.StreamSessionFixture.defaultPlaybackAuthorityBuilder;
 import static com.streamarr.server.fixtures.StreamSessionFixture.identityFor;
 import static com.streamarr.server.services.streaming.activestream.ActiveStreamStates.streamElsewhere;
+import static org.assertj.core.api.Assertions.as;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import static org.assertj.core.api.InstanceOfAssertFactories.STRING;
 import static org.awaitility.Awaitility.await;
 
 import com.streamarr.instances.v1.PlaybackSessionEndProto.PlaybackSessionEndRequested;
@@ -22,7 +24,9 @@ import com.streamarr.server.properties.NatsProperties;
 import com.streamarr.server.services.nats.NatsMessaging;
 import com.streamarr.server.services.nats.ServerInstance;
 import com.streamarr.server.services.streaming.playbacksession.PlaybackSessionService;
+import com.streamarr.server.support.LogCapture;
 import java.time.Duration;
+import java.util.ConcurrentModificationException;
 import java.util.List;
 import java.util.UUID;
 import java.util.concurrent.CountDownLatch;
@@ -96,6 +100,36 @@ class PlaybackSessionEndBridgeIT {
       await().atMost(BOUND).until(() -> instance.isEnded(next));
     } finally {
       cleaned.countDown();
+    }
+  }
+
+  // Nobody waits for this end, so only the log can name what its cleanup left behind.
+  @Test
+  @DisplayName("Should log the playback session when the cleanup of its stream session fails")
+  void shouldLogThePlaybackSessionWhenTheCleanupOfItsStreamSessionFails()
+      throws InterruptedException {
+    var server = NatsServerContainer.shared();
+    try (var instance = Instance.connectedTo(server.url());
+        var otherProcess = server.connect();
+        var logs = LogCapture.forClass(PlaybackSessionEndBridge.class)) {
+      var failing = instance.play();
+      instance
+          .streams
+          .getAllSessions()
+          .forEach(session -> instance.streams.failNextEnd(session.getStreamSessionId()));
+
+      NatsTraffic.publishUntil(
+          otherProcess, ENDS, endOf(failing, UUID.randomUUID()), () -> instance.isEnded(failing));
+
+      // The end logs on a thread of its own while this one reads.
+      await()
+          .atMost(BOUND)
+          .ignoreException(ConcurrentModificationException.class)
+          .untilAsserted(() ->
+              assertThat(logs.renderedEvents())
+                  .singleElement(as(STRING))
+                  .contains("The end of playback session " + failing)
+                  .contains("Child cleanup failed"));
     }
   }
 
