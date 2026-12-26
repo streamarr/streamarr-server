@@ -500,7 +500,7 @@ class NewViewerOnFullWorkersTest {
         var asked = starts.next();
         playback.clock().advance(LONGEST_WAIT.minusMillis(1));
         playback.wake(asked);
-        assertThat(start.isDone()).isFalse();
+        viewers.awaitNextWait();
         playback.clock().advance(Duration.ofMillis(1));
         playback.wake(asked);
 

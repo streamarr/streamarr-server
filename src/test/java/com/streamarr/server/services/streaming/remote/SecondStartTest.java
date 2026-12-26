@@ -148,6 +148,30 @@ class SecondStartTest {
   }
 
   @Test
+  @DisplayName(
+      "Should end the request 16 s after the first refusal and keep every other viewer's variants"
+          + " when every worker is full")
+  void shouldEndTheRequestAndKeepEveryOtherViewersVariantsWhenEveryWorkerIsFull() throws Exception {
+    var withoutSupport = playback.connectWorkerWithoutSupport(2);
+    try (var _ = switching(playback.playing480p(withoutSupport))) {
+      var starts = new StartedJobAttempts(withoutSupport, playback.connectWorkerChoosingPauses(1));
+      var session = playback.watching480p();
+      try (var request = playback.requesting(session, "480p/segment0.m4s")) {
+        starts.next().refuse();
+        var asked = starts.next();
+        playback.clock().advance(LONGEST_WAIT.minusMillis(1));
+        playback.lookAgain(session, request);
+        playback.clock().advance(Duration.ofMillis(1));
+        playback.wake(session);
+
+        assertThat(request.await(BOUND)).isInstanceOf(SegmentDelivery.Unrecoverable.class);
+        assertThat(starts.stopped()).containsExactly(asked.jobAttemptId());
+        assertThat(starts.notHandedOutIds()).isEmpty();
+      }
+    }
+  }
+
+  @Test
   @DisplayName("Should ask only the worker with support when a full worker has none")
   void shouldAskOnlyTheWorkerWithSupportWhenAFullWorkerHasNone() throws Exception {
     var withSupport = playback.connectWorkerChoosingPauses(1);

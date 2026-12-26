@@ -85,6 +85,11 @@ final class NewViewers {
     return start;
   }
 
+  /** Returns once the start has looked for room again and waits again. */
+  void awaitNextWait() {
+    begunWaits.awaitNext();
+  }
+
   void closeTheLastStarted() {
     playbackSessions.close(
         PlaybackSessionRequest.builder()
