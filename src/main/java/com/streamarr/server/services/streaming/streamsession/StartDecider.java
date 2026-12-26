@@ -320,15 +320,14 @@ final class StartDecider {
   }
 
   // This encode continues no earlier one, so it is free to choose another codec family and range.
-  // What failed in a lower variant beside the copy stays out, in software too (ADR 0086).
+  // The lower variant's encode that failed stays out, in software too (ADR 0086).
   private TranscodeDecisionRequest withoutTheCopy(
       CreateStreamSessionCommand command, TranscodeDecisionRequest request) {
-    var encodeOnly =
-        withEncodersFreeNow(request).toBuilder()
-            .copyRefusal(Optional.of(DecisionReason.BITRATE_ABOVE_UPLOAD_BUDGET))
-            .softwareContinuation(Optional.empty())
-            .build();
-    return command.failedLowerVariant().map(encodeOnly::without).orElse(encodeOnly);
+    return withEncodersFreeNow(request).toBuilder()
+        .copyRefusal(Optional.of(DecisionReason.BITRATE_ABOVE_UPLOAD_BUDGET))
+        .softwareContinuation(Optional.empty())
+        .failedLowerVariant(command.failedLowerVariant())
+        .build();
   }
 
   // A copy starts alone when no worker has an encoder that can run its lower variants.
@@ -484,7 +483,7 @@ final class StartDecider {
   // and the client plays it. An 8-bit HEVC encode is H.265 Main, not Main 10 (#58).
   private static Optional<TranscodeDecision> inEightBitSdr(
       TranscodeDecisionRequest request, TranscodeDecision candidate) {
-    if (!request.mayEncode(EncodeFormat.SDR_8_BIT)
+    if (!request.mayEncode(candidate.videoCodecFamily(), EncodeFormat.SDR_8_BIT)
         || candidate.videoEncodeFormat().equals(EncodeFormat.SDR_8_BIT)) {
       return Optional.empty();
     }

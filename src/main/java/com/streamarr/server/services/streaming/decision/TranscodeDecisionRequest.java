@@ -38,6 +38,8 @@ public record TranscodeDecisionRequest(
     @NonNull Set<String> excludedEncodeCodecFamilies,
     @NonNull Set<EncodeFormat> excludedEncodeFormats,
     @NonNull Set<String> excludedHardwareEncodeCodecFamilies,
+    // The failed lower variant's encode, which no encode in place of its copy repeats (ADR 0086).
+    @NonNull Optional<LowerVariantEncode> failedLowerVariant,
     @NonNull ViewerLimits viewerLimits,
     @NonNull List<WorkerVideoCopySupport> videoCopySupport,
     @NonNull List<WorkerVerifiedEncoder> videoEncoders,
@@ -91,23 +93,20 @@ public record TranscodeDecisionRequest(
   }
 
   /**
-   * Whether an encode may plan {@code format}: it did not fail earlier in the playback session, and
+   * Whether an encode may plan {@code format} in {@code codecFamily}: no failure keeps it out, and
    * a software continuation keeps the failed encode's range in it (ADR 0100).
    */
-  public boolean mayEncode(@NonNull EncodeFormat format) {
+  public boolean mayEncode(@NonNull String codecFamily, @NonNull EncodeFormat format) {
     return !excludedEncodeFormats.contains(format)
+        && !repeatsTheFailedLowerVariant(codecFamily, format)
         && softwareContinuation.map(continuation -> continuation.mayEncode(format)).orElse(true);
   }
 
-  /** This request without the encode of a lower variant that failed (ADR 0086). */
-  public TranscodeDecisionRequest without(@NonNull LowerVariantEncode failed) {
-    var excluded =
-        new ExcludedEncodes(excludedEncodeCodecFamilies, excludedEncodeFormats)
-            .afterAFailed(failed.codecProfile().codecFamilyName(), failed.format());
-    return toBuilder()
-        .excludedEncodeCodecFamilies(excluded.codecFamilies())
-        .excludedEncodeFormats(excluded.formats())
-        .build();
+  private boolean repeatsTheFailedLowerVariant(String codecFamily, EncodeFormat format) {
+    return failedLowerVariant
+        .filter(failed -> failed.codecProfile().codecFamilyName().equals(codecFamily))
+        .filter(failed -> failed.format().equals(format))
+        .isPresent();
   }
 
   /**
@@ -155,6 +154,7 @@ public record TranscodeDecisionRequest(
     private Set<String> excludedEncodeCodecFamilies = Set.of();
     private Set<EncodeFormat> excludedEncodeFormats = Set.of();
     private Set<String> excludedHardwareEncodeCodecFamilies = Set.of();
+    private Optional<LowerVariantEncode> failedLowerVariant = Optional.empty();
     private ViewerLimits viewerLimits = ViewerLimits.none();
     private List<WorkerVideoCopySupport> videoCopySupport = List.of();
     private List<WorkerVerifiedEncoder> videoEncoders = List.of();
@@ -179,6 +179,7 @@ public record TranscodeDecisionRequest(
           excludedEncodeCodecFamilies,
           excludedEncodeFormats,
           excludedHardwareEncodeCodecFamilies,
+          failedLowerVariant,
           viewerLimits,
           videoCopySupport,
           videoEncoders,

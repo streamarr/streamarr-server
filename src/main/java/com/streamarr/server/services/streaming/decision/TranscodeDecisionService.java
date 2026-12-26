@@ -1059,7 +1059,7 @@ public class TranscodeDecisionService {
     }
 
     return permittedEncodeFormats(encodeFitting(request), profile).stream()
-        .filter(request::mayEncode)
+        .filter(format -> request.mayEncode(profile.codecFamilyName(), format))
         .filter(format -> isWrittenByAnEncoder(encodeFeatures(request, format), profile, encoders))
         .toList();
   }
