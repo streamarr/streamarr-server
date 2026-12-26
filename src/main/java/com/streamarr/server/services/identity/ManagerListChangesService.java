@@ -1,5 +1,6 @@
 package com.streamarr.server.services.identity;
 
+import com.streamarr.server.domain.auth.InvitationListReader;
 import com.streamarr.server.domain.auth.ProfileManagerInvitation;
 import com.streamarr.server.domain.auth.ProfileManagerInvitationsFilter;
 import com.streamarr.server.domain.auth.WaitingInvitationChange;
@@ -10,6 +11,7 @@ import com.streamarr.server.services.authorization.AuthorizationService;
 import com.streamarr.server.services.authorization.Intent;
 import com.streamarr.server.services.events.auth.ProfileManagerChangedEvent;
 import java.util.Optional;
+import java.util.Set;
 import java.util.UUID;
 import lombok.RequiredArgsConstructor;
 import org.springframework.security.access.AccessDeniedException;
@@ -30,6 +32,7 @@ public class ManagerListChangesService {
   private final ProfileRepository profileRepository;
   private final ProfileManagersList managersList;
   private final ProfileManagerInvitationsList invitationsList;
+  private final ManagerInvitationPartiesService invitationParties;
 
   /** Refuses whoever may not read the Profile's managers now, as if the Profile did not exist. */
   @Transactional(readOnly = true, isolation = Isolation.REPEATABLE_READ)
@@ -37,13 +40,19 @@ public class ManagerListChangesService {
     refuseUnless(mayViewManagers(identity, profileId));
   }
 
-  /** Refuses whoever may not read the Profile's manager invitations now, in the same way. */
+  /**
+   * As whom the reader reads the Profile's manager invitations now. Refuses whoever may not read
+   * them, in the same way.
+   */
   @Transactional(readOnly = true, isolation = Isolation.REPEATABLE_READ)
-  public void requireViewInvitations(AuthenticatedIdentity identity, UUID profileId) {
+  public InvitationListReader requireViewInvitations(
+      AuthenticatedIdentity identity, UUID profileId) {
     refuseUnless(mayViewInvitations(identity, profileId));
+    return readerOf(identity);
   }
 
-  // The decision and the row see one snapshot, so no row is read after the authority for it ended.
+  // The decision and all that the change shows see one snapshot, so nothing is read after the
+  // authority for it ended.
   @Transactional(readOnly = true, isolation = Isolation.REPEATABLE_READ)
   public Optional<ManagerListChange<ManagingAccountDetails>> managerChange(
       AuthenticatedIdentity identity, ProfileManagerChangedEvent change) {
@@ -62,26 +71,38 @@ public class ManagerListChangesService {
   }
 
   @Transactional(readOnly = true, isolation = Isolation.REPEATABLE_READ)
-  public Optional<ManagerListChange<ProfileManagerInvitation>> invitationChange(
+  public Optional<ManagerListChange<ListedManagerInvitation>> invitationChange(
       AuthenticatedIdentity identity, WaitingInvitationChange change) {
     var profileId = change.profileId();
     if (!mayViewInvitations(identity, profileId)) {
       return Optional.empty();
     }
 
-    // ServerAdmin authority, read live, is what viewing every Household takes.
-    var readsAsServerAdmin = authorizationService.isAllowed(identity, new Intent.ViewHouseholds());
-    if (change.readers() == Readers.SERVER_ADMINS && !readsAsServerAdmin) {
+    // The reader may have stopped being a ServerAdmin since the operation opened.
+    var reader = readerOf(identity);
+    if (change.readers() == Readers.SERVER_ADMINS && reader != InvitationListReader.SERVER_ADMIN) {
       return Optional.empty();
     }
 
     var filter =
-        new ProfileManagerInvitationsFilter(profileId, identity.accountId(), !readsAsServerAdmin);
-    return Optional.of(
-        new ManagerListChange<>(
-            profileId,
-            change.invitationId(),
-            invitationsList.rowOf(filter, change.invitationId())));
+        new ProfileManagerInvitationsFilter(
+            profileId, identity.accountId(), reader == InvitationListReader.MANAGER);
+    var row =
+        invitationsList.rowOf(filter, change.invitationId()).map(found -> found.map(this::named));
+    return Optional.of(new ManagerListChange<>(profileId, change.invitationId(), row));
+  }
+
+  private ListedManagerInvitation named(ProfileManagerInvitation invitation) {
+    var parties = ManagerInvitationParties.of(invitation);
+    return new ListedManagerInvitation(
+        invitation, invitationParties.currentNames(Set.of(parties)).get(parties));
+  }
+
+  // ServerAdmin authority, read live, is what viewing every Household takes.
+  private InvitationListReader readerOf(AuthenticatedIdentity identity) {
+    return authorizationService.isAllowed(identity, new Intent.ViewHouseholds())
+        ? InvitationListReader.SERVER_ADMIN
+        : InvitationListReader.MANAGER;
   }
 
   private boolean mayViewManagers(AuthenticatedIdentity identity, UUID profileId) {

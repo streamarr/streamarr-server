@@ -1,5 +1,6 @@
 package com.streamarr.server.services.identity;
 
+import com.streamarr.server.domain.auth.ProfileManagerInvitation;
 import java.util.Map;
 import java.util.Optional;
 import java.util.UUID;
@@ -16,6 +17,15 @@ public record ManagerInvitationParties(
     @NonNull String storedProfileName,
     @NonNull Optional<UUID> inviterAccountId,
     @NonNull String storedInviterDisplayName) {
+
+  public static ManagerInvitationParties of(ProfileManagerInvitation invitation) {
+    return builder()
+        .profileId(Optional.ofNullable(invitation.getProfileId()))
+        .storedProfileName(invitation.getProfileName())
+        .inviterAccountId(Optional.ofNullable(invitation.getInviterAccountId()))
+        .storedInviterDisplayName(invitation.getInviterDisplayName())
+        .build();
+  }
 
   /** The names to show: each party's current name, or the stored one once the party is gone. */
   ManagerInvitationNames namesAmong(

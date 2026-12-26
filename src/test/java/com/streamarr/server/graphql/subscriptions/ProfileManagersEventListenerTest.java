@@ -3,6 +3,7 @@ package com.streamarr.server.graphql.subscriptions;
 import static org.assertj.core.api.Assertions.assertThat;
 
 import com.streamarr.server.domain.auth.ChangedManagerInvitation;
+import com.streamarr.server.domain.auth.InvitationListReader;
 import com.streamarr.server.domain.auth.ManagerInvitationAction;
 import com.streamarr.server.domain.auth.ProfileManagerInvitationStatus;
 import com.streamarr.server.domain.auth.WaitingInvitationChange;
@@ -29,8 +30,8 @@ class ProfileManagersEventListenerTest {
   private final UUID profileId = UUID.randomUUID();
   private final KeyedSubscriptionBroadcaster<UUID, ProfileManagerChangedEvent> managers =
       broadcaster("profileManagerChanged");
-  private final KeyedSubscriptionBroadcaster<UUID, WaitingInvitationChange> invitations =
-      broadcaster("managerInvitationChanged");
+  private final KeyedSubscriptionBroadcaster<ManagerInvitationAudience, WaitingInvitationChange>
+      invitations = broadcaster("managerInvitationChanged");
   private final ProfileManagersEventListener listener =
       new ProfileManagersEventListener(managers, invitations);
 
@@ -51,25 +52,49 @@ class ProfileManagersEventListenerTest {
   @DisplayName(
       "Should pass an invitation's change only to operations of its Profile when it commits")
   void shouldPassAnInvitationsChangeOnlyToOperationsOfItsProfileWhenItCommits() {
-    var ofTheProfile = received(invitations, profileId);
-    var ofAnother = received(invitations, UUID.randomUUID());
+    var toItsManagers = received(invitations, readBy(InvitationListReader.MANAGER));
+    var toServerAdmins = received(invitations, readBy(InvitationListReader.SERVER_ADMIN));
+    var ofAnother =
+        received(
+            invitations,
+            new ManagerInvitationAudience(UUID.randomUUID(), InvitationListReader.SERVER_ADMIN));
     var invitation = invitation(ProfileManagerInvitationStatus.PENDING);
 
     listener.onManagerInvitationChanged(
         new ProfileManagerInvitationChangedEvent(
             invitation, new ManagerInvitationAction.Issued(), NOW));
 
-    assertThat(ofTheProfile)
+    var change =
+        new WaitingInvitationChange(
+            profileId, invitation.invitationId(), Readers.MANAGERS_AND_SERVER_ADMINS);
+    assertThat(toItsManagers).containsExactly(change);
+    assertThat(toServerAdmins).containsExactly(change);
+    assertThat(ofAnother).isEmpty();
+  }
+
+  @Test
+  @DisplayName(
+      "Should pass an invitation's change only to ServerAdmins when it still waits to the managers")
+  void shouldPassAnInvitationsChangeOnlyToServerAdminsWhenItStillWaitsToTheManagers() {
+    var toItsManagers = received(invitations, readBy(InvitationListReader.MANAGER));
+    var toServerAdmins = received(invitations, readBy(InvitationListReader.SERVER_ADMIN));
+    var invitation = invitation(ProfileManagerInvitationStatus.PENDING);
+
+    listener.onManagerInvitationChanged(
+        new ProfileManagerInvitationChangedEvent(
+            invitation, new ManagerInvitationAction.InvalidatedForItsAccount(), NOW));
+
+    assertThat(toItsManagers).isEmpty();
+    assertThat(toServerAdmins)
         .containsExactly(
             new WaitingInvitationChange(
-                profileId, invitation.invitationId(), Readers.MANAGERS_AND_SERVER_ADMINS));
-    assertThat(ofAnother).isEmpty();
+                profileId, invitation.invitationId(), Readers.SERVER_ADMINS));
   }
 
   @Test
   @DisplayName("Should pass nothing on when the server stores that an invitation expired")
   void shouldPassNothingOnWhenTheServerStoresThatAnInvitationExpired() {
-    var received = received(invitations, profileId);
+    var received = received(invitations, readBy(InvitationListReader.SERVER_ADMIN));
 
     listener.onManagerInvitationChanged(
         new ProfileManagerInvitationChangedEvent(
@@ -78,6 +103,10 @@ class ProfileManagersEventListenerTest {
             NOW));
 
     assertThat(received).isEmpty();
+  }
+
+  private ManagerInvitationAudience readBy(InvitationListReader reader) {
+    return new ManagerInvitationAudience(profileId, reader);
   }
 
   private ChangedManagerInvitation invitation(ProfileManagerInvitationStatus status) {
@@ -91,14 +120,14 @@ class ProfileManagersEventListenerTest {
         .build();
   }
 
-  private static <T> List<T> received(KeyedSubscriptionBroadcaster<UUID, T> changes, UUID key) {
+  private static <K, T> List<T> received(KeyedSubscriptionBroadcaster<K, T> changes, K key) {
     var received = new CopyOnWriteArrayList<T>();
     changes.register(key).subscribe(received::add);
     return received;
   }
 
-  private static <T> KeyedSubscriptionBroadcaster<UUID, T> broadcaster(String field) {
-    return KeyedSubscriptionBroadcaster.<UUID, T>builder()
+  private static <K, T> KeyedSubscriptionBroadcaster<K, T> broadcaster(String field) {
+    return KeyedSubscriptionBroadcaster.<K, T>builder()
         .field(field)
         .meterRegistry(new SimpleMeterRegistry())
         .deliveryScheduler(Schedulers.immediate())
