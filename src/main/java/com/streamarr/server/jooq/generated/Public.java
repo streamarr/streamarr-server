@@ -70,6 +70,7 @@ import com.streamarr.server.jooq.generated.tables.SubtitleExtractionLostLines;
 import com.streamarr.server.jooq.generated.tables.SubtitleExtractionTrack;
 import com.streamarr.server.jooq.generated.tables.UserAccount;
 import com.streamarr.server.jooq.generated.tables.WatchHistory;
+import com.streamarr.server.jooq.generated.tables.WorkerCalibration;
 
 import java.util.Arrays;
 import java.util.List;
@@ -182,7 +183,8 @@ public class Public extends SchemaImpl {
             SubtitleExtractionLostLines.SUBTITLE_EXTRACTION_LOST_LINES,
             SubtitleExtractionTrack.SUBTITLE_EXTRACTION_TRACK,
             UserAccount.USER_ACCOUNT,
-            WatchHistory.WATCH_HISTORY
+            WatchHistory.WATCH_HISTORY,
+            WorkerCalibration.WORKER_CALIBRATION
         );
     }
 }
