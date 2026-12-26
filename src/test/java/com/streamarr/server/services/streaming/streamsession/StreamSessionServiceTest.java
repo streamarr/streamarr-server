@@ -15,12 +15,22 @@ import static com.streamarr.server.fixtures.ClientCapabilityDeclarationFixture.d
 import static com.streamarr.server.fixtures.ClientCapabilityDeclarationFixture.directPlayDeclarationBuilder;
 import static com.streamarr.server.fixtures.ClientCapabilityDeclarationFixture.h264EntryBuilder;
 import static com.streamarr.server.fixtures.ClientCapabilityDeclarationFixture.hevcEntryBuilder;
+import static com.streamarr.server.fixtures.ClientCapabilityDeclarationFixture.hevcMain10OnlyDeclarationBuilder;
+import static com.streamarr.server.fixtures.ClientCapabilityDeclarationFixture.landscapeHdDeclaration;
+import static com.streamarr.server.fixtures.ClientCapabilityDeclarationFixture.pqDeclaration;
+import static com.streamarr.server.fixtures.ClientCapabilityDeclarationFixture.profile81Declaration;
 import static com.streamarr.server.fixtures.ProbeFixture.directPlayableProbeBuilder;
 import static com.streamarr.server.fixtures.ProbeFixture.directPlayableProbeWithAudioIn;
 import static com.streamarr.server.fixtures.ProbeFixture.encodedSourceProbeBuilder;
 import static com.streamarr.server.fixtures.ProbeFixture.hdr10HevcProbe;
 import static com.streamarr.server.fixtures.ProbeFixture.hevcMain10Probe;
+import static com.streamarr.server.fixtures.ProbeFixture.keyframesAtMillis;
+import static com.streamarr.server.fixtures.ProbeFixture.probeVersion5At24;
+import static com.streamarr.server.fixtures.ProbeFixture.probeWithAudioEnd;
+import static com.streamarr.server.fixtures.ProbeFixture.profile81HevcProbe;
+import static com.streamarr.server.fixtures.ProbeFixture.wideUhdHevcProbe;
 import static com.streamarr.server.fixtures.Registrations.reg;
+import static com.streamarr.server.fixtures.StreamSessionFixture.autoOptions;
 import static com.streamarr.server.fixtures.StreamSessionFixture.copyLadderSessionBuilder;
 import static com.streamarr.server.fixtures.StreamSessionFixture.createStreamSessionCommand;
 import static com.streamarr.server.fixtures.StreamSessionFixture.createStreamSessionCommandBuilder;
@@ -41,6 +51,8 @@ import static com.streamarr.server.fixtures.WorkerVerifiedEncoderFixture.libsvta
 import static com.streamarr.server.fixtures.WorkerVerifiedEncoderFixture.libx264;
 import static com.streamarr.server.fixtures.WorkerVerifiedEncoderFixture.libx265;
 import static com.streamarr.server.services.streaming.streamsession.StreamSessionServiceRig.streamingProperties;
+import static com.streamarr.server.support.HlsPlaylistLines.averageBandwidths;
+import static com.streamarr.server.support.HlsPlaylistLines.extinfDurations;
 import static com.streamarr.server.support.HlsPlaylistLines.streamUrlQuery;
 import static com.streamarr.server.support.OutcomeTestSupport.accepted;
 import static com.streamarr.server.support.OutcomeTestSupport.rejectionOf;
@@ -74,10 +86,8 @@ import com.streamarr.server.domain.streaming.DecisionReason;
 import com.streamarr.server.domain.streaming.Deinterlace;
 import com.streamarr.server.domain.streaming.DeinterlaceOutput;
 import com.streamarr.server.domain.streaming.DolbyVision;
-import com.streamarr.server.domain.streaming.DolbyVisionConfiguration;
 import com.streamarr.server.domain.streaming.DolbyVisionOutput;
 import com.streamarr.server.domain.streaming.DolbyVisionProfile;
-import com.streamarr.server.domain.streaming.DolbyVisionProfileCapability;
 import com.streamarr.server.domain.streaming.EncodeCodecProfile;
 import com.streamarr.server.domain.streaming.EncodeFormat;
 import com.streamarr.server.domain.streaming.EncoderInventory;
@@ -144,6 +154,7 @@ import com.streamarr.server.fixtures.AuthenticatedIdentityFixture;
 import com.streamarr.server.fixtures.HardwareEncodedFamiliesAndExpectedEncode;
 import com.streamarr.server.fixtures.ProbeFixture;
 import com.streamarr.server.fixtures.StreamMeasurementFixture;
+import com.streamarr.server.fixtures.StreamSessionFixture;
 import com.streamarr.server.fixtures.StreamingRigFixture;
 import com.streamarr.server.fixtures.SubtitleProbeFixture;
 import com.streamarr.server.fixtures.UploadBudgetFixture;
@@ -188,7 +199,6 @@ import java.nio.file.Path;
 import java.time.Duration;
 import java.time.Instant;
 import java.util.ArrayList;
-import java.util.Arrays;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
@@ -792,16 +802,10 @@ class StreamSessionServiceTest {
 
   static Stream<Arguments> picturesWithoutArea() {
     var pictures =
-        List.of(
-            PictureSize.builder().width(0).height(0).build(),
-            PictureSize.builder().width(0).height(1080).build(),
-            PictureSize.builder().width(1920).height(0).build());
+        List.of(new PictureSize(0, 0), new PictureSize(0, 1080), new PictureSize(1920, 0));
     return Stream.of(VideoQuality.AUTO, VideoQuality.HIGH_720P)
         .flatMap(quality -> pictures.stream().map(picture -> Arguments.of(picture, quality)));
   }
-
-  @Builder
-  record PictureSize(int width, int height) {}
 
   @ParameterizedTest
   @CsvSource({"CHROMA_444, 1916", "CHROMA_422, 1914"})
@@ -947,13 +951,8 @@ class StreamSessionServiceTest {
     assertThat(service.getActiveSessionCount()).isZero();
   }
 
-  // The worker encodes no picture below two pixels in either direction.
   static Stream<StreamingOptions> viewerMaximumsThatLeaveNoPicture() {
-    return Stream.of(VideoQuality.AUTO, VideoQuality.FULL_HD_1080P)
-        .flatMap(quality ->
-            Stream.of(
-                StreamingOptions.builder().quality(quality).maxHeight(1).build(),
-                StreamingOptions.builder().quality(quality).maxWidth(1).build()));
+    return StreamSessionFixture.viewerMaximumsThatLeaveNoPicture();
   }
 
   @Test
@@ -2625,14 +2624,6 @@ class StreamSessionServiceTest {
             Collectors.toMap(match -> match.group(2), match -> Long.parseLong(match.group(1))));
   }
 
-  private static List<Long> averageBandwidths(String playlist) {
-    return Pattern.compile("AVERAGE-BANDWIDTH=(\\d+)")
-        .matcher(playlist)
-        .results()
-        .map(match -> Long.parseLong(match.group(1)))
-        .toList();
-  }
-
   @Test
   @DisplayName(
       "Should offer only the tiers the worker encodes when a narrow picture rounds the smaller"
@@ -3303,31 +3294,9 @@ class StreamSessionServiceTest {
         });
   }
 
-  private static KeyframeKnowledge keyframesAtMillis(long... presentationTimes) {
-    return new KeyframeKnowledge.Known(
-        KeyframePositions.builder()
-            .streamIndex(0)
-            .timeBaseNumerator(1)
-            .timeBaseDenominator(1_000)
-            .source(KeyframePositionSource.CONTAINER_INDEX)
-            .keyframes(
-                Arrays.stream(presentationTimes)
-                    .mapToObj(time -> new KeyframePosition(time, time))
-                    .toList())
-            .build());
-  }
-
   private static String mediaPlaylist(StreamSession session) {
     return new HlsPlaylistService(streamingProperties(), UploadBudgetFixture.OFF)
         .generateMediaPlaylist(session, StreamSession.defaultVariant(), "token");
-  }
-
-  private static List<String> extinfDurations(String playlist) {
-    return playlist
-        .lines()
-        .filter(line -> line.startsWith("#EXTINF:"))
-        .map(line -> line.substring("#EXTINF:".length(), line.indexOf(',')))
-        .toList();
   }
 
   @Nested
@@ -3867,31 +3836,6 @@ class StreamSessionServiceTest {
         .isEqualTo(TranscodeMode.VIDEO_TRANSCODE);
   }
 
-  // An 8-bit SDR H.264 High profile source at level 5.1 and 24 fps that probe version 5 described.
-  private static MediaProbe.MediaProbeBuilder probeVersion5At24(PictureSize decodedSize) {
-    return defaultProbeBuilder()
-        .width(decodedSize.width())
-        .height(decodedSize.height())
-        .videoPlaybackFacts(
-            Optional.of(
-                VideoPlaybackFactsFixture.sdrH264FactsBuilder()
-                    .streamIndex(0)
-                    .frameRateRule(VideoPlaybackFactsFixture.declaredRateRule(new Fraction(24, 1)))
-                    .videoProperties(
-                        Optional.of(
-                            VideoPlaybackFactsFixture.h264HighPropertiesBuilder()
-                                .codecLevel(OptionalInt.of(51))
-                                .build()))
-                    .build()));
-  }
-
-  // A player that plays H.264 up to 1920×1080.
-  private static ClientCapabilityDeclaration landscapeHdDeclaration() {
-    return defaultDeclarationBuilder()
-        .video(List.of(h264EntryBuilder().maxWidth(1920).maxHeight(1080).build()))
-        .build();
-  }
-
   // ADR 0050: outside Original, the server copies the video only when the source fits every one
   // of the viewer's limits.
   @Test
@@ -3950,10 +3894,6 @@ class StreamSessionServiceTest {
             .options(autoOptions().maxWidth(1919).maxBitrate(4_000_000).build())
             .sourceBitrate(0L)
             .build());
-  }
-
-  private static StreamingOptions.StreamingOptionsBuilder autoOptions() {
-    return StreamingOptions.builder().quality(VideoQuality.AUTO);
   }
 
   @Builder
@@ -4631,93 +4571,11 @@ class StreamSessionServiceTest {
         .contains(",SUPPLEMENTAL-CODECS=\"dvh1.08.06/db1p\"");
   }
 
-  // The HDR10 source below with a profile 8.1 record at level 6.
-  private static MediaProbe profile81HevcProbe() {
-    return hevcMain10Probe(
-        new VideoDynamicRange(
-            CompatibleBase.PQ,
-            Presence.ABSENT,
-            new DolbyVision.Present(
-                Optional.of(
-                    DolbyVisionConfiguration.builder()
-                        .profile(OptionalInt.of(8))
-                        .level(OptionalInt.of(6))
-                        .baseLayerCompatibilityId(OptionalInt.of(1))
-                        .baseLayer(true)
-                        .rpu(true)
-                        .build()),
-                Presence.PRESENT)));
-  }
-
-  // HEVC with a PQ base and Dolby Vision profile 8.1 beside H.264, and stereo AAC.
-  private static ClientCapabilityDeclaration profile81Declaration() {
-    return declarationBuilderFor(H264)
-        .video(
-            List.of(
-                h264EntryBuilder().build(),
-                hevcEntryBuilder()
-                    .compatibleBases(List.of(CompatibleBase.SDR, CompatibleBase.PQ))
-                    .dolbyVisionProfiles(
-                        List.of(
-                            DolbyVisionProfileCapability.builder()
-                                .profile(DolbyVisionProfile.PROFILE_8_1)
-                                .maxLevel(6)
-                                .build()))
-                    .build()))
-        .build();
-  }
-
-  // HEVC with a PQ base beside H.264, and stereo AAC.
-  private static ClientCapabilityDeclaration pqDeclaration() {
-    return declarationBuilderFor(H264)
-        .video(
-            List.of(
-                h264EntryBuilder().build(),
-                hevcEntryBuilder()
-                    .compatibleBases(List.of(CompatibleBase.SDR, CompatibleBase.PQ))
-                    .build()))
-        .build();
-  }
-
-  // A 3840x1920 HEVC source at 49 Mb/s whose keyframes open every interval, beside a copyable
-  // stereo AAC track, and an HEVC entry listing only Main 10: no encode forces Main 10, so the
-  // entry takes an HEVC copy whose probe names no codec profile, but no encode.
-  private static ClientCapabilityDeclaration.ClientCapabilityDeclarationBuilder
-      hevcMain10OnlyDeclarationBuilder() {
-    return defaultDeclarationBuilder()
-        .video(
-            List.of(
-                hevcEntryBuilder()
-                    .codecProfiles(
-                        List.of(
-                            VideoCodecProfileCapability.builder()
-                                .profile(VideoCodecProfile.HEVC_MAIN_10)
-                                .maxLevel(51)
-                                .build()))
-                    .build()));
-  }
-
   // An HEVC entry that applies only to direct play, so no HLS copy or encode fits it.
   private static ClientCapabilityDeclaration directPlayOnlyHevcDeclaration() {
     return defaultDeclarationBuilder()
         .video(List.of(hevcEntryBuilder().hls(false).build()))
         .build();
-  }
-
-  private static MediaProbe.MediaProbeBuilder wideUhdHevcProbe() {
-    return defaultProbeBuilder()
-        .videoCodec("hevc")
-        .width(3840)
-        .height(1920)
-        .bitrate(49_000_000L)
-        .videoPlaybackFacts(
-            Optional.of(
-                VideoPlaybackFactsFixture.sdrH264FactsBuilder()
-                    .streamIndex(0)
-                    .codecFamily(Optional.of(ProbedCodecFamily.HEVC))
-                    .codecString(Optional.of("hvc1.1.6.L150.90"))
-                    .frameRateRule(VideoPlaybackFactsFixture.declaredRateRule(new Fraction(24, 1)))
-                    .build()));
   }
 
   private Outcome<StreamSession, CreateStreamSessionRejection> createSessionDeclaring(
@@ -6612,26 +6470,6 @@ class StreamSessionServiceTest {
 
     assertThat(rejectionOf(outcome)).isEqualTo(refusalFromTheStart);
     assertThat(transcodeExecutor.getStartedRequests()).isEmpty();
-  }
-
-  private static MediaProbe.MediaProbeBuilder probeWithAudioEnd(Optional<Duration> end) {
-    return defaultProbeBuilder()
-        .duration(Duration.ofSeconds(26))
-        .keyframes(keyframesAtMillis(0, 6_500, 13_000, 19_500))
-        .streams(
-            List.of(
-                ProbeFixture.videoStreamBuilder(defaultProbeBuilder().build())
-                    .endTime(Optional.of(Duration.ofSeconds(26)))
-                    .build(),
-                StreamInfo.builder()
-                    .index(1)
-                    .codecType("audio")
-                    .codec(Optional.of("aac"))
-                    .codecString(Optional.of("mp4a.40.2"))
-                    .channels(OptionalInt.of(2))
-                    .sampleRate(OptionalInt.of(48_000))
-                    .endTime(end)
-                    .build()));
   }
 
   // A copy's segment opens at its keyframe, so a position before the keyframe that opens segment 1

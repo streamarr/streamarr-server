@@ -37,6 +37,7 @@ import java.util.List;
 import java.util.Optional;
 import java.util.OptionalDouble;
 import java.util.UUID;
+import java.util.stream.Stream;
 
 public final class StreamSessionFixture {
 
@@ -169,6 +170,20 @@ public final class StreamSessionFixture {
   /** Auto quality without viewer limits. */
   public static StreamingOptions defaultOptions() {
     return StreamingOptions.builder().quality(VideoQuality.AUTO).build();
+  }
+
+  /** Auto quality, to which a test adds the viewer's limits. */
+  public static StreamingOptions.StreamingOptionsBuilder autoOptions() {
+    return StreamingOptions.builder().quality(VideoQuality.AUTO);
+  }
+
+  /** Viewer's limits below the two pixels in either direction that an encode needs. */
+  public static Stream<StreamingOptions> viewerMaximumsThatLeaveNoPicture() {
+    return Stream.of(VideoQuality.AUTO, VideoQuality.FULL_HD_1080P)
+        .flatMap(quality ->
+            Stream.of(
+                StreamingOptions.builder().quality(quality).maxHeight(1).build(),
+                StreamingOptions.builder().quality(quality).maxWidth(1).build()));
   }
 
   public static CreateStreamSessionCommand createStreamSessionCommand(
