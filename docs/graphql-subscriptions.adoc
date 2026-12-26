@@ -503,6 +503,7 @@ Two fields follow the lists on a Profile's page, each for the one Profile that `
 
 * `profileManagerChanged` follows `profileManagers`.
 A change arrives when an invitation is accepted, when a manager stops managing the Profile or is removed, when a ServerAdmin grants or removes management, and when a manager's Account is deleted.
+A change arrives for the new manager when a ServerAdmin transfers the Profile to another Household, and when the Profile's own Account is deleted and the Profile kept.
 A change also arrives for the Account whose own Personal Profile it is, when that Profile gains its first restriction or loses its last one, when an Account is connected to it, and when its Account is deleted and the Profile kept.
 * `managerInvitationChanged` follows `pendingManagerInvitationsForProfile`.
 A change arrives when an invitation is sent, accepted, declined, canceled, replaced or withdrawn by the server.
@@ -521,9 +522,13 @@ A Profile that does not exist gets the same answer, so the answer never says whi
 The server decides again before it delivers each change.
 A subscriber who no longer manages the Profile receives nothing more, not even the change that removed them.
 The operation stays open and carries no error.
-A removed manager learns of the removal from their own Notification.
-When they manage the Profile again, the operation delivers changes again, and the first one is their own `ProfileManagerEdge`.
-They missed the changes in between, so the client then runs the queries again.
+A manager whom somebody else removes learns of it from their own Notification.
+An Account that stops managing its own Personal Profile because the Profile was restricted gets no Notification.
+
+When a subscriber manages the Profile again, both operations deliver changes again, and `profileManagerChanged` delivers the subscriber's own `ProfileManagerEdge`, whose `node.reader` is true.
+They missed the changes in between, so the client then runs both queries again.
+A disabled Account that is enabled again gets no such edge, and neither does a ServerAdmin who loses the role and gets it back.
+Their open lists lack what they missed until the client queries again, at the latest when the access token expires and the client connects again.
 
 === What does not arrive
 
@@ -535,8 +540,11 @@ A ServerAdmin reads such an invitation as invalidated and receives a `RemovedFro
 An invitation that expires does not arrive for anyone.
 The query stops listing it at its `expiresAt`, and the client takes it out of an open list at that time.
 
-A manager's new display name does not arrive.
+A new name does not arrive: neither a manager's or an inviter's display name nor the Profile's name.
 Neither does the deletion of the Profile, because nobody may read a deleted Profile's managers.
+Neither does a change to the subscriber's own rights.
+An invitation that the server invalidated because of the Account it names waits to the managers but not to a ServerAdmin, so a manager who gains or loses the ServerAdmin role sees it leave or enter the list with their next query.
+A manager who becomes a ServerAdmin receives the changes that only ServerAdmins receive once they subscribe again.
 
 === Building current state
 

@@ -125,15 +125,20 @@ extend type Subscription {
     """
     Who manages the Profile, as profileManagers lists them, after each committed change on any
     server instance: an accepted invitation, a manager who stops managing it or is removed, a
-    grant or a removal by a ServerAdmin, an Account that is deleted, and the Account whose own
-    Personal Profile it is once that Profile gains or loses its restrictions or its Account.
+    grant or a removal by a ServerAdmin, an Account that is deleted, the new manager that a transfer
+    of the Profile or the deletion of its Account names, and the Account whose own Personal Profile
+    it is once that Profile gains or loses its restrictions or its Account.
 
     The same access as profileManagers: the Profile's managers and ServerAdmins. Everyone else gets
     FORBIDDEN when the field opens, a HouseholdAdmin who only supervises the Profile, a
     device-bound session, a disabled Account and a Profile that does not exist among them. The
     server decides again before it delivers each change. An Account that may no longer read the list
     receives nothing more, the change that ended its access included. The operation stays open
-    without an error, and delivers changes again once the Account may read the list.
+    without an error, and delivers changes again once the Account may read the list. It does not
+    deliver what the Account missed, so run the query again once an edge arrives whose reader is
+    true: the Account manages the Profile again. An Account that was disabled for a while, or was
+    not a ServerAdmin for a while, gets no such edge, and its list is current again after its next
+    query.
 
     To show current state, subscribe first, then query profileManagers. Put a ProfileManagerEdge
     where its orderKey belongs among the list's edges, in place of the edge with the same
@@ -144,7 +149,10 @@ extend type Subscription {
     manager's new display name does not arrive here. A change that could not be read arrives as null
     with an error and never means that a manager is gone: keep the list and run the query again.
     """
-    profileManagerChanged(profileId: ID!): ProfileManagerChange
+    profileManagerChanged(
+        "The Profile whose managers to follow."
+        profileId: ID!
+    ): ProfileManagerChange
     """
     The invitations that wait to manage the Profile, as pendingManagerInvitationsForProfile lists
     them, after each committed change on any server instance: an invitation that is sent, accepted,
@@ -163,10 +171,13 @@ extend type Subscription {
     ManagerInvitationEdge where its orderKey belongs among the list's edges. RemovedFromList says
     that the invitation no longer waits, so take it out of the list. Whether it was accepted shows
     in profileManagerChanged, which delivers the new manager. The server reads the invitation when
-    it delivers the change. A change that could not be read arrives as null with an error and never
+    it delivers the change. A new name of the Profile or of the inviter does not arrive here. A change that could not be read arrives as null with an error and never
     means that an invitation is gone: keep the list and run the query again.
     """
-    managerInvitationChanged(profileId: ID!): ManagerInvitationChange
+    managerInvitationChanged(
+        "The Profile whose waiting invitations to follow."
+        profileId: ID!
+    ): ManagerInvitationChange
 }
 
 "A committed change of who manages a Profile."
