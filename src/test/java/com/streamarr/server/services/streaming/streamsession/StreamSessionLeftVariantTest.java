@@ -27,7 +27,6 @@ import static com.streamarr.server.fixtures.WorkerVerifiedEncoderFixture.libx265
 import static com.streamarr.server.support.OutcomeTestSupport.accepted;
 import static com.streamarr.server.support.OutcomeTestSupport.rejectionOf;
 import static org.assertj.core.api.Assertions.assertThat;
-import static org.assertj.core.api.SoftAssertions.assertSoftly;
 
 import com.streamarr.server.domain.media.MediaFile;
 import com.streamarr.server.domain.streaming.ClientCapabilityDeclaration;
@@ -50,7 +49,6 @@ import com.streamarr.server.domain.streaming.VideoRange;
 import com.streamarr.server.domain.streaming.WorkerVerifiedEncoder;
 import com.streamarr.server.fakes.FakeMediaFileContainerInfoRepository;
 import com.streamarr.server.fakes.FakeRuntimeStreamSessionRegistry;
-import com.streamarr.server.fakes.FakeSegmentStore;
 import com.streamarr.server.fakes.FakeTranscodeExecutor;
 import com.streamarr.server.fixtures.ProbeFixture;
 import com.streamarr.server.services.mutation.Outcome;
@@ -58,20 +56,14 @@ import com.streamarr.server.services.streaming.CreateStreamSessionCommand;
 import com.streamarr.server.services.streaming.CreateStreamSessionRejection;
 import com.streamarr.server.services.streaming.VariantRequirements;
 import com.streamarr.server.services.streaming.decision.SoftwareContinuation;
-import com.streamarr.server.services.streaming.delivery.SegmentDelivery;
-import com.streamarr.server.services.streaming.delivery.SegmentDeliveryCoordinator;
+import com.streamarr.server.services.streaming.streamsession.HeldSwitches.HeldSwitch;
 import java.time.Duration;
-import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 import java.util.OptionalDouble;
 import java.util.Set;
 import java.util.UUID;
-import java.util.concurrent.CompletableFuture;
-import java.util.concurrent.CountDownLatch;
-import java.util.concurrent.TimeUnit;
-import java.util.stream.Stream;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Tag;
@@ -93,17 +85,12 @@ class StreamSessionLeftVariantTest {
   private final StreamSessionService service = rig.service();
   private final FakeMediaFileContainerInfoRepository probeResults = rig.probeResults();
   private final FakeTranscodeExecutor transcodeExecutor = rig.transcodeExecutor();
-  private final FakeSegmentStore segmentStore = rig.segmentStore();
   private final FakeRuntimeStreamSessionRegistry runtimeRegistry = rig.runtimeRegistry();
-  private final List<HeldSwitch> heldSwitches = new ArrayList<>();
-  private SegmentDeliveryCoordinator coordinator = rig.coordinator();
+  private final HeldSwitches heldSwitches = new HeldSwitches();
 
-  // Runs after a failed test too. A switch that cannot finish does not keep the next one held.
   @AfterEach
   void finishTheHeldSwitches() {
-    assertSoftly(softly ->
-        heldSwitches.forEach(
-            held -> softly.assertThatCode(held::finish).doesNotThrowAnyException()));
+    heldSwitches.finish();
   }
 
   @Test
@@ -811,85 +798,13 @@ class StreamSessionLeftVariantTest {
     transcodeExecutor.limitJobSlots(H264_WORKER, 1);
   }
 
-  // The player plays 480p, then asks for 1080p. The session keeps 480p as its left variant while
-  // that request finds no segment. The switch finishes after the test.
   private HeldSwitch switchTo1080p(StreamSession session) {
-    upload(session, "480p", "480p/segment0.m4s");
-    assertThat(coordinator.deliver(session.getRegistration(), "480p", "480p/segment0.m4s"))
-        .isInstanceOf(SegmentDelivery.Ready.class);
-    var switching = new HeldSwitch(session);
-    heldSwitches.add(switching);
-    switching.awaitTheMiss();
-    assertThat(switching.runningVariants()).containsExactly("480p", "1080p");
-    return switching;
-  }
-
-  // Holds the request for 1080p right after it finds no segment. It holds no session mutex there,
-  // so a stop can always take that mutex.
-  private final class HeldSwitch {
-
-    private final StreamSession session;
-    private final CountDownLatch missed = new CountDownLatch(1);
-    private final CountDownLatch release = new CountDownLatch(1);
-    private final CompletableFuture<SegmentDelivery> delivery;
-
-    private HeldSwitch(StreamSession session) {
-      this.session = session;
-      segmentStore.afterNextMiss(this::hold);
-      delivery =
-          CompletableFuture.supplyAsync(
-              () -> coordinator.deliver(session.getRegistration(), "1080p", "1080p/segment1.m4s"),
-              Thread::startVirtualThread);
-    }
-
-    private void hold() {
-      missed.countDown();
-      awaitWithinBound(release);
-    }
-
-    private void awaitTheMiss() {
-      awaitWithinBound(missed);
-    }
-
-    private List<String> runningVariants() {
-      return Stream.of("480p", "1080p")
-          .filter(label -> transcodeExecutor.isRunning(session.getRegistration(), label))
-          .toList();
-    }
-
-    private void finish() {
-      try {
-        upload(session, "1080p", "1080p/segment1.m4s");
-      } finally {
-        release.countDown();
-      }
-
-      assertThat(delivery)
-          .succeedsWithin(Duration.ofSeconds(5))
-          .isInstanceOf(SegmentDelivery.Ready.class);
-    }
-  }
-
-  private static void awaitWithinBound(CountDownLatch latch) {
-    try {
-      assertThat(latch.await(30, TimeUnit.SECONDS)).isTrue();
-    } catch (InterruptedException e) {
-      Thread.currentThread().interrupt();
-      throw new AssertionError("Interrupted while a segment request was held", e);
-    }
-  }
-
-  // Stores the segment, then wakes the requests held on its variant, as a worker's upload does.
-  private void upload(StreamSession session, String variantLabel, String segmentName) {
-    segmentStore.addSegment(session.getRegistration(), segmentName, new byte[] {1});
-    transcodeExecutor.heldSegmentRequests().wakeVariant(session.getRegistration(), variantLabel);
+    return heldSwitches.switchTo1080p(rig, session);
   }
 
   private StreamSessionService serviceWith(
       FakeTranscodeExecutor executor, FakeRuntimeStreamSessionRegistry registry) {
-    var second = rig.toBuilder().transcodeExecutor(executor).runtimeRegistry(registry).build();
-    coordinator = second.coordinator();
-    return second.service();
+    return rig.toBuilder().transcodeExecutor(executor).runtimeRegistry(registry).build().service();
   }
 
   private MediaFile seedMediaFile() {

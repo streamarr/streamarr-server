@@ -15,14 +15,22 @@ import static com.streamarr.server.fixtures.ClientCapabilityDeclarationFixture.d
 import static com.streamarr.server.fixtures.ClientCapabilityDeclarationFixture.directPlayDeclarationBuilder;
 import static com.streamarr.server.fixtures.ClientCapabilityDeclarationFixture.h264EntryBuilder;
 import static com.streamarr.server.fixtures.ClientCapabilityDeclarationFixture.hevcEntryBuilder;
-import static com.streamarr.server.fixtures.PlaybackLanguagePreferencesFixture.noLanguagePreferences;
-import static com.streamarr.server.fixtures.PlaybackProbeServiceFixture.playbackProbeServiceBuilder;
+import static com.streamarr.server.fixtures.ClientCapabilityDeclarationFixture.hevcMain10OnlyDeclarationBuilder;
+import static com.streamarr.server.fixtures.ClientCapabilityDeclarationFixture.landscapeHdDeclaration;
+import static com.streamarr.server.fixtures.ClientCapabilityDeclarationFixture.pqDeclaration;
+import static com.streamarr.server.fixtures.ClientCapabilityDeclarationFixture.profile81Declaration;
 import static com.streamarr.server.fixtures.ProbeFixture.directPlayableProbeBuilder;
 import static com.streamarr.server.fixtures.ProbeFixture.directPlayableProbeWithAudioIn;
 import static com.streamarr.server.fixtures.ProbeFixture.encodedSourceProbeBuilder;
 import static com.streamarr.server.fixtures.ProbeFixture.hdr10HevcProbe;
 import static com.streamarr.server.fixtures.ProbeFixture.hevcMain10Probe;
+import static com.streamarr.server.fixtures.ProbeFixture.keyframesAtMillis;
+import static com.streamarr.server.fixtures.ProbeFixture.probeVersion5At24;
+import static com.streamarr.server.fixtures.ProbeFixture.probeWithAudioEnd;
+import static com.streamarr.server.fixtures.ProbeFixture.profile81HevcProbe;
+import static com.streamarr.server.fixtures.ProbeFixture.wideUhdHevcProbe;
 import static com.streamarr.server.fixtures.Registrations.reg;
+import static com.streamarr.server.fixtures.StreamSessionFixture.autoOptions;
 import static com.streamarr.server.fixtures.StreamSessionFixture.copyLadderSessionBuilder;
 import static com.streamarr.server.fixtures.StreamSessionFixture.createStreamSessionCommand;
 import static com.streamarr.server.fixtures.StreamSessionFixture.createStreamSessionCommandBuilder;
@@ -35,14 +43,16 @@ import static com.streamarr.server.fixtures.StreamSessionFixture.directPlaySessi
 import static com.streamarr.server.fixtures.StreamSessionFixture.firstListedVariant;
 import static com.streamarr.server.fixtures.StreamSessionFixture.identityFor;
 import static com.streamarr.server.fixtures.StreamSessionFixture.newStreamSessionCommandBuilder;
-import static com.streamarr.server.fixtures.StreamSessionFixture.playbackRequest;
-import static com.streamarr.server.fixtures.StreamSessionServiceFixture.streamSessionServiceBuilder;
 import static com.streamarr.server.fixtures.WorkerVerifiedEncoderFixture.av1Nvenc;
 import static com.streamarr.server.fixtures.WorkerVerifiedEncoderFixture.h264Nvenc;
 import static com.streamarr.server.fixtures.WorkerVerifiedEncoderFixture.hevcNvenc;
 import static com.streamarr.server.fixtures.WorkerVerifiedEncoderFixture.libsvtav1;
 import static com.streamarr.server.fixtures.WorkerVerifiedEncoderFixture.libx264;
 import static com.streamarr.server.fixtures.WorkerVerifiedEncoderFixture.libx265;
+import static com.streamarr.server.services.streaming.streamsession.StreamSessionServiceRig.encodedSourceProbe;
+import static com.streamarr.server.services.streaming.streamsession.StreamSessionServiceRig.streamingProperties;
+import static com.streamarr.server.support.HlsPlaylistLines.averageBandwidths;
+import static com.streamarr.server.support.HlsPlaylistLines.extinfDurations;
 import static com.streamarr.server.support.HlsPlaylistLines.streamUrlQuery;
 import static com.streamarr.server.support.OutcomeTestSupport.accepted;
 import static com.streamarr.server.support.OutcomeTestSupport.rejectionOf;
@@ -50,7 +60,6 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.assertj.core.api.Assertions.catchThrowable;
 import static org.assertj.core.api.Assertions.tuple;
-import static org.assertj.core.api.SoftAssertions.assertSoftly;
 
 import com.streamarr.server.domain.ServerSettings;
 import com.streamarr.server.domain.language.Language;
@@ -76,10 +85,8 @@ import com.streamarr.server.domain.streaming.DecisionReason;
 import com.streamarr.server.domain.streaming.Deinterlace;
 import com.streamarr.server.domain.streaming.DeinterlaceOutput;
 import com.streamarr.server.domain.streaming.DolbyVision;
-import com.streamarr.server.domain.streaming.DolbyVisionConfiguration;
 import com.streamarr.server.domain.streaming.DolbyVisionOutput;
 import com.streamarr.server.domain.streaming.DolbyVisionProfile;
-import com.streamarr.server.domain.streaming.DolbyVisionProfileCapability;
 import com.streamarr.server.domain.streaming.EncodeCodecProfile;
 import com.streamarr.server.domain.streaming.EncodeFormat;
 import com.streamarr.server.domain.streaming.EncoderInventory;
@@ -113,7 +120,6 @@ import com.streamarr.server.domain.streaming.StreamMeasurementSource;
 import com.streamarr.server.domain.streaming.StreamMeasurements;
 import com.streamarr.server.domain.streaming.StreamSession;
 import com.streamarr.server.domain.streaming.StreamSessionRegistration;
-import com.streamarr.server.domain.streaming.StreamSessionSubtitles;
 import com.streamarr.server.domain.streaming.StreamingOptions;
 import com.streamarr.server.domain.streaming.TranscodeFailure;
 import com.streamarr.server.domain.streaming.TranscodeHandle;
@@ -134,7 +140,6 @@ import com.streamarr.server.domain.task.KeyframePacketScanPublication;
 import com.streamarr.server.domain.task.ProbePublication;
 import com.streamarr.server.exceptions.SessionNotFoundException;
 import com.streamarr.server.exceptions.TranscodeException;
-import com.streamarr.server.fakes.CapturingEventPublisher;
 import com.streamarr.server.fakes.FakeAuthorizationService;
 import com.streamarr.server.fakes.FakeLearnedStreamEndRepository;
 import com.streamarr.server.fakes.FakeMediaFileContainerInfoRepository;
@@ -149,7 +154,7 @@ import com.streamarr.server.fixtures.AuthenticatedIdentityFixture;
 import com.streamarr.server.fixtures.HardwareEncodedFamiliesAndExpectedEncode;
 import com.streamarr.server.fixtures.ProbeFixture;
 import com.streamarr.server.fixtures.StreamMeasurementFixture;
-import com.streamarr.server.fixtures.StreamingRigFixture;
+import com.streamarr.server.fixtures.StreamSessionFixture;
 import com.streamarr.server.fixtures.SubtitleProbeFixture;
 import com.streamarr.server.fixtures.UploadBudgetFixture;
 import com.streamarr.server.fixtures.VideoPlaybackFactsFixture;
@@ -160,14 +165,10 @@ import com.streamarr.server.services.mutation.Outcome;
 import com.streamarr.server.services.serversettings.ServerSettingsService;
 import com.streamarr.server.services.streaming.CreateStreamSessionCommand;
 import com.streamarr.server.services.streaming.CreateStreamSessionRejection;
-import com.streamarr.server.services.streaming.PlaybackLanguagePreferences;
 import com.streamarr.server.services.streaming.PlaybackSessionClose;
-import com.streamarr.server.services.streaming.RuntimeStreamSessionRegistry;
 import com.streamarr.server.services.streaming.VariantRequirements;
 import com.streamarr.server.services.streaming.WorkerVerifiedCodecFamilies;
-import com.streamarr.server.services.streaming.decision.QualityLadderService;
 import com.streamarr.server.services.streaming.decision.SoftwareContinuation;
-import com.streamarr.server.services.streaming.decision.TranscodeDecisionService;
 import com.streamarr.server.services.streaming.decision.WorkerVideoCopySupport;
 import com.streamarr.server.services.streaming.delivery.SegmentDelivery;
 import com.streamarr.server.services.streaming.delivery.SegmentDeliveryCoordinator;
@@ -186,8 +187,7 @@ import com.streamarr.server.services.streaming.playbacksession.StartPlaybackSess
 import com.streamarr.server.services.streaming.playbacksession.SwitchPlaybackAudioTrackCommand;
 import com.streamarr.server.services.streaming.playbacksession.SwitchedTrack;
 import com.streamarr.server.services.streaming.playlist.HlsPlaylistService;
-import com.streamarr.server.services.streaming.subtitle.SessionMediaChooser;
-import com.streamarr.server.support.BoundedTask;
+import com.streamarr.server.services.streaming.streamsession.HeldSwitches.HeldSwitch;
 import io.micrometer.core.instrument.Counter;
 import io.micrometer.core.instrument.Gauge;
 import io.micrometer.core.instrument.simple.SimpleMeterRegistry;
@@ -198,7 +198,6 @@ import java.nio.file.Path;
 import java.time.Duration;
 import java.time.Instant;
 import java.util.ArrayList;
-import java.util.Arrays;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
@@ -223,7 +222,6 @@ import java.util.stream.LongStream;
 import java.util.stream.Stream;
 import lombok.Builder;
 import org.junit.jupiter.api.AfterEach;
-import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Named;
 import org.junit.jupiter.api.Nested;
@@ -256,26 +254,26 @@ class StreamSessionServiceTest {
   private static final ExecutionTargetId H264_WORKER = new ExecutionTargetId("h264-worker");
   private static final ExecutionTargetId NVENC_WORKER = new ExecutionTargetId("nvenc-worker");
 
-  private FakeMediaFileRepository mediaFileRepository;
-  private FakeTranscodeExecutor transcodeExecutor;
-  private FakeSegmentStore segmentStore;
-  private FakeMediaFileContainerInfoRepository probeResults;
-  private CapturingEventPublisher probeEvents;
-  private FakeLearnedStreamEndRepository learnedStreamEnds;
-  private FakePlaybackAuthorityGate authorityGate;
-  private FakeRuntimeStreamSessionRegistry runtimeRegistry;
-  private StreamSessionService service;
-  private SegmentDeliveryCoordinator coordinator;
-  private ProducerLifecycleService producerLifecycle;
-  private MediaSegmentPublicationListener publications;
-  private ServerUploadBudget uploadBudget;
-  private SimpleMeterRegistry meters;
-  private PlaybackLanguagePreferences languagePreferences = noLanguagePreferences();
   private MutexFactory<StreamSessionRegistration> sessionMutex = new MutexFactory<>();
+  private StreamSessionServiceRig rig =
+      StreamSessionServiceRig.builder().sessionMutex(sessionMutex).build();
+  private final FakeMediaFileRepository mediaFileRepository = rig.mediaFiles();
+  private final FakeTranscodeExecutor transcodeExecutor = rig.transcodeExecutor();
+  private FakeSegmentStore segmentStore = rig.segmentStore();
+  private final FakeMediaFileContainerInfoRepository probeResults = rig.probeResults();
+  private final FakeLearnedStreamEndRepository learnedStreamEnds = rig.learnedStreamEnds();
+  private final FakePlaybackAuthorityGate authorityGate = rig.authorityGate();
+  private final ServerSettingsService serverSettings = rig.serverSettings();
+  private final SimpleMeterRegistry meters = rig.meters();
+  private FakeRuntimeStreamSessionRegistry runtimeRegistry = rig.runtimeRegistry();
+  private StreamSessionService service = rig.service();
+  private SegmentDeliveryCoordinator coordinator = rig.coordinator();
+  private ProducerLifecycleService producerLifecycle = rig.producerLifecycle();
+  private MediaSegmentPublicationListener publications = rig.mediaSegmentPublications();
+  private ServerUploadBudget uploadBudget = rig.uploadBudget();
   private final AuthenticatedIdentity serverAdmin =
       AuthenticatedIdentityFixture.accountScopedBuilder().build();
-  private ServerSettingsService serverSettings;
-  private final List<HeldSwitch> heldSwitches = new ArrayList<>();
+  private final HeldSwitches heldSwitches = new HeldSwitches();
 
   @Test
   @DisplayName("Should reject session creation when the media file has no persisted probe outcome")
@@ -803,16 +801,10 @@ class StreamSessionServiceTest {
 
   static Stream<Arguments> picturesWithoutArea() {
     var pictures =
-        List.of(
-            PictureSize.builder().width(0).height(0).build(),
-            PictureSize.builder().width(0).height(1080).build(),
-            PictureSize.builder().width(1920).height(0).build());
+        List.of(new PictureSize(0, 0), new PictureSize(0, 1080), new PictureSize(1920, 0));
     return Stream.of(VideoQuality.AUTO, VideoQuality.HIGH_720P)
         .flatMap(quality -> pictures.stream().map(picture -> Arguments.of(picture, quality)));
   }
-
-  @Builder
-  record PictureSize(int width, int height) {}
 
   @ParameterizedTest
   @CsvSource({"CHROMA_444, 1916", "CHROMA_422, 1914"})
@@ -958,13 +950,8 @@ class StreamSessionServiceTest {
     assertThat(service.getActiveSessionCount()).isZero();
   }
 
-  // The worker encodes no picture below two pixels in either direction.
   static Stream<StreamingOptions> viewerMaximumsThatLeaveNoPicture() {
-    return Stream.of(VideoQuality.AUTO, VideoQuality.FULL_HD_1080P)
-        .flatMap(quality ->
-            Stream.of(
-                StreamingOptions.builder().quality(quality).maxHeight(1).build(),
-                StreamingOptions.builder().quality(quality).maxWidth(1).build()));
+    return StreamSessionFixture.viewerMaximumsThatLeaveNoPicture();
   }
 
   @Test
@@ -2603,28 +2590,12 @@ class StreamSessionServiceTest {
       Optional<StreamMeasurements> streamMeasurements) {}
 
   private StreamSession createDtsSession(int sourceChannels, StreamingOptions options) {
-    return createDtsSession(defaultProbeBuilder().videoCodec("hevc"), sourceChannels, options);
+    return rig.createDtsSession(defaultProbeBuilder().videoCodec("hevc"), sourceChannels, options);
   }
 
-  // The declaration lists stereo AAC and 7.1 E-AC-3 but no DTS, so the session encodes the audio.
   private StreamSession createDtsSession(
       MediaProbe.MediaProbeBuilder probe, int sourceChannels, StreamingOptions options) {
-    probeResults.setDefaultOutcome(
-        ProbeFixture.completeProbe(
-            probe.audioCodec("dts").audioChannels(OptionalInt.of(sourceChannels)).build()));
-    var declaration =
-        defaultDeclarationBuilder()
-            .audio(
-                List.of(
-                    aacEntryBuilder().build(),
-                    audioEntryBuilder(AudioCodec.EAC3).maxChannels(8).build()))
-            .build();
-    return accepted(
-        service.createSession(
-            createStreamSessionCommandBuilder(seedMediaFile().getId(), UUID.randomUUID())
-                .options(options)
-                .capabilityDeclaration(declaration)
-                .build()));
+    return rig.createDtsSession(probe, sourceChannels, options);
   }
 
   // Each encoded variant's BANDWIDTH, keyed by the label that names its media playlist.
@@ -2634,14 +2605,6 @@ class StreamSessionServiceTest {
         .results()
         .collect(
             Collectors.toMap(match -> match.group(2), match -> Long.parseLong(match.group(1))));
-  }
-
-  private static List<Long> averageBandwidths(String playlist) {
-    return Pattern.compile("AVERAGE-BANDWIDTH=(\\d+)")
-        .matcher(playlist)
-        .results()
-        .map(match -> Long.parseLong(match.group(1)))
-        .toList();
   }
 
   @Test
@@ -3314,31 +3277,9 @@ class StreamSessionServiceTest {
         });
   }
 
-  private static KeyframeKnowledge keyframesAtMillis(long... presentationTimes) {
-    return new KeyframeKnowledge.Known(
-        KeyframePositions.builder()
-            .streamIndex(0)
-            .timeBaseNumerator(1)
-            .timeBaseDenominator(1_000)
-            .source(KeyframePositionSource.CONTAINER_INDEX)
-            .keyframes(
-                Arrays.stream(presentationTimes)
-                    .mapToObj(time -> new KeyframePosition(time, time))
-                    .toList())
-            .build());
-  }
-
   private static String mediaPlaylist(StreamSession session) {
     return new HlsPlaylistService(streamingProperties(), UploadBudgetFixture.OFF)
         .generateMediaPlaylist(session, StreamSession.defaultVariant(), "token");
-  }
-
-  private static List<String> extinfDurations(String playlist) {
-    return playlist
-        .lines()
-        .filter(line -> line.startsWith("#EXTINF:"))
-        .map(line -> line.substring("#EXTINF:".length(), line.indexOf(',')))
-        .toList();
   }
 
   @Nested
@@ -3649,99 +3590,30 @@ class StreamSessionServiceTest {
     }
   }
 
-  @BeforeEach
-  void setUp() {
-    mediaFileRepository = new FakeMediaFileRepository();
-    transcodeExecutor = new FakeTranscodeExecutor();
-    segmentStore = new FakeSegmentStore();
-    probeResults = new FakeMediaFileContainerInfoRepository();
-    probeResults.setDefaultProbe(
-        defaultProbeBuilder().framerate(OptionalDouble.of(23.976)).build());
-    probeEvents = new CapturingEventPublisher();
-    learnedStreamEnds = new FakeLearnedStreamEndRepository(probeResults);
-    authorityGate = new FakePlaybackAuthorityGate();
-    runtimeRegistry = new FakeRuntimeStreamSessionRegistry();
-    meters = new SimpleMeterRegistry();
-    serverSettings =
-        new ServerSettingsService(
-            new FakeAuthorizationService(serverAdmin), new FakeServerSettingsRepository(), _ -> {});
-    service = serviceWith(transcodeExecutor, runtimeRegistry);
-  }
-
-  // Runs after a failed test too. A switch that cannot finish does not keep the next one held.
   @AfterEach
   void finishTheHeldSwitches() {
-    assertSoftly(softly ->
-        heldSwitches.forEach(
-            held -> softly.assertThatCode(held::finish).doesNotThrowAnyException()));
+    heldSwitches.finish();
   }
 
-  private static StreamingProperties streamingProperties() {
-    return StreamingProperties.builder()
-        .targetSegmentDuration(Duration.ofSeconds(6))
-        .sessionTimeout(Duration.ofSeconds(60))
-        .build();
-  }
-
+  // From then on, the methods that call the rig use the second service.
   private StreamSessionService serviceWith(
-      FakeTranscodeExecutor executor, RuntimeStreamSessionRegistry registry) {
-    var properties = streamingProperties();
-    var rig =
-        StreamingRigFixture.streamingRigBuilder()
+      FakeTranscodeExecutor executor, FakeRuntimeStreamSessionRegistry registry) {
+    rig =
+        rig.toBuilder()
             .transcodeExecutor(executor)
             .segmentStore(segmentStore)
-            .properties(properties)
             .runtimeRegistry(registry)
-            .heldRequests(executor.heldSegmentRequests())
             .sessionMutex(sessionMutex)
             .build();
     coordinator = rig.coordinator();
-    producerLifecycle = rig.lifecycle();
+    producerLifecycle = rig.producerLifecycle();
     publications = rig.mediaSegmentPublications();
-    uploadBudget =
-        ServerUploadBudget.builder()
-            .serverSettings(serverSettings)
-            .runtimeRegistry(registry)
-            .producerLifecycle(rig.lifecycle())
-            .otherInstances(Map::of)
-            .properties(properties)
-            .meterRegistry(meters)
-            .build();
-    return streamSessionServiceBuilder()
-        .uploadBudget(uploadBudget)
-        .mediaFileRepository(mediaFileRepository)
-        .connectedWorkers(executor)
-        .segmentStore(segmentStore)
-        .playbackProbeService(
-            playbackProbeServiceBuilder(probeResults)
-                .eventPublisher(probeEvents)
-                .learnedStreamEnds(learnedStreamEnds)
-                .build())
-        .transcodeDecisionService(new TranscodeDecisionService(properties, meters))
-        .qualityLadderService(new QualityLadderService())
-        .properties(properties)
-        .authorityGate(authorityGate)
-        .runtimeRegistry(registry)
-        .producerLifecycle(producerLifecycle)
-        .deliveryCoordinator(rig.coordinator())
-        .unservedSegments(rig.unservedSegments())
-        .meterRegistry(meters)
-        .serverSettings(serverSettings)
-        .sessionMedia(
-            new SessionMediaChooser(
-                (profileId, file) -> languagePreferences.languagePreferenceFor(profileId, file),
-                (_, _) -> StreamSessionSubtitles.none()))
-        .build();
+    uploadBudget = rig.uploadBudget();
+    return rig.service();
   }
 
   private double capacityRefusals(String cause) {
-    var counter =
-        meters.find("streamarr.streaming.capacity_refusals").tag("cause", cause).counter();
-    if (counter == null) {
-      return 0;
-    }
-
-    return counter.count();
+    return rig.capacityRefusals(cause);
   }
 
   private double missingEncoderSessions(String codecFamily) {
@@ -3944,31 +3816,6 @@ class StreamSessionServiceTest {
         .isEqualTo(TranscodeMode.VIDEO_TRANSCODE);
   }
 
-  // An 8-bit SDR H.264 High profile source at level 5.1 and 24 fps that probe version 5 described.
-  private static MediaProbe.MediaProbeBuilder probeVersion5At24(PictureSize decodedSize) {
-    return defaultProbeBuilder()
-        .width(decodedSize.width())
-        .height(decodedSize.height())
-        .videoPlaybackFacts(
-            Optional.of(
-                VideoPlaybackFactsFixture.sdrH264FactsBuilder()
-                    .streamIndex(0)
-                    .frameRateRule(VideoPlaybackFactsFixture.declaredRateRule(new Fraction(24, 1)))
-                    .videoProperties(
-                        Optional.of(
-                            VideoPlaybackFactsFixture.h264HighPropertiesBuilder()
-                                .codecLevel(OptionalInt.of(51))
-                                .build()))
-                    .build()));
-  }
-
-  // A player that plays H.264 up to 1920×1080.
-  private static ClientCapabilityDeclaration landscapeHdDeclaration() {
-    return defaultDeclarationBuilder()
-        .video(List.of(h264EntryBuilder().maxWidth(1920).maxHeight(1080).build()))
-        .build();
-  }
-
   // ADR 0050: outside Original, the server copies the video only when the source fits every one
   // of the viewer's limits.
   @Test
@@ -4027,10 +3874,6 @@ class StreamSessionServiceTest {
             .options(autoOptions().maxWidth(1919).maxBitrate(4_000_000).build())
             .sourceBitrate(0L)
             .build());
-  }
-
-  private static StreamingOptions.StreamingOptionsBuilder autoOptions() {
-    return StreamingOptions.builder().quality(VideoQuality.AUTO);
   }
 
   @Builder
@@ -4708,72 +4551,6 @@ class StreamSessionServiceTest {
         .contains(",SUPPLEMENTAL-CODECS=\"dvh1.08.06/db1p\"");
   }
 
-  // The HDR10 source below with a profile 8.1 record at level 6.
-  private static MediaProbe profile81HevcProbe() {
-    return hevcMain10Probe(
-        new VideoDynamicRange(
-            CompatibleBase.PQ,
-            Presence.ABSENT,
-            new DolbyVision.Present(
-                Optional.of(
-                    DolbyVisionConfiguration.builder()
-                        .profile(OptionalInt.of(8))
-                        .level(OptionalInt.of(6))
-                        .baseLayerCompatibilityId(OptionalInt.of(1))
-                        .baseLayer(true)
-                        .rpu(true)
-                        .build()),
-                Presence.PRESENT)));
-  }
-
-  // HEVC with a PQ base and Dolby Vision profile 8.1 beside H.264, and stereo AAC.
-  private static ClientCapabilityDeclaration profile81Declaration() {
-    return declarationBuilderFor(H264)
-        .video(
-            List.of(
-                h264EntryBuilder().build(),
-                hevcEntryBuilder()
-                    .compatibleBases(List.of(CompatibleBase.SDR, CompatibleBase.PQ))
-                    .dolbyVisionProfiles(
-                        List.of(
-                            DolbyVisionProfileCapability.builder()
-                                .profile(DolbyVisionProfile.PROFILE_8_1)
-                                .maxLevel(6)
-                                .build()))
-                    .build()))
-        .build();
-  }
-
-  // HEVC with a PQ base beside H.264, and stereo AAC.
-  private static ClientCapabilityDeclaration pqDeclaration() {
-    return declarationBuilderFor(H264)
-        .video(
-            List.of(
-                h264EntryBuilder().build(),
-                hevcEntryBuilder()
-                    .compatibleBases(List.of(CompatibleBase.SDR, CompatibleBase.PQ))
-                    .build()))
-        .build();
-  }
-
-  // A 3840x1920 HEVC source at 49 Mb/s whose keyframes open every interval, beside a copyable
-  // stereo AAC track, and an HEVC entry listing only Main 10: no encode forces Main 10, so the
-  // entry takes an HEVC copy whose probe names no codec profile, but no encode.
-  private static ClientCapabilityDeclaration.ClientCapabilityDeclarationBuilder
-      hevcMain10OnlyDeclarationBuilder() {
-    return defaultDeclarationBuilder()
-        .video(
-            List.of(
-                hevcEntryBuilder()
-                    .codecProfiles(
-                        List.of(
-                            VideoCodecProfileCapability.builder()
-                                .profile(VideoCodecProfile.HEVC_MAIN_10)
-                                .maxLevel(51)
-                                .build()))
-                    .build()));
-  }
-
   // An HEVC entry that applies only to direct play, so no HLS copy or encode fits it.
   private static ClientCapabilityDeclaration directPlayOnlyHevcDeclaration() {
     return defaultDeclarationBuilder()
@@ -4781,29 +4558,9 @@ class StreamSessionServiceTest {
         .build();
   }
 
-  private static MediaProbe.MediaProbeBuilder wideUhdHevcProbe() {
-    return defaultProbeBuilder()
-        .videoCodec("hevc")
-        .width(3840)
-        .height(1920)
-        .bitrate(49_000_000L)
-        .videoPlaybackFacts(
-            Optional.of(
-                VideoPlaybackFactsFixture.sdrH264FactsBuilder()
-                    .streamIndex(0)
-                    .codecFamily(Optional.of(ProbedCodecFamily.HEVC))
-                    .codecString(Optional.of("hvc1.1.6.L150.90"))
-                    .frameRateRule(VideoPlaybackFactsFixture.declaredRateRule(new Fraction(24, 1)))
-                    .build()));
-  }
-
   private Outcome<StreamSession, CreateStreamSessionRejection> createSessionDeclaring(
       ClientCapabilityDeclaration declaration, StreamingOptions options) {
-    return service.createSession(
-        createStreamSessionCommandBuilder(seedMediaFile().getId(), UUID.randomUUID())
-            .options(options)
-            .capabilityDeclaration(declaration)
-            .build());
+    return rig.createSessionDeclaring(declaration, options);
   }
 
   @Test
@@ -4832,14 +4589,7 @@ class StreamSessionServiceTest {
 
   private PlaybackFormatAttempt startPlayback(
       VideoQuality quality, ClientCapabilityDeclaration declaration) {
-    var result =
-        logicalPlayback()
-            .start(
-                logicalStart()
-                    .options(StreamingOptions.builder().quality(quality).build())
-                    .capabilityDeclaration(declaration)
-                    .build());
-    return accepted(result).currentFormatAttempt();
+    return rig.startPlayback(quality, declaration);
   }
 
   // An 8-bit SDR H.264 High profile source at 3840×2160 and 60 fps that probe version 5 described.
@@ -5446,54 +5196,28 @@ class StreamSessionServiceTest {
   }
 
   private PlaybackSessionService logicalPlayback() {
-    return PlaybackSessionService.builder()
-        .eventPublisher(_ -> {})
-        .streamingService(service)
-        .authorityGate(authorityGate)
-        .executor(Runnable::run)
-        .maximumFormatAttempts(2)
-        .build();
+    return rig.logicalPlayback();
   }
 
   private StartPlaybackSessionCommand.StartPlaybackSessionCommandBuilder logicalStart() {
-    return StartPlaybackSessionCommand.builder()
-        .playbackSessionId(UUID.randomUUID())
-        .mediaFileId(seedMediaFile().getId())
-        .identity(identityFor(defaultPlaybackAuthorityBuilder().build()))
-        .options(defaultOptions())
-        .capabilityDeclaration(defaultDeclarationBuilder().build())
-        .networkRoute(NetworkRoute.INTERNET);
+    return rig.logicalStart();
   }
 
   private MediaFile seedMediaFile() {
-    var file =
-        MediaFile.builder()
-            .filepathUri("file:///media/movies/test.mkv")
-            .filename("test.mkv")
-            .status(MediaFileStatus.MATCHED)
-            .size(1_000_000L)
-            .build();
-    return mediaFileRepository.save(file);
+    return rig.seedMediaFile();
   }
 
   private StreamSession createSession(UUID mediaFileId, UUID profileId, StreamingOptions options) {
-    return accepted(
-        service.createSession(createStreamSessionCommand(mediaFileId, profileId, options)));
+    return rig.createSession(mediaFileId, profileId, options);
   }
 
   private StreamSession createSession(UUID mediaFileId, ClientCapabilityDeclaration declaration) {
-    return accepted(
-        service.createSession(
-            createStreamSessionCommandBuilder(mediaFileId, UUID.randomUUID())
-                .capabilityDeclaration(declaration)
-                .build()));
+    return rig.createSession(mediaFileId, declaration);
   }
 
   private CreateStreamSessionCommand createCommandDeclaring(
       ClientCapabilityDeclaration declaration) {
-    return createStreamSessionCommandBuilder(seedMediaFile().getId(), UUID.randomUUID())
-        .capabilityDeclaration(declaration)
-        .build();
+    return rig.createCommandDeclaring(declaration);
   }
 
   // A 29.97 fps H.264 outcome that meets the copy rule apart from its field order.
@@ -5517,7 +5241,7 @@ class StreamSessionServiceTest {
   }
 
   private Optional<StreamSession> accessSession(StreamSession session) {
-    return service.accessSession(playbackRequest(session)).granted();
+    return rig.accessSession(session);
   }
 
   @Test
@@ -6703,26 +6427,6 @@ class StreamSessionServiceTest {
 
     assertThat(rejectionOf(outcome)).isEqualTo(refusalFromTheStart);
     assertThat(transcodeExecutor.getStartedRequests()).isEmpty();
-  }
-
-  private static MediaProbe.MediaProbeBuilder probeWithAudioEnd(Optional<Duration> end) {
-    return defaultProbeBuilder()
-        .duration(Duration.ofSeconds(26))
-        .keyframes(keyframesAtMillis(0, 6_500, 13_000, 19_500))
-        .streams(
-            List.of(
-                ProbeFixture.videoStreamBuilder(defaultProbeBuilder().build())
-                    .endTime(Optional.of(Duration.ofSeconds(26)))
-                    .build(),
-                StreamInfo.builder()
-                    .index(1)
-                    .codecType("audio")
-                    .codec(Optional.of("aac"))
-                    .codecString(Optional.of("mp4a.40.2"))
-                    .channels(OptionalInt.of(2))
-                    .sampleRate(OptionalInt.of(48_000))
-                    .endTime(end)
-                    .build()));
   }
 
   // A copy's segment opens at its keyframe, so a position before the keyframe that opens segment 1
@@ -9942,13 +9646,8 @@ class StreamSessionServiceTest {
     assertThat(listedVariants(session)).containsExactly("360p/stream.m3u8");
   }
 
-  // A fixed-quality encode that its client reached over the local network: it takes a worker job
-  // slot and does not count against the upload budget.
   private CreateStreamSessionCommand localNetworkEncode() {
-    return createStreamSessionCommandBuilder(seedMediaFile().getId(), UUID.randomUUID())
-        .options(StreamingOptions.builder().quality(VideoQuality.HIGH_720P).build())
-        .networkRoute(NetworkRoute.LOCAL_NETWORK)
-        .build();
+    return rig.localNetworkEncode();
   }
 
   @Test
@@ -10052,13 +9751,6 @@ class StreamSessionServiceTest {
         .build();
   }
 
-  // A 1080p HEVC source that the H.264 client cannot play, so Auto encodes it. Its playlist lists
-  // 480p (1.625 Mb/s with audio) first, then 1080p (5.125 Mb/s), 720p (3.125 Mb/s) and 360p
-  // (0.925 Mb/s) (ADR 0008).
-  private static MediaProbe encodedSourceProbe() {
-    return defaultProbeBuilder().videoCodec("hevc").build();
-  }
-
   // Its client reached the server over the local network, so the budget leaves its playlist whole.
   private StreamSession createLocalNetworkSession() {
     return accepted(
@@ -10069,39 +9761,15 @@ class StreamSessionServiceTest {
   }
 
   private StreamSession createEncodeSession() {
-    probeResults.setDefaultProbe(encodedSourceProbe());
-    return createSession(seedMediaFile().getId(), UUID.randomUUID(), defaultOptions());
+    return rig.createEncodeSession();
   }
 
-  // A copy that counts at its 5 Mb/s average once the upload budget is on, and an Auto encode whose
-  // player plays its first-listed 480p.
   private StreamSession playFirstListedEncodeBesideAnActiveCopy() {
-    createSession(seedMediaFile().getId(), UUID.randomUUID(), defaultOptions());
-    var session = createEncodeSession();
-    segmentStore.addSegment(session.getRegistration(), "480p/segment0.m4s", new byte[] {1});
-    assertThat(coordinator.deliver(session.getRegistration(), "480p", "480p/segment0.m4s"))
-        .isInstanceOf(SegmentDelivery.Ready.class);
-    return session;
+    return rig.playFirstListedEncodeBesideAnActiveCopy();
   }
 
-  // A request of a ladder variant whose job attempt started answers at once, and a request of one
-  // that did not start answers as unrecoverable.
   private void storeFirstSegmentsAsEachLadderVariantStarts() {
-    transcodeExecutor.afterEachStart(request -> {
-      if (request.variantLabel().equals(StreamSession.defaultVariant())) {
-        return;
-      }
-
-      var variant = request.variantLabel() + "/";
-      segmentStore.addSegment(request.registration(), variant + "init.mp4", new byte[] {1});
-      segmentStore.addSegment(
-          request.registration(),
-          variant + "segment" + request.startSequenceNumber() + ".m4s",
-          new byte[] {1});
-      transcodeExecutor
-          .heldSegmentRequests()
-          .wakeVariant(request.registration(), request.variantLabel());
-    });
+    rig.storeFirstSegmentsAsEachLadderVariantStarts();
   }
 
   private void storeAsEachVariantStarts(
@@ -10125,7 +9793,7 @@ class StreamSessionServiceTest {
   }
 
   private double withheldVariants() {
-    return meters.get("streamarr.streaming.upload_budget_withheld_variants").counter().count();
+    return rig.withheldVariants();
   }
 
   private static String codecsAttribute(String streamInf) {
@@ -10135,10 +9803,7 @@ class StreamSessionServiceTest {
   }
 
   private void setInternetUploadMegabitsPerSecond(int megabitsPerSecond) {
-    accepted(
-        serverSettings.changeUploadBudget(
-            AuthenticatedIdentityFixture.accountScopedBuilder().build(),
-            Optional.of(megabitsPerSecond)));
+    rig.setInternetUploadMegabitsPerSecond(megabitsPerSecond);
   }
 
   private void turnTheUploadBudgetOff() {
@@ -10148,12 +9813,7 @@ class StreamSessionServiceTest {
   }
 
   private List<String> listedVariants(StreamSession session) {
-    return new HlsPlaylistService(streamingProperties(), uploadBudget)
-        .generateMultivariantPlaylist(session, "t")
-        .lines()
-        .filter(line -> !line.startsWith("#"))
-        .map(line -> line.substring(0, line.indexOf('?')))
-        .toList();
+    return StreamSessionServiceRig.listedVariants(session, uploadBudget);
   }
 
   @ParameterizedTest(name = "{0}")
@@ -11232,101 +10892,21 @@ class StreamSessionServiceTest {
     return restart;
   }
 
-  // For a test that runs it during a registration, which holds another stream session's mutex.
   private Outcome<StreamSession, CreateStreamSessionRejection> createSessionOnAnotherThread(
       CreateStreamSessionCommand command) {
-    try (var start = BoundedTask.start(() -> service.createSession(command))) {
-      return start.await(Duration.ofSeconds(5));
-    } catch (Exception failure) {
-      throw new AssertionError("The other stream session's start failed", failure);
-    }
+    return rig.createSessionOnAnotherThread(command);
   }
 
-  // The player plays 480p, then asks for 1080p. The session keeps 480p as its left variant while
-  // that request finds no segment. The switch finishes after the test.
   private HeldSwitch switchTo1080p(StreamSession session) {
-    upload(session, "480p", "480p/segment0.m4s");
-    assertThat(coordinator.deliver(session.getRegistration(), "480p", "480p/segment0.m4s"))
-        .isInstanceOf(SegmentDelivery.Ready.class);
-    var switching = new HeldSwitch(session);
-    heldSwitches.add(switching);
-    switching.awaitTheMiss();
-    assertThat(switching.runningVariants()).containsExactly("480p", "1080p");
-    return switching;
+    return heldSwitches.switchTo1080p(rig, session);
   }
 
-  // Holds the request for 1080p right after it finds no segment. It holds no session mutex there,
-  // so a stop can always take that mutex.
-  private final class HeldSwitch {
-
-    private final StreamSession session;
-    private final CountDownLatch missed = new CountDownLatch(1);
-    private final CountDownLatch release = new CountDownLatch(1);
-    private final CompletableFuture<SegmentDelivery> delivery;
-
-    private HeldSwitch(StreamSession session) {
-      this.session = session;
-      segmentStore.afterNextMiss(this::hold);
-      delivery =
-          CompletableFuture.supplyAsync(
-              () -> coordinator.deliver(session.getRegistration(), "1080p", "1080p/segment1.m4s"),
-              Thread::startVirtualThread);
-    }
-
-    private void hold() {
-      missed.countDown();
-      awaitWithinBound(release);
-    }
-
-    private void awaitTheMiss() {
-      awaitWithinBound(missed);
-    }
-
-    private List<String> runningVariants() {
-      return Stream.of("480p", "1080p")
-          .filter(label -> transcodeExecutor.isRunning(session.getRegistration(), label))
-          .toList();
-    }
-
-    private void finish() {
-      try {
-        upload(session, "1080p", "1080p/segment1.m4s");
-      } finally {
-        release.countDown();
-      }
-
-      assertThat(delivery)
-          .succeedsWithin(Duration.ofSeconds(5))
-          .isInstanceOf(SegmentDelivery.Ready.class);
-    }
-  }
-
-  private static void awaitWithinBound(CountDownLatch latch) {
-    try {
-      assertThat(latch.await(30, TimeUnit.SECONDS)).isTrue();
-    } catch (InterruptedException e) {
-      Thread.currentThread().interrupt();
-      throw new AssertionError("Interrupted while a segment request was held", e);
-    }
-  }
-
-  // Stores the segment, then wakes the requests held on its variant, as a worker's upload does.
   private void upload(StreamSession session, String variantLabel, String segmentName) {
-    segmentStore.addSegment(session.getRegistration(), segmentName, new byte[] {1});
-    transcodeExecutor.heldSegmentRequests().wakeVariant(session.getRegistration(), variantLabel);
+    rig.upload(session, variantLabel, segmentName);
   }
 
-  // Stores the default variant's first segment and credits it to the running job attempt.
   private void publishFirstSegmentFromTheRunningAttempt(StreamSession session) {
-    segmentStore.addSegment(session.getRegistration(), "segment0.m4s", new byte[] {1});
-    publications.onMediaSegmentPublished(
-        MediaSegmentPublishedEvent.builder()
-            .registration(session.getRegistration())
-            .jobAttemptId(session.getHandle().orElseThrow().attemptId())
-            .variantLabel(StreamSession.defaultVariant())
-            .segmentIndex(0)
-            .executionTarget(ExecutionTargetId.LOCAL)
-            .build());
+    rig.publishFirstSegmentFromTheRunningAttempt(session);
   }
 
   // Fails once, looking up a stream session whose first job attempt the worker accepted. That job
