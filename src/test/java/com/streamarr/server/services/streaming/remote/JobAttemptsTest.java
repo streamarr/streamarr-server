@@ -26,7 +26,6 @@ import com.streamarr.transcode.v1.VariantJob;
 import com.streamarr.transcode.v1.VideoCodecFamily;
 import com.streamarr.transcode.v1.VideoEncodersChanged;
 import io.grpc.Status;
-import io.grpc.stub.StreamObserver;
 import java.time.Duration;
 import java.util.List;
 import java.util.Map;
@@ -34,7 +33,6 @@ import java.util.Optional;
 import java.util.UUID;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.CopyOnWriteArrayList;
-import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.ExecutionException;
 import java.util.concurrent.FutureTask;
 import java.util.concurrent.TimeUnit;
@@ -292,7 +290,7 @@ class JobAttemptsTest {
       WhileTheStopWaits event) throws Exception {
     var listener = InProcessListener.withDefaults();
     var sessions = listener.sessions();
-    var stream = new StreamParkedOnHoldBack();
+    var stream = new ParkedWorkerStream(EstablishWorkerSessionResponse::hasHoldBack);
     var worker = ReportingWorker.connect(listener, registration(), stream);
     var target = worker.executionTarget();
     var stopped = variantJob();
@@ -307,7 +305,7 @@ class JobAttemptsTest {
     try (var wake = sessions.heldSegmentRequests().nextWake(reg(stoppedStream), "720p");
         var holding = BoundedTask.start(() -> sessions.holdBack(target, Map.of()))) {
       try {
-        assertThat(stream.parked.await(BOUND.toSeconds(), TimeUnit.SECONDS)).isTrue();
+        stream.awaitParked(BOUND);
         startBlocked(stop);
         assertThat(wake.await(Duration.ZERO))
             .as("a request woke before the stop was sent")
@@ -316,7 +314,7 @@ class JobAttemptsTest {
             .isInstanceOf(JobDispatch.Refused.class);
         event.happen(worker);
       } finally {
-        stream.release.countDown();
+        stream.release();
       }
 
       holding.await(BOUND);
@@ -537,55 +535,6 @@ class JobAttemptsTest {
       var upload = worker.upload(worker.segmentOf(job, SegmentNames.mediaSegmentName(0)));
 
       assertThat(upload.isOk()).as("the publication stored the segment").isTrue();
-    }
-  }
-
-  // A worker stream whose hold-back write waits until the test releases it, so every later
-  // command waits for the stream too.
-  private static final class StreamParkedOnHoldBack
-      implements StreamObserver<EstablishWorkerSessionResponse> {
-    private final CountDownLatch parked = new CountDownLatch(1);
-    private final CountDownLatch release = new CountDownLatch(1);
-    private final List<EstablishWorkerSessionResponse> commands = new CopyOnWriteArrayList<>();
-
-    @Override
-    public void onNext(EstablishWorkerSessionResponse command) {
-      commands.add(command);
-      if (!command.hasHoldBack()) {
-        return;
-      }
-
-      parked.countDown();
-      try {
-        assertThat(release.await(15, TimeUnit.SECONDS)).isTrue();
-      } catch (InterruptedException _) {
-        Thread.currentThread().interrupt();
-      }
-    }
-
-    private List<String> variantCommands() {
-      return commands.stream()
-          .<String>mapMulti((command, names) -> {
-            if (command.hasStartVariant()) {
-              names.accept(
-                  "start " + fromProto(command.getStartVariant().getJob().getJobAttemptId()));
-            }
-
-            if (command.hasStopVariant()) {
-              names.accept("stop " + fromProto(command.getStopVariant().getJobAttemptId()));
-            }
-          })
-          .toList();
-    }
-
-    @Override
-    public void onError(Throwable failure) {
-      // The tests read only the commands that the server sends.
-    }
-
-    @Override
-    public void onCompleted() {
-      // The tests read only the commands that the server sends.
     }
   }
 }
