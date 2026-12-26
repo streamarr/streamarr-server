@@ -433,7 +433,7 @@ public class ProducerLifecycleService {
             .filter(_ -> runtimeRegistry.replace(encode.session()))
             .orElseThrow(() -> new SessionNotFoundException(encode.id()));
     try {
-      lookup.find().orElseThrow().startFirst(encode);
+      lookup.find().orElseThrow().startFirstInPlaceOfACopy(encode);
       return true;
     } catch (TranscodeException refusal) {
       log.info(

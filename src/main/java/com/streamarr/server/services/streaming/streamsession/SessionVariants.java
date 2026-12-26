@@ -187,6 +187,15 @@ final class SessionVariants {
   }
 
   /**
+   * As {@link #startFirst}, for an encode in a copy's place. Until its player requests a media
+   * segment, the copy plays instead of a request that asks for room (ADR 0104).
+   */
+  void startFirstInPlaceOfACopy(VariantMedia encode) {
+    startFirst(encode);
+    switches.askForRoomOnlyForMedia();
+  }
+
+  /**
    * Starts the first of the variants that a served playlist lists whose hardware encoder has not
    * failed, unless a listed one runs, and answers whether one runs afterward. Starts none while the
    * stream session waits for its player, or when that first variant waits for recovery (ADR 0104).

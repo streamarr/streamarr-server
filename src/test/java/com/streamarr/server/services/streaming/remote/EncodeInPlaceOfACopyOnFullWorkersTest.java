@@ -13,9 +13,13 @@ import com.streamarr.server.services.streaming.delivery.SegmentDelivery;
 import com.streamarr.server.services.streaming.remote.StartedJobAttempts.Started;
 import com.streamarr.server.support.BoundedTask;
 import java.time.Duration;
+import java.util.stream.Stream;
 import org.junit.jupiter.api.DisplayName;
+import org.junit.jupiter.api.Named;
 import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.MethodSource;
 
 /**
  * An encode that plays in place of a copy to meet the upload budget (ADR 0104), on workers that
@@ -154,6 +158,64 @@ class EncodeInPlaceOfACopyOnFullWorkersTest {
 
       assertThatTheCopyPlays(starts);
       assertThatTheWorkerStopped(asked, starts);
+    }
+  }
+
+  // Without a media segment of its own, the player has nothing to lose with the encode.
+  @ParameterizedTest(name = "for the {0}")
+  @MethodSource("requestsBeforeTheFirstMediaSegment")
+  @DisplayName(
+      "Should play the copy at once without asking the worker to make room when it refused the"
+          + " encode before the player's first media-segment request")
+  void shouldPlayTheCopyWithoutAskingForRoomWhenTheWorkerRefusedTheEncodeBeforeAnyMediaRequest(
+      FirstRequest firstRequest) throws Exception {
+    var starts = new StartedJobAttempts(playback.connectWorkerChoosingPauses(1));
+    viewers.startOnAFreePlace();
+    var encode = starts.next();
+    encode.refuse();
+
+    try (var request = firstRequest.of(playback, viewers.playing(), encode)) {
+      assertThat(request.await(BOUND)).isInstanceOf(SegmentDelivery.Unrecoverable.class);
+      assertThatTheCopyPlays(starts);
+    }
+  }
+
+  @FunctionalInterface
+  private interface FirstRequest {
+    BoundedTask<SegmentDelivery> of(
+        FakeWorkerPlayback playback, StreamSession session, Started encode);
+  }
+
+  private static Stream<Named<FirstRequest>> requestsBeforeTheFirstMediaSegment() {
+    return Stream.of(
+        Named.of(
+            "encode's initialization segment",
+            (playback, session, encode) ->
+                playback.startRequest(session, nameIn(encode, "init.mp4"))),
+        Named.of(
+            "audio's initialization segment",
+            (playback, session, _) -> playback.startAudioRequest(session, 1, "init.mp4")));
+  }
+
+  @Test
+  @DisplayName(
+      "Should ask the worker to make room for the player's first media segment when it refused the"
+          + " encode")
+  void shouldAskTheWorkerToMakeRoomForTheFirstMediaSegmentWhenItRefusedTheEncode()
+      throws Exception {
+    var starts = new StartedJobAttempts(playback.connectWorkerChoosingPauses(1));
+    viewers.startOnAFreePlace();
+    var encode = starts.next();
+    var session = viewers.playing();
+    encode.refuse();
+
+    try (var request = playback.requesting(session, nameIn(encode, "segment0.m4s"))) {
+      var asked = starts.next();
+      assertThat(asked.preemptionPolicy()).isEqualTo(PREEMPTION_POLICY_LEFT_VARIANT);
+      asked.store("segment0.m4s");
+
+      assertThat(request.await(BOUND)).isInstanceOf(SegmentDelivery.Ready.class);
+      assertThat(viewers.playing()).isSameAs(session);
     }
   }
 

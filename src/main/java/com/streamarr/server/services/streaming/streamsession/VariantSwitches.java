@@ -11,6 +11,7 @@ import java.util.concurrent.atomic.AtomicReference;
  */
 final class VariantSwitches {
   private final AtomicReference<VariantSwitchState> state = new AtomicReference<>();
+  private volatile boolean asksForRoomOnlyForMedia;
   private final AtomicReference<PlaylistPlace> playlistPlace = new AtomicReference<>();
 
   /** The place is vacant from when the started variant stops for another one until that starts. */
@@ -35,6 +36,18 @@ final class VariantSwitches {
   /** Whether the player received a segment of the variant before, so no switch to it is pending. */
   boolean alreadyPlays(SegmentRequest delivered) {
     return plays(delivered.variantLabel());
+  }
+
+  /** From now on, a request asks for room only once the player requested a media segment. */
+  void askForRoomOnlyForMedia() {
+    asksForRoomOnlyForMedia = true;
+  }
+
+  /** Whether the request comes before the first one that may ask for room. */
+  boolean comesTooEarlyToAskForRoom(SegmentRequest request) {
+    return asksForRoomOnlyForMedia
+        && latest().isEmpty()
+        && SegmentNames.indexOf(request.segmentName()).isEmpty();
   }
 
   /**
