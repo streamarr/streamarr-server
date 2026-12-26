@@ -28,8 +28,10 @@ import com.streamarr.server.services.streaming.decision.QualityLadderService;
 import com.streamarr.server.services.streaming.decision.TranscodeDecisionService;
 import com.streamarr.server.services.streaming.delivery.SegmentDelivery;
 import com.streamarr.server.services.streaming.events.JobAttemptEndedEvent;
+import com.streamarr.server.services.streaming.events.JobAttemptProgressedEvent;
 import com.streamarr.server.services.streaming.events.JobAttemptStartConfirmedEvent;
 import com.streamarr.server.services.streaming.events.MediaSegmentPublishedEvent;
+import com.streamarr.server.services.streaming.remote.PausingSegmentStore.PublicationPause;
 import com.streamarr.server.services.streaming.remote.StartedJobAttempts.Started;
 import com.streamarr.server.services.streaming.remote.variant.RemoteTranscodeExecutor;
 import com.streamarr.server.services.streaming.streamsession.StreamSessionService;
@@ -42,6 +44,7 @@ import com.streamarr.transcode.v1.Uuid;
 import com.streamarr.transcode.v1.VariantJob;
 import com.streamarr.transcode.v1.WorkerRegistration;
 import com.streamarr.transcode.v1.WorkerVerifiedVideoEncoder;
+import io.grpc.Status;
 import io.micrometer.core.instrument.MeterRegistry;
 import java.nio.file.Path;
 import java.time.Duration;
@@ -64,7 +67,7 @@ final class FakeWorkerPlayback {
       keyframeVerifiedHardwareEncoder(VIDEO_CODEC_FAMILY_H264, "h264_nvenc");
 
   private final MutableClock clock = new MutableClock();
-  private final FakeSegmentStore store = new FakeSegmentStore();
+  private final PausingSegmentStore store = new PausingSegmentStore(new FakeSegmentStore());
   private final FakeRuntimeStreamSessionRegistry streamSessions =
       new FakeRuntimeStreamSessionRegistry();
   private final InProcessListener listener =
@@ -111,6 +114,8 @@ final class FakeWorkerPlayback {
           rig.mediaSegmentPublications().onMediaSegmentPublished(published);
       case JobAttemptStartConfirmedEvent started ->
           rig.jobAttemptProgress().onJobAttemptStartConfirmed(started);
+      case JobAttemptProgressedEvent progressed ->
+          rig.jobAttemptProgress().onJobAttemptProgressed(progressed);
       case JobAttemptEndedEvent ended -> rig.jobAttemptDescriptions().onJobAttemptEnded(ended);
       default -> {
         // No test of these workers needs the other events.
@@ -329,6 +334,22 @@ final class FakeWorkerPlayback {
   /** Stores the media segments that follow the first one, up to and with the last. */
   static void storeThrough(ReportingWorker worker, VariantJob job, int last) {
     IntStream.rangeClosed(1, last).forEach(index -> store(worker, job, "segment" + index + ".m4s"));
+  }
+
+  /** An upload whose segment the store holds back until {@link #finishStoring}. */
+  BoundedTask<Status> startStoring(Started started, String segmentName)
+      throws InterruptedException {
+    started.reportStarted();
+    store.pauseNextPublication(PublicationPause.BEFORE_THE_SEGMENT_IS_READABLE);
+    var worker = started.worker();
+    var segment = worker.segmentOf(started.command().getJob(), segmentName);
+    var upload = BoundedTask.start(() -> worker.upload(segment));
+    store.awaitPausedPublication();
+    return upload;
+  }
+
+  void finishStoring() {
+    store.releasePublication();
   }
 
   static void store(ReportingWorker worker, VariantJob job, String segmentName) {
