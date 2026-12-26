@@ -1,8 +1,12 @@
 package com.streamarr.server.services.streaming.remote;
 
+import static com.streamarr.server.services.streaming.remote.protocol.ProtoUuid.fromProto;
 import static com.streamarr.server.services.streaming.remote.protocol.ProtoUuid.toProto;
 
+import com.streamarr.server.domain.streaming.ViewerStatusSource;
 import com.streamarr.server.services.streaming.remote.protocol.ProtoUuid;
+import com.streamarr.server.services.streaming.remote.protocol.RemotePreemptionPolicyMapper;
+import com.streamarr.server.services.streaming.remote.protocol.RemoteViewerStatusMapper;
 import com.streamarr.server.services.streaming.remote.subtitle.SubtitleReportLimits;
 import com.streamarr.server.services.streaming.remote.upload.SegmentUploadLimits;
 import com.streamarr.transcode.v1.CancelProbeCommand;
@@ -17,8 +21,8 @@ import com.streamarr.transcode.v1.ResumePausedJobAttempts;
 import com.streamarr.transcode.v1.StartProbeCommand;
 import com.streamarr.transcode.v1.StartVariantCommand;
 import com.streamarr.transcode.v1.StopVariantCommand;
+import com.streamarr.transcode.v1.UpdateViewerStatusCommand;
 import com.streamarr.transcode.v1.Uuid;
-import com.streamarr.transcode.v1.VariantJob;
 import com.streamarr.transcode.v1.WorkerIdentity;
 import com.streamarr.transcode.v1.WorkerSessionAccepted;
 import com.streamarr.transcode.v1.YieldToSeekCommand;
@@ -58,6 +62,7 @@ final class WorkerCommands {
     var accepted =
         WorkerSessionAccepted.newBuilder()
             .setWorkerSessionId(toProto(workerSessionId))
+            .setSendsViewerStatus(true)
             .setSegmentUploadLimit(SegmentUploadLimits.MAXIMUM_SEGMENT_UPLOADS_PER_WORKER)
             .setProbeReportLimit(ProbeReportLimits.REPORT_CALLS_PER_WORKER)
             .setProbeReportLengthLimitBytes(probeReportLimits.lengthLimitBytes())
@@ -82,9 +87,38 @@ final class WorkerCommands {
     }
   }
 
-  boolean startVariant(@NonNull VariantJob job) {
-    var command = StartVariantCommand.newBuilder().setTarget(worker).setJob(job);
-    return trySend(EstablishWorkerSessionResponse.newBuilder().setStartVariant(command).build());
+  boolean startVariant(@NonNull StreamSessionJob streamSessionJob) {
+    var job = streamSessionJob.job();
+    var command =
+        StartVariantCommand.newBuilder()
+            .setTarget(worker)
+            .setJob(job)
+            .setPreemptionPolicy(
+                RemotePreemptionPolicyMapper.toProto(streamSessionJob.preemptionPolicy()));
+    synchronized (sendLock) {
+      streamSessionJob
+          .viewerStatusSource()
+          .takeUpdateFor(fromProto(job.getJobAttemptId()))
+          .map(RemoteViewerStatusMapper::toProto)
+          .ifPresent(command::setViewerStatus);
+      return trySend(EstablishWorkerSessionResponse.newBuilder().setStartVariant(command).build());
+    }
+  }
+
+  /** Asks the source once no other command is being written, so the last viewer status is new. */
+  void sendViewerStatus(@NonNull UUID jobAttemptId, @NonNull ViewerStatusSource source) {
+    synchronized (sendLock) {
+      source
+          .takeUpdateFor(jobAttemptId)
+          .map(viewerStatus ->
+              UpdateViewerStatusCommand.newBuilder()
+                  .setTarget(worker)
+                  .setJobAttemptId(toProto(jobAttemptId))
+                  .setViewerStatus(RemoteViewerStatusMapper.toProto(viewerStatus)))
+          .map(command ->
+              EstablishWorkerSessionResponse.newBuilder().setUpdateViewerStatus(command).build())
+          .ifPresent(this::trySend);
+    }
   }
 
   void stopVariant(@NonNull Uuid jobAttemptId) {

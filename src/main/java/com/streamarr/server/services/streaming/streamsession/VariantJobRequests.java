@@ -19,7 +19,8 @@ final class VariantJobRequests {
   private final Function<StreamSession, MediaSegmentTimeline> timelineOf;
 
   /** Every job attempt of a variant runs the encoder that its stream session chose at start. */
-  TranscodeRequest create(StreamSession session, String variantLabel, int startSequenceNumber) {
+  TranscodeRequest.TranscodeRequestBuilder create(
+      StreamSession session, String variantLabel, int startSequenceNumber) {
     var request = baseRequest(session, variantLabel, startSequenceNumber);
     var chosen = session.getVariantEncoder(variantLabel);
     request.pinnedEncoder(chosen.map(VariantEncoder::encoder));
@@ -35,7 +36,7 @@ final class VariantJobRequests {
       request.height(variant.get().height());
       request.bitrate(variant.get().videoBitrate());
       request.outputFrameRate(Optional.of(frameRate));
-      return request.build();
+      return request;
     }
 
     // Only a copy runs without a ladder, and it keeps the displayed source picture.
@@ -44,7 +45,7 @@ final class VariantJobRequests {
     request.width(source.width());
     request.height(source.height());
     request.bitrate(probe.bitrate());
-    return request.build();
+    return request;
   }
 
   private TranscodeRequest.TranscodeRequestBuilder baseRequest(

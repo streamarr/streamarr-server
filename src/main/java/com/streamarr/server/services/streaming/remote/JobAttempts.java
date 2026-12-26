@@ -7,8 +7,10 @@ import com.streamarr.server.domain.streaming.EncoderBackend;
 import com.streamarr.server.domain.streaming.ExecutionTargetId;
 import com.streamarr.server.domain.streaming.StreamSessionRegistration;
 import com.streamarr.server.domain.streaming.TranscodeFailure;
+import com.streamarr.server.domain.streaming.ViewerStatusSource;
 import com.streamarr.server.services.streaming.SegmentPublication;
 import com.streamarr.server.services.streaming.delivery.HeldSegmentRequests;
+import com.streamarr.server.services.streaming.events.JobAttemptEndedEvent;
 import com.streamarr.transcode.v1.JobAttemptFailed;
 import com.streamarr.transcode.v1.JobAttemptStarted;
 import com.streamarr.transcode.v1.SegmentUploadMetadata;
@@ -23,11 +25,13 @@ import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicReference;
 import java.util.function.BooleanSupplier;
+import java.util.function.Function;
 import java.util.function.Supplier;
 import java.util.function.UnaryOperator;
 import java.util.stream.Stream;
 import lombok.NonNull;
 import lombok.extern.slf4j.Slf4j;
+import org.springframework.context.ApplicationEventPublisher;
 
 @Slf4j
 final class JobAttempts {
@@ -43,9 +47,14 @@ final class JobAttempts {
   private final Counter initializationSegmentMismatches;
   private final Counter encoderBackendMismatches;
   private final HeldSegmentRequests heldRequests;
+  private final ApplicationEventPublisher eventPublisher;
 
-  JobAttempts(@NonNull HeldSegmentRequests heldRequests, @NonNull MeterRegistry meterRegistry) {
+  JobAttempts(
+      @NonNull HeldSegmentRequests heldRequests,
+      @NonNull ApplicationEventPublisher eventPublisher,
+      @NonNull MeterRegistry meterRegistry) {
     this.heldRequests = heldRequests;
+    this.eventPublisher = eventPublisher;
     initializationSegmentMismatches =
         Counter.builder(INITIALIZATION_SEGMENT_MISMATCH_METRIC)
             .description(
@@ -76,6 +85,16 @@ final class JobAttempts {
         assignments.remove(attempt.id, attempt);
       }
     }
+  }
+
+  void sendViewerStatus(UUID id, ViewerStatusSource source) {
+    Optional.ofNullable(assignments.get(id)).ifPresent(attempt -> attempt.sendViewerStatus(source));
+  }
+
+  boolean hasStarted(UUID id) {
+    return Optional.ofNullable(assignments.get(id))
+        .filter(ActiveJobAttempt::hasStarted)
+        .isPresent();
   }
 
   Optional<ActiveJobAttempt> activeAttempt(JobAttemptRoute route, UUID id) {
@@ -133,7 +152,7 @@ final class JobAttempts {
     var outcome = attempt.stopIf(condition);
     if (outcome == ActiveJobAttempt.StopOutcome.STOPPED) {
       attempt.releaseUploads();
-      wakeHeldRequests(attempt);
+      announceEnd(attempt);
     }
 
     return outcome;
@@ -155,20 +174,49 @@ final class JobAttempts {
   }
 
   private FailureReport fail(ActiveJobAttempt attempt, JobAttemptFailed failed) {
+    return endOnceRecorded(
+        attempt,
+        () -> {
+          var failure = JobFailure.classify(attempt.job.getDecision(), failed);
+          rememberFailure(attempt, failure);
+          return new FailureReport.Released(new ReportedJobAttemptEnd.Released(attempt), failure);
+        },
+        FailureReport.Ignored::new);
+  }
+
+  /** The worker stopped the job attempt itself to make room, which is no failure (ADR 0089). */
+  ReportedJobAttemptEnd endJobAttemptThatMadeRoom(JobAttemptRoute route, UUID id) {
+    return registered(route, id)
+        .map(this::endToMakeRoom)
+        .orElseGet(ReportedJobAttemptEnd.Unknown::new);
+  }
+
+  private ReportedJobAttemptEnd endToMakeRoom(ActiveJobAttempt attempt) {
+    var worker = attempt.route.executionTargetId();
+    return endOnceRecorded(
+        attempt,
+        () -> {
+          remember(attempt, known -> known.withStopToMakeRoom(attempt.id, worker));
+          return new ReportedJobAttemptEnd.Released(attempt);
+        },
+        UnaryOperator.identity());
+  }
+
+  // Recovery sees a running job attempt as running until its end is recorded.
+  private <T> T endOnceRecorded(
+      ActiveJobAttempt attempt, Supplier<T> recordEnd, Function<ReportedJobAttemptEnd, T> ignored) {
     var claimed = attempt.claimEnd();
     if (claimed != ActiveJobAttempt.State.RUNNING) {
       forget(attempt, claimed);
-      return new FailureReport.Ignored(endOfNoRunningAttempt(claimed));
+      return ignored.apply(endOfNoRunningAttempt(claimed));
     }
 
     attempt.releaseUploads();
     try {
-      var failure = JobFailure.classify(attempt.job.getDecision(), failed);
-      rememberFailure(attempt, failure);
-      return new FailureReport.Released(new ReportedJobAttemptEnd.Released(attempt), failure);
+      return recordEnd.get();
     } finally {
       forget(attempt, claimed);
-      wakeHeldRequests(attempt);
+      announceEnd(attempt);
     }
   }
 
@@ -180,9 +228,14 @@ final class JobAttempts {
       case JobFailure.Recovery.HARDWARE_ENCODER_FAILED ->
           markHardwareEncoderFailureIf(attempt, () -> true);
       case JobFailure.Recovery.COPY_CAP_REACHED ->
-          remember(attempt, known -> known.withRefusedCopy(attempt.id, target));
+          remember(
+              attempt,
+              known ->
+                  attempt.route.choosesPausesAndMakesRoom
+                      ? known.withStartRefusedAsFull(attempt.id, target)
+                      : known.withRefusedCopy(attempt.id, target));
       case JobFailure.Recovery.ENCODE_CAP_REACHED ->
-          remember(attempt, known -> known.withRefusedEncode(attempt.id, target));
+          remember(attempt, known -> known.withStartRefusedAsFull(attempt.id, target));
       case JobFailure.Recovery.RETRY -> {
         // Nothing survives the attempt.
       }
@@ -234,14 +287,32 @@ final class JobAttempts {
     return knownFailures(registration).refusedCopy(jobAttemptId);
   }
 
-  Optional<ExecutionTargetId> takeRefusedEncodeStart(
+  Optional<ExecutionTargetId> takeStartRefusedAsFull(
       StreamSessionRegistration registration, UUID jobAttemptId) {
+    return take(
+        registration,
+        known -> known.startRefusedAsFull(jobAttemptId),
+        known -> known.withoutStartRefusedAsFull(jobAttemptId));
+  }
+
+  Optional<ExecutionTargetId> takeStopToMakeRoom(
+      StreamSessionRegistration registration, UUID jobAttemptId) {
+    return take(
+        registration,
+        known -> known.stopToMakeRoom(jobAttemptId),
+        known -> known.withoutStopToMakeRoom(jobAttemptId));
+  }
+
+  private Optional<ExecutionTargetId> take(
+      StreamSessionRegistration registration,
+      Function<KnownFailures, Optional<ExecutionTargetId>> worker,
+      UnaryOperator<KnownFailures> remaining) {
     var taken = new AtomicReference<Optional<ExecutionTargetId>>(Optional.empty());
     failures.computeIfPresent(
         registration,
         (_, known) -> {
-          taken.set(known.refusedEncode(jobAttemptId));
-          return known.withoutRefusedEncode(jobAttemptId);
+          taken.set(worker.apply(known));
+          return remaining.apply(known);
         });
     return taken.get();
   }
@@ -275,7 +346,7 @@ final class JobAttempts {
       return endOfNoRunningAttempt(ended);
     }
 
-    wakeHeldRequests(attempt);
+    announceEnd(attempt);
     return new ReportedJobAttemptEnd.Released(attempt);
   }
 
@@ -290,7 +361,7 @@ final class JobAttempts {
 
   void releaseJobAttempt(ActiveJobAttempt attempt) {
     if (end(attempt) == ActiveJobAttempt.State.RUNNING) {
-      wakeHeldRequests(attempt);
+      announceEnd(attempt);
     }
   }
 
@@ -310,8 +381,13 @@ final class JobAttempts {
     }
   }
 
-  private void wakeHeldRequests(ActiveJobAttempt attempt) {
+  // No worker was told that an unconfirmed job attempt runs. During a shutdown the listeners close
+  // before the worker sessions do.
+  private void announceEnd(ActiveJobAttempt attempt) {
     heldRequests.wakeVariant(attempt.registration, attempt.job.getVariant().getVariantLabel());
+    if (attempt.wasConfirmed() && !heldRequests.isShuttingDown()) {
+      eventPublisher.publishEvent(new JobAttemptEndedEvent(attempt.registration));
+    }
   }
 
   // No registration monitor or transition lock here: a disconnect must not wait for a blocked send.
@@ -320,7 +396,7 @@ final class JobAttempts {
     var drained = on(route).filter(this::abandon).toList();
 
     try {
-      drained.forEach(this::wakeHeldRequests);
+      drained.forEach(this::announceEnd);
     } finally {
       drained.forEach(ActiveJobAttempt::releaseUploads);
     }
@@ -398,6 +474,9 @@ final class JobAttempts {
   sealed interface StartReportFollowUp {
     record None() implements StartReportFollowUp {}
 
+    record PublishConfirmedStart(@NonNull ActiveJobAttempt attempt)
+        implements StartReportFollowUp {}
+
     record WarnOfMissingEncoders() implements StartReportFollowUp {}
 
     record PublishHardwareEncoderFailure(@NonNull ActiveJobAttempt attempt)
@@ -412,12 +491,17 @@ final class JobAttempts {
             .orElseGet(StartReportFollowUp.None::new));
   }
 
+  private static StartReportFollowUp confirmStart(ActiveJobAttempt attempt) {
+    attempt.confirmStart();
+    return new StartReportFollowUp.PublishConfirmedStart(attempt);
+  }
+
   // Dispatch sends an encode only to a worker that advertises the variant's pinned backend, so
   // the encoder that the attempt was dispatched for is the pin.
   private StartReportFollowUp confirmEncoder(
       ActiveJobAttempt attempt, JobAttemptStarted started, BooleanSupplier routeIsCurrent) {
     if (!(attempt.dispatch instanceof VariantDispatch.Encode(var encoder))) {
-      return new StartReportFollowUp.None();
+      return confirmStart(attempt);
     }
 
     var encoders = attempt.route.encoders;
@@ -428,8 +512,7 @@ final class JobAttempts {
             .map(JobAttemptStarted::getEncoderBackend)
             .flatMap(RemoteEncoderBackendMapper::encoderBackend);
     if (reported.equals(Optional.of(pinned))) {
-      attempt.confirmEncoder();
-      return new StartReportFollowUp.None();
+      return confirmStart(attempt);
     }
 
     var softwareInPlace =

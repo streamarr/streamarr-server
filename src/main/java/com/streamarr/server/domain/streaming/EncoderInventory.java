@@ -1,5 +1,6 @@
 package com.streamarr.server.domain.streaming;
 
+import java.util.Collection;
 import java.util.Comparator;
 import java.util.List;
 import java.util.Optional;
@@ -19,12 +20,24 @@ public record EncoderInventory(
 
   public enum Scope {
     VERIFIED,
-    FREE_NOW
+    FREE_NOW,
+    MAKES_ROOM
   }
 
   public EncoderInventory {
     advertised = List.copyOf(advertised);
     software = List.copyOf(software);
+  }
+
+  /** This inventory without each offer that equals one of these. */
+  public EncoderInventory without(@NonNull Collection<WorkerVerifiedEncoder> offers) {
+    return new EncoderInventory(
+        advertised.stream().filter(offer -> !offers.contains(offer)).toList(),
+        software.stream().filter(offer -> !offers.contains(offer)).toList());
+  }
+
+  public boolean isEmpty() {
+    return advertised.isEmpty() && software.isEmpty();
   }
 
   public Set<String> codecFamilies() {

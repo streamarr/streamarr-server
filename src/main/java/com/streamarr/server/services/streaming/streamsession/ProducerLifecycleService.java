@@ -35,6 +35,8 @@ import java.util.OptionalInt;
 import java.util.UUID;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.atomic.AtomicLong;
+import java.util.concurrent.locks.ReentrantLock;
+import java.util.function.BiConsumer;
 import java.util.function.BiFunction;
 import java.util.function.Consumer;
 import java.util.function.Function;
@@ -56,6 +58,7 @@ public class ProducerLifecycleService {
   private final JobAttemptPauser jobAttemptPauser;
   private final UnservedSegments unservedSegments;
   private final Clock clock;
+  private final ViewerStatusPublisher viewerStatusPublisher;
   private final VariantDispatcher dispatch;
   private final VariantMedia.Source media;
   private final Duration timeBetweenAccesses;
@@ -84,12 +87,20 @@ public class ProducerLifecycleService {
     this.media = new VariantMedia.Source(segmentStore, properties, jobAttemptPauser);
     this.timeBetweenAccesses = properties.sessionTimeout().dividedBy(2);
     var requests = new VariantJobRequests(session -> MediaSegmentTimelines.of(session, properties));
+    this.viewerStatusPublisher =
+        ViewerStatusPublisher.builder()
+            .jobAttemptControl(jobAttemptControl)
+            .runtimeRegistry(runtimeRegistry)
+            .clock(this.clock)
+            .selection(this::selection)
+            .build();
     this.dispatch =
         VariantDispatcher.builder()
             .connectedWorkers(connectedWorkers)
             .jobAttemptControl(jobAttemptControl)
             .registry(runtimeRegistry)
             .requests(requests)
+            .viewerStatusPublisher(viewerStatusPublisher)
             .build();
   }
 
@@ -98,29 +109,26 @@ public class ProducerLifecycleService {
     Optional<SessionVariants> find();
   }
 
-  // The only way to create an owner. Every registry removal holds the same session mutex, so the
-  // lookup creates an owner only while the registry holds its stream session.
   private <T> T withSessionVariants(
       StreamSessionRegistration registration, Function<SessionVariantsLookup, T> action) {
-    return withSessionLock(
-        registration,
-        () ->
-            action.apply(() ->
-                runtimeRegistry
-                    .find(registration)
-                    .map(_ ->
-                        sessions.computeIfAbsent(
-                            registration, _ -> new SessionVariants(dispatch, clock)))));
+    return withSessionLock(registration, () -> action.apply(variantsOf(registration)));
   }
 
-  private void runWithSessionVariants(
-      StreamSessionRegistration registration, Consumer<SessionVariantsLookup> action) {
-    withSessionVariants(
-        registration,
-        lookup -> {
-          action.accept(lookup);
-          return null;
-        });
+  // A worker reports on one thread. This tells no worker what the report changed, because a slow
+  // connection would hold up the next report: ViewerStatusListener does that.
+  private <T> T withSessionVariantsForAReport(
+      StreamSessionRegistration registration, Function<SessionVariantsLookup, T> action) {
+    return withSessionLock(registration, () -> action.apply(variantsOf(registration)), _ -> {});
+  }
+
+  // The only way to create an owner. Every registry removal holds the same session mutex, so the
+  // lookup creates an owner only while the registry holds its stream session.
+  private SessionVariantsLookup variantsOf(StreamSessionRegistration registration) {
+    return () ->
+        runtimeRegistry
+            .find(registration)
+            .map(_ ->
+                sessions.computeIfAbsent(registration, _ -> new SessionVariants(dispatch, clock)));
   }
 
   // Also for readers without the session mutex, which ask for the last requested variant until the
@@ -260,25 +268,56 @@ public class ProducerLifecycleService {
       @NonNull StreamSessionRegistration registration,
       @NonNull String variantLabel,
       @NonNull UUID attemptId) {
-    runWithSessionVariants(
-        registration,
+    withCurrentAttempt(
+        new ReportedAttempt(registration, variantLabel, attemptId), VariantLifecycle::progress);
+  }
+
+  /**
+   * Ends the variant's wait for room when a worker reports that it started the current job attempt
+   * (ADR 0089). The report counts even if the job attempt ends before a request looks again.
+   */
+  void confirmStart(
+      @NonNull StreamSessionRegistration registration,
+      @NonNull String variantLabel,
+      @NonNull UUID attemptId) {
+    withCurrentAttempt(
+        new ReportedAttempt(registration, variantLabel, attemptId),
+        (variant, _) -> variant.startConfirmed());
+  }
+
+  private record ReportedAttempt(
+      StreamSessionRegistration registration, String variantLabel, UUID attemptId) {}
+
+  // Does nothing once another job attempt has replaced the reported one.
+  private void withCurrentAttempt(
+      ReportedAttempt reported, BiConsumer<VariantLifecycle, TranscodeHandle> action) {
+    withSessionVariantsForAReport(
+        reported.registration(),
         lookup -> {
-          var variant =
-              runtimeRegistry
-                  .find(registration)
-                  .map(current -> media.of(current, variantLabel))
-                  .orElse(null);
-          if (variant == null) {
-            return;
-          }
-
-          var current = variant.current(attemptId);
-          if (current.isEmpty()) {
-            return;
-          }
-
-          lookup.find().ifPresent(owner -> owner.lifecycle(variant).progress(current.get()));
+          runWithCurrentAttempt(reported, lookup, action);
+          return null;
         });
+  }
+
+  private void runWithCurrentAttempt(
+      ReportedAttempt reported,
+      SessionVariantsLookup lookup,
+      BiConsumer<VariantLifecycle, TranscodeHandle> action) {
+    var variant =
+        runtimeRegistry
+            .find(reported.registration())
+            .map(current -> media.of(current, reported.variantLabel()))
+            .orElse(null);
+    if (variant == null) {
+      return;
+    }
+
+    var current = variant.current(reported.attemptId());
+    if (current.isEmpty()) {
+      return;
+    }
+
+    lookup.find().ifPresent(owner -> action.accept(owner.lifecycle(variant), current.get()));
   }
 
   /**
@@ -383,6 +422,56 @@ public class ProducerLifecycleService {
             });
     publishUnmeasuredCopyStart(started);
     return started;
+  }
+
+  /** Whether a worker that can run the first start makes room itself. */
+  boolean canAskForRoom(StreamSession session) {
+    var variant = media.of(session, VariantMedia.firstListed(session));
+    return !dispatch.workersThatMakeRoom(dispatch.targets(variant)).isEmpty();
+  }
+
+  /**
+   * The first start of a new stream session as a request, which {@link #lookForRoom} repeats while
+   * it waits. It asks for room as the player's first initialization request does (ADR 0089).
+   */
+  SegmentRequest firstStartOf(StreamSession session) {
+    return SegmentRequest.builder()
+        .registration(session.getRegistration())
+        .variantLabel(VariantMedia.firstListed(session))
+        .segmentName(SegmentNames.INITIALIZATION_SEGMENT_NAME)
+        .arrival(requestArrivals.incrementAndGet())
+        .build();
+  }
+
+  /** Asks full workers one after the other to make room for the first start (ADR 0089). */
+  RoomForFirstStart lookForRoom(SegmentRequest firstStart) {
+    var looked = recoverResolved(firstStart).result();
+    return askVariantOf(
+        firstStart, (lifecycle, variant) -> lifecycle.roomForFirstStart(variant, looked));
+  }
+
+  /**
+   * Whether a worker has confirmed the first start. Asks no worker, unlike {@link #lookForRoom}.
+   */
+  boolean hasFoundRoom(SegmentRequest firstStart) {
+    return askVariantOf(firstStart, VariantLifecycle::hasFoundRoom);
+  }
+
+  private <T> T askVariantOf(
+      SegmentRequest firstStart, BiFunction<VariantLifecycle, VariantMedia, T> question) {
+    return withSessionVariants(
+        firstStart.registration(),
+        lookup ->
+            offered(firstStart)
+                .flatMap(variant ->
+                    lookup.find().map(owner -> question.apply(owner.lifecycle(variant), variant)))
+                .orElseThrow(() ->
+                    new SessionNotFoundException(firstStart.registration().streamSessionId())));
+  }
+
+  /** How long a start waits for room, counted from its first refusal (ADR 0089). */
+  Duration longestWaitForRoom() {
+    return media.untrackedTimeout();
   }
 
   // Published after the copy's job attempt is dispatched and outside the session mutex. A worker
@@ -492,6 +581,7 @@ public class ProducerLifecycleService {
     }
 
     jobAttemptPauser.mediaSegmentRequested(request.registration(), index);
+    viewerStatusPublisher.mediaRequested(request, found.get().endOf(request.segmentName()));
     var owner = lookup.find();
     if (owner.isEmpty()) {
       return;
@@ -548,9 +638,21 @@ public class ProducerLifecycleService {
                   .audioRenditionStreamIndex(OptionalInt.of(streamIndex))
                   .arrival(requestArrivals.incrementAndGet())
                   .build();
+          noteRequestedAudio(request);
           startTheFirstProducer(request, lookup);
           return request;
         });
+  }
+
+  // An initialization segment holds no media.
+  private void noteRequestedAudio(SegmentRequest request) {
+    if (SegmentNames.indexOf(request.segmentName()).isEmpty()) {
+      return;
+    }
+
+    offered(request)
+        .ifPresent(variant ->
+            viewerStatusPublisher.mediaRequested(request, variant.endOf(request.segmentName())));
   }
 
   // A stream session that started again from its signed decisions has no producer until a segment
@@ -604,8 +706,9 @@ public class ProducerLifecycleService {
   // Answers whether it stopped one. It takes another stream session's mutex only when that mutex is
   // free, so it never waits on another stream session's work. A caller that held its own mutex
   // would keep two stream sessions that look for room at once from taking each other's mutex.
-  private boolean stopLeftVariantOfAnotherStreamSession(RoomSearch search) {
+  private boolean stopLeftVariantOfAnotherStreamSession(RoomSearch onEveryWorker) {
     PlaybackLock.STREAM_SESSION.requireMayTakeAnother();
+    var search = onEveryWorker.where(dispatch::serverMakesRoomOn);
     if (!search.shortage().any()) {
       return false;
     }
@@ -667,6 +770,18 @@ public class ProducerLifecycleService {
    */
   public void segmentRequestEnded(@NonNull SegmentRequest ended) {
     jobAttemptPauser.segmentRequestEnded(ended);
+    viewerStatusPublisher.requestEnded(ended);
+    viewerStatusPublisher.sendUpdates(ended.registration());
+  }
+
+  /** The player reported its position, which {@link #sendViewerStatus} passes on. */
+  void viewerReported(@NonNull StreamSessionRegistration registration) {
+    viewerStatusPublisher.viewerReported(registration);
+  }
+
+  /** Tells the workers what they do not know yet about the stream session's viewer. */
+  void sendViewerStatus(@NonNull StreamSessionRegistration registration) {
+    viewerStatusPublisher.sendUpdates(registration);
   }
 
   /**
@@ -775,6 +890,7 @@ public class ProducerLifecycleService {
       // Seek state belongs to the stopped attempts. Delivery cleanup can outlive this
       // registration.
       jobAttemptPauser.forgetSession(registration);
+      viewerStatusPublisher.forget(registration);
     }
   }
 
@@ -785,7 +901,7 @@ public class ProducerLifecycleService {
    */
   public Optional<ShortCopy> settleCompletedJobAttempt(@NonNull CompletedJobAttempt completion) {
     var registration = completion.registration();
-    return withSessionVariants(
+    return withSessionVariantsForAReport(
         registration,
         lookup ->
             runtimeRegistry
@@ -858,6 +974,14 @@ public class ProducerLifecycleService {
   }
 
   private <T> T withSessionLock(StreamSessionRegistration registration, Supplier<T> action) {
+    return withSessionLock(
+        registration, action, released -> sendViewerStatusOnceReleased(registration, released));
+  }
+
+  private <T> T withSessionLock(
+      StreamSessionRegistration registration,
+      Supplier<T> action,
+      Consumer<ReentrantLock> afterRelease) {
     var lock = sessionMutex.getMutex(registration);
     var holding = PlaybackLock.STREAM_SESSION.beforeTaking(lock);
     lock.lock();
@@ -865,6 +989,16 @@ public class ProducerLifecycleService {
       return holding.call(action::get);
     } finally {
       lock.unlock();
+      afterRelease.accept(lock);
+    }
+  }
+
+  // Everything that starts a job attempt or changes its purpose holds the session mutex. A thread
+  // that took the mutex again tells the workers when it releases the mutex for the last time.
+  private void sendViewerStatusOnceReleased(
+      StreamSessionRegistration registration, ReentrantLock released) {
+    if (!released.isHeldByCurrentThread()) {
+      viewerStatusPublisher.sendUpdates(registration);
     }
   }
 }

@@ -9,6 +9,7 @@ import com.streamarr.server.domain.streaming.TranscodeFailure;
 import com.streamarr.server.domain.streaming.TranscodeHandle;
 import com.streamarr.server.domain.streaming.TranscodeRequest;
 import com.streamarr.server.domain.streaming.TranscodeStatus;
+import com.streamarr.server.domain.streaming.ViewerStatusSource;
 import com.streamarr.server.domain.streaming.WorkerVerifiedEncoder;
 import com.streamarr.server.exceptions.NoFreeJobSlotException;
 import com.streamarr.server.exceptions.TranscodeException;
@@ -111,6 +112,7 @@ public class FakeTranscodeExecutor
       new ConcurrentHashMap<>(unboundedEncodeSlots(Set.of("h264", "hevc", "av1")));
   private Set<String> hardwareEncodableVideoCodecFamilies = Set.of();
   private boolean healthy = true;
+  private boolean makesRoom;
   private final AtomicReference<Runnable> beforeNextRunningExecutionTargetRead =
       new AtomicReference<>();
   private final AtomicReference<Runnable> beforeNextTerminalFailureRead = new AtomicReference<>();
@@ -145,6 +147,11 @@ public class FakeTranscodeExecutor
       case TargetedStart.Accepted(var accepted) -> accepted;
       case TargetedStart.Refused(var reason) -> throw untargetedRefusal(reason);
     };
+  }
+
+  @Override
+  public void sendViewerStatus(UUID jobAttemptId, ViewerStatusSource source) {
+    // Its workers do not use the viewer's status.
   }
 
   // The first target, in failover order, that runs the pinned encoder or advertises an encoder the
@@ -310,19 +317,25 @@ public class FakeTranscodeExecutor
   /**
    * The target's worker runs at most this many encodes, other server instances' encodes included.
    * It accepts an encode beyond them, then reports that it runs its maximum number of encodes: the
-   * job attempt never runs, and {@link #takeRefusedEncodeStart} names the target once.
+   * job attempt never runs, and {@link #takeStartRefusedAsFull} names the target once.
    */
   public void limitEncodes(ExecutionTargetId target, int encodes) {
     encodesByTarget.put(target, encodes);
   }
 
   @Override
-  public Optional<ExecutionTargetId> takeRefusedEncodeStart(
+  public Optional<ExecutionTargetId> takeStartRefusedAsFull(
       StreamSessionRegistration registration, UUID jobAttemptId) {
     return Optional.ofNullable(refusedEncodeStarts.get(jobAttemptId))
         .filter(refused -> refused.registration().equals(registration))
         .filter(refused -> refusedEncodeStarts.remove(jobAttemptId, refused))
         .map(RefusedStart::target);
+  }
+
+  @Override
+  public Optional<ExecutionTargetId> takeStopToMakeRoom(
+      StreamSessionRegistration registration, UUID jobAttemptId) {
+    return Optional.empty();
   }
 
   /**
@@ -528,6 +541,17 @@ public class FakeTranscodeExecutor
     }
 
     return Optional.ofNullable(runningTargets.get(new RunningVariant(registration, variantLabel)));
+  }
+
+  /** Each job attempt counts as started as soon as it runs. */
+  @Override
+  public boolean hasStarted(UUID jobAttemptId) {
+    return running.containsValue(jobAttemptId);
+  }
+
+  @Override
+  public boolean choosesPausesAndMakesRoom(ExecutionTargetId target) {
+    return makesRoom;
   }
 
   /**
@@ -927,6 +951,11 @@ public class FakeTranscodeExecutor
     return encoders(scope, target -> canRun(target, decision));
   }
 
+  /** Every worker that is full stops a left variant itself when a start allows it (ADR 0137). */
+  public void makeRoomOnFullWorkers() {
+    makesRoom = true;
+  }
+
   /**
    * Runs the action just before the next read of the encoders on targets that can run a decision,
    * as a worker that leaves after the stream session's admission would.
@@ -937,7 +966,11 @@ public class FakeTranscodeExecutor
 
   private EncoderInventory encoders(
       EncoderInventory.Scope scope, Predicate<ExecutionTargetId> runsTheJob) {
-    var verified = scope == EncoderInventory.Scope.VERIFIED;
+    if (scope == EncoderInventory.Scope.MAKES_ROOM && !makesRoom) {
+      return new EncoderInventory(List.of(), List.of());
+    }
+
+    var verified = scope != EncoderInventory.Scope.FREE_NOW;
     Predicate<ExecutionTargetId> included = target -> verified || freeJobSlotsOn(target) > 0;
     var families = verified ? verifiedVideoCodecFamilies() : familiesWithFreeSlots();
     var implicit = new LinkedHashSet<>(families);

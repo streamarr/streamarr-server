@@ -56,6 +56,12 @@ final class PlaybackControl {
     registry.stopStreamSession(registration);
   }
 
+  boolean choosesPausesAndMakesRoom(ExecutionTargetId target) {
+    return registry.all().stream()
+        .filter(connection -> connection.executionTargetId().equals(target))
+        .anyMatch(connection -> connection.choosesPausesAndMakesRoom);
+  }
+
   void yieldToSeek(ExecutionTargetId target, Set<UUID> jobAttemptIds, Duration holdLimit) {
     for (var connection : registry.all()) {
       if (connection.executionTargetId().equals(target)

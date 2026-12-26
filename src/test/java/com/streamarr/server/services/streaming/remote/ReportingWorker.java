@@ -3,6 +3,7 @@ package com.streamarr.server.services.streaming.remote;
 import static com.streamarr.server.fixtures.RemoteWorkerFixtures.dispatched;
 import static com.streamarr.server.services.streaming.remote.protocol.ProtoUuid.fromProto;
 import static com.streamarr.server.services.streaming.remote.protocol.ProtoUuid.toProto;
+import static com.streamarr.transcode.v1.JobAttemptStopReason.JOB_ATTEMPT_STOP_REASON_MADE_ROOM;
 import static org.assertj.core.api.Assertions.assertThat;
 
 import com.google.protobuf.ByteString;
@@ -46,6 +47,7 @@ import java.util.UUID;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.concurrent.Future;
+import java.util.function.Consumer;
 import java.util.function.Supplier;
 
 /**
@@ -374,6 +376,17 @@ final class ReportingWorker {
             .build());
   }
 
+  /** The worker stopped the job attempt itself, to make room for another one (ADR 0137). */
+  void reportStoppedToMakeRoom(Uuid jobAttemptId) {
+    send(
+        EstablishWorkerSessionRequest.newBuilder()
+            .setJobAttemptStopped(
+                JobAttemptStopped.newBuilder()
+                    .setJobAttemptId(jobAttemptId)
+                    .setReason(JOB_ATTEMPT_STOP_REASON_MADE_ROOM))
+            .build());
+  }
+
   void reportVideoEncoders(VideoEncodersChanged changed) {
     send(EstablishWorkerSessionRequest.newBuilder().setVideoEncodersChanged(changed).build());
   }
@@ -444,6 +457,11 @@ final class ReportingWorker {
             .setMetadata(metadata.clone().setContentLengthBytes(SEGMENT_BYTES.size()))
             .build());
     return upload;
+  }
+
+  /** Tells the observer each command from now on, once {@link #commands} holds it. */
+  void onCommand(Consumer<EstablishWorkerSessionResponse> observer) {
+    commands.observer = observer;
   }
 
   /** Every message that the server sent on the worker session, the acceptance first. */
@@ -527,6 +545,7 @@ final class ReportingWorker {
     private final StreamObserver<EstablishWorkerSessionResponse> transport;
     private final List<EstablishWorkerSessionResponse> responses = new CopyOnWriteArrayList<>();
     private final CompletableFuture<Status> end = new CompletableFuture<>();
+    private volatile Consumer<EstablishWorkerSessionResponse> observer = _ -> {};
 
     private SessionCommands(StreamObserver<EstablishWorkerSessionResponse> transport) {
       this.transport = transport;
@@ -536,6 +555,7 @@ final class ReportingWorker {
     public void onNext(EstablishWorkerSessionResponse response) {
       transport.onNext(response);
       responses.add(response);
+      observer.accept(response);
     }
 
     @Override

@@ -160,8 +160,10 @@ public class PlaybackSessionService implements AutoCloseable {
         }
       };
     } catch (RuntimeException failure) {
+      // A close ends the stream session, which fails a start that waits for a worker.
+      var closedMeanwhile = !playback.isOpen();
       discardAfterFailure(playback, failure);
-      throw closed ? new PlaybackSessionClosedException(failure) : failure;
+      throw closed || closedMeanwhile ? new PlaybackSessionClosedException(failure) : failure;
     }
   }
 

@@ -4,6 +4,7 @@ import com.streamarr.server.domain.streaming.EncoderInventory;
 import com.streamarr.server.domain.streaming.ExecutionTargetId;
 import com.streamarr.server.domain.streaming.StreamSessionRegistration;
 import com.streamarr.server.domain.streaming.TranscodeFailure;
+import com.streamarr.server.domain.streaming.ViewerStatusSource;
 import com.streamarr.server.domain.streaming.WorkerVerifiedEncoder;
 import com.streamarr.server.exceptions.NoFreeJobSlotException;
 import com.streamarr.server.services.streaming.ContainedFailureMetrics;
@@ -73,9 +74,9 @@ public final class WorkerSessions
   @SuppressWarnings("java:S1068") // Lombok's @Locked.Read and @Locked.Write use this field by name.
   private final ReadWriteLock lifecycle = new ReentrantReadWriteLock(true);
 
-  // startSubtitleExtraction, yieldToSeek, holdBack and isRunningWithoutKnownFailure take neither
-  // the sessions monitor nor the lifecycle lock, so none waits while a worker's stream delays a
-  // holder of the monitor. The state lock is innermost and covers only the read or write.
+  // startSubtitleExtraction, sendViewerStatus, yieldToSeek, holdBack and
+  // isRunningWithoutKnownFailure take neither the sessions monitor nor the lifecycle lock, so no
+  // slow worker delays them. The state lock is innermost and covers only the read or write.
   private final Object stateLock = new Object();
   private State state = State.STOPPED;
 
@@ -101,7 +102,7 @@ public final class WorkerSessions
             .description("How long a thread waited for the lock around all worker sessions")
             .register(meterRegistry);
     heldSegmentRequests = new HeldSegmentRequests(meterRegistry);
-    jobs = new JobAttempts(heldSegmentRequests, meterRegistry);
+    jobs = new JobAttempts(heldSegmentRequests, eventPublisher, meterRegistry);
     var probeAttempts = new ProbeAttempts(meterRegistry, eventPublisher);
     var capacityMeters = new WorkerCapacityMeters(meterRegistry);
     subtitles = new SubtitleExtractionAttempts(configuration.subtitleExtractionTimeout());
@@ -272,6 +273,18 @@ public final class WorkerSessions
     return whileStarted(() -> control.stopLeftVariant(stop));
   }
 
+  // Not under this monitor: a slow connection to one worker must not delay another viewer. Sessions
+  // that have stopped run no job attempt that needs it.
+  public void sendViewerStatus(@NonNull UUID jobAttemptId, @NonNull ViewerStatusSource source) {
+    jobs.sendViewerStatus(jobAttemptId, source);
+  }
+
+  // Not under this monitor: a caller can hold the pause lock, and the answer never changes for a
+  // connected worker.
+  public boolean choosesPausesAndMakesRoom(ExecutionTargetId target) {
+    return control.choosesPausesAndMakesRoom(target);
+  }
+
   // Not under this monitor: a dispatch or a stop can hold it while it waits for another worker's
   // stream, and a pause command must not wait for that. The connection serializes its own sends.
   public void yieldToSeek(ExecutionTargetId target, Set<UUID> jobAttemptIds, Duration holdLimit) {
@@ -307,6 +320,11 @@ public final class WorkerSessions
         && !jobs.hasHardwareEncoderFailed(registration, variantLabel);
   }
 
+  // Not under this monitor, for the same reason.
+  public boolean hasStarted(@NonNull UUID jobAttemptId) {
+    return jobs.hasStarted(jobAttemptId);
+  }
+
   public Optional<ExecutionTargetId> runningExecutionTarget(
       @NonNull StreamSessionRegistration registration, String variantLabel) {
     return whileStarted(() -> control.runningExecutionTarget(registration, variantLabel));
@@ -327,9 +345,14 @@ public final class WorkerSessions
     return whileStarted(() -> jobs.refusedCopyStart(registration, jobAttemptId));
   }
 
-  public Optional<ExecutionTargetId> takeRefusedEncodeStart(
+  public Optional<ExecutionTargetId> takeStartRefusedAsFull(
       @NonNull StreamSessionRegistration registration, UUID jobAttemptId) {
-    return whileStarted(() -> jobs.takeRefusedEncodeStart(registration, jobAttemptId));
+    return whileStarted(() -> jobs.takeStartRefusedAsFull(registration, jobAttemptId));
+  }
+
+  public Optional<ExecutionTargetId> takeStopToMakeRoom(
+      @NonNull StreamSessionRegistration registration, UUID jobAttemptId) {
+    return whileStarted(() -> jobs.takeStopToMakeRoom(registration, jobAttemptId));
   }
 
   public boolean hasConnectedWorker(UUID sourceNamespaceId) {

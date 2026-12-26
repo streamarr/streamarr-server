@@ -467,12 +467,14 @@ public class JobAttemptPauser {
         .isPresent();
   }
 
-  // The worker comes from the job attempt's own uploads, not from jobAttemptControl, so that no
-  // request waits while a dispatch or a stop is sent to a slow worker. A job attempt that has
-  // uploaded nothing has no own lead to name it for.
+  // The job attempt's own uploads name its worker, so no request waits while a dispatch or a stop
+  // is sent to a slow worker. Empty before the first upload, and for a worker that chooses its
+  // pauses itself (ADR 0137).
   private Optional<ExecutionTargetId> uploadTarget(
       StreamSession session, String variantLabel, TranscodeHandle handle) {
-    return ownOutput(session, variantLabel, handle).flatMap(PauseEvidence.OwnOutput::uploadedFrom);
+    return ownOutput(session, variantLabel, handle)
+        .flatMap(PauseEvidence.OwnOutput::uploadedFrom)
+        .filter(target -> !jobAttemptControl.choosesPausesAndMakesRoom(target));
   }
 
   private Optional<PauseEvidence.OwnOutput> ownOutput(

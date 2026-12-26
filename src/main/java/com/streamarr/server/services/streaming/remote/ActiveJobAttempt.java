@@ -3,6 +3,7 @@ package com.streamarr.server.services.streaming.remote;
 import static com.streamarr.server.services.streaming.remote.protocol.ProtoUuid.fromProto;
 
 import com.streamarr.server.domain.streaming.StreamSessionRegistration;
+import com.streamarr.server.domain.streaming.ViewerStatusSource;
 import com.streamarr.server.services.streaming.StartRefusal;
 import com.streamarr.transcode.v1.SegmentUploadMetadata;
 import com.streamarr.transcode.v1.VariantJob;
@@ -46,6 +47,7 @@ final class ActiveJobAttempt {
   final StreamSessionRegistration registration;
   final VariantJob job;
   final VariantDispatch dispatch;
+  private final StreamSessionJob streamSessionJob;
   private final Optional<CompletableFuture<Boolean>> confirmation;
   // Held while the store moves an upload's file into place, which a slow disk can hold up. Only
   // the job attempt's next upload waits for it.
@@ -55,6 +57,7 @@ final class ActiveJobAttempt {
   // Holding it, take no other lock. The drain ends an attempt with this lock alone.
   private final Object stateLock = new Object();
   private State state = State.RESERVED;
+  private volatile boolean started;
 
   ActiveJobAttempt(
       @NonNull JobAttemptRoute route,
@@ -65,6 +68,10 @@ final class ActiveJobAttempt {
     job = streamSessionJob.job();
     id = fromProto(job.getJobAttemptId());
     this.dispatch = dispatch;
+    this.streamSessionJob =
+        route.choosesPausesAndMakesRoom
+            ? streamSessionJob
+            : new StreamSessionJob(registration, job);
     confirmation =
         dispatch instanceof VariantDispatch.Encode
             ? Optional.of(new CompletableFuture<>())
@@ -83,11 +90,21 @@ final class ActiveJobAttempt {
           return Optional.of(StartRefusal.ALREADY_ASSIGNED);
         }
 
-        sent = route.commands.startVariant(job);
+        sent = route.commands.startVariant(streamSessionJob);
         return sent ? Optional.empty() : Optional.of(StartRefusal.SEND_FAILED);
       } finally {
         moveTo(sent ? State.RUNNING : State.ENDED);
       }
+    }
+  }
+
+  /**
+   * Sends the viewer's status while the job attempt runs. It takes no transition lock, so a stop
+   * can come first. A start that is still being written carries the viewer's status itself.
+   */
+  void sendViewerStatus(ViewerStatusSource source) {
+    if (route.choosesPausesAndMakesRoom && isRunning()) {
+      route.commands.sendViewerStatus(id, source);
     }
   }
 
@@ -217,8 +234,23 @@ final class ActiveJobAttempt {
         .containsRenditionsByStreamIndex(rendition.getStreamIndex());
   }
 
-  void confirmEncoder() {
-    confirmation.orElseThrow().complete(true);
+  /** The worker started the job attempt, on the encoder that it was dispatched for. */
+  void confirmStart() {
+    started = true;
+    confirmation.ifPresent(pending -> pending.complete(true));
+  }
+
+  boolean mayStopLeftVariant() {
+    return streamSessionJob.mayStopLeftVariant();
+  }
+
+  boolean hasStarted() {
+    return started && isRunning();
+  }
+
+  /** Whether the worker confirmed the start, also once the job attempt has ended. */
+  boolean wasConfirmed() {
+    return started;
   }
 
   void releaseUploads() {

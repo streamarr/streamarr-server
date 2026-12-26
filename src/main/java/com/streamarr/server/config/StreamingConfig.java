@@ -39,6 +39,7 @@ import com.streamarr.server.services.streaming.streamsession.MediaSegmentPublica
 import com.streamarr.server.services.streaming.streamsession.ProducerLifecycleService;
 import com.streamarr.server.services.streaming.streamsession.ShortCopyListener;
 import com.streamarr.server.services.streaming.streamsession.StreamSessionService;
+import com.streamarr.server.services.streaming.streamsession.ViewerStatusListener;
 import com.streamarr.server.services.streaming.subtitle.SessionMediaChooser;
 import io.micrometer.core.instrument.MeterRegistry;
 import java.nio.file.Path;
@@ -151,6 +152,12 @@ public class StreamingConfig {
   }
 
   @Bean
+  public ViewerStatusListener viewerStatusListener(
+      ProducerLifecycleService producerLifecycleService) {
+    return new ViewerStatusListener(producerLifecycleService);
+  }
+
+  @Bean
   public AudioRenditionWakeListener audioRenditionWakeListener(
       HeldSegmentRequests heldSegmentRequests) {
     return new AudioRenditionWakeListener(heldSegmentRequests);
@@ -206,7 +213,8 @@ public class StreamingConfig {
       MeterRegistry meterRegistry,
       ServerSettingsService serverSettingsService,
       UnservedSegments unservedSegments,
-      SessionMediaChooser sessionMedia) {
+      SessionMediaChooser sessionMedia,
+      HeldSegmentRequests heldSegmentRequests) {
     return StreamSessionService.builder()
         .mediaFileRepository(mediaFileRepository)
         .connectedWorkers(connectedWorkers)
@@ -223,6 +231,7 @@ public class StreamingConfig {
         .serverSettings(serverSettingsService)
         .unservedSegments(unservedSegments)
         .sessionMedia(sessionMedia)
+        .variantWakes(heldSegmentRequests)
         .build();
   }
 }

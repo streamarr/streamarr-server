@@ -40,7 +40,7 @@ final class CopyVariantLifecycle extends VariantLifecycle {
       return Optional.of(new Finished(RecoveryResult.WAITING));
     }
 
-    if (!request.makesRoomForCopy(session)) {
+    if (!request.makesRoomOnceRefused(session)) {
       return Optional.empty();
     }
 

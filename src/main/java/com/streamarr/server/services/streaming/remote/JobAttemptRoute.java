@@ -18,6 +18,8 @@ class JobAttemptRoute {
   final UUID workerSessionId = UUID.randomUUID();
   private final WorkerIdentity worker;
   final WorkerEncoders encoders;
+  // The worker uses the viewer's status, so it gets no list of the job attempts to pause.
+  final boolean choosesPausesAndMakesRoom;
   // Commands that read no registration state take only the writer, never this monitor.
   final WorkerCommands commands;
 
@@ -28,6 +30,7 @@ class JobAttemptRoute {
     this.registeredWorkerId = registeredWorkerId;
     worker = registration.getWorker();
     encoders = new WorkerEncoders(registration.getCapabilities());
+    choosesPausesAndMakesRoom = registration.getCapabilities().getChoosesPausesAndMakesRoom();
     commands = new WorkerCommands(workerSessionId, worker, responseObserver);
   }
 

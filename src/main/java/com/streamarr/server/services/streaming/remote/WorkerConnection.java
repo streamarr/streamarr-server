@@ -99,12 +99,19 @@ final class WorkerConnection extends JobAttemptRoute implements WorkerCapacityMe
       return new JobDispatch.Refused(StartRefusal.INCOMPATIBLE);
     }
 
-    if (!RemoteVideoCopyRequirements.copiesVideo(job.getDecision()) && availableSlots() == 0) {
+    if (needsAFreeSlot(streamSessionJob) && availableSlots() == 0) {
       return new JobDispatch.Refused(StartRefusal.NO_FREE_JOB_SLOT);
     }
 
     var sent = withSoftwareEncoderFlag(job, dispatch.get());
-    return jobAttempts.start(this, new StreamSessionJob(registration, sent), dispatch.get());
+    return jobAttempts.start(this, streamSessionJob.toBuilder().job(sent).build(), dispatch.get());
+  }
+
+  // A full worker that may stop a left variant frees the slot itself.
+  private boolean needsAFreeSlot(StreamSessionJob streamSessionJob) {
+    var makesRoom = choosesPausesAndMakesRoom && streamSessionJob.mayStopLeftVariant();
+    return !makesRoom
+        && !RemoteVideoCopyRequirements.copiesVideo(streamSessionJob.job().getDecision());
   }
 
   // A job on a software encoder asks for it even where the worker counts it: the worker may offer

@@ -10,6 +10,7 @@ import com.streamarr.server.services.streaming.events.DolbyVisionConversionFaile
 import com.streamarr.server.services.streaming.events.HardwareEncoderFailedEvent;
 import com.streamarr.server.services.streaming.events.JobAttemptCompletedEvent;
 import com.streamarr.server.services.streaming.events.JobAttemptProgressedEvent;
+import com.streamarr.server.services.streaming.events.JobAttemptStartConfirmedEvent;
 import com.streamarr.server.services.streaming.events.TerminalTranscodeFailureEvent;
 import com.streamarr.server.services.streaming.events.VideoCopyOutputMismatchEvent;
 import com.streamarr.server.services.streaming.remote.JobAttempts.FailureReport;
@@ -18,6 +19,8 @@ import com.streamarr.transcode.v1.JobAttemptCompleted;
 import com.streamarr.transcode.v1.JobAttemptFailed;
 import com.streamarr.transcode.v1.JobAttemptProgress;
 import com.streamarr.transcode.v1.JobAttemptStarted;
+import com.streamarr.transcode.v1.JobAttemptStopReason;
+import com.streamarr.transcode.v1.JobAttemptStopped;
 import io.micrometer.core.instrument.Counter;
 import io.micrometer.core.instrument.MeterRegistry;
 import java.time.Duration;
@@ -145,17 +148,20 @@ final class JobAttemptEvents {
   }
 
   /**
-   * Ends the job attempt a worker reports completed or stopped. A report for an attempt the server
-   * told to stop is expected, and a failure report can stand in for it ({@link #failJobAttempt});
-   * any other report for an attempt the session does not run counts as unknown.
+   * Ends the job attempt a worker reports stopped. A report for an attempt the server told to stop
+   * is expected, and a failure report can stand in for it ({@link #failJobAttempt}); any other
+   * report for an attempt the session does not run counts as unknown.
    */
-  ReportedJobAttemptEnd endReportedJobAttempt(
-      UUID workerId, UUID workerSessionId, UUID jobAttemptId) {
+  ReportedJobAttemptEnd stopJobAttempt(
+      UUID workerId, UUID workerSessionId, JobAttemptStopped stopped) {
+    var jobAttemptId = fromProto(stopped.getJobAttemptId());
     var end =
-        registry
-            .currentConnection(workerId, workerSessionId)
-            .map(connection -> jobAttempts.endReportedJobAttempt(connection, jobAttemptId))
-            .orElseGet(ReportedJobAttemptEnd.Unknown::new);
+        stopped.getReason() == JobAttemptStopReason.JOB_ATTEMPT_STOP_REASON_MADE_ROOM
+            ? registry.endJobAttemptThatMadeRoom(workerId, workerSessionId, jobAttemptId)
+            : registry
+                .currentConnection(workerId, workerSessionId)
+                .map(connection -> jobAttempts.endReportedJobAttempt(connection, jobAttemptId))
+                .orElseGet(ReportedJobAttemptEnd.Unknown::new);
     countIfUnknown(end);
     return end;
   }
@@ -264,12 +270,28 @@ final class JobAttemptEvents {
         .ifPresent(connection -> followUpStartReport(connection, started));
   }
 
+  // A start that let a full worker make room has a caller that waits for this answer. The
+  // synchronous event ends the wait for room first, so the woken caller never sees it still open.
+  private void publishConfirmedStart(ActiveJobAttempt attempt) {
+    var variantLabel = attempt.job.getVariant().getVariantLabel();
+    eventPublisher.publishEvent(
+        JobAttemptStartConfirmedEvent.builder()
+            .registration(attempt.registration)
+            .jobAttemptId(attempt.id)
+            .variantLabel(variantLabel)
+            .build());
+    if (attempt.mayStopLeftVariant()) {
+      heldRequests.wakeVariant(attempt.registration, variantLabel);
+    }
+  }
+
   private void followUpStartReport(WorkerConnection connection, JobAttemptStarted started) {
     switch (jobAttempts.checkReportedEncoderBackend(
         connection, started, () -> registry.isCurrent(connection))) {
       case StartReportFollowUp.None _ -> {
-        // The attempt runs its pinned encoder, or no encoder was withdrawn.
+        // The attempt no longer runs, or its worker's encoder was already withdrawn.
       }
+      case StartReportFollowUp.PublishConfirmedStart(var attempt) -> publishConfirmedStart(attempt);
       case StartReportFollowUp.WarnOfMissingEncoders _ -> connection.warnIfMissingEncoders();
       case StartReportFollowUp.PublishHardwareEncoderFailure(var attempt) ->
           publishHardwareEncoderFailedEvent(attempt);

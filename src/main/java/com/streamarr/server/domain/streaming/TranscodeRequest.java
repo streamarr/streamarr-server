@@ -29,7 +29,9 @@ public record TranscodeRequest(
     int mediaSegmentCount,
     @NonNull Optional<EncoderPreset> encoderPreset,
     @NonNull Optional<WorkerVerifiedEncoder> pinnedEncoder,
-    @NonNull Optional<Duration> advertisedEnd) {
+    @NonNull Optional<Duration> advertisedEnd,
+    @NonNull ViewerStatusSource viewerStatusSource,
+    @NonNull PreemptionPolicy preemptionPolicy) {
 
   /**
    * Seek fields follow ADR 0095 and are absent at segment 0; {@code exactSegmentStarts} holds the
@@ -93,6 +95,8 @@ public record TranscodeRequest(
         .outputFrameRate(Optional.empty())
         .encoderPreset(Optional.empty())
         .pinnedEncoder(Optional.empty())
-        .advertisedEnd(Optional.empty());
+        .advertisedEnd(Optional.empty())
+        .viewerStatusSource(ViewerStatusSource.NONE)
+        .preemptionPolicy(PreemptionPolicy.NEVER);
   }
 }

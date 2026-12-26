@@ -187,7 +187,7 @@ class JobFailureRegistryTest {
       @Override
       boolean isRecorded(WorkerSessions sessions, VariantJob job) {
         return sessions
-            .takeRefusedEncodeStart(streamSessionOf(job), fromProto(job.getJobAttemptId()))
+            .takeStartRefusedAsFull(streamSessionOf(job), fromProto(job.getJobAttemptId()))
             .isPresent();
       }
     };
@@ -253,7 +253,7 @@ class JobFailureRegistryTest {
     fail(reporting, taken, JOB_ATTEMPT_FAILURE_ENCODE_CAP_REACHED);
     jobs.forEach((failure, job) -> fail(reporting, job, failure.report));
 
-    assertThat(sessions.takeRefusedEncodeStart(reg(session), fromProto(taken.getJobAttemptId())))
+    assertThat(sessions.takeStartRefusedAsFull(reg(session), fromProto(taken.getJobAttemptId())))
         .contains(reporting.executionTarget());
 
     assertThat(RecordedFailure.values())

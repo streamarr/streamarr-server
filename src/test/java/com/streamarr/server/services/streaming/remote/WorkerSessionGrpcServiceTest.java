@@ -988,9 +988,9 @@ class WorkerSessionGrpcServiceTest {
     assertThat(
             started.sessions().terminalFailure(reg(fromProto(started.job().getStreamSessionId()))))
         .isEmpty();
-    assertThat(started.takeRefusedEncodeStart())
+    assertThat(started.takeStartRefusedAsFull())
         .contains(new ExecutionTargetId(started.workerSessionId().toString()));
-    assertThat(started.takeRefusedEncodeStart()).isEmpty();
+    assertThat(started.takeStartRefusedAsFull()).isEmpty();
   }
 
   @Test
@@ -1004,7 +1004,7 @@ class WorkerSessionGrpcServiceTest {
         .sessions()
         .stopStreamSessionAndForgetFailures(reg(fromProto(started.job().getStreamSessionId())));
 
-    assertThat(started.takeRefusedEncodeStart()).isEmpty();
+    assertThat(started.takeStartRefusedAsFull()).isEmpty();
   }
 
   @Test
@@ -1899,8 +1899,8 @@ class WorkerSessionGrpcServiceTest {
           reg(fromProto(job.getStreamSessionId())), fromProto(job.getJobAttemptId()));
     }
 
-    private Optional<ExecutionTargetId> takeRefusedEncodeStart() {
-      return sessions.takeRefusedEncodeStart(
+    private Optional<ExecutionTargetId> takeStartRefusedAsFull() {
+      return sessions.takeStartRefusedAsFull(
           reg(fromProto(job.getStreamSessionId())), fromProto(job.getJobAttemptId()));
     }
 

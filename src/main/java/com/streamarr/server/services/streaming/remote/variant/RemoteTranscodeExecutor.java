@@ -8,6 +8,7 @@ import com.streamarr.server.domain.streaming.TranscodeFailure;
 import com.streamarr.server.domain.streaming.TranscodeHandle;
 import com.streamarr.server.domain.streaming.TranscodeRequest;
 import com.streamarr.server.domain.streaming.TranscodeStatus;
+import com.streamarr.server.domain.streaming.ViewerStatusSource;
 import com.streamarr.server.exceptions.TranscodeException;
 import com.streamarr.server.services.streaming.ConnectedWorkers;
 import com.streamarr.server.services.streaming.JobAttemptControl;
@@ -44,9 +45,8 @@ public final class RemoteTranscodeExecutor
 
   @Override
   public TranscodeHandle start(TranscodeRequest request) {
-    var job = new StreamSessionJob(request.registration(), jobMapper.map(request));
     return sessions
-        .dispatch(job, request.pinnedEncoder())
+        .dispatch(jobOf(request), request.pinnedEncoder())
         .map(accepted -> handleFor(accepted, request))
         .orElseThrow(
             () -> new TranscodeException("No connected transcode worker can run this variant"));
@@ -54,18 +54,31 @@ public final class RemoteTranscodeExecutor
 
   @Override
   public TargetedStart start(TranscodeRequest request, ExecutionTargetId target) {
-    var job = new StreamSessionJob(request.registration(), jobMapper.map(request));
-    return switch (sessions.dispatchTo(target, job, request.pinnedEncoder())) {
+    return switch (sessions.dispatchTo(target, jobOf(request), request.pinnedEncoder())) {
       case JobDispatch.Dispatched accepted ->
           new TargetedStart.Accepted(handleFor(accepted, request));
       case JobDispatch.Refused(var reason) -> new TargetedStart.Refused(reason);
     };
   }
 
+  private StreamSessionJob jobOf(TranscodeRequest request) {
+    return StreamSessionJob.builder()
+        .registration(request.registration())
+        .job(jobMapper.map(request))
+        .viewerStatusSource(request.viewerStatusSource())
+        .preemptionPolicy(request.preemptionPolicy())
+        .build();
+  }
+
   private static TranscodeHandle handleFor(
       JobDispatch.Dispatched accepted, TranscodeRequest request) {
     return TranscodeHandle.remoteDispatch(
         accepted.jobAttemptId(), TranscodeStatus.ACTIVE, request.startSequenceNumber());
+  }
+
+  @Override
+  public void sendViewerStatus(@NonNull UUID jobAttemptId, @NonNull ViewerStatusSource source) {
+    sessions.sendViewerStatus(jobAttemptId, source);
   }
 
   @Override
@@ -115,9 +128,19 @@ public final class RemoteTranscodeExecutor
   }
 
   @Override
+  public boolean hasStarted(@NonNull UUID jobAttemptId) {
+    return sessions.hasStarted(jobAttemptId);
+  }
+
+  @Override
   public Optional<ExecutionTargetId> runningExecutionTarget(
       @NonNull StreamSessionRegistration registration, String variantLabel) {
     return sessions.runningExecutionTarget(registration, variantLabel);
+  }
+
+  @Override
+  public boolean choosesPausesAndMakesRoom(ExecutionTargetId target) {
+    return sessions.choosesPausesAndMakesRoom(target);
   }
 
   @Override
@@ -139,9 +162,15 @@ public final class RemoteTranscodeExecutor
   }
 
   @Override
-  public Optional<ExecutionTargetId> takeRefusedEncodeStart(
+  public Optional<ExecutionTargetId> takeStartRefusedAsFull(
       StreamSessionRegistration registration, UUID jobAttemptId) {
-    return sessions.takeRefusedEncodeStart(registration, jobAttemptId);
+    return sessions.takeStartRefusedAsFull(registration, jobAttemptId);
+  }
+
+  @Override
+  public Optional<ExecutionTargetId> takeStopToMakeRoom(
+      @NonNull StreamSessionRegistration registration, UUID jobAttemptId) {
+    return sessions.takeStopToMakeRoom(registration, jobAttemptId);
   }
 
   @Override

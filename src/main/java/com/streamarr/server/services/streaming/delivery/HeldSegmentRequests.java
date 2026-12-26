@@ -2,6 +2,7 @@ package com.streamarr.server.services.streaming.delivery;
 
 import com.streamarr.server.domain.streaming.StreamSessionRegistration;
 import com.streamarr.server.services.streaming.HeldRequestQuery;
+import com.streamarr.server.services.streaming.VariantWakes;
 import io.micrometer.core.instrument.Gauge;
 import io.micrometer.core.instrument.MeterRegistry;
 import java.time.Duration;
@@ -20,7 +21,7 @@ import lombok.NonNull;
  * takes its variant's or rendition's next wake before it looks for its segment, so a segment stored
  * or a job attempt ended while it looks still wakes it.
  */
-public final class HeldSegmentRequests implements HeldRequestQuery {
+public final class HeldSegmentRequests implements HeldRequestQuery, VariantWakes {
 
   private static final String HELD_REQUESTS_METRIC = "streamarr.streaming.held_segment_requests";
 
@@ -45,14 +46,17 @@ public final class HeldSegmentRequests implements HeldRequestQuery {
 
   public HeldSegmentRequests(@NonNull MeterRegistry meterRegistry) {
     Gauge.builder(HELD_REQUESTS_METRIC, this, HeldSegmentRequests::heldRequestCount)
-        .description("Segment requests that hold their variant's or rendition's next wake")
+        .description(
+            "Segment requests and waiting first starts that hold their variant's or rendition's"
+                + " next wake")
         .register(meterRegistry);
   }
 
   /**
-   * Takes the wake that the variant's next stored segment or ended job attempt fires. The request
-   * closes the wake when it stops waiting on it.
+   * Takes the wake that the variant's next stored segment or ended job attempt fires, or a full
+   * worker's report that it started one. The request closes the wake when it stops waiting on it.
    */
+  @Override
   public Wake nextWake(@NonNull StreamSessionRegistration registration, String variantLabel) {
     var key = new VariantKey(registration, variantLabel);
     return new Wake(
@@ -106,7 +110,7 @@ public final class HeldSegmentRequests implements HeldRequestQuery {
     renditionWakes.keySet().forEach(this::fireRenditionWakes);
   }
 
-  /** Whether the server shuts down, so a held request ends instead of waiting again. */
+  @Override
   public boolean isShuttingDown() {
     return shuttingDown;
   }
@@ -261,7 +265,7 @@ public final class HeldSegmentRequests implements HeldRequestQuery {
   }
 
   /** One request's hold on its wake, which every request held there shares. */
-  public final class Wake implements AutoCloseable {
+  public final class Wake implements VariantWakes.Wake {
 
     private final WakeState state;
     private final Consumer<WakeState> release;
@@ -271,7 +275,7 @@ public final class HeldSegmentRequests implements HeldRequestQuery {
       this.release = release;
     }
 
-    /** Blocks until the wake fires or the timeout elapses; answers whether the wake fired. */
+    @Override
     public boolean await(Duration timeout) throws InterruptedException {
       return state.fired.await(timeout.toNanos(), TimeUnit.NANOSECONDS);
     }

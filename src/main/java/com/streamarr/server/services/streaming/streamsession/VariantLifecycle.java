@@ -3,6 +3,7 @@ package com.streamarr.server.services.streaming.streamsession;
 import com.streamarr.server.domain.streaming.CompletedJobAttempt;
 import com.streamarr.server.domain.streaming.ExecutionTargetId;
 import com.streamarr.server.domain.streaming.MediaSegmentTimeline;
+import com.streamarr.server.domain.streaming.PreemptionPolicy;
 import com.streamarr.server.domain.streaming.ShortCopy;
 import com.streamarr.server.domain.streaming.StreamSession;
 import com.streamarr.server.domain.streaming.TranscodeHandle;
@@ -37,6 +38,7 @@ import lombok.extern.slf4j.Slf4j;
 abstract sealed class VariantLifecycle permits CopyVariantLifecycle, EncodeVariantLifecycle {
   private final VariantDispatcher dispatch;
   private final Clock clock;
+  private final WaitForRoom waitForRoom = new WaitForRoom();
   private SegmentRequest positionedBy;
   private VariantDeliveryState delivery;
 
@@ -76,6 +78,7 @@ abstract sealed class VariantLifecycle permits CopyVariantLifecycle, EncodeVaria
   }
 
   final Optional<String> startOnDemand(VariantMedia media, SegmentRequest request, int index) {
+    waitForRoom.startOver();
     try {
       dispatch.start(media, index);
     } catch (TranscodeException refusal) {
@@ -101,13 +104,35 @@ abstract sealed class VariantLifecycle permits CopyVariantLifecycle, EncodeVaria
     return jobAttemptControl().stopLeftVariant(stop) && retire(media, stop.attemptId());
   }
 
-  private static boolean retire(VariantMedia media, UUID attemptId) {
+  private boolean retire(VariantMedia media, UUID attemptId) {
+    // Only a recovery of this job attempt would read it.
+    jobAttemptControl().takeStopToMakeRoom(media.registration(), attemptId);
     if (!media.runningJobAttempt().removeIfCurrent(attemptId)) {
       return false;
     }
 
     media.changed();
     return true;
+  }
+
+  // As after the server's own stop of a left variant, no request starts it again until the player
+  // returns to it (ADR 0089).
+  private Optional<Settled> retiredLeftVariantThatMadeRoom(
+      VariantMedia media, RecoveryRequest request) {
+    if (!request.asksForAnotherVariantThanTheLatest()) {
+      return Optional.empty();
+    }
+
+    return media
+        .handle()
+        .map(TranscodeHandle::attemptId)
+        .filter(attemptId ->
+            jobAttemptControl().takeStopToMakeRoom(media.registration(), attemptId).isPresent())
+        .map(attemptId -> {
+          retire(media, attemptId);
+          request.switches().stopKeepingLeftVariant();
+          return new Finished(RecoveryResult.VARIANT_NOT_RUNNING);
+        });
   }
 
   // A producer can already have ended. Only its own handle may be retired or replaced.
@@ -139,8 +164,62 @@ abstract sealed class VariantLifecycle permits CopyVariantLifecycle, EncodeVaria
     return delivery;
   }
 
+  /** The worker started the current job attempt, which has found room even if it ends at once. */
+  final void startConfirmed() {
+    waitForRoom.startOver();
+  }
+
   final void progress(TranscodeHandle current) {
     tracking().restartStallClock(current, clock.instant());
+    waitForRoom.startOver();
+  }
+
+  // A stored segment does not end the wait for room: the late upload of an earlier job attempt can
+  // have stored it. The job attempt's own upload has reported its progress before.
+  private void syncProgress(VariantMedia media, TranscodeHandle handle) {
+    tracking().syncProgress(handle, media::stored, clock.instant());
+  }
+
+  // A new request never joins a wait that has ended, and one that moves the variant begins another
+  // start.
+  private void joinWaitForRoom(VariantMedia media, SegmentRequest request) {
+    var waitedTooLong = hasWaitedTooLongForRoom(media);
+    if (waitForRoom.isFirstLookOf(request)
+        && (waitedTooLong
+            || waitForRoom.isExhausted()
+            || movesVariant(media, request.segmentName()))) {
+      waitForRoom.startOver();
+    }
+
+    waitForRoom.looked(request);
+  }
+
+  private static boolean movesVariant(VariantMedia media, String name) {
+    return !media.unadvertised(name) && media.moveFor(name) != VariantMedia.Move.NONE;
+  }
+
+  // Another request can end the wait while this one stops a left variant.
+  private boolean waitedForNothing(RecoveryRequest request) {
+    return waitForRoom.foundNoRoom() && !request.reclaim().madeRoom();
+  }
+
+  private boolean hasWaitedTooLongForRoom(VariantMedia media) {
+    return roomDeadline(media).filter(deadline -> !clock.instant().isBefore(deadline)).isPresent();
+  }
+
+  private Optional<Instant> roomDeadline(VariantMedia media) {
+    return hasStarted(media)
+        ? Optional.empty()
+        : waitForRoom.deadline(media.source().untrackedTimeout());
+  }
+
+  // A worker's report ends the wait for room under the session mutex, which can come later than the
+  // deadline. The job attempt itself knows at once that it has started.
+  private boolean hasStarted(VariantMedia media) {
+    return media
+        .handle()
+        .filter(handle -> jobAttemptControl().hasStarted(handle.attemptId()))
+        .isPresent();
   }
 
   final Duration timeUntilStall(VariantMedia media) {
@@ -148,7 +227,8 @@ abstract sealed class VariantLifecycle permits CopyVariantLifecycle, EncodeVaria
       return media.source().untrackedTimeout();
     }
 
-    var deadline = delivery.stallDeadline(media.stallThreshold(), startupThreshold(media));
+    var stall = delivery.stallDeadline(media.stallThreshold(), startupThreshold(media));
+    var deadline = roomDeadline(media).filter(stall::isAfter).orElse(stall);
     var remaining = Duration.between(clock.instant(), deadline);
     return remaining.isNegative() ? Duration.ZERO : remaining;
   }
@@ -159,6 +239,7 @@ abstract sealed class VariantLifecycle permits CopyVariantLifecycle, EncodeVaria
 
   private boolean runsWithoutStall(boolean running, VariantMedia media) {
     return running
+        && !hasWaitedTooLongForRoom(media)
         && !delivery.hasStalled(media.stallThreshold(), startupThreshold(media), clock.instant());
   }
 
@@ -201,7 +282,7 @@ abstract sealed class VariantLifecycle permits CopyVariantLifecycle, EncodeVaria
 
     var index = SegmentNames.indexOf(name).orElseThrow();
     // A failed dispatch still leaves the seek for recovery to finish.
-    media.seekStarted(request);
+    dispatch.seekStarted(media, request);
     if (!stopAndCheckCurrentAttempt(media, observed.get().attemptId())) {
       return false;
     }
@@ -278,6 +359,7 @@ abstract sealed class VariantLifecycle permits CopyVariantLifecycle, EncodeVaria
       @NonNull VariantMedia media,
       @NonNull Pending pending,
       @NonNull ExecutionTargetId target,
+      @NonNull PreemptionPolicy preemptionPolicy,
       int start,
       int firstUnstored) {}
 
@@ -288,9 +370,10 @@ abstract sealed class VariantLifecycle permits CopyVariantLifecycle, EncodeVaria
       return new Finished(end.get());
     }
 
+    joinWaitForRoom(media, request.segment());
     var asksForNoChange = asksForNoChange(media, request);
     if (asksForNoChange) {
-      tracking().syncProgress(media.handle().orElseThrow(), media::stored, clock.instant());
+      syncProgress(media, media.handle().orElseThrow());
     }
 
     // Nothing starts or stops for such a request, so it does not wait for another stream session's
@@ -319,8 +402,16 @@ abstract sealed class VariantLifecycle permits CopyVariantLifecycle, EncodeVaria
       return new Finished(RecoveryResult.WAITING);
     }
 
+    var retired = retiredLeftVariantThatMadeRoom(media, request);
+    if (retired.isPresent()) {
+      return retired.get();
+    }
+
     if (media.handle().isEmpty()) {
-      return new Finished(RecoveryResult.VARIANT_NOT_RUNNING);
+      return new Finished(
+          startMakingRoom(media, request)
+              ? RecoveryResult.WAITING
+              : RecoveryResult.VARIANT_NOT_RUNNING);
     }
 
     if (positionedBy != null
@@ -337,12 +428,46 @@ abstract sealed class VariantLifecycle permits CopyVariantLifecycle, EncodeVaria
     return recoverPositioned(media, request);
   }
 
+  // An on-demand start found every worker full before the variant had a job attempt.
+  private boolean startMakingRoom(VariantMedia media, RecoveryRequest request) {
+    if (!request.makesRoomOnceRefused(media.session())) {
+      return false;
+    }
+
+    var index = media.requestedIndex(request.segment().segmentName(), request.latest());
+    var requirements = VariantDispatcher.requirements(media.session(), media.label());
+    var observed = dispatch.shortage(requirements);
+    // A job slot can have become free since the refusal.
+    if (!observed.any() && startOnDemand(media, request.segment(), index).isEmpty()) {
+      return true;
+    }
+
+    // A slot that becomes free now changes nothing: its worker still takes the start.
+    var shortage = observed.any() ? observed : dispatch.shortage(requirements);
+    for (var worker : dispatch.workersThatMakeRoom(shortage.usableTargets())) {
+      if (startMakingRoomOn(worker, media, index).isEmpty()) {
+        waitForRoom.refused(clock.instant());
+        positionedBy = request.segment();
+        media.changed();
+        log.info(
+            "Asked full worker {} to make room for session {} variant {} at segment {}",
+            worker.value(),
+            media.id(),
+            media.label(),
+            index);
+        return true;
+      }
+    }
+
+    return false;
+  }
+
   private static boolean asksForNoChange(VariantMedia media, RecoveryRequest request) {
     var name = request.segment().segmentName();
     return media.handle().isPresent()
         && !request.reclaim().madeRoom()
         && !media.unadvertised(name)
-        && media.moveFor(name) == VariantMedia.Move.NONE;
+        && !movesVariant(media, name);
   }
 
   private Settled recoverPositioned(VariantMedia media, RecoveryRequest request) {
@@ -356,7 +481,8 @@ abstract sealed class VariantLifecycle permits CopyVariantLifecycle, EncodeVaria
             positioning,
             new HashSet<>());
     if (handle.status() == TranscodeStatus.FAILED
-        && !state.reopenForUntriedTarget(dispatch.targets(media), handle, clock.instant())) {
+        && (waitedForNothing(request)
+            || !state.reopenForUntriedTarget(dispatch.targets(media), handle, clock.instant()))) {
       return new Finished(RecoveryResult.EXHAUSTED);
     }
 
@@ -377,7 +503,7 @@ abstract sealed class VariantLifecycle permits CopyVariantLifecycle, EncodeVaria
     }
 
     var handle = media.handle().orElseThrow();
-    delivery.syncProgress(handle, media::stored, clock.instant());
+    syncProgress(media, handle);
     var running = jobAttemptControl().isRunning(media.registration(), media.label());
     var reason = replacementReason(running, pending.positioning(), media.session());
     if (runsWithoutStall(running, media) || !isReplaceableStatus(handle, media.session(), reason)) {
@@ -386,35 +512,47 @@ abstract sealed class VariantLifecycle permits CopyVariantLifecycle, EncodeVaria
 
     var eligible = dispatch.targets(media);
     // Publication does not need the session mutex and may advance during discovery.
-    delivery.syncProgress(handle, media::stored, clock.instant());
+    syncProgress(media, handle);
     var request = pending.request();
     if (runsWithoutStall(running, media) || media.stored(request.segment().segmentName())) {
       return new Finished(RecoveryResult.WAITING);
     }
 
-    var copyPlace = waitForCopyPlace(handle.attemptId(), request, media.session());
-    if (copyPlace.isPresent()) {
-      return copyPlace.get();
-    }
-
-    // A worker that runs its maximum number of encodes refused the job attempt as full (ADR 0089).
-    delivery.observeRefusal(
-        handle.attemptId(),
-        jobAttemptControl().takeRefusedEncodeStart(media.registration(), handle.attemptId()));
-    delivery.fullTargets().stream().filter(eligible::contains).forEach(pending.fullTargets()::add);
-    var target =
-        retryTarget
-            .filter(eligible::contains)
-            .or(() -> delivery.nextTarget(eligible, pending.fullTargets()));
-    if (target.isEmpty() && !pending.fullTargets().isEmpty()) {
-      return afterEveryWorkerRefusedAsFull(media, handle.attemptId(), pending);
-    }
-
-    if (target.isEmpty()) {
+    if (hasWaitedTooLongForRoom(media)) {
+      waitForRoom.exhausted(true);
       return exhausted(
           media,
           handle.attemptId(),
-          "every eligible execution target in " + delivery.attemptedTargets() + " was tried");
+          "no worker started a job attempt before the wait for room ended");
+    }
+
+    var settled =
+        settledByStopToMakeRoom(media, pending, retryTarget)
+            .or(() -> waitForCopyPlace(handle.attemptId(), request, media.session()));
+    if (settled.isPresent()) {
+      return settled.get();
+    }
+
+    // A worker that runs its maximum number of encodes refused the job attempt as full (ADR 0089).
+    var refusingWorker =
+        jobAttemptControl().takeStartRefusedAsFull(media.registration(), handle.attemptId());
+    refusingWorker.ifPresent(_ -> waitForRoom.refused(clock.instant()));
+    delivery.observeRefusal(handle.attemptId(), refusingWorker);
+    delivery.fullTargets().stream().filter(eligible::contains).forEach(pending.fullTargets()::add);
+    var untried =
+        retryTarget
+            .filter(eligible::contains)
+            .or(() -> delivery.nextTarget(eligible, pending.fullTargets()));
+    if (untried.isEmpty() && asksForRoom(media, pending)) {
+      return needsRoom(media, pending);
+    }
+
+    var asked =
+        untried.isPresent() ? Optional.<ExecutionTargetId>empty() : workerToAsk(media, pending);
+    var target = untried.or(() -> asked);
+    if (target.isEmpty()) {
+      return settledByStopToMakeRoom(media, pending, retryTarget)
+          .orElseGet(() -> exhaustedEveryWorker(media, handle.attemptId(), pending));
     }
 
     var start =
@@ -431,40 +569,87 @@ abstract sealed class VariantLifecycle permits CopyVariantLifecycle, EncodeVaria
       return new Finished(RecoveryResult.WAITING);
     }
 
+    // The job attempt has ended now, so no later report can say that it made room.
+    var madeRoom = settledByStopToMakeRoom(current, pending, retryTarget);
+    if (madeRoom.isPresent()) {
+      return madeRoom.get();
+    }
+
     delivery.knowTargets(eligible);
     return replace(
         ReplacementAttempt.builder()
             .media(current)
             .pending(pending)
             .target(target.get())
+            .preemptionPolicy(
+                asked.map(_ -> PreemptionPolicy.LEFT_VARIANT).orElse(PreemptionPolicy.NEVER))
             .start(start)
             .firstUnstored(firstUnstored)
             .build());
   }
 
+  // A left variant ends. Any other one keeps its worker's try and looks for a worker once more.
+  private Optional<Settled> settledByStopToMakeRoom(
+      VariantMedia media, Pending pending, Optional<ExecutionTargetId> retryTarget) {
+    if (pending.request().asksForAnotherVariantThanTheLatest()) {
+      return retiredLeftVariantThatMadeRoom(media, pending.request());
+    }
+
+    var stoppingWorker =
+        media
+            .handle()
+            .flatMap(handle ->
+                jobAttemptControl().takeStopToMakeRoom(media.registration(), handle.attemptId()));
+    stoppingWorker.ifPresent(delivery::observeStopToMakeRoom);
+    return stoppingWorker.map(_ -> observe(media, pending, retryTarget));
+  }
+
   // Asks for room only once every remaining worker refused as full, and only on those workers, so
   // a free job slot elsewhere starts the attempt before any variant stops (ADR 0089).
-  private Settled afterEveryWorkerRefusedAsFull(
-      VariantMedia media, UUID attemptId, Pending pending) {
+  private boolean asksForRoom(VariantMedia media, Pending pending) {
     var request = pending.request();
+    if (pending.fullTargets().isEmpty() || !request.reclaim().mayAskForRoom()) {
+      return false;
+    }
+
     // Only a worker's refusal at its maximum lets an initialization request stop a producer.
     var refusedAtMaximum =
         pending.fullTargets().stream().anyMatch(delivery.fullTargets()::contains);
-    var makesRoom =
-        refusedAtMaximum
-            ? request.makesRoomForCopy(media.session())
-            : request.makesRoomForReplacementAttempt();
-    if (request.reclaim().mayAskForRoom() && makesRoom) {
-      log.info(
-          "No job slot is free on {} to replace the producer of session {} variant {}: looking for a variant to stop there",
-          pending.fullTargets(),
-          media.id(),
-          media.label());
-      return new NeedsRoom(
-          SlotShortage.workerJobSlots(Set.copyOf(pending.fullTargets())), Optional.empty());
+    return refusedAtMaximum
+        ? request.makesRoomOnceRefused(media.session())
+        : request.makesRoomForReplacementAttempt();
+  }
+
+  private static NeedsRoom needsRoom(VariantMedia media, Pending pending) {
+    log.info(
+        "No job slot is free on {} to replace the producer of session {} variant {}: looking for a variant to stop there",
+        pending.fullTargets(),
+        media.id(),
+        media.label());
+    return new NeedsRoom(
+        SlotShortage.workerJobSlots(Set.copyOf(pending.fullTargets())), Optional.empty());
+  }
+
+  // The server found nothing to stop, so each full worker that makes room is asked once.
+  private Optional<ExecutionTargetId> workerToAsk(VariantMedia media, Pending pending) {
+    if (!pending.request().makesRoomOnceRefused(media.session())) {
+      return Optional.empty();
     }
 
-    // Each full worker keeps its try, so the next request tries it again (ADR 0019).
+    return waitForRoom.nextToAsk(dispatch.workersThatMakeRoom(pending.fullTargets()));
+  }
+
+  // Each full worker keeps its try, so the next request tries it again (ADR 0019).
+  private Settled exhaustedEveryWorker(VariantMedia media, UUID attemptId, Pending pending) {
+    if (pending.fullTargets().isEmpty()) {
+      waitForRoom.exhausted(true);
+      return exhausted(
+          media,
+          attemptId,
+          "every eligible execution target in " + delivery.attemptedTargets() + " was tried");
+    }
+
+    waitForRoom.exhausted(pending.request().makesRoomOnceRefused(media.session()));
     return exhausted(media, attemptId, "no job slot is free on " + pending.fullTargets());
   }
 
@@ -520,7 +705,7 @@ abstract sealed class VariantLifecycle permits CopyVariantLifecycle, EncodeVaria
   private Optional<StartRefusal> dispatchReplacementAttempt(ReplacementAttempt attempt) {
     var media = attempt.media();
     var target = attempt.target();
-    var refusal = dispatch.replace(media, attempt.start(), target);
+    var refusal = dispatchTo(attempt);
     if (refusal.isPresent()) {
       return refusal;
     }
@@ -538,6 +723,55 @@ abstract sealed class VariantLifecycle permits CopyVariantLifecycle, EncodeVaria
     return Optional.empty();
   }
 
+  private Optional<StartRefusal> dispatchTo(ReplacementAttempt attempt) {
+    return switch (attempt.preemptionPolicy()) {
+      case NEVER -> dispatch.startOn(attempt.target(), attempt.media(), attempt.start());
+      case LEFT_VARIANT -> startMakingRoomOn(attempt.target(), attempt.media(), attempt.start());
+    };
+  }
+
+  private Optional<StartRefusal> startMakingRoomOn(
+      ExecutionTargetId worker, VariantMedia media, int index) {
+    waitForRoom.asked(worker);
+    var refusal = dispatch.startMakingRoomOn(worker, media, index);
+    if (refusal.isEmpty()) {
+      waitForRoom.makesRoomFor(media.handle().orElseThrow().attemptId());
+    }
+
+    return refusal;
+  }
+
+  /** What the first start of a new stream session has come to, once a recovery pass looked. */
+  final RoomForFirstStart roomForFirstStart(VariantMedia media, RecoveryResult looked) {
+    return switch (looked) {
+      case WAITING -> isMakingRoom(media) ? RoomForFirstStart.AWAITED : RoomForFirstStart.FOUND;
+      case VARIANT_NOT_RUNNING -> RoomForFirstStart.NONE;
+      case EXHAUSTED ->
+          waitForRoom.foundNoRoom() ? RoomForFirstStart.NONE : RoomForFirstStart.FOUND;
+      case HARDWARE_ENCODER_FAILED,
+          SUPERSEDED,
+          SESSION_GONE,
+          SEGMENT_NOT_ADVERTISED,
+          PAST_THE_NORMAL_END,
+          PAST_A_FAILED_COPY ->
+          RoomForFirstStart.FOUND;
+    };
+  }
+
+  /** Whether the variant has a job attempt that waits for no worker to make room. */
+  final boolean hasFoundRoom(VariantMedia media) {
+    return media.handle().isPresent() && !isMakingRoom(media);
+  }
+
+  private boolean isMakingRoom(VariantMedia media) {
+    return media
+        .handle()
+        .map(TranscodeHandle::attemptId)
+        .filter(waitForRoom::isMakingRoomFor)
+        .filter(_ -> !hasStarted(media))
+        .isPresent();
+  }
+
   private Settled afterRefusal(ReplacementAttempt attempt, StartRefusal reason) {
     var media = attempt.media();
     var pending = attempt.pending();
@@ -549,6 +783,7 @@ abstract sealed class VariantLifecycle permits CopyVariantLifecycle, EncodeVaria
         reason);
     if (reason == StartRefusal.NO_FREE_JOB_SLOT) {
       pending.fullTargets().add(attempt.target());
+      waitForRoom.refused(clock.instant());
       return observe(media, pending, Optional.empty());
     }
 

@@ -213,7 +213,9 @@ class TranscodeRequestTest {
         request.mediaSegmentCount(),
         request.encoderPreset(),
         null,
-        request.advertisedEnd());
+        request.advertisedEnd(),
+        request.viewerStatusSource(),
+        request.preemptionPolicy());
   }
 
   private static TranscodeRequest.TranscodeRequestBuilder requestBuilder() {
