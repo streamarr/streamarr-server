@@ -33,8 +33,7 @@ message ProfileShareChanged {
 }
 
 message ProfileManagerChanged {
-  string profile_id = 1;
-  string account_id = 2;
+  streamarr.identity.v1.Passport passport = 1;
 }
 
 message ManagerInvitationChanged {

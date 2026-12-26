@@ -34,7 +34,7 @@ import org.springframework.transaction.event.TransactionalEventListener;
 /**
  * Publishes this server instance's committed changes of watch state and of a Profile's shares,
  * managers and manager invitations to the other instances through NATS, and hands the changes that
- * they publish to this instance's listeners. Only a watch-state change carries a Passport.
+ * they publish to this instance's listeners. A change that names an Account carries a Passport.
  */
 @Component
 @ConditionalOnNats
@@ -66,13 +66,9 @@ public class ProfileEventBridge {
 
   @TransactionalEventListener(phase = TransactionPhase.AFTER_COMMIT)
   public void onWatchStateChanged(WatchStateChangedEvent event) {
-    var passport =
-        Passport.newBuilder()
-            .setAccountId(event.accountId().toString())
-            .setProfileId(event.profileId().toString());
     var changed =
         WatchStateChanged.newBuilder()
-            .setPassport(passport)
+            .setPassport(passport(event.accountId(), event.profileId()))
             .addAllItemIds(event.itemIds().stream().map(UUID::toString).toList());
     publish(ProfileEvent.newBuilder().setWatchStateChanged(changed));
   }
@@ -86,8 +82,7 @@ public class ProfileEventBridge {
   public void onProfileManagerChanged(ProfileManagerChangedEvent event) {
     var changed =
         ProfileManagerChanged.newBuilder()
-            .setProfileId(event.profileId().toString())
-            .setAccountId(event.accountId().toString());
+            .setPassport(passport(event.accountId(), event.profileId()));
     publish(ProfileEvent.newBuilder().setProfileManagerChanged(changed));
   }
 
@@ -97,6 +92,12 @@ public class ProfileEventBridge {
         .map(ProfileEventBridge::invitationChanged)
         .ifPresent(
             changed -> publish(ProfileEvent.newBuilder().setManagerInvitationChanged(changed)));
+  }
+
+  private static Passport.Builder passport(UUID accountId, UUID profileId) {
+    return Passport.newBuilder()
+        .setAccountId(accountId.toString())
+        .setProfileId(profileId.toString());
   }
 
   private void publish(ProfileEvent.Builder event) {
@@ -168,8 +169,9 @@ public class ProfileEventBridge {
   }
 
   private static ProfileManagerChangedEvent managerChanged(ProfileManagerChanged changed) {
+    var passport = changed.getPassport();
     return new ProfileManagerChangedEvent(
-        UUID.fromString(changed.getProfileId()), UUID.fromString(changed.getAccountId()));
+        UUID.fromString(passport.getProfileId()), UUID.fromString(passport.getAccountId()));
   }
 
   private static ManagerInvitationChanged invitationChanged(WaitingInvitationChange change) {
