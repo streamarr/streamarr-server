@@ -67,6 +67,8 @@ class RestrictedSubscriptionIT extends AbstractIntegrationTest {
           + " placement { __typename ... on MediaEdge { node { ... on Movie { id } ... on Series { id } } }"
           + " ... on RemovedFromList { nodeId } } ";
 
+  private static final String COUNTS = " itemCount alphabetIndex { letter count } ";
+
   @LocalServerPort private int port;
   @Autowired private AuthTestSupport authTestSupport;
   @Autowired private MeterRegistry meterRegistry;
@@ -205,6 +207,50 @@ class RestrictedSubscriptionIT extends AbstractIntegrationTest {
     announceCounts();
 
     assertThat(next(kidSocket, "libraryItemCountChanged").path("itemCount").asInt()).isEqualTo(2);
+    assertThat(deliveriesTo(kidSocket)).hasSize(1);
+  }
+
+  @ParameterizedTest
+  @EnumSource(
+      value = MediaType.class,
+      names = {"MOVIE", "SERIES"})
+  @DisplayName("Should announce counts by the new ceiling when it changed on an open socket")
+  void shouldAnnounceCountsByNewCeilingWhenItChangedOnOpenSocket(MediaType kind) {
+    var parental = store(kind, "Apple", "PG");
+    storeCeiling(0);
+    var kidSocket = subscribe(kid, "libraryItemCountChanged", COUNTS);
+
+    storeCeiling(10);
+    delete(kind, parental);
+    announceCounts();
+
+    var notice = next(kidSocket, "libraryItemCountChanged");
+    assertThat(notice.path("itemCount").asInt()).isZero();
+    assertThat(notice.path("alphabetIndex")).isEmpty();
+  }
+
+  @Test
+  @DisplayName("Should announce no counts for a hidden title when the ceiling was lowered before")
+  void shouldAnnounceNoCountsForHiddenTitleWhenCeilingWasLoweredBefore() {
+    storeMovie("Apple", "PG");
+    storeCeiling(13);
+    storeMovie("Banana", "PG-13");
+    var kidSocket = subscribe(kid, "libraryItemCountChanged", COUNTS);
+    var adultSocket = subscribe(adult, "libraryItemCountChanged", COUNTS);
+
+    storeCeiling(10);
+    storeMovie("Cherry", "R");
+    announceCounts();
+    assertThat(next(adultSocket, "libraryItemCountChanged").path("itemCount").asInt()).isEqualTo(3);
+    awaitDeliveries(kidSocket);
+    storeMovie("Date", "G");
+    announceCounts();
+
+    var notice = next(kidSocket, "libraryItemCountChanged");
+    assertThat(notice.path("itemCount").asInt()).isEqualTo(2);
+    assertThat(notice.path("alphabetIndex"))
+        .extracting(entry -> entry.path("letter").asString())
+        .containsExactly("A", "D");
     assertThat(deliveriesTo(kidSocket)).hasSize(1);
   }
 

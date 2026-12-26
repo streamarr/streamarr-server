@@ -26,6 +26,8 @@ import com.streamarr.server.services.events.library.LibraryItemRemovedEvent;
 import com.streamarr.server.services.events.library.LibraryItemUpdatedEvent;
 import com.streamarr.server.services.library.LibraryContentsService;
 import com.streamarr.server.services.library.LibraryCountsService;
+import com.streamarr.server.services.library.RestrictedCounts;
+import graphql.execution.DataFetcherResult;
 import graphql.schema.DataFetchingEnvironment;
 import java.util.Optional;
 import java.util.UUID;
@@ -110,18 +112,30 @@ public class LibraryContentsSubscriptionResolver {
   }
 
   @DgsSubscription
-  public Publisher<Library> libraryItemCountChanged(@InputArgument String libraryId) {
+  public Publisher<DataFetcherResult<Library>> libraryItemCountChanged(
+      @InputArgument String libraryId) {
     var notices = register(libraryId, broadcasters.getItemCountChanges());
     var identity = authorization.currentIdentity();
     var known = new AtomicReference<>(counts.findRestrictedCounts(identity, parseId(libraryId)));
-    return notices
-        .filter(id -> {
-          // A notice with the same counts would tell a restricted Profile that a hidden item
-          // changed.
-          var current = counts.findRestrictedCounts(identity, id);
-          return !current.equals(known.getAndSet(current)) || current.isEmpty();
-        })
-        .<Library>handle((id, sink) -> contents.findLibrary(id).ifPresent(sink::next));
+    return notices.handle((id, sink) -> {
+      var current = counts.findRestrictedCounts(identity, id);
+      var earlier = known.getAndSet(current);
+      // A notice with the same counts would tell a restricted Profile that a hidden item changed.
+      if (current.isPresent() && earlier.filter(current.get()::showsTheSameAs).isPresent()) {
+        return;
+      }
+
+      contents.findLibrary(id).ifPresent(library -> sink.next(countNotice(library, current)));
+    });
+  }
+
+  // The compared counts go with the notice. Counts read again could already hold a later change,
+  // whose own notice would then compare equal and never come.
+  private static DataFetcherResult<Library> countNotice(
+      Library library, Optional<RestrictedCounts> compared) {
+    var notice = DataFetcherResult.<Library>newResult().data(library);
+    compared.ifPresent(notice::localContext);
+    return notice.build();
   }
 
   private <T extends LibraryItemChangedEvent> Flux<T> registerForItems(

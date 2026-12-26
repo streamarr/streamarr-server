@@ -19,7 +19,7 @@ import com.streamarr.server.graphql.cursor.ConnectionArguments;
 import com.streamarr.server.graphql.cursor.LibraryItemCursors;
 import com.streamarr.server.graphql.cursor.PositionCursorCodec;
 import com.streamarr.server.graphql.cursor.RelayConnectionAdapter;
-import com.streamarr.server.graphql.dataloaders.LibraryItemCountLoaderKey;
+import com.streamarr.server.graphql.dataloaders.LibraryItemCounts;
 import com.streamarr.server.graphql.dto.AlphabetIndexDto;
 import com.streamarr.server.graphql.dto.LibraryOperationDetails;
 import com.streamarr.server.graphql.dto.SkippedFileDetails;
@@ -44,7 +44,6 @@ import com.streamarr.server.graphql.mutation.library.StopLibraryRefreshPayload;
 import com.streamarr.server.graphql.mutation.library.StopLibraryScanPayload;
 import com.streamarr.server.services.authorization.AuthorizationService;
 import com.streamarr.server.services.library.LibraryAdministrationService;
-import com.streamarr.server.services.library.LibraryCountsService.Counts;
 import com.streamarr.server.services.library.LibraryQueryService;
 import com.streamarr.server.services.pagination.ListIdentity;
 import com.streamarr.server.services.pagination.PaginationService;
@@ -55,7 +54,6 @@ import java.util.Optional;
 import java.util.UUID;
 import java.util.concurrent.CompletableFuture;
 import lombok.RequiredArgsConstructor;
-import org.dataloader.DataLoader;
 
 @DgsComponent
 @RequiredArgsConstructor
@@ -214,10 +212,7 @@ public class LibraryResolver {
   public CompletableFuture<List<AlphabetIndexDto>> alphabetIndex(DataFetchingEnvironment dfe) {
     var viewer = authorizationService.currentIdentity();
     authorizationService.requireProfile(viewer);
-    Library library = dfe.getSource();
-    DataLoader<LibraryItemCountLoaderKey, Counts> loader = dfe.getDataLoader("libraryItemCount");
-    return loader
-        .load(new LibraryItemCountLoaderKey(viewer, library.getId()))
+    return LibraryItemCounts.of(dfe, viewer)
         .thenApply(counts ->
             counts.alphabetIndex().stream()
                 .map(m -> new AlphabetIndexDto(m.getLetter(), m.getItemCount()))
