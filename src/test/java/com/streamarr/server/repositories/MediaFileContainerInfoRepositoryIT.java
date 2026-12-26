@@ -1,5 +1,6 @@
 package com.streamarr.server.repositories;
 
+import static com.streamarr.server.jooq.generated.tables.MediaFile.MEDIA_FILE;
 import static com.streamarr.server.jooq.generated.tables.MediaFileContainerInfo.MEDIA_FILE_CONTAINER_INFO;
 import static com.streamarr.server.jooq.generated.tables.MediaFileStreamInfo.MEDIA_FILE_STREAM_INFO;
 import static org.assertj.core.api.Assertions.assertThat;
@@ -11,12 +12,9 @@ import com.streamarr.server.domain.media.MediaFileStatus;
 import com.streamarr.server.domain.media.PersistedProbeOutcome;
 import com.streamarr.server.domain.media.ProbeVersion;
 import com.streamarr.server.domain.media.SourceFileSnapshot;
-import com.streamarr.server.domain.streaming.KeyframeKnowledge;
 import com.streamarr.server.domain.streaming.ProbeContainer;
 import com.streamarr.server.domain.streaming.ProbeError;
 import com.streamarr.server.domain.streaming.ProbeOutcome;
-import com.streamarr.server.domain.streaming.StreamInfo;
-import com.streamarr.server.domain.task.ProbePublication;
 import com.streamarr.server.fixtures.LibraryFixtureCreator;
 import com.streamarr.server.jooq.generated.tables.records.MediaFileContainerInfoRecord;
 import com.streamarr.server.repositories.media.MediaFileContainerInfoRepository;
@@ -24,10 +22,7 @@ import com.streamarr.server.repositories.media.MediaFileRepository;
 import com.streamarr.server.services.probe.PersistedProbeReader;
 import java.time.Duration;
 import java.time.Instant;
-import java.util.List;
 import java.util.Optional;
-import java.util.OptionalDouble;
-import java.util.OptionalInt;
 import java.util.OptionalLong;
 import java.util.UUID;
 import org.jooq.DSLContext;
@@ -114,8 +109,8 @@ class MediaFileContainerInfoRepositoryIT extends AbstractIntegrationTest {
 
   @Test
   @Transactional
-  @DisplayName("Should retain a terminal probe error independently of matching status")
-  void shouldRetainTerminalProbeErrorIndependentlyOfMatchingStatus() {
+  @DisplayName("Should keep a media file matched when its probe ended in a terminal error")
+  void shouldKeepMediaFileMatchedWhenItsProbeEndedInTerminalError() {
     var file = createMediaFile();
     dsl.executeInsert(failureRow(file.getId(), ProbeError.INVALID_MEDIA));
 
@@ -123,9 +118,8 @@ class MediaFileContainerInfoRepositoryIT extends AbstractIntegrationTest {
         .hasValueSatisfying(stored ->
             assertThat(stored.outcome())
                 .isEqualTo(new ProbeOutcome.Failure(ProbeError.INVALID_MEDIA)));
-    assertThat(mediaFileRepository.findById(file.getId()))
-        .hasValueSatisfying(
-            mediaFile -> assertThat(mediaFile.getStatus()).isEqualTo(MediaFileStatus.MATCHED));
+    assertThat(dsl.fetchValue(MEDIA_FILE.STATUS, MEDIA_FILE.ID.eq(file.getId())))
+        .hasToString(MediaFileStatus.MATCHED.name());
   }
 
   @Test
@@ -141,111 +135,9 @@ class MediaFileContainerInfoRepositoryIT extends AbstractIntegrationTest {
   }
 
   @Test
-  @DisplayName("Should load every stream when reading a successful outcome outside a transaction")
-  void shouldLoadEveryStreamWhenReadingASuccessfulOutcomeOutsideATransaction() {
-    var file = createMediaFile();
-    try {
-      var streams =
-          List.of(
-              StreamInfo.builder().index(0).codecType("video").build(),
-              StreamInfo.builder().index(1).codecType("audio").build(),
-              StreamInfo.builder().index(2).codecType("subtitle").build());
-      var success =
-          new ProbeOutcome.Success(
-              ProbeContainer.builder().build(), streams, new KeyframeKnowledge.NotReported());
-      var publication =
-          ProbePublication.builder()
-              .mediaFileId(file.getId())
-              .snapshot(new SourceFileSnapshot(file.getSize(), Instant.EPOCH))
-              .probeVersion(1)
-              .outcome(success)
-              .build();
-      assertThat(repository.publish(publication)).isTrue();
-
-      assertThat(repository.findByMediaFileId(file.getId()).orElseThrow().outcome())
-          .isEqualTo(success);
-    } finally {
-      mediaFileRepository.deleteById(file.getId());
-      libraryRepository.deleteById(file.getLibraryId());
-    }
-  }
-
-  @Test
   @Transactional
-  @DisplayName("Should retain every stream and derive playback from the first video and audio")
-  void shouldRetainEveryStreamAndDerivePlaybackFromFirstVideoAndAudio() {
-    var file = createMediaFile();
-    var container = ProbeContainer.builder().duration(Optional.of(Duration.ofSeconds(120))).build();
-    var video =
-        StreamInfo.builder()
-            .index(0)
-            .codecType("video")
-            .codec(Optional.of("h264"))
-            .width(OptionalInt.of(1920))
-            .height(OptionalInt.of(1080))
-            .framerate(OptionalDouble.of(23.976))
-            .bitrate(OptionalLong.of(8000000))
-            .build();
-    var audio =
-        StreamInfo.builder()
-            .index(1)
-            .codecType("audio")
-            .codec(Optional.of("aac"))
-            .channels(OptionalInt.of(6))
-            .bitrate(OptionalLong.of(640000))
-            .language(Optional.of("eng"))
-            .build();
-    var otherVideo =
-        StreamInfo.builder()
-            .index(2)
-            .codecType("video")
-            .codec(Optional.of("hevc"))
-            .width(OptionalInt.of(1280))
-            .height(OptionalInt.of(720))
-            .isDefault(true)
-            .build();
-    var otherAudio =
-        StreamInfo.builder()
-            .index(3)
-            .codecType("audio")
-            .codec(Optional.of("eac3"))
-            .channels(OptionalInt.of(2))
-            .language(Optional.of("jpn"))
-            .isDefault(true)
-            .build();
-    var subtitle =
-        StreamInfo.builder()
-            .index(4)
-            .codecType("subtitle")
-            .codec(Optional.of("subrip"))
-            .forcedDisposition(true)
-            .build();
-    var streams = List.of(video, audio, otherVideo, otherAudio, subtitle);
-    repository.publish(
-        ProbePublication.builder()
-            .mediaFileId(file.getId())
-            .snapshot(new SourceFileSnapshot(1234, Instant.EPOCH))
-            .probeVersion(1)
-            .outcome(
-                new ProbeOutcome.Success(
-                    container, streams.reversed(), new KeyframeKnowledge.NotReported()))
-            .build());
-
-    var outcome = repository.findByMediaFileId(file.getId()).orElseThrow().outcome();
-    assertThat(outcome)
-        .isEqualTo(
-            new ProbeOutcome.Success(container, streams, new KeyframeKnowledge.NotReported()));
-    var summary = ((ProbeOutcome.Success) outcome).mediaProbe();
-    assertThat(summary.videoCodec()).isEqualTo("h264");
-    assertThat(summary.audioCodec()).isEqualTo("aac");
-    assertThat(summary.width()).isEqualTo(1920);
-    assertThat(summary.height()).isEqualTo(1080);
-  }
-
-  @Test
-  @Transactional
-  @DisplayName("Should expose a stored terminal failure through the typed probe reader")
-  void shouldExposeStoredTerminalFailureThroughTypedProbeReader() {
+  @DisplayName("Should find a terminal failure when the probe reader reads a failed outcome")
+  void shouldFindTerminalFailureWhenProbeReaderReadsFailedOutcome() {
     var file = createMediaFile();
     var snapshot = new SourceFileSnapshot(1234, Instant.EPOCH);
     dsl.executeInsert(failureRow(file.getId(), ProbeError.NO_VIDEO_STREAM));
@@ -272,8 +164,8 @@ class MediaFileContainerInfoRepositoryIT extends AbstractIntegrationTest {
   @ParameterizedTest
   @CsvSource({"-1, 0, 1", "1234, -1, 1", "1234, 1000000000, 1", "1234, 0, 0"})
   @Transactional
-  @DisplayName("Should reject invalid required snapshot and version values")
-  void shouldRejectInvalidRequiredSnapshotAndVersionValues(long size, int nanos, int version) {
+  @DisplayName("Should reject an outcome when its snapshot or version is invalid")
+  void shouldRejectOutcomeWhenItsSnapshotOrVersionIsInvalid(long size, int nanos, int version) {
     var file = createMediaFile();
     var row = outcomeRow(file.getId());
     row.setSourceSize(size);

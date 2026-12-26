@@ -465,14 +465,14 @@ class TranscodeDecisionDirectPlayTest {
         .build();
   }
 
-  // ADR 0114: the stored forced disposition stays as probed, and the title's forced word still
-  // marks the track when the server reads the stored row.
+  // ADR 0114: the forced disposition stays as probed, and the title's forced word still marks the
+  // track.
   @Test
   @DisplayName(
-      "Should refuse direct play when only a stored image track's title says forced in the audio's"
+      "Should refuse direct play when only an image track's title says forced in the audio's"
           + " language")
-  void shouldRefuseDirectPlayWhenOnlyAStoredImageTracksTitleSaysForcedInTheAudiosLanguage() {
-    var stored =
+  void shouldRefuseDirectPlayWhenOnlyAnImageTracksTitleSaysForcedInTheAudiosLanguage() {
+    var subtitle =
         StreamInfo.builder()
             .index(1)
             .codecType("subtitle")
@@ -481,7 +481,7 @@ class TranscodeDecisionDirectPlayTest {
             .forcedDisposition(false)
             .title(Optional.of("Forced"))
             .build();
-    var source = h264Source().streams(List.of(aac("eng"), stored)).build();
+    var source = h264Source().streams(List.of(aac("eng"), subtitle)).build();
     var request =
         request().capabilityDeclaration(selectingDeclarationListing(SourceContainer.MATROSKA));
 

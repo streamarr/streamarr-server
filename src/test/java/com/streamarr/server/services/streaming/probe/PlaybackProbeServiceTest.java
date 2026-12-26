@@ -241,8 +241,9 @@ class PlaybackProbeServiceTest {
     }
 
     @Test
-    @DisplayName("Should keep playing a file's earlier outcome until its new outcome is stored")
-    void shouldKeepPlayingAFilesEarlierOutcomeUntilItsNewOutcomeIsStored() {
+    @DisplayName(
+        "Should keep playing a file's earlier outcome when its new outcome is not stored yet")
+    void shouldKeepPlayingAFilesEarlierOutcomeWhenItsNewOutcomeIsNotStoredYet() {
       var snapshot = REQUESTED_INPUTS.snapshot();
       var earlierVersion = 1;
       outcomes.store(

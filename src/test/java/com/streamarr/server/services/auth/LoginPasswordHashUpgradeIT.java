@@ -57,7 +57,9 @@ class LoginPasswordHashUpgradeIT extends AbstractIntegrationTest {
           + " than configured")
   void shouldStoreStrongerHashUnderSamePasswordRevisionWhenStoredHashIsWeakerThanConfigured() {
     var before = storedAccount();
-    assertThat(passwordEncoder.upgradeEncoding(before.getPasswordHash())).isTrue();
+    assertThat(passwordEncoder.upgradeEncoding(before.getPasswordHash()))
+        .as("the stored hash is weaker than configured")
+        .isTrue();
 
     loginService.login(
         LoginCommand.builder()
@@ -68,8 +70,11 @@ class LoginPasswordHashUpgradeIT extends AbstractIntegrationTest {
             .build());
 
     var after = storedAccount();
-    assertThat(passwordEncoder.upgradeEncoding(after.getPasswordHash())).isFalse();
+    assertThat(passwordEncoder.upgradeEncoding(after.getPasswordHash()))
+        .as("the login left a hash that is weaker than configured")
+        .isFalse();
     assertThat(passwordEncoder.matches(authTestSupport.password(), after.getPasswordHash()))
+        .as("the stored hash belongs to the password")
         .isTrue();
     assertThat(after.getPasswordRevision()).isEqualTo(before.getPasswordRevision());
   }
