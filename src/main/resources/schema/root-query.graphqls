@@ -289,8 +289,8 @@ type Query {
     ): SecurityAuditEventConnection!
     """
     A Profile's viewing activity, most recent first: for its managers, for a session whose selected
-    Profile it is, and for ServerAdmins. Everyone else gets an empty list, as does a Profile that
-    does not exist.
+    Profile it is, and for ServerAdmins. A device-bound session gets only its selected Profile's.
+    Everyone else gets an empty list, as does a Profile that does not exist.
     """
     profileActivity(
         profileId: ID!
