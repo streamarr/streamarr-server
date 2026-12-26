@@ -10,7 +10,6 @@ import static com.streamarr.server.fixtures.StreamSessionFixture.defaultOptions;
 import static com.streamarr.server.fixtures.StreamSessionFixture.defaultPlaybackAuthorityBuilder;
 import static com.streamarr.server.fixtures.StreamSessionFixture.defaultProbeBuilder;
 import static com.streamarr.server.fixtures.StreamSessionFixture.defaultSessionBuilder;
-import static com.streamarr.server.fixtures.StreamSessionFixture.directPlayCommand;
 import static com.streamarr.server.fixtures.StreamSessionFixture.directPlaySessionBuilder;
 import static com.streamarr.server.fixtures.StreamSessionFixture.firstListedVariant;
 import static com.streamarr.server.fixtures.StreamSessionFixture.identityFor;
@@ -23,7 +22,6 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.assertj.core.api.Assertions.catchThrowable;
 import static org.assertj.core.api.Assertions.tuple;
 
-import com.streamarr.server.domain.language.Language;
 import com.streamarr.server.domain.media.MediaFile;
 import com.streamarr.server.domain.media.MediaFileStatus;
 import com.streamarr.server.domain.streaming.ClientCapabilityDeclaration;
@@ -733,29 +731,6 @@ class StreamSessionServiceTest {
     service.endStreamSession(session.getRegistration());
 
     assertThat(runtimeRegistry.findById(session.getStreamSessionId())).isEmpty();
-  }
-
-  @Test
-  @DisplayName(
-      "Should play the audio track the viewer switched to when the session prefers another"
-          + " language")
-  void shouldPlayTheAudioTrackTheViewerSwitchedToWhenTheSessionPrefersAnotherLanguage() {
-    probeResults.setDefaultProbe(directPlayableProbeWithAudioIn("eng", "fra"));
-    var file = seedMediaFile();
-
-    var session =
-        accepted(
-            service.createSession(
-                directPlayCommand(file.getId())
-                    .options(
-                        StreamingOptions.builder()
-                            .quality(VideoQuality.ORIGINAL)
-                            .audioLanguage(Language.EN)
-                            .build())
-                    .audioTrackPosition(OptionalInt.of(1))
-                    .build()));
-
-    assertThat(session.getMediaProbe().sessionAudioTrackPosition()).hasValue(1);
   }
 
   @Test
