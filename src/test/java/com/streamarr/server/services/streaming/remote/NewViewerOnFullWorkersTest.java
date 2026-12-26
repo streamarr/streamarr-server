@@ -224,6 +224,27 @@ class NewViewerOnFullWorkersTest {
   }
 
   @Test
+  @DisplayName(
+      "Should start playback without stopping a left variant when a place becomes free before the"
+          + " server asks the full worker")
+  void shouldStartPlaybackWithoutStoppingALeftVariantWhenAPlaceBecomesFreeBeforeTheServerAsks()
+      throws Exception {
+    var worker = playback.connectDescribedWorker(1);
+    var starts = new StartedJobAttempts(worker);
+    playback.watching480p();
+    var other = starts.next();
+    var freed =
+        steering(playback.wakes())
+            .beforeEachTake(() -> worker.reportStopped(other.jobAttemptId()))
+            .build();
+
+    try (var start = new NewViewers(playback, freed).start()) {
+      accepted(start.await(BOUND));
+      assertThat(starts.next().mayStopALeftVariant()).isFalse();
+    }
+  }
+
+  @Test
   @DisplayName("Should end the start when the viewer closes the playback session")
   void shouldEndTheStartWhenTheViewerClosesThePlaybackSession() {
     var starts = new StartedJobAttempts(playback.connectDescribedWorker(1));

@@ -395,10 +395,16 @@ abstract sealed class VariantLifecycle permits CopyVariantLifecycle, EncodeVaria
       return false;
     }
 
-    var shortage =
-        dispatch.shortage(VariantDispatcher.requirements(media.session(), media.label()));
     var index = media.requestedIndex(request.segment().segmentName(), request.latest());
-    for (var worker : dispatch.workersThatMakeRoom(shortage.usableTargets())) {
+    var requirements = VariantDispatcher.requirements(media.session(), media.label());
+    // A job slot can have become free since the refusal.
+    if (!dispatch.shortage(requirements).any()
+        && startOnDemand(media, request.segment(), index).isEmpty()) {
+      return true;
+    }
+
+    var fullWorkers = dispatch.shortage(requirements).usableTargets();
+    for (var worker : dispatch.workersThatMakeRoom(fullWorkers)) {
       if (startMakingRoomOn(worker, media, index).isEmpty()) {
         waitForRoom.refused(clock.instant());
         positionedBy = request.segment();
