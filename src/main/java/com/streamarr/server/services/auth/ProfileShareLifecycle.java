@@ -51,7 +51,8 @@ public class ProfileShareLifecycle {
   }
 
   /**
-   * Cancels the Profile's waiting share request to the Household, so that a new one can replace it.
+   * Cancels the Profile's pending share request to the Household, so that a new one can replace it.
+   * The write stores EXPIRED instead when its time has already run out.
    */
   public void supersedePending(UUID profileId, UUID householdId, Instant now) {
     announceStoppedWaiting(shareRepository.supersedePending(profileId, householdId, now), now);
@@ -122,13 +123,19 @@ public class ProfileShareLifecycle {
     changes.otherChanges().forEach(share -> announceWrite(share, new ShareAction.Other(), now));
   }
 
-  /** Withdraws every pending share request for the Profile with the reason. */
+  /**
+   * Withdraws every pending share request for the Profile with the reason. The write stores EXPIRED
+   * instead on those whose time has already run out.
+   */
   public void invalidatePendingByProfileId(UUID profileId, String reason, Instant now) {
     announceStoppedWaiting(
         shareRepository.invalidatePendingByProfileId(profileId, reason, now), now);
   }
 
-  /** Withdraws every pending share request to the Household with the reason. */
+  /**
+   * Withdraws every pending share request to the Household with the reason. The write stores
+   * EXPIRED instead on those whose time has already run out.
+   */
   public void invalidatePendingByHouseholdId(UUID householdId, String reason, Instant now) {
     announceStoppedWaiting(
         shareRepository.invalidatePendingByHouseholdId(householdId, reason, now), now);
@@ -143,7 +150,10 @@ public class ProfileShareLifecycle {
         .forEach(this::announce);
   }
 
-  /** Withdraws the leaving manager's own pending share requests for the Profile. */
+  /**
+   * Withdraws the leaving manager's own pending share requests for the Profile. The write stores
+   * EXPIRED on every share request for the Profile whose time has run out, whoever sent it.
+   */
   public void invalidatePendingByProfileIdAndRequesterAccountId(
       UUID profileId, UUID requesterAccountId, String reason, Instant now) {
     announceStoppedWaiting(

@@ -412,8 +412,8 @@ class ProfileSharingServiceTest {
   @DisplayName("Should set declined status when the caller may decline a pending share request")
   void shouldSetDeclinedStatusWhenCallerMayDeclinePendingShareRequest() {
     var shareRequest = pendingShare();
-    authorization.decideUnitWith(
-        intent -> intent instanceof Intent.DeclineProfileShare ? allowed() : denied());
+    authorization.decideUnitWith(intent ->
+        intent.equals(new Intent.DeclineProfileShare(shareRequest.getId())) ? allowed() : denied());
 
     var declined = service.declineProfileShare(identity(), shareRequest.getId());
 
@@ -426,8 +426,8 @@ class ProfileSharingServiceTest {
   @DisplayName("Should set canceled status when the caller may cancel a pending share request")
   void shouldSetCanceledStatusWhenCallerMayCancelPendingShareRequest() {
     var shareRequest = pendingShare();
-    authorization.decideUnitWith(
-        intent -> intent instanceof Intent.CancelProfileShare ? allowed() : denied());
+    authorization.decideUnitWith(intent ->
+        intent.equals(new Intent.CancelProfileShare(shareRequest.getId())) ? allowed() : denied());
 
     var canceled = service.cancelProfileShare(identity(), shareRequest.getId());
 

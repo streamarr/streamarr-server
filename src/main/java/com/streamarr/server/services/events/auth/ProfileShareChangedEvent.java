@@ -31,8 +31,8 @@ public record ProfileShareChangedEvent(
   }
 
   /**
-   * Whether the share was pending or active until this change and is over now. The deletion of a
-   * live share is a {@code removal} instead.
+   * Whether the share was pending or active until this change and is over now. Of the removals,
+   * that is true only for a share request whose time had run out before.
    */
   public boolean stoppedBeingLive() {
     return liveBefore && !share.status().isLive();

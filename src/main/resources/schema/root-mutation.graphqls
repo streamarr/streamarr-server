@@ -278,17 +278,18 @@ type Mutation {
     """
     Ends an active share, so the Profile is no longer available in that Household. A HouseholdAdmin
     of that Household, a direct manager of the Profile who is a member of that Household, or the
-    Account whose own unrestricted Adult Personal Profile it is. A share that an Account's
-    membership requires cannot end (MembershipShareCannotEndError). A caller who may read the share
-    but may not end it gets FORBIDDEN; everyone else, a device-bound session included, gets
-    ShareNotFoundError.
+    Account whose own unrestricted Adult Personal Profile it is. A share that exists because of an
+    Account's membership cannot be ended: every caller who may read it gets
+    MembershipShareCannotEndError. A caller who may read another share but may not end it gets
+    FORBIDDEN; everyone else, a device-bound session included, gets ShareNotFoundError.
     """
     endProfileShare(input: EndProfileShareInput!): EndProfileSharePayload
     """
     Ends an active share as a ServerAdmin override, with a recent password
-    (ReauthenticationRequiredError). A share that an Account's membership requires cannot end
-    (MembershipShareCannotEndError). A caller who may read the share but may not end it gets
-    FORBIDDEN; everyone else, a device-bound session included, gets ShareNotFoundError.
+    (ReauthenticationRequiredError). A share that exists because of an Account's membership cannot be
+    ended: every caller who may read it gets MembershipShareCannotEndError. A caller who may read
+    another share but may not end it gets FORBIDDEN; everyone else, a device-bound session included,
+    gets ShareNotFoundError.
     """
     administrativelyEndProfileShare(input: AdministrativelyEndProfileShareInput!): AdministrativelyEndProfileSharePayload
     """

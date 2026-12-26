@@ -537,9 +537,37 @@ class SharingNotificationsIT extends AbstractIntegrationTest {
 
   @Test
   @DisplayName(
-      "Should tell the Profile's own Account of its own Profile and each other manager of the"
+      "Should tell the Profile's own Account of its own Profile and the requesting ServerAdmin of the"
           + " Profile by name when the share request is answered")
   void shouldTellTheProfilesOwnAccountOfItsOwnProfileWhenTheShareRequestIsAnswered() {
+    var serverAdmin = track(authTestSupport.createAdminIdentity());
+    var shareRequest = steps.requestShare(serverAdmin, sam.profile(), riverside);
+
+    var outcome = sharing.acceptProfileShare(identityOf(riverside), shareRequest.getId());
+
+    assertThat(outcome).isInstanceOf(Outcome.Accepted.class);
+    assertThat(answersAbout(shareRequest))
+        .extracting(Row::recipient, Row::snapshot)
+        .containsExactlyInAnyOrder(
+            tuple(
+                account(sam),
+                answeredByRiverside(
+                    sam.profile(),
+                    ProfileShareReader.PROFILE_ACCOUNT,
+                    ProfileShareAnswer.ACCEPTED)),
+            tuple(
+                account(serverAdmin),
+                answeredByRiverside(
+                    sam.profile(),
+                    ProfileShareReader.PROFILE_MANAGER,
+                    ProfileShareAnswer.ACCEPTED)));
+  }
+
+  @Test
+  @DisplayName(
+      "Should tell a direct manager of someone's own Personal Profile of the Profile by name when the"
+          + " share request is answered")
+  void shouldTellADirectManagerOfAPersonalProfileByNameWhenTheShareRequestIsAnswered() {
     var serverAdmin = track(authTestSupport.createAdminIdentity());
     var theo = track(authTestSupport.createHouseholdMemberIdentity(sam));
     steps.addManager(sam.profile(), theo);

@@ -119,8 +119,8 @@ public interface ProfileHouseholdShareRepositoryCustom {
   List<ChangedShare> invalidatePendingByHouseholdId(UUID householdId, String reason, Instant now);
 
   /**
-   * KEEP_AS_VISITOR and PRESERVE_PROFILE cleanup turn the old structural share into an ordinary one
-   * instead of ending it.
+   * The Profile's ACTIVE structural share into the Household becomes an ordinary one, which can
+   * end.
    */
   List<ChangedShare> convertMembershipShareToOrdinaryShare(UUID profileId, UUID householdId);
 

@@ -74,8 +74,8 @@ type ManagedProfileEdge {
 "One row of a Household's Profiles in Household settings."
 type HouseholdProfile {
     """
-    The Profile's administrative details. Its household is null for a visiting Profile, except for
-    the Profile's managers and for ServerAdmins.
+    The Profile's administrative details. Being a HouseholdAdmin here does not show where a visiting
+    Profile comes from: ProfileAdministration.household says who may read that.
     """
     profile: ProfileAdministration!
     "Whether the Profile belongs to another Household and is shared into this one."
@@ -113,8 +113,8 @@ type HouseholdProfileEdge {
 enum ProfileAuthority {
     """
     A ProfileManager: edits the Profile and its policy, manages its PIN, invites managers and sends
-    share requests for it. Of the managers of someone's own unrestricted Personal Profile, only that
-    Account sends them.
+    share requests for it. For someone's own unrestricted Personal Profile, only that Account or a
+    ServerAdmin sends one.
     """
     MANAGES
     """

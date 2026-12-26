@@ -26,8 +26,8 @@ import org.springframework.transaction.annotation.Transactional;
 
 /**
  * What each Profile of a response is to its reader, its Household and its language preferences, in
- * a fixed number of statements for a whole page, so SQL mirrors the Cedar facts. A HouseholdAdmin
- * does not learn where a visiting Profile comes from (ADR 0024 §Read authorization).
+ * a fixed number of statements for a whole page, so SQL mirrors the Cedar facts. Hosting a visiting
+ * Profile does not show a HouseholdAdmin where it comes from (ADR 0024 §Read authorization).
  */
 @Service
 @RequiredArgsConstructor

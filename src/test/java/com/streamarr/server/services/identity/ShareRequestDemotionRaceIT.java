@@ -266,10 +266,10 @@ class ShareRequestDemotionRaceIT extends AbstractIntegrationTest {
    */
   @Test
   @DisplayName(
-      "Should leave no waiting Notification request when the Account moved and was told of a share"
-          + " request after the demotion read it")
+      "Should leave the demoted Account no waiting Notification request when it moved and was told"
+          + " of a share request after the demotion read it")
   void
-      shouldLeaveNoWaitingNotificationRequestWhenTheAccountMovedAndWasToldOfAShareRequestAfterTheDemotionReadIt()
+      shouldLeaveTheDemotedAccountNoWaitingNotificationRequestWhenItMovedAndWasToldOfAShareRequestAfterTheDemotionReadIt()
           throws Exception {
     var kai = steps.profileManagedBy("Kai", sam, sam);
     var code = authTestSupport.shareCodeFor(serverAdmin, lakeside.getId());
