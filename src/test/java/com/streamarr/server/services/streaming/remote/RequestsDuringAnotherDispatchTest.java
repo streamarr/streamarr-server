@@ -4,6 +4,7 @@ import static com.streamarr.server.fixtures.RemoteWorkerFixtures.SOURCE_NAMESPAC
 import static com.streamarr.server.fixtures.RemoteWorkerFixtures.keyframeVerifiedHardwareEncoder;
 import static com.streamarr.server.fixtures.RemoteWorkerFixtures.softwareEncoder;
 import static com.streamarr.server.fixtures.StreamSessionFixture.defaultLadderSessionBuilder;
+import static com.streamarr.server.fixtures.StreamSessionFixture.directPlaySessionBuilder;
 import static com.streamarr.server.fixtures.StreamSessionFixture.firstListedVariant;
 import static com.streamarr.server.services.streaming.remote.LiveWorkerConnectionRegistryFixture.registration;
 import static com.streamarr.server.services.streaming.remote.protocol.ProtoUuid.toProto;
@@ -42,6 +43,7 @@ import com.streamarr.transcode.v1.WorkerRegistration;
 import com.streamarr.transcode.v1.WorkerVerifiedVideoEncoder;
 import java.nio.file.Path;
 import java.time.Duration;
+import java.time.Instant;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
@@ -169,6 +171,39 @@ class RequestsDuringAnotherDispatchTest {
           .endsWith(CommandCase.YIELD_TO_SEEK, CommandCase.HOLD_BACK);
       assertThat(otherDispatch.isSending()).isTrue();
       otherDispatch.release();
+    }
+  }
+
+  // While a suspension waits, it holds the session mutex that the player's next request needs.
+  @Test
+  @DisplayName(
+      "Should suspend a direct play at once when the end of another stream session waits for a"
+          + " worker's stream to take its stop")
+  void shouldSuspendADirectPlayAtOnceWhenTheEndOfAnotherStreamSessionWaitsForAWorker()
+      throws Exception {
+    var stream = new ParkedWorkerStream(EstablishWorkerSessionResponse::hasStopVariant);
+    var worker = ReportingWorker.connect(listener, softwareWorker(1), stream);
+    var ending = watching480p();
+    reportStarted(worker, startedJobs(worker).getFirst());
+    var directPlay = directPlaySessionBuilder().build();
+    streamSessions.register(directPlay);
+
+    try (var end =
+        BoundedTask.start(
+            () -> workerSessions.stopStreamSessionAndForgetFailures(ending.getRegistration()))) {
+      try {
+        stream.awaitParked(BOUND);
+        var suspension =
+            BoundedTask.start(() ->
+                lifecycle.suspendIfLastAccessedBefore(directPlay.getRegistration(), Instant.MAX));
+
+        assertThat(suspension.await(BOUND)).isTrue();
+        assertThat(end.isDone()).isFalse();
+      } finally {
+        stream.release();
+      }
+
+      end.await(BOUND);
     }
   }
 

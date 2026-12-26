@@ -888,8 +888,13 @@ public class ProducerLifecycleService {
       return false;
     }
 
-    dispatch.getJobAttemptControl().stop(registration);
-    stopKeepingLeftVariant(registration);
+    // A direct play has no job attempt. Asking the workers could hold its session mutex, and so its
+    // player's next request, while another stream session waits for a worker's stream.
+    if (session.getDelivery() == StreamDelivery.HLS) {
+      dispatch.getJobAttemptControl().stop(registration);
+      stopKeepingLeftVariant(registration);
+    }
+
     session.suspend();
     session
         .getVariantHandles()
