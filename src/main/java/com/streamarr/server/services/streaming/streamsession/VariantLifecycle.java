@@ -3,6 +3,7 @@ package com.streamarr.server.services.streaming.streamsession;
 import com.streamarr.server.domain.streaming.CompletedJobAttempt;
 import com.streamarr.server.domain.streaming.ExecutionTargetId;
 import com.streamarr.server.domain.streaming.MediaSegmentTimeline;
+import com.streamarr.server.domain.streaming.PreemptionPolicy;
 import com.streamarr.server.domain.streaming.ShortCopy;
 import com.streamarr.server.domain.streaming.StreamSession;
 import com.streamarr.server.domain.streaming.TranscodeHandle;
@@ -358,7 +359,7 @@ abstract sealed class VariantLifecycle permits CopyVariantLifecycle, EncodeVaria
       @NonNull VariantMedia media,
       @NonNull Pending pending,
       @NonNull ExecutionTargetId target,
-      boolean mayStopLeftVariant,
+      @NonNull PreemptionPolicy preemptionPolicy,
       int start,
       int firstUnstored) {}
 
@@ -580,7 +581,8 @@ abstract sealed class VariantLifecycle permits CopyVariantLifecycle, EncodeVaria
             .media(current)
             .pending(pending)
             .target(target.get())
-            .mayStopLeftVariant(asked.isPresent())
+            .preemptionPolicy(
+                asked.map(_ -> PreemptionPolicy.LEFT_VARIANT).orElse(PreemptionPolicy.NEVER))
             .start(start)
             .firstUnstored(firstUnstored)
             .build());
@@ -722,11 +724,10 @@ abstract sealed class VariantLifecycle permits CopyVariantLifecycle, EncodeVaria
   }
 
   private Optional<StartRefusal> dispatchTo(ReplacementAttempt attempt) {
-    if (!attempt.mayStopLeftVariant()) {
-      return dispatch.startOn(attempt.target(), attempt.media(), attempt.start());
-    }
-
-    return startMakingRoomOn(attempt.target(), attempt.media(), attempt.start());
+    return switch (attempt.preemptionPolicy()) {
+      case NEVER -> dispatch.startOn(attempt.target(), attempt.media(), attempt.start());
+      case LEFT_VARIANT -> startMakingRoomOn(attempt.target(), attempt.media(), attempt.start());
+    };
   }
 
   private Optional<StartRefusal> startMakingRoomOn(

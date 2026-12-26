@@ -10,6 +10,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 
 import com.streamarr.transcode.v1.EstablishWorkerSessionResponse;
 import com.streamarr.transcode.v1.JobAttemptFailure;
+import com.streamarr.transcode.v1.PreemptionPolicy;
 import com.streamarr.transcode.v1.StartVariantCommand;
 import com.streamarr.transcode.v1.Uuid;
 import java.util.List;
@@ -53,9 +54,9 @@ final class StartedJobAttempts {
       return command.getJob().getVariant().getVariantLabel();
     }
 
-    /** Whether the worker may stop a left variant to run this job attempt. */
-    boolean mayStopALeftVariant() {
-      return command.getMayStopLeftVariant();
+    /** What the worker may stop to run this job attempt. */
+    PreemptionPolicy preemptionPolicy() {
+      return command.getPreemptionPolicy();
     }
 
     /** The worker is full, although this server counts a free place there. */

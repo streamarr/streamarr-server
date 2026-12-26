@@ -6,6 +6,7 @@ import static com.streamarr.server.services.streaming.remote.protocol.ProtoUuid.
 import com.streamarr.server.domain.streaming.JobAttemptDescriber;
 import com.streamarr.server.services.streaming.remote.protocol.ProtoUuid;
 import com.streamarr.server.services.streaming.remote.protocol.RemoteJobAttemptDescriptionMapper;
+import com.streamarr.server.services.streaming.remote.protocol.RemotePreemptionPolicyMapper;
 import com.streamarr.server.services.streaming.remote.subtitle.SubtitleReportLimits;
 import com.streamarr.server.services.streaming.remote.upload.SegmentUploadLimits;
 import com.streamarr.transcode.v1.CancelProbeCommand;
@@ -92,7 +93,8 @@ final class WorkerCommands {
         StartVariantCommand.newBuilder()
             .setTarget(worker)
             .setJob(job)
-            .setMayStopLeftVariant(streamSessionJob.mayStopLeftVariant());
+            .setPreemptionPolicy(
+                RemotePreemptionPolicyMapper.toProto(streamSessionJob.preemptionPolicy()));
     synchronized (sendLock) {
       streamSessionJob
           .describer()

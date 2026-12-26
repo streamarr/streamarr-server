@@ -215,7 +215,7 @@ class TranscodeRequestTest {
         null,
         request.advertisedEnd(),
         request.describer(),
-        request.mayStopLeftVariant());
+        request.preemptionPolicy());
   }
 
   private static TranscodeRequest.TranscodeRequestBuilder requestBuilder() {

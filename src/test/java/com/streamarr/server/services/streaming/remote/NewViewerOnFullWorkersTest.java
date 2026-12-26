@@ -9,6 +9,8 @@ import static com.streamarr.server.support.OutcomeTestSupport.accepted;
 import static com.streamarr.server.support.OutcomeTestSupport.rejectionOf;
 import static com.streamarr.transcode.v1.JobAttemptFailure.JOB_ATTEMPT_FAILURE_OUTPUT_MISMATCH;
 import static com.streamarr.transcode.v1.JobAttemptFailure.JOB_ATTEMPT_FAILURE_TRANSCODE_FAILED;
+import static com.streamarr.transcode.v1.PreemptionPolicy.PREEMPTION_POLICY_LEFT_VARIANT;
+import static com.streamarr.transcode.v1.PreemptionPolicy.PREEMPTION_POLICY_NEVER;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
@@ -44,7 +46,7 @@ class NewViewerOnFullWorkersTest {
 
     try (var start = viewers.waitingStart()) {
       var asked = starts.next();
-      assertThat(asked.mayStopALeftVariant()).isTrue();
+      assertThat(asked.preemptionPolicy()).isEqualTo(PREEMPTION_POLICY_LEFT_VARIANT);
       asked.reportStarted();
 
       var started = accepted(start.await(BOUND));
@@ -112,7 +114,7 @@ class NewViewerOnFullWorkersTest {
     var worker = playback.connectDescribedWorker(1);
     playback.watching480p();
     worker.onCommand(command -> {
-      if (command.getStartVariant().getMayStopLeftVariant()) {
+      if (command.getStartVariant().getPreemptionPolicy() == PREEMPTION_POLICY_LEFT_VARIANT) {
         playback.clock().advance(Duration.ofSeconds(10));
       }
     });
@@ -268,7 +270,7 @@ class NewViewerOnFullWorkersTest {
 
     try (var start = new NewViewers(playback, freed).start()) {
       accepted(start.await(BOUND));
-      assertThat(starts.next().mayStopALeftVariant()).isFalse();
+      assertThat(starts.next().preemptionPolicy()).isEqualTo(PREEMPTION_POLICY_NEVER);
     }
   }
 
@@ -444,7 +446,7 @@ class NewViewerOnFullWorkersTest {
 
     viewers.startOnAFreePlace();
 
-    assertThat(starts.next().mayStopALeftVariant()).isFalse();
+    assertThat(starts.next().preemptionPolicy()).isEqualTo(PREEMPTION_POLICY_NEVER);
   }
 
   @Test
@@ -515,7 +517,7 @@ class NewViewerOnFullWorkersTest {
       accepted(start.await(BOUND));
       assertThat(preferred.worker()).isSameAs(hardware);
       assertThat(other.worker()).isSameAs(software);
-      assertThat(other.mayStopALeftVariant()).isTrue();
+      assertThat(other.preemptionPolicy()).isEqualTo(PREEMPTION_POLICY_LEFT_VARIANT);
       assertThat(viewers.capacityRefusals()).isZero();
     }
   }

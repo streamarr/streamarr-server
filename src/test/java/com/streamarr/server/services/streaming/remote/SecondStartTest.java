@@ -5,6 +5,8 @@ import static com.streamarr.server.services.streaming.remote.FakeWorkerPlayback.
 import static com.streamarr.server.services.streaming.remote.FakeWorkerPlayback.startedJobs;
 import static com.streamarr.server.services.streaming.remote.FakeWorkerPlayback.stoppedJobAttempts;
 import static com.streamarr.transcode.v1.JobAttemptFailure.JOB_ATTEMPT_FAILURE_TRANSCODE_FAILED;
+import static com.streamarr.transcode.v1.PreemptionPolicy.PREEMPTION_POLICY_LEFT_VARIANT;
+import static com.streamarr.transcode.v1.PreemptionPolicy.PREEMPTION_POLICY_NEVER;
 import static org.assertj.core.api.Assertions.assertThat;
 
 import com.streamarr.server.domain.streaming.StreamSession;
@@ -48,8 +50,9 @@ class SecondStartTest {
       var third = starts.next();
 
       assertThat(List.of(first, second, third))
-          .extracting(Started::mayStopALeftVariant)
-          .containsExactly(false, false, true);
+          .extracting(Started::preemptionPolicy)
+          .containsExactly(
+              PREEMPTION_POLICY_NEVER, PREEMPTION_POLICY_NEVER, PREEMPTION_POLICY_LEFT_VARIANT);
       third.store(nameOf(firstRequest));
       assertThat(request.await(BOUND)).isInstanceOf(SegmentDelivery.Ready.class);
     }
@@ -72,8 +75,12 @@ class SecondStartTest {
       var fourth = starts.next();
 
       assertThat(List.of(first, second, third, fourth))
-          .extracting(Started::mayStopALeftVariant)
-          .containsExactly(false, false, true, true);
+          .extracting(Started::preemptionPolicy)
+          .containsExactly(
+              PREEMPTION_POLICY_NEVER,
+              PREEMPTION_POLICY_NEVER,
+              PREEMPTION_POLICY_LEFT_VARIANT,
+              PREEMPTION_POLICY_LEFT_VARIANT);
       assertThat(second.worker()).isNotSameAs(first.worker());
       assertThat(fourth.worker()).isNotSameAs(third.worker());
       fourth.store("segment0.m4s");
@@ -92,7 +99,7 @@ class SecondStartTest {
     try (var request = playback.requesting(session, "480p/segment1.m4s")) {
       var asked = starts.next();
       assertThat(asked.streamSessionId()).isEqualTo(session.getStreamSessionId());
-      assertThat(asked.mayStopALeftVariant()).isTrue();
+      assertThat(asked.preemptionPolicy()).isEqualTo(PREEMPTION_POLICY_LEFT_VARIANT);
 
       asked.store("segment1.m4s");
       assertThat(request.await(BOUND)).isInstanceOf(SegmentDelivery.Ready.class);
@@ -188,7 +195,7 @@ class SecondStartTest {
       try (var _ = playback.requesting(session, "480p/segment1.m4s")) {
         var asked = starts.next();
         assertThat(asked.streamSessionId()).isEqualTo(session.getStreamSessionId());
-        assertThat(asked.mayStopALeftVariant()).isTrue();
+        assertThat(asked.preemptionPolicy()).isEqualTo(PREEMPTION_POLICY_LEFT_VARIANT);
         assertThat(stoppedJobAttempts(worker)).isEmpty();
       }
     }
@@ -226,7 +233,7 @@ class SecondStartTest {
 
     try (var request = playback.requesting(session, "480p/segment0.m4s")) {
       var asked = starts.next();
-      assertThat(asked.mayStopALeftVariant()).isTrue();
+      assertThat(asked.preemptionPolicy()).isEqualTo(PREEMPTION_POLICY_LEFT_VARIANT);
       asked.store("segment0.m4s");
 
       assertThat(request.await(BOUND)).isInstanceOf(SegmentDelivery.Ready.class);

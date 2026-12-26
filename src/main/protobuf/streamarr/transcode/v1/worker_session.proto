@@ -543,7 +543,13 @@ message StartVariantCommand {
   WorkerIdentity target = 1;
   VariantJob job = 2;
   ViewerStatus viewer_status = 3;
-  bool may_stop_left_variant = 4;
+  PreemptionPolicy preemption_policy = 4;
+}
+
+enum PreemptionPolicy {
+  PREEMPTION_POLICY_UNSPECIFIED = 0;
+  PREEMPTION_POLICY_NEVER = 1;
+  PREEMPTION_POLICY_LEFT_VARIANT = 2;
 }
 
 enum JobAttemptPurpose {

@@ -237,10 +237,25 @@ A worker that refuses with `ENCODE_CAP_REACHED` keeps its try, and so does a wor
 When all of them have refused, the server looks for room in this order:
 
 . It stops the same stream session's left variant on a full worker, or another stream session's left variant on a full worker that does not make room itself, and starts there once more.
-. It asks each full worker that makes room itself, one after the other. This second start sets `may_stop_left_variant`, and the server sends it even when the worker reports no free slot.
+. It asks each full worker that makes room itself, one after the other. The `preemption_policy` of this second start is `LEFT_VARIANT`, and the server sends it even when the worker reports no free slot.
 
-A worker may stop a left variant only for a start with `may_stop_left_variant`.
-It stops the same stream session's left variant first.
+`StartVariantCommand` says with `preemption_policy` what a full worker may stop to run the job attempt:
+
+[cols="1,3"]
+|===
+|Value |What the worker does
+
+|`NEVER`
+|It stops nothing. When it is full, it refuses the start. Every start except the second one above has this value.
+
+|`LEFT_VARIANT`
+|When it is full, it may stop a left variant and then runs the job attempt.
+
+|`UNSPECIFIED`
+|It does the same as for `NEVER`, also for a value that it does not know. This server never sends it.
+|===
+
+For `LEFT_VARIANT`, the worker stops the same stream session's left variant first.
 It stops a left variant of another stream session only while `requested_variant_runs` is true for it, and it never stops a needed variant.
 The worker reports the stopped job attempt with `JobAttemptStopped` and the reason `MADE_ROOM`.
 The server that started that job attempt counts no failure and no recovery for it, and its stream session plays on.

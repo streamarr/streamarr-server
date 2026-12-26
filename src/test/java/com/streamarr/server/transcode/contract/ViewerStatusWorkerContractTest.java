@@ -13,6 +13,7 @@ import com.streamarr.transcode.v1.EstablishWorkerSessionResponse;
 import com.streamarr.transcode.v1.JobAttemptPurpose;
 import com.streamarr.transcode.v1.JobAttemptStopReason;
 import com.streamarr.transcode.v1.JobAttemptStopped;
+import com.streamarr.transcode.v1.PreemptionPolicy;
 import com.streamarr.transcode.v1.StartVariantCommand;
 import com.streamarr.transcode.v1.UpdateViewerStatusCommand;
 import com.streamarr.transcode.v1.Uuid;
@@ -53,9 +54,9 @@ class ViewerStatusWorkerContractTest {
 
   @Test
   @DisplayName(
-      "Should give no viewer status and allow no stop of a left variant when a server that sends"
-          + " no viewer status starts a job attempt")
-  void shouldGiveNoViewerStatusAndAllowNoStopWhenServerSendingNoneStartsJobAttempt()
+      "Should give no viewer status and no preemption policy when a server that sends no viewer"
+          + " status starts a job attempt")
+  void shouldGiveNoViewerStatusAndNoPreemptionPolicyWhenServerSendingNoneStartsJobAttempt()
       throws Exception {
     var earlier = StartVariantCommand.newBuilder().setJob(VariantJob.getDefaultInstance()).build();
 
@@ -63,7 +64,8 @@ class ViewerStatusWorkerContractTest {
 
     assertThat(parsed.hasViewerStatus()).isFalse();
     assertThat(parsed.getViewerStatus().getRequestedVariantRuns()).isFalse();
-    assertThat(parsed.getMayStopLeftVariant()).isFalse();
+    assertThat(parsed.getPreemptionPolicy())
+        .isEqualTo(PreemptionPolicy.PREEMPTION_POLICY_UNSPECIFIED);
     assertThat(WorkerSessionAccepted.getDefaultInstance().getSendsViewerStatus()).isFalse();
   }
 
@@ -125,7 +127,7 @@ class ViewerStatusWorkerContractTest {
             List.of(
                 field(EstablishWorkerSessionResponse.getDescriptor(), "update_viewer_status"),
                 field(StartVariantCommand.getDescriptor(), "viewer_status"),
-                field(StartVariantCommand.getDescriptor(), "may_stop_left_variant"),
+                field(StartVariantCommand.getDescriptor(), "preemption_policy"),
                 field(WorkerSessionAccepted.getDescriptor(), "sends_viewer_status"),
                 field(WorkerCapabilities.getDescriptor(), "chooses_pauses_and_makes_room"),
                 field(JobAttemptStopped.getDescriptor(), "reason")))
@@ -136,10 +138,15 @@ class ViewerStatusWorkerContractTest {
         .containsExactly(
             tuple(10, Type.MESSAGE, "command"),
             tuple(3, Type.MESSAGE, ""),
-            tuple(4, Type.BOOL, ""),
+            tuple(4, Type.ENUM, ""),
             tuple(16, Type.BOOL, ""),
             tuple(11, Type.BOOL, ""),
             tuple(2, Type.ENUM, ""));
+    assertThat(values(PreemptionPolicy.getDescriptor()))
+        .containsExactly(
+            "0 PREEMPTION_POLICY_UNSPECIFIED",
+            "1 PREEMPTION_POLICY_NEVER",
+            "2 PREEMPTION_POLICY_LEFT_VARIANT");
     assertThat(values(JobAttemptStopReason.getDescriptor()))
         .containsExactly(
             "0 JOB_ATTEMPT_STOP_REASON_UNSPECIFIED", "1 JOB_ATTEMPT_STOP_REASON_MADE_ROOM");

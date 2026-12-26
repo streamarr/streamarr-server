@@ -1,6 +1,7 @@
 package com.streamarr.server.services.streaming.streamsession;
 
 import com.streamarr.server.domain.streaming.ExecutionTargetId;
+import com.streamarr.server.domain.streaming.PreemptionPolicy;
 import com.streamarr.server.domain.streaming.StreamSession;
 import com.streamarr.server.domain.streaming.TranscodeHandle;
 import com.streamarr.server.domain.streaming.TranscodeRequest;
@@ -74,7 +75,10 @@ final class VariantDispatcher {
    */
   Optional<StartRefusal> startMakingRoomOn(
       ExecutionTargetId target, VariantMedia media, int index) {
-    return startOn(target, media, () -> newAttempt(media, index).mayStopLeftVariant(true).build());
+    return startOn(
+        target,
+        media,
+        () -> newAttempt(media, index).preemptionPolicy(PreemptionPolicy.LEFT_VARIANT).build());
   }
 
   // Failures after acceptance must escape, never consume this target as a refusal.

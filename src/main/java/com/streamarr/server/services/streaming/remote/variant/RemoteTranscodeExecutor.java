@@ -66,7 +66,7 @@ public final class RemoteTranscodeExecutor
         .registration(request.registration())
         .job(jobMapper.map(request))
         .describer(request.describer())
-        .mayStopLeftVariant(request.mayStopLeftVariant())
+        .preemptionPolicy(request.preemptionPolicy())
         .build();
   }
 
