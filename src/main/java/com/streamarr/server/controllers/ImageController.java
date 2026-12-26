@@ -12,10 +12,12 @@ import java.time.Duration;
 import java.util.UUID;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
+import org.springframework.dao.DataAccessException;
 import org.springframework.http.CacheControl;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.MediaType;
 import org.springframework.http.ResponseEntity;
+import org.springframework.transaction.TransactionException;
 import org.springframework.web.bind.annotation.ExceptionHandler;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
@@ -89,6 +91,13 @@ public class ImageController {
   @ExceptionHandler(AuthorizationUnavailableException.class)
   public ResponseEntity<Void> handleUnavailable() {
     return ResponseEntity.status(HttpStatus.SERVICE_UNAVAILABLE).build();
+  }
+
+  // Without the image's row the server does not know which title to check.
+  @ExceptionHandler({DataAccessException.class, TransactionException.class})
+  public ResponseEntity<Void> handleUnreadableRow(RuntimeException failure) {
+    log.error("The database could not say which title an image belongs to", failure);
+    return handleUnavailable();
   }
 
   private static MediaType mediaTypeOf(byte[] imageData) {

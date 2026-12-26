@@ -35,6 +35,7 @@ import java.nio.file.Files;
 import java.time.Instant;
 import java.util.Arrays;
 import java.util.List;
+import java.util.Optional;
 import java.util.UUID;
 import java.util.stream.Stream;
 import org.junit.jupiter.api.BeforeEach;
@@ -47,6 +48,7 @@ import org.junit.jupiter.params.provider.MethodSource;
 import org.springframework.dao.DataAccessResourceFailureException;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.setup.MockMvcBuilders;
+import org.springframework.transaction.CannotCreateTransactionException;
 
 @Tag("UnitTest")
 @DisplayName("Image Controller Tests")
@@ -347,6 +349,34 @@ class ImageControllerTest {
           .perform(get("/api/images/{imageId}", imageId))
           .andExpect(status().isServiceUnavailable());
     }
+  }
+
+  @ParameterizedTest
+  @MethodSource("failuresOfTheDatabase")
+  @DisplayName("Should return 503 when the server cannot read which title an image belongs to")
+  void shouldReturn503WhenServerCannotReadWhichTitleImageBelongsTo(RuntimeException failure)
+      throws Exception {
+    var closed =
+        new FakeImageRepository() {
+          @Override
+          public Optional<Image> findById(UUID id) {
+            throw failure;
+          }
+        };
+    var authorization = new FakeAuthorizationService(profileScopedBuilder().build());
+    var images = imageServiceBuilder().imageRepository(closed).build();
+    var failing =
+        MockMvcBuilders.standaloneSetup(new ImageController(images, authorization)).build();
+
+    failing
+        .perform(get("/api/images/{imageId}", UUID.randomUUID()))
+        .andExpect(status().isServiceUnavailable());
+  }
+
+  static Stream<RuntimeException> failuresOfTheDatabase() {
+    return Stream.of(
+        new DataAccessResourceFailureException("Closed"),
+        new CannotCreateTransactionException("Closed"));
   }
 
   private Image createImageWithFile(byte[] data) throws IOException {
