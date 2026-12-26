@@ -52,6 +52,7 @@ import com.streamarr.server.services.streaming.directplay.DirectPlayMetrics;
 import com.streamarr.server.services.streaming.directplay.DirectPlaySourceService;
 import com.streamarr.server.services.streaming.events.StreamSessionSuspensionChangedEvent;
 import com.streamarr.server.services.streaming.playbacksession.PlaybackFormatAttempt;
+import com.streamarr.server.services.streaming.playbacksession.PlaybackSessionRequest;
 import com.streamarr.server.services.streaming.playbacksession.PlaybackSessionService;
 import com.streamarr.server.services.streaming.playbacksession.SessionReaper;
 import com.streamarr.server.services.streaming.playbacksession.StartPlaybackSessionAgainCommand;
@@ -264,6 +265,13 @@ final class StreamingServerInstance {
             .streamSession(session)
             .build());
     return session;
+  }
+
+  /** The viewer ends the playback session that this server instance holds. */
+  void close(StreamSession session) {
+    playback.close(
+        new PlaybackSessionRequest(
+            session.getPlaybackSessionId(), identityFor(session.getAuthority())));
   }
 
   private StreamSession play(StartPlaybackSessionCommandBuilder viewer) {
