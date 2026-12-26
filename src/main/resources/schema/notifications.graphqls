@@ -251,8 +251,9 @@ extend type Subscription {
     domain stores it, within about a minute of the request's expiresAt, and the request already
     reads as EXPIRED from expiresAt on. A deletion by retention is not pushed. The Account comes
     from the access token that opened the socket, and no argument names it.
-    The same access as notifications, decided once when the field opens. Every open socket of the
-    Account receives the change, including the socket of the client that made it.
+    The same access as notifications, decided when the field opens and again before each change:
+    an Account that is disabled by then gets FORBIDDEN, and the operation ends. Every open socket
+    of the Account receives the change, including the socket of the client that made it.
     """
     notificationsChanged: NotificationsChange
 }

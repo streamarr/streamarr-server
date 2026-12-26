@@ -98,7 +98,7 @@ public class NotificationService {
   /**
    * The Notifications of a committed change as the Account reads them now, by id, each at its place
    * in the list. One that no longer exists is left out. It decides nothing: the Account's access to
-   * its Notifications was decided when it began to follow them.
+   * its Notifications was decided for the change as a whole.
    */
   @Transactional(readOnly = true)
   public Map<UUID, Row<StoredNotification>> changedNotifications(
@@ -111,7 +111,7 @@ public class NotificationService {
 
   /**
    * The Account's unread count after a committed change. It decides nothing: the Account's access
-   * to its Notifications was decided when it began to follow them.
+   * to its Notifications was decided for the change as a whole.
    */
   @Transactional(readOnly = true)
   public int unreadCountAfterChange(@NonNull AuthenticatedIdentity identity) {

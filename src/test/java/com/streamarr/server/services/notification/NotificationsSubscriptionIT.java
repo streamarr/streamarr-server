@@ -1319,6 +1319,29 @@ class NotificationsSubscriptionIT extends AbstractIntegrationTest {
     assertThat(activeSubscriptions.count(FIELD)).isZero();
   }
 
+  @Test
+  @DisplayName(
+      "Should end notificationsChanged with FORBIDDEN at the next change, which stays stored, when"
+          + " the Account is disabled after subscribing")
+  void
+      shouldEndNotificationsChangedWithForbiddenAtTheNextChangeWhenTheAccountIsDisabledAfterSubscribing() {
+    var serverAdmin = track(authTestSupport.createAdminIdentity());
+    var socket = subscribedSocket(authTestSupport.accountBearer(riversideAdmin));
+    var disabled =
+        accountAdministration.disableAccount(
+            authTestSupport.freshIdentityOf(serverAdmin), riversideAdmin.account().getId());
+
+    var shareRequest = steps.requestShare(sam, kai(), riverside);
+
+    assertThat(disabled).isInstanceOf(Outcome.Accepted.class);
+    var ending = socket.nextMessageFor(OPERATION);
+    assertThat(ending.path("type").asString()).isEqualTo("error");
+    assertThat(ending.path("payload").path(0).path("extensions").path("code").asString())
+        .isEqualTo("FORBIDDEN");
+    activeSubscriptions.awaitCount(FIELD, 0);
+    assertThat(requestFor(riversideAdmin, shareRequest).resolution()).isEmpty();
+  }
+
   /** Announces a change of Theo's Notifications, and reads each one's edge from the push. */
   private void assertPushed(GraphQlTransportWsTestClient socket, Row... changed) {
     publish(changeOf(changed));
