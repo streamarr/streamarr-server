@@ -113,7 +113,6 @@ abstract sealed class VariantLifecycle permits CopyVariantLifecycle, EncodeVaria
             jobAttemptControl().takeStopToMakeRoom(media.registration(), attemptId).isPresent())
         .map(attemptId -> {
           retire(media, attemptId);
-          request.switches().stopKeepingLeftVariant();
           return new Finished(RecoveryResult.VARIANT_NOT_RUNNING);
         });
   }

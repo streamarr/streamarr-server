@@ -1,7 +1,6 @@
 package com.streamarr.server.services.streaming.streamsession;
 
 import com.streamarr.server.domain.streaming.ExecutionTargetId;
-import com.streamarr.server.domain.streaming.StreamSession;
 import com.streamarr.server.domain.streaming.TranscodeStatus;
 import com.streamarr.server.exceptions.TranscodeException;
 import com.streamarr.server.services.streaming.SegmentRequest;
@@ -48,14 +47,6 @@ final class SessionVariants {
     return existing == null ? media.source().untrackedTimeout() : existing.timeUntilStall(media);
   }
 
-  private Optional<String> leftVariant(StreamSession session) {
-    return switches
-        .selection()
-        .flatMap(
-            state -> state.playingLabel().filter(label -> !label.equals(state.requestedLabel())))
-        .filter(label -> session.getVariantHandle(label).isPresent());
-  }
-
   void keepForSwitchBack(VariantMedia requested, int index) {
     var kept = new HashSet<String>();
     kept.add(requested.label());
@@ -68,12 +59,6 @@ final class SessionVariants {
     playing
         .filter(sibling -> lifecycle(sibling).canProduceWithoutRelocation(sibling, index))
         .ifPresent(sibling -> kept.add(sibling.label()));
-    if (kept.size() > 1) {
-      switches.startKeepingLeftVariant();
-    } else {
-      switches.stopKeepingLeftVariant();
-    }
-
     // A suspended variant holds no job slot. Until the requested variant has a job attempt, whose
     // start a worker can refuse, keep it so the player can resume it.
     playing
@@ -138,10 +123,6 @@ final class SessionVariants {
                     || !runsOnOneOf(fullWorkers, requested.sibling(label)))
             .collect(Collectors.toSet());
     var stopped = stopExcept(requested, kept);
-    if (leftVariant(requested.session()).isEmpty()) {
-      switches.stopKeepingLeftVariant();
-    }
-
     if (stopped.isEmpty()) {
       return false;
     }

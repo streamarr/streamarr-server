@@ -140,14 +140,10 @@ public class ProducerLifecycleService {
         .isPresent();
   }
 
-  private boolean noSwitchPending(SegmentRequest delivered) {
+  private boolean alreadyPlays(SegmentRequest delivered) {
     return switchesOf(delivered.registration())
-        .filter(switches -> switches.noSwitchPending(delivered))
+        .filter(switches -> switches.alreadyPlays(delivered))
         .isPresent();
-  }
-
-  private void stopKeepingLeftVariant(StreamSessionRegistration registration) {
-    switchesOf(registration).ifPresent(VariantSwitches::stopKeepingLeftVariant);
   }
 
   /**
@@ -621,7 +617,7 @@ public class ProducerLifecycleService {
    * 0089). A delivery from a left variant or an earlier switch to the same variant changes nothing.
    */
   public void completeVariantSwitch(SegmentRequest delivered) {
-    if (SegmentNames.indexOf(delivered.segmentName()).isEmpty() || noSwitchPending(delivered)) {
+    if (SegmentNames.indexOf(delivered.segmentName()).isEmpty() || alreadyPlays(delivered)) {
       return;
     }
 
@@ -653,7 +649,6 @@ public class ProducerLifecycleService {
     }
 
     dispatch.getJobAttemptControl().stop(registration);
-    stopKeepingLeftVariant(registration);
     session.suspendActiveVariants();
     return true;
   }
@@ -664,7 +659,7 @@ public class ProducerLifecycleService {
    * later start stays.
    */
   public Optional<StreamSession> removeSession(@NonNull StreamSessionRegistration registration) {
-    return removeFromRegistry(registration, () -> runtimeRegistry.remove(registration));
+    return withSessionLock(registration, () -> runtimeRegistry.remove(registration));
   }
 
   /**
@@ -673,25 +668,11 @@ public class ProducerLifecycleService {
    */
   Optional<StreamSession> removeSessionIfLastAccessedBefore(
       StreamSessionRegistration registration, Instant cutoff, PlaybackSessionClose close) {
-    return removeFromRegistry(
+    return withSessionLock(
         registration,
         () ->
             close.inOneStepWith(
                 () -> runtimeRegistry.removeIfLastAccessedBefore(registration, cutoff)));
-  }
-
-  private Optional<StreamSession> removeFromRegistry(
-      StreamSessionRegistration registration, Supplier<Optional<StreamSession>> removal) {
-    return withSessionLock(
-        registration,
-        () -> {
-          var removed = removal.get();
-          if (removed.isPresent()) {
-            stopKeepingLeftVariant(registration);
-          }
-
-          return removed;
-        });
   }
 
   /**
