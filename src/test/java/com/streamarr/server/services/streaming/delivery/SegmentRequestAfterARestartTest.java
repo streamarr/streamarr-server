@@ -236,8 +236,7 @@ class SegmentRequestAfterARestartTest {
   @DisplayName(
       "Should say that a restarted stream session's seek still waits when the earlier start is"
           + " cleaned up after the restart")
-  void shouldSayThatTheRestartsSeekStillWaitsWhenTheEarlierStartIsCleanedUpAfterTheRestart()
-      throws Exception {
+  void shouldSayThatTheRestartsSeekStillWaitsWhenTheEarlierStartIsCleanedUpAfterTheRestart() {
     var ended = started();
     play(ended);
     var restarted = startedAgainBeforeTheCleanup();

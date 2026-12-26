@@ -114,7 +114,6 @@ class ProducerLifecycleServiceTest {
   private static final ExecutionTargetId NVENC_WORKER = new ExecutionTargetId("nvenc-worker");
   private static final ExecutionTargetId UNVERIFIED_LIBX264_WORKER =
       new ExecutionTargetId("unverified-libx264-worker");
-  private static final Duration BOUND = Duration.ofSeconds(10);
   private static final String MP4 = "mov,mp4,m4a,3gp,3g2,mj2";
   private static final String MATROSKA = "matroska,webm";
   private static final String MPEG_TS = "mpegts";

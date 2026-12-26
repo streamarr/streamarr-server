@@ -3222,10 +3222,6 @@ class SegmentDeliveryCoordinatorTest {
       failingSessionId = sessionId;
     }
 
-    private void endStopFailures() {
-      failingSessionId = null;
-    }
-
     @Override
     public void stopVariant(
         StreamSessionRegistration registration, String variantLabel, UUID attemptId) {
