@@ -9,7 +9,7 @@ import org.springframework.stereotype.Component;
 /**
  * Share codes in the form of the code that links a Device ({@link UserCode}), stored as SHA-256
  * digests (ADR 0024 §Share codes). A reader of the digests could hash every code, but presenting
- * one is a throttled credential attempt that only sends an offer a HouseholdAdmin must accept.
+ * one is a throttled attempt that only sends a share request, which still needs an acceptance.
  */
 @Component
 @RequiredArgsConstructor

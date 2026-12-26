@@ -113,7 +113,9 @@ public class ProfileEventBridge {
         .setHouseholdId(share.householdId().toString())
         .setStatus(status(share.status()))
         .setLivenessBefore(
-            event.live() ? ShareLiveness.SHARE_LIVENESS_LIVE : ShareLiveness.SHARE_LIVENESS_OVER)
+            event.liveBefore()
+                ? ShareLiveness.SHARE_LIVENESS_LIVE
+                : ShareLiveness.SHARE_LIVENESS_OVER)
         .setKind(
             event.removal()
                 ? ShareChangeKind.SHARE_CHANGE_KIND_REMOVED

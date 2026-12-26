@@ -7,9 +7,9 @@ import lombok.Builder;
 import lombok.NonNull;
 
 /**
- * A share that one write changed, with the status the write left it in and its offerer while that
+ * A share that one write changed, with the status the write left it in and its requester while that
  * Account exists. A share announced without being written, as it is moved or deleted, carries what
- * it is stored with, except that a deleted offer whose time ran out carries EXPIRED.
+ * it is stored with, except that a deleted share request whose time ran out carries EXPIRED.
  */
 @Builder(toBuilder = true)
 public record ChangedShare(
@@ -31,7 +31,7 @@ public record ChangedShare(
         .build();
   }
 
-  /** A share that no Account offered and that never expires, unless the builder names them. */
+  /** A share with no requester and no expiry, unless the builder sets them. */
   // Lombok builder defaults — its generated setters assign them
   @SuppressWarnings({"java:S1068", "java:S9438"})
   public static class ChangedShareBuilder {

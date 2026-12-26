@@ -4,7 +4,7 @@ import com.streamarr.server.domain.notification.NotificationForm;
 import com.streamarr.server.domain.notification.NotificationKind;
 import com.streamarr.server.domain.notification.RequestAnswer;
 import com.streamarr.server.domain.notification.RequestResolution;
-import com.streamarr.server.domain.notification.RequestSettlement;
+import com.streamarr.server.domain.notification.ResolvedRequests;
 import com.streamarr.server.domain.notification.SubjectReference;
 import java.time.Instant;
 import java.util.Optional;
@@ -12,9 +12,9 @@ import lombok.Builder;
 import lombok.NonNull;
 
 /**
- * Settles every unresolved request of a kind about a subject, for every recipient at once (ADR 0063
- * §Requests and news). Published inside the transaction that changes the subject, with the instant
- * it records there and checks the expiry against. A decision carries its answer.
+ * Resolves every unresolved request of a kind about a subject, for every recipient at once (ADR
+ * 0063 §Requests and news). Published inside the transaction that changes the subject, with the
+ * instant it records there and checks the expiry against. A decision carries its answer.
  */
 @Builder
 public record ResolveRequestsEvent(
@@ -23,7 +23,7 @@ public record ResolveRequestsEvent(
     @NonNull RequestResolution resolution,
     @NonNull Optional<RequestAnswer> answer,
     @NonNull Instant at)
-    implements RequestSettlement {
+    implements ResolvedRequests {
 
   /**
    * @throws IllegalArgumentException when the kind is news, when the subject is not of the kind's

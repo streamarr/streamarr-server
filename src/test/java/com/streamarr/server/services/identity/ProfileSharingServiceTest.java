@@ -532,7 +532,7 @@ class ProfileSharingServiceTest {
             : allowed());
 
     assertThat(rejectionOf(service.endProfileShare(identity(), structural.getId())))
-        .isInstanceOf(ShareRejections.StructuralShareCannotEnd.class);
+        .isInstanceOf(ShareRejections.MembershipShareCannotEnd.class);
     assertThat(shares.findById(structural.getId()).orElseThrow().getStatus())
         .isEqualTo(ProfileShareStatus.ACTIVE);
   }
@@ -1105,7 +1105,7 @@ class ProfileSharingServiceTest {
     var code = shareCodeFor(household);
 
     var preflight =
-        service.sharePreflight(identity(), profile.getId(), presenting(code)).orElseThrow();
+        service.sharePreview(identity(), profile.getId(), presenting(code)).orElseThrow();
 
     // A Kid is available there and this Adult has no PIN: it would lock; the name collides.
     assertThat(preflight.wouldLock()).isTrue();
@@ -1113,7 +1113,7 @@ class ProfileSharingServiceTest {
 
     authorization.decideUnitWith(
         intent -> intent instanceof Intent.RequestProfileShare ? denied() : allowed());
-    assertThat(service.sharePreflight(identity(), profile.getId(), presenting(code))).isEmpty();
+    assertThat(service.sharePreview(identity(), profile.getId(), presenting(code))).isEmpty();
   }
 
   @Test
@@ -1125,11 +1125,11 @@ class ProfileSharingServiceTest {
 
     var intoKidsHousehold =
         service
-            .sharePreflight(identity(), profile.getId(), presenting(shareCodeFor(household)))
+            .sharePreview(identity(), profile.getId(), presenting(shareCodeFor(household)))
             .orElseThrow();
     var intoQuietHousehold =
         service
-            .sharePreflight(identity(), profile.getId(), presenting(shareCodeFor(quiet)))
+            .sharePreview(identity(), profile.getId(), presenting(shareCodeFor(quiet)))
             .orElseThrow();
 
     assertThat(intoKidsHousehold.wouldLock()).isTrue();
@@ -1143,7 +1143,7 @@ class ProfileSharingServiceTest {
 
     var preflight =
         service
-            .sharePreflight(identity(), profile.getId(), presenting(shareCodeFor(household)))
+            .sharePreview(identity(), profile.getId(), presenting(shareCodeFor(household)))
             .orElseThrow();
 
     assertThat(preflight.nameConflict()).isFalse();
@@ -1154,7 +1154,7 @@ class ProfileSharingServiceTest {
   void shouldKeepShareCodeLiveAndCountOneAttemptWhenOfferIsPreflighted() {
     var code = shareCodeFor(household);
 
-    service.sharePreflight(identity(), profile.getId(), presenting(code)).orElseThrow();
+    service.sharePreview(identity(), profile.getId(), presenting(code)).orElseThrow();
 
     assertThat(storedCode(code).statusAt(NOW)).isEqualTo(ShareCodeStatus.LIVE);
     assertThat(attempts.attempts())
@@ -1172,8 +1172,8 @@ class ProfileSharingServiceTest {
     var spent = shareCodeFor(household);
     shareCodes.trySpend(storedCode(spent).getId(), NOW);
 
-    assertThat(service.sharePreflight(identity(), profile.getId(), presenting(spent))).isEmpty();
-    assertThat(service.sharePreflight(identity(), profile.getId(), presenting(unissuedCode())))
+    assertThat(service.sharePreview(identity(), profile.getId(), presenting(spent))).isEmpty();
+    assertThat(service.sharePreview(identity(), profile.getId(), presenting(unissuedCode())))
         .isEmpty();
     assertThat(attempts.attempts())
         .hasSize(2)
@@ -1188,7 +1188,7 @@ class ProfileSharingServiceTest {
     authorization.decideUnitWith(
         intent -> intent instanceof Intent.ViewShareCodeHousehold ? denied() : allowed());
 
-    assertThatThrownBy(() -> service.sharePreflight(identity(), profile.getId(), presenting(code)))
+    assertThatThrownBy(() -> service.sharePreview(identity(), profile.getId(), presenting(code)))
         .isInstanceOf(AccessDeniedException.class);
     assertThat(attempts.attempts()).isEmpty();
   }
@@ -1652,7 +1652,7 @@ class ProfileSharingServiceTest {
   void shouldAnswerEmptyPreviewWhenAllowedPrincipalPreviewsMissingProfile() {
     authorization.allowAll();
     assertThat(
-            service.sharePreflight(
+            service.sharePreview(
                 identity(), UUID.randomUUID(), presenting(shareCodeFor(household))))
         .isEmpty();
   }
@@ -1750,7 +1750,7 @@ class ProfileSharingServiceTest {
   }
 
   private static ProfileHouseholdShare acceptedShare(
-      Outcome<ProfileHouseholdShare, ShareRejections.Offer> offered) {
+      Outcome<ProfileHouseholdShare, ShareRejections.Request> offered) {
     return offered.fold(
         share -> share,
         rejections -> {

@@ -7,8 +7,8 @@ import java.util.Set;
 import lombok.NonNull;
 
 /**
- * The statuses a list of shares keeps, each share read as it stands at one instant: an offer past
- * its expiry reads as EXPIRED, never PENDING. A filter that names no status keeps every share.
+ * The statuses a list of shares keeps, each share read as it stands at one instant: a share request
+ * past its expiry reads as EXPIRED, never PENDING. A filter that names no status keeps every share.
  */
 public record ShareStatusFilter(@NonNull Set<ProfileShareStatus> statuses, @NonNull Instant at) {
 

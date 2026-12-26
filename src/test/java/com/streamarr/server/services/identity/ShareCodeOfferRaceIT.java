@@ -78,7 +78,7 @@ class ShareCodeOfferRaceIT extends AbstractIntegrationTest {
     var second = track(authTestSupport.createIdentity());
     var code = authTestSupport.shareCodeFor(host);
 
-    List<Outcome<ProfileHouseholdShare, ShareRejections.Offer>> outcomes;
+    List<Outcome<ProfileHouseholdShare, ShareRejections.Request>> outcomes;
     try (var executor = TestFixtureWork.newExecutorRunningAsTestFixtureActor();
         var codeLock = lockRow(codeRow(code))) {
       var firstOffer = executor.submit(() -> offerOwnProfile(first, code));
@@ -112,7 +112,7 @@ class ShareCodeOfferRaceIT extends AbstractIntegrationTest {
     var code = authTestSupport.shareCodeFor(host);
     var expiresAt = stored(code).getExpiresAt();
 
-    Outcome<ProfileHouseholdShare, ShareRejections.Offer> outcome;
+    Outcome<ProfileHouseholdShare, ShareRejections.Request> outcome;
     try (var executor = TestFixtureWork.newExecutorRunningAsTestFixtureActor();
         var codeLock = lockRow(codeRow(code))) {
       var offer = executor.submit(() -> offerOwnProfile(offerer, code));
@@ -133,7 +133,7 @@ class ShareCodeOfferRaceIT extends AbstractIntegrationTest {
     assertThat(stored(code).statusAt(clock.instant())).isEqualTo(ShareCodeStatus.EXPIRED);
   }
 
-  private Outcome<ProfileHouseholdShare, ShareRejections.Offer> offerOwnProfile(
+  private Outcome<ProfileHouseholdShare, ShareRejections.Request> offerOwnProfile(
       AuthTestSupport.TestIdentity offerer, String code) {
     return profileSharingService.requestProfileShare(
         authTestSupport.identityOf(offerer),

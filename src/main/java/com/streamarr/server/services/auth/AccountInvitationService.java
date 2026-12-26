@@ -358,7 +358,7 @@ public class AccountInvitationService {
         RequestAgainPlan.builder()
             .profileId(profileId)
             .targets(householdsToRequestAgain)
-            .offererAccountId(requesterAccountId)
+            .requesterAccountId(requesterAccountId)
             .now(now)
             .build());
     return account;
@@ -390,7 +390,7 @@ public class AccountInvitationService {
               .profileId(plan.profileId())
               .householdId(target.getHouseholdId())
               .status(ProfileShareStatus.PENDING)
-              .requestedByAccountId(plan.offererAccountId())
+              .requestedByAccountId(plan.requesterAccountId())
               .expiresAt(plan.now().plus(invitationLifetime.invitationLifetime()))
               .build(),
           plan.now());
@@ -414,7 +414,7 @@ public class AccountInvitationService {
   private record RequestAgainPlan(
       UUID profileId,
       List<AccountInvitationShareHousehold> targets,
-      UUID offererAccountId,
+      UUID requesterAccountId,
       Instant now) {}
 
   /**

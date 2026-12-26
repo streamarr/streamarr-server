@@ -2,8 +2,8 @@ package com.streamarr.server.graphql.dataloaders;
 
 import com.netflix.graphql.dgs.DgsDataLoader;
 import com.streamarr.server.services.identity.ProfileSharePartiesService;
+import com.streamarr.server.services.identity.ShareProfile;
 import com.streamarr.server.services.identity.ShareReference;
-import com.streamarr.server.services.identity.SharedProfile;
 import java.util.Map;
 import java.util.Set;
 import java.util.concurrent.CompletableFuture;
@@ -16,14 +16,14 @@ import org.dataloader.MappedBatchLoader;
 @DgsDataLoader(name = ShareProfileDataLoader.NAME)
 @RequiredArgsConstructor
 public class ShareProfileDataLoader
-    implements MappedBatchLoader<ReaderLoaderKey<ShareReference>, SharedProfile> {
+    implements MappedBatchLoader<ReaderLoaderKey<ShareReference>, ShareProfile> {
 
   public static final String NAME = "shareProfile";
 
   private final ProfileSharePartiesService sharePartiesService;
 
   @Override
-  public CompletionStage<Map<ReaderLoaderKey<ShareReference>, SharedProfile>> load(
+  public CompletionStage<Map<ReaderLoaderKey<ShareReference>, ShareProfile>> load(
       Set<ReaderLoaderKey<ShareReference>> keys) {
     return CompletableFuture.completedFuture(
         ReaderLoaderKey.loadByReader(keys, sharePartiesService::profiles, Function.identity()));

@@ -466,7 +466,7 @@ class HouseholdDeletionConcurrencyIT extends AbstractIntegrationTest {
           .get()
           .extracting(details -> details.profile().getHouseholdId())
           .isEqualTo(source.household().getId());
-      assertThat(service.deletionPreflight(identity, source.household().getId())).isPresent();
+      assertThat(service.deletionPreview(identity, source.household().getId())).isPresent();
     } finally {
       auth.deleteIdentity(source);
       auth.deleteIdentity(admin);

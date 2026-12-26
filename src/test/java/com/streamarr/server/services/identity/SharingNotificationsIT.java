@@ -346,7 +346,7 @@ class SharingNotificationsIT extends AbstractIntegrationTest {
     switch (withdrawal) {
       case CANCELED -> sharing.cancelProfileShare(identityOf(theo), offer.getId());
       case REPLACED -> steps.offer(theo, kai, riverside);
-      case OFFERER_NO_LONGER_AUTHORIZED -> {
+      case REQUESTER_NO_LONGER_AUTHORIZED -> {
         // Disabled in the database alone, so the offer still waits when the Household accepts it.
         var offerer = userAccountRepository.findById(theo.account().getId()).orElseThrow();
         offerer.setEnabled(false);
@@ -363,7 +363,7 @@ class SharingNotificationsIT extends AbstractIntegrationTest {
   enum Withdrawal {
     CANCELED(ProfileShareStatus.CANCELED),
     REPLACED(ProfileShareStatus.CANCELED),
-    OFFERER_NO_LONGER_AUTHORIZED(ProfileShareStatus.INVALIDATED);
+    REQUESTER_NO_LONGER_AUTHORIZED(ProfileShareStatus.INVALIDATED);
 
     private final ProfileShareStatus status;
 

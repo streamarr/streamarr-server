@@ -87,7 +87,7 @@ public class ProfileLockPreviewService {
    * ceiling, which creation refuses, and for a Household that does not exist.
    */
   // Not in a read-only transaction: creating a Profile is a write, and its decision holds its facts
-  // with row locks, as sharePreflight's does.
+  // with row locks, as sharePreview's does.
   public Optional<ProfileLocks> creationPreview(
       AuthenticatedIdentity identity, UUID householdId, ProfilePolicyTarget target) {
     // A decision about a Household that does not exist fails rather than denies.

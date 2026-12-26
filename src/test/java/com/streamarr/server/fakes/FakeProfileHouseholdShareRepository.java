@@ -151,7 +151,7 @@ public class FakeProfileHouseholdShareRepository extends FakeJpaRepository<Profi
   }
 
   @Override
-  public Optional<ChangedShare> tryActivatePending(UUID shareId, Instant now) {
+  public Optional<ChangedShare> tryAcceptPending(UUID shareId, Instant now) {
     var share =
         findById(shareId)
             .filter(offer -> offer.getStatus() == ProfileShareStatus.PENDING)
@@ -194,11 +194,11 @@ public class FakeProfileHouseholdShareRepository extends FakeJpaRepository<Profi
   }
 
   @Override
-  public List<ChangedShare> invalidatePendingOfferedBy(
-      UUID offererAccountId, String reason, Instant now) {
+  public List<ChangedShare> invalidatePendingRequestedBy(
+      UUID requesterAccountId, String reason, Instant now) {
     var pending =
         database.values().stream()
-            .filter(share -> offererAccountId.equals(share.getRequestedByAccountId()))
+            .filter(share -> requesterAccountId.equals(share.getRequestedByAccountId()))
             .filter(share -> share.getStatus() == ProfileShareStatus.PENDING)
             .filter(share -> share.getExpiresAt() == null || share.getExpiresAt().isAfter(now))
             .toList();
@@ -301,7 +301,7 @@ public class FakeProfileHouseholdShareRepository extends FakeJpaRepository<Profi
   @Override
   public List<ChangedShare> invalidatePendingByProfileId(
       UUID profileId, String reason, Instant now) {
-    var expired = materializeExpiredPending(profileId, now);
+    var expired = expirePending(profileId, now);
     var pending =
         invalidateUnexpiredPending(share -> share.getProfileId().equals(profileId), reason, now);
     return changed(Stream.concat(expired.stream(), pending.stream()).toList());
@@ -312,7 +312,7 @@ public class FakeProfileHouseholdShareRepository extends FakeJpaRepository<Profi
       UUID householdId, String reason, Instant now) {
     Predicate<ProfileHouseholdShare> intoHousehold =
         share -> share.getHouseholdId().equals(householdId);
-    var expired = materializeExpiredPending(intoHousehold, now);
+    var expired = expirePending(intoHousehold, now);
     var pending = invalidateUnexpiredPending(intoHousehold, reason, now);
     return changed(Stream.concat(expired.stream(), pending.stream()).toList());
   }
@@ -332,14 +332,14 @@ public class FakeProfileHouseholdShareRepository extends FakeJpaRepository<Profi
   }
 
   @Override
-  public List<ChangedShare> invalidatePendingOffersByProfileIdAndOffererAccountId(
-      UUID profileId, UUID offererAccountId, String reason, Instant now) {
-    var expired = materializeExpiredPending(profileId, now);
+  public List<ChangedShare> invalidatePendingByProfileIdAndRequesterAccountId(
+      UUID profileId, UUID requesterAccountId, String reason, Instant now) {
+    var expired = expirePending(profileId, now);
     var pending =
         invalidateUnexpiredPending(
             share ->
                 share.getProfileId().equals(profileId)
-                    && offererAccountId.equals(share.getRequestedByAccountId()),
+                    && requesterAccountId.equals(share.getRequestedByAccountId()),
             reason,
             now);
     return changed(Stream.concat(expired.stream(), pending.stream()).toList());
@@ -362,15 +362,15 @@ public class FakeProfileHouseholdShareRepository extends FakeJpaRepository<Profi
   }
 
   @Override
-  public List<ChangedShare> materializeExpiredPending(Instant now) {
-    return changed(materializeExpiredPending(share -> true, now));
+  public List<ChangedShare> expirePending(Instant now) {
+    return changed(expirePending(share -> true, now));
   }
 
-  private List<ProfileHouseholdShare> materializeExpiredPending(UUID profileId, Instant now) {
-    return materializeExpiredPending(share -> share.getProfileId().equals(profileId), now);
+  private List<ProfileHouseholdShare> expirePending(UUID profileId, Instant now) {
+    return expirePending(share -> share.getProfileId().equals(profileId), now);
   }
 
-  private List<ProfileHouseholdShare> materializeExpiredPending(
+  private List<ProfileHouseholdShare> expirePending(
       Predicate<ProfileHouseholdShare> scope, Instant now) {
     var expired =
         database.values().stream()
@@ -400,7 +400,7 @@ public class FakeProfileHouseholdShareRepository extends FakeJpaRepository<Profi
   }
 
   @Override
-  public List<UUID> findPendingOfferIdsInto(UUID householdId, Instant now) {
+  public List<UUID> findPendingShareRequestIdsInto(UUID householdId, Instant now) {
     return database.values().stream()
         .filter(share -> share.getHouseholdId().equals(householdId))
         .filter(share -> share.statusAt(now) == ProfileShareStatus.PENDING)

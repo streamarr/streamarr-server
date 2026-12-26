@@ -666,7 +666,7 @@ class NotificationIntakeIT extends AbstractIntegrationTest {
 
     dismiss(
         DismissalSelector.bySubject(Set.of(share, resolved, expired))
-            .form(Optional.of(DismissalSelector.DismissedForm.WAITING_REQUESTS))
+            .form(Optional.of(DismissalSelector.DismissedForm.UNRESOLVED_REQUESTS))
             .build());
 
     assertThat(rows.of(sam))

@@ -133,7 +133,7 @@ class AuthorizationParityTest {
             Action.EDIT_PROFILE),
         // Ceilinged KID losing only the ceiling: still a KID — an ordinary edit.
         actionName(
-            planner.plan(new Intent.ClearProfileContentCeiling(ceilingedKid.getId())),
+            planner.plan(new Intent.RemoveProfileContentCeiling(ceilingedKid.getId())),
             Action.EDIT_PROFILE),
         // An UNLINKED unrestricted Adult gaining a ceiling: its managers may restrict it.
         actionName(
@@ -141,7 +141,7 @@ class AuthorizationParityTest {
             Action.EDIT_PROFILE),
         // Clearing a ceiling that is not set: unrestricted stays unrestricted.
         actionName(
-            planner.plan(new Intent.ClearProfileContentCeiling(unrestrictedAdult.getId())),
+            planner.plan(new Intent.RemoveProfileContentCeiling(unrestrictedAdult.getId())),
             Action.EDIT_PROFILE),
         // Ceilinged KID becoming a ceilinged ADULT: a kind change, still restricted.
         actionName(

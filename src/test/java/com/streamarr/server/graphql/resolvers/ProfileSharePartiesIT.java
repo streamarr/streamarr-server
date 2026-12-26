@@ -862,17 +862,17 @@ class ProfileSharePartiesIT extends AbstractIntegrationTest {
     Runnable move =
         switch (status) {
           case PENDING -> () -> {};
-          case ACTIVE -> () -> shareLifecycle.tryActivatePending(id, host.account().getId(), now);
+          case ACTIVE -> () -> shareLifecycle.tryAcceptPending(id, host.account().getId(), now);
           case DECLINED -> () -> shareLifecycle.tryDeclinePending(id, host.account().getId(), now);
           case CANCELED -> () -> shareLifecycle.tryCancelPending(id, now);
           case EXPIRED -> () -> lapse(id, now);
           case INVALIDATED ->
               () ->
                   shareLifecycle.tryInvalidatePending(
-                      id, ProfileShareLifecycle.OFFERER_NO_LONGER_AUTHORIZED, now);
+                      id, ProfileShareLifecycle.REQUESTER_NO_LONGER_AUTHORIZED, now);
           case ENDED ->
               () -> {
-                shareLifecycle.tryActivatePending(id, host.account().getId(), now);
+                shareLifecycle.tryAcceptPending(id, host.account().getId(), now);
                 shareLifecycle.tryEndActive(
                     id, new ShareAction.EndedBySide(host.account().getId()), now);
               };

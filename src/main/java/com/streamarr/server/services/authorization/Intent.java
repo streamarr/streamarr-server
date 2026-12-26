@@ -78,7 +78,7 @@ public sealed interface Intent {
   record ViewReceivedManagerInvitation(UUID invitationId) implements UnitIntent {}
 
   /**
-   * A Profile's shares into every Household and the name of each: the offering side only, meaning
+   * A Profile's shares into every Household and the name of each: the Profile's side only, meaning
    * its ProfileManagers and live ServerAdmin. The Account of a self-managed Personal Profile is one
    * of its ProfileManagers; the Account of a supervised one is not.
    */
@@ -86,7 +86,7 @@ public sealed interface Intent {
 
   /**
    * A Household's share history, as ServerAdmin inspects it: every share into the Household at
-   * every status, with its Profile, its offerer and the Household's name. Live ServerAdmin only;
+   * every status, with its Profile, its requester and the Household's name. Live ServerAdmin only;
    * administering the Household is not enough.
    */
   record ViewHouseholdShareHistory(UUID householdId) implements UnitIntent {}
@@ -143,7 +143,7 @@ public sealed interface Intent {
   sealed interface ProfilePolicyChange extends Intent
       permits ChangeProfileKind,
           SetProfileContentCeiling,
-          ClearProfileContentCeiling,
+          RemoveProfileContentCeiling,
           SetProfilePolicy {
 
     UUID profileId();
@@ -154,7 +154,7 @@ public sealed interface Intent {
   record SetProfileContentCeiling(UUID profileId, int maximumAllowedRatingAge)
       implements ProfilePolicyChange {}
 
-  record ClearProfileContentCeiling(UUID profileId) implements ProfilePolicyChange {}
+  record RemoveProfileContentCeiling(UUID profileId) implements ProfilePolicyChange {}
 
   /**
    * Give a Profile a kind and Content Ceiling at once. No mutation makes both changes in one step;
@@ -194,18 +194,21 @@ public sealed interface Intent {
   record IssuePasswordReset(UUID accountId) implements UnitIntent {}
 
   /**
-   * Offer one Profile to a Household (ADR 0024 §Profile sharing): ServerAdmin, a direct manager —
-   * or, for a self-managed Personal Profile, only its own Account or ServerAdmin, because
-   * acceptance admits the person.
+   * Request to share one Profile with a Household (ADR 0024 §Profile sharing): ServerAdmin, a
+   * direct manager — or, for a self-managed Personal Profile, only its own Account or ServerAdmin,
+   * because acceptance admits the person.
    */
   record RequestProfileShare(UUID profileId) implements UnitIntent {}
 
-  /** Target HouseholdAdmin (live) or ServerAdmin decides a pending offer. */
+  /** Target HouseholdAdmin (live) or ServerAdmin answers a pending share request. */
   record AcceptProfileShare(UUID shareId) implements UnitIntent {}
 
   record DeclineProfileShare(UUID shareId) implements UnitIntent {}
 
-  /** The offerer or ServerAdmin withdraws a pending offer. */
+  /**
+   * The Account that sent the share request, the Account whose own Personal Profile it would share,
+   * or a ServerAdmin cancels a pending share request.
+   */
   record CancelProfileShare(UUID shareId) implements UnitIntent {}
 
   /**

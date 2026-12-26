@@ -11,13 +11,13 @@ import java.util.function.Function;
 import lombok.RequiredArgsConstructor;
 import org.dataloader.MappedBatchLoader;
 
-/** The display name of the Account that offered each share of a response, for each reader. */
-@DgsDataLoader(name = ShareOffererNameDataLoader.NAME)
+/** The display name of the Account that requested each share of a response, for each reader. */
+@DgsDataLoader(name = ShareRequesterNameDataLoader.NAME)
 @RequiredArgsConstructor
-public class ShareOffererNameDataLoader
+public class ShareRequesterNameDataLoader
     implements MappedBatchLoader<ReaderLoaderKey<ShareReference>, String> {
 
-  public static final String NAME = "shareOffererName";
+  public static final String NAME = "shareRequesterName";
 
   private final ProfileSharePartiesService sharePartiesService;
 
@@ -25,6 +25,7 @@ public class ShareOffererNameDataLoader
   public CompletionStage<Map<ReaderLoaderKey<ShareReference>, String>> load(
       Set<ReaderLoaderKey<ShareReference>> keys) {
     return CompletableFuture.completedFuture(
-        ReaderLoaderKey.loadByReader(keys, sharePartiesService::offererNames, Function.identity()));
+        ReaderLoaderKey.loadByReader(
+            keys, sharePartiesService::requesterNames, Function.identity()));
   }
 }

@@ -67,7 +67,7 @@ public record DismissalSelector(
   public enum DismissedForm {
     NEWS,
     /** The requests that no event has resolved, whatever their expiry. */
-    WAITING_REQUESTS
+    UNRESOLVED_REQUESTS
   }
 
   /** Narrows to nothing unless the selector says so: every recipient, kind and form. */

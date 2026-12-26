@@ -37,7 +37,7 @@ import org.springframework.stereotype.Service;
 /**
  * Issues, lists and withdraws a Household's share codes for its live HouseholdAdmins and
  * ServerAdmins, and lets any signed-in Account look a code up (ADR 0024 §Share codes). Only the
- * answer to issuing a code carries it. Issuing invites an offer and consents to nothing.
+ * answer to issuing a code carries it. Issuing consents to nothing: a share request still waits.
  */
 @Service
 @RequiredArgsConstructor

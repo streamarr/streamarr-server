@@ -66,19 +66,19 @@ class FakeProfileHouseholdShareRepositoryTest {
   void shouldPreserveExpiryWhenInvalidatingOffersFromFormerManager() {
     var now = Instant.parse("2026-08-21T12:00:00Z");
     var profileId = UUID.randomUUID();
-    var offererAccountId = UUID.randomUUID();
+    var requesterAccountId = UUID.randomUUID();
     var expiredOffer =
         fake.save(
             ProfileHouseholdShare.builder()
                 .profileId(profileId)
                 .householdId(UUID.randomUUID())
                 .status(ProfileShareStatus.PENDING)
-                .requestedByAccountId(offererAccountId)
+                .requestedByAccountId(requesterAccountId)
                 .expiresAt(now.minusSeconds(1))
                 .build());
 
-    fake.invalidatePendingOffersByProfileIdAndOffererAccountId(
-        profileId, offererAccountId, "offerer left", now);
+    fake.invalidatePendingByProfileIdAndRequesterAccountId(
+        profileId, requesterAccountId, "offerer left", now);
 
     assertThat(expiredOffer)
         .satisfies(offer -> {

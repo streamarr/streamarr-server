@@ -132,13 +132,13 @@ class ProfileHouseholdGuardLockingIT extends AbstractIntegrationTest {
             .build());
   }
 
-  private void pendingShare(UUID profileId, UUID householdId, UUID offererAccountId) {
+  private void pendingShare(UUID profileId, UUID householdId, UUID requesterAccountId) {
     saveShare(
         ProfileHouseholdShare.builder()
             .profileId(profileId)
             .householdId(householdId)
             .status(ProfileShareStatus.PENDING)
-            .requestedByAccountId(offererAccountId)
+            .requestedByAccountId(requesterAccountId)
             .expiresAt(Instant.now().plus(Duration.ofDays(7)))
             .build());
   }

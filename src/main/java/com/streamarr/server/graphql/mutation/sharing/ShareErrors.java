@@ -18,7 +18,7 @@ public final class ShareErrors {
 
   private ShareErrors() {}
 
-  public static RequestProfileShareError toRequestError(ShareRejections.Offer rejection) {
+  public static RequestProfileShareError toRequestError(ShareRejections.Request rejection) {
     return switch (rejection) {
       case ShareRejections.ProfileNotFound _ ->
           new ProfileNotFoundError("No such Profile.", InputPath.of(PROFILE_ID));
@@ -89,7 +89,7 @@ public final class ShareErrors {
   public static AcceptProfileShareError toAcceptError(ShareRejections.Accept rejection) {
     return switch (rejection) {
       case ShareRejections.ShareNotFound _ -> shareNotFound();
-      case ShareRejections.ShareRequestNotPending _ -> shareNotPending("accepted");
+      case ShareRejections.ShareRequestNotPending _ -> shareRequestNotPending("accepted");
       // The stored reason is written for the Profile's managers, who read it on the Sharing page.
       case ShareRejections.ShareRequestInvalidated _ ->
           new ShareRequestInvalidatedError(
@@ -107,14 +107,14 @@ public final class ShareErrors {
   public static DeclineProfileShareError toDeclineError(ShareRejections.Decline rejection) {
     return switch (rejection) {
       case ShareRejections.ShareNotFound _ -> shareNotFound();
-      case ShareRejections.ShareRequestNotPending _ -> shareNotPending("declined");
+      case ShareRejections.ShareRequestNotPending _ -> shareRequestNotPending("declined");
     };
   }
 
   public static CancelProfileShareError toCancelError(ShareRejections.Cancel rejection) {
     return switch (rejection) {
       case ShareRejections.ShareNotFound _ -> shareNotFound();
-      case ShareRejections.ShareRequestNotPending _ -> shareNotPending("canceled");
+      case ShareRejections.ShareRequestNotPending _ -> shareRequestNotPending("canceled");
     };
   }
 
@@ -122,7 +122,7 @@ public final class ShareErrors {
     return switch (rejection) {
       case ShareRejections.ShareNotFound _ -> shareNotFound();
       case ShareRejections.ShareNotActive _ -> shareNotActive();
-      case ShareRejections.StructuralShareCannotEnd _ -> structuralShare();
+      case ShareRejections.MembershipShareCannotEnd _ -> membershipShareCannotEnd();
     };
   }
 
@@ -131,7 +131,7 @@ public final class ShareErrors {
     return switch (rejection) {
       case ShareRejections.ShareNotFound _ -> shareNotFound();
       case ShareRejections.ShareNotActive _ -> shareNotActive();
-      case ShareRejections.StructuralShareCannotEnd _ -> structuralShare();
+      case ShareRejections.MembershipShareCannotEnd _ -> membershipShareCannotEnd();
       case ShareRejections.ReasonRequired _ ->
           new ReasonRequiredError("Enter a reason for the audit record.", InputPath.of("reason"));
       case ShareRejections.ReauthenticationRequired _ ->
@@ -143,7 +143,7 @@ public final class ShareErrors {
     return new ShareNotFoundError("No such share.", InputPath.of(SHARE_ID));
   }
 
-  private static ShareRequestNotPendingError shareNotPending(String refusedAction) {
+  private static ShareRequestNotPendingError shareRequestNotPending(String refusedAction) {
     return new ShareRequestNotPendingError(
         "This share request can't be %s anymore. Reload the page to see what changed."
             .formatted(refusedAction),
@@ -154,7 +154,7 @@ public final class ShareErrors {
     return new ShareNotActiveError("That share is not active.", InputPath.of(SHARE_ID));
   }
 
-  private static MembershipShareCannotEndError structuralShare() {
+  private static MembershipShareCannotEndError membershipShareCannotEnd() {
     return new MembershipShareCannotEndError(
         "This share is required by Account membership and cannot end while the Account remains in"
             + " the Household.");

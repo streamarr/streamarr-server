@@ -9,8 +9,8 @@ import org.jooq.Condition;
 import org.jooq.Field;
 
 /**
- * How a share's stored status reads at a time: a pending offer whose time ran out reads as expired
- * before the expiry sweep stores it.
+ * How a share's stored status reads at a time: a pending share request whose time ran out reads as
+ * expired before the expiry sweep stores it.
  */
 final class ProfileShareStatusReads {
 

@@ -7,11 +7,11 @@ import java.util.List;
 
 /**
  * The kinds the identity domain tells about one Profile share (ADR 0063 §The sharing kinds). Each
- * takes the share as its subject, from the pending offer to the ended share.
+ * takes the share as its subject, from the pending share request to the ended share.
  */
 public final class SharingNotificationKinds {
 
-  /** Offer waiting: a Profile was offered to the recipient's Household. */
+  /** Share request waiting: someone sent one to the recipient's Household. */
   public static final NotificationKind PROFILE_SHARE_REQUESTED =
       NotificationKind.builder()
           .name("PROFILE_SHARE_REQUESTED")
@@ -20,7 +20,7 @@ public final class SharingNotificationKinds {
           .snapshotType(ProfileShareRequestedSnapshot.class)
           .build();
 
-  /** Offer answered: a Household accepted or declined an offer of the offering side. */
+  /** Share request answered: a Household accepted or declined one that the Profile's side sent. */
   public static final NotificationKind PROFILE_SHARE_ANSWERED =
       NotificationKind.builder()
           .name("PROFILE_SHARE_ANSWERED")

@@ -171,7 +171,7 @@ class ProfileSharingInvariantsIT extends AbstractIntegrationTest {
 
     var invalidated =
         transactionTemplate.execute(_ ->
-            shareRepository.invalidatePendingOfferedBy(
+            shareRepository.invalidatePendingRequestedBy(
                 owner.account().getId(), "issuer disabled", now));
 
     assertThat(invalidated).extracting(ChangedShare::shareId).containsExactly(live.getId());

@@ -5,7 +5,7 @@ import com.streamarr.server.services.identity.ProfileRejections;
 import lombok.NonNull;
 
 /**
- * Only the Profile's managers may offer it to another Household, and the caller, who may still read
+ * Only the Profile's managers may send a share request for it, and the caller, who may still read
  * the Profile, is not one of them; reason says what it is to the Profile now. Each union's members
  * share its package, and DGS resolves the schema type by the record name.
  */

@@ -410,8 +410,8 @@ public class UserAccountRepositoryCustomImpl implements UserAccountRepositoryCus
             .ACCOUNT_ID
             .eq(accountId)
             .or(PROFILE_MANAGER.PROFILE_ID.eq(personalProfileId)));
-    var offeredShares = PROFILE_HOUSEHOLD_SHARE.REQUESTED_BY_ACCOUNT_ID.eq(accountId);
-    lockInOrder(PROFILE_HOUSEHOLD_SHARE.ID, profileRows.shares().or(offeredShares));
+    var requestedShares = PROFILE_HOUSEHOLD_SHARE.REQUESTED_BY_ACCOUNT_ID.eq(accountId);
+    lockInOrder(PROFILE_HOUSEHOLD_SHARE.ID, profileRows.shares().or(requestedShares));
     lockInOrder(
         DEVICE_REGISTRATION.ID,
         DEVICE_REGISTRATION
@@ -424,7 +424,7 @@ public class UserAccountRepositoryCustomImpl implements UserAccountRepositoryCus
     var householdIds =
         DSL.select(PROFILE_HOUSEHOLD_SHARE.HOUSEHOLD_ID)
             .from(PROFILE_HOUSEHOLD_SHARE)
-            .where(PROFILE_HOUSEHOLD_SHARE.PROFILE_ID.eq(personalProfileId).or(offeredShares))
+            .where(PROFILE_HOUSEHOLD_SHARE.PROFILE_ID.eq(personalProfileId).or(requestedShares))
             .union(managedHomes(accountId, personalProfileId))
             .union(managersHouseholds(accountId, personalProfileId));
     lockInOrder(HOUSEHOLD_GUARD.HOUSEHOLD_ID, HOUSEHOLD_GUARD.HOUSEHOLD_ID.in(householdIds));

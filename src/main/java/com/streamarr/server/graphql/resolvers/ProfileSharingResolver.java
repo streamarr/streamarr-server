@@ -60,7 +60,7 @@ public class ProfileSharingResolver {
       @InputArgument String shareCode,
       DataFetchingEnvironment dfe) {
     return profileSharingService
-        .sharePreflight(
+        .sharePreview(
             authorizationService.currentIdentity(),
             Ids.parseUuid(profileId),
             presented(shareCode, dfe))

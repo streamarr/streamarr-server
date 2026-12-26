@@ -410,7 +410,7 @@ class AccountAdministrationServiceTest {
             DismissalSelector.bySubject(Set.of(SubjectReference.profileShare(waiting.getId())))
                 .recipient(Optional.of(RecipientReference.account(target.getId())))
                 .kinds(Set.of(SharingNotificationKinds.PROFILE_SHARE_REQUESTED))
-                .form(Optional.of(DismissalSelector.DismissedForm.WAITING_REQUESTS))
+                .form(Optional.of(DismissalSelector.DismissedForm.UNRESOLVED_REQUESTS))
                 .build());
   }
 
@@ -607,13 +607,13 @@ class AccountAdministrationServiceTest {
             .build());
   }
 
-  private ProfileHouseholdShare pendingOfferBy(UUID offererAccountId) {
+  private ProfileHouseholdShare pendingOfferBy(UUID requesterAccountId) {
     return shares.save(
         ProfileHouseholdShare.builder()
             .profileId(UUID.randomUUID())
             .householdId(UUID.randomUUID())
             .status(ProfileShareStatus.PENDING)
-            .requestedByAccountId(offererAccountId)
+            .requestedByAccountId(requesterAccountId)
             .expiresAt(Instant.now().plus(Duration.ofHours(1)))
             .build());
   }

@@ -5,8 +5,11 @@ public final class ShareRejections {
 
   private ShareRejections() {}
 
-  /** An offer names its Household only by a share code, so a code that fails is refused as one. */
-  public sealed interface Offer
+  /**
+   * A share request names its Household only by a share code, so a code that fails is refused as
+   * one.
+   */
+  public sealed interface Request
       permits ProfileNotFound,
           ProfileRejections.ManagersOnly,
           ShareCodeRejections.ShareCodeRefused,
@@ -23,30 +26,32 @@ public final class ShareRejections {
 
   public sealed interface Cancel permits ShareNotFound, ShareRequestNotPending {}
 
-  public sealed interface End permits ShareNotFound, ShareNotActive, StructuralShareCannotEnd {}
+  public sealed interface End permits ShareNotFound, ShareNotActive, MembershipShareCannotEnd {}
 
   /** The audited ServerAdmin end adds the reason and fresh-reauthentication requirements. */
   public sealed interface AdministrativelyEnd
       permits ShareNotFound,
           ShareNotActive,
-          StructuralShareCannotEnd,
+          MembershipShareCannotEnd,
           ReauthenticationRequired,
           ReasonRequired {}
 
-  public record ProfileNotFound() implements Offer {}
+  public record ProfileNotFound() implements Request {}
 
   /**
-   * The Profile is already available in that Household; a pending offer is replaced, not refused.
+   * The Profile is already available in that Household; a pending share request is replaced, not
+   * refused.
    */
-  public record AlreadyShared() implements Offer {}
+  public record AlreadyShared() implements Request {}
 
   public record ShareNotFound() implements Accept, Decline, Cancel, End, AdministrativelyEnd {}
 
   public record ShareRequestNotPending() implements Accept, Decline, Cancel {}
 
   /**
-   * The system withdrew the offer. Why is not part of the refusal: the share's invalidation reason
-   * is for the Profile's side and ServerAdmins, and the target Household's HouseholdAdmins accept.
+   * The server withdrew the share request. Why is not part of the refusal: the share's invalidation
+   * reason is for the Profile's side and ServerAdmins, and the target Household's HouseholdAdmins
+   * accept.
    */
   public record ShareRequestInvalidated() implements Accept {}
 
@@ -59,7 +64,7 @@ public final class ShareRejections {
   public record ShareNotActive() implements End, AdministrativelyEnd {}
 
   /** A structural share cannot end while the Account remains a member. */
-  public record StructuralShareCannotEnd() implements End, AdministrativelyEnd {}
+  public record MembershipShareCannotEnd() implements End, AdministrativelyEnd {}
 
   public record ReauthenticationRequired() implements AdministrativelyEnd {}
 

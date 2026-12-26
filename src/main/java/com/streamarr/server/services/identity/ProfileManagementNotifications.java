@@ -93,28 +93,28 @@ class ProfileManagementNotifications {
             .build());
   }
 
-  // Every write after the issue settles the request as the status it left the invitation in says,
+  // Every write after the issue resolves the request as the status it left the invitation in says,
   // at the instant the write recorded, whether or not the invitation names an Account. A request
-  // that an earlier write settled stays as that write left it.
+  // that an earlier write resolved stays as that write left it.
   private void resolveRequest(ProfileManagerInvitationChangedEvent change) {
     var invitation = change.invitation();
-    var settled = Settlement.of(invitation.status());
+    var resolved = Resolution.of(invitation.status());
     events.publishEvent(
         ResolveRequestsEvent.builder()
             .kind(ProfileManagementNotificationKinds.PROFILE_MANAGER_INVITATION_RECEIVED)
             .subject(SubjectReference.profileManagerInvitation(invitation.invitationId()))
-            .resolution(settled.resolution())
-            .answer(settled.answer().<RequestAnswer>map(answer -> answer))
+            .resolution(resolved.resolution())
+            .answer(resolved.answer().<RequestAnswer>map(answer -> answer))
             .at(change.changedAt())
             .build());
   }
 
-  // The answer settles the request and tells the Account that issued the invitation, which still
+  // The answer resolves the request and tells the Account that issued the invitation, which still
   // manages the Profile: a manager who leaves it invalidates the invitations it sent while they
   // wait, and an acceptance that finds the inviter gone invalidates the invitation instead.
   private void answer(ProfileManagerInvitationChangedEvent change) {
     resolveRequest(change);
-    Settlement.of(change.invitation().status())
+    Resolution.of(change.invitation().status())
         .answer()
         .ifPresent(answer -> tellAnswer(change, answer));
   }
@@ -150,13 +150,13 @@ class ProfileManagementNotifications {
       @NonNull Instant at) {}
 
   /** How an invitation's request resolves from the status a write after the issue left. */
-  private record Settlement(
+  private record Resolution(
       RequestResolution resolution, Optional<ProfileManagerInvitationAnswer> answer) {
 
     // A write after the issue leaves an invitation pending only when it invalidates the invitation
     // for its Account alone, which may no longer answer it although the Profile's managers still
     // read it as waiting.
-    static Settlement of(ProfileManagerInvitationStatus status) {
+    static Resolution of(ProfileManagerInvitationStatus status) {
       return switch (status) {
         case ACCEPTED -> decided(ProfileManagerInvitationAnswer.ACCEPTED);
         case DECLINED -> decided(ProfileManagerInvitationAnswer.DECLINED);
@@ -165,12 +165,12 @@ class ProfileManagementNotifications {
       };
     }
 
-    private static Settlement decided(ProfileManagerInvitationAnswer answer) {
-      return new Settlement(RequestResolution.DECIDED, Optional.of(answer));
+    private static Resolution decided(ProfileManagerInvitationAnswer answer) {
+      return new Resolution(RequestResolution.DECIDED, Optional.of(answer));
     }
 
-    private static Settlement unanswered(RequestResolution resolution) {
-      return new Settlement(resolution, Optional.empty());
+    private static Resolution unanswered(RequestResolution resolution) {
+      return new Resolution(resolution, Optional.empty());
     }
   }
 }

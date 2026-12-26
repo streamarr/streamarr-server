@@ -235,7 +235,7 @@ class OfferDemotionRaceIT extends AbstractIntegrationTest {
             .build();
 
     Outcome<?, ?> disabled;
-    Outcome<ProfileHouseholdShare, ShareRejections.Offer> offered;
+    Outcome<ProfileHouseholdShare, ShareRejections.Request> offered;
     try (var executor = TestFixtureWork.newExecutorRunningAsTestFixtureActor();
         var session = lockRow(sessionOfTheIssuer)) {
       var disabling = executor.submit(() -> disable(riversideAdmin));
@@ -322,7 +322,7 @@ class OfferDemotionRaceIT extends AbstractIntegrationTest {
             });
   }
 
-  private Outcome<ProfileHouseholdShare, ShareRejections.Offer> tryOffer(
+  private Outcome<ProfileHouseholdShare, ShareRejections.Request> tryOffer(
       Profile profile, String code) {
     return sharing.requestProfileShare(
         authTestSupport.identityOf(sam),

@@ -68,9 +68,9 @@ public class ProfileManagerInvitationLifecycle {
    */
 
   /** Withdraws one pending invitation with the reason. */
-  public void tryInvalidatePending(UUID invitationId, String reason, Instant now) {
+  public void invalidatePendingById(UUID invitationId, String reason, Instant now) {
     announceStoppedWaiting(
-        invitationRepository.tryInvalidatePending(invitationId, reason, now), now);
+        invitationRepository.invalidatePendingById(invitationId, reason, now), now);
   }
 
   /** Withdraws the pending invitation to manage the Profile sent to the address, in any case. */
@@ -87,10 +87,10 @@ public class ProfileManagerInvitationLifecycle {
    * the Account became or stopped being one of the Profile's ProfileManagers. To the Profile's
    * ProfileManagers each still waits (ADR 0024 §Invitations).
    */
-  public void invalidatePendingByProfileIdAndRecipientAccountId(
+  public void invalidatePendingForItsAccountByProfileId(
       UUID profileId, UUID recipientAccountId, String reason, Instant now) {
     announceInvalidatedForItsAccount(
-        invitationRepository.invalidatePendingByProfileIdAndRecipientAccountId(
+        invitationRepository.invalidatePendingForItsAccountByProfileId(
             profileId, recipientAccountId, reason, now),
         now);
   }
@@ -102,11 +102,11 @@ public class ProfileManagerInvitationLifecycle {
   }
 
   /** Withdraws the pending invitations to manage the Profile that the Account sent. */
-  public void invalidatePendingInvitationsByInviterAccountIdAndProfileId(
-      UUID inviterAccountId, UUID profileId, String reason, Instant now) {
+  public void invalidatePendingByProfileIdAndInviterAccountId(
+      UUID profileId, UUID inviterAccountId, String reason, Instant now) {
     announceStoppedWaiting(
-        invitationRepository.invalidatePendingInvitationsByInviterAccountIdAndProfileId(
-            inviterAccountId, profileId, reason, now),
+        invitationRepository.invalidatePendingByProfileIdAndInviterAccountId(
+            profileId, inviterAccountId, reason, now),
         now);
   }
 
@@ -121,16 +121,14 @@ public class ProfileManagerInvitationLifecycle {
    * deleted or became ineligible. To each Profile's ProfileManagers each still waits (ADR 0024
    * §Invitations).
    */
-  public void invalidatePendingByRecipientAccountId(
-      UUID recipientAccountId, String reason, Instant now) {
+  public void invalidatePendingForItsAccount(UUID recipientAccountId, String reason, Instant now) {
     announceInvalidatedForItsAccount(
-        invitationRepository.invalidatePendingByRecipientAccountId(recipientAccountId, reason, now),
-        now);
+        invitationRepository.invalidatePendingForItsAccount(recipientAccountId, reason, now), now);
   }
 
   /** Stores EXPIRED on every pending invitation whose time ran out; answers how many. */
-  public int expireLapsed(Instant now) {
-    var expired = invitationRepository.materializeExpiredPending(now);
+  public int expirePending(Instant now) {
+    var expired = invitationRepository.expirePending(now);
     announceStoppedWaiting(expired, now);
     return expired.size();
   }
@@ -143,7 +141,7 @@ public class ProfileManagerInvitationLifecycle {
   }
 
   // An invitation that still waits to the Profile's side was invalidated for its Account alone;
-  // the rest are the lapsed invitations in scope, whose expiry was stored.
+  // the rest are the expired invitations in scope, whose expiry was stored.
   private void announceInvalidatedForItsAccount(
       List<ChangedManagerInvitation> invitations, Instant now) {
     invitations.forEach(invitation ->

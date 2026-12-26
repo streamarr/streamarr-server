@@ -127,7 +127,7 @@ class HouseholdPendingOfferCountIT extends AbstractIntegrationTest {
     transactionTemplate.executeWithoutResult(_ ->
         shareLifecycle.tryInvalidatePending(
             UUID.fromString(withdrawn),
-            ProfileShareLifecycle.OFFERER_NO_LONGER_AUTHORIZED,
+            ProfileShareLifecycle.REQUESTER_NO_LONGER_AUTHORIZED,
             Instant.now()));
 
     assertThat(pendingShareRequestCount(smith, smith)).isEqualTo(1);
@@ -146,7 +146,8 @@ class HouseholdPendingOfferCountIT extends AbstractIntegrationTest {
     assertThat(pendingShareRequestCount(smith, smith)).isEqualTo(1);
     assertThat(pendingOffers(authTestSupport.accountBearer(smith), smith)).hasSize(1);
 
-    transactionTemplate.executeWithoutResult(_ -> shareLifecycle.expireLapsedOffers(Instant.now()));
+    transactionTemplate.executeWithoutResult(
+        _ -> shareLifecycle.expirePendingShareRequests(Instant.now()));
 
     assertThat(pendingShareRequestCount(smith, smith)).isEqualTo(1);
   }

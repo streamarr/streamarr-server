@@ -40,7 +40,7 @@ import org.springframework.stereotype.Service;
 
 /**
  * Manages direct ProfileManagers through invitations or reauthenticated ServerAdmin overrides (ADR
- * 0024). Removing a manager invalidates their outstanding invitations and share offers, and tells
+ * 0024). Removing a manager invalidates their outstanding invitations and share requests, and tells
  * the removed Account.
  */
 @Service
@@ -241,7 +241,7 @@ public class ProfileManagerAdministrationService {
               // Read after the wait for the Profiles, in which the invitation may expire.
               var now = clock.instant();
               if (!stillProposable(invitation)) {
-                invitationLifecycle.tryInvalidatePending(
+                invitationLifecycle.invalidatePendingById(
                     invitation.getId(), LeavingManagerProposals.INVITER_LEFT_REASON, now);
                 return Optional.empty();
               }
@@ -258,7 +258,7 @@ public class ProfileManagerAdministrationService {
 
               // Another invitation to this Account, sent to an address it had before, must not
               // outlive its becoming a manager (ADR 0024 §Invitations).
-              invitationLifecycle.invalidatePendingByProfileIdAndRecipientAccountId(
+              invitationLifecycle.invalidatePendingForItsAccountByProfileId(
                   invitation.getProfileId(), identity.accountId(), BECAME_MANAGER_REASON, now);
 
               audit(
@@ -350,7 +350,7 @@ public class ProfileManagerAdministrationService {
           }
 
           // An old invitation must not bring back the authority the Account gave up.
-          invitationLifecycle.invalidatePendingByProfileIdAndRecipientAccountId(
+          invitationLifecycle.invalidatePendingForItsAccountByProfileId(
               profileId, identity.accountId(), "named Account stopped managing", clock.instant());
           leavingManagerProposals.withdraw(profileId, identity.accountId(), clock.instant());
           return profileId;
@@ -421,7 +421,7 @@ public class ProfileManagerAdministrationService {
           }
 
           // The consent this grant makes redundant must not linger as a second live path.
-          invitationLifecycle.invalidatePendingByProfileIdAndRecipientAccountId(
+          invitationLifecycle.invalidatePendingForItsAccountByProfileId(
               profileId, accountId, "granted by override", now);
           audit(
               identity,
@@ -562,7 +562,7 @@ public class ProfileManagerAdministrationService {
             .at(now)
             .build());
     // An older invitation naming the removed Account could silently restore what was disputed.
-    invitationLifecycle.invalidatePendingByProfileIdAndRecipientAccountId(
+    invitationLifecycle.invalidatePendingForItsAccountByProfileId(
         profileId, managerAccountId, "removal disputes the authority", now);
     leavingManagerProposals.withdraw(profileId, managerAccountId, clock.instant());
     audit(
@@ -683,7 +683,10 @@ public class ProfileManagerAdministrationService {
     return AuthorizationRefusal.from(authorizationService.decide(identity, intent), response);
   }
 
-  /** The invitation is visible to its parties and to whoever may view the Profile's admin. */
+  /**
+   * Whether the caller may read the invitation: the Account it names, the Profile's ProfileManagers
+   * and ServerAdmins.
+   */
   // Whoever may read the invitation learns that it exists: the read rule of managerInvitation.
   private boolean mayViewInvitation(AuthenticatedIdentity identity, UUID invitationId) {
     return managerInvitation(identity, invitationId).isPresent();

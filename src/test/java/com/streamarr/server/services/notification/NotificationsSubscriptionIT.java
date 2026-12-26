@@ -17,7 +17,7 @@ import com.streamarr.server.domain.notification.DismissalSelector;
 import com.streamarr.server.domain.notification.NotificationKind;
 import com.streamarr.server.domain.notification.NotificationTell;
 import com.streamarr.server.domain.notification.RecipientReference;
-import com.streamarr.server.domain.notification.RequestSettlement;
+import com.streamarr.server.domain.notification.ResolvedRequests;
 import com.streamarr.server.domain.notification.StoredNotification;
 import com.streamarr.server.domain.notification.SubjectReference;
 import com.streamarr.server.domain.pagination.Seek;
@@ -1561,7 +1561,7 @@ class NotificationsSubscriptionIT extends AbstractIntegrationTest {
     }
 
     @Override
-    public List<ChangedNotification> resolve(RequestSettlement resolution) {
+    public List<ChangedNotification> resolve(ResolvedRequests resolution) {
       return stored.resolve(resolution);
     }
 

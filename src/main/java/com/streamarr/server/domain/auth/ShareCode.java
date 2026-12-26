@@ -17,9 +17,9 @@ import org.hibernate.annotations.JdbcTypeCode;
 import org.hibernate.type.SqlTypes;
 
 /**
- * A code issued for one Household so that whoever holds it may offer a Profile there (ADR 0024
- * §Share codes). Only the SHA-256 digest of the normalised code is stored ({@code ShareCodes}); the
- * code is returned once, when it is issued. A deleted issuer goes null.
+ * A code issued for one Household so that whoever holds it may send that Household a share request
+ * (ADR 0024 §Share codes). Only the SHA-256 digest of the normalised code is stored ({@code
+ * ShareCodes}); the code is returned once, when it is issued. A deleted issuer goes null.
  */
 @Entity
 @Table(name = "share_code")
@@ -46,7 +46,8 @@ public class ShareCode extends BaseAuditableEntity<ShareCode> {
   private Instant endedAt;
 
   /**
-   * LIVE and unexpired at {@code now}: the only state in which a presented code admits an offer.
+   * LIVE and unexpired at {@code now}: the only state in which a presented code admits a share
+   * request.
    */
   public boolean isLiveAt(Instant now) {
     return status == ShareCodeStatus.LIVE && expiresAt.isAfter(now);

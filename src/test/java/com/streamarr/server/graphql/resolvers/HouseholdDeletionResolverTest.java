@@ -25,7 +25,7 @@ import com.streamarr.server.services.identity.HouseholdDeletionService.DeleteEmp
 import com.streamarr.server.services.identity.HouseholdDeletionService.DeleteLastAccountAndHouseholdCommand;
 import com.streamarr.server.services.identity.HouseholdDeletionService.DeleteLastAccountAndHouseholdPreservingPersonalProfileCommand;
 import com.streamarr.server.services.identity.HouseholdDeletionService.DoomedProfileDetails;
-import com.streamarr.server.services.identity.HouseholdDeletionService.HouseholdDeletionPreflightDetails;
+import com.streamarr.server.services.identity.HouseholdDeletionService.HouseholdDeletionPreviewDetails;
 import com.streamarr.server.services.identity.HouseholdDeletionService.TransferLastAccountAndDeleteHouseholdCommand;
 import com.streamarr.server.services.mutation.Outcome;
 import com.streamarr.server.services.pagination.ListIdentity;
@@ -221,9 +221,9 @@ class HouseholdDeletionResolverTest {
   @DisplayName("Should project the visible preview when the service resolves Household visibility")
   void shouldProjectVisiblePreviewWhenServiceResolvesHouseholdVisibility(boolean visible) {
     var preview =
-        new HouseholdDeletionPreflightDetails(
+        new HouseholdDeletionPreviewDetails(
             3, List.of(new DoomedProfileDetails(DESTINATION, "Unlinked")), 2);
-    when(service.deletionPreflight(identity, SOURCE))
+    when(service.deletionPreview(identity, SOURCE))
         .thenReturn(visible ? Optional.of(preview) : Optional.empty());
     var response =
         query(

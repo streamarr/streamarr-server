@@ -135,7 +135,7 @@ public class ProfileAdministrationResolver {
       @InputArgument RemoveProfileMaximumAllowedRatingAgeInput input) {
     return MutationPayloads.payload(
         profileAdministrationService
-            .clearProfileContentCeiling(
+            .removeProfileContentCeiling(
                 authorizationService.currentIdentity(), Ids.parseUuid(input.profileId()))
             .map(this::toDto),
         ProfileErrors::toRemoveProfileMaximumAllowedRatingAgeError,

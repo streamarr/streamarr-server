@@ -60,7 +60,7 @@ public interface ProfileManagerInvitationRepositoryCustom {
    */
 
   /** Invalidates one PENDING invitation without touching a replacement for the same parties. */
-  List<ChangedManagerInvitation> tryInvalidatePending(
+  List<ChangedManagerInvitation> invalidatePendingById(
       UUID invitationId, String reason, Instant now);
 
   /** Replacement: at most one PENDING invitation per Profile and address, whatever its case. */
@@ -71,7 +71,7 @@ public interface ProfileManagerInvitationRepositoryCustom {
    * Invalidates, for the Account alone, the PENDING invitations for the Profile that name it: their
    * status stays PENDING, as the Profile's ProfileManagers read it.
    */
-  List<ChangedManagerInvitation> invalidatePendingByProfileIdAndRecipientAccountId(
+  List<ChangedManagerInvitation> invalidatePendingForItsAccountByProfileId(
       UUID profileId, UUID recipientAccountId, String reason, Instant now);
 
   /** Invalidates every PENDING invitation bound to the Profile (moved, deleted, linked). */
@@ -79,8 +79,8 @@ public interface ProfileManagerInvitationRepositoryCustom {
       UUID profileId, String reason, Instant now);
 
   /** Invalidates a leaving inviter's outstanding proposals for one Profile. */
-  List<ChangedManagerInvitation> invalidatePendingInvitationsByInviterAccountIdAndProfileId(
-      UUID inviterAccountId, UUID profileId, String reason, Instant now);
+  List<ChangedManagerInvitation> invalidatePendingByProfileIdAndInviterAccountId(
+      UUID profileId, UUID inviterAccountId, String reason, Instant now);
 
   /** Every PENDING invitation the inviter proposed, across all Profiles, becomes INVALIDATED. */
   List<ChangedManagerInvitation> invalidatePendingInvitedBy(
@@ -90,12 +90,12 @@ public interface ProfileManagerInvitationRepositoryCustom {
    * Invalidates, for the Account alone, every PENDING invitation naming it (deleted or ineligible):
    * their status stays PENDING, as each Profile's ProfileManagers read it.
    */
-  List<ChangedManagerInvitation> invalidatePendingByRecipientAccountId(
+  List<ChangedManagerInvitation> invalidatePendingForItsAccount(
       UUID recipientAccountId, String reason, Instant now);
 
   /** The ids of every invitation to manage the Profile, whatever its status, read as scalars. */
   List<UUID> findIdsByProfileId(UUID profileId);
 
   /** Stores EXPIRED on every PENDING invitation whose time ran out, and answers each of them. */
-  List<ChangedManagerInvitation> materializeExpiredPending(Instant now);
+  List<ChangedManagerInvitation> expirePending(Instant now);
 }

@@ -81,11 +81,11 @@ public class ProfileSharingService {
   private final Clock clock;
 
   /**
-   * Offers the Profile to the Household a share code names (ADR 0024 §Share codes). A code that
-   * does not work is refused without naming any Household. The offer spends the code in its own
-   * transaction, so a refused offer leaves the code live, and one code admits exactly one offer.
+   * Requests to share the Profile with the Household that a share code names (ADR 0024 §Share
+   * codes). A code that does not work is refused without naming any Household. A share request
+   * spends its code in its own transaction: a refused one leaves it live, and it admits only one.
    */
-  public Outcome<ProfileHouseholdShare, ShareRejections.Offer> requestProfileShare(
+  public Outcome<ProfileHouseholdShare, ShareRejections.Request> requestProfileShare(
       AuthenticatedIdentity identity, UUID profileId, ShareCodeCommand shareCode) {
     var presented = shareCodeService.presentedShareCode(identity, shareCode);
     if (presented.isEmpty()) {
@@ -93,35 +93,35 @@ public class ProfileSharingService {
     }
 
     return mutationTransactions.write(
-        () -> offerInTransaction(identity, profileId, presented.get()),
+        () -> requestInTransaction(identity, profileId, presented.get()),
         constraint ->
             UQ_LIVE_SHARE.equals(constraint)
                 ? Optional.of(new ShareRejections.AlreadyShared())
                 : Optional.empty());
   }
 
-  private ProfileHouseholdShare offerInTransaction(
+  private ProfileHouseholdShare requestInTransaction(
       AuthenticatedIdentity identity, UUID profileId, ShareCode shareCode) {
     if (!profileRepository.lockById(profileId)) {
       throw new MutationRejection(new ShareRejections.ProfileNotFound());
     }
 
-    Optional<ShareRejections.Offer> refusal =
+    Optional<ShareRejections.Request> refusal =
         refusalOf(
             identity,
             new Intent.RequestProfileShare(profileId),
-            AuthorizationRefusal.Response.<ShareRejections.Offer>hiddenUnless(
+            AuthorizationRefusal.Response.<ShareRejections.Request>hiddenUnless(
                     () -> mayViewProfile(identity, profileId), ShareRejections.ProfileNotFound::new)
                 .visibleAs(() -> authorityExplanation.managersOnly(identity, profileId)));
     refusal.ifPresent(rejection -> {
       throw new MutationRejection(rejection);
     });
     var householdId = shareCode.getHouseholdId();
-    // The offer holds the HouseholdAdmins it tells from before it holds the code: a change to an
-    // issuer's authority holds the issuer's Account and then its codes, and the opposite order
-    // would deadlock with it.
+    // The share request holds the HouseholdAdmins it tells from before it holds the code: a change
+    // to an issuer's authority holds the issuer's Account and then its codes, and the opposite
+    // order would deadlock with it.
     userAccountRepository.lockHouseholdAdminIds(householdId);
-    // The time is read once the offer holds the code, so a code that expires while another
+    // The time is read once the share request holds the code, so a code that expires while another
     // transaction holds it is refused.
     shareCodeRepository.lockById(shareCode.getId());
     var now = clock.instant();
@@ -153,7 +153,7 @@ public class ProfileSharingService {
                   case CHK_NAMES_UNIQUE -> Optional.of(new ShareRejections.NameConflict());
                   default -> Optional.empty();
                 });
-    // An offer invalidated by this very acceptance commits its withdrawal and explains it.
+    // A share request that this very acceptance invalidates commits its withdrawal and explains it.
     return attempt.fold(
         share ->
             withdrawal(share)
@@ -190,7 +190,7 @@ public class ProfileSharingService {
                               ShareRejections.ShareNotFound::new)
                           .visibleAs(() ->
                               structuralRefusal(
-                                  shareId, ShareRejections.StructuralShareCannotEnd::new)));
+                                  shareId, ShareRejections.MembershipShareCannotEnd::new)));
               refusal.ifPresent(rejection -> {
                 throw new MutationRejection(rejection);
               });
@@ -198,7 +198,7 @@ public class ProfileSharingService {
             .ending(new ShareAction.EndedBySide(identity.accountId()))
             .afterEnd(_ -> {})
             .notActive(ShareRejections.ShareNotActive::new)
-            .structural(ShareRejections.StructuralShareCannotEnd::new)
+            .structural(ShareRejections.MembershipShareCannotEnd::new)
             .build());
   }
 
@@ -219,7 +219,7 @@ public class ProfileSharingService {
                               ShareRejections.ShareNotFound::new)
                           .visibleAs(() ->
                               structuralRefusal(
-                                  shareId, ShareRejections.StructuralShareCannotEnd::new))
+                                  shareId, ShareRejections.MembershipShareCannotEnd::new))
                           .reauthenticatedAs(ShareRejections.ReauthenticationRequired::new));
               refusal.ifPresent(rejection -> {
                 throw new MutationRejection(rejection);
@@ -241,16 +241,16 @@ public class ProfileSharingService {
                         .resource("householdId", share.getHouseholdId())
                         .build()))
             .notActive(ShareRejections.ShareNotActive::new)
-            .structural(ShareRejections.StructuralShareCannotEnd::new)
+            .structural(ShareRejections.MembershipShareCannotEnd::new)
             .build());
   }
 
   /**
-   * The offerer learns only whether their Profile would lock in the code's Household and whether
+   * The requester learns only whether their Profile would lock in the code's Household and whether
    * its name conflicts there (ADR 0024 §Share codes). A code that does not work, a missing Profile
-   * and one the caller may not offer all answer nothing. The code stays live.
+   * and one that the caller may not request to share give an empty answer. The code stays live.
    */
-  public Optional<SharePreflight> sharePreflight(
+  public Optional<SharePreview> sharePreview(
       AuthenticatedIdentity identity, UUID profileId, ShareCodeCommand shareCode) {
     var target = shareCodeService.presentedShareCode(identity, shareCode);
     var profile = profileRepository.findById(profileId);
@@ -275,11 +275,11 @@ public class ProfileSharingService {
             .anyMatch(other -> other.getName().equalsIgnoreCase(profile.get().getName()));
     available.add(profile.get());
     var wouldLock = ProfileSafetyRule.lockedProfiles(available).contains(profileId);
-    return Optional.of(new SharePreflight(wouldLock, nameConflict));
+    return Optional.of(new SharePreview(wouldLock, nameConflict));
   }
 
   private ProfileHouseholdShare acceptInTransaction(AuthenticatedIdentity identity, UUID shareId) {
-    var offer = requireShare(identity, shareId);
+    var shareRequest = requireShare(identity, shareId);
     // A share whose Profile was deleted while this waited is gone, for every caller alike; nobody
     // has been authorized yet.
     if (!profileRepository.lockByShareId(shareId)) {
@@ -288,20 +288,20 @@ public class ProfileSharingService {
 
     requireAllowed(identity, new Intent.AcceptProfileShare(shareId), shareId);
     var stillAuthorized =
-        offer.getRequestedByAccountId() != null
+        shareRequest.getRequestedByAccountId() != null
             && switch (authorizationService.decideForAccount(
-                offer.getRequestedByAccountId(),
-                new Intent.RequestProfileShare(offer.getProfileId()))) {
+                shareRequest.getRequestedByAccountId(),
+                new Intent.RequestProfileShare(shareRequest.getProfileId()))) {
               case Decision.Allowed<AuthorizationUnit> _ -> true;
               case Decision.Denied<AuthorizationUnit> _ -> false;
               case Decision.Failed<AuthorizationUnit> _ ->
                   throw new AuthorizationUnavailableException();
             };
     if (!stillAuthorized) {
-      return invalidateUnauthorizedOffer(identity, shareId);
+      return invalidateUnauthorizedShareRequest(identity, shareId);
     }
 
-    if (!shareLifecycle.tryActivatePending(shareId, identity.accountId(), clock.instant())) {
+    if (!shareLifecycle.tryAcceptPending(shareId, identity.accountId(), clock.instant())) {
       throw lifecycleRefusal(identity, shareId, () -> notPending(shareId));
     }
 
@@ -328,10 +328,10 @@ public class ProfileSharingService {
     return shareRepository.findByIdAndReloadFromDatabase(shareId).orElseThrow();
   }
 
-  private ProfileHouseholdShare invalidateUnauthorizedOffer(
+  private ProfileHouseholdShare invalidateUnauthorizedShareRequest(
       AuthenticatedIdentity identity, UUID shareId) {
     if (!shareLifecycle.tryInvalidatePending(
-        shareId, ProfileShareLifecycle.OFFERER_NO_LONGER_AUTHORIZED, clock.instant())) {
+        shareId, ProfileShareLifecycle.REQUESTER_NO_LONGER_AUTHORIZED, clock.instant())) {
       throw lifecycleRefusal(identity, shareId, () -> notPending(shareId));
     }
 
@@ -462,9 +462,9 @@ public class ProfileSharingService {
         .orElse(false);
   }
 
-  // What became of a share is told only to a caller who may read it, even one Cedar allowed: an
-  // offerer may still cancel its pending offer after it stops managing the Profile, and must not
-  // learn from the refusal whether the share it offered is active.
+  // What became of a share is told only to a caller who may read it, even one Cedar allowed: a
+  // requester may still cancel its pending share request after it stops managing the Profile, and
+  // must not learn from the refusal whether the share it requested is active.
   private MutationRejection lifecycleRefusal(
       AuthenticatedIdentity identity, UUID shareId, Supplier<?> refusal) {
     return new MutationRejection(
@@ -476,9 +476,9 @@ public class ProfileSharingService {
         authorizationService.decide(identity, new Intent.ViewProfileAdministration(profileId)));
   }
 
-  // Every share of a Profile is for its offering side; a HouseholdAdmin who only hosts it reads the
-  // share into their own Household from that Household's side. A Profile that no longer exists has
-  // no shares to read and no facts to decide on.
+  // Every share of a Profile is for the Profile's side; a HouseholdAdmin who only hosts it reads
+  // the share into their own Household from that Household's side. A Profile that no longer exists
+  // has no shares to read and no facts to decide on.
   private boolean mayViewProfileShares(AuthenticatedIdentity identity, UUID profileId) {
     return profileRepository.findById(profileId).isPresent()
         && isAllowed(
@@ -493,7 +493,7 @@ public class ProfileSharingService {
   private boolean householdSideFollows(
       AuthenticatedIdentity identity, ProfileShareChangedEvent change) {
     var householdId = change.share().householdId();
-    return change.live()
+    return change.liveBefore()
         ? mayViewHousehold(identity, householdId)
         : mayViewHouseholdShareHistory(identity, householdId);
   }
@@ -513,8 +513,8 @@ public class ProfileSharingService {
 
   /**
    * A page of the shares into one Household that the scope keeps, newest first; hidden reads as
-   * empty. Its HouseholdAdmins get only the offers still pending and the active shares; a reader of
-   * the Household's share history, a ServerAdmin, gets every status the scope keeps.
+   * empty. Its HouseholdAdmins get only the share requests still pending and the active shares; a
+   * reader of the Household's share history, a ServerAdmin, gets every status the scope keeps.
    */
   public ListPage<ProfileHouseholdShare> householdShares(
       AuthenticatedIdentity identity, HouseholdSharesScope household, PageRequest request) {
@@ -539,9 +539,9 @@ public class ProfileSharingService {
   }
 
   /**
-   * How many offers into each Household wait for its decision, counted from the offers that {@link
-   * #householdShares} lists kept to PENDING; a Household whose shares the reader may not list
-   * counts none.
+   * How many share requests wait for each Household's answer, counted from the share requests that
+   * {@link #householdShares} lists kept to PENDING; a Household whose shares the reader may not
+   * list counts none.
    */
   public Map<UUID, Integer> pendingShareRequestCounts(
       AuthenticatedIdentity identity, Set<UUID> householdIds) {
@@ -569,8 +569,8 @@ public class ProfileSharingService {
   }
 
   /**
-   * A page of one Profile's shares in the scope's statuses, newest first, for the Profile's
-   * offering side; hidden reads as empty.
+   * A page of one Profile's shares in the scope's statuses, newest first, for the Profile's side;
+   * hidden reads as empty.
    */
   public ListPage<ProfileHouseholdShare> profileShares(
       AuthenticatedIdentity identity, ShareListScope profile, PageRequest request) {
@@ -627,7 +627,7 @@ public class ProfileSharingService {
     var changed = change.share();
     if (householdSideFollows(identity, change)) {
       var shown =
-          change.ended() && !followsEveryChange(identity, changed)
+          change.stoppedBeingLive() && !followsEveryChange(identity, changed)
               ? ShareChange.endedAs(changed)
               : asItStands(changed);
       return Optional.of(shown).filter(_ -> stillShown(identity, change, shown));
@@ -645,7 +645,7 @@ public class ProfileSharingService {
   // claims could hear a Profile deletion that commits beside the Household deletion.
   private boolean stillShown(
       AuthenticatedIdentity identity, ProfileShareChangedEvent change, ShareChange shown) {
-    return change.ended()
+    return change.stoppedBeingLive()
         || (change.removal() && householdRepository.existsById(change.share().householdId()))
         || shown.share().filter(share -> share.statusAt(clock.instant()).isLive()).isPresent()
         || followsEveryChange(identity, change.share());
@@ -660,7 +660,7 @@ public class ProfileSharingService {
     return new ShareChange(changed.shareId(), shareRepository.findById(changed.shareId()));
   }
 
-  /** The offerer's whole preflight: nothing else about the target Household leaks. */
+  /** The requester's whole preview: nothing else about the target Household leaks. */
   @Builder
-  public record SharePreflight(boolean wouldLock, boolean nameConflict) {}
+  public record SharePreview(boolean wouldLock, boolean nameConflict) {}
 }

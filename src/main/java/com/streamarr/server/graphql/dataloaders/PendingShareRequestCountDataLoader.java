@@ -12,8 +12,8 @@ import lombok.RequiredArgsConstructor;
 import org.dataloader.MappedBatchLoader;
 
 /**
- * How many offers wait for each Household of a response to answer them, counted together for each
- * reader.
+ * How many share requests wait for the answer of each Household of a response, counted together for
+ * each reader.
  */
 @DgsDataLoader(name = PendingShareRequestCountDataLoader.NAME)
 @RequiredArgsConstructor

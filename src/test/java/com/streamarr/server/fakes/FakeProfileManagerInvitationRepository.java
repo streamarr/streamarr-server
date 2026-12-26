@@ -113,7 +113,7 @@ public class FakeProfileManagerInvitationRepository
   }
 
   @Override
-  public List<ChangedManagerInvitation> tryInvalidatePending(
+  public List<ChangedManagerInvitation> invalidatePendingById(
       UUID invitationId, String reason, Instant now) {
     return invalidate(invitation -> invitationId.equals(invitation.getId()), reason, now);
   }
@@ -130,7 +130,7 @@ public class FakeProfileManagerInvitationRepository
   }
 
   @Override
-  public List<ChangedManagerInvitation> invalidatePendingByProfileIdAndRecipientAccountId(
+  public List<ChangedManagerInvitation> invalidatePendingForItsAccountByProfileId(
       UUID profileId, UUID recipientAccountId, String reason, Instant now) {
     return invalidateForItsAccount(
         invitation ->
@@ -147,8 +147,8 @@ public class FakeProfileManagerInvitationRepository
   }
 
   @Override
-  public List<ChangedManagerInvitation> invalidatePendingInvitationsByInviterAccountIdAndProfileId(
-      UUID inviterAccountId, UUID profileId, String reason, Instant now) {
+  public List<ChangedManagerInvitation> invalidatePendingByProfileIdAndInviterAccountId(
+      UUID profileId, UUID inviterAccountId, String reason, Instant now) {
     return invalidate(
         invitation ->
             inviterAccountId.equals(invitation.getInviterAccountId())
@@ -165,7 +165,7 @@ public class FakeProfileManagerInvitationRepository
   }
 
   @Override
-  public List<ChangedManagerInvitation> invalidatePendingByRecipientAccountId(
+  public List<ChangedManagerInvitation> invalidatePendingForItsAccount(
       UUID recipientAccountId, String reason, Instant now) {
     return invalidateForItsAccount(
         invitation -> recipientAccountId.equals(invitation.getRecipientAccountId()), reason, now);
@@ -180,13 +180,13 @@ public class FakeProfileManagerInvitationRepository
   }
 
   @Override
-  public List<ChangedManagerInvitation> materializeExpiredPending(Instant now) {
-    return materializeExpiredPending(_ -> true, now);
+  public List<ChangedManagerInvitation> expirePending(Instant now) {
+    return expirePending(_ -> true, now);
   }
 
   private List<ChangedManagerInvitation> invalidate(
       Predicate<ProfileManagerInvitation> scope, String reason, Instant now) {
-    var expired = materializeExpiredPending(scope, now);
+    var expired = expirePending(scope, now);
     var pending =
         database.values().stream()
             .filter(scope)
@@ -204,7 +204,7 @@ public class FakeProfileManagerInvitationRepository
 
   private List<ChangedManagerInvitation> invalidateForItsAccount(
       Predicate<ProfileManagerInvitation> scope, String reason, Instant now) {
-    var expired = materializeExpiredPending(scope, now);
+    var expired = expirePending(scope, now);
     var answerable =
         database.values().stream()
             .filter(scope)
@@ -220,7 +220,7 @@ public class FakeProfileManagerInvitationRepository
         .toList();
   }
 
-  private List<ChangedManagerInvitation> materializeExpiredPending(
+  private List<ChangedManagerInvitation> expirePending(
       Predicate<ProfileManagerInvitation> scope, Instant now) {
     var lapsed =
         database.values().stream()

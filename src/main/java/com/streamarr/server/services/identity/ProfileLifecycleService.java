@@ -111,7 +111,7 @@ public class ProfileLifecycleService {
                   .ending(new ShareAction.EndedByServer(identity.accountId()))
                   .now(now)
                   .build());
-          // Invalidate pending offers before creating the destination share to avoid a
+          // Invalidate pending share requests before creating the destination share to avoid a
           // uniqueness conflict.
           invalidateProfileBoundArtifacts(command.profileId(), PROFILE_TRANSFERRED, now);
           makeAvailableAtHome(command.profileId(), command.destinationHouseholdId(), now);
@@ -228,7 +228,8 @@ public class ProfileLifecycleService {
   private void invalidateProfileBoundArtifacts(UUID profileId, String reason, Instant now) {
     accountInvitationRepository.invalidatePendingByProfileId(profileId, reason, now);
     managerInvitationLifecycle.invalidatePendingByProfileId(profileId, reason, now);
-    // Read after any wait above, so an offer whose time ran out meanwhile is stored as expired.
+    // Read after any wait above, so a share request whose time ran out meanwhile is stored as
+    // expired.
     shareLifecycle.invalidatePendingByProfileId(profileId, reason, clock.instant());
   }
 

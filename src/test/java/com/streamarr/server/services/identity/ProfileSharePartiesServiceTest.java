@@ -119,7 +119,7 @@ class ProfileSharePartiesServiceTest {
     var live = shareIn(status);
 
     assertThat(service.profiles(reader(), Set.of(live))).containsKey(live);
-    assertThat(service.offererNames(reader(), Set.of(live))).containsEntry(live, "Robin");
+    assertThat(service.requesterNames(reader(), Set.of(live))).containsEntry(live, "Robin");
     assertThat(service.households(reader(), Set.of(live))).isEmpty();
   }
 
@@ -136,7 +136,7 @@ class ProfileSharePartiesServiceTest {
     var over = shareIn(status);
 
     assertThat(service.profiles(reader(), Set.of(over))).isEmpty();
-    assertThat(service.offererNames(reader(), Set.of(over))).isEmpty();
+    assertThat(service.requesterNames(reader(), Set.of(over))).isEmpty();
     assertThat(service.households(reader(), Set.of(over))).isEmpty();
   }
 
@@ -149,7 +149,7 @@ class ProfileSharePartiesServiceTest {
     var lapsed = stored(offerOf(ProfileShareStatus.PENDING).expiresAt(NOW.minusSeconds(1)));
 
     assertThat(service.profiles(reader(), Set.of(lapsed))).isEmpty();
-    assertThat(service.offererNames(reader(), Set.of(lapsed))).isEmpty();
+    assertThat(service.requesterNames(reader(), Set.of(lapsed))).isEmpty();
   }
 
   // ---- A share that ends between the page that reads it and the loading of its parties.
@@ -175,7 +175,7 @@ class ProfileSharePartiesServiceTest {
     var readWhilePending = shareIn(ProfileShareStatus.PENDING);
     assertThat(shares.tryDeclinePending(readWhilePending.shareId(), NOW)).isPresent();
 
-    assertThat(service.offererNames(reader(), Set.of(readWhilePending))).isEmpty();
+    assertThat(service.requesterNames(reader(), Set.of(readWhilePending))).isEmpty();
   }
 
   @ParameterizedTest(name = "{0}")
@@ -190,7 +190,7 @@ class ProfileSharePartiesServiceTest {
 
     assertThat(service.profiles(reader(), Set.of(any))).containsKey(any);
     assertThat(service.households(reader(), Set.of(any))).containsKey(any);
-    assertThat(service.offererNames(reader(), Set.of(any))).isEmpty();
+    assertThat(service.requesterNames(reader(), Set.of(any))).isEmpty();
   }
 
   @ParameterizedTest(name = "{0}")
@@ -205,7 +205,7 @@ class ProfileSharePartiesServiceTest {
     var any = shareIn(status);
 
     assertThat(service.profiles(reader(), Set.of(any))).containsKey(any);
-    assertThat(service.offererNames(reader(), Set.of(any))).containsEntry(any, "Robin");
+    assertThat(service.requesterNames(reader(), Set.of(any))).containsEntry(any, "Robin");
     assertThat(service.households(reader(), Set.of(any))).containsKey(any);
   }
 
@@ -221,7 +221,7 @@ class ProfileSharePartiesServiceTest {
     allowOnly(intent -> intent.equals(new Intent.ViewHouseholdShareHistory(target.getId())));
     var over = shareIn(status);
 
-    assertThat(service.offererNames(reader(), Set.of(over))).containsEntry(over, "Robin");
+    assertThat(service.requesterNames(reader(), Set.of(over))).containsEntry(over, "Robin");
     assertThat(service.profiles(reader(), Set.of(over))).containsKey(over);
   }
 
@@ -273,7 +273,7 @@ class ProfileSharePartiesServiceTest {
   void shouldNameOffererWhenReaderAdministersTargetHousehold() {
     allowOnly(this::administersTarget);
 
-    assertThat(service.offererNames(reader(), Set.of(share))).containsEntry(share, "Robin");
+    assertThat(service.requesterNames(reader(), Set.of(share))).containsEntry(share, "Robin");
   }
 
   @Test
@@ -283,7 +283,7 @@ class ProfileSharePartiesServiceTest {
         intent.equals(new Intent.ViewProfileAdministration(offered.getId()))
             || intent.equals(new Intent.ViewProfileShares(offered.getId())));
 
-    assertThat(service.offererNames(reader(), Set.of(share))).isEmpty();
+    assertThat(service.requesterNames(reader(), Set.of(share))).isEmpty();
   }
 
   @Test
@@ -293,7 +293,7 @@ class ProfileSharePartiesServiceTest {
     var structural = liveShare(offered.getId(), target.getId(), Optional.empty());
     var orphaned = liveShare(offered.getId(), target.getId(), Optional.of(UUID.randomUUID()));
 
-    assertThat(service.offererNames(reader(), Set.of(structural, orphaned))).isEmpty();
+    assertThat(service.requesterNames(reader(), Set.of(structural, orphaned))).isEmpty();
   }
 
   // ---- The Household a share is into.
@@ -354,7 +354,7 @@ class ProfileSharePartiesServiceTest {
     allowOnly(intent ->
         administersTarget(intent) || intent.equals(new Intent.ViewProfileShares(other.getId())));
 
-    var names = service.offererNames(reader(), Set.of(share, intoElsewhere, otherIntoTarget));
+    var names = service.requesterNames(reader(), Set.of(share, intoElsewhere, otherIntoTarget));
     var shown = service.households(reader(), Set.of(share, intoElsewhere, otherIntoTarget));
 
     assertThat(names).containsOnlyKeys(share, otherIntoTarget);
@@ -370,7 +370,7 @@ class ProfileSharePartiesServiceTest {
 
     assertThatThrownBy(() -> service.profiles(reader, shown))
         .isInstanceOf(AuthorizationUnavailableException.class);
-    assertThatThrownBy(() -> service.offererNames(reader, shown))
+    assertThatThrownBy(() -> service.requesterNames(reader, shown))
         .isInstanceOf(AuthorizationUnavailableException.class);
     assertThatThrownBy(() -> service.households(reader, shown))
         .isInstanceOf(AuthorizationUnavailableException.class);

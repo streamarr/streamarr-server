@@ -81,7 +81,7 @@ class ProfileShareLifecycleTest {
     var created = lifecycle.create(pending(UUID.randomUUID()).build(), NOW);
     var lapsed = shares.save(pending(UUID.randomUUID()).expiresAt(NOW.minusSeconds(1)).build());
 
-    lifecycle.expireLapsedOffers(NOW);
+    lifecycle.expirePendingShareRequests(NOW);
 
     assertThat(liveness())
         .containsOnly(
@@ -208,7 +208,7 @@ class ProfileShareLifecycleTest {
         write(
             "accept",
             ProfileShareStatus.PENDING,
-            (lifecycle, share) -> lifecycle.tryActivatePending(share.getId(), ACTOR, NOW)),
+            (lifecycle, share) -> lifecycle.tryAcceptPending(share.getId(), ACTOR, NOW)),
         write(
             "reject",
             ProfileShareStatus.PENDING,
@@ -245,7 +245,7 @@ class ProfileShareLifecycleTest {
             "invalidate the leaving manager's offers",
             ProfileShareStatus.PENDING,
             (lifecycle, share) ->
-                lifecycle.invalidatePendingOffersByProfileIdAndOffererAccountId(
+                lifecycle.invalidatePendingByProfileIdAndRequesterAccountId(
                     share.getProfileId(), share.getRequestedByAccountId(), REASON, NOW)));
   }
 
@@ -264,7 +264,7 @@ class ProfileShareLifecycleTest {
     var second = shares.save(pending(offerer).build());
     shares.save(pending(UUID.randomUUID()).build());
 
-    var withdrawn = lifecycle.invalidatePendingOfferedBy(offerer, REASON, NOW);
+    var withdrawn = lifecycle.invalidatePendingRequestedBy(offerer, REASON, NOW);
 
     assertThat(withdrawn).isEqualTo(2);
     assertThat(announced())
@@ -305,7 +305,7 @@ class ProfileShareLifecycleTest {
     var lapsed = shares.save(pending(UUID.randomUUID()).expiresAt(NOW.minusSeconds(1)).build());
     var live = shares.save(pending(UUID.randomUUID()).build());
 
-    var expired = lifecycle.expireLapsedOffers(NOW);
+    var expired = lifecycle.expirePendingShareRequests(NOW);
 
     assertThat(expired).isEqualTo(1);
     assertThat(announced()).containsExactly(ChangedShare.of(lapsed));
@@ -378,7 +378,7 @@ class ProfileShareLifecycleTest {
   void shouldAnnounceAnOfferWhenAPendingShareIsCreated() {
     lifecycle.create(pending(UUID.randomUUID()).build(), NOW);
 
-    assertThat(actions()).containsExactly(new ShareAction.Offered());
+    assertThat(actions()).containsExactly(new ShareAction.Requested());
   }
 
   @Test
@@ -408,7 +408,7 @@ class ProfileShareLifecycleTest {
         write(
             "accept",
             ProfileShareStatus.PENDING,
-            (lifecycle, share) -> lifecycle.tryActivatePending(share.getId(), ACTOR, NOW)),
+            (lifecycle, share) -> lifecycle.tryAcceptPending(share.getId(), ACTOR, NOW)),
         write(
             "reject",
             ProfileShareStatus.PENDING,
@@ -454,15 +454,15 @@ class ProfileShareLifecycleTest {
     lifecycle.supersedePending(replaced.getProfileId(), replaced.getHouseholdId(), NOW);
     lifecycle.invalidatePendingByProfileId(ofTheProfile.getProfileId(), REASON, NOW);
     lifecycle.invalidatePendingByHouseholdId(intoTheHousehold.getHouseholdId(), REASON, NOW);
-    lifecycle.invalidatePendingOffersByProfileIdAndOffererAccountId(
+    lifecycle.invalidatePendingByProfileIdAndRequesterAccountId(
         ofTheLeavingManager.getProfileId(),
         ofTheLeavingManager.getRequestedByAccountId(),
         REASON,
         NOW);
-    lifecycle.invalidatePendingOfferedBy(offerer, REASON, NOW);
-    lifecycle.expireLapsedOffers(NOW);
+    lifecycle.invalidatePendingRequestedBy(offerer, REASON, NOW);
+    lifecycle.expirePendingShareRequests(NOW);
 
-    assertThat(actions()).hasSize(8).containsOnly(new ShareAction.OfferStoppedWaiting());
+    assertThat(actions()).hasSize(8).containsOnly(new ShareAction.StoppedWaiting());
   }
 
   @Test
@@ -476,7 +476,7 @@ class ProfileShareLifecycleTest {
 
     assertThat(actionsByShare())
         .containsExactly(
-            Map.entry(ChangedShare.of(waiting), List.of(new ShareAction.OfferStoppedWaiting())));
+            Map.entry(ChangedShare.of(waiting), List.of(new ShareAction.StoppedWaiting())));
     assertThat(shares.findById(waiting.getId()))
         .hasValueSatisfying(
             share -> assertThat(share.getStatus()).isEqualTo(ProfileShareStatus.ACTIVE));
@@ -499,7 +499,7 @@ class ProfileShareLifecycleTest {
             .orElseThrow();
     assertThat(actionsByShare())
         .containsOnly(
-            Map.entry(ChangedShare.of(lapsed), List.of(new ShareAction.OfferStoppedWaiting())),
+            Map.entry(ChangedShare.of(lapsed), List.of(new ShareAction.StoppedWaiting())),
             Map.entry(ChangedShare.of(membership), List.of(new ShareAction.Other())));
   }
 
@@ -519,7 +519,9 @@ class ProfileShareLifecycleTest {
 
   private Map<ChangedShare, Boolean> liveness() {
     return events.getEventsOfType(ProfileShareChangedEvent.class).stream()
-        .collect(Collectors.toMap(ProfileShareChangedEvent::share, ProfileShareChangedEvent::live));
+        .collect(
+            Collectors.toMap(
+                ProfileShareChangedEvent::share, ProfileShareChangedEvent::liveBefore));
   }
 
   private List<ChangedShare> announced() {

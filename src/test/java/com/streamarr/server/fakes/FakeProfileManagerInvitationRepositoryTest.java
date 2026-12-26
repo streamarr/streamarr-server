@@ -47,8 +47,7 @@ class FakeProfileManagerInvitationRepositoryTest {
                 .secretDigest(new byte[] {1})
                 .build());
 
-    fake.invalidatePendingByProfileIdAndRecipientAccountId(
-        profileId, recipientAccountId, "replaced", now);
+    fake.invalidatePendingForItsAccountByProfileId(profileId, recipientAccountId, "replaced", now);
 
     assertThat(expiredInvitation)
         .satisfies(invitation -> {

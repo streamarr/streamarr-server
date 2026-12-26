@@ -218,7 +218,7 @@ class ShareErrorsTest {
           .assertThat(ShareErrors.toEndError(new ShareRejections.ShareNotActive()))
           .isExactlyInstanceOf(ShareNotActiveError.class);
       softly
-          .assertThat(ShareErrors.toEndError(new ShareRejections.StructuralShareCannotEnd()))
+          .assertThat(ShareErrors.toEndError(new ShareRejections.MembershipShareCannotEnd()))
           .isExactlyInstanceOf(MembershipShareCannotEndError.class);
     });
   }
@@ -236,7 +236,7 @@ class ShareErrorsTest {
       softly
           .assertThat(
               ShareErrors.toAdministrativelyEndError(
-                  new ShareRejections.StructuralShareCannotEnd()))
+                  new ShareRejections.MembershipShareCannotEnd()))
           .isExactlyInstanceOf(MembershipShareCannotEndError.class);
       softly
           .assertThat(ShareErrors.toAdministrativelyEndError(new ShareRejections.ReasonRequired()))

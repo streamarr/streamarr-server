@@ -166,8 +166,8 @@ public class ServerSettingsService implements InvitationLifetime {
   }
 
   /**
-   * How long an Account invitation, a ProfileManager invitation, or an offer of a Profile waits for
-   * its answer. Issuing reads the setting for what it issues, not for a caller, so this read is not
+   * How long an Account invitation, a ProfileManager invitation, or a share request waits for its
+   * answer. Issuing reads the setting for what it issues, not for a caller, so this read is not
    * authorized.
    */
   @Override

@@ -28,7 +28,7 @@ public interface ShareCodeRepositoryCustom {
    */
   void lockById(UUID shareCodeId);
 
-  /** Spends a live code on the offer it admits; false when it was not live. */
+  /** Spends a live code on the share request it admits; false when it was not live. */
   boolean trySpend(UUID shareCodeId, Instant now);
 
   /** Withdraws a live code; false when it was not live. */

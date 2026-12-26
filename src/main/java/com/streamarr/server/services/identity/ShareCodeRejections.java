@@ -28,7 +28,7 @@ public final class ShareCodeRejections {
 
   /**
    * The presented code is wrong, spent, withdrawn, expired or invalidated: one refusal for each,
-   * naming no Household, whether the code was looked up or offered with.
+   * naming no Household, whether the code was looked up or sent with a share request.
    */
-  public record ShareCodeRefused() implements LookUp, ShareRejections.Offer {}
+  public record ShareCodeRefused() implements LookUp, ShareRejections.Request {}
 }

@@ -350,7 +350,7 @@ class ShareCodeIssuerAuthorityIT extends AbstractIntegrationTest {
             .rowId(offerer.profile().getId())
             .build();
 
-    Outcome<ProfileHouseholdShare, ShareRejections.Offer> outcome;
+    Outcome<ProfileHouseholdShare, ShareRejections.Request> outcome;
     try (var executor = TestFixtureWork.newExecutorRunningAsTestFixtureActor();
         var observer = dataSource.getConnection();
         var profileLock = PostgresLockTestSupport.lockRow(offeredProfile)) {
@@ -427,7 +427,7 @@ class ShareCodeIssuerAuthorityIT extends AbstractIntegrationTest {
         .isEqualTo(ProfileShareStatus.PENDING);
   }
 
-  private Outcome<ProfileHouseholdShare, ShareRejections.Offer> offerOwnProfile(
+  private Outcome<ProfileHouseholdShare, ShareRejections.Request> offerOwnProfile(
       AuthTestSupport.TestIdentity offerer, String code) {
     return profileSharingService.requestProfileShare(
         authTestSupport.identityOf(offerer), offerer.profile().getId(), presenting(code));

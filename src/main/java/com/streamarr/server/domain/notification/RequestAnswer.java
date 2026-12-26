@@ -1,9 +1,8 @@
 package com.streamarr.server.domain.notification;
 
 /**
- * How someone decided a request's subject, as its kind words it: an offer is accepted or declined,
- * an invitation accepted or declined (ADR 0063 §Requests and news). A decision stores it with the
- * request.
+ * How someone answered a request's subject: a share request or an invitation is accepted or
+ * declined (ADR 0063 §Requests and news). A decision stores it with the request.
  */
 public interface RequestAnswer {
 

@@ -114,9 +114,9 @@ class ProfileManagementContributor implements FactContributor {
     slice.resourceAttribute(DIRECTLY_MANAGED_BY_PRINCIPAL, new PrimBool(directManager));
     // The sovereign Account curates its own Personal Profile's managers.
     slice.resourceAttribute(SOVEREIGN_PERSONAL_PROFILE_OF_PRINCIPAL, new PrimBool(selfManaged));
-    // A self-managed Personal Profile is offered only by its own Account or ServerAdmin (ADR 0024
-    // §Profile sharing): acceptance admits the person, so a retained direct manager cannot offer
-    // it.
+    // For a self-managed Personal Profile, only its own Account or ServerAdmin sends a share
+    // request (ADR 0024 §Profile sharing): acceptance admits the person, so a retained direct
+    // manager cannot send one.
     slice.resourceAttribute(
         SHAREABLE_BY_PRINCIPAL,
         new PrimBool(facts.sovereignPersonal() ? selfManaged : directManager));

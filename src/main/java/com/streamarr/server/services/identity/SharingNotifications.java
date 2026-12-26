@@ -38,7 +38,7 @@ import org.springframework.context.event.EventListener;
 import org.springframework.stereotype.Component;
 
 /**
- * Tells the sides of a share what happened to it, and settles or dismisses what was said about it
+ * Tells the sides of a share what happened to it, and resolves or dismisses what was said about it
  * (ADR 0063 §The sharing kinds, §Dismissal), inside the write's transaction. It holds the rows that
  * name the recipients until the write commits, and never tells the Account that acted.
  */
@@ -60,9 +60,9 @@ class SharingNotifications {
     }
 
     switch (change.action()) {
-      case ShareAction.Offered() -> tellOffer(change);
+      case ShareAction.Requested() -> tellShareRequest(change);
       case ShareAction.Answered(var answeredBy) -> answer(change, answeredBy);
-      case ShareAction.OfferStoppedWaiting _ -> resolveRequests(change);
+      case ShareAction.StoppedWaiting _ -> resolveRequests(change);
       case ShareAction.EndedBySide(var endedBy) ->
           tellEnd(change, endedBy, sideThatEnded(change.share(), endedBy));
       case ShareAction.EndedByServer(var endedBy) ->
@@ -83,9 +83,9 @@ class SharingNotifications {
                 .build()));
   }
 
-  // The share records the Account that made the offer; an automatic re-offer is made in the name
-  // of the Account invitation's issuer.
-  private void tellOffer(ProfileShareChangedEvent change) {
+  // The share records the Account that sent the share request. When accepting an Account invitation
+  // sends one, that is the new Account, or the invitation's issuer when the Profile is restricted.
+  private void tellShareRequest(ProfileShareChangedEvent change) {
     var share = change.share();
     var recipients = householdSide(share);
     share.requestedByAccountId().ifPresent(recipients::remove);
@@ -97,28 +97,28 @@ class SharingNotifications {
             .build());
   }
 
-  // An offer that stopped waiting settles every recipient's request at once, as the status the
-  // write left it in says, at the instant the write recorded.
+  // A share request that stopped waiting resolves every recipient's Notification request at once,
+  // as the status the write left it in says, at the instant the write recorded.
   private void resolveRequests(ProfileShareChangedEvent change) {
     var share = change.share();
-    Settlement.of(change)
-        .map(settled ->
+    Resolution.of(change)
+        .map(resolved ->
             ResolveRequestsEvent.builder()
                 .kind(SharingNotificationKinds.PROFILE_SHARE_REQUESTED)
                 .subject(SubjectReference.profileShare(share.shareId()))
-                .resolution(settled.resolution())
-                .answer(settled.answer().<RequestAnswer>map(answer -> answer))
+                .resolution(resolved.resolution())
+                .answer(resolved.answer().<RequestAnswer>map(answer -> answer))
                 .at(instantOf(change))
                 .build())
         .ifPresent(events::publishEvent);
   }
 
-  // An answer that finds the offer's time run out, or its offerer no longer allowed to offer,
-  // stores no answer, so nobody is told.
+  // An answer that finds the share request's time run out, or its requester no longer allowed to
+  // send one, stores no answer, so nobody is told.
   private void answer(ProfileShareChangedEvent change, UUID answeredBy) {
     resolveRequests(change);
-    Settlement.of(change)
-        .flatMap(Settlement::answer)
+    Resolution.of(change)
+        .flatMap(Resolution::answer)
         .ifPresent(answer -> tellAnswer(change, answer, answeredBy));
   }
 
@@ -217,9 +217,9 @@ class SharingNotifications {
   }
 
   /**
-   * The Profile's ProfileManagers, direct and self-managing, and the Account that made the offer
-   * while it may still read the share, which a ServerAdmin may, all held until the write commits.
-   * An offerer that has stopped managing the Profile and is not a ServerAdmin is no longer on it.
+   * The Profile's ProfileManagers, direct and self-managing, and the requester while it may still
+   * read the share, all held until the write commits. A requester that stopped managing the Profile
+   * and is not a ServerAdmin is no longer on it.
    */
   private Map<UUID, ProfileShareReader> readersOnTheProfilesSide(ChangedShare share) {
     var side = new HashMap<UUID, ProfileShareReader>();
@@ -232,7 +232,7 @@ class SharingNotifications {
     share
         .requestedByAccountId()
         .filter(this::isServerAdmin)
-        .ifPresent(offerer -> side.putIfAbsent(offerer, ProfileShareReader.PROFILE_MANAGER));
+        .ifPresent(requester -> side.putIfAbsent(requester, ProfileShareReader.PROFILE_MANAGER));
     return side;
   }
 
@@ -273,12 +273,12 @@ class SharingNotifications {
   }
 
   /**
-   * How an offer's requests resolve from the write that stopped it waiting and the status the write
-   * left it in.
+   * How a share request's Notification requests resolve from the write that stopped it waiting and
+   * the status the write left it in.
    */
-  private record Settlement(RequestResolution resolution, Optional<ProfileShareAnswer> answer) {
+  private record Resolution(RequestResolution resolution, Optional<ProfileShareAnswer> answer) {
 
-    static Optional<Settlement> of(ProfileShareChangedEvent change) {
+    static Optional<Resolution> of(ProfileShareChangedEvent change) {
       return switch (change.share().status()) {
         case ACTIVE -> activated(change.action());
         case DECLINED -> decided(ProfileShareAnswer.DECLINED);
@@ -288,10 +288,10 @@ class SharingNotifications {
       };
     }
 
-    // Only an answer accepts an offer. An offer that a link or a move made its Profile's home share
-    // became active with nobody deciding it: the server invalidated it as an offer (ADR 0024), so
-    // its requests are withdrawn.
-    private static Optional<Settlement> activated(ShareAction action) {
+    // Only an answer accepts a share request. When a link or a move turns a waiting share request
+    // into the Profile's structural share, nobody answered it, so its Notification requests resolve
+    // as WITHDRAWN (ADR 0024).
+    private static Optional<Resolution> activated(ShareAction action) {
       if (action instanceof ShareAction.Answered) {
         return decided(ProfileShareAnswer.ACCEPTED);
       }
@@ -299,12 +299,12 @@ class SharingNotifications {
       return unanswered(RequestResolution.WITHDRAWN);
     }
 
-    private static Optional<Settlement> decided(ProfileShareAnswer answer) {
-      return Optional.of(new Settlement(RequestResolution.DECIDED, Optional.of(answer)));
+    private static Optional<Resolution> decided(ProfileShareAnswer answer) {
+      return Optional.of(new Resolution(RequestResolution.DECIDED, Optional.of(answer)));
     }
 
-    private static Optional<Settlement> unanswered(RequestResolution resolution) {
-      return Optional.of(new Settlement(resolution, Optional.empty()));
+    private static Optional<Resolution> unanswered(RequestResolution resolution) {
+      return Optional.of(new Resolution(resolution, Optional.empty()));
     }
   }
 }

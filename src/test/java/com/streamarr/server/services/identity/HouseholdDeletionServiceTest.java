@@ -163,7 +163,7 @@ class HouseholdDeletionServiceTest {
   @Test
   @DisplayName("Should return no preview when an authorized Household does not exist")
   void shouldReturnNoPreviewWhenAuthorizedHouseholdDoesNotExist() {
-    assertThat(service.deletionPreflight(identity(), UUID.randomUUID())).isEmpty();
+    assertThat(service.deletionPreview(identity(), UUID.randomUUID())).isEmpty();
   }
 
   @Test
@@ -316,7 +316,7 @@ class HouseholdDeletionServiceTest {
 
     // The offer is withdrawn before it is deleted with the Household, so that is how it ends.
     assertThat(shareEvents.getEventsOfType(ProfileShareChangedEvent.class))
-        .filteredOn(ProfileShareChangedEvent::ended)
+        .filteredOn(ProfileShareChangedEvent::stoppedBeingLive)
         .extracting(ProfileShareChangedEvent::share)
         .containsExactly(
             ChangedShare.builder()
@@ -446,20 +446,20 @@ class HouseholdDeletionServiceTest {
                 .build());
     shares.share(refugeAnchor.getPersonalProfileId(), doomed.getId(), false);
 
-    var preflight = service.deletionPreflight(identity(), doomed.getId()).orElseThrow();
+    var preflight = service.deletionPreview(identity(), doomed.getId()).orElseThrow();
 
     assertThat(preflight.accountCount()).isEqualTo(1);
     assertThat(preflight.unlinkedProfiles())
         .containsExactly(
             new HouseholdDeletionService.DoomedProfileDetails(unlinked.getId(), "Unlinked"));
-    assertThat(preflight.hostedVisitCount()).isEqualTo(1);
+    assertThat(preflight.visitingProfileCount()).isEqualTo(1);
   }
 
   @Test
   @DisplayName("Should hide deletion preflight when the caller may not view the Household")
   void shouldHideDeletionPreflightWhenCallerMayNotViewHousehold() {
     authorization.denyAll();
-    assertThat(service.deletionPreflight(identity(), doomed.getId())).isEmpty();
+    assertThat(service.deletionPreview(identity(), doomed.getId())).isEmpty();
   }
 
   @Test
@@ -533,7 +533,7 @@ class HouseholdDeletionServiceTest {
     var identity = identity();
     var householdId = doomed.getId();
 
-    assertThatThrownBy(() -> service.deletionPreflight(identity, householdId))
+    assertThatThrownBy(() -> service.deletionPreview(identity, householdId))
         .isInstanceOf(AuthorizationUnavailableException.class);
   }
 

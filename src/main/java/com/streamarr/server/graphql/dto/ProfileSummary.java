@@ -1,7 +1,7 @@
 package com.streamarr.server.graphql.dto;
 
 import com.streamarr.server.domain.auth.ProfileKind;
-import com.streamarr.server.services.identity.SharedProfile;
+import com.streamarr.server.services.identity.ShareProfile;
 import java.util.UUID;
 import lombok.Builder;
 
@@ -14,7 +14,7 @@ public record ProfileSummary(
     boolean personalProfile,
     boolean restricted) {
 
-  public static ProfileSummary from(SharedProfile shared) {
+  public static ProfileSummary from(ShareProfile shared) {
     var profile = shared.profile();
     return ProfileSummary.builder()
         .id(profile.getId())

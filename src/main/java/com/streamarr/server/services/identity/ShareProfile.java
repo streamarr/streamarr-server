@@ -9,5 +9,5 @@ import lombok.NonNull;
  * Profile there: a Profile that belongs to another Household than the one the share is into.
  */
 @Builder
-public record SharedProfile(
+public record ShareProfile(
     @NonNull Profile profile, boolean personalProfile, boolean visitingProfile) {}

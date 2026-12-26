@@ -145,7 +145,7 @@ class ProfileHouseholdShareRepositoryCustomImplIT extends AbstractIntegrationTes
                 .expiresAt(now.minusSeconds(1))
                 .build());
 
-    var expired = shareRepository.materializeExpiredPending(now);
+    var expired = shareRepository.expirePending(now);
 
     assertThat(expired)
         .contains(
@@ -188,7 +188,7 @@ class ProfileHouseholdShareRepositoryCustomImplIT extends AbstractIntegrationTes
     shareRepository.saveAndFlush(offer(ollie.getId(), away.getId(), now.minusSeconds(1)));
     shareRepository.saveAndFlush(offer(kai.getId(), elsewhere.getId(), now.plusSeconds(60)));
 
-    var found = shareRepository.findPendingOfferIdsInto(away.getId(), now);
+    var found = shareRepository.findPendingShareRequestIdsInto(away.getId(), now);
 
     assertThat(found).containsExactly(pending.getId());
   }
@@ -256,7 +256,7 @@ class ProfileHouseholdShareRepositoryCustomImplIT extends AbstractIntegrationTes
 
     try {
       transactions.executeWithoutResult(_ ->
-          shareRepository.invalidatePendingOffersByProfileIdAndOffererAccountId(
+          shareRepository.invalidatePendingByProfileIdAndRequesterAccountId(
               offerer.profile().getId(), offerer.account().getId(), "offerer left", now));
 
       assertThat(shareRepository.findById(expiredOffer.getId()).orElseThrow())

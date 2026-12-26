@@ -109,7 +109,8 @@ class ProfileSharePartiesSnapshotIT extends AbstractIntegrationTest {
         var writer = openTransaction()) {
       execute(writer, "LOCK TABLE user_account IN ACCESS EXCLUSIVE MODE");
       var loading =
-          executor.submit(() -> sharePartiesService.offererNames(reader, Set.of(readWhileActive)));
+          executor.submit(
+              () -> sharePartiesService.requesterNames(reader, Set.of(readWhileActive)));
       awaitBlockedBackendPidRunning(observer, backendPid(writer), "%user_account%");
 
       endShare(writer, readWhileActive.shareId());
