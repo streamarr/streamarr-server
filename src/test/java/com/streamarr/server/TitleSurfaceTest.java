@@ -10,6 +10,7 @@ import com.streamarr.server.graphql.architecturefixture.TitleSurfaceFixtures.Pol
 import com.streamarr.server.graphql.architecturefixture.TitleSurfaceFixtures.PolicySkippingMutation;
 import com.streamarr.server.graphql.architecturefixture.TitleSurfaceFixtures.PolicySkippingQuery;
 import com.streamarr.server.graphql.architecturefixture.TitleSurfaceFixtures.PolicySkippingTitleField;
+import com.streamarr.server.graphql.architecturefixture.controllers.auth.PolicySkippingOtherAuthEndpoint;
 import com.streamarr.server.services.authorization.AuthorizationService;
 import com.streamarr.server.services.visibility.TitleVisibilityService;
 import com.tngtech.archunit.core.domain.AccessTarget.CodeUnitAccessTarget;
@@ -243,6 +244,8 @@ class TitleSurfaceTest {
           "MarkWatchedPayload.item",
           "MediaConnection.edges",
           "MediaEdge.node",
+          "ProfileActivityConnection.edges",
+          "ProfileActivityEdge.node",
           "RecentlyAddedConnection.edges",
           "RecentlyAddedEdge.node",
           "RecentlyAddedMedia.item",
@@ -258,6 +261,7 @@ class TitleSurfaceTest {
           "Episode",
           "MediaFile",
           "Chapter",
+          "ProfileActivityDetails",
           "Rating",
           "Review",
           "SelectedProfileState",
@@ -298,6 +302,7 @@ class TitleSurfaceTest {
                 PolicySkippingMutation.class,
                 PolicySkippingEndpoint.class,
                 PolicySkippingAuthorEndpoint.class,
+                PolicySkippingOtherAuthEndpoint.class,
                 TitleVisibilityService.class);
 
     assertThat(surfacesWithoutPolicy(fixtures))
@@ -306,7 +311,8 @@ class TitleSurfaceTest {
             "Movie.similarMovies",
             "Mutation.addToWatchlist",
             "PolicySkippingEndpoint.poster",
-            "PolicySkippingAuthorEndpoint.poster");
+            "PolicySkippingAuthorEndpoint.poster",
+            "PolicySkippingOtherAuthEndpoint.poster");
   }
 
   @Test
@@ -322,10 +328,14 @@ class TitleSurfaceTest {
                 extend type Person { movies: [Movie!]! }
                 type Library { titleCount: Int, items: [Media!]! }
                 type Shelf { media: Media, name: String }
-                type Genre { shelf: Shelf, parent: Genre, theme: Theme }
-                union Theme = Person
+                type Genre { shelf: Shelf, parent: Genre, theme: Theme, mood: Mood, color: Color }
+                type Color { hex: String }
+                union Theme = Color
                 extend union Theme = Chapter
                 type Chapter { title: String }
+                interface Mood { name: String }
+                type Season implements Mood { name: String }
+                type Me { recentActivity: ProfileActivityDetails }
                 """);
 
     assertThat(fieldsAnsweredByRecords(schema, Set.of("Library.items")))
@@ -333,6 +343,8 @@ class TitleSurfaceTest {
             "Genre.shelf",
             "Genre.parent",
             "Genre.theme",
+            "Genre.mood",
+            "Me.recentActivity",
             "Person.movies",
             "Person.movieRatings",
             "Person.watched",
@@ -382,7 +394,7 @@ class TitleSurfaceTest {
 
   private static boolean isMediaEndpoint(JavaMethod method) {
     return method.isMetaAnnotatedWith(RequestMapping.class)
-        && !resideInAPackage("..controllers.auth..").test(method.getOwner());
+        && !resideInAPackage("com.streamarr.server.controllers.auth..").test(method.getOwner());
   }
 
   /** Follows the calls of a method, also from its lambdas, through the server's own classes. */
