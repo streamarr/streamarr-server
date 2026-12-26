@@ -18,7 +18,7 @@ import com.streamarr.server.repositories.LibraryItemScopeRepository;
 import com.streamarr.server.repositories.LibraryRepository;
 import com.streamarr.server.repositories.media.MovieRepository;
 import com.streamarr.server.repositories.streaming.WatchHistoryRepository;
-import com.streamarr.server.services.auth.events.ProfileShareChangedEvent;
+import com.streamarr.server.services.events.auth.ProfileShareChangedEvent;
 import com.streamarr.server.services.events.watchprogress.WatchStateChangedEvent;
 import com.streamarr.server.services.library.LibraryItemChangeListener;
 import com.streamarr.server.services.nats.NatsMessaging;

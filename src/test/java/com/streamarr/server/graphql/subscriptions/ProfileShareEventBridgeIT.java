@@ -22,7 +22,7 @@ import com.streamarr.server.repositories.LibraryItemScopeRepository;
 import com.streamarr.server.repositories.auth.ProfileHouseholdShareRepository;
 import com.streamarr.server.repositories.auth.ProfileManagerRepository;
 import com.streamarr.server.repositories.auth.ProfileRepository;
-import com.streamarr.server.services.auth.events.ProfileShareChangedEvent;
+import com.streamarr.server.services.events.auth.ProfileShareChangedEvent;
 import com.streamarr.server.services.library.LibraryItemChangeListener;
 import com.streamarr.server.services.nats.NatsMessaging;
 import com.streamarr.server.services.nats.ServerInstance;

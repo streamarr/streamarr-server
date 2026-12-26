@@ -30,6 +30,7 @@ class SubscriptionContractTest {
   private static final List<String> SERVER_ADMIN_FIELDS =
       List.of("libraryStatusChanged", "activeStreamsChanged");
   private static final String SHARE_FIELD = "profileShareChanged";
+  private static final String NOTIFICATIONS_FIELD = "notificationsChanged";
   private static final List<String> PLAYBACK_FIELDS =
       List.of("playbackSessionChanged", "playbackSubtitleExtractionFinished");
 
@@ -123,6 +124,28 @@ class SubscriptionContractTest {
 
   @Test
   @DisplayName(
+      "Should take the Account from the socket's token and the reads of notifications when the"
+          + " Notifications field is documented")
+  void shouldTakeTheAccountFromTheSocketsTokenWhenTheNotificationsFieldIsDocumented() {
+    assertThat(descriptionOf(subscriptionField(NOTIFICATIONS_FIELD)))
+        .contains("access token that opened the socket")
+        .contains("The same access as notifications")
+        .contains("decided once when the field opens")
+        .doesNotContain("ViewProfileActivity");
+  }
+
+  @Test
+  @DisplayName(
+      "Should deliver a nullable list of nullable placements when a Notifications change is"
+          + " delivered")
+  void shouldDeliverANullableListOfNullablePlacementsWhenANotificationsChangeIsDelivered() {
+    assertThat(objectType("NotificationsChange").getFieldDefinitions())
+        .extracting(field -> field.getName() + ": " + AstPrinter.printAst(field.getType()))
+        .containsExactly("notifications: [NotificationPlacement]", "unreadNotificationCount: Int");
+  }
+
+  @Test
+  @DisplayName(
       "Should require a selected Profile and ViewProfileActivity when each other subscription field is documented")
   void
       shouldRequireSelectedProfileAndViewProfileActivityWhenEachOtherSubscriptionFieldIsDocumented() {
@@ -130,6 +153,7 @@ class SubscriptionContractTest {
         .filteredOn(field -> !SERVER_ADMIN_FIELDS.contains(field.getName()))
         .filteredOn(field -> !PLAYBACK_FIELDS.contains(field.getName()))
         .filteredOn(field -> !SHARE_FIELD.equals(field.getName()))
+        .filteredOn(field -> !NOTIFICATIONS_FIELD.equals(field.getName()))
         .isNotEmpty()
         .allSatisfy(field ->
             assertThat(descriptionOf(field))
@@ -205,6 +229,7 @@ class SubscriptionContractTest {
           ChangedProfileShare       | ProfileShare, RemovedProfileShare
           ContinueWatchingPlacement | ContinueWatchingEdge, RemovedFromList
           LibraryItemPlacement      | MediaEdge, RemovedFromList
+          NotificationPlacement     | NotificationEdge, RemovedFromList
           ProfileSharePlacement     | ProfileShareEdge, RemovedFromList
           RecentlyAddedPlacement    | RecentlyAddedEdge, RemovedFromList
           """)
@@ -240,7 +265,7 @@ class SubscriptionContractTest {
             .toList();
 
     assertThat(edgeTypes)
-        .contains("MediaEdge", "ContinueWatchingEdge", "ProfileShareEdge")
+        .contains("MediaEdge", "ContinueWatchingEdge", "ProfileShareEdge", "NotificationEdge")
         .allSatisfy(name ->
             assertThat(objectType(name).getImplements())
                 .extracting(SubscriptionContractTest::typeName)

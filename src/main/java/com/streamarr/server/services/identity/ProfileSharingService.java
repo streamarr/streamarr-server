@@ -4,6 +4,7 @@ import com.streamarr.server.domain.auth.ChangedShare;
 import com.streamarr.server.domain.auth.ProfileHouseholdShare;
 import com.streamarr.server.domain.auth.ProfileShareStatus;
 import com.streamarr.server.domain.auth.SecurityAuditEntry;
+import com.streamarr.server.domain.auth.ShareAction;
 import com.streamarr.server.domain.auth.ShareCode;
 import com.streamarr.server.domain.pagination.Row;
 import com.streamarr.server.exceptions.AuthorizationUnavailableException;
@@ -18,12 +19,12 @@ import com.streamarr.server.repositories.auth.UserAccountRepository;
 import com.streamarr.server.services.auth.AuthenticatedIdentity;
 import com.streamarr.server.services.auth.DeviceRegistrationLifecycle;
 import com.streamarr.server.services.auth.ProfileShareLifecycle;
-import com.streamarr.server.services.auth.events.ProfileShareChangedEvent;
 import com.streamarr.server.services.authorization.AuthorizationService;
 import com.streamarr.server.services.authorization.AuthorizationUnit;
 import com.streamarr.server.services.authorization.Decision;
 import com.streamarr.server.services.authorization.Intent;
 import com.streamarr.server.services.authorization.ProfileSafetyRule;
+import com.streamarr.server.services.events.auth.ProfileShareChangedEvent;
 import com.streamarr.server.services.mutation.MutationRejection;
 import com.streamarr.server.services.mutation.MutationTransactions;
 import com.streamarr.server.services.mutation.Outcome;
@@ -110,6 +111,11 @@ public class ProfileSharingService {
     refusal.ifPresent(rejection -> {
       throw new MutationRejection(rejection);
     });
+    var householdId = shareCode.getHouseholdId();
+    // The offer holds the HouseholdAdmins it tells from before it holds the code: a change to an
+    // issuer's authority holds the issuer's Account and then its codes, and the opposite order
+    // would deadlock with it.
+    userAccountRepository.lockHouseholdAdminIds(householdId);
     // The time is read once the offer holds the code, so a code that expires while another
     // transaction holds it is refused.
     shareCodeRepository.lockById(shareCode.getId());
@@ -119,7 +125,6 @@ public class ProfileSharingService {
       throw new MutationRejection(new ShareCodeRejections.ShareCodeRefused());
     }
 
-    var householdId = shareCode.getHouseholdId();
     shareLifecycle.supersedePending(profileId, householdId, now);
     return shareLifecycle.create(
         ProfileHouseholdShare.builder()
@@ -128,7 +133,8 @@ public class ProfileSharingService {
             .status(ProfileShareStatus.PENDING)
             .offeredByAccountId(identity.accountId())
             .expiresAt(now.plus(credentialCodeProperties.invitationTtl()))
-            .build());
+            .build(),
+        now);
   }
 
   public Outcome<ProfileHouseholdShare, ShareRejections.Accept> acceptProfileShare(
@@ -154,13 +160,19 @@ public class ProfileSharingService {
   public Outcome<ProfileHouseholdShare, ShareRejections.Decline> rejectProfileShare(
       AuthenticatedIdentity identity, UUID shareId) {
     return declinePending(
-        identity, new Intent.RejectProfileShare(shareId), shareId, ProfileShareStatus.REJECTED);
+        identity,
+        new Intent.RejectProfileShare(shareId),
+        shareId,
+        () -> shareLifecycle.tryRejectPending(shareId, identity.accountId(), clock.instant()));
   }
 
   public Outcome<ProfileHouseholdShare, ShareRejections.Decline> cancelProfileShare(
       AuthenticatedIdentity identity, UUID shareId) {
     return declinePending(
-        identity, new Intent.CancelProfileShare(shareId), shareId, ProfileShareStatus.CANCELED);
+        identity,
+        new Intent.CancelProfileShare(shareId),
+        shareId,
+        () -> shareLifecycle.tryCancelPending(shareId, clock.instant()));
   }
 
   public Outcome<ProfileHouseholdShare, ShareRejections.End> endProfileShare(
@@ -183,6 +195,7 @@ public class ProfileSharingService {
                 throw new MutationRejection(rejection);
               });
             })
+            .ending(new ShareAction.EndedBySide(identity.accountId()))
             .afterEnd(_ -> {})
             .notActive(ShareRejections.ShareNotActive::new)
             .structural(ShareRejections.StructuralShareCannotEnd::new)
@@ -216,6 +229,7 @@ public class ProfileSharingService {
                 throw new MutationRejection(new ShareRejections.ReasonRequired());
               }
             })
+            .ending(new ShareAction.EndedByServer(identity.accountId()))
             .afterEnd(share ->
                 securityAuditEventRepository.append(
                     SecurityAuditEntry.builder()
@@ -267,7 +281,7 @@ public class ProfileSharingService {
       AuthenticatedIdentity identity,
       Intent.UnitIntent intent,
       UUID shareId,
-      ProfileShareStatus target) {
+      BooleanSupplier decline) {
     return mutationTransactions.write(
         () -> {
           requireShare(identity, shareId);
@@ -280,7 +294,7 @@ public class ProfileSharingService {
           refusal.ifPresent(rejection -> {
             throw new MutationRejection(rejection);
           });
-          if (!shareLifecycle.tryDeclinePending(shareId, target, clock.instant())) {
+          if (!decline.getAsBoolean()) {
             throw lifecycleRefusal(identity, shareId, ShareRejections.ShareNotPending::new);
           }
 
@@ -315,7 +329,7 @@ public class ProfileSharingService {
       return invalidateUnauthorizedOffer(identity, shareId);
     }
 
-    if (!shareLifecycle.tryActivatePending(shareId, clock.instant())) {
+    if (!shareLifecycle.tryActivatePending(shareId, identity.accountId(), clock.instant())) {
       throw lifecycleRefusal(identity, shareId, () -> notPending(shareId));
     }
 
@@ -350,12 +364,14 @@ public class ProfileSharingService {
   }
 
   /**
-   * What one way of ending a share does around the end itself: its authorization, its work after
-   * the end, and the lifecycle refusals it can meet, typed for the verb that asked.
+   * What one way of ending a share does around the end itself: its authorization, how the share's
+   * sides are told it ended, its work after the end, and the lifecycle refusals it can meet, typed
+   * for the verb that asked.
    */
   @Builder
   private record EndSteps<R>(
       Runnable authorize,
+      ShareAction.Ending ending,
       Consumer<ProfileHouseholdShare> afterEnd,
       Supplier<? extends R> notActive,
       Supplier<? extends R> structural) {}
@@ -368,7 +384,7 @@ public class ProfileSharingService {
           profileRepository.lockSharedByShareId(shareId);
           steps.authorize().run();
           var now = clock.instant();
-          if (!shareLifecycle.tryEndActive(shareId, now)) {
+          if (!shareLifecycle.tryEndActive(shareId, steps.ending(), now)) {
             throw lifecycleRefusal(identity, shareId, steps.notActive());
           }
 

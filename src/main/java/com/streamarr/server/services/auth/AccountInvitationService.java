@@ -13,6 +13,7 @@ import com.streamarr.server.domain.auth.ProfileHouseholdShare;
 import com.streamarr.server.domain.auth.ProfileKind;
 import com.streamarr.server.domain.auth.ProfileManager;
 import com.streamarr.server.domain.auth.ProfileShareStatus;
+import com.streamarr.server.domain.auth.ShareAction;
 import com.streamarr.server.domain.auth.UserAccount;
 import com.streamarr.server.exceptions.InvalidOneTimeCodeException;
 import com.streamarr.server.exceptions.InvitationEmailAlreadyUsedException;
@@ -293,7 +294,8 @@ public class AccountInvitationService {
             .householdId(householdId)
             .status(ProfileShareStatus.ACTIVE)
             .structural(true)
-            .build());
+            .build(),
+        clock.instant());
     return account;
   }
 
@@ -369,7 +371,8 @@ public class AccountInvitationService {
         continue;
       }
 
-      if (!shareLifecycle.tryEndActive(share.getId(), now)) {
+      if (!shareLifecycle.tryEndActive(
+          share.getId(), new ShareAction.EndedByConnectingProfile(), now)) {
         throw new IllegalStateException(
             "Active Profile share %s could not be ended during Account linking"
                 .formatted(share.getId()));
@@ -389,7 +392,8 @@ public class AccountInvitationService {
               .status(ProfileShareStatus.PENDING)
               .offeredByAccountId(plan.offererAccountId())
               .expiresAt(plan.now().plus(properties.invitationTtl()))
-              .build());
+              .build(),
+          plan.now());
     }
   }
 

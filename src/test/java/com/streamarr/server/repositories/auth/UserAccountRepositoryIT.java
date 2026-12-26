@@ -6,8 +6,10 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 import com.streamarr.server.AbstractIntegrationTest;
+import com.streamarr.server.domain.auth.UserAccount;
 import com.streamarr.server.exceptions.ServerSettingsMissingException;
 import com.streamarr.server.support.AuthTestSupport;
+import com.streamarr.server.support.AuthTestSupport.TestIdentity;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
@@ -25,7 +27,8 @@ import org.springframework.transaction.support.TransactionTemplate;
 
 @Tag("IntegrationTest")
 @DisplayName("User Account Repository Integration Tests")
-class UserAccountRepositoryIT extends AbstractIntegrationTest {
+class UserAccountRepositoryIT extends AbstractIntegrationTest
+    implements UserAccountRepositoryContract {
 
   @Autowired private UserAccountRepository repository;
   @Autowired private AuthTestSupport authTestSupport;
@@ -33,10 +36,32 @@ class UserAccountRepositoryIT extends AbstractIntegrationTest {
   @Autowired private TransactionTemplate transactions;
 
   private final List<UUID> accounts = new ArrayList<>();
+  private final List<TestIdentity> identities = new ArrayList<>();
 
   @AfterEach
-  void deleteAccounts() {
+  void tearDown() {
     accounts.forEach(authTestSupport::deleteAccount);
+    identities.reversed().forEach(authTestSupport::deleteIdentity);
+  }
+
+  @Override
+  public UserAccountRepository repository() {
+    return repository;
+  }
+
+  @Override
+  public UserAccount createHouseholdAdmin() {
+    return track(authTestSupport.createIdentity()).account();
+  }
+
+  @Override
+  public UserAccount createHouseholdMemberBeside(UserAccount account) {
+    var householdOf =
+        identities.stream()
+            .filter(identity -> identity.account().getId().equals(account.getId()))
+            .findFirst()
+            .orElseThrow();
+    return track(authTestSupport.createHouseholdMemberIdentity(householdOf)).account();
   }
 
   @Test
@@ -171,5 +196,10 @@ class UserAccountRepositoryIT extends AbstractIntegrationTest {
                 + " this database's lower() turning U+0130 into i and keeping U+0131; its locale"
                 + " or collation folds them differently")
         .containsExactly("i", "\u0131");
+  }
+
+  private TestIdentity track(TestIdentity identity) {
+    identities.add(identity);
+    return identity;
   }
 }

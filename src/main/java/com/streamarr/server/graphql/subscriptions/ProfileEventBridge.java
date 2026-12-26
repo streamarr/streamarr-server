@@ -9,7 +9,7 @@ import com.streamarr.profile.v1.ShareStatus;
 import com.streamarr.profile.v1.WatchStateChanged;
 import com.streamarr.server.domain.auth.ChangedShare;
 import com.streamarr.server.domain.auth.ProfileShareStatus;
-import com.streamarr.server.services.auth.events.ProfileShareChangedEvent;
+import com.streamarr.server.services.events.auth.ProfileShareChangedEvent;
 import com.streamarr.server.services.events.watchprogress.WatchStateChangedEvent;
 import com.streamarr.server.services.library.LibraryItemChangeListener;
 import com.streamarr.server.services.nats.ConditionalOnNats;
