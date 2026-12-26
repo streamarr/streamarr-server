@@ -511,7 +511,7 @@ The client reads `notifications` and `unreadNotificationCount` again after a rec
 
 === Expiry
 
-A Notification request reads as `EXPIRED` in the queries as soon as the time of its share request or its invitation runs out.
+A waiting Notification request reads as `EXPIRED` in the queries as soon as the time of its share request or its invitation runs out.
 Its change arrives when the server stores the expiry: every `AUTH_SHARING_EXPIRY_SWEEP_INTERVAL` for a share request and every `AUTH_MANAGERS_EXPIRY_SWEEP_INTERVAL` for an invitation, each `1m` by default.
 A decision or a withdrawal made before the expiry that the server stores after it still replaces `EXPIRED`, and its change arrives like any other resolution.
 

@@ -64,7 +64,7 @@ CREATE TRIGGER delete_account_invitation_share_households_when_share_ends
 EXECUTE FUNCTION delete_account_invitation_share_households_when_share_ends();
 
 -- An old kind would hide its Notification from the recipient. The server reads a page of
--- Notifications in one step, so one old answer or side would fail the recipient's whole list.
+-- Notifications in one step, so one old answer or side would fail every page that reads it.
 UPDATE notification
 SET kind = 'PROFILE_SHARE_REQUESTED'
 WHERE kind = 'PROFILE_SHARE_OFFERED';
