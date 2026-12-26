@@ -69,7 +69,8 @@ public final class AdministrationErrors {
     return switch (rejection) {
       case AdministrationRejections.AccountNotFound _ -> accountNotFound();
       case AdministrationRejections.DisplayNameRequired _ ->
-          new DisplayNameRequiredError("Enter a display name.", InputPath.of("displayName"));
+          new DisplayNameRequiredError(
+              "Enter a display name of at most 100 characters.", InputPath.of("displayName"));
     };
   }
 
@@ -120,7 +121,8 @@ public final class AdministrationErrors {
   }
 
   private static HouseholdNameRequiredError householdNameRequired() {
-    return new HouseholdNameRequiredError("Enter a household name.", InputPath.of(NAME));
+    return new HouseholdNameRequiredError(
+        "Enter a household name of at most 100 characters.", InputPath.of(NAME));
   }
 
   private static InvalidIdError invalidId(String inputName) {

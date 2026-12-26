@@ -394,6 +394,33 @@ class CedarIdentityPoliciesTest {
     }
 
     @Test
+    @DisplayName(
+        "Should allow only the selected Profile's activity when the session is on a Device")
+    void shouldAllowOnlyTheSelectedProfilesActivityWhenTheSessionIsOnADevice() {
+      var managed = profiles.save(ProfileFixture.defaultProfileBuilder().build());
+      managers.save(
+          ProfileManager.builder().accountId(account.getId()).profileId(managed.getId()).build());
+      var device =
+          onDevice(identityBuilder().scope(TokenScope.PROFILE).profileId(personal.getId()).build());
+
+      assertThat(decide(device, new Intent.ViewProfileActivity(personal.getId())))
+          .isEqualTo(ALLOWED);
+      assertThat(decide(device, new Intent.ViewProfileActivity(managed.getId()))).isEqualTo(DENIED);
+
+      account.setServerAdmin(true);
+      accounts.save(account);
+      assertThat(decide(device, new Intent.ViewProfileActivity(managed.getId()))).isEqualTo(DENIED);
+    }
+
+    @Test
+    @DisplayName(
+        "Should deny every Profile's activity when a session on a Device has none selected")
+    void shouldDenyEveryProfilesActivityWhenASessionOnADeviceHasNoneSelected() {
+      assertThat(decide(onDevice(atHome()), new Intent.ViewProfileActivity(personal.getId())))
+          .isEqualTo(DENIED);
+    }
+
+    @Test
     @DisplayName("Should fail closed when the activity Profile is unknown")
     void shouldFailClosedWhenActivityProfileIsUnknown() {
       assertThat(decide(atHome(), new Intent.ViewProfileActivity(UUID.randomUUID())))

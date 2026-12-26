@@ -72,6 +72,16 @@ class HouseholdAdministrationServiceTest {
   }
 
   @Test
+  @DisplayName("Should reject creation when the Household name is longer than 100 characters")
+  void shouldRejectCreationWhenTheHouseholdNameIsLongerThan100Characters() {
+    var outcome = service.createHousehold(authorization.currentIdentity(), "N".repeat(101));
+
+    assertThat(rejectionOf(outcome))
+        .isInstanceOf(AdministrationRejections.HouseholdNameRequired.class);
+    assertThat(households.findAll()).isEmpty();
+  }
+
+  @Test
   @DisplayName("Should forbid creation when the whole-surface gate denies")
   void shouldForbidCreationWhenWholeSurfaceGateDenies() {
     var identity = authorization.currentIdentity();
@@ -168,6 +178,23 @@ class HouseholdAdministrationServiceTest {
         .isInstanceOf(AdministrationRejections.HouseholdNameRequired.class);
     assertThat(households.findById(household.getId()).orElseThrow().getName())
         .isEqualTo(household.getName());
+  }
+
+  @Test
+  @DisplayName("Should keep the Household name when the rename value is longer than 100 characters")
+  void shouldKeepTheHouseholdNameWhenTheRenameValueIsLongerThan100Characters() {
+    var household = households.save(HouseholdFixture.defaultHouseholdBuilder().build());
+    var longestName = "N".repeat(100);
+    service.renameHousehold(authorization.currentIdentity(), household.getId(), longestName);
+
+    var outcome =
+        service.renameHousehold(
+            authorization.currentIdentity(), household.getId(), longestName + "N");
+
+    assertThat(rejectionOf(outcome))
+        .isInstanceOf(AdministrationRejections.HouseholdNameRequired.class);
+    assertThat(households.findById(household.getId()).orElseThrow().getName())
+        .isEqualTo(longestName);
   }
 
   @Test

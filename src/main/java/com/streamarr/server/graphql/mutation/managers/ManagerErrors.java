@@ -29,6 +29,10 @@ public final class ManagerErrors {
           new ManagerInvitationLimitReachedError(
               "Ten invitations to manage this Profile already wait for an answer. Cancel one"
                   + " before inviting someone else.");
+      case ManagerRejections.TooManyInvitationsSent _ ->
+          new ManagerInvitationLimitReachedError(
+              "You have sent twenty invitations to manage a Profile in the last 24 hours. Try again"
+                  + " later.");
     };
   }
 

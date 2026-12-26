@@ -238,6 +238,37 @@ class ProfileManagerInvitationRepositoryCustomImplIT extends AbstractIntegration
     }
   }
 
+  @Test
+  @Transactional(propagation = Propagation.NOT_SUPPORTED)
+  @DisplayName(
+      "Should count what the Account sent after the instant when some no longer waits and others"
+          + " sent more")
+  void shouldCountWhatTheAccountSentAfterTheInstantWhenSomeNoLongerWaitsAndOthersSentMore() {
+    var inviter = authTestSupport.createAdminIdentity();
+    var other = authTestSupport.createIdentity();
+    var expiresAt = Instant.now().plusSeconds(3600);
+    var canceled = saveInvitation(inviter, other, expiresAt);
+    transactionTemplate.executeWithoutResult(
+        _ -> invitationRepository.tryCancelPending(canceled.getId(), Instant.now()));
+    var waiting = saveInvitation(inviter, other, expiresAt);
+    var sentByTheOther = saveInvitation(other, inviter, expiresAt);
+
+    try {
+      assertThat(sentSince(inviter, canceled.getCreatedOn().minusMillis(1))).isEqualTo(2);
+      assertThat(sentSince(inviter, canceled.getCreatedOn())).isEqualTo(1);
+      assertThat(sentSince(inviter, waiting.getCreatedOn())).isZero();
+    } finally {
+      invitationRepository.deleteAllById(
+          List.of(canceled.getId(), waiting.getId(), sentByTheOther.getId()));
+      authTestSupport.deleteIdentity(other);
+      authTestSupport.deleteIdentity(inviter);
+    }
+  }
+
+  private int sentSince(AuthTestSupport.TestIdentity inviter, Instant instant) {
+    return invitationRepository.countSentBySince(inviter.account().getId(), instant);
+  }
+
   private ProfileManagerInvitation saveInvitation(
       AuthTestSupport.TestIdentity inviter,
       AuthTestSupport.TestIdentity recipient,

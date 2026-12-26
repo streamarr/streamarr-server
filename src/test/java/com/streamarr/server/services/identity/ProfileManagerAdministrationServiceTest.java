@@ -3,6 +3,7 @@ package com.streamarr.server.services.identity;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
+import com.streamarr.server.domain.AuditFieldSetter;
 import com.streamarr.server.domain.auth.CredentialAttemptMetadata;
 import com.streamarr.server.domain.auth.CredentialAttemptResult;
 import com.streamarr.server.domain.auth.CredentialKind;
@@ -45,6 +46,7 @@ import java.time.Clock;
 import java.time.Duration;
 import java.time.Instant;
 import java.time.ZoneOffset;
+import java.util.ArrayList;
 import java.util.List;
 import java.util.UUID;
 import org.junit.jupiter.api.BeforeEach;
@@ -259,6 +261,48 @@ class ProfileManagerAdministrationServiceTest {
         issued(service.inviteProfileManager(identity(), orphan.getId(), "Person.0@Example.com"));
 
     assertThat(waitingFor(orphan)).hasSize(10).contains(issued.invitation());
+  }
+
+  @Test
+  @DisplayName("Should refuse any invitation when the Account sent twenty in the last 24 hours")
+  void shouldRefuseAnyInvitationWhenTheAccountSentTwentyInTheLast24Hours() {
+    var sent = sendTwentyInvitations();
+    sent.forEach(invitation ->
+        AuditFieldSetter.setCreatedOn(invitation, NOW.minus(Duration.ofDays(1)).plusMillis(1)));
+
+    assertThat(
+            rejectionOf(
+                service.inviteProfileManager(identity(), orphan.getId(), recipient.getEmail())))
+        .isInstanceOf(ManagerRejections.TooManyInvitationsSent.class);
+    assertThat(
+            rejectionOf(
+                service.inviteProfileManager(identity(), orphan.getId(), "person.0@example.com")))
+        .isInstanceOf(ManagerRejections.TooManyInvitationsSent.class);
+    assertThat(invitations.findAll()).containsExactlyInAnyOrderElementsOf(sent);
+  }
+
+  @Test
+  @DisplayName("Should invite again when the first of twenty invitations was sent 24 hours ago")
+  void shouldInviteAgainWhenTheFirstOfTwentyInvitationsWasSent24HoursAgo() {
+    var first = sendTwentyInvitations().getFirst();
+    AuditFieldSetter.setCreatedOn(first, NOW.minus(Duration.ofDays(1)));
+
+    var issued =
+        issued(service.inviteProfileManager(identity(), orphan.getId(), "person.0@example.com"));
+
+    assertThat(issued.invitation().getStatus()).isEqualTo(ProfileManagerInvitationStatus.PENDING);
+  }
+
+  @Test
+  @DisplayName("Should invite when another manager of the Profile sent twenty invitations")
+  void shouldInviteWhenAnotherManagerOfTheProfileSentTwentyInvitations() {
+    var anotherManager = UUID.randomUUID();
+    sendTwentyInvitations().forEach(invitation -> invitation.setInviterAccountId(anotherManager));
+
+    var issued =
+        issued(service.inviteProfileManager(identity(), orphan.getId(), "person.0@example.com"));
+
+    assertThat(issued.invitation().getInviterAccountId()).isEqualTo(inviter.getId());
   }
 
   @Test
@@ -1100,6 +1144,20 @@ class ProfileManagerAdministrationServiceTest {
           service.inviteProfileManager(
               identity(), orphan.getId(), "person.%d@example.com".formatted(person)));
     }
+  }
+
+  /** Twenty invitations in the order sent, of which the last ten wait. */
+  private List<ProfileManagerInvitation> sendTwentyInvitations() {
+    var sent = new ArrayList<ProfileManagerInvitation>();
+    for (var call = 0; call < 20; call++) {
+      var address = "person.%d@example.com".formatted(call % 10);
+      var invitation =
+          issued(service.inviteProfileManager(identity(), orphan.getId(), address)).invitation();
+      AuditFieldSetter.setCreatedOn(invitation, NOW);
+      sent.add(invitation);
+    }
+
+    return sent;
   }
 
   private List<ProfileManagerInvitation> waitingFor(Profile profile) {

@@ -83,6 +83,36 @@ class DeviceBindingEndpointsIT extends AbstractIntegrationTest {
   }
 
   @Test
+  @DisplayName("Should refuse to look up a pairing code when a linked TV presents it")
+  void shouldRefuseToLookUpAPairingCodeWhenALinkedTvPresentsIt() throws Exception {
+    assertLookupForbidden(authTestSupport.deviceBoundProfileBearer(host));
+  }
+
+  @Test
+  @DisplayName("Should refuse to look up a pairing code when the caller's Account is disabled")
+  void shouldRefuseToLookUpAPairingCodeWhenTheCallersAccountIsDisabled() throws Exception {
+    var bearer = authTestSupport.accountBearer(host);
+    host.account().setEnabled(false);
+    userAccountRepository.saveAndFlush(host.account());
+
+    assertLookupForbidden(bearer);
+  }
+
+  private void assertLookupForbidden(String bearer) throws Exception {
+    var issued = issueCode("Bedroom TV", "esn-forbidden-lookup");
+
+    mockMvc
+        .perform(
+            post("/api/auth/device/authorizations/lookup")
+                .header(HttpHeaders.AUTHORIZATION, "Bearer " + bearer)
+                .contentType(MediaType.APPLICATION_JSON)
+                .content("{\"userCode\": \"%s\"}".formatted(issued.get("userCode").asString())))
+        .andExpect(status().isForbidden())
+        .andExpect(jsonPath("$.deviceName").doesNotExist())
+        .andExpect(jsonPath("$.households").doesNotExist());
+  }
+
+  @Test
   @DisplayName("Should bind the TV and confine it to watching when pairing completes")
   void shouldBindTvAndConfineItToWatchingWhenPairingCompletes() throws Exception {
     // The approver visits the host's Household through an active Personal Profile share.

@@ -38,6 +38,9 @@ public interface ProfileManagerInvitationRepositoryCustom {
    */
   int countLivePendingForProfileExceptTo(UUID profileId, String email, Instant now);
 
+  /** Counts the invitations that the Account sent after the instant, whatever became of them. */
+  int countSentBySince(UUID inviterAccountId, Instant since);
+
   /** Cancels one live PENDING invitation exactly once; empty when it was not live and pending. */
   Optional<ChangedManagerInvitation> tryCancelPending(UUID invitationId, Instant now);
 

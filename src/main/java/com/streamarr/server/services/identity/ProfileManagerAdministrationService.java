@@ -54,6 +54,9 @@ public class ProfileManagerAdministrationService {
   private static final String BECAME_MANAGER_REASON = "named Account became a manager";
   // ADR 0024: so that a manager cannot fill other people's Notifications with Requests.
   private static final int PENDING_INVITATIONS_PER_PROFILE = 10;
+  // Replacing or canceling an invitation makes room for another, and its Request stays in someone's
+  // Notifications, so the invitations that an Account sent count too, whatever became of them.
+  private static final int INVITATIONS_SENT_PER_DAY = 20;
   private static final String RESOURCE_PROFILE_ID = "profileId";
   private static final String RESOURCE_ACCOUNT_ID = "accountId";
 
@@ -113,9 +116,9 @@ public class ProfileManagerAdministrationService {
     var issued = opaqueCodes.issue();
     return mutationTransactions.write(
         () -> {
-          // With the invitee's own Profile, in one global order: two Accounts may invite each
-          // other.
-          if (!profileRepository.lockForInvitationTo(profileId, address)) {
+          // With the own Profiles of the inviter and the invitee, in one global order: two Accounts
+          // may invite each other.
+          if (!profileRepository.lockForInvitation(profileId, identity.accountId(), address)) {
             throw new MutationRejection(new ManagerRejections.ProfileNotFound());
           }
 
@@ -127,7 +130,14 @@ public class ProfileManagerAdministrationService {
           // To the microsecond PostgreSQL keeps, so the answer's expiry is the one every read
           // shows, and read after the wait for the Profile, in which an invitation may expire.
           var now = clock.instant().truncatedTo(ChronoUnit.MICROS);
-          // Counted under the Profile's lock, which every invitation to it takes first.
+          // Counted under the locks taken above: every invitation by the Account locks its own
+          // Profile, and every invitation to the Profile locks that one.
+          if (invitationRepository.countSentBySince(
+                  identity.accountId(), now.minus(1, ChronoUnit.DAYS))
+              >= INVITATIONS_SENT_PER_DAY) {
+            throw new MutationRejection(new ManagerRejections.TooManyInvitationsSent());
+          }
+
           if (invitationRepository.countLivePendingForProfileExceptTo(profileId, address, now)
               >= PENDING_INVITATIONS_PER_PROFILE) {
             throw new MutationRejection(new ManagerRejections.ManagerInvitationLimitReached());

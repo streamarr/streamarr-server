@@ -255,10 +255,13 @@ public class HouseholdDeletionService {
     }
   }
 
-  /** What deletion will do, for whoever may view the Household's administration. */
+  /**
+   * What deletion will do, for a ServerAdmin, the only one who deletes Households. It names each
+   * Profile without an Account that belongs there, even one its HouseholdAdmins may not see.
+   */
   public Optional<HouseholdDeletionPreviewDetails> deletionPreview(
       AuthenticatedIdentity identity, UUID householdId) {
-    if (!mayViewHousehold(identity, householdId)
+    if (!authorizationService.isAllowed(identity, new Intent.ViewHouseholds())
         || householdRepository.findById(householdId).isEmpty()) {
       return Optional.empty();
     }

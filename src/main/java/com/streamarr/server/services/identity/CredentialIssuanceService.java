@@ -213,7 +213,7 @@ public class CredentialIssuanceService {
    */
   private Optional<CredentialRejections.Issue> inputRejection(
       IssueInvitationCommand command, AccountInvitationMode mode) {
-    if (mode == AccountInvitationMode.CREATE && isBlank(command.profileName())) {
+    if (mode == AccountInvitationMode.CREATE && !NameRule.accepts(command.profileName())) {
       return Optional.of(new CredentialRejections.ProfileNameRequired());
     }
 
