@@ -32,6 +32,7 @@ import com.streamarr.server.fakes.FakeMediaFileRepository;
 import com.streamarr.server.fakes.FakePlaybackAuthorityGate;
 import com.streamarr.server.fakes.FakeRuntimeStreamSessionRegistry;
 import com.streamarr.server.fakes.FakeSegmentStore;
+import com.streamarr.server.fakes.FakeSessionProgressRepository;
 import com.streamarr.server.fakes.FakeTranscodeExecutor;
 import com.streamarr.server.fixtures.StreamingRigFixture;
 import com.streamarr.server.fixtures.StreamingRigFixture.StreamingRig;
@@ -105,6 +106,11 @@ final class StreamingServerInstance {
   private final UploadBudgetUseAnnouncer announcer;
 
   StreamingServerInstance(ServerSettingsService settings, Clock clock) {
+    this(settings, clock, new FakeSessionProgressRepository());
+  }
+
+  StreamingServerInstance(
+      ServerSettingsService settings, Clock clock, FakeSessionProgressRepository storedProgress) {
     snapshots = new ActiveStreamSnapshots(clock, new CapturingEventPublisher());
     uploadBudget =
         ServerUploadBudget.builder()
@@ -140,12 +146,14 @@ final class StreamingServerInstance {
             .producerLifecycle(rig.lifecycle())
             .playbackSessionService(playback)
             .serverSettings(settings)
+            .sessionProgress(storedProgress)
+            .otherHolders(snapshots)
             .segmentFolderSpace(() -> 1.0)
             .meterRegistry(meters)
             .containedFailures(new ContainedFailureMetrics(meters))
             .clock(clock)
             .build();
-    timelineReports = timelineReportsFor(registry, rig.lifecycle());
+    timelineReports = timelineReportsFor(registry, rig.lifecycle(), storedProgress);
     activeStreams =
         ActiveStreamService.builder()
             .playbackSessions(playback)
@@ -268,8 +276,13 @@ final class StreamingServerInstance {
 
   /** The player reports its timeline 30 seconds into the media. */
   void report(StreamSession session, PlaybackState state) {
+    reportAt(session, 30, state);
+  }
+
+  /** The gateway sends the report here, whether or not this instance holds the stream session. */
+  void reportAt(StreamSession session, int positionSeconds, PlaybackState state) {
     timelineReports.reportStreamSessionTimeline(
-        identityFor(session.getAuthority()), session.getStreamSessionId(), 30, state);
+        identityFor(session.getAuthority()), session.getStreamSessionId(), positionSeconds, state);
   }
 
   /** The player of a direct play requests a part of the source file. */

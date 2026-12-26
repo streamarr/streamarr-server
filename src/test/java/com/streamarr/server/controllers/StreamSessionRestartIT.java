@@ -46,6 +46,7 @@ import com.streamarr.server.repositories.LibraryRepository;
 import com.streamarr.server.repositories.auth.AuthSessionRepository;
 import com.streamarr.server.repositories.media.MediaFileContainerInfoRepository;
 import com.streamarr.server.repositories.media.MediaFileRepository;
+import com.streamarr.server.repositories.streaming.SessionProgressRepository;
 import com.streamarr.server.services.auth.TokenSigningKeys;
 import com.streamarr.server.services.concurrency.MutexFactory;
 import com.streamarr.server.services.concurrency.MutexFactoryProvider;
@@ -62,6 +63,7 @@ import com.streamarr.server.services.streaming.SubtitleRenditionSource;
 import com.streamarr.server.services.streaming.delivery.HeldSegmentRequests;
 import com.streamarr.server.services.streaming.events.HardwareEncoderFailedEvent;
 import com.streamarr.server.services.streaming.events.TerminalTranscodeFailureEvent;
+import com.streamarr.server.services.streaming.playbacksession.OtherHolders;
 import com.streamarr.server.services.streaming.playbacksession.PlaybackSessionService;
 import com.streamarr.server.services.streaming.playbacksession.SessionReaper;
 import com.streamarr.server.services.streaming.segment.SegmentNames;
@@ -185,6 +187,8 @@ class StreamSessionRestartIT extends AbstractIntegrationTest {
   @Autowired private StreamingProperties streamingProperties;
   @Autowired private ProducerLifecycleService producerLifecycle;
   @Autowired private ServerSettingsService serverSettings;
+  @Autowired private SessionProgressRepository sessionProgress;
+  @Autowired private OtherHolders otherHolders;
   @Autowired private SegmentFolderSpace segmentFolderSpace;
   @Autowired private ContainedFailureMetrics containedFailures;
   @Autowired private SubtitleDocumentStore subtitleDocuments;
@@ -1591,6 +1595,8 @@ class StreamSessionRestartIT extends AbstractIntegrationTest {
         .producerLifecycle(producerLifecycle)
         .playbackSessionService(playbackSessionService)
         .serverSettings(serverSettings)
+        .sessionProgress(sessionProgress)
+        .otherHolders(otherHolders)
         .segmentFolderSpace(segmentFolderSpace)
         .meterRegistry(meterRegistry)
         .containedFailures(containedFailures)

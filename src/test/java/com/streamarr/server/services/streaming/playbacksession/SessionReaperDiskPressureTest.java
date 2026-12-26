@@ -17,6 +17,7 @@ import com.streamarr.server.fakes.FakeMediaFileRepository;
 import com.streamarr.server.fakes.FakePlaybackAuthorityGate;
 import com.streamarr.server.fakes.FakeRuntimeStreamSessionRegistry;
 import com.streamarr.server.fakes.FakeServerSettingsRepository;
+import com.streamarr.server.fakes.FakeSessionProgressRepository;
 import com.streamarr.server.fakes.FakeTranscodeExecutor;
 import com.streamarr.server.fakes.MutableClock;
 import com.streamarr.server.fixtures.StreamSessionFixture;
@@ -352,6 +353,8 @@ class SessionReaperDiskPressureTest {
         .producerLifecycle(producerLifecycle)
         .playbackSessionService(playback)
         .serverSettings(defaultServerSettings())
+        .sessionProgress(new FakeSessionProgressRepository())
+        .otherHolders(_ -> false)
         .segmentFolderSpace(space)
         .meterRegistry(meters)
         .containedFailures(new ContainedFailureMetrics(meters))

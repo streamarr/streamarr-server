@@ -5,9 +5,11 @@ import static com.streamarr.server.fixtures.PlaybackSessionFixture.startPlayback
 import static com.streamarr.server.fixtures.ServerSettingsFixture.defaultServerSettings;
 import static org.assertj.core.api.Assertions.assertThat;
 
+import com.streamarr.server.domain.AuditFieldSetter;
 import com.streamarr.server.domain.streaming.PlaybackState;
 import com.streamarr.server.domain.streaming.StreamSession;
 import com.streamarr.server.domain.streaming.UploadBudgetUse;
+import com.streamarr.server.fakes.FakeSessionProgressRepository;
 import com.streamarr.server.fakes.MutableClock;
 import com.streamarr.server.services.serversettings.ServerSettingsService;
 import com.streamarr.server.services.streaming.events.PlaybackSessionChangedEvent;
@@ -44,8 +46,11 @@ class IdleDirectPlayUploadBudgetUseTest {
   // Starts at the wall clock, which every request and report stamps as the last access.
   private final MutableClock clock = new MutableClock(new AtomicReference<>(Instant.now()));
   private final ServerSettingsService settings = defaultServerSettings();
-  private final StreamingServerInstance server = new StreamingServerInstance(settings, clock);
-  private final StreamingServerInstance elsewhere = new StreamingServerInstance(settings, clock);
+  private final FakeSessionProgressRepository storedProgress = new FakeSessionProgressRepository();
+  private final StreamingServerInstance server =
+      new StreamingServerInstance(settings, clock, storedProgress);
+  private final StreamingServerInstance elsewhere =
+      new StreamingServerInstance(settings, clock, storedProgress);
   private Path source;
 
   @BeforeEach
@@ -187,19 +192,54 @@ class IdleDirectPlayUploadBudgetUseTest {
 
   @Test
   @DisplayName(
-      "Should announce nothing for a moved playback session when the direct play that it left here"
-          + " is idle")
-  void shouldAnnounceNothingForAMovedPlaybackSessionWhenTheDirectPlayItLeftHereIsIdle() {
+      "Should count nothing here and announce nothing when a moved direct play plays on at another"
+          + " server instance")
+  void shouldCountNothingHereAndAnnounceNothingWhenAMovedDirectPlayPlaysOnElsewhere() {
     var moved = UUID.randomUUID();
     var leftHere = playDirectPlay(server, moved);
+    server.report(leftHere, PlaybackState.PLAYING);
     playDirectPlay(elsewhere, moved);
     server.receive(elsewhere.snapshot());
     leaveIdle(leftHere);
+    // A stream session keeps its identifier when it moves, so its reports there name this one too.
+    elsewhere.reportAt(leftHere, 40, PlaybackState.PLAYING);
 
     server.reapSessions();
 
     assertThat(server.uploadBudgetUseOf(leftHere)).isEqualTo(UploadBudgetUse.SUSPENDED);
     assertThat(announcedBy(server)).isEmpty();
+  }
+
+  @Test
+  @DisplayName(
+      "Should keep counting a direct play that this server instance still sends when its player's"
+          + " reports reach another one")
+  void shouldKeepCountingADirectPlayWhenItsPlayersReportsReachAnotherServerInstance() {
+    var directPlay = playDirectPlay(server);
+    server.report(directPlay, PlaybackState.PLAYING);
+    leaveIdle(directPlay);
+    elsewhere.reportAt(directPlay, 40, PlaybackState.PLAYING);
+
+    server.reapSessions();
+
+    assertThat(server.uploadBudgetUseOf(directPlay)).isEqualTo(UploadBudgetUse.COUNTED);
+    assertThat(server.internetStreamsBitrate()).isEqualTo(5_000_000);
+    assertThat(announcedBy(server)).isEmpty();
+  }
+
+  @Test
+  @DisplayName(
+      "Should count nothing for an idle direct play when its player's report at another server"
+          + " instance repeats the position")
+  void shouldCountNothingWhenAReportAtAnotherServerInstanceRepeatsThePosition() {
+    var directPlay = playDirectPlay(server);
+    server.reportAt(directPlay, 30, PlaybackState.PLAYING);
+    leaveIdle(directPlay);
+    elsewhere.reportAt(directPlay, 30, PlaybackState.PAUSED);
+
+    server.reapSessions();
+
+    assertThat(server.uploadBudgetUseOf(directPlay)).isEqualTo(UploadBudgetUse.SUSPENDED);
   }
 
   private void setInternetUploadMegabitsPerSecond(int megabitsPerSecond) {
@@ -216,7 +256,11 @@ class IdleDirectPlayUploadBudgetUseTest {
   }
 
   private void leaveIdle(StreamSession session) {
-    session.setLastAccessedAt(clock.instant().minus(LONGER_THAN_THE_SESSION_TIMEOUT));
+    var lastHeardOf = clock.instant().minus(LONGER_THAN_THE_SESSION_TIMEOUT);
+    session.setLastAccessedAt(lastHeardOf);
+    storedProgress
+        .findBySessionId(session.getStreamSessionId())
+        .ifPresent(progress -> AuditFieldSetter.setLastModifiedOn(progress, lastHeardOf));
   }
 
   private void suspendAsIdle(StreamSession directPlay) {
