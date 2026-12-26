@@ -15,8 +15,6 @@ import static com.streamarr.server.fixtures.ClientCapabilityDeclarationFixture.d
 import static com.streamarr.server.fixtures.ClientCapabilityDeclarationFixture.directPlayDeclarationBuilder;
 import static com.streamarr.server.fixtures.ClientCapabilityDeclarationFixture.h264EntryBuilder;
 import static com.streamarr.server.fixtures.ClientCapabilityDeclarationFixture.hevcEntryBuilder;
-import static com.streamarr.server.fixtures.PlaybackLanguagePreferencesFixture.noLanguagePreferences;
-import static com.streamarr.server.fixtures.PlaybackProbeServiceFixture.playbackProbeServiceBuilder;
 import static com.streamarr.server.fixtures.ProbeFixture.directPlayableProbeBuilder;
 import static com.streamarr.server.fixtures.ProbeFixture.directPlayableProbeWithAudioIn;
 import static com.streamarr.server.fixtures.ProbeFixture.encodedSourceProbeBuilder;
@@ -36,14 +34,13 @@ import static com.streamarr.server.fixtures.StreamSessionFixture.directPlaySessi
 import static com.streamarr.server.fixtures.StreamSessionFixture.firstListedVariant;
 import static com.streamarr.server.fixtures.StreamSessionFixture.identityFor;
 import static com.streamarr.server.fixtures.StreamSessionFixture.newStreamSessionCommandBuilder;
-import static com.streamarr.server.fixtures.StreamSessionFixture.playbackRequest;
-import static com.streamarr.server.fixtures.StreamSessionServiceFixture.streamSessionServiceBuilder;
 import static com.streamarr.server.fixtures.WorkerVerifiedEncoderFixture.av1Nvenc;
 import static com.streamarr.server.fixtures.WorkerVerifiedEncoderFixture.h264Nvenc;
 import static com.streamarr.server.fixtures.WorkerVerifiedEncoderFixture.hevcNvenc;
 import static com.streamarr.server.fixtures.WorkerVerifiedEncoderFixture.libsvtav1;
 import static com.streamarr.server.fixtures.WorkerVerifiedEncoderFixture.libx264;
 import static com.streamarr.server.fixtures.WorkerVerifiedEncoderFixture.libx265;
+import static com.streamarr.server.services.streaming.streamsession.StreamSessionServiceRig.streamingProperties;
 import static com.streamarr.server.support.HlsPlaylistLines.streamUrlQuery;
 import static com.streamarr.server.support.OutcomeTestSupport.accepted;
 import static com.streamarr.server.support.OutcomeTestSupport.rejectionOf;
@@ -113,7 +110,6 @@ import com.streamarr.server.domain.streaming.StreamMeasurementSource;
 import com.streamarr.server.domain.streaming.StreamMeasurements;
 import com.streamarr.server.domain.streaming.StreamSession;
 import com.streamarr.server.domain.streaming.StreamSessionRegistration;
-import com.streamarr.server.domain.streaming.StreamSessionSubtitles;
 import com.streamarr.server.domain.streaming.StreamingOptions;
 import com.streamarr.server.domain.streaming.TranscodeFailure;
 import com.streamarr.server.domain.streaming.TranscodeHandle;
@@ -134,7 +130,6 @@ import com.streamarr.server.domain.task.KeyframePacketScanPublication;
 import com.streamarr.server.domain.task.ProbePublication;
 import com.streamarr.server.exceptions.SessionNotFoundException;
 import com.streamarr.server.exceptions.TranscodeException;
-import com.streamarr.server.fakes.CapturingEventPublisher;
 import com.streamarr.server.fakes.FakeAuthorizationService;
 import com.streamarr.server.fakes.FakeLearnedStreamEndRepository;
 import com.streamarr.server.fakes.FakeMediaFileContainerInfoRepository;
@@ -160,14 +155,10 @@ import com.streamarr.server.services.mutation.Outcome;
 import com.streamarr.server.services.serversettings.ServerSettingsService;
 import com.streamarr.server.services.streaming.CreateStreamSessionCommand;
 import com.streamarr.server.services.streaming.CreateStreamSessionRejection;
-import com.streamarr.server.services.streaming.PlaybackLanguagePreferences;
 import com.streamarr.server.services.streaming.PlaybackSessionClose;
-import com.streamarr.server.services.streaming.RuntimeStreamSessionRegistry;
 import com.streamarr.server.services.streaming.VariantRequirements;
 import com.streamarr.server.services.streaming.WorkerVerifiedCodecFamilies;
-import com.streamarr.server.services.streaming.decision.QualityLadderService;
 import com.streamarr.server.services.streaming.decision.SoftwareContinuation;
-import com.streamarr.server.services.streaming.decision.TranscodeDecisionService;
 import com.streamarr.server.services.streaming.decision.WorkerVideoCopySupport;
 import com.streamarr.server.services.streaming.delivery.SegmentDelivery;
 import com.streamarr.server.services.streaming.delivery.SegmentDeliveryCoordinator;
@@ -186,7 +177,6 @@ import com.streamarr.server.services.streaming.playbacksession.StartPlaybackSess
 import com.streamarr.server.services.streaming.playbacksession.SwitchPlaybackAudioTrackCommand;
 import com.streamarr.server.services.streaming.playbacksession.SwitchedTrack;
 import com.streamarr.server.services.streaming.playlist.HlsPlaylistService;
-import com.streamarr.server.services.streaming.subtitle.SessionMediaChooser;
 import com.streamarr.server.support.BoundedTask;
 import io.micrometer.core.instrument.Counter;
 import io.micrometer.core.instrument.Gauge;
@@ -223,7 +213,6 @@ import java.util.stream.LongStream;
 import java.util.stream.Stream;
 import lombok.Builder;
 import org.junit.jupiter.api.AfterEach;
-import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Named;
 import org.junit.jupiter.api.Nested;
@@ -256,25 +245,25 @@ class StreamSessionServiceTest {
   private static final ExecutionTargetId H264_WORKER = new ExecutionTargetId("h264-worker");
   private static final ExecutionTargetId NVENC_WORKER = new ExecutionTargetId("nvenc-worker");
 
-  private FakeMediaFileRepository mediaFileRepository;
-  private FakeTranscodeExecutor transcodeExecutor;
-  private FakeSegmentStore segmentStore;
-  private FakeMediaFileContainerInfoRepository probeResults;
-  private CapturingEventPublisher probeEvents;
-  private FakeLearnedStreamEndRepository learnedStreamEnds;
-  private FakePlaybackAuthorityGate authorityGate;
-  private FakeRuntimeStreamSessionRegistry runtimeRegistry;
-  private StreamSessionService service;
-  private SegmentDeliveryCoordinator coordinator;
-  private ProducerLifecycleService producerLifecycle;
-  private JobAttemptPauser jobAttemptPauser;
-  private ServerUploadBudget uploadBudget;
-  private SimpleMeterRegistry meters;
-  private PlaybackLanguagePreferences languagePreferences = noLanguagePreferences();
   private MutexFactory<StreamSessionRegistration> sessionMutex = new MutexFactory<>();
+  private StreamSessionServiceRig rig =
+      StreamSessionServiceRig.builder().sessionMutex(sessionMutex).build();
+  private final FakeMediaFileRepository mediaFileRepository = rig.mediaFiles();
+  private final FakeTranscodeExecutor transcodeExecutor = rig.transcodeExecutor();
+  private FakeSegmentStore segmentStore = rig.segmentStore();
+  private final FakeMediaFileContainerInfoRepository probeResults = rig.probeResults();
+  private final FakeLearnedStreamEndRepository learnedStreamEnds = rig.learnedStreamEnds();
+  private final FakePlaybackAuthorityGate authorityGate = rig.authorityGate();
+  private final ServerSettingsService serverSettings = rig.serverSettings();
+  private final SimpleMeterRegistry meters = rig.meters();
+  private FakeRuntimeStreamSessionRegistry runtimeRegistry = rig.runtimeRegistry();
+  private StreamSessionService service = rig.service();
+  private SegmentDeliveryCoordinator coordinator = rig.coordinator();
+  private ProducerLifecycleService producerLifecycle = rig.producerLifecycle();
+  private JobAttemptPauser jobAttemptPauser = rig.jobAttemptPauser();
+  private ServerUploadBudget uploadBudget = rig.uploadBudget();
   private final AuthenticatedIdentity serverAdmin =
       AuthenticatedIdentityFixture.accountScopedBuilder().build();
-  private ServerSettingsService serverSettings;
   private final List<HeldSwitch> heldSwitches = new ArrayList<>();
 
   @Test
@@ -3649,25 +3638,6 @@ class StreamSessionServiceTest {
     }
   }
 
-  @BeforeEach
-  void setUp() {
-    mediaFileRepository = new FakeMediaFileRepository();
-    transcodeExecutor = new FakeTranscodeExecutor();
-    segmentStore = new FakeSegmentStore();
-    probeResults = new FakeMediaFileContainerInfoRepository();
-    probeResults.setDefaultProbe(
-        defaultProbeBuilder().framerate(OptionalDouble.of(23.976)).build());
-    probeEvents = new CapturingEventPublisher();
-    learnedStreamEnds = new FakeLearnedStreamEndRepository(probeResults);
-    authorityGate = new FakePlaybackAuthorityGate();
-    runtimeRegistry = new FakeRuntimeStreamSessionRegistry();
-    meters = new SimpleMeterRegistry();
-    serverSettings =
-        new ServerSettingsService(
-            new FakeAuthorizationService(serverAdmin), new FakeServerSettingsRepository(), _ -> {});
-    service = serviceWith(transcodeExecutor, runtimeRegistry);
-  }
-
   // Runs after a failed test too. A switch that cannot finish does not keep the next one held.
   @AfterEach
   void finishTheHeldSwitches() {
@@ -3676,72 +3646,25 @@ class StreamSessionServiceTest {
             held -> softly.assertThatCode(held::finish).doesNotThrowAnyException()));
   }
 
-  private static StreamingProperties streamingProperties() {
-    return StreamingProperties.builder()
-        .targetSegmentDuration(Duration.ofSeconds(6))
-        .sessionTimeout(Duration.ofSeconds(60))
-        .build();
-  }
-
+  // From then on, the methods that call the rig use the second service.
   private StreamSessionService serviceWith(
-      FakeTranscodeExecutor executor, RuntimeStreamSessionRegistry registry) {
-    var properties = streamingProperties();
-    var rig =
-        StreamingRigFixture.streamingRigBuilder()
+      FakeTranscodeExecutor executor, FakeRuntimeStreamSessionRegistry registry) {
+    rig =
+        rig.toBuilder()
             .transcodeExecutor(executor)
             .segmentStore(segmentStore)
-            .properties(properties)
             .runtimeRegistry(registry)
-            .heldRequests(executor.heldSegmentRequests())
             .sessionMutex(sessionMutex)
             .build();
     coordinator = rig.coordinator();
-    producerLifecycle = rig.lifecycle();
+    producerLifecycle = rig.producerLifecycle();
     jobAttemptPauser = rig.jobAttemptPauser();
-    uploadBudget =
-        ServerUploadBudget.builder()
-            .serverSettings(serverSettings)
-            .runtimeRegistry(registry)
-            .producerLifecycle(rig.lifecycle())
-            .otherInstances(Map::of)
-            .properties(properties)
-            .meterRegistry(meters)
-            .build();
-    return streamSessionServiceBuilder()
-        .uploadBudget(uploadBudget)
-        .mediaFileRepository(mediaFileRepository)
-        .connectedWorkers(executor)
-        .segmentStore(segmentStore)
-        .playbackProbeService(
-            playbackProbeServiceBuilder(probeResults)
-                .eventPublisher(probeEvents)
-                .learnedStreamEnds(learnedStreamEnds)
-                .build())
-        .transcodeDecisionService(new TranscodeDecisionService(properties, meters))
-        .qualityLadderService(new QualityLadderService())
-        .properties(properties)
-        .authorityGate(authorityGate)
-        .runtimeRegistry(registry)
-        .producerLifecycle(producerLifecycle)
-        .deliveryCoordinator(rig.coordinator())
-        .unservedSegments(rig.unservedSegments())
-        .meterRegistry(meters)
-        .serverSettings(serverSettings)
-        .sessionMedia(
-            new SessionMediaChooser(
-                (profileId, file) -> languagePreferences.languagePreferenceFor(profileId, file),
-                (_, _) -> StreamSessionSubtitles.none()))
-        .build();
+    uploadBudget = rig.uploadBudget();
+    return rig.service();
   }
 
   private double capacityRefusals(String cause) {
-    var counter =
-        meters.find("streamarr.streaming.capacity_refusals").tag("cause", cause).counter();
-    if (counter == null) {
-      return 0;
-    }
-
-    return counter.count();
+    return rig.capacityRefusals(cause);
   }
 
   private double missingEncoderSessions(String codecFamily) {
@@ -5466,34 +5389,20 @@ class StreamSessionServiceTest {
   }
 
   private MediaFile seedMediaFile() {
-    var file =
-        MediaFile.builder()
-            .filepathUri("file:///media/movies/test.mkv")
-            .filename("test.mkv")
-            .status(MediaFileStatus.MATCHED)
-            .size(1_000_000L)
-            .build();
-    return mediaFileRepository.save(file);
+    return rig.seedMediaFile();
   }
 
   private StreamSession createSession(UUID mediaFileId, UUID profileId, StreamingOptions options) {
-    return accepted(
-        service.createSession(createStreamSessionCommand(mediaFileId, profileId, options)));
+    return rig.createSession(mediaFileId, profileId, options);
   }
 
   private StreamSession createSession(UUID mediaFileId, ClientCapabilityDeclaration declaration) {
-    return accepted(
-        service.createSession(
-            createStreamSessionCommandBuilder(mediaFileId, UUID.randomUUID())
-                .capabilityDeclaration(declaration)
-                .build()));
+    return rig.createSession(mediaFileId, declaration);
   }
 
   private CreateStreamSessionCommand createCommandDeclaring(
       ClientCapabilityDeclaration declaration) {
-    return createStreamSessionCommandBuilder(seedMediaFile().getId(), UUID.randomUUID())
-        .capabilityDeclaration(declaration)
-        .build();
+    return rig.createCommandDeclaring(declaration);
   }
 
   // A 29.97 fps H.264 outcome that meets the copy rule apart from its field order.
@@ -5517,7 +5426,7 @@ class StreamSessionServiceTest {
   }
 
   private Optional<StreamSession> accessSession(StreamSession session) {
-    return service.accessSession(playbackRequest(session)).granted();
+    return rig.accessSession(session);
   }
 
   @Test
