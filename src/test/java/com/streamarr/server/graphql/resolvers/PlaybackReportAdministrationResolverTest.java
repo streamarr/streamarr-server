@@ -308,6 +308,20 @@ class PlaybackReportAdministrationResolverTest {
   }
 
   @Test
+  @DisplayName("Should give the edges ascending order keys when the list is newest first")
+  void shouldGiveTheEdgesAscendingOrderKeysWhenTheListIsNewestFirst() {
+    shareFor(UUID.randomUUID(), SHARED_AT.minusSeconds(1));
+    shareFor(UUID.randomUUID(), SHARED_AT);
+    shareFor(UUID.randomUUID(), SHARED_AT.minusSeconds(2));
+
+    var page = execute("query { playbackReports(first: 3) { edges { orderKey } } }");
+
+    assertThat(page.path("edges").valueStream().map(edge -> edge.path("orderKey").asString()))
+        .hasSize(3)
+        .isSorted();
+  }
+
+  @Test
   @DisplayName("Should continue the list from a cursor when a page holds a part of the reports")
   void shouldContinueTheListFromACursorWhenAPageHoldsAPartOfTheReports() {
     var newest = shareFor(UUID.randomUUID(), SHARED_AT);

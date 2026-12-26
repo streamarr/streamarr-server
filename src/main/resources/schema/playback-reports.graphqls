@@ -212,9 +212,10 @@ type PlaybackReportConnection {
     pageInfo: PageInfo!
 }
 
-type PlaybackReportEdge {
+type PlaybackReportEdge implements OrderedEdge {
     node: PlaybackReport!
     cursor: String!
+    orderKey: String!
 }
 
 input SharePlaybackReportInput {

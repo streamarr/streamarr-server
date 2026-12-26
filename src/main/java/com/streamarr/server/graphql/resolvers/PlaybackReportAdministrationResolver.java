@@ -21,6 +21,7 @@ import com.streamarr.server.services.pagination.ListIdentity;
 import com.streamarr.server.services.pagination.PaginationService;
 import com.streamarr.server.services.pagination.ServerScope;
 import com.streamarr.server.services.playbackreport.PlaybackReportAdministrationService;
+import com.streamarr.server.services.playbackreport.PlaybackReportList;
 import graphql.relay.Connection;
 import graphql.schema.DataFetchingEnvironment;
 import java.util.Optional;
@@ -52,7 +53,8 @@ public class PlaybackReportAdministrationResolver {
     var page =
         playbackReportAdministration.playbackReports(
             authorizationService.currentIdentity(), request);
-    return relayConnectionAdapter.toConnection(page, PLAYBACK_REPORTS, PlaybackReportDto::from);
+    return relayConnectionAdapter.toKeyedConnection(
+        page.map(PlaybackReportDto::from), PLAYBACK_REPORTS, PlaybackReportList.NEWEST_FIRST);
   }
 
   @DgsQuery
