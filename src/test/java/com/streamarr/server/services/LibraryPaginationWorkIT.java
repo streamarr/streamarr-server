@@ -47,7 +47,7 @@ class LibraryPaginationWorkIT extends AbstractIntegrationTest {
 
   private static final int ITEMS = 1_000;
   private static final int ANCHOR_RANK = 500;
-  private static final int COMPARED_RANKS = 49;
+  private static final int PAGE_SIZE = 50;
   private static final LocalDate FIRST_RELEASE = LocalDate.of(2000, 1, 1);
 
   @Autowired private LibraryRepository libraries;
@@ -133,8 +133,7 @@ class LibraryPaginationWorkIT extends AbstractIntegrationTest {
                     var page =
                         service.getMoviesWithFilter(
                             new VisibleItems(filter, visibility),
-                            rowsAfter(50, new Row<>(anchor, positionOf(anchor, sort))));
-                    assertThat(page.rows()).hasSize(50);
+                            rowsAfter(PAGE_SIZE, new Row<>(anchor, positionOf(anchor, sort))));
                     assertThat(ranksOf(page.rows()))
                         .isEqualTo(ranksAfterTheAnchor(sort, direction, visibility));
                     assertThat(page.hasNextPage()).isTrue();
@@ -150,12 +149,9 @@ class LibraryPaginationWorkIT extends AbstractIntegrationTest {
     }
   }
 
-  // The generated item of the anchor's rank can stand on either side of it, so neither list has it.
   private static List<Integer> ranksOf(List<Row<Movie>> page) {
     return page.stream()
         .map(row -> Integer.parseInt(row.item().getTitleSort().substring("title".length())))
-        .filter(rank -> rank != ANCHOR_RANK)
-        .limit(COMPARED_RANKS)
         .toList();
   }
 
@@ -165,7 +161,7 @@ class LibraryPaginationWorkIT extends AbstractIntegrationTest {
     return IntStream.iterate(ANCHOR_RANK + step, rank -> rank + step)
         .filter(rank -> sort == OrderMediaBy.TITLE || rank % 10 != 0)
         .filter(rank -> visibility instanceof Unrestricted || rank / 10 % 2 != 0)
-        .limit(COMPARED_RANKS)
+        .limit(PAGE_SIZE)
         .boxed()
         .toList();
   }
@@ -177,19 +173,20 @@ class LibraryPaginationWorkIT extends AbstractIntegrationTest {
     return (kept + removed) * node.path("Actual Loops").asDouble();
   }
 
-  // Item n has title "title" + n, released n days after FIRST_RELEASE and n minutes long. Every
-  // tenth item has no release date or runtime, so the list places items without a value. Half of
-  // the items are rated R.
+  // Item n has title "title" + n, released n days after FIRST_RELEASE and n minutes long. The
+  // anchor is one of them. Every tenth other item has no release date or runtime, so the list
+  // places items without a value. Half of them are rated R.
   private void seedItemsLike(Movie anchor) {
     jdbc.update(
         """
         INSERT INTO base_collectable
         SELECT (jsonb_populate_record(NULL::base_collectable, to_jsonb(seed) ||
           jsonb_build_object('id', gen_random_uuid(), 'title_sort', 'title' || lpad(n::text, 6, '0')))).*
-        FROM base_collectable seed CROSS JOIN generate_series(1, ?) n WHERE seed.id = ?
+        FROM base_collectable seed CROSS JOIN generate_series(1, ?) n WHERE seed.id = ? AND n <> ?
         """,
         ITEMS,
-        anchor.getId());
+        anchor.getId(),
+        ANCHOR_RANK);
     jdbc.update(
         """
         INSERT INTO movie
