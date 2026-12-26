@@ -165,6 +165,48 @@ public class ServerSettingsRecord extends UpdatableRecordImpl<ServerSettingsReco
         return (Integer) get(9);
     }
 
+    /**
+     * Setter for <code>public.server_settings.share_code_lifetime_hours</code>.
+     */
+    public void setShareCodeLifetimeHours(Integer value) {
+        set(10, value);
+    }
+
+    /**
+     * Getter for <code>public.server_settings.share_code_lifetime_hours</code>.
+     */
+    public Integer getShareCodeLifetimeHours() {
+        return (Integer) get(10);
+    }
+
+    /**
+     * Setter for <code>public.server_settings.invitation_lifetime_hours</code>.
+     */
+    public void setInvitationLifetimeHours(Integer value) {
+        set(11, value);
+    }
+
+    /**
+     * Getter for <code>public.server_settings.invitation_lifetime_hours</code>.
+     */
+    public Integer getInvitationLifetimeHours() {
+        return (Integer) get(11);
+    }
+
+    /**
+     * Setter for <code>public.server_settings.share_code_limit</code>.
+     */
+    public void setShareCodeLimit(Integer value) {
+        set(12, value);
+    }
+
+    /**
+     * Getter for <code>public.server_settings.share_code_limit</code>.
+     */
+    public Integer getShareCodeLimit() {
+        return (Integer) get(12);
+    }
+
     // -------------------------------------------------------------------------
     // Primary key information
     // -------------------------------------------------------------------------
@@ -188,7 +230,7 @@ public class ServerSettingsRecord extends UpdatableRecordImpl<ServerSettingsReco
     /**
      * Create a detached, initialised ServerSettingsRecord
      */
-    public ServerSettingsRecord(UUID id, OffsetDateTime createdOn, UUID createdBy, OffsetDateTime lastModifiedOn, UUID lastModifiedBy, Boolean singleton, String encoderPreset, Integer idleSegmentRetentionMinutes, UUID unknownEmailLoginKey, Integer notificationRetentionDays) {
+    public ServerSettingsRecord(UUID id, OffsetDateTime createdOn, UUID createdBy, OffsetDateTime lastModifiedOn, UUID lastModifiedBy, Boolean singleton, String encoderPreset, Integer idleSegmentRetentionMinutes, UUID unknownEmailLoginKey, Integer notificationRetentionDays, Integer shareCodeLifetimeHours, Integer invitationLifetimeHours, Integer shareCodeLimit) {
         super(ServerSettings.SERVER_SETTINGS);
 
         setId(id);
@@ -201,6 +243,9 @@ public class ServerSettingsRecord extends UpdatableRecordImpl<ServerSettingsReco
         setIdleSegmentRetentionMinutes(idleSegmentRetentionMinutes);
         setUnknownEmailLoginKey(unknownEmailLoginKey);
         setNotificationRetentionDays(notificationRetentionDays);
+        setShareCodeLifetimeHours(shareCodeLifetimeHours);
+        setInvitationLifetimeHours(invitationLifetimeHours);
+        setShareCodeLimit(shareCodeLimit);
         resetTouchedOnNotNull();
     }
 }
