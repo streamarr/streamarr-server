@@ -73,6 +73,8 @@ class StreamSessionOnFullWorkersTest {
   private static final ExecutionTargetId HEVC_WORKER = new ExecutionTargetId("hevc-worker");
   private static final ExecutionTargetId PQ_WORKER = new ExecutionTargetId("pq-worker");
   private static final ExecutionTargetId SOFTWARE_WORKER = new ExecutionTargetId("software-worker");
+  private static final ExecutionTargetId RENDITION_WORKER =
+      new ExecutionTargetId("rendition-worker");
 
   private final StreamSessionServiceRig rig = StreamSessionServiceRig.builder().build();
   private final StreamSessionService service = rig.service();
@@ -405,6 +407,31 @@ class StreamSessionOnFullWorkersTest {
     assertStartedWithoutMakingRoom(session, SOFTWARE_WORKER);
   }
 
+  // Between two 8-bit SDR encodes that both keep up, ADR 0009 prefers H.264 to software AV1.
+  @Test
+  @DisplayName(
+      "Should encode H.264 on the other free worker when the AV1 worker that was full at its start"
+          + " looks free again")
+  void shouldEncodeH264OnTheOtherFreeWorkerWhenTheAv1WorkerLooksFreeAgain() {
+    connectWithOnePlace(PQ_WORKER, writingPq(av1Nvenc()));
+    connectWithOnePlace(AV1_WORKER, av1Nvenc());
+    connectWithOnePlace(SOFTWARE_WORKER, libsvtav1(), libx264());
+    probeResults.setDefaultProbe(hdr10HevcProbe());
+    transcodeExecutor.runBeforeNextSlotCount(() -> {
+      transcodeExecutor.limitJobSlots(PQ_WORKER, 0);
+      transcodeExecutor.runBeforeNextStart(() -> {
+        transcodeExecutor.limitJobSlots(AV1_WORKER, 0);
+        transcodeExecutor.duringNextStreamSessionEnd(
+            () -> transcodeExecutor.limitJobSlots(AV1_WORKER, 1));
+      });
+    });
+
+    var session = create(commandDeclaring(av1InPqAndH264Declaration()));
+
+    assertThat(session.getTranscodeDecision().videoCodecFamily()).isEqualTo("h264");
+    assertStartedWithoutMakingRoom(session, SOFTWARE_WORKER);
+  }
+
   // ADR 0009 prefers H.264 to software AV1, but the free H.264 worker delivers no audio renditions.
   @ParameterizedTest(name = "makes room: {0}")
   @ValueSource(booleans = {false, true})
@@ -493,6 +520,57 @@ class StreamSessionOnFullWorkersTest {
         fillBeforeEachStartAndFreeBeforeTheNextLook(worker);
       });
     });
+  }
+
+  @ParameterizedTest(name = "makes room: {0}")
+  @ValueSource(booleans = {false, true})
+  @DisplayName(
+      "Should start on the worker that has just become free when the server has ruled out the same"
+          + " encoder on a worker without audio renditions")
+  void shouldStartOnTheWorkerThatHasJustBecomeFreeWhenItsEncoderWasRuledOutOnAnotherWorker(
+      boolean makesRoom) {
+    connectTwoFreeWorkersWithoutAudioRenditions();
+    if (makesRoom) {
+      transcodeExecutor.makeRoomOn(PQ_WORKER, H264_WORKER, SOFTWARE_WORKER, RENDITION_WORKER);
+    }
+
+    afterTheServerRuledOutAnEncoder(() -> transcodeExecutor.limitJobSlots(RENDITION_WORKER, 1));
+
+    var session = create(commandDeclaring(av1InPqAndH264Declaration()));
+
+    assertThat(session.getTranscodeDecision().audioRenditionStreamIndexes()).containsExactly(1, 2);
+    assertStartedWithoutMakingRoom(session, RENDITION_WORKER);
+  }
+
+  @Test
+  @DisplayName(
+      "Should refuse the stream session for lack of capacity when an encoder that the server ruled"
+          + " out on one worker looks free on another but is full at each start")
+  void shouldRefuseForLackOfCapacityWhenARuledOutEncoderIsFullAtEachStartOnAnotherWorker() {
+    connectTwoFreeWorkersWithoutAudioRenditions();
+    afterTheServerRuledOutAnEncoder(() -> {
+      transcodeExecutor.limitJobSlots(RENDITION_WORKER, 1);
+      fillBeforeEachStartAndFreeBeforeTheNextLook(RENDITION_WORKER);
+    });
+
+    assertRefusedForLackOfCapacity(commandDeclaring(av1InPqAndH264Declaration()));
+  }
+
+  // The full worker has the same encoder as one of the free workers, and delivers the renditions.
+  private void connectTwoFreeWorkersWithoutAudioRenditions() {
+    connectWithOnePlace(PQ_WORKER, writingPq(av1Nvenc()));
+    connectWithOnePlace(H264_WORKER, h264Nvenc());
+    connectWithOnePlace(SOFTWARE_WORKER, libx264());
+    connectFull(RENDITION_WORKER, h264Nvenc());
+    transcodeExecutor.setDeliversAudioRenditions(true);
+    transcodeExecutor.refuseAudioRenditions(H264_WORKER);
+    transcodeExecutor.refuseAudioRenditions(SOFTWARE_WORKER);
+    probeResults.setDefaultProbe(inEnglishAndFrench(hdr10HevcProbe()));
+  }
+
+  private void afterTheServerRuledOutAnEncoder(Runnable change) {
+    afterTheServerLookedForFreeEncoders(
+        () -> transcodeExecutor.runBeforeNextDecisionEncoderRead(change));
   }
 
   private void connectAFullWorkerThatEncodesInSoftware(boolean makesRoom) {

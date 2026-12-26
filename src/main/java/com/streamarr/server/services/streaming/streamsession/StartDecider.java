@@ -252,12 +252,15 @@ final class StartDecider {
   // viewer can still be free, so the server tries each free encoder before it asks for room.
   private StartDecision startElsewhere(
       TranscodeDecisionRequest request, Supplier<StartDecision> refusal) {
-    return startOnAFreeWorker(new RoomRequest(request, List.of(), refusal), List.of());
+    return startOnAFreeWorker(new RoomRequest(request, List.of(), refusal), List.of(), List.of());
   }
 
-  // Each round adds an encoder that was not among the tried ones, so the rounds end.
-  private StartDecision startOnAFreeWorker(RoomRequest room, List<WorkerVerifiedEncoder> tried) {
-    var free = connectedWorkers.encoders(FREE_NOW).without(tried);
+  // A planned encoder found no place at its start. An unusable one had no free worker that could
+  // run the job, but such a worker can still become free. Each round adds a new encoder to one of
+  // the two lists, so the rounds end.
+  private StartDecision startOnAFreeWorker(
+      RoomRequest room, List<WorkerVerifiedEncoder> planned, List<WorkerVerifiedEncoder> unusable) {
+    var free = connectedWorkers.encoders(FREE_NOW).without(planned).without(unusable);
     var request = withEncoders(room.request(), free);
     var admission =
         transcodeDecisionService
@@ -269,17 +272,16 @@ final class StartDecider {
 
     var decision = admission.get().decision();
     var encoder =
-        connectedWorkers.encoders(FREE_NOW, decision).without(tried).preferredFor(decision);
+        connectedWorkers.encoders(FREE_NOW, decision).without(planned).preferredFor(decision);
     if (encoder.isEmpty()) {
-      // No free worker can run the job on the encoder that the decision was made for.
       return free.preferredFor(decision)
-          .map(unusable -> startOnAFreeWorker(room, with(tried, unusable)))
+          .map(another -> startOnAFreeWorker(room, planned, with(unusable, another)))
           .orElseGet(() -> askForRoom(room));
     }
 
     return hls(room.request(), admission.get())
         .variantEncoders(everyVariantOn(encoder.get(), admission.get()))
-        .whenNoWorkerHasRoom(() -> startOnAFreeWorker(room, with(tried, encoder.get())))
+        .whenNoWorkerHasRoom(() -> startOnAFreeWorker(room, with(planned, encoder.get()), unusable))
         .build();
   }
 
