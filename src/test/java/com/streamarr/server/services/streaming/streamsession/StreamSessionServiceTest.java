@@ -8113,7 +8113,8 @@ class StreamSessionServiceTest {
 
   // The refused start holds its mutex to register and again to dispatch. The restart comes after
   // the
-  // second time, just before the refused start removes its own stream session.
+  // second time, just before the refused start removes its own stream session. No encoder is free
+  // then, so the server plans no other start.
   @Test
   @DisplayName(
       "Should keep the restarted stream session when the start before it is refused for lack of"
@@ -8125,8 +8126,11 @@ class StreamSessionServiceTest {
     var onNextRegistration = new AtomicReference<Consumer<StreamSession>>();
     onNextRegistration.set(session -> {
       transcodeExecutor.limitJobSlots(0);
-      mutexes.afterThisThreadsNextUnlock(
-          () -> mutexes.afterThisThreadsNextUnlock(() -> restarted.set(restart(session))));
+      mutexes.afterThisThreadsNextUnlock(() ->
+          mutexes.afterThisThreadsNextUnlock(() -> {
+            restarted.set(restart(session));
+            transcodeExecutor.setEncodeSlots(Map.of("h264", 0));
+          }));
     });
     var registry =
         new FakeRuntimeStreamSessionRegistry() {

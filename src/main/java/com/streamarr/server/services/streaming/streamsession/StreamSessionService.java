@@ -193,7 +193,10 @@ public class StreamSessionService implements StreamingService {
     // alone.
     producerLifecycle.register(session);
     try {
-      session = starting.firstStart().start(session);
+      session =
+          plan.asksFullWorkers()
+              ? starting.firstStart().start(session)
+              : producerLifecycle.startFirstListedVariant(session);
     } catch (NoFreeJobSlotException _) {
       discardRefusedStartup(registration);
       return Optional.empty();

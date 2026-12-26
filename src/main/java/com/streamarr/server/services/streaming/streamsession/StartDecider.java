@@ -163,13 +163,12 @@ final class StartDecider {
             .or(() -> encodeCandidateAtOrPastMediaEnd(command, request));
     return candidate
         .map(decision -> decideWith(command, request, decision))
-        .orElseGet(() -> askForRoomOrRefuseTheFormat(request));
-  }
-
-  private StartDecision askForRoomOrRefuseTheFormat(TranscodeDecisionRequest request) {
-    return askForRoom(
-        new RoomRequest(
-            request, List.of(), () -> new StartDecision.Refused(unavailableVideoFormat(request))));
+        .orElseGet(() ->
+            askForRoom(
+                new RoomRequest(
+                    request,
+                    List.of(),
+                    () -> new StartDecision.Refused(unavailableVideoFormat(request)))));
   }
 
   // The encoders whose workers were asked to make room, and the answer when none is left to ask.
@@ -213,6 +212,7 @@ final class StartDecider {
         .map(encoder ->
             hls(room.request(), admission)
                 .variantEncoders(everyVariantOn(encoder, admission))
+                .asksFullWorkers(true)
                 .whenNoWorkerHasRoom(() -> askForRoom(room.havingAsked(encoder)))
                 .build());
   }
@@ -241,9 +241,32 @@ final class StartDecider {
     Supplier<StartDecision> refused =
         () -> new StartDecision.Refused(refuseForLackOfCapacity(refusal.get()));
     // No worker can run a copy that finds no place, whatever stops there.
-    return admission.variants().isEmpty()
-        ? refused.get()
-        : askForRoom(new RoomRequest(request, List.of(), refused));
+    return admission.variants().isEmpty() ? refused.get() : startElsewhere(request, refused);
+  }
+
+  // The chosen encoder lost its last place before the start. Another worker that can encode for the
+  // viewer can still be free, so the server looks once more before it asks full workers for room.
+  private StartDecision startElsewhere(
+      TranscodeDecisionRequest request, Supplier<StartDecision> refusal) {
+    var room = new RoomRequest(request, List.of(), refusal);
+    var freeNow = withEncoders(request, connectedWorkers.encoders(FREE_NOW));
+    return transcodeDecisionService
+        .preview(freeNow)
+        .flatMap(decision -> playableAdmission(freeNow, decision))
+        .flatMap(admission -> planOnAFreeWorker(room, admission))
+        .orElseGet(() -> askForRoom(room));
+  }
+
+  private Optional<StartDecision> planOnAFreeWorker(RoomRequest room, Admission admission) {
+    var decision = admission.decision();
+    return connectedWorkers
+        .encoders(FREE_NOW, decision)
+        .preferredFor(decision)
+        .map(encoder ->
+            hls(room.request(), admission)
+                .variantEncoders(everyVariantOn(encoder, admission))
+                .whenNoWorkerHasRoom(() -> askForRoom(room))
+                .build());
   }
 
   private StartDecision plan(
@@ -253,18 +276,22 @@ final class StartDecider {
         () ->
             new StartDecision.Refused(refuseForLackOfCapacity(CapacityRefusal.NO_FREE_WORKER_SLOT));
     if (admission.variants().isEmpty()) {
-      return hls(request, admission).variantEncoders(Map.of()).whenNoWorkerHasRoom(refusal).build();
+      return hls(request, admission)
+          .variantEncoders(Map.of())
+          .asksFullWorkers(true)
+          .whenNoWorkerHasRoom(refusal)
+          .build();
     }
 
     var encoder = chooseEncoder(command, request, admission.decision());
     if (encoder.isEmpty()) {
-      return askForRoomOrRefuseTheFormat(request);
+      return startElsewhere(
+          request, () -> new StartDecision.Refused(unavailableVideoFormat(request)));
     }
 
     return hls(request, admission)
         .variantEncoders(everyVariantOn(encoder.get(), admission))
-        .whenNoWorkerHasRoom(
-            () -> askForRoom(new RoomRequest(request, List.of(encoder.get()), refusal)))
+        .whenNoWorkerHasRoom(() -> startElsewhere(request, refusal))
         .build();
   }
 

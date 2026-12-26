@@ -27,8 +27,10 @@ import com.streamarr.server.domain.streaming.DolbyVision;
 import com.streamarr.server.domain.streaming.EncodeCodecProfile;
 import com.streamarr.server.domain.streaming.EncodeFormat;
 import com.streamarr.server.domain.streaming.ExecutionTargetId;
+import com.streamarr.server.domain.streaming.PreemptionPolicy;
 import com.streamarr.server.domain.streaming.Presence;
 import com.streamarr.server.domain.streaming.StreamSession;
+import com.streamarr.server.domain.streaming.TranscodeRequest;
 import com.streamarr.server.domain.streaming.VideoCodecProfile;
 import com.streamarr.server.domain.streaming.VideoCodecProfileCapability;
 import com.streamarr.server.domain.streaming.VideoDynamicRange;
@@ -51,10 +53,14 @@ import java.util.Optional;
 import java.util.OptionalDouble;
 import java.util.Set;
 import java.util.UUID;
+import java.util.function.BiConsumer;
 import java.util.stream.Stream;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.EnumSource;
+import org.junit.jupiter.params.provider.ValueSource;
 
 @Tag("UnitTest")
 @DisplayName("Stream Session On Full Workers Tests")
@@ -150,17 +156,7 @@ class StreamSessionOnFullWorkersTest {
     transcodeExecutor.makeRoomOn(H264_WORKER);
     probeResults.setDefaultProbe(hdr10HevcProbe());
 
-    var session =
-        create(
-            commandDeclaring(
-                defaultDeclarationBuilder()
-                    .video(
-                        List.of(
-                            av1EntryBuilder()
-                                .compatibleBases(List.of(CompatibleBase.SDR, CompatibleBase.PQ))
-                                .build(),
-                            h264EntryBuilder().build()))
-                    .build()));
+    var session = create(commandDeclaring(av1InPqAndH264Declaration()));
 
     assertThat(session.getTranscodeDecision().videoCodecFamily()).isEqualTo("h264");
     assertThat(workerOf(session)).contains(H264_WORKER);
@@ -315,6 +311,104 @@ class StreamSessionOnFullWorkersTest {
     assertThat(workerOf(session)).contains(AV1_WORKER);
   }
 
+  private enum LastPlaceTaken {
+    BEFORE_THE_FREE_PLACES_ARE_COUNTED(FakeTranscodeExecutor::runBeforeNextSlotCount),
+    BEFORE_THE_ENCODER_IS_CHOSEN(FakeTranscodeExecutor::runBeforeNextDecisionEncoderRead),
+    BEFORE_THE_JOB_ATTEMPT_STARTS(FakeTranscodeExecutor::runBeforeNextStart);
+
+    private final BiConsumer<FakeTranscodeExecutor, Runnable> steer;
+
+    LastPlaceTaken(BiConsumer<FakeTranscodeExecutor, Runnable> steer) {
+      this.steer = steer;
+    }
+  }
+
+  @ParameterizedTest(name = "{0}")
+  @EnumSource(LastPlaceTaken.class)
+  @DisplayName(
+      "Should start on the free worker when another viewer takes the last place of the preferred"
+          + " worker")
+  void shouldStartOnTheFreeWorkerWhenAnotherViewerTakesTheLastPlaceOfThePreferredWorker(
+      LastPlaceTaken moment) {
+    connectWithOnePlace(AV1_WORKER, av1Nvenc());
+    connectWithOnePlace(H264_WORKER, libx264());
+    probeResults.setDefaultProbe(encodedSourceProbeBuilder().build());
+    moment.steer.accept(transcodeExecutor, () -> transcodeExecutor.limitJobSlots(AV1_WORKER, 0));
+
+    var session = create(commandDeclaring(av1AndH264Declaration()));
+
+    assertThat(session.getTranscodeDecision().videoCodecFamily()).isEqualTo("h264");
+    assertThat(workerOf(session)).contains(H264_WORKER);
+  }
+
+  @ParameterizedTest(name = "{0}")
+  @EnumSource(LastPlaceTaken.class)
+  @DisplayName(
+      "Should let no worker stop a left variant when another viewer takes the last place of the"
+          + " preferred worker and another worker is free")
+  void shouldLetNoWorkerStopALeftVariantWhenTheLastPlaceIsTakenAndAnotherWorkerIsFree(
+      LastPlaceTaken moment) {
+    connectWithOnePlace(AV1_WORKER, av1Nvenc());
+    connectWithOnePlace(H264_WORKER, libx264());
+    transcodeExecutor.makeRoomOn(AV1_WORKER, H264_WORKER);
+    probeResults.setDefaultProbe(encodedSourceProbeBuilder().build());
+    moment.steer.accept(transcodeExecutor, () -> transcodeExecutor.limitJobSlots(AV1_WORKER, 0));
+
+    var session = create(commandDeclaring(av1AndH264Declaration()));
+
+    assertThat(workerOf(session)).contains(H264_WORKER);
+    assertThat(transcodeExecutor.getStartedRequests())
+        .extracting(TranscodeRequest::preemptionPolicy)
+        .containsExactly(PreemptionPolicy.NEVER);
+  }
+
+  // Between two 8-bit SDR encodes that both keep up, ADR 0009 prefers H.264 to software AV1.
+  @ParameterizedTest(name = "makes room: {0}")
+  @ValueSource(booleans = {false, true})
+  @DisplayName(
+      "Should start an H.264 encode on the free worker without PQ when another viewer takes the last"
+          + " place of the worker that writes PQ")
+  void shouldStartAnH264EncodeOnTheFreeWorkerWhenTheLastPlaceOfThePqWorkerIsTaken(
+      boolean makesRoom) {
+    connectWithOnePlace(PQ_WORKER, writingPq(av1Nvenc()), libx264(), libx265());
+    connectWithOnePlace(AV1_WORKER, libsvtav1(), libx264(), libx265());
+    if (makesRoom) {
+      transcodeExecutor.makeRoomOn(PQ_WORKER, AV1_WORKER);
+    }
+
+    probeResults.setDefaultProbe(hdr10HevcProbe());
+    transcodeExecutor.runBeforeNextSlotCount(() -> transcodeExecutor.limitJobSlots(PQ_WORKER, 0));
+
+    var session = create(commandDeclaring(av1InPqAndH264Declaration()));
+
+    assertThat(session.getTranscodeDecision().videoCodecFamily()).isEqualTo("h264");
+    assertThat(workerOf(session)).contains(AV1_WORKER);
+    assertThat(transcodeExecutor.getStartedRequests())
+        .extracting(TranscodeRequest::preemptionPolicy)
+        .containsExactly(PreemptionPolicy.NEVER);
+  }
+
+  @ParameterizedTest(name = "{0}")
+  @EnumSource(LastPlaceTaken.class)
+  @DisplayName(
+      "Should ask the preferred worker for room when another viewer takes its last place and no"
+          + " other worker is free")
+  void shouldAskThePreferredWorkerForRoomWhenItsLastPlaceIsTakenAndNoOtherWorkerIsFree(
+      LastPlaceTaken moment) {
+    connectWithOnePlace(AV1_WORKER, av1Nvenc());
+    connectFull(H264_WORKER, libx264());
+    transcodeExecutor.makeRoomOn(AV1_WORKER, H264_WORKER);
+    probeResults.setDefaultProbe(encodedSourceProbeBuilder().build());
+    moment.steer.accept(transcodeExecutor, () -> transcodeExecutor.limitJobSlots(AV1_WORKER, 0));
+
+    var session = create(commandDeclaring(av1AndH264Declaration()));
+
+    assertThat(workerOf(session)).contains(AV1_WORKER);
+    assertThat(transcodeExecutor.getStartedRequests())
+        .extracting(TranscodeRequest::preemptionPolicy)
+        .containsExactly(PreemptionPolicy.LEFT_VARIANT);
+  }
+
   // A start at or past the media end starts no job attempt (ADR 0064), so it needs no room.
   @Test
   @DisplayName("Should ask no full worker for room when an encode resumes past the media end")
@@ -352,6 +446,11 @@ class StreamSessionOnFullWorkersTest {
     transcodeExecutor.makeRoomOn(AV1_WORKER);
   }
 
+  private void connectWithOnePlace(ExecutionTargetId worker, WorkerVerifiedEncoder... encoders) {
+    connectFull(worker, encoders);
+    transcodeExecutor.limitJobSlots(worker, 1);
+  }
+
   // The first worker takes the place of the rig's own one, which encodes every codec family.
   private void connectFull(ExecutionTargetId worker, WorkerVerifiedEncoder... encoders) {
     connectedWorkers.add(worker);
@@ -362,6 +461,17 @@ class StreamSessionOnFullWorkersTest {
     transcodeExecutor.setEncodableVideoCodecFamilies(encodedCodecFamilies);
     transcodeExecutor.setTargetEncoders(worker, List.of(encoders));
     transcodeExecutor.limitJobSlots(worker, 0);
+  }
+
+  private static ClientCapabilityDeclaration av1InPqAndH264Declaration() {
+    return defaultDeclarationBuilder()
+        .video(
+            List.of(
+                av1EntryBuilder()
+                    .compatibleBases(List.of(CompatibleBase.SDR, CompatibleBase.PQ))
+                    .build(),
+                h264EntryBuilder().build()))
+        .build();
   }
 
   private static WorkerVerifiedEncoder writingPq(WorkerVerifiedEncoder encoder) {

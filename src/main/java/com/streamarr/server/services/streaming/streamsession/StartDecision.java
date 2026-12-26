@@ -33,7 +33,8 @@ sealed interface StartDecision {
 
   /**
    * Plays over HLS. {@code source} has the audio track that the stream session plays by default. A
-   * copy has no variants, and so no variant encoders. {@code whenNoWorkerHasRoom} decides again.
+   * copy has no variants, and so no variant encoders. {@code whenNoWorkerHasRoom} decides again,
+   * after full workers were asked to make room if {@code asksFullWorkers}.
    */
   @Builder
   record Hls(
@@ -42,6 +43,7 @@ sealed interface StartDecision {
       @NonNull List<QualityVariant> variants,
       @NonNull Map<String, VariantEncoder> variantEncoders,
       @NonNull Optional<Duration> fixedMediaEnd,
+      boolean asksFullWorkers,
       @NonNull Supplier<StartDecision> whenNoWorkerHasRoom)
       implements Plan {
 

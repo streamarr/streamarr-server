@@ -111,6 +111,8 @@ public class FakeTranscodeExecutor implements ConnectedWorkers, JobAttemptContro
   private final Set<ExecutionTargetId> targetsThatMakeRoom = ConcurrentHashMap.newKeySet();
   private final AtomicReference<Runnable> beforeNextTerminalFailureRead = new AtomicReference<>();
   private final AtomicReference<Runnable> beforeNextDecisionEncoderRead = new AtomicReference<>();
+  private final AtomicReference<Runnable> beforeNextSlotCount = new AtomicReference<>();
+  private final AtomicReference<Runnable> beforeNextStart = new AtomicReference<>();
   private final AtomicReference<Runnable> duringNextStreamSessionEnd = new AtomicReference<>();
   private final AtomicReference<RuntimeException> nextViewerStatusFailure = new AtomicReference<>();
   private final AtomicReference<WorkerChange> workerChangeAroundNextVerifiedFamiliesRead =
@@ -122,6 +124,7 @@ public class FakeTranscodeExecutor implements ConnectedWorkers, JobAttemptContro
 
   @Override
   public TranscodeHandle start(TranscodeRequest request) {
+    Optional.ofNullable(beforeNextStart.getAndSet(null)).ifPresent(Runnable::run);
     if (failUntargetedStarts) {
       throw new TranscodeException("No connected transcode worker can run this variant");
     }
@@ -638,6 +641,7 @@ public class FakeTranscodeExecutor implements ConnectedWorkers, JobAttemptContro
 
   @Override
   public int availableSlots(VariantRequirements requirements) {
+    Optional.ofNullable(beforeNextSlotCount.getAndSet(null)).ifPresent(Runnable::run);
     var decision = requirements.decision();
     var pin = requirements.pinnedEncoder();
     var targets = executionTargets(requirements);
@@ -929,6 +933,16 @@ public class FakeTranscodeExecutor implements ConnectedWorkers, JobAttemptContro
    */
   public void runBeforeNextDecisionEncoderRead(Runnable action) {
     beforeNextDecisionEncoderRead.set(action);
+  }
+
+  /** Runs the action just before the free job slots for a decision are counted the next time. */
+  public void runBeforeNextSlotCount(Runnable action) {
+    beforeNextSlotCount.set(action);
+  }
+
+  /** Runs the action just before the next start on no named target looks for a free job slot. */
+  public void runBeforeNextStart(Runnable action) {
+    beforeNextStart.set(action);
   }
 
   private EncoderInventory encoders(
