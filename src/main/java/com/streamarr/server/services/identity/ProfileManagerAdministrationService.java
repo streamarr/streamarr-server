@@ -583,8 +583,8 @@ public class ProfileManagerAdministrationService {
         .orElse(false);
   }
 
-  // No decision is possible about a missing Profile. It reads as hidden, because "unavailable"
-  // would tell the caller that no such Profile exists.
+  // This decision fails for a missing Profile. Such a Profile reads as hidden, because
+  // "unavailable" would tell the caller that it does not exist.
   private boolean mayViewProfile(AuthenticatedIdentity identity, UUID profileId) {
     return profileRepository.existsById(profileId)
         && authorizationService.isAllowed(
