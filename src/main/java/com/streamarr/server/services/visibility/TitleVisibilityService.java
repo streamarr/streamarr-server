@@ -59,7 +59,7 @@ public class TitleVisibilityService {
   public Optional<MediaFile> findStartableFile(
       AuthenticatedIdentity identity, UUID mediaFileId, Function<UUID, Optional<MediaFile>> files) {
     var file = files.apply(mediaFileId);
-    // No title has the id of a file, so a Profile with a ceiling may not look it up.
+    // Without a title the check looks for one by the file's id. It finds none, in the same time.
     var titleId = file.map(MediaFile::getMediaId).orElse(mediaFileId);
     if (!mayLookUp(identity, titleId)) {
       return Optional.empty();
