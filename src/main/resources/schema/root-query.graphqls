@@ -101,12 +101,12 @@ type Query {
     HouseholdAdmins and for ServerAdmins. Everyone else gets an empty list. The HouseholdAdmins get
     only the share requests that wait for an answer and the active shares. Once a share request is
     declined, canceled or withdrawn by the server, or expires, or a share ends, it leaves their
-    list. ServerAdmins get every status. statuses keeps only shares in those statuses, and a share
-    request past its expiry counts as EXPIRED. Leave statuses out, or pass an empty list, to get
-    every share the reader may list. Pass [PENDING] for the share requests that wait for an answer.
-    visitingProfilesOnly: true keeps only shares of visiting Profiles: Profiles that belong to
-    another Household, so the Household's own Profiles are left out. Leave it out, or pass false, to
-    get both. Pass visitingProfilesOnly: true with [PENDING, ACTIVE] for the Profiles shared with
+    list. ServerAdmins get every status. statuses keeps only shares in those statuses, and a pending
+    share request past its expiry counts as EXPIRED. Leave statuses out, or pass an empty list, to
+    get every share the reader may list. Pass [PENDING] for the share requests that wait for an
+    answer. visitingProfilesOnly: true keeps only shares of visiting Profiles: Profiles that belong
+    to another Household, so the Household's own Profiles are left out. Leave it out, or pass false,
+    to get both. Pass visitingProfilesOnly: true with [PENDING, ACTIVE] for the Profiles shared with
     the Household, or waiting for its decision.
     """
     householdShares(

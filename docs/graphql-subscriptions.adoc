@@ -464,7 +464,7 @@ A share that stops being readable to the subscriber does not arrive as removed; 
 
 === Expiry
 
-A share request reads as `EXPIRED` in the queries as soon as its time runs out.
+A pending share request reads as `EXPIRED` in the queries as soon as its time runs out.
 The server stores `EXPIRED` on such share requests every `AUTH_SHARING_EXPIRY_SWEEP_INTERVAL`, `1m` by default, and each one then arrives as a change.
 
 === Building current state
