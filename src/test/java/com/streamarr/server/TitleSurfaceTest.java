@@ -1,8 +1,10 @@
 package com.streamarr.server;
 
+import static com.tngtech.archunit.core.domain.JavaClass.Predicates.resideInAPackage;
 import static org.assertj.core.api.Assertions.assertThat;
 
 import com.netflix.graphql.dgs.DgsData;
+import com.streamarr.server.controllers.authors.PolicySkippingAuthorEndpoint;
 import com.streamarr.server.graphql.architecturefixture.TitleSurfaceFixtures.PolicyFollowingQuery;
 import com.streamarr.server.graphql.architecturefixture.TitleSurfaceFixtures.PolicySkippingEndpoint;
 import com.streamarr.server.graphql.architecturefixture.TitleSurfaceFixtures.PolicySkippingMutation;
@@ -50,7 +52,8 @@ import org.springframework.web.bind.annotation.RequestMapping;
 /**
  * Guards the Content Ceiling (ADR 0015). Every data fetcher and media endpoint has to reach the
  * Profile's policy through its calls, or stand in one of the lists below with the reason why not.
- * The test cannot see a method that asks for the policy in only one of its branches.
+ * It follows every way that a call can go, so one branch, one implementation of an interface or one
+ * loader that asks is enough. A field of plain ids or text that a record answers goes unnoticed.
  */
 @Tag("UnitTest")
 @DisplayName("Title Surface Tests")
@@ -243,8 +246,19 @@ class TitleSurfaceTest {
           "RecentlyAddedMedia.item",
           "SetLanguageOverridePayload.item");
 
+  /** A title, or a part of one that tells about it. */
   private static final Set<String> TITLES =
-      Set.of("Movie", "Series", "Season", "Episode", "MediaFile");
+      Set.of(
+          "Movie",
+          "Series",
+          "Season",
+          "Episode",
+          "MediaFile",
+          "Chapter",
+          "Rating",
+          "Review",
+          "SelectedProfileState",
+          "WatchState");
 
   private static final TypeDefinitionRegistry SCHEMA = loadSchema();
 
@@ -280,6 +294,7 @@ class TitleSurfaceTest {
                 PolicySkippingTitleField.class,
                 PolicySkippingMutation.class,
                 PolicySkippingEndpoint.class,
+                PolicySkippingAuthorEndpoint.class,
                 TitleVisibilityService.class);
 
     assertThat(surfacesWithoutPolicy(fixtures))
@@ -287,7 +302,8 @@ class TitleSurfaceTest {
             "Query.movie",
             "Movie.similarMovies",
             "Mutation.addToWatchlist",
-            "PolicySkippingEndpoint.poster");
+            "PolicySkippingEndpoint.poster",
+            "PolicySkippingAuthorEndpoint.poster");
   }
 
   @Test
@@ -299,14 +315,19 @@ class TitleSurfaceTest {
                 """
                 union Media = Movie | Person
                 type Movie { name: String }
-                type Person { name: String }
+                type Person { name: String, movieRatings: [Rating!]!, watched: WatchState }
                 extend type Person { movies: [Movie!]! }
                 type Library { titleCount: Int, items: [Media!]! }
                 type Shelf { media: Media, name: String }
                 """);
 
     assertThat(fieldsAnsweredByRecords(schema, Set.of("Library.items")))
-        .containsExactlyInAnyOrder("Person.movies", "Library.titleCount", "Shelf.media");
+        .containsExactlyInAnyOrder(
+            "Person.movies",
+            "Person.movieRatings",
+            "Person.watched",
+            "Library.titleCount",
+            "Shelf.media");
   }
 
   private static Set<String> surfacesWithoutPolicy(JavaClasses classes) {
@@ -351,7 +372,7 @@ class TitleSurfaceTest {
 
   private static boolean isMediaEndpoint(JavaMethod method) {
     return method.isMetaAnnotatedWith(RequestMapping.class)
-        && !method.getOwner().getPackageName().contains(".controllers.auth");
+        && !resideInAPackage("..controllers.auth..").test(method.getOwner());
   }
 
   /** Follows the calls of a method, also from its lambdas, through the server's own classes. */
